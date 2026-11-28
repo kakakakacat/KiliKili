@@ -1369,7 +1369,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   /// 设置倍速
   Future<void> setPlaybackSpeed(double speed, {bool remember = true}) async {
     final normalized = normalizePlaybackSpeed(speed: speed);
-    if (normalized == null || isLive) return;
+    if (normalized == null || (isLive && remember)) return;
     if (normalized == _videoPlayerController?.state.rate) {
       if (remember && !longPressStatus.value) {
         await _rememberPlaybackSpeed(normalized);

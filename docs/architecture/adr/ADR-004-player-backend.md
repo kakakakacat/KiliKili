@@ -1,8 +1,9 @@
 # ADR-004: 播放器后端选择——五端统一 libmpv，原生播放器只留退路
 
 Status: **Accepted（2026-11-24 仓库所有者批准）**。依据是四个平台的真机实测；
-§6 列出的测量在批准时仍缺，**批准不以它们为前提**，补测跟踪在 issue #210——
-若补测发现某个平台有硬伤，按决策四启用该平台的退路，并回来修订本 ADR。
+§6 列出的测量在批准时仍缺，**批准不以它们为前提**。补测已在 2026-11-24（macOS / iOS /
+Android）与 2026-11-28（Windows）做完（issue #210），没有哪个平台需要启用退路；结果与由此加进
+决策三、决策五的条目见 §6。之后若在别的设备上测出硬伤，仍按决策四启用该平台的退路，并回来修订本 ADR。
 Date: 2026-11-24
 Related: RFC-0001 §7.2 / §7.3 / §16.2、ADR-003、issue #12、
 SPIKE-001 #8、SPIKE-002 #9、SPIKE-004 #11、RUST-002 #2
@@ -92,6 +93,8 @@ SPIKE-001 notes 里「三端都要翻转、适配器不必分支」那句对 iOS
 | iOS | PiP 用 AVSampleBufferDisplayLayer + `contentSource:` 控制器，喂同一张 CVPixelBuffer | 没有 PiP | SPIKE-004 §3 |
 | iOS | `hwdec-image-format=bgra`（VT 直接出 BGRA） | 默认的 nv12 经 mpv 的 iOS interop 采样时 V 读成 U：肤色发绿、蓝色发紫，**HUD 一切正常** | #210 补测 §3 |
 | iOS | 后台且未进 PiP 时不提交 GLES 命令 | 文档规定会被系统杀（iOS 27 实测没杀，不能依赖） | SPIKE-004 §3.2 |
+| Windows | 出帧若靠定时器驱动，启动时 `timeBeginPeriod(1)` | 16 ms 的 tick 被放粗成 15.625 ms 的倍数，UI 掉到 21–27 fps，低于 30 fps 的片源。另有一半「窗口不在前台就降帧」还没查清，查清后补进本表（#332） | #210 补测 §2.6.3 |
+| 无 DV 重塑的渲染路径（Windows 实测；Linux / Android 同为 libmpv render API，未单独验） | 选流时不选杜比视界 P5，回落同档 HEVC。这是选流算法，落在 Rust，宿主只上报能力（#331） | 画面偏绿、高光发紫，**HUD 一切正常** | #210 补测 §2.6.2 |
 
 ## 决策四：原生播放器不预先实现，只记下退路和代价
 
@@ -117,8 +120,11 @@ SPIKE-001 notes 里「三端都要翻转、适配器不必分支」那句对 iOS
   28ms，而且所有编码一样，见 #210 补测 §1.2。所以它不能当 GL 性能的预警信号。）两边今天都能工作。盯的信号：mpv 上游
   出现 Metal / Vulkan（MoltenVK）的 render API，或者 Apple 在新 SDK 里真正拿掉 GL。
   前者出现就迁，后者出现就启用决策四的 iOS 退路。
-- **Windows 是 `d3d11va-copy`。** 每帧多一次 GPU→CPU→GPU 拷贝，480p 下没造成问题，
-  4K/HDR 下未知。零拷贝要走 D3D11 与 GL 的互操作（WGL_NV_DX_interop），没做。
+- **Windows 是 `d3d11va-copy`。** 每帧多一次 GPU→CPU→GPU 拷贝。RX 7900 GRE 上 4K H.264 / HEVC /
+  10-bit AV1 / 杜比视界都跑满 60 fps UI、零丢帧，CPU 0.6–0.7 个核（#210 补测 §2.6），所以在这块卡上
+  不是问题；低端独显与集显没测。零拷贝要走 D3D11 与 GL 的互操作（WGL_NV_DX_interop），没做。
+- **Windows 上播放窗口不在前台时 UI 降到约 25 fps**（#210 补测 §2.6.3），低于片源帧率。定时器精度
+  那一半已有修法（决策三），另一半成因未明，跟踪在 #332。
 - **iOS 上 AV1 是软解。** media_kit 带的 ffmpeg 没走 VideoToolbox 的 AV1；4K AV1 软解
   能跑满 24 fps，但要占一个 CPU 核（#210 补测 §2）。取流时 iOS 优先 HEVC，AV1 排后；
   自编 ffmpeg 或换 libmpv 包时回来复测。
@@ -129,24 +135,24 @@ SPIKE-001 notes 里「三端都要翻转、适配器不必分支」那句对 iOS
 ## 6. 批准时缺的测量，及补测结果（#210）
 
 批准时 issue #12 要求的测量里有五项还没有数据（编码硬解、1080p/4K、seek/倍速/切清晰度、
-RSS、音画同步）。2026-11-24 在 macOS、iOS 与一台 Android 低端机上补测，结果见
-[`2026-11-24-adr004-measurements.md`](../../m0/spikes/2026-11-24-adr004-measurements.md)：
+RSS、音画同步）。2026-11-24 在 macOS、iOS 与一台 Android 低端机上补测，2026-11-28 补了 Windows，
+结果见 [`2026-11-24-adr004-measurements.md`](../../m0/spikes/2026-11-24-adr004-measurements.md)：
 
-| 项 | macOS（M4） | iOS（iPhone 16 Pro Max） | Android（低端：SM6225 / Adreno 610） |
-|---|---|---|---|
-| HEVC / 杜比视界（P5） | 硬解 | 硬解 | 1080p HEVC 硬解；杜比视界无专用解码器 |
-| AV1 | 硬解 | **软解**（见决策五） | **软解**（无硬件解码器），1080p 仍 58 fps |
-| 1080p / 4K | 55–59 fps，CPU 31–38% | 视频 24–25 fps 不掉帧，出帧稳态 < 2 ms，CPU 42–102% | 1080p 58–59 fps；**4K 静默落到软解、不可看**（见决策三） |
-| Seek / 倍速 / 切清晰度 | seek 自动项全过 | seek 0.3–0.8 s、切清晰度约 1 s 续播、2× 正常 | seek < 1 s、切清晰度约 1 s 续播、2× 正常 |
-| 峰值 RSS | 450–670 MiB | 310–490 MiB | 1080p 310–440 MiB |
-| 音画同步（`avsync`） | 人工（SPIKE-001） | 稳态 ≤ 12 ms | 1080p 稳态 ≤ 3 ms |
+| 项 | macOS（M4） | iOS（iPhone 16 Pro Max） | Android（低端：SM6225 / Adreno 610） | Windows（RX 7900 GRE） |
+|---|---|---|---|---|
+| HEVC / 杜比视界（P5） | 硬解 | 硬解 | 1080p HEVC 硬解；杜比视界无专用解码器 | 硬解（`d3d11va-copy`）；**杜比视界颜色错**（见决策三） |
+| AV1 | 硬解 | **软解**（见决策五） | **软解**（无硬件解码器），1080p 仍 58 fps | 硬解（10-bit） |
+| 1080p / 4K | 55–59 fps，CPU 31–38% | 视频 24–25 fps 不掉帧，出帧稳态 < 2 ms，CPU 42–102% | 1080p 58–59 fps；**4K 静默落到软解、不可看**（见决策三） | 59.5–60.5 fps，p95 17–18 ms，CPU 47–71%；**窗口不在前台时约 25 fps**（见决策五） |
+| Seek / 倍速 / 切清晰度 | seek 自动项全过 | seek 0.3–0.8 s、切清晰度约 1 s 续播、2× 正常 | seek < 1 s、切清晰度约 1 s 续播、2× 正常 | seek 0.16–0.93 s、切清晰度 ≤ 1.6 s 续播、2× 走速 1.91–2.00× |
+| 峰值 RSS | 450–670 MiB | 310–490 MiB | 1080p 310–440 MiB | 380–710 MiB |
+| 音画同步（`avsync`） | 人工（SPIKE-001） | 稳态 ≤ 12 ms | 1080p 稳态 ≤ 3 ms | 稳态 ≤ 0.1 ms |
 
-补测带出来的事已经并进上面的决策：iOS 的偏色与修法、Android 的清晰度上限（决策三）；macOS p95 的读法，
-以及 iOS 上 AV1 软解（决策五）。
+补测带出来的事已经并进上面的决策：iOS 的偏色与修法、Android 的清晰度上限、Windows 的定时器精度与
+杜比视界选流（决策三）；macOS p95 的读法、iOS 上 AV1 软解、Windows 的 `-copy` 与后台降帧（决策五）。
 
-**仍然没测的**：Windows 的全部五项（这台机器上没有硬件），Android 旗舰机上的 4K / AV1，iOS 的电量与发热，
-以及 AVPlayer 退路在 HEVC / AV1 / DV 上的表现。#210 保持打开。方向不变：若某个平台补测
-出现硬伤，按决策四启用该平台的退路，并回来修订本 ADR。
+**#210 的范围到此做完。** 仍然没测、但不再挂在 #210 上的：Android 旗舰机上的 4K / AV1，iOS 的电量与
+发热，AVPlayer 退路在 HEVC / AV1 / DV 上的表现，Windows 上非 AMD 的显卡。方向不变：若以后在别的
+设备上测出硬伤，按决策四启用该平台的退路，并回来修订本 ADR。
 
 ## 后果
 

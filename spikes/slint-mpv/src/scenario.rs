@@ -21,6 +21,10 @@ pub enum Action {
     Shot(&'static str),
     /// 记一次当前位置，供「暂停是否真的冻结了位置」判定。
     SamplePosition(&'static str),
+    /// 倍速，单位是百分之一（200 = 2×）。用整数是为了让 `Action` 保持 `Eq`。
+    Speed(u32),
+    /// 切清晰度：从当前位置换到 `--video2` / `--audio2`（#210）。
+    SwitchSource,
     Quit,
 }
 
@@ -125,13 +129,111 @@ pub fn default_script(seek_target_ms: u64) -> Vec<Step> {
     ]
 }
 
+/// #210 补测脚本，时间线照 iOS 那一轮（`docs/m0/spikes/2026-11-24-adr004-measurements.md`
+/// §2.1）排，三端才能逐行对照：seek → 2× → 1× → 切清晰度 → 再 seek。
+///
+/// 刻意**不含全屏与缩放**：那两项 SPIKE-001 已经验过，而这一轮是跟别的程序共用
+/// 一台机器跑的，全屏会去抢别的屏、抢焦点。
+#[must_use]
+pub fn adr004_script(seek_target_ms: u64) -> Vec<Step> {
+    vec![
+        Step {
+            at_ms: 0,
+            action: Action::Open,
+            note: "打开 DASH 音视频并播放",
+        },
+        Step {
+            at_ms: 4_000,
+            action: Action::Shot("01-playing"),
+            note: "起播后：画面、颜色",
+        },
+        Step {
+            at_ms: 6_000,
+            action: Action::Pause,
+            note: "暂停",
+        },
+        Step {
+            at_ms: 6_400,
+            action: Action::SamplePosition("pause-a"),
+            note: "暂停后第一次取位置",
+        },
+        Step {
+            at_ms: 7_800,
+            action: Action::SamplePosition("pause-b"),
+            note: "1.4 秒后位置应当不变",
+        },
+        Step {
+            at_ms: 8_000,
+            action: Action::Play,
+            note: "恢复播放",
+        },
+        Step {
+            at_ms: 10_000,
+            action: Action::Seek(seek_target_ms),
+            note: "跳转；应收到 SeekCompleted",
+        },
+        Step {
+            at_ms: 13_000,
+            action: Action::Shot("02-after-seek"),
+            note: "跳转后画面",
+        },
+        Step {
+            at_ms: 16_000,
+            action: Action::Speed(200),
+            note: "2 倍速：位置应以约 2× 推进，音画差不变",
+        },
+        Step {
+            at_ms: 24_000,
+            action: Action::Speed(100),
+            note: "回到 1 倍速",
+        },
+        Step {
+            at_ms: 28_000,
+            action: Action::SwitchSource,
+            note: "切清晰度：从当前位置换到第二组源",
+        },
+        Step {
+            at_ms: 32_000,
+            action: Action::Shot("03-after-switch"),
+            note: "切清晰度后画面",
+        },
+        Step {
+            at_ms: 36_000,
+            action: Action::Seek(SECOND_SEEK_MS),
+            note: "往回跳转",
+        },
+        Step {
+            at_ms: 40_000,
+            action: Action::Shot("04-final"),
+            note: "收尾画面",
+        },
+        Step {
+            at_ms: 42_000,
+            action: Action::Quit,
+            note: "写记录并退出",
+        },
+    ]
+}
+
+/// `adr004_script` 第二次 seek 的目标。与 iOS 那一轮相同。
+pub const SECOND_SEEK_MS: u64 = 10_000;
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn scripts() -> [Vec<Step>; 2] {
+        [default_script(30_000), adr004_script(60_000)]
+    }
+
     #[test]
     fn the_script_is_ordered_and_terminates() {
-        let script = default_script(30_000);
+        for script in scripts() {
+            assert_ordered_and_terminates(&script);
+        }
+    }
+
+    fn assert_ordered_and_terminates(script: &[Step]) {
         assert!(
             script.windows(2).all(|w| w[0].at_ms <= w[1].at_ms),
             "脚本的时间点必须单调不减，否则执行器会跳过步骤"
@@ -145,7 +247,12 @@ mod tests {
 
     #[test]
     fn the_pause_window_is_long_enough_to_detect_drift() {
-        let script = default_script(30_000);
+        for script in scripts() {
+            assert_pause_window(&script);
+        }
+    }
+
+    fn assert_pause_window(script: &[Step]) {
         let sample_times: Vec<u64> = script
             .iter()
             .filter(|s| matches!(s.action, Action::SamplePosition(_)))
@@ -158,7 +265,12 @@ mod tests {
 
     #[test]
     fn every_shot_has_a_distinct_name() {
-        let script = default_script(30_000);
+        for script in scripts() {
+            assert_distinct_shots(&script);
+        }
+    }
+
+    fn assert_distinct_shots(script: &[Step]) {
         let mut names: Vec<&str> = script
             .iter()
             .filter_map(|s| match s.action {
@@ -170,5 +282,21 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), total, "截图重名会互相覆盖");
+    }
+
+    #[test]
+    fn the_speed_window_is_long_enough_to_measure_the_rate() {
+        // 每秒采一次位置；2× 那段至少要留 6 秒，扣掉切换后 2 秒的过渡还剩 4 个点。
+        let script = adr004_script(60_000);
+        let at = |speed| {
+            script
+                .iter()
+                .find(|s| s.action == Action::Speed(speed))
+                .map(|s| s.at_ms)
+        };
+        let (Some(fast), Some(normal)) = (at(200), at(100)) else {
+            panic!("adr004 脚本必须先 2× 再 1×");
+        };
+        assert!(normal > fast && normal - fast >= 6_000);
     }
 }

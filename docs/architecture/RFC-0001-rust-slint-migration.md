@@ -411,7 +411,7 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 | ADR-001 | Domain/Application/Data 对应 crates | M1 |
 | ADR-002 | Flutter/Slint/Tokio 线程与生命周期 | M1 |
 | ADR-003 | Player Port、状态归属、弹幕时钟 | P1-04/P1-05 前 |
-| ADR-004 | libmpv 与 AVPlayer/Media3 比较、视频合成 | [已批准](adr/ADR-004-player-backend.md)（2026-11-24）；§6 补测见 #210 |
+| ADR-004 | libmpv 与 AVPlayer/Media3 比较、视频合成 | [已批准](adr/ADR-004-player-backend.md)（2026-11-24）；§6 补测已做完（#210，Windows 2026-11-28） |
 | ADR-005 | Hive Dart 导出 → Rust SQLite 导入与回滚 | P1-06 前 |
 | ADR-006 | DASH 分轨 mux、URLSession/WorkManager 后台下载 | P1-07 前 |
 | ADR-007 | Slint 视频/列表/富文本/IME 及失败回退（无障碍已出范围，见 §1.2） | M0/M4 |
@@ -512,7 +512,7 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
   跑真正 `VideoUtils` 的 `test/utils/media_select_golden_test.dart`。
 
 ### 16.2 ADR-004：播放器后端选择（P0）
-> 已据下列要求写成 [ADR-004](adr/ADR-004-player-backend.md)（2026-11-24 批准）：五端统一 libmpv，原生播放器只留退路；批准时仍缺的测量见该文 §6，补测跟踪在 #210。
+> 已据下列要求写成 [ADR-004](adr/ADR-004-player-backend.md)（2026-11-24 批准）：五端统一 libmpv，原生播放器只留退路；批准时仍缺的测量见该文 §6，补测已做完（#210）。
 
 - libmpv 为五端统一的首选验证方案，因现有 media-kit 已与 mpv 相关；不能预设它在移动端具备完整 PiP、后台音频、硬解和 Slint 表面合成能力。
 - AVPlayer 不直接支持常规分轨 DASH manifest，若用作 iOS fallback 必须评估 HLS 转换/本地代理的功能、性能和维护代价；Android Media3 作为另一个 fallback。

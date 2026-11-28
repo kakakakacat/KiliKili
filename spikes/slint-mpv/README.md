@@ -75,6 +75,16 @@ cargo run --release -- --video <...>
 - `--hwdec`：默认 `auto-safe`；要对照软解就 `--hwdec no`。
 - `--danmaku-rate 0`：只放 fixture 自带的那几条。
 - `--max-active`：同屏上限，默认 200。
+- `--script adr004`（配合 `--scripted`）：#210 补测的时间线——暂停、seek 60 s、2 倍速、
+  回 1 倍速、切清晰度、seek 10 s，不含全屏与缩放。切清晰度要 `--video2`（与 `--audio2`，
+  不给就沿用 `--audio`），做法是 `start=<当前位置>` 再整条 `loadfile replace`。记录里多出
+  CPU 均值、音画差（稳态 / 全程）、2 倍速走速、切清晰度、两次 seek 的耗时，并在记录旁边写一份
+  每秒一行的 `<记录名>.timeline.csv`。mpv 属性由后台线程读，不在渲染线程上同步取（见「踩过的坑」1）。
+- `--window-pos x,y`（或 `SPIKE_WINDOW_POS`）：窗口放在全局坐标 `x,y`、**不激活、不抢焦点**，
+  与插帧 spike 的同名开关一致。**量帧率时别用它**：Windows 上非激活窗口的 UI 只有约 25 fps（#332），
+  量到的是窗口状态，不是 Slint 或 mpv。
+- `--coarse-timer`（Windows）：不申请 1 ms 定时器精度。默认会 `timeBeginPeriod(1)`，否则 16 ms 的
+  tick 被放粗成 15.625 ms 的倍数，UI 掉到约 21 fps（#210 补测 §2.6.3）。
 
 没有 `--video` 就是 no-video 模式：只跑弹幕层，用来拿**弹幕自己的帧率基线**。
 有视频那次掉帧时，只有和它对照才知道是文本渲染还是视频合成的锅。

@@ -9,6 +9,7 @@ import 'package:kilikili/utils/filtering_text.dart';
 import 'package:kilikili/utils/storage.dart';
 import 'package:kilikili/utils/storage_key.dart';
 import 'package:kilikili/utils/storage_pref.dart';
+import 'package:kilikili/rust/api/playback_speed.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
@@ -91,7 +92,9 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
             onPressed: () {
               try {
                 final val = double.parse(initialValue);
-                if (speedList.contains(val)) {
+                if (normalizePlaybackSpeed(speed: val) == null) {
+                  SmartDialog.showToast('请输入 0.25 到 8 之间的倍速');
+                } else if (speedList.contains(val)) {
                   SmartDialog.showToast('该倍速已存在');
                 } else {
                   Get.back();
@@ -160,6 +163,7 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
       // 设置默认倍速
       playSpeedDefault = speed;
       video.put(VideoBoxKey.playSpeedDefault, playSpeedDefault);
+      video.put(VideoBoxKey.rememberedPlaybackSpeed, playSpeedDefault);
     } else if (id == 2) {
       // 设置默认长按倍速
       longPressSpeedDefault = speed;

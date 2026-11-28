@@ -37,6 +37,7 @@ import 'package:kilikili/pages/video/post_panel/popup_menu_text.dart';
 import 'package:kilikili/pages/video/post_panel/view.dart';
 import 'package:kilikili/pages/video/widgets/header_control.dart';
 import 'package:kilikili/plugin/pl_player/controller.dart';
+import 'package:kilikili/rust/api/playback_speed.dart';
 import 'package:kilikili/plugin/pl_player/models/bottom_control_type.dart';
 import 'package:kilikili/plugin/pl_player/models/data_status.dart';
 import 'package:kilikili/plugin/pl_player/models/double_tap_type.dart';
@@ -418,6 +419,55 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     super.dispose();
   }
 
+  Future<void> _promptPlaybackSpeed() async {
+    final input = TextEditingController(
+      text: plPlayerController.playbackSpeed.toString(),
+    );
+    final speed = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('输入倍速'),
+        content: TextField(
+          controller: input,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(hintText: '0.25–8.00'),
+          onSubmitted: (value) {
+            final speed = normalizePlaybackSpeed(
+              speed: double.tryParse(value) ?? double.nan,
+            );
+            if (speed == null) {
+              SmartDialog.showToast('请输入 0.25 到 8 之间的倍速');
+            } else {
+              Navigator.pop(dialogContext, speed);
+            }
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () {
+              final speed = normalizePlaybackSpeed(
+                speed: double.tryParse(input.text) ?? double.nan,
+              );
+              if (speed == null) {
+                SmartDialog.showToast('请输入 0.25 到 8 之间的倍速');
+              } else {
+                Navigator.pop(dialogContext, speed);
+              }
+            },
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    input.dispose();
+    if (speed != null) await plPlayerController.setPlaybackSpeed(speed);
+  }
+
   // 动态构建底部控制条
   Widget buildBottomControl(
     VideoDetailController videoDetailController,
@@ -762,21 +812,56 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           initialValue: plPlayerController.playbackSpeed,
           color: Colors.black.withValues(alpha: 0.8),
           itemBuilder: (context) {
-            return plPlayerController.speedList
-                .map(
-                  (double speed) => PopupMenuItem<double>(
-                    height: 35,
-                    padding: const EdgeInsets.only(left: 30),
-                    value: speed,
-                    onTap: () => plPlayerController.setPlaybackSpeed(speed),
-                    child: Text(
-                      "${speed}X",
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                      semanticsLabel: "$speed倍速",
-                    ),
+            return <PopupMenuEntry<double>>[
+              PopupMenuItem<double>(
+                height: 35,
+                onTap: () =>
+                    plPlayerController.stepPlaybackSpeed(increase: false),
+                child: const Text(
+                  '− 0.1×',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              PopupMenuItem<double>(
+                height: 35,
+                onTap: () =>
+                    plPlayerController.stepPlaybackSpeed(increase: true),
+                child: const Text(
+                  '＋ 0.1×',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              PopupMenuItem<double>(
+                height: 35,
+                onTap: plPlayerController.toggleNormalSpeed,
+                child: const Text(
+                  '1× / 上次倍速',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              PopupMenuItem<double>(
+                height: 35,
+                onTap: _promptPlaybackSpeed,
+                child: const Text(
+                  '输入倍速…',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              const PopupMenuDivider(),
+              ...plPlayerController.speedList.map(
+                (double speed) => PopupMenuItem<double>(
+                  height: 35,
+                  padding: const EdgeInsets.only(left: 30),
+                  value: speed,
+                  onTap: () => plPlayerController.setPlaybackSpeed(speed),
+                  child: Text(
+                    "${speed}X",
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    semanticsLabel: "$speed倍速",
                   ),
-                )
-                .toList();
+                ),
+              ),
+            ];
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1418,7 +1503,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                       ),
                       child: Obx(
                         () => Text(
-                          '${plPlayerController.enableAutoLongPressSpeed ? (plPlayerController.longPressStatus.value ? plPlayerController.lastPlaybackSpeed : plPlayerController.playbackSpeed) * 2 : plPlayerController.longPressSpeed}倍速中',
+                          '${plPlayerController.playbackSpeed}倍速中',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 13,

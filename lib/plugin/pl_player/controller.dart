@@ -21,6 +21,7 @@ import 'package:kilikili/plugin/pl_player/models/data_source.dart';
 import 'package:kilikili/plugin/pl_player/player_port/flutter_media_kit_adapter.dart';
 import 'package:kilikili/plugin/pl_player/player_port/media_kit_backend.dart';
 import 'package:kilikili/rust/api/player_port.dart';
+import 'package:kilikili/rust/api/playback_speed.dart';
 import 'package:kilikili/plugin/pl_player/models/data_status.dart';
 import 'package:kilikili/plugin/pl_player/models/double_tap_type.dart';
 import 'package:kilikili/plugin/pl_player/models/duration.dart';
@@ -133,7 +134,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   int _playerCount = 0;
 
   late double lastPlaybackSpeed = 1.0;
-  final RxDouble _playbackSpeed = Pref.playSpeedDefault.obs;
+  late double lastNonNormalSpeed =
+      normalizePlaybackSpeed(speed: Pref.lastNonNormalSpeed) ?? 1.0;
+  final RxDouble _playbackSpeed =
+      (normalizePlaybackSpeed(speed: Pref.rememberedPlaybackSpeed) ?? 1.0).obs;
+  late double _desiredPlaybackSpeed = _playbackSpeed.value;
   late final RxDouble _longPressSpeed = Pref.longPressSpeedDefault.obs;
 
   final RxDouble volume = RxDouble(
@@ -1083,9 +1088,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (_instance != this || !session.isCurrent(ticket)) return;
     // 设置倍速
     if (_videoPlayerController != null) {
-      final speed = isLive ? 1.0 : playbackSpeed;
+      // 开新资源时快照可能先报告播放器的临时 1×，不能据此抹掉用户记住的倍速。
+      final speed = isLive ? 1.0 : _desiredPlaybackSpeed;
       if (_videoPlayerController!.state.rate != speed) {
-        await setPlaybackSpeed(speed);
+        await setPlaybackSpeed(speed, remember: false);
       }
     }
     if (_instance != this || !session.isCurrent(ticket)) return;
@@ -1361,18 +1367,48 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   /// 设置倍速
-  Future<void> setPlaybackSpeed(double speed) async {
+  Future<void> setPlaybackSpeed(double speed, {bool remember = true}) async {
+    final normalized = normalizePlaybackSpeed(speed: speed);
+    if (normalized == null || (isLive && remember)) return;
+    if (normalized == _videoPlayerController?.state.rate) {
+      if (remember && !longPressStatus.value) {
+        await _rememberPlaybackSpeed(normalized);
+      }
+      return;
+    }
+
     lastPlaybackSpeed = playbackSpeed;
 
-    if (speed == _videoPlayerController?.state.rate) return;
-
     if (await _playerAdapter?.send(
-          PlayerIntent(kind: .setSpeed, speed: speed),
+          PlayerIntent(kind: .setSpeed, speed: normalized),
         ) ==
         true) {
       _updatePlaybackState();
+      if (remember && !longPressStatus.value) {
+        await _rememberPlaybackSpeed(normalized);
+      }
     }
   }
+
+  Future<void> _rememberPlaybackSpeed(double speed) async {
+    _desiredPlaybackSpeed = speed;
+    if (speed != 1.0) {
+      lastNonNormalSpeed = speed;
+      await GStorage.video.put(VideoBoxKey.lastNonNormalSpeed, speed);
+    }
+    await GStorage.video.put(VideoBoxKey.rememberedPlaybackSpeed, speed);
+  }
+
+  Future<void> stepPlaybackSpeed({required bool increase}) => setPlaybackSpeed(
+    stepPlaybackSpeedRule(current: playbackSpeed, increase: increase),
+  );
+
+  Future<void> toggleNormalSpeed() => setPlaybackSpeed(
+    toggleNormalSpeedRule(
+      current: playbackSpeed,
+      previous: lastNonNormalSpeed,
+    ),
+  );
 
   /// 播放视频
   Future<void> play({bool repeat = false, bool hideControls = true}) async {
@@ -1515,13 +1551,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         longPressStatus.value = val;
         HapticFeedback.lightImpact();
         await setPlaybackSpeed(
-          enableAutoLongPressSpeed ? playbackSpeed * 2 : longPressSpeed,
+          longPressSpeedRule(
+            current: playbackSpeed,
+            automatic: enableAutoLongPressSpeed,
+            configured: longPressSpeed,
+          ),
+          remember: false,
         );
       }
     } else {
       // if (kDebugMode) debugPrint('$playbackSpeed');
       longPressStatus.value = val;
-      await setPlaybackSpeed(lastPlaybackSpeed);
+      await setPlaybackSpeed(lastPlaybackSpeed, remember: false);
     }
   }
 

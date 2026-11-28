@@ -270,6 +270,8 @@ abstract final class LocalCacheKey {
 abstract final class VideoBoxKey {
   static const String playRepeat = 'playRepeat',
       playSpeedDefault = 'playSpeedDefault',
+      rememberedPlaybackSpeed = 'rememberedPlaybackSpeed',
+      lastNonNormalSpeed = 'lastNonNormalSpeed',
       longPressSpeedDefault = 'longPressSpeedDefault',
       speedsList = 'speedsList',
       cacheVideoFit = 'cacheVideoFit';

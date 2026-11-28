@@ -592,6 +592,7 @@ version = "0.1.0"
 dependencies = [
  "aho-corasick",
  "base64 0.22.1",
+ "bili-core",
  "bili-domain",
  "bili-grpc",
  "bili-protocol",
@@ -606,6 +607,14 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tracing",
+ "url",
+]
+
+[[package]]
+name = "bili-core"
+version = "0.1.0"
+dependencies = [
+ "bili-domain",
  "url",
 ]
 

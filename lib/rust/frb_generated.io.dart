@@ -3,51 +3,52 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
-import 'package:kilikili/rust/api/audio.dart';
-import 'package:kilikili/rust/api/cover_scrim.dart';
-import 'package:kilikili/rust/api/danmaku.dart';
-import 'package:kilikili/rust/api/dynamic.dart';
-import 'package:kilikili/rust/api/fav.dart';
-import 'package:kilikili/rust/api/glass_droplet.dart';
-import 'package:kilikili/rust/api/grpc.dart';
-import 'package:kilikili/rust/api/history.dart';
-import 'package:kilikili/rust/api/im.dart';
-import 'package:kilikili/rust/api/init.dart';
-import 'package:kilikili/rust/api/live.dart';
-import 'package:kilikili/rust/api/live_danmaku.dart';
-import 'package:kilikili/rust/api/login.dart';
-import 'package:kilikili/rust/api/media_select.dart';
-import 'package:kilikili/rust/api/misc.dart';
-import 'package:kilikili/rust/api/msg.dart';
-import 'package:kilikili/rust/api/pgc.dart';
-import 'package:kilikili/rust/api/play_url.dart';
-import 'package:kilikili/rust/api/play_url_fetch.dart';
-import 'package:kilikili/rust/api/playback.dart';
-import 'package:kilikili/rust/api/player_port.dart';
-import 'package:kilikili/rust/api/relation.dart';
-import 'package:kilikili/rust/api/reply.dart';
-import 'package:kilikili/rust/api/reply_grpc.dart';
-import 'package:kilikili/rust/api/search.dart';
-import 'package:kilikili/rust/api/search_suggest.dart';
-import 'package:kilikili/rust/api/space.dart';
-import 'package:kilikili/rust/api/sponsor_block.dart';
-import 'package:kilikili/rust/api/subtitle.dart';
-import 'package:kilikili/rust/api/transport.dart';
-import 'package:kilikili/rust/api/upload.dart';
-import 'package:kilikili/rust/api/user.dart';
-import 'package:kilikili/rust/api/video_detail.dart';
-import 'package:kilikili/rust/api/video_detail_fetch.dart';
-import 'package:kilikili/rust/api/video_feed.dart';
-import 'package:kilikili/rust/api/video_page.dart';
-import 'package:kilikili/rust/api/video_write.dart';
-import 'package:kilikili/rust/api/wbi.dart';
-import 'package:kilikili/rust/api/write.dart';
+import 'api/audio.dart';
+import 'api/cover_scrim.dart';
+import 'api/danmaku.dart';
+import 'api/dynamic.dart';
+import 'api/fav.dart';
+import 'api/glass_droplet.dart';
+import 'api/grpc.dart';
+import 'api/history.dart';
+import 'api/im.dart';
+import 'api/init.dart';
+import 'api/live.dart';
+import 'api/live_danmaku.dart';
+import 'api/login.dart';
+import 'api/media_select.dart';
+import 'api/misc.dart';
+import 'api/msg.dart';
+import 'api/pgc.dart';
+import 'api/play_url.dart';
+import 'api/play_url_fetch.dart';
+import 'api/playback.dart';
+import 'api/player_port.dart';
+import 'api/relation.dart';
+import 'api/reply.dart';
+import 'api/reply_grpc.dart';
+import 'api/search.dart';
+import 'api/search_suggest.dart';
+import 'api/space.dart';
+import 'api/sponsor_block.dart';
+import 'api/subtitle.dart';
+import 'api/transport.dart';
+import 'api/upload.dart';
+import 'api/user.dart';
+import 'api/video_detail.dart';
+import 'api/video_detail_fetch.dart';
+import 'api/video_feed.dart';
+import 'api/video_page.dart';
+import 'api/video_write.dart';
+import 'api/wbi.dart';
+import 'api/write.dart';
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 
-import 'package:kilikili/rust/frb_generated.dart';
+import 'frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
@@ -266,6 +267,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Dash dco_decode_box_autoadd_dash(dynamic raw);
+
+  @protected
+  DynPicPageData dco_decode_box_autoadd_dyn_pic_page_data(dynamic raw);
 
   @protected
   DynamicReadContext dco_decode_box_autoadd_dynamic_read_context(dynamic raw);
@@ -1037,6 +1041,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Durl dco_decode_durl(dynamic raw);
 
   @protected
+  DynPicData dco_decode_dyn_pic_data(dynamic raw);
+
+  @protected
+  DynPicPageData dco_decode_dyn_pic_page_data(dynamic raw);
+
+  @protected
+  DynPicResult dco_decode_dyn_pic_result(dynamic raw);
+
+  @protected
   DynRedResult dco_decode_dyn_red_result(dynamic raw);
 
   @protected
@@ -1482,6 +1495,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Durl> dco_decode_list_durl(dynamic raw);
+
+  @protected
+  List<DynPicData> dco_decode_list_dyn_pic_data(dynamic raw);
 
   @protected
   List<DynamicAuthor> dco_decode_list_dynamic_author(dynamic raw);
@@ -2359,6 +2375,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Dash? dco_decode_opt_box_autoadd_dash(dynamic raw);
 
   @protected
+  DynPicPageData? dco_decode_opt_box_autoadd_dyn_pic_page_data(dynamic raw);
+
+  @protected
   EmoteMeta? dco_decode_opt_box_autoadd_emote_meta(dynamic raw);
 
   @protected
@@ -2989,6 +3008,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Durl>? dco_decode_opt_list_durl(dynamic raw);
+
+  @protected
+  List<DynPicData>? dco_decode_opt_list_dyn_pic_data(dynamic raw);
 
   @protected
   List<EmotePackage>? dco_decode_opt_list_emote_package(dynamic raw);
@@ -4320,6 +4342,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Dash sse_decode_box_autoadd_dash(SseDeserializer deserializer);
 
   @protected
+  DynPicPageData sse_decode_box_autoadd_dyn_pic_page_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DynamicReadContext sse_decode_box_autoadd_dynamic_read_context(
     SseDeserializer deserializer,
   );
@@ -5385,6 +5412,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Durl sse_decode_durl(SseDeserializer deserializer);
 
   @protected
+  DynPicData sse_decode_dyn_pic_data(SseDeserializer deserializer);
+
+  @protected
+  DynPicPageData sse_decode_dyn_pic_page_data(SseDeserializer deserializer);
+
+  @protected
+  DynPicResult sse_decode_dyn_pic_result(SseDeserializer deserializer);
+
+  @protected
   DynRedResult sse_decode_dyn_red_result(SseDeserializer deserializer);
 
   @protected
@@ -5906,6 +5942,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Durl> sse_decode_list_durl(SseDeserializer deserializer);
+
+  @protected
+  List<DynPicData> sse_decode_list_dyn_pic_data(SseDeserializer deserializer);
 
   @protected
   List<DynamicAuthor> sse_decode_list_dynamic_author(
@@ -7045,6 +7084,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Dash? sse_decode_opt_box_autoadd_dash(SseDeserializer deserializer);
 
   @protected
+  DynPicPageData? sse_decode_opt_box_autoadd_dyn_pic_page_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   EmoteMeta? sse_decode_opt_box_autoadd_emote_meta(
     SseDeserializer deserializer,
   );
@@ -7955,6 +7999,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Durl>? sse_decode_opt_list_durl(SseDeserializer deserializer);
+
+  @protected
+  List<DynPicData>? sse_decode_opt_list_dyn_pic_data(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<EmotePackage>? sse_decode_opt_list_emote_package(
@@ -9596,6 +9645,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_dash(Dash self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_dyn_pic_page_data(
+    DynPicPageData self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_dynamic_read_context(
     DynamicReadContext self,
     SseSerializer serializer,
@@ -11042,6 +11097,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_durl(Durl self, SseSerializer serializer);
 
   @protected
+  void sse_encode_dyn_pic_data(DynPicData self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dyn_pic_page_data(
+    DynPicPageData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dyn_pic_result(DynPicResult self, SseSerializer serializer);
+
+  @protected
   void sse_encode_dyn_red_result(DynRedResult self, SseSerializer serializer);
 
   @protected
@@ -11715,6 +11782,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_durl(List<Durl> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_dyn_pic_data(
+    List<DynPicData> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_dynamic_author(
@@ -13223,6 +13296,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_dash(Dash? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_dyn_pic_page_data(
+    DynPicPageData? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_emote_meta(
     EmoteMeta? self,
     SseSerializer serializer,
@@ -14343,6 +14422,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_list_durl(List<Durl>? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_dyn_pic_data(
+    List<DynPicData>? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_list_emote_package(

@@ -4,8 +4,9 @@ use bili_domain::{
     dynamic::{
         ArticleInfo, ArticleList, ArticleListInfo, ArticleListItem, ArticleListItemStats,
         ArticleStats, Bubble, BubbleBaseInfo, BubbleCategory, BubbleContent, BubbleDyn,
-        BubbleSortInfo, BubbleSortItem, DynamicAuthor, FolloweeVote, LikeListPage, ReserveAction,
-        ReserveInfo, TopicCreator, TopicItem, TopicPubSearch, TopicTop, UnreadCount, VoteInfo,
+        BubbleSortInfo, BubbleSortItem, DynPic, DynPicPage, DynamicAuthor, FolloweeVote,
+        LikeListPage, ReserveAction, ReserveInfo, TopicCreator, TopicItem, TopicPubSearch,
+        TopicTop, UnreadCount, VoteInfo,
     },
     error::{DomainError, ErrorKind},
 };
@@ -29,6 +30,92 @@ pub const DO_VOTE_PATH: &str = "/x/vote/do_vote";
 pub const CREATE_VOTE_PATH: &str = "/x/vote/create";
 pub const UPDATE_VOTE_PATH: &str = "/x/vote/update";
 pub const FOLLOWEE_VOTES_PATH: &str = "/vote_svr/v1/vote_svr/followee_votes";
+pub const DYN_PIC_PATH: &str = "/x/polymer/web-dynamic/v1/detail/pic";
+
+#[must_use]
+pub fn dyn_pic_request(id: &str) -> PreparedRequest {
+    PreparedRequest {
+        path: DYN_PIC_PATH,
+        query: vec![
+            ("id".to_owned(), id.to_owned()),
+            ("web_location".to_owned(), "333.1368".to_owned()),
+        ],
+    }
+}
+
+/// 动态图片可能以 `data: null` 返回，此时基线按成功的空内容处理。
+///
+/// # Errors
+/// 信封错误或非数组数据按统一错误分类。
+pub fn parse_dyn_pic(body: &str) -> Result<DynPicPage, DomainError> {
+    crate::envelope::check_envelope(body)?;
+    let value: serde_json::Value = serde_json::from_str(body)
+        .map_err(|_| DomainError::new(ErrorKind::Protocol, "动态图片响应不是 JSON"))?;
+    let data = value.get("data").filter(|value| !value.is_null());
+    let items = data
+        .map(|value| {
+            let rows = value
+                .as_array()
+                .ok_or_else(|| DomainError::new(ErrorKind::Protocol, "动态图片数据不是数组"))?;
+            Ok(rows
+                .iter()
+                .filter_map(|row| row.get("src").and_then(serde_json::Value::as_str))
+                .map(|src| DynPic {
+                    src: src.to_owned(),
+                })
+                .collect())
+        })
+        .transpose()?;
+    Ok(DynPicPage { items })
+}
+
+/// # Errors
+/// 传输、信封或图片结构错误按统一错误分类。
+pub async fn fetch_dyn_pic<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    id: &str,
+) -> Result<DynPicPage, DomainError> {
+    let body = crate::client::send(transport, ctx, &dyn_pic_request(id)).await?;
+    parse_dyn_pic(&body)
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod dyn_pic_tests {
+    use super::{DYN_PIC_PATH, dyn_pic_request, parse_dyn_pic};
+
+    #[test]
+    fn request_keeps_baseline_query() {
+        let req = dyn_pic_request("dyn-001");
+        assert_eq!(req.path, DYN_PIC_PATH);
+        assert_eq!(
+            req.query,
+            vec![
+                ("id".to_owned(), "dyn-001".to_owned()),
+                ("web_location".to_owned(), "333.1368".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn null_and_missing_src_keep_the_preview_safe() {
+        let empty = parse_dyn_pic(r#"{"code":0,"data":null}"#).expect("空数据也是成功");
+        assert!(empty.items.is_none());
+        let page = parse_dyn_pic(
+            r#"{"code":0,"data":[{"src":"https://example.invalid/a.jpg"},{"width":100}]}"#,
+        )
+        .expect("有图的响应应能解析");
+        let items = page.items.expect("图片列表应存在");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].src, "https://example.invalid/a.jpg");
+    }
+
+    #[test]
+    fn wrong_data_shape_fails() {
+        assert!(parse_dyn_pic(r#"{"code":0,"data":{}}"#).is_err());
+    }
+}
 
 #[must_use]
 pub fn vote_info_request(vote_id: i64) -> PreparedRequest {

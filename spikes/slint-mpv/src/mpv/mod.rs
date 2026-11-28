@@ -44,6 +44,24 @@ struct HandlePtr(*mut MpvHandle);
 unsafe impl Send for HandlePtr {}
 unsafe impl Sync for HandlePtr {}
 
+/// [`MpvPlayer::spawn_stats_watcher`] 的一轮读数。读不到的属性是 `None`
+/// （例如还没起播时没有 `avsync`）。
+#[derive(Debug, Clone, Default)]
+#[allow(dead_code)] // 只有桌面 main.rs（#210）读
+pub struct StatSample {
+    pub time_pos: Option<f64>,
+    /// 秒。mpv 的定义是「音频时钟 − 视频时钟」。
+    pub avsync: Option<f64>,
+    pub speed: Option<f64>,
+    /// VO 丢帧（`frame-drop-count`）。
+    pub vo_drops: Option<i64>,
+    /// 解码器丢帧（`decoder-frame-drop-count`）。
+    pub decoder_drops: Option<i64>,
+    pub hwdec: Option<String>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+}
+
 #[derive(Debug, Clone)]
 pub struct MpvConfig {
     /// `auto-safe` / `no` / `d3d11va` / `videotoolbox` …
@@ -304,6 +322,85 @@ impl MpvPlayer {
         size
     }
 
+    /// 后台线程每 250 ms 读一轮播放状态，写进返回的 `Mutex`；UI 线程每秒取一次。
+    ///
+    /// #210 要的音画差、实际 hwdec、位置走速都只能从 mpv 属性读，而同步的
+    /// `mpv_get_property` 不能放在渲染线程上（见 [`Self::spawn_size_watcher`]
+    /// 与 README「踩过的坑」第 1 条）。
+    #[allow(dead_code)] // 只有桌面 main.rs（#210）用
+    pub fn spawn_stats_watcher(&self) -> Arc<Mutex<StatSample>> {
+        let latest = Arc::new(Mutex::new(StatSample::default()));
+        let lib = Arc::clone(&self.lib);
+        let handle = self.handle;
+        let stop = Arc::clone(&self.stop);
+        let out = Arc::clone(&latest);
+        let _ = std::thread::Builder::new()
+            .name("mpv-stats".to_owned())
+            .spawn(move || {
+                let handle = handle;
+                let read_i64 = |name: &std::ffi::CStr| {
+                    let mut v: i64 = 0;
+                    let code = unsafe {
+                        (lib.get_property)(
+                            handle.0,
+                            name.as_ptr(),
+                            format::INT64,
+                            (&raw mut v).cast::<c_void>(),
+                        )
+                    };
+                    (code >= 0).then_some(v)
+                };
+                let read_f64 = |name: &std::ffi::CStr| {
+                    let mut v: f64 = 0.0;
+                    let code = unsafe {
+                        (lib.get_property)(
+                            handle.0,
+                            name.as_ptr(),
+                            format::DOUBLE,
+                            (&raw mut v).cast::<c_void>(),
+                        )
+                    };
+                    (code >= 0).then_some(v)
+                };
+                let read_string = |name: &std::ffi::CStr| {
+                    let mut ptr: *mut c_char = std::ptr::null_mut();
+                    let code = unsafe {
+                        (lib.get_property)(
+                            handle.0,
+                            name.as_ptr(),
+                            format::STRING,
+                            (&raw mut ptr).cast::<c_void>(),
+                        )
+                    };
+                    if code < 0 || ptr.is_null() {
+                        return None;
+                    }
+                    let value = unsafe { std::ffi::CStr::from_ptr(ptr) }
+                        .to_string_lossy()
+                        .into_owned();
+                    unsafe { (lib.free)(ptr.cast::<c_void>()) };
+                    Some(value)
+                };
+                while !stop.load(Ordering::Acquire) {
+                    let sample = StatSample {
+                        time_pos: read_f64(c"time-pos"),
+                        avsync: read_f64(c"avsync"),
+                        speed: read_f64(c"speed"),
+                        vo_drops: read_i64(c"frame-drop-count"),
+                        decoder_drops: read_i64(c"decoder-frame-drop-count"),
+                        hwdec: read_string(c"hwdec-current"),
+                        width: read_i64(c"video-params/w"),
+                        height: read_i64(c"video-params/h"),
+                    };
+                    if let Ok(mut slot) = out.lock() {
+                        *slot = sample;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            });
+        latest
+    }
+
     /// 在渲染线程上建 render context。必须在 GL 上下文 current 时调用。
     ///
     /// # Safety
@@ -323,13 +420,13 @@ impl MpvPlayer {
 
     /// 直接写一个 mpv 属性。
     ///
-    /// 只给探针用：`PlayerPort` 的命令集是**领域层**的词汇（ADR-003），不该为了
-    /// 调一次 `hwdec` 就往里加一个「随便写属性」的口子。探针要的恰恰是那种
-    /// 口子——它在问「mpv 这边到底怎么回事」，不是在实现播放语义。
+    /// 只给探针与实验台用：`PlayerPort` 的命令集是**领域层**的词汇（ADR-003），
+    /// 不该为了调一次 `hwdec` 就往里加一个「随便写属性」的口子。探针要的恰恰是
+    /// 那种口子——它在问「mpv 这边到底怎么回事」，不是在实现播放语义。
     ///
-    /// 桌面那条路（`src/main.rs`）不用它，所以在非 Android 目标上它是死代码——
-    /// 这个模块被两个 target 各编一遍（见 `src/lib.rs` 的说明）。
-    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    /// 桌面 `src/main.rs` 只在 #210 的切清晰度里用它写 `start`；#218 的 interp
+    /// 可执行文件不用，所以那边是死代码（这个模块被几个 target 各编一遍）。
+    #[allow(dead_code)]
     pub fn debug_set_property(&self, name: &str, value: &str) -> Result<()> {
         self.set_property_string(name, value)
     }

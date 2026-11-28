@@ -414,6 +414,22 @@ abstract final class RustDynamic {
     }
   }
 
+  /// 动态富文本点击时按需取图片列表。
+  static Future<LoadingState<api.DynPicPageData>> dynPic({
+    required Object id,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      final result = await api.dynPic(
+        context: await _readContext(Api.dynPic),
+        id: id.toString(),
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('动态图片', e, st);
+    }
+  }
+
   /// 话题页顶部。**走 app 网关**，与其余几条不同域名。
   static Future<LoadingState<api.TopicTopData>> topicTop({
     required String topicId,

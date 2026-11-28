@@ -951,4 +951,5 @@ git log --no-merges --format='C %h %s' --name-only <UPSTREAM_TIP>..HEAD
 `lib/pages/setting/pages/play_speed_set.dart` 及 `lib/utils/storage_pref.dart`、
 `storage_key.dart` 增加倍速输入、步进和跨视频记忆。
 同步上游时保留 Rust 领域层的输入范围、步进与 1× 切换规则，宿主只处理菜单、
-播放器调用与本地存储。上游文件计数在合入后按 §6 重算。
+播放器调用与本地存储。相对上游 tip `2dd24225b` 核查，上述 5 个宿主文件
+此前均已在「修改」集合中，本次让该集合增加 **0** 个文件。

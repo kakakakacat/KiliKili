@@ -876,6 +876,15 @@ iOS 边缘返回）。飞行和落地用的都是卡片上那张已解码的图�
 S16 listener 的匿名请求返回 -101，暂用明确标明来源的手工 fixture 约束
 投影规则，真实响应形状留到 QA M37，不能把这份 fixture 写成抓包样本。
 
+### 动态按需图片切片（#150，2026-11-28）
+
+按 §6 对 `2dd24225b..origin/main` 与本工作树逐文件核对：这次触及的
+`lib/http/dynamics.dart`、`lib/models/dynamics/result.dart`、
+`lib/pages/dynamics/widgets/rich_node_panel.dart` 三个上游文件在本片之前
+均已与上游分叉，因此修改文件总数与「实质改动」分类的增量都是 **0**。
+同步上游时，按需图片请求及 `src` 投影应在 Rust 侧核对；卡片树仍按后续
+多态卡片切片处理。
+
 ## 6. 如何重新计算
 
 这份清单会过时。重算方式：

@@ -19,7 +19,7 @@ import 'package:kilikili/utils/utils.dart';
 import 'package:kilikili/utils/wbi_sign.dart';
 import 'package:dio/dio.dart';
 
-/// 动态域剩下还在 Dart 的接口。**S5 续单（#150）第一批之后还剩 13 条。**
+/// 动态域剩下还在 Dart 的接口。**S5 续单（#150）图片切片之后还剩 12 条。**
 ///
 /// 已迁到 Rust（见 `lib/services/rust/rust_dynamic.dart`）：专栏信息、文集、
 /// 话题顶部、推荐话题、部落气泡，以及发布页的话题搜索（那条原在
@@ -31,7 +31,7 @@ import 'package:dio/dio.dart';
 /// 剩下这些留在 Dart 是**刻意的**，分两类，别顺手一起迁：
 ///
 /// 1. **经过枢纽模型的**——`followDynamic`、`dynamicDetail`、`opusDetail`、
-///    `topicFeed`、`topicFold`、`dynPic`。它们全部产出或消费
+///    `topicFeed`、`topicFold`。它们全部产出或消费
 ///    `lib/models/dynamics/result.dart` 里的 `DynamicItemModel`（1426 行的
 ///    多态卡片树）。那棵树必须整棵一次迁完，否则两边会同时持有半棵；
 ///    它是 #150 的下一批，也是最大的一批。
@@ -364,25 +364,6 @@ abstract final class DynamicsHttp {
       } else {
         return Success(TopicCardList.fromJson(list));
       }
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
-  static Future<LoadingState<List<OpusPicModel>?>> dynPic(dynamic id) async {
-    final res = await Request().get(
-      Api.dynPic,
-      queryParameters: {
-        'id': id,
-        'web_location': 333.1368,
-      },
-    );
-    if (res.data['code'] == 0) {
-      return Success(
-        (res.data['data'] as List?)
-            ?.map((e) => OpusPicModel.fromJson(e))
-            .toList(),
-      );
     } else {
       return Error(res.data['message']);
     }

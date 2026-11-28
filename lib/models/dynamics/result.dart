@@ -1268,6 +1268,8 @@ class FilePicModel extends PicModel {
 }
 
 class OpusPicModel extends PicModel {
+  // 动态卡片解析和发布页仍以本模型表示图片。按需图片请求已在 #150
+  // 的 dynPic 切片迁入 Rust；本模型随 #150 的多态卡片切片删除。
   OpusPicModel({
     this.width,
     this.height,

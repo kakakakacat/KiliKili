@@ -1,0 +1,8 @@
+{
+  "code": 0,
+  "message": "0",
+  "data": [
+    {"src": "https://cdn.example.invalid/pic-1.jpg", "width": 800, "height": 600, "url": "https://cdn.example.invalid/pic-1.jpg"},
+    {"src": "https://cdn.example.invalid/pic-2.jpg", "width": 640, "height": 480}
+  ]
+}

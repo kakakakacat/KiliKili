@@ -1,15 +1,14 @@
-import 'dart:io' show Platform;
-
 import 'package:kilikili/common/widgets/emote_tooltip.dart';
 import 'package:kilikili/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/common/widgets/image_grid/image_grid_view.dart';
-import 'package:kilikili/http/dynamics.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/http/search.dart';
 import 'package:kilikili/models/common/image_preview_type.dart'
     show SourceModel;
 import 'package:kilikili/models/dynamics/result.dart';
+import 'package:kilikili/rust/api/dynamic.dart' as api;
+import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/pages/article/view.dart';
 import 'package:kilikili/pages/dynamics/widgets/vote.dart';
 import 'package:kilikili/utils/page_utils.dart';
@@ -20,6 +19,10 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _linkFoldedText = '网页链接';
+
+/// 仅缓存 Rust 图片响应。旧卡片模型的 `pics` / `dynPic` 要随 #150 的
+/// 多态卡片切片一并删除；这里不把 Rust 数据还原成 Dart 模型。
+final _dynPicCache = Expando<List<api.DynPicData>>();
 
 // 富文本
 TextSpan? richNode(
@@ -320,20 +323,33 @@ TextSpan? richNode(
                         return;
                       }
 
-                      DynamicsHttp.dynPic(i.rid).then((res) {
-                        if (res case Success(:final response)) {
-                          if (Platform.isAndroid) {
-                            i.pics = response;
+                      if (_dynPicCache[i] case final cached?
+                          when cached.isNotEmpty) {
+                        PageUtils.imageView(
+                          imgList: cached
+                              .map((e) => SourceModel(url: e.src))
+                              .toList(),
+                        );
+                        return;
+                      }
+
+                      if (i.rid case final rid?) {
+                        RustDynamic.dynPic(id: rid).then((res) {
+                          if (res case Success(:final response)) {
+                            final images = response.items;
+                            if (images != null && images.isNotEmpty) {
+                              _dynPicCache[i] = images;
+                              PageUtils.imageView(
+                                imgList: images
+                                    .map((e) => SourceModel(url: e.src))
+                                    .toList(),
+                              );
+                            }
                           } else {
-                            i.dynPic = response;
+                            res.toast();
                           }
-                          if (response != null && response.isNotEmpty) {
-                            onView(response);
-                          }
-                        } else {
-                          res.toast();
-                        }
-                      });
+                        });
+                      }
                     },
                 ),
               );

@@ -738,6 +738,59 @@ pub struct ArticleInfoResult {
 }
 
 #[derive(Debug, Clone)]
+pub struct DynPicData {
+    pub src: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DynPicPageData {
+    pub items: Option<Vec<DynPicData>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DynPicResult {
+    pub data: Option<DynPicPageData>,
+    pub error_kind: Option<String>,
+    pub error_detail: Option<String>,
+    pub error_code: Option<i64>,
+}
+
+/// 动态富文本的按需图片列表。
+pub async fn dyn_pic(context: DynamicReadContext, id: String) -> DynPicResult {
+    let (ctx, transport, _, _) = context.split();
+    let result = init::runtime()
+        .spawn(async move { dynamic::fetch_dyn_pic(&transport, &ctx, &id).await })
+        .await
+        .unwrap_or_else(|_| {
+            Err(DomainError::new(
+                ErrorKind::Protocol,
+                "动态图片工作任务未完成",
+            ))
+        });
+    match result {
+        Ok(page) => DynPicResult {
+            data: Some(DynPicPageData {
+                items: page.items.map(|items| {
+                    items
+                        .into_iter()
+                        .map(|item| DynPicData { src: item.src })
+                        .collect()
+                }),
+            }),
+            error_kind: None,
+            error_detail: None,
+            error_code: None,
+        },
+        Err(error) => DynPicResult {
+            data: None,
+            error_kind: Some(error.kind().to_string()),
+            error_detail: Some(error.detail().into()),
+            error_code: error.code(),
+        },
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct ArticleListInfoData {
     pub id: Option<i64>,
     pub name: Option<String>,

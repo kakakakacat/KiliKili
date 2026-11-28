@@ -1,0 +1,6 @@
+{
+  "items": [
+    {"src": "https://cdn.example.invalid/pic-1.jpg"},
+    {"src": "https://cdn.example.invalid/pic-2.jpg"}
+  ]
+}

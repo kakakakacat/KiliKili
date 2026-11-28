@@ -31,6 +31,18 @@ pub struct LikeListPage {
     pub total_count: i64,
 }
 
+/// 动态富文本按需展开的图片；只保留预览调用点使用的地址。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DynPic {
+    pub src: String,
+}
+
+/// `data: null` 表示没有图片，与空数组一样不会打开预览，但仍是成功响应。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DynPicPage {
+    pub items: Option<Vec<DynPic>>,
+}
+
 /// 预约卡片在创建页展示的数据。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReserveInfo {

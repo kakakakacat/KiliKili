@@ -944,3 +944,11 @@ git log --no-merges --format='C %h %s' --name-only <UPSTREAM_TIP>..HEAD
 新增 **1123**、删除 **389**；新增数包含本次短条组件和测试文件，未计未纳入版本
 控制的尺寸示意图。（本段原先记的 856 / 337 / 519 / 1092 / 369 是 2026-11-28 上午
 那一版 main 下的读数，这次合入后重算，见 §2。）
+
+### 播放器灵活倍速（#291，2026-11-29）
+
+`lib/plugin/pl_player/controller.dart`、`view/view.dart`、
+`lib/pages/setting/pages/play_speed_set.dart` 及 `lib/utils/storage_pref.dart`、
+`storage_key.dart` 增加倍速输入、步进和跨视频记忆。
+同步上游时保留 Rust 领域层的输入范围、步进与 1× 切换规则，宿主只处理菜单、
+播放器调用与本地存储。上游文件计数在合入后按 §6 重算。

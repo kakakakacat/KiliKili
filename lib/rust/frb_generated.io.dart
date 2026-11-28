@@ -3,52 +3,52 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
-import 'api/audio.dart';
-import 'api/cover_scrim.dart';
-import 'api/danmaku.dart';
-import 'api/dynamic.dart';
-import 'api/fav.dart';
-import 'api/glass_droplet.dart';
-import 'api/grpc.dart';
-import 'api/history.dart';
-import 'api/im.dart';
-import 'api/init.dart';
-import 'api/live.dart';
-import 'api/live_danmaku.dart';
-import 'api/login.dart';
-import 'api/media_select.dart';
-import 'api/misc.dart';
-import 'api/msg.dart';
-import 'api/pgc.dart';
-import 'api/play_url.dart';
-import 'api/play_url_fetch.dart';
-import 'api/playback.dart';
-import 'api/player_port.dart';
-import 'api/relation.dart';
-import 'api/reply.dart';
-import 'api/reply_grpc.dart';
-import 'api/search.dart';
-import 'api/search_suggest.dart';
-import 'api/space.dart';
-import 'api/sponsor_block.dart';
-import 'api/subtitle.dart';
-import 'api/transport.dart';
-import 'api/upload.dart';
-import 'api/user.dart';
-import 'api/video_detail.dart';
-import 'api/video_detail_fetch.dart';
-import 'api/video_feed.dart';
-import 'api/video_page.dart';
-import 'api/video_write.dart';
-import 'api/wbi.dart';
-import 'api/write.dart';
+import 'package:kilikili/rust/api/audio.dart';
+import 'package:kilikili/rust/api/cover_scrim.dart';
+import 'package:kilikili/rust/api/danmaku.dart';
+import 'package:kilikili/rust/api/dynamic.dart';
+import 'package:kilikili/rust/api/fav.dart';
+import 'package:kilikili/rust/api/glass_droplet.dart';
+import 'package:kilikili/rust/api/grpc.dart';
+import 'package:kilikili/rust/api/history.dart';
+import 'package:kilikili/rust/api/im.dart';
+import 'package:kilikili/rust/api/init.dart';
+import 'package:kilikili/rust/api/live.dart';
+import 'package:kilikili/rust/api/live_danmaku.dart';
+import 'package:kilikili/rust/api/login.dart';
+import 'package:kilikili/rust/api/media_select.dart';
+import 'package:kilikili/rust/api/misc.dart';
+import 'package:kilikili/rust/api/msg.dart';
+import 'package:kilikili/rust/api/pgc.dart';
+import 'package:kilikili/rust/api/play_url.dart';
+import 'package:kilikili/rust/api/play_url_fetch.dart';
+import 'package:kilikili/rust/api/playback.dart';
+import 'package:kilikili/rust/api/playback_speed.dart';
+import 'package:kilikili/rust/api/player_port.dart';
+import 'package:kilikili/rust/api/relation.dart';
+import 'package:kilikili/rust/api/reply.dart';
+import 'package:kilikili/rust/api/reply_grpc.dart';
+import 'package:kilikili/rust/api/search.dart';
+import 'package:kilikili/rust/api/search_suggest.dart';
+import 'package:kilikili/rust/api/space.dart';
+import 'package:kilikili/rust/api/sponsor_block.dart';
+import 'package:kilikili/rust/api/subtitle.dart';
+import 'package:kilikili/rust/api/transport.dart';
+import 'package:kilikili/rust/api/upload.dart';
+import 'package:kilikili/rust/api/user.dart';
+import 'package:kilikili/rust/api/video_detail.dart';
+import 'package:kilikili/rust/api/video_detail_fetch.dart';
+import 'package:kilikili/rust/api/video_feed.dart';
+import 'package:kilikili/rust/api/video_page.dart';
+import 'package:kilikili/rust/api/video_write.dart';
+import 'package:kilikili/rust/api/wbi.dart';
+import 'package:kilikili/rust/api/write.dart';
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 
-import 'frb_generated.dart';
-
+import 'package:kilikili/rust/frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {

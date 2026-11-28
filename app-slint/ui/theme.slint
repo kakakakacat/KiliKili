@@ -1,0 +1,44 @@
+// 主题（RFC §7.2 模块 0：主题与设计系统、深色模式）。
+//
+// 配色是 Flutter 版默认主题「经典粉」（种子色 #FB7299，Material 3
+// `ColorScheme.fromSeed` 的 tonal spot）的近似值，按需要的那几个角色抄过来。
+// **不是逐位算出来的**：Flutter 用 material_color_utilities 在运行时从种子色
+// 推一整套色调，Slint 这边没有那套算法。对照截图发现偏差时直接改这里的值；
+// 等「设置」模块（10）要支持换主题色时，再把调色算法放进 Rust、这里改成由
+// Rust 注入。
+//
+// 深色模式跟随系统（Palette.color-scheme）。
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    out property <color> primary: dark ? #ffb1c6 : #8b4a60;
+    out property <color> on-primary: dark ? #551d32 : #ffffff;
+    out property <color> primary-container: dark ? #6f3348 : #ffd9e2;
+    out property <color> secondary-container: dark ? #5a3f47 : #ffd9e2;
+    out property <color> on-secondary-container: dark ? #ffd9e2 : #2b151c;
+    out property <color> surface: dark ? #191113 : #fff8f8;
+    out property <color> on-surface: dark ? #efdfe1 : #22191c;
+    out property <color> on-surface-variant: dark ? #d5c2c6 : #514347;
+    out property <color> outline: dark ? #9e8c90 : #837377;
+    out property <color> surface-container-low: dark ? #22191c : #fff0f2;
+    out property <color> surface-container-highest: dark ? #3c3235 : #f0dee1;
+    out property <color> shadow: #000000;
+    out property <color> error: dark ? #ffb4ab : #ba1a1a;
+
+    // 卡片尺寸，与 Flutter 的 `Grid.coverCardDelegate` / `CoverScrimCard`
+    // 一一对应。改其中一个要同时改另一边，否则两个宿主对照回归时网格列数
+    // 对不上。
+    out property <length> card-max-width: 240px;     // Pref.smallCardWidth 默认值
+    out property <float> cover-ratio: 16 / 10;       // Style.coverCardRatio
+    out property <length> card-radius: 14px;         // Style.coverCardRadius
+    out property <length> grid-main-spacing: 8px;
+    out property <length> grid-cross-spacing: 2px;
+    out property <length> card-margin: 4px;          // Material Card 的默认外边距
+    out property <length> title-font-size: 14px;
+    out property <float> title-line-height: 1.32;
+    // CoverScrimCard.textExtent(2)：上下内边距 6 + 两行标题。
+    out property <length> card-text-extent: 6px + 6px + 2 * title-font-size * title-line-height;
+}

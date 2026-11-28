@@ -1,0 +1,118 @@
+//! KiliKili 的 Slint 宿主（RFC-0001 §4、§7.2，issue #334 / #335）。
+//!
+//! 调试用的环境变量（都不设时就是普通启动）：
+//!
+//! - `KK_WINDOW_POS=x,y`：窗口开在这个物理像素位置，并且**不激活**。开发机
+//!   上常有人在主屏用着，默认开窗会抢走焦点（AGENTS.md 外的本机约定，见
+//!   `spikes/slint-glass/shot.ps1`）。
+//! - `KK_SNAPSHOT=路径`：启动 `KK_SNAPSHOT_MS` 毫秒（默认 6000）后用
+//!   `take_snapshot` 自己出一张 PNG 然后退出。截屏在多屏、全屏游戏、DPI
+//!   缩放下都不可靠，让程序自己出图最稳。
+//! - `KK_SCROLL=n`：出图前把热门列表滚下去 n 屏，用来验到底加载。
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod covers;
+mod hot;
+mod pager;
+
+use std::time::Duration;
+
+use slint::ComponentHandle;
+
+/// Slint 生成的代码。单独包一层是为了只对它放宽 lint：生成代码里满是
+/// `unwrap()`，那是 Slint 自己的不变式，不是我们写的错误处理。
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::unwrap_used,
+    clippy::expect_used
+)]
+mod ui {
+    slint::include_modules!();
+}
+pub use ui::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    place_window_without_stealing_focus()?;
+
+    // 两个工作线程足够：首页同时在飞的只有一个列表请求和至多六个封面下载，
+    // 都是等网络；解码另走 spawn_blocking。
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
+    let covers = covers::Covers::new()?;
+
+    let app = AppWindow::new()?;
+    app.global::<CardText>().on_indent(hot::indent);
+    hot::install(&app, rt.handle().clone(), covers);
+
+    schedule_snapshot(&app);
+    app.run()?;
+    // 运行时里可能还有在飞的封面下载；不等它们，直接丢。
+    rt.shutdown_background();
+    Ok(())
+}
+
+fn place_window_without_stealing_focus() -> Result<(), slint::PlatformError> {
+    let Ok(spec) = std::env::var("KK_WINDOW_POS") else {
+        return Ok(());
+    };
+    let Some((x, y)) = spec
+        .split_once(',')
+        .and_then(|(a, b)| Some((a.trim().parse::<i32>().ok()?, b.trim().parse::<i32>().ok()?)))
+    else {
+        eprintln!("KK_WINDOW_POS 应为 `x,y`（物理像素），收到 {spec:?}，忽略");
+        return Ok(());
+    };
+    slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(move |attrs| {
+            attrs
+                .with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(x, y))
+                // 位置和「不激活」必须在创建之前定，事后再挪焦点已经被抢了。
+                .with_active(false)
+        })
+        .select()
+}
+
+fn schedule_snapshot(app: &AppWindow) {
+    let Ok(path) = std::env::var("KK_SNAPSHOT") else {
+        return;
+    };
+    let ms = std::env::var("KK_SNAPSHOT_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(6000);
+    let scrolls: u32 = std::env::var("KK_SCROLL")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let weak = app.as_weak();
+    // 先滚，等新的一页回来，再出图。
+    if scrolls > 0 {
+        let weak = weak.clone();
+        slint::Timer::single_shot(Duration::from_millis(ms / 2), move || {
+            if let Some(app) = weak.upgrade() {
+                app.invoke_debug_scroll(i32::try_from(scrolls).unwrap_or(i32::MAX));
+            }
+        });
+    }
+    slint::Timer::single_shot(Duration::from_millis(ms), move || {
+        let Some(app) = weak.upgrade() else { return };
+        match app.window().take_snapshot() {
+            Ok(buf) => {
+                let (w, h) = (buf.width(), buf.height());
+                match image::RgbaImage::from_raw(w, h, buf.as_bytes().to_vec()) {
+                    Some(img) => match img.save(&path) {
+                        Ok(()) => println!("SNAPSHOT 已写 {path} ({w}x{h})"),
+                        Err(e) => eprintln!("SNAPSHOT 写文件失败：{e}"),
+                    },
+                    None => eprintln!("SNAPSHOT 像素缓冲尺寸对不上：{w}x{h}"),
+                }
+            }
+            Err(e) => eprintln!("SNAPSHOT take_snapshot 失败：{e}"),
+        }
+        let _ = slint::quit_event_loop();
+    });
+}

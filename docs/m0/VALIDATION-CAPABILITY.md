@@ -239,8 +239,11 @@ Android 的 Rust 交叉编译改为手动 dispatch（§2.1）；五个 app workf
 **job 的 `name:` 就是 ruleset 认的那个检查名**，改掉它 ruleset 就对不上，
 所有 PR 会永久停在 `BLOCKED`。这是本机制唯一会静默失效的方式。
 
-门本身**只聚合、不跑测试**：`needs: [rust, flutter, proto, android, ios, macos,
-windows, linux]`，再逐个核对 `needs.*.result`。真正的回归在被聚合的工作流
+门本身**只聚合、不跑测试**：`needs: [rust, flutter, proto, app-slint, android,
+ios, macos, windows, linux]`，再逐个核对 `needs.*.result`。`app-slint`
+（2026-11-28，#335）是 Slint 宿主的 fmt / clippy / test，见 `app-slint.yml`：
+它是另一个 cargo workspace，所以单独一条工作流，只在 Linux 上跑，测试不开
+窗口；和 rust / flutter / proto / android 一样是必需项，不在放宽范围内。真正的回归在被聚合的工作流
 里，在门里重跑一遍只会让同一份测试跑两次。`rust.yml` 与 `flutter-test.yml`
 为此改成纯 `workflow_call`，只由 ci.yml 调用，不再自己监听事件。
 

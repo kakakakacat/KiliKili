@@ -39,6 +39,12 @@ jobs:
     name: Protobuf descriptor consistency
     uses: ./.github/workflows/proto.yml
 
+  # Slint 宿主（#335）。与 rust 分开：它是另一个 cargo workspace，见
+  # app-slint.yml 的说明。
+  app-slint:
+    name: Slint host checks
+    uses: ./.github/workflows/app-slint.yml
+
   android:
     name: Android package and native library
     runs-on: ubuntu-latest
@@ -123,12 +129,13 @@ jobs:
   gate:
     name: regression gate
     if: always()
-    needs: [rust, flutter, proto, android, ios, macos, windows, linux]
+    needs: [rust, flutter, proto, app-slint, android, ios, macos, windows, linux]
     runs-on: ubuntu-latest
     env:
       RUST_RESULT: ${{ needs.rust.result }}
       PROTO_RESULT: ${{ needs.proto.result }}
       FLUTTER_RESULT: ${{ needs.flutter.result }}
+      APP_SLINT_RESULT: ${{ needs.app-slint.result }}
       ANDROID_RESULT: ${{ needs.android.result }}
       IOS_RESULT: ${{ needs.ios.result }}
       MACOS_RESULT: ${{ needs.macos.result }}
@@ -140,7 +147,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for result in "$RUST_RESULT" "$FLUTTER_RESULT" "$PROTO_RESULT" "$ANDROID_RESULT"; do
+          for result in "$RUST_RESULT" "$FLUTTER_RESULT" "$PROTO_RESULT" "$APP_SLINT_RESULT" "$ANDROID_RESULT"; do
             if [[ "$result" != success ]]; then
               echo "Required PR check ended with: $result" >&2
               exit 1

@@ -1,0 +1,5 @@
+# 与 `rust/rust-toolchain.toml` 同版本：app-slint 以 path 依赖编译那边的
+# crate，两边 rustc 不一致的话，同一份代码的 clippy 结论会不一样。
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]

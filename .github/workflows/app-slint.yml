@@ -1,0 +1,55 @@
+# Slint 宿主 `app-slint/` 的 fmt / clippy / test（issue #335）。
+#
+# 单独一条工作流、单独一个 cargo workspace，不并进 rust.yml：那边要交叉编译
+# Android / iOS，带上 Slint 的窗口与渲染依赖会拖慢所有作业。这里只在 Linux
+# 上跑——问的是「代码对不对」，不是「五端能不能出包」，后者随各端打包 job
+# 另做。
+#
+# 测试不开窗口（分页状态机、封面缓存与解码都是纯逻辑），runner 上没有显示器
+# 也能跑。
+name: app-slint
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: app-slint-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: app-slint
+
+jobs:
+  check:
+    name: fmt / clippy / test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # winit / Slint 在 Linux 上编译期要的系统库。缺了的话 build script
+      # 报的是 pkg-config 找不到某个 .pc，看起来不像依赖问题。
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig1-dev libxkbcommon-dev libwayland-dev
+
+      - name: Show toolchain
+        run: |
+          rustc --version
+          cargo --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app-slint
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test

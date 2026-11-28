@@ -202,6 +202,17 @@ PiliPlus-Rust/
   部分。跨 FFI 的形状（Rust 持有分桶结果，Dart 每 100ms 取一桶）与正则不
   等价时的处理见 [ADR-010](adr/ADR-010-danmaku-engine-ffi-and-regex.md)。
 
+- **`app-slint/`（2026-11-28，#335）已建立**，在仓库根、**不进 `rust/`
+  workspace**：那边的 CI 要交叉编译 Android / iOS，带上 Slint 的窗口与渲染
+  依赖会拖慢所有作业。它以 path 依赖调 `bili-api` / `bili-core` /
+  `bili-domain`，与 `bridge_flutter` 平级；CI 是单独的 `app-slint.yml`
+  （fmt / clippy / test，Linux），已并入回归门。目前只有首页框架与热门标签。
+  - Slint 宿主没有 Dart 可问的默认值放 `bili_api::defaults`（未登录请求的
+    base url、UA、referer、超时与匿名请求头）；不放 `bili-protocol`，因为那边
+    改常量要升 `PROTOCOL_VERSION`（ADR-008），而这些是「请求怎么发」的默认值。
+  - 列表卡片的文字规则放 `bili_core::display_format`（计数「万/亿」、时长、
+    相对日期）与 `bili_core::image_url`（缩略图后缀、http→https）。Flutter
+    仍用 Dart 那几份，随各页面迁到 Slint 时删。
 - `bili-grpc`（#133 / ADR-012）仅放按消息依赖闭包生成的 prost 类型，不导出给
   FRB。生成器是独立开发工具，普通构建不运行它、不需要 protoc。首批只覆盖
   metadata 和弹幕/字幕请求；已有两个手写响应解码器继续保留。gRPC 帧、状态头

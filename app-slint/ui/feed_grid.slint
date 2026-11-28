@@ -1,0 +1,141 @@
+// 通用的封面卡片网格（RFC §7.2 模块 0「通用列表」）：首屏加载、错误、空态、
+// 到底自动加载下一页、页脚状态。数据与分页状态机在 Rust（src/feed.rs），
+// 这里只负责摆放和把「快到底了」告诉 Rust。
+
+import { ListView, Button } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { CoverCard, VideoCard } from "cover_card.slint";
+
+export enum FeedPhase {
+    // 首屏还没回来。
+    loading,
+    // 首屏失败，`error` 里是原因。
+    error,
+    // 有数据（可能为空，空就显示空态）。
+    ready,
+}
+
+export enum FooterPhase {
+    idle,
+    loading,
+    // 下一页失败，点页脚重试。
+    error,
+    // 服务端不再给数据了。
+    end,
+}
+
+export component FeedGrid inherits Rectangle {
+    in property <[VideoCard]> items;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    callback load-more();
+    callback retry();
+
+    // 列数与卡片尺寸，公式照 Flutter 的 `SliverGridDelegateWithExtentAndRatio`：
+    // 列数 = ceil(宽 / (最大宽 + 列间距))，至少 1。
+    property <length> avail: self.width;
+    property <int> cols: max(1, ceil(avail / (Theme.card-max-width + Theme.grid-cross-spacing)));
+    property <length> cell-w: (avail - Theme.grid-cross-spacing * (cols - 1)) / cols;
+    property <length> cell-h: cell-w / Theme.cover-ratio + Theme.card-text-extent;
+    property <int> rows: ceil(items.length / cols);
+
+    // 离底部还剩多少就开始取下一页。Flutter 是「最后一张卡片被构建时」，
+    // 等价于提前大约一屏；这里取一行卡片的高度再加一屏的一半。
+    property <length> prefetch: cell-h + self.height / 2;
+
+    // 调试出图用（KK_SCROLL）：往下滚 n 屏，滚到底为止。
+    public function scroll-pages(n: int) {
+        list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
+    }
+
+    function maybe-load-more() {
+        if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
+            if -list.content-y + list.visible-height + prefetch >= list.content-height {
+                load-more();
+            }
+        }
+    }
+
+    if phase == FeedPhase.loading: ListView {
+        // 骨架：十张灰卡片，与 Flutter 的 coverGridSkeleton 同数。
+        for r in ceil(10 / cols): Rectangle {
+            height: cell-h + Theme.grid-main-spacing;
+            for c in cols: CoverCard {
+                skeleton: true;
+                x: c * (cell-w + Theme.grid-cross-spacing) + Theme.card-margin;
+                y: Theme.card-margin;
+                width: cell-w - 2 * Theme.card-margin;
+                height: cell-h - 2 * Theme.card-margin;
+            }
+        }
+    }
+
+    if phase == FeedPhase.error || (phase == FeedPhase.ready && items.length == 0): VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        Text {
+            horizontal-alignment: center;
+            text: phase == FeedPhase.error ? error : "没有数据";
+            color: Theme.outline;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "重试";
+                clicked => {
+                    retry();
+                }
+            }
+        }
+    }
+
+    list := ListView {
+        visible: phase == FeedPhase.ready && items.length > 0;
+        // 页脚占最后一行。
+        for r in rows + 1: Rectangle {
+            height: r < rows ? cell-h + Theme.grid-main-spacing : 64px;
+
+            if r < rows: Rectangle {
+                for c in cols: CoverCard {
+                    visible: r * cols + c < items.length;
+                    item: items[r * cols + c];
+                    x: c * (cell-w + Theme.grid-cross-spacing) + Theme.card-margin;
+                    y: Theme.card-margin;
+                    width: cell-w - 2 * Theme.card-margin;
+                    height: cell-h - 2 * Theme.card-margin;
+                }
+            }
+
+            if r == rows: Rectangle {
+                Text {
+                    text: footer == FooterPhase.loading ? "加载中…"
+                        : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
+                        : footer == FooterPhase.end ? "没有更多了" : "";
+                    color: footer == FooterPhase.error ? Theme.error : Theme.outline;
+                    font-size: 12px;
+                }
+
+                TouchArea {
+                    enabled: footer == FooterPhase.error;
+                    clicked => {
+                        retry();
+                    }
+                }
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}

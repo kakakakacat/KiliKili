@@ -1,0 +1,186 @@
+// KiliKili 的 Slint 宿主入口：目前只有首页（RFC §7.2 模块 1，issue #334）。
+//
+// 首页六个标签照 Flutter 的 `HomeTabType` 的顺序：直播 / 推荐 / 热门 / 分区 /
+// 番剧 / 影视。#335 只做热门，其余是占位。
+
+import { Theme } from "theme.slint";
+import { CoverCard, VideoCard, CardText } from "cover_card.slint";
+import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+
+export { CardText, VideoCard, FeedPhase, FooterPhase }
+
+// 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
+export global HotFeed {
+    in property <[VideoCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    callback load-more();
+    callback retry();
+    callback refresh();
+}
+
+component SearchBar inherits Rectangle {
+    height: 44px;
+    border-radius: 22px;
+    background: Theme.on-secondary-container.with-alpha(0.05);
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 5px;
+        spacing: 10px;
+        Image {
+            source: @image-url("icons/search.svg");
+            colorize: Theme.on-secondary-container;
+            width: 24px;
+            height: 24px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            // 默认搜索词要请求接口，随「搜索」模块（2）接入。
+            text: "搜索";
+            color: Theme.outline;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component Avatar inherits Rectangle {
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    background: Theme.secondary-container;
+    Image {
+        source: @image-url("icons/person.svg");
+        colorize: Theme.on-secondary-container;
+        width: 22px;
+        height: 22px;
+    }
+}
+
+component TabChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    height: 32px;
+    width: label-text.preferred-width + 24px;
+    border-radius: self.height / 2;
+    background: selected ? Theme.primary : Theme.surface-container-highest;
+    animate background { duration: 150ms; }
+    label-text := Text {
+        text: label;
+        color: selected ? Theme.on-primary : Theme.on-surface-variant;
+        font-size: 14px;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Placeholder inherits Rectangle {
+    in property <string> label;
+    Text {
+        text: "「\{label}」尚未迁移到 Slint";
+        color: Theme.outline;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "KiliKili";
+    preferred-width: 1100px;
+    preferred-height: 760px;
+    min-width: 360px;
+    min-height: 480px;
+    background: Theme.surface;
+    default-font-size: 14px;
+
+    // 默认打开「热门」。Flutter 默认是「推荐」，推荐切片下沉 Rust 之后
+    // （#334 第二个子任务）改回 1。
+    in-out property <int> current-tab: 2;
+    // 只给调试出图用（main.rs 的 KK_SCROLL）。
+    callback debug-scroll(int);
+    debug-scroll(n) => {
+        hot-grid.scroll-pages(n);
+    }
+
+    property <[string]> tabs: ["直播", "推荐", "热门", "分区", "番剧", "影视"];
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.F5 {
+                HotFeed.refresh();
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            // 顶栏：Style.topBarHeight = 52，内边距 (14, 6, 14, 0)。
+            HorizontalLayout {
+                height: 52px;
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 6px;
+                spacing: 8px;
+                SearchBar { }
+
+                Avatar {
+                    y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                }
+            }
+
+            // 标签栏：高 42，上边距 4。
+            HorizontalLayout {
+                height: 46px;
+                padding-top: 4px;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 8px;
+                alignment: start;
+                for label[i] in tabs: TabChip {
+                    y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                    label: label;
+                    selected: i == current-tab;
+                    clicked => {
+                        if current-tab == i && i == 2 {
+                            // 再点一次当前标签 = 刷新，与 Flutter 的行为一致。
+                            HotFeed.refresh();
+                        }
+                        current-tab = i;
+                    }
+                }
+            }
+
+            // 各标签的页面用 visible 切换而不是 `if`：`if` 会销毁再重建，
+            // 已加载的列表和滚动位置都会丢（Flutter 那边是 keepAlive）。
+            Rectangle {
+                hot-grid := FeedGrid {
+                    visible: current-tab == 2;
+                    items: HotFeed.items;
+                    phase: HotFeed.phase;
+                    error: HotFeed.error;
+                    footer: HotFeed.footer;
+                    footer-error: HotFeed.footer-error;
+                    load-more => {
+                        HotFeed.load-more();
+                    }
+                    retry => {
+                        HotFeed.retry();
+                    }
+                }
+
+                for label[i] in tabs: Placeholder {
+                    visible: i != 2 && i == current-tab;
+                    label: label;
+                }
+            }
+        }
+    }
+}

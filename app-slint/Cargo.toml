@@ -1,0 +1,57 @@
+# KiliKili 的 Slint 宿主（RFC-0001 §4、§7.2，issue #334 / #335）。
+#
+# **自成一个 workspace，不进 `rust/`**：那边的 CI 要交叉编译 Android / iOS，
+# 带上 Slint 的 GUI 依赖会把所有作业拖慢，也会给只做解析的构建拉进一整套
+# 窗口与渲染栈。业务 crate 以 path 依赖引用，`app-slint` 的 CI 另起一个 job。
+#
+# 这个 crate 只放「宿主」该放的东西：界面、平台调用、把 Rust 结果搬到 UI 线程。
+# 排序、过滤、阈值、格式化一律调 `bili-core` / `bili-api`（AGENTS.md §2）。
+[workspace]
+
+[package]
+name = "kilikili-slint"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+bili-api = { path = "../rust/crates/bili-api" }
+bili-core = { path = "../rust/crates/bili-core" }
+bili-domain = { path = "../rust/crates/bili-domain" }
+
+slint = { version = "~1.19", features = ["unstable-winit-030"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+# 封面下载。与 `rust/Cargo.toml` 的 reqwest 同一组 feature（rustls + webpki
+# 根证书），版本一致时 cargo 只编一份。
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls-webpki-roots",
+    "http2",
+] }
+# 封面解码。只开图床实际会给的三种格式：缩略图规则默认转 webp，源图是
+# jpg/png。
+image = { version = "0.25", default-features = false, features = ["webp", "jpeg", "png"] }
+# 只为取本地时区偏移（「昨天」「今年」按本地日历算，见
+# `bili_core::display_format::relative_date`）。日期规则本身不在这里。
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[build-dependencies]
+slint-build = "~1.19"
+
+[lints.rust]
+unsafe_code = "warn"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+
+# 依赖按 opt-level=2 编、自己的代码不优化：Slint 的布局与渲染全在依赖里，
+# 不优化的话连滚动都卡，看不出是自己写慢了还是 debug 构建慢。
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

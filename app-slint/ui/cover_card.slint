@@ -1,0 +1,174 @@
+// 视频封面卡片，对应 Flutter 的 `CoverScrimCard`（经 `VideoCardH` 用在热门）。
+//
+// 与 Flutter 版**刻意不同**的两处，都是 Slint 的 Text 做不到同样的排版：
+//
+// 1. UP 主名胶囊与标题「连成一段文字」：Flutter 用 TextSpan 把胶囊当成行内
+//    元素；Slint 的 Text 没有行内元素，这里把胶囊叠在左上角，再用全角空格把
+//    标题首行顶开（空格串由 Rust 按胶囊宽度给，见 `CardText.indent`）。
+// 2. 右下角日期：Flutter 只让最后一行变窄；这里把日期放在第二行右端，
+//    标题两行都让出日期的宽度。
+//
+// 长按菜单、角标、观看进度不在 #335 的范围（见 #334「不在本 EPIC」）。
+
+import { Theme } from "theme.slint";
+
+export struct VideoCard {
+    title: string,
+    up-name: string,
+    // 已经格式化好的字：计数、时长、日期的规则都在 bili-core。
+    view: string,
+    danmaku: string,
+    duration: string,
+    date: string,
+    cover: image,
+    // 封面地址（已套缩略图规则）。Rust 用它认领异步解码回来的图：刷新之后
+    // 同一行可能已经换成别的视频，按地址比对才不会把旧图贴到新卡片上。
+    cover-url: string,
+}
+
+export global CardText {
+    // 返回能顶开 `width` 宽度的全角空格串。纯排版用途，不涉及任何业务规则，
+    // 只是 Slint 没有「重复字符串」这个内建函数。
+    pure callback indent(length) -> string;
+}
+
+component Stat inherits HorizontalLayout {
+    in property <image> icon;
+    in property <string> text;
+    spacing: 2px;
+    alignment: start;
+    Image {
+        source: icon;
+        width: 12px;
+        height: 12px;
+        y: (parent.height - self.height) / 2;
+    }
+
+    Text {
+        text: text;
+        color: white;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+}
+
+export component CoverCard inherits Rectangle {
+    in property <VideoCard> item;
+    // 骨架态：封面和文字都画成色块。
+    in property <bool> skeleton;
+
+    border-radius: Theme.card-radius;
+    clip: true;
+    background: Theme.surface-container-low;
+    drop-shadow-blur: 3px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: Theme.dark ? transparent : #00000022;
+
+    cover-area := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height - Theme.card-text-extent;
+        background: Theme.surface-container-highest;
+        clip: true;
+
+        if !skeleton: Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: cover;
+        }
+
+        // 顶部信息条：黑色渐变上压播放数、弹幕数、时长（CoverTopInfoBar）。
+        if !skeleton && (item.view != "" || item.danmaku != "" || item.duration != ""): Rectangle {
+            y: 0;
+            height: 48px;
+            background: @linear-gradient(180deg, #000000cc 0%, #00000000 100%);
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 5px;
+                padding-bottom: 14px;
+                spacing: 6px;
+                alignment: space-between;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    if item.view != "": Stat {
+                        icon: @image-url("icons/play.svg");
+                        text: item.view;
+                    }
+                    if item.danmaku != "": Stat {
+                        icon: @image-url("icons/danmaku.svg");
+                        text: item.danmaku;
+                    }
+                }
+
+                Text {
+                    text: item.duration;
+                    color: white;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    text-area := Rectangle {
+        x: 0;
+        y: cover-area.height;
+        width: parent.width;
+        height: Theme.card-text-extent;
+
+        if skeleton: Rectangle {
+            x: 8px;
+            y: 8px;
+            width: parent.width * 0.75;
+            height: 12px;
+            border-radius: 4px;
+            background: Theme.surface-container-highest;
+        }
+
+        if !skeleton: Rectangle {
+            date-label := Text {
+                x: parent.width - self.width - 8px;
+                y: 6px + Theme.title-font-size * Theme.title-line-height * 1.5 - self.height / 2;
+                text: item.date;
+                font-size: 11px;
+                color: Theme.outline;
+            }
+
+            pill := Rectangle {
+                x: 8px;
+                y: 6px + (Theme.title-font-size * Theme.title-line-height - self.height) / 2;
+                visible: item.up-name != "";
+                width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
+                height: pill-text.preferred-height + 2px;
+                border-radius: self.height / 2;
+                background: Theme.primary;
+                pill-text := Text {
+                    text: item.up-name;
+                    font-size: 11px;
+                    font-weight: 500;
+                    color: Theme.on-primary;
+                    overflow: elide;
+                    width: min(self.preferred-width, text-area.width * 0.5);
+                }
+            }
+
+            Text {
+                x: 8px;
+                y: 6px;
+                width: parent.width - 16px - (item.date == "" ? 0 : date-label.width + 6px);
+                height: Theme.title-font-size * Theme.title-line-height * 2;
+                text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
+                font-size: Theme.title-font-size;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: top;
+            }
+        }
+    }
+}

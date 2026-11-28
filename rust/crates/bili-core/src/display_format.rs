@@ -1,6 +1,7 @@
 //! 列表卡片上的计数与时长怎么写成字（#335）。
 //!
-//! 移植自基线 `NumUtils.numFormat` 与 `DurationUtils.formatDuration`。
+//! 移植自基线 `NumUtils.numFormat`、`DurationUtils.formatDuration` 与
+//! `DateFormatUtils.dateFormat`。
 //! 「几位开始用万、保留几位小数、整数时去掉 `.0`」是阈值与舍入规则，换宿主
 //! 不该重写一遍（AGENTS.md §2），所以放这里；Slint 首页直接用。
 //!
@@ -59,9 +60,110 @@ pub fn duration(seconds: i64) -> String {
     }
 }
 
+/// 发布时间：「刚刚 / N分钟前 / N小时前 / 昨天 HH:mm / N天前 / MM-dd /
+/// yyyy-MM-dd」。基线 `DateFormatUtils.dateFormat`（不带自定义格式的那种用法）。
+///
+/// `time` 与 `now` 是 Unix 秒；`utc_offset_secs` 是本地时区相对 UTC 的偏移，
+/// 由宿主给——「昨天」「今年」按本地日历算，而取时区是平台的事。
+/// `time == 0` 是接口的「没有」，返回空串。
+///
+/// 与基线一致的细节：
+/// - 前三档按**时间差**（截断到整分钟/整小时），之后按**日历日**之差；
+///   所以 23 小时前写「23小时前」而不是「昨天」，而 26 小时前、跨了两个
+///   午夜时是「2天前」。
+/// - 未来的时间（时钟偏差）落在「刚刚」。
+#[must_use]
+pub fn relative_date(time: i64, now: i64, utc_offset_secs: i64) -> String {
+    if time == 0 {
+        return String::new();
+    }
+    let diff = now - time;
+    if diff < 60 {
+        return "刚刚".to_owned();
+    }
+    if diff < 3600 {
+        return format!("{}分钟前", diff / 60);
+    }
+    if diff < 86_400 {
+        return format!("{}小时前", diff / 3600);
+    }
+    let local = time + utc_offset_secs;
+    let local_now = now + utc_offset_secs;
+    let (day, today) = (local.div_euclid(86_400), local_now.div_euclid(86_400));
+    let day_diff = today - day;
+    if day_diff == 1 {
+        let secs = local.rem_euclid(86_400);
+        return format!("昨天 {:02}:{:02}", secs / 3600, secs % 3600 / 60);
+    }
+    if day_diff < 4 {
+        return format!("{day_diff}天前");
+    }
+    let (y, m, d) = civil_from_days(day);
+    let (now_y, _, _) = civil_from_days(today);
+    if y == now_y {
+        format!("{m:02}-{d:02}")
+    } else {
+        format!("{y}-{m:02}-{d:02}")
+    }
+}
+
+/// 1970-01-01 起的天数 → 公历年月日。Howard Hinnant 的 `civil_from_days`，
+/// 为一个函数不值得引入日期库。
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 2026-11-28 12:00:00 +08:00
+    const NOW: i64 = 1_795_838_400;
+    const CST: i64 = 8 * 3600;
+
+    #[test]
+    fn relative_dates_follow_the_baseline_tiers() {
+        assert_eq!(relative_date(0, NOW, CST), "");
+        assert_eq!(relative_date(NOW - 59, NOW, CST), "刚刚");
+        assert_eq!(relative_date(NOW + 30, NOW, CST), "刚刚");
+        assert_eq!(relative_date(NOW - 60, NOW, CST), "1分钟前");
+        assert_eq!(relative_date(NOW - 3599, NOW, CST), "59分钟前");
+        assert_eq!(relative_date(NOW - 3600, NOW, CST), "1小时前");
+        assert_eq!(relative_date(NOW - 86_399, NOW, CST), "23小时前");
+        // 前一天 08:30（本地）
+        assert_eq!(relative_date(NOW - 86_400 - 12_600, NOW, CST), "昨天 08:30");
+        assert_eq!(relative_date(NOW - 2 * 86_400, NOW, CST), "2天前");
+        assert_eq!(relative_date(NOW - 3 * 86_400, NOW, CST), "3天前");
+        assert_eq!(relative_date(NOW - 4 * 86_400, NOW, CST), "11-24");
+        // 2025-12-31 23:00 +08:00
+        assert_eq!(relative_date(1_767_193_200, NOW, CST), "2025-12-31");
+    }
+
+    #[test]
+    fn calendar_days_use_the_local_offset() {
+        // 11-28 07:00 → 11-29 09:00（+08:00），相隔 26 小时。按本地日历是
+        // 「昨天」；按 UTC 日历（11-27 23:00 → 11-29 01:00）会算成两天。
+        let t = NOW - 5 * 3600;
+        let now = NOW + 21 * 3600;
+        assert_eq!(relative_date(t, now, CST), "昨天 07:00");
+        assert_eq!(relative_date(t, now, 0), "2天前");
+    }
+
+    #[test]
+    fn civil_dates_round_trip() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(20_421), (2025, 11, 29));
+        assert_eq!(civil_from_days(-1), (1969, 12, 31));
+    }
 
     #[test]
     fn counts_below_ten_thousand_are_verbatim() {

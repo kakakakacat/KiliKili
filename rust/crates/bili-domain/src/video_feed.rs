@@ -231,23 +231,48 @@ impl FeedFilter {
     }
 
     fn is_blocked(&self, item: &FeedVideoItem) -> bool {
-        // mid 缺失时基线是 `contains(null)`，恒为 false（blackMids 里不会
-        // 有 null），即不过滤。
-        item.owner
-            .mid
-            .is_some_and(|mid| self.blocked_mids.contains(&mid))
+        self.blocks_mid(item.owner.mid)
     }
 
     fn matches_title(&self, item: &FeedVideoItem) -> bool {
-        match (&self.ban_word_rcmd, &item.title) {
+        self.matches_title_text(item.title.as_deref())
+    }
+
+    fn matches_zone(&self, item: &FeedVideoItem) -> bool {
+        self.matches_zone_name(item.tname.as_deref())
+    }
+
+    fn matches_duration(&self, item: &FeedVideoItem) -> bool {
+        self.matches_duration_secs(item.duration)
+    }
+
+    fn matches_like_ratio(&self, item: &FeedVideoItem) -> bool {
+        self.matches_like_ratio_of(item.stat.view, item.stat.like)
+    }
+
+    // ---- 按字段判定。首页推荐（`video_rcmd`）的条目不是 FeedVideoItem，
+    // ---- 规则必须是同一份，所以拆成只吃字段的版本。
+
+    /// 拉黑判定。mid 缺失时基线是 `contains(null)`，恒为 false（blackMids
+    /// 里不会有 null），即不过滤。
+    #[must_use]
+    pub fn blocks_mid(&self, mid: Option<i64>) -> bool {
+        mid.is_some_and(|mid| self.blocked_mids.contains(&mid))
+    }
+
+    /// 推荐屏蔽词（基线 `RecommendFilter.filterTitle`）。
+    #[must_use]
+    pub fn matches_title_text(&self, title: Option<&str>) -> bool {
+        match (&self.ban_word_rcmd, title) {
             (Some(re), Some(title)) => re.is_match(title),
             _ => false,
         }
     }
 
-    fn matches_zone(&self, item: &FeedVideoItem) -> bool {
-        // 基线明确要求 tname 非空才判（`i['tname'] != null && ...`）。
-        match (&self.ban_word_zone, &item.tname) {
+    /// 分区屏蔽词。基线明确要求 tname 非空才判（`i['tname'] != null && ...`）。
+    #[must_use]
+    pub fn matches_zone_name(&self, tname: Option<&str>) -> bool {
+        match (&self.ban_word_zone, tname) {
             (Some(re), Some(tname)) => re.is_match(tname),
             _ => false,
         }
@@ -255,26 +280,25 @@ impl FeedFilter {
 
     /// 基线 `RecommendFilter.filterDuration`：`duration > 0 && < 阈值`。
     /// 时长未知（基线是 -1）时不过滤。
-    fn matches_duration(&self, item: &FeedVideoItem) -> bool {
-        item.duration
-            .is_some_and(|d| d > 0 && d < self.min_duration)
+    #[must_use]
+    pub fn matches_duration_secs(&self, duration: Option<i64>) -> bool {
+        duration.is_some_and(|d| d > 0 && d < self.min_duration)
     }
 
     /// 基线 `RecommendFilter.filterLikeRatio`。
     ///
     /// 两个 `> -1` 的判断照抄：服务端用 -1 表示「不公开」，那种条目基线
     /// 是放行的，不是当成 0。
-    fn matches_like_ratio(&self, item: &FeedVideoItem) -> bool {
-        let Some(view) = item.stat.view else {
+    #[must_use]
+    pub fn matches_like_ratio_of(&self, view: Option<i64>, like: Option<i64>) -> bool {
+        let Some(view) = view else {
             // 基线：view 为 null 时整条规则不生效。
             return false;
         };
         if view > -1 && view < self.min_play {
             return true;
         }
-        item.stat
-            .like
-            .is_some_and(|like| like > -1 && like * 100 < self.min_like_ratio * view)
+        like.is_some_and(|like| like > -1 && like * 100 < self.min_like_ratio * view)
     }
 }
 

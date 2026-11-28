@@ -3,13 +3,11 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
-import '../frb_generated.dart';
-import 'grpc.dart';
-
+import 'package:kilikili/rust/frb_generated.dart';
+import 'package:kilikili/rust/api/grpc.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-
-import 'transport.dart';
-import 'write.dart';
+import 'package:kilikili/rust/api/transport.dart';
+import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `into_topic_item`, `into_vote_data`, `into_vote_domain`, `split`, `split`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
@@ -416,7 +414,11 @@ class ArticleListItemStatsData {
   final PlatformInt64? like;
   final PlatformInt64? reply;
 
-  const ArticleListItemStatsData({this.view, this.like, this.reply});
+  const ArticleListItemStatsData({
+    this.view,
+    this.like,
+    this.reply,
+  });
 
   @override
   int get hashCode => view.hashCode ^ like.hashCode ^ reply.hashCode;
@@ -468,7 +470,12 @@ class ArticleStatsData {
   final PlatformInt64? reply;
   final PlatformInt64? share;
 
-  const ArticleStatsData({this.favorite, this.like, this.reply, this.share});
+  const ArticleStatsData({
+    this.favorite,
+    this.like,
+    this.reply,
+    this.share,
+  });
 
   @override
   int get hashCode =>
@@ -533,7 +540,11 @@ class BubbleCategoryData {
   final String? name;
   final PlatformInt64? kind;
 
-  const BubbleCategoryData({this.id, this.name, this.kind});
+  const BubbleCategoryData({
+    this.id,
+    this.name,
+    this.kind,
+  });
 
   @override
   int get hashCode => id.hashCode ^ name.hashCode ^ kind.hashCode;
@@ -552,7 +563,10 @@ class BubbleContentData {
   final String? count;
   final List<BubbleDynData> items;
 
-  const BubbleContentData({this.count, required this.items});
+  const BubbleContentData({
+    this.count,
+    required this.items,
+  });
 
   @override
   int get hashCode => count.hashCode ^ items.hashCode;
@@ -695,7 +709,10 @@ class BubbleSortItemData {
   final PlatformInt64? sortType;
   final String? text;
 
-  const BubbleSortItemData({this.sortType, this.text});
+  const BubbleSortItemData({
+    this.sortType,
+    this.text,
+  });
 
   @override
   int get hashCode => sortType.hashCode ^ text.hashCode;
@@ -712,7 +729,9 @@ class BubbleSortItemData {
 class DynPicData {
   final String src;
 
-  const DynPicData({required this.src});
+  const DynPicData({
+    required this.src,
+  });
 
   @override
   int get hashCode => src.hashCode;
@@ -728,7 +747,9 @@ class DynPicData {
 class DynPicPageData {
   final List<DynPicData>? items;
 
-  const DynPicPageData({this.items});
+  const DynPicPageData({
+    this.items,
+  });
 
   @override
   int get hashCode => items.hashCode;
@@ -1219,7 +1240,11 @@ class TopicCreatorData {
   final String? face;
   final String? name;
 
-  const TopicCreatorData({this.uid, this.face, this.name});
+  const TopicCreatorData({
+    this.uid,
+    this.face,
+    this.name,
+  });
 
   @override
   int get hashCode => uid.hashCode ^ face.hashCode ^ name.hashCode;
@@ -1320,7 +1345,10 @@ class TopicPubSearchData {
   final List<TopicItemData> items;
   final bool? hasMore;
 
-  const TopicPubSearchData({required this.items, this.hasMore});
+  const TopicPubSearchData({
+    required this.items,
+    this.hasMore,
+  });
 
   @override
   int get hashCode => items.hashCode ^ hasMore.hashCode;
@@ -1374,7 +1402,10 @@ class TopicTopData {
   final TopicItemData? topic;
   final TopicCreatorData? creator;
 
-  const TopicTopData({this.topic, this.creator});
+  const TopicTopData({
+    this.topic,
+    this.creator,
+  });
 
   @override
   int get hashCode => topic.hashCode ^ creator.hashCode;

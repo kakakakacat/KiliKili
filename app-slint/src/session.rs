@@ -1,0 +1,97 @@
+//! 未登录会话：匿名设备标识（`buvid3` / `buvid4`）与 WBI 的 mixin key。
+//!
+//! Flutter 那边对应 `AnonymousAccount._getBuvid` 与 `WbiSign.getWbiKeys`。
+//! 两样都只在第一次用到时取一次、存在内存里：
+//!
+//! - **buvid** 本该持久化（基线存进 cookie jar 与 `Pref.buvid`），凭据存储迁到
+//!   Rust 是模块 4（RFC §16.3）的事；在那之前每次启动重新取一个，代价只是
+//!   服务端多见到一台「新设备」。
+//! - **mixin key** 按天轮换，缓存规则在 `bili_protocol::keys::MixinKeyCache`；
+//!   这里只缓存当次进程内的值。进程跨午夜仍用旧 key 时，服务端会以 -352 之类
+//!   的业务错误拒绝，用户点重试会走到下一次 [`Session::get`]——见下面
+//!   [`Session::invalidate`] 的调用点。
+//!
+//! 取 buvid 失败**不阻塞**取数：热门不带也能取到，只是更容易被风控；
+//! 取 mixin key 失败则 Web / 桌面端推荐没法签名，那一条明确报错。
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use bili_api::http::{HttpGet, HttpTransport, RequestContext, TransportConfig};
+use bili_api::transport_reqwest::ReqwestTransport;
+use bili_domain::redact::Redacted;
+
+#[derive(Debug, Clone, Default)]
+pub struct Anonymous {
+    /// `buvid3=…; buvid4=…`；取失败时为 `None`。
+    pub cookie: Option<String>,
+    /// App 端推荐的 `buvid` 头。基线用的是本地生成的设备 buvid
+    /// （`LoginUtils.generateBuvid`）；这里先借 spi 给的 `buvid3`，实测
+    /// （2026-11-29，匿名）App 端照常返回推荐。
+    pub buvid: String,
+    /// WBI mixin key；取失败时为 `None`。
+    pub mixin_key: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct Session {
+    cached: Mutex<Option<Anonymous>>,
+}
+
+impl Session {
+    /// 取会话；第一次调用时联网取。并发的首次调用可能各取一次，无害。
+    pub async fn get(&self) -> Anonymous {
+        if let Some(hit) = self.lock().clone() {
+            return hit;
+        }
+        let fresh = fetch().await;
+        // 两样都没取到时不缓存，下一次再试。
+        if fresh.cookie.is_some() || fresh.mixin_key.is_some() {
+            *self.lock() = Some(fresh.clone());
+        }
+        fresh
+    }
+
+    /// 丢掉缓存（例如签名被拒、疑似跨天换了 key 时），下一次 [`Self::get`]
+    /// 重新取。
+    pub fn invalidate(&self) {
+        *self.lock() = None;
+    }
+
+    /// 匿名请求上下文，带上会话 cookie。
+    pub fn context(anon: &Anonymous) -> RequestContext {
+        let mut ctx = bili_api::defaults::anonymous_context();
+        ctx.cookie = anon.cookie.clone().map(Redacted::new);
+        ctx
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Anonymous>> {
+        self.cached.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+async fn fetch() -> Anonymous {
+    let transport = ReqwestTransport::new(TransportConfig::default());
+    let base = bili_api::defaults::anonymous_context();
+    let spi = transport
+        .get(HttpGet {
+            url: format!("{}{}", base.base_url, bili_api::defaults::SPI_PATH),
+            headers: base.all_headers(),
+            timeout: Duration::from_secs(10),
+        })
+        .await
+        .ok()
+        .and_then(|r| bili_api::defaults::parse_spi(&r.body).ok());
+    let (cookie, buvid) = match spi {
+        Some((b3, b4)) => (Some(format!("buvid3={b3}; buvid4={b4}")), b3),
+        None => (None, String::new()),
+    };
+    let mut ctx = base;
+    ctx.cookie = cookie.clone().map(Redacted::new);
+    let mixin_key = bili_api::nav::fetch_mixin_key(&transport, &ctx).await.ok();
+    Anonymous {
+        cookie,
+        buvid,
+        mixin_key,
+    }
+}

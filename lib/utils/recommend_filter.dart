@@ -1,4 +1,3 @@
-import 'package:kilikili/models/model_video.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 
 abstract final class RecommendFilter {
@@ -18,40 +17,8 @@ abstract final class RecommendFilter {
   static RegExp zoneRegExp = RegExp(Pref.banWordForZone, caseSensitive: false);
   static bool enableZoneFilter = zoneRegExp.pattern.isNotEmpty;
 
-  // (web/app)rcmd
-  static bool filterWithExempt(BaseVideoItemModel videoItem) {
-    //由于相关视频中没有已关注标签，只能视为非关注视频
-    if (videoItem.isFollowed && exemptFilterForFollowed) {
-      return false;
-    }
-    return filterAll(videoItem);
-  }
-
-  /// hot/rank/[filterAll]
-  static bool filterLikeRatio(int? like, int? view) {
-    if (view != null) {
-      return (view > -1 && view < minPlayForRcmd) ||
-          (like != null &&
-              like > -1 &&
-              like * 100 < minLikeRatioForRecommend * view);
-    }
-    return false;
-  }
-
-  /// hot/rank/[filterAll]
-  static bool filterTitle(String title) {
-    return (enableFilter && rcmdRegExp.hasMatch(title));
-  }
-
-  /// [filterAll]
-  static bool filterDuration(int duration) {
-    return duration > 0 && duration < minDurationForRcmd;
-  }
-
-  /// related/[filterWithExempt]
-  static bool filterAll(BaseVideoItemModel videoItem) {
-    return filterDuration(videoItem.duration) ||
-        filterLikeRatio(videoItem.stat.like, videoItem.stat.view) ||
-        filterTitle(videoItem.title);
-  }
+  // 判定规则本身（拉黑、屏蔽词、时长 / 播放 / 点赞率、已关注豁免）只在
+  // Rust：`bili_domain::video_feed::FeedFilter` 与 `video_rcmd::RcmdItem::kept_by`。
+  // 这里只保存设置的当前取值，随每次请求传过去。原先的 `filterWithExempt` /
+  // `filterAll` 等随首页推荐迁移（#336）删除，它们最后的调用方就是推荐。
 }

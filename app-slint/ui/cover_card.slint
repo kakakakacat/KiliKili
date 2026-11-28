@@ -8,7 +8,7 @@
 // 2. 右下角日期：Flutter 只让最后一行变窄；这里把日期放在第二行右端，
 //    标题两行都让出日期的宽度。
 //
-// 长按菜单、角标、观看进度不在 #335 的范围（见 #334「不在本 EPIC」）。
+// 长按菜单、观看进度不在 #334 的范围（见 #334「不在本 EPIC」）。
 
 import { Theme } from "theme.slint";
 
@@ -20,6 +20,8 @@ export struct VideoCard {
     danmaku: string,
     duration: string,
     date: string,
+    // 封面左下角的角标：推荐理由或番剧标签（VideoCardV 的 `_meta`）。
+    badge: string,
     cover: image,
     // 封面地址（已套缩略图规则）。Rust 用它认领异步解码回来的图：刷新之后
     // 同一行可能已经换成别的视频，按地址比对才不会把旧图贴到新卡片上。
@@ -77,6 +79,22 @@ export component CoverCard inherits Rectangle {
             height: parent.height;
             source: item.cover;
             image-fit: cover;
+        }
+
+        // 角标。Flutter 是压在一条取封面主色的遮罩上（`cover_scrim`）；这里先
+        // 用半透明深色底，取色随遮罩一起做。
+        if !skeleton && item.badge != "": Rectangle {
+            x: 6px;
+            y: parent.height - self.height - 6px;
+            width: badge-text.preferred-width + 8px;
+            height: badge-text.preferred-height + 2px;
+            border-radius: 4px;
+            background: #00000088;
+            badge-text := Text {
+                text: item.badge;
+                color: white;
+                font-size: 10px;
+            }
         }
 
         // 顶部信息条：黑色渐变上压播放数、弹幕数、时长（CoverTopInfoBar）。

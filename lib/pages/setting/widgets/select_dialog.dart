@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:kilikili/http/browser_ua.dart';
 import 'package:kilikili/http/constants.dart';
-import 'package:kilikili/http/video.dart';
 import 'package:kilikili/models/common/video/base_quality.dart';
 import 'package:kilikili/models/common/video/cdn_type.dart';
 import 'package:kilikili/models/common/video/video_type.dart';

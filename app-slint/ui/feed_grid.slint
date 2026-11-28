@@ -30,14 +30,25 @@ export component FeedGrid inherits Rectangle {
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
+    // 热门是主轴 8 / 交叉 2（Grid.coverCardDelegate），推荐是 8 / 8
+    // （RcmdPage 的 gridDelegate，Style.cardSpace）。
+    in property <length> main-spacing: Theme.grid-main-spacing;
+    in property <length> cross-spacing: Theme.grid-cross-spacing;
+    // 一屏能放几张：列数 × 可见行数（最后一行露出一部分也算），与 Flutter
+    // `RcmdPage._screenCapacity` 同一算法。推荐刷新时据此攒够一屏。
+    out property <int> capacity: cols * ceil(self.height / (cell-h + main-spacing));
     callback load-more();
     callback retry();
+    callback capacity-changed(int);
+    changed capacity => {
+        capacity-changed(capacity);
+    }
 
     // 列数与卡片尺寸，公式照 Flutter 的 `SliverGridDelegateWithExtentAndRatio`：
     // 列数 = ceil(宽 / (最大宽 + 列间距))，至少 1。
     property <length> avail: self.width;
-    property <int> cols: max(1, ceil(avail / (Theme.card-max-width + Theme.grid-cross-spacing)));
-    property <length> cell-w: (avail - Theme.grid-cross-spacing * (cols - 1)) / cols;
+    property <int> cols: max(1, ceil(avail / (Theme.card-max-width + cross-spacing)));
+    property <length> cell-w: (avail - cross-spacing * (cols - 1)) / cols;
     property <length> cell-h: cell-w / Theme.cover-ratio + Theme.card-text-extent;
     property <int> rows: ceil(items.length / cols);
 
@@ -61,10 +72,10 @@ export component FeedGrid inherits Rectangle {
     if phase == FeedPhase.loading: ListView {
         // 骨架：十张灰卡片，与 Flutter 的 coverGridSkeleton 同数。
         for r in ceil(10 / cols): Rectangle {
-            height: cell-h + Theme.grid-main-spacing;
+            height: cell-h + main-spacing;
             for c in cols: CoverCard {
                 skeleton: true;
-                x: c * (cell-w + Theme.grid-cross-spacing) + Theme.card-margin;
+                x: c * (cell-w + cross-spacing) + Theme.card-margin;
                 y: Theme.card-margin;
                 width: cell-w - 2 * Theme.card-margin;
                 height: cell-h - 2 * Theme.card-margin;
@@ -97,13 +108,13 @@ export component FeedGrid inherits Rectangle {
         visible: phase == FeedPhase.ready && items.length > 0;
         // 页脚占最后一行。
         for r in rows + 1: Rectangle {
-            height: r < rows ? cell-h + Theme.grid-main-spacing : 64px;
+            height: r < rows ? cell-h + main-spacing : 64px;
 
             if r < rows: Rectangle {
                 for c in cols: CoverCard {
                     visible: r * cols + c < items.length;
                     item: items[r * cols + c];
-                    x: c * (cell-w + Theme.grid-cross-spacing) + Theme.card-margin;
+                    x: c * (cell-w + cross-spacing) + Theme.card-margin;
                     y: Theme.card-margin;
                     width: cell-w - 2 * Theme.card-margin;
                     height: cell-h - 2 * Theme.card-margin;

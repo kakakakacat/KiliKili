@@ -206,9 +206,10 @@ PiliPlus-Rust/
   workspace**：那边的 CI 要交叉编译 Android / iOS，带上 Slint 的窗口与渲染
   依赖会拖慢所有作业。它以 path 依赖调 `bili-api` / `bili-core` /
   `bili-domain`，与 `bridge_flutter` 平级；CI 是单独的 `app-slint.yml`
-  （fmt / clippy / test，Linux），已并入回归门。目前只有首页框架与热门标签。
+  （fmt / clippy / test，Linux），已并入回归门。目前有首页框架、推荐（#336）与热门（#335）两个标签。
   - Slint 宿主没有 Dart 可问的默认值放 `bili_api::defaults`（未登录请求的
-    base url、UA、referer、超时与匿名请求头）；不放 `bili-protocol`，因为那边
+    base url、UA、referer、超时与匿名请求头，App 端公开 appkey，匿名设备标识
+    `spi` 的解析）；不放 `bili-protocol`，因为那边
     改常量要升 `PROTOCOL_VERSION`（ADR-008），而这些是「请求怎么发」的默认值。
   - 列表卡片的文字规则放 `bili_core::display_format`（计数「万/亿」、时长、
     相对日期）与 `bili_core::image_url`（缩略图后缀、http→https）。Flutter

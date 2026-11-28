@@ -944,3 +944,19 @@ git log --no-merges --format='C %h %s' --name-only <UPSTREAM_TIP>..HEAD
 新增 **1123**、删除 **389**；新增数包含本次短条组件和测试文件，未计未纳入版本
 控制的尺寸示意图。（本段原先记的 856 / 337 / 519 / 1092 / 369 是 2026-11-28 上午
 那一版 main 下的读数，这次合入后重算，见 §2。）
+
+### 首页推荐迁入 Rust（#336，2026-11-29）
+
+`lib/http/video.dart` 删掉 `rcmdVideoList` / `rcmdVideoListApp` 与两个过滤函数，
+`lib/pages/rcmd/controller.dart` 的攒屏循环改调 Rust，`lib/utils/recommend_filter.dart`
+只留设置取值、删掉判定函数；`lib/http/download.dart` 与
+`lib/pages/setting/widgets/select_dialog.dart` 各删一行随之失效的 import。
+`lib/models/home/rcmd/result.dart` 与 `lib/models/model_rec_video_item.dart` 的
+`fromJson` 换成 `fromRust`，模型类本身保留（列表控件依赖它们）。
+
+按 §6 核查：相对 `2dd24225b`，前五个文件此前已有非重命名提交，分类不变；
+**`result.dart` 与 `model_rec_video_item.dart` 此前只有重命名提交，本次从
+「仅重命名波及」转为「实质改动」**（实质 +2、仅重命名 −2，修改总数不变）。
+同步上游时这两个模型的 `fromJson` 不要带回来——协议解析的唯一实现在
+`bili_api::video_rcmd`。新增文件：`lib/services/rust/rust_video_rcmd.dart`、
+生成的 `lib/rust/api/video_rcmd.dart` 与 parity 测试各一份。

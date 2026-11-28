@@ -57,21 +57,23 @@ abstract final class RustVideoFeed {
     ('referer', referer),
   ];
 
-  static rust_api.FeedFilterSettings _filter() => rust_api.FeedFilterSettings(
-    blockedMids: Int64List.fromList(GlobalData().blackMids.toList()),
-    // 读 RecommendFilter 的静态字段而不是 Pref：设置页改完会就地更新它们，
-    // Pref 要等下次启动才一致。
-    banWordRcmd: RecommendFilter.enableFilter
-        ? RecommendFilter.rcmdRegExp.pattern
-        : '',
-    banWordZone: RecommendFilter.enableZoneFilter
-        ? RecommendFilter.zoneRegExp.pattern
-        : '',
-    minDuration: RecommendFilter.minDurationForRcmd,
-    minPlay: RecommendFilter.minPlayForRcmd,
-    minLikeRatio: RecommendFilter.minLikeRatioForRecommend,
-    applyToRelated: RecommendFilter.applyFilterToRelatedVideos,
-  );
+  /// 过滤规则的当前取值。首页推荐（`RustVideoRcmd`）用的是同一组。
+  static rust_api.FeedFilterSettings filterSettings() =>
+      rust_api.FeedFilterSettings(
+        blockedMids: Int64List.fromList(GlobalData().blackMids.toList()),
+        // 读 RecommendFilter 的静态字段而不是 Pref：设置页改完会就地更新它们，
+        // Pref 要等下次启动才一致。
+        banWordRcmd: RecommendFilter.enableFilter
+            ? RecommendFilter.rcmdRegExp.pattern
+            : '',
+        banWordZone: RecommendFilter.enableZoneFilter
+            ? RecommendFilter.zoneRegExp.pattern
+            : '',
+        minDuration: RecommendFilter.minDurationForRcmd,
+        minPlay: RecommendFilter.minPlayForRcmd,
+        minLikeRatio: RecommendFilter.minLikeRatioForRecommend,
+        applyToRelated: RecommendFilter.applyFilterToRelatedVideos,
+      );
 
   /// 组装一次请求的上下文。
   ///
@@ -96,7 +98,7 @@ abstract final class RustVideoFeed {
       transport: RustTransport.current(),
       mixinKey: mixinKey,
       wts: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      filter: _filter(),
+      filter: filterSettings(),
     );
   }
 

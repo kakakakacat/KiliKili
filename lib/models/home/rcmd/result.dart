@@ -1,9 +1,14 @@
 import 'package:kilikili/models/model_rec_video_item.dart';
 import 'package:kilikili/models/model_video.dart';
-import 'package:kilikili/utils/id_utils.dart';
-import 'package:kilikili/utils/num_utils.dart';
-import 'package:kilikili/utils/parse_string.dart';
+import 'package:kilikili/rust/api/video_rcmd.dart' as rust show RcmdReason;
+import 'package:kilikili/rust/api/video_rcmd.dart' show RcmdVideoItem;
 
+/// App 端推荐的一条。
+///
+/// 协议解析已在 Rust（#336，`bili_api::video_rcmd::parse_app`）：「竖屏」不算
+/// 推荐理由、从理由里抠点赞数、「已关注 / 新关注」判成已关注，都在那边做完。
+/// 这里只把 typed 结构搬进列表控件认的 UI 模型，留存理由见
+/// [RcmdVideoItemModel]。
 class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
   int? get id => aid;
   String? talkBack;
@@ -11,88 +16,52 @@ class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
   String? cardType;
   ThreePoint? threePoint;
 
-  RcmdVideoItemAppModel.fromJson(Map<String, dynamic> json) {
-    aid = json['player_args']?['aid'] ?? parseIntOrNull(json['param']);
-    bvid = json['bvid'] ?? IdUtils.av2bv(aid!);
-    cid = json['player_args']?['cid'];
-    cover = json['cover'];
-    stat = RcmdStat.fromJson(json);
-    // 改用player_args中的duration作为原始数据（秒数）
-    duration = json['player_args']?['duration'] ?? 0;
-    //duration = json['cover_right_text'];
-    title = json['title'];
-    goto = json['card_goto'];
-    owner = RcmdOwner.fromJson(json, goto);
-    rcmdReason = json['rcmd_reason'];
-    if (rcmdReason == '竖屏') rcmdReason = null;
-    //     json['bottom_rcmd_reason'] ??
-    //     json['top_rcmd_reason'];
-    if (rcmdReason != null && rcmdReason!.contains('赞')) {
-      // 有时能在推荐原因里获得点赞数
-      (stat as RcmdStat).like = NumUtils.parseNum(rcmdReason!);
-    }
-    // 由于app端api并不会直接返回与owner的关注状态
-    // 所以借用推荐原因是否为“已关注”、“新关注”判别关注状态，从而与web端接口等效
-    isFollowed = const {'已关注', '新关注'}.contains(rcmdReason);
-    // 如果是，就无需再显示推荐原因，交由view统一处理即可
-    if (isFollowed) rcmdReason = null;
-
-    param = int.parse(json['param']);
-    uri = json['uri'];
-    talkBack = json['talk_back'];
-
-    if (goto == 'bangumi') {
-      pgcBadge = json['cover_right_text'];
-    }
-
-    cardType = json['card_type'];
-    threePoint = json['three_point_v2'] != null
-        ? ThreePoint.fromJson(json['three_point_v2'])
-        : null;
-    desc = json['desc'];
+  RcmdVideoItemAppModel.fromRust(RcmdVideoItem i) {
+    aid = i.aid?.toInt();
+    bvid = i.bvid;
+    cid = i.cid?.toInt();
+    cover = i.cover;
+    stat = RcmdStat.empty()
+      ..view = i.view?.toInt()
+      ..like = i.like?.toInt()
+      ..danmu = i.danmaku?.toInt();
+    duration = i.duration.toInt();
+    title = i.title ?? '';
+    goto = i.goto;
+    owner = RcmdOwner(mid: i.ownerMid?.toInt(), name: i.ownerName);
+    rcmdReason = i.rcmdReason;
+    isFollowed = i.isFollowed;
+    param = i.param?.toInt();
+    uri = i.uri;
+    talkBack = i.talkBack;
+    pgcBadge = i.pgcBadge;
+    cardType = i.cardType;
+    threePoint = i.dislikeReasons == null && i.feedbacks == null
+        ? null
+        : ThreePoint(
+            dislikeReasons: i.dislikeReasons?.map(Reason.fromRust).toList(),
+            feedbacks: i.feedbacks?.map(Reason.fromRust).toList(),
+          );
+    desc = i.desc;
   }
 }
 
 class RcmdStat extends BaseStat {
-  RcmdStat.fromJson(Map<String, dynamic> json) {
-    view = NumUtils.parseNum(json["cover_left_text_1"] ?? '');
-    danmu = NumUtils.parseNum(json["cover_left_text_2"] ?? '');
-  }
+  RcmdStat.empty();
 }
 
 class RcmdOwner extends BaseOwner {
-  RcmdOwner.fromJson(Map<String, dynamic> json, String? goto) {
-    name = goto == 'av'
-        ? (json['args']?['up_name'] ?? '')
-        : (json['desc_button']?['text'] ?? '');
-    mid = json['args']?['up_id'] ?? 0;
+  RcmdOwner({int? mid, String? name}) {
+    this.mid = mid;
+    this.name = name;
   }
 }
 
 class ThreePoint {
+  ThreePoint({this.dislikeReasons, this.feedbacks});
+
   List<Reason>? dislikeReasons;
   List<Reason>? feedbacks;
-  // int? watchLater;
-
-  ThreePoint.fromJson(List json) {
-    for (final elem in json) {
-      switch (elem['type']) {
-        // case 'watch_later':
-        //   watchLater = 1;
-        //   break;
-        case 'feedback':
-          feedbacks = (elem['reasons'] as List?)
-              ?.map((i) => Reason.fromJson(i))
-              .toList();
-          break;
-        case 'dislike':
-          dislikeReasons = (elem['reasons'] as List?)
-              ?.map((i) => Reason.fromJson(i))
-              .toList();
-          break;
-      }
-    }
-  }
 }
 
 class Reason {
@@ -100,9 +69,8 @@ class Reason {
   String? name;
   String? toast;
 
-  Reason.fromJson(Map<String, dynamic> json) {
-    id = json['id'];
-    name = json['name'];
-    toast = json['toast'];
-  }
+  Reason.fromRust(rust.RcmdReason r)
+    : id = r.id?.toInt(),
+      name = r.name,
+      toast = r.toast;
 }

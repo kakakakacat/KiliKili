@@ -1,12 +1,9 @@
 import 'dart:convert';
 
-import 'package:kilikili/common/constants.dart';
 import 'package:kilikili/http/api.dart';
 import 'package:kilikili/http/init.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/account_type.dart';
-import 'package:kilikili/models/home/rcmd/result.dart';
-import 'package:kilikili/models/model_rec_video_item.dart';
 import 'package:kilikili/models/pgc_lcf.dart';
 import 'package:kilikili/models_new/video/video_detail/data.dart';
 import 'package:kilikili/models_new/video/video_relation/data.dart';
@@ -16,9 +13,7 @@ import 'package:kilikili/services/rust/rust_video_detail.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/app_sign.dart';
 import 'package:kilikili/utils/extension/string_ext.dart';
-import 'package:kilikili/utils/global_data.dart';
 import 'package:kilikili/utils/id_utils.dart';
-import 'package:kilikili/utils/recommend_filter.dart';
 import 'package:kilikili/utils/storage.dart';
 import 'package:kilikili/utils/subtitle_utils.dart';
 import 'package:kilikili/services/rust/rust_reply_grpc.dart';
@@ -29,158 +24,10 @@ import 'package:flutter/foundation.dart' show compute;
 
 /// view层根据 status 判断渲染逻辑
 abstract final class VideoHttp {
-  // 首页推荐视频
-  //
-  // [desktop] 为 true 时沿用同一个公开网页接口，改用哔哩哔哩官方 Windows
-  // 客户端（Electron 版）首页实际发送的参数组合：plat=1、feed_version=V1、
-  // fresh_type 表示操作类型（0 初次 / 3 刷新 / 4 加载更多）、x_num 与 y_num
-  // 为可视网格的行列数、pc_wx_install 等标记。参数取自该客户端自身渲染层的
-  // 请求代码，不涉及私有接口与设备指纹。
-  static Future<LoadingState<List<RcmdVideoItemModel>>> rcmdVideoList({
-    required int ps,
-    required int freshIdx,
-    bool desktop = false,
-  }) async {
-    final Map<String, Object> params;
-    if (desktop) {
-      params = <String, Object>{
-        'plat': 1,
-        'feed_version': 'V1',
-        'ps': ps,
-        'fresh_idx': freshIdx,
-        // 0 初次进入、3 下拉刷新、4 加载更多
-        'fresh_type': freshIdx == 0 ? 0 : 4,
-        'x_num': 3,
-        'y_num': 4,
-        'pc_wx_install': 0,
-        'pc_wx_gm_install': 0,
-      };
-    } else {
-      params = <String, Object>{
-        'version': 1,
-        'feed_version': 'V8',
-        'homepage_ver': 1,
-        'ps': ps,
-        'fresh_idx': freshIdx,
-        'brush': freshIdx,
-        'fresh_type': 4,
-      };
-    }
-    final res = await Request().get(
-      Api.recommendListWeb,
-      queryParameters: await WbiSign.makSign(params),
-    );
-    if (res.data['code'] == 0) {
-      List<RcmdVideoItemModel> list = <RcmdVideoItemModel>[];
-      for (final i in res.data['data']['item']) {
-        //过滤掉live与ad，以及拉黑用户
-        if (_filterWebRcmd(i)) continue;
-        final videoItem = RcmdVideoItemModel.fromJson(i);
-        if (!RecommendFilter.filterWithExempt(videoItem)) {
-          list.add(videoItem);
-        }
-      }
-      return Success(list);
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
-  static bool _filterWebRcmd(dynamic i) {
-    if (i['goto'] != 'av') return true;
-    if (i['owner'] != null &&
-        GlobalData().blackMids.contains(i['owner']['mid'])) {
-      return true;
-    }
-    return false;
-  }
-
-  static bool _filterAppRcmd(dynamic i) {
-    if (i['card_goto'] == 'ad_av' ||
-        i['card_goto'] == 'ad_web_s' ||
-        i['ad_info'] != null ||
-        i['can_play'] != 1) {
-      return true;
-    }
-    if (i['args'] != null &&
-        GlobalData().blackMids.contains(i['args']['up_id'])) {
-      return true;
-    }
-    if (RecommendFilter.enableZoneFilter &&
-        i['args']?['tname'] != null &&
-        RecommendFilter.zoneRegExp.hasMatch(i['args']['tname'])) {
-      return true;
-    }
-    return false;
-  }
-
-  // 添加额外的loginState变量模拟未登录状态
-  static Future<LoadingState<List<RcmdVideoItemAppModel>>> rcmdVideoListApp({
-    required int freshIdx,
-  }) async {
-    final params = {
-      'build': 8430300,
-      'c_locale': 'zh_CN',
-      'channel': 'master',
-      'column': 2,
-      'device': 'phone',
-      'device_name': 'android',
-      'device_type': 0,
-      'disable_rcmd': 0,
-      'flush': 8,
-      'fnval': 976,
-      'fnver': 0,
-      'force_host': 2, //使用https
-      'fourk': 1,
-      'guidance': 1,
-      'https_url_req': 1,
-      'idx': freshIdx,
-      'mobi_app': 'android_i',
-      'network': 'wifi',
-      'platform': 'android',
-      'player_net': 1,
-      'pull': freshIdx == 0 ? 'true' : 'false',
-      'qn': 32,
-      'recsys_mode': 0,
-      's_locale': 'zh_CN',
-      'splash_id': '',
-      'statistics': Constants.statisticsApp,
-      'voice_balance': 0,
-    };
-    final res = await Request().get(
-      Api.recommendListApp,
-      queryParameters: params,
-      options: Options(
-        headers: {
-          'buvid': Accounts.get(.recommend).buvid,
-          'fp_local': '1111111111111111111111111111111111111111111111111111111111111111',
-          'fp_remote': '1111111111111111111111111111111111111111111111111111111111111111',
-          'session_id': '11111111',
-          'env': 'prod',
-          'app-key': 'android_hd',
-          'User-Agent': Constants.userAgent,
-          'x-bili-trace-id': Constants.traceId,
-          'x-bili-aurora-eid': '',
-          'x-bili-aurora-zone': '',
-          'bili-http-engine': 'cronet',
-        },
-      ),
-    );
-    if (res.data['code'] == 0) {
-      final list = <RcmdVideoItemAppModel>[];
-      for (final i in res.data['data']['items']) {
-        // 屏蔽推广和拉黑用户
-        if (_filterAppRcmd(i)) continue;
-        final videoItem = RcmdVideoItemAppModel.fromJson(i);
-        if (!RecommendFilter.filterWithExempt(videoItem)) {
-          list.add(videoItem);
-        }
-      }
-      return Success(list);
-    } else {
-      return Error(res.data['message']);
-    }
-  }
+  // 首页推荐（Web / 桌面 / App 三种来源）已整条迁到 Rust（#336）：
+  // `lib/services/rust/rust_video_rcmd.dart` 的 `RustVideoRcmd.fetch`。
+  // 基线的 `rcmdVideoList`、`rcmdVideoListApp` 与 `_filterWebRcmd` /
+  // `_filterAppRcmd` 一并删除。
 
   // 取流已整条迁到 Rust（issue #79 / ADR-011 决策四）：
   // `lib/services/rust/rust_play_url.dart` 的 `RustPlayUrl.fetch`。

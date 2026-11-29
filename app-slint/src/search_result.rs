@@ -180,7 +180,10 @@ fn choose(group: i32, index: i32) {
             _ => 0,
         };
         let clearing_custom = group == 3 && sel.custom_range.is_some();
-        if index >= limit || (*target == index && !clearing_custom) {
+        // 专栏的初始文案虽是「综合排序」，首请求却不带 order；第一次
+        // 点同一行时要发 totalrank，不能当成无操作。
+        let explicit_article_default = group == 0 && tab == 5 && !sel.article_order_touched;
+        if index >= limit || (*target == index && !clearing_custom && !explicit_article_default) {
             return false;
         }
         *target = index;

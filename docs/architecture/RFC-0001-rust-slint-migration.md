@@ -206,17 +206,24 @@ PiliPlus-Rust/
   workspace**：那边的 CI 要交叉编译 Android / iOS，带上 Slint 的窗口与渲染
   依赖会拖慢所有作业。它以 path 依赖调 `bili-api` / `bili-core` /
   `bili-domain`，与 `bridge_flutter` 平级；CI 是单独的 `app-slint.yml`
-  （fmt / clippy / test，Linux），已并入回归门。目前有首页框架、推荐（#336）、热门（#335）与分区（#340）三个标签。
+  （fmt / clippy / test，Linux），已并入回归门。目前有首页框架、直播（#342）、推荐（#336）、热门（#335）与分区（#340）四个标签。
   - 两个宿主都要的查表一律放 Rust，由宿主各自读：分区页的分区表（名称、`rid` /
     `season_type`、PGC 排行榜走哪条接口）在 `bili_domain::rank_zone`，Flutter
     经 FRB 同步函数 `rank_zones()` 读，原先的 `RankType` 枚举已删。
   - Slint 宿主没有 Dart 可问的默认值放 `bili_api::defaults`（未登录请求的
     base url、UA、referer、超时与匿名请求头，App 端公开 appkey，匿名设备标识
-    `spi` 的解析）；不放 `bili-protocol`，因为那边
+    `spi` 的解析；#342 起还有直播主机、App 端版本号 / UA / `statistics` 与
+    未登录直播身份 `anonymous_live_identity`，以及 App 端设备 buvid 的生成规则
+    `app_buvid`）；不放 `bili-protocol`，因为那边
     改常量要升 `PROTOCOL_VERSION`（ADR-008），而这些是「请求怎么发」的默认值。
   - 列表卡片的文字规则放 `bili_core::display_format`（计数「万/亿」、时长、
     相对日期）与 `bili_core::image_url`（缩略图后缀、http→https）。Flutter
     仍用 Dart 那几份，随各页面迁到 Slint 时删。
+  - App 端接口的 `buvid` 头用本地生成的设备 buvid（同基线
+    `LoginUtils.generateBuvid`），**不借**网页端 spi 给的 `buvid3`：后者在
+    直播分区二级列表上会被风控 `-352`，而首页推荐不会（#342 实测）。
+  - 列表「到底」的判断凡是由接口字段决定的（直播的 `has_more` / `count`），
+    放 `bili_domain::live::live_feed_reached_end`，宿主的分页状态机只认空页。
 - `bili-grpc`（#133 / ADR-012）仅放按消息依赖闭包生成的 prost 类型，不导出给
   FRB。生成器是独立开发工具，普通构建不运行它、不需要 protoc。首批只覆盖
   metadata 和弹幕/字幕请求；已有两个手写响应解码器继续保留。gRPC 帧、状态头

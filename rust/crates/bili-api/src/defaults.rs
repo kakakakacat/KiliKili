@@ -43,6 +43,73 @@ pub const APP_KEY: &str = "dfca71928277209b";
 /// 见 [`APP_KEY`]。
 pub const APP_SEC: &str = "b5475a8825547a4fc26c7d518eaaa02e";
 
+/// 直播接口的主机。基线 `HttpString.liveBaseUrl`；直播接口不挂在
+/// [`API_BASE_URL`] 下，见 [`crate::live`] 的模块文档。
+pub const LIVE_BASE_URL: &str = "https://api.live.bilibili.com";
+
+/// App 端接口的版本号（基线 `RustLive._build`，各调用点写死的 `build`）。
+/// 与 [`APP_VERSION`]、[`APP_USER_AGENT`]、[`APP_STATISTICS`] 是同一套
+/// 8.43.0，改一处要四处一起改。
+pub const APP_BUILD: i64 = 8_430_300;
+/// 见 [`APP_BUILD`]。基线 `RustLive._version`。
+pub const APP_VERSION: &str = "8.43.0";
+/// 基线 `Constants.userAgentApp`。只用在要 App 请求头的接口上。
+pub const APP_USER_AGENT: &str = "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/android mobi_app/android build/8430300 channel/master innerVer/8430300 osVer/15 network/2";
+/// 基线 `Constants.statisticsApp`，一段 JSON，作为 `statistics` 参数原样带上。
+pub const APP_STATISTICS: &str = r#"{"appId":1,"platform":3,"version":"8.43.0","abtest":""}"#;
+
+/// App 端的设备 buvid（基线 `LoginUtils.generateBuvid`，存在 `Pref.buvid`）。
+///
+/// 形状：`XY` + 十六进制串的第 2、12、22 位 + 16 个随机字节的大写十六进制，
+/// 共 37 位。基线写的是 `Digest(bytes).toString()`，那只是把字节转成十六
+/// 进制，**并没有做 md5**，照搬。
+///
+/// 随机字节由宿主给，本函数保持纯函数。宿主应持久化结果（换一次等于换一台
+/// 设备）。
+///
+/// 为什么不借网页端的 `buvid3`：直播分区二级列表用 `buvid3` 当这个头会被
+/// 风控（实测 2026-11-29 匿名 `-352`），首页推荐不会——两条接口的风控口径
+/// 不一样，别以为一条通了另一条也通。
+#[must_use]
+pub fn app_buvid(random: [u8; 16]) -> String {
+    let hex: String = random.iter().map(|b| format!("{b:02X}")).collect();
+    let pick = |i: usize| &hex[i..=i];
+    format!("XY{}{}{}{hex}", pick(2), pick(12), pick(22))
+}
+
+/// 未登录时直播 App 接口的身份（#342）。
+///
+/// 与 Flutter 宿主对匿名账号递进来的 `LiveAppIdentity` 逐项一致
+/// （`RustLive._identity(AnonymousAccount)`）：没有 `access_key`、
+/// `logged_in` 为假。`buvid` 是匿名会话的设备标识，取法由宿主决定；
+/// `ts` 为 Unix 秒，由宿主注入以保持请求构造是纯函数。
+#[must_use]
+pub fn anonymous_live_identity(buvid: &str, ts: i64) -> crate::live::AppIdentity {
+    crate::live::AppIdentity {
+        appkey: APP_KEY.to_owned(),
+        appsec: APP_SEC.to_owned(),
+        build: APP_BUILD,
+        version: APP_VERSION.to_owned(),
+        statistics: APP_STATISTICS.to_owned(),
+        user_agent: APP_USER_AGENT.to_owned(),
+        buvid: buvid.to_owned(),
+        trace_id: bili_protocol::grpc::TRACE_ID.to_owned(),
+        access_key: None,
+        logged_in: false,
+        ts,
+    }
+}
+
+/// 未登录时直播接口的请求上下文：同 [`anonymous_context`]，只换主机。
+/// 基线 `RustLive._context` 也只是把 `baseUrl` 换成直播主机，请求头照旧按
+/// 账号取。
+#[must_use]
+pub fn anonymous_live_context() -> RequestContext {
+    let mut ctx = anonymous_context();
+    LIVE_BASE_URL.clone_into(&mut ctx.base_url);
+    ctx
+}
+
 /// 匿名会话的设备标识接口：返回 `b_3` / `b_4`，作 `buvid3` / `buvid4` cookie
 /// （基线 `AnonymousAccount._getBuvid`）。不带它时个别接口会风控（例如
 /// `/ogv/player/playview` 一律 `-400`，见 `tests/fixtures/README.md`）。
@@ -112,6 +179,40 @@ mod tests {
         assert_eq!(get("referer"), Some(WWW_BASE_URL));
         assert_eq!(get("app-key"), Some("android64"));
         assert_eq!(ctx.timeout, Duration::from_secs(10));
+    }
+
+    #[test]
+    fn app_version_constants_agree_with_each_other() {
+        let build = APP_BUILD.to_string();
+        assert!(APP_USER_AGENT.contains(&format!("BiliDroid/{APP_VERSION} ")));
+        assert!(APP_USER_AGENT.contains(&format!("build/{build} ")));
+        assert!(APP_USER_AGENT.contains(&format!("innerVer/{build} ")));
+        assert!(APP_STATISTICS.contains(&format!(r#""version":"{APP_VERSION}""#)));
+    }
+
+    #[test]
+    fn app_buvid_matches_the_baseline_shape() {
+        let bytes: [u8; 16] = [
+            0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x10, 0x32, 0x54, 0x76, 0x98, 0xBA,
+            0xDC, 0xFE,
+        ];
+        let hex = "0123456789ABCDEF1032547698BADCFE";
+        // 第 2、12、22 位：'2'、'C'、'7'。
+        assert_eq!(app_buvid(bytes), format!("XY2C7{hex}"));
+        assert_eq!(app_buvid(bytes).len(), 37);
+    }
+
+    #[test]
+    fn anonymous_live_identity_has_no_credentials() {
+        let id = anonymous_live_identity("B3", 1_700_000_000);
+        assert!(id.access_key.is_none());
+        assert!(!id.logged_in);
+        let req = crate::live::build_feed_index_request(&id, 1, false);
+        let has = |k: &str| req.query.iter().any(|(key, _)| key == k);
+        assert!(!has("access_key"), "匿名不得带空 access_key");
+        assert!(!has("relation_page"), "未登录不带 relation_page");
+        assert!(has("sign"));
+        assert_eq!(anonymous_live_context().base_url, LIVE_BASE_URL);
     }
 
     #[test]

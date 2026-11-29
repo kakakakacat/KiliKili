@@ -1,12 +1,13 @@
-//! 首页的列表标签：热门（#335）、推荐（#336）、分区（#340）。取数、分页、
+//! 首页的列表标签：直播（#342）、热门（#335）、推荐（#336）、分区（#340）。取数、分页、
 //! 把结果搬上 UI 线程。
 //!
 //! 接口、解析、过滤都是现成的 Rust（Flutter 走的也是它们）：
 //! 热门是 `bili_api::video_feed::fetch_hot`，推荐是
 //! `bili_api::video_rcmd::fetch`（含「攒够一屏」），分区是
 //! `video_feed::fetch_rank` / `pgc::fetch_rank`，分区表是
-//! `bili_domain::rank_zone`。这里只有宿主的活：何时发请求、结果怎么变成
-//! 卡片。
+//! `bili_domain::rank_zone`，直播是 `bili_api::live::fetch_index` /
+//! `fetch_second_list`（到底判断在 `bili_domain::live`）。这里只有宿主的活：
+//! 何时发请求、结果怎么变成卡片。
 //!
 //! 线程模型：请求与封面解码在 tokio 运行时上跑；状态（分页、列表模型）只在
 //! UI 线程上动，放在 thread_local 里。跨线程只传 `Send` 的数据（[`CardData`]、
@@ -19,8 +20,9 @@ use std::time::Duration;
 
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_api::video_rcmd::{AppSigning, RcmdRequest};
-use bili_api::{pgc, video_feed, video_rcmd};
+use bili_api::{live, pgc, video_feed, video_rcmd};
 use bili_core::{display_format, image_url};
+use bili_domain::live::{LiveFeedEndHint, LiveRoomCard, live_feed_reached_end};
 use bili_domain::pgc::PgcRankItem;
 use bili_domain::rank_zone::{self, RankSource};
 use bili_domain::video_feed::{FeedFilter, FeedFilterSettings, FeedVideoItem};
@@ -32,7 +34,8 @@ use crate::covers::{Covers, Pixels};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::session::Session;
 use crate::{
-    AppWindow, FeedPhase, FooterPhase, HotFeed, RankFeed, RankZoneView, RcmdFeed, VideoCard,
+    AppWindow, FeedPhase, FooterPhase, HotFeed, LiveFeed, RankFeed, RankZoneView, RcmdFeed,
+    VideoCard,
 };
 
 /// 热门每页条数。与 Flutter 的 `HotController`（`ps: 20`）一致。
@@ -51,6 +54,7 @@ const CAPACITY_WAIT: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    Live,
     Hot,
     Rcmd,
     /// 分区页的第 n 个分区（`rank_zone::ZONES` 的下标）。
@@ -66,7 +70,35 @@ struct Feed {
     started: bool,
 }
 
+/// 直播页除列表之外的状态：选了哪个分区、哪个排序，封面还是首帧。
+/// 对应 Flutter `LiveController` 的 areaIndex / areaId / sortType 那几个字段。
+#[derive(Default)]
+struct LiveSel {
+    /// 顶部分区入口（不含打头的「推荐」）。
+    entrances: Vec<AreaIds>,
+    /// 0 是「推荐」，i 是 `entrances[i - 1]`。
+    area: usize,
+    /// 当前分区的排序标签，与界面上的 `tags` 同序。
+    sort_types: Vec<Option<String>>,
+    sort_type: Option<String>,
+    first_frame: bool,
+    /// 每张卡的 `(封面, 首帧)` 地址，与列表模型同序；切换时据此换图。
+    covers: Vec<(String, String)>,
+    scroll_token: i32,
+}
+
+impl LiveSel {
+    /// 当前选中的分区；「推荐」为 `None`。
+    fn area_ids(&self) -> Option<AreaIds> {
+        self.area
+            .checked_sub(1)
+            .and_then(|i| self.entrances.get(i).copied())
+    }
+}
+
 struct State {
+    live: Feed,
+    live_sel: LiveSel,
     hot: Feed,
     rcmd: Feed,
     /// 与 `rank_zone::ZONES` 一一对应。
@@ -81,6 +113,7 @@ impl State {
     /// 下标来自界面（`RankFeed` 的回调），越界时返回 `None`。
     fn feed(&mut self, kind: Kind) -> Option<&mut Feed> {
         match kind {
+            Kind::Live => Some(&mut self.live),
             Kind::Hot => Some(&mut self.hot),
             Kind::Rcmd => Some(&mut self.rcmd),
             Kind::Rank(i) => self.rank.get_mut(i),
@@ -90,10 +123,29 @@ impl State {
 
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    /// 调试出图用（`KK_LIVE_AREA`）：顶部入口第一次回来后选中第 n 个。
+    static DEBUG_LIVE_AREA: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+/// 见 `main.rs` 的 `KK_LIVE_AREA`。
+pub fn debug_select_live_area(n: i32) {
+    DEBUG_LIVE_AREA.set(Some(n));
+}
+
+/// 直播的一次请求取哪条接口。
+#[derive(Debug, Clone, Default)]
+struct LiveQuery {
+    /// `None` 是「推荐」（首页推荐接口），否则是分区二级列表。
+    area: Option<AreaIds>,
+    sort_type: Option<String>,
+    /// 分区模式下刷新时顺带重取顶部入口（Flutter `onRefresh` → `queryTop`）。
+    refresh_top: bool,
+    /// 换了分区或排序：新列表回来后回到顶部（Flutter `_jumpToListTop`）。
+    to_top: bool,
 }
 
 /// 一次请求要做什么。
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Job {
     kind: Kind,
     ticket: Ticket,
@@ -101,6 +153,8 @@ struct Job {
     min_count: usize,
     /// 推荐的「补满一屏」：结果追加在末尾，不是替换。
     top_up: bool,
+    /// 只有直播用。
+    live: Option<LiveQuery>,
 }
 
 /// 跨线程传回来的卡片数据（`VideoCard` 里有 `Image`，不是 `Send`）。
@@ -120,6 +174,22 @@ struct CardData {
 struct Fetched {
     cards: Vec<CardData>,
     consumed: i64,
+    live: Option<LiveExtra>,
+}
+
+/// 分区入口在接口里的身份：`(area_v2_id, area_v2_parent_id)`。
+type AreaIds = (Option<i64>, Option<i64>);
+
+/// 直播一屏除卡片之外带回来的东西。
+struct LiveExtra {
+    hint: LiveFeedEndHint,
+    /// 每张卡的 `(封面, 首帧)`，与 `cards` 同序。
+    covers: Vec<(String, String)>,
+    /// 新的顶部分区入口：`(名字, area_v2_id, area_v2_parent_id)`。只有刷新
+    /// 时才有（首页推荐的首屏，或分区模式下顺带重取的顶部）。
+    entrances: Option<Vec<(String, AreaIds)>>,
+    /// 新的排序标签 `(名字, sort_type)`。只有分区列表的首屏才有。
+    tags: Option<Vec<(String, Option<String>)>>,
 }
 
 // ---- 两个标签各有一个 Slint global，形状相同。用一个 trait 抹平。
@@ -153,6 +223,7 @@ macro_rules! feed_ui {
         }
     };
 }
+feed_ui!(LiveFeed);
 feed_ui!(HotFeed);
 feed_ui!(RcmdFeed);
 
@@ -194,6 +265,7 @@ impl FeedUi for RankZoneUi {
 
 fn with_ui(app: &AppWindow, kind: Kind, f: impl FnOnce(&dyn FeedUi)) {
     match kind {
+        Kind::Live => f(&app.global::<LiveFeed>()),
         Kind::Hot => f(&app.global::<HotFeed>()),
         Kind::Rcmd => f(&app.global::<RcmdFeed>()),
         Kind::Rank(row) => f(&RankZoneUi {
@@ -212,12 +284,24 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         capacity: 0,
         started: false,
     };
+    let live = new_feed(Pager::default());
     let hot = new_feed(Pager::default());
     let rcmd = new_feed(Pager::endless());
+    app.global::<LiveFeed>()
+        .set_items(live.model.clone().into());
     app.global::<HotFeed>().set_items(hot.model.clone().into());
     app.global::<RcmdFeed>()
         .set_items(rcmd.model.clone().into());
 
+    let live_ui = app.global::<LiveFeed>();
+    live_ui.set_areas(area_labels(&[]));
+    live_ui.on_activate(activate_live);
+    live_ui.on_refresh(|| refresh(Kind::Live));
+    live_ui.on_load_more(|| load_more(Kind::Live));
+    live_ui.on_retry(|| retry(Kind::Live));
+    live_ui.on_select_area(select_live_area);
+    live_ui.on_select_tag(select_live_tag);
+    live_ui.on_toggle_first_frame(toggle_first_frame);
     let hot_ui = app.global::<HotFeed>();
     hot_ui.on_refresh(|| refresh(Kind::Hot));
     hot_ui.on_load_more(|| load_more(Kind::Hot));
@@ -253,6 +337,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
 
     STATE.with_borrow_mut(|s| {
         *s = Some(State {
+            live,
+            live_sel: LiveSel::default(),
             hot,
             rcmd,
             rank,
@@ -267,6 +353,9 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     // 这里补一次。
     if app.get_current_tab() == 3 {
         select_zone(rank_ui.get_current());
+    }
+    if app.get_current_tab() == 0 {
+        activate_live();
     }
     // 页面迟迟不报容量（例如推荐标签还没布局）时，按单次请求起步。
     slint::Timer::single_shot(CAPACITY_WAIT, || {
@@ -304,8 +393,22 @@ fn select_zone(i: i32) {
     refresh(Kind::Rank(row));
 }
 
+/// F5 / 再点一次标签。直播在分区模式下顺带重取顶部入口。
 fn refresh(kind: Kind) {
+    refresh_with(kind, false);
+}
+
+fn refresh_with(kind: Kind, to_top: bool) {
     let job = with_state(|s| {
+        let live = (kind == Kind::Live).then(|| {
+            let area = s.live_sel.area_ids();
+            LiveQuery {
+                refresh_top: area.is_some() && !to_top,
+                area,
+                sort_type: s.live_sel.sort_type.clone(),
+                to_top,
+            }
+        });
         let feed = s.feed(kind)?;
         feed.started = true;
         Some(Job {
@@ -313,6 +416,7 @@ fn refresh(kind: Kind) {
             ticket: feed.pager.refresh(),
             min_count: feed.capacity,
             top_up: false,
+            live,
         })
     });
     if let Some(job) = job.flatten() {
@@ -322,11 +426,13 @@ fn refresh(kind: Kind) {
 
 fn load_more(kind: Kind) {
     let job = with_state(|s| {
+        let live = live_query(s, kind);
         s.feed(kind)?.pager.more().map(|ticket| Job {
             kind,
             ticket,
             min_count: 0,
             top_up: false,
+            live,
         })
     });
     if let Some(job) = job.flatten() {
@@ -336,6 +442,7 @@ fn load_more(kind: Kind) {
 
 fn retry(kind: Kind) {
     let job = with_state(|s| {
+        let live = live_query(s, kind);
         let feed = s.feed(kind)?;
         let capacity = feed.capacity;
         feed.pager.retry().map(|ticket| Job {
@@ -343,6 +450,7 @@ fn retry(kind: Kind) {
             ticket,
             min_count: if ticket.first { capacity } else { 0 },
             top_up: false,
+            live,
         })
     });
     if let Some(job) = job.flatten() {
@@ -377,6 +485,7 @@ fn report_capacity(capacity: usize) {
                 ticket,
                 min_count: capacity - loaded,
                 top_up: true,
+                live: None,
             })
         })
     });
@@ -385,6 +494,130 @@ fn report_capacity(capacity: usize) {
         Some(Next::TopUp(job)) => start(job),
         _ => {}
     }
+}
+
+/// 翻页与重试用的直播查询：沿用当前分区与排序，不重取顶部。
+fn live_query(s: &State, kind: Kind) -> Option<LiveQuery> {
+    (kind == Kind::Live).then(|| LiveQuery {
+        area: s.live_sel.area_ids(),
+        sort_type: s.live_sel.sort_type.clone(),
+        ..LiveQuery::default()
+    })
+}
+
+/// 直播页第一次露面时发首屏；之后什么也不做。
+fn activate_live() {
+    if with_state(|s| !s.live.started).unwrap_or(false) {
+        refresh(Kind::Live);
+    }
+}
+
+fn window() -> Option<AppWindow> {
+    with_state(|s| s.window.clone()).and_then(|w| w.upgrade())
+}
+
+/// 选中顶部第 i 个分区入口（0 是「推荐」）。对应 Flutter `onSelectArea`：
+/// 排序回到默认、清掉旧的排序标签，重取，回来后回到顶部。
+///
+/// Flutter 在加载中会直接忽略这次点击（`if (isLoading) return`，怕
+/// areaIndex 与在飞的请求对不上）；这边的刷新会作废在飞的请求（见
+/// `Pager` 的模块文档），所以不需要忽略。
+fn select_live_area(i: i32) {
+    let Ok(i) = usize::try_from(i) else { return };
+    let changed = with_state(|s| {
+        let sel = &mut s.live_sel;
+        if i == sel.area || i > sel.entrances.len() {
+            return false;
+        }
+        sel.area = i;
+        sel.sort_type = None;
+        sel.sort_types.clear();
+        true
+    })
+    .unwrap_or(false);
+    if !changed {
+        return;
+    }
+    if let Some(app) = window() {
+        let ui = app.global::<LiveFeed>();
+        ui.set_current_area(i32::try_from(i).unwrap_or(0));
+        ui.set_tags(ModelRc::default());
+        ui.set_current_tag(0);
+    }
+    refresh_with(Kind::Live, true);
+}
+
+/// 选中第 i 个排序标签（Flutter `onSelectTag`）。
+fn select_live_tag(i: i32) {
+    let Ok(row) = usize::try_from(i) else { return };
+    let ok = with_state(|s| {
+        let sel = &mut s.live_sel;
+        let Some(sort) = sel.sort_types.get(row) else {
+            return false;
+        };
+        sel.sort_type.clone_from(sort);
+        true
+    })
+    .unwrap_or(false);
+    if !ok {
+        return;
+    }
+    if let Some(app) = window() {
+        app.global::<LiveFeed>().set_current_tag(i);
+    }
+    refresh_with(Kind::Live, true);
+}
+
+/// 封面 / 首帧切换（Flutter `showFirstFrame`）：换掉每张卡的封面地址，重新
+/// 取图。旧图留着直到新图回来，免得整页闪一下灰。
+fn toggle_first_frame() {
+    let Some((first_frame, urls, model, rt, covers)) = with_state(|s| {
+        s.live_sel.first_frame = !s.live_sel.first_frame;
+        let ff = s.live_sel.first_frame;
+        let urls: Vec<String> = s
+            .live_sel
+            .covers
+            .iter()
+            .map(|c| pick_cover(c, ff).to_owned())
+            .collect();
+        (
+            ff,
+            urls,
+            s.live.model.clone(),
+            s.rt.clone(),
+            s.covers.clone(),
+        )
+    }) else {
+        return;
+    };
+    if let Some(app) = window() {
+        app.global::<LiveFeed>().set_first_frame(first_frame);
+    }
+    for (row, url) in urls.into_iter().enumerate() {
+        if let Some(mut card) = model.row_data(row) {
+            card.cover_url = url.into();
+            model.set_row_data(row, card);
+        }
+    }
+    load_covers(&rt, &covers, Kind::Live, &model, 0);
+}
+
+/// `system_cover` 在解析时已经回落到 `cover`（`bili_domain::live`），这里
+/// 只防地址为空。
+fn pick_cover((cover, first): &(String, String), first_frame: bool) -> &str {
+    if first_frame && !first.is_empty() {
+        first
+    } else {
+        cover
+    }
+}
+
+/// 顶部入口行的文字：打头一个「推荐」，后面是服务端给的入口名。
+fn area_labels(names: &[SharedString]) -> ModelRc<SharedString> {
+    let mut v = Vec::with_capacity(names.len() + 1);
+    v.push(SharedString::from("推荐"));
+    v.extend_from_slice(names);
+    Rc::new(VecModel::from(v)).into()
 }
 
 /// 发出一个请求，并先把界面切到「加载中」。
@@ -431,6 +664,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
     let now = chrono::Local::now();
     let clock = (now.timestamp(), i64::from(now.offset().local_minus_utc()));
     match job.kind {
+        Kind::Live => fetch_live(&transport, &ctx, &anon.buvid, job, clock.0).await,
         Kind::Hot => {
             let items =
                 video_feed::fetch_hot(&transport, &ctx, &filter, job.ticket.page, HOT_PAGE_SIZE)
@@ -439,6 +673,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
             Ok(Fetched {
                 consumed: i64::from(!items.is_empty()),
                 cards: items.iter().map(|i| hot_card(i, clock)).collect(),
+                live: None,
             })
         }
         Kind::Rcmd => {
@@ -479,6 +714,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
             Ok(Fetched {
                 cards: batch.items.iter().map(|i| rcmd_card(i, clock)).collect(),
                 consumed: batch.consumed,
+                live: None,
             })
         }
         Kind::Rank(i) => {
@@ -513,12 +749,107 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
                 .map(pgc_rank_card)
                 .collect(),
             };
-            Ok(Fetched { cards, consumed: 1 })
+            Ok(Fetched {
+                cards,
+                consumed: 1,
+                live: None,
+            })
         }
     }
 }
 
-fn finish(job: Job, result: Result<Fetched, String>) {
+/// 直播的一屏：「推荐」走首页推荐接口，选了分区走分区二级列表。
+///
+/// 两条都是 App 接口：主机是直播主机、要 App 签名与 App 请求头，身份用
+/// `bili_api::defaults::anonymous_live_identity`（未登录）。
+async fn fetch_live(
+    transport: &ReqwestTransport,
+    ctx: &bili_api::http::RequestContext,
+    buvid: &str,
+    job: &Job,
+    now: i64,
+) -> Result<Fetched, String> {
+    let q = job.live.clone().unwrap_or_default();
+    let id = bili_api::defaults::anonymous_live_identity(buvid, now);
+    let mut lctx = bili_api::defaults::anonymous_live_context();
+    lctx.cookie.clone_from(&ctx.cookie);
+    let entrances_of = |cards: &[LiveRoomCard]| {
+        cards
+            .iter()
+            .map(|c| {
+                (
+                    c.title.clone().unwrap_or_default(),
+                    (c.area_v2_id, c.area_v2_parent_id),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let (cards, hint, entrances, tags) = match q.area {
+        None => {
+            let page = live::fetch_index(transport, &lctx, &id, job.ticket.page, false)
+                .await
+                .map_err(|e| e.detail().to_owned())?;
+            // 首屏顺带带回顶部入口（Flutter `customHandleResponse` 的
+            // `isRefresh` 分支）；服务端没给时 Rust 已回落到内置表。
+            let entrances = job.ticket.first.then(|| entrances_of(&page.area_entrance));
+            let hint = LiveFeedEndHint::Index {
+                has_more: page.has_more,
+            };
+            (page.cards, hint, entrances, None)
+        }
+        Some((area_id, parent_area_id)) => {
+            let page = live::fetch_second_list(
+                transport,
+                &lctx,
+                &id,
+                job.ticket.page,
+                area_id,
+                parent_area_id,
+                q.sort_type.as_deref(),
+            )
+            .await
+            .map_err(|e| e.detail().to_owned())?;
+            let tags = job.ticket.first.then(|| {
+                page.tags
+                    .iter()
+                    .map(|t| (t.name.clone().unwrap_or_default(), t.sort_type.clone()))
+                    .collect()
+            });
+            // 分区模式下刷新：顶部入口另取一次（Flutter `queryTop`）。在列表
+            // 之后串行取，失败了就保持旧入口——Flutter 也只在成功时更新。
+            let entrances = if q.refresh_top {
+                live::fetch_index(transport, &lctx, &id, 1, true)
+                    .await
+                    .ok()
+                    .map(|top| entrances_of(&top.area_entrance))
+            } else {
+                None
+            };
+            let hint = LiveFeedEndHint::Second { count: page.count };
+            (page.cards, hint, entrances, tags)
+        }
+    };
+    Ok(Fetched {
+        consumed: i64::from(!cards.is_empty()),
+        cards: cards.iter().map(live_card).collect(),
+        live: Some(LiveExtra {
+            hint,
+            covers: cards
+                .iter()
+                .map(|c| {
+                    (
+                        cover_url(c.cover.as_deref()),
+                        cover_url(c.system_cover.as_deref()),
+                    )
+                })
+                .collect(),
+            entrances,
+            tags,
+        }),
+    })
+}
+
+fn finish(job: Job, mut result: Result<Fetched, String>) {
     STATE.with_borrow_mut(|s| {
         let Some(s) = s.as_mut() else { return };
         let Some(app) = s.window.upgrade() else {
@@ -526,6 +857,16 @@ fn finish(job: Job, result: Result<Fetched, String>) {
         };
         let covers = s.covers.clone();
         let rt = s.rt.clone();
+        // 直播：卡片的封面地址按当前的「封面 / 首帧」选择填上。放在这里而
+        // 不是取数时，是因为请求在飞的时候用户可能已经切过一次。
+        let first_frame = s.live_sel.first_frame;
+        let live_extra = result.as_mut().ok().and_then(|f| {
+            let x = f.live.take()?;
+            for (card, c) in f.cards.iter_mut().zip(&x.covers) {
+                pick_cover(c, first_frame).clone_into(&mut card.cover_url);
+            }
+            Some(x)
+        });
         let Some(feed) = s.feed(job.kind) else { return };
         let outcome = feed.pager.finish(
             job.ticket,
@@ -534,6 +875,21 @@ fn finish(job: Job, result: Result<Fetched, String>) {
                 .map(|f| (f.cards.len(), f.consumed))
                 .map_err(|_| ()),
         );
+        let landed = matches!(outcome, Outcome::Replace | Outcome::Append);
+        let replacing = outcome == Outcome::Replace && !job.top_up;
+        if let (Some(x), Ok(f)) = (&live_extra, &result)
+            && landed
+            && !f.cards.is_empty()
+        {
+            let loaded = if replacing {
+                f.cards.len()
+            } else {
+                feed.model.row_count() + f.cards.len()
+            };
+            if live_feed_reached_end(x.hint, job.ticket.first, loaded) {
+                feed.pager.mark_end();
+            }
+        }
         let end = feed.pager.is_end();
         let footer = if end {
             FooterPhase::End
@@ -541,6 +897,10 @@ fn finish(job: Job, result: Result<Fetched, String>) {
             FooterPhase::Idle
         };
         let model = feed.model.clone();
+        let switched = job.live.as_ref().is_some_and(|q| q.to_top);
+        if switched && outcome == Outcome::FirstFailed {
+            s.live_sel.covers.clear();
+        }
         with_ui(&app, job.kind, |ui| match (outcome, result) {
             (Outcome::Stale, _) => {}
             (Outcome::Replace, Ok(f)) if !job.top_up => {
@@ -560,6 +920,12 @@ fn finish(job: Job, result: Result<Fetched, String>) {
             (Outcome::FirstFailed, Err(e)) => {
                 // 已经有旧数据时（刷新失败）不把整页换成错误态，留着旧列表，
                 // 错误放到页脚——与 Flutter 下拉刷新失败只弹提示的观感一致。
+                // 直播换了分区或排序时例外：旧列表是别的分区的，留着会让人
+                // 以为新分区就是这些，所以清掉、整页报错（Flutter 此时也是
+                // 整页 HttpError）。
+                if switched {
+                    model.set_vec(Vec::new());
+                }
                 if model.row_count() > 0 {
                     ui.set_footer(FooterPhase::Error);
                     ui.set_footer_error(e.into());
@@ -575,7 +941,71 @@ fn finish(job: Job, result: Result<Fetched, String>) {
             // Pager 的结论来自同一个 result，Ok/Err 不会对不上。
             _ => {}
         });
+        if let Some(x) = live_extra
+            && landed
+        {
+            apply_live_extra(&mut s.live_sel, &app, x, replacing, switched);
+        }
     });
+}
+
+/// 直播一屏回来之后，更新列表之外的那些状态：封面地址表、顶部入口、排序
+/// 标签、回到顶部。
+fn apply_live_extra(
+    sel: &mut LiveSel,
+    app: &AppWindow,
+    x: LiveExtra,
+    replacing: bool,
+    to_top: bool,
+) {
+    let ui = app.global::<LiveFeed>();
+    if replacing {
+        sel.covers = x.covers;
+    } else {
+        sel.covers.extend(x.covers);
+    }
+
+    if let Some(list) = x.entrances {
+        let ids: Vec<_> = list.iter().map(|(_, ids)| *ids).collect();
+        // 选着分区时按 id 在新入口里找回它（Flutter `queryTop` 的
+        // `indexWhere(...) + 1`）。找不到时 Flutter 会退回「推荐」高亮，而
+        // 列表仍是分区的、下一页却去取推荐——这里改成**不换入口**，保持
+        // 当前选择，免得出现那种对不上的状态。
+        let area = match sel.area_ids() {
+            None => Some(0),
+            Some(cur) => ids.iter().position(|e| *e == cur).map(|p| p + 1),
+        };
+        if let Some(area) = area {
+            sel.entrances = ids;
+            sel.area = area;
+            let names: Vec<SharedString> = list.into_iter().map(|(n, _)| n.into()).collect();
+            ui.set_areas(area_labels(&names));
+            ui.set_current_area(i32::try_from(area).unwrap_or(0));
+            if let Some(n) = DEBUG_LIVE_AREA.take() {
+                // 此刻还在 STATE 的借用里，选分区要再借一次，推到下一轮。
+                slint::Timer::single_shot(Duration::ZERO, move || select_live_area(n));
+            }
+        }
+    }
+
+    if let Some(tags) = x.tags {
+        // 选过排序时把高亮落到它上面；服务端这次没给这个排序就都不高亮
+        // （Flutter 的 `indexWhere` 回 -1）。
+        let current = sel.sort_type.as_ref().map_or(0, |cur| {
+            tags.iter()
+                .position(|(_, t)| t.as_ref() == Some(cur))
+                .map_or(-1, |p| i32::try_from(p).unwrap_or(-1))
+        });
+        let names: Vec<SharedString> = tags.iter().map(|(n, _)| n.as_str().into()).collect();
+        sel.sort_types = tags.into_iter().map(|(_, t)| t).collect();
+        ui.set_tags(Rc::new(VecModel::from(names)).into());
+        ui.set_current_tag(current);
+    }
+
+    if to_top && replacing {
+        sel.scroll_token = sel.scroll_token.wrapping_add(1).max(1);
+        ui.set_scroll_top_token(sel.scroll_token);
+    }
 }
 
 // ---- 条目 → 卡片。显示什么由这里决定（宿主的事），每个字段怎么写成字由
@@ -662,6 +1092,24 @@ fn rcmd_card(item: &RcmdItem, (now, offset): (i64, i64)) -> CardData {
         badge: badge.unwrap_or_default(),
         follow_stat: false,
         cover_url: cover_url(item.cover.as_deref()),
+    }
+}
+
+/// 直播卡片，对应 Flutter 的 `LiveCardVApp`：封面左上角是围观数（与
+/// 播放数同一个图标，`CoverWatchedPill`），主播名胶囊 + 标题，信息行右侧是
+/// 分区名（`liveMeta`，占日期那一格）。封面地址在 `finish` 里按封面 / 首帧
+/// 填。
+fn live_card(item: &LiveRoomCard) -> CardData {
+    CardData {
+        title: item.title.clone().unwrap_or_default(),
+        up_name: item.uname.clone().unwrap_or_default(),
+        view: item.watched_text.clone().unwrap_or_default(),
+        danmaku: String::new(),
+        duration: String::new(),
+        date: item.area_name.clone().unwrap_or_default(),
+        badge: String::new(),
+        follow_stat: false,
+        cover_url: String::new(),
     }
 }
 

@@ -28,6 +28,11 @@
 //! 复制一份到 Rust 就会出现两个真相源——与 [`crate::http::RequestContext`]
 //! 不写死 `base_url` 是同一个理由。
 //!
+//! 例外是 Slint 宿主（#342）：它没有 Dart 可问，未登录用的那一套放在
+//! [`crate::defaults::anonymous_live_identity`]。两份并存是暂时的，规则同
+//! [`crate::defaults`] 的模块文档。本模块的函数仍然只收 [`AppIdentity`]，
+//! 不自己去读那些默认值。
+//!
 //! 反过来，**哪些参数要带、哪条接口要带 app 请求头**是协议形状，属于
 //! 本切片，跟着接口一起迁过来。调用方不该有机会漏掉其中一项。
 

@@ -35,6 +35,9 @@ image = { version = "0.25", default-features = false, features = ["webp", "jpeg"
 # 只为取本地时区偏移（「昨天」「今年」按本地日历算，见
 # `bili_core::display_format::relative_date`）。日期规则本身不在这里。
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# App 端设备 buvid 的随机字节（规则在 `bili_api::defaults::app_buvid`）。
+# 依赖树里已经有这一版，不多编一个 crate。
+getrandom = "0.3"
 
 [build-dependencies]
 slint-build = "~1.19"

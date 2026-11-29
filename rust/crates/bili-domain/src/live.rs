@@ -421,11 +421,65 @@ pub fn default_area_entrance() -> Vec<LiveRoomCard> {
         .collect()
 }
 
+/// 直播列表的一屏来自哪条接口，以及那条接口给的「到底」线索。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveFeedEndHint {
+    /// 首页推荐：[`LiveIndexPage::has_more`]。
+    Index { has_more: bool },
+    /// 分区二级列表：[`LiveSecondPage::count`]。
+    Second { count: Option<i64> },
+}
+
+/// 一屏非空的结果回来之后，直播列表是否已经到底。
+///
+/// 规则照基线 `LiveController`（`customHandleResponse` + `checkIsEnd`）：
+///
+/// - 首页推荐**只在刷新那一屏**看 `has_more`，翻页时不看——基线是写在
+///   `if (isRefresh)` 里的。照搬而不「修」：翻页时服务端的 `has_more`
+///   没验证过可信，改了可能让列表提前停住；
+/// - 分区列表看累计条数（含这一屏）是否已达 `count`，每屏都看；
+///   `count` 缺失时不判到底。
+///
+/// 空的一屏算到底由宿主的通用分页负责（基线 `endIfNullOrEmpty`），不在这里。
+#[must_use]
+pub fn live_feed_reached_end(hint: LiveFeedEndHint, first_page: bool, loaded: usize) -> bool {
+    match hint {
+        LiveFeedEndHint::Index { has_more } => first_page && !has_more,
+        LiveFeedEndHint::Second { count } => {
+            count.is_some_and(|c| i64::try_from(loaded).unwrap_or(i64::MAX) >= c)
+        }
+    }
+}
+
 #[cfg(test)]
 // 测试里 expect 是正确做法：前提不成立时就该崩掉并指出原因。
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn index_end_is_only_judged_on_the_first_page() {
+        let no_more = LiveFeedEndHint::Index { has_more: false };
+        assert!(live_feed_reached_end(no_more, true, 20));
+        assert!(
+            !live_feed_reached_end(no_more, false, 40),
+            "翻页不看 has_more"
+        );
+        let more = LiveFeedEndHint::Index { has_more: true };
+        assert!(!live_feed_reached_end(more, true, 20));
+    }
+
+    #[test]
+    fn second_list_ends_when_loaded_reaches_count() {
+        let hint = |count| LiveFeedEndHint::Second { count };
+        assert!(!live_feed_reached_end(hint(Some(45)), true, 20));
+        assert!(live_feed_reached_end(hint(Some(45)), false, 45));
+        assert!(live_feed_reached_end(hint(Some(40)), false, 60));
+        assert!(
+            !live_feed_reached_end(hint(None), false, 1000),
+            "缺 count 不判到底"
+        );
+    }
 
     #[test]
     fn default_area_entrance_matches_the_baseline_table() {

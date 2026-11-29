@@ -12,6 +12,8 @@
 //! - `KK_TAB=n`：启动时打开第 n 个标签（0 起，默认 1「推荐」）。
 //! - `KK_ZONE=n`：分区页启动时选中第 n 个分区（0 起，默认 0「全站」），
 //!   配合 `KK_TAB=3` 验 PGC 分区。
+//! - `KK_LIVE_AREA=n`：直播页的顶部入口回来后选中第 n 个（0 是「推荐」），
+//!   配合 `KK_TAB=0` 验分区列表与排序标签。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -55,6 +57,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(zone) = std::env::var("KK_ZONE").ok().and_then(|v| v.parse().ok()) {
         app.global::<RankFeed>().set_current(zone);
+    }
+    if let Some(n) = std::env::var("KK_LIVE_AREA")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        feeds::debug_select_live_area(n);
     }
     let session = std::sync::Arc::new(session::Session::default());
     feeds::install(&app, rt.handle().clone(), covers, session);

@@ -3,6 +3,7 @@ import 'package:kilikili/models/search/result.dart';
 import 'package:kilikili/services/rust/rust_misc.dart' show MatchContest;
 import 'package:kilikili/pages/search_panel/video/controller.dart';
 import 'package:kilikili/services/rust/rust_search.dart';
+import 'package:kilikili/services/rust/rust_search_filter.dart';
 
 class SearchAllController extends SearchVideoController with SearchVideoMixin {
   SearchAllController({
@@ -34,8 +35,8 @@ class SearchAllController extends SearchVideoController with SearchVideoMixin {
 
   void _computeActualSearchType() {
     if (order.isNotEmpty ||
-        videoDurationType != .all ||
-        videoZoneType != .all ||
+        videoDuration != RustSearchFilter.tables.videoDurations.firstOrNull ||
+        videoZone != RustSearchFilter.tables.videoZones.firstOrNull ||
         pubBegin != null ||
         pubEnd != null) {
       searchType_ = .video;

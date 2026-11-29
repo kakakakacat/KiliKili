@@ -54,7 +54,7 @@ class _SearchArticlePanelState
           children: [
             Obx(
               () => Text(
-                '排序: ${controller.articleOrderType.value.label}',
+                '排序: ${controller.articleOrder.value?.label ?? ''}',
                 maxLines: 1,
                 style: TextStyle(color: colorScheme.outline),
               ),
@@ -62,7 +62,7 @@ class _SearchArticlePanelState
             const Spacer(),
             Obx(
               () => Text(
-                '分区: ${controller.articleZoneType!.value.label}',
+                '分区: ${controller.articleZone!.value?.label ?? ''}',
                 maxLines: 1,
                 style: TextStyle(color: colorScheme.outline),
               ),

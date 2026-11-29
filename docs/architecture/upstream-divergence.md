@@ -499,10 +499,16 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 | 类别 | 数量 |
 | --- | ---: |
 | 修改的上游既有文件 | **855** |
-| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **321** |
-| &nbsp;&nbsp;其中：有实质改动 | **534** |
-| 新增文件 | **1184** |
-| 删除文件 | **391** |
+| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **320** |
+| &nbsp;&nbsp;其中：有实质改动 | **535** |
+| 新增文件 | **1188** |
+| 删除文件 | **394** |
+
+2026-11-29（#363 分支，基于 main `549eeff98`）按 §6 重算：**855 / 320 / 535 / 1188 / 394**。
+同一方法在 `549eeff98` 与本分支上对比：`lib/pages/search_panel/video/controller.dart` 从
+「仅重命名」转入「实质改动」（321 / 534 → 320 / 535，其余七个面板文件此前已是实质改动）；
+删除三份此前与上游完全一致的 `lib/models/common/search/{video,user,article}_search_type.dart`
+（391 → 394）；新增 4 个（1184 → 1188，见 §6 后的 #363 一节）。
 
 2026-11-29（#361 分支，基于 main `efabb79d8`）按 §6 重算：**855 / 321 / 534 / 1184 / 391**。
 同一方法在 `efabb79d8` 上读出 855 / 323 / 532 / **1187** / 390——上一行记的 1178 已经落后：
@@ -657,12 +663,12 @@ ADR-011 决策四定下「迁一条路径就连同 Dart 原实现一起删」之
 
 ### 4.2 删除的上游文件
 
-273 个，与 §2 同口径，按实际路径分类：
+276 个，与 §2 同口径，按实际路径分类：
 
 | 区域 | 数量 | 内容 |
 | --- | ---: | --- |
 | `lib/models_new/` | 232 | 空间 60、直播 47、PGC 25、评论 18、视频 13、member 10，及历史、稍后再看、账号与其他已迁模型；包含 triple 两个模型 |
-| `lib/models/` | 11 | 旧用户资料/计数及 Hive 适配器、member 资料、登录配置、赛事、弹幕规则与取流模型，分区表 `RankType`（#340），搜索联想词 `SearchSuggestModel`（#361） |
+| `lib/models/` | 14 | 旧用户资料/计数及 Hive 适配器、member 资料、登录配置、赛事、弹幕规则与取流模型，分区表 `RankType`（#340），搜索联想词 `SearchSuggestModel`（#361），搜索筛选项三份 `*_search_type.dart`（#363） |
 | `lib/http/` | 9 | `black`、`danmaku_block`、`fan`、`follow`、`login`、`match`、`music`、`pgc`、`user` |
 | `lib/grpc/` | 15 | metadata 生成代码 14 个，以及迁空的 `space.dart` |
 | `lib/tcp/` | 1 | 直播弹幕 TCP 宿主实现 |
@@ -1040,3 +1046,16 @@ Slint 宿主的番剧 / 影视标签与 Flutter 共用。
 `test/services/rust/search_suggest_test.dart`、`tool/fixture-gen/search_suggest_fixture.dart`；
 `bridge_flutter/tests/search_suggest.rs` 改名为 `search_history.rs`。
 
+### 搜索结果筛选项下沉 Rust（#363，2026-11-29）
+
+删除 `lib/models/common/search/{video,user,article}_search_type.dart`：视频的排序 / 时长 / 分区 /
+发布时间、用户的排序与分类、专栏的排序与分区，连同参数值搬到 `bili_domain::search_filter`；
+`SearchVideoController` 里发布时间区间的日期换算（预设档位、自定义日期、选择器初值与最早日期）
+一并下沉。`lib/pages/search_panel/` 下的 `controller.dart`、`all/controller.dart`、
+`{video,user,article}/{controller,view}.dart` 改读 `RustSearchFilter`。
+`lib/models/common/search/search_type.dart`（`SearchType`）**刻意没动**，随 #364 再定。
+
+**同步上游时不要把这三份枚举带回来**：上游若增删筛选项或改参数值，改
+`bili_domain::search_filter` 的表（及单测里的对照），界面措辞以外的东西不回 Dart。
+新增文件：`rust/crates/bili-domain/src/search_filter.rs`、`bridge_flutter/src/api/search_filter.rs`、
+生成的 `lib/rust/api/search_filter.dart`、`lib/services/rust/rust_search_filter.dart`。

@@ -1,12 +1,12 @@
 import 'dart:math';
 
-import 'package:kilikili/models/common/search/article_search_type.dart';
 import 'package:kilikili/models/search/result.dart';
 import 'package:kilikili/pages/article/view.dart';
 import 'package:kilikili/pages/search/widgets/search_text.dart';
 import 'package:kilikili/pages/search_panel/controller.dart';
 import 'package:kilikili/utils/extension/context_ext.dart';
 import 'package:kilikili/services/rust/rust_search.dart';
+import 'package:kilikili/services/rust/rust_search_filter.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,7 +21,7 @@ class SearchArticleController
   @override
   void onInit() {
     super.onInit();
-    articleZoneType = ArticleZoneType.all.obs;
+    articleZone = Rxn(RustSearchFilter.tables.articleZones.firstOrNull);
     jump2Article();
   }
 
@@ -37,7 +37,9 @@ class SearchArticleController
     }
   }
 
-  Rx<ArticleOrderType> articleOrderType = ArticleOrderType.totalrank.obs;
+  // 初值只是界面上「排序: 综合排序」那行字：`order` 仍从空串起步，与基线
+  // 一致（基线也是选过之后才把 `totalrank` 写进 `order`）。
+  final articleOrder = Rxn(RustSearchFilter.tables.articleOrders.firstOrNull);
 
   void onShowFilterDialog(BuildContext context) {
     showModalBottomSheet(
@@ -66,13 +68,13 @@ class SearchArticleController
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: ArticleOrderType.values.map(
+                children: RustSearchFilter.tables.articleOrders.map(
                   (e) {
-                    final isCurr = e == articleOrderType.value;
+                    final isCurr = e == articleOrder.value;
                     return SearchText(
                       text: e.label,
                       onTap: (_) {
-                        articleOrderType.value = e;
+                        articleOrder.value = e;
                         order = e.order;
                         onSortSearch(label: e.label);
                       },
@@ -92,13 +94,13 @@ class SearchArticleController
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: ArticleZoneType.values.map(
+                children: RustSearchFilter.tables.articleZones.map(
                   (e) {
-                    final isCurr = e == articleZoneType!.value;
+                    final isCurr = e == articleZone!.value;
                     return SearchText(
                       text: e.label,
                       onTap: (_) {
-                        articleZoneType!.value = e;
+                        articleZone!.value = e;
                         onSortSearch(label: e.label);
                       },
                       bgColor: isCurr

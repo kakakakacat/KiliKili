@@ -31,6 +31,7 @@ import 'package:kilikili/rust/api/relation.dart';
 import 'package:kilikili/rust/api/reply.dart';
 import 'package:kilikili/rust/api/reply_grpc.dart';
 import 'package:kilikili/rust/api/search.dart';
+import 'package:kilikili/rust/api/search_filter.dart';
 import 'package:kilikili/rust/api/space.dart';
 import 'package:kilikili/rust/api/sponsor_block.dart';
 import 'package:kilikili/rust/api/subtitle.dart';
@@ -1852,10 +1853,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SearchArticleItem> dco_decode_list_search_article_item(dynamic raw);
 
   @protected
+  List<SearchArticleZoneOption> dco_decode_list_search_article_zone_option(
+    dynamic raw,
+  );
+
+  @protected
+  List<SearchDurationOption> dco_decode_list_search_duration_option(
+    dynamic raw,
+  );
+
+  @protected
   List<SearchLiveItem> dco_decode_list_search_live_item(dynamic raw);
 
   @protected
+  List<SearchOrderOption> dco_decode_list_search_order_option(dynamic raw);
+
+  @protected
   List<SearchPgcItem> dco_decode_list_search_pgc_item(dynamic raw);
+
+  @protected
+  List<SearchPubTimeOption> dco_decode_list_search_pub_time_option(dynamic raw);
 
   @protected
   List<SearchSuggestItem> dco_decode_list_search_suggest_item(dynamic raw);
@@ -1870,7 +1887,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SearchUserItem> dco_decode_list_search_user_item(dynamic raw);
 
   @protected
+  List<SearchUserOrderOption> dco_decode_list_search_user_order_option(
+    dynamic raw,
+  );
+
+  @protected
+  List<SearchUserTypeOption> dco_decode_list_search_user_type_option(
+    dynamic raw,
+  );
+
+  @protected
   List<SearchVideoItem> dco_decode_list_search_video_item(dynamic raw);
+
+  @protected
+  List<SearchVideoZoneOption> dco_decode_list_search_video_zone_option(
+    dynamic raw,
+  );
 
   @protected
   List<SkipSegment> dco_decode_list_skip_segment(dynamic raw);
@@ -3634,10 +3666,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchArticleResult dco_decode_search_article_result(dynamic raw);
 
   @protected
+  SearchArticleZoneOption dco_decode_search_article_zone_option(dynamic raw);
+
+  @protected
   SearchContext dco_decode_search_context(dynamic raw);
 
   @protected
   SearchDefaultWordResult dco_decode_search_default_word_result(dynamic raw);
+
+  @protected
+  SearchDurationOption dco_decode_search_duration_option(dynamic raw);
+
+  @protected
+  SearchFilterTables dco_decode_search_filter_tables(dynamic raw);
 
   @protected
   SearchHistoryUpdate dco_decode_search_history_update(dynamic raw);
@@ -3649,6 +3690,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchLiveResult dco_decode_search_live_result(dynamic raw);
 
   @protected
+  SearchOrderOption dco_decode_search_order_option(dynamic raw);
+
+  @protected
   SearchOwner dco_decode_search_owner(dynamic raw);
 
   @protected
@@ -3656,6 +3700,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchPgcResult dco_decode_search_pgc_result(dynamic raw);
+
+  @protected
+  SearchPubTimeOption dco_decode_search_pub_time_option(dynamic raw);
+
+  @protected
+  SearchPubTimeRange dco_decode_search_pub_time_range(dynamic raw);
 
   @protected
   SearchQuery dco_decode_search_query(dynamic raw);
@@ -3682,13 +3732,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchUserItem dco_decode_search_user_item(dynamic raw);
 
   @protected
+  SearchUserOrderOption dco_decode_search_user_order_option(dynamic raw);
+
+  @protected
   SearchUserResult dco_decode_search_user_result(dynamic raw);
+
+  @protected
+  SearchUserTypeOption dco_decode_search_user_type_option(dynamic raw);
 
   @protected
   SearchVideoItem dco_decode_search_video_item(dynamic raw);
 
   @protected
   SearchVideoResult dco_decode_search_video_result(dynamic raw);
+
+  @protected
+  SearchVideoZoneOption dco_decode_search_video_zone_option(dynamic raw);
 
   @protected
   SeasonStatus dco_decode_season_status(dynamic raw);
@@ -6486,12 +6545,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SearchArticleZoneOption> sse_decode_list_search_article_zone_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SearchDurationOption> sse_decode_list_search_duration_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SearchLiveItem> sse_decode_list_search_live_item(
     SseDeserializer deserializer,
   );
 
   @protected
+  List<SearchOrderOption> sse_decode_list_search_order_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SearchPgcItem> sse_decode_list_search_pgc_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SearchPubTimeOption> sse_decode_list_search_pub_time_option(
     SseDeserializer deserializer,
   );
 
@@ -6516,7 +6595,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SearchUserOrderOption> sse_decode_list_search_user_order_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SearchUserTypeOption> sse_decode_list_search_user_type_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SearchVideoItem> sse_decode_list_search_video_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SearchVideoZoneOption> sse_decode_list_search_video_zone_option(
     SseDeserializer deserializer,
   );
 
@@ -8856,10 +8950,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SearchArticleZoneOption sse_decode_search_article_zone_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SearchContext sse_decode_search_context(SseDeserializer deserializer);
 
   @protected
   SearchDefaultWordResult sse_decode_search_default_word_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchDurationOption sse_decode_search_duration_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchFilterTables sse_decode_search_filter_tables(
     SseDeserializer deserializer,
   );
 
@@ -8875,6 +8984,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchLiveResult sse_decode_search_live_result(SseDeserializer deserializer);
 
   @protected
+  SearchOrderOption sse_decode_search_order_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SearchOwner sse_decode_search_owner(SseDeserializer deserializer);
 
   @protected
@@ -8882,6 +8996,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchPgcResult sse_decode_search_pgc_result(SseDeserializer deserializer);
+
+  @protected
+  SearchPubTimeOption sse_decode_search_pub_time_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchPubTimeRange sse_decode_search_pub_time_range(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SearchQuery sse_decode_search_query(SseDeserializer deserializer);
@@ -8916,13 +9040,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchUserItem sse_decode_search_user_item(SseDeserializer deserializer);
 
   @protected
+  SearchUserOrderOption sse_decode_search_user_order_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SearchUserResult sse_decode_search_user_result(SseDeserializer deserializer);
+
+  @protected
+  SearchUserTypeOption sse_decode_search_user_type_option(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SearchVideoItem sse_decode_search_video_item(SseDeserializer deserializer);
 
   @protected
   SearchVideoResult sse_decode_search_video_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchVideoZoneOption sse_decode_search_video_zone_option(
     SseDeserializer deserializer,
   );
 
@@ -12581,14 +12720,38 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_search_article_zone_option(
+    List<SearchArticleZoneOption> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_search_duration_option(
+    List<SearchDurationOption> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_search_live_item(
     List<SearchLiveItem> self,
     SseSerializer serializer,
   );
 
   @protected
+  void sse_encode_list_search_order_option(
+    List<SearchOrderOption> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_search_pgc_item(
     List<SearchPgcItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_search_pub_time_option(
+    List<SearchPubTimeOption> self,
     SseSerializer serializer,
   );
 
@@ -12617,8 +12780,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_search_user_order_option(
+    List<SearchUserOrderOption> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_search_user_type_option(
+    List<SearchUserTypeOption> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_search_video_item(
     List<SearchVideoItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_search_video_zone_option(
+    List<SearchVideoZoneOption> self,
     SseSerializer serializer,
   );
 
@@ -15602,11 +15783,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_search_article_zone_option(
+    SearchArticleZoneOption self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_search_context(SearchContext self, SseSerializer serializer);
 
   @protected
   void sse_encode_search_default_word_result(
     SearchDefaultWordResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_duration_option(
+    SearchDurationOption self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_filter_tables(
+    SearchFilterTables self,
     SseSerializer serializer,
   );
 
@@ -15629,6 +15828,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_search_order_option(
+    SearchOrderOption self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_search_owner(SearchOwner self, SseSerializer serializer);
 
   @protected
@@ -15637,6 +15842,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_search_pgc_result(
     SearchPgcResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_pub_time_option(
+    SearchPubTimeOption self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_pub_time_range(
+    SearchPubTimeRange self,
     SseSerializer serializer,
   );
 
@@ -15683,8 +15900,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_search_user_order_option(
+    SearchUserOrderOption self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_search_user_result(
     SearchUserResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_user_type_option(
+    SearchUserTypeOption self,
     SseSerializer serializer,
   );
 
@@ -15697,6 +15926,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_search_video_result(
     SearchVideoResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_video_zone_option(
+    SearchVideoZoneOption self,
     SseSerializer serializer,
   );
 

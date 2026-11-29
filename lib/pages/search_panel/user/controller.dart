@@ -1,11 +1,11 @@
 import 'dart:math';
 
-import 'package:kilikili/models/common/search/user_search_type.dart';
 import 'package:kilikili/models/search/result.dart';
 import 'package:kilikili/pages/search/widgets/search_text.dart';
 import 'package:kilikili/pages/search_panel/controller.dart';
 import 'package:kilikili/utils/extension/context_ext.dart';
 import 'package:kilikili/services/rust/rust_search.dart';
+import 'package:kilikili/services/rust/rust_search_filter.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,8 +20,8 @@ class SearchUserController
   @override
   void onInit() {
     super.onInit();
-    userType = UserType.all.obs;
-    userOrderType = UserOrderType.def.obs;
+    userType = Rxn(RustSearchFilter.tables.userTypes.firstOrNull);
+    userOrder = Rxn(RustSearchFilter.tables.userOrders.firstOrNull);
   }
 
   void onShowFilterDialog(BuildContext context) {
@@ -51,13 +51,13 @@ class SearchUserController
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: UserOrderType.values.map(
+                children: RustSearchFilter.tables.userOrders.map(
                   (e) {
-                    final isCurr = e == userOrderType!.value;
+                    final isCurr = e == userOrder!.value;
                     return SearchText(
                       text: e.label,
                       onTap: (_) {
-                        userOrderType!.value = e;
+                        userOrder!.value = e;
                         order = e.order;
                         onSortSearch(label: e.label);
                       },
@@ -77,7 +77,7 @@ class SearchUserController
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: UserType.values.map(
+                children: RustSearchFilter.tables.userTypes.map(
                   (e) {
                     final isCurr = e == userType!.value;
                     return SearchText(

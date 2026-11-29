@@ -53,6 +53,8 @@ pub struct Pager {
     has_first: bool,
     first_page: i64,
     endless: bool,
+    /// 只有一页：首屏成功就到底（排行榜一次给全量）。
+    single: bool,
 }
 
 impl Default for Pager {
@@ -65,6 +67,7 @@ impl Default for Pager {
             has_first: false,
             first_page: 1,
             endless: false,
+            single: false,
         }
     }
 }
@@ -76,6 +79,15 @@ impl Pager {
             page: 0,
             first_page: 0,
             endless: true,
+            ..Self::default()
+        }
+    }
+
+    /// 排行榜用：一次给全量，首屏成功即到底。Flutter 的 `ZonePage` 不接
+    /// `onLoadMore`，等价于只有一页。
+    pub fn single_page() -> Self {
+        Self {
+            single: true,
             ..Self::default()
         }
     }
@@ -129,6 +141,7 @@ impl Pager {
                     self.end = !self.endless;
                 } else {
                     self.page += consumed;
+                    self.end = self.single;
                 }
                 if ticket.first {
                     self.has_first = true;
@@ -204,6 +217,21 @@ mod tests {
         assert_eq!(p.finish(old, Ok((20, 1))), Outcome::Stale);
         assert_eq!(p.finish(new, Ok((20, 1))), Outcome::Replace);
         assert_eq!(p.more().map(|t| t.page), Some(2));
+    }
+
+    #[test]
+    fn single_page_pagers_end_after_the_first_success() {
+        let mut p = Pager::single_page();
+        let t = p.refresh();
+        assert_eq!(p.finish(t, Err(())), Outcome::FirstFailed);
+        assert!(!p.is_end(), "首屏失败不算到底，要能重试");
+        let t = p.retry().unwrap_or_else(|| panic!("应能重试"));
+        assert!(t.first);
+        assert_eq!(p.finish(t, Ok((100, 1))), Outcome::Replace);
+        assert!(p.is_end());
+        assert!(p.more().is_none());
+        p.refresh();
+        assert!(!p.is_end(), "刷新复位");
     }
 
     #[test]

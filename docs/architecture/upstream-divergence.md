@@ -499,10 +499,19 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 | 类别 | 数量 |
 | --- | ---: |
 | 修改的上游既有文件 | **855** |
-| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **331** |
-| &nbsp;&nbsp;其中：有实质改动 | **524** |
-| 新增文件 | **1123** |
-| 删除文件 | **389** |
+| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **323** |
+| &nbsp;&nbsp;其中：有实质改动 | **532** |
+| 新增文件 | **1173** |
+| 删除文件 | **390** |
+
+2026-11-29（#340 分支，基于 main `6962951c2`）按 §6 整表重算：**855 / 323 / 532 / 1173 / 390**。
+上一行记的 855 / 331 / 524 / 1123 / 389 到这次之前已经落后了：同一方法在
+`6962951c2` 上读出 **855 / 325 / 530 / 1167 / 389**——#335 的 `app-slint/`
+工程、#336 的推荐切片、#291 的倍速等陆续新增了 44 个文件，#336 自述的「实质 +2」
+也没回填到这张表（又一次 §2 末尾说的「漏的是数字」）。#340 本身：
+`lib/pages/rank/controller.dart` 与 `view.dart` 从「仅重命名」转入「实质改动」
+（325 / 530 → 323 / 532），删除 `lib/models/common/rank_type.dart`（389 → 390；
+它此前与上游完全一致，不在修改集合里），新增 6 个（见 §6 后的 #340 一节）。
 
 2026-11-28（#287 合入 main 后重算）：**855 / 331 / 524 / 1123 / 389**。
 与上一行记的 1118 的差来自两处，都对得上：#325（#292 动态头像）新增了
@@ -637,12 +646,12 @@ ADR-011 决策四定下「迁一条路径就连同 Dart 原实现一起删」之
 
 ### 4.2 删除的上游文件
 
-271 个，与 §2 同口径，按实际路径分类：
+272 个，与 §2 同口径，按实际路径分类：
 
 | 区域 | 数量 | 内容 |
 | --- | ---: | --- |
 | `lib/models_new/` | 232 | 空间 60、直播 47、PGC 25、评论 18、视频 13、member 10，及历史、稍后再看、账号与其他已迁模型；包含 triple 两个模型 |
-| `lib/models/` | 9 | 旧用户资料/计数及 Hive 适配器、member 资料、登录配置、赛事、弹幕规则与取流模型 |
+| `lib/models/` | 10 | 旧用户资料/计数及 Hive 适配器、member 资料、登录配置、赛事、弹幕规则与取流模型，分区表 `RankType`（#340） |
 | `lib/http/` | 9 | `black`、`danmaku_block`、`fan`、`follow`、`login`、`match`、`music`、`pgc`、`user` |
 | `lib/grpc/` | 15 | metadata 生成代码 14 个，以及迁空的 `space.dart` |
 | `lib/tcp/` | 1 | 直播弹幕 TCP 宿主实现 |
@@ -969,3 +978,19 @@ git log --no-merges --format='C %h %s' --name-only <UPSTREAM_TIP>..HEAD
 同步上游时这两个模型的 `fromJson` 不要带回来——协议解析的唯一实现在
 `bili_api::video_rcmd`。新增文件：`lib/services/rust/rust_video_rcmd.dart`、
 生成的 `lib/rust/api/video_rcmd.dart` 与 parity 测试各一份。
+
+### 分区表下沉 Rust（#340，2026-11-29）
+
+`lib/models/common/rank_type.dart`（`RankType` 枚举）删除，21 个分区的名称、
+`rid` / `seasonType` 与「番剧走 web 变体、其余走 season 变体」的判断搬到
+`bili_domain::rank_zone`，由 Slint 宿主的分区页与 Flutter 共用。
+`lib/pages/rank/controller.dart`、`view.dart` 改读 `RustRankZone.all`，
+`zone/controller.dart`、`zone/view.dart` 改收一个 `RankZoneInfo`。
+
+按 §6 核查：`rank/controller.dart` 与 `rank/view.dart` 此前只有重命名提交，
+本次转入「实质改动」；两个 `zone/` 文件此前已有 #70 / #73 / #108 的非重命名提交，
+分类不变。**同步上游时不要把 `RankType` 带回来**：上游若增删分区，改
+`bili_domain::rank_zone::ZONES`（及其单测里的对照表）。新增文件：
+`rust/crates/bili-domain/src/rank_zone.rs`、`bridge_flutter/src/api/rank_zone.rs`、
+生成的 `lib/rust/api/rank_zone.dart`、`lib/services/rust/rust_rank_zone.dart`，
+以及 Slint 侧的 `app-slint/ui/rank_page.slint` 与 `icons/follow.svg`。

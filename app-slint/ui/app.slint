@@ -1,13 +1,14 @@
 // KiliKili 的 Slint 宿主入口：目前只有首页（RFC §7.2 模块 1，issue #334）。
 //
 // 首页六个标签照 Flutter 的 `HomeTabType` 的顺序：直播 / 推荐 / 热门 / 分区 /
-// 番剧 / 影视。已做推荐（#336）与热门（#335），其余是占位。
+// 番剧 / 影视。已做推荐（#336）、热门（#335）、分区（#340），其余是占位。
 
 import { Theme } from "theme.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
 
-export { CardText, VideoCard, FeedPhase, FooterPhase }
+export { CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
@@ -131,6 +132,18 @@ export component AppWindow inherits Window {
             RcmdFeed.refresh();
         } else if current-tab == 2 {
             HotFeed.refresh();
+        } else if current-tab == 3 {
+            rank-page.refresh-current();
+        }
+    }
+
+    // 分区页第一次露面时取当前分区（Flutter 的首页标签也是懒建的）。
+    // Rust 侧对已经取过的分区什么也不做，所以每次切过来都调一次无妨。
+    // 启动时就落在分区页（KK_TAB=3）的情况由 Rust 的 install 处理：这里的
+    // init 会早于 Rust 接上回调。
+    changed current-tab => {
+        if current-tab == 3 {
+            RankFeed.select(RankFeed.current);
         }
     }
 
@@ -221,8 +234,12 @@ export component AppWindow inherits Window {
                     }
                 }
 
+                rank-page := RankPage {
+                    visible: current-tab == 3;
+                }
+
                 for label[i] in tabs: Placeholder {
-                    visible: i != 1 && i != 2 && i == current-tab;
+                    visible: i != 1 && i != 2 && i != 3 && i == current-tab;
                     label: label;
                 }
             }

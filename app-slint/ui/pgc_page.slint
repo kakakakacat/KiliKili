@@ -11,6 +11,7 @@
 // - 「查看更多」、点卡片进详情、长按菜单不在 #334 的范围。
 // - 封面底部的信息条用固定的深色渐变，不按封面取主色（同 cover_card.slint
 //   的角标，取色随遮罩一起做）。
+// - 卡片外观分两档（#346），同 cover_card.slint 头注释第 3 条。
 // - 时间表成功但一天都没有时整块收起；Flutter 那边外层是固定高度的
 //   SizedBox，会留下一块空白。
 
@@ -95,16 +96,29 @@ component Badge inherits Rectangle {
     }
 }
 
+// 两档外观的做法与 CoverCard 相同（#346），见那边的注释。
 component PgcCoverCard inherits Rectangle {
     in property <PgcCard> item;
     in property <bool> skeleton;
+    in property <bool> flat;
+    property <length> inset: flat ? 0px : 8px;
 
-    border-radius: Theme.card-radius;
-    clip: true;
-    background: Theme.surface-container-low;
-    drop-shadow-blur: 3px;
-    drop-shadow-offset-y: 1px;
-    drop-shadow-color: Theme.dark ? transparent : #00000022;
+    border-radius: flat ? 0px : Theme.card-radius;
+    clip: !flat;
+    background: flat ? transparent : Theme.surface-container-low;
+    drop-shadow-blur: flat ? 0px : 3px;
+    drop-shadow-offset-y: flat ? 0px : 1px;
+    drop-shadow-color: flat || Theme.dark ? transparent : #00000022;
+
+    if flat && !skeleton: Rectangle {
+        x: -Theme.hover-bleed;
+        y: -Theme.hover-bleed;
+        width: parent.width + 2 * Theme.hover-bleed;
+        height: parent.height + 2 * Theme.hover-bleed;
+        border-radius: Theme.card-radius + Theme.hover-bleed;
+        background: touch.has-hover ? Theme.hover-fill : transparent;
+        animate background { duration: 120ms; }
+    }
 
     cover-area := Rectangle {
         x: 0;
@@ -112,6 +126,7 @@ component PgcCoverCard inherits Rectangle {
         width: parent.width;
         height: parent.height - PgcMetrics.text-extent;
         background: Theme.surface-container-highest;
+        border-radius: flat ? Theme.card-radius : 0px;
         clip: true;
 
         if !skeleton: Image {
@@ -151,7 +166,7 @@ component PgcCoverCard inherits Rectangle {
     }
 
     if skeleton: Rectangle {
-        x: 8px;
+        x: inset;
         y: cover-area.height + 8px;
         width: parent.width * 0.75;
         height: 12px;
@@ -160,13 +175,21 @@ component PgcCoverCard inherits Rectangle {
     }
 
     if !skeleton: Text {
-        x: 8px;
+        x: inset;
         y: cover-area.height + 6px;
-        width: parent.width - 16px;
+        width: parent.width - 2 * inset;
         text: item.title;
         font-size: Theme.title-font-size;
         color: Theme.on-surface;
         overflow: elide;
+    }
+
+    if !flat && !skeleton: Rectangle {
+        background: touch.pressed ? Theme.pressed-fill : transparent;
+    }
+
+    touch := TouchArea {
+        enabled: !skeleton;
     }
 }
 
@@ -212,6 +235,12 @@ component SectionTitle inherits Text {
 component Timeline inherits Rectangle {
     in property <PgcTabView> tab;
     in property <int> index;
+    in property <bool> flat;
+    // 无卡片档：左右留边、卡片间距跟网格一致，卡片往下让出悬停底外扩的
+    // 那圈（Flickable 会裁掉超出它的部分）。
+    property <length> side: flat ? Theme.flat-grid-padding : PgcMetrics.safe-space;
+    property <length> gap: flat ? Theme.flat-cross-spacing : PgcMetrics.safe-space;
+    property <length> top: flat ? Theme.hover-bleed : 0px;
     property <int> selected: tab.today;
     // 数据回来（或刷新）时回到「今天」。不能直接 `changed tab`：推荐翻页也会
     // 换掉整个 tab 结构，那样每翻一页选中的日期都会被拉回今天。
@@ -272,10 +301,11 @@ component Timeline inherits Rectangle {
             // ListView 只能竖排；横排用 Flickable，一天最多几十集，不必虚拟化。
             for day[i] in tab.days: Flickable {
                 visible: i == selected;
-                content-width: day.episodes.length * (PgcMetrics.timeline-card-width + PgcMetrics.safe-space) + PgcMetrics.safe-space;
+                content-width: day.episodes.length * (PgcMetrics.timeline-card-width + gap) - gap + 2 * side;
                 for ep[j] in day.episodes: PgcCoverCard {
-                    x: PgcMetrics.safe-space + j * (PgcMetrics.timeline-card-width + PgcMetrics.safe-space);
-                    y: 0;
+                    flat: flat;
+                    x: side + j * (PgcMetrics.timeline-card-width + gap);
+                    y: top;
                     width: PgcMetrics.timeline-card-width;
                     height: card-h;
                     item: ep;
@@ -294,17 +324,23 @@ export component PgcPage inherits Rectangle {
         list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
     }
 
-    property <length> avail: self.width - 2 * PgcMetrics.safe-space;
-    property <int> cols: max(1, ceil(avail / (PgcMetrics.grid-max-width + PgcMetrics.spacing)));
-    property <length> cell-w: (avail - PgcMetrics.spacing * (cols - 1)) / cols;
+    // 卡片外观的档位（#346），间距与留边的取法同 FeedGrid。
+    property <bool> flat: Theme.flat(self.width);
+    property <length> side: flat ? Theme.flat-grid-padding : PgcMetrics.safe-space;
+    property <length> gap-x: flat ? Theme.flat-cross-spacing : PgcMetrics.spacing;
+    property <length> gap-y: flat ? Theme.flat-main-spacing : PgcMetrics.spacing;
+
+    property <length> avail: self.width - 2 * side;
+    property <int> cols: max(1, ceil(avail / (PgcMetrics.grid-max-width + gap-x)));
+    property <length> cell-w: (avail - gap-x * (cols - 1)) / cols;
     property <length> cell-h: cell-w / PgcMetrics.cover-ratio + PgcMetrics.text-extent;
-    property <length> row-h: cell-h + PgcMetrics.spacing;
+    property <length> row-h: cell-h + gap-y;
     property <int> rows: ceil(tab.items.length / cols);
     property <length> prefetch: cell-h + self.height / 2;
     // 时间表高度照 Flutter：封面高 + 一行标题 + 48 的胶囊行；成功但一天
     // 都没有时收起。
     property <length> timeline-h: !tab.has-timeline || (tab.timeline-phase == FeedPhase.ready && tab.days.length == 0) ? 0
-        : PgcMetrics.timeline-card-width / PgcMetrics.cover-ratio + PgcMetrics.text-extent + 48px;
+        : PgcMetrics.timeline-card-width / PgcMetrics.cover-ratio + PgcMetrics.text-extent + 48px + (flat ? 2 * Theme.hover-bleed : 0px);
     property <length> title-h: 44px;
     property <length> grid-top: timeline-h + title-h;
     property <bool> has-items: tab.phase == FeedPhase.ready && tab.items.length > 0;
@@ -344,6 +380,7 @@ export component PgcPage inherits Rectangle {
             height: timeline-h;
             tab: tab;
             index: index;
+            flat: flat;
         }
 
         // 「推荐」标题行：内边距 (16, 10, 10, 10)。
@@ -356,7 +393,8 @@ export component PgcPage inherits Rectangle {
 
         for item[k] in tab.items: PgcCoverCard {
             item: item;
-            x: PgcMetrics.safe-space + mod(k, cols) * (cell-w + PgcMetrics.spacing);
+            flat: flat;
+            x: side + mod(k, cols) * (cell-w + gap-x);
             y: grid-top + floor(k / cols) * row-h;
             width: cell-w;
             height: cell-h;
@@ -370,7 +408,8 @@ export component PgcPage inherits Rectangle {
             // 骨架：两行灰卡片。
             for c in cols * 2: PgcCoverCard {
                 skeleton: true;
-                x: PgcMetrics.safe-space + mod(c, cols) * (cell-w + PgcMetrics.spacing);
+                flat: flat;
+                x: side + mod(c, cols) * (cell-w + gap-x);
                 y: floor(c / cols) * row-h;
                 width: cell-w;
                 height: cell-h;

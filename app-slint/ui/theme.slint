@@ -41,4 +41,32 @@ export global Theme {
     out property <float> title-line-height: 1.32;
     // CoverScrimCard.textExtent(2)：上下内边距 6 + 两行标题。
     out property <length> card-text-extent: 6px + 6px + 2 * title-font-size * title-line-height;
+
+    // 触屏设备（#346）：由 Rust 按目标平台写入（Android / iOS 为真），桌面上
+    // 设 `KK_TOUCH=1` 可以模拟，见 src/main.rs。
+    in property <bool> touch: false;
+
+    // 封面卡片分两档外观（#346）：非触屏，或网格宽到平板横屏（≥ 840）时用
+    // 「无卡片」档——不画卡片底和投影，封面自带圆角，标题直接排在背景上，
+    // 靠留白分组（参考 B 站 Windows 客户端）。触屏窄网格保留卡片底：没有
+    // 悬停时看不出可点范围，两列网格的间距也拉不开，标题会和下一行封面
+    // 粘在一起。
+    //
+    // 840 是纯布局断点（Material 的 expanded 宽度档），不是业务规则，所以
+    // 留在宿主：换掉 Slint 时卡片外观本来就要整套重写（AGENTS.md §2）。
+    public pure function flat(grid-width: length) -> bool {
+        return !touch || grid-width >= 840px;
+    }
+
+    // 无卡片档的网格：留白代替卡片底，所以列间距、行间距和左右留边都比
+    // 卡片档大。
+    out property <length> flat-cross-spacing: 16px;
+    out property <length> flat-main-spacing: 20px;
+    out property <length> flat-grid-padding: 16px;
+    // 无卡片档悬停时，浅色底往卡片外扩出的宽度。网格的留边与间距都要
+    // 大于它，否则外扩的那圈会被视口裁掉或压到邻居上。
+    out property <length> hover-bleed: 6px;
+    out property <color> hover-fill: on-surface.with-alpha(0.06);
+    // 卡片档的按下态：整卡压一层。
+    out property <color> pressed-fill: on-surface.with-alpha(0.10);
 }

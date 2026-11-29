@@ -36,7 +36,7 @@ export component FeedGrid inherits Rectangle {
     in property <length> cross-spacing: Theme.grid-cross-spacing;
     // 一屏能放几张：列数 × 可见行数（最后一行露出一部分也算），与 Flutter
     // `RcmdPage._screenCapacity` 同一算法。推荐刷新时据此攒够一屏。
-    out property <int> capacity: cols * ceil(self.height / (cell-h + main-spacing));
+    out property <int> capacity: cols * ceil(self.height / (cell-h + gap-y));
     // 非 0 且变化时滚回顶部（分区页「再点一次当前分区」）。0 表示没有请求，
     // 变成 0 时不动。
     in property <int> scroll-top-token;
@@ -52,11 +52,23 @@ export component FeedGrid inherits Rectangle {
         capacity-changed(capacity);
     }
 
+    // 卡片外观的档位（#346）。无卡片档换一套更大的间距、左右留边，卡片
+    // 不再缩进 Material Card 的外边距；`main-spacing` / `cross-spacing`
+    // 这两个照 Flutter 抄的值只用于卡片档。
+    property <bool> flat: Theme.flat(self.width);
+    property <length> pad: flat ? Theme.flat-grid-padding : 0px;
+    property <length> gap-x: flat ? Theme.flat-cross-spacing : cross-spacing;
+    property <length> gap-y: flat ? Theme.flat-main-spacing : main-spacing;
+    property <length> margin: flat ? 0px : Theme.card-margin;
+    // 卡片在行内的纵向偏移：无卡片档让出悬停底外扩的那圈，否则首行的
+    // 外扩会被 ListView 的视口裁掉。
+    property <length> top: flat ? Theme.hover-bleed : Theme.card-margin;
+
     // 列数与卡片尺寸，公式照 Flutter 的 `SliverGridDelegateWithExtentAndRatio`：
     // 列数 = ceil(宽 / (最大宽 + 列间距))，至少 1。
-    property <length> avail: self.width;
-    property <int> cols: max(1, ceil(avail / (Theme.card-max-width + cross-spacing)));
-    property <length> cell-w: (avail - cross-spacing * (cols - 1)) / cols;
+    property <length> avail: self.width - 2 * pad;
+    property <int> cols: max(1, ceil(avail / (Theme.card-max-width + gap-x)));
+    property <length> cell-w: (avail - gap-x * (cols - 1)) / cols;
     property <length> cell-h: cell-w / Theme.cover-ratio + Theme.card-text-extent;
     property <int> rows: ceil(items.length / cols);
 
@@ -80,13 +92,14 @@ export component FeedGrid inherits Rectangle {
     if phase == FeedPhase.loading: ListView {
         // 骨架：十张灰卡片，与 Flutter 的 coverGridSkeleton 同数。
         for r in ceil(10 / cols): Rectangle {
-            height: cell-h + main-spacing;
+            height: cell-h + gap-y;
             for c in cols: CoverCard {
                 skeleton: true;
-                x: c * (cell-w + cross-spacing) + Theme.card-margin;
-                y: Theme.card-margin;
-                width: cell-w - 2 * Theme.card-margin;
-                height: cell-h - 2 * Theme.card-margin;
+                flat: flat;
+                x: pad + c * (cell-w + gap-x) + margin;
+                y: top;
+                width: cell-w - 2 * margin;
+                height: cell-h - 2 * margin;
             }
         }
     }
@@ -116,16 +129,17 @@ export component FeedGrid inherits Rectangle {
         visible: phase == FeedPhase.ready && items.length > 0;
         // 页脚占最后一行。
         for r in rows + 1: Rectangle {
-            height: r < rows ? cell-h + main-spacing : 64px;
+            height: r < rows ? cell-h + gap-y : 64px;
 
             if r < rows: Rectangle {
                 for c in cols: CoverCard {
                     visible: r * cols + c < items.length;
                     item: items[r * cols + c];
-                    x: c * (cell-w + cross-spacing) + Theme.card-margin;
-                    y: Theme.card-margin;
-                    width: cell-w - 2 * Theme.card-margin;
-                    height: cell-h - 2 * Theme.card-margin;
+                    flat: flat;
+                    x: pad + c * (cell-w + gap-x) + margin;
+                    y: top;
+                    width: cell-w - 2 * margin;
+                    height: cell-h - 2 * margin;
                 }
             }
 

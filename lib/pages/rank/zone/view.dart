@@ -5,15 +5,15 @@ import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/model_hot_video_item.dart';
 import 'package:kilikili/pages/rank/zone/controller.dart';
 import 'package:kilikili/pages/rank/zone/widget/pgc_rank_item.dart';
+import 'package:kilikili/services/rust/rust_rank_zone.dart';
 import 'package:kilikili/utils/grid.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ZonePage extends StatefulWidget {
-  const ZonePage({super.key, this.rid, this.seasonType});
+  const ZonePage({super.key, required this.zone});
 
-  final int? rid;
-  final int? seasonType;
+  final RankZoneInfo zone;
 
   @override
   State<ZonePage> createState() => _ZonePageState();
@@ -26,8 +26,8 @@ class _ZonePageState extends State<ZonePage>
   @override
   void initState() {
     controller = Get.put(
-      ZoneController(rid: widget.rid, seasonType: widget.seasonType),
-      tag: '${widget.rid}${widget.seasonType}',
+      ZoneController(widget.zone),
+      tag: ZoneController.tagOf(widget.zone),
     );
     super.initState();
   }

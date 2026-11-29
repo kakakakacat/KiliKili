@@ -1,0 +1,115 @@
+// 首页「分区」标签（#340），对应 Flutter 的 `RankPage`：左侧竖排分区列表，
+// 右侧当前分区的封面卡片网格。分区表在 Rust（bili_domain::rank_zone）。
+//
+// 每个分区第一次被选中时才建网格并请求（Flutter 的 TabBarView 也是懒建）；
+// 建了就一直留着、只切 visible，于是切走再切回列表和滚动位置都在
+// （Flutter 的 keepAlive）。
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { VideoCard } from "cover_card.slint";
+import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+
+export struct RankZoneView {
+    label: string,
+    // 选中过没有。没选中过的分区不建网格。
+    visited: bool,
+    phase: FeedPhase,
+    error: string,
+    footer: FooterPhase,
+    footer-error: string,
+    items: [VideoCard],
+}
+
+// 由 Rust（src/feeds.rs）写入。
+export global RankFeed {
+    in property <[RankZoneView]> zones;
+    in-out property <int> current: 0;
+    // 选中某个分区：第一次选中时 Rust 发出请求。分区页第一次露面时也会
+    // 对当前分区调一次。
+    callback select(int);
+    callback refresh(int);
+    callback retry(int);
+}
+
+// 竖排分区标签，尺寸照 `VerticalTab`：宽 51 + 左右各 5 的标签内边距，
+// 高 46；选中的那个左侧有一条 3×24 的主色短条（ShortTabIndicator.vertical）。
+component ZoneTab inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    width: 61px;
+    height: 46px;
+    Rectangle {
+        x: 2px;
+        width: 3px;
+        height: 24px;
+        border-radius: 2px;
+        background: Theme.primary;
+        opacity: selected ? 1 : 0;
+        animate opacity { duration: 150ms; }
+    }
+
+    Text {
+        text: label;
+        font-size: 14px;
+        color: selected ? Theme.primary : Theme.on-surface-variant;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component RankPage inherits Rectangle {
+    // 回到顶部的请求：每次自增，`top-zone` 指明是哪个分区。用计数而不是
+    // 布尔，同一个分区连点两次也能各触发一次。
+    property <int> top-token;
+    property <int> top-zone: -1;
+
+    public function refresh-current() {
+        RankFeed.refresh(RankFeed.current);
+    }
+
+    HorizontalLayout {
+        ListView {
+            width: 61px;
+            for zone[i] in RankFeed.zones: ZoneTab {
+                label: zone.label;
+                selected: i == RankFeed.current;
+                clicked => {
+                    if i == RankFeed.current {
+                        // 再点一次当前分区 = 回到顶部（Flutter `animateToTop`）。
+                        top-zone = i;
+                        top-token += 1;
+                    } else {
+                        RankFeed.current = i;
+                        RankFeed.select(i);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            for zone[i] in RankFeed.zones: Rectangle {
+                if zone.visited: FeedGrid {
+                    visible: i == RankFeed.current;
+                    items: zone.items;
+                    phase: zone.phase;
+                    error: zone.error;
+                    footer: zone.footer;
+                    footer-error: zone.footer-error;
+                    scroll-top-token: top-zone == i ? top-token : 0;
+                    // 排行榜一次给全量，不翻页（Flutter 的 ZonePage 也不接
+                    // onLoadMore），所以 load-more 不接。
+                    retry => {
+                        RankFeed.retry(i);
+                    }
+                }
+            }
+        }
+    }
+}

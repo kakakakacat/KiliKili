@@ -10,6 +10,8 @@
 //!   缩放下都不可靠，让程序自己出图最稳。
 //! - `KK_SCROLL=n`：出图前把当前标签的列表滚下去 n 屏，用来验到底加载。
 //! - `KK_TAB=n`：启动时打开第 n 个标签（0 起，默认 1「推荐」）。
+//! - `KK_ZONE=n`：分区页启动时选中第 n 个分区（0 起，默认 0「全站」），
+//!   配合 `KK_TAB=3` 验 PGC 分区。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -50,6 +52,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.global::<CardText>().on_indent(feeds::indent);
     if let Some(tab) = std::env::var("KK_TAB").ok().and_then(|v| v.parse().ok()) {
         app.set_current_tab(tab);
+    }
+    if let Some(zone) = std::env::var("KK_ZONE").ok().and_then(|v| v.parse().ok()) {
+        app.global::<RankFeed>().set_current(zone);
     }
     let session = std::sync::Arc::new(session::Session::default());
     feeds::install(&app, rt.handle().clone(), covers, session);

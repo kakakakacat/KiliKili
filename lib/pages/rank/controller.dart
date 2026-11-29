@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:kilikili/models/common/rank_type.dart';
 import 'package:kilikili/pages/common/common_controller.dart';
 import 'package:kilikili/pages/rank/zone/controller.dart';
+import 'package:kilikili/services/rust/rust_rank_zone.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,8 +12,8 @@ class RankController extends GetxController
   late TabController tabController;
 
   ZoneController get controller {
-    final item = RankType.values[tabController.index];
-    return Get.find<ZoneController>(tag: '${item.rid}${item.seasonType}');
+    final item = RustRankZone.all[tabController.index];
+    return Get.find<ZoneController>(tag: ZoneController.tagOf(item));
   }
 
   @override
@@ -22,7 +22,7 @@ class RankController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    tabController = TabController(length: RankType.values.length, vsync: this);
+    tabController = TabController(length: RustRankZone.all.length, vsync: this);
   }
 
   @override

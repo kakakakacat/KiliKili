@@ -4,12 +4,16 @@ import 'package:kilikili/pages/common/common_controller.dart'
 import 'package:kilikili/pages/common/common_list_controller.dart';
 import 'package:kilikili/services/rust/rust_video_feed.dart';
 import 'package:kilikili/services/rust/rust_pgc.dart';
+import 'package:kilikili/services/rust/rust_rank_zone.dart';
 
 class ZoneController extends CommonListController with RefreshImplMixin {
-  ZoneController({this.rid, this.seasonType});
+  ZoneController(this.zone);
 
-  int? rid;
-  int? seasonType;
+  final RankZoneInfo zone;
+
+  /// GetX 的 tag。沿用原先 `RankType` 时代的拼法（`rid` 与 `seasonType`
+  /// 恰有一个为空），两个分区不会撞。
+  static String tagOf(RankZoneInfo zone) => '${zone.rid}${zone.seasonType}';
 
   @override
   void onInit() {
@@ -19,11 +23,14 @@ class ZoneController extends CommonListController with RefreshImplMixin {
 
   @override
   Future<LoadingState> customGetData() {
-    if (rid != null) {
-      return RustVideoFeed.rank(rid!);
+    if (zone.rid case final rid?) {
+      return RustVideoFeed.rank(rid.toInt());
     }
-    // seasonType == 1（番剧）走 web 变体，其余走 season 变体。两者的
-    // 载荷键不同（result / data），由 Rust 侧按这个布尔分支。
-    return RustPgc.rank(season: seasonType != 1, seasonType: seasonType!);
+    // 走哪条 PGC 排行榜接口、统计几天，都由分区表给出（bili_domain::rank_zone）。
+    return RustPgc.rank(
+      season: zone.pgcSeasonApi,
+      day: zone.pgcDay.toInt(),
+      seasonType: zone.seasonType!.toInt(),
+    );
   }
 }

@@ -37,6 +37,14 @@ export component FeedGrid inherits Rectangle {
     // 一屏能放几张：列数 × 可见行数（最后一行露出一部分也算），与 Flutter
     // `RcmdPage._screenCapacity` 同一算法。推荐刷新时据此攒够一屏。
     out property <int> capacity: cols * ceil(self.height / (cell-h + main-spacing));
+    // 非 0 且变化时滚回顶部（分区页「再点一次当前分区」）。0 表示没有请求，
+    // 变成 0 时不动。
+    in property <int> scroll-top-token;
+    changed scroll-top-token => {
+        if scroll-top-token != 0 {
+            list.content-y = 0;
+        }
+    }
     callback load-more();
     callback retry();
     callback capacity-changed(int);

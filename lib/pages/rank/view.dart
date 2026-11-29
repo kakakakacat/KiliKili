@@ -1,7 +1,7 @@
 import 'package:kilikili/common/widgets/flutter/vertical_tabs.dart';
-import 'package:kilikili/models/common/rank_type.dart';
 import 'package:kilikili/pages/rank/controller.dart';
 import 'package:kilikili/pages/rank/zone/view.dart';
+import 'package:kilikili/services/rust/rust_rank_zone.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -30,13 +30,8 @@ class _RankPageState extends State<RankPage>
           child: TabBarView(
             physics: const NeverScrollableScrollPhysics(),
             controller: _rankController.tabController,
-            children: RankType.values
-                .map(
-                  (item) => ZonePage(
-                    rid: item.rid,
-                    seasonType: item.seasonType,
-                  ),
-                )
+            children: RustRankZone.all
+                .map((item) => ZonePage(zone: item))
                 .toList(),
           ),
         ),
@@ -52,7 +47,7 @@ class _RankPageState extends State<RankPage>
       indicatorSize: .tab,
       controller: _rankController.tabController,
       padding: .only(bottom: MediaQuery.paddingOf(context).bottom + 105),
-      tabs: RankType.values.map((e) => VerticalTab(text: e.label)).toList(),
+      tabs: RustRankZone.all.map((e) => VerticalTab(text: e.label)).toList(),
       onTap: (index) {
         if (!_rankController.tabController.indexIsChanging) {
           _rankController.animateToTop();

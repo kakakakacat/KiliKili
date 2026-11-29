@@ -20,6 +20,8 @@ export struct VideoCard {
     danmaku: string,
     duration: string,
     date: string,
+    // 第二个计数是追番数而不是弹幕数（PGC 排行榜卡片，`StatType.follow`）。
+    follow-stat: bool,
     // 封面左下角的角标：推荐理由或番剧标签（VideoCardV 的 `_meta`）。
     badge: string,
     cover: image,
@@ -117,7 +119,7 @@ export component CoverCard inherits Rectangle {
                         text: item.view;
                     }
                     if item.danmaku != "": Stat {
-                        icon: @image-url("icons/danmaku.svg");
+                        icon: item.follow-stat ? @image-url("icons/follow.svg") : @image-url("icons/danmaku.svg");
                         text: item.danmaku;
                     }
                 }

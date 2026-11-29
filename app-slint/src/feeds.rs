@@ -1,10 +1,12 @@
-//! 首页的列表标签：热门（#335）与推荐（#336）。取数、分页、把结果搬上
-//! UI 线程。
+//! 首页的列表标签：热门（#335）、推荐（#336）、分区（#340）。取数、分页、
+//! 把结果搬上 UI 线程。
 //!
 //! 接口、解析、过滤都是现成的 Rust（Flutter 走的也是它们）：
 //! 热门是 `bili_api::video_feed::fetch_hot`，推荐是
-//! `bili_api::video_rcmd::fetch`（含「攒够一屏」）。这里只有宿主的活：何时
-//! 发请求、结果怎么变成卡片。
+//! `bili_api::video_rcmd::fetch`（含「攒够一屏」），分区是
+//! `video_feed::fetch_rank` / `pgc::fetch_rank`，分区表是
+//! `bili_domain::rank_zone`。这里只有宿主的活：何时发请求、结果怎么变成
+//! 卡片。
 //!
 //! 线程模型：请求与封面解码在 tokio 运行时上跑；状态（分页、列表模型）只在
 //! UI 线程上动，放在 thread_local 里。跨线程只传 `Send` 的数据（[`CardData`]、
@@ -17,17 +19,21 @@ use std::time::Duration;
 
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_api::video_rcmd::{AppSigning, RcmdRequest};
-use bili_api::{video_feed, video_rcmd};
+use bili_api::{pgc, video_feed, video_rcmd};
 use bili_core::{display_format, image_url};
+use bili_domain::pgc::PgcRankItem;
+use bili_domain::rank_zone::{self, RankSource};
 use bili_domain::video_feed::{FeedFilter, FeedFilterSettings, FeedVideoItem};
 use bili_domain::video_rcmd::{RcmdItem, RcmdSource};
-use slint::{ComponentHandle, Image, Model, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::session::Session;
-use crate::{AppWindow, FeedPhase, FooterPhase, HotFeed, RcmdFeed, VideoCard};
+use crate::{
+    AppWindow, FeedPhase, FooterPhase, HotFeed, RankFeed, RankZoneView, RcmdFeed, VideoCard,
+};
 
 /// 热门每页条数。与 Flutter 的 `HotController`（`ps: 20`）一致。
 const HOT_PAGE_SIZE: i64 = 20;
@@ -47,6 +53,8 @@ const CAPACITY_WAIT: Duration = Duration::from_millis(500);
 pub enum Kind {
     Hot,
     Rcmd,
+    /// 分区页的第 n 个分区（`rank_zone::ZONES` 的下标）。
+    Rank(usize),
 }
 
 struct Feed {
@@ -61,6 +69,8 @@ struct Feed {
 struct State {
     hot: Feed,
     rcmd: Feed,
+    /// 与 `rank_zone::ZONES` 一一对应。
+    rank: Vec<Feed>,
     window: Weak<AppWindow>,
     rt: Handle,
     covers: Arc<Covers>,
@@ -68,10 +78,12 @@ struct State {
 }
 
 impl State {
-    fn feed(&mut self, kind: Kind) -> &mut Feed {
+    /// 下标来自界面（`RankFeed` 的回调），越界时返回 `None`。
+    fn feed(&mut self, kind: Kind) -> Option<&mut Feed> {
         match kind {
-            Kind::Hot => &mut self.hot,
-            Kind::Rcmd => &mut self.rcmd,
+            Kind::Hot => Some(&mut self.hot),
+            Kind::Rcmd => Some(&mut self.rcmd),
+            Kind::Rank(i) => self.rank.get_mut(i),
         }
     }
 }
@@ -101,6 +113,7 @@ struct CardData {
     duration: String,
     date: String,
     badge: String,
+    follow_stat: bool,
     cover_url: String,
 }
 
@@ -143,10 +156,50 @@ macro_rules! feed_ui {
 feed_ui!(HotFeed);
 feed_ui!(RcmdFeed);
 
+/// 分区页的状态不在 global 上，而在 `RankFeed.zones` 的第 i 行：每个分区
+/// 各有一份阶段与页脚，切走再切回要原样还在。
+struct RankZoneUi {
+    zones: ModelRc<RankZoneView>,
+    row: usize,
+}
+
+impl RankZoneUi {
+    fn update(&self, f: impl FnOnce(&mut RankZoneView)) {
+        if let Some(mut z) = self.zones.row_data(self.row) {
+            f(&mut z);
+            self.zones.set_row_data(self.row, z);
+        }
+    }
+}
+
+impl FeedUi for RankZoneUi {
+    fn phase(&self) -> FeedPhase {
+        self.zones
+            .row_data(self.row)
+            .map_or(FeedPhase::Loading, |z| z.phase)
+    }
+    fn set_phase(&self, p: FeedPhase) {
+        self.update(|z| z.phase = p);
+    }
+    fn set_error(&self, e: SharedString) {
+        self.update(|z| z.error = e);
+    }
+    fn set_footer(&self, f: FooterPhase) {
+        self.update(|z| z.footer = f);
+    }
+    fn set_footer_error(&self, e: SharedString) {
+        self.update(|z| z.footer_error = e);
+    }
+}
+
 fn with_ui(app: &AppWindow, kind: Kind, f: impl FnOnce(&dyn FeedUi)) {
     match kind {
         Kind::Hot => f(&app.global::<HotFeed>()),
         Kind::Rcmd => f(&app.global::<RcmdFeed>()),
+        Kind::Rank(row) => f(&RankZoneUi {
+            zones: app.global::<RankFeed>().get_zones(),
+            row,
+        }),
     }
 }
 
@@ -175,10 +228,34 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     rcmd_ui.on_retry(|| retry(Kind::Rcmd));
     rcmd_ui.on_report_capacity(|n| report_capacity(usize::try_from(n).unwrap_or(0)));
 
+    let rank: Vec<Feed> = rank_zone::ZONES
+        .iter()
+        .map(|_| new_feed(Pager::single_page()))
+        .collect();
+    let zones: Vec<RankZoneView> = rank_zone::ZONES
+        .iter()
+        .zip(&rank)
+        .map(|(z, feed)| RankZoneView {
+            label: z.label.into(),
+            visited: false,
+            phase: FeedPhase::Loading,
+            error: SharedString::default(),
+            footer: FooterPhase::Idle,
+            footer_error: SharedString::default(),
+            items: feed.model.clone().into(),
+        })
+        .collect();
+    let rank_ui = app.global::<RankFeed>();
+    rank_ui.set_zones(Rc::new(VecModel::from(zones)).into());
+    rank_ui.on_select(select_zone);
+    rank_ui.on_refresh(|i| rank_index(i).map_or((), |i| refresh(Kind::Rank(i))));
+    rank_ui.on_retry(|i| rank_index(i).map_or((), |i| retry(Kind::Rank(i))));
+
     STATE.with_borrow_mut(|s| {
         *s = Some(State {
             hot,
             rcmd,
+            rank,
             window: app.as_weak(),
             rt,
             covers,
@@ -186,6 +263,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         });
     });
     refresh(Kind::Hot);
+    // 启动时就落在分区页（KK_TAB=3）：界面的 `changed current-tab` 不会触发，
+    // 这里补一次。
+    if app.get_current_tab() == 3 {
+        select_zone(rank_ui.get_current());
+    }
     // 页面迟迟不报容量（例如推荐标签还没布局）时，按单次请求起步。
     slint::Timer::single_shot(CAPACITY_WAIT, || {
         if with_state(|s| !s.rcmd.started).unwrap_or(false) {
@@ -198,25 +280,49 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.with_borrow_mut(|s| s.as_mut().map(f))
 }
 
+fn rank_index(i: i32) -> Option<usize> {
+    usize::try_from(i)
+        .ok()
+        .filter(|i| *i < rank_zone::ZONES.len())
+}
+
+/// 选中一个分区：第一次选中时建网格并发出首屏请求，之后什么也不做（列表
+/// 一直留着，刷新要显式按 F5 或再点一次「分区」标签）。
+fn select_zone(i: i32) {
+    let Some(row) = rank_index(i) else { return };
+    let first = with_state(|s| s.rank.get(row).is_some_and(|f| !f.started)).unwrap_or(false);
+    if !first {
+        return;
+    }
+    if let Some(app) = with_state(|s| s.window.clone()).and_then(|w| w.upgrade()) {
+        RankZoneUi {
+            zones: app.global::<RankFeed>().get_zones(),
+            row,
+        }
+        .update(|z| z.visited = true);
+    }
+    refresh(Kind::Rank(row));
+}
+
 fn refresh(kind: Kind) {
     let job = with_state(|s| {
-        let feed = s.feed(kind);
+        let feed = s.feed(kind)?;
         feed.started = true;
-        Job {
+        Some(Job {
             kind,
             ticket: feed.pager.refresh(),
             min_count: feed.capacity,
             top_up: false,
-        }
+        })
     });
-    if let Some(job) = job {
+    if let Some(job) = job.flatten() {
         start(job);
     }
 }
 
 fn load_more(kind: Kind) {
     let job = with_state(|s| {
-        s.feed(kind).pager.more().map(|ticket| Job {
+        s.feed(kind)?.pager.more().map(|ticket| Job {
             kind,
             ticket,
             min_count: 0,
@@ -230,7 +336,7 @@ fn load_more(kind: Kind) {
 
 fn retry(kind: Kind) {
     let job = with_state(|s| {
-        let feed = s.feed(kind);
+        let feed = s.feed(kind)?;
         let capacity = feed.capacity;
         feed.pager.retry().map(|ticket| Job {
             kind,
@@ -375,6 +481,40 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
                 consumed: batch.consumed,
             })
         }
+        Kind::Rank(i) => {
+            let zone = rank_zone::ZONES.get(i).ok_or("没有这个分区")?;
+            let mixin_key = anon.mixin_key.as_deref().unwrap_or_default();
+            // 两种排行榜都要 WBI 签名；拿不到 key 就别发（同 Flutter 的
+            // `RustVideoFeed.rank` / `RustPgc.rank`）。
+            if mixin_key.is_empty() {
+                return Err("WBI 签名密钥获取失败".to_owned());
+            }
+            let cards = match zone.source {
+                RankSource::Video { rid } => {
+                    video_feed::fetch_rank(&transport, &ctx, &filter, rid, mixin_key, clock.0)
+                        .await
+                        .map_err(|e| e.detail().to_owned())?
+                        .iter()
+                        .map(|i| hot_card(i, clock))
+                        .collect()
+                }
+                RankSource::Pgc { season_type } => pgc::fetch_rank(
+                    &transport,
+                    &ctx,
+                    rank_zone::pgc_rank_uses_season_api(season_type),
+                    rank_zone::PGC_RANK_DAY,
+                    season_type,
+                    mixin_key,
+                    clock.0,
+                )
+                .await
+                .map_err(|e| e.detail().to_owned())?
+                .iter()
+                .map(pgc_rank_card)
+                .collect(),
+            };
+            Ok(Fetched { cards, consumed: 1 })
+        }
     }
 }
 
@@ -386,7 +526,7 @@ fn finish(job: Job, result: Result<Fetched, String>) {
         };
         let covers = s.covers.clone();
         let rt = s.rt.clone();
-        let feed = s.feed(job.kind);
+        let Some(feed) = s.feed(job.kind) else { return };
         let outcome = feed.pager.finish(
             job.ticket,
             result
@@ -473,6 +613,25 @@ fn hot_card(item: &FeedVideoItem, (now, offset): (i64, i64)) -> CardData {
             .map(|t| display_format::relative_date(t, now, offset))
             .unwrap_or_default(),
         badge: String::new(),
+        follow_stat: false,
+        cover_url: cover_url(item.cover.as_deref()),
+    }
+}
+
+/// PGC 排行榜卡片，对应 Flutter 的 `PgcRankCard`：封面上是播放数与追番数，
+/// 没有 UP 主；「更新到第几集」放在日期的位置（Flutter 的 `metaBuilder`
+/// 也是占那一行的右侧）。
+fn pgc_rank_card(item: &PgcRankItem) -> CardData {
+    CardData {
+        title: item.title.clone().unwrap_or_default(),
+        up_name: String::new(),
+        // 两个计数缺失时都是 0（基线 `?? 0`），照样显示，与 Flutter 一致。
+        view: display_format::count(item.view),
+        danmaku: display_format::count(item.follow),
+        duration: String::new(),
+        date: item.new_ep_index_show.clone().unwrap_or_default(),
+        badge: String::new(),
+        follow_stat: true,
         cover_url: cover_url(item.cover.as_deref()),
     }
 }
@@ -501,6 +660,7 @@ fn rcmd_card(item: &RcmdItem, (now, offset): (i64, i64)) -> CardData {
             .map(|t| display_format::relative_date_compact(t, now, offset))
             .unwrap_or_default(),
         badge: badge.unwrap_or_default(),
+        follow_stat: false,
         cover_url: cover_url(item.cover.as_deref()),
     }
 }
@@ -514,6 +674,7 @@ fn to_card(c: CardData) -> VideoCard {
         duration: c.duration.into(),
         date: c.date.into(),
         badge: c.badge.into(),
+        follow_stat: c.follow_stat,
         cover: Image::default(),
         cover_url: c.cover_url.into(),
     }
@@ -544,8 +705,8 @@ fn load_covers(
             if let Some(px) = covers.load(&url).await {
                 let _ = slint::invoke_from_event_loop(move || {
                     STATE.with_borrow_mut(|s| {
-                        if let Some(s) = s.as_mut() {
-                            set_cover(&s.feed(kind).model, row, &url, &px);
+                        if let Some(feed) = s.as_mut().and_then(|s| s.feed(kind)) {
+                            set_cover(&feed.model, row, &url, &px);
                         }
                     });
                 });

@@ -21,6 +21,7 @@ pub mod pgc;
 pub mod playback_speed;
 pub mod player;
 pub mod playurl;
+pub mod rank_zone;
 pub mod redact;
 pub mod regex_compat;
 pub mod reply;

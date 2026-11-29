@@ -25,6 +25,7 @@ import 'package:kilikili/rust/api/play_url_fetch.dart';
 import 'package:kilikili/rust/api/playback.dart';
 import 'package:kilikili/rust/api/playback_speed.dart';
 import 'package:kilikili/rust/api/player_port.dart';
+import 'package:kilikili/rust/api/rank_zone.dart';
 import 'package:kilikili/rust/api/relation.dart';
 import 'package:kilikili/rust/api/reply.dart';
 import 'package:kilikili/rust/api/reply_grpc.dart';
@@ -1793,6 +1794,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PrivacySetting> dco_decode_list_privacy_setting(dynamic raw);
 
   @protected
+  List<RankZoneInfo> dco_decode_list_rank_zone_info(dynamic raw);
+
+  @protected
   List<RcmdReason> dco_decode_list_rcmd_reason(dynamic raw);
 
   @protected
@@ -3361,6 +3365,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QrPollStatus dco_decode_qr_poll_status(dynamic raw);
+
+  @protected
+  RankZoneInfo dco_decode_rank_zone_info(dynamic raw);
 
   @protected
   RcmdBatch dco_decode_rcmd_batch(dynamic raw);
@@ -6374,6 +6381,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<RankZoneInfo> sse_decode_list_rank_zone_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<RcmdReason> sse_decode_list_rcmd_reason(SseDeserializer deserializer);
 
   @protected
@@ -8500,6 +8512,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QrPollStatus sse_decode_qr_poll_status(SseDeserializer deserializer);
+
+  @protected
+  RankZoneInfo sse_decode_rank_zone_info(SseDeserializer deserializer);
 
   @protected
   RcmdBatch sse_decode_rcmd_batch(SseDeserializer deserializer);
@@ -12406,6 +12421,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_rank_zone_info(
+    List<RankZoneInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_rcmd_reason(
     List<RcmdReason> self,
     SseSerializer serializer,
@@ -15107,6 +15128,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_qr_poll_status(QrPollStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rank_zone_info(RankZoneInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_rcmd_batch(RcmdBatch self, SseSerializer serializer);

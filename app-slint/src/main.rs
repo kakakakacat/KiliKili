@@ -19,6 +19,9 @@
 //!   iOS 的外观；`KK_TOUCH=0` 反过来。
 //! - `KK_PAGE=n`：启动后打开第 n 个二级页（1 每周必看、2 入站必刷，#359）。
 //! - `KK_SERIES_PICKER=1`：配合 `KK_PAGE=1`，出图前打开期号弹窗。
+//!   `KK_PAGE` 另有 3 搜索页、4 搜索结果占位页（#362）。
+//! - `KK_SEARCH=词`：配合 `KK_PAGE=3`，启动后往输入框里填这个词（验联想词）。
+//! - `KK_STORE=路径`：本地存储用这个文件，出图时别碰真实的搜索历史（`store.rs`）。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
 //!   `KK_WINDOW_SIZE=400,800 KK_TOUCH=1` 出卡片档）。
 
@@ -29,7 +32,9 @@ mod feeds;
 mod pager;
 mod pgc;
 mod popular;
+mod search;
 mod session;
+mod store;
 
 use std::time::Duration;
 
@@ -83,10 +88,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let session = std::sync::Arc::new(session::Session::default());
     feeds::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     pgc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
-    popular::install(&app, rt.handle().clone(), covers, session);
+    popular::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    let store = std::rc::Rc::new(store::Store::open());
+    search::install(&app, rt.handle().clone(), covers, session, store);
     install_mouse_back(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
         app.invoke_open_page(p);
+    }
+    if let Ok(text) = std::env::var("KK_SEARCH") {
+        app.invoke_debug_search(text.into());
     }
 
     schedule_snapshot(&app);

@@ -1,0 +1,593 @@
+// 搜索页（#362，模块 2），对应 Flutter 的 `SearchPage`。
+//
+// 自上而下：顶栏（返回、输入框、清空、搜索）、联想词、大家都在搜、搜索历史、
+// 搜索发现；宽屏（≥ 840）时榜单在左、历史在右，与 Flutter 横屏一致。
+//
+// 与 Flutter 版刻意不同的几处：
+//
+// - 删单条历史：Flutter 是长按。桌面没有长按，这里在胶囊上放一个 ×，鼠标
+//   悬停时出现；触屏上一直显示。
+// - 「完整榜单」页、UID 搜用户按钮、历史导入导出不在 #362。
+// - 搜索结果页是 #364，本单先放一个占位页。
+// - 网址 / av / bv 号直接跳转要视频页（模块 3），现在一律按关键词搜。
+
+import { ScrollView, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase } from "feed_grid.slint";
+import { IconButton, SubPageBar } from "popular_page.slint";
+
+export struct Span {
+    text: string,
+    // 服务端用 `<em>` 标出的命中部分，由 Rust 拆好。
+    em: bool,
+}
+
+export struct SuggestRow {
+    term: string,
+    spans: [Span],
+}
+
+export struct HotWord {
+    text: string,
+    keyword: string,
+    icon: image,
+    icon-url: string,
+    // 没有图标、但在直播（Flutter 画一个「直播中」的小图）。
+    live: bool,
+}
+
+// 由 Rust（src/search.rs）写入。
+export global SearchFeed {
+    // 首页搜索框与搜索页输入框的占位词；输入为空时回车就搜它。
+    in property <string> default-word;
+    in property <[SuggestRow]> suggestions;
+    in property <[HotWord]> trending;
+    in property <FeedPhase> trending-phase: FeedPhase.loading;
+    in property <string> trending-error;
+    in property <[HotWord]> discover;
+    in property <FeedPhase> discover-phase: FeedPhase.loading;
+    in property <string> discover-error;
+    in property <[string]> history;
+    in property <bool> record-history: true;
+    // 最近一次提交的词（结果页的标题）。
+    in property <string> result-keyword;
+    callback open();
+    callback edited(string);
+    // 返回真正要搜的词；空串表示没有可搜的（输入为空且没有默认词）。
+    callback submit(string) -> string;
+    callback refresh-trending();
+    callback refresh-discover();
+    callback remove-history(string);
+    callback clear-history();
+    callback set-record(bool);
+}
+
+component TextLink inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> tint: Theme.primary;
+    callback clicked();
+    width: row.preferred-width + 16px;
+    height: 28px;
+    border-radius: 14px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 4px;
+        Image {
+            source: icon;
+            colorize: root.tint;
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: root.text;
+            color: root.tint;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component SectionHeader inherits HorizontalLayout {
+    in property <string> title;
+    height: 36px;
+    padding-left: 6px;
+    padding-right: 6px;
+    spacing: 8px;
+    Text {
+        text: title;
+        font-size: 16px;
+        font-weight: 700;
+        color: Theme.on-surface;
+        vertical-alignment: center;
+    }
+
+    @children
+}
+
+// 两列的热词榜（SliverHotKeyword：两列，行距 5）。
+component HotBoard inherits VerticalLayout {
+    in property <[HotWord]> words;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    callback picked(string);
+    callback retry();
+    property <int> rows: ceil(words.length / 2);
+
+    if phase == FeedPhase.loading && words.length == 0: HorizontalLayout {
+        height: 60px;
+        alignment: center;
+        Spinner {
+            width: 24px;
+            height: 24px;
+            indeterminate: true;
+        }
+    }
+
+    if phase == FeedPhase.error: TouchArea {
+        height: 48px;
+        clicked => {
+            root.retry();
+        }
+        Text {
+            text: error + "，点击重试";
+            color: Theme.outline;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    // 两列等宽：不用 HorizontalLayout，否则列宽会跟着字数走。
+    for r in rows: Rectangle {
+        height: 30px;
+        for c in 2: Rectangle {
+            x: c * parent.width / 2;
+            width: parent.width / 2;
+            property <int> i: r * 2 + c;
+            property <HotWord> w: i < words.length ? words[i] : { };
+            border-radius: 3px;
+            background: i < words.length && cell.has-hover ? Theme.hover-fill : transparent;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 10px;
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: w.text;
+                    font-size: 14px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if w.icon-url != "": Image {
+                    source: w.icon;
+                    height: 15px;
+                    y: (parent.height - self.height) / 2;
+                }
+
+                if w.icon-url == "" && w.live: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: live-text.preferred-width + 8px;
+                    height: 15px;
+                    border-radius: 3px;
+                    background: Theme.primary;
+                    live-text := Text {
+                        text: "直播中";
+                        font-size: 10px;
+                        color: Theme.on-primary;
+                    }
+                }
+            }
+
+            cell := TouchArea {
+                enabled: i < words.length;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.picked(w.keyword);
+                }
+            }
+        }
+    }
+}
+
+component HistoryChip inherits Rectangle {
+    in property <string> text;
+    callback picked();
+    callback removed();
+    property <bool> show-remove: Theme.touch || touch.has-hover;
+    height: 32px;
+    width: min(row.preferred-width, 260px);
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.surface-container-highest : Theme.surface-container-low;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.picked();
+        }
+    }
+
+    row := HorizontalLayout {
+        padding-left: 11px;
+        padding-right: show-remove ? 4px : 11px;
+        spacing: 2px;
+        Text {
+            text: root.text;
+            font-size: 14px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if show-remove: Rectangle {
+            width: 24px;
+            Text {
+                text: "×";
+                font-size: 16px;
+                color: Theme.outline;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.removed();
+                }
+            }
+        }
+    }
+}
+
+component HistorySection inherits VerticalLayout {
+    // 窄屏时排在热搜下面，要和上一块隔开；宽屏时独占右栏，顶端对齐。
+    in property <bool> gap-above: true;
+    callback picked(string);
+    padding-top: gap-above ? 18px : 0px;
+    spacing: 6px;
+    // Flutter 没有历史时整块不画（连标题和开关都没有），开关也就看不到了；
+    // 这里保留标题行，让「记录搜索」开关在空历史时也能找到。
+    SectionHeader {
+        title: "搜索历史";
+        TextLink {
+            y: (parent.height - self.height) / 2;
+            text: SearchFeed.record-history ? "记录中" : "无痕搜索";
+            tint: SearchFeed.record-history ? Theme.on-surface-variant : Theme.outline;
+            clicked => {
+                SearchFeed.set-record(!SearchFeed.record-history);
+            }
+        }
+
+        Rectangle { }
+
+        if SearchFeed.history.length > 0: TextLink {
+            y: (parent.height - self.height) / 2;
+            text: "清空";
+            tint: Theme.on-surface-variant;
+            clicked => {
+                confirm.show();
+            }
+        }
+    }
+
+    if SearchFeed.history.length == 0: HorizontalLayout {
+        padding-left: 6px;
+        Text {
+        height: 32px;
+        text: SearchFeed.record-history ? "还没有搜索记录" : "无痕搜索中，不会记录";
+        color: Theme.outline;
+        vertical-alignment: center;
+        }
+    }
+
+    FlexboxLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 8px;
+        for word in SearchFeed.history: HistoryChip {
+            text: word;
+            picked => {
+                root.picked(word);
+            }
+            removed => {
+                SearchFeed.remove-history(word);
+            }
+        }
+    }
+
+    confirm := PopupWindow {
+        x: (root.width - 280px) / 2;
+        width: 280px;
+        Rectangle {
+            border-radius: 20px;
+            background: Theme.surface-container-low;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000055;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 16px;
+                Text {
+                    text: "确定清空搜索历史？";
+                    font-size: 16px;
+                    color: Theme.on-surface;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    TextLink {
+                        text: "取消";
+                        tint: Theme.on-surface-variant;
+                    }
+
+                    TextLink {
+                        text: "确定";
+                        clicked => {
+                            SearchFeed.clear-history();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SearchPage inherits Rectangle {
+    callback back();
+    // 提交成功（有词可搜）后，由外层打开结果页。
+    callback searched(string);
+    background: Theme.surface;
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    // 调试出图用（main.rs 的 KK_SEARCH）：往输入框里填字，像用户打的一样。
+    public function type-text(text: string) {
+        input.text = text;
+        SearchFeed.edited(text);
+    }
+
+    function do-submit(text: string) {
+        input.text = text;
+        let word = SearchFeed.submit(text);
+        if word != "" {
+            input.text = word;
+            root.searched(word);
+        }
+    }
+
+    property <bool> wide: self.width >= 840px;
+    property <bool> show-suggest: input.text != "" && SearchFeed.suggestions.length > 0;
+
+    VerticalLayout {
+        // 顶栏：返回、输入框、搜索。
+        HorizontalLayout {
+            height: 56px;
+            padding-left: 6px;
+            padding-right: 10px;
+            spacing: 6px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                clicked => {
+                    root.back();
+                }
+            }
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 40px;
+                border-radius: 20px;
+                background: Theme.on-secondary-container.with-alpha(0.05);
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 4px;
+                    spacing: 4px;
+                    Rectangle {
+                        Text {
+                            x: 0;
+                            width: parent.width;
+                            visible: input.text == "";
+                            text: SearchFeed.default-word != "" ? SearchFeed.default-word : "搜索";
+                            color: Theme.outline;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        input := TextInput {
+                            x: 0;
+                            width: parent.width;
+                            vertical-alignment: center;
+                            color: Theme.on-surface;
+                            selection-background-color: Theme.primary-container;
+                            single-line: true;
+                            edited => {
+                                SearchFeed.edited(self.text);
+                            }
+                            accepted => {
+                                root.do-submit(self.text);
+                            }
+                        }
+                    }
+
+                    if input.text != "": Rectangle {
+                        width: 32px;
+                        Text {
+                            text: "×";
+                            font-size: 20px;
+                            color: Theme.outline;
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                input.text = "";
+                                SearchFeed.edited("");
+                                input.focus();
+                            }
+                        }
+                    }
+                }
+            }
+
+            TextLink {
+                y: (parent.height - self.height) / 2;
+                text: "搜索";
+                clicked => {
+                    root.do-submit(input.text);
+                }
+            }
+        }
+
+        ScrollView {
+            content := VerticalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-bottom: 24px;
+                spacing: 0px;
+                alignment: start;
+
+                // 联想词：内边距 (20, 9, 0, 9)，命中部分加粗、主色。
+                if show-suggest: VerticalLayout {
+                    padding-bottom: 12px;
+                    for row in SearchFeed.suggestions: Rectangle {
+                        height: 38px;
+                        border-radius: 4px;
+                        background: s-touch.has-hover ? Theme.hover-fill : transparent;
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            alignment: start;
+                            for span in row.spans: Text {
+                                text: span.text;
+                                font-weight: span.em ? 700 : 400;
+                                color: span.em ? Theme.primary : Theme.on-surface;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        s-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.do-submit(row.term);
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 16px;
+                    alignment: stretch;
+                    // 左栏（窄屏时是唯一的一栏）：大家都在搜；窄屏下历史排在它
+                    // 后面、搜索发现前面，与 Flutter 竖屏一致。
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 6px;
+                        SectionHeader {
+                            title: "大家都在搜";
+                            Rectangle { }
+
+                            TextLink {
+                                y: (parent.height - self.height) / 2;
+                                text: "刷新";
+                                icon: @image-url("icons/refresh.svg");
+                                tint: Theme.on-surface-variant;
+                                clicked => {
+                                    SearchFeed.refresh-trending();
+                                }
+                            }
+                        }
+
+                        HotBoard {
+                            words: SearchFeed.trending;
+                            phase: SearchFeed.trending-phase;
+                            error: SearchFeed.trending-error;
+                            picked(k) => {
+                                root.do-submit(k);
+                            }
+                            retry => {
+                                SearchFeed.refresh-trending();
+                            }
+                        }
+
+                        if !wide: HistorySection {
+                            picked(w) => {
+                                root.do-submit(w);
+                            }
+                        }
+
+                        Rectangle {
+                            height: 18px;
+                        }
+
+                        SectionHeader {
+                            title: "搜索发现";
+                            Rectangle { }
+
+                            TextLink {
+                                y: (parent.height - self.height) / 2;
+                                text: "刷新";
+                                icon: @image-url("icons/refresh.svg");
+                                tint: Theme.on-surface-variant;
+                                clicked => {
+                                    SearchFeed.refresh-discover();
+                                }
+                            }
+                        }
+
+                        HotBoard {
+                            words: SearchFeed.discover;
+                            phase: SearchFeed.discover-phase;
+                            error: SearchFeed.discover-error;
+                            picked(k) => {
+                                root.do-submit(k);
+                            }
+                            retry => {
+                                SearchFeed.refresh-discover();
+                            }
+                        }
+                    }
+
+                    if wide: VerticalLayout {
+                        alignment: start;
+                        HistorySection {
+                            gap-above: false;
+                            picked(w) => {
+                                root.do-submit(w);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 搜索结果页的占位（结果页是 #364）。
+export component SearchResultPlaceholder inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    VerticalLayout {
+        SubPageBar {
+            title: SearchFeed.result-keyword;
+            back => {
+                root.back();
+            }
+        }
+
+        Text {
+            text: "搜索结果页尚未迁移到 Slint（#364）";
+            color: Theme.outline;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

@@ -501,8 +501,12 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 | 修改的上游既有文件 | **855** |
 | &nbsp;&nbsp;其中：仅因包名重命名而改动 | **323** |
 | &nbsp;&nbsp;其中：有实质改动 | **532** |
-| 新增文件 | **1173** |
+| 新增文件 | **1178** |
 | 删除文件 | **390** |
+
+2026-11-29（#343 分支，基于 main `d1b799a73`）按 §6 重算：**855 / 323 / 532 / 1178 / 390**。
+同一方法在 `d1b799a73` 上读出的正是上一行的 855 / 1173 / 390，#343 只新增 5 个文件
+（见 §6 后的 #343 一节），`lib/pages/pgc/controller.dart` 此前已属实质改动，分类不变。
 
 2026-11-29（#340 分支，基于 main `6962951c2`）按 §6 整表重算：**855 / 323 / 532 / 1173 / 390**。
 上一行记的 855 / 331 / 524 / 1123 / 389 到这次之前已经落后了：同一方法在
@@ -994,3 +998,18 @@ git log --no-merges --format='C %h %s' --name-only <UPSTREAM_TIP>..HEAD
 `rust/crates/bili-domain/src/rank_zone.rs`、`bridge_flutter/src/api/rank_zone.rs`、
 生成的 `lib/rust/api/rank_zone.dart`、`lib/services/rust/rust_rank_zone.dart`，
 以及 Slint 侧的 `app-slint/ui/rank_page.slint` 与 `icons/follow.svg`。
+
+### 番剧 / 影视标签参数与时间表合并下沉 Rust（#343，2026-11-29）
+
+`lib/pages/pgc/controller.dart` 删掉按标签写死的取值（影视 `indexType = 102`、
+追番列表 `type` 1 / 2、只有番剧有时间表）与 `_mergeTimelines`，改读
+`RustPgc.tabInfo` 与 `RustPgc.homeTimeline`；表与合并规则在
+`bili_domain::pgc_home`，取数并合并在 `bili_api::pgc::fetch_home_timeline`，
+Slint 宿主的番剧 / 影视标签与 Flutter 共用。
+
+按 §6 核查：`lib/pages/pgc/controller.dart` 此前已有非重命名提交（#60 等），
+分类不变，修改总数不变。**同步上游时不要把 `_mergeTimelines` 与这几个字面量
+带回来**：上游若改时间表查的类别、天数或合并方式，改 `bili_domain::pgc_home`
+（及其单测）。新增文件：`rust/crates/bili-domain/src/pgc_home.rs`、
+`bridge_flutter/src/api/pgc_home.rs`、生成的 `lib/rust/api/pgc_home.dart`，
+以及 Slint 侧的 `app-slint/src/pgc.rs` 与 `app-slint/ui/pgc_page.slint`。

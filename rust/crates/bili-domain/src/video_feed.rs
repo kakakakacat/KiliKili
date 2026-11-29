@@ -134,6 +134,19 @@ pub struct PopularSeriesListItem {
     pub name: Option<String>,
 }
 
+/// 每周必看默认打开哪一期：期号列表的第一项（接口按新到旧排，基线
+/// `PopularSeriesController._getSeriesList` 取 `first.number`）。
+///
+/// 列表为空、或第一项没有期号时为 `None`，界面按「没有数据」处理——基线
+/// 在后一种情况下直接 `number!` 崩掉。
+///
+/// 两个宿主共用这一条（#359）。Flutter 那份 `first.number` 还留着：每周必看
+/// 页整页迁到 Slint 后随 Flutter 页面一起删，不值得为一行代码单独过一遍 FRB。
+#[must_use]
+pub fn latest_series_number(list: &[PopularSeriesListItem]) -> Option<i64> {
+    list.first().and_then(|i| i.number)
+}
+
 /// 入站必刷。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PopularPrecious {
@@ -308,8 +321,32 @@ impl FeedFilter {
 mod tests {
     use super::{
         FeedDimension, FeedFilter, FeedFilterSettings, FeedOwner, FeedStat, FeedVideoItem,
+        PopularSeriesListItem, latest_series_number,
     };
     use crate::error::ErrorKind;
+
+    fn series(number: Option<i64>) -> PopularSeriesListItem {
+        PopularSeriesListItem {
+            number,
+            subject: None,
+            status: None,
+            name: None,
+        }
+    }
+
+    #[test]
+    fn latest_series_is_the_first_entry() {
+        assert_eq!(
+            latest_series_number(&[series(Some(300)), series(Some(299))]),
+            Some(300)
+        );
+        assert_eq!(latest_series_number(&[]), None);
+        // 基线这里会崩；我们当作没有数据。
+        assert_eq!(
+            latest_series_number(&[series(None), series(Some(299))]),
+            None
+        );
+    }
 
     fn item() -> FeedVideoItem {
         FeedVideoItem {

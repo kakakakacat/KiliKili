@@ -206,7 +206,7 @@ PiliPlus-Rust/
   workspace**：那边的 CI 要交叉编译 Android / iOS，带上 Slint 的窗口与渲染
   依赖会拖慢所有作业。它以 path 依赖调 `bili-api` / `bili-core` /
   `bili-domain`，与 `bridge_flutter` 平级；CI 是单独的 `app-slint.yml`
-  （fmt / clippy / test，Linux），已并入回归门。首页六个标签都已迁移：直播（#342）、推荐（#336）、热门（#335）、分区（#340）与番剧 / 影视（#343）。
+  （fmt / clippy / test，Linux），已并入回归门。首页六个标签都已迁移：直播（#342）、推荐（#336）、热门（#335）、分区（#340）与番剧 / 影视（#343）。热门顶部的「每周必看」「入站必刷」两个二级页见 #359：这两条接口要「装成网页」的请求头在 `bili_api::defaults::with_web_page_headers`，默认期号在 `bili_domain::video_feed::latest_series_number`；二级页先用一层简单的叠页，返回栈随模块 0（#347）。
   - 两个宿主都要的查表一律放 Rust，由宿主各自读：分区页的分区表（名称、`rid` /
     `season_type`、PGC 排行榜走哪条接口）在 `bili_domain::rank_zone`，Flutter
     经 FRB 同步函数 `rank_zones()` 读，原先的 `RankType` 枚举已删。番剧 / 影视两个标签按标签分的

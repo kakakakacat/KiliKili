@@ -8,7 +8,14 @@
 // 2. 右下角日期：Flutter 只让最后一行变窄；这里把日期放在第二行右端，
 //    标题两行都让出日期的宽度。
 //
-// 长按菜单、观看进度不在 #334 的范围（见 #334「不在本 EPIC」）。
+// 3. 外观分两档（#346，见 Theme.flat）：无卡片档去掉卡片底与投影，封面自带
+//    圆角、文字与封面左缘对齐、悬停时外扩一圈浅色底。Flutter 的
+//    `CoverScrimCard` 全平台都是卡片；这是有意的差异（RFC-0001：保留功能
+//    优先于界面一致，差异记录在案、回归时验收），Flutter 那边不跟着改——它
+//    随 Slint 迁移整体换掉，改它只会多一处与上游同步的冲突。
+//
+// 长按菜单、观看进度不在 #334 的范围（见 #334「不在本 EPIC」）。点击进详情
+// 是模块 3 的事，这里的 TouchArea 目前只用来出悬停 / 按下态。
 
 import { Theme } from "theme.slint";
 
@@ -60,13 +67,28 @@ export component CoverCard inherits Rectangle {
     in property <VideoCard> item;
     // 骨架态：封面和文字都画成色块。
     in property <bool> skeleton;
+    // 无卡片档（#346），由网格按 Theme.flat 判好传进来。
+    in property <bool> flat;
+    // 文字离卡片左右缘的距离：无卡片档与封面左缘对齐。
+    property <length> inset: flat ? 0px : 8px;
 
-    border-radius: Theme.card-radius;
-    clip: true;
-    background: Theme.surface-container-low;
-    drop-shadow-blur: 3px;
-    drop-shadow-offset-y: 1px;
-    drop-shadow-color: Theme.dark ? transparent : #00000022;
+    border-radius: flat ? 0px : Theme.card-radius;
+    // 无卡片档不能裁：悬停底要画到卡片外面去。
+    clip: !flat;
+    background: flat ? transparent : Theme.surface-container-low;
+    drop-shadow-blur: flat ? 0px : 3px;
+    drop-shadow-offset-y: flat ? 0px : 1px;
+    drop-shadow-color: flat || Theme.dark ? transparent : #00000022;
+
+    if flat && !skeleton: Rectangle {
+        x: -Theme.hover-bleed;
+        y: -Theme.hover-bleed;
+        width: parent.width + 2 * Theme.hover-bleed;
+        height: parent.height + 2 * Theme.hover-bleed;
+        border-radius: Theme.card-radius + Theme.hover-bleed;
+        background: touch.has-hover ? Theme.hover-fill : transparent;
+        animate background { duration: 120ms; }
+    }
 
     cover-area := Rectangle {
         x: 0;
@@ -74,6 +96,7 @@ export component CoverCard inherits Rectangle {
         width: parent.width;
         height: parent.height - Theme.card-text-extent;
         background: Theme.surface-container-highest;
+        border-radius: flat ? Theme.card-radius : 0px;
         clip: true;
 
         if !skeleton: Image {
@@ -142,7 +165,7 @@ export component CoverCard inherits Rectangle {
         height: Theme.card-text-extent;
 
         if skeleton: Rectangle {
-            x: 8px;
+            x: inset;
             y: 8px;
             width: parent.width * 0.75;
             height: 12px;
@@ -152,7 +175,7 @@ export component CoverCard inherits Rectangle {
 
         if !skeleton: Rectangle {
             date-label := Text {
-                x: parent.width - self.width - 8px;
+                x: parent.width - self.width - inset;
                 y: 6px + Theme.title-font-size * Theme.title-line-height * 1.5 - self.height / 2;
                 text: item.date;
                 font-size: 11px;
@@ -160,7 +183,7 @@ export component CoverCard inherits Rectangle {
             }
 
             pill := Rectangle {
-                x: 8px;
+                x: inset;
                 y: 6px + (Theme.title-font-size * Theme.title-line-height - self.height) / 2;
                 visible: item.up-name != "";
                 width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
@@ -178,9 +201,9 @@ export component CoverCard inherits Rectangle {
             }
 
             Text {
-                x: 8px;
+                x: inset;
                 y: 6px;
-                width: parent.width - 16px - (item.date == "" ? 0 : date-label.width + 6px);
+                width: parent.width - 2 * inset - (item.date == "" ? 0 : date-label.width + 6px);
                 height: Theme.title-font-size * Theme.title-line-height * 2;
                 text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
                 font-size: Theme.title-font-size;
@@ -190,5 +213,14 @@ export component CoverCard inherits Rectangle {
                 vertical-alignment: top;
             }
         }
+    }
+
+    // 卡片档的按下态（触屏上的点按反馈）。无卡片档靠悬停底，不另加。
+    if !flat && !skeleton: Rectangle {
+        background: touch.pressed ? Theme.pressed-fill : transparent;
+    }
+
+    touch := TouchArea {
+        enabled: !skeleton;
     }
 }

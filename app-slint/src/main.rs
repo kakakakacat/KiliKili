@@ -15,6 +15,10 @@
 //!   配合 `KK_TAB=3` 验 PGC 分区。
 //! - `KK_LIVE_AREA=n`：直播页的顶部入口回来后选中第 n 个（0 是「推荐」），
 //!   配合 `KK_TAB=0` 验分区列表与排序标签。
+//! - `KK_TOUCH=1`：按触屏设备出界面（#346 的卡片档位），在桌面上验 Android /
+//!   iOS 的外观；`KK_TOUCH=0` 反过来。
+//! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
+//!   `KK_WINDOW_SIZE=400,800 KK_TOUCH=1` 出卡片档）。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -54,6 +58,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = AppWindow::new()?;
     app.global::<CardText>().on_indent(feeds::indent);
+    app.global::<Theme>().set_touch(is_touch());
+    if let Some((w, h)) = std::env::var("KK_WINDOW_SIZE")
+        .ok()
+        .and_then(|v| parse_pair::<f32>(&v))
+    {
+        app.window().set_size(slint::LogicalSize::new(w, h));
+    }
     if let Some(tab) = std::env::var("KK_TAB").ok().and_then(|v| v.parse().ok()) {
         app.set_current_tab(tab);
     }
@@ -77,14 +88,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// 是不是触屏设备，决定封面卡片用哪一档外观（#346，判档在 `Theme.flat`）。
+///
+/// 按目标平台判，不探测有没有触摸屏：带触摸屏的 Windows 笔记本主要还是用
+/// 鼠标，按无卡片档出更合适；真有需要时再进设置模块（10）做成开关。
+fn is_touch() -> bool {
+    match std::env::var("KK_TOUCH").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => cfg!(any(target_os = "android", target_os = "ios")),
+    }
+}
+
+/// 解析调试环境变量里的 `a,b`。
+fn parse_pair<T: std::str::FromStr>(spec: &str) -> Option<(T, T)> {
+    let (a, b) = spec.split_once(',')?;
+    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
 fn place_window_without_stealing_focus() -> Result<(), slint::PlatformError> {
     let Ok(spec) = std::env::var("KK_WINDOW_POS") else {
         return Ok(());
     };
-    let Some((x, y)) = spec
-        .split_once(',')
-        .and_then(|(a, b)| Some((a.trim().parse::<i32>().ok()?, b.trim().parse::<i32>().ok()?)))
-    else {
+    let Some((x, y)) = parse_pair::<i32>(&spec) else {
         eprintln!("KK_WINDOW_POS 应为 `x,y`（物理像素），收到 {spec:?}，忽略");
         return Ok(());
     };

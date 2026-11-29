@@ -11,8 +11,9 @@ import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
 import { PgcPage, PgcFeed, PgcTabView, PgcCard, TimelineDayView } from "pgc_page.slint";
 import { LivePage, LiveFeed } from "live_page.slint";
 import { HotEntrances, SeriesPage, PreciousPage, PopularFeed } from "popular_page.slint";
+import { SearchPage, SearchResultPlaceholder, SearchFeed, HotWord, SuggestRow, Span } from "search_page.slint";
 
-export { Theme, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed }
+export { Theme, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
@@ -41,6 +42,7 @@ export global RcmdFeed {
 }
 
 component SearchBar inherits Rectangle {
+    callback clicked();
     height: 44px;
     border-radius: 22px;
     background: Theme.on-secondary-container.with-alpha(0.05);
@@ -57,11 +59,18 @@ component SearchBar inherits Rectangle {
         }
 
         Text {
-            // 默认搜索词要请求接口，随「搜索」模块（2）接入。
-            text: "搜索";
+            // 默认搜索词由 Rust 取（#361 / #362），取不到时显示「搜索」。
+            text: SearchFeed.default-word != "" ? SearchFeed.default-word : "搜索";
             color: Theme.outline;
             vertical-alignment: center;
             overflow: elide;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
         }
     }
 }
@@ -114,11 +123,14 @@ export component AppWindow inherits Window {
     // 默认打开「推荐」，与 Flutter 一致。
     in-out property <int> current-tab: 1;
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
-    // （#359）。首页一直建着、只是藏起来，回来时列表和滚动位置都在。
-    // 只有一层，够这两页用；真正的返回栈是模块 0（#347）的事。
+    // （#359），3 = 搜索，4 = 搜索结果（#362）。首页一直建着、只是藏起来，
+    // 回来时列表和滚动位置都在。
+    //
+    // 返回规则写死在这里：结果页回搜索页，其余回首页。够现在这几页用；
+    // 真正的返回栈是模块 0（#347）的事。
     in-out property <int> page: 0;
     public function back() {
-        page = 0;
+        page = page == 4 ? 3 : 0;
     }
 
     public function open-page(p: int) {
@@ -127,6 +139,20 @@ export component AppWindow inherits Window {
             PopularFeed.open-series();
         } else if p == 2 {
             PopularFeed.open-precious();
+        } else if p == 3 {
+            SearchFeed.open();
+        }
+    }
+
+    // 调试出图用（main.rs 的 KK_SEARCH）。
+    callback debug-search(string);
+    debug-search(t) => {
+        search-page.type-text(t);
+    }
+
+    changed page => {
+        if page == 3 {
+            search-page.focus-input();
         }
     }
 
@@ -151,6 +177,9 @@ export component AppWindow inherits Window {
             PopularFeed.refresh-series();
         } else if page == 2 {
             PopularFeed.refresh-precious();
+        } else if page == 3 {
+            SearchFeed.refresh-trending();
+            SearchFeed.refresh-discover();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -205,7 +234,11 @@ export component AppWindow inherits Window {
                 padding-right: 14px;
                 padding-top: 6px;
                 spacing: 8px;
-                SearchBar { }
+                SearchBar {
+                    clicked => {
+                        open-page(3);
+                    }
+                }
 
                 Avatar {
                     y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
@@ -318,6 +351,24 @@ export component AppWindow inherits Window {
         }
 
         if page == 2: PreciousPage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 搜索页用 visible 而不是 `if`：从结果页回来时输入框里的字、联想词
+        // 和滚动位置要原样还在。
+        search-page := SearchPage {
+            visible: page == 3;
+            back => {
+                root.back();
+            }
+            searched => {
+                page = 4;
+            }
+        }
+
+        if page == 4: SearchResultPlaceholder {
             back => {
                 root.back();
             }

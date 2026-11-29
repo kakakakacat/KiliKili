@@ -115,7 +115,7 @@ export component HotEntrances inherits HorizontalLayout {
     }
 }
 
-component IconButton inherits Rectangle {
+export component IconButton inherits Rectangle {
     in property <image> icon;
     callback clicked();
     width: 40px;
@@ -138,7 +138,7 @@ component IconButton inherits Rectangle {
 }
 
 // 二级页的顶栏：返回、标题、刷新。高度同首页顶栏（Style.topBarHeight = 52）。
-component SubPageBar inherits HorizontalLayout {
+export component SubPageBar inherits HorizontalLayout {
     in property <string> title;
     callback back();
     callback refresh();

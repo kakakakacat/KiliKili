@@ -6,6 +6,9 @@ import 'package:kilikili/models_new/pgc/pgc_index_condition/data.dart';
 import 'package:kilikili/models_new/pgc/pgc_index_result/data.dart';
 import 'package:kilikili/models_new/pgc/pgc_review/data.dart';
 import 'package:kilikili/rust/api/pgc.dart' as rust_api;
+import 'package:kilikili/rust/api/pgc_home.dart' as pgc_home;
+import 'package:kilikili/rust/api/pgc_home.dart'
+    show PgcHomeTab, PgcHomeTabInfo;
 import 'package:kilikili/rust/api/write.dart' show WriteResult;
 import 'package:kilikili/services/rust/rust_request.dart';
 import 'package:kilikili/services/rust/rust_transport.dart';
@@ -35,6 +38,7 @@ export 'package:kilikili/rust/api/pgc.dart'
         SeasonStatus,
         TimelineDay,
         TimelineEpisode;
+export 'package:kilikili/rust/api/pgc_home.dart' show PgcHomeTab, PgcHomeTabInfo;
 
 /// PGC 的取数路径（S10 第一批 / issue #60）。**typed 直连**。
 ///
@@ -320,28 +324,33 @@ abstract final class RustPgc {
     }
   }
 
-  /// 取放送时间表。`types`：1 番剧 / 3 电影 / 4 国创。
-  static Future<LoadingState<List<rust_api.TimelineDay>?>> timeline({
-    int types = 1,
-    required int before,
-    required int after,
-  }) async {
+  /// 取首页「番剧」标签的追番时间表。番剧、国创两条在 Rust 里并发取、
+  /// 合成一条（`bili_api::pgc::fetch_home_timeline`，#343）；查哪两类、
+  /// 前后几天也在那边，这里不传。
+  static Future<LoadingState<List<rust_api.TimelineDay>?>>
+  homeTimeline() async {
     if (!RustCore.isReady) return const Error(_notReady);
     try {
-      final res = await rust_api.fetchPgcTimeline(
+      final res = await rust_api.fetchPgcHomeTimeline(
         context: await _context(path: Api.pgcTimeline),
-        types: types,
-        before: before,
-        after: after,
       );
       final data = res.data;
       if (data == null) return _failure(res.errorDetail, res.errorCode);
       return Success(data);
     } catch (e, st) {
-      if (kDebugMode) debugPrint('[rust] 取放送时间表出错: $e\n$st');
+      if (kDebugMode) debugPrint('[rust] 取追番时间表出错: $e\n$st');
       return Error('$e');
     }
   }
+
+  /// 首页某个 PGC 标签按协议要用的取值（`bili_domain::pgc_home`，#343）。
+  ///
+  /// Rust Core 未就绪时给一组占位值：那时这一页的每个请求本来也发不出去
+  /// （见 [_notReady]），取值无意义；刻意不在 Dart 抄一份真表兜底，否则
+  /// 又回到两处各维护一份。`hasTimeline: false` 只是不露出一块必错的区域。
+  static PgcHomeTabInfo tabInfo(PgcHomeTab tab) => RustCore.isReady
+      ? pgc_home.pgcHomeTabInfo(tab: tab)
+      : const PgcHomeTabInfo(followType: 0, hasTimeline: false);
 
   /// 取一页短评或长评。
   static Future<LoadingState<PgcReviewData>> review({

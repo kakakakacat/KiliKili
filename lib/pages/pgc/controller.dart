@@ -15,13 +15,17 @@ class PgcController
     extends CommonListController<List<PgcIndexItem>?, PgcIndexItem>
     with AccountMixin, RefreshImplMixin {
   PgcController({required this.tabType})
-    : indexType = tabType == HomeTabType.cinema ? 102 : null;
+    : tabInfo = RustPgc.tabInfo(
+        tabType == HomeTabType.cinema ? PgcHomeTab.cinema : PgcHomeTab.bangumi,
+      );
 
   final HomeTabType tabType;
-  final int? indexType;
 
-  late final showPgcTimeline =
-      tabType == HomeTabType.bangumi && Pref.showPgcTimeline;
+  /// 按标签分的协议取值（`indexType`、追番列表的 `type`、有没有时间表），
+  /// 表在 `bili_domain::pgc_home`（#343）。
+  final PgcHomeTabInfo tabInfo;
+
+  late final showPgcTimeline = tabInfo.hasTimeline && Pref.showPgcTimeline;
 
   @override
   final accountService = Get.find<AccountService>();
@@ -67,48 +71,11 @@ class PgcController
   late Rx<LoadingState<List<TimelineDay>?>> timelineState =
       LoadingState<List<TimelineDay>?>.loading().obs;
 
+  /// 番剧、国创两条时间表的取数与按天合并都在 Rust
+  /// （`bili_api::pgc::fetch_home_timeline`，#343）。
   Future<void> queryPgcTimeline() async {
-    final res = await Future.wait([
-      RustPgc.timeline(types: 1, before: 6, after: 6),
-      RustPgc.timeline(types: 4, before: 6, after: 6),
-    ]);
-    final list1 = res.first.dataOrNull;
-    final list2 = res[1].dataOrNull;
-    if (list1 != null &&
-        list2 != null &&
-        list1.isNotEmpty &&
-        list2.isNotEmpty) {
-      timelineState.value = Success(_mergeTimelines(list1, list2));
-      return;
-    }
-    timelineState.value = Success(list1 ?? list2);
+    timelineState.value = await RustPgc.homeTimeline();
   }
-
-  /// 把番剧与国创两条时间轴按天并成一条。
-  ///
-  /// 这是**页面**决策——这一页要在同一条时间轴上同时显示两类，而不是
-  /// 协议的一部分，所以留在 Dart（ADR-011 决策二）。
-  ///
-  /// 基线原地改 `list1[i]`；Rust 的 typed 结构字段是 final，这里产出新
-  /// 对象。对齐规则沿用基线 `TimelineResult.addAll`：**只在 `dateTs`
-  /// 相同时才合并**，否则保留左边那天原样——两次查询的天数理论上一致，
-  /// 但真对不上时错位拼接比少几集更糟。
-  static List<TimelineDay> _mergeTimelines(
-    List<TimelineDay> a,
-    List<TimelineDay> b,
-  ) => [
-    for (var i = 0; i < a.length; i++)
-      if (i < b.length && a[i].dateTs != null && a[i].dateTs == b[i].dateTs)
-        TimelineDay(
-          date: a[i].date,
-          dateTs: a[i].dateTs,
-          dayOfWeek: a[i].dayOfWeek,
-          isToday: a[i].isToday,
-          episodes: [...a[i].episodes, ...b[i].episodes],
-        )
-      else
-        a[i],
-  ];
 
   // 我的订阅
   Future<void> queryPgcFollow([bool isRefresh = true]) async {
@@ -119,7 +86,7 @@ class PgcController
     }
     followLoading = true;
     final res = await RustFav.favPgc(
-      type: tabType == HomeTabType.bangumi ? 1 : 2,
+      type: tabInfo.followType,
       pn: followPage,
     );
 
@@ -159,7 +126,7 @@ class PgcController
   @override
   Future<LoadingState<List<PgcIndexItem>?>> customGetData() => RustPgc.index(
     page: page,
-    indexType: indexType,
+    indexType: tabInfo.indexType,
   );
 
   @override

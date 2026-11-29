@@ -206,10 +206,13 @@ PiliPlus-Rust/
   workspace**：那边的 CI 要交叉编译 Android / iOS，带上 Slint 的窗口与渲染
   依赖会拖慢所有作业。它以 path 依赖调 `bili-api` / `bili-core` /
   `bili-domain`，与 `bridge_flutter` 平级；CI 是单独的 `app-slint.yml`
-  （fmt / clippy / test，Linux），已并入回归门。目前有首页框架、直播（#342）、推荐（#336）、热门（#335）与分区（#340）四个标签。
+  （fmt / clippy / test，Linux），已并入回归门。首页六个标签都已迁移：直播（#342）、推荐（#336）、热门（#335）、分区（#340）与番剧 / 影视（#343）。
   - 两个宿主都要的查表一律放 Rust，由宿主各自读：分区页的分区表（名称、`rid` /
     `season_type`、PGC 排行榜走哪条接口）在 `bili_domain::rank_zone`，Flutter
-    经 FRB 同步函数 `rank_zones()` 读，原先的 `RankType` 枚举已删。
+    经 FRB 同步函数 `rank_zones()` 读，原先的 `RankType` 枚举已删。番剧 / 影视两个标签按标签分的
+    取值（`index_type`、追番列表的 `type`、有没有时间表）与番剧、国创两条时间表的
+    合并规则在 `bili_domain::pgc_home`，Flutter 经 `pgc_home_tab_info()` 与
+    `fetch_pgc_home_timeline()` 读（#343）。
   - Slint 宿主没有 Dart 可问的默认值放 `bili_api::defaults`（未登录请求的
     base url、UA、referer、超时与匿名请求头，App 端公开 appkey，匿名设备标识
     `spi` 的解析；#342 起还有直播主机、App 端版本号 / UA / `statistics` 与

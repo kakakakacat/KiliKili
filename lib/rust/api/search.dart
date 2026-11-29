@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
 // These functions are ignored because they are not marked as `pub`: `activity_item`, `article_item`, `flatten`, `live_item`, `pgc_item`, `spans`, `split`, `to_api`, `trending_item`, `user_card`, `user_item`, `verify`, `video_item`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 视频搜索。
 Future<SearchVideoResult> searchVideo({
@@ -90,6 +90,39 @@ Future<SearchTrendingResult> searchRecommend({
   appkey: appkey,
   appsec: appsec,
   accessKey: accessKey,
+);
+
+/// 联想词。取代旧的「Dart 发请求 → Rust 解析成 JSON → Dart 模型」往返
+/// （ADR-011 决策四：旧路径与降级开关在同一个 PR 里删掉）。
+Future<SearchSuggestResult> searchSuggest({
+  required SearchContext context,
+  required String term,
+}) => RustLib.instance.api.crateApiSearchSearchSuggest(
+  context: context,
+  term: term,
+);
+
+/// 首页搜索框里的默认搜索词。
+Future<SearchDefaultWordResult> searchDefaultWord({
+  required SearchContext context,
+}) => RustLib.instance.api.crateApiSearchSearchDefaultWord(context: context);
+
+/// 记一条搜索历史，规则见 `bili_domain::search::record_search_history`。
+SearchHistoryUpdate searchHistoryRecord({
+  required List<String> history,
+  required String word,
+}) => RustLib.instance.api.crateApiSearchSearchHistoryRecord(
+  history: history,
+  word: word,
+);
+
+/// 删一条搜索历史。
+SearchHistoryUpdate searchHistoryRemove({
+  required List<String> history,
+  required String word,
+}) => RustLib.instance.api.crateApiSearchSearchHistoryRemove(
+  history: history,
+  word: word,
 );
 
 /// 番剧评分。
@@ -454,6 +487,61 @@ class SearchContext {
           wts == other.wts &&
           timeoutMs == other.timeoutMs &&
           transport == other.transport;
+}
+
+/// 默认搜索词的结果。成功但服务端没给词时 `data` 与 `error_kind` 都为空
+/// （FRB 不支持 `Option<Option<T>>`，见 AGENTS.md §4）。
+class SearchDefaultWordResult {
+  final String? data;
+  final String? errorKind;
+  final String? errorDetail;
+  final PlatformInt64? errorCode;
+
+  const SearchDefaultWordResult({
+    this.data,
+    this.errorKind,
+    this.errorDetail,
+    this.errorCode,
+  });
+
+  @override
+  int get hashCode =>
+      data.hashCode ^
+      errorKind.hashCode ^
+      errorDetail.hashCode ^
+      errorCode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchDefaultWordResult &&
+          runtimeType == other.runtimeType &&
+          data == other.data &&
+          errorKind == other.errorKind &&
+          errorDetail == other.errorDetail &&
+          errorCode == other.errorCode;
+}
+
+/// 改过之后的搜索历史，与它变没变（没变时宿主不必写存储）。
+class SearchHistoryUpdate {
+  final List<String> history;
+  final bool changed;
+
+  const SearchHistoryUpdate({
+    required this.history,
+    required this.changed,
+  });
+
+  @override
+  int get hashCode => history.hashCode ^ changed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchHistoryUpdate &&
+          runtimeType == other.runtimeType &&
+          history == other.history &&
+          changed == other.changed;
 }
 
 /// 直播间条目。
@@ -863,6 +951,61 @@ class SearchStat {
           favorite == other.favorite &&
           reply == other.reply &&
           like == other.like;
+}
+
+/// 一条联想词。`spans` 是服务端用 `<em>` 标出的命中部分拆好的段（基线在
+/// Dart 里用 `Em.regTitle` 拆，现在 Rust 拆好给出）。
+class SearchSuggestItem {
+  /// 点下去要搜的词。基线遇到 `term` 为空的第一条就整组不显示。
+  final String? term;
+  final List<TitleSpan> spans;
+
+  const SearchSuggestItem({
+    this.term,
+    required this.spans,
+  });
+
+  @override
+  int get hashCode => term.hashCode ^ spans.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchSuggestItem &&
+          runtimeType == other.runtimeType &&
+          term == other.term &&
+          spans == other.spans;
+}
+
+class SearchSuggestResult {
+  final List<SearchSuggestItem>? data;
+  final String? errorKind;
+  final String? errorDetail;
+  final PlatformInt64? errorCode;
+
+  const SearchSuggestResult({
+    this.data,
+    this.errorKind,
+    this.errorDetail,
+    this.errorCode,
+  });
+
+  @override
+  int get hashCode =>
+      data.hashCode ^
+      errorKind.hashCode ^
+      errorDetail.hashCode ^
+      errorCode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchSuggestResult &&
+          runtimeType == other.runtimeType &&
+          data == other.data &&
+          errorKind == other.errorKind &&
+          errorDetail == other.errorDetail &&
+          errorCode == other.errorCode;
 }
 
 /// 热搜/默认词条目。

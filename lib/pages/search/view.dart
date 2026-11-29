@@ -11,7 +11,6 @@ import 'package:kilikili/models_new/search/search_rcmd/data.dart';
 import 'package:kilikili/pages/search/controller.dart';
 import 'package:kilikili/pages/search/widgets/hot_keyword.dart';
 import 'package:kilikili/pages/search/widgets/search_text.dart';
-import 'package:kilikili/utils/em.dart' show Em;
 import 'package:kilikili/utils/extension/size_ext.dart';
 import 'package:kilikili/utils/storage.dart';
 import 'package:kilikili/utils/storage_key.dart';
@@ -150,7 +149,8 @@ class _SearchPageState extends State<SearchPage> {
                         padding: const .only(left: 20, top: 9, bottom: 9),
                         child: Text.rich(
                           TextSpan(
-                            children: Em.regTitle(item.textRich)
+                            // 命中部分已由 Rust 拆好（#361）。
+                            children: item.spans
                                 .map(
                                   (e) => TextSpan(
                                     text: e.text,

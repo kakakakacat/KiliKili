@@ -35,20 +35,6 @@ abstract final class RustFlags {
   static Future<void> setRustVideoDetail(bool value) =>
       _box.put(rustVideoDetailKey, value);
 
-  /// 搜索建议响应使用 Rust 解析。请求和 WBI 签名仍由现有 Dart 路径处理。
-  /// 默认关闭；解析失败会回退到 `SearchSuggestModel.fromJson`。
-  static const String rustSearchSuggestKey = 'rust.parse.searchSuggest';
-
-  static bool get rustSearchSuggest =>
-      RustCore.isReady &&
-      (_box.get(
-        rustSearchSuggestKey,
-        defaultValue: _defaultOn(rustSearchSuggestKey),
-      ) as bool);
-
-  static Future<void> setRustSearchSuggest(bool value) =>
-      _box.put(rustSearchSuggestKey, value);
-
   /// 字幕文件由 Rust 解析并转成 WebVTT / SRT。
   ///
   /// 默认关闭。开启后 Dart 连那份 JSON 都不解（按纯文本取回直接交给
@@ -102,9 +88,6 @@ abstract final class RustFlags {
   /// 恒为 false，因此 release 产物不受影响。
   static bool _defaultOn(String key) => switch (key) {
     rustVideoDetailKey => const bool.fromEnvironment('rust.fetch.videoDetail'),
-    rustSearchSuggestKey => const bool.fromEnvironment(
-      'rust.parse.searchSuggest',
-    ),
     rustDanmakuEngineKey => const bool.fromEnvironment('rust.engine.danmaku'),
     rustSubtitleConvertKey => const bool.fromEnvironment(
       'rust.convert.subtitle',

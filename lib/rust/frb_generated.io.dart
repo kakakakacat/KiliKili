@@ -31,7 +31,6 @@ import 'package:kilikili/rust/api/relation.dart';
 import 'package:kilikili/rust/api/reply.dart';
 import 'package:kilikili/rust/api/reply_grpc.dart';
 import 'package:kilikili/rust/api/search.dart';
-import 'package:kilikili/rust/api/search_suggest.dart';
 import 'package:kilikili/rust/api/space.dart';
 import 'package:kilikili/rust/api/sponsor_block.dart';
 import 'package:kilikili/rust/api/subtitle.dart';
@@ -1859,6 +1858,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SearchPgcItem> dco_decode_list_search_pgc_item(dynamic raw);
 
   @protected
+  List<SearchSuggestItem> dco_decode_list_search_suggest_item(dynamic raw);
+
+  @protected
   List<SearchTrendingItem> dco_decode_list_search_trending_item(dynamic raw);
 
   @protected
@@ -3138,6 +3140,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SearchPgcItem>? dco_decode_opt_list_search_pgc_item(dynamic raw);
 
   @protected
+  List<SearchSuggestItem>? dco_decode_opt_list_search_suggest_item(dynamic raw);
+
+  @protected
   List<SearchTrendingItem>? dco_decode_opt_list_search_trending_item(
     dynamic raw,
   );
@@ -3632,6 +3637,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchContext dco_decode_search_context(dynamic raw);
 
   @protected
+  SearchDefaultWordResult dco_decode_search_default_word_result(dynamic raw);
+
+  @protected
+  SearchHistoryUpdate dco_decode_search_history_update(dynamic raw);
+
+  @protected
   SearchLiveItem dco_decode_search_live_item(dynamic raw);
 
   @protected
@@ -3653,7 +3664,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchStat dco_decode_search_stat(dynamic raw);
 
   @protected
-  SearchSuggestParse dco_decode_search_suggest_parse(dynamic raw);
+  SearchSuggestItem dco_decode_search_suggest_item(dynamic raw);
+
+  @protected
+  SearchSuggestResult dco_decode_search_suggest_result(dynamic raw);
 
   @protected
   SearchTrendingItem dco_decode_search_trending_item(dynamic raw);
@@ -6482,6 +6496,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SearchSuggestItem> sse_decode_list_search_suggest_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SearchTrendingItem> sse_decode_list_search_trending_item(
     SseDeserializer deserializer,
   );
@@ -8231,6 +8250,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SearchSuggestItem>? sse_decode_opt_list_search_suggest_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SearchTrendingItem>? sse_decode_opt_list_search_trending_item(
     SseDeserializer deserializer,
   );
@@ -8835,6 +8859,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchContext sse_decode_search_context(SseDeserializer deserializer);
 
   @protected
+  SearchDefaultWordResult sse_decode_search_default_word_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchHistoryUpdate sse_decode_search_history_update(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SearchLiveItem sse_decode_search_live_item(SseDeserializer deserializer);
 
   @protected
@@ -8856,7 +8890,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchStat sse_decode_search_stat(SseDeserializer deserializer);
 
   @protected
-  SearchSuggestParse sse_decode_search_suggest_parse(
+  SearchSuggestItem sse_decode_search_suggest_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchSuggestResult sse_decode_search_suggest_result(
     SseDeserializer deserializer,
   );
 
@@ -12554,6 +12593,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_search_suggest_item(
+    List<SearchSuggestItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_search_trending_item(
     List<SearchTrendingItem> self,
     SseSerializer serializer,
@@ -14771,6 +14816,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_list_search_suggest_item(
+    List<SearchSuggestItem>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_list_search_trending_item(
     List<SearchTrendingItem>? self,
     SseSerializer serializer,
@@ -15554,6 +15605,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_search_context(SearchContext self, SseSerializer serializer);
 
   @protected
+  void sse_encode_search_default_word_result(
+    SearchDefaultWordResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_history_update(
+    SearchHistoryUpdate self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_search_live_item(
     SearchLiveItem self,
     SseSerializer serializer,
@@ -15584,8 +15647,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_search_stat(SearchStat self, SseSerializer serializer);
 
   @protected
-  void sse_encode_search_suggest_parse(
-    SearchSuggestParse self,
+  void sse_encode_search_suggest_item(
+    SearchSuggestItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_suggest_result(
+    SearchSuggestResult self,
     SseSerializer serializer,
   );
 

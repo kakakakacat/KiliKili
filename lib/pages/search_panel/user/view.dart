@@ -56,7 +56,7 @@ class _SearchUserPanelState
           children: [
             Obx(
               () => Text(
-                '排序: ${controller.userOrderType!.value.label}',
+                '排序: ${controller.userOrder!.value?.label ?? ''}',
                 maxLines: 1,
                 style: TextStyle(color: colorScheme.outline),
               ),
@@ -64,7 +64,7 @@ class _SearchUserPanelState
             const Spacer(),
             Obx(
               () => Text(
-                '用户类型: ${controller.userType!.value.label}',
+                '用户类型: ${controller.userType!.value?.label ?? ''}',
                 maxLines: 1,
                 style: TextStyle(color: colorScheme.outline),
               ),

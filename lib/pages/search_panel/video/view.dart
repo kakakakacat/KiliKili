@@ -1,6 +1,6 @@
 import 'package:kilikili/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:kilikili/common/widgets/video_card/video_card_h.dart';
-import 'package:kilikili/models/common/search/video_search_type.dart';
+import 'package:kilikili/services/rust/rust_search_filter.dart';
 import 'package:kilikili/models/search/result.dart';
 import 'package:kilikili/pages/search/widgets/search_text.dart';
 import 'package:kilikili/pages/search_panel/video/controller.dart';
@@ -66,18 +66,18 @@ mixin SearchVideoPanelMixin<S extends SearchVideoPanel>
                 scrollDirection: Axis.horizontal,
                 child: Wrap(
                   children: [
-                    for (final e in ArchiveFilterType.values)
+                    for (final e in RustSearchFilter.tables.videoOrders)
                       Obx(
                         () => SearchText(
                           fontSize: 13,
-                          text: e.desc,
+                          text: e.label,
                           bgColor: Colors.transparent,
-                          textColor: controller.selectedType.value == e
+                          textColor: controller.selectedOrder.value == e
                               ? colorScheme.primary
                               : colorScheme.outline,
                           onTap: (_) => controller
-                            ..order = e == .totalrank ? '' : e.name
-                            ..selectedType.value = e
+                            ..order = e.order
+                            ..selectedOrder.value = e
                             ..onSortSearch(getBack: false),
                         ),
                       ),

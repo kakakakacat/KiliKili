@@ -2,10 +2,8 @@ import 'dart:async' show StreamSubscription, Timer;
 
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_search.dart';
-import 'package:kilikili/models/common/search/article_search_type.dart';
+import 'package:kilikili/services/rust/rust_search_filter.dart';
 import 'package:kilikili/models/common/search/search_type.dart';
-import 'package:kilikili/models/common/search/user_search_type.dart';
-import 'package:kilikili/models/common/search/video_search_type.dart';
 import 'package:kilikili/models/search/result.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
 import 'package:kilikili/pages/search_result/controller.dart';
@@ -25,22 +23,23 @@ class SearchPanelController<R extends SearchNumData<T>, T>
   final SearchType searchType;
   SearchType get searchType_ => searchType;
 
-  // sort
+  // 筛选项：选中的是 `RustSearchFilter.tables` 里的行，行上直接带着要发出
+  // 的参数值（#363）。为空表示这个搜索类型没有这项筛选，参数不带。
   // common
   String order = '';
 
   // video
-  VideoDurationType? videoDurationType; // int duration
-  VideoZoneType? videoZoneType; // int? tids;
+  SearchDurationOption? videoDuration;
+  SearchVideoZoneOption? videoZone;
   int? pubBegin;
   int? pubEnd;
 
   // user
-  Rx<UserOrderType>? userOrderType;
-  Rx<UserType>? userType;
+  Rxn<SearchUserOrderOption>? userOrder;
+  Rxn<SearchUserTypeOption>? userType;
 
   // article
-  Rx<ArticleZoneType>? articleZoneType; // int? categoryId;
+  Rxn<SearchArticleZoneOption>? articleZone;
 
   SearchResultController? searchResultController;
 
@@ -137,11 +136,11 @@ class SearchPanelController<R extends SearchNumData<T>, T>
     keyword: keyword,
     page: page,
     order: order,
-    duration: videoDurationType?.index,
-    tids: videoZoneType?.tids,
-    orderSort: userOrderType?.value.orderSort,
-    userType: userType?.value.index,
-    categoryId: articleZoneType?.value.categoryId,
+    duration: videoDuration?.duration,
+    tids: videoZone?.tids,
+    orderSort: userOrder?.value?.orderSort,
+    userType: userType?.value?.userType,
+    categoryId: articleZone?.value?.categoryId,
     pubBegin: pubBegin,
     pubEnd: pubEnd,
     gaiaVtoken: gaiaVtoken,

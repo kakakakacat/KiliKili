@@ -1,10 +1,10 @@
 import 'dart:math';
 
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/models/common/search/video_search_type.dart';
 import 'package:kilikili/models/search/result.dart';
 import 'package:kilikili/pages/search/widgets/search_text.dart';
 import 'package:kilikili/pages/search_panel/controller.dart';
+import 'package:kilikili/services/rust/rust_search_filter.dart';
 import 'package:kilikili/utils/app_scheme.dart';
 import 'package:kilikili/utils/date_utils.dart';
 import 'package:kilikili/utils/extension/context_ext.dart';
@@ -66,11 +66,20 @@ class SearchVideoController
   @override
   void onInit() {
     super.onInit();
-    videoDurationType = .all;
-    videoZoneType = .all;
-    DateTime now = DateTime.now();
-    pubBeginDate = DateTime(now.year, now.month, 1, 0, 0, 0);
-    pubEndDate = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final tables = RustSearchFilter.tables;
+    videoDuration = tables.videoDurations.firstOrNull;
+    videoZone = tables.videoZones.firstOrNull;
+    selectedOrder.value = tables.videoOrders.firstOrNull;
+    pubTime = tables.videoPubTimes.firstOrNull;
+    final initial = RustSearchFilter.customDefault();
+    pubBeginDate = initial.begin;
+    pubEndDate = initial.end;
+  }
+
+  /// 为空即「不限」，两个参数都不带。
+  void _setPubRange(({int begin, int end})? range) {
+    pubBegin = range?.begin;
+    pubEnd = range?.end;
   }
 
   @override
@@ -78,8 +87,10 @@ class SearchVideoController
     return response.list;
   }
 
-  final Rx<ArchiveFilterType> selectedType = ArchiveFilterType.totalrank.obs;
-  VideoPubTimeType? pubTimeType = VideoPubTimeType.all;
+  final selectedOrder = Rxn<SearchOrderOption>();
+
+  /// 选中的发布时间预设；为空表示用的是下面两个自定义日期。
+  SearchPubTimeOption? pubTime;
   late DateTime pubBeginDate;
   late DateTime pubEndDate;
   bool customPubBeginDate = false;
@@ -98,7 +109,7 @@ class SearchVideoController
           final theme = Theme.of(context);
           Widget dateWidget([bool isFirst = true]) {
             final enable =
-                pubTimeType == null &&
+                pubTime == null &&
                 (isFirst ? customPubBeginDate : customPubEndDate);
             return SearchText(
               text: DateFormatUtils.longFormat.format(
@@ -109,7 +120,9 @@ class SearchVideoController
                 showDatePicker(
                   context: context,
                   initialDate: isFirst ? pubBeginDate : pubEndDate,
-                  firstDate: isFirst ? DateTime(2009, 6, 26) : pubBeginDate,
+                  firstDate: isFirst
+                      ? RustSearchFilter.dateMin()
+                      : pubBeginDate,
                   lastDate: isFirst ? pubEndDate : DateTime.now(),
                 ).then((selectedDate) {
                   if (selectedDate != null) {
@@ -120,28 +133,11 @@ class SearchVideoController
                       customPubEndDate = true;
                       pubEndDate = selectedDate;
                     }
-                    pubTimeType = null;
+                    pubTime = null;
                     SmartDialog.dismiss();
-                    pubBegin =
-                        DateTime(
-                          pubBeginDate.year,
-                          pubBeginDate.month,
-                          pubBeginDate.day,
-                          0,
-                          0,
-                          0,
-                        ).millisecondsSinceEpoch ~/
-                        1000;
-                    pubEnd =
-                        DateTime(
-                          pubEndDate.year,
-                          pubEndDate.month,
-                          pubEndDate.day,
-                          23,
-                          59,
-                          59,
-                        ).millisecondsSinceEpoch ~/
-                        1000;
+                    _setPubRange(
+                      RustSearchFilter.customRange(pubBeginDate, pubEndDate),
+                    );
                     setState(() {});
                     onSortSearch(getBack: false);
                   }
@@ -173,44 +169,17 @@ class SearchVideoController
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: VideoPubTimeType.values.map(
+                  children: RustSearchFilter.tables.videoPubTimes.map(
                     (e) {
-                      final isCurr = e == pubTimeType;
+                      final isCurr = e == pubTime;
                       return SearchText(
                         text: e.label,
                         onTap: (text) {
-                          pubTimeType = e;
-                          DateTime now = DateTime.now();
-                          if (e == VideoPubTimeType.all) {
-                            pubBegin = null;
-                            pubEnd = null;
-                          } else {
-                            pubBegin =
-                                DateTime(
-                                  now.year,
-                                  now.month,
-                                  now.day -
-                                      (e == VideoPubTimeType.day
-                                          ? 0
-                                          : e == VideoPubTimeType.week
-                                          ? 6
-                                          : 179),
-                                  0,
-                                  0,
-                                  0,
-                                ).millisecondsSinceEpoch ~/
-                                1000;
-                            pubEnd =
-                                DateTime(
-                                  now.year,
-                                  now.month,
-                                  now.day,
-                                  23,
-                                  59,
-                                  59,
-                                ).millisecondsSinceEpoch ~/
-                                1000;
-                          }
+                          pubTime = e;
+                          _setPubRange(switch (e.daysBack) {
+                            final days? => RustSearchFilter.presetRange(days),
+                            null => null,
+                          });
                           onSortSearch();
                         },
                         bgColor: isCurr
@@ -238,13 +207,13 @@ class SearchVideoController
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: VideoDurationType.values.map(
+                  children: RustSearchFilter.tables.videoDurations.map(
                     (e) {
-                      final isCurr = e == videoDurationType;
+                      final isCurr = e == videoDuration;
                       return SearchText(
                         text: e.label,
                         onTap: (_) {
-                          videoDurationType = e;
+                          videoDuration = e;
                           onSortSearch(label: e.label);
                         },
                         bgColor: isCurr
@@ -263,13 +232,13 @@ class SearchVideoController
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: VideoZoneType.values.map(
+                  children: RustSearchFilter.tables.videoZones.map(
                     (e) {
-                      final isCurr = e == videoZoneType;
+                      final isCurr = e == videoZone;
                       return SearchText(
                         text: e.label,
                         onTap: (_) {
-                          videoZoneType = e;
+                          videoZone = e;
                           onSortSearch(label: e.label);
                         },
                         bgColor: isCurr

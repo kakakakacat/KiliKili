@@ -20,6 +20,7 @@ pub mod pgc;
 pub mod play_url;
 pub mod play_url_fetch;
 pub mod playback;
+pub mod playback_speed;
 pub mod player_port;
 pub mod relation;
 pub mod reply;

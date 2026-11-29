@@ -902,6 +902,14 @@ abstract final class Pref {
   static double get playSpeedDefault =>
       _video.get(VideoBoxKey.playSpeedDefault, defaultValue: 1.0);
 
+  static double get rememberedPlaybackSpeed => _video.get(
+    VideoBoxKey.rememberedPlaybackSpeed,
+    defaultValue: playSpeedDefault,
+  );
+
+  static double get lastNonNormalSpeed =>
+      _video.get(VideoBoxKey.lastNonNormalSpeed, defaultValue: 1.0);
+
   static double get longPressSpeedDefault =>
       _video.get(VideoBoxKey.longPressSpeedDefault, defaultValue: 3.0);
 

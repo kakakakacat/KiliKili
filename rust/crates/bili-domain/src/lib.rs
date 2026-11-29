@@ -18,6 +18,7 @@ pub mod match_info;
 pub mod msg;
 pub mod music;
 pub mod pgc;
+pub mod playback_speed;
 pub mod player;
 pub mod playurl;
 pub mod redact;

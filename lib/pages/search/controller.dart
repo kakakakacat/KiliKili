@@ -2,9 +2,8 @@ import 'dart:async';
 
 import 'package:kilikili/common/widgets/dialog/dialog.dart';
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/search.dart';
+import 'package:kilikili/rust/api/search.dart' as rust_api;
 import 'package:kilikili/services/rust/rust_search.dart';
-import 'package:kilikili/models/search/suggest.dart';
 import 'package:kilikili/models_new/search/search_rcmd/data.dart';
 import 'package:kilikili/models_new/search/search_trending/data.dart';
 import 'package:kilikili/utils/app_scheme.dart';
@@ -178,10 +177,13 @@ class SSearchController extends GetxController
     }
 
     if (recordSearchHistory.value) {
-      final index = historyList.indexOf(text);
-      if (index != 0) {
-        if (index != -1) historyList.removeAt(index);
-        historyList.insert(0, text);
+      // 去重、置顶的规则在 Rust（#361），存储仍是 Hive。
+      final update = rust_api.searchHistoryRecord(
+        history: historyList,
+        word: text,
+      );
+      if (update.changed) {
+        historyList.value = update.history;
         GStorage.historyWord.put('cacheList', historyList);
       }
     }
@@ -213,17 +215,24 @@ class SSearchController extends GetxController
 
   @override
   Future<void> onValueChanged(String value) async {
-    final res = await SearchHttp.searchSuggest(term: value);
+    final res = await RustSearch.suggest(value);
     if (res case Success(:final response)) {
-      if (response.tag?.isNotEmpty == true) {
-        searchSuggestList.value = response.tag!;
+      // 没有新联想词时保留上一组：基线如此，打字途中列表不至于闪空。
+      if (response.isNotEmpty) {
+        searchSuggestList.value = response;
       }
     }
   }
 
   void onLongSelect(String word) {
-    historyList.remove(word);
-    GStorage.historyWord.put('cacheList', historyList);
+    final update = rust_api.searchHistoryRemove(
+      history: historyList,
+      word: word,
+    );
+    if (update.changed) {
+      historyList.value = update.history;
+      GStorage.historyWord.put('cacheList', historyList);
+    }
   }
 
   void onClearHistory() {

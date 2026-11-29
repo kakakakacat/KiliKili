@@ -28,6 +28,7 @@ export 'package:kilikili/rust/api/search.dart'
         SearchOwner,
         SearchPgcItem,
         SearchStat,
+        SearchSuggestItem,
         SearchTrendingItem,
         SearchUserCard,
         SearchUserItem,
@@ -316,6 +317,47 @@ abstract final class RustSearch {
     } catch (e, st) {
       if (kDebugMode) debugPrint('[rust] 取默认词出错: $e\n$st');
       return Error('$e');
+    }
+  }
+
+  /// 联想词（#361）。命中部分已由 Rust 拆成 `spans`。
+  ///
+  /// 取代旧的「Dart 发请求 → Rust 解析成 JSON → Dart 模型」往返与它的降级
+  /// 开关（ADR-011 决策四）。
+  static Future<LoadingState<List<rust_api.SearchSuggestItem>>> suggest(
+    String term,
+  ) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    final mixinKey = await WbiSign.getWbiKeys();
+    if (mixinKey.isEmpty) return const Error('WBI 签名密钥获取失败');
+    try {
+      final res = await rust_api.searchSuggest(
+        context: await _context(path: Api.searchSuggest, mixinKey: mixinKey),
+        term: term,
+      );
+      final data = res.data;
+      if (data == null) return _failure(res.errorDetail, res.errorCode);
+      return Success(data);
+    } catch (e, st) {
+      if (kDebugMode) debugPrint('[rust] 取联想词出错: $e\n$st');
+      return Error('$e');
+    }
+  }
+
+  /// 首页搜索框里的默认搜索词（#361）。取不到或服务端没给都返回 `null`，
+  /// 搜索框照旧显示「搜索」——基线对这条也是吞掉所有失败。
+  static Future<String?> defaultWord() async {
+    if (!RustCore.isReady) return null;
+    final mixinKey = await WbiSign.getWbiKeys();
+    if (mixinKey.isEmpty) return null;
+    try {
+      final res = await rust_api.searchDefaultWord(
+        context: await _context(path: Api.searchDefault, mixinKey: mixinKey),
+      );
+      return res.data;
+    } catch (e, st) {
+      if (kDebugMode) debugPrint('[rust] 取默认搜索词出错: $e\n$st');
+      return null;
     }
   }
 

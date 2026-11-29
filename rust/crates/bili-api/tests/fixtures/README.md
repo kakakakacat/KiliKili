@@ -37,6 +37,7 @@ null——于是「番剧从来不跳片头」这个必现的线上故障，被�
 | `reply/` | `reply_list_paged`、`reply_reply` 取自**匿名**抓的真实响应并脱敏（rpid/oid/mid 等已替换） | 其余构造 |
 | `video_page/` | `play_info`、`note_list` 取自真实响应并脱敏 | `ai_conclusion`、`play_info_rich` 手工构造——那两段要登录态才拿得到，匿名是 `code -101` |
 | `space/` | 合集与列表取自真实响应再脱敏 | 投稿搜索那条手工构造 |
+| `search_default/` | 2026-11-29 **匿名**抓的真实响应（首页默认搜索词，WBI 签名），脱敏：`seid`、`id` 换假值，词本身（是一位 UP 主的昵称）换成「某个搜索词」 | 只有一份；`data: null` 与空串由 `search` 模块的单测覆盖（#361） |
 | `video_rcmd/` | 三份都是 2026-11-29 **匿名**抓的真实响应（Web、桌面、App 三种推荐来源），脱敏：稿件 id、cid、mid、昵称、标题、简介、封面 / 头像 / 首帧地址、uri 全部替换，删掉 `track_id` / `report_flow_data` / `av_feature` 等追踪字段；推荐理由与分区名保留 | 匿名态下没有「已关注」样本，那条分支由 `video_rcmd` 的单测覆盖 |
 | `grpc/` | `dm_segment.frame.bin` / `.payload.pb` 是 2026-11-13 匿名请求 app 网关的真实响应，投影后重建单帧（详见该目录 README） | `metadata.dart.json` 是人工占位值 |
 

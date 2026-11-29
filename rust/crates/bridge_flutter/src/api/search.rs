@@ -29,6 +29,8 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::error::DomainError;
 use bili_domain::redact::Redacted;
 
+use flutter_rust_bridge::frb;
+
 use crate::api::init;
 use crate::api::transport::TransportSettings;
 
@@ -738,6 +740,114 @@ pub async fn search_recommend(
             error_code: e.code(),
         },
     }
+}
+
+// ------------------------------------------------------- 联想词、默认词、历史（#361）
+
+/// 一条联想词。`spans` 是服务端用 `<em>` 标出的命中部分拆好的段（基线在
+/// Dart 里用 `Em.regTitle` 拆，现在 Rust 拆好给出）。
+#[derive(Debug, Clone)]
+pub struct SearchSuggestItem {
+    /// 点下去要搜的词。基线遇到 `term` 为空的第一条就整组不显示。
+    pub term: Option<String>,
+    pub spans: Vec<TitleSpan>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SearchSuggestResult {
+    pub data: Option<Vec<SearchSuggestItem>>,
+    pub error_kind: Option<String>,
+    pub error_detail: Option<String>,
+    pub error_code: Option<i64>,
+}
+
+/// 联想词。取代旧的「Dart 发请求 → Rust 解析成 JSON → Dart 模型」往返
+/// （ADR-011 决策四：旧路径与降级开关在同一个 PR 里删掉）。
+pub async fn search_suggest(context: SearchContext, term: String) -> SearchSuggestResult {
+    let (ctx, transport, mixin_key, wts) = context.split();
+    let joined = init::runtime()
+        .spawn(async move { search::fetch_suggest(&transport, &ctx, &term, &mixin_key, wts).await })
+        .await;
+    match flatten(joined) {
+        Ok(s) => SearchSuggestResult {
+            data: Some(
+                s.tag
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|t| SearchSuggestItem {
+                        term: t.term,
+                        spans: spans(bili_api::search_text::parse_title_spans(&t.text_rich)),
+                    })
+                    .collect(),
+            ),
+            error_kind: None,
+            error_detail: None,
+            error_code: None,
+        },
+        Err(e) => SearchSuggestResult {
+            data: None,
+            error_kind: Some(e.kind().to_string()),
+            error_detail: Some(e.detail().to_owned()),
+            error_code: e.code(),
+        },
+    }
+}
+
+/// 默认搜索词的结果。成功但服务端没给词时 `data` 与 `error_kind` 都为空
+/// （FRB 不支持 `Option<Option<T>>`，见 AGENTS.md §4）。
+#[derive(Debug, Clone)]
+pub struct SearchDefaultWordResult {
+    pub data: Option<String>,
+    pub error_kind: Option<String>,
+    pub error_detail: Option<String>,
+    pub error_code: Option<i64>,
+}
+
+/// 首页搜索框里的默认搜索词。
+pub async fn search_default_word(context: SearchContext) -> SearchDefaultWordResult {
+    let (ctx, transport, mixin_key, wts) = context.split();
+    let joined = init::runtime()
+        .spawn(async move { search::fetch_default_word(&transport, &ctx, &mixin_key, wts).await })
+        .await;
+    match flatten(joined) {
+        Ok(word) => SearchDefaultWordResult {
+            data: word,
+            error_kind: None,
+            error_detail: None,
+            error_code: None,
+        },
+        Err(e) => SearchDefaultWordResult {
+            data: None,
+            error_kind: Some(e.kind().to_string()),
+            error_detail: Some(e.detail().to_owned()),
+            error_code: e.code(),
+        },
+    }
+}
+
+/// 改过之后的搜索历史，与它变没变（没变时宿主不必写存储）。
+#[derive(Debug, Clone)]
+pub struct SearchHistoryUpdate {
+    pub history: Vec<String>,
+    pub changed: bool,
+}
+
+/// 记一条搜索历史，规则见 `bili_domain::search::record_search_history`。
+#[frb(sync)]
+#[must_use]
+pub fn search_history_record(history: Vec<String>, word: String) -> SearchHistoryUpdate {
+    let mut history = history;
+    let changed = bili_domain::search::record_search_history(&mut history, &word);
+    SearchHistoryUpdate { history, changed }
+}
+
+/// 删一条搜索历史。
+#[frb(sync)]
+#[must_use]
+pub fn search_history_remove(history: Vec<String>, word: String) -> SearchHistoryUpdate {
+    let mut history = history;
+    let changed = bili_domain::search::remove_search_history(&mut history, &word);
+    SearchHistoryUpdate { history, changed }
 }
 
 /// 把 `JoinHandle` 的两层结果压平。

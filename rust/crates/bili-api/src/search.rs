@@ -44,8 +44,8 @@
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::search::{
     MediaScore, OfficialVerify, SearchActivityItem, SearchAllResult, SearchArticleItem,
-    SearchLiveItem, SearchOwner, SearchPgcItem, SearchStat, SearchTrending, SearchTrendingItem,
-    SearchUserCard, SearchUserItem, SearchVideoItem,
+    SearchLiveItem, SearchOwner, SearchPgcItem, SearchStat, SearchSuggestions, SearchTrending,
+    SearchTrendingItem, SearchUserCard, SearchUserItem, SearchVideoItem,
 };
 use serde_json::Value;
 
@@ -63,7 +63,17 @@ pub mod path {
     pub const SEARCH_TRENDING: &str = "/x/v2/search/trending/ranking";
     /// 搜索页默认词。
     pub const SEARCH_RECOMMEND: &str = "/x/v2/search/recommend";
+    /// 联想词（#361）。基线 `Api.searchSuggest`。
+    pub const SEARCH_SUGGEST: &str = "/x/web-interface/suggest";
+    /// 首页搜索框里的默认搜索词（#361）。基线 `Api.searchDefault`。
+    ///
+    /// 与 [`SEARCH_RECOMMEND`] 不是一回事：那条是搜索页「搜索发现」的一组
+    /// 词，走 App 主机；这条只给一个词，走 Web 主机、WBI 签名。
+    pub const SEARCH_DEFAULT: &str = "/x/web-interface/wbi/search/default";
 }
+
+/// 联想词与默认词共用的 `web_location`（基线两处都写 `333.1365`）。
+const SUGGEST_WEB_LOCATION: &str = "333.1365";
 
 /// 分类型搜索的业务入参。与基线 `SearchHttp.searchByType` 的签名一一对应。
 ///
@@ -313,7 +323,99 @@ pub async fn fetch_recommend<T: HttpTransport>(
     parse_recommend(&body)
 }
 
+/// 补 `wts` 再按 WBI 签名（与 [`build_search_request`] 同一套：先排序再签）。
+fn wbi_signed(
+    path: &'static str,
+    mut query: Vec<(String, String)>,
+    mixin_key: &str,
+    wts: i64,
+) -> PreparedRequest {
+    query.push(("wts".to_owned(), wts.to_string()));
+    query.sort_by(|a, b| a.0.cmp(&b.0));
+    let w_rid = bili_protocol::wbi::sign(&query, mixin_key);
+    query.push(("w_rid".to_owned(), w_rid));
+    PreparedRequest { path, query }
+}
+
+/// 联想词请求（基线 `SearchHttp.searchSuggest`）。
+///
+/// `highlight=0` 照抄基线；服务端照样在 `name` 里用 `<em>` 标出命中的
+/// 部分，宿主用 [`crate::search_text::parse_title_spans`] 拆段。
+#[must_use]
+pub fn build_suggest_request(term: &str, mixin_key: &str, wts: i64) -> PreparedRequest {
+    wbi_signed(
+        path::SEARCH_SUGGEST,
+        vec![
+            ("term".to_owned(), term.to_owned()),
+            ("highlight".to_owned(), "0".to_owned()),
+            ("spmid".to_owned(), SUGGEST_WEB_LOCATION.to_owned()),
+            ("web_location".to_owned(), SUGGEST_WEB_LOCATION.to_owned()),
+        ],
+        mixin_key,
+        wts,
+    )
+}
+
+/// 取联想词。
+///
+/// # Errors
+/// 见 [`send`]；解析失败见 [`crate::search_suggest::parse`]。
+pub async fn fetch_suggest<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    term: &str,
+    mixin_key: &str,
+    wts: i64,
+) -> Result<SearchSuggestions, DomainError> {
+    let prepared = build_suggest_request(term, mixin_key, wts);
+    let body = send(transport, ctx, &prepared).await?;
+    crate::search_suggest::parse(&body)
+}
+
+/// 默认搜索词请求（基线 `HomeController.querySearchDefault`）。
+#[must_use]
+pub fn build_default_word_request(mixin_key: &str, wts: i64) -> PreparedRequest {
+    wbi_signed(
+        path::SEARCH_DEFAULT,
+        vec![("web_location".to_owned(), SUGGEST_WEB_LOCATION.to_owned())],
+        mixin_key,
+        wts,
+    )
+}
+
+/// 取默认搜索词。服务端没给时为 `None`（基线落成空串，界面显示「搜索」）。
+///
+/// # Errors
+/// 见 [`send`]；解析失败见 [`parse_default_word`]。
+pub async fn fetch_default_word<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    mixin_key: &str,
+    wts: i64,
+) -> Result<Option<String>, DomainError> {
+    let prepared = build_default_word_request(mixin_key, wts);
+    let body = send(transport, ctx, &prepared).await?;
+    parse_default_word(&body)
+}
+
 // ------------------------------------------------------------------ 解析
+
+/// 解析默认搜索词：`data.name`。
+///
+/// 取 `name` 而不是 `show_name`：基线把后者注释掉了——`show_name` 是给人
+/// 看的展示文案，拿去搜索不一定搜得到东西。空串当作没有。
+///
+/// `data` 为 `null` 也当作没有（基线 `res.data['data']?['name'] ?? ''`），
+/// 不判协议错误：没有默认词只是搜索框显示「搜索」，不值得一句报错。
+///
+/// # Errors
+/// 信封失败见 [`crate::envelope`]。
+pub fn parse_default_word(body: &str) -> Result<Option<String>, DomainError> {
+    let data: Option<Value> = crate::envelope::unwrap_envelope_nullable(body)?;
+    Ok(data
+        .and_then(|d| str_field(&d, "name"))
+        .filter(|n| !n.is_empty()))
+}
 
 /// 解开信封并挡下风控。
 ///
@@ -720,6 +822,53 @@ fn lenient_i64(value: &Value, key: &str) -> Option<i64> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggest_request_is_wbi_signed_with_baseline_params() {
+        let req = build_suggest_request("测试", "0123456789abcdef0123456789abcdef", 1_700_000_000);
+        assert_eq!(req.path, path::SEARCH_SUGGEST);
+        let get = |k: &str| {
+            req.query
+                .iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("term"), Some("测试"));
+        assert_eq!(get("highlight"), Some("0"));
+        assert_eq!(get("spmid"), Some("333.1365"));
+        assert_eq!(get("web_location"), Some("333.1365"));
+        assert_eq!(get("wts"), Some("1700000000"));
+        // w_rid 必须在最后：签名覆盖的是它之前、已排好序的那串。
+        assert_eq!(req.query.last().map(|(k, _)| k.as_str()), Some("w_rid"));
+    }
+
+    #[test]
+    fn default_word_request_is_wbi_signed() {
+        let req = build_default_word_request("0123456789abcdef0123456789abcdef", 1);
+        assert_eq!(req.path, path::SEARCH_DEFAULT);
+        assert_eq!(
+            req.query
+                .iter()
+                .map(|(k, _)| k.as_str())
+                .collect::<Vec<_>>(),
+            ["web_location", "wts", "w_rid"]
+        );
+    }
+
+    #[test]
+    fn default_word_takes_name_and_treats_empty_or_null_as_none() {
+        let ok = r#"{"code":0,"message":"0","data":{"name":"某个词","show_name":"展示文案"}}"#;
+        assert_eq!(
+            parse_default_word(ok).expect("parses"),
+            Some("某个词".to_owned())
+        );
+        let empty = r#"{"code":0,"message":"0","data":{"name":""}}"#;
+        assert_eq!(parse_default_word(empty).expect("parses"), None);
+        let null = r#"{"code":0,"message":"0","data":null}"#;
+        assert_eq!(parse_default_word(null).expect("parses"), None);
+        let failed = r#"{"code":-400,"message":"请求错误"}"#;
+        assert!(parse_default_word(failed).is_err());
+    }
 
     /// 按顺序吐出预设响应体的传输，记下被请求了几次。
     struct Scripted {

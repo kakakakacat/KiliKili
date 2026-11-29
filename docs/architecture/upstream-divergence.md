@@ -499,10 +499,17 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 | 类别 | 数量 |
 | --- | ---: |
 | 修改的上游既有文件 | **855** |
-| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **323** |
-| &nbsp;&nbsp;其中：有实质改动 | **532** |
-| 新增文件 | **1178** |
-| 删除文件 | **390** |
+| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **321** |
+| &nbsp;&nbsp;其中：有实质改动 | **534** |
+| 新增文件 | **1184** |
+| 删除文件 | **391** |
+
+2026-11-29（#361 分支，基于 main `efabb79d8`）按 §6 重算：**855 / 321 / 534 / 1184 / 391**。
+同一方法在 `efabb79d8` 上读出 855 / 323 / 532 / **1187** / 390——上一行记的 1178 已经落后：
+#358 / #360 新增的 9 个 `app-slint` 文件（`popular.rs`、`popular_page.slint`、四个图标等）
+没有回填。#361 本身：`lib/pages/home/controller.dart` 与 `lib/pages/search/view.dart` 从
+「仅重命名」转入「实质改动」（323 / 532 → 321 / 534）；删除 `lib/models/search/suggest.dart`
+（390 → 391，它此前与上游完全一致）；新增 3 个、删掉 6 个自己加过的文件（1187 → 1184，见 §6 后的 #361 一节）。
 
 2026-11-29（#343 分支，基于 main `d1b799a73`）按 §6 重算：**855 / 323 / 532 / 1178 / 390**。
 同一方法在 `d1b799a73` 上读出的正是上一行的 855 / 1173 / 390，#343 只新增 5 个文件
@@ -650,12 +657,12 @@ ADR-011 决策四定下「迁一条路径就连同 Dart 原实现一起删」之
 
 ### 4.2 删除的上游文件
 
-272 个，与 §2 同口径，按实际路径分类：
+273 个，与 §2 同口径，按实际路径分类：
 
 | 区域 | 数量 | 内容 |
 | --- | ---: | --- |
 | `lib/models_new/` | 232 | 空间 60、直播 47、PGC 25、评论 18、视频 13、member 10，及历史、稍后再看、账号与其他已迁模型；包含 triple 两个模型 |
-| `lib/models/` | 10 | 旧用户资料/计数及 Hive 适配器、member 资料、登录配置、赛事、弹幕规则与取流模型，分区表 `RankType`（#340） |
+| `lib/models/` | 11 | 旧用户资料/计数及 Hive 适配器、member 资料、登录配置、赛事、弹幕规则与取流模型，分区表 `RankType`（#340），搜索联想词 `SearchSuggestModel`（#361） |
 | `lib/http/` | 9 | `black`、`danmaku_block`、`fan`、`follow`、`login`、`match`、`music`、`pgc`、`user` |
 | `lib/grpc/` | 15 | metadata 生成代码 14 个，以及迁空的 `space.dart` |
 | `lib/tcp/` | 1 | 直播弹幕 TCP 宿主实现 |
@@ -688,7 +695,7 @@ ADR-011 决策四定下「迁一条路径就连同 Dart 原实现一起删」之
 | `lib/scripts/material/*.patch`（8 个）、`lib/common/widgets/flutter/dyn_tab_bar.dart` | #168 | cherry-pick 上游 `915276c87`，把补丁对齐到 `material_ui` 1.11.x；`tabs.patch` 新引入 `minimumIndicatorWidth`，**又一个只在打过补丁的包里存在的符号**。补丁与 `material_ui` 版本强绑定：1.10.0 上 `scaffold.patch` 打不上，必须连同 `pubspec.lock` 的版本一起动 |
 | `lib/common/widgets/expandable.dart` | #141 | 展开/折叠时长 300 → 180ms，抽成共用常量 `kIntroExpandDuration`，并新增标题旁的三角指示 `ExpandIndicator` |
 | `lib/http/video.dart` | `f321aea73` `43827d42f` `9385cf06d` 及 S3 | 视频详情与取流接入 Rust（**仍是 JSON 往返 + 开关**，见 #79）；S3 又从中删去了五条只读接口，见 §4.1 |
-| `lib/http/search.dart` | `130b9f533`、S9 | 搜索建议接入 Rust；S9 之后整条搜索是 typed 直连、**无开关无回退**，见 §4.1 |
+| `lib/http/search.dart` | `130b9f533`、S9、#361 | S9 之后整条搜索是 typed 直连、**无开关无回退**，见 §4.1；#361 起联想词也迁走，本文件已没有搜索域的函数 |
 | `lib/pages/setting/models/play_settings.dart` | `9d1d5c3c9` | 自动播放默认值改为开启（issue #16） |
 | `lib/utils/storage_pref.dart` | issue #16 | 未设置时默认开启自动播放，与设置页开关的默认值一致；已保存的选择不变 |
 | `lib/pages/danmaku/controller.dart` | 本次（issue #42） | 分段改走 Rust 弹幕引擎（带开关与运行中降级）；原 `handleDanmaku` 的循环原样移入新文件 `lib/pages/danmaku/engine.dart` |
@@ -1013,3 +1020,23 @@ Slint 宿主的番剧 / 影视标签与 Flutter 共用。
 （及其单测）。新增文件：`rust/crates/bili-domain/src/pgc_home.rs`、
 `bridge_flutter/src/api/pgc_home.rs`、生成的 `lib/rust/api/pgc_home.dart`，
 以及 Slint 侧的 `app-slint/src/pgc.rs` 与 `app-slint/ui/pgc_page.slint`。
+
+### 搜索页切片：联想词、默认搜索词、搜索历史（#361，2026-11-29）
+
+- `lib/pages/search/controller.dart`：联想词改调 `RustSearch.suggest`；记 / 删历史改调
+  `searchHistoryRecord` / `searchHistoryRemove`（规则在 `bili_domain::search`，存储仍是 Hive）。
+- `lib/pages/search/view.dart`：联想词直接画 Rust 拆好的 `spans`，不再自己调 `Em.regTitle`。
+- `lib/pages/home/controller.dart`：`querySearchDefault` 改调 `RustSearch.defaultWord`。
+- `lib/http/search.dart`：删 `searchSuggest`。
+- 删除上游文件 `lib/models/search/suggest.dart`。
+
+**同步上游时**：上游若改联想词 / 默认词的请求参数、取 `name` 还是 `show_name`，或历史的
+去重与上限，改 `bili_api::search` / `bili_domain::search`（及单测），不要把 Dart 那几段带回来。
+
+新增：`rust/crates/bili-api/tests/search_default_golden.rs`、
+`tests/fixtures/search_default/{real.raw.json,README.md}`。删掉的自建文件：
+`lib/services/rust/rust_search_suggest.dart`、`search_suggest_result.dart`、生成的
+`lib/rust/api/search_suggest.dart`、`bridge_flutter/src/api/search_suggest.rs`、
+`test/services/rust/search_suggest_test.dart`、`tool/fixture-gen/search_suggest_fixture.dart`；
+`bridge_flutter/tests/search_suggest.rs` 改名为 `search_history.rs`。
+

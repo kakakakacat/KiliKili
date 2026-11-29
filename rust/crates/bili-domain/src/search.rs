@@ -52,6 +52,42 @@ pub struct SearchSuggestion {
     pub text_rich: String,
 }
 
+// ---------------------------------------------------------------- 搜索历史
+
+/// 记一条搜索历史（基线 `SSearchController.submit`）：已在最前面就不动；
+/// 在别处就挪到最前面；没有就插到最前面。**不设条数上限**，基线也没有。
+///
+/// 返回列表变没变——没变时宿主不必写存储（基线同样只在 `index != 0` 时写）。
+///
+/// 存储本身留在宿主（Flutter 是 Hive，Slint 是自己的本地存储）：平台存储
+/// 属于宿主的活（AGENTS.md §2），这里只放规则（#361）。
+pub fn record_search_history(history: &mut Vec<String>, word: &str) -> bool {
+    match history.iter().position(|w| w == word) {
+        Some(0) => false,
+        Some(i) => {
+            let w = history.remove(i);
+            history.insert(0, w);
+            true
+        }
+        None => {
+            history.insert(0, word.to_owned());
+            true
+        }
+    }
+}
+
+/// 删一条搜索历史（基线 `onLongSelect` 的 `historyList.remove`：只删第一个
+/// 相同的；按 [`record_search_history`] 的规则也不会有第二个）。返回删没删。
+pub fn remove_search_history(history: &mut Vec<String>, word: &str) -> bool {
+    match history.iter().position(|w| w == word) {
+        Some(i) => {
+            history.remove(i);
+            true
+        }
+        None => false,
+    }
+}
+
 // ---------------------------------------------------------------- 公共片段
 
 /// UP 主。对应基线 `SearchOwner`，取的是扁平在条目上的 `mid` / `author`
@@ -298,4 +334,33 @@ pub struct SearchTrendingItem {
 pub struct SearchTrending {
     pub list: Vec<SearchTrendingItem>,
     pub top_count: i64,
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::{record_search_history, remove_search_history};
+
+    fn list(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| (*w).to_owned()).collect()
+    }
+
+    #[test]
+    fn record_moves_to_front_without_duplicating() {
+        let mut h = list(&["a", "b", "c"]);
+        assert!(record_search_history(&mut h, "c"));
+        assert_eq!(h, list(&["c", "a", "b"]));
+        assert!(record_search_history(&mut h, "d"));
+        assert_eq!(h, list(&["d", "c", "a", "b"]));
+        // 已经在最前面：不动，也不必写存储。
+        assert!(!record_search_history(&mut h, "d"));
+        assert_eq!(h, list(&["d", "c", "a", "b"]));
+    }
+
+    #[test]
+    fn remove_reports_whether_anything_changed() {
+        let mut h = list(&["a", "b"]);
+        assert!(remove_search_history(&mut h, "a"));
+        assert_eq!(h, list(&["b"]));
+        assert!(!remove_search_history(&mut h, "zz"));
+    }
 }

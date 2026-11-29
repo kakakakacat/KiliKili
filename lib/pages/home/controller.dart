@@ -1,16 +1,14 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:kilikili/http/api.dart';
-import 'package:kilikili/http/init.dart';
 import 'package:kilikili/models/common/home_tab_type.dart';
 import 'package:kilikili/pages/common/common_controller.dart';
 import 'package:kilikili/pages/main/controller.dart';
 import 'package:kilikili/services/account_service.dart';
+import 'package:kilikili/services/rust/rust_search.dart';
 import 'package:kilikili/utils/storage.dart';
 import 'package:kilikili/utils/storage_key.dart';
 import 'package:kilikili/utils/storage_pref.dart';
-import 'package:kilikili/utils/wbi_sign.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -83,16 +81,8 @@ class HomeController extends GetxController
     super.dispose();
   }
 
+  // 请求与取 `name` 还是 `show_name` 的规则在 Rust（#361）。
   Future<void> querySearchDefault() async {
-    try {
-      final res = await Request().get(
-        Api.searchDefault,
-        queryParameters: await WbiSign.makSign({'web_location': 333.1365}),
-      );
-      if (res.data['code'] == 0) {
-        defaultSearch.value = res.data['data']?['name'] ?? '';
-        // defaultSearch.value = res.data['data']?['show_name'] ?? '';
-      }
-    } catch (_) {}
+    defaultSearch.value = await RustSearch.defaultWord() ?? '';
   }
 }

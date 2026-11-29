@@ -1,0 +1,15 @@
+{
+  "code": 0,
+  "message": "OK",
+  "ttl": 1,
+  "data": {
+    "seid": "10000000000000000000",
+    "id": 1000000000000000000,
+    "type": 0,
+    "show_name": "某个搜索词",
+    "name": "某个搜索词",
+    "goto_type": 0,
+    "goto_value": "",
+    "url": "https://search.bilibili.com/all?keyword=某个搜索词"
+  }
+}

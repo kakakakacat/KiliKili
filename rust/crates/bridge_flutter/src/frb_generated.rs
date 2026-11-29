@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 450464053;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 53244832;
 
 // Section: executor
 
@@ -10283,40 +10283,6 @@ fn wire__crate__api__playback_speed__normalize_playback_speed_impl(
         },
     )
 }
-fn wire__crate__api__search_suggest__parse_search_suggest_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "parse_search_suggest",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_body = <String>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, ()>((move || {
-                    let output_ok =
-                        Ok::<_, ()>(crate::api::search_suggest::parse_search_suggest(api_body))?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
 fn wire__crate__api__user__parse_user_info_cache_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -12522,6 +12488,112 @@ fn wire__crate__api__search__search_article_impl(
         },
     )
 }
+fn wire__crate__api__search__search_default_word_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "search_default_word",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_context = <crate::api::search::SearchContext>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::search::search_default_word(api_context).await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__search__search_history_record_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "search_history_record",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_history = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_word = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::search::search_history_record(
+                    api_history,
+                    api_word,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__search__search_history_remove_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "search_history_remove",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_history = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_word = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::search::search_history_remove(
+                    api_history,
+                    api_word,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__search__search_live_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -12638,6 +12710,45 @@ fn wire__crate__api__search__search_recommend_impl(
                                 api_access_key,
                             )
                             .await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__search__search_suggest_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "search_suggest",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_context = <crate::api::search::SearchContext>::sse_decode(&mut deserializer);
+            let api_term = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::search::search_suggest(api_context, api_term).await,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })()
@@ -19697,6 +19808,20 @@ impl SseDecode for Vec<crate::api::search::SearchPgcItem> {
     }
 }
 
+impl SseDecode for Vec<crate::api::search::SearchSuggestItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::search::SearchSuggestItem>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::search::SearchTrendingItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -25150,6 +25275,19 @@ impl SseDecode for Option<Vec<crate::api::search::SearchPgcItem>> {
     }
 }
 
+impl SseDecode for Option<Vec<crate::api::search::SearchSuggestItem>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<crate::api::search::SearchSuggestItem>>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<Vec<crate::api::search::SearchTrendingItem>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -28123,6 +28261,34 @@ impl SseDecode for crate::api::search::SearchContext {
     }
 }
 
+impl SseDecode for crate::api::search::SearchDefaultWordResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_data = <Option<String>>::sse_decode(deserializer);
+        let mut var_errorKind = <Option<String>>::sse_decode(deserializer);
+        let mut var_errorDetail = <Option<String>>::sse_decode(deserializer);
+        let mut var_errorCode = <Option<i64>>::sse_decode(deserializer);
+        return crate::api::search::SearchDefaultWordResult {
+            data: var_data,
+            error_kind: var_errorKind,
+            error_detail: var_errorDetail,
+            error_code: var_errorCode,
+        };
+    }
+}
+
+impl SseDecode for crate::api::search::SearchHistoryUpdate {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_history = <Vec<String>>::sse_decode(deserializer);
+        let mut var_changed = <bool>::sse_decode(deserializer);
+        return crate::api::search::SearchHistoryUpdate {
+            history: var_history,
+            changed: var_changed,
+        };
+    }
+}
+
 impl SseDecode for crate::api::search::SearchLiveItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -28327,16 +28493,31 @@ impl SseDecode for crate::api::search::SearchStat {
     }
 }
 
-impl SseDecode for crate::api::search_suggest::SearchSuggestParse {
+impl SseDecode for crate::api::search::SearchSuggestItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_json = <Option<String>>::sse_decode(deserializer);
+        let mut var_term = <Option<String>>::sse_decode(deserializer);
+        let mut var_spans = <Vec<crate::api::search::TitleSpan>>::sse_decode(deserializer);
+        return crate::api::search::SearchSuggestItem {
+            term: var_term,
+            spans: var_spans,
+        };
+    }
+}
+
+impl SseDecode for crate::api::search::SearchSuggestResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_data =
+            <Option<Vec<crate::api::search::SearchSuggestItem>>>::sse_decode(deserializer);
         let mut var_errorKind = <Option<String>>::sse_decode(deserializer);
         let mut var_errorDetail = <Option<String>>::sse_decode(deserializer);
-        return crate::api::search_suggest::SearchSuggestParse {
-            json: var_json,
+        let mut var_errorCode = <Option<i64>>::sse_decode(deserializer);
+        return crate::api::search::SearchSuggestResult {
+            data: var_data,
             error_kind: var_errorKind,
             error_detail: var_errorDetail,
+            error_code: var_errorCode,
         };
     }
 }
@@ -31515,200 +31696,198 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        241 => wire__crate__api__search_suggest__parse_search_suggest_impl(
+        242 => wire__crate__api__video_detail__parse_video_detail_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        243 => wire__crate__api__video_detail__parse_video_detail_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        244 => wire__crate__api__history__pause_history_impl(port, ptr, rust_vec_len, data_len),
-        245 => wire__crate__api__video_write__pgc_add_impl(port, ptr, rust_vec_len, data_len),
-        247 => wire__crate__api__video_write__pgc_del_impl(port, ptr, rust_vec_len, data_len),
-        249 => wire__crate__api__pgc__pgc_review_del_impl(port, ptr, rust_vec_len, data_len),
-        250 => wire__crate__api__pgc__pgc_review_dislike_impl(port, ptr, rust_vec_len, data_len),
-        251 => wire__crate__api__pgc__pgc_review_like_impl(port, ptr, rust_vec_len, data_len),
-        252 => wire__crate__api__pgc__pgc_review_modify_impl(port, ptr, rust_vec_len, data_len),
-        253 => wire__crate__api__pgc__pgc_review_post_impl(port, ptr, rust_vec_len, data_len),
-        254 => wire__crate__api__video_write__pgc_triple_impl(port, ptr, rust_vec_len, data_len),
-        255 => wire__crate__api__video_write__pgc_update_impl(port, ptr, rust_vec_len, data_len),
-        257 => wire__crate__api__im__pin_im_session_impl(port, ptr, rust_vec_len, data_len),
-        268 => {
+        243 => wire__crate__api__history__pause_history_impl(port, ptr, rust_vec_len, data_len),
+        244 => wire__crate__api__video_write__pgc_add_impl(port, ptr, rust_vec_len, data_len),
+        246 => wire__crate__api__video_write__pgc_del_impl(port, ptr, rust_vec_len, data_len),
+        248 => wire__crate__api__pgc__pgc_review_del_impl(port, ptr, rust_vec_len, data_len),
+        249 => wire__crate__api__pgc__pgc_review_dislike_impl(port, ptr, rust_vec_len, data_len),
+        250 => wire__crate__api__pgc__pgc_review_like_impl(port, ptr, rust_vec_len, data_len),
+        251 => wire__crate__api__pgc__pgc_review_modify_impl(port, ptr, rust_vec_len, data_len),
+        252 => wire__crate__api__pgc__pgc_review_post_impl(port, ptr, rust_vec_len, data_len),
+        253 => wire__crate__api__video_write__pgc_triple_impl(port, ptr, rust_vec_len, data_len),
+        254 => wire__crate__api__video_write__pgc_update_impl(port, ptr, rust_vec_len, data_len),
+        256 => wire__crate__api__im__pin_im_session_impl(port, ptr, rust_vec_len, data_len),
+        267 => {
             wire__crate__api__dynamic__private_pub_setting_impl(port, ptr, rust_vec_len, data_len)
         }
-        271 => wire__crate__api__video_write__relation_mod_impl(port, ptr, rust_vec_len, data_len),
-        272 => wire__crate__api__msg__remove_session_impl(port, ptr, rust_vec_len, data_len),
-        273 => {
+        270 => wire__crate__api__video_write__relation_mod_impl(port, ptr, rust_vec_len, data_len),
+        271 => wire__crate__api__msg__remove_session_impl(port, ptr, rust_vec_len, data_len),
+        272 => {
             wire__crate__api__reply_grpc__reply_card_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        274 => wire__crate__api__reply_grpc__reply_content_default_impl(
+        273 => wire__crate__api__reply_grpc__reply_content_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        275 => wire__crate__api__reply_grpc__reply_control_info_default_impl(
+        274 => wire__crate__api__reply_grpc__reply_control_info_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        276 => wire__crate__api__video_write__reply_del_impl(port, ptr, rust_vec_len, data_len),
-        277 => wire__crate__api__reply_grpc__reply_detail_page_default_impl(
+        275 => wire__crate__api__video_write__reply_del_impl(port, ptr, rust_vec_len, data_len),
+        276 => wire__crate__api__reply_grpc__reply_detail_page_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        278 => wire__crate__api__reply_grpc__reply_emote_default_impl(
+        277 => wire__crate__api__reply_grpc__reply_emote_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        279 => wire__crate__api__reply_grpc__reply_entity_default_impl(
+        278 => wire__crate__api__reply_grpc__reply_entity_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        280 => wire__crate__api__reply_grpc__reply_filter_input_default_impl(
+        279 => wire__crate__api__reply_grpc__reply_filter_input_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        281 => wire__crate__api__reply_grpc__reply_flat_page_default_impl(
+        280 => wire__crate__api__reply_grpc__reply_flat_page_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        282 => wire__crate__api__reply_grpc__reply_fold_card_default_impl(
+        281 => wire__crate__api__reply_grpc__reply_fold_card_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        284 => wire__crate__api__reply_grpc__reply_main_page_default_impl(
+        283 => wire__crate__api__reply_grpc__reply_main_page_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        285 => wire__crate__api__reply_grpc__reply_medal_default_impl(
+        284 => wire__crate__api__reply_grpc__reply_medal_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        286 => {
+        285 => {
             wire__crate__api__reply_grpc__reply_note_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        287 => wire__crate__api__reply_grpc__reply_parent_member_default_impl(
+        286 => wire__crate__api__reply_grpc__reply_parent_member_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        288 => wire__crate__api__reply_grpc__reply_picture_default_impl(
+        287 => wire__crate__api__reply_grpc__reply_picture_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        289 => wire__crate__api__reply_grpc__reply_search_item_default_impl(
+        288 => wire__crate__api__reply_grpc__reply_search_item_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        290 => wire__crate__api__reply_grpc__reply_search_list_default_impl(
+        289 => wire__crate__api__reply_grpc__reply_search_list_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        291 => wire__crate__api__reply_grpc__reply_subject_default_impl(
+        290 => wire__crate__api__reply_grpc__reply_subject_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        292 => {
+        291 => {
             wire__crate__api__reply_grpc__reply_url_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        293 => {
+        292 => {
             wire__crate__api__reply_grpc__reply_user_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        294 => wire__crate__api__reply_grpc__reply_vote_card_default_impl(
+        293 => wire__crate__api__reply_grpc__reply_vote_card_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        295 => {
+        294 => {
             wire__crate__api__reply_grpc__reply_vote_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        296 => wire__crate__api__reply_grpc__reply_vote_option_default_impl(
+        295 => wire__crate__api__reply_grpc__reply_vote_option_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        297 => wire__crate__api__space__report_member_impl(port, ptr, rust_vec_len, data_len),
-        298 => wire__crate__api__dynamic__reserve_info_impl(port, ptr, rust_vec_len, data_len),
-        299 => {
+        296 => wire__crate__api__space__report_member_impl(port, ptr, rust_vec_len, data_len),
+        297 => wire__crate__api__dynamic__reserve_info_impl(port, ptr, rust_vec_len, data_len),
+        298 => {
             wire__crate__api__video_write__room_entry_action_impl(port, ptr, rust_vec_len, data_len)
         }
-        300 => wire__crate__api__dynamic__save_vote_impl(port, ptr, rust_vec_len, data_len),
-        301 => wire__crate__api__search__search_all_impl(port, ptr, rust_vec_len, data_len),
-        302 => wire__crate__api__search__search_article_impl(port, ptr, rust_vec_len, data_len),
-        303 => wire__crate__api__search__search_live_impl(port, ptr, rust_vec_len, data_len),
-        304 => wire__crate__api__search__search_pgc_impl(port, ptr, rust_vec_len, data_len),
-        305 => wire__crate__api__search__search_recommend_impl(port, ptr, rust_vec_len, data_len),
-        306 => wire__crate__api__search__search_trending_impl(port, ptr, rust_vec_len, data_len),
-        307 => wire__crate__api__search__search_user_impl(port, ptr, rust_vec_len, data_len),
-        308 => wire__crate__api__search__search_video_impl(port, ptr, rust_vec_len, data_len),
-        311 => wire__crate__api__im__send_im_message_impl(port, ptr, rust_vec_len, data_len),
-        313 => wire__crate__api__im__set_im_setting_impl(port, ptr, rust_vec_len, data_len),
-        314 => wire__crate__api__msg__set_msg_dnd_impl(port, ptr, rust_vec_len, data_len),
-        315 => wire__crate__api__msg__set_notice_impl(port, ptr, rust_vec_len, data_len),
-        316 => wire__crate__api__msg__set_push_ss_impl(port, ptr, rust_vec_len, data_len),
-        317 => wire__crate__api__fav__sort_fav_impl(port, ptr, rust_vec_len, data_len),
-        318 => wire__crate__api__fav__sort_fav_folder_impl(port, ptr, rust_vec_len, data_len),
-        319 => wire__crate__api__misc__sort_follow_tag_impl(port, ptr, rust_vec_len, data_len),
-        322 => wire__crate__api__user__space_reserve_impl(port, ptr, rust_vec_len, data_len),
-        323 => wire__crate__api__user__space_setting_mod_impl(port, ptr, rust_vec_len, data_len),
-        324 => wire__crate__api__relation__special_action_impl(port, ptr, rust_vec_len, data_len),
-        327 => wire__crate__api__dynamic__thumb_dynamic_impl(port, ptr, rust_vec_len, data_len),
-        328 => wire__crate__api__history__to_view_clear_impl(port, ptr, rust_vec_len, data_len),
-        329 => wire__crate__api__history__to_view_del_impl(port, ptr, rust_vec_len, data_len),
-        330 => wire__crate__api__history__to_view_later_impl(port, ptr, rust_vec_len, data_len),
-        332 => wire__crate__api__dynamic__top_dynamic_impl(port, ptr, rust_vec_len, data_len),
-        333 => wire__crate__api__dynamic__topic_pub_search_impl(port, ptr, rust_vec_len, data_len),
-        334 => wire__crate__api__dynamic__topic_rcmd_impl(port, ptr, rust_vec_len, data_len),
-        335 => wire__crate__api__dynamic__topic_top_impl(port, ptr, rust_vec_len, data_len),
-        336 => wire__crate__api__video_write__ugc_triple_impl(port, ptr, rust_vec_len, data_len),
-        337 => wire__crate__api__fav__unfav_all_impl(port, ptr, rust_vec_len, data_len),
-        338 => wire__crate__api__im__unpin_im_session_impl(port, ptr, rust_vec_len, data_len),
-        339 => {
+        299 => wire__crate__api__dynamic__save_vote_impl(port, ptr, rust_vec_len, data_len),
+        300 => wire__crate__api__search__search_all_impl(port, ptr, rust_vec_len, data_len),
+        301 => wire__crate__api__search__search_article_impl(port, ptr, rust_vec_len, data_len),
+        302 => {
+            wire__crate__api__search__search_default_word_impl(port, ptr, rust_vec_len, data_len)
+        }
+        305 => wire__crate__api__search__search_live_impl(port, ptr, rust_vec_len, data_len),
+        306 => wire__crate__api__search__search_pgc_impl(port, ptr, rust_vec_len, data_len),
+        307 => wire__crate__api__search__search_recommend_impl(port, ptr, rust_vec_len, data_len),
+        308 => wire__crate__api__search__search_suggest_impl(port, ptr, rust_vec_len, data_len),
+        309 => wire__crate__api__search__search_trending_impl(port, ptr, rust_vec_len, data_len),
+        310 => wire__crate__api__search__search_user_impl(port, ptr, rust_vec_len, data_len),
+        311 => wire__crate__api__search__search_video_impl(port, ptr, rust_vec_len, data_len),
+        314 => wire__crate__api__im__send_im_message_impl(port, ptr, rust_vec_len, data_len),
+        316 => wire__crate__api__im__set_im_setting_impl(port, ptr, rust_vec_len, data_len),
+        317 => wire__crate__api__msg__set_msg_dnd_impl(port, ptr, rust_vec_len, data_len),
+        318 => wire__crate__api__msg__set_notice_impl(port, ptr, rust_vec_len, data_len),
+        319 => wire__crate__api__msg__set_push_ss_impl(port, ptr, rust_vec_len, data_len),
+        320 => wire__crate__api__fav__sort_fav_impl(port, ptr, rust_vec_len, data_len),
+        321 => wire__crate__api__fav__sort_fav_folder_impl(port, ptr, rust_vec_len, data_len),
+        322 => wire__crate__api__misc__sort_follow_tag_impl(port, ptr, rust_vec_len, data_len),
+        325 => wire__crate__api__user__space_reserve_impl(port, ptr, rust_vec_len, data_len),
+        326 => wire__crate__api__user__space_setting_mod_impl(port, ptr, rust_vec_len, data_len),
+        327 => wire__crate__api__relation__special_action_impl(port, ptr, rust_vec_len, data_len),
+        330 => wire__crate__api__dynamic__thumb_dynamic_impl(port, ptr, rust_vec_len, data_len),
+        331 => wire__crate__api__history__to_view_clear_impl(port, ptr, rust_vec_len, data_len),
+        332 => wire__crate__api__history__to_view_del_impl(port, ptr, rust_vec_len, data_len),
+        333 => wire__crate__api__history__to_view_later_impl(port, ptr, rust_vec_len, data_len),
+        335 => wire__crate__api__dynamic__top_dynamic_impl(port, ptr, rust_vec_len, data_len),
+        336 => wire__crate__api__dynamic__topic_pub_search_impl(port, ptr, rust_vec_len, data_len),
+        337 => wire__crate__api__dynamic__topic_rcmd_impl(port, ptr, rust_vec_len, data_len),
+        338 => wire__crate__api__dynamic__topic_top_impl(port, ptr, rust_vec_len, data_len),
+        339 => wire__crate__api__video_write__ugc_triple_impl(port, ptr, rust_vec_len, data_len),
+        340 => wire__crate__api__fav__unfav_all_impl(port, ptr, rust_vec_len, data_len),
+        341 => wire__crate__api__im__unpin_im_session_impl(port, ptr, rust_vec_len, data_len),
+        342 => {
             wire__crate__api__relation__update_follow_tag_impl(port, ptr, rust_vec_len, data_len)
         }
-        340 => wire__crate__api__dynamic__update_reserve_impl(port, ptr, rust_vec_len, data_len),
-        341 => wire__crate__api__msg__update_sys_cursor_impl(port, ptr, rust_vec_len, data_len),
-        342 => wire__crate__api__misc__update_wish_impl(port, ptr, rust_vec_len, data_len),
-        343 => wire__crate__api__upload__upload_bfs_await_impl(port, ptr, rust_vec_len, data_len),
-        346 => wire__crate__api__upload__upload_image_await_impl(port, ptr, rust_vec_len, data_len),
-        349 => wire__crate__api__user__vip_exp_add_impl(port, ptr, rust_vec_len, data_len),
-        350 => wire__crate__api__dynamic__vote_info_impl(port, ptr, rust_vec_len, data_len),
-        351 => wire__crate__api__wbi__wbi_mixin_key_impl(port, ptr, rust_vec_len, data_len),
-        352 => wire__crate__api__wbi__wbi_sign_impl(port, ptr, rust_vec_len, data_len),
+        343 => wire__crate__api__dynamic__update_reserve_impl(port, ptr, rust_vec_len, data_len),
+        344 => wire__crate__api__msg__update_sys_cursor_impl(port, ptr, rust_vec_len, data_len),
+        345 => wire__crate__api__misc__update_wish_impl(port, ptr, rust_vec_len, data_len),
+        346 => wire__crate__api__upload__upload_bfs_await_impl(port, ptr, rust_vec_len, data_len),
+        349 => wire__crate__api__upload__upload_image_await_impl(port, ptr, rust_vec_len, data_len),
+        352 => wire__crate__api__user__vip_exp_add_impl(port, ptr, rust_vec_len, data_len),
+        353 => wire__crate__api__dynamic__vote_info_impl(port, ptr, rust_vec_len, data_len),
+        354 => wire__crate__api__wbi__wbi_mixin_key_impl(port, ptr, rust_vec_len, data_len),
+        355 => wire__crate__api__wbi__wbi_sign_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -31794,57 +31973,59 @@ fn pde_ffi_dispatcher_sync_impl(
             rust_vec_len,
             data_len,
         ),
-        242 => wire__crate__api__user__parse_user_info_cache_impl(ptr, rust_vec_len, data_len),
-        246 => wire__crate__api__playback__pgc_clip_segments_impl(ptr, rust_vec_len, data_len),
-        248 => wire__crate__api__pgc_home__pgc_home_tab_info_impl(ptr, rust_vec_len, data_len),
-        256 => wire__crate__api__playback__pick_cdn_url_impl(ptr, rust_vec_len, data_len),
-        258 => wire__crate__api__history__playback_progress_ms_impl(ptr, rust_vec_len, data_len),
-        259 => wire__crate__api__player_port__player_port_abort_impl(ptr, rust_vec_len, data_len),
-        260 => wire__crate__api__player_port__player_port_begin_impl(ptr, rust_vec_len, data_len),
-        261 => wire__crate__api__player_port__player_port_close_impl(ptr, rust_vec_len, data_len),
-        262 => wire__crate__api__player_port__player_port_create_impl(ptr, rust_vec_len, data_len),
-        263 => {
+        241 => wire__crate__api__user__parse_user_info_cache_impl(ptr, rust_vec_len, data_len),
+        245 => wire__crate__api__playback__pgc_clip_segments_impl(ptr, rust_vec_len, data_len),
+        247 => wire__crate__api__pgc_home__pgc_home_tab_info_impl(ptr, rust_vec_len, data_len),
+        255 => wire__crate__api__playback__pick_cdn_url_impl(ptr, rust_vec_len, data_len),
+        257 => wire__crate__api__history__playback_progress_ms_impl(ptr, rust_vec_len, data_len),
+        258 => wire__crate__api__player_port__player_port_abort_impl(ptr, rust_vec_len, data_len),
+        259 => wire__crate__api__player_port__player_port_begin_impl(ptr, rust_vec_len, data_len),
+        260 => wire__crate__api__player_port__player_port_close_impl(ptr, rust_vec_len, data_len),
+        261 => wire__crate__api__player_port__player_port_create_impl(ptr, rust_vec_len, data_len),
+        262 => {
             wire__crate__api__player_port__player_port_is_current_impl(ptr, rust_vec_len, data_len)
         }
-        264 => wire__crate__api__player_port__player_port_observe_impl(ptr, rust_vec_len, data_len),
-        265 => wire__crate__api__player_port__player_port_prepare_impl(ptr, rust_vec_len, data_len),
-        266 => wire__crate__api__player_port__player_port_session_count_impl(
+        263 => wire__crate__api__player_port__player_port_observe_impl(ptr, rust_vec_len, data_len),
+        264 => wire__crate__api__player_port__player_port_prepare_impl(ptr, rust_vec_len, data_len),
+        265 => wire__crate__api__player_port__player_port_session_count_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        267 => wire__crate__api__player_port__player_port_should_retry_impl(
+        266 => wire__crate__api__player_port__player_port_should_retry_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        269 => wire__crate__api__rank_zone__rank_zones_impl(ptr, rust_vec_len, data_len),
-        270 => wire__crate__api__video_rcmd__rcmd_keep_last_count_impl(ptr, rust_vec_len, data_len),
-        283 => wire__crate__api__reply_grpc__reply_from_rest_json_impl(ptr, rust_vec_len, data_len),
-        309 => {
+        268 => wire__crate__api__rank_zone__rank_zones_impl(ptr, rust_vec_len, data_len),
+        269 => wire__crate__api__video_rcmd__rcmd_keep_last_count_impl(ptr, rust_vec_len, data_len),
+        282 => wire__crate__api__reply_grpc__reply_from_rest_json_impl(ptr, rust_vec_len, data_len),
+        303 => wire__crate__api__search__search_history_record_impl(ptr, rust_vec_len, data_len),
+        304 => wire__crate__api__search__search_history_remove_impl(ptr, rust_vec_len, data_len),
+        312 => {
             wire__crate__api__media_select__select_target_audio_impl(ptr, rust_vec_len, data_len)
         }
-        310 => {
+        313 => {
             wire__crate__api__media_select__select_target_video_impl(ptr, rust_vec_len, data_len)
         }
-        312 => wire__crate__api__user__serialize_user_info_impl(ptr, rust_vec_len, data_len),
-        320 => wire__crate__api__space__space_article_is_end_impl(ptr, rust_vec_len, data_len),
-        321 => wire__crate__api__space__space_audio_is_end_impl(ptr, rust_vec_len, data_len),
-        325 => wire__crate__api__playback_speed__step_playback_speed_rule_impl(
+        315 => wire__crate__api__user__serialize_user_info_impl(ptr, rust_vec_len, data_len),
+        323 => wire__crate__api__space__space_article_is_end_impl(ptr, rust_vec_len, data_len),
+        324 => wire__crate__api__space__space_audio_is_end_impl(ptr, rust_vec_len, data_len),
+        328 => wire__crate__api__playback_speed__step_playback_speed_rule_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        326 => wire__crate__api__playback__stream_play_urls_impl(ptr, rust_vec_len, data_len),
-        331 => wire__crate__api__playback_speed__toggle_normal_speed_rule_impl(
+        329 => wire__crate__api__playback__stream_play_urls_impl(ptr, rust_vec_len, data_len),
+        334 => wire__crate__api__playback_speed__toggle_normal_speed_rule_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        344 => wire__crate__api__upload__upload_bfs_begin_impl(ptr, rust_vec_len, data_len),
-        345 => wire__crate__api__upload__upload_cancel_impl(ptr, rust_vec_len, data_len),
-        347 => wire__crate__api__upload__upload_image_begin_impl(ptr, rust_vec_len, data_len),
-        348 => wire__crate__api__user__user_info_with_profile_impl(ptr, rust_vec_len, data_len),
+        347 => wire__crate__api__upload__upload_bfs_begin_impl(ptr, rust_vec_len, data_len),
+        348 => wire__crate__api__upload__upload_cancel_impl(ptr, rust_vec_len, data_len),
+        350 => wire__crate__api__upload__upload_image_begin_impl(ptr, rust_vec_len, data_len),
+        351 => wire__crate__api__user__user_info_with_profile_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -42390,6 +42571,50 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::search::SearchContext>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::search::SearchDefaultWordResult {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.data.into_into_dart().into_dart(),
+            self.error_kind.into_into_dart().into_dart(),
+            self.error_detail.into_into_dart().into_dart(),
+            self.error_code.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::search::SearchDefaultWordResult
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::search::SearchDefaultWordResult>
+    for crate::api::search::SearchDefaultWordResult
+{
+    fn into_into_dart(self) -> crate::api::search::SearchDefaultWordResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::search::SearchHistoryUpdate {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.history.into_into_dart().into_dart(),
+            self.changed.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::search::SearchHistoryUpdate
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::search::SearchHistoryUpdate>
+    for crate::api::search::SearchHistoryUpdate
+{
+    fn into_into_dart(self) -> crate::api::search::SearchHistoryUpdate {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::search::SearchLiveItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -42596,24 +42821,46 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::search::SearchStat>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::search_suggest::SearchSuggestParse {
+impl flutter_rust_bridge::IntoDart for crate::api::search::SearchSuggestItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.json.into_into_dart().into_dart(),
-            self.error_kind.into_into_dart().into_dart(),
-            self.error_detail.into_into_dart().into_dart(),
+            self.term.into_into_dart().into_dart(),
+            self.spans.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::search_suggest::SearchSuggestParse
+    for crate::api::search::SearchSuggestItem
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::search_suggest::SearchSuggestParse>
-    for crate::api::search_suggest::SearchSuggestParse
+impl flutter_rust_bridge::IntoIntoDart<crate::api::search::SearchSuggestItem>
+    for crate::api::search::SearchSuggestItem
 {
-    fn into_into_dart(self) -> crate::api::search_suggest::SearchSuggestParse {
+    fn into_into_dart(self) -> crate::api::search::SearchSuggestItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::search::SearchSuggestResult {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.data.into_into_dart().into_dart(),
+            self.error_kind.into_into_dart().into_dart(),
+            self.error_detail.into_into_dart().into_dart(),
+            self.error_code.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::search::SearchSuggestResult
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::search::SearchSuggestResult>
+    for crate::api::search::SearchSuggestResult
+{
+    fn into_into_dart(self) -> crate::api::search::SearchSuggestResult {
         self
     }
 }
@@ -49668,6 +49915,16 @@ impl SseEncode for Vec<crate::api::search::SearchPgcItem> {
     }
 }
 
+impl SseEncode for Vec<crate::api::search::SearchSuggestItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::search::SearchSuggestItem>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::search::SearchTrendingItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -53745,6 +54002,16 @@ impl SseEncode for Option<Vec<crate::api::search::SearchPgcItem>> {
     }
 }
 
+impl SseEncode for Option<Vec<crate::api::search::SearchSuggestItem>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<crate::api::search::SearchSuggestItem>>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<Vec<crate::api::search::SearchTrendingItem>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -55718,6 +55985,24 @@ impl SseEncode for crate::api::search::SearchContext {
     }
 }
 
+impl SseEncode for crate::api::search::SearchDefaultWordResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.data, serializer);
+        <Option<String>>::sse_encode(self.error_kind, serializer);
+        <Option<String>>::sse_encode(self.error_detail, serializer);
+        <Option<i64>>::sse_encode(self.error_code, serializer);
+    }
+}
+
+impl SseEncode for crate::api::search::SearchHistoryUpdate {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.history, serializer);
+        <bool>::sse_encode(self.changed, serializer);
+    }
+}
+
 impl SseEncode for crate::api::search::SearchLiveItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -55833,12 +56118,21 @@ impl SseEncode for crate::api::search::SearchStat {
     }
 }
 
-impl SseEncode for crate::api::search_suggest::SearchSuggestParse {
+impl SseEncode for crate::api::search::SearchSuggestItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Option<String>>::sse_encode(self.json, serializer);
+        <Option<String>>::sse_encode(self.term, serializer);
+        <Vec<crate::api::search::TitleSpan>>::sse_encode(self.spans, serializer);
+    }
+}
+
+impl SseEncode for crate::api::search::SearchSuggestResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<Vec<crate::api::search::SearchSuggestItem>>>::sse_encode(self.data, serializer);
         <Option<String>>::sse_encode(self.error_kind, serializer);
         <Option<String>>::sse_encode(self.error_detail, serializer);
+        <Option<i64>>::sse_encode(self.error_code, serializer);
     }
 }
 

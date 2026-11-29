@@ -402,17 +402,16 @@ pub async fn fetch_pgc_index_condition(
     }
 }
 
-/// 取放送时间表。`types`：1 番剧 / 3 电影 / 4 国创。
-pub async fn fetch_pgc_timeline(
-    context: PgcContext,
-    types: i64,
-    before: i64,
-    after: i64,
-) -> PgcTimelineResult {
+/// 取首页「番剧」标签的追番时间表：番剧、国创两条已在 Rust 合成一条
+/// （`bili_api::pgc::fetch_home_timeline`，issue #343）。
+///
+/// 原先导出的是单条的 `fetch_pgc_timeline`，由 Dart 调两次再自己合并；
+/// 合并规则下沉后唯一的调用点改调这里，单条的导出随之删除。
+pub async fn fetch_pgc_home_timeline(context: PgcContext) -> PgcTimelineResult {
     let (ctx, transport, _, _) = context.split();
 
     let joined = init::runtime()
-        .spawn(async move { pgc::fetch_timeline(&transport, &ctx, types, before, after).await })
+        .spawn(async move { pgc::fetch_home_timeline(&transport, &ctx).await })
         .await;
 
     match flatten(joined) {

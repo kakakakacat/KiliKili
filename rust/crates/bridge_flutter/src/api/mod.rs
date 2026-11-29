@@ -17,6 +17,7 @@ pub mod media_select;
 pub mod misc;
 pub mod msg;
 pub mod pgc;
+pub mod pgc_home;
 pub mod play_url;
 pub mod play_url_fetch;
 pub mod playback;

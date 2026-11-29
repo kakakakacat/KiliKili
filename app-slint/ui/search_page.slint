@@ -8,7 +8,7 @@
 // - 删单条历史：Flutter 是长按。桌面没有长按，这里在胶囊上放一个 ×，鼠标
 //   悬停时出现；触屏上一直显示。
 // - 「完整榜单」页、UID 搜用户按钮、历史导入导出不在 #362。
-// - 搜索结果页是 #364，本单先放一个占位页。
+// - 搜索结果页在 #364 接入。
 // - 网址 / av / bv 号直接跳转要视频页（模块 3），现在一律按关键词搜。
 
 import { ScrollView, Spinner } from "std-widgets.slint";
@@ -567,27 +567,6 @@ export component SearchPage inherits Rectangle {
                     }
                 }
             }
-        }
-    }
-}
-
-// 搜索结果页的占位（结果页是 #364）。
-export component SearchResultPlaceholder inherits Rectangle {
-    callback back();
-    background: Theme.surface;
-    VerticalLayout {
-        SubPageBar {
-            title: SearchFeed.result-keyword;
-            back => {
-                root.back();
-            }
-        }
-
-        Text {
-            text: "搜索结果页尚未迁移到 Slint（#364）";
-            color: Theme.outline;
-            horizontal-alignment: center;
-            vertical-alignment: center;
         }
     }
 }

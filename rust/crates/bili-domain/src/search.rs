@@ -284,8 +284,8 @@ pub struct SearchArticleItem {
 
 /// 综合搜索里的活动卡片。
 ///
-/// 基线只保留 `url` 以直播域名开头的那些，其余丢弃——那是**界面决策**
-/// （App 只能打开直播活动页），因此过滤留在 Dart，本层原样带回。
+/// 解析层原样带回；综合页的筛选与顺序由 `SearchAllResult::ordered_entries`
+/// 统一决定，换宿主时也不用重写这条规则。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SearchActivityItem {
     pub id: Option<i64>,
@@ -313,6 +313,74 @@ pub struct SearchAllResult {
     /// 迁了，于是按 ADR-011 决策六在这里展开成实体，Dart 侧那层绕路
     /// （`lib/models/search/search_esports.dart`）随之删除。
     pub esports: Vec<crate::match_info::MatchContest>,
+}
+
+/// 综合结果的展示顺序。Flutter 的 `SearchAllPanel.buildList` 先赛事、活动、
+/// 用户与代表作、番剧，最后视频；换宿主时这条顺序不能再写一遍。
+#[derive(Debug)]
+pub enum SearchAllEntry<'a> {
+    Esport(&'a crate::match_info::MatchContest),
+    Activity(&'a SearchActivityItem),
+    User(&'a SearchUserCard),
+    Work(&'a SearchVideoItem),
+    Media(&'a SearchPgcItem),
+    Video(&'a SearchVideoItem),
+}
+
+impl SearchAllResult {
+    #[must_use]
+    pub fn ordered_entries(&self) -> Vec<SearchAllEntry<'_>> {
+        let mut entries = Vec::new();
+        entries.extend(self.esports.iter().map(SearchAllEntry::Esport));
+        entries.extend(
+            self.activities
+                .iter()
+                .filter(|a| {
+                    a.url
+                        .as_deref()
+                        .is_some_and(|url| url.starts_with("https://live.bilibili.com"))
+                })
+                .map(SearchAllEntry::Activity),
+        );
+        for user in &self.users {
+            entries.push(SearchAllEntry::User(user));
+            entries.extend(user.res.iter().map(SearchAllEntry::Work));
+        }
+        entries.extend(self.medias.iter().map(SearchAllEntry::Media));
+        entries.extend(self.videos.iter().map(SearchAllEntry::Video));
+        entries
+    }
+}
+
+#[cfg(test)]
+mod all_result_tests {
+    use super::*;
+
+    #[test]
+    fn activity_filter_and_esport_order_are_shared() {
+        let activity = |url: &str| SearchActivityItem {
+            id: None,
+            title: None,
+            desc: None,
+            cover: None,
+            url: Some(url.to_owned()),
+            state: None,
+            status: None,
+            author: None,
+        };
+        let result = SearchAllResult {
+            esports: vec![crate::match_info::MatchContest::default()],
+            activities: vec![
+                activity("https://www.bilibili.com/x"),
+                activity("https://live.bilibili.com/y"),
+            ],
+            ..SearchAllResult::default()
+        };
+        let entries = result.ordered_entries();
+        assert_eq!(entries.len(), 2);
+        assert!(matches!(entries[0], SearchAllEntry::Esport(_)));
+        assert!(matches!(entries[1], SearchAllEntry::Activity(_)));
+    }
 }
 
 // ------------------------------------------------------------ 热搜 / 默认词

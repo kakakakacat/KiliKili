@@ -12,9 +12,47 @@
 //!
 //! ## 刻意没搬的
 //!
-//! 搜索类型本身（`SearchType`：综合 / 番剧 / 影视 / 直播间 / 用户 / 专栏 /
-//! 视频）不在本模块：它的 `name` 同时是 Dart 端 GetX tag、`referer` 路径与
-//! 结果页标签下标，牵动整个搜索结果页，随 Slint 结果页（#364）再定。
+//! Dart 端的 `SearchType` 仍供 Flutter 的 GetX tag 和 referer 使用；#364
+//! 将 Slint 七个标签的顺序与协议名定在本模块的 `SEARCH_TABS`。Flutter 原页
+//! 只有六个标签（视频通过综合筛选进入），Slint 按 #364 明确要求单列视频。
+
+/// 搜索结果页标签。下标、文案与服务端的 search_type 在这里成组维护。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchTab {
+    pub label: &'static str,
+    pub search_type: &'static str,
+}
+
+pub const SEARCH_TABS: [SearchTab; 7] = [
+    SearchTab {
+        label: "综合",
+        search_type: "all",
+    },
+    SearchTab {
+        label: "视频",
+        search_type: "video",
+    },
+    SearchTab {
+        label: "番剧",
+        search_type: "media_bangumi",
+    },
+    SearchTab {
+        label: "直播",
+        search_type: "live_room",
+    },
+    SearchTab {
+        label: "用户",
+        search_type: "bili_user",
+    },
+    SearchTab {
+        label: "专栏",
+        search_type: "article",
+    },
+    SearchTab {
+        label: "影视",
+        search_type: "media_ft",
+    },
+];
 
 /// 一个只带 `order` 参数的排序项（视频与专栏的排序）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

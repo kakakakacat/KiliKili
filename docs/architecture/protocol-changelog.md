@@ -33,6 +33,7 @@ fixture（它们带有同一个版本号，对不上时 golden 测试会失败�
 | 图片上传的 multipart 请求面（两条接口的文件字段名不同：`file` / `file_up`；`category`/`biz` 可省时整条不发；csrf 进表单字段） | 2026-11-23，ADR-015 / issue #193 | 无独立生成器，核对方向相反，见下 | `bili-api/src/upload.rs` 的六条单测 |
 | 专栏计数的 WBI 参数集（`mobi_app=pc`、`from=web`、`gaia_source=main_web` 三个固定参数一并进签名） | 2026-11-23，S5 续单第一批 / issue #150 | 无独立生成器，核对方向相反，见下 | `bili-api/src/dynamic.rs` 的 `article_info_request_signs_the_three_fixed_params` |
 | 登录请求面：设备号（16 随机字节 + 7 字节 BCD 本地时间 + 8 随机字节 + 和校验）、`login_session_id`（md5(buvid+毫秒)）、密码与 `dt` 的 RSA PKCS#1 v1.5 加密及 `dt` 多出的一层百分号编码 | 2026-11-16，S14 / issue #65 | 无独立生成器，核对方向相反，见下 | `bili-protocol/src/login_ids.rs`、`login_crypto.rs` 的单测，`bili-api/tests/login_golden.rs`，`test/services/rust/login_parity_test.dart` |
+| Slint 搜索结果请求头（搜索域名 origin / referer、浏览器 UA，覆盖默认匿名头） | 2026-11-29，issue #364 | 对照 Flutter `RustSearch._searchHeaders`；搜索词用脱敏样例 | `bili-api/src/search.rs::result_headers_replace_default_identity` |
 
 APP 签名与 WBI 是两套，差异（盐、时间字段、签名字段、值的编码口径）列在
 `bili-protocol/src/app_sign.rs` 的模块文档里。两者在当前参数集上碰巧同

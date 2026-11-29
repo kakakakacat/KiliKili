@@ -1,0 +1,294 @@
+// 搜索结果页（#364）：七类结果、Rust 筛选表、分页。点结果进入详情留给模块 3。
+import { ListView, ScrollView, Spinner, LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { SubPageBar } from "popular_page.slint";
+import { SearchFeed } from "search_page.slint";
+
+export struct ResultItem {
+    title: string,
+    subtitle: string,
+    detail: string,
+    cover: image,
+    cover-url: string,
+    kind: string,
+}
+
+export struct FilterOption {
+    label: string,
+    selected: bool,
+}
+
+export global SearchResults {
+    in property <[string]> tabs;
+    in property <int> current;
+    in property <[ResultItem]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <string> count-label;
+    in property <[FilterOption]> orders;
+    in property <[FilterOption]> durations;
+    in property <[FilterOption]> zones;
+    in property <[FilterOption]> pub-times;
+    in property <[FilterOption]> user-types;
+    in property <string> custom-begin;
+    in property <string> custom-end;
+    in property <string> date-error;
+    in property <bool> show-filters;
+    in property <int> scroll-token;
+    callback open(string);
+    callback select(int);
+    callback choose(int, int);
+    callback custom-dates(string, string);
+    callback refresh();
+    callback more();
+    callback retry();
+}
+
+component Choice inherits Rectangle {
+    in property <FilterOption> option;
+    callback picked();
+    height: 34px;
+    width: label.preferred-width + 22px;
+    border-radius: 17px;
+    background: option.selected ? Theme.primary-container : Theme.surface-container-low;
+    label := Text {
+        text: option.label;
+        color: option.selected ? Theme.primary : Theme.on-surface-variant;
+        font-size: 13px;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+component FilterLine inherits Rectangle {
+    in property <string> title;
+    in property <[FilterOption]> options;
+    callback picked(int);
+    height: 46px;
+    HorizontalLayout {
+        padding-left: 12px;
+        spacing: 8px;
+        Text {
+            text: root.title;
+            color: Theme.outline;
+            width: 60px;
+            vertical-alignment: center;
+        }
+        ScrollView {
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for option[i] in root.options: Choice {
+                    y: 6px;
+                    option: option;
+                    picked => { root.picked(i); }
+                }
+            }
+        }
+    }
+}
+
+component ResultCard inherits Rectangle {
+    in property <ResultItem> item;
+    height: 112px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    border-radius: 10px;
+    touch := TouchArea { }
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        Rectangle {
+            width: 146px;
+            border-radius: 6px;
+            background: Theme.surface-container-highest;
+            Image {
+                source: root.item.cover;
+                image-fit: cover;
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+        VerticalLayout {
+            spacing: 5px;
+            Text {
+                text: root.item.kind + "  " + root.item.title;
+                color: Theme.on-surface;
+                font-size: 15px;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.item.subtitle;
+                color: Theme.on-surface-variant;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.detail;
+                color: Theme.outline;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component SearchResultPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    property <int> token: SearchResults.scroll-token;
+    function maybe-more() {
+        if SearchResults.phase == FeedPhase.ready && SearchResults.footer == FooterPhase.idle
+           && SearchResults.items.length > 0
+           && -list.content-y + list.visible-height + 180px >= list.content-height {
+            SearchResults.more();
+        }
+    }
+    changed token => { list.content-y = 0; }
+    VerticalLayout {
+        SubPageBar {
+            title: SearchFeed.result-keyword;
+            back => { root.back(); }
+        }
+        ScrollView {
+            height: 48px;
+            HorizontalLayout {
+                padding-left: 12px;
+                spacing: 6px;
+                alignment: start;
+                for tab[i] in SearchResults.tabs: Choice {
+                    y: 7px;
+                    option: { label: tab, selected: i == SearchResults.current };
+                    picked => { SearchResults.select(i); }
+                }
+            }
+        }
+        if SearchResults.orders.length > 0: FilterLine {
+            title: "排序";
+            options: SearchResults.orders;
+            picked(i) => { SearchResults.choose(0, i); }
+        }
+        if SearchResults.show-filters: ScrollView {
+            height: min(190px, self.preferred-height);
+            VerticalLayout {
+                if SearchResults.durations.length > 0: FilterLine {
+                    title: "时长";
+                    options: SearchResults.durations;
+                    picked(i) => { SearchResults.choose(1, i); }
+                }
+                if SearchResults.zones.length > 0: FilterLine {
+                    title: "分区";
+                    options: SearchResults.zones;
+                    picked(i) => { SearchResults.choose(2, i); }
+                }
+                if SearchResults.pub-times.length > 0: FilterLine {
+                    title: "发布时间";
+                    options: SearchResults.pub-times;
+                    picked(i) => { SearchResults.choose(3, i); }
+                }
+                if SearchResults.pub-times.length > 0: HorizontalLayout {
+                    height: 44px;
+                    padding-left: 16px;
+                    spacing: 8px;
+                    Text { text: "自定义"; color: Theme.outline; vertical-alignment: center; }
+                    begin-date := LineEdit {
+                        text: SearchResults.custom-begin;
+                        placeholder-text: "YYYY-MM-DD";
+                        width: 110px;
+                    }
+                    Text { text: "至"; color: Theme.outline; vertical-alignment: center; }
+                    end-date := LineEdit {
+                        text: SearchResults.custom-end;
+                        placeholder-text: "YYYY-MM-DD";
+                        width: 110px;
+                    }
+                    Choice {
+                        option: { label: "应用", selected: false };
+                        picked => { SearchResults.custom-dates(begin-date.text, end-date.text); }
+                    }
+                }
+                if SearchResults.date-error != "": Text {
+                    text: SearchResults.date-error;
+                    color: Theme.error;
+                    font-size: 12px;
+                }
+                if SearchResults.user-types.length > 0: FilterLine {
+                    title: "用户分类";
+                    options: SearchResults.user-types;
+                    picked(i) => { SearchResults.choose(4, i); }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 38px;
+            padding-left: 16px;
+            padding-right: 16px;
+            Text {
+                text: SearchResults.count-label;
+                color: Theme.outline;
+                vertical-alignment: center;
+            }
+            Rectangle { }
+            Text {
+                text: SearchResults.show-filters ? "收起筛选" : "筛选";
+                color: Theme.primary;
+                vertical-alignment: center;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { SearchResults.show-filters = !SearchResults.show-filters; }
+                }
+            }
+        }
+        if SearchResults.phase == FeedPhase.loading: Rectangle {
+            Spinner { width: 28px; height: 28px; indeterminate: true; }
+        }
+        if SearchResults.phase == FeedPhase.error || (SearchResults.phase == FeedPhase.ready && SearchResults.items.length == 0): Rectangle {
+            VerticalLayout {
+                alignment: center;
+                spacing: 10px;
+                Text {
+                    text: SearchResults.phase == FeedPhase.error ? SearchResults.error : "没有搜索结果";
+                    color: Theme.outline;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "点击重试";
+                    color: Theme.primary;
+                    horizontal-alignment: center;
+                    TouchArea { clicked => { SearchResults.retry(); } }
+                }
+            }
+        }
+        list := ListView {
+            visible: SearchResults.phase == FeedPhase.ready && SearchResults.items.length > 0;
+            for i in SearchResults.items.length + 1: Rectangle {
+                height: i < SearchResults.items.length ? 112px : 54px;
+                if i < SearchResults.items.length: ResultCard {
+                    item: SearchResults.items[i];
+                    width: parent.width;
+                }
+                if i == SearchResults.items.length: Rectangle {
+                    Text {
+                        text: SearchResults.footer == FooterPhase.loading ? "加载中…"
+                            : SearchResults.footer == FooterPhase.error ? "加载失败：" + SearchResults.footer-error + "，点击重试"
+                            : SearchResults.footer == FooterPhase.end ? "没有更多了" : "";
+                        color: SearchResults.footer == FooterPhase.error ? Theme.error : Theme.outline;
+                        horizontal-alignment: center;
+                    }
+                    TouchArea {
+                        enabled: SearchResults.footer == FooterPhase.error;
+                        clicked => { SearchResults.retry(); }
+                    }
+                }
+            }
+            changed content-y => { root.maybe-more(); }
+            changed content-height => { root.maybe-more(); }
+            changed visible-height => { root.maybe-more(); }
+        }
+    }
+}

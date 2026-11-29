@@ -72,6 +72,29 @@ pub mod path {
     pub const SEARCH_DEFAULT: &str = "/x/web-interface/wbi/search/default";
 }
 
+/// 搜索结果页的浏览器请求头。Flutter 的搜索路径显式覆盖了 `origin`、
+/// `referer` 与 UA；Slint 也必须用同一组，风控会看这些值。
+#[must_use]
+pub fn result_context(mut ctx: RequestContext, search_type: &str, keyword: &str) -> RequestContext {
+    ctx.headers
+        .retain(|(k, _)| !matches!(k.as_str(), "user-agent" | "origin" | "referer"));
+    ctx.headers.push((
+        "user-agent".to_owned(),
+        crate::defaults::PC_USER_AGENT.to_owned(),
+    ));
+    ctx.headers.push((
+        "origin".to_owned(),
+        "https://search.bilibili.com".to_owned(),
+    ));
+    let encoded =
+        percent_encoding::utf8_percent_encode(keyword, percent_encoding::NON_ALPHANUMERIC);
+    ctx.headers.push((
+        "referer".to_owned(),
+        format!("https://search.bilibili.com/{search_type}?keyword={encoded}"),
+    ));
+    ctx
+}
+
 /// 联想词与默认词共用的 `web_location`（基线两处都写 `333.1365`）。
 const SUGGEST_WEB_LOCATION: &str = "333.1365";
 
@@ -1210,6 +1233,24 @@ mod tests {
         };
         let req = build_search_request(&params, "mixin", 1_700_000_000);
         assert!(!req.query.iter().any(|(k, _)| k == "order"));
+    }
+
+    #[test]
+    fn result_headers_replace_default_identity() {
+        let ctx = result_context(crate::defaults::anonymous_context(), "video", "测试词");
+        let header = |key: &str| {
+            ctx.headers
+                .iter()
+                .filter(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(header("origin"), ["https://search.bilibili.com"]);
+        assert_eq!(header("user-agent"), [crate::defaults::PC_USER_AGENT]);
+        assert_eq!(
+            header("referer"),
+            ["https://search.bilibili.com/video?keyword=%E6%B5%8B%E8%AF%95%E8%AF%8D"]
+        );
     }
 
     #[test]

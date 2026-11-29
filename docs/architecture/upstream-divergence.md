@@ -501,8 +501,13 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 | 修改的上游既有文件 | **855** |
 | &nbsp;&nbsp;其中：仅因包名重命名而改动 | **320** |
 | &nbsp;&nbsp;其中：有实质改动 | **535** |
-| 新增文件 | **1188** |
+| 新增文件 | **1190** |
 | 删除文件 | **394** |
+
+2026-11-29（#364 分支，基于 #363）新增 Slint 搜索结果页的 UI 与宿主文件各 1 个；
+未碰上游既有文件，按 §6 的增量为 **855 / 320 / 535 / 1190 / 394**。综合结果中
+赛事 / 活动 / 用户 / 代表作 / 番剧 / 视频的顺序和直播活动 URL 筛选也在
+`bili_domain::search::SearchAllResult::ordered_entries`，不由 Slint 再定一次。
 
 2026-11-29（#363 分支，基于 main `549eeff98`）按 §6 重算：**855 / 320 / 535 / 1188 / 394**。
 同一方法在 `549eeff98` 与本分支上对比：`lib/pages/search_panel/video/controller.dart` 从
@@ -1053,7 +1058,9 @@ Slint 宿主的番剧 / 影视标签与 Flutter 共用。
 `SearchVideoController` 里发布时间区间的日期换算（预设档位、自定义日期、选择器初值与最早日期）
 一并下沉。`lib/pages/search_panel/` 下的 `controller.dart`、`all/controller.dart`、
 `{video,user,article}/{controller,view}.dart` 改读 `RustSearchFilter`。
-`lib/models/common/search/search_type.dart`（`SearchType`）**刻意没动**，随 #364 再定。
+`lib/models/common/search/search_type.dart`（`SearchType`）**刻意没动**：#364 将
+Slint 的七标签表放进 `bili_domain::search_filter::SEARCH_TABS`，Flutter 的六标签
+`SearchType` 仍供现有页面的 GetX tag 与 referer 使用。
 
 **同步上游时不要把这三份枚举带回来**：上游若增删筛选项或改参数值，改
 `bili_domain::search_filter` 的表（及单测里的对照），界面措辞以外的东西不回 Dart。

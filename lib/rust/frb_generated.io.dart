@@ -20,6 +20,7 @@ import 'package:kilikili/rust/api/media_select.dart';
 import 'package:kilikili/rust/api/misc.dart';
 import 'package:kilikili/rust/api/msg.dart';
 import 'package:kilikili/rust/api/pgc.dart';
+import 'package:kilikili/rust/api/pgc_home.dart';
 import 'package:kilikili/rust/api/play_url.dart';
 import 'package:kilikili/rust/api/play_url_fetch.dart';
 import 'package:kilikili/rust/api/playback.dart';
@@ -3197,6 +3198,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PgcEpisode dco_decode_pgc_episode(dynamic raw);
+
+  @protected
+  PgcHomeTab dco_decode_pgc_home_tab(dynamic raw);
+
+  @protected
+  PgcHomeTabInfo dco_decode_pgc_home_tab_info(dynamic raw);
 
   @protected
   PgcIndexCondition dco_decode_pgc_index_condition(dynamic raw);
@@ -8310,6 +8317,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PgcEpisode sse_decode_pgc_episode(SseDeserializer deserializer);
+
+  @protected
+  PgcHomeTab sse_decode_pgc_home_tab(SseDeserializer deserializer);
+
+  @protected
+  PgcHomeTabInfo sse_decode_pgc_home_tab_info(SseDeserializer deserializer);
 
   @protected
   PgcIndexCondition sse_decode_pgc_index_condition(
@@ -14864,6 +14877,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_pgc_episode(PgcEpisode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pgc_home_tab(PgcHomeTab self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pgc_home_tab_info(
+    PgcHomeTabInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_pgc_index_condition(

@@ -9,7 +9,8 @@
 //!   `take_snapshot` 自己出一张 PNG 然后退出。截屏在多屏、全屏游戏、DPI
 //!   缩放下都不可靠，让程序自己出图最稳。
 //! - `KK_SCROLL=n`：出图前把当前标签的列表滚下去 n 屏，用来验到底加载。
-//! - `KK_TAB=n`：启动时打开第 n 个标签（0 起，默认 1「推荐」）。
+//! - `KK_TAB=n`：启动时打开第 n 个标签（0 起，默认 1「推荐」；4 番剧、
+//!   5 影视）。
 //! - `KK_ZONE=n`：分区页启动时选中第 n 个分区（0 起，默认 0「全站」），
 //!   配合 `KK_TAB=3` 验 PGC 分区。
 
@@ -18,6 +19,7 @@
 mod covers;
 mod feeds;
 mod pager;
+mod pgc;
 mod session;
 
 use std::time::Duration;
@@ -57,7 +59,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.global::<RankFeed>().set_current(zone);
     }
     let session = std::sync::Arc::new(session::Session::default());
-    feeds::install(&app, rt.handle().clone(), covers, session);
+    feeds::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    pgc::install(&app, rt.handle().clone(), covers, session);
 
     schedule_snapshot(&app);
     app.run()?;

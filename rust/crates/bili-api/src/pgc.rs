@@ -272,6 +272,41 @@ pub async fn fetch_timeline<T: HttpTransport>(
     parse_timeline(&body)
 }
 
+/// 取首页「番剧」标签的追番时间表：番剧与国创两条并发取，按
+/// `bili_domain::pgc_home::combine_timelines` 合成一条（issue #343）。
+///
+/// 查哪两类、前后几天都在 `bili_domain::pgc_home`，调用方不传。
+///
+/// # Errors
+/// 两条都失败时返回番剧那条的错误；只失败一条时用另一条的数据。
+pub async fn fetch_home_timeline<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+) -> Result<Vec<TimelineDay>, DomainError> {
+    use bili_domain::pgc_home::{
+        TIMELINE_DAYS_AFTER, TIMELINE_DAYS_BEFORE, TIMELINE_TYPES, combine_timelines,
+    };
+    let [left, right] = TIMELINE_TYPES;
+    let (l, r) = futures_util::future::join(
+        fetch_timeline(
+            transport,
+            ctx,
+            left,
+            TIMELINE_DAYS_BEFORE,
+            TIMELINE_DAYS_AFTER,
+        ),
+        fetch_timeline(
+            transport,
+            ctx,
+            right,
+            TIMELINE_DAYS_BEFORE,
+            TIMELINE_DAYS_AFTER,
+        ),
+    )
+    .await;
+    combine_timelines(l, r)
+}
+
 /// 取一页评论。`long` 为真取长评，否则取短评。
 ///
 /// # Errors

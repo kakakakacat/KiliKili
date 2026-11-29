@@ -47,18 +47,13 @@ Future<PgcIndexConditionResult> fetchPgcIndexCondition({
   indexType: indexType,
 );
 
-/// 取放送时间表。`types`：1 番剧 / 3 电影 / 4 国创。
-Future<PgcTimelineResult> fetchPgcTimeline({
-  required PgcContext context,
-  required PlatformInt64 types,
-  required PlatformInt64 before,
-  required PlatformInt64 after,
-}) => RustLib.instance.api.crateApiPgcFetchPgcTimeline(
-  context: context,
-  types: types,
-  before: before,
-  after: after,
-);
+/// 取首页「番剧」标签的追番时间表：番剧、国创两条已在 Rust 合成一条
+/// （`bili_api::pgc::fetch_home_timeline`，issue #343）。
+///
+/// 原先导出的是单条的 `fetch_pgc_timeline`，由 Dart 调两次再自己合并；
+/// 合并规则下沉后唯一的调用点改调这里，单条的导出随之删除。
+Future<PgcTimelineResult> fetchPgcHomeTimeline({required PgcContext context}) =>
+    RustLib.instance.api.crateApiPgcFetchPgcHomeTimeline(context: context);
 
 /// 取一页评论。`long` 为真取长评，否则取短评。
 Future<PgcReviewResult> fetchPgcReviews({

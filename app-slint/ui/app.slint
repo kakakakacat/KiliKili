@@ -1,14 +1,16 @@
 // KiliKili 的 Slint 宿主入口：目前只有首页（RFC §7.2 模块 1，issue #334）。
 //
 // 首页六个标签照 Flutter 的 `HomeTabType` 的顺序：直播 / 推荐 / 热门 / 分区 /
-// 番剧 / 影视。已做推荐（#336）、热门（#335）、分区（#340），其余是占位。
+// 番剧 / 影视。已做推荐（#336）、热门（#335）、分区（#340）、番剧与影视
+// （#343），直播是占位。
 
 import { Theme } from "theme.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
+import { PgcPage, PgcFeed, PgcTabView, PgcCard, TimelineDayView } from "pgc_page.slint";
 
-export { CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView }
+export { CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
@@ -120,7 +122,11 @@ export component AppWindow inherits Window {
     // 只给调试出图用（main.rs 的 KK_SCROLL）。
     callback debug-scroll(int);
     debug-scroll(n) => {
-        if current-tab == 1 {
+        if current-tab == 4 {
+            bangumi-page.scroll-pages(n);
+        } else if current-tab == 5 {
+            cinema-page.scroll-pages(n);
+        } else if current-tab == 1 {
             rcmd-grid.scroll-pages(n);
         } else {
             hot-grid.scroll-pages(n);
@@ -134,6 +140,8 @@ export component AppWindow inherits Window {
             HotFeed.refresh();
         } else if current-tab == 3 {
             rank-page.refresh-current();
+        } else if current-tab == 4 || current-tab == 5 {
+            PgcFeed.refresh(current-tab - 4);
         }
     }
 
@@ -144,6 +152,9 @@ export component AppWindow inherits Window {
     changed current-tab => {
         if current-tab == 3 {
             RankFeed.select(RankFeed.current);
+        } else if current-tab == 4 || current-tab == 5 {
+            // 番剧 / 影视同理：第一次露面才请求，Rust 侧对已露面的什么也不做。
+            PgcFeed.select(current-tab - 4);
         }
     }
 
@@ -238,8 +249,22 @@ export component AppWindow inherits Window {
                     visible: current-tab == 3;
                 }
 
+                // 两页一直建着（没露面时是空的，请求由 Rust 在第一次露面时
+                // 才发），这样才能起名字、从这里调它们的函数。
+                bangumi-page := PgcPage {
+                    visible: current-tab == 4;
+                    tab: PgcFeed.tabs[0];
+                    index: 0;
+                }
+
+                cinema-page := PgcPage {
+                    visible: current-tab == 5;
+                    tab: PgcFeed.tabs[1];
+                    index: 1;
+                }
+
                 for label[i] in tabs: Placeholder {
-                    visible: i != 1 && i != 2 && i != 3 && i == current-tab;
+                    visible: i == 0 && i == current-tab;
                     label: label;
                 }
             }

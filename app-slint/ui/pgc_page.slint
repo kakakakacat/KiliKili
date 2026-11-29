@@ -1,0 +1,436 @@
+// 首页「番剧」「影视」标签（#343），对应 Flutter 的 `PgcPage`：两个标签共用
+// 这一个页面，只靠 Rust 给的 `has-timeline` 区分（表在
+// bili_domain::pgc_home）。
+//
+// 自上而下：追番时间表（只有番剧有）、「推荐」标题、竖版封面网格。整页是
+// 一个滚动区，与 Flutter 的 CustomScrollView 一致。
+//
+// 与 Flutter 版刻意不同的几处：
+//
+// - 「最近追番 / 追剧」要登录，#334 先做未登录，这里没有。
+// - 「查看更多」、点卡片进详情、长按菜单不在 #334 的范围。
+// - 封面底部的信息条用固定的深色渐变，不按封面取主色（同 cover_card.slint
+//   的角标，取色随遮罩一起做）。
+// - 时间表成功但一天都没有时整块收起；Flutter 那边外层是固定高度的
+//   SizedBox，会留下一块空白。
+
+import { ScrollView, Button, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+
+// 一张竖版卡片。推荐网格（PgcCardVPgcIndex）与时间表（PgcCardVTimeline）
+// 共用：两者都是「封面 + 右上角标 + 左上灰角标 + 底部一行信息 + 一行标题」，
+// 只是各字段取自不同的接口字段（见 src/pgc.rs）。
+export struct PgcCard {
+    title: string,
+    // 右上角主色角标：推荐是 `badge`，时间表是「已追番」。
+    badge: string,
+    // 左上角灰色角标：推荐是排名 `order`，时间表是更新时间 `pub_time`。
+    corner: string,
+    // 封面底部信息条：推荐是 `index_show`，时间表是 `pub_index`。
+    meta: string,
+    cover: image,
+    cover-url: string,
+}
+
+export struct TimelineDayView {
+    // 「11-29 今天」这样的胶囊文字，Rust 拼好。
+    label: string,
+    episodes: [PgcCard],
+}
+
+export struct PgcTabView {
+    // 第一次露面过没有。Rust 据此只在第一次露面时发请求。
+    visited: bool,
+    has-timeline: bool,
+    phase: FeedPhase,
+    error: string,
+    footer: FooterPhase,
+    footer-error: string,
+    items: [PgcCard],
+    timeline-phase: FeedPhase,
+    timeline-error: string,
+    days: [TimelineDayView],
+    // 时间表被整体替换一次就加一，界面据此把选中的日期复位到今天。
+    timeline-token: int,
+    // 默认选中的那天（今天），没有今天时为 0。
+    today: int,
+}
+
+// 由 Rust（src/pgc.rs）写入。下标 0 = 番剧，1 = 影视。
+export global PgcFeed {
+    in property <[PgcTabView]> tabs;
+    callback select(int);
+    callback refresh(int);
+    callback retry(int);
+    callback load-more(int);
+    callback retry-timeline(int);
+    // 选中时间表的某一天（标签, 第几天）：Rust 取那一天的封面。
+    callback timeline-day(int, int);
+}
+
+// 卡片尺寸，照 `PgcPage`：网格单列最宽 smallCardWidth × 0.6，封面 3:4，
+// 文字区是 CoverScrimCard.textExtent(1)；时间表卡片宽 smallCardWidth / 2。
+global PgcMetrics {
+    out property <length> grid-max-width: Theme.card-max-width * 0.6;
+    out property <float> cover-ratio: 0.75;
+    out property <length> text-extent: 6px + 6px + Theme.title-font-size * Theme.title-line-height;
+    out property <length> spacing: 8px;     // Style.cardSpace
+    out property <length> safe-space: 12px; // Style.safeSpace
+    out property <length> timeline-card-width: Theme.card-max-width / 2;
+}
+
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <bool> gray;
+    // PBadge：内边距 (3, 2)，圆角 4，字号 11。
+    width: label.preferred-width + 6px;
+    height: label.preferred-height + 4px;
+    border-radius: 4px;
+    background: gray ? #00000073 : Theme.primary;
+    label := Text {
+        text: root.text;
+        font-size: 11px;
+        color: gray ? white : Theme.on-primary;
+    }
+}
+
+component PgcCoverCard inherits Rectangle {
+    in property <PgcCard> item;
+    in property <bool> skeleton;
+
+    border-radius: Theme.card-radius;
+    clip: true;
+    background: Theme.surface-container-low;
+    drop-shadow-blur: 3px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: Theme.dark ? transparent : #00000022;
+
+    cover-area := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height - PgcMetrics.text-extent;
+        background: Theme.surface-container-highest;
+        clip: true;
+
+        if !skeleton: Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: cover;
+        }
+
+        if !skeleton && item.meta != "": Rectangle {
+            y: parent.height - self.height;
+            height: meta-text.preferred-height + 5px + 18px;
+            background: @linear-gradient(180deg, #00000000 0%, #00000099 45%, #000000aa 100%);
+            meta-text := Text {
+                x: 9px;
+                y: parent.height - self.height - 5px;
+                width: parent.width - 18px;
+                text: item.meta;
+                font-size: 11px;
+                color: white;
+                overflow: elide;
+            }
+        }
+
+        if !skeleton && item.corner != "": Badge {
+            x: 6px;
+            y: 6px;
+            text: item.corner;
+            gray: true;
+        }
+
+        if !skeleton && item.badge != "": Badge {
+            x: parent.width - self.width - 6px;
+            y: 6px;
+            text: item.badge;
+        }
+    }
+
+    if skeleton: Rectangle {
+        x: 8px;
+        y: cover-area.height + 8px;
+        width: parent.width * 0.75;
+        height: 12px;
+        border-radius: 4px;
+        background: Theme.surface-container-highest;
+    }
+
+    if !skeleton: Text {
+        x: 8px;
+        y: cover-area.height + 6px;
+        width: parent.width - 16px;
+        text: item.title;
+        font-size: Theme.title-font-size;
+        color: Theme.on-surface;
+        overflow: elide;
+    }
+}
+
+// 时间表的日期胶囊：选中的那个铺 secondaryContainer，圆角 20（TabBar 的
+// indicator，上下各缩 10、左右各缩 4）。
+component DayChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    width: label-text.preferred-width + 32px;
+    height: 48px;
+    Rectangle {
+        x: 4px;
+        y: 10px;
+        width: parent.width - 8px;
+        height: parent.height - 20px;
+        border-radius: 20px;
+        background: selected ? Theme.secondary-container : transparent;
+        animate background { duration: 150ms; }
+    }
+
+    label-text := Text {
+        text: label;
+        font-size: 14px;
+        color: selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component SectionTitle inherits Text {
+    font-size: 16px;
+    font-weight: 500;
+    color: Theme.on-surface;
+    vertical-alignment: center;
+}
+
+component Timeline inherits Rectangle {
+    in property <PgcTabView> tab;
+    in property <int> index;
+    property <int> selected: tab.today;
+    // 数据回来（或刷新）时回到「今天」。不能直接 `changed tab`：推荐翻页也会
+    // 换掉整个 tab 结构，那样每翻一页选中的日期都会被拉回今天。
+    property <int> token: tab.timeline-token;
+    changed token => {
+        selected = tab.today;
+    }
+    property <length> card-h: PgcMetrics.timeline-card-width / PgcMetrics.cover-ratio + PgcMetrics.text-extent;
+
+    if tab.timeline-phase == FeedPhase.loading: Spinner {
+        width: 32px;
+        height: 32px;
+        indeterminate: true;
+    }
+
+    if tab.timeline-phase == FeedPhase.error: TouchArea {
+        clicked => {
+            PgcFeed.retry-timeline(index);
+        }
+        Text {
+            x: 16px;
+            width: parent.width - 32px;
+            text: tab.timeline-error;
+            color: Theme.outline;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    if tab.timeline-phase == FeedPhase.ready && tab.days.length > 0: VerticalLayout {
+        HorizontalLayout {
+            height: 48px;
+            spacing: 16px;
+            padding-left: 16px;
+            SectionTitle {
+                text: "追番时间表";
+            }
+
+            Flickable {
+                content-width: chips.preferred-width + 10px;
+                chips := HorizontalLayout {
+                    alignment: start;
+                    for day[i] in tab.days: DayChip {
+                        label: day.label;
+                        selected: i == selected;
+                        clicked => {
+                            selected = i;
+                            PgcFeed.timeline-day(index, i);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 每天一条横向列表，只显示选中的那天（Flutter 的 TabBarView 禁了
+        // 横向滑动，只能点胶囊切）。
+        Rectangle {
+            // ListView 只能竖排；横排用 Flickable，一天最多几十集，不必虚拟化。
+            for day[i] in tab.days: Flickable {
+                visible: i == selected;
+                content-width: day.episodes.length * (PgcMetrics.timeline-card-width + PgcMetrics.safe-space) + PgcMetrics.safe-space;
+                for ep[j] in day.episodes: PgcCoverCard {
+                    x: PgcMetrics.safe-space + j * (PgcMetrics.timeline-card-width + PgcMetrics.safe-space);
+                    y: 0;
+                    width: PgcMetrics.timeline-card-width;
+                    height: card-h;
+                    item: ep;
+                }
+            }
+        }
+    }
+}
+
+export component PgcPage inherits Rectangle {
+    in property <PgcTabView> tab;
+    // 0 = 番剧，1 = 影视；回调带着它回 Rust。
+    in property <int> index;
+    // 调试出图用（KK_SCROLL）：往下滚 n 屏，滚到底为止。
+    public function scroll-pages(n: int) {
+        list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
+    }
+
+    property <length> avail: self.width - 2 * PgcMetrics.safe-space;
+    property <int> cols: max(1, ceil(avail / (PgcMetrics.grid-max-width + PgcMetrics.spacing)));
+    property <length> cell-w: (avail - PgcMetrics.spacing * (cols - 1)) / cols;
+    property <length> cell-h: cell-w / PgcMetrics.cover-ratio + PgcMetrics.text-extent;
+    property <length> row-h: cell-h + PgcMetrics.spacing;
+    property <int> rows: ceil(tab.items.length / cols);
+    property <length> prefetch: cell-h + self.height / 2;
+    // 时间表高度照 Flutter：封面高 + 一行标题 + 48 的胶囊行；成功但一天
+    // 都没有时收起。
+    property <length> timeline-h: !tab.has-timeline || (tab.timeline-phase == FeedPhase.ready && tab.days.length == 0) ? 0
+        : PgcMetrics.timeline-card-width / PgcMetrics.cover-ratio + PgcMetrics.text-extent + 48px;
+    property <length> title-h: 44px;
+    property <length> grid-top: timeline-h + title-h;
+    property <bool> has-items: tab.phase == FeedPhase.ready && tab.items.length > 0;
+    // 网格下面：有数据时是页脚（Flutter 底部留 100），否则是骨架 / 错误态。
+    property <length> tail-h: has-items ? 100px : 2 * row-h;
+
+    // 条目数或阶段变了也要查一次：首屏刚好不满一屏时没有滚动事件可等。
+    property <int> count: tab.items.length;
+    changed count => {
+        maybe-load-more();
+    }
+    property <FeedPhase> phase: tab.phase;
+    changed phase => {
+        maybe-load-more();
+    }
+
+    function maybe-load-more() {
+        if has-items && tab.footer == FooterPhase.idle {
+            if -list.content-y + list.visible-height + prefetch >= list.content-height {
+                PgcFeed.load-more(index);
+            }
+        }
+    }
+
+    // 用 ScrollView 而不是 ListView，内容高度自己算：ListView 虚拟化时按
+    // 已实例化的行估算 content-height，这里行高不一（表头、网格、页脚），
+    // 实测它停在第一次测到的「表头 + 页脚」不再更新——「快到底了」于是恒为
+    // 真，翻页一路空转。卡片几百张的量级，不虚拟化也撑得住；封面解码后已
+    // 缩到最长边 640（covers.rs）。
+    list := ScrollView {
+        content-height: grid-top + rows * row-h + tail-h;
+
+        if tab.has-timeline: Timeline {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: timeline-h;
+            tab: tab;
+            index: index;
+        }
+
+        // 「推荐」标题行：内边距 (16, 10, 10, 10)。
+        SectionTitle {
+            x: 16px;
+            y: timeline-h;
+            height: title-h;
+            text: "推荐";
+        }
+
+        for item[k] in tab.items: PgcCoverCard {
+            item: item;
+            x: PgcMetrics.safe-space + mod(k, cols) * (cell-w + PgcMetrics.spacing);
+            y: grid-top + floor(k / cols) * row-h;
+            width: cell-w;
+            height: cell-h;
+        }
+
+        if tab.phase == FeedPhase.loading: Rectangle {
+            x: 0;
+            y: grid-top;
+            width: root.width;
+            height: tail-h;
+            // 骨架：两行灰卡片。
+            for c in cols * 2: PgcCoverCard {
+                skeleton: true;
+                x: PgcMetrics.safe-space + mod(c, cols) * (cell-w + PgcMetrics.spacing);
+                y: floor(c / cols) * row-h;
+                width: cell-w;
+                height: cell-h;
+            }
+        }
+
+        if tab.phase == FeedPhase.error || (tab.phase == FeedPhase.ready && tab.items.length == 0): VerticalLayout {
+            x: 0;
+            y: grid-top;
+            width: root.width;
+            height: tail-h;
+            alignment: center;
+            spacing: 12px;
+            Text {
+                horizontal-alignment: center;
+                text: tab.phase == FeedPhase.error ? tab.error : "没有数据";
+                color: Theme.outline;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Button {
+                    text: "重试";
+                    clicked => {
+                        PgcFeed.retry(index);
+                    }
+                }
+            }
+        }
+
+        if has-items: Rectangle {
+            x: 0;
+            y: grid-top + rows * row-h;
+            width: root.width;
+            height: 64px;
+            Text {
+                text: tab.footer == FooterPhase.loading ? "加载中…"
+                    : tab.footer == FooterPhase.error ? "加载失败：\{tab.footer-error}，点击重试"
+                    : tab.footer == FooterPhase.end ? "没有更多了" : "";
+                color: tab.footer == FooterPhase.error ? Theme.error : Theme.outline;
+                font-size: 12px;
+            }
+
+            TouchArea {
+                enabled: tab.footer == FooterPhase.error;
+                clicked => {
+                    PgcFeed.retry(index);
+                }
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}

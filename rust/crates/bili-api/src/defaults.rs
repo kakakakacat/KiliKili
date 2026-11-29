@@ -37,12 +37,43 @@ pub const ANONYMOUS_HEADERS: [(&str, &str); 3] = [
     ("x-bili-aurora-zone", "sh001"),
 ];
 
+/// 移动端 Android 的公开 appkey / appsec（基线 `Constants.appKey` / `appSec`）。
+/// App 端接口的签名材料；不是凭据，所有客户端都一样。
+pub const APP_KEY: &str = "dfca71928277209b";
+/// 见 [`APP_KEY`]。
+pub const APP_SEC: &str = "b5475a8825547a4fc26c7d518eaaa02e";
+
+/// 匿名会话的设备标识接口：返回 `b_3` / `b_4`，作 `buvid3` / `buvid4` cookie
+/// （基线 `AnonymousAccount._getBuvid`）。不带它时个别接口会风控（例如
+/// `/ogv/player/playview` 一律 `-400`，见 `tests/fixtures/README.md`）。
+pub const SPI_PATH: &str = "/x/frontend/finger/spi";
+
+/// 解析 spi 响应，返回 `(buvid3, buvid4)`。
+///
+/// # Errors
+/// 信封失败沿用统一分类；缺字段为 `Protocol`。
+pub fn parse_spi(body: &str) -> Result<(String, String), bili_domain::error::DomainError> {
+    #[derive(Debug, Default, serde::Deserialize)]
+    #[serde(default)]
+    struct Dto {
+        b_3: Option<String>,
+        b_4: Option<String>,
+    }
+    let dto: Dto = crate::envelope::unwrap_envelope(body)?;
+    match (dto.b_3, dto.b_4) {
+        (Some(b3), Some(b4)) if !b3.is_empty() => Ok((b3, b4)),
+        _ => Err(bili_domain::error::DomainError::new(
+            bili_domain::error::ErrorKind::Protocol,
+            "spi 响应缺少 b_3 / b_4",
+        )),
+    }
+}
+
 /// 未登录、只读请求的上下文：与 Flutter 宿主对匿名账号传进来的头逐条一致
 /// （`RustRequest.headersFor(AnonymousAccount)`）。
 ///
-/// **还缺 `buvid3` cookie。** 基线的匿名账号启动时会去取一个 buvid 放进
-/// cookie jar；凭据存储迁到 Rust 之前（RFC §16.3，模块 4）这里不带 cookie。
-/// 热门等公开列表不带也能取到，个别接口会因此触发风控——遇到时先补这一条。
+/// 不带 cookie：匿名会话的 `buvid3` / `buvid4` 由宿主用 [`parse_spi`] 取到后
+/// 自己放进 [`RequestContext::cookie`]（取不取、存在哪是宿主的事）。
 #[must_use]
 pub fn anonymous_context() -> RequestContext {
     let mut headers: Vec<(String, String)> = ANONYMOUS_HEADERS
@@ -81,5 +112,15 @@ mod tests {
         assert_eq!(get("referer"), Some(WWW_BASE_URL));
         assert_eq!(get("app-key"), Some("android64"));
         assert_eq!(ctx.timeout, Duration::from_secs(10));
+    }
+
+    #[test]
+    fn spi_yields_both_buvids() {
+        let body = r#"{"code":0,"data":{"b_3":"A-B-C","b_4":"D-E"}}"#;
+        assert_eq!(
+            parse_spi(body).ok(),
+            Some(("A-B-C".to_owned(), "D-E".to_owned()))
+        );
+        assert!(parse_spi(r#"{"code":0,"data":{}}"#).is_err());
     }
 }

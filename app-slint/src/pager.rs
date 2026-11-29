@@ -12,6 +12,11 @@
 //! 时就是一次没反应的按键。这里给每次刷新换一代（generation），旧一代的结果
 //! 回来时丢掉。
 //!
+//! 首页推荐另有两条差异（基线 `RcmdController`），用 [`Pager::endless`] 建：
+//! 页码（`fresh_idx`）从 0 开始；**永不到底**（`isEnd => false`），返回空
+//! 只说明这一次没拿到。另外一次刷新可能连发几次请求（攒够一屏，在 Rust 的
+//! `bili_api::video_rcmd::fetch` 里），页码按实际成功的次数前进。
+//!
 //! 纯状态，不碰网络也不碰界面，所以能单测。
 
 /// 一次已经发出的请求。结果回来时原样交回 [`Pager::finish`]。
@@ -46,6 +51,8 @@ pub struct Pager {
     in_flight: bool,
     /// 首屏成功过没有。决定重试是重发首屏还是重发下一页。
     has_first: bool,
+    first_page: i64,
+    endless: bool,
 }
 
 impl Default for Pager {
@@ -56,21 +63,33 @@ impl Default for Pager {
             end: false,
             in_flight: false,
             has_first: false,
+            first_page: 1,
+            endless: false,
         }
     }
 }
 
 impl Pager {
-    /// 刷新：页码回到 1，作废在飞的请求。
+    /// 首页推荐用：从 0 开始、永不到底。
+    pub fn endless() -> Self {
+        Self {
+            page: 0,
+            first_page: 0,
+            endless: true,
+            ..Self::default()
+        }
+    }
+
+    /// 刷新：页码回到起点，作废在飞的请求。
     pub fn refresh(&mut self) -> Ticket {
         self.generation += 1;
-        self.page = 1;
+        self.page = self.first_page;
         self.end = false;
         self.in_flight = true;
         self.has_first = false;
         Ticket {
             generation: self.generation,
-            page: 1,
+            page: self.first_page,
             first: true,
         }
     }
@@ -97,18 +116,19 @@ impl Pager {
         }
     }
 
-    /// 交回结果。`Ok(n)` 是这一页（过滤之后）的条数。
-    pub fn finish(&mut self, ticket: Ticket, result: Result<usize, ()>) -> Outcome {
+    /// 交回结果。`Ok((n, consumed))`：这次拿到（过滤之后）几条、成功了几次
+    /// 请求。普通列表一次一页，`consumed` 恒为 1。
+    pub fn finish(&mut self, ticket: Ticket, result: Result<(usize, i64), ()>) -> Outcome {
         if ticket.generation != self.generation {
             return Outcome::Stale;
         }
         self.in_flight = false;
         match result {
-            Ok(n) => {
+            Ok((n, consumed)) => {
                 if n == 0 {
-                    self.end = true;
+                    self.end = !self.endless;
                 } else {
-                    self.page += 1;
+                    self.page += consumed;
                 }
                 if ticket.first {
                     self.has_first = true;
@@ -125,6 +145,10 @@ impl Pager {
     pub const fn is_end(&self) -> bool {
         self.end
     }
+
+    pub const fn has_first(&self) -> bool {
+        self.has_first
+    }
 }
 
 #[cfg(test)]
@@ -136,13 +160,13 @@ mod tests {
         let mut p = Pager::default();
         let t = p.refresh();
         assert_eq!(t.page, 1);
-        assert_eq!(p.finish(t, Ok(20)), Outcome::Replace);
+        assert_eq!(p.finish(t, Ok((20, 1))), Outcome::Replace);
         let t = p.more().unwrap_or_else(|| panic!("应能加载下一页"));
         assert_eq!(t.page, 2);
         assert_eq!(p.finish(t, Err(())), Outcome::MoreFailed);
         let t = p.retry().unwrap_or_else(|| panic!("应能重试"));
         assert_eq!(t.page, 2, "失败不翻页");
-        assert_eq!(p.finish(t, Ok(20)), Outcome::Append);
+        assert_eq!(p.finish(t, Ok((20, 1))), Outcome::Append);
         assert_eq!(p.more().map(|t| t.page), Some(3));
     }
 
@@ -151,7 +175,7 @@ mod tests {
         let mut p = Pager::default();
         let t = p.refresh();
         assert!(p.more().is_none(), "首屏在飞时不加载更多");
-        p.finish(t, Ok(1));
+        p.finish(t, Ok((1, 1)));
         assert!(p.more().is_some());
         assert!(p.more().is_none());
     }
@@ -160,9 +184,9 @@ mod tests {
     fn an_empty_page_ends_the_list_until_refresh() {
         let mut p = Pager::default();
         let t = p.refresh();
-        p.finish(t, Ok(20));
+        p.finish(t, Ok((20, 1)));
         let t = p.more().unwrap_or_else(|| panic!("应能加载下一页"));
-        p.finish(t, Ok(0));
+        p.finish(t, Ok((0, 1)));
         assert!(p.is_end());
         assert!(p.more().is_none());
         let t = p.refresh();
@@ -174,12 +198,25 @@ mod tests {
     fn refresh_supersedes_a_request_in_flight() {
         let mut p = Pager::default();
         let first = p.refresh();
-        p.finish(first, Ok(20));
+        p.finish(first, Ok((20, 1)));
         let old = p.more().unwrap_or_else(|| panic!("应能加载下一页"));
         let new = p.refresh();
-        assert_eq!(p.finish(old, Ok(20)), Outcome::Stale);
-        assert_eq!(p.finish(new, Ok(20)), Outcome::Replace);
+        assert_eq!(p.finish(old, Ok((20, 1))), Outcome::Stale);
+        assert_eq!(p.finish(new, Ok((20, 1))), Outcome::Replace);
         assert_eq!(p.more().map(|t| t.page), Some(2));
+    }
+
+    #[test]
+    fn endless_pagers_start_at_zero_never_end_and_advance_by_consumed() {
+        let mut p = Pager::endless();
+        let t = p.refresh();
+        assert_eq!(t.page, 0);
+        assert_eq!(p.finish(t, Ok((30, 3))), Outcome::Replace);
+        let t = p.more().unwrap_or_else(|| panic!("应能加载下一页"));
+        assert_eq!(t.page, 3);
+        p.finish(t, Ok((0, 0)));
+        assert!(!p.is_end());
+        assert_eq!(p.more().map(|t| t.page), Some(3));
     }
 
     #[test]

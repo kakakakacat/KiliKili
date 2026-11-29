@@ -1,0 +1,717 @@
+{
+ "code": 0,
+ "message": "OK",
+ "ttl": 1,
+ "data": {
+  "item": [
+   {
+    "id": 100001,
+    "bvid": "BV1Fixture002",
+    "cid": 100003,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/4.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/5.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/6.jpg",
+    "title": "样本文字7",
+    "duration": 435,
+    "pubdate": 1795336500,
+    "owner": {
+     "mid": 100008,
+     "name": "样本文字9",
+     "face": "https://i0.hdslb.com/bfs/fixture/10.jpg"
+    },
+    "stat": {
+     "view": 4552445,
+     "like": 315422,
+     "danmaku": 2658,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "content": "31万点赞",
+     "reason_type": 3
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100011,
+    "bvid": "BV1Fixture012",
+    "cid": 100013,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/14.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/15.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/16.jpg",
+    "title": "样本文字17",
+    "duration": 500,
+    "pubdate": 1795060800,
+    "owner": {
+     "mid": 100018,
+     "name": "样本文字19",
+     "face": "https://i0.hdslb.com/bfs/fixture/20.jpg"
+    },
+    "stat": {
+     "view": 5539155,
+     "like": 127987,
+     "danmaku": 1990,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 0,
+    "bvid": "BV1Fixture021",
+    "cid": 0,
+    "goto": "ad",
+    "uri": "",
+    "pic": "",
+    "pic_4_3": "",
+    "title": "",
+    "duration": 0,
+    "pubdate": 0,
+    "owner": null,
+    "stat": null,
+    "is_followed": 0,
+    "rcmd_reason": null,
+    "show_info": 0,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 0,
+    "dislike_switch_pc": 0
+   },
+   {
+    "id": 100022,
+    "bvid": "BV1Fixture023",
+    "cid": 100024,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/25.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/26.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/27.jpg",
+    "title": "样本文字28",
+    "duration": 320,
+    "pubdate": 1795340778,
+    "owner": {
+     "mid": 100029,
+     "name": "样本文字30",
+     "face": "https://i0.hdslb.com/bfs/fixture/31.jpg"
+    },
+    "stat": {
+     "view": 2577140,
+     "like": 40350,
+     "danmaku": 326,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100032,
+    "bvid": "BV1Fixture033",
+    "cid": 100034,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/35.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/36.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/37.jpg",
+    "title": "样本文字38",
+    "duration": 228,
+    "pubdate": 1795838700,
+    "owner": {
+     "mid": 100039,
+     "name": "样本文字40",
+     "face": "https://i0.hdslb.com/bfs/fixture/41.jpg"
+    },
+    "stat": {
+     "view": 333329,
+     "like": 24725,
+     "danmaku": 255,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100042,
+    "bvid": "BV1Fixture043",
+    "cid": 100044,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/45.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/46.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/47.jpg",
+    "title": "样本文字48",
+    "duration": 1173,
+    "pubdate": 1795603878,
+    "owner": {
+     "mid": 100049,
+     "name": "样本文字50",
+     "face": "https://i0.hdslb.com/bfs/fixture/51.jpg"
+    },
+    "stat": {
+     "view": 4353515,
+     "like": 217812,
+     "danmaku": 13253,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100052,
+    "bvid": "BV1Fixture053",
+    "cid": 100054,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/55.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/56.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/57.jpg",
+    "title": "样本文字58",
+    "duration": 227,
+    "pubdate": 1795420881,
+    "owner": {
+     "mid": 100059,
+     "name": "样本文字60",
+     "face": "https://i0.hdslb.com/bfs/fixture/61.jpg"
+    },
+    "stat": {
+     "view": 853351,
+     "like": 44959,
+     "danmaku": 5502,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "content": "4万点赞",
+     "reason_type": 3
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100062,
+    "bvid": "BV1Fixture063",
+    "cid": 100064,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/65.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/66.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/67.jpg",
+    "title": "样本文字68",
+    "duration": 301,
+    "pubdate": 1794823200,
+    "owner": {
+     "mid": 100069,
+     "name": "样本文字70",
+     "face": "https://i0.hdslb.com/bfs/fixture/71.jpg"
+    },
+    "stat": {
+     "view": 5788054,
+     "like": 103522,
+     "danmaku": 802,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100072,
+    "bvid": "BV1Fixture073",
+    "cid": 100074,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/75.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/76.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/77.jpg",
+    "title": "样本文字78",
+    "duration": 998,
+    "pubdate": 1793782800,
+    "owner": {
+     "mid": 100079,
+     "name": "样本文字80",
+     "face": "https://i0.hdslb.com/bfs/fixture/81.jpg"
+    },
+    "stat": {
+     "view": 2706891,
+     "like": 83656,
+     "danmaku": 6595,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100082,
+    "bvid": "BV1Fixture083",
+    "cid": 100084,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/85.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/86.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/87.jpg",
+    "title": "样本文字88",
+    "duration": 1037,
+    "pubdate": 1795836600,
+    "owner": {
+     "mid": 100089,
+     "name": "样本文字90",
+     "face": "https://i0.hdslb.com/bfs/fixture/91.jpg"
+    },
+    "stat": {
+     "view": 615110,
+     "like": 52511,
+     "danmaku": 4008,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 0,
+    "bvid": "BV1Fixture021",
+    "cid": 0,
+    "goto": "ad",
+    "uri": "",
+    "pic": "",
+    "pic_4_3": "",
+    "title": "",
+    "duration": 0,
+    "pubdate": 0,
+    "owner": null,
+    "stat": null,
+    "is_followed": 0,
+    "rcmd_reason": null,
+    "show_info": 0,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 0,
+    "dislike_switch_pc": 0
+   },
+   {
+    "id": 100092,
+    "bvid": "BV1Fixture093",
+    "cid": 100094,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/95.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/96.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/97.jpg",
+    "title": "样本文字98",
+    "duration": 590,
+    "pubdate": 1794402539,
+    "owner": {
+     "mid": 100099,
+     "name": "样本文字100",
+     "face": "https://i0.hdslb.com/bfs/fixture/101.jpg"
+    },
+    "stat": {
+     "view": 896534,
+     "like": 11231,
+     "danmaku": 1603,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100102,
+    "bvid": "BV1Fixture103",
+    "cid": 100104,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/105.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/106.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/107.jpg",
+    "title": "样本文字108",
+    "duration": 754,
+    "pubdate": 1795751064,
+    "owner": {
+     "mid": 100109,
+     "name": "样本文字110",
+     "face": "https://i0.hdslb.com/bfs/fixture/111.jpg"
+    },
+    "stat": {
+     "view": 957353,
+     "like": 97471,
+     "danmaku": 10876,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "content": "9万点赞",
+     "reason_type": 3
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100112,
+    "bvid": "BV1Fixture113",
+    "cid": 100114,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/115.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/116.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/117.jpg",
+    "title": "样本文字118",
+    "duration": 299,
+    "pubdate": 1795431600,
+    "owner": {
+     "mid": 100119,
+     "name": "样本文字120",
+     "face": "https://i0.hdslb.com/bfs/fixture/121.jpg"
+    },
+    "stat": {
+     "view": 149681,
+     "like": 5715,
+     "danmaku": 586,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100122,
+    "bvid": "BV1Fixture123",
+    "cid": 100124,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/125.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/126.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/127.jpg",
+    "title": "样本文字128",
+    "duration": 168,
+    "pubdate": 1795609221,
+    "owner": {
+     "mid": 100129,
+     "name": "样本文字130",
+     "face": "https://i0.hdslb.com/bfs/fixture/131.jpg"
+    },
+    "stat": {
+     "view": 394836,
+     "like": 29791,
+     "danmaku": 118,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100132,
+    "bvid": "BV1Fixture133",
+    "cid": 100134,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/135.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/136.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/137.jpg",
+    "title": "样本文字138",
+    "duration": 207,
+    "pubdate": 1795399500,
+    "owner": {
+     "mid": 100139,
+     "name": "样本文字140",
+     "face": "https://i0.hdslb.com/bfs/fixture/141.jpg"
+    },
+    "stat": {
+     "view": 1649021,
+     "like": 155569,
+     "danmaku": 2785,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100142,
+    "bvid": "BV1Fixture143",
+    "cid": 100144,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/145.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/146.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/147.jpg",
+    "title": "样本文字148",
+    "duration": 122,
+    "pubdate": 1794650400,
+    "owner": {
+     "mid": 100149,
+     "name": "样本文字150",
+     "face": "https://i0.hdslb.com/bfs/fixture/151.jpg"
+    },
+    "stat": {
+     "view": 5983575,
+     "like": 566588,
+     "danmaku": 22473,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100152,
+    "bvid": "BV1Fixture153",
+    "cid": 100154,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/155.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/156.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/157.jpg",
+    "title": "样本文字158",
+    "duration": 251,
+    "pubdate": 1795423759,
+    "owner": {
+     "mid": 100159,
+     "name": "样本文字160",
+     "face": "https://i0.hdslb.com/bfs/fixture/161.jpg"
+    },
+    "stat": {
+     "view": 2172375,
+     "like": 37979,
+     "danmaku": 254,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "content": "3万点赞",
+     "reason_type": 3
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100162,
+    "bvid": "BV1Fixture163",
+    "cid": 100164,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/165.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/166.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/167.jpg",
+    "title": "样本文字168",
+    "duration": 906,
+    "pubdate": 1795855800,
+    "owner": {
+     "mid": 100169,
+     "name": "样本文字170",
+     "face": "https://i0.hdslb.com/bfs/fixture/171.jpg"
+    },
+    "stat": {
+     "view": 240379,
+     "like": 13877,
+     "danmaku": 1383,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   },
+   {
+    "id": 100172,
+    "bvid": "BV1Fixture173",
+    "cid": 100174,
+    "goto": "av",
+    "uri": "https://i0.hdslb.com/bfs/fixture/175.jpg",
+    "pic": "https://i0.hdslb.com/bfs/fixture/176.jpg",
+    "pic_4_3": "https://i0.hdslb.com/bfs/fixture/177.jpg",
+    "title": "样本文字178",
+    "duration": 78,
+    "pubdate": 1795316665,
+    "owner": {
+     "mid": 100179,
+     "name": "样本文字180",
+     "face": "https://i0.hdslb.com/bfs/fixture/181.jpg"
+    },
+    "stat": {
+     "view": 1199385,
+     "like": 104148,
+     "danmaku": 1375,
+     "vt": 0
+    },
+    "is_followed": 0,
+    "rcmd_reason": {
+     "reason_type": 0
+    },
+    "show_info": 1,
+    "pos": 0,
+    "room_info": null,
+    "ogv_info": null,
+    "is_stock": 0,
+    "enable_vt": 0,
+    "vt_display": "",
+    "dislike_switch": 1,
+    "dislike_switch_pc": 1
+   }
+  ],
+  "business_card": null,
+  "floor_info": null,
+  "user_feature": null,
+  "preload_expose_pct": 0.5,
+  "preload_floor_expose_pct": 0.5,
+  "mid": 0
+ }
+}

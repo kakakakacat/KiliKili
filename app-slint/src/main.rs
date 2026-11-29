@@ -8,13 +8,15 @@
 //! - `KK_SNAPSHOT=路径`：启动 `KK_SNAPSHOT_MS` 毫秒（默认 6000）后用
 //!   `take_snapshot` 自己出一张 PNG 然后退出。截屏在多屏、全屏游戏、DPI
 //!   缩放下都不可靠，让程序自己出图最稳。
-//! - `KK_SCROLL=n`：出图前把热门列表滚下去 n 屏，用来验到底加载。
+//! - `KK_SCROLL=n`：出图前把当前标签的列表滚下去 n 屏，用来验到底加载。
+//! - `KK_TAB=n`：启动时打开第 n 个标签（0 起，默认 1「推荐」）。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod covers;
-mod hot;
+mod feeds;
 mod pager;
+mod session;
 
 use std::time::Duration;
 
@@ -36,7 +38,7 @@ pub use ui::*;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     place_window_without_stealing_focus()?;
 
-    // 两个工作线程足够：首页同时在飞的只有一个列表请求和至多六个封面下载，
+    // 两个工作线程足够：首页同时在飞的只有两个列表请求和至多六个封面下载，
     // 都是等网络；解码另走 spawn_blocking。
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -45,8 +47,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let covers = covers::Covers::new()?;
 
     let app = AppWindow::new()?;
-    app.global::<CardText>().on_indent(hot::indent);
-    hot::install(&app, rt.handle().clone(), covers);
+    app.global::<CardText>().on_indent(feeds::indent);
+    if let Some(tab) = std::env::var("KK_TAB").ok().and_then(|v| v.parse().ok()) {
+        app.set_current_tab(tab);
+    }
+    let session = std::sync::Arc::new(session::Session::default());
+    feeds::install(&app, rt.handle().clone(), covers, session);
 
     schedule_snapshot(&app);
     app.run()?;

@@ -74,6 +74,18 @@ pub fn duration(seconds: i64) -> String {
 /// - 未来的时间（时钟偏差）落在「刚刚」。
 #[must_use]
 pub fn relative_date(time: i64, now: i64, utc_offset_secs: i64) -> String {
+    relative_date_styled(time, now, utc_offset_secs, false)
+}
+
+/// 同 [`relative_date`]，但超过三天后的日期不补零、年份只留两位：
+/// `M-d` / `yy-M-d`。首页推荐卡片用这一种（基线 `VideoCardV` 传给
+/// `dateFormat` 的 `short` / `long`）。
+#[must_use]
+pub fn relative_date_compact(time: i64, now: i64, utc_offset_secs: i64) -> String {
+    relative_date_styled(time, now, utc_offset_secs, true)
+}
+
+fn relative_date_styled(time: i64, now: i64, utc_offset_secs: i64, compact: bool) -> String {
     if time == 0 {
         return String::new();
     }
@@ -100,10 +112,11 @@ pub fn relative_date(time: i64, now: i64, utc_offset_secs: i64) -> String {
     }
     let (y, m, d) = civil_from_days(day);
     let (now_y, _, _) = civil_from_days(today);
-    if y == now_y {
-        format!("{m:02}-{d:02}")
-    } else {
-        format!("{y}-{m:02}-{d:02}")
+    match (y == now_y, compact) {
+        (true, false) => format!("{m:02}-{d:02}"),
+        (false, false) => format!("{y}-{m:02}-{d:02}"),
+        (true, true) => format!("{m}-{d}"),
+        (false, true) => format!("{:02}-{m}-{d}", y.rem_euclid(100)),
     }
 }
 
@@ -146,6 +159,16 @@ mod tests {
         assert_eq!(relative_date(NOW - 4 * 86_400, NOW, CST), "11-24");
         // 2025-12-31 23:00 +08:00
         assert_eq!(relative_date(1_767_193_200, NOW, CST), "2025-12-31");
+    }
+
+    #[test]
+    fn compact_dates_drop_padding_and_century() {
+        assert_eq!(relative_date_compact(NOW - 4 * 86_400, NOW, CST), "11-24");
+        assert_eq!(relative_date_compact(NOW - 25 * 86_400, NOW, CST), "11-3");
+        assert_eq!(relative_date_compact(1_767_193_200, NOW, CST), "25-12-31");
+        // 2005-03-04 12:00 +08:00
+        assert_eq!(relative_date_compact(1_109_908_800, NOW, CST), "05-3-4");
+        assert_eq!(relative_date_compact(NOW - 60, NOW, CST), "1分钟前");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 // KiliKili 的 Slint 宿主入口：目前只有首页（RFC §7.2 模块 1，issue #334）。
 //
 // 首页六个标签照 Flutter 的 `HomeTabType` 的顺序：直播 / 推荐 / 热门 / 分区 /
-// 番剧 / 影视。#335 只做热门，其余是占位。
+// 番剧 / 影视。已做推荐（#336）与热门（#335），其余是占位。
 
 import { Theme } from "theme.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
@@ -19,6 +19,20 @@ export global HotFeed {
     callback load-more();
     callback retry();
     callback refresh();
+}
+
+// 推荐标签，由 Rust（src/feeds.rs）写入。形状同 HotFeed，多一个上报一屏
+// 容量的回调（刷新时据此攒够一屏）。
+export global RcmdFeed {
+    in property <[VideoCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    callback load-more();
+    callback retry();
+    callback refresh();
+    callback report-capacity(int);
 }
 
 component SearchBar inherits Rectangle {
@@ -100,13 +114,24 @@ export component AppWindow inherits Window {
     background: Theme.surface;
     default-font-size: 14px;
 
-    // 默认打开「热门」。Flutter 默认是「推荐」，推荐切片下沉 Rust 之后
-    // （#334 第二个子任务）改回 1。
-    in-out property <int> current-tab: 2;
+    // 默认打开「推荐」，与 Flutter 一致。
+    in-out property <int> current-tab: 1;
     // 只给调试出图用（main.rs 的 KK_SCROLL）。
     callback debug-scroll(int);
     debug-scroll(n) => {
-        hot-grid.scroll-pages(n);
+        if current-tab == 1 {
+            rcmd-grid.scroll-pages(n);
+        } else {
+            hot-grid.scroll-pages(n);
+        }
+    }
+
+    function refresh-current() {
+        if current-tab == 1 {
+            RcmdFeed.refresh();
+        } else if current-tab == 2 {
+            HotFeed.refresh();
+        }
     }
 
     property <[string]> tabs: ["直播", "推荐", "热门", "分区", "番剧", "影视"];
@@ -115,7 +140,7 @@ export component AppWindow inherits Window {
     keys := FocusScope {
         key-pressed(event) => {
             if event.text == Key.F5 {
-                HotFeed.refresh();
+                refresh-current();
                 return accept;
             }
             reject
@@ -149,9 +174,9 @@ export component AppWindow inherits Window {
                     label: label;
                     selected: i == current-tab;
                     clicked => {
-                        if current-tab == i && i == 2 {
+                        if current-tab == i {
                             // 再点一次当前标签 = 刷新，与 Flutter 的行为一致。
-                            HotFeed.refresh();
+                            refresh-current();
                         }
                         current-tab = i;
                     }
@@ -161,6 +186,26 @@ export component AppWindow inherits Window {
             // 各标签的页面用 visible 切换而不是 `if`：`if` 会销毁再重建，
             // 已加载的列表和滚动位置都会丢（Flutter 那边是 keepAlive）。
             Rectangle {
+                rcmd-grid := FeedGrid {
+                    visible: current-tab == 1;
+                    main-spacing: 8px;
+                    cross-spacing: 8px;
+                    items: RcmdFeed.items;
+                    phase: RcmdFeed.phase;
+                    error: RcmdFeed.error;
+                    footer: RcmdFeed.footer;
+                    footer-error: RcmdFeed.footer-error;
+                    load-more => {
+                        RcmdFeed.load-more();
+                    }
+                    retry => {
+                        RcmdFeed.retry();
+                    }
+                    capacity-changed(n) => {
+                        RcmdFeed.report-capacity(n);
+                    }
+                }
+
                 hot-grid := FeedGrid {
                     visible: current-tab == 2;
                     items: HotFeed.items;
@@ -177,7 +222,7 @@ export component AppWindow inherits Window {
                 }
 
                 for label[i] in tabs: Placeholder {
-                    visible: i != 2 && i == current-tab;
+                    visible: i != 1 && i != 2 && i == current-tab;
                     label: label;
                 }
             }

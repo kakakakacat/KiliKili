@@ -40,6 +40,7 @@ import 'package:kilikili/rust/api/video_detail.dart';
 import 'package:kilikili/rust/api/video_detail_fetch.dart';
 import 'package:kilikili/rust/api/video_feed.dart';
 import 'package:kilikili/rust/api/video_page.dart';
+import 'package:kilikili/rust/api/video_rcmd.dart';
 import 'package:kilikili/rust/api/video_write.dart';
 import 'package:kilikili/rust/api/wbi.dart';
 import 'package:kilikili/rust/api/write.dart';
@@ -624,6 +625,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QrPollState dco_decode_box_autoadd_qr_poll_state(dynamic raw);
+
+  @protected
+  RcmdBatch dco_decode_box_autoadd_rcmd_batch(dynamic raw);
+
+  @protected
+  RcmdContext dco_decode_box_autoadd_rcmd_context(dynamic raw);
 
   @protected
   RejectPage dco_decode_box_autoadd_reject_page(dynamic raw);
@@ -1786,6 +1793,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PrivacySetting> dco_decode_list_privacy_setting(dynamic raw);
 
   @protected
+  List<RcmdReason> dco_decode_list_rcmd_reason(dynamic raw);
+
+  @protected
+  List<RcmdVideoItem> dco_decode_list_rcmd_video_item(dynamic raw);
+
+  @protected
   List<(String, PlatformInt64)> dco_decode_list_record_string_i_64(dynamic raw);
 
   @protected
@@ -2684,6 +2697,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   QrPollState? dco_decode_opt_box_autoadd_qr_poll_state(dynamic raw);
 
   @protected
+  RcmdBatch? dco_decode_opt_box_autoadd_rcmd_batch(dynamic raw);
+
+  @protected
   RejectPage? dco_decode_opt_box_autoadd_reject_page(dynamic raw);
 
   @protected
@@ -3102,6 +3118,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PrivacySetting>? dco_decode_opt_list_privacy_setting(dynamic raw);
 
   @protected
+  List<RcmdReason>? dco_decode_opt_list_rcmd_reason(dynamic raw);
+
+  @protected
   List<ReplyImportEntry>? dco_decode_opt_list_reply_import_entry(dynamic raw);
 
   @protected
@@ -3342,6 +3361,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QrPollStatus dco_decode_qr_poll_status(dynamic raw);
+
+  @protected
+  RcmdBatch dco_decode_rcmd_batch(dynamic raw);
+
+  @protected
+  RcmdContext dco_decode_rcmd_context(dynamic raw);
+
+  @protected
+  RcmdReason dco_decode_rcmd_reason(dynamic raw);
+
+  @protected
+  RcmdResult dco_decode_rcmd_result(dynamic raw);
+
+  @protected
+  RcmdSourceKind dco_decode_rcmd_source_kind(dynamic raw);
+
+  @protected
+  RcmdVideoItem dco_decode_rcmd_video_item(dynamic raw);
 
   @protected
   (String, PlatformInt64) dco_decode_record_string_i_64(dynamic raw);
@@ -4845,6 +4882,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RcmdBatch sse_decode_box_autoadd_rcmd_batch(SseDeserializer deserializer);
+
+  @protected
+  RcmdContext sse_decode_box_autoadd_rcmd_context(SseDeserializer deserializer);
+
+  @protected
   RejectPage sse_decode_box_autoadd_reject_page(SseDeserializer deserializer);
 
   @protected
@@ -6331,6 +6374,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<RcmdReason> sse_decode_list_rcmd_reason(SseDeserializer deserializer);
+
+  @protected
+  List<RcmdVideoItem> sse_decode_list_rcmd_video_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<(String, PlatformInt64)> sse_decode_list_record_string_i_64(
     SseDeserializer deserializer,
   );
@@ -7541,6 +7592,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RcmdBatch? sse_decode_opt_box_autoadd_rcmd_batch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RejectPage? sse_decode_opt_box_autoadd_reject_page(
     SseDeserializer deserializer,
   );
@@ -8131,6 +8187,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<RcmdReason>? sse_decode_opt_list_rcmd_reason(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ReplyImportEntry>? sse_decode_opt_list_reply_import_entry(
     SseDeserializer deserializer,
   );
@@ -8439,6 +8500,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QrPollStatus sse_decode_qr_poll_status(SseDeserializer deserializer);
+
+  @protected
+  RcmdBatch sse_decode_rcmd_batch(SseDeserializer deserializer);
+
+  @protected
+  RcmdContext sse_decode_rcmd_context(SseDeserializer deserializer);
+
+  @protected
+  RcmdReason sse_decode_rcmd_reason(SseDeserializer deserializer);
+
+  @protected
+  RcmdResult sse_decode_rcmd_result(SseDeserializer deserializer);
+
+  @protected
+  RcmdSourceKind sse_decode_rcmd_source_kind(SseDeserializer deserializer);
+
+  @protected
+  RcmdVideoItem sse_decode_rcmd_video_item(SseDeserializer deserializer);
 
   @protected
   (String, PlatformInt64) sse_decode_record_string_i_64(
@@ -10343,6 +10422,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_qr_poll_state(
     QrPollState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_rcmd_batch(
+    RcmdBatch self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_rcmd_context(
+    RcmdContext self,
     SseSerializer serializer,
   );
 
@@ -12315,6 +12406,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_rcmd_reason(
+    List<RcmdReason> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_rcmd_video_item(
+    List<RcmdVideoItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_record_string_i_64(
     List<(String, PlatformInt64)> self,
     SseSerializer serializer,
@@ -13857,6 +13960,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_rcmd_batch(
+    RcmdBatch? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_reject_page(
     RejectPage? self,
     SseSerializer serializer,
@@ -14598,6 +14707,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_list_rcmd_reason(
+    List<RcmdReason>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_list_reply_import_entry(
     List<ReplyImportEntry>? self,
     SseSerializer serializer,
@@ -14992,6 +15107,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_qr_poll_status(QrPollStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rcmd_batch(RcmdBatch self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rcmd_context(RcmdContext self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rcmd_reason(RcmdReason self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rcmd_result(RcmdResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rcmd_source_kind(
+    RcmdSourceKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_rcmd_video_item(RcmdVideoItem self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_string_i_64(

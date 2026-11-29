@@ -342,7 +342,7 @@ pub async fn fetch_popular_precious(context: FeedContext, page: i64) -> PopularP
     }
 }
 
-fn compile(settings: &FeedFilterSettings) -> Result<domain::FeedFilter, DomainError> {
+pub(crate) fn compile(settings: &FeedFilterSettings) -> Result<domain::FeedFilter, DomainError> {
     domain::FeedFilter::compile(&domain::FeedFilterSettings {
         blocked_mids: settings.blocked_mids.clone(),
         ban_word_rcmd: settings.ban_word_rcmd.clone(),
@@ -373,7 +373,7 @@ fn list_result(result: Result<Vec<domain::FeedVideoItem>, DomainError>) -> FeedL
 
 /// 把 `JoinHandle` 的两层结果压平。任务 panic 不传给 Dart——宿主 App 不该
 /// 因为一次取数而崩溃。
-fn flatten<T>(
+pub(crate) fn flatten<T>(
     joined: Result<Result<T, DomainError>, tokio::task::JoinError>,
 ) -> Result<T, DomainError> {
     match joined {

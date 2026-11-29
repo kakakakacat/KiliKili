@@ -1,0 +1,693 @@
+[
+  {
+    "aid": 100110,
+    "bvid": "BV1dx411c7oL",
+    "card_type": "small_cover_v2",
+    "cid": 100128,
+    "cover": "https://i0.hdslb.com/bfs/fixture/111.jpg",
+    "danmaku": 1162,
+    "desc": null,
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字115",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字116",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字133",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 1679,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": 10000,
+    "owner_face": null,
+    "owner_mid": 100126,
+    "owner_name": "样本文字127",
+    "param": 100110,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": "1万点赞",
+    "talk_back": "样本文字134",
+    "title": "样本文字112",
+    "tname": "相对论",
+    "uri": "bilibili://video/100113",
+    "view": 378000
+  },
+  {
+    "aid": 100136,
+    "bvid": "BV1dx411c7o2",
+    "card_type": "small_cover_v2",
+    "cid": 100144,
+    "cover": "https://i0.hdslb.com/bfs/fixture/137.jpg",
+    "danmaku": 116,
+    "desc": null,
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字140",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字141",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字145",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 528,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": null,
+    "owner_face": null,
+    "owner_mid": 100142,
+    "owner_name": "样本文字143",
+    "param": 100136,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": null,
+    "talk_back": "样本文字146",
+    "title": "样本文字138",
+    "tname": "狗子",
+    "uri": "bilibili://video/100139",
+    "view": 22000
+  },
+  {
+    "aid": 100148,
+    "bvid": "BV1dx411c7ok",
+    "card_type": "small_cover_v2",
+    "cid": 100156,
+    "cover": "https://i0.hdslb.com/bfs/fixture/149.jpg",
+    "danmaku": 8,
+    "desc": null,
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字152",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字153",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字157",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 1465,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": null,
+    "owner_face": null,
+    "owner_mid": 100154,
+    "owner_name": "样本文字155",
+    "param": 100148,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": null,
+    "talk_back": "样本文字158",
+    "title": "样本文字150",
+    "tname": "普京",
+    "uri": "bilibili://video/100151",
+    "view": 24000
+  },
+  {
+    "aid": 100160,
+    "bvid": "BV1dx411c7dL",
+    "card_type": "small_cover_v2",
+    "cid": 100168,
+    "cover": "https://i0.hdslb.com/bfs/fixture/161.jpg",
+    "danmaku": 887,
+    "desc": null,
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字164",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字165",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字145",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 888,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": 10000,
+    "owner_face": null,
+    "owner_mid": 100166,
+    "owner_name": "样本文字167",
+    "param": 100160,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": "1万点赞",
+    "talk_back": "样本文字169",
+    "title": "样本文字162",
+    "tname": "秋日动物园",
+    "uri": "bilibili://video/100163",
+    "view": 204000
+  },
+  {
+    "aid": 100170,
+    "bvid": "BV1dx411c7dN",
+    "card_type": "small_cover_v2",
+    "cid": 100178,
+    "cover": "https://i0.hdslb.com/bfs/fixture/171.jpg",
+    "danmaku": 33000,
+    "desc": null,
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字174",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字175",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字179",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 200,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": 640000,
+    "owner_face": null,
+    "owner_mid": 100176,
+    "owner_name": "样本文字177",
+    "param": 100170,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": "64万点赞",
+    "talk_back": "样本文字180",
+    "title": "样本文字172",
+    "tname": "DeepSeek Harness",
+    "uri": "bilibili://video/100173",
+    "view": 6242000
+  },
+  {
+    "aid": 100182,
+    "bvid": "BV1dx411c7dc",
+    "card_type": "small_cover_v2",
+    "cid": 100190,
+    "cover": "https://i0.hdslb.com/bfs/fixture/183.jpg",
+    "danmaku": 0,
+    "desc": "样本文字189",
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字186",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100087,
+        "name": "样本文字187",
+        "toast": "将减少竖屏模式推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字191",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 13,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": null,
+    "owner_face": null,
+    "owner_mid": 100188,
+    "owner_name": "样本文字189",
+    "param": 100182,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": null,
+    "talk_back": "样本文字192",
+    "title": "样本文字184",
+    "tname": "微软",
+    "uri": "bilibili://video/100185",
+    "view": 4905
+  },
+  {
+    "aid": 100195,
+    "bvid": "BV1dx411c7d1",
+    "card_type": "small_cover_v2",
+    "cid": 100203,
+    "cover": "https://i0.hdslb.com/bfs/fixture/196.jpg",
+    "danmaku": 2125,
+    "desc": null,
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字199",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字200",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字204",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 300,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": null,
+    "owner_face": null,
+    "owner_mid": 100201,
+    "owner_name": "样本文字202",
+    "param": 100195,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": null,
+    "talk_back": "样本文字205",
+    "title": "样本文字197",
+    "tname": "泛式",
+    "uri": "bilibili://video/100198",
+    "view": 1706000
+  },
+  {
+    "aid": 100207,
+    "bvid": "BV1dx411c7dr",
+    "card_type": "small_cover_v2",
+    "cid": 100215,
+    "cover": "https://i0.hdslb.com/bfs/fixture/208.jpg",
+    "danmaku": 32,
+    "desc": null,
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字211",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字212",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 177,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": null,
+    "owner_face": null,
+    "owner_mid": 100213,
+    "owner_name": "样本文字214",
+    "param": 100207,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": null,
+    "talk_back": "样本文字216",
+    "title": "样本文字209",
+    "tname": "我的超真实职场日记",
+    "uri": "bilibili://video/100210",
+    "view": 56000
+  },
+  {
+    "aid": 100218,
+    "bvid": "BV1dx411c7dH",
+    "card_type": "small_cover_v2",
+    "cid": 100226,
+    "cover": "https://i0.hdslb.com/bfs/fixture/219.jpg",
+    "danmaku": 0,
+    "desc": null,
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字222",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字223",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字227",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 2711,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": null,
+    "owner_face": null,
+    "owner_mid": 100224,
+    "owner_name": "样本文字225",
+    "param": 100218,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": null,
+    "talk_back": "样本文字228",
+    "title": "样本文字220",
+    "tname": "白智英热歌",
+    "uri": "bilibili://video/100221",
+    "view": 2982
+  },
+  {
+    "aid": 100230,
+    "bvid": "BV1dx411c7R3",
+    "card_type": "small_cover_v2",
+    "cid": 100238,
+    "cover": "https://i0.hdslb.com/bfs/fixture/231.jpg",
+    "danmaku": 46,
+    "desc": null,
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字234",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字235",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字239",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 1402,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": null,
+    "owner_face": null,
+    "owner_mid": 100236,
+    "owner_name": "样本文字237",
+    "param": 100230,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": null,
+    "talk_back": "样本文字240",
+    "title": "样本文字232",
+    "tname": "整合包",
+    "uri": "bilibili://video/100233",
+    "view": 61000
+  },
+  {
+    "aid": 100242,
+    "bvid": "BV1dx411c79D",
+    "card_type": "small_cover_v2",
+    "cid": 100249,
+    "cover": "https://i0.hdslb.com/bfs/fixture/243.jpg",
+    "danmaku": 27,
+    "desc": "样本文字248",
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字246",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100087,
+        "name": "样本文字187",
+        "toast": "将减少竖屏模式推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字250",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 296,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": null,
+    "owner_face": null,
+    "owner_mid": 100247,
+    "owner_name": "样本文字248",
+    "param": 100242,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": null,
+    "talk_back": "样本文字251",
+    "title": "样本文字244",
+    "tname": "红军",
+    "uri": "bilibili://video/100245",
+    "view": 8109
+  },
+  {
+    "aid": 100253,
+    "bvid": "BV1dx411c79m",
+    "card_type": "small_cover_v2",
+    "cid": 100261,
+    "cover": "https://i0.hdslb.com/bfs/fixture/254.jpg",
+    "danmaku": 17000,
+    "desc": null,
+    "dislike_reasons": [
+      {
+        "id": 100114,
+        "name": "样本文字257",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字258",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100057,
+        "name": "样本文字262",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+      },
+      {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+      }
+    ],
+    "duration": 261,
+    "feedbacks": null,
+    "goto": "av",
+    "is_followed": false,
+    "like": null,
+    "owner_face": null,
+    "owner_mid": 100259,
+    "owner_name": "样本文字260",
+    "param": 100253,
+    "pgc_badge": null,
+    "pubdate": null,
+    "rcmd_reason": null,
+    "talk_back": "样本文字263",
+    "title": "样本文字255",
+    "tname": "乐高",
+    "uri": "bilibili://video/100256",
+    "view": 10625000
+  }
+]

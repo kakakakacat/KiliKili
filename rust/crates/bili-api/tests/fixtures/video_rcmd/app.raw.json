@@ -1,0 +1,2049 @@
+{
+ "code": 0,
+ "message": "OK",
+ "ttl": 1,
+ "data": {
+  "config": {
+   "column": 2,
+   "autoplay_card": 11,
+   "feed_clean_abtest": 0,
+   "home_transfer_test": 0,
+   "auto_refresh_time": 1200,
+   "show_inline_danmaku": 1,
+   "toast": {},
+   "single_autoplay_flag": 1,
+   "is_back_to_homepage": true,
+   "enable_rcmd_guide": true,
+   "auto_refresh_time_by_appear": 1800,
+   "auto_refresh_time_by_active": 1800,
+   "trigger_loadmore_left_line_num": -1,
+   "history_cache_size": 10,
+   "visible_area": 80,
+   "card_density_exp": 1,
+   "small_cover_wh_ratio": 1.333333,
+   "space_enlarge_exp": 1,
+   "auto_refresh_time_by_behavior": 5,
+   "story_mode_v2_guide_exp": 6,
+   "auto_refresh_by_behavior": 1,
+   "close_small_window": 1,
+   "three_point_style": 1,
+   "exposure_duration_start_ratio": 0.800000011920929,
+   "exposure_duration_end_ratio": 0.800000011920929,
+   "exposure_duration_min_ms": 1,
+   "rcmd_label_mng_entrance": 1,
+   "refresh_exp": {
+    "tab_icon_trigger_offset": 666
+   }
+  },
+  "interest_choose": {
+   "style": 31,
+   "items": [
+    {
+     "name": "样本文字1",
+     "icon": "https://i0.hdslb.com/bfs/fixture/2.jpg",
+     "id": 100003,
+     "sub_items": [
+      {
+       "id": 100004,
+       "name": "样本文字5"
+      },
+      {
+       "id": 100006,
+       "name": "样本文字7"
+      },
+      {
+       "id": 100008,
+       "name": "样本文字9"
+      },
+      {
+       "id": 100010,
+       "name": "样本文字11"
+      },
+      {
+       "id": 100012,
+       "name": "样本文字13"
+      },
+      {
+       "id": 100014,
+       "name": "样本文字15"
+      },
+      {
+       "id": 100016,
+       "name": "样本文字17"
+      },
+      {
+       "id": 100018,
+       "name": "样本文字19"
+      },
+      {
+       "id": 100020,
+       "name": "样本文字21"
+      },
+      {
+       "id": 100022,
+       "name": "样本文字23"
+      },
+      {
+       "id": 100024,
+       "name": "样本文字25"
+      },
+      {
+       "id": 100026,
+       "name": "样本文字27"
+      }
+     ],
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字28",
+     "icon": "https://i0.hdslb.com/bfs/fixture/29.jpg",
+     "id": 100030,
+     "sub_items": [
+      {
+       "id": 100031,
+       "name": "样本文字32"
+      },
+      {
+       "id": 100033,
+       "name": "样本文字34"
+      },
+      {
+       "id": 100035,
+       "name": "样本文字36"
+      },
+      {
+       "id": 100037,
+       "name": "样本文字38"
+      },
+      {
+       "id": 100039,
+       "name": "样本文字40"
+      },
+      {
+       "id": 100041,
+       "name": "样本文字42"
+      },
+      {
+       "id": 100043,
+       "name": "样本文字44"
+      },
+      {
+       "id": 100045,
+       "name": "样本文字46"
+      }
+     ],
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字47",
+     "icon": "https://i0.hdslb.com/bfs/fixture/48.jpg",
+     "id": 100049,
+     "sub_items": [
+      {
+       "id": 100050,
+       "name": "样本文字51"
+      },
+      {
+       "id": 100052,
+       "name": "样本文字53"
+      },
+      {
+       "id": 100054,
+       "name": "样本文字46"
+      }
+     ],
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字55",
+     "icon": "https://i0.hdslb.com/bfs/fixture/56.jpg",
+     "id": 100057,
+     "sub_items": [
+      {
+       "id": 100058,
+       "name": "样本文字59"
+      },
+      {
+       "id": 100060,
+       "name": "样本文字61"
+      },
+      {
+       "id": 100062,
+       "name": "样本文字63"
+      },
+      {
+       "id": 100064,
+       "name": "样本文字65"
+      },
+      {
+       "id": 100066,
+       "name": "样本文字46"
+      }
+     ],
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字67",
+     "icon": "https://i0.hdslb.com/bfs/fixture/68.jpg",
+     "id": 100069,
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字70",
+     "icon": "https://i0.hdslb.com/bfs/fixture/71.jpg",
+     "id": 100072,
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字73",
+     "icon": "https://i0.hdslb.com/bfs/fixture/74.jpg",
+     "id": 100075,
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字76",
+     "icon": "https://i0.hdslb.com/bfs/fixture/77.jpg",
+     "id": 100078,
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字79",
+     "icon": "https://i0.hdslb.com/bfs/fixture/80.jpg",
+     "id": 100081,
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字82",
+     "icon": "https://i0.hdslb.com/bfs/fixture/83.jpg",
+     "id": 100084,
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字85",
+     "icon": "https://i0.hdslb.com/bfs/fixture/86.jpg",
+     "id": 100087,
+     "max_subitems_show_count": 1000
+    },
+    {
+     "name": "样本文字88",
+     "icon": "https://i0.hdslb.com/bfs/fixture/89.jpg",
+     "id": 100090,
+     "max_subitems_show_count": 1000
+    }
+   ],
+   "title": "样本文字91",
+   "sub_title": "完善信息，推荐你感兴趣的内容",
+   "subpage_title": "选择你的兴趣",
+   "confirm_text": "选好了，进入首页",
+   "confirm_next_text": "下一步 1/3",
+   "confirm_out_text": "每类请至少选择一个",
+   "unique_id": 66,
+   "disable_back_skip": true,
+   "genders": [
+    {
+     "title": "样本文字92",
+     "id": 100093,
+     "icon": "https://i0.hdslb.com/bfs/fixture/94.jpg"
+    },
+    {
+     "title": "样本文字95",
+     "id": 100096,
+     "icon": "https://i0.hdslb.com/bfs/fixture/97.jpg"
+    }
+   ],
+   "gender_title": "你的性别",
+   "interest_title": "你想看什么",
+   "age_title": "你的年龄",
+   "ages": [
+    {
+     "title": "样本文字98",
+     "id": 100099
+    },
+    {
+     "title": "样本文字100",
+     "id": 100101
+    },
+    {
+     "title": "样本文字102",
+     "id": 100103
+    },
+    {
+     "title": "样本文字104",
+     "id": 100105
+    },
+    {
+     "title": "样本文字106",
+     "id": 100107
+    },
+    {
+     "title": "样本文字108",
+     "id": 100109
+    }
+   ],
+   "show_skip_three_point": true,
+   "subpage_confirm_text": "开始探索哔哩哔哩",
+   "subpage_next_text": "下一步 2/3",
+   "thirdpage_confirm_text": "选好了，进入首页",
+   "thirdpage_title": "你想看什么内容",
+   "thirdpage_subtitle": "（选择后将推荐你感兴趣的内容）",
+   "strategy": "5",
+   "max_items_show_count": 1000
+  },
+  "items": [
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "av",
+    "param": "100110",
+    "cover": "https://i0.hdslb.com/bfs/fixture/111.jpg",
+    "title": "样本文字112",
+    "uri": "bilibili://video/100113",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字115",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字116",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100126,
+     "up_name": "样本文字127",
+     "tid": 106971,
+     "tname": "相对论",
+     "aid": 100110
+    },
+    "player_args": {
+     "aid": 100110,
+     "cid": 100128,
+     "type": "av",
+     "duration": 1679
+    },
+    "idx": 1795884096,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字115",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字116",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"106971\"}"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字133",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"30412\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字134",
+    "three_point_v": "v2",
+    "cover_left_text_1": "37.8万",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "37.8万观看",
+    "cover_left_text_2": "1162",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "1162弹幕",
+    "cover_right_text": "27:59",
+    "cover_right_content_description": "27分钟59秒",
+    "rcmd_reason": "1万点赞",
+    "official_icon": 16,
+    "can_play": 1,
+    "rcmd_reason_style": {
+     "text": "样本文字135",
+     "text_color": "#FFFFFFFF",
+     "bg_color": "#FFFB9E60",
+     "border_color": "#FFFB9E60",
+     "text_color_night": "#E5E5E5",
+     "bg_color_night": "#BC7A4F",
+     "border_color_night": "#BC7A4F",
+     "bg_style": 1
+    },
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "av",
+    "param": "100136",
+    "cover": "https://i0.hdslb.com/bfs/fixture/137.jpg",
+    "title": "样本文字138",
+    "uri": "bilibili://video/100139",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字140",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字141",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100142,
+     "up_name": "样本文字143",
+     "tid": 53509,
+     "tname": "狗子",
+     "aid": 100136
+    },
+    "player_args": {
+     "aid": 100136,
+     "cid": 100144,
+     "type": "av",
+     "duration": 528
+    },
+    "idx": 1795884095,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字140",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字141",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"53509\"}"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字145",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"9955\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字146",
+    "three_point_v": "v2",
+    "cover_left_text_1": "2.2万",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "2.2万观看",
+    "cover_left_text_2": "116",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "116弹幕",
+    "cover_right_text": "8:48",
+    "cover_right_content_description": "8分钟48秒",
+    "desc_button": {
+     "text": "样本文字143",
+     "uri": "bilibili://video/100147",
+     "event": "nickname",
+     "type": 1
+    },
+    "official_icon": 16,
+    "can_play": 1,
+    "goto_icon": {
+     "icon_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/077GOeHOfO.png",
+     "icon_night_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/ldbCXtkoK2.png",
+     "icon_width": 16,
+     "icon_height": 16
+    },
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "av",
+    "param": "100148",
+    "cover": "https://i0.hdslb.com/bfs/fixture/149.jpg",
+    "title": "样本文字150",
+    "uri": "bilibili://video/100151",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字152",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字153",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100154,
+     "up_name": "样本文字155",
+     "tid": 17495,
+     "tname": "普京",
+     "aid": 100148
+    },
+    "player_args": {
+     "aid": 100148,
+     "cid": 100156,
+     "type": "av",
+     "duration": 1465
+    },
+    "idx": 1795884094,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字152",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字153",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"17495\"}"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字157",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"272568\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字158",
+    "three_point_v": "v2",
+    "cover_left_text_1": "2.4万",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "2.4万观看",
+    "cover_left_text_2": "8",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "8弹幕",
+    "cover_right_text": "24:25",
+    "cover_right_content_description": "24分钟25秒",
+    "desc_button": {
+     "text": "样本文字155",
+     "uri": "bilibili://video/100159",
+     "event": "nickname",
+     "type": 1
+    },
+    "official_icon": 17,
+    "can_play": 1,
+    "goto_icon": {
+     "icon_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/077GOeHOfO.png",
+     "icon_night_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/ldbCXtkoK2.png",
+     "icon_width": 16,
+     "icon_height": 16
+    },
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "av",
+    "param": "100160",
+    "cover": "https://i0.hdslb.com/bfs/fixture/161.jpg",
+    "title": "样本文字162",
+    "uri": "bilibili://video/100163",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字164",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字165",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100166,
+     "up_name": "样本文字167",
+     "tid": 85138074,
+     "tname": "秋日动物园",
+     "aid": 100160
+    },
+    "player_args": {
+     "aid": 100160,
+     "cid": 100168,
+     "type": "av",
+     "duration": 888
+    },
+    "idx": 1795884093,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字164",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字165",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"85138074\"}"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字145",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"9955\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字169",
+    "three_point_v": "v2",
+    "cover_left_text_1": "20.4万",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "20.4万观看",
+    "cover_left_text_2": "887",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "887弹幕",
+    "cover_right_text": "14:48",
+    "cover_right_content_description": "14分钟48秒",
+    "rcmd_reason": "1万点赞",
+    "official_icon": 16,
+    "can_play": 1,
+    "rcmd_reason_style": {
+     "text": "样本文字135",
+     "text_color": "#FFFFFFFF",
+     "bg_color": "#FFFB9E60",
+     "border_color": "#FFFB9E60",
+     "text_color_night": "#E5E5E5",
+     "bg_color_night": "#BC7A4F",
+     "border_color_night": "#BC7A4F",
+     "bg_style": 1
+    },
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "av",
+    "param": "100170",
+    "cover": "https://i0.hdslb.com/bfs/fixture/171.jpg",
+    "title": "样本文字172",
+    "uri": "bilibili://video/100173",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字174",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字175",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100176,
+     "up_name": "样本文字177",
+     "tid": 99748563,
+     "tname": "DeepSeek Harness",
+     "aid": 100170
+    },
+    "player_args": {
+     "aid": 100170,
+     "cid": 100178,
+     "type": "av",
+     "duration": 200
+    },
+    "idx": 1795884092,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字174",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字175",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"99748563\"}"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字179",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"50745389\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字180",
+    "three_point_v": "v2",
+    "cover_left_text_1": "624.2万",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "624.2万观看",
+    "cover_left_text_2": "3.3万",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "3.3万弹幕",
+    "cover_right_text": "3:20",
+    "cover_right_content_description": "3分钟20秒",
+    "rcmd_reason": "64万点赞",
+    "official_icon": 17,
+    "can_play": 1,
+    "rcmd_reason_style": {
+     "text": "样本文字181",
+     "text_color": "#FFFFFFFF",
+     "bg_color": "#FFFB9E60",
+     "border_color": "#FFFB9E60",
+     "text_color_night": "#E5E5E5",
+     "bg_color_night": "#BC7A4F",
+     "border_color_night": "#BC7A4F",
+     "bg_style": 1
+    },
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "vertical_av",
+    "param": "100182",
+    "cover": "https://i0.hdslb.com/bfs/fixture/183.jpg",
+    "title": "样本文字184",
+    "uri": "bilibili://video/100185",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字186",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100087,
+       "name": "样本文字187",
+       "toast": "将减少竖屏模式推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100188,
+     "up_name": "样本文字189",
+     "tid": 6615,
+     "tname": "微软",
+     "aid": 100182
+    },
+    "player_args": {
+     "aid": 100182,
+     "cid": 100190,
+     "type": "av",
+     "duration": 13
+    },
+    "idx": 1795884091,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字186",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100087,
+        "name": "样本文字187",
+        "toast": "将减少竖屏模式推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字191",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"6615\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字192",
+    "three_point_v": "v2",
+    "cover_left_text_1": "4905",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "4905观看",
+    "cover_left_text_2": "-",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "-弹幕",
+    "cover_right_text": "0:13",
+    "cover_right_content_description": "0分钟13秒",
+    "rcmd_reason": "竖屏",
+    "desc": "样本文字189",
+    "official_icon": 16,
+    "can_play": 1,
+    "rcmd_reason_style": {
+     "text": "样本文字193",
+     "text_color": "#FFFFFFFF",
+     "bg_color": "#FFFB9E60",
+     "border_color": "#FFFB9E60",
+     "text_color_night": "#E5E5E5",
+     "bg_color_night": "#BC7A4F",
+     "border_color_night": "#BC7A4F",
+     "bg_style": 1
+    },
+    "ff_cover": "https://i0.hdslb.com/bfs/fixture/194.jpg",
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "av",
+    "param": "100195",
+    "cover": "https://i0.hdslb.com/bfs/fixture/196.jpg",
+    "title": "样本文字197",
+    "uri": "bilibili://video/100198",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字199",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字200",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100201,
+     "up_name": "样本文字202",
+     "tid": 1390980,
+     "tname": "泛式",
+     "aid": 100195
+    },
+    "player_args": {
+     "aid": 100195,
+     "cid": 100203,
+     "type": "av",
+     "duration": 300
+    },
+    "idx": 1795884090,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字199",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字200",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"1390980\"}"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字204",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"281\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字205",
+    "three_point_v": "v2",
+    "cover_left_text_1": "170.6万",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "170.6万观看",
+    "cover_left_text_2": "2125",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "2125弹幕",
+    "cover_right_text": "5:00",
+    "cover_right_content_description": "5分钟00秒",
+    "desc_button": {
+     "text": "样本文字202",
+     "uri": "bilibili://video/100206",
+     "event": "nickname",
+     "type": 1
+    },
+    "official_icon": 16,
+    "can_play": 1,
+    "goto_icon": {
+     "icon_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/077GOeHOfO.png",
+     "icon_night_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/ldbCXtkoK2.png",
+     "icon_width": 16,
+     "icon_height": 16
+    },
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "av",
+    "param": "100207",
+    "cover": "https://i0.hdslb.com/bfs/fixture/208.jpg",
+    "title": "样本文字209",
+    "uri": "bilibili://video/100210",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字211",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字212",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100213,
+     "up_name": "样本文字214",
+     "tid": 73085833,
+     "tname": "我的超真实职场日记",
+     "aid": 100207
+    },
+    "player_args": {
+     "aid": 100207,
+     "cid": 100215,
+     "type": "av",
+     "duration": 177
+    },
+    "idx": 1795884089,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字211",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字212",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"73085833\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字216",
+    "three_point_v": "v2",
+    "cover_left_text_1": "5.6万",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "5.6万观看",
+    "cover_left_text_2": "32",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "32弹幕",
+    "cover_right_text": "2:57",
+    "cover_right_content_description": "2分钟57秒",
+    "desc_button": {
+     "text": "样本文字214",
+     "uri": "bilibili://video/100217",
+     "event": "nickname",
+     "type": 1
+    },
+    "official_icon": 16,
+    "can_play": 1,
+    "goto_icon": {
+     "icon_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/077GOeHOfO.png",
+     "icon_night_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/ldbCXtkoK2.png",
+     "icon_width": 16,
+     "icon_height": 16
+    },
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "av",
+    "param": "100218",
+    "cover": "https://i0.hdslb.com/bfs/fixture/219.jpg",
+    "title": "样本文字220",
+    "uri": "bilibili://video/100221",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字222",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字223",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100224,
+     "up_name": "样本文字225",
+     "tid": 108237957,
+     "tname": "白智英热歌",
+     "aid": 100218
+    },
+    "player_args": {
+     "aid": 100218,
+     "cid": 100226,
+     "type": "av",
+     "duration": 2711
+    },
+    "idx": 1795884088,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字222",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字223",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"108237957\"}"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字227",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"46524\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字228",
+    "three_point_v": "v2",
+    "cover_left_text_1": "2982",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "2982观看",
+    "cover_left_text_2": "-",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "-弹幕",
+    "cover_right_text": "45:11",
+    "cover_right_content_description": "45分钟11秒",
+    "desc_button": {
+     "text": "样本文字225",
+     "uri": "bilibili://video/100229",
+     "event": "nickname",
+     "type": 1
+    },
+    "can_play": 1,
+    "goto_icon": {
+     "icon_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/077GOeHOfO.png",
+     "icon_night_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/ldbCXtkoK2.png",
+     "icon_width": 16,
+     "icon_height": 16
+    },
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "av",
+    "param": "100230",
+    "cover": "https://i0.hdslb.com/bfs/fixture/231.jpg",
+    "title": "样本文字232",
+    "uri": "bilibili://video/100233",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字234",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字235",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100236,
+     "up_name": "样本文字237",
+     "tid": 551770,
+     "tname": "整合包",
+     "aid": 100230
+    },
+    "player_args": {
+     "aid": 100230,
+     "cid": 100238,
+     "type": "av",
+     "duration": 1402
+    },
+    "idx": 1795884087,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字234",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字235",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"551770\"}"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字239",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"47988\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字240",
+    "three_point_v": "v2",
+    "cover_left_text_1": "6.1万",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "6.1万观看",
+    "cover_left_text_2": "46",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "46弹幕",
+    "cover_right_text": "23:22",
+    "cover_right_content_description": "23分钟22秒",
+    "desc_button": {
+     "text": "样本文字237",
+     "uri": "bilibili://video/100241",
+     "event": "nickname",
+     "type": 1
+    },
+    "official_icon": 16,
+    "can_play": 1,
+    "goto_icon": {
+     "icon_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/077GOeHOfO.png",
+     "icon_night_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/ldbCXtkoK2.png",
+     "icon_width": 16,
+     "icon_height": 16
+    },
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "vertical_av",
+    "param": "100242",
+    "cover": "https://i0.hdslb.com/bfs/fixture/243.jpg",
+    "title": "样本文字244",
+    "uri": "bilibili://video/100245",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字246",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100087,
+       "name": "样本文字187",
+       "toast": "将减少竖屏模式推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100247,
+     "up_name": "样本文字248",
+     "tid": 12262,
+     "tname": "红军",
+     "aid": 100242
+    },
+    "player_args": {
+     "aid": 100242,
+     "cid": 100249,
+     "type": "av",
+     "duration": 296
+    },
+    "idx": 1795884086,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字246",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100087,
+        "name": "样本文字187",
+        "toast": "将减少竖屏模式推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字250",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"12262\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字251",
+    "three_point_v": "v2",
+    "cover_left_text_1": "8109",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "8109观看",
+    "cover_left_text_2": "27",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "27弹幕",
+    "cover_right_text": "4:56",
+    "cover_right_content_description": "4分钟56秒",
+    "rcmd_reason": "竖屏",
+    "desc": "样本文字248",
+    "official_icon": 17,
+    "can_play": 1,
+    "rcmd_reason_style": {
+     "text": "样本文字193",
+     "text_color": "#FFFFFFFF",
+     "bg_color": "#FFFB9E60",
+     "border_color": "#FFFB9E60",
+     "text_color_night": "#E5E5E5",
+     "bg_color_night": "#BC7A4F",
+     "border_color_night": "#BC7A4F",
+     "bg_style": 1
+    },
+    "ff_cover": "https://i0.hdslb.com/bfs/fixture/252.jpg",
+    "cover_info_priority": 123
+   },
+   {
+    "card_type": "small_cover_v2",
+    "card_goto": "av",
+    "goto": "av",
+    "param": "100253",
+    "cover": "https://i0.hdslb.com/bfs/fixture/254.jpg",
+    "title": "样本文字255",
+    "uri": "bilibili://video/100256",
+    "three_point": {
+     "dislike_reasons": [
+      {
+       "id": 100114,
+       "name": "样本文字257",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字258",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100117,
+       "name": "样本文字118",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 100075,
+       "name": "样本文字119",
+       "toast": "将减少相似内容推荐"
+      },
+      {
+       "id": 1,
+       "name": "样本文字120",
+       "toast": "将减少相似内容推荐"
+      }
+     ],
+     "feedbacks": [
+      {
+       "id": 1,
+       "name": "样本文字121",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100122,
+       "name": "样本文字123",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100057,
+       "name": "样本文字124",
+       "toast": "将优化首页此类内容"
+      },
+      {
+       "id": 100114,
+       "name": "样本文字125",
+       "toast": "将优化首页此类内容"
+      }
+     ],
+     "watch_later": 1
+    },
+    "args": {
+     "up_id": 100259,
+     "up_name": "样本文字260",
+     "tid": 6048,
+     "tname": "乐高",
+     "aid": 100253
+    },
+    "player_args": {
+     "aid": 100253,
+     "cid": 100261,
+     "type": "av",
+     "duration": 261
+    },
+    "idx": 1795884085,
+    "three_point_v2": [
+     {
+      "title": "样本文字129",
+      "type": "watch_later",
+      "icon": "https://i0.hdslb.com/bfs/fixture/130.jpg",
+      "icon_night": "https://i0.hdslb.com/bfs/activity-plat/static/20240103/0977767b2e79d8ad0a36a731068a83d7/eIyDu5U7GA.png"
+     },
+     {
+      "title": "样本文字131",
+      "subtitle": "样本文字132",
+      "reasons": [
+       {
+        "id": 100114,
+        "name": "样本文字257",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字258",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"6048\"}"
+       },
+       {
+        "id": 100057,
+        "name": "样本文字262",
+        "toast": "将减少相似内容推荐",
+        "extend": "{\"tid\":\"11212\"}"
+       },
+       {
+        "id": 100117,
+        "name": "样本文字118",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 100075,
+        "name": "样本文字119",
+        "toast": "将减少相似内容推荐"
+       },
+       {
+        "id": 1,
+        "name": "样本文字120",
+        "toast": "将减少相似内容推荐"
+       }
+      ],
+      "type": "dislike"
+     }
+    ],
+    "talk_back": "样本文字263",
+    "three_point_v": "v2",
+    "cover_left_text_1": "1062.5万",
+    "cover_left_icon_1": 1,
+    "cover_left_1_content_description": "1062.5万观看",
+    "cover_left_text_2": "1.7万",
+    "cover_left_icon_2": 3,
+    "cover_left_2_content_description": "1.7万弹幕",
+    "cover_right_text": "4:21",
+    "cover_right_content_description": "4分钟21秒",
+    "desc_button": {
+     "text": "样本文字260",
+     "uri": "bilibili://video/100264",
+     "event": "nickname",
+     "type": 1
+    },
+    "official_icon": 16,
+    "can_play": 1,
+    "goto_icon": {
+     "icon_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/077GOeHOfO.png",
+     "icon_night_url": "https://i0.hdslb.com/bfs/activity-plat/static/20230227/0977767b2e79d8ad0a36a731068a83d7/ldbCXtkoK2.png",
+     "icon_width": 16,
+     "icon_height": 16
+    },
+    "cover_info_priority": 123
+   }
+  ]
+ }
+}

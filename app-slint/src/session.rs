@@ -13,6 +13,11 @@
 //!
 //! 取 buvid 失败**不阻塞**取数：热门不带也能取到，只是更容易被风控；
 //! 取 mixin key 失败则 Web / 桌面端推荐没法签名，那一条明确报错。
+//!
+//! App 端接口（推荐的 App 来源、直播）的 `buvid` 头是另一个东西：本地生成的
+//! 设备 buvid（基线 `LoginUtils.generateBuvid`），进程内只生成一次，
+//! 不随 [`Session::invalidate`] 换——换一次等于换一台设备。它同样本该持久化，
+//! 随模块 4 一起做。
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -25,9 +30,10 @@ use bili_domain::redact::Redacted;
 pub struct Anonymous {
     /// `buvid3=…; buvid4=…`；取失败时为 `None`。
     pub cookie: Option<String>,
-    /// App 端推荐的 `buvid` 头。基线用的是本地生成的设备 buvid
-    /// （`LoginUtils.generateBuvid`）；这里先借 spi 给的 `buvid3`，实测
-    /// （2026-11-29，匿名）App 端照常返回推荐。
+    /// App 端接口的 `buvid` 头：设备 buvid，见模块文档。
+    ///
+    /// #336 起先借的是 spi 给的 `buvid3`，App 端推荐照常返回；但直播分区
+    /// 列表拿它会 `-352`（#342 实测），于是改回与基线一致的本地生成。
     pub buvid: String,
     /// WBI mixin key；取失败时为 `None`。
     pub mixin_key: Option<String>,
@@ -82,16 +88,26 @@ async fn fetch() -> Anonymous {
         .await
         .ok()
         .and_then(|r| bili_api::defaults::parse_spi(&r.body).ok());
-    let (cookie, buvid) = match spi {
-        Some((b3, b4)) => (Some(format!("buvid3={b3}; buvid4={b4}")), b3),
-        None => (None, String::new()),
-    };
+    let cookie = spi.map(|(b3, b4)| format!("buvid3={b3}; buvid4={b4}"));
     let mut ctx = base;
     ctx.cookie = cookie.clone().map(Redacted::new);
     let mixin_key = bili_api::nav::fetch_mixin_key(&transport, &ctx).await.ok();
     Anonymous {
         cookie,
-        buvid,
+        buvid: device_buvid().to_owned(),
         mixin_key,
     }
+}
+
+/// 进程内唯一的设备 buvid。系统随机源不可用时退回全零字节——那只会让所有
+/// 这样的进程共用一个 buvid（更容易被风控），不影响请求能否发出。
+fn device_buvid() -> &'static str {
+    static BUVID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BUVID.get_or_init(|| {
+        let mut bytes = [0u8; 16];
+        if let Err(e) = getrandom::fill(&mut bytes) {
+            eprintln!("取随机数失败，设备 buvid 用全零：{e}");
+        }
+        bili_api::defaults::app_buvid(bytes)
+    })
 }

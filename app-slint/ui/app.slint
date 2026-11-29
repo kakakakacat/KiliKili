@@ -1,16 +1,17 @@
 // KiliKili 的 Slint 宿主入口：目前只有首页（RFC §7.2 模块 1，issue #334）。
 //
 // 首页六个标签照 Flutter 的 `HomeTabType` 的顺序：直播 / 推荐 / 热门 / 分区 /
-// 番剧 / 影视。已做推荐（#336）、热门（#335）、分区（#340）、番剧与影视
-// （#343），直播是占位。
+// 番剧 / 影视。六个都已迁移：直播（#342）、推荐（#336）、热门（#335）、
+// 分区（#340）、番剧与影视（#343）。
 
 import { Theme } from "theme.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
 import { PgcPage, PgcFeed, PgcTabView, PgcCard, TimelineDayView } from "pgc_page.slint";
+import { LivePage, LiveFeed } from "live_page.slint";
 
-export { CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView }
+export { CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
@@ -100,14 +101,6 @@ component TabChip inherits Rectangle {
     }
 }
 
-component Placeholder inherits Rectangle {
-    in property <string> label;
-    Text {
-        text: "「\{label}」尚未迁移到 Slint";
-        color: Theme.outline;
-    }
-}
-
 export component AppWindow inherits Window {
     title: "KiliKili";
     preferred-width: 1100px;
@@ -122,7 +115,9 @@ export component AppWindow inherits Window {
     // 只给调试出图用（main.rs 的 KK_SCROLL）。
     callback debug-scroll(int);
     debug-scroll(n) => {
-        if current-tab == 4 {
+        if current-tab == 0 {
+            live-page.scroll-pages(n);
+        } else if current-tab == 4 {
             bangumi-page.scroll-pages(n);
         } else if current-tab == 5 {
             cinema-page.scroll-pages(n);
@@ -134,7 +129,9 @@ export component AppWindow inherits Window {
     }
 
     function refresh-current() {
-        if current-tab == 1 {
+        if current-tab == 0 {
+            LiveFeed.refresh();
+        } else if current-tab == 1 {
             RcmdFeed.refresh();
         } else if current-tab == 2 {
             HotFeed.refresh();
@@ -149,8 +146,11 @@ export component AppWindow inherits Window {
     // Rust 侧对已经取过的分区什么也不做，所以每次切过来都调一次无妨。
     // 启动时就落在分区页（KK_TAB=3）的情况由 Rust 的 install 处理：这里的
     // init 会早于 Rust 接上回调。
+    // 直播页同理，第一次露面时发首屏请求。
     changed current-tab => {
-        if current-tab == 3 {
+        if current-tab == 0 {
+            LiveFeed.activate();
+        } else if current-tab == 3 {
             RankFeed.select(RankFeed.current);
         } else if current-tab == 4 || current-tab == 5 {
             // 番剧 / 影视同理：第一次露面才请求，Rust 侧对已露面的什么也不做。
@@ -210,6 +210,10 @@ export component AppWindow inherits Window {
             // 各标签的页面用 visible 切换而不是 `if`：`if` 会销毁再重建，
             // 已加载的列表和滚动位置都会丢（Flutter 那边是 keepAlive）。
             Rectangle {
+                live-page := LivePage {
+                    visible: current-tab == 0;
+                }
+
                 rcmd-grid := FeedGrid {
                     visible: current-tab == 1;
                     main-spacing: 8px;
@@ -261,11 +265,6 @@ export component AppWindow inherits Window {
                     visible: current-tab == 5;
                     tab: PgcFeed.tabs[1];
                     index: 1;
-                }
-
-                for label[i] in tabs: Placeholder {
-                    visible: i == 0 && i == current-tab;
-                    label: label;
                 }
             }
         }

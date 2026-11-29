@@ -1,0 +1,182 @@
+// 首页「直播」标签（#342），对应 Flutter 的 `LivePage`：顶部一行分区入口
+// （「推荐」+ 服务端下发的入口），选了分区后多一行排序标签，下面是封面卡片
+// 网格。取数、分页、到底判断都在 Rust（src/feeds.rs、bili_domain::live）。
+//
+// 与 Flutter 版的差别：
+//
+// - 两行标签固定在网格上方，不随列表滚走。Flutter 是 SliverPinnedHeader，
+//   滚动后同样钉在顶部；只是「我的关注」区块会先滚走——那个区块未登录时
+//   服务端不下发，随账号模块（4）再做，到时再改成随列表滚动的头部。
+// - 标签行用 Flickable 横向拖动；鼠标滚轮在 Slint 的 Flickable 上是竖直
+//   方向，所以桌面上要拖动或用触控板横滑。
+// - 「游戏赛事」「全部标签」两个按钮没做：一个是 webview，一个是另一个页面，
+//   都不在 #342 的范围。
+
+import { Theme } from "theme.slint";
+import { VideoCard } from "cover_card.slint";
+import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+
+// 由 Rust（src/feeds.rs）写入。
+export global LiveFeed {
+    in property <[VideoCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    // 分区入口的名字，第 0 项是「推荐」（同 Flutter 的 areaIndex：0 是推荐，
+    // i 是服务端下发的第 i - 1 个入口）。
+    in property <[string]> areas;
+    in property <int> current-area;
+    // 当前分区的排序标签；「推荐」下为空。
+    in property <[string]> tags;
+    in property <int> current-tag;
+    // 卡片显示首帧而不是封面（Flutter 的 showFirstFrame）。
+    in property <bool> first-frame;
+    // 换了分区或排序、新列表回来时自增，网格回到顶部。
+    in property <int> scroll-top-token;
+    // 标签页第一次露面时调；之后再调什么也不做。
+    callback activate();
+    callback select-area(int);
+    callback select-tag(int);
+    callback toggle-first-frame();
+    callback load-more();
+    callback retry();
+    callback refresh();
+}
+
+// Flutter 的 `SearchText`：圆角 6，内边距 (8, 5)，行高 1；选中时
+// secondaryContainer 底，否则透明。
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <length> font-size: 14px;
+    callback clicked();
+    height: font-size + 10px;
+    width: text.preferred-width + 16px;
+    border-radius: 6px;
+    background: selected ? Theme.secondary-container : transparent;
+    text := Text {
+        text: label;
+        font-size: font-size;
+        color: selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 一行可横向拖动的标签。
+component ChipRow inherits Flickable {
+    in property <[string]> labels;
+    in property <int> current;
+    in property <length> font-size: 14px;
+    callback picked(int);
+    content-width: row.preferred-width;
+    content-height: self.height;
+    row := HorizontalLayout {
+        spacing: 12px;
+        padding-right: 8px;
+        alignment: start;
+        for label[i] in labels: Chip {
+            y: (parent.height - self.height) / 2;
+            label: label;
+            font-size: font-size;
+            selected: i == current;
+            clicked => {
+                picked(i);
+            }
+        }
+    }
+}
+
+component IconToggle inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    background: touch.has-hover ? Theme.surface-container-highest : transparent;
+    Image {
+        source: icon;
+        colorize: Theme.on-surface-variant;
+        width: 18px;
+        height: 18px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component LivePage inherits Rectangle {
+    // 调试出图用（KK_SCROLL）。
+    public function scroll-pages(n: int) {
+        grid.scroll-pages(n);
+    }
+
+    VerticalLayout {
+        // 分区入口：高 10 + 14（字号）+ 上下各 8 的内边距。
+        HorizontalLayout {
+            height: 40px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            ChipRow {
+                labels: LiveFeed.areas;
+                current: LiveFeed.current-area;
+                picked(i) => {
+                    LiveFeed.select-area(i);
+                }
+            }
+
+            IconToggle {
+                y: (parent.height - self.height) / 2;
+                icon: LiveFeed.first-frame ? @image-url("icons/first_frame.svg") : @image-url("icons/image.svg");
+                clicked => {
+                    LiveFeed.toggle-first-frame();
+                }
+            }
+        }
+
+        // 排序标签：高 8 + 10 + 13（字号），只在选了分区且服务端给了标签时出现。
+        if LiveFeed.tags.length > 0: HorizontalLayout {
+            height: 31px;
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 8px;
+            ChipRow {
+                labels: LiveFeed.tags;
+                current: LiveFeed.current-tag;
+                font-size: 13px;
+                picked(i) => {
+                    LiveFeed.select-tag(i);
+                }
+            }
+        }
+
+        grid := FeedGrid {
+            // Style.cardSpace，主轴与交叉轴都是 8（LivePage 的 gridDelegate）。
+            main-spacing: 8px;
+            cross-spacing: 8px;
+            items: LiveFeed.items;
+            phase: LiveFeed.phase;
+            error: LiveFeed.error;
+            footer: LiveFeed.footer;
+            footer-error: LiveFeed.footer-error;
+            scroll-top-token: LiveFeed.scroll-top-token;
+            load-more => {
+                LiveFeed.load-more();
+            }
+            retry => {
+                LiveFeed.retry();
+            }
+        }
+    }
+}

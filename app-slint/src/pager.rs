@@ -155,6 +155,13 @@ impl Pager {
         }
     }
 
+    /// 接口自己给了「已到底」的线索（直播：`has_more`、`count`，规则在
+    /// `bili_domain::live::live_feed_reached_end`）。在 [`Self::finish`] 之后
+    /// 调；之后只有刷新能再发请求。
+    pub fn mark_end(&mut self) {
+        self.end = true;
+    }
+
     pub const fn is_end(&self) -> bool {
         self.end
     }
@@ -255,5 +262,17 @@ mod tests {
         assert!(p.more().is_none());
         let t = p.retry().unwrap_or_else(|| panic!("应能重试"));
         assert!(t.first);
+    }
+
+    #[test]
+    fn marked_end_blocks_more_until_refresh() {
+        let mut p = Pager::default();
+        let t = p.refresh();
+        assert_eq!(p.finish(t, Ok((20, 1))), Outcome::Replace);
+        p.mark_end();
+        assert!(p.is_end());
+        assert!(p.more().is_none());
+        p.refresh();
+        assert!(!p.is_end());
     }
 }

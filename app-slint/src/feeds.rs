@@ -159,7 +159,7 @@ struct Job {
 
 /// 跨线程传回来的卡片数据（`VideoCard` 里有 `Image`，不是 `Send`）。
 #[derive(Debug, Clone)]
-struct CardData {
+pub(crate) struct CardData {
     title: String,
     up_name: String,
     view: String,
@@ -1029,7 +1029,7 @@ fn duration(d: Option<i64>) -> String {
         .unwrap_or_default()
 }
 
-fn hot_card(item: &FeedVideoItem, (now, offset): (i64, i64)) -> CardData {
+pub(crate) fn hot_card(item: &FeedVideoItem, (now, offset): (i64, i64)) -> CardData {
     CardData {
         title: item.title.clone().unwrap_or_default(),
         up_name: item.owner.name.clone().unwrap_or_default(),
@@ -1113,7 +1113,7 @@ fn live_card(item: &LiveRoomCard) -> CardData {
     }
 }
 
-fn to_card(c: CardData) -> VideoCard {
+pub(crate) fn to_card(c: CardData) -> VideoCard {
     VideoCard {
         title: c.title.into(),
         up_name: c.up_name.into(),
@@ -1164,7 +1164,7 @@ fn load_covers(
 }
 
 /// 只有那一行的封面地址仍是这张图时才贴：刷新后同一行可能已经换了视频。
-fn set_cover(model: &VecModel<VideoCard>, row: usize, url: &str, px: &Pixels) {
+pub(crate) fn set_cover(model: &VecModel<VideoCard>, row: usize, url: &str, px: &Pixels) {
     if let Some(mut card) = model.row_data(row)
         && card.cover_url.as_str() == url
     {

@@ -17,6 +17,8 @@
 //!   配合 `KK_TAB=0` 验分区列表与排序标签。
 //! - `KK_TOUCH=1`：按触屏设备出界面（#346 的卡片档位），在桌面上验 Android /
 //!   iOS 的外观；`KK_TOUCH=0` 反过来。
+//! - `KK_PAGE=n`：启动后打开第 n 个二级页（1 每周必看、2 入站必刷，#359）。
+//! - `KK_SERIES_PICKER=1`：配合 `KK_PAGE=1`，出图前打开期号弹窗。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
 //!   `KK_WINDOW_SIZE=400,800 KK_TOUCH=1` 出卡片档）。
 
@@ -26,6 +28,7 @@ mod covers;
 mod feeds;
 mod pager;
 mod pgc;
+mod popular;
 mod session;
 
 use std::time::Duration;
@@ -79,13 +82,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let session = std::sync::Arc::new(session::Session::default());
     feeds::install(&app, rt.handle().clone(), covers.clone(), session.clone());
-    pgc::install(&app, rt.handle().clone(), covers, session);
+    pgc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    popular::install(&app, rt.handle().clone(), covers, session);
+    install_mouse_back(&app);
+    if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
+        app.invoke_open_page(p);
+    }
 
     schedule_snapshot(&app);
     app.run()?;
     // 运行时里可能还有在飞的封面下载；不等它们，直接丢。
     rt.shutdown_background();
     Ok(())
+}
+
+/// 鼠标侧键「后退」= 从二级页回首页（#359）。
+///
+/// 在 winit 层截：Slint 的 `TouchArea` 会把各个键的按下都吃掉，侧键按在
+/// 卡片上就传不到外层，在 `.slint` 里接不全。
+fn install_mouse_back(app: &AppWindow) {
+    use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
+    use slint::winit_030::{EventResult, WinitWindowAccessor};
+    let weak = app.as_weak();
+    app.window()
+        .on_winit_window_event(move |_, event| match event {
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Back,
+                ..
+            } => match weak.upgrade() {
+                Some(app) if app.get_page() != 0 => {
+                    app.invoke_back();
+                    EventResult::PreventDefault
+                }
+                _ => EventResult::Propagate,
+            },
+            _ => EventResult::Propagate,
+        });
 }
 
 /// 是不是触屏设备，决定封面卡片用哪一档外观（#346，判档在 `Theme.flat`）。
@@ -143,6 +176,14 @@ fn schedule_snapshot(app: &AppWindow) {
         slint::Timer::single_shot(Duration::from_millis(ms / 2), move || {
             if let Some(app) = weak.upgrade() {
                 app.invoke_debug_scroll(i32::try_from(scrolls).unwrap_or(i32::MAX));
+            }
+        });
+    }
+    if std::env::var("KK_SERIES_PICKER").is_ok_and(|v| v == "1") {
+        let weak = weak.clone();
+        slint::Timer::single_shot(Duration::from_millis(ms * 3 / 4), move || {
+            if let Some(app) = weak.upgrade() {
+                app.global::<PopularFeed>().set_debug_picker(true);
             }
         });
     }

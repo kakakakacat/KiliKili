@@ -17,9 +17,10 @@
 //! ## 请求头
 //!
 //! 每周必看与入站必刷在基线里额外带了桌面端 UA、`origin` 与 `referer`
-//! （不带会被风控拦）。这些值的真相源在 Dart（`BrowserUa.pc`、
-//! `HttpString.baseUrl`），由调用方放进 [`RequestContext`] 传入，Rust
-//! 不另存一份。
+//! （不带会被风控拦），由调用方放进 [`RequestContext`] 传入。Flutter 宿主
+//! 从 Dart 传（`RustVideoFeed._webHeaders`）；Slint 宿主没有 Dart 可问，用
+//! [`crate::defaults::with_web_page_headers`] 与这里的 [`series_referer`] /
+//! [`PRECIOUS_REFERER`]（#359）。两份并存的理由与期限同 [`crate::defaults`]。
 
 use bili_domain::error::DomainError;
 use bili_domain::video_feed::{
@@ -45,6 +46,20 @@ pub mod path {
 /// 基线给每周必看/入站必刷带的 `web_location`。值照抄，不求甚解——它是
 /// 风控用的页面标识，换一个值会被拒。
 const WEB_LOCATION: &str = "333.934";
+
+/// 每周必看两条接口的 `referer`：期号列表不带期号，某一期带
+/// `?num=`（基线 `RustVideoFeed.seriesList` / `seriesOne`）。
+#[must_use]
+pub fn series_referer(number: Option<i64>) -> String {
+    const PAGE: &str = "https://www.bilibili.com/v/popular/weekly";
+    match number {
+        Some(n) => format!("{PAGE}?num={n}"),
+        None => PAGE.to_owned(),
+    }
+}
+
+/// 入站必刷的 `referer`（基线 `RustVideoFeed.precious`）。
+pub const PRECIOUS_REFERER: &str = "https://www.bilibili.com/v/popular/history";
 
 /// 热门列表请求。不签名（基线也没签）。
 #[must_use]
@@ -538,8 +553,20 @@ impl SeriesListItemDto {
 mod tests {
     use super::{
         hot_request, parse_list_in_data, parse_related, parse_series_one, popular_precious_request,
-        rank_request, related_request,
+        rank_request, related_request, series_referer,
     };
+
+    #[test]
+    fn series_referer_carries_the_number_only_for_one_issue() {
+        assert_eq!(
+            series_referer(None),
+            "https://www.bilibili.com/v/popular/weekly"
+        );
+        assert_eq!(
+            series_referer(Some(300)),
+            "https://www.bilibili.com/v/popular/weekly?num=300"
+        );
+    }
 
     fn envelope(data: &str) -> String {
         format!(r#"{{"code":0,"message":"0","ttl":1,"data":{data}}}"#)

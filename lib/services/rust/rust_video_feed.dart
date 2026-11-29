@@ -51,6 +51,10 @@ abstract final class RustVideoFeed {
   static const String _notReady = 'Rust Core 未就绪，该列表暂不可用';
 
   /// 每周必看与入站必刷在基线里额外带的桌面端请求头：不带会被风控拦。
+  ///
+  /// Slint 宿主那份在 `bili_api::defaults::with_web_page_headers` 与
+  /// `video_feed::series_referer`（#359）。这里暂留：两页整页迁到 Slint 后
+  /// 随 Flutter 页面一起删，改值时两边同步。
   static List<(String, String)> _webHeaders(String referer) => [
     ('user-agent', BrowserUa.pc),
     ('origin', HttpString.baseUrl),

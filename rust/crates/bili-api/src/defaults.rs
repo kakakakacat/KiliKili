@@ -27,6 +27,10 @@ pub const WWW_BASE_URL: &str = "https://www.bilibili.com";
 /// 这一条；值看起来古怪，但服务端见过的就是它，别「修」成浏览器 UA。
 pub const USER_AGENT: &str = "Dart/3.6 (dart:io)";
 
+/// 桌面浏览器 UA，基线 `BrowserUa.pc`。只用在要「装成网页」的接口上（每周
+/// 必看、入站必刷，见 [`with_web_page_headers`]）。
+pub const PC_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.2 Safari/605.1.15";
+
 /// 基线 `BaseOptions.receiveTimeout`。
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -159,9 +163,44 @@ pub fn anonymous_context() -> RequestContext {
     }
 }
 
+/// 把上下文改成「从网页某一页发出」：桌面 UA、`origin` 为主站、给定的
+/// `referer`。每周必看与入站必刷不带这组头会被风控拦（基线
+/// `RustVideoFeed._webHeaders`）。
+///
+/// 是**替换**而不是追加：基线把这三条追加在账号头后面，靠 Dio 后写覆盖
+/// 先写；Rust 的传输层对重名头的处理不保证同样，所以这里先删再加。
+#[must_use]
+pub fn with_web_page_headers(mut ctx: RequestContext, referer: &str) -> RequestContext {
+    ctx.headers
+        .retain(|(k, _)| !matches!(k.as_str(), "user-agent" | "origin" | "referer"));
+    ctx.headers
+        .push(("user-agent".to_owned(), PC_USER_AGENT.to_owned()));
+    ctx.headers
+        .push(("origin".to_owned(), WWW_BASE_URL.to_owned()));
+    ctx.headers.push(("referer".to_owned(), referer.to_owned()));
+    ctx
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_page_headers_replace_rather_than_duplicate() {
+        let ctx = with_web_page_headers(anonymous_context(), "https://example.invalid/p");
+        let values = |k: &str| {
+            ctx.headers
+                .iter()
+                .filter(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(values("user-agent"), vec![PC_USER_AGENT]);
+        assert_eq!(values("origin"), vec![WWW_BASE_URL]);
+        assert_eq!(values("referer"), vec!["https://example.invalid/p"]);
+        // 账号头不受影响。
+        assert_eq!(values("app-key"), vec!["android64"]);
+    }
 
     #[test]
     fn anonymous_context_carries_the_baseline_headers_and_no_credentials() {

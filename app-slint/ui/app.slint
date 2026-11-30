@@ -1,5 +1,5 @@
-// KiliKili 的 Slint 宿主入口：首页（RFC §7.2 模块 1，#334）与搜索
-// （模块 2，#362 / #364）。
+// KiliKili 的 Slint 宿主入口：首页（RFC §7.2 模块 1，#334）、搜索
+// （模块 2，#362 / #364）与视频详情（模块 3，#369）。
 //
 // 首页六个标签照 Flutter 的 `HomeTabType` 的顺序：直播 / 推荐 / 热门 / 分区 /
 // 番剧 / 影视。六个都已迁移：直播（#342）、推荐（#336）、热门（#335）、
@@ -16,8 +16,10 @@ import { SearchPage, SearchFeed, HotWord, SuggestRow, Span } from "search_page.s
 import { SearchResultPage, SearchResults, ResultItem, FilterOption } from "search_result_page.slint";
 import { VideoPlayer, Player } from "player.slint";
 export { Player, PlayerPhase, QualityItem } from "player.slint";
+import { DetailPage, DetailFeed, PartRow } from "detail_page.slint";
+import { Nav } from "nav.slint";
 
-export { Theme, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption }
+export { Theme, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, Nav }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
@@ -127,18 +129,19 @@ export component AppWindow inherits Window {
     // 默认打开「推荐」，与 Flutter 一致。
     in-out property <int> current-tab: 1;
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
-    // （#359），3 = 搜索，4 = 搜索结果（#364）。首页一直建着、只是藏起来，
-    // 回来时列表和滚动位置都在。
+    // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369）。首页
+    // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
-    // 返回规则写死在这里：结果页回搜索页，其余回首页。够现在这几页用；
-    // 真正的返回栈是模块 0（#347）的事。
+    // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
     in-out property <int> page: 0;
+    // 详情页换视频时滚回顶部（src/detail.rs 写）。
+    in property <int> detail-scroll-token;
     public function back() {
-        page = page == 4 ? 3 : 0;
+        Nav.back();
     }
 
     public function open-page(p: int) {
-        page = p;
+        Nav.open-page(p);
         if p == 1 {
             PopularFeed.open-series();
         } else if p == 2 {
@@ -186,6 +189,8 @@ export component AppWindow inherits Window {
             SearchFeed.refresh-discover();
         } else if page == 4 {
             SearchResults.refresh();
+        } else if page == 5 {
+            DetailFeed.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -370,12 +375,22 @@ export component AppWindow inherits Window {
                 root.back();
             }
             searched => {
-                page = 4;
+                open-page(4);
                 SearchResults.open(SearchFeed.result-keyword);
             }
         }
 
         if page == 4: SearchResultPage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 详情页常驻（visible 切换）：返回栈回到它时 Rust 只换内容，滚动区
+        // 要能从外面滚回顶部，得有名字。
+        DetailPage {
+            visible: page == 5;
+            scroll-token: detail-scroll-token;
             back => {
                 root.back();
             }

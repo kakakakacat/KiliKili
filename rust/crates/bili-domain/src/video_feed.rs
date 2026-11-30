@@ -73,6 +73,19 @@ pub struct FeedVideoItem {
     pub pgc_label: Option<String>,
 }
 
+impl FeedVideoItem {
+    /// 点这张卡要打开的普通视频（UGC 详情页）的 BV 号。基线
+    /// `pushVideoH`：带 `redirect_url` 的是番剧 / 影视，跳 PGC 页（另一个
+    /// 模块），宿主先不响应，这里给 `None`。
+    #[must_use]
+    pub fn video_bvid(&self) -> Option<&str> {
+        if self.redirect_url.as_deref().is_some_and(|u| !u.is_empty()) {
+            return None;
+        }
+        self.bvid.as_deref().filter(|b| !b.is_empty())
+    }
+}
+
 /// UP 主。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FeedOwner {
@@ -346,6 +359,21 @@ mod tests {
             latest_series_number(&[series(None), series(Some(299))]),
             None
         );
+    }
+
+    #[test]
+    fn redirected_items_do_not_open_the_video_page() {
+        assert_eq!(item().video_bvid(), Some("BV1Fixture01"));
+        let pgc = FeedVideoItem {
+            redirect_url: Some("https://www.bilibili.com/bangumi/play/ep1".to_owned()),
+            ..item()
+        };
+        assert_eq!(pgc.video_bvid(), None);
+        let blank = FeedVideoItem {
+            redirect_url: Some(String::new()),
+            ..item()
+        };
+        assert_eq!(blank.video_bvid(), Some("BV1Fixture01"));
     }
 
     fn item() -> FeedVideoItem {

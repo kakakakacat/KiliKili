@@ -169,6 +169,8 @@ pub(crate) struct CardData {
     badge: String,
     follow_stat: bool,
     cover_url: String,
+    /// 点击进详情页的 BV 号；空串 = 这张卡暂时没有去处（#369）。
+    bvid: String,
 }
 
 struct Fetched {
@@ -1045,6 +1047,7 @@ pub(crate) fn hot_card(item: &FeedVideoItem, (now, offset): (i64, i64)) -> CardD
         badge: String::new(),
         follow_stat: false,
         cover_url: cover_url(item.cover.as_deref()),
+        bvid: item.video_bvid().unwrap_or_default().to_owned(),
     }
 }
 
@@ -1063,6 +1066,8 @@ fn pgc_rank_card(item: &PgcRankItem) -> CardData {
         badge: String::new(),
         follow_stat: true,
         cover_url: cover_url(item.cover.as_deref()),
+        // 番剧详情是 PGC 页，不在 #369。
+        bvid: String::new(),
     }
 }
 
@@ -1092,6 +1097,7 @@ fn rcmd_card(item: &RcmdItem, (now, offset): (i64, i64)) -> CardData {
         badge: badge.unwrap_or_default(),
         follow_stat: false,
         cover_url: cover_url(item.cover.as_deref()),
+        bvid: item.video_bvid().unwrap_or_default().to_owned(),
     }
 }
 
@@ -1110,6 +1116,8 @@ fn live_card(item: &LiveRoomCard) -> CardData {
         badge: String::new(),
         follow_stat: false,
         cover_url: String::new(),
+        // 直播间是模块 9。
+        bvid: String::new(),
     }
 }
 
@@ -1125,6 +1133,7 @@ pub(crate) fn to_card(c: CardData) -> VideoCard {
         follow_stat: c.follow_stat,
         cover: Image::default(),
         cover_url: c.cover_url.into(),
+        bvid: c.bvid.into(),
     }
 }
 

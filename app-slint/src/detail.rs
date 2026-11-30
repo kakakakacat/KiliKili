@@ -1,0 +1,485 @@
+//! 视频详情页（RFC §7.2 模块 3，#369）：简介、分 P、合集与相关推荐。
+//!
+//! 接口、签名、解析都是现成的 Rust：详情 `bili_api::client::fetch_video_detail`
+//! （Flutter 的 Rust 取数路径用的也是它），相关推荐
+//! `bili_api::video_feed::fetch_related`。字怎么写在 `bili_core::display_format`
+//! （计数、时长、完整日期、简介拼接）。这里只有宿主的活：何时发请求、结果怎么
+//! 摆到 `DetailFeed` 上。
+//!
+//! 两条请求并发发出，相关推荐失败不拖累详情（Flutter 也是两个控制器各管各的）。
+//!
+//! 返回栈（`nav.rs`）回到一条看过的视频时，从这里的小缓存直接摆出来，不重新
+//! 请求——Flutter 的页面栈每层都活着，回来时内容原样还在。
+//!
+//! 未登录（AGENTS.md §3 的账号选择：详情用 `heartbeat` 账号）。登录是模块 4。
+//!
+//! 线程模型同 `popular.rs`：状态只在 UI 线程上动，跨线程只传 `Send` 的数据。
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use bili_api::transport_reqwest::ReqwestTransport;
+use bili_api::video_feed;
+use bili_core::{display_format, image_url};
+use bili_domain::video::VideoDetail;
+use bili_domain::video_feed::{FeedFilter, FeedFilterSettings};
+use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use tokio::runtime::Handle;
+
+use crate::covers::Covers;
+use crate::feeds::{CardData, hot_card, set_cover, to_card};
+use crate::session::Session;
+use crate::{AppWindow, DetailFeed, FeedPhase, PartRow, VideoCard};
+
+/// 缓存最近几条详情，返回时直接摆。一路点相关推荐再一路退回来，常见深度
+/// 不过几层。
+const CACHE: usize = 8;
+
+/// 跨线程传回来的详情（`Image` 不是 `Send`，只带地址）。
+#[derive(Debug, Clone, Default)]
+struct Loaded {
+    title: String,
+    up_name: String,
+    face_url: String,
+    view: String,
+    danmaku: String,
+    date: String,
+    bvid: String,
+    avid: String,
+    desc: String,
+    argue: String,
+    like: String,
+    coin: String,
+    favorite: String,
+    share: String,
+    cover_url: String,
+    duration: String,
+    vertical: bool,
+    parts: Vec<Part>,
+    season_title: String,
+    season: Vec<Part>,
+    season_current: i32,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Part {
+    title: String,
+    duration: String,
+    /// 合集条目要打开的视频；分 P 为空。
+    bvid: String,
+    /// 分 P 的 cid，#370 接播放器时据此取流。
+    cid: Option<i64>,
+}
+
+/// 一条视频的全部结果：详情必须有，相关推荐可以失败。
+#[derive(Debug, Clone)]
+struct Entry {
+    bvid: String,
+    detail: Loaded,
+    related: Result<Vec<CardData>, String>,
+}
+
+struct State {
+    window: Weak<AppWindow>,
+    rt: Handle,
+    covers: Arc<Covers>,
+    session: Arc<Session>,
+    related: Rc<VecModel<VideoCard>>,
+    /// 当前这一页的 BV 号。
+    current: String,
+    /// 每发一次请求加一；回来时对不上就丢掉（返回 / 再点别的视频时旧请求
+    /// 可能还在飞）。
+    generation: u64,
+    /// 换视频时让页面滚回顶部。
+    scroll_token: i32,
+    cache: Vec<Entry>,
+    /// 当前选中的分 P 的 cid。播放器接进来之前没有人读，#370 汇合时用。
+    #[allow(dead_code)]
+    cid: Option<i64>,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
+    STATE.with_borrow_mut(|s| s.as_mut().map(f))
+}
+
+/// 接到窗口上。必须在 UI 线程调。
+pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
+    let ui = app.global::<DetailFeed>();
+    let related = Rc::new(VecModel::<VideoCard>::default());
+    ui.set_related(related.clone().into());
+    ui.on_retry(|| reload(false));
+    ui.on_refresh(|| reload(true));
+    ui.on_select_part(select_part);
+    STATE.set(Some(State {
+        window: app.as_weak(),
+        rt,
+        covers,
+        session,
+        related,
+        current: String::new(),
+        generation: 0,
+        scroll_token: 0,
+        cache: Vec::new(),
+        cid: None,
+    }));
+}
+
+/// 摆出一条视频：缓存里有就直接摆，没有就请求。
+pub fn open(bvid: &str) {
+    let hit = with_state(|s| {
+        s.generation += 1;
+        s.current = bvid.to_owned();
+        s.scroll_token = s.scroll_token.wrapping_add(1);
+        if let Some(app) = s.window.upgrade() {
+            app.set_detail_scroll_token(s.scroll_token);
+        }
+        s.cache.iter().find(|e| e.bvid == bvid).cloned()
+    })
+    .flatten();
+    match hit {
+        Some(entry) => show(&entry),
+        None => fetch_into_page(bvid, true),
+    }
+}
+
+/// 重试 / 刷新当前这一条。刷新时旧内容留着直到新的回来。
+fn reload(keep: bool) {
+    let Some(bvid) = with_state(|s| {
+        s.generation += 1;
+        s.cache.retain(|e| e.bvid != s.current);
+        s.current.clone()
+    }) else {
+        return;
+    };
+    if !bvid.is_empty() {
+        fetch_into_page(&bvid, !keep);
+    }
+}
+
+fn fetch_into_page(bvid: &str, clear: bool) {
+    let Some(job) = with_state(|s| {
+        let app = s.window.upgrade()?;
+        let ui = app.global::<DetailFeed>();
+        if clear {
+            ui.set_phase(FeedPhase::Loading);
+            ui.set_related_phase(FeedPhase::Loading);
+            s.related.set_vec(Vec::new());
+        }
+        Some((s.generation, s.rt.clone(), s.session.clone()))
+    })
+    .flatten() else {
+        return;
+    };
+    let (generation, rt, session) = job;
+    let bvid = bvid.to_owned();
+    rt.spawn(async move {
+        let result = fetch(&session, &bvid).await;
+        if result.is_err() {
+            // 多半是跨天换了 WBI key 或会话没取到，下一次重新取。
+            session.invalidate();
+        }
+        let _ = slint::invoke_from_event_loop(move || finish(generation, bvid, result));
+    });
+}
+
+fn clock() -> (i64, i64) {
+    let now = chrono::Local::now();
+    (now.timestamp(), i64::from(now.offset().local_minus_utc()))
+}
+
+async fn fetch(session: &Session, bvid: &str) -> Result<Entry, String> {
+    let anon = session.get().await;
+    let mixin_key = anon
+        .mixin_key
+        .clone()
+        .ok_or_else(|| "WBI 签名密钥获取失败".to_owned())?;
+    let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+    let ctx = Session::context(&anon);
+    let clock = clock();
+    let filter =
+        FeedFilter::compile(&FeedFilterSettings::default()).map_err(|e| e.detail().to_owned())?;
+    let (detail, related) = tokio::join!(
+        bili_api::client::fetch_video_detail(&transport, &ctx, bvid, &mixin_key, clock.0),
+        video_feed::fetch_related(&transport, &ctx, &filter, bvid),
+    );
+    let detail = detail.map_err(|e| e.detail().to_owned())?;
+    Ok(Entry {
+        bvid: bvid.to_owned(),
+        detail: loaded(&detail, clock.1),
+        related: related
+            .map(|items| items.iter().map(|i| hot_card(i, clock)).collect())
+            .map_err(|e| e.detail().to_owned()),
+    })
+}
+
+fn count(n: Option<i64>) -> String {
+    n.map(display_format::count).unwrap_or_default()
+}
+
+fn duration(d: Option<i64>) -> String {
+    d.filter(|d| *d > 0)
+        .map(display_format::duration)
+        .unwrap_or_default()
+}
+
+fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
+    let stat = d.stat.as_ref();
+    let bvid = d.bvid.clone().unwrap_or_default();
+    let parts = d
+        .pages
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|p| Part {
+            title: p.part.clone().unwrap_or_default(),
+            duration: duration(p.duration),
+            bvid: String::new(),
+            cid: p.cid,
+        })
+        .collect();
+    let (season_title, season) = d.ugc_season.as_ref().map_or_else(Default::default, |s| {
+        let rows: Vec<Part> = s
+            .sections
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|sec| sec.episodes.as_deref().unwrap_or_default())
+            .map(|ep| Part {
+                title: ep.title.clone().unwrap_or_default(),
+                duration: duration(
+                    ep.arc
+                        .as_ref()
+                        .and_then(|a| a.duration)
+                        .or_else(|| ep.page.as_ref().and_then(|p| p.duration)),
+                ),
+                bvid: ep.bvid.clone().unwrap_or_default(),
+                cid: ep.cid,
+            })
+            .collect();
+        (s.title.clone().unwrap_or_default(), rows)
+    });
+    let season_current = season
+        .iter()
+        .position(|p| p.bvid == bvid)
+        .and_then(|i| i32::try_from(i).ok())
+        .unwrap_or(-1);
+    let owner = d.owner.as_ref();
+    Loaded {
+        title: d.title.clone().unwrap_or_default(),
+        up_name: owner.and_then(|o| o.name.clone()).unwrap_or_default(),
+        face_url: owner
+            .and_then(|o| o.face.as_deref())
+            .filter(|f| !f.is_empty())
+            .map(|f| image_url::thumbnail(f, image_url::DEFAULT_QUALITY))
+            .unwrap_or_default(),
+        view: count(stat.and_then(|s| s.view)),
+        danmaku: count(stat.and_then(|s| s.danmaku)),
+        date: d
+            .pubdate
+            .map(|t| display_format::full_date(t, utc_offset))
+            .unwrap_or_default(),
+        avid: d.aid.map(|a| format!("av{a}")).unwrap_or_default(),
+        bvid,
+        desc: d.desc_v2.as_deref().filter(|v| !v.is_empty()).map_or_else(
+            || d.desc.clone().unwrap_or_default(),
+            display_format::video_desc,
+        ),
+        argue: d.argue_msg.clone().unwrap_or_default(),
+        like: stat
+            .map(|s| display_format::count(s.like))
+            .unwrap_or_default(),
+        coin: stat
+            .map(|s| display_format::count(s.coin))
+            .unwrap_or_default(),
+        favorite: stat
+            .map(|s| display_format::count(s.favorite))
+            .unwrap_or_default(),
+        share: count(stat.and_then(|s| s.share)),
+        cover_url: d
+            .pic
+            .as_deref()
+            .filter(|p| !p.is_empty())
+            .map(|p| image_url::thumbnail(p, image_url::DEFAULT_QUALITY))
+            .unwrap_or_default(),
+        duration: duration(d.duration),
+        vertical: d.dimension.is_some_and(|dim| dim.is_vertical()),
+        parts,
+        season_title,
+        season,
+        season_current,
+    }
+}
+
+fn finish(generation: u64, bvid: String, result: Result<Entry, String>) {
+    let ok = with_state(|s| {
+        if generation != s.generation || bvid != s.current {
+            return None;
+        }
+        match result {
+            Ok(entry) => {
+                s.cache.retain(|e| e.bvid != entry.bvid);
+                s.cache.push(entry.clone());
+                if s.cache.len() > CACHE {
+                    s.cache.remove(0);
+                }
+                Some(Ok(entry))
+            }
+            Err(e) => Some(Err(e)),
+        }
+    })
+    .flatten();
+    match ok {
+        Some(Ok(entry)) => show(&entry),
+        Some(Err(e)) => with_state(|s| {
+            if let Some(app) = s.window.upgrade() {
+                let ui = app.global::<DetailFeed>();
+                ui.set_phase(FeedPhase::Error);
+                ui.set_error(e.into());
+            }
+        })
+        .unwrap_or_default(),
+        None => {}
+    }
+}
+
+fn rows(parts: &[Part]) -> ModelRc<PartRow> {
+    ModelRc::new(VecModel::from(
+        parts
+            .iter()
+            .map(|p| PartRow {
+                title: p.title.clone().into(),
+                duration: p.duration.clone().into(),
+                bvid: p.bvid.clone().into(),
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+/// 把一条结果摆到页面上，并开始取它的图。
+fn show(entry: &Entry) {
+    with_state(|s| {
+        let Some(app) = s.window.upgrade() else {
+            return;
+        };
+        let ui = app.global::<DetailFeed>();
+        let d = &entry.detail;
+        ui.set_title(d.title.clone().into());
+        ui.set_up_name(d.up_name.clone().into());
+        ui.set_view(d.view.clone().into());
+        ui.set_danmaku(d.danmaku.clone().into());
+        ui.set_date(d.date.clone().into());
+        ui.set_bvid(d.bvid.clone().into());
+        ui.set_avid(d.avid.clone().into());
+        ui.set_desc(d.desc.clone().into());
+        ui.set_argue(d.argue.clone().into());
+        ui.set_like(d.like.clone().into());
+        ui.set_coin(d.coin.clone().into());
+        ui.set_favorite(d.favorite.clone().into());
+        ui.set_share(d.share.clone().into());
+        ui.set_duration(d.duration.clone().into());
+        ui.set_vertical(d.vertical);
+        ui.set_parts(rows(&d.parts));
+        ui.set_current_part(0);
+        s.cid = d.parts.first().and_then(|p| p.cid);
+        ui.set_season_title(d.season_title.clone().into());
+        ui.set_season(rows(&d.season));
+        ui.set_season_current(d.season_current);
+        ui.set_cover(Image::default());
+        ui.set_up_face(Image::default());
+        ui.set_phase(FeedPhase::Ready);
+        match &entry.related {
+            Ok(cards) => {
+                s.related
+                    .set_vec(cards.iter().cloned().map(to_card).collect::<Vec<_>>());
+                ui.set_related_phase(FeedPhase::Ready);
+            }
+            Err(_) => {
+                s.related.set_vec(Vec::new());
+                ui.set_related_phase(FeedPhase::Error);
+            }
+        }
+        load_images(s, &d.cover_url, &d.face_url);
+    });
+}
+
+/// 播放区封面、UP 主头像、相关推荐的封面。贴图前核对当前页还是不是这一条
+/// （封面）或那一行还是不是这张图（`set_cover`）。
+fn load_images(s: &State, cover: &str, face: &str) {
+    for (url, is_face) in [(cover, false), (face, true)] {
+        if url.is_empty() {
+            continue;
+        }
+        let generation = s.generation;
+        let apply = move |px: crate::covers::Pixels| {
+            with_state(|s| {
+                if s.generation != generation {
+                    return;
+                }
+                if let Some(app) = s.window.upgrade() {
+                    let ui = app.global::<DetailFeed>();
+                    if is_face {
+                        ui.set_up_face(Image::from_rgba8(px));
+                    } else {
+                        ui.set_cover(Image::from_rgba8(px));
+                    }
+                }
+            });
+        };
+        if let Some(px) = s.covers.cached(url) {
+            apply(px);
+            continue;
+        }
+        let covers = s.covers.clone();
+        let url = url.to_owned();
+        s.rt.spawn(async move {
+            if let Some(px) = covers.load(&url).await {
+                let _ = slint::invoke_from_event_loop(move || apply(px));
+            }
+        });
+    }
+    for row in 0..s.related.row_count() {
+        let Some(card) = s.related.row_data(row) else {
+            continue;
+        };
+        let url = card.cover_url.to_string();
+        if url.is_empty() {
+            continue;
+        }
+        if let Some(px) = s.covers.cached(&url) {
+            set_cover(&s.related, row, &url, &px);
+            continue;
+        }
+        let covers = s.covers.clone();
+        s.rt.spawn(async move {
+            if let Some(px) = covers.load(&url).await {
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_state(|s| set_cover(&s.related, row, &url, &px));
+                });
+            }
+        });
+    }
+}
+
+fn select_part(i: i32) {
+    with_state(|s| {
+        let Some(app) = s.window.upgrade() else {
+            return;
+        };
+        let ui = app.global::<DetailFeed>();
+        let Some(entry) = s.cache.iter().find(|e| e.bvid == s.current) else {
+            return;
+        };
+        if let Some(part) = usize::try_from(i)
+            .ok()
+            .and_then(|i| entry.detail.parts.get(i))
+        {
+            s.cid = part.cid;
+            ui.set_current_part(i);
+        }
+    });
+}

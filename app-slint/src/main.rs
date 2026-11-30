@@ -33,7 +33,8 @@
 //! - `KK_VIDEO=BV号`：启动后直接打开这条视频的详情页（#369）。
 //! - `KK_NAV=毫秒:动作,…`：按时间执行导航，验换片与停播（#373）。动作：
 //!   `video=BV号`（压栈打开）、`replace=BV号`（原地换，合集）、`part=n`（选第
-//!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`。例：`KK_NAV=6000:video=BV1xx,14000:back`。
+//!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`、`submit=文本`（当作在搜索框
+//!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
 //!   `KK_WINDOW_SIZE=400,800 KK_TOUCH=1` 出卡片档）。
 
@@ -227,6 +228,12 @@ fn schedule_nav(app: &AppWindow) {
             } else if let Some(n) = action.strip_prefix("part=") {
                 if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
                     app.global::<DetailFeed>().invoke_select_part(n);
+                }
+            } else if let Some(t) = action.strip_prefix("submit=") {
+                // 当作在搜索框里回车（#378 验视频链接 / BV 号直跳）。
+                if let Some(app) = weak.upgrade() {
+                    let word = app.global::<SearchFeed>().invoke_submit(t.into());
+                    eprintln!("[nav] submit 返回「{word}」");
                 }
             } else if action == "back" {
                 nav::back();

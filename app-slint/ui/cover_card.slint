@@ -32,6 +32,10 @@ export struct VideoCard {
     follow-stat: bool,
     // 封面左下角的角标：推荐理由或番剧标签（VideoCardV 的 `_meta`）。
     badge: string,
+    // 封面右下角的标签（「合作」「充电专属」，Flutter `VideoCardH` 的
+    // PBadge）；充电专属用警示色。
+    corner: string,
+    corner-error: bool,
     cover: image,
     // 封面地址（已套缩略图规则）。Rust 用它认领异步解码回来的图：刷新之后
     // 同一行可能已经换成别的视频，按地址比对才不会把旧图贴到新卡片上。
@@ -126,6 +130,20 @@ export component CoverCard inherits Rectangle {
             }
         }
 
+        if !skeleton && item.corner != "": Rectangle {
+            x: parent.width - self.width - 6px;
+            y: parent.height - self.height - 6px;
+            width: corner-text.preferred-width + 10px;
+            height: corner-text.preferred-height + 4px;
+            border-radius: 4px;
+            background: item.corner-error ? Theme.error : Theme.primary;
+            corner-text := Text {
+                text: item.corner;
+                color: item.corner-error ? Theme.on-error : Theme.on-primary;
+                font-size: 11px;
+            }
+        }
+
         // 顶部信息条：黑色渐变上压播放数、弹幕数、时长（CoverTopInfoBar）。
         if !skeleton && (item.view != "" || item.danmaku != "" || item.duration != ""): Rectangle {
             y: 0;
@@ -151,12 +169,15 @@ export component CoverCard inherits Rectangle {
                     }
                 }
 
+                // 时长不省略：「01:53:03」被截成「01:53…」就没法看了（#378）。
+                // 让它按自己的宽度占位，挤的是左边的计数。
                 Text {
                     text: item.duration;
                     color: white;
                     font-size: 12px;
                     horizontal-alignment: right;
-                    overflow: elide;
+                    min-width: self.preferred-width;
+                    horizontal-stretch: 0;
                 }
             }
         }

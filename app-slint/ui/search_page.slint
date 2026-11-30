@@ -288,10 +288,15 @@ component HistorySection inherits VerticalLayout {
         }
     }
 
+    // 空的 FlexboxLayout 会把最大宽度报成自己的首选宽度（≈ 0），窄屏时
+    // 这一块排在热搜那一栏里，整栏随之被压到一两百像素宽，热词全被省略
+    // （#375 回归发现）。放开它的宽度上限。
     FlexboxLayout {
         padding-left: 6px;
         padding-right: 6px;
         spacing: 8px;
+        horizontal-stretch: 1;
+        max-width: 100000px;
         for word in SearchFeed.history: HistoryChip {
             text: word;
             picked => {

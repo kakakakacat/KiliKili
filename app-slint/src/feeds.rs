@@ -26,7 +26,7 @@ use bili_domain::live::{LiveFeedEndHint, LiveRoomCard, live_feed_reached_end};
 use bili_domain::pgc::PgcRankItem;
 use bili_domain::rank_zone::{self, RankSource};
 use bili_domain::video_feed::{FeedFilter, FeedFilterSettings, FeedVideoItem};
-use bili_domain::video_rcmd::{RcmdItem, RcmdSource};
+use bili_domain::video_rcmd::{RcmdItem, RcmdSource, keep_last_count};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -168,6 +168,9 @@ pub(crate) struct CardData {
     duration: String,
     date: String,
     badge: String,
+    /// 封面右下角的标签（「合作」「充电专属」）与它是不是警示色。
+    corner: String,
+    corner_error: bool,
     follow_stat: bool,
     cover_url: String,
     /// 点击进详情页的 BV 号；空串 = 这张卡暂时没有去处（#369）。
@@ -908,7 +911,15 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
         with_ui(&app, job.kind, |ui| match (outcome, result) {
             (Outcome::Stale, _) => {}
             (Outcome::Replace, Ok(f)) if !job.top_up => {
-                model.set_vec(f.cards.into_iter().map(to_card).collect::<Vec<_>>());
+                let mut cards = f.cards.into_iter().map(to_card).collect::<Vec<_>>();
+                // 推荐刷新「保留上次数据」（Flutter `enableSaveLastData` 默认开，
+                // #378）：新卡在前，旧卡接在后面；留多少由 Rust 定
+                // （`video_rcmd::keep_last_count`）。旧卡带着已解码的封面，不重下。
+                if job.kind == Kind::Rcmd {
+                    let old = model.row_count();
+                    cards.extend((0..keep_last_count(old)).filter_map(|r| model.row_data(r)));
+                }
+                model.set_vec(cards);
                 ui.set_phase(FeedPhase::Ready);
                 ui.set_footer(footer);
                 load_covers(&rt, &covers, job.kind, &model, 0);
@@ -1034,6 +1045,15 @@ fn duration(d: Option<i64>) -> String {
 }
 
 pub(crate) fn hot_card(item: &FeedVideoItem, (now, offset): (i64, i64)) -> CardData {
+    // 角标：充电 > 合作 > 服务端给的 pgc_label。哪一类由 Rust 判
+    // （`FeedVideoItem::badge_kind`），文案属界面（ADR-011 决策二），与
+    // Flutter 的 `HotVideoItemModel` 同一张表。
+    let kind = item.badge_kind.as_deref();
+    let corner = match kind {
+        Some("charging") => "充电专属".to_owned(),
+        Some("cooperation") => "合作".to_owned(),
+        _ => item.pgc_label.clone().unwrap_or_default(),
+    };
     CardData {
         title: item.title.clone().unwrap_or_default(),
         up_name: item.owner.name.clone().unwrap_or_default(),
@@ -1047,6 +1067,8 @@ pub(crate) fn hot_card(item: &FeedVideoItem, (now, offset): (i64, i64)) -> CardD
             .map(|t| display_format::relative_date(t, now, offset))
             .unwrap_or_default(),
         badge: String::new(),
+        corner: corner.clone(),
+        corner_error: kind == Some("charging"),
         follow_stat: false,
         cover_url: cover_url(item.cover.as_deref()),
         bvid: item.video_bvid().unwrap_or_default().to_owned(),
@@ -1066,6 +1088,8 @@ fn pgc_rank_card(item: &PgcRankItem) -> CardData {
         duration: String::new(),
         date: item.new_ep_index_show.clone().unwrap_or_default(),
         badge: String::new(),
+        corner: String::new(),
+        corner_error: false,
         follow_stat: true,
         cover_url: cover_url(item.cover.as_deref()),
         // 番剧详情是 PGC 页，不在 #369。
@@ -1097,6 +1121,8 @@ fn rcmd_card(item: &RcmdItem, (now, offset): (i64, i64)) -> CardData {
             .map(|t| display_format::relative_date_compact(t, now, offset))
             .unwrap_or_default(),
         badge: badge.unwrap_or_default(),
+        corner: String::new(),
+        corner_error: false,
         follow_stat: false,
         cover_url: cover_url(item.cover.as_deref()),
         bvid: item.video_bvid().unwrap_or_default().to_owned(),
@@ -1116,6 +1142,8 @@ fn live_card(item: &LiveRoomCard) -> CardData {
         duration: String::new(),
         date: item.area_name.clone().unwrap_or_default(),
         badge: String::new(),
+        corner: String::new(),
+        corner_error: false,
         follow_stat: false,
         cover_url: String::new(),
         // 直播间是模块 9。
@@ -1132,6 +1160,8 @@ pub(crate) fn to_card(c: CardData) -> VideoCard {
         duration: c.duration.into(),
         date: c.date.into(),
         badge: c.badge.into(),
+        corner: c.corner.into(),
+        corner_error: c.corner_error,
         follow_stat: c.follow_stat,
         cover: Image::default(),
         cover_url: c.cover_url.into(),

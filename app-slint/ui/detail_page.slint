@@ -2,7 +2,8 @@
 // `lib/pages/video/introduction/ugc/`（简介面板）与 `related/`（相关推荐）。
 //
 // 本单只到「看得见」：播放区先放封面占位，播放器另一单（#370）接进来后在
-// 这里汇合；点赞 / 投币 / 收藏 / 分享只显示计数，写操作要登录（模块 4 之后）。
+// 这里汇合；点赞 / 投币 / 收藏只显示计数，写操作要登录（模块 4 之后）；
+// 分享菜单见 `ShareButton`（#389）。
 // 评论、弹幕、选集切换播放都不在本单（后来分别由 #382、#380、#373 接上；
 // 评论在「评论」标签里，见 reply_list.slint）。
 //
@@ -29,6 +30,9 @@ export struct PartRow {
     // 合集条目点了要打开的视频；分 P 为空串。
     bvid: string,
 }
+
+// 分享菜单的四个动作（#389）。
+export enum ShareAction { copy, copy-precise, open-external, system }
 
 // 由 Rust（src/detail.rs）写入。
 export global DetailFeed {
@@ -74,6 +78,16 @@ export global DetailFeed {
     callback refresh();
     // 选分 P：用那一 P 的 cid 重新取流（#373）。
     callback select-part(int);
+
+    // 分享菜单（#389，基线 `actionShareVideo`）。打开菜单前先调
+    // `share-prepare`，Rust 按当前播放位置定 `share-precise`（有位置才显示
+    // 「精确分享」）。`share-system`：移动端才有系统分享（桌面不显示，基线同）。
+    in property <bool> share-precise;
+    in property <bool> share-system;
+    callback share-prepare();
+    callback share-run(ShareAction);
+    // 调试出图（`KK_NAV=…:share=menu`）：每加一就弹一次菜单。
+    in property <int> debug-share-menu;
 }
 
 component Stat inherits HorizontalLayout {
@@ -97,28 +111,142 @@ component Stat inherits HorizontalLayout {
     }
 }
 
-// 点赞 / 投币 / 收藏 / 分享：图标在上，计数在下。只读（写操作要登录）。
-component ActionItem inherits VerticalLayout {
+// 点赞 / 投币 / 收藏 / 分享：图标在上，计数在下。点赞 / 投币 / 收藏只读
+// （写操作要登录）；分享可点（#389）。
+component ActionItem inherits Rectangle {
     in property <image> icon;
     in property <string> text;
+    in property <bool> enabled;
+    callback clicked();
     // 四个等分一行（Flutter 的 actionGrid 也是等宽四格）。
     horizontal-stretch: 1;
     min-width: 64px;
-    spacing: 4px;
-    alignment: center;
-    Image {
-        source: icon;
-        colorize: Theme.on-surface-variant;
-        width: 22px;
-        height: 22px;
-        x: (parent.width - self.width) / 2;
+    min-height: col.preferred-height + 8px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Theme.hover-fill : transparent;
+    col := VerticalLayout {
+        spacing: 4px;
+        alignment: center;
+        Image {
+            source: icon;
+            colorize: Theme.on-surface-variant;
+            width: 22px;
+            height: 22px;
+            x: (parent.width - self.width) / 2;
+        }
+
+        Text {
+            text: text;
+            color: Theme.on-surface-variant;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
     }
 
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 分享菜单的一行（基线 `SimpleDialog` 里的 `ListTile`）。
+component ShareRow inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 40px;
+    background: row.has-hover ? Theme.hover-fill : transparent;
     Text {
-        text: text;
-        color: Theme.on-surface-variant;
-        font-size: 12px;
-        horizontal-alignment: center;
+        x: 16px;
+        text: root.text;
+        color: Theme.on-surface;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    row := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 分享按钮 + 菜单。菜单就近弹在按钮下面（桌面上比基线的居中对话框顺手）。
+component ShareButton inherits ActionItem {
+    icon: @image-url("icons/share.svg");
+    text: DetailFeed.share;
+    enabled: true;
+    clicked => {
+        DetailFeed.share-prepare();
+        menu.show();
+    }
+    property <int> debug-menu: DetailFeed.debug-share-menu;
+    changed debug-menu => {
+        menu.show();
+    }
+
+    menu := PopupWindow {
+        width: 200px;
+        height: (DetailFeed.share-system ? 3 : 2) * 40px + 16px;
+        x: root.width - self.width;
+        y: root.height;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-container-highest;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                ShareRow {
+                    text: "复制链接";
+                    clicked => {
+                        DetailFeed.share-run(ShareAction.copy);
+                    }
+
+                    // 精确分享：复制带当前播放位置的链接（基线是行尾的计时图标）。
+                    if DetailFeed.share-precise: Rectangle {
+                        x: parent.width - self.width - 8px;
+                        width: 32px;
+                        height: 32px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 16px;
+                        background: precise.has-hover ? Theme.hover-fill : transparent;
+                        Image {
+                            source: @image-url("icons/timer.svg");
+                            colorize: Theme.on-surface-variant;
+                            width: 20px;
+                            height: 20px;
+                        }
+
+                        precise := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                DetailFeed.share-run(ShareAction.copy-precise);
+                            }
+                        }
+                    }
+                }
+
+                ShareRow {
+                    text: "其它app打开";
+                    clicked => {
+                        DetailFeed.share-run(ShareAction.open-external);
+                    }
+                }
+
+                if DetailFeed.share-system: ShareRow {
+                    text: "分享视频";
+                    clicked => {
+                        DetailFeed.share-run(ShareAction.system);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -348,10 +476,7 @@ component Intro inherits VerticalLayout {
             text: DetailFeed.favorite;
         }
 
-        ActionItem {
-            icon: @image-url("icons/share.svg");
-            text: DetailFeed.share;
-        }
+        ShareButton { }
     }
 
     if DetailFeed.season.length > 0: ChipStrip {

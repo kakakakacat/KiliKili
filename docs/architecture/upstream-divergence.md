@@ -504,6 +504,11 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 | 新增文件 | **1219** |
 | 删除文件 | **378** |
 
+2026-11-30（#389 分支，基于 main `463fac896`）只记增量、没有整表重算：修改 0、仅重命名 0、
+实质 0（`lib/pages/video/controller.dart` 与 UGC / PGC 两个简介控制器此前已有实质改动）、新增 **+5**
+（`bili-core/src/share_link.rs`、`bridge_flutter/src/api/share_link.rs`、`lib/rust/api/share_link.dart`、
+`app-slint/src/share.rs`、`app-slint/ui/icons/timer.svg`）、删除 0，见 §6 后的 #389 一节。
+
 2026-11-30（#388 分支，基于 main `8b94265a6`）只记增量、没有整表重算：修改 **+1**
 （`lib/http/sponsor_block_api.dart` 此前与上游相同）、仅重命名 **−2**、实质 **+3**
 （`post_segment_model.dart`、`segment_type.dart` 此前只被重命名提交触及）、新增 **+5**
@@ -1127,3 +1132,14 @@ Slint 的七标签表放进 `bili_domain::search_filter::SEARCH_TABS`，Flutter 
 `bili-api/tests/tv_play_url_golden.rs`、`tests/fixtures/tv_play_url/`、
 `bridge_flutter/src/api/cast.rs`、生成的 `lib/rust/api/cast.dart`、
 `lib/services/rust/rust_cast.dart`、`test/services/rust/tv_play_url_parity_test.dart`。
+
+### 分享链接下沉 Rust（#389，2026-11-30）
+
+UGC / PGC 简介控制器 `actionShareVideo` 里的链接拼接（`/video/<BV>/`，分 P 大于 1 才带
+`?p=N`；PGC `/bangumi/play/ep<id>`）与 `VideoDetailController.playedTimePos`（精确分享的
+`t=秒`，已删）搬到 `bili_core::share_link`，Dart 经 `ugcShareLink` / `pgcShareUrl` 调用。
+秒数照 Dart `ms / 1000` 的写法（整秒 `12.0`）。音频页（`lib/pages/audio/controller.dart`）
+的链接不带分 P 与时间，不在本单范围，原样留着。
+
+**同步上游时**：上游若改分享链接或时间参数的拼法，改 `share_link.rs`（及单测），不要把
+Dart 拼接带回来；菜单项与文案照常同步到 Dart。

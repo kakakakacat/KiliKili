@@ -470,6 +470,36 @@ pub fn video_info(bvid: &str) -> Option<(i64, String)> {
     .flatten()
 }
 
+/// 分享要的（#389）：当前视频的 BV 号、当前分 P 的下标、标题、UP 主名。
+/// 详情还没摆出来时为 `None`。
+pub struct ShareTarget {
+    pub bvid: String,
+    pub part_index: Option<usize>,
+    pub title: String,
+    pub up_name: String,
+}
+
+pub fn share_target() -> Option<ShareTarget> {
+    with_state(|s| {
+        let app = s.window.upgrade()?;
+        let ui = app.global::<DetailFeed>();
+        if ui.get_phase() != FeedPhase::Ready {
+            return None;
+        }
+        let entry = s.cache.iter().find(|e| e.bvid == s.current)?;
+        let part_index = usize::try_from(ui.get_current_part())
+            .ok()
+            .filter(|i| *i < entry.detail.parts.len());
+        Some(ShareTarget {
+            bvid: entry.bvid.clone(),
+            part_index,
+            title: entry.detail.title.clone(),
+            up_name: entry.detail.up_name.clone(),
+        })
+    })
+    .flatten()
+}
+
 /// 离开详情页（返回到别的页、打开二级页）：停播（#373）。
 pub fn leave() {
     let was_playing = with_state(|s| s.playing.take().is_some()).unwrap_or(false);

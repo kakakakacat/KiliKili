@@ -26,7 +26,7 @@ use tokio::runtime::Handle;
 use crate::covers::{Covers, Pixels};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::LoadError;
-use crate::session::Session;
+use crate::session::{Session, api};
 use crate::{AppWindow, FeedPhase, FooterPhase, PgcCard, PgcFeed, PgcTabView, TimelineDayView};
 
 /// 界面上的顺序：0 番剧、1 影视（与 `PgcFeed.tabs` 的下标一致）。
@@ -225,7 +225,7 @@ fn start_index(i: usize, ticket: Ticket) {
             crate::retry::auto_retry("PGC 推荐", ticket.first, Vec::is_empty, || async move {
                 let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
                 let anon = sess.get().await;
-                let ctx = Session::context(&anon);
+                let ctx = sess.context(&anon, api::PGC_INDEX);
                 let r =
                     pgc::fetch_default_index(&transport, &ctx, Some(ticket.page), tab.index_type())
                         .await
@@ -317,7 +317,7 @@ fn refresh_timeline(i: usize) {
         let result = crate::retry::auto_retry("追番时间表", true, Vec::is_empty, || async move {
             let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
             let anon = sess.get().await;
-            let ctx = Session::context(&anon);
+            let ctx = sess.context(&anon, api::PGC_TIMELINE);
             pgc::fetch_home_timeline(&transport, &ctx)
                 .await
                 .map(|days| days.iter().map(day_data).collect::<Vec<_>>())

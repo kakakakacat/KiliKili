@@ -111,7 +111,9 @@ buvid 原值不出现在 `Debug` 里。
 ## 后果
 
 - Slint 重启后 buvid3 / buvid4 / 设备 buvid 不变，有了能放账号的地方，#408
-  登录可以直接 `upsert_login` 后 `save`。
+  登录可以直接 `upsert_login` 后 `save`（#408 已这样接入：
+  `app-slint/src/credentials.rs` 的 `login`，请求上下文的拼法在
+  `bili_api::account_request`）。
 - 换成 B / C 时：在 `bili_store::file` 加一层「敏感字段加解密 / 外置」，
   `schema_version` 升到 2，读 1 的路径保留（自动升级）。
 - Flutter 与 Slint 的账号暂不共享存储，同一台机器上两个宿主各登各的。

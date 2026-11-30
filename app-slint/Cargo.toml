@@ -64,6 +64,9 @@ glow = "0.18"
 # 依赖的版本，不多编 crate。
 arboard = { version = "3.7", default-features = false }
 webbrowser = "1.2"
+# 扫码登录的二维码位图（#408）。纯 Rust、无依赖；链接由 Rust 登录接口给出，
+# 这里只负责编码成位图交给界面显示。
+qrcodegen = "1.8"
 
 [dev-dependencies]
 i-slint-backend-testing = { version = "~1.19", features = ["renderer-software"] }

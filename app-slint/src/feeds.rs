@@ -33,7 +33,7 @@ use tokio::runtime::Handle;
 use crate::covers::{Covers, Pixels};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::LoadError;
-use crate::session::Session;
+use crate::session::{Session, api};
 use crate::{
     AppWindow, FeedPhase, FooterPhase, HotFeed, LiveFeed, RankFeed, RankZoneView, RcmdFeed,
     VideoCard,
@@ -675,11 +675,16 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
     let filter = FeedFilter::compile(&FeedFilterSettings::default())?;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let anon = session.get().await;
-    let ctx = Session::context(&anon);
+    // 这里的六种列表（热门、推荐、排行两种、直播两条）在接口表里都归「推荐」
+    // 槽位（`session::tests` 钉住），所以共用一个上下文。
+    let ctx = session.context(&anon, api::HOT);
     let now = chrono::Local::now();
     let clock = (now.timestamp(), i64::from(now.offset().local_minus_utc()));
     match job.kind {
-        Kind::Live => fetch_live(&transport, &ctx, &anon.buvid, job, clock.0).await,
+        Kind::Live => {
+            let id = session.live_identity(&anon, api::LIVE_FEED, clock.0);
+            fetch_live(&transport, &ctx, id, job).await
+        }
         Kind::Hot => {
             let items =
                 video_feed::fetch_hot(&transport, &ctx, &filter, job.ticket.page, HOT_PAGE_SIZE)
@@ -695,17 +700,20 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
             if RCMD_SOURCE != RcmdSource::App && mixin_key.is_empty() {
                 return Err("WBI 签名密钥获取失败".into());
             }
+            // App 来源：不带 Web cookie，凭 `access_key` 认人（基线
+            // `RustVideoRcmd`，`accessKey: isApp ? account.accessKey : null`）。
+            let (access_key, buvid) = session.app_identity(&anon, api::RCMD_APP);
             let app_ctx = bili_api::http::RequestContext {
                 base_url: video_rcmd::APP_BASE_URL.to_owned(),
                 cookie: None,
                 csrf: None,
-                headers: video_rcmd::app_headers(&anon.buvid),
+                headers: video_rcmd::app_headers(&buvid),
                 timeout: bili_api::defaults::TIMEOUT,
             };
             let signing = AppSigning {
                 appkey: bili_api::defaults::APP_KEY.to_owned(),
                 appsec: bili_api::defaults::APP_SEC.to_owned(),
-                access_key: None,
+                access_key,
                 ts: clock.0,
             };
             let req = RcmdRequest {
@@ -770,19 +778,19 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
 
 /// 直播的一屏：「推荐」走首页推荐接口，选了分区走分区二级列表。
 ///
-/// 两条都是 App 接口：主机是直播主机、要 App 签名与 App 请求头，身份用
-/// `bili_api::defaults::anonymous_live_identity`（未登录）。
+/// 两条都是 App 接口：主机是直播主机、要 App 签名与 App 请求头，身份按
+/// 「推荐」槽位的账号取（`Session::live_identity`，未登录时同
+/// `bili_api::defaults::anonymous_live_identity`）。
 async fn fetch_live(
     transport: &ReqwestTransport,
     ctx: &bili_api::http::RequestContext,
-    buvid: &str,
+    id: bili_api::live::AppIdentity,
     job: &Job,
-    now: i64,
 ) -> Result<Fetched, LoadError> {
     let q = job.live.clone().unwrap_or_default();
-    let id = bili_api::defaults::anonymous_live_identity(buvid, now);
-    let mut lctx = bili_api::defaults::anonymous_live_context();
-    lctx.cookie.clone_from(&ctx.cookie);
+    // 基线 `RustLive._context`：同一账号的头与 cookie，只把主机换成直播主机。
+    let mut lctx = ctx.clone();
+    bili_api::defaults::LIVE_BASE_URL.clone_into(&mut lctx.base_url);
     let entrances_of = |cards: &[LiveRoomCard]| {
         cards
             .iter()

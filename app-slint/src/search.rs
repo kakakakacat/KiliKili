@@ -21,7 +21,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
-use crate::session::Session;
+use crate::session::{Session, api};
 use crate::store::Store;
 use crate::{AppWindow, FeedPhase, HotWord, SearchFeed, Span, SuggestRow};
 
@@ -141,7 +141,7 @@ fn load_default_word() {
             return;
         };
         let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
-        let ctx = Session::context(&anon);
+        let ctx = session.context(&anon, api::SEARCH_DEFAULT);
         // 取不到就算了，搜索框照旧显示「搜索」——Flutter 对这条也是吞掉失败。
         if let Ok(Some(word)) = search::fetch_default_word(&transport, &ctx, &key, clock()).await {
             let _ = slint::invoke_from_event_loop(move || {
@@ -203,22 +203,25 @@ async fn fetch_board(session: &Session, board: Board) -> Result<Vec<SearchTrendi
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     match board {
         Board::Trending => {
-            let ctx = Session::context(&anon);
+            let ctx = session.context(&anon, api::SEARCH_TRENDING);
             search::fetch_trending(&transport, &ctx, TRENDING_LIMIT, false)
                 .await
                 .map(|t| t.list)
         }
         Board::Discover => {
-            // 搜索发现走 App 主机与 App 签名，不带 Web cookie（与 Flutter
-            // `RustSearch.searchRecommend` 一致）。
-            let mut ctx = bili_api::defaults::anonymous_context();
+            // 搜索发现走 App 主机与 App 签名，不带 Web cookie、凭 access_key
+            // 认人（与 Flutter `RustSearch.searchRecommend` 一致）。
+            let mut ctx = session.context(&anon, api::SEARCH_RECOMMEND);
+            ctx.cookie = None;
+            ctx.csrf = None;
             bili_api::video_rcmd::APP_BASE_URL.clone_into(&mut ctx.base_url);
+            let (access_key, _) = session.app_identity(&anon, api::SEARCH_RECOMMEND);
             search::fetch_recommend(
                 &transport,
                 &ctx,
                 bili_api::defaults::APP_KEY,
                 bili_api::defaults::APP_SEC,
-                None,
+                access_key.as_deref(),
                 clock(),
             )
             .await
@@ -342,7 +345,7 @@ fn fetch_suggest() {
             return;
         };
         let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
-        let ctx = Session::context(&anon);
+        let ctx = session.context(&anon, api::SEARCH_SUGGEST);
         let Ok(found) = search::fetch_suggest(&transport, &ctx, &term, &key, clock()).await else {
             return;
         };

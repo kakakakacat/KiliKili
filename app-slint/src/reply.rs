@@ -270,7 +270,7 @@ fn load_main(first: bool) {
     rt.spawn(async move {
         let result = async {
             let anon = session.get().await;
-            let ctx = Session::grpc_context(&anon);
+            let ctx = session.grpc_context(&anon);
             let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
             grpc_reply::fetch_main_list(
                 &transport,
@@ -430,7 +430,7 @@ fn load_thread(first: bool) {
     rt.spawn(async move {
         let result = async {
             let anon = session.get().await;
-            let ctx = Session::grpc_context(&anon);
+            let ctx = session.grpc_context(&anon);
             let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
             grpc_reply::fetch_detail_list(
                 &transport,

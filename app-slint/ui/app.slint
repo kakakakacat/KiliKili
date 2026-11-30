@@ -24,6 +24,8 @@ export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slin
 import { DetailPage, DetailFeed, PartRow, ShareAction } from "detail_page.slint";
 import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
+import { LoginPage, Login } from "login_page.slint";
+export { Login, LoginPhase } from "login_page.slint";
 export { Toast } from "toast.slint";
 
 export { Theme, ThemeMode, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, ShareAction, Nav }
@@ -88,16 +90,44 @@ component SearchBar inherits Rectangle {
     }
 }
 
+// 顶栏的登录入口（#408）：未登录显示「登录」，登录后显示头像。Flutter 的
+// 头像在首页顶栏、点开是「我的」；Slint 还没有「我的」，**随模块 5「我的」
+// （#351）挪过去**，届时点头像进「我的」。现在登录后点它没有反应——账号
+// 管理随 #409。
 component Avatar inherits Rectangle {
-    width: 34px;
+    callback login();
+    width: Login.logged-in ? 34px : login-label.preferred-width + 24px;
     height: 34px;
     border-radius: 17px;
-    background: Theme.secondary-container;
-    Image {
+    clip: true;
+    background: Login.logged-in ? Theme.secondary-container
+        : touch.has-hover ? Theme.primary.darker(0.1) : Theme.primary;
+    if Login.logged-in && !Login.has-face: Image {
         source: @image-url("icons/person.svg");
         colorize: Theme.on-secondary-container;
         width: 22px;
         height: 22px;
+    }
+    if Login.logged-in && Login.has-face: Image {
+        source: Login.face;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+    login-label := Text {
+        visible: !Login.logged-in;
+        text: "登录";
+        color: Theme.on-primary;
+        font-size: 14px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: Login.logged-in ? default : pointer;
+        clicked => {
+            if !Login.logged-in {
+                root.login();
+            }
+        }
     }
 }
 
@@ -160,7 +190,8 @@ export component AppWindow inherits Window {
     // 默认打开「推荐」，与 Flutter 一致。
     in-out property <int> current-tab: 1;
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
-    // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369）。首页
+    // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
+    // 登录（#408）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -190,6 +221,8 @@ export component AppWindow inherits Window {
             PopularFeed.open-precious();
         } else if p == 3 {
             SearchFeed.open();
+        } else if p == 6 {
+            Login.open();
         }
     }
 
@@ -235,6 +268,8 @@ export component AppWindow inherits Window {
             SearchResults.refresh();
         } else if page == 5 {
             DetailFeed.refresh();
+        } else if page == 6 {
+            Login.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -332,6 +367,9 @@ export component AppWindow inherits Window {
 
                 Avatar {
                     y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                    login => {
+                        open-page(6);
+                    }
                 }
             }
 
@@ -472,6 +510,12 @@ export component AppWindow inherits Window {
         detail-page := DetailPage {
             visible: page == 5;
             scroll-token: detail-scroll-token;
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 6: LoginPage {
             back => {
                 root.back();
             }

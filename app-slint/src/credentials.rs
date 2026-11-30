@@ -16,6 +16,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use bili_domain::account::{Account, AccountType, SlotChange};
 use bili_store::credentials::fingerprint;
 use bili_store::{AnonymousIds, CredentialFile, Credentials, LoadOutcome};
 
@@ -76,11 +77,101 @@ impl CredentialStore {
         self.lock().anonymous.clone()
     }
 
+    /// 接口 `api`（Dart `Api.*` 原值）该用的账号；槽位指向未登录身份、或
+    /// 是登录接口时为 `None`。
+    pub fn account_for(&self, api: &str) -> Option<Account> {
+        let data = self.lock();
+        let mid = data.slots().for_request(api)?;
+        data.accounts.iter().find(|a| a.mid() == Some(mid)).cloned()
+    }
+
+    /// 某个 mid 的账号。
+    pub fn account(&self, mid: i64) -> Option<Account> {
+        self.lock()
+            .accounts
+            .iter()
+            .find(|a| a.mid() == Some(mid))
+            .cloned()
+    }
+
+    /// 四个槽位当前各指向谁（日志用）。
+    pub fn slots(&self) -> bili_domain::account::AccountSlots {
+        self.lock().slots()
+    }
+
+    /// 主账号；未登录为 `None`。
+    pub fn main_account(&self) -> Option<Account> {
+        let data = self.lock();
+        let mid = data.slots().get(AccountType::Main)?;
+        data.accounts.iter().find(|a| a.mid() == Some(mid)).cloned()
+    }
+
+    /// 刚登录的账号并进存储并落盘，返回它的 mid 与槽位变化。cookie 推不出
+    /// mid 时什么也不做、返回 `None`。
+    ///
+    /// 槽位：同 mid 的旧账号原本占的槽位照旧（`AccountSlots::upsert_login`）。
+    /// 新账号怎么分配，基线是弹「账号模式」对话框让用户选；Slint 的账号管理
+    /// 随 #409，在那之前**四个槽位都还是未登录时整组指向新账号**（等于对话框
+    /// 「快速」模式里选它），已经分配过的不动，只在主账号未登录时补上主账号。
+    /// #409 做了对话框后这里改成跟基线一样交给用户。
+    pub fn login(&self, mut account: Account) -> Option<(i64, SlotChange)> {
+        let mid = account.mid()?;
+        let mut result = None;
+        self.update_if(|c| {
+            // 基线 `LoginAccount` 构造时补 `buvid3`（`BiliCookieJar.setBuvid3`，
+            // 本地随机生成）；这里沿用 spi 发的匿名 buvid3——同一台设备，
+            // 不另造一个。取不到时不补，与基线未补前一样能请求。
+            if let Some(b3) = &c.anonymous.buvid3 {
+                account.ensure_buvid3(|| b3.expose().clone());
+            }
+            let mut slots = c.slots();
+            slots.upsert_login(&mut c.accounts, account)?;
+            let all_anonymous = AccountType::ALL.iter().all(|t| slots.get(*t).is_none());
+            let mut change = SlotChange::default();
+            for t in AccountType::ALL {
+                let assign = if all_anonymous {
+                    true
+                } else {
+                    t == AccountType::Main && slots.get(t).is_none()
+                };
+                if assign {
+                    let c2 = slots.set(&mut c.accounts, t, Some(mid));
+                    change.main_logged_in |= c2.main_logged_in;
+                }
+            }
+            result = Some((mid, change));
+            Some(())
+        });
+        result
+    }
+
+    /// 删掉账号（主账号登录失效时，基线 `LoginUtils.onLoginMain` 的
+    /// `Accounts.deleteAll`）。
+    pub fn remove(&self, mid: i64) -> SlotChange {
+        let mut change = SlotChange::default();
+        self.update_if(|c| {
+            let mut slots = c.slots();
+            change = slots.remove(&mut c.accounts, &[mid]);
+            Some(())
+        });
+        change
+    }
+
     /// 改一处并整份落盘。落盘失败只打日志：内存里的值照样生效。
     pub fn update(&self, f: impl FnOnce(&mut Credentials)) {
+        self.update_if(|c| {
+            f(c);
+            Some(())
+        });
+    }
+
+    /// 同 [`Self::update`]，`f` 返回 `None` 时不落盘（什么也没改）。
+    fn update_if(&self, f: impl FnOnce(&mut Credentials) -> Option<()>) {
         let snapshot = {
             let mut data = self.lock();
-            f(&mut data);
+            if f(&mut data).is_none() {
+                return;
+            }
             data.clone()
         };
         if let Some(file) = &self.file
@@ -145,4 +236,91 @@ impl CredentialStore {
 /// 日志里用的短指纹：只看前后两次是不是同一个值，不打出原值。
 pub fn fp(value: Option<&str>) -> String {
     value.map_or_else(|| "无".to_owned(), fingerprint)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use bili_domain::account::{Account, AccountType};
+
+    use super::CredentialStore;
+
+    fn account(mid: &str) -> Account {
+        Account::new(
+            [
+                ("DedeUserID".to_owned(), mid.to_owned()),
+                ("SESSDATA".to_owned(), format!("s{mid}")),
+            ],
+            Some(format!("ak{mid}")),
+            None,
+            BTreeSet::new(),
+            None,
+        )
+    }
+
+    #[test]
+    fn first_login_takes_every_slot_later_ones_only_fill_main() {
+        let store = CredentialStore::in_memory();
+        let (mid, change) = store.login(account("1")).unwrap();
+        assert_eq!(mid, 1);
+        assert!(change.main_logged_in);
+        for t in AccountType::ALL {
+            assert_eq!(store.slots().get(t), Some(1), "{t:?}");
+        }
+        // 已经分配过：第二个账号不抢任何槽位（主账号已登录）。
+        let (_, change) = store.login(account("2")).unwrap();
+        assert!(!change.main_logged_in);
+        assert_eq!(store.slots().get(AccountType::Main), Some(1));
+        assert_eq!(
+            store.account_for("/x/player/wbi/playurl").unwrap().mid(),
+            Some(1)
+        );
+        // 同一账号重新登录：槽位不变，凭据换新。
+        let mut again = account("1");
+        again.set_cookie("SESSDATA".to_owned(), "new".to_owned());
+        store.login(again).unwrap();
+        assert_eq!(store.slots().get(AccountType::Video), Some(1));
+        assert_eq!(
+            store.main_account().unwrap().cookie("SESSDATA"),
+            Some("new")
+        );
+        // 删掉主账号：槽位回到未登录。
+        let change = store.remove(1);
+        assert!(change.main_logged_out);
+        assert!(store.main_account().is_none());
+        assert!(store.account_for("/x/web-interface/popular").is_none());
+        // 登录接口一律匿名。
+        store.login(account("2")).unwrap();
+        assert!(
+            store
+                .account_for("https://passport.bilibili.com/x/passport-tv-login/qrcode/poll")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn login_borrows_the_anonymous_buvid3() {
+        let store = CredentialStore::in_memory();
+        store.update(|c| {
+            c.anonymous.buvid3 = Some(bili_domain::redact::Redacted::new("B3".to_owned()));
+        });
+        store.login(account("1")).unwrap();
+        assert_eq!(store.main_account().unwrap().cookie("buvid3"), Some("B3"));
+    }
+
+    #[test]
+    fn incomplete_login_is_ignored() {
+        let store = CredentialStore::in_memory();
+        let a = Account::new(
+            [("SESSDATA".to_owned(), "x".to_owned())],
+            None,
+            None,
+            BTreeSet::new(),
+            None,
+        );
+        assert!(store.login(a).is_none());
+        assert!(store.main_account().is_none());
+    }
 }

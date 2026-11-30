@@ -30,7 +30,7 @@ use tokio::runtime::Handle;
 use crate::covers::Covers;
 use crate::feeds::{CardData, hot_card, set_cover, to_card};
 use crate::retry::LoadError;
-use crate::session::Session;
+use crate::session::{Session, api};
 use crate::{AppWindow, DetailFeed, FeedPhase, PartRow, VideoCard};
 
 /// 缓存最近几条详情，返回时直接摆。一路点相关推荐再一路退回来，常见深度
@@ -229,14 +229,16 @@ async fn fetch(session: &Session, bvid: &str) -> Result<Entry, LoadError> {
         .clone()
         .ok_or(LoadError::from("WBI 签名密钥获取失败"))?;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
-    let ctx = Session::context(&anon);
+    // 详情归「记录观看」槽位、相关推荐归「推荐」，两个上下文（#408）。
+    let ctx = session.context(&anon, api::VIDEO_VIEW);
+    let related_ctx = session.context(&anon, api::RELATED);
     let clock = clock();
     let filter = FeedFilter::compile(&FeedFilterSettings::default())?;
     let (detail, related) = tokio::join!(
         bili_api::client::fetch_video_detail(&transport, &ctx, bvid, &mixin_key, clock.0),
         // 相关推荐是列表，单独按列表的规则重试（#376）。
         crate::retry::auto_retry("相关推荐", true, Vec::is_empty, || {
-            video_feed::fetch_related(&transport, &ctx, &filter, bvid)
+            video_feed::fetch_related(&transport, &related_ctx, &filter, bvid)
         }),
     );
     let detail = detail?;

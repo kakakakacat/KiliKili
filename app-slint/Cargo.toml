@@ -25,7 +25,13 @@ bili-domain = { path = "../rust/crates/bili-domain" }
 # 取流的风控 token 熵源（`bili_protocol::risk::SystemEntropy`，#370）。
 bili-protocol = { path = "../rust/crates/bili-protocol" }
 
-slint = { version = "~1.19", features = ["unstable-winit-030"] }
+# 按 Unicode 断行机会拆分评论片段；字宽仍由 Slint 实测。
+unicode-linebreak = "0.1.5"
+unicode-bidi = "0.3"
+unicode-segmentation = "1.13"
+# 与 Slint 1.19 共用 Fontique 字体集合和 Parley 整形，避免创建额外原生窗口。
+parley = "=0.12.0"
+slint = { version = "~1.19", features = ["unstable-winit-030", "unstable-fontique-012"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 # 封面下载。与 `rust/Cargo.toml` 的 reqwest 同一组 feature（rustls + webpki
 # 根证书），版本一致时 cargo 只编一份。
@@ -54,11 +60,16 @@ md-5 = "0.10"
 glow = "0.18"
 
 [dev-dependencies]
+i-slint-backend-testing = { version = "~1.19", features = ["renderer-software"] }
 # 测试 `retry.rs` 时用暂停的时钟，不真的等。
 tokio = { version = "1", features = ["rt", "time", "test-util"] }
 
 [build-dependencies]
 slint-build = "~1.19"
+
+[[test]]
+name = "reply_text"
+path = "qa/reply_text.rs"
 
 [lints.rust]
 unsafe_code = "warn"

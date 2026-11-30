@@ -8,10 +8,8 @@
 //! - 正文分词：`bili_domain::reply_richtext::segment`
 //! - 时间与计数：`bili_core::display_format`
 //!
-//! 正文用 Slint 的 `StyledText` 画：分词结果在 [`markup`] 里拼成 CommonMark，
-//! 可点的段写成 `kk:N` 链接，N 是 [`State::links`] 的下标——链接的目标（视频、
-//! 搜索词、跳转秒数）不必编码进 URL，也就不必关心它们里面的括号和空格。
-//! 这一步是基线 `_buildMessage` 里拼 `InlineSpan` 的那一半，属于宿主。
+//! 正文按领域分词生成纯文本片段，交给 `reply_text` 测量、排版与命中（#384）。
+//! `kk:N` 只标识 [`State::links`] 的下标，视频、搜索词、跳转秒数留在 Rust。
 //!
 //! 未登录（与详情页同）：发评论、点赞、举报等写操作随模块 4 之后。
 //!
@@ -33,6 +31,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak
 use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
+use crate::reply_text::{self, Span};
 use crate::session::Session;
 use crate::{AppWindow, FeedPhase, FooterPhase, ReplyFeed, ReplyPreview, ReplyRow};
 
@@ -518,7 +517,7 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         Some(loc) if !loc.is_empty() => format!("{time} • {loc}"),
         _ => time,
     };
-    let message = markup(s, r);
+    let message = message_spans(s, r);
     let vote = r
         .control
         .vote_option
@@ -538,7 +537,7 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         r.replies
             .iter()
             .map(|child| ReplyPreview {
-                text: styled(&preview_markup(s, child)),
+                text: reply_text::model(preview_spans(s, child)),
             })
             .collect()
     };
@@ -561,7 +560,7 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         up: r.mid != 0 && r.mid == s.up_mid,
         top: r.control.is_up_top,
         meta: meta.into(),
-        message: styled(&message),
+        message: reply_text::model(message),
         like: if r.like > 0 {
             display_format::count(r.like).into()
         } else {
@@ -577,14 +576,6 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         previews: ModelRc::new(VecModel::from(previews)),
         more: more.into(),
     }
-}
-
-fn styled(markdown: &str) -> slint::StyledText {
-    slint::StyledText::from_markdown(markdown).unwrap_or_else(|e| {
-        // 转义之后不该出错；万一出错，宁可丢掉样式也不丢正文。
-        eprintln!("[reply] 正文标记解析失败，退回纯文本：{e}");
-        slint::StyledText::from_plain_text(markdown)
-    })
 }
 
 fn segments(s: &State, r: &ReplyEntity) -> Vec<ReplySegment> {
@@ -608,32 +599,43 @@ fn segments(s: &State, r: &ReplyEntity) -> Vec<ReplySegment> {
     reply_richtext::segment(&input, &settings)
 }
 
-fn markup(s: &mut State, r: &ReplyEntity) -> String {
+fn message_spans(s: &mut State, r: &ReplyEntity) -> Vec<Span> {
     let segments = segments(s, r);
-    let mut out = String::new();
+    let mut out = Vec::new();
     if r.control.is_up_top {
-        out.push_str("**置顶** ");
+        out.push(Span {
+            text: "置顶 ".into(),
+            bold: true,
+            ..Span::default()
+        });
     }
     append_segments(s, &segments, &mut out);
     out
 }
 
 /// 楼中楼预览：`昵称：正文`（基线 `_buildSubReplyItem`）。
-fn preview_markup(s: &mut State, r: &ReplyEntity) -> String {
+fn preview_spans(s: &mut State, r: &ReplyEntity) -> Vec<Span> {
     let segments = segments(s, r);
-    let mut out = String::new();
-    let name = link_markup(s, Link::Unsupported("个人空间"), &r.member.name);
-    out.push_str(&name);
+    let mut out = Vec::new();
+    let name = link_span(s, Link::Unsupported("个人空间"), &r.member.name);
+    out.push(name);
     if r.mid != 0 && r.mid == s.up_mid {
-        out.push_str(" **UP**");
+        out.push(Span {
+            text: " UP".into(),
+            bold: true,
+            ..Span::default()
+        });
     }
     // 基线：直接回复楼主时是「：」，回复楼里别人时正文自带「回复 @xx :」。
-    out.push_str(if r.root == r.parent { "：" } else { " " });
+    out.push(Span {
+        text: if r.root == r.parent { "：" } else { " " }.into(),
+        ..Span::default()
+    });
     append_segments(s, &segments, &mut out);
     out
 }
 
-fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut String) {
+fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut Vec<Span>) {
     for seg in segments {
         let target = match seg.kind {
             ReplySegmentKind::Text | ReplySegmentKind::Emote | ReplySegmentKind::Vote => None,
@@ -654,47 +656,23 @@ fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut String) {
             },
         };
         match target {
-            Some(t) => out.push_str(&link_markup(s, t, &seg.text)),
-            None => out.push_str(&escape(&seg.text)),
+            Some(t) => out.push(link_span(s, t, &seg.text)),
+            None => out.push(Span {
+                text: seg.text.clone(),
+                ..Span::default()
+            }),
         }
     }
 }
 
-fn link_markup(s: &mut State, target: Link, text: &str) -> String {
+fn link_span(s: &mut State, target: Link, text: &str) -> Span {
     let index = s.links.len();
     s.links.push(target);
-    format!("[{}](kk:{index})", escape(text))
-}
-
-/// 把用户文本转成 CommonMark 里的字面文本。
-///
-/// - 所有 ASCII 标点前加反斜杠（CommonMark 允许转义任意 ASCII 标点），于是
-///   `*`、`_`、`[`、`<`、`#`、行首的 `-` / `1.` / `>` 都不再是标记；
-/// - 换行写成硬换行（`\` + 换行），否则会被并成一个空格；
-/// - 行首空格换成不换行空格，否则缩进四格会变成代码块、少于四格会被吃掉。
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 8);
-    let mut line_start = true;
-    for c in text.chars() {
-        match c {
-            '\n' => {
-                out.push_str("\\\n");
-                line_start = true;
-                continue;
-            }
-            '\r' => continue,
-            ' ' | '\t' if line_start => out.push('\u{a0}'),
-            c if c.is_ascii_punctuation() => {
-                out.push('\\');
-                out.push(c);
-            }
-            c => out.push(c),
-        }
-        if c != ' ' && c != '\t' {
-            line_start = false;
-        }
+    Span {
+        text: text.into(),
+        link: format!("kk:{index}"),
+        bold: false,
     }
-    out
 }
 
 // ─────────────────────────── 点链接 ───────────────────────────
@@ -812,34 +790,5 @@ fn set_face(s: &State, thread: bool, row: usize, url: &str, px: &Pixels) {
     {
         r.face = Image::from_rgba8(px.clone());
         model.set_row_data(row, r);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::escape;
-
-    #[test]
-    fn escaped_text_parses_back_to_itself() {
-        for raw in [
-            "普通文本",
-            "*加粗* _斜体_ `代码` [链接](x) <b>标签</b> &amp;",
-            "# 标题\n- 列表\n1. 有序\n> 引用",
-            "    缩进四格\n\n空行之后",
-            "反斜杠 \\ 结尾\\",
-            "(h:)mm:ss 12:34 ~删除线~ | 表格 |",
-        ] {
-            let md = escape(raw);
-            assert!(
-                slint::StyledText::from_markdown(&md).is_ok(),
-                "转义后应当能解析：{raw:?} → {md:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn newlines_become_hard_breaks_and_indent_is_kept() {
-        assert_eq!(escape("a\n  b"), "a\\\n\u{a0}\u{a0}b");
-        assert_eq!(escape("1."), "1\\.");
     }
 }

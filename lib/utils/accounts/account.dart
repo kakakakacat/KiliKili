@@ -80,7 +80,7 @@ class LoginAccount extends Account {
   @override
   bool activated = false;
 
-  /// mid / csrf / 账号头由 Rust 从 cookie 推导（#406）。cookie 不完整时
+  /// csrf / 账号头由 Rust 从 cookie 推导（#406）。cookie 不完整时
   /// 抛异常，与原先在 `int.parse` / `!` 处抛一致。
   rust.AccountIdentityData _identity() =>
       rust.accountIdentity(
@@ -90,8 +90,12 @@ class LoginAccount extends Account {
 
   late final rust.AccountIdentityData _loginIdentity = _identity();
 
+  // mid 刻意仍按 Hive 主键 `_midStr` 解析、不经 Rust：它是账号在存储里的
+  // 身份（hashCode / == / 槽位比对都靠它），而且不带原生库的 Dart 测试
+  // （如 member/controller_test）也要能取到它。与 Rust `identity_from_cookies`
+  // 读的是同一个 cookie，随 #407 凭据迁到 Rust 时一并删。
   @override
-  late final int mid = _loginIdentity.mid;
+  late final int mid = int.parse(_midStr);
 
   @override
   late final Map<String, String> headers = {

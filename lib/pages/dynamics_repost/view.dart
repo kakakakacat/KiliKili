@@ -8,7 +8,7 @@ import 'package:kilikili/common/widgets/scroll_physics.dart'
     show platformClampingPhysics;
 import 'package:kilikili/http/dynamics.dart';
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/video.dart';
+import 'package:kilikili/services/rust/rust_reply_write.dart';
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/models_new/dynamic/dyn_mention/item.dart';
 import 'package:kilikili/pages/common/publish/common_rich_text_pub_page.dart';
@@ -459,7 +459,7 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
       }
     }
     final message = editController.rawText;
-    final res = await VideoHttp.replyAdd(
+    final res = await RustReplyWrite.add(
       type: replyInfo.replyType,
       oid: replyInfo.oid,
       message: message,

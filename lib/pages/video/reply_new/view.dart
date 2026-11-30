@@ -12,7 +12,7 @@ import 'package:kilikili/common/widgets/scroll_physics.dart'
 import 'package:kilikili/common/widgets/view_safe_area.dart';
 import 'package:kilikili/services/rust/rust_reply_grpc.dart';
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/video.dart';
+import 'package:kilikili/services/rust/rust_reply_write.dart';
 import 'package:kilikili/models/dynamics/result.dart' show FilePicModel;
 import 'package:kilikili/models_new/dynamic/dyn_mention/item.dart';
 import 'package:kilikili/pages/common/publish/common_rich_text_pub_page.dart';
@@ -379,14 +379,14 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
       }
     }
     final message = editController.rawText;
-    final res = await VideoHttp.replyAdd(
+    final res = await RustReplyWrite.add(
       type: widget.replyType,
       oid: widget.oid,
       root: widget.root,
       parent: widget.parent,
-      message: widget.replyItem != null && widget.replyItem!.root != 0
-          ? ' 回复 @${widget.replyItem!.member.name} : $message'
-          : message,
+      message: message,
+      // 「回复 @xx :」前缀由 Rust 按被回复那条的 root 决定（#386）。
+      replyTo: widget.replyItem,
       atNameToMid: atNameToMid,
       pictures: pictures,
       syncToDynamic: _syncToDynamic.value,

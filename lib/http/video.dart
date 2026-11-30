@@ -14,10 +14,7 @@ import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/app_sign.dart';
 import 'package:kilikili/utils/extension/string_ext.dart';
 import 'package:kilikili/utils/id_utils.dart';
-import 'package:kilikili/utils/storage.dart';
 import 'package:kilikili/utils/subtitle_utils.dart';
-import 'package:kilikili/services/rust/rust_reply_grpc.dart';
-import 'package:kilikili/utils/utils.dart';
 import 'package:kilikili/utils/wbi_sign.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show compute;
@@ -80,63 +77,6 @@ abstract final class VideoHttp {
     );
     if (res.data['code'] == 0) {
       return Success(PgcLCF.fromJson(res.data['data']));
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
-  // 发表评论 replyAdd
-
-  // type	num	评论区类型代码	必要	类型代码见表
-  // oid	num	目标评论区id	必要
-  // root	num	根评论rpid	非必要	二级评论以上使用
-  // parent	num	父评论rpid	非必要	二级评论同根评论id 大于二级评论为要回复的评论id
-  // message	str	发送评论内容	必要	最大1000字符
-  // plat	num	发送平台标识	非必要	1：web端 2：安卓客户端  3：ios客户端  4：wp客户端
-  static Future<LoadingState<ReplyEntity?>> replyAdd({
-    required int type,
-    required int oid,
-    required String message,
-    int? root,
-    int? parent,
-    List? pictures,
-    bool syncToDynamic = false,
-    Map<String, int>? atNameToMid,
-  }) async {
-    final data = {
-      'type': type,
-      'oid': oid,
-      if (root != null && root != 0) 'root': root,
-      if (parent != null && parent != 0) 'parent': parent,
-      'message': message,
-      if (atNameToMid?.isNotEmpty == true)
-        'at_name_to_mid': jsonEncode(atNameToMid), // {"name":uid}
-      if (pictures != null) 'pictures': jsonEncode(pictures),
-      if (syncToDynamic) 'sync_to_dynamic': 1,
-      'csrf': Accounts.main.csrf,
-    };
-    final res = await Request().post(
-      Api.replyAdd,
-      data: data,
-      options: Options(contentType: Headers.formUrlEncodedContentType),
-    );
-    if (res.data['code'] == 0) {
-      try {
-        // 字段改名（`uname`/`avatar`/`level_info`…）在 Rust
-        // （`bili_api::reply_grpc_store::from_rest_reply`）。请求本身还在
-        // 这里：写操作按 ADR-013 单独迁。
-        final replyInfo = RustReplyGrpc.fromRestJson(
-          jsonEncode(res.data['data']['reply']),
-        );
-        if (replyInfo == null) return const Success(null);
-        if (RustReplyGrpc.encodeStored(replyInfo) case final bytes?) {
-          GStorage.reply?.put(replyInfo.id.toString(), bytes);
-        }
-        return Success(replyInfo);
-      } catch (e, s) {
-        Utils.reportError(e, s);
-        return const Success(null);
-      }
     } else {
       return Error(res.data['message']);
     }

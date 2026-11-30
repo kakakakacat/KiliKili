@@ -63,6 +63,7 @@ pub(crate) mod protobuf;
 pub mod relation;
 pub mod reply;
 pub mod reply_grpc_store;
+pub mod reply_write;
 pub mod request;
 pub mod search;
 pub mod search_suggest;

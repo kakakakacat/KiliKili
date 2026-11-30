@@ -17,6 +17,14 @@
 //! App 端接口（推荐的 App 来源、直播）的 `buvid` 头是另一个东西：本地生成的
 //! 设备 buvid（基线 `LoginUtils.generateBuvid`，存在 `Pref.buvid`），第一次
 //! 运行生成后存进凭据存储，之后不再变——换一次等于换一台设备。
+//!
+//! ## 登录态（#408）
+//!
+//! 每个请求按接口选账号（`bili_domain::account` 的接口表，#406）：选到已登录
+//! 账号时，Web 接口带它的 cookie / 账号头 / csrf，App 与 gRPC 接口带它的
+//! `access_key`（拼法在 `bili_api::account_request`）；选到未登录身份时与
+//! 之前完全一样。调用点给出的接口串见 [`api`]，账号每次请求时现查，登录、
+//! 换账号之后的下一个请求就生效。
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -25,7 +33,51 @@ use bili_api::http::{HttpGet, HttpTransport, RequestContext, TransportConfig};
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::redact::Redacted;
 
+use bili_domain::account::Account;
+
 use crate::credentials::{CredentialStore, fp};
+
+/// 调用点用到的接口串：Dart `Api.*` 的**原值**（`bili_domain::account` 的
+/// 接口表按原值整串比对，有的带主机）。按它们查出该用哪个账号；与基线同一
+/// 张表，测试里钉住每一条落在哪个槽位。标了 `allow(dead_code)` 的那几条，
+/// 调用点与同槽位的另一条共用一个上下文（例如推荐页六种列表共用 [`HOT`]），
+/// 留在这里是为了让测试证明「共用」成立。
+pub mod api {
+    // 推荐槽位
+    pub const HOT: &str = "/x/web-interface/popular";
+    #[allow(dead_code)] // 与同一槽位的常量共用上下文，只在测试里钉住
+    pub const RCMD_WEB: &str = "/x/web-interface/wbi/index/top/feed/rcmd";
+    pub const RCMD_APP: &str = "https://app.bilibili.com/x/v2/feed/index";
+    #[allow(dead_code)] // 与同一槽位的常量共用上下文，只在测试里钉住
+    pub const RANK: &str = "/x/web-interface/ranking/v2";
+    #[allow(dead_code)] // 与同一槽位的常量共用上下文，只在测试里钉住
+    pub const PGC_RANK: &str = "/pgc/web/rank/list";
+    #[allow(dead_code)] // 与同一槽位的常量共用上下文，只在测试里钉住
+    pub const PGC_SEASON_RANK: &str = "/pgc/season/rank/web/list";
+    pub const LIVE_FEED: &str = "https://api.live.bilibili.com/xlive/app-interface/v2/index/feed";
+    #[allow(dead_code)] // 与同一槽位的常量共用上下文，只在测试里钉住
+    pub const LIVE_SECOND_LIST: &str =
+        "https://api.live.bilibili.com/xlive/app-interface/v2/second/getList";
+    pub const RELATED: &str = "/x/web-interface/archive/related";
+    pub const PGC_INDEX: &str = "/pgc/season/index/result";
+    pub const SERIES_ONE: &str = "/x/web-interface/popular/series/one";
+    pub const SERIES_LIST: &str = "/x/web-interface/popular/series/list";
+    pub const PRECIOUS: &str = "/x/web-interface/popular/precious";
+    pub const SEARCH_DEFAULT: &str = "/x/web-interface/wbi/search/default";
+    pub const SEARCH_TRENDING: &str = "/x/v2/search/trending/ranking";
+    pub const SEARCH_RECOMMEND: &str = "https://app.bilibili.com/x/v2/search/recommend";
+    pub const SEARCH_SUGGEST: &str = "/x/web-interface/suggest";
+    pub const SEARCH_ALL: &str = "/x/web-interface/wbi/search/all/v2";
+    pub const SEARCH_TYPE: &str = "/x/web-interface/wbi/search/type";
+    // 记录观看槽位
+    pub const VIDEO_VIEW: &str = "/x/web-interface/wbi/view";
+    // 取流槽位
+    pub const PLAY_URL: &str = "/x/player/wbi/playurl";
+    // 主账号
+    pub const PGC_TIMELINE: &str = "/pgc/web/timeline";
+    #[allow(dead_code)] // 登录页直接用主账号取，这里只在测试里钉住它归主账号
+    pub const USER_INFO: &str = "/x/web-interface/nav";
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Anonymous {
@@ -101,20 +153,88 @@ impl Session {
         *self.lock() = None;
     }
 
-    /// 匿名请求上下文，带上会话 cookie。
-    pub fn context(anon: &Anonymous) -> RequestContext {
+    /// 未登录身份的请求上下文，带上会话 cookie。只给不按账号走的请求用
+    /// （登录接口自己有 `bili_api::defaults::login_context`）；其余一律
+    /// [`Self::context`]。
+    pub fn anonymous_context(anon: &Anonymous) -> RequestContext {
         let mut ctx = bili_api::defaults::anonymous_context();
         ctx.cookie = anon.cookie.clone().map(Redacted::new);
         ctx
     }
 
-    /// App gRPC 的请求上下文（弹幕 #380、评论 #382）：未登录身份，基地址
-    /// `app.bilibili.com`。基线 `RustGrpc.context` 用 `Accounts.main`，未登录
-    /// 时 `access_key` 为空、`buvid` 是设备 buvid；会话值每次随机八位。
-    pub fn grpc_context(anon: &Anonymous) -> RequestContext {
+    /// 接口 `api`（[`api`] 里的常量）该用的账号；未登录身份为 `None`。
+    ///
+    /// 设 `KK_LOG_ACCOUNT=1` 时每次选账号打一行（mid 与 cookie 指纹，不打原值），
+    /// 用来核对「这条接口带的是哪个账号的凭据」。
+    pub fn account_for(&self, api: &str) -> Option<Account> {
+        let account = self.credentials.account_for(api);
+        if log_account() {
+            match &account {
+                Some(a) => eprintln!(
+                    "[account] {api} → mid {:?}（SESSDATA {}、access_key {}）",
+                    a.mid(),
+                    fp(a.cookie("SESSDATA")),
+                    fp(a.access_key.as_ref().map(|k| k.expose().as_str())),
+                ),
+                None => eprintln!("[account] {api} → 未登录"),
+            }
+        }
+        account
+    }
+
+    /// 接口 `api` 的 Web 请求上下文：选到已登录账号就带它的凭据，否则同
+    /// [`Self::anonymous_context`]。
+    pub fn context(&self, anon: &Anonymous, api: &str) -> RequestContext {
+        self.account_for(api)
+            .and_then(|a| bili_api::account_request::web_context(&a))
+            .unwrap_or_else(|| Self::anonymous_context(anon))
+    }
+
+    /// App 接口的 `access_key` 与 `buvid`（两者必须来自同一个账号，基线
+    /// `RustLive._identity` 的注释）。
+    pub fn app_identity(&self, anon: &Anonymous, api: &str) -> (Option<String>, String) {
+        let account = self.account_for(api);
+        (
+            bili_api::account_request::access_key(account.as_ref()),
+            bili_api::account_request::app_buvid(account.as_ref(), &anon.buvid).to_owned(),
+        )
+    }
+
+    /// 直播 App 接口的身份（基线 `RustLive._identity`）。
+    pub fn live_identity(
+        &self,
+        anon: &Anonymous,
+        api: &str,
+        ts: i64,
+    ) -> bili_api::live::AppIdentity {
+        let account = self.account_for(api);
+        bili_api::account_request::live_identity(account.as_ref(), &anon.buvid, ts)
+    }
+
+    /// 主账号（顶栏头像、gRPC 用）。
+    pub fn main_account(&self) -> Option<Account> {
+        self.credentials.main_account()
+    }
+
+    /// 设备 buvid（登录接口的 `buvid` / `local_id` 用它，基线
+    /// `AnonymousAccount().buvid`）。
+    pub fn device_buvid(&self) -> &str {
+        &self.device_buvid
+    }
+
+    pub fn credentials(&self) -> &Arc<CredentialStore> {
+        &self.credentials
+    }
+
+    /// App gRPC 的请求上下文（弹幕 #380、评论 #382），基地址
+    /// `app.bilibili.com`。基线 `RustGrpc.context` 一律用 `Accounts.main`（gRPC
+    /// 不走接口表）：未登录时 `access_key` 为空、`buvid` 是设备 buvid；会话值
+    /// 每次随机八位。
+    pub fn grpc_context(&self, anon: &Anonymous) -> RequestContext {
+        let account = self.main_account();
         let identity = bili_api::grpc_metadata::GrpcIdentity {
-            access_key: None,
-            buvid: anon.buvid.clone(),
+            access_key: bili_api::account_request::access_key(account.as_ref()).map(Redacted::new),
+            buvid: bili_api::account_request::app_buvid(account.as_ref(), &anon.buvid).to_owned(),
             session_id: bili_protocol::login_ids::random_string(
                 &mut bili_protocol::risk::SystemEntropy,
                 8,
@@ -177,6 +297,11 @@ impl Session {
     }
 }
 
+fn log_account() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("KK_LOG_ACCOUNT").is_ok_and(|v| v == "1"))
+}
+
 /// 生成设备 buvid。系统随机源不可用时退回全零字节——那只会让所有这样的
 /// 设备共用一个 buvid（更容易被风控），不影响请求能否发出。
 fn generate_device_buvid() -> String {
@@ -185,4 +310,47 @@ fn generate_device_buvid() -> String {
         eprintln!("取随机数失败，设备 buvid 用全零：{e}");
     }
     bili_api::defaults::app_buvid(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use bili_domain::account::{AccountType, RequestAccount, request_account};
+
+    use super::api;
+
+    /// 调用点的接口串一个字都不能错：错了不报错，只会悄悄落到主账号。
+    #[test]
+    fn api_strings_land_in_the_baseline_slots() {
+        let slot = |p: &str| match request_account(p) {
+            RequestAccount::Slot(t) => t,
+            RequestAccount::Anonymous => panic!("{p} 是登录接口"),
+        };
+        for p in [
+            api::HOT,
+            api::RCMD_WEB,
+            api::RCMD_APP,
+            api::RANK,
+            api::PGC_RANK,
+            api::PGC_SEASON_RANK,
+            api::LIVE_FEED,
+            api::LIVE_SECOND_LIST,
+            api::RELATED,
+            api::PGC_INDEX,
+            api::SERIES_ONE,
+            api::SERIES_LIST,
+            api::PRECIOUS,
+            api::SEARCH_DEFAULT,
+            api::SEARCH_TRENDING,
+            api::SEARCH_RECOMMEND,
+            api::SEARCH_SUGGEST,
+            api::SEARCH_ALL,
+            api::SEARCH_TYPE,
+        ] {
+            assert_eq!(slot(p), AccountType::Recommend, "{p}");
+        }
+        assert_eq!(slot(api::VIDEO_VIEW), AccountType::Heartbeat);
+        assert_eq!(slot(api::PLAY_URL), AccountType::Video);
+        assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
+        assert_eq!(slot(api::USER_INFO), AccountType::Main);
+    }
 }

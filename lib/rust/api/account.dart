@@ -42,6 +42,12 @@ String cookieHeader({required List<CookieEntry> cookies}) =>
 String validateCookie({required String cookie}) =>
     RustLib.instance.api.crateApiAccountValidateCookie(cookie: cookie);
 
+/// buvid 激活接口的 `payload`（基线 `Request.buvidActive` 里拼的那段 JSON，
+/// #408 起拼法在 `bili_api::account_request`，两个宿主共用）。请求本身仍由
+/// Dart 发：它要经拦截器挂上被激活的那个账号的 cookie。
+String buvidActivatePayload() =>
+    RustLib.instance.api.crateApiAccountBuvidActivatePayload();
+
 /// 由 cookie 推导出的身份。
 class AccountIdentityData {
   final PlatformInt64 mid;

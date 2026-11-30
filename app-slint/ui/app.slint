@@ -5,7 +5,8 @@
 // 番剧 / 影视。六个都已迁移：直播（#342）、推荐（#336）、热门（#335）、
 // 分区（#340）、番剧与影视（#343）。
 
-import { Theme } from "theme.slint";
+import { Palette } from "std-widgets.slint";
+import { Theme, ThemeMode } from "theme.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
@@ -18,13 +19,14 @@ import { VideoPlayer, Player } from "player.slint";
 export { Player, PlayerPhase, QualityItem } from "player.slint";
 export { Danmaku, DanmakuItem } from "danmaku.slint";
 export { Sponsor, SponsorItem, SponsorMark, SponsorPrompt } from "sponsor.slint";
+export { ReplyTextSpan, ReplyTextRun, ReplyTextLayout, ReplyTextEngine } from "reply_text.slint";
 export { ReplyFeed, ReplyRow, ReplyPreview } from "reply_list.slint";
 import { DetailPage, DetailFeed, PartRow } from "detail_page.slint";
 import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
 export { Toast } from "toast.slint";
 
-export { Theme, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, Nav }
+export { Theme, ThemeMode, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, Nav }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
@@ -99,6 +101,30 @@ component Avatar inherits Rectangle {
     }
 }
 
+// 深色 / 浅色切换（#347）。Flutter 版在「我的」页右上角；Slint 还没有「我的」，
+// 先放在首页顶栏。**随模块 5「我的」（#351）挪过去，这里删掉。**
+component ThemeButton inherits Rectangle {
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    background: touch.has-hover ? Theme.on-surface.with-alpha(0.08) : transparent;
+    Image {
+        source: Theme.mode == ThemeMode.light ? @image-url("icons/theme_light.svg")
+            : Theme.mode == ThemeMode.dark ? @image-url("icons/theme_dark.svg")
+            : @image-url("icons/theme_system.svg");
+        colorize: Theme.on-surface-variant;
+        width: 22px;
+        height: 22px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Theme.cycle-mode();
+        }
+    }
+}
+
 component TabChip inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
@@ -141,6 +167,17 @@ export component AppWindow inherits Window {
     in-out property <int> page: 0;
     // 详情页换视频时滚回顶部（src/detail.rs 写）。
     in property <int> detail-scroll-token;
+
+    // 窗口全屏（F11，#347），与播放器全屏分开记：退出播放器全屏时窗口回到
+    // 这个状态。Rust（src/window.rs）写。
+    in property <bool> window-fullscreen;
+    callback toggle-window-fullscreen();
+
+    // 主题档位落到 std-widgets 的调色板上（src/theme.rs 调）。`Palette` 只能
+    // 在 .slint 里写，所以包一层。
+    public function set-color-scheme(scheme: ColorScheme) {
+        Palette.color-scheme = scheme;
+    }
     public function back() {
         Nav.back();
     }
@@ -229,13 +266,44 @@ export component AppWindow inherits Window {
 
     forward-focus: keys;
     keys := FocusScope {
+        // 全局快捷键（#347）。输入框、播放器各自先处理，没吃掉的才到这里。
+        // macOS 上 Slint 的 `control` 就是 ⌘，所以 Ctrl+F / Ctrl+R 在 Mac 上是
+        // ⌘F / ⌘R（Flutter 版的刷新就是 ⌘R）。
         key-pressed(event) => {
-            if event.text == Key.F5 {
+            if event.text == Key.F5 || (event.modifiers.control && (event.text == "r" || event.text == "R")) {
                 refresh-current();
                 return accept;
             }
-            if event.text == Key.Escape && page != 0 {
+            if event.text == Key.F11 {
+                if page == 5 || Player.fullscreen {
+                    // 详情页上 F11 等于播放器全屏（同 F 键）。
+                    Player.toggle-fullscreen();
+                } else {
+                    toggle-window-fullscreen();
+                }
+                return accept;
+            }
+            if event.text == Key.Escape && window-fullscreen && !Player.fullscreen {
+                toggle-window-fullscreen();
+                return accept;
+            }
+            // 返回：Esc、Alt+←（Windows / Linux 浏览器习惯）、⌘[（macOS 习惯）。
+            // 输入框有焦点时 Alt+← 是按词左移，被它吃掉、到不了这里——刻意不抢。
+            if page != 0 && (event.text == Key.Escape
+                    || (event.modifiers.alt && event.text == Key.LeftArrow)
+                    || (event.modifiers.control && event.text == "[")) {
                 back();
+                return accept;
+            }
+            // 搜索：Ctrl+F / ⌘F，或单按 `/`（输入框有焦点时 `/` 会被它吃掉，
+            // 到不了这里）。
+            if (event.modifiers.control && (event.text == "f" || event.text == "F"))
+                    || (event.text == "/" && !event.modifiers.control && !event.modifiers.alt) {
+                if page == 3 {
+                    search-page.focus-input();
+                } else {
+                    open-page(3);
+                }
                 return accept;
             }
             reject
@@ -254,6 +322,10 @@ export component AppWindow inherits Window {
                     clicked => {
                         open-page(3);
                     }
+                }
+
+                ThemeButton {
+                    y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
                 }
 
                 Avatar {

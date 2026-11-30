@@ -43,7 +43,11 @@ export global Player {
     callback toggle-pause();
     // 0..1 的位置。
     callback seek(float);
+    // 快退 / 快进一步（方向键，#347）：负数后退。步长在 Rust。
+    callback step-seek(int);
     callback set-volume(float);
+    // 音量加 / 减一步（方向键，#347）：负数减小。步长在 Rust。
+    callback step-volume(int);
     callback toggle-mute();
     callback select-quality(int);
     callback toggle-fullscreen();
@@ -174,6 +178,24 @@ export component VideoPlayer inherits Rectangle {
             if event.text == " " {
                 Player.toggle-pause();
                 return accept;
+            }
+            // 带修饰键的留给全局（Alt+← 是返回）。
+            if !event.modifiers.alt && !event.modifiers.control && !event.modifiers.meta {
+                // 对齐 Flutter 桌面版（player_focus.dart）的单击行为；它长按 ← / →
+                // 连续快退 / 倍速播放，这里刻意没做：要按住计时、松开恢复，
+                // 等有人要再补。
+                if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                    Player.step-seek(event.text == Key.LeftArrow ? -1 : 1);
+                    return accept;
+                }
+                if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                    Player.step-volume(event.text == Key.UpArrow ? 1 : -1);
+                    return accept;
+                }
+                if event.text == "m" || event.text == "M" {
+                    Player.toggle-mute();
+                    return accept;
+                }
             }
             if event.text == "d" || event.text == "D" {
                 Danmaku.toggle();

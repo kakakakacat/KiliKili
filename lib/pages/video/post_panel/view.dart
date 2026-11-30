@@ -10,6 +10,7 @@ import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/http/sponsor_block.dart';
 import 'package:kilikili/models/common/sponsor_block/action_type.dart';
 import 'package:kilikili/models/common/sponsor_block/post_segment_model.dart';
+import 'package:kilikili/services/rust/sponsor_block_compat.dart';
 import 'package:kilikili/models/common/sponsor_block/segment_type.dart';
 import 'package:kilikili/pages/common/slide/common_slide_page.dart';
 import 'package:kilikili/pages/video/controller.dart';
@@ -367,7 +368,9 @@ class _PostPanelState extends State<PostPanel>
       Get.back();
       SmartDialog.showToast('提交成功');
       list.clear();
-      videoDetailController.handleSBData(response);
+      videoDetailController.handleSBData(
+        response.map((e) => e.toSkipSegment()).toList(),
+      );
       if (videoDetailController.blockListener == null) {
         videoDetailController.initSkip();
       }

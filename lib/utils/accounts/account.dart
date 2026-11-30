@@ -93,7 +93,8 @@ class LoginAccount extends Account {
   // mid 刻意仍按 Hive 主键 `_midStr` 解析、不经 Rust：它是账号在存储里的
   // 身份（hashCode / == / 槽位比对都靠它），而且不带原生库的 Dart 测试
   // （如 member/controller_test）也要能取到它。与 Rust `identity_from_cookies`
-  // 读的是同一个 cookie，随 #407 凭据迁到 Rust 时一并删。
+  // 读的是同一个 cookie，随 Flutter 改接 `bili-store`
+  // （ADR-005 决策五 E2，待所有者定）时一并删。
   @override
   late final int mid = int.parse(_midStr);
 
@@ -133,7 +134,8 @@ class LoginAccount extends Account {
     'type': type.map((i) => i.index).toList(),
   };
 
-  // Hive 的主键（存储的事，不是身份推导），随 #407 凭据迁到 Rust 时删。
+  // Hive 的主键（存储的事，不是身份推导），随 Flutter 改接 `bili-store`
+  // （ADR-005 决策五 E2）时删。
   late final String _midStr = cookieJar
       .domainCookies['bilibili.com']!['/']!['DedeUserID']!
       .cookie

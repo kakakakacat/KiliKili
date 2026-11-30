@@ -214,6 +214,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bili-store"
+version = "0.1.0"
+dependencies = [
+ "bili-domain",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

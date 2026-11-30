@@ -565,6 +565,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bili-store"
+version = "0.1.0"
+dependencies = [
+ "bili-domain",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bincode"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2789,6 +2799,7 @@ dependencies = [
  "bili-danmaku",
  "bili-domain",
  "bili-protocol",
+ "bili-store",
  "chrono",
  "getrandom 0.3.4",
  "glow",

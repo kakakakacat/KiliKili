@@ -51,6 +51,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod covers;
+mod credentials;
 mod danmaku;
 mod detail;
 mod disk_cache;
@@ -125,7 +126,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let store = std::rc::Rc::new(store::Store::open());
     theme::install(&app, store.clone());
     window::install(&app, store.clone());
-    let session = std::sync::Arc::new(session::Session::default());
+    let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
+    let session = std::sync::Arc::new(session::Session::new(credentials));
     feeds::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     pgc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     popular::install(&app, rt.handle().clone(), covers.clone(), session.clone());

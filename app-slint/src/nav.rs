@@ -53,6 +53,7 @@ pub fn install(app: &AppWindow) {
     ui.on_open_video(|bvid| open_video(bvid.as_str()));
     ui.on_open_page(open_page);
     ui.on_back(back);
+    ui.on_replace_video(|bvid| replace_video(bvid.as_str()));
     STATE.set(Some(State {
         window: app.as_weak(),
         stack: Vec::new(),
@@ -74,6 +75,10 @@ fn push(entry: Entry) {
 }
 
 fn set_page(p: i32) {
+    // 离开详情页就停播，不留声音（#373）。
+    if p != VIDEO_PAGE {
+        crate::detail::leave();
+    }
     STATE.with_borrow(|s| {
         if let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) {
             app.set_page(p);
@@ -94,6 +99,23 @@ pub fn open_video(bvid: &str) {
         return;
     }
     push(Entry::Video(bvid.to_owned()));
+    set_page(VIDEO_PAGE);
+    crate::detail::open(bvid);
+}
+
+/// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，
+/// 返回时直接回到进详情页之前的那一页。对齐 Flutter：合集是在播放页里切换。
+pub fn replace_video(bvid: &str) {
+    if bvid.is_empty() {
+        return;
+    }
+    STATE.with_borrow_mut(|s| {
+        let Some(s) = s.as_mut() else { return };
+        if matches!(s.stack.last(), Some(Entry::Video(_))) {
+            s.stack.pop();
+        }
+        s.stack.push(Entry::Video(bvid.to_owned()));
+    });
     set_page(VIDEO_PAGE);
     crate::detail::open(bvid);
 }

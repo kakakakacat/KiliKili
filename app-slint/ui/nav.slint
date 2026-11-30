@@ -8,6 +8,8 @@ export global Nav {
     callback open-video(string);
     // 打开一个二级页（页号见 app.slint 的 `page`），压栈。
     callback open-page(int);
+    // 在当前详情页原地换一条视频（合集条目），替换栈顶、不压栈。
+    callback replace-video(string);
     // 返回上一页；栈空时什么也不做。
     callback back();
 }

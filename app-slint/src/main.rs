@@ -31,6 +31,9 @@
 //!   framebuffer 里真正呈现的那一帧**读回存图——`take_snapshot` 可能走另一条
 //!   渲染路径，不能证明窗口上看得到视频。
 //! - `KK_VIDEO=BV号`：启动后直接打开这条视频的详情页（#369）。
+//! - `KK_NAV=毫秒:动作,…`：按时间执行导航，验换片与停播（#373）。动作：
+//!   `video=BV号`（压栈打开）、`replace=BV号`（原地换，合集）、`part=n`（选第
+//!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`。例：`KK_NAV=6000:video=BV1xx,14000:back`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
 //!   `KK_WINDOW_SIZE=400,800 KK_TOUCH=1` 出卡片档）。
 
@@ -132,6 +135,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     player::debug_open_from_env(&app);
+    schedule_nav(&app);
     schedule_snapshot(&app);
     app.run()?;
     // 运行时里可能还有在飞的封面下载；不等它们，直接丢。
@@ -198,6 +202,40 @@ fn place_window_without_stealing_focus() -> Result<(), slint::PlatformError> {
                 .with_active(false)
         })
         .select()
+}
+
+fn schedule_nav(app: &AppWindow) {
+    let Ok(spec) = std::env::var("KK_NAV") else {
+        return;
+    };
+    for step in spec.split(',') {
+        let Some((ms, action)) = step.split_once(':') else {
+            continue;
+        };
+        let Ok(ms) = ms.trim().parse::<u64>() else {
+            continue;
+        };
+        let action = action.trim().to_owned();
+        let weak = app.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(ms), move || {
+            eprintln!("[nav] {action}");
+            if let Some(b) = action.strip_prefix("video=") {
+                nav::open_video(b);
+            } else if let Some(b) = action.strip_prefix("replace=") {
+                nav::replace_video(b);
+            } else if let Some(n) = action.strip_prefix("part=") {
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
+                    app.global::<DetailFeed>().invoke_select_part(n);
+                }
+            } else if action == "back" {
+                nav::back();
+            } else if action == "fullscreen"
+                && let Some(app) = weak.upgrade()
+            {
+                app.global::<Player>().invoke_toggle_fullscreen();
+            }
+        });
+    }
 }
 
 fn schedule_snapshot(app: &AppWindow) {

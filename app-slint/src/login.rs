@@ -448,7 +448,7 @@ pub fn note_error_code(code: Option<i64>) {
 
 /// 登录请求的客户端标识。设备号每个进程只生成一次（基线 `static final
 /// deviceId`，见 `bili_api::login::LoginEnv::device_id`）。
-fn login_env(session: &Session) -> bili_api::login::LoginEnv {
+pub(crate) fn login_env(session: &Session) -> bili_api::login::LoginEnv {
     static DEVICE_ID: OnceLock<String> = OnceLock::new();
     let now = chrono::Local::now();
     let device_id = DEVICE_ID.get_or_init(|| {

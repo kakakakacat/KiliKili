@@ -38,7 +38,8 @@
 //!   `video=BV号`（压栈打开）、`replace=BV号`（原地换，合集）、`part=n`（选第
 //!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`、`submit=文本`（当作在搜索框
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
-//!   `sponsor-post` 打开空降助手的提交面板（#388）。
+//!   `sponsor-post` 打开空降助手的提交面板（#388）；`cast` 打开投屏页（#391，
+//!   播放器拿到流之后才有效，会真的在局域网里搜设备）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -49,6 +50,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cast;
 mod covers;
 mod danmaku;
 mod detail;
@@ -136,6 +138,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     search_result::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     player::install(&app, rt.handle().clone(), session.clone());
+    cast::install(&app, rt.handle().clone(), session.clone());
     danmaku::install(&app, rt.handle().clone(), session.clone());
     sponsor::install(&app, rt.handle().clone(), store);
     reply_text::install(&app);
@@ -241,6 +244,11 @@ fn schedule_nav(app: &AppWindow) {
                 // 打开空降助手的提交面板（#388 出图用）。
                 if let Some(app) = weak.upgrade() {
                     app.global::<Sponsor>().invoke_post_open();
+                }
+            } else if action == "cast" {
+                // 打开投屏页（#391 出图用）：要等播放器拿到流之后。
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Cast>().invoke_open();
                 }
             } else if action == "back" {
                 nav::back();

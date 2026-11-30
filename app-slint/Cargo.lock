@@ -786,6 +786,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cast-dlna"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "roxmltree",
+ "socket2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "cc"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2788,6 +2801,7 @@ dependencies = [
  "bili-danmaku",
  "bili-domain",
  "bili-protocol",
+ "cast-dlna",
  "chrono",
  "getrandom 0.3.4",
  "glow",

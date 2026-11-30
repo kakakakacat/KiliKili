@@ -24,6 +24,8 @@ export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slin
 import { DetailPage, DetailFeed, PartRow } from "detail_page.slint";
 import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
+import { CastPage, Cast } from "cast.slint";
+export { Cast, CastDevice } from "cast.slint";
 export { Toast } from "toast.slint";
 
 export { Theme, ThemeMode, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, Nav }
@@ -179,7 +181,12 @@ export component AppWindow inherits Window {
         Palette.color-scheme = scheme;
     }
     public function back() {
-        Nav.back();
+        // 投屏页叠在最上面、不进返回栈（#391）：返回先关它。
+        if Cast.shown {
+            Cast.close();
+        } else {
+            Nav.back();
+        }
     }
 
     public function open-page(p: int) {
@@ -487,6 +494,12 @@ export component AppWindow inherits Window {
             Player.close();
             root.player-open = false;
         }
+    }
+
+    // 投屏页（#391）叠在页面与全窗口播放页之上、轻提示之下。
+    if Cast.shown: CastPage {
+        width: 100%;
+        height: 100%;
     }
 
     // 轻提示在最上层（src/toast.rs）。

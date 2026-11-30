@@ -458,6 +458,18 @@ fn show(entry: &Entry) {
     }
 }
 
+/// 这条视频的 aid 与标题（投屏 #391 用；基线投的标题是稿件标题，不是分 P
+/// 名）。详情还没回来时为 `None`。
+pub fn video_info(bvid: &str) -> Option<(i64, String)> {
+    with_state(|s| {
+        s.cache
+            .iter()
+            .find(|e| e.bvid == bvid)
+            .map(|e| (e.detail.aid, e.detail.title.clone()))
+    })
+    .flatten()
+}
+
 /// 离开详情页（返回到别的页、打开二级页）：停播（#373）。
 pub fn leave() {
     let was_playing = with_state(|s| s.playing.take().is_some()).unwrap_or(false);

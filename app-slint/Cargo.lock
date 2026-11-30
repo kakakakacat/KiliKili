@@ -2794,6 +2794,7 @@ dependencies = [
  "i-slint-backend-testing",
  "image",
  "libloading",
+ "md-5",
  "parley",
  "reqwest",
  "serde",

@@ -128,7 +128,13 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
     p.on_close(close);
     p.on_toggle_pause(toggle_pause);
     p.on_seek(seek);
+    p.on_step_seek(step_seek);
     p.on_set_volume(|v| set_volume(v, false));
+    p.on_step_volume(|steps| {
+        if let Some(v) = with_core(|c| c.volume + VOLUME_STEP * steps as f32) {
+            set_volume(v, true);
+        }
+    });
     p.on_toggle_mute(|| {
         let target = with_core(|c| {
             if c.volume > 0.0 {
@@ -394,7 +400,7 @@ fn close() {
             p.set_frame(slint::Image::default());
             if p.get_fullscreen() {
                 p.set_fullscreen(false);
-                app.window().set_fullscreen(false);
+                app.window().set_fullscreen(app.get_window_fullscreen());
                 crate::danmaku::set_fullscreen(false);
             }
         }
@@ -432,6 +438,37 @@ fn seek(fraction: f32) {
         crate::danmaku::seeked();
         dispatch(c, PlayerCommand::Seek { position_ms });
     });
+}
+
+/// 方向键快退 / 快进一步的长度：Flutter `Pref.fastForBackwardDuration` 的默认值。
+/// 设置模块（10）做成可调时从设置里读。
+const SEEK_STEP_MS: i64 = 10_000;
+
+/// 方向键调音量一步：Flutter 是 0..1 上的 0.1，这里音量是 0..100。
+const VOLUME_STEP: f32 = 10.0;
+
+/// 快退 / 快进 `steps` 步（负数后退），落在 [0, 时长] 内。
+fn step_seek(steps: i32) {
+    with_core(|c| {
+        if c.plan.is_none() || c.duration_ms == 0 {
+            return;
+        }
+        let Some(position_ms) = stepped_position(c.position_ms, c.duration_ms, steps) else {
+            return;
+        };
+        c.gate.bump();
+        crate::danmaku::seeked();
+        dispatch(c, PlayerCommand::Seek { position_ms });
+    });
+}
+
+/// 快进到底时停在结尾，快退到头停在 0；已经在边上、位置不变时返回 `None`。
+fn stepped_position(position_ms: u64, duration_ms: u64, steps: i32) -> Option<u64> {
+    let delta = SEEK_STEP_MS * i64::from(steps);
+    let current = i64::try_from(position_ms).unwrap_or(i64::MAX);
+    let end = i64::try_from(duration_ms).unwrap_or(i64::MAX);
+    let target = u64::try_from(current.saturating_add(delta).clamp(0, end)).unwrap_or(0);
+    (target != position_ms).then_some(target)
 }
 
 /// 跳到某个位置（评论里的时间戳，#382）。
@@ -498,7 +535,9 @@ fn toggle_fullscreen() {
         let p = app.global::<Player>();
         let on = !p.get_fullscreen();
         p.set_fullscreen(on);
-        app.window().set_fullscreen(on);
+        // 退出播放器全屏时，窗口回到 F11 定的状态（#347）。
+        app.window()
+            .set_fullscreen(on || app.get_window_fullscreen());
         crate::danmaku::set_fullscreen(on);
     });
 }
@@ -740,6 +779,16 @@ fn before_rendering(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrow_seek_stays_inside_the_video() {
+        assert_eq!(stepped_position(30_000, 60_000, 1), Some(40_000));
+        assert_eq!(stepped_position(30_000, 60_000, -1), Some(20_000));
+        assert_eq!(stepped_position(55_000, 60_000, 1), Some(60_000));
+        assert_eq!(stepped_position(4_000, 60_000, -1), Some(0));
+        assert_eq!(stepped_position(0, 60_000, -1), None);
+        assert_eq!(stepped_position(60_000, 60_000, 1), None);
+    }
 
     #[test]
     fn clock_uses_the_shared_duration_format() {

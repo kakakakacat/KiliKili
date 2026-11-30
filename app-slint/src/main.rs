@@ -37,14 +37,20 @@
 //!   `video=BV号`（压栈打开）、`replace=BV号`（原地换，合集）、`part=n`（选第
 //!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`、`submit=文本`（当作在搜索框
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
+//!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
+//!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
 //!   `KK_WINDOW_SIZE=400,800 KK_TOUCH=1` 出卡片档）。
+//!   设了它或 `KK_WINDOW_POS` / `KK_SNAPSHOT` 时，不读也不写记住的窗口位置（#347）。
+//! - `KK_CACHE_DIR=目录`：封面磁盘缓存放这里（`disk_cache.rs`），验冷启动或别碰
+//!   真实缓存时用。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod covers;
 mod danmaku;
 mod detail;
+mod disk_cache;
 mod feeds;
 mod nav;
 mod pager;
@@ -58,6 +64,8 @@ mod search;
 mod search_result;
 mod session;
 mod store;
+mod theme;
+mod window;
 
 use std::time::Duration;
 
@@ -108,11 +116,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         feeds::debug_select_live_area(n);
     }
+    let store = std::rc::Rc::new(store::Store::open());
+    theme::install(&app, store.clone());
+    window::install(&app, store.clone());
     let session = std::sync::Arc::new(session::Session::default());
     feeds::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     pgc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     popular::install(&app, rt.handle().clone(), covers.clone(), session.clone());
-    let store = std::rc::Rc::new(store::Store::open());
     search::install(
         &app,
         rt.handle().clone(),
@@ -127,7 +137,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);
-    install_mouse_back(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
         app.invoke_open_page(p);
     }
@@ -148,34 +157,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     schedule_nav(&app);
     schedule_snapshot(&app);
     app.run()?;
+    window::save();
     // 运行时里可能还有在飞的封面下载；不等它们，直接丢。
     rt.shutdown_background();
     Ok(())
-}
-
-/// 鼠标侧键「后退」= 返回栈退一层（#359 / #369）。
-///
-/// 在 winit 层截：Slint 的 `TouchArea` 会把各个键的按下都吃掉，侧键按在
-/// 卡片上就传不到外层，在 `.slint` 里接不全。
-fn install_mouse_back(app: &AppWindow) {
-    use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
-    use slint::winit_030::{EventResult, WinitWindowAccessor};
-    let weak = app.as_weak();
-    app.window()
-        .on_winit_window_event(move |_, event| match event {
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Back,
-                ..
-            } => match weak.upgrade() {
-                Some(app) if !nav::at_home() => {
-                    app.invoke_back();
-                    EventResult::PreventDefault
-                }
-                _ => EventResult::Propagate,
-            },
-            _ => EventResult::Propagate,
-        });
 }
 
 /// 是不是触屏设备，决定封面卡片用哪一档外观（#346，判档在 `Theme.flat`）。
@@ -243,6 +228,10 @@ fn schedule_nav(app: &AppWindow) {
                     let word = app.global::<SearchFeed>().invoke_submit(t.into());
                     eprintln!("[nav] submit 返回「{word}」");
                 }
+            } else if let Some(k) = action.strip_prefix("key=") {
+                if let Some(app) = weak.upgrade() {
+                    debug_keys(&app, k);
+                }
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"
@@ -251,6 +240,43 @@ fn schedule_nav(app: &AppWindow) {
                 app.global::<Player>().invoke_toggle_fullscreen();
             }
         });
+    }
+}
+
+/// 调试：按下再松开一个组合键（`KK_NAV` 的 `key=`）。修饰键先按后松，
+/// Slint 据此算 `event.modifiers`。
+fn debug_keys(app: &AppWindow, spec: &str) {
+    use slint::platform::{Key, WindowEvent};
+    let mut parts: Vec<&str> = spec.split('+').collect();
+    let Some(last) = parts.pop() else { return };
+    let modifier = |m: &str| -> Option<slint::SharedString> {
+        Some(match m {
+            "ctrl" => Key::Control.into(),
+            "alt" => Key::Alt.into(),
+            "shift" => Key::Shift.into(),
+            _ => return None,
+        })
+    };
+    let key: slint::SharedString = match last {
+        "f5" => Key::F5.into(),
+        "f11" => Key::F11.into(),
+        "esc" => Key::Escape.into(),
+        "left" => Key::LeftArrow.into(),
+        "right" => Key::RightArrow.into(),
+        "up" => Key::UpArrow.into(),
+        "down" => Key::DownArrow.into(),
+        "space" => " ".into(),
+        other => other.into(),
+    };
+    let mods: Vec<_> = parts.into_iter().filter_map(modifier).collect();
+    let w = app.window();
+    for m in &mods {
+        w.dispatch_event(WindowEvent::KeyPressed { text: m.clone() });
+    }
+    w.dispatch_event(WindowEvent::KeyPressed { text: key.clone() });
+    w.dispatch_event(WindowEvent::KeyReleased { text: key });
+    for m in mods.into_iter().rev() {
+        w.dispatch_event(WindowEvent::KeyReleased { text: m });
     }
 }
 

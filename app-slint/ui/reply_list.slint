@@ -1,0 +1,480 @@
+// 视频详情页的评论区（#382），对照 Flutter 的 `lib/pages/video/reply/`
+// （根评论列表）与 `reply_reply/`（楼中楼）。
+//
+// 数据与规则全在 Rust（src/reply.rs → bili_api::grpc_reply、
+// bili_domain::reply_richtext），这里只摆。正文是 Rust 拼好的 StyledText，
+// 可点的地方是 `kk:N` 链接，点了交回 Rust（`ReplyFeed.link`）。
+//
+// 本单只读、未登录：没有点赞 / 回复 / 长按菜单；表情与配图先用文字占位。
+
+import { Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+
+export struct ReplyPreview {
+    text: styled-text,
+}
+
+export struct ReplyRow {
+    name: string,
+    face: image,
+    face-url: string,
+    level: int,
+    // 年度大会员：昵称用粉色（基线 `vipColor`）。
+    vip: bool,
+    // 作者是这条视频的 UP 主。
+    up: bool,
+    top: bool,
+    // 「3小时前 • IP属地：上海」。
+    meta: string,
+    message: styled-text,
+    // 点赞数，0 为空串。
+    like: string,
+    // 「红方  xxx」，没有为空串。
+    vote: string,
+    // 卡片标签（如「UP主觉得很赞」），空格分隔。
+    labels: string,
+    // 「[图片×N]」，没有为空串。
+    pictures: string,
+    previews: [ReplyPreview],
+    // 「UP主等人 共N条回复」；楼里都已带出来时为空串。
+    more: string,
+}
+
+export global ReplyFeed {
+    // ---- Rust 写入 ----
+    // 标签上的评论数（详情 stat.reply，已格式化）。
+    in property <string> count;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <[ReplyRow]> items;
+    // 换视频 / 换排序时加一，列表滚回顶部。
+    in-out property <int> scroll-token;
+
+    in property <bool> thread-open;
+    in property <ReplyRow> thread-root;
+    in property <[ReplyRow]> thread-items;
+    in property <FeedPhase> thread-phase: FeedPhase.loading;
+    in property <string> thread-error;
+    in property <FooterPhase> thread-footer;
+    in property <string> thread-footer-error;
+
+    // ---- 界面写入 ----
+    // 评论标签正显示着（Rust 换视频时据此决定要不要立刻取）。
+    in-out property <bool> active;
+    in-out property <bool> hot: true;
+
+    // ---- 意图 ----
+    callback activate();
+    callback set-hot(bool);
+    callback more();
+    callback retry();
+    callback open-thread(int);
+    callback close-thread();
+    callback thread-more();
+    callback link(string);
+}
+
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.primary;
+    width: label.preferred-width + 8px;
+    height: 14px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: root.tint;
+    label := Text {
+        text: root.text;
+        color: root.tint;
+        font-size: 9px;
+        font-weight: 600;
+    }
+}
+
+export component ReplyItem inherits Rectangle {
+    in property <ReplyRow> item;
+    // 楼主那一条（楼中楼页顶部）不显示预览与「共 N 条」。
+    in property <bool> show-previews: true;
+    callback open-thread();
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 8px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 17px;
+                clip: true;
+                background: Theme.secondary-container;
+                Image {
+                    source: item.face;
+                    image-fit: cover;
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text {
+                        text: item.name;
+                        color: item.vip ? #fb7299 : Theme.outline;
+                        font-size: 13px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+
+                    Badge {
+                        y: (parent.height - self.height) / 2;
+                        text: "LV" + item.level;
+                        tint: item.level >= 6 ? #ff6c00 : Theme.outline;
+                    }
+
+                    if item.up: Badge {
+                        y: (parent.height - self.height) / 2;
+                        text: "UP";
+                    }
+                }
+
+                Text {
+                    text: item.meta;
+                    color: Theme.outline;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // 正文与下面几行对齐头像右侧（基线 padding-left 44）。
+        VerticalLayout {
+            padding-left: 44px;
+            spacing: 6px;
+
+            if item.vote != "": Text {
+                text: item.vote;
+                color: Theme.on-surface-variant;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            StyledText {
+                text: item.message;
+                default-color: Theme.on-surface;
+                default-font-size: 14px;
+                link-color: Theme.primary;
+                link-clicked(url) => {
+                    ReplyFeed.link(url);
+                }
+            }
+
+            if item.pictures != "": Text {
+                text: item.pictures;
+                color: Theme.outline;
+                font-size: 13px;
+            }
+
+            if item.labels != "": Text {
+                text: item.labels;
+                color: Theme.outline;
+                font-size: 12px;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 4px;
+                Image {
+                    source: @image-url("icons/thumb_up.svg");
+                    colorize: Theme.outline;
+                    width: 14px;
+                    height: 14px;
+                    y: (parent.height - self.height) / 2;
+                }
+
+                Text {
+                    text: item.like;
+                    color: Theme.outline;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+
+            if show-previews && (item.previews.length > 0 || item.more != ""): Rectangle {
+                border-radius: 6px;
+                background: Theme.surface-container-low;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    for p in item.previews: StyledText {
+                        text: p.text;
+                        default-color: Theme.on-surface;
+                        default-font-size: 14px;
+                        link-color: Theme.primary;
+                        max-lines: 2;
+                        link-clicked(url) => {
+                            ReplyFeed.link(url);
+                        }
+                    }
+                    if item.more != "": Text {
+                        text: item.more;
+                        color: Theme.primary;
+                        font-size: 12px;
+                        more-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.open-thread();
+                            }
+                        }
+                    }
+                }
+
+                // 点预览区的空白处也进楼（基线点子评论进楼）。在文字下层，
+                // 链接与「共 N 条」各自先吃到点击。
+                TouchArea {
+                    z: -1;
+                    clicked => {
+                        root.open-thread();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.surface-container-highest;
+        }
+    }
+}
+
+component Footer inherits Rectangle {
+    in property <FooterPhase> phase;
+    in property <string> error;
+    callback retry();
+    height: 48px;
+    Text {
+        text: phase == FooterPhase.loading ? "加载中…" : phase == FooterPhase.error ? "加载失败：" + error + "，点击重试" : phase == FooterPhase.end ? "没有更多了" : "";
+        color: phase == FooterPhase.error ? Theme.error : Theme.outline;
+        font-size: 12px;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+    }
+
+    TouchArea {
+        enabled: phase == FooterPhase.error;
+        clicked => {
+            root.retry();
+        }
+    }
+}
+
+component State inherits Rectangle {
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <string> empty-text;
+    in property <bool> empty;
+    callback retry();
+    height: 160px;
+    if phase == FeedPhase.loading: Spinner {
+        indeterminate: true;
+        width: 32px;
+        height: 32px;
+    }
+    if phase == FeedPhase.error: VerticalLayout {
+        alignment: center;
+        spacing: 8px;
+        padding: 16px;
+        Text {
+            text: error;
+            color: Theme.outline;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: "点击重试";
+            color: Theme.primary;
+            horizontal-alignment: center;
+            TouchArea {
+                clicked => {
+                    root.retry();
+                }
+            }
+        }
+    }
+    if phase == FeedPhase.ready && empty: Text {
+        text: empty-text;
+        color: Theme.outline;
+    }
+}
+
+component SortChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    width: label.preferred-width + 20px;
+    height: 28px;
+    border-radius: 14px;
+    background: selected ? Theme.secondary-container : transparent;
+    label := Text {
+        text: root.text;
+        color: selected ? Theme.on-secondary-container : Theme.outline;
+        font-size: 13px;
+    }
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 根评论列表或一楼的楼中楼。放在外面的 ScrollView 里，自己不滚——详情页
+// 的播放区、标签与评论共用一条滚动（基线同）。翻页由外面按滚动位置调。
+export component ReplyList inherits VerticalLayout {
+    alignment: start;
+
+    if !ReplyFeed.thread-open: VerticalLayout {
+        alignment: start;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            height: 44px;
+            spacing: 4px;
+            alignment: start;
+            Text {
+                text: ReplyFeed.hot ? "热门评论" : "最新评论";
+                color: Theme.on-surface;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            SortChip {
+                y: (parent.height - self.height) / 2;
+                text: "按热度";
+                selected: ReplyFeed.hot;
+                clicked => {
+                    ReplyFeed.hot = true;
+                    ReplyFeed.set-hot(true);
+                }
+            }
+
+            SortChip {
+                y: (parent.height - self.height) / 2;
+                text: "按时间";
+                selected: !ReplyFeed.hot;
+                clicked => {
+                    ReplyFeed.hot = false;
+                    ReplyFeed.set-hot(false);
+                }
+            }
+        }
+
+        if ReplyFeed.phase != FeedPhase.ready || ReplyFeed.items.length == 0: State {
+            phase: ReplyFeed.phase;
+            error: ReplyFeed.error;
+            empty: ReplyFeed.items.length == 0;
+            empty-text: "还没有评论";
+            retry => {
+                ReplyFeed.retry();
+            }
+        }
+
+        for item[i] in ReplyFeed.items: ReplyItem {
+            item: item;
+            open-thread => {
+                ReplyFeed.open-thread(i);
+            }
+        }
+
+        if ReplyFeed.phase == FeedPhase.ready && ReplyFeed.items.length > 0: Footer {
+            phase: ReplyFeed.footer;
+            error: ReplyFeed.footer-error;
+            retry => {
+                ReplyFeed.more();
+            }
+        }
+    }
+
+    if ReplyFeed.thread-open: VerticalLayout {
+        alignment: start;
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 12px;
+            height: 44px;
+            spacing: 4px;
+            alignment: start;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 18px;
+                background: back-touch.has-hover ? Theme.hover-fill : transparent;
+                Image {
+                    source: @image-url("icons/back.svg");
+                    colorize: Theme.on-surface;
+                    width: 20px;
+                    height: 20px;
+                }
+
+                back-touch := TouchArea {
+                    clicked => {
+                        ReplyFeed.close-thread();
+                    }
+                }
+            }
+
+            Text {
+                text: "评论详情";
+                color: Theme.on-surface;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+
+        ReplyItem {
+            item: ReplyFeed.thread-root;
+            show-previews: false;
+        }
+
+        if ReplyFeed.thread-phase != FeedPhase.ready || ReplyFeed.thread-items.length == 0: State {
+            phase: ReplyFeed.thread-phase;
+            error: ReplyFeed.thread-error;
+            empty: ReplyFeed.thread-items.length == 0;
+            empty-text: "还没有回复";
+            retry => {
+                ReplyFeed.open-thread(-1);
+            }
+        }
+
+        for item in ReplyFeed.thread-items: ReplyItem {
+            item: item;
+            show-previews: false;
+        }
+
+        if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-items.length > 0: Footer {
+            phase: ReplyFeed.thread-footer;
+            error: ReplyFeed.thread-footer-error;
+            retry => {
+                ReplyFeed.thread-more();
+            }
+        }
+    }
+}

@@ -434,6 +434,18 @@ fn seek(fraction: f32) {
     });
 }
 
+/// 跳到某个位置（评论里的时间戳，#382）。
+pub fn seek_to_ms(position_ms: u64) {
+    with_core(|c| {
+        if c.plan.is_none() {
+            return;
+        }
+        c.gate.bump();
+        crate::danmaku::seeked();
+        dispatch(c, PlayerCommand::Seek { position_ms });
+    });
+}
+
 fn set_volume(volume: f32, update_ui: bool) {
     with_core(|c| {
         c.volume = volume.clamp(0.0, 100.0);

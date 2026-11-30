@@ -71,6 +71,27 @@ impl Session {
         ctx
     }
 
+    /// App gRPC 的请求上下文（弹幕 #380、评论 #382）：未登录身份，基地址
+    /// `app.bilibili.com`。基线 `RustGrpc.context` 用 `Accounts.main`，未登录
+    /// 时 `access_key` 为空、`buvid` 是设备 buvid；会话值每次随机八位。
+    pub fn grpc_context(anon: &Anonymous) -> RequestContext {
+        let identity = bili_api::grpc_metadata::GrpcIdentity {
+            access_key: None,
+            buvid: anon.buvid.clone(),
+            session_id: bili_protocol::login_ids::random_string(
+                &mut bili_protocol::risk::SystemEntropy,
+                8,
+            ),
+        };
+        RequestContext {
+            base_url: bili_api::video_rcmd::APP_BASE_URL.to_owned(),
+            cookie: None,
+            csrf: None,
+            headers: bili_api::grpc_metadata::headers(&identity),
+            timeout: Duration::from_secs(10),
+        }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Anonymous>> {
         self.cached.lock().unwrap_or_else(|e| e.into_inner())
     }

@@ -61,6 +61,11 @@ struct Loaded {
     season_title: String,
     season: Vec<Part>,
     season_current: i32,
+    /// 评论区要的（#382）：稿件 aid、UP 主 mid、时长（毫秒）、评论数。
+    aid: i64,
+    up_mid: i64,
+    duration_ms: Option<i64>,
+    reply_count: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -116,6 +121,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_retry(|| reload(false));
     ui.on_refresh(|| reload(true));
     ui.on_select_part(select_part);
+    // 调试出图：`KK_DETAIL_TAB=1` 进详情页直接停在评论标签（#382）。
+    if std::env::var("KK_DETAIL_TAB").is_ok_and(|v| v == "1") {
+        ui.set_tab(1);
+    }
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -335,6 +344,10 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
         season_title,
         season,
         season_current,
+        aid: d.aid.unwrap_or(0),
+        up_mid: owner.and_then(|o| o.mid).unwrap_or(0),
+        duration_ms: d.duration.filter(|d| *d > 0).map(|d| d * 1000),
+        reply_count: count(stat.and_then(|s| s.reply)),
     }
 }
 
@@ -437,6 +450,8 @@ fn show(entry: &Entry) {
         }
     })
     .flatten();
+    let d = &entry.detail;
+    crate::reply::open(d.aid, d.up_mid, d.duration_ms, &d.reply_count);
     if let Some((bvid, cid)) = start {
         eprintln!("[detail] 开播 {bvid} cid={cid}");
         crate::player::play(&bvid, cid);

@@ -31,6 +31,8 @@
 //!   framebuffer 里真正呈现的那一帧**读回存图——`take_snapshot` 可能走另一条
 //!   渲染路径，不能证明窗口上看得到视频。
 //! - `KK_VIDEO=BV号`：启动后直接打开这条视频的详情页（#369）。
+//!   `KK_DETAIL_TAB=1` 进详情页直接停在评论标签；`KK_REPLY_THREAD=n` 评论
+//!   首屏回来后打开第 n 楼的楼中楼（#382）。
 //! - `KK_NAV=毫秒:动作,…`：按时间执行导航，验换片与停播（#373）。动作：
 //!   `video=BV号`（压栈打开）、`replace=BV号`（原地换，合集）、`part=n`（选第
 //!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`、`submit=文本`（当作在搜索框
@@ -49,6 +51,7 @@ mod pager;
 mod pgc;
 mod player;
 mod popular;
+mod reply;
 mod retry;
 mod search;
 mod search_result;
@@ -119,6 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     search_result::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     player::install(&app, rt.handle().clone(), session.clone());
     danmaku::install(&app, rt.handle().clone(), session.clone());
+    reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);
     install_mouse_back(&app);

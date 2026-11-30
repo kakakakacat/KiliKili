@@ -48,8 +48,8 @@ use crate::request::{CsrfIn, PreparedRequest, PreparedWrite, WriteBody};
 ///
 /// 这里只放**路径**，主机由调用方放进 [`RequestContext::base_url`]：
 /// 基线的 `Api.likeVideo` 等常量是拼好主机的完整 URL，因为它要同时当
-/// 账号查表的键用（`ApiType.apiTypeSet`）；Rust 侧没有那张表，拆成两段
-/// 反而不会把主机写进签名。
+/// 账号查表的键用（`bili_domain::account` 的接口表，键是 Dart 常量原值）；
+/// 这里不参与查表，拆成两段反而不会把主机写进签名。
 pub mod path {
     // --- api.bilibili.com ---
     pub const UGC_TRIPLE: &str = "/x/web-interface/archive/like/triple";

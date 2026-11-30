@@ -12,7 +12,7 @@
 //!
 //! ## 账号
 //!
-//! 这一族在 `ApiType.apiTypeSet` 里都没有登记，与基线拦截器一样走 `main`。
+//! 这一族在 `bili_domain::account` 的接口表里都没有登记，与基线拦截器一样走 `main`。
 //! 举报那条挂在 `space.bilibili.com`，由 Dart 传不同的 `base_url`。
 
 use std::time::Duration;

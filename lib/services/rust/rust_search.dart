@@ -50,7 +50,7 @@ export 'package:kilikili/rust/api/search.dart'
 /// ## 凭据与账号
 ///
 /// Cookie 与账号头按请求从 Dart 的账号体系取出传给 Rust，Rust 不保存。
-/// 账号必须取 `AccountType.recommend`：`lib/utils/accounts/api_type.dart`
+/// 账号必须取 `AccountType.recommend`：`bili_domain::account`
 /// 把四个搜索接口都绑在这个账号上，注释写着「不同账号搜索结果可能不一样」。
 /// 取错账号不会报错，只会悄悄换一批结果。
 abstract final class RustSearch {

@@ -1,9 +1,6 @@
 import 'package:kilikili/http/constants.dart';
-import 'package:kilikili/models/common/account_type.dart';
-import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/accounts/account.dart';
 import 'package:kilikili/utils/accounts/account_manager/account_mgr.dart';
-import 'package:kilikili/utils/accounts/api_type.dart';
 
 /// Rust 取数路径共用的请求头与 Cookie 取法。
 ///
@@ -29,24 +26,15 @@ abstract final class RustRequest {
   /// 按接口路径选账号。
   ///
   /// 与拦截器的选法必须一致，否则 Rust 路径与基线用的是**不同账号**
-  /// ——这不会报错，只会悄悄换一批结果（`api_type.dart` 里就写着
-  /// 「不同账号搜索结果可能不一样」）。
+  /// ——这不会报错，只会悄悄换一批结果（接口表里就写着「不同账号搜索结果
+  /// 可能不一样」）。所以直接调拦截器同一个函数，表在 `bili_domain::account`
+  /// （#406）。
   ///
-  /// 逻辑照搬 `AccountManager._findAccount`：在 `ApiType.apiTypeSet` 里
-  /// 查这条 path 属于哪个 `AccountType`，查不到落到 `main`。查表而不是
-  /// 在各自的服务里硬编码，是因为 S10 的八条接口横跨两个桶（索引与排行
-  /// 归 recommend，时间表/评论/追番状态落 main），硬编码迟早错一个。
-  ///
-  /// 登录类接口不走这里——那条分支由拦截器自己处理，Rust 侧暂无写操作。
-  ///
-  /// S11a 的直播接口横跨三个桶（分区与推荐归 recommend，H5 房间信息归
-  /// heartbeat，收藏分区与关注的直播落 main），同一个理由。
-  static Account accountFor(String path) => Accounts.get(
-    AccountType.values.firstWhere(
-      (t) => ApiType.apiTypeSet[t]?.contains(path) == true,
-      orElse: () => AccountType.main,
-    ),
-  );
+  /// S10 的八条接口横跨两个桶（索引与排行归 recommend，时间表/评论/追番
+  /// 状态落 main），S11a 的直播接口横跨三个桶（分区与推荐归 recommend，H5
+  /// 房间信息归 heartbeat，收藏分区与关注的直播落 main）——查表而不是在
+  /// 各自的服务里硬编码，就是为了不错这一个。
+  static Account accountFor(String path) => AccountManager.findAccount(path);
 
   /// 取某条接口对应的 Cookie 头。未登录时为 null。
   ///

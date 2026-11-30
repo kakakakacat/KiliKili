@@ -31,7 +31,7 @@ export 'package:kilikili/rust/api/history.dart'
 /// ## 账号：历史那几条走 `Accounts.history`
 ///
 /// 基线对历史相关接口**显式**传 `Accounts.history`，而不是按路径查
-/// `ApiType.apiTypeSet`。这是迁移时最容易丢的一条（AGENTS.md §3），所以
+/// `bili_domain::account` 的接口表。这是迁移时最容易丢的一条（AGENTS.md §3），所以
 /// 这里把账号做成每个方法的可选参数，默认值就是 `Accounts.history`，与
 /// 基线一字对应；稍后再看与播放列表则走 `main`。
 ///

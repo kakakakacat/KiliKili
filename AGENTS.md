@@ -75,8 +75,8 @@ typed 结构；按**切片**（slice）逐条接口迁移，一条接口一个 P
   `lib/`**，这样它在没打 Flutter SDK 补丁的机器上也跑得起来。
 - **golden fixture** 取自真实响应并**脱敏**：CDN 地址、稿件 id、昵称、mid
   一律替换。
-- 账号选择必须与 `lib/utils/accounts/api_type.dart` 的 `ApiType.apiTypeSet`
-  一致（取流 `Accounts.video`、详情 `heartbeat`），迁移时最容易丢。
+- 账号选择必须与 `bili_domain::account` 的接口表（原 Dart `ApiType.apiTypeSet`，
+  #406 下沉）一致（取流 `Accounts.video`、详情 `heartbeat`），迁移时最容易丢。
 - 真机验证与回归统一留到 Phase 2，切片内不做。
 
 ---

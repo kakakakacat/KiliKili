@@ -43,7 +43,7 @@ export 'package:kilikili/rust/api/user.dart'
 ///
 /// ## 账号
 ///
-/// 这一族在 `ApiType.apiTypeSet` 里都没有登记，与基线拦截器一样走 `main`。
+/// 这一族在 `bili_domain::account` 的接口表里都没有登记，与基线拦截器一样走 `main`。
 abstract final class RustUser {
   /// 与基线 `BaseOptions` 一致的超时（`lib/http/init.dart`）。
   static const int _timeoutMs = 10000;

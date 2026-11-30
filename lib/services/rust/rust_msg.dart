@@ -55,7 +55,7 @@ export 'package:kilikili/rust/api/msg.dart'
 ///
 /// ## 账号
 ///
-/// 这些接口在 `ApiType.apiTypeSet` 里都没有登记，因此与基线拦截器一样走
+/// 这些接口在 `bili_domain::account` 的接口表里都没有登记，因此与基线拦截器一样走
 /// `main` 账号。
 ///
 /// ## `msg.dart` 剩下的那几条后来怎么了
@@ -109,7 +109,8 @@ abstract final class RustMsg {
   }
 
   /// 当前账号的 csrf。未登录时为 `null`。
-  static String? get _csrf => RustRequest.csrfFor(Accounts.get(AccountType.main));
+  static String? get _csrf =>
+      RustRequest.csrfFor(Accounts.get(AccountType.main));
 
   // ------------------------------------------------------------ 三条 feed
 

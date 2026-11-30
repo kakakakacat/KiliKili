@@ -9,6 +9,7 @@ import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/account_type.dart';
 import 'package:kilikili/models/login/model.dart';
 import 'package:kilikili/pages/login/geetest/geetest_webview_dialog.dart';
+import 'package:kilikili/rust/api/account.dart' as rust_account;
 import 'package:kilikili/services/rust/rust_login.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/accounts/account.dart';
@@ -205,20 +206,6 @@ class LoginPageController extends GetxController
     if (succeeded && !isClosed) onSuccess();
   }
 
-  static String validateCookie(String cookie) {
-    return cookie
-        .split(';')
-        .where((e) {
-          try {
-            Cookie.fromSetCookieValue(e.trim());
-          } catch (_) {
-            return false;
-          }
-          return true;
-        })
-        .join(';');
-  }
-
   // cookie登录
   Future<void> loginByCookie() async {
     if (cookieTextController.text.isEmpty) {
@@ -230,7 +217,9 @@ class LoginPageController extends GetxController
         "/x/member/web/account",
         options: Options(
           headers: {
-            "cookie": validateCookie(cookieTextController.text),
+            "cookie": rust_account.validateCookie(
+              cookie: cookieTextController.text,
+            ),
           },
           extra: {'account': AnonymousAccount()},
         ),

@@ -74,7 +74,7 @@ abstract final class RustPlayUrl {
       // 行为没有意义——空签名的请求必然失败，不如直接说清楚。
       if (mixinKey.isEmpty) return const Error('WBI 签名密钥获取失败');
 
-      // 取流绑定 video 账号（lib/utils/accounts/api_type.dart）。
+      // 取流绑定 video 账号（`bili_domain::account`）。
       final account = Accounts.video;
       final cookie = await RustRequest.cookieFor(account, videoType.api);
 

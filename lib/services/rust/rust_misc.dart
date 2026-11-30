@@ -45,7 +45,7 @@ export 'package:kilikili/rust/api/misc.dart'
 /// ADR-011 决策六不为此把别的切片拖进来，过渡适配见
 /// `lib/services/rust/follow_compat.dart`。
 ///
-/// 这几条接口在 `ApiType.apiTypeSet` 里都没有登记，因此与基线拦截器一样
+/// 这几条接口在 `bili_domain::account` 的接口表里都没有登记，因此与基线拦截器一样
 /// 走 `main` 账号。
 abstract final class RustMisc {
   /// 与基线 `BaseOptions` 一致的超时（`lib/http/init.dart`）。

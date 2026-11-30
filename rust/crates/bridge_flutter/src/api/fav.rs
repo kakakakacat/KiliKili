@@ -1127,3 +1127,97 @@ fn flatten<T>(
         )),
     }
 }
+
+// ------------------------------------------------------------ 收藏面板（#420）
+//
+// 规则在 `bili_domain::mine`，Slint 宿主用同一套。全部 `#[frb(sync)]`：调用点
+// 在面板的 build 与点击回调里，都是纯计算。
+
+/// 收藏面板一行的显示状态。
+#[derive(Debug, Clone, Copy)]
+pub struct FavPanelRow {
+    /// 服务端计数加上本次勾选的增减。
+    pub count: i64,
+    /// 已满且本次没勾：置灰、不可点、文案带「(已满)」。
+    pub full: bool,
+    /// 公开收藏夹（`attr & 1 == 0`）。
+    pub public: bool,
+}
+
+/// 收藏面板一行：`was_faved` 是服务端说已在，`selected` 是当前勾选。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_panel_row(attr: i64, media_count: i64, was_faved: bool, selected: bool) -> FavPanelRow {
+    let r = bili_domain::mine::fav_panel_row(attr, media_count, was_faved, selected);
+    FavPanelRow {
+        count: r.count,
+        full: r.full,
+        public: r.public,
+    }
+}
+
+/// 收藏面板「完成」的差集与提交后的收藏状态。
+#[derive(Debug, Clone)]
+pub struct FavSubmit {
+    /// 要加进的收藏夹，按面板顺序。
+    pub add: Vec<i64>,
+    /// 要移出的收藏夹，按面板顺序。
+    pub del: Vec<i64>,
+    /// 提交成功后「已收藏」该是什么。
+    pub faved_after: bool,
+}
+
+/// 收藏面板「完成」：`folders` 是面板上的收藏夹 id（按顺序），`faved` 是
+/// 服务端说已在的（没查到传空），`selected` 是当前勾选。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_submit(folders: Vec<i64>, faved: Option<Vec<i64>>, selected: Vec<i64>) -> FavSubmit {
+    let s = bili_domain::mine::fav_submit(&folders, faved.as_deref(), &selected);
+    FavSubmit {
+        add: s.add,
+        del: s.del,
+        faved_after: s.faved_after,
+    }
+}
+
+/// 面板打开时服务端说已在哪些收藏夹（`fav_state == 1`）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_faved_ids(folders: Vec<FavFolder>) -> Vec<i64> {
+    let pairs: Vec<(i64, Option<i64>)> = folders.iter().map(|f| (f.id, f.fav_state)).collect();
+    bili_domain::mine::fav_faved_ids(&pairs)
+}
+
+/// 快速收藏落到哪个夹子。
+#[derive(Debug, Clone, Copy)]
+pub struct QuickFavPick {
+    /// 列表为空时为空。
+    pub folder: Option<i64>,
+    /// 记住的夹子已不在列表里，宿主要清掉那条设置。
+    pub forget_remembered: bool,
+}
+
+/// 快速收藏夹回退：记住的还在就用它，不在就清掉记录、取第一个。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn quick_fav_folder(folders: Vec<i64>, remembered: Option<i64>) -> QuickFavPick {
+    let p = bili_domain::mine::quick_fav_folder(&folders, remembered);
+    QuickFavPick {
+        folder: p.folder,
+        forget_remembered: p.forget_remembered,
+    }
+}
+
+/// 公开收藏夹（`attr & 1 == 0`，基线 `BiliUtils.isPublicFav`）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_folder_is_public(attr: i64) -> bool {
+    bili_domain::mine::fav_folder_is_public(attr)
+}
+
+/// 基线 `BiliUtils.isDefaultFav`（`attr & 2 == 0`）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_folder_is_default(attr: i64) -> bool {
+    bili_domain::mine::fav_folder_is_default(attr)
+}

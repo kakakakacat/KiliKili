@@ -17,28 +17,27 @@ import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 角标。基线把它做成 `HistoryItemModel.label`（一个返回 Widget 的 getter）
-/// ——那是渲染，随 S7 #57 搬到这里；判据所需的原始值
-/// （`isFav` / `badge` / `liveStatus`）由 Rust 给。
+/// 角标。判定（「已收藏」优先于 `badge`、直播未开播置灰）在 Rust
+/// `bili_domain::mine`（#420），这里只管颜色、位置与文案。
 Widget? historyLabel(HistoryItem item) {
-  final hasDuration = item.duration != null && item.duration != 0;
-  final top = hasDuration ? 54.0 : 6.0;
-  if (item.isFav == 1) {
-    return PBadge(text: '已收藏', top: top, right: 6.0, type: .gray);
-  }
-  if (item.badge?.isNotEmpty == true) {
-    return PBadge(
-      text: item.badge,
-      top: top,
-      right: 6.0,
-      // 直播条目没在播时角标置灰，与基线一致。
-      type: item.history.business == 'live' && item.liveStatus != 1
-          ? .gray
-          : .primary,
-    );
-  }
-  return null;
+  final badge = item.badgeView;
+  if (badge == null) return null;
+  return PBadge(
+    text: switch (badge.kind) {
+      HistoryBadgeKind.fav => '已收藏',
+      HistoryBadgeKind.badge => badge.text,
+    },
+    top: item.progressView.hasDuration ? 54.0 : 6.0,
+    right: 6.0,
+    type: badge.muted ? .gray : .primary,
+  );
 }
+
+/// 「看到哪」角标的文案。判定在 Rust（[HistoryItem.progressView]），
+/// 时长的格式化是宿主的。
+String historyProgressText(HistoryItem item) => item.progressView.finished
+    ? '已看完'
+    : '${DurationUtils.formatDuration(item.progress)}/${DurationUtils.formatDuration(item.duration)}';
 
 /// 历史记录的一张卡片。
 ///
@@ -54,17 +53,14 @@ Iterable<Widget> historyProgressIndicator(
   HistoryItem item,
   ColorScheme colorScheme,
 ) sync* {
-  final progress = item.progress;
-  final duration = item.duration;
+  final view = item.progressView;
   yield PBadge(
-    text: progress == -1
-        ? '已看完'
-        : '${DurationUtils.formatDuration(progress)}/${DurationUtils.formatDuration(duration)}',
+    text: historyProgressText(item),
     right: 6.0,
     bottom: 8.0,
     type: .gray,
   );
-  if (progress != null && progress != 0 && duration != null && duration != 0) {
+  if (view.showBar) {
     yield Positioned(
       left: 0,
       right: 0,
@@ -72,7 +68,7 @@ Iterable<Widget> historyProgressIndicator(
       child: VideoProgressIndicator(
         color: colorScheme.primary,
         backgroundColor: colorScheme.secondaryContainer,
-        progress: progress == -1 ? 1 : progress / duration,
+        progress: view.ratio,
       ),
     );
   }
@@ -88,16 +84,13 @@ class HistoryItemCard extends StatelessWidget {
 
   final HistoryItem item;
   final IdMultiSelectMixin<dynamic, HistoryItem, String> ctr;
-  final void Function(int kid, String business) onDelete;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
-    final business = item.history.business;
     final enableMultiSelect = ctr.enableMultiSelect.value;
-    final progress = item.progress;
-    final hasDuration = item.duration != null && item.duration != 0;
-    final hasProgress = hasDuration && progress != null && progress != 0;
+    final progressView = item.progressView;
     final label = historyLabel(item);
     final date = item.viewAt == null
         ? ''
@@ -121,14 +114,12 @@ class HistoryItemCard extends StatelessWidget {
             : () => onPushHistory(item),
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-        topDuration: hasDuration
-            ? progress == -1
-                  ? '已看完'
-                  : '${DurationUtils.formatDuration(progress)}/${DurationUtils.formatDuration(item.duration)}'
+        topDuration: progressView.hasDuration
+            ? historyProgressText(item)
             : null,
         coverOverlays: [?label],
         foregroundOverlays: [
-          if (hasProgress && item.duration != null && item.duration != 0)
+          if (progressView.showBar)
             Positioned(
               left: 0,
               right: 0,
@@ -136,7 +127,7 @@ class HistoryItemCard extends StatelessWidget {
               child: VideoProgressIndicator(
                 color: colorScheme.primary,
                 backgroundColor: colorScheme.secondaryContainer,
-                progress: progress == -1 ? 1 : progress / item.duration!,
+                progress: progressView.ratio,
               ),
             ),
           Positioned.fill(
@@ -144,7 +135,7 @@ class HistoryItemCard extends StatelessWidget {
           ),
         ],
         metaBuilder: (context, colors) => [
-          if (item.history.business == 'pgc' &&
+          if (item.openKind == HistoryOpenKind.pgc &&
               item.showTitle?.isNotEmpty == true)
             Flexible(
               child: Text(
@@ -179,11 +170,7 @@ class HistoryItemCard extends StatelessWidget {
                     ],
                   ),
                 ),
-              if (business != 'pgc' &&
-                  item.badge != '番剧' &&
-                  item.tagName?.contains('动画') != true &&
-                  business != 'live' &&
-                  business?.contains('article') != true)
+              if (item.canWatchLater)
                 PopupMenuItem(
                   onTap: () => RustHistory.toViewLater(bvid: item.history.bvid),
                   height: 38,
@@ -196,7 +183,7 @@ class HistoryItemCard extends StatelessWidget {
                   ),
                 ),
               PopupMenuItem(
-                onTap: () => onDelete(item.kid!, business!),
+                onTap: onDelete,
                 height: 38,
                 child: const Row(
                   children: [
@@ -214,61 +201,57 @@ class HistoryItemCard extends StatelessWidget {
   }
 }
 
+/// 点开一条历史。去哪里由 Rust 判（[HistoryItem.openKind]，#420），
+/// 这里只做跳转。
 Future<void> onPushHistory(HistoryItem item) async {
-  final business = item.history.business;
-  if (business?.contains('article') == true) {
-    ArticlePage.toArticlePage(
-      id: (business == 'article-list' ? item.history.cid : item.history.oid)
-          .toString(),
-      type: .read,
-    );
-  } else if (business == 'live') {
-    if (item.liveStatus == 1) {
+  switch (item.openKind) {
+    case HistoryOpenKind.article:
+      ArticlePage.toArticlePage(id: item.articleId.toString(), type: .read);
+    case HistoryOpenKind.live:
       PageUtils.toLiveRoom(item.history.oid);
-    } else {
+    case HistoryOpenKind.liveOffline:
       SmartDialog.showToast('直播未开播');
-    }
-  } else if (business == 'pgc') {
-    PageUtils.viewPgc(
-      epId: item.history.epid,
-      progress: RustHistory.playbackProgressMs(item.progress),
-    );
-  } else if (business == 'cheese') {
-    if (item.uri?.isNotEmpty == true) {
-      PageUtils.viewPgcFromUri(
-        item.uri!,
-        isPgc: false,
-        aid: item.history.oid,
+    case HistoryOpenKind.pgc:
+      PageUtils.viewPgc(
+        epId: item.history.epid,
         progress: RustHistory.playbackProgressMs(item.progress),
       );
-    }
-  } else {
-    final aid = item.history.oid!;
-    final bvid = item.history.bvid ?? IdUtils.av2bv(aid);
-    int? cid = item.history.cid;
-    Dimension? dimension;
-    if (cid == null) {
-      if (await SearchHttp.ab2cWithDimension(
-            aid: aid,
-            bvid: bvid,
-            part: item.history.page,
-          )
-          case final res?) {
-        cid = res.cid;
-        dimension = res.dimension;
+    case HistoryOpenKind.cheese:
+      if (item.uri?.isNotEmpty == true) {
+        PageUtils.viewPgcFromUri(
+          item.uri!,
+          isPgc: false,
+          aid: item.history.oid,
+          progress: RustHistory.playbackProgressMs(item.progress),
+        );
       }
-    }
-    if (cid != null) {
-      // TODO: dimension
-      PageUtils.toVideoPage(
-        aid: aid,
-        bvid: bvid,
-        cid: cid,
-        cover: item.cover,
-        title: item.title,
-        dimension: dimension,
-        progress: RustHistory.playbackProgressMs(item.progress),
-      );
-    }
+    case HistoryOpenKind.video:
+      final aid = item.history.oid!;
+      final bvid = item.history.bvid ?? IdUtils.av2bv(aid);
+      int? cid = item.history.cid;
+      Dimension? dimension;
+      if (cid == null) {
+        if (await SearchHttp.ab2cWithDimension(
+              aid: aid,
+              bvid: bvid,
+              part: item.history.page,
+            )
+            case final res?) {
+          cid = res.cid;
+          dimension = res.dimension;
+        }
+      }
+      if (cid != null) {
+        // TODO: dimension
+        PageUtils.toVideoPage(
+          aid: aid,
+          bvid: bvid,
+          cid: cid,
+          cover: item.cover,
+          title: item.title,
+          dimension: dimension,
+          progress: RustHistory.playbackProgressMs(item.progress),
+        );
+      }
   }
 }

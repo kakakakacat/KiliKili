@@ -16,7 +16,6 @@ class MineHistoryItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasDuration = item.duration != null && item.duration != 0;
     return GestureDetector(
       onTap: () => onPushHistory(item).whenComplete(onPop),
       behavior: .opaque,
@@ -31,7 +30,7 @@ class MineHistoryItem extends StatelessWidget {
                 width: 180,
                 height: 110,
               ),
-              if (hasDuration)
+              if (item.progressView.hasDuration)
                 ...historyProgressIndicator(item, ColorScheme.of(context)),
               ?historyLabel(item),
             ],

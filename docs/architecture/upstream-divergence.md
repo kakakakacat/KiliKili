@@ -512,6 +512,10 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#420 分支，基于 main `bd5bf0505`）只记增量、没有整表重算：修改 0、仅重命名 **−1**、
+实质 **+1**（`lib/utils/bili_utils.dart` 此前只被重命名提交触及）、新增 **+1**
+（`bili-domain/src/mine.rs`）、删除 0，见 §6 后的 #420 一节。
+
 2026-12-01（#386 分支，基于 main `2e232076f`）只记增量、没有整表重算：修改 0、仅重命名 **−2**、
 实质 **+2**（`lib/common/widgets/dialog/report.dart`、`lib/pages/dynamics_repost/view.dart` 此前只被重命名
 提交触及；`lib/http/reply.dart`、`video.dart`、评论组件与回复页此前已有实质改动）、新增 **+11**
@@ -1172,3 +1176,31 @@ Slint 用，随 Flutter 改接 `bili-store`（ADR-005 决策五 E2，#407 起待
 `bili-api/tests/tv_play_url_golden.rs`、`tests/fixtures/tv_play_url/`、
 `bridge_flutter/src/api/cast.rs`、生成的 `lib/rust/api/cast.dart`、
 `lib/services/rust/rust_cast.dart`、`test/services/rust/tv_play_url_parity_test.dart`。
+
+### 「我的」剩余判定下沉 Rust（#420，2026-12-01）
+
+规则都在新的 `bili_domain::mine`（带单测），Flutter 改接、删掉 Dart 原判定：
+
+- `lib/pages/history/widgets/item.dart`、`lib/pages/mine/widgets/history_item.dart`：
+  角标（「已收藏」优先、直播未开播置灰）、进度角标与进度条、菜单里给不给「稍后再看」、
+  点开去哪里（专栏 / 直播 / 番剧 / 课程 / 稿件），改读 `HistoryItem` 上 Rust 算好的
+  `badgeView` / `progressView` / `canWatchLater` / `openKind` / `articleId`。
+- `lib/pages/history/controller.dart`、`lib/pages/history_search/*`：翻页游标与判到底改读
+  `HistoryPage.isEnd` / `nextMax` / `nextViewAt`；删除 id 改读 `HistoryItem.delId`；
+  「删除已看记录」按 `finished` 筛。
+- `lib/pages/later/controller.dart`、`lib/pages/blacklist/controller.dart`：按总数判到底改调
+  `RustHistory.reachedTotal`。
+- `lib/pages/common/common_intro_controller.dart`、`lib/pages/fav_panel/view.dart`：面板计数、
+  已满、提交差集与提交后收藏状态、快速收藏夹回退改调 `RustFav`。
+- `lib/utils/bili_utils.dart`：删 `isDefaultFav` / `isPublicFav` / `isFavFolderFull`
+  （`fav_create`、`fav_detail` 改调 `RustFav.isDefaultFolder` / `isPublicFolder`），
+  `isPublicFavText` 只留文案。
+- `lib/pages/group_panel/view.dart`：去掉默认分组、勾选后人数、提交 `'0'` 改调 `RustRelation`。
+- `lib/pages/my_reply/view.dart`：本地评论的解码、跳过坏条目与 `ctime` 倒序改调
+  `RustReplyGrpc.decodeStoredList`（`bili_api::reply_grpc_store::decode_stored_list`）。
+
+**同步上游时**：上游若改以上任一判定（例如角标优先级、满额阈值、分组面板的默认分组），
+改 `bili_domain::mine` 及单测，不要把 Dart 判定带回来。
+
+按 §6 只记增量：修改 0、仅重命名 **−1**、实质 **+1**（`lib/utils/bili_utils.dart` 此前只被重命名
+提交触及；其余宿主文件此前已有实质改动）、新增 **+1**（`rust/crates/bili-domain/src/mine.rs`）、删除 0。

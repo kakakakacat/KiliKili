@@ -11,6 +11,8 @@ import 'package:kilikili/services/rust/rust_transport.dart';
 import 'package:kilikili/services/rust_core.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:flutter/foundation.dart';
+// FRB 自带的 Int64List，与 dart:typed_data 的同名类不是一个类型。
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show Int64List;
 
 export 'package:kilikili/rust/api/fav.dart'
     show
@@ -21,14 +23,17 @@ export 'package:kilikili/rust/api/fav.dart'
         FavFolderList,
         FavMedia,
         FavNote,
+        FavPanelRow,
         FavPgcItem,
         FavPgcList,
         FavPugvItem,
         FavPugvList,
         FavSeasonDetail,
         FavSeasonMedia,
+        FavSubmit,
         FavTopicItem,
         FavTopicList,
+        QuickFavPick,
         SpaceFavGroup;
 
 /// 收藏夹那一族的取数（S8 / issue #58）：收藏夹、追番、课程、话题、专栏、
@@ -663,6 +668,55 @@ abstract final class RustFav {
     if (kDebugMode) debugPrint('[rust] $what 出错: $e\n$st');
     return Error('$e');
   }
+
+  // ---------------------------------------------- 收藏面板的判定（#420）
+  //
+  // 规则在 `bili_domain::mine`，Slint 宿主用同一套；这里只是同步转调。
+
+  /// 公开收藏夹（基线 `BiliUtils.isPublicFav`）。
+  static bool isPublicFolder(int attr) => rust_api.favFolderIsPublic(attr: attr);
+
+  /// 基线 `BiliUtils.isDefaultFav`：默认收藏夹不能改名、删除。
+  static bool isDefaultFolder(int? attr) =>
+      attr != null && rust_api.favFolderIsDefault(attr: attr);
+
+  /// 收藏面板一行：显示计数（服务端计数 ± 本次勾选）、是否已满、是否公开。
+  static rust_api.FavPanelRow panelRow(
+    rust_api.FavFolder folder, {
+    required bool wasFaved,
+    required bool selected,
+  }) => rust_api.favPanelRow(
+    attr: folder.attr,
+    mediaCount: folder.mediaCount,
+    wasFaved: wasFaved,
+    selected: selected,
+  );
+
+  /// 面板打开时服务端说已在哪些夹子（`favState == 1`）。
+  static Set<int> favedIds(List<rust_api.FavFolder> folders) => {
+    for (final id in rust_api.favFavedIds(folders: folders)) id.toInt(),
+  };
+
+  /// 收藏面板「完成」：加进哪些、移出哪些、提交后是否仍收藏。
+  static rust_api.FavSubmit submit({
+    required List<rust_api.FavFolder> folders,
+    required Set<int>? faved,
+    required Set<int> selected,
+  }) => rust_api.favSubmit(
+    folders: Int64List.fromList([for (final f in folders) f.id]),
+    faved: faved == null ? null : Int64List.fromList(faved.toList()),
+    selected: Int64List.fromList(selected.toList()),
+  );
+
+  /// 快速收藏夹回退：记住的 [remembered] 还在就用它，不在就取第一个并
+  /// 要求清掉记录。
+  static rust_api.QuickFavPick quickFolder(
+    List<rust_api.FavFolder> folders,
+    int? remembered,
+  ) => rust_api.quickFavFolder(
+    folders: Int64List.fromList([for (final f in folders) f.id]),
+    remembered: remembered,
+  );
 }
 
 /// 界面上的排序枚举 → 协议取值。

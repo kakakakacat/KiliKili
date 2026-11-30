@@ -18,8 +18,6 @@ import 'package:kilikili/utils/storage.dart';
 import 'package:kilikili/utils/storage_key.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 import 'package:kilikili/services/rust/rust_user.dart';
-import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -186,10 +184,7 @@ mixin FavMixin on TripleMixin {
     );
     if (res case Success(:final response)) {
       favFolderData.value = response;
-      favIds = response.list
-          .where((item) => item.favState == 1)
-          .map((item) => item.id)
-          .toSet();
+      favIds = RustFav.favedIds(response.list);
       selectedFavIds
         ..clear()
         ..addAll(favIds!);
@@ -197,29 +192,26 @@ mixin FavMixin on TripleMixin {
     return res;
   }
 
-  /// 面板上该显示的内容数：服务端给的那个，加上本次勾选的增减。
-  int favFolderDisplayCount(FavFolder item) {
-    final wasFaved = favIds?.contains(item.id) == true;
-    final isSelected = selectedFavIds.contains(item.id);
-    if (isSelected == wasFaved) return item.mediaCount;
-    return item.mediaCount + (isSelected ? 1 : -1);
-  }
+  /// 面板上一行的显示状态：内容数（服务端计数 ± 本次勾选）、是否已满、
+  /// 是否公开。规则在 Rust（#420）。
+  FavPanelRow favPanelRow(FavFolder item) => RustFav.panelRow(
+    item,
+    wasFaved: favIds?.contains(item.id) == true,
+    selected: selectedFavIds.contains(item.id),
+  );
 
-  int get favFolderId {
-    if (this.quickFavId != null) {
-      return this.quickFavId!;
+  /// 快速收藏落到哪个夹子。回退规则（记住的不在列表里就清掉记录、取第一个）
+  /// 在 Rust（#420）。列表为空时为 null。
+  int? get favFolderId {
+    if (quickFavId != null) return quickFavId;
+    final pick = RustFav.quickFolder(
+      favFolderData.value!.list,
+      Pref.quickFavId,
+    );
+    if (pick.forgetRemembered) {
+      GStorage.setting.delete(SettingBoxKey.quickFavId);
     }
-    final quickFavId = Pref.quickFavId;
-    final list = favFolderData.value!.list;
-    if (quickFavId != null) {
-      final folderInfo = list.firstWhereOrNull((e) => e.id == quickFavId);
-      if (folderInfo != null) {
-        return this.quickFavId = quickFavId;
-      } else {
-        GStorage.setting.delete(SettingBoxKey.quickFavId);
-      }
-    }
-    return this.quickFavId = list.first.id;
+    return quickFavId = pick.folder;
   }
 
   // 收藏
@@ -252,11 +244,18 @@ mixin FavMixin on TripleMixin {
       queryVideoInFolder().then((res) async {
         if (res.isSuccess) {
           final hasFav = this.hasFav.value;
+          final folderId = hasFav ? null : favFolderId;
+          if (!hasFav && folderId == null) {
+            // 基线这里是 `list.first` 抛异常；没有收藏夹时改为提示。
+            SmartDialog.dismiss();
+            SmartDialog.showToast('没有可用的收藏夹');
+            return;
+          }
           final result = hasFav
               ? await RustFav.unfavAll(rid: rid, type: type)
               : await RustFav.favVideo(
                   resources: '$rid:$type',
-                  addIds: favFolderId.toString(),
+                  addIds: folderId.toString(),
                 );
           SmartDialog.dismiss();
           if (result.isSuccess) {
@@ -273,32 +272,22 @@ mixin FavMixin on TripleMixin {
       return;
     }
 
-    final List<int> addMediaIdsNew = [];
-    final List<int> delMediaIdsNew = [];
-    try {
-      for (final i in favFolderData.value!.list) {
-        final isFaved = favIds?.contains(i.id) == true;
-        final isSelected = selectedFavIds.contains(i.id);
-        if (isSelected && !isFaved) {
-          addMediaIdsNew.add(i.id);
-        } else if (!isSelected && isFaved) {
-          delMediaIdsNew.add(i.id);
-        }
-      }
-    } catch (e) {
-      if (kDebugMode) debugPrint(e.toString());
-    }
+    // 加进哪些、移出哪些、提交后是否仍收藏，都在 Rust（#420）。
+    final submit = RustFav.submit(
+      folders: favFolderData.value?.list ?? const [],
+      faved: favIds,
+      selected: selectedFavIds,
+    );
     SmartDialog.showLoading(msg: '请求中');
     final result = await RustFav.favVideo(
       resources: '$rid:$type',
-      addIds: addMediaIdsNew.join(','),
-      delIds: delMediaIdsNew.join(','),
+      addIds: submit.add.join(','),
+      delIds: submit.del.join(','),
     );
     SmartDialog.dismiss();
     if (result.isSuccess) {
       Get.back();
-      final newVal =
-          addMediaIdsNew.isNotEmpty || favIds?.length != delMediaIdsNew.length;
+      final newVal = submit.favedAfter;
       if (hasFav.value != newVal) {
         updateFavCount(newVal ? 1 : -1);
         hasFav.value = newVal;

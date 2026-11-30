@@ -11,8 +11,11 @@ import 'package:kilikili/services/rust_core.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/wbi_sign.dart';
 import 'package:flutter/foundation.dart';
+// FRB 自带的 Int64List，与 dart:typed_data 的同名类不是一个类型。
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show Int64List;
 
-export 'package:kilikili/rust/api/relation.dart' show FollowTag, Relation;
+export 'package:kilikili/rust/api/relation.dart'
+    show FollowTag, GroupSubmit, Relation;
 
 /// 关注分组与关注关系的取数路径（S6 #56 / S7 #57）。
 ///
@@ -296,4 +299,23 @@ abstract final class RustRelation {
     if (kDebugMode) debugPrint('[rust] $what 出错: $e\n$st');
     return Error('$e');
   }
+
+  // ------------------------------------------ 设置关注分组面板的判定（#420）
+  //
+  // 规则在 `bili_domain::mine`，Slint 宿主用同一套。
+
+  /// 面板上列的分组：去掉「默认分组」（`tagid == 0`）。
+  static List<rust_api.FollowTag> groupPanelTags(
+    List<rust_api.FollowTag> tags,
+  ) =>
+      rust_api.groupPanelTags(tags: tags);
+
+  /// 勾上（[checkedNow]）或取消一个分组后的组内人数。
+  static int groupCountAfterToggle(int count, {required bool checkedNow}) =>
+      rust_api.groupCountAfterToggle(count: count, checkedNow: checkedNow);
+
+  /// 分组面板提交参数：`tagIds` 一个都没勾时是 `'0'`，`toDefault` 决定按钮
+  /// 文案。[selected] 按勾选顺序。
+  static rust_api.GroupSubmit groupSubmit(Iterable<int> selected) =>
+      rust_api.groupSubmit(selected: Int64List.fromList(selected.toList()));
 }

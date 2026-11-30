@@ -15,7 +15,6 @@ import 'package:kilikili/common/widgets/text_ellipsis/text_ellipsis.dart';
 import 'package:kilikili/common/widgets/text_more/text_more.dart';
 import 'package:kilikili/common/widgets/translucent_row.dart';
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/reply.dart';
 import 'package:kilikili/pages/article/view.dart';
 import 'package:kilikili/pages/dynamics/widgets/vote.dart';
 import 'package:kilikili/pages/member/widget/medal_widget.dart';
@@ -25,6 +24,7 @@ import 'package:kilikili/pages/video/reply/widgets/reply_threaded_indent_box.dar
 import 'package:kilikili/pages/video/reply/widgets/zan_grpc.dart';
 import 'package:kilikili/pages/video/reply_reply/tree.dart';
 import 'package:kilikili/services/rust/rust_reply_grpc.dart';
+import 'package:kilikili/services/rust/rust_reply_write.dart';
 import 'package:kilikili/services/rust/rust_video_write.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/app_scheme.dart';
@@ -1126,13 +1126,19 @@ class ReplyItemGrpc extends StatelessWidget {
     ReplyTapAction.none => null,
     ReplyTapAction.webview => () => PageUtils.handleWebview(segment.target),
     ReplyTapAction.archive => () => UrlUtils.matchUrlPush(segment.target, ''),
-    ReplyTapAction.article => () =>
-      ArticlePage.toArticlePage(id: segment.target, type: .read),
-    ReplyTapAction.opus => () =>
-      ArticlePage.toArticlePage(id: segment.target, type: .opus),
+    ReplyTapAction.article => () => ArticlePage.toArticlePage(
+      id: segment.target,
+      type: .read,
+    ),
+    ReplyTapAction.opus => () => ArticlePage.toArticlePage(
+      id: segment.target,
+      type: .opus,
+    ),
     ReplyTapAction.scheme => () => PiliScheme.routePushFromUrl(segment.target),
-    ReplyTapAction.search => () =>
-      Get.toNamed('/searchResult', parameters: {'keyword': segment.target}),
+    ReplyTapAction.search => () => Get.toNamed(
+      '/searchResult',
+      parameters: {'keyword': segment.target},
+    ),
   };
 
   void _seekTo(String label, int seconds) {
@@ -1158,6 +1164,13 @@ class ReplyItemGrpc extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final errorColor = colorScheme.error;
     final style = theme.textTheme.titleSmall!;
+    // 哪几项出现由 Rust 定（`bili_domain::reply_action::reply_menu`，#386）。
+    final menu = RustReplyWrite.menu(
+      viewerMid: ownerMid,
+      upMid: upMid ?? -1,
+      authorMid: item.member.mid,
+      rootList: replyLevel == 1 && !isSubReply,
+    );
 
     return _morePanelLayout(
       context: context,
@@ -1202,7 +1215,7 @@ class ReplyItemGrpc extends StatelessWidget {
             ),
           ),
         ],
-        if (ownerMid == upMid || ownerMid == item.member.mid)
+        if (menu.delete)
           ListTile(
             onTap: () async {
               Get.back();
@@ -1264,7 +1277,7 @@ class ReplyItemGrpc extends StatelessWidget {
             leading: Icon(Icons.delete_outlined, color: errorColor, size: 19),
             title: Text('删除', style: style.copyWith(color: errorColor)),
           ),
-        if (ownerMid == 0)
+        if (menu.block)
           ListTile(
             onTap: () {
               Get.back();
@@ -1280,7 +1293,7 @@ class ReplyItemGrpc extends StatelessWidget {
               style: TextStyle(fontSize: 14, color: errorColor),
             ),
           )
-        else
+        else if (menu.report)
           ListTile(
             onTap: () {
               Get.back();
@@ -1292,13 +1305,13 @@ class ReplyItemGrpc extends StatelessWidget {
                 context,
                 onRemove: onDelete,
                 mid: () => item.mid,
-                ReportOptions.commentReport,
-                withContent: ReportOptions.withContentReply,
-                contentRequired: ReportOptions.contentRequiredReply,
+                RustReplyWrite.commentReportOptions(),
+                withContent: RustReplyWrite.reportWithContent,
+                contentRequired: RustReplyWrite.reportContentRequired,
                 reportUrl:
                     'https://www.bilibili.com/h5/comment/report?oid=$oid&pageType=${item.kind}&rpid=$rpid&platform=android&build=8430300&${ThemeUtils.themeUrl(colorScheme.isDark)}',
                 (reasonType, reasonDesc, banUid) async {
-                  final res = await ReplyHttp.report(
+                  final res = await RustReplyWrite.report(
                     rpid: rpid,
                     oid: oid,
                     reasonType: reasonType,
@@ -1316,7 +1329,7 @@ class ReplyItemGrpc extends StatelessWidget {
             leading: Icon(Icons.error_outline, color: errorColor, size: 19),
             title: Text('举报', style: style.copyWith(color: errorColor)),
           ),
-        if (replyLevel == 1 && !isSubReply && ownerMid == upMid)
+        if (menu.top)
           ListTile(
             onTap: () {
               Get.back();

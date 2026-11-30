@@ -14,13 +14,10 @@
 //! 分成两个之后，Dart 侧选哪一个由接口自己决定（见
 //! `lib/services/rust/rust_video_write.dart`），选错编译不过。
 //!
-//! ## 刻意没迁的那一条
+//! ## 发评论不在这里
 //!
-//! `replyAdd`（发评论）留在 Dart。它返回的是一个 protobuf `ReplyInfo`，
-//! 经 `RequestUtils.replyCast` 还原后存进 Hive，再由 **gRPC 驱动的**评论
-//! 区消费。把它迁过来等于先把评论区的 gRPC 模型迁完——那是 S2（#52）的
-//! 范围，ADR-013 也明说「没碰 gRPC 里的写操作」。它同时是本片唯一一条
-//! `Unsafe` 定级的接口，单独做、单独审更稳妥。
+//! `replyAdd`（发评论）S4 时没迁：它要等 S2（#52）把评论区的 gRPC 模型迁完。
+//! 那之后 #386 把它与评论的赞踩、置顶、举报一起放进了 [`crate::api::reply_write`]。
 
 use std::time::Duration;
 
@@ -73,7 +70,7 @@ pub struct AppWriteContext {
 }
 
 impl VideoWriteContext {
-    fn split(self) -> (RequestContext, ReqwestTransport) {
+    pub(crate) fn split(self) -> (RequestContext, ReqwestTransport) {
         let transport = ReqwestTransport::new(self.transport.to_config());
         let ctx = RequestContext {
             base_url: self.base_url,

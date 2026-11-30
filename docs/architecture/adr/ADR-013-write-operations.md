@@ -478,6 +478,10 @@ S4 撞上两种例外：
 记在这里是因为：`video.dart` 迁完之后只剩 `replyAdd` 一条写操作，下一个
 人看到会以为是漏了。它不是漏的，它在等 #52。
 
+> 后续（#386）：#52 迁完之后，`replyAdd` 与 `ReplyHttp` 的点赞、点踩、置顶、
+> 举报一起迁到了 `bili_api::reply_write`。定级：发评论、举报 `Unsafe`（举报
+> 理由同补充十九），赞、踩、置顶 `Idempotent`（`action` 是目标状态）。
+
 ### 补充十二：标识符参数收紧成 `int` 会把编译期问题推成运行期问题
 
 基线这几条上报的签名是 `Object`（`historyReport(aid: Object, ...)`）。

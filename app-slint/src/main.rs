@@ -42,6 +42,8 @@
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
 //!   `login` 打开扫码登录页（#408）。`devices` 打开登录设备页，`log=n` 打开
 //!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
+//!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
+//!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -68,6 +70,7 @@ mod player;
 mod popular;
 mod reply;
 mod reply_text;
+mod reply_write;
 mod retry;
 mod search;
 mod search_result;
@@ -150,6 +153,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     sponsor::install(&app, rt.handle().clone(), store);
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    reply_write::install(&app);
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     user_logs::install(&app, rt.handle().clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
@@ -254,6 +258,12 @@ fn schedule_nav(app: &AppWindow) {
                 // 分享菜单（#389）：`menu` 弹出菜单出图，其余直接执行并读回剪贴板。
                 if let Some(app) = weak.upgrade() {
                     share::debug_run(&app, a);
+                }
+            } else if let Some(a) = action.strip_prefix("reply=") {
+                // 评论写操作的面板（#386）：`compose` / `emote` / `menu=n` /
+                // `report=n` / `delete=n`，只开面板、不发请求。
+                if let Some(app) = weak.upgrade() {
+                    reply_write::debug_run(&app, a);
                 }
             } else if action == "sponsor-post" {
                 // 打开空降助手的提交面板（#388 出图用）。

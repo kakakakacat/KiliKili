@@ -5,7 +5,8 @@
 // bili_domain::reply_richtext），这里只摆。正文是 Rust 拼好的纯文本片段，
 // 可点的地方是 `kk:N` 链接，点了交回 Rust（`ReplyFeed.link`）。
 //
-// 本单只读、未登录：没有点赞 / 回复 / 长按菜单。
+// 写操作（#386）：每行的赞 / 踩 / 回复 / 更多交给 `ReplyWrite`（reply_write.slint），
+// 面板叠在详情页正文上。
 //
 // 表情（#385）：正文片段里的表情由 `ReplyText` 行内摆图（见 reply_text.slint）。
 // 配图（#385）：九宫格缩略图，尺寸规则照 Flutter `ImageGridBuilder._calcGridInfo`。
@@ -15,6 +16,7 @@ import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { ReplyWrite } from "reply_write.slint";
 
 export struct ReplyPicture {
     image: image,
@@ -43,6 +45,8 @@ export struct ReplyRow {
     message: [ReplyTextSpan],
     // 点赞数，0 为空串。
     like: string,
+    // 我的态度：0 未操作、1 已赞、2 已踩（#386）。
+    action: int,
     // 「红方  xxx」，没有为空串。
     vote: string,
     // 卡片标签（如「UP主觉得很赞」），空格分隔。
@@ -166,8 +170,48 @@ component Badge inherits Rectangle {
     }
 }
 
+component ActionChip inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    width: row.preferred-width;
+    height: 28px;
+    border-radius: 14px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    row := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 8px;
+        spacing: 4px;
+        Image {
+            source: root.icon;
+            colorize: root.active ? Theme.primary : Theme.outline;
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        if root.text != "": Text {
+            text: root.text;
+            color: root.active ? Theme.primary : Theme.outline;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 export component ReplyItem inherits Rectangle {
     in property <ReplyRow> item;
+    // 写操作用：0 根评论列表、1 楼中楼、2 楼中楼顶部的楼主；index 是行号（#386）。
+    in property <int> list;
+    in property <int> index;
     // 楼主那一条（楼中楼页顶部）不显示预览与「共 N 条」。
     in property <bool> show-previews: true;
     callback open-thread();
@@ -261,22 +305,44 @@ export component ReplyItem inherits Rectangle {
                 font-size: 12px;
             }
 
+            // 赞 / 踩 / 回复 / 更多（基线 `ZanButtonGrpc` 与回复、长按菜单）。
             HorizontalLayout {
-                alignment: start;
-                spacing: 4px;
-                Image {
-                    source: @image-url("icons/thumb_up.svg");
-                    colorize: Theme.outline;
-                    width: 14px;
-                    height: 14px;
-                    y: (parent.height - self.height) / 2;
+                spacing: 2px;
+                height: 28px;
+                ActionChip {
+                    icon: @image-url("icons/thumb_up.svg");
+                    text: item.like;
+                    active: item.action == 1;
+                    clicked => {
+                        ReplyWrite.vote(root.list, root.index, true);
+                    }
                 }
 
-                Text {
-                    text: item.like;
-                    color: Theme.outline;
-                    font-size: 12px;
-                    vertical-alignment: center;
+                ActionChip {
+                    icon: @image-url("icons/thumb_down.svg");
+                    active: item.action == 2;
+                    clicked => {
+                        ReplyWrite.vote(root.list, root.index, false);
+                    }
+                }
+
+                ActionChip {
+                    icon: @image-url("icons/comment.svg");
+                    text: "回复";
+                    clicked => {
+                        ReplyWrite.reply-to(root.list, root.index);
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                ActionChip {
+                    icon: @image-url("icons/more_vert.svg");
+                    clicked => {
+                        ReplyWrite.menu(root.list, root.index);
+                    }
                 }
             }
 
@@ -453,6 +519,33 @@ export component ReplyList inherits VerticalLayout {
             }
         }
 
+        // 发评论入口（基线是右下角的悬浮按钮；这里跟着列表走，放在表头下）。
+        Rectangle {
+            height: 48px;
+            Rectangle {
+                x: 12px;
+                y: 6px;
+                width: parent.width - 24px;
+                height: 36px;
+                border-radius: 18px;
+                background: compose-touch.has-hover ? Theme.surface-container-highest : Theme.surface-container-low;
+                Text {
+                    x: 16px;
+                    text: "发一条友善的评论";
+                    color: Theme.outline;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+
+                compose-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        ReplyWrite.reply-to(-1, 0);
+                    }
+                }
+            }
+        }
+
         if ReplyFeed.phase != FeedPhase.ready || ReplyFeed.items.length == 0: State {
             phase: ReplyFeed.phase;
             error: ReplyFeed.error;
@@ -465,6 +558,8 @@ export component ReplyList inherits VerticalLayout {
 
         for item[i] in ReplyFeed.items: ReplyItem {
             item: item;
+            list: 0;
+            index: i;
             open-thread => {
                 ReplyFeed.open-thread(i);
             }
@@ -518,6 +613,7 @@ export component ReplyList inherits VerticalLayout {
 
         ReplyItem {
             item: ReplyFeed.thread-root;
+            list: 2;
             show-previews: false;
         }
 
@@ -531,8 +627,10 @@ export component ReplyList inherits VerticalLayout {
             }
         }
 
-        for item in ReplyFeed.thread-items: ReplyItem {
+        for item[i] in ReplyFeed.thread-items: ReplyItem {
             item: item;
+            list: 1;
+            index: i;
             show-previews: false;
         }
 

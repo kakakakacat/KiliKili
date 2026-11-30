@@ -2793,6 +2793,7 @@ dependencies = [
  "glow",
  "image",
  "libloading",
+ "parley",
  "reqwest",
  "serde",
  "serde_json",

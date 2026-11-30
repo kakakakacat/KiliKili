@@ -5,14 +5,45 @@
 // bili_domain::reply_richtext），这里只摆。正文是 Rust 拼好的 StyledText，
 // 可点的地方是 `kk:N` 链接，点了交回 Rust（`ReplyFeed.link`）。
 //
-// 本单只读、未登录：没有点赞 / 回复 / 长按菜单；表情与配图先用文字占位。
+// 本单只读、未登录：没有点赞 / 回复 / 长按菜单。
+//
+// 表情（#385）：StyledText 不能行内放图，带表情的正文由 Rust 排好版
+// （src/inline_flow.rs，用 Slint 同一个 parley），这里按坐标摆
+// `FlowPiece`——每行几段单行 StyledText 加几张表情图。不带表情的正文仍是
+// 一整块 StyledText。排版要知道正文宽度，宽度变了经 `ReplyFeed.resize` 告诉
+// Rust 重排。
+//
+// 配图（#385）：九宫格缩略图，尺寸规则照 Flutter `ImageGridBuilder._calcGridInfo`。
+// 看大图页还没迁，先不能点开。
 
 import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 
+// 排好版的一块：一段单行文字，或一个表情（`url` 非空）。
+export struct FlowPiece {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    text: styled-text,
+    emote: image,
+    url: string,
+}
+
+export struct ReplyPicture {
+    image: image,
+    url: string,
+    // 原图像素尺寸，未知为 1（同 Flutter `ImageModel`）。
+    w: float,
+    h: float,
+}
+
 export struct ReplyPreview {
     text: styled-text,
+    // 带表情时非空，此时不用 `text`。
+    flow: [FlowPiece],
+    flow-height: length,
 }
 
 export struct ReplyRow {
@@ -28,14 +59,16 @@ export struct ReplyRow {
     // 「3小时前 • IP属地：上海」。
     meta: string,
     message: styled-text,
+    // 带表情时非空，此时不用 `message`。
+    flow: [FlowPiece],
+    flow-height: length,
     // 点赞数，0 为空串。
     like: string,
     // 「红方  xxx」，没有为空串。
     vote: string,
     // 卡片标签（如「UP主觉得很赞」），空格分隔。
     labels: string,
-    // 「[图片×N]」，没有为空串。
-    pictures: string,
+    pictures: [ReplyPicture],
     previews: [ReplyPreview],
     // 「UP主等人 共N条回复」；楼里都已带出来时为空串。
     more: string,
@@ -75,6 +108,99 @@ export global ReplyFeed {
     callback close-thread();
     callback thread-more();
     callback link(string);
+    // 正文宽度（不含头像缩进）变了，带表情的正文要重排。
+    callback resize(length);
+}
+
+// 带表情的正文。坐标都是 Rust 排好的。
+component Flow inherits Rectangle {
+    in property <[FlowPiece]> pieces;
+    in property <length> content-height;
+    height: content-height;
+    for p in pieces: Rectangle {
+        x: p.x;
+        y: p.y;
+        width: p.w;
+        height: p.h;
+        if p.url == "": StyledText {
+            width: parent.width;
+            height: parent.height;
+            text: p.text;
+            max-lines: 1;
+            default-color: Theme.on-surface;
+            default-font-size: 14px;
+            link-color: Theme.primary;
+            link-clicked(url) => {
+                ReplyFeed.link(url);
+            }
+        }
+        if p.url != "": Image {
+            width: parent.width;
+            height: parent.height;
+            source: p.emote;
+            image-fit: contain;
+        }
+    }
+}
+
+// 评论配图：九宫格缩略图。
+component PictureGrid inherits Rectangle {
+    in property <[ReplyPicture]> pics;
+    property <length> gap: 5px;
+    property <length> max-w: min(525px, root.width);
+    property <int> n: pics.length;
+    property <int> cols: n == 4 ? 2 : 3;
+    property <int> rows: n == 4 ? 2 : ceil(n / 3);
+    property <length> cell: n == 2 ? (max-w - gap) / 2 : (max-w - 2 * gap) / 3;
+    // 单张：按宽高比定宽，不超过原图宽，高按比例、最长 2.6 倍（长图截顶部）。
+    property <float> pw: n > 0 && pics[0].w > 0 ? pics[0].w : 1;
+    property <float> ph: n > 0 && pics[0].h > 0 ? pics[0].h : 1;
+    property <float> long-ratio: 2.6;
+    property <length> single-w-raw: pw / ph > 1.45 ? max-w : (pw / ph >= 1 || (ph > pw && ph / pw < 1.5)) ? 2 * cell : 1.5 * cell;
+    property <length> single-w: pw != 1 ? min(single-w-raw, pw * 1px) : single-w-raw;
+    property <length> cell-w: n == 1 ? single-w : cell;
+    property <length> cell-h: n == 1 ? single-w * min(ph / pw, long-ratio) : cell;
+    property <length> radius: 10px;
+    height: n == 0 ? 0 : rows * cell-h + (rows - 1) * gap;
+    for p[i] in pics: Rectangle {
+        property <int> column: mod(i, cols);
+        property <bool> has-up: i - cols >= 0;
+        property <bool> has-down: i + cols < n;
+        property <bool> row-start: column == 0;
+        property <bool> row-end: column == cols - 1 || i == n - 1;
+        property <bool> long: p.h > 0 && p.w > 100 && p.h / max(p.w, 1) > long-ratio;
+        x: column * (cell-w + gap);
+        y: floor(i / cols) * (cell-h + gap);
+        width: cell-w;
+        height: cell-h;
+        clip: true;
+        border-top-left-radius: n == 1 || (!has-up && row-start) ? radius : 0;
+        border-top-right-radius: n == 1 || (!has-up && row-end) ? radius : 0;
+        border-bottom-left-radius: n == 1 || (!has-down && row-start) ? radius : 0;
+        border-bottom-right-radius: n == 1 || (!has-down && row-end) ? radius : 0;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: p.image;
+            image-fit: cover;
+            vertical-alignment: long ? top : center;
+        }
+
+        if long: Rectangle {
+            x: parent.width - self.width - 4px;
+            y: parent.height - self.height - 4px;
+            width: long-label.preferred-width + 8px;
+            height: 16px;
+            border-radius: 3px;
+            background: #00000080;
+            long-label := Text {
+                text: "长图";
+                color: white;
+                font-size: 10px;
+            }
+        }
+    }
 }
 
 component Badge inherits Rectangle {
@@ -170,7 +296,7 @@ export component ReplyItem inherits Rectangle {
                 wrap: word-wrap;
             }
 
-            StyledText {
+            if item.flow.length == 0: StyledText {
                 text: item.message;
                 default-color: Theme.on-surface;
                 default-font-size: 14px;
@@ -180,10 +306,13 @@ export component ReplyItem inherits Rectangle {
                 }
             }
 
-            if item.pictures != "": Text {
-                text: item.pictures;
-                color: Theme.outline;
-                font-size: 13px;
+            if item.flow.length > 0: Flow {
+                pieces: item.flow;
+                content-height: item.flow-height;
+            }
+
+            if item.pictures.length > 0: PictureGrid {
+                pics: item.pictures;
             }
 
             if item.labels != "": Text {
@@ -217,14 +346,20 @@ export component ReplyItem inherits Rectangle {
                 VerticalLayout {
                     padding: 8px;
                     spacing: 4px;
-                    for p in item.previews: StyledText {
-                        text: p.text;
-                        default-color: Theme.on-surface;
-                        default-font-size: 14px;
-                        link-color: Theme.primary;
-                        max-lines: 2;
-                        link-clicked(url) => {
-                            ReplyFeed.link(url);
+                    for p in item.previews: VerticalLayout {
+                        if p.flow.length == 0: StyledText {
+                            text: p.text;
+                            default-color: Theme.on-surface;
+                            default-font-size: 14px;
+                            link-color: Theme.primary;
+                            max-lines: 2;
+                            link-clicked(url) => {
+                                ReplyFeed.link(url);
+                            }
+                        }
+                        if p.flow.length > 0: Flow {
+                            pieces: p.flow;
+                            content-height: p.flow-height;
                         }
                     }
                     if item.more != "": Text {
@@ -344,6 +479,22 @@ component SortChip inherits Rectangle {
 // 的播放区、标签与评论共用一条滚动（基线同）。翻页由外面按滚动位置调。
 export component ReplyList inherits VerticalLayout {
     alignment: start;
+    // 正文宽度 = 整列 - 左右边距 12×2 - 头像缩进 44（见 ReplyItem）。
+    changed width => {
+        ReplyFeed.resize(self.width - 68px);
+    }
+    init => {
+        // init 时还没排版（宽度可能是 0），排完再报一次。
+        resize-timer.running = true;
+    }
+    resize-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            ReplyFeed.resize(root.width - 68px);
+        }
+    }
 
     if !ReplyFeed.thread-open: VerticalLayout {
         alignment: start;

@@ -13,11 +13,18 @@
 //! 搜索词、跳转秒数）不必编码进 URL，也就不必关心它们里面的括号和空格。
 //! 这一步是基线 `_buildMessage` 里拼 `InlineSpan` 的那一半，属于宿主。
 //!
+//! 带表情的正文 `StyledText` 画不了（不能行内放图，#385）：先拼成
+//! [`inline_flow::Span`] 序列，交给 [`inline_flow::layout`] 按正文宽度排好，
+//! 界面按坐标摆。宽度由界面经 `ReplyFeed.resize` 报上来，变了就重排。配图是
+//! 缩略图九宫格；表情与配图都走 `covers.rs` 的图片缓存，图回来后按地址填进
+//! 所有用到它的行（[`paint_url`]）。
+//!
 //! 未登录（与详情页同）：发评论、点赞、举报等写操作随模块 4 之后。
 //!
 //! 线程模型同 `detail.rs`：状态只在 UI 线程上动，跨线程只传 `Send` 的数据。
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -33,14 +40,32 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak
 use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
+use crate::inline_flow::{self, Flow, PieceKind, Span};
 use crate::session::Session;
-use crate::{AppWindow, FeedPhase, FooterPhase, ReplyFeed, ReplyPreview, ReplyRow};
+use crate::{
+    AppWindow, FeedPhase, FlowPiece, FooterPhase, ReplyFeed, ReplyPicture, ReplyPreview, ReplyRow,
+};
 
 /// 视频稿件的评论区类型（基线 `ReplyType.video`）。
 const KIND_VIDEO: i64 = 1;
 
-/// 头像的缩略图质量（同详情页 UP 主头像）。
+/// 头像、表情、配图的缩略图质量（同详情页 UP 主头像）。
 const FACE_QUALITY: u32 = image_url::DEFAULT_QUALITY;
+
+/// 正文字号（`reply_list.slint` 里 StyledText 的 `default-font-size`）。
+const FONT_SIZE: f32 = 14.0;
+
+/// 表情边长的基准：`size` 为 1 时 20 逻辑像素（基线 `emote.size * 20.0`）。
+const EMOTE_UNIT: f32 = 20.0;
+
+/// 楼中楼预览最多几行（`reply_list.slint` 里预览的 `max-lines`）。
+const PREVIEW_LINES: usize = 2;
+
+/// 预览块比正文窄的量：左右 `padding: 8px`。
+const PREVIEW_INSET: f32 = 16.0;
+
+/// 界面还没报宽度时先按这个排，报上来再重排。
+const FALLBACK_WIDTH: f32 = 480.0;
 
 /// 正文里一个可点的地方点下去干什么。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +86,13 @@ struct Paging {
     next: String,
     end: bool,
     loading: bool,
+}
+
+/// 一行的正文源（排版前），宽度变了据此重排。只记带表情的。
+#[derive(Debug, Clone, Default)]
+struct RowSrc {
+    message: Option<Vec<Span>>,
+    previews: Vec<Option<Vec<Span>>>,
 }
 
 struct State {
@@ -87,6 +119,14 @@ struct State {
     thread_paging: Paging,
     thread_items: Rc<VecModel<ReplyRow>>,
     links: Vec<Link>,
+    /// 正文宽度（逻辑像素），0 = 界面还没报。
+    width: f32,
+    /// 与 `items` / `thread_items` / 楼主那一行一一对应的正文源。
+    main_src: Vec<RowSrc>,
+    thread_src: Vec<RowSrc>,
+    root_src: RowSrc,
+    /// 正在下载的表情 / 配图地址，同一张只取一次。
+    images_loading: HashSet<String>,
 }
 
 thread_local! {
@@ -114,6 +154,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_close_thread(close_thread);
     ui.on_thread_more(thread_more);
     ui.on_link(|url| link(url.as_str()));
+    ui.on_resize(resize);
     if std::env::var("KK_DETAIL_TAB").is_ok_and(|v| v == "1") {
         ui.set_active(true);
     }
@@ -136,6 +177,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         thread_paging: Paging::default(),
         thread_items,
         links: Vec::new(),
+        width: 0.0,
+        main_src: Vec::new(),
+        thread_src: Vec::new(),
+        root_src: RowSrc::default(),
+        images_loading: HashSet::new(),
     }));
 }
 
@@ -174,6 +220,7 @@ fn reset_main(s: &mut State) {
     s.main = Paging::default();
     s.items.set_vec(Vec::new());
     s.ids.clear();
+    s.main_src.clear();
     s.links.clear();
     close_thread_in(s);
     if let Some(app) = s.window.upgrade() {
@@ -310,9 +357,10 @@ fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, Strin
         let now = clock();
         let start = s.items.row_count();
         for reply in &page.replies {
-            let row = row(s, reply, now, false);
+            let (row, src) = row(s, reply, now, false);
             s.items.push(row);
             s.ids.push((reply.id, reply.count));
+            s.main_src.push(src);
         }
         ui.set_phase(FeedPhase::Ready);
         ui.set_footer(if s.main.end {
@@ -327,6 +375,7 @@ fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, Strin
             .map(|(i, r)| (start + i, face_url(r)))
             .collect();
         load_faces(s, false, &faces);
+        load_images(s, page.replies.iter());
     });
     // 调试出图：`KK_REPLY_THREAD=n` 首屏回来后打开第 n 楼。
     if first
@@ -351,10 +400,16 @@ fn open_thread(index: i32) {
     let opened = with_state(|s| {
         let (rpid, _) = *s.ids.get(usize::try_from(index).ok()?)?;
         let root = s.items.row_data(usize::try_from(index).ok()?)?;
+        s.root_src = s
+            .main_src
+            .get(usize::try_from(index).ok()?)
+            .cloned()
+            .unwrap_or_default();
         s.thread = Some(rpid);
         s.thread_generation += 1;
         s.thread_paging = Paging::default();
         s.thread_items.set_vec(Vec::new());
+        s.thread_src.clear();
         let app = s.window.upgrade()?;
         let ui = app.global::<ReplyFeed>();
         ui.set_thread_root(root);
@@ -378,6 +433,8 @@ fn close_thread_in(s: &mut State) {
     s.thread_generation += 1;
     s.thread_paging = Paging::default();
     s.thread_items.set_vec(Vec::new());
+    s.thread_src.clear();
+    s.root_src = RowSrc::default();
     if let Some(app) = s.window.upgrade() {
         app.global::<ReplyFeed>().set_thread_open(false);
     }
@@ -469,14 +526,16 @@ fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, S
         let now = clock();
         if first {
             // 楼主那条用服务端这次给的（计数、内容可能比列表里的新）。
-            let mut root = row(s, &page.root, now, true);
+            let (mut root, src) = row(s, &page.root, now, true);
             root.face = ui.get_thread_root().face;
             ui.set_thread_root(root);
+            s.root_src = src;
         }
         let start = s.thread_items.row_count();
         for reply in &page.replies {
-            let row = row(s, reply, now, true);
+            let (row, src) = row(s, reply, now, true);
             s.thread_items.push(row);
+            s.thread_src.push(src);
         }
         ui.set_thread_phase(FeedPhase::Ready);
         ui.set_thread_footer(if s.thread_paging.end {
@@ -491,6 +550,8 @@ fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, S
             .map(|(i, r)| (start + i, face_url(r)))
             .collect();
         load_faces(s, true, &faces);
+        let roots = first.then_some(&page.root);
+        load_images(s, roots.into_iter().chain(page.replies.iter()));
     });
 }
 
@@ -510,15 +571,15 @@ fn face_url(r: &ReplyEntity) -> String {
     }
 }
 
-/// 一条评论 → 一行。`in_thread`：楼中楼里的行不带预览。
-fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> ReplyRow {
+/// 一条评论 → 一行（及其正文源）。`in_thread`：楼中楼里的行不带预览。
+fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> (ReplyRow, RowSrc) {
     let member = &r.member;
     let time = display_format::relative_date(r.ctime, now.0, now.1);
     let meta = match &r.control.location {
         Some(loc) if !loc.is_empty() => format!("{time} • {loc}"),
         _ => time,
     };
-    let message = markup(s, r);
+    let message = message_spans(s, r);
     let vote = r
         .control
         .vote_option
@@ -532,15 +593,44 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
             format!("{side}  {}", v.desc)
         })
         .unwrap_or_default();
-    let previews: Vec<ReplyPreview> = if in_thread {
+    let preview_spans: Vec<Vec<Span>> = if in_thread {
         Vec::new()
     } else {
         r.replies
             .iter()
-            .map(|child| ReplyPreview {
-                text: styled(&preview_markup(s, child)),
-            })
+            .map(|child| preview_spans(s, child))
             .collect()
+    };
+    let width = s.text_width();
+    let previews: Vec<ReplyPreview> = preview_spans
+        .iter()
+        .map(|spans| preview(s, spans, width))
+        .collect();
+    let (message_text, message_flow) = body(&message, width, None);
+    let pictures: Vec<ReplyPicture> = r
+        .content
+        .pictures
+        .iter()
+        .map(|p| {
+            let url: SharedString = image_url::thumbnail(&p.img_src, FACE_QUALITY).into();
+            ReplyPicture {
+                image: s
+                    .covers
+                    .cached(&url)
+                    .map(Image::from_rgba8)
+                    .unwrap_or_default(),
+                url,
+                w: positive(p.img_width),
+                h: positive(p.img_height),
+            }
+        })
+        .collect();
+    let src = RowSrc {
+        message: inline_flow::has_emote(&message).then_some(message),
+        previews: preview_spans
+            .into_iter()
+            .map(|p| inline_flow::has_emote(&p).then_some(p))
+            .collect(),
     };
     let more = if !in_thread && r.count > 0 && (r.replies.len() as i64) < r.count {
         let up = if r.control.up_reply {
@@ -552,7 +642,7 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
     } else {
         String::new()
     };
-    ReplyRow {
+    let row = ReplyRow {
         name: member.name.clone().into(),
         face: Image::default(),
         face_url: face_url(r).into(),
@@ -561,7 +651,9 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         up: r.mid != 0 && r.mid == s.up_mid,
         top: r.control.is_up_top,
         meta: meta.into(),
-        message: styled(&message),
+        message: message_text,
+        flow: pieces(s, &message_flow),
+        flow_height: message_flow.height,
         like: if r.like > 0 {
             display_format::count(r.like).into()
         } else {
@@ -569,13 +661,80 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         },
         vote: vote.into(),
         labels: r.control.card_labels.join("  ").into(),
-        pictures: if r.content.pictures.is_empty() {
-            SharedString::new()
-        } else {
-            format!("[图片×{}]", r.content.pictures.len()).into()
-        },
+        pictures: ModelRc::new(VecModel::from(pictures)),
         previews: ModelRc::new(VecModel::from(previews)),
         more: more.into(),
+    };
+    (row, src)
+}
+
+/// 图床给的宽高缺失或为 0 时按 1（同 Flutter `ImageModel`）。
+fn positive(v: f64) -> f32 {
+    if v > 0.0 { v as f32 } else { 1.0 }
+}
+
+/// 正文：不带表情 → 整块 StyledText；带表情 → 排好的块（StyledText 留空）。
+fn body(spans: &[Span], width: f32, max_lines: Option<usize>) -> (slint::StyledText, Flow) {
+    if inline_flow::has_emote(spans) {
+        (
+            slint::StyledText::default(),
+            inline_flow::layout(spans, FONT_SIZE, width, max_lines),
+        )
+    } else {
+        (styled(&inline_flow::markdown(spans)), Flow::default())
+    }
+}
+
+fn preview(s: &State, spans: &[Span], width: f32) -> ReplyPreview {
+    let (text, flow) = body(spans, width - PREVIEW_INSET, Some(PREVIEW_LINES));
+    ReplyPreview {
+        text,
+        flow: pieces(s, &flow),
+        flow_height: flow.height,
+    }
+}
+
+/// 排好的块 → 界面模型。表情图在缓存里就直接填上，否则等 [`paint_url`]。
+fn pieces(s: &State, flow: &Flow) -> ModelRc<FlowPiece> {
+    if flow.pieces.is_empty() {
+        return ModelRc::default();
+    }
+    let rows: Vec<FlowPiece> = flow
+        .pieces
+        .iter()
+        .map(|p| {
+            let (text, url) = match &p.kind {
+                PieceKind::Text(md) => (styled(md), SharedString::new()),
+                PieceKind::Emote(url) => (slint::StyledText::default(), url.as_str().into()),
+            };
+            FlowPiece {
+                x: p.x,
+                y: p.y,
+                w: p.w,
+                h: p.h,
+                emote: if url.is_empty() {
+                    Image::default()
+                } else {
+                    s.covers
+                        .cached(&url)
+                        .map(Image::from_rgba8)
+                        .unwrap_or_default()
+                },
+                text,
+                url,
+            }
+        })
+        .collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
+impl State {
+    fn text_width(&self) -> f32 {
+        if self.width > 0.0 {
+            self.width
+        } else {
+            FALLBACK_WIDTH
+        }
     }
 }
 
@@ -608,33 +767,60 @@ fn segments(s: &State, r: &ReplyEntity) -> Vec<ReplySegment> {
     reply_richtext::segment(&input, &settings)
 }
 
-fn markup(s: &mut State, r: &ReplyEntity) -> String {
+fn plain(text: &str) -> Span {
+    Span::Text {
+        text: text.to_owned(),
+        link: None,
+        bold: false,
+    }
+}
+
+fn bold(text: &str) -> Span {
+    Span::Text {
+        text: text.to_owned(),
+        link: None,
+        bold: true,
+    }
+}
+
+fn message_spans(s: &mut State, r: &ReplyEntity) -> Vec<Span> {
     let segments = segments(s, r);
-    let mut out = String::new();
+    let mut out = Vec::new();
     if r.control.is_up_top {
-        out.push_str("**置顶** ");
+        out.push(bold("置顶"));
+        out.push(plain(" "));
     }
     append_segments(s, &segments, &mut out);
     out
 }
 
 /// 楼中楼预览：`昵称：正文`（基线 `_buildSubReplyItem`）。
-fn preview_markup(s: &mut State, r: &ReplyEntity) -> String {
+fn preview_spans(s: &mut State, r: &ReplyEntity) -> Vec<Span> {
     let segments = segments(s, r);
-    let mut out = String::new();
-    let name = link_markup(s, Link::Unsupported("个人空间"), &r.member.name);
-    out.push_str(&name);
+    let mut out = vec![link_span(s, Link::Unsupported("个人空间"), &r.member.name)];
     if r.mid != 0 && r.mid == s.up_mid {
-        out.push_str(" **UP**");
+        out.push(plain(" "));
+        out.push(bold("UP"));
     }
     // 基线：直接回复楼主时是「：」，回复楼里别人时正文自带「回复 @xx :」。
-    out.push_str(if r.root == r.parent { "：" } else { " " });
+    out.push(plain(if r.root == r.parent { "：" } else { " " }));
     append_segments(s, &segments, &mut out);
     out
 }
 
-fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut String) {
+fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut Vec<Span>) {
     for seg in segments {
+        if seg.kind == ReplySegmentKind::Emote
+            && let Some(emote) = &seg.emote
+            && !emote.display_url.is_empty()
+        {
+            let size = EMOTE_UNIT * emote.size.max(1) as f32;
+            out.push(Span::Emote {
+                url: image_url::thumbnail(&emote.display_url, FACE_QUALITY),
+                size,
+            });
+            continue;
+        }
         let target = match seg.kind {
             ReplySegmentKind::Text | ReplySegmentKind::Emote | ReplySegmentKind::Vote => None,
             ReplySegmentKind::Mention => Some(Link::Unsupported("个人空间")),
@@ -654,47 +840,20 @@ fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut String) {
             },
         };
         match target {
-            Some(t) => out.push_str(&link_markup(s, t, &seg.text)),
-            None => out.push_str(&escape(&seg.text)),
+            Some(t) => out.push(link_span(s, t, &seg.text)),
+            None => out.push(plain(&seg.text)),
         }
     }
 }
 
-fn link_markup(s: &mut State, target: Link, text: &str) -> String {
+fn link_span(s: &mut State, target: Link, text: &str) -> Span {
     let index = s.links.len();
     s.links.push(target);
-    format!("[{}](kk:{index})", escape(text))
-}
-
-/// 把用户文本转成 CommonMark 里的字面文本。
-///
-/// - 所有 ASCII 标点前加反斜杠（CommonMark 允许转义任意 ASCII 标点），于是
-///   `*`、`_`、`[`、`<`、`#`、行首的 `-` / `1.` / `>` 都不再是标记；
-/// - 换行写成硬换行（`\` + 换行），否则会被并成一个空格；
-/// - 行首空格换成不换行空格，否则缩进四格会变成代码块、少于四格会被吃掉。
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 8);
-    let mut line_start = true;
-    for c in text.chars() {
-        match c {
-            '\n' => {
-                out.push_str("\\\n");
-                line_start = true;
-                continue;
-            }
-            '\r' => continue,
-            ' ' | '\t' if line_start => out.push('\u{a0}'),
-            c if c.is_ascii_punctuation() => {
-                out.push('\\');
-                out.push(c);
-            }
-            c => out.push(c),
-        }
-        if c != ' ' && c != '\t' {
-            line_start = false;
-        }
+    Span::Text {
+        text: text.to_owned(),
+        link: Some(index),
+        bold: false,
     }
-    out
 }
 
 // ─────────────────────────── 点链接 ───────────────────────────
@@ -722,6 +881,132 @@ fn link(url: &str) {
                 .invoke_open(word.into());
         }
         Link::Unsupported(what) => eprintln!("[reply] {what}还没迁到 Slint，先不跳"),
+    }
+}
+
+// ─────────────────────────── 重排 ───────────────────────────
+
+/// 界面报来正文宽度。变了才重排（只排带表情的行）。
+fn resize(width: f32) {
+    with_state(|s| {
+        if width <= 0.0 || (width - s.width).abs() < 0.5 {
+            return;
+        }
+        s.width = width;
+        for (model, src) in [(&s.items, &s.main_src), (&s.thread_items, &s.thread_src)] {
+            for (i, src) in src.iter().enumerate() {
+                if let Some(mut r) = model.row_data(i)
+                    && relayout_row(s, &mut r, src)
+                {
+                    model.set_row_data(i, r);
+                }
+            }
+        }
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<ReplyFeed>();
+            let mut root = ui.get_thread_root();
+            if relayout_row(s, &mut root, &s.root_src) {
+                ui.set_thread_root(root);
+            }
+        }
+    });
+}
+
+/// 按当前宽度重排一行；正文本身变了（要换掉这一行）时返回 `true`。预览就地改。
+fn relayout_row(s: &State, row: &mut ReplyRow, src: &RowSrc) -> bool {
+    let width = s.text_width();
+    for (i, spans) in src.previews.iter().enumerate() {
+        if let Some(spans) = spans {
+            row.previews.set_row_data(i, preview(s, spans, width));
+        }
+    }
+    let Some(spans) = &src.message else {
+        return false;
+    };
+    let flow = inline_flow::layout(spans, FONT_SIZE, width, None);
+    row.flow = pieces(s, &flow);
+    row.flow_height = flow.height;
+    true
+}
+
+// ─────────────────────────── 表情与配图 ───────────────────────────
+
+/// 取这几条评论（连同它们带出来的楼中楼预览）里的表情与配图。
+fn load_images<'a>(s: &mut State, replies: impl Iterator<Item = &'a ReplyEntity>) {
+    let mut urls = Vec::new();
+    for r in replies {
+        for r in std::iter::once(r).chain(r.replies.iter()) {
+            let c = &r.content;
+            urls.extend(
+                c.emotes
+                    .values()
+                    .filter(|e| !e.display_url.is_empty())
+                    .map(|e| image_url::thumbnail(&e.display_url, FACE_QUALITY)),
+            );
+            urls.extend(
+                c.pictures
+                    .iter()
+                    .map(|p| image_url::thumbnail(&p.img_src, FACE_QUALITY)),
+            );
+        }
+    }
+    for url in urls {
+        if s.covers.cached(&url).is_some() || !s.images_loading.insert(url.clone()) {
+            continue;
+        }
+        let covers = s.covers.clone();
+        s.rt.spawn(async move {
+            let px = covers.load(&url).await;
+            let _ = slint::invoke_from_event_loop(move || {
+                with_state(|s| {
+                    s.images_loading.remove(&url);
+                    if let Some(px) = px {
+                        paint_url(s, &url, &px);
+                    }
+                });
+            });
+        });
+    }
+}
+
+/// 一张表情 / 配图回来了：填进所有用到它的地方。
+fn paint_url(s: &State, url: &str, px: &Pixels) {
+    let image = Image::from_rgba8(px.clone());
+    for model in [&s.items, &s.thread_items] {
+        for i in 0..model.row_count() {
+            if let Some(r) = model.row_data(i) {
+                paint_row(&r, url, &image);
+            }
+        }
+    }
+    if let Some(app) = s.window.upgrade() {
+        paint_row(&app.global::<ReplyFeed>().get_thread_root(), url, &image);
+    }
+}
+
+fn paint_row(row: &ReplyRow, url: &str, image: &Image) {
+    paint_pieces(&row.flow, url, image);
+    for p in row.previews.iter() {
+        paint_pieces(&p.flow, url, image);
+    }
+    for i in 0..row.pictures.row_count() {
+        if let Some(mut p) = row.pictures.row_data(i)
+            && p.url.as_str() == url
+        {
+            p.image = image.clone();
+            row.pictures.set_row_data(i, p);
+        }
+    }
+}
+
+fn paint_pieces(model: &ModelRc<FlowPiece>, url: &str, image: &Image) {
+    for i in 0..model.row_count() {
+        if let Some(mut p) = model.row_data(i)
+            && p.url.as_str() == url
+        {
+            p.emote = image.clone();
+            model.set_row_data(i, p);
+        }
     }
 }
 
@@ -812,34 +1097,5 @@ fn set_face(s: &State, thread: bool, row: usize, url: &str, px: &Pixels) {
     {
         r.face = Image::from_rgba8(px.clone());
         model.set_row_data(row, r);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::escape;
-
-    #[test]
-    fn escaped_text_parses_back_to_itself() {
-        for raw in [
-            "普通文本",
-            "*加粗* _斜体_ `代码` [链接](x) <b>标签</b> &amp;",
-            "# 标题\n- 列表\n1. 有序\n> 引用",
-            "    缩进四格\n\n空行之后",
-            "反斜杠 \\ 结尾\\",
-            "(h:)mm:ss 12:34 ~删除线~ | 表格 |",
-        ] {
-            let md = escape(raw);
-            assert!(
-                slint::StyledText::from_markdown(&md).is_ok(),
-                "转义后应当能解析：{raw:?} → {md:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn newlines_become_hard_breaks_and_indent_is_kept() {
-        assert_eq!(escape("a\n  b"), "a\\\n\u{a0}\u{a0}b");
-        assert_eq!(escape("1."), "1\\.");
     }
 }

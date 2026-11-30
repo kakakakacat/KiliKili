@@ -1,0 +1,130 @@
+//! 返回栈（RFC §7.2 模块 0「导航框架与返回栈」，随 #369 落地）。
+//!
+//! 栈里记的是首页之上叠了哪些页：二级页只记页号（它们的状态在各自的
+//! global 里，一直留着）；详情页记 BV 号，返回时按 BV 号让 [`crate::detail`]
+//! 把那一条重新摆出来（它缓存了最近看过的几条，不重新请求）。
+//!
+//! 页号与 `app.slint` 的 `page` 一致：1 每周必看、2 入站必刷、3 搜索、
+//! 4 搜索结果、5 视频详情。栈空 = 首页（`page == 0`）。
+//!
+//! 线程模型：只在 UI 线程上动，所以用 `thread_local`。
+
+use std::cell::RefCell;
+
+use slint::{ComponentHandle, Weak};
+
+use crate::{AppWindow, Nav};
+
+/// 详情页的页号。
+pub const VIDEO_PAGE: i32 = 5;
+
+/// 栈的深度上限。一路点相关推荐可以无限深；最早的那些丢掉，返回到头就是
+/// 首页。Flutter 的 Navigator 不设上限，但每层都留着一整个播放器页面，
+/// 这里只留一条 BV 号，深度只是个兜底。
+const MAX_DEPTH: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Entry {
+    Page(i32),
+    Video(String),
+}
+
+impl Entry {
+    fn page(&self) -> i32 {
+        match self {
+            Self::Page(p) => *p,
+            Self::Video(_) => VIDEO_PAGE,
+        }
+    }
+}
+
+struct State {
+    window: Weak<AppWindow>,
+    stack: Vec<Entry>,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+/// 接到窗口上。必须在 UI 线程调。
+pub fn install(app: &AppWindow) {
+    let ui = app.global::<Nav>();
+    ui.on_open_video(|bvid| open_video(bvid.as_str()));
+    ui.on_open_page(open_page);
+    ui.on_back(back);
+    STATE.set(Some(State {
+        window: app.as_weak(),
+        stack: Vec::new(),
+    }));
+}
+
+fn push(entry: Entry) {
+    STATE.with_borrow_mut(|s| {
+        let Some(s) = s.as_mut() else { return };
+        // 同一页连点两次（双击卡片、合集里点当前这条）不重复压栈。
+        if s.stack.last() == Some(&entry) {
+            return;
+        }
+        s.stack.push(entry);
+        if s.stack.len() > MAX_DEPTH {
+            s.stack.remove(0);
+        }
+    });
+}
+
+fn set_page(p: i32) {
+    STATE.with_borrow(|s| {
+        if let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) {
+            app.set_page(p);
+        }
+    });
+}
+
+/// 打开二级页：压栈并露出那一页。各页打开时要做的事（取数、聚焦输入框）
+/// 在 `app.slint` 的 `open-page` 里，那里先调到这儿。
+pub fn open_page(p: i32) {
+    push(Entry::Page(p));
+    set_page(p);
+}
+
+/// 打开一条视频的详情页。
+pub fn open_video(bvid: &str) {
+    if bvid.is_empty() {
+        return;
+    }
+    push(Entry::Video(bvid.to_owned()));
+    set_page(VIDEO_PAGE);
+    crate::detail::open(bvid);
+}
+
+/// 返回上一页。
+pub fn back() {
+    let top = STATE.with_borrow_mut(|s| {
+        let s = s.as_mut()?;
+        s.stack.pop()?;
+        Some(s.stack.last().cloned())
+    });
+    // 栈本来就空：已经在首页。
+    let Some(top) = top else { return };
+    set_page(top.as_ref().map_or(0, Entry::page));
+    if let Some(Entry::Video(bvid)) = top {
+        crate::detail::open(&bvid);
+    }
+}
+
+/// 当前栈顶是不是首页（鼠标侧键据此决定吃不吃这次按键）。
+pub fn at_home() -> bool {
+    STATE.with_borrow(|s| s.as_ref().is_none_or(|s| s.stack.is_empty()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn video_entries_map_to_the_detail_page() {
+        assert_eq!(Entry::Video("BV1".to_owned()).page(), VIDEO_PAGE);
+        assert_eq!(Entry::Page(3).page(), 3);
+    }
+}

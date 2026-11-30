@@ -1,0 +1,596 @@
+// 视频详情页骨架（RFC §7.2 模块 3，#369），对照 Flutter 的
+// `lib/pages/video/introduction/ugc/`（简介面板）与 `related/`（相关推荐）。
+//
+// 本单只到「看得见」：播放区先放封面占位，播放器另一单（#370）接进来后在
+// 这里汇合；点赞 / 投币 / 收藏 / 分享只显示计数，写操作要登录（模块 4 之后）。
+// 评论、弹幕、选集切换播放都不在本单。
+//
+// 布局：宽窗口（≥ 960）左右两栏——左边播放区 + 简介，右边相关推荐，与
+// Flutter 桌面横屏一致；窄窗口一栏，相关推荐排在简介下面。960 是纯布局
+// 断点，留在宿主。
+//
+// 字怎么写（计数、日期、时长、简介拼接）都在 Rust（bili_core::display_format），
+// 这里只摆。
+
+import { ScrollView, Button, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { VideoCard } from "cover_card.slint";
+import { FeedPhase } from "feed_grid.slint";
+import { SubPageBar } from "popular_page.slint";
+import { Nav } from "nav.slint";
+
+// 分 P / 合集里的一行。
+export struct PartRow {
+    title: string,
+    duration: string,
+    // 合集条目点了要打开的视频；分 P 为空串。
+    bvid: string,
+}
+
+// 由 Rust（src/detail.rs）写入。
+export global DetailFeed {
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+
+    in property <string> title;
+    in property <string> up-name;
+    in property <image> up-face;
+    in property <string> view;
+    in property <string> danmaku;
+    in property <string> date;
+    in property <string> bvid;
+    in property <string> avid;
+    in property <string> desc;
+    // 争议提示（argue_info）。
+    in property <string> argue;
+    in property <string> like;
+    in property <string> coin;
+    in property <string> favorite;
+    in property <string> share;
+
+    // 播放区占位用的封面与时长。
+    in property <image> cover;
+    in property <string> duration;
+    // 画面是不是竖的：占位区按 16:9 还是 9:16 留高（#370 汇合时播放器沿用）。
+    in property <bool> vertical;
+
+    // 分 P（多于一个时才显示）。
+    in property <[PartRow]> parts;
+    in-out property <int> current-part: 0;
+    // 合集（ugc_season）。只列出来；点条目打开那一条视频。
+    in property <string> season-title;
+    in property <[PartRow]> season;
+    in property <int> season-current: -1;
+
+    in property <[VideoCard]> related;
+    in property <FeedPhase> related-phase: FeedPhase.loading;
+
+    callback retry();
+    callback refresh();
+    // 选分 P。播放器接进来之前只记住选了哪个（#370 汇合时据此取流）。
+    callback select-part(int);
+}
+
+component Stat inherits HorizontalLayout {
+    in property <image> icon;
+    in property <string> text;
+    spacing: 3px;
+    alignment: start;
+    Image {
+        source: icon;
+        colorize: Theme.outline;
+        width: 14px;
+        height: 14px;
+        y: (parent.height - self.height) / 2;
+    }
+
+    Text {
+        text: text;
+        color: Theme.outline;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+}
+
+// 点赞 / 投币 / 收藏 / 分享：图标在上，计数在下。只读（写操作要登录）。
+component ActionItem inherits VerticalLayout {
+    in property <image> icon;
+    in property <string> text;
+    // 四个等分一行（Flutter 的 actionGrid 也是等宽四格）。
+    horizontal-stretch: 1;
+    min-width: 64px;
+    spacing: 4px;
+    alignment: center;
+    Image {
+        source: icon;
+        colorize: Theme.on-surface-variant;
+        width: 22px;
+        height: 22px;
+        x: (parent.width - self.width) / 2;
+    }
+
+    Text {
+        text: text;
+        color: Theme.on-surface-variant;
+        font-size: 12px;
+        horizontal-alignment: center;
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> title;
+    in property <string> sub;
+    in property <bool> selected;
+    callback clicked();
+    width: 168px;
+    height: 56px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: selected ? Theme.primary : transparent;
+    background: touch.has-hover ? Theme.hover-fill : Theme.surface-container-low;
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: title;
+            color: selected ? Theme.primary : Theme.on-surface;
+            font-size: 13px;
+            overflow: elide;
+        }
+
+        Text {
+            text: sub;
+            color: Theme.outline;
+            font-size: 11px;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 横向一排可拖动的条目（分 P、合集）。
+component ChipStrip inherits VerticalLayout {
+    in property <string> heading;
+    in property <[PartRow]> rows;
+    in property <int> current;
+    callback picked(int);
+    spacing: 6px;
+    Text {
+        text: heading;
+        color: Theme.on-surface;
+        font-size: 14px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Flickable {
+        height: 56px;
+        content-width: rows.length * 176px;
+        for row[i] in rows: Chip {
+            x: i * 176px;
+            title: row.title;
+            sub: row.duration;
+            selected: i == current;
+            clicked => {
+                root.picked(i);
+            }
+        }
+    }
+}
+
+// 播放区占位：封面 + 右下角时长，竖屏视频留 9:16 的高。
+component PlayerSlot inherits Rectangle {
+    in property <length> limit: 9999px;
+    height: min(limit, DetailFeed.vertical ? self.width * 16 / 9 : self.width * 9 / 16);
+    background: #000;
+    clip: true;
+    Image {
+        source: DetailFeed.cover;
+        image-fit: DetailFeed.vertical ? contain : cover;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    if DetailFeed.duration != "": Rectangle {
+        x: parent.width - self.width - 10px;
+        y: parent.height - self.height - 10px;
+        width: dur.preferred-width + 12px;
+        height: 22px;
+        border-radius: 4px;
+        background: #000000a0;
+        dur := Text {
+            text: DetailFeed.duration;
+            color: white;
+            font-size: 12px;
+        }
+    }
+}
+
+// 简介面板：UP 主、标题、计数、编号、简介、操作计数、分 P、合集。
+component Intro inherits VerticalLayout {
+    property <bool> expand: false;
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 10px;
+    padding-bottom: 12px;
+    spacing: 8px;
+    alignment: start;
+
+    // UP 主：头像 35 + 名字。粉丝数要另一条接口（用户卡片），随 UP 主空间
+    // 模块补。
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Rectangle {
+            width: 35px;
+            height: 35px;
+            border-radius: 17.5px;
+            clip: true;
+            background: Theme.secondary-container;
+            Image {
+                source: DetailFeed.up-face;
+                image-fit: cover;
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+
+        Text {
+            text: DetailFeed.up-name;
+            color: Theme.on-surface;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    Text {
+        text: DetailFeed.title;
+        color: Theme.on-surface;
+        font-size: 16px;
+        font-weight: 600;
+        wrap: word-wrap;
+        // 收起时两行，与 Flutter 的 ExpandablePanel 一致；点简介区展开。
+        max-height: expand ? 9999px : 2 * 16px * 1.4;
+        overflow: elide;
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Stat {
+            icon: @image-url("icons/play.svg");
+            text: DetailFeed.view;
+        }
+
+        Stat {
+            icon: @image-url("icons/danmaku.svg");
+            text: DetailFeed.danmaku;
+        }
+
+        Text {
+            text: DetailFeed.date;
+            color: Theme.outline;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+
+    if DetailFeed.argue != "": Text {
+        text: "⚠ " + DetailFeed.argue;
+        color: Theme.outline;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+
+    if expand: HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        Text {
+            text: DetailFeed.bvid;
+            color: Theme.primary;
+        }
+
+        Text {
+            text: DetailFeed.avid;
+            color: Theme.primary;
+        }
+    }
+
+    if expand && DetailFeed.desc != "": Text {
+        text: DetailFeed.desc;
+        color: Theme.on-surface;
+        wrap: word-wrap;
+    }
+
+    // 收起 / 展开的入口：Flutter 是点整块简介区，Slint 的 TouchArea 会盖住
+    // 下面的分 P 条目，这里单独给一行。
+    Text {
+        text: expand ? "收起" : "展开简介";
+        color: Theme.outline;
+        font-size: 12px;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                expand = !expand;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-top: 4px;
+        padding-bottom: 4px;
+        ActionItem {
+            icon: @image-url("icons/thumb_up.svg");
+            text: DetailFeed.like;
+        }
+
+        ActionItem {
+            icon: @image-url("icons/coin.svg");
+            text: DetailFeed.coin;
+        }
+
+        ActionItem {
+            icon: @image-url("icons/star.svg");
+            text: DetailFeed.favorite;
+        }
+
+        ActionItem {
+            icon: @image-url("icons/share.svg");
+            text: DetailFeed.share;
+        }
+    }
+
+    if DetailFeed.season.length > 0: ChipStrip {
+        heading: "合集 · " + DetailFeed.season-title;
+        rows: DetailFeed.season;
+        current: DetailFeed.season-current;
+        picked(i) => {
+            if i != DetailFeed.season-current && DetailFeed.season[i].bvid != "" {
+                Nav.open-video(DetailFeed.season[i].bvid);
+            }
+        }
+    }
+
+    if DetailFeed.parts.length > 1: ChipStrip {
+        heading: "选集（\{DetailFeed.parts.length}）";
+        rows: DetailFeed.parts;
+        current: DetailFeed.current-part;
+        picked(i) => {
+            DetailFeed.select-part(i);
+        }
+    }
+}
+
+// 相关推荐的一行：左封面右文字，对应 Flutter 的 `VideoCardH`。
+component RelatedRow inherits Rectangle {
+    in property <VideoCard> item;
+    height: 96px;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding: 6px;
+        spacing: 10px;
+        Rectangle {
+            width: (parent.height - 12px) * 16 / 10;
+            border-radius: 6px;
+            clip: true;
+            background: Theme.surface-container-highest;
+            Image {
+                source: item.cover;
+                image-fit: cover;
+                width: parent.width;
+                height: parent.height;
+            }
+
+            if item.duration != "": Rectangle {
+                x: parent.width - self.width - 4px;
+                y: parent.height - self.height - 4px;
+                width: d.preferred-width + 8px;
+                height: 18px;
+                border-radius: 3px;
+                background: #00000099;
+                d := Text {
+                    text: item.duration;
+                    color: white;
+                    font-size: 11px;
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: item.title;
+                color: Theme.on-surface;
+                font-size: 13px;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-stretch: 1;
+            }
+
+            Text {
+                text: item.up-name;
+                color: Theme.outline;
+                font-size: 12px;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Stat {
+                    icon: @image-url("icons/play.svg");
+                    text: item.view;
+                }
+
+                Stat {
+                    icon: @image-url("icons/danmaku.svg");
+                    text: item.danmaku;
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: item.bvid != "" ? pointer : default;
+        clicked => {
+            if item.bvid != "" {
+                Nav.open-video(item.bvid);
+            }
+        }
+    }
+}
+
+component RelatedList inherits VerticalLayout {
+    padding-left: 6px;
+    padding-right: 6px;
+    padding-bottom: 16px;
+    alignment: start;
+    Text {
+        text: "相关推荐";
+        color: Theme.on-surface;
+        font-size: 14px;
+        font-weight: 600;
+        height: 36px;
+        vertical-alignment: center;
+    }
+
+    if DetailFeed.related-phase == FeedPhase.loading: HorizontalLayout {
+        height: 80px;
+        alignment: center;
+        Spinner {
+            indeterminate: true;
+            width: 32px;
+            height: 32px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    if DetailFeed.related-phase == FeedPhase.error: Text {
+        text: "相关推荐加载失败";
+        color: Theme.outline;
+        horizontal-alignment: center;
+        height: 60px;
+        vertical-alignment: center;
+    }
+
+    for item in DetailFeed.related: RelatedRow {
+        item: item;
+    }
+}
+
+export component DetailPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    property <bool> wide: root.width >= 960px;
+    // 换视频时回到顶部（Rust 每打开一条加一）。
+    in property <int> scroll-token;
+    changed scroll-token => {
+        if wide {
+            main-col.content-y = 0;
+            side-col.content-y = 0;
+        } else {
+            single.content-y = 0;
+        }
+    }
+
+    VerticalLayout {
+        SubPageBar {
+            title: DetailFeed.phase == FeedPhase.ready ? DetailFeed.title : "";
+            back => {
+                root.back();
+            }
+            refresh => {
+                DetailFeed.refresh();
+            }
+        }
+
+        // 正文的几种状态都叠在一个普通 Rectangle 里、各自给定尺寸：放进
+        // 布局的话，加载态那个 40 px 的转圈会把整页（连同窗口）的最大高度
+        // 压下去——实测窗口被夹到 min-height。
+        body := Rectangle {
+            vertical-stretch: 1;
+            if DetailFeed.phase == FeedPhase.loading: Spinner {
+                indeterminate: true;
+                width: 40px;
+                height: 40px;
+            }
+
+            if DetailFeed.phase == FeedPhase.error: VerticalLayout {
+                width: body.width;
+                height: body.height;
+                alignment: center;
+                spacing: 12px;
+                Text {
+                    text: DetailFeed.error;
+                    color: Theme.outline;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        text: "重试";
+                        clicked => {
+                            DetailFeed.retry();
+                        }
+                    }
+                }
+            }
+
+            // 滚动区都常驻、只切 visible：`if` 里起的名字在外面调不到，换
+            // 视频时没法把它们滚回顶部。
+            HorizontalLayout {
+                visible: DetailFeed.phase == FeedPhase.ready && wide;
+                width: body.width;
+                height: body.height;
+                main-col := ScrollView {
+                    horizontal-stretch: 1;
+                    content-height: main-content.preferred-height;
+                    main-content := VerticalLayout {
+                        width: main-col.width;
+                        alignment: start;
+                        PlayerSlot {
+                            limit: main-col.height * 0.75;
+                        }
+
+                        Intro { }
+                    }
+                }
+
+                side-col := ScrollView {
+                    width: 380px;
+                    content-height: side-content.preferred-height;
+                    side-content := RelatedList {
+                        width: side-col.width;
+                    }
+                }
+            }
+
+            single := ScrollView {
+                visible: DetailFeed.phase == FeedPhase.ready && !wide;
+                width: body.width;
+                height: body.height;
+                content-height: single-content.preferred-height;
+                single-content := VerticalLayout {
+                    width: single.width;
+                    alignment: start;
+                    PlayerSlot { }
+
+                    Intro { }
+
+                    RelatedList { }
+                }
+            }
+        }
+    }
+}

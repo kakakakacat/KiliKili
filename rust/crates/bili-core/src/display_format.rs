@@ -120,6 +120,44 @@ fn relative_date_styled(time: i64, now: i64, utc_offset_secs: i64, compact: bool
     }
 }
 
+/// 完整日期时间 `yyyy-MM-dd HH:mm`（本地时区），详情页的发布时间用。基线
+/// `DateFormatUtils.format`（默认的 `longFormatD`）。`time == 0` 是接口的
+/// 「没有」，返回空串，与基线一致。
+#[must_use]
+pub fn full_date(time: i64, utc_offset_secs: i64) -> String {
+    if time == 0 {
+        return String::new();
+    }
+    let local = time + utc_offset_secs;
+    let (y, m, d) = civil_from_days(local.div_euclid(86_400));
+    let secs = local.rem_euclid(86_400);
+    format!(
+        "{y}-{m:02}-{d:02} {:02}:{:02}",
+        secs / 3600,
+        secs % 3600 / 60
+    )
+}
+
+/// 视频简介的纯文本：普通文本原样，`@用户` 片段前面补 `@`，其余类型丢掉。
+/// 基线 `UgcIntroPanel.buildDesc`（`type` 1 / 2）。链接高亮与点击跳转是
+/// 界面的事，这里只管拼出哪些字。
+#[must_use]
+pub fn video_desc(segments: &[bili_domain::video::DescSegment]) -> String {
+    let mut out = String::new();
+    for seg in segments {
+        let text = seg.raw_text.as_deref().unwrap_or_default();
+        match seg.r#type {
+            Some(1) => out.push_str(text),
+            Some(2) => {
+                out.push('@');
+                out.push_str(text);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// 1970-01-01 起的天数 → 公历年月日。Howard Hinnant 的 `civil_from_days`，
 /// 为一个函数不值得引入日期库。
 fn civil_from_days(z: i64) -> (i64, i64, i64) {
@@ -142,6 +180,32 @@ mod tests {
     // 2026-11-28 12:00:00 +08:00
     const NOW: i64 = 1_795_838_400;
     const CST: i64 = 8 * 3600;
+
+    #[test]
+    fn full_date_is_local_minutes() {
+        assert_eq!(full_date(0, CST), "");
+        assert_eq!(full_date(NOW, CST), "2026-11-28 12:00");
+        assert_eq!(full_date(NOW - 12 * 3600 - 1, CST), "2026-11-27 23:59");
+    }
+
+    #[test]
+    fn desc_joins_text_and_mentions() {
+        use bili_domain::video::DescSegment;
+        let seg = |t: i64, s: &str| DescSegment {
+            raw_text: Some(s.to_owned()),
+            r#type: Some(t),
+            biz_id: None,
+        };
+        assert_eq!(
+            video_desc(&[
+                seg(1, "感谢 "),
+                seg(2, "某人"),
+                seg(1, " 的素材"),
+                seg(3, "丢")
+            ]),
+            "感谢 @某人 的素材"
+        );
+    }
 
     #[test]
     fn relative_dates_follow_the_baseline_tiers() {

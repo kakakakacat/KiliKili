@@ -23,13 +23,16 @@
 //! - `KK_SEARCH=词`：配合 `KK_PAGE=3` 填搜索框（验联想词），配合
 //!   `KK_PAGE=4` 直接打开结果页（验标签与筛选）。
 //! - `KK_STORE=路径`：本地存储用这个文件，出图时别碰真实的搜索历史（`store.rs`）。
+//! - `KK_VIDEO=BV号`：启动后直接打开这条视频的详情页（#369）。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
 //!   `KK_WINDOW_SIZE=400,800 KK_TOUCH=1` 出卡片档）。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod covers;
+mod detail;
 mod feeds;
+mod nav;
 mod pager;
 mod pgc;
 mod popular;
@@ -99,10 +102,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store,
     );
-    search_result::install(&app, rt.handle().clone(), covers, session);
+    search_result::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    detail::install(&app, rt.handle().clone(), covers, session);
+    nav::install(&app);
     install_mouse_back(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
         app.invoke_open_page(p);
+    }
+    if let Ok(bvid) = std::env::var("KK_VIDEO") {
+        nav::open_video(&bvid);
     }
     if let Ok(text) = std::env::var("KK_SEARCH") {
         if app.get_page() == 4 {
@@ -121,7 +129,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// 鼠标侧键「后退」= 从二级页回首页（#359）。
+/// 鼠标侧键「后退」= 返回栈退一层（#359 / #369）。
 ///
 /// 在 winit 层截：Slint 的 `TouchArea` 会把各个键的按下都吃掉，侧键按在
 /// 卡片上就传不到外层，在 `.slint` 里接不全。
@@ -136,7 +144,7 @@ fn install_mouse_back(app: &AppWindow) {
                 button: MouseButton::Back,
                 ..
             } => match weak.upgrade() {
-                Some(app) if app.get_page() != 0 => {
+                Some(app) if !nav::at_home() => {
                     app.invoke_back();
                     EventResult::PreventDefault
                 }

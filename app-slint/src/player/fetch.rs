@@ -1,0 +1,71 @@
+//! 取流（#370）：bvid →（必要时取详情拿 cid）→ 取流 + 补档。
+//!
+//! 只是把 `bili_api` 的函数按顺序调起来；选流规则在 `bili_core::play_plan`，
+//! 补档在 `bili_api::client::fetch_play_url_supplemented`。账号：本单只做
+//! 未登录（AGENTS.md §3 的 `Accounts.video` 随模块 4 的登录接上）。
+
+use bili_api::request::PlayUrlParams;
+use bili_api::transport_reqwest::ReqwestTransport;
+use bili_domain::playurl::PlayUrl;
+use bili_domain::video::VideoType;
+use bili_protocol::risk::SystemEntropy;
+
+use crate::session::Session;
+
+pub struct Fetched {
+    pub title: String,
+    pub play: PlayUrl,
+}
+
+/// `cid <= 0` 表示没给分 P，取详情拿第一 P 的 cid（详情页汇合后由详情页给）。
+pub async fn fetch(session: &Session, bvid: &str, cid: i64) -> Result<Fetched, String> {
+    let anon = session.get().await;
+    let Some(key) = &anon.mixin_key else {
+        return Err("WBI 签名密钥获取失败".to_owned());
+    };
+    let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+    let ctx = Session::context(&anon);
+    let wts = chrono::Local::now().timestamp();
+    // 失败要说清是哪一步、哪个接口：HTTP 非 2xx 的状态码在 `check_status` 的
+    // 详情里（「HTTP 412：…」），接口业务码在信封错误里（「code -404: …」）。
+    let step = |what: &'static str, path: &'static str| {
+        move |e: bili_domain::error::DomainError| format!("{what}（{path}）失败：{e}")
+    };
+
+    let (cid, title) = if cid > 0 {
+        (cid, String::new())
+    } else {
+        let detail = bili_api::client::fetch_video_detail(&transport, &ctx, bvid, key, wts)
+            .await
+            .map_err(step("取视频详情", bili_api::request::path::VIDEO_DETAIL))?;
+        let cid = detail.cid.ok_or_else(|| "详情里没有 cid".to_owned())?;
+        (cid, detail.title.unwrap_or_default())
+    };
+
+    let params = PlayUrlParams {
+        avid: None,
+        bvid: Some(bvid.to_owned()),
+        ep_id: None,
+        season_id: None,
+        cid,
+        qn: bili_core::play_plan::REQUEST_QUALITY,
+        video_type: VideoType::Ugc,
+        // 基线 `tryLook = !登录 && Pref.p1080`，p1080 默认开。
+        try_look: true,
+        // 基线 `Pref.audioNormalization` 默认 '0'（关）。
+        voice_balance: false,
+        language: None,
+        fallback: false,
+    };
+    let play = bili_api::client::fetch_play_url_supplemented(
+        &transport,
+        &ctx,
+        &params,
+        &mut SystemEntropy,
+        key,
+        wts,
+    )
+    .await
+    .map_err(step("取流", bili_api::request::path::PLAY_URL_UGC))?;
+    Ok(Fetched { title, play })
+}

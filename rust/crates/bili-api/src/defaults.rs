@@ -114,6 +114,19 @@ pub fn anonymous_live_context() -> RequestContext {
     ctx
 }
 
+/// 播放器拉流（CDN 上的 m4s / flv）时带的请求头。基线 `PlPlayerController`
+/// 开播放器时写死的 `userAgent: BrowserUa.pc`、`referer: HttpString.baseUrl`。
+///
+/// 不带 `referer` 时 B 站 CDN 一律 403。这组头只给播放后端用，与 API 请求的
+/// [`anonymous_context`] 不是一套（那边是 Dart 的 UA）。
+#[must_use]
+pub fn media_headers() -> bili_domain::player::MediaHeaders {
+    bili_domain::player::MediaHeaders {
+        user_agent: PC_USER_AGENT.to_owned(),
+        referer: WWW_BASE_URL.to_owned(),
+    }
+}
+
 /// 匿名会话的设备标识接口：返回 `b_3` / `b_4`，作 `buvid3` / `buvid4` cookie
 /// （基线 `AnonymousAccount._getBuvid`）。不带它时个别接口会风控（例如
 /// `/ogv/player/playview` 一律 `-400`，见 `tests/fixtures/README.md`）。

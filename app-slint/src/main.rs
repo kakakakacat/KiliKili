@@ -23,6 +23,13 @@
 //! - `KK_SEARCH=词`：配合 `KK_PAGE=3` 填搜索框（验联想词），配合
 //!   `KK_PAGE=4` 直接打开结果页（验标签与筛选）。
 //! - `KK_STORE=路径`：本地存储用这个文件，出图时别碰真实的搜索历史（`store.rs`）。
+//! - `KK_PLAY=<bvid>`：启动后直接打开全窗口播放页（#370），`KK_PLAY_CID`
+//!   指定分 P；`KK_PLAYER_LOG=1` 每秒打印一行后端报告的播放位置；
+//!   `KK_PLAY_PAUSE_MS=n` 播到 n 毫秒暂停一次（出图时露出控制层）；
+//!   `KK_PLAY_SWITCH=n` 播到 4 秒时切到清晰度菜单第 n 项一次；
+//!   `KK_PLAYER_PROBE=路径`（配 `KK_PLAYER_PROBE_MS`，默认 8000）把**窗口
+//!   framebuffer 里真正呈现的那一帧**读回存图——`take_snapshot` 可能走另一条
+//!   渲染路径，不能证明窗口上看得到视频。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
 //!   `KK_WINDOW_SIZE=400,800 KK_TOUCH=1` 出卡片档）。
 
@@ -32,6 +39,7 @@ mod covers;
 mod feeds;
 mod pager;
 mod pgc;
+mod player;
 mod popular;
 mod search;
 mod search_result;
@@ -99,6 +107,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store,
     );
+    player::install(&app, rt.handle().clone(), session.clone());
     search_result::install(&app, rt.handle().clone(), covers, session);
     install_mouse_back(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
@@ -114,6 +123,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    player::debug_open_from_env(&app);
     schedule_snapshot(&app);
     app.run()?;
     // 运行时里可能还有在飞的封面下载；不等它们，直接丢。

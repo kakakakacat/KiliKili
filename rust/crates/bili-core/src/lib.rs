@@ -9,6 +9,7 @@ pub mod glass_droplet;
 pub mod image_url;
 pub mod media_kit_port;
 pub mod media_select;
+pub mod play_plan;
 pub mod playback;
 pub mod player_session;
 pub mod subtitle_format;

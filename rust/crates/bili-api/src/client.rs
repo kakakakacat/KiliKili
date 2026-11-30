@@ -113,6 +113,52 @@ pub async fn fetch_play_url<T: HttpTransport, E: Entropy + ?Sized>(
     }
 }
 
+/// 取流并补档：[`fetch_play_url`] 之后，若 DASH 缺了「低于最高档」的某一档，
+/// 按那一档再取一次，把视频流并进来（基线 `_supplementVideoQualities`）。
+///
+/// 补档失败不影响结果：基线用 try/catch 吞掉补档的一切失败，起播照常。
+///
+/// # Errors
+/// 只有首次取流的失败会返回，见 [`fetch_play_url`]。
+pub async fn fetch_play_url_supplemented<T: HttpTransport, E: Entropy + ?Sized>(
+    transport: &T,
+    ctx: &RequestContext,
+    params: &PlayUrlParams,
+    entropy: &mut E,
+    mixin_key: &str,
+    wts: i64,
+) -> Result<PlayUrl, DomainError> {
+    let mut play = fetch_play_url(transport, ctx, params, entropy, mixin_key, wts).await?;
+    let missing = {
+        let videos = play.dash.as_ref().and_then(|d| d.video.as_deref());
+        let qualities: Vec<i64> = play
+            .support_formats
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|f| f.quality)
+            .collect();
+        videos.and_then(|v| bili_core::playback::missing_video_quality_below_highest(v, &qualities))
+    };
+    let Some(quality) = missing else {
+        return Ok(play);
+    };
+    let mut extra_params = params.clone();
+    extra_params.qn = quality;
+    let Ok(extra) = fetch_play_url(transport, ctx, &extra_params, entropy, mixin_key, wts).await
+    else {
+        return Ok(play);
+    };
+    if let (Some(dash), Some(extra_videos)) = (
+        play.dash.as_mut(),
+        extra.dash.as_ref().and_then(|d| d.video.as_deref()),
+    ) {
+        let base = dash.video.take().unwrap_or_default();
+        dash.video = Some(bili_core::playback::merge_video_streams(base, extra_videos));
+    }
+    Ok(play)
+}
+
 /// 发一条已构造好的请求，返回响应体。
 ///
 /// `pub(crate)`：其余接口模块（如 [`crate::video_feed`]）要的正是同一套

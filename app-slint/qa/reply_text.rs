@@ -84,6 +84,7 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
                     text: text.into(),
                     bold,
                     link: String::new(),
+                    emote: None,
                 }]);
                 let flow = app.global::<ReplyTextEngine>().invoke_layout(
                     input,
@@ -116,11 +117,13 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
             text: "@昵称 ".into(),
             link: "kk:1".into(),
             bold: false,
+            emote: None,
         },
         reply_text::Span {
             text: "https://example.invalid/abcdefghijklmnopqrstuvwxyz 12:34 #话题#".into(),
             link: "kk:7".into(),
             bold: false,
+            emote: None,
         },
         reply_text::Span {
             text: "，后续正文\n\n    *普通文本* <b>不是标签</b>".into(),
@@ -182,11 +185,13 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
             text: "שלום ".into(),
             link: "kk:1".into(),
             bold: false,
+            emote: None,
         },
         reply_text::Span {
             text: "עולם".into(),
             link: "kk:2".into(),
             bold: false,
+            emote: None,
         },
     ]);
     app.set_spans(rtl.clone());
@@ -213,6 +218,46 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
     }
     app.set_spans(spans);
     let _ = app.get_text_height();
+
+    // 表情（#385）：行内占一个边长的方块，所在行按表情加高，图回来后就地填。
+    let emote = reply_text::model_with_images(
+        vec![
+            reply_text::Span {
+                text: "前面".into(),
+                ..Default::default()
+            },
+            reply_text::Span::emote("e".into(), 40.),
+            reply_text::Span {
+                text: "后面".into(),
+                ..Default::default()
+            },
+        ],
+        |_| None,
+    );
+    let flow = app.global::<ReplyTextEngine>().invoke_layout(
+        emote.clone(),
+        320.,
+        0,
+        "sans-serif".into(),
+        14.,
+    );
+    let pic = flow
+        .runs
+        .iter()
+        .find(|r| r.emote == 1)
+        .expect("应有表情片段");
+    assert_eq!((pic.width, pic.height, pic.y), (40., 40., 0.));
+    assert!(pic.text.is_empty(), "表情不画占位字");
+    assert!((flow.height - 40.).abs() < 0.1, "行高应按表情加高");
+    let text = flow.runs.iter().find(|r| r.emote < 0).expect("应有文字");
+    assert!(
+        (text.y - (40. - text.height) / 2.).abs() < 0.1,
+        "文字竖直居中"
+    );
+    let image = slint::Image::from_rgba8(slint::SharedPixelBuffer::new(1, 1));
+    assert!(reply_text::paint(&emote, "e", &image));
+    assert!(!reply_text::paint(&emote, "x", &image));
+    assert_eq!(emote.row_data(1).expect("表情片段").emote.size().width, 1);
 
     if let Some(path) = std::env::var_os("KK_TEXT_SNAPSHOT") {
         app.show().expect("测试前提必须成立");

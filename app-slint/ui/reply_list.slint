@@ -5,12 +5,24 @@
 // bili_domain::reply_richtext），这里只摆。正文是 Rust 拼好的纯文本片段，
 // 可点的地方是 `kk:N` 链接，点了交回 Rust（`ReplyFeed.link`）。
 //
-// 本单只读、未登录：没有点赞 / 回复 / 长按菜单；表情与配图先用文字占位。
+// 本单只读、未登录：没有点赞 / 回复 / 长按菜单。
+//
+// 表情（#385）：正文片段里的表情由 `ReplyText` 行内摆图（见 reply_text.slint）。
+// 配图（#385）：九宫格缩略图，尺寸规则照 Flutter `ImageGridBuilder._calcGridInfo`。
+// 看大图页还没迁，先不能点开。
 
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
+
+export struct ReplyPicture {
+    image: image,
+    url: string,
+    // 原图像素尺寸，未知为 1（同 Flutter `ImageModel`）。
+    w: float,
+    h: float,
+}
 
 export struct ReplyPreview {
     text: [ReplyTextSpan],
@@ -36,7 +48,7 @@ export struct ReplyRow {
     // 卡片标签（如「UP主觉得很赞」），空格分隔。
     labels: string,
     // 「[图片×N]」，没有为空串。
-    pictures: string,
+    pictures: [ReplyPicture],
     previews: [ReplyPreview],
     // 「UP主等人 共N条回复」；楼里都已带出来时为空串。
     more: string,
@@ -76,6 +88,66 @@ export global ReplyFeed {
     callback close-thread();
     callback thread-more();
     callback link(string);
+}
+
+// 评论配图：九宫格缩略图。
+component PictureGrid inherits Rectangle {
+    in property <[ReplyPicture]> pics;
+    property <length> gap: 5px;
+    property <length> max-w: min(525px, root.width);
+    property <int> n: pics.length;
+    property <int> cols: n == 4 ? 2 : 3;
+    property <int> rows: n == 4 ? 2 : ceil(n / 3);
+    property <length> cell: n == 2 ? (max-w - gap) / 2 : (max-w - 2 * gap) / 3;
+    // 单张：按宽高比定宽，不超过原图宽，高按比例、最长 2.6 倍（长图截顶部）。
+    property <float> pw: n > 0 && pics[0].w > 0 ? pics[0].w : 1;
+    property <float> ph: n > 0 && pics[0].h > 0 ? pics[0].h : 1;
+    property <float> long-ratio: 2.6;
+    property <length> single-w-raw: pw / ph > 1.45 ? max-w : (pw / ph >= 1 || (ph > pw && ph / pw < 1.5)) ? 2 * cell : 1.5 * cell;
+    property <length> single-w: pw != 1 ? min(single-w-raw, pw * 1px) : single-w-raw;
+    property <length> cell-w: n == 1 ? single-w : cell;
+    property <length> cell-h: n == 1 ? single-w * min(ph / pw, long-ratio) : cell;
+    property <length> radius: 10px;
+    height: n == 0 ? 0 : rows * cell-h + (rows - 1) * gap;
+    for p[i] in pics: Rectangle {
+        property <int> column: mod(i, cols);
+        property <bool> has-up: i - cols >= 0;
+        property <bool> has-down: i + cols < n;
+        property <bool> row-start: column == 0;
+        property <bool> row-end: column == cols - 1 || i == n - 1;
+        property <bool> long: p.h > 0 && p.w > 100 && p.h / max(p.w, 1) > long-ratio;
+        x: column * (cell-w + gap);
+        y: floor(i / cols) * (cell-h + gap);
+        width: cell-w;
+        height: cell-h;
+        clip: true;
+        border-top-left-radius: n == 1 || (!has-up && row-start) ? radius : 0;
+        border-top-right-radius: n == 1 || (!has-up && row-end) ? radius : 0;
+        border-bottom-left-radius: n == 1 || (!has-down && row-start) ? radius : 0;
+        border-bottom-right-radius: n == 1 || (!has-down && row-end) ? radius : 0;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: p.image;
+            image-fit: cover;
+            vertical-alignment: long ? top : center;
+        }
+
+        if long: Rectangle {
+            x: parent.width - self.width - 4px;
+            y: parent.height - self.height - 4px;
+            width: long-label.preferred-width + 8px;
+            height: 16px;
+            border-radius: 3px;
+            background: #00000080;
+            long-label := Text {
+                text: "长图";
+                color: white;
+                font-size: 10px;
+            }
+        }
+    }
 }
 
 component Badge inherits Rectangle {
@@ -179,10 +251,8 @@ export component ReplyItem inherits Rectangle {
                 }
             }
 
-            if item.pictures != "": Text {
-                text: item.pictures;
-                color: Theme.outline;
-                font-size: 13px;
+            if item.pictures.length > 0: PictureGrid {
+                pics: item.pictures;
             }
 
             if item.labels != "": Text {

@@ -355,7 +355,7 @@ class VideoDetailController extends GetxController
     if (plPlayerController.enableBlock) {
       resetBlock();
       if (entry.segments case final list? when list.isNotEmpty) {
-        handleSBData(list);
+        handleSBData(list.map((e) => e.toSkipSegment()).toList());
       }
     }
   }
@@ -948,7 +948,7 @@ class VideoDetailController extends GetxController
         final segments = pgcClipSegments(data.clipInfoList, data.timeLength);
         if (segments.isNotEmpty) {
           resetBlock();
-          handleSBData(segments.map((e) => e.toItemModel()).toList());
+          handleSBData(segments);
         }
       }
 

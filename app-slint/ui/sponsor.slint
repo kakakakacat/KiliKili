@@ -1,0 +1,164 @@
+// 空降助手（SponsorBlock，#387）：进度条上的片段色块、手动跳过按钮、片段列表。
+//
+// 跳不跳、什么时候跳都在 Rust（bili_domain::sponsor_block::skip，宿主
+// src/sponsor.rs）；这里只画 Rust 写进来的东西、把点击转回去。
+
+export struct SponsorMark {
+    start: float,
+    end: float,
+    color: color,
+}
+
+export struct SponsorItem {
+    title: string,
+    color: color,
+    // 「00:12.000 至 01:30.500」
+    range: string,
+    // 跳过方式的名称（总是跳过 / 跳过一次 / …）。
+    mode: string,
+    // 终点为 0 的片段（整片类）不给跳转按钮（基线同）。
+    can-jump: bool,
+    // 「仅显示」的片段按钮是「跳至此片段」，其余是「跳过此片段」。
+    show-only: bool,
+}
+
+export struct SponsorPrompt {
+    id: int,
+    text: string,
+}
+
+export global Sponsor {
+    // ---- Rust 写入 ----
+    // 开关。默认关，与 Flutter 的 `Pref.enableSponsorBlock` 一致（仓库所有者
+    // 2026-11-30 选定）；设置页在模块 10，在那之前开关放在播放器上。
+    in property <bool> enabled;
+    in property <[SponsorMark]> marks;
+    in property <[SponsorItem]> items;
+    // 手动跳过的提示，最新的在最前（基线 `listData.insert(0, …)`）。
+    in property <[SponsorPrompt]> prompts;
+
+    // ---- 意图 ----
+    callback toggle();
+    // 片段列表第 i 项的跳过 / 跳至按钮。
+    callback jump(int);
+    // 点了某条手动跳过提示。
+    callback prompt-skip(int /* id */);
+}
+
+// 画在进度条轨道里的色块。
+export component SponsorMarks inherits Rectangle {
+    for m in Sponsor.marks: Rectangle {
+        x: parent.width * m.start;
+        width: max(2px, parent.width * (m.end - m.start));
+        height: parent.height;
+        background: m.color;
+    }
+}
+
+// 手动跳过的提示条，叠在播放器左下角。
+export component SponsorPrompts inherits VerticalLayout {
+    spacing: 5px;
+    alignment: end;
+    for p in Sponsor.prompts: HorizontalLayout {
+        alignment: start;
+        Rectangle {
+            width: prompt-text.preferred-width + 16px;
+            height: prompt-text.preferred-height + 8px;
+            border-radius: 4px;
+            background: prompt-touch.has-hover ? #3a3a3aee : #2a2a2acc;
+            prompt-text := Text {
+                text: p.text;
+                color: white;
+                font-size: 14px;
+            }
+
+            prompt-touch := TouchArea {
+                clicked => {
+                    Sponsor.prompt-skip(p.id);
+                }
+            }
+        }
+    }
+}
+
+// 片段列表（基线 `showSBDetail` 的对话框）。
+export component SponsorList inherits Rectangle {
+    // 外面（播放器）的可用尺寸；弹窗里拿不到 parent 的尺寸。
+    in property <length> avail-width;
+    in property <length> avail-height;
+    callback close();
+    width: min(360px, avail-width - 32px);
+    height: min(Sponsor.items.length * 56px + 20px, avail-height - 32px);
+    border-radius: 12px;
+    background: #202020f2;
+    Flickable {
+        content-height: Sponsor.items.length * 56px + 20px;
+        VerticalLayout {
+            padding-top: 10px;
+            padding-bottom: 10px;
+            for item[i] in Sponsor.items: Rectangle {
+                height: 56px;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    spacing: 8px;
+                    Rectangle {
+                        y: 14px;
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: item.color;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: item.title;
+                            color: white;
+                            font-size: 14px;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: item.range;
+                            color: #ffffffaa;
+                            font-size: 13px;
+                        }
+                    }
+
+                    Text {
+                        text: item.mode;
+                        color: #ffffffcc;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        width: 36px;
+                        if item.can-jump: Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: jump-touch.has-hover ? #ffffff22 : transparent;
+                            Image {
+                                source: item.show-only ? @image-url("icons/locate.svg") : @image-url("icons/skip_next.svg");
+                                colorize: #ffffffb3;
+                                width: 18px;
+                                height: 18px;
+                            }
+
+                            jump-touch := TouchArea {
+                                clicked => {
+                                    root.close();
+                                    Sponsor.jump(i);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -56,7 +56,9 @@ mod retry;
 mod search;
 mod search_result;
 mod session;
+mod sponsor;
 mod store;
+mod toast;
 
 use std::time::Duration;
 
@@ -117,11 +119,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rt.handle().clone(),
         covers.clone(),
         session.clone(),
-        store,
+        store.clone(),
     );
     search_result::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     player::install(&app, rt.handle().clone(), session.clone());
     danmaku::install(&app, rt.handle().clone(), session.clone());
+    sponsor::install(&app, rt.handle().clone(), store);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);

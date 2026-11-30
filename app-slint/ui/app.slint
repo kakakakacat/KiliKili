@@ -17,9 +17,12 @@ import { SearchResultPage, SearchResults, ResultItem, FilterOption } from "searc
 import { VideoPlayer, Player } from "player.slint";
 export { Player, PlayerPhase, QualityItem } from "player.slint";
 export { Danmaku, DanmakuItem } from "danmaku.slint";
+export { Sponsor, SponsorItem, SponsorMark, SponsorPrompt } from "sponsor.slint";
 export { ReplyFeed, ReplyRow, ReplyPreview } from "reply_list.slint";
 import { DetailPage, DetailFeed, PartRow } from "detail_page.slint";
 import { Nav } from "nav.slint";
+import { ToastLayer } from "toast.slint";
+export { Toast } from "toast.slint";
 
 export { Theme, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, Nav }
 
@@ -410,5 +413,11 @@ export component AppWindow inherits Window {
             Player.close();
             root.player-open = false;
         }
+    }
+
+    // 轻提示在最上层（src/toast.rs）。
+    ToastLayer {
+        width: 100%;
+        height: 100%;
     }
 }

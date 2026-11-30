@@ -33,6 +33,7 @@ import 'package:kilikili/rust/api/reply.dart';
 import 'package:kilikili/rust/api/reply_grpc.dart';
 import 'package:kilikili/rust/api/search.dart';
 import 'package:kilikili/rust/api/search_filter.dart';
+import 'package:kilikili/rust/api/share_link.dart';
 import 'package:kilikili/rust/api/space.dart';
 import 'package:kilikili/rust/api/sponsor_block.dart';
 import 'package:kilikili/rust/api/subtitle.dart';
@@ -4138,6 +4139,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_u_8(dynamic raw);
+
+  @protected
+  UgcShareLink dco_decode_ugc_share_link(dynamic raw);
 
   @protected
   UgcTripleResult dco_decode_ugc_triple_result(dynamic raw);
@@ -9601,6 +9605,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
+
+  @protected
+  UgcShareLink sse_decode_ugc_share_link(SseDeserializer deserializer);
 
   @protected
   UgcTripleResult sse_decode_ugc_triple_result(SseDeserializer deserializer);
@@ -16712,6 +16719,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ugc_share_link(UgcShareLink self, SseSerializer serializer);
 
   @protected
   void sse_encode_ugc_triple_result(

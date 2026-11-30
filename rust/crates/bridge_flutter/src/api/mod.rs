@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod audio;
+pub mod cast;
 pub mod cover_scrim;
 pub mod danmaku;
 pub mod dynamic;

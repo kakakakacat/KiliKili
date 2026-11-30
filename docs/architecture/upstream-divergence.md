@@ -1151,3 +1151,24 @@ Slint 用，随 Flutter 改接 `bili-store`（ADR-005 决策五 E2，#407 起待
 **同步上游时**：上游若在 `apiTypeSet` / `loginApi` 增删接口，或改账号头、Cookie 规则，改
 `bili_domain::account`（及 `tests/fixtures/account/dart_baseline.json` 与单测），不要把 Dart 表带回来；
 `AccountType` 的文案照常同步到 Dart。
+
+### 投屏：DLNA 与 TV 取流迁到 Rust（#390，2026-11-30）
+
+- `lib/pages/dlna/view.dart`：发现与控制改调 `lib/rust/api/cast.dart`（`cast-dlna`
+  crate），开始 / 轮询快照 / 停止；投送失败改为提示并取消高亮（基线的异常没人接）。
+  Android 本地网络权限的申请原样保留。
+- `lib/pages/video/controller.dart`：`onCast` 改调 `RustCast.tvPlayUrl`，UGC / PGC 的
+  `object_id` / `playurl_type` 二选一移进 `bili_api::tv_play_url`。
+- `lib/http/video.dart`：删 `tvPlayUrl`。
+- `pubspec.yaml` / `pubspec.lock`：删 `dlna_dart` 依赖。
+- 删除上游文件 `lib/utils/dlna_utils.dart`（乐播 `controlURL` 兼容，上游 #3507）与
+  `test/utils/dlna_utils_test.dart`；兼容逻辑与用例搬进 `cast_dlna::description`。
+
+**同步上游时**：上游若改 `dlna_dart` 的版本、搜索节奏、设备挑选或兼容补丁，改
+`rust/crates/cast-dlna`（及单测），不要把 `dlna_dart` 依赖与 `dlna_utils.dart` 带回来；
+上游若改 `tvPlayUrl` 的参数，改 `bili_api::tv_play_url` 与 `tests/fixtures/tv_play_url/request.json`。
+
+新增：`rust/crates/cast-dlna/`、`rust/crates/bili-api/src/tv_play_url.rs`、
+`bili-api/tests/tv_play_url_golden.rs`、`tests/fixtures/tv_play_url/`、
+`bridge_flutter/src/api/cast.rs`、生成的 `lib/rust/api/cast.dart`、
+`lib/services/rust/rust_cast.dart`、`test/services/rust/tv_play_url_parity_test.dart`。

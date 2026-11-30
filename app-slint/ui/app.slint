@@ -270,7 +270,9 @@ export component AppWindow inherits Window {
                     selected: i == current-tab;
                     clicked => {
                         if current-tab == i {
-                            // 再点一次当前标签 = 刷新，与 Flutter 的行为一致。
+                            // 再点一次当前标签 = 刷新。与 Flutter 不同：Flutter 只回到
+                            // 顶部、不刷新（`HomeController.animateToTop`），见
+                            // docs/qa/slint-regression-m1-m2.md「可后补」。
                             refresh-current();
                         }
                         current-tab = i;

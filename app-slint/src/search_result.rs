@@ -543,7 +543,12 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
 
 fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
     let mut rows = Vec::new();
+    // 用户卡后面跟着的代表作没有 UP 主字段，拿前面那张用户卡的名字补上。
+    let mut last_user = String::new();
     for entry in page.ordered_entries() {
+        if let SearchAllEntry::User(user) = entry {
+            last_user = user.uname.clone().unwrap_or_default();
+        }
         rows.push(match entry {
             SearchAllEntry::Esport(event) => Row {
                 title: event
@@ -588,7 +593,14 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                 kind: "用户",
                 bvid: String::new(),
             },
-            SearchAllEntry::Work(video) | SearchAllEntry::Video(video) => video_row(video, clock),
+            SearchAllEntry::Work(video) => {
+                let mut row = video_row(video, clock);
+                if row.subtitle.is_empty() {
+                    row.subtitle.clone_from(&last_user);
+                }
+                row
+            }
+            SearchAllEntry::Video(video) => video_row(video, clock),
             SearchAllEntry::Media(media) => pgc_row(media),
         });
     }
@@ -599,20 +611,26 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
 }
 
 fn video_row(v: &SearchVideoItem, clock: (i64, i64)) -> Row {
+    // 缺的计数整项不写：综合页里用户卡带出来的「代表作」（`Work`）没有
+    // 弹幕数，原先会显示成孤零零的「弹幕」两个字（#375 回归发现）。
+    let detail = [
+        v.stat
+            .view
+            .map(|n| format!("{} 播放", display_format::count(n))),
+        v.stat
+            .danmaku
+            .map(|n| format!("{} 弹幕", display_format::count(n))),
+        v.pubdate
+            .map(|t| display_format::relative_date_compact(t, clock.0, clock.1)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("  ");
     Row {
         title: v.title.clone(),
         subtitle: v.owner.name.clone().unwrap_or_default(),
-        detail: format!(
-            "{} 播放  {} 弹幕  {}",
-            v.stat.view.map(display_format::count).unwrap_or_default(),
-            v.stat
-                .danmaku
-                .map(display_format::count)
-                .unwrap_or_default(),
-            v.pubdate
-                .map(|t| display_format::relative_date_compact(t, clock.0, clock.1))
-                .unwrap_or_default()
-        ),
+        detail,
         cover: v.pic.clone().unwrap_or_default(),
         kind: "视频",
         bvid: v.bvid.clone().unwrap_or_default(),

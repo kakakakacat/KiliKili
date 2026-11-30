@@ -333,7 +333,7 @@ fn request(segment: i64) {
 
 async fn fetch(session: &Session, cid: i64, segment: i64) -> Result<DanmakuSegment, String> {
     let anon = session.get().await;
-    let ctx = Session::grpc_context(&anon);
+    let ctx = session.grpc_context(&anon);
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     // type 1 = 视频弹幕（基线 `DmSegMobileReq.type` 固定 1）。
     let bytes = bili_api::grpc_danmaku::fetch_segment(&transport, &ctx, cid, segment + 1, 1)

@@ -5,7 +5,7 @@
 //! 把那一条重新摆出来（它缓存了最近看过的几条，不重新请求）。
 //!
 //! 页号与 `app.slint` 的 `page` 一致：1 每周必看、2 入站必刷、3 搜索、
-//! 4 搜索结果、5 视频详情。栈空 = 首页（`page == 0`）。
+//! 4 搜索结果、5 视频详情、6 扫码登录（#408）。栈空 = 首页（`page == 0`）。
 //!
 //! 线程模型：只在 UI 线程上动，所以用 `thread_local`。
 
@@ -78,6 +78,10 @@ fn set_page(p: i32) {
     // 离开详情页就停播，不留声音（#373）。
     if p != VIDEO_PAGE {
         crate::detail::leave();
+    }
+    // 离开登录页就停止轮询二维码（#408）。
+    if p != crate::login::LOGIN_PAGE {
+        crate::login::leave();
     }
     STATE.with_borrow(|s| {
         if let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) {

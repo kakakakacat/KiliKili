@@ -40,11 +40,14 @@
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
 //!   `sponsor-post` 打开空降助手的提交面板（#388）。`share=动作` 分享菜单（#389）：
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
+//!   `login` 打开扫码登录页（#408）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
 //!   `KK_WINDOW_SIZE=400,800 KK_TOUCH=1` 出卡片档）。
 //!   设了它或 `KK_WINDOW_POS` / `KK_SNAPSHOT` 时，不读也不写记住的窗口位置（#347）。
+//! - `KK_LOG_ACCOUNT=1`：每个请求选到哪个账号打一行（mid 与凭据指纹，#408）。
+//!   `KK_CREDENTIALS=文件` 换一份凭据文件（见 `credentials.rs`）。
 //! - `KK_CACHE_DIR=目录`：封面磁盘缓存放这里（`disk_cache.rs`），验冷启动或别碰
 //!   真实缓存时用。
 
@@ -56,6 +59,7 @@ mod danmaku;
 mod detail;
 mod disk_cache;
 mod feeds;
+mod login;
 mod nav;
 mod pager;
 mod pgc;
@@ -144,6 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     sponsor::install(&app, rt.handle().clone(), store);
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -251,6 +256,11 @@ fn schedule_nav(app: &AppWindow) {
                 // 打开空降助手的提交面板（#388 出图用）。
                 if let Some(app) = weak.upgrade() {
                     app.global::<Sponsor>().invoke_post_open();
+                }
+            } else if action == "login" {
+                // 打开扫码登录页（#408）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(login::LOGIN_PAGE);
                 }
             } else if action == "back" {
                 nav::back();

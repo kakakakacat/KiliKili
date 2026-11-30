@@ -6,13 +6,13 @@ import 'package:kilikili/http/api.dart';
 import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/http/retry_interceptor.dart';
+import 'package:kilikili/rust/api/account.dart' as rust_account;
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/accounts/account.dart';
 import 'package:kilikili/utils/accounts/account_manager/account_mgr.dart';
 import 'package:kilikili/utils/global_data.dart';
 import 'package:kilikili/utils/login_utils.dart';
 import 'package:kilikili/utils/storage_pref.dart';
-import 'package:kilikili/utils/utils.dart';
 import 'package:kilikili/services/rust/rust_user.dart';
 import 'package:brotli/brotli.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -63,30 +63,10 @@ class Request {
     if (account.activated) return;
     account.activated = true;
     try {
-      // final html = await Request().get(Api.dynamicSpmPrefix,
-      //     options: Options(extra: {'account': account}));
-      // final String spmPrefix = _spmPrefixExp.firstMatch(html.data)!.group(1)!;
-      final String randPngEnd = base64.encode([
-        ...Iterable<int>.generate(32, (_) => Utils.random.nextInt(256)),
-        0,
-        0,
-        0,
-        0,
-        73,
-        69,
-        78,
-        68,
-        ...Iterable<int>.generate(4, (_) => Utils.random.nextInt(256)),
-      ]);
-
-      final jsonData = json.encode({
-        '3064': 1,
-        '39c8': '333.1387.fp.risk',
-        '3c43': {
-          'adca': 'Linux',
-          'bfe9': randPngEnd.substring(randPngEnd.length - 50),
-        },
-      });
+      // 载荷（随机串的拼法）在 Rust（`bili_api::account_request`，#408），
+      // Slint 宿主用同一份；请求仍由这里发，好经拦截器挂上被激活的账号。
+      // Rust Core 没起来时这一句会抛，与原先网络失败一样被下面吞掉。
+      final jsonData = rust_account.buvidActivatePayload();
 
       await Request().post(
         Api.activateBuvidApi,

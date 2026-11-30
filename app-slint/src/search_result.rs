@@ -19,7 +19,7 @@ use tokio::runtime::Handle;
 use crate::covers::Covers;
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::LoadError;
-use crate::session::Session;
+use crate::session::{Session, api};
 use crate::{AppWindow, FeedPhase, FilterOption, FooterPhase, ResultItem, SearchResults};
 
 #[derive(Default, Clone)]
@@ -478,7 +478,15 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
     };
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let ctx = search::result_context(
-        Session::context(&anon),
+        // 综合与分类两条接口都归「推荐」槽位。
+        session.context(
+            &anon,
+            if job.params.search_type == "all" {
+                api::SEARCH_ALL
+            } else {
+                api::SEARCH_TYPE
+            },
+        ),
         &job.params.search_type,
         &job.params.keyword,
     );

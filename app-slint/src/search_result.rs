@@ -454,6 +454,8 @@ struct Row {
     detail: String,
     cover: String,
     kind: &'static str,
+    /// 点击进详情页的 BV 号；只有视频结果有（#369）。
+    bvid: String,
 }
 
 async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
@@ -565,6 +567,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                 detail: event.game_stage.clone().unwrap_or_default(),
                 cover: String::new(),
                 kind: "赛事",
+                bvid: String::new(),
             },
             SearchAllEntry::Activity(activity) => Row {
                 title: activity.title.clone().unwrap_or_default(),
@@ -572,6 +575,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                 detail: activity.desc.clone().unwrap_or_default(),
                 cover: activity.cover.clone().unwrap_or_default(),
                 kind: "活动",
+                bvid: String::new(),
             },
             SearchAllEntry::User(user) => Row {
                 title: user.uname.clone().unwrap_or_default(),
@@ -582,6 +586,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                     .unwrap_or_default(),
                 cover: user.upic.clone().unwrap_or_default(),
                 kind: "用户",
+                bvid: String::new(),
             },
             SearchAllEntry::Work(video) | SearchAllEntry::Video(video) => video_row(video, clock),
             SearchAllEntry::Media(media) => pgc_row(media),
@@ -610,6 +615,7 @@ fn video_row(v: &SearchVideoItem, clock: (i64, i64)) -> Row {
         ),
         cover: v.pic.clone().unwrap_or_default(),
         kind: "视频",
+        bvid: v.bvid.clone().unwrap_or_default(),
     }
 }
 
@@ -620,6 +626,7 @@ fn pgc_row(v: &SearchPgcItem) -> Row {
         detail: v.desc.clone().unwrap_or_default(),
         cover: v.cover.clone().unwrap_or_default(),
         kind: "番剧/影视",
+        bvid: String::new(),
     }
 }
 
@@ -638,6 +645,7 @@ fn live_row(v: &SearchLiveItem) -> Row {
             .or_else(|| v.user_cover.clone())
             .unwrap_or_default(),
         kind: "直播",
+        bvid: String::new(),
     }
 }
 
@@ -652,6 +660,7 @@ fn user_row(v: &SearchUserItem) -> Row {
         ),
         cover: v.upic.clone().unwrap_or_default(),
         kind: "用户",
+        bvid: String::new(),
     }
 }
 
@@ -666,6 +675,7 @@ fn article_row(v: &SearchArticleItem) -> Row {
         ),
         cover: v.image_urls.first().cloned().unwrap_or_default(),
         kind: "专栏",
+        bvid: String::new(),
     }
 }
 
@@ -709,6 +719,7 @@ fn finish(job: Job, result: Result<Fetched, String>) {
                         }
                         .into(),
                         kind: r.kind.into(),
+                        bvid: r.bvid.into(),
                     }
                 }));
                 tab.rows.set_vec(rows);

@@ -1,0 +1,13 @@
+// 页面导航（RFC §7.2 模块 0「导航框架与返回栈」，随 #369 落地）。
+//
+// 栈本身在 Rust（src/nav.rs）：哪一页在栈顶、返回回到哪里由它决定，Slint
+// 这边只喊「要去哪」「要回去」。放在单独的文件里，是因为卡片组件也要
+// import 它（点卡片进详情），而卡片不该依赖 app.slint。
+export global Nav {
+    // 打开一条普通视频的详情页。空串不响应（直播、番剧等卡片暂时没有去处）。
+    callback open-video(string);
+    // 打开一个二级页（页号见 app.slint 的 `page`），压栈。
+    callback open-page(int);
+    // 返回上一页；栈空时什么也不做。
+    callback back();
+}

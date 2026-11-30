@@ -14,10 +14,11 @@
 //    优先于界面一致，差异记录在案、回归时验收），Flutter 那边不跟着改——它
 //    随 Slint 迁移整体换掉，改它只会多一处与上游同步的冲突。
 //
-// 长按菜单、观看进度不在 #334 的范围（见 #334「不在本 EPIC」）。点击进详情
-// 是模块 3 的事，这里的 TouchArea 目前只用来出悬停 / 按下态。
+// 长按菜单、观看进度不在 #334 的范围（见 #334「不在本 EPIC」）。点击进
+// 详情页（#369）：卡片带着 BV 号，空串表示这张卡暂时没有去处（直播、番剧）。
 
 import { Theme } from "theme.slint";
+import { Nav } from "nav.slint";
 
 export struct VideoCard {
     title: string,
@@ -35,6 +36,9 @@ export struct VideoCard {
     // 封面地址（已套缩略图规则）。Rust 用它认领异步解码回来的图：刷新之后
     // 同一行可能已经换成别的视频，按地址比对才不会把旧图贴到新卡片上。
     cover-url: string,
+    // 点击要打开的普通视频；空串 = 不响应。哪些卡能进视频页由 Rust 判
+    // （`FeedVideoItem::video_bvid` / `RcmdItem::video_bvid`）。
+    bvid: string,
 }
 
 export global CardText {
@@ -222,5 +226,11 @@ export component CoverCard inherits Rectangle {
 
     touch := TouchArea {
         enabled: !skeleton;
+        mouse-cursor: item.bvid != "" ? pointer : default;
+        clicked => {
+            if item.bvid != "" {
+                Nav.open-video(item.bvid);
+            }
+        }
     }
 }

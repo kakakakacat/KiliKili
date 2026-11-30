@@ -18,6 +18,7 @@ use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::pager::{Outcome, Pager, Ticket};
+use crate::retry::LoadError;
 use crate::session::Session;
 use crate::{AppWindow, FeedPhase, FilterOption, FooterPhase, ResultItem, SearchResults};
 
@@ -435,10 +436,22 @@ fn launch(first: bool, retry: bool) {
         return;
     };
     rt.spawn(async move {
-        let result = fetch(&session, &job).await;
-        if result.is_err() && job.ticket.first {
-            session.invalidate();
-        }
+        // 失败或首屏为空时自动重试（#376）。首屏失败多半是会话问题（没取到
+        // buvid、跨天换了 WBI key），每次失败都让下一次重新取会话。
+        let (sess, j) = (&session, &job);
+        let result = crate::retry::auto_retry(
+            "搜索结果",
+            j.ticket.first,
+            |f: &Fetched| f.rows.is_empty(),
+            || async move {
+                let r = fetch(sess, j).await;
+                if r.is_err() && j.ticket.first {
+                    sess.invalidate();
+                }
+                r
+            },
+        )
+        .await;
         let _ = slint::invoke_from_event_loop(move || finish(job, result));
     });
 }
@@ -458,10 +471,10 @@ struct Row {
     bvid: String,
 }
 
-async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
+async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
     let anon = session.get().await;
     let Some(key) = &anon.mixin_key else {
-        return Err("WBI 签名密钥获取失败".to_owned());
+        return Err("WBI 签名密钥获取失败".into());
     };
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let ctx = search::result_context(
@@ -472,20 +485,17 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
     let now = chrono::Local::now();
     let clock = (now.timestamp(), i64::from(now.offset().local_minus_utc()));
     let p = &job.params;
-    let error = |e: bili_domain::error::DomainError| e.detail().to_owned();
     match p.search_type.as_str() {
         "all" => {
             let page =
                 search::fetch_search_parsed(&transport, &ctx, p, key, clock.0, search::parse_all)
-                    .await
-                    .map_err(error)?;
+                    .await?;
             Ok(all_rows(page, clock))
         }
         "video" => {
             let page =
                 search::fetch_search_parsed(&transport, &ctx, p, key, clock.0, search::parse_video)
-                    .await
-                    .map_err(error)?;
+                    .await?;
             Ok(Fetched {
                 count: page.num_results,
                 rows: page.items.iter().map(|v| video_row(v, clock)).collect(),
@@ -494,8 +504,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
         "media_bangumi" | "media_ft" => {
             let page =
                 search::fetch_search_parsed(&transport, &ctx, p, key, clock.0, search::parse_pgc)
-                    .await
-                    .map_err(error)?;
+                    .await?;
             Ok(Fetched {
                 count: page.num_results,
                 rows: page.items.iter().map(pgc_row).collect(),
@@ -504,8 +513,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
         "live_room" => {
             let page =
                 search::fetch_search_parsed(&transport, &ctx, p, key, clock.0, search::parse_live)
-                    .await
-                    .map_err(error)?;
+                    .await?;
             Ok(Fetched {
                 count: page.num_results,
                 rows: page.items.iter().map(live_row).collect(),
@@ -514,8 +522,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
         "bili_user" => {
             let page =
                 search::fetch_search_parsed(&transport, &ctx, p, key, clock.0, search::parse_user)
-                    .await
-                    .map_err(error)?;
+                    .await?;
             Ok(Fetched {
                 count: page.num_results,
                 rows: page.items.iter().map(user_row).collect(),
@@ -530,14 +537,13 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
                 clock.0,
                 search::parse_article,
             )
-            .await
-            .map_err(error)?;
+            .await?;
             Ok(Fetched {
                 count: page.num_results,
                 rows: page.items.iter().map(article_row).collect(),
             })
         }
-        _ => Err("不支持的搜索类型".to_owned()),
+        _ => Err(LoadError::fatal("不支持的搜索类型")),
     }
 }
 
@@ -697,7 +703,7 @@ fn article_row(v: &SearchArticleItem) -> Row {
     }
 }
 
-fn finish(job: Job, result: Result<Fetched, String>) {
+fn finish(job: Job, result: Result<Fetched, LoadError>) {
     with_state(|s| {
         if s.generation != job.generation {
             return;
@@ -752,11 +758,11 @@ fn finish(job: Job, result: Result<Fetched, String>) {
             }
             Outcome::FirstFailed => {
                 tab.phase = FeedPhase::Error;
-                tab.error = result.err().unwrap_or_default();
+                tab.error = result.err().map(|e| e.message).unwrap_or_default();
             }
             Outcome::MoreFailed => {
                 tab.footer = FooterPhase::Error;
-                tab.footer_error = result.err().unwrap_or_default();
+                tab.footer_error = result.err().map(|e| e.message).unwrap_or_default();
             }
         }
         if s.current == job.tab {

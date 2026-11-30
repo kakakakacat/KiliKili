@@ -48,6 +48,10 @@ serde_json = "1"
 libloading = "0.8"
 glow = "0.18"
 
+[dev-dependencies]
+# 测试 `retry.rs` 时用暂停的时钟，不真的等。
+tokio = { version = "1", features = ["rt", "time", "test-util"] }
+
 [build-dependencies]
 slint-build = "~1.19"
 

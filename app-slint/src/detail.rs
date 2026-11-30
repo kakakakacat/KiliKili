@@ -29,6 +29,7 @@ use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::feeds::{CardData, hot_card, set_cover, to_card};
+use crate::retry::LoadError;
 use crate::session::Session;
 use crate::{AppWindow, DetailFeed, FeedPhase, PartRow, VideoCard};
 
@@ -77,7 +78,7 @@ struct Part {
 struct Entry {
     bvid: String,
     detail: Loaded,
-    related: Result<Vec<CardData>, String>,
+    related: Result<Vec<CardData>, LoadError>,
 }
 
 struct State {
@@ -187,11 +188,22 @@ fn fetch_into_page(bvid: &str, clear: bool) {
     let (generation, rt, session) = job;
     let bvid = bvid.to_owned();
     rt.spawn(async move {
-        let result = fetch(&session, &bvid).await;
-        if result.is_err() {
-            // 多半是跨天换了 WBI key 或会话没取到，下一次重新取。
-            session.invalidate();
-        }
+        // 失败时自动重试（#376）。失败多半是跨天换了 WBI key 或会话没
+        // 取到，每次失败都让下一次重新取会话。详情不是列表，不判空。
+        let (sess, id) = (&session, bvid.as_str());
+        let result = crate::retry::auto_retry(
+            "视频详情",
+            true,
+            |_: &Entry| false,
+            || async move {
+                let r = fetch(sess, id).await;
+                if r.is_err() {
+                    sess.invalidate();
+                }
+                r
+            },
+        )
+        .await;
         let _ = slint::invoke_from_event_loop(move || finish(generation, bvid, result));
     });
 }
@@ -201,28 +213,30 @@ fn clock() -> (i64, i64) {
     (now.timestamp(), i64::from(now.offset().local_minus_utc()))
 }
 
-async fn fetch(session: &Session, bvid: &str) -> Result<Entry, String> {
+async fn fetch(session: &Session, bvid: &str) -> Result<Entry, LoadError> {
     let anon = session.get().await;
     let mixin_key = anon
         .mixin_key
         .clone()
-        .ok_or_else(|| "WBI 签名密钥获取失败".to_owned())?;
+        .ok_or(LoadError::from("WBI 签名密钥获取失败"))?;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let ctx = Session::context(&anon);
     let clock = clock();
-    let filter =
-        FeedFilter::compile(&FeedFilterSettings::default()).map_err(|e| e.detail().to_owned())?;
+    let filter = FeedFilter::compile(&FeedFilterSettings::default())?;
     let (detail, related) = tokio::join!(
         bili_api::client::fetch_video_detail(&transport, &ctx, bvid, &mixin_key, clock.0),
-        video_feed::fetch_related(&transport, &ctx, &filter, bvid),
+        // 相关推荐是列表，单独按列表的规则重试（#376）。
+        crate::retry::auto_retry("相关推荐", true, Vec::is_empty, || {
+            video_feed::fetch_related(&transport, &ctx, &filter, bvid)
+        }),
     );
-    let detail = detail.map_err(|e| e.detail().to_owned())?;
+    let detail = detail?;
     Ok(Entry {
         bvid: bvid.to_owned(),
         detail: loaded(&detail, clock.1),
         related: related
             .map(|items| items.iter().map(|i| hot_card(i, clock)).collect())
-            .map_err(|e| e.detail().to_owned()),
+            .map_err(LoadError::from),
     })
 }
 
@@ -324,7 +338,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
     }
 }
 
-fn finish(generation: u64, bvid: String, result: Result<Entry, String>) {
+fn finish(generation: u64, bvid: String, result: Result<Entry, LoadError>) {
     let ok = with_state(|s| {
         if generation != s.generation || bvid != s.current {
             return None;

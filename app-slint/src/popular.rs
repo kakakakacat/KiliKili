@@ -24,6 +24,7 @@ use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::feeds::{CardData, hot_card, set_cover, to_card};
+use crate::retry::LoadError;
 use crate::session::Session;
 use crate::{AppWindow, FeedPhase, PopularFeed, VideoCard};
 
@@ -196,11 +197,22 @@ fn load_series(switch_to: Option<i64>) {
     };
     let (generation, number, rt, session) = job;
     rt.spawn(async move {
-        let result = fetch_series(&session, number).await;
-        if result.is_err() {
-            // 多半是跨天换了 WBI key 或会话没取到，下一次重新取。
-            session.invalidate();
-        }
+        // 失败时自动重试（#376）。失败多半是跨天换了 WBI key 或会话没
+        // 取到，每次失败都让下一次重新取会话。
+        let sess = &session;
+        let result = crate::retry::auto_retry(
+            "每周必看",
+            true,
+            |f: &SeriesFetched| f.cards.is_empty(),
+            || async move {
+                let r = fetch_series(sess, number).await;
+                if r.is_err() {
+                    sess.invalidate();
+                }
+                r
+            },
+        )
+        .await;
         let _ = slint::invoke_from_event_loop(move || finish_series(generation, result));
     });
 }
@@ -210,12 +222,12 @@ fn clock() -> (i64, i64) {
     (now.timestamp(), i64::from(now.offset().local_minus_utc()))
 }
 
-async fn fetch_series(session: &Session, number: Option<i64>) -> Result<SeriesFetched, String> {
+async fn fetch_series(session: &Session, number: Option<i64>) -> Result<SeriesFetched, LoadError> {
     let anon = session.get().await;
     let mixin_key = anon
         .mixin_key
         .clone()
-        .ok_or_else(|| "WBI 签名密钥获取失败".to_owned())?;
+        .ok_or(LoadError::from("WBI 签名密钥获取失败"))?;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let clock = clock();
     let (list, number) = match number {
@@ -223,18 +235,16 @@ async fn fetch_series(session: &Session, number: Option<i64>) -> Result<SeriesFe
         None => {
             let ctx = with_web_page_headers(Session::context(&anon), &series_referer(None));
             let list = video_feed::fetch_popular_series_list(&transport, &ctx, &mixin_key, clock.0)
-                .await
-                .map_err(|e| e.detail().to_owned())?;
+                .await?;
             let Some(n) = latest_series_number(&list) else {
-                return Err("没有数据".to_owned());
+                return Err("没有数据".into());
             };
             (Some(list), n)
         }
     };
     let ctx = with_web_page_headers(Session::context(&anon), &series_referer(Some(number)));
-    let one = video_feed::fetch_popular_series_one(&transport, &ctx, number, &mixin_key, clock.0)
-        .await
-        .map_err(|e| e.detail().to_owned())?;
+    let one =
+        video_feed::fetch_popular_series_one(&transport, &ctx, number, &mixin_key, clock.0).await?;
     let config = one
         .config
         .unwrap_or(bili_domain::video_feed::PopularSeriesConfig {
@@ -257,7 +267,7 @@ async fn fetch_series(session: &Session, number: Option<i64>) -> Result<SeriesFe
     })
 }
 
-fn finish_series(generation: u64, result: Result<SeriesFetched, String>) {
+fn finish_series(generation: u64, result: Result<SeriesFetched, LoadError>) {
     STATE.with_borrow_mut(|s| {
         let Some(s) = s.as_mut() else { return };
         if generation != s.series_gen {
@@ -319,27 +329,31 @@ fn load_precious() {
     };
     let (generation, rt, session) = job;
     rt.spawn(async move {
-        let result = fetch_precious(&session).await;
-        if result.is_err() {
-            session.invalidate();
-        }
+        let sess = &session;
+        let result = crate::retry::auto_retry("入站必刷", true, Vec::is_empty, || async move {
+            let r = fetch_precious(sess).await;
+            if r.is_err() {
+                sess.invalidate();
+            }
+            r
+        })
+        .await;
         let _ = slint::invoke_from_event_loop(move || finish_precious(generation, result));
     });
 }
 
-async fn fetch_precious(session: &Session) -> Result<Vec<CardData>, String> {
+async fn fetch_precious(session: &Session) -> Result<Vec<CardData>, LoadError> {
     let anon = session.get().await;
     let mixin_key = anon
         .mixin_key
         .clone()
-        .ok_or_else(|| "WBI 签名密钥获取失败".to_owned())?;
+        .ok_or(LoadError::from("WBI 签名密钥获取失败"))?;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let clock = clock();
     let ctx = with_web_page_headers(Session::context(&anon), PRECIOUS_REFERER);
     let res =
         video_feed::fetch_popular_precious(&transport, &ctx, PRECIOUS_PAGE, &mixin_key, clock.0)
-            .await
-            .map_err(|e| e.detail().to_owned())?;
+            .await?;
     Ok(res
         .list
         .unwrap_or_default()
@@ -348,7 +362,7 @@ async fn fetch_precious(session: &Session) -> Result<Vec<CardData>, String> {
         .collect())
 }
 
-fn finish_precious(generation: u64, result: Result<Vec<CardData>, String>) {
+fn finish_precious(generation: u64, result: Result<Vec<CardData>, LoadError>) {
     STATE.with_borrow_mut(|s| {
         let Some(s) = s.as_mut() else { return };
         if generation != s.precious_gen {

@@ -32,6 +32,7 @@ use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
 use crate::pager::{Outcome, Pager, Ticket};
+use crate::retry::LoadError;
 use crate::session::Session;
 use crate::{
     AppWindow, FeedPhase, FooterPhase, HotFeed, LiveFeed, RankFeed, RankZoneView, RcmdFeed,
@@ -648,21 +649,30 @@ fn start(job: Job) {
     }
 
     rt.spawn(async move {
-        let result = fetch(&session, &job).await;
-        if result.is_err() && job.ticket.first {
-            // 首屏失败多半是会话问题（没取到 buvid、跨天换了 WBI key），
-            // 重试时重新取一遍。
-            session.invalidate();
-        }
+        // 失败或首屏为空时自动重试（#376）。首屏失败多半是会话问题（没取到
+        // buvid、跨天换了 WBI key），每次失败都让下一次重新取会话。
+        let (sess, j) = (&session, &job);
+        let result = crate::retry::auto_retry(
+            "首页列表",
+            j.ticket.first,
+            |f: &Fetched| f.cards.is_empty(),
+            || async move {
+                let r = fetch(sess, j).await;
+                if r.is_err() && j.ticket.first {
+                    sess.invalidate();
+                }
+                r
+            },
+        )
+        .await;
         let _ = slint::invoke_from_event_loop(move || finish(job, result));
     });
 }
 
-async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
+async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
     // 过滤设置用默认值（全部关闭）：设置的存储还没迁到 Rust（模块 0 的后续
     // 一刀），Flutter 那边的默认值也是全关。
-    let filter =
-        FeedFilter::compile(&FeedFilterSettings::default()).map_err(|e| e.detail().to_owned())?;
+    let filter = FeedFilter::compile(&FeedFilterSettings::default())?;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let anon = session.get().await;
     let ctx = Session::context(&anon);
@@ -673,8 +683,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
         Kind::Hot => {
             let items =
                 video_feed::fetch_hot(&transport, &ctx, &filter, job.ticket.page, HOT_PAGE_SIZE)
-                    .await
-                    .map_err(|e| e.detail().to_owned())?;
+                    .await?;
             Ok(Fetched {
                 consumed: i64::from(!items.is_empty()),
                 cards: items.iter().map(|i| hot_card(i, clock)).collect(),
@@ -684,7 +693,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
         Kind::Rcmd => {
             let mixin_key = anon.mixin_key.clone().unwrap_or_default();
             if RCMD_SOURCE != RcmdSource::App && mixin_key.is_empty() {
-                return Err("WBI 签名密钥获取失败".to_owned());
+                return Err("WBI 签名密钥获取失败".into());
             }
             let app_ctx = bili_api::http::RequestContext {
                 base_url: video_rcmd::APP_BASE_URL.to_owned(),
@@ -713,9 +722,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
             } else {
                 &ctx
             };
-            let batch = video_rcmd::fetch(&transport, rctx, &filter, &req)
-                .await
-                .map_err(|e| e.detail().to_owned())?;
+            let batch = video_rcmd::fetch(&transport, rctx, &filter, &req).await?;
             Ok(Fetched {
                 cards: batch.items.iter().map(|i| rcmd_card(i, clock)).collect(),
                 consumed: batch.consumed,
@@ -728,13 +735,12 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
             // 两种排行榜都要 WBI 签名；拿不到 key 就别发（同 Flutter 的
             // `RustVideoFeed.rank` / `RustPgc.rank`）。
             if mixin_key.is_empty() {
-                return Err("WBI 签名密钥获取失败".to_owned());
+                return Err("WBI 签名密钥获取失败".into());
             }
             let cards = match zone.source {
                 RankSource::Video { rid } => {
                     video_feed::fetch_rank(&transport, &ctx, &filter, rid, mixin_key, clock.0)
-                        .await
-                        .map_err(|e| e.detail().to_owned())?
+                        .await?
                         .iter()
                         .map(|i| hot_card(i, clock))
                         .collect()
@@ -748,8 +754,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, String> {
                     mixin_key,
                     clock.0,
                 )
-                .await
-                .map_err(|e| e.detail().to_owned())?
+                .await?
                 .iter()
                 .map(pgc_rank_card)
                 .collect(),
@@ -773,7 +778,7 @@ async fn fetch_live(
     buvid: &str,
     job: &Job,
     now: i64,
-) -> Result<Fetched, String> {
+) -> Result<Fetched, LoadError> {
     let q = job.live.clone().unwrap_or_default();
     let id = bili_api::defaults::anonymous_live_identity(buvid, now);
     let mut lctx = bili_api::defaults::anonymous_live_context();
@@ -791,9 +796,7 @@ async fn fetch_live(
     };
     let (cards, hint, entrances, tags) = match q.area {
         None => {
-            let page = live::fetch_index(transport, &lctx, &id, job.ticket.page, false)
-                .await
-                .map_err(|e| e.detail().to_owned())?;
+            let page = live::fetch_index(transport, &lctx, &id, job.ticket.page, false).await?;
             // 首屏顺带带回顶部入口（Flutter `customHandleResponse` 的
             // `isRefresh` 分支）；服务端没给时 Rust 已回落到内置表。
             let entrances = job.ticket.first.then(|| entrances_of(&page.area_entrance));
@@ -812,8 +815,7 @@ async fn fetch_live(
                 parent_area_id,
                 q.sort_type.as_deref(),
             )
-            .await
-            .map_err(|e| e.detail().to_owned())?;
+            .await?;
             let tags = job.ticket.first.then(|| {
                 page.tags
                     .iter()
@@ -854,7 +856,7 @@ async fn fetch_live(
     })
 }
 
-fn finish(job: Job, mut result: Result<Fetched, String>) {
+fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
     STATE.with_borrow_mut(|s| {
         let Some(s) = s.as_mut() else { return };
         let Some(app) = s.window.upgrade() else {

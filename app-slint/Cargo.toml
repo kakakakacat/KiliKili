@@ -19,6 +19,8 @@ license = "GPL-3.0-or-later"
 [dependencies]
 bili-api = { path = "../rust/crates/bili-api" }
 bili-core = { path = "../rust/crates/bili-core" }
+# 弹幕分桶、进度游标与轨道排布（#380）。
+bili-danmaku = { path = "../rust/crates/bili-danmaku" }
 bili-domain = { path = "../rust/crates/bili-domain" }
 # 取流的风控 token 熵源（`bili_protocol::risk::SystemEntropy`，#370）。
 bili-protocol = { path = "../rust/crates/bili-protocol" }

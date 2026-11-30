@@ -201,6 +201,10 @@ PiliPlus-Rust/
   不用改」——这才是上表所说「解码、索引、过滤、调度」里真正独立于协议的
   部分。跨 FFI 的形状（Rust 持有分桶结果，Dart 每 100ms 取一桶）与正则不
   等价时的处理见 [ADR-010](adr/ADR-010-danmaku-engine-ffi-and-regex.md)。
+  #380（2026-11-30）补上**调度**：`bili_danmaku::layout` 按 canvas_danmaku
+  的规则做轨道排布（进哪一轨、速度、何时移除），供 Slint 宿主使用；Flutter
+  宿主仍用 canvas_danmaku 渲染。时钟用视频进度而非墙钟，文字宽度在排版前
+  按字符估算（Slint 无法在建元素前量字），两处差异写在模块文档里。
 
 - **`app-slint/`（2026-11-28，#335）已建立**，在仓库根、**不进 `rust/`
   workspace**：那边的 CI 要交叉编译 Android / iOS，带上 Slint 的窗口与渲染

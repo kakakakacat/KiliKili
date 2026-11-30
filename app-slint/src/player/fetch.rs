@@ -14,6 +14,8 @@ use crate::session::Session;
 
 pub struct Fetched {
     pub title: String,
+    /// 实际播的分 P（`cid <= 0` 时由详情补上）；弹幕按它取（#380）。
+    pub cid: i64,
     pub play: PlayUrl,
 }
 
@@ -67,5 +69,5 @@ pub async fn fetch(session: &Session, bvid: &str, cid: i64) -> Result<Fetched, S
     )
     .await
     .map_err(step("取流", bili_api::request::path::PLAY_URL_UGC))?;
-    Ok(Fetched { title, play })
+    Ok(Fetched { title, cid, play })
 }

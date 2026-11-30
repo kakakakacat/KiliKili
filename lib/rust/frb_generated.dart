@@ -113,7 +113,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1132259901;
+  int get rustContentHash => -1413504254;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -2010,6 +2010,43 @@ abstract class RustLibApi extends BaseApi {
     required bool add,
   });
 
+  List<String> crateApiSponsorBlockSponsorAllowedActions({
+    required String category,
+  });
+
+  Future<SponsorStatusResult> crateApiSponsorBlockSponsorChangeCategory({
+    required SponsorBlockContext context,
+    required String uuid,
+    required String userId,
+    required String category,
+  });
+
+  Future<SkipSegmentsResult> crateApiSponsorBlockSponsorPostSegments({
+    required SponsorBlockContext context,
+    required SponsorSubmission submission,
+  });
+
+  Future<SponsorStatusResult> crateApiSponsorBlockSponsorReportViewed({
+    required SponsorBlockContext context,
+    required String uuid,
+  });
+
+  SponsorNewSegment crateApiSponsorBlockSponsorSegmentSetAction({
+    required SponsorNewSegment segment,
+    required String action,
+  });
+
+  SponsorNewSegment crateApiSponsorBlockSponsorSegmentSetBound({
+    required SponsorNewSegment segment,
+    required bool isStart,
+    required double value,
+  });
+
+  SponsorNewSegment crateApiSponsorBlockSponsorSegmentSetCategory({
+    required SponsorNewSegment segment,
+    required String category,
+  });
+
   SponsorFirstSegment crateApiSponsorBlockSponsorSkipFirstSegment({
     required List<PlannedSkipSegment> segments,
     required List<bool> handled,
@@ -2027,6 +2064,13 @@ abstract class RustLibApi extends BaseApi {
     required List<SkipSegment> segments,
     required SponsorSkipRules rules,
     PlatformInt64? fallbackDurationMs,
+  });
+
+  Future<SponsorStatusResult> crateApiSponsorBlockSponsorVote({
+    required SponsorBlockContext context,
+    required String uuid,
+    required String userId,
+    required bool up,
   });
 
   double crateApiPlaybackSpeedStepPlaybackSpeedRule({
@@ -14423,6 +14467,251 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  List<String> crateApiSponsorBlockSponsorAllowedActions({
+    required String category,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(category, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 334,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSponsorBlockSponsorAllowedActionsConstMeta,
+        argValues: [category],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSponsorBlockSponsorAllowedActionsConstMeta =>
+      const TaskConstMeta(
+        debugName: "sponsor_allowed_actions",
+        argNames: ["category"],
+      );
+
+  @override
+  Future<SponsorStatusResult> crateApiSponsorBlockSponsorChangeCategory({
+    required SponsorBlockContext context,
+    required String uuid,
+    required String userId,
+    required String category,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sponsor_block_context(context, serializer);
+          sse_encode_String(uuid, serializer);
+          sse_encode_String(userId, serializer);
+          sse_encode_String(category, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 335,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sponsor_status_result,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSponsorBlockSponsorChangeCategoryConstMeta,
+        argValues: [context, uuid, userId, category],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSponsorBlockSponsorChangeCategoryConstMeta =>
+      const TaskConstMeta(
+        debugName: "sponsor_change_category",
+        argNames: ["context", "uuid", "userId", "category"],
+      );
+
+  @override
+  Future<SkipSegmentsResult> crateApiSponsorBlockSponsorPostSegments({
+    required SponsorBlockContext context,
+    required SponsorSubmission submission,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sponsor_block_context(context, serializer);
+          sse_encode_box_autoadd_sponsor_submission(submission, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 336,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_skip_segments_result,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSponsorBlockSponsorPostSegmentsConstMeta,
+        argValues: [context, submission],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSponsorBlockSponsorPostSegmentsConstMeta =>
+      const TaskConstMeta(
+        debugName: "sponsor_post_segments",
+        argNames: ["context", "submission"],
+      );
+
+  @override
+  Future<SponsorStatusResult> crateApiSponsorBlockSponsorReportViewed({
+    required SponsorBlockContext context,
+    required String uuid,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sponsor_block_context(context, serializer);
+          sse_encode_String(uuid, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 337,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sponsor_status_result,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSponsorBlockSponsorReportViewedConstMeta,
+        argValues: [context, uuid],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSponsorBlockSponsorReportViewedConstMeta =>
+      const TaskConstMeta(
+        debugName: "sponsor_report_viewed",
+        argNames: ["context", "uuid"],
+      );
+
+  @override
+  SponsorNewSegment crateApiSponsorBlockSponsorSegmentSetAction({
+    required SponsorNewSegment segment,
+    required String action,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sponsor_new_segment(segment, serializer);
+          sse_encode_String(action, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 338,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sponsor_new_segment,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSponsorBlockSponsorSegmentSetActionConstMeta,
+        argValues: [segment, action],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSponsorBlockSponsorSegmentSetActionConstMeta =>
+      const TaskConstMeta(
+        debugName: "sponsor_segment_set_action",
+        argNames: ["segment", "action"],
+      );
+
+  @override
+  SponsorNewSegment crateApiSponsorBlockSponsorSegmentSetBound({
+    required SponsorNewSegment segment,
+    required bool isStart,
+    required double value,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sponsor_new_segment(segment, serializer);
+          sse_encode_bool(isStart, serializer);
+          sse_encode_f_64(value, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 339,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sponsor_new_segment,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSponsorBlockSponsorSegmentSetBoundConstMeta,
+        argValues: [segment, isStart, value],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSponsorBlockSponsorSegmentSetBoundConstMeta =>
+      const TaskConstMeta(
+        debugName: "sponsor_segment_set_bound",
+        argNames: ["segment", "isStart", "value"],
+      );
+
+  @override
+  SponsorNewSegment crateApiSponsorBlockSponsorSegmentSetCategory({
+    required SponsorNewSegment segment,
+    required String category,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sponsor_new_segment(segment, serializer);
+          sse_encode_String(category, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 340,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sponsor_new_segment,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSponsorBlockSponsorSegmentSetCategoryConstMeta,
+        argValues: [segment, category],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSponsorBlockSponsorSegmentSetCategoryConstMeta =>
+      const TaskConstMeta(
+        debugName: "sponsor_segment_set_category",
+        argNames: ["segment", "category"],
+      );
+
+  @override
   SponsorFirstSegment crateApiSponsorBlockSponsorSkipFirstSegment({
     required List<PlannedSkipSegment> segments,
     required List<bool> handled,
@@ -14438,7 +14727,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 334,
+            funcId: 341,
           )!;
         },
         codec: SseCodec(
@@ -14476,7 +14765,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 335,
+            funcId: 342,
           )!;
         },
         codec: SseCodec(
@@ -14512,7 +14801,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 336,
+            funcId: 343,
           )!;
         },
         codec: SseCodec(
@@ -14533,6 +14822,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<SponsorStatusResult> crateApiSponsorBlockSponsorVote({
+    required SponsorBlockContext context,
+    required String uuid,
+    required String userId,
+    required bool up,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sponsor_block_context(context, serializer);
+          sse_encode_String(uuid, serializer);
+          sse_encode_String(userId, serializer);
+          sse_encode_bool(up, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 344,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sponsor_status_result,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSponsorBlockSponsorVoteConstMeta,
+        argValues: [context, uuid, userId, up],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSponsorBlockSponsorVoteConstMeta =>
+      const TaskConstMeta(
+        debugName: "sponsor_vote",
+        argNames: ["context", "uuid", "userId", "up"],
+      );
+
+  @override
   double crateApiPlaybackSpeedStepPlaybackSpeedRule({
     required double current,
     required bool increase,
@@ -14546,7 +14874,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 337,
+            funcId: 345,
           )!;
         },
         codec: SseCodec(
@@ -14576,7 +14904,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 338,
+            funcId: 346,
           )!;
         },
         codec: SseCodec(
@@ -14612,7 +14940,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 339,
+            funcId: 347,
             port: port_,
           );
         },
@@ -14647,7 +14975,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 340,
+            funcId: 348,
             port: port_,
           );
         },
@@ -14681,7 +15009,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 341,
+            funcId: 349,
             port: port_,
           );
         },
@@ -14717,7 +15045,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 342,
+            funcId: 350,
             port: port_,
           );
         },
@@ -14751,7 +15079,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 343,
+            funcId: 351,
           )!;
         },
         codec: SseCodec(
@@ -14787,7 +15115,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 344,
+            funcId: 352,
             port: port_,
           );
         },
@@ -14831,7 +15159,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 345,
+            funcId: 353,
             port: port_,
           );
         },
@@ -14882,7 +15210,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 346,
+            funcId: 354,
             port: port_,
           );
         },
@@ -14922,7 +15250,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 347,
+            funcId: 355,
             port: port_,
           );
         },
@@ -14956,7 +15284,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 348,
+            funcId: 356,
             port: port_,
           );
         },
@@ -14993,7 +15321,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 349,
+            funcId: 357,
             port: port_,
           );
         },
@@ -15027,7 +15355,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 350,
+            funcId: 358,
             port: port_,
           );
         },
@@ -15063,7 +15391,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 351,
+            funcId: 359,
             port: port_,
           );
         },
@@ -15104,7 +15432,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 352,
+            funcId: 360,
             port: port_,
           );
         },
@@ -15141,7 +15469,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 353,
+            funcId: 361,
             port: port_,
           );
         },
@@ -15177,7 +15505,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 354,
+            funcId: 362,
             port: port_,
           );
         },
@@ -15209,7 +15537,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 355,
+            funcId: 363,
             port: port_,
           );
         },
@@ -15248,7 +15576,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 356,
+            funcId: 364,
           )!;
         },
         codec: SseCodec(
@@ -15278,7 +15606,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 357,
+            funcId: 365,
           )!;
         },
         codec: SseCodec(
@@ -15309,7 +15637,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 358,
+            funcId: 366,
             port: port_,
           );
         },
@@ -15348,7 +15676,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 359,
+            funcId: 367,
           )!;
         },
         codec: SseCodec(
@@ -15384,7 +15712,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 360,
+            funcId: 368,
           )!;
         },
         codec: SseCodec(
@@ -15418,7 +15746,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 361,
+            funcId: 369,
             port: port_,
           );
         },
@@ -15452,7 +15780,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 362,
+            funcId: 370,
             port: port_,
           );
         },
@@ -15486,7 +15814,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 363,
+            funcId: 371,
             port: port_,
           );
         },
@@ -15520,7 +15848,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 364,
+            funcId: 372,
             port: port_,
           );
         },
@@ -17476,9 +17804,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SponsorNewSegment dco_decode_box_autoadd_sponsor_new_segment(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_sponsor_new_segment(raw);
+  }
+
+  @protected
   SponsorSkipRules dco_decode_box_autoadd_sponsor_skip_rules(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_sponsor_skip_rules(raw);
+  }
+
+  @protected
+  SponsorSubmission dco_decode_box_autoadd_sponsor_submission(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_sponsor_submission(raw);
   }
 
   @protected
@@ -21027,6 +21367,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<SpaceWebVideo> dco_decode_list_space_web_video(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_space_web_video).toList();
+  }
+
+  @protected
+  List<SponsorNewSegment> dco_decode_list_sponsor_new_segment(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_sponsor_new_segment).toList();
   }
 
   @protected
@@ -28344,6 +28690,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SponsorNewSegment dco_decode_sponsor_new_segment(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return SponsorNewSegment(
+      startSec: dco_decode_f_64(arr[0]),
+      endSec: dco_decode_f_64(arr[1]),
+      category: dco_decode_String(arr[2]),
+      actionType: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
   SponsorPositionStep dco_decode_sponsor_position_step(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -28405,6 +28765,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       errorKind: dco_decode_opt_String(arr[1]),
       errorDetail: dco_decode_opt_String(arr[2]),
       errorCode: dco_decode_opt_box_autoadd_i_64(arr[3]),
+    );
+  }
+
+  @protected
+  SponsorSubmission dco_decode_sponsor_submission(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return SponsorSubmission(
+      bvid: dco_decode_String(arr[0]),
+      cid: dco_decode_i_64(arr[1]),
+      userId: dco_decode_String(arr[2]),
+      userAgent: dco_decode_String(arr[3]),
+      videoDurationSec: dco_decode_f_64(arr[4]),
+      segments: dco_decode_list_sponsor_new_segment(arr[5]),
     );
   }
 
@@ -31577,11 +31953,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SponsorNewSegment sse_decode_box_autoadd_sponsor_new_segment(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_sponsor_new_segment(deserializer));
+  }
+
+  @protected
   SponsorSkipRules sse_decode_box_autoadd_sponsor_skip_rules(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_sponsor_skip_rules(deserializer));
+  }
+
+  @protected
+  SponsorSubmission sse_decode_box_autoadd_sponsor_submission(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_sponsor_submission(deserializer));
   }
 
   @protected
@@ -36548,6 +36940,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <SpaceWebVideo>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_space_web_video(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<SponsorNewSegment> sse_decode_list_sponsor_new_segment(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SponsorNewSegment>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_sponsor_new_segment(deserializer));
     }
     return ans_;
   }
@@ -46420,6 +46826,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SponsorNewSegment sse_decode_sponsor_new_segment(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_startSec = sse_decode_f_64(deserializer);
+    var var_endSec = sse_decode_f_64(deserializer);
+    var var_category = sse_decode_String(deserializer);
+    var var_actionType = sse_decode_String(deserializer);
+    return SponsorNewSegment(
+      startSec: var_startSec,
+      endSec: var_endSec,
+      category: var_category,
+      actionType: var_actionType,
+    );
+  }
+
+  @protected
   SponsorPositionStep sse_decode_sponsor_position_step(
     SseDeserializer deserializer,
   ) {
@@ -46481,6 +46904,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       errorKind: var_errorKind,
       errorDetail: var_errorDetail,
       errorCode: var_errorCode,
+    );
+  }
+
+  @protected
+  SponsorSubmission sse_decode_sponsor_submission(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_bvid = sse_decode_String(deserializer);
+    var var_cid = sse_decode_i_64(deserializer);
+    var var_userId = sse_decode_String(deserializer);
+    var var_userAgent = sse_decode_String(deserializer);
+    var var_videoDurationSec = sse_decode_f_64(deserializer);
+    var var_segments = sse_decode_list_sponsor_new_segment(deserializer);
+    return SponsorSubmission(
+      bvid: var_bvid,
+      cid: var_cid,
+      userId: var_userId,
+      userAgent: var_userAgent,
+      videoDurationSec: var_videoDurationSec,
+      segments: var_segments,
     );
   }
 
@@ -49938,12 +50382,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_sponsor_new_segment(
+    SponsorNewSegment self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_sponsor_new_segment(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_sponsor_skip_rules(
     SponsorSkipRules self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_sponsor_skip_rules(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_sponsor_submission(
+    SponsorSubmission self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_sponsor_submission(self, serializer);
   }
 
   @protected
@@ -53985,6 +54447,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_space_web_video(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_sponsor_new_segment(
+    List<SponsorNewSegment> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_sponsor_new_segment(item, serializer);
     }
   }
 
@@ -62077,6 +62551,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_sponsor_new_segment(
+    SponsorNewSegment self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self.startSec, serializer);
+    sse_encode_f_64(self.endSec, serializer);
+    sse_encode_String(self.category, serializer);
+    sse_encode_String(self.actionType, serializer);
+  }
+
+  @protected
   void sse_encode_sponsor_position_step(
     SponsorPositionStep self,
     SseSerializer serializer,
@@ -62129,6 +62615,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.errorKind, serializer);
     sse_encode_opt_String(self.errorDetail, serializer);
     sse_encode_opt_box_autoadd_i_64(self.errorCode, serializer);
+  }
+
+  @protected
+  void sse_encode_sponsor_submission(
+    SponsorSubmission self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.bvid, serializer);
+    sse_encode_i_64(self.cid, serializer);
+    sse_encode_String(self.userId, serializer);
+    sse_encode_String(self.userAgent, serializer);
+    sse_encode_f_64(self.videoDurationSec, serializer);
+    sse_encode_list_sponsor_new_segment(self.segments, serializer);
   }
 
   @protected

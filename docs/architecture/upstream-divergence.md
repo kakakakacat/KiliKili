@@ -504,6 +504,11 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 | 新增文件 | **1219** |
 | 删除文件 | **378** |
 
+2026-11-30（#388 分支，基于 main `8b94265a6`）只记增量、没有整表重算：修改 **+1**
+（`lib/http/sponsor_block_api.dart` 此前与上游相同）、仅重命名 **−2**、实质 **+3**
+（`post_segment_model.dart`、`segment_type.dart` 此前只被重命名提交触及）、新增 **+5**
+（`bili-domain/src/sponsor_block/submit.rs` 与四个图标）、删除 0，见 §6 后的 #388 一节。
+
 2026-11-30（#387 分支，基于 main `990ebca89`）按 §6 重算：**855 / 318 / 537 / 1219 / 378**。
 同一方法在 `990ebca89` 上读出 855 / 319 / 536 / 1210 / 378——上一版记的 320 / 535 / 1190 / 394
 已被其间合并的分支带过时（本次只回填，没有逐条追溯）。本分支的增量：
@@ -1086,3 +1091,18 @@ Slint 的七标签表放进 `bili_domain::search_filter::SEARCH_TABS`，Flutter 
 
 **同步上游时**：上游若改跳过规则（何时跳、手动提示何时重置、最短时长、起播 100ms 阈值），
 改 `skip.rs`（及单测），不要把 Dart 判定带回来；界面（提示文案、按钮、对话框）照常同步到 Dart。
+
+### 空降助手写接口迁到 Rust（#388，2026-11-30）
+
+投票 / 改分类（`voteOnSponsorTime`）、跳过上报（`viewedVideoSponsorTime`）、提交片段
+（`POST skipSegments`）三条写接口从 `lib/http/sponsor_block.dart` 删掉，改走
+`bili_api::sponsor_block`（`vote_on_segment` / `report_viewed` / `post_segments`），Dart 经
+`RustSponsorBlock.vote` / `changeCategory` / `reportViewed` / `postSegments` 调用；
+`lib/http/sponsor_block_api.dart` 删了对应的三个路径常量。`postPortVideo` 不在范围内，留着。
+提交面板的编辑约束——分类允许哪些动作（原 `SegmentType.toActionType`，已删）、改分类 / 改动作 /
+改起止时的连带修正（原 `PostPanel.updateSegment` 与两个 `onSelected`）——搬到
+`bili_domain::sponsor_block::submit`，`PostSegmentModel` 只留可变表单状态与 `toRust` / `assign`
+两个形状转换（动态截图对话框也用它，所以没删）。
+
+**同步上游时**：上游若改这三条写接口的请求面或提交面板的约束，改 `bili_api::sponsor_block`
+与 `submit.rs`（及单测），不要把 Dart 实现带回来；面板的布局与文案照常同步到 Dart。

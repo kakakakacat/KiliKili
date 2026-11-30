@@ -6,11 +6,10 @@ import 'package:kilikili/common/widgets/loading_widget/loading_widget.dart';
 import 'package:kilikili/common/widgets/pair.dart';
 import 'package:kilikili/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:kilikili/common/widgets/view_insets_safe_area.dart';
-import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/sponsor_block.dart';
 import 'package:kilikili/models/common/sponsor_block/action_type.dart';
 import 'package:kilikili/models/common/sponsor_block/post_segment_model.dart';
-import 'package:kilikili/services/rust/sponsor_block_compat.dart';
+import 'package:kilikili/rust/api/sponsor_block.dart' as rust_sb;
+import 'package:kilikili/services/rust/rust_sponsor_block.dart';
 import 'package:kilikili/models/common/sponsor_block/segment_type.dart';
 import 'package:kilikili/pages/common/slide/common_slide_page.dart';
 import 'package:kilikili/pages/video/controller.dart';
@@ -39,20 +38,19 @@ class PostPanel extends CommonSlidePage {
   @override
   State<PostPanel> createState() => _PostPanelState();
 
+  /// 改起点或终点。连带规则（精彩时刻 / 整个视频的终点跟着起点）在 Rust。
   static void updateSegment({
     required bool isFirst,
     required PostSegmentModel item,
     required double value,
   }) {
-    if (isFirst) {
-      item.segment.first = value;
-    } else {
-      item.segment.second = value;
-    }
-    if (item.category == SegmentType.poi_highlight ||
-        item.actionType == ActionType.full) {
-      item.segment.second = value;
-    }
+    item.assign(
+      rust_sb.sponsorSegmentSetBound(
+        segment: item.toRust(),
+        isStart: isFirst,
+        value: value,
+      ),
+    );
   }
 
   static Widget segmentWidget(
@@ -357,25 +355,23 @@ class _PostPanelState extends State<PostPanel>
 
   Future<void> _onPost() async {
     Get.back();
-    final res = await SponsorBlock.postSkipSegments(
+    final res = await RustSponsorBlock.postSegments(
       bvid: videoDetailController.bvid,
       cid: videoDetailController.cid.value,
       videoDuration: videoDuration,
-      segments: list,
+      segments: list.map((e) => e.toRust()).toList(),
     );
 
-    if (res case Success(:final response)) {
+    if (res.data case final response?) {
       Get.back();
       SmartDialog.showToast('提交成功');
       list.clear();
-      videoDetailController.handleSBData(
-        response.map((e) => e.toSkipSegment()).toList(),
-      );
+      videoDetailController.handleSBData(response);
       if (videoDetailController.blockListener == null) {
         videoDetailController.initSkip();
       }
     } else {
-      SmartDialog.showToast('提交失败: $res');
+      SmartDialog.showToast('提交失败: ${res.errorDetail}');
     }
   }
 
@@ -415,38 +411,15 @@ class _PostPanelState extends State<PostPanel>
                       title: '分类',
                       value: () => item.category,
                       onSelected: (e) {
-                        bool flag = false;
-                        if (item.category == SegmentType.exclusive_access ||
-                            item.category == SegmentType.poi_highlight) {
-                          flag = true;
-                        }
-                        item.category = e;
-                        List<ActionType> constraintList = e.toActionType;
-                        if (!constraintList.contains(item.actionType)) {
-                          item.actionType = constraintList.first;
-                          flag = true;
-                        }
-                        switch (e) {
-                          case SegmentType.poi_highlight:
-                            PostPanel.updateSegment(
-                              isFirst: false,
-                              item: item,
-                              value: item.segment.first,
-                            );
-                            break;
-                          case SegmentType.exclusive_access:
-                            PostPanel.updateSegment(
-                              isFirst: true,
-                              item: item,
-                              value: 0,
-                            );
-                            break;
-                          default:
-                        }
-                        if (flag) {
-                          (context as Element).markNeedsBuild();
-                        }
-                        return flag;
+                        // 动作与起止的连带修正在 Rust；整卡重建一次。
+                        item.assign(
+                          rust_sb.sponsorSegmentSetCategory(
+                            segment: item.toRust(),
+                            category: e.name,
+                          ),
+                        );
+                        (context as Element).markNeedsBuild();
+                        return true;
                       },
                       itemBuilder: (context) => SegmentType.values
                           .map(
@@ -460,33 +433,29 @@ class _PostPanelState extends State<PostPanel>
                       title: '行为类别',
                       value: () => item.actionType,
                       onSelected: (e) {
-                        bool flag = false;
-                        if (item.actionType == ActionType.full) {
-                          flag = true;
-                        }
-                        item.actionType = e;
-                        if (e == ActionType.full) {
-                          flag = true;
-                          PostPanel.updateSegment(
-                            isFirst: true,
-                            item: item,
-                            value: 0,
-                          );
-                        }
-                        if (flag) {
-                          (context as Element).markNeedsBuild();
-                        }
-                        return flag;
+                        item.assign(
+                          rust_sb.sponsorSegmentSetAction(
+                            segment: item.toRust(),
+                            action: e.name,
+                          ),
+                        );
+                        (context as Element).markNeedsBuild();
+                        return true;
                       },
-                      itemBuilder: (context) => ActionType.values
-                          .map(
-                            (e) => PopupMenuItem(
-                              enabled: item.category.toActionType.contains(e),
-                              value: e,
-                              child: Text(e.title),
-                            ),
-                          )
-                          .toList(),
+                      itemBuilder: (context) {
+                        final allowed = rust_sb.sponsorAllowedActions(
+                          category: item.category.name,
+                        );
+                        return ActionType.values
+                            .map(
+                              (e) => PopupMenuItem(
+                                enabled: allowed.contains(e.name),
+                                value: e,
+                                child: Text(e.title),
+                              ),
+                            )
+                            .toList();
+                      },
                       getSelectTitle: (i) => i.title,
                     ),
                   ],

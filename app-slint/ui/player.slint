@@ -8,7 +8,7 @@
 
 import { Slider } from "std-widgets.slint";
 import { Danmaku, DanmakuLayer } from "danmaku.slint";
-import { Sponsor, SponsorMarks, SponsorPrompts, SponsorList } from "sponsor.slint";
+import { Sponsor, SponsorMarks, SponsorPrompts, SponsorList, SponsorPost } from "sponsor.slint";
 
 export enum PlayerPhase { idle, loading, ready, error }
 
@@ -304,6 +304,15 @@ export component VideoPlayer inherits Rectangle {
                 }
             }
 
+            // 提交片段（#388）：开关开着时才出现（基线 `enableSponsorBlock`）。
+            if Sponsor.enabled: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/upload.svg");
+                clicked => {
+                    Sponsor.post-open();
+                }
+            }
+
             // 片段信息：有生效片段时才出现（基线同）。
             if Sponsor.items.length > 0: IconButton {
                 y: (parent.height - self.height) / 2;
@@ -411,7 +420,9 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
+    // 点里面的投票按钮不能关弹窗（要切到投票菜单），关由列表自己调 close。
     sponsor-popup := PopupWindow {
+        close-policy: close-on-click-outside;
         x: (root.width - list.width) / 2;
         y: (root.height - list.height) / 2;
         list := SponsorList {
@@ -420,6 +431,20 @@ export component VideoPlayer inherits Rectangle {
             close => {
                 sponsor-popup.close();
             }
+        }
+    }
+
+    if Sponsor.post-visible: Rectangle {
+        background: #00000066;
+        TouchArea {
+            clicked => {
+                Sponsor.post-close();
+            }
+        }
+
+        SponsorPost {
+            avail-width: root.width;
+            avail-height: root.height;
         }
     }
 

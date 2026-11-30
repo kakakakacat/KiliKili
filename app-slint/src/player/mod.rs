@@ -595,7 +595,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             // 起播 / 切清晰度重开时进度会先报 0，不拿它驱动弹幕时钟。
             if s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
                 crate::danmaku::on_progress(s.position_ms, s.state == PlaybackState::Playing);
-                crate::sponsor::on_progress(s.position_ms);
+                crate::sponsor::on_progress(s.position_ms, c.duration_ms);
             }
             p.set_duration_text(clock(c.duration_ms).into());
             if s.state == PlaybackState::Playing

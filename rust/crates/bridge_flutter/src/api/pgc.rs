@@ -12,7 +12,7 @@
 //!
 //! ## 账号按接口分两个桶
 //!
-//! `ApiType.apiTypeSet` 把索引与两种排行归在 `recommend`，时间表、评论、
+//! `bili_domain::account` 的接口表把索引与两种排行归在 `recommend`，时间表、评论、
 //! 追番状态没有列进去、落到默认的 `main`。Dart 侧按 path 查表选账号，
 //! 不在这里猜。
 

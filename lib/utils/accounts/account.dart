@@ -1,6 +1,7 @@
 import 'package:kilikili/common/constants.dart';
 import 'package:kilikili/http/init.dart';
 import 'package:kilikili/models/common/account_type.dart';
+import 'package:kilikili/rust/api/account.dart' as rust;
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/accounts/grpc_headers.dart';
 import 'package:kilikili/utils/id_utils.dart';
@@ -79,22 +80,36 @@ class LoginAccount extends Account {
   @override
   bool activated = false;
 
+  /// csrf / 账号头由 Rust 从 cookie 推导（#406）。cookie 不完整时
+  /// 抛异常，与原先在 `int.parse` / `!` 处抛一致。
+  rust.AccountIdentityData _identity() =>
+      rust.accountIdentity(
+        cookies: [for (final e in cookieJar.toJson().entries) (e.key, e.value)],
+      ) ??
+      (throw StateError('cookie 里缺少有效的 DedeUserID'));
+
+  late final rust.AccountIdentityData _loginIdentity = _identity();
+
+  // mid 刻意仍按 Hive 主键 `_midStr` 解析、不经 Rust：它是账号在存储里的
+  // 身份（hashCode / == / 槽位比对都靠它），而且不带原生库的 Dart 测试
+  // （如 member/controller_test）也要能取到它。与 Rust `identity_from_cookies`
+  // 读的是同一个 cookie，随 Flutter 改接 `bili-store`
+  // （ADR-005 决策五 E2，待所有者定）时一并删。
   @override
   late final int mid = int.parse(_midStr);
 
   @override
   late final Map<String, String> headers = {
-    ...Constants.baseHeaders,
-    'x-bili-mid': _midStr,
-    'x-bili-aurora-eid': IdUtils.genAuroraEid(mid),
+    for (final (k, v) in _loginIdentity.headers) k: v,
   };
 
   @override
   late final Map<String, String> grpcHeaders = GrpcHeaders.newHeaders(this);
 
+  // 单独再推一次而不是复用 _loginIdentity：原先 csrf 在第一次用到时才读
+  // cookie，期间 bili_jct 可能已被响应刷新过。
   @override
-  late final String csrf =
-      cookieJar.domainCookies['bilibili.com']!['/']!['bili_jct']!.cookie.value;
+  late final String csrf = _identity().csrf!;
 
   bool _hasDelete = false;
 
@@ -119,6 +134,8 @@ class LoginAccount extends Account {
     'type': type.map((i) => i.index).toList(),
   };
 
+  // Hive 的主键（存储的事，不是身份推导），随 Flutter 改接 `bili-store`
+  // （ADR-005 决策五 E2）时删。
   late final String _midStr = cookieJar
       .domainCookies['bilibili.com']!['/']!['DedeUserID']!
       .cookie

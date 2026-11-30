@@ -1,0 +1,29 @@
+// 轻提示（#387 起：空降助手「已跳过 xx 片段」，之后分享的「已复制」也用它）。
+// 文字与显示时长由 Rust（src/toast.rs）管，这里只画。叠在整个窗口最上层，
+// 全屏播放时同样可见。
+
+export global Toast {
+    in property <string> text;
+    in property <bool> shown;
+    // 全屏播放时往上挪，别压住底栏（基线全屏时 `Alignment(0, 0.7)`）。
+    in property <bool> raised;
+}
+
+export component ToastLayer inherits Rectangle {
+    if Toast.shown: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: Toast.raised ? parent.height * 0.85 - self.height / 2 : parent.height - self.height - 96px;
+        width: min(label.preferred-width + 32px, parent.width - 32px);
+        height: label.preferred-height + 16px;
+        border-radius: 8px;
+        background: #000000cc;
+        label := Text {
+            width: parent.width - 32px;
+            text: Toast.text;
+            color: white;
+            font-size: 14px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+}

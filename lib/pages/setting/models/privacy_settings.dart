@@ -2,9 +2,9 @@ import 'package:kilikili/common/widgets/custom_icon.dart';
 import 'package:kilikili/common/widgets/stateful_builder.dart';
 import 'package:kilikili/models/common/account_type.dart';
 import 'package:kilikili/pages/setting/models/model.dart';
+import 'package:kilikili/rust/api/account.dart' show accountSlotApis;
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/accounts/account.dart';
-import 'package:kilikili/utils/accounts/api_type.dart';
 import 'package:kilikili/utils/login_utils.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -52,8 +52,8 @@ Widget _getAccountDetail(BuildContext context) {
   final children = <Widget>[];
   final theme = TextTheme.of(context);
   for (final i in AccountType.values) {
-    final url = ApiType.apiTypeSet[i];
-    if (url == null) continue;
+    final url = accountSlotApis(slot: i.slot);
+    if (url.isEmpty) continue;
 
     children
       ..add(Center(child: Text(i.title, style: theme.titleMedium)))

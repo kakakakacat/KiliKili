@@ -7,8 +7,8 @@ import 'package:kilikili/rust/frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
-// These functions are ignored because they are not marked as `pub`: `flatten`, `from_domain`, `split`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `flatten`, `from_domain`, `from_domain`, `plan_from_domain`, `plan_to_domain`, `split`, `status_result`, `to_domain`, `to_domain`, `tracker`, `vote`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 取一个视频的可跳过片段。
 Future<SkipSegmentsResult> fetchSkipSegments({
@@ -49,6 +49,161 @@ Future<SponsorTextResult> fetchPortVideo({
   bvid: bvid,
   cid: cid,
 );
+
+/// 按设置筛出生效片段，并算出进度条比例。
+///
+/// `fallback_duration_ms` 是取流给的时长（基线 `timeLength`），第一条片段
+/// 自带时长时不用它。
+SponsorSkipPlan sponsorSkipPlan({
+  required List<SkipSegment> segments,
+  required SponsorSkipRules rules,
+  PlatformInt64? fallbackDurationMs,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorSkipPlan(
+  segments: segments,
+  rules: rules,
+  fallbackDurationMs: fallbackDurationMs,
+);
+
+/// 播放位置变化时判定要不要跳 / 提示。
+SponsorPositionStep sponsorSkipOnPosition({
+  required List<PlannedSkipSegment> segments,
+  required List<bool> handled,
+  required PlatformInt64 lastSec,
+  required PlatformInt64 positionMs,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorSkipOnPosition(
+  segments: segments,
+  handled: handled,
+  lastSec: lastSec,
+  positionMs: positionMs,
+);
+
+/// 起播时连着开头的可跳片段一起跳过，给出新的起播点。
+SponsorFirstSegment sponsorSkipFirstSegment({
+  required List<PlannedSkipSegment> segments,
+  required List<bool> handled,
+  required PlatformInt64 startMs,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorSkipFirstSegment(
+  segments: segments,
+  handled: handled,
+  startMs: startMs,
+);
+
+/// 给片段投赞成（`up`）或反对票。
+Future<SponsorStatusResult> sponsorVote({
+  required SponsorBlockContext context,
+  required String uuid,
+  required String userId,
+  required bool up,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorVote(
+  context: context,
+  uuid: uuid,
+  userId: userId,
+  up: up,
+);
+
+/// 投票把片段改成 `category` 分类。
+Future<SponsorStatusResult> sponsorChangeCategory({
+  required SponsorBlockContext context,
+  required String uuid,
+  required String userId,
+  required String category,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorChangeCategory(
+  context: context,
+  uuid: uuid,
+  userId: userId,
+  category: category,
+);
+
+/// 上报一次跳过（服务端的跳过计数）。由宿主按「跳过计数上报」开关决定调不调。
+Future<SponsorStatusResult> sponsorReportViewed({
+  required SponsorBlockContext context,
+  required String uuid,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorReportViewed(
+  context: context,
+  uuid: uuid,
+);
+
+/// 提交片段。成功时 `data` 是服务端回传的新片段，调用方并进当前列表。
+Future<SkipSegmentsResult> sponsorPostSegments({
+  required SponsorBlockContext context,
+  required SponsorSubmission submission,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorPostSegments(
+  context: context,
+  submission: submission,
+);
+
+/// 分类允许的动作（`skip` / `mute` / `full` / `poi`）。未知分类为空。
+List<String> sponsorAllowedActions({required String category}) => RustLib
+    .instance
+    .api
+    .crateApiSponsorBlockSponsorAllowedActions(category: category);
+
+/// 改起点（`is_start`）或终点。
+SponsorNewSegment sponsorSegmentSetBound({
+  required SponsorNewSegment segment,
+  required bool isStart,
+  required double value,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorSegmentSetBound(
+  segment: segment,
+  isStart: isStart,
+  value: value,
+);
+
+/// 改分类，连带修正动作与起止。
+SponsorNewSegment sponsorSegmentSetCategory({
+  required SponsorNewSegment segment,
+  required String category,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorSegmentSetCategory(
+  segment: segment,
+  category: category,
+);
+
+/// 改动作，连带修正起止。不在分类允许表里的动作原样返回。
+SponsorNewSegment sponsorSegmentSetAction({
+  required SponsorNewSegment segment,
+  required String action,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorSegmentSetAction(
+  segment: segment,
+  action: action,
+);
+
+/// 生效的一条片段。
+class PlannedSkipSegment {
+  final String uuid;
+  final String category;
+  final PlatformInt64 startMs;
+  final PlatformInt64 endMs;
+
+  /// `SkipType` 序号（0..=3，不会是「禁用」）。
+  final int mode;
+
+  const PlannedSkipSegment({
+    required this.uuid,
+    required this.category,
+    required this.startMs,
+    required this.endMs,
+    required this.mode,
+  });
+
+  @override
+  int get hashCode =>
+      uuid.hashCode ^
+      category.hashCode ^
+      startMs.hashCode ^
+      endMs.hashCode ^
+      mode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlannedSkipSegment &&
+          runtimeType == other.runtimeType &&
+          uuid == other.uuid &&
+          category == other.category &&
+          startMs == other.startMs &&
+          endMs == other.endMs &&
+          mode == other.mode;
+}
 
 /// 一个可跳过片段。字段语义见 `bili_domain::sponsor_block::SkipSegment`。
 class SkipSegment {
@@ -177,6 +332,186 @@ class SponsorBlockContext {
           transport == other.transport;
 }
 
+/// [`sponsor_skip_first_segment`] 的结果。
+class SponsorFirstSegment {
+  /// 按起点排好序的片段，调用方用它替换手上的列表（基线是原地排序，之后
+  /// 的判定按新顺序走）。
+  final List<PlannedSkipSegment> segments;
+  final List<bool> handled;
+
+  /// 新的起播点；`None` 表示不用动。
+  final PlatformInt64? startMs;
+
+  /// 被跳过的片段在**排序后**列表里的下标，用于提示与上报。
+  final Uint32List skipped;
+
+  const SponsorFirstSegment({
+    required this.segments,
+    required this.handled,
+    this.startMs,
+    required this.skipped,
+  });
+
+  @override
+  int get hashCode =>
+      segments.hashCode ^
+      handled.hashCode ^
+      startMs.hashCode ^
+      skipped.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SponsorFirstSegment &&
+          runtimeType == other.runtimeType &&
+          segments == other.segments &&
+          handled == other.handled &&
+          startMs == other.startMs &&
+          skipped == other.skipped;
+}
+
+/// 一条待提交的片段。字段语义见 `bili_domain::sponsor_block::submit::NewSegment`。
+class SponsorNewSegment {
+  /// 起止（秒）。
+  final double startSec;
+  final double endSec;
+  final String category;
+  final String actionType;
+
+  const SponsorNewSegment({
+    required this.startSec,
+    required this.endSec,
+    required this.category,
+    required this.actionType,
+  });
+
+  @override
+  int get hashCode =>
+      startSec.hashCode ^
+      endSec.hashCode ^
+      category.hashCode ^
+      actionType.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SponsorNewSegment &&
+          runtimeType == other.runtimeType &&
+          startSec == other.startSec &&
+          endSec == other.endSec &&
+          category == other.category &&
+          actionType == other.actionType;
+}
+
+/// [`sponsor_skip_on_position`] 的结果。
+class SponsorPositionStep {
+  /// 0：不做事；1：seek 到 `segments[index]` 的终点并提示已跳过；2：弹出
+  /// `segments[index]` 的手动跳过按钮。
+  final int action;
+  final int index;
+
+  /// 跟踪状态，调用方原样存回。
+  final List<bool> handled;
+
+  /// `-1` 表示还没处理过任何位置。
+  final PlatformInt64 lastSec;
+
+  const SponsorPositionStep({
+    required this.action,
+    required this.index,
+    required this.handled,
+    required this.lastSec,
+  });
+
+  @override
+  int get hashCode =>
+      action.hashCode ^ index.hashCode ^ handled.hashCode ^ lastSec.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SponsorPositionStep &&
+          runtimeType == other.runtimeType &&
+          action == other.action &&
+          index == other.index &&
+          handled == other.handled &&
+          lastSec == other.lastSec;
+}
+
+/// 进度条上的一段，比例 `0.0..=1.0`。
+class SponsorProgressMark {
+  final double start;
+  final double end;
+
+  const SponsorProgressMark({
+    required this.start,
+    required this.end,
+  });
+
+  @override
+  int get hashCode => start.hashCode ^ end.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SponsorProgressMark &&
+          runtimeType == other.runtimeType &&
+          start == other.start &&
+          end == other.end;
+}
+
+/// [`sponsor_skip_plan`] 的结果。`marks` 与 `segments` 下标一一对应，时长
+/// 拿不到时为空。
+class SponsorSkipPlan {
+  final List<PlannedSkipSegment> segments;
+  final List<SponsorProgressMark> marks;
+
+  const SponsorSkipPlan({
+    required this.segments,
+    required this.marks,
+  });
+
+  @override
+  int get hashCode => segments.hashCode ^ marks.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SponsorSkipPlan &&
+          runtimeType == other.runtimeType &&
+          segments == other.segments &&
+          marks == other.marks;
+}
+
+/// 跳过设置。字段语义见 `bili_domain::sponsor_block::skip::SkipRules`。
+class SponsorSkipRules {
+  /// 启用的分类与跳过方式（`SkipType` 序号）。「禁用」的分类不要放进来。
+  final List<(String, int)> categories;
+  final PlatformInt64 minLengthMs;
+
+  /// 番剧影视片头片尾的统一跳过方式（`Pref.pgcSkipType` 序号）；UGC 传 `None`。
+  final int? uniformMode;
+
+  const SponsorSkipRules({
+    required this.categories,
+    required this.minLengthMs,
+    this.uniformMode,
+  });
+
+  @override
+  int get hashCode =>
+      categories.hashCode ^ minLengthMs.hashCode ^ uniformMode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SponsorSkipRules &&
+          runtimeType == other.runtimeType &&
+          categories == other.categories &&
+          minLengthMs == other.minLengthMs &&
+          uniformMode == other.uniformMode;
+}
+
 /// 只关心成败的结果（服务器在线探测）。
 class SponsorStatusResult {
   final bool ok;
@@ -207,6 +542,46 @@ class SponsorStatusResult {
           errorKind == other.errorKind &&
           errorDetail == other.errorDetail &&
           errorCode == other.errorCode;
+}
+
+/// 一次提交的参数。字段语义见 `bili_api::sponsor_block::Submission`。
+class SponsorSubmission {
+  final String bvid;
+  final PlatformInt64 cid;
+  final String userId;
+  final String userAgent;
+  final double videoDurationSec;
+  final List<SponsorNewSegment> segments;
+
+  const SponsorSubmission({
+    required this.bvid,
+    required this.cid,
+    required this.userId,
+    required this.userAgent,
+    required this.videoDurationSec,
+    required this.segments,
+  });
+
+  @override
+  int get hashCode =>
+      bvid.hashCode ^
+      cid.hashCode ^
+      userId.hashCode ^
+      userAgent.hashCode ^
+      videoDurationSec.hashCode ^
+      segments.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SponsorSubmission &&
+          runtimeType == other.runtimeType &&
+          bvid == other.bvid &&
+          cid == other.cid &&
+          userId == other.userId &&
+          userAgent == other.userAgent &&
+          videoDurationSec == other.videoDurationSec &&
+          segments == other.segments;
 }
 
 /// 返回一个字符串的结果（绑定的 YouTube id）。

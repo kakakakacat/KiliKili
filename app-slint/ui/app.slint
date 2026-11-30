@@ -18,12 +18,15 @@ import { SearchResultPage, SearchResults, ResultItem, FilterOption } from "searc
 import { VideoPlayer, Player } from "player.slint";
 export { Player, PlayerPhase, QualityItem } from "player.slint";
 export { Danmaku, DanmakuItem } from "danmaku.slint";
+export { Sponsor, SponsorCategory, SponsorDraft, SponsorItem, SponsorMark, SponsorPrompt } from "sponsor.slint";
 export { ReplyTextSpan, ReplyTextRun, ReplyTextLayout, ReplyTextEngine } from "reply_text.slint";
-export { ReplyFeed, ReplyRow, ReplyPreview } from "reply_list.slint";
-import { DetailPage, DetailFeed, PartRow } from "detail_page.slint";
+export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slint";
+import { DetailPage, DetailFeed, PartRow, ShareAction } from "detail_page.slint";
 import { Nav } from "nav.slint";
+import { ToastLayer } from "toast.slint";
+export { Toast } from "toast.slint";
 
-export { Theme, ThemeMode, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, Nav }
+export { Theme, ThemeMode, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, ShareAction, Nav }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
@@ -205,7 +208,9 @@ export component AppWindow inherits Window {
     // 只给调试出图用（main.rs 的 KK_SCROLL）。
     callback debug-scroll(int);
     debug-scroll(n) => {
-        if current-tab == 0 {
+        if page == 5 {
+            detail-page.scroll-pages(n);
+        } else if current-tab == 0 {
             live-page.scroll-pages(n);
         } else if current-tab == 4 {
             bangumi-page.scroll-pages(n);
@@ -464,7 +469,7 @@ export component AppWindow inherits Window {
 
         // 详情页常驻（visible 切换）：返回栈回到它时 Rust 只换内容，滚动区
         // 要能从外面滚回顶部，得有名字。
-        DetailPage {
+        detail-page := DetailPage {
             visible: page == 5;
             scroll-token: detail-scroll-token;
             back => {
@@ -482,5 +487,11 @@ export component AppWindow inherits Window {
             Player.close();
             root.player-open = false;
         }
+    }
+
+    // 轻提示在最上层（src/toast.rs）。
+    ToastLayer {
+        width: 100%;
+        height: 100%;
     }
 }

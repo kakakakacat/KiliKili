@@ -18,11 +18,17 @@
 //!    不是界面措辞；`error_code` 仍带回 HTTP 状态码，Dart 要分支照样能分。
 
 use bili_domain::error::{DomainError, ErrorKind};
+use bili_domain::sponsor_block::submit::NewSegment;
 use bili_domain::sponsor_block::{SkipSegment, SponsorUserInfo};
 use serde::Deserialize;
 
-use crate::http::{HttpGet, HttpTransport, RequestContext};
+use crate::http::{HttpGet, HttpPost, HttpTransport, Idempotency, PostBody, RequestContext};
 use crate::request::PreparedRequest;
+
+/// 默认服务器，与基线 `HttpString.sponsorBlockBaseUrl` 同值。Flutter 的设置
+/// 默认值仍是 Dart 那份常量（`Pref.blockServer`）；Slint 在设置页（模块 10）
+/// 做出来之前直接用这里的值。
+pub const DEFAULT_BASE_URL: &str = "https://www.bsbsb.top";
 
 /// 接口路径。与基线 `lib/http/sponsor_block_api.dart` 保持一致。
 pub mod path {
@@ -30,6 +36,34 @@ pub mod path {
     pub const USER_INFO: &str = "userInfo";
     pub const UPTIME_STATUS: &str = "status/uptime";
     pub const PORT_VIDEO: &str = "portVideo";
+    pub const VOTE_ON_SPONSOR_TIME: &str = "voteOnSponsorTime";
+    pub const VIEWED_VIDEO_SPONSOR_TIME: &str = "viewedVideoSponsorTime";
+}
+
+/// 一次投票（`voteOnSponsorTime`）投的是什么。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Vote {
+    /// 赞成（`type=1`）。
+    Up,
+    /// 反对（`type=0`）。
+    Down,
+    /// 改成这个分类（`category=…`）。
+    Category(String),
+}
+
+/// 一次提交（`POST skipSegments`）的全部参数。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Submission {
+    pub bvid: String,
+    pub cid: i64,
+    /// 本地生成的 SponsorBlock 用户 ID（基线 `Pref.blockUserID`）。
+    pub user_id: String,
+    /// 基线 release 构建是 `KiliKili/<版本>`，debug 构建是浏览器 UA——由
+    /// 宿主决定，Rust 原样带上。
+    pub user_agent: String,
+    /// 视频时长（秒）。
+    pub video_duration_sec: f64,
+    pub segments: Vec<NewSegment>,
 }
 
 /// 取一个视频的可跳过片段。
@@ -143,6 +177,130 @@ pub async fn fetch_port_video<T: HttpTransport>(
         .ok_or_else(|| DomainError::new(ErrorKind::Protocol, "响应里没有 ytbID"))
 }
 
+// ---------------------------------------------------------------------------
+// 写接口（#388）。都不需要 bilibili 登录，身份是本地生成的 userID。
+//
+// 幂等定级（ADR-013 决策三）：
+//
+// - 投票 / 改分类：`Idempotent`。服务端按 (UUID, userID) 记一票，再投一次是
+//   「把这一票置为 X」，不是多加一票。
+// - 已看上报：`Unsafe`。服务端语义是计数 +1，重发前查不到上一次有没有生效；
+//   而且它属于决策三说的「上报类」，重试收益接近零。
+// - 提交片段：`Unsafe`。重发 = 一条重复提交（服务端会回 409，但那已经是
+//   第二次请求了，查不到第一次是否落库）。
+//
+// 请求面照抄基线（ADR-013 决策六「对照物是请求」）：投票的参数全在查询串上、
+// 没有请求体；另两条是 JSON 体（基线 dio 默认 content-type）。
+// ---------------------------------------------------------------------------
+
+/// 给片段投票，或者改它的分类。
+///
+/// # Errors
+/// 非 200 见 [`status_error`]。
+pub async fn vote_on_segment<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    base_url: &str,
+    uuid: &str,
+    user_id: &str,
+    vote: &Vote,
+) -> Result<(), DomainError> {
+    let mut query = vec![("UUID".to_owned(), uuid.to_owned())];
+    match vote {
+        Vote::Up => query.push(("type".to_owned(), "1".to_owned())),
+        Vote::Down => query.push(("type".to_owned(), "0".to_owned())),
+        Vote::Category(c) => query.push(("category".to_owned(), c.clone())),
+    }
+    query.push(("userID".to_owned(), user_id.to_owned()));
+    let req = PreparedRequest {
+        path: path::VOTE_ON_SPONSOR_TIME,
+        query,
+    };
+    // 基线没有请求体（dio `data: null`），这里给一个空 JSON 体：服务端只读
+    // 查询串，content-type 与基线的 dio 默认值一致。
+    send_post(
+        transport,
+        ctx,
+        base_url,
+        &req,
+        PostBody::Json(String::new()),
+        Idempotency::Idempotent,
+    )
+    .await
+    .map(drop)
+}
+
+/// 上报「这条片段被跳过了一次」（服务端的跳过计数）。
+///
+/// # Errors
+/// 非 200 见 [`status_error`]。
+pub async fn report_viewed<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    base_url: &str,
+    uuid: &str,
+) -> Result<(), DomainError> {
+    let req = PreparedRequest {
+        path: path::VIEWED_VIDEO_SPONSOR_TIME,
+        query: Vec::new(),
+    };
+    let body = serde_json::json!({ "UUID": uuid }).to_string();
+    send_post(
+        transport,
+        ctx,
+        base_url,
+        &req,
+        PostBody::Json(body),
+        Idempotency::Unsafe,
+    )
+    .await
+    .map(drop)
+}
+
+/// 提交片段。成功时服务端回传新片段（带 UUID），调用方并进当前列表。
+///
+/// # Errors
+/// 非 200 见 [`status_error`]；200 但不是片段数组为 `Protocol`。
+pub async fn post_segments<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    base_url: &str,
+    submission: &Submission,
+) -> Result<Vec<SkipSegment>, DomainError> {
+    let req = PreparedRequest {
+        path: path::SKIP_SEGMENTS,
+        query: Vec::new(),
+    };
+    let body = submission_body(submission).to_string();
+    let text = send_post(
+        transport,
+        ctx,
+        base_url,
+        &req,
+        PostBody::Json(body),
+        Idempotency::Unsafe,
+    )
+    .await?;
+    parse_segments(&text)
+}
+
+/// 提交的请求体。字段名与形状照抄基线 `SponsorBlock.postSkipSegments`：
+/// `cid` 是字符串、时长与起止是秒（浮点）。
+fn submission_body(s: &Submission) -> serde_json::Value {
+    serde_json::json!({
+        "videoID": s.bvid,
+        "cid": s.cid.to_string(),
+        "userID": s.user_id,
+        "userAgent": s.user_agent,
+        "videoDuration": s.video_duration_sec,
+        "segments": s.segments.iter().map(|seg| serde_json::json!({
+            "segment": [seg.start_sec, seg.end_sec],
+            "category": seg.category,
+            "actionType": seg.action_type,
+        })).collect::<Vec<_>>(),
+    })
+}
+
 /// 解析片段列表。
 ///
 /// # Errors
@@ -185,6 +343,46 @@ async fn send<T: HttpTransport>(
             url,
             headers: ctx.all_headers(),
             timeout: ctx.timeout,
+        })
+        .await?;
+
+    if resp.status == 200 {
+        Ok(resp.body)
+    } else {
+        Err(status_error(resp.status, &resp.body))
+    }
+}
+
+/// 发一条写请求，按状态码判成败。与 [`send`] 同理不走信封判定。
+async fn send_post<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    base_url: &str,
+    req: &PreparedRequest,
+    body: PostBody,
+    idempotency: Idempotency,
+) -> Result<String, DomainError> {
+    let query = if req.query.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", crate::client::encode_query(&req.query))
+    };
+    let url = format!(
+        "{}/api/{}{}",
+        base_url.trim_end_matches('/'),
+        req.path,
+        query
+    );
+
+    tracing::debug!(path = req.path, "sponsor block 写请求");
+
+    let resp = transport
+        .post(HttpPost {
+            url,
+            headers: ctx.all_headers(),
+            body,
+            timeout: ctx.timeout,
+            retry_policy: idempotency.retry_policy(),
         })
         .await?;
 
@@ -384,5 +582,208 @@ mod tests {
         assert_eq!(info.view_count, 12);
         assert_eq!(info.segment_count, 0);
         assert!((info.minutes_saved - 0.0).abs() < f64::EPSILON);
+    }
+    // ---- 写接口的请求面（#388，ADR-013 决策六：对照物是请求） ----
+
+    use crate::http::{HttpResponse, RetryPolicy};
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    struct Recorder {
+        status: u16,
+        body: String,
+        seen: Mutex<Option<HttpPost>>,
+    }
+
+    impl Recorder {
+        fn new(status: u16, body: &str) -> Self {
+            Self {
+                status,
+                body: body.to_owned(),
+                seen: Mutex::new(None),
+            }
+        }
+
+        fn seen(&self) -> HttpPost {
+            self.seen
+                .lock()
+                .expect("锁未被毒化")
+                .clone()
+                .expect("发过请求")
+        }
+    }
+
+    impl HttpTransport for Recorder {
+        async fn get(&self, _request: HttpGet) -> Result<HttpResponse, DomainError> {
+            Err(DomainError::new(ErrorKind::Protocol, "写接口不该发 GET"))
+        }
+
+        async fn post(&self, request: HttpPost) -> Result<HttpResponse, DomainError> {
+            *self.seen.lock().expect("锁未被毒化") = Some(request);
+            Ok(HttpResponse {
+                status: self.status,
+                body: self.body.clone(),
+            })
+        }
+    }
+
+    fn write_ctx() -> RequestContext {
+        RequestContext {
+            base_url: String::new(),
+            cookie: None,
+            csrf: None,
+            headers: vec![("origin".to_owned(), "KiliKili".to_owned())],
+            timeout: Duration::from_secs(10),
+        }
+    }
+
+    fn block_on<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("运行时")
+            .block_on(f)
+    }
+
+    #[test]
+    fn vote_puts_everything_on_the_query_string() {
+        let t = Recorder::new(200, "");
+        block_on(vote_on_segment(
+            &t,
+            &write_ctx(),
+            "https://sb.example.invalid/",
+            "u-1",
+            "me",
+            &Vote::Down,
+        ))
+        .expect("200 即成功");
+        let req = t.seen();
+        assert_eq!(
+            req.url,
+            "https://sb.example.invalid/api/voteOnSponsorTime?UUID=u-1&type=0&userID=me"
+        );
+        assert_eq!(req.body, PostBody::Json(String::new()));
+        assert_eq!(
+            req.retry_policy,
+            RetryPolicy::Write(Idempotency::Idempotent)
+        );
+        assert!(req.headers.iter().any(|h| h.0 == "origin"));
+
+        let t = Recorder::new(200, "");
+        block_on(vote_on_segment(
+            &t,
+            &write_ctx(),
+            "https://sb.example.invalid",
+            "u-1",
+            "me",
+            &Vote::Category("intro".to_owned()),
+        ))
+        .expect("200 即成功");
+        assert!(t.seen().url.ends_with("?UUID=u-1&category=intro&userID=me"));
+    }
+
+    #[test]
+    fn vote_failure_carries_the_status() {
+        let t = Recorder::new(403, "Vote rejected");
+        let e = block_on(vote_on_segment(
+            &t,
+            &write_ctx(),
+            "https://sb.example.invalid",
+            "u",
+            "me",
+            &Vote::Up,
+        ))
+        .expect_err("403 是失败");
+        assert_eq!(e.code(), Some(403));
+        assert!(e.detail().contains("Vote rejected"));
+    }
+
+    #[test]
+    fn viewed_is_a_json_body_and_never_retried() {
+        let t = Recorder::new(200, "");
+        block_on(report_viewed(
+            &t,
+            &write_ctx(),
+            "https://sb.example.invalid",
+            "u-9",
+        ))
+        .expect("200 即成功");
+        let req = t.seen();
+        assert_eq!(
+            req.url,
+            "https://sb.example.invalid/api/viewedVideoSponsorTime"
+        );
+        assert_eq!(req.body, PostBody::Json(r#"{"UUID":"u-9"}"#.to_owned()));
+        assert_eq!(req.retry_policy, RetryPolicy::Write(Idempotency::Unsafe));
+    }
+
+    #[test]
+    fn submission_body_matches_the_baseline_shape() {
+        let t = Recorder::new(
+            200,
+            r#"[{"UUID":"new-1","category":"sponsor","segment":[1.5,20.25]}]"#,
+        );
+        let sub = Submission {
+            bvid: "BV1xx".to_owned(),
+            cid: 42,
+            user_id: "me".to_owned(),
+            user_agent: "KiliKili/0.1.0".to_owned(),
+            video_duration_sec: 300.5,
+            segments: vec![NewSegment {
+                start_sec: 1.5,
+                end_sec: 20.25,
+                category: "sponsor".to_owned(),
+                action_type: "skip".to_owned(),
+            }],
+        };
+        let segs = block_on(post_segments(
+            &t,
+            &write_ctx(),
+            "https://sb.example.invalid",
+            &sub,
+        ))
+        .expect("200 + 数组即成功");
+        assert_eq!(segs.len(), 1);
+        assert_eq!(segs[0].uuid, "new-1");
+        assert_eq!(segs[0].start_ms, 1500);
+
+        let req = t.seen();
+        assert_eq!(req.url, "https://sb.example.invalid/api/skipSegments");
+        assert_eq!(req.retry_policy, RetryPolicy::Write(Idempotency::Unsafe));
+        let PostBody::Json(body) = req.body else {
+            panic!("提交是 JSON 体");
+        };
+        let v: serde_json::Value = serde_json::from_str(&body).expect("合法 JSON");
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "videoID": "BV1xx",
+                "cid": "42",
+                "userID": "me",
+                "userAgent": "KiliKili/0.1.0",
+                "videoDuration": 300.5,
+                "segments": [{"segment": [1.5, 20.25], "category": "sponsor", "actionType": "skip"}],
+            })
+        );
+    }
+
+    #[test]
+    fn submission_rejected_by_status() {
+        let t = Recorder::new(409, "");
+        let sub = Submission {
+            bvid: "BV1xx".to_owned(),
+            cid: 1,
+            user_id: "me".to_owned(),
+            user_agent: "ua".to_owned(),
+            video_duration_sec: 1.0,
+            segments: Vec::new(),
+        };
+        let e = block_on(post_segments(
+            &t,
+            &write_ctx(),
+            "https://sb.example.invalid",
+            &sub,
+        ))
+        .expect_err("409 是失败");
+        assert!(e.detail().contains("重复提交"));
     }
 }

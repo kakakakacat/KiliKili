@@ -257,6 +257,9 @@ fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
         match play_plan::plan(&fetched.play, &c.prefs) {
             Ok(plan) => {
                 crate::danmaku::open(fetched.cid);
+                if let Some((bvid, _)) = &c.target {
+                    crate::sponsor::open(bvid, fetched.cid, fetched.play.time_length);
+                }
                 c.play = Some(fetched.play);
                 show_plan(c, &plan);
                 let source = plan.source.clone();
@@ -382,6 +385,7 @@ fn stop_playback(c: &mut Core) {
     c.position_ms = 0;
     c.duration_ms = 0;
     crate::danmaku::close();
+    crate::sponsor::close();
     if c.player.is_some() {
         c.gate.bump();
         dispatch(c, PlayerCommand::Close);
@@ -469,6 +473,16 @@ fn stepped_position(position_ms: u64, duration_ms: u64, steps: i32) -> Option<u6
     let end = i64::try_from(duration_ms).unwrap_or(i64::MAX);
     let target = u64::try_from(current.saturating_add(delta).clamp(0, end)).unwrap_or(0);
     (target != position_ms).then_some(target)
+}
+
+/// 正在播 `bvid` 时的播放位置（毫秒），给精确分享用（#389）。没在播这一条、
+/// 还没取到流时为 `None`。
+pub fn position_ms(bvid: &str) -> Option<u64> {
+    with_core(|c| {
+        let playing = c.plan.is_some() && c.target.as_ref().is_some_and(|(b, _)| b == bvid);
+        playing.then_some(c.position_ms)
+    })
+    .flatten()
 }
 
 /// 跳到某个位置（评论里的时间戳，#382）。
@@ -591,6 +605,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             // 起播 / 切清晰度重开时进度会先报 0，不拿它驱动弹幕时钟。
             if s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
                 crate::danmaku::on_progress(s.position_ms, s.state == PlaybackState::Playing);
+                crate::sponsor::on_progress(s.position_ms, c.duration_ms);
             }
             p.set_duration_text(clock(c.duration_ms).into());
             if s.state == PlaybackState::Playing

@@ -1,6 +1,7 @@
 import 'package:kilikili/http/init.dart';
 import 'package:kilikili/models/common/account_type.dart';
 import 'package:kilikili/pages/mine/controller.dart';
+import 'package:kilikili/rust/api/account.dart' show historyAccountSlot;
 import 'package:kilikili/utils/accounts/account.dart';
 import 'package:kilikili/utils/login_utils.dart';
 import 'package:kilikili/utils/storage_pref.dart';
@@ -17,13 +18,13 @@ abstract final class Accounts {
   static Account get main => accountMode[AccountType.main.index];
   static Account get video => accountMode[AccountType.video.index];
   static Account get heartbeat => accountMode[AccountType.heartbeat.index];
-  static Account get history {
-    final heartbeat = Accounts.heartbeat;
-    if (heartbeat is AnonymousAccount) {
-      return Accounts.main;
-    }
-    return heartbeat;
-  }
+
+  /// 写观看记录用的账号：回退规则在 Rust（#406）。
+  static Account get history => get(
+    AccountType.fromSlot(
+      historyAccountSlot(heartbeatIsLogin: Accounts.heartbeat.isLogin),
+    ),
+  );
   // static set main(Account account) => set(AccountType.main, account);
 
   static Future<void> init() async {
@@ -70,6 +71,10 @@ abstract final class Accounts {
     }
   }
 
+  // 槽位挪动（把 key 从旧账号的 type 挪到新账号）的规则在 Rust 也有一份
+  // （`AccountSlots::set`，给 Slint 用），这里没改接：它和 Hive 对象的
+  // 原地修改、onChange 落盘缠在一起，随 Flutter 改接 `bili-store`
+  // （ADR-005 决策五 E2，待所有者定）时一并删。
   static Future<void> set(AccountType key, Account account) async {
     final oldAccount = accountMode[key.index]..type.remove(key);
     accountMode[key.index] = account..type.add(key);

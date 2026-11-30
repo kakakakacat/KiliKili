@@ -149,13 +149,6 @@ class VideoDetailController extends GetxController
   String? audioUrl;
   Duration? defaultST;
   Duration? playedTime;
-  String playedTimePos(bool hasParams) {
-    final pos = playedTime?.inMilliseconds;
-    if (pos != null && pos > 0) {
-      return '${hasParams ? '&' : '?'}t=${pos / 1000}';
-    }
-    return '';
-  }
 
   // 亮度
   double? brightness;
@@ -356,7 +349,7 @@ class VideoDetailController extends GetxController
     if (plPlayerController.enableBlock) {
       resetBlock();
       if (entry.segments case final list? when list.isNotEmpty) {
-        handleSBData(list);
+        handleSBData(list.map((e) => e.toSkipSegment()).toList());
       }
     }
   }
@@ -949,7 +942,7 @@ class VideoDetailController extends GetxController
         final segments = pgcClipSegments(data.clipInfoList, data.timeLength);
         if (segments.isNotEmpty) {
           resetBlock();
-          handleSBData(segments.map((e) => e.toItemModel()).toList());
+          handleSBData(segments);
         }
       }
 

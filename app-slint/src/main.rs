@@ -9,6 +9,7 @@
 //!   `take_snapshot` 自己出一张 PNG 然后退出。截屏在多屏、全屏游戏、DPI
 //!   缩放下都不可靠，让程序自己出图最稳。
 //! - `KK_SCROLL=n`：出图前把当前标签的列表滚下去 n 屏，用来验到底加载。
+//!   详情页开着时滚详情页（验评论区，#385）。
 //! - `KK_TAB=n`：启动时打开第 n 个标签（0 起，默认 1「推荐」；4 番剧、
 //!   5 影视）。
 //! - `KK_ZONE=n`：分区页启动时选中第 n 个分区（0 起，默认 0「全站」），
@@ -37,6 +38,8 @@
 //!   `video=BV号`（压栈打开）、`replace=BV号`（原地换，合集）、`part=n`（选第
 //!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`、`submit=文本`（当作在搜索框
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
+//!   `sponsor-post` 打开空降助手的提交面板（#388）。`share=动作` 分享菜单（#389）：
+//!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -48,6 +51,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod covers;
+mod credentials;
 mod danmaku;
 mod detail;
 mod disk_cache;
@@ -63,8 +67,11 @@ mod retry;
 mod search;
 mod search_result;
 mod session;
+mod share;
+mod sponsor;
 mod store;
 mod theme;
+mod toast;
 mod window;
 
 use std::time::Duration;
@@ -119,7 +126,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let store = std::rc::Rc::new(store::Store::open());
     theme::install(&app, store.clone());
     window::install(&app, store.clone());
-    let session = std::sync::Arc::new(session::Session::default());
+    let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
+    let session = std::sync::Arc::new(session::Session::new(credentials));
     feeds::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     pgc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     popular::install(&app, rt.handle().clone(), covers.clone(), session.clone());
@@ -128,14 +136,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rt.handle().clone(),
         covers.clone(),
         session.clone(),
-        store,
+        store.clone(),
     );
     search_result::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     player::install(&app, rt.handle().clone(), session.clone());
     danmaku::install(&app, rt.handle().clone(), session.clone());
+    sponsor::install(&app, rt.handle().clone(), store);
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
+    share::install(&app);
     nav::install(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
         app.invoke_open_page(p);
@@ -231,6 +241,16 @@ fn schedule_nav(app: &AppWindow) {
             } else if let Some(k) = action.strip_prefix("key=") {
                 if let Some(app) = weak.upgrade() {
                     debug_keys(&app, k);
+                }
+            } else if let Some(a) = action.strip_prefix("share=") {
+                // 分享菜单（#389）：`menu` 弹出菜单出图，其余直接执行并读回剪贴板。
+                if let Some(app) = weak.upgrade() {
+                    share::debug_run(&app, a);
+                }
+            } else if action == "sponsor-post" {
+                // 打开空降助手的提交面板（#388 出图用）。
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Sponsor>().invoke_post_open();
                 }
             } else if action == "back" {
                 nav::back();

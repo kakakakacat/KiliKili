@@ -1,5 +1,6 @@
 //! 暴露给 Dart 的 API。flutter_rust_bridge 从本模块生成绑定。
 
+pub mod account;
 pub mod audio;
 pub mod cast;
 pub mod cover_scrim;
@@ -31,6 +32,7 @@ pub mod reply;
 pub mod reply_grpc;
 pub mod search;
 pub mod search_filter;
+pub mod share_link;
 pub mod space;
 pub mod sponsor_block;
 pub mod subtitle;

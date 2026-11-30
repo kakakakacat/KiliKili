@@ -498,11 +498,36 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 
 | 类别 | 数量 |
 | --- | ---: |
-| 修改的上游既有文件 | **855** |
-| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **320** |
-| &nbsp;&nbsp;其中：有实质改动 | **535** |
-| 新增文件 | **1190** |
-| 删除文件 | **394** |
+| 修改的上游既有文件 | **856** |
+| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **313** |
+| &nbsp;&nbsp;其中：有实质改动 | **543** |
+| 新增文件 | **1245** |
+| 删除文件 | **379** |
+
+2026-11-30（#406 分支，基于 main `9aa94752f`）按 §6 整表重算：**856 / 313 / 543 / 1245 / 379**。
+同一方法在 `9aa94752f` 上读出 **856 / 316 / 540 / 1239 / 378**——表里原先的 855 / 318 / 537 / 1219
+没有回填 #388 / #389 及其间合并的增量。#406 本身：`lib/models/common/account_type.dart` 此前与上游
+相同、现转入实质改动（修改 +1）；`lib/utils/accounts.dart`、`lib/pages/setting/models/privacy_settings.dart`
+从「仅重命名」转入「实质改动」；删除 `lib/utils/accounts/api_type.dart`（修改 −1、仅重命名 −1、删除 +1）；
+新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
+`lib/rust/api/account.dart`），见 §6 后的 #406 一节。
+
+2026-11-30（#389 分支，基于 main `463fac896`）只记增量、没有整表重算：修改 0、仅重命名 0、
+实质 0（`lib/pages/video/controller.dart` 与 UGC / PGC 两个简介控制器此前已有实质改动）、新增 **+5**
+（`bili-core/src/share_link.rs`、`bridge_flutter/src/api/share_link.rs`、`lib/rust/api/share_link.dart`、
+`app-slint/src/share.rs`、`app-slint/ui/icons/timer.svg`）、删除 0，见 §6 后的 #389 一节。
+
+2026-11-30（#388 分支，基于 main `8b94265a6`）只记增量、没有整表重算：修改 **+1**
+（`lib/http/sponsor_block_api.dart` 此前与上游相同）、仅重命名 **−2**、实质 **+3**
+（`post_segment_model.dart`、`segment_type.dart` 此前只被重命名提交触及）、新增 **+5**
+（`bili-domain/src/sponsor_block/submit.rs` 与四个图标）、删除 0，见 §6 后的 #388 一节。
+
+2026-11-30（#387 分支，基于 main `990ebca89`）按 §6 重算：**855 / 318 / 537 / 1219 / 378**。
+同一方法在 `990ebca89` 上读出 855 / 319 / 536 / 1210 / 378——上一版记的 320 / 535 / 1190 / 394
+已被其间合并的分支带过时（本次只回填，没有逐条追溯）。本分支的增量：
+`lib/models/common/sponsor_block/segment_model.dart` 从「仅重命名」转入「实质改动」；新增 9 个
+（`bili-domain/src/sponsor_block/skip.rs`、`app-slint` 的 `sponsor.rs` / `toast.rs` /
+`sponsor.slint` / `toast.slint` 与四个图标），见 §6 后的 #387 一节。
 
 2026-11-29（#364 分支，基于 #363）新增 Slint 搜索结果页的 UI 与宿主文件各 1 个；
 未碰上游既有文件，按 §6 的增量为 **855 / 320 / 535 / 1190 / 394**。综合结果中
@@ -1066,6 +1091,59 @@ Slint 的七标签表放进 `bili_domain::search_filter::SEARCH_TABS`，Flutter 
 `bili_domain::search_filter` 的表（及单测里的对照），界面措辞以外的东西不回 Dart。
 新增文件：`rust/crates/bili-domain/src/search_filter.rs`、`bridge_flutter/src/api/search_filter.rs`、
 生成的 `lib/rust/api/search_filter.dart`、`lib/services/rust/rust_search_filter.dart`。
+
+### 空降助手跳过判定下沉 Rust（#387，2026-11-30）
+
+`lib/pages/sponsor_block/block_mixin.dart` 里的跳过判定——按分类开关过滤、`SkipType`
+状态机（总是 / 一次 / 手动 / 仅显示）、离开片段时重置手动提示、起播连跳
+（`getFirstSegment`）、进度条比例——搬到 `bili_domain::sponsor_block::skip`，Dart 只存跟踪
+状态跨 FFI 传（`sponsorSkipPlan` / `sponsorSkipOnPosition` / `sponsorSkipFirstSegment`）。
+`lib/models/common/sponsor_block/segment_model.dart` 只剩查表（删 `fromItemModel` 与
+`IntRecordExt`）；`lib/pages/video/controller.dart` 的两个 `handleSBData` 调用点改吃 Rust 的
+`SkipSegment`，下载缓存那条经 `sponsor_block_compat.dart` 的反向适配转过去。
+
+**同步上游时**：上游若改跳过规则（何时跳、手动提示何时重置、最短时长、起播 100ms 阈值），
+改 `skip.rs`（及单测），不要把 Dart 判定带回来；界面（提示文案、按钮、对话框）照常同步到 Dart。
+
+### 空降助手写接口迁到 Rust（#388，2026-11-30）
+
+投票 / 改分类（`voteOnSponsorTime`）、跳过上报（`viewedVideoSponsorTime`）、提交片段
+（`POST skipSegments`）三条写接口从 `lib/http/sponsor_block.dart` 删掉，改走
+`bili_api::sponsor_block`（`vote_on_segment` / `report_viewed` / `post_segments`），Dart 经
+`RustSponsorBlock.vote` / `changeCategory` / `reportViewed` / `postSegments` 调用；
+`lib/http/sponsor_block_api.dart` 删了对应的三个路径常量。`postPortVideo` 不在范围内，留着。
+提交面板的编辑约束——分类允许哪些动作（原 `SegmentType.toActionType`，已删）、改分类 / 改动作 /
+改起止时的连带修正（原 `PostPanel.updateSegment` 与两个 `onSelected`）——搬到
+`bili_domain::sponsor_block::submit`，`PostSegmentModel` 只留可变表单状态与 `toRust` / `assign`
+两个形状转换（动态截图对话框也用它，所以没删）。
+
+**同步上游时**：上游若改这三条写接口的请求面或提交面板的约束，改 `bili_api::sponsor_block`
+与 `submit.rs`（及单测），不要把 Dart 实现带回来；面板的布局与文案照常同步到 Dart。
+
+### 分享链接下沉 Rust（#389，2026-11-30）
+
+UGC / PGC 简介控制器 `actionShareVideo` 里的链接拼接（`/video/<BV>/`，分 P 大于 1 才带
+`?p=N`；PGC `/bangumi/play/ep<id>`）与 `VideoDetailController.playedTimePos`（精确分享的
+`t=秒`，已删）搬到 `bili_core::share_link`，Dart 经 `ugcShareLink` / `pgcShareUrl` 调用。
+秒数照 Dart `ms / 1000` 的写法（整秒 `12.0`）。音频页（`lib/pages/audio/controller.dart`）
+的链接不带分 P 与时间，不在本单范围，原样留着。
+
+**同步上游时**：上游若改分享链接或时间参数的拼法，改 `share_link.rs`（及单测），不要把
+Dart 拼接带回来；菜单项与文案照常同步到 Dart。
+
+### 账号模型与按接口选账号下沉 Rust（#406，2026-11-30）
+
+`ApiType.apiTypeSet` / `loginApi`（`lib/utils/accounts/api_type.dart`，已删）搬到
+`bili_domain::account` 的接口表，键仍是 Dart `Api.*` 常量原值；`AccountManager.findAccount`、
+`RustRequest.accountFor`、设置页「了解账号模式」改查 Rust。未登录拒发心跳、`Accounts.history` 的
+回退、`LoginAccount` 的 mid / csrf / 账号头（含 `IdUtils.genAuroraEid`，已删）、`getCookies` 的
+路径排序、Cookie 登录的 `validateCookie`（已删）也都改由 Rust 推导。`Accounts.set` 的槽位挪动与
+`setAccount` 的同 mid 覆盖仍在 Dart（和 Hive 对象缠在一起），Rust 有同规则的 `AccountSlots` 给
+Slint 用，随 Flutter 改接 `bili-store`（ADR-005 决策五 E2，#407 起待所有者定）时删 Dart 那份。
+
+**同步上游时**：上游若在 `apiTypeSet` / `loginApi` 增删接口，或改账号头、Cookie 规则，改
+`bili_domain::account`（及 `tests/fixtures/account/dart_baseline.json` 与单测），不要把 Dart 表带回来；
+`AccountType` 的文案照常同步到 Dart。
 
 ### 投屏：DLNA 与 TV 取流迁到 Rust（#390，2026-11-30）
 

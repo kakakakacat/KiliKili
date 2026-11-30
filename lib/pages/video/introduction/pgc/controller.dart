@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:kilikili/common/widgets/dialog/simple_dialog_option.dart';
-import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/services/rust/rust_fav.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/http/search.dart';
@@ -18,6 +17,7 @@ import 'package:kilikili/models_new/video/video_detail/stat_detail.dart';
 import 'package:kilikili/pages/common/common_intro_controller.dart';
 import 'package:kilikili/pages/dynamics_repost/view.dart';
 import 'package:kilikili/pages/video/reply/controller.dart';
+import 'package:kilikili/rust/api/share_link.dart';
 import 'package:kilikili/plugin/pl_player/models/play_repeat.dart';
 import 'package:kilikili/services/rust/pgc_detail_compat.dart';
 import 'package:kilikili/services/rust/rust_pgc.dart';
@@ -184,8 +184,11 @@ class PgcIntroController extends CommonIntroController {
   // 分享视频
   @override
   void actionShareVideo(BuildContext context) {
-    String videoUrl =
-        '${HttpString.baseUrl}/bangumi/play/ep$epId${videoDetailCtr.playedTimePos(false)}';
+    // 链接怎么拼在 Rust（bili_core::share_link，#389）。
+    final videoUrl = pgcShareUrl(
+      epId: epId,
+      playedMs: videoDetailCtr.playedTime?.inMilliseconds,
+    );
     showDialog(
       context: context,
       builder: (_) => SimpleDialog(
@@ -460,7 +463,10 @@ class PgcIntroController extends CommonIntroController {
       SmartDialog.showToast('已三连');
       return;
     }
-    final result = await RustVideoWrite.pgcTriple(epId: epId, seasonId: seasonId);
+    final result = await RustVideoWrite.pgcTriple(
+      epId: epId,
+      seasonId: seasonId,
+    );
     if (result case Success(:final response)) {
       late final stat = _stat;
       if (response.like == 1 && !hasLike.value) {

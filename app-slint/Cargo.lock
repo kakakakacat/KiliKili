@@ -565,6 +565,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bili-store"
+version = "0.1.0"
+dependencies = [
+ "bili-domain",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bincode"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2783,11 +2793,13 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 name = "kilikili-slint"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "bili-api",
  "bili-core",
  "bili-danmaku",
  "bili-domain",
  "bili-protocol",
+ "bili-store",
  "chrono",
  "getrandom 0.3.4",
  "glow",
@@ -2805,6 +2817,7 @@ dependencies = [
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
+ "webbrowser",
 ]
 
 [[package]]

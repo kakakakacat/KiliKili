@@ -1,0 +1,672 @@
+// 空降助手（SponsorBlock，#387 / #388）：进度条上的片段色块、手动跳过按钮、
+// 片段列表（含投票、更改类别）、提交片段面板。
+//
+// 跳不跳、什么时候跳都在 Rust（bili_domain::sponsor_block::skip，宿主
+// src/sponsor.rs）；这里只画 Rust 写进来的东西、把点击转回去。
+
+export struct SponsorMark {
+    start: float,
+    end: float,
+    color: color,
+}
+
+export struct SponsorItem {
+    title: string,
+    color: color,
+    // 「00:12.000 至 01:30.500」
+    range: string,
+    // 跳过方式的名称（总是跳过 / 跳过一次 / …）。
+    mode: string,
+    // 终点为 0 的片段（整片类）不给跳转按钮（基线同）。
+    can-jump: bool,
+    // 「仅显示」的片段按钮是「跳至此片段」，其余是「跳过此片段」。
+    show-only: bool,
+}
+
+export struct SponsorPrompt {
+    id: int,
+    text: string,
+}
+
+// 分类表里的一项（顺序与 Rust 的 CATEGORIES 一致，下标即编号）。
+export struct SponsorCategory {
+    title: string,
+    color: color,
+}
+
+// 提交面板里的一条待提交片段（#388）。约束（分类允许哪些动作、起止怎么连带
+// 修正）都在 Rust 算好了，这里只照着画。
+export struct SponsorDraft {
+    start: string,
+    end: string,
+    // 「整个视频」不给起止。
+    show-range: bool,
+    // 精彩时刻只有一个时间点。
+    point: bool,
+    category: int,
+    category-title: string,
+    color: color,
+    action: int,
+    action-title: string,
+    // 下标与 Sponsor.actions 对应：这个分类能不能选该动作。
+    allowed: [bool],
+}
+
+export global Sponsor {
+    // ---- Rust 写入 ----
+    // 开关。默认关，与 Flutter 的 `Pref.enableSponsorBlock` 一致（仓库所有者
+    // 2026-11-30 选定）；设置页在模块 10，在那之前开关放在播放器上。
+    in property <bool> enabled;
+    in property <[SponsorMark]> marks;
+    in property <[SponsorItem]> items;
+    // 手动跳过的提示，最新的在最前（基线 `listData.insert(0, …)`）。
+    in property <[SponsorPrompt]> prompts;
+
+    // ---- 意图 ----
+    callback toggle();
+    // 片段列表第 i 项的跳过 / 跳至按钮。
+    callback jump(int);
+    // 点了某条手动跳过提示。
+    callback prompt-skip(int /* id */);
+
+    // ---- 投票（#388） ----
+    in property <[SponsorCategory]> categories;
+    // 片段列表第 i 项：赞成（true）/ 反对票。
+    callback vote(int, bool);
+    // 片段列表第 i 项改成第 c 个分类。
+    callback change-category(int, int);
+
+    // ---- 提交片段（#388） ----
+    in property <[string]> actions;
+    in property <bool> post-visible;
+    in property <[SponsorDraft]> drafts;
+    in property <bool> posting;
+    callback post-open();
+    callback post-close();
+    callback draft-add();
+    callback draft-remove(int);
+    // 第 i 条的起点（true）/ 终点：设为当前位置（true）或视频开头 / 结尾。
+    callback draft-bound(int, bool, bool);
+    callback draft-category(int, int);
+    callback draft-action(int, int);
+    // 已在界面上确认过（基线「确定无误再提交」）。
+    callback submit();
+}
+
+// 文字小按钮（菜单项、面板里的操作）。
+component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <length> font-size: 13px;
+    in property <brush> text-color: white;
+    callback clicked();
+    width: label.preferred-width + 16px;
+    height: 28px;
+    border-radius: 6px;
+    background: root.enabled && touch.has-hover ? #ffffff22 : #ffffff10;
+    label := Text {
+        text: root.text;
+        color: root.enabled ? root.text-color : #ffffff55;
+        font-size: root.font-size;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 一行可点的菜单项（投票菜单、分类 / 动作选择）。
+component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <color> dot: transparent;
+    in property <bool> enabled: true;
+    in property <bool> selected;
+    callback clicked();
+    height: 40px;
+    background: root.enabled && touch.has-hover ? #ffffff18 : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        if root.dot != transparent: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: root.dot;
+        }
+        Text {
+            text: root.text;
+            color: !root.enabled ? #ffffff55 : root.selected ? #fb7299 : white;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 画在进度条轨道里的色块。
+export component SponsorMarks inherits Rectangle {
+    for m in Sponsor.marks: Rectangle {
+        x: parent.width * m.start;
+        width: max(2px, parent.width * (m.end - m.start));
+        height: parent.height;
+        background: m.color;
+    }
+}
+
+// 手动跳过的提示条，叠在播放器左下角。
+export component SponsorPrompts inherits VerticalLayout {
+    spacing: 5px;
+    alignment: end;
+    for p in Sponsor.prompts: HorizontalLayout {
+        alignment: start;
+        Rectangle {
+            width: prompt-text.preferred-width + 16px;
+            height: prompt-text.preferred-height + 8px;
+            border-radius: 4px;
+            background: prompt-touch.has-hover ? #3a3a3aee : #2a2a2acc;
+            prompt-text := Text {
+                text: p.text;
+                color: white;
+                font-size: 14px;
+            }
+
+            prompt-touch := TouchArea {
+                clicked => {
+                    Sponsor.prompt-skip(p.id);
+                }
+            }
+        }
+    }
+}
+
+// 片段列表（基线 `showSBDetail` 的对话框）。
+export component SponsorList inherits Rectangle {
+    // 外面（播放器）的可用尺寸；弹窗里拿不到 parent 的尺寸。
+    in property <length> avail-width;
+    in property <length> avail-height;
+    callback close();
+    // 0：片段列表；1：第 target 项的投票菜单；2：第 target 项的分类选择（#388，
+    // 基线 `_showVoteDialog` / `_showCategoryDialog`）。弹窗每次打开都重建，
+    // 不用手动复位。
+    property <int> mode;
+    property <int> target;
+    property <length> content: mode == 0 ? Sponsor.items.length * 56px + 20px : mode == 1 ? 3 * 40px + 20px : Sponsor.categories.length * 40px + 20px;
+    width: min(360px, avail-width - 32px);
+    height: min(content, avail-height - 32px);
+    border-radius: 12px;
+    background: #202020f2;
+    if mode == 1: VerticalLayout {
+        padding-top: 10px;
+        padding-bottom: 10px;
+        MenuRow {
+            text: "赞成票";
+            clicked => {
+                root.close();
+                Sponsor.vote(root.target, true);
+            }
+        }
+
+        MenuRow {
+            text: "反对票";
+            clicked => {
+                root.close();
+                Sponsor.vote(root.target, false);
+            }
+        }
+
+        MenuRow {
+            text: "更改类别";
+            clicked => {
+                root.mode = 2;
+            }
+        }
+    }
+    if mode == 2: Flickable {
+        content-height: root.content;
+        VerticalLayout {
+            width: root.width;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            for c[ci] in Sponsor.categories: MenuRow {
+                text: c.title;
+                dot: c.color;
+                clicked => {
+                    root.close();
+                    Sponsor.change-category(root.target, ci);
+                }
+            }
+        }
+    }
+    if mode == 0: Flickable {
+        content-height: root.content;
+        VerticalLayout {
+            padding-top: 10px;
+            padding-bottom: 10px;
+            for item[i] in Sponsor.items: Rectangle {
+                height: 56px;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    spacing: 8px;
+                    Rectangle {
+                        y: 14px;
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: item.color;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: item.title;
+                            color: white;
+                            font-size: 14px;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: item.range;
+                            color: #ffffffaa;
+                            font-size: 13px;
+                        }
+                    }
+
+                    Text {
+                        text: item.mode;
+                        color: #ffffffcc;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+
+                    // 投票 / 更改类别（#388）。
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: vote-touch.has-hover ? #ffffff22 : transparent;
+                        Image {
+                            source: @image-url("icons/how_to_vote.svg");
+                            colorize: #ffffffb3;
+                            width: 18px;
+                            height: 18px;
+                        }
+
+                        vote-touch := TouchArea {
+                            clicked => {
+                                root.target = i;
+                                root.mode = 1;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 36px;
+                        if item.can-jump: Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: jump-touch.has-hover ? #ffffff22 : transparent;
+                            Image {
+                                source: item.show-only ? @image-url("icons/locate.svg") : @image-url("icons/skip_next.svg");
+                                colorize: #ffffffb3;
+                                width: 18px;
+                                height: 18px;
+                            }
+
+                            jump-touch := TouchArea {
+                                clicked => {
+                                    root.close();
+                                    Sponsor.jump(i);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 提交片段面板（#388，基线 `PostPanel`）。叠在播放器上，不用 PopupWindow：
+// 里面要点很多下，PopupWindow 默认点一下就关。
+export component SponsorPost inherits Rectangle {
+    in property <length> avail-width;
+    in property <length> avail-height;
+    // 0：无；1：第 pick-row 条选分类；2：选动作；3：提交确认。
+    property <int> overlay;
+    property <int> pick-row;
+    property <length> list-height: Sponsor.drafts.length == 0 ? 88px : Sponsor.drafts.length * 128px + 8px;
+    width: min(440px, avail-width - 32px);
+    // 至少 400px：分类选择叠在面板里，太矮要滚好几屏。
+    height: min(max(400px, 48px + list-height + 56px), avail-height - 32px);
+    border-radius: 12px;
+    background: #202020f2;
+    // 吞掉面板空白处的点击，免得点穿到播放器上（切暂停）。
+    TouchArea { }
+
+    HorizontalLayout {
+            y: 0;
+            width: root.width;
+            height: 48px;
+            padding-left: 16px;
+            padding-right: 8px;
+            spacing: 4px;
+            Text {
+                text: "提交片段";
+                color: white;
+                font-size: 16px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: add-touch.has-hover ? #ffffff22 : transparent;
+                Image {
+                    source: @image-url("icons/add.svg");
+                    colorize: white;
+                    width: 22px;
+                    height: 22px;
+                }
+
+                add-touch := TouchArea {
+                    clicked => {
+                        Sponsor.draft-add();
+                    }
+                }
+            }
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: close-touch.has-hover ? #ffffff22 : transparent;
+                Image {
+                    source: @image-url("icons/close.svg");
+                    colorize: white;
+                    width: 22px;
+                    height: 22px;
+                }
+
+                close-touch := TouchArea {
+                    clicked => {
+                        Sponsor.post-close();
+                    }
+                }
+            }
+        }
+
+        // 不放进布局、显式给几何：放在 VerticalLayout 里时内容宽度跟着首选宽度
+        // 走，卡片要么不撑满、要么整体偏出视口。
+        Flickable {
+            x: 0;
+            y: 48px;
+            width: root.width;
+            height: root.height - 48px - 56px;
+            content-height: root.list-height;
+            VerticalLayout {
+                width: root.width;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 8px;
+                alignment: start;
+                if Sponsor.drafts.length == 0: Text {
+                    height: 80px;
+                    text: "没有待提交的片段，点右上角 + 添加";
+                    color: #ffffff88;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                for d[di] in Sponsor.drafts: Rectangle {
+                    height: 120px;
+                    border-radius: 10px;
+                    background: #ffffff10;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            height: 28px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 10px;
+                                height: 10px;
+                                border-radius: 5px;
+                                background: d.color;
+                            }
+
+                            Text {
+                                text: "分类:";
+                                color: #ffffffaa;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+
+                            TextButton {
+                                text: d.category-title;
+                                text-color: #fb7299;
+                                clicked => {
+                                    root.pick-row = di;
+                                    root.overlay = 1;
+                                }
+                            }
+
+                            Text {
+                                text: "行为:";
+                                color: #ffffffaa;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+
+                            TextButton {
+                                text: d.action-title;
+                                text-color: #fb7299;
+                                clicked => {
+                                    root.pick-row = di;
+                                    root.overlay = 2;
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+
+                            TextButton {
+                                text: "移除";
+                                clicked => {
+                                    Sponsor.draft-remove(di);
+                                }
+                            }
+                        }
+
+                        if d.show-range: HorizontalLayout {
+                            spacing: 6px;
+                            height: 28px;
+                            Text {
+                                width: 120px;
+                                text: "开始: " + d.start;
+                                color: white;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+
+                            TextButton {
+                                text: "设为当前";
+                                clicked => {
+                                    Sponsor.draft-bound(di, true, true);
+                                }
+                            }
+
+                            TextButton {
+                                text: "视频开头";
+                                clicked => {
+                                    Sponsor.draft-bound(di, true, false);
+                                }
+                            }
+                        }
+                        if d.show-range && !d.point: HorizontalLayout {
+                            spacing: 6px;
+                            height: 28px;
+                            Text {
+                                width: 120px;
+                                text: "结束: " + d.end;
+                                color: white;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+
+                            TextButton {
+                                text: "设为当前";
+                                clicked => {
+                                    Sponsor.draft-bound(di, false, true);
+                                }
+                            }
+
+                            TextButton {
+                                text: "视频结尾";
+                                clicked => {
+                                    Sponsor.draft-bound(di, false, false);
+                                }
+                            }
+                        }
+                        if !d.show-range: Text {
+                            height: 28px;
+                            text: "整个视频";
+                            color: #ffffffaa;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            y: root.height - 56px;
+            width: root.width;
+            height: 56px;
+            padding-right: 16px;
+            alignment: end;
+            TextButton {
+                y: (parent.height - self.height) / 2;
+                height: 36px;
+                font-size: 14px;
+                text: Sponsor.posting ? "提交中…" : "提交";
+                enabled: Sponsor.drafts.length > 0 && !Sponsor.posting;
+                clicked => {
+                    root.overlay = 3;
+                }
+            }
+        }
+
+    // ---- 叠在面板上的选择 / 确认 ----
+    if overlay != 0: Rectangle {
+        border-radius: 12px;
+        background: #000000aa;
+        TouchArea {
+            clicked => {
+                root.overlay = 0;
+            }
+        }
+
+        if root.overlay == 1: cat-box := Rectangle {
+            width: min(300px, parent.width - 32px);
+            height: min(Sponsor.categories.length * 40px + 20px, parent.height - 32px);
+            border-radius: 12px;
+            background: #2a2a2a;
+            Flickable {
+                content-height: Sponsor.categories.length * 40px + 20px;
+                VerticalLayout {
+                    width: cat-box.width;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    for c[ci] in Sponsor.categories: MenuRow {
+                        text: c.title;
+                        dot: c.color;
+                        selected: root.pick-row < Sponsor.drafts.length && Sponsor.drafts[root.pick-row].category == ci;
+                        clicked => {
+                            Sponsor.draft-category(root.pick-row, ci);
+                            root.overlay = 0;
+                        }
+                    }
+                }
+            }
+        }
+        if root.overlay == 2: Rectangle {
+            width: min(240px, parent.width - 32px);
+            height: Sponsor.actions.length * 40px + 20px;
+            border-radius: 12px;
+            background: #2a2a2a;
+            VerticalLayout {
+                padding-top: 10px;
+                padding-bottom: 10px;
+                for a[ai] in Sponsor.actions: MenuRow {
+                    text: a;
+                    enabled: root.pick-row < Sponsor.drafts.length && ai < Sponsor.drafts[root.pick-row].allowed.length && Sponsor.drafts[root.pick-row].allowed[ai];
+                    selected: root.pick-row < Sponsor.drafts.length && Sponsor.drafts[root.pick-row].action == ai;
+                    clicked => {
+                        Sponsor.draft-action(root.pick-row, ai);
+                        root.overlay = 0;
+                    }
+                }
+            }
+        }
+        if root.overlay == 3: Rectangle {
+            width: min(280px, parent.width - 32px);
+            height: 120px;
+            border-radius: 12px;
+            background: #2a2a2a;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                Text {
+                    text: "确定无误再提交";
+                    color: white;
+                    font-size: 16px;
+                    vertical-stretch: 1;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    TextButton {
+                        text: "取消";
+                        text-color: #ffffffaa;
+                        clicked => {
+                            root.overlay = 0;
+                        }
+                    }
+
+                    TextButton {
+                        text: "确定提交";
+                        text-color: #fb7299;
+                        clicked => {
+                            root.overlay = 0;
+                            Sponsor.submit();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

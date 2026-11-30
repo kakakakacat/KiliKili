@@ -45,7 +45,7 @@ abstract final class RustVideoDetail {
         return null;
       }
 
-      // videoIntro 绑定 heartbeat 账号（lib/utils/accounts/api_type.dart）。
+      // videoIntro 绑定 heartbeat 账号（`bili_domain::account`）。
       // 这里必须与拦截器的选择一致，否则两条路径用的是不同账号。
       final account = Accounts.heartbeat;
       final cookie = await RustRequest.cookieFor(account, Api.videoIntro);

@@ -5,7 +5,6 @@ import 'dart:math';
 import 'package:kilikili/common/widgets/button/icon_button.dart';
 import 'package:kilikili/common/widgets/scroll_physics.dart' show ReloadMixin;
 import 'package:kilikili/http/api.dart';
-import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/http/init.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_space.dart';
@@ -23,6 +22,7 @@ import 'package:kilikili/pages/common/common_intro_controller.dart';
 import 'package:kilikili/pages/dynamics_repost/view.dart';
 import 'package:kilikili/pages/video/related/controller.dart';
 import 'package:kilikili/pages/video/reply/controller.dart';
+import 'package:kilikili/rust/api/share_link.dart';
 import 'package:kilikili/plugin/pl_player/models/play_repeat.dart';
 import 'package:kilikili/services/rust/rust_video_write.dart';
 import 'package:kilikili/services/service_locator.dart';
@@ -338,10 +338,14 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     final videoDetail = this.videoDetail.value;
     final cid = this.cid.value;
     final partIndex = videoDetail.pages?.indexWhere((e) => e.cid == cid);
-    final addIndex = partIndex != null && partIndex > 0;
-    final playedTimePos = videoDetailCtr.playedTimePos(addIndex);
-    final videoUrl =
-        '${HttpString.baseUrl}/video/$bvid/${addIndex ? '?p=${partIndex + 1}' : ''}';
+    // 链接与精确分享的时间参数怎么拼在 Rust（bili_core::share_link，#389）。
+    final link = ugcShareLink(
+      bvid: bvid,
+      partIndex: partIndex == null || partIndex < 0 ? null : partIndex,
+      playedMs: videoDetailCtr.playedTime?.inMilliseconds,
+    );
+    final videoUrl = link.url;
+    final preciseUrl = link.preciseUrl;
     showDialog(
       context: context,
       builder: (_) => SimpleDialog(
@@ -358,13 +362,13 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
               Get.back();
               Utils.copyText(videoUrl);
             },
-            trailing: playedTimePos.isNotEmpty
+            trailing: preciseUrl != null
                 ? iconButton(
                     tooltip: '精确分享',
                     icon: const Icon(Icons.timer_outlined),
                     onPressed: () {
                       Get.back();
-                      Utils.copyText('$videoUrl$playedTimePos');
+                      Utils.copyText(preciseUrl);
                     },
                   )
                 : null,

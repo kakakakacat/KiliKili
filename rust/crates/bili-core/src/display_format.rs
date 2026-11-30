@@ -60,6 +60,28 @@ pub fn duration(seconds: i64) -> String {
     }
 }
 
+/// 带毫秒的时间点：`mm:ss.sss`，满一小时写成 `hh:mm:ss.sss`；`0` 是 `00:00`。
+///
+/// 就是上面 [`duration`] 文档里提到的基线浮点分支（`DurationUtils.formatDuration`
+/// 收到 `ms / 1000` 时走它），空降助手的片段列表用它显示起止。秒的部分是
+/// `toStringAsFixed(3).padLeft(6, '0')`，所以整秒也写成 `05.000`；只有恰好
+/// 为 0 时走基线最前面的 `00:00` 特判。负数按 0 处理。
+#[must_use]
+pub fn timestamp_ms(ms: i64) -> String {
+    let ms = ms.max(0);
+    if ms == 0 {
+        return "00:00".to_owned();
+    }
+    let (h, m) = (ms / 3_600_000, ms % 3_600_000 / 60_000);
+    let rest = ms % 60_000;
+    let secs = format!("{:02}.{:03}", rest / 1000, rest % 1000);
+    if h == 0 {
+        format!("{m:02}:{secs}")
+    } else {
+        format!("{h:02}:{m:02}:{secs}")
+    }
+}
+
 /// 发布时间：「刚刚 / N分钟前 / N小时前 / 昨天 HH:mm / N天前 / MM-dd /
 /// yyyy-MM-dd」。基线 `DateFormatUtils.dateFormat`（不带自定义格式的那种用法）。
 ///
@@ -272,6 +294,15 @@ mod tests {
     #[test]
     fn the_threshold_looks_at_the_raw_value_like_the_baseline() {
         assert_eq!(count(99_999_999), "10000万");
+    }
+
+    #[test]
+    fn timestamps_keep_three_decimals_like_the_float_branch() {
+        assert_eq!(timestamp_ms(0), "00:00");
+        assert_eq!(timestamp_ms(5_000), "00:05.000");
+        assert_eq!(timestamp_ms(83_456), "01:23.456");
+        assert_eq!(timestamp_ms(3_723_004), "01:02:03.004");
+        assert_eq!(timestamp_ms(-1), "00:00");
     }
 
     #[test]

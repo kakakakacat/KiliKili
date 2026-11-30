@@ -52,6 +52,7 @@ mod pgc;
 mod player;
 mod popular;
 mod reply;
+mod reply_text;
 mod retry;
 mod search;
 mod search_result;
@@ -122,6 +123,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     search_result::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     player::install(&app, rt.handle().clone(), session.clone());
     danmaku::install(&app, rt.handle().clone(), session.clone());
+    reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);

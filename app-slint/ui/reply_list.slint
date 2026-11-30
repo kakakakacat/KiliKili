@@ -2,17 +2,18 @@
 // （根评论列表）与 `reply_reply/`（楼中楼）。
 //
 // 数据与规则全在 Rust（src/reply.rs → bili_api::grpc_reply、
-// bili_domain::reply_richtext），这里只摆。正文是 Rust 拼好的 StyledText，
+// bili_domain::reply_richtext），这里只摆。正文是 Rust 拼好的纯文本片段，
 // 可点的地方是 `kk:N` 链接，点了交回 Rust（`ReplyFeed.link`）。
 //
 // 本单只读、未登录：没有点赞 / 回复 / 长按菜单；表情与配图先用文字占位。
 
+import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 
 export struct ReplyPreview {
-    text: styled-text,
+    text: [ReplyTextSpan],
 }
 
 export struct ReplyRow {
@@ -27,7 +28,7 @@ export struct ReplyRow {
     top: bool,
     // 「3小时前 • IP属地：上海」。
     meta: string,
-    message: styled-text,
+    message: [ReplyTextSpan],
     // 点赞数，0 为空串。
     like: string,
     // 「红方  xxx」，没有为空串。
@@ -170,12 +171,10 @@ export component ReplyItem inherits Rectangle {
                 wrap: word-wrap;
             }
 
-            StyledText {
-                text: item.message;
-                default-color: Theme.on-surface;
-                default-font-size: 14px;
-                link-color: Theme.primary;
-                link-clicked(url) => {
+            ReplyText {
+                spans: item.message;
+                font-size: 14px;
+                link(url) => {
                     ReplyFeed.link(url);
                 }
             }
@@ -217,13 +216,11 @@ export component ReplyItem inherits Rectangle {
                 VerticalLayout {
                     padding: 8px;
                     spacing: 4px;
-                    for p in item.previews: StyledText {
-                        text: p.text;
-                        default-color: Theme.on-surface;
-                        default-font-size: 14px;
-                        link-color: Theme.primary;
+                    for p in item.previews: ReplyText {
+                        spans: p.text;
+                        font-size: 14px;
                         max-lines: 2;
-                        link-clicked(url) => {
+                        link(url) => {
                             ReplyFeed.link(url);
                         }
                     }

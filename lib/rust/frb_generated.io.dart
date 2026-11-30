@@ -5,6 +5,7 @@
 
 import 'package:kilikili/rust/api/account.dart';
 import 'package:kilikili/rust/api/audio.dart';
+import 'package:kilikili/rust/api/cast.dart';
 import 'package:kilikili/rust/api/cover_scrim.dart';
 import 'package:kilikili/rust/api/danmaku.dart';
 import 'package:kilikili/rust/api/dynamic.dart';
@@ -285,6 +286,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Dash dco_decode_box_autoadd_dash(dynamic raw);
+
+  @protected
+  DlnaDiscoverySnapshot dco_decode_box_autoadd_dlna_discovery_snapshot(
+    dynamic raw,
+  );
+
+  @protected
+  DlnaPositionInfo dco_decode_box_autoadd_dlna_position_info(dynamic raw);
+
+  @protected
+  DlnaTransportInfo dco_decode_box_autoadd_dlna_transport_info(dynamic raw);
 
   @protected
   DynPicPageData dco_decode_box_autoadd_dyn_pic_page_data(dynamic raw);
@@ -928,6 +940,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TransportSettings dco_decode_box_autoadd_transport_settings(dynamic raw);
 
   @protected
+  TvPlayUrlRequest dco_decode_box_autoadd_tv_play_url_request(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_16(dynamic raw);
 
   @protected
@@ -1075,6 +1090,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Dash dco_decode_dash(dynamic raw);
+
+  @protected
+  DlnaActionResult dco_decode_dlna_action_result(dynamic raw);
+
+  @protected
+  DlnaDevice dco_decode_dlna_device(dynamic raw);
+
+  @protected
+  DlnaDiscoveryPollResult dco_decode_dlna_discovery_poll_result(dynamic raw);
+
+  @protected
+  DlnaDiscoverySnapshot dco_decode_dlna_discovery_snapshot(dynamic raw);
+
+  @protected
+  DlnaDiscoveryStartResult dco_decode_dlna_discovery_start_result(dynamic raw);
+
+  @protected
+  DlnaPositionInfo dco_decode_dlna_position_info(dynamic raw);
+
+  @protected
+  DlnaPositionResult dco_decode_dlna_position_result(dynamic raw);
+
+  @protected
+  DlnaTransportInfo dco_decode_dlna_transport_info(dynamic raw);
+
+  @protected
+  DlnaTransportResult dco_decode_dlna_transport_result(dynamic raw);
+
+  @protected
+  DlnaTransportState dco_decode_dlna_transport_state(dynamic raw);
 
   @protected
   Durl dco_decode_durl(dynamic raw);
@@ -1534,6 +1579,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DanmakuBucketItem> dco_decode_list_danmaku_bucket_item(dynamic raw);
+
+  @protected
+  List<DlnaDevice> dco_decode_list_dlna_device(dynamic raw);
 
   @protected
   List<Durl> dco_decode_list_durl(dynamic raw);
@@ -2481,6 +2529,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Dash? dco_decode_opt_box_autoadd_dash(dynamic raw);
+
+  @protected
+  DlnaDiscoverySnapshot? dco_decode_opt_box_autoadd_dlna_discovery_snapshot(
+    dynamic raw,
+  );
+
+  @protected
+  DlnaPositionInfo? dco_decode_opt_box_autoadd_dlna_position_info(dynamic raw);
+
+  @protected
+  DlnaTransportInfo? dco_decode_opt_box_autoadd_dlna_transport_info(
+    dynamic raw,
+  );
 
   @protected
   DynPicPageData? dco_decode_opt_box_autoadd_dyn_pic_page_data(dynamic raw);
@@ -4156,6 +4217,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TransportSettings dco_decode_transport_settings(dynamic raw);
 
   @protected
+  TvPlayUrlRequest dco_decode_tv_play_url_request(dynamic raw);
+
+  @protected
+  TvPlayUrlResult dco_decode_tv_play_url_result(dynamic raw);
+
+  @protected
   int dco_decode_u_16(dynamic raw);
 
   @protected
@@ -4569,6 +4636,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Dash sse_decode_box_autoadd_dash(SseDeserializer deserializer);
+
+  @protected
+  DlnaDiscoverySnapshot sse_decode_box_autoadd_dlna_discovery_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DlnaPositionInfo sse_decode_box_autoadd_dlna_position_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DlnaTransportInfo sse_decode_box_autoadd_dlna_transport_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   DynPicPageData sse_decode_box_autoadd_dyn_pic_page_data(
@@ -5474,6 +5556,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TvPlayUrlRequest sse_decode_box_autoadd_tv_play_url_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int sse_decode_box_autoadd_u_16(SseDeserializer deserializer);
 
   @protected
@@ -5663,6 +5750,50 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Dash sse_decode_dash(SseDeserializer deserializer);
+
+  @protected
+  DlnaActionResult sse_decode_dlna_action_result(SseDeserializer deserializer);
+
+  @protected
+  DlnaDevice sse_decode_dlna_device(SseDeserializer deserializer);
+
+  @protected
+  DlnaDiscoveryPollResult sse_decode_dlna_discovery_poll_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DlnaDiscoverySnapshot sse_decode_dlna_discovery_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DlnaDiscoveryStartResult sse_decode_dlna_discovery_start_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DlnaPositionInfo sse_decode_dlna_position_info(SseDeserializer deserializer);
+
+  @protected
+  DlnaPositionResult sse_decode_dlna_position_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DlnaTransportInfo sse_decode_dlna_transport_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DlnaTransportResult sse_decode_dlna_transport_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DlnaTransportState sse_decode_dlna_transport_state(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Durl sse_decode_durl(SseDeserializer deserializer);
@@ -6198,6 +6329,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DanmakuBucketItem> sse_decode_list_danmaku_bucket_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<DlnaDevice> sse_decode_list_dlna_device(SseDeserializer deserializer);
 
   @protected
   List<Durl> sse_decode_list_durl(SseDeserializer deserializer);
@@ -7427,6 +7561,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Dash? sse_decode_opt_box_autoadd_dash(SseDeserializer deserializer);
+
+  @protected
+  DlnaDiscoverySnapshot? sse_decode_opt_box_autoadd_dlna_discovery_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DlnaPositionInfo? sse_decode_opt_box_autoadd_dlna_position_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DlnaTransportInfo? sse_decode_opt_box_autoadd_dlna_transport_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   DynPicPageData? sse_decode_opt_box_autoadd_dyn_pic_page_data(
@@ -9654,6 +9803,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TransportSettings sse_decode_transport_settings(SseDeserializer deserializer);
 
   @protected
+  TvPlayUrlRequest sse_decode_tv_play_url_request(SseDeserializer deserializer);
+
+  @protected
+  TvPlayUrlResult sse_decode_tv_play_url_result(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_16(SseDeserializer deserializer);
 
   @protected
@@ -10154,6 +10309,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_dash(Dash self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_dlna_discovery_snapshot(
+    DlnaDiscoverySnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_dlna_position_info(
+    DlnaPositionInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_dlna_transport_info(
+    DlnaTransportInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_dyn_pic_page_data(
@@ -11395,6 +11568,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_tv_play_url_request(
+    TvPlayUrlRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_16(int self, SseSerializer serializer);
 
   @protected
@@ -11639,6 +11818,63 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_dash(Dash self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dlna_action_result(
+    DlnaActionResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dlna_device(DlnaDevice self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dlna_discovery_poll_result(
+    DlnaDiscoveryPollResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dlna_discovery_snapshot(
+    DlnaDiscoverySnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dlna_discovery_start_result(
+    DlnaDiscoveryStartResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dlna_position_info(
+    DlnaPositionInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dlna_position_result(
+    DlnaPositionResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dlna_transport_info(
+    DlnaTransportInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dlna_transport_result(
+    DlnaTransportResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dlna_transport_state(
+    DlnaTransportState self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_durl(Durl self, SseSerializer serializer);
@@ -12330,6 +12566,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_danmaku_bucket_item(
     List<DanmakuBucketItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dlna_device(
+    List<DlnaDevice> self,
     SseSerializer serializer,
   );
 
@@ -13955,6 +14197,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_dash(Dash? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_dlna_discovery_snapshot(
+    DlnaDiscoverySnapshot? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_dlna_position_info(
+    DlnaPositionInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_dlna_transport_info(
+    DlnaTransportInfo? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_dyn_pic_page_data(
@@ -16806,6 +17066,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_transport_settings(
     TransportSettings self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tv_play_url_request(
+    TvPlayUrlRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tv_play_url_result(
+    TvPlayUrlResult self,
     SseSerializer serializer,
   );
 

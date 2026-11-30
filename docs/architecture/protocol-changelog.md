@@ -34,6 +34,7 @@ fixture（它们带有同一个版本号，对不上时 golden 测试会失败�
 | 专栏计数的 WBI 参数集（`mobi_app=pc`、`from=web`、`gaia_source=main_web` 三个固定参数一并进签名） | 2026-11-23，S5 续单第一批 / issue #150 | 无独立生成器，核对方向相反，见下 | `bili-api/src/dynamic.rs` 的 `article_info_request_signs_the_three_fixed_params` |
 | 登录请求面：设备号（16 随机字节 + 7 字节 BCD 本地时间 + 8 随机字节 + 和校验）、`login_session_id`（md5(buvid+毫秒)）、密码与 `dt` 的 RSA PKCS#1 v1.5 加密及 `dt` 多出的一层百分号编码 | 2026-11-16，S14 / issue #65 | 无独立生成器，核对方向相反，见下 | `bili-protocol/src/login_ids.rs`、`login_crypto.rs` 的单测，`bili-api/tests/login_golden.rs`，`test/services/rust/login_parity_test.dart` |
 | Slint 搜索结果请求头（搜索域名 origin / referer、浏览器 UA，覆盖默认匿名头） | 2026-11-29，issue #364 | 对照 Flutter `RustSearch._searchHeaders`；搜索词用脱敏样例 | `bili-api/src/search.rs::result_headers_replace_default_identity` |
+| 投屏取流 `/x/tv/playurl` 的 APP 参数集（`access_key` 与 `mobile_access_key` 同值成对出现、`is_proj=1`、`fourk=1`、`protocol=0`、`qn` 缺省 80、UGC/PGC 的 `object_id`/`playurl_type` 二选一） | 2026-11-30，issue #390 | 独立 Python 算签名期望（`tests/fixtures/tv_play_url/request.json`） | `bili-api/tests/tv_play_url_golden.rs`、`test/services/rust/tv_play_url_parity_test.dart` |
 
 APP 签名与 WBI 是两套，差异（盐、时间字段、签名字段、值的编码口径）列在
 `bili-protocol/src/app_sign.rs` 的模块文档里。两者在当前参数集上碰巧同
@@ -282,3 +283,12 @@ Web Cookie。此前只迁移各调用点的显式参数，遗漏了这一层拦�
 `/x/polymer/web-dynamic/v1/detail/pic` 保留 `id` 与
 `web_location=333.1368` 两个查询参数；Rust 接管请求和响应解析，
 `data: null` 仍按成功且无图处理。缺少 `src` 的图片不进入预览列表。
+
+## 2026-11-30：投屏取流迁入 Rust（#390）
+
+`/x/tv/playurl` 的请求构造从 `VideoHttp.tvPlayUrl` 搬到
+`bili_api::tv_play_url`，参数与基线逐个一致。仍走 `api.bilibili.com`、
+仍按 video 账号带 Cookie 与账号头（基线由拦截器补），APP 签名照旧由
+调用点自己做而非拦截器。`object_id` / `playurl_type` 的 UGC/PGC 二选一
+从 `VideoDetailController.onCast` 收进 Rust。匿名请求实测 `code 0`，给到
+720P 整段流。DLNA（局域网协议，非 B 站协议）不在本表范围。

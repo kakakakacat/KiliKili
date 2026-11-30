@@ -101,6 +101,13 @@ pub mod api {
     pub const DELETE_FOLDER: &str = "/x/v3/fav/folder/del";
     pub const FAV_FAV_FOLDER: &str = "/x/v3/fav/folder/fav";
     pub const UNFAV_FAV_FOLDER: &str = "/x/v3/fav/folder/unfav";
+    // 新建 / 编辑收藏夹、两种排序、封面上传（#425），基线同样全落到主账号。
+    pub const FAV_FOLDER_INFO: &str = "/x/v3/fav/folder/info";
+    pub const ADD_FOLDER: &str = "/x/v3/fav/folder/add";
+    pub const EDIT_FOLDER: &str = "/x/v3/fav/folder/edit";
+    pub const SORT_FAV_FOLDER: &str = "/x/v3/fav/folder/sort";
+    pub const SORT_FAV: &str = "/x/v3/fav/resource/sort";
+    pub const UPLOAD_IMAGE: &str = "/x/upload/web/image";
     // 三张日志（#412），基线 `Api.loginLog` / `coinLog` / `expLog`
     pub const LOGIN_LOG: &str = "/x/member/web/login/log";
     pub const COIN_LOG: &str = "/x/member/web/coin/log";
@@ -401,6 +408,12 @@ mod tests {
             api::DELETE_FOLDER,
             api::FAV_FAV_FOLDER,
             api::UNFAV_FAV_FOLDER,
+            api::FAV_FOLDER_INFO,
+            api::ADD_FOLDER,
+            api::EDIT_FOLDER,
+            api::SORT_FAV_FOLDER,
+            api::SORT_FAV,
+            api::UPLOAD_IMAGE,
         ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }

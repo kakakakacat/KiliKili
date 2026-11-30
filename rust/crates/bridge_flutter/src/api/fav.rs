@@ -1326,3 +1326,88 @@ pub fn fav_detail_reached_end(
         media_count,
     )
 }
+
+// ------------------------------------------------------------ 收藏夹编辑与排序（#425）
+//
+// 规则在 `bili_domain::mine`，Slint 宿主用同一套。纯计算，`#[frb(sync)]`。
+
+/// 新建 / 编辑页的字段规则与长度上限。
+#[derive(Debug, Clone, Copy)]
+pub struct FavEditFields {
+    /// 显示「封面」一行。
+    pub cover: bool,
+    /// 名称可改。
+    pub title_editable: bool,
+    /// 显示「简介」一行。
+    pub intro: bool,
+    /// 名称最多几个字。
+    pub title_max: i64,
+    /// 简介最多几个字。
+    pub intro_max: i64,
+}
+
+/// 新建（`attr` 为空）或编辑某个收藏夹时哪些字段能动：默认收藏夹只能切
+/// 公开 / 私密。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_edit_fields(attr: Option<i64>) -> FavEditFields {
+    let f = bili_domain::mine::fav_edit_fields(attr);
+    FavEditFields {
+        cover: f.cover,
+        title_editable: f.title_editable,
+        intro: f.intro,
+        title_max: bili_domain::mine::FAV_TITLE_MAX_CHARS as i64,
+        intro_max: bili_domain::mine::FAV_INTRO_MAX_CHARS as i64,
+    }
+}
+
+/// 提交前校验：名称为空时返回真（基线只判空，不 trim）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_edit_title_empty(title: String) -> bool {
+    bili_domain::mine::fav_edit_check(&title).is_some()
+}
+
+/// 接口的 `privacy`：公开 0、私密 1。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_privacy(is_public: bool) -> i64 {
+    bili_domain::mine::fav_privacy(is_public)
+}
+
+/// 收藏夹内容能不能排序（内容数不超过 1000）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_sort_allowed(media_count: i64) -> bool {
+    bili_domain::mine::fav_sort_allowed(media_count)
+}
+
+/// 收藏夹排序：第 `from` 项能不能挪到 `to`（默认收藏夹不动）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_folder_reorder_allowed(from: i64, to: i64) -> bool {
+    match (usize::try_from(from), usize::try_from(to)) {
+        (Ok(from), Ok(to)) => bili_domain::mine::fav_folder_reorder_allowed(from, to),
+        _ => false,
+    }
+}
+
+/// 收藏夹排序的 `sort`：全部 id 按目标顺序逗号连接。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_folder_sort_payload(ids: Vec<i64>) -> String {
+    bili_domain::mine::fav_folder_sort_payload(&ids)
+}
+
+/// 收藏夹内容排序的一步：把 `items[from]` 挪到 `to`（挪完后的下标）的操作
+/// 串；原地不动或越界时为空。`items` 是挪之前的列表。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_sort_op(items: Vec<FavMedia>, from: i64, to: i64) -> Option<String> {
+    let keys: Vec<(Option<i64>, Option<i64>)> = items.iter().map(|m| (m.id, m.kind)).collect();
+    bili_domain::mine::fav_sort_op(
+        &keys,
+        usize::try_from(from).ok()?,
+        usize::try_from(to).ok()?,
+    )
+}

@@ -18,7 +18,8 @@
 //! - **到底**：空页，或 `mine::fav_detail_reached_end`。搜索只看空页与
 //!   `has_more == false`（基线搜索控制器）。
 //! - **点开**：稿件进详情页；失效进 UP 主空间、音频、番剧都还没迁移，提示。
-//!   「播放全部」随 #433，「排序 / 编辑信息」随 #425，「分享至动态」属模块 7。
+//!   「播放全部」随 #433，「分享至动态」属模块 7；「排序 / 编辑信息」在
+//!   [`crate::fav_edit`]（#425）。
 //!
 //! 调试：`KK_NAV=…:fav-detail=<media_id>` 打开一个收藏夹，`fav-select=n`、
 //! `fav-order=n`、`fav-desc=0|1`、`fav-menu=order|page|more`、`fav-remove=n`、
@@ -190,8 +191,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     });
     ui.on_share(share);
     ui.on_toggle_fav(toggle_fav);
-    ui.on_sort_items(|| not_migrated("收藏夹内容排序"));
-    ui.on_edit(|| not_migrated("编辑收藏夹"));
+    ui.on_sort_items(crate::fav_edit::open_item_sort);
+    ui.on_edit(|| {
+        if let Some(id) = with_state(|s| s.media_id) {
+            crate::fav_edit::open_edit(id);
+        }
+    });
     ui.on_clean(clean);
     ui.on_delete_folder(ask_delete_folder);
     ui.on_up_clicked(|| not_migrated("个人空间"));
@@ -514,6 +519,10 @@ fn load(which: Which, fresh: bool) {
         let page = job.page;
         let _ = slint::invoke_from_event_loop(move || {
             loaded(which, generation, fresh, page, page_desc, result);
+            // 内容排序页开着时把新取到的接过去（#425）。
+            if which == Which::Detail {
+                crate::fav_edit::detail_loaded();
+            }
         });
     });
 }
@@ -595,6 +604,97 @@ fn loaded(
             publish_header(s);
         }
         publish(s, which);
+    });
+}
+
+// ------------------------------------------------------------ 排序 / 编辑（#425）
+
+/// 内容排序页要的那一份。
+pub struct SortSnapshot {
+    pub media_id: i64,
+    pub title: String,
+    pub media_count: i64,
+    pub items: Vec<FavMedia>,
+    pub cards: Vec<FavItemCard>,
+    pub footer: FooterPhase,
+    pub footer_error: String,
+}
+
+/// 详情列表取到了时给排序页一份拷贝（基线 `loadingState` 是 Success 才进）。
+pub fn sort_snapshot() -> Option<SortSnapshot> {
+    with_state(|s| {
+        (s.detail.phase == FeedPhase::Ready).then(|| SortSnapshot {
+            media_id: s.media_id,
+            title: s.info.as_ref().map(|f| f.title.clone()).unwrap_or_default(),
+            media_count: s.media_count,
+            items: s.detail.items.clone(),
+            cards: s
+                .detail
+                .cards
+                .iter()
+                .map(|mut c| {
+                    c.checked = false;
+                    c
+                })
+                .collect(),
+            footer: s.detail.footer,
+            footer_error: s.detail.footer_error.clone(),
+        })
+    })
+    .flatten()
+}
+
+/// 排序页滚到底：详情页取下一页（基线 `onLoadMore`），取完由
+/// [`crate::fav_edit::detail_loaded`] 接过去。页脚失败时先复位再取。
+pub fn load_more_for_sort() {
+    with_state(|s| {
+        if s.detail.footer == FooterPhase::Error {
+            s.detail.footer = FooterPhase::Idle;
+        }
+    });
+    load(Which::Detail, false);
+    crate::fav_edit::detail_loaded();
+}
+
+/// 内容排序提交成功：详情列表换成排好的顺序（基线 `loadingState = sortList`），
+/// 卡片按 id 挪过去，已取到的封面跟着走。
+pub fn items_sorted(media_id: i64, items: Vec<FavMedia>) {
+    with_state(|s| {
+        if s.media_id != media_id {
+            return;
+        }
+        let (now, offset) = clock();
+        let mut cards: std::collections::HashMap<i64, FavItemCard> = s
+            .detail
+            .items
+            .iter()
+            .zip(s.detail.cards.iter())
+            .map(|(m, c)| (id_of(m), c))
+            .collect();
+        let sorted: Vec<FavItemCard> = items
+            .iter()
+            .map(|m| {
+                cards
+                    .remove(&id_of(m))
+                    .unwrap_or_else(|| card_view(m, false, now, offset))
+            })
+            .collect();
+        s.detail.items = items;
+        s.detail.cards.set_vec(sorted);
+        s.detail.selected.clear();
+        s.detail.selecting = false;
+        publish(s, Which::Detail);
+    });
+}
+
+/// 编辑信息成功：头部换成新的（基线 `setFolderInfo`：信息、内容数、收藏状态）。
+pub fn folder_edited(f: FavFolder) {
+    // 不按 id 比对：编辑页只从当前详情进，基线也不比。
+    with_state(|s| {
+        s.media_count = f.media_count;
+        s.faved = f.fav_state == Some(1);
+        s.info = Some(f);
+        publish_header(s);
     });
 }
 

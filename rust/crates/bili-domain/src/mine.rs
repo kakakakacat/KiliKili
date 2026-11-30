@@ -4,7 +4,7 @@
 //! 剩下的是「协议没规定、但两端必须一致」的决定：历史卡片的角标与进度、
 //! 历史翻页游标、按总数判到底、收藏面板的计数与差集、快速收藏夹回退、
 //! 收藏夹详情的点开去哪 / 角标 / 资源串 / 页码倒序与判到底（#424）、
-//! 关注分组面板的过滤与提交。Flutter 与 Slint 两个宿主都用这里的结果，
+//! 新建 / 编辑收藏夹的字段规则与两种排序的提交串（#425）、关注分组面板的过滤与提交。Flutter 与 Slint 两个宿主都用这里的结果，
 //! 自己只管颜色、位置与文案。
 //!
 //! 每条规则都照搬基线（PiliPlus）当时的 Dart 写法，注释里写明出处，
@@ -636,6 +636,112 @@ pub fn fav_detail_reached_end(
     by_page || i64::try_from(loaded).unwrap_or(i64::MAX) >= media_count
 }
 
+// ------------------------------------------------------------ 收藏夹编辑与排序（#425）
+
+/// 收藏夹名称最多几个字（基线 `LengthLimitingTextInputFormatter(20)`）。
+pub const FAV_TITLE_MAX_CHARS: usize = 20;
+/// 收藏夹简介最多几个字（基线 `LengthLimitingTextInputFormatter(200)`）。
+pub const FAV_INTRO_MAX_CHARS: usize = 200;
+/// 内容超过这么多的收藏夹不让排序（基线 `onSort`：`mediaCount > 1000`）。
+pub const FAV_SORT_MAX_COUNT: i64 = 1000;
+
+/// 新建 / 编辑页哪些字段能动。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FavEditFields {
+    /// 显示「封面」一行。
+    pub cover: bool,
+    /// 名称可改。
+    pub title_editable: bool,
+    /// 显示「简介」一行。
+    pub intro: bool,
+}
+
+/// 新建（`attr == None`）或编辑某个收藏夹时的字段：默认收藏夹不能换封面、
+/// 不能改名、没有简介，只能切公开 / 私密（基线 `CreateFavPage._buildBody`）。
+#[must_use]
+pub fn fav_edit_fields(attr: Option<i64>) -> FavEditFields {
+    let default = attr.is_some_and(fav_folder_is_default);
+    FavEditFields {
+        cover: !default,
+        title_editable: !default,
+        intro: !default,
+    }
+}
+
+/// 新建 / 编辑提交前的校验失败原因。文案由宿主给。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FavEditInvalid {
+    /// 名称为空（基线「名称不能为空」）。
+    EmptyTitle,
+}
+
+/// 提交前校验。基线只判 `isEmpty`，**不 trim**：全是空格的名称照发，让
+/// 服务端回错——改成 trim 会让两端行为不同。
+#[must_use]
+pub fn fav_edit_check(title: &str) -> Option<FavEditInvalid> {
+    title.is_empty().then_some(FavEditInvalid::EmptyTitle)
+}
+
+/// 输入框的长度上限：超出的部分截掉（按 Unicode 标量计；基线 Flutter 按
+/// 字素簇计，只有带组合符的 emoji 会有出入，服务端另有校验）。
+#[must_use]
+pub fn fav_edit_clamp(text: &str, max_chars: usize) -> String {
+    text.chars().take(max_chars).collect()
+}
+
+/// 接口的 `privacy`：公开 0、私密 1。
+#[must_use]
+pub fn fav_privacy(is_public: bool) -> i64 {
+    i64::from(!is_public)
+}
+
+/// 收藏夹内容能不能排序：内容数不超过 [`FAV_SORT_MAX_COUNT`]。
+#[must_use]
+pub fn fav_sort_allowed(media_count: i64) -> bool {
+    media_count <= FAV_SORT_MAX_COUNT
+}
+
+/// 收藏夹排序里第 `from` 项能不能挪到第 `to` 项：第一个（默认收藏夹）不动、
+/// 也不能被别的挤下去（基线 `FavFolderSortPage.onReorderItem`）。
+#[must_use]
+pub fn fav_folder_reorder_allowed(from: usize, to: usize) -> bool {
+    from != 0 && to != 0
+}
+
+/// 收藏夹排序的 `sort`：全部 id 按目标顺序逗号连接。
+#[must_use]
+pub fn fav_folder_sort_payload(ids: &[i64]) -> String {
+    ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+}
+
+/// 收藏夹内容排序的一步：把 `items[from]` 挪到 `to`（挪完之后的下标），
+/// 返回这一步的操作串 `前一项id:前一项type:本项id:本项type`，挪到最前时
+/// 前一项是 `0:0`。`items` 是挪之前的 `(id, type)`。
+///
+/// 基线 `FavSortPage.onReorderItem`：往前挪，前一项是原列表的 `to - 1`；
+/// 往后挪，前一项是原列表的 `to`（本项拿走后它前移了一位）。整次排序把每一步
+/// 的串按顺序逗号连接后提交，服务端逐步重放，所以**不能**只发最终顺序。
+/// 缺 id / type 的按 0 发（基线会拼出 `null`，同样被服务端拒）。下标越界或
+/// 原地不动时返回空。
+#[must_use]
+pub fn fav_sort_op(items: &[(Option<i64>, Option<i64>)], from: usize, to: usize) -> Option<String> {
+    if from == to || from >= items.len() || to >= items.len() {
+        return None;
+    }
+    let prev = if from > to {
+        to.checked_sub(1).map(|i| items[i])
+    } else {
+        Some(items[to])
+    };
+    let (id, kind) = items[from];
+    let (pid, pkind) = prev.map_or((0, 0), |(i, k)| (i.unwrap_or(0), k.unwrap_or(0)));
+    Some(format!(
+        "{pid}:{pkind}:{}:{}",
+        id.unwrap_or(0),
+        kind.unwrap_or(0)
+    ))
+}
+
 // ------------------------------------------------------------ 关注分组面板
 
 /// 「设置关注分组」面板的分组：去掉「默认分组」（`tagid == 0`，只去第一个，
@@ -1117,5 +1223,65 @@ mod tests {
         );
         assert_eq!(group_submit(&[5, 2]).tag_ids, "5,2");
         assert!(!group_submit(&[5]).to_default);
+    }
+
+    #[test]
+    fn fav_edit_fields_lock_default_folder() {
+        let all = FavEditFields {
+            cover: true,
+            title_editable: true,
+            intro: true,
+        };
+        assert_eq!(fav_edit_fields(None), all);
+        // attr & 2 == 0 是默认收藏夹。
+        assert_eq!(
+            fav_edit_fields(Some(1)),
+            FavEditFields {
+                cover: false,
+                title_editable: false,
+                intro: false,
+            }
+        );
+        assert_eq!(fav_edit_fields(Some(2)), all);
+    }
+
+    #[test]
+    fn fav_edit_check_and_clamp() {
+        assert_eq!(fav_edit_check(""), Some(FavEditInvalid::EmptyTitle));
+        assert_eq!(fav_edit_check(" "), None);
+        assert_eq!(fav_edit_clamp("一二三四五", 3), "一二三");
+        assert_eq!(fav_edit_clamp("ab", FAV_TITLE_MAX_CHARS), "ab");
+        assert_eq!(fav_privacy(true), 0);
+        assert_eq!(fav_privacy(false), 1);
+    }
+
+    #[test]
+    fn fav_sort_limits() {
+        assert!(fav_sort_allowed(1000));
+        assert!(!fav_sort_allowed(1001));
+        assert!(!fav_folder_reorder_allowed(0, 2));
+        assert!(!fav_folder_reorder_allowed(2, 0));
+        assert!(fav_folder_reorder_allowed(1, 2));
+        assert_eq!(fav_folder_sort_payload(&[3, 1, 2]), "3,1,2");
+        assert_eq!(fav_folder_sort_payload(&[]), "");
+    }
+
+    #[test]
+    fn fav_sort_op_names_the_item_it_lands_after() {
+        let items = [
+            (Some(10), Some(2)),
+            (Some(11), Some(2)),
+            (Some(12), Some(12)),
+            (None, None),
+        ];
+        // 往前挪到最前：前一项是 0:0。
+        assert_eq!(fav_sort_op(&items, 2, 0).as_deref(), Some("0:0:12:12"));
+        // 往前挪一位：落在原列表 to-1 之后。
+        assert_eq!(fav_sort_op(&items, 2, 1).as_deref(), Some("10:2:12:12"));
+        // 往后挪：落在原列表 to 之后。
+        assert_eq!(fav_sort_op(&items, 0, 1).as_deref(), Some("11:2:10:2"));
+        assert_eq!(fav_sort_op(&items, 0, 3).as_deref(), Some("0:0:10:2"));
+        assert_eq!(fav_sort_op(&items, 1, 1), None);
+        assert_eq!(fav_sort_op(&items, 1, 4), None);
     }
 }

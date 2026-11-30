@@ -35,7 +35,7 @@ class _FavFolderSortPageState extends State<FavFolderSortPage>
           TextButton(
             onPressed: () async {
               final res = await RustFav.sortFavFolder(
-                sort: sortList.map((item) => item.id).join(','),
+                sort: RustFav.folderSortPayload([for (final item in sortList) item.id]),
               );
               if (res.isSuccess) {
                 SmartDialog.showToast('排序完成');
@@ -57,7 +57,7 @@ class _FavFolderSortPageState extends State<FavFolderSortPage>
   }
 
   void onReorderItem(int oldIndex, int newIndex) {
-    if (oldIndex == 0 || newIndex == 0) {
+    if (!RustFav.folderReorderAllowed(oldIndex, newIndex)) {
       SmartDialog.showToast('默认收藏夹不支持排序');
       return;
     }

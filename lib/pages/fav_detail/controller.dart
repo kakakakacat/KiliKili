@@ -248,7 +248,7 @@ class FavDetailController extends CommonListController<FavDetail, FavMedia>
   void onSort() {
     if (loadingState.value case Success(:final response)) {
       if (response != null && response.isNotEmpty) {
-        if (mediaCount.value > 1000) {
+        if (!RustFav.sortAllowed(mediaCount.value)) {
           SmartDialog.showToast('内容太多啦！超过1000不支持排序');
           return;
         }

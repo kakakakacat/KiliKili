@@ -85,7 +85,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
         actions: [
           TextButton(
             onPressed: () {
-              if (_titleController.text.isEmpty) {
+              if (RustFav.editTitleEmpty(_titleController.text)) {
                 SmartDialog.showToast('名称不能为空');
                 return;
               }
@@ -93,7 +93,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
                 isAdd: _mediaId == null,
                 mediaId: _mediaId,
                 title: _titleController.text,
-                privacy: _isPublic ? 0 : 1,
+                privacy: RustFav.privacy(_isPublic),
                 cover: _cover ?? '',
                 intro: _introController.text,
               ).then((res) {
@@ -221,13 +221,16 @@ class _CreateFavPageState extends State<CreateFavPage> {
     }
   }
 
+  /// 哪些字段能动、长度上限（规则在 Rust，#425）。
+  FavEditFields get _fields => RustFav.editFields(_attr);
+
   Widget _buildBody() => ViewInsetsSafeArea(
     child: SingleChildScrollView(
       padding: .only(bottom: MediaQuery.viewPaddingOf(context).bottom + 25),
       child: Column(
         spacing: 12,
         children: [
-          if (_attr == null || !RustFav.isDefaultFolder(_attr!))
+          if (_fields.cover)
             Builder(
               builder: (context) {
                 return ListTile(
@@ -293,16 +296,16 @@ class _CreateFavPageState extends State<CreateFavPage> {
                 Expanded(
                   child: TextField(
                     autofocus: true,
-                    readOnly: _attr != null && RustFav.isDefaultFolder(_attr!),
+                    readOnly: !_fields.titleEditable,
                     controller: _titleController,
                     style: TextStyle(
                       fontSize: 14,
-                      color: _attr != null && RustFav.isDefaultFolder(_attr!)
+                      color: !_fields.titleEditable
                           ? theme.colorScheme.outline
                           : null,
                     ),
                     inputFormatters: [
-                      LengthLimitingTextInputFormatter(20),
+                      LengthLimitingTextInputFormatter(_fields.titleMax),
                     ],
                     decoration: InputDecoration(
                       isDense: true,
@@ -322,7 +325,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
               ],
             ),
           ),
-          if (_attr == null || !RustFav.isDefaultFolder(_attr!))
+          if (_fields.intro)
             ListTile(
               tileColor: theme.colorScheme.onInverseSurface,
               title: Row(
@@ -345,7 +348,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
                       controller: _introController,
                       style: const TextStyle(fontSize: 14),
                       inputFormatters: [
-                        LengthLimitingTextInputFormatter(200),
+                        LengthLimitingTextInputFormatter(_fields.introMax),
                       ],
                       decoration: InputDecoration(
                         isDense: true,

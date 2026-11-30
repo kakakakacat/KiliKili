@@ -1,0 +1,199 @@
+//! 视频画面的 GL 纹理：mpv 画进我们自己的纹理，再交给 Slint 当 `Image` 用。
+//!
+//! spike 的做法是窗口背景透明、mpv 直接画进 Slint 的整个 framebuffer，视频
+//! 永远铺满窗口、垫在所有 UI 底下——验证够用，但产品里播放器要能嵌进详情页
+//! 的一块区域，上下还有别的控件。所以改成 Slint 官方 `opengl_texture` 示例的
+//! 形状：`BeforeRendering` 里把 mpv 画进一张纹理（尺寸 = 播放区的物理像素），
+//! 用 `BorrowedOpenGLTextureBuilder` 包成 `Image`，元素树照常排版、叠控件。
+//!
+//! 两张纹理轮换：每次出新帧都换一个纹理 id，`Image` 属性必然变化，Slint 不会
+//! 以为画面没变而跳过重画。
+
+// GL 调用只能经 unsafe；调用点全部在 Slint 的渲染回调里（上下文 current）。
+#![allow(unsafe_code)]
+
+use glow::HasContext;
+
+use super::mpv::MpvRender;
+
+pub struct VideoSurface {
+    gl: glow::Context,
+    fbo: glow::NativeFramebuffer,
+    textures: [glow::NativeTexture; 2],
+    current: usize,
+    size: (u32, u32),
+}
+
+impl VideoSurface {
+    /// 在 `RenderingSetup` 里调用（GL 上下文 current）。
+    pub fn new(gl: glow::Context) -> Result<Self, String> {
+        // SAFETY: 渲染回调期间上下文 current。
+        unsafe {
+            let fbo = gl.create_framebuffer()?;
+            let a = gl.create_texture()?;
+            let b = gl.create_texture()?;
+            Ok(Self {
+                gl,
+                fbo,
+                textures: [a, b],
+                current: 0,
+                size: (0, 0),
+            })
+        }
+    }
+
+    /// 把 mpv 当前帧画进下一张纹理，返回包好的 `Image`。
+    ///
+    /// 保存并恢复 Slint 依赖的 GL 状态（framebuffer、viewport、纹理绑定）：
+    /// mpv 画完不负责还原，femtovg 接着画 UI 时假定它们没被动过。
+    pub fn render(
+        &mut self,
+        render: &MpvRender,
+        width: u32,
+        height: u32,
+        loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
+    ) -> Result<slint::Image, String> {
+        let gl = &self.gl;
+        let next = 1 - self.current;
+        let texture = self.textures[next];
+        let w = i32::try_from(width).map_err(|e| e.to_string())?;
+        let h = i32::try_from(height).map_err(|e| e.to_string())?;
+        // SAFETY: 渲染回调期间上下文 current；所有对象都由本结构创建。
+        unsafe {
+            let saved_draw = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
+            let saved_read = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
+            let saved_texture = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
+            let mut saved_viewport = [0i32; 4];
+            gl.get_parameter_i32_slice(glow::VIEWPORT, &mut saved_viewport);
+
+            if self.size != (width, height) {
+                for tex in self.textures {
+                    gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                    gl.tex_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        glow::RGBA8 as i32,
+                        w,
+                        h,
+                        0,
+                        glow::RGBA,
+                        glow::UNSIGNED_BYTE,
+                        glow::PixelUnpackData::Slice(None),
+                    );
+                    for (k, v) in [
+                        (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                        (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                        (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                        (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+                    ] {
+                        gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+                    }
+                }
+                self.size = (width, height);
+            }
+
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(texture),
+                0,
+            );
+            let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+            let result = if status == glow::FRAMEBUFFER_COMPLETE {
+                render.render(self.fbo.0.get(), width, height, loader)
+            } else {
+                Err(format!("视频纹理的 framebuffer 不完整：0x{status:x}"))
+            };
+
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, native_fbo(saved_draw));
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, native_fbo(saved_read));
+            gl.bind_texture(glow::TEXTURE_2D, native_texture(saved_texture));
+            gl.viewport(
+                saved_viewport[0],
+                saved_viewport[1],
+                saved_viewport[2],
+                saved_viewport[3],
+            );
+            result?;
+
+            self.current = next;
+            Ok(slint::BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(
+                texture.0,
+                (width, height).into(),
+            )
+            .build())
+        }
+    }
+}
+
+impl Drop for VideoSurface {
+    fn drop(&mut self) {
+        // SAFETY: 在 RenderingTeardown 里 drop，上下文仍在。
+        unsafe {
+            self.gl.delete_framebuffer(self.fbo);
+            for tex in self.textures {
+                self.gl.delete_texture(tex);
+            }
+        }
+    }
+}
+
+fn native_fbo(id: i32) -> Option<glow::NativeFramebuffer> {
+    u32::try_from(id)
+        .ok()
+        .and_then(std::num::NonZeroU32::new)
+        .map(glow::NativeFramebuffer)
+}
+
+fn native_texture(id: i32) -> Option<glow::NativeTexture> {
+    u32::try_from(id)
+        .ok()
+        .and_then(std::num::NonZeroU32::new)
+        .map(glow::NativeTexture)
+}
+
+/// 诊断（`KK_PLAYER_PROBE=路径`）：把**真正交给窗口**的那一帧从当前 framebuffer
+/// 读回来存成 PNG，并返回非黑像素占比。`take_snapshot` 可能走另一条渲染路径，
+/// 不能证明窗口上看得到画面；这里读的是 `AfterRendering` 时窗口自己的 framebuffer。
+pub fn probe_window(
+    loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
+    width: u32,
+    height: u32,
+    path: &str,
+) -> Result<f32, String> {
+    // SAFETY: 只在 AfterRendering 回调里调用，上下文 current，绑定的是窗口 framebuffer。
+    let gl = unsafe { glow::Context::from_loader_function_cstr(|name| loader(name)) };
+    let w = i32::try_from(width).map_err(|e| e.to_string())?;
+    let h = i32::try_from(height).map_err(|e| e.to_string())?;
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    // SAFETY: 缓冲区大小正好 w*h*4。
+    unsafe {
+        gl.read_pixels(
+            0,
+            0,
+            w,
+            h,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelPackData::Slice(Some(&mut pixels)),
+        );
+    }
+    let row = width as usize * 4;
+    let mut flipped = Vec::with_capacity(pixels.len());
+    for y in (0..height as usize).rev() {
+        flipped.extend_from_slice(&pixels[y * row..(y + 1) * row]);
+    }
+    let lit = flipped
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[0] > 24 || p[1] > 24 || p[2] > 24)
+        .count();
+    image::RgbaImage::from_raw(width, height, flipped)
+        .ok_or_else(|| "像素缓冲尺寸不对".to_owned())?
+        .save(path)
+        .map_err(|e| e.to_string())?;
+    Ok(lit as f32 / (width as f32 * height as f32))
+}

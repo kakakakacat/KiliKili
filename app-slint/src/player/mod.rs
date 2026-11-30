@@ -1,0 +1,730 @@
+//! 播放器（RFC-0001 §7.2 模块 3，#370）：libmpv 渲染进 Slint，取流选流在 Rust。
+//!
+//! 分工：
+//!
+//! - `sys` / `mpv`：libmpv 的 dlopen 与 ADR-003 `PlayerPort` 适配器（由
+//!   `spikes/slint-mpv` 收来）；
+//! - `gl`：把 mpv 画进一张纹理，交给 Slint 当 `Image`；
+//! - `fetch`：取详情 / 取流（`bili_api`）；
+//! - 本文件：把 `ui/player.slint` 的 `Player` 全局接到上面几样上。选流规则
+//!   全在 `bili_core::play_plan`，这里不做任何「挑哪一条」的决定。
+//!
+//! 线程：mpv 的事件泵在自己的线程上，事件经 `invoke_from_event_loop` 回 UI
+//! 线程；取流在 tokio 上。所有状态（[`Core`]）只在 UI 线程上碰，放在
+//! thread_local 里，渲染回调与 Slint 回调都从那里取。
+//!
+//! **一个窗口只能装一个渲染回调**（`set_rendering_notifier` 第二次调用返回
+//! `AlreadySet`）。播放器在启动时就装上，别的模块以后要用 GL 回调得与这里合并。
+
+mod fetch;
+mod gl;
+mod mpv;
+mod sys;
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use bili_core::media_select::VideoCodec;
+use bili_core::play_plan::{self, PlayPlan, PlayPrefs};
+use bili_domain::player::{
+    MediaSource, PlaybackEvent, PlaybackState, PlayerCommand, PlayerEventSink, PlayerFailureKind,
+    PlayerPort,
+};
+use bili_domain::playurl::PlayUrl;
+use bili_domain::session::{GenerationGate, SessionId, Stamped};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use crate::session::Session;
+use crate::{AppWindow, Player, PlayerPhase, QualityItem};
+
+use mpv::{MpvPlayer, MpvRender};
+use sys::MpvLib;
+
+/// 调试日志（`KK_PLAYER_LOG=1`）：每秒打一行后端报告的位置，用来在拍不到
+/// 画面时证明真的在播。
+fn log_enabled() -> bool {
+    std::env::var("KK_PLAYER_LOG").is_ok_and(|v| v == "1")
+}
+
+struct Core {
+    app: slint::Weak<AppWindow>,
+    rt: tokio::runtime::Handle,
+    session: Arc<Session>,
+    lib: Option<Result<Arc<MpvLib>, String>>,
+    player: Option<MpvPlayer>,
+    render: Option<MpvRender>,
+    surface: Option<gl::VideoSurface>,
+    surface_size: (u32, u32),
+    /// 尺寸变了或刚开新视频，即使 mpv 没报新帧也要重画一次。
+    force_render: bool,
+    gate: GenerationGate,
+    /// render context 建好之前不能 `loadfile`（ADR-004 决策三），先存着。
+    pending_open: Option<MediaSource>,
+    /// 当前打开的视频；用来丢掉过期的取流结果，以及「重试」。
+    target: Option<(String, i64)>,
+    request: u64,
+    play: Option<PlayUrl>,
+    plan: Option<PlayPlan>,
+    prefs: PlayPrefs,
+    position_ms: u64,
+    duration_ms: u64,
+    volume: f32,
+    volume_before_mute: f32,
+    last_log: std::time::Instant,
+    /// 调试出图（`KK_PLAY_PAUSE_MS`）：播到这个位置暂停一次，让控制层露出来。
+    debug_pause_at: Option<u64>,
+    /// 调试（`KK_PLAY_SWITCH=n`）：播到 4 秒时切到清晰度菜单的第 n 项一次。
+    debug_switch: Option<usize>,
+}
+
+thread_local! {
+    static CORE: RefCell<Option<Core>> = const { RefCell::new(None) };
+}
+
+fn with_core<R>(f: impl FnOnce(&mut Core) -> R) -> Option<R> {
+    CORE.with(|cell| {
+        let mut guard = cell.try_borrow_mut().ok()?;
+        guard.as_mut().map(f)
+    })
+}
+
+/// 装上 `Player` 的回调与窗口的渲染回调。启动时调用一次。
+pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session>) {
+    CORE.with(|cell| {
+        *cell.borrow_mut() = Some(Core {
+            app: app.as_weak(),
+            rt,
+            session,
+            lib: None,
+            player: None,
+            render: None,
+            surface: None,
+            surface_size: (0, 0),
+            force_render: false,
+            gate: GenerationGate::new(SessionId(1)),
+            pending_open: None,
+            target: None,
+            request: 0,
+            play: None,
+            plan: None,
+            prefs: PlayPrefs::default(),
+            position_ms: 0,
+            duration_ms: 0,
+            volume: 100.0,
+            volume_before_mute: 100.0,
+            last_log: std::time::Instant::now(),
+            debug_pause_at: None,
+            debug_switch: None,
+        });
+    });
+
+    let p = app.global::<Player>();
+    p.on_open(|bvid, cid| open(bvid.to_string(), i64::from(cid)));
+    p.on_retry(|| {
+        if let Some(Some((bvid, cid))) = with_core(|c| c.target.clone()) {
+            open(bvid, cid);
+        }
+    });
+    p.on_close(close);
+    p.on_toggle_pause(toggle_pause);
+    p.on_seek(seek);
+    p.on_set_volume(|v| set_volume(v, false));
+    p.on_toggle_mute(|| {
+        let target = with_core(|c| {
+            if c.volume > 0.0 {
+                c.volume_before_mute = c.volume;
+                0.0
+            } else {
+                c.volume_before_mute.max(1.0)
+            }
+        });
+        if let Some(v) = target {
+            set_volume(v, true);
+        }
+    });
+    p.on_select_quality(|i| select_quality(usize::try_from(i).unwrap_or(usize::MAX)));
+    p.on_toggle_fullscreen(toggle_fullscreen);
+    p.on_surface_resized(|w, h| {
+        with_core(|c| {
+            let size = (u32::try_from(w).unwrap_or(0), u32::try_from(h).unwrap_or(0));
+            if size != c.surface_size {
+                c.surface_size = size;
+                c.force_render = true;
+                redraw(c);
+            }
+        });
+    });
+
+    if let Err(e) = install_rendering_notifier(app) {
+        // 非 GL 渲染后端（例如软件渲染）：播放器打开时会报这一条。
+        let message = format!("当前渲染后端不支持视频：{e}");
+        with_core(|c| c.lib = Some(Err(message)));
+    }
+}
+
+/// `KK_PLAY=<bvid>`：启动后直接打开全窗口播放页（`KK_PLAY_CID` 指定分 P）。
+pub fn debug_open_from_env(app: &AppWindow) {
+    let Ok(bvid) = std::env::var("KK_PLAY") else {
+        return;
+    };
+    let cid = std::env::var("KK_PLAY_CID")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let pause_at = std::env::var("KK_PLAY_PAUSE_MS")
+        .ok()
+        .and_then(|v| v.parse().ok());
+    let switch = std::env::var("KK_PLAY_SWITCH")
+        .ok()
+        .and_then(|v| v.parse().ok());
+    with_core(|c| {
+        c.debug_pause_at = pause_at;
+        c.debug_switch = switch;
+    });
+    app.set_player_open(true);
+    app.global::<Player>().invoke_open(bvid.into(), cid);
+}
+
+fn ui(c: &Core) -> Option<AppWindow> {
+    c.app.upgrade()
+}
+
+fn redraw(c: &Core) {
+    if let Some(app) = ui(c) {
+        app.window().request_redraw();
+    }
+}
+
+fn open(bvid: String, cid: i64) {
+    let job = with_core(|c| {
+        c.request += 1;
+        c.target = Some((bvid.clone(), cid));
+        stop_playback(c);
+        if let Some(app) = ui(c) {
+            let p = app.global::<Player>();
+            p.set_phase(PlayerPhase::Loading);
+            p.set_error(SharedString::new());
+            p.set_title(SharedString::new());
+            p.set_qualities(ModelRc::default());
+            p.set_quality_index(-1);
+            p.set_frame(slint::Image::default());
+        }
+        (c.request, c.rt.clone(), c.session.clone())
+    });
+    let Some((request, rt, session)) = job else {
+        return;
+    };
+    rt.spawn(async move {
+        let result = fetch::fetch(&session, &bvid, cid).await;
+        if result.is_err() {
+            // 签名被拒时多半是跨天换了 key，下一次重试重新取（同其他模块）。
+            session.invalidate();
+        }
+        let _ = slint::invoke_from_event_loop(move || fetched(request, result));
+    });
+}
+
+fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
+    with_core(|c| {
+        if request != c.request {
+            return;
+        }
+        let Some(app) = ui(c) else { return };
+        let p = app.global::<Player>();
+        let fetched = match result {
+            Ok(f) => f,
+            Err(e) => return fail(c, e),
+        };
+        if !fetched.title.is_empty() {
+            p.set_title(fetched.title.into());
+        }
+        match play_plan::plan(&fetched.play, &c.prefs) {
+            Ok(plan) => {
+                c.play = Some(fetched.play);
+                show_plan(c, &plan);
+                let source = plan.source.clone();
+                c.plan = Some(plan);
+                start(c, source, None);
+            }
+            Err(e) => fail(c, format!("选流失败：{e}")),
+        }
+    });
+}
+
+fn show_plan(c: &Core, plan: &PlayPlan) {
+    let Some(app) = ui(c) else { return };
+    let p = app.global::<Player>();
+    let items: Vec<QualityItem> = plan
+        .options
+        .iter()
+        .map(|o| QualityItem {
+            label: o.label.clone().into(),
+            available: o.available,
+        })
+        .collect();
+    let index = plan
+        .options
+        .iter()
+        .position(|o| o.quality == plan.quality)
+        .and_then(|i| i32::try_from(i).ok())
+        .unwrap_or(-1);
+    p.set_qualities(ModelRc::new(VecModel::from(items)));
+    p.set_quality_index(index);
+}
+
+fn fail(c: &mut Core, message: String) {
+    eprintln!("[player] {message}");
+    if let Some(app) = ui(c) {
+        let p = app.global::<Player>();
+        p.set_phase(PlayerPhase::Error);
+        p.set_error(message.into());
+    }
+}
+
+/// 加载 libmpv（只试一次，失败原因记住）。
+fn library(c: &mut Core) -> Result<Arc<MpvLib>, String> {
+    c.lib
+        .get_or_insert_with(|| {
+            MpvLib::load().map(Arc::new).inspect(|lib| {
+                eprintln!(
+                    "[player] libmpv {}（client API {}）",
+                    lib.path,
+                    lib.api_version()
+                );
+            })
+        })
+        .clone()
+}
+
+fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
+    let lib = match library(c) {
+        Ok(lib) => lib,
+        Err(e) => {
+            return fail(
+                c,
+                format!(
+                    "找不到 libmpv，无法播放。macOS 可 `brew install mpv`，或用环境变量 {} \
+                     指定库文件。\n{e}",
+                    sys::LIB_ENV
+                ),
+            );
+        }
+    };
+    if c.player.is_none() {
+        let sink = Box::new(UiSink);
+        match MpvPlayer::new(lib, c.gate.clone(), c.volume, sink) {
+            Ok(player) => c.player = Some(player),
+            Err(e) => return fail(c, format!("mpv 初始化失败：{e}")),
+        }
+    }
+    if let Some(player) = c.player.as_mut() {
+        player.set_next_start(start_ms);
+    }
+    c.pending_open = Some(source);
+    c.force_render = true;
+    // render context 已在：直接开；否则等下一次 BeforeRendering 建好再开。
+    if c.render.is_some() {
+        flush_open(c);
+    }
+    redraw(c);
+}
+
+fn flush_open(c: &mut Core) {
+    let Some(source) = c.pending_open.take() else {
+        return;
+    };
+    let Some(player) = c.player.as_mut() else {
+        return;
+    };
+    let generation = c.gate.bump();
+    let command = PlayerCommand::Open {
+        source,
+        headers: bili_api::defaults::media_headers(),
+    };
+    if log_enabled() {
+        println!("[player] Open 已下发 gen={generation:?}");
+    }
+    if let Err(e) = player.dispatch(Stamped::new(c.gate.session(), generation, command)) {
+        fail(c, format!("打开视频失败：{e}"));
+    }
+}
+
+fn dispatch(c: &mut Core, command: PlayerCommand) {
+    let stamp = Stamped::new(c.gate.session(), c.gate.current(), command);
+    if let Some(player) = c.player.as_mut()
+        && let Err(e) = player.dispatch(stamp)
+    {
+        eprintln!("[player] {e}");
+    }
+}
+
+fn stop_playback(c: &mut Core) {
+    c.pending_open = None;
+    c.play = None;
+    c.plan = None;
+    c.position_ms = 0;
+    c.duration_ms = 0;
+    if c.player.is_some() {
+        c.gate.bump();
+        dispatch(c, PlayerCommand::Close);
+    }
+}
+
+fn close() {
+    with_core(|c| {
+        c.request += 1;
+        c.target = None;
+        stop_playback(c);
+        c.surface_size = (0, 0);
+        if let Some(app) = ui(c) {
+            let p = app.global::<Player>();
+            p.set_phase(PlayerPhase::Idle);
+            p.set_frame(slint::Image::default());
+            if p.get_fullscreen() {
+                p.set_fullscreen(false);
+                app.window().set_fullscreen(false);
+            }
+        }
+    });
+}
+
+fn toggle_pause() {
+    with_core(|c| {
+        let Some(app) = ui(c) else { return };
+        let p = app.global::<Player>();
+        if p.get_phase() != PlayerPhase::Ready {
+            return;
+        }
+        if p.get_ended() {
+            // 播完再点：从头播（基线同）。
+            c.gate.bump();
+            dispatch(c, PlayerCommand::Seek { position_ms: 0 });
+            dispatch(c, PlayerCommand::Play);
+        } else if p.get_paused() {
+            dispatch(c, PlayerCommand::Play);
+        } else {
+            dispatch(c, PlayerCommand::Pause);
+        }
+    });
+}
+
+fn seek(fraction: f32) {
+    with_core(|c| {
+        if c.duration_ms == 0 {
+            return;
+        }
+        let position_ms = (f64::from(fraction.clamp(0.0, 1.0)) * c.duration_ms as f64) as u64;
+        c.gate.bump();
+        dispatch(c, PlayerCommand::Seek { position_ms });
+    });
+}
+
+fn set_volume(volume: f32, update_ui: bool) {
+    with_core(|c| {
+        c.volume = volume.clamp(0.0, 100.0);
+        if let Some(player) = c.player.as_ref()
+            && let Err(e) = player.set_volume(c.volume)
+        {
+            eprintln!("[player] {e}");
+        }
+        if update_ui && let Some(app) = ui(c) {
+            app.global::<Player>().set_volume(c.volume);
+        }
+    });
+}
+
+fn select_quality(index: usize) {
+    with_core(|c| {
+        let (Some(play), Some(plan)) = (c.play.as_ref(), c.plan.as_ref()) else {
+            return;
+        };
+        let Some(option) = plan.options.get(index) else {
+            return;
+        };
+        let codec: VideoCodec = plan.codec;
+        let quality = option.quality;
+        match play_plan::switch_quality(play, &c.prefs, quality, codec) {
+            Ok(next) => {
+                if log_enabled() {
+                    println!(
+                        "[player] 切清晰度 {} → {}，从 {}ms 续播",
+                        plan.quality, next.quality, c.position_ms
+                    );
+                }
+                // 基线切画质会改 `cacheVideoQa`：之后打开的视频也按这一档。持久化
+                // 到设置随模块 10，这里只记在本进程。
+                c.prefs.video_quality = quality;
+                show_plan(c, &next);
+                let source = next.source.clone();
+                let resume = c.position_ms;
+                c.plan = Some(next);
+                start(c, source, Some(resume));
+            }
+            Err(e) => eprintln!("[player] 切清晰度失败：{e}"),
+        }
+    });
+}
+
+fn toggle_fullscreen() {
+    with_core(|c| {
+        let Some(app) = ui(c) else { return };
+        let p = app.global::<Player>();
+        let on = !p.get_fullscreen();
+        p.set_fullscreen(on);
+        app.window().set_fullscreen(on);
+    });
+}
+
+/// 事件从 mpv 的线程转回 UI 线程。
+struct UiSink;
+
+impl PlayerEventSink for UiSink {
+    fn emit(&mut self, event: Stamped<PlaybackEvent>) {
+        let _ = slint::invoke_from_event_loop(move || {
+            with_core(|c| on_event(c, event));
+        });
+    }
+}
+
+fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
+    if log_enabled() && !matches!(event.value, PlaybackEvent::Snapshot(_)) {
+        println!(
+            "[player] 事件 {:?} gen={:?} 当前={:?}",
+            event.value,
+            event.generation,
+            c.gate.current()
+        );
+    }
+    let Some(event) = event.accept(&c.gate) else {
+        return;
+    };
+    let Some(app) = ui(c) else { return };
+    let p = app.global::<Player>();
+    match event {
+        PlaybackEvent::Snapshot(s) => {
+            if c.plan.is_none() {
+                // 已关闭 / 正在取下一条：stop 之后的残余快照不该把界面拉回来。
+                return;
+            }
+            c.position_ms = s.position_ms;
+            c.duration_ms = s.duration_ms.unwrap_or(c.duration_ms);
+            if s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
+                p.set_phase(PlayerPhase::Ready);
+            }
+            p.set_paused(s.state == PlaybackState::Paused);
+            p.set_buffering(s.state == PlaybackState::Buffering);
+            p.set_ended(s.state == PlaybackState::Ended);
+            let progress = if c.duration_ms > 0 {
+                (c.position_ms as f64 / c.duration_ms as f64) as f32
+            } else {
+                0.0
+            };
+            p.set_progress(progress.clamp(0.0, 1.0));
+            p.set_position_text(clock(c.position_ms).into());
+            p.set_duration_text(clock(c.duration_ms).into());
+            if s.state == PlaybackState::Playing
+                && c.debug_pause_at.is_some_and(|at| s.position_ms >= at)
+            {
+                c.debug_pause_at = None;
+                dispatch(c, PlayerCommand::Pause);
+            }
+            if s.state == PlaybackState::Playing
+                && s.position_ms >= 4000
+                && let Some(i) = c.debug_switch.take()
+            {
+                // 在 with_core 里面，不能直接重入；下一轮事件循环再切。
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || select_quality(i));
+            }
+            if log_enabled() && c.last_log.elapsed() >= std::time::Duration::from_secs(1) {
+                c.last_log = std::time::Instant::now();
+                println!(
+                    "[player] state={:?} time-pos={}ms duration={}ms",
+                    s.state, s.position_ms, c.duration_ms
+                );
+            }
+        }
+        PlaybackEvent::Failed(kind) => {
+            if c.plan.is_some() {
+                fail(
+                    c,
+                    format!("拉流 / 播放失败（播放器）：{}", failure_text(kind)),
+                );
+            }
+        }
+        PlaybackEvent::SeekCompleted { .. }
+        | PlaybackEvent::SurfaceLost
+        | PlaybackEvent::Closed => {}
+    }
+}
+
+/// 失败类别 → 文案（文案留在宿主，AGENTS.md §2）。
+fn failure_text(kind: PlayerFailureKind) -> &'static str {
+    match kind {
+        PlayerFailureKind::Network => "网络错误，视频加载失败",
+        PlayerFailureKind::AccessDenied => "视频地址被拒绝访问（403），可能已过期",
+        PlayerFailureKind::Decode => "视频解码失败",
+        PlayerFailureKind::UnsupportedSource => "不支持的视频格式",
+        PlayerFailureKind::Backend | PlayerFailureKind::Cancelled => "播放器出错",
+    }
+}
+
+/// 进度时间。规则在 `bili_core::display_format::duration`。
+fn clock(ms: u64) -> String {
+    bili_core::display_format::duration(i64::try_from(ms / 1000).unwrap_or(i64::MAX))
+}
+
+fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
+    let weak = app.as_weak();
+    app.window()
+        .set_rendering_notifier(move |state, api| {
+            let slint::GraphicsAPI::NativeOpenGL { get_proc_address } = api else {
+                return;
+            };
+            let loader = |name: &std::ffi::CStr| get_proc_address(name);
+            match state {
+                slint::RenderingState::RenderingSetup => {
+                    with_core(|c| {
+                        // SAFETY 见 gl.rs：渲染回调期间上下文 current。
+                        let gl = new_glow(&loader);
+                        match gl::VideoSurface::new(gl) {
+                            Ok(s) => c.surface = Some(s),
+                            Err(e) => eprintln!("[player] 建不了视频纹理：{e}"),
+                        }
+                    });
+                }
+                slint::RenderingState::BeforeRendering => {
+                    let frame = with_core(|c| before_rendering(c, &loader, &weak)).flatten();
+                    if let (Some(frame), Some(app)) = (frame, weak.upgrade()) {
+                        app.global::<Player>().set_frame(frame);
+                    }
+                }
+                slint::RenderingState::AfterRendering => probe_after_rendering(&loader, &weak),
+                slint::RenderingState::RenderingTeardown => {
+                    // render context 与纹理都必须在 GL 上下文还在时释放。
+                    with_core(|c| {
+                        c.render = None;
+                        c.surface = None;
+                    });
+                }
+                _ => {}
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// `KK_PLAYER_PROBE=路径`：开播 `KK_PLAYER_PROBE_MS`（默认 8000）毫秒后，在
+/// AfterRendering 读回窗口 framebuffer 一次（见 `gl::probe_window`）。
+fn probe_after_rendering(
+    loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
+    weak: &slint::Weak<AppWindow>,
+) {
+    thread_local! {
+        static STARTED: std::time::Instant = std::time::Instant::now();
+        static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    let Ok(path) = std::env::var("KK_PLAYER_PROBE") else {
+        return;
+    };
+    let after = std::env::var("KK_PLAYER_PROBE_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8000);
+    let due = STARTED.with(|t| t.elapsed() >= std::time::Duration::from_millis(after));
+    if !due || DONE.with(std::cell::Cell::get) {
+        if !due && let Some(app) = weak.upgrade() {
+            // 画面静止时没有新帧，没人请求重画；探针要等到点就得自己催。
+            app.window().request_redraw();
+        }
+        return;
+    }
+    DONE.with(|d| d.set(true));
+    let Some(app) = weak.upgrade() else { return };
+    let size = app.window().size();
+    match gl::probe_window(loader, size.width, size.height, &path) {
+        Ok(lit) => println!(
+            "PROBE 窗口 framebuffer 已写 {path} ({}x{})，非黑像素 {:.1}%",
+            size.width,
+            size.height,
+            lit * 100.0
+        ),
+        Err(e) => eprintln!("PROBE 失败：{e}"),
+    }
+}
+
+#[allow(unsafe_code)]
+fn new_glow(loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void) -> glow::Context {
+    // SAFETY: 只在 Slint 渲染回调里调用，`loader` 解析当前 GL 上下文的函数。
+    unsafe { glow::Context::from_loader_function_cstr(|name| loader(name)) }
+}
+
+fn before_rendering(
+    c: &mut Core,
+    loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
+    weak: &slint::Weak<AppWindow>,
+) -> Option<slint::Image> {
+    let player = c.player.as_ref()?;
+    if c.render.is_none() {
+        let weak = weak.clone();
+        let on_update = Box::new(move || {
+            let weak = weak.clone();
+            let _ = weak.upgrade_in_event_loop(|app| app.window().request_redraw());
+        });
+        let created = player.create_render(loader, on_update);
+        match created {
+            Ok(render) => {
+                if log_enabled() {
+                    println!("[player] render context 已建");
+                }
+                c.render = Some(render);
+            }
+            Err(e) => {
+                fail(c, format!("mpv 渲染上下文建不起来：{e}"));
+                c.player = None;
+                return None;
+            }
+        }
+    }
+    flush_open(c);
+
+    let (w, h) = c.surface_size;
+    if w == 0 || h == 0 || c.plan.is_none() {
+        return None;
+    }
+    let render = c.render.as_ref()?;
+    let new_frame = render.has_new_frame();
+    if !new_frame && !std::mem::take(&mut c.force_render) {
+        return None;
+    }
+    let surface = c.surface.as_mut()?;
+    match surface.render(render, w, h, loader) {
+        Ok(image) => Some(image),
+        Err(e) => {
+            eprintln!("[player] {e}");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clock_uses_the_shared_duration_format() {
+        assert_eq!(clock(65_000), bili_core::display_format::duration(65));
+    }
+
+    #[test]
+    fn every_failure_kind_has_text() {
+        for kind in [
+            PlayerFailureKind::Network,
+            PlayerFailureKind::AccessDenied,
+            PlayerFailureKind::Decode,
+            PlayerFailureKind::UnsupportedSource,
+            PlayerFailureKind::Backend,
+            PlayerFailureKind::Cancelled,
+        ] {
+            assert!(!failure_text(kind).is_empty());
+        }
+    }
+}

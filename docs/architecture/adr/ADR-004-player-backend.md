@@ -161,6 +161,11 @@ RSS、音画同步）。2026-11-24 在 macOS、iOS 与一台 Android 低端机�
   不包括原生播放器适配器。
 - ADR-003 不需要改：契约里已经有 surface attach/detach、前后台生命周期与
   分类错误，决策三的每一条都能映射到这些事件上。
+- 产品里的桌面合成（#370，`app-slint/src/player/gl.rs`）没有照搬决策二「画进同一个 FBO、
+  `flip_y = true`」：播放器要嵌进页面的一块区域、上面叠控件，所以 `BeforeRendering` 里把 mpv 画进
+  一张自有纹理（尺寸为播放区物理像素），用 `BorrowedOpenGLTextureBuilder` 交给 Slint 当 `Image`。
+  这条路径上 **`flip_y = false`**、纹理原点按 Slint 默认的左上角（macOS / femtovg 实测，标成左下角会
+  上下颠倒）。决策二对「画进窗口默认 framebuffer」的结论不变；Windows / Linux 上这条纹理路径未单独验。
 - 插帧（#211）是 `NativeMpvAdapter` 渲染回调里可选的一层，实现在
   `rust/crates/player-interp`（#219）：适配器把源帧画进它给的 FBO，再让它合成输出。
   它额外要的平台胶水——Android `ANativeWindow_setFrameRate` 与刷新率回调、iOS 用

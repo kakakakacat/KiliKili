@@ -14,6 +14,8 @@ import { LivePage, LiveFeed } from "live_page.slint";
 import { HotEntrances, SeriesPage, PreciousPage, PopularFeed } from "popular_page.slint";
 import { SearchPage, SearchFeed, HotWord, SuggestRow, Span } from "search_page.slint";
 import { SearchResultPage, SearchResults, ResultItem, FilterOption } from "search_result_page.slint";
+import { VideoPlayer, Player } from "player.slint";
+export { Player, PlayerPhase, QualityItem } from "player.slint";
 import { DetailPage, DetailFeed, PartRow } from "detail_page.slint";
 import { Nav } from "nav.slint";
 
@@ -392,6 +394,17 @@ export component AppWindow inherits Window {
             back => {
                 root.back();
             }
+        }
+    }
+
+    // 播放器（#370）。目前只有调试入口 `KK_PLAY=<bvid>` 打开它（main.rs）；
+    // 详情页（#369）合并后改为嵌在详情页的播放区。
+    in-out property <bool> player-open: false;
+    if player-open: VideoPlayer {
+        show-back: true;
+        back => {
+            Player.close();
+            root.player-open = false;
         }
     }
 }

@@ -1,0 +1,362 @@
+// 播放器（RFC §7.2 模块 3，#370）：libmpv 画进一张 GL 纹理（src/player/gl.rs），
+// 这里把它当普通 Image 排版，上面叠控制层。
+//
+// 状态全在 `Player` 这个全局里，由 Rust（src/player/mod.rs）写入；组件只发意图。
+// 一个窗口同时只有一个播放器（mpv 实例与渲染回调都是全窗口唯一的），所以用
+// 全局而不是组件属性：详情页嵌一个 `VideoPlayer`，调 `Player.open(bvid, cid)`
+// 即可，离开页面时调 `Player.close()`。
+
+import { Slider } from "std-widgets.slint";
+
+export enum PlayerPhase { idle, loading, ready, error }
+
+export struct QualityItem {
+    label: string,
+    available: bool,
+}
+
+export global Player {
+    // ---- Rust 写入 ----
+    in property <image> frame;
+    in property <PlayerPhase> phase: PlayerPhase.idle;
+    in property <string> error;
+    in property <string> title;
+    in property <bool> paused;
+    in property <bool> buffering;
+    in property <bool> ended;
+    // 0..1，拖动中不跟随（见 ProgressBar）。
+    in property <float> progress;
+    in property <string> position-text: "00:00";
+    in property <string> duration-text: "00:00";
+    in property <[QualityItem]> qualities;
+    in property <int> quality-index: -1;
+    in property <bool> fullscreen;
+    in property <float> volume: 100;
+
+    // ---- 意图 ----
+    // cid <= 0：取详情拿第一 P。
+    callback open(string /* bvid */, int /* cid */);
+    callback close();
+    callback retry();
+    callback toggle-pause();
+    // 0..1 的位置。
+    callback seek(float);
+    callback set-volume(float);
+    callback toggle-mute();
+    callback select-quality(int);
+    callback toggle-fullscreen();
+    // 播放区的物理像素尺寸；纹理按它分配。
+    callback surface-resized(int, int);
+}
+
+component IconButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    background: touch.has-hover ? #ffffff22 : transparent;
+    Image {
+        source: root.icon;
+        colorize: white;
+        width: 24px;
+        height: 24px;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 进度条：拖动期间显示手指位置，松手才 seek（基线同样只在松手时 seek）。
+component ProgressBar inherits Rectangle {
+    in property <float> progress;
+    callback seek(float);
+    property <bool> dragging: touch.pressed;
+    property <float> drag-value: clamp(touch.mouse-x / max(1px, root.width), 0, 1);
+    property <float> shown: dragging ? drag-value : progress;
+    height: 16px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: touch.has-hover || dragging ? 5px : 3px;
+        border-radius: self.height / 2;
+        background: #ffffff44;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            border-radius: parent.border-radius;
+            background: #fb7299;
+        }
+    }
+
+    Rectangle {
+        x: root.width * root.shown - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: #fb7299;
+        visible: touch.has-hover || dragging;
+    }
+
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.seek(root.drag-value);
+            }
+        }
+    }
+}
+
+export component VideoPlayer inherits Rectangle {
+    // 叠页用：左上角显示返回键（`KK_PLAY` 的全窗口页）。嵌进详情页时由详情页
+    // 自己决定。
+    in property <bool> show-back: false;
+    callback back();
+
+    background: black;
+    forward-focus: keys;
+
+    function report-size() {
+        Player.surface-resized(self.width / 1phx, self.height / 1phx);
+    }
+    init => {
+        report-size();
+        keys.focus();
+    }
+    changed width => {
+        report-size();
+    }
+    changed height => {
+        report-size();
+    }
+
+    // 纹理的尺寸就是播放区的物理像素，mpv 自己按比例加黑边，所以这里 fill。
+    Image {
+        width: 100%;
+        height: 100%;
+        source: Player.frame;
+        image-fit: fill;
+    }
+
+    property <bool> show-controls: area.has-hover || Player.paused || Player.phase != PlayerPhase.ready;
+
+    area := TouchArea {
+        clicked => {
+            keys.focus();
+            Player.toggle-pause();
+        }
+        double-clicked => {
+            Player.toggle-fullscreen();
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " {
+                Player.toggle-pause();
+                return accept;
+            }
+            if event.text == "f" || event.text == "F" {
+                Player.toggle-fullscreen();
+                return accept;
+            }
+            if event.text == Key.Escape && Player.fullscreen {
+                Player.toggle-fullscreen();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // ---- 加载 / 错误态 ----
+    if Player.phase == PlayerPhase.loading || (Player.phase == PlayerPhase.ready && Player.buffering): Text {
+        text: "加载中…";
+        color: white;
+        font-size: 16px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if Player.phase == PlayerPhase.error: VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        padding: 24px;
+        Text {
+            text: Player.error;
+            color: white;
+            font-size: 14px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 96px;
+                height: 36px;
+                border-radius: 18px;
+                background: retry-touch.has-hover ? #ffffff33 : #ffffff22;
+                Text {
+                    text: "重试";
+                    color: white;
+                }
+
+                retry-touch := TouchArea {
+                    clicked => {
+                        Player.retry();
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- 顶栏 ----
+    if show-controls: Rectangle {
+        y: 0;
+        height: 56px;
+        background: @linear-gradient(180deg, #000000aa 0%, #00000000 100%);
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 16px;
+            spacing: 8px;
+            if root.show-back: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                clicked => {
+                    root.back();
+                }
+            }
+            Text {
+                text: Player.title;
+                color: white;
+                font-size: 15px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    // ---- 底栏 ----
+    if show-controls && Player.phase == PlayerPhase.ready: Rectangle {
+        y: parent.height - self.height;
+        height: 72px;
+        background: @linear-gradient(0deg, #000000bb 0%, #00000000 100%);
+        VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 6px;
+            alignment: end;
+            ProgressBar {
+                progress: Player.progress;
+                seek(v) => {
+                    Player.seek(v);
+                }
+            }
+
+            HorizontalLayout {
+                height: 40px;
+                spacing: 4px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Player.paused || Player.ended ? @image-url("icons/player_play.svg") : @image-url("icons/player_pause.svg");
+                    clicked => {
+                        Player.toggle-pause();
+                    }
+                }
+
+                Text {
+                    text: Player.position-text + " / " + Player.duration-text;
+                    color: white;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Player.volume <= 0 ? @image-url("icons/volume_off.svg") : @image-url("icons/volume.svg");
+                    clicked => {
+                        Player.toggle-mute();
+                    }
+                }
+
+                Slider {
+                    width: 96px;
+                    minimum: 0;
+                    maximum: 100;
+                    value: Player.volume;
+                    changed(v) => {
+                        Player.set-volume(v);
+                    }
+                }
+
+                if Player.qualities.length > 0: Rectangle {
+                    width: quality-text.preferred-width + 20px;
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 6px;
+                    background: quality-touch.has-hover ? #ffffff22 : transparent;
+                    quality-text := Text {
+                        text: Player.quality-index >= 0 && Player.quality-index < Player.qualities.length ? Player.qualities[Player.quality-index].label : "画质";
+                        color: white;
+                        font-size: 13px;
+                    }
+
+                    quality-touch := TouchArea {
+                        clicked => {
+                            quality-popup.show();
+                        }
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Player.fullscreen ? @image-url("icons/fullscreen_exit.svg") : @image-url("icons/fullscreen.svg");
+                    clicked => {
+                        Player.toggle-fullscreen();
+                    }
+                }
+            }
+        }
+    }
+
+    // 清晰度菜单。标灰的档位 DASH 里没有流（要登录或大会员），不可点（基线同）。
+    quality-popup := PopupWindow {
+        x: root.width - self.width - 16px;
+        y: root.height - self.height - 80px;
+        width: 180px;
+        height: Player.qualities.length * 36px + 16px;
+        Rectangle {
+            border-radius: 10px;
+            background: #000000dd;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                for item[i] in Player.qualities: Rectangle {
+                    height: 36px;
+                    background: item.available && row.has-hover ? #ffffff22 : transparent;
+                    Text {
+                        x: 16px;
+                        text: item.label;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        color: i == Player.quality-index ? #fb7299 : item.available ? white : #ffffff55;
+                    }
+
+                    row := TouchArea {
+                        enabled: item.available && i != Player.quality-index;
+                        clicked => {
+                            Player.select-quality(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

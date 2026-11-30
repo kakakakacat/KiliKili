@@ -30,6 +30,8 @@ export { Login, LoginPhase } from "login_page.slint";
 import { LoginDevicesPage, LogTablePage, UserLogs } from "user_logs.slint";
 import { MinePage, Mine } from "mine_page.slint";
 export { Mine, MineCard, MineStrip } from "mine_page.slint";
+import { HistoryPage, HistorySearchPage, History, HistorySearch } from "history_page.slint";
+export { History, HistorySearch, HistoryCard } from "history_page.slint";
 export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
 
@@ -243,7 +245,7 @@ export component AppWindow inherits Window {
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
     // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
     // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 留给账号管理 #409），
-    // 10 = 我的（#421）。首页
+    // 10 = 我的（#421），11 = 观看记录，12 = 搜索观看记录（#422）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -277,7 +279,14 @@ export component AppWindow inherits Window {
             Login.open();
         } else if p == 8 {
             UserLogs.open-devices();
+        } else if p == 11 {
+            History.open();
         }
+    }
+
+    // 调试出图（KK_NAV 的 history-menu）：弹出观看记录页右上角的菜单。
+    public function show-history-menu() {
+        history-page.show-menu();
     }
 
     // 打开第 n 种日志（0 登录记录、1 硬币记录、2 经验记录）。
@@ -298,6 +307,8 @@ export component AppWindow inherits Window {
         } else if page == 10 {
             // 打开与从别的页返回都刷新（基线返回本页时 `_autoRefresh`）。
             Mine.open();
+        } else if page == 12 {
+            history-search-page.focus-input();
         }
     }
 
@@ -339,6 +350,8 @@ export component AppWindow inherits Window {
             UserLogs.refresh-log();
         } else if page == 10 {
             Mine.refresh();
+        } else if page == 11 {
+            History.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -608,6 +621,22 @@ export component AppWindow inherits Window {
         // 「我的」常驻（visible 切换）：从详情页返回时横条的滚动位置还在。
         MinePage {
             visible: page == 10;
+            back => {
+                root.back();
+            }
+        }
+
+        // 观看记录与它的搜索页常驻（visible 切换）：从详情页返回时列表、
+        // 选中的分类和滚动位置都还在（#422）。
+        history-page := HistoryPage {
+            visible: page == 11;
+            back => {
+                root.back();
+            }
+        }
+
+        history-search-page := HistorySearchPage {
+            visible: page == 12;
             back => {
                 root.back();
             }

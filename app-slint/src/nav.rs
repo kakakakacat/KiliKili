@@ -6,7 +6,7 @@
 //!
 //! 页号与 `app.slint` 的 `page` 一致：1 每周必看、2 入站必刷、3 搜索、
 //! 4 搜索结果、5 视频详情、6 扫码登录（#408）、8 登录设备、9 日志表格（#412）、
-//! 10 我的（#421）。栈空 = 首页（`page == 0`）。
+//! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）。栈空 = 首页（`page == 0`）。
 //!
 //! 线程模型：只在 UI 线程上动，所以用 `thread_local`。
 
@@ -106,6 +106,17 @@ pub fn open_video(bvid: &str) {
     push(Entry::Video(bvid.to_owned()));
     set_page(VIDEO_PAGE);
     crate::detail::open(bvid);
+}
+
+/// 打开一条视频并从观看记录的位置续播（#422）。返回栈里只记 BV 号：
+/// 返回到这一条时按普通打开处理。
+pub fn open_video_at(bvid: &str, resume: crate::detail::Resume) {
+    if bvid.is_empty() {
+        return;
+    }
+    push(Entry::Video(bvid.to_owned()));
+    set_page(VIDEO_PAGE);
+    crate::detail::open_at(bvid, resume);
 }
 
 /// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，

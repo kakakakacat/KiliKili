@@ -1,0 +1,1062 @@
+// 观看记录页与搜索观看记录页（#422，EPIC #351 模块 5）。照 Flutter
+// `HistoryPage`（顶部分类标签「全部」+ 服务端给的分类、卡片网格、长按 /
+// 右键多选删除、右上角菜单：暂停 / 恢复、清空、删除已看，暂停时的提示条）
+// 与 `HistorySearchPage`（输入框 + 同样的卡片）。
+//
+// 取数、翻页游标、角标与进度、删除 id、点开去哪都在 Rust（src/history.rs、
+// `bili_domain::mine`），这里只摆放、把点击交回去。
+import { ListView, Button, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { CardText } from "cover_card.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+
+// 一张观看记录卡片。文案都由 Rust 写好。
+export struct HistoryCard {
+    title: string,
+    up-name: string,
+    // 观看时间（`display_format::history_date`）。
+    date: string,
+    // 番剧的分集名，压在封面左下角（基线 metaBuilder）；空串不画。
+    sub: string,
+    cover: image,
+    cover-url: string,
+    // 右上角标；空串不画。
+    badge: string,
+    // 角标置灰（「已收藏」、未开播的直播）。
+    badge-muted: bool,
+    // 角标让到封面顶部信息行下面（有时长时，基线 top 54 / 6）。
+    badge-low: bool,
+    // 封面顶部右侧的「看到哪 / 已看完」；空串不画。
+    progress: string,
+    show-bar: bool,
+    ratio: float,
+    checked: bool,
+    // 菜单里给不给「访问：UP 主」与「稍后再看」。
+    has-up: bool,
+    can-later: bool,
+}
+
+// 卡片菜单的动作：0 访问 UP 主、1 稍后再看、2 删除记录。
+export global History {
+    // 分类标签：第一个是「全部」，其余是服务端给的；只有「全部」时不显示标签行。
+    in property <[string]> tabs;
+    in property <int> current-tab;
+    in property <[HistoryCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    // 服务端说观看历史已暂停（基线 `historyPause`）。
+    in property <bool> paused;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    // 确认框：空串不显示。
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+    // 换标签、刷新时滚回顶部。
+    in property <int> scroll-token;
+
+    callback open();
+    callback refresh();
+    callback select-tab(int);
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback menu(int, int);
+    callback toggle-pause();
+    callback clear();
+    callback delete-viewed();
+    callback search();
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+export global HistorySearch {
+    in-out property <string> keyword;
+    // 还没搜过：什么也不显示（基线搜索前是空白的错误页）。
+    in property <bool> searched;
+    in property <[HistoryCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+    in property <int> scroll-token;
+
+    callback submit();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback menu(int, int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+// 封面上的小角标（基线 PBadge）。
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <bool> muted;
+    height: label.preferred-height + 4px;
+    width: label.preferred-width + 8px;
+    border-radius: 4px;
+    background: muted ? #00000073 : Theme.primary;
+    label := Text {
+        text: root.text;
+        font-size: 11px;
+        color: muted ? white : Theme.on-primary;
+    }
+}
+
+// 一张卡片：照首页的 CoverCard（封面 + 两行标题 + 右下日期），多了进度条、
+// 角标、多选遮罩与右下角的菜单按钮（基线 `CoverScrimCard.trailing`）。
+component HistoryTile inherits Rectangle {
+    in property <HistoryCard> item;
+    in property <bool> flat;
+    callback clicked();
+    callback long-pressed();
+    // 菜单按钮的窗口坐标（右下角），菜单从那里弹出。
+    callback menu(length, length);
+    property <length> inset: flat ? 0px : 8px;
+    // 长按：按下后 500ms 还没松开就算（基线移动端长按、桌面右键都进多选）。
+    property <bool> armed;
+    property <bool> swallow-click;
+
+    border-radius: flat ? 0px : Theme.card-radius;
+    clip: !flat;
+    background: flat ? transparent : Theme.surface-container-low;
+    drop-shadow-blur: flat ? 0px : 3px;
+    drop-shadow-offset-y: flat ? 0px : 1px;
+    drop-shadow-color: flat || Theme.dark ? transparent : #00000022;
+
+    if flat: Rectangle {
+        x: -Theme.hover-bleed;
+        y: -Theme.hover-bleed;
+        width: parent.width + 2 * Theme.hover-bleed;
+        height: parent.height + 2 * Theme.hover-bleed;
+        border-radius: Theme.card-radius + Theme.hover-bleed;
+        background: touch.has-hover ? Theme.hover-fill : transparent;
+        animate background { duration: 120ms; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.long-pressed();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.long-pressed();
+        }
+    }
+
+    cover-area := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height - Theme.card-text-extent;
+        background: Theme.surface-container-highest;
+        border-radius: flat ? Theme.card-radius : 0px;
+        clip: true;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: cover;
+        }
+
+        // 顶部信息条：右侧「看到哪」（基线 topDuration）。
+        if item.progress != "": Rectangle {
+            y: 0;
+            height: 48px;
+            background: @linear-gradient(180deg, #000000cc 0%, #00000000 100%);
+            Text {
+                x: parent.width - self.width - 8px;
+                y: 5px;
+                text: item.progress;
+                color: white;
+                font-size: 12px;
+            }
+        }
+
+        if item.sub != "": Rectangle {
+            y: parent.height - self.height;
+            height: 30px;
+            background: @linear-gradient(0deg, #00000099 0%, #00000000 100%);
+            Text {
+                x: 8px;
+                y: parent.height - self.height - 6px;
+                width: parent.width - 16px;
+                text: item.sub;
+                color: white;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        if item.show-bar: Rectangle {
+            y: parent.height - 3px;
+            height: 3px;
+            background: Theme.secondary-container;
+            Rectangle {
+                x: 0;
+                width: parent.width * max(0, item.ratio);
+                background: Theme.primary;
+            }
+        }
+    }
+
+    if item.badge != "": Badge {
+        x: root.width - self.width - 6px;
+        y: item.badge-low ? 54px : 6px;
+        text: item.badge;
+        muted: item.badge-muted;
+    }
+
+    text-area := Rectangle {
+        x: 0;
+        y: cover-area.height;
+        width: parent.width;
+        height: Theme.card-text-extent;
+        property <length> line-mid: 6px + Theme.title-font-size * Theme.title-line-height * 1.5;
+
+        more := Rectangle {
+            x: parent.width - self.width - 2px;
+            y: parent.line-mid - self.height / 2;
+            width: 29px;
+            height: 29px;
+            border-radius: 14.5px;
+            background: more-touch.has-hover ? Theme.hover-fill : transparent;
+            Image {
+                source: @image-url("icons/more_vert.svg");
+                width: 18px;
+                height: 18px;
+                colorize: Theme.outline;
+            }
+
+            more-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.menu(more.absolute-position.x + more.width, more.absolute-position.y + more.height);
+                }
+            }
+        }
+
+        date-label := Text {
+            x: more.x - self.width - 2px;
+            y: parent.line-mid - self.height / 2;
+            text: item.date;
+            font-size: 11px;
+            color: Theme.outline;
+        }
+
+        pill := Rectangle {
+            x: inset;
+            y: 6px + (Theme.title-font-size * Theme.title-line-height - self.height) / 2;
+            visible: item.up-name != "";
+            width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
+            height: pill-text.preferred-height + 2px;
+            border-radius: self.height / 2;
+            background: Theme.primary;
+            pill-text := Text {
+                text: item.up-name;
+                font-size: 11px;
+                font-weight: 500;
+                color: Theme.on-primary;
+                overflow: elide;
+                width: min(self.preferred-width, text-area.width * 0.5);
+            }
+        }
+
+        Text {
+            x: inset;
+            y: 6px;
+            width: date-label.x - 6px - inset;
+            height: Theme.title-font-size * Theme.title-line-height * 2;
+            text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
+            font-size: Theme.title-font-size;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+    }
+
+    // 多选遮罩（基线 selectMask）：选中时压暗、中间一个勾。
+    if item.checked: Rectangle {
+        border-radius: root.border-radius;
+        background: #00000080;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: Theme.primary;
+            Image {
+                source: @image-url("icons/check.svg");
+                width: 26px;
+                height: 26px;
+                colorize: Theme.on-primary;
+            }
+        }
+    }
+}
+
+component MenuRow inherits Rectangle {
+    in property <image> icon;
+    in property <bool> has-icon: true;
+    in property <string> text;
+    callback clicked();
+    height: 38px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        if has-icon: Image {
+            source: icon;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.on-surface;
+        }
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 卡片网格：骨架、错误 / 空态、到底加载、页脚，同 FeedGrid；多了卡片菜单。
+component HistoryGrid inherits Rectangle {
+    in property <[HistoryCard]> items;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback menu(int, int);
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+
+    property <bool> flat: Theme.flat(self.width);
+    property <length> pad: flat ? Theme.flat-grid-padding : 0px;
+    property <length> gap-x: flat ? Theme.flat-cross-spacing : Theme.grid-cross-spacing;
+    property <length> gap-y: flat ? Theme.flat-main-spacing : Theme.grid-main-spacing;
+    property <length> margin: flat ? 0px : Theme.card-margin;
+    property <length> top: flat ? Theme.hover-bleed : Theme.card-margin;
+    property <length> avail: self.width - 2 * pad;
+    property <int> cols: max(1, ceil(avail / (Theme.card-max-width + gap-x)));
+    property <length> cell-w: (avail - gap-x * (cols - 1)) / cols;
+    property <length> cell-h: cell-w / Theme.cover-ratio + Theme.card-text-extent;
+    property <int> rows: ceil(items.length / cols);
+    property <length> prefetch: cell-h + self.height / 2;
+
+    // 菜单对着哪一张、弹在哪里（相对本组件）。
+    property <int> menu-index: -1;
+    property <length> menu-x;
+    property <length> menu-y;
+    property <HistoryCard> menu-item: menu-index >= 0 && menu-index < items.length ? items[menu-index] : { };
+
+    function maybe-load-more() {
+        if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
+            if -list.content-y + list.visible-height + prefetch >= list.content-height {
+                load-more();
+            }
+        }
+    }
+
+    if phase == FeedPhase.loading: ListView {
+        for r in ceil(10 / cols): Rectangle {
+            height: cell-h + gap-y;
+            for c in cols: Rectangle {
+                x: pad + c * (cell-w + gap-x) + margin;
+                y: top;
+                width: cell-w - 2 * margin;
+                height: cell-h - 2 * margin;
+                border-radius: Theme.card-radius;
+                background: Theme.surface-container-highest;
+            }
+        }
+    }
+
+    if phase == FeedPhase.error || (phase == FeedPhase.ready && items.length == 0): VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        Text {
+            horizontal-alignment: center;
+            text: phase == FeedPhase.error ? error : "没有数据";
+            color: Theme.outline;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "重试";
+                clicked => {
+                    retry();
+                }
+            }
+        }
+    }
+
+    list := ListView {
+        visible: phase == FeedPhase.ready && items.length > 0;
+        for r in rows + 1: Rectangle {
+            height: r < rows ? cell-h + gap-y : 64px;
+            if r < rows: Rectangle {
+                for c in cols: HistoryTile {
+                    property <int> index: r * cols + c;
+                    visible: index < items.length;
+                    item: items[index];
+                    flat: flat;
+                    x: pad + c * (cell-w + gap-x) + margin;
+                    y: top;
+                    width: cell-w - 2 * margin;
+                    height: cell-h - 2 * margin;
+                    clicked => {
+                        root.clicked(index);
+                    }
+                    long-pressed => {
+                        root.long-pressed(index);
+                    }
+                    menu(ax, ay) => {
+                        root.menu-index = index;
+                        root.menu-x = ax - root.absolute-position.x;
+                        root.menu-y = ay - root.absolute-position.y;
+                        popup.show();
+                    }
+                }
+            }
+            if r == rows: Rectangle {
+                Text {
+                    text: footer == FooterPhase.loading ? "加载中…"
+                        : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
+                        : footer == FooterPhase.end ? "没有更多了" : "";
+                    color: footer == FooterPhase.error ? Theme.error : Theme.outline;
+                    font-size: 12px;
+                }
+
+                TouchArea {
+                    enabled: footer == FooterPhase.error;
+                    clicked => {
+                        retry();
+                    }
+                }
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+
+    popup := PopupWindow {
+        property <int> n: (menu-item.has-up ? 1 : 0) + (menu-item.can-later ? 1 : 0) + 1;
+        width: 200px;
+        height: n * 38px + 16px;
+        x: max(0px, root.menu-x - self.width);
+        y: root.menu-y;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-container-highest;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                if menu-item.has-up: MenuRow {
+                    icon: @image-url("icons/person.svg");
+                    text: "访问：" + menu-item.up-name;
+                    clicked => {
+                        root.menu(root.menu-index, 0);
+                    }
+                }
+                if menu-item.can-later: MenuRow {
+                    icon: @image-url("icons/watch_later.svg");
+                    text: "稍后再看";
+                    clicked => {
+                        root.menu(root.menu-index, 1);
+                    }
+                }
+                MenuRow {
+                    icon: @image-url("icons/close.svg");
+                    text: "删除记录";
+                    clicked => {
+                        root.menu(root.menu-index, 2);
+                    }
+                }
+            }
+        }
+    }
+}
+
+component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.primary;
+    callback clicked();
+    width: label.preferred-width + 24px;
+    height: 36px;
+    border-radius: 18px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    label := Text {
+        text: root.text;
+        color: root.tint;
+        font-size: 14px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 多选时的顶栏（基线 MultiSelectAppBarWidget）：取消、「已选: n」、全选、移除。
+component SelectBar inherits HorizontalLayout {
+    in property <int> count;
+    callback cancel();
+    callback select-all();
+    callback remove();
+    height: 52px;
+    padding-left: 6px;
+    padding-right: 6px;
+    spacing: 4px;
+    IconButton {
+        y: (parent.height - self.height) / 2;
+        icon: @image-url("icons/close.svg");
+        clicked => {
+            root.cancel();
+        }
+    }
+
+    Text {
+        text: "已选: " + count;
+        font-size: 18px;
+        color: Theme.on-surface;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+
+    TextButton {
+        y: (parent.height - self.height) / 2;
+        text: "全选";
+        clicked => {
+            root.select-all();
+        }
+    }
+
+    TextButton {
+        y: (parent.height - self.height) / 2;
+        text: "移除";
+        tint: Theme.error;
+        clicked => {
+            if root.count > 0 {
+                root.remove();
+            }
+        }
+    }
+}
+
+// 确认框（基线 AlertDialog / showConfirmDialog）：叠层 + 吞点击。
+component ConfirmLayer inherits Rectangle {
+    in property <string> text;
+    in property <string> ok;
+    callback accept();
+    callback cancel();
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            root.cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 340px);
+        height: box.preferred-height;
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 24px;
+            padding-bottom: 14px;
+            spacing: 16px;
+            Text {
+                text: "提示";
+                font-size: 22px;
+                color: Theme.on-surface;
+            }
+
+            Text {
+                text: root.text;
+                font-size: 14px;
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                TextButton {
+                    text: "取消";
+                    tint: Theme.outline;
+                    clicked => {
+                        root.cancel();
+                    }
+                }
+
+                TextButton {
+                    text: root.ok;
+                    clicked => {
+                        root.accept();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    width: label.preferred-width + 32px;
+    height: 46px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: selected ? 600 : 400;
+        color: selected ? Theme.primary : Theme.on-surface-variant;
+    }
+
+    if selected: Rectangle {
+        y: parent.height - 3px;
+        x: (parent.width - self.width) / 2;
+        width: label.preferred-width;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component HistoryPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    // 调试出图（KK_HISTORY_MENU=1）：弹出右上角菜单。
+    public function show-menu() {
+        menu.show();
+    }
+
+    VerticalLayout {
+        if !History.selecting: HorizontalLayout {
+            height: 52px;
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 4px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                clicked => {
+                    root.back();
+                }
+            }
+
+            Text {
+                text: "观看记录";
+                font-size: 18px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/search.svg");
+                clicked => {
+                    History.search();
+                }
+            }
+
+            more := IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    menu.show();
+                }
+            }
+        }
+        if History.selecting: SelectBar {
+            count: History.checked-count;
+            cancel => {
+                History.cancel-select();
+            }
+            select-all => {
+                History.select-all();
+            }
+            remove => {
+                History.remove-selected();
+            }
+        }
+
+        // 暂停时的提示条（基线 `_buildPauseTip`）。
+        if History.paused: Rectangle {
+            height: 38px;
+            background: Theme.secondary-container.with-alpha(0.8);
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 6px;
+                spacing: 4px;
+                Image {
+                    source: @image-url("icons/info.svg");
+                    width: 18px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Theme.on-secondary-container;
+                }
+
+                Text {
+                    text: " 历史记录功能已关闭";
+                    color: Theme.on-secondary-container;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                Rectangle {
+                    width: open-text.preferred-width + 20px;
+                    open-text := Text {
+                        text: "点击开启";
+                        color: Theme.primary;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            History.toggle-pause();
+                        }
+                    }
+                }
+            }
+        }
+
+        if History.tabs.length > 1: Rectangle {
+            height: 47px;
+            Flickable {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                content-width: max(self.width, tabs-row.preferred-width);
+                tabs-row := HorizontalLayout {
+                    alignment: start;
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    for t[i] in History.tabs: Tab {
+                        text: t;
+                        selected: i == History.current-tab;
+                        clicked => {
+                            History.select-tab(i);
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.outline-variant.with-alpha(0.5);
+            }
+        }
+
+        HistoryGrid {
+            items: History.items;
+            phase: History.phase;
+            error: History.error;
+            footer: History.footer;
+            footer-error: History.footer-error;
+            scroll-token: History.scroll-token;
+            load-more => {
+                History.load-more();
+            }
+            retry => {
+                History.retry();
+            }
+            clicked(i) => {
+                History.clicked(i);
+            }
+            long-pressed(i) => {
+                History.long-pressed(i);
+            }
+            menu(i, a) => {
+                History.menu(i, a);
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        width: 180px;
+        height: 3 * 38px + 16px;
+        x: root.width - self.width - 8px;
+        y: 48px;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-container-highest;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                MenuRow {
+                    has-icon: false;
+                    text: History.paused ? "恢复观看记录" : "暂停观看记录";
+                    clicked => {
+                        History.toggle-pause();
+                    }
+                }
+
+                MenuRow {
+                    has-icon: false;
+                    text: "清空观看记录";
+                    clicked => {
+                        History.clear();
+                    }
+                }
+
+                MenuRow {
+                    has-icon: false;
+                    text: "删除已看记录";
+                    clicked => {
+                        History.delete-viewed();
+                    }
+                }
+            }
+        }
+    }
+
+    if History.confirm-text != "": ConfirmLayer {
+        text: History.confirm-text;
+        ok: History.confirm-ok;
+        accept => {
+            History.confirm-accept();
+        }
+        cancel => {
+            History.confirm-cancel();
+        }
+    }
+}
+
+export component HistorySearchPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    VerticalLayout {
+        // 输入框常驻（多选条叠在上面）：外面要能给它焦点。
+        Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                visible: !HistorySearch.selecting;
+                padding-left: 6px;
+                padding-right: 10px;
+                spacing: 6px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/back.svg");
+                    clicked => {
+                        root.back();
+                    }
+                }
+
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: Theme.on-secondary-container.with-alpha(0.05);
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 4px;
+                        spacing: 4px;
+                        Rectangle {
+                            Text {
+                                x: 0;
+                                width: parent.width;
+                                visible: input.text == "";
+                                text: "搜索";
+                                color: Theme.outline;
+                                vertical-alignment: center;
+                            }
+
+                            input := TextInput {
+                                x: 0;
+                                width: parent.width;
+                                text <=> HistorySearch.keyword;
+                                vertical-alignment: center;
+                                color: Theme.on-surface;
+                                selection-background-color: Theme.primary-container;
+                                single-line: true;
+                                accepted => {
+                                    HistorySearch.submit();
+                                }
+                            }
+                        }
+
+                        // 清空（基线：有字时清字，没字时返回）。
+                        Rectangle {
+                            width: 32px;
+                            Image {
+                                source: @image-url("icons/close.svg");
+                                width: 20px;
+                                height: 20px;
+                                colorize: Theme.outline;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if input.text == "" {
+                                        root.back();
+                                    } else {
+                                        input.text = "";
+                                        input.focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/search.svg");
+                    clicked => {
+                        HistorySearch.submit();
+                    }
+                }
+            }
+            if HistorySearch.selecting: Rectangle {
+                background: Theme.surface;
+                SelectBar {
+                    count: HistorySearch.checked-count;
+                    cancel => {
+                        HistorySearch.cancel-select();
+                    }
+                    select-all => {
+                        HistorySearch.select-all();
+                    }
+                    remove => {
+                        HistorySearch.remove-selected();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            if !HistorySearch.searched: Text {
+                text: "输入关键字搜索观看记录";
+                color: Theme.outline;
+            }
+            if HistorySearch.searched: HistoryGrid {
+                width: parent.width;
+                height: parent.height;
+                items: HistorySearch.items;
+                phase: HistorySearch.phase;
+                error: HistorySearch.error;
+                footer: HistorySearch.footer;
+                footer-error: HistorySearch.footer-error;
+                scroll-token: HistorySearch.scroll-token;
+                load-more => {
+                    HistorySearch.load-more();
+                }
+                retry => {
+                    HistorySearch.retry();
+                }
+                clicked(i) => {
+                    HistorySearch.clicked(i);
+                }
+                long-pressed(i) => {
+                    HistorySearch.long-pressed(i);
+                }
+                menu(i, a) => {
+                    HistorySearch.menu(i, a);
+                }
+            }
+        }
+    }
+
+    if HistorySearch.confirm-text != "": ConfirmLayer {
+        text: HistorySearch.confirm-text;
+        ok: HistorySearch.confirm-ok;
+        accept => {
+            HistorySearch.confirm-accept();
+        }
+        cancel => {
+            HistorySearch.confirm-cancel();
+        }
+    }
+}

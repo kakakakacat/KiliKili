@@ -103,6 +103,19 @@ struct State {
     /// 播放器正在播的 `(bvid, cid)`（#373）。同一条再摆一次（刷新、缓存命中）
     /// 时据此不重新开播。
     playing: Option<(String, i64)>,
+    /// 从观看记录点进来时要续播的位置（#422），摆出那一条时用掉。
+    resume: Option<(String, Resume)>,
+}
+
+/// 续播：停在哪一 P、从哪里起播（#422）。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Resume {
+    /// 记录里的 cid；没有时按 `page`。
+    pub cid: Option<i64>,
+    /// 记录里的分 P 序号，1 起。
+    pub page: Option<i64>,
+    /// 起播位置，毫秒（`HistoryItem::playback_progress_ms`）。
+    pub start_ms: Option<i64>,
 }
 
 thread_local! {
@@ -136,7 +149,20 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         scroll_token: 0,
         cache: Vec::new(),
         playing: None,
+        resume: None,
     }));
+}
+
+/// 同 [`open`]，但停在记录里的那一 P、从记录的进度起播（#422）。
+pub fn open_at(bvid: &str, resume: Resume) {
+    with_state(|s| {
+        s.resume = Some((bvid.to_owned(), resume));
+        // 同一条正在播也要按记录的位置重开。
+        if s.playing.as_ref().is_some_and(|(b, _)| b == bvid) {
+            s.playing = None;
+        }
+    });
+    open(bvid);
 }
 
 /// 摆出一条视频：缓存里有就直接摆，没有就请求。
@@ -420,7 +446,19 @@ fn show(entry: &Entry) {
         ui.set_duration(d.duration.clone().into());
         ui.set_vertical(d.vertical);
         ui.set_parts(rows(&d.parts));
-        ui.set_current_part(0);
+        // 从观看记录点进来：停在记录的那一 P（基线 `onPushHistory`）。
+        let resume = match s.resume.take() {
+            Some((bvid, r)) if bvid == entry.bvid => Some(r),
+            other => {
+                s.resume = other;
+                None
+            }
+        };
+        let part = resume.map_or(0, |r| {
+            let cids: Vec<Option<i64>> = d.parts.iter().map(|p| p.cid).collect();
+            bili_domain::mine::resume_part(&cids, r.cid, r.page)
+        });
+        ui.set_current_part(i32::try_from(part).unwrap_or(0));
         ui.set_season_title(d.season_title.clone().into());
         ui.set_season(rows(&d.season));
         ui.set_season_current(d.season_current);
@@ -439,14 +477,19 @@ fn show(entry: &Entry) {
             }
         }
         load_images(s, &d.cover_url, &d.face_url);
-        // 进详情页即播第一 P（基线同）。cid 缺失时交给播放器自己取详情。
+        // 进详情页即播第一 P（基线同）；从观看记录来的播记录那一 P。cid 缺失时
+        // 交给播放器自己取详情。
         let target = (
             entry.bvid.clone(),
-            d.parts.first().and_then(|p| p.cid).unwrap_or(0),
+            d.parts.get(part).and_then(|p| p.cid).unwrap_or(0),
         );
         if s.playing.as_ref() != Some(&target) {
             s.playing = Some(target.clone());
-            Some(target)
+            let start_ms = resume
+                .and_then(|r| r.start_ms)
+                .and_then(|ms| u64::try_from(ms).ok())
+                .filter(|&ms| ms > 0);
+            Some((target, start_ms))
         } else {
             None
         }
@@ -454,9 +497,9 @@ fn show(entry: &Entry) {
     .flatten();
     let d = &entry.detail;
     crate::reply::open(d.aid, d.up_mid, d.duration_ms, &d.reply_count);
-    if let Some((bvid, cid)) = start {
-        eprintln!("[detail] 开播 {bvid} cid={cid}");
-        crate::player::play(&bvid, cid);
+    if let Some(((bvid, cid), start_ms)) = start {
+        eprintln!("[detail] 开播 {bvid} cid={cid} 起播 {start_ms:?}ms");
+        crate::player::play_at(&bvid, cid, start_ms);
     }
 }
 

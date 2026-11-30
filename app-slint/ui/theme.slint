@@ -7,12 +7,22 @@
 // 等「设置」模块（10）要支持换主题色时，再把调色算法放进 Rust、这里改成由
 // Rust 注入。
 //
-// 深色模式跟随系统（Palette.color-scheme）。
+// 深色 / 浅色（#347）：默认跟随系统，可以在首页顶栏手动切。选的是哪一档、
+// 按哪个顺序切、存在哪，都在 Rust（src/theme.rs）；它把结果写进
+// `Palette.color-scheme`，于是这里的配色和 std-widgets 的控件（滚动条、输入框）
+// 一起变。
 
 import { Palette } from "std-widgets.slint";
 
+// 顺序与 Flutter 的 `ThemeType` 无关：存储里记的是名字（见 src/theme.rs）。
+export enum ThemeMode { system, light, dark }
+
 export global Theme {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    // 当前选的档位，顶栏按钮据此换图标。Rust 写入。
+    in property <ThemeMode> mode: ThemeMode.system;
+    // 切到下一档。
+    callback cycle-mode();
 
     out property <color> primary: dark ? #ffb1c6 : #8b4a60;
     out property <color> on-primary: dark ? #551d32 : #ffffff;

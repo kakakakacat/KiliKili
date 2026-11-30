@@ -1,0 +1,160 @@
+//! 深色 / 浅色（RFC §7.2 模块 0「深色/浅色切换」，#347）。
+//!
+//! 三档：跟随系统、浅色、深色，与 Flutter 的 `ThemeType` 一样；顶栏按钮按
+//! 跟随系统 → 浅色 → 深色 → 跟随系统 循环（Flutter 的 `nextThemeType` 也是
+//! 这个循环，只是起点不同）。选择存在本地存储的 `theme.mode` 键里，存名字
+//! 不存序号——两个宿主的枚举顺序本来就不一样。
+//!
+//! 落到界面上靠 std-widgets 的 `Palette.color-scheme`：`theme.slint` 的配色和
+//! 滚动条、输入框都读它。它默认绑在系统设置上，**一旦写过就不再自动跟随**。
+//! 所以「跟随系统」时尽量不写它（启动时就是跟随系统的话一直不碰）；从手动档
+//! 切回来时只能由我们照着系统当前的值写，之后系统再变，靠窗口的
+//! `ThemeChanged` 事件（`window.rs` 转过来）跟着改。
+//!
+//! 已知限制：Linux 上 winit 拿不到系统深浅色（X11 没有这个概念，桌面设置
+//! 走 xdg portal），从手动档切回「跟随系统」后按浅色显示，重启后恢复跟随。
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use slint::language::ColorScheme;
+use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::winit::window::Theme as WinitTheme;
+use slint::{ComponentHandle, Weak};
+
+use crate::store::Store;
+use crate::{AppWindow, Theme, ThemeMode};
+
+const KEY: &str = "theme.mode";
+
+struct State {
+    window: Weak<AppWindow>,
+    store: Rc<Store>,
+    mode: ThemeMode,
+    /// 写过 `Palette.color-scheme`，它已经不再自动跟随系统。
+    overridden: bool,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+/// 读出上次选的档位并接上按钮。必须在 UI 线程、窗口显示之前调。
+pub fn install(app: &AppWindow, store: Rc<Store>) {
+    let mode = store
+        .get::<String>(KEY)
+        .as_deref()
+        .and_then(parse)
+        .unwrap_or(ThemeMode::System);
+    let theme = app.global::<Theme>();
+    theme.set_mode(mode);
+    theme.on_cycle_mode(cycle);
+    let mut state = State {
+        window: app.as_weak(),
+        store,
+        mode,
+        overridden: false,
+    };
+    apply(&mut state, None);
+    STATE.set(Some(state));
+}
+
+/// 系统深浅色变了（窗口的 `ThemeChanged`）。只有「跟随系统」且调色板已经
+/// 被我们写过时才要管：没写过的话它自己会跟着变。
+pub fn system_changed(theme: WinitTheme) {
+    STATE.with_borrow_mut(|s| {
+        if let Some(s) = s.as_mut()
+            && s.mode == ThemeMode::System
+            && s.overridden
+        {
+            apply(s, Some(theme));
+        }
+    });
+}
+
+fn cycle() {
+    STATE.with_borrow_mut(|s| {
+        let Some(s) = s.as_mut() else { return };
+        s.mode = next(s.mode);
+        s.store.set(KEY, &name(s.mode));
+        if let Some(app) = s.window.upgrade() {
+            app.global::<Theme>().set_mode(s.mode);
+        }
+        apply(s, None);
+    });
+}
+
+/// 把档位写到调色板。`system` 是刚收到的系统值；`None` 时现查窗口。
+fn apply(s: &mut State, system: Option<WinitTheme>) {
+    let Some(app) = s.window.upgrade() else {
+        return;
+    };
+    let scheme = match s.mode {
+        ThemeMode::Light => ColorScheme::Light,
+        ThemeMode::Dark => ColorScheme::Dark,
+        _ => {
+            if !s.overridden {
+                // 调色板还绑在系统上，不用管。
+                return;
+            }
+            let system = system.or_else(|| app.window().with_winit_window(|w| w.theme()).flatten());
+            match system {
+                Some(WinitTheme::Dark) => ColorScheme::Dark,
+                Some(WinitTheme::Light) => ColorScheme::Light,
+                // 查不到（Linux）：交给 std-widgets 自己判，我们的配色按浅色。
+                None => ColorScheme::Unknown,
+            }
+        }
+    };
+    s.overridden = true;
+    app.invoke_set_color_scheme(scheme);
+}
+
+fn next(mode: ThemeMode) -> ThemeMode {
+    match mode {
+        ThemeMode::System => ThemeMode::Light,
+        ThemeMode::Light => ThemeMode::Dark,
+        _ => ThemeMode::System,
+    }
+}
+
+fn name(mode: ThemeMode) -> &'static str {
+    match mode {
+        ThemeMode::Light => "light",
+        ThemeMode::Dark => "dark",
+        _ => "system",
+    }
+}
+
+fn parse(s: &str) -> Option<ThemeMode> {
+    match s {
+        "system" => Some(ThemeMode::System),
+        "light" => Some(ThemeMode::Light),
+        "dark" => Some(ThemeMode::Dark),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cycling_visits_every_mode_and_comes_back() {
+        let mut mode = ThemeMode::System;
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            mode = next(mode);
+            seen.push(mode);
+        }
+        assert_eq!(seen, [ThemeMode::Light, ThemeMode::Dark, ThemeMode::System]);
+    }
+
+    #[test]
+    fn stored_names_round_trip() {
+        for mode in [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark] {
+            assert_eq!(parse(name(mode)), Some(mode));
+        }
+        assert_eq!(parse("2"), None);
+    }
+}

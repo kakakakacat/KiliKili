@@ -1,54 +1,24 @@
 import 'package:kilikili/models/common/sponsor_block/segment_type.dart';
 import 'package:kilikili/models/common/sponsor_block/skip_type.dart';
-import 'package:kilikili/models_new/sponsor_block/segment_item.dart';
-import 'package:kilikili/pages/sponsor_block/block_mixin.dart';
-import 'package:kilikili/utils/storage_pref.dart';
+import 'package:kilikili/rust/api/sponsor_block.dart' show PlannedSkipSegment;
 
-class SegmentModel implements Comparable<SegmentModel> {
-  SegmentModel({
-    required this.uuid,
-    required this.segmentType,
-    required this.segment,
-    required this.skipType,
-  });
+/// 一条生效片段的展示模型：Rust 判定结果（[PlannedSkipSegment]）换成界面要的
+/// 枚举。
+///
+/// 跳过方式怎么定、跳没跳过都不在这里——判定在
+/// `bili_domain::sponsor_block::skip`（#387），跟踪状态由 `BlockMixin` 存着
+/// 跨 FFI 传。这里只剩查表，留着它是因为 `listData` 靠对象身份去重。
+class SegmentModel {
+  SegmentModel.fromPlanned(PlannedSkipSegment planned)
+    : uuid = planned.uuid,
+      // Rust 只放行启用表里的分类，启用表又是从 `SegmentType` 生成的，
+      // 所以这里查得到。
+      segmentType = SegmentType.values.byName(planned.category),
+      segment = (planned.startMs, planned.endMs),
+      skipType = SkipType.values[planned.mode];
+
   final String uuid;
   final SegmentType segmentType;
   final (int, int) segment;
   final SkipType skipType;
-  bool hasSkipped = false;
-
-  factory SegmentModel.fromItemModel(
-    SegmentItemModel model,
-    BlockConfigMixin? config,
-  ) {
-    final segmentType = SegmentType.values.byName(model.category);
-    final segment = (model.segment[0], model.segment[1]);
-    SkipType skipType;
-    if (config != null) {
-      skipType = config.blockSettings[segmentType.index].second;
-      if (skipType != SkipType.showOnly) {
-        if (segment.isEq || segment.length < config.blockLimit) {
-          skipType = SkipType.showOnly;
-        }
-      }
-    } else {
-      skipType = Pref.pgcSkipType;
-    }
-
-    return SegmentModel(
-      uuid: model.uuid,
-      segmentType: segmentType,
-      segment: segment,
-      skipType: skipType,
-    );
-  }
-
-  @override
-  int compareTo(SegmentModel other) => segment.$1.compareTo(other.segment.$1);
-}
-
-extension IntRecordExt on (int, int) {
-  bool get isEq => $1 == $2;
-  int get length => $2 - $1;
-  bool contains(num other) => $1 <= other && other < $2;
 }

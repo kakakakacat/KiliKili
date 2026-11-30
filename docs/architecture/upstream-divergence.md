@@ -499,10 +499,17 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 | 类别 | 数量 |
 | --- | ---: |
 | 修改的上游既有文件 | **855** |
-| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **320** |
-| &nbsp;&nbsp;其中：有实质改动 | **535** |
-| 新增文件 | **1190** |
-| 删除文件 | **394** |
+| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **318** |
+| &nbsp;&nbsp;其中：有实质改动 | **537** |
+| 新增文件 | **1219** |
+| 删除文件 | **378** |
+
+2026-11-30（#387 分支，基于 main `990ebca89`）按 §6 重算：**855 / 318 / 537 / 1219 / 378**。
+同一方法在 `990ebca89` 上读出 855 / 319 / 536 / 1210 / 378——上一版记的 320 / 535 / 1190 / 394
+已被其间合并的分支带过时（本次只回填，没有逐条追溯）。本分支的增量：
+`lib/models/common/sponsor_block/segment_model.dart` 从「仅重命名」转入「实质改动」；新增 9 个
+（`bili-domain/src/sponsor_block/skip.rs`、`app-slint` 的 `sponsor.rs` / `toast.rs` /
+`sponsor.slint` / `toast.slint` 与四个图标），见 §6 后的 #387 一节。
 
 2026-11-29（#364 分支，基于 #363）新增 Slint 搜索结果页的 UI 与宿主文件各 1 个；
 未碰上游既有文件，按 §6 的增量为 **855 / 320 / 535 / 1190 / 394**。综合结果中
@@ -1066,3 +1073,16 @@ Slint 的七标签表放进 `bili_domain::search_filter::SEARCH_TABS`，Flutter 
 `bili_domain::search_filter` 的表（及单测里的对照），界面措辞以外的东西不回 Dart。
 新增文件：`rust/crates/bili-domain/src/search_filter.rs`、`bridge_flutter/src/api/search_filter.rs`、
 生成的 `lib/rust/api/search_filter.dart`、`lib/services/rust/rust_search_filter.dart`。
+
+### 空降助手跳过判定下沉 Rust（#387，2026-11-30）
+
+`lib/pages/sponsor_block/block_mixin.dart` 里的跳过判定——按分类开关过滤、`SkipType`
+状态机（总是 / 一次 / 手动 / 仅显示）、离开片段时重置手动提示、起播连跳
+（`getFirstSegment`）、进度条比例——搬到 `bili_domain::sponsor_block::skip`，Dart 只存跟踪
+状态跨 FFI 传（`sponsorSkipPlan` / `sponsorSkipOnPosition` / `sponsorSkipFirstSegment`）。
+`lib/models/common/sponsor_block/segment_model.dart` 只剩查表（删 `fromItemModel` 与
+`IntRecordExt`）；`lib/pages/video/controller.dart` 的两个 `handleSBData` 调用点改吃 Rust 的
+`SkipSegment`，下载缓存那条经 `sponsor_block_compat.dart` 的反向适配转过去。
+
+**同步上游时**：上游若改跳过规则（何时跳、手动提示何时重置、最短时长、起播 100ms 阈值），
+改 `skip.rs`（及单测），不要把 Dart 判定带回来；界面（提示文案、按钮、对话框）照常同步到 Dart。

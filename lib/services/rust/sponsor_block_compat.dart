@@ -1,5 +1,6 @@
 import 'package:kilikili/models_new/sponsor_block/segment_item.dart';
-import 'package:kilikili/services/rust/rust_sponsor_block.dart' show SkipSegment;
+import 'package:kilikili/services/rust/rust_sponsor_block.dart'
+    show SkipSegment;
 
 /// typed 直连的过渡适配：Rust 的 [SkipSegment] → 基线的 `SegmentItemModel`。
 ///
@@ -25,5 +26,20 @@ extension RustSkipSegmentCompat on SkipSegment {
     uuid: uuid,
     videoDuration: videoDurationMs,
     votes: votes,
+  );
+}
+
+/// 反方向：下载条目缓存里的片段（`BiliDownloadEntryInfo.segments`）→ Rust 的
+/// [SkipSegment]，喂给跳过判定（#387，判定已在 Rust）。随下载缓存迁移删除。
+extension SegmentItemModelToRust on SegmentItemModel {
+  SkipSegment toSkipSegment() => SkipSegment(
+    uuid: uuid,
+    category: category,
+    actionType: actionType,
+    startMs: segment[0],
+    endMs: segment[1],
+    videoDurationMs: videoDuration?.toDouble(),
+    votes: votes,
+    cid: cid,
   );
 }

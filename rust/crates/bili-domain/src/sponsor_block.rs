@@ -17,6 +17,8 @@
 
 use serde::Serialize;
 
+pub mod skip;
+
 /// 一个可跳过片段。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkipSegment {

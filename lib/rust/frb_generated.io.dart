@@ -881,6 +881,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SponsorBlockContext dco_decode_box_autoadd_sponsor_block_context(dynamic raw);
 
   @protected
+  SponsorSkipRules dco_decode_box_autoadd_sponsor_skip_rules(dynamic raw);
+
+  @protected
   SponsorUserInfo dco_decode_box_autoadd_sponsor_user_info(dynamic raw);
 
   @protected
@@ -912,6 +915,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_8(dynamic raw);
 
   @protected
   UploadContext dco_decode_box_autoadd_upload_context(dynamic raw);
@@ -1756,6 +1762,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PgcSection> dco_decode_list_pgc_section(dynamic raw);
 
   @protected
+  List<PlannedSkipSegment> dco_decode_list_planned_skip_segment(dynamic raw);
+
+  @protected
   List<PlayFormat> dco_decode_list_play_format(dynamic raw);
 
   @protected
@@ -1782,6 +1791,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Int64List dco_decode_list_prim_i_64_strict(dynamic raw);
+
+  @protected
+  Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
 
   @protected
   Uint64List dco_decode_list_prim_u_64_strict(dynamic raw);
@@ -1822,6 +1834,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
+
+  @protected
+  List<(String, int)> dco_decode_list_record_string_u_8(dynamic raw);
 
   @protected
   List<ReplyEntity> dco_decode_list_reply_entity(dynamic raw);
@@ -1974,6 +1989,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SpaceWebVideo> dco_decode_list_space_web_video(dynamic raw);
+
+  @protected
+  List<SponsorProgressMark> dco_decode_list_sponsor_progress_mark(dynamic raw);
 
   @protected
   List<SubItem> dco_decode_list_sub_item(dynamic raw);
@@ -3011,6 +3029,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
 
   @protected
+  int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
+
+  @protected
   UploadedImageData? dco_decode_opt_box_autoadd_uploaded_image_data(
     dynamic raw,
   );
@@ -3310,6 +3331,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PgcUserStatus dco_decode_pgc_user_status(dynamic raw);
 
   @protected
+  PlannedSkipSegment dco_decode_planned_skip_segment(dynamic raw);
+
+  @protected
   PlayFormat dco_decode_play_format(dynamic raw);
 
   @protected
@@ -3446,6 +3470,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   (String, String) dco_decode_record_string_string(dynamic raw);
+
+  @protected
+  (String, int) dco_decode_record_string_u_8(dynamic raw);
 
   @protected
   RejectPage dco_decode_reject_page(dynamic raw);
@@ -4003,6 +4030,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SponsorBlockContext dco_decode_sponsor_block_context(dynamic raw);
+
+  @protected
+  SponsorFirstSegment dco_decode_sponsor_first_segment(dynamic raw);
+
+  @protected
+  SponsorPositionStep dco_decode_sponsor_position_step(dynamic raw);
+
+  @protected
+  SponsorProgressMark dco_decode_sponsor_progress_mark(dynamic raw);
+
+  @protected
+  SponsorSkipPlan dco_decode_sponsor_skip_plan(dynamic raw);
+
+  @protected
+  SponsorSkipRules dco_decode_sponsor_skip_rules(dynamic raw);
 
   @protected
   SponsorStatusResult dco_decode_sponsor_status_result(dynamic raw);
@@ -5319,6 +5361,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SponsorSkipRules sse_decode_box_autoadd_sponsor_skip_rules(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SponsorUserInfo sse_decode_box_autoadd_sponsor_user_info(
     SseDeserializer deserializer,
   );
@@ -5362,6 +5409,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
   UploadContext sse_decode_box_autoadd_upload_context(
@@ -6416,6 +6466,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PgcSection> sse_decode_list_pgc_section(SseDeserializer deserializer);
 
   @protected
+  List<PlannedSkipSegment> sse_decode_list_planned_skip_segment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PlayFormat> sse_decode_list_play_format(SseDeserializer deserializer);
 
   @protected
@@ -6446,6 +6501,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer);
+
+  @protected
+  Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
 
   @protected
   Uint64List sse_decode_list_prim_u_64_strict(SseDeserializer deserializer);
@@ -6496,6 +6554,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<(String, String)> sse_decode_list_record_string_string(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<(String, int)> sse_decode_list_record_string_u_8(
     SseDeserializer deserializer,
   );
 
@@ -6716,6 +6779,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SpaceWebVideo> sse_decode_list_space_web_video(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SponsorProgressMark> sse_decode_list_sponsor_progress_mark(
     SseDeserializer deserializer,
   );
 
@@ -8119,6 +8187,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
+  int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
+
+  @protected
   UploadedImageData? sse_decode_opt_box_autoadd_uploaded_image_data(
     SseDeserializer deserializer,
   );
@@ -8518,6 +8589,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PgcUserStatus sse_decode_pgc_user_status(SseDeserializer deserializer);
 
   @protected
+  PlannedSkipSegment sse_decode_planned_skip_segment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlayFormat sse_decode_play_format(SseDeserializer deserializer);
 
   @protected
@@ -8690,6 +8766,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, String) sse_decode_record_string_string(
     SseDeserializer deserializer,
   );
+
+  @protected
+  (String, int) sse_decode_record_string_u_8(SseDeserializer deserializer);
 
   @protected
   RejectPage sse_decode_reject_page(SseDeserializer deserializer);
@@ -9375,6 +9454,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SponsorBlockContext sse_decode_sponsor_block_context(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SponsorFirstSegment sse_decode_sponsor_first_segment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SponsorPositionStep sse_decode_sponsor_position_step(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SponsorProgressMark sse_decode_sponsor_progress_mark(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SponsorSkipPlan sse_decode_sponsor_skip_plan(SseDeserializer deserializer);
+
+  @protected
+  SponsorSkipRules sse_decode_sponsor_skip_rules(SseDeserializer deserializer);
 
   @protected
   SponsorStatusResult sse_decode_sponsor_status_result(
@@ -11110,6 +11210,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_sponsor_skip_rules(
+    SponsorSkipRules self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_sponsor_user_info(
     SponsorUserInfo self,
     SseSerializer serializer,
@@ -11159,6 +11265,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_upload_context(
@@ -12544,6 +12653,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_planned_skip_segment(
+    List<PlannedSkipSegment> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_play_format(
     List<PlayFormat> self,
     SseSerializer serializer,
@@ -12588,6 +12703,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_prim_i_64_strict(
     Int64List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_u_32_strict(
+    Uint32List self,
     SseSerializer serializer,
   );
 
@@ -12657,6 +12778,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_record_string_string(
     List<(String, String)> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_record_string_u_8(
+    List<(String, int)> self,
     SseSerializer serializer,
   );
 
@@ -12930,6 +13057,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_space_web_video(
     List<SpaceWebVideo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_sponsor_progress_mark(
+    List<SponsorProgressMark> self,
     SseSerializer serializer,
   );
 
@@ -14698,6 +14831,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_uploaded_image_data(
     UploadedImageData? self,
     SseSerializer serializer,
@@ -15217,6 +15353,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_pgc_user_status(PgcUserStatus self, SseSerializer serializer);
 
   @protected
+  void sse_encode_planned_skip_segment(
+    PlannedSkipSegment self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_play_format(PlayFormat self, SseSerializer serializer);
 
   @protected
@@ -15435,6 +15577,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_string_string(
     (String, String) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_string_u_8(
+    (String, int) self,
     SseSerializer serializer,
   );
 
@@ -16347,6 +16495,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_sponsor_block_context(
     SponsorBlockContext self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sponsor_first_segment(
+    SponsorFirstSegment self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sponsor_position_step(
+    SponsorPositionStep self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sponsor_progress_mark(
+    SponsorProgressMark self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sponsor_skip_plan(
+    SponsorSkipPlan self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sponsor_skip_rules(
+    SponsorSkipRules self,
     SseSerializer serializer,
   );
 

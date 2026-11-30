@@ -2,34 +2,19 @@
 // （根评论列表）与 `reply_reply/`（楼中楼）。
 //
 // 数据与规则全在 Rust（src/reply.rs → bili_api::grpc_reply、
-// bili_domain::reply_richtext），这里只摆。正文是 Rust 拼好的 StyledText，
+// bili_domain::reply_richtext），这里只摆。正文是 Rust 拼好的纯文本片段，
 // 可点的地方是 `kk:N` 链接，点了交回 Rust（`ReplyFeed.link`）。
 //
 // 本单只读、未登录：没有点赞 / 回复 / 长按菜单。
 //
-// 表情（#385）：StyledText 不能行内放图，带表情的正文由 Rust 排好版
-// （src/inline_flow.rs，用 Slint 同一个 parley），这里按坐标摆
-// `FlowPiece`——每行几段单行 StyledText 加几张表情图。不带表情的正文仍是
-// 一整块 StyledText。排版要知道正文宽度，宽度变了经 `ReplyFeed.resize` 告诉
-// Rust 重排。
-//
+// 表情（#385）：正文片段里的表情由 `ReplyText` 行内摆图（见 reply_text.slint）。
 // 配图（#385）：九宫格缩略图，尺寸规则照 Flutter `ImageGridBuilder._calcGridInfo`。
 // 看大图页还没迁，先不能点开。
 
+import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-
-// 排好版的一块：一段单行文字，或一个表情（`url` 非空）。
-export struct FlowPiece {
-    x: length,
-    y: length,
-    w: length,
-    h: length,
-    text: styled-text,
-    emote: image,
-    url: string,
-}
 
 export struct ReplyPicture {
     image: image,
@@ -40,10 +25,7 @@ export struct ReplyPicture {
 }
 
 export struct ReplyPreview {
-    text: styled-text,
-    // 带表情时非空，此时不用 `text`。
-    flow: [FlowPiece],
-    flow-height: length,
+    text: [ReplyTextSpan],
 }
 
 export struct ReplyRow {
@@ -58,16 +40,14 @@ export struct ReplyRow {
     top: bool,
     // 「3小时前 • IP属地：上海」。
     meta: string,
-    message: styled-text,
-    // 带表情时非空，此时不用 `message`。
-    flow: [FlowPiece],
-    flow-height: length,
+    message: [ReplyTextSpan],
     // 点赞数，0 为空串。
     like: string,
     // 「红方  xxx」，没有为空串。
     vote: string,
     // 卡片标签（如「UP主觉得很赞」），空格分隔。
     labels: string,
+    // 「[图片×N]」，没有为空串。
     pictures: [ReplyPicture],
     previews: [ReplyPreview],
     // 「UP主等人 共N条回复」；楼里都已带出来时为空串。
@@ -108,39 +88,6 @@ export global ReplyFeed {
     callback close-thread();
     callback thread-more();
     callback link(string);
-    // 正文宽度（不含头像缩进）变了，带表情的正文要重排。
-    callback resize(length);
-}
-
-// 带表情的正文。坐标都是 Rust 排好的。
-component Flow inherits Rectangle {
-    in property <[FlowPiece]> pieces;
-    in property <length> content-height;
-    height: content-height;
-    for p in pieces: Rectangle {
-        x: p.x;
-        y: p.y;
-        width: p.w;
-        height: p.h;
-        if p.url == "": StyledText {
-            width: parent.width;
-            height: parent.height;
-            text: p.text;
-            max-lines: 1;
-            default-color: Theme.on-surface;
-            default-font-size: 14px;
-            link-color: Theme.primary;
-            link-clicked(url) => {
-                ReplyFeed.link(url);
-            }
-        }
-        if p.url != "": Image {
-            width: parent.width;
-            height: parent.height;
-            source: p.emote;
-            image-fit: contain;
-        }
-    }
 }
 
 // 评论配图：九宫格缩略图。
@@ -296,19 +243,12 @@ export component ReplyItem inherits Rectangle {
                 wrap: word-wrap;
             }
 
-            if item.flow.length == 0: StyledText {
-                text: item.message;
-                default-color: Theme.on-surface;
-                default-font-size: 14px;
-                link-color: Theme.primary;
-                link-clicked(url) => {
+            ReplyText {
+                spans: item.message;
+                font-size: 14px;
+                link(url) => {
                     ReplyFeed.link(url);
                 }
-            }
-
-            if item.flow.length > 0: Flow {
-                pieces: item.flow;
-                content-height: item.flow-height;
             }
 
             if item.pictures.length > 0: PictureGrid {
@@ -346,20 +286,12 @@ export component ReplyItem inherits Rectangle {
                 VerticalLayout {
                     padding: 8px;
                     spacing: 4px;
-                    for p in item.previews: VerticalLayout {
-                        if p.flow.length == 0: StyledText {
-                            text: p.text;
-                            default-color: Theme.on-surface;
-                            default-font-size: 14px;
-                            link-color: Theme.primary;
-                            max-lines: 2;
-                            link-clicked(url) => {
-                                ReplyFeed.link(url);
-                            }
-                        }
-                        if p.flow.length > 0: Flow {
-                            pieces: p.flow;
-                            content-height: p.flow-height;
+                    for p in item.previews: ReplyText {
+                        spans: p.text;
+                        font-size: 14px;
+                        max-lines: 2;
+                        link(url) => {
+                            ReplyFeed.link(url);
                         }
                     }
                     if item.more != "": Text {
@@ -479,22 +411,6 @@ component SortChip inherits Rectangle {
 // 的播放区、标签与评论共用一条滚动（基线同）。翻页由外面按滚动位置调。
 export component ReplyList inherits VerticalLayout {
     alignment: start;
-    // 正文宽度 = 整列 - 左右边距 12×2 - 头像缩进 44（见 ReplyItem）。
-    changed width => {
-        ReplyFeed.resize(self.width - 68px);
-    }
-    init => {
-        // init 时还没排版（宽度可能是 0），排完再报一次。
-        resize-timer.running = true;
-    }
-    resize-timer := Timer {
-        interval: 1ms;
-        running: false;
-        triggered => {
-            self.running = false;
-            ReplyFeed.resize(root.width - 68px);
-        }
-    }
 
     if !ReplyFeed.thread-open: VerticalLayout {
         alignment: start;

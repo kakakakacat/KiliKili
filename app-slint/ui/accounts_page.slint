@@ -1,0 +1,361 @@
+// 账号管理页（#409，EPIC #350 模块 4）。合并了 Flutter 的三处入口：
+// 「账号切换」对话框（`LoginPageController.switchAccountDialog`，四个槽位各选
+// 一个账号或未登录，「快速」= 四个一起选）、设置页的「退出登录」（多选、
+// `_logoutDialog`）与「添加账号」（进登录页）。分配立即生效并落盘，规则与
+// 存储在 Rust（src/accounts.rs → `bili_domain::account` / `bili-store`）。
+// 入口是顶栏头像，**随模块 5「我的」/ 设置页（#351）挪过去**。
+import { Theme } from "theme.slint";
+import { SubPageBar } from "popular_page.slint";
+
+export struct AccountEntry {
+    mid: string,
+    // 这个账号占着哪些槽位，如「主账号 · 推荐」。
+    tags: string,
+    // 勾选了要登出。
+    selected: bool,
+}
+
+export global Accounts {
+    in property <[AccountEntry]> entries;
+    // 四个槽位（主账号 / 记录观看 / 推荐 / 视频取流）各指向 entries 的第几项，
+    // -1 是未登录。
+    in property <[int]> slots: [-1, -1, -1, -1];
+    // 勾了至少一个账号。
+    in property <bool> any-selected;
+    // 正在调登出接口。
+    in property <bool> busy;
+    // 登出确认框（Flutter 的「确认要退出以下账号登录吗」）。
+    in-out property <bool> confirming;
+    in property <string> confirm-text;
+    callback open();
+    // 把槽位 slot（-1 = 四个一起，Flutter 的「快速」）指向第 index 个账号（-1 = 未登录）。
+    callback assign(int, int);
+    callback toggle(int);
+    callback ask-logout();
+    // remote = 调登出接口（Flutter「确认」）；否则只在本机删掉（「仅登出」）。
+    callback logout(bool);
+    callback add-account();
+}
+
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    height: 32px;
+    width: text.preferred-width + 28px;
+    border-radius: 8px;
+    background: selected ? Theme.secondary-container
+        : touch.has-hover ? Theme.on-surface.with-alpha(0.08) : transparent;
+    border-width: selected ? 0px : 1px;
+    border-color: Theme.outline;
+    text := Text {
+        text: label;
+        color: selected ? Theme.on-secondary-container : Theme.on-surface;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component TextButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> filled;
+    in property <brush> fg: Theme.primary;
+    callback clicked();
+    height: 36px;
+    width: t.preferred-width + 32px;
+    border-radius: 18px;
+    background: filled ? (enabled ? Theme.primary : Theme.on-surface.with-alpha(0.12))
+        : touch.has-hover && enabled ? Theme.on-surface.with-alpha(0.08) : transparent;
+    t := Text {
+        text: label;
+        color: !enabled ? Theme.on-surface.with-alpha(0.38) : filled ? Theme.on-primary : fg;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 一行：左边标题，右边一排可换行的选项（未登录 + 各账号）。
+component SlotRow inherits VerticalLayout {
+    in property <string> title;
+    // 选中第几个账号；-1 未登录，-2 都不选（「全部」各槽位不一致时）。
+    in property <int> choice;
+    callback pick(int);
+    spacing: 6px;
+    Text {
+        text: title;
+        color: Theme.on-surface-variant;
+        font-size: 13px;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        Chip {
+            label: "未登录";
+            selected: choice == -1;
+            clicked => {
+                root.pick(-1);
+            }
+        }
+
+        for e[i] in Accounts.entries: Chip {
+            label: e.mid;
+            selected: choice == i;
+            clicked => {
+                root.pick(i);
+            }
+        }
+    }
+}
+
+export component AccountsPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    // 四个槽位一致时，「全部」那一行选中它。
+    property <int> quick: Accounts.slots[0] == Accounts.slots[1] && Accounts.slots[1] == Accounts.slots[2] && Accounts.slots[2] == Accounts.slots[3] ? Accounts.slots[0] : -2;
+
+    bar := SubPageBar {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        title: "账号管理";
+        back => {
+            root.back();
+        }
+        refresh => {
+            Accounts.open();
+        }
+    }
+
+    flick := Flickable {
+        x: 0;
+        y: bar.height;
+        width: parent.width;
+        height: parent.height - bar.height;
+        content-height: body.preferred-height;
+        body := VerticalLayout {
+            width: flick.width;
+            alignment: start;
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 8px;
+            padding-bottom: 24px;
+            spacing: 14px;
+            Text {
+                text: "账号分配";
+                font-size: 16px;
+                color: Theme.on-surface;
+            }
+
+            Text {
+                text: "各类请求用哪个账号；选「未登录」时以匿名身份请求。改动立即生效。";
+                font-size: 12px;
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+
+            SlotRow {
+                title: "全部（快速）";
+                choice: quick;
+                pick(i) => {
+                    Accounts.assign(-1, i);
+                }
+            }
+
+            SlotRow {
+                title: "主账号";
+                choice: Accounts.slots[0];
+                pick(i) => {
+                    Accounts.assign(0, i);
+                }
+            }
+
+            SlotRow {
+                title: "记录观看";
+                choice: Accounts.slots[1];
+                pick(i) => {
+                    Accounts.assign(1, i);
+                }
+            }
+
+            SlotRow {
+                title: "推荐";
+                choice: Accounts.slots[2];
+                pick(i) => {
+                    Accounts.assign(2, i);
+                }
+            }
+
+            SlotRow {
+                title: "视频取流";
+                choice: Accounts.slots[3];
+                pick(i) => {
+                    Accounts.assign(3, i);
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.outline.with-alpha(0.3);
+            }
+
+            Text {
+                text: "已登录账号";
+                font-size: 16px;
+                color: Theme.on-surface;
+            }
+
+            if Accounts.entries.length == 0: Text {
+                text: "还没有登录任何账号";
+                color: Theme.on-surface-variant;
+            }
+            for e[i] in Accounts.entries: Rectangle {
+                height: 48px;
+                border-radius: 8px;
+                background: row-touch.has-hover ? Theme.on-surface.with-alpha(0.06) : transparent;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 12px;
+                    Rectangle {
+                        width: 20px;
+                        height: 20px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        border-width: e.selected ? 0px : 2px;
+                        border-color: Theme.on-surface-variant;
+                        background: e.selected ? Theme.primary : transparent;
+                        if e.selected: Image {
+                            source: @image-url("icons/check.svg");
+                            colorize: Theme.on-primary;
+                            width: 16px;
+                            height: 16px;
+                        }
+                    }
+
+                    Text {
+                        text: "uid " + e.mid;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: e.tags;
+                        font-size: 12px;
+                        color: Theme.on-surface-variant;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+
+                row-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Accounts.toggle(i);
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                TextButton {
+                    label: "添加账号";
+                    filled: true;
+                    clicked => {
+                        Accounts.add-account();
+                    }
+                }
+
+                TextButton {
+                    label: Accounts.busy ? "正在登出…" : "登出所选";
+                    enabled: Accounts.any-selected && !Accounts.busy;
+                    fg: Theme.error;
+                    clicked => {
+                        Accounts.ask-logout();
+                    }
+                }
+            }
+        }
+    }
+
+    // 登出确认（Flutter：点错了 / 仅登出 / 确认）。吞掉底下的点击。
+    if Accounts.confirming: Rectangle {
+        background: #00000066;
+        TouchArea {
+            clicked => {
+                Accounts.confirming = false;
+            }
+        }
+
+        Rectangle {
+            width: min(parent.width - 48px, 360px);
+            height: dialog.preferred-height;
+            border-radius: 16px;
+            background: Theme.surface-container-highest;
+            TouchArea { }
+
+            dialog := VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text {
+                    text: "提示";
+                    font-size: 18px;
+                    color: Theme.on-surface;
+                }
+
+                Text {
+                    text: Accounts.confirm-text;
+                    color: Theme.on-surface;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 4px;
+                    TextButton {
+                        label: "点错了";
+                        fg: Theme.outline;
+                        clicked => {
+                            Accounts.confirming = false;
+                        }
+                    }
+
+                    TextButton {
+                        label: "仅登出";
+                        fg: Theme.error;
+                        clicked => {
+                            Accounts.confirming = false;
+                            Accounts.logout(false);
+                        }
+                    }
+
+                    TextButton {
+                        label: "确认";
+                        clicked => {
+                            Accounts.confirming = false;
+                            Accounts.logout(true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

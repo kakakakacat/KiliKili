@@ -40,7 +40,11 @@
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
 //!   `sponsor-post` 打开空降助手的提交面板（#388）。`share=动作` 分享菜单（#389）：
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
-//!   `login` 打开扫码登录页（#408）。
+//!   `login` 打开扫码登录页（#408），`login-cookie` 再切到 Cookie 标签，
+//!   `cookie=文本` 用这段 cookie 登录；
+//!   `accounts` 打开账号管理页（#409），`account=动作` 操作它（见
+//!   `accounts::debug_run`，`assign=槽位:第几个` 的冒号与 `KK_NAV` 的分隔不冲突，
+//!   只按第一个冒号切）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -53,6 +57,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accounts;
 mod covers;
 mod credentials;
 mod danmaku;
@@ -149,6 +154,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    accounts::install(&app, rt.handle().clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -261,6 +267,22 @@ fn schedule_nav(app: &AppWindow) {
                 // 打开扫码登录页（#408）。
                 if let Some(app) = weak.upgrade() {
                     app.invoke_open_page(login::LOGIN_PAGE);
+                }
+            } else if let Some(c) = action.strip_prefix("cookie=") {
+                // 当作在 Cookie 标签里填了 c 再点登录（#409；c 里不能有逗号）。
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Login>().invoke_cookie_login(c.into());
+                }
+            } else if action == "login-cookie" {
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Login>().invoke_select_tab(1);
+                }
+            } else if let Some(a) = action.strip_prefix("account=") {
+                accounts::debug_run(a);
+            } else if action == "accounts" {
+                // 账号管理页（#409）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(accounts::ACCOUNTS_PAGE);
                 }
             } else if action == "back" {
                 nav::back();

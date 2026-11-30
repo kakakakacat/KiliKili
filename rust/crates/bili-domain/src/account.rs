@@ -584,6 +584,36 @@ pub fn validate_cookie(cookie: &str) -> String {
         .join(";")
 }
 
+/// Cookie 登录：粘贴的整串 cookie → 存进账号的 (name, value)（#409）。
+///
+/// 只取 [`validate_cookie`] 认得的片段；名字与值去掉首尾空格 / 制表符，值从
+/// 第一个 `=` 之后整段保留。同名的后者覆盖前者、位置不变（基线是 Map）。
+///
+/// 与基线 `LoginPageController.loginByCookie` 有两处刻意不同：基线拿**未过滤**
+/// 的原文按 `;`、`=` 切开（输入框禁止输入空白），解析不了的片段会让 Dart
+/// `Cookie(name, value)` 抛异常、整次登录失败；值里的 `=` 被 `skip(1).join()`
+/// 吞掉。这里跳过解析不了的片段、去首尾空白，值原样保留。
+#[must_use]
+pub fn cookie_login_pairs(cookie: &str) -> Vec<(String, String)> {
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    for segment in cookie.split(';') {
+        let segment = trim_dart(segment);
+        if !is_valid_cookie_pair(segment) {
+            continue;
+        }
+        let Some((name, value)) = segment.split_once('=') else {
+            continue;
+        };
+        let name = name.trim_matches([' ', '\t']).to_owned();
+        let value = value.trim_matches([' ', '\t']).to_owned();
+        match pairs.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, v)) => *v = value,
+            None => pairs.push((name, value)),
+        }
+    }
+    pairs
+}
+
 /// Dart `String.trim` 去掉的空白：Unicode White_Space 再加 U+FEFF。
 fn trim_dart(s: &str) -> &str {
     s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
@@ -811,5 +841,27 @@ mod tests {
         let s = format!("{:?}", account("42", &[]));
         assert!(!s.contains("jct42"), "{s}");
         assert!(!s.contains("DedeUserID"), "{s}");
+    }
+
+    #[test]
+    fn cookie_login_pairs_trims_filters_and_keeps_equals_in_values() {
+        let pairs = cookie_login_pairs(
+            " SESSDATA=a%2Cb; bili_jct=j ;DedeUserID=42;bad; x=; tok=ab==;DedeUserID=43",
+        );
+        let got: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("SESSDATA", "a%2Cb"),
+                ("bili_jct", "j"),
+                ("DedeUserID", "43"),
+                ("tok", "ab=="),
+            ]
+        );
+        assert!(cookie_login_pairs("").is_empty());
+        assert!(cookie_login_pairs("garbage").is_empty());
     }
 }

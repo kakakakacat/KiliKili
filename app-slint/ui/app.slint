@@ -25,6 +25,8 @@ import { DetailPage, DetailFeed, PartRow, ShareAction } from "detail_page.slint"
 import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
 import { LoginPage, Login } from "login_page.slint";
+import { AccountsPage, Accounts } from "accounts_page.slint";
+export { Accounts, AccountEntry } from "accounts_page.slint";
 export { Login, LoginPhase } from "login_page.slint";
 export { Toast } from "toast.slint";
 
@@ -92,10 +94,11 @@ component SearchBar inherits Rectangle {
 
 // 顶栏的登录入口（#408）：未登录显示「登录」，登录后显示头像。Flutter 的
 // 头像在首页顶栏、点开是「我的」；Slint 还没有「我的」，**随模块 5「我的」
-// （#351）挪过去**，届时点头像进「我的」。现在登录后点它没有反应——账号
-// 管理随 #409。
+// （#351）挪过去**，届时点头像进「我的」。存着账号时点它进账号管理（#409），
+// 一个账号都没有时进登录页。
 component Avatar inherits Rectangle {
     callback login();
+    callback manage();
     width: Login.logged-in ? 34px : login-label.preferred-width + 24px;
     height: 34px;
     border-radius: 17px;
@@ -122,9 +125,11 @@ component Avatar inherits Rectangle {
     }
 
     touch := TouchArea {
-        mouse-cursor: Login.logged-in ? default : pointer;
+        mouse-cursor: pointer;
         clicked => {
-            if !Login.logged-in {
+            if Login.has-accounts {
+                root.manage();
+            } else {
                 root.login();
             }
         }
@@ -223,6 +228,8 @@ export component AppWindow inherits Window {
             SearchFeed.open();
         } else if p == 6 {
             Login.open();
+        } else if p == 7 {
+            Accounts.open();
         }
     }
 
@@ -270,6 +277,8 @@ export component AppWindow inherits Window {
             DetailFeed.refresh();
         } else if page == 6 {
             Login.refresh();
+        } else if page == 7 {
+            Accounts.open();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -369,6 +378,9 @@ export component AppWindow inherits Window {
                     y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
                     login => {
                         open-page(6);
+                    }
+                    manage => {
+                        open-page(7);
                     }
                 }
             }
@@ -516,6 +528,12 @@ export component AppWindow inherits Window {
         }
 
         if page == 6: LoginPage {
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 7: AccountsPage {
             back => {
                 root.back();
             }

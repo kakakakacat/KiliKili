@@ -40,7 +40,8 @@
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
 //!   `sponsor-post` 打开空降助手的提交面板（#388）。`share=动作` 分享菜单（#389）：
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
-//!   `login` 打开扫码登录页（#408）。
+//!   `login` 打开扫码登录页（#408）。`devices` 打开登录设备页，`log=n` 打开
+//!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -76,6 +77,7 @@ mod sponsor;
 mod store;
 mod theme;
 mod toast;
+mod user_logs;
 mod window;
 
 use std::time::Duration;
@@ -149,6 +151,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    user_logs::install(&app, rt.handle().clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -261,6 +264,16 @@ fn schedule_nav(app: &AppWindow) {
                 // 打开扫码登录页（#408）。
                 if let Some(app) = weak.upgrade() {
                     app.invoke_open_page(login::LOGIN_PAGE);
+                }
+            } else if action == "devices" {
+                // 登录设备页（#412）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(user_logs::DEVICES_PAGE);
+                }
+            } else if let Some(n) = action.strip_prefix("log=") {
+                // 日志表格页（#412）。
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
+                    app.invoke_open_log(n);
                 }
             } else if action == "back" {
                 nav::back();

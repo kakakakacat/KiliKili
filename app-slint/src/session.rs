@@ -77,6 +77,10 @@ pub mod api {
     pub const PGC_TIMELINE: &str = "/pgc/web/timeline";
     #[allow(dead_code)] // 登录页直接用主账号取，这里只在测试里钉住它归主账号
     pub const USER_INFO: &str = "/x/web-interface/nav";
+    // 三张日志（#412），基线 `Api.loginLog` / `coinLog` / `expLog`
+    pub const LOGIN_LOG: &str = "/x/member/web/login/log";
+    pub const COIN_LOG: &str = "/x/member/web/coin/log";
+    pub const EXP_LOG: &str = "/x/member/web/exp/log";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -352,5 +356,8 @@ mod tests {
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);
+        for p in [api::LOGIN_LOG, api::COIN_LOG, api::EXP_LOG] {
+            assert_eq!(slot(p), AccountType::Main, "{p}");
+        }
     }
 }

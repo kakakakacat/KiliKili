@@ -47,6 +47,7 @@ mod pager;
 mod pgc;
 mod player;
 mod popular;
+mod retry;
 mod search;
 mod search_result;
 mod session;

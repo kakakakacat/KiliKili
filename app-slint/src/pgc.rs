@@ -25,6 +25,7 @@ use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
 use crate::pager::{Outcome, Pager, Ticket};
+use crate::retry::LoadError;
 use crate::session::Session;
 use crate::{AppWindow, FeedPhase, FooterPhase, PgcCard, PgcFeed, PgcTabView, TimelineDayView};
 
@@ -218,22 +219,29 @@ fn start_index(i: usize, ticket: Ticket) {
         return;
     };
     rt.spawn(async move {
-        let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
-        let anon = session.get().await;
-        let ctx = Session::context(&anon);
+        // 失败或首屏为空时自动重试（#376），每次失败都让下一次重新取会话。
+        let sess = &session;
         let result =
-            pgc::fetch_default_index(&transport, &ctx, Some(ticket.page), tab.index_type())
-                .await
-                .map(|page| page.list.iter().map(index_card).collect::<Vec<_>>())
-                .map_err(|e| e.detail().to_owned());
-        if result.is_err() && ticket.first {
-            session.invalidate();
-        }
+            crate::retry::auto_retry("PGC 推荐", ticket.first, Vec::is_empty, || async move {
+                let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+                let anon = sess.get().await;
+                let ctx = Session::context(&anon);
+                let r =
+                    pgc::fetch_default_index(&transport, &ctx, Some(ticket.page), tab.index_type())
+                        .await
+                        .map(|page| page.list.iter().map(index_card).collect::<Vec<_>>())
+                        .map_err(LoadError::from);
+                if r.is_err() && ticket.first {
+                    sess.invalidate();
+                }
+                r
+            })
+            .await;
         let _ = slint::invoke_from_event_loop(move || finish_index(i, ticket, result));
     });
 }
 
-fn finish_index(i: usize, ticket: Ticket, result: Result<Vec<CardData>, String>) {
+fn finish_index(i: usize, ticket: Ticket, result: Result<Vec<CardData>, LoadError>) {
     let from = with_state(|s| {
         let tab = s.tabs.get_mut(i)?;
         let outcome = tab.pager.finish(
@@ -304,18 +312,23 @@ fn refresh_timeline(i: usize) {
         return;
     };
     rt.spawn(async move {
-        let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
-        let anon = session.get().await;
-        let ctx = Session::context(&anon);
-        let result = pgc::fetch_home_timeline(&transport, &ctx)
-            .await
-            .map(|days| days.iter().map(day_data).collect::<Vec<_>>())
-            .map_err(|e| e.detail().to_owned());
+        // 时间表只有一页，按首屏对待（#376）。
+        let sess = &session;
+        let result = crate::retry::auto_retry("追番时间表", true, Vec::is_empty, || async move {
+            let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+            let anon = sess.get().await;
+            let ctx = Session::context(&anon);
+            pgc::fetch_home_timeline(&transport, &ctx)
+                .await
+                .map(|days| days.iter().map(day_data).collect::<Vec<_>>())
+                .map_err(LoadError::from)
+        })
+        .await;
         let _ = slint::invoke_from_event_loop(move || finish_timeline(i, generation, result));
     });
 }
 
-fn finish_timeline(i: usize, generation: u64, result: Result<Vec<DayData>, String>) {
+fn finish_timeline(i: usize, generation: u64, result: Result<Vec<DayData>, LoadError>) {
     let today = with_state(|s| {
         let tab = s.tabs.get_mut(i)?;
         if tab.timeline_gen != generation {

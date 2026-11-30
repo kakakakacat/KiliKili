@@ -31,6 +31,7 @@ pub mod reply;
 pub mod reply_grpc;
 pub mod search;
 pub mod search_filter;
+pub mod share_link;
 pub mod space;
 pub mod sponsor_block;
 pub mod subtitle;

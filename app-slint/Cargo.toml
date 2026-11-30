@@ -58,6 +58,10 @@ libloading = "0.8"
 # 不多编一个 crate。
 md-5 = "0.10"
 glow = "0.18"
+# 分享菜单（#389）：复制链接、用浏览器打开。两者都是 Slint winit 后端已经
+# 依赖的版本，不多编 crate。
+arboard = { version = "3.7", default-features = false }
+webbrowser = "1.2"
 
 [dev-dependencies]
 i-slint-backend-testing = { version = "~1.19", features = ["renderer-software"] }

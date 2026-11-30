@@ -1,0 +1,20 @@
+//! 凭据与设备标识的本地持久化（#407，EPIC #350 模块 4，决策见 ADR-005）。
+//!
+//! 两个宿主共用：格式、校验、从 Flutter 导出文件导入、原子落盘与坏文件留底
+//! 都在这里；宿主只决定文件放在哪（平台目录）和什么时候读写。
+//!
+//! - [`credentials`]：内存里的值（多账号 + 槽位 + 匿名 buvid）与磁盘格式
+//!   （带 `schema_version` 的 JSON）。
+//! - [`import`]：读 Flutter `config_archive` 导出的 `account.json` /
+//!   `setting.json`，全部校验通过才生效、可重复执行。
+//! - [`file`]：文件读写——整份原子落盘、读坏不阻塞启动、导入前备份。
+//!
+//! 账号模型与槽位规则本身在 `bili_domain::account`（#406），这里不重复。
+
+pub mod credentials;
+pub mod file;
+pub mod import;
+
+pub use credentials::{AnonymousIds, Credentials, FormatError, SCHEMA_VERSION};
+pub use file::{CredentialFile, ImportFileError, LoadOutcome};
+pub use import::{ImportError, ImportReport};

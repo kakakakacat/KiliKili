@@ -24,6 +24,8 @@ bili-danmaku = { path = "../rust/crates/bili-danmaku" }
 bili-domain = { path = "../rust/crates/bili-domain" }
 # 取流的风控 token 熵源（`bili_protocol::risk::SystemEntropy`，#370）。
 bili-protocol = { path = "../rust/crates/bili-protocol" }
+# 凭据与 buvid 的持久化（#407，ADR-005）。
+bili-store = { path = "../rust/crates/bili-store" }
 
 # 按 Unicode 断行机会拆分评论片段；字宽仍由 Slint 实测。
 unicode-linebreak = "0.1.5"

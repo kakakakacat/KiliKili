@@ -1139,7 +1139,7 @@ Dart 拼接带回来；菜单项与文案照常同步到 Dart。
 回退、`LoginAccount` 的 mid / csrf / 账号头（含 `IdUtils.genAuroraEid`，已删）、`getCookies` 的
 路径排序、Cookie 登录的 `validateCookie`（已删）也都改由 Rust 推导。`Accounts.set` 的槽位挪动与
 `setAccount` 的同 mid 覆盖仍在 Dart（和 Hive 对象缠在一起），Rust 有同规则的 `AccountSlots` 给
-Slint 用，随 #407 凭据迁 Rust 时删 Dart 那份。
+Slint 用，随 Flutter 改接 `bili-store`（ADR-005 决策五 E2，#407 起待所有者定）时删 Dart 那份。
 
 **同步上游时**：上游若在 `apiTypeSet` / `loginApi` 增删接口，或改账号头、Cookie 规则，改
 `bili_domain::account`（及 `tests/fixtures/account/dart_baseline.json` 与单测），不要把 Dart 表带回来；

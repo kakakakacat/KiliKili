@@ -1,0 +1,30 @@
+{
+  "10000001": {
+    "cookies": {
+      "SESSDATA": "REDACTED-SESSDATA-1",
+      "bili_jct": "REDACTED-JCT-1",
+      "DedeUserID": "10000001",
+      "DedeUserID__ckMd5": "REDACTED-CKMD5-1",
+      "sid": "REDACTED-SID-1",
+      "buvid3": "00000000-0000-0000-0000-00000000000100001infoc"
+    },
+    "accessKey": "REDACTED-ACCESS-KEY-1",
+    "refresh": "REDACTED-REFRESH-1",
+    "buvid": "XY000000000000000000000000000000000001",
+    "type": [0, 1, 3]
+  },
+  "10000002": {
+    "cookies": {
+      "SESSDATA": "REDACTED-SESSDATA-2",
+      "bili_jct": "REDACTED-JCT-2",
+      "DedeUserID": "10000002",
+      "DedeUserID__ckMd5": "REDACTED-CKMD5-2",
+      "sid": "REDACTED-SID-2",
+      "buvid3": "00000000-0000-0000-0000-00000000000200002infoc"
+    },
+    "accessKey": null,
+    "refresh": null,
+    "buvid": "XY000000000000000000000000000000000002",
+    "type": [2]
+  }
+}

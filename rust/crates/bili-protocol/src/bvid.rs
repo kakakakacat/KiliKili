@@ -73,8 +73,8 @@ pub fn bv_to_av(bvid: &str) -> Option<i64> {
 
 /// av 号转 BV 号。
 ///
-/// 目前只有测试用到（对照 [`bv_to_av`] 的往返），导出是因为它与
-/// `bv_to_av` 是同一张表的两个方向，分开放会让下一个人以为只迁了一半。
+/// 搜索框输入 av 号时用它换成 BV 号（[`video_bvid_from_input`]）；它与
+/// `bv_to_av` 是同一张表的两个方向。
 #[must_use]
 pub fn av_to_bv(aid: i64) -> Option<String> {
     let aid = u64::try_from(aid).ok()?;
@@ -99,10 +99,45 @@ pub fn av_to_bv(aid: i64) -> Option<String> {
     String::from_utf8(bytes.to_vec()).ok()
 }
 
+/// 从用户输入里认出「一个普通视频」，返回它的 BV 号（#378）。
+///
+/// 认这几种，其余返回 `None`（照常当关键词搜）：
+/// - 视频链接：`bilibili.com/video/` 后面跟 BV 号或 av 号，前面的协议和
+///   子域名（`www.`、`m.`）随意，后面的 `/`、`?p=2`、`#…` 忽略；
+/// - 单独的 BV 号（`BV1` 前缀不分大小写，后九位区分大小写）；
+/// - 单独的 av 号（`av` 不分大小写）。
+///
+/// 与 Flutter 搜索框的差别：Flutter（`PiliScheme.routePushFromUrl`）只认
+/// bilibili.com 链接，单独的 BV / av 号照样去搜；这里按仓库所有者的要求
+/// 直接跳。`b23.tv` 短链要联网解析跳转，不在这里。
+#[must_use]
+pub fn video_bvid_from_input(input: &str) -> Option<String> {
+    let input = input.trim();
+    let id = match input.find("bilibili.com/video/") {
+        Some(at) => {
+            let rest = &input[at + "bilibili.com/video/".len()..];
+            rest.split(['/', '?', '#']).next().unwrap_or_default()
+        }
+        None => input,
+    };
+    if id.len() == 12 && id.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("bv1")) {
+        let bvid = format!("BV1{}", &id[3..]);
+        return bv_to_av(&bvid).map(|_| bvid);
+    }
+    let digits = id
+        .get(..2)
+        .filter(|p| p.eq_ignore_ascii_case("av"))
+        .map(|_| &id[2..])?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    av_to_bv(digits.parse().ok()?)
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
-    use super::{av_to_bv, bv_to_av};
+    use super::{av_to_bv, bv_to_av, video_bvid_from_input};
 
     /// 几个样本，只当冒烟用。
     ///
@@ -145,5 +180,40 @@ mod tests {
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), super::ALPHABET.len());
+    }
+
+    #[test]
+    fn recognises_video_links_and_bare_ids() {
+        let bv = "BV1xx411c7mD";
+        let av = bv_to_av(bv).expect("合法");
+        for input in [
+            bv,
+            "bv1xx411c7mD",
+            "  BV1xx411c7mD ",
+            "https://www.bilibili.com/video/BV1xx411c7mD/?p=2",
+            "m.bilibili.com/video/BV1xx411c7mD#reply",
+            &format!("av{av}"),
+            &format!("AV{av}"),
+            &format!("https://www.bilibili.com/video/av{av}"),
+        ] {
+            assert_eq!(video_bvid_from_input(input).as_deref(), Some(bv), "{input}");
+        }
+    }
+
+    #[test]
+    fn ordinary_keywords_are_left_for_search() {
+        for input in [
+            "原神",
+            "bv",
+            "BV1xx411c7m",
+            "BV1xx411c7m!",
+            "av",
+            "avatar",
+            "av12a",
+            "https://www.bilibili.com/bangumi/play/ep1",
+            "https://b23.tv/abc",
+        ] {
+            assert_eq!(video_bvid_from_input(input), None, "{input}");
+        }
     }
 }

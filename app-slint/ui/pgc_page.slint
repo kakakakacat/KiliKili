@@ -279,8 +279,35 @@ component Timeline inherits Rectangle {
                 text: "追番时间表";
             }
 
-            Flickable {
+            chip-strip := Flickable {
                 content-width: chips.preferred-width + 10px;
+                // 把「今天」那颗胶囊滚到可见处（尽量居中），与 Flutter 打开时
+                // 停在今天一致（#378）。时间表这块是数据回来后才创建的，创建
+                // 时既收不到 token 的变化、也还没排版，`changed` 一次都不会
+                // 触发，所以用一个一次性的 Timer 等到排版完再滚；刷新后
+                // （token 变了）重来一次。用户自己拖过之后不再干预。胶囊的字
+                // 都是「MM-DD 周X」，一样长，按平均宽度估位置。
+                property <bool> placed;
+                function show-today() {
+                    if !placed && self.width > 0 && tab.days.length > 0 {
+                        self.content-x = -max(0px, min(
+                            chips.preferred-width / tab.days.length * (tab.today + 0.5) - self.width / 2,
+                            self.content-width - self.width));
+                        placed = true;
+                    }
+                }
+                property <int> token: root.token;
+                changed token => {
+                    placed = false;
+                    self.show-today();
+                }
+                Timer {
+                    interval: 16ms;
+                    running: !chip-strip.placed;
+                    triggered => {
+                        chip-strip.show-today();
+                    }
+                }
                 chips := HorizontalLayout {
                     alignment: start;
                     for day[i] in tab.days: DayChip {
@@ -310,6 +337,16 @@ component Timeline inherits Rectangle {
                     height: card-h;
                     item: ep;
                 }
+            }
+            // 选中的那天没有更新时（接口确实会给空的一天，未登录时今天常常
+            // 是空的），给一句话，不留一大块空白（#378）。Flutter 这里什么
+            // 都不显示。
+            if tab.days[selected].episodes.length == 0: Text {
+                text: "这一天没有更新";
+                color: Theme.outline;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
         }
     }

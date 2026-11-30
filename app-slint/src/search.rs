@@ -390,7 +390,7 @@ fn apply_suggest(term: &str, rows: Vec<(String, Vec<(String, bool)>)>) {
         .set_suggestions(ModelRc::new(VecModel::from(rows)));
 }
 
-/// 提交搜索，返回真正要搜的词；空串表示没有可搜的。输入为空时搜默认词
+/// 提交搜索，返回真正要搜的词；空串表示没有可搜的（或已经直接打开了视频）。输入为空时搜默认词
 /// （Flutter `submit` 用 `hintText` 补）。开着「记录搜索」时记进历史。
 fn submit(text: &str) -> String {
     let word = if text.is_empty() {
@@ -402,6 +402,12 @@ fn submit(text: &str) -> String {
     };
     if word.is_empty() {
         return word;
+    }
+    // 输入的是视频链接或 BV / av 号：直接进详情页，不搜、不记历史（#378；
+    // Flutter `submit` 里 `routePushFromUrl` 命中时也是直接 return）。
+    if let Some(bvid) = bili_protocol::bvid::video_bvid_from_input(&word) {
+        crate::nav::open_video(&bvid);
+        return String::new();
     }
     let Some(app) = window() else { return word };
     let ui = app.global::<SearchFeed>();

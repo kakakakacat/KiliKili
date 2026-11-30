@@ -1,0 +1,81 @@
+// 弹幕叠加层（#380）。放哪一轨、何时出现、速度多少、何时消失全由 Rust
+// （`bili_danmaku::layout`）算好，这里只按「起点 − (时钟 − 出现时刻) × 速度」
+// 做匀速运动。时钟是视频进度（毫秒），暂停时 Rust 不推进它，弹幕自然停住。
+
+export struct DanmakuItem {
+    text: string,
+    // 合并条数角标，如 "(3)"；没有合并时为空。
+    badge: string,
+    color: color,
+    // 出现时刻的左边位置与顶边（逻辑像素）。
+    x: length,
+    y: length,
+    // 向左的速度：像素 / 视频毫秒。静态弹幕为 0。
+    speed: float,
+    // 出现时刻（视频毫秒）。
+    start: float,
+}
+
+export global Danmaku {
+    // ---- Rust 写入 ----
+    in property <[DanmakuItem]> items;
+    // 视频进度（毫秒），播放时 Rust 按帧推进。
+    in property <float> clock;
+    in property <bool> enabled: true;
+    in property <length> font-size: 21px;
+    in property <int> font-weight: 700;
+    in property <length> stroke-width: 2.5px;
+
+    // ---- 意图 ----
+    callback toggle();
+    // 叠加层的逻辑尺寸（轨道数与滚动距离按它算）。
+    callback view-resized(length, length);
+}
+
+export component DanmakuLayer inherits Rectangle {
+    clip: true;
+
+    function report() {
+        Danmaku.view-resized(self.width, self.height);
+    }
+    init => {
+        report();
+    }
+    changed width => {
+        report();
+    }
+    changed height => {
+        report();
+    }
+
+    if Danmaku.enabled: Rectangle {
+        for item in Danmaku.items: HorizontalLayout {
+            x: item.x - (Danmaku.clock - item.start) * item.speed * 1px;
+            y: item.y;
+            // 不给尺寸就会撑满父级，文字再竖直居中，整排弹幕掉到中间。
+            width: self.preferred-width;
+            height: self.preferred-height;
+            spacing: 0;
+            if item.badge != "": Text {
+                text: item.badge;
+                color: item.color;
+                font-size: Danmaku.font-size * 0.6;
+                font-weight: Danmaku.font-weight;
+                stroke: black;
+                stroke-width: Danmaku.stroke-width;
+                stroke-style: outside;
+                vertical-alignment: bottom;
+            }
+            Text {
+                text: item.text;
+                color: item.color;
+                font-size: Danmaku.font-size;
+                font-weight: Danmaku.font-weight;
+                stroke: black;
+                stroke-width: Danmaku.stroke-width;
+                stroke-style: outside;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

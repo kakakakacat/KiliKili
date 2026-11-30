@@ -24,6 +24,8 @@
 //!
 //! ## 与基线的等价性
 //!
+//! 拿到桶之后放哪一轨、怎么动见 [`layout`]（issue #380，Slint 宿主用）。
+//!
 //! 引擎的每一步都对着 `lib/pages/danmaku/controller.dart` 的
 //! `handleDanmaku` 写，顺序见 [`engine`] 的模块文档。等价性由两层测试
 //! 钉住：各模块的单测说明「为什么是这个行为」，`tests/engine_golden.rs`
@@ -35,5 +37,6 @@
 
 pub mod cursor;
 pub mod engine;
+pub mod layout;
 pub mod rule;
 pub mod session;

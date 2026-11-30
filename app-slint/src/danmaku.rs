@@ -1,0 +1,392 @@
+//! 播放器弹幕（#380，EPIC #349 模块 3）。
+//!
+//! 全部策略都在 Rust 业务 crate 里，这里只是按顺序调用并把结果搬上 UI：
+//!
+//! - 取段：`bili_api::grpc_danmaku::fetch_segment`（App gRPC，未登录身份）
+//! - 解码：`bili_api::danmaku::parse_segment`
+//! - 标记自己 / 合并 / 过滤 / 100ms 分桶：`bili_danmaku::session`
+//! - 进度该不该取桶、要不要清屏：`bili_danmaku::cursor`
+//! - 放哪一轨、速度、何时消失：`bili_danmaku::layout`
+//!
+//! 时钟：播放器的快照最多 40ms 一个（`player::mpv` 的事件泵合并 time-pos），
+//! 直接拿来驱动位置会一顿一顿。所以播放时用一个逐帧的 `Timer` 按墙钟外推，
+//! 快照只用来**校准**：偏差超过 [`RESYNC_MS`] 才跳过去，否则保持连续。
+//! 暂停时不推进，弹幕停住；seek 由播放器宣告（[`seeked`]），清屏重排。
+//!
+//! 线程：状态只在 UI 线程上碰（thread_local）；取段和解码在 tokio 上。
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use bili_api::grpc_metadata::{self, GrpcIdentity};
+use bili_api::http::RequestContext;
+use bili_api::transport_reqwest::ReqwestTransport;
+use bili_danmaku::cursor::{self, CursorState, ProgressStep};
+use bili_danmaku::engine::{EngineOptions, ProcessedElem};
+use bili_danmaku::layout::{self, Layout, LayoutOptions};
+use bili_danmaku::session::DanmakuSession;
+use bili_domain::danmaku::{DanmakuSegment, segment_index};
+use bili_domain::session::SessionId;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use crate::session::Session;
+use crate::{AppWindow, Danmaku, DanmakuItem};
+
+/// 外推时钟与播放器报告的进度差多少才校准（毫秒）。快照本身就有最多
+/// 40ms 的合并延迟，阈值要比它大一截，否则每个快照都会把时钟往回拽。
+const RESYNC_MS: f64 = 150.0;
+
+/// 逐帧推进时钟的间隔。
+const FRAME: Duration = Duration::from_millis(16);
+
+const MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+/// 单个分段请求的超时（同基线 `RustGrpc.context` 的 10 秒）。
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+struct State {
+    app: slint::Weak<AppWindow>,
+    rt: tokio::runtime::Handle,
+    session: Arc<Session>,
+    /// 当前视频的 cid；`None` = 没在播。
+    cid: Option<i64>,
+    /// 开一次视频加一；在途的分段响应据此认出自己是不是过期的。
+    generation: u64,
+    engine: Option<DanmakuSession>,
+    /// 已发出请求的分段（0 起）。失败的会被移出，下一次进入该段时重试。
+    requested: BTreeSet<i64>,
+    cursor: CursorState,
+    epoch: i64,
+    layout: Layout,
+    fullscreen: bool,
+    enabled: bool,
+    items: Rc<VecModel<DanmakuItem>>,
+    /// 与 `items` 一一对应的移除时刻。
+    ends: Vec<i64>,
+    /// 时钟：最近一次校准时的进度与墙钟时刻。
+    base_ms: f64,
+    base_at: Instant,
+    playing: bool,
+    timer: slint::Timer,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
+    STATE.with(|cell| {
+        let mut guard = cell.try_borrow_mut().ok()?;
+        guard.as_mut().map(f)
+    })
+}
+
+fn options(fullscreen: bool) -> LayoutOptions {
+    LayoutOptions::baseline(MOBILE, fullscreen)
+}
+
+pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session>) {
+    let items = Rc::new(VecModel::<DanmakuItem>::default());
+    let d = app.global::<Danmaku>();
+    d.set_items(ModelRc::from(items.clone()));
+    apply_style(app, &options(false));
+
+    STATE.with(|cell| {
+        *cell.borrow_mut() = Some(State {
+            app: app.as_weak(),
+            rt,
+            session,
+            cid: None,
+            generation: 0,
+            engine: None,
+            requested: BTreeSet::new(),
+            cursor: CursorState::default(),
+            epoch: 0,
+            layout: Layout::new(options(false)),
+            fullscreen: false,
+            enabled: true,
+            items,
+            ends: Vec::new(),
+            base_ms: 0.0,
+            base_at: Instant::now(),
+            playing: false,
+            timer: slint::Timer::default(),
+        });
+    });
+
+    d.on_toggle(|| {
+        with_state(|s| {
+            s.enabled = !s.enabled;
+            if let Some(app) = s.app.upgrade() {
+                app.global::<Danmaku>().set_enabled(s.enabled);
+            }
+            if !s.enabled {
+                clear_screen(s);
+            }
+        });
+    });
+    d.on_view_resized(|w, h| {
+        with_state(|s| s.layout.set_view(w, h));
+    });
+}
+
+fn apply_style(app: &AppWindow, o: &LayoutOptions) {
+    let d = app.global::<Danmaku>();
+    d.set_font_size(o.font_size);
+    // 基线字重是 `FontWeight.values` 的下标（0 = w100）。
+    d.set_font_weight((LayoutOptions::baseline_font_weight(MOBILE) + 1) * 100);
+    d.set_stroke_width(o.stroke_width);
+}
+
+/// 播放器拿到了这条视频的 cid（取流成功）。切 P、换视频都走这里。
+pub fn open(cid: i64) {
+    with_state(|s| {
+        if s.cid == Some(cid) && s.engine.is_some() {
+            return;
+        }
+        reset(s);
+        s.cid = Some(cid);
+        // 未登录：不做「自己发的」标记，屏蔽词随模块 10 设置接入（#380 范围外）。
+        s.engine = Some(DanmakuSession::new(
+            SessionId(s.generation),
+            EngineOptions::default(),
+        ));
+    });
+}
+
+/// 停播（离开页面、换片前）。
+pub fn close() {
+    with_state(reset);
+}
+
+fn reset(s: &mut State) {
+    s.generation += 1;
+    s.cid = None;
+    s.engine = None;
+    s.requested.clear();
+    s.cursor = CursorState::default();
+    s.playing = false;
+    s.timer.stop();
+    clear_screen(s);
+}
+
+fn clear_screen(s: &mut State) {
+    s.layout.clear();
+    s.items.clear();
+    s.ends.clear();
+}
+
+/// 播放器宣告了一次 seek：下一帧清屏、按新位置重排（`cursor` 的 Restart）。
+pub fn seeked() {
+    with_state(|s| s.epoch += 1);
+}
+
+/// 进出全屏：换字号档位，轨道数随之重算。
+pub fn set_fullscreen(on: bool) {
+    with_state(|s| {
+        if s.fullscreen == on {
+            return;
+        }
+        s.fullscreen = on;
+        let o = options(on);
+        if let Some(app) = s.app.upgrade() {
+            apply_style(&app, &o);
+        }
+        s.layout.set_options(o);
+        clear_screen(s);
+    });
+}
+
+/// 播放器的一个快照。
+pub fn on_progress(position_ms: u64, playing: bool) {
+    let position = i32::try_from(position_ms).unwrap_or(i32::MAX);
+    let need = with_state(|s| {
+        s.engine.as_ref()?;
+        sync_clock(s, position_ms as f64, playing);
+
+        let outcome = cursor::step(s.cursor, position, s.epoch);
+        s.cursor = outcome.state;
+        let bucket_ms = match outcome.step {
+            ProgressStep::Skip => return None,
+            ProgressStep::Emit { bucket_ms } => bucket_ms,
+            ProgressStep::Restart { bucket_ms } => {
+                clear_screen(s);
+                bucket_ms
+            }
+        };
+        // 基线 `getCurrentDanmaku`：所在分段没请求过就先请求，这一桶跳过。
+        let segment = segment_index(i64::from(bucket_ms));
+        if s.requested.insert(segment) {
+            return Some(segment);
+        }
+        if playing && s.enabled {
+            emit(s, bucket_ms);
+        }
+        None
+    })
+    .flatten();
+    if let Some(segment) = need {
+        request(segment);
+    }
+}
+
+fn sync_clock(s: &mut State, reported: f64, playing: bool) {
+    let predicted = now_ms(s);
+    if !playing || !s.playing || (predicted - reported).abs() > RESYNC_MS {
+        s.base_ms = reported;
+        s.base_at = Instant::now();
+    } else {
+        // 连续播放中：保留外推的时钟，只把基点挪到现在，免得误差累积。
+        s.base_ms = predicted;
+        s.base_at = Instant::now();
+    }
+    if playing != s.playing {
+        s.playing = playing;
+        if playing {
+            s.timer.start(slint::TimerMode::Repeated, FRAME, tick);
+        } else {
+            s.timer.stop();
+        }
+    }
+    push_clock(s);
+}
+
+fn now_ms(s: &State) -> f64 {
+    if s.playing {
+        s.base_ms + s.base_at.elapsed().as_secs_f64() * 1000.0
+    } else {
+        s.base_ms
+    }
+}
+
+fn tick() {
+    with_state(push_clock);
+}
+
+fn push_clock(s: &mut State) {
+    let now = now_ms(s);
+    // 到点的移走。从后往前删，下标不乱。
+    let now_i = now as i64;
+    for i in (0..s.ends.len()).rev() {
+        if s.ends[i] <= now_i {
+            s.ends.remove(i);
+            s.items.remove(i);
+        }
+    }
+    if let Some(app) = s.app.upgrade() {
+        app.global::<Danmaku>().set_clock(now as f32);
+    }
+}
+
+fn emit(s: &mut State, bucket_ms: i32) {
+    let Some(engine) = s.engine.as_ref() else {
+        return;
+    };
+    let Some(bucket) = engine.bucket(bucket_ms) else {
+        return;
+    };
+    let now = now_ms(s) as i64;
+    let opts = s.layout.options().clone();
+    // 先收集再放，`engine` 与 `layout` 都借自 `s`。
+    let batch: Vec<ProcessedElem> = bucket
+        .iter()
+        .filter(|p| opts.admits_weight(p.elem.weight))
+        .cloned()
+        .collect();
+    for p in batch {
+        let kind = layout::kind_of(p.elem.mode);
+        let width =
+            layout::estimate_width(&p.elem.content, p.count, opts.font_size, opts.stroke_width);
+        let Some(placed) = s.layout.place(now, kind, width, p.is_self) else {
+            continue;
+        };
+        let rgb = opts.display_color(p.elem.color);
+        s.items.push(DanmakuItem {
+            text: SharedString::from(p.elem.content.as_str()),
+            badge: if p.count > 1 {
+                format!("({})", p.count).into()
+            } else {
+                SharedString::new()
+            },
+            color: slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8),
+            x: placed.x,
+            y: placed.y,
+            speed: placed.speed,
+            start: placed.start_ms as f32,
+        });
+        s.ends.push(placed.end_ms);
+    }
+}
+
+/// 取一个分段（0 起；接口的 `segment_index` 从 1 起，基线同样 +1）。
+fn request(segment: i64) {
+    let Some((generation, cid, rt, session)) = with_state(|s| {
+        let cid = s.cid?;
+        Some((s.generation, cid, s.rt.clone(), s.session.clone()))
+    })
+    .flatten() else {
+        return;
+    };
+    rt.spawn(async move {
+        let result = fetch(&session, cid, segment).await;
+        let _ = slint::invoke_from_event_loop(move || ingest(generation, segment, result));
+    });
+}
+
+async fn fetch(session: &Session, cid: i64, segment: i64) -> Result<DanmakuSegment, String> {
+    let anon = session.get().await;
+    let identity = GrpcIdentity {
+        access_key: None,
+        buvid: anon.buvid,
+        session_id: bili_protocol::login_ids::random_string(
+            &mut bili_protocol::risk::SystemEntropy,
+            8,
+        ),
+    };
+    let ctx = RequestContext {
+        base_url: bili_api::video_rcmd::APP_BASE_URL.to_owned(),
+        cookie: None,
+        csrf: None,
+        headers: grpc_metadata::headers(&identity),
+        timeout: TIMEOUT,
+    };
+    let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+    // type 1 = 视频弹幕（基线 `DmSegMobileReq.type` 固定 1）。
+    let bytes = bili_api::grpc_danmaku::fetch_segment(&transport, &ctx, cid, segment + 1, 1)
+        .await
+        .map_err(|e| format!("取弹幕分段失败：{e}"))?;
+    bili_api::danmaku::parse_segment(&bytes).map_err(|e| format!("弹幕分段解码失败：{e}"))
+}
+
+fn ingest(generation: u64, segment: i64, result: Result<DanmakuSegment, String>) {
+    with_state(|s| {
+        if generation != s.generation {
+            return;
+        }
+        match result {
+            Ok(seg) => {
+                if let Some(engine) = s.engine.as_mut() {
+                    let outcome = engine.ingest_segment(segment, seg);
+                    if log_enabled() {
+                        println!(
+                            "[danmaku] 分段 {segment}：解出 {} 条，累计入桶 {} 条，state={}",
+                            outcome.decoded, outcome.total, outcome.state
+                        );
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("[danmaku] {e}");
+                // 下次进入这一段再试（基线同：失败就从已请求里移除）。
+                s.requested.remove(&segment);
+            }
+        }
+    });
+}
+
+fn log_enabled() -> bool {
+    std::env::var("KK_PLAYER_LOG").is_ok_and(|v| v == "1")
+}

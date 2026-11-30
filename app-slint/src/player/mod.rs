@@ -250,6 +250,7 @@ fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
         }
         match play_plan::plan(&fetched.play, &c.prefs) {
             Ok(plan) => {
+                crate::danmaku::open(fetched.cid);
                 c.play = Some(fetched.play);
                 show_plan(c, &plan);
                 let source = plan.source.clone();
@@ -374,6 +375,7 @@ fn stop_playback(c: &mut Core) {
     c.plan = None;
     c.position_ms = 0;
     c.duration_ms = 0;
+    crate::danmaku::close();
     if c.player.is_some() {
         c.gate.bump();
         dispatch(c, PlayerCommand::Close);
@@ -393,6 +395,7 @@ fn close() {
             if p.get_fullscreen() {
                 p.set_fullscreen(false);
                 app.window().set_fullscreen(false);
+                crate::danmaku::set_fullscreen(false);
             }
         }
     });
@@ -408,6 +411,7 @@ fn toggle_pause() {
         if p.get_ended() {
             // 播完再点：从头播（基线同）。
             c.gate.bump();
+            crate::danmaku::seeked();
             dispatch(c, PlayerCommand::Seek { position_ms: 0 });
             dispatch(c, PlayerCommand::Play);
         } else if p.get_paused() {
@@ -425,6 +429,7 @@ fn seek(fraction: f32) {
         }
         let position_ms = (f64::from(fraction.clamp(0.0, 1.0)) * c.duration_ms as f64) as u64;
         c.gate.bump();
+        crate::danmaku::seeked();
         dispatch(c, PlayerCommand::Seek { position_ms });
     });
 }
@@ -482,6 +487,7 @@ fn toggle_fullscreen() {
         let on = !p.get_fullscreen();
         p.set_fullscreen(on);
         app.window().set_fullscreen(on);
+        crate::danmaku::set_fullscreen(on);
     });
 }
 
@@ -531,6 +537,10 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             };
             p.set_progress(progress.clamp(0.0, 1.0));
             p.set_position_text(clock(c.position_ms).into());
+            // 起播 / 切清晰度重开时进度会先报 0，不拿它驱动弹幕时钟。
+            if s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
+                crate::danmaku::on_progress(s.position_ms, s.state == PlaybackState::Playing);
+            }
             p.set_duration_text(clock(c.duration_ms).into());
             if s.state == PlaybackState::Playing
                 && c.debug_pause_at.is_some_and(|at| s.position_ms >= at)

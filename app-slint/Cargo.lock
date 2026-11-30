@@ -529,6 +529,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bili-danmaku"
+version = "0.1.0"
+dependencies = [
+ "bili-domain",
+ "regex",
+ "serde",
+]
+
+[[package]]
 name = "bili-domain"
 version = "0.1.0"
 dependencies = [
@@ -2776,6 +2785,7 @@ version = "0.1.0"
 dependencies = [
  "bili-api",
  "bili-core",
+ "bili-danmaku",
  "bili-domain",
  "bili-protocol",
  "chrono",

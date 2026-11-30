@@ -7,6 +7,7 @@
 // 即可，离开页面时调 `Player.close()`。
 
 import { Slider } from "std-widgets.slint";
+import { Danmaku, DanmakuLayer } from "danmaku.slint";
 
 export enum PlayerPhase { idle, loading, ready, error }
 
@@ -141,6 +142,12 @@ export component VideoPlayer inherits Rectangle {
         image-fit: fill;
     }
 
+    // 弹幕在画面之上、控制层之下；不吃点击（DanmakuLayer 里没有 TouchArea）。
+    if Player.phase == PlayerPhase.ready: DanmakuLayer {
+        width: 100%;
+        height: 100%;
+    }
+
     property <bool> show-controls: area.has-hover || Player.paused || Player.phase != PlayerPhase.ready;
 
     area := TouchArea {
@@ -157,6 +164,10 @@ export component VideoPlayer inherits Rectangle {
         key-pressed(event) => {
             if event.text == " " {
                 Player.toggle-pause();
+                return accept;
+            }
+            if event.text == "d" || event.text == "D" {
+                Danmaku.toggle();
                 return accept;
             }
             if event.text == "f" || event.text == "F" {
@@ -293,6 +304,15 @@ export component VideoPlayer inherits Rectangle {
                     value: Player.volume;
                     changed(v) => {
                         Player.set-volume(v);
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/danmaku.svg");
+                    opacity: Danmaku.enabled ? 1 : 0.45;
+                    clicked => {
+                        Danmaku.toggle();
                     }
                 }
 

@@ -475,6 +475,16 @@ fn stepped_position(position_ms: u64, duration_ms: u64, steps: i32) -> Option<u6
     (target != position_ms).then_some(target)
 }
 
+/// 正在播 `bvid` 时的播放位置（毫秒），给精确分享用（#389）。没在播这一条、
+/// 还没取到流时为 `None`。
+pub fn position_ms(bvid: &str) -> Option<u64> {
+    with_core(|c| {
+        let playing = c.plan.is_some() && c.target.as_ref().is_some_and(|(b, _)| b == bvid);
+        playing.then_some(c.position_ms)
+    })
+    .flatten()
+}
+
 /// 跳到某个位置（评论里的时间戳，#382）。
 pub fn seek_to_ms(position_ms: u64) {
     with_core(|c| {

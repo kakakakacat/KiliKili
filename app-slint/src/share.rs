@@ -1,0 +1,121 @@
+//! 详情页的分享菜单（#389，基线 `UgcIntroController.actionShareVideo`）。
+//!
+//! 链接怎么拼（`?p=`、精确分享的 `t=`）在 `bili_core::share_link`，与 Flutter
+//! 共用。这里只有宿主的活：剪贴板、浏览器 / 其它 app、系统分享、轻提示。
+//!
+//! 分享至动态 / 消息要登录，随模块 4 之后另开（issue 范围外）。
+
+use std::cell::RefCell;
+
+use bili_core::share_link;
+use slint::ComponentHandle;
+
+use crate::{AppWindow, DetailFeed, ShareAction};
+
+/// 移动端才有系统分享（桌面不显示，基线 `PlatformUtils.isMobile` 同）。
+const SYSTEM_SHARE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+thread_local! {
+    /// 剪贴板实例常驻：Linux 上剪贴板内容由持有者进程提供，实例一丢内容就
+    /// 跟着没了（arboard 文档的要求）。
+    static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
+}
+
+/// 接到窗口上。必须在 UI 线程调。
+pub fn install(app: &AppWindow) {
+    let ui = app.global::<DetailFeed>();
+    ui.set_share_system(SYSTEM_SHARE);
+    let weak = app.as_weak();
+    ui.on_share_prepare(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let precise = current().is_some_and(|(_, link)| link.precise_url.is_some());
+        app.global::<DetailFeed>().set_share_precise(precise);
+    });
+    let weak = app.as_weak();
+    ui.on_share_run(move |action| {
+        if let Some(app) = weak.upgrade() {
+            share(&app, action);
+        }
+    });
+}
+
+/// 当前视频与它的分享链接；详情还没摆出来时为 `None`。
+fn current() -> Option<(crate::detail::ShareTarget, share_link::UgcShareLink)> {
+    let target = crate::detail::share_target()?;
+    let played = crate::player::position_ms(&target.bvid).and_then(|ms| i64::try_from(ms).ok());
+    let link = share_link::ugc(&target.bvid, target.part_index, played);
+    Some((target, link))
+}
+
+fn share(app: &AppWindow, action: ShareAction) {
+    let Some((target, link)) = current() else {
+        return;
+    };
+    match action {
+        ShareAction::Copy => copy(app, &link.url),
+        ShareAction::CopyPrecise => {
+            // 菜单打开之后位置可能归零（换 P、重开），那就退回普通链接。
+            copy(app, link.precise_url.as_deref().unwrap_or(&link.url));
+        }
+        ShareAction::OpenExternal => {
+            if let Err(e) = webbrowser::open(&link.url) {
+                eprintln!("[share] 打开 {} 失败：{e}", link.url);
+                crate::toast::show(app, "打开失败", false);
+            }
+        }
+        ShareAction::System => {
+            // 文案与基线一致：「标题 UP主: 名字 - 链接」。
+            let text = format!("{} UP主: {} - {}", target.title, target.up_name, link.url);
+            system_share(app, &text);
+        }
+    }
+}
+
+/// 复制并提示「已复制」（基线 `Utils.copyText`）。
+fn copy(app: &AppWindow, text: &str) {
+    let result = CLIPBOARD.with_borrow_mut(|slot| {
+        if slot.is_none() {
+            *slot = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+        }
+        match slot.as_mut() {
+            Some(c) => c.set_text(text).map_err(|e| e.to_string()),
+            None => Err("剪贴板不可用".to_owned()),
+        }
+    });
+    match result {
+        Ok(()) => {
+            eprintln!("[share] 已复制 {text}");
+            crate::toast::show(app, "已复制", false);
+        }
+        Err(e) => {
+            eprintln!("[share] 复制失败：{e}");
+            crate::toast::show(app, "复制失败", false);
+        }
+    }
+}
+
+/// 移动端系统分享面板。Slint 宿主还没有移动端的平台桥（JNI / UIKit），
+/// 先退回复制文案；接上移动端构建时在这里换成系统分享面板。
+fn system_share(app: &AppWindow, text: &str) {
+    copy(app, text);
+}
+
+/// 调试（`KK_NAV=…:share=copy`）：直接执行一个分享动作，打印剪贴板读回的内容。
+pub fn debug_run(app: &AppWindow, action: &str) {
+    let action = match action {
+        "copy" => ShareAction::Copy,
+        "copy-precise" => ShareAction::CopyPrecise,
+        "open-external" => ShareAction::OpenExternal,
+        "system" => ShareAction::System,
+        "menu" => {
+            let ui = app.global::<DetailFeed>();
+            ui.invoke_share_prepare();
+            ui.set_debug_share_menu(ui.get_debug_share_menu() + 1);
+            return;
+        }
+        _ => return,
+    };
+    share(app, action);
+    let back = CLIPBOARD.with_borrow_mut(|slot| slot.as_mut().and_then(|c| c.get_text().ok()));
+    eprintln!("[share] 剪贴板读回：{back:?}");
+}

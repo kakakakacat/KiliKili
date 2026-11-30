@@ -38,7 +38,8 @@
 //!   `video=BV号`（压栈打开）、`replace=BV号`（原地换，合集）、`part=n`（选第
 //!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`、`submit=文本`（当作在搜索框
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
-//!   `sponsor-post` 打开空降助手的提交面板（#388）。
+//!   `sponsor-post` 打开空降助手的提交面板（#388）。`share=动作` 分享菜单（#389）：
+//!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -65,6 +66,7 @@ mod retry;
 mod search;
 mod search_result;
 mod session;
+mod share;
 mod sponsor;
 mod store;
 mod theme;
@@ -141,6 +143,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
+    share::install(&app);
     nav::install(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
         app.invoke_open_page(p);
@@ -236,6 +239,11 @@ fn schedule_nav(app: &AppWindow) {
             } else if let Some(k) = action.strip_prefix("key=") {
                 if let Some(app) = weak.upgrade() {
                     debug_keys(&app, k);
+                }
+            } else if let Some(a) = action.strip_prefix("share=") {
+                // 分享菜单（#389）：`menu` 弹出菜单出图，其余直接执行并读回剪贴板。
+                if let Some(app) = weak.upgrade() {
+                    share::debug_run(&app, a);
                 }
             } else if action == "sponsor-post" {
                 // 打开空降助手的提交面板（#388 出图用）。

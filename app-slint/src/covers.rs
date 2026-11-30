@@ -1,14 +1,14 @@
-//! 封面的下载、解码与内存缓存（RFC §7.2 模块 0「图片加载与缓存」）。
+//! 封面的下载、解码与缓存（RFC §7.2 模块 0「图片加载与缓存」）。
 //!
 //! Slint 只负责显示：网络、解码、缩放、缓存全在这里。解码出来的是
 //! `SharedPixelBuffer`（可跨线程），到 UI 线程才包成 `slint::Image`——后者不是
 //! `Send`。
 //!
+//! 内存里没有的先查磁盘（`disk_cache.rs`，#347），再下载；下载回来、解得开的
+//! 才写进磁盘，图床偶尔回的错误页不会被当成封面存下来。
+//!
 //! ## 刻意没做的
 //!
-//! - **磁盘缓存**。Flutter 那边是 `cached_network_image` 的磁盘缓存；这里先只
-//!   有内存 LRU，重启后重新下载。磁盘缓存要定清理策略和目录约定，随模块 0 的
-//!   后续一刀做。
 //! - **按显示尺寸请求小图**。图床支持 `@{w}w_{h}h` 让服务端缩放，但 Flutter 的
 //!   缩略图规则只插质量参数（`bili_core::image_url::thumbnail`），两边先保持
 //!   同一个请求；缩小在本地解码后做。
@@ -18,6 +18,8 @@ use std::sync::{Arc, Mutex};
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use tokio::sync::Semaphore;
+
+use crate::disk_cache::DiskCache;
 
 /// 解码后最长边的上限（物理像素）。卡片最宽 240 逻辑像素，按 2 倍缩放留够，
 /// 再大只是白占内存：一张 1920×1080 的 RGBA 是 8 MB，这样缩完不到 1 MB。
@@ -36,6 +38,7 @@ pub type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 pub struct Covers {
     client: reqwest::Client,
     cache: Mutex<Lru>,
+    disk: Option<Arc<DiskCache>>,
     permits: Semaphore,
 }
 
@@ -45,9 +48,15 @@ impl Covers {
             .user_agent(bili_api::defaults::USER_AGENT)
             .timeout(bili_api::defaults::TIMEOUT)
             .build()?;
+        let disk = DiskCache::open().map(Arc::new);
+        if let Some(disk) = disk.clone() {
+            // 扫目录得出已用量、超上限就淘汰。缓存满时有上万个文件，不挡启动。
+            std::thread::spawn(move || disk.trim());
+        }
         Ok(Arc::new(Self {
             client,
             cache: Mutex::new(Lru::default()),
+            disk,
             permits: Semaphore::new(CONCURRENCY),
         }))
     }
@@ -62,6 +71,18 @@ impl Covers {
     pub async fn load(&self, url: &str) -> Option<Pixels> {
         if let Some(hit) = self.cached(url) {
             return Some(hit);
+        }
+        // 磁盘命中不占下载名额：读盘和解码都很快，不该排在网络请求后面。
+        if let Some(disk) = self.disk.clone() {
+            let key = url.to_owned();
+            let hit = tokio::task::spawn_blocking(move || disk.read(&key).and_then(|b| decode(&b)))
+                .await
+                .ok()
+                .flatten();
+            if let Some(pixels) = hit {
+                self.lock().put(url.to_owned(), pixels.clone());
+                return Some(pixels);
+            }
         }
         let _permit = self.permits.acquire().await.ok()?;
         // 排队期间可能已经有人取回了同一张。
@@ -79,10 +100,18 @@ impl Covers {
             .bytes()
             .await
             .ok()?;
-        // 解码与缩放是 CPU 活，挪出 tokio 的工作线程。
-        let pixels = tokio::task::spawn_blocking(move || decode(&bytes))
-            .await
-            .ok()??;
+        // 解码与缩放是 CPU 活，写盘是阻塞 IO，都挪出 tokio 的工作线程。
+        let disk = self.disk.clone();
+        let key = url.to_owned();
+        let pixels = tokio::task::spawn_blocking(move || {
+            let pixels = decode(&bytes)?;
+            if let Some(disk) = disk {
+                disk.write(&key, &bytes);
+            }
+            Some(pixels)
+        })
+        .await
+        .ok()??;
         self.lock().put(url.to_owned(), pixels.clone());
         Some(pixels)
     }

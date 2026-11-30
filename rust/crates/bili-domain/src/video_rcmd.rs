@@ -82,6 +82,19 @@ pub struct RcmdReason {
 }
 
 impl RcmdItem {
+    /// 点这张卡要打开的普通视频（UGC 详情页）的 BV 号；不是普通视频时为
+    /// `None`。基线 `VideoCardV.onPushDetail`：只有 `goto == "av"` 进视频页，
+    /// `bangumi` 进番剧页、`picture` 走动态的 uri，其余按 uri 路由——那些页面
+    /// 各属别的模块，宿主先不响应。
+    #[must_use]
+    pub fn video_bvid(&self) -> Option<&str> {
+        if self.goto.as_deref() == Some("av") {
+            self.bvid.as_deref().filter(|b| !b.is_empty())
+        } else {
+            None
+        }
+    }
+
     /// 按用户设置判定是否保留。基线：拉黑 / 分区（在 `_filter*Rcmd` 里）+
     /// `RecommendFilter.filterWithExempt`。
     #[must_use]
@@ -152,6 +165,21 @@ pub fn parse_count_text(text: &str) -> i64 {
 mod tests {
     use super::*;
     use crate::video_feed::FeedFilterSettings;
+
+    #[test]
+    fn only_av_cards_open_the_video_page() {
+        assert_eq!(item().video_bvid(), Some("BV1Fixture01"));
+        let bangumi = RcmdItem {
+            goto: Some("bangumi".to_owned()),
+            ..item()
+        };
+        assert_eq!(bangumi.video_bvid(), None);
+        let empty = RcmdItem {
+            bvid: Some(String::new()),
+            ..item()
+        };
+        assert_eq!(empty.video_bvid(), None);
+    }
 
     fn item() -> RcmdItem {
         RcmdItem {

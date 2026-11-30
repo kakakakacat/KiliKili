@@ -2791,14 +2791,19 @@ dependencies = [
  "chrono",
  "getrandom 0.3.4",
  "glow",
+ "i-slint-backend-testing",
  "image",
  "libloading",
+ "parley",
  "reqwest",
  "serde",
  "serde_json",
  "slint",
  "slint-build",
  "tokio",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "unicode-segmentation",
 ]
 
 [[package]]

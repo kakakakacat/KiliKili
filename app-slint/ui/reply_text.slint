@@ -1,0 +1,46 @@
+// 评论自己的行内排版（#384）。不用 Markdown 链接，避免 Slint 强制的下划线。
+import { Theme } from "theme.slint";
+
+export struct ReplyTextSpan { text: string, link: string, bold: bool }
+export struct ReplyTextRun {
+    text: string, link: string, bold: bool,
+    x: float, y: float, width: float, hit-width: float, hit-x: float,
+}
+export struct ReplyTextLayout { runs: [ReplyTextRun], height: float, line-height: float }
+
+export global ReplyTextEngine {
+    pure callback layout([ReplyTextSpan], float, int, string, float) -> ReplyTextLayout;
+}
+
+export component ReplyText inherits Rectangle {
+    in property <[ReplyTextSpan]> spans;
+    in property <int> max-lines;
+    in property <string> font-family;
+    in property <length> font-size: 14px;
+    callback link(string);
+    private property <ReplyTextLayout> flow: ReplyTextEngine.layout(root.spans, root.width / 1px, root.max-lines, root.font-family, root.font-size / 1px);
+    min-width: 0px;
+    preferred-width: 0px;
+    height: flow.height * 1px;
+    clip: true;
+    for run in flow.runs: Text {
+        x: run.x * 1px;
+        y: run.y * 1px;
+        width: run.width * 1px;
+        height: root.flow.line-height * 1px;
+        text: run.text;
+        color: run.link == "" ? Theme.on-surface : Theme.primary;
+        font-family: root.font-family;
+        font-size: root.font-size;
+        font-weight: run.bold ? 700 : 400;
+        wrap: no-wrap;
+        vertical-alignment: center;
+        TouchArea {
+            x: run.hit-x * 1px; y: 0px;
+            enabled: run.link != "";
+            width: run.hit-width * 1px;
+            mouse-cursor: pointer;
+            clicked => { root.link(run.link); }
+        }
+    }
+}

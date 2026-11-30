@@ -6,8 +6,10 @@
 //! - 筛片段、定跳过方式、进度条比例、播放中何时跳 / 提示、起播连跳：
 //!   `bili_domain::sponsor_block::skip`
 //! - 片段起止的显示格式：`bili_core::display_format::timestamp_ms`
+//! - 投票 / 改分类、跳过上报、提交片段（#388）：`bili_api::sponsor_block` 的写
+//!   接口；提交面板里分类 × 动作 × 起止的约束：`bili_domain::sponsor_block::submit`
 //!
-//! 留在宿主的只有分类名称、颜色与提示文案（AGENTS.md §2 允许的字面量）。
+//! 留在宿主的只有分类 / 动作名称、颜色与提示文案（AGENTS.md §2 允许的字面量）。
 //!
 //! 开关默认关，与 Flutter `Pref.enableSponsorBlock` 一致——关着时不向第三方
 //! 服务器发任何请求。设置项（分类开关、跳过方式、颜色、最短时长、服务器）
@@ -24,17 +26,29 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bili_api::http::{RequestContext, TransportConfig};
+use bili_api::sponsor_block::{Submission, Vote};
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::sponsor_block::SkipSegment;
 use bili_domain::sponsor_block::skip::{
     self, PlannedSegment, PositionAction, SkipMode, SkipRules, SkipTracker,
 };
+use bili_domain::sponsor_block::submit::{self, NewSegment};
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::store::Store;
-use crate::{AppWindow, Player, Sponsor, SponsorItem, SponsorMark, SponsorPrompt};
+use crate::{
+    AppWindow, Player, Sponsor, SponsorCategory, SponsorDraft, SponsorItem, SponsorMark,
+    SponsorPrompt,
+};
 
 const KEY_ENABLED: &str = "sponsor_block.enabled";
+/// 本地 SponsorBlock 用户 ID（基线 `Pref.blockUserID`），第一次用到时生成。
+const KEY_USER_ID: &str = "sponsor_block.user_id";
+/// 「跳过计数上报」开关（基线 `Pref.blockTrack`）。没有设置页之前只能改存储。
+const KEY_TRACK: &str = "sponsor_block.track";
+
+/// 动作名称，下标与 `submit::ACTIONS` 一一对应（基线 `ActionType.title`）。
+const ACTION_TITLES: [&str; 4] = ["跳过", "静音", "整个视频", "精彩时刻"];
 
 /// 手动跳过提示每隔这么久收起最旧的一条（基线 `Timer.periodic(4s)`）。
 const PROMPT_TICK: Duration = Duration::from_secs(4);
@@ -100,12 +114,22 @@ struct State {
     rt: tokio::runtime::Handle,
     store: Rc<Store>,
     enabled: bool,
+    /// 跳过后上报（基线默认 `!kDebugMode`：release 开、debug 关）。
+    track: bool,
     /// 开一次视频加一；在途的片段响应据此认出自己是不是过期的。
     generation: u64,
     /// 当前视频：bvid、cid、取流给的时长。
     target: Option<(String, i64, Option<i64>)>,
+    /// 服务端给的原始片段（含提交后回传的），算进度条时长要用。
+    raw: Vec<SkipSegment>,
     segments: Vec<PlannedSegment>,
     tracker: SkipTracker,
+    /// 播放器最近一次报的位置与时长（毫秒），提交面板「设为当前」用。
+    position_ms: i64,
+    duration_ms: i64,
+    /// 提交面板里的待提交片段（基线 `postList`，换视频不清，与基线一致）。
+    drafts: Vec<NewSegment>,
+    posting: bool,
     /// 片段到了之后，第一次拿到播放位置时做一次起播连跳。
     first_pending: bool,
     /// 手动跳过提示：（提示 id，片段下标），最新的在前。
@@ -127,6 +151,7 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
     let enabled = store.get(KEY_ENABLED).unwrap_or(false);
+    let track = store.get(KEY_TRACK).unwrap_or(!cfg!(debug_assertions));
     app.global::<Sponsor>().set_enabled(enabled);
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(State {
@@ -134,10 +159,16 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
             rt,
             store,
             enabled,
+            track,
             generation: 0,
             target: None,
+            raw: Vec::new(),
             segments: Vec::new(),
             tracker: SkipTracker::default(),
+            position_ms: 0,
+            duration_ms: 0,
+            drafts: Vec::new(),
+            posting: false,
             first_pending: false,
             prompts: Vec::new(),
             next_prompt: 0,
@@ -149,6 +180,132 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
     s.on_toggle(toggle);
     s.on_jump(|i| jump(usize::try_from(i).unwrap_or(usize::MAX)));
     s.on_prompt_skip(prompt_skip);
+    s.on_vote(|i, up| vote(usize::try_from(i).unwrap_or(usize::MAX), up));
+    s.on_change_category(|i, c| {
+        change_category(
+            usize::try_from(i).unwrap_or(usize::MAX),
+            usize::try_from(c).unwrap_or(usize::MAX),
+        );
+    });
+    s.on_post_open(post_open);
+    s.on_post_close(|| {
+        with_state(|s| {
+            if let Some(app) = s.app.upgrade() {
+                app.global::<Sponsor>().set_post_visible(false);
+            }
+        });
+    });
+    s.on_draft_add(|| {
+        edit_drafts(|s| {
+            s.drafts
+                .insert(0, NewSegment::at_position(sec(s.position_ms)))
+        })
+    });
+    s.on_draft_remove(|i| {
+        edit_drafts(|s| {
+            if let Ok(i) = usize::try_from(i)
+                && i < s.drafts.len()
+            {
+                s.drafts.remove(i);
+            }
+        });
+    });
+    s.on_draft_bound(|i, is_start, to_current| {
+        edit_drafts(|s| {
+            let value = if to_current {
+                sec(s.position_ms)
+            } else if is_start {
+                0.0
+            } else {
+                sec(s.duration_ms)
+            };
+            if let Some(d) = usize::try_from(i).ok().and_then(|i| s.drafts.get_mut(i)) {
+                d.set_bound(is_start, value);
+            }
+        });
+    });
+    s.on_draft_category(|i, c| {
+        edit_drafts(|s| {
+            let key = usize::try_from(c)
+                .ok()
+                .and_then(|c| CATEGORIES.get(c))
+                .map(|c| c.0);
+            if let (Some(d), Some(key)) = (
+                usize::try_from(i).ok().and_then(|i| s.drafts.get_mut(i)),
+                key,
+            ) {
+                d.set_category(key);
+            }
+        });
+    });
+    s.on_draft_action(|i, a| {
+        edit_drafts(|s| {
+            let action = usize::try_from(a).ok().and_then(|a| submit::ACTIONS.get(a));
+            if let (Some(d), Some(action)) = (
+                usize::try_from(i).ok().and_then(|i| s.drafts.get_mut(i)),
+                action,
+            ) {
+                d.set_action(action);
+            }
+        });
+    });
+    s.on_submit(submit_drafts);
+
+    let categories: Vec<SponsorCategory> = CATEGORIES
+        .iter()
+        .map(|c| SponsorCategory {
+            title: c.1.into(),
+            color: category(c.0).2,
+        })
+        .collect();
+    s.set_categories(ModelRc::from(Rc::new(VecModel::from(categories))));
+    let actions: Vec<SharedString> = ACTION_TITLES.iter().map(|&t| t.into()).collect();
+    s.set_actions(ModelRc::from(Rc::new(VecModel::from(actions))));
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn sec(ms: i64) -> f64 {
+    ms as f64 / 1000.0
+}
+
+/// 上游 wiki 要求的公用头（基线 `RustSponsorBlock._context`）。
+fn request_context() -> RequestContext {
+    RequestContext {
+        base_url: String::new(),
+        cookie: None,
+        csrf: None,
+        headers: vec![
+            ("origin".to_owned(), "KiliKili".to_owned()),
+            (
+                "x-ext-version".to_owned(),
+                env!("CARGO_PKG_VERSION").to_owned(),
+            ),
+        ],
+        timeout: TIMEOUT,
+    }
+}
+
+/// 本地用户 ID，没有就生成一个存起来（基线 `Pref.blockUserID` 的 getter）。
+fn user_id(s: &State) -> String {
+    if let Some(id) = s
+        .store
+        .get::<String>(KEY_USER_ID)
+        .filter(|id| !id.is_empty())
+    {
+        return id;
+    }
+    let mut bytes = [0u8; 16];
+    if getrandom::fill(&mut bytes).is_err() {
+        // 拿不到系统熵源时退回时间戳：ID 只用来让服务端认出「同一个人」，
+        // 不是凭据。
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        bytes = nanos.to_le_bytes();
+    }
+    let id = submit::user_id_from_bytes(bytes);
+    s.store.set(KEY_USER_ID, &id);
+    id
 }
 
 /// 播放器拿到了这条视频的流（取流成功）。切 P、换视频都走这里。
@@ -172,6 +329,7 @@ pub fn close() {
 
 fn reset(s: &mut State) {
     s.generation += 1;
+    s.raw.clear();
     s.segments.clear();
     s.tracker = SkipTracker::default();
     s.first_pending = false;
@@ -206,20 +364,7 @@ fn fetch(s: &mut State) {
     let generation = s.generation;
     s.rt.spawn(async move {
         let transport = ReqwestTransport::new(TransportConfig::default());
-        let ctx = RequestContext {
-            base_url: String::new(),
-            cookie: None,
-            csrf: None,
-            // 上游 wiki 要求的公用头（基线 `RustSponsorBlock._context`）。
-            headers: vec![
-                ("origin".to_owned(), "KiliKili".to_owned()),
-                (
-                    "x-ext-version".to_owned(),
-                    env!("CARGO_PKG_VERSION").to_owned(),
-                ),
-            ],
-            timeout: TIMEOUT,
-        };
+        let ctx = request_context();
         let result = bili_api::sponsor_block::fetch_skip_segments(
             &transport,
             &ctx,
@@ -242,11 +387,21 @@ fn apply(s: &mut State, generation: u64, raw: &[SkipSegment]) {
     if generation != s.generation || raw.is_empty() {
         return;
     }
-    let duration = s.target.as_ref().and_then(|t| t.2);
-    s.segments = skip::plan_segments(raw, &default_rules());
-    s.tracker = SkipTracker::new(s.segments.len());
     s.first_pending = true;
-    let marks = skip::progress_marks(&s.segments, skip::video_duration_ms(raw, duration));
+    append(s, raw);
+}
+
+/// 把一批片段**并入**当前列表（基线 `handleSBData`：提交片段后服务端回传的
+/// 片段追加在已有片段之后）。
+fn append(s: &mut State, raw: &[SkipSegment]) {
+    let added = skip::plan_segments(raw, &default_rules());
+    s.raw.extend_from_slice(raw);
+    s.tracker
+        .handled
+        .extend(std::iter::repeat_n(false, added.len()));
+    s.segments.extend(added);
+    let duration = s.target.as_ref().and_then(|t| t.2);
+    let marks = skip::progress_marks(&s.segments, skip::video_duration_ms(&s.raw, duration));
     let Some(app) = s.app.upgrade() else { return };
     let g = app.global::<Sponsor>();
     #[allow(clippy::cast_possible_truncation)]
@@ -290,9 +445,11 @@ fn show_items(s: &State, app: &AppWindow) {
 
 /// 播放器的进度快照（已过滤掉起播 / 重开时的 0）。在播放器的 `with_core` 里
 /// 调用，见模块文档的「重入」。
-pub fn on_progress(position_ms: u64) {
+pub fn on_progress(position_ms: u64, duration_ms: u64) {
     let position = i64::try_from(position_ms).unwrap_or(i64::MAX);
     with_state(|s| {
+        s.position_ms = position;
+        s.duration_ms = i64::try_from(duration_ms).unwrap_or(i64::MAX);
         if s.segments.is_empty() {
             return;
         }
@@ -335,10 +492,27 @@ fn toast(s: &State, text: &str) {
     }
 }
 
-/// 基线 `_skipToast`：「跳过提示」开关默认开。跳过计数上报在 #388。
+/// 基线 `_skipToast`：「跳过提示」开关默认开；「跳过计数上报」开着时顺带
+/// 上报一次（#388，失败静默，基线同）。
 fn skipped_toast(s: &State, i: usize) {
     if let Some(seg) = s.segments.get(i) {
         toast(s, &format!("已跳过{}片段", category(&seg.category).1));
+        if s.track {
+            let uuid = seg.uuid.clone();
+            s.rt.spawn(async move {
+                let transport = ReqwestTransport::new(TransportConfig::default());
+                let r = bili_api::sponsor_block::report_viewed(
+                    &transport,
+                    &request_context(),
+                    bili_api::sponsor_block::DEFAULT_BASE_URL,
+                    &uuid,
+                )
+                .await;
+                if let Err(e) = r {
+                    eprintln!("[sponsor] 跳过上报失败：{}", e.detail());
+                }
+            });
+        }
     }
 }
 
@@ -403,11 +577,11 @@ fn prompt_skip(id: i32) {
 fn jump(index: usize) {
     let target = with_state(|s| {
         let seg = s.segments.get(index)?;
-        let short = category(&seg.category).1;
         if seg.mode == SkipMode::ShowOnly {
-            toast(s, &format!("已跳至{short}"));
+            toast(s, &format!("已跳至{}", category(&seg.category).1));
         } else {
-            toast(s, &format!("已跳过{short}片段"));
+            // 基线 `onSkip(isSkip: true)` 走 `_skipToast`，同样会上报。
+            skipped_toast(s, index);
         }
         Some(seg.end_ms)
     })
@@ -415,6 +589,174 @@ fn jump(index: usize) {
     if let Some(end) = target {
         crate::player::seek_to_ms(u64::try_from(end).unwrap_or(0));
     }
+}
+
+// ---------------------------------------------------------------------------
+// 投票与提交（#388）
+// ---------------------------------------------------------------------------
+
+/// 片段列表第 `index` 项的赞成 / 反对票（基线 `_doVote`）。
+fn vote(index: usize, up: bool) {
+    send_vote(
+        index,
+        if up { Vote::Up } else { Vote::Down },
+        "投票成功",
+        "投票失败",
+    );
+}
+
+/// 片段列表第 `index` 项改成第 `cat` 个分类（基线 `_showCategoryDialog`）。
+fn change_category(index: usize, cat: usize) {
+    let Some(key) = CATEGORIES.get(cat).map(|c| c.0) else {
+        return;
+    };
+    send_vote(
+        index,
+        Vote::Category(key.to_owned()),
+        "类别更改成功",
+        "类别更改失败",
+    );
+}
+
+fn send_vote(index: usize, vote: Vote, ok_text: &'static str, err_text: &'static str) {
+    with_state(|s| {
+        let Some(uuid) = s.segments.get(index).map(|seg| seg.uuid.clone()) else {
+            return;
+        };
+        let user = user_id(s);
+        s.rt.spawn(async move {
+            let transport = ReqwestTransport::new(TransportConfig::default());
+            let r = bili_api::sponsor_block::vote_on_segment(
+                &transport,
+                &request_context(),
+                bili_api::sponsor_block::DEFAULT_BASE_URL,
+                &uuid,
+                &user,
+                &vote,
+            )
+            .await;
+            let text = match r {
+                Ok(()) => ok_text.to_owned(),
+                Err(e) => format!("{err_text}: {}", e.detail()),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                with_state(|s| toast(s, &text));
+            });
+        });
+    });
+}
+
+/// 打开提交面板；列表空着时先放一条「0 到当前位置」（基线 `onBlock`）。
+fn post_open() {
+    edit_drafts(|s| {
+        if s.drafts.is_empty() {
+            s.drafts.push(NewSegment::at_position(sec(s.position_ms)));
+        }
+    });
+    with_state(|s| {
+        if let Some(app) = s.app.upgrade() {
+            app.global::<Sponsor>().set_post_visible(true);
+        }
+    });
+}
+
+/// 改一下待提交列表再整表刷新到界面。
+fn edit_drafts(f: impl FnOnce(&mut State)) {
+    with_state(|s| {
+        f(s);
+        show_drafts(s);
+    });
+}
+
+fn show_drafts(s: &State) {
+    let Some(app) = s.app.upgrade() else { return };
+    let rows: Vec<SponsorDraft> = s
+        .drafts
+        .iter()
+        .map(|d| {
+            let cat = CATEGORIES.iter().position(|c| c.0 == d.category);
+            let (title, _, color) = category(&d.category);
+            let action = submit::ACTIONS.iter().position(|a| *a == d.action_type);
+            let allowed = submit::allowed_actions(&d.category);
+            let allowed: Vec<bool> = submit::ACTIONS
+                .iter()
+                .map(|a| allowed.contains(a))
+                .collect();
+            #[allow(clippy::cast_possible_truncation)]
+            let ms = |v: f64| (v * 1000.0).round() as i64;
+            SponsorDraft {
+                start: bili_core::display_format::timestamp_ms(ms(d.start_sec)).into(),
+                end: bili_core::display_format::timestamp_ms(ms(d.end_sec)).into(),
+                show_range: !d.is_whole_video(),
+                point: d.is_point(),
+                category: cat.and_then(|c| i32::try_from(c).ok()).unwrap_or(-1),
+                category_title: title.into(),
+                color,
+                action: action.and_then(|a| i32::try_from(a).ok()).unwrap_or(-1),
+                action_title: action.map_or("", |a| ACTION_TITLES[a]).into(),
+                allowed: ModelRc::from(Rc::new(VecModel::from(allowed))),
+            }
+        })
+        .collect();
+    let g = app.global::<Sponsor>();
+    g.set_drafts(ModelRc::from(Rc::new(VecModel::from(rows))));
+    g.set_posting(s.posting);
+}
+
+/// 确认后提交（基线 `_onPost`）。成功：提示、清空、关面板、把回传片段并进
+/// 当前列表；失败：提示原因，列表留着。
+fn submit_drafts() {
+    with_state(|s| {
+        if s.posting || s.drafts.is_empty() {
+            return;
+        }
+        let Some((bvid, cid, _)) = s.target.clone() else {
+            toast(s, "提交失败: 没有在播的视频");
+            return;
+        };
+        let submission = Submission {
+            bvid,
+            cid,
+            user_id: user_id(s),
+            // 基线 release 构建的 userAgent。
+            user_agent: format!("KiliKili/{}", env!("CARGO_PKG_VERSION")),
+            video_duration_sec: sec(s.duration_ms),
+            segments: s.drafts.clone(),
+        };
+        s.posting = true;
+        show_drafts(s);
+        let generation = s.generation;
+        s.rt.spawn(async move {
+            let transport = ReqwestTransport::new(TransportConfig::default());
+            let r = bili_api::sponsor_block::post_segments(
+                &transport,
+                &request_context(),
+                bili_api::sponsor_block::DEFAULT_BASE_URL,
+                &submission,
+            )
+            .await;
+            let _ = slint::invoke_from_event_loop(move || {
+                with_state(|s| {
+                    s.posting = false;
+                    match r {
+                        Ok(added) => {
+                            toast(s, "提交成功");
+                            s.drafts.clear();
+                            if let Some(app) = s.app.upgrade() {
+                                app.global::<Sponsor>().set_post_visible(false);
+                            }
+                            // 换了视频就不并了：回传的是上一条视频的片段。
+                            if generation == s.generation {
+                                append(s, &added);
+                            }
+                        }
+                        Err(e) => toast(s, &format!("提交失败: {}", e.detail())),
+                    }
+                    show_drafts(s);
+                });
+            });
+        });
+    });
 }
 
 #[cfg(test)]

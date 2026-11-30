@@ -45,7 +45,7 @@ use bili_api::http::RequestContext;
 use bili_api::sponsor_block;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::error::DomainError;
-use bili_domain::sponsor_block::skip;
+use bili_domain::sponsor_block::{skip, submit};
 use flutter_rust_bridge::frb;
 
 use crate::api::init;
@@ -492,4 +492,216 @@ pub fn sponsor_skip_first_segment(
             .map(|i| u32::try_from(i).unwrap_or(u32::MAX))
             .collect(),
     }
+}
+
+// ---------------------------------------------------------------------------
+// 写接口与提交面板的编辑规则（#388）。
+//
+// 写接口都不需要 bilibili 登录，身份是本地生成的 SponsorBlock userID，由
+// Dart 从设置里读出来按请求传入（与服务器地址同理，Rust 不存）。幂等定级与
+// 请求面见 `bili_api::sponsor_block` 的写接口段落。
+//
+// 编辑规则是 `#[frb(sync)]`：纯计算，点一下下拉框算一次。
+// ---------------------------------------------------------------------------
+
+/// 一条待提交的片段。字段语义见 `bili_domain::sponsor_block::submit::NewSegment`。
+#[derive(Debug, Clone)]
+pub struct SponsorNewSegment {
+    /// 起止（秒）。
+    pub start_sec: f64,
+    pub end_sec: f64,
+    pub category: String,
+    pub action_type: String,
+}
+
+impl SponsorNewSegment {
+    fn to_domain(&self) -> submit::NewSegment {
+        submit::NewSegment {
+            start_sec: self.start_sec,
+            end_sec: self.end_sec,
+            category: self.category.clone(),
+            action_type: self.action_type.clone(),
+        }
+    }
+
+    fn from_domain(s: submit::NewSegment) -> Self {
+        Self {
+            start_sec: s.start_sec,
+            end_sec: s.end_sec,
+            category: s.category,
+            action_type: s.action_type,
+        }
+    }
+}
+
+/// 一次提交的参数。字段语义见 `bili_api::sponsor_block::Submission`。
+#[derive(Debug, Clone)]
+pub struct SponsorSubmission {
+    pub bvid: String,
+    pub cid: i64,
+    pub user_id: String,
+    pub user_agent: String,
+    pub video_duration_sec: f64,
+    pub segments: Vec<SponsorNewSegment>,
+}
+
+fn status_result(r: Result<(), DomainError>) -> SponsorStatusResult {
+    match r {
+        Ok(()) => SponsorStatusResult {
+            ok: true,
+            error_kind: None,
+            error_detail: None,
+            error_code: None,
+        },
+        Err(e) => SponsorStatusResult {
+            ok: false,
+            error_kind: Some(e.kind().to_string()),
+            error_detail: Some(e.detail().to_owned()),
+            error_code: e.code(),
+        },
+    }
+}
+
+async fn vote(
+    context: SponsorBlockContext,
+    uuid: String,
+    user_id: String,
+    vote: sponsor_block::Vote,
+) -> SponsorStatusResult {
+    let (base_url, ctx, transport) = context.split();
+    let result = init::runtime()
+        .spawn(async move {
+            sponsor_block::vote_on_segment(&transport, &ctx, &base_url, &uuid, &user_id, &vote)
+                .await
+        })
+        .await;
+    status_result(flatten(result))
+}
+
+/// 给片段投赞成（`up`）或反对票。
+pub async fn sponsor_vote(
+    context: SponsorBlockContext,
+    uuid: String,
+    user_id: String,
+    up: bool,
+) -> SponsorStatusResult {
+    let v = if up {
+        sponsor_block::Vote::Up
+    } else {
+        sponsor_block::Vote::Down
+    };
+    vote(context, uuid, user_id, v).await
+}
+
+/// 投票把片段改成 `category` 分类。
+pub async fn sponsor_change_category(
+    context: SponsorBlockContext,
+    uuid: String,
+    user_id: String,
+    category: String,
+) -> SponsorStatusResult {
+    vote(
+        context,
+        uuid,
+        user_id,
+        sponsor_block::Vote::Category(category),
+    )
+    .await
+}
+
+/// 上报一次跳过（服务端的跳过计数）。由宿主按「跳过计数上报」开关决定调不调。
+pub async fn sponsor_report_viewed(
+    context: SponsorBlockContext,
+    uuid: String,
+) -> SponsorStatusResult {
+    let (base_url, ctx, transport) = context.split();
+    let result = init::runtime()
+        .spawn(
+            async move { sponsor_block::report_viewed(&transport, &ctx, &base_url, &uuid).await },
+        )
+        .await;
+    status_result(flatten(result))
+}
+
+/// 提交片段。成功时 `data` 是服务端回传的新片段，调用方并进当前列表。
+pub async fn sponsor_post_segments(
+    context: SponsorBlockContext,
+    submission: SponsorSubmission,
+) -> SkipSegmentsResult {
+    let (base_url, ctx, transport) = context.split();
+    let submission = sponsor_block::Submission {
+        bvid: submission.bvid,
+        cid: submission.cid,
+        user_id: submission.user_id,
+        user_agent: submission.user_agent,
+        video_duration_sec: submission.video_duration_sec,
+        segments: submission
+            .segments
+            .iter()
+            .map(SponsorNewSegment::to_domain)
+            .collect(),
+    };
+    let result = init::runtime()
+        .spawn(async move {
+            sponsor_block::post_segments(&transport, &ctx, &base_url, &submission).await
+        })
+        .await;
+    match flatten(result) {
+        Ok(segments) => SkipSegmentsResult {
+            data: Some(segments.into_iter().map(SkipSegment::from_domain).collect()),
+            error_kind: None,
+            error_detail: None,
+            error_code: None,
+        },
+        Err(e) => SkipSegmentsResult {
+            data: None,
+            error_kind: Some(e.kind().to_string()),
+            error_detail: Some(e.detail().to_owned()),
+            error_code: e.code(),
+        },
+    }
+}
+
+/// 分类允许的动作（`skip` / `mute` / `full` / `poi`）。未知分类为空。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_allowed_actions(category: String) -> Vec<String> {
+    submit::allowed_actions(&category)
+        .iter()
+        .map(|a| (*a).to_owned())
+        .collect()
+}
+
+/// 改起点（`is_start`）或终点。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_segment_set_bound(
+    segment: SponsorNewSegment,
+    is_start: bool,
+    value: f64,
+) -> SponsorNewSegment {
+    let mut s = segment.to_domain();
+    s.set_bound(is_start, value);
+    SponsorNewSegment::from_domain(s)
+}
+
+/// 改分类，连带修正动作与起止。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_segment_set_category(
+    segment: SponsorNewSegment,
+    category: String,
+) -> SponsorNewSegment {
+    let mut s = segment.to_domain();
+    s.set_category(&category);
+    SponsorNewSegment::from_domain(s)
+}
+
+/// 改动作，连带修正起止。不在分类允许表里的动作原样返回。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_segment_set_action(segment: SponsorNewSegment, action: String) -> SponsorNewSegment {
+    let mut s = segment.to_domain();
+    s.set_action(&action);
+    SponsorNewSegment::from_domain(s)
 }

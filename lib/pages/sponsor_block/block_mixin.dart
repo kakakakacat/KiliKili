@@ -2,7 +2,6 @@ import 'dart:async' show StreamSubscription, Timer;
 
 import 'package:kilikili/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:kilikili/common/widgets/progress_bar/segment_progress_bar.dart';
-import 'package:kilikili/http/sponsor_block.dart';
 import 'package:kilikili/models/common/sponsor_block/segment_model.dart';
 import 'package:kilikili/models/common/sponsor_block/segment_type.dart';
 import 'package:kilikili/models/common/sponsor_block/skip_type.dart';
@@ -209,7 +208,7 @@ mixin BlockMixin on GetxController {
       _showBlockToast('已跳过${item.segmentType.shortTitle}片段');
     }
     if (isBlock && Pref.blockTrack) {
-      SponsorBlock.viewedVideoSponsorTime(item.uuid);
+      RustSponsorBlock.reportViewed(item.uuid);
     }
   }
 
@@ -271,10 +270,12 @@ mixin BlockMixin on GetxController {
     );
   }
 
-  void _doVote(String uuid, int type) => SponsorBlock.voteOnSponsorTime(
-    uuid: uuid,
-    type: type,
-  ).then((i) => SmartDialog.showToast(i.isSuccess ? '投票成功' : '投票失败: $i'));
+  void _doVote(String uuid, int type) =>
+      RustSponsorBlock.vote(uuid, type == 1).then(
+        (i) => SmartDialog.showToast(
+          i.ok ? '投票成功' : '投票失败: ${i.errorDetail}',
+        ),
+      );
 
   void _showCategoryDialog(SegmentModel segment) {
     showDialog(
@@ -288,14 +289,15 @@ mixin BlockMixin on GetxController {
                 dense: true,
                 onTap: () {
                   Get.back();
-                  SponsorBlock.voteOnSponsorTime(
-                    uuid: segment.uuid,
-                    category: item,
-                  ).then((i) {
-                    SmartDialog.showToast(
-                      '类别更改${i.isSuccess ? '成功' : '失败: $i'}',
-                    );
-                  });
+                  RustSponsorBlock.changeCategory(segment.uuid, item.name).then(
+                    (
+                      i,
+                    ) {
+                      SmartDialog.showToast(
+                        '类别更改${i.ok ? '成功' : '失败: ${i.errorDetail}'}',
+                      );
+                    },
+                  );
                 },
                 title: Text.rich(
                   TextSpan(

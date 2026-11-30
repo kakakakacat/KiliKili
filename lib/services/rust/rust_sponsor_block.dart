@@ -10,6 +10,7 @@ export 'package:kilikili/rust/api/sponsor_block.dart'
     show
         SkipSegment,
         SkipSegmentsResult,
+        SponsorNewSegment,
         SponsorStatusResult,
         SponsorTextResult,
         SponsorUserInfo,
@@ -38,18 +39,19 @@ abstract final class RustSponsorBlock {
   /// 与基线一致的超时。
   static const int _timeoutMs = 10000;
 
-  static rust_api.SponsorBlockContext _context() => rust_api.SponsorBlockContext(
-    baseUrl: Pref.blockServer,
-    // 上游 wiki 要求的公用参数；基线在 debug 构建下不带，保持一致。
-    headers: kDebugMode
-        ? const []
-        : [
-            ('origin', Constants.appName),
-            ('x-ext-version', BuildConfig.versionName),
-          ],
-    timeoutMs: BigInt.from(_timeoutMs),
-    transport: RustTransport.current(),
-  );
+  static rust_api.SponsorBlockContext _context() =>
+      rust_api.SponsorBlockContext(
+        baseUrl: Pref.blockServer,
+        // 上游 wiki 要求的公用参数；基线在 debug 构建下不带，保持一致。
+        headers: kDebugMode
+            ? const []
+            : [
+                ('origin', Constants.appName),
+                ('x-ext-version', BuildConfig.versionName),
+              ],
+        timeoutMs: BigInt.from(_timeoutMs),
+        transport: RustTransport.current(),
+      );
 
   /// Rust 未就绪时的统一结果：不抛异常，调用点照常走失败分支。
   static const String _notReady = 'Rust Core 未就绪，跳过片段功能不可用';
@@ -139,6 +141,100 @@ abstract final class RustSponsorBlock {
     } catch (e, st) {
       if (kDebugMode) debugPrint('[rust] 查绑定视频出错: $e\n$st');
       return rust_api.SponsorTextResult(
+        errorKind: 'protocol',
+        errorDetail: '$e',
+      );
+    }
+  }
+  // ---- 写接口（#388）。不需要 B 站登录，身份是本地的 `Pref.blockUserID`。----
+
+  static Future<rust_api.SponsorStatusResult> _status(
+    String what,
+    Future<rust_api.SponsorStatusResult> Function() call,
+  ) async {
+    if (!RustCore.isReady) {
+      return const rust_api.SponsorStatusResult(
+        ok: false,
+        errorKind: 'storage',
+        errorDetail: _notReady,
+      );
+    }
+    try {
+      return await call();
+    } catch (e, st) {
+      if (kDebugMode) debugPrint('[rust] $what出错: $e\n$st');
+      return rust_api.SponsorStatusResult(
+        ok: false,
+        errorKind: 'protocol',
+        errorDetail: '$e',
+      );
+    }
+  }
+
+  /// 给片段投赞成（`up`）或反对票。
+  static Future<rust_api.SponsorStatusResult> vote(String uuid, bool up) =>
+      _status(
+        '投票',
+        () => rust_api.sponsorVote(
+          context: _context(),
+          uuid: uuid,
+          userId: Pref.blockUserID,
+          up: up,
+        ),
+      );
+
+  /// 投票把片段改成 `category` 分类。
+  static Future<rust_api.SponsorStatusResult> changeCategory(
+    String uuid,
+    String category,
+  ) => _status(
+    '更改类别',
+    () => rust_api.sponsorChangeCategory(
+      context: _context(),
+      uuid: uuid,
+      userId: Pref.blockUserID,
+      category: category,
+    ),
+  );
+
+  /// 上报一次跳过。调用点按「跳过计数上报」开关决定调不调。
+  static Future<rust_api.SponsorStatusResult> reportViewed(String uuid) =>
+      _status(
+        '跳过上报',
+        () => rust_api.sponsorReportViewed(context: _context(), uuid: uuid),
+      );
+
+  /// 提交片段。成功时 `data` 是服务端回传的新片段。
+  static Future<rust_api.SkipSegmentsResult> postSegments({
+    required String bvid,
+    required int cid,
+    required double videoDuration,
+    required List<rust_api.SponsorNewSegment> segments,
+  }) async {
+    if (!RustCore.isReady) {
+      return const rust_api.SkipSegmentsResult(
+        errorKind: 'storage',
+        errorDetail: _notReady,
+      );
+    }
+    try {
+      return await rust_api.sponsorPostSegments(
+        context: _context(),
+        submission: rust_api.SponsorSubmission(
+          bvid: bvid,
+          cid: cid,
+          userId: Pref.blockUserID,
+          // 基线：debug 构建带浏览器 UA，release 带「应用名/版本」。
+          userAgent: kDebugMode
+              ? Constants.userAgent
+              : '${Constants.appName}/${BuildConfig.versionName}',
+          videoDurationSec: videoDuration,
+          segments: segments,
+        ),
+      );
+    } catch (e, st) {
+      if (kDebugMode) debugPrint('[rust] 提交片段出错: $e\n$st');
+      return rust_api.SkipSegmentsResult(
         errorKind: 'protocol',
         errorDetail: '$e',
       );

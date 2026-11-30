@@ -3,19 +3,17 @@ import 'package:kilikili/common/constants.dart';
 import 'package:kilikili/http/init.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/http/sponsor_block_api.dart';
-import 'package:kilikili/models/common/sponsor_block/post_segment_model.dart';
-import 'package:kilikili/models/common/sponsor_block/segment_type.dart';
-import 'package:kilikili/models_new/sponsor_block/segment_item.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 /// https://github.com/hanydd/BilibiliSponsorBlock/wiki/API
 ///
-/// **只剩写接口**。四个只读接口（skipSegments / userInfo / status.uptime /
-/// portVideo）已迁到 Rust，见 `lib/services/rust/rust_sponsor_block.dart`
-/// 与 issue #64。写接口要等 ADR-013（#50）定下幂等与重试策略，因为
-/// Rust 侧的 `HttpTransport` 目前只有 GET，而写操作降级意味着可能重复提交。
+/// **只剩绑定 YouTube 视频（`postPortVideo`）一条写接口**。四个只读接口
+/// 已迁到 Rust（issue #64）；投票 / 改分类、跳过上报、提交片段三条写接口
+/// 随 #388 迁到 Rust（`RustSponsorBlock.vote` / `changeCategory` /
+/// `reportViewed` / `postSegments`）。`postPortVideo` 不在 #388 的范围里，
+/// 随绑定视频那块界面迁移时再删。
 abstract final class SponsorBlock {
   static String get blockServer => Pref.blockServer;
   static final options = Options(
@@ -53,71 +51,6 @@ abstract final class SponsorBlock {
   }
 
   static String _api(String url) => '$blockServer/api/$url';
-
-  static Future<LoadingState<void>> voteOnSponsorTime({
-    required String uuid,
-    int? type,
-    SegmentType? category,
-  }) async {
-    assert((type == null) != (category == null));
-    final res = await Request().post(
-      _api(SponsorBlockApi.voteOnSponsorTime),
-      queryParameters: {
-        'UUID': uuid,
-        'type': ?type,
-        'category': ?category?.name,
-        'userID': Pref.blockUserID,
-      },
-      options: options,
-    );
-    return res.statusCode == 200 ? const Success(null) : getErrMsg(res);
-  }
-
-  static Future<LoadingState<void>> viewedVideoSponsorTime(String uuid) async {
-    final res = await Request().post(
-      _api(SponsorBlockApi.viewedVideoSponsorTime),
-      data: {'UUID': uuid},
-      options: options,
-    );
-    return res.statusCode == 200 ? const Success(null) : getErrMsg(res);
-  }
-
-  static Future<LoadingState<List<SegmentItemModel>>> postSkipSegments({
-    required String bvid,
-    required int cid,
-    required double videoDuration,
-    required List<PostSegmentModel> segments,
-  }) async {
-    final res = await Request().post(
-      _api(SponsorBlockApi.skipSegments),
-      data: {
-        'videoID': bvid,
-        'cid': cid.toString(),
-        'userID': Pref.blockUserID,
-        'userAgent': kDebugMode
-            ? Constants.userAgent
-            : '${Constants.appName}/${BuildConfig.versionName}',
-        'videoDuration': videoDuration,
-        'segments': segments
-            .map(
-              (item) => {
-                'segment': [item.segment.first, item.segment.second],
-                'category': item.category.name,
-                'actionType': item.actionType.name,
-              },
-            )
-            .toList(),
-      },
-      options: options,
-    );
-
-    if (res.statusCode == 200) {
-      if (res.data case final List list) {
-        return Success(list.map((i) => SegmentItemModel.fromJson(i)).toList());
-      }
-    }
-    return getErrMsg(res);
-  }
 
   static Future<LoadingState<String>> postPortVideo({
     required String bvid,

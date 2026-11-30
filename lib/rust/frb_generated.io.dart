@@ -881,7 +881,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SponsorBlockContext dco_decode_box_autoadd_sponsor_block_context(dynamic raw);
 
   @protected
+  SponsorNewSegment dco_decode_box_autoadd_sponsor_new_segment(dynamic raw);
+
+  @protected
   SponsorSkipRules dco_decode_box_autoadd_sponsor_skip_rules(dynamic raw);
+
+  @protected
+  SponsorSubmission dco_decode_box_autoadd_sponsor_submission(dynamic raw);
 
   @protected
   SponsorUserInfo dco_decode_box_autoadd_sponsor_user_info(dynamic raw);
@@ -1989,6 +1995,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SpaceWebVideo> dco_decode_list_space_web_video(dynamic raw);
+
+  @protected
+  List<SponsorNewSegment> dco_decode_list_sponsor_new_segment(dynamic raw);
 
   @protected
   List<SponsorProgressMark> dco_decode_list_sponsor_progress_mark(dynamic raw);
@@ -4035,6 +4044,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SponsorFirstSegment dco_decode_sponsor_first_segment(dynamic raw);
 
   @protected
+  SponsorNewSegment dco_decode_sponsor_new_segment(dynamic raw);
+
+  @protected
   SponsorPositionStep dco_decode_sponsor_position_step(dynamic raw);
 
   @protected
@@ -4048,6 +4060,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SponsorStatusResult dco_decode_sponsor_status_result(dynamic raw);
+
+  @protected
+  SponsorSubmission dco_decode_sponsor_submission(dynamic raw);
 
   @protected
   SponsorTextResult dco_decode_sponsor_text_result(dynamic raw);
@@ -5361,7 +5376,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SponsorNewSegment sse_decode_box_autoadd_sponsor_new_segment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SponsorSkipRules sse_decode_box_autoadd_sponsor_skip_rules(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SponsorSubmission sse_decode_box_autoadd_sponsor_submission(
     SseDeserializer deserializer,
   );
 
@@ -6779,6 +6804,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SpaceWebVideo> sse_decode_list_space_web_video(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SponsorNewSegment> sse_decode_list_sponsor_new_segment(
     SseDeserializer deserializer,
   );
 
@@ -9461,6 +9491,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SponsorNewSegment sse_decode_sponsor_new_segment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SponsorPositionStep sse_decode_sponsor_position_step(
     SseDeserializer deserializer,
   );
@@ -9480,6 +9515,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SponsorStatusResult sse_decode_sponsor_status_result(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SponsorSubmission sse_decode_sponsor_submission(SseDeserializer deserializer);
 
   @protected
   SponsorTextResult sse_decode_sponsor_text_result(
@@ -11210,8 +11248,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_sponsor_new_segment(
+    SponsorNewSegment self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_sponsor_skip_rules(
     SponsorSkipRules self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_sponsor_submission(
+    SponsorSubmission self,
     SseSerializer serializer,
   );
 
@@ -13057,6 +13107,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_space_web_video(
     List<SpaceWebVideo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_sponsor_new_segment(
+    List<SponsorNewSegment> self,
     SseSerializer serializer,
   );
 
@@ -16505,6 +16561,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_sponsor_new_segment(
+    SponsorNewSegment self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_sponsor_position_step(
     SponsorPositionStep self,
     SseSerializer serializer,
@@ -16531,6 +16593,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_sponsor_status_result(
     SponsorStatusResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sponsor_submission(
+    SponsorSubmission self,
     SseSerializer serializer,
   );
 

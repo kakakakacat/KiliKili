@@ -35,7 +35,7 @@ export 'package:kilikili/rust/api/video_write.dart'
 /// - `app.bilibili.com`：**不带 Cookie**，`access_key` + APP 签名，
 ///   用 [_appContext]。
 ///
-/// 账号归属一律按 `Api.*` 那个完整常量去 `ApiType.apiTypeSet` 查
+/// 账号归属一律按 `Api.*` 那个完整常量去 `bili_domain::account` 的接口表查
 /// （[RustRequest.accountFor]），不在这里硬编码——心跳与三条上报归
 /// `heartbeat`，「不感兴趣」归 `recommend`，其余落 `main`，少记一个
 /// 就是换了个账号发请求。

@@ -14,7 +14,7 @@
 //!
 //! 基线对这一族显式传 `Accounts.history`（`lib/http/user.dart` 的
 //! `options: Options(extra: {'account': account ?? Accounts.history})`），
-//! **不是** `ApiType.apiTypeSet` 查出来的那个。Rust 侧不认账号，由 Dart
+//! **不是** `bili_domain::account` 的接口表查出来的那个。Rust 侧不认账号，由 Dart
 //! 在 `RequestContext` 里给对应的 Cookie 与 csrf——迁移时最容易丢的就是
 //! 这一条（AGENTS.md §3）。
 

@@ -101,7 +101,7 @@ export 'package:kilikili/rust/api/space.dart'
 ///
 /// ## 账号
 ///
-/// 多数接口在 `ApiType.apiTypeSet` 里**没有登记**，与基线拦截器一样走
+/// 多数接口在 `bili_domain::account` 的接口表里**没有登记**，与基线拦截器一样走
 /// `main`。两个例外必须照抄，否则换成另一个账号发出去，服务端给的是
 /// 另一份结果：
 ///

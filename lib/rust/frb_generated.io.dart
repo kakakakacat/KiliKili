@@ -3,6 +3,7 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'package:kilikili/rust/api/account.dart';
 import 'package:kilikili/rust/api/audio.dart';
 import 'package:kilikili/rust/api/cover_scrim.dart';
 import 'package:kilikili/rust/api/danmaku.dart';
@@ -77,6 +78,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String dco_decode_String(dynamic raw);
+
+  @protected
+  AccountIdentityData dco_decode_account_identity_data(dynamic raw);
+
+  @protected
+  AccountSlot dco_decode_account_slot(dynamic raw);
 
   @protected
   AiConclusion dco_decode_ai_conclusion(dynamic raw);
@@ -185,6 +192,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool dco_decode_bool(dynamic raw);
+
+  @protected
+  AccountIdentityData dco_decode_box_autoadd_account_identity_data(dynamic raw);
+
+  @protected
+  AccountSlot dco_decode_box_autoadd_account_slot(dynamic raw);
 
   @protected
   AiConclusion dco_decode_box_autoadd_ai_conclusion(dynamic raw);
@@ -1030,6 +1043,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoinResult dco_decode_coin_result(dynamic raw);
 
   @protected
+  CookieEntry dco_decode_cookie_entry(dynamic raw);
+
+  @protected
   CoverScrimStyle dco_decode_cover_scrim_style(dynamic raw);
 
   @protected
@@ -1511,6 +1527,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CoinLogItem> dco_decode_list_coin_log_item(dynamic raw);
+
+  @protected
+  List<CookieEntry> dco_decode_list_cookie_entry(dynamic raw);
 
   @protected
   List<DanmakuBucketItem> dco_decode_list_danmaku_bucket_item(dynamic raw);
@@ -2374,6 +2393,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  AccountIdentityData? dco_decode_opt_box_autoadd_account_identity_data(
+    dynamic raw,
+  );
+
+  @protected
+  AccountSlot? dco_decode_opt_box_autoadd_account_slot(dynamic raw);
 
   @protected
   AiConclusion? dco_decode_opt_box_autoadd_ai_conclusion(dynamic raw);
@@ -4274,6 +4301,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AccountIdentityData sse_decode_account_identity_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AccountSlot sse_decode_account_slot(SseDeserializer deserializer);
+
+  @protected
   AiConclusion sse_decode_ai_conclusion(SseDeserializer deserializer);
 
   @protected
@@ -4404,6 +4439,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  AccountIdentityData sse_decode_box_autoadd_account_identity_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AccountSlot sse_decode_box_autoadd_account_slot(SseDeserializer deserializer);
 
   @protected
   AiConclusion sse_decode_box_autoadd_ai_conclusion(
@@ -5573,6 +5616,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoinResult sse_decode_coin_result(SseDeserializer deserializer);
 
   @protected
+  CookieEntry sse_decode_cookie_entry(SseDeserializer deserializer);
+
+  @protected
   CoverScrimStyle sse_decode_cover_scrim_style(SseDeserializer deserializer);
 
   @protected
@@ -6140,6 +6186,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CoinLogItem> sse_decode_list_coin_log_item(SseDeserializer deserializer);
+
+  @protected
+  List<CookieEntry> sse_decode_list_cookie_entry(SseDeserializer deserializer);
 
   @protected
   List<DanmakuBucketItem> sse_decode_list_danmaku_bucket_item(
@@ -7259,6 +7308,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  AccountIdentityData? sse_decode_opt_box_autoadd_account_identity_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AccountSlot? sse_decode_opt_box_autoadd_account_slot(
+    SseDeserializer deserializer,
+  );
 
   @protected
   AiConclusion? sse_decode_opt_box_autoadd_ai_conclusion(
@@ -9757,6 +9816,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_account_identity_data(
+    AccountIdentityData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_account_slot(AccountSlot self, SseSerializer serializer);
+
+  @protected
   void sse_encode_ai_conclusion(AiConclusion self, SseSerializer serializer);
 
   @protected
@@ -9920,6 +9988,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_account_identity_data(
+    AccountIdentityData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_account_slot(
+    AccountSlot self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_ai_conclusion(
@@ -11497,6 +11577,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_coin_result(CoinResult self, SseSerializer serializer);
 
   @protected
+  void sse_encode_cookie_entry(CookieEntry self, SseSerializer serializer);
+
+  @protected
   void sse_encode_cover_scrim_style(
     CoverScrimStyle self,
     SseSerializer serializer,
@@ -12228,6 +12311,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_coin_log_item(
     List<CoinLogItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_cookie_entry(
+    List<CookieEntry> self,
     SseSerializer serializer,
   );
 
@@ -13721,6 +13810,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_account_identity_data(
+    AccountIdentityData? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_account_slot(
+    AccountSlot? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_ai_conclusion(

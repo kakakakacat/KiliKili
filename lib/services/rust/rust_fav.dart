@@ -39,7 +39,7 @@ export 'package:kilikili/rust/api/fav.dart'
 ///
 /// ## 账号
 ///
-/// 这一族在 `ApiType.apiTypeSet` 里一条都没登记，与基线拦截器一样全走
+/// 这一族在 `bili_domain::account` 的接口表里一条都没登记，与基线拦截器一样全走
 /// `main`。仍然按 [RustRequest.accountFor] 查表而不是写死：登记表改了
 /// 这里跟着变，硬编码则要靠人记得同步。
 ///
@@ -77,9 +77,7 @@ abstract final class RustFav {
       baseUrl: HttpString.apiBaseUrl,
       cookie: await RustRequest.cookieFor(account, path),
       csrf: write ? RustRequest.csrfFor(account) : null,
-      headers: extraHeaders == null
-          ? base
-          : _withOverrides(base, extraHeaders),
+      headers: extraHeaders == null ? base : _withOverrides(base, extraHeaders),
       timeoutMs: BigInt.from(_timeoutMs),
       transport: RustTransport.current(),
     );
@@ -586,9 +584,7 @@ abstract final class RustFav {
     int? mid,
     required String resources,
   }) => _write('复制/移动', () async {
-    final mode = isCopy
-        ? rust_api.FavMoveMode.copy
-        : rust_api.FavMoveMode.move;
+    final mode = isCopy ? rust_api.FavMoveMode.copy : rust_api.FavMoveMode.move;
     final target = isFav
         ? rust_api.FavMoveTarget.folder
         : rust_api.FavMoveTarget.toView;

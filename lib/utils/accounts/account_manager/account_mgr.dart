@@ -1,12 +1,11 @@
 // edit from package:dio_cookie_manager
 import 'dart:io';
 
-import 'package:kilikili/http/api.dart';
 import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/models/common/account_type.dart';
+import 'package:kilikili/rust/api/account.dart' as rust;
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/accounts/account.dart';
-import 'package:kilikili/utils/accounts/api_type.dart';
 import 'package:kilikili/utils/app_sign.dart';
 import 'package:kilikili/utils/extension/string_ext.dart';
 import 'package:kilikili/utils/network_permission.dart';
@@ -25,21 +24,13 @@ class AccountManager extends Interceptor {
 
   static String blockServer = Pref.blockServer;
 
-  static String getCookies(List<Cookie> cookies) {
-    // Sort cookies by path (longer path first).
-    cookies.sort((a, b) {
-      if (a.path == null && b.path == null) {
-        return 0;
-      } else if (a.path == null) {
-        return -1;
-      } else if (b.path == null) {
-        return 1;
-      } else {
-        return b.path!.length.compareTo(a.path!.length);
-      }
-    });
-    return cookies.map((cookie) => '${cookie.name}=${cookie.value}').join('; ');
-  }
+  /// 拼 Cookie 头（排序规则在 Rust，#406）。
+  static String getCookies(List<Cookie> cookies) => rust.cookieHeader(
+    cookies: [
+      for (final c in cookies)
+        rust.CookieEntry(name: c.name, value: c.value, path: c.path),
+    ],
+  );
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
@@ -49,7 +40,7 @@ class AccountManager extends Interceptor {
 
     if (account is NoAccount || _skipCookie(path)) return handler.next(options);
 
-    if (!account.isLogin && path == Api.heartBeat) {
+    if (!account.isLogin && rust.apiRejectsAnonymous(path: path)) {
       return handler.reject(
         DioException.requestCancelled(requestOptions: options, reason: null),
         false,
@@ -223,18 +214,17 @@ class AccountManager extends Interceptor {
         path.contains('biliimg.com');
   }
 
-  static Account _findAccount(String path) => ApiType.loginApi.contains(path)
-      ? AnonymousAccount()
-      : Accounts.get(
-          AccountType.values.firstWhere(
-            (i) => ApiType.apiTypeSet[i]?.contains(path) == true,
-            orElse: () => AccountType.main,
-          ),
-        );
+  /// 哪个接口用哪个账号由 Rust 判定（原 `ApiType.apiTypeSet`，#406）；
+  /// 返回空表示登录流程本身，固定用未登录身份。
+  static Account findAccount(String path) =>
+      switch (rust.accountSlotForApi(path: path)) {
+        null => AnonymousAccount(),
+        final slot => Accounts.get(AccountType.fromSlot(slot)),
+      };
 
   static Account _bindRequestAccount(RequestOptions options) {
     assert(options.extra['account'] is Account?);
-    return options.extra['account'] ??= _findAccount(options.path);
+    return options.extra['account'] ??= findAccount(options.path);
   }
 
   static Account? _boundRequestAccount(RequestOptions options) {

@@ -1,0 +1,845 @@
+//! 视频详情页的评论区（#382，EPIC #349 模块 3）。
+//!
+//! 规则都在 Rust 业务 crate 里，这里只是宿主的活：何时发请求、结果怎么摆。
+//!
+//! - 取数：`bili_api::grpc_reply::fetch_main_list` / `fetch_detail_list`
+//!   （App gRPC；过滤、UP 置顶合并、整页被滤空时自动翻页都在里面）
+//! - 过滤规则：`bili_domain::reply_filter`，取值用基线默认（全关，设置随模块 10）
+//! - 正文分词：`bili_domain::reply_richtext::segment`
+//! - 时间与计数：`bili_core::display_format`
+//!
+//! 正文用 Slint 的 `StyledText` 画：分词结果在 [`markup`] 里拼成 CommonMark，
+//! 可点的段写成 `kk:N` 链接，N 是 [`State::links`] 的下标——链接的目标（视频、
+//! 搜索词、跳转秒数）不必编码进 URL，也就不必关心它们里面的括号和空格。
+//! 这一步是基线 `_buildMessage` 里拼 `InlineSpan` 的那一半，属于宿主。
+//!
+//! 未登录（与详情页同）：发评论、点赞、举报等写操作随模块 4 之后。
+//!
+//! 线程模型同 `detail.rs`：状态只在 UI 线程上动，跨线程只传 `Send` 的数据。
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use bili_api::grpc_reply::{self, ReplyMode};
+use bili_api::transport_reqwest::ReqwestTransport;
+use bili_core::{display_format, image_url};
+use bili_domain::reply_filter::{ReplyFilter, ReplyFilterSettings};
+use bili_domain::reply_grpc::{ReplyDetailPage, ReplyEntity, ReplyMainPage};
+use bili_domain::reply_richtext::{
+    self, ReplyRichTextInput, ReplyRichTextSettings, ReplySegment, ReplySegmentKind, ReplyTapAction,
+};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
+use tokio::runtime::Handle;
+
+use crate::covers::{Covers, Pixels};
+use crate::session::Session;
+use crate::{AppWindow, FeedPhase, FooterPhase, ReplyFeed, ReplyPreview, ReplyRow};
+
+/// 视频稿件的评论区类型（基线 `ReplyType.video`）。
+const KIND_VIDEO: i64 = 1;
+
+/// 头像的缩略图质量（同详情页 UP 主头像）。
+const FACE_QUALITY: u32 = image_url::DEFAULT_QUALITY;
+
+/// 正文里一个可点的地方点下去干什么。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Link {
+    /// 跳到播放进度（秒）。
+    Seek(i64),
+    /// 打开视频详情。
+    Video(String),
+    /// 打开搜索结果。
+    Search(String),
+    /// 需要还没迁过来的页面（个人空间、网页、专栏……），先不处理。
+    Unsupported(&'static str),
+}
+
+/// 一列评论（根评论列表或一楼的楼中楼）的翻页状态。
+#[derive(Debug, Default)]
+struct Paging {
+    next: String,
+    end: bool,
+    loading: bool,
+}
+
+struct State {
+    window: Weak<AppWindow>,
+    rt: Handle,
+    covers: Arc<Covers>,
+    session: Arc<Session>,
+    /// 当前稿件；0 = 还没摆出来。
+    aid: i64,
+    up_mid: i64,
+    /// 当前稿件时长（毫秒），决定时间戳能不能点（`ReplyRichTextSettings`）。
+    duration_ms: Option<i64>,
+    mode: ReplyMode,
+    /// 评论标签第一次显示时才取第一页。
+    started: bool,
+    generation: u64,
+    main: Paging,
+    items: Rc<VecModel<ReplyRow>>,
+    /// 与 `items` 一一对应的 rpid（`int` 装不下）与楼中楼总数。
+    ids: Vec<(i64, i64)>,
+    /// 正在看的那一楼：根评论 rpid。
+    thread: Option<i64>,
+    thread_generation: u64,
+    thread_paging: Paging,
+    thread_items: Rc<VecModel<ReplyRow>>,
+    links: Vec<Link>,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
+    STATE.with(|cell| {
+        let mut guard = cell.try_borrow_mut().ok()?;
+        guard.as_mut().map(f)
+    })
+}
+
+pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
+    let items = Rc::new(VecModel::<ReplyRow>::default());
+    let thread_items = Rc::new(VecModel::<ReplyRow>::default());
+    let ui = app.global::<ReplyFeed>();
+    ui.set_items(ModelRc::from(items.clone()));
+    ui.set_thread_items(ModelRc::from(thread_items.clone()));
+    ui.on_activate(activate);
+    ui.on_set_hot(set_hot);
+    ui.on_more(more);
+    ui.on_retry(retry);
+    ui.on_open_thread(open_thread);
+    ui.on_close_thread(close_thread);
+    ui.on_thread_more(thread_more);
+    ui.on_link(|url| link(url.as_str()));
+    if std::env::var("KK_DETAIL_TAB").is_ok_and(|v| v == "1") {
+        ui.set_active(true);
+    }
+    STATE.set(Some(State {
+        window: app.as_weak(),
+        rt,
+        covers,
+        session,
+        aid: 0,
+        up_mid: 0,
+        duration_ms: None,
+        mode: ReplyMode::Hot,
+        started: false,
+        generation: 0,
+        main: Paging::default(),
+        items,
+        ids: Vec::new(),
+        thread: None,
+        thread_generation: 0,
+        thread_paging: Paging::default(),
+        thread_items,
+        links: Vec::new(),
+    }));
+}
+
+/// 详情页摆出了一条视频。同一条再摆一次（刷新、返回）不清空。
+pub fn open(aid: i64, up_mid: i64, duration_ms: Option<i64>, count: &str) {
+    let active = with_state(|s| {
+        if let Some(app) = s.window.upgrade() {
+            app.global::<ReplyFeed>().set_count(count.into());
+        }
+        if s.aid == aid {
+            return false;
+        }
+        s.aid = aid;
+        s.up_mid = up_mid;
+        s.duration_ms = duration_ms;
+        s.started = false;
+        reset_main(s);
+        // 评论标签正开着（从一条视频的评论区点进另一条）：直接取。
+        let active = s
+            .window
+            .upgrade()
+            .is_some_and(|app| app.global::<ReplyFeed>().get_active());
+        if active {
+            s.started = true;
+        }
+        active
+    })
+    .unwrap_or(false);
+    if active {
+        load_main(true);
+    }
+}
+
+fn reset_main(s: &mut State) {
+    s.generation += 1;
+    s.main = Paging::default();
+    s.items.set_vec(Vec::new());
+    s.ids.clear();
+    s.links.clear();
+    close_thread_in(s);
+    if let Some(app) = s.window.upgrade() {
+        let ui = app.global::<ReplyFeed>();
+        ui.set_phase(FeedPhase::Loading);
+        ui.set_footer(FooterPhase::Idle);
+        ui.set_scroll_token(ui.get_scroll_token().wrapping_add(1));
+    }
+}
+
+/// 评论标签显示出来了。
+fn activate() {
+    let start = with_state(|s| {
+        if s.started || s.aid == 0 {
+            return false;
+        }
+        s.started = true;
+        true
+    })
+    .unwrap_or(false);
+    if start {
+        load_main(true);
+    }
+}
+
+fn set_hot(hot: bool) {
+    let mode = if hot { ReplyMode::Hot } else { ReplyMode::Time };
+    let changed = with_state(|s| {
+        if s.mode == mode {
+            return false;
+        }
+        s.mode = mode;
+        reset_main(s);
+        s.started = true;
+        true
+    })
+    .unwrap_or(false);
+    if changed {
+        load_main(true);
+    }
+}
+
+fn more() {
+    load_main(false);
+}
+
+/// 首屏失败或页脚失败后的重试。
+fn retry() {
+    let first = with_state(|s| s.ids.is_empty()).unwrap_or(true);
+    load_main(first);
+}
+
+fn filter() -> Result<ReplyFilter, String> {
+    ReplyFilter::compile(&ReplyFilterSettings::default()).map_err(|e| e.to_string())
+}
+
+fn load_main(first: bool) {
+    let Some(job) = with_state(|s| {
+        if s.aid == 0 || s.main.loading || (!first && s.main.end) {
+            return None;
+        }
+        s.main.loading = true;
+        let app = s.window.upgrade()?;
+        let ui = app.global::<ReplyFeed>();
+        if first {
+            ui.set_phase(FeedPhase::Loading);
+        } else {
+            ui.set_footer(FooterPhase::Loading);
+        }
+        let offset = (!first).then(|| s.main.next.clone());
+        Some((
+            s.generation,
+            s.aid,
+            s.mode,
+            offset,
+            s.rt.clone(),
+            s.session.clone(),
+        ))
+    })
+    .flatten() else {
+        return;
+    };
+    let (generation, aid, mode, offset, rt, session) = job;
+    rt.spawn(async move {
+        let result = async {
+            let anon = session.get().await;
+            let ctx = Session::grpc_context(&anon);
+            let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+            grpc_reply::fetch_main_list(
+                &transport,
+                &ctx,
+                &filter()?,
+                aid,
+                KIND_VIDEO,
+                None,
+                mode,
+                offset.as_deref(),
+                offset.is_none(),
+            )
+            .await
+            .map_err(|e| e.to_string())
+        }
+        .await;
+        let _ = slint::invoke_from_event_loop(move || main_loaded(generation, first, result));
+    });
+}
+
+fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, String>) {
+    with_state(|s| {
+        if generation != s.generation {
+            return;
+        }
+        s.main.loading = false;
+        let Some(app) = s.window.upgrade() else {
+            return;
+        };
+        let ui = app.global::<ReplyFeed>();
+        let page = match result {
+            Ok(page) => page,
+            Err(e) => {
+                eprintln!("[reply] 取评论失败：{e}");
+                if first {
+                    ui.set_phase(FeedPhase::Error);
+                    ui.set_error(e.into());
+                } else {
+                    ui.set_footer(FooterPhase::Error);
+                    ui.set_footer_error(e.into());
+                }
+                return;
+            }
+        };
+        s.main.next = page.next_offset;
+        s.main.end = page.is_end || s.main.next.is_empty();
+        let now = clock();
+        let start = s.items.row_count();
+        for reply in &page.replies {
+            let row = row(s, reply, now, false);
+            s.items.push(row);
+            s.ids.push((reply.id, reply.count));
+        }
+        ui.set_phase(FeedPhase::Ready);
+        ui.set_footer(if s.main.end {
+            FooterPhase::End
+        } else {
+            FooterPhase::Idle
+        });
+        let faces: Vec<(usize, String)> = page
+            .replies
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (start + i, face_url(r)))
+            .collect();
+        load_faces(s, false, &faces);
+    });
+    // 调试出图：`KK_REPLY_THREAD=n` 首屏回来后打开第 n 楼。
+    if first
+        && let Some(n) = std::env::var("KK_REPLY_THREAD")
+            .ok()
+            .and_then(|v| v.parse::<i32>().ok())
+    {
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || open_thread(n));
+    }
+}
+
+// ─────────────────────────── 楼中楼 ───────────────────────────
+
+/// 打开第 `index` 楼；`index < 0` = 重试当前这一楼的首屏。
+fn open_thread(index: i32) {
+    if index < 0 {
+        if with_state(|s| s.thread.is_some()).unwrap_or(false) {
+            load_thread(true);
+        }
+        return;
+    }
+    let opened = with_state(|s| {
+        let (rpid, _) = *s.ids.get(usize::try_from(index).ok()?)?;
+        let root = s.items.row_data(usize::try_from(index).ok()?)?;
+        s.thread = Some(rpid);
+        s.thread_generation += 1;
+        s.thread_paging = Paging::default();
+        s.thread_items.set_vec(Vec::new());
+        let app = s.window.upgrade()?;
+        let ui = app.global::<ReplyFeed>();
+        ui.set_thread_root(root);
+        ui.set_thread_open(true);
+        ui.set_thread_phase(FeedPhase::Loading);
+        ui.set_thread_footer(FooterPhase::Idle);
+        Some(())
+    })
+    .flatten();
+    if opened.is_some() {
+        load_thread(true);
+    }
+}
+
+fn close_thread() {
+    with_state(close_thread_in);
+}
+
+fn close_thread_in(s: &mut State) {
+    s.thread = None;
+    s.thread_generation += 1;
+    s.thread_paging = Paging::default();
+    s.thread_items.set_vec(Vec::new());
+    if let Some(app) = s.window.upgrade() {
+        app.global::<ReplyFeed>().set_thread_open(false);
+    }
+}
+
+fn thread_more() {
+    load_thread(false);
+}
+
+fn load_thread(first: bool) {
+    let Some(job) = with_state(|s| {
+        let root = s.thread?;
+        if s.thread_paging.loading || (!first && s.thread_paging.end) {
+            return None;
+        }
+        s.thread_paging.loading = true;
+        let app = s.window.upgrade()?;
+        let ui = app.global::<ReplyFeed>();
+        if first {
+            ui.set_thread_phase(FeedPhase::Loading);
+        } else {
+            ui.set_thread_footer(FooterPhase::Loading);
+        }
+        let offset = (!first).then(|| s.thread_paging.next.clone());
+        Some((
+            s.thread_generation,
+            s.aid,
+            root,
+            s.mode,
+            offset,
+            s.rt.clone(),
+            s.session.clone(),
+        ))
+    })
+    .flatten() else {
+        return;
+    };
+    let (generation, aid, root, mode, offset, rt, session) = job;
+    rt.spawn(async move {
+        let result = async {
+            let anon = session.get().await;
+            let ctx = Session::grpc_context(&anon);
+            let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+            grpc_reply::fetch_detail_list(
+                &transport,
+                &ctx,
+                &filter()?,
+                aid,
+                KIND_VIDEO,
+                root,
+                0,
+                mode,
+                offset.as_deref(),
+            )
+            .await
+            .map_err(|e| e.to_string())
+        }
+        .await;
+        let _ = slint::invoke_from_event_loop(move || thread_loaded(generation, first, result));
+    });
+}
+
+fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, String>) {
+    with_state(|s| {
+        if generation != s.thread_generation {
+            return;
+        }
+        s.thread_paging.loading = false;
+        let Some(app) = s.window.upgrade() else {
+            return;
+        };
+        let ui = app.global::<ReplyFeed>();
+        let page = match result {
+            Ok(page) => page,
+            Err(e) => {
+                eprintln!("[reply] 取楼中楼失败：{e}");
+                if first {
+                    ui.set_thread_phase(FeedPhase::Error);
+                    ui.set_thread_error(e.into());
+                } else {
+                    ui.set_thread_footer(FooterPhase::Error);
+                    ui.set_thread_footer_error(e.into());
+                }
+                return;
+            }
+        };
+        s.thread_paging.next = page.next_offset;
+        s.thread_paging.end = page.is_end || s.thread_paging.next.is_empty();
+        let now = clock();
+        if first {
+            // 楼主那条用服务端这次给的（计数、内容可能比列表里的新）。
+            let mut root = row(s, &page.root, now, true);
+            root.face = ui.get_thread_root().face;
+            ui.set_thread_root(root);
+        }
+        let start = s.thread_items.row_count();
+        for reply in &page.replies {
+            let row = row(s, reply, now, true);
+            s.thread_items.push(row);
+        }
+        ui.set_thread_phase(FeedPhase::Ready);
+        ui.set_thread_footer(if s.thread_paging.end {
+            FooterPhase::End
+        } else {
+            FooterPhase::Idle
+        });
+        let faces: Vec<(usize, String)> = page
+            .replies
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (start + i, face_url(r)))
+            .collect();
+        load_faces(s, true, &faces);
+    });
+}
+
+// ─────────────────────────── 一行 ───────────────────────────
+
+fn clock() -> (i64, i64) {
+    let now = chrono::Local::now();
+    (now.timestamp(), i64::from(now.offset().local_minus_utc()))
+}
+
+fn face_url(r: &ReplyEntity) -> String {
+    let face = r.member.face.as_str();
+    if face.is_empty() {
+        String::new()
+    } else {
+        image_url::thumbnail(face, FACE_QUALITY)
+    }
+}
+
+/// 一条评论 → 一行。`in_thread`：楼中楼里的行不带预览。
+fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> ReplyRow {
+    let member = &r.member;
+    let time = display_format::relative_date(r.ctime, now.0, now.1);
+    let meta = match &r.control.location {
+        Some(loc) if !loc.is_empty() => format!("{time} • {loc}"),
+        _ => time,
+    };
+    let message = markup(s, r);
+    let vote = r
+        .control
+        .vote_option
+        .as_ref()
+        .map(|v| {
+            let side = match v.label_kind {
+                1 => "红方",
+                2 => "蓝方",
+                _ => "投票",
+            };
+            format!("{side}  {}", v.desc)
+        })
+        .unwrap_or_default();
+    let previews: Vec<ReplyPreview> = if in_thread {
+        Vec::new()
+    } else {
+        r.replies
+            .iter()
+            .map(|child| ReplyPreview {
+                text: styled(&preview_markup(s, child)),
+            })
+            .collect()
+    };
+    let more = if !in_thread && r.count > 0 && (r.replies.len() as i64) < r.count {
+        let up = if r.control.up_reply {
+            "UP主等人 "
+        } else {
+            ""
+        };
+        format!("{up}共{}条回复", r.count)
+    } else {
+        String::new()
+    };
+    ReplyRow {
+        name: member.name.clone().into(),
+        face: Image::default(),
+        face_url: face_url(r).into(),
+        level: i32::try_from(member.level).unwrap_or(0),
+        vip: member.vip_status > 0 && member.vip_type == 2,
+        up: r.mid != 0 && r.mid == s.up_mid,
+        top: r.control.is_up_top,
+        meta: meta.into(),
+        message: styled(&message),
+        like: if r.like > 0 {
+            display_format::count(r.like).into()
+        } else {
+            SharedString::new()
+        },
+        vote: vote.into(),
+        labels: r.control.card_labels.join("  ").into(),
+        pictures: if r.content.pictures.is_empty() {
+            SharedString::new()
+        } else {
+            format!("[图片×{}]", r.content.pictures.len()).into()
+        },
+        previews: ModelRc::new(VecModel::from(previews)),
+        more: more.into(),
+    }
+}
+
+fn styled(markdown: &str) -> slint::StyledText {
+    slint::StyledText::from_markdown(markdown).unwrap_or_else(|e| {
+        // 转义之后不该出错；万一出错，宁可丢掉样式也不丢正文。
+        eprintln!("[reply] 正文标记解析失败，退回纯文本：{e}");
+        slint::StyledText::from_plain_text(markdown)
+    })
+}
+
+fn segments(s: &State, r: &ReplyEntity) -> Vec<ReplySegment> {
+    let c = &r.content;
+    let input = ReplyRichTextInput {
+        message: c.message.clone(),
+        emotes: c.emotes.clone(),
+        topics: c.topics.clone(),
+        at_name_to_mid: c.at_name_to_mid.clone(),
+        urls: c.urls.clone(),
+        vote: c.vote.clone(),
+        note: c.note.clone(),
+        is_note: r.control.is_note,
+        is_note_v2: r.control.is_note_v2,
+    };
+    let settings = ReplyRichTextSettings {
+        // 基线 `Pref.enableWordRe` 默认关。
+        enable_word_re: false,
+        video_duration_ms: s.duration_ms,
+    };
+    reply_richtext::segment(&input, &settings)
+}
+
+fn markup(s: &mut State, r: &ReplyEntity) -> String {
+    let segments = segments(s, r);
+    let mut out = String::new();
+    if r.control.is_up_top {
+        out.push_str("**置顶** ");
+    }
+    append_segments(s, &segments, &mut out);
+    out
+}
+
+/// 楼中楼预览：`昵称：正文`（基线 `_buildSubReplyItem`）。
+fn preview_markup(s: &mut State, r: &ReplyEntity) -> String {
+    let segments = segments(s, r);
+    let mut out = String::new();
+    let name = link_markup(s, Link::Unsupported("个人空间"), &r.member.name);
+    out.push_str(&name);
+    if r.mid != 0 && r.mid == s.up_mid {
+        out.push_str(" **UP**");
+    }
+    // 基线：直接回复楼主时是「：」，回复楼里别人时正文自带「回复 @xx :」。
+    out.push_str(if r.root == r.parent { "：" } else { " " });
+    append_segments(s, &segments, &mut out);
+    out
+}
+
+fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut String) {
+    for seg in segments {
+        let target = match seg.kind {
+            ReplySegmentKind::Text | ReplySegmentKind::Emote | ReplySegmentKind::Vote => None,
+            ReplySegmentKind::Mention => Some(Link::Unsupported("个人空间")),
+            ReplySegmentKind::Topic => seg.topic.clone().map(Link::Search),
+            ReplySegmentKind::Timestamp => seg.seek_seconds.map(Link::Seek),
+            ReplySegmentKind::Link | ReplySegmentKind::Note => match seg.action {
+                ReplyTapAction::None => None,
+                ReplyTapAction::Archive => Some(
+                    bili_protocol::bvid::video_bvid_from_input(&seg.target)
+                        .map_or(Link::Unsupported("这种稿件链接"), Link::Video),
+                ),
+                ReplyTapAction::Search => Some(Link::Search(seg.target.clone())),
+                ReplyTapAction::Webview => Some(Link::Unsupported("网页")),
+                ReplyTapAction::Article => Some(Link::Unsupported("专栏")),
+                ReplyTapAction::Opus => Some(Link::Unsupported("图文动态")),
+                ReplyTapAction::Scheme => Some(Link::Unsupported("站内跳转")),
+            },
+        };
+        match target {
+            Some(t) => out.push_str(&link_markup(s, t, &seg.text)),
+            None => out.push_str(&escape(&seg.text)),
+        }
+    }
+}
+
+fn link_markup(s: &mut State, target: Link, text: &str) -> String {
+    let index = s.links.len();
+    s.links.push(target);
+    format!("[{}](kk:{index})", escape(text))
+}
+
+/// 把用户文本转成 CommonMark 里的字面文本。
+///
+/// - 所有 ASCII 标点前加反斜杠（CommonMark 允许转义任意 ASCII 标点），于是
+///   `*`、`_`、`[`、`<`、`#`、行首的 `-` / `1.` / `>` 都不再是标记；
+/// - 换行写成硬换行（`\` + 换行），否则会被并成一个空格；
+/// - 行首空格换成不换行空格，否则缩进四格会变成代码块、少于四格会被吃掉。
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut line_start = true;
+    for c in text.chars() {
+        match c {
+            '\n' => {
+                out.push_str("\\\n");
+                line_start = true;
+                continue;
+            }
+            '\r' => continue,
+            ' ' | '\t' if line_start => out.push('\u{a0}'),
+            c if c.is_ascii_punctuation() => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+        if c != ' ' && c != '\t' {
+            line_start = false;
+        }
+    }
+    out
+}
+
+// ─────────────────────────── 点链接 ───────────────────────────
+
+fn link(url: &str) {
+    let Some(index) = url
+        .strip_prefix("kk:")
+        .and_then(|n| n.parse::<usize>().ok())
+    else {
+        return;
+    };
+    let Some((target, app)) =
+        with_state(|s| Some((s.links.get(index)?.clone(), s.window.upgrade()?))).flatten()
+    else {
+        return;
+    };
+    match target {
+        Link::Seek(secs) => crate::player::seek_to_ms(u64::try_from(secs).unwrap_or(0) * 1000),
+        Link::Video(bvid) => crate::nav::open_video(&bvid),
+        Link::Search(word) => {
+            app.global::<crate::SearchFeed>()
+                .set_result_keyword(word.clone().into());
+            crate::nav::open_page(4);
+            app.global::<crate::SearchResults>()
+                .invoke_open(word.into());
+        }
+        Link::Unsupported(what) => eprintln!("[reply] {what}还没迁到 Slint，先不跳"),
+    }
+}
+
+// ─────────────────────────── 头像 ───────────────────────────
+
+fn load_faces(s: &State, thread: bool, rows: &[(usize, String)]) {
+    let generation = if thread {
+        s.thread_generation
+    } else {
+        s.generation
+    };
+    for (row, url) in rows {
+        if url.is_empty() {
+            continue;
+        }
+        if let Some(px) = s.covers.cached(url) {
+            set_face(s, thread, *row, url, &px);
+            continue;
+        }
+        let covers = s.covers.clone();
+        let (row, url) = (*row, url.clone());
+        s.rt.spawn(async move {
+            if let Some(px) = covers.load(&url).await {
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_state(|s| {
+                        let current = if thread {
+                            s.thread_generation
+                        } else {
+                            s.generation
+                        };
+                        if current == generation {
+                            set_face(s, thread, row, &url, &px);
+                        }
+                    });
+                });
+            }
+        });
+    }
+    if thread {
+        load_root_face(s);
+    }
+}
+
+/// 楼中楼页顶部楼主的头像。开楼时列表那一行的头像可能还没回来，单独取。
+fn load_root_face(s: &State) {
+    let Some(app) = s.window.upgrade() else {
+        return;
+    };
+    let root = app.global::<ReplyFeed>().get_thread_root();
+    let url = root.face_url.to_string();
+    if url.is_empty() || root.face.size().width > 0 {
+        return;
+    }
+    let generation = s.thread_generation;
+    let paint = move |s: &State, px: Pixels| {
+        if s.thread_generation != generation {
+            return;
+        }
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<ReplyFeed>();
+            let mut root = ui.get_thread_root();
+            if root.face_url.as_str() == url {
+                root.face = Image::from_rgba8(px);
+                ui.set_thread_root(root);
+            }
+        }
+    };
+    let key = root.face_url.to_string();
+    // 命中缓存时用手上的 `s`：调用方正借着 STATE（#373 的重入坑）。
+    if let Some(px) = s.covers.cached(&key) {
+        paint(s, px);
+        return;
+    }
+    let covers = s.covers.clone();
+    s.rt.spawn(async move {
+        if let Some(px) = covers.load(&key).await {
+            let _ = slint::invoke_from_event_loop(move || {
+                with_state(|s| paint(s, px));
+            });
+        }
+    });
+}
+
+fn set_face(s: &State, thread: bool, row: usize, url: &str, px: &Pixels) {
+    let model = if thread { &s.thread_items } else { &s.items };
+    if let Some(mut r) = model.row_data(row)
+        && r.face_url.as_str() == url
+    {
+        r.face = Image::from_rgba8(px.clone());
+        model.set_row_data(row, r);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::escape;
+
+    #[test]
+    fn escaped_text_parses_back_to_itself() {
+        for raw in [
+            "普通文本",
+            "*加粗* _斜体_ `代码` [链接](x) <b>标签</b> &amp;",
+            "# 标题\n- 列表\n1. 有序\n> 引用",
+            "    缩进四格\n\n空行之后",
+            "反斜杠 \\ 结尾\\",
+            "(h:)mm:ss 12:34 ~删除线~ | 表格 |",
+        ] {
+            let md = escape(raw);
+            assert!(
+                slint::StyledText::from_markdown(&md).is_ok(),
+                "转义后应当能解析：{raw:?} → {md:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn newlines_become_hard_breaks_and_indent_is_kept() {
+        assert_eq!(escape("a\n  b"), "a\\\n\u{a0}\u{a0}b");
+        assert_eq!(escape("1."), "1\\.");
+    }
+}

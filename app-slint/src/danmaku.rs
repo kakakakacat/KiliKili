@@ -21,8 +21,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bili_api::grpc_metadata::{self, GrpcIdentity};
-use bili_api::http::RequestContext;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_danmaku::cursor::{self, CursorState, ProgressStep};
 use bili_danmaku::engine::{EngineOptions, ProcessedElem};
@@ -43,9 +41,6 @@ const RESYNC_MS: f64 = 150.0;
 const FRAME: Duration = Duration::from_millis(16);
 
 const MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
-
-/// 单个分段请求的超时（同基线 `RustGrpc.context` 的 10 秒）。
-const TIMEOUT: Duration = Duration::from_secs(10);
 
 struct State {
     app: slint::Weak<AppWindow>,
@@ -338,21 +333,7 @@ fn request(segment: i64) {
 
 async fn fetch(session: &Session, cid: i64, segment: i64) -> Result<DanmakuSegment, String> {
     let anon = session.get().await;
-    let identity = GrpcIdentity {
-        access_key: None,
-        buvid: anon.buvid,
-        session_id: bili_protocol::login_ids::random_string(
-            &mut bili_protocol::risk::SystemEntropy,
-            8,
-        ),
-    };
-    let ctx = RequestContext {
-        base_url: bili_api::video_rcmd::APP_BASE_URL.to_owned(),
-        cookie: None,
-        csrf: None,
-        headers: grpc_metadata::headers(&identity),
-        timeout: TIMEOUT,
-    };
+    let ctx = Session::grpc_context(&anon);
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     // type 1 = 视频弹幕（基线 `DmSegMobileReq.type` 固定 1）。
     let bytes = bili_api::grpc_danmaku::fetch_segment(&transport, &ctx, cid, segment + 1, 1)

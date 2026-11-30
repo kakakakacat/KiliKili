@@ -3,7 +3,8 @@
 //
 // 本单只到「看得见」：播放区先放封面占位，播放器另一单（#370）接进来后在
 // 这里汇合；点赞 / 投币 / 收藏 / 分享只显示计数，写操作要登录（模块 4 之后）。
-// 评论、弹幕、选集切换播放都不在本单。
+// 评论、弹幕、选集切换播放都不在本单（后来分别由 #382、#380、#373 接上；
+// 评论在「评论」标签里，见 reply_list.slint）。
 //
 // 布局：宽窗口（≥ 960）左右两栏——左边播放区 + 简介，右边相关推荐，与
 // Flutter 桌面横屏一致；窄窗口一栏，相关推荐排在简介下面。960 是纯布局
@@ -15,10 +16,11 @@
 import { ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { VideoCard } from "cover_card.slint";
-import { FeedPhase } from "feed_grid.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { SubPageBar } from "popular_page.slint";
 import { Nav } from "nav.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
+import { ReplyList, ReplyFeed } from "reply_list.slint";
 
 // 分 P / 合集里的一行。
 export struct PartRow {
@@ -64,6 +66,8 @@ export global DetailFeed {
     in property <int> season-current: -1;
 
     in property <[VideoCard]> related;
+    // 0 简介、1 评论（#382）。放在全局里是为了调试入口 `KK_DETAIL_TAB` 能设。
+    in-out property <int> tab: 0;
     in property <FeedPhase> related-phase: FeedPhase.loading;
 
     callback retry();
@@ -490,10 +494,68 @@ component RelatedList inherits VerticalLayout {
     }
 }
 
+// 「简介 / 评论 N」两个标签（基线 `VideoDetailPageV` 的 TabBar）。
+component Tabs inherits HorizontalLayout {
+    in-out property <int> current;
+    height: 42px;
+    padding-left: 4px;
+    alignment: start;
+    for label[i] in ["简介", "评论 " + ReplyFeed.count]: Rectangle {
+        width: tab-text.preferred-width + 28px;
+        tab-text := Text {
+            text: label;
+            color: i == root.current ? Theme.primary : Theme.on-surface-variant;
+            font-size: 14px;
+            font-weight: i == root.current ? 600 : 400;
+        }
+
+        Rectangle {
+            y: parent.height - self.height;
+            width: tab-text.preferred-width;
+            height: 3px;
+            border-radius: 1.5px;
+            background: Theme.primary;
+            visible: i == root.current;
+        }
+
+        TouchArea {
+            clicked => {
+                root.current = i;
+            }
+        }
+    }
+}
+
 export component DetailPage inherits Rectangle {
     callback back();
     background: Theme.surface;
     property <bool> wide: root.width >= 960px;
+    // 0 简介、1 评论。评论第一次显示时才取（`ReplyFeed.activate`）。
+    property <int> tab <=> DetailFeed.tab;
+    init => {
+        if tab == 1 {
+            ReplyFeed.active = true;
+        }
+    }
+    changed tab => {
+        ReplyFeed.active = tab == 1;
+        if tab == 1 {
+            ReplyFeed.activate();
+        }
+    }
+    // 评论滚到底附近就取下一页（楼中楼同理）。
+    function maybe-more(view-y: length, view-h: length, content-h: length) {
+        if tab != 1 || -view-y + view-h + 240px < content-h {
+            return;
+        }
+        if ReplyFeed.thread-open {
+            if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-footer == FooterPhase.idle {
+                ReplyFeed.thread-more();
+            }
+        } else if ReplyFeed.phase == FeedPhase.ready && ReplyFeed.footer == FooterPhase.idle && ReplyFeed.items.length > 0 {
+            ReplyFeed.more();
+        }
+    }
     // 换视频时回到顶部（Rust 每打开一条加一）。
     in property <int> scroll-token;
     changed scroll-token => {
@@ -569,7 +631,19 @@ export component DetailPage inherits Rectangle {
                             limit: main-col.height * 0.75;
                         }
 
-                        Intro { }
+                        Tabs {
+                            current <=> root.tab;
+                        }
+
+                        if root.tab == 0: Intro { }
+                        if root.tab == 1: ReplyList { }
+                    }
+
+                    changed content-y => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    }
+                    changed content-height => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
                     }
                 }
 
@@ -592,9 +666,20 @@ export component DetailPage inherits Rectangle {
                     alignment: start;
                     narrow-slot := PlayerSlot { }
 
-                    Intro { }
+                    Tabs {
+                        current <=> root.tab;
+                    }
 
-                    RelatedList { }
+                    if root.tab == 0: Intro { }
+                    if root.tab == 0: RelatedList { }
+                    if root.tab == 1: ReplyList { }
+                }
+
+                changed content-y => {
+                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                }
+                changed content-height => {
+                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
                 }
             }
 

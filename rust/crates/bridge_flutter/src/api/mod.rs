@@ -10,6 +10,7 @@ pub mod grpc;
 pub mod history;
 pub mod im;
 pub mod init;
+pub mod list_retry;
 pub mod live;
 pub mod live_danmaku;
 pub mod login;

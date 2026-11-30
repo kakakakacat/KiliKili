@@ -41,6 +41,7 @@
 //!   `sponsor-post` 打开空降助手的提交面板（#388）。`share=动作` 分享菜单（#389）：
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
 //!   `login` 打开扫码登录页（#408），`login-cookie` 再切到 Cookie 标签，
+//!   `login-tab=n` 切到第 n 个标签（0 扫码、1 Cookie、2 密码、3 短信，#410），
 //!   `cookie=文本` 用这段 cookie 登录；
 //!   `accounts` 打开账号管理页（#409），`account=动作` 操作它（见
 //!   `accounts::debug_run`，`assign=槽位:第几个` 的冒号与 `KK_NAV` 的分隔不冲突，
@@ -272,6 +273,10 @@ fn schedule_nav(app: &AppWindow) {
                 // 当作在 Cookie 标签里填了 c 再点登录（#409；c 里不能有逗号）。
                 if let Some(app) = weak.upgrade() {
                     app.global::<Login>().invoke_cookie_login(c.into());
+                }
+            } else if let Some(n) = action.strip_prefix("login-tab=") {
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse::<i32>()) {
+                    app.global::<Login>().invoke_select_tab(n);
                 }
             } else if action == "login-cookie" {
                 if let Some(app) = weak.upgrade() {

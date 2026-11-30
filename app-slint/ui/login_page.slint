@@ -1,7 +1,10 @@
 // 扫码登录页（#408）。照 Flutter `LoginPage` 的扫码标签：说明、剩余有效时间、
 // 刷新按钮、二维码、状态文案、可复制的链接。计时、轮询、存账号全在 Rust
-// （src/login.rs），这里只显示。密码 / 短信登录随 #410。
+// （src/login.rs），这里只显示。
 // 第二个标签是 Cookie 登录（#409，Flutter 登录页的 Cookie 标签）。
+// 密码 / 短信两个标签（#410）只占位：极验人机验证在 Flutter 靠 WebView，Slint
+// 怎么跑（系统浏览器 + 回环 / 嵌 WebView / 不做）待所有者选，眼下按最保守的
+// 「不做」处理，标签里提示改用扫码。选定后把 PasswordlessHint 换成真表单。
 import { Spinner, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { SubPageBar } from "popular_page.slint";
@@ -23,7 +26,8 @@ export global Login {
     in property <bool> has-face;
     // 存着账号（顶栏点头像 / 「登录」去账号管理还是登录页，#409）。
     in property <bool> has-accounts;
-    // 当前标签：0 扫码、1 Cookie（Rust 写，切换经 select-tab）。
+    // 当前标签：0 扫码、1 Cookie、2 密码、3 短信（Rust 写，切换经 select-tab）。
+    // 编号按加入先后，显示顺序照 Flutter：密码、短信、扫码、Cookie。
     in property <int> tab;
     // Cookie 登录正在确认（取用户信息）。
     in property <bool> cookie-busy;
@@ -144,6 +148,43 @@ component CookieTab inherits Rectangle {
     }
 }
 
+// 密码 / 短信标签（#410）：Slint 暂不支持，说明原因并给一个去扫码的按钮。
+component PasswordlessHint inherits Rectangle {
+    in property <string> title;
+    VerticalLayout {
+        alignment: start;
+        padding-top: 20px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 10px;
+        Text {
+            text: title;
+            color: Theme.on-surface;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: "这一版暂不支持：登录时可能要过极验人机验证，还没有接入。\n请改用扫码登录，或在 Cookie 标签粘贴 Cookie。";
+            font-size: 12px;
+            color: Theme.on-surface-variant;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 6px;
+            PillButton {
+                label: "去扫码登录";
+                icon: @image-url("icons/person.svg");
+                clicked => {
+                    Login.select-tab(0);
+                }
+            }
+        }
+    }
+}
+
 export component LoginPage inherits Rectangle {
     callback back();
     background: Theme.surface;
@@ -159,11 +200,27 @@ export component LoginPage inherits Rectangle {
             }
         }
 
-        // 登录方式（Flutter 是分段控件；密码 / 短信随 #410 加进来）。
+        // 登录方式（Flutter 是分段控件，顺序同 Flutter）。
         HorizontalLayout {
             alignment: center;
             padding-top: 4px;
             spacing: 8px;
+            TabChip {
+                label: "密码登录";
+                selected: Login.tab == 2;
+                clicked => {
+                    Login.select-tab(2);
+                }
+            }
+
+            TabChip {
+                label: "短信登录";
+                selected: Login.tab == 3;
+                clicked => {
+                    Login.select-tab(3);
+                }
+            }
+
             TabChip {
                 label: "扫码登录";
                 selected: Login.tab == 0;
@@ -182,6 +239,12 @@ export component LoginPage inherits Rectangle {
         }
 
         if Login.tab == 1: CookieTab { }
+        if Login.tab == 2: PasswordlessHint {
+            title: "使用账号密码登录";
+        }
+        if Login.tab == 3: PasswordlessHint {
+            title: "使用手机短信验证码登录";
+        }
         if Login.tab == 0: Rectangle {
             VerticalLayout {
                 alignment: start;

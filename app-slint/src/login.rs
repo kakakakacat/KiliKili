@@ -24,7 +24,11 @@
 //!   有效（`isLogin`）再存，无效时提示、不落盘。切到这个标签时停止扫码轮询
 //!   （基线停在别的标签上不轮询）。
 //!
-//! 调试：`KK_NAV=…:login` 打开登录页，`login-cookie` 切到 Cookie 标签；`KK_CREDENTIALS` 指向临时文件可以不碰
+//! - **密码 / 短信**（#410）：只有标签和「改用扫码」提示。Flutter 靠 WebView
+//!   跑极验，Slint 用哪种办法待所有者选（issue #410 的 A / B / C），在那之前
+//!   按最保守的 C 处理；Rust 的 `login_by_password` / `send_sms_code` 等已就绪。
+//!
+//! 调试：`KK_NAV=…:login` 打开登录页，`login-cookie` 切到 Cookie 标签（`login-tab=n` 切到任一标签）；`KK_CREDENTIALS` 指向临时文件可以不碰
 //! 真实凭据。
 
 use std::cell::RefCell;
@@ -124,7 +128,8 @@ fn open() {
     }
 }
 
-/// 切换登录方式标签：0 扫码、1 Cookie。离开扫码标签就停止轮询。
+/// 切换登录方式标签：0 扫码、1 Cookie、2 密码、3 短信（后两个暂只提示改用
+/// 扫码，#410 待所有者选极验方案）。离开扫码标签就停止轮询。
 fn select_tab(tab: i32) {
     if let Some(app) = window() {
         app.global::<Login>().set_tab(tab);

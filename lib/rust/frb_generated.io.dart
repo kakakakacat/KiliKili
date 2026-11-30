@@ -1510,6 +1510,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LaterItem dco_decode_later_item(dynamic raw);
 
   @protected
+  LaterOpenKind dco_decode_later_open_kind(dynamic raw);
+
+  @protected
   LaterPage dco_decode_later_page(dynamic raw);
 
   @protected
@@ -6322,6 +6325,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LaterItem sse_decode_later_item(SseDeserializer deserializer);
+
+  @protected
+  LaterOpenKind sse_decode_later_open_kind(SseDeserializer deserializer);
 
   @protected
   LaterPage sse_decode_later_page(SseDeserializer deserializer);
@@ -12620,6 +12626,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_later_item(LaterItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_later_open_kind(LaterOpenKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_later_page(LaterPage self, SseSerializer serializer);

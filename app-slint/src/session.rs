@@ -83,6 +83,14 @@ pub mod api {
     pub const USER_FAV_FOLDER: &str = "/x/v3/fav/folder/created/list";
     pub const SEE_YOU_LATER: &str = "/x/v2/history/toview/web";
     pub const USER_SUB_FOLDER: &str = "/x/v3/fav/folder/collected/list";
+    // 稍后再看页（#423）：移除、清空、复制 / 移动到收藏夹与选收藏夹，基线
+    // 都是 `Accounts.main`（`RustHistory.toViewDel` / `toViewClear`、
+    // `RustFav.allFavFolders` / `copyOrMoveFav` 按路径查表落到主账号）。
+    pub const TO_VIEW_DEL: &str = "/x/v2/history/toview/v2/dels";
+    pub const TO_VIEW_CLEAR: &str = "/x/v2/history/toview/clear";
+    pub const COPY_TO_VIEW: &str = "/x/v2/history/toview/copy";
+    pub const MOVE_TO_VIEW: &str = "/x/v2/history/toview/move";
+    pub const FAV_FOLDER_ALL: &str = "/x/v3/fav/folder/created/list-all";
     // 三张日志（#412），基线 `Api.loginLog` / `coinLog` / `expLog`
     pub const LOGIN_LOG: &str = "/x/member/web/login/log";
     pub const COIN_LOG: &str = "/x/member/web/coin/log";
@@ -370,6 +378,11 @@ mod tests {
             api::USER_FAV_FOLDER,
             api::SEE_YOU_LATER,
             api::USER_SUB_FOLDER,
+            api::TO_VIEW_DEL,
+            api::TO_VIEW_CLEAR,
+            api::COPY_TO_VIEW,
+            api::MOVE_TO_VIEW,
+            api::FAV_FOLDER_ALL,
         ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }

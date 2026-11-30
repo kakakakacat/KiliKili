@@ -877,7 +877,14 @@ fn action(i: i32) {
     match i {
         1 => open_history(),
         2 => not_migrated("我的订阅"),
-        _ => not_migrated("稍后再看"),
+        _ => open_later(),
+    }
+}
+
+/// 打开稍后再看页（#423）。
+fn open_later() {
+    if let Some(app) = window() {
+        app.invoke_open_page(crate::later::LATER_PAGE);
     }
 }
 
@@ -894,6 +901,7 @@ fn strip_open(i: i32) {
         .and_then(|i| with_state(|s| s.strips.get(i).map(|st| st.tab)).flatten());
     match tab {
         Some(Tab::History) => open_history(),
+        Some(Tab::Later) => open_later(),
         Some(tab) => not_migrated(tab.title()),
         None => {}
     }
@@ -928,18 +936,8 @@ fn card(strip: usize, i: usize) {
             HistoryOpenKind::Cheese => not_migrated("课程"),
             HistoryOpenKind::Article => not_migrated("专栏"),
         },
-        Entry::Later(l) => {
-            if l.is_pugv == Some(true) {
-                not_migrated("课程");
-            } else if l.is_pgc == Some(true) {
-                not_migrated("番剧播放");
-            } else {
-                match l.bvid.as_deref() {
-                    Some(b) if !b.is_empty() => crate::nav::open_video(b),
-                    _ => not_migrated("这类稿件"),
-                }
-            }
-        }
+        // 去哪由 `LaterItem::open_kind` 判，与稍后再看页同一处（#423）。
+        Entry::Later(l) => crate::later::open_item(&l),
         Entry::Sub(s) => {
             if s.is_invalid() {
                 toast(&format!("该{}已失效", sub_label(&s)));

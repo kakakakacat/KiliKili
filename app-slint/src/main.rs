@@ -47,6 +47,12 @@
 //!   `history` 打开观看记录页，`history-menu` 弹出它右上角的菜单，
 //!   `history-tab=n` 切到第 n 个分类，`history-select=n` 右键第 n 张卡进多选，
 //!   `history-search=关键字` 打开搜索观看记录页并搜索（#422）。
+//!   `later` 打开稍后再看页，`later-tab=n` 切标签，`later-select=n` 右键第 n
+//!   张卡进多选，`later-sort=asc|desc` 换排序，`later-sort-menu` /
+//!   `later-clear-menu` 弹出顶栏的下拉菜单，`later-clear=n` 弹清空确认框
+//!   （0 全部、1 失效、2 看完），`later-remove=n` 弹第 n 张的移除确认框，
+//!   `later-copy` / `later-move` 多选后弹选收藏夹框，`fav-pick=n` 在框里选第
+//!   n 个，`later-search=关键字` 打开稍后再看搜索页并搜索（#423）。
 //!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
 //!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
@@ -66,8 +72,10 @@ mod credentials;
 mod danmaku;
 mod detail;
 mod disk_cache;
+mod fav_pick;
 mod feeds;
 mod history;
+mod later;
 mod login;
 mod mine;
 mod nav;
@@ -177,6 +185,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store,
     );
+    later::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    fav_pick::install(&app, rt.handle().clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -333,6 +343,13 @@ fn schedule_nav(app: &AppWindow) {
                 }
             } else if let Some(k) = action.strip_prefix("history-search=") {
                 history::debug_search(k);
+            } else if let Some(rest) = action.strip_prefix("later") {
+                // 稍后再看页（#423）。
+                debug_later(&weak, rest);
+            } else if let Some(n) = action.strip_prefix("fav-pick=") {
+                if let Ok(n) = n.parse() {
+                    fav_pick::debug_choose(n);
+                }
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"
@@ -341,6 +358,35 @@ fn schedule_nav(app: &AppWindow) {
                 app.global::<Player>().invoke_toggle_fullscreen();
             }
         });
+    }
+}
+
+/// `KK_NAV` 里 `later…` 那几个动作（#423），`rest` 是去掉 `later` 之后的部分。
+fn debug_later(weak: &slint::Weak<AppWindow>, rest: &str) {
+    let Some(app) = weak.upgrade() else { return };
+    let ui = app.global::<Later>();
+    if rest.is_empty() {
+        app.invoke_open_page(later::LATER_PAGE);
+    } else if let Some(n) = rest.strip_prefix("-tab=").and_then(|n| n.parse().ok()) {
+        ui.invoke_select_tab(n);
+    } else if let Some(n) = rest.strip_prefix("-select=").and_then(|n| n.parse().ok()) {
+        ui.invoke_long_pressed(n);
+    } else if let Some(order) = rest.strip_prefix("-sort=") {
+        ui.invoke_set_sort(order == "asc");
+    } else if rest == "-sort-menu" {
+        app.invoke_show_later_menu(false);
+    } else if rest == "-clear-menu" {
+        app.invoke_show_later_menu(true);
+    } else if let Some(n) = rest.strip_prefix("-clear=").and_then(|n| n.parse().ok()) {
+        ui.invoke_clear(n);
+    } else if let Some(n) = rest.strip_prefix("-remove=").and_then(|n| n.parse().ok()) {
+        ui.invoke_remove(n);
+    } else if rest == "-copy" {
+        ui.invoke_copy_selected(true);
+    } else if rest == "-move" {
+        ui.invoke_copy_selected(false);
+    } else if let Some(k) = rest.strip_prefix("-search=") {
+        later::debug_search(k);
     }
 }
 

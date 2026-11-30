@@ -105,17 +105,19 @@ export global HistorySearch {
 }
 
 // 封面上的小角标（基线 PBadge）。
-component Badge inherits Rectangle {
+// 稍后再看页也用（#423）：`error` 是「充电专属」那种错误色。
+export component Badge inherits Rectangle {
     in property <string> text;
     in property <bool> muted;
+    in property <bool> error;
     height: label.preferred-height + 4px;
     width: label.preferred-width + 8px;
     border-radius: 4px;
-    background: muted ? #00000073 : Theme.primary;
+    background: muted ? #00000073 : error ? Theme.error : Theme.primary;
     label := Text {
         text: root.text;
         font-size: 11px;
-        color: muted ? white : Theme.on-primary;
+        color: muted ? white : error ? Theme.on-error : Theme.on-primary;
     }
 }
 
@@ -332,7 +334,7 @@ component HistoryTile inherits Rectangle {
     }
 }
 
-component MenuRow inherits Rectangle {
+export component MenuRow inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon: true;
     in property <string> text;
@@ -545,7 +547,7 @@ component HistoryGrid inherits Rectangle {
     }
 }
 
-component TextButton inherits Rectangle {
+export component TextButton inherits Rectangle {
     in property <string> text;
     in property <color> tint: Theme.primary;
     callback clicked();
@@ -567,12 +569,16 @@ component TextButton inherits Rectangle {
     }
 }
 
-// 多选时的顶栏（基线 MultiSelectAppBarWidget）：取消、「已选: n」、全选、移除。
-component SelectBar inherits HorizontalLayout {
+// 多选时的顶栏（基线 MultiSelectAppBarWidget）：取消、「已选: n」、全选、
+// （稍后再看多两个：复制、移动，#423）、移除。
+export component SelectBar inherits HorizontalLayout {
     in property <int> count;
+    in property <bool> copy-move;
     callback cancel();
     callback select-all();
     callback remove();
+    callback copy();
+    callback move();
     height: 52px;
     padding-left: 6px;
     padding-right: 6px;
@@ -601,6 +607,28 @@ component SelectBar inherits HorizontalLayout {
         }
     }
 
+    if copy-move: TextButton {
+        y: (parent.height - self.height) / 2;
+        text: "复制";
+        tint: Theme.on-surface-variant;
+        clicked => {
+            if root.count > 0 {
+                root.copy();
+            }
+        }
+    }
+
+    if copy-move: TextButton {
+        y: (parent.height - self.height) / 2;
+        text: "移动";
+        tint: Theme.on-surface-variant;
+        clicked => {
+            if root.count > 0 {
+                root.move();
+            }
+        }
+    }
+
     TextButton {
         y: (parent.height - self.height) / 2;
         text: "移除";
@@ -614,7 +642,8 @@ component SelectBar inherits HorizontalLayout {
 }
 
 // 确认框（基线 AlertDialog / showConfirmDialog）：叠层 + 吞点击。
-component ConfirmLayer inherits Rectangle {
+export component ConfirmLayer inherits Rectangle {
+    in property <string> title: "提示";
     in property <string> text;
     in property <string> ok;
     callback accept();
@@ -637,7 +666,7 @@ component ConfirmLayer inherits Rectangle {
             padding-bottom: 14px;
             spacing: 16px;
             Text {
-                text: "提示";
+                text: root.title;
                 font-size: 22px;
                 color: Theme.on-surface;
             }
@@ -671,7 +700,7 @@ component ConfirmLayer inherits Rectangle {
     }
 }
 
-component Tab inherits Rectangle {
+export component Tab inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
     callback clicked();

@@ -170,17 +170,21 @@ Future<void> onPushLater(
   LaterItem item, {
   ValueChanged<int>? onViewLater,
 }) async {
-  if (item.isPugv ?? false) {
-    PageUtils.viewPugv(seasonId: item.aid);
-    return;
-  }
-  if (item.isPgc ?? false) {
-    if (item.epId != null) {
+  // 去哪由 Rust 判（[LaterItem.openKind]，#423）。
+  switch (item.openKind) {
+    case LaterOpenKind.pugv:
+      PageUtils.viewPugv(seasonId: item.aid);
+      return;
+    case LaterOpenKind.pgcEpisode:
       PageUtils.viewPgc(epId: item.epId, viewLater: true);
-    } else if (item.redirectUrl?.isNotEmpty == true) {
+      return;
+    case LaterOpenKind.pgcRedirect:
       PageUtils.viewPgcFromUri(item.redirectUrl!, viewLater: true);
-    }
-    return;
+      return;
+    case LaterOpenKind.pgcUnavailable:
+      return;
+    case LaterOpenKind.video:
+      break;
   }
   try {
     final cid =

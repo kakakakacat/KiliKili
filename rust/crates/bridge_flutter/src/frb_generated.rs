@@ -20405,6 +20405,7 @@ impl SseDecode for crate::api::history::LaterItem {
         let mut var_badgeView = <Option<crate::api::history::LaterBadge>>::sse_decode(deserializer);
         let mut var_progressView =
             <crate::api::history::LaterProgressView>::sse_decode(deserializer);
+        let mut var_openKind = <crate::api::history::LaterOpenKind>::sse_decode(deserializer);
         return crate::api::history::LaterItem {
             aid: var_aid,
             bvid: var_bvid,
@@ -20433,6 +20434,22 @@ impl SseDecode for crate::api::history::LaterItem {
             pgc_card: var_pgcCard,
             badge_view: var_badgeView,
             progress_view: var_progressView,
+            open_kind: var_openKind,
+        };
+    }
+}
+
+impl SseDecode for crate::api::history::LaterOpenKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::history::LaterOpenKind::Pugv,
+            1 => crate::api::history::LaterOpenKind::PgcEpisode,
+            2 => crate::api::history::LaterOpenKind::PgcRedirect,
+            3 => crate::api::history::LaterOpenKind::PgcUnavailable,
+            4 => crate::api::history::LaterOpenKind::Video,
+            _ => unreachable!("Invalid variant for LaterOpenKind: {}", inner),
         };
     }
 }
@@ -40012,6 +40029,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::history::LaterItem {
             self.pgc_card.into_into_dart().into_dart(),
             self.badge_view.into_into_dart().into_dart(),
             self.progress_view.into_into_dart().into_dart(),
+            self.open_kind.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -40024,6 +40042,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::history::LaterItem>
     for crate::api::history::LaterItem
 {
     fn into_into_dart(self) -> crate::api::history::LaterItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::history::LaterOpenKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Pugv => 0.into_dart(),
+            Self::PgcEpisode => 1.into_dart(),
+            Self::PgcRedirect => 2.into_dart(),
+            Self::PgcUnavailable => 3.into_dart(),
+            Self::Video => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::history::LaterOpenKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::history::LaterOpenKind>
+    for crate::api::history::LaterOpenKind
+{
+    fn into_into_dart(self) -> crate::api::history::LaterOpenKind {
         self
     }
 }
@@ -53269,6 +53311,26 @@ impl SseEncode for crate::api::history::LaterItem {
         <bool>::sse_encode(self.pgc_card, serializer);
         <Option<crate::api::history::LaterBadge>>::sse_encode(self.badge_view, serializer);
         <crate::api::history::LaterProgressView>::sse_encode(self.progress_view, serializer);
+        <crate::api::history::LaterOpenKind>::sse_encode(self.open_kind, serializer);
+    }
+}
+
+impl SseEncode for crate::api::history::LaterOpenKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::history::LaterOpenKind::Pugv => 0,
+                crate::api::history::LaterOpenKind::PgcEpisode => 1,
+                crate::api::history::LaterOpenKind::PgcRedirect => 2,
+                crate::api::history::LaterOpenKind::PgcUnavailable => 3,
+                crate::api::history::LaterOpenKind::Video => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

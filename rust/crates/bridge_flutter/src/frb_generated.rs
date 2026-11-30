@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -991188747;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1407583615;
 
 // Section: executor
 
@@ -14174,6 +14174,442 @@ fn wire__crate__api__relation__special_action_impl(
         },
     )
 }
+fn wire__crate__api__sponsor_block__sponsor_allowed_actions_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_allowed_actions",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_category = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::sponsor_block::sponsor_allowed_actions(
+                    api_category,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__sponsor_block__sponsor_change_category_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_change_category",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_context =
+                <crate::api::sponsor_block::SponsorBlockContext>::sse_decode(&mut deserializer);
+            let api_uuid = <String>::sse_decode(&mut deserializer);
+            let api_user_id = <String>::sse_decode(&mut deserializer);
+            let api_category = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::sponsor_block::sponsor_change_category(
+                                api_context,
+                                api_uuid,
+                                api_user_id,
+                                api_category,
+                            )
+                            .await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__sponsor_block__sponsor_post_segments_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_post_segments",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_context =
+                <crate::api::sponsor_block::SponsorBlockContext>::sse_decode(&mut deserializer);
+            let api_submission =
+                <crate::api::sponsor_block::SponsorSubmission>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::sponsor_block::sponsor_post_segments(
+                                api_context,
+                                api_submission,
+                            )
+                            .await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__sponsor_block__sponsor_report_viewed_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_report_viewed",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_context =
+                <crate::api::sponsor_block::SponsorBlockContext>::sse_decode(&mut deserializer);
+            let api_uuid = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::sponsor_block::sponsor_report_viewed(api_context, api_uuid)
+                                .await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__sponsor_block__sponsor_segment_set_action_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_segment_set_action",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_segment =
+                <crate::api::sponsor_block::SponsorNewSegment>::sse_decode(&mut deserializer);
+            let api_action = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::sponsor_block::sponsor_segment_set_action(api_segment, api_action),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__sponsor_block__sponsor_segment_set_bound_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_segment_set_bound",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_segment =
+                <crate::api::sponsor_block::SponsorNewSegment>::sse_decode(&mut deserializer);
+            let api_is_start = <bool>::sse_decode(&mut deserializer);
+            let api_value = <f64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::sponsor_block::sponsor_segment_set_bound(
+                    api_segment,
+                    api_is_start,
+                    api_value,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__sponsor_block__sponsor_segment_set_category_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_segment_set_category",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_segment =
+                <crate::api::sponsor_block::SponsorNewSegment>::sse_decode(&mut deserializer);
+            let api_category = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::sponsor_block::sponsor_segment_set_category(
+                        api_segment,
+                        api_category,
+                    ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__sponsor_block__sponsor_skip_first_segment_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_skip_first_segment",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_segments =
+                <Vec<crate::api::sponsor_block::PlannedSkipSegment>>::sse_decode(&mut deserializer);
+            let api_handled = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_start_ms = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::sponsor_block::sponsor_skip_first_segment(
+                        api_segments,
+                        api_handled,
+                        api_start_ms,
+                    ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__sponsor_block__sponsor_skip_on_position_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_skip_on_position",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_segments =
+                <Vec<crate::api::sponsor_block::PlannedSkipSegment>>::sse_decode(&mut deserializer);
+            let api_handled = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_last_sec = <i64>::sse_decode(&mut deserializer);
+            let api_position_ms = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::sponsor_block::sponsor_skip_on_position(
+                    api_segments,
+                    api_handled,
+                    api_last_sec,
+                    api_position_ms,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__sponsor_block__sponsor_skip_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_skip_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_segments =
+                <Vec<crate::api::sponsor_block::SkipSegment>>::sse_decode(&mut deserializer);
+            let api_rules =
+                <crate::api::sponsor_block::SponsorSkipRules>::sse_decode(&mut deserializer);
+            let api_fallback_duration_ms = <Option<i64>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::sponsor_block::sponsor_skip_plan(
+                    api_segments,
+                    api_rules,
+                    api_fallback_duration_ms,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__sponsor_block__sponsor_vote_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sponsor_vote",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_context =
+                <crate::api::sponsor_block::SponsorBlockContext>::sse_decode(&mut deserializer);
+            let api_uuid = <String>::sse_decode(&mut deserializer);
+            let api_user_id = <String>::sse_decode(&mut deserializer);
+            let api_up = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::sponsor_block::sponsor_vote(
+                                api_context,
+                                api_uuid,
+                                api_user_id,
+                                api_up,
+                            )
+                            .await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__playback_speed__step_playback_speed_rule_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -20212,6 +20648,20 @@ impl SseDecode for Vec<crate::api::pgc::PgcSection> {
     }
 }
 
+impl SseDecode for Vec<crate::api::sponsor_block::PlannedSkipSegment> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::sponsor_block::PlannedSkipSegment>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::play_url::PlayFormat> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -20297,6 +20747,18 @@ impl SseDecode for Vec<i64> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<i64>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<u32>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -20441,6 +20903,18 @@ impl SseDecode for Vec<(String, String)> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<(String, String)>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<(String, u8)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<(String, u8)>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -21053,6 +21527,32 @@ impl SseDecode for Vec<crate::api::space::SpaceWebVideo> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::space::SpaceWebVideo>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::sponsor_block::SponsorNewSegment> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::sponsor_block::SponsorNewSegment>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::sponsor_block::SponsorProgressMark> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::sponsor_block::SponsorProgressMark>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -25567,6 +26067,17 @@ impl SseDecode for Option<u64> {
     }
 }
 
+impl SseDecode for Option<u8> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u8>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::upload::UploadedImageData> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -26960,6 +27471,24 @@ impl SseDecode for crate::api::pgc::PgcUserStatus {
     }
 }
 
+impl SseDecode for crate::api::sponsor_block::PlannedSkipSegment {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_uuid = <String>::sse_decode(deserializer);
+        let mut var_category = <String>::sse_decode(deserializer);
+        let mut var_startMs = <i64>::sse_decode(deserializer);
+        let mut var_endMs = <i64>::sse_decode(deserializer);
+        let mut var_mode = <u8>::sse_decode(deserializer);
+        return crate::api::sponsor_block::PlannedSkipSegment {
+            uuid: var_uuid,
+            category: var_category,
+            start_ms: var_startMs,
+            end_ms: var_endMs,
+            mode: var_mode,
+        };
+    }
+}
+
 impl SseDecode for crate::api::play_url::PlayFormat {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -27809,6 +28338,15 @@ impl SseDecode for (String, String) {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_field0 = <String>::sse_decode(deserializer);
         let mut var_field1 = <String>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode for (String, u8) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <String>::sse_decode(deserializer);
+        let mut var_field1 = <u8>::sse_decode(deserializer);
         return (var_field0, var_field1);
     }
 }
@@ -31246,6 +31784,95 @@ impl SseDecode for crate::api::sponsor_block::SponsorBlockContext {
     }
 }
 
+impl SseDecode for crate::api::sponsor_block::SponsorFirstSegment {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_segments =
+            <Vec<crate::api::sponsor_block::PlannedSkipSegment>>::sse_decode(deserializer);
+        let mut var_handled = <Vec<bool>>::sse_decode(deserializer);
+        let mut var_startMs = <Option<i64>>::sse_decode(deserializer);
+        let mut var_skipped = <Vec<u32>>::sse_decode(deserializer);
+        return crate::api::sponsor_block::SponsorFirstSegment {
+            segments: var_segments,
+            handled: var_handled,
+            start_ms: var_startMs,
+            skipped: var_skipped,
+        };
+    }
+}
+
+impl SseDecode for crate::api::sponsor_block::SponsorNewSegment {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_startSec = <f64>::sse_decode(deserializer);
+        let mut var_endSec = <f64>::sse_decode(deserializer);
+        let mut var_category = <String>::sse_decode(deserializer);
+        let mut var_actionType = <String>::sse_decode(deserializer);
+        return crate::api::sponsor_block::SponsorNewSegment {
+            start_sec: var_startSec,
+            end_sec: var_endSec,
+            category: var_category,
+            action_type: var_actionType,
+        };
+    }
+}
+
+impl SseDecode for crate::api::sponsor_block::SponsorPositionStep {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_action = <u8>::sse_decode(deserializer);
+        let mut var_index = <u32>::sse_decode(deserializer);
+        let mut var_handled = <Vec<bool>>::sse_decode(deserializer);
+        let mut var_lastSec = <i64>::sse_decode(deserializer);
+        return crate::api::sponsor_block::SponsorPositionStep {
+            action: var_action,
+            index: var_index,
+            handled: var_handled,
+            last_sec: var_lastSec,
+        };
+    }
+}
+
+impl SseDecode for crate::api::sponsor_block::SponsorProgressMark {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_start = <f64>::sse_decode(deserializer);
+        let mut var_end = <f64>::sse_decode(deserializer);
+        return crate::api::sponsor_block::SponsorProgressMark {
+            start: var_start,
+            end: var_end,
+        };
+    }
+}
+
+impl SseDecode for crate::api::sponsor_block::SponsorSkipPlan {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_segments =
+            <Vec<crate::api::sponsor_block::PlannedSkipSegment>>::sse_decode(deserializer);
+        let mut var_marks =
+            <Vec<crate::api::sponsor_block::SponsorProgressMark>>::sse_decode(deserializer);
+        return crate::api::sponsor_block::SponsorSkipPlan {
+            segments: var_segments,
+            marks: var_marks,
+        };
+    }
+}
+
+impl SseDecode for crate::api::sponsor_block::SponsorSkipRules {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_categories = <Vec<(String, u8)>>::sse_decode(deserializer);
+        let mut var_minLengthMs = <i64>::sse_decode(deserializer);
+        let mut var_uniformMode = <Option<u8>>::sse_decode(deserializer);
+        return crate::api::sponsor_block::SponsorSkipRules {
+            categories: var_categories,
+            min_length_ms: var_minLengthMs,
+            uniform_mode: var_uniformMode,
+        };
+    }
+}
+
 impl SseDecode for crate::api::sponsor_block::SponsorStatusResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -31258,6 +31885,27 @@ impl SseDecode for crate::api::sponsor_block::SponsorStatusResult {
             error_kind: var_errorKind,
             error_detail: var_errorDetail,
             error_code: var_errorCode,
+        };
+    }
+}
+
+impl SseDecode for crate::api::sponsor_block::SponsorSubmission {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_bvid = <String>::sse_decode(deserializer);
+        let mut var_cid = <i64>::sse_decode(deserializer);
+        let mut var_userId = <String>::sse_decode(deserializer);
+        let mut var_userAgent = <String>::sse_decode(deserializer);
+        let mut var_videoDurationSec = <f64>::sse_decode(deserializer);
+        let mut var_segments =
+            <Vec<crate::api::sponsor_block::SponsorNewSegment>>::sse_decode(deserializer);
+        return crate::api::sponsor_block::SponsorSubmission {
+            bvid: var_bvid,
+            cid: var_cid,
+            user_id: var_userId,
+            user_agent: var_userAgent,
+            video_duration_sec: var_videoDurationSec,
+            segments: var_segments,
         };
     }
 }
@@ -32969,29 +33617,50 @@ fn pde_ffi_dispatcher_primary_impl(
         342 => wire__crate__api__user__space_reserve_impl(port, ptr, rust_vec_len, data_len),
         343 => wire__crate__api__user__space_setting_mod_impl(port, ptr, rust_vec_len, data_len),
         344 => wire__crate__api__relation__special_action_impl(port, ptr, rust_vec_len, data_len),
-        347 => wire__crate__api__dynamic__thumb_dynamic_impl(port, ptr, rust_vec_len, data_len),
-        348 => wire__crate__api__history__to_view_clear_impl(port, ptr, rust_vec_len, data_len),
-        349 => wire__crate__api__history__to_view_del_impl(port, ptr, rust_vec_len, data_len),
-        350 => wire__crate__api__history__to_view_later_impl(port, ptr, rust_vec_len, data_len),
-        352 => wire__crate__api__dynamic__top_dynamic_impl(port, ptr, rust_vec_len, data_len),
-        353 => wire__crate__api__dynamic__topic_pub_search_impl(port, ptr, rust_vec_len, data_len),
-        354 => wire__crate__api__dynamic__topic_rcmd_impl(port, ptr, rust_vec_len, data_len),
-        355 => wire__crate__api__dynamic__topic_top_impl(port, ptr, rust_vec_len, data_len),
-        356 => wire__crate__api__video_write__ugc_triple_impl(port, ptr, rust_vec_len, data_len),
-        357 => wire__crate__api__fav__unfav_all_impl(port, ptr, rust_vec_len, data_len),
-        358 => wire__crate__api__im__unpin_im_session_impl(port, ptr, rust_vec_len, data_len),
-        359 => {
+        346 => wire__crate__api__sponsor_block__sponsor_change_category_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        347 => wire__crate__api__sponsor_block__sponsor_post_segments_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        348 => wire__crate__api__sponsor_block__sponsor_report_viewed_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        355 => {
+            wire__crate__api__sponsor_block__sponsor_vote_impl(port, ptr, rust_vec_len, data_len)
+        }
+        358 => wire__crate__api__dynamic__thumb_dynamic_impl(port, ptr, rust_vec_len, data_len),
+        359 => wire__crate__api__history__to_view_clear_impl(port, ptr, rust_vec_len, data_len),
+        360 => wire__crate__api__history__to_view_del_impl(port, ptr, rust_vec_len, data_len),
+        361 => wire__crate__api__history__to_view_later_impl(port, ptr, rust_vec_len, data_len),
+        363 => wire__crate__api__dynamic__top_dynamic_impl(port, ptr, rust_vec_len, data_len),
+        364 => wire__crate__api__dynamic__topic_pub_search_impl(port, ptr, rust_vec_len, data_len),
+        365 => wire__crate__api__dynamic__topic_rcmd_impl(port, ptr, rust_vec_len, data_len),
+        366 => wire__crate__api__dynamic__topic_top_impl(port, ptr, rust_vec_len, data_len),
+        367 => wire__crate__api__video_write__ugc_triple_impl(port, ptr, rust_vec_len, data_len),
+        368 => wire__crate__api__fav__unfav_all_impl(port, ptr, rust_vec_len, data_len),
+        369 => wire__crate__api__im__unpin_im_session_impl(port, ptr, rust_vec_len, data_len),
+        370 => {
             wire__crate__api__relation__update_follow_tag_impl(port, ptr, rust_vec_len, data_len)
         }
-        360 => wire__crate__api__dynamic__update_reserve_impl(port, ptr, rust_vec_len, data_len),
-        361 => wire__crate__api__msg__update_sys_cursor_impl(port, ptr, rust_vec_len, data_len),
-        362 => wire__crate__api__misc__update_wish_impl(port, ptr, rust_vec_len, data_len),
-        363 => wire__crate__api__upload__upload_bfs_await_impl(port, ptr, rust_vec_len, data_len),
-        366 => wire__crate__api__upload__upload_image_await_impl(port, ptr, rust_vec_len, data_len),
-        369 => wire__crate__api__user__vip_exp_add_impl(port, ptr, rust_vec_len, data_len),
-        370 => wire__crate__api__dynamic__vote_info_impl(port, ptr, rust_vec_len, data_len),
-        371 => wire__crate__api__wbi__wbi_mixin_key_impl(port, ptr, rust_vec_len, data_len),
-        372 => wire__crate__api__wbi__wbi_sign_impl(port, ptr, rust_vec_len, data_len),
+        371 => wire__crate__api__dynamic__update_reserve_impl(port, ptr, rust_vec_len, data_len),
+        372 => wire__crate__api__msg__update_sys_cursor_impl(port, ptr, rust_vec_len, data_len),
+        373 => wire__crate__api__misc__update_wish_impl(port, ptr, rust_vec_len, data_len),
+        374 => wire__crate__api__upload__upload_bfs_await_impl(port, ptr, rust_vec_len, data_len),
+        377 => wire__crate__api__upload__upload_image_await_impl(port, ptr, rust_vec_len, data_len),
+        380 => wire__crate__api__user__vip_exp_add_impl(port, ptr, rust_vec_len, data_len),
+        381 => wire__crate__api__dynamic__vote_info_impl(port, ptr, rust_vec_len, data_len),
+        382 => wire__crate__api__wbi__wbi_mixin_key_impl(port, ptr, rust_vec_len, data_len),
+        383 => wire__crate__api__wbi__wbi_sign_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -33141,21 +33810,52 @@ fn pde_ffi_dispatcher_sync_impl(
         332 => wire__crate__api__user__serialize_user_info_impl(ptr, rust_vec_len, data_len),
         340 => wire__crate__api__space__space_article_is_end_impl(ptr, rust_vec_len, data_len),
         341 => wire__crate__api__space__space_audio_is_end_impl(ptr, rust_vec_len, data_len),
-        345 => wire__crate__api__playback_speed__step_playback_speed_rule_impl(
+        345 => wire__crate__api__sponsor_block__sponsor_allowed_actions_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        346 => wire__crate__api__playback__stream_play_urls_impl(ptr, rust_vec_len, data_len),
-        351 => wire__crate__api__playback_speed__toggle_normal_speed_rule_impl(
+        349 => wire__crate__api__sponsor_block__sponsor_segment_set_action_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        364 => wire__crate__api__upload__upload_bfs_begin_impl(ptr, rust_vec_len, data_len),
-        365 => wire__crate__api__upload__upload_cancel_impl(ptr, rust_vec_len, data_len),
-        367 => wire__crate__api__upload__upload_image_begin_impl(ptr, rust_vec_len, data_len),
-        368 => wire__crate__api__user__user_info_with_profile_impl(ptr, rust_vec_len, data_len),
+        350 => wire__crate__api__sponsor_block__sponsor_segment_set_bound_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        351 => wire__crate__api__sponsor_block__sponsor_segment_set_category_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        352 => wire__crate__api__sponsor_block__sponsor_skip_first_segment_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        353 => wire__crate__api__sponsor_block__sponsor_skip_on_position_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        354 => wire__crate__api__sponsor_block__sponsor_skip_plan_impl(ptr, rust_vec_len, data_len),
+        356 => wire__crate__api__playback_speed__step_playback_speed_rule_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        357 => wire__crate__api__playback__stream_play_urls_impl(ptr, rust_vec_len, data_len),
+        362 => wire__crate__api__playback_speed__toggle_normal_speed_rule_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        375 => wire__crate__api__upload__upload_bfs_begin_impl(ptr, rust_vec_len, data_len),
+        376 => wire__crate__api__upload__upload_cancel_impl(ptr, rust_vec_len, data_len),
+        378 => wire__crate__api__upload__upload_image_begin_impl(ptr, rust_vec_len, data_len),
+        379 => wire__crate__api__user__user_info_with_profile_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -41136,6 +41836,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::pgc::PgcUserStatus>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sponsor_block::PlannedSkipSegment {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.uuid.into_into_dart().into_dart(),
+            self.category.into_into_dart().into_dart(),
+            self.start_ms.into_into_dart().into_dart(),
+            self.end_ms.into_into_dart().into_dart(),
+            self.mode.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sponsor_block::PlannedSkipSegment
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sponsor_block::PlannedSkipSegment>
+    for crate::api::sponsor_block::PlannedSkipSegment
+{
+    fn into_into_dart(self) -> crate::api::sponsor_block::PlannedSkipSegment {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::play_url::PlayFormat {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -46567,6 +47291,139 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::sponsor_block::SponsorBlockCo
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sponsor_block::SponsorFirstSegment {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.segments.into_into_dart().into_dart(),
+            self.handled.into_into_dart().into_dart(),
+            self.start_ms.into_into_dart().into_dart(),
+            self.skipped.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sponsor_block::SponsorFirstSegment
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sponsor_block::SponsorFirstSegment>
+    for crate::api::sponsor_block::SponsorFirstSegment
+{
+    fn into_into_dart(self) -> crate::api::sponsor_block::SponsorFirstSegment {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sponsor_block::SponsorNewSegment {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.start_sec.into_into_dart().into_dart(),
+            self.end_sec.into_into_dart().into_dart(),
+            self.category.into_into_dart().into_dart(),
+            self.action_type.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sponsor_block::SponsorNewSegment
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sponsor_block::SponsorNewSegment>
+    for crate::api::sponsor_block::SponsorNewSegment
+{
+    fn into_into_dart(self) -> crate::api::sponsor_block::SponsorNewSegment {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sponsor_block::SponsorPositionStep {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.action.into_into_dart().into_dart(),
+            self.index.into_into_dart().into_dart(),
+            self.handled.into_into_dart().into_dart(),
+            self.last_sec.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sponsor_block::SponsorPositionStep
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sponsor_block::SponsorPositionStep>
+    for crate::api::sponsor_block::SponsorPositionStep
+{
+    fn into_into_dart(self) -> crate::api::sponsor_block::SponsorPositionStep {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sponsor_block::SponsorProgressMark {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.start.into_into_dart().into_dart(),
+            self.end.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sponsor_block::SponsorProgressMark
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sponsor_block::SponsorProgressMark>
+    for crate::api::sponsor_block::SponsorProgressMark
+{
+    fn into_into_dart(self) -> crate::api::sponsor_block::SponsorProgressMark {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sponsor_block::SponsorSkipPlan {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.segments.into_into_dart().into_dart(),
+            self.marks.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sponsor_block::SponsorSkipPlan
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sponsor_block::SponsorSkipPlan>
+    for crate::api::sponsor_block::SponsorSkipPlan
+{
+    fn into_into_dart(self) -> crate::api::sponsor_block::SponsorSkipPlan {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sponsor_block::SponsorSkipRules {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.categories.into_into_dart().into_dart(),
+            self.min_length_ms.into_into_dart().into_dart(),
+            self.uniform_mode.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sponsor_block::SponsorSkipRules
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sponsor_block::SponsorSkipRules>
+    for crate::api::sponsor_block::SponsorSkipRules
+{
+    fn into_into_dart(self) -> crate::api::sponsor_block::SponsorSkipRules {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::sponsor_block::SponsorStatusResult {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -46586,6 +47443,31 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::sponsor_block::SponsorStatusR
     for crate::api::sponsor_block::SponsorStatusResult
 {
     fn into_into_dart(self) -> crate::api::sponsor_block::SponsorStatusResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sponsor_block::SponsorSubmission {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.bvid.into_into_dart().into_dart(),
+            self.cid.into_into_dart().into_dart(),
+            self.user_id.into_into_dart().into_dart(),
+            self.user_agent.into_into_dart().into_dart(),
+            self.video_duration_sec.into_into_dart().into_dart(),
+            self.segments.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sponsor_block::SponsorSubmission
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sponsor_block::SponsorSubmission>
+    for crate::api::sponsor_block::SponsorSubmission
+{
+    fn into_into_dart(self) -> crate::api::sponsor_block::SponsorSubmission {
         self
     }
 }
@@ -51328,6 +52210,16 @@ impl SseEncode for Vec<crate::api::pgc::PgcSection> {
     }
 }
 
+impl SseEncode for Vec<crate::api::sponsor_block::PlannedSkipSegment> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::sponsor_block::PlannedSkipSegment>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::play_url::PlayFormat> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -51394,6 +52286,16 @@ impl SseEncode for Vec<i64> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <i64>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <u32>::sse_encode(item, serializer);
         }
     }
 }
@@ -51504,6 +52406,16 @@ impl SseEncode for Vec<(String, String)> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <(String, String)>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<(String, u8)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <(String, u8)>::sse_encode(item, serializer);
         }
     }
 }
@@ -51964,6 +52876,26 @@ impl SseEncode for Vec<crate::api::space::SpaceWebVideo> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::space::SpaceWebVideo>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::sponsor_block::SponsorNewSegment> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::sponsor_block::SponsorNewSegment>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::sponsor_block::SponsorProgressMark> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::sponsor_block::SponsorProgressMark>::sse_encode(item, serializer);
         }
     }
 }
@@ -55305,6 +56237,16 @@ impl SseEncode for Option<u64> {
     }
 }
 
+impl SseEncode for Option<u8> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u8>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::upload::UploadedImageData> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -56316,6 +57258,17 @@ impl SseEncode for crate::api::pgc::PgcUserStatus {
     }
 }
 
+impl SseEncode for crate::api::sponsor_block::PlannedSkipSegment {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.uuid, serializer);
+        <String>::sse_encode(self.category, serializer);
+        <i64>::sse_encode(self.start_ms, serializer);
+        <i64>::sse_encode(self.end_ms, serializer);
+        <u8>::sse_encode(self.mode, serializer);
+    }
+}
+
 impl SseEncode for crate::api::play_url::PlayFormat {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -56906,6 +57859,14 @@ impl SseEncode for (String, String) {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.0, serializer);
         <String>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode for (String, u8) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.0, serializer);
+        <u8>::sse_encode(self.1, serializer);
     }
 }
 
@@ -59119,6 +60080,61 @@ impl SseEncode for crate::api::sponsor_block::SponsorBlockContext {
     }
 }
 
+impl SseEncode for crate::api::sponsor_block::SponsorFirstSegment {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::sponsor_block::PlannedSkipSegment>>::sse_encode(self.segments, serializer);
+        <Vec<bool>>::sse_encode(self.handled, serializer);
+        <Option<i64>>::sse_encode(self.start_ms, serializer);
+        <Vec<u32>>::sse_encode(self.skipped, serializer);
+    }
+}
+
+impl SseEncode for crate::api::sponsor_block::SponsorNewSegment {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.start_sec, serializer);
+        <f64>::sse_encode(self.end_sec, serializer);
+        <String>::sse_encode(self.category, serializer);
+        <String>::sse_encode(self.action_type, serializer);
+    }
+}
+
+impl SseEncode for crate::api::sponsor_block::SponsorPositionStep {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u8>::sse_encode(self.action, serializer);
+        <u32>::sse_encode(self.index, serializer);
+        <Vec<bool>>::sse_encode(self.handled, serializer);
+        <i64>::sse_encode(self.last_sec, serializer);
+    }
+}
+
+impl SseEncode for crate::api::sponsor_block::SponsorProgressMark {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.start, serializer);
+        <f64>::sse_encode(self.end, serializer);
+    }
+}
+
+impl SseEncode for crate::api::sponsor_block::SponsorSkipPlan {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::sponsor_block::PlannedSkipSegment>>::sse_encode(self.segments, serializer);
+        <Vec<crate::api::sponsor_block::SponsorProgressMark>>::sse_encode(self.marks, serializer);
+    }
+}
+
+impl SseEncode for crate::api::sponsor_block::SponsorSkipRules {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<(String, u8)>>::sse_encode(self.categories, serializer);
+        <i64>::sse_encode(self.min_length_ms, serializer);
+        <Option<u8>>::sse_encode(self.uniform_mode, serializer);
+    }
+}
+
 impl SseEncode for crate::api::sponsor_block::SponsorStatusResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -59126,6 +60142,18 @@ impl SseEncode for crate::api::sponsor_block::SponsorStatusResult {
         <Option<String>>::sse_encode(self.error_kind, serializer);
         <Option<String>>::sse_encode(self.error_detail, serializer);
         <Option<i64>>::sse_encode(self.error_code, serializer);
+    }
+}
+
+impl SseEncode for crate::api::sponsor_block::SponsorSubmission {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.bvid, serializer);
+        <i64>::sse_encode(self.cid, serializer);
+        <String>::sse_encode(self.user_id, serializer);
+        <String>::sse_encode(self.user_agent, serializer);
+        <f64>::sse_encode(self.video_duration_sec, serializer);
+        <Vec<crate::api::sponsor_block::SponsorNewSegment>>::sse_encode(self.segments, serializer);
     }
 }
 

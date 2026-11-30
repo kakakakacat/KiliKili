@@ -556,6 +556,15 @@ export component DetailPage inherits Rectangle {
             ReplyFeed.more();
         }
     }
+    // 调试出图（`KK_SCROLL`）：把正文那一栏滚下去 n 屏。
+    public function scroll-pages(n: int) {
+        if wide {
+            main-col.content-y = max(main-col.visible-height - main-col.content-height, main-col.content-y - n * main-col.visible-height);
+        } else {
+            single.content-y = max(single.visible-height - single.content-height, single.content-y - n * single.visible-height);
+        }
+    }
+
     // 换视频时回到顶部（Rust 每打开一条加一）。
     in property <int> scroll-token;
     changed scroll-token => {

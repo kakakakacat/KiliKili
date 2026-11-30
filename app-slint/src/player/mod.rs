@@ -257,6 +257,9 @@ fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
         match play_plan::plan(&fetched.play, &c.prefs) {
             Ok(plan) => {
                 crate::danmaku::open(fetched.cid);
+                if let Some((bvid, _)) = &c.target {
+                    crate::sponsor::open(bvid, fetched.cid, fetched.play.time_length);
+                }
                 c.play = Some(fetched.play);
                 show_plan(c, &plan);
                 let source = plan.source.clone();
@@ -382,6 +385,7 @@ fn stop_playback(c: &mut Core) {
     c.position_ms = 0;
     c.duration_ms = 0;
     crate::danmaku::close();
+    crate::sponsor::close();
     if c.player.is_some() {
         c.gate.bump();
         dispatch(c, PlayerCommand::Close);
@@ -591,6 +595,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             // 起播 / 切清晰度重开时进度会先报 0，不拿它驱动弹幕时钟。
             if s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
                 crate::danmaku::on_progress(s.position_ms, s.state == PlaybackState::Playing);
+                crate::sponsor::on_progress(s.position_ms, c.duration_ms);
             }
             p.set_duration_text(clock(c.duration_ms).into());
             if s.state == PlaybackState::Playing

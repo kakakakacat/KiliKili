@@ -1,19 +1,61 @@
 //! 评论正文的行内排版（#384）：共用 Slint 字体集合，计算单行片段与点击矩形。
+//!
+//! 表情（#385）是行内的一个方块：片段文字是一个对象替换符 U+FFFC（断行规则
+//! 允许它前后折行），宽高都是表情边长；所在行按最高的表情加高，文字与表情在
+//! 行内竖直居中（同基线 `PlaceholderAlignment.middle`）。
 
 use crate::{AppWindow, ReplyTextEngine, ReplyTextLayout, ReplyTextRun, ReplyTextSpan};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
+/// 表情片段的占位文字。
+pub const EMOTE_TEXT: &str = "\u{fffc}";
+
+// 宿主只用 `model_with_images`；`qa/reply_text.rs` 用这个。
+#[allow(dead_code)]
 pub fn model(spans: Vec<Span>) -> ModelRc<ReplyTextSpan> {
+    model_with_images(spans, |_| None)
+}
+
+/// 同 [`model`]，表情图已在缓存里的（`image` 按地址查）直接填上。
+pub fn model_with_images(
+    spans: Vec<Span>,
+    image: impl Fn(&str) -> Option<Image>,
+) -> ModelRc<ReplyTextSpan> {
     ModelRc::new(VecModel::from(
         spans
             .into_iter()
-            .map(|s| ReplyTextSpan {
-                text: s.text.into(),
-                link: s.link.into(),
-                bold: s.bold,
+            .map(|s| {
+                let (emote_size, emote, emote_url) = match s.emote {
+                    Some(e) => (e.size, image(&e.url).unwrap_or_default(), e.url.into()),
+                    None => (0., Image::default(), Default::default()),
+                };
+                ReplyTextSpan {
+                    text: s.text.into(),
+                    link: s.link.into(),
+                    bold: s.bold,
+                    emote_size,
+                    emote,
+                    emote_url,
+                }
             })
             .collect::<Vec<_>>(),
     ))
+}
+
+/// 一张表情图回来了：填进用到它的片段，返回是否填了。只改图，排版不变。
+pub fn paint(model: &ModelRc<ReplyTextSpan>, url: &str, image: &Image) -> bool {
+    let mut hit = false;
+    for i in 0..model.row_count() {
+        if let Some(mut s) = model.row_data(i)
+            && s.emote_size > 0.
+            && s.emote_url.as_str() == url
+        {
+            s.emote = image.clone();
+            model.set_row_data(i, s);
+            hit = true;
+        }
+    }
+    hit
 }
 
 pub fn install(app: &AppWindow) {
@@ -29,10 +71,23 @@ pub fn install(app: &AppWindow) {
         .on_layout(move |spans, width, max_lines, family, size| {
             let spans = spans
                 .iter()
-                .map(|s| Span {
-                    text: s.text.into(),
-                    link: s.link.into(),
-                    bold: s.bold,
+                .enumerate()
+                .map(|(i, s)| {
+                    let emote = (s.emote_size > 0.).then(|| Emote {
+                        url: String::new(),
+                        size: s.emote_size,
+                        source: i,
+                    });
+                    Span {
+                        text: if emote.is_some() {
+                            EMOTE_TEXT.into()
+                        } else {
+                            s.text.into()
+                        },
+                        link: s.link.into(),
+                        bold: s.bold,
+                        emote,
+                    }
                 })
                 .collect();
             let mut cache = std::collections::HashMap::new();
@@ -72,14 +127,24 @@ pub fn install(app: &AppWindow) {
                     flow.runs
                         .into_iter()
                         .map(|r| ReplyTextRun {
-                            text: directional_text(&r.span.text, r.rtl).into(),
+                            text: if r.span.emote.is_some() {
+                                Default::default()
+                            } else {
+                                directional_text(&r.span.text, r.rtl).into()
+                            },
                             link: r.span.link.into(),
                             bold: r.span.bold,
                             x: r.x,
                             y: r.y,
                             width: r.width,
+                            height: r.height,
                             hit_width: r.hit_width,
                             hit_x: r.hit_x,
+                            emote: r
+                                .span
+                                .emote
+                                .and_then(|e| i32::try_from(e.source).ok())
+                                .unwrap_or(-1),
                         })
                         .collect::<Vec<_>>(),
                 )),
@@ -87,11 +152,51 @@ pub fn install(app: &AppWindow) {
         });
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Span {
     pub text: String,
     pub link: String,
     pub bold: bool,
+    /// 表情（#385）；此时 `text` 是 [`EMOTE_TEXT`]。
+    pub emote: Option<Emote>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Emote {
+    /// 图片地址（建模型用，排版不看）。
+    pub url: String,
+    /// 边长，逻辑像素。
+    pub size: f32,
+    /// 排版输入里的片段下标，界面据此找图。
+    pub source: usize,
+}
+
+impl Span {
+    pub fn emote(url: String, size: f32) -> Self {
+        Self {
+            text: EMOTE_TEXT.into(),
+            emote: Some(Emote {
+                url,
+                size,
+                source: 0,
+            }),
+            ..Self::default()
+        }
+    }
+}
+
+/// 一段（或其中一截）的宽度：表情按边长，文字实测。
+fn width_of(span: &Span, text: &str, measure: &mut impl FnMut(&str, bool) -> (f32, f32)) -> f32 {
+    match &span.emote {
+        Some(e) if !text.is_empty() => e.size,
+        Some(_) => 0.,
+        None => measure(text, span.bold).0,
+    }
+}
+
+/// 两段能否并成一段（表情不并）。
+fn same_style(a: &Span, b: &Span) -> bool {
+    a.emote.is_none() && b.emote.is_none() && a.link == b.link && a.bold == b.bold
 }
 
 pub fn paragraphs(spans: Vec<Span>) -> Vec<Vec<Span>> {
@@ -124,6 +229,7 @@ fn append(style: &Span, text: &str, out: &mut Vec<Span>) {
             text: text.into(),
             link: style.link.clone(),
             bold: style.bold,
+            emote: style.emote.clone(),
         });
     }
 }
@@ -140,8 +246,7 @@ fn normalize_paragraph(spans: Vec<Span>) -> Vec<Span> {
         // 组合符或 ZWJ 不能独立整形；跨样式字素沿用首字符的样式与动作。
         let text: String = pieces.iter().map(|s| s.text.as_str()).collect();
         if let Some(previous) = normalized.last_mut()
-            && previous.link == first.link
-            && previous.bold == first.bold
+            && same_style(previous, first)
         {
             previous.text.push_str(&text);
         } else {
@@ -149,6 +254,7 @@ fn normalize_paragraph(spans: Vec<Span>) -> Vec<Span> {
                 text,
                 link: first.link.clone(),
                 bold: first.bold,
+                emote: first.emote.clone(),
             });
         }
     }
@@ -167,6 +273,8 @@ pub struct Run {
     pub x: f32,
     pub y: f32,
     pub width: f32,
+    /// 文字为行高，表情为边长。
+    pub height: f32,
     pub hit_width: f32,
     pub hit_x: f32,
     pub rtl: bool,
@@ -197,6 +305,7 @@ pub fn layout(
     let line_height = paragraphs
         .iter()
         .flatten()
+        .filter(|s| s.emote.is_none())
         .map(|s| measure(&s.text, s.bold).1)
         .fold(base_height, f32::max)
         .max(1.);
@@ -241,13 +350,15 @@ pub fn layout(
                     piece_offset += span.text.len();
                     // 软换行分隔空格留在本行，超出右边缘的部分不搬到下一行。
                     // 显式段首缩进和 NBSP 仍按普通文本保留。
-                    let w = measure(&span.text, span.bold).0.min((width - x).max(0.));
-                    let hit_width = measure(span.text.trim_end(), span.bold).0.min(w);
+                    let w = width_of(&span, &span.text, &mut measure).min((width - x).max(0.));
+                    let hit_width = width_of(&span, span.text.trim_end(), &mut measure).min(w);
                     flow.runs.push(Run {
                         span,
                         x,
-                        y: line as f32 * line_height,
+                        // 先记行号，排完再按各行高度换成坐标。
+                        y: line as f32,
                         width: w,
+                        height: line_height,
                         hit_width,
                         hit_x: 0.,
                         rtl: false,
@@ -261,12 +372,33 @@ pub fn layout(
         flow.runs
             .extend(visual_order(paragraph_runs, &text, width, &mut measure));
     }
-    flow.height = (if max_lines > 0 {
+    let lines = if max_lines > 0 {
         (line + 1).min(max_lines)
     } else {
         line + 1
-    }) as f32
-        * line_height;
+    };
+    // 有表情的行按最高的表情加高，行内各段竖直居中。
+    let mut heights = vec![line_height; lines];
+    for r in &flow.runs {
+        if let Some(e) = &r.span.emote
+            && let Some(h) = heights.get_mut(r.y as usize)
+        {
+            *h = h.max(e.size);
+        }
+    }
+    let mut tops = Vec::with_capacity(lines);
+    let mut top = 0.;
+    for h in &heights {
+        tops.push(top);
+        top += h;
+    }
+    for r in &mut flow.runs {
+        let i = (r.y as usize).min(lines - 1);
+        let own = r.span.emote.as_ref().map_or(line_height, |e| e.size);
+        r.y = tops[i] + (heights[i] - own) / 2.;
+        r.height = own;
+    }
+    flow.height = top;
     flow
 }
 
@@ -311,8 +443,7 @@ fn visual_order(
                 if lo < hi {
                     let part = &run.span.text[lo - offset..hi - offset];
                     if let Some(previous) = pieces.last_mut()
-                        && previous.link == run.span.link
-                        && previous.bold == run.span.bold
+                        && same_style(previous, &run.span)
                     {
                         previous.text.push_str(part);
                     } else {
@@ -320,6 +451,7 @@ fn visual_order(
                             text: part.into(),
                             link: run.span.link.clone(),
                             bold: run.span.bold,
+                            emote: run.span.emote.clone(),
                         });
                     }
                 }
@@ -329,13 +461,21 @@ fn visual_order(
                 pieces.reverse();
             }
             for span in pieces {
-                let w = measure(&directional_text(&span.text, rtl), span.bold)
-                    .0
-                    .min((width - x).max(0.));
-                let hit_width = measure(&directional_text(span.text.trim_end(), rtl), span.bold)
-                    .0
-                    .min(w);
+                let w = if span.emote.is_some() {
+                    width_of(&span, &span.text, measure)
+                } else {
+                    measure(&directional_text(&span.text, rtl), span.bold).0
+                }
+                .min((width - x).max(0.));
+                let hit_width = if span.emote.is_some() {
+                    w
+                } else {
+                    measure(&directional_text(span.text.trim_end(), rtl), span.bold)
+                        .0
+                        .min(w)
+                };
                 out.push(Run {
+                    height: line[0].height,
                     span,
                     x,
                     y,
@@ -372,7 +512,7 @@ fn visible_width(unit: &[Span], measure: &mut impl FnMut(&str, bool) -> (f32, f3
             &span.text
         };
         trailing = trailing && text.is_empty();
-        width += measure(text, span.bold).0;
+        width += width_of(span, text, measure);
     }
     width
 }
@@ -393,6 +533,7 @@ fn split_units(spans: &[Span], ends: impl Iterator<Item = usize>) -> Vec<Vec<Spa
                     text: span.text[start - span_start..hi - span_start].into(),
                     link: span.link.clone(),
                     bold: span.bold,
+                    emote: span.emote.clone(),
                 });
                 start = hi;
             }
@@ -450,6 +591,7 @@ mod tests {
             text: "@昵称 一个非常长的视频链接 👩‍👩‍👧‍👦 e\u{301}".into(),
             link: "kk:7".into(),
             bold: true,
+            emote: None,
         }]);
         let pieces = &lines[0];
         assert!(pieces.len() > 2);
@@ -475,6 +617,7 @@ mod tests {
                     text: "abcdefghij".into(),
                     link: "kk:7".into(),
                     bold: false,
+                    emote: None,
                 },
                 plain("后"),
                 plain(" "),
@@ -506,6 +649,7 @@ mod tests {
                     text: "隐藏链接".into(),
                     link: "kk:8".into(),
                     bold: false,
+                    emote: None,
                 },
             ],
             100.,
@@ -525,6 +669,7 @@ mod tests {
                     text: "ab".into(),
                     link: "kk:1".into(),
                     bold: false,
+                    emote: None,
                 },
                 plain("cd"),
             ],
@@ -584,11 +729,13 @@ mod tests {
                     text: "שלום ".into(),
                     link: "kk:1".into(),
                     bold: false,
+                    emote: None,
                 },
                 Span {
                     text: "עולם".into(),
                     link: "kk:2".into(),
                     bold: false,
+                    emote: None,
                 },
             ],
             200.,
@@ -609,6 +756,7 @@ mod tests {
                     text: "\u{301}".into(),
                     link: "kk:2".into(),
                     bold: true,
+                    emote: None,
                 },
             ],
             20.,
@@ -626,5 +774,50 @@ mod tests {
         assert!(pieces.contains(&"Hello "));
         assert!(pieces.contains(&"world! "));
         assert!(!pieces.iter().any(|s| s.starts_with(['，', '。'])));
+    }
+
+    #[test]
+    fn emote_takes_its_size_and_raises_only_its_line() {
+        // 每字 10、行高 20；宽 50：「abc」+ 30 的表情放不下，表情折到第二行。
+        let flow = layout(
+            vec![plain("abc"), Span::emote("u".into(), 30.), plain("de\nf")],
+            50.,
+            0,
+            measured,
+        );
+        let emote = flow
+            .runs
+            .iter()
+            .find(|r| r.span.emote.is_some())
+            .expect("应有表情");
+        assert_eq!(
+            (emote.x, emote.y, emote.width, emote.height),
+            (0., 20., 30., 30.)
+        );
+        let d = flow
+            .runs
+            .iter()
+            .find(|r| r.span.text.starts_with('d'))
+            .expect("应有 d");
+        assert_eq!((d.x, d.y), (30., 25.), "同一行的文字竖直居中");
+        let f = flow.runs.last().expect("应有 f");
+        assert_eq!(f.y, 50.);
+        assert_eq!(flow.height, 70., "20 + 30 + 20");
+    }
+
+    #[test]
+    fn emote_is_never_merged_and_preview_limit_counts_tall_lines() {
+        let flow = layout(
+            vec![
+                Span::emote("a".into(), 40.),
+                Span::emote("b".into(), 40.),
+                plain("x"),
+            ],
+            50.,
+            1,
+            measured,
+        );
+        assert_eq!(flow.runs.len(), 1, "第二个表情换行后被截掉");
+        assert_eq!(flow.height, 40.);
     }
 }

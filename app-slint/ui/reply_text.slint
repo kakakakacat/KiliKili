@@ -1,10 +1,18 @@
 // 评论自己的行内排版（#384）。不用 Markdown 链接，避免 Slint 强制的下划线。
+// 表情（#385）是行内的一个方块：`emote-size` > 0 的片段，排版按边长占位，
+// 这里在它的位置摆 `Image`（图回来后 Rust 就地改 `emote`，不必重排）。
 import { Theme } from "theme.slint";
 
-export struct ReplyTextSpan { text: string, link: string, bold: bool }
+export struct ReplyTextSpan {
+    text: string, link: string, bold: bool,
+    // 表情：边长（逻辑像素，0 = 文字）、图与地址。
+    emote-size: float, emote: image, emote-url: string,
+}
 export struct ReplyTextRun {
     text: string, link: string, bold: bool,
-    x: float, y: float, width: float, hit-width: float, hit-x: float,
+    x: float, y: float, width: float, height: float, hit-width: float, hit-x: float,
+    // 表情所在的输入片段下标，文字为 -1。
+    emote: int,
 }
 export struct ReplyTextLayout { runs: [ReplyTextRun], height: float, line-height: float }
 
@@ -27,7 +35,7 @@ export component ReplyText inherits Rectangle {
         x: run.x * 1px;
         y: run.y * 1px;
         width: run.width * 1px;
-        height: root.flow.line-height * 1px;
+        height: run.height * 1px;
         text: run.text;
         color: run.link == "" ? Theme.on-surface : Theme.primary;
         font-family: root.font-family;
@@ -35,6 +43,12 @@ export component ReplyText inherits Rectangle {
         font-weight: run.bold ? 700 : 400;
         wrap: no-wrap;
         vertical-alignment: center;
+        if run.emote >= 0: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.spans[run.emote].emote;
+            image-fit: contain;
+        }
         TouchArea {
             x: run.hit-x * 1px; y: 0px;
             enabled: run.link != "";

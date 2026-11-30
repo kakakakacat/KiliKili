@@ -11,11 +11,16 @@
 //! 正文按领域分词生成纯文本片段，交给 `reply_text` 测量、排版与命中（#384）。
 //! `kk:N` 只标识 [`State::links`] 的下标，视频、搜索词、跳转秒数留在 Rust。
 //!
+//! 表情（#385）是正文里的一个表情片段，由 `reply_text` 行内排版；配图是缩略图
+//! 九宫格。两者都走 `covers.rs` 的图片缓存，图回来后按地址填进所有用到它的行
+//! （[`paint_url`]），只换图、不重排。
+//!
 //! 未登录（与详情页同）：发评论、点赞、举报等写操作随模块 4 之后。
 //!
 //! 线程模型同 `detail.rs`：状态只在 UI 线程上动，跨线程只传 `Send` 的数据。
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -33,13 +38,16 @@ use tokio::runtime::Handle;
 use crate::covers::{Covers, Pixels};
 use crate::reply_text::{self, Span};
 use crate::session::Session;
-use crate::{AppWindow, FeedPhase, FooterPhase, ReplyFeed, ReplyPreview, ReplyRow};
+use crate::{AppWindow, FeedPhase, FooterPhase, ReplyFeed, ReplyPicture, ReplyPreview, ReplyRow};
 
 /// 视频稿件的评论区类型（基线 `ReplyType.video`）。
 const KIND_VIDEO: i64 = 1;
 
-/// 头像的缩略图质量（同详情页 UP 主头像）。
+/// 头像、表情、配图的缩略图质量（同详情页 UP 主头像）。
 const FACE_QUALITY: u32 = image_url::DEFAULT_QUALITY;
+
+/// 表情边长的基准：`size` 为 1 时 20 逻辑像素（基线 `emote.size * 20.0`）。
+const EMOTE_UNIT: f32 = 20.0;
 
 /// 正文里一个可点的地方点下去干什么。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +94,8 @@ struct State {
     thread_paging: Paging,
     thread_items: Rc<VecModel<ReplyRow>>,
     links: Vec<Link>,
+    /// 正在下载的表情 / 配图地址，同一张只取一次。
+    images_loading: HashSet<String>,
 }
 
 thread_local! {
@@ -135,6 +145,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         thread_paging: Paging::default(),
         thread_items,
         links: Vec::new(),
+        images_loading: HashSet::new(),
     }));
 }
 
@@ -326,6 +337,7 @@ fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, Strin
             .map(|(i, r)| (start + i, face_url(r)))
             .collect();
         load_faces(s, false, &faces);
+        load_images(s, page.replies.iter());
     });
     // 调试出图：`KK_REPLY_THREAD=n` 首屏回来后打开第 n 楼。
     if first
@@ -490,6 +502,8 @@ fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, S
             .map(|(i, r)| (start + i, face_url(r)))
             .collect();
         load_faces(s, true, &faces);
+        let roots = first.then_some(&page.root);
+        load_images(s, roots.into_iter().chain(page.replies.iter()));
     });
 }
 
@@ -536,8 +550,11 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
     } else {
         r.replies
             .iter()
-            .map(|child| ReplyPreview {
-                text: reply_text::model(preview_spans(s, child)),
+            .map(|child| {
+                let spans = preview_spans(s, child);
+                ReplyPreview {
+                    text: text_model(s, spans),
+                }
             })
             .collect()
     };
@@ -560,7 +577,7 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         up: r.mid != 0 && r.mid == s.up_mid,
         top: r.control.is_up_top,
         meta: meta.into(),
-        message: reply_text::model(message),
+        message: text_model(s, message),
         like: if r.like > 0 {
             display_format::count(r.like).into()
         } else {
@@ -568,14 +585,40 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         },
         vote: vote.into(),
         labels: r.control.card_labels.join("  ").into(),
-        pictures: if r.content.pictures.is_empty() {
-            SharedString::new()
-        } else {
-            format!("[图片×{}]", r.content.pictures.len()).into()
-        },
+        pictures: ModelRc::new(VecModel::from(pictures(s, r))),
         previews: ModelRc::new(VecModel::from(previews)),
         more: more.into(),
     }
+}
+
+/// 正文片段 → 界面模型；缓存里已有的表情图直接填上，其余等 [`paint_url`]。
+fn text_model(s: &State, spans: Vec<Span>) -> ModelRc<crate::ReplyTextSpan> {
+    reply_text::model_with_images(spans, |url| s.covers.cached(url).map(Image::from_rgba8))
+}
+
+fn pictures(s: &State, r: &ReplyEntity) -> Vec<ReplyPicture> {
+    r.content
+        .pictures
+        .iter()
+        .map(|p| {
+            let url: SharedString = image_url::thumbnail(&p.img_src, FACE_QUALITY).into();
+            ReplyPicture {
+                image: s
+                    .covers
+                    .cached(&url)
+                    .map(Image::from_rgba8)
+                    .unwrap_or_default(),
+                url,
+                w: positive(p.img_width),
+                h: positive(p.img_height),
+            }
+        })
+        .collect()
+}
+
+/// 图床给的宽高缺失或为 0 时按 1（同 Flutter `ImageModel`）。
+fn positive(v: f64) -> f32 {
+    if v > 0.0 { v as f32 } else { 1.0 }
 }
 
 fn segments(s: &State, r: &ReplyEntity) -> Vec<ReplySegment> {
@@ -637,6 +680,16 @@ fn preview_spans(s: &mut State, r: &ReplyEntity) -> Vec<Span> {
 
 fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut Vec<Span>) {
     for seg in segments {
+        if seg.kind == ReplySegmentKind::Emote
+            && let Some(emote) = &seg.emote
+            && !emote.display_url.is_empty()
+        {
+            out.push(Span::emote(
+                image_url::thumbnail(&emote.display_url, FACE_QUALITY),
+                EMOTE_UNIT * emote.size.max(1) as f32,
+            ));
+            continue;
+        }
         let target = match seg.kind {
             ReplySegmentKind::Text | ReplySegmentKind::Emote | ReplySegmentKind::Vote => None,
             ReplySegmentKind::Mention => Some(Link::Unsupported("个人空间")),
@@ -671,7 +724,7 @@ fn link_span(s: &mut State, target: Link, text: &str) -> Span {
     Span {
         text: text.into(),
         link: format!("kk:{index}"),
-        bold: false,
+        ..Span::default()
     }
 }
 
@@ -700,6 +753,76 @@ fn link(url: &str) {
                 .invoke_open(word.into());
         }
         Link::Unsupported(what) => eprintln!("[reply] {what}还没迁到 Slint，先不跳"),
+    }
+}
+
+// ─────────────────────────── 表情与配图 ───────────────────────────
+
+/// 取这几条评论（连同它们带出来的楼中楼预览）里的表情与配图。
+fn load_images<'a>(s: &mut State, replies: impl Iterator<Item = &'a ReplyEntity>) {
+    let mut urls = Vec::new();
+    for r in replies {
+        for r in std::iter::once(r).chain(r.replies.iter()) {
+            let c = &r.content;
+            urls.extend(
+                c.emotes
+                    .values()
+                    .filter(|e| !e.display_url.is_empty())
+                    .map(|e| image_url::thumbnail(&e.display_url, FACE_QUALITY)),
+            );
+            urls.extend(
+                c.pictures
+                    .iter()
+                    .map(|p| image_url::thumbnail(&p.img_src, FACE_QUALITY)),
+            );
+        }
+    }
+    for url in urls {
+        if s.covers.cached(&url).is_some() || !s.images_loading.insert(url.clone()) {
+            continue;
+        }
+        let covers = s.covers.clone();
+        s.rt.spawn(async move {
+            let px = covers.load(&url).await;
+            let _ = slint::invoke_from_event_loop(move || {
+                with_state(|s| {
+                    s.images_loading.remove(&url);
+                    if let Some(px) = px {
+                        paint_url(s, &url, &px);
+                    }
+                });
+            });
+        });
+    }
+}
+
+/// 一张表情 / 配图回来了：填进所有用到它的地方。
+fn paint_url(s: &State, url: &str, px: &Pixels) {
+    let image = Image::from_rgba8(px.clone());
+    for model in [&s.items, &s.thread_items] {
+        for i in 0..model.row_count() {
+            if let Some(r) = model.row_data(i) {
+                paint_row(&r, url, &image);
+            }
+        }
+    }
+    if let Some(app) = s.window.upgrade() {
+        paint_row(&app.global::<ReplyFeed>().get_thread_root(), url, &image);
+    }
+}
+
+fn paint_row(row: &ReplyRow, url: &str, image: &Image) {
+    reply_text::paint(&row.message, url, image);
+    for p in row.previews.iter() {
+        reply_text::paint(&p.text, url, image);
+    }
+    for i in 0..row.pictures.row_count() {
+        if let Some(mut p) = row.pictures.row_data(i)
+            && p.url.as_str() == url
+        {
+            p.image = image.clone();
+            row.pictures.set_row_data(i, p);
+        }
     }
 }
 

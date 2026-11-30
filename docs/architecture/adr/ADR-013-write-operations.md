@@ -367,7 +367,10 @@ if (res.data['code'] == 0) {
   `danmakuFilterAdd` / `danmakuFilterDel`）的尾巴——这三个 issue 关不掉
   就是在等它。
 - `lib/services/rust/sponsor_block_compat.dart` 随 SponsorBlock 的写接口
-  迁移删除（ADR-011 决策六已记）。
+  迁移删除（ADR-011 决策六已记）。**更正（#388，2026-11-30）**：写接口迁完后
+  它仍删不掉——PGC 的 `clip_info_list` 与下载缓存还在产出 `SegmentItemModel`，
+  它跟着那两处走。三条写接口的定级：投票 / 改分类 `Idempotent`（服务端按
+  UUID + userID 记一票，重投是置为），跳过上报与提交片段 `Unsafe`。
 - S14（登录）仍然单独对待：`login.dart` 那 11 条 + `init.dart` 的
   `buvidActive` 牵着凭据的产生而不只是使用，约定最后做、单独跑
   `/security-review`。

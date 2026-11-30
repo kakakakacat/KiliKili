@@ -1,15 +1,12 @@
 import 'dart:async' show StreamSubscription, Timer;
-import 'dart:math' as math;
 
 import 'package:kilikili/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:kilikili/common/widgets/progress_bar/segment_progress_bar.dart';
-import 'package:kilikili/http/sponsor_block.dart';
 import 'package:kilikili/models/common/sponsor_block/segment_model.dart';
 import 'package:kilikili/models/common/sponsor_block/segment_type.dart';
 import 'package:kilikili/models/common/sponsor_block/skip_type.dart';
-import 'package:kilikili/models_new/sponsor_block/segment_item.dart';
+import 'package:kilikili/rust/api/sponsor_block.dart' as rust_sb;
 import 'package:kilikili/services/rust/rust_sponsor_block.dart';
-import 'package:kilikili/services/rust/sponsor_block_compat.dart';
 import 'package:kilikili/utils/duration_utils.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 import 'package:easy_debounce/easy_throttle.dart';
@@ -37,7 +34,11 @@ mixin BlockConfigMixin {
 }
 
 mixin BlockMixin on GetxController {
-  int? _lastBlockPos;
+  // 跳过判定在 Rust（`bili_domain::sponsor_block::skip`，#387），这里只存
+  // 它的输入与跟踪状态，每次原样传过去、拿回来。三张表下标一一对应。
+  List<rust_sb.PlannedSkipSegment> _planned = const [];
+  List<bool> _handled = const [];
+  int _lastSec = -1;
   BlockConfigMixin get blockConfig;
   StreamSubscription<Duration>? _blockListener;
   StreamSubscription<Duration>? get blockListener => _blockListener;
@@ -68,12 +69,11 @@ mixin BlockMixin on GetxController {
   }) async {
     resetBlock();
 
-    // 取片段走 Rust（typed 直连，见 RustSponsorBlock）。这里把结果映射回
-    // SegmentItemModel：该类型还有三个未迁移的生产者，见 sponsor_block_compat。
+    // 取片段走 Rust（typed 直连，见 RustSponsorBlock）。
     final result = await RustSponsorBlock.getSkipSegments(bvid: bvid, cid: cid);
     final segments = result.data;
     if (segments != null) {
-      handleSBData(segments.map((e) => e.toItemModel()).toList());
+      handleSBData(segments);
     } else if (result.errorCode != 404) {
       // 404 是「这个视频没有片段」，不是故障，静默处理。
       if (kDebugMode) {
@@ -93,96 +93,71 @@ mixin BlockMixin on GetxController {
   }
 
   void _onPosChanged(Duration position) {
-    final currentPos = position.inSeconds;
-    if (currentPos != _lastBlockPos) {
-      _lastBlockPos = currentPos;
-      final msPos = position.inMilliseconds;
-      for (SegmentModel item in _segmentList) {
-        // if (kDebugMode) {
-        //   debugPrint(
-        //       '${position.inSeconds},,${item.segment.first},,${item.segment.second},,${item.skipType.name},,${item.hasSkipped}');
-        // }
-        if (msPos >= item.segment.$1 && msPos < item.segment.$2) {
-          switch (item.skipType) {
-            case SkipType.alwaysSkip:
-              onSkip(item);
-              break;
-            case SkipType.skipOnce:
-              if (!item.hasSkipped) {
-                item.hasSkipped = true;
-                onSkip(item);
-              }
-              break;
-            case SkipType.skipManually:
-              if (!item.hasSkipped) {
-                item.hasSkipped = true;
-                onAddItem(item);
-              }
-              break;
-            default:
-              break;
-          }
-          break;
-        } else {
-          switch (item.skipType) {
-            case .skipManually:
-              item.hasSkipped = false;
-            default:
-          }
-        }
-      }
+    // 同一秒内不过 FFI。Rust 那边也按整秒判（权威在那边），这里只是省掉
+    // 每次位置回调都把片段表序列化一遍。
+    if (position.inSeconds == _lastSec) return;
+    final step = rust_sb.sponsorSkipOnPosition(
+      segments: _planned,
+      handled: _handled,
+      lastSec: _lastSec,
+      positionMs: position.inMilliseconds,
+    );
+    _handled = step.handled;
+    _lastSec = step.lastSec;
+    switch (step.action) {
+      case 1:
+        onSkip(_segmentList[step.index]);
+      case 2:
+        onAddItem(_segmentList[step.index]);
     }
   }
 
-  void handleSBData(List<SegmentItemModel> list) {
-    if (isClosed) return;
+  /// 设置 → Rust 的跳过规则。
+  rust_sb.SponsorSkipRules _skipRules() => rust_sb.SponsorSkipRules(
+    categories: [
+      for (final item in blockConfig.blockSettings)
+        if (item.second != SkipType.disable)
+          (item.first.name, item.second.index),
+    ],
+    // blockLimit 是毫秒但可能带小数；整数时长 `< x` 与 `< ceil(x)` 等价。
+    minLengthMs: blockConfig.blockLimit.ceil(),
+    // 番剧影视不走分类设置，统一用片头片尾的跳过方式（基线 `isBlock`）。
+    uniformMode: isBlock ? null : blockConfig.pgcSkipType.index,
+  );
 
-    if (list.isNotEmpty) {
-      try {
-        final duration = list.first.videoDuration ?? timeLength!;
-        // segmentList
-        _segmentList.addAll(
-          list
-              .where(
-                (item) =>
-                    blockConfig.enableList.contains(item.category) &&
-                    item.segment[1] >= item.segment[0],
-              )
-              .map(
-                (item) {
-                  final segmentModel = SegmentModel.fromItemModel(
-                    item,
-                    isBlock ? blockConfig : null,
-                  );
-                  if (segmentModel.segment == const (0, 0)) {
-                    videoLabel?.value +=
-                        '${videoLabel!.value.isNotEmpty ? '/' : ''}${segmentModel.segmentType.title}';
-                  }
+  /// 把一批片段**并入**当前列表（基线如此：提交片段后，服务端回传的片段
+  /// 追加在已有片段之后；换视频时调用方先 [resetBlock]）。
+  void handleSBData(List<rust_sb.SkipSegment> list) {
+    if (isClosed || list.isEmpty) return;
 
-                  return segmentModel;
-                },
-              ),
-        );
+    final plan = rust_sb.sponsorSkipPlan(
+      segments: list,
+      rules: _skipRules(),
+      fallbackDurationMs: timeLength,
+    );
+    final added = plan.segments.map(SegmentModel.fromPlanned).toList();
+    _planned = [..._planned, ...plan.segments];
+    _handled = [..._handled, ...List.filled(plan.segments.length, false)];
+    _segmentList.addAll(added);
 
-        // _segmentProgressList
-        segmentProgressList.addAll(
-          _segmentList.map((e) {
-            double start = (e.segment.$1 / duration).clamp(0.0, 1.0);
-            double end = (e.segment.$2 / duration).clamp(0.0, 1.0);
-            return Segment(
-              start: start,
-              end: end,
-              color: blockConfig._getColor(e.segmentType),
-            );
-          }),
-        );
-
-        if (_blockListener == null && (autoPlay || preInitPlayer)) {
-          initSkip();
-        }
-      } catch (e) {
-        if (kDebugMode) debugPrint('failed to parse sponsorblock: $e');
+    for (final item in added) {
+      if (item.segment.$1 == item.segment.$2) {
+        videoLabel?.value +=
+            '${videoLabel!.value.isNotEmpty ? '/' : ''}${item.segmentType.title}';
       }
+    }
+
+    segmentProgressList.addAll([
+      for (final (i, mark) in plan.marks.indexed)
+        Segment(
+          start: mark.start,
+          end: mark.end,
+          color: blockConfig._getColor(added[i].segmentType),
+        ),
+    ]);
+
+    if (_blockListener == null && (autoPlay || preInitPlayer)) {
+      initSkip();
     }
   }
 
@@ -233,7 +208,7 @@ mixin BlockMixin on GetxController {
       _showBlockToast('已跳过${item.segmentType.shortTitle}片段');
     }
     if (isBlock && Pref.blockTrack) {
-      SponsorBlock.viewedVideoSponsorTime(item.uuid);
+      RustSponsorBlock.reportViewed(item.uuid);
     }
   }
 
@@ -295,10 +270,12 @@ mixin BlockMixin on GetxController {
     );
   }
 
-  void _doVote(String uuid, int type) => SponsorBlock.voteOnSponsorTime(
-    uuid: uuid,
-    type: type,
-  ).then((i) => SmartDialog.showToast(i.isSuccess ? '投票成功' : '投票失败: $i'));
+  void _doVote(String uuid, int type) =>
+      RustSponsorBlock.vote(uuid, type == 1).then(
+        (i) => SmartDialog.showToast(
+          i.ok ? '投票成功' : '投票失败: ${i.errorDetail}',
+        ),
+      );
 
   void _showCategoryDialog(SegmentModel segment) {
     showDialog(
@@ -312,14 +289,15 @@ mixin BlockMixin on GetxController {
                 dense: true,
                 onTap: () {
                   Get.back();
-                  SponsorBlock.voteOnSponsorTime(
-                    uuid: segment.uuid,
-                    category: item,
-                  ).then((i) {
-                    SmartDialog.showToast(
-                      '类别更改${i.isSuccess ? '成功' : '失败: $i'}',
-                    );
-                  });
+                  RustSponsorBlock.changeCategory(segment.uuid, item.name).then(
+                    (
+                      i,
+                    ) {
+                      SmartDialog.showToast(
+                        '类别更改${i.ok ? '成功' : '失败: ${i.errorDetail}'}',
+                      );
+                    },
+                  );
                 },
                 title: Text.rich(
                   TextSpan(
@@ -450,35 +428,32 @@ mixin BlockMixin on GetxController {
 
   void resetBlock() {
     cancelBlockListener();
-    _lastBlockPos = null;
+    _planned = const [];
+    _handled = const [];
+    _lastSec = -1;
     videoLabel?.value = '';
     _segmentList.clear();
     segmentProgressList.clear();
   }
 
   Duration? getFirstSegment([int pos = 0]) {
-    for (var i in _segmentList..sort()) {
-      final (start, end) = i.segment;
-      if (start == end) {
-        continue;
-      } else if (start - pos < 100) {
-        if (switch (i.skipType) {
-          .alwaysSkip => true,
-          .skipOnce => !i.hasSkipped,
-          _ => false,
-        }) {
-          _skipToast(i);
-          i.hasSkipped = true;
-          pos = math.max(pos, i.segment.$2);
-        }
-      } else {
-        break;
-      }
+    if (_planned.isEmpty) return null;
+    final r = rust_sb.sponsorSkipFirstSegment(
+      segments: _planned,
+      handled: _handled,
+      startMs: pos,
+    );
+    // Rust 按起点重排了片段（基线是原地排序），之后的判定按新顺序走。
+    _planned = r.segments;
+    _handled = r.handled;
+    _segmentList
+      ..clear()
+      ..addAll(_planned.map(SegmentModel.fromPlanned));
+    for (final i in r.skipped) {
+      _skipToast(_segmentList[i]);
     }
-    if (pos != 0) {
-      return Duration(milliseconds: pos);
-    }
-    return null;
+    final start = r.startMs;
+    return start == null ? null : Duration(milliseconds: start);
   }
 
   @override

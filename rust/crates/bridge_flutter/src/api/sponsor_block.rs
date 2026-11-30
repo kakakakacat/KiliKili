@@ -45,6 +45,8 @@ use bili_api::http::RequestContext;
 use bili_api::sponsor_block;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::error::DomainError;
+use bili_domain::sponsor_block::{skip, submit};
+use flutter_rust_bridge::frb;
 
 use crate::api::init;
 use crate::api::transport::TransportSettings;
@@ -287,4 +289,419 @@ impl SkipSegment {
             cid: s.cid,
         }
     }
+}
+
+impl SkipSegment {
+    fn to_domain(&self) -> bili_domain::sponsor_block::SkipSegment {
+        bili_domain::sponsor_block::SkipSegment {
+            uuid: self.uuid.clone(),
+            category: self.category.clone(),
+            action_type: self.action_type.clone(),
+            start_ms: self.start_ms,
+            end_ms: self.end_ms,
+            video_duration_ms: self.video_duration_ms,
+            votes: self.votes,
+            cid: self.cid.clone(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 跳过判定（#387）。判据全在 `bili_domain::sponsor_block::skip`，这里只做形状
+// 转换。四个函数都是 `#[frb(sync)]`：纯计算、量是十来条片段，而
+// `sponsor_on_position` 每秒调一次，返回 Future 会让跳过晚一拍。
+//
+// 跟踪状态（哪些片段已跳过、上次的整秒）存在 Dart，每次原样传进来再存回去，
+// 与 `danmaku_progress_step` 的游标同一个做法：桥接层不留全局表，片段列表随
+// 页面走，页面销毁时没有东西要清。
+//
+// 跳过方式用 `u8` 而不是导出枚举：取值就是 Flutter `SkipType` 的序号（Hive
+// 里存的也是它），本桥接层至今不导出枚举（AGENTS.md §2「纯数据结构」）。
+// ---------------------------------------------------------------------------
+
+/// 跳过设置。字段语义见 `bili_domain::sponsor_block::skip::SkipRules`。
+#[derive(Debug, Clone)]
+pub struct SponsorSkipRules {
+    /// 启用的分类与跳过方式（`SkipType` 序号）。「禁用」的分类不要放进来。
+    pub categories: Vec<(String, u8)>,
+    pub min_length_ms: i64,
+    /// 番剧影视片头片尾的统一跳过方式（`Pref.pgcSkipType` 序号）；UGC 传 `None`。
+    pub uniform_mode: Option<u8>,
+}
+
+/// 生效的一条片段。
+#[derive(Debug, Clone)]
+pub struct PlannedSkipSegment {
+    pub uuid: String,
+    pub category: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    /// `SkipType` 序号（0..=3，不会是「禁用」）。
+    pub mode: u8,
+}
+
+/// 进度条上的一段，比例 `0.0..=1.0`。
+#[derive(Debug, Clone, Copy)]
+pub struct SponsorProgressMark {
+    pub start: f64,
+    pub end: f64,
+}
+
+/// [`sponsor_skip_plan`] 的结果。`marks` 与 `segments` 下标一一对应，时长
+/// 拿不到时为空。
+#[derive(Debug, Clone)]
+pub struct SponsorSkipPlan {
+    pub segments: Vec<PlannedSkipSegment>,
+    pub marks: Vec<SponsorProgressMark>,
+}
+
+/// [`sponsor_skip_on_position`] 的结果。
+#[derive(Debug, Clone)]
+pub struct SponsorPositionStep {
+    /// 0：不做事；1：seek 到 `segments[index]` 的终点并提示已跳过；2：弹出
+    /// `segments[index]` 的手动跳过按钮。
+    pub action: u8,
+    pub index: u32,
+    /// 跟踪状态，调用方原样存回。
+    pub handled: Vec<bool>,
+    /// `-1` 表示还没处理过任何位置。
+    pub last_sec: i64,
+}
+
+/// [`sponsor_skip_first_segment`] 的结果。
+#[derive(Debug, Clone)]
+pub struct SponsorFirstSegment {
+    /// 按起点排好序的片段，调用方用它替换手上的列表（基线是原地排序，之后
+    /// 的判定按新顺序走）。
+    pub segments: Vec<PlannedSkipSegment>,
+    pub handled: Vec<bool>,
+    /// 新的起播点；`None` 表示不用动。
+    pub start_ms: Option<i64>,
+    /// 被跳过的片段在**排序后**列表里的下标，用于提示与上报。
+    pub skipped: Vec<u32>,
+}
+
+fn plan_from_domain(p: skip::PlannedSegment) -> PlannedSkipSegment {
+    PlannedSkipSegment {
+        uuid: p.uuid,
+        category: p.category,
+        start_ms: p.start_ms,
+        end_ms: p.end_ms,
+        mode: p.mode.code(),
+    }
+}
+
+/// 宿主传回来的 mode 只可能是 [`plan_from_domain`] 给出去的值；万一被改坏，
+/// 当「仅显示」处理——最不打扰用户的一种。
+fn plan_to_domain(p: &PlannedSkipSegment) -> skip::PlannedSegment {
+    skip::PlannedSegment {
+        uuid: p.uuid.clone(),
+        category: p.category.clone(),
+        start_ms: p.start_ms,
+        end_ms: p.end_ms,
+        mode: skip::SkipMode::from_code(p.mode).unwrap_or(skip::SkipMode::ShowOnly),
+    }
+}
+
+fn tracker(handled: Vec<bool>, last_sec: i64) -> skip::SkipTracker {
+    skip::SkipTracker {
+        handled,
+        last_sec: (last_sec >= 0).then_some(last_sec),
+    }
+}
+
+/// 按设置筛出生效片段，并算出进度条比例。
+///
+/// `fallback_duration_ms` 是取流给的时长（基线 `timeLength`），第一条片段
+/// 自带时长时不用它。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_skip_plan(
+    segments: Vec<SkipSegment>,
+    rules: SponsorSkipRules,
+    fallback_duration_ms: Option<i64>,
+) -> SponsorSkipPlan {
+    let raw: Vec<_> = segments.iter().map(SkipSegment::to_domain).collect();
+    let rules = skip::SkipRules {
+        categories: rules
+            .categories
+            .into_iter()
+            .filter_map(|(c, m)| Some((c, skip::SkipMode::from_code(m)?)))
+            .collect(),
+        min_length_ms: rules.min_length_ms,
+        uniform_mode: rules.uniform_mode.and_then(skip::SkipMode::from_code),
+    };
+    let planned = skip::plan_segments(&raw, &rules);
+    let marks = skip::progress_marks(
+        &planned,
+        skip::video_duration_ms(&raw, fallback_duration_ms),
+    )
+    .into_iter()
+    .map(|m| SponsorProgressMark {
+        start: m.start,
+        end: m.end,
+    })
+    .collect();
+    SponsorSkipPlan {
+        segments: planned.into_iter().map(plan_from_domain).collect(),
+        marks,
+    }
+}
+
+/// 播放位置变化时判定要不要跳 / 提示。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_skip_on_position(
+    segments: Vec<PlannedSkipSegment>,
+    handled: Vec<bool>,
+    last_sec: i64,
+    position_ms: i64,
+) -> SponsorPositionStep {
+    let segs: Vec<_> = segments.iter().map(plan_to_domain).collect();
+    let mut t = tracker(handled, last_sec);
+    let (action, index) = match t.on_position(&segs, position_ms) {
+        skip::PositionAction::None => (0, 0),
+        skip::PositionAction::Skip(i) => (1, i),
+        skip::PositionAction::Prompt(i) => (2, i),
+    };
+    SponsorPositionStep {
+        action,
+        index: u32::try_from(index).unwrap_or(u32::MAX),
+        handled: t.handled,
+        last_sec: t.last_sec.unwrap_or(-1),
+    }
+}
+
+/// 起播时连着开头的可跳片段一起跳过，给出新的起播点。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_skip_first_segment(
+    segments: Vec<PlannedSkipSegment>,
+    handled: Vec<bool>,
+    start_ms: i64,
+) -> SponsorFirstSegment {
+    let mut segs: Vec<_> = segments.iter().map(plan_to_domain).collect();
+    let mut t = tracker(handled, -1);
+    let (start_ms, skipped) = t.first_segment(&mut segs, start_ms);
+    SponsorFirstSegment {
+        segments: segs.into_iter().map(plan_from_domain).collect(),
+        handled: t.handled,
+        start_ms,
+        skipped: skipped
+            .into_iter()
+            .map(|i| u32::try_from(i).unwrap_or(u32::MAX))
+            .collect(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 写接口与提交面板的编辑规则（#388）。
+//
+// 写接口都不需要 bilibili 登录，身份是本地生成的 SponsorBlock userID，由
+// Dart 从设置里读出来按请求传入（与服务器地址同理，Rust 不存）。幂等定级与
+// 请求面见 `bili_api::sponsor_block` 的写接口段落。
+//
+// 编辑规则是 `#[frb(sync)]`：纯计算，点一下下拉框算一次。
+// ---------------------------------------------------------------------------
+
+/// 一条待提交的片段。字段语义见 `bili_domain::sponsor_block::submit::NewSegment`。
+#[derive(Debug, Clone)]
+pub struct SponsorNewSegment {
+    /// 起止（秒）。
+    pub start_sec: f64,
+    pub end_sec: f64,
+    pub category: String,
+    pub action_type: String,
+}
+
+impl SponsorNewSegment {
+    fn to_domain(&self) -> submit::NewSegment {
+        submit::NewSegment {
+            start_sec: self.start_sec,
+            end_sec: self.end_sec,
+            category: self.category.clone(),
+            action_type: self.action_type.clone(),
+        }
+    }
+
+    fn from_domain(s: submit::NewSegment) -> Self {
+        Self {
+            start_sec: s.start_sec,
+            end_sec: s.end_sec,
+            category: s.category,
+            action_type: s.action_type,
+        }
+    }
+}
+
+/// 一次提交的参数。字段语义见 `bili_api::sponsor_block::Submission`。
+#[derive(Debug, Clone)]
+pub struct SponsorSubmission {
+    pub bvid: String,
+    pub cid: i64,
+    pub user_id: String,
+    pub user_agent: String,
+    pub video_duration_sec: f64,
+    pub segments: Vec<SponsorNewSegment>,
+}
+
+fn status_result(r: Result<(), DomainError>) -> SponsorStatusResult {
+    match r {
+        Ok(()) => SponsorStatusResult {
+            ok: true,
+            error_kind: None,
+            error_detail: None,
+            error_code: None,
+        },
+        Err(e) => SponsorStatusResult {
+            ok: false,
+            error_kind: Some(e.kind().to_string()),
+            error_detail: Some(e.detail().to_owned()),
+            error_code: e.code(),
+        },
+    }
+}
+
+async fn vote(
+    context: SponsorBlockContext,
+    uuid: String,
+    user_id: String,
+    vote: sponsor_block::Vote,
+) -> SponsorStatusResult {
+    let (base_url, ctx, transport) = context.split();
+    let result = init::runtime()
+        .spawn(async move {
+            sponsor_block::vote_on_segment(&transport, &ctx, &base_url, &uuid, &user_id, &vote)
+                .await
+        })
+        .await;
+    status_result(flatten(result))
+}
+
+/// 给片段投赞成（`up`）或反对票。
+pub async fn sponsor_vote(
+    context: SponsorBlockContext,
+    uuid: String,
+    user_id: String,
+    up: bool,
+) -> SponsorStatusResult {
+    let v = if up {
+        sponsor_block::Vote::Up
+    } else {
+        sponsor_block::Vote::Down
+    };
+    vote(context, uuid, user_id, v).await
+}
+
+/// 投票把片段改成 `category` 分类。
+pub async fn sponsor_change_category(
+    context: SponsorBlockContext,
+    uuid: String,
+    user_id: String,
+    category: String,
+) -> SponsorStatusResult {
+    vote(
+        context,
+        uuid,
+        user_id,
+        sponsor_block::Vote::Category(category),
+    )
+    .await
+}
+
+/// 上报一次跳过（服务端的跳过计数）。由宿主按「跳过计数上报」开关决定调不调。
+pub async fn sponsor_report_viewed(
+    context: SponsorBlockContext,
+    uuid: String,
+) -> SponsorStatusResult {
+    let (base_url, ctx, transport) = context.split();
+    let result = init::runtime()
+        .spawn(
+            async move { sponsor_block::report_viewed(&transport, &ctx, &base_url, &uuid).await },
+        )
+        .await;
+    status_result(flatten(result))
+}
+
+/// 提交片段。成功时 `data` 是服务端回传的新片段，调用方并进当前列表。
+pub async fn sponsor_post_segments(
+    context: SponsorBlockContext,
+    submission: SponsorSubmission,
+) -> SkipSegmentsResult {
+    let (base_url, ctx, transport) = context.split();
+    let submission = sponsor_block::Submission {
+        bvid: submission.bvid,
+        cid: submission.cid,
+        user_id: submission.user_id,
+        user_agent: submission.user_agent,
+        video_duration_sec: submission.video_duration_sec,
+        segments: submission
+            .segments
+            .iter()
+            .map(SponsorNewSegment::to_domain)
+            .collect(),
+    };
+    let result = init::runtime()
+        .spawn(async move {
+            sponsor_block::post_segments(&transport, &ctx, &base_url, &submission).await
+        })
+        .await;
+    match flatten(result) {
+        Ok(segments) => SkipSegmentsResult {
+            data: Some(segments.into_iter().map(SkipSegment::from_domain).collect()),
+            error_kind: None,
+            error_detail: None,
+            error_code: None,
+        },
+        Err(e) => SkipSegmentsResult {
+            data: None,
+            error_kind: Some(e.kind().to_string()),
+            error_detail: Some(e.detail().to_owned()),
+            error_code: e.code(),
+        },
+    }
+}
+
+/// 分类允许的动作（`skip` / `mute` / `full` / `poi`）。未知分类为空。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_allowed_actions(category: String) -> Vec<String> {
+    submit::allowed_actions(&category)
+        .iter()
+        .map(|a| (*a).to_owned())
+        .collect()
+}
+
+/// 改起点（`is_start`）或终点。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_segment_set_bound(
+    segment: SponsorNewSegment,
+    is_start: bool,
+    value: f64,
+) -> SponsorNewSegment {
+    let mut s = segment.to_domain();
+    s.set_bound(is_start, value);
+    SponsorNewSegment::from_domain(s)
+}
+
+/// 改分类，连带修正动作与起止。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_segment_set_category(
+    segment: SponsorNewSegment,
+    category: String,
+) -> SponsorNewSegment {
+    let mut s = segment.to_domain();
+    s.set_category(&category);
+    SponsorNewSegment::from_domain(s)
+}
+
+/// 改动作，连带修正起止。不在分类允许表里的动作原样返回。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_segment_set_action(segment: SponsorNewSegment, action: String) -> SponsorNewSegment {
+    let mut s = segment.to_domain();
+    s.set_action(&action);
+    SponsorNewSegment::from_domain(s)
 }

@@ -1,0 +1,15 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "quality": 80,
+    "durl": [
+      {
+        "order": 1,
+        "url": "",
+        "backup_url": null
+      }
+    ]
+  }
+}

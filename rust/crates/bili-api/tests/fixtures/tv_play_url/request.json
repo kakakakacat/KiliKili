@@ -1,0 +1,19 @@
+{
+  "_note": "签名期望由独立 Python（urllib.parse.quote 保留 -_.!~*'()、hashlib.md5）算出；appkey/appsec 为公开值，ts 固定 1700000000，token 为假值。",
+  "ugc_anonymous": {
+    "cid": 1000,
+    "aid": 2000,
+    "ep_id": null,
+    "qn": null,
+    "access_key": null,
+    "query": "actionKey=appkey&appkey=dfca71928277209b&cid=1000&fourk=1&is_proj=1&mobi_app=android&object_id=2000&platform=android&playurl_type=1&protocol=0&qn=80&ts=1700000000&sign=b9de99656a8d65271a4ed47e9fd6b565"
+  },
+  "pgc_logged_in": {
+    "cid": 1000,
+    "aid": 2000,
+    "ep_id": 3000,
+    "qn": 64,
+    "access_key": "test-access-key",
+    "query": "access_key=test-access-key&actionKey=appkey&appkey=dfca71928277209b&cid=1000&fourk=1&is_proj=1&mobi_app=android&mobile_access_key=test-access-key&object_id=3000&platform=android&playurl_type=2&protocol=0&qn=64&ts=1700000000&sign=4655aa37dfd1d623f0e3a93292ff61b5"
+  }
+}

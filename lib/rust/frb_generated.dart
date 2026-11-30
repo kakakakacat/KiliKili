@@ -18475,6 +18475,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LaterBadge dco_decode_box_autoadd_later_badge(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_later_badge(raw);
+  }
+
+  @protected
   LaterPage dco_decode_box_autoadd_later_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_later_page(raw);
@@ -21919,11 +21925,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LaterBadge dco_decode_later_badge(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return LaterBadge(
+      kind: dco_decode_later_badge_kind(arr[0]),
+      text: dco_decode_opt_String(arr[1]),
+      belowTopRow: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  LaterBadgeKind dco_decode_later_badge_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return LaterBadgeKind.values[raw as int];
+  }
+
+  @protected
   LaterItem dco_decode_later_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 24)
-      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
+    if (arr.length != 27)
+      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
     return LaterItem(
       aid: dco_decode_opt_box_autoadd_i_64(arr[0]),
       bvid: dco_decode_opt_String(arr[1]),
@@ -21949,6 +21974,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       isCharging: dco_decode_bool(arr[21]),
       width: dco_decode_opt_box_autoadd_i_64(arr[22]),
       height: dco_decode_opt_box_autoadd_i_64(arr[23]),
+      pgcCard: dco_decode_bool(arr[24]),
+      badgeView: dco_decode_opt_box_autoadd_later_badge(arr[25]),
+      progressView: dco_decode_later_progress_view(arr[26]),
     );
   }
 
@@ -21975,6 +22003,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       errorKind: dco_decode_opt_String(arr[1]),
       errorDetail: dco_decode_opt_String(arr[2]),
       errorCode: dco_decode_opt_box_autoadd_i_64(arr[3]),
+    );
+  }
+
+  @protected
+  LaterProgressView dco_decode_later_progress_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return LaterProgressView(
+      hasProgress: dco_decode_bool(arr[0]),
+      finished: dco_decode_bool(arr[1]),
+      ratio: dco_decode_f_64(arr[2]),
+      showDuration: dco_decode_bool(arr[3]),
     );
   }
 
@@ -25385,6 +25427,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LanguageOptions? dco_decode_opt_box_autoadd_language_options(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_language_options(raw);
+  }
+
+  @protected
+  LaterBadge? dco_decode_opt_box_autoadd_later_badge(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_later_badge(raw);
   }
 
   @protected
@@ -30879,8 +30927,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SubItem dco_decode_sub_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 20)
-      throw Exception('unexpected arr length: expect 20 but see ${arr.length}');
+    if (arr.length != 22)
+      throw Exception('unexpected arr length: expect 22 but see ${arr.length}');
     return SubItem(
       id: dco_decode_opt_box_autoadd_i_64(arr[0]),
       fid: dco_decode_opt_box_autoadd_i_64(arr[1]),
@@ -30902,7 +30950,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       kind: dco_decode_opt_box_autoadd_i_64(arr[17]),
       playCount: dco_decode_opt_box_autoadd_i_64(arr[18]),
       collectCount: dco_decode_opt_box_autoadd_i_64(arr[19]),
+      kindView: dco_decode_sub_kind(arr[20]),
+      isInvalid: dco_decode_bool(arr[21]),
     );
+  }
+
+  @protected
+  SubKind dco_decode_sub_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SubKind.values[raw as int];
   }
 
   @protected
@@ -32915,6 +32971,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_language_options(deserializer));
+  }
+
+  @protected
+  LaterBadge sse_decode_box_autoadd_later_badge(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_later_badge(deserializer));
   }
 
   @protected
@@ -36887,6 +36949,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LaterBadge sse_decode_later_badge(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_later_badge_kind(deserializer);
+    var var_text = sse_decode_opt_String(deserializer);
+    var var_belowTopRow = sse_decode_bool(deserializer);
+    return LaterBadge(
+      kind: var_kind,
+      text: var_text,
+      belowTopRow: var_belowTopRow,
+    );
+  }
+
+  @protected
+  LaterBadgeKind sse_decode_later_badge_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return LaterBadgeKind.values[inner];
+  }
+
+  @protected
   LaterItem sse_decode_later_item(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_aid = sse_decode_opt_box_autoadd_i_64(deserializer);
@@ -36913,6 +36995,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_isCharging = sse_decode_bool(deserializer);
     var var_width = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_height = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_pgcCard = sse_decode_bool(deserializer);
+    var var_badgeView = sse_decode_opt_box_autoadd_later_badge(deserializer);
+    var var_progressView = sse_decode_later_progress_view(deserializer);
     return LaterItem(
       aid: var_aid,
       bvid: var_bvid,
@@ -36938,6 +37023,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       isCharging: var_isCharging,
       width: var_width,
       height: var_height,
+      pgcCard: var_pgcCard,
+      badgeView: var_badgeView,
+      progressView: var_progressView,
     );
   }
 
@@ -36961,6 +37049,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       errorKind: var_errorKind,
       errorDetail: var_errorDetail,
       errorCode: var_errorCode,
+    );
+  }
+
+  @protected
+  LaterProgressView sse_decode_later_progress_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_hasProgress = sse_decode_bool(deserializer);
+    var var_finished = sse_decode_bool(deserializer);
+    var var_ratio = sse_decode_f_64(deserializer);
+    var var_showDuration = sse_decode_bool(deserializer);
+    return LaterProgressView(
+      hasProgress: var_hasProgress,
+      finished: var_finished,
+      ratio: var_ratio,
+      showDuration: var_showDuration,
     );
   }
 
@@ -42161,6 +42266,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_language_options(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  LaterBadge? sse_decode_opt_box_autoadd_later_badge(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_later_badge(deserializer));
     } else {
       return null;
     }
@@ -49641,6 +49759,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_kind = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_playCount = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_collectCount = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_kindView = sse_decode_sub_kind(deserializer);
+    var var_isInvalid = sse_decode_bool(deserializer);
     return SubItem(
       id: var_id,
       fid: var_fid,
@@ -49662,7 +49782,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       kind: var_kind,
       playCount: var_playCount,
       collectCount: var_collectCount,
+      kindView: var_kindView,
+      isInvalid: var_isInvalid,
     );
+  }
+
+  @protected
+  SubKind sse_decode_sub_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SubKind.values[inner];
   }
 
   @protected
@@ -51705,6 +51834,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_language_options(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_later_badge(
+    LaterBadge self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_later_badge(self, serializer);
   }
 
   @protected
@@ -55224,6 +55362,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_later_badge(LaterBadge self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_later_badge_kind(self.kind, serializer);
+    sse_encode_opt_String(self.text, serializer);
+    sse_encode_bool(self.belowTopRow, serializer);
+  }
+
+  @protected
+  void sse_encode_later_badge_kind(
+    LaterBadgeKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_later_item(LaterItem self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_box_autoadd_i_64(self.aid, serializer);
@@ -55250,6 +55405,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.isCharging, serializer);
     sse_encode_opt_box_autoadd_i_64(self.width, serializer);
     sse_encode_opt_box_autoadd_i_64(self.height, serializer);
+    sse_encode_bool(self.pgcCard, serializer);
+    sse_encode_opt_box_autoadd_later_badge(self.badgeView, serializer);
+    sse_encode_later_progress_view(self.progressView, serializer);
   }
 
   @protected
@@ -55269,6 +55427,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.errorKind, serializer);
     sse_encode_opt_String(self.errorDetail, serializer);
     sse_encode_opt_box_autoadd_i_64(self.errorCode, serializer);
+  }
+
+  @protected
+  void sse_encode_later_progress_view(
+    LaterProgressView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.hasProgress, serializer);
+    sse_encode_bool(self.finished, serializer);
+    sse_encode_f_64(self.ratio, serializer);
+    sse_encode_bool(self.showDuration, serializer);
   }
 
   @protected
@@ -59681,6 +59851,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_language_options(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_later_badge(
+    LaterBadge? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_later_badge(self, serializer);
     }
   }
 
@@ -65856,6 +66039,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.kind, serializer);
     sse_encode_opt_box_autoadd_i_64(self.playCount, serializer);
     sse_encode_opt_box_autoadd_i_64(self.collectCount, serializer);
+    sse_encode_sub_kind(self.kindView, serializer);
+    sse_encode_bool(self.isInvalid, serializer);
+  }
+
+  @protected
+  void sse_encode_sub_kind(SubKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

@@ -28,6 +28,8 @@ import { ToastLayer } from "toast.slint";
 import { LoginPage, Login } from "login_page.slint";
 export { Login, LoginPhase } from "login_page.slint";
 import { LoginDevicesPage, LogTablePage, UserLogs } from "user_logs.slint";
+import { MinePage, Mine } from "mine_page.slint";
+export { Mine, MineCard, MineStrip } from "mine_page.slint";
 export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
 
@@ -117,48 +119,65 @@ component MenuItem inherits Rectangle {
     }
 }
 
-// 顶栏的登录入口（#408）：未登录显示「登录」，登录后显示头像。Flutter 的
-// 头像在首页顶栏、点开是「我的」；Slint 还没有「我的」，**随模块 5「我的」
-// （#351）挪过去**，届时点头像进「我的」。登录后点它弹菜单：登录设备与三种
-// 日志（#412；Flutter 的入口在自己空间页右上角菜单，UP 主空间是模块 6，
-// 做好后挪过去）。
+// 顶栏的「我的」入口（#408 / #421）：未登录显示「登录」，登录后显示头像，
+// 点它进「我的」（同 Flutter 首页顶栏的头像）。无痕模式时右下角带标记。
+// 登录后右键弹登录设备与三种日志的菜单（#412；Flutter 的入口在自己空间页右上角
+// 菜单，UP 主空间是模块 6，做好后挪过去）。
 component Avatar inherits Rectangle {
-    callback login();
+    callback mine();
     // 头像菜单选了第 n 项：0 登录设备，1 登录记录，2 硬币记录，3 经验记录。
     callback menu(int);
     width: Login.logged-in ? 34px : login-label.preferred-width + 24px;
     height: 34px;
-    border-radius: 17px;
-    clip: true;
-    background: Login.logged-in ? Theme.secondary-container
-        : touch.has-hover ? Theme.primary.darker(0.1) : Theme.primary;
-    if Login.logged-in && !Login.has-face: Image {
-        source: @image-url("icons/person.svg");
-        colorize: Theme.on-secondary-container;
-        width: 22px;
-        height: 22px;
+    Rectangle {
+        border-radius: 17px;
+        clip: true;
+        background: Login.logged-in ? Theme.secondary-container
+            : touch.has-hover ? Theme.primary.darker(0.1) : Theme.primary;
+        if Login.logged-in && !Login.has-face: Image {
+            source: @image-url("icons/person.svg");
+            colorize: Theme.on-secondary-container;
+            width: 22px;
+            height: 22px;
+        }
+        if Login.logged-in && Login.has-face: Image {
+            source: Login.face;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+        }
+        login-label := Text {
+            visible: !Login.logged-in;
+            text: "登录";
+            color: Theme.on-primary;
+            font-size: 14px;
+        }
     }
-    if Login.logged-in && Login.has-face: Image {
-        source: Login.face;
-        width: parent.width;
-        height: parent.height;
-        image-fit: cover;
-    }
-    login-label := Text {
-        visible: !Login.logged-in;
-        text: "登录";
-        color: Theme.on-primary;
-        font-size: 14px;
+
+    if Login.logged-in && Mine.incognito: Rectangle {
+        x: parent.width - 14px;
+        y: parent.height - 14px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Theme.secondary-container;
+        Image {
+            source: @image-url("icons/incognito.svg");
+            colorize: Theme.on-secondary-container;
+            width: 14px;
+            height: 14px;
+        }
     }
 
     touch := TouchArea {
-        mouse-cursor: Login.logged-in ? default : pointer;
-        clicked => {
-            if !Login.logged-in {
-                root.login();
-            } else {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if Login.logged-in && e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
                 popup.show();
             }
+        }
+        clicked => {
+            root.mine();
         }
     }
 
@@ -183,30 +202,6 @@ component Avatar inherits Rectangle {
                     }
                 }
             }
-        }
-    }
-}
-
-// 深色 / 浅色切换（#347）。Flutter 版在「我的」页右上角；Slint 还没有「我的」，
-// 先放在首页顶栏。**随模块 5「我的」（#351）挪过去，这里删掉。**
-component ThemeButton inherits Rectangle {
-    width: 34px;
-    height: 34px;
-    border-radius: 17px;
-    background: touch.has-hover ? Theme.on-surface.with-alpha(0.08) : transparent;
-    Image {
-        source: Theme.mode == ThemeMode.light ? @image-url("icons/theme_light.svg")
-            : Theme.mode == ThemeMode.dark ? @image-url("icons/theme_dark.svg")
-            : @image-url("icons/theme_system.svg");
-        colorize: Theme.on-surface-variant;
-        width: 22px;
-        height: 22px;
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            Theme.cycle-mode();
         }
     }
 }
@@ -247,7 +242,8 @@ export component AppWindow inherits Window {
     in-out property <int> current-tab: 1;
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
     // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
-    // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 留给账号管理 #409）。首页
+    // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 留给账号管理 #409），
+    // 10 = 我的（#421）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -299,6 +295,9 @@ export component AppWindow inherits Window {
     changed page => {
         if page == 3 {
             search-page.focus-input();
+        } else if page == 10 {
+            // 打开与从别的页返回都刷新（基线返回本页时 `_autoRefresh`）。
+            Mine.open();
         }
     }
 
@@ -338,6 +337,8 @@ export component AppWindow inherits Window {
             UserLogs.open-devices();
         } else if page == 9 {
             UserLogs.refresh-log();
+        } else if page == 10 {
+            Mine.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -429,14 +430,10 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                ThemeButton {
-                    y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                }
-
                 Avatar {
                     y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                    login => {
-                        open-page(6);
+                    mine => {
+                        open-page(10);
                     }
                     menu(n) => {
                         if n == 0 {
@@ -603,6 +600,14 @@ export component AppWindow inherits Window {
         }
 
         if page == 9: LogTablePage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 「我的」常驻（visible 切换）：从详情页返回时横条的滚动位置还在。
+        MinePage {
+            visible: page == 10;
             back => {
                 root.back();
             }

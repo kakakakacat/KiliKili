@@ -42,6 +42,8 @@
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
 //!   `login` 打开扫码登录页（#408）。`devices` 打开登录设备页，`log=n` 打开
 //!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
+//!   `mine` 打开「我的」页，`incognito` 点一下它的无痕按钮（#421；横条用
+//!   `KK_MINE_TABS=favorite,history,later,sub` 选）。
 //!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
 //!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
@@ -63,6 +65,7 @@ mod detail;
 mod disk_cache;
 mod feeds;
 mod login;
+mod mine;
 mod nav;
 mod pager;
 mod pgc;
@@ -150,12 +153,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     search_result::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     player::install(&app, rt.handle().clone(), session.clone());
     danmaku::install(&app, rt.handle().clone(), session.clone());
-    sponsor::install(&app, rt.handle().clone(), store);
+    sponsor::install(&app, rt.handle().clone(), store.clone());
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     user_logs::install(&app, rt.handle().clone(), session.clone());
+    mine::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store,
+    );
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -275,6 +285,14 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     app.invoke_open_page(login::LOGIN_PAGE);
                 }
+            } else if action == "mine" {
+                // 「我的」页（#421）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(mine::MINE_PAGE);
+                }
+            } else if action == "incognito" {
+                // 点一下「我的」页的无痕按钮（#421）。
+                mine::debug_toggle_incognito();
             } else if action == "devices" {
                 // 登录设备页（#412）。
                 if let Some(app) = weak.upgrade() {

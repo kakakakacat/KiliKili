@@ -19,6 +19,7 @@ export 'package:kilikili/rust/api/user.dart'
         PrivacySetting,
         RejectPage,
         SubItem,
+        SubKind,
         SubList,
         UserInfo,
         UserRealName,

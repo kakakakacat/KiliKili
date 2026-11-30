@@ -21,8 +21,11 @@ export 'package:kilikili/rust/api/history.dart'
         HistoryProgressView,
         HistoryRef,
         HistoryTab,
+        LaterBadge,
+        LaterBadgeKind,
         LaterItem,
         LaterPage,
+        LaterProgressView,
         MediaList,
         MediaListItem,
         MediaListParams;

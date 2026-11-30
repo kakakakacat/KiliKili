@@ -20346,6 +20346,34 @@ impl SseDecode for crate::api::play_url::LanguageOptions {
     }
 }
 
+impl SseDecode for crate::api::history::LaterBadge {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::history::LaterBadgeKind>::sse_decode(deserializer);
+        let mut var_text = <Option<String>>::sse_decode(deserializer);
+        let mut var_belowTopRow = <bool>::sse_decode(deserializer);
+        return crate::api::history::LaterBadge {
+            kind: var_kind,
+            text: var_text,
+            below_top_row: var_belowTopRow,
+        };
+    }
+}
+
+impl SseDecode for crate::api::history::LaterBadgeKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::history::LaterBadgeKind::Charging,
+            1 => crate::api::history::LaterBadgeKind::Cooperation,
+            2 => crate::api::history::LaterBadgeKind::Pgc,
+            3 => crate::api::history::LaterBadgeKind::Pugv,
+            _ => unreachable!("Invalid variant for LaterBadgeKind: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::history::LaterItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -20373,6 +20401,10 @@ impl SseDecode for crate::api::history::LaterItem {
         let mut var_isCharging = <bool>::sse_decode(deserializer);
         let mut var_width = <Option<i64>>::sse_decode(deserializer);
         let mut var_height = <Option<i64>>::sse_decode(deserializer);
+        let mut var_pgcCard = <bool>::sse_decode(deserializer);
+        let mut var_badgeView = <Option<crate::api::history::LaterBadge>>::sse_decode(deserializer);
+        let mut var_progressView =
+            <crate::api::history::LaterProgressView>::sse_decode(deserializer);
         return crate::api::history::LaterItem {
             aid: var_aid,
             bvid: var_bvid,
@@ -20398,6 +20430,9 @@ impl SseDecode for crate::api::history::LaterItem {
             is_charging: var_isCharging,
             width: var_width,
             height: var_height,
+            pgc_card: var_pgcCard,
+            badge_view: var_badgeView,
+            progress_view: var_progressView,
         };
     }
 }
@@ -20426,6 +20461,22 @@ impl SseDecode for crate::api::history::LaterPageResult {
             error_kind: var_errorKind,
             error_detail: var_errorDetail,
             error_code: var_errorCode,
+        };
+    }
+}
+
+impl SseDecode for crate::api::history::LaterProgressView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_hasProgress = <bool>::sse_decode(deserializer);
+        let mut var_finished = <bool>::sse_decode(deserializer);
+        let mut var_ratio = <f64>::sse_decode(deserializer);
+        let mut var_showDuration = <bool>::sse_decode(deserializer);
+        return crate::api::history::LaterProgressView {
+            has_progress: var_hasProgress,
+            finished: var_finished,
+            ratio: var_ratio,
+            show_duration: var_showDuration,
         };
     }
 }
@@ -25660,6 +25711,17 @@ impl SseDecode for Option<crate::api::play_url::LanguageOptions> {
             return Some(<crate::api::play_url::LanguageOptions>::sse_decode(
                 deserializer,
             ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::history::LaterBadge> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::history::LaterBadge>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -33424,6 +33486,8 @@ impl SseDecode for crate::api::user::SubItem {
         let mut var_kind = <Option<i64>>::sse_decode(deserializer);
         let mut var_playCount = <Option<i64>>::sse_decode(deserializer);
         let mut var_collectCount = <Option<i64>>::sse_decode(deserializer);
+        let mut var_kindView = <crate::api::user::SubKind>::sse_decode(deserializer);
+        let mut var_isInvalid = <bool>::sse_decode(deserializer);
         return crate::api::user::SubItem {
             id: var_id,
             fid: var_fid,
@@ -33445,6 +33509,21 @@ impl SseDecode for crate::api::user::SubItem {
             kind: var_kind,
             play_count: var_playCount,
             collect_count: var_collectCount,
+            kind_view: var_kindView,
+            is_invalid: var_isInvalid,
+        };
+    }
+}
+
+impl SseDecode for crate::api::user::SubKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::user::SubKind::Fav,
+            1 => crate::api::user::SubKind::Season,
+            2 => crate::api::user::SubKind::Other,
+            _ => unreachable!("Invalid variant for SubKind: {}", inner),
         };
     }
 }
@@ -39858,6 +39937,51 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::play_url::LanguageOptions>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::history::LaterBadge {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.below_top_row.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::history::LaterBadge
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::history::LaterBadge>
+    for crate::api::history::LaterBadge
+{
+    fn into_into_dart(self) -> crate::api::history::LaterBadge {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::history::LaterBadgeKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Charging => 0.into_dart(),
+            Self::Cooperation => 1.into_dart(),
+            Self::Pgc => 2.into_dart(),
+            Self::Pugv => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::history::LaterBadgeKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::history::LaterBadgeKind>
+    for crate::api::history::LaterBadgeKind
+{
+    fn into_into_dart(self) -> crate::api::history::LaterBadgeKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::history::LaterItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -39885,6 +40009,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::history::LaterItem {
             self.is_charging.into_into_dart().into_dart(),
             self.width.into_into_dart().into_dart(),
             self.height.into_into_dart().into_dart(),
+            self.pgc_card.into_into_dart().into_dart(),
+            self.badge_view.into_into_dart().into_dart(),
+            self.progress_view.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -39941,6 +40068,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::history::LaterPageResult>
     for crate::api::history::LaterPageResult
 {
     fn into_into_dart(self) -> crate::api::history::LaterPageResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::history::LaterProgressView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.has_progress.into_into_dart().into_dart(),
+            self.finished.into_into_dart().into_dart(),
+            self.ratio.into_into_dart().into_dart(),
+            self.show_duration.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::history::LaterProgressView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::history::LaterProgressView>
+    for crate::api::history::LaterProgressView
+{
+    fn into_into_dart(self) -> crate::api::history::LaterProgressView {
         self
     }
 }
@@ -49443,6 +49593,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::user::SubItem {
             self.kind.into_into_dart().into_dart(),
             self.play_count.into_into_dart().into_dart(),
             self.collect_count.into_into_dart().into_dart(),
+            self.kind_view.into_into_dart().into_dart(),
+            self.is_invalid.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -49450,6 +49602,23 @@ impl flutter_rust_bridge::IntoDart for crate::api::user::SubItem {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::user::SubItem {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::user::SubItem> for crate::api::user::SubItem {
     fn into_into_dart(self) -> crate::api::user::SubItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::user::SubKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Fav => 0.into_dart(),
+            Self::Season => 1.into_dart(),
+            Self::Other => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::user::SubKind {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::user::SubKind> for crate::api::user::SubKind {
+    fn into_into_dart(self) -> crate::api::user::SubKind {
         self
     }
 }
@@ -53043,6 +53212,33 @@ impl SseEncode for crate::api::play_url::LanguageOptions {
     }
 }
 
+impl SseEncode for crate::api::history::LaterBadge {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::history::LaterBadgeKind>::sse_encode(self.kind, serializer);
+        <Option<String>>::sse_encode(self.text, serializer);
+        <bool>::sse_encode(self.below_top_row, serializer);
+    }
+}
+
+impl SseEncode for crate::api::history::LaterBadgeKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::history::LaterBadgeKind::Charging => 0,
+                crate::api::history::LaterBadgeKind::Cooperation => 1,
+                crate::api::history::LaterBadgeKind::Pgc => 2,
+                crate::api::history::LaterBadgeKind::Pugv => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::history::LaterItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -53070,6 +53266,9 @@ impl SseEncode for crate::api::history::LaterItem {
         <bool>::sse_encode(self.is_charging, serializer);
         <Option<i64>>::sse_encode(self.width, serializer);
         <Option<i64>>::sse_encode(self.height, serializer);
+        <bool>::sse_encode(self.pgc_card, serializer);
+        <Option<crate::api::history::LaterBadge>>::sse_encode(self.badge_view, serializer);
+        <crate::api::history::LaterProgressView>::sse_encode(self.progress_view, serializer);
     }
 }
 
@@ -53088,6 +53287,16 @@ impl SseEncode for crate::api::history::LaterPageResult {
         <Option<String>>::sse_encode(self.error_kind, serializer);
         <Option<String>>::sse_encode(self.error_detail, serializer);
         <Option<i64>>::sse_encode(self.error_code, serializer);
+    }
+}
+
+impl SseEncode for crate::api::history::LaterProgressView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.has_progress, serializer);
+        <bool>::sse_encode(self.finished, serializer);
+        <f64>::sse_encode(self.ratio, serializer);
+        <bool>::sse_encode(self.show_duration, serializer);
     }
 }
 
@@ -56871,6 +57080,16 @@ impl SseEncode for Option<crate::api::play_url::LanguageOptions> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::play_url::LanguageOptions>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::history::LaterBadge> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::history::LaterBadge>::sse_encode(value, serializer);
         }
     }
 }
@@ -62367,6 +62586,25 @@ impl SseEncode for crate::api::user::SubItem {
         <Option<i64>>::sse_encode(self.kind, serializer);
         <Option<i64>>::sse_encode(self.play_count, serializer);
         <Option<i64>>::sse_encode(self.collect_count, serializer);
+        <crate::api::user::SubKind>::sse_encode(self.kind_view, serializer);
+        <bool>::sse_encode(self.is_invalid, serializer);
+    }
+}
+
+impl SseEncode for crate::api::user::SubKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::user::SubKind::Fav => 0,
+                crate::api::user::SubKind::Season => 1,
+                crate::api::user::SubKind::Other => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

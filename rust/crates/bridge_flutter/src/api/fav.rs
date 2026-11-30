@@ -987,6 +987,8 @@ pub async fn copy_or_move_fav(
 
 fn sub_item_to_bridge(i: bili_domain::user::SubItem) -> SubItem {
     SubItem {
+        kind_view: i.kind_view().into(),
+        is_invalid: i.is_invalid(),
         id: i.id,
         fid: i.fid,
         mid: i.mid,

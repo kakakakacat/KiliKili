@@ -423,6 +423,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LanguageOptions dco_decode_box_autoadd_language_options(dynamic raw);
 
   @protected
+  LaterBadge dco_decode_box_autoadd_later_badge(dynamic raw);
+
+  @protected
   LaterPage dco_decode_box_autoadd_later_page(dynamic raw);
 
   @protected
@@ -1498,6 +1501,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LanguageOptions dco_decode_language_options(dynamic raw);
 
   @protected
+  LaterBadge dco_decode_later_badge(dynamic raw);
+
+  @protected
+  LaterBadgeKind dco_decode_later_badge_kind(dynamic raw);
+
+  @protected
   LaterItem dco_decode_later_item(dynamic raw);
 
   @protected
@@ -1505,6 +1514,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LaterPageResult dco_decode_later_page_result(dynamic raw);
+
+  @protected
+  LaterProgressView dco_decode_later_progress_view(dynamic raw);
 
   @protected
   LevelInfo dco_decode_level_info(dynamic raw);
@@ -2678,6 +2690,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LanguageOptions? dco_decode_opt_box_autoadd_language_options(dynamic raw);
+
+  @protected
+  LaterBadge? dco_decode_opt_box_autoadd_later_badge(dynamic raw);
 
   @protected
   LaterPage? dco_decode_opt_box_autoadd_later_page(dynamic raw);
@@ -4227,6 +4242,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SubItem dco_decode_sub_item(dynamic raw);
 
   @protected
+  SubKind dco_decode_sub_kind(dynamic raw);
+
+  @protected
   SubList dco_decode_sub_list(dynamic raw);
 
   @protected
@@ -4879,6 +4897,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LanguageOptions sse_decode_box_autoadd_language_options(
     SseDeserializer deserializer,
   );
+
+  @protected
+  LaterBadge sse_decode_box_autoadd_later_badge(SseDeserializer deserializer);
 
   @protected
   LaterPage sse_decode_box_autoadd_later_page(SseDeserializer deserializer);
@@ -6294,6 +6315,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LanguageOptions sse_decode_language_options(SseDeserializer deserializer);
 
   @protected
+  LaterBadge sse_decode_later_badge(SseDeserializer deserializer);
+
+  @protected
+  LaterBadgeKind sse_decode_later_badge_kind(SseDeserializer deserializer);
+
+  @protected
   LaterItem sse_decode_later_item(SseDeserializer deserializer);
 
   @protected
@@ -6301,6 +6328,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LaterPageResult sse_decode_later_page_result(SseDeserializer deserializer);
+
+  @protected
+  LaterProgressView sse_decode_later_progress_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   LevelInfo sse_decode_level_info(SseDeserializer deserializer);
@@ -7826,6 +7858,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LanguageOptions? sse_decode_opt_box_autoadd_language_options(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LaterBadge? sse_decode_opt_box_autoadd_later_badge(
     SseDeserializer deserializer,
   );
 
@@ -9883,6 +9920,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SubItem sse_decode_sub_item(SseDeserializer deserializer);
 
   @protected
+  SubKind sse_decode_sub_kind(SseDeserializer deserializer);
+
+  @protected
   SubList sse_decode_sub_list(SseDeserializer deserializer);
 
   @protected
@@ -10697,6 +10737,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_language_options(
     LanguageOptions self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_later_badge(
+    LaterBadge self,
     SseSerializer serializer,
   );
 
@@ -12564,6 +12610,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_later_badge(LaterBadge self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_later_badge_kind(
+    LaterBadgeKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_later_item(LaterItem self, SseSerializer serializer);
 
   @protected
@@ -12572,6 +12627,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_later_page_result(
     LaterPageResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_later_progress_view(
+    LaterProgressView self,
     SseSerializer serializer,
   );
 
@@ -14585,6 +14646,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_language_options(
     LanguageOptions? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_later_badge(
+    LaterBadge? self,
     SseSerializer serializer,
   );
 
@@ -17227,6 +17294,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sub_item(SubItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sub_kind(SubKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_sub_list(SubList self, SseSerializer serializer);

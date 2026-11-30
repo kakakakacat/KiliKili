@@ -77,6 +77,12 @@ pub mod api {
     pub const PGC_TIMELINE: &str = "/pgc/web/timeline";
     #[allow(dead_code)] // 登录页直接用主账号取，这里只在测试里钉住它归主账号
     pub const USER_INFO: &str = "/x/web-interface/nav";
+    // 「我的」页（#421）：计数、收藏夹、稍后再看、订阅。观看记录不走接口表，
+    // 用基线 `Accounts.history`（见 `CredentialStore::history_account`）。
+    pub const USER_STAT: &str = "/x/web-interface/nav/stat";
+    pub const USER_FAV_FOLDER: &str = "/x/v3/fav/folder/created/list";
+    pub const SEE_YOU_LATER: &str = "/x/v2/history/toview/web";
+    pub const USER_SUB_FOLDER: &str = "/x/v3/fav/folder/collected/list";
     // 三张日志（#412），基线 `Api.loginLog` / `coinLog` / `expLog`
     pub const LOGIN_LOG: &str = "/x/member/web/login/log";
     pub const COIN_LOG: &str = "/x/member/web/coin/log";
@@ -356,7 +362,15 @@ mod tests {
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);
-        for p in [api::LOGIN_LOG, api::COIN_LOG, api::EXP_LOG] {
+        for p in [
+            api::LOGIN_LOG,
+            api::COIN_LOG,
+            api::EXP_LOG,
+            api::USER_STAT,
+            api::USER_FAV_FOLDER,
+            api::SEE_YOU_LATER,
+            api::USER_SUB_FOLDER,
+        ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }
     }

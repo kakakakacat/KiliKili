@@ -2793,6 +2793,7 @@ dependencies = [
  "glow",
  "image",
  "libloading",
+ "md-5",
  "reqwest",
  "serde",
  "serde_json",

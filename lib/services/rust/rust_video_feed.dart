@@ -81,7 +81,7 @@ abstract final class RustVideoFeed {
 
   /// 组装一次请求的上下文。
   ///
-  /// `path` 决定用哪个账号——必须与 `ApiType.apiTypeSet` 的归类一致，否则
+  /// `path` 决定用哪个账号——必须与 `bili_domain::account` 的接口表的归类一致，否则
   /// 两条路径用的是不同账号。这六条接口都归 `AccountType.recommend`。
   ///
   /// `mixinKey` 为空串表示这条接口不签名（热门、相关推荐）。

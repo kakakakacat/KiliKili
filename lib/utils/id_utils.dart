@@ -1,7 +1,5 @@
 // ignore_for_file: constant_identifier_names, non_constant_identifier_names
 
-import 'dart:convert' show ascii, base64;
-
 import 'package:kilikili/utils/utils.dart';
 import 'package:collection/collection.dart';
 import 'package:uuid/v4.dart';
@@ -87,23 +85,6 @@ abstract final class IdUtils {
 
   static String genBuvid3() {
     return '${const UuidV4().generate().toUpperCase()}${Utils.random.nextInt(100000).toString().padLeft(5, "0")}infoc';
-  }
-
-  static String genAuroraEid(int uid) {
-    if (uid == 0) {
-      return '';
-    }
-
-    final midByte = ascii.encode(uid.toString());
-
-    const key = 'ad1va46a7lza';
-    for (int i = 0; i < midByte.length; i++) {
-      midByte[i] ^= key.codeUnitAt(i % key.length);
-    }
-
-    String base64Encoded = base64.encode(midByte).replaceAll('=', '');
-
-    return base64Encoded;
   }
 
   // https://github.com/SocialSisterYi/bilibili-API-collect/blob/master/grpc_api/readme.md#x-bili-trace-id-生成算法

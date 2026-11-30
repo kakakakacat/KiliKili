@@ -38,7 +38,8 @@ export 'package:kilikili/rust/api/pgc.dart'
         SeasonStatus,
         TimelineDay,
         TimelineEpisode;
-export 'package:kilikili/rust/api/pgc_home.dart' show PgcHomeTab, PgcHomeTabInfo;
+export 'package:kilikili/rust/api/pgc_home.dart'
+    show PgcHomeTab, PgcHomeTabInfo;
 
 /// PGC 的取数路径（S10 第一批 / issue #60）。**typed 直连**。
 ///
@@ -60,7 +61,7 @@ export 'package:kilikili/rust/api/pgc_home.dart' show PgcHomeTab, PgcHomeTabInfo
 /// ## 账号按接口分两个桶
 ///
 /// 索引与两种排行归 `AccountType.recommend`，时间表、评论、追番状态没有
-/// 列进 `ApiType.apiTypeSet`、落到默认的 `main`。这里一律用
+/// 列进 `bili_domain::account` 的接口表、落到默认的 `main`。这里一律用
 /// [RustRequest.accountFor] 按 path 查表，不硬编码——横跨两个桶时硬编码
 /// 迟早错一个，而错了不会报错，只会悄悄换一批数据。
 abstract final class RustPgc {

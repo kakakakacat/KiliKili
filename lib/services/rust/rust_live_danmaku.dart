@@ -12,7 +12,7 @@ import 'package:kilikili/utils/wbi_sign.dart';
 
 export 'package:kilikili/rust/api/live_danmaku.dart';
 
-/// S11b 的薄宿主入口；账号仍按 ApiType 查表，协议和过滤由 Rust 执行。
+/// S11b 的薄宿主入口；账号仍按 `bili_domain::account` 查表，协议和过滤由 Rust 执行。
 abstract final class RustLiveDanmaku {
   static const _notReady = 'Rust Core 未就绪，该功能不可用';
 

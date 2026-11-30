@@ -1,0 +1,169 @@
+{
+  "request_account": {
+    "https://passport.bilibili.com/x/passport-tv-login/qrcode/auth_code": "anonymous",
+    "https://passport.bilibili.com/x/passport-tv-login/qrcode/poll": "anonymous",
+    "https://passport.bilibili.com/x/passport-login/captcha?source=main_web": "anonymous",
+    "https://passport.bilibili.com/x/passport-login/web/key": "anonymous",
+    "https://passport.bilibili.com/x/passport-login/sms/send": "anonymous",
+    "https://passport.bilibili.com/x/passport-login/oauth2/login": "anonymous",
+    "https://passport.bilibili.com/x/passport-login/login/sms": "anonymous",
+    "https://passport.bilibili.com/x/safecenter/user/info": "anonymous",
+    "https://passport.bilibili.com/x/safecenter/captcha/pre": "anonymous",
+    "https://passport.bilibili.com/x/safecenter/common/sms/send": "anonymous",
+    "https://passport.bilibili.com/x/safecenter/login/tel/verify": "anonymous",
+    "https://passport.bilibili.com/x/passport-login/oauth2/access_token": "anonymous",
+    "/x/web-interface/wbi/view": "heartbeat",
+    "/x/v2/reply": "heartbeat",
+    "/x/v2/reply/reply": "heartbeat",
+    "/x/click-interface/web/heartbeat": "heartbeat",
+    "/x/v2/history/report": "heartbeat",
+    "https://api.live.bilibili.com/xlive/web-room/v1/index/roomEntryAction": "heartbeat",
+    "https://api.live.bilibili.com/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3": "heartbeat",
+    "/x/v1/medialist/history": "heartbeat",
+    "/pgc/view/web/season": "heartbeat",
+    "/pugv/view/web/season": "heartbeat",
+    "/x/player/pagelist": "heartbeat",
+    "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo": "heartbeat",
+    "https://api.live.bilibili.com/xlive/web-room/v1/index/getH5InfoByRoom": "heartbeat",
+    "/x/player/online/total": "heartbeat",
+    "/x/polymer/web-dynamic/v1/detail": "heartbeat",
+    "/x/web-interface/view/conclusion/get": "heartbeat",
+    "/x/polymer/web-space/seasons_archives_list": "heartbeat",
+    "/x/series/archives": "heartbeat",
+    "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo": "heartbeat",
+    "https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory": "heartbeat",
+    "https://api.live.bilibili.com/av/v1/SuperChat/getMessageList": "heartbeat",
+    "https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByUser": "heartbeat",
+    "/x/web-interface/wbi/index/top/feed/rcmd": "recommend",
+    "https://app.bilibili.com/x/v2/feed/index": "recommend",
+    "https://app.bilibili.com/x/feed/dislike": "recommend",
+    "https://app.bilibili.com/x/feed/dislike/cancel": "recommend",
+    "/x/web-interface/popular": "recommend",
+    "/x/web-interface/archive/related": "recommend",
+    "https://api.live.bilibili.com/xlive/web-interface/v1/second/getUserRecommend": "recommend",
+    "/x/v2/search/trending/ranking": "recommend",
+    "https://app.bilibili.com/x/v2/search/recommend": "recommend",
+    "/x/web-interface/ranking/v2": "recommend",
+    "/pgc/web/rank/list": "recommend",
+    "/pgc/season/rank/web/list": "recommend",
+    "/pgc/season/index/result": "recommend",
+    "/x/web-interface/popular/series/one": "recommend",
+    "/x/web-interface/popular/series/list": "recommend",
+    "/x/web-interface/popular/precious": "recommend",
+    "https://api.live.bilibili.com/xlive/app-interface/v2/index/getAreaList": "recommend",
+    "https://api.live.bilibili.com/xlive/app-interface/v2/index/feed": "recommend",
+    "https://api.live.bilibili.com/xlive/app-interface/v2/second/getList": "recommend",
+    "https://api.live.bilibili.com/room/v1/Area/getList": "recommend",
+    "/x/copyright-music-publicity/bgm/recommend_list": "recommend",
+    "/x/topic/web/dynamic/rcmd": "recommend",
+    "/x/polymer/web-dynamic/v1/feed/topic": "recommend",
+    "https://app.bilibili.com/x/topic/web/details/top": "recommend",
+    "https://api.live.bilibili.com/xlive/app-interface/v2/index/feedback": "recommend",
+    "https://s.search.bilibili.com/main/hotword": "recommend",
+    "/x/web-interface/wbi/search/default": "recommend",
+    "/x/web-interface/suggest": "recommend",
+    "/x/web-interface/wbi/search/type": "recommend",
+    "/x/web-interface/wbi/search/all/v2": "recommend",
+    "/x/polymer/web-dynamic/v1/feed/space/search": "recommend",
+    "/x/space/wbi/arc/search": "recommend",
+    "https://api.live.bilibili.com/xlive/app-interface/v2/search_live": "recommend",
+    "/x/player/wbi/playurl": "video",
+    "/pgc/player/web/v2/playurl": "video",
+    "/pugv/player/web/playurl": "video",
+    "/ogv/player/playview": "video",
+    "/x/tv/playurl": "video",
+    "/x/player/videoshot": "video"
+  },
+  "aurora_eid": {
+    "0": "",
+    "1": "UA",
+    "42": "VVY",
+    "12345678": "UFYCQlQCAVk",
+    "3546789012345678": "UlEFQFYMD1EGXklVVFIGTg",
+    "9223372036854775807": "WFYDRVIDBFEEWkJUVVMGQ1kEAQ"
+  },
+  "validate_cookie": {
+    "SESSDATA=abc; bili_jct=0123; DedeUserID=42": "SESSDATA=abc; bili_jct=0123; DedeUserID=42",
+    "a=1;b=2": "a=1;b=2",
+    "a=; b=2": " b=2",
+    "=x; c=3": " c=3",
+    "noequals; d=4": " d=4",
+    " e = 5 ;f=6": " e = 5 ;f=6",
+    "g=\"quoted\";h=\"\"": "g=\"quoted\";h=\"\"",
+    "i=has space; j=ok": " j=ok",
+    "k=a,b; l=a\\b; m=ok": " m=ok",
+    "n(x)=1; o=2": " o=2",
+    "中文=1; p=中文; q=3": " q=3",
+    ";;r=4;": "r=4",
+    "sid=abc\tdef; t=7": " t=7",
+    "u=1\n; v=2": "u=1\n; v=2",
+    "\"w\"=1; x=\"y": "",
+    "": ""
+  },
+  "cookie_header": [
+    {
+      "cookies": [
+        {
+          "name": "a",
+          "value": "1",
+          "path": "/"
+        },
+        {
+          "name": "b",
+          "value": "2",
+          "path": "/x/y"
+        },
+        {
+          "name": "c",
+          "value": "3",
+          "path": null
+        },
+        {
+          "name": "d",
+          "value": "4",
+          "path": "/x"
+        }
+      ],
+      "header": "c=3; b=2; d=4; a=1"
+    },
+    {
+      "cookies": [
+        {
+          "name": "a",
+          "value": "1",
+          "path": "/"
+        },
+        {
+          "name": "b",
+          "value": "2",
+          "path": "/"
+        }
+      ],
+      "header": "a=1; b=2"
+    },
+    {
+      "cookies": [
+        {
+          "name": "h",
+          "value": "1",
+          "path": null
+        },
+        {
+          "name": "i",
+          "value": "2",
+          "path": null
+        },
+        {
+          "name": "j",
+          "value": "3",
+          "path": "/abc"
+        }
+      ],
+      "header": "h=1; i=2; j=3"
+    },
+    {
+      "cookies": [],
+      "header": ""
+    }
+  ]
+}

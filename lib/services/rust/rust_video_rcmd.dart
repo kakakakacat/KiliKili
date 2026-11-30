@@ -57,7 +57,7 @@ abstract final class RustVideoRcmd {
         if (key.isEmpty) return const Error('WBI 签名密钥获取失败');
         mixinKey = key;
       }
-      // 推荐的两条接口都归 `AccountType.recommend`（ApiType.apiTypeSet）。
+      // 推荐的两条接口都归 `AccountType.recommend`（`bili_domain::account` 的接口表）。
       final account = Accounts.get(AccountType.recommend);
       final result = await rust_api.fetchRcmdVideos(
         context: rust_api.RcmdContext(

@@ -39,7 +39,7 @@ export 'package:kilikili/rust/api/reply.dart'
 ///
 /// ## 账号归属
 ///
-/// `replyList` 与 `replyReplyList` 在 `ApiType.apiTypeSet` 里登记为
+/// `replyList` 与 `replyReplyList` 在 `bili_domain::account` 的接口表里登记为
 /// `heartbeat`，其余走 `main`。必须与基线拦截器的选择一致，否则两条路径
 /// 用的是不同账号。
 abstract final class RustReply {

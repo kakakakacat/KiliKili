@@ -35,11 +35,8 @@ pub const PC_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// 未登录账号的固定请求头。基线 `Constants.baseHeaders`。
-pub const ANONYMOUS_HEADERS: [(&str, &str); 3] = [
-    ("env", "prod"),
-    ("app-key", "android64"),
-    ("x-bili-aurora-zone", "sh001"),
-];
+/// 账号模型那边要同一份（登录账号的头是它再加两条），所以定义在领域层。
+pub const ANONYMOUS_HEADERS: [(&str, &str); 3] = bili_domain::account::BASE_HEADERS;
 
 /// 移动端 Android 的公开 appkey / appsec（基线 `Constants.appKey` / `appSec`）。
 /// App 端接口的签名材料；不是凭据，所有客户端都一样。

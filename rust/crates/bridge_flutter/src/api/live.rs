@@ -12,13 +12,13 @@
 //!
 //! ## 账号按接口分三个桶
 //!
-//! `ApiType.apiTypeSet` 把 `liveAreaList` / `liveFeedIndex` /
+//! `bili_domain::account` 的接口表把 `liveAreaList` / `liveFeedIndex` /
 //! `liveSecondList` / `liveRoomAreaList` 归在 `recommend`，
 //! `liveRoomInfoH5` 与 `liveRoomInfo`（取流）归在 `heartbeat`，
 //! `getLiveFavTag` 与 `liveFollow` 没有列进去、落到默认的 `main`。
 //! Dart 侧按 path 查表选账号，不在这里猜。
 //!
-//! 取流归 `heartbeat` 而不是 `video` 是容易弄错的一处：`ApiType` 里
+//! 取流归 `heartbeat` 而不是 `video` 是容易弄错的一处：接口表里
 //! `video` 那个桶装的是**视频**取流（`ugcUrl`/`pgcUrl`/…），直播取流
 //! 不在其中。按 path 查表就不会错，硬编码迟早错，且错了不报错——只是
 //! 悄悄换了一个账号的 Cookie。

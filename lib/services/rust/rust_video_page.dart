@@ -34,7 +34,7 @@ export 'package:kilikili/rust/api/video_page.dart'
 ///
 /// ## 账号归属
 ///
-/// 这五条在 `ApiType.apiTypeSet` 里分属两个账号：`onlineTotal` 与
+/// 这五条在 `bili_domain::account` 的接口表里分属两个账号：`onlineTotal` 与
 /// `aiConclusion` 走 `heartbeat`，其余没有登记的走 `main`。必须与拦截器的
 /// 选择一致，否则两条路径用的是不同账号。
 abstract final class RustVideoPage {

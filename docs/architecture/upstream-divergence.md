@@ -504,7 +504,7 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 | 新增文件 | **1219** |
 | 删除文件 | **378** |
 
-2026-11-30（#389 分支，基于 main `8e426ab98`）只记增量、没有整表重算：修改 0、仅重命名 0、
+2026-11-30（#389 分支，基于 main `463fac896`）只记增量、没有整表重算：修改 0、仅重命名 0、
 实质 0（`lib/pages/video/controller.dart` 与 UGC / PGC 两个简介控制器此前已有实质改动）、新增 **+5**
 （`bili-core/src/share_link.rs`、`bridge_flutter/src/api/share_link.rs`、`lib/rust/api/share_link.dart`、
 `app-slint/src/share.rs`、`app-slint/ui/icons/timer.svg`）、删除 0，见 §6 后的 #389 一节。

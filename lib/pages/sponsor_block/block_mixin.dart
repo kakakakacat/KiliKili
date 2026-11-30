@@ -126,6 +126,8 @@ mixin BlockMixin on GetxController {
     uniformMode: isBlock ? null : blockConfig.pgcSkipType.index,
   );
 
+  /// 把一批片段**并入**当前列表（基线如此：提交片段后，服务端回传的片段
+  /// 追加在已有片段之后；换视频时调用方先 [resetBlock]）。
   void handleSBData(List<rust_sb.SkipSegment> list) {
     if (isClosed || list.isEmpty) return;
 
@@ -134,13 +136,12 @@ mixin BlockMixin on GetxController {
       rules: _skipRules(),
       fallbackDurationMs: timeLength,
     );
-    _planned = plan.segments;
-    _handled = List.filled(_planned.length, false);
-    _segmentList
-      ..clear()
-      ..addAll(_planned.map(SegmentModel.fromPlanned));
+    final added = plan.segments.map(SegmentModel.fromPlanned).toList();
+    _planned = [..._planned, ...plan.segments];
+    _handled = [..._handled, ...List.filled(plan.segments.length, false)];
+    _segmentList.addAll(added);
 
-    for (final item in _segmentList) {
+    for (final item in added) {
       if (item.segment.$1 == item.segment.$2) {
         videoLabel?.value +=
             '${videoLabel!.value.isNotEmpty ? '/' : ''}${item.segmentType.title}';
@@ -152,7 +153,7 @@ mixin BlockMixin on GetxController {
         Segment(
           start: mark.start,
           end: mark.end,
-          color: blockConfig._getColor(_segmentList[i].segmentType),
+          color: blockConfig._getColor(added[i].segmentType),
         ),
     ]);
 

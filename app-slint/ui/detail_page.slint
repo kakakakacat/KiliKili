@@ -18,6 +18,7 @@ import { VideoCard } from "cover_card.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { SubPageBar } from "popular_page.slint";
 import { Nav } from "nav.slint";
+import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 
 // 分 P / 合集里的一行。
 export struct PartRow {
@@ -57,7 +58,7 @@ export global DetailFeed {
     // 分 P（多于一个时才显示）。
     in property <[PartRow]> parts;
     in-out property <int> current-part: 0;
-    // 合集（ugc_season）。只列出来；点条目打开那一条视频。
+    // 合集（ugc_season）。点条目原地换成那一条视频（#373）。
     in property <string> season-title;
     in property <[PartRow]> season;
     in property <int> season-current: -1;
@@ -67,7 +68,7 @@ export global DetailFeed {
 
     callback retry();
     callback refresh();
-    // 选分 P。播放器接进来之前只记住选了哪个（#370 汇合时据此取流）。
+    // 选分 P：用那一 P 的 cid 重新取流（#373）。
     callback select-part(int);
 }
 
@@ -353,8 +354,9 @@ component Intro inherits VerticalLayout {
         rows: DetailFeed.season;
         current: DetailFeed.season-current;
         picked(i) => {
+            // 原地切换、不压栈（基线：合集在播放页里切）。
             if i != DetailFeed.season-current && DetailFeed.season[i].bvid != "" {
-                Nav.open-video(DetailFeed.season[i].bvid);
+                Nav.replace-video(DetailFeed.season[i].bvid);
             }
         }
     }
@@ -504,6 +506,8 @@ export component DetailPage inherits Rectangle {
 
     VerticalLayout {
         SubPageBar {
+            visible: !Player.fullscreen;
+            height: Player.fullscreen ? 0px : 52px;
             title: DetailFeed.phase == FeedPhase.ready ? DetailFeed.title : "";
             back => {
                 root.back();
@@ -518,6 +522,7 @@ export component DetailPage inherits Rectangle {
         // 压下去——实测窗口被夹到 min-height。
         body := Rectangle {
             vertical-stretch: 1;
+            clip: true;
             if DetailFeed.phase == FeedPhase.loading: Spinner {
                 indeterminate: true;
                 width: 40px;
@@ -559,7 +564,7 @@ export component DetailPage inherits Rectangle {
                     main-content := VerticalLayout {
                         width: main-col.width;
                         alignment: start;
-                        PlayerSlot {
+                        wide-slot := PlayerSlot {
                             limit: main-col.height * 0.75;
                         }
 
@@ -584,12 +589,24 @@ export component DetailPage inherits Rectangle {
                 single-content := VerticalLayout {
                     width: single.width;
                     alignment: start;
-                    PlayerSlot { }
+                    narrow-slot := PlayerSlot { }
 
                     Intro { }
 
                     RelatedList { }
                 }
+            }
+
+            // 播放器叠在当前占位上（坐标换算到 body 里），滚动时跟着走、被 body
+            // 裁掉；全屏时铺满。`if` 让每次开播都新建一次，进来时上报一次尺寸
+            // （关播时播放器把尺寸清零）。
+            if Player.phase != PlayerPhase.idle && DetailFeed.phase == FeedPhase.ready: VideoPlayer {
+                property <length> slot-x: wide ? wide-slot.absolute-position.x : narrow-slot.absolute-position.x;
+                property <length> slot-y: wide ? wide-slot.absolute-position.y : narrow-slot.absolute-position.y;
+                x: Player.fullscreen ? 0px : slot-x - body.absolute-position.x;
+                y: Player.fullscreen ? 0px : slot-y - body.absolute-position.y;
+                width: Player.fullscreen ? body.width : (wide ? wide-slot.width : narrow-slot.width);
+                height: Player.fullscreen ? body.height : (wide ? wide-slot.height : narrow-slot.height);
             }
         }
     }

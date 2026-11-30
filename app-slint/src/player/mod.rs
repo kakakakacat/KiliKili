@@ -195,6 +195,16 @@ fn redraw(c: &Core) {
     }
 }
 
+/// 别的页面（详情页，#373）开始播一条视频。`cid <= 0` 取第一 P。
+pub fn play(bvid: &str, cid: i64) {
+    open(bvid.to_owned(), cid);
+}
+
+/// 别的页面要求停播（离开详情页、换片前）。
+pub fn stop() {
+    close();
+}
+
 fn open(bvid: String, cid: i64) {
     let job = with_core(|c| {
         c.request += 1;

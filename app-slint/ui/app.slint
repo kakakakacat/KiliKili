@@ -397,8 +397,8 @@ export component AppWindow inherits Window {
         }
     }
 
-    // 播放器（#370）。目前只有调试入口 `KK_PLAY=<bvid>` 打开它（main.rs）；
-    // 详情页（#369）合并后改为嵌在详情页的播放区。
+    // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
+    // 正常路径是详情页的播放区（#373）。
     in-out property <bool> player-open: false;
     if player-open: VideoPlayer {
         show-back: true;

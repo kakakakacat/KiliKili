@@ -94,9 +94,9 @@ struct State {
     /// 换视频时让页面滚回顶部。
     scroll_token: i32,
     cache: Vec<Entry>,
-    /// 当前选中的分 P 的 cid。播放器接进来之前没有人读，#370 汇合时用。
-    #[allow(dead_code)]
-    cid: Option<i64>,
+    /// 播放器正在播的 `(bvid, cid)`（#373）。同一条再摆一次（刷新、缓存命中）
+    /// 时据此不重新开播。
+    playing: Option<(String, i64)>,
 }
 
 thread_local! {
@@ -125,7 +125,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         generation: 0,
         scroll_token: 0,
         cache: Vec::new(),
-        cid: None,
+        playing: None,
     }));
 }
 
@@ -138,9 +138,18 @@ pub fn open(bvid: &str) {
         if let Some(app) = s.window.upgrade() {
             app.set_detail_scroll_token(s.scroll_token);
         }
-        s.cache.iter().find(|e| e.bvid == bvid).cloned()
-    })
-    .flatten();
+        // 换了视频：旧的先停，别在新详情回来之前接着出声。
+        let switching = s.playing.as_ref().is_some_and(|(b, _)| b != bvid);
+        if switching {
+            s.playing = None;
+        }
+        (switching, s.cache.iter().find(|e| e.bvid == bvid).cloned())
+    });
+    let Some((switching, hit)) = hit else { return };
+    if switching {
+        eprintln!("[detail] 换片，先停旧的");
+        crate::player::stop();
+    }
     match hit {
         Some(entry) => show(&entry),
         None => fetch_into_page(bvid, true),
@@ -362,10 +371,8 @@ fn rows(parts: &[Part]) -> ModelRc<PartRow> {
 
 /// 把一条结果摆到页面上，并开始取它的图。
 fn show(entry: &Entry) {
-    with_state(|s| {
-        let Some(app) = s.window.upgrade() else {
-            return;
-        };
+    let start = with_state(|s| {
+        let app = s.window.upgrade()?;
         let ui = app.global::<DetailFeed>();
         let d = &entry.detail;
         ui.set_title(d.title.clone().into());
@@ -385,7 +392,6 @@ fn show(entry: &Entry) {
         ui.set_vertical(d.vertical);
         ui.set_parts(rows(&d.parts));
         ui.set_current_part(0);
-        s.cid = d.parts.first().and_then(|p| p.cid);
         ui.set_season_title(d.season_title.clone().into());
         ui.set_season(rows(&d.season));
         ui.set_season_current(d.season_current);
@@ -404,7 +410,32 @@ fn show(entry: &Entry) {
             }
         }
         load_images(s, &d.cover_url, &d.face_url);
-    });
+        // 进详情页即播第一 P（基线同）。cid 缺失时交给播放器自己取详情。
+        let target = (
+            entry.bvid.clone(),
+            d.parts.first().and_then(|p| p.cid).unwrap_or(0),
+        );
+        if s.playing.as_ref() != Some(&target) {
+            s.playing = Some(target.clone());
+            Some(target)
+        } else {
+            None
+        }
+    })
+    .flatten();
+    if let Some((bvid, cid)) = start {
+        eprintln!("[detail] 开播 {bvid} cid={cid}");
+        crate::player::play(&bvid, cid);
+    }
+}
+
+/// 离开详情页（返回到别的页、打开二级页）：停播（#373）。
+pub fn leave() {
+    let was_playing = with_state(|s| s.playing.take().is_some()).unwrap_or(false);
+    if was_playing {
+        eprintln!("[detail] 离开详情页，停播");
+        crate::player::stop();
+    }
 }
 
 /// 播放区封面、UP 主头像、相关推荐的封面。贴图前核对当前页还是不是这一条
@@ -415,25 +446,28 @@ fn load_images(s: &State, cover: &str, face: &str) {
             continue;
         }
         let generation = s.generation;
-        let apply = move |px: crate::covers::Pixels| {
-            with_state(|s| {
-                if s.generation != generation {
-                    return;
+        let paint = move |s: &State, px: crate::covers::Pixels| {
+            if s.generation != generation {
+                return;
+            }
+            if let Some(app) = s.window.upgrade() {
+                let ui = app.global::<DetailFeed>();
+                if is_face {
+                    ui.set_up_face(Image::from_rgba8(px));
+                } else {
+                    ui.set_cover(Image::from_rgba8(px));
                 }
-                if let Some(app) = s.window.upgrade() {
-                    let ui = app.global::<DetailFeed>();
-                    if is_face {
-                        ui.set_up_face(Image::from_rgba8(px));
-                    } else {
-                        ui.set_cover(Image::from_rgba8(px));
-                    }
-                }
-            });
+            }
         };
+        // 缓存命中时直接用手上的 `s` 贴：调用方（`show`）正借着 STATE，这里
+        // 再走 `with_state` 会重复借用而 panic（#373 实测：退回看过的视频必崩）。
         if let Some(px) = s.covers.cached(url) {
-            apply(px);
+            paint(s, px);
             continue;
         }
+        let apply = move |px| {
+            with_state(|s| paint(s, px));
+        };
         let covers = s.covers.clone();
         let url = url.to_owned();
         s.rt.spawn(async move {
@@ -474,12 +508,19 @@ fn select_part(i: i32) {
         let Some(entry) = s.cache.iter().find(|e| e.bvid == s.current) else {
             return;
         };
-        if let Some(part) = usize::try_from(i)
+        let Some(part) = usize::try_from(i)
             .ok()
             .and_then(|i| entry.detail.parts.get(i))
-        {
-            s.cid = part.cid;
-            ui.set_current_part(i);
+        else {
+            return;
+        };
+        ui.set_current_part(i);
+        // 切分 P = 用这一 P 的 cid 重新取流（基线同）。
+        let target = (s.current.clone(), part.cid.unwrap_or(0));
+        if s.playing.as_ref() != Some(&target) {
+            eprintln!("[detail] 切分 P {} cid={}", target.0, target.1);
+            s.playing = Some(target.clone());
+            crate::player::play(&target.0, target.1);
         }
     });
 }

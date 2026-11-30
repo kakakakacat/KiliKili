@@ -7,7 +7,7 @@
 //! 页号与 `app.slint` 的 `page` 一致：1 每周必看、2 入站必刷、3 搜索、
 //! 4 搜索结果、5 视频详情、6 扫码登录（#408）、8 登录设备、9 日志表格（#412）、
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
-//! 14 搜索稍后再看（#423）。栈空 = 首页（`page == 0`）。
+//! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）。栈空 = 首页（`page == 0`）。
 //!
 //! 线程模型：只在 UI 线程上动，所以用 `thread_local`。
 
@@ -146,6 +146,20 @@ pub fn back() {
     }
     if crate::later::confirm_open() {
         crate::later::confirm_cancel();
+        return;
+    }
+    // 收藏夹详情 / 搜索（#424）：先关确认框，多选中先退出多选（基线 popScope）。
+    if crate::fav_detail::confirm_open() {
+        crate::fav_detail::confirm_cancel();
+        return;
+    }
+    let page = STATE.with_borrow(|s| {
+        s.as_ref()
+            .and_then(|s| s.window.upgrade())
+            .map_or(0, |app| app.get_page())
+    });
+    if crate::fav_detail::selecting(page) {
+        crate::fav_detail::leave_select(page);
         return;
     }
     let top = STATE.with_borrow_mut(|s| {

@@ -3,6 +3,7 @@
 //! 接口早已在 Rust（`bili_api::{history, fav, relation, user, user_list}`），
 //! 剩下的是「协议没规定、但两端必须一致」的决定：历史卡片的角标与进度、
 //! 历史翻页游标、按总数判到底、收藏面板的计数与差集、快速收藏夹回退、
+//! 收藏夹详情的点开去哪 / 角标 / 资源串 / 页码倒序与判到底（#424）、
 //! 关注分组面板的过滤与提交。Flutter 与 Slint 两个宿主都用这里的结果，
 //! 自己只管颜色、位置与文案。
 //!
@@ -11,6 +12,7 @@
 
 use std::collections::HashSet;
 
+use crate::fav::FavMedia;
 use crate::user::{HistoryItem, HistoryPage, LaterItem, SubItem};
 
 // ------------------------------------------------------------------ 历史
@@ -501,6 +503,139 @@ pub fn quick_fav_folder(folders: &[i64], remembered: Option<i64>) -> QuickFavPic
     }
 }
 
+// ------------------------------------------------------------ 收藏夹详情
+
+/// 点开收藏夹里的一项去哪（#424）。基线 `FavVideoCardH._onTap` 的分支顺序：
+/// 失效（`attr` 为 1 或 9）→ UP 主空间；音频（`type == 12`）→ 音频页；
+/// 番剧（`type == 24`）→ 番剧页；其余按稿件进详情页。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FavMediaOpenKind {
+    /// 已失效（1 其他原因删除、9 UP 主自己删除）：去 UP 主空间。
+    Space,
+    /// 音频，按 `id` 打开。
+    Audio,
+    /// 番剧，按 `ogv_season_id` + `id`（ep）打开。
+    Pgc,
+    /// 稿件。
+    Video,
+}
+
+/// 收藏夹里一项的角标（基线 `type == 12 ? '音频' : ogv.type_name`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FavMediaBadge {
+    /// 音频；文案由宿主给。
+    Audio,
+    /// 番剧的类型名（「番剧」「电影」…），服务端给的原文。
+    Ogv(String),
+}
+
+impl FavMedia {
+    /// 已失效：`attr` 为 1（其他原因删除）或 9（UP 主自己删除）。
+    #[must_use]
+    pub fn is_invalid(&self) -> bool {
+        matches!(self.attr, Some(1 | 9))
+    }
+
+    /// 番剧项（`type == 24`）：封面顶部不显示播放 / 弹幕数，标题下显示简介。
+    #[must_use]
+    pub fn is_ogv(&self) -> bool {
+        self.kind == Some(24)
+    }
+
+    /// 点开去哪。见 [`FavMediaOpenKind`]。
+    #[must_use]
+    pub fn open_kind(&self) -> FavMediaOpenKind {
+        if self.is_invalid() {
+            FavMediaOpenKind::Space
+        } else {
+            match self.kind {
+                Some(12) => FavMediaOpenKind::Audio,
+                Some(24) => FavMediaOpenKind::Pgc,
+                _ => FavMediaOpenKind::Video,
+            }
+        }
+    }
+
+    /// 角标。空串不算。
+    #[must_use]
+    pub fn badge(&self) -> Option<FavMediaBadge> {
+        if self.kind == Some(12) {
+            return Some(FavMediaBadge::Audio);
+        }
+        self.ogv_type_name
+            .as_deref()
+            .filter(|t| !t.is_empty())
+            .map(|t| FavMediaBadge::Ogv(t.to_owned()))
+    }
+
+    /// 写接口认的资源串 `id:type`（取消收藏、复制、移动都用它）。
+    #[must_use]
+    pub fn resource(&self) -> String {
+        format!("{}:{}", self.id.unwrap_or(0), self.kind.unwrap_or(0))
+    }
+}
+
+/// 取消收藏（批量）的 `resources`：各项的 [`FavMedia::resource`] 按给的
+/// 顺序逗号连接（基线 `onRemove`）。
+#[must_use]
+pub fn fav_resources<S: AsRef<str>>(resources: &[S]) -> String {
+    resources
+        .iter()
+        .map(AsRef::as_ref)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// 复制 / 移动的 `resources`：**倒序**连接，照搬基线
+/// `allChecked.toList().reversed`。为什么倒着发没有记载（多半是服务端按收到
+/// 的顺序逐条插进目标收藏夹），没验证过就别改成正序——改错了不报错，只是
+/// 目标收藏夹里的顺序反了。
+#[must_use]
+pub fn fav_move_resources<S: AsRef<str>>(resources: &[S]) -> String {
+    resources
+        .iter()
+        .rev()
+        .map(AsRef::as_ref)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// 「页码倒序」时从哪一页开始（基线 `PageOrderMixin`：`(count / ps).ceil()`）。
+/// 正序从 1 开始。
+#[must_use]
+pub fn page_order_first_page(page_desc: bool, count: i64, ps: i64) -> i64 {
+    if page_desc && ps > 0 {
+        ((count + ps - 1) / ps).max(1)
+    } else {
+        1
+    }
+}
+
+/// 取完一页之后的下一页：倒序往前翻，正序往后翻。
+#[must_use]
+pub fn page_order_next(page_desc: bool, page: i64) -> i64 {
+    if page_desc { page - 1 } else { page + 1 }
+}
+
+/// 收藏夹详情取完第 `page` 页后是否到底（基线 `FavDetailController` 的
+/// `getDataList` + `checkIsEnd`）：倒序取到第 1 页；正序服务端说
+/// `has_more == false`；或者已加载条数达到内容数。空页另由调用方判。
+#[must_use]
+pub fn fav_detail_reached_end(
+    page_desc: bool,
+    page: i64,
+    has_more: Option<bool>,
+    loaded: usize,
+    media_count: i64,
+) -> bool {
+    let by_page = if page_desc {
+        page <= 1
+    } else {
+        has_more == Some(false)
+    };
+    by_page || i64::try_from(loaded).unwrap_or(i64::MAX) >= media_count
+}
+
 // ------------------------------------------------------------ 关注分组面板
 
 /// 「设置关注分组」面板的分组：去掉「默认分组」（`tagid == 0`，只去第一个，
@@ -551,6 +686,80 @@ pub fn group_submit(selected: &[i64]) -> GroupSubmit {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fav_media_open_kind_follows_baseline_order() {
+        let m = |attr, kind| FavMedia {
+            attr,
+            kind,
+            ..FavMedia::default()
+        };
+        assert_eq!(m(Some(9), Some(2)).open_kind(), FavMediaOpenKind::Space);
+        assert_eq!(m(Some(1), Some(24)).open_kind(), FavMediaOpenKind::Space);
+        assert_eq!(m(Some(0), Some(12)).open_kind(), FavMediaOpenKind::Audio);
+        assert_eq!(m(None, Some(24)).open_kind(), FavMediaOpenKind::Pgc);
+        assert_eq!(m(Some(16), Some(2)).open_kind(), FavMediaOpenKind::Video);
+        assert!(m(Some(9), None).is_invalid());
+        assert!(!m(Some(16), None).is_invalid());
+    }
+
+    #[test]
+    fn fav_media_badge_prefers_audio_then_ogv_name() {
+        let audio = FavMedia {
+            kind: Some(12),
+            ogv_type_name: Some("番剧".to_owned()),
+            ..FavMedia::default()
+        };
+        assert_eq!(audio.badge(), Some(FavMediaBadge::Audio));
+        let ogv = FavMedia {
+            kind: Some(24),
+            ogv_type_name: Some("电影".to_owned()),
+            ..FavMedia::default()
+        };
+        assert_eq!(ogv.badge(), Some(FavMediaBadge::Ogv("电影".to_owned())));
+        let empty = FavMedia {
+            kind: Some(2),
+            ogv_type_name: Some(String::new()),
+            ..FavMedia::default()
+        };
+        assert_eq!(empty.badge(), None);
+    }
+
+    #[test]
+    fn fav_resources_keep_and_reverse_order() {
+        let a = FavMedia {
+            id: Some(1),
+            kind: Some(2),
+            ..FavMedia::default()
+        };
+        let b = FavMedia {
+            id: Some(3),
+            kind: Some(24),
+            ..FavMedia::default()
+        };
+        let r = [a.resource(), b.resource()];
+        assert_eq!(fav_resources(&r), "1:2,3:24");
+        assert_eq!(fav_move_resources(&r), "3:24,1:2");
+    }
+
+    #[test]
+    fn page_order_walks_backwards_when_desc() {
+        assert_eq!(page_order_first_page(false, 95, 20), 1);
+        assert_eq!(page_order_first_page(true, 95, 20), 5);
+        assert_eq!(page_order_first_page(true, 100, 20), 5);
+        assert_eq!(page_order_first_page(true, 0, 20), 1);
+        assert_eq!(page_order_next(true, 5), 4);
+        assert_eq!(page_order_next(false, 5), 6);
+    }
+
+    #[test]
+    fn fav_detail_end_rules() {
+        assert!(fav_detail_reached_end(true, 1, Some(true), 3, 100));
+        assert!(!fav_detail_reached_end(true, 2, Some(false), 3, 100));
+        assert!(fav_detail_reached_end(false, 2, Some(false), 3, 100));
+        assert!(!fav_detail_reached_end(false, 2, Some(true), 3, 100));
+        assert!(fav_detail_reached_end(false, 2, None, 100, 100));
+    }
     use crate::user::HistoryRef;
 
     fn later() -> LaterItem {

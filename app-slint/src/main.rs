@@ -53,6 +53,10 @@
 //!   （0 全部、1 失效、2 看完），`later-remove=n` 弹第 n 张的移除确认框，
 //!   `later-copy` / `later-move` 多选后弹选收藏夹框，`fav-pick=n` 在框里选第
 //!   n 个，`later-search=关键字` 打开稍后再看搜索页并搜索（#423）。
+//!   `fav` 打开收藏页，`fav-open=n` 点开第 n 个收藏夹，`fav-detail=<id>`
+//!   直接打开一个收藏夹，`fav-menu=order|page|more` 弹出详情页顶栏的菜单，
+//!   `fav-select=n` / `fav-order=n` / `fav-desc=0|1` / `fav-remove=n` /
+//!   `fav-copy` / `fav-move` / `fav-delete` / `fav-search=关键字`（#424）。
 //!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
 //!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
@@ -72,6 +76,8 @@ mod credentials;
 mod danmaku;
 mod detail;
 mod disk_cache;
+mod fav;
+mod fav_detail;
 mod fav_pick;
 mod feeds;
 mod history;
@@ -187,6 +193,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     later::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_pick::install(&app, rt.handle().clone(), session.clone());
+    fav::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    fav_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -349,6 +357,29 @@ fn schedule_nav(app: &AppWindow) {
             } else if let Some(n) = action.strip_prefix("fav-pick=") {
                 if let Ok(n) = n.parse() {
                     fav_pick::debug_choose(n);
+                }
+            } else if action == "fav" {
+                // 收藏页（#424）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(fav::FAV_PAGE);
+                }
+            } else if let Some(n) = action.strip_prefix("fav-open=") {
+                if let Ok(n) = n.parse() {
+                    fav::debug_open(n);
+                }
+            } else if let Some(m) = action.strip_prefix("fav-menu=") {
+                // 收藏夹详情顶栏的菜单：order 排序、page 页码顺序、more「⋮」。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_show_fav_menu(match m {
+                        "order" => 0,
+                        "page" => 1,
+                        _ => 2,
+                    });
+                }
+            } else if let Some(rest) = action.strip_prefix("fav-") {
+                // 收藏夹详情与搜索（#424），见 `fav_detail::debug_run`。
+                if let Some(app) = weak.upgrade() {
+                    fav_detail::debug_run(&app, rest);
                 }
             } else if action == "back" {
                 nav::back();

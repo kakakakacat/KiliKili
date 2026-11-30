@@ -902,6 +902,11 @@ fn strip_open(i: i32) {
     match tab {
         Some(Tab::History) => open_history(),
         Some(Tab::Later) => open_later(),
+        Some(Tab::Fav) => {
+            if let Some(app) = window() {
+                app.invoke_open_page(crate::fav::FAV_PAGE);
+            }
+        }
         Some(tab) => not_migrated(tab.title()),
         None => {}
     }
@@ -916,7 +921,7 @@ fn card(strip: usize, i: usize) {
     .flatten();
     let Some(entry) = entry else { return };
     match entry {
-        Entry::Fav(_) => not_migrated("收藏夹详情"),
+        Entry::Fav(f) => crate::fav_detail::open_folder(&f),
         Entry::History(h) => match h.open_kind() {
             // 从记录的那一 P、记录的进度续播（#422）。
             HistoryOpenKind::Video => match h.history.bvid.as_deref() {
@@ -942,7 +947,10 @@ fn card(strip: usize, i: usize) {
             if s.is_invalid() {
                 toast(&format!("该{}已失效", sub_label(&s)));
             } else if s.kind_view() == SubKind::Fav {
-                not_migrated("收藏夹详情");
+                // 订阅的收藏夹：只读打开（#424）。
+                if let Some(id) = s.id {
+                    crate::fav_detail::open(id);
+                }
             } else {
                 not_migrated("订阅详情");
             }

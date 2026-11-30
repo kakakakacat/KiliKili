@@ -465,8 +465,9 @@ component LaterGrid inherits Rectangle {
     }
 }
 
-// 顶栏右侧的下拉文字按钮（基线 `PopupMenuButton` + 「⇕」图标）。
-component DropText inherits Rectangle {
+// 顶栏右侧的下拉文字按钮（基线 `PopupMenuButton` + 「⇕」图标）。收藏夹
+// 详情页也用（#424）。
+export component DropText inherits Rectangle {
     in property <string> text;
     callback clicked();
     width: label.preferred-width + 24px + 14px;

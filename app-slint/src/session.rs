@@ -91,6 +91,16 @@ pub mod api {
     pub const COPY_TO_VIEW: &str = "/x/v2/history/toview/copy";
     pub const MOVE_TO_VIEW: &str = "/x/v2/history/toview/move";
     pub const FAV_FOLDER_ALL: &str = "/x/v3/fav/folder/created/list-all";
+    // 收藏夹详情与收藏夹内搜索（#424）：基线 `RustFav` 的这一族按路径查表，
+    // 全落到主账号。
+    pub const FAV_RESOURCE_LIST: &str = "/x/v3/fav/resource/list";
+    pub const FAV_VIDEO: &str = "/x/v3/fav/resource/batch-deal";
+    pub const COPY_FAV: &str = "/x/v3/fav/resource/copy";
+    pub const MOVE_FAV: &str = "/x/v3/fav/resource/move";
+    pub const CLEAN_FAV: &str = "/x/v3/fav/resource/clean";
+    pub const DELETE_FOLDER: &str = "/x/v3/fav/folder/del";
+    pub const FAV_FAV_FOLDER: &str = "/x/v3/fav/folder/fav";
+    pub const UNFAV_FAV_FOLDER: &str = "/x/v3/fav/folder/unfav";
     // 三张日志（#412），基线 `Api.loginLog` / `coinLog` / `expLog`
     pub const LOGIN_LOG: &str = "/x/member/web/login/log";
     pub const COIN_LOG: &str = "/x/member/web/coin/log";
@@ -383,6 +393,14 @@ mod tests {
             api::COPY_TO_VIEW,
             api::MOVE_TO_VIEW,
             api::FAV_FOLDER_ALL,
+            api::FAV_RESOURCE_LIST,
+            api::FAV_VIDEO,
+            api::COPY_FAV,
+            api::MOVE_FAV,
+            api::CLEAN_FAV,
+            api::DELETE_FOLDER,
+            api::FAV_FAV_FOLDER,
+            api::UNFAV_FAV_FOLDER,
         ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }

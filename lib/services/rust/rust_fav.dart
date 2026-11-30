@@ -22,6 +22,9 @@ export 'package:kilikili/rust/api/fav.dart'
         FavFolder,
         FavFolderList,
         FavMedia,
+        FavMediaBadge,
+        FavMediaBadgeKind,
+        FavMediaOpenKind,
         FavNote,
         FavPanelRow,
         FavPgcItem,
@@ -716,6 +719,38 @@ abstract final class RustFav {
   ) => rust_api.quickFavFolder(
     folders: Int64List.fromList([for (final f in folders) f.id]),
     remembered: remembered,
+  );
+
+  // ---------------------------------------------- 收藏夹详情的判定（#424）
+
+  /// 复制 / 移动的 `resources`：选中项倒序连接（基线如此，理由见 Rust 侧
+  /// `bili_domain::mine::fav_move_resources`）。
+  static String moveResources(List<rust_api.FavMedia> items) =>
+      rust_api.favMoveResources(
+        resources: [for (final m in items) m.resource],
+      );
+
+  /// 「页码倒序」时从哪一页开始。
+  static int pageOrderFirstPage({required int count, required int ps}) =>
+      rust_api.pageOrderFirstPage(pageDesc: true, count: count, ps: ps);
+
+  /// 倒序时取完一页的下一页。
+  static int pageOrderPrev(int page) =>
+      rust_api.pageOrderNext(pageDesc: true, page: page);
+
+  /// 收藏夹详情取完第 [page] 页后是否到底。
+  static bool detailReachedEnd({
+    required bool pageDesc,
+    required int page,
+    required bool? hasMore,
+    required int loaded,
+    required int mediaCount,
+  }) => rust_api.favDetailReachedEnd(
+    pageDesc: pageDesc,
+    page: page,
+    hasMore: hasMore,
+    loaded: loaded,
+    mediaCount: mediaCount,
   );
 }
 

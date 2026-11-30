@@ -35,6 +35,8 @@ export { History, HistorySearch, HistoryCard } from "history_page.slint";
 import { LaterPage, LaterSearchPage, Later, LaterSearch } from "later_page.slint";
 export { Later, LaterSearch, LaterCard } from "later_page.slint";
 import { FavPickLayer, FavPick } from "fav_pick.slint";
+import { FavPage, FavDetailPage, FavSearchPage, Fav, FavDetail, FavSearch } from "fav_page.slint";
+export { Fav, FavDetail, FavSearch, FavFolderCard, FavItemCard } from "fav_page.slint";
 export { FavPick } from "fav_pick.slint";
 export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
@@ -287,7 +289,14 @@ export component AppWindow inherits Window {
             History.open();
         } else if p == 13 {
             Later.open();
+        } else if p == 15 {
+            Fav.open();
         }
+    }
+
+    // 调试出图（KK_NAV 的 fav-menu）：0 排序、1 页码顺序、2「⋮」。
+    public function show-fav-menu(which: int) {
+        fav-detail-page.show-menu(which);
     }
 
     // 调试出图（KK_NAV 的 later-sort-menu / later-clear-menu）。
@@ -326,6 +335,8 @@ export component AppWindow inherits Window {
             history-search-page.focus-input();
         } else if page == 14 {
             later-search-page.focus-input();
+        } else if page == 17 {
+            fav-search-page.focus-input();
         }
     }
 
@@ -371,6 +382,10 @@ export component AppWindow inherits Window {
             History.refresh();
         } else if page == 13 {
             Later.refresh();
+        } else if page == 15 {
+            Fav.refresh();
+        } else if page == 16 {
+            FavDetail.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -671,6 +686,28 @@ export component AppWindow inherits Window {
 
         later-search-page := LaterSearchPage {
             visible: page == 14;
+            back => {
+                root.back();
+            }
+        }
+
+        // 收藏页、收藏夹详情与搜索同理常驻（#424）。
+        FavPage {
+            visible: page == 15;
+            back => {
+                root.back();
+            }
+        }
+
+        fav-detail-page := FavDetailPage {
+            visible: page == 16;
+            back => {
+                root.back();
+            }
+        }
+
+        fav-search-page := FavSearchPage {
+            visible: page == 17;
             back => {
                 root.back();
             }

@@ -498,11 +498,19 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 
 | 类别 | 数量 |
 | --- | ---: |
-| 修改的上游既有文件 | **855** |
-| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **318** |
-| &nbsp;&nbsp;其中：有实质改动 | **537** |
-| 新增文件 | **1219** |
-| 删除文件 | **378** |
+| 修改的上游既有文件 | **856** |
+| &nbsp;&nbsp;其中：仅因包名重命名而改动 | **313** |
+| &nbsp;&nbsp;其中：有实质改动 | **543** |
+| 新增文件 | **1245** |
+| 删除文件 | **379** |
+
+2026-11-30（#406 分支，基于 main `9aa94752f`）按 §6 整表重算：**856 / 313 / 543 / 1245 / 379**。
+同一方法在 `9aa94752f` 上读出 **856 / 316 / 540 / 1239 / 378**——表里原先的 855 / 318 / 537 / 1219
+没有回填 #388 / #389 及其间合并的增量。#406 本身：`lib/models/common/account_type.dart` 此前与上游
+相同、现转入实质改动（修改 +1）；`lib/utils/accounts.dart`、`lib/pages/setting/models/privacy_settings.dart`
+从「仅重命名」转入「实质改动」；删除 `lib/utils/accounts/api_type.dart`（修改 −1、仅重命名 −1、删除 +1）；
+新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
+`lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
 2026-11-30（#389 分支，基于 main `463fac896`）只记增量、没有整表重算：修改 0、仅重命名 0、
 实质 0（`lib/pages/video/controller.dart` 与 UGC / PGC 两个简介控制器此前已有实质改动）、新增 **+5**
@@ -1122,3 +1130,17 @@ UGC / PGC 简介控制器 `actionShareVideo` 里的链接拼接（`/video/<BV>/`
 
 **同步上游时**：上游若改分享链接或时间参数的拼法，改 `share_link.rs`（及单测），不要把
 Dart 拼接带回来；菜单项与文案照常同步到 Dart。
+
+### 账号模型与按接口选账号下沉 Rust（#406，2026-11-30）
+
+`ApiType.apiTypeSet` / `loginApi`（`lib/utils/accounts/api_type.dart`，已删）搬到
+`bili_domain::account` 的接口表，键仍是 Dart `Api.*` 常量原值；`AccountManager.findAccount`、
+`RustRequest.accountFor`、设置页「了解账号模式」改查 Rust。未登录拒发心跳、`Accounts.history` 的
+回退、`LoginAccount` 的 mid / csrf / 账号头（含 `IdUtils.genAuroraEid`，已删）、`getCookies` 的
+路径排序、Cookie 登录的 `validateCookie`（已删）也都改由 Rust 推导。`Accounts.set` 的槽位挪动与
+`setAccount` 的同 mid 覆盖仍在 Dart（和 Hive 对象缠在一起），Rust 有同规则的 `AccountSlots` 给
+Slint 用，随 #407 凭据迁 Rust 时删 Dart 那份。
+
+**同步上游时**：上游若在 `apiTypeSet` / `loginApi` 增删接口，或改账号头、Cookie 规则，改
+`bili_domain::account`（及 `tests/fixtures/account/dart_baseline.json` 与单测），不要把 Dart 表带回来；
+`AccountType` 的文案照常同步到 Dart。

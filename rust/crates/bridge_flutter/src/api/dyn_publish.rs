@@ -1,0 +1,322 @@
+//! 发布 / 转发 / 编辑 / 删除动态与评论区开关的 Dart 导出（#489）。
+//!
+//! 请求在 `bili_api::dyn_publish`，请求体（正文节点、`scene`、`option`、
+//! `upload_id`）在 `bili_domain::dyn_publish`，Slint 宿主以后用同一套。
+//! 这一层只负责把凭据递过去、把失败折成返回值。上下文与视频页写操作同形
+//! （[`VideoWriteContext`]：Cookie + csrf），账号由 Dart 按接口表给（全落主
+//! 账号）。
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use bili_api::dyn_publish::{self as api, EditSign};
+use bili_domain::dyn_publish as domain;
+use bili_domain::error::{DomainError, ErrorKind};
+
+use crate::api::init;
+use crate::api::video_write::VideoWriteContext;
+use crate::api::write::WriteResult;
+
+/// 编辑器里一段内容的种类。宿主的「输入中」「普通」「公式」等都传 `Text`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DynEditKind {
+    Text,
+    At,
+    Emoji,
+    Vote,
+}
+
+/// 编辑器里的一段内容。
+#[derive(Debug, Clone)]
+pub struct DynEditItem {
+    pub kind: DynEditKind,
+    /// 显示的文字（文字段用它）。
+    pub text: String,
+    /// @ 的昵称（不带 `@`）、表情的 `[xxx]`、投票标题。
+    pub raw_text: String,
+    /// @ 的 mid、投票 id。
+    pub id: Option<String>,
+}
+
+/// 被转发动态正文里的一个富文本节点。
+#[derive(Debug, Clone)]
+pub struct DynRepostNode {
+    /// `RICH_TEXT_NODE_TYPE_*`。
+    pub node_type: String,
+    pub orig_text: String,
+    pub rid: Option<String>,
+}
+
+/// 转发一条转发时，被转的那条动态的作者与正文。
+#[derive(Debug, Clone)]
+pub struct DynRepostSource {
+    pub author_name: String,
+    pub author_mid: i64,
+    pub nodes: Vec<DynRepostNode>,
+}
+
+/// 评论区设置。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DynReplyOption {
+    Allow,
+    Close,
+    Choose,
+}
+
+/// 一张图：刚上传好的，或编辑时原有的网络图。
+#[derive(Debug, Clone)]
+pub struct DynPubPic {
+    pub img_width: Option<i64>,
+    pub img_height: Option<i64>,
+    /// 上传接口给的原值，不取整。
+    pub img_size: Option<f64>,
+    pub img_src: Option<String>,
+}
+
+/// 一次发布 / 转发 / 编辑的内容。
+#[derive(Debug, Clone)]
+pub struct DynPublishDraft {
+    /// 编辑器的纯文本。编辑器里没有任何段时用它。
+    pub text: String,
+    pub items: Vec<DynEditItem>,
+    /// 转发一条转发时接在正文后面的 `//@作者:原文`。
+    pub repost_source: Option<DynRepostSource>,
+    /// `None` 与空列表不同：空列表也算「带图」（基线 `pics != null`）。
+    pub pics: Option<Vec<DynPubPic>>,
+    pub title: Option<String>,
+    pub topic_id: Option<i64>,
+    pub topic_name: Option<String>,
+    /// 仅自己可见。
+    pub private_pub: bool,
+    /// 定时发布的 Unix 秒。编辑时忽略。
+    pub publish_time: Option<i64>,
+    /// 发布页恒给，转发页给 `None`（整个 `option` 不带）。
+    pub reply_option: Option<DynReplyOption>,
+    /// 附加的预约 id。编辑时忽略。
+    pub attach_reserve_id: Option<i64>,
+}
+
+/// 转发的目标。两样都没有就是发新动态。
+#[derive(Debug, Clone)]
+pub struct DynRepostTarget {
+    pub dyn_id_str: Option<String>,
+    pub rid: Option<i64>,
+    pub dyn_type: Option<i64>,
+}
+
+/// 发布成功后的新动态 id。
+#[derive(Debug, Clone)]
+pub struct DynCreatedData {
+    pub dyn_id: Option<i64>,
+    pub dyn_id_str: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DynCreateResult {
+    pub data: Option<DynCreatedData>,
+    pub error_kind: Option<String>,
+    pub error_detail: Option<String>,
+    pub error_code: Option<i64>,
+}
+
+/// 评论区开关的结果。成功时 `toast` 是服务端给的提示（可能没有）。
+#[derive(Debug, Clone)]
+pub struct ReplySubjectModifyResult {
+    pub toast: Option<String>,
+    pub error_kind: Option<String>,
+    pub error_detail: Option<String>,
+    pub error_code: Option<i64>,
+}
+
+fn edit_item(item: DynEditItem) -> domain::EditItem {
+    domain::EditItem {
+        kind: match item.kind {
+            DynEditKind::Text => domain::EditKind::Text,
+            DynEditKind::At => domain::EditKind::At,
+            DynEditKind::Emoji => domain::EditKind::Emoji,
+            DynEditKind::Vote => domain::EditKind::Vote,
+        },
+        text: item.text,
+        raw_text: item.raw_text,
+        id: item.id,
+    }
+}
+
+fn repost_source(source: DynRepostSource) -> domain::RepostSource {
+    domain::RepostSource {
+        author_name: source.author_name,
+        author_mid: source.author_mid,
+        nodes: source
+            .nodes
+            .into_iter()
+            .map(|n| domain::RepostSourceNode {
+                node_type: n.node_type,
+                orig_text: n.orig_text,
+                rid: n.rid,
+            })
+            .collect(),
+    }
+}
+
+fn to_draft(d: DynPublishDraft, editing: bool) -> domain::DynDraft {
+    let items: Vec<domain::EditItem> = d.items.into_iter().map(edit_item).collect();
+    let source = d.repost_source.map(repost_source);
+    domain::DynDraft {
+        contents: domain::publish_contents(&d.text, &items, source.as_ref()),
+        title: d.title,
+        pics: d.pics.map(|pics| {
+            pics.into_iter()
+                .map(|p| domain::PubPic {
+                    img_width: p.img_width,
+                    img_height: p.img_height,
+                    img_size: p.img_size,
+                    img_src: p.img_src,
+                })
+                .collect()
+        }),
+        option: domain::PublishOption {
+            private_pub: d.private_pub.then_some(1),
+            timer_pub_time: if editing { None } else { d.publish_time },
+            reply_option: d.reply_option.map(|o| match o {
+                DynReplyOption::Allow => domain::ReplyOption::Allow,
+                DynReplyOption::Close => domain::ReplyOption::Close,
+                DynReplyOption::Choose => domain::ReplyOption::Choose,
+            }),
+        },
+        topic: d.topic_id.map(|id| (id, d.topic_name.unwrap_or_default())),
+        attach_reserve_id: if editing { None } else { d.attach_reserve_id },
+    }
+}
+
+/// 当前 Unix 秒与一个 `upload_id` 随机数种子。
+fn clock() -> (i64, u32) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    (
+        i64::try_from(now.as_secs()).unwrap_or_default(),
+        now.subsec_nanos(),
+    )
+}
+
+fn flatten<T>(
+    joined: Result<Result<T, DomainError>, tokio::task::JoinError>,
+) -> Result<T, DomainError> {
+    match joined {
+        Ok(inner) => inner,
+        Err(e) => Err(DomainError::new(
+            ErrorKind::Network,
+            format!("写操作任务未完成: {e}"),
+        )),
+    }
+}
+
+/// 发新动态或转发。`mid` 是主账号 mid。
+pub async fn create_dynamic(
+    context: VideoWriteContext,
+    mid: i64,
+    draft: DynPublishDraft,
+    repost: Option<DynRepostTarget>,
+) -> DynCreateResult {
+    let target = repost.map_or_else(domain::RepostTarget::default, |r| domain::RepostTarget {
+        dyn_id_str: r.dyn_id_str,
+        rid: r.rid,
+        dyn_type: r.dyn_type,
+    });
+    let (now, seed) = clock();
+    let upload_id = domain::upload_id(mid, target.rid.is_some(), now, seed);
+    let prepared = api::create_request(&to_draft(draft, false), &target, &upload_id);
+    let (ctx, transport) = context.split();
+    let joined = init::runtime()
+        .spawn(async move { api::send_create(&transport, &ctx, &prepared).await })
+        .await;
+    match flatten(joined) {
+        Ok(c) => DynCreateResult {
+            data: Some(DynCreatedData {
+                dyn_id: c.dyn_id,
+                dyn_id_str: c.dyn_id_str,
+            }),
+            error_kind: None,
+            error_detail: None,
+            error_code: None,
+        },
+        Err(e) => DynCreateResult {
+            data: None,
+            error_kind: Some(e.kind().to_string()),
+            error_detail: Some(e.detail().to_owned()),
+            error_code: e.code(),
+        },
+    }
+}
+
+/// 编辑动态。`repost_dyn_id` 是被编辑的这条转发所转的原动态；`mixin_key`
+/// 与 `wts` 用于查询串的 WBI 签名（csrf 在签名里，取自 `context.csrf`）。
+pub async fn edit_dynamic(
+    context: VideoWriteContext,
+    mid: i64,
+    dyn_id: String,
+    repost_dyn_id: Option<String>,
+    draft: DynPublishDraft,
+    mixin_key: String,
+    wts: i64,
+) -> WriteResult {
+    let (_, seed) = clock();
+    let upload_id = domain::upload_id(mid, false, wts, seed);
+    let csrf = context.csrf.clone().unwrap_or_default();
+    let prepared = api::edit_request(
+        &to_draft(draft, true),
+        &dyn_id,
+        repost_dyn_id.as_deref(),
+        &upload_id,
+        &EditSign {
+            csrf: &csrf,
+            mixin_key: &mixin_key,
+            wts,
+        },
+    );
+    send(context, prepared).await
+}
+
+/// 删除动态。
+pub async fn remove_dynamic(context: VideoWriteContext, dyn_id_str: String) -> WriteResult {
+    send(context, api::remove_request(&dyn_id_str)).await
+}
+
+/// 评论区开关 / 精选（动态详情「互动设置」）。
+pub async fn reply_subject_modify(
+    context: VideoWriteContext,
+    oid: i64,
+    reply_type: i64,
+    action: i64,
+) -> ReplySubjectModifyResult {
+    let (ctx, transport) = context.split();
+    let joined = init::runtime()
+        .spawn(async move {
+            api::send_reply_subject_modify(&transport, &ctx, oid, reply_type, action).await
+        })
+        .await;
+    match flatten(joined) {
+        Ok(toast) => ReplySubjectModifyResult {
+            toast,
+            error_kind: None,
+            error_detail: None,
+            error_code: None,
+        },
+        Err(e) => ReplySubjectModifyResult {
+            toast: None,
+            error_kind: Some(e.kind().to_string()),
+            error_detail: Some(e.detail().to_owned()),
+            error_code: e.code(),
+        },
+    }
+}
+
+async fn send(
+    context: VideoWriteContext,
+    prepared: bili_api::request::PreparedWrite,
+) -> WriteResult {
+    let (ctx, transport) = context.split();
+    let joined = init::runtime()
+        .spawn(async move { api::send(&transport, &ctx, &prepared).await })
+        .await;
+    WriteResult::from_result(flatten(joined))
+}

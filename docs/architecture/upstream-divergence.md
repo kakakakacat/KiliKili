@@ -1500,6 +1500,21 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 
 按 §6 只记增量：修改 **−6**、仅重命名 **−11**、实质 **+5**、新增 **+16**、删除 **+8**。
 
+### 发布 / 转发 / 编辑 / 删除动态与评论区开关（#489，2026-12-02）
+
+发新动态、转发、编辑（`feed/create/dyn`、`feed/edit/dyn`）、删除（`feed/operate/remove`）与
+动态详情「互动设置」的评论区开关（`reply/subject/modify`）改由 `bili_api::dyn_publish` 发；
+`dyn_req` 的正文节点（编辑器段落 → `type`/`biz_id`、转发转发时的 `//@作者:原文`）、`scene`、
+`option`、`upload_id` 规则在 `bili_domain::dyn_publish`。删掉 `lib/http/msg.dart`、
+`lib/http/reply.dart`、`DynamicsHttp.{createDynamic,editDyn}`，发布页基类的 `getRichContent`
+换成只交出编辑器段落的 `dynEditItems`，转发页的 `getRepostContent` 换成 `_repostSource`。
+同步上游时这几条请求与节点拼法改 Rust，不要把 Dart 请求或 `contents` 拼接加回来。
+
+按 §6 只记增量：修改 **−2**、实质 **−2**、新增 **+5**、删除 **+2**（其余六个宿主文件此前
+已有非重命名提交，分类不变）。
+与 #488 合并后 `DynamicsHttp` 已无方法，`lib/http/dynamics.dart` 整个删除：在上面的增量之外再记
+实质 **−1**、删除 **+1**。
+
 ### 附加卡预约按钮与投票面板规则（#491，2026-12-02）
 
 预约卡显不显示、按钮文字 / 灰态 / 能否点（`reserve_shown` / `reserve_button`），投票面板能否投、

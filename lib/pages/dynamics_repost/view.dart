@@ -6,8 +6,8 @@ import 'package:kilikili/common/widgets/flutter/text_field/text_field.dart';
 import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/common/widgets/scroll_physics.dart'
     show platformClampingPhysics;
-import 'package:kilikili/http/dynamics.dart';
 import 'package:kilikili/http/loading_state.dart';
+import 'package:kilikili/services/rust/rust_dyn_publish.dart';
 import 'package:kilikili/services/rust/rust_reply_write.dart';
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/models_new/dynamic/dyn_mention/item.dart';
@@ -15,7 +15,6 @@ import 'package:kilikili/pages/common/publish/common_rich_text_pub_page.dart';
 import 'package:kilikili/pages/dynamics_mention/controller.dart';
 import 'package:kilikili/pages/emote/controller.dart';
 import 'package:kilikili/pages/emote/view.dart';
-import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/request_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -408,43 +407,26 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
   @override
   Widget? get customPanel => EmotePanel(onChoose: onChooseEmote);
 
-  List<Map<String, dynamic>>? getRepostContent(DynamicItemModel item) {
-    try {
-      return [
-        {"raw_text": "//", "type": 1, "biz_id": ""},
-        {
-          "raw_text": "@${item.modules.moduleAuthor!.name}",
-          "type": 2,
-          "biz_id": item.modules.moduleAuthor!.mid.toString(),
-        },
-        {"raw_text": ":", "type": 1, "biz_id": ""},
-        ...item.modules.moduleDynamic!.desc!.richTextNodes!.map(
-          (e) {
-            int type;
-            String bizId;
-            switch (e.type) {
-              case 'RICH_TEXT_NODE_TYPE_EMOJI':
-                type = 9;
-                bizId = '';
-              case 'RICH_TEXT_NODE_TYPE_AT':
-                type = 2;
-                bizId = e.rid ?? '';
-              case 'RICH_TEXT_NODE_TYPE_TEXT':
-              default:
-                type = 1;
-                bizId = '';
-            }
-            return {
-              "raw_text": e.origText,
-              "type": type,
-              "biz_id": bizId,
-            };
-          },
-        ),
-      ];
-    } catch (_) {
-      return null;
-    }
+  /// 转发一条转发时，被转那条的作者与正文节点；`//@作者:原文` 由 Rust 拼
+  /// （`bili_domain::dyn_publish::repost_nodes`）。缺作者或正文时不接。
+  DynRepostSource? _repostSource(DynamicItemModel item) {
+    final author = item.modules.moduleAuthor;
+    final nodes = item.modules.moduleDynamic?.desc?.richTextNodes;
+    final name = author?.name;
+    final mid = author?.mid;
+    if (name == null || mid == null || nodes == null) return null;
+    return DynRepostSource(
+      authorName: name,
+      authorMid: mid,
+      nodes: [
+        for (final e in nodes)
+          DynRepostNode(
+            nodeType: e.type ?? '',
+            origText: e.origText ?? '',
+            rid: e.rid,
+          ),
+      ],
+    );
   }
 
   Future<void> _replyIfNeeded() async {
@@ -474,21 +456,19 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
   Future<void> onCustomPublish({List? pictures}) async {
     SmartDialog.showLoading();
     _replyIfNeeded();
-    List<Map<String, dynamic>>? richContent = getRichContent();
-    final hasRichText = richContent != null;
-    List<Map<String, dynamic>>? repostContent = widget.item?.orig != null
-        ? getRepostContent(widget.item!)
-        : null;
-    if (hasRichText && repostContent != null) {
-      richContent.addAll(repostContent);
-    }
-    final res = await DynamicsHttp.createDynamic(
-      mid: Accounts.main.mid,
-      dynIdStr: widget.item?.idStr ?? widget.dynIdStr,
-      rid: widget.rid,
-      dynType: widget.dynType,
-      rawText: hasRichText ? null : editController.text,
-      extraContent: richContent ?? repostContent,
+    final item = widget.item;
+    final res = await RustDynPublish.create(
+      draft: DynPublishDraft(
+        text: editController.text,
+        items: dynEditItems,
+        repostSource: item?.orig != null ? _repostSource(item!) : null,
+        privatePub: false,
+      ),
+      repost: DynRepostTarget(
+        dynIdStr: item?.idStr ?? widget.dynIdStr,
+        rid: widget.rid,
+        dynType: widget.dynType,
+      ),
     );
     SmartDialog.dismiss();
     if (res case Success(:final response)) {
@@ -496,7 +476,7 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
       Get.back();
       SmartDialog.showToast('转发成功');
       widget.onSuccess?.call();
-      final id = response?['dyn_id'];
+      final id = response.dynId;
       RequestUtils.insertCreatedDyn(id);
       RequestUtils.checkCreatedDyn(
         id: id,

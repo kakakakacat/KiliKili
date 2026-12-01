@@ -13,11 +13,12 @@
 //!   `20 × 1.1`）；`class` 含 `cut-off` 或 `style` 有 `max-height` 的是图片
 //!   分割线；
 //! - `h1`/`h2` 21 号粗体，`h3`–`h6` 16 号粗体，`figcaption` 15.75 号居中；
-//! - 空白按 HTML 规则折叠，`<br>` 换行，`<pre>` 原样保留。
+//! - 空白按 HTML 规则折叠，`<br>` 换行，`<pre>` 原样保留；
+//! - `<a>` 只上色不可点（同基线）。
 
 use super::{
     ArticleBlock, ArticleBlockKind, ArticleCode, ArticleListItem, ArticleNode, ArticleNodeKind,
-    ArticlePic, ArticleTap, ArticleTapKind, parse_hex_color,
+    ArticlePic, parse_hex_color,
 };
 
 // ======================================== 解析成树
@@ -631,13 +632,15 @@ impl Inline {
         if text.is_empty() {
             return;
         }
-        let tap = style
+        // 链接：同基线只上主色、**不可点**（flutter_html 没给 onLinkTap）；
+        // 地址留在 `jump_url`，要不要可点等所有者定（#487）。
+        let href = style
             .href
             .as_deref()
             .filter(|h| !h.is_empty())
-            .map(|h| ArticleTap::new(ArticleTapKind::Url, normalize_href(h)));
+            .map(normalize_href);
         let node = ArticleNode {
-            kind: if tap.is_some() {
+            kind: if href.is_some() {
                 ArticleNodeKind::Rich
             } else {
                 ArticleNodeKind::Word
@@ -648,9 +651,8 @@ impl Inline {
             italic: style.italic,
             strikethrough: style.strike,
             color: style.color,
-            jump_url: tap.as_ref().map(|t| t.value.clone()),
+            jump_url: href,
             emoji_size: 1.0,
-            tap,
             ..ArticleNode::default()
         };
         // 同样式的相邻文字并成一个节点。
@@ -727,7 +729,7 @@ fn same_style(a: &ArticleNode, b: &ArticleNode) -> bool {
         && a.italic == b.italic
         && a.strikethrough == b.strikethrough
         && a.color == b.color
-        && a.tap == b.tap
+        && a.jump_url == b.jump_url
         && (a.font_size - b.font_size).abs() < f64::EPSILON
 }
 
@@ -780,7 +782,8 @@ mod tests {
             .iter()
             .find(|n| n.kind == ArticleNodeKind::Rich)
             .unwrap();
-        assert_eq!(link.tap.as_ref().unwrap().value, "https://b23.tv/x");
+        assert_eq!(link.jump_url.as_deref(), Some("https://b23.tv/x"));
+        assert_eq!(link.tap, None);
         assert_eq!(link.rich_type, None);
         assert_eq!(blocks[2].align, 1);
         assert_eq!(blocks[2].nodes[0].color, Some(0xFFFF_0000));

@@ -172,16 +172,21 @@ pub fn parse_article_view(body: &str, cv_id: &str) -> Result<ArticleView, Domain
         .and_then(|o| obj(o, "content"))
         .and_then(|c| c.get("paragraphs"))
         .and_then(Value::as_array);
-    let blocks = if let Some(list) = paragraphs {
-        Some(parse_paragraphs(list, cv_id))
+    // 大图浏览列表只收图文段落（同基线 `images()`）；ops / HTML 的图各自
+    // 单张打开。
+    let (blocks, gallery) = if let Some(list) = paragraphs {
+        let blocks = parse_paragraphs(list, cv_id);
+        let gallery = gallery_urls(&blocks);
+        (Some(blocks), gallery)
     } else {
-        string(&data, "content").map(|content| {
+        let blocks = string(&data, "content").map(|content| {
             if article_type == Some(3) {
                 ops_to_blocks(data.get("ops").and_then(Value::as_array))
             } else {
                 html_to_blocks(&content)
             }
-        })
+        });
+        (blocks, Vec::new())
     };
     Ok(ArticleView {
         id: int(&data, "id"),
@@ -195,7 +200,7 @@ pub fn parse_article_view(body: &str, cv_id: &str) -> Result<ArticleView, Domain
             .collect(),
         article_type,
         dyn_id_str: string(&data, "dyn_id_str"),
-        gallery: blocks.as_deref().map(gallery_urls).unwrap_or_default(),
+        gallery,
         blocks,
     })
 }

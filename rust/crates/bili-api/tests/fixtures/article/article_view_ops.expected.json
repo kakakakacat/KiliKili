@@ -57,9 +57,7 @@
     }
   ],
   "dyn_id_str": null,
-  "gallery": [
-    "https://i0.example.invalid/vc.png"
-  ],
+  "gallery": [],
   "id": 200000003,
   "origin_image_urls": [],
   "publish_time": 1500000000,

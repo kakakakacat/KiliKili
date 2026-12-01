@@ -507,13 +507,20 @@ class OpusContent extends StatelessWidget {
       child = fromHero(tag: '${pic.url}$hashCode', child: child);
     }
     final images = this.images();
+    final index = images.indexWhere((e) => e.url == pic.url);
     return GestureDetector(
-      onTap: () => PageUtils.imageView(
-        imgList: images,
-        initialPage: math.max(0, images.indexWhere((e) => e.url == pic.url)),
-        quality: 60,
-        tag: hashCode.toString(),
-      ),
+      // 老专栏（HTML / ops）的图不在浏览列表里，同基线单张打开。
+      onTap: () => index < 0
+          ? PageUtils.imageView(
+              imgList: [SourceModel(url: pic.url)],
+              quality: 60,
+            )
+          : PageUtils.imageView(
+              imgList: images,
+              initialPage: index,
+              quality: 60,
+              tag: hashCode.toString(),
+            ),
       child: child,
     );
   }

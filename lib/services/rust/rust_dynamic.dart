@@ -2,6 +2,7 @@ import 'package:kilikili/common/constants.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show Int64List;
 import 'package:kilikili/http/api.dart';
+import 'package:kilikili/rust/api/article.dart' as article_api;
 import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/rust/api/dyn_feed.dart' as feed_api;
@@ -413,6 +414,43 @@ abstract final class RustDynamic {
       return _unwrap(result.data, result.errorDetail, result.errorCode);
     } catch (e, st) {
       return _crashed('文集', e, st);
+    }
+  }
+
+  /// 图文详情（#487）。正文已在 Rust 统一成块；`rawJson` 过渡用，见
+  /// `OpusDetailData.rawJson`。
+  static Future<LoadingState<article_api.OpusDetailData>> opusDetail({
+    required String opusId,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    final mixinKey = await _mixinKey();
+    if (mixinKey == null) return const Error('WBI 签名密钥获取失败');
+    try {
+      final result = await article_api.opusDetail(
+        context: await _readContext(Api.opusDetail, mixinKey: mixinKey),
+        opusId: opusId,
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('图文详情', e, st);
+    }
+  }
+
+  /// 专栏详情（#487）。图文段落 / `ops` / 老专栏 HTML 都已在 Rust 转成块。
+  static Future<LoadingState<article_api.ArticleViewData>> articleView({
+    required String cvId,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    final mixinKey = await _mixinKey();
+    if (mixinKey == null) return const Error('WBI 签名密钥获取失败');
+    try {
+      final result = await article_api.articleView(
+        context: await _readContext(Api.articleView, mixinKey: mixinKey),
+        cvId: cvId,
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('专栏详情', e, st);
     }
   }
 

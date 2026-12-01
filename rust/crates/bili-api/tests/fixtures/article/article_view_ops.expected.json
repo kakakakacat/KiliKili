@@ -1,0 +1,67 @@
+{
+  "article_type": 3,
+  "author_face": "https://i0.example.invalid/af3.jpg",
+  "author_mid": 20003,
+  "author_name": "作者三",
+  "blocks": [
+    {
+      "align": 0,
+      "code": null,
+      "kind": "Text",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [
+        {
+          "bold": false,
+          "color": null,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 16.0,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Word",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "第一段文字\n"
+        }
+      ],
+      "para_type": 1,
+      "pics": [],
+      "tap": null
+    },
+    {
+      "align": 0,
+      "code": null,
+      "kind": "Pic",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [],
+      "para_type": 2,
+      "pics": [
+        {
+          "height": 200.0,
+          "is_long_pic": false,
+          "live_url": null,
+          "size": null,
+          "url": "https://i0.example.invalid/vc.png",
+          "width": 600.0
+        }
+      ],
+      "tap": {
+        "kind": "Video",
+        "value": "BV1aa411c7mD"
+      }
+    }
+  ],
+  "dyn_id_str": null,
+  "gallery": [
+    "https://i0.example.invalid/vc.png"
+  ],
+  "id": 200000003,
+  "origin_image_urls": [],
+  "publish_time": 1500000000,
+  "title": "type 3 专栏"
+}

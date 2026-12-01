@@ -645,15 +645,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.7.0"
-  flutter_html:
-    dependency: "direct main"
-    description:
-      path: "."
-      ref: dev
-      resolved-ref: e33a789a4dce561267a995d3bc48c638c3950e02
-      url: "https://github.com/bggRGjQaUbCoE/flutter_html.git"
-    source: git
-    version: "3.0.0"
   flutter_inappwebview:
     dependency: "direct main"
     description:
@@ -1107,14 +1098,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.1.0"
-  list_counter:
-    dependency: transitive
-    description:
-      name: list_counter
-      sha256: c447ae3dfcd1c55f0152867090e67e219d42fe6d4f2807db4bbe8b8d69912237
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.2"
   live_photo_maker:
     dependency: "direct main"
     description:

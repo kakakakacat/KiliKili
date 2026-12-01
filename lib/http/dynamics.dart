@@ -7,7 +7,6 @@ import 'package:kilikili/http/reply.dart';
 import 'package:kilikili/models/common/reply/reply_option_type.dart';
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/models/dynamics/up.dart';
-import 'package:kilikili/models_new/article/article_view/data.dart';
 import 'package:kilikili/models_new/dynamic/dyn_mention/data.dart';
 import 'package:kilikili/models_new/dynamic/dyn_mention/group.dart';
 import 'package:kilikili/models_new/dynamic/dyn_topic_feed/topic_card_list.dart';
@@ -29,14 +28,14 @@ import 'package:dio/dio.dart';
 ///
 /// 剩下这些留在 Dart 是**刻意的**，分两类，别顺手一起迁：
 ///
-/// 1. **经过枢纽模型的**——`dynamicDetail`、`opusDetail`、`topicFeed`、
-///    `topicFold`。它们全部产出或消费 `lib/models/dynamics/result.dart`
-///    里的 `DynamicItemModel`（多态卡片树）。关注动态流 `followDynamic`
-///    已随 #485 迁到 Rust（`RustDynamic.followFeed`，卡片模型在
-///    `bili_domain::dyn_card`），剩下这几条随 #486 / #487 / #488。
+/// 1. **经过枢纽模型的**——`dynamicDetail`、`topicFeed`、`topicFold`。它们
+///    全部产出或消费 `lib/models/dynamics/result.dart` 里的
+///    `DynamicItemModel`（多态卡片树）。关注动态流 `followDynamic` 已随 #485
+///    迁到 Rust（`RustDynamic.followFeed`，卡片模型在
+///    `bili_domain::dyn_card`），图文 / 专栏详情 `opusDetail` / `articleView`
+///    已随 #487 迁到 Rust（`RustDynamic.opusDetail/articleView`，正文块在
+///    `bili_domain::article`），剩下这几条随 #486 / #488。
 /// 2. **各有一处独立障碍的**：
-///    - `articleView`：`opus.content.paragraphs` 挂着 `ArticleContentModel`
-///      （492 行的富文本树），与卡片树同量级；
 ///    - `dynMention`：`MentionItem with MultiSelectData` 掺着 widget 层的
 ///      多选 mixin，要连同选择页一起改；
 ///    - `createDynamic` / `editDyn`：发布与编辑，参数面大且与图片上传
@@ -238,42 +237,6 @@ abstract final class DynamicsHttp {
       } catch (e, s) {
         return Error('$e\n\n$s');
       }
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
-  static Future<LoadingState<ArticleViewData>> articleView({
-    required dynamic cvId,
-  }) async {
-    final res = await Request().get(
-      Api.articleView,
-      queryParameters: await WbiSign.makSign({
-        'id': cvId,
-        'gaia_source': 'main_web',
-        'web_location': '333.976',
-      }),
-    );
-    if (res.data['code'] == 0) {
-      return Success(ArticleViewData.fromJson(res.data['data']));
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
-  static Future<LoadingState<DynamicItemModel>> opusDetail({
-    required dynamic opusId,
-  }) async {
-    final res = await Request().get(
-      Api.opusDetail,
-      queryParameters: await WbiSign.makSign({
-        'timezone_offset': '-480',
-        'features': Constants.opusDetailFeatures,
-        'id': opusId,
-      }),
-    );
-    if (res.data['code'] == 0) {
-      return Success(DynamicItemModel.fromOpusJson(res.data['data']));
     } else {
       return Error(res.data['message']);
     }

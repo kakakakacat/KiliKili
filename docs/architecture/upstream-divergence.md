@@ -538,6 +538,16 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 重命名提交触及；其余碰到的 `lib/pages/member*` 控制器此前已有实质改动）、新增 **+1**
 （`bili-domain/src/space_rules.rs`）、删除 0。见 §6 后的 #457 一节。
 
+2026-12-02（#487 分支，基于 main `d3b8d7b66`）只记增量、没有整表重算：修改 **−5**、仅重命名 **−8**、实质 **+3**
+（`lib/models/common/dynamic/article_type.dart` 此前与上游相同、现有实质改动；`lib/pages/article/view.dart`、
+`lib/pages/article/widgets/opus_content.dart` 此前只被重命名提交触及；其余碰到的 `lib/http/dynamics.dart`、
+`lib/models/dynamics/result.dart`、`lib/pages/article/controller.dart`、`lib/common/constants.dart`、`pubspec.*`
+此前已有实质改动）、新增 **+15**（`bili-domain/src/article.rs` 与 `article/html.rs`、`bili-api/src/article.rs`、
+`bili-api/tests/article_golden.rs` 与八份 fixture、`bridge_flutter/src/api/article.rs`、`lib/rust/api/article.dart`、
+`test/services/rust/article_parity_test.dart`）、删除 **+12**（`article_content_model.dart`、六个 `eva3_*.dart`、
+`models_new/article/article_view/` 三个、`pages/article/widgets/{article_ops,html_render}.dart`；其中 6 个此前只被
+重命名提交触及、6 个与上游相同）。见 §6 后的 #487 一节。
+
 2026-12-01（#431 分支，叠在 #430 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0、新增 **+2**
 （`app-slint/src/blacklist.rs`、`app-slint/ui/blacklist_page.slint`）、删除 0；没有碰上游文件。见 §6 后的 #431 一节。
 
@@ -1449,3 +1459,12 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 按 §6 对本次修改的上游文件核查：均已有非重命名提交，本次修改与分类增量均为 0；
 新增 **+2**（`lib/common/widgets/message_unread.dart`、
 `lib/pages/msg_feed_top/unread_snapshot.dart`），删除 0。
+
+### 图文 / 专栏详情（#487，2026-12-02）
+
+`DynamicsHttp.opusDetail` / `articleView` 迁到 Rust（`bili_api::article`），图文段落、老专栏
+`ops` 与 HTML 在 `bili_domain::article` 统一成正文块；`opus_content.dart` 改按块排版，
+`html_render.dart`（flutter_html）与 `article_ops.dart` 删掉，`pubspec.yaml` 去掉 `flutter_html`。
+同步上游时：上游对这几个文件的改动要改到 Rust 的块模型上，不要恢复 Dart 解析。
+`result.dart` 的 `ItemModulesModel.fromOpusJson` 不再解析 `MODULE_TYPE_CONTENT` / `MODULE_TYPE_TOP`，
+附加卡用的 `Common` 类从 `article_content_model.dart` 挪进 `result.dart`。

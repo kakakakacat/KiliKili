@@ -1,0 +1,14 @@
+{
+  "code": 0,
+  "message": "0",
+  "data": {
+    "id": 200000001,
+    "title": "脱敏老专栏",
+    "author": {"mid": 20001, "name": "专栏作者", "face": "https://i0.example.invalid/af.jpg", "pendant": {"image": ""}},
+    "publish_time": 1600000000,
+    "origin_image_urls": ["https://i0.example.invalid/cover.jpg"],
+    "type": 0,
+    "dyn_id_str": "800000000000000001",
+    "content": "<p>开头一段，<strong>加粗</strong>，<a href=\"//www.bilibili.com/read/cv1\">站内链接</a>。<img class=\"emote\" src=\"//i0.example.invalid/bfs/emote/doge.png@50w.png\" alt=\"[doge]\"></p><h1>一级标题</h1><figure class=\"img-box\" contenteditable=\"false\"><img data-src=\"//i0.example.invalid/bfs/article/pic1.jpg\" width=\"1280\" height=\"720\" data-size=\"10000\"><figcaption class=\"caption\" contenteditable=\"\">图注文字</figcaption></figure><figure class=\"img-box\"><img src=\"//i0.example.invalid/bfs/article/cut.png\" class=\"cut-off-1\"></figure><blockquote><p>引用第一段</p><p>引用第二段</p></blockquote><ul class=\" list-paddingleft-2\"><li><p>无序一</p></li><li><p>无序二</p></li></ul><ol><li><p>有序一</p></li></ol><figure class=\"code-box\"><pre class=\"language-python\" codecontent=\"print(&quot;hi&quot;)\"></pre></figure><p style=\"text-align: center;\"><span style=\"color: #ff0000;\">红色居中</span><br>第二行&nbsp;空格</p><p><img src=\"//i0.example.invalid/bfs/mall/goods.png\"></p><hr><p></p>"
+  }
+}

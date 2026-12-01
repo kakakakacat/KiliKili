@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:kilikili/common/widgets/pendant_avatar.dart';
 import 'package:kilikili/models/common/dynamic/dynamics_type.dart';
-import 'package:kilikili/models/dynamics/article_content_model.dart';
 import 'package:kilikili/models/model_avatar.dart';
 import 'package:kilikili/models/model_owner.dart';
 import 'package:kilikili/models_new/live/live_feed_index/watched_show.dart';
@@ -180,10 +179,8 @@ class ItemModulesModel {
   ModuleDispute? moduleDispute;
 
   // 专栏
-  ModuleTop? moduleTop;
   ModuleCollection? moduleCollection;
   List<ModuleTag>? moduleExtend; // opus的tag
-  List<ArticleContentModel>? moduleContent;
   ModuleBlocked? moduleBlocked;
   ModuleFold? moduleFold;
   ModuleTribee? moduleTribee;
@@ -222,11 +219,6 @@ class ItemModulesModel {
   ItemModulesModel.fromOpusJson(List json) {
     for (Map<String, dynamic> i in json) {
       switch (i['module_type']) {
-        case 'MODULE_TYPE_TOP':
-          moduleTop = i['module_top'] == null
-              ? null
-              : ModuleTop.fromJson(i['module_top']);
-          break;
         case 'MODULE_TYPE_TITLE':
           moduleTag = i['module_title'] == null
               ? null
@@ -241,11 +233,6 @@ class ItemModulesModel {
           moduleAuthor = i['module_author'] == null
               ? null
               : ModuleAuthorModel.fromJson(i['module_author']);
-          break;
-        case 'MODULE_TYPE_CONTENT':
-          moduleContent = (i['module_content']?['paragraphs'] as List?)
-              ?.map((i) => ArticleContentModel.fromJson(i))
-              .toList();
           break;
         case 'MODULE_TYPE_BLOCKED':
           moduleBlocked = i['module_blocked'] == null
@@ -357,34 +344,6 @@ class ModuleCollection {
     id = safeToInt(json['id']);
     name = json['name'];
     title = json['title'];
-  }
-}
-
-class ModuleTop {
-  ModuleTopDisplay? display;
-
-  ModuleTop.fromJson(Map<String, dynamic> json) {
-    display = json['display'] == null
-        ? null
-        : ModuleTopDisplay.fromJson(json['display']);
-  }
-}
-
-class ModuleTopDisplay {
-  ModuleTopAlbum? album;
-
-  ModuleTopDisplay.fromJson(Map<String, dynamic> json) {
-    album = json['album'] == null
-        ? null
-        : ModuleTopAlbum.fromJson(json['album']);
-  }
-}
-
-class ModuleTopAlbum {
-  List<Pic>? pics;
-
-  ModuleTopAlbum.fromJson(Map<String, dynamic> json) {
-    pics = (json['pics'] as List?)?.map((e) => Pic.fromJson(e)).toList();
   }
 }
 
@@ -1437,5 +1396,48 @@ class Stat {
   Stat.fromJson(Map<String, dynamic> json) {
     danmu = json['danmaku'];
     play = json['play'];
+  }
+}
+
+/// 附加卡 `additional.common` / `upower_common`。原与图文链接卡共用
+/// `article_content_model.dart` 里的同名类；图文正文随 #487 迁到 Rust 后挪到
+/// 这里，随卡片模型（#486 / #488）一起删。
+class Common {
+  Common({
+    this.cover,
+    this.desc,
+    this.desc1,
+    this.desc2,
+    this.headText,
+    this.idStr,
+    this.jumpUrl,
+    this.style,
+    this.subType,
+    this.title,
+  });
+  String? cover;
+  String? desc;
+  String? desc1;
+  String? desc2;
+  String? headText;
+  String? idStr;
+  String? jumpUrl;
+  int? style;
+  String? subType;
+  String? title;
+  String? titlePrefix;
+
+  Common.fromJson(Map<String, dynamic> json) {
+    cover = json['cover'];
+    desc = json['desc'];
+    desc1 = json['desc1'];
+    desc2 = json['desc2'];
+    headText = json['head_text'];
+    idStr = json['id_str'];
+    jumpUrl = json['jump_url'];
+    style = json['style'];
+    subType = json['sub_type'];
+    title = json['title'];
+    titlePrefix = json['title_prefix'];
   }
 }

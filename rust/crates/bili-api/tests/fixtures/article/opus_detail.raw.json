@@ -1,0 +1,106 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "item": {
+      "basic": {
+        "comment_id_str": "100000001",
+        "comment_type": 11,
+        "rid_str": "100000001",
+        "title": "脱敏图文"
+      },
+      "id_str": "900000000000000001",
+      "modules": [
+        {
+          "module_type": "MODULE_TYPE_TOP",
+          "module_top": {"display": {"album": {"pics": [{"url": "https://i0.example.invalid/top.jpg", "width": 1080, "height": 720}]}}}
+        },
+        {"module_type": "MODULE_TYPE_TITLE", "module_title": {"text": "脱敏标题"}},
+        {
+          "module_type": "MODULE_TYPE_AUTHOR",
+          "module_author": {"mid": 10001, "name": "作者甲", "face": "https://i0.example.invalid/face.jpg", "pub_ts": 1700000000}
+        },
+        {
+          "module_type": "MODULE_TYPE_CONTENT",
+          "module_content": {
+            "paragraphs": [
+              {
+                "para_type": 1,
+                "align": 0,
+                "text": {
+                  "nodes": [
+                    {"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "普通文字", "font_size": 17, "style": {}}},
+                    {"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "无样式大字", "font_size": 20}},
+                    {"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "小号", "font_size": 0, "font_level": "small"}},
+                    {"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "红色粗体", "color": "#fb7299", "style": {"bold": true, "font_level": "xxLarge"}}},
+                    {"type": "TEXT_NODE_TYPE_RICH", "rich": {"type": "RICH_TEXT_NODE_TYPE_AT", "text": "@某人", "rid": "10002", "orig_text": "@某人"}},
+                    {"type": "TEXT_NODE_TYPE_RICH", "rich": {"type": "RICH_TEXT_NODE_TYPE_WEB", "text": "网页链接", "jump_url": "https://www.example.invalid/x", "style": {"italic": true}}},
+                    {"type": "TEXT_NODE_TYPE_RICH", "rich": {"type": "RICH_TEXT_NODE_TYPE_EMOJI", "text": "[doge]", "orig_text": "[doge]", "emoji": {"icon_url": "https://i0.example.invalid/doge.png", "webp_url": "", "size": 2}}},
+                    {"type": "TEXT_NODE_TYPE_RICH", "rich": {"type": "RICH_TEXT_NODE_TYPE_VOTE", "text": "投票", "rid": "3001"}},
+                    {"type": "TEXT_NODE_TYPE_RICH", "rich": {"type": "RICH_TEXT_NODE_TYPE_LOTTERY", "text": "互动抽奖", "rid": "4001"}},
+                    {"type": "TEXT_NODE_TYPE_FORMULA", "formula": {"latex_content": "E=mc^2"}}
+                  ]
+                }
+              },
+              {"para_type": 1, "align": 1, "text": {"nodes": [{"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "居中", "font_size": 16}}]}},
+              {
+                "para_type": 2,
+                "pic": {"style": 1, "pics": [{"url": "https://i0.example.invalid/long.jpg", "width": 1000, "height": 3000, "size": 512.5}]}
+              },
+              {
+                "para_type": 2,
+                "pic": {"style": 2, "pics": [
+                  {"url": "https://i0.example.invalid/a.jpg", "width": 800, "height": 600},
+                  {"url": "https://i0.example.invalid/b.jpg", "width": 0, "height": "600", "live_url": "https://v.example.invalid/b.mov"}
+                ]}
+              },
+              {"para_type": 3, "line": {"pic": {"url": "https://i0.example.invalid/line.png", "height": 24}}},
+              {"para_type": 3, "line": {}},
+              {
+                "para_type": 4,
+                "blockquote": {"children": [
+                  {"para_type": 1, "text": {"nodes": [{"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "引用一", "font_size": 16}}]}},
+                  {"para_type": 1, "text": {"nodes": [{"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "引用二", "font_size": 16}}]}}
+                ]}
+              },
+              {
+                "para_type": 5,
+                "list": {"style": 1, "items": [
+                  {"level": 1, "order": 1, "nodes": [{"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "项一", "font_size": 16}}]},
+                  {"level": 1, "order": 2, "nodes": [{"type": "TEXT_NODE_TYPE_RICH", "rich": {"type": "RICH_TEXT_NODE_TYPE_WEB", "text": "项二链接", "jump_url": "https://www.example.invalid/y"}}]}
+                ]}
+              },
+              {
+                "para_type": 5,
+                "list": {"style": 2, "items": [{"level": 1, "order": 1}], "children": [
+                  {"children": [{"para_type": 1, "text": {"nodes": [{"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "嵌套项", "font_size": 16}}]}}]}
+                ]}
+              },
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_UGC", "oid": "5001", "ugc": {"cover": "https://i0.example.invalid/u.jpg", "title": "稿件标题", "desc_second": "1万播放", "jump_url": "https://www.bilibili.com/video/BV1xx411c7mD", "duration": "03:00"}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_ITEM_NULL", "oid": "5002", "item_null": {"text": "内容已失效"}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_COMMON", "common": {"cover": "https://i0.example.invalid/c.jpg", "title": "通用卡", "desc1": "描述一", "jump_url": "https://www.example.invalid/c"}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_LIVE", "live": {"cover": "https://i0.example.invalid/l.jpg", "title": "直播间", "desc_first": "分区", "live_state": 1, "jump_url": "https://live.bilibili.com/1"}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_OPUS", "opus": {"cover": "https://i0.example.invalid/o.jpg", "title": "另一篇", "author": {"mid": 10003, "name": "作者乙"}, "stat": {"view": "123"}, "jump_url": "https://www.bilibili.com/opus/2"}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_VOTE", "oid": "6001", "vote": {"desc": "投票题目", "join_num": 12}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_MUSIC", "music": {"cover": "https://i0.example.invalid/m.jpg", "title": "歌曲", "label": "音乐", "jump_url": "https://m.example.invalid/au1"}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_GOODS", "goods": {"head_text": "商品", "items": [{"cover": "https://i0.example.invalid/g.jpg", "name": "商品名", "brief": "", "price": "9.9", "jump_url": "https://mall.example.invalid/g"}]}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_EVA3_VIDEO", "eva3_video": {"info": {"cover": "https://i0.example.invalid/ev.jpg", "title": "新版视频卡", "jump_url": "https://www.bilibili.com/video/BV1yy411c7mD", "stat_infos": [{"text": "1万"}, {"text": "20"}], "video_ts": {"duration_text": "10:00"}}}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_EVA3_OPUS", "eva3_opus": {"info": {"title": "新版图文卡", "content": "摘要", "jump_url": "https://www.bilibili.com/opus/3", "author_name": "作者丙", "view": "1阅读", "reply": "2评论", "badge": "专栏", "pics": [{"src": "https://i0.example.invalid/eo.jpg", "width": "100", "height": "100"}]}}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_EVA3_USER", "eva3_user": {"info": {"user": {"mid": "10004", "name": "用户丁", "face": "https://i0.example.invalid/f4.jpg"}, "follower": "1万粉丝", "like": "2万获赞", "desc": "简介"}}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_EVA3_TOY", "eva3_toy": {"info": {"title": "手办", "poster": "https://i0.example.invalid/t.jpg", "stat_text": "100人想要", "jump_uri": "https://toy.example.invalid/1", "up": {"mid": "10005", "name": "UP戊"}}}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_EVA3_VOTE", "eva3_vote": {"info": {"vote_id": "6002", "join_num": "15000", "title": "新版投票"}}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_EVA3_COMMENT", "eva3_comment": {"resource_url": "https://www.bilibili.com/video/BV1zz411c7mD#reply1", "info": {"id": "7001", "link_show_text": "评论", "source": {"desc": "评论原文"}}}}}},
+              {"para_type": 6, "link_card": {"card": {"type": "LINK_CARD_TYPE_FUTURE", "oid": "8001"}}},
+              {"para_type": 7, "code": {"content": "fn main() {\n    println!(\"hi\");\n}", "lang": "language-rust"}},
+              {"para_type": 8, "heading": {"nodes": [{"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "小标题", "font_size": 22, "style": {"bold": true}}}]}},
+              {"para_type": 99, "text": {"nodes": [{"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "未知段落", "font_size": 16}}]}}
+            ]
+          }
+        },
+        {"module_type": "MODULE_TYPE_STAT", "module_stat": {"comment": {"count": 1}, "forward": {"count": 2}, "like": {"count": 3, "status": false}, "favorite": {"count": 4, "status": false}}},
+        {"module_type": "MODULE_TYPE_EXTEND", "module_extend": {"items": [{"text": "标签"}]}}
+      ]
+    }
+  }
+}

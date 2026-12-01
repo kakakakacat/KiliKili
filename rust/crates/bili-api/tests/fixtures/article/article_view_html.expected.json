@@ -1,0 +1,398 @@
+{
+  "article_type": 0,
+  "author_face": "https://i0.example.invalid/af.jpg",
+  "author_mid": 20001,
+  "author_name": "专栏作者",
+  "blocks": [
+    {
+      "align": 0,
+      "code": null,
+      "kind": "Text",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [
+        {
+          "bold": false,
+          "color": null,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 16.0,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Word",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "开头一段，"
+        },
+        {
+          "bold": true,
+          "color": null,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 16.0,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Word",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "加粗"
+        },
+        {
+          "bold": false,
+          "color": null,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 16.0,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Word",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "，"
+        },
+        {
+          "bold": false,
+          "color": null,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 16.0,
+          "italic": false,
+          "jump_url": "https://www.bilibili.com/read/cv1",
+          "kind": "Rich",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": {
+            "kind": "Url",
+            "value": "https://www.bilibili.com/read/cv1"
+          },
+          "text": "站内链接"
+        },
+        {
+          "bold": false,
+          "color": null,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 16.0,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Word",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "。"
+        },
+        {
+          "bold": false,
+          "color": null,
+          "emoji_size": 1.1,
+          "emoji_url": "//i0.example.invalid/bfs/emote/doge.png",
+          "font_size": 16.0,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Emoji",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "[doge]"
+        }
+      ],
+      "para_type": 1,
+      "pics": [],
+      "tap": null
+    },
+    {
+      "align": 0,
+      "code": null,
+      "kind": "Heading",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [
+        {
+          "bold": true,
+          "color": null,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 21.0,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Word",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "一级标题"
+        }
+      ],
+      "para_type": 8,
+      "pics": [],
+      "tap": null
+    },
+    {
+      "align": 0,
+      "code": null,
+      "kind": "Pic",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [],
+      "para_type": 2,
+      "pics": [
+        {
+          "height": 720.0,
+          "is_long_pic": false,
+          "live_url": null,
+          "size": null,
+          "url": "//i0.example.invalid/bfs/article/pic1.jpg",
+          "width": 1280.0
+        }
+      ],
+      "tap": null
+    },
+    {
+      "align": 1,
+      "code": null,
+      "kind": "Text",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [
+        {
+          "bold": false,
+          "color": null,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 15.75,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Word",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "图注文字"
+        }
+      ],
+      "para_type": 1,
+      "pics": [],
+      "tap": null
+    },
+    {
+      "align": 0,
+      "code": null,
+      "kind": "Line",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [],
+      "para_type": 3,
+      "pics": [
+        {
+          "height": null,
+          "is_long_pic": false,
+          "live_url": null,
+          "size": null,
+          "url": "//i0.example.invalid/bfs/article/cut.png",
+          "width": null
+        }
+      ],
+      "tap": null
+    },
+    {
+      "align": 0,
+      "code": null,
+      "kind": "Quote",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [
+        {
+          "bold": false,
+          "color": null,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 16.0,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Word",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "引用第一段\n引用第二段"
+        }
+      ],
+      "para_type": 4,
+      "pics": [],
+      "tap": null
+    },
+    {
+      "align": 0,
+      "code": null,
+      "kind": "List",
+      "link_card": null,
+      "list_items": [
+        {
+          "level": 1,
+          "nodes": [
+            {
+              "bold": false,
+              "color": null,
+              "emoji_size": 1.0,
+              "emoji_url": null,
+              "font_size": 16.0,
+              "italic": false,
+              "jump_url": null,
+              "kind": "Word",
+              "rich_type": null,
+              "strikethrough": false,
+              "tap": null,
+              "text": "无序一"
+            }
+          ],
+          "order": 0
+        },
+        {
+          "level": 1,
+          "nodes": [
+            {
+              "bold": false,
+              "color": null,
+              "emoji_size": 1.0,
+              "emoji_url": null,
+              "font_size": 16.0,
+              "italic": false,
+              "jump_url": null,
+              "kind": "Word",
+              "rich_type": null,
+              "strikethrough": false,
+              "tap": null,
+              "text": "无序二"
+            }
+          ],
+          "order": 0
+        }
+      ],
+      "list_plain": false,
+      "nodes": [],
+      "para_type": 5,
+      "pics": [],
+      "tap": null
+    },
+    {
+      "align": 0,
+      "code": null,
+      "kind": "List",
+      "link_card": null,
+      "list_items": [
+        {
+          "level": 1,
+          "nodes": [
+            {
+              "bold": false,
+              "color": null,
+              "emoji_size": 1.0,
+              "emoji_url": null,
+              "font_size": 16.0,
+              "italic": false,
+              "jump_url": null,
+              "kind": "Word",
+              "rich_type": null,
+              "strikethrough": false,
+              "tap": null,
+              "text": "有序一"
+            }
+          ],
+          "order": 1
+        }
+      ],
+      "list_plain": false,
+      "nodes": [],
+      "para_type": 5,
+      "pics": [],
+      "tap": null
+    },
+    {
+      "align": 0,
+      "code": {
+        "content": "print(\"hi\")",
+        "lang": "language-python",
+        "languages": [
+          "python"
+        ]
+      },
+      "kind": "Code",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [],
+      "para_type": 7,
+      "pics": [],
+      "tap": null
+    },
+    {
+      "align": 1,
+      "code": null,
+      "kind": "Text",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [
+        {
+          "bold": false,
+          "color": 4294901760,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 16.0,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Word",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "红色居中\n"
+        },
+        {
+          "bold": false,
+          "color": null,
+          "emoji_size": 1.0,
+          "emoji_url": null,
+          "font_size": 16.0,
+          "italic": false,
+          "jump_url": null,
+          "kind": "Word",
+          "rich_type": null,
+          "strikethrough": false,
+          "tap": null,
+          "text": "第二行 空格"
+        }
+      ],
+      "para_type": 1,
+      "pics": [],
+      "tap": null
+    },
+    {
+      "align": 0,
+      "code": null,
+      "kind": "Line",
+      "link_card": null,
+      "list_items": [],
+      "list_plain": false,
+      "nodes": [],
+      "para_type": 3,
+      "pics": [],
+      "tap": null
+    }
+  ],
+  "dyn_id_str": "800000000000000001",
+  "gallery": [
+    "//i0.example.invalid/bfs/article/pic1.jpg"
+  ],
+  "id": 200000001,
+  "origin_image_urls": [
+    "https://i0.example.invalid/cover.jpg"
+  ],
+  "publish_time": 1600000000,
+  "title": "脱敏老专栏"
+}

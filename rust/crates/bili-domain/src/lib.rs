@@ -5,6 +5,7 @@
 //! 的情况下独立测试。
 
 pub mod account;
+pub mod article;
 pub mod audio;
 pub mod danmaku;
 pub mod danmaku_filter;

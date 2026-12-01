@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'package:kilikili/rust/api/account.dart';
+import 'package:kilikili/rust/api/article.dart';
 import 'package:kilikili/rust/api/audio.dart';
 import 'package:kilikili/rust/api/cast.dart';
 import 'package:kilikili/rust/api/cover_scrim.dart';
@@ -107,16 +108,40 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppWriteContext dco_decode_app_write_context(dynamic raw);
 
   @protected
+  ArticleBlock dco_decode_article_block(dynamic raw);
+
+  @protected
+  ArticleBlockKind dco_decode_article_block_kind(dynamic raw);
+
+  @protected
+  ArticleCode dco_decode_article_code(dynamic raw);
+
+  @protected
+  ArticleFavPlan dco_decode_article_fav_plan(dynamic raw);
+
+  @protected
+  ArticleGoods dco_decode_article_goods(dynamic raw);
+
+  @protected
   ArticleInfoData dco_decode_article_info_data(dynamic raw);
 
   @protected
   ArticleInfoResult dco_decode_article_info_result(dynamic raw);
 
   @protected
+  ArticleKind dco_decode_article_kind(dynamic raw);
+
+  @protected
+  ArticleLinkCard dco_decode_article_link_card(dynamic raw);
+
+  @protected
   ArticleListData dco_decode_article_list_data(dynamic raw);
 
   @protected
   ArticleListInfoData dco_decode_article_list_info_data(dynamic raw);
+
+  @protected
+  ArticleListItem dco_decode_article_list_item(dynamic raw);
 
   @protected
   ArticleListItemData dco_decode_article_list_item_data(dynamic raw);
@@ -128,7 +153,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ArticleListResult dco_decode_article_list_result(dynamic raw);
 
   @protected
+  ArticleNode dco_decode_article_node(dynamic raw);
+
+  @protected
+  ArticleNodeKind dco_decode_article_node_kind(dynamic raw);
+
+  @protected
+  ArticlePic dco_decode_article_pic(dynamic raw);
+
+  @protected
   ArticleStatsData dco_decode_article_stats_data(dynamic raw);
+
+  @protected
+  ArticleTap dco_decode_article_tap(dynamic raw);
+
+  @protected
+  ArticleTapKind dco_decode_article_tap_kind(dynamic raw);
+
+  @protected
+  ArticleViewData dco_decode_article_view_data(dynamic raw);
+
+  @protected
+  ArticleViewResult dco_decode_article_view_result(dynamic raw);
 
   @protected
   Artist dco_decode_artist(dynamic raw);
@@ -212,7 +258,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppWriteContext dco_decode_box_autoadd_app_write_context(dynamic raw);
 
   @protected
+  ArticleCode dco_decode_box_autoadd_article_code(dynamic raw);
+
+  @protected
   ArticleInfoData dco_decode_box_autoadd_article_info_data(dynamic raw);
+
+  @protected
+  ArticleLinkCard dco_decode_box_autoadd_article_link_card(dynamic raw);
 
   @protected
   ArticleListData dco_decode_box_autoadd_article_list_data(dynamic raw);
@@ -229,6 +281,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ArticleStatsData dco_decode_box_autoadd_article_stats_data(dynamic raw);
+
+  @protected
+  ArticleTap dco_decode_box_autoadd_article_tap(dynamic raw);
+
+  @protected
+  ArticleViewData dco_decode_box_autoadd_article_view_data(dynamic raw);
 
   @protected
   AtFeed dco_decode_box_autoadd_at_feed(dynamic raw);
@@ -616,6 +674,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OfficialVerify dco_decode_box_autoadd_official_verify(dynamic raw);
+
+  @protected
+  OpusDetailData dco_decode_box_autoadd_opus_detail_data(dynamic raw);
 
   @protected
   PasswordLoginState dco_decode_box_autoadd_password_login_state(dynamic raw);
@@ -1650,6 +1711,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LikeTotal dco_decode_like_total(dynamic raw);
 
   @protected
+  LinkCardKind dco_decode_link_card_kind(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
@@ -1659,7 +1723,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AiOutlinePart> dco_decode_list_ai_outline_part(dynamic raw);
 
   @protected
+  List<ArticleBlock> dco_decode_list_article_block(dynamic raw);
+
+  @protected
+  List<ArticleGoods> dco_decode_list_article_goods(dynamic raw);
+
+  @protected
+  List<ArticleListItem> dco_decode_list_article_list_item(dynamic raw);
+
+  @protected
   List<ArticleListItemData> dco_decode_list_article_list_item_data(dynamic raw);
+
+  @protected
+  List<ArticleNode> dco_decode_list_article_node(dynamic raw);
+
+  @protected
+  List<ArticlePic> dco_decode_list_article_pic(dynamic raw);
 
   @protected
   List<Artist> dco_decode_list_artist(dynamic raw);
@@ -2617,7 +2696,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AiConclusion? dco_decode_opt_box_autoadd_ai_conclusion(dynamic raw);
 
   @protected
+  ArticleCode? dco_decode_opt_box_autoadd_article_code(dynamic raw);
+
+  @protected
   ArticleInfoData? dco_decode_opt_box_autoadd_article_info_data(dynamic raw);
+
+  @protected
+  ArticleLinkCard? dco_decode_opt_box_autoadd_article_link_card(dynamic raw);
 
   @protected
   ArticleListData? dco_decode_opt_box_autoadd_article_list_data(dynamic raw);
@@ -2633,6 +2718,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ArticleStatsData? dco_decode_opt_box_autoadd_article_stats_data(dynamic raw);
+
+  @protected
+  ArticleTap? dco_decode_opt_box_autoadd_article_tap(dynamic raw);
+
+  @protected
+  ArticleViewData? dco_decode_opt_box_autoadd_article_view_data(dynamic raw);
 
   @protected
   AtFeed? dco_decode_opt_box_autoadd_at_feed(dynamic raw);
@@ -2967,6 +3058,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OfficialVerify? dco_decode_opt_box_autoadd_official_verify(dynamic raw);
+
+  @protected
+  OpusDetailData? dco_decode_opt_box_autoadd_opus_detail_data(dynamic raw);
 
   @protected
   PasswordLoginState? dco_decode_opt_box_autoadd_password_login_state(
@@ -3369,6 +3463,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AiOutlinePart>? dco_decode_opt_list_ai_outline_part(dynamic raw);
 
   @protected
+  List<ArticleBlock>? dco_decode_opt_list_article_block(dynamic raw);
+
+  @protected
   List<BgmRecommend>? dco_decode_opt_list_bgm_recommend(dynamic raw);
 
   @protected
@@ -3527,6 +3624,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ViewPoint>? dco_decode_opt_list_view_point(dynamic raw);
+
+  @protected
+  OpusDetailData dco_decode_opus_detail_data(dynamic raw);
+
+  @protected
+  OpusDetailResult dco_decode_opus_detail_result(dynamic raw);
 
   @protected
   PasswordLoginResult dco_decode_password_login_result(dynamic raw);
@@ -4665,6 +4768,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppWriteContext sse_decode_app_write_context(SseDeserializer deserializer);
 
   @protected
+  ArticleBlock sse_decode_article_block(SseDeserializer deserializer);
+
+  @protected
+  ArticleBlockKind sse_decode_article_block_kind(SseDeserializer deserializer);
+
+  @protected
+  ArticleCode sse_decode_article_code(SseDeserializer deserializer);
+
+  @protected
+  ArticleFavPlan sse_decode_article_fav_plan(SseDeserializer deserializer);
+
+  @protected
+  ArticleGoods sse_decode_article_goods(SseDeserializer deserializer);
+
+  @protected
   ArticleInfoData sse_decode_article_info_data(SseDeserializer deserializer);
 
   @protected
@@ -4673,12 +4791,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ArticleKind sse_decode_article_kind(SseDeserializer deserializer);
+
+  @protected
+  ArticleLinkCard sse_decode_article_link_card(SseDeserializer deserializer);
+
+  @protected
   ArticleListData sse_decode_article_list_data(SseDeserializer deserializer);
 
   @protected
   ArticleListInfoData sse_decode_article_list_info_data(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ArticleListItem sse_decode_article_list_item(SseDeserializer deserializer);
 
   @protected
   ArticleListItemData sse_decode_article_list_item_data(
@@ -4696,7 +4823,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ArticleNode sse_decode_article_node(SseDeserializer deserializer);
+
+  @protected
+  ArticleNodeKind sse_decode_article_node_kind(SseDeserializer deserializer);
+
+  @protected
+  ArticlePic sse_decode_article_pic(SseDeserializer deserializer);
+
+  @protected
   ArticleStatsData sse_decode_article_stats_data(SseDeserializer deserializer);
+
+  @protected
+  ArticleTap sse_decode_article_tap(SseDeserializer deserializer);
+
+  @protected
+  ArticleTapKind sse_decode_article_tap_kind(SseDeserializer deserializer);
+
+  @protected
+  ArticleViewData sse_decode_article_view_data(SseDeserializer deserializer);
+
+  @protected
+  ArticleViewResult sse_decode_article_view_result(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Artist sse_decode_artist(SseDeserializer deserializer);
@@ -4798,7 +4948,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ArticleCode sse_decode_box_autoadd_article_code(SseDeserializer deserializer);
+
+  @protected
   ArticleInfoData sse_decode_box_autoadd_article_info_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ArticleLinkCard sse_decode_box_autoadd_article_link_card(
     SseDeserializer deserializer,
   );
 
@@ -4819,6 +4977,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ArticleStatsData sse_decode_box_autoadd_article_stats_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ArticleTap sse_decode_box_autoadd_article_tap(SseDeserializer deserializer);
+
+  @protected
+  ArticleViewData sse_decode_box_autoadd_article_view_data(
     SseDeserializer deserializer,
   );
 
@@ -5356,6 +5522,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OfficialVerify sse_decode_box_autoadd_official_verify(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OpusDetailData sse_decode_box_autoadd_opus_detail_data(
     SseDeserializer deserializer,
   );
 
@@ -6676,6 +6847,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LikeTotal sse_decode_like_total(SseDeserializer deserializer);
 
   @protected
+  LinkCardKind sse_decode_link_card_kind(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
@@ -6687,9 +6861,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ArticleBlock> sse_decode_list_article_block(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ArticleGoods> sse_decode_list_article_goods(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ArticleListItem> sse_decode_list_article_list_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ArticleListItemData> sse_decode_list_article_list_item_data(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<ArticleNode> sse_decode_list_article_node(SseDeserializer deserializer);
+
+  @protected
+  List<ArticlePic> sse_decode_list_article_pic(SseDeserializer deserializer);
 
   @protected
   List<Artist> sse_decode_list_artist(SseDeserializer deserializer);
@@ -7931,7 +8126,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ArticleCode? sse_decode_opt_box_autoadd_article_code(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ArticleInfoData? sse_decode_opt_box_autoadd_article_info_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ArticleLinkCard? sse_decode_opt_box_autoadd_article_link_card(
     SseDeserializer deserializer,
   );
 
@@ -7953,6 +8158,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ArticleStatsData? sse_decode_opt_box_autoadd_article_stats_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ArticleTap? sse_decode_opt_box_autoadd_article_tap(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ArticleViewData? sse_decode_opt_box_autoadd_article_view_data(
     SseDeserializer deserializer,
   );
 
@@ -8441,6 +8656,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OfficialVerify? sse_decode_opt_box_autoadd_official_verify(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OpusDetailData? sse_decode_opt_box_autoadd_opus_detail_data(
     SseDeserializer deserializer,
   );
 
@@ -9003,6 +9223,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ArticleBlock>? sse_decode_opt_list_article_block(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<BgmRecommend>? sse_decode_opt_list_bgm_recommend(
     SseDeserializer deserializer,
   );
@@ -9233,6 +9458,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ViewPoint>? sse_decode_opt_list_view_point(SseDeserializer deserializer);
+
+  @protected
+  OpusDetailData sse_decode_opus_detail_data(SseDeserializer deserializer);
+
+  @protected
+  OpusDetailResult sse_decode_opus_detail_result(SseDeserializer deserializer);
 
   @protected
   PasswordLoginResult sse_decode_password_login_result(
@@ -10612,6 +10843,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_article_block(ArticleBlock self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_article_block_kind(
+    ArticleBlockKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_article_code(ArticleCode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_article_fav_plan(
+    ArticleFavPlan self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_article_goods(ArticleGoods self, SseSerializer serializer);
+
+  @protected
   void sse_encode_article_info_data(
     ArticleInfoData self,
     SseSerializer serializer,
@@ -10624,6 +10876,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_article_kind(ArticleKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_article_link_card(
+    ArticleLinkCard self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_article_list_data(
     ArticleListData self,
     SseSerializer serializer,
@@ -10632,6 +10893,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_article_list_info_data(
     ArticleListInfoData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_article_list_item(
+    ArticleListItem self,
     SseSerializer serializer,
   );
 
@@ -10654,8 +10921,41 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_article_node(ArticleNode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_article_node_kind(
+    ArticleNodeKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_article_pic(ArticlePic self, SseSerializer serializer);
+
+  @protected
   void sse_encode_article_stats_data(
     ArticleStatsData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_article_tap(ArticleTap self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_article_tap_kind(
+    ArticleTapKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_article_view_data(
+    ArticleViewData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_article_view_result(
+    ArticleViewResult self,
     SseSerializer serializer,
   );
 
@@ -10780,8 +11080,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_article_code(
+    ArticleCode self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_article_info_data(
     ArticleInfoData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_article_link_card(
+    ArticleLinkCard self,
     SseSerializer serializer,
   );
 
@@ -10806,6 +11118,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_article_stats_data(
     ArticleStatsData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_article_tap(
+    ArticleTap self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_article_view_data(
+    ArticleViewData self,
     SseSerializer serializer,
   );
 
@@ -11547,6 +11871,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_official_verify(
     OfficialVerify self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_opus_detail_data(
+    OpusDetailData self,
     SseSerializer serializer,
   );
 
@@ -13258,6 +13588,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_like_total(LikeTotal self, SseSerializer serializer);
 
   @protected
+  void sse_encode_link_card_kind(LinkCardKind self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -13273,8 +13606,38 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_article_block(
+    List<ArticleBlock> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_article_goods(
+    List<ArticleGoods> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_article_list_item(
+    List<ArticleListItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_article_list_item_data(
     List<ArticleListItemData> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_article_node(
+    List<ArticleNode> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_article_pic(
+    List<ArticlePic> self,
     SseSerializer serializer,
   );
 
@@ -14929,8 +15292,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_article_code(
+    ArticleCode? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_article_info_data(
     ArticleInfoData? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_article_link_card(
+    ArticleLinkCard? self,
     SseSerializer serializer,
   );
 
@@ -14955,6 +15330,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_article_stats_data(
     ArticleStatsData? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_article_tap(
+    ArticleTap? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_article_view_data(
+    ArticleViewData? self,
     SseSerializer serializer,
   );
 
@@ -15552,6 +15939,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_official_verify(
     OfficialVerify? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_opus_detail_data(
+    OpusDetailData? self,
     SseSerializer serializer,
   );
 
@@ -16243,6 +16636,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_list_article_block(
+    List<ArticleBlock>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_list_bgm_recommend(
     List<BgmRecommend>? self,
     SseSerializer serializer,
@@ -16542,6 +16941,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_view_point(
     List<ViewPoint>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opus_detail_data(
+    OpusDetailData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opus_detail_result(
+    OpusDetailResult self,
     SseSerializer serializer,
   );
 

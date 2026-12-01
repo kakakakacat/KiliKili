@@ -227,7 +227,7 @@ abstract final class RequestUtils {
                   );
                   if (result != null) {
                     tags = result.toList();
-                    afterMod?.call(result.contains(-10) ? -10 : 2);
+                    afterMod?.call(RustRelation.groupSaveMod(result));
                   }
                 },
                 child: const Text('设置分组', style: TextStyle(fontSize: 14)),

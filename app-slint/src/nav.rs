@@ -158,6 +158,11 @@ pub fn back() {
         crate::sub::confirm_cancel();
         return;
     }
+    // 关注分组的输入框 / 删除确认 / 管理菜单 / 设置分组面板（#430），叠在
+    // 所有页面上面，先关。
+    if crate::follow_tags::close_top() {
+        return;
+    }
     // 关注页「已关注」的菜单、移除粉丝的确认框（#429）。
     if crate::follow::sheet_open() {
         crate::follow::close_sheet();

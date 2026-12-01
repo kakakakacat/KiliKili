@@ -30,7 +30,7 @@ export { Login, LoginPhase } from "login_page.slint";
 import { LoginDevicesPage, LogTablePage, UserLogs } from "user_logs.slint";
 import { MinePage, Mine } from "mine_page.slint";
 export { Mine, MineCard, MineStrip } from "mine_page.slint";
-import { HistoryPage, HistorySearchPage, History, HistorySearch } from "history_page.slint";
+import { HistoryPage, HistorySearchPage, History, HistorySearch, ConfirmLayer } from "history_page.slint";
 export { History, HistorySearch, HistoryCard } from "history_page.slint";
 import { LaterPage, LaterSearchPage, Later, LaterSearch } from "later_page.slint";
 export { Later, LaterSearch, LaterCard } from "later_page.slint";
@@ -41,6 +41,8 @@ import { SubPage, SubDetailPage, Sub, SubDetail } from "sub_page.slint";
 export { Sub, SubDetail, SubCard } from "sub_page.slint";
 import { FollowPage, FollowSearchPage, FansPage, Follow, FollowSearch, Fans } from "follow_page.slint";
 export { Follow, FollowSearch, Fans, FollowCard } from "follow_page.slint";
+import { FollowTagSortPage, GroupPanelLayer, TagMenuLayer, PromptLayer, FollowTags } from "follow_tags.slint";
+export { FollowTags, GroupRow, TagSortRow } from "follow_tags.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
@@ -797,6 +799,14 @@ export component AppWindow inherits Window {
                 root.back();
             }
         }
+
+        // 关注分组排序（#430）。
+        FollowTagSortPage {
+            visible: page == 26;
+            back => {
+                root.back();
+            }
+        }
     }
 
     // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
@@ -812,6 +822,34 @@ export component AppWindow inherits Window {
 
     // 选收藏夹（src/fav_pick.rs），叠在所有页面上面。
     if FavPick.shown: FavPickLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 关注分组（src/follow_tags.rs，#430）：设置分组面板、分组菜单、删除
+    // 确认框、输入框，叠在所有页面上面；输入框最上（面板里也能新建分组）。
+    if FollowTags.panel-shown: GroupPanelLayer {
+        width: 100%;
+        height: 100%;
+    }
+    if FollowTags.menu-name != "": TagMenuLayer {
+        width: 100%;
+        height: 100%;
+    }
+    if FollowTags.confirm-shown: ConfirmLayer {
+        width: 100%;
+        height: 100%;
+        title: "删除分组";
+        text: "删除后，该分组下的用户依旧保留？";
+        ok: "确认";
+        accept => {
+            FollowTags.confirm-accept();
+        }
+        cancel => {
+            FollowTags.confirm-cancel();
+        }
+    }
+    if FollowTags.prompt-title != "": PromptLayer {
         width: 100%;
         height: 100%;
     }

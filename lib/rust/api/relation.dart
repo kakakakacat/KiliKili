@@ -156,6 +156,11 @@ PlatformInt64 groupCountAfterToggle({
 GroupSubmit groupSubmit({required Int64List selected}) =>
     RustLib.instance.api.crateApiRelationGroupSubmit(selected: selected);
 
+/// 「设置关注分组」保存后给调用方的结果码：含特别关注（`-10`）为 `-10`，
+/// 否则为 `2`（#430）。
+PlatformInt64 groupSaveMod({required Int64List selected}) =>
+    RustLib.instance.api.crateApiRelationGroupSaveMod(selected: selected);
+
 /// 是不是用户自建的关注分组（能改名、删除、排序）。
 bool isCustomFollowTag({PlatformInt64? tagid}) =>
     RustLib.instance.api.crateApiRelationIsCustomFollowTag(tagid: tagid);

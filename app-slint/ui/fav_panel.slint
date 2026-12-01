@@ -32,7 +32,7 @@ export global FavPanel {
     callback create();
 }
 
-component Check inherits Rectangle {
+export component Check inherits Rectangle {
     in property <bool> checked;
     width: 18px;
     height: 18px;
@@ -104,7 +104,7 @@ component FolderRow inherits Rectangle {
     }
 }
 
-component PillButton inherits Rectangle {
+export component PillButton inherits Rectangle {
     in property <string> text;
     in property <bool> strong;
     in property <bool> enabled: true;

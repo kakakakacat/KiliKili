@@ -1,0 +1,477 @@
+// 关注分组管理与「设置关注分组」面板（#430，EPIC #351 模块 5）。照 Flutter：
+// - 关注页长按 / 右键自建分组弹的「修改名称 / 删除分组」（`FollowPage._onHandleTag`）、
+//   改名与新建的输入框（`showConfirmDialog` + 16 字的 TextFormField）、删除确认框；
+// - `FollowTagSortPage`：固定分组置灰带锁在上，自建分组可排，右上「完成」；
+// - `GroupPanel`：底部面板，最宽 640、占 70% 高，顶栏「关闭 / 设置关注分组 /
+//   新建分组」，每行「分组图标、名称 (人数)、说明、勾选框」，底部「保存 /
+//   保存至默认分组」。
+//
+// 和 Flutter 的差别：分组排序是拖动，这里每行「上移 / 下移」（同 #425 收藏夹
+// 排序）。取数、提交、人数增减、按钮文案都在 Rust（src/follow_tags.rs、
+// `bili_domain::mine`），这里只摆放、把点击交回去。
+import { Spinner, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase } from "feed_grid.slint";
+import { MenuRow, TextButton } from "history_page.slint";
+import { DoneBar, MoveButtons } from "fav_edit.slint";
+import { Check, PillButton } from "fav_panel.slint";
+
+// 面板里的一个分组。`count` 已带本次勾选的增减。
+export struct GroupRow {
+    name: string,
+    count: string,
+    tip: string,
+    checked: bool,
+}
+
+// 排序页的一行：「名称 (人数)」与说明，Rust 写好。
+export struct TagSortRow {
+    title: string,
+    tip: string,
+}
+
+export global FollowTags {
+    // 自建分组的管理菜单：空串不显示，否则是分组名。
+    in property <string> menu-name;
+    // 0 修改名称、1 删除分组。
+    callback menu-choose(int);
+    callback menu-close();
+
+    // 输入框（新建分组 / 编辑分组名称）：标题空串不显示。
+    in property <string> prompt-title;
+    in-out property <string> prompt-text;
+    // 内容变了：Rust 按 16 字截断后写回（基线 LengthLimitingTextInputFormatter）。
+    callback prompt-edited(string);
+    callback prompt-accept();
+    callback prompt-cancel();
+
+    // 删除分组的确认框。
+    in property <bool> confirm-shown;
+    callback confirm-accept();
+    callback confirm-cancel();
+
+    // 分组排序页：固定分组（不可排）与自建分组。
+    in property <[TagSortRow]> fixed;
+    in property <[TagSortRow]> custom;
+    in property <bool> sort-submitting;
+    // 把第 from 个自建分组挪到 to。
+    callback sort-move(int, int);
+    callback sort-submit();
+
+    // 设置关注分组面板。
+    in property <bool> panel-shown;
+    in property <FeedPhase> panel-phase: FeedPhase.loading;
+    in property <string> panel-error;
+    in property <[GroupRow]> panel-rows;
+    // 一个都没勾：按钮是「保存至默认分组」。
+    in property <bool> panel-default: true;
+    in property <bool> panel-submitting;
+    callback panel-toggle(int);
+    callback panel-save();
+    callback panel-close();
+    callback panel-create();
+    callback panel-retry();
+}
+
+// 半透明遮罩 + 居中的圆角框（基线 SimpleDialog / AlertDialog）。
+component Scrim inherits Rectangle {
+    in property <length> box-w: 280px;
+    in property <length> box-h;
+    callback dismiss();
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, root.box-w);
+        height: root.box-h;
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        clip: true;
+        TouchArea { }
+        @children
+    }
+}
+
+// 「修改名称 / 删除分组」（基线 `_onHandleTag` 的 SimpleDialog）。
+export component TagMenuLayer inherits Scrim {
+    box-h: menu-box.preferred-height;
+    dismiss => {
+        FollowTags.menu-close();
+    }
+    menu-box := VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        MenuRow {
+            has-icon: false;
+            height: 44px;
+            text: "修改名称";
+            clicked => {
+                FollowTags.menu-choose(0);
+            }
+        }
+
+        MenuRow {
+            has-icon: false;
+            height: 44px;
+            text: "删除分组";
+            clicked => {
+                FollowTags.menu-choose(1);
+            }
+        }
+    }
+}
+
+// 输入框（基线 `showConfirmDialog` + 带边框的 TextFormField，自动聚焦）。
+export component PromptLayer inherits Scrim {
+    box-w: 340px;
+    box-h: box.preferred-height;
+    dismiss => {
+        FollowTags.prompt-cancel();
+    }
+    init => {
+        input.focus();
+    }
+    box := VerticalLayout {
+        padding: 24px;
+        padding-bottom: 14px;
+        spacing: 16px;
+        Text {
+            text: FollowTags.prompt-title;
+            font-size: 22px;
+            color: Theme.on-surface;
+        }
+
+        Rectangle {
+            height: 52px;
+            border-radius: 4px;
+            border-width: input.has-focus ? 2px : 1px;
+            border-color: input.has-focus ? Theme.primary : Theme.outline;
+            input := TextInput {
+                x: 14px;
+                width: parent.width - 28px;
+                text: FollowTags.prompt-text;
+                font-size: 16px;
+                color: Theme.on-surface;
+                selection-background-color: Theme.primary-container;
+                vertical-alignment: center;
+                single-line: true;
+                edited => {
+                    FollowTags.prompt-edited(self.text);
+                }
+                accepted => {
+                    FollowTags.prompt-accept();
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 4px;
+            TextButton {
+                text: "取消";
+                tint: Theme.outline;
+                clicked => {
+                    FollowTags.prompt-cancel();
+                }
+            }
+
+            TextButton {
+                text: "确认";
+                clicked => {
+                    FollowTags.prompt-accept();
+                }
+            }
+        }
+    }
+}
+
+// 面板与排序页的一行（基线 ListTile：图标、「名称 (人数)」、说明）。
+component TagRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> tip;
+    in property <bool> dim;
+    in property <length> trailing-w;
+    callback clicked();
+    in property <bool> clickable;
+    background: clickable && touch.has-hover ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Image {
+        x: 16px;
+        width: 24px;
+        height: 24px;
+        source: root.icon;
+        colorize: root.dim ? Theme.outline : Theme.on-surface-variant;
+    }
+
+    VerticalLayout {
+        x: 56px;
+        width: root.width - 56px - root.trailing-w;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            font-size: 14px;
+            color: root.dim ? Theme.outline : Theme.on-surface;
+            overflow: elide;
+        }
+
+        if root.tip != "": Text {
+            text: root.tip;
+            font-size: 12px;
+            color: Theme.outline;
+            overflow: elide;
+        }
+    }
+
+    @children
+}
+
+// 「设置关注分组」底部面板（基线 `GroupPanel`，从「已关注」菜单的「设置分组」
+// 打开）。叠层 + 吞点击，挂在窗口最上层，详情页与个人空间也能用。
+export component GroupPanelLayer inherits Rectangle {
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            FollowTags.panel-close();
+        }
+    }
+
+    sheet := Rectangle {
+        width: min(root.width, 640px);
+        height: root.height * 0.7;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: Theme.surface-container-low;
+        clip: true;
+        TouchArea { }
+
+        // 顶栏
+        Rectangle {
+            x: 4px;
+            y: 8px;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: close-touch.has-hover ? Theme.hover-fill : transparent;
+            Image {
+                source: @image-url("icons/close.svg");
+                colorize: Theme.on-surface-variant;
+                width: 24px;
+                height: 24px;
+            }
+
+            close-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    FollowTags.panel-close();
+                }
+            }
+        }
+
+        Text {
+            x: 56px;
+            y: 8px;
+            height: 40px;
+            text: "设置关注分组";
+            font-size: 20px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            x: sheet.width - self.width - 16px;
+            y: 8px;
+            width: create-row.preferred-width + 28px;
+            height: 40px;
+            border-radius: 20px;
+            background: create-touch.has-hover ? Theme.hover-fill : transparent;
+            create-row := HorizontalLayout {
+                x: 14px;
+                width: self.preferred-width;
+                height: parent.height;
+                spacing: 6px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/add.svg");
+                    colorize: Theme.primary;
+                    width: 20px;
+                    height: 20px;
+                }
+
+                Text {
+                    text: "新建分组";
+                    font-size: 14px;
+                    color: Theme.primary;
+                    vertical-alignment: center;
+                }
+            }
+
+            create-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    FollowTags.panel-create();
+                }
+            }
+        }
+
+        property <length> body-y: 56px;
+        property <length> foot-h: 61px;
+        property <length> body-h: sheet.height - body-y - foot-h;
+        property <length> row-h: 56px;
+
+        if FollowTags.panel-phase == FeedPhase.loading: Rectangle {
+            y: body-y;
+            height: body-h;
+            Spinner {
+                width: 40px;
+                height: 40px;
+                indeterminate: true;
+            }
+        }
+
+        if FollowTags.panel-phase == FeedPhase.error: Rectangle {
+            y: body-y;
+            height: body-h;
+            Text {
+                y: parent.height / 2 - 30px;
+                width: parent.width - 48px;
+                text: FollowTags.panel-error;
+                font-size: 14px;
+                color: Theme.on-surface-variant;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            PillButton {
+                y: parent.height / 2 + 10px;
+                text: "重试";
+                strong: true;
+                clicked => {
+                    FollowTags.panel-retry();
+                }
+            }
+        }
+
+        if FollowTags.panel-phase == FeedPhase.ready: ScrollView {
+            x: 0;
+            y: body-y;
+            width: sheet.width;
+            height: body-h;
+            content-height: FollowTags.panel-rows.length * row-h;
+            for item[i] in FollowTags.panel-rows: TagRow {
+                y: i * row-h;
+                width: sheet.width;
+                height: row-h;
+                icon: @image-url("icons/group.svg");
+                title: item.name + " (" + item.count + ")";
+                tip: item.tip;
+                trailing-w: 56px;
+                clickable: true;
+                clicked => {
+                    FollowTags.panel-toggle(i);
+                }
+                Check {
+                    x: parent.width - 18px - 22px;
+                    y: (parent.height - self.height) / 2;
+                    checked: item.checked;
+                }
+            }
+        }
+
+        // 底栏：分隔线、右侧「保存 / 保存至默认分组」。
+        Rectangle {
+            y: sheet.height - foot-h;
+            height: 1px;
+            background: Theme.outline.transparentize(0.9);
+        }
+
+        HorizontalLayout {
+            x: 0;
+            y: sheet.height - foot-h + 1px;
+            width: sheet.width;
+            height: foot-h - 1px;
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            alignment: end;
+            PillButton {
+                text: FollowTags.panel-submitting ? "请求中" : FollowTags.panel-default ? "保存至默认分组" : "保存";
+                strong: true;
+                enabled: !FollowTags.panel-submitting;
+                clicked => {
+                    FollowTags.panel-save();
+                }
+            }
+        }
+    }
+}
+
+// 关注分组排序（基线 `FollowTagSortPage`）。
+export component FollowTagSortPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    property <length> row-h: 64px;
+
+    VerticalLayout {
+        DoneBar {
+            title: "关注分组排序";
+            busy: FollowTags.sort-submitting;
+            show-done: FollowTags.custom.length > 0;
+            back => {
+                root.back();
+            }
+            done => {
+                FollowTags.sort-submit();
+            }
+        }
+
+        ScrollView {
+            content-height: (FollowTags.fixed.length + FollowTags.custom.length) * row-h + 100px;
+            for item[i] in FollowTags.fixed: TagRow {
+                y: i * row-h;
+                width: root.width;
+                height: row-h;
+                icon: @image-url("icons/lock.svg");
+                title: item.title;
+                tip: item.tip;
+                dim: true;
+            }
+            for item[i] in FollowTags.custom: TagRow {
+                y: (FollowTags.fixed.length + i) * row-h;
+                width: root.width;
+                height: row-h;
+                icon: @image-url("icons/group.svg");
+                title: item.title;
+                tip: item.tip;
+                trailing-w: 96px;
+                MoveButtons {
+                    x: parent.width - self.preferred-width - 8px;
+                    height: parent.height;
+                    can-up: i > 0;
+                    can-down: i < FollowTags.custom.length - 1;
+                    up => {
+                        FollowTags.sort-move(i, i - 1);
+                    }
+                    down => {
+                        FollowTags.sort-move(i, i + 1);
+                    }
+                }
+            }
+        }
+    }
+}

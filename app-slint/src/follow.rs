@@ -20,8 +20,11 @@
 //!   `follow.order_attention`，所有标签重取。
 //! - **关注按钮**：没关注的直接关注；已关注的先取一次关系，弹「加入 / 移除
 //!   特别关注、设置分组、取消关注」（基线 `RequestUtils.actionRelationMod`）。
-//!   设置分组面板在 #430，这里提示未迁移。
-//! - **分组管理**（新建、排序、改名、删除）在 #430，黑名单在 #431，都先提示。
+//!   「设置分组」开 #430 的面板（[`crate::follow_tags::open_panel`]），保存后
+//!   按新分组里有没有特别关注切这一行。
+//! - **分组管理**（新建、排序、改名、删除）在 [`crate::follow_tags`]（#430），
+//!   结果经 [`tag_created`] / [`tag_renamed`] / [`tag_deleted`] / [`tags_sorted`]
+//!   改这里的标签；黑名单在 #431，先提示。
 //! - **粉丝页**：网格，按 `total` 判到底（缺省当 0，同基线）。自己的粉丝
 //!   长按 / 右键弹「确定移除 某某 ？」，确定后发 `relation/modify act=7`。
 //! - 点人去个人空间（模块 6，还没迁移，提示）。
@@ -182,6 +185,7 @@ struct GroupTab {
     tagid: Option<i64>,
     name: String,
     count: Option<i64>,
+    tip: Option<String>,
     list: List,
 }
 
@@ -191,7 +195,17 @@ impl GroupTab {
             tagid: None,
             name: "全部关注".to_owned(),
             count: None,
+            tip: None,
             list: List::new(),
+        }
+    }
+
+    fn tag(&self) -> FollowTag {
+        FollowTag {
+            tagid: self.tagid,
+            name: Some(self.name.clone()),
+            count: self.count,
+            tip: self.tip.clone(),
         }
     }
 
@@ -207,6 +221,8 @@ impl GroupTab {
 struct Sheet {
     mid: i64,
     special: bool,
+    /// 他现在所在的分组（`relation.tag`），设置分组面板的初始勾选。
+    tags: Option<Vec<i64>>,
 }
 
 struct State {
@@ -222,6 +238,9 @@ struct State {
     tabs: Vec<GroupTab>,
     /// 分组还在取：这时只摆骨架，不取列表。
     tags_loading: bool,
+    /// 分组取到了（基线 `followState is Success`）：能进排序页、新建的分组
+    /// 直接接到末尾。
+    tags_ok: bool,
     current: usize,
     attention: bool,
     sheet: Option<Sheet>,
@@ -278,13 +297,13 @@ pub fn install(
     ui.on_load_more(|| load(Which::Tab, false));
     ui.on_retry(|| retry(Which::Tab));
     ui.on_select_tab(select_tab);
-    ui.on_tag_menu(|_| not_migrated("分组管理"));
+    ui.on_tag_menu(tag_menu);
     ui.on_clicked(|_| not_migrated("个人空间"));
     ui.on_button(follow_button);
     ui.on_toggle_order(toggle_order);
     ui.on_search(open_search);
-    ui.on_create_tag(|| not_migrated("新建分组"));
-    ui.on_sort_tags(|| not_migrated("分组排序"));
+    ui.on_create_tag(crate::follow_tags::create_tag);
+    ui.on_sort_tags(sort_tags);
     ui.on_blacklist(|| not_migrated("黑名单管理"));
     ui.on_sheet_choose(sheet_choose);
     ui.on_sheet_close(close_sheet);
@@ -319,6 +338,7 @@ pub fn install(
         name: None,
         tabs: vec![GroupTab::all()],
         tags_loading: false,
+        tags_ok: false,
         current: 0,
         attention,
         sheet: None,
@@ -444,6 +464,7 @@ pub fn open(mid: i64, name: Option<String>) {
         s.tabs = vec![GroupTab::all()];
         s.current = 0;
         s.tags_loading = s.owner;
+        s.tags_ok = false;
         publish_head(s);
         publish_tabs(s);
         publish(s, Which::Tab);
@@ -598,10 +619,12 @@ fn tags_loaded(generation: u64, result: Result<Vec<FollowTag>, DomainError>) {
         s.tags_loading = false;
         // 失败时同基线：没有标签，只有「全部关注」那一列。
         if let Ok(tags) = result {
+            s.tags_ok = true;
             s.tabs.extend(tags.into_iter().map(|t| GroupTab {
                 tagid: t.tagid,
                 name: t.name.unwrap_or_default(),
                 count: t.count,
+                tip: t.tip,
                 list: List::new(),
             }));
             publish_tabs(s);
@@ -672,6 +695,135 @@ fn toggle_order() {
     });
     scroll_top(Which::Tab);
     load(Which::Tab, true);
+}
+
+// ------------------------------------------------------------ 分组管理（#430）
+
+/// 长按 / 右键第 `i` 个标签：自建分组才弹管理菜单。
+fn tag_menu(i: i32) {
+    let tag = usize::try_from(i)
+        .ok()
+        .and_then(|i| {
+            with_state(|s| {
+                let t = s.tabs.get(i).filter(|_| s.owner)?;
+                let id = t
+                    .tagid
+                    .filter(|&id| user_list::is_custom_follow_tag(Some(id)))?;
+                Some((id, t.name.clone()))
+            })
+        })
+        .flatten();
+    if let Some((tagid, name)) = tag {
+        crate::follow_tags::show_menu(tagid, name);
+    }
+}
+
+/// 顶栏「分组排序」：分组取到了才进（基线 `followState is Success`）。
+fn sort_tags() {
+    let tags = with_state(|s| {
+        (s.owner && s.tags_ok).then(|| s.tabs.iter().map(GroupTab::tag).collect::<Vec<_>>())
+    })
+    .flatten();
+    if let Some(tags) = tags {
+        crate::follow_tags::open_sort(tags);
+    }
+}
+
+/// 关注页新建了分组：分组取到了就接到末尾（人数 0），否则重取分组（基线
+/// `onCreateFavTag`）。
+pub fn tag_created(tagid: i64, name: String) {
+    let reload = with_state(|s| {
+        if !s.owner {
+            return false;
+        }
+        if s.tags_ok {
+            s.tabs.push(GroupTab {
+                tagid: Some(tagid),
+                name,
+                count: Some(0),
+                tip: None,
+                list: List::new(),
+            });
+            publish_tabs(s);
+            false
+        } else {
+            s.open_generation += 1;
+            s.tabs.truncate(1);
+            s.current = 0;
+            s.tags_loading = true;
+            publish_tabs(s);
+            true
+        }
+    })
+    .unwrap_or(false);
+    if reload {
+        load_tags();
+    }
+}
+
+/// 标签挪了位置：在飞的那几份结果收不到了（见 [`tab_id`]），把它们复位成
+/// 没取过，切过去时重取。
+fn forget_in_flight(s: &mut State) {
+    for t in &mut s.tabs {
+        if t.list.loading {
+            t.list.reset();
+        }
+    }
+}
+
+/// 分组改了名。
+pub fn tag_renamed(tagid: i64, name: &str) {
+    with_state(|s| {
+        if let Some(t) = s.tabs.iter_mut().find(|t| t.tagid == Some(tagid)) {
+            t.name = name.to_owned();
+            publish_tabs(s);
+        }
+    });
+}
+
+/// 分组删掉了：去掉那个标签，当前下标原地夹到范围内（基线 `onInitTab`
+/// 保留下标），新的当前标签没取过就取。
+pub fn tag_deleted(tagid: i64) {
+    let fetch = with_state(|s| {
+        let i = s.tabs.iter().position(|t| t.tagid == Some(tagid))?;
+        s.tabs.remove(i);
+        forget_in_flight(s);
+        s.current = s.current.min(s.tabs.len().saturating_sub(1));
+        publish_tabs(s);
+        publish(s, Which::Tab);
+        Some(s.tabs[s.current].list.untouched())
+    })
+    .flatten()
+    .unwrap_or(false);
+    if fetch {
+        load(Which::Tab, true);
+    }
+}
+
+/// 分组排完序：按 `order`（tagid，「全部关注」是 `None`）重排标签，当前
+/// 下标不变（基线把 tabs 整个换掉再 `onInitTab`）。
+pub fn tags_sorted(order: &[Option<i64>]) {
+    let fetch = with_state(|s| {
+        let mut rest = std::mem::take(&mut s.tabs);
+        let mut tabs = Vec::with_capacity(rest.len());
+        for id in order {
+            if let Some(p) = rest.iter().position(|t| t.tagid == *id) {
+                tabs.push(rest.remove(p));
+            }
+        }
+        // 排序页之后才出现的分组（理论上没有）留在末尾。
+        tabs.extend(rest);
+        s.tabs = tabs;
+        forget_in_flight(s);
+        s.current = s.current.min(s.tabs.len().saturating_sub(1));
+        publish_tabs(s);
+        publish(s, Which::Tab);
+        s.tabs[s.current].list.untouched()
+    })
+    .unwrap_or(false);
+    if fetch {
+        load(Which::Tab, true);
+    }
 }
 
 // ------------------------------------------------------------------ 列表
@@ -798,10 +950,19 @@ fn load(which: Which, fresh: bool) {
         let page = list.page;
         let generation = list.generation;
         publish(s, which);
-        Some((job, slot, page, generation, s.rt.clone(), s.session.clone()))
+        let tab_id = tab_id(s, slot);
+        Some((
+            job,
+            slot,
+            tab_id,
+            page,
+            generation,
+            s.rt.clone(),
+            s.session.clone(),
+        ))
     })
     .flatten();
-    let Some((job, slot, page, generation, rt, session)) = job else {
+    let Some((job, slot, tab_id, page, generation, rt, session)) = job else {
         return;
     };
     rt.spawn(async move {
@@ -810,7 +971,7 @@ fn load(which: Which, fresh: bool) {
             crate::login::note_error_code(e.code());
         }
         let _ = slint::invoke_from_event_loop(move || {
-            loaded(which, slot, generation, fresh, result);
+            loaded(which, (slot, tab_id), generation, fresh, result);
         });
     });
 }
@@ -877,14 +1038,26 @@ async fn fetch(session: &Session, job: &Job, page: i64) -> Result<FollowList, Do
     }
 }
 
+/// 标签那一份列表属于哪个分组：删除 / 排序分组后下标会挪，回来的结果要
+/// 对得上分组才收（#430）。
+fn tab_id(s: &State, slot: Slot) -> Option<Option<i64>> {
+    match slot {
+        Slot::Tab(i) => s.tabs.get(i).map(|t| t.tagid),
+        _ => None,
+    }
+}
+
 fn loaded(
     which: Which,
-    slot: Slot,
+    (slot, tab): (Slot, Option<Option<i64>>),
     generation: u64,
     fresh: bool,
     result: Result<FollowList, DomainError>,
 ) {
     with_state(|s| {
+        if tab_id(s, slot) != tab {
+            return;
+        }
         let show_button = which == Which::Tab && s.owner;
         // 「全部关注」首屏回来：用 total 更新标签上的人数（基线 customHandleResponse）。
         let mut all_total = None;
@@ -1087,14 +1260,14 @@ fn follow_button(i: i32) {
         let ctx = session.context(&anon, api::RELATION);
         let result = bili_api::relation::fetch_relation(&transport, &ctx, mid).await;
         let _ = slint::invoke_from_event_loop(move || match result {
-            Ok(r) => show_sheet(mid, name, r.special == Some(1)),
+            Ok(r) => show_sheet(mid, name, r.special == Some(1), r.tag),
             Err(e) => toast(e.detail()),
         });
     });
 }
 
-fn show_sheet(mid: i64, name: String, special: bool) {
-    with_state(|s| s.sheet = Some(Sheet { mid, special }));
+fn show_sheet(mid: i64, name: String, special: bool, tags: Option<Vec<i64>>) {
+    with_state(|s| s.sheet = Some(Sheet { mid, special, tags }));
     if let Some(app) = window() {
         let ui = app.global::<Follow>();
         ui.set_sheet_special(special);
@@ -1166,8 +1339,11 @@ fn sheet_choose(choice: i32) {
                 });
             });
         }
-        // 设置分组面板在 #430。
-        1 => not_migrated("设置分组"),
+        // 设置分组（#430）：保存后按新分组里有没有特别关注切这一行（基线
+        // `afterMod`）。
+        1 => crate::follow_tags::open_panel(mid, sheet.tags, move |selected| {
+            set_attribute(mid, mine::group_save_mod(&selected));
+        }),
         _ => {
             rt.spawn(async move {
                 let result = relation_mod(&session, mid, RELATION_ACT_UNFOLLOW).await;
@@ -1296,6 +1472,9 @@ fn confirm_remove() {
 
 /// `KK_NAV` 里 `follow…` 那几个动作，`rest` 是去掉 `follow` 之后的部分。
 pub fn debug_run(app: &AppWindow, rest: &str) {
+    if crate::follow_tags::debug_run(rest) {
+        return;
+    }
     if rest.is_empty() {
         open_mine();
     } else if let Some(mid) = rest.strip_prefix('=').and_then(|n| n.parse().ok()) {
@@ -1306,6 +1485,10 @@ pub fn debug_run(app: &AppWindow, rest: &str) {
         follow_button(n);
     } else if rest == "-order" {
         toggle_order();
+    } else if let Some(n) = rest.strip_prefix("-tag-menu=").and_then(|n| n.parse().ok()) {
+        tag_menu(n);
+    } else if rest == "-tag-sort" {
+        sort_tags();
     } else if rest == "-more" {
         app.invoke_show_follow_more_menu();
     } else if let Some(k) = rest.strip_prefix("-search=") {

@@ -512,6 +512,10 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#430 分支，叠在 #429 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
+（碰到的上游文件 `lib/utils/request_utils.dart` 此前已有实质改动）、新增 **+3**（`app-slint/src/follow_tags.rs`、
+`app-slint/ui/follow_tags.slint`、`app-slint/ui/icons/group.svg`）、删除 0。见 §6 后的 #430 一节。
+
 2026-12-01（#429 分支，叠在 #428 分支上）只记增量、没有整表重算：修改 **+1**、实质 **+1**（`lib/models/common/follow_order_type.dart`，此前未改）、
 仅重命名 0、新增 **+2**（`app-slint/src/follow.rs`、`app-slint/ui/follow_page.slint`）、删除 0；其余碰到的上游
 文件（`lib/utils/bili_utils.dart`、`lib/pages/follow/`、`follow_tag_sort`、`follow_type`）此前都已有实质改动。
@@ -1314,3 +1318,14 @@ Flutter 改接、删掉 Dart 原判定：
 - `follow/child/child_controller.dart`、`follow_type/controller.dart`：判到底改用 `RustHistory.reachedTotal`。
 
 **同步上游时**：上游若改以上规则，改 `bili_domain::user_list` 及单测，不要把 Dart 判定带回来。
+
+### 设置关注分组后的结果码下沉 Rust（#430，2026-12-01）
+
+`bili_domain::mine::group_save_mod`（带单测）：「设置关注分组」保存后，新分组里有特别关注（`-10`）就是
+`-10`，否则 `2`。FRB 经 `RustRelation.groupSaveMod` 给 Flutter，`lib/utils/request_utils.dart` 的
+`actionRelationMod` 删掉 Dart 里的 `result.contains(-10) ? -10 : 2`。
+
+**同步上游时**：上游若改这条规则，改 `bili_domain::mine` 及单测，不要把 Dart 判定带回来。
+
+按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+3**（`app-slint/src/follow_tags.rs`、
+`app-slint/ui/follow_tags.slint`、`app-slint/ui/icons/group.svg`）、删除 0。

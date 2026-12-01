@@ -398,6 +398,14 @@ pub fn group_submit(selected: Vec<i64>) -> GroupSubmit {
     }
 }
 
+/// 「设置关注分组」保存后给调用方的结果码：含特别关注（`-10`）为 `-10`，
+/// 否则为 `2`（#430）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn group_save_mod(selected: Vec<i64>) -> i64 {
+    bili_domain::mine::group_save_mod(&selected)
+}
+
 // ------------------------------------------------------- 关注 / 粉丝页（#429）
 //
 // 规则在 `bili_domain::user_list`，Slint 宿主用同一套。

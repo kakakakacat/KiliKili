@@ -18,6 +18,7 @@ import { Tab } from "history_page.slint";
 import { TopBar } from "follow_page.slint";
 import { LevelTag } from "mine_page.slint";
 import { SpaceHomeBody } from "space_home.slint";
+import { SpaceVideoBody, SpaceVideo, LocateButton } from "space_video.slint";
 
 // UID 后面那一排标签（IP 属地、学校……）。`link` 为真时可点、染次要色。
 export struct SpaceTag {
@@ -111,9 +112,6 @@ export global Space {
     in property <[string]> tabs;
     // 各标签的 `param`（与 `tabs` 一一对应），界面据此认出「主页」标签。
     in property <[string]> tab-params;
-    // 主页「查看更多」要投稿页落到的二级标签（基线 `contributeInitialIndex`），
-    // -1 表示没指定；#462 的投稿页读。
-    in-out property <int> contribute-sub: -1;
     in-out property <int> tab;
     // 换人时滚回顶部。
     in property <int> scroll-token;
@@ -1075,8 +1073,26 @@ export component SpacePage inherits Rectangle {
                 }
             }
 
+            // 投稿标签（#462）。
+            if Space.tab-params[Space.tab] == "contribute": Rectangle {
+                height: max(240px, video.body-h);
+                video := SpaceVideoBody {
+                    x: 0;
+                    y: 0;
+                    w: sv.width;
+                    width: parent.width;
+                    height: parent.height;
+                }
+
+                // 滚到第 n 张（定位、加载上一页后保持位置）。
+                property <int> jump: SpaceVideo.jump-token;
+                changed jump => {
+                    sv.content-y = max(min(0px, sv.visible-height - content.preferred-height), -(self.y + video.item-y(SpaceVideo.jump-index)));
+                }
+            }
+
             // 其余标签：由后续单填，先放占位（基线没认出来的标签也是居中写标题）。
-            if Space.tab-params[Space.tab] != "home": Rectangle {
+            if Space.tab-params[Space.tab] != "home" && Space.tab-params[Space.tab] != "contribute": Rectangle {
                 height: max(240px, sv.height - 46px);
                 Text {
                     y: 0;
@@ -1093,6 +1109,30 @@ export component SpacePage inherits Rectangle {
 
     changed scroll-token => {
         sv.content-y = 0;
+    }
+
+    // 投稿列表到底加载：离底部不到一屏时要下一页；首屏太短填不满时，条数一变
+    // 也再判一次（`near-end` 一直为真不会触发 changed）。
+    property <bool> on-contribute: Space.tab-params[Space.tab] == "contribute";
+    property <bool> near-end: on-contribute && sv.visible-height - sv.content-y >= content.preferred-height - 400px;
+    changed near-end => {
+        if near-end {
+            SpaceVideo.load-more();
+        }
+    }
+    property <int> video-count: SpaceVideo.items.length;
+    changed video-count => {
+        if near-end {
+            SpaceVideo.load-more();
+        }
+    }
+
+    if on-contribute && SpaceVideo.locate-shown: LocateButton {
+        x: parent.width - self.width - 16px;
+        y: parent.height - self.height - 16px;
+        clicked => {
+            SpaceVideo.locate();
+        }
     }
     property <int> scroll-token: Space.scroll-token;
 }

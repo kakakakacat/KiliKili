@@ -517,6 +517,11 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 `lib/pages/member_home/**`、`lib/pages/member_coin_arc/**` 此前已有实质改动）、新增 **+5**（`app-slint/src/space_home.rs`、
 `app-slint/src/space_arc.rs`、`app-slint/ui/space_home.slint` 与两个图标）、删除 **+2**。见 §6 后的 #461 一节。
 
+2026-12-01（#462 分支，基于 #461 分支 `ac383134b`）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
+（碰到的 `lib/pages/member_video/widgets/video_card_h_member_video.dart`、`lib/models_new/space/space_archive/item.dart`
+此前已有实质改动）、新增 **+3**（`app-slint/src/space_video.rs`、`app-slint/ui/space_video.slint`、
+`app-slint/ui/icons/play_circle.svg`）、删除 0。
+
 2026-12-01（#458 分支，基于 main `7a7983008`）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
 （碰到的 `lib/pages/member_profile/view.dart` 此前已有实质改动）、新增 **+9**（`bili-domain/src/profile.rs`、
 `bili-api/src/profile.rs`、`bili-api/tests/profile_golden.rs` 与四份 fixture、`bridge_flutter/src/api/profile.rs`、

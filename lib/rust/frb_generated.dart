@@ -21185,6 +21185,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpaceArchiveBadge dco_decode_box_autoadd_space_archive_badge(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_space_archive_badge(raw);
+  }
+
+  @protected
   SpaceArchiveHistory dco_decode_box_autoadd_space_archive_history(
     dynamic raw,
   ) {
@@ -21202,6 +21208,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpaceArchivePage dco_decode_box_autoadd_space_archive_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_space_archive_page(raw);
+  }
+
+  @protected
+  SpaceArchiveProgress dco_decode_box_autoadd_space_archive_progress(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_space_archive_progress(raw);
   }
 
   @protected
@@ -28233,6 +28247,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpaceArchiveBadge? dco_decode_opt_box_autoadd_space_archive_badge(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_space_archive_badge(raw);
+  }
+
+  @protected
   SpaceArchiveHistory? dco_decode_opt_box_autoadd_space_archive_history(
     dynamic raw,
   ) {
@@ -28254,6 +28276,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpaceArchivePage? dco_decode_opt_box_autoadd_space_archive_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_space_archive_page(raw);
+  }
+
+  @protected
+  SpaceArchiveProgress? dco_decode_opt_box_autoadd_space_archive_progress(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_space_archive_progress(raw);
   }
 
   @protected
@@ -31922,6 +31954,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpaceArchiveBadge dco_decode_space_archive_badge(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SpaceArchiveBadge(
+      text: dco_decode_String(arr[0]),
+      charging: dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
   SpaceArchiveHistory dco_decode_space_archive_history(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -31937,8 +31981,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpaceArchiveItem dco_decode_space_archive_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 22)
-      throw Exception('unexpected arr length: expect 22 but see ${arr.length}');
+    if (arr.length != 24)
+      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
     return SpaceArchiveItem(
       title: dco_decode_opt_String(arr[0]),
       cover: dco_decode_opt_String(arr[1]),
@@ -31962,6 +32006,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       styles: dco_decode_opt_String(arr[19]),
       label: dco_decode_opt_String(arr[20]),
       openKind: dco_decode_space_item_open(arr[21]),
+      progressView: dco_decode_opt_box_autoadd_space_archive_progress(arr[22]),
+      badgeView: dco_decode_opt_box_autoadd_space_archive_badge(arr[23]),
     );
   }
 
@@ -32004,6 +32050,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       hasNext: dco_decode_opt_box_autoadd_bool(arr[3]),
       hasPrev: dco_decode_opt_box_autoadd_bool(arr[4]),
       next: dco_decode_opt_box_autoadd_i_64(arr[5]),
+    );
+  }
+
+  @protected
+  SpaceArchiveProgress dco_decode_space_archive_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SpaceArchiveProgress(
+      progress: dco_decode_i_64(arr[0]),
+      duration: dco_decode_i_64(arr[1]),
+      finished: dco_decode_bool(arr[2]),
     );
   }
 
@@ -36185,6 +36244,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpaceArchiveBadge sse_decode_box_autoadd_space_archive_badge(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_space_archive_badge(deserializer));
+  }
+
+  @protected
   SpaceArchiveHistory sse_decode_box_autoadd_space_archive_history(
     SseDeserializer deserializer,
   ) {
@@ -36206,6 +36273,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_space_archive_page(deserializer));
+  }
+
+  @protected
+  SpaceArchiveProgress sse_decode_box_autoadd_space_archive_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_space_archive_progress(deserializer));
   }
 
   @protected
@@ -46151,6 +46226,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpaceArchiveBadge? sse_decode_opt_box_autoadd_space_archive_badge(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_space_archive_badge(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   SpaceArchiveHistory? sse_decode_opt_box_autoadd_space_archive_history(
     SseDeserializer deserializer,
   ) {
@@ -46184,6 +46272,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_space_archive_page(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  SpaceArchiveProgress? sse_decode_opt_box_autoadd_space_archive_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_space_archive_progress(deserializer));
     } else {
       return null;
     }
@@ -50987,6 +51088,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpaceArchiveBadge sse_decode_space_archive_badge(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_text = sse_decode_String(deserializer);
+    var var_charging = sse_decode_bool(deserializer);
+    return SpaceArchiveBadge(text: var_text, charging: var_charging);
+  }
+
+  @protected
   SpaceArchiveHistory sse_decode_space_archive_history(
     SseDeserializer deserializer,
   ) {
@@ -51023,6 +51134,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_styles = sse_decode_opt_String(deserializer);
     var var_label = sse_decode_opt_String(deserializer);
     var var_openKind = sse_decode_space_item_open(deserializer);
+    var var_progressView = sse_decode_opt_box_autoadd_space_archive_progress(
+      deserializer,
+    );
+    var var_badgeView = sse_decode_opt_box_autoadd_space_archive_badge(
+      deserializer,
+    );
     return SpaceArchiveItem(
       title: var_title,
       cover: var_cover,
@@ -51046,6 +51163,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       styles: var_styles,
       label: var_label,
       openKind: var_openKind,
+      progressView: var_progressView,
+      badgeView: var_badgeView,
     );
   }
 
@@ -51100,6 +51219,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       hasNext: var_hasNext,
       hasPrev: var_hasPrev,
       next: var_next,
+    );
+  }
+
+  @protected
+  SpaceArchiveProgress sse_decode_space_archive_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_progress = sse_decode_i_64(deserializer);
+    var var_duration = sse_decode_i_64(deserializer);
+    var var_finished = sse_decode_bool(deserializer);
+    return SpaceArchiveProgress(
+      progress: var_progress,
+      duration: var_duration,
+      finished: var_finished,
     );
   }
 
@@ -55695,6 +55829,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_space_archive_badge(
+    SpaceArchiveBadge self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_space_archive_badge(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_space_archive_history(
     SpaceArchiveHistory self,
     SseSerializer serializer,
@@ -55719,6 +55862,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_space_archive_page(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_space_archive_progress(
+    SpaceArchiveProgress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_space_archive_progress(self, serializer);
   }
 
   @protected
@@ -64163,6 +64315,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_space_archive_badge(
+    SpaceArchiveBadge? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_space_archive_badge(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_space_archive_history(
     SpaceArchiveHistory? self,
     SseSerializer serializer,
@@ -64198,6 +64363,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_space_archive_page(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_space_archive_progress(
+    SpaceArchiveProgress? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_space_archive_progress(self, serializer);
     }
   }
 
@@ -68025,6 +68203,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_space_archive_badge(
+    SpaceArchiveBadge self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.text, serializer);
+    sse_encode_bool(self.charging, serializer);
+  }
+
+  @protected
   void sse_encode_space_archive_history(
     SpaceArchiveHistory self,
     SseSerializer serializer,
@@ -68062,6 +68250,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.styles, serializer);
     sse_encode_opt_String(self.label, serializer);
     sse_encode_space_item_open(self.openKind, serializer);
+    sse_encode_opt_box_autoadd_space_archive_progress(
+      self.progressView,
+      serializer,
+    );
+    sse_encode_opt_box_autoadd_space_archive_badge(self.badgeView, serializer);
   }
 
   @protected
@@ -68109,6 +68302,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bool(self.hasNext, serializer);
     sse_encode_opt_box_autoadd_bool(self.hasPrev, serializer);
     sse_encode_opt_box_autoadd_i_64(self.next, serializer);
+  }
+
+  @protected
+  void sse_encode_space_archive_progress(
+    SpaceArchiveProgress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.progress, serializer);
+    sse_encode_i_64(self.duration, serializer);
+    sse_encode_bool(self.finished, serializer);
   }
 
   @protected

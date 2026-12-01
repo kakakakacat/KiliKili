@@ -1,4 +1,4 @@
-//! 播放全部（#433）：从稍后再看 / 收藏夹按列表连播。
+//! 播放全部（#433）：从稍后再看 / 收藏夹 / UP 主空间投稿（#462）按列表连播。
 //!
 //! 基线（Flutter）：列表页的「播放全部」按钮或点开一条（`enablePlayAll` 默认开）
 //! 时，视频页带上列表来源（`sourceType`），视频页取播放列表
@@ -70,6 +70,8 @@ pub struct Source {
     pub count: Option<i64>,
     /// 「继续播放」：从点的那一条（aid）起。按「播放全部」按钮进来时为 `None`。
     pub continue_from: Option<i64>,
+    /// 接口的 `sort_field`（空间投稿按「最多播放」排时是 2，其余默认 1）。
+    pub sort_field: i64,
 }
 
 struct State {
@@ -233,7 +235,7 @@ fn page_params(s: &State, src: &Source, load: MediaListLoad) -> Option<MediaList
         page_size: play_queue::MEDIA_LIST_PAGE_SIZE,
         direction: page.direction,
         desc: src.desc,
-        sort_field: play_queue::MEDIA_LIST_SORT_FIELD,
+        sort_field: src.sort_field,
         with_current: page.with_current,
     })
 }

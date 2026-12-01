@@ -97,7 +97,9 @@
 //!   `space-follow|space-menu[=n]|space-report…|space-reserve[=n]…`（#460，见
 //!   `space_action`）。主页标签（#461）：`space-home-more=n` 点第 n 块的「查看更多」、
 //!   `space-home-open=n-m` 点第 n 块第 m 张卡；`space-arc=coin|like` 打开投币 / 点赞
-//!   全量页，`space-arc-open=n` 点第 n 张。
+//!   全量页，`space-arc-open=n` 点第 n 张。投稿标签（#462）：`space-from=<mid>-<aid>` 当作从视频页
+//!   进空间，`space-video-sub=n|space-video-sort|space-video-play|space-video-open=n|
+//!   space-video-locate|space-video-prev|space-video-more`。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -150,6 +152,7 @@ mod space;
 mod space_action;
 mod space_arc;
 mod space_home;
+mod space_video;
 mod sponsor;
 mod store;
 mod sub;
@@ -284,6 +287,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     space_action::install(&app, rt.handle().clone(), session.clone());
     space_home::install(&app, rt.handle().clone(), covers.clone());
     space_arc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    space_video::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);

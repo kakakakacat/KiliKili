@@ -774,6 +774,7 @@ fn play_all_source(s: &State, continue_from: Option<i64>) -> Option<crate::play_
         desc: s.tabs.get(s.current).is_some_and(|l| l.asc),
         count: s.tabs.first().and_then(|l| l.count),
         continue_from,
+        sort_field: bili_domain::play_queue::MEDIA_LIST_SORT_FIELD,
     })
 }
 

@@ -7,7 +7,11 @@
 //! 页号与 `app.slint` 的 `page` 一致：1 每周必看、2 入站必刷、3 搜索、
 //! 4 搜索结果、5 视频详情、6 扫码登录（#408）、7 账号管理（#409）、8 登录设备、9 日志表格（#412）、
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
-//! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）。栈空 = 首页（`page == 0`）。
+//! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）、
+//! 29 UP 主空间（#459）。栈空 = 首页（`page == 0`）。
+//!
+//! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
+//! 按 mid 让 [`crate::space`] 把上一个人重新摆出来。
 //!
 //! 线程模型：只在 UI 线程上动，所以用 `thread_local`。
 
@@ -29,6 +33,8 @@ const MAX_DEPTH: usize = 64;
 enum Entry {
     Page(i32),
     Video(String),
+    /// UP 主空间（#459），记 mid。
+    Space(i64),
 }
 
 impl Entry {
@@ -36,6 +42,7 @@ impl Entry {
         match self {
             Self::Page(p) => *p,
             Self::Video(_) => VIDEO_PAGE,
+            Self::Space(_) => crate::space::SPACE_PAGE,
         }
     }
 }
@@ -56,6 +63,11 @@ pub fn install(app: &AppWindow) {
     ui.on_open_page(open_page);
     ui.on_back(back);
     ui.on_replace_video(|bvid| replace_video(bvid.as_str()));
+    ui.on_open_space(|mid| {
+        if let Ok(mid) = mid.trim().parse::<i64>() {
+            open_space(mid);
+        }
+    });
     STATE.set(Some(State {
         window: app.as_weak(),
         stack: Vec::new(),
@@ -135,6 +147,16 @@ pub fn open_video_at(bvid: &str, resume: crate::detail::Resume) {
     crate::detail::open_at(bvid, resume);
 }
 
+/// 打开 UP 主空间（#459，基线 `/member?mid=`）。`mid` 不是正数时不响应。
+pub fn open_space(mid: i64) {
+    if mid <= 0 {
+        return;
+    }
+    push(Entry::Space(mid));
+    set_page(crate::space::SPACE_PAGE);
+    crate::space::open(mid);
+}
+
 /// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，
 /// 返回时直接回到进详情页之前的那一页。对齐 Flutter：合集是在播放页里切换。
 pub fn replace_video(bvid: &str) {
@@ -196,6 +218,10 @@ pub fn back() {
         crate::blacklist::confirm_cancel();
         return;
     }
+    // 空间页的菜单与各个框（#460），叠在所有页面上面。
+    if crate::space_action::close_top() {
+        return;
+    }
     // 编辑收藏夹的封面框（#425）。
     if crate::fav_edit::cover_menu_open() {
         crate::fav_edit::close_cover_menu();
@@ -228,8 +254,10 @@ pub fn back() {
     // 栈本来就空：已经在首页。
     let Some(top) = top else { return };
     set_page(top.as_ref().map_or(0, Entry::page));
-    if let Some(Entry::Video(bvid)) = top {
-        crate::detail::open(&bvid);
+    match top {
+        Some(Entry::Video(bvid)) => crate::detail::open(&bvid),
+        Some(Entry::Space(mid)) => crate::space::restore(mid),
+        _ => {}
     }
 }
 
@@ -246,5 +274,6 @@ mod tests {
     fn video_entries_map_to_the_detail_page() {
         assert_eq!(Entry::Video("BV1".to_owned()).page(), VIDEO_PAGE);
         assert_eq!(Entry::Page(3).page(), 3);
+        assert_eq!(Entry::Space(1).page(), crate::space::SPACE_PAGE);
     }
 }

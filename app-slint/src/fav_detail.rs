@@ -17,7 +17,7 @@
 //!   最后一页往前翻，每页内部也倒过来；内容数为 0 时不让切）。
 //! - **到底**：空页，或 `mine::fav_detail_reached_end`。搜索只看空页与
 //!   `has_more == false`（基线搜索控制器）。
-//! - **点开**：稿件进详情页；失效进 UP 主空间、音频、番剧都还没迁移，提示。
+//! - **点开**：稿件进详情页、失效进 UP 主空间（#459）；音频、番剧还没迁移，提示。
 //!   「播放全部」见 `play_all.rs`（#433），「分享至动态」属模块 7；「排序 / 编辑信息」在
 //!   [`crate::fav_edit`]（#425）。
 //!
@@ -200,7 +200,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     });
     ui.on_clean(clean);
     ui.on_delete_folder(ask_delete_folder);
-    ui.on_up_clicked(|| not_migrated("个人空间"));
+    ui.on_up_clicked(|| {
+        if let Some(mid) = with_state(|s| s.info.as_ref()?.upper_mid).flatten() {
+            crate::nav::open_space(mid);
+        }
+    });
     ui.on_select_all(|| select_all(Which::Detail));
     ui.on_cancel_select(|| cancel_select(Which::Detail));
     ui.on_remove_selected(|| ask_remove_selected(Which::Detail));
@@ -976,7 +980,11 @@ fn open_item(m: &FavMedia) {
             Some(b) => crate::nav::open_video(&b),
             None => not_migrated("这类稿件"),
         },
-        FavMediaOpenKind::Space => not_migrated("个人空间"),
+        // 失效稿件进 UP 主空间（#459）。
+        FavMediaOpenKind::Space => match m.upper_mid {
+            Some(mid) => crate::nav::open_space(mid),
+            None => not_migrated("个人空间"),
+        },
         FavMediaOpenKind::Audio => not_migrated("音频"),
         FavMediaOpenKind::Pgc => not_migrated("番剧播放"),
     }

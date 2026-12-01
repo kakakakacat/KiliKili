@@ -93,6 +93,101 @@ pub fn space_relation_after_remove_fan(status: i64) -> i64 {
     }
 }
 
+// ------------------------------------------------------------ 右上角菜单
+
+/// 空间页右上角菜单的一项（#460）。顺序即显示顺序；文案、图标、分隔线
+/// 由宿主定（「举报」前面有一条分隔线）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceMenuItem {
+    /// 加入 / 移除黑名单（看别人时）。
+    Block,
+    /// 移除粉丝（已登录、对方关注了我）。
+    RemoveFan,
+    /// 分享（别人：「分享UP主」，自己：「分享我的主页」）。
+    Share,
+    /// 添加至桌面（移动端）。
+    Shortcut,
+    /// 网页投稿（投稿标签已经建起来过）。
+    WebArchive,
+    /// 大会员经验（自己、大会员）。
+    VipExp,
+    /// 登录设备（自己）。
+    LoginDevices,
+    /// 登录记录（自己）。
+    LoginLog,
+    /// 硬币记录（自己）。
+    CoinLog,
+    /// 经验记录（自己）。
+    ExpLog,
+    /// 空间设置（自己）。
+    SpaceSetting,
+    /// 关注时间（已登录、看别人、已关注）。
+    FollowTime,
+    /// 举报（已登录、看别人）。
+    Report,
+}
+
+/// 决定菜单有哪几项要用到的状态。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // 一个开关一项，照基线的条件逐个列
+pub struct SpaceMenuInput {
+    /// 看的是主账号自己（未登录恒为否）。
+    pub owner: bool,
+    /// 主账号已登录。
+    pub logged_in: bool,
+    /// 界面用的关系状态（[`space_relation_status`]）。
+    pub relation: i64,
+    /// 对方关注了我（名片 `relation.is_followed == 1`，移除粉丝后清掉）。
+    pub followed_me: bool,
+    /// 大会员（名片 `vip_status > 0`）。
+    pub vip: bool,
+    /// 平台能「添加至桌面」。
+    pub shortcut: bool,
+    /// 投稿标签已经建起来过（基线 `Get.isRegistered<MemberContributeCtr>`）。
+    pub web_archive: bool,
+}
+
+/// 右上角菜单有哪几项（基线 `MemberPage._actions` 的 `PopupMenuButton`）。
+#[must_use]
+pub fn space_menu_items(input: SpaceMenuInput) -> Vec<SpaceMenuItem> {
+    use SpaceMenuItem as M;
+    let mut items = Vec::new();
+    if !input.owner {
+        items.push(M::Block);
+        if input.logged_in && input.followed_me {
+            items.push(M::RemoveFan);
+        }
+    }
+    items.push(M::Share);
+    if input.shortcut {
+        items.push(M::Shortcut);
+    }
+    if input.web_archive {
+        items.push(M::WebArchive);
+    }
+    if !input.logged_in {
+        return items;
+    }
+    if input.owner {
+        if input.vip {
+            items.push(M::VipExp);
+        }
+        items.extend([
+            M::LoginDevices,
+            M::LoginLog,
+            M::CoinLog,
+            M::ExpLog,
+            M::SpaceSetting,
+        ]);
+    } else {
+        if space_relation_is_follow(input.relation) {
+            items.push(M::FollowTime);
+        }
+        items.push(M::Report);
+    }
+    items
+}
+
 // ------------------------------------------------------------ 标签
 
 /// 客户端认识的一级标签。
@@ -943,5 +1038,59 @@ mod tests {
         assert!(!space_web_is_end(2, Some(3), Some(90), 60));
         assert!(space_web_is_end(1, None, Some(10), 10));
         assert!(!space_web_is_end(1, None, None, 10));
+    }
+
+    #[test]
+    fn menu_items_follow_the_baseline_conditions() {
+        use SpaceMenuItem as M;
+        let guest = SpaceMenuInput::default();
+        assert_eq!(space_menu_items(guest), [M::Block, M::Share]);
+        // 未登录时「对方关注了我」不算。
+        let guest = SpaceMenuInput {
+            followed_me: true,
+            web_archive: true,
+            shortcut: true,
+            ..guest
+        };
+        assert_eq!(
+            space_menu_items(guest),
+            [M::Block, M::Share, M::Shortcut, M::WebArchive]
+        );
+        let other = SpaceMenuInput {
+            logged_in: true,
+            relation: RELATION_MUTUAL,
+            followed_me: true,
+            ..SpaceMenuInput::default()
+        };
+        assert_eq!(
+            space_menu_items(other),
+            [M::Block, M::RemoveFan, M::Share, M::FollowTime, M::Report]
+        );
+        let blocked = SpaceMenuInput {
+            relation: RELATION_BLOCKED,
+            followed_me: false,
+            ..other
+        };
+        assert_eq!(space_menu_items(blocked), [M::Block, M::Share, M::Report]);
+        let me = SpaceMenuInput {
+            owner: true,
+            logged_in: true,
+            vip: true,
+            ..SpaceMenuInput::default()
+        };
+        assert_eq!(
+            space_menu_items(me),
+            [
+                M::Share,
+                M::VipExp,
+                M::LoginDevices,
+                M::LoginLog,
+                M::CoinLog,
+                M::ExpLog,
+                M::SpaceSetting
+            ]
+        );
+        let me = SpaceMenuInput { vip: false, ..me };
+        assert_eq!(space_menu_items(me)[1], M::LoginDevices);
     }
 }

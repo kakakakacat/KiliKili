@@ -49,6 +49,10 @@ import { FollowTagSortPage, GroupPanelLayer, TagMenuLayer, PromptLayer, FollowTa
 export { FollowTags, GroupRow, TagSortRow } from "follow_tags.slint";
 import { BlacklistPage, Blacklist } from "blacklist_page.slint";
 export { Blacklist } from "blacklist_page.slint";
+import { SpacePage, Space } from "space_page.slint";
+export { Space, SpaceTag } from "space_page.slint";
+import { SpaceActionLayer, SpaceAction } from "space_action.slint";
+export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
@@ -120,38 +124,11 @@ component SearchBar inherits Rectangle {
     }
 }
 
-// 头像菜单的一项（#412）。
-component MenuItem inherits Rectangle {
-    in property <string> label;
-    callback clicked();
-    height: 40px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        Text {
-            text: label;
-            color: Theme.on-surface;
-            vertical-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
 // 顶栏的「我的」入口（#408 / #421）：未登录显示「登录」，登录后显示头像，
 // 点它进「我的」（同 Flutter 首页顶栏的头像）。无痕模式时右下角带标记。
-// 登录后右键弹登录设备与三种日志的菜单（#412；Flutter 的入口在自己空间页右上角
-// 菜单，UP 主空间是模块 6，做好后挪过去）。
+// 登录设备与三种日志（#412）在自己空间页的右上角菜单里（#460，同 Flutter）。
 component Avatar inherits Rectangle {
     callback mine();
-    // 头像菜单选了第 n 项：0 登录设备，1 登录记录，2 硬币记录，3 经验记录。
-    callback menu(int);
     width: Login.logged-in ? 34px : login-label.preferred-width + 24px;
     height: 34px;
     Rectangle {
@@ -196,37 +173,8 @@ component Avatar inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        pointer-event(e) => {
-            if Login.logged-in && e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
-                popup.show();
-            }
-        }
         clicked => {
             root.mine();
-        }
-    }
-
-    property <[string]> menu-items: ["登录设备", "登录记录", "硬币记录", "经验记录"];
-    popup := PopupWindow {
-        x: root.width - 160px;
-        y: root.height + 4px;
-        width: 160px;
-        Rectangle {
-            border-radius: 12px;
-            clip: true;
-            background: Theme.surface-container-low;
-            drop-shadow-blur: 12px;
-            drop-shadow-color: #00000055;
-            VerticalLayout {
-                padding-top: 6px;
-                padding-bottom: 6px;
-                for label[i] in root.menu-items: MenuItem {
-                    label: label;
-                    clicked => {
-                        root.menu(i);
-                    }
-                }
-            }
         }
     }
 }
@@ -434,6 +382,8 @@ export component AppWindow inherits Window {
             Fans.refresh();
         } else if page == 27 {
             Blacklist.refresh();
+        } else if page == 29 {
+            Space.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -529,13 +479,6 @@ export component AppWindow inherits Window {
                     y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
                     mine => {
                         open-page(10);
-                    }
-                    menu(n) => {
-                        if n == 0 {
-                            open-page(8);
-                        } else {
-                            open-log(n - 1);
-                        }
                     }
                 }
             }
@@ -837,6 +780,15 @@ export component AppWindow inherits Window {
                 root.back();
             }
         }
+
+        // UP 主空间（#459）：常驻，从关注 / 粉丝 / 详情页返回时滚动位置还在。
+        // 换人由 Rust（src/space.rs）按返回栈里的 mid 重摆。
+        SpacePage {
+            visible: page == 29;
+            back => {
+                root.back();
+            }
+        }
     }
 
     // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
@@ -858,6 +810,13 @@ export component AppWindow inherits Window {
 
     // 选收藏夹（src/fav_pick.rs），叠在所有页面上面。
     if FavPick.shown: FavPickLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 空间页的右上角菜单、关注菜单、拉黑 / 举报 / 关注时间框、预约列表
+    // （src/space_action.rs，#460）。「设置分组」面板在它上面。
+    SpaceActionLayer {
         width: 100%;
         height: 100%;
     }

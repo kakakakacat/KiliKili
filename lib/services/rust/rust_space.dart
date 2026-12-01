@@ -43,6 +43,8 @@ export 'package:kilikili/rust/api/space.dart'
         spaceFallbackTab2,
         spaceFavGroupIsEnd,
         spaceFavMoreIsEnd,
+        spaceMenuItems,
+        SpaceMenuItem,
         spaceOpusDefaultFilter,
         spacePlayAll,
         SpacePlayAll,

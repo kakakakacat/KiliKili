@@ -89,6 +89,9 @@
 //!   `favpanel-quick=0|1` 改快速收藏开关（#427）。
 //!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
 //!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
+//!   `space=<mid>` 打开 UP 主空间，`space-tab=n` 切标签（#459）；写操作与菜单
+//!   `space-follow|space-menu[=n]|space-report…|space-reserve[=n]…`（#460，见
+//!   `space_action`）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -136,6 +139,8 @@ mod search;
 mod search_result;
 mod session;
 mod share;
+mod space;
+mod space_action;
 mod sponsor;
 mod store;
 mod sub;
@@ -258,6 +263,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fav_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_tabs::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     play_all::install(&app, rt.handle().clone(), session.clone(), store.clone());
+    space::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    space_action::install(&app, rt.handle().clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -509,6 +516,12 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 播放全部（#433），见 `play_all::debug_run`。
                 play_all::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("space")
+                .filter(|r| r.starts_with(['-', '=']))
+            {
+                // UP 主空间（#459），见 `space::debug_run`。
+                space::debug_run(rest);
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"

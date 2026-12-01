@@ -11,7 +11,6 @@ import 'package:kilikili/common/widgets/pair.dart';
 import 'package:kilikili/common/widgets/scroll_physics.dart'
     show platformClampingPhysics;
 import 'package:kilikili/common/widgets/time_picker.dart';
-import 'package:kilikili/http/dynamics.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/reply/reply_option_type.dart';
 import 'package:kilikili/models/dynamics/result.dart' show PicModel;
@@ -25,7 +24,7 @@ import 'package:kilikili/pages/dynamics_select_topic/controller.dart';
 import 'package:kilikili/pages/dynamics_select_topic/view.dart';
 import 'package:kilikili/pages/emote/controller.dart';
 import 'package:kilikili/pages/emote/view.dart';
-import 'package:kilikili/utils/accounts.dart';
+import 'package:kilikili/services/rust/rust_dyn_publish.dart';
 import 'package:kilikili/utils/date_utils.dart';
 import 'package:kilikili/utils/extension/context_ext.dart';
 import 'package:kilikili/utils/grid.dart';
@@ -720,24 +719,47 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
   @override
   Widget? get customPanel => EmotePanel(onChoose: onChooseEmote);
 
+  /// 上传好的图（及编辑时原有的网络图）的描述，交给 Rust 原样回传。
+  static List<DynPubPic>? _pubPics(List? pictures) => pictures
+      ?.map(
+        (e) => DynPubPic(
+          imgWidth: e['img_width'],
+          imgHeight: e['img_height'],
+          imgSize: (e['img_size'] as num?)?.toDouble(),
+          imgSrc: e['img_src'],
+        ),
+      )
+      .toList();
+
   @override
   Future<void> onCustomPublish({List? pictures}) async {
     SmartDialog.showLoading(msg: '正在发布');
-    List<Map<String, dynamic>>? extraContent = getRichContent();
-    final hasRichText = extraContent != null;
+    final topic = _topic.value;
+    final draft = DynPublishDraft(
+      text: editController.text,
+      items: dynEditItems,
+      pics: _pubPics(pictures),
+      title: _titleEditCtr.text,
+      topicId: topic?.first,
+      topicName: topic?.second,
+      privatePub: _isPrivate.value,
+      publishTime: _isEdit || _publishTime.value == null
+          ? null
+          : _publishTime.value!.millisecondsSinceEpoch ~/ 1000,
+      replyOption: switch (_replyOption.value) {
+        .allow => DynReplyOption.allow,
+        .close => DynReplyOption.close,
+        .choose => DynReplyOption.choose,
+      },
+      attachReserveId: _isEdit ? null : _reserveCard.value?.id,
+    );
 
     if (_isEdit) {
       final editConfig = widget.editConfig!;
-      final res = await DynamicsHttp.editDyn(
+      final res = await RustDynPublish.edit(
         dynId: editConfig.dynId,
         repostDynId: editConfig.repostDynId,
-        rawText: hasRichText ? null : editController.text,
-        pics: pictures,
-        replyOption: _replyOption.value,
-        privatePub: _isPrivate.value ? 1 : null,
-        title: _titleEditCtr.text,
-        topic: _topic.value,
-        extraContent: extraContent,
+        draft: draft,
       );
       SmartDialog.dismiss();
       if (res.isSuccess) {
@@ -751,36 +773,13 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
       return;
     }
 
-    final reserveCard = _reserveCard.value;
-    final res = await DynamicsHttp.createDynamic(
-      mid: Accounts.main.mid,
-      rawText: hasRichText ? null : editController.text,
-      pics: pictures,
-      publishTime: _publishTime.value != null
-          ? _publishTime.value!.millisecondsSinceEpoch ~/ 1000
-          : null,
-      replyOption: _replyOption.value,
-      privatePub: _isPrivate.value ? 1 : null,
-      title: _titleEditCtr.text,
-      topic: _topic.value,
-      extraContent: extraContent,
-      attachCard: reserveCard == null
-          ? null
-          : {
-              "common_card": {
-                "type": 14,
-                "biz_id": reserveCard.id,
-                "reserve_source": 0,
-                "reserve_lottery": 0,
-              },
-            },
-    );
+    final res = await RustDynPublish.create(draft: draft);
     SmartDialog.dismiss();
     if (res case Success(:final response)) {
       hasPub = true;
       Get.back();
       SmartDialog.showToast('发布成功');
-      final id = response?['dyn_id'];
+      final id = response.dynId;
       RequestUtils.insertCreatedDyn(id);
       if (!_isPrivate.value && _publishTime.value == null) {
         RequestUtils.checkCreatedDyn(

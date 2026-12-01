@@ -7,6 +7,7 @@ pub mod cast;
 pub mod cover_scrim;
 pub mod danmaku;
 pub mod dyn_feed;
+pub mod dyn_publish;
 pub mod dyn_read;
 pub mod dynamic;
 pub mod fav;

@@ -12,6 +12,7 @@ import 'package:kilikili/rust/api/danmaku.dart';
 import 'package:kilikili/rust/api/dyn_attach.dart';
 import 'package:kilikili/rust/api/dyn_feed.dart';
 import 'package:kilikili/rust/api/dyn_list.dart';
+import 'package:kilikili/rust/api/dyn_menu.dart';
 import 'package:kilikili/rust/api/dyn_publish.dart';
 import 'package:kilikili/rust/api/dyn_read.dart';
 import 'package:kilikili/rust/api/dynamic.dart';
@@ -378,6 +379,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynFeedQuery dco_decode_box_autoadd_dyn_feed_query(dynamic raw);
+
+  @protected
+  DynMenuArgs dco_decode_box_autoadd_dyn_menu_args(dynamic raw);
 
   @protected
   DynOpenArchive dco_decode_box_autoadd_dyn_open_archive(dynamic raw);
@@ -1321,6 +1325,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynFeedResult dco_decode_dyn_feed_result(dynamic raw);
 
   @protected
+  DynLikeToggle dco_decode_dyn_like_toggle(dynamic raw);
+
+  @protected
+  DynMenuArgs dco_decode_dyn_menu_args(dynamic raw);
+
+  @protected
+  DynMenuEntry dco_decode_dyn_menu_entry(dynamic raw);
+
+  @protected
   DynOpenArchive dco_decode_dyn_open_archive(dynamic raw);
 
   @protected
@@ -1345,6 +1358,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynPubPic dco_decode_dyn_pub_pic(dynamic raw);
 
   @protected
+  DynPubSetting dco_decode_dyn_pub_setting(dynamic raw);
+
+  @protected
   DynPublishDraft dco_decode_dyn_publish_draft(dynamic raw);
 
   @protected
@@ -1352,6 +1368,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynReplyOption dco_decode_dyn_reply_option(dynamic raw);
+
+  @protected
+  DynReplySettingRow dco_decode_dyn_reply_setting_row(dynamic raw);
 
   @protected
   DynRepostNode dco_decode_dyn_repost_node(dynamic raw);
@@ -1915,10 +1934,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DynFeedItem> dco_decode_list_dyn_feed_item(dynamic raw);
 
   @protected
+  List<DynMenuEntry> dco_decode_list_dyn_menu_entry(dynamic raw);
+
+  @protected
   List<DynPicData> dco_decode_list_dyn_pic_data(dynamic raw);
 
   @protected
   List<DynPubPic> dco_decode_list_dyn_pub_pic(dynamic raw);
+
+  @protected
+  List<DynReplySettingRow> dco_decode_list_dyn_reply_setting_row(dynamic raw);
 
   @protected
   List<DynRepostNode> dco_decode_list_dyn_repost_node(dynamic raw);
@@ -5352,6 +5377,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DynMenuArgs sse_decode_box_autoadd_dyn_menu_args(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DynOpenArchive sse_decode_box_autoadd_dyn_open_archive(
     SseDeserializer deserializer,
   );
@@ -6657,6 +6687,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynFeedResult sse_decode_dyn_feed_result(SseDeserializer deserializer);
 
   @protected
+  DynLikeToggle sse_decode_dyn_like_toggle(SseDeserializer deserializer);
+
+  @protected
+  DynMenuArgs sse_decode_dyn_menu_args(SseDeserializer deserializer);
+
+  @protected
+  DynMenuEntry sse_decode_dyn_menu_entry(SseDeserializer deserializer);
+
+  @protected
   DynOpenArchive sse_decode_dyn_open_archive(SseDeserializer deserializer);
 
   @protected
@@ -6681,6 +6720,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynPubPic sse_decode_dyn_pub_pic(SseDeserializer deserializer);
 
   @protected
+  DynPubSetting sse_decode_dyn_pub_setting(SseDeserializer deserializer);
+
+  @protected
   DynPublishDraft sse_decode_dyn_publish_draft(SseDeserializer deserializer);
 
   @protected
@@ -6688,6 +6730,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynReplyOption sse_decode_dyn_reply_option(SseDeserializer deserializer);
+
+  @protected
+  DynReplySettingRow sse_decode_dyn_reply_setting_row(
+    SseDeserializer deserializer,
+  );
 
   @protected
   DynRepostNode sse_decode_dyn_repost_node(SseDeserializer deserializer);
@@ -7343,10 +7390,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DynFeedItem> sse_decode_list_dyn_feed_item(SseDeserializer deserializer);
 
   @protected
+  List<DynMenuEntry> sse_decode_list_dyn_menu_entry(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<DynPicData> sse_decode_list_dyn_pic_data(SseDeserializer deserializer);
 
   @protected
   List<DynPubPic> sse_decode_list_dyn_pub_pic(SseDeserializer deserializer);
+
+  @protected
+  List<DynReplySettingRow> sse_decode_list_dyn_reply_setting_row(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<DynRepostNode> sse_decode_list_dyn_repost_node(
@@ -11829,6 +11886,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_dyn_menu_args(
+    DynMenuArgs self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_dyn_open_archive(
     DynOpenArchive self,
     SseSerializer serializer,
@@ -13578,6 +13641,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_dyn_feed_result(DynFeedResult self, SseSerializer serializer);
 
   @protected
+  void sse_encode_dyn_like_toggle(DynLikeToggle self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dyn_menu_args(DynMenuArgs self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dyn_menu_entry(DynMenuEntry self, SseSerializer serializer);
+
+  @protected
   void sse_encode_dyn_open_archive(
     DynOpenArchive self,
     SseSerializer serializer,
@@ -13608,6 +13680,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_dyn_pub_pic(DynPubPic self, SseSerializer serializer);
 
   @protected
+  void sse_encode_dyn_pub_setting(DynPubSetting self, SseSerializer serializer);
+
+  @protected
   void sse_encode_dyn_publish_draft(
     DynPublishDraft self,
     SseSerializer serializer,
@@ -13619,6 +13694,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_dyn_reply_option(
     DynReplyOption self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dyn_reply_setting_row(
+    DynReplySettingRow self,
     SseSerializer serializer,
   );
 
@@ -14481,6 +14562,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_dyn_menu_entry(
+    List<DynMenuEntry> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_dyn_pic_data(
     List<DynPicData> self,
     SseSerializer serializer,
@@ -14489,6 +14576,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_dyn_pub_pic(
     List<DynPubPic> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dyn_reply_setting_row(
+    List<DynReplySettingRow> self,
     SseSerializer serializer,
   );
 

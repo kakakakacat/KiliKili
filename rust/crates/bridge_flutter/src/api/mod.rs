@@ -9,6 +9,7 @@ pub mod danmaku;
 pub mod dyn_attach;
 pub mod dyn_feed;
 pub mod dyn_list;
+pub mod dyn_menu;
 pub mod dyn_publish;
 pub mod dyn_read;
 pub mod dynamic;

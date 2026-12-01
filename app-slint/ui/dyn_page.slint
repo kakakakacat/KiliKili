@@ -11,7 +11,9 @@
 //
 // UP 主横条（#492）在 dyn_up.slint，摆在列表左侧（基线默认「左侧常驻」）。
 //
-// 还没做的（各自的子任务）：点赞与右上角菜单（#493）、动态详情 / 评论（#494）。
+// 点赞与右上角菜单（#493）：菜单层在 dyn_menu.slint，宿主 src/dyn_menu.rs。
+//
+// 还没做的（各自的子任务）：动态详情 / 评论（#494）。
 import { Theme } from "theme.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ReplyPicture, PictureGrid } from "reply_list.slint";
@@ -23,6 +25,8 @@ import { DynUpPanel, DynUp } from "dyn_up.slint";
 export { DynUp, DynUpItem } from "dyn_up.slint";
 import { DynAdd, DynGoods, LiveBlock, RowBlock, MiniBlock, BlockedBlock, AddBlock, VoteOverlay, DynVote } from "dyn_cards.slint";
 export { DynAdd, DynGoods, DynVote, DynVoteOption } from "dyn_cards.slint";
+import { DynMenuLayer, DynMenu } from "dyn_menu.slint";
+export { DynMenu, DynMenuRow, DynChoiceRow } from "dyn_menu.slint";
 
 // 一条动态里的一层：本条，或转发里内嵌的原动态。
 export struct DynPost {
@@ -149,6 +153,8 @@ export global DynFeed {
     callback part(int, int, bool, int);
     // 折叠条「展开」：(标签, 行)。
     callback unfold(int, int);
+    // 作者行右侧「⋮」：(标签, 行)。
+    callback more(int, int);
     callback login();
 }
 
@@ -474,6 +480,27 @@ export component DynItem inherits Rectangle {
                     text: item.main.tag;
                     color: Theme.primary;
                     font-size: 12px;
+                }
+            }
+            // 「更多」（基线 32×32 的 `more_vert`，图标 18）。
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                y: (parent.height - parent.padding-top - parent.padding-bottom - self.height) / 2 + parent.padding-top;
+                border-radius: 16px;
+                background: more-touch.has-hover ? Theme.hover-fill : transparent;
+                Image {
+                    source: @image-url("icons/more_vert.svg");
+                    colorize: Theme.on-surface-variant;
+                    width: 18px;
+                    height: 18px;
+                }
+
+                more-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        DynFeed.more(root.tab, root.index);
+                    }
                 }
             }
         }
@@ -955,6 +982,12 @@ export component DynPage inherits Rectangle {
 
     // 投票面板（基线 `showVoteDialog`）。
     if DynVote.shown: VoteOverlay {
+        width: root.width;
+        height: root.height;
+    }
+
+    // 右上角菜单、删除确认与选择框（#493）。
+    DynMenuLayer {
         width: root.width;
         height: root.height;
     }

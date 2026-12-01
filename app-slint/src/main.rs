@@ -129,6 +129,8 @@
 //!   配合 `KK_NAV=…:dyn-vote=<id>`。
 //! - `KK_DYN_UP_FIXTURE=文件`：动态页 UP 主横条（#492）不发请求，摆这份 `portal`
 //!   响应，配合 `KK_NAV=…:dyn-up=n`、`dyn-up-all`、`dyn-up-me`、`dyn-up-live`。
+//! - 动态卡片点赞与菜单（#493）：`dyn-like=n`、`dyn-menu=n`、`dyn-menu-all=n`、
+//!   `dyn-menu-pick=k`、`dyn-confirm=0|1`、`dyn-choice-demo`、`dyn-choice=k`。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -141,6 +143,7 @@ mod danmaku;
 mod detail;
 mod disk_cache;
 mod dyn_feed;
+mod dyn_menu;
 mod dyn_up;
 mod dyn_vote;
 mod fav;
@@ -330,6 +333,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     dyn_feed::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     dyn_up::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     dyn_vote::install(&app, rt.handle().clone(), session.clone());
+    dyn_menu::install(&app, rt.handle().clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);

@@ -28,7 +28,10 @@
 //! 争议提示、互动行。还没支持的类型画基线的通用占位。预约按钮与投票面板的
 //! 规则在 `bili_domain::dyn_attach`（投票面板宿主在 `dyn_vote.rs`）。附加卡里的
 //! 链接：视频链接进视频页，其余网页交给系统浏览器（Slint 还没有内置网页页）。
-//! 点赞、转发、评论、话题、动态详情都还没迁，点了先提示。
+//! 点赞与右上角菜单（#493）在 `dyn_menu.rs`：这里给它查卡片（[`card_for_menu`]）、
+//! 改完写回（[`update_card`]）、摘掉一条（[`remove_card`]）和临时屏蔽
+//! （[`temp_block`]：本次运行内，之后各标签取数都滤掉这个人，UP 标签除外）。
+//! 转发、评论、话题、动态详情都还没迁，点了先提示。
 //!
 //! 调试：`KK_NAV=…:dyn`、`dyn-tab=n`、`dyn-open=n`、`dyn-orig=n`、`dyn-author=n`、
 //! `dyn-unfold=n`、`dyn-part=n,p`（第 n 行的可点处 p，见 `DynFeed.part`）、
@@ -129,6 +132,8 @@ struct State {
     images_loading: HashSet<String>,
     last_unread: Option<Instant>,
     fixture: Option<String>,
+    /// 临时屏蔽的 UP（本次运行内，重启恢复；基线 `tempBannedList`）。
+    temp_banned: Vec<i64>,
 }
 
 thread_local! {
@@ -202,13 +207,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_link(|t, url| link(t, url.as_str()));
     ui.on_part(part);
     ui.on_unfold(unfold);
-    ui.on_action(|_, _, which| {
-        toast(match which {
-            0 => "「转发」还没迁移到这个版本",
-            1 => "「动态详情」还没迁移到这个版本",
-            _ => "「点赞」还没迁移到这个版本",
-        });
+    ui.on_action(|t, i, which| match which {
+        0 => toast("「转发」还没迁移到这个版本"),
+        1 => toast("「动态详情」还没迁移到这个版本"),
+        _ => crate::dyn_menu::like(t, i),
     });
+    ui.on_more(crate::dyn_menu::open);
     ui.on_login(|| {
         if let Some(app) = window() {
             app.invoke_open_page(crate::login::LOGIN_PAGE);
@@ -228,6 +232,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         images_loading: HashSet::new(),
         last_unread: None,
         fixture,
+        temp_banned: Vec::new(),
     }));
     publish_login();
     check_unread();
@@ -423,12 +428,14 @@ struct Job {
     rt: Handle,
     session: Arc<Session>,
     fixture: Option<String>,
+    temp_banned: Vec<i64>,
 }
 
 fn load(i: usize, fresh: bool) {
     let job = with_state(|s| {
         let logged = logged_in(s);
         let (rt, session, fixture) = (s.rt.clone(), s.session.clone(), s.fixture.clone());
+        let temp_banned = s.temp_banned.clone();
         let t = s.tabs.get_mut(i)?;
         t.started = true;
         if !logged {
@@ -458,6 +465,7 @@ fn load(i: usize, fresh: bool) {
             rt,
             session,
             fixture,
+            temp_banned,
         })
     })
     .flatten();
@@ -470,16 +478,31 @@ fn load(i: usize, fresh: bool) {
         rt,
         session,
         fixture,
+        temp_banned,
     } = job;
     let first = offset.is_none();
     rt.spawn(async move {
         let sess = &session;
-        let (offset, fixture) = (&offset, &fixture);
+        let (offset, fixture, banned) = (&offset, &fixture, &temp_banned);
         let result = crate::retry::auto_retry(
             "关注动态",
             first,
             |p: &DynFeedPage| p.items.is_empty(),
-            || async move { fetch(sess, tab, host_mid, offset.clone(), fixture.as_deref()).await },
+            || async move {
+                let filter = DynFilterSettings {
+                    temp_banned: banned.clone(),
+                    ..DynFilterSettings::default()
+                };
+                fetch(
+                    sess,
+                    tab,
+                    host_mid,
+                    offset.clone(),
+                    fixture.as_deref(),
+                    &filter,
+                )
+                .await
+            },
         )
         .await;
         let _ = slint::invoke_from_event_loop(move || loaded(i, generation, fresh, result));
@@ -493,9 +516,11 @@ async fn fetch(
     host_mid: Option<i64>,
     offset: Option<String>,
     fixture: Option<&str>,
+    settings: &DynFilterSettings,
 ) -> Result<DynFeedPage, LoadError> {
-    // 过滤设置界面随模块 10；先用基线默认（屏蔽词空、不屏蔽带货、没有临时屏蔽）。
-    let filter = DynFeedFilter::compile(&DynFilterSettings::default(), tab)?;
+    // 过滤设置界面随模块 10；先用基线默认（屏蔽词空、不屏蔽带货），临时屏蔽
+    // 来自卡片菜单（#493）。
+    let filter = DynFeedFilter::compile(settings, tab)?;
     if let Some(body) = fixture {
         // 调试数据只有一页。
         if offset.is_some() {
@@ -1496,6 +1521,84 @@ fn reserved(ti: usize, c: usize, orig: bool, action: &bili_domain::dynamic::Rese
     });
 }
 
+// ─────────────────────────── 给菜单用（#493） ───────────────────────────
+
+/// 第 t 个标签第 i 行的卡片（本条），连同标签下标与卡片在 `cards` 里的下标。
+pub fn card_for_menu(t: i32, i: i32) -> Option<(usize, usize, DynCard)> {
+    let (ti, ri) = (usize::try_from(t).ok()?, usize::try_from(i).ok()?);
+    with_state(|s| {
+        let tab = s.tabs.get(ti)?;
+        let c = *tab.row_card.get(ri)?;
+        Some((ti, c, tab.cards.get(c)?.clone()))
+    })
+    .flatten()
+}
+
+/// 按动态 id 找卡片下标（请求回来时行号可能已因展开 / 删除 / 重取而变）。
+fn find_card(tab: &Tab, id: &str) -> Option<usize> {
+    tab.cards
+        .iter()
+        .position(|c| c.id_str.as_deref() == Some(id))
+}
+
+/// 改第 ti 个标签里 id 为 `id` 的那张卡，并重建它那一行（没找到就不动）。
+pub fn update_card(ti: usize, id: &str, f: impl FnOnce(&mut DynCard)) {
+    with_state(|s| {
+        let (now, off) = clock();
+        let covers = s.covers.clone();
+        let Some(tab) = s.tabs.get_mut(ti) else {
+            return;
+        };
+        let Some(c) = find_card(tab, id) else { return };
+        f(&mut tab.cards[c]);
+        let Some(row_i) = tab.row_card.iter().position(|&x| x == c) else {
+            return;
+        };
+        let card = tab.cards[c].clone();
+        let (r, folded) = row(&covers, tab, &card, now, off);
+        tab.folded[c] = folded;
+        tab.rows.set_row_data(row_i, r);
+        load_images(s, ti, row_i..row_i + 1);
+    });
+}
+
+/// 从第 ti 个标签里摘掉 id 为 `id` 的那条（基线 `removeAt(index)`；删除成功、
+/// 临时屏蔽之后）。
+pub fn remove_card(ti: usize, id: &str) {
+    with_state(|s| {
+        let Some(tab) = s.tabs.get_mut(ti) else {
+            return;
+        };
+        let Some(c) = find_card(tab, id) else { return };
+        tab.cards.remove(c);
+        tab.folded.remove(c);
+        if let Some(row_i) = tab.row_card.iter().position(|&x| x == c) {
+            tab.row_card.remove(row_i);
+            tab.rows.remove(row_i);
+        }
+        for x in &mut tab.row_card {
+            if *x > c {
+                *x -= 1;
+            }
+        }
+    });
+}
+
+/// 临时屏蔽（基线 `onBlock` + `tempBannedList.add`）：记下这个人，之后各标签
+/// 取数都滤掉他；这一条在 UP 标签以外的标签里当场摘掉（基线 `type != up`）。
+pub fn temp_block(ti: usize, id: &str, mid: i64) {
+    let up = with_state(|s| {
+        if !s.temp_banned.contains(&mid) {
+            s.temp_banned.push(mid);
+        }
+        s.tabs.get(ti).is_some_and(|t| t.kind == DynTab::Up)
+    })
+    .unwrap_or(true);
+    if !up {
+        remove_card(ti, id);
+    }
+}
+
 /// 点头像 / 昵称：普通用户进空间（基线只有 `AUTHOR_TYPE_NORMAL` 可点）。
 fn open_author(t: i32, i: i32, orig: bool) {
     let Some((card, _)) = card_at(t, i, orig) else {
@@ -1543,7 +1646,8 @@ fn link(t: i32, url: &str) {
 /// `-tab=n` 切标签，`-open=n` / `-orig=n` 点第 n 条 / 它的原动态，
 /// `-author=n` 点第 n 条的头像，`-scroll=n` 往下滚 n 屏，`-unfold=n` 展开第 n 行的
 /// 折叠条，`-part=n,p` 点第 n 行的可点处 p，`-vote=<id>` 开投票面板，
-/// `-vote-pick=i` 点投票面板的第 i 项；`-up…` 交给 `dyn_up::debug_run`（横条）。
+/// `-vote-pick=i` 点投票面板的第 i 项；`-up…` 交给 `dyn_up::debug_run`（横条），
+/// `-like=` / `-menu…` / `-confirm=` / `-choice…` 交给 `dyn_menu::debug_run`。
 pub fn debug_run(rest: &str) -> bool {
     let num = |p: &str| rest.strip_prefix(p).and_then(|n| n.parse::<i32>().ok());
     let current = with_state(|s| i32::try_from(s.current).unwrap_or(0)).unwrap_or(0);
@@ -1553,6 +1657,8 @@ pub fn debug_run(rest: &str) -> bool {
         }
     } else if let Some(up) = rest.strip_prefix("-up") {
         return crate::dyn_up::debug_run(up);
+    } else if crate::dyn_menu::debug_run(rest, current) {
+        // 点赞与菜单（#493），见 `dyn_menu::debug_run`。
     } else if let Some(n) = num("-tab=") {
         select(usize::try_from(n).unwrap_or(0));
     } else if let Some(n) = num("-open=") {

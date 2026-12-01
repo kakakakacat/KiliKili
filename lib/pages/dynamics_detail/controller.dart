@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:kilikili/rust/api/dyn_menu.dart' as dyn_menu_api;
 import 'package:kilikili/common/widgets/scroll_physics.dart' show ReloadMixin;
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/dynamics/result.dart';
@@ -63,12 +64,16 @@ class DynamicDetailController extends CommonDynController
   }
 
   Future<LoadingState> onSetPubSetting(bool isPrivate, Object dynId) async {
+    // action 与成功后的标记由 Rust 定（`dyn_menu::pub_setting`）。
+    final setting = dyn_menu_api.dynPubSetting(
+      badgeText: isPrivate ? dyn_menu_api.dynPrivateBadge() : null,
+    );
     final res = await RustDynamic.privatePubSetting(
       dynamicId: dynId,
-      action: isPrivate ? 'public_pub' : 'private_pub',
+      action: setting.action,
     );
     if (res.errorKind == null) {
-      dynItem.modules.moduleAuthor?.badgeText = isPrivate ? null : '仅自己可见';
+      dynItem.modules.moduleAuthor?.badgeText = setting.badgeAfter;
       SmartDialog.showToast('设置成功');
     } else {
       SmartDialog.showToast(res.errorDetail ?? '设置失败');

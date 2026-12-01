@@ -1,8 +1,10 @@
 import 'package:kilikili/common/constants.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show Int64List;
 import 'package:kilikili/http/api.dart';
 import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/http/loading_state.dart';
+import 'package:kilikili/rust/api/dyn_feed.dart' as feed_api;
 import 'package:kilikili/rust/api/dynamic.dart' as api;
 import 'package:kilikili/rust/api/write.dart' show WriteResult;
 import 'package:kilikili/services/rust/rust_grpc.dart';
@@ -522,6 +524,40 @@ abstract final class RustDynamic {
       return _unwrap(result.data, result.errorDetail, result.errorCode);
     } catch (e, st) {
       return _crashed('话题搜索', e, st);
+    }
+  }
+
+  // ======================================== 关注动态流（#485）
+
+  /// 关注动态流（`/x/polymer/web-dynamic/v1/feed/all`）。屏蔽词 / 带货 /
+  /// 临时屏蔽的过滤与「整页被滤光就续取下一页」都在 Rust
+  /// （`bili_domain::dyn_card`）；这里只把设置项按参数传过去。
+  ///
+  /// [tab] 是 `DynamicsTabType.index`，顺序与 Rust `DynTab` 一致。
+  static Future<LoadingState<feed_api.DynFeedData>> followFeed({
+    required int tab,
+    int? hostMid,
+    String? offset,
+    required String banWord,
+    required bool antiGoods,
+    Iterable<int> tempBanned = const [],
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      final result = await feed_api.followFeed(
+        context: await _readContext(Api.followDynamic),
+        query: feed_api.DynFeedQuery(
+          tab: tab,
+          hostMid: hostMid,
+          offset: offset,
+          banWord: banWord,
+          antiGoods: antiGoods,
+          tempBanned: Int64List.fromList(tempBanned.toList()),
+        ),
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('关注动态', e, st);
     }
   }
 

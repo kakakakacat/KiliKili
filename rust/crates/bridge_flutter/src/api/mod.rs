@@ -5,6 +5,7 @@ pub mod audio;
 pub mod cast;
 pub mod cover_scrim;
 pub mod danmaku;
+pub mod dyn_feed;
 pub mod dynamic;
 pub mod fav;
 pub mod glass_droplet;

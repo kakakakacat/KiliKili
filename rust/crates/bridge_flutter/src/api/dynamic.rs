@@ -711,6 +711,12 @@ impl DynamicReadContext {
         };
         (ctx, transport, self.mixin_key, self.wts)
     }
+
+    /// 不签名的只读接口用（#485 关注动态流）。
+    pub(crate) fn into_request(self) -> (RequestContext, ReqwestTransport) {
+        let (ctx, transport, _, _) = self.split();
+        (ctx, transport)
+    }
 }
 
 #[derive(Debug, Clone)]

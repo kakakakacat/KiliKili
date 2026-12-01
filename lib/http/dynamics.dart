@@ -4,7 +4,6 @@ import 'package:kilikili/http/api.dart';
 import 'package:kilikili/http/init.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/http/reply.dart';
-import 'package:kilikili/models/common/dynamic/dynamics_type.dart';
 import 'package:kilikili/models/common/reply/reply_option_type.dart';
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/models/dynamics/up.dart';
@@ -30,11 +29,11 @@ import 'package:dio/dio.dart';
 ///
 /// 剩下这些留在 Dart 是**刻意的**，分两类，别顺手一起迁：
 ///
-/// 1. **经过枢纽模型的**——`followDynamic`、`dynamicDetail`、`opusDetail`、
-///    `topicFeed`、`topicFold`。它们全部产出或消费
-///    `lib/models/dynamics/result.dart` 里的 `DynamicItemModel`（1426 行的
-///    多态卡片树）。那棵树必须整棵一次迁完，否则两边会同时持有半棵；
-///    它是 #150 的下一批，也是最大的一批。
+/// 1. **经过枢纽模型的**——`dynamicDetail`、`opusDetail`、`topicFeed`、
+///    `topicFold`。它们全部产出或消费 `lib/models/dynamics/result.dart`
+///    里的 `DynamicItemModel`（多态卡片树）。关注动态流 `followDynamic`
+///    已随 #485 迁到 Rust（`RustDynamic.followFeed`，卡片模型在
+///    `bili_domain::dyn_card`），剩下这几条随 #486 / #487 / #488。
 /// 2. **各有一处独立障碍的**：
 ///    - `articleView`：`opus.content.paragraphs` 挂着 `ArticleContentModel`
 ///      （492 行的富文本树），与卡片树同量级；
@@ -48,44 +47,6 @@ import 'package:dio/dio.dart';
 ///
 /// 去向都在 **issue #150**，迁完之后这个文件整个删掉。
 abstract final class DynamicsHttp {
-  @pragma('vm:notify-debugger-on-exception')
-  static Future<LoadingState<DynamicsDataModel>> followDynamic({
-    int? hostMid,
-    String? offset,
-    Set<int>? tempBannedList,
-    DynamicsTabType type = .all,
-  }) async {
-    Map<String, dynamic> data = {
-      if (type == .up) 'host_mid': hostMid else 'type': type.name,
-      'offset': ?offset,
-      'features': Constants.dynFeatures,
-    };
-    final res = await Request().get(Api.followDynamic, queryParameters: data);
-    final code = res.data['code'];
-    if (code == 0) {
-      try {
-        DynamicsDataModel data = DynamicsDataModel.fromJson(
-          res.data['data'],
-          type: type,
-          tempBannedList: tempBannedList,
-        );
-        if (data.loadNext == true) {
-          return await followDynamic(
-            type: type,
-            offset: data.offset,
-            hostMid: hostMid,
-            tempBannedList: tempBannedList,
-          );
-        }
-        return Success(data);
-      } catch (e, s) {
-        return Error('$e\n\n$s');
-      }
-    } else {
-      return Error(code == 4101132 ? '没有数据' : res.data['message']);
-    }
-  }
-
   static Future<LoadingState<FollowUpModel>> followUp() async {
     final res = await Request().get(
       Api.followUp,

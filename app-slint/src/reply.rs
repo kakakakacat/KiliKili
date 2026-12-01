@@ -4,7 +4,8 @@
 //!
 //! - 取数：`bili_api::grpc_reply::fetch_main_list` / `fetch_detail_list`
 //!   （App gRPC；过滤、UP 置顶合并、整页被滤空时自动翻页都在里面）
-//! - 过滤规则：`bili_domain::reply_filter`，取值用基线默认（全关，设置随模块 10）
+//! - 过滤规则：`bili_domain::reply_filter`，黑名单取本地屏蔽集合（#431），其余
+//!   用基线默认（全关，设置随模块 10）
 //! - 正文分词：`bili_domain::reply_richtext::segment`
 //! - 时间与计数：`bili_core::display_format`
 //!
@@ -28,7 +29,7 @@ use std::sync::Arc;
 use bili_api::grpc_reply::{self, ReplyMode};
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
-use bili_domain::reply_filter::{ReplyFilter, ReplyFilterSettings};
+use bili_domain::reply_filter::ReplyFilter;
 use bili_domain::reply_grpc::{ReplyDetailPage, ReplyEntity, ReplyMainPage};
 use bili_domain::reply_richtext::{
     self, ReplyRichTextInput, ReplyRichTextSettings, ReplySegment, ReplySegmentKind, ReplyTapAction,
@@ -245,7 +246,7 @@ fn retry() {
 }
 
 fn filter() -> Result<ReplyFilter, String> {
-    ReplyFilter::compile(&ReplyFilterSettings::default()).map_err(|e| e.to_string())
+    ReplyFilter::compile(&crate::blacklist::reply_filter_settings()).map_err(|e| e.to_string())
 }
 
 fn load_main(first: bool) {

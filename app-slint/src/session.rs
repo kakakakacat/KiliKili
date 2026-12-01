@@ -152,6 +152,8 @@ pub mod api {
     pub const UPDATE_FOLLOW_TAG: &str = "/x/relation/tag/update";
     pub const DEL_FOLLOW_TAG: &str = "/x/relation/tag/del";
     pub const SORT_FOLLOW_TAG: &str = "/x/relation/tags/update_sort";
+    // 黑名单（#431），基线 `Api.blackList`
+    pub const BLACK_LIST: &str = "/x/relation/blacks";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -484,6 +486,7 @@ mod tests {
             api::UPDATE_FOLLOW_TAG,
             api::DEL_FOLLOW_TAG,
             api::SORT_FOLLOW_TAG,
+            api::BLACK_LIST,
         ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }

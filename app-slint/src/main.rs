@@ -73,6 +73,10 @@
 //!   `follow-tag-ok`、`follow-tag-sort`、`follow-tag-move=a-b`、
 //!   `follow-tag-sort-done`；`follow-group=<mid>` 开面板、`follow-group-toggle=n`、
 //!   `follow-group-create`、`follow-group-save`。
+//!   `blacklist` 打开黑名单页，`blacklist-tab=n` 切标签，`blacklist-remove=n`
+//!   点在线第 n 行的「移除」，`blacklist-local-remove=n` 长按本地第 n 个，
+//!   `blacklist-ok` 点确认框的「确定」，`blacklist-add` 弹输入框、
+//!   `blacklist-add=<mid>` 直接添加（#431）。
 //!   `favpanel` 点详情页的「收藏」、`favpanel-long` 长按、`favpanel-toggle=n`
 //!   勾 / 取消第 n 个收藏夹、`favpanel-done` / `favpanel-cancel`、
 //!   `favpanel-quick=0|1` 改快速收藏开关（#427）。
@@ -90,6 +94,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod blacklist;
 mod covers;
 mod credentials;
 mod danmaku;
@@ -183,6 +188,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     window::install(&app, store.clone());
     let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
     let session = std::sync::Arc::new(session::Session::new(credentials));
+    // 本地屏蔽集合要在首页取数之前读出来（#431）。
+    blacklist::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store.clone(),
+    );
     feeds::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     pgc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     popular::install(&app, rt.handle().clone(), covers.clone(), session.clone());
@@ -446,6 +459,12 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 粉丝页（#429）。
                 follow::debug_run_fans(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("blacklist")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 黑名单（#431），见 `blacklist::debug_run`。
+                blacklist::debug_run(rest);
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"

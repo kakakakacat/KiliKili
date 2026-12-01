@@ -172,6 +172,15 @@ pub fn back() {
         crate::follow::confirm_cancel();
         return;
     }
+    // 黑名单的输入框与确认框（#431）。
+    if crate::blacklist::prompt_open() {
+        crate::blacklist::close_prompt();
+        return;
+    }
+    if crate::blacklist::confirm_open() {
+        crate::blacklist::confirm_cancel();
+        return;
+    }
     // 编辑收藏夹的封面框（#425）。
     if crate::fav_edit::cover_menu_open() {
         crate::fav_edit::close_cover_menu();

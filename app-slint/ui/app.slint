@@ -43,6 +43,8 @@ import { FollowPage, FollowSearchPage, FansPage, Follow, FollowSearch, Fans } fr
 export { Follow, FollowSearch, Fans, FollowCard } from "follow_page.slint";
 import { FollowTagSortPage, GroupPanelLayer, TagMenuLayer, PromptLayer, FollowTags } from "follow_tags.slint";
 export { FollowTags, GroupRow, TagSortRow } from "follow_tags.slint";
+import { BlacklistPage, Blacklist } from "blacklist_page.slint";
+export { Blacklist } from "blacklist_page.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
@@ -416,6 +418,8 @@ export component AppWindow inherits Window {
             Follow.refresh();
         } else if page == 25 {
             Fans.refresh();
+        } else if page == 27 {
+            Blacklist.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -803,6 +807,14 @@ export component AppWindow inherits Window {
         // 关注分组排序（#430）。
         FollowTagSortPage {
             visible: page == 26;
+            back => {
+                root.back();
+            }
+        }
+
+        // 黑名单管理（#431）。
+        BlacklistPage {
+            visible: page == 27;
             back => {
                 root.back();
             }

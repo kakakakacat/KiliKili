@@ -24,7 +24,7 @@
 //!   按新分组里有没有特别关注切这一行。
 //! - **分组管理**（新建、排序、改名、删除）在 [`crate::follow_tags`]（#430），
 //!   结果经 [`tag_created`] / [`tag_renamed`] / [`tag_deleted`] / [`tags_sorted`]
-//!   改这里的标签；黑名单在 #431，先提示。
+//!   改这里的标签；「黑名单管理」开 [`crate::blacklist`]（#431）。
 //! - **粉丝页**：网格，按 `total` 判到底（缺省当 0，同基线）。自己的粉丝
 //!   长按 / 右键弹「确定移除 某某 ？」，确定后发 `relation/modify act=7`。
 //! - 点人去个人空间（模块 6，还没迁移，提示）。
@@ -304,7 +304,7 @@ pub fn install(
     ui.on_search(open_search);
     ui.on_create_tag(crate::follow_tags::create_tag);
     ui.on_sort_tags(sort_tags);
-    ui.on_blacklist(|| not_migrated("黑名单管理"));
+    ui.on_blacklist(crate::blacklist::open);
     ui.on_sheet_choose(sheet_choose);
     ui.on_sheet_close(close_sheet);
 
@@ -370,7 +370,10 @@ fn write_context(session: &Session, path: &str) -> Result<RequestContext, Domain
 
 /// `relation/modify` 的上下文：基线 `RustVideoWrite.relationMod` 把
 /// origin / referer / UA 换成个人空间网页的。
-fn relation_mod_context(session: &Session, mid: i64) -> Result<RequestContext, DomainError> {
+pub(crate) fn relation_mod_context(
+    session: &Session,
+    mid: i64,
+) -> Result<RequestContext, DomainError> {
     let mut ctx = write_context(session, api::RELATION_MOD)?;
     ctx.headers.retain(|(k, _)| {
         !matches!(

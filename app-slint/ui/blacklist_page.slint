@@ -1,0 +1,308 @@
+// 黑名单管理（#431，EPIC #351 模块 5）。照 Flutter `BlackListPage`：两个标签，
+// 「本地」是本地屏蔽集合（一串 mid，点去个人空间、长按 / 右键移除，右下角
+// 「添加」），「在线」是账号的黑名单（头像、昵称、添加时间、「移除」）。
+//
+// 取数、到底判定、本地集合的读写在 Rust（src/blacklist.rs），这里只摆放、
+// 把点击交回去。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { ConfirmLayer, Tab, TextButton } from "history_page.slint";
+import { FollowCard, UserRow, UserGrid, TopBar } from "follow_page.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export global Blacklist {
+    // 0 本地、1 在线（基线 `_BlockType` 的顺序）。
+    in property <int> current-tab;
+    // 本地屏蔽集合，按加入顺序。
+    in property <[string]> local-mids;
+
+    in property <[FollowCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+
+    // 确认框的标题：空串不显示。
+    in property <string> confirm-title;
+    // 「屏蔽用户」输入框。
+    in property <bool> prompt-shown;
+
+    callback select-tab(int);
+    callback refresh();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback remove(int);
+    callback local-clicked(int);
+    callback local-remove(int);
+    callback add();
+    callback prompt-accept(string);
+    callback prompt-cancel();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+// 本地集合里的一个 mid（基线 `SearchText`）：点去个人空间，长按 / 右键移除。
+component MidChip inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    callback long-pressed();
+    property <bool> armed;
+    property <bool> swallow-click;
+    height: 30px;
+    width: label.preferred-width + 22px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.surface-container-highest : Theme.surface-container-low;
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        color: Theme.on-surface;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.long-pressed();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.long-pressed();
+        }
+    }
+}
+
+// 「屏蔽用户」（基线 `_showAddMidDialog`：UID 输入框，确认 / 回车提交）。
+component PromptBox inherits Rectangle {
+    background: #00000052;
+    init => {
+        input.focus();
+    }
+    TouchArea {
+        clicked => {
+            Blacklist.prompt-cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 340px);
+        height: box.preferred-height;
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 24px;
+            padding-bottom: 14px;
+            spacing: 16px;
+            Text {
+                text: "屏蔽用户";
+                font-size: 22px;
+                color: Theme.on-surface;
+            }
+
+            Rectangle {
+                height: 52px;
+                border-radius: 4px;
+                border-width: input.has-focus ? 2px : 1px;
+                border-color: input.has-focus ? Theme.primary : Theme.outline;
+                Text {
+                    x: 14px;
+                    visible: input.text == "";
+                    text: "UID";
+                    font-size: 16px;
+                    color: Theme.outline;
+                }
+
+                input := TextInput {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    input-type: InputType.number;
+                    font-size: 16px;
+                    color: Theme.on-surface;
+                    selection-background-color: Theme.primary-container;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accepted => {
+                        Blacklist.prompt-accept(self.text);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                TextButton {
+                    text: "取消";
+                    tint: Theme.outline;
+                    clicked => {
+                        Blacklist.prompt-cancel();
+                    }
+                }
+
+                TextButton {
+                    text: "确认";
+                    clicked => {
+                        Blacklist.prompt-accept(input.text);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component BlacklistPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "黑名单管理";
+            back => {
+                root.back();
+            }
+        }
+
+        Rectangle {
+            height: 47px;
+            // 两个标签平分宽度（基线 TabBar 默认不滚动）。
+            for t[i] in ["本地", "在线"]: Tab {
+                x: i * parent.width / 2;
+                y: 0;
+                width: parent.width / 2;
+                text: t;
+                selected: i == Blacklist.current-tab;
+                clicked => {
+                    Blacklist.select-tab(i);
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.outline-variant.with-alpha(0.5);
+            }
+        }
+
+        body := Rectangle {
+            // 本地：一串 mid，自动换行（基线 SliverFixedWrap，间距 8、行高 30）。
+            local := ScrollView {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                visible: Blacklist.current-tab == 0;
+                // 底下给右下角的按钮让位（基线 bottom: 180）。
+                content-height: flow.preferred-height + 12px + 100px;
+                flow := FlexboxLayout {
+                    x: 12px;
+                    y: 12px;
+                    width: body.width - 24px;
+                    height: self.preferred-height;
+                    max-width: 100000px;
+                    spacing: 8px;
+                    cross-axis-line-alignment: start;
+                    for mid[i] in Blacklist.local-mids: MidChip {
+                        text: mid;
+                        clicked => {
+                            Blacklist.local-clicked(i);
+                        }
+                        long-pressed => {
+                            Blacklist.local-remove(i);
+                        }
+                    }
+                }
+            }
+
+            grid := UserGrid {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                visible: Blacklist.current-tab == 1;
+                count: Blacklist.items.length;
+                phase: Blacklist.phase;
+                error: Blacklist.error;
+                footer: Blacklist.footer;
+                footer-error: Blacklist.footer-error;
+                scroll-token: Blacklist.scroll-token;
+                load-more => {
+                    Blacklist.load-more();
+                }
+                retry => {
+                    Blacklist.retry();
+                }
+                for item[index] in Blacklist.items: UserRow {
+                    item: item;
+                    x: grid.cell-x(index);
+                    y: grid.cell-y(index);
+                    width: grid.cell-w;
+                    clicked => {
+                        Blacklist.clicked(index);
+                    }
+                    button => {
+                        Blacklist.remove(index);
+                    }
+                }
+            }
+        }
+    }
+
+    // 本地标签右下角「添加」（基线 FloatingActionButton）。
+    if Blacklist.current-tab == 0: Rectangle {
+        x: parent.width - self.width - 16px;
+        y: parent.height - self.height - 16px;
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: Theme.primary-container;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000033;
+        Image {
+            source: @image-url("icons/add.svg");
+            width: 24px;
+            height: 24px;
+            colorize: Theme.on-secondary-container;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Blacklist.add();
+            }
+        }
+    }
+
+    if Blacklist.confirm-title != "": ConfirmLayer {
+        title: Blacklist.confirm-title;
+        text: "";
+        ok: "确定";
+        accept => {
+            Blacklist.confirm-accept();
+        }
+        cancel => {
+            Blacklist.confirm-cancel();
+        }
+    }
+
+    if Blacklist.prompt-shown: PromptBox { }
+}

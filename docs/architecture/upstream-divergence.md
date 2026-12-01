@@ -512,6 +512,9 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#431 分支，叠在 #430 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0、新增 **+2**
+（`app-slint/src/blacklist.rs`、`app-slint/ui/blacklist_page.slint`）、删除 0；没有碰上游文件。见 §6 后的 #431 一节。
+
 2026-12-01（#430 分支，叠在 #429 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
 （碰到的上游文件 `lib/utils/request_utils.dart` 此前已有实质改动）、新增 **+3**（`app-slint/src/follow_tags.rs`、
 `app-slint/ui/follow_tags.slint`、`app-slint/ui/icons/group.svg`）、删除 0。见 §6 后的 #430 一节。
@@ -1329,3 +1332,13 @@ Flutter 改接、删掉 Dart 原判定：
 
 按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+3**（`app-slint/src/follow_tags.rs`、
 `app-slint/ui/follow_tags.slint`、`app-slint/ui/icons/group.svg`）、删除 0。
+
+### Slint 黑名单与本地屏蔽集合（#431，2026-12-01）
+
+没有新规则要下沉：在线列表、移出（`relation/modify act=6`）、按总数判到底（`mine::reached_total`）与
+推荐 / 热门 / 评论的黑名单过滤都已在 Rust；新增的只有「添加时间」的带秒日期格式
+`bili_core::display_format::full_date_seconds`（Flutter 仍用 `DateFormatUtils`，随页面迁移再删）。
+本地屏蔽集合是宿主存储（Slint 存 `slint-store.json` 的 `black_mids`），Flutter 不改。
+
+按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+2**（`app-slint/src/blacklist.rs`、
+`app-slint/ui/blacklist_page.slint`）、删除 0。

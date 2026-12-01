@@ -21,19 +21,15 @@ class MemberGuardController
     return response.items;
   }
 
+  /// 到底与前三名都由 Rust 判（`bili_domain::space_rank`）：第一页的前三名
+  /// 已从 `items` 挪进 `tops`。
   @override
   bool customHandleResponse(bool isRefresh, Success<MemberGuardPage> response) {
-    if (response.response.hasMore != 1) {
+    if (response.response.isEnd) {
       isEnd = true;
     }
     if (isRefresh) {
-      final list = response.response.items;
-      tops = list.take(3).toList();
-      if (list.length > 3) {
-        list.removeRange(0, 3);
-      } else {
-        list.clear();
-      }
+      tops = response.response.tops;
     }
     return false;
   }

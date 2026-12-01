@@ -60,6 +60,8 @@ import { SpaceSeasonPage, SpaceSeason } from "space_video.slint";
 import { SpaceWebPage, SpaceWeb } from "space_web.slint";
 export { SpaceWeb } from "space_web.slint";
 import { SpaceActionLayer, SpaceAction } from "space_action.slint";
+import { UpowerRankPage, GuardPage, MedalWallLayer, SpaceUpower, SpaceGuard, SpaceMedalWall } from "space_rank.slint";
+export { SpaceUpower, SpaceGuard, SpaceMedalWall, UpowerRow, GuardRow, MedalWallRow } from "space_rank.slint";
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
@@ -405,6 +407,10 @@ export component AppWindow inherits Window {
             SpaceSeason.refresh();
         } else if page == 32 {
             SpaceWeb.refresh();
+        } else if page == 34 {
+            SpaceUpower.refresh();
+        } else if page == 35 {
+            SpaceGuard.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -841,6 +847,21 @@ export component AppWindow inherits Window {
                 root.back();
             }
         }
+
+        // 充电排行与大航海舰队（#467）。
+        UpowerRankPage {
+            visible: page == 34;
+            back => {
+                root.back();
+            }
+        }
+
+        GuardPage {
+            visible: page == 35;
+            back => {
+                root.back();
+            }
+        }
     }
 
     // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
@@ -869,6 +890,12 @@ export component AppWindow inherits Window {
     // 空间页的右上角菜单、关注菜单、拉黑 / 举报 / 关注时间框、预约列表
     // （src/space_action.rs，#460）。「设置分组」面板在它上面。
     SpaceActionLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 空间页头部勋章点开的粉丝勋章墙（src/medal_wall.rs，#467）。
+    if SpaceMedalWall.shown: MedalWallLayer {
         width: 100%;
         height: 100%;
     }

@@ -1,0 +1,596 @@
+// 空间头部的三个榜（#467，EPIC #352 模块 6）：充电排行页（Flutter
+// `UpowerRankPage`）、大航海舰队页（`MemberGuard`）与粉丝勋章墙弹框
+// （`MedalWall`）。
+//
+// 取数、档位标签、到底判定、前三名、头像框、点了去哪都在 Rust
+// （src/space_rank.rs、src/medal_wall.rs、`bili_domain::space_rank`），这里只摆放。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { Tab, TextButton } from "history_page.slint";
+import { UserGrid, TopBar } from "follow_page.slint";
+
+// 充电排行的一行。
+export struct UpowerRow {
+    // 名次（从 1 起）。
+    rank: string,
+    // 前三名的名次用金 / 银 / 铜色（基线 `index2Color`）：0、1、2，其余 3。
+    tone: int,
+    name: string,
+    face: image,
+    face-url: string,
+    // 已充电天数。
+    day: string,
+}
+
+// 舰队里的一个人。
+export struct GuardRow {
+    name: string,
+    face: image,
+    face-url: string,
+    pendant: image,
+    pendant-url: string,
+}
+
+// 勋章墙的一行。
+export struct MedalWallRow {
+    name: string,
+    face: image,
+    face-url: string,
+    // 认证角标：-1 无，0 个人，1 机构。
+    verify: int,
+    living: bool,
+    wearing: bool,
+    medal-name: string,
+    medal-level: string,
+    medal-bg: color,
+    medal-fg: color,
+}
+
+export global SpaceUpower {
+    in property <string> title;
+    // 档位标签（「名字(人数)」）；只有一个档位时为空，不显示标签条。
+    in property <[string]> tabs;
+    in property <int> current-tab;
+    in property <[UpowerRow]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <int> scroll-token;
+    callback refresh();
+    callback retry();
+    callback select-tab(int);
+    callback clicked(int);
+    // 标题栏右边的「充电」。
+    callback charge();
+}
+
+export global SpaceGuard {
+    in property <string> title;
+    // 第一页的前三名，按名次（第一名在中间，两边第二、第三）。
+    in property <[GuardRow]> tops;
+    in property <[GuardRow]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    callback refresh();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback top-clicked(int);
+}
+
+export global SpaceMedalWall {
+    in property <bool> shown;
+    // 还在取（基线先转圈再弹框）。
+    in property <bool> loading;
+    in property <image> icon;
+    in property <string> name;
+    in property <string> count;
+    in property <[MedalWallRow]> items;
+    callback close();
+    callback clicked(int);
+    callback avatar(int);
+}
+
+// 圆头像，可带认证角标。
+component Face inherits Rectangle {
+    in property <image> source;
+    in property <int> verify: -1;
+    Rectangle {
+        border-radius: self.width / 2;
+        clip: true;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.source;
+            image-fit: ImageFit.cover;
+        }
+    }
+
+    if root.verify >= 0: Rectangle {
+        x: parent.width - self.width;
+        y: parent.height - self.height;
+        width: parent.width / 3;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1.5px;
+        border-color: Theme.surface-container-highest;
+        background: root.verify == 1 ? #4a9ff5 : #f5b301;
+    }
+}
+
+// 头像 + 大航海头像框（框是头像的 1.35 倍，基线 `_avatar`）。
+component GuardFace inherits Rectangle {
+    in property <image> face;
+    in property <image> pendant;
+    in property <length> size;
+    width: size;
+    height: size;
+    Face {
+        width: root.size;
+        height: root.size;
+        source: root.face;
+    }
+
+    Image {
+        x: (root.size - self.width) / 2;
+        y: (root.size - self.height) / 2;
+        width: root.size * 1.35;
+        height: root.size * 1.35;
+        source: root.pendant;
+        image-fit: ImageFit.contain;
+    }
+}
+
+// 充电排行的一行（基线 ListTile：名次、头像 38、昵称，右边「N 天」）。
+component UpowerTile inherits Rectangle {
+    in property <UpowerRow> item;
+    callback clicked();
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 24px;
+        spacing: 16px;
+        Text {
+            width: 32px;
+            text: item.rank;
+            font-size: 16px;
+            font-italic: true;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: item.tone == 0 ? #fdad13 : item.tone == 1 ? #8aace1 : item.tone == 2 ? #dfa777 : Theme.outline;
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+            horizontal-stretch: 1;
+            Face {
+                y: (parent.height - self.height) / 2;
+                width: 38px;
+                height: 38px;
+                source: item.face;
+            }
+
+            Text {
+                text: item.name;
+                font-size: 14px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            Text {
+                text: item.day;
+                font-size: 14px;
+                font-weight: 700;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: " 天";
+                font-size: 13px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// 充电排行页。
+export component UpowerRankPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: SpaceUpower.title;
+            back => {
+                root.back();
+            }
+            TextButton {
+                y: (parent.height - self.height) / 2;
+                text: "充电";
+                clicked => {
+                    SpaceUpower.charge();
+                }
+            }
+        }
+
+        // 档位标签条（可横向滚动，靠左，基线 `TabBar(isScrollable: true)`）。
+        if SpaceUpower.tabs.length > 0: Flickable {
+            height: 46px;
+            content-width: max(self.width, tab-row.preferred-width);
+            tab-row := HorizontalLayout {
+                alignment: start;
+                for t[i] in SpaceUpower.tabs: Tab {
+                    text: t;
+                    selected: i == SpaceUpower.current-tab;
+                    clicked => {
+                        SpaceUpower.select-tab(i);
+                    }
+                }
+            }
+        }
+
+        grid := UserGrid {
+            count: SpaceUpower.items.length;
+            phase: SpaceUpower.phase;
+            error: SpaceUpower.error;
+            // 基线只取一页，没有页脚。
+            footer: FooterPhase.idle;
+            scroll-token: SpaceUpower.scroll-token;
+            retry => {
+                SpaceUpower.retry();
+            }
+            for item[index] in SpaceUpower.items: UpowerTile {
+                item: item;
+                x: grid.cell-x(index);
+                y: grid.cell-y(index);
+                width: grid.cell-w;
+                height: grid.cell-h;
+                clicked => {
+                    SpaceUpower.clicked(index);
+                }
+            }
+        }
+    }
+}
+
+// 舰队顶上的一位（基线 `_buildTopItem`：头像底对齐、下面昵称）。
+component GuardTop inherits Rectangle {
+    in property <GuardRow> item;
+    in property <length> size;
+    callback clicked();
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    GuardFace {
+        x: (parent.width - self.width) / 2;
+        // 头像区高 67.5（50 × 1.35），头像底对齐。
+        y: 10px + 67.5px - root.size * 1.175;
+        size: root.size;
+        face: item.face;
+        pendant: item.pendant;
+    }
+
+    Text {
+        x: 8px;
+        y: 10px + 67.5px + 5px;
+        width: parent.width - 16px;
+        text: item.name;
+        font-size: 14px;
+        color: Theme.on-surface;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+}
+
+// 舰队里的一行（基线 ListTile：头像 32 带框、昵称）。
+component GuardTile inherits Rectangle {
+    in property <GuardRow> item;
+    callback clicked();
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    GuardFace {
+        x: 24px;
+        y: (parent.height - self.height) / 2;
+        size: 32px;
+        face: item.face;
+        pendant: item.pendant;
+    }
+
+    Text {
+        x: 24px + 32px + 24px;
+        width: parent.width - self.x - 16px;
+        height: parent.height;
+        text: item.name;
+        font-size: 14px;
+        color: Theme.on-surface;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// 大航海舰队页。
+export component GuardPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    // 前三名那一排的高度（上下 10、头像区 67.5、间距 5、昵称一行）。
+    property <length> top-h: SpaceGuard.tops.length > 0 ? 10px + 67.5px + 5px + 20px + 10px + 10px : 0px;
+
+    VerticalLayout {
+        TopBar {
+            title: SpaceGuard.title;
+            back => {
+                root.back();
+            }
+        }
+
+        grid := UserGrid {
+            count: SpaceGuard.items.length;
+            phase: SpaceGuard.phase;
+            error: SpaceGuard.error;
+            footer: SpaceGuard.footer;
+            footer-error: SpaceGuard.footer-error;
+            scroll-token: SpaceGuard.scroll-token;
+            top-pad: root.top-h;
+            load-more => {
+                SpaceGuard.load-more();
+            }
+            retry => {
+                SpaceGuard.retry();
+            }
+            // 第二、第一、第三（基线 Row 里 second / first / third 三等分）。
+            for item[index] in SpaceGuard.tops: GuardTop {
+                property <int> slot: index == 0 ? 1 : index == 1 ? 0 : 2;
+                x: grid.width / 3 * self.slot;
+                y: 0;
+                width: grid.width / 3;
+                height: root.top-h - 10px;
+                item: item;
+                size: index == 0 ? 50px : 42px;
+                clicked => {
+                    SpaceGuard.top-clicked(index);
+                }
+            }
+            for item[index] in SpaceGuard.items: GuardTile {
+                item: item;
+                x: grid.cell-x(index);
+                y: grid.cell-y(index);
+                width: grid.cell-w;
+                height: grid.cell-h;
+                clicked => {
+                    SpaceGuard.clicked(index);
+                }
+            }
+        }
+    }
+}
+
+// 勋章墙的一行（基线 ListTile：带认证角标的头像 38、昵称、直播中图标、
+// 勋章，右边「佩戴中」）。
+component MedalWallTile inherits Rectangle {
+    in property <MedalWallRow> item;
+    callback clicked();
+    callback avatar();
+    height: 60px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 16px;
+        Face {
+            y: (parent.height - self.height) / 2;
+            width: 38px;
+            height: 38px;
+            source: item.face;
+            verify: item.verify;
+            TouchArea {
+                // 直播中时点头像进空间（点整行进直播间）。
+                enabled: item.living;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.avatar();
+                }
+            }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            Text {
+                text: item.name;
+                font-size: 14px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 0;
+                min-width: 0;
+            }
+
+            if item.living: Rectangle {
+                width: 20px;
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    x: 4px;
+                    source: @image-url("icons/equalizer.svg");
+                    colorize: Theme.primary;
+                }
+            }
+            Rectangle {
+                width: 8px;
+            }
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: medal-row.preferred-width + 12px;
+                height: 16px;
+                border-radius: 4px;
+                background: item.medal-bg;
+                medal-row := HorizontalLayout {
+                    x: 6px;
+                    width: self.preferred-width;
+                    Text {
+                        text: item.medal-name;
+                        font-size: 10px;
+                        color: item.medal-fg;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: " " + item.medal-level;
+                        font-size: 10px;
+                        font-weight: 700;
+                        color: item.medal-fg;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        if item.wearing: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: wear-text.preferred-width + 16px;
+            height: 18px;
+            border-radius: 3px;
+            background: Theme.primary;
+            wear-text := Text {
+                text: "佩戴中";
+                font-size: 10px;
+                color: white;
+            }
+        }
+    }
+}
+
+// 勋章墙弹框（基线 AlertDialog，宽 380）：叠在所有页面上面（app.slint）。
+export component MedalWallLayer inherits Rectangle {
+    property <length> head-h: 24px + 30px + 16px + 50px + 5px + 20px + 5px + 18px + 8px;
+    property <length> rows-h: SpaceMedalWall.items.length * 60px;
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            SpaceMedalWall.close();
+        }
+    }
+
+    box := Rectangle {
+        width: min(root.width - 48px, 380px);
+        height: SpaceMedalWall.loading ? 120px : min(root.height - 48px, root.head-h + root.rows-h + 16px);
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        clip: true;
+        TouchArea { }
+
+        if SpaceMedalWall.loading: Text {
+            text: "加载中…";
+            color: Theme.outline;
+        }
+
+        if !SpaceMedalWall.loading: Flickable {
+            width: box.width;
+            height: box.height;
+            content-height: root.head-h + root.rows-h + 16px;
+            Text {
+                x: 24px;
+                y: 24px;
+                text: "粉丝勋章墙";
+                font-size: 24px;
+                color: Theme.on-surface;
+            }
+
+            Face {
+                x: (box.width - self.width) / 2;
+                y: 24px + 30px + 16px;
+                width: 50px;
+                height: 50px;
+                source: SpaceMedalWall.icon;
+            }
+
+            Text {
+                x: 24px;
+                y: 24px + 30px + 16px + 50px + 5px;
+                width: box.width - 48px;
+                height: 20px;
+                text: SpaceMedalWall.name;
+                color: Theme.on-surface;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                x: 0;
+                y: 24px + 30px + 16px + 50px + 5px + 20px + 5px;
+                width: box.width;
+                height: 18px;
+                alignment: center;
+                Text {
+                    text: "共拥有 ";
+                    font-size: 12px;
+                    color: Theme.outline;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: SpaceMedalWall.count;
+                    font-size: 13px;
+                    color: Theme.primary;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: " 枚粉丝勋章";
+                    font-size: 12px;
+                    color: Theme.outline;
+                    vertical-alignment: center;
+                }
+            }
+
+            for item[index] in SpaceMedalWall.items: MedalWallTile {
+                x: 0;
+                y: root.head-h + index * 60px;
+                width: box.width;
+                item: item;
+                clicked => {
+                    SpaceMedalWall.clicked(index);
+                }
+                avatar => {
+                    SpaceMedalWall.avatar(index);
+                }
+            }
+        }
+    }
+}

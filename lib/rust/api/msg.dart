@@ -235,6 +235,21 @@ Future<WriteResult> imReport({
   extraJson: extraJson,
 );
 
+/// 分类页进入前的新消息标记，规则由 Rust 在两个宿主间共用。
+List<bool> feedUnreadFlags({
+  required Int64List times,
+  PlatformInt64? lastViewAt,
+  PlatformInt64? unreadCount,
+  required BigInt offset,
+  required bool latest,
+}) => RustLib.instance.api.crateApiMsgFeedUnreadFlags(
+  times: times,
+  lastViewAt: lastViewAt,
+  unreadCount: unreadCount,
+  offset: offset,
+  latest: latest,
+);
+
 /// 「@我的」一页。
 class AtFeed {
   final FeedCursor? cursor;

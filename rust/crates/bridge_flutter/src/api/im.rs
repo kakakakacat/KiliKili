@@ -246,6 +246,7 @@ pub struct ImEmote {
 /// 一页私信。
 #[derive(Debug, Clone)]
 pub struct ImMessagePage {
+    pub read_seqno: Option<i64>,
     pub messages: Vec<ImMessage>,
     pub emotes: Vec<ImEmote>,
     pub has_more: bool,
@@ -482,6 +483,7 @@ fn offsets_into(offsets: Vec<ImSessionOffset>) -> Vec<domain::SessionOffset> {
 
 fn message_page_from(p: domain::ImMessagePage) -> ImMessagePage {
     ImMessagePage {
+        read_seqno: p.read_seqno(),
         messages: p
             .messages
             .into_iter()

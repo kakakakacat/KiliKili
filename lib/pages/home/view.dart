@@ -339,11 +339,11 @@ Widget msgBadge(MainController mainController) {
         final isNumBadge = mainController.msgBadgeMode == .number;
         return IconButton(
           tooltip: '消息',
-          onPressed: () {
-            mainController
-              ..clearUnreadMsg()
-              ..lastCheckUnreadAt = DateTime.now().millisecondsSinceEpoch;
-            Get.toNamed('/whisper');
+          onPressed: () async {
+            await Get.toNamed('/whisper');
+            mainController.lastCheckUnreadAt =
+                DateTime.now().millisecondsSinceEpoch;
+            await mainController.queryUnreadMsg();
           },
           icon: Badge(
             isLabelVisible:

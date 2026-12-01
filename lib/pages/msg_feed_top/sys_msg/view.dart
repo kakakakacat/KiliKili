@@ -1,3 +1,4 @@
+import 'package:kilikili/common/widgets/message_unread.dart';
 import 'package:kilikili/common/skeleton/msg_feed_sys_msg_.dart';
 import 'package:kilikili/common/sliver_single_child_delegate.dart';
 import 'package:kilikili/common/widgets/dialog/dialog.dart';
@@ -103,6 +104,8 @@ class _SysMsgPageState extends State<SysMsgPage> {
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (_sysMsgController.unread.ids.contains(item.id))
+                      const MessageUnreadLabel(),
                     const SizedBox(height: 4),
                     Text.rich(
                       _buildContent(theme, item.content ?? ''),

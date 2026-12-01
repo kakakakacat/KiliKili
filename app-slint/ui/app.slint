@@ -21,11 +21,16 @@ export { Danmaku, DanmakuItem } from "danmaku.slint";
 export { Sponsor, SponsorCategory, SponsorDraft, SponsorItem, SponsorMark, SponsorPrompt } from "sponsor.slint";
 export { ReplyTextSpan, ReplyTextRun, ReplyTextLayout, ReplyTextEngine } from "reply_text.slint";
 export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slint";
+export { ReplyWrite, EmotePack, EmoteCell, ReportRow } from "reply_write.slint";
 import { DetailPage, DetailFeed, PartRow, ShareAction } from "detail_page.slint";
 import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
 import { CastPage, Cast } from "cast.slint";
 export { Cast, CastDevice } from "cast.slint";
+import { LoginPage, Login } from "login_page.slint";
+export { Login, LoginPhase } from "login_page.slint";
+import { LoginDevicesPage, LogTablePage, UserLogs } from "user_logs.slint";
+export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
 
 export { Theme, ThemeMode, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, ShareAction, Nav }
@@ -90,16 +95,97 @@ component SearchBar inherits Rectangle {
     }
 }
 
+// 头像菜单的一项（#412）。
+component MenuItem inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    height: 40px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: label;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 顶栏的登录入口（#408）：未登录显示「登录」，登录后显示头像。Flutter 的
+// 头像在首页顶栏、点开是「我的」；Slint 还没有「我的」，**随模块 5「我的」
+// （#351）挪过去**，届时点头像进「我的」。登录后点它弹菜单：登录设备与三种
+// 日志（#412；Flutter 的入口在自己空间页右上角菜单，UP 主空间是模块 6，
+// 做好后挪过去）。
 component Avatar inherits Rectangle {
-    width: 34px;
+    callback login();
+    // 头像菜单选了第 n 项：0 登录设备，1 登录记录，2 硬币记录，3 经验记录。
+    callback menu(int);
+    width: Login.logged-in ? 34px : login-label.preferred-width + 24px;
     height: 34px;
     border-radius: 17px;
-    background: Theme.secondary-container;
-    Image {
+    clip: true;
+    background: Login.logged-in ? Theme.secondary-container
+        : touch.has-hover ? Theme.primary.darker(0.1) : Theme.primary;
+    if Login.logged-in && !Login.has-face: Image {
         source: @image-url("icons/person.svg");
         colorize: Theme.on-secondary-container;
         width: 22px;
         height: 22px;
+    }
+    if Login.logged-in && Login.has-face: Image {
+        source: Login.face;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+    login-label := Text {
+        visible: !Login.logged-in;
+        text: "登录";
+        color: Theme.on-primary;
+        font-size: 14px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: Login.logged-in ? default : pointer;
+        clicked => {
+            if !Login.logged-in {
+                root.login();
+            } else {
+                popup.show();
+            }
+        }
+    }
+
+    property <[string]> menu-items: ["登录设备", "登录记录", "硬币记录", "经验记录"];
+    popup := PopupWindow {
+        x: root.width - 160px;
+        y: root.height + 4px;
+        width: 160px;
+        Rectangle {
+            border-radius: 12px;
+            clip: true;
+            background: Theme.surface-container-low;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000055;
+            VerticalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                for label[i] in root.menu-items: MenuItem {
+                    label: label;
+                    clicked => {
+                        root.menu(i);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -162,7 +248,8 @@ export component AppWindow inherits Window {
     // 默认打开「推荐」，与 Flutter 一致。
     in-out property <int> current-tab: 1;
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
-    // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369）。首页
+    // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
+    // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 留给账号管理 #409）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -197,7 +284,17 @@ export component AppWindow inherits Window {
             PopularFeed.open-precious();
         } else if p == 3 {
             SearchFeed.open();
+        } else if p == 6 {
+            Login.open();
+        } else if p == 8 {
+            UserLogs.open-devices();
         }
+    }
+
+    // 打开第 n 种日志（0 登录记录、1 硬币记录、2 经验记录）。
+    public function open-log(n: int) {
+        Nav.open-page(9);
+        UserLogs.open-log(n);
     }
 
     // 调试出图用（main.rs 的 KK_SEARCH）。
@@ -242,6 +339,12 @@ export component AppWindow inherits Window {
             SearchResults.refresh();
         } else if page == 5 {
             DetailFeed.refresh();
+        } else if page == 6 {
+            Login.refresh();
+        } else if page == 8 {
+            UserLogs.open-devices();
+        } else if page == 9 {
+            UserLogs.refresh-log();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -339,6 +442,16 @@ export component AppWindow inherits Window {
 
                 Avatar {
                     y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                    login => {
+                        open-page(6);
+                    }
+                    menu(n) => {
+                        if n == 0 {
+                            open-page(8);
+                        } else {
+                            open-log(n - 1);
+                        }
+                    }
                 }
             }
 
@@ -479,6 +592,24 @@ export component AppWindow inherits Window {
         detail-page := DetailPage {
             visible: page == 5;
             scroll-token: detail-scroll-token;
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 6: LoginPage {
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 8: LoginDevicesPage {
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 9: LogTablePage {
             back => {
                 root.back();
             }

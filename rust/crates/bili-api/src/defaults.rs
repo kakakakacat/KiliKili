@@ -111,6 +111,44 @@ pub fn anonymous_live_context() -> RequestContext {
     ctx
 }
 
+/// 登录接口的主机。基线 `HttpString.passBaseUrl`。
+pub const PASSPORT_BASE_URL: &str = "https://passport.bilibili.com";
+
+/// 登录接口用的 UA：HD 版 2.0.1（基线 `Constants.userAgent`）。与
+/// [`APP_USER_AGENT`] 不是同一套版本号，别合并。
+pub const LOGIN_USER_AGENT: &str = "Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) os/android model/android_hd mobi_app/android_hd build/2001100 channel/master innerVer/2001100 osVer/15 network/2";
+/// 基线 `Constants.statistics`（HD 版）。
+pub const LOGIN_STATISTICS: &str = r#"{"appId":5,"platform":3,"version":"2.0.1","abtest":""}"#;
+
+/// 登录请求的上下文：未登录身份（基线 `RustLogin._context`，登录接口一律用
+/// 匿名账号、不带 cookie），主机换成 passport。
+#[must_use]
+pub fn login_context() -> RequestContext {
+    let mut ctx = anonymous_context();
+    PASSPORT_BASE_URL.clone_into(&mut ctx.base_url);
+    ctx
+}
+
+/// 登录请求的客户端标识（基线 `RustLogin._build` 递给 FRB 的那一半）。
+///
+/// `buvid` 是设备 buvid（基线 `AnonymousAccount().buvid`，即 `Pref.buvid`），
+/// `device_id` 由宿主每进程生成一次（`bili_protocol::login_ids::device_id`，
+/// 见 [`crate::login::LoginEnv::device_id`]）。
+#[must_use]
+pub fn login_env(buvid: &str, device_id: &str, now_millis: i64) -> crate::login::LoginEnv {
+    crate::login::LoginEnv {
+        appkey: APP_KEY.to_owned(),
+        appsec: APP_SEC.to_owned(),
+        buvid: buvid.to_owned(),
+        device_id: device_id.to_owned(),
+        user_agent: LOGIN_USER_AGENT.to_owned(),
+        statistics: LOGIN_STATISTICS.to_owned(),
+        trace_id: bili_protocol::grpc::TRACE_ID.to_owned(),
+        ts: now_millis / 1000,
+        now_millis,
+    }
+}
+
 /// 播放器拉流（CDN 上的 m4s / flv）时带的请求头。基线 `PlPlayerController`
 /// 开播放器时写死的 `userAgent: BrowserUa.pc`、`referer: HttpString.baseUrl`。
 ///

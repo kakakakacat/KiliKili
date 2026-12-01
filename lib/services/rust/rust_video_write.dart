@@ -47,11 +47,10 @@ export 'package:kilikili/rust/api/video_write.dart'
 /// `errorKind == null`，不在 Dart 里重新解释 code（ADR-013 决策八）。
 /// 放在本文件而不是各调用点，就是为了让这个顺序只有一处可写错。
 ///
-/// ## 没迁的那一条
+/// ## 发评论不在这里
 ///
-/// `replyAdd`（发评论）仍在 `VideoHttp`：它返回 protobuf `ReplyInfo`，
-/// 由 gRPC 驱动的评论区消费，迁它等于先迁完 S2（#52）。它也是本片唯一
-/// 一条 `Unsafe` 定级的接口。
+/// `replyAdd`（发评论）S4 时没迁（等 S2 的评论模型）；#386 把它与评论的
+/// 赞踩、置顶、举报一起迁到了 `RustReplyWrite`。
 abstract final class RustVideoWrite {
   /// 与基线 `BaseOptions` 一致的超时（`lib/http/init.dart`）。
   static const int _timeoutMs = 10000;

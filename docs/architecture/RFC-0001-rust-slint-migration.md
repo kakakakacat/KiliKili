@@ -214,6 +214,12 @@ PiliPlus-Rust/
   「B 站接口的数据层」，DLNA 换一个站点也不用动；不并进 `bili-core`，是因为
   它要套接字与 HTTP，而 bili-core 是纯逻辑。Flutter 经 `bridge_flutter::api::cast`
   调用，Slint 直接 path 依赖。Android 的本地网络权限仍由宿主申请。
+- **`bili-store`（2026-12-01，#407）** 承担上表 `bili-storage` 里「凭据」那一块：
+  账号与 buvid 的磁盘格式、原子落盘、坏文件留底、从 Flutter 导出文件导入，
+  两个宿主共用；账号模型与槽位规则仍在 `bili_domain::account`（#406）。存储
+  方式（明文 JSON / 系统安全存储）与 Flutter 是否改接见
+  [ADR-005](adr/ADR-005-credential-storage.md)（待所有者选定）；在那之前是
+  0600 权限的明文 JSON，只有 Slint 宿主在用。上表的 `bili-auth` 没有单独建。
 
 - **`app-slint/`（2026-11-28，#335）已建立**，在仓库根、**不进 `rust/`
   workspace**：那边的 CI 要交叉编译 Android / iOS，带上 Slint 的窗口与渲染
@@ -476,7 +482,7 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 | ADR-002 | Flutter/Slint/Tokio 线程与生命周期 | M1 |
 | ADR-003 | Player Port、状态归属、弹幕时钟 | P1-04/P1-05 前 |
 | ADR-004 | libmpv 与 AVPlayer/Media3 比较、视频合成 | [已批准](adr/ADR-004-player-backend.md)（2026-11-24）；§6 补测已做完（#210，Windows 2026-11-28） |
-| ADR-005 | Hive Dart 导出 → Rust SQLite 导入与回滚 | P1-06 前 |
+| ADR-005 | Hive Dart 导出 → Rust 导入与回滚；凭据存储方式 | [Proposed](adr/ADR-005-credential-storage.md)（#407，待所有者选定存储方式） |
 | ADR-006 | DASH 分轨 mux、URLSession/WorkManager 后台下载 | P1-07 前 |
 | ADR-007 | Slint 视频/列表/富文本/IME 及失败回退（无障碍已出范围，见 §1.2） | M0/M4 |
 | ADR-008 | WBI、协议版本化与上游同步 | M1 |
@@ -586,7 +592,7 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 ### 16.3 Hive 数据兼容和回滚（P0）
 - 不要求 Rust 直接读取 hive_ce 二进制。先由 Dart Exporter 导出版本化 JSON/SQLite 中间格式，带 schema_version、记录数量和校验信息；Rust Importer 用 SQLite 事务导入。
 - 迁移前备份，迁移成功验收前不删除旧数据；必须验证重复执行幂等、失败中断、用户收藏/历史完整性和账号安全。敏感凭据优先走系统安全存储，不导出明文。
-- ADR-005 必须在 P1-06 前批准。
+- ADR-005 必须在 P1-06 前批准。凭据部分已写成 [ADR-005](adr/ADR-005-credential-storage.md)（#407，待选定）；收藏/历史等其余数据随各自模块补进同一份 ADR。
 
 ### 16.4 DASH 下载与后台运行（P0）
 - Rust 负责下载状态机、任务队列和持久化，分轨音视频下载后需 mux，评估 FFmpeg/替代实现的包体、性能与许可。

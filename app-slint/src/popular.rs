@@ -25,7 +25,7 @@ use tokio::runtime::Handle;
 use crate::covers::Covers;
 use crate::feeds::{CardData, hot_card, set_cover, to_card};
 use crate::retry::LoadError;
-use crate::session::Session;
+use crate::session::{Session, api};
 use crate::{AppWindow, FeedPhase, PopularFeed, VideoCard};
 
 /// 入站必刷只取第一页，与 Flutter 一致（`PopularPreciousPage` 不调
@@ -233,7 +233,10 @@ async fn fetch_series(session: &Session, number: Option<i64>) -> Result<SeriesFe
     let (list, number) = match number {
         Some(n) => (None, n),
         None => {
-            let ctx = with_web_page_headers(Session::context(&anon), &series_referer(None));
+            let ctx = with_web_page_headers(
+                session.context(&anon, api::SERIES_LIST),
+                &series_referer(None),
+            );
             let list = video_feed::fetch_popular_series_list(&transport, &ctx, &mixin_key, clock.0)
                 .await?;
             let Some(n) = latest_series_number(&list) else {
@@ -242,7 +245,10 @@ async fn fetch_series(session: &Session, number: Option<i64>) -> Result<SeriesFe
             (Some(list), n)
         }
     };
-    let ctx = with_web_page_headers(Session::context(&anon), &series_referer(Some(number)));
+    let ctx = with_web_page_headers(
+        session.context(&anon, api::SERIES_ONE),
+        &series_referer(Some(number)),
+    );
     let one =
         video_feed::fetch_popular_series_one(&transport, &ctx, number, &mixin_key, clock.0).await?;
     let config = one
@@ -350,7 +356,7 @@ async fn fetch_precious(session: &Session) -> Result<Vec<CardData>, LoadError> {
         .ok_or(LoadError::from("WBI 签名密钥获取失败"))?;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let clock = clock();
-    let ctx = with_web_page_headers(Session::context(&anon), PRECIOUS_REFERER);
+    let ctx = with_web_page_headers(session.context(&anon, api::PRECIOUS), PRECIOUS_REFERER);
     let res =
         video_feed::fetch_popular_precious(&transport, &ctx, PRECIOUS_PAGE, &mixin_key, clock.0)
             .await?;

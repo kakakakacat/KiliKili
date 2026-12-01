@@ -1,0 +1,17 @@
+[package]
+name = "bili-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "凭据与设备标识的本地持久化（ADR-005）：格式、原子落盘、坏文件留底、从 Flutter 导出导入。两个宿主共用。"
+
+[dependencies]
+bili-domain = { path = "../bili-domain" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

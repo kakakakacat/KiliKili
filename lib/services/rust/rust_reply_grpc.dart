@@ -333,13 +333,4 @@ abstract final class RustReplyGrpc {
     if (entries == null) return null;
     return {for (final entry in entries) entry.key: entry.bytes};
   }
-
-  /// 把 `/x/v2/reply/add` 返回的 `data.reply` 变成一条评论。
-  ///
-  /// 请求本身还在 `lib/http/video.dart`（写操作按 ADR-013 单独迁），
-  /// 这里只接管字段映射。
-  static rust_api.ReplyEntity? fromRestJson(String json) {
-    if (!RustCore.isReady) return null;
-    return rust_api.replyFromRestJson(json: json).data;
-  }
 }

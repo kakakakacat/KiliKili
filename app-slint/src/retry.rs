@@ -25,6 +25,9 @@ pub struct LoadError {
 
 impl From<DomainError> for LoadError {
     fn from(e: DomainError) -> Self {
+        // 未登录 / 登录失效（-101）的统一提示（#408）：各页照旧显示自己的
+        // 错误，另外弹一条轻提示告诉用户该去登录了。
+        crate::login::note_error_code(e.code());
         Self {
             message: e.detail().to_owned(),
             kind: Some(e.kind()),

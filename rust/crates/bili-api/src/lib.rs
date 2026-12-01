@@ -28,6 +28,7 @@
 //! crate 内可见；对外只返回 `bili_domain` 的实体。接口加字段、改类型、
 //! 换嵌套层级都止步于此。
 
+pub mod account_request;
 pub mod audio;
 pub mod client;
 pub mod danmaku;
@@ -62,6 +63,7 @@ pub(crate) mod protobuf;
 pub mod relation;
 pub mod reply;
 pub mod reply_grpc_store;
+pub mod reply_write;
 pub mod request;
 pub mod search;
 pub mod search_suggest;

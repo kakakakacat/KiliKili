@@ -73,6 +73,11 @@ fn share(app: &AppWindow, action: ShareAction) {
 
 /// 复制并提示「已复制」（基线 `Utils.copyText`）。
 fn copy(app: &AppWindow, text: &str) {
+    copy_text(app, text, "已复制");
+}
+
+/// 复制并弹出给定的提示（登录页复制二维码链接也用，#408）。
+pub fn copy_text(app: &AppWindow, text: &str, toast: &str) {
     let result = CLIPBOARD.with_borrow_mut(|slot| {
         if slot.is_none() {
             *slot = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
@@ -85,7 +90,7 @@ fn copy(app: &AppWindow, text: &str) {
     match result {
         Ok(()) => {
             eprintln!("[share] 已复制 {text}");
-            crate::toast::show(app, "已复制", false);
+            crate::toast::show(app, toast, false);
         }
         Err(e) => {
             eprintln!("[share] 复制失败：{e}");

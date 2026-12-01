@@ -33,6 +33,7 @@ import 'package:kilikili/rust/api/rank_zone.dart';
 import 'package:kilikili/rust/api/relation.dart';
 import 'package:kilikili/rust/api/reply.dart';
 import 'package:kilikili/rust/api/reply_grpc.dart';
+import 'package:kilikili/rust/api/reply_write.dart';
 import 'package:kilikili/rust/api/search.dart';
 import 'package:kilikili/rust/api/search_filter.dart';
 import 'package:kilikili/rust/api/share_link.dart';
@@ -750,6 +751,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyVoteOption dco_decode_box_autoadd_reply_vote_option(dynamic raw);
+
+  @protected
+  ReplyVoteState dco_decode_box_autoadd_reply_vote_state(dynamic raw);
 
   @protected
   ReserveActionData dco_decode_box_autoadd_reserve_action_data(dynamic raw);
@@ -1913,6 +1917,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<(String, int)> dco_decode_list_record_string_u_8(dynamic raw);
 
   @protected
+  List<ReplyAtUser> dco_decode_list_reply_at_user(dynamic raw);
+
+  @protected
   List<ReplyEntity> dco_decode_list_reply_entity(dynamic raw);
 
   @protected
@@ -1926,6 +1933,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ReplyPicture> dco_decode_list_reply_picture(dynamic raw);
+
+  @protected
+  List<ReplyReportGroup> dco_decode_list_reply_report_group(dynamic raw);
+
+  @protected
+  List<ReplyReportReason> dco_decode_list_reply_report_reason(dynamic raw);
 
   @protected
   List<ReplySearchItem> dco_decode_list_reply_search_item(dynamic raw);
@@ -3585,6 +3598,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RelationResult dco_decode_relation_result(dynamic raw);
 
   @protected
+  ReplyAddResult dco_decode_reply_add_result(dynamic raw);
+
+  @protected
+  ReplyAtUser dco_decode_reply_at_user(dynamic raw);
+
+  @protected
   ReplyBytesResult dco_decode_reply_bytes_result(dynamic raw);
 
   @protected
@@ -3675,6 +3694,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReplyMember dco_decode_reply_member(dynamic raw);
 
   @protected
+  ReplyMenuFlags dco_decode_reply_menu_flags(dynamic raw);
+
+  @protected
   ReplyNote dco_decode_reply_note(dynamic raw);
 
   @protected
@@ -3691,6 +3713,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyReplyListResult dco_decode_reply_reply_list_result(dynamic raw);
+
+  @protected
+  ReplyReportGroup dco_decode_reply_report_group(dynamic raw);
+
+  @protected
+  ReplyReportReason dco_decode_reply_report_reason(dynamic raw);
 
   @protected
   ReplyRowReason dco_decode_reply_row_reason(dynamic raw);
@@ -3748,6 +3776,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyVoteOption dco_decode_reply_vote_option(dynamic raw);
+
+  @protected
+  ReplyVoteState dco_decode_reply_vote_state(dynamic raw);
 
   @protected
   ReportResult dco_decode_report_result(dynamic raw);
@@ -5284,6 +5315,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ReplyVoteState sse_decode_box_autoadd_reply_vote_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ReserveActionData sse_decode_box_autoadd_reserve_action_data(
     SseDeserializer deserializer,
   );
@@ -6775,6 +6811,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ReplyAtUser> sse_decode_list_reply_at_user(SseDeserializer deserializer);
+
+  @protected
   List<ReplyEntity> sse_decode_list_reply_entity(SseDeserializer deserializer);
 
   @protected
@@ -6792,6 +6831,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ReplyPicture> sse_decode_list_reply_picture(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ReplyReportGroup> sse_decode_list_reply_report_group(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ReplyReportReason> sse_decode_list_reply_report_reason(
     SseDeserializer deserializer,
   );
 
@@ -9025,6 +9074,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RelationResult sse_decode_relation_result(SseDeserializer deserializer);
 
   @protected
+  ReplyAddResult sse_decode_reply_add_result(SseDeserializer deserializer);
+
+  @protected
+  ReplyAtUser sse_decode_reply_at_user(SseDeserializer deserializer);
+
+  @protected
   ReplyBytesResult sse_decode_reply_bytes_result(SseDeserializer deserializer);
 
   @protected
@@ -9127,6 +9182,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReplyMember sse_decode_reply_member(SseDeserializer deserializer);
 
   @protected
+  ReplyMenuFlags sse_decode_reply_menu_flags(SseDeserializer deserializer);
+
+  @protected
   ReplyNote sse_decode_reply_note(SseDeserializer deserializer);
 
   @protected
@@ -9145,6 +9203,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyReplyListResult sse_decode_reply_reply_list_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ReplyReportGroup sse_decode_reply_report_group(SseDeserializer deserializer);
+
+  @protected
+  ReplyReportReason sse_decode_reply_report_reason(
     SseDeserializer deserializer,
   );
 
@@ -9210,6 +9276,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyVoteOption sse_decode_reply_vote_option(SseDeserializer deserializer);
+
+  @protected
+  ReplyVoteState sse_decode_reply_vote_state(SseDeserializer deserializer);
 
   @protected
   ReportResult sse_decode_report_result(SseDeserializer deserializer);
@@ -11220,6 +11289,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_reply_vote_state(
+    ReplyVoteState self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_reserve_action_data(
     ReserveActionData self,
     SseSerializer serializer,
@@ -13176,6 +13251,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_reply_at_user(
+    List<ReplyAtUser> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_reply_entity(
     List<ReplyEntity> self,
     SseSerializer serializer,
@@ -13202,6 +13283,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_reply_picture(
     List<ReplyPicture> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_reply_report_group(
+    List<ReplyReportGroup> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_reply_report_reason(
+    List<ReplyReportReason> self,
     SseSerializer serializer,
   );
 
@@ -16029,6 +16122,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_reply_add_result(
+    ReplyAddResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_reply_at_user(ReplyAtUser self, SseSerializer serializer);
+
+  @protected
   void sse_encode_reply_bytes_result(
     ReplyBytesResult self,
     SseSerializer serializer,
@@ -16161,6 +16263,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_reply_member(ReplyMember self, SseSerializer serializer);
 
   @protected
+  void sse_encode_reply_menu_flags(
+    ReplyMenuFlags self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_reply_note(ReplyNote self, SseSerializer serializer);
 
   @protected
@@ -16184,6 +16292,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_reply_reply_list_result(
     ReplyReplyListResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_reply_report_group(
+    ReplyReportGroup self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_reply_report_reason(
+    ReplyReportReason self,
     SseSerializer serializer,
   );
 
@@ -16277,6 +16397,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_reply_vote_option(
     ReplyVoteOption self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_reply_vote_state(
+    ReplyVoteState self,
     SseSerializer serializer,
   );
 

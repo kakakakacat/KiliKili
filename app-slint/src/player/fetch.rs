@@ -10,7 +10,7 @@ use bili_domain::playurl::PlayUrl;
 use bili_domain::video::VideoType;
 use bili_protocol::risk::SystemEntropy;
 
-use crate::session::Session;
+use crate::session::{Session, api};
 
 pub struct Fetched {
     pub title: String,
@@ -26,12 +26,19 @@ pub async fn fetch(session: &Session, bvid: &str, cid: i64) -> Result<Fetched, S
         return Err("WBI 签名密钥获取失败".to_owned());
     };
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
-    let ctx = Session::context(&anon);
+    // 详情归「记录观看」槽位、取流归「取流」槽位（AGENTS.md §3 点名的最容易
+    // 丢的那条），各取各的账号（#408）。
+    let ctx = session.context(&anon, api::VIDEO_VIEW);
+    let play_ctx = session.context(&anon, api::PLAY_URL);
+    let play_logged_in = session.account_for(api::PLAY_URL).is_some();
     let wts = chrono::Local::now().timestamp();
     // 失败要说清是哪一步、哪个接口：HTTP 非 2xx 的状态码在 `check_status` 的
     // 详情里（「HTTP 412：…」），接口业务码在信封错误里（「code -404: …」）。
     let step = |what: &'static str, path: &'static str| {
-        move |e: bili_domain::error::DomainError| format!("{what}（{path}）失败：{e}")
+        move |e: bili_domain::error::DomainError| {
+            crate::login::note_error_code(e.code());
+            format!("{what}（{path}）失败：{e}")
+        }
     };
 
     let (cid, title) = if cid > 0 {
@@ -52,8 +59,9 @@ pub async fn fetch(session: &Session, bvid: &str, cid: i64) -> Result<Fetched, S
         cid,
         qn: bili_core::play_plan::REQUEST_QUALITY,
         video_type: VideoType::Ugc,
-        // 基线 `tryLook = !登录 && Pref.p1080`，p1080 默认开。
-        try_look: true,
+        // 基线 `tryLook = !登录 && Pref.p1080`，p1080 默认开。「登录」看的是
+        // 取流账号（`Accounts.get(AccountType.video).isLogin`）。
+        try_look: !play_logged_in,
         // 基线 `Pref.audioNormalization` 默认 '0'（关）。
         voice_balance: false,
         language: None,
@@ -61,7 +69,7 @@ pub async fn fetch(session: &Session, bvid: &str, cid: i64) -> Result<Fetched, S
     };
     let play = bili_api::client::fetch_play_url_supplemented(
         &transport,
-        &ctx,
+        &play_ctx,
         &params,
         &mut SystemEntropy,
         key,

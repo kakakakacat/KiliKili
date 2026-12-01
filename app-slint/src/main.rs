@@ -41,11 +41,17 @@
 //!   `sponsor-post` 打开空降助手的提交面板（#388）；`cast` 打开投屏页（#391，
 //!   播放器拿到流之后才有效，会真的在局域网里搜设备）。`share=动作` 分享菜单（#389）：
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
+//!   `login` 打开扫码登录页（#408）。`devices` 打开登录设备页，`log=n` 打开
+//!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
+//!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
+//!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
 //!   `KK_WINDOW_SIZE=400,800 KK_TOUCH=1` 出卡片档）。
 //!   设了它或 `KK_WINDOW_POS` / `KK_SNAPSHOT` 时，不读也不写记住的窗口位置（#347）。
+//! - `KK_LOG_ACCOUNT=1`：每个请求选到哪个账号打一行（mid 与凭据指纹，#408）。
+//!   `KK_CREDENTIALS=文件` 换一份凭据文件（见 `credentials.rs`）。
 //! - `KK_CACHE_DIR=目录`：封面磁盘缓存放这里（`disk_cache.rs`），验冷启动或别碰
 //!   真实缓存时用。
 
@@ -53,10 +59,12 @@
 
 mod cast;
 mod covers;
+mod credentials;
 mod danmaku;
 mod detail;
 mod disk_cache;
 mod feeds;
+mod login;
 mod nav;
 mod pager;
 mod pgc;
@@ -64,6 +72,7 @@ mod player;
 mod popular;
 mod reply;
 mod reply_text;
+mod reply_write;
 mod retry;
 mod search;
 mod search_result;
@@ -73,6 +82,7 @@ mod sponsor;
 mod store;
 mod theme;
 mod toast;
+mod user_logs;
 mod window;
 
 use std::time::Duration;
@@ -127,7 +137,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let store = std::rc::Rc::new(store::Store::open());
     theme::install(&app, store.clone());
     window::install(&app, store.clone());
-    let session = std::sync::Arc::new(session::Session::default());
+    let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
+    let session = std::sync::Arc::new(session::Session::new(credentials));
     feeds::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     pgc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     popular::install(&app, rt.handle().clone(), covers.clone(), session.clone());
@@ -145,6 +156,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     sponsor::install(&app, rt.handle().clone(), store);
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    reply_write::install(&app);
+    login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    user_logs::install(&app, rt.handle().clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -248,6 +262,12 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     share::debug_run(&app, a);
                 }
+            } else if let Some(a) = action.strip_prefix("reply=") {
+                // 评论写操作的面板（#386）：`compose` / `emote` / `menu=n` /
+                // `report=n` / `delete=n`，只开面板、不发请求。
+                if let Some(app) = weak.upgrade() {
+                    reply_write::debug_run(&app, a);
+                }
             } else if action == "sponsor-post" {
                 // 打开空降助手的提交面板（#388 出图用）。
                 if let Some(app) = weak.upgrade() {
@@ -257,6 +277,21 @@ fn schedule_nav(app: &AppWindow) {
                 // 打开投屏页（#391 出图用）：要等播放器拿到流之后。
                 if let Some(app) = weak.upgrade() {
                     app.global::<Cast>().invoke_open();
+                }
+            } else if action == "login" {
+                // 打开扫码登录页（#408）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(login::LOGIN_PAGE);
+                }
+            } else if action == "devices" {
+                // 登录设备页（#412）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(user_logs::DEVICES_PAGE);
+                }
+            } else if let Some(n) = action.strip_prefix("log=") {
+                // 日志表格页（#412）。
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
+                    app.invoke_open_log(n);
                 }
             } else if action == "back" {
                 nav::back();

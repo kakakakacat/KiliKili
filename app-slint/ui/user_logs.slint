@@ -1,0 +1,276 @@
+// 登录设备页与日志表格页（#412）。照 Flutter `LoginDevicesPage`（设备名、
+// 「最近登录时间 地点」、本机标记）与 `LogPage`（标题、带竖线的三列表格、
+// 表头底色、最宽 680）。数据与表头、列宽都由 Rust（src/user_logs.rs）写入，
+// 这里只摆放。
+import { ScrollView, Button, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase } from "feed_grid.slint";
+import { SubPageBar } from "popular_page.slint";
+
+export struct DeviceRow {
+    name: string,
+    // 最近登录时间与地点，Rust 拼好。
+    detail: string,
+    current: bool,
+}
+
+// 日志表的一行，固定三列。表头也是这个形状。
+export struct LogRow {
+    a: string,
+    b: string,
+    c: string,
+}
+
+export global UserLogs {
+    in property <[DeviceRow]> devices;
+    in property <FeedPhase> device-phase: FeedPhase.loading;
+    in property <string> device-error;
+
+    in property <string> title;
+    in property <LogRow> header;
+    // 三列的宽度比例（Flutter 的 Expanded.flex）。
+    in property <[int]> flex: [1, 1, 1];
+    in property <[LogRow]> rows;
+    in property <FeedPhase> log-phase: FeedPhase.loading;
+    in property <string> log-error;
+
+    // 登录设备页露面 / 刷新。
+    callback open-devices();
+    // 打开第 n 种日志：0 登录记录、1 硬币记录、2 经验记录。
+    callback open-log(int);
+    callback refresh-log();
+}
+
+// 加载中 / 失败 / 空态（同 FeedGrid 的状态块）。
+component StateBlock inherits Rectangle {
+    in property <FeedPhase> phase;
+    in property <string> error;
+    callback retry();
+    if phase == FeedPhase.loading: Spinner {
+        width: 32px;
+        height: 32px;
+        indeterminate: true;
+    }
+    if phase != FeedPhase.loading: VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        padding: 16px;
+        Text {
+            horizontal-alignment: center;
+            text: phase == FeedPhase.error ? error : "没有数据";
+            color: Theme.outline;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "重试";
+                clicked => {
+                    retry();
+                }
+            }
+        }
+    }
+}
+
+export component LoginDevicesPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    property <color> divider: Theme.outline.with-alpha(0.1);
+
+    VerticalLayout {
+        SubPageBar {
+            title: "登录设备";
+            back => {
+                root.back();
+            }
+            refresh => {
+                UserLogs.open-devices();
+            }
+        }
+
+        body := Rectangle {
+            if UserLogs.device-phase != FeedPhase.ready || UserLogs.devices.length == 0: StateBlock {
+                width: body.width;
+                height: body.height;
+                phase: UserLogs.device-phase;
+                error: UserLogs.device-error;
+                retry => {
+                    UserLogs.open-devices();
+                }
+            }
+
+            if UserLogs.device-phase == FeedPhase.ready && UserLogs.devices.length > 0: ScrollView {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                // 内容最宽 ~ 平板竖屏（Flutter `constraintWidth()` 的默认 625）。
+                property <length> w: min(self.visible-width, 625px);
+                content-height: list.preferred-height;
+                list := VerticalLayout {
+                    x: (parent.visible-width - parent.w) / 2;
+                    width: parent.w;
+                    for d[i] in UserLogs.devices: VerticalLayout {
+                        if i > 0: Rectangle {
+                            height: 1px;
+                            background: root.divider;
+                        }
+                        // dense ListTile：左右 16，上下 8。
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 16px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: d.name;
+                                    font-size: 14px;
+                                    color: Theme.on-surface;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: d.detail;
+                                    font-size: 13px;
+                                    color: Theme.outline;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            if d.current: Text {
+                                text: "(本机)";
+                                font-size: 13px;
+                                color: Theme.outline;
+                                vertical-alignment: center;
+                                width: self.preferred-width;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 表格的一行：竖线 | 格 | 竖线 | 格 | 竖线 | 格 | 竖线，格宽按 flex 分。
+component LogLine inherits Rectangle {
+    in property <LogRow> line;
+    in property <bool> is-header;
+    in property <color> divider;
+    property <int> total: max(1, UserLogs.flex[0] + UserLogs.flex[1] + UserLogs.flex[2]);
+    property <length> avail: self.width - 4px;
+    property <length> pad: is-header ? 6px : 8px;
+    // 行高取三格里最高的那格（Flutter IntrinsicHeight），矮的格子竖直居中（Center）。
+    height: max(max(t0.preferred-height, t1.preferred-height), t2.preferred-height) + 2 * pad;
+
+    Rectangle { x: 0; width: 1px; background: divider; }
+    t0 := Text {
+        x: 1px;
+        y: (root.height - self.height) / 2;
+        width: avail * UserLogs.flex[0] / total;
+        height: self.preferred-height;
+        text: line.a;
+        font-size: 13px;
+        font-weight: is-header ? 700 : 400;
+        color: Theme.on-surface;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    Rectangle { x: t0.x + t0.width; width: 1px; background: divider; }
+    t1 := Text {
+        x: t0.x + t0.width + 1px;
+        y: (root.height - self.height) / 2;
+        width: avail * UserLogs.flex[1] / total;
+        height: self.preferred-height;
+        text: line.b;
+        font-size: 13px;
+        font-weight: is-header ? 700 : 400;
+        color: Theme.on-surface;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    Rectangle { x: t1.x + t1.width; width: 1px; background: divider; }
+    t2 := Text {
+        x: t1.x + t1.width + 1px;
+        y: (root.height - self.height) / 2;
+        width: root.width - 1px - self.x;
+        height: self.preferred-height;
+        text: line.c;
+        font-size: 13px;
+        font-weight: is-header ? 700 : 400;
+        color: Theme.on-surface;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    Rectangle { x: root.width - 1px; width: 1px; background: divider; }
+}
+
+export component LogTablePage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    property <color> divider: Theme.outline.with-alpha(0.1);
+
+    VerticalLayout {
+        SubPageBar {
+            title: UserLogs.title;
+            back => {
+                root.back();
+            }
+            refresh => {
+                UserLogs.refresh-log();
+            }
+        }
+
+        body := Rectangle {
+            if UserLogs.log-phase != FeedPhase.ready || UserLogs.rows.length == 0: StateBlock {
+                width: body.width;
+                height: body.height;
+                phase: UserLogs.log-phase;
+                error: UserLogs.log-error;
+                retry => {
+                    UserLogs.refresh-log();
+                }
+            }
+
+            if UserLogs.log-phase == FeedPhase.ready && UserLogs.rows.length > 0: ScrollView {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                // Flutter：最宽 680，左右各留 10，底部留 100。
+                property <length> w: min(self.visible-width - 20px, 680px);
+                content-height: table.preferred-height + 100px;
+                table := VerticalLayout {
+                    x: (parent.visible-width - parent.w) / 2;
+                    y: 0;
+                    width: parent.w;
+                    Rectangle { height: 1px; background: root.divider; }
+                    Rectangle {
+                        background: Theme.on-inverse-surface;
+                        height: header-line.height;
+                        header-line := LogLine {
+                            width: parent.width;
+                            line: UserLogs.header;
+                            is-header: true;
+                            divider: root.divider;
+                        }
+                    }
+                    Rectangle { height: 1px; background: root.divider; }
+                    for r[i] in UserLogs.rows: VerticalLayout {
+                        if i > 0: Rectangle { height: 1px; background: root.divider; }
+                        LogLine {
+                            line: r;
+                            divider: root.divider;
+                        }
+                    }
+                    Rectangle { height: 1px; background: root.divider; }
+                }
+            }
+        }
+    }
+}

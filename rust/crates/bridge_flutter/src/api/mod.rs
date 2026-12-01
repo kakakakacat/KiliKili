@@ -30,6 +30,7 @@ pub mod rank_zone;
 pub mod relation;
 pub mod reply;
 pub mod reply_grpc;
+pub mod reply_write;
 pub mod search;
 pub mod search_filter;
 pub mod share_link;

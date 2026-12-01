@@ -6,8 +6,9 @@
 //! 刻意做得很小：
 //!
 //! - **不和 Flutter 的 Hive 共用、也不迁它的数据。** 两个宿主不会装在同一台
-//!   机器上同时用；凭据从 Hive 迁到 Rust 是模块 4（RFC §16.3）的事，到时连同
-//!   设置一起设计成两个宿主都能用的 crate，这份随之换掉。
+//!   机器上同时用。**凭据不放这里**：账号与 buvid 在 `bili_store`（#407，
+//!   ADR-005 决策一），宿主一侧见 `credentials.rs`。设置要不要也并进两个宿主
+//!   共用的 crate，随 Flutter 设置迁移再定（ADR-005 选项 E）。
 //! - **每次写都整份落盘**（先写临时文件再改名，断电不会写出半个文件）。量是
 //!   几十条搜索词，不值得做增量或防抖。
 //! - **读坏了就当空的**：文件被手改坏或版本不对时，丢掉的只是历史，不该让
@@ -98,7 +99,7 @@ fn save(path: &Path, data: &Map<String, Value>) -> std::io::Result<()> {
 }
 
 /// 各平台的应用数据目录。只用环境变量，不为它引一个 crate。
-fn data_dir() -> Option<PathBuf> {
+pub(crate) fn data_dir() -> Option<PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)
             .filter(|v| !v.is_empty())

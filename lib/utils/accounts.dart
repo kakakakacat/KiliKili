@@ -73,7 +73,8 @@ abstract final class Accounts {
 
   // 槽位挪动（把 key 从旧账号的 type 挪到新账号）的规则在 Rust 也有一份
   // （`AccountSlots::set`，给 Slint 用），这里没改接：它和 Hive 对象的
-  // 原地修改、onChange 落盘缠在一起，随 #407 凭据迁到 Rust 时一并删。
+  // 原地修改、onChange 落盘缠在一起，随 Flutter 改接 `bili-store`
+  // （ADR-005 决策五 E2，待所有者定）时一并删。
   static Future<void> set(AccountType key, Account account) async {
     final oldAccount = accountMode[key.index]..type.remove(key);
     accountMode[key.index] = account..type.add(key);

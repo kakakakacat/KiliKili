@@ -1,0 +1,219 @@
+// 扫码登录页（#408）。照 Flutter `LoginPage` 的扫码标签：说明、剩余有效时间、
+// 刷新按钮、二维码、状态文案、可复制的链接。计时、轮询、存账号全在 Rust
+// （src/login.rs），这里只显示。密码 / 短信登录随 #410。
+import { Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { SubPageBar } from "popular_page.slint";
+
+export enum LoginPhase { loading, ready, expired, failed }
+
+export global Login {
+    // 二维码位图（每模块一像素，界面按最近邻放大）。
+    in property <image> qr;
+    in property <LoginPhase> phase: LoginPhase.loading;
+    // 剩余有效秒数。
+    in property <int> left;
+    // 轮询状态文案（服务端给的「未扫码」「已扫码未确认」等）。
+    in property <string> status;
+    in property <string> url;
+    // 顶栏：主账号是否已登录、头像是否已取到。
+    in property <bool> logged-in;
+    in property <image> face;
+    in property <bool> has-face;
+    // 登录页露面（申请二维码）。
+    callback open();
+    callback refresh();
+    callback copy-url();
+}
+
+component PillButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    callback clicked();
+    height: 36px;
+    width: row.preferred-width + 32px;
+    border-radius: 18px;
+    background: touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container;
+    row := HorizontalLayout {
+        x: 16px;
+        width: self.preferred-width;
+        height: parent.height;
+        spacing: 6px;
+        Image {
+            source: icon;
+            colorize: Theme.on-secondary-container;
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: label;
+            color: Theme.on-secondary-container;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component LoginPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        SubPageBar {
+            title: "登录";
+            back => {
+                root.back();
+            }
+            refresh => {
+                Login.refresh();
+            }
+        }
+
+        Rectangle {
+            VerticalLayout {
+                alignment: start;
+                spacing: 0px;
+                padding-top: 20px;
+                padding-left: 16px;
+                padding-right: 16px;
+                Text {
+                    text: "使用 bilibili 官方 App 扫码登录";
+                    color: Theme.on-surface;
+                    horizontal-alignment: center;
+                }
+
+                Rectangle {
+                    height: 20px;
+                }
+
+                Text {
+                    text: "剩余有效时间: \{Login.left} 秒";
+                    color: Theme.primary;
+                    horizontal-alignment: center;
+                }
+
+                Rectangle {
+                    height: 5px;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    PillButton {
+                        label: "刷新二维码";
+                        icon: @image-url("icons/refresh.svg");
+                        clicked => {
+                            Login.refresh();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 8px;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    // 与 Flutter 一样 200×200 的白底、8px 内边距，深浅色主题下都是白底黑码。
+                    Rectangle {
+                        width: 200px;
+                        height: 200px;
+                        background: Login.phase == LoginPhase.loading || Login.phase == LoginPhase.failed ? transparent : #ffffff;
+                        if Login.phase == LoginPhase.ready || Login.phase == LoginPhase.expired: Image {
+                            x: 8px;
+                            y: 8px;
+                            width: parent.width - 16px;
+                            height: parent.height - 16px;
+                            source: Login.qr;
+                            image-rendering: pixelated;
+                        }
+                        // 过期后盖一层，点一下就刷新。
+                        if Login.phase == LoginPhase.expired: Rectangle {
+                            background: #ffffffd0;
+                            Text {
+                                text: "二维码已过期\n点击刷新";
+                                color: #212121;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    Login.refresh();
+                                }
+                            }
+                        }
+                        if Login.phase == LoginPhase.loading: Spinner {
+                            width: 40px;
+                            height: 40px;
+                            indeterminate: true;
+                        }
+                        if Login.phase == LoginPhase.failed: Rectangle {
+                            Text {
+                                text: "二维码获取失败\n点击重试";
+                                color: Theme.error;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    Login.refresh();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 10px;
+                }
+
+                Text {
+                    text: Login.status;
+                    color: Theme.on-surface-variant;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                // 点链接复制：可以发到已登录的手机 App 私信里点开（Flutter 同）。
+                Rectangle {
+                    height: url-text.preferred-height + 40px;
+                    url-text := Text {
+                        x: 20px;
+                        width: parent.width - 40px;
+                        text: Login.url;
+                        font-size: 11px;
+                        color: Theme.on-surface.with-alpha(0.4);
+                        horizontal-alignment: center;
+                        wrap: char-wrap;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: Login.url != "" ? pointer : default;
+                        clicked => {
+                            Login.copy-url();
+                        }
+                    }
+                }
+
+                Text {
+                    text: "请务必在 KiliKili 开源仓库等可信渠道下载安装。";
+                    font-size: 11px;
+                    color: Theme.on-surface.with-alpha(0.4);
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

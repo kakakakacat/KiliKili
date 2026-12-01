@@ -128,6 +128,15 @@ pub fn validate_cookie(cookie: String) -> String {
     domain::validate_cookie(&cookie)
 }
 
+/// buvid 激活接口的 `payload`（基线 `Request.buvidActive` 里拼的那段 JSON，
+/// #408 起拼法在 `bili_api::account_request`，两个宿主共用）。请求本身仍由
+/// Dart 发：它要经拦截器挂上被激活的那个账号的 cookie。
+#[frb(sync)]
+#[must_use]
+pub fn buvid_activate_payload() -> String {
+    bili_api::account_request::buvid_activate_payload(&mut bili_protocol::risk::SystemEntropy)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {

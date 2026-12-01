@@ -252,25 +252,8 @@ class _CheckBoxTextState extends State<CheckBoxText> {
 }
 
 abstract final class ReportOptions {
-  // from https://s1.hdslb.com/bfs/seed/jinkela/comment-h5/static/js/605.chunks.js
-  static Map<String, Map<int, String>> get commentReport => const {
-    '违反法律法规': {9: '违法违规', 2: '色情', 10: '低俗', 12: '赌博诈骗', 23: '违法信息外链'},
-    '谣言类不实信息': {19: '涉政谣言', 22: '虚假不实信息*', 20: '涉社会事件谣言'},
-    '侵犯个人权益': {7: '人身攻击', 15: '侵犯隐私'},
-    '有害社区环境': {
-      1: '垃圾广告',
-      4: '引战',
-      5: '剧透',
-      3: '刷屏',
-      8: '视频不相关',
-      18: '违规抽奖',
-      17: '青少年不良信息',
-    },
-    '其他': {0: '其他*'},
-  };
-  static bool withContentReply(int? reasonType) => reasonType != null;
-  static bool contentRequiredReply(int? reasonType) =>
-      reasonType == 0 || reasonType == 22;
+  // 评论的举报理由表与补充说明规则已下沉 Rust（#386），见
+  // `RustReplyWrite.commentReportOptions`。
 
   static Map<String, Map<int, String>> get dynamicReport => const {
     '': {

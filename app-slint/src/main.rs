@@ -103,7 +103,13 @@
 //!   `space-video-detail-sort|-detail-play|-detail-open=n|-detail-more`；网页投稿（#463，
 //!   见 `space_web`）`space-web[-season=<id>|-series=<id>|-order=n|-tag=n|-jump=n|-next|…]`。
 //!   专栏 / 图文 / 音频 / 漫画（#464，见 `space_posts`）`space-posts-open=n|-collection|
-//!   -filter|-filter-pick=n|-play|-more`。收藏 / 追番 / 课堂 / 小店（#465，见
+//!   -filter|-filter-pick=n|-play|-more`。
+//!   头部三个榜（#467）：`space-upower[-tab=n|-open=n]` 充电排行、`space-guard[-open=n|-top=n|-more]`
+//!   大航海舰队、`space-medal[-open=n|-avatar=n|-close]` 勋章墙。
+//!   编辑资料（#469）：`profile` 打开、`profile-edit=uname|sign`、`profile-text=字`、
+//!   `profile-ok`、`profile-sex[=n]`、`profile-birthday[=yyyy-MM-dd]`、
+//!   `profile-face=<本地图片>`；空间隐私设置 `privacy`、`privacy-toggle=n`（见
+//!   `profile_edit`）。收藏 / 追番 / 课堂 / 小店（#465，见
 //!   `space_tabs`）`space-tabs-open=g-i|-toggle=g|-group-more=g|-click=n|-more|-shop-more`。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
@@ -533,6 +539,18 @@ fn schedule_nav(app: &AppWindow) {
                     sub::debug_run(&app, rest);
                 }
             } else if let Some(rest) = action
+                .strip_prefix("follow-same")
+                .filter(|r| r.starts_with('='))
+            {
+                // 共同关注（#468），见 `follow_type::debug_run`。
+                follow_type::debug_run(follow_type::Kind::Same, rest);
+            } else if let Some(rest) = action
+                .strip_prefix("followed")
+                .filter(|r| r.starts_with(['-', '=']))
+            {
+                // 我关注的人也关注了TA（#468）。
+                follow_type::debug_run(follow_type::Kind::Followed, rest);
+            } else if let Some(rest) = action
                 .strip_prefix("follow")
                 .filter(|r| r.is_empty() || r.starts_with(['-', '=']))
             {
@@ -570,6 +588,18 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // UP 主空间（#459），见 `space::debug_run`。
                 space::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("profile")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 编辑资料（#469），见 `profile_edit::debug_run`。
+                profile_edit::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("privacy")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 空间隐私设置（#469）。
+                profile_edit::debug_run_privacy(rest);
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"

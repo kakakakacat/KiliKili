@@ -3,6 +3,7 @@ import 'package:kilikili/http/api.dart';
 import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/account_type.dart';
+import 'package:kilikili/rust/api/profile.dart' as rust_profile;
 import 'package:kilikili/rust/api/user.dart' as rust_api;
 import 'package:kilikili/rust/api/write.dart' show WriteResult;
 import 'package:kilikili/services/rust/rust_request.dart';
@@ -25,6 +26,7 @@ export 'package:kilikili/rust/api/user.dart'
         UserRealName,
         UserStat,
         VideoTag;
+export 'package:kilikili/rust/api/profile.dart' show MyInfo, ProfileField;
 
 /// 「我的」那一族的取数路径（S7 / issue #57）：登录用户信息、三个计数、
 /// 硬币数与三份流水、实名、空间隐私设置、订阅、视频标签，以及四条写操作。
@@ -58,11 +60,13 @@ abstract final class RustUser {
     required String path,
     String? baseUrl,
     bool write = false,
+    bool cookie = true,
   }) async {
     final acc = Accounts.get(AccountType.main);
     return rust_api.UserContext(
       baseUrl: baseUrl ?? HttpString.apiBaseUrl,
-      cookie: await RustRequest.cookieFor(acc, path),
+      // APP 域接口靠 access_key，基线拦截器对它不带 Cookie。
+      cookie: cookie ? await RustRequest.cookieFor(acc, path) : null,
       csrf: write ? RustRequest.csrfFor(acc) : null,
       headers: RustRequest.headersFor(acc),
       timeoutMs: BigInt.from(_timeoutMs),
@@ -337,6 +341,86 @@ abstract final class RustUser {
       return _crashed('预约', e, st);
     }
   }
+
+  // ------------------------------------------------- 编辑资料（#458）
+
+  /// 编辑资料页的资料。APP 域、APP 签名，不带 Cookie。
+  static Future<LoadingState<rust_profile.MyInfo>> myInfo() async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      final result = await rust_profile.fetchMyInfo(
+        context: await _context(
+          path: '/x/v2/account/myinfo',
+          baseUrl: HttpString.appBaseUrl,
+          cookie: false,
+        ),
+        accessKey: Accounts.main.accessKey,
+        appkey: Constants.appKey,
+        appsec: Constants.appSec,
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('账号资料', e, st);
+    }
+  }
+
+  /// 改一项资料。[value]：性别传 `0/1/2`，生日传 `yyyy-MM-dd`。
+  ///
+  /// 改昵称失败不自动重发：重发会再扣一次硬币（Rust 侧定级 Unsafe）。
+  static Future<LoadingState<void>> updateProfile({
+    required String accessKey,
+    required rust_profile.ProfileField field,
+    required String value,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      return _unwrapWrite(
+        await rust_profile.updateProfile(
+          context: await _context(path: '/x/member/app/${field.name}/update'),
+          accessKey: accessKey,
+          field: field,
+          value: value,
+          appkey: Constants.appKey,
+          appsec: Constants.appSec,
+        ),
+      );
+    } catch (e, st) {
+      return _crashed('修改资料', e, st);
+    }
+  }
+
+  /// 上传头像。[filePath] 是裁剪后的真实文件，删不删由调用方定。
+  static Future<LoadingState<void>> uploadFace(String filePath) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      return _unwrapWrite(
+        await rust_profile.uploadFace(
+          context: await _context(
+            path: '/x/member/web/face/update',
+            write: true,
+          ),
+          filePath: filePath,
+        ),
+      );
+    } catch (e, st) {
+      return _crashed('上传头像', e, st);
+    }
+  }
+
+  /// 硬币够不够改一次昵称。
+  static bool canRename(double? coins) =>
+      rust_profile.profileCanRename(coins: coins);
+
+  /// 输入框长度上限；性别、生日没有。
+  static int? maxChars(rust_profile.ProfileField field) =>
+      rust_profile.profileMaxChars(field: field);
+
+  /// 一次修改成功后的本地资料（改昵称同时扣硬币）。
+  static rust_profile.MyInfo afterUpdate(
+    rust_profile.MyInfo info,
+    rust_profile.ProfileField field,
+    String value,
+  ) => rust_profile.myInfoAfterUpdate(info: info, field: field, value: value);
 
   /// 把登录用户信息序列化成缓存串。序列化失败时返回 null，调用方不写盘。
   static String? cacheUserInfo(rust_api.UserInfo info) =>

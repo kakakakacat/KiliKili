@@ -1,0 +1,27 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "mid": 10000001,
+    "name": "某个昵称",
+    "sign": "第一行签名\n第二行签名",
+    "coins": 123.5,
+    "birthday": "2000-01-01",
+    "face": "https://i0.hdslb.example.invalid/bfs/face/face0001.jpg",
+    "face_nft_new": 0,
+    "sex": 1,
+    "level": 6,
+    "rank": 10000,
+    "silence": 0,
+    "vip": {"type": 2, "status": 1, "due_date": 1900000000000},
+    "email_status": 1,
+    "tel_status": 1,
+    "identification": 1,
+    "invite": {"invite_remind": 0, "display": false},
+    "is_tourist": 0,
+    "pin_prompting": 0,
+    "in_reg_audit": 0,
+    "has_face_nft": false
+  }
+}

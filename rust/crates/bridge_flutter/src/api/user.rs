@@ -261,7 +261,7 @@ pub struct UserContext {
 }
 
 impl UserContext {
-    fn split(self) -> (RequestContext, ReqwestTransport, i64) {
+    pub(crate) fn split(self) -> (RequestContext, ReqwestTransport, i64) {
         let transport = ReqwestTransport::new(self.transport.to_config());
         let ctx = RequestContext {
             base_url: self.base_url,
@@ -722,7 +722,7 @@ fn coin_log_result(r: Result<Vec<bili_domain::user::CoinLogItem>, DomainError>) 
 }
 
 /// 把 `JoinHandle` 的两层结果压平。任务 panic 不传给 Dart。
-fn flatten<T>(
+pub(crate) fn flatten<T>(
     joined: Result<Result<T, DomainError>, tokio::task::JoinError>,
 ) -> Result<T, DomainError> {
     match joined {

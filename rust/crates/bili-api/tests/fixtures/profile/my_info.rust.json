@@ -1,0 +1,9 @@
+{
+  "birthday": "2000-01-01",
+  "coins": 123.5,
+  "face": "https://i0.hdslb.example.invalid/bfs/face/face0001.jpg",
+  "mid": 10000001,
+  "name": "某个昵称",
+  "sex": 1,
+  "sign": "第一行签名\n第二行签名"
+}

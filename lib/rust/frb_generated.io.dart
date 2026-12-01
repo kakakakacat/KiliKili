@@ -1195,6 +1195,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FavDetailResult dco_decode_fav_detail_result(dynamic raw);
 
   @protected
+  FavEditFields dco_decode_fav_edit_fields(dynamic raw);
+
+  @protected
   FavFolder dco_decode_fav_folder(dynamic raw);
 
   @protected
@@ -5975,6 +5978,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FavDetailResult sse_decode_fav_detail_result(SseDeserializer deserializer);
+
+  @protected
+  FavEditFields sse_decode_fav_edit_fields(SseDeserializer deserializer);
 
   @protected
   FavFolder sse_decode_fav_folder(SseDeserializer deserializer);
@@ -12200,6 +12206,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     FavDetailResult self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_fav_edit_fields(FavEditFields self, SseSerializer serializer);
 
   @protected
   void sse_encode_fav_folder(FavFolder self, SseSerializer serializer);

@@ -7,7 +7,7 @@
 //! - **标签**：只有「视频」迁了，其余六个置灰，点了提示（#426）。
 //! - **到底**：空页，或服务端 `has_more == false`（基线 `getDataList`）。
 //! - **没登录**：不发请求，直接显示「账号未登录」（基线 `queryData`）。
-//! - **顶栏**：新建收藏夹与收藏夹排序随 #425；搜索打开收藏夹搜索页，
+//! - **顶栏**：新建收藏夹与收藏夹排序在 [`crate::fav_edit`]（#425）；搜索打开收藏夹搜索页，
 //!   以第一个收藏夹为准、`type = 1`（基线如此：在全部收藏夹里搜）。
 //! - **点开**：进收藏夹详情（[`crate::fav_detail`]）；在详情页删掉收藏夹后
 //!   回来，这一项从列表摘掉（基线 `res == true` 时 `removeAt`）。
@@ -98,8 +98,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             not_migrated(name);
         }
     });
-    ui.on_create(|| not_migrated("新建收藏夹"));
-    ui.on_sort(|| not_migrated("收藏夹排序"));
+    ui.on_create(crate::fav_edit::open_create);
+    ui.on_sort(crate::fav_edit::open_folder_sort);
     ui.on_search(search);
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -338,6 +338,51 @@ fn search() {
     if let Some(f) = first {
         crate::fav_detail::open_search(f.id, 1, f.media_count, true);
     }
+}
+
+/// 收藏夹排序页要的那一份（基线：列表取到了才进得去）。
+pub struct SortSnapshot {
+    pub folders: Vec<FavFolder>,
+    pub cards: Vec<FavFolderCard>,
+    /// 全部收藏夹都取完了（没取完不让排）。
+    pub end: bool,
+}
+
+/// 列表取到了时给排序页一份拷贝（卡片连已取到的封面一起）。
+pub fn sort_snapshot() -> Option<SortSnapshot> {
+    with_state(|s| {
+        (s.phase == FeedPhase::Ready && !s.folders.is_empty()).then(|| SortSnapshot {
+            folders: s.folders.clone(),
+            cards: s.cards.iter().collect(),
+            end: s.end,
+        })
+    })
+    .flatten()
+}
+
+/// 新建了收藏夹：插到第二个（默认收藏夹之后；列表为空时就它一个），基线
+/// `list.insert(1, data)`。
+pub fn folder_created(f: FavFolder) {
+    with_state(|s| {
+        let row = if s.folders.is_empty() { 0 } else { 1 };
+        s.cards.insert(row, folder_card(&f));
+        s.folders.insert(row, f);
+        if s.phase != FeedPhase::Ready {
+            s.phase = FeedPhase::Ready;
+            s.error.clear();
+        }
+        load_covers(s, row);
+        publish(s);
+    });
+}
+
+/// 收藏夹排序提交成功：列表换成排好的顺序（基线 `loadingState = sortList`）。
+pub fn folders_sorted(folders: Vec<FavFolder>, cards: Vec<FavFolderCard>) {
+    with_state(|s| {
+        s.folders = folders;
+        s.cards.set_vec(cards);
+        publish(s);
+    });
 }
 
 /// 在详情页删掉了收藏夹：从列表里摘掉。

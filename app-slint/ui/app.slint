@@ -38,6 +38,8 @@ import { FavPickLayer, FavPick } from "fav_pick.slint";
 import { FavPage, FavDetailPage, FavSearchPage, Fav, FavDetail, FavSearch } from "fav_page.slint";
 export { Fav, FavDetail, FavSearch, FavFolderCard, FavItemCard } from "fav_page.slint";
 export { FavPick } from "fav_pick.slint";
+import { FavEditPage, FavFolderSortPage, FavItemSortPage } from "fav_edit.slint";
+export { FavEdit, FavFolderSort, FavItemSort } from "fav_edit.slint";
 export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
 
@@ -708,6 +710,25 @@ export component AppWindow inherits Window {
 
         fav-search-page := FavSearchPage {
             visible: page == 17;
+            back => {
+                root.back();
+            }
+        }
+
+        // 新建 / 编辑收藏夹与两种排序（#425）：每次进来都由 Rust 重置，不用常驻。
+        if page == 18: FavEditPage {
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 19: FavFolderSortPage {
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 20: FavItemSortPage {
             back => {
                 root.back();
             }

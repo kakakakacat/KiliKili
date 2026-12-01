@@ -19,6 +19,7 @@ export 'package:kilikili/rust/api/fav.dart'
         FavArticleItem,
         FavArticleList,
         FavDetail,
+        FavEditFields,
         FavFolder,
         FavFolderList,
         FavMedia,
@@ -682,6 +683,37 @@ abstract final class RustFav {
   /// 基线 `BiliUtils.isDefaultFav`：默认收藏夹不能改名、删除。
   static bool isDefaultFolder(int? attr) =>
       attr != null && rust_api.favFolderIsDefault(attr: attr);
+
+  // ------------------------------------------- 收藏夹编辑与排序（#425）
+  //
+  // 规则在 `bili_domain::mine`，Slint 宿主用同一套。
+
+  /// 新建（[attr] 为空）/ 编辑页哪些字段能动，以及名称、简介的长度上限。
+  static rust_api.FavEditFields editFields(int? attr) =>
+      rust_api.favEditFields(attr: attr);
+
+  /// 提交前校验：名称为空（不 trim，与基线一致）。
+  static bool editTitleEmpty(String title) =>
+      rust_api.favEditTitleEmpty(title: title);
+
+  /// 接口的 `privacy`：公开 0、私密 1。
+  static int privacy(bool isPublic) => rust_api.favPrivacy(isPublic: isPublic);
+
+  /// 内容能不能排序（不超过 1000 条）。
+  static bool sortAllowed(int mediaCount) =>
+      rust_api.favSortAllowed(mediaCount: mediaCount);
+
+  /// 收藏夹排序：第 [from] 项能不能挪到 [to]（默认收藏夹不动）。
+  static bool folderReorderAllowed(int from, int to) =>
+      rust_api.favFolderReorderAllowed(from: from, to: to);
+
+  /// 收藏夹排序的 `sort` 串。
+  static String folderSortPayload(List<int> ids) =>
+      rust_api.favFolderSortPayload(ids: Int64List.fromList(ids));
+
+  /// 内容排序的一步：把 [items] 的第 [from] 项挪到 [to]（挪完后的下标）。
+  static String? sortOp(List<rust_api.FavMedia> items, int from, int to) =>
+      rust_api.favSortOp(items: items, from: from, to: to);
 
   /// 收藏面板一行：显示计数（服务端计数 ± 本次勾选）、是否已满、是否公开。
   static rust_api.FavPanelRow panelRow(

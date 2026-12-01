@@ -10,7 +10,7 @@ import 'package:kilikili/rust/api/user.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `fetch_folder_list`, `flatten`, `folder_result`, `folder_to_bridge`, `media_to_bridge`, `send_plain`, `split`, `sub_item_to_bridge`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 /// 自己创建的收藏夹，分页。
 Future<FavFolderListResult> fetchFavFolders({
@@ -487,6 +487,43 @@ bool favDetailReachedEnd({
   mediaCount: mediaCount,
 );
 
+/// 新建（`attr` 为空）或编辑某个收藏夹时哪些字段能动：默认收藏夹只能切
+/// 公开 / 私密。
+FavEditFields favEditFields({PlatformInt64? attr}) =>
+    RustLib.instance.api.crateApiFavFavEditFields(attr: attr);
+
+/// 提交前校验：名称为空时返回真（基线只判空，不 trim）。
+bool favEditTitleEmpty({required String title}) =>
+    RustLib.instance.api.crateApiFavFavEditTitleEmpty(title: title);
+
+/// 接口的 `privacy`：公开 0、私密 1。
+PlatformInt64 favPrivacy({required bool isPublic}) =>
+    RustLib.instance.api.crateApiFavFavPrivacy(isPublic: isPublic);
+
+/// 收藏夹内容能不能排序（内容数不超过 1000）。
+bool favSortAllowed({required PlatformInt64 mediaCount}) =>
+    RustLib.instance.api.crateApiFavFavSortAllowed(mediaCount: mediaCount);
+
+/// 收藏夹排序：第 `from` 项能不能挪到 `to`（默认收藏夹不动）。
+bool favFolderReorderAllowed({
+  required PlatformInt64 from,
+  required PlatformInt64 to,
+}) =>
+    RustLib.instance.api.crateApiFavFavFolderReorderAllowed(from: from, to: to);
+
+/// 收藏夹排序的 `sort`：全部 id 按目标顺序逗号连接。
+String favFolderSortPayload({required Int64List ids}) =>
+    RustLib.instance.api.crateApiFavFavFolderSortPayload(ids: ids);
+
+/// 收藏夹内容排序的一步：把 `items[from]` 挪到 `to`（挪完后的下标）的操作
+/// 串；原地不动或越界时为空。`items` 是挪之前的列表。
+String? favSortOp({
+  required List<FavMedia> items,
+  required PlatformInt64 from,
+  required PlatformInt64 to,
+}) =>
+    RustLib.instance.api.crateApiFavFavSortOp(items: items, from: from, to: to);
+
 /// 收藏的一篇专栏。`opus_id` 是字符串，取消收藏时原样发回去。
 class FavArticleItem {
   final String? opusId;
@@ -681,6 +718,51 @@ class FavDetailResult {
           errorKind == other.errorKind &&
           errorDetail == other.errorDetail &&
           errorCode == other.errorCode;
+}
+
+/// 新建 / 编辑页的字段规则与长度上限。
+class FavEditFields {
+  /// 显示「封面」一行。
+  final bool cover;
+
+  /// 名称可改。
+  final bool titleEditable;
+
+  /// 显示「简介」一行。
+  final bool intro;
+
+  /// 名称最多几个字。
+  final PlatformInt64 titleMax;
+
+  /// 简介最多几个字。
+  final PlatformInt64 introMax;
+
+  const FavEditFields({
+    required this.cover,
+    required this.titleEditable,
+    required this.intro,
+    required this.titleMax,
+    required this.introMax,
+  });
+
+  @override
+  int get hashCode =>
+      cover.hashCode ^
+      titleEditable.hashCode ^
+      intro.hashCode ^
+      titleMax.hashCode ^
+      introMax.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FavEditFields &&
+          runtimeType == other.runtimeType &&
+          cover == other.cover &&
+          titleEditable == other.titleEditable &&
+          intro == other.intro &&
+          titleMax == other.titleMax &&
+          introMax == other.introMax;
 }
 
 /// 一个收藏夹。

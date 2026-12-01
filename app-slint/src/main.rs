@@ -57,6 +57,10 @@
 //!   直接打开一个收藏夹，`fav-menu=order|page|more` 弹出详情页顶栏的菜单，
 //!   `fav-select=n` / `fav-order=n` / `fav-desc=0|1` / `fav-remove=n` /
 //!   `fav-copy` / `fav-move` / `fav-delete` / `fav-search=关键字`（#424）。
+//!   `fav-create` 打开新建收藏夹页，`fav-edit=<id>` 编辑一个收藏夹，
+//!   `fav-cover=<本地图片>` 跳过文件对话框直接上传封面，`fav-cover-menu` 弹出
+//!   封面的替换 / 移除框，`fav-folder-sort` / `fav-item-sort` 打开两种排序页，
+//!   `fav-move=from-to` 在排序页里挪一项（#425）。
 //!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
 //!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
@@ -78,6 +82,7 @@ mod detail;
 mod disk_cache;
 mod fav;
 mod fav_detail;
+mod fav_edit;
 mod fav_pick;
 mod feeds;
 mod history;
@@ -195,6 +200,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fav_pick::install(&app, rt.handle().clone(), session.clone());
     fav::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    fav_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -377,8 +383,11 @@ fn schedule_nav(app: &AppWindow) {
                     });
                 }
             } else if let Some(rest) = action.strip_prefix("fav-") {
-                // 收藏夹详情与搜索（#424），见 `fav_detail::debug_run`。
-                if let Some(app) = weak.upgrade() {
+                // 新建 / 编辑与两种排序（#425）先认，其余是收藏夹详情与搜索
+                // （#424），见 `fav_detail::debug_run`。
+                if !fav_edit::debug_run(rest)
+                    && let Some(app) = weak.upgrade()
+                {
                     fav_detail::debug_run(&app, rest);
                 }
             } else if action == "back" {

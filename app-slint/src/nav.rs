@@ -153,11 +153,20 @@ pub fn back() {
         crate::fav_detail::confirm_cancel();
         return;
     }
+    // 编辑收藏夹的封面框（#425）。
+    if crate::fav_edit::cover_menu_open() {
+        crate::fav_edit::close_cover_menu();
+        return;
+    }
     let page = STATE.with_borrow(|s| {
         s.as_ref()
             .and_then(|s| s.window.upgrade())
             .map_or(0, |app| app.get_page())
     });
+    // 离开编辑页：上传还在跑就取消（#425）。
+    if page == crate::fav_edit::EDIT_PAGE {
+        crate::fav_edit::leave_edit();
+    }
     if crate::fav_detail::selecting(page) {
         crate::fav_detail::leave_select(page);
         return;

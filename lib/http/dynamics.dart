@@ -1,18 +1,14 @@
-import 'package:kilikili/common/constants.dart';
 import 'package:kilikili/common/widgets/pair.dart';
 import 'package:kilikili/http/api.dart';
 import 'package:kilikili/http/init.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/reply/reply_option_type.dart';
-import 'package:kilikili/models_new/dynamic/dyn_mention/data.dart';
-import 'package:kilikili/models_new/dynamic/dyn_mention/group.dart';
-import 'package:kilikili/models_new/dynamic/dyn_topic_feed/topic_card_list.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/utils.dart';
 import 'package:kilikili/utils/wbi_sign.dart';
 import 'package:dio/dio.dart';
 
-/// 动态域剩下还在 Dart 的接口。**S5 续单（#150）图片切片之后还剩 7 条。**
+/// 动态域剩下还在 Dart 的接口。**S5 续单（#150）之后只剩发布与编辑两条。**
 ///
 /// 已迁到 Rust（见 `lib/services/rust/rust_dynamic.dart`）：专栏信息、文集、
 /// 话题顶部、推荐话题、部落气泡，以及发布页的话题搜索（那条原在
@@ -24,19 +20,16 @@ import 'package:dio/dio.dart';
 /// `followUp` / `dynUpList` / `followings` 随 #486 迁到 Rust（卡片模型在
 /// `bili_domain::dyn_card`，横条规则在 `bili_domain::dyn_up`），
 /// `lib/models/dynamics/up.dart` 与 `follow_compat.dart` 一并删除。
+/// 图文 / 专栏详情 `opusDetail` / `articleView` 随 #487 迁到 Rust
+/// （正文块在 `bili_domain::article`）。话题 feed / 折叠 `topicFeed` /
+/// `topicFold` 与 @ 提及搜索 `dynMention` 随 #488 迁到 Rust
+/// （`bili_api::dyn_list`），`lib/models_new/dynamic/dyn_topic_feed` 与
+/// `dyn_mention` 的分组模型一并删除（`MentionItem` 作为宿主选择态留下，
+/// 理由见它的类注释）。
 ///
-/// 剩下这些留在 Dart 是**刻意的**，分两类，别顺手一起迁：
-///
-/// 1. **经过枢纽模型的**——`topicFeed`、`topicFold`。它们产出
-///    `lib/models/dynamics/result.dart` 里的 `DynamicItemModel`（多态卡片树），
-///    随 #488。图文 / 专栏详情 `opusDetail` / `articleView` 已随 #487 迁到
-///    Rust（`RustDynamic.opusDetail/articleView`，正文块在
-///    `bili_domain::article`）。
-/// 2. **各有一处独立障碍的**：
-///    - `dynMention`：`MentionItem with MultiSelectData` 掺着 widget 层的
-///      多选 mixin，要连同选择页一起改；
-///    - `createDynamic` / `editDyn`：发布与编辑，参数面大且与图片上传
-///      耦合，等 ADR-015（multipart 与上传取消，#193）落地后再迁。
+/// 剩下这两条留在 Dart 是**刻意的**：`createDynamic` / `editDyn` 是发布与
+/// 编辑，参数面大且与图片上传耦合，等 ADR-015（multipart 与上传取消，
+/// #193）落地后再迁。
 ///
 /// 去向都在 **issue #150**，迁完之后这个文件整个删掉。
 abstract final class DynamicsHttp {
@@ -144,76 +137,6 @@ abstract final class DynamicsHttp {
     );
     if (res.data['code'] == 0) {
       return Success(res.data['data']);
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
-  static Future<LoadingState<TopicCardList?>> topicFeed({
-    required Object topicId,
-    String? offset,
-    required int sortBy,
-  }) async {
-    final res = await Request().get(
-      Api.topicFeed,
-      queryParameters: {
-        'topic_id': topicId,
-        'sort_by': sortBy,
-        'offset': ?offset,
-        'page_size': 20,
-        'source': 'Web',
-        'features': Constants.dynFeatures,
-      },
-    );
-    if (res.data['code'] == 0) {
-      final list = res.data['data']?['topic_card_list'];
-      if (list == null) {
-        return const Success(null);
-      } else {
-        return Success(TopicCardList.fromJson(list));
-      }
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
-  static Future<LoadingState<TopicCardList?>> topicFold({
-    required Object topicId,
-    required int sortBy,
-  }) async {
-    final res = await Request().get(
-      Api.topicFold,
-      queryParameters: {
-        'topic_id': topicId,
-        'sort_by': sortBy,
-      },
-    );
-    if (res.data['code'] == 0) {
-      final list = res.data['data']?['topic_card_list'];
-      if (list == null) {
-        return const Success(null);
-      } else {
-        return Success(TopicCardList.fromJson(list));
-      }
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
-  static Future<LoadingState<List<MentionGroup>?>> dynMention({
-    String? keyword,
-  }) async {
-    final res = await Request().get(
-      Api.dynMention,
-      queryParameters: {
-        if (keyword != null && keyword.isNotEmpty) 'keyword': keyword,
-        'web_location': 333.1365,
-      },
-    );
-    if (res.data['code'] == 0) {
-      return Success(
-        DynMentionData.fromJson(res.data['data']).groups,
-      );
     } else {
       return Error(res.data['message']);
     }

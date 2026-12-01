@@ -7,7 +7,6 @@ import 'package:kilikili/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:kilikili/common/widgets/sliver/sliver_pinned_header.dart';
 import 'package:kilikili/common/widgets/view_insets_safe_area.dart';
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/models_new/dynamic/dyn_mention/group.dart';
 import 'package:kilikili/models_new/dynamic/dyn_mention/item.dart';
 import 'package:kilikili/pages/dynamics_mention/controller.dart';
 import 'package:kilikili/pages/dynamics_mention/widgets/item.dart';
@@ -228,14 +227,14 @@ class _DynMentionPanelState
 
   Widget _buildBody(
     ThemeData theme,
-    LoadingState<List<MentionGroup>?> loadingState,
+    LoadingState<List<MentionGroupEntry>?> loadingState,
   ) {
     return switch (loadingState) {
       Loading() => const SliverPadding(
         padding: EdgeInsets.only(top: 8),
         sliver: linearLoading,
       ),
-      Success<List<MentionGroup>?>(:final response) =>
+      Success<List<MentionGroupEntry>?>(:final response) =>
         response != null && response.isNotEmpty
             ? SliverMainAxisGroup(
                 slivers: [
@@ -251,7 +250,7 @@ class _DynMentionPanelState
                         ),
                       ),
                   ...response.map((group) {
-                    if (group.items.isNullOrEmpty) {
+                    if (group.items.isEmpty) {
                       return const SliverToBoxAdapter();
                     }
                     return SliverMainAxisGroup(
@@ -264,13 +263,13 @@ class _DynMentionPanelState
                               horizontal: 16,
                               vertical: 10,
                             ),
-                            child: Text(group.groupName!),
+                            child: Text(group.name),
                           ),
                         ),
                         SliverList.builder(
-                          itemCount: group.items!.length,
+                          itemCount: group.items.length,
                           itemBuilder: (context, index) {
-                            final item = group.items![index];
+                            final item = group.items[index];
                             return DynMentionItem(
                               item: item,
                               onTap: () => Get.back(result: item),

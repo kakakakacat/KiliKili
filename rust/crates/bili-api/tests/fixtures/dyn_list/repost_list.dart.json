@@ -1,0 +1,276 @@
+{
+  "items": [
+    {
+      "dyn_id_str": "900000000000000001",
+      "author": {
+        "mid": 10001,
+        "name": "用户甲",
+        "face": "https://i0.example.com/face/a.jpg",
+        "sign": "签名甲",
+        "level": 6,
+        "is_senior_member": true,
+        "pendant_image": "https://i0.example.com/pendant/a.png",
+        "vip_status": 1,
+        "vip_type": 2,
+        "official_type": 0
+      },
+      "ptime_label_text": "3分钟前",
+      "nodes": [
+        {
+          "kind": "text",
+          "text": "开头文字",
+          "url": "",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "emote",
+          "text": "[doge]",
+          "url": "https://i0.example.com/emote/doge.png",
+          "icon": "none",
+          "emote_scale": 2.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "emote",
+          "text": "[无尺寸]",
+          "url": "https://i0.example.com/emote/plain.png",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "text",
+          "text": "[只有原文]",
+          "url": "",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "link",
+          "text": "网页标题",
+          "url": "https://www.example.com/page",
+          "icon": "url",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "link",
+          "text": "番剧原文",
+          "url": "https://www.bilibili.com/bangumi/play/ss1",
+          "icon": "play",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "link",
+          "text": "第 1 话",
+          "url": "https://www.bilibili.com/bangumi/play/ep1",
+          "icon": "play",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "vote",
+          "text": "投票标题",
+          "url": "",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 4321,
+          "pics": []
+        },
+        {
+          "kind": "vote",
+          "text": "坏投票",
+          "url": "",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": -1,
+          "pics": []
+        },
+        {
+          "kind": "link",
+          "text": "当普通链接",
+          "url": "https://t.example.com/vote3",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "pics",
+          "text": "",
+          "url": "",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": [
+            {
+              "src": "https://i0.example.com/pic/1.jpg",
+              "width": 1080,
+              "height": 1920
+            },
+            {
+              "src": "https://i0.example.com/pic/2.jpg",
+              "width": 640,
+              "height": 480
+            }
+          ]
+        },
+        {
+          "kind": "link",
+          "text": "没图的图片链接",
+          "url": "https://t.example.com/nopics",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "link",
+          "text": "@用户乙",
+          "url": "bilibili://space/10002",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        }
+      ]
+    },
+    {
+      "dyn_id_str": "900000000000000002",
+      "author": {
+        "mid": 10003,
+        "name": "用户丙",
+        "face": "https://i0.example.com/face/c.jpg",
+        "sign": "",
+        "level": 3,
+        "is_senior_member": false,
+        "pendant_image": null,
+        "vip_status": null,
+        "vip_type": null,
+        "official_type": null
+      },
+      "ptime_label_text": "昨天",
+      "nodes": [
+        {
+          "kind": "text",
+          "text": "第一个摘要",
+          "url": "",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        }
+      ]
+    },
+    {
+      "dyn_id_str": "900000000000000003",
+      "author": {
+        "mid": 10004,
+        "name": "用户丁",
+        "face": "",
+        "sign": "",
+        "level": 0,
+        "is_senior_member": false,
+        "pendant_image": null,
+        "vip_status": 0,
+        "vip_type": 1,
+        "official_type": 1
+      },
+      "ptime_label_text": "2025-01-01",
+      "nodes": [
+        {
+          "kind": "text",
+          "text": "描述文字",
+          "url": "",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "emote",
+          "text": "[笑]",
+          "url": "https://i0.example.com/emote/laugh.png",
+          "icon": "none",
+          "emote_scale": 3.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "emote",
+          "text": "[哭]",
+          "url": "https://i0.example.com/emote/cry.png",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "link",
+          "text": "#话题#",
+          "url": "https://t.example.com/topic",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        },
+        {
+          "kind": "link",
+          "text": "@用户戊",
+          "url": "bilibili://space/10005",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        }
+      ]
+    },
+    {
+      "dyn_id_str": "900000000000000004",
+      "author": null,
+      "ptime_label_text": "",
+      "nodes": [
+        {
+          "kind": "text",
+          "text": "没有作者",
+          "url": "",
+          "icon": "none",
+          "emote_scale": 1.0,
+          "vote_id": 0,
+          "pics": []
+        }
+      ]
+    },
+    {
+      "dyn_id_str": "",
+      "author": {
+        "mid": 0,
+        "name": "",
+        "face": "",
+        "sign": "",
+        "level": 0,
+        "is_senior_member": false,
+        "pendant_image": null,
+        "vip_status": null,
+        "vip_type": null,
+        "official_type": null
+      },
+      "ptime_label_text": "",
+      "nodes": []
+    }
+  ],
+  "offset": "next-offset-1",
+  "has_more": true,
+  "total_count": 57
+}

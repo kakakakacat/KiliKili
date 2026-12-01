@@ -1,0 +1,48 @@
+{
+  "cards": [
+    {
+      "dynamic_id_str": "1000000000000000001",
+      "fold": null,
+      "raw_id_str": "1000000000000000001",
+      "topic_type": "DYNAMIC"
+    },
+    {
+      "dynamic_id_str": "1000000000000000003",
+      "fold": null,
+      "raw_id_str": "1000000000000000003",
+      "topic_type": "DYNAMIC"
+    },
+    {
+      "dynamic_id_str": null,
+      "fold": {
+        "count": 3,
+        "desc": "查看 3 条折叠内容"
+      },
+      "raw_id_str": null,
+      "topic_type": "FOLD"
+    },
+    {
+      "dynamic_id_str": null,
+      "fold": null,
+      "raw_id_str": null,
+      "topic_type": "UNKNOWN_CARD"
+    }
+  ],
+  "is_end": false,
+  "offset": "topic-offset-2",
+  "sort_by": 2,
+  "sort_options": [
+    {
+      "name": "推荐",
+      "sort_by": 0
+    },
+    {
+      "name": "热门",
+      "sort_by": 2
+    },
+    {
+      "name": "最新",
+      "sort_by": 3
+    }
+  ]
+}

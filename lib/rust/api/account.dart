@@ -42,6 +42,11 @@ String cookieHeader({required List<CookieEntry> cookies}) =>
 String validateCookie({required String cookie}) =>
     RustLib.instance.api.crateApiAccountValidateCookie(cookie: cookie);
 
+/// Cookie 登录：粘贴的整串 cookie → 存进账号的 (name, value)。只取解析得了
+/// 的片段，去掉首尾空白，值里的 `=` 原样保留（#409）。
+List<(String, String)> cookieLoginPairs({required String cookie}) =>
+    RustLib.instance.api.crateApiAccountCookieLoginPairs(cookie: cookie);
+
 /// buvid 激活接口的 `payload`（基线 `Request.buvidActive` 里拼的那段 JSON，
 /// #408 起拼法在 `bili_api::account_request`，两个宿主共用）。请求本身仍由
 /// Dart 发：它要经拦截器挂上被激活的那个账号的 cookie。

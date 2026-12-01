@@ -26,6 +26,8 @@ import { DetailPage, DetailFeed, PartRow, ShareAction } from "detail_page.slint"
 import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
 import { LoginPage, Login } from "login_page.slint";
+import { AccountsPage, Accounts } from "accounts_page.slint";
+export { Accounts, AccountEntry } from "accounts_page.slint";
 export { Login, LoginPhase } from "login_page.slint";
 import { LoginDevicesPage, LogTablePage, UserLogs } from "user_logs.slint";
 import { MinePage, Mine } from "mine_page.slint";
@@ -262,7 +264,7 @@ export component AppWindow inherits Window {
     in-out property <int> current-tab: 1;
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
     // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
-    // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 留给账号管理 #409），
+    // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 = 账号管理 #409），
     // 10 = 我的（#421），11 = 观看记录，12 = 搜索观看记录（#422）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
@@ -295,6 +297,8 @@ export component AppWindow inherits Window {
             SearchFeed.open();
         } else if p == 6 {
             Login.open();
+        } else if p == 7 {
+            Accounts.open();
         } else if p == 8 {
             UserLogs.open-devices();
         } else if p == 11 {
@@ -396,6 +400,8 @@ export component AppWindow inherits Window {
             DetailFeed.refresh();
         } else if page == 6 {
             Login.refresh();
+        } else if page == 7 {
+            Accounts.open();
         } else if page == 8 {
             UserLogs.open-devices();
         } else if page == 9 {
@@ -672,6 +678,10 @@ export component AppWindow inherits Window {
             back => {
                 root.back();
             }
+        }
+
+        if page == 7: AccountsPage {
+            back => { root.back(); }
         }
 
         if page == 8: LoginDevicesPage {

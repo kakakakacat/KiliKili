@@ -226,13 +226,13 @@ class LoginPageController extends GetxController
       );
       if (result.data['code'] == 0) {
         try {
+          // 切成 (name, value) 的规则在 Rust（#409，与 Slint 共用）。
           await LoginAccount(
             BiliCookieJar.fromJson(
               Map.fromEntries(
-                cookieTextController.text.split(';').map((item) {
-                  final list = item.split('=');
-                  return MapEntry(list.first, list.skip(1).join());
-                }),
+                rust_account
+                    .cookieLoginPairs(cookie: cookieTextController.text)
+                    .map((e) => MapEntry(e.$1, e.$2)),
               ),
             ),
             null,

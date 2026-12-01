@@ -40,7 +40,13 @@
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
 //!   `sponsor-post` 打开空降助手的提交面板（#388）。`share=动作` 分享菜单（#389）：
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
-//!   `login` 打开扫码登录页（#408）。`devices` 打开登录设备页，`log=n` 打开
+//!   `login` 打开扫码登录页（#408），`login-cookie` 再切到 Cookie 标签，
+//!   `login-tab=n` 切到第 n 个标签（0 扫码、1 Cookie、2 密码、3 短信，#410），
+//!   `cookie=文本` 用这段 cookie 登录；
+//!   `accounts` 打开账号管理页（#409），`account=动作` 操作它（见
+//!   `accounts::debug_run`，`assign=槽位:第几个` 的冒号与 `KK_NAV` 的分隔不冲突，
+//!   只按第一个冒号切）。
+//!   `devices` 打开登录设备页，`log=n` 打开
 //!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
 //!   `mine` 打开「我的」页，`incognito` 点一下它的无痕按钮（#421；横条用
 //!   `KK_MINE_TABS=favorite,history,later,sub` 选）。
@@ -94,6 +100,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accounts;
 mod blacklist;
 mod covers;
 mod credentials;
@@ -214,6 +221,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    accounts::install(&app, rt.handle().clone(), session.clone());
     user_logs::install(&app, rt.handle().clone(), session.clone());
     mine::install(
         &app,
@@ -363,6 +371,26 @@ fn schedule_nav(app: &AppWindow) {
                 // 打开扫码登录页（#408）。
                 if let Some(app) = weak.upgrade() {
                     app.invoke_open_page(login::LOGIN_PAGE);
+                }
+            } else if let Some(c) = action.strip_prefix("cookie=") {
+                // 当作在 Cookie 标签里填了 c 再点登录（#409；c 里不能有逗号）。
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Login>().invoke_cookie_login(c.into());
+                }
+            } else if let Some(n) = action.strip_prefix("login-tab=") {
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse::<i32>()) {
+                    app.global::<Login>().invoke_select_tab(n);
+                }
+            } else if action == "login-cookie" {
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Login>().invoke_select_tab(1);
+                }
+            } else if let Some(a) = action.strip_prefix("account=") {
+                accounts::debug_run(a);
+            } else if action == "accounts" {
+                // 账号管理页（#409）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(accounts::ACCOUNTS_PAGE);
                 }
             } else if action == "mine" {
                 // 「我的」页（#421）。

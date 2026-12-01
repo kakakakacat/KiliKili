@@ -15,7 +15,7 @@
 //! - **无痕模式**：开关在凭据存储（`CredentialStore::enter_incognito` /
 //!   `leave_incognito`）。打开时先按「仅本次」生效，底部面板里选「保存为永久」
 //!   才落盘；面板两秒后自己收起（基线 SmartDialog 的 `displayTime`）。
-//! - **还没迁移的去处**（个人空间、关注 / 粉丝、离线缓存、设置、账号管理）：点了提示「还没迁移过来」，随对应的单
+//! - **还没迁移的去处**（个人空间、离线缓存、设置）：点了提示「还没迁移过来」，随对应的单
 //!   接上。
 //!
 //! 调试：`KK_NAV=…:mine` 打开本页，`…:incognito` 点一下无痕按钮。
@@ -169,7 +169,11 @@ pub fn install(
     ui.on_action(action);
     ui.on_toggle_incognito(toggle_incognito);
     ui.on_incognito_choose(incognito_choose);
-    ui.on_switch_account(|| not_migrated("账号管理"));
+    ui.on_switch_account(|| {
+        if let Some(app) = window() {
+            app.invoke_open_page(crate::accounts::ACCOUNTS_PAGE);
+        }
+    });
     ui.on_settings(|| not_migrated("设置"));
     ui.on_strip_open(strip_open);
     ui.on_strip_refresh(|i| {

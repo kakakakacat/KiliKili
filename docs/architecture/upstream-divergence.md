@@ -1227,6 +1227,13 @@ Slint 用，随 Flutter 改接 `bili-store`（ADR-005 决策五 E2，#407 起待
 `bridge_flutter/src/api/cast.rs`、生成的 `lib/rust/api/cast.dart`、
 `lib/services/rust/rust_cast.dart`、`test/services/rust/tv_play_url_parity_test.dart`。
 
+### 账号管理与登录设备入口合流（#409，2026-12-01）
+
+Flutter 的 `lib/pages/login/controller.dart` 将 Cookie 切分交给 Rust
+`cookie_login_pairs`，保留值中的等号并跳过无效片段；同步上游时保留这条委托。
+Slint 从「我的」页进入账号管理；顶栏右键保留登录设备与三种日志入口，避免
+#409、#412 与 #421 互相覆盖。切换和删除账号同步刷新「我的」页，FRB 绑定按
+合并后的导出面重新生成。
 ### 「我的」剩余判定下沉 Rust（#420，2026-12-01）
 
 规则都在新的 `bili_domain::mine`（带单测），Flutter 改接、删掉 Dart 原判定：

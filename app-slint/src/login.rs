@@ -18,7 +18,12 @@
 //! - **未登录 / 登录失效的统一提示**：任何请求回来 `-101` 都经
 //!   [`note_error_code`] 弹一条轻提示（十秒内只弹一次）。
 //!
-//! 调试：`KK_NAV=…:login` 打开登录页；`KK_CREDENTIALS` 指向临时文件可以不碰
+//! - **Cookie 登录**（#409，登录页第二个标签）：粘贴的 cookie 由 Rust
+//!   （`bili_domain::account::cookie_login_pairs`）切开，先取用户信息确认
+//!   有效（`isLogin`）再存，无效时提示、不落盘。切到这个标签时停止扫码轮询
+//!   （基线停在别的标签上不轮询）。
+//!
+//! 调试：`KK_NAV=…:login` 打开登录页，`login-cookie` 切到 Cookie 标签；`KK_CREDENTIALS` 指向临时文件可以不碰
 //! 真实凭据。
 
 use std::cell::RefCell;
@@ -75,6 +80,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let ui = app.global::<Login>();
     ui.on_open(open);
     ui.on_refresh(refresh);
+    ui.on_select_tab(select_tab);
+    ui.on_cookie_login(|text| cookie_login(text.as_str()));
     ui.on_copy_url(|| {
         let url = with_state(|s| s.url.clone()).unwrap_or_default();
         if let (false, Some(app)) = (url.is_empty(), window()) {
@@ -106,10 +113,80 @@ fn window() -> Option<AppWindow> {
 
 /// 登录页露面（`app.slint` 的 `open-page(6)`）。
 fn open() {
+    // 停在 Cookie 标签上不轮询。
+    if window().is_some_and(|app| app.global::<Login>().get_tab() != 0) {
+        return;
+    }
     // 基线：计时器没在走才申请新的。离开页面会停表，所以每次进来都是新码。
     if with_state(|s| s.timer.running()) != Some(true) {
         refresh();
     }
+}
+
+/// 切换登录方式标签：0 扫码、1 Cookie。离开扫码标签就停止轮询。
+fn select_tab(tab: i32) {
+    if let Some(app) = window() {
+        app.global::<Login>().set_tab(tab);
+    }
+    if tab == 0 {
+        open();
+    } else {
+        leave();
+    }
+}
+
+/// Cookie 登录（基线 `LoginPageController.loginByCookie`）：切开 → 取用户
+/// 信息确认登录有效 → 存账号。无效或请求失败时只提示，不落盘。
+fn cookie_login(text: &str) {
+    let Some(app) = window() else { return };
+    let ui = app.global::<Login>();
+    if ui.get_cookie_busy() {
+        return;
+    }
+    if text.is_empty() {
+        crate::toast::show(&app, "cookie不能为空", false);
+        return;
+    }
+    // Flutter 的输入框不许输入空白（`FilteringTextInputFormatter.deny(\s)`），
+    // Slint 的输入框没有这一层，在这里去掉，结果与之相同。
+    let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let account = Account::new(
+        bili_domain::account::cookie_login_pairs(&text),
+        None,
+        None,
+        std::collections::BTreeSet::new(),
+        None,
+    );
+    let Some(ctx) = bili_api::account_request::web_context(&account) else {
+        // 基线在这里取 mid 会抛，提示「登录失败」。
+        crate::toast::show(&app, "登录失败: Cookie 里没有有效的 DedeUserID", false);
+        return;
+    };
+    let Some(rt) = with_state(|s| s.rt.clone()) else {
+        return;
+    };
+    ui.set_cookie_busy(true);
+    rt.spawn(async move {
+        let transport = ReqwestTransport::new(TransportConfig::default());
+        let result = bili_api::user::fetch_user_info(&transport, &ctx).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = window() else { return };
+            app.global::<Login>().set_cookie_busy(false);
+            match result {
+                Ok(info) if info.is_login == Some(true) => {
+                    finish_account(account);
+                }
+                Ok(_) => crate::toast::show(&app, "哔哩哔哩登录已失效，请重新登录", false),
+                Err(e) if e.code() == Some(NOT_LOGGED_IN) => {
+                    crate::toast::show(&app, "哔哩哔哩登录已失效，请重新登录", false);
+                }
+                Err(e) => {
+                    eprintln!("[login] Cookie 登录取用户信息失败：{e}");
+                    crate::toast::show(&app, "获取哔哩哔哩用户信息失败，请稍后重试", false);
+                }
+            }
+        });
+    });
 }
 
 /// 离开登录页：停表、丢掉在飞的结果，不再轮询。返回栈换页时调。
@@ -287,12 +364,16 @@ fn polled(generation: u64, result: Result<QrPoll, bili_domain::error::DomainErro
     }
 }
 
-/// 登录成功：存账号、回到上一页、激活 buvid、取用户信息。
+/// 扫码登录成功。
 fn finish_login(tokens: LoginTokens) {
+    finish_account(Account::from_login_tokens(tokens));
+}
+
+/// 登录成功（扫码或 Cookie）：存账号、回到上一页、激活 buvid、取用户信息。
+fn finish_account(account: Account) {
     let Some(session) = with_state(|s| s.session.clone()) else {
         return;
     };
-    let account = Account::from_login_tokens(tokens);
     let Some((mid, change)) = session.credentials().login(account) else {
         eprintln!("[login] 登录返回的 cookie 不完整，未保存");
         if let Some(app) = window() {
@@ -313,7 +394,9 @@ fn finish_login(tokens: LoginTokens) {
     if let Some(app) = window() {
         crate::toast::show(&app, "登录成功", false);
     }
-    // 基线 `Get.back()`：回到打开登录页之前的那一页。
+    // 基线 `Get.back()`：回到打开登录页之前的那一页（从账号管理进来的就回到
+    // 那里，先把新账号摆上去）。
+    crate::accounts::reload();
     crate::nav::back();
     activate_buvid(&session, mid);
     refresh_user(true);
@@ -347,7 +430,7 @@ fn activate_buvid(session: &Arc<Session>, mid: i64) {
 ///
 /// 用户信息明确说未登录时删掉这个账号（基线 `onLoginMain`）；`after_login`
 /// 只决定提示的说法。网络之类的失败不动账号，头像先空着。
-fn refresh_user(after_login: bool) {
+pub fn refresh_user(after_login: bool) {
     let Some((rt, session, covers)) =
         with_state(|s| (s.rt.clone(), s.session.clone(), s.covers.clone()))
     else {
@@ -357,6 +440,7 @@ fn refresh_user(after_login: bool) {
     if let Some(app) = window() {
         let ui = app.global::<Login>();
         ui.set_logged_in(main.is_some());
+        ui.set_has_accounts(!session.credentials().mids().is_empty());
         ui.set_has_face(false);
     }
     let Some(main) = main else {
@@ -414,6 +498,8 @@ pub fn main_invalid(mid: i64, after_login: bool) {
     if let Some(app) = window() {
         let ui = app.global::<Login>();
         ui.set_logged_in(!change.main_logged_out && session.main_account().is_some());
+        ui.set_has_accounts(!session.credentials().mids().is_empty());
+        crate::accounts::reload();
         ui.set_has_face(false);
         crate::toast::show(
             &app,

@@ -1,7 +1,8 @@
 // 扫码登录页（#408）。照 Flutter `LoginPage` 的扫码标签：说明、剩余有效时间、
 // 刷新按钮、二维码、状态文案、可复制的链接。计时、轮询、存账号全在 Rust
 // （src/login.rs），这里只显示。密码 / 短信登录随 #410。
-import { Spinner } from "std-widgets.slint";
+// 第二个标签是 Cookie 登录（#409，Flutter 登录页的 Cookie 标签）。
+import { Spinner, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { SubPageBar } from "popular_page.slint";
 
@@ -20,6 +21,14 @@ export global Login {
     in property <bool> logged-in;
     in property <image> face;
     in property <bool> has-face;
+    // 存着账号（顶栏点头像 / 「登录」去账号管理还是登录页，#409）。
+    in property <bool> has-accounts;
+    // 当前标签：0 扫码、1 Cookie（Rust 写，切换经 select-tab）。
+    in property <int> tab;
+    // Cookie 登录正在确认（取用户信息）。
+    in property <bool> cookie-busy;
+    callback select-tab(int);
+    callback cookie-login(string);
     // 登录页露面（申请二维码）。
     callback open();
     callback refresh();
@@ -62,6 +71,79 @@ component PillButton inherits Rectangle {
     }
 }
 
+component TabChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    height: 36px;
+    width: t.preferred-width + 32px;
+    border-radius: 18px;
+    background: selected ? Theme.secondary-container
+        : touch.has-hover ? Theme.on-surface.with-alpha(0.08) : transparent;
+    t := Text {
+        text: label;
+        color: selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+        font-size: 14px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Cookie 登录（Flutter `loginByCookie`）：说明、输入框（不许输入空白）、登录按钮。
+component CookieTab inherits Rectangle {
+    VerticalLayout {
+        alignment: start;
+        padding-top: 20px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 10px;
+        Text {
+            text: "使用Cookie登录";
+            color: Theme.on-surface;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: "使用App端Api实现的功能将不可用";
+            font-size: 12px;
+            color: Theme.primary;
+            horizontal-alignment: center;
+        }
+
+        input := TextEdit {
+            height: 140px;
+            wrap: char-wrap;
+            placeholder-text: "Cookie";
+            enabled: !Login.cookie-busy;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            PillButton {
+                label: Login.cookie-busy ? "正在验证…" : "登录";
+                icon: @image-url("icons/person.svg");
+                clicked => {
+                    Login.cookie-login(input.text);
+                }
+            }
+
+            PillButton {
+                label: "清空";
+                icon: @image-url("icons/close.svg");
+                clicked => {
+                    input.text = "";
+                }
+            }
+        }
+    }
+}
+
 export component LoginPage inherits Rectangle {
     callback back();
     background: Theme.surface;
@@ -77,7 +159,30 @@ export component LoginPage inherits Rectangle {
             }
         }
 
-        Rectangle {
+        // 登录方式（Flutter 是分段控件；密码 / 短信随 #410 加进来）。
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 4px;
+            spacing: 8px;
+            TabChip {
+                label: "扫码登录";
+                selected: Login.tab == 0;
+                clicked => {
+                    Login.select-tab(0);
+                }
+            }
+
+            TabChip {
+                label: "Cookie 登录";
+                selected: Login.tab == 1;
+                clicked => {
+                    Login.select-tab(1);
+                }
+            }
+        }
+
+        if Login.tab == 1: CookieTab { }
+        if Login.tab == 0: Rectangle {
             VerticalLayout {
                 alignment: start;
                 spacing: 0px;

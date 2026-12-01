@@ -10,8 +10,8 @@
 //!
 //! 从 Flutter 导入：启动时设 `KK_IMPORT_ACCOUNTS=<account.json>`（Flutter
 //! 「导出数据」zip 里的那一份），可再加 `KK_IMPORT_SETTINGS=<setting.json>`
-//! 一并带上设备 buvid。导入前自动备份，失败不改动任何东西。界面入口随账号
-//! 管理页（#409）。
+//! 一并带上设备 buvid。导入前自动备份，失败不改动任何东西。界面入口随设置
+//! 页的导入 / 导出（模块 5），#409 的账号管理页没有做。
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -172,9 +172,9 @@ impl CredentialStore {
     ///
     /// 槽位：同 mid 的旧账号原本占的槽位照旧（`AccountSlots::upsert_login`）。
     /// 新账号怎么分配，基线是弹「账号模式」对话框让用户选；Slint 的账号管理
-    /// 随 #409，在那之前**四个槽位都还是未登录时整组指向新账号**（等于对话框
-    /// 「快速」模式里选它），已经分配过的不动，只在主账号未登录时补上主账号。
-    /// #409 做了对话框后这里改成跟基线一样交给用户。
+    /// 页（#409）做了之后仍保留 #408 的做法（待所有者确认）：**四个槽位都还是
+    /// 未登录时整组指向新账号**（等于对话框「快速」模式里选它），已经分配过的
+    /// 不动，只在主账号未登录时补上主账号；之后可在账号管理页改。
     pub fn login(&self, mut account: Account) -> Option<(i64, SlotChange)> {
         let mid = account.mid()?;
         let mut result = None;
@@ -209,10 +209,43 @@ impl CredentialStore {
     /// 删掉账号（主账号登录失效时，基线 `LoginUtils.onLoginMain` 的
     /// `Accounts.deleteAll`）。
     pub fn remove(&self, mid: i64) -> SlotChange {
+        self.remove_all(&[mid])
+    }
+
+    /// 删掉若干账号并落盘：指向它们的槽位回到未登录（基线 `Accounts.deleteAll`，
+    /// 账号管理的登出，#409）。
+    pub fn remove_all(&self, mids: &[i64]) -> SlotChange {
         let mut change = SlotChange::default();
         self.update_if(|c| {
             let mut slots = c.slots();
-            change = slots.remove(&mut c.accounts, &[mid]);
+            change = slots.remove(&mut c.accounts, mids);
+            Some(())
+        });
+        change
+    }
+
+    /// 已存的账号（mid），按存储里的顺序；cookie 不完整的跳过。
+    pub fn mids(&self) -> Vec<i64> {
+        self.lock()
+            .accounts
+            .iter()
+            .filter_map(Account::mid)
+            .collect()
+    }
+
+    /// 把槽位 `t` 指向 `mid`（`None` = 未登录）并落盘（基线 `Accounts.set`，
+    /// #409）。`mid` 不是已存账号时什么也不做。已经指向它时也不落盘。
+    pub fn assign(&self, t: AccountType, mid: Option<i64>) -> SlotChange {
+        let mut change = SlotChange::default();
+        self.update_if(|c| {
+            let mut slots = c.slots();
+            if slots.get(t) == mid {
+                return None;
+            }
+            if mid.is_some() && !c.accounts.iter().any(|a| a.mid() == mid) {
+                return None;
+            }
+            change = slots.set(&mut c.accounts, t, mid);
             Some(())
         });
         change
@@ -410,5 +443,32 @@ mod tests {
         );
         assert!(store.login(a).is_none());
         assert!(store.main_account().is_none());
+    }
+
+    #[test]
+    fn assign_moves_one_slot_and_persists_through_the_accounts() {
+        let store = CredentialStore::in_memory();
+        store.login(account("1")).unwrap();
+        store.login(account("2")).unwrap();
+        assert_eq!(store.mids(), [1, 2]);
+        let change = store.assign(AccountType::Heartbeat, Some(2));
+        assert!(!change.main_logged_in && !change.main_logged_out);
+        // 槽位记在账号身上：从账号重建出来的槽位表一致（重启后不变）。
+        let rebuilt = bili_domain::account::AccountSlots::from_accounts(&store.lock().accounts);
+        assert_eq!(rebuilt, store.slots());
+        assert_eq!(rebuilt.get(AccountType::Heartbeat), Some(2));
+        assert_eq!(rebuilt.get(AccountType::Main), Some(1));
+        // 不存在的账号不接。
+        store.assign(AccountType::Video, Some(9));
+        assert_eq!(store.slots().get(AccountType::Video), Some(1));
+        // 主账号设为未登录。
+        assert!(store.assign(AccountType::Main, None).main_logged_out);
+        assert!(store.main_account().is_none());
+        // 多个一起删：指向它们的槽位都回到未登录。
+        store.remove_all(&[1, 2]);
+        assert!(store.mids().is_empty());
+        for t in AccountType::ALL {
+            assert_eq!(store.slots().get(t), None, "{t:?}");
+        }
     }
 }

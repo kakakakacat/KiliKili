@@ -165,10 +165,11 @@ fn open() {
             .as_ref()
             .and_then(bili_api::account_request::web_context)
             .unwrap_or_else(|| Session::anonymous_context(&anon));
+        let access_key = bili_api::account_request::access_key(account.as_ref());
         let signing = TvSigning {
             appkey: bili_api::defaults::APP_KEY,
             appsec: bili_api::defaults::APP_SEC,
-            access_key: bili_api::account_request::access_key(account.as_ref()),
+            access_key: access_key.as_deref(),
             ts: chrono::Local::now().timestamp(),
         };
         let result = bili_api::tv_play_url::fetch(&transport, &ctx, &request, &signing)

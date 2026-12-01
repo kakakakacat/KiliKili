@@ -9,8 +9,9 @@
 //
 // 其余卡片类型、附加卡、投票面板与折叠（#491）的组件在 dyn_cards.slint。
 //
-// 还没做的（各自的子任务）：UP 主横条与 UP 标签（#492）、点赞与右上角菜单
-// （#493）、动态详情 / 评论（#494）。
+// UP 主横条（#492）在 dyn_up.slint，摆在列表左侧（基线默认「左侧常驻」）。
+//
+// 还没做的（各自的子任务）：点赞与右上角菜单（#493）、动态详情 / 评论（#494）。
 import { Theme } from "theme.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ReplyPicture, PictureGrid } from "reply_list.slint";
@@ -18,6 +19,8 @@ import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ScrollView, Button } from "std-widgets.slint";
+import { DynUpPanel, DynUp } from "dyn_up.slint";
+export { DynUp, DynUpItem } from "dyn_up.slint";
 import { DynAdd, DynGoods, LiveBlock, RowBlock, MiniBlock, BlockedBlock, AddBlock, VoteOverlay, DynVote } from "dyn_cards.slint";
 export { DynAdd, DynGoods, DynVote, DynVoteOption } from "dyn_cards.slint";
 
@@ -877,8 +880,10 @@ export component DynPage inherits Rectangle {
             l1.scroll-pages(n);
         } else if DynFeed.current == 2 {
             l2.scroll-pages(n);
-        } else {
+        } else if DynFeed.current == 3 {
             l3.scroll-pages(n);
+        } else {
+            l4.scroll-pages(n);
         }
     }
 
@@ -908,31 +913,42 @@ export component DynPage inherits Rectangle {
             background: Theme.surface-container-highest;
         }
 
-        // 四个标签都常驻（visible 切换）：切回来时列表与滚动位置还在
-        // （基线 keepAlive）。
-        body := Rectangle {
-            l0 := DynList {
-                visible: DynFeed.current == 0;
-                view: DynFeed.tabs[0];
-                tab: 0;
-            }
+        HorizontalLayout {
+            // UP 主横条（基线 `upPanelPart`：没登录、首屏没取到、失败都不摆）。
+            if DynFeed.logged-in && DynUp.shown: DynUpPanel { }
+            // 五个标签都常驻（visible 切换）：切回来时列表与滚动位置还在
+            // （基线 keepAlive）。
+            body := Rectangle {
+                horizontal-stretch: 1;
+                l0 := DynList {
+                    visible: DynFeed.current == 0;
+                    view: DynFeed.tabs[0];
+                    tab: 0;
+                }
 
-            l1 := DynList {
-                visible: DynFeed.current == 1;
-                view: DynFeed.tabs[1];
-                tab: 1;
-            }
+                l1 := DynList {
+                    visible: DynFeed.current == 1;
+                    view: DynFeed.tabs[1];
+                    tab: 1;
+                }
 
-            l2 := DynList {
-                visible: DynFeed.current == 2;
-                view: DynFeed.tabs[2];
-                tab: 2;
-            }
+                l2 := DynList {
+                    visible: DynFeed.current == 2;
+                    view: DynFeed.tabs[2];
+                    tab: 2;
+                }
 
-            l3 := DynList {
-                visible: DynFeed.current == 3;
-                view: DynFeed.tabs[3];
-                tab: 3;
+                l3 := DynList {
+                    visible: DynFeed.current == 3;
+                    view: DynFeed.tabs[3];
+                    tab: 3;
+                }
+
+                l4 := DynList {
+                    visible: DynFeed.current == 4;
+                    view: DynFeed.tabs[4];
+                    tab: 4;
+                }
             }
         }
     }

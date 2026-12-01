@@ -10,11 +10,33 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
 // These functions are ignored because they are not marked as `pub`: `error`, `feed_result`, `flatten`, `space_filter`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// 刷新后的初始游标。`show_all` 对应设置项「显示全部关注的 UP」。
 DynUpCursor dynUpCursorNew({required bool showAll}) =>
     RustLib.instance.api.crateApiDynReadDynUpCursorNew(showAll: showAll);
+
+/// 点横条里的一项（直播中的 UP 除外）。`mid` 为 -1 是「全部动态」。
+DynUpSelect dynUpSelect({
+  required PlatformInt64 currentMid,
+  required PlatformInt64 hostMid,
+  required PlatformInt64 mid,
+}) => RustLib.instance.api.crateApiDynReadDynUpSelect(
+  currentMid: currentMid,
+  hostMid: hostMid,
+  mid: mid,
+);
+
+/// 横条里这一项要不要画成半透明（`bili_domain::dyn_up::up_item_dimmed`）。
+bool dynUpItemDimmed({
+  required PlatformInt64 currentMid,
+  required PlatformInt64 mid,
+  required bool isLive,
+}) => RustLib.instance.api.crateApiDynReadDynUpItemDimmed(
+  currentMid: currentMid,
+  mid: mid,
+  isLive: isLive,
+);
 
 /// 按游标取横条的下一页。`vmid` 是当前登录账号的 mid（只有「显示全部
 /// 关注的 UP」模式翻页时用）。失败时游标不变，宿主保留旧游标即可。
@@ -274,6 +296,53 @@ class DynUpPanelResult {
           errorKind == other.errorKind &&
           errorDetail == other.errorDetail &&
           errorCode == other.errorCode;
+}
+
+/// 点横条里一项之后该做的事（`bili_domain::dyn_up::DynUpSelect`）。
+class DynUpSelect {
+  /// 切到哪个标签：`DynamicsTabType` 的下标（0 全部、4 UP）。
+  final int tabIndex;
+  final PlatformInt64 currentMid;
+  final PlatformInt64 hostMid;
+
+  /// UP 标签换了人：回顶并重取。
+  final bool reloadUp;
+
+  /// 再点当前项：切过去的那个标签回顶并重取。
+  final bool reloadTab;
+
+  /// 再点「全部动态」：横条也从首屏重取。
+  final bool refreshPanel;
+
+  const DynUpSelect({
+    required this.tabIndex,
+    required this.currentMid,
+    required this.hostMid,
+    required this.reloadUp,
+    required this.reloadTab,
+    required this.refreshPanel,
+  });
+
+  @override
+  int get hashCode =>
+      tabIndex.hashCode ^
+      currentMid.hashCode ^
+      hostMid.hashCode ^
+      reloadUp.hashCode ^
+      reloadTab.hashCode ^
+      refreshPanel.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DynUpSelect &&
+          runtimeType == other.runtimeType &&
+          tabIndex == other.tabIndex &&
+          currentMid == other.currentMid &&
+          hostMid == other.hostMid &&
+          reloadUp == other.reloadUp &&
+          reloadTab == other.reloadTab &&
+          refreshPanel == other.refreshPanel;
 }
 
 /// 横条里的一个人。`is_live` 时 `room_id` 等几项才有值。

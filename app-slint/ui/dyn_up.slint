@@ -1,0 +1,280 @@
+// 动态页③（#492，EPIC #353 模块 7）：UP 主横条。
+// 对照 Flutter `lib/pages/dynamics/widgets/up_panel.dart` 与 `view.dart` 的
+// `upPanelPart`。位置按基线默认「左侧常驻」（宽 64 的竖条；设置随模块 10）。
+//
+// 翻页 / 到底 / 去重、点了切哪个标签、哪几项半透明都在 Rust
+// （src/dyn_up.rs → bili_domain::dyn_up），这里只摆。
+import { Theme } from "theme.slint";
+import { Login } from "login_page.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct DynUpItem {
+    name: string,
+    face: image,
+    face-url: string,
+    // 有新动态（小红点，点过即消）。
+    dot: bool,
+    // 直播中（右上角「Live」角标）。
+    live: bool,
+    // 基线 `Opacity(isCurrent ? 1 : 0.6)`。
+    dimmed: bool,
+    // 当前项：昵称用主题色。
+    selected: bool,
+}
+
+export global DynUp {
+    // ---- Rust 写入 ----
+    // 首屏取到之后才摆（取的中途、失败、没登录都不摆，基线 `SizedBox.shrink`）。
+    in property <bool> shown;
+    in property <int> live-count;
+    in property <[DynUpItem]> live;
+    in property <[DynUpItem]> ups;
+    // 直播中的 UP 展开（基线 `expandDynLivePanel`，默认收起）。
+    in property <bool> show-live;
+    // 「全部动态」「我」两项。
+    in property <DynUpItem> all;
+    in property <DynUpItem> me;
+
+    // ---- 意图 ----
+    callback toggle-live();
+    // 长按 / 右键「Live(N)」：直播关注页（模块 9）。
+    callback live-follow();
+    // (组, 下标)：0 直播中、1 UP 列表、2 全部动态、3 我。
+    callback pick(int, int);
+    // 长按 / 右键：进空间（「全部动态」除外）。
+    callback space(int, int);
+    callback load-more();
+}
+
+// 点 / 长按 / 右键（基线 `InkWell` 的 onTap / onLongPress / onSecondaryTap）。
+component Press inherits TouchArea {
+    callback tapped();
+    callback held();
+    property <bool> armed;
+    property <bool> swallow;
+    mouse-cursor: pointer;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            self.armed = true;
+        } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+            self.held();
+        } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+            self.armed = false;
+        }
+    }
+    clicked => {
+        if self.swallow {
+            self.swallow = false;
+        } else {
+            self.tapped();
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow = true;
+            root.held();
+        }
+    }
+}
+
+// 一项（基线 `upItemBuild`，竖条：高 76，头像 38 + 两行内的昵称）。
+component UpCell inherits Rectangle {
+    in property <DynUpItem> item;
+    // 「全部动态」：绿底圆里画白色标志。
+    in property <bool> is-all;
+    callback tapped();
+    callback held();
+    height: 76px;
+    background: press.has-hover ? Theme.hover-fill : transparent;
+    press := Press {
+        tapped => {
+            root.tapped();
+        }
+        held => {
+            root.held();
+        }
+    }
+
+    VerticalLayout {
+        opacity: item.dimmed ? 0.6 : 1;
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 46px;
+                height: 38px;
+                Rectangle {
+                    x: 4px;
+                    width: 38px;
+                    height: 38px;
+                    border-radius: 19px;
+                    clip: true;
+                    background: root.is-all ? #5CB67B : Theme.secondary-container;
+                    if root.is-all: Image {
+                        source: @image-url("icons/logo_2.png");
+                        colorize: white;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                    if !root.is-all: Image {
+                        source: item.face;
+                        width: parent.width;
+                        height: parent.height;
+                        image-fit: ImageFit.cover;
+                    }
+                }
+
+                // 直播中：「 Live 」角标（基线 `Badge`，top -5 right -6）。
+                if item.live: Rectangle {
+                    x: parent.width - self.width + 6px;
+                    y: -5px;
+                    width: live-text.preferred-width + 8px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: Theme.secondary-container.with-alpha(0.75);
+                    live-text := Text {
+                        text: " Live ";
+                        font-size: 11px;
+                        color: Theme.on-secondary-container;
+                    }
+                }
+                // 有新动态：8px 主题色小点（top 0 right 4）。
+                if !item.live && item.dot: Rectangle {
+                    x: parent.width - self.width - 4px;
+                    y: 0;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.primary;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            Text {
+                text: item.name;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 2 * 14px;
+                font-size: 12.5px;
+                color: item.selected ? Theme.primary : Theme.outline;
+            }
+        }
+    }
+}
+
+// 竖条（基线 `UpPanel`，左侧常驻宽 64）。到底前 300px 取下一页。
+export component DynUpPanel inherits Rectangle {
+    width: 64px;
+    function maybe-load-more() {
+        if -list.content-y + list.visible-height >= list.content-height - 300px {
+            DynUp.load-more();
+        }
+    }
+
+    list := ScrollView {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: self.preferred-height;
+            // 「Live(N)」+ 展开 / 收起（基线竖条时高 60，两行）。
+            Rectangle {
+                height: 60px;
+                background: live-press.has-hover ? Theme.hover-fill : transparent;
+                live-press := Press {
+                    tapped => {
+                        DynUp.toggle-live();
+                    }
+                    held => {
+                        DynUp.live-follow();
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        horizontal-alignment: center;
+                        text: "Live(" + DynUp.live-count + ")";
+                        font-size: 13px;
+                        color: Theme.primary;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Image {
+                            source: DynUp.show-live ? @image-url("icons/arrow_up.svg") : @image-url("icons/arrow_down.svg");
+                            colorize: Theme.primary;
+                            width: 12px;
+                            height: 12px;
+                        }
+                    }
+                }
+            }
+
+            if DynUp.show-live: VerticalLayout {
+                for u[i] in DynUp.live: UpCell {
+                    item: u;
+                    tapped => {
+                        DynUp.pick(0, i);
+                    }
+                    held => {
+                        DynUp.space(0, i);
+                    }
+                }
+            }
+            UpCell {
+                item: DynUp.all;
+                is-all: true;
+                tapped => {
+                    DynUp.pick(2, 0);
+                }
+            }
+
+            UpCell {
+                item: {
+                    name: DynUp.me.name,
+                    face: Login.face,
+                    dimmed: DynUp.me.dimmed,
+                    selected: DynUp.me.selected,
+                };
+                tapped => {
+                    DynUp.pick(3, 0);
+                }
+                held => {
+                    DynUp.space(3, 0);
+                }
+            }
+
+            for u[i] in DynUp.ups: UpCell {
+                item: u;
+                tapped => {
+                    DynUp.pick(1, i);
+                }
+                held => {
+                    DynUp.space(1, i);
+                }
+            }
+            Rectangle {
+                height: 200px;
+            }
+        }
+
+        // 只在滚动时判（基线 `ScrollEndNotification`），不因列表变长自己续取。
+        changed content-y => {
+            maybe-load-more();
+        }
+    }
+}

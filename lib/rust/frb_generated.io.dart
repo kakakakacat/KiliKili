@@ -1378,6 +1378,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynUpPanelResult dco_decode_dyn_up_panel_result(dynamic raw);
 
   @protected
+  DynUpSelect dco_decode_dyn_up_select(dynamic raw);
+
+  @protected
   DynUpUser dco_decode_dyn_up_user(dynamic raw);
 
   @protected
@@ -6711,6 +6714,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynUpPanelResult sse_decode_dyn_up_panel_result(SseDeserializer deserializer);
+
+  @protected
+  DynUpSelect sse_decode_dyn_up_select(SseDeserializer deserializer);
 
   @protected
   DynUpUser sse_decode_dyn_up_user(SseDeserializer deserializer);
@@ -13657,6 +13663,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     DynUpPanelResult self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_dyn_up_select(DynUpSelect self, SseSerializer serializer);
 
   @protected
   void sse_encode_dyn_up_user(DynUpUser self, SseSerializer serializer);

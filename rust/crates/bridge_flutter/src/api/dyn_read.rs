@@ -70,6 +70,49 @@ pub fn dyn_up_cursor_new(show_all: bool) -> DynUpCursor {
     domain::DynUpCursor::new(show_all).into()
 }
 
+/// 点横条里一项之后该做的事（`bili_domain::dyn_up::DynUpSelect`）。
+#[derive(Debug, Clone)]
+pub struct DynUpSelect {
+    /// 切到哪个标签：`DynamicsTabType` 的下标（0 全部、4 UP）。
+    pub tab_index: i32,
+    pub current_mid: i64,
+    pub host_mid: i64,
+    /// UP 标签换了人：回顶并重取。
+    pub reload_up: bool,
+    /// 再点当前项：切过去的那个标签回顶并重取。
+    pub reload_tab: bool,
+    /// 再点「全部动态」：横条也从首屏重取。
+    pub refresh_panel: bool,
+}
+
+/// 点横条里的一项（直播中的 UP 除外）。`mid` 为 -1 是「全部动态」。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_up_select(current_mid: i64, host_mid: i64, mid: i64) -> DynUpSelect {
+    let s = domain::select_up(current_mid, host_mid, mid);
+    DynUpSelect {
+        tab_index: match s.tab {
+            DynTab::All => 0,
+            DynTab::Video => 1,
+            DynTab::Pgc => 2,
+            DynTab::Article => 3,
+            DynTab::Up => 4,
+        },
+        current_mid: s.current_mid,
+        host_mid: s.host_mid,
+        reload_up: s.reload_up,
+        reload_tab: s.reload_tab,
+        refresh_panel: s.refresh_panel,
+    }
+}
+
+/// 横条里这一项要不要画成半透明（`bili_domain::dyn_up::up_item_dimmed`）。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_up_item_dimmed(current_mid: i64, mid: i64, is_live: bool) -> bool {
+    domain::up_item_dimmed(current_mid, mid, is_live)
+}
+
 /// 横条里的一个人。`is_live` 时 `room_id` 等几项才有值。
 #[derive(Debug, Clone)]
 pub struct DynUpUser {

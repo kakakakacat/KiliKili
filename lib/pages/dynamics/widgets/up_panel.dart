@@ -3,7 +3,8 @@ import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/models/common/dynamic/up_panel_position.dart';
 import 'package:kilikili/pages/dynamics/controller.dart';
 import 'package:kilikili/pages/live_follow/view.dart';
-import 'package:kilikili/rust/api/dyn_read.dart' show DynUpUser;
+import 'package:kilikili/rust/api/dyn_read.dart'
+    show DynUpUser, dynUpItemDimmed;
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/extension/num_ext.dart';
 import 'package:kilikili/utils/feed_back.dart';
@@ -152,7 +153,11 @@ class _UpPanelState extends State<UpPanel> {
     bool hasUpdate = false,
   }) {
     final currentMid = controller.currentMid;
-    final isCurrent = isLive || currentMid == mid || currentMid == -1;
+    final dimmed = dynUpItemDimmed(
+      currentMid: currentMid,
+      mid: mid,
+      isLive: isLive,
+    );
 
     final isAll = mid == -1;
     void toMemberPage() => Get.toNamed('/member?mid=$mid');
@@ -233,7 +238,7 @@ class _UpPanelState extends State<UpPanel> {
         onLongPress: !isAll ? toMemberPage : null,
         onSecondaryTap: !isAll && !PlatformUtils.isMobile ? toMemberPage : null,
         child: Opacity(
-          opacity: isCurrent ? 1 : 0.6,
+          opacity: dimmed ? 0.6 : 1,
           child: Column(
             spacing: 4,
             mainAxisSize: .min,

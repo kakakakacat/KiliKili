@@ -3,15 +3,9 @@ import 'package:kilikili/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/common/widgets/image_grid/image_grid_view.dart';
 import 'package:kilikili/common/widgets/pendant_avatar.dart';
-import 'package:kilikili/grpc/bilibili/app/dynamic/v2.pb.dart'
-    show
-        DynamicItem,
-        ModuleAuthor,
-        ModuleDesc,
-        Description,
-        ModuleOpusSummary,
-        TextNode;
 import 'package:kilikili/pages/dynamics/widgets/vote.dart';
+import 'package:kilikili/rust/api/dyn_list.dart'
+    show RepostItem, RepostNode, RepostNodeKind, RepostLinkIcon;
 import 'package:kilikili/utils/app_scheme.dart';
 import 'package:kilikili/utils/bili_utils.dart';
 import 'package:kilikili/utils/extension/theme_ext.dart';
@@ -26,48 +20,24 @@ class DynRepostItem extends StatelessWidget {
     required this.item,
   });
 
-  final DynamicItem item;
+  final RepostItem item;
 
   @override
   Widget build(BuildContext context) {
-    ModuleAuthor? moduleAuthor;
-    ModuleOpusSummary? moduleOpusSummary = item.extend.hasOpusSummary()
-        ? item.extend.opusSummary
-        : null;
-    ModuleDesc? moduleDesc;
-
-    for (final module in item.modules) {
-      switch (module.moduleType) {
-        case .module_author:
-          moduleAuthor = module.moduleAuthor;
-        case .module_opus_summary:
-          moduleOpusSummary ??= module.moduleOpusSummary;
-        case .module_desc:
-          moduleDesc = module.moduleDesc;
-        default:
-      }
-    }
-
-    if (moduleAuthor == null) {
+    // 挑模块（摘要优先、否则描述）与正文分类都在 Rust（`bili_api::dyn_list`）。
+    final author = item.author;
+    if (author == null) {
       return const SizedBox.shrink();
     }
 
     final colorScheme = ColorScheme.of(context);
-
-    final author = moduleAuthor.author;
-
-    // print(moduleOpusSummary.runtimeType);
 
     void pushMember() => Get.toNamed('/member?mid=${author.mid}');
 
     return Material(
       type: .transparency,
       child: InkWell(
-        onTap: () {
-          // Utils.copyJson(item.toProto3Json());
-          // return;
-          PageUtils.pushDynFromId(id: item.extend.dynIdStr);
-        },
+        onTap: () => PageUtils.pushDynFromId(id: item.dynIdStr),
         child: Column(
           crossAxisAlignment: .start,
           children: [
@@ -81,13 +51,9 @@ class DynRepostItem extends StatelessWidget {
                     author.face,
                     size: 34,
                     badgeSize: 14,
-                    pendantImage: author.hasPendant()
-                        ? author.pendant.image
-                        : null,
-                    vipStatus: author.hasVip() ? author.vip.status : null,
-                    officialType: author.hasOfficial()
-                        ? author.official.type
-                        : null,
+                    pendantImage: author.pendantImage,
+                    vipStatus: author.vipStatus,
+                    officialType: author.officialType,
                     onTap: pushMember,
                   ),
                   Expanded(
@@ -108,8 +74,8 @@ class DynRepostItem extends StatelessWidget {
                                   overflow: .ellipsis,
                                   style: TextStyle(
                                     color:
-                                        (author.vip.status > 0 &&
-                                            author.vip.type == 2)
+                                        ((author.vipStatus ?? 0) > 0 &&
+                                            author.vipType == 2)
                                         ? colorScheme.vipColor
                                         : colorScheme.outline,
                                     fontSize: 13,
@@ -117,40 +83,29 @@ class DynRepostItem extends StatelessWidget {
                                 ),
                               ),
                               BiliUtils.levelPicture(
-                                author.level.toInt(),
-                                isSeniorMember: author.isSeniorMember == 1,
+                                author.level,
+                                isSeniorMember: author.isSeniorMember,
                                 height: 11,
                               ),
                             ],
                           ),
                         ),
                         Text(
-                          moduleAuthor.ptimeLabelText,
+                          item.ptimeLabelText,
                           style: TextStyle(
                             fontSize: 11,
                             color: colorScheme.outline,
                           ),
                         ),
-                        if (moduleOpusSummary != null) ...[
+                        if (item.nodes.isNotEmpty) ...[
                           const SizedBox(height: 6),
                           Text.rich(
                             style: const TextStyle(height: 1.75),
                             TextSpan(
-                              children: _parseSummary(
+                              children: _buildNodes(
                                 context,
                                 colorScheme,
-                                moduleOpusSummary.summary.text.nodes,
-                              ),
-                            ),
-                          ),
-                        ] else if (moduleDesc != null) ...[
-                          const SizedBox(height: 6),
-                          Text.rich(
-                            style: const TextStyle(height: 1.75),
-                            TextSpan(
-                              children: _parseDesc(
-                                colorScheme,
-                                moduleDesc.desc,
+                                item.nodes,
                               ),
                             ),
                           ),
@@ -174,144 +129,25 @@ class DynRepostItem extends StatelessWidget {
   }
 }
 
-List<InlineSpan> _parseSummary(
+List<InlineSpan> _buildNodes(
   BuildContext context,
   ColorScheme colorScheme,
-  List<TextNode> nodes,
+  List<RepostNode> nodes,
 ) {
   final children = <InlineSpan>[];
   for (final e in nodes) {
-    switch (e.nodeType) {
-      case .EMOTE when e.hasEmote():
-        final emote = e.emote;
-        final emoteSize = emote.emoteWidth;
-        final size =
-            (emoteSize.hasEmojiSize() ? emoteSize.emojiSize : 1) * 20.0;
+    switch (e.kind) {
+      case RepostNodeKind.emote:
+        final size = e.emoteScale * 20.0;
         children.add(
           WidgetSpan(
             child: emoteTooltipBuilder(
               triggerMode: .tap,
-              url: emote.emoteUrl,
-              emote: emote.rawText.words,
-              colorScheme: colorScheme,
-              child: NetworkImgLayer(
-                src: emote.emoteUrl,
-                width: size,
-                height: size,
-                type: .emote,
-              ),
-            ),
-          ),
-        );
-
-      default:
-        if (e.hasLink()) {
-          final link = e.link;
-          switch (link.linkTypeEnum) {
-            case .REPOST_PIC_DYN_URL || .REPOST_PIC_URL when link.hasLinkPics():
-              final pics = link.linkPics;
-              children
-                ..add(const TextSpan(text: '\n'))
-                ..add(
-                  WidgetSpan(
-                    child: ImageGridView(
-                      picArr: pics.items
-                          .map(
-                            (e) => ImageModel(
-                              url: e.src,
-                              width: e.width.toInt(),
-                              height: e.height.toInt(),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  ),
-                );
-
-            case .VOTE when link.hasBizId():
-              children
-                ..add(
-                  WidgetSpan(
-                    alignment: .middle,
-                    child: Icon(
-                      size: 20,
-                      Icons.bar_chart_rounded,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                )
-                ..add(
-                  TextSpan(
-                    text: '投票：${e.rawText}',
-                    style: TextStyle(color: colorScheme.primary),
-                    recognizer: (NoDeadlineTapGestureRecognizer()
-                      ..onTap = () => showVoteDialog(
-                        context,
-                        int.tryParse(link.bizId) ?? -1,
-                      )),
-                  ),
-                );
-
-            default:
-              switch (link.linkTypeEnum) {
-                case .URL:
-                  children.add(
-                    WidgetSpan(
-                      alignment: .middle,
-                      child: Icon(
-                        Icons.link,
-                        size: 20,
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                  );
-
-                case .OGV_SS || .OGV_EP:
-                  children.add(
-                    WidgetSpan(
-                      alignment: .middle,
-                      child: Icon(
-                        Icons.play_circle_outline_outlined,
-                        size: 16,
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                  );
-
-                default:
-              }
-              children.add(
-                TextSpan(
-                  text: link.hasShowText() ? link.showText.words : e.rawText,
-                  style: TextStyle(color: colorScheme.primary),
-                  recognizer: (NoDeadlineTapGestureRecognizer()
-                    ..onTap = () => PiliScheme.routePushFromUrl(link.link)),
-                ),
-              );
-          }
-        } else {
-          children.add(TextSpan(text: e.rawText));
-        }
-    }
-  }
-  return children;
-}
-
-List<InlineSpan> _parseDesc(ColorScheme colorScheme, List<Description> desc) {
-  final children = <InlineSpan>[];
-  for (final e in desc) {
-    switch (e.type) {
-      case .desc_type_emoji:
-        final size = (e.hasEmojiSize() ? e.emojiSize : 1) * 20.0;
-        children.add(
-          WidgetSpan(
-            child: emoteTooltipBuilder(
-              url: e.uri,
+              url: e.url,
               emote: e.text,
-              triggerMode: .tap,
               colorScheme: colorScheme,
               child: NetworkImgLayer(
-                src: e.uri,
+                src: e.url,
                 width: size,
                 height: size,
                 type: .emote,
@@ -319,18 +155,84 @@ List<InlineSpan> _parseDesc(ColorScheme colorScheme, List<Description> desc) {
             ),
           ),
         );
-      default:
-        final hasUri = e.hasUri();
+
+      case RepostNodeKind.pics:
+        children
+          ..add(const TextSpan(text: '\n'))
+          ..add(
+            WidgetSpan(
+              child: ImageGridView(
+                picArr: e.pics
+                    .map(
+                      (p) => ImageModel(
+                        url: p.src,
+                        width: p.width.toInt(),
+                        height: p.height.toInt(),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+          );
+
+      case RepostNodeKind.vote:
+        children
+          ..add(
+            WidgetSpan(
+              alignment: .middle,
+              child: Icon(
+                size: 20,
+                Icons.bar_chart_rounded,
+                color: colorScheme.primary,
+              ),
+            ),
+          )
+          ..add(
+            TextSpan(
+              text: '投票：${e.text}',
+              style: TextStyle(color: colorScheme.primary),
+              recognizer: (NoDeadlineTapGestureRecognizer()
+                ..onTap = () => showVoteDialog(context, e.voteId.toInt())),
+            ),
+          );
+
+      case RepostNodeKind.link:
+        switch (e.icon) {
+          case RepostLinkIcon.url:
+            children.add(
+              WidgetSpan(
+                alignment: .middle,
+                child: Icon(
+                  Icons.link,
+                  size: 20,
+                  color: colorScheme.primary,
+                ),
+              ),
+            );
+          case RepostLinkIcon.play:
+            children.add(
+              WidgetSpan(
+                alignment: .middle,
+                child: Icon(
+                  Icons.play_circle_outline_outlined,
+                  size: 16,
+                  color: colorScheme.primary,
+                ),
+              ),
+            );
+          case RepostLinkIcon.none:
+        }
         children.add(
           TextSpan(
             text: e.text,
-            style: hasUri ? TextStyle(color: colorScheme.primary) : null,
-            recognizer: hasUri
-                ? (NoDeadlineTapGestureRecognizer()
-                    ..onTap = () => PiliScheme.routePushFromUrl(e.uri))
-                : null,
+            style: TextStyle(color: colorScheme.primary),
+            recognizer: (NoDeadlineTapGestureRecognizer()
+              ..onTap = () => PiliScheme.routePushFromUrl(e.url)),
           ),
         );
+
+      case RepostNodeKind.text:
+        children.add(TextSpan(text: e.text));
     }
   }
   return children;

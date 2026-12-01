@@ -1,0 +1,209 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "topic_card_list": {
+      "has_more": true,
+      "offset": "topic-offset-2",
+      "items": [
+        {
+          "topic_type": "DYNAMIC",
+          "dynamic_card_item": {
+            "basic": {
+              "comment_id_str": "100000001",
+              "comment_type": 1,
+              "rid_str": "100000001"
+            },
+            "id_str": "1000000000000000001",
+            "modules": {
+              "module_author": {
+                "face": "https://i0.example.invalid/face/u1.jpg",
+                "jump_url": "//space.bilibili.com/20000001/dynamic",
+                "label": "",
+                "mid": 20000001,
+                "name": "UP甲",
+                "official_verify": {
+                  "desc": "",
+                  "type": 0
+                },
+                "pendant": {
+                  "image": "",
+                  "name": "",
+                  "pid": 0
+                },
+                "pub_action": "投稿了视频",
+                "pub_time": "1小时前",
+                "pub_ts": 1764640000,
+                "type": "AUTHOR_TYPE_NORMAL",
+                "vip": {
+                  "status": 1,
+                  "type": 2
+                },
+                "decorate": {
+                  "card_url": "https://i0.example.invalid/deco/1.png",
+                  "fan": {
+                    "color": "#ff7373",
+                    "num_str": "000001"
+                  }
+                }
+              },
+              "module_dynamic": {
+                "additional": null,
+                "desc": null,
+                "major": {
+                  "archive": {
+                    "aid": "100000001",
+                    "badge": {
+                      "bg_color": "#FB7299",
+                      "color": "#FFFFFF",
+                      "text": "投稿视频"
+                    },
+                    "bvid": "BV1xx411c7aA",
+                    "cover": "https://i0.example.invalid/cover/a1.jpg",
+                    "desc": "简介",
+                    "disable_preview": 0,
+                    "duration_text": "10:01",
+                    "jump_url": "//www.bilibili.com/video/BV1xx411c7aA/",
+                    "stat": {
+                      "danmaku": "12",
+                      "play": "3456"
+                    },
+                    "title": "一个稿件",
+                    "type": 1
+                  },
+                  "type": "MAJOR_TYPE_ARCHIVE"
+                },
+                "topic": null
+              },
+              "module_stat": {
+                "comment": {
+                  "count": 5,
+                  "forbidden": false
+                },
+                "forward": {
+                  "count": 0,
+                  "forbidden": false
+                },
+                "like": {
+                  "count": 99,
+                  "forbidden": false,
+                  "status": false
+                }
+              }
+            },
+            "type": "DYNAMIC_TYPE_AV",
+            "visible": true
+          }
+        },
+        {
+          "topic_type": "DYNAMIC",
+          "dynamic_card_item": {
+            "basic": {
+              "comment_id_str": "1000000000000000003",
+              "comment_type": 17,
+              "rid_str": "1000000000000000003"
+            },
+            "id_str": "1000000000000000003",
+            "modules": {
+              "module_author": {
+                "face": "https://i0.example.invalid/face/u2.jpg",
+                "mid": 20000002,
+                "name": "UP乙",
+                "pub_action": "",
+                "pub_time": "2小时前",
+                "pub_ts": 1764630000,
+                "type": "AUTHOR_TYPE_NORMAL"
+              },
+              "module_dynamic": {
+                "additional": {
+                  "goods": {
+                    "head_icon": "",
+                    "head_text": "UP主的推荐",
+                    "items": [
+                      {
+                        "brief": "",
+                        "cover": "https://i0.example.invalid/goods/g1.jpg",
+                        "id": "1",
+                        "jump_desc": "去看看",
+                        "jump_url": "https://mall.example.invalid/item/1",
+                        "name": "某商品",
+                        "price": "9.9"
+                      }
+                    ],
+                    "jump_url": ""
+                  },
+                  "type": "ADDITIONAL_TYPE_GOODS"
+                },
+                "desc": {
+                  "rich_text_nodes": [
+                    {
+                      "orig_text": "带货文字动态",
+                      "text": "带货文字动态",
+                      "type": "RICH_TEXT_NODE_TYPE_TEXT"
+                    }
+                  ],
+                  "text": "带货文字动态"
+                },
+                "major": null,
+                "topic": null
+              },
+              "module_stat": {
+                "comment": {
+                  "count": 0
+                },
+                "forward": {
+                  "count": 0
+                },
+                "like": {
+                  "count": 0,
+                  "status": 0
+                }
+              }
+            },
+            "type": "DYNAMIC_TYPE_WORD",
+            "visible": true
+          }
+        },
+        {
+          "topic_type": "FOLD",
+          "fold_card_item": {
+            "fold_count": 3,
+            "fold_desc": "查看 3 条折叠内容",
+            "fold_ids": "1,2,3"
+          }
+        },
+        {
+          "topic_type": "UNKNOWN_CARD"
+        }
+      ],
+      "topic_sort_by_conf": {
+        "show_sort_by": 2,
+        "all_sort_by": [
+          {
+            "sort_by": 0,
+            "sort_name": "推荐"
+          },
+          {
+            "sort_by": 2,
+            "sort_name": "热门"
+          },
+          {
+            "sort_by": 3,
+            "sort_name": "最新"
+          },
+          {
+            "sort_by": 4
+          },
+          {
+            "sort_name": "缺 sort_by"
+          }
+        ],
+        "extra": "ignored"
+      }
+    },
+    "extra_top": {
+      "ignored": true
+    }
+  }
+}

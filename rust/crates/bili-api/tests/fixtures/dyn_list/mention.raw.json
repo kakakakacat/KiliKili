@@ -1,0 +1,48 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "groups": [
+      {
+        "group_name": "最近@过",
+        "group_type": 1,
+        "items": [
+          {
+            "uid": "20001",
+            "name": "用户甲",
+            "face": "https://i0.example.com/face/m1.jpg",
+            "fans": 12345,
+            "official_verify_type": -1
+          },
+          {
+            "uid": "20002",
+            "name": "用户乙",
+            "face": "https://i0.example.com/face/m2.jpg"
+          }
+        ]
+      },
+      {
+        "group_name": "我的关注",
+        "group_type": 2,
+        "items": [
+          {
+            "uid": "20003",
+            "name": "用户丙",
+            "face": "https://i0.example.com/face/m3.jpg",
+            "fans": 0
+          }
+        ]
+      },
+      {
+        "group_name": "空组",
+        "group_type": 3,
+        "items": []
+      },
+      {
+        "group_name": "缺条目",
+        "group_type": 4
+      }
+    ]
+  }
+}

@@ -3,11 +3,11 @@ import 'package:kilikili/common/widgets/loading_widget/http_error.dart';
 import 'package:kilikili/common/widgets/loading_widget/loading_widget.dart';
 import 'package:kilikili/common/widgets/scroll_physics.dart'
     show platformAlwaysClampingPhysics;
-import 'package:kilikili/grpc/bilibili/app/dynamic/v2.pb.dart' show DynamicItem;
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/dyn/common_dyn_page.dart';
 import 'package:kilikili/pages/common/dyn/repost_list/controller.dart';
 import 'package:kilikili/pages/common/dyn/repost_list/widgets/item.dart';
+import 'package:kilikili/rust/api/dyn_list.dart' show RepostItem;
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
@@ -28,7 +28,7 @@ class DynRepostPage extends StatelessWidget {
     if (controller.loadingState.value == .loading()) {
       controller.queryData();
     }
-    Widget buildBody(LoadingState<List<DynamicItem>?> state) {
+    Widget buildBody(LoadingState<List<RepostItem>?> state) {
       return switch (state) {
         Loading() => const SliverFillRemaining(child: m3eLoading),
         Success(:final response) =>

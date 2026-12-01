@@ -18,7 +18,7 @@
 //!   （基线 `subInfo = response.info ?? subInfo`）。视频数不为 0 时默认按页码
 //!   倒序（`mine::sub_detail_starts_desc`），到底看
 //!   `mine::sub_detail_reached_end` 或空页。点视频进详情页；点 UP 主去个人
-//!   空间（模块 6，还没迁移，提示）。长按存封面没有做。
+//!   空间（#459）。长按存封面没有做。
 //!
 //! 调试：`KK_NAV=…:sub` 打开订阅列表，`sub-open=n` 点开第 n 项，
 //! `sub-cancel=n` 点第 n 项的取消订阅（弹确认框），`sub-detail=<season_id>`
@@ -211,7 +211,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         load_videos(fresh);
     });
     ui.on_clicked(video_clicked);
-    ui.on_up_clicked(|| not_migrated("个人空间"));
+    ui.on_up_clicked(|| {
+        if let Some(mid) = with_state(|s| s.info.as_ref()?.upper_mid).flatten() {
+            crate::nav::open_space(mid);
+        }
+    });
     ui.on_set_page_desc(set_page_desc);
 
     STATE.set(Some(State {

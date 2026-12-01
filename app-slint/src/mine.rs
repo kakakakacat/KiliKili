@@ -15,7 +15,8 @@
 //! - **无痕模式**：开关在凭据存储（`CredentialStore::enter_incognito` /
 //!   `leave_incognito`）。打开时先按「仅本次」生效，底部面板里选「保存为永久」
 //!   才落盘；面板两秒后自己收起（基线 SmartDialog 的 `displayTime`）。
-//! - **还没迁移的去处**（个人空间、离线缓存、设置）：点了提示「还没迁移过来」，随对应的单
+//! - 点头像 / 昵称：登录了进自己的空间（#459）。
+//! - **还没迁移的去处**（离线缓存、设置）：点了提示「还没迁移过来」，随对应的单
 //!   接上。
 //!
 //! 调试：`KK_NAV=…:mine` 打开本页，`…:incognito` 点一下无痕按钮。
@@ -839,7 +840,10 @@ fn open_login() {
 
 /// 点头像 / 昵称：未登录进登录页，登录了进自己的空间（基线 `onLogin`）。
 fn profile() {
-    if logged_in() {
+    let mid = with_state(|s| s.session.main_account().and_then(|a| a.mid())).flatten();
+    if let Some(mid) = mid {
+        crate::nav::open_space(mid);
+    } else if logged_in() {
         not_migrated("个人空间");
     } else {
         open_login();

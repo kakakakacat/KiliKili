@@ -1,3 +1,4 @@
+import 'package:kilikili/pages/msg_feed_top/unread_snapshot.dart';
 import 'package:kilikili/common/widgets/pair.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/common_data_controller.dart';
@@ -11,6 +12,8 @@ class LikeMeController
           LikeFeed,
           Pair<List<LikeFeedItem>, List<LikeFeedItem>>
         > {
+  final unread = FeedUnreadSnapshot((counts) => counts.like);
+
   int? cursor;
   int? cursorTime;
 
@@ -56,14 +59,32 @@ class LikeMeController
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.value();
+    unread.reset();
     cursor = null;
     cursorTime = null;
     return super.onRefresh();
   }
 
   @override
-  Future<LoadingState<LikeFeed>> customGetData() =>
-      RustMsg.msgFeedLikeMe(cursor: cursor, cursorTime: cursorTime);
+  Future<LoadingState<LikeFeed>> customGetData() async {
+    final result = await RustMsg.msgFeedLikeMe(
+      cursor: cursor,
+      cursorTime: cursorTime,
+    );
+    if (result case Success(:final response)) {
+      // latest 是服务端独立的未读段，total 不套用未读计数。
+      if (response.latest case final latest?) {
+        unread.add(
+          itemIds: latest.items.map((item) => item.id).toList(),
+          times: latest.items.map((item) => item.likeTime ?? 0).toList(),
+          lastViewAt: latest.lastViewAt,
+          latest: true,
+        );
+      }
+    }
+    return result;
+  }
 
   Future<void> onRemove(Object? id, int index, bool isLatest) async {
     try {

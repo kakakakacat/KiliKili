@@ -55,23 +55,18 @@ class HistoryController
     return response.list;
   }
 
-  /// 删除接口认的就是这个串（`${business}_${kid}`），正好也在同一个列表里
-  /// 唯一，所以直接拿它当选中态的 id，不另造一个。
+  /// 删除接口认的就是这个串（Rust 算好的 `${business}_${kid}`），正好也在
+  /// 同一个列表里唯一，所以直接拿它当选中态的 id，不另造一个。
   @override
-  String idOf(HistoryItem item) => '${item.history.business}_${item.kid}';
+  String idOf(HistoryItem item) => item.delId;
 
   @override
   bool customHandleResponse(bool isRefresh, Success<HistoryPage> response) {
     final data = response.response;
-    final last = data.list.lastOrNull;
-    if (last == null) {
-      isEnd = true;
-      max = viewAt = null;
-    } else {
-      isEnd = false;
-      max = last.history.oid;
-      viewAt = last.viewAt;
-    }
+    // 下一页游标与判到底在 Rust（`bili_domain::mine`，#420）。
+    isEnd = data.isEnd;
+    max = data.nextMax;
+    viewAt = data.nextViewAt;
 
     if (isRefresh && type == null) {
       final tab = data.tabs;
@@ -103,7 +98,7 @@ class HistoryController
   // 删除已看历史记录
   void onDelViewedHistory() {
     final viewedList = loadingState.value.dataOrNull
-        ?.where((e) => e.progress == -1)
+        ?.where((e) => e.finished)
         .toSet();
     if (viewedList != null && viewedList.isNotEmpty) {
       _onDelete(viewedList);

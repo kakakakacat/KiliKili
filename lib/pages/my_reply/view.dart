@@ -49,10 +49,8 @@ class _MyReplyState extends State<MyReply> with DynMixin {
   }
 
   void _initReply() {
-    _replies
-      // 解不开的条目直接跳过：一条坏数据不该让整页打不开。
-      ..assignAll(GStorage.reply!.values.map(RustReplyGrpc.decodeStored).nonNulls)
-      ..sort((a, b) => b.ctime.compareTo(a.ctime)); // rpid not aligned;
+    // 解不开的跳过、按 ctime 倒序，规则在 Rust（#420）。
+    _replies.assignAll(RustReplyGrpc.decodeStoredList(GStorage.reply!.values));
   }
 
   @override

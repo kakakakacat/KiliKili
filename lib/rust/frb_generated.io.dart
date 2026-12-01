@@ -375,6 +375,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GrpcIdentity dco_decode_box_autoadd_grpc_identity(dynamic raw);
 
   @protected
+  HistoryBadge dco_decode_box_autoadd_history_badge(dynamic raw);
+
+  @protected
   HistoryContext dco_decode_box_autoadd_history_context(dynamic raw);
 
   @protected
@@ -1216,6 +1219,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FavOrder dco_decode_fav_order(dynamic raw);
 
   @protected
+  FavPanelRow dco_decode_fav_panel_row(dynamic raw);
+
+  @protected
   FavPgcItem dco_decode_fav_pgc_item(dynamic raw);
 
   @protected
@@ -1244,6 +1250,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FavSignature dco_decode_fav_signature(dynamic raw);
+
+  @protected
+  FavSubmit dco_decode_fav_submit(dynamic raw);
 
   @protected
   FavTopicItem dco_decode_fav_topic_item(dynamic raw);
@@ -1318,6 +1327,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GlassDropletState dco_decode_glass_droplet_state(dynamic raw);
 
   @protected
+  GroupSubmit dco_decode_group_submit(dynamic raw);
+
+  @protected
   GrpcBytesResult dco_decode_grpc_bytes_result(dynamic raw);
 
   @protected
@@ -1336,6 +1348,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GuardItem dco_decode_guard_item(dynamic raw);
 
   @protected
+  HistoryBadge dco_decode_history_badge(dynamic raw);
+
+  @protected
+  HistoryBadgeKind dco_decode_history_badge_kind(dynamic raw);
+
+  @protected
   HistoryContext dco_decode_history_context(dynamic raw);
 
   @protected
@@ -1345,10 +1363,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   HistoryNode dco_decode_history_node(dynamic raw);
 
   @protected
+  HistoryOpenKind dco_decode_history_open_kind(dynamic raw);
+
+  @protected
   HistoryPage dco_decode_history_page(dynamic raw);
 
   @protected
   HistoryPageResult dco_decode_history_page_result(dynamic raw);
+
+  @protected
+  HistoryProgressView dco_decode_history_progress_view(dynamic raw);
 
   @protected
   HistoryRef dco_decode_history_ref(dynamic raw);
@@ -2605,6 +2629,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FollowList? dco_decode_opt_box_autoadd_follow_list(dynamic raw);
 
   @protected
+  HistoryBadge? dco_decode_opt_box_autoadd_history_badge(dynamic raw);
+
+  @protected
   HistoryNode? dco_decode_opt_box_autoadd_history_node(dynamic raw);
 
   @protected
@@ -3545,6 +3572,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QrPollStatus dco_decode_qr_poll_status(dynamic raw);
+
+  @protected
+  QuickFavPick dco_decode_quick_fav_pick(dynamic raw);
 
   @protected
   RankZoneInfo dco_decode_rank_zone_info(dynamic raw);
@@ -4783,6 +4813,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  HistoryBadge sse_decode_box_autoadd_history_badge(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   HistoryContext sse_decode_box_autoadd_history_context(
     SseDeserializer deserializer,
   );
@@ -5932,6 +5967,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FavOrder sse_decode_fav_order(SseDeserializer deserializer);
 
   @protected
+  FavPanelRow sse_decode_fav_panel_row(SseDeserializer deserializer);
+
+  @protected
   FavPgcItem sse_decode_fav_pgc_item(SseDeserializer deserializer);
 
   @protected
@@ -5964,6 +6002,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FavSignature sse_decode_fav_signature(SseDeserializer deserializer);
+
+  @protected
+  FavSubmit sse_decode_fav_submit(SseDeserializer deserializer);
 
   @protected
   FavTopicItem sse_decode_fav_topic_item(SseDeserializer deserializer);
@@ -6054,6 +6095,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  GroupSubmit sse_decode_group_submit(SseDeserializer deserializer);
+
+  @protected
   GrpcBytesResult sse_decode_grpc_bytes_result(SseDeserializer deserializer);
 
   @protected
@@ -6074,6 +6118,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GuardItem sse_decode_guard_item(SseDeserializer deserializer);
 
   @protected
+  HistoryBadge sse_decode_history_badge(SseDeserializer deserializer);
+
+  @protected
+  HistoryBadgeKind sse_decode_history_badge_kind(SseDeserializer deserializer);
+
+  @protected
   HistoryContext sse_decode_history_context(SseDeserializer deserializer);
 
   @protected
@@ -6083,10 +6133,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   HistoryNode sse_decode_history_node(SseDeserializer deserializer);
 
   @protected
+  HistoryOpenKind sse_decode_history_open_kind(SseDeserializer deserializer);
+
+  @protected
   HistoryPage sse_decode_history_page(SseDeserializer deserializer);
 
   @protected
   HistoryPageResult sse_decode_history_page_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HistoryProgressView sse_decode_history_progress_view(
     SseDeserializer deserializer,
   );
 
@@ -7701,6 +7759,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  HistoryBadge? sse_decode_opt_box_autoadd_history_badge(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   HistoryNode? sse_decode_opt_box_autoadd_history_node(
     SseDeserializer deserializer,
   );
@@ -9011,6 +9074,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QrPollStatus sse_decode_qr_poll_status(SseDeserializer deserializer);
+
+  @protected
+  QuickFavPick sse_decode_quick_fav_pick(SseDeserializer deserializer);
 
   @protected
   RankZoneInfo sse_decode_rank_zone_info(SseDeserializer deserializer);
@@ -10538,6 +10604,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_grpc_identity(
     GrpcIdentity self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_history_badge(
+    HistoryBadge self,
     SseSerializer serializer,
   );
 
@@ -12075,6 +12147,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_fav_order(FavOrder self, SseSerializer serializer);
 
   @protected
+  void sse_encode_fav_panel_row(FavPanelRow self, SseSerializer serializer);
+
+  @protected
   void sse_encode_fav_pgc_item(FavPgcItem self, SseSerializer serializer);
 
   @protected
@@ -12118,6 +12193,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_fav_signature(FavSignature self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_fav_submit(FavSubmit self, SseSerializer serializer);
 
   @protected
   void sse_encode_fav_topic_item(FavTopicItem self, SseSerializer serializer);
@@ -12231,6 +12309,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_group_submit(GroupSubmit self, SseSerializer serializer);
+
+  @protected
   void sse_encode_grpc_bytes_result(
     GrpcBytesResult self,
     SseSerializer serializer,
@@ -12255,6 +12336,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_guard_item(GuardItem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_history_badge(HistoryBadge self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_history_badge_kind(
+    HistoryBadgeKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_history_context(
     HistoryContext self,
     SseSerializer serializer,
@@ -12267,11 +12357,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_history_node(HistoryNode self, SseSerializer serializer);
 
   @protected
+  void sse_encode_history_open_kind(
+    HistoryOpenKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_history_page(HistoryPage self, SseSerializer serializer);
 
   @protected
   void sse_encode_history_page_result(
     HistoryPageResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_history_progress_view(
+    HistoryProgressView self,
     SseSerializer serializer,
   );
 
@@ -14400,6 +14502,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_history_badge(
+    HistoryBadge? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_history_node(
     HistoryNode? self,
     SseSerializer serializer,
@@ -16042,6 +16150,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_qr_poll_status(QrPollStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_quick_fav_pick(QuickFavPick self, SseSerializer serializer);
 
   @protected
   void sse_encode_rank_zone_info(RankZoneInfo self, SseSerializer serializer);

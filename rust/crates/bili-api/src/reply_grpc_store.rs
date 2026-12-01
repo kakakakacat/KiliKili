@@ -723,6 +723,19 @@ pub fn decode_stored(bytes: &[u8]) -> Result<ReplyEntity, DomainError> {
     Ok(crate::grpc_reply::project_reply(&reply))
 }
 
+/// 读整盒本地评论，给「我的评论」页用（#420）：解不开的条目**跳过**（一条
+/// 坏数据不该让整页打不开），按 `ctime` 倒序（`rpid` 与时间不对齐，不能按
+/// id 排）。基线 `MyReply._initReply`。
+#[must_use]
+pub fn decode_stored_list<B: AsRef<[u8]>>(items: &[B]) -> Vec<ReplyEntity> {
+    let mut out: Vec<ReplyEntity> = items
+        .iter()
+        .filter_map(|b| decode_stored(b.as_ref()).ok())
+        .collect();
+    out.sort_by_key(|e| std::cmp::Reverse(e.ctime));
+    out
+}
+
 /// 写一条本地保存的评论。
 ///
 /// # Errors
@@ -933,7 +946,8 @@ pub fn from_rest_reply(json: &str) -> Result<ReplyEntity, DomainError> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::{
-        StoredReply, decode_stored, encode_stored, export_json, from_rest_reply, import_json,
+        StoredReply, decode_stored, decode_stored_list, encode_stored, export_json,
+        from_rest_reply, import_json,
     };
     use bili_grpc::bilibili::main::community::reply::v1 as pb;
     use prost::Message;
@@ -1054,5 +1068,16 @@ mod tests {
             "尺寸埋在 meta.size"
         );
         assert_eq!(entity.content.at_name_to_mid["阿强"], 42);
+    }
+
+    #[test]
+    fn my_reply_list_skips_bad_entries_and_sorts_by_ctime_desc() {
+        let old = br#"{"id":"1","ctime":"100"}"#.to_vec();
+        let new = br#"{"id":"2","ctime":"300"}"#.to_vec();
+        let mid = br#"{"id":"3","ctime":"200"}"#.to_vec();
+        let bad = b"\xff\x00 not a reply".to_vec();
+        let list = decode_stored_list(&[old, bad, new, mid]);
+        let ids: Vec<i64> = list.iter().map(|e| e.id).collect();
+        assert_eq!(ids, vec![2, 3, 1]);
     }
 }

@@ -127,6 +127,10 @@ Future<ReplyTranslationResult> fetchReplyTranslation({
 ReplyEntityResult decodeStoredReply({required List<int> bytes}) =>
     RustLib.instance.api.crateApiReplyGrpcDecodeStoredReply(bytes: bytes);
 
+/// 读整盒本地评论给「我的评论」页（#420）：解不开的跳过，按 `ctime` 倒序。
+List<ReplyEntity> decodeStoredReplyList({required List<Uint8List> items}) =>
+    RustLib.instance.api.crateApiReplyGrpcDecodeStoredReplyList(items: items);
+
 /// 写一条本地保存的评论。
 ///
 /// `#[frb(sync)]`：调用点是长按菜单里的「保存评论」与发评论成功之后，

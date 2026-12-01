@@ -223,8 +223,7 @@ class _HistoryPageState extends State<HistoryTabPage>
                   return HistoryItemCard(
                     item: item,
                     ctr: _historyController,
-                    onDelete: (kid, business) =>
-                        _historyController.delHistory(item),
+                    onDelete: () => _historyController.delHistory(item),
                   );
                 },
                 itemCount: response.length,

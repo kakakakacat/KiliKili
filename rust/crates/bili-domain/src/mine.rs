@@ -1,0 +1,627 @@
+//! 模块 5「我的」那几页夹在宿主里的判定（#420）。
+//!
+//! 接口早已在 Rust（`bili_api::{history, fav, relation, user, user_list}`），
+//! 剩下的是「协议没规定、但两端必须一致」的决定：历史卡片的角标与进度、
+//! 历史翻页游标、按总数判到底、收藏面板的计数与差集、快速收藏夹回退、
+//! 关注分组面板的过滤与提交。Flutter 与 Slint 两个宿主都用这里的结果，
+//! 自己只管颜色、位置与文案。
+//!
+//! 每条规则都照搬基线（PiliPlus）当时的 Dart 写法，注释里写明出处，
+//! 改规则时两端一起变。
+
+use std::collections::HashSet;
+
+use crate::user::{HistoryItem, HistoryPage};
+
+// ------------------------------------------------------------------ 历史
+
+/// 历史卡片角标是哪一种。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryBadgeKind {
+    /// 「已收藏」。文案由宿主给。
+    Fav,
+    /// 服务端给的 `badge` 文案（「番剧」「直播中」…）。
+    Badge,
+}
+
+/// 历史卡片的角标。只给「哪一种、是否置灰、文案所需的值」，颜色与位置
+/// 是宿主的事（位置随 [`HistoryProgressView::has_duration`] 变）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryBadge {
+    pub kind: HistoryBadgeKind,
+    /// [`HistoryBadgeKind::Badge`] 时是服务端文案，否则为 `None`。
+    pub text: Option<String>,
+    /// 置灰。「已收藏」恒置灰；直播条目未开播时 `badge` 置灰。
+    pub muted: bool,
+}
+
+/// 历史卡片封面上的进度角标与进度条。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HistoryProgressView {
+    /// 有时长（`duration` 非空非 0）。没有时长时不显示进度角标，
+    /// 角标位置也不同。
+    pub has_duration: bool,
+    /// `progress == -1`：显示「已看完」，进度条满格。
+    pub finished: bool,
+    /// 画进度条：有时长且 `progress` 非空非 0。
+    pub show_bar: bool,
+    /// 进度条比例，`0..=1` 之外的值不截断（与基线一致）。`show_bar` 为
+    /// 假时是 0。
+    pub ratio: f64,
+}
+
+/// 点开一条历史去哪里。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryOpenKind {
+    /// 专栏 / 文集（`business` 含 `article`）。id 见 [`HistoryItem::article_id`]。
+    Article,
+    /// 直播间，正在直播。
+    Live,
+    /// 直播间，未开播：宿主提示「直播未开播」，不跳转。
+    LiveOffline,
+    /// 番剧（按 `epid`）。
+    Pgc,
+    /// 课程（按 `uri`）。
+    Cheese,
+    /// 其余一律当普通稿件。
+    Video,
+}
+
+impl HistoryItem {
+    fn business(&self) -> &str {
+        self.history.business.as_deref().unwrap_or_default()
+    }
+
+    /// 角标。基线 `HistoryItemModel.label`：「已收藏」优先于 `badge`；
+    /// 直播条目没在播（`live_status != 1`）时 `badge` 置灰。
+    #[must_use]
+    pub fn badge_view(&self) -> Option<HistoryBadge> {
+        if self.is_fav == Some(1) {
+            return Some(HistoryBadge {
+                kind: HistoryBadgeKind::Fav,
+                text: None,
+                muted: true,
+            });
+        }
+        let badge = self.badge.as_deref().filter(|b| !b.is_empty())?;
+        Some(HistoryBadge {
+            kind: HistoryBadgeKind::Badge,
+            text: Some(badge.to_owned()),
+            muted: self.business() == "live" && self.live_status != Some(1),
+        })
+    }
+
+    /// 进度角标与进度条。基线 `HistoryItemModel.progressIndicator` 与列表
+    /// 卡片里内联的那一份。
+    #[must_use]
+    pub fn progress_view(&self) -> HistoryProgressView {
+        let duration = self.duration.filter(|&d| d != 0);
+        let has_duration = duration.is_some();
+        let finished = self.is_finished();
+        let progress = self.progress.filter(|&p| p != 0);
+        let (show_bar, ratio) = match (progress, duration) {
+            (Some(_), Some(_)) if finished => (true, 1.0),
+            #[allow(clippy::cast_precision_loss)]
+            (Some(p), Some(d)) => (true, p as f64 / d as f64),
+            _ => (false, 0.0),
+        };
+        HistoryProgressView {
+            has_duration,
+            finished,
+            show_bar,
+            ratio,
+        }
+    }
+
+    /// 已看完（`progress == -1`）。「删除已看记录」按它筛。
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.progress == Some(-1)
+    }
+
+    /// 删除接口认的 id：`${business}_${kid}`。同一列表里唯一，宿主也拿它
+    /// 当多选的 id。
+    #[must_use]
+    pub fn del_id(&self) -> String {
+        format!("{}_{}", self.business(), self.kid.unwrap_or_default())
+    }
+
+    /// 菜单里给不给「稍后再看」。基线：番剧、`badge == "番剧"`、分区名含
+    /// 「动画」、直播、专栏都不给。
+    #[must_use]
+    pub fn can_watch_later(&self) -> bool {
+        let business = self.business();
+        business != "pgc"
+            && self.badge.as_deref() != Some("番剧")
+            && !self.tag_name.as_deref().is_some_and(|t| t.contains("动画"))
+            && business != "live"
+            && !business.contains("article")
+    }
+
+    /// 点开去哪里。基线 `onPushHistory` 的分支顺序：专栏 → 直播 → 番剧 →
+    /// 课程 → 其余当稿件。
+    #[must_use]
+    pub fn open_kind(&self) -> HistoryOpenKind {
+        match self.business() {
+            b if b.contains("article") => HistoryOpenKind::Article,
+            "live" if self.live_status == Some(1) => HistoryOpenKind::Live,
+            "live" => HistoryOpenKind::LiveOffline,
+            "pgc" => HistoryOpenKind::Pgc,
+            "cheese" => HistoryOpenKind::Cheese,
+            _ => HistoryOpenKind::Video,
+        }
+    }
+
+    /// 专栏条目的跳转 id：文集（`article-list`）用 `cid`，其余用 `oid`。
+    #[must_use]
+    pub fn article_id(&self) -> Option<i64> {
+        if self.business() == "article-list" {
+            self.history.cid
+        } else {
+            self.history.oid
+        }
+    }
+}
+
+/// 历史翻页的下一页游标。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HistoryCursor {
+    /// 本页是空页：到底了，`max` / `view_at` 都清空。
+    pub is_end: bool,
+    /// 下一页的 `max`：本页最后一条的 `oid`。
+    pub max: Option<i64>,
+    /// 下一页的 `view_at`：本页最后一条的观看时间。
+    pub view_at: Option<i64>,
+}
+
+impl HistoryPage {
+    /// 下一页游标。基线 `HistoryController.customHandleResponse`：取本页
+    /// 最后一条的 `oid` / `view_at`，空页判到底。
+    #[must_use]
+    pub fn next_cursor(&self) -> HistoryCursor {
+        self.list.last().map_or(
+            HistoryCursor {
+                is_end: true,
+                ..Default::default()
+            },
+            |last| HistoryCursor {
+                is_end: false,
+                max: last.history.oid,
+                view_at: last.view_at,
+            },
+        )
+    }
+}
+
+// ------------------------------------------------------------ 按总数判到底
+
+/// 已加载条数达到服务端总数就判到底。稍后再看（`count`）与黑名单
+/// （`total`）都这么判；总数未知（`None`）时不判到底。
+#[must_use]
+pub fn reached_total(loaded: usize, total: Option<i64>) -> bool {
+    total.is_some_and(|t| i64::try_from(loaded).unwrap_or(i64::MAX) >= t)
+}
+
+// ------------------------------------------------------------ 收藏面板
+
+/// 收藏夹属性位：基线 `BiliUtils.isPublicFav`——`attr & 1 == 0` 为公开。
+#[must_use]
+pub fn fav_folder_is_public(attr: i64) -> bool {
+    attr & 1 == 0
+}
+
+/// 基线 `BiliUtils.isDefaultFav`：`attr & 2 == 0`。名字照搬基线，满额
+/// 判定与编辑页的「默认收藏夹不能改名/删除」都按它。
+#[must_use]
+pub fn fav_folder_is_default(attr: i64) -> bool {
+    attr & 2 == 0
+}
+
+/// 收藏夹已满：默认收藏夹 50000，其余 1000（基线 `isFavFolderFull`）。
+#[must_use]
+pub fn fav_folder_is_full(attr: i64, count: i64) -> bool {
+    count
+        >= if fav_folder_is_default(attr) {
+            50_000
+        } else {
+            1_000
+        }
+}
+
+/// 收藏面板一行该显示的内容数：服务端计数，加上本次勾选的增减。
+#[must_use]
+pub fn fav_display_count(media_count: i64, was_faved: bool, selected: bool) -> i64 {
+    match (was_faved, selected) {
+        (false, true) => media_count + 1,
+        (true, false) => media_count - 1,
+        _ => media_count,
+    }
+}
+
+/// 收藏面板一行：显示计数与是否已满（已满且没勾的行不可点）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FavPanelRow {
+    pub count: i64,
+    /// 已满且本次没勾：置灰、不可点、文案带「(已满)」。
+    pub full: bool,
+    pub public: bool,
+}
+
+/// 收藏面板一行的状态。
+#[must_use]
+pub fn fav_panel_row(attr: i64, media_count: i64, was_faved: bool, selected: bool) -> FavPanelRow {
+    let count = fav_display_count(media_count, was_faved, selected);
+    FavPanelRow {
+        count,
+        full: fav_folder_is_full(attr, count) && !selected,
+        public: fav_folder_is_public(attr),
+    }
+}
+
+/// 收藏面板提交：加进哪些、移出哪些，以及提交后「已收藏」该是什么。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FavSubmit {
+    pub add: Vec<i64>,
+    pub del: Vec<i64>,
+    /// 提交成功后的收藏状态。基线：有新加的，或者原来收藏的夹子没被全部
+    /// 移出（原状态未知时按「仍收藏」算）。
+    pub faved_after: bool,
+}
+
+/// 收藏面板「完成」时的差集。`folders` 是面板上的收藏夹顺序，结果按它排；
+/// `faved` 是服务端说已在的夹子（`None` 表示没查到），`selected` 是勾选。
+#[must_use]
+pub fn fav_submit(folders: &[i64], faved: Option<&[i64]>, selected: &[i64]) -> FavSubmit {
+    let faved_set: HashSet<i64> = faved.unwrap_or_default().iter().copied().collect();
+    let selected: HashSet<i64> = selected.iter().copied().collect();
+    let mut out = FavSubmit::default();
+    for &id in folders {
+        match (faved_set.contains(&id), selected.contains(&id)) {
+            (false, true) => out.add.push(id),
+            (true, false) => out.del.push(id),
+            _ => {}
+        }
+    }
+    out.faved_after = !out.add.is_empty() || faved.is_none_or(|_| faved_set.len() != out.del.len());
+    out
+}
+
+/// 面板打开时服务端说已在哪些夹子：`fav_state == 1` 的那些。
+#[must_use]
+pub fn fav_faved_ids(folders: &[(i64, Option<i64>)]) -> Vec<i64> {
+    folders
+        .iter()
+        .filter(|(_, state)| *state == Some(1))
+        .map(|&(id, _)| id)
+        .collect()
+}
+
+/// 快速收藏落到哪个夹子。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuickFavPick {
+    /// 选中的夹子；列表为空时为 `None`。
+    pub folder: Option<i64>,
+    /// 记住的夹子已不在列表里：宿主应清掉那条记录。
+    pub forget_remembered: bool,
+}
+
+/// 快速收藏夹回退（基线 `FavMixin.favFolderId`）：记住的夹子还在就用它，
+/// 不在就清掉记录、取列表第一个。
+#[must_use]
+pub fn quick_fav_folder(folders: &[i64], remembered: Option<i64>) -> QuickFavPick {
+    match remembered {
+        Some(id) if folders.contains(&id) => QuickFavPick {
+            folder: Some(id),
+            forget_remembered: false,
+        },
+        Some(_) => QuickFavPick {
+            folder: folders.first().copied(),
+            forget_remembered: true,
+        },
+        None => QuickFavPick {
+            folder: folders.first().copied(),
+            forget_remembered: false,
+        },
+    }
+}
+
+// ------------------------------------------------------------ 关注分组面板
+
+/// 「设置关注分组」面板的分组：去掉「默认分组」（`tagid == 0`，只去第一个，
+/// 与基线 `removeFirstWhere` 一致）。
+#[must_use]
+pub fn group_panel_tags<T>(mut tags: Vec<T>, tagid: impl Fn(&T) -> Option<i64>) -> Vec<T> {
+    if let Some(i) = tags.iter().position(|t| tagid(t) == Some(0)) {
+        tags.remove(i);
+    }
+    tags
+}
+
+/// 勾选 / 取消一个分组之后组内人数：勾上 +1，取消 −1。
+#[must_use]
+pub fn group_count_after_toggle(count: i64, checked_now: bool) -> i64 {
+    if checked_now { count + 1 } else { count - 1 }
+}
+
+/// 分组面板提交。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupSubmit {
+    /// 接口的 `tagids`：勾选按顺序逗号连接；一个都没勾时是 `"0"`（默认分组）。
+    pub tag_ids: String,
+    /// 一个都没勾：按钮文案是「保存至默认分组」。
+    pub to_default: bool,
+}
+
+/// 分组面板提交参数。
+#[must_use]
+pub fn group_submit(selected: &[i64]) -> GroupSubmit {
+    if selected.is_empty() {
+        return GroupSubmit {
+            tag_ids: "0".to_owned(),
+            to_default: true,
+        };
+    }
+    GroupSubmit {
+        tag_ids: selected
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(","),
+        to_default: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user::HistoryRef;
+
+    fn item(business: &str) -> HistoryItem {
+        HistoryItem {
+            history: HistoryRef {
+                business: Some(business.to_owned()),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn badge_prefers_fav_and_mutes_offline_live() {
+        let mut it = item("archive");
+        it.badge = Some("番剧".into());
+        it.is_fav = Some(1);
+        assert_eq!(
+            it.badge_view(),
+            Some(HistoryBadge {
+                kind: HistoryBadgeKind::Fav,
+                text: None,
+                muted: true
+            })
+        );
+        it.is_fav = Some(0);
+        assert_eq!(
+            it.badge_view(),
+            Some(HistoryBadge {
+                kind: HistoryBadgeKind::Badge,
+                text: Some("番剧".into()),
+                muted: false
+            })
+        );
+
+        let mut live = item("live");
+        live.badge = Some("直播中".into());
+        live.live_status = Some(0);
+        assert!(live.badge_view().is_some_and(|b| b.muted));
+        live.live_status = Some(1);
+        assert!(live.badge_view().is_some_and(|b| !b.muted));
+
+        live.badge = Some(String::new());
+        assert_eq!(live.badge_view(), None);
+        live.badge = None;
+        assert_eq!(live.badge_view(), None);
+    }
+
+    #[test]
+    fn progress_view_rules() {
+        let mut it = item("archive");
+        it.duration = Some(200);
+        it.progress = Some(50);
+        let v = it.progress_view();
+        assert!(v.has_duration && v.show_bar && !v.finished);
+        assert!((v.ratio - 0.25).abs() < 1e-9);
+
+        it.progress = Some(-1);
+        let v = it.progress_view();
+        assert!(v.finished && v.show_bar);
+        assert!((v.ratio - 1.0).abs() < 1e-9);
+
+        it.progress = Some(0);
+        let v = it.progress_view();
+        assert!(v.has_duration && !v.show_bar);
+
+        it.progress = Some(30);
+        it.duration = Some(0);
+        let v = it.progress_view();
+        assert!(!v.has_duration && !v.show_bar);
+        it.duration = None;
+        assert!(!it.progress_view().has_duration);
+    }
+
+    #[test]
+    fn del_id_and_finished() {
+        let mut it = item("archive");
+        it.kid = Some(42);
+        assert_eq!(it.del_id(), "archive_42");
+        assert!(!it.is_finished());
+        it.progress = Some(-1);
+        assert!(it.is_finished());
+    }
+
+    #[test]
+    fn watch_later_menu() {
+        assert!(item("archive").can_watch_later());
+        assert!(!item("pgc").can_watch_later());
+        assert!(!item("live").can_watch_later());
+        assert!(!item("article").can_watch_later());
+        assert!(!item("article-list").can_watch_later());
+        let mut it = item("archive");
+        it.badge = Some("番剧".into());
+        assert!(!it.can_watch_later());
+        let mut it = item("archive");
+        it.tag_name = Some("日常动画".into());
+        assert!(!it.can_watch_later());
+    }
+
+    #[test]
+    fn open_kind_and_article_id() {
+        let mut a = item("article-list");
+        a.history.cid = Some(7);
+        a.history.oid = Some(8);
+        assert_eq!(a.open_kind(), HistoryOpenKind::Article);
+        assert_eq!(a.article_id(), Some(7));
+        a.history.business = Some("article".into());
+        assert_eq!(a.article_id(), Some(8));
+
+        let mut live = item("live");
+        assert_eq!(live.open_kind(), HistoryOpenKind::LiveOffline);
+        live.live_status = Some(1);
+        assert_eq!(live.open_kind(), HistoryOpenKind::Live);
+        assert_eq!(item("pgc").open_kind(), HistoryOpenKind::Pgc);
+        assert_eq!(item("cheese").open_kind(), HistoryOpenKind::Cheese);
+        assert_eq!(item("archive").open_kind(), HistoryOpenKind::Video);
+        assert_eq!(HistoryItem::default().open_kind(), HistoryOpenKind::Video);
+    }
+
+    #[test]
+    fn cursor_from_last_item() {
+        let empty = HistoryPage::default();
+        assert_eq!(
+            empty.next_cursor(),
+            HistoryCursor {
+                is_end: true,
+                max: None,
+                view_at: None
+            }
+        );
+        let mut a = item("archive");
+        a.history.oid = Some(1);
+        a.view_at = Some(100);
+        let mut b = item("archive");
+        b.history.oid = Some(2);
+        b.view_at = Some(90);
+        let page = HistoryPage {
+            tabs: vec![],
+            list: vec![a, b],
+        };
+        assert_eq!(
+            page.next_cursor(),
+            HistoryCursor {
+                is_end: false,
+                max: Some(2),
+                view_at: Some(90)
+            }
+        );
+    }
+
+    #[test]
+    fn end_by_total() {
+        assert!(reached_total(20, Some(20)));
+        assert!(reached_total(21, Some(20)));
+        assert!(!reached_total(19, Some(20)));
+        assert!(reached_total(0, Some(0)));
+        assert!(!reached_total(100, None));
+    }
+
+    #[test]
+    fn fav_attr_and_full() {
+        assert!(fav_folder_is_public(0));
+        assert!(!fav_folder_is_public(1));
+        assert!(fav_folder_is_default(0));
+        assert!(!fav_folder_is_default(2));
+        assert!(fav_folder_is_full(0, 50_000));
+        assert!(!fav_folder_is_full(0, 49_999));
+        assert!(fav_folder_is_full(2, 1_000));
+        assert!(!fav_folder_is_full(2, 999));
+    }
+
+    #[test]
+    fn fav_panel_counts() {
+        assert_eq!(fav_display_count(10, false, true), 11);
+        assert_eq!(fav_display_count(10, true, false), 9);
+        assert_eq!(fav_display_count(10, true, true), 10);
+        assert_eq!(fav_display_count(10, false, false), 10);
+        // 已满的夹子勾上了就不再算满（可以取消）。
+        let row = fav_panel_row(2, 999, false, true);
+        assert_eq!((row.count, row.full), (1_000, false));
+        let row = fav_panel_row(2, 1_000, false, false);
+        assert!(row.full);
+        assert!(row.public);
+    }
+
+    #[test]
+    fn fav_submit_diff() {
+        let folders = [1, 2, 3, 4];
+        let s = fav_submit(&folders, Some(&[1, 2]), &[2, 3]);
+        assert_eq!((s.add, s.del, s.faved_after), (vec![3], vec![1], true));
+        // 全部移出、没有新加：取消收藏。
+        let s = fav_submit(&folders, Some(&[1, 2]), &[]);
+        assert_eq!((s.add.len(), s.del, s.faved_after), (0, vec![1, 2], false));
+        // 部分移出：仍收藏。
+        let s = fav_submit(&folders, Some(&[1, 2]), &[1]);
+        assert!(s.faved_after);
+        // 原状态未知：按仍收藏算（基线 `null != n`）。
+        let s = fav_submit(&folders, None, &[]);
+        assert!(s.faved_after);
+        assert_eq!(
+            fav_faved_ids(&[(1, Some(1)), (2, Some(0)), (3, None)]),
+            vec![1]
+        );
+    }
+
+    #[test]
+    fn quick_fav_fallback() {
+        assert_eq!(
+            quick_fav_folder(&[5, 6], Some(6)),
+            QuickFavPick {
+                folder: Some(6),
+                forget_remembered: false
+            }
+        );
+        assert_eq!(
+            quick_fav_folder(&[5, 6], Some(9)),
+            QuickFavPick {
+                folder: Some(5),
+                forget_remembered: true
+            }
+        );
+        assert_eq!(
+            quick_fav_folder(&[5, 6], None),
+            QuickFavPick {
+                folder: Some(5),
+                forget_remembered: false
+            }
+        );
+        assert_eq!(quick_fav_folder(&[], None).folder, None);
+    }
+
+    #[test]
+    fn group_panel_rules() {
+        let tags = vec![Some(0), Some(3), Some(0), Some(4)];
+        assert_eq!(
+            group_panel_tags(tags, |t| *t),
+            vec![Some(3), Some(0), Some(4)]
+        );
+        assert_eq!(group_count_after_toggle(3, true), 4);
+        assert_eq!(group_count_after_toggle(3, false), 2);
+        assert_eq!(
+            group_submit(&[]),
+            GroupSubmit {
+                tag_ids: "0".into(),
+                to_default: true
+            }
+        );
+        assert_eq!(group_submit(&[5, 2]).tag_ids, "5,2");
+        assert!(!group_submit(&[5]).to_default);
+    }
+}

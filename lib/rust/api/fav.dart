@@ -10,7 +10,7 @@ import 'package:kilikili/rust/api/user.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `fetch_folder_list`, `flatten`, `folder_result`, `folder_to_bridge`, `media_to_bridge`, `send_plain`, `split`, `sub_item_to_bridge`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 /// 自己创建的收藏夹，分页。
 Future<FavFolderListResult> fetchFavFolders({
@@ -400,6 +400,52 @@ Future<WriteResult> copyOrMoveFav({
   mid: mid,
   resources: resources,
 );
+
+/// 收藏面板一行：`was_faved` 是服务端说已在，`selected` 是当前勾选。
+FavPanelRow favPanelRow({
+  required PlatformInt64 attr,
+  required PlatformInt64 mediaCount,
+  required bool wasFaved,
+  required bool selected,
+}) => RustLib.instance.api.crateApiFavFavPanelRow(
+  attr: attr,
+  mediaCount: mediaCount,
+  wasFaved: wasFaved,
+  selected: selected,
+);
+
+/// 收藏面板「完成」：`folders` 是面板上的收藏夹 id（按顺序），`faved` 是
+/// 服务端说已在的（没查到传空），`selected` 是当前勾选。
+FavSubmit favSubmit({
+  required Int64List folders,
+  Int64List? faved,
+  required Int64List selected,
+}) => RustLib.instance.api.crateApiFavFavSubmit(
+  folders: folders,
+  faved: faved,
+  selected: selected,
+);
+
+/// 面板打开时服务端说已在哪些收藏夹（`fav_state == 1`）。
+Int64List favFavedIds({required List<FavFolder> folders}) =>
+    RustLib.instance.api.crateApiFavFavFavedIds(folders: folders);
+
+/// 快速收藏夹回退：记住的还在就用它，不在就清掉记录、取第一个。
+QuickFavPick quickFavFolder({
+  required Int64List folders,
+  PlatformInt64? remembered,
+}) => RustLib.instance.api.crateApiFavQuickFavFolder(
+  folders: folders,
+  remembered: remembered,
+);
+
+/// 公开收藏夹（`attr & 1 == 0`，基线 `BiliUtils.isPublicFav`）。
+bool favFolderIsPublic({required PlatformInt64 attr}) =>
+    RustLib.instance.api.crateApiFavFavFolderIsPublic(attr: attr);
+
+/// 基线 `BiliUtils.isDefaultFav`（`attr & 2 == 0`）。
+bool favFolderIsDefault({required PlatformInt64 attr}) =>
+    RustLib.instance.api.crateApiFavFavFolderIsDefault(attr: attr);
 
 /// 收藏的一篇专栏。`opus_id` 是字符串，取消收藏时原样发回去。
 class FavArticleItem {
@@ -940,6 +986,36 @@ enum FavOrder {
   pubtime,
 }
 
+/// 收藏面板一行的显示状态。
+class FavPanelRow {
+  /// 服务端计数加上本次勾选的增减。
+  final PlatformInt64 count;
+
+  /// 已满且本次没勾：置灰、不可点、文案带「(已满)」。
+  final bool full;
+
+  /// 公开收藏夹（`attr & 1 == 0`）。
+  final bool public;
+
+  const FavPanelRow({
+    required this.count,
+    required this.full,
+    required this.public,
+  });
+
+  @override
+  int get hashCode => count.hashCode ^ full.hashCode ^ public.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FavPanelRow &&
+          runtimeType == other.runtimeType &&
+          count == other.count &&
+          full == other.full &&
+          public == other.public;
+}
+
 /// 追番/追剧列表里的一项。
 class FavPgcItem {
   final PlatformInt64? seasonId;
@@ -1270,6 +1346,36 @@ class FavSignature {
           ts == other.ts;
 }
 
+/// 收藏面板「完成」的差集与提交后的收藏状态。
+class FavSubmit {
+  /// 要加进的收藏夹，按面板顺序。
+  final Int64List add;
+
+  /// 要移出的收藏夹，按面板顺序。
+  final Int64List del;
+
+  /// 提交成功后「已收藏」该是什么。
+  final bool favedAfter;
+
+  const FavSubmit({
+    required this.add,
+    required this.del,
+    required this.favedAfter,
+  });
+
+  @override
+  int get hashCode => add.hashCode ^ del.hashCode ^ favedAfter.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FavSubmit &&
+          runtimeType == other.runtimeType &&
+          add == other.add &&
+          del == other.del &&
+          favedAfter == other.favedAfter;
+}
+
 /// 一个话题。
 class FavTopicItem {
   final PlatformInt64? id;
@@ -1344,6 +1450,31 @@ class FavTopicListResult {
           errorKind == other.errorKind &&
           errorDetail == other.errorDetail &&
           errorCode == other.errorCode;
+}
+
+/// 快速收藏落到哪个夹子。
+class QuickFavPick {
+  /// 列表为空时为空。
+  final PlatformInt64? folder;
+
+  /// 记住的夹子已不在列表里，宿主要清掉那条设置。
+  final bool forgetRemembered;
+
+  const QuickFavPick({
+    this.folder,
+    required this.forgetRemembered,
+  });
+
+  @override
+  int get hashCode => folder.hashCode ^ forgetRemembered.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QuickFavPick &&
+          runtimeType == other.runtimeType &&
+          folder == other.folder &&
+          forgetRemembered == other.forgetRemembered;
 }
 
 /// 个人空间收藏页的一组。

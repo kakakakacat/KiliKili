@@ -31,13 +31,8 @@ class FavPgcCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
-    final episode = item.newEpIndexShow;
-    final renewal = item.isFinish == 0 ? item.renewalTime : null;
-    final details = [
-      if (episode != null && episode.isNotEmpty) episode,
-      if (renewal != null && renewal.isNotEmpty) renewal,
-      if (item.progress?.isNotEmpty == true) item.progress!,
-    ].join(' · ');
+    // 最新一集 · 更新时间 · 进度的拼法在 Rust（`bili_domain::mine`，#426）。
+    final details = item.meta;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       child: CoverScrimCard(

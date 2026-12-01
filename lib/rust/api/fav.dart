@@ -1086,6 +1086,9 @@ enum FavMoveTarget {
 
 /// 一条笔记。删除时发布过的用 `cvid`，没发布的用 `note_id`。
 class FavNote {
+  /// 删除用的 id（公开笔记 `cvid`、未发布 `note_id`），规则在
+  /// `bili_domain::mine`（#426）。
+  final String delId;
   final String? webUrl;
   final String? title;
   final String? summary;
@@ -1095,6 +1098,7 @@ class FavNote {
   final String? noteId;
 
   const FavNote({
+    required this.delId,
     this.webUrl,
     this.title,
     this.summary,
@@ -1106,6 +1110,7 @@ class FavNote {
 
   @override
   int get hashCode =>
+      delId.hashCode ^
       webUrl.hashCode ^
       title.hashCode ^
       summary.hashCode ^
@@ -1119,6 +1124,7 @@ class FavNote {
       identical(this, other) ||
       other is FavNote &&
           runtimeType == other.runtimeType &&
+          delId == other.delId &&
           webUrl == other.webUrl &&
           title == other.title &&
           summary == other.summary &&
@@ -1204,6 +1210,8 @@ class FavPanelRow {
 
 /// 追番/追剧列表里的一项。
 class FavPgcItem {
+  /// 卡片封面底部那一行，规则在 `bili_domain::mine`（#426）；空串不画。
+  final String meta;
   final PlatformInt64? seasonId;
   final String? title;
   final String? cover;
@@ -1216,6 +1224,7 @@ class FavPgcItem {
   final String? progress;
 
   const FavPgcItem({
+    required this.meta,
     this.seasonId,
     this.title,
     this.cover,
@@ -1228,6 +1237,7 @@ class FavPgcItem {
 
   @override
   int get hashCode =>
+      meta.hashCode ^
       seasonId.hashCode ^
       title.hashCode ^
       cover.hashCode ^
@@ -1242,6 +1252,7 @@ class FavPgcItem {
       identical(this, other) ||
       other is FavPgcItem &&
           runtimeType == other.runtimeType &&
+          meta == other.meta &&
           seasonId == other.seasonId &&
           title == other.title &&
           cover == other.cover &&

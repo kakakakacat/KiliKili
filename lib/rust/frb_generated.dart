@@ -21005,16 +21005,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FavNote dco_decode_fav_note(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return FavNote(
-      webUrl: dco_decode_opt_String(arr[0]),
-      title: dco_decode_opt_String(arr[1]),
-      summary: dco_decode_opt_String(arr[2]),
-      message: dco_decode_opt_String(arr[3]),
-      pic: dco_decode_opt_String(arr[4]),
-      cvid: dco_decode_opt_String(arr[5]),
-      noteId: dco_decode_opt_String(arr[6]),
+      delId: dco_decode_String(arr[0]),
+      webUrl: dco_decode_opt_String(arr[1]),
+      title: dco_decode_opt_String(arr[2]),
+      summary: dco_decode_opt_String(arr[3]),
+      message: dco_decode_opt_String(arr[4]),
+      pic: dco_decode_opt_String(arr[5]),
+      cvid: dco_decode_opt_String(arr[6]),
+      noteId: dco_decode_opt_String(arr[7]),
     );
   }
 
@@ -21055,17 +21056,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FavPgcItem dco_decode_fav_pgc_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return FavPgcItem(
-      seasonId: dco_decode_opt_box_autoadd_i_64(arr[0]),
-      title: dco_decode_opt_String(arr[1]),
-      cover: dco_decode_opt_String(arr[2]),
-      isFinish: dco_decode_opt_box_autoadd_i_64(arr[3]),
-      badge: dco_decode_opt_String(arr[4]),
-      newEpIndexShow: dco_decode_opt_String(arr[5]),
-      renewalTime: dco_decode_opt_String(arr[6]),
-      progress: dco_decode_opt_String(arr[7]),
+      meta: dco_decode_String(arr[0]),
+      seasonId: dco_decode_opt_box_autoadd_i_64(arr[1]),
+      title: dco_decode_opt_String(arr[2]),
+      cover: dco_decode_opt_String(arr[3]),
+      isFinish: dco_decode_opt_box_autoadd_i_64(arr[4]),
+      badge: dco_decode_opt_String(arr[5]),
+      newEpIndexShow: dco_decode_opt_String(arr[6]),
+      renewalTime: dco_decode_opt_String(arr[7]),
+      progress: dco_decode_opt_String(arr[8]),
     );
   }
 
@@ -35941,6 +35943,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   FavNote sse_decode_fav_note(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_delId = sse_decode_String(deserializer);
     var var_webUrl = sse_decode_opt_String(deserializer);
     var var_title = sse_decode_opt_String(deserializer);
     var var_summary = sse_decode_opt_String(deserializer);
@@ -35949,6 +35952,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_cvid = sse_decode_opt_String(deserializer);
     var var_noteId = sse_decode_opt_String(deserializer);
     return FavNote(
+      delId: var_delId,
       webUrl: var_webUrl,
       title: var_title,
       summary: var_summary,
@@ -35995,6 +35999,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   FavPgcItem sse_decode_fav_pgc_item(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_meta = sse_decode_String(deserializer);
     var var_seasonId = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_title = sse_decode_opt_String(deserializer);
     var var_cover = sse_decode_opt_String(deserializer);
@@ -36004,6 +36009,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_renewalTime = sse_decode_opt_String(deserializer);
     var var_progress = sse_decode_opt_String(deserializer);
     return FavPgcItem(
+      meta: var_meta,
       seasonId: var_seasonId,
       title: var_title,
       cover: var_cover,
@@ -54852,6 +54858,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_fav_note(FavNote self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.delId, serializer);
     sse_encode_opt_String(self.webUrl, serializer);
     sse_encode_opt_String(self.title, serializer);
     sse_encode_opt_String(self.summary, serializer);
@@ -54890,6 +54897,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_fav_pgc_item(FavPgcItem self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.meta, serializer);
     sse_encode_opt_box_autoadd_i_64(self.seasonId, serializer);
     sse_encode_opt_String(self.title, serializer);
     sse_encode_opt_String(self.cover, serializer);

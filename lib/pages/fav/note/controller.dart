@@ -10,8 +10,8 @@ import 'package:get/get.dart';
 /// 选中态改用 [IdMultiSelectMixin]：列表项来自 Rust，字段是 final 的，
 /// 没法再往项上写 `checked`（见 `multi_select/id_based.dart` 的说明）。
 ///
-/// id 取哪一个跟着 [isPublish] 走：发布过的笔记删除时用 `cvid`，没发布的
-/// 用 `noteId`，两条接口的参数名也不同。取错的表现是删不掉而不是报错。
+/// id 取哪一个跟着 [isPublish] 走（发布过的用 `cvid`、没发布的用 `noteId`），
+/// 取数时 Rust 已按这一页的 [isPublish] 算好放在 `delId` 里。
 class FavNoteController
     extends CommonListController<List<FavNote>?, FavNote>
     with IdMultiSelectMixin<List<FavNote>?, FavNote, String> {
@@ -33,9 +33,9 @@ class FavNoteController
   @override
   final RxInt rxCount = 0.obs;
 
+  /// 取哪个 id 的规则在 Rust（`FavNote.delId`，`bili_domain::mine`，#426）。
   @override
-  String idOf(FavNote item) =>
-      (isPublish ? item.cvid : item.noteId) ?? item.webUrl ?? '';
+  String idOf(FavNote item) => item.delId;
 
   @override
   void handleSelect({bool checked = false, bool disableSelect = true}) {

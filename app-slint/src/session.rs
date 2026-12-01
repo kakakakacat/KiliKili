@@ -112,6 +112,21 @@ pub mod api {
     pub const LOGIN_LOG: &str = "/x/member/web/login/log";
     pub const COIN_LOG: &str = "/x/member/web/coin/log";
     pub const EXP_LOG: &str = "/x/member/web/exp/log";
+    // 收藏页其余标签（#426），基线 `Api.favPgc` / `pgcUpdate` / `pgcDel` /
+    // `favArticle` / `communityAction` / `noteList` / `userNoteList` / `delNote` /
+    // `favTopicList` / `delFavTopic` / `favPugv` / `delFavPugv`
+    pub const FAV_PGC: &str = "/x/space/bangumi/follow/list";
+    pub const PGC_UPDATE: &str = "/pgc/web/follow/status/update";
+    pub const PGC_DEL: &str = "/pgc/web/follow/del";
+    pub const FAV_ARTICLE: &str = "/x/polymer/web-dynamic/v1/opus/feed/fav";
+    pub const COMMUNITY_ACTION: &str = "/x/community/cosmo/interface/simple_action";
+    pub const NOTE_LIST: &str = "/x/note/list";
+    pub const USER_NOTE_LIST: &str = "/x/note/publish/list/user";
+    pub const DEL_NOTE: &str = "/x/note/del";
+    pub const FAV_TOPIC_LIST: &str = "/x/topic/web/fav/list";
+    pub const DEL_FAV_TOPIC: &str = "/x/topic/fav/sub/cancel";
+    pub const FAV_PUGV: &str = "/pugv/app/web/favorite/page";
+    pub const DEL_FAV_PUGV: &str = "/pugv/app/web/favorite/del";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -414,6 +429,18 @@ mod tests {
             api::SORT_FAV_FOLDER,
             api::SORT_FAV,
             api::UPLOAD_IMAGE,
+            api::FAV_PGC,
+            api::PGC_UPDATE,
+            api::PGC_DEL,
+            api::FAV_ARTICLE,
+            api::COMMUNITY_ACTION,
+            api::NOTE_LIST,
+            api::USER_NOTE_LIST,
+            api::DEL_NOTE,
+            api::FAV_TOPIC_LIST,
+            api::DEL_FAV_TOPIC,
+            api::FAV_PUGV,
+            api::DEL_FAV_PUGV,
         ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }

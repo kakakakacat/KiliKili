@@ -238,6 +238,8 @@ pub struct FavDetail {
 /// 追番/追剧列表里的一项。
 #[derive(Debug, Clone)]
 pub struct FavPgcItem {
+    /// 卡片封面底部那一行，规则在 `bili_domain::mine`（#426）；空串不画。
+    pub meta: String,
     pub season_id: Option<i64>,
     pub title: Option<String>,
     pub cover: Option<String>,
@@ -309,6 +311,9 @@ pub struct FavArticleList {
 /// 一条笔记。删除时发布过的用 `cvid`，没发布的用 `note_id`。
 #[derive(Debug, Clone)]
 pub struct FavNote {
+    /// 删除用的 id（公开笔记 `cvid`、未发布 `note_id`），规则在
+    /// `bili_domain::mine`（#426）。
+    pub del_id: String,
     pub web_url: Option<String>,
     pub title: Option<String>,
     pub summary: Option<String>,
@@ -575,6 +580,7 @@ pub async fn fetch_fav_pgc(
                     .list
                     .into_iter()
                     .map(|i| FavPgcItem {
+                        meta: i.meta(),
                         season_id: i.season_id,
                         title: i.title,
                         cover: i.cover,
@@ -735,6 +741,7 @@ pub async fn fetch_fav_notes(context: FavContext, page: i64, published: bool) ->
             data: Some(
                 list.into_iter()
                     .map(|n| FavNote {
+                        del_id: n.del_id(published),
                         web_url: n.web_url,
                         title: n.title,
                         summary: n.summary,

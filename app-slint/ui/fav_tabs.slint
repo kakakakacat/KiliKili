@@ -1,0 +1,747 @@
+// 收藏页的其余六个标签（#426，EPIC #351 模块 5）：追番 / 追剧（子标签「想看 /
+// 在看 / 看过」，卡片「⋮」改状态或取消，长按 / 右键多选后底栏批量改状态）、
+// 专栏（「×」取消收藏）、笔记（子标签「未发布 / 公开」，长按 / 右键多选后删除）、
+// 话题（长按 / 右键取消收藏）、课堂（「×」取消收藏）。照 Flutter
+// `lib/pages/fav/{pgc,article,note,topic,cheese}/`。
+//
+// 取数、到底判定、写操作与文案在 Rust（src/fav_tabs.rs、`bili_domain::mine`），
+// 这里只摆放、把点击交回去。
+import { ListView, Button } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { Badge, MenuRow, TextButton, ConfirmLayer } from "history_page.slint";
+
+// 一项。文案都由 Rust 写好，空串不画。
+export struct FavTabCard {
+    // 追番 / 课堂 / 笔记的标题，专栏的正文，话题的「# 名字」。
+    title: string,
+    // 第二行：专栏作者、笔记摘要。
+    sub: string,
+    // 追番「最新一集 · 更新 · 进度」、课堂状态（封面底部）；专栏赞数、笔记说明。
+    meta: string,
+    // 课堂「收藏于…」、专栏发布时间。
+    date: string,
+    // 封面右上角角标。
+    badge: string,
+    cover: image,
+    cover-url: string,
+    checked: bool,
+}
+
+export global FavTabs {
+    // 0 追番 / 追剧、1 课堂、2 专栏、3 笔记、4 话题；-1 是「视频」标签。
+    in property <int> mode: -1;
+    in property <[string]> subs;
+    in property <int> sub;
+    in property <[FavTabCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <bool> all-checked;
+    // 多选底栏右侧的按钮（追番「标记为…」、笔记「删除」）。
+    in property <[string]> batch-actions;
+    // 追番「⋮」菜单：几行文案，当前状态那一行（打勾、点不了）。
+    in property <bool> menu-open;
+    in property <[string]> menu-rows;
+    in property <int> menu-current: -1;
+    in property <bool> confirming;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+
+    callback select-sub(int);
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback long-pressed(int);
+    // 卡片上的「⋮」或「×」。
+    callback action(int);
+    callback select-all();
+    callback cancel-select();
+    callback batch(int);
+    callback menu-chosen(int);
+    callback menu-cancel();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+// 按下 500ms 没松开算长按、右键也算（基线移动端长按、桌面右键）。
+component PressArea inherits TouchArea {
+    callback tapped();
+    callback held();
+    property <bool> armed;
+    property <bool> swallow;
+    mouse-cursor: pointer;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            self.armed = true;
+        } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+            self.held();
+        } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+            self.armed = false;
+        }
+    }
+    clicked => {
+        if self.swallow {
+            self.swallow = false;
+        } else {
+            self.tapped();
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow = true;
+            root.held();
+        }
+    }
+}
+
+// 多选遮罩（基线 selectMask）。
+component CheckMask inherits Rectangle {
+    background: #00000080;
+    Rectangle {
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: Theme.primary;
+        Image {
+            source: @image-url("icons/check.svg");
+            width: 26px;
+            height: 26px;
+            colorize: Theme.on-primary;
+        }
+    }
+}
+
+// 圆形小按钮（「⋮」「×」）。
+component SmallAction inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: 29px;
+    height: 29px;
+    border-radius: 14.5px;
+    background: t.has-hover ? Theme.hover-fill : transparent;
+    Image {
+        source: root.icon;
+        width: 18px;
+        height: 18px;
+        colorize: Theme.outline;
+    }
+
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 封面卡（基线 `CoverScrimCard`）：追番竖封面（3:4）、课堂横封面；封面右上角
+// 角标，底部一条遮罩写说明；封面下标题，右下角日期与「⋮ / ×」。
+component CoverTile inherits Rectangle {
+    in property <FavTabCard> item;
+    in property <image> action-icon;
+    callback clicked();
+    callback long-pressed();
+    callback action();
+
+    border-radius: Theme.card-radius;
+    clip: true;
+    background: press.has-hover ? Theme.hover-fill : transparent;
+
+    press := PressArea {
+        tapped => {
+            root.clicked();
+        }
+        held => {
+            root.long-pressed();
+        }
+    }
+
+    cover-area := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height - Theme.card-text-extent;
+        border-radius: Theme.card-radius;
+        clip: true;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: ImageFit.cover;
+        }
+
+        if item.meta != "": Rectangle {
+            y: parent.height - self.height;
+            height: 30px;
+            background: @linear-gradient(0deg, #00000099 0%, #00000000 100%);
+            Text {
+                x: 8px;
+                y: parent.height - self.height - 6px;
+                width: parent.width - 16px;
+                text: item.meta;
+                color: white;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        if item.badge != "": Badge {
+            x: parent.width - self.width - 6px;
+            y: 6px;
+            text: item.badge;
+        }
+    }
+
+    text-area := Rectangle {
+        x: 0;
+        y: cover-area.height;
+        width: parent.width;
+        height: Theme.card-text-extent;
+        property <length> line-mid: 6px + Theme.title-font-size * Theme.title-line-height * 1.5;
+
+        act := SmallAction {
+            x: parent.width - self.width - 2px;
+            y: parent.line-mid - self.height / 2;
+            icon: root.action-icon;
+            clicked => {
+                root.action();
+            }
+        }
+
+        date-label := Text {
+            x: act.x - self.width - 2px;
+            y: parent.line-mid - self.height / 2;
+            text: item.date;
+            font-size: 11px;
+            color: Theme.outline;
+        }
+
+        Text {
+            x: 2px;
+            y: 6px;
+            width: date-label.x - 8px;
+            height: Theme.title-font-size * Theme.title-line-height * 2;
+            text: item.title;
+            font-size: Theme.title-font-size;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+    }
+
+    if item.checked: CheckMask {
+        width: cover-area.width;
+        height: cover-area.height;
+        x: 0;
+        y: 0;
+        border-radius: Theme.card-radius;
+    }
+}
+
+// 横排一行（基线 `FavArticleCard` / `FavNoteCard`）：左封面（有才画），右边
+// 标题两行、第二行、底部一行；专栏右下角「×」。
+component RowTile inherits Rectangle {
+    in property <FavTabCard> item;
+    // 专栏：作者 + 「赞数  ·  时间」，带「×」；笔记：摘要 + 说明。
+    in property <bool> article;
+    callback clicked();
+    callback long-pressed();
+    callback action();
+
+    border-radius: 8px;
+    background: press.has-hover ? Theme.hover-fill : transparent;
+
+    press := PressArea {
+        tapped => {
+            root.clicked();
+        }
+        held => {
+            root.long-pressed();
+        }
+    }
+
+    property <bool> has-cover: item.cover-url != "";
+    property <length> cover-h: root.height - 10px;
+    property <length> cover-w: has-cover ? cover-h * Theme.cover-ratio : 0px;
+
+    if has-cover: Rectangle {
+        x: 12px;
+        y: 5px;
+        width: cover-w;
+        height: cover-h;
+        border-radius: 8px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: ImageFit.cover;
+        }
+
+        if item.checked: CheckMask { }
+    }
+
+    property <length> text-x: 12px + (has-cover ? cover-w + 10px : 0px);
+    property <length> text-w: root.width - text-x - 12px;
+
+    Text {
+        x: text-x;
+        y: 5px;
+        width: text-w;
+        height: 14px * 1.42 * 2;
+        text: item.title;
+        font-size: 14px;
+        color: Theme.on-surface;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+
+    Text {
+        x: text-x;
+        y: article ? root.height - 5px - 13px - 3px - 13px : (root.height - self.height) / 2 + 8px;
+        width: text-w;
+        text: item.sub;
+        font-size: article ? 13px : 14px;
+        color: Theme.outline;
+        overflow: elide;
+    }
+
+    if article: HorizontalLayout {
+        x: text-x;
+        y: root.height - 5px - 13px;
+        width: text-w - 36px;
+        height: 13px;
+        spacing: 2px;
+        if item.meta != "": Image {
+            source: @image-url("icons/thumb_up.svg");
+            width: 13px;
+            height: 13px;
+            colorize: Theme.outline;
+        }
+        Text {
+            text: item.meta + (item.meta != "" && item.date != "" ? "  ·  " : "") + item.date;
+            font-size: 13px;
+            color: Theme.outline;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+
+    if !article: Text {
+        x: text-x;
+        y: root.height - 5px - self.height;
+        width: text-w;
+        text: item.meta;
+        font-size: 13px;
+        color: Theme.outline;
+        overflow: elide;
+    }
+
+    if article: SmallAction {
+        x: root.width - self.width - 8px;
+        y: root.height - self.height;
+        icon: @image-url("icons/close.svg");
+        clicked => {
+            root.action();
+        }
+    }
+
+    // 没有封面的笔记也要看得出勾没勾上。
+    if item.checked && !has-cover: Rectangle {
+        border-radius: 8px;
+        background: Theme.primary.with-alpha(0.12);
+    }
+}
+
+// 话题小块（基线：「# 名字」，圆角 6、底色 onInverseSurface）。
+component TopicChip inherits Rectangle {
+    in property <FavTabCard> item;
+    callback clicked();
+    callback long-pressed();
+    border-radius: 6px;
+    background: press.has-hover ? Theme.hover-fill : Theme.on-inverse-surface;
+    press := PressArea {
+        tapped => {
+            root.clicked();
+        }
+        held => {
+            root.long-pressed();
+        }
+    }
+
+    Text {
+        x: 11px;
+        width: parent.width - 22px;
+        text: item.title;
+        font-size: 14px;
+        color: Theme.on-surface-variant;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+}
+
+// 子标签（基线：胶囊指示器，选中 secondaryContainer）。
+component SubTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    width: label.preferred-width + 24px;
+    height: 32px;
+    border-radius: 16px;
+    background: selected ? Theme.secondary-container : t.has-hover ? Theme.hover-fill : transparent;
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        color: selected ? Theme.on-secondary-container : Theme.outline;
+    }
+
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 六个标签共用的身体：子标签、网格 / 列表、多选底栏、「⋮」菜单、确认框。
+export component FavTabsBody inherits Rectangle {
+    property <int> mode: FavTabs.mode;
+    property <[FavTabCard]> items: FavTabs.items;
+    property <length> pad: 12px;
+    property <length> avail: root.width - 2 * pad;
+    // 每行几列、格子多大：追番 / 课堂按卡片最大宽度，专栏 / 笔记一行最宽两张卡，
+    // 话题按小卡宽度（基线 `coverCardDelegate` / `videoCardHDelegate` /
+    // `maxCrossAxisExtent: smallCardWidth`）。
+    property <length> max-w: mode == 2 || mode == 3 ? Theme.card-max-width * 2 : Theme.card-max-width;
+    property <length> gap-x: mode == 4 ? 12px : mode <= 1 ? 8px : 0px;
+    property <length> gap-y: mode == 4 ? 12px : mode <= 1 ? 8px : 0px;
+    property <int> cols: max(1, ceil(avail / (max-w + gap-x)));
+    property <length> cell-w: (avail - gap-x * (cols - 1)) / cols;
+    property <length> cell-h: mode == 0 ? cell-w * 4 / 3 + Theme.card-text-extent
+        : mode == 1 ? cell-w / Theme.cover-ratio + Theme.card-text-extent
+        : mode == 4 ? 30px : 100px;
+    property <int> rows: ceil(items.length / cols);
+    property <bool> has-subs: FavTabs.subs.length > 0;
+    // 列表顶部留白（基线：专栏 / 笔记 7，其余 safeSpace）。
+    property <length> top-pad: mode == 2 || mode == 3 ? 7px : pad;
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+    property <int> scroll-token: FavTabs.scroll-token;
+
+    function maybe-load-more() {
+        if FavTabs.phase == FeedPhase.ready && FavTabs.footer == FooterPhase.idle && items.length > 0 {
+            if -list.content-y + list.visible-height + cell-h + root.height / 2 >= list.content-height {
+                FavTabs.load-more();
+            }
+        }
+    }
+
+    sub-bar := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: has-subs ? 44px : 0px;
+        visible: has-subs;
+        HorizontalLayout {
+            padding-left: 8px;
+            spacing: 6px;
+            alignment: start;
+            for t[i] in FavTabs.subs: SubTab {
+                y: (parent.height - self.height) / 2;
+                text: t;
+                selected: i == FavTabs.sub;
+                clicked => {
+                    FavTabs.select-sub(i);
+                }
+            }
+        }
+    }
+
+    property <length> body-y: sub-bar.height;
+    property <length> bar-h: FavTabs.selecting ? 52px : 0px;
+    property <length> body-h: root.height - body-y - bar-h;
+
+    if FavTabs.phase == FeedPhase.loading: Rectangle {
+        x: 0;
+        y: body-y;
+        width: root.width;
+        height: body-h;
+        for r in min(3, ceil(10 / cols)): Rectangle {
+            y: pad + r * (cell-h + gap-y);
+            height: cell-h;
+            for c in cols: Rectangle {
+                x: pad + c * (cell-w + gap-x);
+                width: cell-w - 8px;
+                height: cell-h - 8px;
+                border-radius: Theme.card-radius;
+                background: Theme.surface-container-highest;
+            }
+        }
+    }
+
+    if FavTabs.phase == FeedPhase.error || (FavTabs.phase == FeedPhase.ready && items.length == 0): Rectangle {
+        x: 0;
+        y: body-y;
+        width: root.width;
+        height: body-h;
+        VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            Text {
+                horizontal-alignment: center;
+                text: FavTabs.phase == FeedPhase.error ? FavTabs.error : "没有数据";
+                color: Theme.outline;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Button {
+                    text: "重试";
+                    clicked => {
+                        FavTabs.retry();
+                    }
+                }
+            }
+        }
+    }
+
+    list := ListView {
+        x: 0;
+        y: body-y;
+        width: root.width;
+        height: body-h;
+        visible: FavTabs.phase == FeedPhase.ready && items.length > 0;
+        for r in rows + 1: Rectangle {
+            height: r < rows ? cell-h + gap-y + (r == 0 ? top-pad : 0px) : 64px;
+            if r < rows: Rectangle {
+                for c in cols: Rectangle {
+                    property <int> index: r * cols + c;
+                    x: (mode == 2 || mode == 3 ? 0px : pad) + c * (cell-w + gap-x);
+                    y: r == 0 ? top-pad : 0px;
+                    width: mode == 2 || mode == 3 ? root.width / cols : cell-w;
+                    height: cell-h;
+                    visible: index < items.length;
+                    if mode <= 1: CoverTile {
+                        item: items[index];
+                        action-icon: mode == 0 ? @image-url("icons/more_vert.svg") : @image-url("icons/close.svg");
+                        clicked => {
+                            FavTabs.clicked(index);
+                        }
+                        long-pressed => {
+                            FavTabs.long-pressed(index);
+                        }
+                        action => {
+                            FavTabs.action(index);
+                        }
+                    }
+                    if mode == 2 || mode == 3: RowTile {
+                        item: items[index];
+                        article: mode == 2;
+                        clicked => {
+                            FavTabs.clicked(index);
+                        }
+                        long-pressed => {
+                            FavTabs.long-pressed(index);
+                        }
+                        action => {
+                            FavTabs.action(index);
+                        }
+                    }
+                    if mode == 4: TopicChip {
+                        item: items[index];
+                        clicked => {
+                            FavTabs.clicked(index);
+                        }
+                        long-pressed => {
+                            FavTabs.long-pressed(index);
+                        }
+                    }
+                }
+            }
+            if r == rows: Text {
+                text: FavTabs.footer == FooterPhase.loading ? "加载中…"
+                    : FavTabs.footer == FooterPhase.error ? "加载失败：\{FavTabs.footer-error}，点击重试"
+                    : FavTabs.footer == FooterPhase.end ? "没有更多了" : "";
+                color: FavTabs.footer == FooterPhase.error ? Theme.error : Theme.outline;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                TouchArea {
+                    enabled: FavTabs.footer == FooterPhase.error;
+                    clicked => {
+                        FavTabs.retry();
+                    }
+                }
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+
+    // 多选底栏（基线：取消、全选，右边「标记为…」或「删除」）。
+    if FavTabs.selecting: Rectangle {
+        x: 0;
+        y: root.height - self.height;
+        width: root.width;
+        height: 52px;
+        background: Theme.on-inverse-surface;
+        Rectangle {
+            y: 0;
+            height: 0.5px;
+            background: Theme.outline.with-alpha(0.5);
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 4px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/close.svg");
+                clicked => {
+                    FavTabs.cancel-select();
+                }
+            }
+
+            Rectangle {
+                width: all-row.preferred-width + 12px;
+                all-row := HorizontalLayout {
+                    x: 6px;
+                    spacing: 8px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 18px;
+                        height: 18px;
+                        border-radius: 2px;
+                        border-width: FavTabs.all-checked ? 0px : 2px;
+                        border-color: Theme.on-surface-variant;
+                        background: FavTabs.all-checked ? Theme.primary : transparent;
+                        if FavTabs.all-checked: Image {
+                            source: @image-url("icons/check.svg");
+                            width: 16px;
+                            height: 16px;
+                            colorize: Theme.on-primary;
+                        }
+                    }
+
+                    Text {
+                        text: "全选";
+                        color: Theme.on-surface;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        FavTabs.select-all();
+                    }
+                }
+            }
+
+            Text {
+                text: "已选 " + FavTabs.checked-count;
+                color: Theme.outline;
+                font-size: 13px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            for a[i] in FavTabs.batch-actions: TextButton {
+                y: (parent.height - self.height) / 2;
+                text: a;
+                tint: Theme.on-surface-variant;
+                clicked => {
+                    FavTabs.batch(i);
+                }
+            }
+        }
+    }
+
+    // 追番「⋮」菜单（基线 `showPgcFollowDialog`）。
+    if FavTabs.menu-open: Rectangle {
+        background: #00000052;
+        TouchArea {
+            clicked => {
+                FavTabs.menu-cancel();
+            }
+        }
+
+        Rectangle {
+            width: min(root.width - 48px, 300px);
+            height: menu-box.preferred-height;
+            border-radius: 24px;
+            clip: true;
+            background: Theme.surface-container-highest;
+            TouchArea { }
+            menu-box := VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                for t[i] in FavTabs.menu-rows: Rectangle {
+                    height: 44px;
+                    property <bool> current: i == FavTabs.menu-current;
+                    background: !current && mt.has-hover ? Theme.hover-fill : transparent;
+                    Text {
+                        x: 26px;
+                        text: t;
+                        font-size: 14px;
+                        color: current ? Theme.outline : Theme.on-surface;
+                        vertical-alignment: center;
+                    }
+
+                    if current: Image {
+                        x: parent.width - self.width - 24px;
+                        source: @image-url("icons/check.svg");
+                        width: 22px;
+                        height: 22px;
+                        colorize: Theme.outline;
+                    }
+                    mt := TouchArea {
+                        enabled: !current;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            FavTabs.menu-chosen(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if FavTabs.confirming: ConfirmLayer {
+        title: FavTabs.confirm-text;
+        text: "";
+        ok: FavTabs.confirm-ok;
+        accept => {
+            FavTabs.confirm-accept();
+        }
+        cancel => {
+            FavTabs.confirm-cancel();
+        }
+    }
+}

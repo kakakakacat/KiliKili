@@ -512,6 +512,10 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#426 分支，叠在 #425 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
+（碰到的宿主文件此前都已有实质改动）、新增 **+2**（`app-slint/src/fav_tabs.rs`、`app-slint/ui/fav_tabs.slint`）、
+删除 0，见 §6 后的 #426 一节。
+
 2026-12-01（#425 分支，叠在 #424 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
 （碰到的宿主文件此前都已有实质改动）、新增 **+3**（`app-slint/src/fav_edit.rs`、`app-slint/ui/fav_edit.slint`、
 `app-slint/ui/icons/arrow_up.svg`）、删除 0，见 §6 后的 #425 一节。
@@ -1251,3 +1255,21 @@ Slint 用，随 Flutter 改接 `bili-store`（ADR-005 决策五 E2，#407 起待
 
 按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+3**（`app-slint/src/fav_edit.rs`、
 `app-slint/ui/fav_edit.slint`、`app-slint/ui/icons/arrow_up.svg`）、删除 0。
+
+### 收藏页其余标签的剩余判定下沉 Rust（#426，2026-12-01）
+
+规则在 `bili_domain::mine` 的「收藏页其余标签」一节（带单测），FRB 在取数时直接算好挂在结果上，
+Flutter 改接、删掉 Dart 原判定：
+
+- `lib/pages/fav/pgc/widget/item.dart`：卡片说明行「最新一集 · 未完结时的更新时间 · 进度」
+  （`FavPgcItem.meta`）。
+- `lib/pages/fav/note/controller.dart`：删除用的 id（公开笔记 `cvid`、未发布 `noteId`，都没有退到
+  `webUrl`；`FavNote.delId`）。
+- `lib/pages/fav/topic/controller.dart`：按 `total` 判到底改用 `RustHistory.reachedTotal`
+  （`mine::reached_total`）。
+
+**同步上游时**：上游若改以上规则，改 `bili_domain::mine` 及单测，不要把 Dart 判定带回来。课堂角标
+`marks.join('|')` 仍在 `MemberCheeseItem`（个人空间课程页共用这张卡），随个人空间课程页一起下沉。
+
+按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+2**（`app-slint/src/fav_tabs.rs`、
+`app-slint/ui/fav_tabs.slint`）、删除 0。

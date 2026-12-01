@@ -1,5 +1,5 @@
 // 收藏页、收藏夹详情与收藏夹内搜索（#424，EPIC #351 模块 5）。照 Flutter
-// `FavPage`（标签栏：本单只有「视频」，其余标签随 #426，置灰）+ `FavVideoPage`
+// `FavPage`（标签栏：「视频」在这里，其余六个在 fav_tabs.slint，#426）+ `FavVideoPage`
 // （我创建的收藏夹网格）、`FavDetailPage`（头部：封面、标题、创建者、简介、
 // 数量与公开性；排序、页码顺序、菜单；长按 / 右键多选：全选 / 复制 / 移动 /
 // 删除；卡片右下角取消收藏）与 `FavSearchPage`。
@@ -13,6 +13,7 @@ import { CardText, Stat } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
 import { Badge, MenuRow, SelectBar, ConfirmLayer, Tab } from "history_page.slint";
+import { FavTabsBody } from "fav_tabs.slint";
 
 // 一个收藏夹（收藏页网格的一张卡）。
 export struct FavFolderCard {
@@ -44,8 +45,10 @@ export struct FavItemCard {
 }
 
 export global Fav {
-    // 标签（基线 `FavTabType`）。只有「视频」迁了，其余置灰（#426）。
+    // 标签（基线 `FavTabType`）。「视频」以外的六个在 fav_tabs.slint（#426）。
     in property <[string]> tabs: ["视频", "追番", "追剧", "专栏", "笔记", "话题", "课堂"];
+    // 当前标签，Rust 在 `select-tab` 里改。
+    in-out property <int> tab;
     in property <[FavFolderCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
@@ -888,7 +891,8 @@ export component FavPage inherits Rectangle {
                 overflow: elide;
             }
 
-            IconButton {
+            // 只在「视频」标签显示（基线 `_showVideoFavMenu`）。
+            if Fav.tab == 0: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/add.svg");
                 clicked => {
@@ -896,7 +900,7 @@ export component FavPage inherits Rectangle {
                 }
             }
 
-            IconButton {
+            if Fav.tab == 0: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/sort.svg");
                 clicked => {
@@ -904,7 +908,7 @@ export component FavPage inherits Rectangle {
                 }
             }
 
-            IconButton {
+            if Fav.tab == 0: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/search.svg");
                 clicked => {
@@ -920,9 +924,7 @@ export component FavPage inherits Rectangle {
                 alignment: start;
                 for t[i] in Fav.tabs: Tab {
                     text: t;
-                    // 只有「视频」迁了；其余随 #426，点了提示。
-                    selected: i == 0;
-                    opacity: i == 0 ? 1 : 0.5;
+                    selected: i == Fav.tab;
                     clicked => {
                         Fav.select-tab(i);
                     }
@@ -936,7 +938,9 @@ export component FavPage inherits Rectangle {
             }
         }
 
-        FolderGrid {
+        if Fav.tab != 0: FavTabsBody { }
+
+        if Fav.tab == 0: FolderGrid {
             items: Fav.items;
             phase: Fav.phase;
             error: Fav.error;

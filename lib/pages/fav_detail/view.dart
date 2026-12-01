@@ -193,7 +193,7 @@ class _FavDetailPageState extends State<FavDetailPage>
       ),
       Obx(() {
         final attr = controller.folderInfo.value?.attr ?? -1;
-        return attr == -1 || !BiliUtils.isPublicFav(attr)
+        return attr == -1 || !RustFav.isPublicFolder(attr)
             ? const SizedBox.shrink()
             : IconButton(
                 iconSize: 22,
@@ -258,7 +258,7 @@ class _FavDetailPageState extends State<FavDetailPage>
                     '${controller.favState.value == 1 ? '取消' : ''}收藏',
                   ),
                 ),
-              if (BiliUtils.isPublicFav(attr))
+              if (RustFav.isPublicFolder(attr))
                 PopupMenuItem(
                   onTap: () => showModalBottomSheet(
                     context: context,
@@ -279,7 +279,7 @@ class _FavDetailPageState extends State<FavDetailPage>
                   onTap: controller.cleanFav,
                   child: const Text('清除失效内容'),
                 ),
-                if (!BiliUtils.isDefaultFav(attr)) ...[
+                if (!RustFav.isDefaultFolder(attr)) ...[
                   const PopupMenuDivider(height: 12),
                   PopupMenuItem(
                     onTap: () => showConfirmDialog(

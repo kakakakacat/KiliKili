@@ -7,7 +7,7 @@
 // 等「设置」模块（10）要支持换主题色时，再把调色算法放进 Rust、这里改成由
 // Rust 注入。
 //
-// 深色 / 浅色（#347）：默认跟随系统，可以在首页顶栏手动切。选的是哪一档、
+// 深色 / 浅色（#347）：默认跟随系统，可以在「我的」页右上角手动切（#421）。选的是哪一档、
 // 按哪个顺序切、存在哪，都在 Rust（src/theme.rs）；它把结果写进
 // `Palette.color-scheme`，于是这里的配色和 std-widgets 的控件（滚动条、输入框）
 // 一起变。
@@ -19,7 +19,7 @@ export enum ThemeMode { system, light, dark }
 
 export global Theme {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-    // 当前选的档位，顶栏按钮据此换图标。Rust 写入。
+    // 当前选的档位，「我的」页的主题按钮据此换图标。Rust 写入。
     in property <ThemeMode> mode: ThemeMode.system;
     // 切到下一档。
     callback cycle-mode();
@@ -34,7 +34,12 @@ export global Theme {
     out property <color> on-surface-variant: dark ? #d5c2c6 : #514347;
     out property <color> outline: dark ? #9e8c90 : #837377;
     out property <color> surface-container-low: dark ? #22191c : #fff0f2;
+    // 「我的」页的卡片底与描边（#421）：M3 的 surfaceContainerLowest / outlineVariant。
+    out property <color> surface-container-lowest: dark ? #140c0e : #ffffff;
+    out property <color> outline-variant: dark ? #514347 : #d5c2c6;
     out property <color> surface-container-highest: dark ? #3c3235 : #f0dee1;
+    // 表头底色（日志表格，#412）：M3 的 onInverseSurface（中性色 95 / 20）。
+    out property <color> on-inverse-surface: dark ? #372e30 : #fdedef;
     out property <color> shadow: #000000;
     out property <color> error: dark ? #ffb4ab : #ba1a1a;
     out property <color> on-error: dark ? #690005 : #ffffff;

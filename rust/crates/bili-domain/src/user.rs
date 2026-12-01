@@ -263,7 +263,7 @@ pub struct LaterPage {
 /// 一条稍后再看。
 ///
 /// 同样不带 Widget：基线 `LaterItemModel` 的 `label` / `progressIndicator`
-/// 是渲染，留在宿主；判据所需的原始值在这里。
+/// 是渲染，留在宿主；角标与进度的判定在 `crate::mine`（#421）。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct LaterItem {
     pub aid: Option<i64>,

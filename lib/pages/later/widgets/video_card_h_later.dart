@@ -13,30 +13,36 @@ import 'package:kilikili/utils/platform_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 角标。基线把它做成 `LaterItemModel.label`（一个返回 Widget 的 getter）
-/// ——那是渲染，随 S7 #57 搬到这里；判据所需的原始值
-/// （`isCharging` / `isCooperation` / `pgcLabel` / `isPugv`）由 Rust 给。
+/// 角标。判定（优先级、要不要让到顶部信息行下面）在 Rust
+/// （[LaterItem.badgeView]，#421），这里只管文案、颜色与位置。
 Widget? laterLabel(LaterItem item) {
-  final duration = item.duration;
+  final badge = item.badgeView;
+  if (badge == null) return null;
   // #124 的顶部信息行不存在时，保留角标原来的贴顶位置。
-  final top =
-      (duration != null && duration > 0) ||
-          (item.isPgc != true && (item.view != null || item.danmaku != null))
-      ? 54.0
-      : 6.0;
-  if (item.isCharging) {
-    return PBadge(text: '充电专属', top: top, right: 6.0, type: .error);
+  final top = badge.belowTopRow ? 54.0 : 6.0;
+  return switch (badge.kind) {
+    LaterBadgeKind.charging => PBadge(
+      text: '充电专属',
+      top: top,
+      right: 6.0,
+      type: .error,
+    ),
+    LaterBadgeKind.cooperation => PBadge(text: '合作', top: top, right: 6.0),
+    LaterBadgeKind.pgc => PBadge(text: badge.text, top: top, right: 6.0),
+    LaterBadgeKind.pugv => PBadge(text: '课堂', top: top, right: 6.0),
+  };
+}
+
+/// 「看到哪」或时长的文案。判定在 Rust（[LaterItem.progressView]），
+/// 时长的格式化是宿主的。没有进度也没有时长时为 `null`。
+String? laterProgressText(LaterItem item) {
+  final view = item.progressView;
+  if (view.hasProgress) {
+    return view.finished
+        ? '已看完'
+        : '${DurationUtils.formatDuration(item.progress)}/${DurationUtils.formatDuration(item.duration)}';
   }
-  if (item.isCooperation == 1) {
-    return PBadge(text: '合作', top: top, right: 6.0);
-  }
-  if (item.pgcLabel != null) {
-    return PBadge(text: item.pgcLabel, top: top, right: 6.0);
-  }
-  if (item.isPugv == true) {
-    return PBadge(text: '课堂', top: top, right: 6.0);
-  }
-  return null;
+  return view.showDuration ? DurationUtils.formatDuration(item.duration) : null;
 }
 
 /// 封面上的进度条与时长角标。
@@ -48,17 +54,16 @@ Iterable<Widget> laterProgressIndicator(
   LaterItem item,
   ColorScheme colorScheme,
 ) sync* {
-  final progress = item.progress;
-  final duration = item.duration;
-  if (progress != null && progress != 0 && duration != null && duration != 0) {
-    yield PBadge(
-      text: progress == -1
-          ? '已看完'
-          : '${DurationUtils.formatDuration(progress)}/${DurationUtils.formatDuration(duration)}',
-      right: 6,
-      bottom: 8,
-      type: .gray,
-    );
+  final view = item.progressView;
+  final text = laterProgressText(item);
+  if (text == null) return;
+  yield PBadge(
+    text: text,
+    right: 6,
+    bottom: view.hasProgress ? 8 : 6.0,
+    type: .gray,
+  );
+  if (view.hasProgress) {
     yield Positioned(
       left: 0,
       bottom: 0,
@@ -66,15 +71,8 @@ Iterable<Widget> laterProgressIndicator(
       child: VideoProgressIndicator(
         color: colorScheme.primary,
         backgroundColor: colorScheme.secondaryContainer,
-        progress: progress == -1 ? 1 : progress / duration,
+        progress: view.ratio,
       ),
-    );
-  } else if (duration != null && duration > 0) {
-    yield PBadge(
-      text: DurationUtils.formatDuration(duration),
-      right: 6.0,
-      bottom: 6.0,
-      type: .gray,
     );
   }
 }
@@ -97,11 +95,9 @@ class VideoCardHLater extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
     final enableMultiSelect = ctr.enableMultiSelect.value;
-    final progress = videoItem.progress;
-    final duration = videoItem.duration;
-    final hasProgress =
-        progress != null && progress != 0 && duration != null && duration != 0;
-    final isPgc = videoItem.isPgc == true && videoItem.seasonTitle != null;
+    final progressView = videoItem.progressView;
+    final hasProgress = progressView.hasProgress;
+    final isPgc = videoItem.pgcCard;
     final label = laterLabel(videoItem);
     final onLongPress = enableMultiSelect
         ? null
@@ -127,13 +123,7 @@ class VideoCardHLater extends StatelessWidget {
                 (StatType.play, videoItem.view),
                 (StatType.danmaku, videoItem.danmaku),
               ],
-        topDuration: hasProgress || (duration != null && duration > 0)
-            ? hasProgress
-                  ? progress == -1
-                        ? '已看完'
-                        : '${DurationUtils.formatDuration(progress)}/${DurationUtils.formatDuration(duration)}'
-                  : DurationUtils.formatDuration(duration)
-            : null,
+        topDuration: laterProgressText(videoItem),
         coverOverlays: [
           ?label,
         ],
@@ -146,7 +136,7 @@ class VideoCardHLater extends StatelessWidget {
               child: VideoProgressIndicator(
                 color: colorScheme.primary,
                 backgroundColor: colorScheme.secondaryContainer,
-                progress: progress == -1 ? 1 : progress / duration,
+                progress: progressView.ratio,
               ),
             ),
           Positioned.fill(
@@ -180,17 +170,21 @@ Future<void> onPushLater(
   LaterItem item, {
   ValueChanged<int>? onViewLater,
 }) async {
-  if (item.isPugv ?? false) {
-    PageUtils.viewPugv(seasonId: item.aid);
-    return;
-  }
-  if (item.isPgc ?? false) {
-    if (item.epId != null) {
+  // 去哪由 Rust 判（[LaterItem.openKind]，#423）。
+  switch (item.openKind) {
+    case LaterOpenKind.pugv:
+      PageUtils.viewPugv(seasonId: item.aid);
+      return;
+    case LaterOpenKind.pgcEpisode:
       PageUtils.viewPgc(epId: item.epId, viewLater: true);
-    } else if (item.redirectUrl?.isNotEmpty == true) {
+      return;
+    case LaterOpenKind.pgcRedirect:
       PageUtils.viewPgcFromUri(item.redirectUrl!, viewLater: true);
-    }
-    return;
+      return;
+    case LaterOpenKind.pgcUnavailable:
+      return;
+    case LaterOpenKind.video:
+      break;
   }
   try {
     final cid =

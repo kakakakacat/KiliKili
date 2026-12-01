@@ -10,7 +10,7 @@ import 'package:kilikili/rust/api/user.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `fetch_folder_list`, `flatten`, `folder_result`, `folder_to_bridge`, `media_to_bridge`, `send_plain`, `split`, `sub_item_to_bridge`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 /// 自己创建的收藏夹，分页。
 Future<FavFolderListResult> fetchFavFolders({
@@ -401,6 +401,146 @@ Future<WriteResult> copyOrMoveFav({
   resources: resources,
 );
 
+/// 收藏面板一行：`was_faved` 是服务端说已在，`selected` 是当前勾选。
+FavPanelRow favPanelRow({
+  required PlatformInt64 attr,
+  required PlatformInt64 mediaCount,
+  required bool wasFaved,
+  required bool selected,
+}) => RustLib.instance.api.crateApiFavFavPanelRow(
+  attr: attr,
+  mediaCount: mediaCount,
+  wasFaved: wasFaved,
+  selected: selected,
+);
+
+/// 收藏面板「完成」：`folders` 是面板上的收藏夹 id（按顺序），`faved` 是
+/// 服务端说已在的（没查到传空），`selected` 是当前勾选。
+FavSubmit favSubmit({
+  required Int64List folders,
+  Int64List? faved,
+  required Int64List selected,
+}) => RustLib.instance.api.crateApiFavFavSubmit(
+  folders: folders,
+  faved: faved,
+  selected: selected,
+);
+
+/// 面板打开时服务端说已在哪些收藏夹（`fav_state == 1`）。
+Int64List favFavedIds({required List<FavFolder> folders}) =>
+    RustLib.instance.api.crateApiFavFavFavedIds(folders: folders);
+
+/// 快速收藏夹回退：记住的还在就用它，不在就清掉记录、取第一个。
+QuickFavPick quickFavFolder({
+  required Int64List folders,
+  PlatformInt64? remembered,
+}) => RustLib.instance.api.crateApiFavQuickFavFolder(
+  folders: folders,
+  remembered: remembered,
+);
+
+/// 公开收藏夹（`attr & 1 == 0`，基线 `BiliUtils.isPublicFav`）。
+bool favFolderIsPublic({required PlatformInt64 attr}) =>
+    RustLib.instance.api.crateApiFavFavFolderIsPublic(attr: attr);
+
+/// 基线 `BiliUtils.isDefaultFav`（`attr & 2 == 0`）。
+bool favFolderIsDefault({required PlatformInt64 attr}) =>
+    RustLib.instance.api.crateApiFavFavFolderIsDefault(attr: attr);
+
+/// 复制 / 移动的 `resources`：把选中项的 `resource` 倒序连接（基线如此，
+/// 见 `bili_domain::mine::fav_move_resources`）。
+String favMoveResources({required List<String> resources}) =>
+    RustLib.instance.api.crateApiFavFavMoveResources(resources: resources);
+
+/// 「页码倒序」时从哪一页开始；正序从 1 开始。
+PlatformInt64 pageOrderFirstPage({
+  required bool pageDesc,
+  required PlatformInt64 count,
+  required PlatformInt64 ps,
+}) => RustLib.instance.api.crateApiFavPageOrderFirstPage(
+  pageDesc: pageDesc,
+  count: count,
+  ps: ps,
+);
+
+/// 取完一页之后的下一页：倒序往前翻，正序往后翻。
+PlatformInt64 pageOrderNext({
+  required bool pageDesc,
+  required PlatformInt64 page,
+}) => RustLib.instance.api.crateApiFavPageOrderNext(
+  pageDesc: pageDesc,
+  page: page,
+);
+
+/// 收藏夹详情取完第 `page` 页后是否到底。
+bool favDetailReachedEnd({
+  required bool pageDesc,
+  required PlatformInt64 page,
+  bool? hasMore,
+  required PlatformInt64 loaded,
+  required PlatformInt64 mediaCount,
+}) => RustLib.instance.api.crateApiFavFavDetailReachedEnd(
+  pageDesc: pageDesc,
+  page: page,
+  hasMore: hasMore,
+  loaded: loaded,
+  mediaCount: mediaCount,
+);
+
+/// 订阅的合集详情取完第 `page` 页后是否到底（#428）。
+bool subDetailReachedEnd({
+  required bool pageDesc,
+  required PlatformInt64 page,
+  required PlatformInt64 loaded,
+  PlatformInt64? mediaCount,
+}) => RustLib.instance.api.crateApiFavSubDetailReachedEnd(
+  pageDesc: pageDesc,
+  page: page,
+  loaded: loaded,
+  mediaCount: mediaCount,
+);
+
+/// 进订阅的合集详情时是否按页码倒序（#428）。
+bool subDetailStartsDesc({PlatformInt64? mediaCount}) =>
+    RustLib.instance.api.crateApiFavSubDetailStartsDesc(mediaCount: mediaCount);
+
+/// 新建（`attr` 为空）或编辑某个收藏夹时哪些字段能动：默认收藏夹只能切
+/// 公开 / 私密。
+FavEditFields favEditFields({PlatformInt64? attr}) =>
+    RustLib.instance.api.crateApiFavFavEditFields(attr: attr);
+
+/// 提交前校验：名称为空时返回真（基线只判空，不 trim）。
+bool favEditTitleEmpty({required String title}) =>
+    RustLib.instance.api.crateApiFavFavEditTitleEmpty(title: title);
+
+/// 接口的 `privacy`：公开 0、私密 1。
+PlatformInt64 favPrivacy({required bool isPublic}) =>
+    RustLib.instance.api.crateApiFavFavPrivacy(isPublic: isPublic);
+
+/// 收藏夹内容能不能排序（内容数不超过 1000）。
+bool favSortAllowed({required PlatformInt64 mediaCount}) =>
+    RustLib.instance.api.crateApiFavFavSortAllowed(mediaCount: mediaCount);
+
+/// 收藏夹排序：第 `from` 项能不能挪到 `to`（默认收藏夹不动）。
+bool favFolderReorderAllowed({
+  required PlatformInt64 from,
+  required PlatformInt64 to,
+}) =>
+    RustLib.instance.api.crateApiFavFavFolderReorderAllowed(from: from, to: to);
+
+/// 收藏夹排序的 `sort`：全部 id 按目标顺序逗号连接。
+String favFolderSortPayload({required Int64List ids}) =>
+    RustLib.instance.api.crateApiFavFavFolderSortPayload(ids: ids);
+
+/// 收藏夹内容排序的一步：把 `items[from]` 挪到 `to`（挪完后的下标）的操作
+/// 串；原地不动或越界时为空。`items` 是挪之前的列表。
+String? favSortOp({
+  required List<FavMedia> items,
+  required PlatformInt64 from,
+  required PlatformInt64 to,
+}) =>
+    RustLib.instance.api.crateApiFavFavSortOp(items: items, from: from, to: to);
+
 /// 收藏的一篇专栏。`opus_id` 是字符串，取消收藏时原样发回去。
 class FavArticleItem {
   final String? opusId;
@@ -597,6 +737,51 @@ class FavDetailResult {
           errorCode == other.errorCode;
 }
 
+/// 新建 / 编辑页的字段规则与长度上限。
+class FavEditFields {
+  /// 显示「封面」一行。
+  final bool cover;
+
+  /// 名称可改。
+  final bool titleEditable;
+
+  /// 显示「简介」一行。
+  final bool intro;
+
+  /// 名称最多几个字。
+  final PlatformInt64 titleMax;
+
+  /// 简介最多几个字。
+  final PlatformInt64 introMax;
+
+  const FavEditFields({
+    required this.cover,
+    required this.titleEditable,
+    required this.intro,
+    required this.titleMax,
+    required this.introMax,
+  });
+
+  @override
+  int get hashCode =>
+      cover.hashCode ^
+      titleEditable.hashCode ^
+      intro.hashCode ^
+      titleMax.hashCode ^
+      introMax.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FavEditFields &&
+          runtimeType == other.runtimeType &&
+          cover == other.cover &&
+          titleEditable == other.titleEditable &&
+          intro == other.intro &&
+          titleMax == other.titleMax &&
+          introMax == other.introMax;
+}
+
 /// 一个收藏夹。
 class FavFolder {
   final PlatformInt64 id;
@@ -776,6 +961,18 @@ class FavMedia {
   final PlatformInt64? ogvSeasonId;
   final PlatformInt64? ugcFirstCid;
 
+  /// 点开去哪：失效 → UP 主空间、音频、番剧、稿件。
+  final FavMediaOpenKind openKind;
+
+  /// 角标：音频 → 番剧类型名。
+  final FavMediaBadge? badge;
+
+  /// 番剧项：封面顶部不显示播放 / 弹幕数，标题下显示简介。
+  final bool isOgv;
+
+  /// 写接口认的资源串 `id:type`。
+  final String resource;
+
   const FavMedia({
     this.id,
     this.kind,
@@ -794,6 +991,10 @@ class FavMedia {
     this.ogvTypeName,
     this.ogvSeasonId,
     this.ugcFirstCid,
+    required this.openKind,
+    this.badge,
+    required this.isOgv,
+    required this.resource,
   });
 
   @override
@@ -814,7 +1015,11 @@ class FavMedia {
       bvid.hashCode ^
       ogvTypeName.hashCode ^
       ogvSeasonId.hashCode ^
-      ugcFirstCid.hashCode;
+      ugcFirstCid.hashCode ^
+      openKind.hashCode ^
+      badge.hashCode ^
+      isOgv.hashCode ^
+      resource.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -837,7 +1042,51 @@ class FavMedia {
           bvid == other.bvid &&
           ogvTypeName == other.ogvTypeName &&
           ogvSeasonId == other.ogvSeasonId &&
-          ugcFirstCid == other.ugcFirstCid;
+          ugcFirstCid == other.ugcFirstCid &&
+          openKind == other.openKind &&
+          badge == other.badge &&
+          isOgv == other.isOgv &&
+          resource == other.resource;
+}
+
+/// 收藏夹里一项的角标。
+class FavMediaBadge {
+  final FavMediaBadgeKind kind;
+  final String? text;
+
+  const FavMediaBadge({
+    required this.kind,
+    this.text,
+  });
+
+  @override
+  int get hashCode => kind.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FavMediaBadge &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          text == other.text;
+}
+
+/// 收藏夹里一项的角标种类。
+enum FavMediaBadgeKind {
+  /// 音频；文案由宿主给。
+  audio,
+
+  /// 番剧类型名，原文在 `text`。
+  ogv,
+}
+
+/// 点开收藏夹里的一项去哪。镜像 [`bili_domain::mine::FavMediaOpenKind`]。
+enum FavMediaOpenKind {
+  /// 已失效：去 UP 主空间。
+  space,
+  audio,
+  pgc,
+  video,
 }
 
 /// 复制还是移动。
@@ -854,6 +1103,9 @@ enum FavMoveTarget {
 
 /// 一条笔记。删除时发布过的用 `cvid`，没发布的用 `note_id`。
 class FavNote {
+  /// 删除用的 id（公开笔记 `cvid`、未发布 `note_id`），规则在
+  /// `bili_domain::mine`（#426）。
+  final String delId;
   final String? webUrl;
   final String? title;
   final String? summary;
@@ -863,6 +1115,7 @@ class FavNote {
   final String? noteId;
 
   const FavNote({
+    required this.delId,
     this.webUrl,
     this.title,
     this.summary,
@@ -874,6 +1127,7 @@ class FavNote {
 
   @override
   int get hashCode =>
+      delId.hashCode ^
       webUrl.hashCode ^
       title.hashCode ^
       summary.hashCode ^
@@ -887,6 +1141,7 @@ class FavNote {
       identical(this, other) ||
       other is FavNote &&
           runtimeType == other.runtimeType &&
+          delId == other.delId &&
           webUrl == other.webUrl &&
           title == other.title &&
           summary == other.summary &&
@@ -940,8 +1195,40 @@ enum FavOrder {
   pubtime,
 }
 
+/// 收藏面板一行的显示状态。
+class FavPanelRow {
+  /// 服务端计数加上本次勾选的增减。
+  final PlatformInt64 count;
+
+  /// 已满且本次没勾：置灰、不可点、文案带「(已满)」。
+  final bool full;
+
+  /// 公开收藏夹（`attr & 1 == 0`）。
+  final bool public;
+
+  const FavPanelRow({
+    required this.count,
+    required this.full,
+    required this.public,
+  });
+
+  @override
+  int get hashCode => count.hashCode ^ full.hashCode ^ public.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FavPanelRow &&
+          runtimeType == other.runtimeType &&
+          count == other.count &&
+          full == other.full &&
+          public == other.public;
+}
+
 /// 追番/追剧列表里的一项。
 class FavPgcItem {
+  /// 卡片封面底部那一行，规则在 `bili_domain::mine`（#426）；空串不画。
+  final String meta;
   final PlatformInt64? seasonId;
   final String? title;
   final String? cover;
@@ -954,6 +1241,7 @@ class FavPgcItem {
   final String? progress;
 
   const FavPgcItem({
+    required this.meta,
     this.seasonId,
     this.title,
     this.cover,
@@ -966,6 +1254,7 @@ class FavPgcItem {
 
   @override
   int get hashCode =>
+      meta.hashCode ^
       seasonId.hashCode ^
       title.hashCode ^
       cover.hashCode ^
@@ -980,6 +1269,7 @@ class FavPgcItem {
       identical(this, other) ||
       other is FavPgcItem &&
           runtimeType == other.runtimeType &&
+          meta == other.meta &&
           seasonId == other.seasonId &&
           title == other.title &&
           cover == other.cover &&
@@ -1270,6 +1560,36 @@ class FavSignature {
           ts == other.ts;
 }
 
+/// 收藏面板「完成」的差集与提交后的收藏状态。
+class FavSubmit {
+  /// 要加进的收藏夹，按面板顺序。
+  final Int64List add;
+
+  /// 要移出的收藏夹，按面板顺序。
+  final Int64List del;
+
+  /// 提交成功后「已收藏」该是什么。
+  final bool favedAfter;
+
+  const FavSubmit({
+    required this.add,
+    required this.del,
+    required this.favedAfter,
+  });
+
+  @override
+  int get hashCode => add.hashCode ^ del.hashCode ^ favedAfter.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FavSubmit &&
+          runtimeType == other.runtimeType &&
+          add == other.add &&
+          del == other.del &&
+          favedAfter == other.favedAfter;
+}
+
 /// 一个话题。
 class FavTopicItem {
   final PlatformInt64? id;
@@ -1344,6 +1664,31 @@ class FavTopicListResult {
           errorKind == other.errorKind &&
           errorDetail == other.errorDetail &&
           errorCode == other.errorCode;
+}
+
+/// 快速收藏落到哪个夹子。
+class QuickFavPick {
+  /// 列表为空时为空。
+  final PlatformInt64? folder;
+
+  /// 记住的夹子已不在列表里，宿主要清掉那条设置。
+  final bool forgetRemembered;
+
+  const QuickFavPick({
+    this.folder,
+    required this.forgetRemembered,
+  });
+
+  @override
+  int get hashCode => folder.hashCode ^ forgetRemembered.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QuickFavPick &&
+          runtimeType == other.runtimeType &&
+          folder == other.folder &&
+          forgetRemembered == other.forgetRemembered;
 }
 
 /// 个人空间收藏页的一组。

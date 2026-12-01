@@ -67,6 +67,10 @@ webbrowser = "1.2"
 # 扫码登录的二维码位图（#408）。纯 Rust、无依赖；链接由 Rust 登录接口给出，
 # 这里只负责编码成位图交给界面显示。
 qrcodegen = "1.8"
+# 收藏夹封面的选图框（#425）：系统原生文件对话框（macOS NSOpenPanel、
+# Windows IFileDialog、Linux 走 xdg-desktop-portal，zbus 用依赖树里已有的
+# tokio 版）。只多编 rfd / ashpd / pollster / urlencoding 四个 crate。
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
 [dev-dependencies]
 i-slint-backend-testing = { version = "~1.19", features = ["renderer-software"] }

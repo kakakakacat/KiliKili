@@ -13,12 +13,20 @@ import 'package:flutter/foundation.dart';
 
 export 'package:kilikili/rust/api/history.dart'
     show
+        HistoryBadge,
+        HistoryBadgeKind,
         HistoryItem,
+        HistoryOpenKind,
         HistoryPage,
+        HistoryProgressView,
         HistoryRef,
         HistoryTab,
+        LaterBadge,
+        LaterBadgeKind,
         LaterItem,
+        LaterOpenKind,
         LaterPage,
+        LaterProgressView,
         MediaList,
         MediaListItem,
         MediaListParams;
@@ -37,8 +45,9 @@ export 'package:kilikili/rust/api/history.dart'
 ///
 /// ## 角标与进度条不在这里
 ///
-/// 基线把它们做成模型上的 getter（返回 Widget）。渲染留在宿主，Rust 只给
-/// 判据所需的原始值——`isFav` / `badge` / `liveStatus` / `progress`。
+/// 基线把它们做成模型上的 getter（返回 Widget）。渲染留在宿主；判定
+/// （角标种类与置灰、进度、删除 id、跳转去向、翻页游标）在 Rust
+/// `bili_domain::mine`（#420），随 `HistoryItem` / `HistoryPage` 一起给。
 abstract final class RustHistory {
   /// 与基线 `BaseOptions` 一致的超时（`lib/http/init.dart`）。
   static const int _timeoutMs = 10000;
@@ -327,6 +336,11 @@ abstract final class RustHistory {
       return _crashed('播放列表', e, st);
     }
   }
+
+  /// 已加载 [loaded] 条、服务端总数 [total] 时是否到底（稍后再看、黑名单、话题收藏）。
+  /// 总数未知不判到底。规则在 `bili_domain::mine`（#420）。
+  static bool reachedTotal(int loaded, int? total) =>
+      rust_api.listReachedTotal(loaded: loaded, total: total);
 
   /// 续播位置，**毫秒**。历史接口以秒计，且 `-1`（已看完）要从头播。
   static int? playbackProgressMs(int? progress) =>

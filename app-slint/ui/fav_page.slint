@@ -1,0 +1,1397 @@
+// 收藏页、收藏夹详情与收藏夹内搜索（#424，EPIC #351 模块 5）。照 Flutter
+// `FavPage`（标签栏：「视频」在这里，其余六个在 fav_tabs.slint，#426）+ `FavVideoPage`
+// （我创建的收藏夹网格）、`FavDetailPage`（头部：封面、标题、创建者、简介、
+// 数量与公开性；排序、页码顺序、菜单；长按 / 右键多选：全选 / 复制 / 移动 /
+// 删除；卡片右下角取消收藏）与 `FavSearchPage`。
+//
+// 取数、到底判定、点开去哪、角标、资源串在 Rust（src/fav.rs、
+// src/fav_detail.rs、`bili_domain::mine`），这里只摆放、把点击交回去。
+// 「播放全部」随 #433，「分享至动态」属模块 7；「编辑信息 / 排序 / 新建」的页面在 fav_edit.slint（#425）。
+import { ListView, ScrollView, Button } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { CardText, Stat } from "cover_card.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { Badge, MenuRow, SelectBar, ConfirmLayer, Tab } from "history_page.slint";
+import { FavTabsBody } from "fav_tabs.slint";
+
+// 一个收藏夹（收藏页网格的一张卡）。
+export struct FavFolderCard {
+    title: string,
+    // 封面底部一行：「n个内容 · 公开 · 简介」（基线 metaBuilder）。
+    meta: string,
+    cover: image,
+    cover-url: string,
+}
+
+// 收藏夹里的一项。文案都由 Rust 写好。
+export struct FavItemCard {
+    title: string,
+    up-name: string,
+    // 封面顶部左侧的播放 / 弹幕数（番剧不显示）；空串不画。
+    view: string,
+    danmaku: string,
+    // 封面顶部右侧的时长；空串不画。
+    duration: string,
+    // 番剧的简介，压在封面底部；空串不画。
+    sub: string,
+    // 右下角收藏时间。
+    date: string,
+    cover: image,
+    cover-url: string,
+    // 封面右下角的灰色角标（「音频」或番剧类型名）；空串不画。
+    badge: string,
+    checked: bool,
+}
+
+export global Fav {
+    // 标签（基线 `FavTabType`）。「视频」以外的六个在 fav_tabs.slint（#426）。
+    in property <[string]> tabs: ["视频", "追番", "追剧", "专栏", "笔记", "话题", "课堂"];
+    // 当前标签，Rust 在 `select-tab` 里改。
+    in-out property <int> tab;
+    in property <[FavFolderCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+
+    callback open();
+    callback refresh();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback select-tab(int);
+    // 顶栏：新建收藏夹、收藏夹排序（#425）、搜索。
+    callback create();
+    callback sort();
+    callback search();
+}
+
+export global FavDetail {
+    // 头部（基线 `_flexibleSpace` 与标题）。
+    in property <string> title;
+    in property <string> up-name;
+    in property <string> intro;
+    // 「共n条视频 · 公开」。
+    in property <string> meta;
+    // 顶栏标题下那一行「共n条视频」。
+    in property <string> count-text;
+    in property <image> cover;
+    // 本人的收藏夹：可多选、取消收藏、菜单里有清除失效与删除。
+    in property <bool> is-owner;
+    // 已登录才有「⋮」菜单（基线 `account.isLogin`）。
+    in property <bool> logged-in;
+    // 别人的收藏夹：封面右上角的收藏按钮（首屏取到之后才显示）。
+    in property <bool> show-fav;
+    in property <bool> faved;
+    // 公开收藏夹才有分享按钮。
+    in property <bool> is-public;
+    // 默认收藏夹不能删。
+    in property <bool> is-default;
+    // 排序：0 最近收藏、1 最多播放、2 最近投稿（基线 `FavOrderType`）。
+    in property <int> order;
+    // 页码倒序。
+    in property <bool> page-desc;
+
+    in property <[FavItemCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    // 确认框：空串不显示。
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+    in property <int> scroll-token;
+
+    callback refresh();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback long-pressed(int);
+    // 卡片右下角的「取消收藏」。
+    callback remove(int);
+    callback set-order(int);
+    callback set-page-desc(bool);
+    callback search();
+    callback share();
+    // 收藏 / 取消收藏这个（别人的）收藏夹。
+    callback toggle-fav();
+    // 菜单：排序与编辑信息（#425）、清除失效内容、删除收藏夹。
+    callback sort-items();
+    callback edit();
+    callback clean();
+    callback delete-folder();
+    callback up-clicked();
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    // 多选复制（true）/ 移动（false）到别的收藏夹。
+    callback copy-selected(bool);
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+export global FavSearch {
+    in-out property <string> keyword;
+    in property <bool> searched;
+    in property <bool> is-owner;
+    in property <int> order;
+    in property <[FavItemCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+    in property <int> scroll-token;
+
+    callback submit();
+    callback set-order(int);
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback remove(int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback copy-selected(bool);
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+// 卡片网格的尺寸，几种网格共用。
+export component GridMetrics {
+    in property <length> w;
+    out property <bool> flat: Theme.flat(w);
+    out property <length> pad: flat ? Theme.flat-grid-padding : 0px;
+    out property <length> gap-x: flat ? Theme.flat-cross-spacing : Theme.grid-cross-spacing;
+    out property <length> gap-y: flat ? Theme.flat-main-spacing : Theme.grid-main-spacing;
+    out property <length> margin: flat ? 0px : Theme.card-margin;
+    out property <length> top: flat ? Theme.hover-bleed : Theme.card-margin;
+    out property <length> avail: w - 2 * pad;
+    out property <int> cols: max(1, ceil(avail / (Theme.card-max-width + gap-x)));
+    out property <length> cell-w: (avail - gap-x * (cols - 1)) / cols;
+    out property <length> cell-h: cell-w / Theme.cover-ratio + Theme.card-text-extent;
+}
+
+// 卡片外壳：桌面档无卡片（悬停整块高亮），触屏档圆角卡片。
+export component Shell inherits Rectangle {
+    in property <bool> flat;
+    in property <bool> hover;
+    border-radius: flat ? 0px : Theme.card-radius;
+    clip: !flat;
+    background: flat ? transparent : Theme.surface-container-low;
+    drop-shadow-blur: flat ? 0px : 3px;
+    drop-shadow-offset-y: flat ? 0px : 1px;
+    drop-shadow-color: flat || Theme.dark ? transparent : #00000022;
+
+    if flat: Rectangle {
+        x: -Theme.hover-bleed;
+        y: -Theme.hover-bleed;
+        width: parent.width + 2 * Theme.hover-bleed;
+        height: parent.height + 2 * Theme.hover-bleed;
+        border-radius: Theme.card-radius + Theme.hover-bleed;
+        background: root.hover ? Theme.hover-fill : transparent;
+        animate background { duration: 120ms; }
+    }
+    @children
+}
+
+// 收藏夹卡片（基线 `FavVideoItem`：封面 + 底部一行「n个内容 · 公开 · 简介」
+// + 标题）。
+component FolderTile inherits Rectangle {
+    in property <FavFolderCard> item;
+    in property <bool> flat;
+    callback clicked();
+    property <length> inset: flat ? 0px : 8px;
+
+    Shell {
+        flat: root.flat;
+        hover: touch.has-hover;
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+
+        cover-area := Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height - Theme.card-text-extent;
+            background: Theme.surface-container-highest;
+            border-radius: flat ? Theme.card-radius : 0px;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.cover;
+                image-fit: cover;
+            }
+
+            if item.meta != "": Rectangle {
+                y: parent.height - self.height;
+                height: 30px;
+                background: @linear-gradient(0deg, #00000099 0%, #00000000 100%);
+                Text {
+                    x: 8px;
+                    y: parent.height - self.height - 6px;
+                    width: parent.width - 16px;
+                    text: item.meta;
+                    color: white;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+        }
+
+        Text {
+            x: inset;
+            y: cover-area.height + 6px;
+            width: parent.width - 2 * inset;
+            height: Theme.title-font-size * Theme.title-line-height * 2;
+            text: item.title;
+            font-size: Theme.title-font-size;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+    }
+}
+
+// 收藏夹里的一项（基线 `FavVideoCardH`）：封面顶部播放 / 弹幕数与时长、
+// 右下角灰色角标；封面下 UP 主 + 标题，右下角收藏时间与（本人的收藏夹）
+// 取消收藏按钮。
+export component FavTile inherits Rectangle {
+    in property <FavItemCard> item;
+    in property <bool> flat;
+    in property <bool> owner;
+    callback clicked();
+    callback long-pressed();
+    callback remove();
+    property <length> inset: flat ? 0px : 8px;
+    // 长按：按下后 500ms 还没松开就算（基线移动端长按、桌面右键）。
+    property <bool> armed;
+    property <bool> swallow-click;
+
+    Shell {
+        flat: root.flat;
+        hover: touch.has-hover;
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.armed = true;
+                } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    root.long-pressed();
+                } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    root.armed = false;
+                }
+            }
+            clicked => {
+                if root.swallow-click {
+                    root.swallow-click = false;
+                } else {
+                    root.clicked();
+                }
+            }
+        }
+
+        Timer {
+            interval: 500ms;
+            running: root.armed;
+            triggered => {
+                root.armed = false;
+                root.swallow-click = true;
+                root.long-pressed();
+            }
+        }
+
+        cover-area := Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height - Theme.card-text-extent;
+            background: Theme.surface-container-highest;
+            border-radius: flat ? Theme.card-radius : 0px;
+            clip: true;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.cover;
+                image-fit: cover;
+            }
+
+            if item.view != "" || item.danmaku != "" || item.duration != "": Rectangle {
+                y: 0;
+                height: 48px;
+                background: @linear-gradient(180deg, #000000cc 0%, #00000000 100%);
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 5px;
+                    padding-bottom: 14px;
+                    spacing: 6px;
+                    alignment: space-between;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        if item.view != "": Stat {
+                            icon: @image-url("icons/play.svg");
+                            text: item.view;
+                        }
+                        if item.danmaku != "": Stat {
+                            icon: @image-url("icons/danmaku.svg");
+                            text: item.danmaku;
+                        }
+                    }
+
+                    Text {
+                        text: item.duration;
+                        color: white;
+                        font-size: 12px;
+                        horizontal-alignment: right;
+                        min-width: self.preferred-width;
+                        horizontal-stretch: 0;
+                    }
+                }
+            }
+
+            if item.sub != "": Rectangle {
+                y: parent.height - self.height;
+                height: 30px;
+                background: @linear-gradient(0deg, #00000099 0%, #00000000 100%);
+                Text {
+                    x: 8px;
+                    y: parent.height - self.height - 6px;
+                    width: parent.width - 16px - (item.badge == "" ? 0 : 60px);
+                    text: item.sub;
+                    color: white;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+
+            if item.badge != "": Badge {
+                x: parent.width - self.width - 6px;
+                y: parent.height - self.height - 6px;
+                text: item.badge;
+                muted: true;
+            }
+        }
+
+        text-area := Rectangle {
+            x: 0;
+            y: cover-area.height;
+            width: parent.width;
+            height: Theme.card-text-extent;
+            property <length> line-mid: 6px + Theme.title-font-size * Theme.title-line-height * 1.5;
+
+            close := Rectangle {
+                x: parent.width - self.width - 2px;
+                y: parent.line-mid - self.height / 2;
+                width: root.owner ? 29px : 0px;
+                height: 29px;
+                visible: root.owner;
+                border-radius: 14.5px;
+                background: close-touch.has-hover ? Theme.hover-fill : transparent;
+                Image {
+                    source: @image-url("icons/close.svg");
+                    width: 18px;
+                    height: 18px;
+                    colorize: Theme.outline;
+                }
+
+                close-touch := TouchArea {
+                    enabled: root.owner;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.remove();
+                    }
+                }
+            }
+
+            date-label := Text {
+                x: close.x - self.width - (root.owner ? 2px : inset);
+                y: parent.line-mid - self.height / 2;
+                text: item.date;
+                font-size: 11px;
+                color: Theme.outline;
+            }
+
+            pill := Rectangle {
+                x: inset;
+                y: 6px + (Theme.title-font-size * Theme.title-line-height - self.height) / 2;
+                visible: item.up-name != "";
+                width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
+                height: pill-text.preferred-height + 2px;
+                border-radius: self.height / 2;
+                background: Theme.primary;
+                pill-text := Text {
+                    text: item.up-name;
+                    font-size: 11px;
+                    font-weight: 500;
+                    color: Theme.on-primary;
+                    overflow: elide;
+                    width: min(self.preferred-width, text-area.width * 0.5);
+                }
+            }
+
+            Text {
+                x: inset;
+                y: 6px;
+                width: date-label.x - 6px - inset;
+                height: Theme.title-font-size * Theme.title-line-height * 2;
+                text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
+                font-size: Theme.title-font-size;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: top;
+            }
+        }
+
+        // 多选遮罩（基线 selectMask）。
+        if item.checked: Rectangle {
+            background: #00000080;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: Theme.primary;
+                Image {
+                    source: @image-url("icons/check.svg");
+                    width: 26px;
+                    height: 26px;
+                    colorize: Theme.on-primary;
+                }
+            }
+        }
+    }
+}
+
+// 空 / 错误态：文字 + 重试。
+export component EmptyState inherits VerticalLayout {
+    in property <string> text;
+    callback retry();
+    alignment: center;
+    spacing: 12px;
+    Text {
+        horizontal-alignment: center;
+        text: root.text;
+        color: Theme.outline;
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        Button {
+            text: "重试";
+            clicked => {
+                root.retry();
+            }
+        }
+    }
+}
+
+// 页脚：加载中 / 失败点击重试 / 没有更多了。
+export component Footer inherits Rectangle {
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    callback retry();
+    Text {
+        text: footer == FooterPhase.loading ? "加载中…"
+            : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
+            : footer == FooterPhase.end ? "没有更多了" : "";
+        color: footer == FooterPhase.error ? Theme.error : Theme.outline;
+        font-size: 12px;
+    }
+
+    TouchArea {
+        enabled: footer == FooterPhase.error;
+        clicked => {
+            root.retry();
+        }
+    }
+}
+
+// 收藏夹网格。
+component FolderGrid inherits Rectangle {
+    in property <[FavFolderCard]> items;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+
+    m := GridMetrics {
+        w: root.width;
+    }
+
+    property <int> rows: ceil(items.length / m.cols);
+
+    function maybe-load-more() {
+        if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
+            if -list.content-y + list.visible-height + m.cell-h + root.height / 2 >= list.content-height {
+                load-more();
+            }
+        }
+    }
+
+    if phase == FeedPhase.loading: ListView {
+        for r in ceil(10 / m.cols): Rectangle {
+            height: m.cell-h + m.gap-y;
+            for c in m.cols: Rectangle {
+                x: m.pad + c * (m.cell-w + m.gap-x) + m.margin;
+                y: m.top;
+                width: m.cell-w - 2 * m.margin;
+                height: m.cell-h - 2 * m.margin;
+                border-radius: Theme.card-radius;
+                background: Theme.surface-container-highest;
+            }
+        }
+    }
+
+    if phase == FeedPhase.error || (phase == FeedPhase.ready && items.length == 0): EmptyState {
+        text: phase == FeedPhase.error ? error : "没有数据";
+        retry => {
+            root.retry();
+        }
+    }
+
+    list := ListView {
+        visible: phase == FeedPhase.ready && items.length > 0;
+        for r in rows + 1: Rectangle {
+            height: r < rows ? m.cell-h + m.gap-y : 64px;
+            if r < rows: Rectangle {
+                for c in m.cols: FolderTile {
+                    property <int> index: r * m.cols + c;
+                    visible: index < items.length;
+                    item: items[index];
+                    flat: m.flat;
+                    x: m.pad + c * (m.cell-w + m.gap-x) + m.margin;
+                    y: m.top;
+                    width: m.cell-w - 2 * m.margin;
+                    height: m.cell-h - 2 * m.margin;
+                    clicked => {
+                        root.clicked(index);
+                    }
+                }
+            }
+            if r == rows: Footer {
+                footer: root.footer;
+                footer-error: root.footer-error;
+                retry => {
+                    root.retry();
+                }
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}
+
+// 收藏夹详情的头部（基线 `_flexibleSpace`）：封面（别人的收藏夹右上角一个
+// 收藏按钮）、标题、创建者、简介、「共n条视频 · 公开」。
+component FavHeader inherits Rectangle {
+    height: 130px;
+    property <length> cover-w: min(176px, (self.width - 24px) * 0.45);
+    Rectangle {
+        x: 12px;
+        y: 10px;
+        width: cover-w;
+        height: 110px;
+        border-radius: 8px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: FavDetail.cover;
+            image-fit: cover;
+        }
+
+        if FavDetail.show-fav: Rectangle {
+            x: parent.width - self.width - 6px;
+            y: 6px;
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: FavDetail.faved ? Theme.secondary-container : Theme.surface-container-highest;
+            Image {
+                source: FavDetail.faved ? @image-url("icons/favorite.svg") : @image-url("icons/favorite_border.svg");
+                width: 18px;
+                height: 18px;
+                colorize: FavDetail.faved ? Theme.on-secondary-container : Theme.on-surface-variant;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    FavDetail.toggle-fav();
+                }
+            }
+        }
+    }
+
+    if FavDetail.title != "": VerticalLayout {
+        x: 12px + cover-w + 12px;
+        y: 10px;
+        width: root.width - self.x - 12px;
+        height: 110px;
+        spacing: 0px;
+        Text {
+            text: FavDetail.title;
+            font-size: 16px;
+            font-weight: 700;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+            vertical-stretch: 1;
+        }
+
+        Text {
+            text: FavDetail.up-name;
+            color: Theme.primary;
+            font-size: 14px;
+            height: 20px;
+            overflow: elide;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    FavDetail.up-clicked();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 4px;
+        }
+
+        if FavDetail.intro != "": Text {
+            text: FavDetail.intro;
+            font-size: 12.5px;
+            color: Theme.outline;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: 30px;
+        }
+        if FavDetail.intro != "": Rectangle {
+            height: 4px;
+        }
+
+        Text {
+            text: FavDetail.meta;
+            font-size: 12.5px;
+            color: Theme.outline;
+            height: 14px;
+            overflow: elide;
+        }
+    }
+}
+
+// 收藏项网格：`header` 为真时第一行是收藏夹头部（详情页随列表一起滚走）。
+component FavGrid inherits Rectangle {
+    in property <bool> header;
+    in property <bool> owner;
+    in property <[FavItemCard]> items;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback remove(int);
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+
+    m := GridMetrics {
+        w: root.width;
+    }
+
+    property <int> rows: ceil(items.length / m.cols);
+    property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
+
+    function maybe-load-more() {
+        if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
+            if -list.content-y + list.visible-height + m.cell-h + root.height / 2 >= list.content-height {
+                load-more();
+            }
+        }
+    }
+
+    // 列表常驻（头部要一直在）；空 / 错误 / 骨架摆在头部下面。头部与卡片
+    // 行高不一，用 ScrollView 自算 content-height（ListView 虚拟化时高度估不
+    // 准，到底加载会空转，见 #343）。
+    property <length> head-h: header ? 130px : 0px;
+    property <length> row-h: m.cell-h + m.gap-y;
+    property <length> body-h: show-list ? rows * row-h + 64px : max(240px, root.height - head-h);
+    list := ScrollView {
+        width: root.width;
+        height: root.height;
+        content-height: head-h + body-h;
+        if header: FavHeader {
+            x: 0;
+            y: 0;
+            width: root.width;
+        }
+        if !show-list && phase == FeedPhase.loading: Rectangle {
+            x: 0;
+            y: head-h;
+            width: root.width;
+            height: body-h;
+            clip: true;
+            for c in m.cols * 2: Rectangle {
+                x: m.pad + mod(c, m.cols) * (m.cell-w + m.gap-x) + m.margin;
+                y: m.top + floor(c / m.cols) * row-h;
+                width: m.cell-w - 2 * m.margin;
+                height: m.cell-h - 2 * m.margin;
+                border-radius: Theme.card-radius;
+                background: Theme.surface-container-highest;
+            }
+        }
+        if !show-list && phase != FeedPhase.loading: EmptyState {
+            x: 0;
+            y: head-h;
+            width: root.width;
+            height: body-h;
+            text: phase == FeedPhase.error ? root.error : "没有数据";
+            retry => {
+                root.retry();
+            }
+        }
+        if show-list: Rectangle {
+            x: 0;
+            y: head-h;
+            width: root.width;
+            height: body-h;
+            for item[index] in items: FavTile {
+                item: item;
+                flat: m.flat;
+                owner: root.owner;
+                x: m.pad + mod(index, m.cols) * (m.cell-w + m.gap-x) + m.margin;
+                y: m.top + floor(index / m.cols) * row-h;
+                width: m.cell-w - 2 * m.margin;
+                height: m.cell-h - 2 * m.margin;
+                clicked => {
+                    root.clicked(index);
+                }
+                long-pressed => {
+                    root.long-pressed(index);
+                }
+                remove => {
+                    root.remove(index);
+                }
+            }
+            Footer {
+                x: 0;
+                y: rows * row-h;
+                width: parent.width;
+                height: 64px;
+                footer: root.footer;
+                footer-error: root.footer-error;
+                retry => {
+                    root.retry();
+                }
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}
+
+// 排序菜单（基线 `FavOrderType`）：当前项前打勾。
+component OrderMenu inherits Rectangle {
+    in property <int> current;
+    callback chosen(int);
+    border-radius: 10px;
+    background: Theme.surface-container-highest;
+    drop-shadow-blur: 8px;
+    drop-shadow-color: Theme.shadow;
+    clip: true;
+    VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        for name[i] in ["最近收藏", "最多播放", "最近投稿"]: MenuRow {
+            icon: i == root.current ? @image-url("icons/check.svg") : @image-url("");
+            text: name;
+            clicked => {
+                root.chosen(i);
+            }
+        }
+    }
+}
+
+export component FavPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 52px;
+            padding-left: 6px;
+            padding-right: 8px;
+            spacing: 4px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                clicked => {
+                    root.back();
+                }
+            }
+
+            Text {
+                text: "我的收藏";
+                font-size: 18px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+
+            // 只在「视频」标签显示（基线 `_showVideoFavMenu`）。
+            if Fav.tab == 0: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/add.svg");
+                clicked => {
+                    Fav.create();
+                }
+            }
+
+            if Fav.tab == 0: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/sort.svg");
+                clicked => {
+                    Fav.sort();
+                }
+            }
+
+            if Fav.tab == 0: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/search.svg");
+                clicked => {
+                    Fav.search();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 47px;
+            HorizontalLayout {
+                padding-left: 8px;
+                alignment: start;
+                for t[i] in Fav.tabs: Tab {
+                    text: t;
+                    selected: i == Fav.tab;
+                    clicked => {
+                        Fav.select-tab(i);
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.outline-variant.with-alpha(0.5);
+            }
+        }
+
+        if Fav.tab != 0: FavTabsBody { }
+
+        if Fav.tab == 0: FolderGrid {
+            items: Fav.items;
+            phase: Fav.phase;
+            error: Fav.error;
+            footer: Fav.footer;
+            footer-error: Fav.footer-error;
+            scroll-token: Fav.scroll-token;
+            load-more => {
+                Fav.load-more();
+            }
+            retry => {
+                Fav.retry();
+            }
+            clicked(i) => {
+                Fav.clicked(i);
+            }
+        }
+    }
+}
+
+export component FavDetailPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    // 调试出图（KK_NAV 的 fav-detail-menu=order|page|more）。
+    public function show-menu(which: int) {
+        if which == 0 {
+            order-menu.show();
+        } else if which == 1 {
+            page-menu.show();
+        } else {
+            more-menu.show();
+        }
+    }
+
+    // 「⋮」菜单有几行。
+    property <int> more-rows: FavDetail.is-owner ? (FavDetail.is-default ? 3 : 4) : 1;
+
+    VerticalLayout {
+        if !FavDetail.selecting: HorizontalLayout {
+            height: 52px;
+            padding-left: 6px;
+            padding-right: 8px;
+            spacing: 2px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                clicked => {
+                    root.back();
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: FavDetail.title;
+                    font-size: 16px;
+                    color: Theme.on-surface;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: FavDetail.count-text;
+                    font-size: 12px;
+                    color: Theme.on-surface-variant;
+                    overflow: elide;
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/search.svg");
+                clicked => {
+                    FavDetail.search();
+                }
+            }
+
+            if FavDetail.is-public: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/share.svg");
+                clicked => {
+                    FavDetail.share();
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/sort_order.svg");
+                clicked => {
+                    page-menu.show();
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/sort.svg");
+                clicked => {
+                    order-menu.show();
+                }
+            }
+
+            if FavDetail.logged-in: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    more-menu.show();
+                }
+            }
+        }
+        if FavDetail.selecting: SelectBar {
+            count: FavDetail.checked-count;
+            copy-move: true;
+            remove-text: "删除";
+            cancel => {
+                FavDetail.cancel-select();
+            }
+            select-all => {
+                FavDetail.select-all();
+            }
+            copy => {
+                FavDetail.copy-selected(true);
+            }
+            move => {
+                FavDetail.copy-selected(false);
+            }
+            remove => {
+                FavDetail.remove-selected();
+            }
+        }
+
+        FavGrid {
+            header: true;
+            owner: FavDetail.is-owner;
+            items: FavDetail.items;
+            phase: FavDetail.phase;
+            error: FavDetail.error;
+            footer: FavDetail.footer;
+            footer-error: FavDetail.footer-error;
+            scroll-token: FavDetail.scroll-token;
+            load-more => {
+                FavDetail.load-more();
+            }
+            retry => {
+                FavDetail.retry();
+            }
+            clicked(i) => {
+                FavDetail.clicked(i);
+            }
+            long-pressed(i) => {
+                FavDetail.long-pressed(i);
+            }
+            remove(i) => {
+                FavDetail.remove(i);
+            }
+        }
+    }
+
+    page-menu := PopupWindow {
+        width: 120px;
+        height: 2 * 38px + 16px;
+        x: root.width - self.width - 96px;
+        y: 48px;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-container-highest;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                MenuRow {
+                    icon: FavDetail.page-desc ? @image-url("") : @image-url("icons/check.svg");
+                    text: "正序";
+                    clicked => {
+                        FavDetail.set-page-desc(false);
+                    }
+                }
+
+                MenuRow {
+                    icon: FavDetail.page-desc ? @image-url("icons/check.svg") : @image-url("");
+                    text: "倒序";
+                    clicked => {
+                        FavDetail.set-page-desc(true);
+                    }
+                }
+            }
+        }
+    }
+
+    order-menu := PopupWindow {
+        width: 140px;
+        height: 3 * 38px + 16px;
+        x: root.width - self.width - 56px;
+        y: 48px;
+        OrderMenu {
+            current: FavDetail.order;
+            chosen(i) => {
+                FavDetail.set-order(i);
+            }
+        }
+    }
+
+    // 基线菜单：本人——排序、编辑信息、清除失效内容、删除（默认收藏夹没有）；
+    // 别人——收藏 / 取消收藏。「分享至动态」属模块 7，不在这里。
+    more-menu := PopupWindow {
+        width: 150px;
+        height: more-rows * 38px + 16px;
+        x: root.width - self.width - 8px;
+        y: 48px;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-container-highest;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                if FavDetail.is-owner: MenuRow {
+                    has-icon: false;
+                    text: "排序";
+                    clicked => {
+                        FavDetail.sort-items();
+                    }
+                }
+                if FavDetail.is-owner: MenuRow {
+                    has-icon: false;
+                    text: "编辑信息";
+                    clicked => {
+                        FavDetail.edit();
+                    }
+                }
+                if !FavDetail.is-owner: MenuRow {
+                    has-icon: false;
+                    text: FavDetail.faved ? "取消收藏" : "收藏";
+                    clicked => {
+                        FavDetail.toggle-fav();
+                    }
+                }
+                if FavDetail.is-owner: MenuRow {
+                    has-icon: false;
+                    text: "清除失效内容";
+                    clicked => {
+                        FavDetail.clean();
+                    }
+                }
+                if FavDetail.is-owner && !FavDetail.is-default: MenuRow {
+                    has-icon: false;
+                    text: "删除";
+                    tint: Theme.error;
+                    clicked => {
+                        FavDetail.delete-folder();
+                    }
+                }
+            }
+        }
+    }
+
+    if FavDetail.confirm-text != "": ConfirmLayer {
+        title: FavDetail.confirm-title;
+        text: FavDetail.confirm-text;
+        ok: FavDetail.confirm-ok;
+        accept => {
+            FavDetail.confirm-accept();
+        }
+        cancel => {
+            FavDetail.confirm-cancel();
+        }
+    }
+}
+
+export component FavSearchPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    VerticalLayout {
+        // 输入框常驻（多选条叠在上面）：外面要能给它焦点。
+        Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                visible: !FavSearch.selecting;
+                padding-left: 6px;
+                padding-right: 10px;
+                spacing: 6px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/back.svg");
+                    clicked => {
+                        root.back();
+                    }
+                }
+
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: Theme.on-secondary-container.with-alpha(0.05);
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 4px;
+                        spacing: 4px;
+                        Rectangle {
+                            Text {
+                                x: 0;
+                                width: parent.width;
+                                visible: input.text == "";
+                                text: "搜索";
+                                color: Theme.outline;
+                                vertical-alignment: center;
+                            }
+
+                            input := TextInput {
+                                x: 0;
+                                width: parent.width;
+                                text <=> FavSearch.keyword;
+                                vertical-alignment: center;
+                                color: Theme.on-surface;
+                                selection-background-color: Theme.primary-container;
+                                single-line: true;
+                                accepted => {
+                                    FavSearch.submit();
+                                }
+                            }
+                        }
+
+                        // 清空（基线：有字时清字，没字时返回）。
+                        Rectangle {
+                            width: 32px;
+                            Image {
+                                source: @image-url("icons/close.svg");
+                                width: 20px;
+                                height: 20px;
+                                colorize: Theme.outline;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if input.text == "" {
+                                        root.back();
+                                    } else {
+                                        input.text = "";
+                                        input.focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/sort.svg");
+                    clicked => {
+                        order-menu.show();
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/search.svg");
+                    clicked => {
+                        FavSearch.submit();
+                    }
+                }
+            }
+            if FavSearch.selecting: Rectangle {
+                background: Theme.surface;
+                SelectBar {
+                    count: FavSearch.checked-count;
+                    copy-move: true;
+                    cancel => {
+                        FavSearch.cancel-select();
+                    }
+                    select-all => {
+                        FavSearch.select-all();
+                    }
+                    copy => {
+                        FavSearch.copy-selected(true);
+                    }
+                    move => {
+                        FavSearch.copy-selected(false);
+                    }
+                    remove => {
+                        FavSearch.remove-selected();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            if !FavSearch.searched: Text {
+                text: "输入关键字搜索收藏夹";
+                color: Theme.outline;
+            }
+            if FavSearch.searched: FavGrid {
+                width: parent.width;
+                height: parent.height;
+                owner: FavSearch.is-owner;
+                items: FavSearch.items;
+                phase: FavSearch.phase;
+                error: FavSearch.error;
+                footer: FavSearch.footer;
+                footer-error: FavSearch.footer-error;
+                scroll-token: FavSearch.scroll-token;
+                load-more => {
+                    FavSearch.load-more();
+                }
+                retry => {
+                    FavSearch.retry();
+                }
+                clicked(i) => {
+                    FavSearch.clicked(i);
+                }
+                long-pressed(i) => {
+                    FavSearch.long-pressed(i);
+                }
+                remove(i) => {
+                    FavSearch.remove(i);
+                }
+            }
+        }
+    }
+
+    order-menu := PopupWindow {
+        width: 140px;
+        height: 3 * 38px + 16px;
+        x: root.width - self.width - 56px;
+        y: 52px;
+        OrderMenu {
+            current: FavSearch.order;
+            chosen(i) => {
+                FavSearch.set-order(i);
+            }
+        }
+    }
+
+    if FavSearch.confirm-text != "": ConfirmLayer {
+        title: FavSearch.confirm-title;
+        text: FavSearch.confirm-text;
+        ok: FavSearch.confirm-ok;
+        accept => {
+            FavSearch.confirm-accept();
+        }
+        cancel => {
+            FavSearch.confirm-cancel();
+        }
+    }
+}

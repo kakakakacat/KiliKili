@@ -46,6 +46,48 @@
 //!   `accounts` 打开账号管理页（#409），`account=动作` 操作它（见
 //!   `accounts::debug_run`，`assign=槽位:第几个` 的冒号与 `KK_NAV` 的分隔不冲突，
 //!   只按第一个冒号切）。
+//!   `devices` 打开登录设备页，`log=n` 打开
+//!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
+//!   `mine` 打开「我的」页，`incognito` 点一下它的无痕按钮（#421；横条用
+//!   `KK_MINE_TABS=favorite,history,later,sub` 选）。
+//!   `history` 打开观看记录页，`history-menu` 弹出它右上角的菜单，
+//!   `history-tab=n` 切到第 n 个分类，`history-select=n` 右键第 n 张卡进多选，
+//!   `history-search=关键字` 打开搜索观看记录页并搜索（#422）。
+//!   `later` 打开稍后再看页，`later-tab=n` 切标签，`later-select=n` 右键第 n
+//!   张卡进多选，`later-sort=asc|desc` 换排序，`later-sort-menu` /
+//!   `later-clear-menu` 弹出顶栏的下拉菜单，`later-clear=n` 弹清空确认框
+//!   （0 全部、1 失效、2 看完），`later-remove=n` 弹第 n 张的移除确认框，
+//!   `later-copy` / `later-move` 多选后弹选收藏夹框，`fav-pick=n` 在框里选第
+//!   n 个，`later-search=关键字` 打开稍后再看搜索页并搜索（#423）。
+//!   `fav` 打开收藏页，`fav-open=n` 点开第 n 个收藏夹，`fav-detail=<id>`
+//!   直接打开一个收藏夹，`fav-menu=order|page|more` 弹出详情页顶栏的菜单，
+//!   `fav-select=n` / `fav-order=n` / `fav-desc=0|1` / `fav-remove=n` /
+//!   `fav-copy` / `fav-move` / `fav-delete` / `fav-search=关键字`（#424）。
+//!   `fav-create` 打开新建收藏夹页，`fav-edit=<id>` 编辑一个收藏夹，
+//!   `fav-cover=<本地图片>` 跳过文件对话框直接上传封面，`fav-cover-menu` 弹出
+//!   封面的替换 / 移除框，`fav-folder-sort` / `fav-item-sort` 打开两种排序页，
+//!   `fav-move=from-to` 在排序页里挪一项（#425）。`fav-tab=n` 切收藏页标签、
+//!   `fav-sub=n` 切子标签、`fav-tab-select=n` 长按、`fav-tab-action=n` 点「⋮ / ×」（#426）。
+//!   `sub` 打开我的订阅，`sub-open=n` / `sub-cancel=n` 点开 / 取消订阅第 n 项，
+//!   `sub-detail=<season_id>` 打开一个合集，`sub-desc=0|1`、`sub-page-menu`（#428）。
+//!   `follow` 打开自己的关注、`follow=<mid>` 看别人的，`follow-tab=n` 切分组，
+//!   `follow-button=n` 点第 n 行的关注按钮，`follow-order` 切排序，`follow-more`
+//!   弹右上角菜单，`follow-search=关键字` 打开关注搜索并搜；`fans` / `fans=<mid>`
+//!   打开粉丝页，`fans-remove=n` 长按第 n 个（#429）。
+//!   分组管理与设置分组面板（#430）：`follow-tag-create`、`follow-tag-menu=n`、
+//!   `follow-tag-rename` / `follow-tag-delete`、`follow-tag-text=文字`、
+//!   `follow-tag-ok`、`follow-tag-sort`、`follow-tag-move=a-b`、
+//!   `follow-tag-sort-done`；`follow-group=<mid>` 开面板、`follow-group-toggle=n`、
+//!   `follow-group-create`、`follow-group-save`。
+//!   `blacklist` 打开黑名单页，`blacklist-tab=n` 切标签，`blacklist-remove=n`
+//!   点在线第 n 行的「移除」，`blacklist-local-remove=n` 长按本地第 n 个，
+//!   `blacklist-ok` 点确认框的「确定」，`blacklist-add` 弹输入框、
+//!   `blacklist-add=<mid>` 直接添加（#431）。
+//!   `favpanel` 点详情页的「收藏」、`favpanel-long` 长按、`favpanel-toggle=n`
+//!   勾 / 取消第 n 个收藏夹、`favpanel-done` / `favpanel-cancel`、
+//!   `favpanel-quick=0|1` 改快速收藏开关（#427）。
+//!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
+//!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -59,13 +101,25 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+mod blacklist;
 mod covers;
 mod credentials;
 mod danmaku;
 mod detail;
 mod disk_cache;
+mod fav;
+mod fav_detail;
+mod fav_edit;
+mod fav_panel;
+mod fav_pick;
+mod fav_tabs;
 mod feeds;
+mod follow;
+mod follow_tags;
+mod history;
+mod later;
 mod login;
+mod mine;
 mod nav;
 mod pager;
 mod pgc;
@@ -73,6 +127,7 @@ mod player;
 mod popular;
 mod reply;
 mod reply_text;
+mod reply_write;
 mod retry;
 mod search;
 mod search_result;
@@ -80,8 +135,10 @@ mod session;
 mod share;
 mod sponsor;
 mod store;
+mod sub;
 mod theme;
 mod toast;
+mod user_logs;
 mod window;
 
 use std::time::Duration;
@@ -138,6 +195,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     window::install(&app, store.clone());
     let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
     let session = std::sync::Arc::new(session::Session::new(credentials));
+    // 本地屏蔽集合要在首页取数之前读出来（#431）。
+    blacklist::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store.clone(),
+    );
     feeds::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     pgc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     popular::install(&app, rt.handle().clone(), covers.clone(), session.clone());
@@ -151,11 +216,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     search_result::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     player::install(&app, rt.handle().clone(), session.clone());
     danmaku::install(&app, rt.handle().clone(), session.clone());
-    sponsor::install(&app, rt.handle().clone(), store);
+    sponsor::install(&app, rt.handle().clone(), store.clone());
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    reply_write::install(&app);
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());
+    user_logs::install(&app, rt.handle().clone(), session.clone());
+    mine::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store.clone(),
+    );
+    history::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store.clone(),
+    );
+    fav_panel::install(&app, rt.handle().clone(), session.clone(), store.clone());
+    later::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    fav_pick::install(&app, rt.handle().clone(), session.clone());
+    fav::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    fav_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    sub::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    follow::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store,
+    );
+    follow_tags::install(&app, rt.handle().clone(), session.clone());
+    fav_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    fav_tabs::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -259,6 +356,12 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     share::debug_run(&app, a);
                 }
+            } else if let Some(a) = action.strip_prefix("reply=") {
+                // 评论写操作的面板（#386）：`compose` / `emote` / `menu=n` /
+                // `report=n` / `delete=n`，只开面板、不发请求。
+                if let Some(app) = weak.upgrade() {
+                    reply_write::debug_run(&app, a);
+                }
             } else if action == "sponsor-post" {
                 // 打开空降助手的提交面板（#388 出图用）。
                 if let Some(app) = weak.upgrade() {
@@ -289,6 +392,107 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     app.invoke_open_page(accounts::ACCOUNTS_PAGE);
                 }
+            } else if action == "mine" {
+                // 「我的」页（#421）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(mine::MINE_PAGE);
+                }
+            } else if action == "incognito" {
+                // 点一下「我的」页的无痕按钮（#421）。
+                mine::debug_toggle_incognito();
+            } else if action == "devices" {
+                // 登录设备页（#412）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(user_logs::DEVICES_PAGE);
+                }
+            } else if let Some(n) = action.strip_prefix("log=") {
+                // 日志表格页（#412）。
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
+                    app.invoke_open_log(n);
+                }
+            } else if action == "history" {
+                // 观看记录页（#422）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(history::HISTORY_PAGE);
+                }
+            } else if action == "history-menu" {
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_show_history_menu();
+                }
+            } else if let Some(n) = action.strip_prefix("history-tab=") {
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
+                    app.global::<History>().invoke_select_tab(n);
+                }
+            } else if let Some(n) = action.strip_prefix("history-select=") {
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
+                    app.global::<History>().invoke_long_pressed(n);
+                }
+            } else if let Some(k) = action.strip_prefix("history-search=") {
+                history::debug_search(k);
+            } else if let Some(rest) = action.strip_prefix("later") {
+                // 稍后再看页（#423）。
+                debug_later(&weak, rest);
+            } else if let Some(n) = action.strip_prefix("fav-pick=") {
+                if let Ok(n) = n.parse() {
+                    fav_pick::debug_choose(n);
+                }
+            } else if action == "fav" {
+                // 收藏页（#424）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(fav::FAV_PAGE);
+                }
+            } else if let Some(n) = action.strip_prefix("fav-open=") {
+                if let Ok(n) = n.parse() {
+                    fav::debug_open(n);
+                }
+            } else if let Some(m) = action.strip_prefix("fav-menu=") {
+                // 收藏夹详情顶栏的菜单：order 排序、page 页码顺序、more「⋮」。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_show_fav_menu(match m {
+                        "order" => 0,
+                        "page" => 1,
+                        _ => 2,
+                    });
+                }
+            } else if let Some(rest) = action.strip_prefix("favpanel") {
+                fav_panel::debug_run(rest);
+            } else if let Some(rest) = action.strip_prefix("fav-") {
+                // 新建 / 编辑与两种排序（#425）先认，其余是收藏夹详情与搜索
+                // （#424），见 `fav_detail::debug_run`。
+                if !fav_edit::debug_run(rest)
+                    && let Some(app) = weak.upgrade()
+                    && !fav_tabs::debug_run(&app, rest)
+                {
+                    fav_detail::debug_run(&app, rest);
+                }
+            } else if let Some(rest) = action
+                .strip_prefix("sub")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 我的订阅与合集详情（#428），见 `sub::debug_run`。
+                if let Some(app) = weak.upgrade() {
+                    sub::debug_run(&app, rest);
+                }
+            } else if let Some(rest) = action
+                .strip_prefix("follow")
+                .filter(|r| r.is_empty() || r.starts_with(['-', '=']))
+            {
+                // 关注页与关注搜索（#429），见 `follow::debug_run`。
+                if let Some(app) = weak.upgrade() {
+                    follow::debug_run(&app, rest);
+                }
+            } else if let Some(rest) = action
+                .strip_prefix("fans")
+                .filter(|r| r.is_empty() || r.starts_with(['-', '=']))
+            {
+                // 粉丝页（#429）。
+                follow::debug_run_fans(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("blacklist")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 黑名单（#431），见 `blacklist::debug_run`。
+                blacklist::debug_run(rest);
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"
@@ -297,6 +501,35 @@ fn schedule_nav(app: &AppWindow) {
                 app.global::<Player>().invoke_toggle_fullscreen();
             }
         });
+    }
+}
+
+/// `KK_NAV` 里 `later…` 那几个动作（#423），`rest` 是去掉 `later` 之后的部分。
+fn debug_later(weak: &slint::Weak<AppWindow>, rest: &str) {
+    let Some(app) = weak.upgrade() else { return };
+    let ui = app.global::<Later>();
+    if rest.is_empty() {
+        app.invoke_open_page(later::LATER_PAGE);
+    } else if let Some(n) = rest.strip_prefix("-tab=").and_then(|n| n.parse().ok()) {
+        ui.invoke_select_tab(n);
+    } else if let Some(n) = rest.strip_prefix("-select=").and_then(|n| n.parse().ok()) {
+        ui.invoke_long_pressed(n);
+    } else if let Some(order) = rest.strip_prefix("-sort=") {
+        ui.invoke_set_sort(order == "asc");
+    } else if rest == "-sort-menu" {
+        app.invoke_show_later_menu(false);
+    } else if rest == "-clear-menu" {
+        app.invoke_show_later_menu(true);
+    } else if let Some(n) = rest.strip_prefix("-clear=").and_then(|n| n.parse().ok()) {
+        ui.invoke_clear(n);
+    } else if let Some(n) = rest.strip_prefix("-remove=").and_then(|n| n.parse().ok()) {
+        ui.invoke_remove(n);
+    } else if rest == "-copy" {
+        ui.invoke_copy_selected(true);
+    } else if rest == "-move" {
+        ui.invoke_copy_selected(false);
+    } else if let Some(k) = rest.strip_prefix("-search=") {
+        later::debug_search(k);
     }
 }
 

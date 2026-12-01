@@ -1,0 +1,592 @@
+// 评论区写操作（#386）：发评论 / 回复（含表情面板）、长按菜单（复制、删除、
+// 举报、置顶）与举报面板。对照 Flutter 的 `reply_new/view.dart`、
+// `reply_item_grpc.dart` 的 `_morePanel` 与 `dialog/report.dart`。
+//
+// 赞踩按钮在 reply_list.slint 的每一行里，点了交给 `ReplyWrite.vote`。
+// 哪几项菜单出现、举报理由表、赞踩后的计数、「回复 @xx :」前缀都由 Rust 定
+// （bili_domain::reply_action），这里只摆。
+//
+// 三个面板都是 `if` 叠层 + 吞点击的 TouchArea（要点好几下的面板不用
+// PopupWindow，#388 的坑）。叠在详情页正文上，由 detail_page.slint 放置。
+
+import { TextEdit, CheckBox, Button, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase } from "feed_grid.slint";
+
+export struct EmoteCell {
+    image: image,
+    url: string,
+    // 插进正文的文本，如「[doge]」。
+    text: string,
+    // 文字表情（颜文字）：没有图，直接显示文本。
+    is-text: bool,
+}
+
+export struct EmotePack {
+    icon: image,
+    icon-url: string,
+    // 小尺寸表情（一行放得多）。
+    small: bool,
+    // 文字表情组。
+    is-text: bool,
+    items: [EmoteCell],
+}
+
+// 举报理由的一行：组标题或一个理由。
+export struct ReportRow {
+    header: bool,
+    text: string,
+    code: int,
+}
+
+export global ReplyWrite {
+    // ---- 发评论 ----
+    in-out property <bool> compose-open;
+    // 「发表评论」或「回复 @xx」。
+    in property <string> compose-title;
+    in-out property <string> compose-text;
+    in property <bool> sending;
+    in-out property <bool> emote-open;
+    in property <FeedPhase> emote-phase;
+    in property <string> emote-error;
+    in property <[EmotePack]> emote-packs;
+    in-out property <int> emote-pack;
+
+    // ---- 长按菜单 ----
+    in-out property <bool> menu-open;
+    in property <bool> menu-delete;
+    in property <bool> menu-report;
+    in property <bool> menu-top;
+    // 这条现在是置顶的（菜单项写「取消置顶」）。
+    in property <bool> menu-is-top;
+    in-out property <bool> confirm-delete;
+    // 删除确认里引用的正文（删别人的评论时带「@昵称:」）。
+    in property <string> delete-preview;
+
+    // ---- 举报 ----
+    in-out property <bool> report-open;
+    in property <[ReportRow]> report-rows;
+    in property <int> report-reason: -1;
+    in property <bool> report-with-content;
+    in property <bool> report-content-required;
+    in-out property <string> report-content;
+    in-out property <bool> report-ban;
+    in property <bool> reporting;
+
+    // ---- 意图 ----
+    // list：0 根评论列表、1 楼中楼、2 楼中楼顶部的楼主；index 是行号。
+    callback vote(int /* list */, int /* index */, bool /* like */);
+    // list 为 -1：发一条根评论（index 忽略）。
+    callback reply-to(int, int);
+    callback menu(int, int);
+    callback send();
+    callback close-compose();
+    callback emote-toggle();
+    callback emote-select(int);
+    callback emote-pick(int /* pack */, int /* index */);
+    callback copy();
+    callback delete();
+    callback report();
+    callback toggle-top();
+    callback report-select(int /* code */);
+    callback report-send();
+}
+
+component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <color> tint: Theme.on-surface;
+    in property <length> size: 22px;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    Image {
+        source: root.icon;
+        colorize: root.tint;
+        width: root.size;
+        height: root.size;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 半透明遮罩 + 吞点击；点空白处调 dismiss。
+component Scrim inherits Rectangle {
+    callback dismiss();
+    background: #00000066;
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
+}
+
+component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.on-surface;
+    callback clicked();
+    height: 48px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    Text {
+        x: 20px;
+        text: root.text;
+        color: root.tint;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 表情面板：上面一格格表情，下面一排组图标（基线 `EmotePanel`）。
+component EmotePanel inherits Rectangle {
+    property <int> pack: ReplyWrite.emote-pack;
+    property <bool> has-pack: pack >= 0 && pack < ReplyWrite.emote-packs.length;
+    property <bool> small: has-pack && ReplyWrite.emote-packs[pack].small;
+    property <bool> text-pack: has-pack && ReplyWrite.emote-packs[pack].is-text;
+    property <length> cell: text-pack ? 96px : small ? 40px : 64px;
+    property <int> cols: max(1, floor((root.width - 16px) / cell));
+    property <int> count: has-pack ? ReplyWrite.emote-packs[pack].items.length : 0;
+    background: Theme.surface-container-low;
+
+    if ReplyWrite.emote-phase == FeedPhase.loading: Spinner {
+        indeterminate: true;
+        width: 28px;
+        height: 28px;
+    }
+    if ReplyWrite.emote-phase == FeedPhase.error: Text {
+        width: root.width - 32px;
+        text: ReplyWrite.emote-error;
+        color: Theme.outline;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+    }
+    if ReplyWrite.emote-phase == FeedPhase.ready && ReplyWrite.emote-packs.length == 0: Text {
+        text: "没有可用的表情";
+        color: Theme.outline;
+    }
+
+    if ReplyWrite.emote-phase == FeedPhase.ready && has-pack: Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height - 44px;
+        content-height: ceil(count / cols) * cell + 16px;
+        for e[i] in ReplyWrite.emote-packs[pack].items: Rectangle {
+            x: 8px + mod(i, cols) * cell;
+            y: 8px + floor(i / cols) * cell;
+            width: cell;
+            height: cell;
+            border-radius: 6px;
+            background: cell-touch.has-hover ? Theme.hover-fill : transparent;
+            if !e.is-text: Image {
+                source: e.image;
+                width: parent.width - (small ? 8px : 12px);
+                height: parent.height - (small ? 8px : 12px);
+                image-fit: contain;
+            }
+            if e.is-text: Text {
+                width: parent.width - 4px;
+                text: e.text;
+                color: Theme.on-surface;
+                font-size: 12px;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            cell-touch := TouchArea {
+                clicked => {
+                    ReplyWrite.emote-pick(pack, i);
+                }
+            }
+        }
+    }
+
+    // 组图标一排。
+    Flickable {
+        x: 0;
+        y: root.height - 44px;
+        width: root.width;
+        height: 44px;
+        content-width: max(root.width, ReplyWrite.emote-packs.length * 44px + 8px);
+        for p[pi] in ReplyWrite.emote-packs: Rectangle {
+            x: 4px + pi * 44px;
+            y: 4px;
+            width: 40px;
+            height: 36px;
+            border-radius: 6px;
+            background: pi == pack ? Theme.secondary-container : pack-touch.has-hover ? Theme.hover-fill : transparent;
+            Image {
+                source: p.icon;
+                width: 26px;
+                height: 26px;
+                image-fit: contain;
+            }
+            pack-touch := TouchArea {
+                clicked => {
+                    ReplyWrite.emote-select(pi);
+                }
+            }
+        }
+    }
+}
+
+// 发评论面板：贴在底部，标题 + 输入框 + 表情 / 发送，表情面板在下面展开。
+component ComposeSheet inherits Rectangle {
+    in property <length> avail-height;
+    property <length> emote-height: ReplyWrite.emote-open ? min(260px, avail-height * 0.45) : 0;
+    height: 48px + 120px + 48px + emote-height;
+    background: Theme.surface-container-low;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000066;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+    TouchArea { }
+
+    HorizontalLayout {
+        y: 0;
+        height: 48px;
+        padding-left: 16px;
+        padding-right: 8px;
+        Text {
+            text: ReplyWrite.compose-title;
+            color: Theme.on-surface;
+            font-size: 15px;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/close.svg");
+            clicked => {
+                ReplyWrite.close-compose();
+            }
+        }
+    }
+
+    input := TextEdit {
+        x: 12px;
+        y: 48px;
+        width: root.width - 24px;
+        height: 120px;
+        text <=> ReplyWrite.compose-text;
+        placeholder-text: "输入评论内容";
+        wrap: word-wrap;
+        font-size: 14px;
+    }
+
+    HorizontalLayout {
+        y: 48px + 120px;
+        height: 48px;
+        padding-left: 8px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 8px;
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/emoji.svg");
+            tint: ReplyWrite.emote-open ? Theme.primary : Theme.on-surface-variant;
+            clicked => {
+                ReplyWrite.emote-toggle();
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: ReplyWrite.sending ? "发送中…" : "发送";
+            primary: true;
+            enabled: !ReplyWrite.sending && ReplyWrite.compose-text != "";
+            clicked => {
+                ReplyWrite.send();
+            }
+        }
+    }
+
+    if ReplyWrite.emote-open: EmotePanel {
+        x: 0;
+        y: 48px + 120px + 48px;
+        width: root.width;
+        height: root.emote-height;
+    }
+
+    init => {
+        input.focus();
+    }
+}
+
+component MenuSheet inherits Rectangle {
+    property <int> rows: 1 + (ReplyWrite.menu-delete ? 1 : 0) + (ReplyWrite.menu-report ? 1 : 0) + (ReplyWrite.menu-top ? 1 : 0);
+    height: rows * 48px + 16px;
+    background: Theme.surface-container-low;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000066;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+    TouchArea { }
+
+    VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        if ReplyWrite.menu-delete: MenuItem {
+            text: "删除";
+            tint: Theme.error;
+            clicked => {
+                ReplyWrite.confirm-delete = true;
+            }
+        }
+        if ReplyWrite.menu-report: MenuItem {
+            text: "举报";
+            tint: Theme.error;
+            clicked => {
+                ReplyWrite.report();
+            }
+        }
+        if ReplyWrite.menu-top: MenuItem {
+            text: ReplyWrite.menu-is-top ? "取消置顶" : "置顶";
+            clicked => {
+                ReplyWrite.toggle-top();
+            }
+        }
+        MenuItem {
+            text: "复制全部";
+            clicked => {
+                ReplyWrite.copy();
+            }
+        }
+    }
+}
+
+component ConfirmDelete inherits Rectangle {
+    height: col.preferred-height;
+    border-radius: 16px;
+    background: Theme.surface;
+    TouchArea { }
+
+    col := VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        Text {
+            text: "删除评论";
+            color: Theme.on-surface;
+            font-size: 18px;
+        }
+
+        Text {
+            text: "确定删除这条评论吗？\n\n" + ReplyWrite.delete-preview;
+            color: Theme.on-surface-variant;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button {
+                text: "取消";
+                clicked => {
+                    ReplyWrite.confirm-delete = false;
+                }
+            }
+
+            Button {
+                text: "确定";
+                primary: true;
+                clicked => {
+                    ReplyWrite.delete();
+                }
+            }
+        }
+    }
+}
+
+component ReportDialog inherits Rectangle {
+    in property <length> avail-height;
+    property <length> list-height: ReplyWrite.report-rows.length * 36px + (ReplyWrite.report-with-content ? 96px : 0);
+    height: min(avail-height - 48px, 56px + 28px + list-height + 44px + 56px);
+    border-radius: 16px;
+    background: Theme.surface;
+    TouchArea { }
+
+    Text {
+        x: 22px;
+        y: 16px;
+        text: "举报";
+        color: Theme.on-surface;
+        font-size: 18px;
+    }
+
+    Text {
+        x: 22px;
+        y: 52px;
+        text: "请选择举报的理由：";
+        color: Theme.on-surface-variant;
+        font-size: 13px;
+    }
+
+    Flickable {
+        x: 0;
+        y: 76px;
+        width: root.width;
+        height: root.height - 76px - 44px - 56px;
+        content-height: root.list-height;
+        VerticalLayout {
+            width: root.width;
+            alignment: start;
+            for r in ReplyWrite.report-rows: Rectangle {
+                height: 36px;
+                background: !r.header && reason-touch.has-hover ? Theme.hover-fill : transparent;
+                if r.header: Text {
+                    x: 22px;
+                    text: r.text;
+                    color: Theme.primary;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if !r.header: HorizontalLayout {
+                    padding-left: 22px;
+                    spacing: 8px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 18px;
+                        height: 18px;
+                        border-radius: 9px;
+                        border-width: 2px;
+                        border-color: ReplyWrite.report-reason == r.code ? Theme.primary : Theme.outline;
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: ReplyWrite.report-reason == r.code ? Theme.primary : transparent;
+                        }
+                    }
+
+                    Text {
+                        text: r.text;
+                        color: Theme.on-surface;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                }
+                reason-touch := TouchArea {
+                    enabled: !r.header;
+                    clicked => {
+                        ReplyWrite.report-select(r.code);
+                    }
+                }
+            }
+
+            if ReplyWrite.report-with-content: Rectangle {
+                height: 96px;
+                TextEdit {
+                    x: 22px;
+                    y: 8px;
+                    width: parent.width - 44px;
+                    height: 80px;
+                    text <=> ReplyWrite.report-content;
+                    placeholder-text: ReplyWrite.report-content-required ? "理由不能为空：请补充问题类型和出现位置等详细信息" : "为帮助审核人员更快处理，请补充问题类型和出现位置等详细信息";
+                    wrap: word-wrap;
+                    font-size: 13px;
+                }
+            }
+        }
+    }
+
+    CheckBox {
+        x: 14px;
+        y: root.height - 44px - 56px + 6px;
+        text: "拉黑该用户";
+        checked <=> ReplyWrite.report-ban;
+    }
+
+    HorizontalLayout {
+        x: 0;
+        y: root.height - 56px;
+        width: root.width;
+        height: 56px;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 10px;
+        spacing: 8px;
+        alignment: end;
+        Button {
+            text: "取消";
+            clicked => {
+                ReplyWrite.report-open = false;
+            }
+        }
+
+        Button {
+            text: ReplyWrite.reporting ? "提交中…" : "确定";
+            primary: true;
+            enabled: !ReplyWrite.reporting && ReplyWrite.report-reason >= 0 && (!ReplyWrite.report-content-required || ReplyWrite.report-content != "");
+            clicked => {
+                ReplyWrite.report-send();
+            }
+        }
+    }
+}
+
+// 叠在详情页正文上（detail_page.slint）。
+export component ReplyWriteLayer inherits Rectangle {
+    if ReplyWrite.compose-open: Scrim {
+        dismiss => {
+            ReplyWrite.close-compose();
+        }
+    }
+    if ReplyWrite.compose-open: ComposeSheet {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        width: min(root.width, 720px);
+        avail-height: root.height;
+    }
+
+    if ReplyWrite.menu-open && !ReplyWrite.confirm-delete: Scrim {
+        dismiss => {
+            ReplyWrite.menu-open = false;
+        }
+    }
+    if ReplyWrite.menu-open && !ReplyWrite.confirm-delete: MenuSheet {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        width: min(root.width, 560px);
+    }
+
+    if ReplyWrite.confirm-delete: Scrim {
+        dismiss => {
+            ReplyWrite.confirm-delete = false;
+        }
+    }
+    if ReplyWrite.confirm-delete: ConfirmDelete {
+        width: min(360px, root.width - 48px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+    }
+
+    if ReplyWrite.report-open: Scrim {
+        dismiss => {
+            ReplyWrite.report-open = false;
+        }
+    }
+    if ReplyWrite.report-open: ReportDialog {
+        width: min(420px, root.width - 32px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        avail-height: root.height;
+    }
+}

@@ -36,8 +36,7 @@ class _HistorySearchPageState
         return HistoryItemCard(
           item: item,
           ctr: controller,
-          onDelete: (kid, business) =>
-              controller.onDelHistory(index, kid, business),
+          onDelete: () => controller.onDelHistory(index, item),
         );
       },
       itemCount: list.length,

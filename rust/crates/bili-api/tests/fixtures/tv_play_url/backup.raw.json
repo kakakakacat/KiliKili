@@ -1,0 +1,31 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "quality": 80,
+    "format": "flv",
+    "durl": [
+      {
+        "order": 1,
+        "length": 1000,
+        "size": 1,
+        "url": "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/00/00/1000/1000-1-80.flv?e=placeholder",
+        "backup_url": [
+          "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/00/00/1000/1000-1-80.flv?e=placeholder",
+          null,
+          7,
+          "",
+          "https://cn-example-01.bilivideo.com/upgcxcode/00/00/1000/1000-1-80.flv?e=placeholder"
+        ]
+      },
+      {
+        "order": 2,
+        "length": 1000,
+        "size": 1,
+        "url": "https://second.example/should-not-appear.flv",
+        "backup_url": null
+      }
+    ]
+  }
+}

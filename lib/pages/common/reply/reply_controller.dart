@@ -1,12 +1,12 @@
 import 'package:kilikili/common/widgets/colored_box_transition.dart';
 import 'package:kilikili/common/widgets/flutter/text_field/controller.dart';
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/reply.dart';
 import 'package:kilikili/models/common/reply/reply_sort_type.dart';
 import 'package:kilikili/models_new/dynamic/dyn_mention/item.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
 import 'package:kilikili/pages/common/publish/publish_route.dart';
 import 'package:kilikili/services/rust/rust_reply_grpc.dart';
+import 'package:kilikili/services/rust/rust_reply_write.dart';
 import 'package:kilikili/pages/video/reply_new/view.dart';
 import 'package:kilikili/utils/feed_back.dart';
 import 'package:kilikili/utils/reply_scheme_helper.dart';
@@ -327,15 +327,15 @@ abstract class ReplyController<R> extends CommonListController<R, ReplyEntity> {
   Future<void> onToggleTop(
     ReplyEntity item,
     int index,
-    oid,
+    int oid,
     int type,
   ) async {
     bool isUpTop = item.control.isUpTop;
-    final res = await ReplyHttp.replyTop(
+    final res = await RustReplyWrite.top(
       oid: oid,
       type: type,
       rpid: item.id,
-      isUpTop: isUpTop,
+      top: !isUpTop,
     );
     if (res.isSuccess) {
       item.control.isUpTop = !isUpTop;

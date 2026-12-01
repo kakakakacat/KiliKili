@@ -14,8 +14,7 @@
 //!   `CredentialStore::login`），激活这个账号的 buvid，取用户信息拿头像；
 //!   用户信息说未登录（`isLogin == false` 或 `-101`）时删掉账号，同基线
 //!   `onLoginMain`。
-//! - **顶栏**：未登录显示「登录」，登录后显示头像。这是模块 5「我的」做之前的
-//!   临时位置，**随 #351（「我的」页）挪走**。
+//! - **顶栏**：未登录显示「登录」，登录后显示头像；点它进「我的」（#421）。
 //! - **未登录 / 登录失效的统一提示**：任何请求回来 `-101` 都经
 //!   [`note_error_code`] 弹一条轻提示（十秒内只弹一次）。
 //!
@@ -406,6 +405,7 @@ fn finish_account(account: Account) {
     crate::nav::back();
     activate_buvid(&session, mid);
     refresh_user(true);
+    crate::mine::account_changed();
 }
 
 /// 激活刚登录账号的 buvid（基线 `Request.buvidActive`，`Accounts.set` 里对
@@ -465,26 +465,7 @@ pub fn refresh_user(after_login: bool) {
             Err(e) => e.code() == Some(NOT_LOGGED_IN),
         };
         if invalid {
-            eprintln!("[login] mid {mid} 的登录已失效，删除该账号");
-            let change = session.credentials().remove(mid);
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(app) = window() {
-                    let ui = app.global::<Login>();
-                    ui.set_logged_in(!change.main_logged_out && session.main_account().is_some());
-                    ui.set_has_accounts(!session.credentials().mids().is_empty());
-                    crate::accounts::reload();
-                    ui.set_has_face(false);
-                    crate::toast::show(
-                        &app,
-                        if after_login {
-                            "登录失败，请检查cookie是否正确，账号未登录"
-                        } else {
-                            "登录已失效，请重新登录"
-                        },
-                        false,
-                    );
-                }
-            });
+            let _ = slint::invoke_from_event_loop(move || main_invalid(mid, after_login));
             return;
         }
         let face = match result {
@@ -508,6 +489,34 @@ pub fn refresh_user(after_login: bool) {
             }
         });
     });
+}
+
+/// 主账号 `mid` 的登录已失效（用户信息说未登录）：删掉它，顶栏与「我的」
+/// 回到未登录（基线 `onLoginMain` / `MineController._onLogoutMain`）。
+/// `after_login` 只决定提示的说法。在 UI 线程调。
+pub fn main_invalid(mid: i64, after_login: bool) {
+    let Some(session) = with_state(|s| s.session.clone()) else {
+        return;
+    };
+    eprintln!("[login] mid {mid} 的登录已失效，删除该账号");
+    let change = session.credentials().remove(mid);
+    if let Some(app) = window() {
+        let ui = app.global::<Login>();
+        ui.set_logged_in(!change.main_logged_out && session.main_account().is_some());
+        ui.set_has_accounts(!session.credentials().mids().is_empty());
+        crate::accounts::reload();
+        ui.set_has_face(false);
+        crate::toast::show(
+            &app,
+            if after_login {
+                "登录失败，请检查cookie是否正确，账号未登录"
+            } else {
+                "登录已失效，请重新登录"
+            },
+            false,
+        );
+    }
+    crate::mine::account_changed();
 }
 
 /// 请求回来的业务码。`-101` 时弹「未登录 / 登录已失效」的统一提示，十秒内
@@ -539,7 +548,7 @@ pub fn note_error_code(code: Option<i64>) {
 
 /// 登录请求的客户端标识。设备号每个进程只生成一次（基线 `static final
 /// deviceId`，见 `bili_api::login::LoginEnv::device_id`）。
-fn login_env(session: &Session) -> bili_api::login::LoginEnv {
+pub(crate) fn login_env(session: &Session) -> bili_api::login::LoginEnv {
     static DEVICE_ID: OnceLock<String> = OnceLock::new();
     let now = chrono::Local::now();
     let device_id = DEVICE_ID.get_or_init(|| {

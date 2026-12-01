@@ -2,7 +2,6 @@ import 'package:kilikili/common/widgets/loading_widget/loading_widget.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_fav.dart';
 import 'package:kilikili/pages/common/common_intro_controller.dart';
-import 'package:kilikili/utils/bili_utils.dart';
 import 'package:kilikili/utils/feed_back.dart';
 import 'package:kilikili/utils/num_utils.dart';
 import 'package:get/get.dart';
@@ -64,7 +63,9 @@ class _FavPanelState extends State<FavPanel> {
                   // 勾选态记在控制器里，不写回列表项——列表项来自 Rust，
                   // 字段是 final 的（见 FavMixin.selectedFavIds）。
                   final isChecked = widget.ctr.selectedFavIds.contains(item.id);
-                  final count = widget.ctr.favFolderDisplayCount(item);
+                  // 计数、已满、公开与否都由 Rust 判（#420）。
+                  final row = widget.ctr.favPanelRow(item);
+                  final count = row.count;
 
                   void onTap() {
                     if (!widget.ctr.selectedFavIds.remove(item.id)) {
@@ -73,8 +74,7 @@ class _FavPanelState extends State<FavPanel> {
                     (context as Element).markNeedsBuild();
                   }
 
-                  final isFull =
-                      BiliUtils.isFavFolderFull(item.attr, count) && !isChecked;
+                  final isFull = row.full;
                   TextStyle? textStyle;
                   if (isFull) {
                     textStyle = TextStyle(color: colorScheme.outline);
@@ -83,7 +83,7 @@ class _FavPanelState extends State<FavPanel> {
                   return ListTile(
                     onTap: isFull ? null : onTap,
                     dense: true,
-                    leading: BiliUtils.isPublicFav(item.attr)
+                    leading: row.public
                         ? isFull
                               ? Icon(
                                   Icons.folder_outlined,
@@ -99,7 +99,7 @@ class _FavPanelState extends State<FavPanel> {
                     minLeadingWidth: 0,
                     title: Text(item.title),
                     subtitle: Text(
-                      '${NumUtils.numFormat(count)}个内容${isFull ? '(已满)' : ''} · ${BiliUtils.isPublicFavText(item.attr)}',
+                      '${NumUtils.numFormat(count)}个内容${isFull ? '(已满)' : ''} · ${row.public ? '公开' : '私密'}',
                       style: textStyle,
                     ),
                     trailing: isFull

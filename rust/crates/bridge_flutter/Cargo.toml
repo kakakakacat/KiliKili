@@ -19,6 +19,7 @@ bili-core = { path = "../bili-core" }
 bili-danmaku = { path = "../bili-danmaku" }
 bili-api = { path = "../bili-api" }
 bili-protocol = { path = "../bili-protocol" }
+cast-dlna = { path = "../cast-dlna" }
 flutter_rust_bridge = "=2.13.0"
 serde_json.workspace = true
 tokio = { workspace = true }

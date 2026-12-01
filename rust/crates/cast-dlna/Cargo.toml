@@ -1,0 +1,30 @@
+[package]
+name = "cast-dlna"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "投屏的 DLNA 客户端：SSDP 发现、设备描述、AVTransport 控制。不认识 bilibili，不依赖 UI 框架。"
+
+# 刻意不依赖 bili-*：DLNA 是一门与站点无关的局域网协议，投送的地址由调用方
+# 取好再交进来。这样 Flutter（经 bridge_flutter）与 Slint（直接 path 依赖）
+# 共用同一份实现，而换一个站点也不用动这里。
+[dependencies]
+reqwest.workspace = true
+# 设备描述与 SOAP 应答的解析。没有沿用 Slint 之外的新依赖：app-slint 经
+# usvg 已经带着同一个版本（0.21），且它本身零依赖。
+roxmltree = "0.21"
+# SSDP 监听 1900 端口要在 bind 之前设 SO_REUSEADDR，标准库与 tokio 都没有
+# 这个口子。tokio 已经把它带进依赖树，不新增编译单元。
+socket2 = "0.6"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "net", "io-util"] }
+
+[lints]
+workspace = true

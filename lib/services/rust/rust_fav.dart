@@ -6,29 +6,39 @@ import 'package:kilikili/models/common/fav_order_type.dart';
 import 'package:kilikili/rust/api/fav.dart' as rust_api;
 import 'package:kilikili/rust/api/write.dart' show WriteResult;
 import 'package:kilikili/services/rust/rust_request.dart';
-import 'package:kilikili/services/rust/rust_user.dart' show SubList;
+import 'package:kilikili/services/rust/rust_user.dart'
+    show SubItem, SubKind, SubList;
 import 'package:kilikili/services/rust/rust_transport.dart';
 import 'package:kilikili/services/rust_core.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:flutter/foundation.dart';
+// FRB 自带的 Int64List，与 dart:typed_data 的同名类不是一个类型。
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show Int64List;
 
 export 'package:kilikili/rust/api/fav.dart'
     show
         FavArticleItem,
         FavArticleList,
         FavDetail,
+        FavEditFields,
         FavFolder,
         FavFolderList,
         FavMedia,
+        FavMediaBadge,
+        FavMediaBadgeKind,
+        FavMediaOpenKind,
         FavNote,
+        FavPanelRow,
         FavPgcItem,
         FavPgcList,
         FavPugvItem,
         FavPugvList,
         FavSeasonDetail,
         FavSeasonMedia,
+        FavSubmit,
         FavTopicItem,
         FavTopicList,
+        QuickFavPick,
         SpaceFavGroup;
 
 /// 收藏夹那一族的取数（S8 / issue #58）：收藏夹、追番、课程、话题、专栏、
@@ -351,13 +361,12 @@ abstract final class RustFav {
     );
   });
 
-  /// 取消订阅。[type] 为 11 时是收藏夹，否则是合集——两条不同的接口。
-  static Future<LoadingState<void>> cancelSub({
-    required int id,
-    required int type,
-  }) => type == 11
-      ? favFavFolder(mediaId: id, fav: false)
-      : favSeason(seasonId: id, fav: false);
+  /// 取消订阅。收藏夹与合集是两条不同的接口；是哪一类由 Rust 判
+  /// （[SubItem.kindView]，#428 起不再在这里比对 `type == 11`）。
+  static Future<LoadingState<void>> cancelSub(SubItem item) =>
+      item.kindView == SubKind.fav
+      ? favFavFolder(mediaId: item.id!, fav: false)
+      : favSeason(seasonId: item.id!, fav: false);
 
   /// 收藏 / 取消收藏一门课程。[fav] 是目标状态。
   static Future<LoadingState<void>> favPugvWrite({
@@ -663,6 +672,135 @@ abstract final class RustFav {
     if (kDebugMode) debugPrint('[rust] $what 出错: $e\n$st');
     return Error('$e');
   }
+
+  // ---------------------------------------------- 收藏面板的判定（#420）
+  //
+  // 规则在 `bili_domain::mine`，Slint 宿主用同一套；这里只是同步转调。
+
+  /// 公开收藏夹（基线 `BiliUtils.isPublicFav`）。
+  static bool isPublicFolder(int attr) => rust_api.favFolderIsPublic(attr: attr);
+
+  /// 基线 `BiliUtils.isDefaultFav`：默认收藏夹不能改名、删除。
+  static bool isDefaultFolder(int? attr) =>
+      attr != null && rust_api.favFolderIsDefault(attr: attr);
+
+  // ------------------------------------------- 收藏夹编辑与排序（#425）
+  //
+  // 规则在 `bili_domain::mine`，Slint 宿主用同一套。
+
+  /// 新建（[attr] 为空）/ 编辑页哪些字段能动，以及名称、简介的长度上限。
+  static rust_api.FavEditFields editFields(int? attr) =>
+      rust_api.favEditFields(attr: attr);
+
+  /// 提交前校验：名称为空（不 trim，与基线一致）。
+  static bool editTitleEmpty(String title) =>
+      rust_api.favEditTitleEmpty(title: title);
+
+  /// 接口的 `privacy`：公开 0、私密 1。
+  static int privacy(bool isPublic) => rust_api.favPrivacy(isPublic: isPublic);
+
+  /// 内容能不能排序（不超过 1000 条）。
+  static bool sortAllowed(int mediaCount) =>
+      rust_api.favSortAllowed(mediaCount: mediaCount);
+
+  /// 收藏夹排序：第 [from] 项能不能挪到 [to]（默认收藏夹不动）。
+  static bool folderReorderAllowed(int from, int to) =>
+      rust_api.favFolderReorderAllowed(from: from, to: to);
+
+  /// 收藏夹排序的 `sort` 串。
+  static String folderSortPayload(List<int> ids) =>
+      rust_api.favFolderSortPayload(ids: Int64List.fromList(ids));
+
+  /// 内容排序的一步：把 [items] 的第 [from] 项挪到 [to]（挪完后的下标）。
+  static String? sortOp(List<rust_api.FavMedia> items, int from, int to) =>
+      rust_api.favSortOp(items: items, from: from, to: to);
+
+  /// 收藏面板一行：显示计数（服务端计数 ± 本次勾选）、是否已满、是否公开。
+  static rust_api.FavPanelRow panelRow(
+    rust_api.FavFolder folder, {
+    required bool wasFaved,
+    required bool selected,
+  }) => rust_api.favPanelRow(
+    attr: folder.attr,
+    mediaCount: folder.mediaCount,
+    wasFaved: wasFaved,
+    selected: selected,
+  );
+
+  /// 面板打开时服务端说已在哪些夹子（`favState == 1`）。
+  static Set<int> favedIds(List<rust_api.FavFolder> folders) => {
+    for (final id in rust_api.favFavedIds(folders: folders)) id.toInt(),
+  };
+
+  /// 收藏面板「完成」：加进哪些、移出哪些、提交后是否仍收藏。
+  static rust_api.FavSubmit submit({
+    required List<rust_api.FavFolder> folders,
+    required Set<int>? faved,
+    required Set<int> selected,
+  }) => rust_api.favSubmit(
+    folders: Int64List.fromList([for (final f in folders) f.id]),
+    faved: faved == null ? null : Int64List.fromList(faved.toList()),
+    selected: Int64List.fromList(selected.toList()),
+  );
+
+  /// 快速收藏夹回退：记住的 [remembered] 还在就用它，不在就取第一个并
+  /// 要求清掉记录。
+  static rust_api.QuickFavPick quickFolder(
+    List<rust_api.FavFolder> folders,
+    int? remembered,
+  ) => rust_api.quickFavFolder(
+    folders: Int64List.fromList([for (final f in folders) f.id]),
+    remembered: remembered,
+  );
+
+  // ---------------------------------------------- 收藏夹详情的判定（#424）
+
+  /// 复制 / 移动的 `resources`：选中项倒序连接（基线如此，理由见 Rust 侧
+  /// `bili_domain::mine::fav_move_resources`）。
+  static String moveResources(List<rust_api.FavMedia> items) =>
+      rust_api.favMoveResources(
+        resources: [for (final m in items) m.resource],
+      );
+
+  /// 「页码倒序」时从哪一页开始。
+  static int pageOrderFirstPage({required int count, required int ps}) =>
+      rust_api.pageOrderFirstPage(pageDesc: true, count: count, ps: ps);
+
+  /// 倒序时取完一页的下一页。
+  static int pageOrderPrev(int page) =>
+      rust_api.pageOrderNext(pageDesc: true, page: page);
+
+  /// 订阅的合集详情取完第 [page] 页后是否到底（#428）。
+  static bool subDetailReachedEnd({
+    required bool pageDesc,
+    required int page,
+    required int loaded,
+    required int? mediaCount,
+  }) => rust_api.subDetailReachedEnd(
+    pageDesc: pageDesc,
+    page: page,
+    loaded: loaded,
+    mediaCount: mediaCount,
+  );
+
+  /// 进订阅的合集详情时是否按页码倒序（#428）。
+  static bool subDetailStartsDesc(int? mediaCount) =>
+      rust_api.subDetailStartsDesc(mediaCount: mediaCount);
+
+  /// 收藏夹详情取完第 [page] 页后是否到底。
+  static bool detailReachedEnd({
+    required bool pageDesc,
+    required int page,
+    required bool? hasMore,
+    required int loaded,
+    required int mediaCount,
+  }) => rust_api.favDetailReachedEnd(
+    pageDesc: pageDesc,
+    page: page,
+    hasMore: hasMore,
+    loaded: loaded,
+    mediaCount: mediaCount,
+  );
 }
 
 /// 界面上的排序枚举 → 协议取值。

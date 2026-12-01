@@ -21,6 +21,7 @@ use bili_api::history;
 use bili_api::http::RequestContext;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::error::DomainError;
+use bili_domain::mine;
 use bili_domain::redact::Redacted;
 
 use crate::api::init;
@@ -33,6 +34,12 @@ pub struct HistoryPage {
     /// 顶部的业务分页签。只有首次拉取给。
     pub tabs: Vec<HistoryTab>,
     pub list: Vec<HistoryItem>,
+    /// 空页：到底了（`bili_domain::mine`，#420）。
+    pub is_end: bool,
+    /// 下一页的 `max`：本页最后一条的 `oid`。
+    pub next_max: Option<i64>,
+    /// 下一页的 `view_at`：本页最后一条的观看时间。
+    pub next_view_at: Option<i64>,
 }
 
 /// 一个业务分页签。`kind` 对应协议的 `type`。
@@ -68,6 +75,65 @@ pub struct HistoryItem {
     /// 直播条目的开播状态，`1` 为直播中。角标颜色按它决定。
     pub live_status: Option<i64>,
     pub history: HistoryRef,
+    // ---- 以下由 `bili_domain::mine` 算好（#420），宿主只管颜色、位置与文案。
+    /// 角标：「已收藏」优先于 `badge`，直播未开播置灰。
+    pub badge_view: Option<HistoryBadge>,
+    /// 进度角标与进度条。
+    pub progress_view: HistoryProgressView,
+    /// 删除接口认的 id（`${business}_${kid}`），也是多选的 id。
+    pub del_id: String,
+    /// 已看完（`progress == -1`），「删除已看记录」按它筛。
+    pub finished: bool,
+    /// 菜单里给不给「稍后再看」。
+    pub can_watch_later: bool,
+    /// 点开去哪里。
+    pub open_kind: HistoryOpenKind,
+    /// 专栏条目的跳转 id（文集用 `cid`，其余用 `oid`）。
+    pub article_id: Option<i64>,
+}
+
+/// 历史角标是哪一种。镜像 [`mine::HistoryBadgeKind`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryBadgeKind {
+    /// 「已收藏」，文案由宿主给。
+    Fav,
+    /// 服务端的 `badge` 文案。
+    Badge,
+}
+
+/// 历史卡片的角标。镜像 [`mine::HistoryBadge`]。
+#[derive(Debug, Clone)]
+pub struct HistoryBadge {
+    pub kind: HistoryBadgeKind,
+    /// `Badge` 时是服务端文案。
+    pub text: Option<String>,
+    /// 置灰。
+    pub muted: bool,
+}
+
+/// 进度角标与进度条。镜像 [`mine::HistoryProgressView`]。
+#[derive(Debug, Clone, Copy)]
+pub struct HistoryProgressView {
+    /// 有时长：显示进度角标；角标位置也随它变。
+    pub has_duration: bool,
+    /// 已看完：显示「已看完」，进度条满格。
+    pub finished: bool,
+    /// 画进度条。
+    pub show_bar: bool,
+    /// 进度条比例。
+    pub ratio: f64,
+}
+
+/// 点开一条历史去哪里。镜像 [`mine::HistoryOpenKind`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryOpenKind {
+    Article,
+    Live,
+    /// 未开播：提示「直播未开播」，不跳转。
+    LiveOffline,
+    Pgc,
+    Cheese,
+    Video,
 }
 
 /// 历史条目指向的那个东西。`cid` 的 0 已归一成 `None`。
@@ -121,6 +187,66 @@ pub struct LaterItem {
     /// **已按 `rotate` 摆正**的宽高，见领域层。
     pub width: Option<i64>,
     pub height: Option<i64>,
+    // ---- 以下由 `bili_domain::mine` 算好（#421），宿主只管颜色、位置与文案。
+    /// 按番剧排版（标题用季名，不显示 UP 主与播放数）。
+    pub pgc_card: bool,
+    /// 角标：充电专属 → 合作 → 番剧标签 → 课堂。
+    pub badge_view: Option<LaterBadge>,
+    /// 进度 / 时长角标与进度条。
+    pub progress_view: LaterProgressView,
+    /// 点开去哪（#423）：课程 → 番剧分集 / 链接 → 稿件。
+    pub open_kind: LaterOpenKind,
+}
+
+/// 点开一条稍后再看去哪。镜像 [`mine::LaterOpenKind`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaterOpenKind {
+    /// 课程，按 `aid` 当 `season_id` 打开。
+    Pugv,
+    /// 番剧，按 `ep_id` 打开。
+    PgcEpisode,
+    /// 番剧，按 `redirect_url` 打开。
+    PgcRedirect,
+    /// 番剧但没有可打开的入口：什么也不做。
+    PgcUnavailable,
+    /// 普通稿件。
+    Video,
+}
+
+/// 稍后再看角标是哪一种。镜像 [`mine::LaterBadgeKind`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaterBadgeKind {
+    /// 「充电专属」。
+    Charging,
+    /// 「合作」。
+    Cooperation,
+    /// 番剧标签，文案在 `text`。
+    Pgc,
+    /// 「课堂」。
+    Pugv,
+}
+
+/// 稍后再看卡片的角标。镜像 [`mine::LaterBadge`]。
+#[derive(Debug, Clone)]
+pub struct LaterBadge {
+    pub kind: LaterBadgeKind,
+    /// `Pgc` 时是服务端文案。
+    pub text: Option<String>,
+    /// 封面顶部有信息行，角标让到它下面。
+    pub below_top_row: bool,
+}
+
+/// 稍后再看的进度角标与进度条。镜像 [`mine::LaterProgressView`]。
+#[derive(Debug, Clone, Copy)]
+pub struct LaterProgressView {
+    /// 显示「看到哪」角标与进度条。
+    pub has_progress: bool,
+    /// 已看完：角标「已看完」，进度条满格。
+    pub finished: bool,
+    /// 进度条比例。
+    pub ratio: f64,
+    /// 没有进度但有时长：角标只显示时长。
+    pub show_duration: bool,
 }
 
 /// 播放列表，一页。
@@ -468,46 +594,7 @@ fn history_page_result(
 ) -> HistoryPageResult {
     match r {
         Ok(p) => HistoryPageResult {
-            data: Some(HistoryPage {
-                tabs: p
-                    .tabs
-                    .into_iter()
-                    .map(|t| HistoryTab {
-                        kind: t.kind,
-                        name: t.name,
-                    })
-                    .collect(),
-                list: p
-                    .list
-                    .into_iter()
-                    .map(|i| HistoryItem {
-                        title: i.title,
-                        cover: i.cover,
-                        covers: i.covers,
-                        uri: i.uri,
-                        videos: i.videos,
-                        author_name: i.author_name,
-                        author_mid: i.author_mid,
-                        view_at: i.view_at,
-                        progress: i.progress,
-                        badge: i.badge,
-                        show_title: i.show_title,
-                        duration: i.duration,
-                        is_fav: i.is_fav,
-                        kid: i.kid,
-                        tag_name: i.tag_name,
-                        live_status: i.live_status,
-                        history: HistoryRef {
-                            oid: i.history.oid,
-                            epid: i.history.epid,
-                            bvid: i.history.bvid,
-                            page: i.history.page,
-                            cid: i.history.cid,
-                            business: i.history.business,
-                        },
-                    })
-                    .collect(),
-            }),
+            data: Some(history_page(p)),
             error_kind: None,
             error_detail: None,
             error_code: None,
@@ -521,7 +608,121 @@ fn history_page_result(
     }
 }
 
+fn history_page(p: bili_domain::user::HistoryPage) -> HistoryPage {
+    let cursor = p.next_cursor();
+    HistoryPage {
+        tabs: p
+            .tabs
+            .into_iter()
+            .map(|t| HistoryTab {
+                kind: t.kind,
+                name: t.name,
+            })
+            .collect(),
+        list: p.list.into_iter().map(history_item).collect(),
+        is_end: cursor.is_end,
+        next_max: cursor.max,
+        next_view_at: cursor.view_at,
+    }
+}
+
+fn history_item(i: bili_domain::user::HistoryItem) -> HistoryItem {
+    let badge_view = i.badge_view().map(|b| HistoryBadge {
+        kind: match b.kind {
+            mine::HistoryBadgeKind::Fav => HistoryBadgeKind::Fav,
+            mine::HistoryBadgeKind::Badge => HistoryBadgeKind::Badge,
+        },
+        text: b.text,
+        muted: b.muted,
+    });
+    let p = i.progress_view();
+    let progress_view = HistoryProgressView {
+        has_duration: p.has_duration,
+        finished: p.finished,
+        show_bar: p.show_bar,
+        ratio: p.ratio,
+    };
+    let del_id = i.del_id();
+    let finished = i.is_finished();
+    let can_watch_later = i.can_watch_later();
+    let open_kind = match i.open_kind() {
+        mine::HistoryOpenKind::Article => HistoryOpenKind::Article,
+        mine::HistoryOpenKind::Live => HistoryOpenKind::Live,
+        mine::HistoryOpenKind::LiveOffline => HistoryOpenKind::LiveOffline,
+        mine::HistoryOpenKind::Pgc => HistoryOpenKind::Pgc,
+        mine::HistoryOpenKind::Cheese => HistoryOpenKind::Cheese,
+        mine::HistoryOpenKind::Video => HistoryOpenKind::Video,
+    };
+    let article_id = i.article_id();
+    HistoryItem {
+        title: i.title,
+        cover: i.cover,
+        covers: i.covers,
+        uri: i.uri,
+        videos: i.videos,
+        author_name: i.author_name,
+        author_mid: i.author_mid,
+        view_at: i.view_at,
+        progress: i.progress,
+        badge: i.badge,
+        show_title: i.show_title,
+        duration: i.duration,
+        is_fav: i.is_fav,
+        kid: i.kid,
+        tag_name: i.tag_name,
+        live_status: i.live_status,
+        history: HistoryRef {
+            oid: i.history.oid,
+            epid: i.history.epid,
+            bvid: i.history.bvid,
+            page: i.history.page,
+            cid: i.history.cid,
+            business: i.history.business,
+        },
+        badge_view,
+        progress_view,
+        del_id,
+        finished,
+        can_watch_later,
+        open_kind,
+        article_id,
+    }
+}
+
+/// 稍后再看 / 黑名单按服务端总数判到底（`bili_domain::mine`，#420）：已加载
+/// 条数达到总数即到底，总数未知不判。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn list_reached_total(loaded: i64, total: Option<i64>) -> bool {
+    mine::reached_total(usize::try_from(loaded).unwrap_or(0), total)
+}
+
 fn later_item(i: bili_domain::user::LaterItem) -> LaterItem {
+    let pgc_card = i.is_pgc_card();
+    let badge_view = i.badge_view().map(|b| LaterBadge {
+        kind: match b.kind {
+            mine::LaterBadgeKind::Charging => LaterBadgeKind::Charging,
+            mine::LaterBadgeKind::Cooperation => LaterBadgeKind::Cooperation,
+            mine::LaterBadgeKind::Pgc => LaterBadgeKind::Pgc,
+            mine::LaterBadgeKind::Pugv => LaterBadgeKind::Pugv,
+        },
+        text: b.text,
+        below_top_row: b.below_top_row,
+    });
+    let open_kind = match i.open_kind() {
+        mine::LaterOpenKind::Pugv => LaterOpenKind::Pugv,
+        mine::LaterOpenKind::PgcEpisode => LaterOpenKind::PgcEpisode,
+        mine::LaterOpenKind::PgcRedirect => LaterOpenKind::PgcRedirect,
+        mine::LaterOpenKind::PgcUnavailable => LaterOpenKind::PgcUnavailable,
+        mine::LaterOpenKind::Video => LaterOpenKind::Video,
+    };
+    let p = i.progress_view();
+    let progress_view = LaterProgressView {
+        has_progress: p.has_progress,
+        finished: p.finished,
+        ratio: p.ratio,
+        show_duration: p.show_duration,
+    };
     LaterItem {
         aid: i.aid,
         bvid: i.bvid,
@@ -547,6 +748,10 @@ fn later_item(i: bili_domain::user::LaterItem) -> LaterItem {
         is_charging: i.is_charging,
         width: i.width,
         height: i.height,
+        pgc_card,
+        badge_view,
+        progress_view,
+        open_kind,
     }
 }
 

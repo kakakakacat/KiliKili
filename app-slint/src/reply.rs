@@ -4,7 +4,8 @@
 //!
 //! - 取数：`bili_api::grpc_reply::fetch_main_list` / `fetch_detail_list`
 //!   （App gRPC；过滤、UP 置顶合并、整页被滤空时自动翻页都在里面）
-//! - 过滤规则：`bili_domain::reply_filter`，取值用基线默认（全关，设置随模块 10）
+//! - 过滤规则：`bili_domain::reply_filter`，黑名单取本地屏蔽集合（#431），其余
+//!   用基线默认（全关，设置随模块 10）
 //! - 正文分词：`bili_domain::reply_richtext::segment`
 //! - 时间与计数：`bili_core::display_format`
 //!
@@ -15,7 +16,8 @@
 //! 九宫格。两者都走 `covers.rs` 的图片缓存，图回来后按地址填进所有用到它的行
 //! （[`paint_url`]），只换图、不重排。
 //!
-//! 未登录（与详情页同）：发评论、点赞、举报等写操作随模块 4 之后。
+//! 写操作（#386）在 `reply_write.rs`：它经下面「写操作的接口」一节改这里的
+//! 实体与行，规则在 `bili_domain::reply_action`。
 //!
 //! 线程模型同 `detail.rs`：状态只在 UI 线程上动，跨线程只传 `Send` 的数据。
 
@@ -27,7 +29,7 @@ use std::sync::Arc;
 use bili_api::grpc_reply::{self, ReplyMode};
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
-use bili_domain::reply_filter::{ReplyFilter, ReplyFilterSettings};
+use bili_domain::reply_filter::ReplyFilter;
 use bili_domain::reply_grpc::{ReplyDetailPage, ReplyEntity, ReplyMainPage};
 use bili_domain::reply_richtext::{
     self, ReplyRichTextInput, ReplyRichTextSettings, ReplySegment, ReplySegmentKind, ReplyTapAction,
@@ -86,13 +88,18 @@ struct State {
     generation: u64,
     main: Paging,
     items: Rc<VecModel<ReplyRow>>,
-    /// 与 `items` 一一对应的 rpid（`int` 装不下）与楼中楼总数。
-    ids: Vec<(i64, i64)>,
+    /// 与 `items` 一一对应的评论本身（rpid `int` 装不下；写操作要原样的
+    /// 实体改计数、重排一行，#386）。
+    ents: Vec<ReplyEntity>,
     /// 正在看的那一楼：根评论 rpid。
     thread: Option<i64>,
     thread_generation: u64,
     thread_paging: Paging,
     thread_items: Rc<VecModel<ReplyRow>>,
+    /// 与 `thread_items` 一一对应。
+    thread_ents: Vec<ReplyEntity>,
+    /// 楼中楼顶部的楼主。
+    thread_root: Option<ReplyEntity>,
     links: Vec<Link>,
     /// 正在下载的表情 / 配图地址，同一张只取一次。
     images_loading: HashSet<String>,
@@ -139,11 +146,13 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         generation: 0,
         main: Paging::default(),
         items,
-        ids: Vec::new(),
+        ents: Vec::new(),
         thread: None,
         thread_generation: 0,
         thread_paging: Paging::default(),
         thread_items,
+        thread_ents: Vec::new(),
+        thread_root: None,
         links: Vec::new(),
         images_loading: HashSet::new(),
     }));
@@ -183,7 +192,7 @@ fn reset_main(s: &mut State) {
     s.generation += 1;
     s.main = Paging::default();
     s.items.set_vec(Vec::new());
-    s.ids.clear();
+    s.ents.clear();
     s.links.clear();
     close_thread_in(s);
     if let Some(app) = s.window.upgrade() {
@@ -232,12 +241,12 @@ fn more() {
 
 /// 首屏失败或页脚失败后的重试。
 fn retry() {
-    let first = with_state(|s| s.ids.is_empty()).unwrap_or(true);
+    let first = with_state(|s| s.ents.is_empty()).unwrap_or(true);
     load_main(first);
 }
 
 fn filter() -> Result<ReplyFilter, String> {
-    ReplyFilter::compile(&ReplyFilterSettings::default()).map_err(|e| e.to_string())
+    ReplyFilter::compile(&crate::blacklist::reply_filter_settings()).map_err(|e| e.to_string())
 }
 
 fn load_main(first: bool) {
@@ -322,7 +331,7 @@ fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, Strin
         for reply in &page.replies {
             let row = row(s, reply, now, false);
             s.items.push(row);
-            s.ids.push((reply.id, reply.count));
+            s.ents.push(reply.clone());
         }
         ui.set_phase(FeedPhase::Ready);
         ui.set_footer(if s.main.end {
@@ -360,9 +369,11 @@ fn open_thread(index: i32) {
         return;
     }
     let opened = with_state(|s| {
-        let (rpid, _) = *s.ids.get(usize::try_from(index).ok()?)?;
+        let ent = s.ents.get(usize::try_from(index).ok()?)?.clone();
         let root = s.items.row_data(usize::try_from(index).ok()?)?;
-        s.thread = Some(rpid);
+        s.thread = Some(ent.id);
+        s.thread_root = Some(ent);
+        s.thread_ents.clear();
         s.thread_generation += 1;
         s.thread_paging = Paging::default();
         s.thread_items.set_vec(Vec::new());
@@ -389,6 +400,8 @@ fn close_thread_in(s: &mut State) {
     s.thread_generation += 1;
     s.thread_paging = Paging::default();
     s.thread_items.set_vec(Vec::new());
+    s.thread_ents.clear();
+    s.thread_root = None;
     if let Some(app) = s.window.upgrade() {
         app.global::<ReplyFeed>().set_thread_open(false);
     }
@@ -483,11 +496,13 @@ fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, S
             let mut root = row(s, &page.root, now, true);
             root.face = ui.get_thread_root().face;
             ui.set_thread_root(root);
+            s.thread_root = Some(page.root.clone());
         }
         let start = s.thread_items.row_count();
         for reply in &page.replies {
             let row = row(s, reply, now, true);
             s.thread_items.push(row);
+            s.thread_ents.push(reply.clone());
         }
         ui.set_thread_phase(FeedPhase::Ready);
         ui.set_thread_footer(if s.thread_paging.end {
@@ -583,6 +598,7 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         } else {
             SharedString::new()
         },
+        action: i32::try_from(r.control.action).unwrap_or(0),
         vote: vote.into(),
         labels: r.control.card_labels.join("  ").into(),
         pictures: ModelRc::new(VecModel::from(pictures(s, r))),
@@ -914,4 +930,246 @@ fn set_face(s: &State, thread: bool, row: usize, url: &str, px: &Pixels) {
         r.face = Image::from_rgba8(px.clone());
         model.set_row_data(row, r);
     }
+}
+
+// ─────────────────────────── 写操作的接口（#386） ───────────────────────────
+//
+// `reply_write.rs` 只经这几个函数碰评论区的状态。`list`：0 根评论列表、
+// 1 楼中楼、2 楼中楼顶部的楼主（与 `ReplyWrite` 的回调同义）。
+
+/// 评论区的稿件与 UP 主，以及发请求要的东西。
+pub(crate) struct Env {
+    pub window: Weak<AppWindow>,
+    pub rt: Handle,
+    pub session: Arc<Session>,
+    pub covers: Arc<Covers>,
+    pub oid: i64,
+    pub kind: i64,
+    pub up_mid: i64,
+}
+
+pub(crate) fn env() -> Option<Env> {
+    with_state(|s| Env {
+        window: s.window.clone(),
+        rt: s.rt.clone(),
+        session: s.session.clone(),
+        covers: s.covers.clone(),
+        oid: s.aid,
+        kind: KIND_VIDEO,
+        up_mid: s.up_mid,
+    })
+}
+
+pub(crate) fn entity(list: i32, index: i32) -> Option<ReplyEntity> {
+    with_state(|s| match list {
+        0 => s.ents.get(usize::try_from(index).ok()?).cloned(),
+        1 => s.thread_ents.get(usize::try_from(index).ok()?).cloned(),
+        2 => s.thread_root.clone(),
+        _ => None,
+    })
+    .flatten()
+}
+
+/// 有没有已置顶的根评论（新发的根评论插在它后面，基线 `hasUpTop`）。
+fn has_up_top(s: &State) -> bool {
+    s.ents.first().is_some_and(|r| r.control.is_up_top)
+}
+
+/// 重画一行，头像沿用旧的（头像图不随计数变）。
+fn redraw(s: &mut State, list: i32, index: usize) {
+    let now = clock();
+    match list {
+        0 | 1 => {
+            let (ents, items) = if list == 0 {
+                (&s.ents, s.items.clone())
+            } else {
+                (&s.thread_ents, s.thread_items.clone())
+            };
+            let Some(ent) = ents.get(index).cloned() else {
+                return;
+            };
+            let old = items.row_data(index);
+            let mut r = row(s, &ent, now, list == 1);
+            if let Some(old) = old {
+                r.face = old.face;
+            }
+            items.set_row_data(index, r);
+        }
+        _ => {
+            let Some(ent) = s.thread_root.clone() else {
+                return;
+            };
+            let Some(app) = s.window.upgrade() else {
+                return;
+            };
+            let ui = app.global::<ReplyFeed>();
+            let mut r = row(s, &ent, now, true);
+            r.face = ui.get_thread_root().face;
+            ui.set_thread_root(r);
+        }
+    }
+}
+
+/// 改一条评论（赞踩计数、置顶标记）。楼主在根列表与楼中楼顶部各有一份，
+/// 两边一起改。
+pub(crate) fn update(list: i32, index: i32, f: impl Fn(&mut ReplyEntity)) {
+    with_state(|s| {
+        let Ok(i) = usize::try_from(index) else {
+            return;
+        };
+        let rpid = match list {
+            0 => s.ents.get_mut(i).map(|e| {
+                f(e);
+                e.id
+            }),
+            1 => s.thread_ents.get_mut(i).map(|e| {
+                f(e);
+                e.id
+            }),
+            _ => s.thread_root.as_mut().map(|e| {
+                f(e);
+                e.id
+            }),
+        };
+        let Some(rpid) = rpid else {
+            return;
+        };
+        if list == 2 {
+            redraw(s, 2, 0);
+            if let Some(j) = s.ents.iter().position(|e| e.id == rpid) {
+                f(&mut s.ents[j]);
+                redraw(s, 0, j);
+            }
+        } else {
+            redraw(s, list, i);
+            if list == 0 && s.thread_root.as_ref().is_some_and(|r| r.id == rpid) {
+                if let Some(e) = s.thread_root.as_mut() {
+                    f(e);
+                }
+                redraw(s, 2, 0);
+            }
+        }
+    });
+}
+
+/// 删掉一条（删除成功、举报成功之后，基线 `onRemove`）。删的是楼主时关掉
+/// 楼中楼、从根列表删；删的是楼里的一条时楼主的回复数减一。
+pub(crate) fn remove(list: i32, index: i32) {
+    with_state(|s| {
+        let Ok(i) = usize::try_from(index) else {
+            return;
+        };
+        let rpid = match list {
+            0 if i < s.ents.len() => {
+                s.items.remove(i);
+                Some(s.ents.remove(i).id)
+            }
+            1 if i < s.thread_ents.len() => {
+                s.thread_items.remove(i);
+                s.thread_ents.remove(i);
+                if let Some(root) = s.thread_root.as_mut() {
+                    root.count = (root.count - 1).max(0);
+                }
+                redraw(s, 2, 0);
+                None
+            }
+            2 => s.thread_root.as_ref().map(|r| r.id),
+            _ => None,
+        };
+        if list == 2
+            && let Some(rpid) = rpid
+        {
+            close_thread_in(s);
+            if let Some(j) = s.ents.iter().position(|e| e.id == rpid) {
+                s.items.remove(j);
+                s.ents.remove(j);
+            }
+        }
+    });
+}
+
+/// 置顶 / 取消置顶成功之后（基线 `onToggleTop`）：置顶的那条挪到第一位、
+/// 原来的第一条去掉置顶标记。只在根列表里发生。
+pub(crate) fn set_top(index: i32, top: bool) {
+    with_state(|s| {
+        let Ok(i) = usize::try_from(index) else {
+            return;
+        };
+        if i >= s.ents.len() {
+            return;
+        }
+        s.ents[i].control.is_up_top = top;
+        if top && i != 0 {
+            s.ents[0].control.is_up_top = false;
+            let e = s.ents.remove(i);
+            s.ents.insert(0, e);
+            let r = s.items.remove(i);
+            s.items.insert(0, r);
+            redraw(s, 0, 1);
+        }
+        redraw(s, 0, if top { 0 } else { i });
+    });
+}
+
+/// 发出去的评论回来了，插进列表（基线 `onReply` 的回调）。`target` 是被
+/// 回复的那条（`None` = 根评论）。
+pub(crate) fn insert(reply: ReplyEntity, target: Option<(i32, i32)>) {
+    with_state(|s| {
+        let now = clock();
+        match target {
+            None => {
+                let at = usize::from(has_up_top(s)).min(s.ents.len());
+                let r = row(s, &reply, now, false);
+                s.items.insert(at, r);
+                s.ents.insert(at, reply.clone());
+                load_images(s, std::iter::once(&reply));
+                let faces = [(at, face_url(&reply))];
+                load_faces(s, false, &faces);
+                if let Some(app) = s.window.upgrade() {
+                    app.global::<ReplyFeed>().set_phase(FeedPhase::Ready);
+                }
+            }
+            // 在根列表里回复一条根评论：挂到它的预览里、回复数加一。
+            Some((0, i)) => {
+                let Ok(i) = usize::try_from(i) else {
+                    return;
+                };
+                if let Some(e) = s.ents.get_mut(i) {
+                    e.count += 1;
+                    e.replies.push(reply.clone());
+                    redraw(s, 0, i);
+                    load_images(s, std::iter::once(&reply));
+                }
+            }
+            // 楼中楼里：接在楼的末尾，楼主回复数加一。
+            Some(_) => {
+                let r = row(s, &reply, now, true);
+                s.thread_items.push(r);
+                s.thread_ents.push(reply.clone());
+                let at = s.thread_items.row_count() - 1;
+                if let Some(root) = s.thread_root.as_mut() {
+                    root.count += 1;
+                }
+                if let Some(app) = s.window.upgrade() {
+                    app.global::<ReplyFeed>().set_thread_phase(FeedPhase::Ready);
+                }
+                load_images(s, std::iter::once(&reply));
+                let faces = [(at, face_url(&reply))];
+                load_faces(s, true, &faces);
+            }
+        }
+    });
+}
+
+/// 某条评论现在在第几行（请求回来时行号可能已变）。
+pub(crate) fn locate(list: i32, rpid: i64) -> Option<i32> {
+    with_state(|s| {
+        let pos = match list {
+            0 => s.ents.iter().position(|e| e.id == rpid),
+            1 => s.thread_ents.iter().position(|e| e.id == rpid),
+            _ => s.thread_root.as_ref().filter(|e| e.id == rpid).map(|_| 0),
+        };
+        pos.and_then(|p| i32::try_from(p).ok())
+    })
+    .flatten()
 }

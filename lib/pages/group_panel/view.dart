@@ -2,8 +2,6 @@ import 'package:kilikili/common/widgets/loading_widget/loading_widget.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/member/tags.dart';
 import 'package:kilikili/services/rust/rust_relation.dart';
-import 'package:kilikili/utils/extension/iterable_ext.dart';
-import 'package:kilikili/utils/extension/num_ext.dart';
 import 'package:kilikili/utils/feed_back.dart';
 import 'package:kilikili/utils/request_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -41,11 +39,12 @@ class _GroupPanelState extends State<GroupPanel> {
   void _queryFollowUpTags() {
     // Rust 回来的 `FollowTag` 字段是 final 的，而这个面板勾一下就要把人数
     // 加一，所以转成界面侧的可变状态（理由见 `MemberTagItemModel`）。
+    // 去掉「默认分组」的规则在 Rust（#420）。
     RustRelation.followUpTags().then((res) {
       if (mounted) {
         loadingState = switch (res) {
           Success(:final response) => Success(
-            response
+            RustRelation.groupPanelTags(response)
                 .map(
                   (e) => MemberTagItemModel(
                     count: e.count,
@@ -58,8 +57,8 @@ class _GroupPanelState extends State<GroupPanel> {
           ),
           final Error e => e,
           final Loading l => l,
-        }..dataOrNull?.removeFirstWhere((e) => e.tagid == 0);
-        showDefaultBtn.value = tags.isEmpty;
+        };
+        showDefaultBtn.value = RustRelation.groupSubmit(tags).toDefault;
         setState(() {});
       }
     });
@@ -71,10 +70,10 @@ class _GroupPanelState extends State<GroupPanel> {
       return;
     }
     feedBack();
-    // 保存
+    // 保存。一个都没勾时提交 '0'（默认分组），规则在 Rust（#420）。
     final res = await RustRelation.addUsers(
       widget.mid.toString(),
-      tags.isEmpty ? '0' : tags.join(','),
+      RustRelation.groupSubmit(tags).tagIds,
     );
     if (res.isSuccess) {
       SmartDialog.showToast('保存成功');
@@ -98,15 +97,16 @@ class _GroupPanelState extends State<GroupPanel> {
               builder: (context) {
                 void onTap() {
                   final tagid = item.tagid!;
-                  if (tags.contains(tagid)) {
-                    tags.remove(tagid);
-                    item.count--;
-                  } else {
-                    tags.add(tagid);
-                    item.count++;
-                  }
+                  final checkedNow = !tags.remove(tagid);
+                  if (checkedNow) tags.add(tagid);
+                  item.count = RustRelation.groupCountAfterToggle(
+                    item.count ?? 0,
+                    checkedNow: checkedNow,
+                  );
                   (context as Element).markNeedsBuild();
-                  showDefaultBtn.value = tags.isEmpty;
+                  showDefaultBtn.value = RustRelation.groupSubmit(
+                    tags,
+                  ).toDefault;
                 }
 
                 return ListTile(

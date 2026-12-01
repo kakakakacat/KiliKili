@@ -127,6 +127,10 @@ Future<ReplyTranslationResult> fetchReplyTranslation({
 ReplyEntityResult decodeStoredReply({required List<int> bytes}) =>
     RustLib.instance.api.crateApiReplyGrpcDecodeStoredReply(bytes: bytes);
 
+/// 读整盒本地评论给「我的评论」页（#420）：解不开的跳过，按 `ctime` 倒序。
+List<ReplyEntity> decodeStoredReplyList({required List<Uint8List> items}) =>
+    RustLib.instance.api.crateApiReplyGrpcDecodeStoredReplyList(items: items);
+
 /// 写一条本地保存的评论。
 ///
 /// `#[frb(sync)]`：调用点是长按菜单里的「保存评论」与发评论成功之后，
@@ -141,12 +145,6 @@ ReplyTextResult exportStoredReplies({required List<Uint8List> items}) =>
 /// 从 JSON 数组导入。返回的 `key` 是盒子的键。
 ReplyImportResult importStoredReplies({required String json}) =>
     RustLib.instance.api.crateApiReplyGrpcImportStoredReplies(json: json);
-
-/// 把 `/x/v2/reply/add` 返回的 `data.reply` 变成一条评论。
-///
-/// 请求本身还在宿主侧（写操作按 ADR-013 单独迁），这里只接管字段映射。
-ReplyEntityResult replyFromRestJson({required String json}) =>
-    RustLib.instance.api.crateApiReplyGrpcReplyFromRestJson(json: json);
 
 /// 把一条正文切成段。
 ///

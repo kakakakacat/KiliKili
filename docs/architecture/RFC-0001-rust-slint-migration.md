@@ -176,6 +176,7 @@ PiliPlus-Rust/
 │       ├── bili-platform/     # 文件、安全存储、系统能力traits
 │       ├── bridge-flutter/    # FRB 对外接口
 │       ├── player-interp/     # GPU 插帧层（#211），不依赖 mpv 与 UI 框架，已建立
+│       ├── cast-dlna/         # 投屏 DLNA 客户端（#390），不认识 bilibili，已建立
 │       ├── player-mpv/        # 桌面适配
 │       ├── player-apple/      # AVPlayer FFI 适配
 │       └── player-android/    # JNI/Media3 适配
@@ -205,6 +206,14 @@ PiliPlus-Rust/
   的规则做轨道排布（进哪一轨、速度、何时移除），供 Slint 宿主使用；Flutter
   宿主仍用 canvas_danmaku 渲染。时钟用视频进度而非墙钟，文字宽度在排版前
   按字符估算（Slint 无法在建元素前量字），两处差异写在模块文档里。
+- **`cast-dlna`（2026-11-30，#390）** 是投屏的 DLNA 客户端：SSDP 发现（20 秒
+  一轮、宿主轮询快照）、设备描述解析（含乐播 `controlURL` 兼容）、AVTransport
+  的设地址 / 播放 / 暂停 / 停止 / 跳转与查进度 / 状态。属 infrastructure
+  层的局域网适配器，**刻意不依赖 bili-***：投送的地址由调用方取好再交进来
+  （TV 取流在 `bili_api::tv_play_url`）。不并进 `bili-api`，是因为那边是
+  「B 站接口的数据层」，DLNA 换一个站点也不用动；不并进 `bili-core`，是因为
+  它要套接字与 HTTP，而 bili-core 是纯逻辑。Flutter 经 `bridge_flutter::api::cast`
+  调用，Slint 直接 path 依赖。Android 的本地网络权限仍由宿主申请。
 - **`bili-store`（2026-12-01，#407）** 承担上表 `bili-storage` 里「凭据」那一块：
   账号与 buvid 的磁盘格式、原子落盘、坏文件留底、从 Flutter 导出文件导入，
   两个宿主共用；账号模型与槽位规则仍在 `bili_domain::account`（#406）。存储

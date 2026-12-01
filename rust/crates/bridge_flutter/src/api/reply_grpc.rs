@@ -459,7 +459,7 @@ fn control_from(control: domain::ReplyControlInfo) -> ReplyControlInfo {
     }
 }
 
-fn entity_from(entity: domain::ReplyEntity) -> ReplyEntity {
+pub(crate) fn entity_from(entity: domain::ReplyEntity) -> ReplyEntity {
     ReplyEntity {
         id: entity.id,
         oid: entity.oid,
@@ -967,6 +967,15 @@ pub fn decode_stored_reply(bytes: Vec<u8>) -> ReplyEntityResult {
     ReplyEntityResult::from_result(reply_grpc_store::decode_stored(&bytes).map(entity_from))
 }
 
+/// 读整盒本地评论给「我的评论」页（#420）：解不开的跳过，按 `ctime` 倒序。
+#[frb(sync)]
+pub fn decode_stored_reply_list(items: Vec<Vec<u8>>) -> Vec<ReplyEntity> {
+    reply_grpc_store::decode_stored_list(&items)
+        .into_iter()
+        .map(entity_from)
+        .collect()
+}
+
 /// 写一条本地保存的评论。
 ///
 /// `#[frb(sync)]`：调用点是长按菜单里的「保存评论」与发评论成功之后，
@@ -991,14 +1000,6 @@ pub fn import_stored_replies(json: String) -> ReplyImportResult {
             .map(|(key, bytes)| ReplyImportEntry { key, bytes })
             .collect()
     }))
-}
-
-/// 把 `/x/v2/reply/add` 返回的 `data.reply` 变成一条评论。
-///
-/// 请求本身还在宿主侧（写操作按 ADR-013 单独迁），这里只接管字段映射。
-#[frb(sync)]
-pub fn reply_from_rest_json(json: String) -> ReplyEntityResult {
-    ReplyEntityResult::from_result(reply_grpc_store::from_rest_reply(&json).map(entity_from))
 }
 
 // ─────────────────────────── 正文分词 ───────────────────────────

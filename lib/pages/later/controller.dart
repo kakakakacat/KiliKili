@@ -116,9 +116,10 @@ class LaterController extends CommonListController<LaterPage, LaterItem>
     return response.list;
   }
 
+  /// 按服务端 `count` 判到底（规则在 Rust，#420）。
   @override
   void checkIsEnd(int length) {
-    if (length >= baseCtr.counts[laterViewType.index]) {
+    if (RustHistory.reachedTotal(length, baseCtr.counts[laterViewType.index])) {
       isEnd = true;
     }
   }

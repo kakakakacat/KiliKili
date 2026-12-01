@@ -145,6 +145,31 @@ pub struct SubItem {
     pub kind: Option<i64>,
     pub play_count: Option<i64>,
     pub collect_count: Option<i64>,
+    /// 哪一类（由 `kind` 推，#421）：宿主据此给文案、决定点开去哪。
+    pub kind_view: SubKind,
+    /// 已失效（`state == 1`）：点开只提示「该…已失效」。
+    pub is_invalid: bool,
+}
+
+/// 订阅条目是哪一类。镜像 `bili_domain::mine::SubKind`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubKind {
+    /// `11` 收藏夹。
+    Fav,
+    /// `21` 合集。
+    Season,
+    /// 其余，文案带上原始 `kind`。
+    Other,
+}
+
+impl From<bili_domain::mine::SubKind> for SubKind {
+    fn from(k: bili_domain::mine::SubKind) -> Self {
+        match k {
+            bili_domain::mine::SubKind::Fav => Self::Fav,
+            bili_domain::mine::SubKind::Season => Self::Season,
+            bili_domain::mine::SubKind::Other => Self::Other,
+        }
+    }
 }
 
 /// 视频的一个标签。
@@ -464,6 +489,8 @@ pub async fn fetch_sub_list(
                     .list
                     .into_iter()
                     .map(|i| SubItem {
+                        kind_view: i.kind_view().into(),
+                        is_invalid: i.is_invalid(),
                         id: i.id,
                         fid: i.fid,
                         mid: i.mid,

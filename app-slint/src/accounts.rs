@@ -11,13 +11,12 @@
 //! - 基线对话框要按「确定」才生效；这里点一下就生效并落盘（issue 要求），
 //!   没有「取消」。
 //! - 主账号变了：基线 `LoginUtils.onLoginMain` / `onLogoutMain` 刷新「我的」
-//!   与头像。Slint 没有「我的」，只重摆顶栏头像（[`crate::login::refresh_user`]）。
+//!   与头像。同步刷新「我的」与顶栏头像（[`crate::login::refresh_user`]）。
 //!   已经打开的列表不重取，与基线一样等下次刷新。
 //! - 主账号登出后基线退回首页（设置页之上可能叠着二级页）；这里停在本页，
 //!   顶栏回到「登录」。
 //!
-//! 入口：顶栏头像（已有账号时；没有账号点「登录」直接进登录页）。**随模块 5
-//! 「我的」/ 设置页（#351）挪过去。**
+//! 入口：「我的」页的切换账号按钮（#421）。
 //!
 //! 调试：`KK_NAV=…:accounts` 打开本页。
 
@@ -170,6 +169,7 @@ fn assign(slot: i32, index: i32) {
     eprintln!("[accounts] 槽位 {:?}", session.credentials().slots());
     if main_changed {
         crate::login::refresh_user(false);
+        crate::mine::account_changed();
     }
     reload();
 }
@@ -314,6 +314,7 @@ fn remove(session: &Session, mids: &[i64]) {
     );
     with_state(|s| s.selected.retain(|m| !mids.contains(m)));
     crate::login::refresh_user(false);
+    crate::mine::account_changed();
     reload();
 }
 

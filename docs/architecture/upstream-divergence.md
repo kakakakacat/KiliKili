@@ -512,6 +512,46 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#431 分支，叠在 #430 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0、新增 **+2**
+（`app-slint/src/blacklist.rs`、`app-slint/ui/blacklist_page.slint`）、删除 0；没有碰上游文件。见 §6 后的 #431 一节。
+
+2026-12-01（#430 分支，叠在 #429 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
+（碰到的上游文件 `lib/utils/request_utils.dart` 此前已有实质改动）、新增 **+3**（`app-slint/src/follow_tags.rs`、
+`app-slint/ui/follow_tags.slint`、`app-slint/ui/icons/group.svg`）、删除 0。见 §6 后的 #430 一节。
+
+2026-12-01（#429 分支，叠在 #428 分支上）只记增量、没有整表重算：修改 **+1**、实质 **+1**（`lib/models/common/follow_order_type.dart`，此前未改）、
+仅重命名 0、新增 **+2**（`app-slint/src/follow.rs`、`app-slint/ui/follow_page.slint`）、删除 0；其余碰到的上游
+文件（`lib/utils/bili_utils.dart`、`lib/pages/follow/`、`follow_tag_sort`、`follow_type`）此前都已有实质改动。
+见 §6 后的 #429 一节。
+
+2026-12-01（#428 分支，叠在 #427 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
+（碰到的上游文件 `lib/pages/subscription/controller.dart`、`lib/pages/subscription_detail/controller.dart`
+此前都已有实质改动）、新增 **+3**（`app-slint/src/sub.rs`、`app-slint/ui/sub_page.slint`、
+`app-slint/ui/icons/delete_outline.svg`）、删除 0，见 §6 后的 #428 一节。
+
+2026-12-01（#426 分支，叠在 #425 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
+（碰到的宿主文件此前都已有实质改动）、新增 **+2**（`app-slint/src/fav_tabs.rs`、`app-slint/ui/fav_tabs.slint`）、
+删除 0，见 §6 后的 #426 一节。
+
+2026-12-01（#425 分支，叠在 #424 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
+（碰到的宿主文件此前都已有实质改动）、新增 **+3**（`app-slint/src/fav_edit.rs`、`app-slint/ui/fav_edit.slint`、
+`app-slint/ui/icons/arrow_up.svg`）、删除 0，见 §6 后的 #425 一节。
+
+2026-12-01（#424 分支，叠在 #423 分支上）只记增量、没有整表重算：修改 0、仅重命名 **−1**、
+实质 **+1**（`lib/pages/common/page_order/page_order_mixin.dart` 此前只被重命名提交触及）、新增 **+7**
+（`app-slint` 的 `fav.rs` / `fav_detail.rs` / `fav_page.slint` 与四个图标）、删除 0，见 §6 后的 #424 一节。
+
+2026-12-01（#420 分支，基于 main `bd5bf0505`）只记增量、没有整表重算：修改 0、仅重命名 **−1**、
+实质 **+1**（`lib/utils/bili_utils.dart` 此前只被重命名提交触及）、新增 **+1**
+（`bili-domain/src/mine.rs`）、删除 0，见 §6 后的 #420 一节。
+
+2026-12-01（#386 分支，基于 main `2e232076f`）只记增量、没有整表重算：修改 0、仅重命名 **−2**、
+实质 **+2**（`lib/common/widgets/dialog/report.dart`、`lib/pages/dynamics_repost/view.dart` 此前只被重命名
+提交触及；`lib/http/reply.dart`、`video.dart`、评论组件与回复页此前已有实质改动）、新增 **+11**
+（`bili-domain/src/reply_action.rs`、`bili-api/src/reply_write.rs`、`bridge_flutter/src/api/reply_write.rs`、
+`lib/rust/api/reply_write.dart`、`lib/services/rust/rust_reply_write.dart`、`app-slint` 的 `reply_write.rs` /
+`reply_write.slint` 与四个图标）、删除 0。
+
 2026-11-30（#389 分支，基于 main `463fac896`）只记增量、没有整表重算：修改 0、仅重命名 0、
 实质 0（`lib/pages/video/controller.dart` 与 UGC / PGC 两个简介控制器此前已有实质改动）、新增 **+5**
 （`bili-core/src/share_link.rs`、`bridge_flutter/src/api/share_link.rs`、`lib/rust/api/share_link.dart`、
@@ -1144,3 +1184,168 @@ Slint 用，随 Flutter 改接 `bili-store`（ADR-005 决策五 E2，#407 起待
 **同步上游时**：上游若在 `apiTypeSet` / `loginApi` 增删接口，或改账号头、Cookie 规则，改
 `bili_domain::account`（及 `tests/fixtures/account/dart_baseline.json` 与单测），不要把 Dart 表带回来；
 `AccountType` 的文案照常同步到 Dart。
+
+### 投屏：DLNA 与 TV 取流迁到 Rust（#390，2026-11-30）
+
+- `lib/pages/dlna/view.dart`：发现与控制改调 `lib/rust/api/cast.dart`（`cast-dlna`
+  crate），开始 / 轮询快照 / 停止；投送失败改为提示并取消高亮（基线的异常没人接）。
+  Android 本地网络权限的申请原样保留。
+- `lib/pages/video/controller.dart`：`onCast` 改调 `RustCast.tvPlayUrl`，UGC / PGC 的
+  `object_id` / `playurl_type` 二选一移进 `bili_api::tv_play_url`。
+- `lib/http/video.dart`：删 `tvPlayUrl`。
+- `pubspec.yaml` / `pubspec.lock`：删 `dlna_dart` 依赖。
+- 删除上游文件 `lib/utils/dlna_utils.dart`（乐播 `controlURL` 兼容，上游 #3507）与
+  `test/utils/dlna_utils_test.dart`；兼容逻辑与用例搬进 `cast_dlna::description`。
+
+**同步上游时**：上游若改 `dlna_dart` 的版本、搜索节奏、设备挑选或兼容补丁，改
+`rust/crates/cast-dlna`（及单测），不要把 `dlna_dart` 依赖与 `dlna_utils.dart` 带回来；
+上游若改 `tvPlayUrl` 的参数，改 `bili_api::tv_play_url` 与 `tests/fixtures/tv_play_url/request.json`。
+
+新增：`rust/crates/cast-dlna/`、`rust/crates/bili-api/src/tv_play_url.rs`、
+`bili-api/tests/tv_play_url_golden.rs`、`tests/fixtures/tv_play_url/`、
+`bridge_flutter/src/api/cast.rs`、生成的 `lib/rust/api/cast.dart`、
+`lib/services/rust/rust_cast.dart`、`test/services/rust/tv_play_url_parity_test.dart`。
+
+### 账号管理与登录设备入口合流（#409，2026-12-01）
+
+Flutter 的 `lib/pages/login/controller.dart` 将 Cookie 切分交给 Rust
+`cookie_login_pairs`，保留值中的等号并跳过无效片段；同步上游时保留这条委托。
+Slint 从「我的」页进入账号管理；顶栏右键保留登录设备与三种日志入口，避免
+#409、#412 与 #421 互相覆盖。切换和删除账号同步刷新「我的」页，FRB 绑定按
+合并后的导出面重新生成。
+### 「我的」剩余判定下沉 Rust（#420，2026-12-01）
+
+规则都在新的 `bili_domain::mine`（带单测），Flutter 改接、删掉 Dart 原判定：
+
+- `lib/pages/history/widgets/item.dart`、`lib/pages/mine/widgets/history_item.dart`：
+  角标（「已收藏」优先、直播未开播置灰）、进度角标与进度条、菜单里给不给「稍后再看」、
+  点开去哪里（专栏 / 直播 / 番剧 / 课程 / 稿件），改读 `HistoryItem` 上 Rust 算好的
+  `badgeView` / `progressView` / `canWatchLater` / `openKind` / `articleId`。
+- `lib/pages/history/controller.dart`、`lib/pages/history_search/*`：翻页游标与判到底改读
+  `HistoryPage.isEnd` / `nextMax` / `nextViewAt`；删除 id 改读 `HistoryItem.delId`；
+  「删除已看记录」按 `finished` 筛。
+- `lib/pages/later/controller.dart`、`lib/pages/blacklist/controller.dart`：按总数判到底改调
+  `RustHistory.reachedTotal`。
+- `lib/pages/common/common_intro_controller.dart`、`lib/pages/fav_panel/view.dart`：面板计数、
+  已满、提交差集与提交后收藏状态、快速收藏夹回退改调 `RustFav`。
+- `lib/utils/bili_utils.dart`：删 `isDefaultFav` / `isPublicFav` / `isFavFolderFull`
+  （`fav_create`、`fav_detail` 改调 `RustFav.isDefaultFolder` / `isPublicFolder`），
+  `isPublicFavText` 只留文案。
+- `lib/pages/group_panel/view.dart`：去掉默认分组、勾选后人数、提交 `'0'` 改调 `RustRelation`。
+- `lib/pages/my_reply/view.dart`：本地评论的解码、跳过坏条目与 `ctime` 倒序改调
+  `RustReplyGrpc.decodeStoredList`（`bili_api::reply_grpc_store::decode_stored_list`）。
+
+**同步上游时**：上游若改以上任一判定（例如角标优先级、满额阈值、分组面板的默认分组），
+改 `bili_domain::mine` 及单测，不要把 Dart 判定带回来。
+
+按 §6 只记增量：修改 0、仅重命名 **−1**、实质 **+1**（`lib/utils/bili_utils.dart` 此前只被重命名
+提交触及；其余宿主文件此前已有实质改动）、新增 **+1**（`rust/crates/bili-domain/src/mine.rs`）、删除 0。
+
+### 收藏夹详情的剩余判定下沉 Rust（#424，2026-12-01）
+
+规则在 `bili_domain::mine` 的「收藏夹详情」一节（带单测），`FavMedia` 的 FRB 镜像多带
+`openKind` / `badge` / `isOgv` / `resource` 四个派生字段，Flutter 改接、删掉 Dart 原判定：
+
+- `lib/pages/fav_detail/widget/fav_video_card.dart`：点开去哪（失效 → UP 主空间、音频、番剧、稿件）、
+  角标（「音频」优先、否则番剧类型名）、番剧不显示播放 / 弹幕数改读 Rust 字段；取消收藏传 `resource`。
+- `lib/pages/fav_detail/controller.dart`：`resources` 串改用 `FavMedia.resource`；判到底（倒序到第 1 页、
+  正序 `has_more == false`、已加载达到内容数）改调 `RustFav.detailReachedEnd`。
+- `lib/pages/common/page_order/page_order_mixin.dart`：倒序时的起始页与往前翻改调
+  `RustFav.pageOrderFirstPage` / `pageOrderPrev`（订阅详情、黑名单等用同一个 mixin，规则不变）。
+- `lib/utils/request_utils.dart`：复制 / 移动的 `resources` 倒序连接改调 `RustFav.moveResources`。
+
+**同步上游时**：上游若改以上任一判定（例如失效的 `attr` 取值、复制顺序、倒序起始页），改
+`bili_domain::mine` 及单测，不要把 Dart 判定带回来。
+
+按 §6 只记增量：修改 0、仅重命名 **−1**、实质 **+1**（`page_order_mixin.dart` 此前只被重命名提交触及；
+其余宿主文件此前已有实质改动）、新增 **+7**（`app-slint/src/{fav,fav_detail}.rs`、
+`app-slint/ui/fav_page.slint`、`app-slint/ui/icons/{sort,sort_order,favorite,favorite_border}.svg`）、删除 0。
+
+### 收藏夹编辑与排序的剩余判定下沉 Rust（#425，2026-12-01）
+
+规则在 `bili_domain::mine` 的「收藏夹编辑与排序」一节（带单测），FRB 导出 `favEditFields` /
+`favEditTitleEmpty` / `favPrivacy` / `favSortAllowed` / `favFolderReorderAllowed` /
+`favFolderSortPayload` / `favSortOp`，Flutter 改接、删掉 Dart 原判定：
+
+- `lib/pages/fav_create/view.dart`：默认收藏夹不显示封面 / 简介、名称只读，名称 20 / 简介 200 字上限，
+  「名称不能为空」（不 trim），`privacy` 取值。
+- `lib/pages/fav_folder_sort/view.dart`：默认收藏夹不能挪、`sort` 串。
+- `lib/pages/fav_sort/view.dart`：每挪一步的操作串（往前挪落在原列表 `to - 1` 之后、往后挪落在 `to`
+  之后，最前是 `0:0`）。
+- `lib/pages/fav_detail/controller.dart`：超过 1000 条不让排序。
+
+**同步上游时**：上游若改以上任一规则（长度上限、默认收藏夹能改什么、排序串格式），改
+`bili_domain::mine` 及单测，不要把 Dart 判定带回来。
+
+按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+3**（`app-slint/src/fav_edit.rs`、
+`app-slint/ui/fav_edit.slint`、`app-slint/ui/icons/arrow_up.svg`）、删除 0。
+
+### 收藏页其余标签的剩余判定下沉 Rust（#426，2026-12-01）
+
+规则在 `bili_domain::mine` 的「收藏页其余标签」一节（带单测），FRB 在取数时直接算好挂在结果上，
+Flutter 改接、删掉 Dart 原判定：
+
+- `lib/pages/fav/pgc/widget/item.dart`：卡片说明行「最新一集 · 未完结时的更新时间 · 进度」
+  （`FavPgcItem.meta`）。
+- `lib/pages/fav/note/controller.dart`：删除用的 id（公开笔记 `cvid`、未发布 `noteId`，都没有退到
+  `webUrl`；`FavNote.delId`）。
+- `lib/pages/fav/topic/controller.dart`：按 `total` 判到底改用 `RustHistory.reachedTotal`
+  （`mine::reached_total`）。
+
+**同步上游时**：上游若改以上规则，改 `bili_domain::mine` 及单测，不要把 Dart 判定带回来。课堂角标
+`marks.join('|')` 仍在 `MemberCheeseItem`（个人空间课程页共用这张卡），随个人空间课程页一起下沉。
+
+按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+2**（`app-slint/src/fav_tabs.rs`、
+`app-slint/ui/fav_tabs.slint`）、删除 0。
+
+### 我的订阅的剩余判定下沉 Rust（#428，2026-12-01）
+
+规则在 `bili_domain::mine` 的「收藏夹详情」一节后（`sub_detail_reached_end`、`sub_detail_starts_desc`，
+带单测），FRB 经 `RustFav.subDetailReachedEnd / subDetailStartsDesc` 给 Flutter，删掉 Dart 原判定：
+
+- `lib/pages/subscription_detail/controller.dart`：`checkIsEnd`（倒序取到第 1 页、正序条数达到视频数）
+  与 `onInit` 里「视频数不为 0 就倒序」。
+- `lib/pages/subscription/controller.dart` + `RustFav.cancelSub`：不再比 `type == 11`，改按
+  `SubItem.kindView`（`SubItem::kind_view`）选收藏夹 / 合集两条接口。
+
+**同步上游时**：上游若改以上规则，改 `bili_domain::mine` 及单测，不要把 Dart 判定带回来。
+
+按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+3**（`app-slint/src/sub.rs`、
+`app-slint/ui/sub_page.slint`、`app-slint/ui/icons/delete_outline.svg`）、删除 0。
+
+### 关注 / 粉丝页的判定下沉 Rust（#429，2026-12-01）
+
+规则在 `bili_domain::user_list` 的「关注 / 粉丝页的判定」一节（`is_custom_follow_tag`、`follow_order_type`、
+`follow_user_is_following`、`follow_attribute_after_mod`，带单测），FRB 经 `RustRelation.*` 给 Flutter，删掉 Dart
+原判定：
+
+- `lib/utils/bili_utils.dart`：删 `isCustomFollowTag`，`follow/view.dart`、`follow_tag_sort/view.dart` 改调
+  `RustRelation.isCustomFollowTag`。
+- `lib/models/common/follow_order_type.dart`：删接口取值 `type`，只留文案；`FollowChildController` 改调
+  `RustRelation.followOrderType`。
+- `lib/pages/follow/widgets/follow_item.dart`、`follow/child/child_view.dart`：「已关注」判定与关注后的
+  `attribute` 改调 Rust。
+- `follow/child/child_controller.dart`、`follow_type/controller.dart`：判到底改用 `RustHistory.reachedTotal`。
+
+**同步上游时**：上游若改以上规则，改 `bili_domain::user_list` 及单测，不要把 Dart 判定带回来。
+
+### 设置关注分组后的结果码下沉 Rust（#430，2026-12-01）
+
+`bili_domain::mine::group_save_mod`（带单测）：「设置关注分组」保存后，新分组里有特别关注（`-10`）就是
+`-10`，否则 `2`。FRB 经 `RustRelation.groupSaveMod` 给 Flutter，`lib/utils/request_utils.dart` 的
+`actionRelationMod` 删掉 Dart 里的 `result.contains(-10) ? -10 : 2`。
+
+**同步上游时**：上游若改这条规则，改 `bili_domain::mine` 及单测，不要把 Dart 判定带回来。
+
+按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+3**（`app-slint/src/follow_tags.rs`、
+`app-slint/ui/follow_tags.slint`、`app-slint/ui/icons/group.svg`）、删除 0。
+
+### Slint 黑名单与本地屏蔽集合（#431，2026-12-01）
+
+没有新规则要下沉：在线列表、移出（`relation/modify act=6`）、按总数判到底（`mine::reached_total`）与
+推荐 / 热门 / 评论的黑名单过滤都已在 Rust；新增的只有「添加时间」的带秒日期格式
+`bili_core::display_format::full_date_seconds`（Flutter 仍用 `DateFormatUtils`，随页面迁移再删）。
+本地屏蔽集合是宿主存储（Slint 存 `slint-store.json` 的 `black_mids`），Flutter 不改。
+
+按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+2**（`app-slint/src/blacklist.rs`、
+`app-slint/ui/blacklist_page.slint`）、删除 0。

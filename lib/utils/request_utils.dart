@@ -227,7 +227,7 @@ abstract final class RequestUtils {
                   );
                   if (result != null) {
                     tags = result.toList();
-                    afterMod?.call(result.contains(-10) ? -10 : 2);
+                    afterMod?.call(RustRelation.groupSaveMod(result));
                   }
                 },
                 child: const Text('设置分组', style: TextStyle(fontSize: 14)),
@@ -560,21 +560,15 @@ abstract final class RequestUtils {
                 TextButton(
                   onPressed: () {
                     if (checkedId != null) {
-                      // 倒序照搬基线（`allChecked.toList().reversed`）。
-                      // 它为什么反着发没有记载，多半是因为服务端按收到的
-                      // 顺序逐条插入目标夹子；没有验证过，所以**不要顺手
-                      // 改成正序**——改错了不报错，只是目标夹子里的顺序反了。
-                      final removeList = ctr.allChecked.toList().reversed
-                          .toList();
+                      final removeList = ctr.allChecked.toList();
                       SmartDialog.showLoading();
                       RustFav.copyOrMoveFav(
                         isCopy: isCopy,
                         isFav: true,
                         srcMediaId: mediaId,
                         tarMediaId: checkedId!,
-                        resources: removeList
-                            .map((e) => '${e.id}:${e.kind}')
-                            .join(','),
+                        // 顺序规则（倒序）在 Rust（#424）。
+                        resources: RustFav.moveResources(removeList),
                         mid: isCopy ? mid : null,
                       ).then((res) {
                         if (res.isSuccess) {

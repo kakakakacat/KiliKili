@@ -30,6 +30,28 @@ export { Cast, CastDevice } from "cast.slint";
 import { LoginPage, Login } from "login_page.slint";
 export { Login, LoginPhase } from "login_page.slint";
 import { LoginDevicesPage, LogTablePage, UserLogs } from "user_logs.slint";
+import { MinePage, Mine } from "mine_page.slint";
+export { Mine, MineCard, MineStrip } from "mine_page.slint";
+import { HistoryPage, HistorySearchPage, History, HistorySearch, ConfirmLayer } from "history_page.slint";
+export { History, HistorySearch, HistoryCard } from "history_page.slint";
+import { LaterPage, LaterSearchPage, Later, LaterSearch } from "later_page.slint";
+export { Later, LaterSearch, LaterCard } from "later_page.slint";
+import { FavPickLayer, FavPick } from "fav_pick.slint";
+import { FavPage, FavDetailPage, FavSearchPage, Fav, FavDetail, FavSearch } from "fav_page.slint";
+export { Fav, FavDetail, FavSearch, FavFolderCard, FavItemCard } from "fav_page.slint";
+import { SubPage, SubDetailPage, Sub, SubDetail } from "sub_page.slint";
+export { Sub, SubDetail, SubCard } from "sub_page.slint";
+import { FollowPage, FollowSearchPage, FansPage, Follow, FollowSearch, Fans } from "follow_page.slint";
+export { Follow, FollowSearch, Fans, FollowCard } from "follow_page.slint";
+import { FollowTagSortPage, GroupPanelLayer, TagMenuLayer, PromptLayer, FollowTags } from "follow_tags.slint";
+export { FollowTags, GroupRow, TagSortRow } from "follow_tags.slint";
+import { BlacklistPage, Blacklist } from "blacklist_page.slint";
+export { Blacklist } from "blacklist_page.slint";
+export { FavTabs, FavTabCard } from "fav_tabs.slint";
+export { FavPick } from "fav_pick.slint";
+export { FavPanel, FavPanelItem } from "fav_panel.slint";
+import { FavEditPage, FavFolderSortPage, FavItemSortPage } from "fav_edit.slint";
+export { FavEdit, FavFolderSort, FavItemSort } from "fav_edit.slint";
 export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
 
@@ -119,48 +141,65 @@ component MenuItem inherits Rectangle {
     }
 }
 
-// 顶栏的登录入口（#408）：未登录显示「登录」，登录后显示头像。Flutter 的
-// 头像在首页顶栏、点开是「我的」；Slint 还没有「我的」，**随模块 5「我的」
-// （#351）挪过去**，届时点头像进「我的」。登录后点它弹菜单：登录设备与三种
-// 日志（#412；Flutter 的入口在自己空间页右上角菜单，UP 主空间是模块 6，
-// 做好后挪过去）。
+// 顶栏的「我的」入口（#408 / #421）：未登录显示「登录」，登录后显示头像，
+// 点它进「我的」（同 Flutter 首页顶栏的头像）。无痕模式时右下角带标记。
+// 登录后右键弹登录设备与三种日志的菜单（#412；Flutter 的入口在自己空间页右上角
+// 菜单，UP 主空间是模块 6，做好后挪过去）。
 component Avatar inherits Rectangle {
-    callback login();
+    callback mine();
     // 头像菜单选了第 n 项：0 登录设备，1 登录记录，2 硬币记录，3 经验记录。
     callback menu(int);
     width: Login.logged-in ? 34px : login-label.preferred-width + 24px;
     height: 34px;
-    border-radius: 17px;
-    clip: true;
-    background: Login.logged-in ? Theme.secondary-container
-        : touch.has-hover ? Theme.primary.darker(0.1) : Theme.primary;
-    if Login.logged-in && !Login.has-face: Image {
-        source: @image-url("icons/person.svg");
-        colorize: Theme.on-secondary-container;
-        width: 22px;
-        height: 22px;
+    Rectangle {
+        border-radius: 17px;
+        clip: true;
+        background: Login.logged-in ? Theme.secondary-container
+            : touch.has-hover ? Theme.primary.darker(0.1) : Theme.primary;
+        if Login.logged-in && !Login.has-face: Image {
+            source: @image-url("icons/person.svg");
+            colorize: Theme.on-secondary-container;
+            width: 22px;
+            height: 22px;
+        }
+        if Login.logged-in && Login.has-face: Image {
+            source: Login.face;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+        }
+        login-label := Text {
+            visible: !Login.logged-in;
+            text: "登录";
+            color: Theme.on-primary;
+            font-size: 14px;
+        }
     }
-    if Login.logged-in && Login.has-face: Image {
-        source: Login.face;
-        width: parent.width;
-        height: parent.height;
-        image-fit: cover;
-    }
-    login-label := Text {
-        visible: !Login.logged-in;
-        text: "登录";
-        color: Theme.on-primary;
-        font-size: 14px;
+
+    if Login.logged-in && Mine.incognito: Rectangle {
+        x: parent.width - 14px;
+        y: parent.height - 14px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Theme.secondary-container;
+        Image {
+            source: @image-url("icons/incognito.svg");
+            colorize: Theme.on-secondary-container;
+            width: 14px;
+            height: 14px;
+        }
     }
 
     touch := TouchArea {
-        mouse-cursor: Login.logged-in ? default : pointer;
-        clicked => {
-            if !Login.logged-in {
-                root.login();
-            } else {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if Login.logged-in && e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
                 popup.show();
             }
+        }
+        clicked => {
+            root.mine();
         }
     }
 
@@ -185,30 +224,6 @@ component Avatar inherits Rectangle {
                     }
                 }
             }
-        }
-    }
-}
-
-// 深色 / 浅色切换（#347）。Flutter 版在「我的」页右上角；Slint 还没有「我的」，
-// 先放在首页顶栏。**随模块 5「我的」（#351）挪过去，这里删掉。**
-component ThemeButton inherits Rectangle {
-    width: 34px;
-    height: 34px;
-    border-radius: 17px;
-    background: touch.has-hover ? Theme.on-surface.with-alpha(0.08) : transparent;
-    Image {
-        source: Theme.mode == ThemeMode.light ? @image-url("icons/theme_light.svg")
-            : Theme.mode == ThemeMode.dark ? @image-url("icons/theme_dark.svg")
-            : @image-url("icons/theme_system.svg");
-        colorize: Theme.on-surface-variant;
-        width: 22px;
-        height: 22px;
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            Theme.cycle-mode();
         }
     }
 }
@@ -249,7 +264,8 @@ export component AppWindow inherits Window {
     in-out property <int> current-tab: 1;
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
     // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
-    // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 留给账号管理 #409）。首页
+    // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 留给账号管理 #409），
+    // 10 = 我的（#421），11 = 观看记录，12 = 搜索观看记录（#422）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -288,7 +304,42 @@ export component AppWindow inherits Window {
             Login.open();
         } else if p == 8 {
             UserLogs.open-devices();
+        } else if p == 11 {
+            History.open();
+        } else if p == 13 {
+            Later.open();
+        } else if p == 15 {
+            Fav.open();
         }
+    }
+
+    // 调试出图（KK_NAV 的 fav-menu）：0 排序、1 页码顺序、2「⋮」。
+    public function show-fav-menu(which: int) {
+        fav-detail-page.show-menu(which);
+    }
+
+    // 调试出图（KK_NAV 的 sub-page-menu）：合集详情的页码顺序菜单（#428）。
+    public function show-sub-page-menu() {
+        sub-detail-page.show-page-menu();
+    }
+
+    // 调试出图（KK_NAV 的 follow-more）。
+    public function show-follow-more-menu() {
+        follow-page.show-more-menu();
+    }
+
+    // 调试出图（KK_NAV 的 later-sort-menu / later-clear-menu）。
+    public function show-later-menu(clear: bool) {
+        if clear {
+            later-page.show-clear-menu();
+        } else {
+            later-page.show-sort-menu();
+        }
+    }
+
+    // 调试出图（KK_NAV 的 history-menu）：弹出观看记录页右上角的菜单。
+    public function show-history-menu() {
+        history-page.show-menu();
     }
 
     // 打开第 n 种日志（0 登录记录、1 硬币记录、2 经验记录）。
@@ -306,6 +357,17 @@ export component AppWindow inherits Window {
     changed page => {
         if page == 3 {
             search-page.focus-input();
+        } else if page == 10 {
+            // 打开与从别的页返回都刷新（基线返回本页时 `_autoRefresh`）。
+            Mine.open();
+        } else if page == 12 {
+            history-search-page.focus-input();
+        } else if page == 14 {
+            later-search-page.focus-input();
+        } else if page == 17 {
+            fav-search-page.focus-input();
+        } else if page == 24 {
+            follow-search-page.focus-input();
         }
     }
 
@@ -345,6 +407,26 @@ export component AppWindow inherits Window {
             UserLogs.open-devices();
         } else if page == 9 {
             UserLogs.refresh-log();
+        } else if page == 10 {
+            Mine.refresh();
+        } else if page == 11 {
+            History.refresh();
+        } else if page == 13 {
+            Later.refresh();
+        } else if page == 15 {
+            Fav.refresh();
+        } else if page == 16 {
+            FavDetail.refresh();
+        } else if page == 21 {
+            Sub.refresh();
+        } else if page == 22 {
+            SubDetail.refresh();
+        } else if page == 23 {
+            Follow.refresh();
+        } else if page == 25 {
+            Fans.refresh();
+        } else if page == 27 {
+            Blacklist.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -436,14 +518,10 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                ThemeButton {
-                    y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                }
-
                 Avatar {
                     y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                    login => {
-                        open-page(6);
+                    mine => {
+                        open-page(10);
                     }
                     menu(n) => {
                         if n == 0 {
@@ -614,6 +692,140 @@ export component AppWindow inherits Window {
                 root.back();
             }
         }
+
+        // 「我的」常驻（visible 切换）：从详情页返回时横条的滚动位置还在。
+        MinePage {
+            visible: page == 10;
+            back => {
+                root.back();
+            }
+        }
+
+        // 观看记录与它的搜索页常驻（visible 切换）：从详情页返回时列表、
+        // 选中的分类和滚动位置都还在（#422）。
+        history-page := HistoryPage {
+            visible: page == 11;
+            back => {
+                root.back();
+            }
+        }
+
+        history-search-page := HistorySearchPage {
+            visible: page == 12;
+            back => {
+                root.back();
+            }
+        }
+
+        // 稍后再看与它的搜索页同理常驻（#423）。
+        later-page := LaterPage {
+            visible: page == 13;
+            back => {
+                root.back();
+            }
+        }
+
+        later-search-page := LaterSearchPage {
+            visible: page == 14;
+            back => {
+                root.back();
+            }
+        }
+
+        // 收藏页、收藏夹详情与搜索同理常驻（#424）。
+        FavPage {
+            visible: page == 15;
+            back => {
+                root.back();
+            }
+        }
+
+        fav-detail-page := FavDetailPage {
+            visible: page == 16;
+            back => {
+                root.back();
+            }
+        }
+
+        fav-search-page := FavSearchPage {
+            visible: page == 17;
+            back => {
+                root.back();
+            }
+        }
+
+        // 新建 / 编辑收藏夹与两种排序（#425）：每次进来都由 Rust 重置，不用常驻。
+        if page == 18: FavEditPage {
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 19: FavFolderSortPage {
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 20: FavItemSortPage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 我的订阅与合集详情（#428）：常驻，从详情页返回时列表还在。
+        SubPage {
+            visible: page == 21;
+            back => {
+                root.back();
+            }
+        }
+
+        sub-detail-page := SubDetailPage {
+            visible: page == 22;
+            back => {
+                root.back();
+            }
+        }
+
+        // 关注、关注搜索与粉丝（#429）：常驻，从个人空间 / 详情页返回时列表、
+        // 当前分组和滚动位置都还在。
+        follow-page := FollowPage {
+            visible: page == 23;
+            back => {
+                root.back();
+            }
+        }
+
+        follow-search-page := FollowSearchPage {
+            visible: page == 24;
+            back => {
+                root.back();
+            }
+        }
+
+        FansPage {
+            visible: page == 25;
+            back => {
+                root.back();
+            }
+        }
+
+        // 关注分组排序（#430）。
+        FollowTagSortPage {
+            visible: page == 26;
+            back => {
+                root.back();
+            }
+        }
+
+        // 黑名单管理（#431）。
+        BlacklistPage {
+            visible: page == 27;
+            back => {
+                root.back();
+            }
+        }
     }
 
     // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
@@ -629,6 +841,40 @@ export component AppWindow inherits Window {
 
     // 投屏页（#391）叠在页面与全窗口播放页之上、轻提示之下。
     if Cast.shown: CastPage {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 选收藏夹（src/fav_pick.rs），叠在所有页面上面。
+    if FavPick.shown: FavPickLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 关注分组（src/follow_tags.rs，#430）：设置分组面板、分组菜单、删除
+    // 确认框、输入框，叠在所有页面上面；输入框最上（面板里也能新建分组）。
+    if FollowTags.panel-shown: GroupPanelLayer {
+        width: 100%;
+        height: 100%;
+    }
+    if FollowTags.menu-name != "": TagMenuLayer {
+        width: 100%;
+        height: 100%;
+    }
+    if FollowTags.confirm-shown: ConfirmLayer {
+        width: 100%;
+        height: 100%;
+        title: "删除分组";
+        text: "删除后，该分组下的用户依旧保留？";
+        ok: "确认";
+        accept => {
+            FollowTags.confirm-accept();
+        }
+        cancel => {
+            FollowTags.confirm-cancel();
+        }
+    }
+    if FollowTags.prompt-title != "": PromptLayer {
         width: 100%;
         height: 100%;
     }

@@ -15,6 +15,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bili_domain::account::{Account, AccountType, SlotChange};
 use bili_store::credentials::fingerprint;
@@ -23,6 +24,9 @@ use bili_store::{AnonymousIds, CredentialFile, Credentials, LoadOutcome};
 pub struct CredentialStore {
     file: Option<CredentialFile>,
     data: Mutex<Credentials>,
+    /// 「仅本次」无痕模式（#421）：「记录观看」槽位在本次运行里当作未登录，
+    /// 不落盘。基线只改内存里的 `Accounts.accountMode`，重启后回到存下的分配。
+    incognito_once: AtomicBool,
 }
 
 impl CredentialStore {
@@ -61,6 +65,7 @@ impl CredentialStore {
         let store = Self {
             file: Some(file),
             data: Mutex::new(creds),
+            incognito_once: AtomicBool::new(false),
         };
         store.import_from_env();
         store
@@ -70,6 +75,7 @@ impl CredentialStore {
         Self {
             file: None,
             data: Mutex::new(Credentials::default()),
+            incognito_once: AtomicBool::new(false),
         }
     }
 
@@ -81,8 +87,63 @@ impl CredentialStore {
     /// 是登录接口时为 `None`。
     pub fn account_for(&self, api: &str) -> Option<Account> {
         let data = self.lock();
-        let mid = data.slots().for_request(api)?;
+        let mid = self.effective_slots(&data).for_request(api)?;
         data.accounts.iter().find(|a| a.mid() == Some(mid)).cloned()
+    }
+
+    /// 存下的槽位，叠上「仅本次」无痕。
+    fn effective_slots(&self, data: &Credentials) -> bili_domain::account::AccountSlots {
+        let slots = data.slots();
+        if self.incognito_once.load(Ordering::Relaxed) {
+            slots.with_anonymous(AccountType::Heartbeat)
+        } else {
+            slots
+        }
+    }
+
+    /// 读观看记录用的账号（基线 `Accounts.history`：「记录观看」未登录时回退
+    /// 到主账号，无痕模式下也是主账号）。
+    pub fn history_account(&self) -> Option<Account> {
+        let data = self.lock();
+        let mid = self.effective_slots(&data).history()?;
+        data.accounts.iter().find(|a| a.mid() == Some(mid)).cloned()
+    }
+
+    /// 无痕模式是否开着（基线 `MineController.anonymity`）。
+    pub fn incognito(&self) -> bool {
+        let data = self.lock();
+        self.effective_slots(&data)
+            .incognito(!data.accounts.is_empty())
+    }
+
+    /// 进入无痕模式：`permanent` 时把「记录观看」槽位改成未登录并落盘（基线
+    /// `Accounts.set(heartbeat, AnonymousAccount())`），否则只在本次运行里生效。
+    pub fn enter_incognito(&self, permanent: bool) {
+        if permanent {
+            self.incognito_once.store(false, Ordering::Relaxed);
+            self.update(|c| {
+                let mut slots = c.slots();
+                slots.set(&mut c.accounts, AccountType::Heartbeat, None);
+            });
+        } else {
+            self.incognito_once.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// 退出无痕模式：「记录观看」槽位指回主账号并落盘（基线
+    /// `Accounts.set(heartbeat, Accounts.main)`）。
+    pub fn leave_incognito(&self) {
+        self.incognito_once.store(false, Ordering::Relaxed);
+        self.update(|c| {
+            let mut slots = c.slots();
+            let main = slots.get(AccountType::Main);
+            slots.set(&mut c.accounts, AccountType::Heartbeat, main);
+        });
+    }
+
+    /// 有没有存下任何账号（基线 `Accounts.account.isNotEmpty`）。
+    pub fn has_accounts(&self) -> bool {
+        !self.lock().accounts.is_empty()
     }
 
     /// 某个 mid 的账号。
@@ -308,6 +369,33 @@ mod tests {
         });
         store.login(account("1")).unwrap();
         assert_eq!(store.main_account().unwrap().cookie("buvid3"), Some("B3"));
+    }
+
+    #[test]
+    fn incognito_once_is_not_saved_permanent_is() {
+        const VIEW: &str = "/x/web-interface/wbi/view";
+        let store = CredentialStore::in_memory();
+        assert!(!store.incognito(), "没有账号时不算无痕");
+        store.login(account("1")).unwrap();
+        assert!(!store.incognito());
+        store.enter_incognito(false);
+        assert!(store.incognito());
+        assert!(store.account_for(VIEW).is_none());
+        // 只改本次：存下的槽位没动。
+        assert_eq!(store.slots().get(AccountType::Heartbeat), Some(1));
+        store.leave_incognito();
+        assert_eq!(store.account_for(VIEW).unwrap().mid(), Some(1));
+        store.enter_incognito(true);
+        assert!(store.incognito());
+        assert_eq!(store.slots().get(AccountType::Heartbeat), None);
+        // 其它槽位不受影响。
+        assert_eq!(
+            store.account_for("/x/player/wbi/playurl").unwrap().mid(),
+            Some(1)
+        );
+        store.leave_incognito();
+        assert!(!store.incognito());
+        assert_eq!(store.slots().get(AccountType::Heartbeat), Some(1));
     }
 
     #[test]

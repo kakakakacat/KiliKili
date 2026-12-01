@@ -8,7 +8,6 @@ import 'package:kilikili/common/widgets/view_insets_safe_area.dart';
 import 'package:kilikili/services/rust/rust_fav.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_upload.dart';
-import 'package:kilikili/utils/bili_utils.dart';
 import 'package:kilikili/utils/extension/file_ext.dart';
 import 'package:kilikili/utils/extension/theme_ext.dart';
 import 'package:kilikili/utils/platform_utils.dart';
@@ -61,7 +60,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
       if (res case Success(:final response)) {
         _titleController.text = response.title;
         _introController.text = response.intro ?? '';
-        _isPublic = BiliUtils.isPublicFav(response.attr);
+        _isPublic = RustFav.isPublicFolder(response.attr);
         _cover = response.cover;
         _attr = response.attr;
       } else {
@@ -86,7 +85,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
         actions: [
           TextButton(
             onPressed: () {
-              if (_titleController.text.isEmpty) {
+              if (RustFav.editTitleEmpty(_titleController.text)) {
                 SmartDialog.showToast('名称不能为空');
                 return;
               }
@@ -94,7 +93,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
                 isAdd: _mediaId == null,
                 mediaId: _mediaId,
                 title: _titleController.text,
-                privacy: _isPublic ? 0 : 1,
+                privacy: RustFav.privacy(_isPublic),
                 cover: _cover ?? '',
                 intro: _introController.text,
               ).then((res) {
@@ -222,13 +221,16 @@ class _CreateFavPageState extends State<CreateFavPage> {
     }
   }
 
+  /// 哪些字段能动、长度上限（规则在 Rust，#425）。
+  FavEditFields get _fields => RustFav.editFields(_attr);
+
   Widget _buildBody() => ViewInsetsSafeArea(
     child: SingleChildScrollView(
       padding: .only(bottom: MediaQuery.viewPaddingOf(context).bottom + 25),
       child: Column(
         spacing: 12,
         children: [
-          if (_attr == null || !BiliUtils.isDefaultFav(_attr!))
+          if (_fields.cover)
             Builder(
               builder: (context) {
                 return ListTile(
@@ -294,16 +296,16 @@ class _CreateFavPageState extends State<CreateFavPage> {
                 Expanded(
                   child: TextField(
                     autofocus: true,
-                    readOnly: _attr != null && BiliUtils.isDefaultFav(_attr!),
+                    readOnly: !_fields.titleEditable,
                     controller: _titleController,
                     style: TextStyle(
                       fontSize: 14,
-                      color: _attr != null && BiliUtils.isDefaultFav(_attr!)
+                      color: !_fields.titleEditable
                           ? theme.colorScheme.outline
                           : null,
                     ),
                     inputFormatters: [
-                      LengthLimitingTextInputFormatter(20),
+                      LengthLimitingTextInputFormatter(_fields.titleMax),
                     ],
                     decoration: InputDecoration(
                       isDense: true,
@@ -323,7 +325,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
               ],
             ),
           ),
-          if (_attr == null || !BiliUtils.isDefaultFav(_attr!))
+          if (_fields.intro)
             ListTile(
               tileColor: theme.colorScheme.onInverseSurface,
               title: Row(
@@ -346,7 +348,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
                       controller: _introController,
                       style: const TextStyle(fontSize: 14),
                       inputFormatters: [
-                        LengthLimitingTextInputFormatter(200),
+                        LengthLimitingTextInputFormatter(_fields.introMax),
                       ],
                       decoration: InputDecoration(
                         isDense: true,

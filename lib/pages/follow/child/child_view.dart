@@ -7,6 +7,7 @@ import 'package:kilikili/common/widgets/flutter/refresh_indicator.dart';
 import 'package:kilikili/common/widgets/loading_widget/http_error.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_misc.dart' show FollowUser;
+import 'package:kilikili/services/rust/rust_relation.dart';
 import 'package:kilikili/pages/follow/child/child_controller.dart';
 import 'package:kilikili/pages/follow/controller.dart';
 import 'package:kilikili/pages/follow/widgets/follow_item.dart';
@@ -131,7 +132,7 @@ class _FollowChildPageState extends State<FollowChildPage>
                       // ——把可变性塞回导出结构是让宿主的习惯泄进 Rust。
                       response[index] = FollowUser(
                         mid: item.mid,
-                        attribute: attr == 0 ? -1 : 0,
+                        attribute: RustRelation.followAttributeAfterMod(attr),
                         uname: item.uname,
                         face: item.face,
                         sign: item.sign,

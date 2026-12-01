@@ -77,10 +77,83 @@ pub mod api {
     pub const PGC_TIMELINE: &str = "/pgc/web/timeline";
     #[allow(dead_code)] // 登录页直接用主账号取，这里只在测试里钉住它归主账号
     pub const USER_INFO: &str = "/x/web-interface/nav";
+    // 「我的」页（#421）：计数、收藏夹、稍后再看、订阅。观看记录不走接口表，
+    // 用基线 `Accounts.history`（见 `CredentialStore::history_account`）。
+    pub const USER_STAT: &str = "/x/web-interface/nav/stat";
+    pub const USER_FAV_FOLDER: &str = "/x/v3/fav/folder/created/list";
+    pub const SEE_YOU_LATER: &str = "/x/v2/history/toview/web";
+    pub const USER_SUB_FOLDER: &str = "/x/v3/fav/folder/collected/list";
+    // 稍后再看页（#423）：移除、清空、复制 / 移动到收藏夹与选收藏夹，基线
+    // 都是 `Accounts.main`（`RustHistory.toViewDel` / `toViewClear`、
+    // `RustFav.allFavFolders` / `copyOrMoveFav` 按路径查表落到主账号）。
+    pub const TO_VIEW_DEL: &str = "/x/v2/history/toview/v2/dels";
+    pub const TO_VIEW_CLEAR: &str = "/x/v2/history/toview/clear";
+    pub const COPY_TO_VIEW: &str = "/x/v2/history/toview/copy";
+    pub const MOVE_TO_VIEW: &str = "/x/v2/history/toview/move";
+    pub const FAV_FOLDER_ALL: &str = "/x/v3/fav/folder/created/list-all";
+    // 收藏夹详情与收藏夹内搜索（#424）：基线 `RustFav` 的这一族按路径查表，
+    // 全落到主账号。
+    pub const FAV_RESOURCE_LIST: &str = "/x/v3/fav/resource/list";
+    pub const FAV_VIDEO: &str = "/x/v3/fav/resource/batch-deal";
+    // 详情页快速收藏时「已收藏就全部移出」（#427），基线 `RustFav.unfavAll`。
+    pub const UNFAV_ALL: &str = "/x/v3/fav/resource/unfav-all";
+    pub const COPY_FAV: &str = "/x/v3/fav/resource/copy";
+    pub const MOVE_FAV: &str = "/x/v3/fav/resource/move";
+    pub const CLEAN_FAV: &str = "/x/v3/fav/resource/clean";
+    pub const DELETE_FOLDER: &str = "/x/v3/fav/folder/del";
+    pub const FAV_FAV_FOLDER: &str = "/x/v3/fav/folder/fav";
+    pub const UNFAV_FAV_FOLDER: &str = "/x/v3/fav/folder/unfav";
+    /// 订阅的合集详情、取消订阅合集（#428）。
+    pub const FAV_SEASON_LIST: &str = "/x/space/fav/season/list";
+    pub const UNFAV_SEASON: &str = "/x/v3/fav/season/unfav";
+    // 新建 / 编辑收藏夹、两种排序、封面上传（#425），基线同样全落到主账号。
+    pub const FAV_FOLDER_INFO: &str = "/x/v3/fav/folder/info";
+    pub const ADD_FOLDER: &str = "/x/v3/fav/folder/add";
+    pub const EDIT_FOLDER: &str = "/x/v3/fav/folder/edit";
+    pub const SORT_FAV_FOLDER: &str = "/x/v3/fav/folder/sort";
+    pub const SORT_FAV: &str = "/x/v3/fav/resource/sort";
+    pub const UPLOAD_IMAGE: &str = "/x/upload/web/image";
     // 三张日志（#412），基线 `Api.loginLog` / `coinLog` / `expLog`
     pub const LOGIN_LOG: &str = "/x/member/web/login/log";
     pub const COIN_LOG: &str = "/x/member/web/coin/log";
     pub const EXP_LOG: &str = "/x/member/web/exp/log";
+    // 收藏页其余标签（#426），基线 `Api.favPgc` / `pgcUpdate` / `pgcDel` /
+    // `favArticle` / `communityAction` / `noteList` / `userNoteList` / `delNote` /
+    // `favTopicList` / `delFavTopic` / `favPugv` / `delFavPugv`
+    pub const FAV_PGC: &str = "/x/space/bangumi/follow/list";
+    pub const PGC_UPDATE: &str = "/pgc/web/follow/status/update";
+    pub const PGC_DEL: &str = "/pgc/web/follow/del";
+    pub const FAV_ARTICLE: &str = "/x/polymer/web-dynamic/v1/opus/feed/fav";
+    pub const COMMUNITY_ACTION: &str = "/x/community/cosmo/interface/simple_action";
+    pub const NOTE_LIST: &str = "/x/note/list";
+    pub const USER_NOTE_LIST: &str = "/x/note/publish/list/user";
+    pub const DEL_NOTE: &str = "/x/note/del";
+    pub const FAV_TOPIC_LIST: &str = "/x/topic/web/fav/list";
+    pub const DEL_FAV_TOPIC: &str = "/x/topic/fav/sub/cancel";
+    pub const FAV_PUGV: &str = "/pugv/app/web/favorite/page";
+    pub const DEL_FAV_PUGV: &str = "/pugv/app/web/favorite/del";
+    // 关注 / 粉丝（#429），基线 `Api.followings` / `fans` / `followUpTag` /
+    // `followUpGroup` / `followSearch` / `relation` / `relationMod` /
+    // `addSpecial` / `delSpecial` / `memberCardInfo`
+    pub const FOLLOWINGS: &str = "/x/relation/followings";
+    pub const FANS: &str = "/x/relation/fans";
+    pub const FOLLOW_UP_TAG: &str = "/x/relation/tags";
+    pub const FOLLOW_UP_GROUP: &str = "/x/relation/tag";
+    pub const FOLLOW_SEARCH: &str = "/x/relation/followings/search";
+    pub const RELATION: &str = "/x/relation";
+    pub const RELATION_MOD: &str = "/x/relation/modify";
+    pub const ADD_SPECIAL: &str = "/x/relation/tag/special/add";
+    pub const DEL_SPECIAL: &str = "/x/relation/tag/special/del";
+    pub const MEMBER_CARD_INFO: &str = "/x/web-interface/card";
+    // 关注分组管理与设置分组面板（#430），基线 `Api.addUsers` /
+    // `createFollowTag` / `updateFollowTag` / `delFollowTag` / `sortFollowTag`
+    pub const ADD_USERS: &str = "/x/relation/tags/addUsers";
+    pub const CREATE_FOLLOW_TAG: &str = "/x/relation/tag/create";
+    pub const UPDATE_FOLLOW_TAG: &str = "/x/relation/tag/update";
+    pub const DEL_FOLLOW_TAG: &str = "/x/relation/tag/del";
+    pub const SORT_FOLLOW_TAG: &str = "/x/relation/tags/update_sort";
+    // 黑名单（#431），基线 `Api.blackList`
+    pub const BLACK_LIST: &str = "/x/relation/blacks";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -356,7 +429,65 @@ mod tests {
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);
-        for p in [api::LOGIN_LOG, api::COIN_LOG, api::EXP_LOG] {
+        for p in [
+            api::LOGIN_LOG,
+            api::COIN_LOG,
+            api::EXP_LOG,
+            api::USER_STAT,
+            api::USER_FAV_FOLDER,
+            api::SEE_YOU_LATER,
+            api::USER_SUB_FOLDER,
+            api::TO_VIEW_DEL,
+            api::TO_VIEW_CLEAR,
+            api::COPY_TO_VIEW,
+            api::MOVE_TO_VIEW,
+            api::FAV_FOLDER_ALL,
+            api::FAV_RESOURCE_LIST,
+            api::FAV_VIDEO,
+            api::UNFAV_ALL,
+            api::COPY_FAV,
+            api::MOVE_FAV,
+            api::CLEAN_FAV,
+            api::DELETE_FOLDER,
+            api::FAV_FAV_FOLDER,
+            api::UNFAV_FAV_FOLDER,
+            api::FAV_SEASON_LIST,
+            api::UNFAV_SEASON,
+            api::FAV_FOLDER_INFO,
+            api::ADD_FOLDER,
+            api::EDIT_FOLDER,
+            api::SORT_FAV_FOLDER,
+            api::SORT_FAV,
+            api::UPLOAD_IMAGE,
+            api::FAV_PGC,
+            api::PGC_UPDATE,
+            api::PGC_DEL,
+            api::FAV_ARTICLE,
+            api::COMMUNITY_ACTION,
+            api::NOTE_LIST,
+            api::USER_NOTE_LIST,
+            api::DEL_NOTE,
+            api::FAV_TOPIC_LIST,
+            api::DEL_FAV_TOPIC,
+            api::FAV_PUGV,
+            api::DEL_FAV_PUGV,
+            api::FOLLOWINGS,
+            api::FANS,
+            api::FOLLOW_UP_TAG,
+            api::FOLLOW_UP_GROUP,
+            api::FOLLOW_SEARCH,
+            api::RELATION,
+            api::RELATION_MOD,
+            api::ADD_SPECIAL,
+            api::DEL_SPECIAL,
+            api::MEMBER_CARD_INFO,
+            api::ADD_USERS,
+            api::CREATE_FOLLOW_TAG,
+            api::UPDATE_FOLLOW_TAG,
+            api::DEL_FOLLOW_TAG,
+            api::SORT_FOLLOW_TAG,
+            api::BLACK_LIST,
+        ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }
     }

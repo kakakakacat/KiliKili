@@ -1,4 +1,5 @@
 import 'package:kilikili/pages/common/common_list_controller.dart';
+import 'package:kilikili/services/rust/rust_history.dart';
 import 'package:kilikili/services/rust/rust_space.dart';
 import 'package:kilikili/services/rust/rust_misc.dart' show FollowList, FollowUser;
 import 'package:kilikili/utils/accounts.dart';
@@ -42,7 +43,7 @@ abstract class FollowTypeController
 
   @override
   void checkIsEnd(int length) {
-    if (length >= total.value) {
+    if (RustHistory.reachedTotal(length, total.value)) {
       isEnd = true;
     }
   }

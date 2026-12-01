@@ -1,6 +1,8 @@
 import 'package:kilikili/http/loading_state.dart';
+import 'package:kilikili/models/common/follow_order_type.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
 import 'package:kilikili/pages/follow/controller.dart';
+import 'package:kilikili/services/rust/rust_history.dart';
 import 'package:kilikili/services/rust/rust_misc.dart';
 import 'package:kilikili/services/rust/rust_relation.dart';
 import 'package:get/get.dart';
@@ -34,7 +36,7 @@ class FollowChildController
 
   @override
   void checkIsEnd(int length) {
-    if (total != null && length >= total!) {
+    if (RustHistory.reachedTotal(length, total)) {
       isEnd = true;
     }
   }
@@ -67,16 +69,20 @@ class FollowChildController
         mid: mid,
         tagid: tagid,
         pn: page,
-        orderType: controller?.orderType.value.type ?? '',
+        orderType: _orderType,
       );
     }
 
     return RustMisc.followings(
       vmid: mid,
       pn: page,
-      orderType: controller?.orderType.value.type ?? '',
+      orderType: _orderType,
     );
   }
+
+  String get _orderType => RustRelation.followOrderType(
+    attention: controller?.orderType.value == FollowOrderType.attention,
+  );
 
   Future<void> _loadSameFollow() async {
     final res = await RustRelation.sameFollowing(mid: mid);

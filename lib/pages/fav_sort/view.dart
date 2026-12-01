@@ -4,7 +4,6 @@ import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_fav.dart';
 import 'package:kilikili/pages/fav_detail/controller.dart';
 import 'package:kilikili/pages/fav_detail/widget/fav_video_card.dart';
-import 'package:kilikili/utils/extension/iterable_ext.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -83,13 +82,9 @@ class _FavSortPageState extends State<FavSortPage> with ReorderMixin {
   }
 
   void onReorderItem(int oldIndex, int newIndex) {
-    final oldItem = sortList[oldIndex];
-    final newItem = sortList.getOrNull(
-      oldIndex > newIndex ? newIndex - 1 : newIndex, // might be Negative
-    );
-    sort.add(
-      '${newItem == null ? '0:0' : '${newItem.id}:${newItem.kind}'}:${oldItem.id}:${oldItem.kind}',
-    );
+    final op = RustFav.sortOp(sortList, oldIndex, newIndex);
+    if (op == null) return;
+    sort.add(op);
 
     sortList.insert(newIndex, sortList.removeAt(oldIndex));
 

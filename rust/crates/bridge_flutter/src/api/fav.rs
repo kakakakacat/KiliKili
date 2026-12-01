@@ -190,6 +190,41 @@ pub struct FavMedia {
     pub ogv_type_name: Option<String>,
     pub ogv_season_id: Option<i64>,
     pub ugc_first_cid: Option<i64>,
+    // ---- 以下由 `bili_domain::mine` 算好（#424），宿主只管颜色、位置与文案。
+    /// 点开去哪：失效 → UP 主空间、音频、番剧、稿件。
+    pub open_kind: FavMediaOpenKind,
+    /// 角标：音频 → 番剧类型名。
+    pub badge: Option<FavMediaBadge>,
+    /// 番剧项：封面顶部不显示播放 / 弹幕数，标题下显示简介。
+    pub is_ogv: bool,
+    /// 写接口认的资源串 `id:type`。
+    pub resource: String,
+}
+
+/// 点开收藏夹里的一项去哪。镜像 [`bili_domain::mine::FavMediaOpenKind`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FavMediaOpenKind {
+    /// 已失效：去 UP 主空间。
+    Space,
+    Audio,
+    Pgc,
+    Video,
+}
+
+/// 收藏夹里一项的角标种类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FavMediaBadgeKind {
+    /// 音频；文案由宿主给。
+    Audio,
+    /// 番剧类型名，原文在 `text`。
+    Ogv,
+}
+
+/// 收藏夹里一项的角标。
+#[derive(Debug, Clone)]
+pub struct FavMediaBadge {
+    pub kind: FavMediaBadgeKind,
+    pub text: Option<String>,
 }
 
 /// 收藏夹详情的一页。
@@ -203,6 +238,8 @@ pub struct FavDetail {
 /// 追番/追剧列表里的一项。
 #[derive(Debug, Clone)]
 pub struct FavPgcItem {
+    /// 卡片封面底部那一行，规则在 `bili_domain::mine`（#426）；空串不画。
+    pub meta: String,
     pub season_id: Option<i64>,
     pub title: Option<String>,
     pub cover: Option<String>,
@@ -274,6 +311,9 @@ pub struct FavArticleList {
 /// 一条笔记。删除时发布过的用 `cvid`，没发布的用 `note_id`。
 #[derive(Debug, Clone)]
 pub struct FavNote {
+    /// 删除用的 id（公开笔记 `cvid`、未发布 `note_id`），规则在
+    /// `bili_domain::mine`（#426）。
+    pub del_id: String,
     pub web_url: Option<String>,
     pub title: Option<String>,
     pub summary: Option<String>,
@@ -540,6 +580,7 @@ pub async fn fetch_fav_pgc(
                     .list
                     .into_iter()
                     .map(|i| FavPgcItem {
+                        meta: i.meta(),
                         season_id: i.season_id,
                         title: i.title,
                         cover: i.cover,
@@ -700,6 +741,7 @@ pub async fn fetch_fav_notes(context: FavContext, page: i64, published: bool) ->
             data: Some(
                 list.into_iter()
                     .map(|n| FavNote {
+                        del_id: n.del_id(published),
                         web_url: n.web_url,
                         title: n.title,
                         summary: n.summary,
@@ -987,6 +1029,8 @@ pub async fn copy_or_move_fav(
 
 fn sub_item_to_bridge(i: bili_domain::user::SubItem) -> SubItem {
     SubItem {
+        kind_view: i.kind_view().into(),
+        is_invalid: i.is_invalid(),
         id: i.id,
         fid: i.fid,
         mid: i.mid,
@@ -1028,7 +1072,30 @@ fn folder_to_bridge(f: bili_domain::fav::FavFolder) -> FavFolder {
 }
 
 fn media_to_bridge(m: bili_domain::fav::FavMedia) -> FavMedia {
+    use bili_domain::mine;
+    let open_kind = match m.open_kind() {
+        mine::FavMediaOpenKind::Space => FavMediaOpenKind::Space,
+        mine::FavMediaOpenKind::Audio => FavMediaOpenKind::Audio,
+        mine::FavMediaOpenKind::Pgc => FavMediaOpenKind::Pgc,
+        mine::FavMediaOpenKind::Video => FavMediaOpenKind::Video,
+    };
+    let badge = m.badge().map(|b| match b {
+        mine::FavMediaBadge::Audio => FavMediaBadge {
+            kind: FavMediaBadgeKind::Audio,
+            text: None,
+        },
+        mine::FavMediaBadge::Ogv(t) => FavMediaBadge {
+            kind: FavMediaBadgeKind::Ogv,
+            text: Some(t),
+        },
+    });
+    let is_ogv = m.is_ogv();
+    let resource = m.resource();
     FavMedia {
+        open_kind,
+        badge,
+        is_ogv,
+        resource,
         id: m.id,
         kind: m.kind,
         title: m.title,
@@ -1126,4 +1193,252 @@ fn flatten<T>(
             format!("收藏夹任务未完成: {e}"),
         )),
     }
+}
+
+// ------------------------------------------------------------ 收藏面板（#420）
+//
+// 规则在 `bili_domain::mine`，Slint 宿主用同一套。全部 `#[frb(sync)]`：调用点
+// 在面板的 build 与点击回调里，都是纯计算。
+
+/// 收藏面板一行的显示状态。
+#[derive(Debug, Clone, Copy)]
+pub struct FavPanelRow {
+    /// 服务端计数加上本次勾选的增减。
+    pub count: i64,
+    /// 已满且本次没勾：置灰、不可点、文案带「(已满)」。
+    pub full: bool,
+    /// 公开收藏夹（`attr & 1 == 0`）。
+    pub public: bool,
+}
+
+/// 收藏面板一行：`was_faved` 是服务端说已在，`selected` 是当前勾选。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_panel_row(attr: i64, media_count: i64, was_faved: bool, selected: bool) -> FavPanelRow {
+    let r = bili_domain::mine::fav_panel_row(attr, media_count, was_faved, selected);
+    FavPanelRow {
+        count: r.count,
+        full: r.full,
+        public: r.public,
+    }
+}
+
+/// 收藏面板「完成」的差集与提交后的收藏状态。
+#[derive(Debug, Clone)]
+pub struct FavSubmit {
+    /// 要加进的收藏夹，按面板顺序。
+    pub add: Vec<i64>,
+    /// 要移出的收藏夹，按面板顺序。
+    pub del: Vec<i64>,
+    /// 提交成功后「已收藏」该是什么。
+    pub faved_after: bool,
+}
+
+/// 收藏面板「完成」：`folders` 是面板上的收藏夹 id（按顺序），`faved` 是
+/// 服务端说已在的（没查到传空），`selected` 是当前勾选。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_submit(folders: Vec<i64>, faved: Option<Vec<i64>>, selected: Vec<i64>) -> FavSubmit {
+    let s = bili_domain::mine::fav_submit(&folders, faved.as_deref(), &selected);
+    FavSubmit {
+        add: s.add,
+        del: s.del,
+        faved_after: s.faved_after,
+    }
+}
+
+/// 面板打开时服务端说已在哪些收藏夹（`fav_state == 1`）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_faved_ids(folders: Vec<FavFolder>) -> Vec<i64> {
+    let pairs: Vec<(i64, Option<i64>)> = folders.iter().map(|f| (f.id, f.fav_state)).collect();
+    bili_domain::mine::fav_faved_ids(&pairs)
+}
+
+/// 快速收藏落到哪个夹子。
+#[derive(Debug, Clone, Copy)]
+pub struct QuickFavPick {
+    /// 列表为空时为空。
+    pub folder: Option<i64>,
+    /// 记住的夹子已不在列表里，宿主要清掉那条设置。
+    pub forget_remembered: bool,
+}
+
+/// 快速收藏夹回退：记住的还在就用它，不在就清掉记录、取第一个。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn quick_fav_folder(folders: Vec<i64>, remembered: Option<i64>) -> QuickFavPick {
+    let p = bili_domain::mine::quick_fav_folder(&folders, remembered);
+    QuickFavPick {
+        folder: p.folder,
+        forget_remembered: p.forget_remembered,
+    }
+}
+
+/// 公开收藏夹（`attr & 1 == 0`，基线 `BiliUtils.isPublicFav`）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_folder_is_public(attr: i64) -> bool {
+    bili_domain::mine::fav_folder_is_public(attr)
+}
+
+/// 基线 `BiliUtils.isDefaultFav`（`attr & 2 == 0`）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_folder_is_default(attr: i64) -> bool {
+    bili_domain::mine::fav_folder_is_default(attr)
+}
+
+// ------------------------------------------------------------ 收藏夹详情（#424）
+//
+// 规则在 `bili_domain::mine`，Slint 宿主用同一套。纯计算，`#[frb(sync)]`。
+
+/// 复制 / 移动的 `resources`：把选中项的 `resource` 倒序连接（基线如此，
+/// 见 `bili_domain::mine::fav_move_resources`）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_move_resources(resources: Vec<String>) -> String {
+    bili_domain::mine::fav_move_resources(&resources)
+}
+
+/// 「页码倒序」时从哪一页开始；正序从 1 开始。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn page_order_first_page(page_desc: bool, count: i64, ps: i64) -> i64 {
+    bili_domain::mine::page_order_first_page(page_desc, count, ps)
+}
+
+/// 取完一页之后的下一页：倒序往前翻，正序往后翻。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn page_order_next(page_desc: bool, page: i64) -> i64 {
+    bili_domain::mine::page_order_next(page_desc, page)
+}
+
+/// 收藏夹详情取完第 `page` 页后是否到底。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_detail_reached_end(
+    page_desc: bool,
+    page: i64,
+    has_more: Option<bool>,
+    loaded: i64,
+    media_count: i64,
+) -> bool {
+    bili_domain::mine::fav_detail_reached_end(
+        page_desc,
+        page,
+        has_more,
+        usize::try_from(loaded).unwrap_or(0),
+        media_count,
+    )
+}
+
+/// 订阅的合集详情取完第 `page` 页后是否到底（#428）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn sub_detail_reached_end(
+    page_desc: bool,
+    page: i64,
+    loaded: i64,
+    media_count: Option<i64>,
+) -> bool {
+    bili_domain::mine::sub_detail_reached_end(
+        page_desc,
+        page,
+        usize::try_from(loaded).unwrap_or(0),
+        media_count,
+    )
+}
+
+/// 进订阅的合集详情时是否按页码倒序（#428）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn sub_detail_starts_desc(media_count: Option<i64>) -> bool {
+    bili_domain::mine::sub_detail_starts_desc(media_count)
+}
+
+// ------------------------------------------------------------ 收藏夹编辑与排序（#425）
+//
+// 规则在 `bili_domain::mine`，Slint 宿主用同一套。纯计算，`#[frb(sync)]`。
+
+/// 新建 / 编辑页的字段规则与长度上限。
+#[derive(Debug, Clone, Copy)]
+pub struct FavEditFields {
+    /// 显示「封面」一行。
+    pub cover: bool,
+    /// 名称可改。
+    pub title_editable: bool,
+    /// 显示「简介」一行。
+    pub intro: bool,
+    /// 名称最多几个字。
+    pub title_max: i64,
+    /// 简介最多几个字。
+    pub intro_max: i64,
+}
+
+/// 新建（`attr` 为空）或编辑某个收藏夹时哪些字段能动：默认收藏夹只能切
+/// 公开 / 私密。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_edit_fields(attr: Option<i64>) -> FavEditFields {
+    let f = bili_domain::mine::fav_edit_fields(attr);
+    FavEditFields {
+        cover: f.cover,
+        title_editable: f.title_editable,
+        intro: f.intro,
+        title_max: bili_domain::mine::FAV_TITLE_MAX_CHARS as i64,
+        intro_max: bili_domain::mine::FAV_INTRO_MAX_CHARS as i64,
+    }
+}
+
+/// 提交前校验：名称为空时返回真（基线只判空，不 trim）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_edit_title_empty(title: String) -> bool {
+    bili_domain::mine::fav_edit_check(&title).is_some()
+}
+
+/// 接口的 `privacy`：公开 0、私密 1。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_privacy(is_public: bool) -> i64 {
+    bili_domain::mine::fav_privacy(is_public)
+}
+
+/// 收藏夹内容能不能排序（内容数不超过 1000）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_sort_allowed(media_count: i64) -> bool {
+    bili_domain::mine::fav_sort_allowed(media_count)
+}
+
+/// 收藏夹排序：第 `from` 项能不能挪到 `to`（默认收藏夹不动）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_folder_reorder_allowed(from: i64, to: i64) -> bool {
+    match (usize::try_from(from), usize::try_from(to)) {
+        (Ok(from), Ok(to)) => bili_domain::mine::fav_folder_reorder_allowed(from, to),
+        _ => false,
+    }
+}
+
+/// 收藏夹排序的 `sort`：全部 id 按目标顺序逗号连接。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_folder_sort_payload(ids: Vec<i64>) -> String {
+    bili_domain::mine::fav_folder_sort_payload(&ids)
+}
+
+/// 收藏夹内容排序的一步：把 `items[from]` 挪到 `to`（挪完后的下标）的操作
+/// 串；原地不动或越界时为空。`items` 是挪之前的列表。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_sort_op(items: Vec<FavMedia>, from: i64, to: i64) -> Option<String> {
+    let keys: Vec<(Option<i64>, Option<i64>)> = items.iter().map(|m| (m.id, m.kind)).collect();
+    bili_domain::mine::fav_sort_op(
+        &keys,
+        usize::try_from(from).ok()?,
+        usize::try_from(to).ok()?,
+    )
 }

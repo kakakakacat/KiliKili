@@ -77,6 +77,8 @@ struct Core {
     debug_pause_at: Option<u64>,
     /// 调试（`KK_PLAY_SWITCH=n`）：播到 4 秒时切到清晰度菜单的第 n 项一次。
     debug_switch: Option<usize>,
+    /// 这次取流回来后从哪里起播（毫秒；从观看记录续播，#422）。`None` 从头。
+    start_ms: Option<u64>,
 }
 
 thread_local! {
@@ -118,14 +120,15 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             last_log: std::time::Instant::now(),
             debug_pause_at: None,
             debug_switch: None,
+            start_ms: None,
         });
     });
 
     let p = app.global::<Player>();
-    p.on_open(|bvid, cid| open(bvid.to_string(), i64::from(cid)));
+    p.on_open(|bvid, cid| open(bvid.to_string(), i64::from(cid), None));
     p.on_retry(|| {
         if let Some(Some((bvid, cid))) = with_core(|c| c.target.clone()) {
-            open(bvid, cid);
+            open(bvid, cid, None);
         }
     });
     p.on_close(close);
@@ -206,7 +209,12 @@ fn redraw(c: &Core) {
 
 /// 别的页面（详情页，#373）开始播一条视频。`cid <= 0` 取第一 P。
 pub fn play(bvid: &str, cid: i64) {
-    open(bvid.to_owned(), cid);
+    open(bvid.to_owned(), cid, None);
+}
+
+/// 同 [`play`]，但从 `start_ms` 起播（观看记录续播，#422）。
+pub fn play_at(bvid: &str, cid: i64, start_ms: Option<u64>) {
+    open(bvid.to_owned(), cid, start_ms);
 }
 
 /// 别的页面要求停播（离开详情页、换片前）。
@@ -250,10 +258,11 @@ pub fn pause() {
     });
 }
 
-fn open(bvid: String, cid: i64) {
+fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
     let job = with_core(|c| {
         c.request += 1;
         c.target = Some((bvid.clone(), cid));
+        c.start_ms = start_ms;
         stop_playback(c);
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
@@ -304,7 +313,8 @@ fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
                 show_plan(c, &plan);
                 let source = plan.source.clone();
                 c.plan = Some(plan);
-                start(c, source, None);
+                let start_ms = c.start_ms.take();
+                start(c, source, start_ms);
             }
             Err(e) => fail(c, format!("选流失败：{e}")),
         }

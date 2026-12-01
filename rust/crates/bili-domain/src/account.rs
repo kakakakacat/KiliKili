@@ -465,6 +465,23 @@ impl AccountSlots {
         ))
     }
 
+    /// 无痕模式是否开着：有账号、而「记录观看」槽位指向未登录身份。
+    /// 基线 `MineController.anonymity` 的初值
+    /// （`Accounts.account.isNotEmpty && !Accounts.heartbeat.isLogin`）。
+    #[must_use]
+    pub const fn incognito(&self, has_accounts: bool) -> bool {
+        has_accounts && self.get(AccountType::Heartbeat).is_none()
+    }
+
+    /// 槽位 `t` 临时当作未登录，不动账号身上记的槽位（所以不落盘）。
+    /// 「仅本次」无痕模式用它：基线只改内存里的
+    /// `Accounts.accountMode[heartbeat]`，重启后回到存下的分配（#421）。
+    #[must_use]
+    pub const fn with_anonymous(mut self, t: AccountType) -> Self {
+        self.slots[t.index()] = None;
+        self
+    }
+
     /// 某个请求该用的账号。
     #[must_use]
     pub fn for_request(&self, path: &str) -> Option<i64> {
@@ -750,6 +767,21 @@ mod tests {
         assert_eq!(slots.for_request("/x/tv/playurl"), Some(1));
         assert_eq!(slots.for_request(HEARTBEAT_PATH), None);
         assert_eq!(slots.for_request(LOGIN_PATHS[0]), None);
+    }
+
+    #[test]
+    fn incognito_is_heartbeat_anonymous_with_accounts() {
+        let accounts = vec![account("1", &[AccountType::Main, AccountType::Heartbeat])];
+        let slots = AccountSlots::from_accounts(&accounts);
+        assert!(!slots.incognito(true));
+        assert!(!AccountSlots::default().incognito(false));
+        let temp = slots.with_anonymous(AccountType::Heartbeat);
+        assert!(temp.incognito(true));
+        // 只改了这一个槽位：观看记录回退到主账号，详情页不带凭据。
+        assert_eq!(temp.get(AccountType::Main), Some(1));
+        assert_eq!(temp.history(), Some(1));
+        assert_eq!(temp.for_request("/x/web-interface/wbi/view"), None);
+        assert_eq!(slots.for_request("/x/web-interface/wbi/view"), Some(1));
     }
 
     #[test]

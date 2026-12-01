@@ -308,10 +308,11 @@ abstract final class RustReplyGrpc {
   // 而盒子里与用户导出的文件都是**已经存在的数据**，不能跟着一起消失。
   // 格式决策与两种老格式的读入见 `bili_api::reply_grpc_store`。
 
-  /// 读一条本地保存的评论。读不出来返回 null（由调用点决定跳过还是报错）。
-  static rust_api.ReplyEntity? decodeStored(List<int> bytes) {
-    if (!RustCore.isReady) return null;
-    return rust_api.decodeStoredReply(bytes: bytes).data;
+  /// 读整盒本地评论给「我的评论」页：解不开的条目跳过（一条坏数据不该
+  /// 让整页打不开），按 `ctime` 倒序（rpid 与时间不对齐）。规则在 Rust（#420）。
+  static List<rust_api.ReplyEntity> decodeStoredList(Iterable<Uint8List> items) {
+    if (!RustCore.isReady) return const [];
+    return rust_api.decodeStoredReplyList(items: items.toList());
   }
 
   /// 写一条本地保存的评论。

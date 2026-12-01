@@ -1,7 +1,7 @@
 import 'package:kilikili/common/widgets/badge.dart';
 import 'package:kilikili/common/widgets/image/image_save.dart';
 import 'package:kilikili/common/widgets/video_card/cover_scrim_card.dart';
-import 'package:kilikili/services/rust/rust_user.dart' show SubItem;
+import 'package:kilikili/services/rust/rust_user.dart' show SubItem, SubKind;
 import 'package:kilikili/pages/subscription_detail/view.dart';
 import 'package:kilikili/utils/platform_utils.dart';
 import 'package:kilikili/utils/utils.dart';
@@ -15,10 +15,11 @@ import 'package:material_ui/material_ui.dart';
 /// `kind`（11 收藏夹 / 21 合集）。基线把它写在 `SubItemModel` 上，模型随
 /// S8 删掉后落在这里。
 extension SubItemLabel on SubItem {
-  String get type2Label => switch (kind) {
-    11 => '收藏夹',
-    21 => '合集',
-    _ => '其它($kind)',
+  // 判哪一类在 Rust（[SubItem.kindView]，#421），这里只给文案。
+  String get type2Label => switch (kindView) {
+    SubKind.fav => '收藏夹',
+    SubKind.season => '合集',
+    SubKind.other => '其它($kind)',
   };
 }
 
@@ -72,11 +73,11 @@ class SubFolderCard extends StatelessWidget {
 }
 
 Future<void>? onPushSub(String label, String heroTag, SubItem item) {
-  if (item.state == 1) {
+  if (item.isInvalid) {
     SmartDialog.showToast('该$label已失效');
     return null;
   }
-  if (item.kind == 11) {
+  if (item.kindView == SubKind.fav) {
     return Get.toNamed(
       '/favDetail',
       parameters: {

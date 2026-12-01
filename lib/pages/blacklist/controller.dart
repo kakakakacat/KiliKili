@@ -1,6 +1,7 @@
 import 'package:kilikili/common/widgets/dialog/dialog.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
+import 'package:kilikili/services/rust/rust_history.dart';
 import 'package:kilikili/services/rust/rust_misc.dart';
 import 'package:kilikili/services/rust/rust_video_write.dart';
 import 'package:kilikili/utils/accounts.dart';
@@ -31,9 +32,10 @@ class BlackListController
     return response.list;
   }
 
+  /// 按服务端 `total` 判到底（规则在 Rust，#420；总数未知不判）。
   @override
   void checkIsEnd(int length) {
-    if (_total != null && length >= _total!) {
+    if (RustHistory.reachedTotal(length, _total)) {
       isEnd = true;
     }
   }

@@ -1,0 +1,879 @@
+// 稍后再看页与稍后再看搜索页（#423，EPIC #351 模块 5）。照 Flutter
+// `LaterPage`（「全部 / 未看完」两个标签带计数、排序「最近添加 / 最早添加」、
+// 「清空」菜单：失效 / 看完 / 全部、卡片右下角的移除、长按 / 右键多选：
+// 全选 / 复制 / 移动 / 移除）与 `LaterSearchPage`（输入框 + 同样的卡片）。
+//
+// 取数、到底判定、角标与进度、点开去哪都在 Rust（src/later.rs、
+// `bili_domain::mine`），这里只摆放、把点击交回去。「播放全部」随 #433 接。
+import { ListView, Button } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { CardText, Stat } from "cover_card.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { Badge, MenuRow, SelectBar, ConfirmLayer, Tab } from "history_page.slint";
+
+// 一张稍后再看卡片。文案都由 Rust 写好。
+export struct LaterCard {
+    // 番剧是季名（基线 `isPgc ? seasonTitle : title`）。
+    title: string,
+    // 番剧不显示 UP 主。
+    up-name: string,
+    // 封面顶部左侧的播放数、弹幕数（番剧不显示）；空串不画。
+    view: string,
+    danmaku: string,
+    // 封面顶部右侧「看到哪 / 已看完」或时长；空串不画。
+    duration: string,
+    // 番剧的分集名，压在封面左下角；空串不画。
+    sub: string,
+    cover: image,
+    cover-url: string,
+    // 右上角标；空串不画。
+    badge: string,
+    // 「充电专属」用错误色。
+    badge-error: bool,
+    // 角标让到封面顶部信息行下面（基线 top 54 / 6）。
+    badge-low: bool,
+    show-bar: bool,
+    ratio: float,
+    checked: bool,
+}
+
+export global Later {
+    // 两个标签，文案带计数（「全部(12)」），由 Rust 写好。
+    in property <[string]> tabs: ["全部", "未看完"];
+    in property <int> current-tab;
+    in property <[LaterCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    // 当前标签按「最早添加」排。
+    in property <bool> asc;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    // 确认框：空串不显示。
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+    // 换标签、刷新、换排序时滚回顶部。
+    in property <int> scroll-token;
+
+    callback open();
+    callback refresh();
+    callback select-tab(int);
+    // 排序：false 最近添加、true 最早添加。
+    callback set-sort(bool);
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback long-pressed(int);
+    // 卡片右下角的「移除」。
+    callback remove(int);
+    // 清空：0 全部、1 失效、2 看完（接口的 `clean_type`）。
+    callback clear(int);
+    callback search();
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    // 多选复制（true）/ 移动（false）到收藏夹。
+    callback copy-selected(bool);
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+export global LaterSearch {
+    in-out property <string> keyword;
+    // 还没搜过：只显示提示。
+    in property <bool> searched;
+    in property <[LaterCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+    in property <int> scroll-token;
+
+    callback submit();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback remove(int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback copy-selected(bool);
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+// 一张卡片：照观看记录的卡片，封面顶部是播放 / 弹幕数与时长（基线
+// `topStats` / `topDuration`），右下角是移除按钮（基线 `trailing`）。
+component LaterTile inherits Rectangle {
+    in property <LaterCard> item;
+    in property <bool> flat;
+    callback clicked();
+    callback long-pressed();
+    callback remove();
+    property <length> inset: flat ? 0px : 8px;
+    // 长按：按下后 500ms 还没松开就算（基线移动端长按、桌面右键都进多选）。
+    property <bool> armed;
+    property <bool> swallow-click;
+
+    border-radius: flat ? 0px : Theme.card-radius;
+    clip: !flat;
+    background: flat ? transparent : Theme.surface-container-low;
+    drop-shadow-blur: flat ? 0px : 3px;
+    drop-shadow-offset-y: flat ? 0px : 1px;
+    drop-shadow-color: flat || Theme.dark ? transparent : #00000022;
+
+    if flat: Rectangle {
+        x: -Theme.hover-bleed;
+        y: -Theme.hover-bleed;
+        width: parent.width + 2 * Theme.hover-bleed;
+        height: parent.height + 2 * Theme.hover-bleed;
+        border-radius: Theme.card-radius + Theme.hover-bleed;
+        background: touch.has-hover ? Theme.hover-fill : transparent;
+        animate background { duration: 120ms; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.long-pressed();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.long-pressed();
+        }
+    }
+
+    cover-area := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height - Theme.card-text-extent;
+        background: Theme.surface-container-highest;
+        border-radius: flat ? Theme.card-radius : 0px;
+        clip: true;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: cover;
+        }
+
+        if item.view != "" || item.danmaku != "" || item.duration != "": Rectangle {
+            y: 0;
+            height: 48px;
+            background: @linear-gradient(180deg, #000000cc 0%, #00000000 100%);
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 5px;
+                padding-bottom: 14px;
+                spacing: 6px;
+                alignment: space-between;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    if item.view != "": Stat {
+                        icon: @image-url("icons/play.svg");
+                        text: item.view;
+                    }
+                    if item.danmaku != "": Stat {
+                        icon: @image-url("icons/danmaku.svg");
+                        text: item.danmaku;
+                    }
+                }
+
+                Text {
+                    text: item.duration;
+                    color: white;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                    min-width: self.preferred-width;
+                    horizontal-stretch: 0;
+                }
+            }
+        }
+
+        if item.sub != "": Rectangle {
+            y: parent.height - self.height;
+            height: 30px;
+            background: @linear-gradient(0deg, #00000099 0%, #00000000 100%);
+            Text {
+                x: 8px;
+                y: parent.height - self.height - 6px;
+                width: parent.width - 16px;
+                text: item.sub;
+                color: white;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        if item.show-bar: Rectangle {
+            y: parent.height - 3px;
+            height: 3px;
+            background: Theme.secondary-container;
+            Rectangle {
+                x: 0;
+                width: parent.width * max(0, min(1, item.ratio));
+                background: Theme.primary;
+            }
+        }
+    }
+
+    if item.badge != "": Badge {
+        x: root.width - self.width - 6px;
+        y: item.badge-low ? 54px : 6px;
+        text: item.badge;
+        error: item.badge-error;
+    }
+
+    text-area := Rectangle {
+        x: 0;
+        y: cover-area.height;
+        width: parent.width;
+        height: Theme.card-text-extent;
+        property <length> line-mid: 6px + Theme.title-font-size * Theme.title-line-height * 1.5;
+
+        close := Rectangle {
+            x: parent.width - self.width - 2px;
+            y: parent.line-mid - self.height / 2;
+            width: 29px;
+            height: 29px;
+            border-radius: 14.5px;
+            background: close-touch.has-hover ? Theme.hover-fill : transparent;
+            Image {
+                source: @image-url("icons/close.svg");
+                width: 18px;
+                height: 18px;
+                colorize: Theme.outline;
+            }
+
+            close-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.remove();
+                }
+            }
+        }
+
+        pill := Rectangle {
+            x: inset;
+            y: 6px + (Theme.title-font-size * Theme.title-line-height - self.height) / 2;
+            visible: item.up-name != "";
+            width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
+            height: pill-text.preferred-height + 2px;
+            border-radius: self.height / 2;
+            background: Theme.primary;
+            pill-text := Text {
+                text: item.up-name;
+                font-size: 11px;
+                font-weight: 500;
+                color: Theme.on-primary;
+                overflow: elide;
+                width: min(self.preferred-width, text-area.width * 0.5);
+            }
+        }
+
+        Text {
+            x: inset;
+            y: 6px;
+            width: close.x - 4px - inset;
+            height: Theme.title-font-size * Theme.title-line-height * 2;
+            text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
+            font-size: Theme.title-font-size;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+    }
+
+    // 多选遮罩（基线 selectMask）。
+    if item.checked: Rectangle {
+        border-radius: root.border-radius;
+        background: #00000080;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: Theme.primary;
+            Image {
+                source: @image-url("icons/check.svg");
+                width: 26px;
+                height: 26px;
+                colorize: Theme.on-primary;
+            }
+        }
+    }
+}
+
+// 卡片网格：骨架、错误 / 空态、到底加载、页脚，同观看记录的网格。
+component LaterGrid inherits Rectangle {
+    in property <[LaterCard]> items;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback remove(int);
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+
+    property <bool> flat: Theme.flat(self.width);
+    property <length> pad: flat ? Theme.flat-grid-padding : 0px;
+    property <length> gap-x: flat ? Theme.flat-cross-spacing : Theme.grid-cross-spacing;
+    property <length> gap-y: flat ? Theme.flat-main-spacing : Theme.grid-main-spacing;
+    property <length> margin: flat ? 0px : Theme.card-margin;
+    property <length> top: flat ? Theme.hover-bleed : Theme.card-margin;
+    property <length> avail: self.width - 2 * pad;
+    property <int> cols: max(1, ceil(avail / (Theme.card-max-width + gap-x)));
+    property <length> cell-w: (avail - gap-x * (cols - 1)) / cols;
+    property <length> cell-h: cell-w / Theme.cover-ratio + Theme.card-text-extent;
+    property <int> rows: ceil(items.length / cols);
+    property <length> prefetch: cell-h + self.height / 2;
+
+    function maybe-load-more() {
+        if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
+            if -list.content-y + list.visible-height + prefetch >= list.content-height {
+                load-more();
+            }
+        }
+    }
+
+    if phase == FeedPhase.loading: ListView {
+        for r in ceil(10 / cols): Rectangle {
+            height: cell-h + gap-y;
+            for c in cols: Rectangle {
+                x: pad + c * (cell-w + gap-x) + margin;
+                y: top;
+                width: cell-w - 2 * margin;
+                height: cell-h - 2 * margin;
+                border-radius: Theme.card-radius;
+                background: Theme.surface-container-highest;
+            }
+        }
+    }
+
+    if phase == FeedPhase.error || (phase == FeedPhase.ready && items.length == 0): VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        Text {
+            horizontal-alignment: center;
+            text: phase == FeedPhase.error ? error : "没有数据";
+            color: Theme.outline;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "重试";
+                clicked => {
+                    retry();
+                }
+            }
+        }
+    }
+
+    list := ListView {
+        visible: phase == FeedPhase.ready && items.length > 0;
+        for r in rows + 1: Rectangle {
+            height: r < rows ? cell-h + gap-y : 64px;
+            if r < rows: Rectangle {
+                for c in cols: LaterTile {
+                    property <int> index: r * cols + c;
+                    visible: index < items.length;
+                    item: items[index];
+                    flat: flat;
+                    x: pad + c * (cell-w + gap-x) + margin;
+                    y: top;
+                    width: cell-w - 2 * margin;
+                    height: cell-h - 2 * margin;
+                    clicked => {
+                        root.clicked(index);
+                    }
+                    long-pressed => {
+                        root.long-pressed(index);
+                    }
+                    remove => {
+                        root.remove(index);
+                    }
+                }
+            }
+            if r == rows: Rectangle {
+                Text {
+                    text: footer == FooterPhase.loading ? "加载中…"
+                        : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
+                        : footer == FooterPhase.end ? "没有更多了" : "";
+                    color: footer == FooterPhase.error ? Theme.error : Theme.outline;
+                    font-size: 12px;
+                }
+
+                TouchArea {
+                    enabled: footer == FooterPhase.error;
+                    clicked => {
+                        retry();
+                    }
+                }
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}
+
+// 顶栏右侧的下拉文字按钮（基线 `PopupMenuButton` + 「⇕」图标）。收藏夹
+// 详情页也用（#424）。
+export component DropText inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width + 24px + 14px;
+    height: 32px;
+    border-radius: 16px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 2px;
+        label := Text {
+            text: root.text;
+            color: Theme.primary;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+
+        Image {
+            source: @image-url("icons/arrow_down.svg");
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.primary;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component LaterPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    // 调试出图（KK_NAV 的 later-sort-menu / later-clear-menu）。
+    public function show-sort-menu() {
+        sort-menu.show();
+    }
+    public function show-clear-menu() {
+        clear-menu.show();
+    }
+
+    VerticalLayout {
+        if !Later.selecting: HorizontalLayout {
+            height: 52px;
+            padding-left: 6px;
+            padding-right: 8px;
+            spacing: 4px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                clicked => {
+                    root.back();
+                }
+            }
+
+            Text {
+                text: "稍后再看";
+                font-size: 18px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/search.svg");
+                clicked => {
+                    Later.search();
+                }
+            }
+
+            DropText {
+                y: (parent.height - self.height) / 2;
+                text: Later.asc ? "最早添加" : "最近添加";
+                clicked => {
+                    sort-menu.show();
+                }
+            }
+
+            DropText {
+                y: (parent.height - self.height) / 2;
+                text: "清空";
+                clicked => {
+                    clear-menu.show();
+                }
+            }
+        }
+        if Later.selecting: SelectBar {
+            count: Later.checked-count;
+            copy-move: true;
+            cancel => {
+                Later.cancel-select();
+            }
+            select-all => {
+                Later.select-all();
+            }
+            copy => {
+                Later.copy-selected(true);
+            }
+            move => {
+                Later.copy-selected(false);
+            }
+            remove => {
+                Later.remove-selected();
+            }
+        }
+
+        Rectangle {
+            height: 47px;
+            HorizontalLayout {
+                for t[i] in Later.tabs: Rectangle {
+                    horizontal-stretch: 1;
+                    Tab {
+                        width: parent.width;
+                        text: t;
+                        selected: i == Later.current-tab;
+                        clicked => {
+                            Later.select-tab(i);
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.outline-variant.with-alpha(0.5);
+            }
+        }
+
+        LaterGrid {
+            items: Later.items;
+            phase: Later.phase;
+            error: Later.error;
+            footer: Later.footer;
+            footer-error: Later.footer-error;
+            scroll-token: Later.scroll-token;
+            load-more => {
+                Later.load-more();
+            }
+            retry => {
+                Later.retry();
+            }
+            clicked(i) => {
+                Later.clicked(i);
+            }
+            long-pressed(i) => {
+                Later.long-pressed(i);
+            }
+            remove(i) => {
+                Later.remove(i);
+            }
+        }
+    }
+
+    sort-menu := PopupWindow {
+        width: 150px;
+        height: 2 * 38px + 16px;
+        x: root.width - self.width - 70px;
+        y: 48px;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-container-highest;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                MenuRow {
+                    // 基线 `initialValue` 标出当前项；这里在当前项前打勾。
+                    icon: Later.asc ? @image-url("") : @image-url("icons/check.svg");
+                    text: "最近添加";
+                    clicked => {
+                        Later.set-sort(false);
+                    }
+                }
+
+                MenuRow {
+                    icon: Later.asc ? @image-url("icons/check.svg") : @image-url("");
+                    text: "最早添加";
+                    clicked => {
+                        Later.set-sort(true);
+                    }
+                }
+            }
+        }
+    }
+
+    clear-menu := PopupWindow {
+        width: 150px;
+        height: 3 * 38px + 16px;
+        x: root.width - self.width - 8px;
+        y: 48px;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-container-highest;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                MenuRow {
+                    has-icon: false;
+                    text: "清空失效";
+                    clicked => {
+                        Later.clear(1);
+                    }
+                }
+
+                MenuRow {
+                    has-icon: false;
+                    text: "清空看完";
+                    clicked => {
+                        Later.clear(2);
+                    }
+                }
+
+                MenuRow {
+                    has-icon: false;
+                    text: "清空全部";
+                    clicked => {
+                        Later.clear(0);
+                    }
+                }
+            }
+        }
+    }
+
+    if Later.confirm-text != "": ConfirmLayer {
+        title: Later.confirm-title;
+        text: Later.confirm-text;
+        ok: Later.confirm-ok;
+        accept => {
+            Later.confirm-accept();
+        }
+        cancel => {
+            Later.confirm-cancel();
+        }
+    }
+}
+
+export component LaterSearchPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    VerticalLayout {
+        // 输入框常驻（多选条叠在上面）：外面要能给它焦点。
+        Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                visible: !LaterSearch.selecting;
+                padding-left: 6px;
+                padding-right: 10px;
+                spacing: 6px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/back.svg");
+                    clicked => {
+                        root.back();
+                    }
+                }
+
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: Theme.on-secondary-container.with-alpha(0.05);
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 4px;
+                        spacing: 4px;
+                        Rectangle {
+                            Text {
+                                x: 0;
+                                width: parent.width;
+                                visible: input.text == "";
+                                text: "搜索";
+                                color: Theme.outline;
+                                vertical-alignment: center;
+                            }
+
+                            input := TextInput {
+                                x: 0;
+                                width: parent.width;
+                                text <=> LaterSearch.keyword;
+                                vertical-alignment: center;
+                                color: Theme.on-surface;
+                                selection-background-color: Theme.primary-container;
+                                single-line: true;
+                                accepted => {
+                                    LaterSearch.submit();
+                                }
+                            }
+                        }
+
+                        // 清空（基线：有字时清字，没字时返回）。
+                        Rectangle {
+                            width: 32px;
+                            Image {
+                                source: @image-url("icons/close.svg");
+                                width: 20px;
+                                height: 20px;
+                                colorize: Theme.outline;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if input.text == "" {
+                                        root.back();
+                                    } else {
+                                        input.text = "";
+                                        input.focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/search.svg");
+                    clicked => {
+                        LaterSearch.submit();
+                    }
+                }
+            }
+            if LaterSearch.selecting: Rectangle {
+                background: Theme.surface;
+                SelectBar {
+                    count: LaterSearch.checked-count;
+                    copy-move: true;
+                    cancel => {
+                        LaterSearch.cancel-select();
+                    }
+                    select-all => {
+                        LaterSearch.select-all();
+                    }
+                    copy => {
+                        LaterSearch.copy-selected(true);
+                    }
+                    move => {
+                        LaterSearch.copy-selected(false);
+                    }
+                    remove => {
+                        LaterSearch.remove-selected();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            if !LaterSearch.searched: Text {
+                text: "输入关键字搜索稍后再看";
+                color: Theme.outline;
+            }
+            if LaterSearch.searched: LaterGrid {
+                width: parent.width;
+                height: parent.height;
+                items: LaterSearch.items;
+                phase: LaterSearch.phase;
+                error: LaterSearch.error;
+                footer: LaterSearch.footer;
+                footer-error: LaterSearch.footer-error;
+                scroll-token: LaterSearch.scroll-token;
+                load-more => {
+                    LaterSearch.load-more();
+                }
+                retry => {
+                    LaterSearch.retry();
+                }
+                clicked(i) => {
+                    LaterSearch.clicked(i);
+                }
+                long-pressed(i) => {
+                    LaterSearch.long-pressed(i);
+                }
+                remove(i) => {
+                    LaterSearch.remove(i);
+                }
+            }
+        }
+    }
+
+    if LaterSearch.confirm-text != "": ConfirmLayer {
+        title: LaterSearch.confirm-title;
+        text: LaterSearch.confirm-text;
+        ok: LaterSearch.confirm-ok;
+        accept => {
+            LaterSearch.confirm-accept();
+        }
+        cancel => {
+            LaterSearch.confirm-cancel();
+        }
+    }
+}

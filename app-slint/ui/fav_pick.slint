@@ -1,0 +1,127 @@
+// 选一个收藏夹（#423 稍后再看的「复制 / 移动到」；#427 收藏面板可复用）。
+// 照 Flutter `RequestUtils.onCopyOrMoveLater` 的 AlertDialog：标题「复制到 /
+// 移动到」、单选列表、取消 / 确认。取数与提交在 Rust（src/fav_pick.rs）。
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { TextButton } from "history_page.slint";
+
+export global FavPick {
+    in property <bool> shown;
+    in property <string> title;
+    in property <[string]> folders;
+    // 选中第几个；-1 没选。
+    in property <int> checked: -1;
+
+    callback choose(int);
+    callback accept();
+    callback cancel();
+}
+
+component RadioRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 44px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    Rectangle {
+        x: 20px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        border-width: 2px;
+        border-color: root.selected ? Theme.primary : Theme.on-surface-variant;
+        if root.selected: Rectangle {
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: Theme.primary;
+        }
+    }
+
+    Text {
+        x: 56px;
+        width: parent.width - 56px - 20px;
+        text: root.text;
+        font-size: 14px;
+        color: Theme.on-surface;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 叠层 + 吞点击（不用 PopupWindow：要点好几下）。
+export component FavPickLayer inherits Rectangle {
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            FavPick.cancel();
+        }
+    }
+
+    property <length> list-h: min(FavPick.folders.length * 44px, root.height - 220px);
+
+    Rectangle {
+        width: min(root.width - 48px, 340px);
+        height: 24px + 30px + 12px + list-h + 60px;
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        clip: true;
+        TouchArea { }
+
+        Text {
+            x: 24px;
+            y: 24px;
+            text: FavPick.title;
+            font-size: 22px;
+            color: Theme.on-surface;
+        }
+
+        ScrollView {
+            x: 0;
+            y: 24px + 30px + 12px;
+            width: parent.width;
+            height: list-h;
+            content-height: FavPick.folders.length * 44px;
+            for f[i] in FavPick.folders: RadioRow {
+                y: i * 44px;
+                width: parent.width;
+                text: f;
+                selected: i == FavPick.checked;
+                clicked => {
+                    FavPick.choose(i);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            x: 0;
+            y: parent.height - 54px;
+            width: parent.width;
+            height: 40px;
+            padding-right: 16px;
+            alignment: end;
+            spacing: 4px;
+            TextButton {
+                text: "取消";
+                tint: Theme.outline;
+                clicked => {
+                    FavPick.cancel();
+                }
+            }
+
+            TextButton {
+                text: "确认";
+                clicked => {
+                    FavPick.accept();
+                }
+            }
+        }
+    }
+}

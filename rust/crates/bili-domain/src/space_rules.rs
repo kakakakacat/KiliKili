@@ -524,7 +524,8 @@ pub fn space_web_is_end(
     count: Option<i64>,
     loaded: i64,
 ) -> bool {
-    total_pages.is_some_and(|t| page >= t) || count.is_some_and(|c| loaded >= c)
+    total_pages.is_some_and(|t| page >= t)
+        || usize::try_from(loaded).is_ok_and(|n| crate::mine::reached_total(n, count))
 }
 
 #[cfg(test)]

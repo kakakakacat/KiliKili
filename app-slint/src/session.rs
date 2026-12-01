@@ -69,10 +69,22 @@ pub mod api {
     pub const SEARCH_SUGGEST: &str = "/x/web-interface/suggest";
     pub const SEARCH_ALL: &str = "/x/web-interface/wbi/search/all/v2";
     pub const SEARCH_TYPE: &str = "/x/web-interface/wbi/search/type";
+    // 网页投稿的投稿搜索（#463），基线 `RustSpace.archiveSearch` 写明走推荐槽位
+    pub const SEARCH_ARCHIVE: &str = "/x/space/wbi/arc/search";
     // 记录观看槽位
     pub const VIDEO_VIEW: &str = "/x/web-interface/wbi/view";
+    // 网页投稿的合集 / 列表（#463），基线 `RustSpace.seasonWeb` 写明走记录观看槽位
+    pub const SEASON_ARCHIVES: &str = "/x/polymer/web-space/seasons_archives_list";
+    pub const SERIES_ARCHIVES: &str = "/x/series/archives";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
+    // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
+    // `memberGuard` / `liveMedalWall`（后两条挂在直播域上，写全地址同基线）。
+    pub const UPOWER_RANK: &str = "/x/upower/up/member/rank/v2";
+    pub const MEMBER_GUARD: &str =
+        "https://api.live.bilibili.com/xlive/app-ucenter/v1/guard/MainGuardCardAll";
+    pub const LIVE_MEDAL_WALL: &str =
+        "https://api.live.bilibili.com/xlive/web-ucenter/user/MedalWall";
     // 主账号
     pub const PGC_TIMELINE: &str = "/pgc/web/timeline";
     #[allow(dead_code)] // 登录页直接用主账号取，这里只在测试里钉住它归主账号
@@ -145,6 +157,10 @@ pub mod api {
     pub const ADD_SPECIAL: &str = "/x/relation/tag/special/add";
     pub const DEL_SPECIAL: &str = "/x/relation/tag/special/del";
     pub const MEMBER_CARD_INFO: &str = "/x/web-interface/card";
+    // 共同关注与「我关注的人也关注了TA」（#468），基线 `Api.sameFollowing` /
+    // `followedUp`（不在接口表里，落到主账号）
+    pub const SAME_FOLLOWING: &str = "/x/relation/same/followings";
+    pub const FOLLOWED_UP: &str = "/x/relation/followings/followed_upper";
     // 关注分组管理与设置分组面板（#430），基线 `Api.addUsers` /
     // `createFollowTag` / `updateFollowTag` / `delFollowTag` / `sortFollowTag`
     pub const ADD_USERS: &str = "/x/relation/tags/addUsers";
@@ -156,6 +172,8 @@ pub mod api {
     pub const BLACK_LIST: &str = "/x/relation/blacks";
     // 播放全部的播放列表（#433），基线 `Api.mediaList`（调用点写死 `Accounts.main`）
     pub const MEDIA_LIST: &str = "/x/v2/medialist/resource/list";
+    // 空间「全部合集/列表」（#463），基线 `RustSpace.seasonSeries`（主账号）
+    pub const SEASON_SERIES: &str = "/x/polymer/web-space/seasons_series_list";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -424,10 +442,13 @@ mod tests {
             api::SEARCH_SUGGEST,
             api::SEARCH_ALL,
             api::SEARCH_TYPE,
+            api::SEARCH_ARCHIVE,
         ] {
             assert_eq!(slot(p), AccountType::Recommend, "{p}");
         }
         assert_eq!(slot(api::VIDEO_VIEW), AccountType::Heartbeat);
+        assert_eq!(slot(api::SEASON_ARCHIVES), AccountType::Heartbeat);
+        assert_eq!(slot(api::SERIES_ARCHIVES), AccountType::Heartbeat);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);
@@ -483,6 +504,8 @@ mod tests {
             api::ADD_SPECIAL,
             api::DEL_SPECIAL,
             api::MEMBER_CARD_INFO,
+            api::SAME_FOLLOWING,
+            api::FOLLOWED_UP,
             api::ADD_USERS,
             api::CREATE_FOLLOW_TAG,
             api::UPDATE_FOLLOW_TAG,
@@ -490,6 +513,7 @@ mod tests {
             api::SORT_FOLLOW_TAG,
             api::BLACK_LIST,
             api::MEDIA_LIST,
+            api::SEASON_SERIES,
         ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }

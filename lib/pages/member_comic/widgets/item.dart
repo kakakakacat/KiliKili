@@ -2,6 +2,7 @@ import 'package:kilikili/common/style.dart';
 import 'package:kilikili/common/widgets/image/image_save.dart';
 import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/models_new/space/space_archive/item.dart';
+import 'package:kilikili/services/rust/rust_space.dart' show spaceComicUrl;
 import 'package:kilikili/utils/platform_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,12 +25,10 @@ class MemberComicItem extends StatelessWidget {
       type: MaterialType.transparency,
       child: InkWell(
         onTap: () {
-          Get.toNamed(
-            '/webview',
-            parameters: {
-              'url': 'https://manga.bilibili.com/detail/mc${item.param}',
-            },
-          );
+          // 网址在 Rust（`bili_domain::space_rules::space_comic_url`，#464）。
+          final url = spaceComicUrl(param: item.param);
+          if (url == null) return;
+          Get.toNamed('/webview', parameters: {'url': url});
         },
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,

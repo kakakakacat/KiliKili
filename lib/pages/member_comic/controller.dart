@@ -20,7 +20,8 @@ class MemberComicController
 
   @override
   void checkIsEnd(int length) {
-    if (count != null && length >= count!) {
+    // 判定在 Rust（`bili_domain::space_rules::space_comic_is_end`，#464）。
+    if (rust.spaceComicIsEnd(loaded: length, count: count)) {
       isEnd = true;
     }
   }

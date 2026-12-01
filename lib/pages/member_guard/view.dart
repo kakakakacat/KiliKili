@@ -8,7 +8,6 @@ import 'package:kilikili/common/widgets/view_sliver_safe_area.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_space.dart';
 import 'package:kilikili/pages/member_guard/controller.dart';
-import 'package:kilikili/utils/bili_utils.dart';
 import 'package:kilikili/utils/extension/widget_ext.dart';
 import 'package:kilikili/utils/platform_utils.dart';
 import 'package:get/get.dart';
@@ -95,7 +94,7 @@ class _MemberGuardState extends State<MemberGuard> {
                       safeArea: false,
                       visualDensity: .comfortable,
                       onTap: () => Get.toNamed('/member?mid=${item.uid}'),
-                      leading: _avatar(item.face, 32, item.guardLevel ?? 3),
+                      leading: _avatar(item.face, 32, item.pendant),
                       title: Text(
                         item.username ?? '',
                         style: const TextStyle(fontSize: 14),
@@ -126,7 +125,7 @@ class _MemberGuardState extends State<MemberGuard> {
               height: 67.5, // 50 * 1.35
               child: Align(
                 alignment: .bottomCenter,
-                child: _avatar(item.face, size, item.guardLevel ?? 3),
+                child: _avatar(item.face, size, item.pendant),
               ),
             ),
             Text(item.username ?? '', maxLines: 1, overflow: .ellipsis),
@@ -174,8 +173,9 @@ class _MemberGuardState extends State<MemberGuard> {
   }
 
   /// [url] 可空：舰长名单的字段在协议上都是可选的（基线把它们声明成
-  /// 非空，服务端少给一个就整页抛）。
-  static Widget _avatar(String? url, double size, int guardLevel) {
+  /// 非空，服务端少给一个就整页抛）。[pendant] 是 Rust 按等级挑好的头像框
+  /// （`space_rank::guard_pendant`）。
+  static Widget _avatar(String? url, double size, String? pendant) {
     final pendentSize = 1.35 * size;
     return Stack(
       clipBehavior: .none,
@@ -191,7 +191,7 @@ class _MemberGuardState extends State<MemberGuard> {
           type: .emote,
           width: pendentSize,
           height: pendentSize,
-          src: BiliUtils.liveGuardPendant(guardLevel),
+          src: pendant,
           getPlaceHolder: () => const SizedBox.shrink(),
         ),
       ],

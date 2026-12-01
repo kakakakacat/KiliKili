@@ -1,0 +1,578 @@
+// UP 主空间「投稿」里的专栏、图文、音频、漫画四个二级标签（#464，EPIC #352 模块 6）。
+//
+// 照 Flutter `MemberArticle` / `MemberOpus` / `MemberAudio` / `MemberComic`：
+// - 专栏、音频、漫画是横排卡网格（基线 `videoCardHDelegate`：每格最宽两张小卡、
+//   高 110），卡片复用主页的 `RowTile`；音频顶部一行「共N首 · 播放全部」。
+// - 图文是瀑布流（基线 `SliverMasonryGrid`），各张的列与纵向位置由 Rust 按宽度
+//   排好（`src/space_posts.rs`），这里只照坐标摆；上面是文集区（基线
+//   `CollectionSection`：一行、可「展开 / 收起全部文集」）；右下角筛选按钮在空间页
+//   上（`PostsFilterButton` / `PostsFilterDialog`）。
+// 到底与翻页的判定在 Rust（`bili_domain`），这里只摆与把点击交回去。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { Footer, EmptyState } from "fav_page.slint";
+import { RowTile, SpaceHomeCard } from "space_home.slint";
+
+// 一张图文卡（基线 `SpaceOpusItemGrpc`）。位置与各段高度由 Rust 按宽度算好。
+export struct SpaceOpusCard {
+    content: string,
+    like: string,
+    has-cover: bool,
+    // 长图顶对齐（基线 `isLongPic`）。
+    long-pic: bool,
+    cover: image,
+    cover-url: string,
+    x: length,
+    y: length,
+    w: length,
+    cover-h: length,
+    text-h: length,
+    h: length,
+}
+
+// 文集区的一张（基线 `OpusCollectionItem`）。
+export struct SpaceOpusCollectionCard {
+    title: string,
+    sub-title: string,
+    bottom-text: string,
+    cover: image,
+    cover-url: string,
+}
+
+export global SpacePosts {
+    // 投稿标签当前是这四个之一。
+    in property <bool> active;
+    // 0 专栏、1 图文、2 音频、3 漫画。
+    in property <int> kind;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    // 条数（空间页据此在首屏填不满时再判一次到底）。
+    in property <int> count;
+    // 专栏 / 音频 / 漫画的卡片与封面宽高比。
+    in property <[SpaceHomeCard]> rows;
+    in property <float> ratio: 1.6;
+    // 音频「共N首」。
+    in property <string> header-text;
+    // 图文。
+    in property <[SpaceOpusCard]> opus;
+    in property <length> opus-h;
+    in property <string> collection-title;
+    in property <[SpaceOpusCollectionCard]> collections;
+    in property <bool> collection-expanded;
+    // 筛选：按钮上的字（空串不画按钮）、各项、当前选中、对话框开着没有。
+    in property <string> filter-text;
+    in property <[string]> filters;
+    in property <int> filter-selected;
+    in property <bool> filter-open;
+
+    callback clicked(int);
+    callback collection-clicked(int);
+    callback toggle-collection();
+    callback relayout(length);
+    callback open-filter();
+    callback close-filter();
+    callback pick-filter(int);
+    callback play-all();
+    callback load-more();
+    callback retry();
+}
+
+// 点赞数（基线 `StatWidget(type: like)`）。
+component Like inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> tint;
+    spacing: 3px;
+    alignment: start;
+    Image {
+        source: @image-url("icons/thumb_up.svg");
+        width: 13px;
+        height: 13px;
+        y: (parent.height - self.height) / 2;
+        colorize: root.tint;
+    }
+
+    Text {
+        text: root.text;
+        color: root.tint;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+}
+
+// 一张图文卡。
+component OpusTile inherits Rectangle {
+    in property <SpaceOpusCard> item;
+    callback clicked();
+    border-radius: 6px;
+    clip: true;
+    background: touch.has-hover ? Theme.surface-container-low.darker(0.03) : Theme.surface-container-low;
+    drop-shadow-blur: 3px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: Theme.dark ? transparent : #00000022;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    if item.has-cover: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: item.cover-h;
+        background: Theme.surface-container-highest;
+        clip: true;
+        Image {
+            x: 0;
+            // 长图顶对齐，其余居中裁（基线 `alignment: isLongPic ? topCenter : center`）。
+            y: item.long-pic ? 0 : (parent.height - self.height) / 2;
+            width: parent.width;
+            height: item.long-pic ? max(parent.height, parent.width * self.source.height / max(1, self.source.width)) : parent.height;
+            source: item.cover;
+            image-fit: ImageFit.cover;
+        }
+
+        Rectangle {
+            y: parent.height - 30px;
+            height: 30px;
+            background: @linear-gradient(0deg, #00000088 0%, #00000000 100%);
+            Like {
+                x: 8px;
+                y: 8px;
+                height: 18px;
+                text: item.like;
+                tint: white;
+            }
+        }
+    }
+
+    if item.content != "": Text {
+        x: 8px;
+        y: item.cover-h + 10px;
+        width: parent.width - 16px;
+        height: item.text-h;
+        text: item.content;
+        font-size: 14px;
+        color: Theme.on-surface;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+
+    if !item.has-cover: Like {
+        x: 8px;
+        y: parent.height - 8px - 18px;
+        height: 18px;
+        text: item.like;
+        tint: Theme.on-surface-variant;
+    }
+}
+
+// 文集区的一张。
+component CollectionTile inherits Rectangle {
+    in property <SpaceOpusCollectionCard> item;
+    in property <length> cover-h;
+    callback clicked();
+    border-radius: 6px;
+    clip: true;
+    background: touch.has-hover ? Theme.surface-container-low.darker(0.03) : Theme.surface-container-low;
+    drop-shadow-blur: 3px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: Theme.dark ? transparent : #00000022;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: root.cover-h;
+        background: Theme.surface-container-highest;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: ImageFit.cover;
+        }
+
+        Rectangle {
+            y: parent.height - 28px;
+            height: 28px;
+            background: @linear-gradient(0deg, #00000088 0%, #00000000 100%);
+            Text {
+                x: 8px;
+                y: 8px;
+                width: parent.width - 16px;
+                text: item.bottom-text;
+                color: white;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+
+    Text {
+        x: 4px;
+        y: root.cover-h + 5px;
+        width: parent.width - 8px;
+        text: item.title;
+        font-size: 13px;
+        color: Theme.on-surface;
+        overflow: elide;
+    }
+
+    Text {
+        x: 4px;
+        y: parent.height - 4px - 16px;
+        width: parent.width - 8px;
+        height: 16px;
+        text: item.sub-title;
+        font-size: 12px;
+        color: Theme.outline;
+        overflow: elide;
+    }
+}
+
+// 音频顶部那一行「共N首 · 播放全部」（基线 `SliverFloatingHeaderWidget`）。
+component AudioHeader inherits Rectangle {
+    in property <string> text;
+    callback play-all();
+    HorizontalLayout {
+        padding-left: 14px;
+        spacing: 6px;
+        alignment: start;
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            width: play-row.preferred-width + 16px;
+            play-bg := Rectangle {
+                y: (parent.height - 32px) / 2;
+                height: 32px;
+                border-radius: 16px;
+                background: play-touch.has-hover ? Theme.hover-fill : transparent;
+                play-row := HorizontalLayout {
+                    x: 8px;
+                    spacing: 4px;
+                    Image {
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        source: @image-url("icons/play_circle.svg");
+                        colorize: Theme.primary;
+                    }
+
+                    Text {
+                        text: "播放全部";
+                        font-size: 13px;
+                        color: Theme.primary;
+                        vertical-alignment: center;
+                    }
+                }
+
+                play-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.play-all();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 四个标签的内容。高度由宽度与条数算出来（`body-h`），不靠布局推。
+export component SpacePostsBody inherits Rectangle {
+    in property <length> w;
+
+    init => {
+        SpacePosts.relayout(root.w);
+    }
+    changed w => {
+        SpacePosts.relayout(root.w);
+    }
+
+    property <bool> is-opus: SpacePosts.kind == 1;
+    property <bool> ready: SpacePosts.phase == FeedPhase.ready && SpacePosts.count > 0;
+
+    // 横排卡网格（基线 `videoCardHDelegate`：最宽两张小卡、高 110、行距 2）。
+    property <int> row-cols: max(1, ceil(root.w / (Theme.card-max-width * 2)));
+    property <length> row-cell-w: root.w / row-cols;
+    property <length> row-cell-h: 110px;
+    property <length> row-gap: 2px;
+    property <length> row-top: SpacePosts.kind == 0 ? 7px : SpacePosts.kind == 2 ? 40px : 0px;
+    property <length> rows-h: row-top + ceil(SpacePosts.rows.length / row-cols) * (row-cell-h + row-gap);
+
+    // 文集区（基线 `OpusGridDelegate`：最宽 144、间距 12、宽高比 0.85、下加 48）。
+    property <length> pad: 12px;
+    property <length> avail: root.w - 2 * pad;
+    property <int> c-cols: max(1, ceil(avail / (144px + 12px)));
+    property <length> c-cell-w: (avail - 12px * (c-cols - 1)) / c-cols;
+    property <length> c-cover-h: c-cell-w / 0.85;
+    property <length> c-cell-h: c-cover-h + 48px;
+    property <int> c-len: SpacePosts.collections.length;
+    property <int> c-shown: SpacePosts.collection-expanded ? c-len : min(c-cols, c-len);
+    property <bool> c-toggle: c-cols < c-len;
+    property <length> c-title-h: 30px;
+    property <length> c-grid-h: ceil(c-shown / c-cols) * (c-cell-h + 12px) - 12px;
+    property <length> c-footer-h: c-toggle ? 12px + 44px : 24px;
+    property <length> c-h: is-opus && c-len > 0 ? c-title-h + c-grid-h + c-footer-h : 0px;
+
+    property <length> list-h: is-opus ? c-h + SpacePosts.opus-h : rows-h;
+    out property <length> body-h: ready ? list-h + 48px + 100px : 280px;
+
+    if SpacePosts.phase == FeedPhase.loading: Text {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: 160px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: "加载中…";
+        color: Theme.outline;
+    }
+
+    if SpacePosts.phase == FeedPhase.error: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: 200px;
+        EmptyState {
+            text: SpacePosts.error;
+            retry => {
+                SpacePosts.retry();
+            }
+        }
+    }
+
+    if SpacePosts.phase == FeedPhase.ready && SpacePosts.count == 0: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: 200px;
+        EmptyState {
+            text: "没有数据";
+            retry => {
+                SpacePosts.retry();
+            }
+        }
+    }
+
+    if ready && SpacePosts.kind == 2: AudioHeader {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: 40px;
+        text: SpacePosts.header-text;
+        play-all => {
+            SpacePosts.play-all();
+        }
+    }
+
+    // 专栏 / 音频 / 漫画。
+    if ready && !is-opus: Rectangle {
+        x: 0;
+        y: row-top;
+        width: root.w;
+        height: rows-h - row-top;
+        for c[i] in SpacePosts.rows: RowTile {
+            x: mod(i, row-cols) * row-cell-w;
+            y: floor(i / row-cols) * (row-cell-h + row-gap);
+            width: row-cell-w;
+            height: row-cell-h;
+            item: c;
+            ratio: SpacePosts.ratio;
+            clicked => {
+                SpacePosts.clicked(i);
+            }
+        }
+    }
+
+    // 图文：文集区。
+    if ready && is-opus && c-len > 0: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: c-h;
+        Text {
+            x: pad;
+            y: 4px;
+            height: c-title-h - 10px;
+            text: SpacePosts.collection-title;
+            color: Theme.outline;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+
+        for c[i] in SpacePosts.collections: CollectionTile {
+            x: pad + mod(i, c-cols) * (c-cell-w + 12px);
+            y: c-title-h + floor(i / c-cols) * (c-cell-h + 12px);
+            width: c-cell-w;
+            height: c-cell-h;
+            cover-h: c-cover-h;
+            visible: i < c-shown;
+            item: c;
+            clicked => {
+                SpacePosts.collection-clicked(i);
+            }
+        }
+
+        Rectangle {
+            x: pad;
+            y: c-title-h + c-grid-h;
+            width: avail;
+            height: c-footer-h;
+            if c-toggle: Rectangle {
+                y: 0;
+                height: 44px;
+                Text {
+                    text: SpacePosts.collection-expanded ? "收起全部文集" : "展开全部文集";
+                    font-size: 13px;
+                    color: Theme.outline;
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.outline.with-alpha(0.1);
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        SpacePosts.toggle-collection();
+                    }
+                }
+            }
+            if !c-toggle: Rectangle {
+                y: 12px;
+                height: 1px;
+                background: Theme.outline.with-alpha(0.1);
+            }
+        }
+    }
+
+    // 图文：瀑布流（坐标由 Rust 排好）。
+    if ready && is-opus: Rectangle {
+        x: 0;
+        y: c-h;
+        width: root.w;
+        height: SpacePosts.opus-h;
+        for c[i] in SpacePosts.opus: OpusTile {
+            x: c.x;
+            y: c.y;
+            width: c.w;
+            height: c.h;
+            item: c;
+            clicked => {
+                SpacePosts.clicked(i);
+            }
+        }
+    }
+
+    if ready: Footer {
+        x: 0;
+        y: list-h;
+        width: root.w;
+        height: 48px;
+        footer: SpacePosts.footer;
+        footer-error: SpacePosts.footer-error;
+        retry => {
+            SpacePosts.load-more();
+        }
+    }
+}
+
+// 图文右下角的筛选按钮（基线 `FloatingActionButton.extended`）。挂在空间页上。
+export component PostsFilterButton inherits Rectangle {
+    width: row.preferred-width + 32px;
+    height: 48px;
+    border-radius: 16px;
+    background: touch.has-hover ? Theme.primary-container.darker(0.05) : Theme.primary-container;
+    drop-shadow-blur: 6px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: #00000044;
+    row := HorizontalLayout {
+        x: 16px;
+        spacing: 8px;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            source: @image-url("icons/sort.svg");
+            colorize: Theme.on-surface;
+        }
+
+        Text {
+            text: SpacePosts.filter-text;
+            font-size: 14px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            SpacePosts.open-filter();
+        }
+    }
+}
+
+// 选筛选项的对话框（基线 `SimpleDialog`，当前项底色加深）。挂在空间页上，铺满。
+export component PostsFilterDialog inherits Rectangle {
+    background: #00000066;
+
+    TouchArea {
+        clicked => {
+            SpacePosts.close-filter();
+        }
+    }
+
+    Rectangle {
+        width: min(280px, root.width - 48px);
+        height: list.preferred-height;
+        border-radius: 16px;
+        background: Theme.surface-container-low;
+        clip: true;
+        // 吞掉对话框里的点击，免得落到背后关掉它。
+        TouchArea { }
+
+        list := VerticalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            for f[i] in SpacePosts.filters: Rectangle {
+                height: 40px;
+                background: i == SpacePosts.filter-selected ? Theme.on-inverse-surface : item-touch.has-hover ? Theme.hover-fill : transparent;
+                Text {
+                    x: 16px;
+                    text: f;
+                    font-size: 14px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                }
+
+                item-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        SpacePosts.pick-filter(i);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -626,6 +626,24 @@ pub fn space_web_is_end(
         || usize::try_from(loaded).is_ok_and(|n| crate::mine::reached_total(n, count))
 }
 
+// ------------------------------------------------------------ 漫画（#464）
+
+/// 漫画列表是否到底（基线 `MemberComicController.checkIsEnd`）：已加载条数达到
+/// 服务端总数；总数缺省时不判到底（空页由列表本身判）。
+#[must_use]
+pub fn space_comic_is_end(loaded: i64, count: Option<i64>) -> bool {
+    usize::try_from(loaded).is_ok_and(|n| crate::mine::reached_total(n, count))
+}
+
+/// 点开一部漫画去的网页（基线 `MemberComicItem` 拼的 `manga.bilibili.com`
+/// 详情页，`param` 是漫画 id）。`param` 为空时没有去处。
+#[must_use]
+pub fn space_comic_url(param: Option<&str>) -> Option<String> {
+    param
+        .filter(|p| !p.is_empty())
+        .map(|p| format!("https://manga.bilibili.com/detail/mc{p}"))
+}
+
 // ------------------------------------------------------------ 主页标签（#461）
 
 /// 主页标签上的一块。顺序即 [`space_home_sections`] 的摆放顺序。
@@ -1373,6 +1391,19 @@ mod tests {
         assert!(!space_web_is_end(2, Some(3), Some(90), 60));
         assert!(space_web_is_end(1, None, Some(10), 10));
         assert!(!space_web_is_end(1, None, None, 10));
+    }
+
+    #[test]
+    fn comic_end_and_url_follow_the_baseline() {
+        assert!(space_comic_is_end(20, Some(20)));
+        assert!(!space_comic_is_end(19, Some(20)));
+        assert!(!space_comic_is_end(20, None));
+        assert_eq!(
+            space_comic_url(Some("12345")).as_deref(),
+            Some("https://manga.bilibili.com/detail/mc12345")
+        );
+        assert_eq!(space_comic_url(Some("")), None);
+        assert_eq!(space_comic_url(None), None);
     }
 
     #[test]

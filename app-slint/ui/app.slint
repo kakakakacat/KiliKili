@@ -57,9 +57,19 @@ import { SpaceArcPage, SpaceArc } from "space_home.slint";
 export { SpaceHome, SpaceArc, SpaceHomeCard, SpaceHomeSection } from "space_home.slint";
 import { SpaceSearchPage, SpaceSearch } from "space_search.slint";
 export { SpaceSearch } from "space_search.slint";
-export { SpaceVideo, SpaceVideoCard } from "space_video.slint";
+export { SpaceVideo, SpaceVideoCard, SpaceSeason } from "space_video.slint";
+export { SpacePosts, SpaceOpusCard, SpaceOpusCollectionCard } from "space_posts.slint";
+import { SpaceSeasonPage, SpaceSeason } from "space_video.slint";
+import { SpaceWebPage, SpaceWeb } from "space_web.slint";
+export { SpaceWeb } from "space_web.slint";
 import { SpaceActionLayer, SpaceAction } from "space_action.slint";
+import { ProfileEditPage, SpaceSettingPage, ProfileEdit, SpaceSetting } from "profile_edit.slint";
+export { ProfileEdit, SpaceSetting, PrivacyRow } from "profile_edit.slint";
+import { UpowerRankPage, GuardPage, MedalWallLayer, SpaceUpower, SpaceGuard, SpaceMedalWall } from "space_rank.slint";
+export { SpaceUpower, SpaceGuard, SpaceMedalWall, UpowerRow, GuardRow, MedalWallRow } from "space_rank.slint";
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
+import { FollowTypePage, FollowType } from "follow_type.slint";
+export { FollowType } from "follow_type.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
@@ -283,6 +293,11 @@ export component AppWindow inherits Window {
         sub-detail-page.show-page-menu();
     }
 
+    // 调试出图（KK_NAV 的 space-web-order-menu）：网页投稿的排序菜单（#463）。
+    public function show-space-web-order-menu() {
+        space-web-page.show-order-menu();
+    }
+
     // 调试出图（KK_NAV 的 follow-more）。
     public function show-follow-more-menu() {
         follow-page.show-more-menu();
@@ -397,6 +412,20 @@ export component AppWindow inherits Window {
             Space.refresh();
         } else if page == 30 {
             SpaceArc.refresh();
+        } else if page == 31 {
+            SpaceSeason.refresh();
+        } else if page == 32 {
+            SpaceWeb.refresh();
+        } else if page == 34 {
+            SpaceUpower.refresh();
+        } else if page == 35 {
+            SpaceGuard.refresh();
+        } else if page == 36 {
+            FollowType.refresh();
+        } else if page == 37 {
+            ProfileEdit.retry();
+        } else if page == 38 {
+            SpaceSetting.retry();
         } else if page == 33 {
             SpaceSearch.refresh();
         } else if current-tab == 0 {
@@ -820,7 +849,61 @@ export component AppWindow inherits Window {
             }
         }
 
-        // 空间搜索（#466）。页号 31、32 留给 #463 的合集全量页与网页投稿。
+        // 单个合集 / 列表（#463）。
+        SpaceSeasonPage {
+            visible: page == 31;
+            back => {
+                root.back();
+            }
+        }
+
+        // 网页投稿（#463）。
+        space-web-page := SpaceWebPage {
+            visible: page == 32;
+            back => {
+                root.back();
+            }
+        }
+
+        // 充电排行与大航海舰队（#467）。
+        UpowerRankPage {
+            visible: page == 34;
+            back => {
+                root.back();
+            }
+        }
+
+        GuardPage {
+            visible: page == 35;
+            back => {
+                root.back();
+            }
+        }
+
+        // 共同关注与「我关注的人也关注了TA」（#468）。
+        FollowTypePage {
+            visible: page == 36;
+            back => {
+                root.back();
+            }
+        }
+
+        // 编辑资料与空间隐私设置（#469），只从自己的空间进。
+        ProfileEditPage {
+            visible: page == 37;
+            back => {
+                root.back();
+            }
+        }
+
+        SpaceSettingPage {
+            visible: page == 38;
+            back => {
+                root.back();
+            }
+        }
+
+        // 空间搜索（#466）。
         space-search-page := SpaceSearchPage {
             visible: page == 33;
             back => {
@@ -855,6 +938,12 @@ export component AppWindow inherits Window {
     // 空间页的右上角菜单、关注菜单、拉黑 / 举报 / 关注时间框、预约列表
     // （src/space_action.rs，#460）。「设置分组」面板在它上面。
     SpaceActionLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 空间页头部勋章点开的粉丝勋章墙（src/medal_wall.rs，#467）。
+    if SpaceMedalWall.shown: MedalWallLayer {
         width: 100%;
         height: 100%;
     }

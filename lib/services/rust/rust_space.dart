@@ -43,6 +43,8 @@ export 'package:kilikili/rust/api/space.dart'
         SpaceArchiveQuery,
         spaceArticleIsEnd,
         spaceAudioIsEnd,
+        spaceComicIsEnd,
+        spaceComicUrl,
         spaceContributeItems,
         spaceFallbackTab2,
         spaceFavGroupIsEnd,

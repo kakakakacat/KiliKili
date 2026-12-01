@@ -69,7 +69,7 @@ class MedalWall extends StatelessWidget {
             itemBuilder: (context, index) {
               final item = response.list[index];
               final uinfoMedal = item.medal!;
-              final isLiving = item.liveStatus == 1;
+              final isLiving = item.living;
               return ListTile(
                 onTap: () {
                   if (isLiving) {
@@ -82,11 +82,7 @@ class MedalWall extends StatelessWidget {
                 leading: PendantAvatar(
                   item.targetIcon,
                   size: 38,
-                  officialType: switch (item.official) {
-                    1 => 0,
-                    2 => 1,
-                    _ => null,
-                  },
+                  officialType: item.officialType,
                   onTap: isLiving
                       ? () => PageUtils.toDupNamed(
                           '/member?mid=${uinfoMedal.ruid}',
@@ -119,7 +115,7 @@ class MedalWall extends StatelessWidget {
                     ),
                   ],
                 ),
-                trailing: item.wearingStatus == 1
+                trailing: item.wearing
                     ? Container(
                         padding: const .symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(

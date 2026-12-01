@@ -12,14 +12,14 @@
 //! （#457 / #460），分组面板保存后的状态是 `mine::group_save_mod`。这里只管
 //! 什么时候发、弹什么框、成功后经 [`crate::space`] 写回状态。
 //!
-//! - **关注按钮**：自己 →「编辑资料」（#469，先提示）；已拉黑 → 直接解除拉黑；
+//! - **关注按钮**：自己 →「编辑资料」（#469，[`crate::profile_edit`]）；已拉黑 → 直接解除拉黑；
 //!   未登录 →「账号未登录」；未关注 → 关注；已关注 → 先取关系（要知道是不是
 //!   特别关注、在哪些分组），再弹「加入 / 移除特别关注、设置分组、取消关注」。
 //! - **拉黑**：未登录直接本地屏蔽（#431 的集合）并提示「屏蔽成功」；登录后弹
 //!   「本地屏蔽 / 取消 / 确认」。拉黑 / 解除失败时同基线不提示（只打日志）。
 //! - **菜单**：分享在桌面是复制链接（基线 `ShareUtils.shareText` 桌面同）；
-//!   「添加至桌面」是 Android 平台胶水，随 #448；网页投稿（#463）、空间设置
-//!   （#469）、动态（模块 7）还没迁移，点了提示。登录设备与三种日志（#412）
+//!   「添加至桌面」是 Android 平台胶水，随 #448；网页投稿见 [`crate::space_web`]；空间设置
+//!   见 [`crate::profile_edit`]（#469）；动态（模块 7）还没迁移，点了提示。登录设备与三种日志（#412）
 //!   从顶栏头像的右键菜单挪到这里（与 Flutter 一致）。
 //! - **举报**：「网页举报」与抽奖链接基线是应用内网页，这里用系统浏览器打开。
 //! - **预约**：基线不判登录，未登录时由服务端回错误，照搬。
@@ -36,6 +36,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bili_api::http::{RequestContext, TransportConfig};
+use bili_api::space::SpaceSeasonWebKind;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::display_format;
 use bili_domain::error::{DomainError, ErrorKind};
@@ -237,7 +238,7 @@ pub fn follow() {
         return;
     };
     if snap.owner {
-        not_migrated("编辑资料");
+        crate::profile_edit::open_profile();
     } else if space_rules::space_relation_is_blocked(snap.relation) {
         toggle_block(snap.mid, snap.relation);
     } else if !logged_in() {
@@ -496,16 +497,30 @@ fn menu_choose(i: i32) {
             crate::share::system_share(&app, &format!("https://space.bilibili.com/{mid}"));
         }
         SpaceMenuItem::Shortcut => not_migrated("添加至桌面"),
-        SpaceMenuItem::WebArchive => not_migrated("网页投稿"),
+        SpaceMenuItem::WebArchive => open_web_archive(),
         SpaceMenuItem::VipExp => vip_exp_add(),
         SpaceMenuItem::LoginDevices => app.invoke_open_page(crate::user_logs::DEVICES_PAGE),
         SpaceMenuItem::LoginLog => app.invoke_open_log(0),
         SpaceMenuItem::CoinLog => app.invoke_open_log(1),
         SpaceMenuItem::ExpLog => app.invoke_open_log(2),
-        SpaceMenuItem::SpaceSetting => not_migrated("空间设置"),
+        SpaceMenuItem::SpaceSetting => crate::profile_edit::open_privacy(),
         SpaceMenuItem::FollowTime => follow_time(mid, snap.name.unwrap_or_default()),
         SpaceMenuItem::Report => open_report(mid, snap.name.unwrap_or_default()),
     }
+}
+
+/// 「网页投稿」（基线 `_toWebArchive`）：投稿标签停在合集 / 列表上就去那个
+/// 合集 / 列表的网页版，否则去投稿搜索。
+pub fn open_web_archive() {
+    let Some(snap) = crate::space::snapshot() else {
+        return;
+    };
+    let mode = match crate::space_video::current_sub_ids() {
+        (Some(id), _) => crate::space_web::Mode::Season(SpaceSeasonWebKind::Season, id),
+        (None, Some(id)) => crate::space_web::Mode::Season(SpaceSeasonWebKind::Series, id),
+        (None, None) => crate::space_web::Mode::Archive,
+    };
+    crate::space_web::open(snap.mid, snap.name.as_deref().unwrap_or_default(), mode);
 }
 
 /// 移除粉丝（基线 `onRemoveFan`，不弹确认）。

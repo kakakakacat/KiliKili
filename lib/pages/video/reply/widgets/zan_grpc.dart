@@ -1,5 +1,5 @@
-import 'package:kilikili/http/reply.dart';
 import 'package:kilikili/services/rust/rust_reply_grpc.dart';
+import 'package:kilikili/services/rust/rust_reply_write.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/feed_back.dart';
 import 'package:kilikili/utils/num_utils.dart';
@@ -21,24 +21,22 @@ class ZanButtonGrpc extends StatelessWidget {
     required bool isDislike,
   }) async {
     feedBack();
-    final int oid = replyItem.oid;
-    final int rpid = replyItem.id;
-    final int action = isDislike ? 0 : 1;
-    final res = await ReplyHttp.hateReply(
-      type: replyItem.kind,
-      action: action,
-      oid: oid,
-      rpid: rpid,
+    final current = ReplyVoteState(
+      action: replyItem.control.action,
+      like: replyItem.like,
     );
-    // SmartDialog.dismiss();
+    final res = await RustReplyWrite.hate(
+      type: replyItem.kind,
+      oid: replyItem.oid,
+      rpid: replyItem.id,
+      hate: !isDislike,
+    );
     if (res.isSuccess) {
       SmartDialog.showToast(isDislike ? '取消踩' : '点踩成功');
-      if (isDislike) {
-        replyItem.control.action = 0;
-      } else {
-        if (isLike) replyItem.like -= 1;
-        replyItem.control.action = 2;
-      }
+      final next = RustReplyWrite.afterDislike(current);
+      replyItem
+        ..like = next.like
+        ..control.action = next.action;
       if (context.mounted) {
         (context as Element).markNeedsBuild();
       }
@@ -54,27 +52,22 @@ class ZanButtonGrpc extends StatelessWidget {
     required bool isDislike,
   }) async {
     feedBack();
-    final int oid = replyItem.oid;
-    final int rpid = replyItem.id;
-    // 1 已点赞 2 不喜欢 0 未操作
-    final int action = isLike ? 0 : 1;
-    final res = await ReplyHttp.likeReply(
+    final current = ReplyVoteState(
+      action: replyItem.control.action,
+      like: replyItem.like,
+    );
+    final res = await RustReplyWrite.like(
       type: replyItem.kind,
-      oid: oid,
-      rpid: rpid,
-      action: action,
+      oid: replyItem.oid,
+      rpid: replyItem.id,
+      like: !isLike,
     );
     if (res.isSuccess) {
       SmartDialog.showToast(isLike ? '取消赞' : '点赞成功');
-      if (isLike) {
-        replyItem
-          ..like -= 1
-          ..control.action = 0;
-      } else {
-        replyItem
-          ..like += 1
-          ..control.action = 1;
-      }
+      final next = RustReplyWrite.afterLike(current);
+      replyItem
+        ..like = next.like
+        ..control.action = next.action;
       if (context.mounted) {
         (context as Element).markNeedsBuild();
       }

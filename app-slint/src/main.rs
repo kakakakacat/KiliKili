@@ -45,6 +45,10 @@
 //!   `accounts` 打开账号管理页（#409），`account=动作` 操作它（见
 //!   `accounts::debug_run`，`assign=槽位:第几个` 的冒号与 `KK_NAV` 的分隔不冲突，
 //!   只按第一个冒号切）。
+//!   `devices` 打开登录设备页，`log=n` 打开
+//!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
+//!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
+//!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -72,6 +76,7 @@ mod player;
 mod popular;
 mod reply;
 mod reply_text;
+mod reply_write;
 mod retry;
 mod search;
 mod search_result;
@@ -81,6 +86,7 @@ mod sponsor;
 mod store;
 mod theme;
 mod toast;
+mod user_logs;
 mod window;
 
 use std::time::Duration;
@@ -153,8 +159,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     sponsor::install(&app, rt.handle().clone(), store);
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    reply_write::install(&app);
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());
+    user_logs::install(&app, rt.handle().clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -258,6 +266,12 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     share::debug_run(&app, a);
                 }
+            } else if let Some(a) = action.strip_prefix("reply=") {
+                // 评论写操作的面板（#386）：`compose` / `emote` / `menu=n` /
+                // `report=n` / `delete=n`，只开面板、不发请求。
+                if let Some(app) = weak.upgrade() {
+                    reply_write::debug_run(&app, a);
+                }
             } else if action == "sponsor-post" {
                 // 打开空降助手的提交面板（#388 出图用）。
                 if let Some(app) = weak.upgrade() {
@@ -283,6 +297,16 @@ fn schedule_nav(app: &AppWindow) {
                 // 账号管理页（#409）。
                 if let Some(app) = weak.upgrade() {
                     app.invoke_open_page(accounts::ACCOUNTS_PAGE);
+                }
+            } else if action == "devices" {
+                // 登录设备页（#412）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(user_logs::DEVICES_PAGE);
+                }
+            } else if let Some(n) = action.strip_prefix("log=") {
+                // 日志表格页（#412）。
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
+                    app.invoke_open_log(n);
                 }
             } else if action == "back" {
                 nav::back();

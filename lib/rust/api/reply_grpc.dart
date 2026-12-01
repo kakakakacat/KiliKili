@@ -142,12 +142,6 @@ ReplyTextResult exportStoredReplies({required List<Uint8List> items}) =>
 ReplyImportResult importStoredReplies({required String json}) =>
     RustLib.instance.api.crateApiReplyGrpcImportStoredReplies(json: json);
 
-/// 把 `/x/v2/reply/add` 返回的 `data.reply` 变成一条评论。
-///
-/// 请求本身还在宿主侧（写操作按 ADR-013 单独迁），这里只接管字段映射。
-ReplyEntityResult replyFromRestJson({required String json}) =>
-    RustLib.instance.api.crateApiReplyGrpcReplyFromRestJson(json: json);
-
 /// 把一条正文切成段。
 ///
 /// ## 为什么没有 `XxxResult` 信封

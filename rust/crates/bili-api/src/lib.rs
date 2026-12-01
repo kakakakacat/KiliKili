@@ -63,6 +63,7 @@ pub(crate) mod protobuf;
 pub mod relation;
 pub mod reply;
 pub mod reply_grpc_store;
+pub mod reply_write;
 pub mod request;
 pub mod search;
 pub mod search_suggest;
@@ -72,6 +73,7 @@ pub mod sponsor_block;
 pub mod subtitle;
 #[cfg(feature = "reqwest-transport")]
 pub mod transport_reqwest;
+pub mod tv_play_url;
 pub mod upload;
 pub mod user;
 pub mod user_list;

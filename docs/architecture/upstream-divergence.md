@@ -512,6 +512,13 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#386 分支，基于 main `2e232076f`）只记增量、没有整表重算：修改 0、仅重命名 **−2**、
+实质 **+2**（`lib/common/widgets/dialog/report.dart`、`lib/pages/dynamics_repost/view.dart` 此前只被重命名
+提交触及；`lib/http/reply.dart`、`video.dart`、评论组件与回复页此前已有实质改动）、新增 **+11**
+（`bili-domain/src/reply_action.rs`、`bili-api/src/reply_write.rs`、`bridge_flutter/src/api/reply_write.rs`、
+`lib/rust/api/reply_write.dart`、`lib/services/rust/rust_reply_write.dart`、`app-slint` 的 `reply_write.rs` /
+`reply_write.slint` 与四个图标）、删除 0。
+
 2026-11-30（#389 分支，基于 main `463fac896`）只记增量、没有整表重算：修改 0、仅重命名 0、
 实质 0（`lib/pages/video/controller.dart` 与 UGC / PGC 两个简介控制器此前已有实质改动）、新增 **+5**
 （`bili-core/src/share_link.rs`、`bridge_flutter/src/api/share_link.rs`、`lib/rust/api/share_link.dart`、
@@ -1144,3 +1151,31 @@ Slint 用，随 Flutter 改接 `bili-store`（ADR-005 决策五 E2，#407 起待
 **同步上游时**：上游若在 `apiTypeSet` / `loginApi` 增删接口，或改账号头、Cookie 规则，改
 `bili_domain::account`（及 `tests/fixtures/account/dart_baseline.json` 与单测），不要把 Dart 表带回来；
 `AccountType` 的文案照常同步到 Dart。
+
+### 投屏：DLNA 与 TV 取流迁到 Rust（#390，2026-11-30）
+
+- `lib/pages/dlna/view.dart`：发现与控制改调 `lib/rust/api/cast.dart`（`cast-dlna`
+  crate），开始 / 轮询快照 / 停止；投送失败改为提示并取消高亮（基线的异常没人接）。
+  Android 本地网络权限的申请原样保留。
+- `lib/pages/video/controller.dart`：`onCast` 改调 `RustCast.tvPlayUrl`，UGC / PGC 的
+  `object_id` / `playurl_type` 二选一移进 `bili_api::tv_play_url`。
+- `lib/http/video.dart`：删 `tvPlayUrl`。
+- `pubspec.yaml` / `pubspec.lock`：删 `dlna_dart` 依赖。
+- 删除上游文件 `lib/utils/dlna_utils.dart`（乐播 `controlURL` 兼容，上游 #3507）与
+  `test/utils/dlna_utils_test.dart`；兼容逻辑与用例搬进 `cast_dlna::description`。
+
+**同步上游时**：上游若改 `dlna_dart` 的版本、搜索节奏、设备挑选或兼容补丁，改
+`rust/crates/cast-dlna`（及单测），不要把 `dlna_dart` 依赖与 `dlna_utils.dart` 带回来；
+上游若改 `tvPlayUrl` 的参数，改 `bili_api::tv_play_url` 与 `tests/fixtures/tv_play_url/request.json`。
+
+新增：`rust/crates/cast-dlna/`、`rust/crates/bili-api/src/tv_play_url.rs`、
+`bili-api/tests/tv_play_url_golden.rs`、`tests/fixtures/tv_play_url/`、
+`bridge_flutter/src/api/cast.rs`、生成的 `lib/rust/api/cast.dart`、
+`lib/services/rust/rust_cast.dart`、`test/services/rust/tv_play_url_parity_test.dart`。
+
+### 账号管理与登录设备入口合流（#409，2026-12-01）
+
+Flutter 的 `lib/pages/login/controller.dart` 将 Cookie 切分交给 Rust
+`cookie_login_pairs`，保留值中的等号并跳过无效片段；同步上游时保留这条委托。
+Slint 的顶栏菜单合并账号管理、登录设备与三种日志入口，避免 #409 与 #412
+互相覆盖。FRB 绑定按合并后的导出面重新生成。

@@ -22,6 +22,7 @@ import { SubPageBar } from "popular_page.slint";
 import { Nav } from "nav.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
+import { ReplyWriteLayer } from "reply_write.slint";
 
 // 分 P / 合集里的一行。
 export struct PartRow {
@@ -827,6 +828,12 @@ export component DetailPage inherits Rectangle {
                 y: Player.fullscreen ? 0px : slot-y - body.absolute-position.y;
                 width: Player.fullscreen ? body.width : (wide ? wide-slot.width : narrow-slot.width);
                 height: Player.fullscreen ? body.height : (wide ? wide-slot.height : narrow-slot.height);
+            }
+
+            // 评论写操作的面板（#386）：发评论、菜单、举报，叠在正文最上层。
+            if !Player.fullscreen: ReplyWriteLayer {
+                width: body.width;
+                height: body.height;
             }
         }
     }

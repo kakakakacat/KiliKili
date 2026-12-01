@@ -21,6 +21,7 @@ export { Danmaku, DanmakuItem } from "danmaku.slint";
 export { Sponsor, SponsorCategory, SponsorDraft, SponsorItem, SponsorMark, SponsorPrompt } from "sponsor.slint";
 export { ReplyTextSpan, ReplyTextRun, ReplyTextLayout, ReplyTextEngine } from "reply_text.slint";
 export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slint";
+export { ReplyWrite, EmotePack, EmoteCell, ReportRow } from "reply_write.slint";
 import { DetailPage, DetailFeed, PartRow, ShareAction } from "detail_page.slint";
 import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
@@ -28,6 +29,8 @@ import { LoginPage, Login } from "login_page.slint";
 import { AccountsPage, Accounts } from "accounts_page.slint";
 export { Accounts, AccountEntry } from "accounts_page.slint";
 export { Login, LoginPhase } from "login_page.slint";
+import { LoginDevicesPage, LogTablePage, UserLogs } from "user_logs.slint";
+export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
 
 export { Theme, ThemeMode, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, ShareAction, Nav }
@@ -92,13 +95,38 @@ component SearchBar inherits Rectangle {
     }
 }
 
+// 头像菜单的一项（#412）。
+component MenuItem inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    height: 40px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: label;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 // 顶栏的登录入口（#408）：未登录显示「登录」，登录后显示头像。Flutter 的
 // 头像在首页顶栏、点开是「我的」；Slint 还没有「我的」，**随模块 5「我的」
-// （#351）挪过去**，届时点头像进「我的」。存着账号时点它进账号管理（#409），
-// 一个账号都没有时进登录页。
+// （#351）挪过去**，届时点头像进「我的」。已有账号时菜单同时提供账号管理
+// 与登录设备、日志入口，避免两条迁移路径覆盖彼此（#409、#412）。
 component Avatar inherits Rectangle {
     callback login();
     callback manage();
+    callback menu(int);
     width: Login.logged-in ? 34px : login-label.preferred-width + 24px;
     height: 34px;
     border-radius: 17px;
@@ -128,9 +156,33 @@ component Avatar inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             if Login.has-accounts {
-                root.manage();
+                popup.show();
             } else {
                 root.login();
+            }
+        }
+    }
+
+    property <[string]> menu-items: ["账号管理", "登录设备", "登录记录", "硬币记录", "经验记录"];
+    popup := PopupWindow {
+        x: root.width - 160px;
+        y: root.height + 4px;
+        width: 160px;
+        Rectangle {
+            border-radius: 12px;
+            clip: true;
+            background: Theme.surface-container-low;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000055;
+            VerticalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                for label[i] in root.menu-items: MenuItem {
+                    label: label;
+                    clicked => {
+                        if i == 0 { root.manage(); } else { root.menu(i - 1); }
+                    }
+                }
             }
         }
     }
@@ -196,7 +248,7 @@ export component AppWindow inherits Window {
     in-out property <int> current-tab: 1;
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
     // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
-    // 登录（#408）。首页
+    // 登录（#408），7 = 账号管理（#409），8 = 登录设备，9 = 日志表格（#412）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -230,7 +282,15 @@ export component AppWindow inherits Window {
             Login.open();
         } else if p == 7 {
             Accounts.open();
+        } else if p == 8 {
+            UserLogs.open-devices();
         }
+    }
+
+    // 打开第 n 种日志（0 登录记录、1 硬币记录、2 经验记录）。
+    public function open-log(n: int) {
+        Nav.open-page(9);
+        UserLogs.open-log(n);
     }
 
     // 调试出图用（main.rs 的 KK_SEARCH）。
@@ -279,6 +339,10 @@ export component AppWindow inherits Window {
             Login.refresh();
         } else if page == 7 {
             Accounts.open();
+        } else if page == 8 {
+            UserLogs.open-devices();
+        } else if page == 9 {
+            UserLogs.refresh-log();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -381,6 +445,13 @@ export component AppWindow inherits Window {
                     }
                     manage => {
                         open-page(7);
+                    }
+                    menu(n) => {
+                        if n == 0 {
+                            open-page(8);
+                        } else {
+                            open-log(n - 1);
+                        }
                     }
                 }
             }
@@ -534,6 +605,16 @@ export component AppWindow inherits Window {
         }
 
         if page == 7: AccountsPage {
+            back => { root.back(); }
+        }
+
+        if page == 8: LoginDevicesPage {
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 9: LogTablePage {
             back => {
                 root.back();
             }

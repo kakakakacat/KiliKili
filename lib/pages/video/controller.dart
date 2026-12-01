@@ -29,6 +29,7 @@ import 'package:kilikili/models/common/video/video_decode_type.dart';
 import 'package:kilikili/models/common/video/video_type.dart';
 import 'package:kilikili/services/rust/play_url_ext.dart';
 import 'package:kilikili/services/rust/rust_video_write.dart';
+import 'package:kilikili/services/rust/rust_cast.dart';
 import 'package:kilikili/services/rust/sponsor_block_compat.dart';
 import 'package:kilikili/services/rust/rust_play_url.dart';
 import 'package:kilikili/models_new/download/bili_download_entry_info.dart';
@@ -1638,10 +1639,10 @@ class VideoDetailController extends GetxController
   @pragma('vm:notify-debugger-on-exception')
   Future<void> onCast() async {
     SmartDialog.showLoading();
-    final res = await VideoHttp.tvPlayUrl(
+    final res = await RustCast.tvPlayUrl(
       cid: cid.value,
-      objectId: epId ?? aid,
-      playurlType: epId != null ? 2 : 1,
+      aid: aid,
+      epId: epId,
       qn: currentVideoQa.value?.code,
     );
     SmartDialog.dismiss();

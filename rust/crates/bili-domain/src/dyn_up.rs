@@ -15,6 +15,8 @@
 
 use serde::Serialize;
 
+use crate::dyn_card::DynTab;
+
 /// 「显示全部关注的 UP」模式的每页条数。
 pub const FOLLOWINGS_PAGE_SIZE: i64 = 50;
 /// 「显示全部关注的 UP」模式的排序：最常访问。
@@ -149,10 +151,115 @@ impl DynUpCursor {
     }
 }
 
+// ======================================== 点横条里的人
+
+/// 横条里「全部动态」那一项的 mid（基线 `mid: -1`）；也是「还没选过 UP」时
+/// 当前项与 UP 标签 `host_mid` 的初值。
+pub const ALL_MID: i64 = -1;
+
+/// 点横条里的一项之后宿主该做的事（基线 `DynamicsController.onSelectUp`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DynUpSelect {
+    /// 切到哪个标签：「全部动态」→ 全部，其余 → UP。
+    pub tab: DynTab,
+    /// 之后的当前项（高亮 / 半透明按它算，见 [`up_item_dimmed`]）。
+    pub current_mid: i64,
+    /// 之后 UP 标签的 `host_mid`。
+    pub host_mid: i64,
+    /// UP 标签换了人：回顶并按新 `host_mid` 重取。
+    pub reload_up: bool,
+    /// 再点当前项：切过去的那个标签回顶并重取。
+    pub reload_tab: bool,
+    /// 再点「全部动态」：横条也从首屏重取（基线 `singleRefresh`）。
+    pub refresh_panel: bool,
+}
+
+/// 点横条里的一项（直播中的 UP 除外，那是进直播间）。
+///
+/// - 点的就是当前项：切到它的标签，那个标签回顶重取；是「全部动态」时
+///   横条也重取；
+/// - 点了别的 UP：UP 标签换成他、回顶重取，切到 UP 标签；
+/// - 点了「全部动态」：只切回全部标签，不重取。
+#[must_use]
+pub fn select_up(current_mid: i64, host_mid: i64, mid: i64) -> DynUpSelect {
+    let tab = if mid == ALL_MID {
+        DynTab::All
+    } else {
+        DynTab::Up
+    };
+    if current_mid == mid {
+        return DynUpSelect {
+            tab,
+            current_mid,
+            host_mid,
+            reload_up: false,
+            reload_tab: true,
+            refresh_panel: mid == ALL_MID,
+        };
+    }
+    let up = mid != ALL_MID;
+    DynUpSelect {
+        tab,
+        current_mid: mid,
+        host_mid: if up { mid } else { host_mid },
+        reload_up: up,
+        reload_tab: false,
+        refresh_panel: false,
+    }
+}
+
+/// 横条里这一项要不要画成半透明（基线 `Opacity(isCurrent ? 1 : 0.6)`）：
+/// 直播中的 UP 恒不透明；还停在「全部动态」时全都不透明；否则只有当前项
+/// 不透明。
+#[must_use]
+pub fn up_item_dimmed(current_mid: i64, mid: i64, live: bool) -> bool {
+    !(live || current_mid == mid || current_mid == ALL_MID)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn select_other_up_switches_up_tab() {
+        let s = select_up(ALL_MID, ALL_MID, 42);
+        assert_eq!(s.tab, DynTab::Up);
+        assert_eq!((s.current_mid, s.host_mid), (42, 42));
+        assert!(s.reload_up && !s.reload_tab && !s.refresh_panel);
+        // 从一个 UP 换到另一个。
+        let s = select_up(42, 42, 7);
+        assert_eq!((s.current_mid, s.host_mid), (7, 7));
+        assert!(s.reload_up);
+    }
+
+    #[test]
+    fn select_all_keeps_host_mid() {
+        let s = select_up(42, 42, ALL_MID);
+        assert_eq!(s.tab, DynTab::All);
+        assert_eq!((s.current_mid, s.host_mid), (ALL_MID, 42));
+        assert!(!s.reload_up && !s.reload_tab && !s.refresh_panel);
+    }
+
+    #[test]
+    fn select_current_reloads() {
+        let s = select_up(42, 42, 42);
+        assert_eq!(s.tab, DynTab::Up);
+        assert!(s.reload_tab && !s.reload_up && !s.refresh_panel);
+        let s = select_up(ALL_MID, 42, ALL_MID);
+        assert_eq!(s.tab, DynTab::All);
+        assert_eq!(s.host_mid, 42);
+        assert!(s.reload_tab && s.refresh_panel && !s.reload_up);
+    }
+
+    #[test]
+    fn dimmed_rule() {
+        assert!(!up_item_dimmed(ALL_MID, 5, false));
+        assert!(!up_item_dimmed(5, 5, false));
+        assert!(up_item_dimmed(5, 6, false));
+        assert!(up_item_dimmed(5, ALL_MID, false));
+        assert!(!up_item_dimmed(5, 6, true));
+    }
 
     fn user(mid: i64) -> DynUpUser {
         DynUpUser {

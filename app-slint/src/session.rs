@@ -181,6 +181,11 @@ pub mod api {
     pub const SPACE_SHOP: &str = "https://mall.bilibili.com/community-hub/small_shop/feed/tab/item";
     // 关注动态流（#490），基线 `Api.followDynamic`（不在接口表里，落到主账号）
     pub const FOLLOW_DYNAMIC: &str = "/x/polymer/web-dynamic/v1/feed/all";
+    // UP 主横条（#492），基线 `Api.dynUplist` / `followUp`（不在接口表里，落到主账号；
+    // 「显示全部关注的 UP」翻页走 `FOLLOWINGS`，也是主账号）
+    pub const DYN_UP_PORTAL: &str = "/x/polymer/web-dynamic/v1/portal";
+    #[allow(dead_code)] // 与 `DYN_UP_PORTAL` 共用一个上下文，只在测试里钉住
+    pub const DYN_UP_LIST: &str = "/x/polymer/web-dynamic/v1/uplist";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -521,6 +526,8 @@ mod tests {
             api::BLACK_LIST,
             api::MEDIA_LIST,
             api::FOLLOW_DYNAMIC,
+            api::DYN_UP_PORTAL,
+            api::DYN_UP_LIST,
             api::SEASON_SERIES,
             api::SPACE_FAV,
             api::SPACE_CHEESE,

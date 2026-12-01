@@ -8,8 +8,10 @@
 //! - 卡片模型：`bili_domain::dyn_card`；正文分段：`bili_domain::dyn_rich`；
 //! - 点开去哪：`dyn_card::open_target`；时间与计数：`bili_core::display_format`。
 //!
-//! - **标签**：全部 / 投稿 / 番剧 / 专栏，默认「全部」（基线 `defaultDynamicType`）；
-//!   UP 标签随横条（#492）。各标签第一次露面才取，之后常驻。
+//! - **标签**：全部 / 投稿 / 番剧 / 专栏 / UP，默认「全部」（基线 `defaultDynamicType`）。
+//!   各标签第一次露面才取，之后常驻。UP 标签按横条选中的人取（`host_mid`，没选过
+//!   时同基线发 -1）；点横条之后的标签切换与重取见 [`apply_select`]（#492）。
+//! - **横条**：`dyn_up.rs`。进动态页时取首屏，刷新时一起重取。
 //! - **翻页**：`offset` 续取，空页或 `has_more == false` 即到底；首屏失败或为空
 //!   先自动重试（#376）。
 //! - **未读数**：入口按钮上的数字（`fetch_dyn_red`，基线 `dynCount`）。启动时、
@@ -48,6 +50,7 @@ use bili_domain::dyn_card::{
     DynFilterSettings, DynOpenKind, DynTab, DynType, MajorType,
 };
 use bili_domain::dyn_rich::{DynRichAction, DynRichText};
+use bili_domain::dyn_up::DynUpSelect;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -63,12 +66,13 @@ use crate::{
 /// 页号（`app.slint` 的 `page`）。
 pub const DYN_PAGE: i32 = 39;
 
-/// 四个标签，顺序同基线 `DynamicsTabType`（UP 随 #492）。
-const TABS: [(DynTab, &str); 4] = [
+/// 五个标签，顺序同基线 `DynamicsTabType`。
+const TABS: [(DynTab, &str); 5] = [
     (DynTab::All, "全部"),
     (DynTab::Video, "投稿"),
     (DynTab::Pgc, "番剧"),
     (DynTab::Article, "专栏"),
+    (DynTab::Up, "UP"),
 ];
 
 /// 未读数多久取一次（基线 `Pref.dynamicPeriod` 默认 5 分钟；设置随模块 10）。
@@ -278,6 +282,7 @@ pub fn check_unread() {
 /// 就按新账号重取。
 pub fn account_changed() {
     let showing = window().is_some_and(|app| app.get_page() == DYN_PAGE);
+    crate::dyn_up::account_changed();
     let current = with_state(|s| {
         for (i, t) in s.tabs.iter_mut().enumerate() {
             t.generation += 1;
@@ -300,6 +305,7 @@ pub fn account_changed() {
     publish_login();
     check_unread();
     if showing && let Some(i) = current {
+        crate::dyn_up::ensure_started();
         load(i, true);
     }
 }
@@ -307,6 +313,7 @@ pub fn account_changed() {
 /// 进动态页（基线切到动态页时 `setDynCount()`）。
 fn opened() {
     set_unread(0);
+    crate::dyn_up::ensure_started();
     let i = with_state(|s| s.current).unwrap_or(0);
     ensure_started(i);
 }
@@ -342,12 +349,55 @@ fn select(i: usize) {
     }
 }
 
-/// F5 / ⌘R（基线下拉刷新）。刷新「全部」时清掉未读数。
+/// F5 / ⌘R（基线下拉刷新）。刷新「全部」时清掉未读数；横条一起从首屏重取
+/// （基线 `DynamicsController.onRefresh`）。
 fn refresh(i: usize) {
     if i == 0 {
         set_unread(0);
     }
+    crate::dyn_up::refresh();
     load(i, true);
+}
+
+/// 清空第 i 个标签、回顶、从头取（基线 `DynamicsTabController.onReload`）。
+fn reload(i: usize) {
+    with_state(|s| {
+        let Some(t) = s.tabs.get_mut(i) else { return };
+        t.generation += 1;
+        t.loading = false;
+        t.cards.clear();
+        t.folded.clear();
+        t.row_card.clear();
+        t.links.clear();
+        t.rows.set_vec(Vec::new());
+        t.phase = FeedPhase::Loading;
+        t.footer = FooterPhase::Idle;
+        t.scroll_token = t.scroll_token.wrapping_add(1);
+        publish_tab(&s.views, i, t);
+    });
+    load(i, true);
+}
+
+/// 点了横条里的一项之后（`dyn_up::select_up` 的决定）：切标签、按需重取。
+pub fn apply_select(sel: &DynUpSelect) {
+    let up = TABS.iter().position(|&(k, _)| k == DynTab::Up).unwrap_or(0);
+    let target = TABS.iter().position(|&(k, _)| k == sel.tab).unwrap_or(0);
+    if sel.reload_up {
+        reload(up);
+    }
+    with_state(|s| s.current = target);
+    if let Some(app) = window() {
+        app.global::<DynFeed>()
+            .set_current(i32::try_from(target).unwrap_or(0));
+    }
+    if sel.refresh_panel {
+        crate::dyn_up::refresh();
+    }
+    if sel.reload_tab {
+        reload(target);
+    } else {
+        ensure_started(target);
+    }
 }
 
 fn retry(i: usize) {
@@ -367,6 +417,7 @@ fn retry(i: usize) {
 
 struct Job {
     tab: DynTab,
+    host_mid: Option<i64>,
     offset: Option<String>,
     generation: u64,
     rt: Handle,
@@ -401,6 +452,7 @@ fn load(i: usize, fresh: bool) {
         publish_tab(&s.views, i, t);
         Some(Job {
             tab: t.kind,
+            host_mid: (t.kind == DynTab::Up).then(crate::dyn_up::host_mid),
             offset: t.offset.clone(),
             generation: t.generation,
             rt,
@@ -412,6 +464,7 @@ fn load(i: usize, fresh: bool) {
     let Some(job) = job else { return };
     let Job {
         tab,
+        host_mid,
         offset,
         generation,
         rt,
@@ -426,7 +479,7 @@ fn load(i: usize, fresh: bool) {
             "关注动态",
             first,
             |p: &DynFeedPage| p.items.is_empty(),
-            || async move { fetch(sess, tab, offset.clone(), fixture.as_deref()).await },
+            || async move { fetch(sess, tab, host_mid, offset.clone(), fixture.as_deref()).await },
         )
         .await;
         let _ = slint::invoke_from_event_loop(move || loaded(i, generation, fresh, result));
@@ -437,6 +490,7 @@ fn load(i: usize, fresh: bool) {
 async fn fetch(
     session: &Session,
     tab: DynTab,
+    host_mid: Option<i64>,
     offset: Option<String>,
     fixture: Option<&str>,
 ) -> Result<DynFeedPage, LoadError> {
@@ -458,8 +512,8 @@ async fn fetch(
     let anon = session.get().await;
     let ctx = session.context(&anon, api::FOLLOW_DYNAMIC);
     let transport = ReqwestTransport::new(TransportConfig::default());
-    let raw =
-        bili_api::dyn_feed::fetch_feed_all(&transport, &ctx, tab, None, offset, &filter).await?;
+    let raw = bili_api::dyn_feed::fetch_feed_all(&transport, &ctx, tab, host_mid, offset, &filter)
+        .await?;
     Ok(raw.page)
 }
 
@@ -1489,7 +1543,7 @@ fn link(t: i32, url: &str) {
 /// `-tab=n` 切标签，`-open=n` / `-orig=n` 点第 n 条 / 它的原动态，
 /// `-author=n` 点第 n 条的头像，`-scroll=n` 往下滚 n 屏，`-unfold=n` 展开第 n 行的
 /// 折叠条，`-part=n,p` 点第 n 行的可点处 p，`-vote=<id>` 开投票面板，
-/// `-vote-pick=i` 点投票面板的第 i 项。
+/// `-vote-pick=i` 点投票面板的第 i 项；`-up…` 交给 `dyn_up::debug_run`（横条）。
 pub fn debug_run(rest: &str) -> bool {
     let num = |p: &str| rest.strip_prefix(p).and_then(|n| n.parse::<i32>().ok());
     let current = with_state(|s| i32::try_from(s.current).unwrap_or(0)).unwrap_or(0);
@@ -1497,6 +1551,8 @@ pub fn debug_run(rest: &str) -> bool {
         if let Some(app) = window() {
             app.invoke_open_page(DYN_PAGE);
         }
+    } else if let Some(up) = rest.strip_prefix("-up") {
+        return crate::dyn_up::debug_run(up);
     } else if let Some(n) = num("-tab=") {
         select(usize::try_from(n).unwrap_or(0));
     } else if let Some(n) = num("-open=") {

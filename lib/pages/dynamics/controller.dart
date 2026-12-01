@@ -77,31 +77,30 @@ class DynamicsController
     queryData();
   }
 
-  void _jumpToTab(int mid) {
-    tabController.index = mid == -1 ? 0 : 4;
-  }
-
+  /// 点横条里的一项（直播中的 UP 除外）。切哪个标签、重取哪些都由 Rust 定
+  /// （`bili_domain::dyn_up::select_up`）。
   void onSelectUp(int mid) {
-    if (currentMid == mid) {
-      _jumpToTab(mid);
-      if (mid == -1) {
-        singleRefresh();
-      }
-      controller?.onReload();
-      return;
-    }
-
-    if (mid != -1) {
-      hostMid = mid;
+    final s = read_api.dynUpSelect(
+      currentMid: currentMid,
+      hostMid: hostMid,
+      mid: mid,
+    );
+    hostMid = s.hostMid;
+    currentMid = s.currentMid;
+    if (s.reloadUp) {
       try {
         Get.find<DynamicsTabController>(
           tag: DynamicsTabType.up.name,
         ).onReload();
       } catch (_) {}
     }
-
-    currentMid = mid;
-    _jumpToTab(mid);
+    tabController.index = s.tabIndex;
+    if (s.refreshPanel) {
+      singleRefresh();
+    }
+    if (s.reloadTab) {
+      controller?.onReload();
+    }
   }
 
   Future<void> singleRefresh() {

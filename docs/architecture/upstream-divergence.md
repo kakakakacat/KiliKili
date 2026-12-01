@@ -517,6 +517,11 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 `lib/pages/member_home/**`、`lib/pages/member_coin_arc/**` 此前已有实质改动）、新增 **+5**（`app-slint/src/space_home.rs`、
 `app-slint/src/space_arc.rs`、`app-slint/ui/space_home.slint` 与两个图标）、删除 **+2**。见 §6 后的 #461 一节。
 
+2026-12-01（#467 分支，基于 main `762059009`）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
+（碰到的 `lib/pages/member/widget/medal_wall.dart`、`lib/pages/member_guard/{controller,view}.dart`、
+`lib/pages/member_upower_rank/{controller,view}.dart`、`lib/utils/bili_utils.dart` 此前已有实质改动）、新增 **+4**
+（`bili-domain/src/space_rank.rs`、`app-slint/src/space_rank.rs`、`app-slint/src/medal_wall.rs`、`app-slint/ui/space_rank.slint`）、删除 0。
+
 2026-12-01（#462 分支，基于 #461 分支 `ac383134b`）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
 （碰到的 `lib/pages/member_video/widgets/video_card_h_member_video.dart`、`lib/models_new/space/space_archive/item.dart`
 此前已有实质改动）、新增 **+3**（`app-slint/src/space_video.rs`、`app-slint/ui/space_video.slint`、

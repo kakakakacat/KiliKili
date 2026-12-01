@@ -21216,11 +21216,13 @@ impl SseDecode for crate::api::space::GuardItem {
         let mut var_username = <Option<String>>::sse_decode(deserializer);
         let mut var_face = <Option<String>>::sse_decode(deserializer);
         let mut var_guardLevel = <Option<i64>>::sse_decode(deserializer);
+        let mut var_pendant = <Option<String>>::sse_decode(deserializer);
         return crate::api::space::GuardItem {
             uid: var_uid,
             username: var_username,
             face: var_face,
             guard_level: var_guardLevel,
+            pendant: var_pendant,
         };
     }
 }
@@ -25480,6 +25482,9 @@ impl SseDecode for crate::api::live::LiveMedalWallItem {
         let mut var_liveStatus = <Option<i64>>::sse_decode(deserializer);
         let mut var_official = <Option<i64>>::sse_decode(deserializer);
         let mut var_medal = <Option<crate::api::live::LiveMedal>>::sse_decode(deserializer);
+        let mut var_living = <bool>::sse_decode(deserializer);
+        let mut var_wearing = <bool>::sse_decode(deserializer);
+        let mut var_officialType = <Option<i32>>::sse_decode(deserializer);
         return crate::api::live::LiveMedalWallItem {
             wearing_status: var_wearingStatus,
             target_name: var_targetName,
@@ -25488,6 +25493,9 @@ impl SseDecode for crate::api::live::LiveMedalWallItem {
             live_status: var_liveStatus,
             official: var_official,
             medal: var_medal,
+            living: var_living,
+            wearing: var_wearing,
+            official_type: var_officialType,
         };
     }
 }
@@ -26434,9 +26442,13 @@ impl SseDecode for crate::api::space::MemberGuardPage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_hasMore = <Option<i64>>::sse_decode(deserializer);
+        let mut var_isEnd = <bool>::sse_decode(deserializer);
+        let mut var_tops = <Vec<crate::api::space::GuardItem>>::sse_decode(deserializer);
         let mut var_items = <Vec<crate::api::space::GuardItem>>::sse_decode(deserializer);
         return crate::api::space::MemberGuardPage {
             has_more: var_hasMore,
+            is_end: var_isEnd,
+            tops: var_tops,
             items: var_items,
         };
     }
@@ -36151,10 +36163,12 @@ impl SseDecode for crate::api::space::UpowerLevel {
         let mut var_privilegeType = <Option<i64>>::sse_decode(deserializer);
         let mut var_name = <Option<String>>::sse_decode(deserializer);
         let mut var_memberTotal = <Option<i64>>::sse_decode(deserializer);
+        let mut var_label = <String>::sse_decode(deserializer);
         return crate::api::space::UpowerLevel {
             privilege_type: var_privilegeType,
             name: var_name,
             member_total: var_memberTotal,
+            label: var_label,
         };
     }
 }
@@ -36166,11 +36180,13 @@ impl SseDecode for crate::api::space::UpowerRank {
         let mut var_privilegeType = <Option<i64>>::sse_decode(deserializer);
         let mut var_tabs = <Vec<i32>>::sse_decode(deserializer);
         let mut var_levels = <Vec<crate::api::space::UpowerLevel>>::sse_decode(deserializer);
+        let mut var_tabLevels = <Vec<crate::api::space::UpowerLevel>>::sse_decode(deserializer);
         return crate::api::space::UpowerRank {
             items: var_items,
             privilege_type: var_privilegeType,
             tabs: var_tabs,
             levels: var_levels,
+            tab_levels: var_tabLevels,
         };
     }
 }
@@ -41230,6 +41246,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::space::GuardItem {
             self.username.into_into_dart().into_dart(),
             self.face.into_into_dart().into_dart(),
             self.guard_level.into_into_dart().into_dart(),
+            self.pendant.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -43608,6 +43625,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::live::LiveMedalWallItem {
             self.live_status.into_into_dart().into_dart(),
             self.official.into_into_dart().into_dart(),
             self.medal.into_into_dart().into_dart(),
+            self.living.into_into_dart().into_dart(),
+            self.wearing.into_into_dart().into_dart(),
+            self.official_type.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -44858,6 +44878,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::space::MemberGuardPage {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.has_more.into_into_dart().into_dart(),
+            self.is_end.into_into_dart().into_dart(),
+            self.tops.into_into_dart().into_dart(),
             self.items.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -52983,6 +53005,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::space::UpowerLevel {
             self.privilege_type.into_into_dart().into_dart(),
             self.name.into_into_dart().into_dart(),
             self.member_total.into_into_dart().into_dart(),
+            self.label.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -53006,6 +53029,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::space::UpowerRank {
             self.privilege_type.into_into_dart().into_dart(),
             self.tabs.into_into_dart().into_dart(),
             self.levels.into_into_dart().into_dart(),
+            self.tab_levels.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -55502,6 +55526,7 @@ impl SseEncode for crate::api::space::GuardItem {
         <Option<String>>::sse_encode(self.username, serializer);
         <Option<String>>::sse_encode(self.face, serializer);
         <Option<i64>>::sse_encode(self.guard_level, serializer);
+        <Option<String>>::sse_encode(self.pendant, serializer);
     }
 }
 
@@ -58630,6 +58655,9 @@ impl SseEncode for crate::api::live::LiveMedalWallItem {
         <Option<i64>>::sse_encode(self.live_status, serializer);
         <Option<i64>>::sse_encode(self.official, serializer);
         <Option<crate::api::live::LiveMedal>>::sse_encode(self.medal, serializer);
+        <bool>::sse_encode(self.living, serializer);
+        <bool>::sse_encode(self.wearing, serializer);
+        <Option<i32>>::sse_encode(self.official_type, serializer);
     }
 }
 
@@ -59218,6 +59246,8 @@ impl SseEncode for crate::api::space::MemberGuardPage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<i64>>::sse_encode(self.has_more, serializer);
+        <bool>::sse_encode(self.is_end, serializer);
+        <Vec<crate::api::space::GuardItem>>::sse_encode(self.tops, serializer);
         <Vec<crate::api::space::GuardItem>>::sse_encode(self.items, serializer);
     }
 }
@@ -66156,6 +66186,7 @@ impl SseEncode for crate::api::space::UpowerLevel {
         <Option<i64>>::sse_encode(self.privilege_type, serializer);
         <Option<String>>::sse_encode(self.name, serializer);
         <Option<i64>>::sse_encode(self.member_total, serializer);
+        <String>::sse_encode(self.label, serializer);
     }
 }
 
@@ -66166,6 +66197,7 @@ impl SseEncode for crate::api::space::UpowerRank {
         <Option<i64>>::sse_encode(self.privilege_type, serializer);
         <Vec<i32>>::sse_encode(self.tabs, serializer);
         <Vec<crate::api::space::UpowerLevel>>::sse_encode(self.levels, serializer);
+        <Vec<crate::api::space::UpowerLevel>>::sse_encode(self.tab_levels, serializer);
     }
 }
 

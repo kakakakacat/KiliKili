@@ -617,6 +617,22 @@ pub async fn space_reserve(context: UserContext, sid: i64, reserve: bool) -> Wri
     WriteResult::from_result(flatten(joined))
 }
 
+// ------------------------------------------------------- 隐私开关的判据
+
+/// 隐私开关在值 `value` 下是不是「开」（反相项 0 才是开，没下发按关，#469）。
+#[must_use]
+#[frb(sync)]
+pub fn privacy_is_on(reversed: bool, value: Option<i64>) -> bool {
+    bili_domain::user::privacy_is_on(reversed, value)
+}
+
+/// 把开关拨到 `turn_on` 时要提交的值（参数不叫 `on`：那是 Dart 关键字）。
+#[must_use]
+#[frb(sync)]
+pub fn privacy_value(reversed: bool, turn_on: bool) -> i64 {
+    bili_domain::user::privacy_value(reversed, turn_on)
+}
+
 // ------------------------------------------------------- 本地缓存的序列化
 
 /// 把登录用户信息序列化成一段 JSON，供 Dart 存进 Hive。

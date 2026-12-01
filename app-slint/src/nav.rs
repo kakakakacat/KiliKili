@@ -237,6 +237,10 @@ pub fn back() {
     if crate::space_action::close_top() {
         return;
     }
+    // 编辑资料页的输入框与性别框（#469）。
+    if crate::profile_edit::close_top() {
+        return;
+    }
     // 编辑收藏夹的封面框（#425）。
     if crate::fav_edit::cover_menu_open() {
         crate::fav_edit::close_cover_menu();

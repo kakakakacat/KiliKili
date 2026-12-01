@@ -104,6 +104,10 @@
 //!   见 `space_web`）`space-web[-season=<id>|-series=<id>|-order=n|-tag=n|-jump=n|-next|…]`。
 //!   头部三个榜（#467）：`space-upower[-tab=n|-open=n]` 充电排行、`space-guard[-open=n|-top=n|-more]`
 //!   大航海舰队、`space-medal[-open=n|-avatar=n|-close]` 勋章墙。
+//!   编辑资料（#469）：`profile` 打开、`profile-edit=uname|sign`、`profile-text=字`、
+//!   `profile-ok`、`profile-sex[=n]`、`profile-birthday[=yyyy-MM-dd]`、
+//!   `profile-face=<本地图片>`；空间隐私设置 `privacy`、`privacy-toggle=n`（见
+//!   `profile_edit`）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -146,6 +150,7 @@ mod pgc;
 mod play_all;
 mod player;
 mod popular;
+mod profile_edit;
 mod reply;
 mod reply_text;
 mod reply_write;
@@ -300,6 +305,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     space_rank::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     medal_wall::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     follow_type::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    profile_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -575,6 +581,18 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // UP 主空间（#459），见 `space::debug_run`。
                 space::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("profile")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 编辑资料（#469），见 `profile_edit::debug_run`。
+                profile_edit::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("privacy")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 空间隐私设置（#469）。
+                profile_edit::debug_run_privacy(rest);
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"

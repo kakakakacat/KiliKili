@@ -8,9 +8,14 @@
 //! 卡片的进度与角标（`space_archive_progress` / `space_archive_badge`）。这里只管
 //! 什么时候取、怎么摆。
 //!
-//! - **二级标签**：多于一项才画标签栏。本单实现「视频」（`video`）与「充电视频」
-//!   （`charging_video`），其余（专栏、图文、音频、漫画、合集 / 系列）由 #463 / #464
-//!   填，现在是占位。主页「查看更多」经 [`preselect`] 指定落到哪一项。
+//! - **二级标签**：多于一项才画标签栏。实现「视频」（`video`）、「充电视频」
+//!   （`charging_video`）与合集 / 系列（`season_video` / `series`，#463），以及
+//!   「全部合集/列表」（`ugcSeason`，#463：合集与列表卡片网格，点开进单个合集 /
+//!   列表的全量页 [`SEASON_PAGE`]）；其余（专栏、图文、音频、漫画）由 #464 填，现在
+//!   是占位。主页「查看更多」经 [`preselect`] 指定落到哪一项。
+//! - **合集 / 列表**：排序是「默认 / 倒序」；合集一次给全，不翻页（基线
+//!   `widget.type != .season` 才到底加载），「共N视频」取本页条数
+//!   （`space_archive_outcome`）。播放全部带合集 / 列表 id（`space_play_all`）。
 //! - **列表**：排序切换（视频：最新发布 / 最多播放；充电视频：默认 / 倒序）、到底
 //!   加载；切到这个标签时才取。列表按（mid, 二级标签）缓存最近几份：从空间点进
 //!   视频再返回，列表和位置都还在（基线 keep-alive）。
@@ -24,7 +29,9 @@
 //!
 //! 调试：`KK_NAV=…:space=<mid>,…:space-tab=n,…:space-video-sub=n|space-video-sort|
 //! space-video-play|space-video-open=n|space-video-locate|space-video-prev|space-video-more`；
-//! `space-from=<mid>-<aid>` 当作从视频页进来。
+//! `space-from=<mid>-<aid>` 当作从视频页进来。「全部合集/列表」里 `space-video-open=n`
+//! 点开第 n 个；单个合集 / 列表页 `space-video-detail-sort|-detail-play|-detail-open=n|
+//! -detail-more`。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -34,7 +41,10 @@ use bili_api::http::TransportConfig;
 use bili_api::space::{SpaceArchiveKind, SpaceArchiveOrder, SpaceArchiveSort};
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
-use bili_domain::space::{SpaceArchiveItem, SpaceArchivePage, SpaceEpisodicButton, SpaceTab2Item};
+use bili_domain::space::{
+    SpaceArchiveItem, SpaceArchivePage, SpaceEpisodicButton, SpaceSeasonSeries,
+    SpaceSeasonSeriesPage, SpaceTab2Item,
+};
 use bili_domain::space_rules::{
     self, SpaceArchiveDirection, SpaceArchiveOrderBy, SpaceArchiveQuery, SpaceArchiveTab,
 };
@@ -43,17 +53,35 @@ use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
 use crate::retry::LoadError;
-use crate::session::Session;
-use crate::{AppWindow, FeedPhase, FooterPhase, SpaceVideo, SpaceVideoCard};
+use crate::session::{Session, api};
+use crate::{AppWindow, FeedPhase, FooterPhase, SpaceSeason, SpaceVideo, SpaceVideoCard};
+
+/// 单个合集 / 列表全量页的页号（`app.slint` 的 `page`）。
+pub const SEASON_PAGE: i32 = 31;
 
 /// 缓存几份列表（同 [`crate::space`] 缓存的人数）。
 const CACHE: usize = 8;
+
+/// 「全部合集/列表」二级标签（`space_contribute_items` 补的那一项）。
+const GROUPS_PARAM: &str = "ugcSeason";
+
+/// 「全部合集/列表」每页条数（基线 `RustSpace.seasonSeries` 的 `pageSize = 10`）。
+const GROUPS_PAGE_SIZE: i64 = 10;
+
+/// 列表摆在哪：投稿标签里，还是单个合集 / 列表的全量页。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Tab,
+    Detail,
+}
 
 /// 这里实现的二级标签。
 fn tab_of(param: &str) -> Option<SpaceArchiveTab> {
     match param {
         "video" => Some(SpaceArchiveTab::Video),
         "charging_video" => Some(SpaceArchiveTab::Charging),
+        "season_video" => Some(SpaceArchiveTab::Season),
+        "series" => Some(SpaceArchiveTab::Series),
         _ => None,
     }
 }
@@ -96,6 +124,9 @@ struct List {
     /// 二级标签的标题（播放全部的列表标题用）。
     title: Option<String>,
     tab: SpaceArchiveTab,
+    /// 合集 / 列表 id（`season_video` / `series` 标签与全量页才有）。
+    season_id: Option<i64>,
+    series_id: Option<i64>,
     items: Vec<SpaceArchiveItem>,
     order: SpaceArchiveOrderBy,
     sort: SpaceArchiveDirection,
@@ -124,9 +155,11 @@ impl List {
     fn new(mid: i64, item: &SpaceTab2Item, tab: SpaceArchiveTab) -> Self {
         Self {
             mid,
-            param: item.param.clone().unwrap_or_default(),
+            param: list_key(item),
             title: item.title.clone(),
             tab,
+            season_id: item.season_id,
+            series_id: item.series_id,
             items: Vec::new(),
             order: SpaceArchiveOrderBy::Pubdate,
             sort: SpaceArchiveDirection::Desc,
@@ -149,6 +182,49 @@ impl List {
     }
 }
 
+/// 某人的「全部合集/列表」（基线 `SeasonSeriesController`）。
+#[derive(Debug, Clone)]
+struct Groups {
+    mid: i64,
+    /// 合集在前、列表在后（基线把两个数组拼成一条）。
+    items: Vec<SpaceSeasonSeries>,
+    /// 下一次要取的页（基线 `page`，从 1 起）。
+    page: i64,
+    end: bool,
+    phase: FeedPhase,
+    error: String,
+    footer: FooterPhase,
+    footer_error: String,
+    loading: bool,
+    generation: u64,
+    started: bool,
+}
+
+impl Groups {
+    fn new(mid: i64) -> Self {
+        Self {
+            mid,
+            items: Vec::new(),
+            page: 1,
+            end: false,
+            phase: FeedPhase::Loading,
+            error: String::new(),
+            footer: FooterPhase::Idle,
+            footer_error: String::new(),
+            loading: false,
+            generation: 0,
+            started: false,
+        }
+    }
+}
+
+/// 当前二级标签要开始取首屏时，取哪一种。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Start {
+    List,
+    Groups,
+}
+
 struct State {
     window: Weak<AppWindow>,
     rt: Handle,
@@ -166,7 +242,15 @@ struct State {
     /// 投稿标签现在是不是摆着的那个。
     active: bool,
     lists: Vec<List>,
+    groups: Vec<Groups>,
     cards: Rc<VecModel<SpaceVideoCard>>,
+    /// 全量页摆的那份列表（mid, param）；param 形如 `season:<id>` / `detail-series:<id>`。
+    /// 同一时间只有一份，返回到全量页时就是最后打开的那一份。
+    detail: Option<(i64, String)>,
+    /// 全量页那位 UP 主的昵称（播放全部的列表标题）。
+    detail_name: String,
+    detail_cards: Rc<VecModel<SpaceVideoCard>>,
+    detail_token: i32,
     /// 每发一次请求加一（跨列表唯一）。
     generation: u64,
     jump_token: i32,
@@ -192,13 +276,22 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let cards = Rc::new(VecModel::default());
     ui.set_items(ModelRc::from(cards.clone()));
     ui.on_select_sub(select_sub);
-    ui.on_sort(sort);
-    ui.on_play_all(play_all);
-    ui.on_clicked(clicked);
-    ui.on_load_more(|| load(Load::Next));
-    ui.on_retry(retry);
+    ui.on_sort(|| sort(Target::Tab));
+    ui.on_play_all(|| play_all(Target::Tab));
+    ui.on_clicked(|i| clicked(Target::Tab, i));
+    ui.on_load_more(tab_load_more);
+    ui.on_retry(|| retry(Target::Tab));
     ui.on_locate(locate);
-    ui.on_load_prev(|| load(Load::Previous));
+    ui.on_load_prev(|| load(Target::Tab, Load::Previous));
+    let detail = app.global::<SpaceSeason>();
+    let detail_cards = Rc::new(VecModel::default());
+    detail.set_items(ModelRc::from(detail_cards.clone()));
+    detail.on_sort(|| sort(Target::Detail));
+    detail.on_play_all(|| play_all(Target::Detail));
+    detail.on_clicked(|i| clicked(Target::Detail, i));
+    detail.on_load_more(|| load(Target::Detail, Load::Next));
+    detail.on_retry(|| retry(Target::Detail));
+    detail.on_refresh(|| load(Target::Detail, Load::Refresh));
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -212,7 +305,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         preselect: None,
         active: false,
         lists: Vec::new(),
+        groups: Vec::new(),
         cards,
+        detail: None,
+        detail_name: String::new(),
+        detail_cards,
+        detail_token: 0,
         generation: 0,
         jump_token: 0,
     }));
@@ -252,12 +350,31 @@ pub fn show(shown: &Shown<'_>) {
         }
         s.active = shown.active;
         publish(s);
-        s.active && ensure_list(s)
+        if s.active { ensure_list(s) } else { None }
     })
-    .unwrap_or(false);
-    if start {
-        load(Load::Refresh);
+    .flatten();
+    begin(start);
+}
+
+/// 开始取当前二级标签的首屏。
+fn begin(start: Option<Start>) {
+    match start {
+        Some(Start::List) => load(Target::Tab, Load::Refresh),
+        Some(Start::Groups) => groups_load(true),
+        None => {}
     }
+}
+
+/// 「网页投稿」该去哪（基线 `_toWebArchive`）：当前二级标签是合集 / 列表时
+/// 返回它的（合集 id, 列表 id），否则 `(None, None)`（去投稿搜索）。
+pub fn current_sub_ids() -> (Option<i64>, Option<i64>) {
+    with_state(|s| {
+        s.subs
+            .get(s.sub)
+            .map(|t| (t.season_id, t.series_id))
+            .unwrap_or_default()
+    })
+    .unwrap_or_default()
 }
 
 /// 主页「查看更多」指定投稿页落到第 `i` 个二级标签（基线 `contributeInitialIndex`）。
@@ -266,16 +383,25 @@ pub fn preselect(i: usize) {
     with_state(|s| s.preselect = Some(i));
 }
 
-/// 当前二级标签对应的列表；没有就建一份。返回要不要开始取首屏。
-fn ensure_list(s: &mut State) -> bool {
-    let Some(item) = s.subs.get(s.sub).cloned() else {
-        return false;
-    };
-    let Some(tab) = item.param.as_deref().and_then(tab_of) else {
-        return false;
-    };
-    let param = item.param.clone().unwrap_or_default();
+/// 当前二级标签对应的列表；没有就建一份。返回要不要开始取首屏、取哪种。
+fn ensure_list(s: &mut State) -> Option<Start> {
+    let item = s.subs.get(s.sub).cloned()?;
     let mid = s.mid;
+    if item.param.as_deref() == Some(GROUPS_PARAM) {
+        if let Some(i) = s.groups.iter().position(|g| g.mid == mid) {
+            let groups = s.groups.remove(i);
+            let start = !groups.started;
+            s.groups.push(groups);
+            return start.then_some(Start::Groups);
+        }
+        s.groups.push(Groups::new(mid));
+        if s.groups.len() > CACHE {
+            s.groups.remove(0);
+        }
+        return Some(Start::Groups);
+    }
+    let tab = item.param.as_deref().and_then(tab_of)?;
+    let param = list_key(&item);
     if let Some(i) = s
         .lists
         .iter()
@@ -285,26 +411,63 @@ fn ensure_list(s: &mut State) -> bool {
         let list = s.lists.remove(i);
         let start = !list.started;
         s.lists.push(list);
-        return start;
+        return start.then_some(Start::List);
     }
     s.lists.push(List::new(mid, &item, tab));
-    if s.lists.len() > CACHE {
-        s.lists.remove(0);
-    }
-    true
+    evict(s);
+    Some(Start::List)
 }
 
-fn current(s: &mut State) -> Option<&mut List> {
-    let param = s.subs.get(s.sub)?.param.clone()?;
-    let mid = s.mid;
+/// 二级标签对应列表的键：合集 / 列表的标签可以有好几个（`season_video` /
+/// `series` 各一串），要带上 id 才分得开。
+fn list_key(item: &SpaceTab2Item) -> String {
+    let param = item.param.clone().unwrap_or_default();
+    match (item.season_id, item.series_id) {
+        (Some(id), _) | (None, Some(id)) => format!("{param}:{id}"),
+        (None, None) => param,
+    }
+}
+
+/// 超出缓存时丢最久没用的那份；全量页摆着的那份不丢。
+fn evict(s: &mut State) {
+    while s.lists.len() > CACHE {
+        let detail = s.detail.clone();
+        let Some(i) = s.lists.iter().position(|l| {
+            detail
+                .as_ref()
+                .is_none_or(|(mid, param)| l.mid != *mid || l.param != *param)
+        }) else {
+            return;
+        };
+        s.lists.remove(i);
+    }
+}
+
+/// 摆在 `target` 上的那份列表的（mid, param）。
+fn key(s: &State, target: Target) -> Option<(i64, String)> {
+    match target {
+        Target::Tab => Some((s.mid, list_key(s.subs.get(s.sub)?))),
+        Target::Detail => s.detail.clone(),
+    }
+}
+
+fn current(s: &mut State, target: Target) -> Option<&mut List> {
+    let (mid, param) = key(s, target)?;
     s.lists
         .iter_mut()
         .find(|l| l.mid == mid && l.param == param)
 }
 
-fn current_ref(s: &State) -> Option<&List> {
-    let param = s.subs.get(s.sub)?.param.as_deref()?;
-    s.lists.iter().find(|l| l.mid == s.mid && l.param == param)
+fn current_ref(s: &State, target: Target) -> Option<&List> {
+    let (mid, param) = key(s, target)?;
+    s.lists.iter().find(|l| l.mid == mid && l.param == param)
+}
+
+/// 投稿标签当前是不是「全部合集/列表」。
+fn on_groups(s: &State) -> bool {
+    s.subs
+        .get(s.sub)
+        .is_some_and(|t| t.param.as_deref() == Some(GROUPS_PARAM))
 }
 
 fn select_sub(i: i32) {
@@ -313,12 +476,18 @@ fn select_sub(i: i32) {
         s.sub = i;
         let start = ensure_list(s);
         publish(s);
-        Some(start)
+        start
     })
-    .flatten()
-    .unwrap_or(false);
-    if start {
-        load(Load::Refresh);
+    .flatten();
+    begin(start);
+}
+
+/// 投稿标签到底：「全部合集/列表」翻下一页，其余列表往后取。
+fn tab_load_more() {
+    if with_state(|s| on_groups(s)).unwrap_or(false) {
+        groups_load(false);
+    } else {
+        load(Target::Tab, Load::Next);
     }
 }
 
@@ -334,9 +503,25 @@ enum Load {
     Previous,
 }
 
-fn retry() {
+fn retry(target: Target) {
+    if target == Target::Tab && with_state(|s| on_groups(s)).unwrap_or(false) {
+        let fresh = with_state(|s| {
+            let mid = s.mid;
+            let g = s.groups.iter_mut().find(|g| g.mid == mid)?;
+            if g.items.is_empty() {
+                Some(true)
+            } else {
+                g.footer = FooterPhase::Idle;
+                Some(false)
+            }
+        })
+        .flatten()
+        .unwrap_or(true);
+        groups_load(fresh);
+        return;
+    }
     let fresh = with_state(|s| {
-        let list = current(s)?;
+        let list = current(s, target)?;
         if list.items.is_empty() {
             Some(true)
         } else {
@@ -348,22 +533,28 @@ fn retry() {
     .unwrap_or(true);
     if fresh {
         // 定位取失败时重试仍按定位取。
-        let locating =
-            with_state(|s| current_ref(s).is_some_and(|l| l.locating && l.cursor.is_some()))
-                .unwrap_or(false);
-        load(if locating {
-            Load::Locate
-        } else {
-            Load::Refresh
-        });
+        let locating = with_state(|s| {
+            current_ref(s, target).is_some_and(|l| l.locating && l.cursor.is_some())
+        })
+        .unwrap_or(false);
+        load(
+            target,
+            if locating {
+                Load::Locate
+            } else {
+                Load::Refresh
+            },
+        );
     } else {
-        load(Load::Next);
+        load(target, Load::Next);
     }
 }
 
 struct Job {
     mid: i64,
     tab: SpaceArchiveTab,
+    season_id: Option<i64>,
+    series_id: Option<i64>,
     query: SpaceArchiveQuery,
     next: Option<i64>,
     param: String,
@@ -372,13 +563,17 @@ struct Job {
     session: Arc<Session>,
 }
 
-fn load(kind: Load) {
+fn load(target: Target, kind: Load) {
     let job = with_state(|s| {
         s.generation += 1;
         let generation = s.generation;
-        let mid = s.mid;
-        let from_view_aid = s.from_view_aid.clone();
-        let list = current(s)?;
+        // 定位只在投稿标签里有。
+        let from_view_aid = match target {
+            Target::Tab => s.from_view_aid.clone(),
+            Target::Detail => None,
+        };
+        let list = current(s, target)?;
+        let mid = list.mid;
         match kind {
             Load::Refresh | Load::Locate => {
                 list.page = 0;
@@ -397,7 +592,9 @@ fn load(kind: Load) {
                 }
             }
             Load::Next => {
+                // 合集一次给全，基线不到底加载（`widget.type != .season`）。
                 if list.loading != 0
+                    || list.tab == SpaceArchiveTab::Season
                     || list.end
                     || list.phase != FeedPhase::Ready
                     || list.footer != FooterPhase::Idle
@@ -436,6 +633,8 @@ fn load(kind: Load) {
         let job = Job {
             mid,
             tab: list.tab,
+            season_id: list.season_id,
+            series_id: list.series_id,
             query,
             next: list.next,
             param: list.param.clone(),
@@ -443,7 +642,7 @@ fn load(kind: Load) {
             rt: s.rt.clone(),
             session: s.session.clone(),
         };
-        publish(s);
+        publish_target(s, target);
         Some(job)
     })
     .flatten();
@@ -453,6 +652,8 @@ fn load(kind: Load) {
     let Job {
         mid,
         tab,
+        season_id,
+        series_id,
         query,
         next,
         param,
@@ -468,7 +669,7 @@ fn load(kind: Load) {
             kind != Load::Next && kind != Load::Previous,
             // 基线投稿页空首屏不重试（`customHandleResponse` 恒为真），只重试失败。
             |_: &SpaceArchivePage| false,
-            || async move { fetch(sess, tab, mid, q, next).await },
+            || async move { fetch(sess, tab, mid, q, next, season_id, series_id).await },
         )
         .await;
         let _ =
@@ -484,6 +685,8 @@ async fn fetch(
     mid: i64,
     q: &SpaceArchiveQuery,
     next: Option<i64>,
+    season_id: Option<i64>,
+    series_id: Option<i64>,
 ) -> Result<SpaceArchivePage, LoadError> {
     let anon = session.get().await;
     let account = session.main_account();
@@ -513,8 +716,8 @@ async fn fetch(
         sort,
         q.page,
         next,
-        None,
-        None,
+        season_id,
+        series_id,
         Some(q.include_cursor),
         access_key.as_deref(),
         bili_api::defaults::APP_KEY,
@@ -608,17 +811,208 @@ fn loaded(
                 }
             },
         }
-        let shown = s.mid == mid && current_ref(s).is_some_and(|l| l.param == param);
-        if shown {
+        let here = Some((mid, param.to_owned()));
+        if key(s, Target::Tab) == here {
             publish(s);
             if let Some(i) = jump {
                 jump_to(s, i);
             }
         }
+        if key(s, Target::Detail) == here {
+            publish_detail(s);
+        }
     });
 }
 
+// ------------------------------------------------------------------ 全部合集 / 列表
+
+/// 取「全部合集/列表」一页（基线 `SeasonSeriesController`）。`fresh` 从第 1 页起。
+fn groups_load(fresh: bool) {
+    let job = with_state(|s| {
+        s.generation += 1;
+        let generation = s.generation;
+        let mid = s.mid;
+        let g = s.groups.iter_mut().find(|g| g.mid == mid)?;
+        if fresh {
+            g.page = 1;
+            g.end = false;
+            g.footer = FooterPhase::Idle;
+            if g.items.is_empty() {
+                g.phase = FeedPhase::Loading;
+            }
+        } else if g.loading
+            || g.end
+            || g.phase != FeedPhase::Ready
+            || g.footer != FooterPhase::Idle
+            || g.items.is_empty()
+        {
+            return None;
+        } else {
+            g.footer = FooterPhase::Loading;
+        }
+        g.started = true;
+        g.loading = true;
+        g.generation = generation;
+        let page = g.page;
+        let job = (mid, page, generation, s.rt.clone(), s.session.clone());
+        publish(s);
+        Some(job)
+    })
+    .flatten();
+    let Some((mid, page, generation, rt, session)) = job else {
+        return;
+    };
+    rt.spawn(async move {
+        let sess = &session;
+        let result = crate::retry::auto_retry(
+            "合集和列表",
+            fresh,
+            |p: &SpaceSeasonSeriesPage| p.seasons.is_empty() && p.series.is_empty(),
+            || async move { fetch_groups(sess, mid, page).await },
+        )
+        .await;
+        let _ =
+            slint::invoke_from_event_loop(move || groups_loaded(mid, generation, fresh, result));
+    });
+}
+
+/// 基线 `RustSpace.seasonSeries`：Web 接口，主账号。
+async fn fetch_groups(
+    session: &Session,
+    mid: i64,
+    page: i64,
+) -> Result<SpaceSeasonSeriesPage, LoadError> {
+    let anon = session.get().await;
+    let ctx = session.context(&anon, api::SEASON_SERIES);
+    let transport = ReqwestTransport::new(TransportConfig::default());
+    Ok(bili_api::space::fetch_season_series(&transport, &ctx, mid, page, GROUPS_PAGE_SIZE).await?)
+}
+
+fn groups_loaded(
+    mid: i64,
+    generation: u64,
+    fresh: bool,
+    result: Result<SpaceSeasonSeriesPage, LoadError>,
+) {
+    with_state(|s| {
+        let Some(g) = s.groups.iter_mut().find(|g| g.mid == mid) else {
+            return;
+        };
+        if g.generation != generation {
+            return;
+        }
+        g.loading = false;
+        match result {
+            Ok(p) => {
+                let empty = p.seasons.is_empty() && p.series.is_empty();
+                let items = p.seasons.into_iter().chain(p.series);
+                if fresh {
+                    g.items = items.collect();
+                } else {
+                    g.items.extend(items);
+                }
+                // 空页即到底；否则按总数判（`mine::reached_total`，基线 `checkIsEnd`）。
+                g.end = empty || bili_domain::mine::reached_total(g.items.len(), p.total);
+                g.page += 1;
+                g.phase = FeedPhase::Ready;
+                g.error.clear();
+                g.footer = if g.end && !g.items.is_empty() {
+                    FooterPhase::End
+                } else {
+                    FooterPhase::Idle
+                };
+            }
+            Err(e) => {
+                if fresh && g.items.is_empty() {
+                    g.phase = FeedPhase::Error;
+                    g.error = e.message;
+                } else {
+                    g.footer = FooterPhase::Error;
+                    g.footer_error = e.message;
+                }
+            }
+        }
+        if s.mid == mid && on_groups(s) {
+            publish(s);
+        }
+    });
+}
+
+/// 点开一个合集 / 列表：全量页（基线 `MemberVideo(type: season / series)` 套
+/// 一个标题栏）。合集与列表靠哪个 id 有值区分。
+fn open_detail(mid: i64, group: &SpaceSeasonSeries, up_name: &str) {
+    // 键形如 `season:<id>` / `detail-series:<id>`（`list_key`），与投稿标签里的
+    // `season_video:<id>` / `series:<id>` 分开放：这里每次打开都重建。
+    let (tab, kind) = match (group.season_id, group.series_id) {
+        (Some(_), _) => (SpaceArchiveTab::Season, "season"),
+        (None, Some(_)) => (SpaceArchiveTab::Series, "detail-series"),
+        (None, None) => return,
+    };
+    let opened = with_state(|s| {
+        // 每次打开都从头取（基线每次 `Get.to` 一个新页面）。
+        let item = SpaceTab2Item {
+            title: group.name.clone(),
+            param: Some(kind.to_owned()),
+            season_id: group.season_id,
+            series_id: group.series_id.filter(|_| group.season_id.is_none()),
+            ..SpaceTab2Item::default()
+        };
+        let param = list_key(&item);
+        s.lists.retain(|l| l.mid != mid || l.param != param);
+        s.lists.push(List::new(mid, &item, tab));
+        s.detail = Some((mid, param));
+        evict(s);
+        up_name.clone_into(&mut s.detail_name);
+        s.detail_cards.set_vec(Vec::new());
+        s.detail_token = s.detail_token.wrapping_add(1);
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<SpaceSeason>();
+            ui.set_title(group.name.clone().unwrap_or_default().into());
+            ui.set_scroll_token(s.detail_token);
+        }
+        publish_detail(s);
+    });
+    if opened.is_some() {
+        crate::nav::open_page(SEASON_PAGE);
+        load(Target::Detail, Load::Refresh);
+    }
+}
+
 // ------------------------------------------------------------------ 摆放
+
+/// 把一份列表的状态写到 `SpaceVideo` / `SpaceSeason` 上（两个 global 的属性同名）。
+macro_rules! fill_list {
+    ($ui:expr, $list:expr) => {{
+        let ui = $ui;
+        let list: &List = $list;
+        ui.set_phase(list.phase);
+        ui.set_error(list.error.as_str().into());
+        ui.set_footer(list.footer);
+        ui.set_footer_error(list.footer_error.as_str().into());
+        ui.set_count_text(
+            list.count
+                .map(|c| format!("共{c}视频"))
+                .unwrap_or_default()
+                .into(),
+        );
+        ui.set_play_text(
+            list.episodic
+                .as_ref()
+                .filter(|b| b.uri.as_ref().is_some_and(|u| !u.is_empty()))
+                .map(|b| b.text.clone().unwrap_or_else(|| "播放全部".to_owned()))
+                .unwrap_or_default()
+                .into(),
+        );
+        ui.set_sort_text(sort_text(list.tab, list.order, list.sort).into());
+    }};
+}
+
+fn publish_target(s: &State, target: Target) {
+    match target {
+        Target::Tab => publish(s),
+        Target::Detail => publish_detail(s),
+    }
+}
 
 fn publish(s: &State) {
     let Some(app) = s.window.upgrade() else {
@@ -632,7 +1026,12 @@ fn publish(s: &State) {
         .collect();
     ui.set_subs(ModelRc::new(VecModel::from(titles)));
     ui.set_sub(i32::try_from(s.sub).unwrap_or(0));
-    let list = current_ref(s);
+    if on_groups(s) {
+        publish_groups(s, &ui);
+        return;
+    }
+    ui.set_groups(false);
+    let list = current_ref(s, Target::Tab);
     ui.set_supported(list.is_some());
     let Some(list) = list else {
         s.cards.set_vec(Vec::new());
@@ -640,25 +1039,7 @@ fn publish(s: &State) {
         ui.set_prev_shown(false);
         return;
     };
-    ui.set_phase(list.phase);
-    ui.set_error(list.error.as_str().into());
-    ui.set_footer(list.footer);
-    ui.set_footer_error(list.footer_error.as_str().into());
-    ui.set_count_text(
-        list.count
-            .map(|c| format!("共{c}视频"))
-            .unwrap_or_default()
-            .into(),
-    );
-    ui.set_play_text(
-        list.episodic
-            .as_ref()
-            .filter(|b| b.uri.as_ref().is_some_and(|u| !u.is_empty()))
-            .map(|b| b.text.clone().unwrap_or_else(|| "播放全部".to_owned()))
-            .unwrap_or_default()
-            .into(),
-    );
-    ui.set_sort_text(sort_text(list.tab, list.order, list.sort).into());
+    fill_list!(&ui, list);
     let video = list.tab == SpaceArchiveTab::Video;
     ui.set_locate_shown(
         s.active
@@ -677,31 +1058,83 @@ fn publish(s: &State) {
         .iter()
         .map(|i| card(i, from, now, offset))
         .collect();
-    // 同一列表只是往后接时不整表替换，免得已贴上的封面闪一下。
-    let old = s.cards.row_count();
+    let from = sync_cards(&s.cards, cards);
+    load_covers(s, Target::Tab, from);
+}
+
+/// 「全部合集/列表」：卡片也用投稿卡的样子摆在同一个网格里，顶部那一行不画。
+fn publish_groups(s: &State, ui: &SpaceVideo<'_>) {
+    ui.set_groups(true);
+    ui.set_supported(true);
+    ui.set_locate_shown(false);
+    ui.set_prev_shown(false);
+    ui.set_count_text(SharedString::new());
+    ui.set_play_text(SharedString::new());
+    ui.set_sort_text(SharedString::new());
+    let Some(g) = s.groups.iter().find(|g| g.mid == s.mid) else {
+        ui.set_phase(FeedPhase::Loading);
+        s.cards.set_vec(Vec::new());
+        return;
+    };
+    ui.set_phase(g.phase);
+    ui.set_error(g.error.as_str().into());
+    ui.set_footer(g.footer);
+    ui.set_footer_error(g.footer_error.as_str().into());
+    let (now, offset) = clock();
+    let cards: Vec<SpaceVideoCard> = g.items.iter().map(|i| group_card(i, now, offset)).collect();
+    let from = sync_cards(&s.cards, cards);
+    load_covers(s, Target::Tab, from);
+}
+
+/// 单个合集 / 列表的全量页。
+fn publish_detail(s: &State) {
+    let Some(app) = s.window.upgrade() else {
+        return;
+    };
+    let ui = app.global::<SpaceSeason>();
+    let Some(list) = current_ref(s, Target::Detail) else {
+        ui.set_phase(FeedPhase::Loading);
+        s.detail_cards.set_vec(Vec::new());
+        return;
+    };
+    fill_list!(&ui, list);
+    let (now, offset) = clock();
+    let cards: Vec<SpaceVideoCard> = list
+        .items
+        .iter()
+        .map(|i| card(i, None, now, offset))
+        .collect();
+    let from = sync_cards(&s.detail_cards, cards);
+    load_covers(s, Target::Detail, from);
+}
+
+/// 换上新的一组卡，返回要从第几行起取封面。同一列表只是往后接时不整表替换，
+/// 免得已贴上的封面闪一下。
+fn sync_cards(model: &VecModel<SpaceVideoCard>, cards: Vec<SpaceVideoCard>) -> usize {
+    let old = model.row_count();
     let same_prefix = old <= cards.len()
         && (0..old).all(|r| {
-            s.cards
+            model
                 .row_data(r)
                 .is_some_and(|c| c.cover_url == cards[r].cover_url && c.title == cards[r].title)
         });
     if same_prefix && old > 0 {
         for (r, c) in cards.into_iter().enumerate() {
             if r < old {
-                if let Some(mut cur) = s.cards.row_data(r)
+                if let Some(mut cur) = model.row_data(r)
                     && cur.current != c.current
                 {
                     cur.current = c.current;
-                    s.cards.set_row_data(r, cur);
+                    model.set_row_data(r, cur);
                 }
             } else {
-                s.cards.push(c);
+                model.push(c);
             }
         }
-        load_covers(s, old);
+        old
     } else {
-        s.cards.set_vec(cards);
-        load_covers(s, 0);
+        model.set_vec(cards);
+        0
     }
 }
 
@@ -767,10 +1200,45 @@ fn card(
     }
 }
 
-fn load_covers(s: &State, from: usize) {
-    for row in from..s.cards.row_count() {
-        let Some(url) = s
-            .cards
+/// 「全部合集/列表」的一张卡（基线 `SeasonSeriesCard`：封面、名字、右上角
+/// 「合集: N」/「列表: N」、日期）。角标这里放在右下角（投稿卡的位置）。
+fn group_card(g: &SpaceSeasonSeries, now: i64, offset: i64) -> SpaceVideoCard {
+    let kind = if g.season_id.is_some() {
+        "合集"
+    } else {
+        "列表"
+    };
+    SpaceVideoCard {
+        title: g.name.clone().unwrap_or_default().into(),
+        // 基线直接插值 `${meta.total}`，没有时写出「null」。
+        badge: format!(
+            "{kind}: {}",
+            g.total.map_or_else(|| "null".to_owned(), |n| n.to_string())
+        )
+        .into(),
+        date: g
+            .ptime
+            .map(|t| display_format::relative_date(t, now, offset))
+            .unwrap_or_default()
+            .into(),
+        cover_url: g
+            .cover
+            .as_deref()
+            .filter(|u| !u.is_empty())
+            .map(|u| image_url::thumbnail(u, image_url::DEFAULT_QUALITY))
+            .unwrap_or_default()
+            .into(),
+        ..SpaceVideoCard::default()
+    }
+}
+
+fn load_covers(s: &State, target: Target, from: usize) {
+    let model = match target {
+        Target::Tab => &s.cards,
+        Target::Detail => &s.detail_cards,
+    };
+    for row in from..model.row_count() {
+        let Some(url) = model
             .row_data(row)
             .map(|c| c.cover_url.to_string())
             .filter(|u| !u.is_empty())
@@ -778,14 +1246,14 @@ fn load_covers(s: &State, from: usize) {
             continue;
         };
         if let Some(px) = s.covers.cached(&url) {
-            put(s, row, &url, px);
+            put(s, target, row, &url, px);
             continue;
         }
         let covers = s.covers.clone();
         s.rt.spawn(async move {
             if let Some(px) = covers.load(&url).await {
                 let _ = slint::invoke_from_event_loop(move || {
-                    with_state(|s| put(s, row, &url, px));
+                    with_state(|s| put(s, target, row, &url, px));
                 });
             }
         });
@@ -793,12 +1261,16 @@ fn load_covers(s: &State, from: usize) {
 }
 
 /// 贴图：按地址认领（列表换了、行挪了都不会贴错）。
-fn put(s: &State, row: usize, url: &str, px: Pixels) {
-    if let Some(mut card) = s.cards.row_data(row)
+fn put(s: &State, target: Target, row: usize, url: &str, px: Pixels) {
+    let model = match target {
+        Target::Tab => &s.cards,
+        Target::Detail => &s.detail_cards,
+    };
+    if let Some(mut card) = model.row_data(row)
         && card.cover_url.as_str() == url
     {
         card.cover = Image::from_rgba8(px);
-        s.cards.set_row_data(row, card);
+        model.set_row_data(row, card);
     }
 }
 
@@ -806,9 +1278,9 @@ fn put(s: &State, row: usize, url: &str, px: Pixels) {
 
 /// 切排序（基线 `queryBySort`）：视频换「最新发布 / 最多播放」并退出定位，其余换
 /// 正 / 倒序；从头重取。
-fn sort() {
+fn sort(target: Target) {
     let ok = with_state(|s| {
-        let list = current(s)?;
+        let list = current(s, target)?;
         if list.loading != 0 {
             return None;
         }
@@ -830,7 +1302,7 @@ fn sort() {
     })
     .flatten();
     if ok.is_some() {
-        load(Load::Refresh);
+        load(target, Load::Refresh);
     }
 }
 
@@ -838,7 +1310,7 @@ fn sort() {
 fn locate() {
     let found = with_state(|s| {
         let aid = s.from_view_aid.clone()?;
-        let list = current(s)?;
+        let list = current(s, Target::Tab)?;
         if list.loading != 0 {
             return None;
         }
@@ -855,16 +1327,19 @@ fn locate() {
     })
     .flatten();
     if found == Some(false) {
-        load(Load::Locate);
+        load(Target::Tab, Load::Locate);
     }
 }
 
 /// 「播放全部 / 继续播放」（基线 `toViewPlayAll`）。
-fn play_all() {
+fn play_all(target: Target) {
     let job = with_state(|s| {
-        let name = s.name.clone();
-        let mid = s.mid;
-        let list = current_ref(s)?;
+        let name = match target {
+            Target::Tab => s.name.clone(),
+            Target::Detail => s.detail_name.clone(),
+        };
+        let list = current_ref(s, target)?;
+        let mid = list.mid;
         let button = list.episodic.as_ref()?;
         let with_cid: Vec<bool> = list.items.iter().map(|i| i.cid.is_some()).collect();
         let plan = space_rules::space_play_all(
@@ -872,8 +1347,8 @@ fn play_all() {
             button.text.as_deref(),
             button.uri.as_deref(),
             mid,
-            None,
-            None,
+            list.season_id,
+            list.series_id,
             list.order,
             list.sort,
             list.count,
@@ -918,9 +1393,24 @@ fn play_all() {
 
 /// 点开第 `i` 张（基线 `VideoCardHMemberVideo._open`）：番剧 / 课堂按 `uri` 进
 /// 番剧页（还没迁移），其余要有 BV 号与 cid 才进详情页。
-fn clicked(i: i32) {
+fn clicked(target: Target, i: i32) {
+    if target == Target::Tab {
+        let group = with_state(|s| {
+            if !on_groups(s) {
+                return None;
+            }
+            let g = s.groups.iter().find(|g| g.mid == s.mid)?;
+            let item = g.items.get(usize::try_from(i).ok()?)?.clone();
+            Some((s.mid, item, s.name.clone()))
+        })
+        .flatten();
+        if let Some((mid, item, name)) = group {
+            open_detail(mid, &item, &name);
+            return;
+        }
+    }
     let Some(item) = with_state(|s| {
-        let list = current_ref(s)?;
+        let list = current_ref(s, target)?;
         list.items.get(usize::try_from(i).ok()?).cloned()
     })
     .flatten() else {
@@ -940,17 +1430,22 @@ fn clicked(i: i32) {
 
 /// `KK_NAV` 的 `space-video…`（`rest` 是去掉 `space-video` 之后的部分）。
 pub fn debug_run(rest: &str) -> bool {
+    let (target, rest) = match rest.strip_prefix("-detail") {
+        Some(r) => (Target::Detail, r),
+        None => (Target::Tab, rest),
+    };
     if let Some(n) = rest.strip_prefix("-sub=").and_then(|n| n.parse().ok()) {
         select_sub(n);
     } else if let Some(n) = rest.strip_prefix("-open=").and_then(|n| n.parse().ok()) {
-        clicked(n);
+        clicked(target, n);
     } else {
         match rest {
-            "-sort" => sort(),
-            "-play" => play_all(),
+            "-sort" => sort(target),
+            "-play" => play_all(target),
             "-locate" => locate(),
-            "-prev" => load(Load::Previous),
-            "-more" => load(Load::Next),
+            "-prev" => load(Target::Tab, Load::Previous),
+            "-more" if target == Target::Tab => tab_load_more(),
+            "-more" => load(Target::Detail, Load::Next),
             _ => return false,
         }
     }
@@ -985,11 +1480,52 @@ mod tests {
     }
 
     #[test]
-    fn only_video_and_charging_are_lists_here() {
+    fn archive_lists_here() {
         assert_eq!(tab_of("video"), Some(SpaceArchiveTab::Video));
         assert_eq!(tab_of("charging_video"), Some(SpaceArchiveTab::Charging));
+        assert_eq!(tab_of("season_video"), Some(SpaceArchiveTab::Season));
+        assert_eq!(tab_of("series"), Some(SpaceArchiveTab::Series));
         assert_eq!(tab_of("opus"), None);
-        assert_eq!(tab_of("season_video"), None);
+        // 「全部合集/列表」是卡片网格，不是投稿列表。
+        assert_eq!(tab_of(GROUPS_PARAM), None);
+    }
+
+    #[test]
+    fn season_and_series_tabs_are_keyed_by_id() {
+        let item = |param: &str, season: Option<i64>, series: Option<i64>| SpaceTab2Item {
+            param: Some(param.to_owned()),
+            season_id: season,
+            series_id: series,
+            ..SpaceTab2Item::default()
+        };
+        assert_eq!(list_key(&item("video", None, None)), "video");
+        assert_eq!(
+            list_key(&item("season_video", Some(1), None)),
+            "season_video:1"
+        );
+        assert_ne!(
+            list_key(&item("season_video", Some(1), None)),
+            list_key(&item("season_video", Some(2), None))
+        );
+        assert_eq!(list_key(&item("series", None, Some(3))), "series:3");
+    }
+
+    #[test]
+    fn group_card_says_season_or_series() {
+        let season = SpaceSeasonSeries {
+            name: Some("合集名".to_owned()),
+            total: Some(12),
+            season_id: Some(1),
+            ..SpaceSeasonSeries::default()
+        };
+        let c = group_card(&season, 0, 0);
+        assert_eq!(c.title.as_str(), "合集名");
+        assert_eq!(c.badge.as_str(), "合集: 12");
+        let series = SpaceSeasonSeries {
+            series_id: Some(2),
+            ..SpaceSeasonSeries::default()
+        };
+        assert_eq!(group_card(&series, 0, 0).badge.as_str(), "列表: null");
     }
 
     #[test]

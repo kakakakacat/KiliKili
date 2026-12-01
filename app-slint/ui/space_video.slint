@@ -6,6 +6,9 @@
 // 进度与角标都在 Rust（`bili_domain::space_rules`，宿主 `src/space_video.rs`），
 // 这里只按宽度排格子、把点击交回去。
 //
+// 「全部合集/列表」（#463）：合集与列表卡片也用投稿卡摆在同一个网格里（`groups`
+// 为真时不画顶部那一行），点开进单个合集 / 列表的全量页 `SpaceSeasonPage`。
+//
 // 与基线不同：基线「加载上一页」是定位后在列表顶部下拉触发；这里整页只有一个
 // 滚动区（资料卡 + 标签 + 列表），列表顶部放一条可点的「加载上一页」。
 import { Theme } from "theme.slint";
@@ -13,6 +16,8 @@ import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { GridMetrics, Shell, Footer, EmptyState } from "fav_page.slint";
 import { Stat } from "cover_card.slint";
 import { Badge, Tab } from "history_page.slint";
+import { SubGrid } from "sub_page.slint";
+import { TopBar } from "follow_page.slint";
 
 // 一张投稿卡（基线 `VideoCardHMemberVideo`）。文案都由 Rust 写好。
 export struct SpaceVideoCard {
@@ -39,8 +44,11 @@ export global SpaceVideo {
     // 二级标签（基线 `tab2` 里 `contribute` 的 `items`），多于一个才画标签栏。
     in property <[string]> subs;
     in property <int> sub;
-    // 当前二级标签是不是这里实现的列表（视频 / 充电视频）；不是时显示占位。
+    // 当前二级标签是不是这里实现的列表（视频 / 充电视频 / 合集 / 列表 / 全部合集
+    // 列表）；不是时显示占位。
     in property <bool> supported;
+    // 当前是「全部合集/列表」：`items` 是合集 / 列表卡，顶部那一行不画。
+    in property <bool> groups;
     in property <[SpaceVideoCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
@@ -72,7 +80,7 @@ export global SpaceVideo {
 }
 
 // 一张卡。
-component VideoTile inherits Rectangle {
+export component VideoTile inherits Rectangle {
     in property <SpaceVideoCard> item;
     in property <bool> flat;
     callback clicked();
@@ -233,6 +241,52 @@ component SmallButton inherits Rectangle {
     }
 }
 
+// 列表顶部那一行：「共N视频 · 播放全部 …… 排序」（基线 `_buildHeader`）。
+component ListHeader inherits Rectangle {
+    in property <string> count-text;
+    in property <string> play-text;
+    in property <string> sort-text;
+    callback play-all();
+    callback sort();
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 6px;
+        if root.count-text != "": Text {
+            text: root.count-text;
+            font-size: 13px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+        if root.play-text != "": Rectangle {
+            width: play-btn.width;
+            play-btn := SmallButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/play_circle.svg");
+                text: root.play-text;
+                clicked => {
+                    root.play-all();
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        Rectangle {
+            width: sort-btn.width;
+            sort-btn := SmallButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/sort.svg");
+                text: root.sort-text;
+                clicked => {
+                    root.sort();
+                }
+            }
+        }
+    }
+}
+
 // 投稿标签的内容。高度由宽度与条数算出来（`body-h`），不靠布局推；
 // `item-y(i)` 给使用处滚到第 i 张（-1 = 列表开头）。
 export component SpaceVideoBody inherits Rectangle {
@@ -244,7 +298,7 @@ export component SpaceVideoBody inherits Rectangle {
 
     property <length> tabs-h: SpaceVideo.subs.length > 1 ? 46px : 0px;
     property <bool> show-list: SpaceVideo.supported && SpaceVideo.phase == FeedPhase.ready && SpaceVideo.items.length > 0;
-    property <length> header-h: show-list ? 40px : 0px;
+    property <length> header-h: show-list && !SpaceVideo.groups ? 40px : 0px;
     property <length> prev-h: show-list && SpaceVideo.prev-shown ? 40px : 0px;
     property <length> list-y: tabs-h + header-h + prev-h;
     property <length> row-h: m.cell-h + m.gap-y;
@@ -330,47 +384,19 @@ export component SpaceVideoBody inherits Rectangle {
     }
 
     // 「共N视频 · 播放全部 …… 排序」（基线 `_buildHeader`）。
-    if show-list: Rectangle {
+    if show-list && !SpaceVideo.groups: ListHeader {
         x: 0;
         y: tabs-h;
         width: root.w;
         height: 40px;
-        HorizontalLayout {
-            padding-left: 14px;
-            padding-right: 8px;
-            spacing: 6px;
-            if SpaceVideo.count-text != "": Text {
-                text: SpaceVideo.count-text;
-                font-size: 13px;
-                color: Theme.on-surface;
-                vertical-alignment: center;
-            }
-            if SpaceVideo.play-text != "": Rectangle {
-                width: play-btn.width;
-                play-btn := SmallButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/play_circle.svg");
-                    text: SpaceVideo.play-text;
-                    clicked => {
-                        SpaceVideo.play-all();
-                    }
-                }
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-
-            Rectangle {
-                width: sort-btn.width;
-                sort-btn := SmallButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/sort.svg");
-                    text: SpaceVideo.sort-text;
-                    clicked => {
-                        SpaceVideo.sort();
-                    }
-                }
-            }
+        count-text: SpaceVideo.count-text;
+        play-text: SpaceVideo.play-text;
+        sort-text: SpaceVideo.sort-text;
+        play-all => {
+            SpaceVideo.play-all();
+        }
+        sort => {
+            SpaceVideo.sort();
         }
     }
 
@@ -447,6 +473,84 @@ export component LocateButton inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
+        }
+    }
+}
+
+// 单个合集 / 列表（#463，基线从「全部合集/列表」点进去的 `MemberVideo(type:
+// season / series)` 套一个标题栏）。列表状态在 Rust（`src/space_video.rs` 的
+// `Target::Detail`）。
+export global SpaceSeason {
+    in property <string> title;
+    in property <[SpaceVideoCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <string> count-text;
+    in property <string> play-text;
+    in property <string> sort-text;
+    // 每加一滚回顶部（换了一个合集 / 列表）。
+    in property <int> scroll-token;
+
+    callback sort();
+    callback play-all();
+    callback clicked(int);
+    callback load-more();
+    callback retry();
+    callback refresh();
+}
+
+export component SpaceSeasonPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: SpaceSeason.title;
+            back => {
+                root.back();
+            }
+        }
+
+        if SpaceSeason.phase == FeedPhase.ready && SpaceSeason.items.length > 0: ListHeader {
+            height: 40px;
+            count-text: SpaceSeason.count-text;
+            play-text: SpaceSeason.play-text;
+            sort-text: SpaceSeason.sort-text;
+            play-all => {
+                SpaceSeason.play-all();
+            }
+            sort => {
+                SpaceSeason.sort();
+            }
+        }
+
+        grid := SubGrid {
+            header: false;
+            count: SpaceSeason.items.length;
+            phase: SpaceSeason.phase;
+            error: SpaceSeason.error;
+            footer: SpaceSeason.footer;
+            footer-error: SpaceSeason.footer-error;
+            scroll-token: SpaceSeason.scroll-token;
+            load-more => {
+                SpaceSeason.load-more();
+            }
+            retry => {
+                SpaceSeason.retry();
+            }
+            for c[i] in SpaceSeason.items: VideoTile {
+                item: c;
+                flat: grid.flat;
+                x: grid.cell-x(i);
+                y: grid.cell-y(i);
+                width: grid.cell-w;
+                height: grid.cell-h;
+                clicked => {
+                    SpaceSeason.clicked(i);
+                }
+            }
         }
     }
 }

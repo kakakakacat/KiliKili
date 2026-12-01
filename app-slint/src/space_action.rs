@@ -18,7 +18,7 @@
 //! - **拉黑**：未登录直接本地屏蔽（#431 的集合）并提示「屏蔽成功」；登录后弹
 //!   「本地屏蔽 / 取消 / 确认」。拉黑 / 解除失败时同基线不提示（只打日志）。
 //! - **菜单**：分享在桌面是复制链接（基线 `ShareUtils.shareText` 桌面同）；
-//!   「添加至桌面」是 Android 平台胶水，随 #448；网页投稿（#463）、空间设置
+//!   「添加至桌面」是 Android 平台胶水，随 #448；网页投稿见 [`crate::space_web`]；空间设置
 //!   （#469）、动态（模块 7）还没迁移，点了提示。登录设备与三种日志（#412）
 //!   从顶栏头像的右键菜单挪到这里（与 Flutter 一致）。
 //! - **举报**：「网页举报」与抽奖链接基线是应用内网页，这里用系统浏览器打开。
@@ -36,6 +36,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bili_api::http::{RequestContext, TransportConfig};
+use bili_api::space::SpaceSeasonWebKind;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::display_format;
 use bili_domain::error::{DomainError, ErrorKind};
@@ -496,7 +497,7 @@ fn menu_choose(i: i32) {
             crate::share::system_share(&app, &format!("https://space.bilibili.com/{mid}"));
         }
         SpaceMenuItem::Shortcut => not_migrated("添加至桌面"),
-        SpaceMenuItem::WebArchive => not_migrated("网页投稿"),
+        SpaceMenuItem::WebArchive => open_web_archive(),
         SpaceMenuItem::VipExp => vip_exp_add(),
         SpaceMenuItem::LoginDevices => app.invoke_open_page(crate::user_logs::DEVICES_PAGE),
         SpaceMenuItem::LoginLog => app.invoke_open_log(0),
@@ -506,6 +507,20 @@ fn menu_choose(i: i32) {
         SpaceMenuItem::FollowTime => follow_time(mid, snap.name.unwrap_or_default()),
         SpaceMenuItem::Report => open_report(mid, snap.name.unwrap_or_default()),
     }
+}
+
+/// 「网页投稿」（基线 `_toWebArchive`）：投稿标签停在合集 / 列表上就去那个
+/// 合集 / 列表的网页版，否则去投稿搜索。
+pub fn open_web_archive() {
+    let Some(snap) = crate::space::snapshot() else {
+        return;
+    };
+    let mode = match crate::space_video::current_sub_ids() {
+        (Some(id), _) => crate::space_web::Mode::Season(SpaceSeasonWebKind::Season, id),
+        (None, Some(id)) => crate::space_web::Mode::Season(SpaceSeasonWebKind::Series, id),
+        (None, None) => crate::space_web::Mode::Archive,
+    };
+    crate::space_web::open(snap.mid, snap.name.as_deref().unwrap_or_default(), mode);
 }
 
 /// 移除粉丝（基线 `onRemoveFan`，不弹确认）。

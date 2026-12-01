@@ -1010,6 +1010,9 @@ pub fn debug_run(rest: &str) {
         || rest
             .strip_prefix("-medal")
             .is_some_and(crate::medal_wall::debug_run)
+        || rest
+            .strip_prefix("-web")
+            .is_some_and(crate::space_web::debug_run)
     {
         return;
     }

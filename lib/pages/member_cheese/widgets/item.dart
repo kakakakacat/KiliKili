@@ -1,4 +1,5 @@
 import 'package:kilikili/common/widgets/badge.dart';
+import 'package:kilikili/services/rust/rust_space.dart' show spaceCheeseMarks;
 import 'package:kilikili/common/widgets/image/image_save.dart';
 import 'package:kilikili/common/widgets/video_card/cover_scrim_card.dart';
 import 'package:kilikili/utils/date_utils.dart';
@@ -26,6 +27,8 @@ class MemberCheeseItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     void onLongPress() => imageSaveDialog(title: title, cover: cover);
+    // 连接符在 Rust（`space_rules::space_cheese_marks`，#465）。
+    final badge = marks == null ? '' : spaceCheeseMarks(marks: marks!);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       child: CoverScrimCard(
@@ -35,8 +38,7 @@ class MemberCheeseItem extends StatelessWidget {
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         coverOverlays: [
-          if (marks?.isNotEmpty == true)
-            PBadge(text: marks!.join('|'), top: 6, right: 6),
+          if (badge.isNotEmpty) PBadge(text: badge, top: 6, right: 6),
         ],
         metaBuilder: status?.isNotEmpty == true
             ? (context, colors) => [

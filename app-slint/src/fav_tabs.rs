@@ -580,12 +580,13 @@ fn card(e: &Entry, checked: bool, now: i64, offset: i64) -> FavTabCard {
             checked,
             ..Default::default()
         },
-        // 基线 `MemberCheeseItem`：角标是 `marks` 用「|」连起来，底部状态，
-        // 右下角「收藏于…」。连接符随个人空间课程页一起下沉（那一页也用这张卡）。
+        // 基线 `MemberCheeseItem`：角标是 `marks` 用「|」连起来（连接符在
+        // `space_rules::space_cheese_marks`，与个人空间课堂共用，#465），底部
+        // 状态，右下角「收藏于…」。
         Entry::Cheese(i) => FavTabCard {
             title: text(&i.title),
             meta: text(&i.status),
-            badge: i.marks.join("|").into(),
+            badge: bili_domain::space_rules::space_cheese_marks(&i.marks).into(),
             date: i
                 .ctime
                 .as_deref()

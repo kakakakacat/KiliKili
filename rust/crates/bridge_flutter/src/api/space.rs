@@ -2849,6 +2849,63 @@ pub fn space_comic_url(param: Option<String>) -> Option<String> {
     rules::space_comic_url(param.as_deref())
 }
 
+/// 空间「收藏」页里一项是哪一类（#465，`space_rules::SpaceFavItemKind`）。
+#[derive(Debug, Clone, Copy)]
+pub enum SpaceFavItemKind {
+    /// 自己建的收藏夹（`type == 0`）。
+    Folder,
+    /// 收藏的别人的收藏夹（`type == 11`）。
+    SubFolder,
+    /// 订阅的合集（`type == 21`）。
+    Season,
+    /// 其它。
+    Other,
+}
+
+/// 点开空间「收藏」页里的一项去哪（#465，`space_rules::SpaceFavItemOpen`）。
+#[derive(Debug, Clone, Copy)]
+pub enum SpaceFavItemOpen {
+    /// 已失效，点了不响应。
+    None,
+    /// 收藏夹详情。
+    FavDetail,
+    /// 订阅的合集详情。
+    SubDetail,
+}
+
+/// 空间「收藏」页里一项是哪一类（#465）。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_fav_item_kind(kind: Option<i64>) -> SpaceFavItemKind {
+    match rules::space_fav_item_kind(kind) {
+        rules::SpaceFavItemKind::Folder => SpaceFavItemKind::Folder,
+        rules::SpaceFavItemKind::SubFolder => SpaceFavItemKind::SubFolder,
+        rules::SpaceFavItemKind::Season => SpaceFavItemKind::Season,
+        rules::SpaceFavItemKind::Other => SpaceFavItemKind::Other,
+    }
+}
+
+/// 点开空间「收藏」页里的一项去哪（#465）。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_fav_item_open(kind: Option<i64>, state: Option<i64>) -> SpaceFavItemOpen {
+    match rules::space_fav_item_open(kind, state) {
+        rules::SpaceFavItemOpen::None => SpaceFavItemOpen::None,
+        rules::SpaceFavItemOpen::FavDetail => SpaceFavItemOpen::FavDetail,
+        rules::SpaceFavItemOpen::SubDetail => SpaceFavItemOpen::SubDetail,
+    }
+}
+
+/// 追番列表是否到底（#465）。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_bangumi_is_end(loaded: i64, count: Option<i64>) -> bool {
+    rules::space_bangumi_is_end(loaded, count)
+}
+
+/// 课堂卡片的角标文字（`marks` 用「|」连起来，#465）。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_cheese_marks(marks: Vec<String>) -> String {
+    rules::space_cheese_marks(&marks)
+}
+
 /// 网页投稿 / 合集列表的总页数。
 #[flutter_rust_bridge::frb(sync)]
 pub fn space_web_total_pages(count: i64, page_size: i64) -> i64 {

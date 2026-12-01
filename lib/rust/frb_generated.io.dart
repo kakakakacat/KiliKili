@@ -2117,6 +2117,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SpaceFavItem> dco_decode_list_space_fav_item(dynamic raw);
 
   @protected
+  List<SpaceMenuItem> dco_decode_list_space_menu_item(dynamic raw);
+
+  @protected
   List<SpaceOpusCollectionItem> dco_decode_list_space_opus_collection_item(
     dynamic raw,
   );
@@ -4167,6 +4170,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceLiveMedal dco_decode_space_live_medal(dynamic raw);
+
+  @protected
+  SpaceMenuItem dco_decode_space_menu_item(dynamic raw);
 
   @protected
   SpaceOpusCollectionItem dco_decode_space_opus_collection_item(dynamic raw);
@@ -7207,6 +7213,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SpaceMenuItem> sse_decode_list_space_menu_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SpaceOpusCollectionItem> sse_decode_list_space_opus_collection_item(
     SseDeserializer deserializer,
   );
@@ -9903,6 +9914,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceLiveMedal sse_decode_space_live_medal(SseDeserializer deserializer);
+
+  @protected
+  SpaceMenuItem sse_decode_space_menu_item(SseDeserializer deserializer);
 
   @protected
   SpaceOpusCollectionItem sse_decode_space_opus_collection_item(
@@ -13877,6 +13891,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_space_menu_item(
+    List<SpaceMenuItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_space_opus_collection_item(
     List<SpaceOpusCollectionItem> self,
     SseSerializer serializer,
@@ -17340,6 +17360,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SpaceLiveMedal self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_space_menu_item(SpaceMenuItem self, SseSerializer serializer);
 
   @protected
   void sse_encode_space_opus_collection_item(

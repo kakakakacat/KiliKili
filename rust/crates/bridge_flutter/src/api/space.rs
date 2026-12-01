@@ -2392,6 +2392,72 @@ pub fn space_relation_after_remove_fan(status: i64) -> i64 {
     rules::space_relation_after_remove_fan(status)
 }
 
+/// 空间页右上角菜单的一项（`bili_domain::space_rules::SpaceMenuItem`）。
+#[derive(Debug, Clone, Copy)]
+pub enum SpaceMenuItem {
+    Block,
+    RemoveFan,
+    Share,
+    Shortcut,
+    WebArchive,
+    VipExp,
+    LoginDevices,
+    LoginLog,
+    CoinLog,
+    ExpLog,
+    SpaceSetting,
+    FollowTime,
+    Report,
+}
+
+impl From<rules::SpaceMenuItem> for SpaceMenuItem {
+    fn from(m: rules::SpaceMenuItem) -> Self {
+        use rules::SpaceMenuItem as M;
+        match m {
+            M::Block => Self::Block,
+            M::RemoveFan => Self::RemoveFan,
+            M::Share => Self::Share,
+            M::Shortcut => Self::Shortcut,
+            M::WebArchive => Self::WebArchive,
+            M::VipExp => Self::VipExp,
+            M::LoginDevices => Self::LoginDevices,
+            M::LoginLog => Self::LoginLog,
+            M::CoinLog => Self::CoinLog,
+            M::ExpLog => Self::ExpLog,
+            M::SpaceSetting => Self::SpaceSetting,
+            M::FollowTime => Self::FollowTime,
+            M::Report => Self::Report,
+        }
+    }
+}
+
+/// 空间页右上角菜单有哪几项、按什么顺序（#460）。参数见
+/// `bili_domain::space_rules::SpaceMenuInput`。
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::fn_params_excessive_bools)] // 导出面保持扁平，免得再导一个结构
+pub fn space_menu_items(
+    owner: bool,
+    logged_in: bool,
+    relation: i64,
+    followed_me: bool,
+    vip: bool,
+    shortcut: bool,
+    web_archive: bool,
+) -> Vec<SpaceMenuItem> {
+    rules::space_menu_items(rules::SpaceMenuInput {
+        owner,
+        logged_in,
+        relation,
+        followed_me,
+        vip,
+        shortcut,
+        web_archive,
+    })
+    .into_iter()
+    .map(Into::into)
+    .collect()
+}
+
 /// 取不到空间信息时的兜底标签。
 #[flutter_rust_bridge::frb(sync)]
 pub fn space_fallback_tab2() -> Vec<SpaceTab2> {

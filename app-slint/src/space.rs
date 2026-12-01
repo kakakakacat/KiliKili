@@ -14,8 +14,9 @@
 //!   失败时同各列表页先自动重试（#376）。
 //! - **用户卡片**：只读。昵称、UID 点按复制；关注 / 粉丝数进 #429 的关注 /
 //!   粉丝页（别人的是只读），右键看准确数（基线长按 / 右键）。
-//! - **还没迁移的去处**（点了提示）：关注 / 拉黑 / 预约 / 右上角菜单（#460）、
-//!   编辑资料（#469）、空间搜索（#466）、充电排行 / 大航海 / 勋章墙（#467）、
+//! - **写操作**：关注按钮、预约、右上角菜单在 [`crate::space_action`]（#460），
+//!   成功后经 [`set_relation`] 等把状态写回来、重摆按钮。
+//! - **还没迁移的去处**（点了提示）：编辑资料（#469）、空间搜索（#466）、充电排行 / 大航海 / 勋章墙（#467）、
 //!   共同关注（#468）、私信、直播间、看大图、网页与站内跳转。
 //! - **各标签的内容**由后续单填（#461–#466），现在是占位。
 //!
@@ -31,7 +32,7 @@ use std::sync::Arc;
 use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
-use bili_domain::space::{SpacePage, SpaceSimpleUser, SpaceTab2};
+use bili_domain::space::{SpacePage, SpaceReservation, SpaceSimpleUser, SpaceTab2};
 use bili_domain::space_rules;
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
@@ -64,6 +65,12 @@ struct View {
     profile_error: Option<String>,
     /// 首屏回来过（成功或失败）。
     loaded: bool,
+    /// 对方关注了我（名片 `relation.is_followed == 1`；移除粉丝后清掉，基线
+    /// `isFollowed`）。决定菜单里有没有「移除粉丝」。
+    followed_me: bool,
+    /// 投稿标签当前或曾经选中过（基线 `Get.isRegistered<MemberContributeCtr>`：
+    /// 建过投稿标签才有「网页投稿」）。
+    contribute_seen: bool,
 }
 
 impl View {
@@ -76,6 +83,8 @@ impl View {
             relation: 0,
             profile_error: None,
             loaded: false,
+            followed_me: false,
+            contribute_seen: false,
         }
     }
 }
@@ -137,7 +146,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_copy_uid(|| copy(|p| p.card.as_ref()?.mid.clone()));
     ui.on_count(count);
     ui.on_count_detail(count_detail);
-    ui.on_follow(follow);
+    ui.on_follow(crate::space_action::follow);
     ui.on_message(|| not_migrated("私信"));
     ui.on_avatar(|| not_migrated("看大图"));
     ui.on_banner_clicked(|| not_migrated("看大图"));
@@ -154,9 +163,9 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_tag(|_| not_migrated("站内跳转"));
     ui.on_fan_medal_clicked(|| not_migrated("粉丝勋章"));
     ui.on_pr(|| not_migrated("网页"));
-    ui.on_reserve(|| not_migrated("预约"));
+    ui.on_reserve(crate::space_action::open_reserves);
     ui.on_search(|| not_migrated("空间搜索"));
-    ui.on_more(|| not_migrated("空间菜单"));
+    ui.on_more(crate::space_action::open_menu);
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -231,6 +240,7 @@ fn select_tab(i: i32) {
             return;
         };
         view.tab = i;
+        note_contribute(view);
         if let Some(app) = s.window.upgrade() {
             app.global::<Space>().set_tab(i32::try_from(i).unwrap_or(0));
         }
@@ -316,7 +326,14 @@ fn finish(mid: i64, generation: u64, result: Result<SpacePage, LoadError>) {
                 if !layout.tabs.is_empty() {
                     view.tabs = layout.tabs;
                     view.tab = layout.initial_index;
+                    note_contribute(view);
                 }
+                view.followed_me = page
+                    .card
+                    .as_ref()
+                    .and_then(|c| c.relation.as_ref())
+                    .and_then(|r| r.is_followed)
+                    == Some(1);
                 view.page = Some(page);
                 view.profile_error = None;
             }
@@ -333,6 +350,95 @@ fn finish(mid: i64, generation: u64, result: Result<SpacePage, LoadError>) {
         }
         publish(s);
     });
+}
+
+fn note_contribute(view: &mut View) {
+    if view
+        .tabs
+        .get(view.tab)
+        .and_then(|t| t.param.as_deref())
+        .is_some_and(|p| p == "contribute")
+    {
+        view.contribute_seen = true;
+    }
+}
+
+// ------------------------------------------------------------------ 写操作的接口
+
+/// 当前这个人，给 [`crate::space_action`] 用。
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    pub mid: i64,
+    pub name: Option<String>,
+    pub owner: bool,
+    pub relation: i64,
+    pub followed_me: bool,
+    pub vip: bool,
+    pub contribute_seen: bool,
+    pub reservations: Vec<SpaceReservation>,
+}
+
+/// 当前摆着的这个人；还没打开过空间时为 `None`。
+pub fn snapshot() -> Option<Snapshot> {
+    with_state(|s| {
+        let owner = is_owner(s);
+        let view = current_ref(s)?;
+        let page = view.page.as_ref();
+        let card = page.and_then(|p| p.card.as_ref());
+        Some(Snapshot {
+            mid: view.mid,
+            name: card.and_then(|c| c.name.clone()),
+            owner,
+            relation: view.relation,
+            followed_me: view.followed_me,
+            vip: card.and_then(|c| c.vip_status).unwrap_or(0) > 0,
+            contribute_seen: view.contribute_seen,
+            reservations: page.map(|p| p.reservations.clone()).unwrap_or_default(),
+        })
+    })
+    .flatten()
+}
+
+/// 写操作成功后改关系状态（`mid` 那个人，不论现在摆的是不是他）。
+pub fn set_relation(mid: i64, status: i64) {
+    edit(mid, |v| v.relation = status);
+}
+
+/// 移除粉丝成功：清掉「对方关注了我」、互关退回单向关注。
+pub fn fan_removed(mid: i64) {
+    edit(mid, |v| {
+        v.followed_me = false;
+        v.relation = space_rules::space_relation_after_remove_fan(v.relation);
+    });
+}
+
+/// 预约 / 取消预约成功：第 `i` 条的人数与状态（基线就地改 `total` / `isFollow`）。
+pub fn set_reservation(mid: i64, i: usize, total: i64, is_follow: bool) {
+    edit(mid, |v| {
+        if let Some(r) = v.page.as_mut().and_then(|p| p.reservations.get_mut(i)) {
+            r.total = total;
+            r.is_follow = is_follow;
+        }
+    });
+}
+
+fn edit(mid: i64, f: impl FnOnce(&mut View)) {
+    with_state(|s| {
+        let Some(view) = s.views.iter_mut().find(|v| v.mid == mid) else {
+            return;
+        };
+        f(view);
+        if s.current == mid {
+            publish_buttons(s);
+        }
+    });
+}
+
+fn is_owner(s: &State) -> bool {
+    s.session
+        .main_account()
+        .and_then(|a| a.mid())
+        .is_some_and(|m| m == s.current)
 }
 
 // ------------------------------------------------------------------ 摆放
@@ -405,11 +511,6 @@ fn publish(s: &mut State) {
         return;
     };
     let ui = app.global::<Space>();
-    let owner = s
-        .session
-        .main_account()
-        .and_then(|a| a.mid())
-        .is_some_and(|m| m == s.current);
     let Some(view) = current_ref(s).cloned() else {
         return;
     };
@@ -427,16 +528,7 @@ fn publish(s: &mut State) {
         .collect();
     ui.set_tabs(ModelRc::new(VecModel::from(titles)));
     ui.set_tab(i32::try_from(view.tab).unwrap_or(0));
-    ui.set_owner(owner);
-    let (text, icon) = follow_button(owner, view.relation);
-    ui.set_follow_text(if text.is_empty() {
-        view.relation.to_string().into()
-    } else {
-        text.into()
-    });
-    ui.set_follow_icon(icon);
-    ui.set_follow_active(!owner && view.relation != 0);
-    ui.set_follow_enabled(owner || view.relation != space_rules::RELATION_BLOCKED_BY_THEM);
+    publish_buttons(s);
 
     let page = view.page.as_ref();
     let card = page.and_then(|p| p.card.as_ref());
@@ -672,6 +764,25 @@ fn publish(s: &mut State) {
     }
 }
 
+/// 关注按钮（换人、写操作成功后都调）。
+fn publish_buttons(s: &State) {
+    let (Some(app), Some(view)) = (s.window.upgrade(), current_ref(s)) else {
+        return;
+    };
+    let ui = app.global::<Space>();
+    let owner = is_owner(s);
+    ui.set_owner(owner);
+    let (text, icon) = follow_button(owner, view.relation);
+    ui.set_follow_text(if text.is_empty() {
+        view.relation.to_string().into()
+    } else {
+        text.into()
+    });
+    ui.set_follow_icon(icon);
+    ui.set_follow_active(!owner && view.relation != 0);
+    ui.set_follow_enabled(owner || view.relation != space_rules::RELATION_BLOCKED_BY_THEM);
+}
+
 /// 签名：去掉首尾空白，连续空行并成一个换行（基线 `_buildSign`）。
 ///
 /// 留在宿主的例外（AGENTS.md §2）：Flutter 那边是 `user_info_card.dart` 里的
@@ -783,17 +894,14 @@ fn count_detail(i: i32) {
     ));
 }
 
-/// 关注按钮：自己的是「编辑资料」（#469），别人的关注 / 拉黑随 #460。
-fn follow() {
-    let owner = window().is_some_and(|app| app.global::<Space>().get_owner());
-    not_migrated(if owner { "编辑资料" } else { "关注" });
-}
-
 // ------------------------------------------------------------------ 调试
 
 /// `KK_NAV` 的 `space…`（`rest` 是去掉 `space` 之后的部分）：`=<mid>` 打开，
 /// `-tab=n` 切标签。
 pub fn debug_run(rest: &str) {
+    if crate::space_action::debug_run(rest) {
+        return;
+    }
     if let Some(mid) = rest.strip_prefix('=').and_then(|m| m.parse::<i64>().ok()) {
         crate::nav::open_space(mid);
     } else if let Some(n) = rest.strip_prefix("-tab=").and_then(|n| n.parse().ok()) {

@@ -14,7 +14,7 @@
 //! 线程：状态只在 UI 线程上碰（thread_local）；网络在 tokio 上，结果经
 //! `invoke_from_event_loop` 回来，用 `generation` 丢掉过期的。
 //!
-//! 账号：未登录（同播放器，`Accounts.video` 随模块 4 接上）。
+//! 账号：按 TV 取流接口选 `Accounts.video`，Cookie 与 access_key 来自同一账号。
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -159,11 +159,16 @@ fn open() {
     rt.spawn(async move {
         let anon = session.get().await;
         let transport = bili_api::transport_reqwest::ReqwestTransport::new(Default::default());
-        let ctx = Session::context(&anon);
+        // 模块 4 已接入账号：同 Flutter 投屏取流，凭据必须来自同一个 video 槽位。
+        let account = session.account_for(bili_api::tv_play_url::path::TV_PLAY_URL);
+        let ctx = account
+            .as_ref()
+            .and_then(bili_api::account_request::web_context)
+            .unwrap_or_else(|| Session::anonymous_context(&anon));
         let signing = TvSigning {
             appkey: bili_api::defaults::APP_KEY,
             appsec: bili_api::defaults::APP_SEC,
-            access_key: None,
+            access_key: bili_api::account_request::access_key(account.as_ref()),
             ts: chrono::Local::now().timestamp(),
         };
         let result = bili_api::tv_play_url::fetch(&transport, &ctx, &request, &signing)

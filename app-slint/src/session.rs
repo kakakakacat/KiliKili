@@ -179,6 +179,8 @@ pub mod api {
     pub const SPACE_FAV: &str = "/x/v3/fav/folder/space";
     pub const SPACE_CHEESE: &str = "/pugv/app/web/season/page";
     pub const SPACE_SHOP: &str = "https://mall.bilibili.com/community-hub/small_shop/feed/tab/item";
+    // 关注动态流（#490），基线 `Api.followDynamic`（不在接口表里，落到主账号）
+    pub const FOLLOW_DYNAMIC: &str = "/x/polymer/web-dynamic/v1/feed/all";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -518,6 +520,7 @@ mod tests {
             api::SORT_FOLLOW_TAG,
             api::BLACK_LIST,
             api::MEDIA_LIST,
+            api::FOLLOW_DYNAMIC,
             api::SEASON_SERIES,
             api::SPACE_FAV,
             api::SPACE_CHEESE,

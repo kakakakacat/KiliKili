@@ -70,6 +70,8 @@ import { UpowerRankPage, GuardPage, MedalWallLayer, SpaceUpower, SpaceGuard, Spa
 export { SpaceUpower, SpaceGuard, SpaceMedalWall, UpowerRow, GuardRow, MedalWallRow } from "space_rank.slint";
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
 import { FollowTypePage, FollowType } from "follow_type.slint";
+import { DynPage, DynFeed } from "dyn_page.slint";
+export { DynFeed, DynRow, DynPost, DynTabView } from "dyn_page.slint";
 export { FollowType } from "follow_type.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
@@ -197,6 +199,42 @@ component Avatar inherits Rectangle {
     }
 }
 
+// 顶栏的「动态」入口（#490）：Slint 没有底栏，先放在搜索框右边（同 Flutter
+// 平板 / 桌面布局里侧栏的「动态」）。右上角是动态未读数（基线 `dynCount`）。
+component DynEntry inherits Rectangle {
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    Image {
+        source: @image-url("icons/motion_photos_on.svg");
+        colorize: Theme.on-surface;
+        width: 24px;
+        height: 24px;
+    }
+
+    if DynFeed.unread > 0: Rectangle {
+        x: parent.width - self.width + 2px;
+        y: 2px;
+        width: max(16px, badge.preferred-width + 8px);
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.error;
+        badge := Text {
+            text: DynFeed.unread;
+            color: Theme.on-error;
+            font-size: 10px;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 component TabChip inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
@@ -234,7 +272,8 @@ export component AppWindow inherits Window {
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
     // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
     // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 = 账号管理 #409），
-    // 10 = 我的（#421），11 = 观看记录，12 = 搜索观看记录（#422）。首页
+    // 10 = 我的（#421），11 = 观看记录，12 = 搜索观看记录（#422），39 = 动态
+    // （#490）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -281,6 +320,8 @@ export component AppWindow inherits Window {
             Later.open();
         } else if p == 15 {
             Fav.open();
+        } else if p == 39 {
+            DynFeed.opened();
         }
     }
 
@@ -354,6 +395,8 @@ export component AppWindow inherits Window {
     debug-scroll(n) => {
         if page == 5 {
             detail-page.scroll-pages(n);
+        } else if page == 39 {
+            dyn-page.scroll-pages(n);
         } else if current-tab == 0 {
             live-page.scroll-pages(n);
         } else if current-tab == 4 {
@@ -429,6 +472,8 @@ export component AppWindow inherits Window {
             SpaceSetting.retry();
         } else if page == 33 {
             SpaceSearch.refresh();
+        } else if page == 39 {
+            DynFeed.refresh(DynFeed.current);
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -517,6 +562,13 @@ export component AppWindow inherits Window {
                 SearchBar {
                     clicked => {
                         open-page(3);
+                    }
+                }
+
+                DynEntry {
+                    y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                    clicked => {
+                        open-page(39);
                     }
                 }
 
@@ -907,6 +959,14 @@ export component AppWindow inherits Window {
         // 空间搜索（#466）。
         space-search-page := SpaceSearchPage {
             visible: page == 33;
+            back => {
+                root.back();
+            }
+        }
+
+        // 动态（#490）：常驻，从详情页 / 空间返回时各标签的列表与滚动位置还在。
+        dyn-page := DynPage {
+            visible: page == 39;
             back => {
                 root.back();
             }

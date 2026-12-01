@@ -1,3 +1,4 @@
+import 'package:kilikili/common/widgets/message_unread.dart';
 import 'package:kilikili/common/skeleton/msg_feed_top.dart';
 import 'package:kilikili/common/sliver_single_child_delegate.dart';
 import 'package:kilikili/common/widgets/dialog/dialog.dart';
@@ -309,6 +310,8 @@ class _LikeMePageState extends State<LikeMePage> {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (_likeMeController.unread.ids.contains(item.id))
+            const MessageUnreadLabel(),
           if (item.item?.title?.isNotEmpty == true) ...[
             const SizedBox(height: 4),
             Text(

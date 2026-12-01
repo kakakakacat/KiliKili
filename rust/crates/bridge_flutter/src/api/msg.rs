@@ -996,3 +996,15 @@ fn flatten<T>(
         )),
     }
 }
+
+/// 分类页进入前的新消息标记，规则由 Rust 在两个宿主间共用。
+#[flutter_rust_bridge::frb(sync)]
+pub fn feed_unread_flags(
+    times: Vec<i64>,
+    last_view_at: Option<i64>,
+    unread_count: Option<i64>,
+    offset: u64,
+    latest: bool,
+) -> Vec<bool> {
+    domain::feed_unread_flags(&times, last_view_at, unread_count, offset, latest)
+}

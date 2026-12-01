@@ -568,3 +568,60 @@ mod tests {
         assert_eq!(fold_page_type(99), None);
     }
 }
+
+impl ImMessagePage {
+    /// 翻页游标取最老消息，已读位点却必须取最新消息，二者不能混用。
+    /// 单独的来源 18 提示不推进已读，否则服务端不会再返回该提示。
+    pub fn read_seqno(&self) -> Option<i64> {
+        if let [message] = self.messages.as_slice()
+            && message.kind == MsgKind::TipMessage
+            && message.msg_source == 18
+        {
+            return None;
+        }
+        self.messages
+            .iter()
+            .map(|m| m.msg_seqno)
+            .filter(|n| *n > 0)
+            .max()
+    }
+}
+
+#[cfg(test)]
+mod read_seqno_tests {
+    use super::*;
+
+    #[test]
+    fn read_latest_not_pagination_cursor() {
+        let mut page = ImMessagePage::default();
+        assert_eq!(page.read_seqno(), None);
+        page.messages = [12, 11, 10]
+            .map(|msg_seqno| ImMessage {
+                msg_seqno,
+                ..Default::default()
+            })
+            .to_vec();
+        assert_eq!(page.read_seqno(), Some(12));
+        page.messages.reverse();
+        assert_eq!(page.read_seqno(), Some(12));
+    }
+
+    #[test]
+    fn lone_tip_stays_unread_but_normal_messages_are_acked() {
+        let mut page = ImMessagePage {
+            messages: vec![ImMessage {
+                kind: MsgKind::TipMessage,
+                msg_source: 18,
+                msg_seqno: 5,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(page.read_seqno(), None);
+        page.messages.push(ImMessage {
+            msg_seqno: 6,
+            ..Default::default()
+        });
+        assert_eq!(page.read_seqno(), Some(6));
+    }
+}

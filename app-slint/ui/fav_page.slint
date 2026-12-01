@@ -168,7 +168,7 @@ export global FavSearch {
 }
 
 // 卡片网格的尺寸，几种网格共用。
-component GridMetrics {
+export component GridMetrics {
     in property <length> w;
     out property <bool> flat: Theme.flat(w);
     out property <length> pad: flat ? Theme.flat-grid-padding : 0px;
@@ -183,7 +183,7 @@ component GridMetrics {
 }
 
 // 卡片外壳：桌面档无卡片（悬停整块高亮），触屏档圆角卡片。
-component Shell inherits Rectangle {
+export component Shell inherits Rectangle {
     in property <bool> flat;
     in property <bool> hover;
     border-radius: flat ? 0px : Theme.card-radius;
@@ -273,7 +273,7 @@ component FolderTile inherits Rectangle {
 // 收藏夹里的一项（基线 `FavVideoCardH`）：封面顶部播放 / 弹幕数与时长、
 // 右下角灰色角标；封面下 UP 主 + 标题，右下角收藏时间与（本人的收藏夹）
 // 取消收藏按钮。
-component FavTile inherits Rectangle {
+export component FavTile inherits Rectangle {
     in property <FavItemCard> item;
     in property <bool> flat;
     in property <bool> owner;

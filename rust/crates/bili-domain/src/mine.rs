@@ -636,6 +636,31 @@ pub fn fav_detail_reached_end(
     by_page || i64::try_from(loaded).unwrap_or(i64::MAX) >= media_count
 }
 
+/// 订阅的合集详情取完第 `page` 页后是否到底（基线 `SubDetailController.checkIsEnd`）：
+/// 倒序取到第 1 页；正序已加载条数达到合集的视频数（视频数未知时不判到底）。
+/// 空页另由调用方判。与 [`fav_detail_reached_end`] 不同，这条接口不回
+/// `has_more`。
+#[must_use]
+pub fn sub_detail_reached_end(
+    page_desc: bool,
+    page: i64,
+    loaded: usize,
+    media_count: Option<i64>,
+) -> bool {
+    if page_desc {
+        page <= 1
+    } else {
+        reached_total(loaded, media_count)
+    }
+}
+
+/// 进订阅的合集详情时是否按页码倒序（基线 `SubDetailController.onInit`：
+/// 列表页带来的视频数不为 0 就倒序，从最后一页往前翻）。
+#[must_use]
+pub fn sub_detail_starts_desc(media_count: Option<i64>) -> bool {
+    media_count.unwrap_or(0) != 0
+}
+
 // ------------------------------------------------------------ 收藏夹编辑与排序（#425）
 
 /// 收藏夹名称最多几个字（基线 `LengthLimitingTextInputFormatter(20)`）。
@@ -908,6 +933,20 @@ mod tests {
         assert!(fav_detail_reached_end(false, 2, Some(false), 3, 100));
         assert!(!fav_detail_reached_end(false, 2, Some(true), 3, 100));
         assert!(fav_detail_reached_end(false, 2, None, 100, 100));
+    }
+
+    #[test]
+    fn sub_detail_end_by_page_or_count() {
+        // 倒序：取到第 1 页才到底，与条数无关。
+        assert!(sub_detail_reached_end(true, 1, 3, Some(100)));
+        assert!(!sub_detail_reached_end(true, 2, 100, Some(100)));
+        // 正序：条数够了到底；视频数未知不判到底。
+        assert!(sub_detail_reached_end(false, 5, 100, Some(100)));
+        assert!(!sub_detail_reached_end(false, 5, 99, Some(100)));
+        assert!(!sub_detail_reached_end(false, 5, 99, None));
+        assert!(sub_detail_starts_desc(Some(3)));
+        assert!(!sub_detail_starts_desc(Some(0)));
+        assert!(!sub_detail_starts_desc(None));
     }
     use crate::user::HistoryRef;
 

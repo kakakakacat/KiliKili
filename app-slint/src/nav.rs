@@ -153,6 +153,11 @@ pub fn back() {
         crate::fav_detail::confirm_cancel();
         return;
     }
+    // 取消订阅的确认框（#428）。
+    if crate::sub::confirm_open() {
+        crate::sub::confirm_cancel();
+        return;
+    }
     // 编辑收藏夹的封面框（#425）。
     if crate::fav_edit::cover_menu_open() {
         crate::fav_edit::close_cover_menu();

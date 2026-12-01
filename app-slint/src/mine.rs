@@ -15,8 +15,7 @@
 //! - **无痕模式**：开关在凭据存储（`CredentialStore::enter_incognito` /
 //!   `leave_incognito`）。打开时先按「仅本次」生效，底部面板里选「保存为永久」
 //!   才落盘；面板两秒后自己收起（基线 SmartDialog 的 `displayTime`）。
-//! - **还没迁移的去处**（个人空间、关注 / 粉丝、观看记录以外的列表页、收藏夹详情、订阅
-//!   详情、离线缓存、设置、账号管理）：点了提示「还没迁移过来」，随对应的单
+//! - **还没迁移的去处**（个人空间、关注 / 粉丝、离线缓存、设置、账号管理）：点了提示「还没迁移过来」，随对应的单
 //!   接上。
 //!
 //! 调试：`KK_NAV=…:mine` 打开本页，`…:incognito` 点一下无痕按钮。
@@ -32,7 +31,7 @@ use bili_core::display_format;
 use bili_core::image_url;
 use bili_domain::error::DomainError;
 use bili_domain::fav::{FavFolder, FavFolderList};
-use bili_domain::mine::{self, HistoryBadgeKind, HistoryOpenKind, LaterBadgeKind, SubKind};
+use bili_domain::mine::{self, HistoryBadgeKind, HistoryOpenKind, LaterBadgeKind};
 use bili_domain::user::{
     HistoryItem, HistoryPage, LaterItem, LaterPage, SubItem, SubList, UserInfo, UserStat,
 };
@@ -767,19 +766,10 @@ fn card_view(e: &Entry) -> MineCard {
         }
         Entry::Sub(s) => {
             c.title = s.title.clone().unwrap_or_default().into();
-            c.badge = sub_label(s).into();
+            c.badge = crate::sub::sub_label(s).into();
         }
     }
     c
-}
-
-/// 订阅条目的类型文案（基线 `SubItemLabel.type2Label`）。
-fn sub_label(s: &SubItem) -> String {
-    match s.kind_view() {
-        SubKind::Fav => "收藏夹".to_owned(),
-        SubKind::Season => "合集".to_owned(),
-        SubKind::Other => format!("其它({})", s.kind.unwrap_or_default()),
-    }
 }
 
 fn load_covers(s: &State, strip: usize, from: usize) {
@@ -876,7 +866,7 @@ fn action(i: i32) {
     }
     match i {
         1 => open_history(),
-        2 => not_migrated("我的订阅"),
+        2 => crate::sub::open(),
         _ => open_later(),
     }
 }
@@ -907,7 +897,7 @@ fn strip_open(i: i32) {
                 app.invoke_open_page(crate::fav::FAV_PAGE);
             }
         }
-        Some(tab) => not_migrated(tab.title()),
+        Some(Tab::Sub) => crate::sub::open(),
         None => {}
     }
 }
@@ -943,18 +933,8 @@ fn card(strip: usize, i: usize) {
         },
         // 去哪由 `LaterItem::open_kind` 判，与稍后再看页同一处（#423）。
         Entry::Later(l) => crate::later::open_item(&l),
-        Entry::Sub(s) => {
-            if s.is_invalid() {
-                toast(&format!("该{}已失效", sub_label(&s)));
-            } else if s.kind_view() == SubKind::Fav {
-                // 订阅的收藏夹：只读打开（#424）。
-                if let Some(id) = s.id {
-                    crate::fav_detail::open(id);
-                }
-            } else {
-                not_migrated("订阅详情");
-            }
-        }
+        // 去哪与订阅页同一处（#428）。
+        Entry::Sub(s) => crate::sub::open_item(&s),
     }
 }
 
@@ -1052,16 +1032,5 @@ mod tests {
         assert!(c.badge_low);
         assert_eq!(c.corner.as_str(), "已看完");
         assert!(c.show_bar);
-    }
-
-    #[test]
-    fn sub_labels() {
-        let mut s = SubItem {
-            kind: Some(11),
-            ..Default::default()
-        };
-        assert_eq!(sub_label(&s), "收藏夹");
-        s.kind = Some(7);
-        assert_eq!(sub_label(&s), "其它(7)");
     }
 }

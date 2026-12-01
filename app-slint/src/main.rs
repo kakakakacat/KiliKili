@@ -62,6 +62,8 @@
 //!   封面的替换 / 移除框，`fav-folder-sort` / `fav-item-sort` 打开两种排序页，
 //!   `fav-move=from-to` 在排序页里挪一项（#425）。`fav-tab=n` 切收藏页标签、
 //!   `fav-sub=n` 切子标签、`fav-tab-select=n` 长按、`fav-tab-action=n` 点「⋮ / ×」（#426）。
+//!   `sub` 打开我的订阅，`sub-open=n` / `sub-cancel=n` 点开 / 取消订阅第 n 项，
+//!   `sub-detail=<season_id>` 打开一个合集，`sub-desc=0|1`、`sub-page-menu`（#428）。
 //!   `favpanel` 点详情页的「收藏」、`favpanel-long` 长按、`favpanel-toggle=n`
 //!   勾 / 取消第 n 个收藏夹、`favpanel-done` / `favpanel-cancel`、
 //!   `favpanel-quick=0|1` 改快速收藏开关（#427）。
@@ -110,6 +112,7 @@ mod session;
 mod share;
 mod sponsor;
 mod store;
+mod sub;
 mod theme;
 mod toast;
 mod user_logs;
@@ -207,6 +210,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fav_pick::install(&app, rt.handle().clone(), session.clone());
     fav::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    sub::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_tabs::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
@@ -400,6 +404,14 @@ fn schedule_nav(app: &AppWindow) {
                     && !fav_tabs::debug_run(&app, rest)
                 {
                     fav_detail::debug_run(&app, rest);
+                }
+            } else if let Some(rest) = action
+                .strip_prefix("sub")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 我的订阅与合集详情（#428），见 `sub::debug_run`。
+                if let Some(app) = weak.upgrade() {
+                    sub::debug_run(&app, rest);
                 }
             } else if action == "back" {
                 nav::back();

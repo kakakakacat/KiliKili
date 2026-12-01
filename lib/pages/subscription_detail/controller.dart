@@ -27,7 +27,8 @@ class SubDetailController
     subInfo = args['subInfo'];
     heroTag = args['heroTag'];
 
-    if (count != 0) {
+    // 视频数不为 0 就倒序（从最后一页往前翻），判定在 Rust（#428）。
+    if (RustFav.subDetailStartsDesc(subInfo?.mediaCount)) {
       updatePageOrderOnly(true);
       page = 1;
     }
@@ -41,15 +42,16 @@ class SubDetailController
     return response.medias;
   }
 
+  /// 倒序取到第 1 页、正序条数够了就到底；规则在 Rust（#428）。
   @override
   void checkIsEnd(int length) {
-    if (pageDesc) {
-      if (page == 1) isEnd = true;
-    } else {
-      final count = subInfo?.mediaCount;
-      if (count != null && length >= count) {
-        isEnd = true;
-      }
+    if (RustFav.subDetailReachedEnd(
+      pageDesc: pageDesc,
+      page: page,
+      loaded: length,
+      mediaCount: subInfo?.mediaCount,
+    )) {
+      isEnd = true;
     }
   }
 

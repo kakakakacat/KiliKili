@@ -61,6 +61,8 @@ import { SpaceWebPage, SpaceWeb } from "space_web.slint";
 export { SpaceWeb } from "space_web.slint";
 import { SpaceActionLayer, SpaceAction } from "space_action.slint";
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
+import { FollowTypePage, FollowType } from "follow_type.slint";
+export { FollowType } from "follow_type.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
@@ -405,6 +407,8 @@ export component AppWindow inherits Window {
             SpaceSeason.refresh();
         } else if page == 32 {
             SpaceWeb.refresh();
+        } else if page == 36 {
+            FollowType.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -837,6 +841,14 @@ export component AppWindow inherits Window {
         // 网页投稿（#463）。
         space-web-page := SpaceWebPage {
             visible: page == 32;
+            back => {
+                root.back();
+            }
+        }
+
+        // 共同关注与「我关注的人也关注了TA」（#468）。
+        FollowTypePage {
+            visible: page == 36;
             back => {
                 root.back();
             }

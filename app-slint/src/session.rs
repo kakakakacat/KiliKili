@@ -150,6 +150,10 @@ pub mod api {
     pub const ADD_SPECIAL: &str = "/x/relation/tag/special/add";
     pub const DEL_SPECIAL: &str = "/x/relation/tag/special/del";
     pub const MEMBER_CARD_INFO: &str = "/x/web-interface/card";
+    // 共同关注与「我关注的人也关注了TA」（#468），基线 `Api.sameFollowing` /
+    // `followedUp`（不在接口表里，落到主账号）
+    pub const SAME_FOLLOWING: &str = "/x/relation/same/followings";
+    pub const FOLLOWED_UP: &str = "/x/relation/followings/followed_upper";
     // 关注分组管理与设置分组面板（#430），基线 `Api.addUsers` /
     // `createFollowTag` / `updateFollowTag` / `delFollowTag` / `sortFollowTag`
     pub const ADD_USERS: &str = "/x/relation/tags/addUsers";
@@ -493,6 +497,8 @@ mod tests {
             api::ADD_SPECIAL,
             api::DEL_SPECIAL,
             api::MEMBER_CARD_INFO,
+            api::SAME_FOLLOWING,
+            api::FOLLOWED_UP,
             api::ADD_USERS,
             api::CREATE_FOLLOW_TAG,
             api::UPDATE_FOLLOW_TAG,

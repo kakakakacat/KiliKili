@@ -1,0 +1,62 @@
+// 共同关注与「我关注的人也关注了TA」（#468，EPIC #352 模块 6）。照 Flutter
+// `FollowTypePageState`：顶栏标题、网格（每格最宽两张小卡、行高 66）、列表项
+// 同关注页（`FollowItem`，没有关注按钮）。
+//
+// 取数、到底判定、标题文案在 Rust（src/follow_type.rs），这里只摆放、把点击交回去。
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { Theme } from "theme.slint";
+import { FollowCard, UserGrid, UserRow, TopBar } from "follow_page.slint";
+
+export global FollowType {
+    in property <string> title;
+    in property <[FollowCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+
+    callback refresh();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+}
+
+export component FollowTypePage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: FollowType.title;
+            back => {
+                root.back();
+            }
+        }
+
+        grid := UserGrid {
+            count: FollowType.items.length;
+            max-cell-w: Theme.card-max-width * 2;
+            phase: FollowType.phase;
+            error: FollowType.error;
+            footer: FollowType.footer;
+            footer-error: FollowType.footer-error;
+            scroll-token: FollowType.scroll-token;
+            load-more => {
+                FollowType.load-more();
+            }
+            retry => {
+                FollowType.retry();
+            }
+            for item[index] in FollowType.items: UserRow {
+                item: item;
+                x: grid.cell-x(index);
+                y: grid.cell-y(index);
+                width: grid.cell-w;
+                clicked => {
+                    FollowType.clicked(index);
+                }
+            }
+        }
+    }
+}

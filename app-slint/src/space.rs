@@ -164,7 +164,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             "大航海舰队"
         })
     });
-    ui.on_followed(|| not_migrated("共同关注"));
+    ui.on_followed(followed);
     ui.on_tag(|_| not_migrated("站内跳转"));
     ui.on_fan_medal_clicked(|| not_migrated("粉丝勋章"));
     ui.on_pr(|| not_migrated("网页"));
@@ -932,6 +932,20 @@ fn count(i: i32) {
         1 => crate::follow::open_fans(mid, name),
         _ => {}
     }
+}
+
+/// 「xx 等人也关注了TA」：进 #468 的列表（基线 `FollowedPage.toFollowedPage`
+/// 带名片的 mid 与昵称）。
+fn followed() {
+    let Some((mid, name)) = with_state(|s| {
+        let view = current_ref(s)?;
+        let name = view.page.as_ref()?.card.as_ref()?.name.clone();
+        Some((view.mid, name))
+    })
+    .flatten() else {
+        return;
+    };
+    crate::follow_type::open_followed(mid, name);
 }
 
 /// 右键看准确数（基线长按 / 右键：「粉丝: 12345」）。

@@ -19,10 +19,11 @@ class MemberSearchChildController extends CommonListController {
   // dynamic
   String? offset;
 
+  /// 到底判定在 Rust（`space_rules::space_search_is_end`）。`-1` 是还没取过。
   @override
   void checkIsEnd(int length) {
     final count = controller.counts[searchType.index];
-    if (count != -1 && length >= count) {
+    if (count != -1 && rust.spaceSearchIsEnd(total: count, loaded: length)) {
       isEnd = true;
     }
   }

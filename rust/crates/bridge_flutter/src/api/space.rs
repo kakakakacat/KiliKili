@@ -1872,6 +1872,36 @@ pub struct SpaceSearchArchiveItem {
     /// 课堂稿件的跳转地址。
     pub uri: Option<String>,
     pub is_pugv: bool,
+    /// 点开去哪（`bili_domain::space_rules::space_search_open`）。
+    pub open_kind: SpaceSearchOpen,
+}
+
+/// 空间搜索里一条结果点开去哪（`bili_domain::space_rules::SpaceSearchOpen`）。
+#[derive(Debug, Clone, Copy)]
+pub enum SpaceSearchOpen {
+    /// 课堂：按 `uri` 打开课堂页。
+    Pugv,
+    /// 番剧：按 `redirect_url` 打开。
+    Pgc,
+    /// 普通视频：aid 转 BV 号进详情页。
+    Video,
+}
+
+impl From<rules::SpaceSearchOpen> for SpaceSearchOpen {
+    fn from(v: rules::SpaceSearchOpen) -> Self {
+        match v {
+            rules::SpaceSearchOpen::Pugv => Self::Pugv,
+            rules::SpaceSearchOpen::Pgc => Self::Pgc,
+            rules::SpaceSearchOpen::Video => Self::Video,
+        }
+    }
+}
+
+/// 空间搜索是否到底（`bili_domain::space_rules::space_search_is_end`）：总数
+/// 缺省按 0。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_search_is_end(total: Option<i64>, loaded: i64) -> bool {
+    rules::space_search_is_end(total, loaded)
 }
 
 /// 一页 gRPC 投稿搜索。
@@ -1913,6 +1943,7 @@ pub async fn fetch_space_search_archive(
                     .items
                     .into_iter()
                     .map(|i| SpaceSearchArchiveItem {
+                        open_kind: rules::space_search_open(&i).into(),
                         aid: i.aid,
                         title_spans: i
                             .title_spans

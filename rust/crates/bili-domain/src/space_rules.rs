@@ -11,8 +11,8 @@
 //! 由客户端补上，与服务端那份必须长得一样，所以跟数据走。
 
 use crate::space::{
-    CoinLikeArcItem, SpaceArchiveItem, SpaceLive, SpacePage, SpaceTab2, SpaceTab2Item,
-    SpaceTabFilter,
+    CoinLikeArcItem, SpaceArchiveItem, SpaceLive, SpacePage, SpaceSearchArchiveItem, SpaceTab2,
+    SpaceTab2Item, SpaceTabFilter,
 };
 
 // ------------------------------------------------------------ 关系状态
@@ -882,6 +882,38 @@ pub fn space_coin_like_open(item: &CoinLikeArcItem) -> SpaceItemOpen {
     }
 }
 
+// ------------------------------------------------------------ 空间搜索（#466）
+
+/// 空间搜索（搜 TA 的投稿）里一条结果点开去哪（基线 `SearchArchiveGrpc.open`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceSearchOpen {
+    /// 课堂：按 `uri` 打开课堂页（`uri` 缺省时同基线传空串）。
+    Pugv,
+    /// 番剧：按 `redirect_url` 打开。
+    Pgc,
+    /// 普通视频：aid 转 BV 号进详情页，带 `first_cid`。
+    Video,
+}
+
+/// 一条空间搜索结果点开去哪：课堂优先，其次有跳转地址的进番剧，其余是视频。
+#[must_use]
+pub fn space_search_open(item: &SpaceSearchArchiveItem) -> SpaceSearchOpen {
+    if item.is_pugv {
+        SpaceSearchOpen::Pugv
+    } else if has_text(item.redirect_url.as_deref()) {
+        SpaceSearchOpen::Pgc
+    } else {
+        SpaceSearchOpen::Video
+    }
+}
+
+/// 空间搜索是否到底：已加载条数够了服务端给的总数。总数缺省按 0（基线
+/// `total ?? 0`），即缺省就到底。空页到底是列表的通用规则，宿主自己判。
+#[must_use]
+pub fn space_search_is_end(total: Option<i64>, loaded: i64) -> bool {
+    loaded >= total.unwrap_or(0)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -1551,5 +1583,38 @@ mod tests {
             space_coin_like_open(&item(Some("1"), Some(true), None)),
             SpaceItemOpen::None
         );
+    }
+
+    #[test]
+    fn search_open_kinds() {
+        let item = |pugv, redirect: Option<&str>| SpaceSearchArchiveItem {
+            is_pugv: pugv,
+            redirect_url: redirect.map(str::to_owned),
+            ..SpaceSearchArchiveItem::default()
+        };
+        assert_eq!(
+            space_search_open(&item(true, Some("r"))),
+            SpaceSearchOpen::Pugv
+        );
+        assert_eq!(
+            space_search_open(&item(false, Some("r"))),
+            SpaceSearchOpen::Pgc
+        );
+        assert_eq!(
+            space_search_open(&item(false, Some(""))),
+            SpaceSearchOpen::Video
+        );
+        assert_eq!(
+            space_search_open(&item(false, None)),
+            SpaceSearchOpen::Video
+        );
+    }
+
+    #[test]
+    fn search_end_follows_the_total() {
+        assert!(!space_search_is_end(Some(30), 20));
+        assert!(space_search_is_end(Some(30), 30));
+        assert!(space_search_is_end(Some(0), 0));
+        assert!(space_search_is_end(None, 20));
     }
 }

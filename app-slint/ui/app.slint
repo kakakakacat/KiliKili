@@ -55,6 +55,8 @@ import { SpacePage, Space } from "space_page.slint";
 export { Space, SpaceTag } from "space_page.slint";
 import { SpaceArcPage, SpaceArc } from "space_home.slint";
 export { SpaceHome, SpaceArc, SpaceHomeCard, SpaceHomeSection } from "space_home.slint";
+import { SpaceSearchPage, SpaceSearch } from "space_search.slint";
+export { SpaceSearch } from "space_search.slint";
 import { SpaceActionLayer, SpaceAction } from "space_action.slint";
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
@@ -325,6 +327,8 @@ export component AppWindow inherits Window {
             fav-search-page.focus-input();
         } else if page == 24 {
             follow-search-page.focus-input();
+        } else if page == 33 {
+            space-search-page.focus-input();
         }
     }
 
@@ -392,6 +396,8 @@ export component AppWindow inherits Window {
             Space.refresh();
         } else if page == 30 {
             SpaceArc.refresh();
+        } else if page == 33 {
+            SpaceSearch.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -808,6 +814,14 @@ export component AppWindow inherits Window {
 
         SpaceArcPage {
             visible: page == 30;
+            back => {
+                root.back();
+            }
+        }
+
+        // 空间搜索（#466）。页号 31、32 留给 #463 的合集全量页与网页投稿。
+        space-search-page := SpaceSearchPage {
+            visible: page == 33;
             back => {
                 root.back();
             }

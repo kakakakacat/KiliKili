@@ -4256,6 +4256,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpaceSearchArchiveResult dco_decode_space_search_archive_result(dynamic raw);
 
   @protected
+  SpaceSearchOpen dco_decode_space_search_open(dynamic raw);
+
+  @protected
   SpaceSeasonSeries dco_decode_space_season_series(dynamic raw);
 
   @protected
@@ -10048,6 +10051,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpaceSearchArchiveResult sse_decode_space_search_archive_result(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SpaceSearchOpen sse_decode_space_search_open(SseDeserializer deserializer);
 
   @protected
   SpaceSeasonSeries sse_decode_space_season_series(
@@ -17555,6 +17561,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_space_search_archive_result(
     SpaceSearchArchiveResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_space_search_open(
+    SpaceSearchOpen self,
     SseSerializer serializer,
   );
 

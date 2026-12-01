@@ -53,6 +53,8 @@ struct Loaded {
     like: String,
     coin: String,
     favorite: String,
+    /// 收藏数原值：收藏面板（#427）按它加减。
+    favorite_count: i64,
     share: String,
     cover_url: String,
     duration: String,
@@ -359,6 +361,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
         favorite: stat
             .map(|s| display_format::count(s.favorite))
             .unwrap_or_default(),
+        favorite_count: stat.map_or(0, |s| s.favorite),
         share: count(stat.and_then(|s| s.share)),
         cover_url: d
             .pic
@@ -496,6 +499,8 @@ fn show(entry: &Entry) {
     })
     .flatten();
     let d = &entry.detail;
+    // 收藏按钮的高亮与计数（#427）：同一条再摆一次时保留本页的增减。
+    crate::fav_panel::bind(d.aid, d.favorite_count);
     crate::reply::open(d.aid, d.up_mid, d.duration_ms, &d.reply_count);
     if let Some(((bvid, cid), start_ms)) = start {
         eprintln!("[detail] 开播 {bvid} cid={cid} 起播 {start_ms:?}ms");

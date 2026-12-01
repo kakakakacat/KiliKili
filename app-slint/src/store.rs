@@ -66,6 +66,22 @@ impl Store {
         }
     }
 
+    /// 删掉一个键并落盘（键本来就没有时什么也不做）。
+    pub fn remove(&self, key: &str) {
+        let snapshot = {
+            let mut data = self.lock();
+            if data.remove(key).is_none() {
+                return;
+            }
+            data.clone()
+        };
+        if let Some(path) = &self.path
+            && let Err(e) = save(path, &snapshot)
+        {
+            eprintln!("本地存储写入失败（{}）：{e}", path.display());
+        }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Map<String, Value>> {
         self.data.lock().unwrap_or_else(|e| e.into_inner())
     }

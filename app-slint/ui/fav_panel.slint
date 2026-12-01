@@ -1,0 +1,310 @@
+// 详情页的收藏面板（#427），对照 Flutter `lib/pages/fav_panel/view.dart`：
+// 底部弹出、最宽 640、占 70% 高；顶栏「关闭 / 添加到收藏夹 / 新建收藏夹」，
+// 每行「文件夹或锁图标、标题、n个内容(已满) · 公开/私密、勾选框」，已满且
+// 没勾的行置灰不可点；底部「取消 / 完成」。
+// 计数、已满、公开与否、提交差集都在 Rust（bili_domain::mine，#420），
+// 取数与提交在 src/fav_panel.rs。
+import { Spinner, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase } from "feed_grid.slint";
+
+export struct FavPanelItem {
+    title: string,
+    // 已带本次勾选的增减、已格式化的内容数。
+    count: string,
+    full: bool,
+    public: bool,
+    checked: bool,
+}
+
+export global FavPanel {
+    in property <bool> shown;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <[FavPanelItem]> rows;
+    // 「完成」已发出、还没回来。
+    in property <bool> submitting;
+
+    callback toggle(int);
+    callback done();
+    callback cancel();
+    callback retry();
+    callback create();
+}
+
+component Check inherits Rectangle {
+    in property <bool> checked;
+    width: 18px;
+    height: 18px;
+    border-radius: 2px;
+    border-width: checked ? 0 : 2px;
+    border-color: Theme.on-surface-variant;
+    background: checked ? Theme.primary : transparent;
+    if checked: Image {
+        source: @image-url("icons/check.svg");
+        colorize: Theme.on-primary;
+        width: 16px;
+        height: 16px;
+    }
+}
+
+component FolderRow inherits Rectangle {
+    in property <FavPanelItem> item;
+    callback clicked();
+    height: 56px;
+    background: touch.has-hover && !item.full ? Theme.hover-fill : transparent;
+    property <color> dim: item.full ? Theme.outline : Theme.on-surface-variant;
+
+    Image {
+        x: 16px;
+        width: 24px;
+        height: 24px;
+        source: item.public ? @image-url("icons/folder.svg") : @image-url("icons/lock.svg");
+        colorize: item.full ? Theme.outline : Theme.on-surface-variant;
+    }
+
+    Text {
+        x: 56px;
+        y: 9px;
+        width: parent.width - 56px - 56px;
+        text: item.title;
+        font-size: 14px;
+        color: Theme.on-surface;
+        overflow: elide;
+    }
+
+    Text {
+        x: 56px;
+        y: 30px;
+        width: parent.width - 56px - 56px;
+        text: item.count + "个内容" + (item.full ? "(已满)" : "") + " · " + (item.public ? "公开" : "私密");
+        font-size: 12px;
+        color: item.full ? Theme.outline : Theme.on-surface-variant;
+        overflow: elide;
+    }
+
+    if item.full: Image {
+        x: parent.width - 24px - 20px;
+        width: 22px;
+        height: 22px;
+        source: @image-url("icons/indeterminate_check_box.svg");
+        colorize: Theme.outline;
+    }
+    if !item.full: Check {
+        x: parent.width - 18px - 22px;
+        checked: item.checked;
+    }
+
+    touch := TouchArea {
+        enabled: !item.full;
+        mouse-cursor: item.full ? default : pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component PillButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> strong;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: label.preferred-width + 32px;
+    height: 36px;
+    border-radius: 18px;
+    background: strong ? Theme.secondary-container : Theme.on-inverse-surface;
+    opacity: enabled ? 1 : 0.5;
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        color: strong ? Theme.on-secondary-container : Theme.outline;
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 叠层 + 吞点击（要点好几下，不用 PopupWindow）。挂在详情页正文上，
+// 离开详情页（去新建收藏夹页）时跟着隐藏，回来还在。
+export component FavPanelLayer inherits Rectangle {
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            FavPanel.cancel();
+        }
+    }
+
+    sheet := Rectangle {
+        width: min(root.width, 640px);
+        height: root.height * 0.7;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: Theme.surface-container-low;
+        clip: true;
+        TouchArea { }
+
+        // 顶栏
+        Rectangle {
+            x: 4px;
+            y: 8px;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: close-touch.has-hover ? Theme.hover-fill : transparent;
+            Image {
+                source: @image-url("icons/close.svg");
+                colorize: Theme.on-surface-variant;
+                width: 24px;
+                height: 24px;
+            }
+
+            close-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    FavPanel.cancel();
+                }
+            }
+        }
+
+        Text {
+            x: 56px;
+            y: 8px;
+            height: 40px;
+            text: "添加到收藏夹";
+            font-size: 20px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            x: sheet.width - self.width - 16px;
+            y: 8px;
+            width: create-row.preferred-width + 28px;
+            height: 40px;
+            border-radius: 20px;
+            background: create-touch.has-hover ? Theme.hover-fill : transparent;
+            create-row := HorizontalLayout {
+                x: 14px;
+                width: self.preferred-width;
+                height: parent.height;
+                spacing: 6px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/add.svg");
+                    colorize: Theme.primary;
+                    width: 20px;
+                    height: 20px;
+                }
+
+                Text {
+                    text: "新建收藏夹";
+                    font-size: 14px;
+                    color: Theme.primary;
+                    vertical-alignment: center;
+                }
+            }
+
+            create-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    FavPanel.create();
+                }
+            }
+        }
+
+        property <length> body-y: 56px;
+        property <length> foot-h: 61px;
+        property <length> body-h: sheet.height - body-y - foot-h;
+
+        if FavPanel.phase == FeedPhase.loading: Rectangle {
+            y: body-y;
+            height: body-h;
+            Spinner {
+                width: 40px;
+                height: 40px;
+                indeterminate: true;
+            }
+        }
+
+        if FavPanel.phase == FeedPhase.error: Rectangle {
+            y: body-y;
+            height: body-h;
+            Text {
+                y: parent.height / 2 - 30px;
+                width: parent.width - 48px;
+                text: FavPanel.error;
+                font-size: 14px;
+                color: Theme.on-surface-variant;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            PillButton {
+                y: parent.height / 2 + 10px;
+                text: "重试";
+                strong: true;
+                clicked => {
+                    FavPanel.retry();
+                }
+            }
+        }
+
+        if FavPanel.phase == FeedPhase.ready: ScrollView {
+            x: 0;
+            y: body-y;
+            width: sheet.width;
+            height: body-h;
+            content-height: FavPanel.rows.length * 56px;
+            for item[i] in FavPanel.rows: FolderRow {
+                y: i * 56px;
+                width: sheet.width;
+                item: item;
+                clicked => {
+                    FavPanel.toggle(i);
+                }
+            }
+        }
+
+        // 底栏
+        Rectangle {
+            y: sheet.height - foot-h;
+            height: 1px;
+            background: Theme.outline.transparentize(0.9);
+        }
+
+        HorizontalLayout {
+            x: 0;
+            y: sheet.height - foot-h + 1px;
+            width: sheet.width;
+            height: foot-h - 1px;
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 25px;
+            alignment: end;
+            PillButton {
+                text: "取消";
+                clicked => {
+                    FavPanel.cancel();
+                }
+            }
+
+            PillButton {
+                text: FavPanel.submitting ? "请求中" : "完成";
+                strong: true;
+                enabled: FavPanel.phase == FeedPhase.ready && !FavPanel.submitting;
+                clicked => {
+                    FavPanel.done();
+                }
+            }
+        }
+    }
+}

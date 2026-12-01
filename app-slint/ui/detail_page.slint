@@ -2,8 +2,8 @@
 // `lib/pages/video/introduction/ugc/`（简介面板）与 `related/`（相关推荐）。
 //
 // 本单只到「看得见」：播放区先放封面占位，播放器另一单（#370）接进来后在
-// 这里汇合；点赞 / 投币 / 收藏只显示计数，写操作要登录（模块 4 之后）；
-// 分享菜单见 `ShareButton`（#389）。
+// 这里汇合；点赞 / 投币只显示计数（写操作另开单）；收藏可点（#427，
+// 面板见 fav_panel.slint）；分享菜单见 `ShareButton`（#389）。
 // 评论、弹幕、选集切换播放都不在本单（后来分别由 #382、#380、#373 接上；
 // 评论在「评论」标签里，见 reply_list.slint）。
 //
@@ -23,6 +23,7 @@ import { Nav } from "nav.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
+import { FavPanelLayer, FavPanel } from "fav_panel.slint";
 
 // 分 P / 合集里的一行。
 export struct PartRow {
@@ -55,6 +56,10 @@ export global DetailFeed {
     in property <string> coin;
     in property <string> favorite;
     in property <string> share;
+    // 已收藏（#427）：收藏按钮高亮。点按 / 长按交给 src/fav_panel.rs。
+    in property <bool> faved;
+    callback fav-tap();
+    callback fav-long();
 
     // 播放区占位用的封面与时长。
     in property <image> cover;
@@ -112,13 +117,19 @@ component Stat inherits HorizontalLayout {
     }
 }
 
-// 点赞 / 投币 / 收藏 / 分享：图标在上，计数在下。点赞 / 投币 / 收藏只读
-// （写操作要登录）；分享可点（#389）。
+// 点赞 / 投币 / 收藏 / 分享：图标在上，计数在下。点赞 / 投币只读；收藏
+// 可点、可长按（#427）；分享可点（#389）。
 component ActionItem inherits Rectangle {
     in property <image> icon;
     in property <string> text;
     in property <bool> enabled;
+    // 高亮（已收藏）：图标与计数用主色（基线 `ActionItem.selectStatus`）。
+    in property <bool> selected;
+    // 接长按：按住 500ms 算长按，松开不再算点按。
+    in property <bool> long-press;
     callback clicked();
+    callback long-pressed();
+    property <bool> long-fired;
     // 四个等分一行（Flutter 的 actionGrid 也是等宽四格）。
     horizontal-stretch: 1;
     min-width: 64px;
@@ -130,7 +141,7 @@ component ActionItem inherits Rectangle {
         alignment: center;
         Image {
             source: icon;
-            colorize: Theme.on-surface-variant;
+            colorize: root.selected ? Theme.primary : Theme.on-surface-variant;
             width: 22px;
             height: 22px;
             x: (parent.width - self.width) / 2;
@@ -138,17 +149,47 @@ component ActionItem inherits Rectangle {
 
         Text {
             text: text;
-            color: Theme.on-surface-variant;
+            color: root.selected ? Theme.primary : Theme.on-surface-variant;
             font-size: 12px;
             horizontal-alignment: center;
+        }
+    }
+
+    long-timer := Timer {
+        interval: 500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.long-fired = true;
+            root.long-pressed();
         }
     }
 
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
+        pointer-event(e) => {
+            if !root.long-press {
+                return;
+            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.long-fired = false;
+                long-timer.running = true;
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                long-timer.running = false;
+            }
+        }
+        moved => {
+            // 按住后拖出去不算长按。
+            if !self.has-hover {
+                long-timer.running = false;
+            }
+        }
         clicked => {
-            root.clicked();
+            if !root.long-fired {
+                root.clicked();
+            }
+            root.long-fired = false;
         }
     }
 }
@@ -473,8 +514,17 @@ component Intro inherits VerticalLayout {
         }
 
         ActionItem {
-            icon: @image-url("icons/star.svg");
+            icon: DetailFeed.faved ? @image-url("icons/star.svg") : @image-url("icons/star_border.svg");
             text: DetailFeed.favorite;
+            selected: DetailFeed.faved;
+            enabled: true;
+            long-press: true;
+            clicked => {
+                DetailFeed.fav-tap();
+            }
+            long-pressed => {
+                DetailFeed.fav-long();
+            }
         }
 
         ShareButton { }
@@ -832,6 +882,12 @@ export component DetailPage inherits Rectangle {
 
             // 评论写操作的面板（#386）：发评论、菜单、举报，叠在正文最上层。
             if !Player.fullscreen: ReplyWriteLayer {
+                width: body.width;
+                height: body.height;
+            }
+
+            // 收藏面板（#427）。
+            if FavPanel.shown && !Player.fullscreen: FavPanelLayer {
                 width: body.width;
                 height: body.height;
             }

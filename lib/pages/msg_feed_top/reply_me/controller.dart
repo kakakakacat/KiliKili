@@ -1,9 +1,12 @@
+import 'package:kilikili/pages/msg_feed_top/unread_snapshot.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
 import 'package:kilikili/services/rust/rust_msg.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
 class ReplyMeController extends CommonListController<ReplyFeed, ReplyFeedItem> {
+  final unread = FeedUnreadSnapshot((counts) => counts.reply);
+
   int? cursor;
   int? cursorTime;
 
@@ -25,14 +28,29 @@ class ReplyMeController extends CommonListController<ReplyFeed, ReplyFeedItem> {
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.value();
+    unread.reset();
     cursor = null;
     cursorTime = null;
     return super.onRefresh();
   }
 
   @override
-  Future<LoadingState<ReplyFeed>> customGetData() =>
-      RustMsg.msgFeedReplyMe(cursor: cursor, cursorTime: cursorTime);
+  Future<LoadingState<ReplyFeed>> customGetData() async {
+    await unread.capture();
+    final result = await RustMsg.msgFeedReplyMe(
+      cursor: cursor,
+      cursorTime: cursorTime,
+    );
+    if (result case Success(:final response)) {
+      unread.add(
+        itemIds: response.items.map((item) => item.id).toList(),
+        times: response.items.map((item) => item.replyTime ?? 0).toList(),
+        lastViewAt: response.lastViewAt,
+      );
+    }
+    return result;
+  }
 
   Future<void> onRemove(Object? id, int index) async {
     try {

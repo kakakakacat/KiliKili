@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kilikili/rust/api/msg.dart' as msg_api;
+import 'package:kilikili/services/rust/rust_msg.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
 import 'bridge_env.dart';
@@ -81,6 +82,26 @@ void main() {
   tearDownAll(() async {
     if (bridgeTestsRequested) await closeRustBridge();
   });
+
+  test('分类新消息跨 FFI：时间边界、计数翻页与赞的未读段', () {
+    expect(
+      RustMsg.feedUnreadFlags(
+        times: [102, 100, 99],
+        lastViewAt: 100,
+        unreadCount: 3,
+        offset: 0,
+      ),
+      [true, false, false],
+    );
+    expect(
+      RustMsg.feedUnreadFlags(times: [0, 0, 0], unreadCount: 4, offset: 3),
+      [true, false, false],
+    );
+    expect(RustMsg.feedUnreadFlags(times: [0], offset: 0), [false]);
+    expect(RustMsg.feedUnreadFlags(times: [0], offset: 0, latest: true), [
+      true,
+    ]);
+  }, skip: bridgeSkip);
 
   // ------------------------------------------------ csrf 的双字段形态
 

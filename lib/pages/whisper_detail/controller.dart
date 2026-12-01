@@ -44,23 +44,13 @@ class WhisperDetailController
     final msgs = response.response.messages;
     if (msgs.isNotEmpty) {
       msgSeqno = msgs.last.msgSeqno;
-      // 「对方主动回复或关注你前，最多发送 1 条消息」那条提示单独成页时
-      // 不要标已读——标了之后这条提示就再也不显示了。基线的判据是
-      // 「整页只有一条，且类型与来源都是 18」，照搬。
-      final isLonelyTip =
-          msgs.length == 1 &&
-          msgs.last.kind == ImMsgKind.tipMessage &&
-          msgs.last.msgSource == 18;
-      if (!isLonelyTip) {
-        ackSessionMsg(msgs.last.msgSeqno);
-      }
       msgs.removeWhere((e) => e.kind == ImMsgKind.drawBack);
       (eInfos ??= <ImEmote>[]).addAll(response.response.emotes);
     }
     return false;
   }
 
-  /// 消息标记已读。位点来自这一页最老那条。
+  /// 消息标记已读。位点由 Rust 从最新消息计算，与向前翻页的游标分开。
   Future<void> ackSessionMsg(int ackSeqno) async {
     final res = await RustMsg.ackSessionMsg(
       talkerId: talkerId,
@@ -160,8 +150,19 @@ class WhisperDetailController
   }
 
   @override
-  Future<LoadingState<ImMessagePage>> customGetData() =>
-      RustIm.messages(talkerId: talkerId, endSeqno: msgSeqno);
+  Future<LoadingState<ImMessagePage>> customGetData() async {
+    final result = await RustIm.messages(
+      talkerId: talkerId,
+      endSeqno: msgSeqno,
+    );
+    if (result case Success(:final response)) {
+      if (msgSeqno == null && response.readSeqno != null) {
+        final seqno = response.readSeqno!;
+        await ackSessionMsg(seqno);
+      }
+    }
+    return result;
+  }
 
   Future<LoadingState> onReport(
     ImMessage item,

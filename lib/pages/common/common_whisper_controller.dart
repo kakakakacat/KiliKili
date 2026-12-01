@@ -39,8 +39,8 @@ abstract class CommonWhisperController<R>
 
   /// 把第 [index] 条的未读清掉（本地）。
   ///
-  /// 「标为已读」成功后、以及点进会话时调用。只改本地那一条——远端已经
-  /// 由调用方标过了，或者（点进会话时）由详情页的已读位点负责。
+  /// 只在「标为已读」成功后调用。进入会话不预先清零，返回时重新取
+  /// 服务端状态，避免详情取数或已读请求失败后仍显示成已读。
   void onAcked(int index) {
     final list = loadingState.value.data;
     final item = list?.elementAtOrNull(index);

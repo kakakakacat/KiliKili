@@ -12,6 +12,7 @@ import 'package:kilikili/services/rust_core.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/wbi_sign.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show Int64List;
 
 export 'package:kilikili/rust/api/msg.dart'
     show
@@ -267,6 +268,20 @@ abstract final class RustMsg {
       return _crashed('删除系统通知', e, st);
     }
   }
+
+  static List<bool> feedUnreadFlags({
+    required List<int> times,
+    int? lastViewAt,
+    int? unreadCount,
+    required int offset,
+    bool latest = false,
+  }) => rust_api.feedUnreadFlags(
+    times: Int64List.fromList(times),
+    lastViewAt: lastViewAt,
+    unreadCount: unreadCount,
+    offset: BigInt.from(offset),
+    latest: latest,
+  );
 
   // ------------------------------------------------------------ 未读数
 

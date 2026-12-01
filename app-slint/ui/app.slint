@@ -55,7 +55,10 @@ import { SpacePage, Space } from "space_page.slint";
 export { Space, SpaceTag } from "space_page.slint";
 import { SpaceArcPage, SpaceArc } from "space_home.slint";
 export { SpaceHome, SpaceArc, SpaceHomeCard, SpaceHomeSection } from "space_home.slint";
-export { SpaceVideo, SpaceVideoCard } from "space_video.slint";
+export { SpaceVideo, SpaceVideoCard, SpaceSeason } from "space_video.slint";
+import { SpaceSeasonPage, SpaceSeason } from "space_video.slint";
+import { SpaceWebPage, SpaceWeb } from "space_web.slint";
+export { SpaceWeb } from "space_web.slint";
 import { SpaceActionLayer, SpaceAction } from "space_action.slint";
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
@@ -281,6 +284,11 @@ export component AppWindow inherits Window {
         sub-detail-page.show-page-menu();
     }
 
+    // 调试出图（KK_NAV 的 space-web-order-menu）：网页投稿的排序菜单（#463）。
+    public function show-space-web-order-menu() {
+        space-web-page.show-order-menu();
+    }
+
     // 调试出图（KK_NAV 的 follow-more）。
     public function show-follow-more-menu() {
         follow-page.show-more-menu();
@@ -393,6 +401,10 @@ export component AppWindow inherits Window {
             Space.refresh();
         } else if page == 30 {
             SpaceArc.refresh();
+        } else if page == 31 {
+            SpaceSeason.refresh();
+        } else if page == 32 {
+            SpaceWeb.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -809,6 +821,22 @@ export component AppWindow inherits Window {
 
         SpaceArcPage {
             visible: page == 30;
+            back => {
+                root.back();
+            }
+        }
+
+        // 单个合集 / 列表（#463）。
+        SpaceSeasonPage {
+            visible: page == 31;
+            back => {
+                root.back();
+            }
+        }
+
+        // 网页投稿（#463）。
+        space-web-page := SpaceWebPage {
+            visible: page == 32;
             back => {
                 root.back();
             }

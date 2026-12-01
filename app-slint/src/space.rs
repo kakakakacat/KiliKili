@@ -973,6 +973,9 @@ pub fn debug_run(rest: &str) {
         || rest
             .strip_prefix("-arc")
             .is_some_and(crate::space_arc::debug_run)
+        || rest
+            .strip_prefix("-web")
+            .is_some_and(crate::space_web::debug_run)
     {
         return;
     }

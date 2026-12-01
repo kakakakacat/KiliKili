@@ -11,6 +11,7 @@ pub mod danmaku;
 pub mod danmaku_filter;
 pub mod dyn_card;
 pub mod dyn_list;
+pub mod dyn_publish;
 pub mod dyn_rich;
 pub mod dyn_up;
 pub mod dynamic;

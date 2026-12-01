@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:kilikili/common/widgets/scroll_physics.dart' show ReloadMixin;
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/reply.dart';
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/models_new/dynamic/dyn_mention/item.dart';
 import 'package:kilikili/pages/common/dyn/common_dyn_controller.dart';
 import 'package:kilikili/pages/common/reply/reply_controller.dart';
+import 'package:kilikili/services/rust/rust_dyn_publish.dart';
 import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/utils/id_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -79,17 +79,22 @@ class DynamicDetailController extends CommonDynController
   }
 
   Future<void> onSetReplySubject(int action) async {
-    final res = await ReplyHttp.replySubjectModify(
+    final res = await RustDynPublish.replySubjectModify(
       oid: oid,
       type: replyType,
       action: action,
     );
-    if (res.isSuccess) {
-      Timer(const Duration(milliseconds: 500), () {
-        if (!isClosed) {
-          onReload();
-        }
-      });
+    switch (res) {
+      case Success(:final response):
+        if (response != null) SmartDialog.showToast(response);
+        Timer(const Duration(milliseconds: 500), () {
+          if (!isClosed) {
+            onReload();
+          }
+        });
+      case Error(:final errMsg):
+        SmartDialog.showToast(errMsg.toString());
+      default:
     }
   }
 

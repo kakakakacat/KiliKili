@@ -64,8 +64,8 @@ export 'package:kilikili/rust/api/msg.dart'
 /// `uploadImage` / `uploadBfs` 当时卡在「multipart 与上传取消是一项还没有
 /// 决策的传输能力」上，后来由 **ADR-015 / #193** 决策并迁走，现在在
 /// `lib/services/rust/rust_upload.dart`。`createTextDynamic` 无调用点，随
-/// S12 删除。只剩 `removeDynamic` 仍在 `MsgHttp` 里——它属于动态域，归
-/// S5 续单 **#150**。
+/// S12 删除。最后一条 `removeDynamic` 属于动态域，随 #489 迁到
+/// `lib/services/rust/rust_dyn_publish.dart`，`lib/http/msg.dart` 已整个删除。
 abstract final class RustMsg {
   /// 与基线 `BaseOptions` 一致的超时（`lib/http/init.dart`）。
   static const int _timeoutMs = 10000;

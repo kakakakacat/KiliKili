@@ -14,6 +14,8 @@ import 'package:kilikili/models_new/dynamic/dyn_mention/item.dart';
 import 'package:kilikili/services/rust/rust_live.dart' show LiveEmoticon;
 import 'package:kilikili/pages/common/publish/common_publish_page.dart';
 import 'package:kilikili/pages/dynamics_mention/view.dart';
+import 'package:kilikili/services/rust/rust_dyn_publish.dart'
+    show DynEditItem, DynEditKind;
 import 'package:kilikili/services/rust/rust_reply.dart' as e;
 import 'package:kilikili/services/rust/rust_upload.dart';
 import 'package:kilikili/utils/cache_manager.dart';
@@ -300,51 +302,22 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
     }
   }
 
-  List<Map<String, dynamic>>? getRichContent() {
-    if (editController.items.isEmpty) return null;
-    final list = <Map<String, dynamic>>[];
-    for (final e in editController.items) {
-      switch (e.type) {
-        case .text || .composing || .common || .latex:
-          list.add({
-            "raw_text": e.text,
-            "type": 1,
-            "biz_id": "",
-          });
-        case .at:
-          list
-            ..add({
-              "raw_text": '@${e.rawText}',
-              "type": 2,
-              "biz_id": e.id,
-            })
-            ..add({
-              "raw_text": ' ',
-              "type": 1,
-              "biz_id": "",
-            });
-        case .emoji:
-          list.add({
-            "raw_text": e.rawText,
-            "type": 9,
-            "biz_id": "",
-          });
-        case .vote:
-          list
-            ..add({
-              "raw_text": e.rawText,
-              "type": 4,
-              "biz_id": e.id,
-            })
-            ..add({
-              "raw_text": ' ',
-              "type": 1,
-              "biz_id": "",
-            });
-      }
-    }
-    return list;
-  }
+  /// 编辑器里的段落，原样交给 Rust 拼正文节点（`bili_domain::dyn_publish`，
+  /// #489）。宿主自己的「输入中」「普通」「公式」几种都按文字段交。
+  List<DynEditItem> get dynEditItems => [
+    for (final e in editController.items)
+      DynEditItem(
+        kind: switch (e.type) {
+          .text || .composing || .common || .latex => DynEditKind.text,
+          .at => DynEditKind.at,
+          .emoji => DynEditKind.emoji,
+          .vote => DynEditKind.vote,
+        },
+        text: e.text,
+        rawText: e.rawText,
+        id: e.id,
+      ),
+  ];
 
   late double _mentionOffset = 0;
   MentionItem? get topMentionItem => null;

@@ -29,7 +29,8 @@ export 'package:kilikili/rust/api/reply.dart'
 ///
 /// 基线对应的 `ReplyHttp.replyList` / `replyReplyList` / `replyInteraction`
 /// / `getEmoteList` 已随本次迁移删除，按 ADR-011 决策四不留降级开关。写操作
-/// （点赞/点踩/置顶/举报/开关评论区）仍在 `ReplyHttp`，等 #50。
+/// 点赞/点踩/置顶/举报随 #386 迁到 `rust_reply_write.dart`，开关评论区随 #489
+/// 迁到 `rust_dyn_publish.dart`，`lib/http/reply.dart` 已整个删除。
 ///
 /// ## 评论区 UI 走的是 gRPC，不是这里
 ///

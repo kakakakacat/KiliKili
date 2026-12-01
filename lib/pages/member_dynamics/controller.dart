@@ -2,7 +2,7 @@ import 'package:kilikili/rust/api/dyn_feed.dart' as feed_api;
 import 'package:kilikili/services/rust/dyn_feed_compat.dart';
 import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/msg.dart';
+import 'package:kilikili/services/rust/rust_dyn_publish.dart';
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
 import 'package:kilikili/utils/storage_pref.dart';
@@ -55,7 +55,7 @@ class MemberDynamicsController
       );
 
   Future<void> onRemove(dynamic dynamicId) async {
-    final res = await MsgHttp.removeDynamic(dynIdStr: dynamicId);
+    final res = await RustDynPublish.remove(dynIdStr: dynamicId);
     if (res.isSuccess) {
       loadingState
         ..value.data!.removeWhere((item) => item.idStr == dynamicId)

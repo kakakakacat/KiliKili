@@ -1,5 +1,5 @@
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/msg.dart';
+import 'package:kilikili/services/rust/rust_dyn_publish.dart';
 import 'package:kilikili/models/common/dynamic/dynamics_type.dart';
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/pages/common/common_controller.dart';
@@ -62,7 +62,7 @@ class DynamicsTabController
       );
 
   Future<void> onRemove(int index, dynamic dynamicId) async {
-    final res = await MsgHttp.removeDynamic(dynIdStr: dynamicId);
+    final res = await RustDynPublish.remove(dynIdStr: dynamicId);
     if (res.isSuccess) {
       loadingState
         ..value.data!.removeAt(index)

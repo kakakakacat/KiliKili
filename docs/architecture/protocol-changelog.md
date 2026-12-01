@@ -303,3 +303,16 @@ csrf 在查询串。与基线不同的一处：multipart 的文件名是固定�
 （基线是本地文件名），服务端是否按扩展名判类型未验证。都没有登录态真机
 验证。
 
+
+## 2026-12-02：发布 / 转发 / 编辑 / 删除动态与评论区开关迁入 Rust（#489）
+
+`/x/dynamic/feed/create/dyn`、`/x/dynamic/feed/edit/dyn`、
+`/x/dynamic/feed/operate/remove`、`/x/v2/reply/subject/modify` 从
+`DynamicsHttp` / `MsgHttp` / `ReplyHttp` 搬到 `bili_api::dyn_publish`，
+`dyn_req`（`scene` / `option` / `upload_id` / `contents` / `topic` /
+`attach_card`）与 `web_repost_src` 的形状与基线逐键一致，正文节点与
+`scene` 等规则在 `bili_domain::dyn_publish`。全部落主账号；发布、删除的 csrf
+在查询串，评论区开关在表单体，编辑接口的 csrf 与 `w_dyn_req.*` 一起在 WBI
+签名覆盖的查询串里（与基线 `WbiSign.makSign` 同）。与基线不同的两处：删除
+不再带从没有调用点传过的 `dyn_type` / `rid_str`；`biz_id`、`raw_text` 缺值时
+发空串而不是 `null`。都没有登录态真机验证。

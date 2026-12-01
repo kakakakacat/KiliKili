@@ -132,6 +132,19 @@ pub mod api {
     pub const DEL_FAV_TOPIC: &str = "/x/topic/fav/sub/cancel";
     pub const FAV_PUGV: &str = "/pugv/app/web/favorite/page";
     pub const DEL_FAV_PUGV: &str = "/pugv/app/web/favorite/del";
+    // 关注 / 粉丝（#429），基线 `Api.followings` / `fans` / `followUpTag` /
+    // `followUpGroup` / `followSearch` / `relation` / `relationMod` /
+    // `addSpecial` / `delSpecial` / `memberCardInfo`
+    pub const FOLLOWINGS: &str = "/x/relation/followings";
+    pub const FANS: &str = "/x/relation/fans";
+    pub const FOLLOW_UP_TAG: &str = "/x/relation/tags";
+    pub const FOLLOW_UP_GROUP: &str = "/x/relation/tag";
+    pub const FOLLOW_SEARCH: &str = "/x/relation/followings/search";
+    pub const RELATION: &str = "/x/relation";
+    pub const RELATION_MOD: &str = "/x/relation/modify";
+    pub const ADD_SPECIAL: &str = "/x/relation/tag/special/add";
+    pub const DEL_SPECIAL: &str = "/x/relation/tag/special/del";
+    pub const MEMBER_CARD_INFO: &str = "/x/web-interface/card";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -449,6 +462,16 @@ mod tests {
             api::DEL_FAV_TOPIC,
             api::FAV_PUGV,
             api::DEL_FAV_PUGV,
+            api::FOLLOWINGS,
+            api::FANS,
+            api::FOLLOW_UP_TAG,
+            api::FOLLOW_UP_GROUP,
+            api::FOLLOW_SEARCH,
+            api::RELATION,
+            api::RELATION_MOD,
+            api::ADD_SPECIAL,
+            api::DEL_SPECIAL,
+            api::MEMBER_CARD_INFO,
         ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }

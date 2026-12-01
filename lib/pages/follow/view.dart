@@ -11,7 +11,7 @@ import 'package:kilikili/pages/follow/child/child_controller.dart';
 import 'package:kilikili/pages/follow/child/child_view.dart';
 import 'package:kilikili/pages/follow/controller.dart';
 import 'package:kilikili/pages/follow_tag_sort/view.dart';
-import 'package:kilikili/utils/bili_utils.dart';
+import 'package:kilikili/services/rust/rust_relation.dart';
 import 'package:kilikili/utils/parse_int.dart';
 import 'package:kilikili/utils/platform_utils.dart';
 import 'package:kilikili/utils/request_utils.dart';
@@ -169,7 +169,7 @@ class _FollowPageState extends State<FollowPage>
                 return Obx(() {
                   final item = _followController.tabs[index];
                   int? count = item.count;
-                  if (BiliUtils.isCustomFollowTag(item.tagid)) {
+                  if (RustRelation.isCustomFollowTag(item.tagid)) {
                     return GestureDetector(
                       behavior: HitTestBehavior.translucent,
                       onLongPress: () {

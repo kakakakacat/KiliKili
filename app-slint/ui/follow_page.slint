@@ -1,0 +1,841 @@
+// 关注列表、关注搜索与粉丝列表（#429，EPIC #351 模块 5）。照 Flutter
+// `FollowPage`（顶部按分组分标签、每组一列用户、右下角「最近关注 / 最常访问」
+// 切排序、顶栏新建分组 / 分组排序 / 搜索 / 黑名单）、`FollowSearchPage`
+// 与 `FansPage`（网格，长按 / 右键移除粉丝）。
+//
+// 取数、到底判定、关注按钮的状态在 Rust（src/follow.rs、`bili_domain::user_list`），
+// 这里只摆放、把点击交回去。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { MenuRow, ConfirmLayer, Tab } from "history_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// 列表里的一个人。文案由 Rust 写好。
+export struct FollowCard {
+    name: string,
+    sign: string,
+    face: image,
+    face-url: string,
+    // 认证角标：-1 无，0 个人，1 机构（基线 `PendantAvatar.officialType`）。
+    verify: int,
+    // 右侧的「关注 / 已关注」按钮：只在看自己的关注时有。
+    show-button: bool,
+    following: bool,
+}
+
+export global Follow {
+    in property <string> title;
+    in property <bool> owner;
+    // 分组标签（含人数）；只有看自己的关注、分组取到了才有。
+    in property <[string]> tabs;
+    // 对应标签是不是自建分组（标签后面画「≡」，长按 / 右键弹管理菜单）。
+    in property <[bool]> tab-custom;
+    in property <int> current-tab;
+    // 右下角排序按钮的文字。
+    in property <string> order-title;
+
+    in property <[FollowCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+
+    // 「已关注」的操作菜单：空串不显示；标题是那个人的昵称。
+    in property <string> sheet-name;
+    in property <bool> sheet-special;
+
+    callback refresh();
+    callback load-more();
+    callback retry();
+    callback select-tab(int);
+    callback tag-menu(int);
+    callback clicked(int);
+    callback button(int);
+    callback toggle-order();
+    callback search();
+    callback create-tag();
+    callback sort-tags();
+    callback blacklist();
+    // 0 特别关注、1 设置分组、2 取消关注。
+    callback sheet-choose(int);
+    callback sheet-close();
+}
+
+export global FollowSearch {
+    in-out property <string> keyword;
+    in property <bool> searched;
+    in property <[FollowCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+
+    callback submit();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+}
+
+export global Fans {
+    in property <string> title;
+    in property <bool> owner;
+    in property <[FollowCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    // 移除粉丝的确认框：空串不显示。
+    in property <string> confirm-text;
+
+    callback refresh();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    // 长按 / 右键（只有看自己的粉丝时才弹确认框，Rust 判）。
+    callback remove(int);
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+// 一行用户（基线 `FollowItem` / `FollowTypeItem`）：头像 45、昵称、签名，
+// 右侧可选「关注 / 已关注」。
+component UserRow inherits Rectangle {
+    in property <FollowCard> item;
+    callback clicked();
+    callback long-pressed();
+    callback button();
+    // 长按：按下后 500ms 还没松开就算；右键直接算。
+    property <bool> armed;
+    property <bool> swallow-click;
+    height: 66px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.long-pressed();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        moved => {
+            root.armed = false;
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.long-pressed();
+        }
+    }
+
+    avatar := Rectangle {
+        x: 12px;
+        y: (parent.height - self.height) / 2;
+        width: 45px;
+        height: 45px;
+        Rectangle {
+            border-radius: self.width / 2;
+            clip: true;
+            background: Theme.surface-container-highest;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.face;
+                image-fit: ImageFit.cover;
+            }
+        }
+
+        if item.verify >= 0: Rectangle {
+            x: parent.width - 14px;
+            y: parent.height - 14px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            border-width: 1.5px;
+            border-color: Theme.surface;
+            background: item.verify == 1 ? #4a9ff5 : #f5b301;
+        }
+    }
+
+    btn := Rectangle {
+        visible: item.show-button;
+        x: parent.width - self.width - 12px;
+        y: (parent.height - self.height) / 2;
+        width: item.show-button ? btn-text.preferred-width + 30px : 0px;
+        height: 30px;
+        border-radius: 15px;
+        background: item.following ? Theme.on-inverse-surface : Theme.secondary-container;
+        btn-text := Text {
+            text: item.following ? "已关注" : "关注";
+            font-size: 12px;
+            color: item.following ? Theme.outline : Theme.on-secondary-container;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.button();
+            }
+        }
+    }
+
+    VerticalLayout {
+        x: avatar.x + avatar.width + 10px;
+        width: (item.show-button ? btn.x - 10px : parent.width - 12px) - self.x;
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: item.name;
+            font-size: 14px;
+            color: Theme.on-surface;
+            overflow: elide;
+        }
+
+        if item.sign != "": Text {
+            text: item.sign;
+            font-size: 13px;
+            color: Theme.outline;
+            overflow: elide;
+        }
+    }
+}
+
+// 用户列表：骨架、错误 / 空态、到底加载、页脚。`max-cell-w` 是每格的最大宽度
+// （基线粉丝页 `SliverGridDelegateWithMaxCrossAxisExtent(smallCardWidth * 2)`；
+// 关注页是单列，给一个够大的值）。行高固定 66，不用 ListView 也能自算高度。
+component UserGrid inherits Rectangle {
+    in property <int> count;
+    in property <length> max-cell-w: 100000px;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    in property <length> bottom-pad: 0px;
+    out property <int> cols: max(1, ceil(root.width / max-cell-w));
+    out property <length> cell-w: root.width / cols;
+    out property <length> cell-h: 66px;
+    callback load-more();
+    callback retry();
+
+    pure public function cell-x(i: int) -> length {
+        mod(i, cols) * cell-w
+    }
+    pure public function cell-y(i: int) -> length {
+        floor(i / cols) * cell-h
+    }
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+
+    property <int> rows: ceil(count / cols);
+    property <bool> show-list: phase == FeedPhase.ready && count > 0;
+    property <length> body-h: show-list ? rows * cell-h + 64px + bottom-pad : root.height;
+
+    function maybe-load-more() {
+        if phase == FeedPhase.ready && footer == FooterPhase.idle && count > 0 {
+            if -list.content-y + list.visible-height + cell-h + root.height / 2 >= list.content-height {
+                load-more();
+            }
+        }
+    }
+
+    list := ScrollView {
+        width: root.width;
+        height: root.height;
+        content-height: body-h;
+        if !show-list && phase == FeedPhase.loading: Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: body-h;
+            clip: true;
+            for c in cols * 12: Rectangle {
+                x: mod(c, cols) * cell-w;
+                y: floor(c / cols) * cell-h;
+                width: cell-w;
+                height: cell-h;
+                Rectangle {
+                    x: 12px;
+                    width: 45px;
+                    height: 45px;
+                    border-radius: 22.5px;
+                    background: Theme.surface-container-highest;
+                }
+
+                Rectangle {
+                    x: 67px;
+                    y: 16px;
+                    width: min(140px, parent.width - 80px);
+                    height: 13px;
+                    border-radius: 4px;
+                    background: Theme.surface-container-highest;
+                }
+
+                Rectangle {
+                    x: 67px;
+                    y: 37px;
+                    width: min(220px, parent.width - 80px);
+                    height: 12px;
+                    border-radius: 4px;
+                    background: Theme.surface-container-highest;
+                }
+            }
+        }
+        if !show-list && phase != FeedPhase.loading: EmptyState {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: body-h;
+            text: phase == FeedPhase.error ? root.error : "没有数据";
+            retry => {
+                root.retry();
+            }
+        }
+        if show-list: Footer {
+            x: 0;
+            y: rows * cell-h;
+            width: root.width;
+            height: 64px;
+            footer: root.footer;
+            footer-error: root.footer-error;
+            retry => {
+                root.retry();
+            }
+        }
+        @children
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}
+
+component TopBar inherits HorizontalLayout {
+    in property <string> title;
+    callback back();
+    height: 52px;
+    padding-left: 6px;
+    padding-right: 8px;
+    spacing: 4px;
+    IconButton {
+        y: (parent.height - self.height) / 2;
+        icon: @image-url("icons/back.svg");
+        clicked => {
+            root.back();
+        }
+    }
+
+    Text {
+        text: root.title;
+        font-size: 18px;
+        color: Theme.on-surface;
+        overflow: elide;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+
+    @children
+}
+
+// 分组标签：自建分组后面多一个「≡」，长按 / 右键弹管理菜单（基线 `_onHandleTag`）。
+component GroupTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> custom;
+    callback clicked();
+    callback manage();
+    property <bool> armed;
+    property <bool> swallow-click;
+    width: row.preferred-width + 32px;
+    height: 46px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    row := HorizontalLayout {
+        x: 16px;
+        width: self.preferred-width;
+        spacing: 2px;
+        label := Text {
+            text: root.text;
+            font-size: 14px;
+            font-weight: selected ? 600 : 400;
+            color: selected ? Theme.primary : Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+
+        if custom: Text {
+            text: "≡";
+            font-size: 16px;
+            color: selected ? Theme.primary : Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+
+    if selected: Rectangle {
+        y: parent.height - 3px;
+        x: (parent.width - self.width) / 2;
+        width: label.preferred-width;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if !root.custom {
+                return;
+            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.manage();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.manage();
+        }
+    }
+}
+
+export component FollowPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    // 调试出图（KK_NAV 的 follow-more）。
+    public function show-more-menu() {
+        more-menu.show();
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: Follow.title;
+            back => {
+                root.back();
+            }
+            if Follow.owner: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/add.svg");
+                clicked => {
+                    Follow.create-tag();
+                }
+            }
+            if Follow.owner: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/sort.svg");
+                clicked => {
+                    Follow.sort-tags();
+                }
+            }
+            if Follow.owner: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/search.svg");
+                clicked => {
+                    Follow.search();
+                }
+            }
+            if Follow.owner: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    more-menu.show();
+                }
+            }
+        }
+
+        if Follow.tabs.length > 0: Rectangle {
+            height: 47px;
+            Flickable {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                content-width: max(self.width, tabs-row.preferred-width);
+                tabs-row := HorizontalLayout {
+                    alignment: start;
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    for t[i] in Follow.tabs: GroupTab {
+                        text: t;
+                        selected: i == Follow.current-tab;
+                        custom: Follow.tab-custom[i];
+                        clicked => {
+                            Follow.select-tab(i);
+                        }
+                        manage => {
+                            Follow.tag-menu(i);
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.outline-variant.with-alpha(0.5);
+            }
+        }
+
+        grid := UserGrid {
+            count: Follow.items.length;
+            phase: Follow.phase;
+            error: Follow.error;
+            footer: Follow.footer;
+            footer-error: Follow.footer-error;
+            scroll-token: Follow.scroll-token;
+            // 给右下角的排序按钮让位（基线 `padding.bottom + 100`）。
+            bottom-pad: Follow.owner ? 60px : 0px;
+            load-more => {
+                Follow.load-more();
+            }
+            retry => {
+                Follow.retry();
+            }
+            for item[index] in Follow.items: UserRow {
+                item: item;
+                x: grid.cell-x(index);
+                y: grid.cell-y(index);
+                width: grid.cell-w;
+                clicked => {
+                    Follow.clicked(index);
+                }
+                button => {
+                    Follow.button(index);
+                }
+            }
+        }
+    }
+
+    // 右下角切排序（基线 FloatingActionButton.extended）。
+    if Follow.owner: Rectangle {
+        x: parent.width - self.width - 16px;
+        y: parent.height - self.height - 16px;
+        width: fab-row.preferred-width + 32px;
+        height: 52px;
+        border-radius: 16px;
+        background: Theme.primary-container;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000033;
+        fab-row := HorizontalLayout {
+            x: 16px;
+            width: self.preferred-width;
+            spacing: 8px;
+            Image {
+                source: @image-url("icons/sort.svg");
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                colorize: Theme.on-secondary-container;
+            }
+
+            Text {
+                text: Follow.order-title;
+                font-size: 14px;
+                font-weight: 500;
+                color: Theme.on-secondary-container;
+                vertical-alignment: center;
+            }
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Follow.toggle-order();
+            }
+        }
+    }
+
+    more-menu := PopupWindow {
+        width: 140px;
+        height: 38px + 16px;
+        x: root.width - self.width - 8px;
+        y: 48px;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-container-highest;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                MenuRow {
+                    icon: @image-url("icons/shield.svg");
+                    text: "黑名单管理";
+                    clicked => {
+                        Follow.blacklist();
+                    }
+                }
+            }
+        }
+    }
+
+    // 「已关注」的操作菜单（基线 `RequestUtils.actionRelationMod` 的 SimpleDialog）。
+    if Follow.sheet-name != "": Rectangle {
+        background: #00000052;
+        TouchArea {
+            clicked => {
+                Follow.sheet-close();
+            }
+        }
+
+        Rectangle {
+            width: min(root.width - 48px, 280px);
+            height: sheet-box.preferred-height;
+            border-radius: 24px;
+            background: Theme.surface-container-highest;
+            clip: true;
+            TouchArea { }
+            sheet-box := VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                MenuRow {
+                    has-icon: false;
+                    height: 44px;
+                    text: Follow.sheet-special ? "移除特别关注" : "加入特别关注";
+                    clicked => {
+                        Follow.sheet-choose(0);
+                    }
+                }
+
+                MenuRow {
+                    has-icon: false;
+                    height: 44px;
+                    text: "设置分组";
+                    clicked => {
+                        Follow.sheet-choose(1);
+                    }
+                }
+
+                MenuRow {
+                    has-icon: false;
+                    height: 44px;
+                    text: "取消关注";
+                    clicked => {
+                        Follow.sheet-choose(2);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component FollowSearchPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 56px;
+            padding-left: 6px;
+            padding-right: 10px;
+            spacing: 6px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                clicked => {
+                    root.back();
+                }
+            }
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 40px;
+                border-radius: 20px;
+                background: Theme.on-secondary-container.with-alpha(0.05);
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 4px;
+                    spacing: 4px;
+                    Rectangle {
+                        Text {
+                            x: 0;
+                            width: parent.width;
+                            visible: input.text == "";
+                            text: "搜索";
+                            color: Theme.outline;
+                            vertical-alignment: center;
+                        }
+
+                        input := TextInput {
+                            x: 0;
+                            width: parent.width;
+                            text <=> FollowSearch.keyword;
+                            vertical-alignment: center;
+                            color: Theme.on-surface;
+                            selection-background-color: Theme.primary-container;
+                            single-line: true;
+                            accepted => {
+                                FollowSearch.submit();
+                            }
+                        }
+                    }
+
+                    // 清空（基线：有字时清字，没字时返回）。
+                    Rectangle {
+                        width: 32px;
+                        Image {
+                            source: @image-url("icons/close.svg");
+                            width: 20px;
+                            height: 20px;
+                            colorize: Theme.outline;
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if input.text == "" {
+                                    root.back();
+                                } else {
+                                    input.text = "";
+                                    input.focus();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/search.svg");
+                clicked => {
+                    FollowSearch.submit();
+                }
+            }
+        }
+
+        Rectangle {
+            if !FollowSearch.searched: Text {
+                text: "输入关键字搜索关注的人";
+                color: Theme.outline;
+            }
+            grid := UserGrid {
+                visible: FollowSearch.searched;
+                width: parent.width;
+                height: parent.height;
+                count: FollowSearch.items.length;
+                phase: FollowSearch.phase;
+                error: FollowSearch.error;
+                footer: FollowSearch.footer;
+                footer-error: FollowSearch.footer-error;
+                scroll-token: FollowSearch.scroll-token;
+                load-more => {
+                    FollowSearch.load-more();
+                }
+                retry => {
+                    FollowSearch.retry();
+                }
+                for item[index] in FollowSearch.items: UserRow {
+                    item: item;
+                    x: grid.cell-x(index);
+                    y: grid.cell-y(index);
+                    width: grid.cell-w;
+                    clicked => {
+                        FollowSearch.clicked(index);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component FansPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: Fans.title;
+            back => {
+                root.back();
+            }
+        }
+
+        grid := UserGrid {
+            count: Fans.items.length;
+            max-cell-w: Theme.card-max-width * 2;
+            phase: Fans.phase;
+            error: Fans.error;
+            footer: Fans.footer;
+            footer-error: Fans.footer-error;
+            scroll-token: Fans.scroll-token;
+            load-more => {
+                Fans.load-more();
+            }
+            retry => {
+                Fans.retry();
+            }
+            for item[index] in Fans.items: UserRow {
+                item: item;
+                x: grid.cell-x(index);
+                y: grid.cell-y(index);
+                width: grid.cell-w;
+                clicked => {
+                    Fans.clicked(index);
+                }
+                long-pressed => {
+                    Fans.remove(index);
+                }
+            }
+        }
+    }
+
+    if Fans.confirm-text != "": ConfirmLayer {
+        title: Fans.confirm-text;
+        text: "";
+        ok: "确定";
+        accept => {
+            Fans.confirm-accept();
+        }
+        cancel => {
+            Fans.confirm-cancel();
+        }
+    }
+}

@@ -156,6 +156,22 @@ PlatformInt64 groupCountAfterToggle({
 GroupSubmit groupSubmit({required Int64List selected}) =>
     RustLib.instance.api.crateApiRelationGroupSubmit(selected: selected);
 
+/// 是不是用户自建的关注分组（能改名、删除、排序）。
+bool isCustomFollowTag({PlatformInt64? tagid}) =>
+    RustLib.instance.api.crateApiRelationIsCustomFollowTag(tagid: tagid);
+
+/// 关注列表接口的 `order_type`：`attention` 为「最常访问」，否则「最近关注」。
+String followOrderType({required bool attention}) =>
+    RustLib.instance.api.crateApiRelationFollowOrderType(attention: attention);
+
+/// 关注列表里的这个人是不是「已关注」。
+bool followUserIsFollowing({PlatformInt64? attribute}) => RustLib.instance.api
+    .crateApiRelationFollowUserIsFollowing(attribute: attribute);
+
+/// 关注 / 取关之后这一行的 `attribute`（`code` 是关注操作的结果码）。
+PlatformInt64 followAttributeAfterMod({required PlatformInt64 code}) =>
+    RustLib.instance.api.crateApiRelationFollowAttributeAfterMod(code: code);
+
 /// 新建分组的结果。成功时 `data` 是服务端分配的 `tagid`。
 class CreatedTagResult {
   final PlatformInt64? data;

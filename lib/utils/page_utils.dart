@@ -33,6 +33,8 @@ import 'package:kilikili/utils/reply_scheme_helper.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 import 'package:kilikili/utils/url_utils.dart';
 import 'package:kilikili/utils/utils.dart';
+import 'package:kilikili/rust/api/dyn_feed.dart' as feed_api;
+import 'package:kilikili/services/rust/dyn_feed_compat.dart';
 import 'package:kilikili/services/rust/pgc_detail_compat.dart';
 import 'package:kilikili/services/rust/rust_pgc.dart';
 import 'package:collection/collection.dart';
@@ -250,18 +252,27 @@ abstract final class PageUtils {
   }) async {
     feedBack();
 
-    void push() {
-      if (item.basic?.commentType == 12) {
-        ArticlePage.toArticlePage(
-          id: item.idStr,
-          type: .opus,
-          viewComment: viewComment,
-        );
-      } else {
-        if (item.linkFolded) {
-          pushDynFromId(id: item.idStr);
-          return;
+    // 去哪由 Rust 定（`bili_domain::dyn_card::open_target`，#485），这里只
+    // 做导航与要联网 / 平台的那几步。
+    final target = feed_api.dynOpenTarget(
+      input: item.toOpenInput(),
+      forceDetail: isPush,
+    );
+
+    switch (target.kind) {
+      case .opus || .article:
+        if (target.id case final id?) {
+          ArticlePage.toArticlePage(
+            id: id,
+            type: .opus,
+            viewComment: viewComment,
+          );
         }
+
+      case .detailById:
+        pushDynFromId(id: target.id);
+
+      case .detail:
         toDupNamed(
           '/dynamicDetail',
           arguments: {
@@ -269,105 +280,48 @@ abstract final class PageUtils {
             if (viewComment) 'viewComment': true,
           },
         );
-      }
-    }
 
-    /// 点击评论action 直接查看评论
-    if (isPush) {
-      push();
-      return;
-    }
-
-    // if (kDebugMode) debugPrint('pushDynDetail: ${item.type}');
-
-    switch (item.type) {
-      case 'DYNAMIC_TYPE_AV':
-        final archive = item.modules.moduleDynamic!.major!.archive!;
-        // pgc
-        if (archive.type == 2) {
-          // jumpUrl
-          if (archive.jumpUrl case final jumpUrl?) {
+      case .video:
+        // 稿件其实是番剧：依次试 jumpUrl、简介里的 redirectUrl、jumpUrl 的重定向。
+        if (target.tryPgc) {
+          if (target.url case final jumpUrl?) {
             if (viewPgcFromUri(jumpUrl)) {
               return;
             }
           }
-          // redirectUrl from intro
-          final res = await VideoHttp.videoIntro(bvid: archive.bvid!);
+          final res = await VideoHttp.videoIntro(bvid: target.bvid!);
           if (res.dataOrNull?.redirectUrl case final redirectUrl?) {
             if (viewPgcFromUri(redirectUrl)) {
               return;
             }
           }
-          // redirectUrl from jumpUrl
-          if (await UrlUtils.parseRedirectUrl(archive.jumpUrl.http2https)
+          if (await UrlUtils.parseRedirectUrl(target.url.http2https)
               case final redirectUrl?) {
             if (viewPgcFromUri(redirectUrl)) {
               return;
             }
           }
         }
-
         try {
-          String bvid = archive.bvid!;
-          String cover = archive.cover!;
+          final bvid = target.bvid!;
           final res = await SearchHttp.ab2cWithDimension(bvid: bvid);
           final cid = res?.cid;
           if (cid != null) {
             toVideoPage(
               bvid: bvid,
               cid: cid,
-              cover: cover,
+              cover: target.cover,
               dimension: res!.dimension,
-              title: archive.title,
+              title: target.title,
             );
           }
         } catch (err) {
           SmartDialog.showToast(err.toString());
         }
-        break;
 
-      /// 专栏文章查看
-      case 'DYNAMIC_TYPE_ARTICLE':
-        ArticlePage.toArticlePage(
-          id: item.idStr,
-          type: .opus,
-          viewComment: viewComment,
-        );
-        break;
-
-      case 'DYNAMIC_TYPE_PGC':
-        // if (kDebugMode) debugPrint('番剧');
-        SmartDialog.showToast('暂未支持的类型，请联系开发者');
-        break;
-
-      case 'DYNAMIC_TYPE_LIVE':
-        final liveRcmd = item.modules.moduleDynamic!.major!.live!;
-        toLiveRoom(liveRcmd.id);
-        break;
-
-      case 'DYNAMIC_TYPE_LIVE_RCMD':
-        final liveRcmd = item.modules.moduleDynamic!.major!.liveRcmd!;
-        toLiveRoom(liveRcmd.roomId);
-        break;
-
-      case 'DYNAMIC_TYPE_SUBSCRIPTION_NEW':
-        final live = item
-            .modules
-            .moduleDynamic!
-            .major!
-            .subscriptionNew!
-            .liveRcmd!
-            .content!
-            .livePlayInfo!;
-        toLiveRoom(live.roomId);
-        break;
-
-      /// 合集查看
-      case 'DYNAMIC_TYPE_UGC_SEASON':
-        final ugcSeason = item.modules.moduleDynamic!.major!.ugcSeason!;
-        int aid = ugcSeason.aid!;
-        String bvid = IdUtils.av2bv(aid);
-        String cover = ugcSeason.cover!;
+      case .ugcSeason:
+        final aid = target.aid!;
+        final bvid = IdUtils.av2bv(aid);
         final res = await SearchHttp.ab2cWithDimension(bvid: bvid);
         final cid = res?.cid;
         if (cid != null) {
@@ -375,58 +329,37 @@ abstract final class PageUtils {
             aid: aid,
             bvid: bvid,
             cid: cid,
-            cover: cover,
+            cover: target.cover,
             dimension: res!.dimension,
-            title: ugcSeason.title,
+            title: target.title,
           );
         }
-        break;
 
-      /// 番剧查看
-      case 'DYNAMIC_TYPE_PGC_UNION':
-        // if (kDebugMode) debugPrint('DYNAMIC_TYPE_PGC_UNION 番剧');
-        final pgc = item.modules.moduleDynamic!.major!.pgc!;
-        if (pgc.epid != null) {
-          viewPgc(epId: pgc.epid);
-        }
-        break;
+      case .pgcEp:
+        viewPgc(epId: target.epId);
 
-      case 'DYNAMIC_TYPE_MEDIALIST':
-        if (item.modules.moduleDynamic?.major?.medialist
-            case final medialist?) {
-          final String? url = medialist.jumpUrl;
-          if (url != null) {
-            if (url.contains('medialist/detail/ml')) {
-              Get.toNamed(
-                '/favDetail',
-                parameters: {
-                  'heroTag': '${medialist.cover}',
-                  'mediaId': '${medialist.id}',
-                },
-              );
-            } else {
-              handleWebview(url.http2https);
-            }
-          }
-        }
-        break;
+      case .liveRoom:
+        toLiveRoom(target.roomId);
 
-      case 'DYNAMIC_TYPE_COURSES_SEASON':
-        PageUtils.viewPugv(
-          seasonId: item.modules.moduleDynamic!.major!.courses!.id,
+      case .favDetail:
+        Get.toNamed(
+          '/favDetail',
+          parameters: {
+            'heroTag': '${target.cover}',
+            'mediaId': '${target.mediaId}',
+          },
         );
-        break;
 
-      // 纯文字动态查看
-      // case 'DYNAMIC_TYPE_WORD':
-      // # 装扮/剧集点评/普通分享
-      // case 'DYNAMIC_TYPE_COMMON_SQUARE':
-      // 转发的动态
-      // case 'DYNAMIC_TYPE_FORWARD':
-      // 图文动态查看
-      // case 'DYNAMIC_TYPE_DRAW':
-      default:
-        push();
+      case .web:
+        handleWebview(target.url.http2https);
+
+      case .pugv:
+        PageUtils.viewPugv(seasonId: target.seasonId);
+
+      case .unsupported:
+        SmartDialog.showToast('暂未支持的类型，请联系开发者');
+
+      case .nothing:
         break;
     }
   }

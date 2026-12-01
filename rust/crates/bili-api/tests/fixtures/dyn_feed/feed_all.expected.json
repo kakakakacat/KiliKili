@@ -1,0 +1,1298 @@
+{
+  "has_more": true,
+  "items": [
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": null,
+        "decorate_card_url": "https://i0.example.invalid/deco/1.png",
+        "decorate_fan_color": "#ff7373",
+        "decorate_fan_number": "000001",
+        "face": "https://i0.example.invalid/face/u1.jpg",
+        "is_top": null,
+        "mid": 20000001,
+        "name": "UP甲",
+        "official_type": 0,
+        "pendant_image": null,
+        "pub_action": "投稿了视频",
+        "pub_time": "1小时前",
+        "pub_ts": 1764640000,
+        "vip_status": 1
+      },
+      "basic": {
+        "comment_id_str": "100000001",
+        "comment_type": 1,
+        "rid_str": "100000001"
+      },
+      "content": {
+        "additional": null,
+        "desc": null,
+        "major": {
+          "archive": {
+            "aid": 100000001,
+            "archive_type": 1,
+            "badge": null,
+            "bvid": "BV1xx411c7aA",
+            "cover": "https://i0.example.invalid/cover/a1.jpg",
+            "danmaku": "12",
+            "desc": "简介",
+            "duration_text": "10:01",
+            "epid": null,
+            "id": null,
+            "jump_url": "//www.bilibili.com/video/BV1xx411c7aA/",
+            "play": "3456",
+            "season_id": null,
+            "title": "一个稿件"
+          },
+          "blocked": null,
+          "common": null,
+          "courses": null,
+          "kind": "Archive",
+          "live": null,
+          "live_rcmd": null,
+          "medialist": null,
+          "music": null,
+          "none_tips": null,
+          "opus": null,
+          "pgc": null,
+          "subscription_live": null,
+          "type_name": "MAJOR_TYPE_ARCHIVE",
+          "ugc_season": null,
+          "upower_common": null
+        },
+        "topic": null
+      },
+      "dispute": null,
+      "fold": null,
+      "id_str": "1000000000000000001",
+      "interaction": [],
+      "kind": "Av",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 5,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 0,
+          "status": null
+        },
+        "like": {
+          "count": 99,
+          "status": false
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_AV",
+      "visible": true
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": "粉丝专享",
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u2.jpg",
+        "is_top": null,
+        "mid": 20000002,
+        "name": "UP乙",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "",
+        "pub_time": null,
+        "pub_ts": null,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "100000002",
+        "comment_type": 11,
+        "rid_str": "100000002"
+      },
+      "content": {
+        "additional": null,
+        "desc": null,
+        "major": {
+          "archive": null,
+          "blocked": null,
+          "common": null,
+          "courses": null,
+          "kind": "Opus",
+          "live": null,
+          "live_rcmd": null,
+          "medialist": null,
+          "music": null,
+          "none_tips": null,
+          "opus": {
+            "jump_url": "//www.bilibili.com/opus/1000000000000000002",
+            "pics": [
+              {
+                "height": 1080,
+                "live_url": null,
+                "size": 210.5,
+                "src": null,
+                "url": "https://i0.example.invalid/pic/p1.jpg",
+                "width": 1920
+              },
+              {
+                "height": 720,
+                "live_url": "https://i0.example.invalid/live/p2.mov",
+                "size": null,
+                "src": null,
+                "url": "https://i0.example.invalid/pic/p2.jpg",
+                "width": 1280
+              }
+            ],
+            "redirect": true,
+            "summary": {
+              "nodes": [
+                {
+                  "emoji": null,
+                  "jump_url": null,
+                  "kind": "Text",
+                  "orig_text": "图文摘要 ",
+                  "pics": [],
+                  "rid": null,
+                  "text": "图文摘要 ",
+                  "type_name": "RICH_TEXT_NODE_TYPE_TEXT"
+                },
+                {
+                  "emoji": {
+                    "jump_url": null,
+                    "size": 1.0,
+                    "url": "https://i0.example.invalid/emoji/a.png"
+                  },
+                  "jump_url": null,
+                  "kind": "Emoji",
+                  "orig_text": "[doge]",
+                  "pics": [],
+                  "rid": null,
+                  "text": "[doge]",
+                  "type_name": "RICH_TEXT_NODE_TYPE_EMOJI"
+                },
+                {
+                  "emoji": null,
+                  "jump_url": null,
+                  "kind": "ViewPicture",
+                  "orig_text": "查看图片",
+                  "pics": [
+                    {
+                      "height": 50,
+                      "live_url": null,
+                      "size": 1.5,
+                      "src": "https://i0.example.invalid/pic/v1.jpg",
+                      "url": null,
+                      "width": 100
+                    }
+                  ],
+                  "rid": null,
+                  "text": "查看图片",
+                  "type_name": "RICH_TEXT_NODE_TYPE_VIEW_PICTURE"
+                }
+              ],
+              "text": "图文摘要 [doge]查看图片"
+            },
+            "title": "图文标题"
+          },
+          "pgc": null,
+          "subscription_live": null,
+          "type_name": "MAJOR_TYPE_OPUS",
+          "ugc_season": null,
+          "upower_common": null
+        },
+        "topic": {
+          "id": 1001,
+          "jump_url": "//www.bilibili.com/v/topic/detail?topic_id=1001",
+          "name": "某话题"
+        }
+      },
+      "dispute": null,
+      "fold": null,
+      "id_str": "1000000000000000002",
+      "interaction": [],
+      "kind": "Draw",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 12,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": null,
+          "status": null
+        },
+        "like": {
+          "count": 3,
+          "status": true
+        }
+      },
+      "tag": "置顶",
+      "type_name": "DYNAMIC_TYPE_DRAW",
+      "visible": true
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": null,
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u2.jpg",
+        "is_top": null,
+        "mid": 20000002,
+        "name": "UP乙",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "",
+        "pub_time": "2小时前",
+        "pub_ts": 1764630000,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "1000000000000000003",
+        "comment_type": 17,
+        "rid_str": "1000000000000000003"
+      },
+      "content": {
+        "additional": {
+          "common": null,
+          "goods": [
+            {
+              "cover": "https://i0.example.invalid/goods/g1.jpg",
+              "jump_desc": "去看看",
+              "jump_url": "https://mall.example.invalid/item/1",
+              "name": "某商品",
+              "price": "9.9"
+            }
+          ],
+          "kind": "Goods",
+          "match_card": null,
+          "reserve": null,
+          "type_name": "ADDITIONAL_TYPE_GOODS",
+          "ugc": null,
+          "upower_lottery": null,
+          "vote": null
+        },
+        "desc": {
+          "nodes": [
+            {
+              "emoji": null,
+              "jump_url": null,
+              "kind": "Text",
+              "orig_text": "带货文字动态",
+              "pics": [],
+              "rid": null,
+              "text": "带货文字动态",
+              "type_name": "RICH_TEXT_NODE_TYPE_TEXT"
+            }
+          ],
+          "text": "带货文字动态"
+        },
+        "major": null,
+        "topic": null
+      },
+      "dispute": null,
+      "fold": null,
+      "id_str": "1000000000000000003",
+      "interaction": [],
+      "kind": "Word",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 0,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 0,
+          "status": null
+        },
+        "like": {
+          "count": 0,
+          "status": false
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_WORD",
+      "visible": true
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": null,
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u4.jpg",
+        "is_top": null,
+        "mid": 20000004,
+        "name": "UP丁",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "",
+        "pub_time": "3小时前",
+        "pub_ts": 1764620000,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "1000000000000000004",
+        "comment_type": 17,
+        "rid_str": "1000000000000000004"
+      },
+      "content": {
+        "additional": null,
+        "desc": {
+          "nodes": [
+            {
+              "emoji": null,
+              "jump_url": null,
+              "kind": "Text",
+              "orig_text": "转发",
+              "pics": [],
+              "rid": null,
+              "text": "转发",
+              "type_name": "RICH_TEXT_NODE_TYPE_TEXT"
+            },
+            {
+              "emoji": null,
+              "jump_url": null,
+              "kind": "At",
+              "orig_text": "@UP戊",
+              "pics": [],
+              "rid": "20000005",
+              "text": "@UP戊",
+              "type_name": "RICH_TEXT_NODE_TYPE_AT"
+            }
+          ],
+          "text": "转发@UP戊"
+        },
+        "major": null,
+        "topic": null
+      },
+      "dispute": null,
+      "fold": null,
+      "id_str": "1000000000000000004",
+      "interaction": [],
+      "kind": "Forward",
+      "orig": {
+        "author": {
+          "author_type": "AUTHOR_TYPE_NORMAL",
+          "badge_text": null,
+          "decorate_card_url": null,
+          "decorate_fan_color": null,
+          "decorate_fan_number": null,
+          "face": "https://i0.example.invalid/face/u5.jpg",
+          "is_top": null,
+          "mid": 20000005,
+          "name": "UP戊",
+          "official_type": null,
+          "pendant_image": null,
+          "pub_action": "",
+          "pub_time": null,
+          "pub_ts": null,
+          "vip_status": null
+        },
+        "basic": {
+          "comment_id_str": "100000005",
+          "comment_type": 11,
+          "rid_str": "100000005"
+        },
+        "content": {
+          "additional": null,
+          "desc": null,
+          "major": {
+            "archive": null,
+            "blocked": null,
+            "common": null,
+            "courses": null,
+            "kind": "Opus",
+            "live": null,
+            "live_rcmd": null,
+            "medialist": null,
+            "music": null,
+            "none_tips": null,
+            "opus": {
+              "jump_url": "//www.bilibili.com/opus/1000000000000000005",
+              "pics": [],
+              "redirect": false,
+              "summary": {
+                "nodes": [
+                  {
+                    "emoji": null,
+                    "jump_url": null,
+                    "kind": "Lottery",
+                    "orig_text": "互动抽奖",
+                    "pics": [],
+                    "rid": "1",
+                    "text": "互动抽奖",
+                    "type_name": "RICH_TEXT_NODE_TYPE_LOTTERY"
+                  },
+                  {
+                    "emoji": null,
+                    "jump_url": "https://example.invalid/x",
+                    "kind": "Web",
+                    "orig_text": " 网页链接",
+                    "pics": [],
+                    "rid": null,
+                    "text": "网页链接",
+                    "type_name": "RICH_TEXT_NODE_TYPE_WEB"
+                  }
+                ],
+                "text": "互动抽奖 网页链接"
+              },
+              "title": null
+            },
+            "pgc": null,
+            "subscription_live": null,
+            "type_name": "MAJOR_TYPE_OPUS",
+            "ugc_season": null,
+            "upower_common": null
+          },
+          "topic": null
+        },
+        "dispute": null,
+        "fold": null,
+        "id_str": "1000000000000000005",
+        "interaction": [],
+        "kind": "Draw",
+        "orig": null,
+        "stat": null,
+        "tag": null,
+        "type_name": "DYNAMIC_TYPE_DRAW",
+        "visible": true
+      },
+      "stat": {
+        "comment": {
+          "count": 1,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 2,
+          "status": null
+        },
+        "like": {
+          "count": 3,
+          "status": true
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_FORWARD",
+      "visible": true
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": null,
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u1.jpg",
+        "is_top": null,
+        "mid": 20000001,
+        "name": "UP甲",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "投稿了文章",
+        "pub_time": "5小时前",
+        "pub_ts": 1764610000,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "100000006",
+        "comment_type": 12,
+        "rid_str": "100000006"
+      },
+      "content": {
+        "additional": {
+          "common": null,
+          "goods": [],
+          "kind": "Vote",
+          "match_card": null,
+          "reserve": null,
+          "type_name": "ADDITIONAL_TYPE_VOTE",
+          "ugc": null,
+          "upower_lottery": null,
+          "vote": {
+            "join_num": 321,
+            "title": "投票描述",
+            "vote_id": 4001
+          }
+        },
+        "desc": null,
+        "major": {
+          "archive": null,
+          "blocked": null,
+          "common": null,
+          "courses": null,
+          "kind": "Opus",
+          "live": null,
+          "live_rcmd": null,
+          "medialist": null,
+          "music": null,
+          "none_tips": null,
+          "opus": {
+            "jump_url": "//www.bilibili.com/opus/1000000000000000006",
+            "pics": [
+              {
+                "height": 400,
+                "live_url": null,
+                "size": null,
+                "src": null,
+                "url": "https://i0.example.invalid/pic/a6.jpg",
+                "width": 800
+              }
+            ],
+            "redirect": false,
+            "summary": {
+              "nodes": [
+                {
+                  "emoji": null,
+                  "jump_url": null,
+                  "kind": "Text",
+                  "orig_text": "专栏摘要",
+                  "pics": [],
+                  "rid": null,
+                  "text": "专栏摘要",
+                  "type_name": "RICH_TEXT_NODE_TYPE_TEXT"
+                }
+              ],
+              "text": "专栏摘要"
+            },
+            "title": "专栏标题"
+          },
+          "pgc": null,
+          "subscription_live": null,
+          "type_name": "MAJOR_TYPE_OPUS",
+          "ugc_season": null,
+          "upower_common": null
+        },
+        "topic": null
+      },
+      "dispute": null,
+      "fold": null,
+      "id_str": "1000000000000000006",
+      "interaction": [],
+      "kind": "Article",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 7,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 0,
+          "status": null
+        },
+        "like": {
+          "count": 8,
+          "status": false
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_ARTICLE",
+      "visible": true
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": null,
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u6.jpg",
+        "is_top": null,
+        "mid": 20000006,
+        "name": "主播己",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "直播了",
+        "pub_time": null,
+        "pub_ts": null,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "100000007",
+        "comment_type": 0,
+        "rid_str": "100000007"
+      },
+      "content": {
+        "additional": null,
+        "desc": null,
+        "major": {
+          "archive": null,
+          "blocked": null,
+          "common": null,
+          "courses": null,
+          "kind": "LiveRcmd",
+          "live": null,
+          "live_rcmd": {
+            "area_name": "单机游戏",
+            "cover": "https://i0.example.invalid/live/c1.jpg",
+            "live_status": 1,
+            "room_id": 30000001,
+            "title": "直播标题",
+            "watched_text": "10人看过"
+          },
+          "medialist": null,
+          "music": null,
+          "none_tips": null,
+          "opus": null,
+          "pgc": null,
+          "subscription_live": null,
+          "type_name": "MAJOR_TYPE_LIVE_RCMD",
+          "ugc_season": null,
+          "upower_common": null
+        },
+        "topic": null
+      },
+      "dispute": null,
+      "fold": null,
+      "id_str": "1000000000000000007",
+      "interaction": [],
+      "kind": "LiveRcmd",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 0,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 0,
+          "status": null
+        },
+        "like": {
+          "count": 0,
+          "status": null
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_LIVE_RCMD",
+      "visible": true
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_PGC",
+        "badge_text": null,
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u7.jpg",
+        "is_top": null,
+        "mid": 20000007,
+        "name": "番剧庚",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "更新了",
+        "pub_time": null,
+        "pub_ts": null,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "100000008",
+        "comment_type": 1,
+        "rid_str": "100000008"
+      },
+      "content": {
+        "additional": null,
+        "desc": null,
+        "major": {
+          "archive": null,
+          "blocked": null,
+          "common": null,
+          "courses": null,
+          "kind": "Pgc",
+          "live": null,
+          "live_rcmd": null,
+          "medialist": null,
+          "music": null,
+          "none_tips": null,
+          "opus": null,
+          "pgc": {
+            "aid": null,
+            "archive_type": 2,
+            "badge": "番剧",
+            "bvid": "50000001",
+            "cover": "https://i0.example.invalid/pgc/e1.jpg",
+            "danmaku": "1",
+            "desc": null,
+            "duration_text": null,
+            "epid": 50000001,
+            "id": null,
+            "jump_url": "//www.bilibili.com/bangumi/play/ep50000001",
+            "play": "2",
+            "season_id": 60000001,
+            "title": "第1话"
+          },
+          "subscription_live": null,
+          "type_name": "MAJOR_TYPE_PGC",
+          "ugc_season": null,
+          "upower_common": null
+        },
+        "topic": null
+      },
+      "dispute": null,
+      "fold": {
+        "ids": [
+          "1000000000000000009",
+          "1000000000000000010"
+        ],
+        "statement": "展开2条相关动态",
+        "users": [
+          {
+            "face": "https://i0.example.invalid/face/u7.jpg",
+            "mid": 20000007,
+            "name": "番剧庚"
+          }
+        ]
+      },
+      "id_str": "1000000000000000008",
+      "interaction": [],
+      "kind": "PgcUnion",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 0,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 0,
+          "status": null
+        },
+        "like": {
+          "count": 0,
+          "status": null
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_PGC_UNION",
+      "visible": true
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": null,
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u1.jpg",
+        "is_top": null,
+        "mid": 20000001,
+        "name": "UP甲",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "更新了合集",
+        "pub_time": null,
+        "pub_ts": null,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "100000009",
+        "comment_type": 1,
+        "rid_str": "100000009"
+      },
+      "content": {
+        "additional": {
+          "common": null,
+          "goods": [],
+          "kind": "Reserve",
+          "match_card": null,
+          "reserve": {
+            "button_status": 1,
+            "button_type": 2,
+            "check_text": "已预约",
+            "desc1": "预计明天发布",
+            "desc2": "10人预约",
+            "desc3": null,
+            "disable": 0,
+            "jump_text": "去观看",
+            "jump_url": "https://example.invalid/r",
+            "reserve_total": 10,
+            "rid": 70000001,
+            "state": 0,
+            "title": "预约标题",
+            "uncheck_text": "预约"
+          },
+          "type_name": "ADDITIONAL_TYPE_RESERVE",
+          "ugc": null,
+          "upower_lottery": null,
+          "vote": null
+        },
+        "desc": null,
+        "major": {
+          "archive": null,
+          "blocked": null,
+          "common": null,
+          "courses": null,
+          "kind": "UgcSeason",
+          "live": null,
+          "live_rcmd": null,
+          "medialist": null,
+          "music": null,
+          "none_tips": null,
+          "opus": null,
+          "pgc": null,
+          "subscription_live": null,
+          "type_name": "MAJOR_TYPE_UGC_SEASON",
+          "ugc_season": {
+            "aid": 100000009,
+            "archive_type": null,
+            "badge": null,
+            "bvid": null,
+            "cover": "https://i0.example.invalid/cover/s1.jpg",
+            "danmaku": "0",
+            "desc": "",
+            "duration_text": "05:00",
+            "epid": null,
+            "id": null,
+            "jump_url": "//www.bilibili.com/video/av100000009",
+            "play": "1",
+            "season_id": null,
+            "title": "合集里的一集"
+          },
+          "upower_common": null
+        },
+        "topic": null
+      },
+      "dispute": null,
+      "fold": null,
+      "id_str": "1000000000000000009",
+      "interaction": [],
+      "kind": "UgcSeason",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 0,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 0,
+          "status": null
+        },
+        "like": {
+          "count": 0,
+          "status": null
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_UGC_SEASON",
+      "visible": false
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": null,
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u8.jpg",
+        "is_top": null,
+        "mid": 20000008,
+        "name": "课堂辛",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "",
+        "pub_time": null,
+        "pub_ts": null,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "100000010",
+        "comment_type": 1,
+        "rid_str": "100000010"
+      },
+      "content": {
+        "additional": {
+          "common": null,
+          "goods": [],
+          "kind": "Common",
+          "match_card": null,
+          "reserve": null,
+          "type_name": "ADDITIONAL_TYPE_COMMON",
+          "ugc": null,
+          "upower_lottery": null,
+          "vote": null
+        },
+        "desc": null,
+        "major": {
+          "archive": null,
+          "blocked": null,
+          "common": null,
+          "courses": {
+            "aid": null,
+            "archive_type": null,
+            "badge": "课程",
+            "bvid": null,
+            "cover": "https://i0.example.invalid/course/c1.jpg",
+            "danmaku": null,
+            "desc": "第1课",
+            "duration_text": null,
+            "epid": null,
+            "id": 80000001,
+            "jump_url": "https://www.bilibili.com/cheese/play/ss80000001",
+            "play": null,
+            "season_id": null,
+            "title": "一门课"
+          },
+          "kind": "Courses",
+          "live": null,
+          "live_rcmd": null,
+          "medialist": null,
+          "music": null,
+          "none_tips": null,
+          "opus": null,
+          "pgc": null,
+          "subscription_live": null,
+          "type_name": "MAJOR_TYPE_COURSES",
+          "ugc_season": null,
+          "upower_common": null
+        },
+        "topic": null
+      },
+      "dispute": null,
+      "fold": null,
+      "id_str": "1000000000000000010",
+      "interaction": [],
+      "kind": "CoursesSeason",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 0,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 0,
+          "status": null
+        },
+        "like": {
+          "count": 0,
+          "status": null
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_COURSES_SEASON",
+      "visible": false
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": null,
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u4.jpg",
+        "is_top": null,
+        "mid": 20000004,
+        "name": "UP丁",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "",
+        "pub_time": null,
+        "pub_ts": null,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "100000011",
+        "comment_type": 0,
+        "rid_str": "100000011"
+      },
+      "content": {
+        "additional": null,
+        "desc": null,
+        "major": {
+          "archive": null,
+          "blocked": null,
+          "common": null,
+          "courses": null,
+          "kind": "Medialist",
+          "live": null,
+          "live_rcmd": null,
+          "medialist": {
+            "badge": "收藏夹",
+            "cover": "https://i0.example.invalid/fav/f1.jpg",
+            "id": "90000001",
+            "jump_url": "https://www.bilibili.com/medialist/detail/ml90000001",
+            "sub_title": "共3个内容",
+            "title": "我的收藏夹"
+          },
+          "music": null,
+          "none_tips": null,
+          "opus": null,
+          "pgc": null,
+          "subscription_live": null,
+          "type_name": "MAJOR_TYPE_MEDIALIST",
+          "ugc_season": null,
+          "upower_common": null
+        },
+        "topic": null
+      },
+      "dispute": null,
+      "fold": null,
+      "id_str": "1000000000000000012",
+      "interaction": [],
+      "kind": "Medialist",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 0,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 0,
+          "status": null
+        },
+        "like": {
+          "count": 0,
+          "status": null
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_MEDIALIST",
+      "visible": true
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": null,
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u3.jpg",
+        "is_top": null,
+        "mid": 20000003,
+        "name": "UP丙",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "",
+        "pub_time": null,
+        "pub_ts": null,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "100000012",
+        "comment_type": 0,
+        "rid_str": "100000012"
+      },
+      "content": {
+        "additional": null,
+        "desc": null,
+        "major": {
+          "archive": null,
+          "blocked": null,
+          "common": null,
+          "courses": null,
+          "kind": "SubscriptionNew",
+          "live": null,
+          "live_rcmd": null,
+          "medialist": null,
+          "music": null,
+          "none_tips": null,
+          "opus": null,
+          "pgc": null,
+          "subscription_live": {
+            "area_name": null,
+            "cover": null,
+            "live_status": 0,
+            "room_id": 30000002,
+            "title": "订阅直播",
+            "watched_text": null
+          },
+          "type_name": "MAJOR_TYPE_SUBSCRIPTION_NEW",
+          "ugc_season": null,
+          "upower_common": null
+        },
+        "topic": null
+      },
+      "dispute": {
+        "desc": "",
+        "jump_url": "https://example.invalid/d",
+        "title": "争议信息"
+      },
+      "fold": null,
+      "id_str": "1000000000000000011",
+      "interaction": [
+        {
+          "desc": {
+            "nodes": [
+              {
+                "emoji": null,
+                "jump_url": null,
+                "kind": "Text",
+                "orig_text": "UP甲 赞了",
+                "pics": [],
+                "rid": null,
+                "text": "UP甲 赞了",
+                "type_name": "RICH_TEXT_NODE_TYPE_TEXT"
+              }
+            ],
+            "text": "UP甲 赞了"
+          },
+          "interaction_type": 1
+        }
+      ],
+      "kind": "SubscriptionNew",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 0,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 0,
+          "status": null
+        },
+        "like": {
+          "count": 0,
+          "status": null
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_SUBSCRIPTION_NEW",
+      "visible": true
+    },
+    {
+      "author": {
+        "author_type": "AUTHOR_TYPE_NORMAL",
+        "badge_text": null,
+        "decorate_card_url": null,
+        "decorate_fan_color": null,
+        "decorate_fan_number": null,
+        "face": "https://i0.example.invalid/face/u1.jpg",
+        "is_top": null,
+        "mid": 20000001,
+        "name": "UP甲",
+        "official_type": null,
+        "pendant_image": null,
+        "pub_action": "",
+        "pub_time": "刚刚",
+        "pub_ts": null,
+        "vip_status": null
+      },
+      "basic": {
+        "comment_id_str": "1000000000000000013",
+        "comment_type": 17,
+        "rid_str": "1000000000000000013"
+      },
+      "content": {
+        "additional": {
+          "common": null,
+          "goods": [],
+          "kind": "Ugc",
+          "match_card": null,
+          "reserve": null,
+          "type_name": "ADDITIONAL_TYPE_UGC",
+          "ugc": {
+            "cover": "https://i0.example.invalid/cover/u1.jpg",
+            "desc_second": "1播放",
+            "jump_url": "https://www.bilibili.com/video/BV1xx411c7aB",
+            "title": "关联稿件"
+          },
+          "upower_lottery": null,
+          "vote": null
+        },
+        "desc": {
+          "nodes": [
+            {
+              "emoji": null,
+              "jump_url": "//search.bilibili.com/all?keyword=x",
+              "kind": "Topic",
+              "orig_text": "#某话题#",
+              "pics": [],
+              "rid": null,
+              "text": "#某话题#",
+              "type_name": "RICH_TEXT_NODE_TYPE_TOPIC"
+            },
+            {
+              "emoji": null,
+              "jump_url": "//www.bilibili.com/video/BV1xx411c7aB",
+              "kind": "Bv",
+              "orig_text": "BV1xx411c7aB",
+              "pics": [],
+              "rid": "BV1xx411c7aB",
+              "text": "视频标题",
+              "type_name": "RICH_TEXT_NODE_TYPE_BV"
+            },
+            {
+              "emoji": null,
+              "jump_url": "https://mall.example.invalid/2",
+              "kind": "Goods",
+              "orig_text": "某商品",
+              "pics": [],
+              "rid": "2",
+              "text": "某商品",
+              "type_name": "RICH_TEXT_NODE_TYPE_GOODS"
+            },
+            {
+              "emoji": null,
+              "jump_url": null,
+              "kind": "Vote",
+              "orig_text": "投票",
+              "pics": [],
+              "rid": "4002",
+              "text": "投票",
+              "type_name": "RICH_TEXT_NODE_TYPE_VOTE"
+            },
+            {
+              "emoji": null,
+              "jump_url": null,
+              "kind": "OgvEp",
+              "orig_text": "番剧",
+              "pics": [],
+              "rid": "50000002",
+              "text": "番剧",
+              "type_name": "RICH_TEXT_NODE_TYPE_OGV_EP"
+            },
+            {
+              "emoji": null,
+              "jump_url": null,
+              "kind": "Unknown",
+              "orig_text": "未知",
+              "pics": [],
+              "rid": null,
+              "text": "未知",
+              "type_name": "RICH_TEXT_NODE_TYPE_SOMETHING_NEW"
+            }
+          ],
+          "text": "#某话题#视频标题某商品投票番剧未知"
+        },
+        "major": null,
+        "topic": null
+      },
+      "dispute": null,
+      "fold": null,
+      "id_str": "1000000000000000013",
+      "interaction": [],
+      "kind": "Word",
+      "orig": null,
+      "stat": {
+        "comment": {
+          "count": 0,
+          "status": null
+        },
+        "favorite": null,
+        "forward": {
+          "count": 0,
+          "status": null
+        },
+        "like": {
+          "count": 0,
+          "status": null
+        }
+      },
+      "tag": null,
+      "type_name": "DYNAMIC_TYPE_WORD",
+      "visible": true
+    }
+  ],
+  "offset": "1000000000000000011",
+  "total": null
+}

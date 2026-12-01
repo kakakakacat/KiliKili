@@ -12,6 +12,14 @@ import 'package:kilikili/utils/parse_int.dart';
 import 'package:kilikili/utils/parse_string.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 
+/// 空间动态（`MemberHttp.memberDynamic`）与动态搜索（`dynSearch`）的页模型。
+///
+/// 关注动态流已随 #485 迁到 Rust：请求、过滤（屏蔽词 / 带货 / 临时屏蔽）、
+/// 自动续取都在 `bili_domain::dyn_card` + `bili_api::dyn_feed`，不再经过
+/// 这里。**留着是因为**上面两个生产者属于 #486（空间动态 / 动态搜索接口
+/// 下沉），它们迁走时本类连同 `fromJson` 里的过滤一并删除。
+/// `banWordForDyn` / `antiGoodsDyn` 两个静态量同时是 Rust 关注动态流的
+/// 设置来源（动态设置页实时改写它们）。
 class DynamicsDataModel {
   bool? hasMore;
   List<DynamicItemModel>? items;
@@ -95,7 +103,12 @@ class DynamicsDataModel {
   }
 }
 
-// 单个动态
+/// 单个动态。
+///
+/// 留存理由（#485）：关注动态流的卡片已在 Rust（`bili_domain::dyn_card`），
+/// 但本模型还有动态 / 图文详情、话题 feed、空间动态与动态搜索这几个生产者
+/// （#486、#487、#488），卡片组件也还吃它；那几单迁完后卡片组件改吃 Rust
+/// 类型，本模型删除。过渡适配见 `lib/services/rust/dyn_feed_compat.dart`。
 class DynamicItemModel {
   Basic? basic;
   dynamic idStr;

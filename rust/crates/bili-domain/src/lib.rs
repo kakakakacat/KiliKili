@@ -8,6 +8,7 @@ pub mod account;
 pub mod audio;
 pub mod danmaku;
 pub mod danmaku_filter;
+pub mod dyn_card;
 pub mod dynamic;
 pub mod error;
 pub mod fav;

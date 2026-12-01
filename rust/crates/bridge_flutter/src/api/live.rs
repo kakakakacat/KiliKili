@@ -422,6 +422,12 @@ pub struct LiveMedalWallItem {
     pub live_status: Option<i64>,
     pub official: Option<i64>,
     pub medal: Option<LiveMedal>,
+    /// 主播正在直播（`space_rank::medal_wall_living`）：点整行进直播间。
+    pub living: bool,
+    /// 正佩戴着（`space_rank::medal_wall_wearing`）：右侧「佩戴中」。
+    pub wearing: bool,
+    /// 头像认证角标（`space_rank::medal_wall_official_type`）：0 个人、1 机构。
+    pub official_type: Option<i32>,
 }
 
 /// 某个用户的勋章墙。
@@ -770,6 +776,10 @@ fn medal_wall(value: bili_domain::live::LiveMedalWall) -> LiveMedalWall {
             .list
             .into_iter()
             .map(|i| LiveMedalWallItem {
+                living: bili_domain::space_rank::medal_wall_living(&i),
+                wearing: bili_domain::space_rank::medal_wall_wearing(&i),
+                official_type: bili_domain::space_rank::medal_wall_official_type(&i)
+                    .and_then(|t| i32::try_from(t).ok()),
                 wearing_status: i.wearing_status,
                 target_name: i.target_name,
                 target_icon: i.target_icon,

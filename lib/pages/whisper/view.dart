@@ -141,6 +141,7 @@ class _WhisperPageState extends State<WhisperPage> {
                 onSetMute: _controller.onSetMute,
                 onRemove: (i) => _controller.onRemoveAt(i),
                 onAcked: _controller.onAcked,
+                onReturn: _controller.onRefresh,
               );
             },
             separatorBuilder: (context, index) => divider,
@@ -203,13 +204,13 @@ class _WhisperPageState extends State<WhisperPage> {
                   ],
                 ),
               ),
-              onTap: () {
+              onTap: () async {
                 if (!item.enabled) {
                   SmartDialog.showToast('已禁用');
                   return;
                 }
-                _controller.unreadCounts[index] = 0;
-                Get.toNamed(item.route);
+                await Get.toNamed(item.route);
+                if (!_controller.isClosed) await _controller.onRefresh();
               },
             );
           }),

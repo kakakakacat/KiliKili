@@ -418,24 +418,31 @@ class ImMessage {
 
 /// 一页私信。
 class ImMessagePage {
+  final PlatformInt64? readSeqno;
   final List<ImMessage> messages;
   final List<ImEmote> emotes;
   final bool hasMore;
 
   const ImMessagePage({
+    this.readSeqno,
     required this.messages,
     required this.emotes,
     required this.hasMore,
   });
 
   @override
-  int get hashCode => messages.hashCode ^ emotes.hashCode ^ hasMore.hashCode;
+  int get hashCode =>
+      readSeqno.hashCode ^
+      messages.hashCode ^
+      emotes.hashCode ^
+      hasMore.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is ImMessagePage &&
           runtimeType == other.runtimeType &&
+          readSeqno == other.readSeqno &&
           messages == other.messages &&
           emotes == other.emotes &&
           hasMore == other.hasMore;

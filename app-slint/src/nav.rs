@@ -228,8 +228,17 @@ pub fn back() {
         crate::blacklist::confirm_cancel();
         return;
     }
+    // 空间页头部的勋章墙（#467）。
+    if crate::medal_wall::is_open() {
+        crate::medal_wall::close();
+        return;
+    }
     // 空间页的菜单与各个框（#460），叠在所有页面上面。
     if crate::space_action::close_top() {
+        return;
+    }
+    // 编辑资料页的输入框与性别框（#469）。
+    if crate::profile_edit::close_top() {
         return;
     }
     // 编辑收藏夹的封面框（#425）。

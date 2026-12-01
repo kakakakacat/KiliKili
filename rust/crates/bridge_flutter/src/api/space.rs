@@ -24,6 +24,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::error::DomainError;
 use bili_domain::redact::Redacted;
 use bili_domain::space as domain;
+use bili_domain::space_rank as rank;
 use bili_domain::space_rules as rules;
 use bili_protocol::risk::{RiskTokens, SystemEntropy};
 
@@ -151,6 +152,8 @@ pub struct GuardItem {
     pub face: Option<String>,
     /// 1 总督、2 提督、3 舰长。
     pub guard_level: Option<i64>,
+    /// 头像框（`bili_domain::space_rank::guard_pendant`，等级缺省按舰长）。
+    pub pendant: Option<String>,
 }
 
 /// 一页大航海名单。
@@ -158,6 +161,12 @@ pub struct GuardItem {
 pub struct MemberGuardPage {
     /// `1` 表示还有下一页。服务端给的就是整数，不是布尔。
     pub has_more: Option<i64>,
+    /// 这一页之后到底了（`space_rank::guard_is_end`）。
+    pub is_end: bool,
+    /// 第一页的前三名（`space_rank::guard_split_tops`），单独摆在顶上；
+    /// 其余页为空。
+    pub tops: Vec<GuardItem>,
+    /// 去掉前三名之后的其余人。
     pub items: Vec<GuardItem>,
 }
 
@@ -177,6 +186,8 @@ pub struct UpowerLevel {
     pub privilege_type: Option<i64>,
     pub name: Option<String>,
     pub member_total: Option<i64>,
+    /// 标签上的字「名字(人数)」（`space_rank::upower_rank_tab_label`）。
+    pub label: String,
 }
 
 /// 充电排行。
@@ -187,8 +198,11 @@ pub struct UpowerRank {
     /// `Vec<i64>` 到 Dart 会变成装着 `BigInt` 的 `Int64List`，而档位编号是
     /// 个位数——窄化成 `i32`，省掉每个调用点一次 `.toInt()`。
     pub tabs: Vec<i32>,
-    /// 各档位的名字与人数。只有一个档位时界面不显示 tab 条。
+    /// 各档位的名字与人数。
     pub levels: Vec<UpowerLevel>,
+    /// 要显示的档位标签（`space_rank::upower_rank_tabs`）：只有不指定档位、
+    /// 且多于一个档位时非空。
+    pub tab_levels: Vec<UpowerLevel>,
 }
 
 macro_rules! result_type {
@@ -544,19 +558,19 @@ pub async fn fetch_member_guard(
         .await;
 
     match flatten(joined) {
-        Ok(p) => MemberGuardResult {
+        Ok(mut p) => MemberGuardResult {
             data: Some(MemberGuardPage {
                 has_more: p.has_more,
-                items: p
-                    .items
-                    .into_iter()
-                    .map(|g| GuardItem {
-                        uid: g.uid,
-                        username: g.username,
-                        face: g.face,
-                        guard_level: g.guard_level,
-                    })
-                    .collect(),
+                is_end: rank::guard_is_end(&p),
+                tops: if page <= 1 {
+                    rank::guard_split_tops(&mut p.items)
+                        .into_iter()
+                        .map(guard_item)
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+                items: p.items.into_iter().map(guard_item).collect(),
             }),
             error_kind: None,
             error_detail: None,
@@ -568,6 +582,25 @@ pub async fn fetch_member_guard(
             error_detail: Some(e.detail().to_owned()),
             error_code: e.code(),
         },
+    }
+}
+
+fn guard_item(g: domain::GuardItem) -> GuardItem {
+    GuardItem {
+        pendant: rank::guard_pendant(g.guard_level).map(str::to_owned),
+        uid: g.uid,
+        username: g.username,
+        face: g.face,
+        guard_level: g.guard_level,
+    }
+}
+
+fn upower_level(l: &domain::UpowerLevel) -> UpowerLevel {
+    UpowerLevel {
+        label: rank::upower_rank_tab_label(l),
+        privilege_type: l.privilege_type,
+        name: l.name.clone(),
+        member_total: l.member_total,
     }
 }
 
@@ -592,11 +625,11 @@ pub async fn fetch_upower_rank(
             data: Some(UpowerRank {
                 items: r
                     .items
-                    .into_iter()
+                    .iter()
                     .map(|i| UpowerRankItem {
                         mid: i.mid,
-                        nickname: i.nickname,
-                        avatar: i.avatar,
+                        nickname: i.nickname.clone(),
+                        avatar: i.avatar.clone(),
                         day: i.day,
                     })
                     .collect(),
@@ -604,18 +637,14 @@ pub async fn fetch_upower_rank(
                 // 档位编号是个位数，窄化见字段文档。
                 tabs: r
                     .tabs
-                    .into_iter()
-                    .map(|t| i32::try_from(t).unwrap_or(i32::MAX))
+                    .iter()
+                    .map(|&t| i32::try_from(t).unwrap_or(i32::MAX))
                     .collect(),
-                levels: r
-                    .levels
-                    .into_iter()
-                    .map(|l| UpowerLevel {
-                        privilege_type: l.privilege_type,
-                        name: l.name,
-                        member_total: l.member_total,
-                    })
+                tab_levels: rank::upower_rank_tabs(&r, privilege_type)
+                    .iter()
+                    .map(upower_level)
                     .collect(),
+                levels: r.levels.iter().map(upower_level).collect(),
             }),
             error_kind: None,
             error_detail: None,

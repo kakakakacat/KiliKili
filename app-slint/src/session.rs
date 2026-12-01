@@ -78,6 +78,13 @@ pub mod api {
     pub const SERIES_ARCHIVES: &str = "/x/series/archives";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
+    // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
+    // `memberGuard` / `liveMedalWall`（后两条挂在直播域上，写全地址同基线）。
+    pub const UPOWER_RANK: &str = "/x/upower/up/member/rank/v2";
+    pub const MEMBER_GUARD: &str =
+        "https://api.live.bilibili.com/xlive/app-ucenter/v1/guard/MainGuardCardAll";
+    pub const LIVE_MEDAL_WALL: &str =
+        "https://api.live.bilibili.com/xlive/web-ucenter/user/MedalWall";
     // 主账号
     pub const PGC_TIMELINE: &str = "/pgc/web/timeline";
     #[allow(dead_code)] // 登录页直接用主账号取，这里只在测试里钉住它归主账号
@@ -150,6 +157,10 @@ pub mod api {
     pub const ADD_SPECIAL: &str = "/x/relation/tag/special/add";
     pub const DEL_SPECIAL: &str = "/x/relation/tag/special/del";
     pub const MEMBER_CARD_INFO: &str = "/x/web-interface/card";
+    // 共同关注与「我关注的人也关注了TA」（#468），基线 `Api.sameFollowing` /
+    // `followedUp`（不在接口表里，落到主账号）
+    pub const SAME_FOLLOWING: &str = "/x/relation/same/followings";
+    pub const FOLLOWED_UP: &str = "/x/relation/followings/followed_upper";
     // 关注分组管理与设置分组面板（#430），基线 `Api.addUsers` /
     // `createFollowTag` / `updateFollowTag` / `delFollowTag` / `sortFollowTag`
     pub const ADD_USERS: &str = "/x/relation/tags/addUsers";
@@ -493,6 +504,8 @@ mod tests {
             api::ADD_SPECIAL,
             api::DEL_SPECIAL,
             api::MEMBER_CARD_INFO,
+            api::SAME_FOLLOWING,
+            api::FOLLOWED_UP,
             api::ADD_USERS,
             api::CREATE_FOLLOW_TAG,
             api::UPDATE_FOLLOW_TAG,

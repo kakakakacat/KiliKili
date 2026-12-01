@@ -122,10 +122,7 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                                 tabAlignment: TabAlignment.start,
                                 tabs: tabs
                                     .map(
-                                      (e) => Tab(
-                                        text:
-                                            '${e.name!}(${e.memberTotal ?? 0})',
-                                      ),
+                                      (e) => Tab(text: e.label),
                                     )
                                     .toList(),
                                 onTap: (index) {

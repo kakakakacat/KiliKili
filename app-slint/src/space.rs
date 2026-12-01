@@ -16,7 +16,7 @@
 //!   粉丝页（别人的是只读），右键看准确数（基线长按 / 右键）。
 //! - **写操作**：关注按钮、预约、右上角菜单在 [`crate::space_action`]（#460），
 //!   成功后经 [`set_relation`] 等把状态写回来、重摆按钮。
-//! - **还没迁移的去处**（点了提示）：编辑资料（#469）、空间搜索（#466）、充电排行 / 大航海 / 勋章墙（#467）、
+//! - **还没迁移的去处**（点了提示）：编辑资料（#469）、空间搜索（#466）、
 //!   共同关注（#468）、私信、直播间、看大图、网页与站内跳转。
 //! - **各标签的内容**：「主页」在 [`crate::space_home`]（#461），「投稿」在
 //!   [`crate::space_video`]（#462），其余由后续单填（#463–#466），现在是占位。
@@ -156,15 +156,15 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_avatar(|| not_migrated("看大图"));
     ui.on_banner_clicked(|| not_migrated("看大图"));
     ui.on_live(|| not_migrated("直播间"));
-    ui.on_medal(|| not_migrated("粉丝勋章墙"));
+    ui.on_medal(crate::medal_wall::open_current);
     ui.on_strip(|i| {
-        not_migrated(if i == 0 {
-            "充电排行"
+        if i == 0 {
+            crate::space_rank::open_upower_current();
         } else {
-            "大航海舰队"
-        })
+            crate::space_rank::open_guard_current();
+        }
     });
-    ui.on_followed(|| not_migrated("共同关注"));
+    ui.on_followed(followed);
     ui.on_tag(|_| not_migrated("站内跳转"));
     ui.on_fan_medal_clicked(|| not_migrated("粉丝勋章"));
     ui.on_pr(|| not_migrated("网页"));
@@ -442,6 +442,34 @@ pub fn snapshot() -> Option<Snapshot> {
             vip: card.and_then(|c| c.vip_status).unwrap_or(0) > 0,
             contribute_seen: view.contribute_seen,
             reservations: page.map(|p| p.reservations.clone()).unwrap_or_default(),
+        })
+    })
+    .flatten()
+}
+
+/// 头部充电 / 大航海横条与勋章墙要的：当前这个人的 mid、昵称、充电人数
+/// （`elec.total`）与大航海人数（服务端拼好的字），#467。
+pub struct RankEntry {
+    pub mid: i64,
+    pub name: String,
+    pub charge_total: Option<i64>,
+    pub guard_count: Option<String>,
+}
+
+/// 当前摆着的这个人；还没取到资料时为 `None`。
+pub fn rank_entry() -> Option<RankEntry> {
+    with_state(|s| {
+        let view = current_ref(s)?;
+        let page = view.page.as_ref()?;
+        Some(RankEntry {
+            mid: view.mid,
+            name: page
+                .card
+                .as_ref()
+                .and_then(|c| c.name.clone())
+                .unwrap_or_default(),
+            charge_total: page.elec.as_ref().and_then(|e| e.total),
+            guard_count: page.guard.as_ref().and_then(|g| g.count.clone()),
         })
     })
     .flatten()
@@ -934,6 +962,20 @@ fn count(i: i32) {
     }
 }
 
+/// 「xx 等人也关注了TA」：进 #468 的列表（基线 `FollowedPage.toFollowedPage`
+/// 带名片的 mid 与昵称）。
+fn followed() {
+    let Some((mid, name)) = with_state(|s| {
+        let view = current_ref(s)?;
+        let name = view.page.as_ref()?.card.as_ref()?.name.clone();
+        Some((view.mid, name))
+    })
+    .flatten() else {
+        return;
+    };
+    crate::follow_type::open_followed(mid, name);
+}
+
 /// 右键看准确数（基线长按 / 右键：「粉丝: 12345」）。
 fn count_detail(i: i32) {
     let Some(card) = with_state(|s| current_ref(s)?.page.as_ref()?.card.clone()).flatten() else {
@@ -976,6 +1018,15 @@ pub fn debug_run(rest: &str) {
         || rest
             .strip_prefix("-arc")
             .is_some_and(crate::space_arc::debug_run)
+        || rest
+            .strip_prefix("-upower")
+            .is_some_and(crate::space_rank::debug_upower)
+        || rest
+            .strip_prefix("-guard")
+            .is_some_and(crate::space_rank::debug_guard)
+        || rest
+            .strip_prefix("-medal")
+            .is_some_and(crate::medal_wall::debug_run)
         || rest
             .strip_prefix("-web")
             .is_some_and(crate::space_web::debug_run)

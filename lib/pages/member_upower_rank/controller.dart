@@ -24,9 +24,10 @@ class UpowerRankController
   @override
   List<UpowerRankItem>? getDataList(UpowerRank response) {
     isEnd = true;
-    // 只有一个档位时不显示 tab 条；`levels` 只在不指定档位时才下发。
-    if (privilegeType == null && response.levels.length > 1) {
-      tabs.value = response.levels;
+    // 显示哪些档位标签由 Rust 判（`space_rank::upower_rank_tabs`）：只有不指定
+    // 档位、且多于一个档位时非空。
+    if (response.tabLevels.isNotEmpty) {
+      tabs.value = response.tabLevels;
     }
     return response.items;
   }

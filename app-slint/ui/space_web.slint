@@ -1,0 +1,323 @@
+// UP 主空间右上角菜单的「网页投稿」（#463，EPIC #352 模块 6）。
+//
+// 照 Flutter `MemberVideoWeb`（投稿搜索：分类标签条、三种排序）与 `MemberSSWeb`
+// （某个合集 / 列表：默认 / 倒序），两者共用 `BaseVideoWebState`：标题栏右边排序
+// 菜单，列表上方「共 N 视频」与「‹ 页码 / 总页数 ›」翻页器（点页码弹「跳至」框），
+// 网格、到底加载。取哪一页、到底没有、总页数都在 Rust（`bili_domain::space_rules`，
+// 宿主 `src/space_web.rs`），这里只摆。
+//
+// 与基线不同：卡片用收藏夹的横版卡（`FavTile`），没有观看进度条（进度写在时长处）。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { FavTile, FavItemCard } from "fav_page.slint";
+import { SubGrid } from "sub_page.slint";
+import { TopBar } from "follow_page.slint";
+import { IconButton } from "popular_page.slint";
+import { MenuRow, TextButton } from "history_page.slint";
+import { Scrim } from "follow_tags.slint";
+
+export global SpaceWeb {
+    // 标题栏：UP 主昵称。
+    in property <string> title;
+    in property <[FavItemCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    // 「共 N 视频」，空串不画。
+    in property <string> count-text;
+    // 翻页器「p / 总页数」，空串不画翻页器。
+    in property <string> page-text;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    // 分类标签条（「名称 条数」），空表不画；`tag` 是选中那一个。
+    in property <[string]> tags;
+    in property <int> tag: -1;
+    // 排序菜单的几项与当前项。
+    in property <[string]> orders;
+    in property <int> order;
+    in property <int> scroll-token;
+    // 「跳至」输入框。
+    in property <bool> jump-shown;
+    in property <string> jump-text;
+
+    callback choose-order(int);
+    callback choose-tag(int);
+    callback prev-page();
+    callback next-page();
+    callback open-jump();
+    callback jump-edited(string);
+    callback jump-accept();
+    callback jump-cancel();
+    callback clicked(int);
+    callback load-more();
+    callback retry();
+    callback refresh();
+}
+
+// 翻页器的箭头。
+component PageArrow inherits Rectangle {
+    in property <bool> enabled;
+    in property <bool> left;
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background: enabled && touch.has-hover ? Theme.hover-fill : transparent;
+    Image {
+        width: 24px;
+        height: 24px;
+        source: @image-url("icons/chevron_right.svg");
+        transform-rotation: root.left ? 180deg : 0deg;
+        colorize: root.enabled ? Theme.on-surface : Theme.outline-variant;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 分类标签（基线 `SearchText`：选中时次要容器色）。
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    width: label.preferred-width + 16px;
+    height: 26px;
+    border-radius: 6px;
+    background: selected ? Theme.secondary-container : touch.has-hover ? Theme.hover-fill : Theme.surface-container-highest;
+    label := Text {
+        text: root.text;
+        font-size: 13px;
+        color: selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component SpaceWebPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    // 调试出图（KK_NAV 的 space-web-order-menu）。
+    public function show-order-menu() {
+        order-menu.show();
+    }
+
+    property <bool> show-head: SpaceWeb.phase == FeedPhase.ready && SpaceWeb.items.length > 0;
+
+    VerticalLayout {
+        TopBar {
+            title: SpaceWeb.title;
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/sort.svg");
+                clicked => {
+                    order-menu.show();
+                }
+            }
+        }
+
+        // 「共 N 视频」靠左，翻页器居中（基线 `buildHeader` 的 Stack）。
+        if show-head: Rectangle {
+            height: 38px;
+            Text {
+                x: 14px;
+                text: SpaceWeb.count-text;
+                font-size: 14px;
+                color: Theme.on-surface;
+            }
+
+            if SpaceWeb.page-text != "": HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                width: self.preferred-width;
+                height: 30px;
+                spacing: 6px;
+                PageArrow {
+                    left: true;
+                    enabled: SpaceWeb.can-back;
+                    clicked => {
+                        SpaceWeb.prev-page();
+                    }
+                }
+
+                Rectangle {
+                    width: page-label.preferred-width + 20px;
+                    border-radius: 4px;
+                    background: page-touch.has-hover ? Theme.hover-fill : Theme.surface-container-highest;
+                    page-label := Text {
+                        text: SpaceWeb.page-text;
+                        font-size: 13px;
+                        color: Theme.on-surface-variant;
+                    }
+
+                    page-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            SpaceWeb.open-jump();
+                        }
+                    }
+                }
+
+                PageArrow {
+                    enabled: SpaceWeb.can-forward;
+                    clicked => {
+                        SpaceWeb.next-page();
+                    }
+                }
+            }
+        }
+
+        if show-head && SpaceWeb.tags.length > 0: Rectangle {
+            height: 34px;
+            Flickable {
+                content-width: max(self.width, chips.preferred-width);
+                chips := HorizontalLayout {
+                    alignment: start;
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-bottom: 8px;
+                    spacing: 10px;
+                    for t[i] in SpaceWeb.tags: Chip {
+                        text: t;
+                        selected: i == SpaceWeb.tag;
+                        clicked => {
+                            SpaceWeb.choose-tag(i);
+                        }
+                    }
+                }
+            }
+        }
+
+        grid := SubGrid {
+            header: false;
+            count: SpaceWeb.items.length;
+            phase: SpaceWeb.phase;
+            error: SpaceWeb.error;
+            footer: SpaceWeb.footer;
+            footer-error: SpaceWeb.footer-error;
+            scroll-token: SpaceWeb.scroll-token;
+            load-more => {
+                SpaceWeb.load-more();
+            }
+            retry => {
+                SpaceWeb.retry();
+            }
+            for item[index] in SpaceWeb.items: FavTile {
+                item: item;
+                flat: grid.flat;
+                owner: false;
+                x: grid.cell-x(index);
+                y: grid.cell-y(index);
+                width: grid.cell-w;
+                height: grid.cell-h;
+                clicked => {
+                    SpaceWeb.clicked(index);
+                }
+            }
+        }
+    }
+
+    order-menu := PopupWindow {
+        width: 140px;
+        height: SpaceWeb.orders.length * 38px + 16px;
+        x: root.width - self.width - 8px;
+        y: 48px;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-container-highest;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                for o[i] in SpaceWeb.orders: MenuRow {
+                    icon: i == SpaceWeb.order ? @image-url("icons/check.svg") : @image-url("");
+                    text: o;
+                    clicked => {
+                        SpaceWeb.choose-order(i);
+                    }
+                }
+            }
+        }
+    }
+
+    // 「跳至」（基线 `showJumpDialog`：带边框的页数输入框，只收数字）。
+    if SpaceWeb.jump-shown: Scrim {
+        box-w: 340px;
+        box-h: box.preferred-height;
+        dismiss => {
+            SpaceWeb.jump-cancel();
+        }
+        init => {
+            input.focus();
+            input.select-all();
+        }
+        box := VerticalLayout {
+            padding: 24px;
+            padding-bottom: 14px;
+            spacing: 16px;
+            Text {
+                text: "跳至: ";
+                font-size: 22px;
+                color: Theme.on-surface;
+            }
+
+            Rectangle {
+                height: 52px;
+                border-radius: 4px;
+                border-width: input.has-focus ? 2px : 1px;
+                border-color: input.has-focus ? Theme.primary : Theme.outline;
+                input := TextInput {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    text: SpaceWeb.jump-text;
+                    font-size: 16px;
+                    color: Theme.on-surface;
+                    selection-background-color: Theme.primary-container;
+                    vertical-alignment: center;
+                    single-line: true;
+                    input-type: number;
+                    edited => {
+                        SpaceWeb.jump-edited(self.text);
+                    }
+                    accepted => {
+                        SpaceWeb.jump-accept();
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                TextButton {
+                    text: "取消";
+                    tint: Theme.outline;
+                    clicked => {
+                        SpaceWeb.jump-cancel();
+                    }
+                }
+
+                TextButton {
+                    text: "确认";
+                    clicked => {
+                        SpaceWeb.jump-accept();
+                    }
+                }
+            }
+        }
+    }
+}

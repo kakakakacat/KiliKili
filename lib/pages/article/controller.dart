@@ -1,20 +1,18 @@
-import 'package:kilikili/http/dynamics.dart';
+import 'dart:convert';
+
+import 'package:kilikili/rust/api/article.dart' as article_api;
 import 'package:kilikili/services/rust/rust_fav.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/dynamic/article_type.dart';
 import 'package:kilikili/models/common/image_preview_type.dart';
-import 'package:kilikili/models/dynamics/article_content_model.dart'
-    show ArticleContentModel;
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/models/model_avatar.dart';
-import 'package:kilikili/models_new/article/article_view/data.dart';
 import 'package:kilikili/models_new/dynamic/dyn_mention/item.dart';
 import 'package:kilikili/pages/common/dyn/common_dyn_controller.dart';
 import 'package:kilikili/pages/common/reply/reply_controller.dart';
 import 'package:kilikili/services/rust/rust_video_write.dart';
 import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/utils/accounts.dart';
-import 'package:kilikili/utils/app_scheme.dart';
 import 'package:kilikili/utils/extension/get_ext.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 import 'package:kilikili/utils/url_utils.dart';
@@ -44,21 +42,39 @@ class ArticleController extends CommonDynController
   late final RxInt topIndex = 0.obs;
 
   @override
-  dynamic get sourceId => commentType == 12 ? 'cv$commentId' : id;
+  dynamic get sourceId => article_api.articleSourceId(
+    commentType: commentType,
+    commentId: commentId,
+    id: id,
+  );
 
   final RxBool isLoaded = false.obs;
-  DynamicItemModel? opusData; // 标题信息从summary获取, 动态没有favorite
-  ArticleViewData? articleData;
+
+  /// 图文详情（Rust，#487）：正文块、标题、评论区 id、头图。
+  article_api.OpusDetailData? opusDetail;
+
+  /// 作者 / 计数 / 部落 / 文集 / 屏蔽模块与转发面板还在吃 Dart 的
+  /// `DynamicItemModel`，由 [opusDetail] 的 `rawJson` 过渡构造（随 #486 /
+  /// #488 卡片模型迁完删）。标题信息从 summary 获取，动态没有 favorite。
+  DynamicItemModel? opusData;
+
+  /// 专栏详情（Rust，#487）：正文已统一成块（图文段落 / ops / HTML）。
+  article_api.ArticleViewData? articleData;
   final stats = Rxn<ModuleStatModel>();
 
-  List<ArticleContentModel>? get opus =>
-      opusData?.modules.moduleContent ?? articleData?.opus?.content;
+  /// 正文块；`null` 表示这篇没有正文（图文走屏蔽提示，专栏显示 NULL）。
+  List<article_api.ArticleBlock>? get blocks =>
+      opusDetail?.blocks ?? articleData?.blocks;
 
   List<SourceModel>? _images;
-  List<SourceModel> images() => _images ??= opus!
-      .where((e) => e.paraType == 2 && e.pic != null)
-      .map((e) => SourceModel(url: e.pic!.pics!.first.url!))
-      .toList();
+  List<SourceModel> images() => _images ??= [
+    for (final url in opusDetail?.gallery ?? articleData?.gallery ?? const [])
+      SourceModel(url: url),
+  ];
+
+  article_api.ArticleKind get _kind => type == .read
+      ? article_api.ArticleKind.read
+      : article_api.ArticleKind.opus;
 
   @override
   void onInit() {
@@ -68,11 +84,11 @@ class ArticleController extends CommonDynController
 
     // to opus
     if (type == .read) {
-      UrlUtils.parseRedirectUrl('https://www.bilibili.com/read/cv$id/').then((
-        url,
-      ) {
+      UrlUtils.parseRedirectUrl(
+        article_api.articleReadProbeUrl(cvId: id),
+      ).then((url) {
         if (url != null) {
-          final opusId = PiliScheme.uriDigitRegExp.firstMatch(url)?.group(1);
+          final opusId = article_api.articleRedirectOpusId(url: url);
           if (opusId != null) {
             id = opusId;
             type = .opus;
@@ -87,37 +103,42 @@ class ArticleController extends CommonDynController
   }
 
   void init() {
-    url = type == .read
-        ? 'https://www.bilibili.com/read/cv$id'
-        : 'https://www.bilibili.com/opus/$id';
-    commentType = type.replyType;
+    url = article_api.articlePageUrl(kind: _kind, id: id);
+    commentType = article_api.articleReplyType(kind: _kind);
 
     _queryContent();
   }
 
   Future<bool> queryOpus(String opusId) async {
-    final res = await DynamicsHttp.opusDetail(opusId: opusId);
+    final res = await RustDynamic.opusDetail(opusId: opusId);
     if (res case Success(:final response)) {
       //fallback
-      if (response.fallback?.id != null) {
-        id = response.fallback!.id!;
+      if (response.fallbackId case final fallbackId?) {
+        id = fallbackId;
         type = .read;
         init();
         return false;
       }
-      opusData = response;
-      commentType = response.basic!.commentType!;
-      commentId = int.parse(response.basic!.commentIdStr!);
+      final item = DynamicItemModel.fromOpusJson(
+        jsonDecode(response.rawJson) as Map<String, dynamic>,
+      );
+      opusDetail = response;
+      opusData = item;
+      commentType = response.commentType!;
+      commentId = response.commentId!;
       if (showDynActionBar) {
-        if (response.modules.moduleStat != null) {
-          stats.value = response.modules.moduleStat;
-        } else {
+        if (article_api.articleNeedsInfo(
+          showActionBar: true,
+          hasModuleStat: response.hasStat,
+        )) {
           getArticleInfo();
+        } else {
+          stats.value = item.modules.moduleStat;
         }
       }
       summary
-        ..author ??= response.modules.moduleAuthor
-        ..title ??= response.modules.moduleTag?.text;
+        ..author ??= item.modules.moduleAuthor
+        ..title ??= response.title;
       return true;
     } else {
       loadingState.value = res as Error;
@@ -126,13 +147,19 @@ class ArticleController extends CommonDynController
   }
 
   Future<bool> queryRead(int cvid) async {
-    final res = await DynamicsHttp.articleView(cvId: cvid);
+    final res = await RustDynamic.articleView(cvId: cvid.toString());
     if (res case Success(:final response)) {
       articleData = response;
       summary
-        ..author ??= response.author
+        ..author ??= response.authorMid == null && response.authorName == null
+            ? null
+            : Avatar.fromJson({
+                'mid': response.authorMid,
+                'name': response.authorName,
+                'face': response.authorFace,
+              })
         ..title ??= response.title
-        ..cover ??= response.originImageUrls?.firstOrNull;
+        ..cover ??= response.originImageUrls.firstOrNull;
 
       if (showDynActionBar) {
         getArticleInfo();
@@ -184,8 +211,15 @@ class ArticleController extends CommonDynController
     }
     if (isLoaded.value) {
       queryData();
-      if (Accounts.heartbeat.isLogin && !Pref.historyPause) {
-        RustVideoWrite.historyReport(aid: commentId, type: 5);
+      if (article_api.articleShouldReportHistory(
+        loaded: true,
+        heartbeatLogin: Accounts.heartbeat.isLogin,
+        historyPause: Pref.historyPause,
+      )) {
+        RustVideoWrite.historyReport(
+          aid: commentId,
+          type: article_api.articleHistoryType(),
+        );
       }
     }
   }
@@ -194,10 +228,14 @@ class ArticleController extends CommonDynController
     final favorite = stats.value?.favorite;
     if (favorite == null) return;
     final isFav = favorite.status ?? false;
-    // isFav 是当前状态；两条路径都传目标状态（opus 那条是 3 收藏 / 4 取消）。
-    final res = type == .read
-        ? await RustFav.favArticleWrite(id: commentId, fav: !isFav)
-        : await RustFav.communityAction(opusId: id, action: isFav ? 4 : 3);
+    // 走哪条写接口、传什么目标状态在 Rust（`bili_domain::article::fav_plan`）。
+    final plan = article_api.articleFavPlan(kind: _kind, isFav: isFav);
+    final res = plan.useArticleApi
+        ? await RustFav.favArticleWrite(id: commentId, fav: plan.fav)
+        : await RustFav.communityAction(
+            opusId: id,
+            action: plan.communityAction,
+          );
     if (res.isSuccess) {
       favorite
         ..status = !isFav
@@ -214,8 +252,8 @@ class ArticleController extends CommonDynController
     if (like == null) return;
     final isLike = like.status ?? false;
     final res = await RustDynamic.thumb(
-      dynamicId: opusData?.idStr ?? articleData?.dynIdStr,
-      up: isLike ? 2 : 1,
+      dynamicId: opusDetail?.idStr ?? articleData?.dynIdStr,
+      up: article_api.articleLikeUp(isLike: isLike),
     );
     if (res.errorKind == null) {
       like

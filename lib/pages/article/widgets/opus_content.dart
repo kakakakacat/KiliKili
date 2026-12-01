@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:kilikili/common/assets.dart';
+import 'package:kilikili/common/style.dart' as common_style;
 import 'package:kilikili/common/widgets/badge.dart';
 import 'package:kilikili/common/widgets/emote_tooltip.dart';
 import 'package:kilikili/common/widgets/gesture/tap_gesture_recognizer.dart';
@@ -10,18 +11,17 @@ import 'package:kilikili/common/widgets/image_grid/image_grid_view.dart';
 import 'package:kilikili/common/widgets/image_viewer/hero.dart';
 import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/models/common/image_preview_type.dart';
-import 'package:kilikili/models/dynamics/article_content_model.dart'
-    show ArticleContentModel, Rich, Style, Word, Node;
 import 'package:kilikili/models/dynamics/result.dart';
+import 'package:kilikili/pages/article/view.dart';
 import 'package:kilikili/pages/article/widgets/sliver_list_ext.dart';
 import 'package:kilikili/pages/dynamics/widgets/vote.dart';
+import 'package:kilikili/rust/api/article.dart';
 import 'package:kilikili/utils/app_scheme.dart';
 import 'package:kilikili/utils/extension/num_ext.dart';
 import 'package:kilikili/utils/extension/theme_ext.dart';
 import 'package:kilikili/utils/image_utils.dart';
 import 'package:kilikili/utils/num_utils.dart';
 import 'package:kilikili/utils/page_utils.dart';
-import 'package:kilikili/utils/parse_string.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -35,11 +35,12 @@ import 'package:re_highlight/re_highlight.dart';
 import 'package:re_highlight/styles/github-dark.dart';
 import 'package:re_highlight/styles/github.dart';
 
+/// 图文 / 专栏正文。块模型与字号、颜色对比度、「点开去哪」都在 Rust
+/// （`bili_domain::article`，#487）；这里只按块排版。
 class OpusContent extends StatelessWidget {
-  final List<ArticleContentModel> opus;
+  final List<ArticleBlock> opus;
   final ValueGetter<List<SourceModel>> images;
   final double maxWidth;
-  final String opusId;
   final bool reverse;
 
   const OpusContent({
@@ -47,172 +48,110 @@ class OpusContent extends StatelessWidget {
     required this.opus,
     required this.images,
     required this.maxWidth,
-    required this.opusId,
     required this.reverse,
   });
 
+  static void _onTap(ArticleTap tap) {
+    final value = tap.value;
+    switch (tap.kind) {
+      case ArticleTapKind.url:
+        PiliScheme.routePushFromUrl(value);
+      case ArticleTapKind.web:
+        Get.toNamed('/webview', parameters: {'url': value});
+      case ArticleTapKind.member:
+        Get.toNamed('/member?mid=$value');
+      case ArticleTapKind.vote:
+        final id = int.tryParse(value);
+        if (id != null) showVoteDialog(Get.context!, id);
+      case ArticleTapKind.article:
+        ArticlePage.toArticlePage(id: value, type: .read);
+      case ArticleTapKind.video:
+        PiliScheme.videoPush(null, value);
+    }
+  }
+
+  static IconData? _richIcon(String? richType) => switch (richType) {
+    'RICH_TEXT_NODE_TYPE_WEB' => Icons.link,
+    'RICH_TEXT_NODE_TYPE_AV' => Icons.play_circle_outline_rounded,
+    'RICH_TEXT_NODE_TYPE_VOTE' => Icons.bar_chart_rounded,
+    'RICH_TEXT_NODE_TYPE_LOTTERY' => Icons.redeem_rounded,
+    'RICH_TEXT_NODE_TYPE_LIVE' => Icons.live_tv,
+    'RICH_TEXT_NODE_TYPE_COMMENT' => FontAwesomeIcons.comment,
+    'RICH_TEXT_NODE_TYPE_GAME' => Icons.sports_esports_outlined,
+    'RICH_TEXT_NODE_TYPE_MUSIC' => MdiIcons.musicCircleOutline,
+    'RICH_TEXT_NODE_TYPE_GOODS' => Icons.shopping_bag_outlined,
+    'RICH_TEXT_NODE_TYPE_MANGA' => Icons.newspaper,
+    _ => null,
+  };
+
+  static double _richIconSize(String? richType) => switch (richType) {
+    'RICH_TEXT_NODE_TYPE_COMMENT' => 16,
+    'RICH_TEXT_NODE_TYPE_GAME' => 19,
+    _ => 17,
+  };
+
   static InlineSpan _node2Widget({
-    required Node item,
+    required ArticleNode item,
     bool isQuote = false,
-    required String opusId,
     required ColorScheme colorScheme,
-    required ValueGetter<double> surfaceLuminance,
+    required _ColorFilter colorFilter,
   }) {
-    const iconSize = 17.0;
-    switch (item.type) {
-      case 'TEXT_NODE_TYPE_RICH' when (item.rich != null):
-        final rich = item.rich!;
-        switch (rich.type) {
-          case 'RICH_TEXT_NODE_TYPE_EMOJI':
-            Emoji emoji = rich.emoji!;
-            final size = 20.0 * emoji.size;
-            return WidgetSpan(
-              rawText: rich.origText,
-              child: emoteTooltipBuilder(
-                url: emoji.url,
-                triggerMode: .tap,
-                emote: rich.origText,
-                jumpUrl: emoji.jumpUrl,
-                colorScheme: colorScheme,
-                child: NetworkImgLayer(
-                  width: size,
-                  height: size,
-                  src: emoji.url,
-                  type: .emote,
+    switch (item.kind) {
+      case ArticleNodeKind.emoji:
+        final size = 20.0 * item.emojiSize;
+        return WidgetSpan(
+          rawText: item.text,
+          child: emoteTooltipBuilder(
+            url: item.emojiUrl,
+            triggerMode: .tap,
+            emote: item.text,
+            jumpUrl: item.jumpUrl,
+            colorScheme: colorScheme,
+            child: NetworkImgLayer(
+              width: size,
+              height: size,
+              src: item.emojiUrl,
+              type: .emote,
+            ),
+          ),
+        );
+      case ArticleNodeKind.rich:
+        final richType = item.richType;
+        final isRich = richType != 'RICH_TEXT_NODE_TYPE_TEXT';
+        final color = isRich ? colorScheme.primary : null;
+        final iconData = _richIcon(richType);
+        // 投票 / 抽奖的图标不随 isRich，恒为主色（同基线）。
+        final iconColor =
+            richType == 'RICH_TEXT_NODE_TYPE_VOTE' ||
+                richType == 'RICH_TEXT_NODE_TYPE_LOTTERY'
+            ? colorScheme.primary
+            : color;
+        final tap = item.tap;
+        return TextSpan(
+          style: _getStyle(item, color: color),
+          children: [
+            if (iconData != null)
+              WidgetSpan(
+                alignment: .middle,
+                child: Icon(
+                  iconData,
+                  color: iconColor,
+                  size: _richIconSize(richType),
                 ),
               ),
-            );
-          default:
-            InlineSpan? icon;
-            final isRich = rich.type != 'RICH_TEXT_NODE_TYPE_TEXT';
-            final color = isRich ? colorScheme.primary : null;
-            switch (rich.type) {
-              case 'RICH_TEXT_NODE_TYPE_WEB':
-                icon = WidgetSpan(
-                  alignment: .middle,
-                  child: Icon(
-                    Icons.link,
-                    color: color,
-                    size: iconSize,
-                  ),
-                );
-              case 'RICH_TEXT_NODE_TYPE_AV':
-                icon = WidgetSpan(
-                  alignment: .middle,
-                  child: Icon(
-                    Icons.play_circle_outline_rounded,
-                    color: color,
-                    size: iconSize,
-                  ),
-                );
-              case 'RICH_TEXT_NODE_TYPE_VOTE':
-                icon = WidgetSpan(
-                  alignment: .middle,
-                  child: Icon(
-                    Icons.bar_chart_rounded,
-                    size: iconSize,
-                    color: colorScheme.primary,
-                  ),
-                );
-              case 'RICH_TEXT_NODE_TYPE_LOTTERY':
-                icon = WidgetSpan(
-                  alignment: .middle,
-                  child: Icon(
-                    Icons.redeem_rounded,
-                    size: iconSize,
-                    color: colorScheme.primary,
-                  ),
-                );
-              case 'RICH_TEXT_NODE_TYPE_LIVE':
-                icon = WidgetSpan(
-                  alignment: .middle,
-                  child: Icon(
-                    Icons.live_tv,
-                    color: color,
-                    size: iconSize,
-                  ),
-                );
-              case 'RICH_TEXT_NODE_TYPE_COMMENT':
-                icon = WidgetSpan(
-                  alignment: .middle,
-                  child: Icon(
-                    FontAwesomeIcons.comment,
-                    color: color,
-                    size: 16,
-                  ),
-                );
-              case 'RICH_TEXT_NODE_TYPE_GAME':
-                icon = WidgetSpan(
-                  alignment: .middle,
-                  child: Icon(
-                    Icons.sports_esports_outlined,
-                    color: color,
-                    size: 19,
-                  ),
-                );
-              case 'RICH_TEXT_NODE_TYPE_MUSIC':
-                icon = WidgetSpan(
-                  alignment: .middle,
-                  child: Icon(
-                    MdiIcons.musicCircleOutline,
-                    color: color,
-                    size: iconSize,
-                  ),
-                );
-              case 'RICH_TEXT_NODE_TYPE_GOODS':
-                icon = WidgetSpan(
-                  alignment: .middle,
-                  child: Icon(
-                    Icons.shopping_bag_outlined,
-                    color: color,
-                    size: iconSize,
-                  ),
-                );
-              case 'RICH_TEXT_NODE_TYPE_MANGA':
-                icon = WidgetSpan(
-                  alignment: .middle,
-                  child: Icon(
-                    Icons.newspaper,
-                    color: color,
-                    size: iconSize,
-                  ),
-                );
-            }
-            return TextSpan(
-              style: _getStyle(rich.style, color: color),
-              children: [
-                ?icon,
-                if (isRich) const TextSpan(text: ' '),
-                TextSpan(
-                  text: '${rich.text}',
-                  recognizer: NoDeadlineTapGestureRecognizer()
-                    ..onTap = () {
-                      switch (rich.type) {
-                        case 'RICH_TEXT_NODE_TYPE_AT':
-                          Get.toNamed('/member?mid=${rich.rid}');
-                        case 'RICH_TEXT_NODE_TYPE_VOTE':
-                          final rid = parseIntOrNull(rich.rid);
-                          if (rid != null) showVoteDialog(Get.context!, rid);
-                        case 'RICH_TEXT_NODE_TYPE_LOTTERY':
-                          Get.toNamed(
-                            '/webview',
-                            parameters: {
-                              'url':
-                                  'https://www.bilibili.com/h5/lottery/result?business_id=$opusId',
-                            },
-                          );
-                        default:
-                          if (rich.jumpUrl != null) {
-                            PiliScheme.routePushFromUrl(rich.jumpUrl!);
-                          }
-                      }
-                    },
-                ),
-              ],
-            );
-        }
-      case 'TEXT_NODE_TYPE_FORMULA' when (item.formula != null):
-        final latex = item.formula!.latexContent!;
+            // 老专栏 HTML 的 <a> 没有 richType：上色可点，不加图标与空格。
+            if (isRich && richType != null) const TextSpan(text: ' '),
+            TextSpan(
+              text: item.text,
+              recognizer: tap == null
+                  ? null
+                  : (NoDeadlineTapGestureRecognizer()
+                      ..onTap = () => _onTap(tap)),
+            ),
+          ],
+        );
+      case ArticleNodeKind.formula:
+        final latex = item.text;
         return WidgetSpan(
           child: CachedNetworkSVGImage(
             cacheKey: latex,
@@ -227,58 +166,362 @@ class OpusContent extends StatelessWidget {
             errorBuilder: (_) => Text(latex),
           ),
         );
-      default:
+      case ArticleNodeKind.word:
         return _getSpan(
-          item.word,
-          surfaceLuminance: surfaceLuminance,
+          item,
+          colorFilter: colorFilter,
           defaultColor: isQuote ? colorScheme.onSurfaceVariant : null,
         );
     }
   }
 
   static TextStyle _getStyle(
-    Style? style, {
+    ArticleNode node, {
     Color? color,
-    double? fontSize,
+    bool withSize = true,
   }) => TextStyle(
-    decoration: style?.strikethrough == true
-        ? TextDecoration.lineThrough
-        : null,
+    decoration: node.strikethrough ? TextDecoration.lineThrough : null,
     decorationColor: color,
-    fontStyle: style?.italic == true ? .italic : null,
-    fontWeight: style?.bold == true ? .bold : null,
+    fontStyle: node.italic ? .italic : null,
+    fontWeight: node.bold ? .bold : null,
     color: color,
-    fontSize: style?.fontSize ?? fontSize ?? 16,
+    fontSize: withSize ? node.fontSize : null,
   );
 
   static TextSpan _getSpan(
-    Word? word, {
+    ArticleNode word, {
     Color? defaultColor,
-    required ValueGetter<double> surfaceLuminance,
+    required _ColorFilter colorFilter,
   }) {
     Color? color;
-    if (word?.color case final c?) {
-      final tmpColor = Color(c);
-      double max = tmpColor.computeLuminance();
-      double min = surfaceLuminance();
-      if (max < min) {
-        final tmp = max;
-        max = min;
-        min = tmp;
-      }
-
-      // WCAG AA : (max + 0.05) / (min + 0.05) > 3.0
-      if (max > 3.0 * min + 0.1) {
-        color = tmpColor;
-      }
+    if (word.color case final c? when colorFilter.readable(c)) {
+      color = Color(c);
     }
     return TextSpan(
-      text: word?.words,
-      style: _getStyle(
-        word?.style,
-        color: color ?? defaultColor,
-        fontSize: word?.effectiveFontSize,
-      ),
+      text: word.text,
+      style: _getStyle(word, color: color ?? defaultColor),
+    );
+  }
+
+  Widget _linkCard(ColorScheme colorScheme, ArticleLinkCard card) {
+    final outline = TextStyle(fontSize: 13, color: colorScheme.outline);
+    Widget sub(String text) =>
+        Text(text, maxLines: 1, overflow: .ellipsis, style: outline);
+    Widget cover(String? src, {double width = 104}) => NetworkImgLayer(
+      width: width,
+      height: 65,
+      src: src,
+      borderRadius: const .all(.circular(6)),
+    );
+    Widget row(Widget leading, List<Widget> column, {int titleLines = 2}) =>
+        Row(
+          spacing: 10,
+          children: [
+            leading,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: .start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      card.title!,
+                      maxLines: titleLines,
+                      overflow: .ellipsis,
+                    ),
+                  ),
+                  ...column,
+                ],
+              ),
+            ),
+          ],
+        );
+
+    Widget child;
+    switch (card.kind) {
+      case LinkCardKind.ugc:
+        child = row(cover(card.cover), [sub(card.desc1!)]);
+      case LinkCardKind.itemNull:
+        child = Text.rich(
+          TextSpan(
+            children: [
+              WidgetSpan(
+                alignment: .bottom,
+                child: Icon(Icons.error, size: 18, color: colorScheme.outline),
+              ),
+              TextSpan(text: ' ${card.title}(${card.oid})'),
+            ],
+          ),
+        );
+      case LinkCardKind.common:
+        child = row(cover(card.cover), titleLines: 1, [
+          if (card.desc1 != null) sub(card.desc1!),
+          if (card.desc2 != null) sub(card.desc2!),
+        ]);
+      case LinkCardKind.live:
+        child = row(
+          Stack(
+            clipBehavior: .none,
+            children: [
+              cover(card.cover),
+              PBadge(
+                top: 6,
+                right: 6,
+                text: card.liveOn ? '直播中' : '直播结束',
+                type: card.liveOn ? .primary : .gray,
+              ),
+            ],
+          ),
+          titleLines: 1,
+          [
+            if (card.desc1 != null) sub(card.desc1!),
+            if (card.desc2 != null) sub(card.desc2!),
+          ],
+        );
+      case LinkCardKind.opus:
+        child = row(cover(card.cover), [
+          sub('${card.authorName} · ${card.viewCount ?? 0}阅读'),
+        ]);
+      case LinkCardKind.vote:
+        child = row(
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: const .all(.circular(6)),
+              color: colorScheme.secondaryContainer,
+            ),
+            width: 70,
+            height: 50,
+            alignment: .center,
+            child: Icon(
+              Icons.bar_chart_rounded,
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          [sub('${card.joinNum}人参与')],
+        );
+      case LinkCardKind.music:
+        child = row(cover(card.cover), [
+          if (card.desc1 != null) sub(card.desc1!),
+        ]);
+      case LinkCardKind.goods:
+        child = Column(
+          children: card.goods.map((e) {
+            Widget child = SizedBox(
+              height: 65,
+              child: Row(
+                spacing: 10,
+                children: [
+                  cover(e.cover),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: .start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            e.name!,
+                            maxLines: 1,
+                            overflow: .ellipsis,
+                          ),
+                        ),
+                        if (e.brief?.isNotEmpty == true) sub(e.brief!),
+                        if (e.price?.isNotEmpty == true) sub('${e.price!}起'),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+            if (e.jumpUrl?.isNotEmpty ?? false) {
+              return GestureDetector(
+                onTap: () => PiliScheme.routePushFromUrl(e.jumpUrl!),
+                child: child,
+              );
+            }
+            return child;
+          }).toList(),
+        );
+      case LinkCardKind.eva3Video:
+        Widget leading = cover(card.cover);
+        if (card.badge != null) {
+          leading = Stack(
+            clipBehavior: .none,
+            children: [
+              leading,
+              PBadge(right: 4, bottom: 4, type: .gray, text: card.badge),
+            ],
+          );
+        }
+        child = row(leading, [
+          if (card.statTexts.isNotEmpty) sub(card.statTexts.join('    ')),
+        ]);
+      case LinkCardKind.eva3Opus:
+        final meta = [
+          ?card.badge,
+          if (card.authorName != null) 'UP: ${card.authorName!}',
+          ?card.view,
+          ?card.reply,
+        ];
+        child = Row(
+          spacing: 10,
+          children: [
+            if (card.cover != null) cover(card.cover),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: .start,
+                children: [
+                  Expanded(
+                    child: Text(card.title!, maxLines: 2, overflow: .ellipsis),
+                  ),
+                  if (card.desc1 != null) sub(card.desc1!),
+                  sub(meta.join(' ')),
+                ],
+              ),
+            ),
+          ],
+        );
+      case LinkCardKind.eva3User:
+        child = Row(
+          spacing: 10,
+          children: [
+            NetworkImgLayer(
+              width: 48,
+              height: 48,
+              type: .avatar,
+              src: card.cover,
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: .start,
+                children: [
+                  Text(card.title!, maxLines: 1, overflow: .ellipsis),
+                  sub('${card.desc1 ?? ''}   ${card.desc2 ?? ''}'),
+                  if (card.desc3 != null) sub(card.desc3!),
+                ],
+              ),
+            ),
+          ],
+        );
+      case LinkCardKind.eva3Toy:
+        child = row(cover(card.cover, width: 65), titleLines: 1, [
+          sub('${card.desc1 ?? ''}   ${card.desc2 ?? ''}'),
+        ]);
+      case LinkCardKind.eva3Vote:
+        child = Row(
+          spacing: 10,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: colorScheme.surface,
+                borderRadius: const .all(.circular(8)),
+              ),
+              width: 60,
+              height: 42,
+              child: Icon(
+                Icons.bar_chart_rounded,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: .start,
+                children: [
+                  Text(card.title!, maxLines: 1, overflow: .ellipsis),
+                  sub('${NumUtils.numFormat(card.joinText)}人参与'),
+                ],
+              ),
+            ),
+          ],
+        );
+      case LinkCardKind.eva3Comment:
+        child = Text('${card.title}:\n${card.desc1}');
+      case LinkCardKind.unknown:
+        throw UnimplementedError('\ncard type: ${card.cardType}');
+    }
+    child = Padding(
+      padding: const .all(8),
+      child: SizedBox(height: card.fixedHeight ? 65 : null, child: child),
+    );
+    if (card.kind != LinkCardKind.itemNull && card.kind != LinkCardKind.goods) {
+      final tap = card.tap;
+      child = InkWell(
+        onTap: tap == null ? () {} : () => _onTap(tap),
+        borderRadius: const .all(.circular(8)),
+        child: child,
+      );
+    }
+    return Material(
+      color: colorScheme.onInverseSurface,
+      borderRadius: const .all(.circular(8)),
+      child: child,
+    );
+  }
+
+  Widget _pic(BuildContext context, ArticleBlock element) {
+    final pics = element.pics;
+    if (pics.length != 1) {
+      return ImageGridView(
+        picArr: pics
+            .map(
+              (e) => ImageModel(
+                width: e.width,
+                height: e.height,
+                url: e.url,
+              ),
+            )
+            .toList(),
+      );
+    }
+    final pic = pics.first;
+    double? width = pic.width == null ? null : math.min(maxWidth, pic.width!);
+    final height = width == null || pic.height == null
+        ? null
+        : width * pic.height! / pic.width!;
+    width ??= maxWidth;
+    // 老专栏 ops 里的卡片图：整张可点去对应的专栏 / 视频 / 投票。
+    if (element.tap case final tap?) {
+      return GestureDetector(
+        onTap: () => _onTap(tap),
+        child: ClipRRect(
+          borderRadius: common_style.Style.mdRadius,
+          child: CachedNetworkImage(
+            width: width,
+            height: height,
+            gaplessPlayback: true,
+            memCacheWidth: width.cacheSize(context),
+            imageUrl: ImageUtils.thumbnailUrl(pic.url, 60),
+            placeholder: (_, _) => const SizedBox.shrink(),
+          ),
+        ),
+      );
+    }
+    Widget child = CachedNetworkImage(
+      width: width,
+      height: height,
+      gaplessPlayback: true,
+      memCacheWidth: width.cacheSize(context),
+      imageUrl: ImageUtils.thumbnailUrl(pic.url, 60),
+      fadeInDuration: const Duration(milliseconds: 120),
+      fadeOutDuration: const Duration(milliseconds: 120),
+      placeholder: (_, _) => Image.asset(Assets.loading),
+    );
+    if (!pic.isLongPic) {
+      child = fromHero(tag: '${pic.url}$hashCode', child: child);
+    }
+    final images = this.images();
+    final index = images.indexWhere((e) => e.url == pic.url);
+    return GestureDetector(
+      // 老专栏（HTML / ops）的图不在浏览列表里，同基线单张打开。
+      onTap: () => index < 0
+          ? PageUtils.imageView(
+              imgList: [SourceModel(url: pic.url)],
+              quality: 60,
+            )
+          : PageUtils.imageView(
+              imgList: images,
+              initialPage: index,
+              quality: 60,
+              tag: hashCode.toString(),
+            ),
+      child: child,
     );
   }
 
@@ -291,11 +534,16 @@ class OpusContent extends StatelessWidget {
 
     final colorScheme = ColorScheme.of(context);
     late final isDarkMode = colorScheme.isDark;
-    double? surfaceLuminance;
-    double getSurfaceLuminance() =>
-        surfaceLuminance ??= colorScheme.surface.computeLuminance();
+    final colorFilter = _ColorFilter(colorScheme.surface.toARGB32());
 
     late final highlight = Highlight()..registerLanguages(builtinAllLanguages);
+
+    InlineSpan node(ArticleNode item, {bool isQuote = false}) => _node2Widget(
+      item: item,
+      isQuote: isQuote,
+      colorScheme: colorScheme,
+      colorFilter: colorFilter,
+    );
 
     return SliverListExt.separated(
       reverse: reverse,
@@ -303,41 +551,18 @@ class OpusContent extends StatelessWidget {
       itemBuilder: (context, index) {
         final element = opus[index];
         try {
-          switch (element.paraType) {
-            case 1 || 4:
-              final isQuote = element.paraType == 4;
-              List<InlineSpan>? spans;
-              if (element.text?.nodes case final nodes?) {
-                spans = nodes
-                    .map(
-                      (item) => _node2Widget(
-                        item: item,
-                        opusId: opusId,
-                        colorScheme: colorScheme,
-                        surfaceLuminance: getSurfaceLuminance,
-                      ),
-                    )
-                    .toList();
-              } else if (element.blockquote?.children case final children?) {
-                spans = [
-                  for (final child in children)
-                    ...?child.text?.nodes?.map(
-                      (item) => _node2Widget(
-                        item: item,
-                        opusId: opusId,
-                        colorScheme: colorScheme,
-                        surfaceLuminance: getSurfaceLuminance,
-                      ),
-                    ),
-                ];
-              }
+          switch (element.kind) {
+            case ArticleBlockKind.text || ArticleBlockKind.quote:
+              final isQuote = element.kind == ArticleBlockKind.quote;
               Widget widget = Text.rich(
                 textAlign: switch (element.align) {
                   1 => .center,
                   2 => .end,
                   _ => null,
                 },
-                TextSpan(children: spans),
+                TextSpan(
+                  children: [for (final item in element.nodes) node(item)],
+                ),
               );
               if (isQuote) {
                 widget = Container(
@@ -356,834 +581,53 @@ class OpusContent extends StatelessWidget {
                 );
               }
               return widget;
-            case 2 when (element.pic != null):
-              final pics = element.pic!.pics!;
-              if (pics.length == 1) {
-                final pic = pics.first;
-                double? width = pic.width == null
-                    ? null
-                    : math.min(maxWidth, pic.width!);
-                final height = width == null || pic.height == null
-                    ? null
-                    : width * pic.height! / pic.width!;
-                width ??= maxWidth;
-                Widget child = CachedNetworkImage(
-                  width: width,
-                  height: height,
-                  gaplessPlayback: true,
-                  memCacheWidth: width.cacheSize(context),
-                  imageUrl: ImageUtils.thumbnailUrl(pic.url!, 60),
-                  fadeInDuration: const Duration(milliseconds: 120),
-                  fadeOutDuration: const Duration(milliseconds: 120),
-                  placeholder: (_, _) => Image.asset(Assets.loading),
-                );
-                if (!(pic.isLongPic ?? false)) {
-                  child = fromHero(
-                    tag: '${pic.url!}$hashCode',
-                    child: child,
-                  );
-                }
-                final images = this.images();
-                return GestureDetector(
-                  onTap: () => PageUtils.imageView(
-                    imgList: images,
-                    initialPage: images.indexWhere((e) => e.url == pic.url),
-                    quality: 60,
-                    tag: hashCode.toString(),
-                  ),
-                  child: child,
-                );
-              } else {
-                return ImageGridView(
-                  picArr: pics
-                      .map(
-                        (e) => ImageModel(
-                          width: e.width,
-                          height: e.height,
-                          url: e.url!,
-                        ),
-                      )
-                      .toList(),
-                );
-              }
-            case 3:
-              if (element.line?.pic case final pic?) {
-                final height = pic.height?.toDouble();
+            case ArticleBlockKind.pic when element.pics.isNotEmpty:
+              return _pic(context, element);
+            case ArticleBlockKind.line:
+              if (element.pics.firstOrNull case final pic?) {
                 return CachedNetworkImage(
                   fit: .contain,
-                  height: height,
+                  height: pic.height,
                   width: maxWidth,
                   gaplessPlayback: true,
                   memCacheWidth: maxWidth.cacheSize(context),
-                  imageUrl: ImageUtils.thumbnailUrl(pic.url!),
+                  imageUrl: ImageUtils.thumbnailUrl(pic.url),
                   placeholder: (_, _) => const SizedBox.shrink(),
                 );
               } else {
                 return const Divider();
               }
-            case 5 when (element.list?.children?.isNotEmpty == true):
+            case ArticleBlockKind.list when element.listItems.isNotEmpty:
+              final items = element.listItems;
               return Text.rich(
                 TextSpan(
-                  children: element.list!.children!.mapIndexed((i, e) {
+                  children: items.mapIndexed((i, e) {
                     return TextSpan(
                       children: [
                         const WidgetSpan(
                           child: Icon(MdiIcons.circleMedium),
                           alignment: .middle,
                         ),
-                        ...?e.children?.map((child) {
-                          return TextSpan(
-                            children: child.text?.nodes
-                                ?.map(
-                                  (item) => _node2Widget(
-                                    item: item,
-                                    opusId: opusId,
-                                    colorScheme: colorScheme,
-                                    surfaceLuminance: getSurfaceLuminance,
-                                  ),
-                                )
-                                .toList(),
-                          );
-                        }),
-                        if (i < element.list!.items!.length - 1)
-                          const TextSpan(text: '\n'),
+                        for (final item in e.nodes)
+                          element.listPlain
+                              ? _plainListNode(item, colorScheme, colorFilter)
+                              : node(item),
+                        if (i < items.length - 1) const TextSpan(text: '\n'),
                       ],
                     );
                   }).toList(),
                 ),
               );
-            case 5 when (element.list?.items?.isNotEmpty == true):
-              return Text.rich(
-                TextSpan(
-                  children: element.list!.items!.mapIndexed((i, e) {
-                    return TextSpan(
-                      children: [
-                        const WidgetSpan(
-                          child: Icon(MdiIcons.circleMedium),
-                          alignment: .middle,
-                        ),
-                        ...e.nodes!.map((item) {
-                          if (item.word != null) {
-                            return _getSpan(
-                              item.word,
-                              surfaceLuminance: getSurfaceLuminance,
-                            );
-                          }
-                          if (item.rich case Rich(
-                            :final text,
-                            :final jumpUrl,
-                          )) {
-                            final hasUrl =
-                                jumpUrl != null && jumpUrl.isNotEmpty;
-                            return TextSpan(
-                              text: '${hasUrl ? '\u{1F517}' : ''}$text',
-                              recognizer: hasUrl
-                                  ? (NoDeadlineTapGestureRecognizer()
-                                      ..onTap = () =>
-                                          PiliScheme.routePushFromUrl(jumpUrl))
-                                  : null,
-                              style: hasUrl
-                                  ? TextStyle(color: colorScheme.primary)
-                                  : null,
-                            );
-                          }
-                          return const TextSpan();
-                        }),
-                        if (i < element.list!.items!.length - 1)
-                          const TextSpan(text: '\n'),
-                      ],
-                    );
-                  }).toList(),
-                ),
-              );
-            case 6 when element.linkCard?.card?.type != null:
-              double? height = 65;
-              final card = element.linkCard!.card!;
-              final type = card.type;
-              Widget child;
-              switch (type) {
-                case 'LINK_CARD_TYPE_UGC':
-                  final ugc = card.ugc!;
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      NetworkImgLayer(
-                        width: 104,
-                        height: 65,
-                        src: ugc.cover,
-                        borderRadius: const .all(.circular(6)),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                ugc.title!,
-                                maxLines: 2,
-                                overflow: .ellipsis,
-                              ),
-                            ),
-                            Text(
-                              ugc.descSecond!,
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: colorScheme.outline,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case 'LINK_CARD_TYPE_ITEM_NULL':
-                  height = null;
-                  final itemNull = card.itemNull!;
-                  child = Text.rich(
-                    TextSpan(
-                      children: [
-                        WidgetSpan(
-                          alignment: .bottom,
-                          child: Icon(
-                            Icons.error,
-                            size: 18,
-                            color: colorScheme.outline,
-                          ),
-                        ),
-                        TextSpan(
-                          text: ' ${itemNull.text}(${card.oid})',
-                        ),
-                      ],
-                    ),
-                  );
-                case 'LINK_CARD_TYPE_COMMON':
-                  final common = card.common!;
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      NetworkImgLayer(
-                        width: 104,
-                        height: 65,
-                        src: common.cover,
-                        borderRadius: const .all(.circular(6)),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                common.title!,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                              ),
-                            ),
-                            if (common.desc1 != null)
-                              Text(
-                                common.desc1!,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: colorScheme.outline,
-                                ),
-                              ),
-                            if (common.desc2 != null)
-                              Text(
-                                common.desc2!,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: colorScheme.outline,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case 'LINK_CARD_TYPE_LIVE':
-                  final live = card.live!;
-                  final liveState = live.liveState == 1;
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      Stack(
-                        clipBehavior: .none,
-                        children: [
-                          NetworkImgLayer(
-                            width: 104,
-                            height: 65,
-                            src: live.cover,
-                            borderRadius: const .all(.circular(6)),
-                          ),
-                          PBadge(
-                            top: 6,
-                            right: 6,
-                            text: liveState ? '直播中' : '直播结束',
-                            type: liveState ? .primary : .gray,
-                          ),
-                        ],
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                live.title!,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                              ),
-                            ),
-                            if (live.descFirst != null)
-                              Text(
-                                live.descFirst!,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: colorScheme.outline,
-                                ),
-                              ),
-                            if (live.descSecond != null)
-                              Text(
-                                live.descSecond!,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: colorScheme.outline,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case 'LINK_CARD_TYPE_OPUS':
-                  final opus = card.opus!;
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      NetworkImgLayer(
-                        width: 104,
-                        height: 65,
-                        src: opus.cover,
-                        borderRadius: const .all(.circular(6)),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                opus.title!,
-                                maxLines: 2,
-                                overflow: .ellipsis,
-                              ),
-                            ),
-                            Text(
-                              '${opus.authorName} · ${opus.statView ?? 0}阅读',
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: colorScheme.outline,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case 'LINK_CARD_TYPE_VOTE':
-                  final vote = card.vote!;
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      Container(
-                        decoration: BoxDecoration(
-                          borderRadius: const .all(.circular(6)),
-                          color: colorScheme.secondaryContainer,
-                        ),
-                        width: 70,
-                        height: 50,
-                        alignment: .center,
-                        child: Icon(
-                          Icons.bar_chart_rounded,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                vote.desc!,
-                                maxLines: 2,
-                                overflow: .ellipsis,
-                              ),
-                            ),
-                            Text(
-                              '${vote.joinNum}人参与',
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: colorScheme.outline,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case 'LINK_CARD_TYPE_MUSIC':
-                  final music = card.music!;
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      NetworkImgLayer(
-                        width: 104,
-                        height: 65,
-                        src: music.cover,
-                        borderRadius: const .all(.circular(6)),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                music.title!,
-                                maxLines: 2,
-                                overflow: .ellipsis,
-                              ),
-                            ),
-                            if (music.label != null)
-                              Text(
-                                music.label!,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: colorScheme.outline,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case 'LINK_CARD_TYPE_GOODS':
-                  height = null;
-                  final goods = card.goods!;
-                  child = Column(
-                    children: goods.items!.map((e) {
-                      Widget child = SizedBox(
-                        height: 65,
-                        child: Row(
-                          spacing: 10,
-                          children: [
-                            NetworkImgLayer(
-                              width: 104,
-                              height: 65,
-                              src: e.cover,
-                              borderRadius: const .all(.circular(6)),
-                            ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: .start,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      e.name!,
-                                      maxLines: 1,
-                                      overflow: .ellipsis,
-                                    ),
-                                  ),
-                                  if (e.brief?.isNotEmpty == true)
-                                    Text(
-                                      e.brief!,
-                                      maxLines: 1,
-                                      overflow: .ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: colorScheme.outline,
-                                      ),
-                                    ),
-                                  if (e.price?.isNotEmpty == true)
-                                    Text(
-                                      '${e.price!}起',
-                                      maxLines: 1,
-                                      overflow: .ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: colorScheme.outline,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (e.jumpUrl?.isNotEmpty ?? false) {
-                        return GestureDetector(
-                          onTap: () => PiliScheme.routePushFromUrl(e.jumpUrl!),
-                          child: child,
-                        );
-                      }
-                      return child;
-                    }).toList(),
-                  );
-                case "LINK_CARD_TYPE_EVA3_VIDEO":
-                  final info = card.eva3Video!.info!;
-                  Widget cover = NetworkImgLayer(
-                    width: 104,
-                    height: 65,
-                    src: info.cover,
-                    borderRadius: const .all(.circular(6)),
-                  );
-                  if (info.videoTs?.durationText != null) {
-                    cover = Stack(
-                      clipBehavior: .none,
-                      children: [
-                        cover,
-                        PBadge(
-                          right: 4,
-                          bottom: 4,
-                          type: .gray,
-                          text: info.videoTs?.durationText,
-                        ),
-                      ],
-                    );
-                  }
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      cover,
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                info.title!,
-                                maxLines: 2,
-                                overflow: .ellipsis,
-                              ),
-                            ),
-                            if (info.statInfos case final statInfos?
-                                when statInfos.isNotEmpty)
-                              Text(
-                                statInfos.map((e) => e.text).join('    '),
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: colorScheme.outline,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case "LINK_CARD_TYPE_EVA3_OPUS":
-                  final info = card.eva3Opus!.info!;
-                  final cover = info.pics?.firstOrNull?.src;
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      if (cover != null && cover.isNotEmpty)
-                        NetworkImgLayer(
-                          width: 104,
-                          height: 65,
-                          src: cover,
-                          borderRadius: const .all(.circular(6)),
-                        ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                info.title!,
-                                maxLines: 2,
-                                overflow: .ellipsis,
-                              ),
-                            ),
-                            if (info.content?.isNotEmpty ?? false)
-                              Text(
-                                info.content!,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: colorScheme.outline,
-                                ),
-                              ),
-                            Text.rich(
-                              TextSpan(
-                                children:
-                                    [
-                                          if (info.badge != null)
-                                            TextSpan(text: info.badge),
-                                          if (info.authorName != null)
-                                            TextSpan(
-                                              text: 'UP: ${info.authorName!}',
-                                            ),
-                                          if (info.view != null)
-                                            TextSpan(text: info.view!),
-                                          if (info.reply != null)
-                                            TextSpan(text: info.reply!),
-                                        ]
-                                        .expand((e) sync* {
-                                          yield const TextSpan(text: ' ');
-                                          yield e;
-                                        })
-                                        .skip(1)
-                                        .toList(),
-                              ),
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: colorScheme.outline,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case "LINK_CARD_TYPE_EVA3_USER":
-                  height = null;
-                  final info = card.eva3User!.info!;
-                  final user = info.user!;
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      NetworkImgLayer(
-                        width: 48,
-                        height: 48,
-                        type: .avatar,
-                        src: user.face,
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
-                          children: [
-                            Text(
-                              user.name!,
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                            ),
-                            Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(text: info.follower),
-                                  const TextSpan(text: '   '),
-                                  TextSpan(text: info.like),
-                                ],
-                              ),
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: colorScheme.outline,
-                              ),
-                            ),
-                            if (info.desc != null)
-                              Text(
-                                info.desc!,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: colorScheme.outline,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case "LINK_CARD_TYPE_EVA3_TOY":
-                  final info = card.eva3Toy!.info!;
-                  final user = info.up!;
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      NetworkImgLayer(
-                        width: 65,
-                        height: 65,
-                        src: info.poster,
-                        borderRadius: const .all(.circular(6)),
-                      ),
-                      Expanded(
-                        child: Column(
-                          spacing: 2,
-                          crossAxisAlignment: .start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                info.title!,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                              ),
-                            ),
-                            Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(text: user.name),
-                                  const TextSpan(text: '   '),
-                                  TextSpan(text: info.statText),
-                                ],
-                              ),
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: colorScheme.outline,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case "LINK_CARD_TYPE_EVA3_VOTE":
-                  height = null;
-                  final info = card.eva3Vote!.info!;
-                  child = Row(
-                    spacing: 10,
-                    children: [
-                      Container(
-                        decoration: BoxDecoration(
-                          color: colorScheme.surface,
-                          borderRadius: const .all(.circular(8)),
-                        ),
-                        width: 60,
-                        height: 42,
-                        child: Icon(
-                          Icons.bar_chart_rounded,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: .start,
-                          children: [
-                            Text(
-                              info.title!,
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                            ),
-                            Text(
-                              '${NumUtils.numFormat(info.joinNum)}人参与',
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: colorScheme.outline,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                case "LINK_CARD_TYPE_EVA3_COMMENT":
-                  height = null;
-                  final comment = card.eva3Comment!.info!;
-                  child = Text(
-                    '${comment.linkShowText}:\n${comment.source!.desc}',
-                  );
-                default:
-                  throw UnimplementedError(
-                    '\nparaType: ${element.paraType},\ncard type: $type',
-                  );
-              }
-              child = Padding(
-                padding: const .all(8),
-                child: SizedBox(height: height, child: child),
-              );
-              if (!(type == 'LINK_CARD_TYPE_ITEM_NULL' ||
-                  type == 'LINK_CARD_TYPE_GOODS')) {
-                child = InkWell(
-                  onTap: () {
-                    try {
-                      switch (type) {
-                        case 'LINK_CARD_TYPE_VOTE':
-                          showVoteDialog(
-                            context,
-                            card.vote?.voteId ?? int.parse(card.oid!),
-                          );
-                          return;
-                        case 'LINK_CARD_TYPE_EVA3_USER':
-                          Get.toNamed(
-                            '/member?mid=${card.eva3User!.info!.user!.mid}',
-                          );
-                          return;
-                        case 'LINK_CARD_TYPE_EVA3_VOTE':
-                          final id = card.eva3Vote!.info!.voteId!;
-                          showVoteDialog(context, .parse(id));
-                          return;
-                      }
-
-                      final url = switch (type) {
-                        'LINK_CARD_TYPE_UGC' => card.ugc!.jumpUrl,
-                        'LINK_CARD_TYPE_COMMON' => card.common!.jumpUrl,
-                        'LINK_CARD_TYPE_LIVE' => card.live!.jumpUrl,
-                        'LINK_CARD_TYPE_OPUS' => card.opus!.jumpUrl,
-                        'LINK_CARD_TYPE_MUSIC' => card.music!.jumpUrl,
-                        'LINK_CARD_TYPE_EVA3_VIDEO' =>
-                          card.eva3Video!.info!.jumpUrl,
-                        'LINK_CARD_TYPE_EVA3_OPUS' =>
-                          card.eva3Opus!.info!.jumpUrl,
-                        'LINK_CARD_TYPE_EVA3_TOY' =>
-                          card.eva3Toy!.info!.jumpUri,
-                        'LINK_CARD_TYPE_EVA3_COMMENT' =>
-                          card.eva3Comment!.resourceUrl!,
-                        _ => null,
-                      };
-                      if (url != null && url.isNotEmpty) {
-                        PiliScheme.routePushFromUrl(url);
-                      }
-                    } catch (_) {}
-                  },
-                  borderRadius: const .all(.circular(8)),
-                  child: child,
-                );
-              }
-              return Material(
-                color: colorScheme.onInverseSurface,
-                borderRadius: const .all(.circular(8)),
-                child: child,
-              );
-            case 7 when (element.code != null):
+            case ArticleBlockKind.linkCard when element.linkCard != null:
+              return _linkCard(colorScheme, element.linkCard!);
+            case ArticleBlockKind.code when element.code != null:
+              final code = element.code!;
               final renderer = TextSpanRenderer(
                 null,
                 isDarkMode ? githubDarkTheme : githubTheme,
               );
               highlight
-                  .highlightAuto(
-                    element.code!.content!,
-                    element.code!.lang == 'language-clike'
-                        ? const ['c', 'java']
-                        : [
-                            element.code!.lang!
-                                .replaceAll('language-', '')
-                                .replaceAll('like', ''),
-                          ],
-                  )
+                  .highlightAuto(code.content, code.languages)
                   .render(renderer);
               return Container(
                 padding: const .all(12),
@@ -1194,35 +638,25 @@ class OpusContent extends StatelessWidget {
                 width: .infinity,
                 child: Text.rich(renderer.span!),
               );
-            case 8 when (element.heading?.nodes?.isNotEmpty == true):
+            case ArticleBlockKind.heading when element.nodes.isNotEmpty:
               return Text.rich(
                 TextSpan(
-                  children: element.heading!.nodes!
-                      .map(
-                        (e) => _node2Widget(
-                          item: e,
-                          opusId: opusId,
-                          colorScheme: colorScheme,
-                          surfaceLuminance: getSurfaceLuminance,
-                        ),
-                      )
-                      .toList(),
+                  children: [for (final item in element.nodes) node(item)],
                 ),
               );
             default:
               if (kDebugMode) debugPrint('unknown type ${element.paraType}');
-              if (element.text?.nodes?.isNotEmpty == true) {
+              final words = element.nodes
+                  .where((e) => e.kind == ArticleNodeKind.word)
+                  .toList();
+              if (words.isNotEmpty) {
                 return Text.rich(
                   textAlign: element.align == 1 ? .center : null,
                   TextSpan(
-                    children: element.text!.nodes!
-                        .map<TextSpan>(
-                          (item) => _getSpan(
-                            item.word,
-                            surfaceLuminance: getSurfaceLuminance,
-                          ),
-                        )
-                        .toList(),
+                    children: [
+                      for (final item in words)
+                        _getSpan(item, colorFilter: colorFilter),
+                    ],
                   ),
                 );
               }
@@ -1248,6 +682,40 @@ class OpusContent extends StatelessWidget {
       separatorBuilder: (context, index) => const SizedBox(height: 10),
     );
   }
+
+  /// `items` 形态的列表：文字照常，富文本只画文字 + 链接（同基线）。
+  static InlineSpan _plainListNode(
+    ArticleNode item,
+    ColorScheme colorScheme,
+    _ColorFilter colorFilter,
+  ) {
+    if (item.kind == ArticleNodeKind.word) {
+      return _getSpan(item, colorFilter: colorFilter);
+    }
+    final jumpUrl = item.jumpUrl;
+    final hasUrl = jumpUrl != null && jumpUrl.isNotEmpty;
+    return TextSpan(
+      text: '${hasUrl ? '\u{1F517}' : ''}${item.text}',
+      recognizer: hasUrl
+          ? (NoDeadlineTapGestureRecognizer()
+              ..onTap = () => PiliScheme.routePushFromUrl(jumpUrl))
+          : null,
+      style: hasUrl ? TextStyle(color: colorScheme.primary) : null,
+    );
+  }
+}
+
+/// 作者指定的文字颜色能不能用（对比度判定在 Rust），按颜色缓存。
+class _ColorFilter {
+  _ColorFilter(this.surface);
+
+  final int surface;
+  final Map<int, bool> _cache = {};
+
+  bool readable(int color) => _cache[color] ??= articleColorReadable(
+    color: color,
+    surface: surface,
+  );
 }
 
 Widget moduleBlockedItem(

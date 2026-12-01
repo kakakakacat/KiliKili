@@ -1,0 +1,17 @@
+{
+  "code": 0,
+  "message": "0",
+  "data": {
+    "id": 200000003,
+    "title": "type 3 专栏",
+    "author": {"mid": 20003, "name": "作者三", "face": "https://i0.example.invalid/af3.jpg"},
+    "publish_time": 1500000000,
+    "type": 3,
+    "content": "{\"ops\":[]}",
+    "ops": [
+      {"insert": "第一段文字\n"},
+      {"insert": {"video-card": {"id": "BV1aa411c7mD", "url": "https://i0.example.invalid/vc.png", "width": 600, "height": 200}}, "attributes": {"class": "video-card card"}},
+      {"insert": {"live-card": {"id": "", "url": ""}}, "attributes": {"class": "live-card card"}}
+    ]
+  }
+}

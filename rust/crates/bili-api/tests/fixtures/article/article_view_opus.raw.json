@@ -1,0 +1,25 @@
+{
+  "code": 0,
+  "message": "0",
+  "data": {
+    "id": 200000002,
+    "title": "新版专栏",
+    "author": {"mid": 20002, "name": "专栏作者二", "face": "https://i0.example.invalid/af2.jpg"},
+    "publish_time": 1650000000,
+    "origin_image_urls": [],
+    "type": 0,
+    "dyn_id_str": "",
+    "content": "<p>不该用到的 HTML</p>",
+    "opus": {
+      "content": {
+        "paragraphs": [
+          {"para_type": 1, "text": {"nodes": [{"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "正文", "font_size": 17}}]}},
+          {"para_type": 7, "code": {"content": "int main() { return 0; }", "lang": "language-clike"}},
+          {"para_type": 5, "list": {"items": [{"level": 1, "order": 1, "nodes": [{"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "列表项", "font_size": 17}}]}]}},
+          {"para_type": 4, "text": {"nodes": [{"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "直接带 text 的引用", "font_size": 17}}]}},
+          {"para_type": 2, "pic": {"pics": [{"url": "https://i0.example.invalid/p.jpg", "width": 640, "height": 480}]}}
+        ]
+      }
+    }
+  }
+}

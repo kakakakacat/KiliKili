@@ -13,16 +13,13 @@ import 'package:kilikili/common/widgets/scroll_physics.dart'
 import 'package:kilikili/common/widgets/sliver/sliver_to_box_adapter.dart';
 import 'package:kilikili/models/common/dynamic/article_type.dart';
 import 'package:kilikili/models/common/image_preview_type.dart';
-import 'package:kilikili/models/dynamics/article_content_model.dart' show Pic;
 import 'package:kilikili/models/dynamics/result.dart' show DynamicStat, Tribee;
 import 'package:kilikili/pages/article/controller.dart';
-import 'package:kilikili/pages/article/widgets/article_ops.dart';
-import 'package:kilikili/pages/article/widgets/html_render.dart';
 import 'package:kilikili/pages/article/widgets/opus_content.dart';
-import 'package:kilikili/pages/article/widgets/sliver_list_ext.dart';
 import 'package:kilikili/pages/article/widgets/sliver_to_box_adapter.dart';
 import 'package:kilikili/pages/common/dyn/common_dyn_page.dart';
 import 'package:kilikili/pages/dynamics_repost/view.dart';
+import 'package:kilikili/rust/api/article.dart' show ArticlePic;
 import 'package:kilikili/utils/app_scheme.dart';
 import 'package:kilikili/utils/date_utils.dart';
 import 'package:kilikili/utils/extension/get_ext.dart';
@@ -39,7 +36,6 @@ import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
-import 'package:html/parser.dart' as parser;
 import 'package:material_ui/material_ui.dart';
 
 class ArticlePage extends StatefulWidget {
@@ -214,13 +210,12 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
         if (controller.isLoaded.value) {
           final Widget content;
           late final modules = controller.opusData?.modules;
-          if (controller.opus != null) {
-            // if (kDebugMode) debugPrint('json page');
+          // 正文块：图文段落、老专栏 ops 与 HTML 都已在 Rust 统一（#487）。
+          if (controller.blocks case final blocks?) {
             content = OpusContent(
-              opus: controller.opus!,
+              opus: blocks,
               images: controller.images,
               maxWidth: maxWidth,
-              opusId: controller.id,
               reverse: reverse,
             );
           } else if (modules?.moduleBlocked case final moduleBlocked?) {
@@ -232,39 +227,6 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
                 moduleBlocked,
               ),
             );
-          } else if (controller.articleData?.content != null) {
-            if (controller.articleData?.type == 3) {
-              // json
-              return ArticleOpus(
-                reverse: reverse,
-                ops: controller.articleData?.ops,
-                maxWidth: maxWidth,
-              );
-            }
-            // if (kDebugMode) debugPrint('html page');
-            final res = parser.parse(controller.articleData!.content!);
-            if (res.body!.children.isEmpty) {
-              content = SliverToBoxAdapter(
-                child: htmlRender(
-                  context: context,
-                  html: controller.articleData!.content!,
-                  maxWidth: maxWidth,
-                ),
-              );
-            } else {
-              content = SliverListExt.separated(
-                reverse: reverse,
-                itemCount: res.body!.children.length,
-                itemBuilder: (context, index) {
-                  return htmlRender(
-                    context: context,
-                    element: res.body!.children[index],
-                    maxWidth: maxWidth,
-                  );
-                },
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-              );
-            }
           } else {
             content = const SliverToBoxAdapter(child: Text('NULL'));
           }
@@ -274,7 +236,7 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
           return SliverMainAxisGroup(
             slivers: [
               if (isOpus)
-                if (modules?.moduleTop?.display?.album?.pics case final pics?
+                if (controller.opusDetail?.topPics case final pics?
                     when pics.isNotEmpty)
                   SliverToBoxAdapter(child: _buildImageGallery(pics)),
               if (controller.summary.title != null)
@@ -604,7 +566,7 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
     );
   }
 
-  Widget? _buildImageGallery(List<Pic> pics) {
+  Widget? _buildImageGallery(List<ArticlePic> pics) {
     final length = pics.length;
     final first = pics.first;
     double height;
@@ -630,7 +592,7 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
             itemBuilder: (context, index) {
               final pic = pics[index];
               int? memCacheWidth, memCacheHeight;
-              if (pic.isLongPic ?? false) {
+              if (pic.isLongPic) {
                 memCacheWidth = maxWidth.cacheSize(context);
               } else if (pic.width != null && pic.height != null) {
                 if (pic.width! > pic.height!) {
@@ -647,11 +609,11 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
                 behavior: .opaque,
                 onTap: () => PageUtils.imageView(
                   quality: 60,
-                  imgList: pics.map((e) => SourceModel(url: e.url!)).toList(),
+                  imgList: pics.map((e) => SourceModel(url: e.url)).toList(),
                   initialPage: index,
                 ),
                 child: Hero(
-                  tag: pic.url!,
+                  tag: pic.url,
                   child: Stack(
                     clipBehavior: .none,
                     alignment: Alignment.center,
@@ -662,13 +624,13 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
                         gaplessPlayback: true,
                         memCacheWidth: memCacheWidth,
                         memCacheHeight: memCacheHeight,
-                        fit: pic.isLongPic == true ? BoxFit.cover : null,
+                        fit: pic.isLongPic ? BoxFit.cover : null,
                         imageUrl: ImageUtils.thumbnailUrl(pic.url, 60),
                         fadeInDuration: const Duration(milliseconds: 120),
                         fadeOutDuration: const Duration(milliseconds: 120),
                         placeholder: (_, _) => const SizedBox.shrink(),
                       ),
-                      if (pic.isLongPic == true)
+                      if (pic.isLongPic)
                         const PBadge(
                           right: 12,
                           bottom: 12,

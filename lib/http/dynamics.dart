@@ -4,8 +4,6 @@ import 'package:kilikili/http/api.dart';
 import 'package:kilikili/http/init.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/reply/reply_option_type.dart';
-import 'package:kilikili/models/dynamics/result.dart';
-import 'package:kilikili/models_new/article/article_view/data.dart';
 import 'package:kilikili/models_new/dynamic/dyn_mention/data.dart';
 import 'package:kilikili/models_new/dynamic/dyn_mention/group.dart';
 import 'package:kilikili/models_new/dynamic/dyn_topic_feed/topic_card_list.dart';
@@ -29,12 +27,12 @@ import 'package:dio/dio.dart';
 ///
 /// 剩下这些留在 Dart 是**刻意的**，分两类，别顺手一起迁：
 ///
-/// 1. **经过枢纽模型的**——`opusDetail`、`topicFeed`、`topicFold`。它们
-///    产出 `lib/models/dynamics/result.dart` 里的 `DynamicItemModel`（多态
-///    卡片树），随 #487 / #488。
+/// 1. **经过枢纽模型的**——`topicFeed`、`topicFold`。它们产出
+///    `lib/models/dynamics/result.dart` 里的 `DynamicItemModel`（多态卡片树），
+///    随 #488。图文 / 专栏详情 `opusDetail` / `articleView` 已随 #487 迁到
+///    Rust（`RustDynamic.opusDetail/articleView`，正文块在
+///    `bili_domain::article`）。
 /// 2. **各有一处独立障碍的**：
-///    - `articleView`：`opus.content.paragraphs` 挂着 `ArticleContentModel`
-///      （492 行的富文本树），与卡片树同量级；
 ///    - `dynMention`：`MentionItem with MultiSelectData` 掺着 widget 层的
 ///      多选 mixin，要连同选择页一起改；
 ///    - `createDynamic` / `editDyn`：发布与编辑，参数面大且与图片上传
@@ -146,42 +144,6 @@ abstract final class DynamicsHttp {
     );
     if (res.data['code'] == 0) {
       return Success(res.data['data']);
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
-  static Future<LoadingState<ArticleViewData>> articleView({
-    required dynamic cvId,
-  }) async {
-    final res = await Request().get(
-      Api.articleView,
-      queryParameters: await WbiSign.makSign({
-        'id': cvId,
-        'gaia_source': 'main_web',
-        'web_location': '333.976',
-      }),
-    );
-    if (res.data['code'] == 0) {
-      return Success(ArticleViewData.fromJson(res.data['data']));
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
-  static Future<LoadingState<DynamicItemModel>> opusDetail({
-    required dynamic opusId,
-  }) async {
-    final res = await Request().get(
-      Api.opusDetail,
-      queryParameters: await WbiSign.makSign({
-        'timezone_offset': '-480',
-        'features': Constants.opusDetailFeatures,
-        'id': opusId,
-      }),
-    );
-    if (res.data['code'] == 0) {
-      return Success(DynamicItemModel.fromOpusJson(res.data['data']));
     } else {
       return Error(res.data['message']);
     }

@@ -1,3 +1,4 @@
+import 'package:kilikili/common/widgets/message_unread.dart';
 import 'package:kilikili/common/assets.dart';
 import 'package:kilikili/common/widgets/badge.dart';
 import 'package:kilikili/common/widgets/dialog/dialog.dart';
@@ -36,6 +37,7 @@ class WhisperSessionItem extends StatelessWidget {
     required this.onSetMute,
     required this.onRemove,
     required this.onAcked,
+    required this.onReturn,
   });
 
   final ImSession item;
@@ -50,8 +52,9 @@ class WhisperSessionItem extends StatelessWidget {
   final void Function(ImSession item, int index, bool isMuted) onSetMute;
   final ValueChanged<int> onRemove;
 
-  /// 「标为已读」或点进会话后通知上层清掉那一条的未读。
+  /// 「标为已读」成功后通知上层；进入会话则在返回后重新取服务端状态。
   final ValueChanged<int> onAcked;
+  final Future<void> Function() onReturn;
 
   bool get _hasUnread => item.unreadStyle != ImUnreadStyle.none;
 
@@ -172,13 +175,10 @@ class WhisperSessionItem extends StatelessWidget {
               ],
             )
           : null,
-      onTap: () {
-        if (_hasUnread) {
-          onAcked(index);
-        }
+      onTap: () async {
         switch (item.target.kind) {
           case ImSessionTargetKind.private:
-            Get.toNamed(
+            await Get.toNamed(
               '/whisperDetail',
               arguments: {
                 'talkerId': item.target.talkerUid,
@@ -194,7 +194,7 @@ class WhisperSessionItem extends StatelessWidget {
             // 猜错了会打开另一个列表，而且不报错。
             final pageType = item.target.foldPageType;
             if (pageType != null) {
-              Get.to(
+              await Get.to(
                 WhisperSecPage(name: item.name, sessionPageType: pageType),
               );
             } else {
@@ -203,7 +203,7 @@ class WhisperSessionItem extends StatelessWidget {
           case ImSessionTargetKind.system:
             // 基线只有「系统消息」这一种有去处，其余各类都只是 toast。
             if (item.target.typeName == 'SESSION_TYPE_SYSTEM') {
-              Get.toNamed('/sysMsg');
+              await Get.toNamed('/sysMsg');
             } else {
               SmartDialog.showToast(item.target.typeName ?? '未知会话类型');
             }
@@ -211,8 +211,9 @@ class WhisperSessionItem extends StatelessWidget {
           case ImSessionTargetKind.customer:
           case ImSessionTargetKind.unknown:
             // 基线这三类点了也什么都不做。
-            break;
+            return;
         }
+        await onReturn();
       },
       leading: GestureDetector(
         onTap: item.mid != null
@@ -294,13 +295,17 @@ class WhisperSessionItem extends StatelessWidget {
               size: 16,
               Icons.notifications_off,
               color: theme.colorScheme.outline,
-            )
-          else if (_hasUnread)
+            ),
+          if (_hasUnread) ...[
+            const SizedBox(width: 4),
+            const MessageUnreadLabel(text: '未读'),
+            const SizedBox(width: 4),
             Badge(
               label: item.unreadStyle == ImUnreadStyle.number
                   ? Text(item.unreadNumber.toString())
                   : null,
             ),
+          ],
         ],
       ),
     );

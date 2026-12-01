@@ -1,6 +1,7 @@
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/common_whisper_controller.dart';
 import 'package:kilikili/services/rust/rust_im.dart';
+import 'package:kilikili/services/rust/rust_msg.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
@@ -62,7 +63,9 @@ class WhisperController extends CommonWhisperController<ImSessionPage> {
   }
 
   Future<void> queryMsgFeedUnread() async {
-    final res = await RustIm.totalUnread();
+    final res = await RustMsg.msgFeedUnread(
+      const FeedBadgeSelection(reply: true, at: true, like: true, sysMsg: true),
+    );
     if (res case Success(:final response)) {
       final unreadCounts = [
         response.reply,

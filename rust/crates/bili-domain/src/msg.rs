@@ -399,3 +399,75 @@ mod tests {
         );
     }
 }
+
+/// 本次进入分类前的新消息标记。优先采用服务端已读时间；没有时间边界的
+/// @ / 系统通知按倒序列表和进入前的未读数定位，翻页不能重新从零计数。
+/// latest 是赞接口明确给出的未读段；零时间表示该条缺时间，才退到计数。
+pub fn feed_unread_flags(
+    times: &[i64],
+    last_view_at: Option<i64>,
+    unread_count: Option<i64>,
+    offset: u64,
+    latest: bool,
+) -> Vec<bool> {
+    times
+        .iter()
+        .enumerate()
+        .map(|(index, time)| {
+            if latest {
+                return true;
+            }
+            if let Some(boundary) = last_view_at.filter(|v| *v > 0)
+                && *time > 0
+            {
+                return *time > boundary;
+            }
+            unread_count.is_some_and(|count| {
+                count > 0 && offset.saturating_add(index as u64) < count as u64
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod unread_tests {
+    use super::feed_unread_flags;
+
+    #[test]
+    fn boundary_wins_and_equal_time_is_read() {
+        assert_eq!(
+            feed_unread_flags(&[102, 100, 99, 0], Some(100), Some(4), 0, false),
+            [true, false, false, true]
+        );
+    }
+
+    #[test]
+    fn count_fallback_continues_across_pages_and_does_not_guess_on_failure() {
+        assert_eq!(
+            feed_unread_flags(&[0; 3], None, Some(4), 0, false),
+            [true; 3]
+        );
+        assert_eq!(
+            feed_unread_flags(&[0; 3], None, Some(4), 3, false),
+            [true, false, false]
+        );
+        for count in [None, Some(0), Some(-1)] {
+            assert_eq!(
+                feed_unread_flags(&[0; 2], Some(0), count, 0, false),
+                [false; 2]
+            );
+        }
+    }
+
+    #[test]
+    fn latest_is_authoritative_and_offset_cannot_overflow() {
+        assert_eq!(
+            feed_unread_flags(&[1, 0], Some(2), Some(0), 0, true),
+            [true; 2]
+        );
+        assert_eq!(
+            feed_unread_flags(&[0; 2], None, Some(1), u64::MAX, false),
+            [false; 2]
+        );
+    }
+}

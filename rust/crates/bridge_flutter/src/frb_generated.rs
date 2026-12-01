@@ -28813,6 +28813,19 @@ impl SseDecode for Option<crate::api::login::SmsSendState> {
     }
 }
 
+impl SseDecode for Option<crate::api::space::SpaceArchiveBadge> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::space::SpaceArchiveBadge>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::space::SpaceArchiveHistory> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -28844,6 +28857,19 @@ impl SseDecode for Option<crate::api::space::SpaceArchivePage> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::space::SpaceArchivePage>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::space::SpaceArchiveProgress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::space::SpaceArchiveProgress>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -33937,6 +33963,18 @@ impl SseDecode for crate::api::misc::SongHeat {
     }
 }
 
+impl SseDecode for crate::api::space::SpaceArchiveBadge {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_text = <String>::sse_decode(deserializer);
+        let mut var_charging = <bool>::sse_decode(deserializer);
+        return crate::api::space::SpaceArchiveBadge {
+            text: var_text,
+            charging: var_charging,
+        };
+    }
+}
+
 impl SseDecode for crate::api::space::SpaceArchiveHistory {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -33975,6 +34013,10 @@ impl SseDecode for crate::api::space::SpaceArchiveItem {
         let mut var_styles = <Option<String>>::sse_decode(deserializer);
         let mut var_label = <Option<String>>::sse_decode(deserializer);
         let mut var_openKind = <crate::api::space::SpaceItemOpen>::sse_decode(deserializer);
+        let mut var_progressView =
+            <Option<crate::api::space::SpaceArchiveProgress>>::sse_decode(deserializer);
+        let mut var_badgeView =
+            <Option<crate::api::space::SpaceArchiveBadge>>::sse_decode(deserializer);
         return crate::api::space::SpaceArchiveItem {
             title: var_title,
             cover: var_cover,
@@ -33998,6 +34040,8 @@ impl SseDecode for crate::api::space::SpaceArchiveItem {
             styles: var_styles,
             label: var_label,
             open_kind: var_openKind,
+            progress_view: var_progressView,
+            badge_view: var_badgeView,
         };
     }
 }
@@ -34063,6 +34107,20 @@ impl SseDecode for crate::api::space::SpaceArchivePage {
             has_next: var_hasNext,
             has_prev: var_hasPrev,
             next: var_next,
+        };
+    }
+}
+
+impl SseDecode for crate::api::space::SpaceArchiveProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_progress = <i64>::sse_decode(deserializer);
+        let mut var_duration = <i64>::sse_decode(deserializer);
+        let mut var_finished = <bool>::sse_decode(deserializer);
+        return crate::api::space::SpaceArchiveProgress {
+            progress: var_progress,
+            duration: var_duration,
+            finished: var_finished,
         };
     }
 }
@@ -50081,6 +50139,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::misc::SongHeat> for crate::ap
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceArchiveBadge {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.text.into_into_dart().into_dart(),
+            self.charging.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::space::SpaceArchiveBadge
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceArchiveBadge>
+    for crate::api::space::SpaceArchiveBadge
+{
+    fn into_into_dart(self) -> crate::api::space::SpaceArchiveBadge {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceArchiveHistory {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -50127,6 +50206,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceArchiveItem {
             self.styles.into_into_dart().into_dart(),
             self.label.into_into_dart().into_dart(),
             self.open_kind.into_into_dart().into_dart(),
+            self.progress_view.into_into_dart().into_dart(),
+            self.badge_view.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -50233,6 +50314,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceArchivePage>
     for crate::api::space::SpaceArchivePage
 {
     fn into_into_dart(self) -> crate::api::space::SpaceArchivePage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceArchiveProgress {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.progress.into_into_dart().into_dart(),
+            self.duration.into_into_dart().into_dart(),
+            self.finished.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::space::SpaceArchiveProgress
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceArchiveProgress>
+    for crate::api::space::SpaceArchiveProgress
+{
+    fn into_into_dart(self) -> crate::api::space::SpaceArchiveProgress {
         self
     }
 }
@@ -60998,6 +61101,16 @@ impl SseEncode for Option<crate::api::login::SmsSendState> {
     }
 }
 
+impl SseEncode for Option<crate::api::space::SpaceArchiveBadge> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::space::SpaceArchiveBadge>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::space::SpaceArchiveHistory> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -61024,6 +61137,16 @@ impl SseEncode for Option<crate::api::space::SpaceArchivePage> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::space::SpaceArchivePage>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::space::SpaceArchiveProgress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::space::SpaceArchiveProgress>::sse_encode(value, serializer);
         }
     }
 }
@@ -64560,6 +64683,14 @@ impl SseEncode for crate::api::misc::SongHeat {
     }
 }
 
+impl SseEncode for crate::api::space::SpaceArchiveBadge {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.text, serializer);
+        <bool>::sse_encode(self.charging, serializer);
+    }
+}
+
 impl SseEncode for crate::api::space::SpaceArchiveHistory {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -64593,6 +64724,11 @@ impl SseEncode for crate::api::space::SpaceArchiveItem {
         <Option<String>>::sse_encode(self.styles, serializer);
         <Option<String>>::sse_encode(self.label, serializer);
         <crate::api::space::SpaceItemOpen>::sse_encode(self.open_kind, serializer);
+        <Option<crate::api::space::SpaceArchiveProgress>>::sse_encode(
+            self.progress_view,
+            serializer,
+        );
+        <Option<crate::api::space::SpaceArchiveBadge>>::sse_encode(self.badge_view, serializer);
     }
 }
 
@@ -64654,6 +64790,15 @@ impl SseEncode for crate::api::space::SpaceArchivePage {
         <Option<bool>>::sse_encode(self.has_next, serializer);
         <Option<bool>>::sse_encode(self.has_prev, serializer);
         <Option<i64>>::sse_encode(self.next, serializer);
+    }
+}
+
+impl SseEncode for crate::api::space::SpaceArchiveProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.progress, serializer);
+        <i64>::sse_encode(self.duration, serializer);
+        <bool>::sse_encode(self.finished, serializer);
     }
 }
 

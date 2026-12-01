@@ -6,7 +6,7 @@
 //! `space_home_live_hint`）；这里把每块写成卡片、取封面、把点击分派出去。
 //!
 //! - **查看更多**：切到本空间的对应标签（投稿页的二级标签记进
-//!   `Space.contribute-sub`，等 #462 的投稿页用）；投币 / 点赞进
+//!   `space_video::preselect`，#462）；投币 / 点赞进
 //!   [`crate::space_arc`] 的全量页；找不到标签时同基线提示 `view <param>`。
 //! - **点卡片**：视频进详情页，收藏夹进收藏夹详情（#424）；番剧、图文、音频、
 //!   漫画（网页）、站内跳转与直播间还没迁移，先提示。
@@ -30,7 +30,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
-use crate::{AppWindow, Space, SpaceHome, SpaceHomeCard, SpaceHomeSection};
+use crate::{AppWindow, SpaceHome, SpaceHomeCard, SpaceHomeSection};
 
 /// 当前摆着的那一份。
 struct State {
@@ -350,12 +350,9 @@ fn more(i: i32) {
     };
     match sec.more {
         SpaceHomeMore::Tab { index, sub_index } => {
-            if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
-                // 投稿页的二级标签（基线 `contributeInitialIndex`），#462 的投稿页读。
-                if let Some(sub) = sub_index {
-                    app.global::<Space>()
-                        .set_contribute_sub(i32::try_from(sub).unwrap_or(0));
-                }
+            // 投稿页的二级标签（基线 `contributeInitialIndex`），切过去时用掉（#462）。
+            if let Some(sub) = sub_index {
+                crate::space_video::preselect(sub);
             }
             crate::space::select_tab(i32::try_from(index).unwrap_or(0));
         }

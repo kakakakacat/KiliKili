@@ -149,12 +149,22 @@ pub fn open_video_at(bvid: &str, resume: crate::detail::Resume) {
 
 /// 打开 UP 主空间（#459，基线 `/member?mid=`）。`mid` 不是正数时不响应。
 pub fn open_space(mid: i64) {
+    open_space_with(mid, None);
+}
+
+/// 从视频页的 UP 主进空间（基线 `/member?mid=&from_view_aid=`）：投稿列表能
+/// 定位到这条稿件（#462）。
+pub fn open_space_from(mid: i64, aid: i64) {
+    open_space_with(mid, (aid > 0).then_some(aid));
+}
+
+fn open_space_with(mid: i64, from_view_aid: Option<i64>) {
     if mid <= 0 {
         return;
     }
     push(Entry::Space(mid));
     set_page(crate::space::SPACE_PAGE);
-    crate::space::open(mid);
+    crate::space::open(mid, from_view_aid);
 }
 
 /// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，

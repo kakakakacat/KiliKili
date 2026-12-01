@@ -336,6 +336,8 @@ pub fn media_list_page(
 
 /// 播放列表来源的 `type`（基线 `SourceType.mediaType`）。
 pub mod media_type {
+    /// UP 主投稿（空间「播放全部」，#462），`biz_id` 是 UP 主 mid。
+    pub const ARCHIVE: i64 = 1;
     /// 稍后再看，`biz_id` 是自己的 mid。
     pub const WATCH_LATER: i64 = 2;
     /// 收藏夹，`biz_id` 是收藏夹 id。

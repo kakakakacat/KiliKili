@@ -952,6 +952,7 @@ fn play_all_source(s: &State, continue_from: Option<i64>) -> crate::play_all::So
         desc: !s.page_desc,
         count: Some(s.media_count),
         continue_from,
+        sort_field: bili_domain::play_queue::MEDIA_LIST_SORT_FIELD,
     }
 }
 

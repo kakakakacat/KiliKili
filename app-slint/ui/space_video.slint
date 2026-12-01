@@ -1,0 +1,452 @@
+// UP 主空间「投稿」标签：二级标签栏 + 视频 / 充电视频列表（#462，EPIC #352 模块 6）。
+//
+// 照 Flutter `MemberContribute`（二级标签栏，只有一项时不画）与 `MemberVideo`
+// （顶部「共 N 视频 · 播放全部 / 继续播放 · 排序」、网格、到底加载、从视频页进来
+// 时「定位至上次观看」与「加载上一页」）。翻页 / 定位 / 播放全部的参数、卡片上的
+// 进度与角标都在 Rust（`bili_domain::space_rules`，宿主 `src/space_video.rs`），
+// 这里只按宽度排格子、把点击交回去。
+//
+// 与基线不同：基线「加载上一页」是定位后在列表顶部下拉触发；这里整页只有一个
+// 滚动区（资料卡 + 标签 + 列表），列表顶部放一条可点的「加载上一页」。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { GridMetrics, Shell, Footer, EmptyState } from "fav_page.slint";
+import { Stat } from "cover_card.slint";
+import { Badge, Tab } from "history_page.slint";
+
+// 一张投稿卡（基线 `VideoCardHMemberVideo`）。文案都由 Rust 写好。
+export struct SpaceVideoCard {
+    title: string,
+    // 封面顶部左侧的播放 / 弹幕数；空串不画。
+    view: string,
+    danmaku: string,
+    // 封面顶部右侧：看到哪 /「已看完」/ 时长；空串不画。
+    duration: string,
+    // 右下角标（全部角标用「|」连起来）；`badge-error` 为「充电专属」打头。
+    badge: string,
+    badge-error: bool,
+    // 观看进度条（0–1），`show-bar` 为假时不画。
+    show-bar: bool,
+    ratio: float,
+    // 从视频页进来时的那一条：标题加粗、封面上「上次观看」。
+    current: bool,
+    date: string,
+    cover: image,
+    cover-url: string,
+}
+
+export global SpaceVideo {
+    // 二级标签（基线 `tab2` 里 `contribute` 的 `items`），多于一个才画标签栏。
+    in property <[string]> subs;
+    in property <int> sub;
+    // 当前二级标签是不是这里实现的列表（视频 / 充电视频）；不是时显示占位。
+    in property <bool> supported;
+    in property <[SpaceVideoCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    // 「共N视频」，空串不画。
+    in property <string> count-text;
+    // 「播放全部」/「继续播放」，空串不画按钮。
+    in property <string> play-text;
+    // 排序按钮的字（视频：最新发布 / 最多播放；其余：默认 / 倒序）。
+    in property <string> sort-text;
+    // 右下角「定位至上次观看」。
+    in property <bool> locate-shown;
+    // 列表顶部「加载上一页」；`prev-loading` 时写「加载中…」。
+    in property <bool> prev-shown;
+    in property <bool> prev-loading;
+    // 每加一要滚到第 `jump-index` 张（-1 = 列表开头）。
+    in property <int> jump-token;
+    in property <int> jump-index: -1;
+
+    callback select-sub(int);
+    callback sort();
+    callback play-all();
+    callback clicked(int);
+    callback load-more();
+    callback retry();
+    callback locate();
+    callback load-prev();
+}
+
+// 一张卡。
+component VideoTile inherits Rectangle {
+    in property <SpaceVideoCard> item;
+    in property <bool> flat;
+    callback clicked();
+    property <length> inset: flat ? 0px : 8px;
+
+    Shell {
+        flat: root.flat;
+        hover: touch.has-hover;
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+
+        cover-area := Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height - Theme.card-text-extent;
+            background: Theme.surface-container-highest;
+            border-radius: flat ? Theme.card-radius : 0px;
+            clip: true;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.cover;
+                image-fit: ImageFit.cover;
+            }
+
+            if item.view != "" || item.danmaku != "" || item.duration != "": Rectangle {
+                y: 0;
+                height: 48px;
+                background: @linear-gradient(180deg, #000000cc 0%, #00000000 100%);
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 5px;
+                    padding-bottom: 14px;
+                    spacing: 6px;
+                    alignment: space-between;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        if item.view != "": Stat {
+                            icon: @image-url("icons/play.svg");
+                            text: item.view;
+                        }
+                        if item.danmaku != "": Stat {
+                            icon: @image-url("icons/danmaku.svg");
+                            text: item.danmaku;
+                        }
+                    }
+
+                    Text {
+                        text: item.duration;
+                        color: white;
+                        font-size: 12px;
+                        horizontal-alignment: right;
+                        min-width: self.preferred-width;
+                        horizontal-stretch: 0;
+                    }
+                }
+            }
+
+            if item.current: Badge {
+                x: 6px;
+                y: parent.height - self.height - 6px;
+                text: "上次观看";
+                muted: true;
+            }
+
+            if item.badge != "": Badge {
+                x: parent.width - self.width - 6px;
+                y: parent.height - self.height - 6px;
+                text: item.badge;
+                error: item.badge-error;
+            }
+
+            if item.show-bar: Rectangle {
+                y: parent.height - 3px;
+                height: 3px;
+                background: Theme.secondary-container;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * max(0, min(1, item.ratio));
+                    background: Theme.primary;
+                }
+            }
+        }
+
+        Rectangle {
+            x: 0;
+            y: cover-area.height;
+            width: parent.width;
+            height: Theme.card-text-extent;
+
+            date-label := Text {
+                x: parent.width - self.width - inset;
+                y: 6px + Theme.title-font-size * Theme.title-line-height * 1.5 - self.height / 2;
+                text: item.date;
+                font-size: 11px;
+                color: Theme.outline;
+            }
+
+            Text {
+                x: inset;
+                y: 6px;
+                width: parent.width - 2 * inset - (item.date == "" ? 0 : date-label.width + 6px);
+                height: Theme.title-font-size * Theme.title-line-height * 2;
+                text: item.title;
+                font-size: Theme.title-font-size;
+                font-weight: item.current ? 700 : 400;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: top;
+            }
+        }
+    }
+}
+
+// 顶部那一行的小按钮（基线 `TextButton.icon`，次要色）。
+component SmallButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    callback clicked();
+    width: row.preferred-width + 16px;
+    height: 32px;
+    border-radius: 16px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    row := HorizontalLayout {
+        x: 8px;
+        spacing: 4px;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: root.icon;
+            colorize: Theme.primary;
+        }
+
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: Theme.primary;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 投稿标签的内容。高度由宽度与条数算出来（`body-h`），不靠布局推；
+// `item-y(i)` 给使用处滚到第 i 张（-1 = 列表开头）。
+export component SpaceVideoBody inherits Rectangle {
+    in property <length> w;
+
+    m := GridMetrics {
+        w: root.w;
+    }
+
+    property <length> tabs-h: SpaceVideo.subs.length > 1 ? 46px : 0px;
+    property <bool> show-list: SpaceVideo.supported && SpaceVideo.phase == FeedPhase.ready && SpaceVideo.items.length > 0;
+    property <length> header-h: show-list ? 40px : 0px;
+    property <length> prev-h: show-list && SpaceVideo.prev-shown ? 40px : 0px;
+    property <length> list-y: tabs-h + header-h + prev-h;
+    property <length> row-h: m.cell-h + m.gap-y;
+    property <int> rows: ceil(SpaceVideo.items.length / m.cols);
+    property <length> grid-h: rows * row-h - m.gap-y + m.top;
+    out property <length> body-h: show-list ? list-y + grid-h + 48px + 100px : tabs-h + 280px;
+
+    pure public function item-y(i: int) -> length {
+        if i < 0 {
+            return tabs-h;
+        }
+        return list-y + floor(i / m.cols) * row-h;
+    }
+
+    if SpaceVideo.subs.length > 1: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: 46px;
+        Flickable {
+            content-width: max(self.width, subs-row.preferred-width);
+            subs-row := HorizontalLayout {
+                alignment: start;
+                padding-left: 8px;
+                for t[i] in SpaceVideo.subs: Tab {
+                    text: t;
+                    selected: i == SpaceVideo.sub;
+                    clicked => {
+                        SpaceVideo.select-sub(i);
+                    }
+                }
+            }
+        }
+    }
+
+    if !SpaceVideo.supported: Text {
+        x: 0;
+        y: tabs-h;
+        width: root.w;
+        height: 160px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: (SpaceVideo.sub >= 0 && SpaceVideo.sub < SpaceVideo.subs.length ? SpaceVideo.subs[SpaceVideo.sub] : "这个标签") + "\n还没迁移到这个版本";
+        font-size: 14px;
+        color: Theme.outline;
+    }
+
+    if SpaceVideo.supported && SpaceVideo.phase == FeedPhase.loading: Text {
+        x: 0;
+        y: tabs-h;
+        width: root.w;
+        height: 160px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: "加载中…";
+        color: Theme.outline;
+    }
+
+    if SpaceVideo.supported && SpaceVideo.phase == FeedPhase.error: Rectangle {
+        x: 0;
+        y: tabs-h;
+        width: root.w;
+        height: 200px;
+        EmptyState {
+            text: SpaceVideo.error;
+            retry => {
+                SpaceVideo.retry();
+            }
+        }
+    }
+
+    if SpaceVideo.supported && SpaceVideo.phase == FeedPhase.ready && SpaceVideo.items.length == 0: Rectangle {
+        x: 0;
+        y: tabs-h;
+        width: root.w;
+        height: 200px;
+        EmptyState {
+            text: "没有数据";
+            retry => {
+                SpaceVideo.retry();
+            }
+        }
+    }
+
+    // 「共N视频 · 播放全部 …… 排序」（基线 `_buildHeader`）。
+    if show-list: Rectangle {
+        x: 0;
+        y: tabs-h;
+        width: root.w;
+        height: 40px;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 8px;
+            spacing: 6px;
+            if SpaceVideo.count-text != "": Text {
+                text: SpaceVideo.count-text;
+                font-size: 13px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+            }
+            if SpaceVideo.play-text != "": Rectangle {
+                width: play-btn.width;
+                play-btn := SmallButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/play_circle.svg");
+                    text: SpaceVideo.play-text;
+                    clicked => {
+                        SpaceVideo.play-all();
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Rectangle {
+                width: sort-btn.width;
+                sort-btn := SmallButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/sort.svg");
+                    text: SpaceVideo.sort-text;
+                    clicked => {
+                        SpaceVideo.sort();
+                    }
+                }
+            }
+        }
+    }
+
+    if show-list && SpaceVideo.prev-shown: Rectangle {
+        x: 0;
+        y: tabs-h + header-h;
+        width: root.w;
+        height: 40px;
+        background: prev-touch.has-hover ? Theme.hover-fill : transparent;
+        Text {
+            text: SpaceVideo.prev-loading ? "加载中…" : "加载上一页";
+            font-size: 13px;
+            color: Theme.primary;
+        }
+
+        prev-touch := TouchArea {
+            enabled: !SpaceVideo.prev-loading;
+            mouse-cursor: pointer;
+            clicked => {
+                SpaceVideo.load-prev();
+            }
+        }
+    }
+
+    if show-list: Rectangle {
+        x: 0;
+        y: list-y;
+        width: root.w;
+        height: grid-h + 48px;
+        for c[i] in SpaceVideo.items: VideoTile {
+            x: m.pad + mod(i, m.cols) * (m.cell-w + m.gap-x) + m.margin;
+            y: m.top + floor(i / m.cols) * row-h;
+            width: m.cell-w - 2 * m.margin;
+            height: m.cell-h - 2 * m.margin;
+            item: c;
+            flat: m.flat;
+            clicked => {
+                SpaceVideo.clicked(i);
+            }
+        }
+
+        Footer {
+            x: 0;
+            y: grid-h;
+            width: root.w;
+            height: 48px;
+            footer: SpaceVideo.footer;
+            footer-error: SpaceVideo.footer-error;
+            retry => {
+                SpaceVideo.load-more();
+            }
+        }
+    }
+}
+
+// 右下角「定位至上次观看」（基线 `FloatingActionButton.extended`）。挂在空间页上，
+// 不随列表滚动。
+export component LocateButton inherits Rectangle {
+    callback clicked();
+    width: label.preferred-width + 40px;
+    height: 48px;
+    border-radius: 16px;
+    background: touch.has-hover ? Theme.primary-container.darker(0.05) : Theme.primary-container;
+    drop-shadow-blur: 6px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: #00000044;
+    label := Text {
+        text: "定位至上次观看";
+        font-size: 14px;
+        color: Theme.on-surface;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

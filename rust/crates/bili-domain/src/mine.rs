@@ -11,7 +11,7 @@
 
 use std::collections::HashSet;
 
-use crate::user::{HistoryItem, HistoryPage};
+use crate::user::{HistoryItem, HistoryPage, LaterItem, SubItem};
 
 // ------------------------------------------------------------------ 历史
 
@@ -190,6 +190,132 @@ impl HistoryPage {
                 view_at: last.view_at,
             },
         )
+    }
+}
+
+// ------------------------------------------------------------ 稍后再看
+
+/// 稍后再看卡片角标是哪一种（#421）。文案除 [`LaterBadgeKind::Pgc`] 外由宿主给。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaterBadgeKind {
+    /// 「充电专属」，宿主用错误色。
+    Charging,
+    /// 「合作」。
+    Cooperation,
+    /// 番剧角标，文案是服务端的 `pgc_label`。
+    Pgc,
+    /// 「课堂」。
+    Pugv,
+}
+
+/// 稍后再看卡片的角标。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaterBadge {
+    pub kind: LaterBadgeKind,
+    /// [`LaterBadgeKind::Pgc`] 时是服务端文案，否则为 `None`。
+    pub text: Option<String>,
+    /// 封面顶部有一行信息（时长或播放 / 弹幕数）：角标要让到它下面。
+    /// 基线 `laterLabel` 的 `top` 54 / 6 就按它分。
+    pub below_top_row: bool,
+}
+
+/// 稍后再看卡片封面上的进度角标与进度条。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LaterProgressView {
+    /// 有进度（`progress` 与 `duration` 都非空非 0）：显示「看到哪」角标与进度条。
+    pub has_progress: bool,
+    /// `progress == -1`：角标是「已看完」，进度条满格。
+    pub finished: bool,
+    /// 进度条比例；`has_progress` 为假时是 0。
+    pub ratio: f64,
+    /// 没有进度、但有时长（`> 0`）：角标只显示时长。
+    pub show_duration: bool,
+}
+
+impl LaterItem {
+    /// 番剧条目按番剧排版：标题用季名、不显示 UP 主与播放数。基线
+    /// `VideoCardHLater` 的 `isPgc && seasonTitle != null`。
+    #[must_use]
+    pub fn is_pgc_card(&self) -> bool {
+        self.is_pgc == Some(true) && self.season_title.is_some()
+    }
+
+    /// 角标。基线 `laterLabel` 的优先级：充电专属 → 合作 → 番剧标签 → 课堂。
+    #[must_use]
+    pub fn badge_view(&self) -> Option<LaterBadge> {
+        let below_top_row = self.duration.is_some_and(|d| d > 0)
+            || (self.is_pgc != Some(true) && (self.view.is_some() || self.danmaku.is_some()));
+        let (kind, text) = if self.is_charging {
+            (LaterBadgeKind::Charging, None)
+        } else if self.is_cooperation == Some(1) {
+            (LaterBadgeKind::Cooperation, None)
+        } else if let Some(label) = &self.pgc_label {
+            (LaterBadgeKind::Pgc, Some(label.clone()))
+        } else if self.is_pugv == Some(true) {
+            (LaterBadgeKind::Pugv, None)
+        } else {
+            return None;
+        };
+        Some(LaterBadge {
+            kind,
+            text,
+            below_top_row,
+        })
+    }
+
+    /// 进度角标与进度条。基线 `laterProgressIndicator` 与列表卡片里内联的那一份。
+    #[must_use]
+    pub fn progress_view(&self) -> LaterProgressView {
+        let duration = self.duration.filter(|&d| d != 0);
+        let progress = self.progress.filter(|&p| p != 0);
+        match (progress, duration) {
+            (Some(p), Some(d)) => LaterProgressView {
+                has_progress: true,
+                finished: p == -1,
+                #[allow(clippy::cast_precision_loss)]
+                ratio: if p == -1 { 1.0 } else { p as f64 / d as f64 },
+                show_duration: false,
+            },
+            _ => LaterProgressView {
+                has_progress: false,
+                finished: false,
+                ratio: 0.0,
+                show_duration: self.duration.is_some_and(|d| d > 0),
+            },
+        }
+    }
+}
+
+// ------------------------------------------------------------ 我的订阅
+
+/// 订阅条目是哪一类（协议的 `type`）。宿主据此给「收藏夹」「合集」「其它(n)」
+/// 的文案，并决定点开去收藏夹详情还是订阅详情（基线 `SubItemLabel.type2Label`
+/// 与 `onPushSub`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubKind {
+    /// `11`：收藏夹，点开进收藏夹详情。
+    Fav,
+    /// `21`：合集。
+    Season,
+    /// 其余，文案带上原始 `type`。
+    Other,
+}
+
+impl SubItem {
+    /// 这一项是哪一类。
+    #[must_use]
+    pub fn kind_view(&self) -> SubKind {
+        match self.kind {
+            Some(11) => SubKind::Fav,
+            Some(21) => SubKind::Season,
+            _ => SubKind::Other,
+        }
+    }
+
+    /// 已失效（`state == 1`）：点开只提示「该…已失效」。
+    #[must_use]
+    pub fn is_invalid(&self) -> bool {
+        self.state == Some(1)
     }
 }
 
@@ -372,9 +498,90 @@ pub fn group_submit(selected: &[i64]) -> GroupSubmit {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::user::HistoryRef;
+
+    fn later() -> LaterItem {
+        LaterItem::default()
+    }
+
+    #[test]
+    fn later_badge_follows_baseline_priority() {
+        assert_eq!(later().badge_view(), None);
+        let mut i = later();
+        i.is_pugv = Some(true);
+        i.pgc_label = Some("番剧".to_owned());
+        i.is_cooperation = Some(1);
+        i.is_charging = true;
+        assert_eq!(i.badge_view().unwrap().kind, LaterBadgeKind::Charging);
+        i.is_charging = false;
+        assert_eq!(i.badge_view().unwrap().kind, LaterBadgeKind::Cooperation);
+        i.is_cooperation = None;
+        let b = i.badge_view().unwrap();
+        assert_eq!(
+            (b.kind, b.text.as_deref()),
+            (LaterBadgeKind::Pgc, Some("番剧"))
+        );
+        i.pgc_label = None;
+        assert_eq!(i.badge_view().unwrap().kind, LaterBadgeKind::Pugv);
+    }
+
+    #[test]
+    fn later_badge_moves_below_the_top_row() {
+        let mut i = later();
+        i.is_pugv = Some(true);
+        assert!(!i.badge_view().unwrap().below_top_row);
+        i.view = Some(3);
+        assert!(i.badge_view().unwrap().below_top_row);
+        // 番剧不显示播放数，那一行不在。
+        i.is_pgc = Some(true);
+        assert!(!i.badge_view().unwrap().below_top_row);
+        i.duration = Some(60);
+        assert!(i.badge_view().unwrap().below_top_row);
+    }
+
+    #[test]
+    fn later_progress_matches_baseline() {
+        let mut i = later();
+        let v = i.progress_view();
+        assert!(!v.has_progress && !v.show_duration);
+        i.duration = Some(100);
+        assert!(i.progress_view().show_duration);
+        i.progress = Some(25);
+        let v = i.progress_view();
+        assert!(v.has_progress && !v.finished && !v.show_duration);
+        assert!((v.ratio - 0.25).abs() < f64::EPSILON);
+        i.progress = Some(-1);
+        let v = i.progress_view();
+        assert!(v.finished && (v.ratio - 1.0).abs() < f64::EPSILON);
+        // 进度为 0 当作没看过。
+        i.progress = Some(0);
+        assert!(!i.progress_view().has_progress);
+    }
+
+    #[test]
+    fn later_pgc_card_needs_a_season_title() {
+        let mut i = later();
+        i.is_pgc = Some(true);
+        assert!(!i.is_pgc_card());
+        i.season_title = Some("季".to_owned());
+        assert!(i.is_pgc_card());
+    }
+
+    #[test]
+    fn sub_kind_and_invalid() {
+        let mut s = SubItem::default();
+        assert_eq!(s.kind_view(), SubKind::Other);
+        s.kind = Some(11);
+        assert_eq!(s.kind_view(), SubKind::Fav);
+        s.kind = Some(21);
+        assert_eq!(s.kind_view(), SubKind::Season);
+        assert!(!s.is_invalid());
+        s.state = Some(1);
+        assert!(s.is_invalid());
+    }
 
     fn item(business: &str) -> HistoryItem {
         HistoryItem {

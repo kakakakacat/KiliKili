@@ -9,7 +9,7 @@ import 'package:kilikili/rust/api/transport.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `coin_log_result`, `domain_user_info`, `flatten`, `split`, `user_info`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// 取登录用户信息。
 Future<UserInfoResult> fetchUserInfo({required UserContext context}) =>
@@ -443,6 +443,12 @@ class SubItem {
   final PlatformInt64? playCount;
   final PlatformInt64? collectCount;
 
+  /// 哪一类（由 `kind` 推，#421）：宿主据此给文案、决定点开去哪。
+  final SubKind kindView;
+
+  /// 已失效（`state == 1`）：点开只提示「该…已失效」。
+  final bool isInvalid;
+
   const SubItem({
     this.id,
     this.fid,
@@ -464,6 +470,8 @@ class SubItem {
     this.kind,
     this.playCount,
     this.collectCount,
+    required this.kindView,
+    required this.isInvalid,
   });
 
   @override
@@ -487,7 +495,9 @@ class SubItem {
       viewCount.hashCode ^
       kind.hashCode ^
       playCount.hashCode ^
-      collectCount.hashCode;
+      collectCount.hashCode ^
+      kindView.hashCode ^
+      isInvalid.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -513,7 +523,21 @@ class SubItem {
           viewCount == other.viewCount &&
           kind == other.kind &&
           playCount == other.playCount &&
-          collectCount == other.collectCount;
+          collectCount == other.collectCount &&
+          kindView == other.kindView &&
+          isInvalid == other.isInvalid;
+}
+
+/// 订阅条目是哪一类。镜像 `bili_domain::mine::SubKind`。
+enum SubKind {
+  /// `11` 收藏夹。
+  fav,
+
+  /// `21` 合集。
+  season,
+
+  /// 其余，文案带上原始 `kind`。
+  other,
 }
 
 /// 订阅的收藏夹/合集，一页。

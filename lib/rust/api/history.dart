@@ -9,7 +9,7 @@ import 'package:kilikili/rust/api/transport.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `flatten`, `history_item`, `history_page_result`, `history_page`, `later_item`, `split`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 取一页观看历史。
 Future<HistoryPageResult> fetchHistoryList({
@@ -586,6 +586,50 @@ class HistoryTab {
           name == other.name;
 }
 
+/// 稍后再看卡片的角标。镜像 [`mine::LaterBadge`]。
+class LaterBadge {
+  final LaterBadgeKind kind;
+
+  /// `Pgc` 时是服务端文案。
+  final String? text;
+
+  /// 封面顶部有信息行，角标让到它下面。
+  final bool belowTopRow;
+
+  const LaterBadge({
+    required this.kind,
+    this.text,
+    required this.belowTopRow,
+  });
+
+  @override
+  int get hashCode => kind.hashCode ^ text.hashCode ^ belowTopRow.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LaterBadge &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          text == other.text &&
+          belowTopRow == other.belowTopRow;
+}
+
+/// 稍后再看角标是哪一种。镜像 [`mine::LaterBadgeKind`]。
+enum LaterBadgeKind {
+  /// 「充电专属」。
+  charging,
+
+  /// 「合作」。
+  cooperation,
+
+  /// 番剧标签，文案在 `text`。
+  pgc,
+
+  /// 「课堂」。
+  pugv,
+}
+
 /// 一条稍后再看。
 class LaterItem {
   final PlatformInt64? aid;
@@ -625,6 +669,15 @@ class LaterItem {
   final PlatformInt64? width;
   final PlatformInt64? height;
 
+  /// 按番剧排版（标题用季名，不显示 UP 主与播放数）。
+  final bool pgcCard;
+
+  /// 角标：充电专属 → 合作 → 番剧标签 → 课堂。
+  final LaterBadge? badgeView;
+
+  /// 进度 / 时长角标与进度条。
+  final LaterProgressView progressView;
+
   const LaterItem({
     this.aid,
     this.bvid,
@@ -650,6 +703,9 @@ class LaterItem {
     required this.isCharging,
     this.width,
     this.height,
+    required this.pgcCard,
+    this.badgeView,
+    required this.progressView,
   });
 
   @override
@@ -677,7 +733,10 @@ class LaterItem {
       isPugv.hashCode ^
       isCharging.hashCode ^
       width.hashCode ^
-      height.hashCode;
+      height.hashCode ^
+      pgcCard.hashCode ^
+      badgeView.hashCode ^
+      progressView.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -707,7 +766,10 @@ class LaterItem {
           isPugv == other.isPugv &&
           isCharging == other.isCharging &&
           width == other.width &&
-          height == other.height;
+          height == other.height &&
+          pgcCard == other.pgcCard &&
+          badgeView == other.badgeView &&
+          progressView == other.progressView;
 }
 
 /// 一页稍后再看。
@@ -762,6 +824,45 @@ class LaterPageResult {
           errorKind == other.errorKind &&
           errorDetail == other.errorDetail &&
           errorCode == other.errorCode;
+}
+
+/// 稍后再看的进度角标与进度条。镜像 [`mine::LaterProgressView`]。
+class LaterProgressView {
+  /// 显示「看到哪」角标与进度条。
+  final bool hasProgress;
+
+  /// 已看完：角标「已看完」，进度条满格。
+  final bool finished;
+
+  /// 进度条比例。
+  final double ratio;
+
+  /// 没有进度但有时长：角标只显示时长。
+  final bool showDuration;
+
+  const LaterProgressView({
+    required this.hasProgress,
+    required this.finished,
+    required this.ratio,
+    required this.showDuration,
+  });
+
+  @override
+  int get hashCode =>
+      hasProgress.hashCode ^
+      finished.hashCode ^
+      ratio.hashCode ^
+      showDuration.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LaterProgressView &&
+          runtimeType == other.runtimeType &&
+          hasProgress == other.hasProgress &&
+          finished == other.finished &&
+          ratio == other.ratio &&
+          showDuration == other.showDuration;
 }
 
 /// 播放列表，一页。

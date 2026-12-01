@@ -187,6 +187,49 @@ pub struct LaterItem {
     /// **已按 `rotate` 摆正**的宽高，见领域层。
     pub width: Option<i64>,
     pub height: Option<i64>,
+    // ---- 以下由 `bili_domain::mine` 算好（#421），宿主只管颜色、位置与文案。
+    /// 按番剧排版（标题用季名，不显示 UP 主与播放数）。
+    pub pgc_card: bool,
+    /// 角标：充电专属 → 合作 → 番剧标签 → 课堂。
+    pub badge_view: Option<LaterBadge>,
+    /// 进度 / 时长角标与进度条。
+    pub progress_view: LaterProgressView,
+}
+
+/// 稍后再看角标是哪一种。镜像 [`mine::LaterBadgeKind`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaterBadgeKind {
+    /// 「充电专属」。
+    Charging,
+    /// 「合作」。
+    Cooperation,
+    /// 番剧标签，文案在 `text`。
+    Pgc,
+    /// 「课堂」。
+    Pugv,
+}
+
+/// 稍后再看卡片的角标。镜像 [`mine::LaterBadge`]。
+#[derive(Debug, Clone)]
+pub struct LaterBadge {
+    pub kind: LaterBadgeKind,
+    /// `Pgc` 时是服务端文案。
+    pub text: Option<String>,
+    /// 封面顶部有信息行，角标让到它下面。
+    pub below_top_row: bool,
+}
+
+/// 稍后再看的进度角标与进度条。镜像 [`mine::LaterProgressView`]。
+#[derive(Debug, Clone, Copy)]
+pub struct LaterProgressView {
+    /// 显示「看到哪」角标与进度条。
+    pub has_progress: bool,
+    /// 已看完：角标「已看完」，进度条满格。
+    pub finished: bool,
+    /// 进度条比例。
+    pub ratio: f64,
+    /// 没有进度但有时长：角标只显示时长。
+    pub show_duration: bool,
 }
 
 /// 播放列表，一页。
@@ -638,6 +681,24 @@ pub fn list_reached_total(loaded: i64, total: Option<i64>) -> bool {
 }
 
 fn later_item(i: bili_domain::user::LaterItem) -> LaterItem {
+    let pgc_card = i.is_pgc_card();
+    let badge_view = i.badge_view().map(|b| LaterBadge {
+        kind: match b.kind {
+            mine::LaterBadgeKind::Charging => LaterBadgeKind::Charging,
+            mine::LaterBadgeKind::Cooperation => LaterBadgeKind::Cooperation,
+            mine::LaterBadgeKind::Pgc => LaterBadgeKind::Pgc,
+            mine::LaterBadgeKind::Pugv => LaterBadgeKind::Pugv,
+        },
+        text: b.text,
+        below_top_row: b.below_top_row,
+    });
+    let p = i.progress_view();
+    let progress_view = LaterProgressView {
+        has_progress: p.has_progress,
+        finished: p.finished,
+        ratio: p.ratio,
+        show_duration: p.show_duration,
+    };
     LaterItem {
         aid: i.aid,
         bvid: i.bvid,
@@ -663,6 +724,9 @@ fn later_item(i: bili_domain::user::LaterItem) -> LaterItem {
         is_charging: i.is_charging,
         width: i.width,
         height: i.height,
+        pgc_card,
+        badge_view,
+        progress_view,
     }
 }
 

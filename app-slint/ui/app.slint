@@ -25,6 +25,8 @@ export { ReplyWrite, EmotePack, EmoteCell, ReportRow } from "reply_write.slint";
 import { DetailPage, DetailFeed, PartRow, ShareAction } from "detail_page.slint";
 import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
+import { CastPage, Cast } from "cast.slint";
+export { Cast, CastDevice } from "cast.slint";
 import { LoginPage, Login } from "login_page.slint";
 import { AccountsPage, Accounts } from "accounts_page.slint";
 export { Accounts, AccountEntry } from "accounts_page.slint";
@@ -284,7 +286,12 @@ export component AppWindow inherits Window {
         Palette.color-scheme = scheme;
     }
     public function back() {
-        Nav.back();
+        // 投屏页叠在最上面、不进返回栈（#391）：返回先关它。
+        if Cast.shown {
+            Cast.close();
+        } else {
+            Nav.back();
+        }
     }
 
     public function open-page(p: int) {
@@ -840,6 +847,12 @@ export component AppWindow inherits Window {
             Player.close();
             root.player-open = false;
         }
+    }
+
+    // 投屏页（#391）叠在页面与全窗口播放页之上、轻提示之下。
+    if Cast.shown: CastPage {
+        width: 100%;
+        height: 100%;
     }
 
     // 选收藏夹（src/fav_pick.rs），叠在所有页面上面。

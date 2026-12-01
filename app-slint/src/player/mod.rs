@@ -63,6 +63,8 @@ struct Core {
     /// 当前打开的视频；用来丢掉过期的取流结果，以及「重试」。
     target: Option<(String, i64)>,
     request: u64,
+    /// 实际在播的分 P（`target` 里的 cid 可能是 0，取流后才知道），投屏用。
+    playing_cid: i64,
     play: Option<PlayUrl>,
     plan: Option<PlayPlan>,
     prefs: PlayPrefs,
@@ -107,6 +109,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             pending_open: None,
             target: None,
             request: 0,
+            playing_cid: 0,
             play: None,
             plan: None,
             prefs: PlayPrefs::default(),
@@ -219,6 +222,42 @@ pub fn stop() {
     close();
 }
 
+/// 投屏要的：在播的视频、分 P 与清晰度，以及选 CDN 的偏好（#391）。
+pub struct CastTarget {
+    pub bvid: String,
+    pub cid: i64,
+    /// 当前清晰度（基线 `currentVideoQa.code`）。
+    pub quality: i64,
+    pub cdn: bili_core::cdn::CdnService,
+}
+
+/// 当前能投的那条；还没拿到流时为 `None`。
+pub fn cast_target() -> Option<CastTarget> {
+    with_core(|c| {
+        let (bvid, _) = c.target.clone()?;
+        let plan = c.plan.as_ref()?;
+        Some(CastTarget {
+            bvid,
+            cid: c.playing_cid,
+            quality: plan.quality,
+            cdn: c.prefs.cdn,
+        })
+    })
+    .flatten()
+}
+
+/// 暂停本机播放（进投屏页时，基线 `didPushNext` 同样暂停）。已暂停或没在
+/// 播时什么也不做。
+pub fn pause() {
+    with_core(|c| {
+        let Some(app) = ui(c) else { return };
+        let p = app.global::<Player>();
+        if p.get_phase() == PlayerPhase::Ready && !p.get_paused() && !p.get_ended() {
+            dispatch(c, PlayerCommand::Pause);
+        }
+    });
+}
+
 fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
     let job = with_core(|c| {
         c.request += 1;
@@ -269,6 +308,7 @@ fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
                 if let Some((bvid, _)) = &c.target {
                     crate::sponsor::open(bvid, fetched.cid, fetched.play.time_length);
                 }
+                c.playing_cid = fetched.cid;
                 c.play = Some(fetched.play);
                 show_plan(c, &plan);
                 let source = plan.source.clone();

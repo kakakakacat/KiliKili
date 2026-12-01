@@ -1,0 +1,314 @@
+// 投屏页（#391）：对齐 Flutter `DLNAPage`——搜索中 / 没有设备 / 搜索失败、
+// 设备列表、点设备投送当前视频（当前清晰度）。Flutter 页没有遥控，这里按
+// issue 加了播放 / 暂停 / 停止 / 进度。
+//
+// 只画：发现、投送、查状态全在 Rust（src/cast.rs → cast-dlna crate），这里
+// 只发意图。叠在整个窗口上（app.slint），不进返回栈；返回 / 侧键关掉它。
+
+import { Slider, ScrollView, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct CastDevice {
+    name: string,
+    // 副标题：设备身份（`URLBase`），与 Flutter 一致。
+    detail: string,
+    // 没有 AVTransport 的设备照样列出（基线同），点了提示不支持。
+    castable: bool,
+}
+
+export global Cast {
+    // ---- Rust 写入 ----
+    in property <bool> shown;
+    // 正在取投屏地址（Flutter 在进页面前转圈，这里在页内转）。
+    in property <bool> preparing;
+    in property <bool> searching;
+    // 搜索失败的说明；空串 = 没失败。
+    in property <string> error;
+    in property <[CastDevice]> devices;
+    // 在投的那台在 `devices` 里的下标；-1 = 还没投。
+    in property <int> current: -1;
+    // ---- 遥控（current >= 0 时有意义）----
+    in property <string> device-name;
+    in property <string> state-text;
+    in property <bool> playing;
+    // 0..1；设备不报时长时为 0。
+    in property <float> progress;
+    in property <bool> seekable;
+    in property <string> position-text: "00:00";
+    in property <string> duration-text: "00:00";
+
+    // ---- 意图 ----
+    callback open();
+    callback close();
+    callback refresh();
+    callback cast(int);
+    callback toggle-pause();
+    callback stop();
+    callback seek(float);
+}
+
+component BarButton inherits Rectangle {
+    in property <image> icon;
+    in property <color> tint: Theme.on-surface;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: self.height / 2;
+    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Theme.hover-fill : transparent;
+    Image {
+        source: root.icon;
+        colorize: root.tint;
+        width: 24px;
+        height: 24px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 顶栏下的不定进度条（Flutter `linearLoading`）。
+component LinearLoading inherits Rectangle {
+    height: 3px;
+    clip: true;
+    background: Theme.primary.with-alpha(0.2);
+    property <float> phase: mod(animation-tick() / 1500ms, 1);
+    Rectangle {
+        x: (root.phase * 1.6 - 0.4) * root.width;
+        width: root.width * 0.4;
+        background: Theme.primary;
+    }
+}
+
+component DeviceRow inherits Rectangle {
+    in property <CastDevice> device;
+    in property <bool> current;
+    callback clicked();
+    height: 64px;
+    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Theme.hover-fill : transparent;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.device.name;
+            font-size: 16px;
+            color: root.current ? Theme.primary : Theme.on-surface;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.device.detail;
+            font-size: 13px;
+            color: Theme.on-surface-variant;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 遥控：在投的设备、状态、进度、播放 / 暂停、停止。
+component Remote inherits Rectangle {
+    background: Theme.surface-container-low;
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: Cast.device-name;
+                font-size: 15px;
+                color: Theme.on-surface;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+
+            Text {
+                text: Cast.state-text;
+                font-size: 13px;
+                color: Theme.on-surface-variant;
+                horizontal-stretch: 0;
+            }
+        }
+
+        Slider {
+            minimum: 0;
+            maximum: 1;
+            value: Cast.progress;
+            enabled: Cast.seekable;
+            // 松手才 seek，拖动时不连发（同播放器进度条）。
+            released(v) => {
+                Cast.seek(v);
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 4px;
+            BarButton {
+                icon: Cast.playing ? @image-url("icons/player_pause.svg") : @image-url("icons/player_play.svg");
+                clicked => {
+                    Cast.toggle-pause();
+                }
+            }
+
+            BarButton {
+                icon: @image-url("icons/stop.svg");
+                clicked => {
+                    Cast.stop();
+                }
+            }
+
+            Text {
+                text: Cast.position-text + " / " + Cast.duration-text;
+                font-size: 13px;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}
+
+export component CastPage inherits Rectangle {
+    background: Theme.surface;
+    property <length> bar-h: 52px;
+    property <length> remote-h: Cast.current >= 0 ? 132px : 0px;
+
+    // 吞掉点击，别穿到底下的详情页。
+    TouchArea { }
+
+    HorizontalLayout {
+        y: 0;
+        height: root.bar-h;
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 4px;
+        BarButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/back.svg");
+            clicked => {
+                Cast.close();
+            }
+        }
+
+        Text {
+            text: "投屏";
+            font-size: 18px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        if !Cast.preparing: BarButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/refresh.svg");
+            clicked => {
+                Cast.refresh();
+            }
+        }
+    }
+
+    if Cast.searching: LinearLoading {
+        y: root.bar-h;
+        width: root.width;
+    }
+
+    // ---- 正文 ----
+    if Cast.preparing: Rectangle {
+        y: root.bar-h;
+        height: root.height - root.bar-h;
+        VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            HorizontalLayout {
+                alignment: center;
+                Spinner {
+                    width: 40px;
+                    height: 40px;
+                    indeterminate: true;
+                }
+            }
+
+            Text {
+                text: "正在获取投屏地址…";
+                color: Theme.on-surface-variant;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    if !Cast.preparing && !Cast.searching && Cast.devices.length == 0: Rectangle {
+        y: root.bar-h;
+        height: root.height - root.bar-h;
+        VerticalLayout {
+            alignment: center;
+            spacing: 16px;
+            padding: 24px;
+            Text {
+                text: Cast.error != "" ? Cast.error : "没有设备";
+                color: Theme.on-surface-variant;
+                font-size: 14px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 96px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: retry.pressed ? Theme.primary.darker(0.1) : Theme.primary;
+                    Text {
+                        text: "重试";
+                        color: Theme.on-primary;
+                    }
+
+                    retry := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Cast.refresh();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !Cast.preparing && Cast.devices.length > 0: ScrollView {
+        y: root.bar-h + 3px;
+        width: root.width;
+        height: root.height - root.bar-h - 3px - root.remote-h;
+        VerticalLayout {
+            width: root.width;
+            alignment: start;
+            for device[i] in Cast.devices: DeviceRow {
+                device: device;
+                current: i == Cast.current;
+                clicked => {
+                    // 点在投的那台不重投（基线同）。
+                    if i != Cast.current {
+                        Cast.cast(i);
+                    }
+                }
+            }
+        }
+    }
+
+    if Cast.current >= 0: Remote {
+        y: root.height - root.remote-h;
+        width: root.width;
+        height: root.remote-h;
+    }
+}

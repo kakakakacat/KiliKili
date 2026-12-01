@@ -38,7 +38,8 @@
 //!   `video=BV号`（压栈打开）、`replace=BV号`（原地换，合集）、`part=n`（选第
 //!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`、`submit=文本`（当作在搜索框
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
-//!   `sponsor-post` 打开空降助手的提交面板（#388）。`share=动作` 分享菜单（#389）：
+//!   `sponsor-post` 打开空降助手的提交面板（#388）；`cast` 打开投屏页（#391，
+//!   播放器拿到流之后才有效，会真的在局域网里搜设备）。`share=动作` 分享菜单（#389）：
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
 //!   `login` 打开扫码登录页（#408），`login-cookie` 再切到 Cookie 标签，
 //!   `login-tab=n` 切到第 n 个标签（0 扫码、1 Cookie、2 密码、3 短信，#410），
@@ -102,6 +103,7 @@
 
 mod accounts;
 mod blacklist;
+mod cast;
 mod covers;
 mod credentials;
 mod danmaku;
@@ -215,6 +217,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     search_result::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     player::install(&app, rt.handle().clone(), session.clone());
+    cast::install(&app, rt.handle().clone(), session.clone());
     danmaku::install(&app, rt.handle().clone(), session.clone());
     sponsor::install(&app, rt.handle().clone(), store.clone());
     reply_text::install(&app);
@@ -366,6 +369,11 @@ fn schedule_nav(app: &AppWindow) {
                 // 打开空降助手的提交面板（#388 出图用）。
                 if let Some(app) = weak.upgrade() {
                     app.global::<Sponsor>().invoke_post_open();
+                }
+            } else if action == "cast" {
+                // 打开投屏页（#391 出图用）：要等播放器拿到流之后。
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Cast>().invoke_open();
                 }
             } else if action == "login" {
                 // 打开扫码登录页（#408）。

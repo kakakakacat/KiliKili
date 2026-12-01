@@ -1160,6 +1160,27 @@ Slint 的七标签表放进 `bili_domain::search_filter::SEARCH_TABS`，Flutter 
 **同步上游时**：上游若改这三条写接口的请求面或提交面板的约束，改 `bili_api::sponsor_block`
 与 `submit.rs`（及单测），不要把 Dart 实现带回来；面板的布局与文案照常同步到 Dart。
 
+### 投屏：DLNA 与 TV 取流迁到 Rust（#390，2026-11-30）
+
+- `lib/pages/dlna/view.dart`：发现与控制改调 `lib/rust/api/cast.dart`（`cast-dlna`
+  crate），开始 / 轮询快照 / 停止；投送失败改为提示并取消高亮（基线的异常没人接）。
+  Android 本地网络权限的申请原样保留。
+- `lib/pages/video/controller.dart`：`onCast` 改调 `RustCast.tvPlayUrl`，UGC / PGC 的
+  `object_id` / `playurl_type` 二选一移进 `bili_api::tv_play_url`。
+- `lib/http/video.dart`：删 `tvPlayUrl`。
+- `pubspec.yaml` / `pubspec.lock`：删 `dlna_dart` 依赖。
+- 删除上游文件 `lib/utils/dlna_utils.dart`（乐播 `controlURL` 兼容，上游 #3507）与
+  `test/utils/dlna_utils_test.dart`；兼容逻辑与用例搬进 `cast_dlna::description`。
+
+**同步上游时**：上游若改 `dlna_dart` 的版本、搜索节奏、设备挑选或兼容补丁，改
+`rust/crates/cast-dlna`（及单测），不要把 `dlna_dart` 依赖与 `dlna_utils.dart` 带回来；
+上游若改 `tvPlayUrl` 的参数，改 `bili_api::tv_play_url` 与 `tests/fixtures/tv_play_url/request.json`。
+
+新增：`rust/crates/cast-dlna/`、`rust/crates/bili-api/src/tv_play_url.rs`、
+`bili-api/tests/tv_play_url_golden.rs`、`tests/fixtures/tv_play_url/`、
+`bridge_flutter/src/api/cast.rs`、生成的 `lib/rust/api/cast.dart`、
+`lib/services/rust/rust_cast.dart`、`test/services/rust/tv_play_url_parity_test.dart`。
+
 ### 分享链接下沉 Rust（#389，2026-11-30）
 
 UGC / PGC 简介控制器 `actionShareVideo` 里的链接拼接（`/video/<BV>/`，分 P 大于 1 才带

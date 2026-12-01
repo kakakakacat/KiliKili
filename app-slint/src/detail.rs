@@ -509,6 +509,18 @@ fn show(entry: &Entry) {
     }
 }
 
+/// 这条视频的 aid 与标题（投屏 #391 用；基线投的标题是稿件标题，不是分 P
+/// 名）。详情还没回来时为 `None`。
+pub fn video_info(bvid: &str) -> Option<(i64, String)> {
+    with_state(|s| {
+        s.cache
+            .iter()
+            .find(|e| e.bvid == bvid)
+            .map(|e| (e.detail.aid, e.detail.title.clone()))
+    })
+    .flatten()
+}
+
 /// 分享要的（#389）：当前视频的 BV 号、当前分 P 的下标、标题、UP 主名。
 /// 详情还没摆出来时为 `None`。
 pub struct ShareTarget {

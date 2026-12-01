@@ -487,6 +487,23 @@ bool favDetailReachedEnd({
   mediaCount: mediaCount,
 );
 
+/// 订阅的合集详情取完第 `page` 页后是否到底（#428）。
+bool subDetailReachedEnd({
+  required bool pageDesc,
+  required PlatformInt64 page,
+  required PlatformInt64 loaded,
+  PlatformInt64? mediaCount,
+}) => RustLib.instance.api.crateApiFavSubDetailReachedEnd(
+  pageDesc: pageDesc,
+  page: page,
+  loaded: loaded,
+  mediaCount: mediaCount,
+);
+
+/// 进订阅的合集详情时是否按页码倒序（#428）。
+bool subDetailStartsDesc({PlatformInt64? mediaCount}) =>
+    RustLib.instance.api.crateApiFavSubDetailStartsDesc(mediaCount: mediaCount);
+
 /// 新建（`attr` 为空）或编辑某个收藏夹时哪些字段能动：默认收藏夹只能切
 /// 公开 / 私密。
 FavEditFields favEditFields({PlatformInt64? attr}) =>

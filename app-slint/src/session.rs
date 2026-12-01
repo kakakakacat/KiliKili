@@ -103,6 +103,9 @@ pub mod api {
     pub const DELETE_FOLDER: &str = "/x/v3/fav/folder/del";
     pub const FAV_FAV_FOLDER: &str = "/x/v3/fav/folder/fav";
     pub const UNFAV_FAV_FOLDER: &str = "/x/v3/fav/folder/unfav";
+    /// 订阅的合集详情、取消订阅合集（#428）。
+    pub const FAV_SEASON_LIST: &str = "/x/space/fav/season/list";
+    pub const UNFAV_SEASON: &str = "/x/v3/fav/season/unfav";
     // 新建 / 编辑收藏夹、两种排序、封面上传（#425），基线同样全落到主账号。
     pub const FAV_FOLDER_INFO: &str = "/x/v3/fav/folder/info";
     pub const ADD_FOLDER: &str = "/x/v3/fav/folder/add";
@@ -426,6 +429,8 @@ mod tests {
             api::DELETE_FOLDER,
             api::FAV_FAV_FOLDER,
             api::UNFAV_FAV_FOLDER,
+            api::FAV_SEASON_LIST,
+            api::UNFAV_SEASON,
             api::FAV_FOLDER_INFO,
             api::ADD_FOLDER,
             api::EDIT_FOLDER,

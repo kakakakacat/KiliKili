@@ -1,0 +1,559 @@
+// 我的订阅与订阅的合集详情（#428，EPIC #351 模块 5）。照 Flutter `SubPage`
+// （订阅的收藏夹 / 合集网格：封面右上角类型角标、封面底部「n个视频」、
+// UP 主 + 标题、右下角取消订阅）与 `SubDetailPage`（头部：封面、标题、UP 主、
+// 「共n条视频」「n次播放」；页码顺序；视频网格）。
+//
+// 取数、到底判定、点开去哪在 Rust（src/sub.rs、`bili_domain::mine`），这里只
+// 摆放、把点击交回去。视频卡片复用收藏夹详情的 FavTile（#424）。
+import { Theme } from "theme.slint";
+import { CardText } from "cover_card.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { Badge, MenuRow, ConfirmLayer } from "history_page.slint";
+import { GridMetrics, Shell, FavTile, EmptyState, Footer, FavItemCard } from "fav_page.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// 订阅列表里的一项。文案都由 Rust 写好。
+export struct SubCard {
+    title: string,
+    up-name: string,
+    // 封面底部「n个视频」。
+    meta: string,
+    // 封面右上角的类型：收藏夹 / 合集 / 其它(n)。
+    badge: string,
+    cover: image,
+    cover-url: string,
+}
+
+export global Sub {
+    in property <[SubCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    // 取消订阅的确认框：空串不显示。
+    in property <string> confirm-text;
+
+    callback refresh();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    // 卡片右下角的「取消订阅」。
+    callback cancel(int);
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+export global SubDetail {
+    in property <string> title;
+    in property <string> up-name;
+    // 「共n条视频」。
+    in property <string> count-text;
+    // 「n次播放」。
+    in property <string> play-text;
+    in property <image> cover;
+    // 页码倒序。
+    in property <bool> page-desc;
+
+    in property <[FavItemCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+
+    callback refresh();
+    callback load-more();
+    callback retry();
+    callback clicked(int);
+    callback up-clicked();
+    callback set-page-desc(bool);
+}
+
+// 订阅卡片（基线 `SubFolderCard`）。
+component SubTile inherits Rectangle {
+    in property <SubCard> item;
+    in property <bool> flat;
+    callback clicked();
+    callback cancel();
+    property <length> inset: flat ? 0px : 8px;
+
+    Shell {
+        flat: root.flat;
+        hover: touch.has-hover;
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+
+        cover-area := Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height - Theme.card-text-extent;
+            background: Theme.surface-container-highest;
+            border-radius: flat ? Theme.card-radius : 0px;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.cover;
+                image-fit: cover;
+            }
+
+            if item.meta != "": Rectangle {
+                y: parent.height - self.height;
+                height: 30px;
+                background: @linear-gradient(0deg, #00000099 0%, #00000000 100%);
+                Text {
+                    x: 8px;
+                    y: parent.height - self.height - 6px;
+                    width: parent.width - 16px;
+                    text: item.meta;
+                    color: white;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+
+            if item.badge != "": Badge {
+                x: parent.width - self.width - 6px;
+                y: 6px;
+                text: item.badge;
+            }
+        }
+
+        text-area := Rectangle {
+            x: 0;
+            y: cover-area.height;
+            width: parent.width;
+            height: Theme.card-text-extent;
+            property <length> line-mid: 6px + Theme.title-font-size * Theme.title-line-height * 1.5;
+
+            del := Rectangle {
+                x: parent.width - self.width - 2px;
+                y: parent.line-mid - self.height / 2;
+                width: 29px;
+                height: 29px;
+                border-radius: 14.5px;
+                background: del-touch.has-hover ? Theme.hover-fill : transparent;
+                Image {
+                    source: @image-url("icons/delete_outline.svg");
+                    width: 18px;
+                    height: 18px;
+                    colorize: Theme.outline;
+                }
+
+                del-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.cancel();
+                    }
+                }
+            }
+
+            pill := Rectangle {
+                x: inset;
+                y: 6px + (Theme.title-font-size * Theme.title-line-height - self.height) / 2;
+                visible: item.up-name != "";
+                width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
+                height: pill-text.preferred-height + 2px;
+                border-radius: self.height / 2;
+                background: Theme.primary;
+                pill-text := Text {
+                    text: item.up-name;
+                    font-size: 11px;
+                    font-weight: 500;
+                    color: Theme.on-primary;
+                    overflow: elide;
+                    width: min(self.preferred-width, text-area.width * 0.5);
+                }
+            }
+
+            Text {
+                x: inset;
+                y: 6px;
+                width: del.x - 6px - inset;
+                height: Theme.title-font-size * Theme.title-line-height * 2;
+                text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
+                font-size: Theme.title-font-size;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: top;
+            }
+        }
+    }
+}
+
+// 合集详情的头部（基线 `_buildAppBar` 的 flexibleSpace）。
+component SubHeader inherits Rectangle {
+    height: 132px;
+    property <length> cover-w: min(176px, (self.width - 24px) * 0.45);
+    Rectangle {
+        x: 12px;
+        y: 10px;
+        width: cover-w;
+        height: 110px;
+        border-radius: 8px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: SubDetail.cover;
+            image-fit: cover;
+        }
+    }
+
+    if SubDetail.title != "": VerticalLayout {
+        x: 12px + cover-w + 12px;
+        y: 10px;
+        width: root.width - self.x - 12px;
+        height: 110px;
+        spacing: 0px;
+        Text {
+            text: SubDetail.title;
+            font-size: 15px;
+            font-weight: 700;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+            vertical-stretch: 1;
+        }
+
+        Text {
+            text: SubDetail.up-name;
+            color: Theme.primary;
+            font-size: 14px;
+            height: 20px;
+            overflow: elide;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    SubDetail.up-clicked();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 4px;
+        }
+
+        Text {
+            text: SubDetail.count-text;
+            font-size: 12.5px;
+            color: Theme.outline;
+            height: 14px;
+        }
+
+        Rectangle {
+            height: 4px;
+        }
+
+        Text {
+            text: SubDetail.play-text;
+            font-size: 12.5px;
+            color: Theme.outline;
+            height: 14px;
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.outline-variant.with-alpha(0.2);
+    }
+}
+
+// 通用网格：`header` 为真时第一行是合集头部，随列表一起滚走。行高不一，
+// 用 ScrollView 自算 content-height（ListView 虚拟化时高度估不准，见 #343）。
+component SubGrid inherits Rectangle {
+    in property <bool> header;
+    in property <int> count;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    // 每格的位置，交给 @children 用。
+    out property <length> cell-w: m.cell-w - 2 * m.margin;
+    out property <length> cell-h: m.cell-h - 2 * m.margin;
+    out property <bool> flat: m.flat;
+    out property <length> head-h: header ? 139px : 0px;
+    callback load-more();
+    callback retry();
+
+    pure public function cell-x(i: int) -> length {
+        m.pad + mod(i, m.cols) * (m.cell-w + m.gap-x) + m.margin
+    }
+    pure public function cell-y(i: int) -> length {
+        head-h + m.top + floor(i / m.cols) * row-h
+    }
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+
+    m := GridMetrics {
+        w: root.width;
+    }
+
+    property <int> rows: ceil(count / m.cols);
+    property <bool> show-list: phase == FeedPhase.ready && count > 0;
+    property <length> row-h: m.cell-h + m.gap-y;
+    property <length> body-h: show-list ? rows * row-h + 64px : max(240px, root.height - head-h);
+
+    function maybe-load-more() {
+        if phase == FeedPhase.ready && footer == FooterPhase.idle && count > 0 {
+            if -list.content-y + list.visible-height + m.cell-h + root.height / 2 >= list.content-height {
+                load-more();
+            }
+        }
+    }
+
+    list := ScrollView {
+        width: root.width;
+        height: root.height;
+        content-height: head-h + body-h;
+        if header: SubHeader {
+            x: 0;
+            y: 0;
+            width: root.width;
+        }
+        if !show-list && phase == FeedPhase.loading: Rectangle {
+            x: 0;
+            y: head-h;
+            width: root.width;
+            height: body-h;
+            clip: true;
+            for c in m.cols * 2: Rectangle {
+                x: m.pad + mod(c, m.cols) * (m.cell-w + m.gap-x) + m.margin;
+                y: m.top + floor(c / m.cols) * row-h;
+                width: m.cell-w - 2 * m.margin;
+                height: m.cell-h - 2 * m.margin;
+                border-radius: Theme.card-radius;
+                background: Theme.surface-container-highest;
+            }
+        }
+        if !show-list && phase != FeedPhase.loading: EmptyState {
+            x: 0;
+            y: head-h;
+            width: root.width;
+            height: body-h;
+            text: phase == FeedPhase.error ? root.error : "没有数据";
+            retry => {
+                root.retry();
+            }
+        }
+        if show-list: Footer {
+            x: 0;
+            y: head-h + rows * row-h;
+            width: root.width;
+            height: 64px;
+            footer: root.footer;
+            footer-error: root.footer-error;
+            retry => {
+                root.retry();
+            }
+        }
+        @children
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}
+
+component TopBar inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    callback back();
+    height: 52px;
+    padding-left: 6px;
+    padding-right: 8px;
+    spacing: 4px;
+    IconButton {
+        y: (parent.height - self.height) / 2;
+        icon: @image-url("icons/back.svg");
+        clicked => {
+            root.back();
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Text {
+            text: root.title;
+            font-size: root.subtitle == "" ? 18px : 16px;
+            color: Theme.on-surface;
+            overflow: elide;
+        }
+
+        if root.subtitle != "": Text {
+            text: root.subtitle;
+            font-size: 12px;
+            color: Theme.on-surface-variant;
+            overflow: elide;
+        }
+    }
+
+    @children
+}
+
+export component SubPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "我的订阅";
+            back => {
+                root.back();
+            }
+        }
+
+        grid := SubGrid {
+            header: false;
+            count: Sub.items.length;
+            phase: Sub.phase;
+            error: Sub.error;
+            footer: Sub.footer;
+            footer-error: Sub.footer-error;
+            scroll-token: Sub.scroll-token;
+            load-more => {
+                Sub.load-more();
+            }
+            retry => {
+                Sub.retry();
+            }
+            for item[index] in Sub.items: SubTile {
+                item: item;
+                flat: grid.flat;
+                x: grid.cell-x(index);
+                y: grid.cell-y(index);
+                width: grid.cell-w;
+                height: grid.cell-h;
+                clicked => {
+                    Sub.clicked(index);
+                }
+                cancel => {
+                    Sub.cancel(index);
+                }
+            }
+        }
+    }
+
+    if Sub.confirm-text != "": ConfirmLayer {
+        title: "提示";
+        text: Sub.confirm-text;
+        ok: "确定";
+        accept => {
+            Sub.confirm-accept();
+        }
+        cancel => {
+            Sub.confirm-cancel();
+        }
+    }
+}
+
+export component SubDetailPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    // 调试出图（KK_NAV 的 sub-page-menu）。
+    public function show-page-menu() {
+        page-menu.show();
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: SubDetail.title;
+            subtitle: SubDetail.count-text;
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/sort_order.svg");
+                clicked => {
+                    page-menu.show();
+                }
+            }
+        }
+
+        grid := SubGrid {
+            header: true;
+            count: SubDetail.items.length;
+            phase: SubDetail.phase;
+            error: SubDetail.error;
+            footer: SubDetail.footer;
+            footer-error: SubDetail.footer-error;
+            scroll-token: SubDetail.scroll-token;
+            load-more => {
+                SubDetail.load-more();
+            }
+            retry => {
+                SubDetail.retry();
+            }
+            for item[index] in SubDetail.items: FavTile {
+                item: item;
+                flat: grid.flat;
+                owner: false;
+                x: grid.cell-x(index);
+                y: grid.cell-y(index);
+                width: grid.cell-w;
+                height: grid.cell-h;
+                clicked => {
+                    SubDetail.clicked(index);
+                }
+            }
+        }
+    }
+
+    // 基线 `PageOrderBtnMixin`：正序 / 倒序。
+    page-menu := PopupWindow {
+        width: 120px;
+        height: 2 * 38px + 16px;
+        x: root.width - self.width - 8px;
+        y: 48px;
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-container-highest;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                MenuRow {
+                    icon: SubDetail.page-desc ? @image-url("") : @image-url("icons/check.svg");
+                    text: "正序";
+                    clicked => {
+                        SubDetail.set-page-desc(false);
+                    }
+                }
+
+                MenuRow {
+                    icon: SubDetail.page-desc ? @image-url("icons/check.svg") : @image-url("");
+                    text: "倒序";
+                    clicked => {
+                        SubDetail.set-page-desc(true);
+                    }
+                }
+            }
+        }
+    }
+}

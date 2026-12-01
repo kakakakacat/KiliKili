@@ -37,6 +37,8 @@ export { Later, LaterSearch, LaterCard } from "later_page.slint";
 import { FavPickLayer, FavPick } from "fav_pick.slint";
 import { FavPage, FavDetailPage, FavSearchPage, Fav, FavDetail, FavSearch } from "fav_page.slint";
 export { Fav, FavDetail, FavSearch, FavFolderCard, FavItemCard } from "fav_page.slint";
+import { SubPage, SubDetailPage, Sub, SubDetail } from "sub_page.slint";
+export { Sub, SubDetail, SubCard } from "sub_page.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
@@ -303,6 +305,11 @@ export component AppWindow inherits Window {
         fav-detail-page.show-menu(which);
     }
 
+    // 调试出图（KK_NAV 的 sub-page-menu）：合集详情的页码顺序菜单（#428）。
+    public function show-sub-page-menu() {
+        sub-detail-page.show-page-menu();
+    }
+
     // 调试出图（KK_NAV 的 later-sort-menu / later-clear-menu）。
     public function show-later-menu(clear: bool) {
         if clear {
@@ -390,6 +397,10 @@ export component AppWindow inherits Window {
             Fav.refresh();
         } else if page == 16 {
             FavDetail.refresh();
+        } else if page == 21 {
+            Sub.refresh();
+        } else if page == 22 {
+            SubDetail.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -731,6 +742,21 @@ export component AppWindow inherits Window {
         }
 
         if page == 20: FavItemSortPage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 我的订阅与合集详情（#428）：常驻，从详情页返回时列表还在。
+        SubPage {
+            visible: page == 21;
+            back => {
+                root.back();
+            }
+        }
+
+        sub-detail-page := SubDetailPage {
+            visible: page == 22;
             back => {
                 root.back();
             }

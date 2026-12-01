@@ -1334,6 +1334,30 @@ pub fn fav_detail_reached_end(
     )
 }
 
+/// 订阅的合集详情取完第 `page` 页后是否到底（#428）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn sub_detail_reached_end(
+    page_desc: bool,
+    page: i64,
+    loaded: i64,
+    media_count: Option<i64>,
+) -> bool {
+    bili_domain::mine::sub_detail_reached_end(
+        page_desc,
+        page,
+        usize::try_from(loaded).unwrap_or(0),
+        media_count,
+    )
+}
+
+/// 进订阅的合集详情时是否按页码倒序（#428）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn sub_detail_starts_desc(media_count: Option<i64>) -> bool {
+    bili_domain::mine::sub_detail_starts_desc(media_count)
+}
+
 // ------------------------------------------------------------ 收藏夹编辑与排序（#425）
 //
 // 规则在 `bili_domain::mine`，Slint 宿主用同一套。纯计算，`#[frb(sync)]`。

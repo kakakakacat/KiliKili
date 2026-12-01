@@ -512,6 +512,11 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#428 分支，叠在 #427 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
+（碰到的上游文件 `lib/pages/subscription/controller.dart`、`lib/pages/subscription_detail/controller.dart`
+此前都已有实质改动）、新增 **+3**（`app-slint/src/sub.rs`、`app-slint/ui/sub_page.slint`、
+`app-slint/ui/icons/delete_outline.svg`）、删除 0，见 §6 后的 #428 一节。
+
 2026-12-01（#426 分支，叠在 #425 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
 （碰到的宿主文件此前都已有实质改动）、新增 **+2**（`app-slint/src/fav_tabs.rs`、`app-slint/ui/fav_tabs.slint`）、
 删除 0，见 §6 后的 #426 一节。
@@ -1273,3 +1278,18 @@ Flutter 改接、删掉 Dart 原判定：
 
 按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+2**（`app-slint/src/fav_tabs.rs`、
 `app-slint/ui/fav_tabs.slint`）、删除 0。
+
+### 我的订阅的剩余判定下沉 Rust（#428，2026-12-01）
+
+规则在 `bili_domain::mine` 的「收藏夹详情」一节后（`sub_detail_reached_end`、`sub_detail_starts_desc`，
+带单测），FRB 经 `RustFav.subDetailReachedEnd / subDetailStartsDesc` 给 Flutter，删掉 Dart 原判定：
+
+- `lib/pages/subscription_detail/controller.dart`：`checkIsEnd`（倒序取到第 1 页、正序条数达到视频数）
+  与 `onInit` 里「视频数不为 0 就倒序」。
+- `lib/pages/subscription/controller.dart` + `RustFav.cancelSub`：不再比 `type == 11`，改按
+  `SubItem.kindView`（`SubItem::kind_view`）选收藏夹 / 合集两条接口。
+
+**同步上游时**：上游若改以上规则，改 `bili_domain::mine` 及单测，不要把 Dart 判定带回来。
+
+按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+3**（`app-slint/src/sub.rs`、
+`app-slint/ui/sub_page.slint`、`app-slint/ui/icons/delete_outline.svg`）、删除 0。

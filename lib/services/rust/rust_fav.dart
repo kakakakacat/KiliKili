@@ -6,7 +6,8 @@ import 'package:kilikili/models/common/fav_order_type.dart';
 import 'package:kilikili/rust/api/fav.dart' as rust_api;
 import 'package:kilikili/rust/api/write.dart' show WriteResult;
 import 'package:kilikili/services/rust/rust_request.dart';
-import 'package:kilikili/services/rust/rust_user.dart' show SubList;
+import 'package:kilikili/services/rust/rust_user.dart'
+    show SubItem, SubKind, SubList;
 import 'package:kilikili/services/rust/rust_transport.dart';
 import 'package:kilikili/services/rust_core.dart';
 import 'package:kilikili/utils/accounts.dart';
@@ -360,13 +361,12 @@ abstract final class RustFav {
     );
   });
 
-  /// 取消订阅。[type] 为 11 时是收藏夹，否则是合集——两条不同的接口。
-  static Future<LoadingState<void>> cancelSub({
-    required int id,
-    required int type,
-  }) => type == 11
-      ? favFavFolder(mediaId: id, fav: false)
-      : favSeason(seasonId: id, fav: false);
+  /// 取消订阅。收藏夹与合集是两条不同的接口；是哪一类由 Rust 判
+  /// （[SubItem.kindView]，#428 起不再在这里比对 `type == 11`）。
+  static Future<LoadingState<void>> cancelSub(SubItem item) =>
+      item.kindView == SubKind.fav
+      ? favFavFolder(mediaId: item.id!, fav: false)
+      : favSeason(seasonId: item.id!, fav: false);
 
   /// 收藏 / 取消收藏一门课程。[fav] 是目标状态。
   static Future<LoadingState<void>> favPugvWrite({
@@ -769,6 +769,23 @@ abstract final class RustFav {
   /// 倒序时取完一页的下一页。
   static int pageOrderPrev(int page) =>
       rust_api.pageOrderNext(pageDesc: true, page: page);
+
+  /// 订阅的合集详情取完第 [page] 页后是否到底（#428）。
+  static bool subDetailReachedEnd({
+    required bool pageDesc,
+    required int page,
+    required int loaded,
+    required int? mediaCount,
+  }) => rust_api.subDetailReachedEnd(
+    pageDesc: pageDesc,
+    page: page,
+    loaded: loaded,
+    mediaCount: mediaCount,
+  );
+
+  /// 进订阅的合集详情时是否按页码倒序（#428）。
+  static bool subDetailStartsDesc(int? mediaCount) =>
+      rust_api.subDetailStartsDesc(mediaCount: mediaCount);
 
   /// 收藏夹详情取完第 [page] 页后是否到底。
   static bool detailReachedEnd({

@@ -10,7 +10,10 @@
 //! 列表」那一项的标题：它们在协议里本来就是服务端下发的 `title`，兜底时
 //! 由客户端补上，与服务端那份必须长得一样，所以跟数据走。
 
-use crate::space::{SpacePage, SpaceTab2, SpaceTab2Item, SpaceTabFilter};
+use crate::space::{
+    CoinLikeArcItem, SpaceArchiveItem, SpaceLive, SpacePage, SpaceTab2, SpaceTab2Item,
+    SpaceTabFilter,
+};
 
 // ------------------------------------------------------------ 关系状态
 
@@ -623,6 +626,262 @@ pub fn space_web_is_end(
         || usize::try_from(loaded).is_ok_and(|n| crate::mine::reached_total(n, count))
 }
 
+// ------------------------------------------------------------ 主页标签（#461）
+
+/// 主页标签上的一块。顺序即 [`space_home_sections`] 的摆放顺序。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceHomeBlock {
+    /// 投稿视频。
+    Archive,
+    /// 收藏夹。
+    Favourite,
+    /// 最近投币的视频。
+    CoinArchive,
+    /// 最近点赞的视频。
+    LikeArchive,
+    /// 图文。
+    Article,
+    /// 音频。
+    Audio,
+    /// 漫画。
+    Comic,
+    /// 追番。
+    Season,
+}
+
+impl SpaceHomeBlock {
+    /// 「查看更多」找的一级标签 `param` 与投稿页二级标签 `param`（基线 `_header`
+    /// 的 `param` / `param1`）。投币 / 点赞的一级标签服务端不下发，找不到时
+    /// 进各自的全量页。
+    #[must_use]
+    pub fn params(self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Self::Archive => ("contribute", Some("video")),
+            Self::Favourite => ("favorite", None),
+            Self::CoinArchive => ("coinArchive", None),
+            Self::LikeArchive => ("likeArchive", None),
+            Self::Article => ("contribute", Some("opus")),
+            Self::Audio => ("contribute", Some("audio")),
+            Self::Comic => ("contribute", Some("comic")),
+            Self::Season => ("bangumi", None),
+        }
+    }
+}
+
+/// 点「查看更多」去哪。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceHomeMore {
+    /// 切到本空间的第 `index` 个一级标签；`sub_index` 有值时投稿页同时落到
+    /// 那个二级标签。
+    Tab {
+        index: usize,
+        sub_index: Option<usize>,
+    },
+    /// 投币全量页。
+    CoinArchive,
+    /// 点赞全量页。
+    LikeArchive,
+    /// 没有去处（基线提示 `view <param>`）。
+    Unsupported,
+}
+
+/// 主页上的一块：哪一块、标题右边的数量、本人看自己时的公开状态、「查看
+/// 更多」去哪。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpaceHomeSection {
+    pub block: SpaceHomeBlock,
+    pub count: i64,
+    /// 本人看自己的空间时标题右边的眼睛：`Some(true)` 公开、`Some(false)`
+    /// 隐藏；看别人（服务端不下发 `setting`）或这一块没有开关时为 `None`。
+    pub visible: Option<bool>,
+    pub more: SpaceHomeMore,
+}
+
+/// 「查看更多」去哪（基线 `_header` 的 `onTap`）。
+///
+/// `tabs` 是过滤后的一级标签（[`space_tab_layout`] 的结果）。找到 `param`
+/// 就切过去，`param1` 在那个标签的二级标签里找得到时一并定位；找不到时投币 /
+/// 点赞进全量页，其余没有去处。
+#[must_use]
+pub fn space_home_more(tabs: &[SpaceTab2], param: &str, param1: Option<&str>) -> SpaceHomeMore {
+    if let Some(index) = tabs.iter().position(|t| t.param.as_deref() == Some(param)) {
+        let sub_index = param1
+            .filter(|p| ["video", "opus", "audio", "comic"].contains(p))
+            .and_then(|p1| {
+                tabs[index]
+                    .items
+                    .iter()
+                    .position(|i| i.param.as_deref() == Some(p1))
+            });
+        return SpaceHomeMore::Tab { index, sub_index };
+    }
+    match param {
+        "coinArchive" => SpaceHomeMore::CoinArchive,
+        "likeArchive" => SpaceHomeMore::LikeArchive,
+        _ => SpaceHomeMore::Unsupported,
+    }
+}
+
+/// 主页标签要摆哪几块（基线 `MemberHome._buildBody`）：按固定顺序，只留有
+/// 内容的块。`tabs` 同 [`space_home_more`]。`owner` 为看自己的空间：只有这时
+/// 才按 `setting` 画眼睛（基线只在 `mid == 主账号` 时记下 `spaceSetting`）。
+#[must_use]
+pub fn space_home_sections(
+    page: &SpacePage,
+    tabs: &[SpaceTab2],
+    owner: bool,
+) -> Vec<SpaceHomeSection> {
+    let setting = page.setting.as_ref().filter(|_| owner);
+    let eye =
+        |pick: fn(&crate::space::SpaceSetting) -> Option<i64>| setting.map(|s| pick(s) == Some(1));
+    let video = |b: &Option<crate::space::SpaceVideoBlock>| {
+        b.as_ref()
+            .filter(|b| !b.items.is_empty())
+            .map(|b| b.count.unwrap_or(0))
+    };
+    let blocks = [
+        (SpaceHomeBlock::Archive, video(&page.archive), None),
+        (
+            SpaceHomeBlock::Favourite,
+            page.favourite
+                .as_ref()
+                .filter(|b| !b.items.is_empty())
+                .map(|b| b.count.unwrap_or(0)),
+            eye(|s| s.fav_video),
+        ),
+        (
+            SpaceHomeBlock::CoinArchive,
+            video(&page.coin_archive),
+            eye(|s| s.coins_video),
+        ),
+        (
+            SpaceHomeBlock::LikeArchive,
+            video(&page.like_archive),
+            eye(|s| s.likes_video),
+        ),
+        (
+            SpaceHomeBlock::Article,
+            page.article
+                .as_ref()
+                .filter(|b| !b.items.is_empty())
+                .map(|b| b.count.unwrap_or(0)),
+            None,
+        ),
+        (
+            SpaceHomeBlock::Audio,
+            page.audio
+                .as_ref()
+                .filter(|b| !b.items.is_empty())
+                .map(|b| b.count.unwrap_or(0)),
+            None,
+        ),
+        (SpaceHomeBlock::Comic, video(&page.comic), None),
+        (
+            SpaceHomeBlock::Season,
+            video(&page.season),
+            eye(|s| s.bangumi),
+        ),
+    ];
+    blocks
+        .into_iter()
+        .filter_map(|(block, count, visible)| {
+            let (param, param1) = block.params();
+            Some(SpaceHomeSection {
+                block,
+                count: count?,
+                visible,
+                more: space_home_more(tabs, param, param1),
+            })
+        })
+        .collect()
+}
+
+/// 主页底部要不要「TA现在并没有直播，去TA直播间」：有直播间但没在播。
+#[must_use]
+pub fn space_home_live_hint(live: Option<&SpaceLive>) -> bool {
+    live.is_some_and(|l| l.room_status == Some(1) && l.live_status != Some(1))
+}
+
+/// 点开主页 / 投币 / 点赞列表里的一张卡去哪。宿主按种类读条目里对应的字段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceItemOpen {
+    /// 番剧，`param` 是 ep id。
+    PgcEp,
+    /// 番剧，按 `uri` 打开。
+    PgcUri,
+    /// 普通视频：有 `bvid` 用它，否则 `param` 是 aid。
+    Video,
+    /// 交给站内路由解析 `uri`。
+    Uri,
+    /// 没有去处，点了不响应。
+    None,
+}
+
+fn has_text(s: Option<&str>) -> bool {
+    s.is_some_and(|s| !s.is_empty())
+}
+
+/// 主页视频块的一张卡（基线 `VideoCardVMemberHome.onPushDetail`）：`goto`
+/// 为 `bangumi` 进番剧；`av` 时番剧按 `uri`、否则要有 aid 或 BV 号；其余交给
+/// 站内路由。
+#[must_use]
+pub fn space_archive_open(item: &SpaceArchiveItem) -> SpaceItemOpen {
+    match item.goto.as_deref() {
+        Some("bangumi") => {
+            if item
+                .param
+                .as_deref()
+                .is_some_and(|p| p.parse::<i64>().is_ok())
+            {
+                SpaceItemOpen::PgcEp
+            } else {
+                SpaceItemOpen::None
+            }
+        }
+        Some("av") => {
+            if item.is_pgc == Some(true) {
+                if has_text(item.uri.as_deref()) {
+                    SpaceItemOpen::PgcUri
+                } else {
+                    SpaceItemOpen::None
+                }
+            } else if item.bvid.is_some()
+                || item
+                    .param
+                    .as_deref()
+                    .is_some_and(|p| p.parse::<i64>().is_ok())
+            {
+                SpaceItemOpen::Video
+            } else {
+                SpaceItemOpen::None
+            }
+        }
+        _ if has_text(item.uri.as_deref()) => SpaceItemOpen::Uri,
+        _ => SpaceItemOpen::None,
+    }
+}
+
+/// 投币 / 点赞列表的一张卡（基线 `MemberCoinLikeItem._onTap`）：番剧按 `uri`，
+/// 否则 `param` 是 aid。
+#[must_use]
+pub fn space_coin_like_open(item: &CoinLikeArcItem) -> SpaceItemOpen {
+    if item.is_pgc == Some(true) {
+        if has_text(item.uri.as_deref()) {
+            SpaceItemOpen::PgcUri
+        } else {
+            SpaceItemOpen::None
+        }
+    } else if item
+        .param
+        .as_deref()
+        .is_some_and(|p| p.parse::<i64>().is_ok())
+    {
+        SpaceItemOpen::Video
+    } else {
+        SpaceItemOpen::None
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -1092,5 +1351,205 @@ mod tests {
         );
         let me = SpaceMenuInput { vip: false, ..me };
         assert_eq!(space_menu_items(me)[1], M::LoginDevices);
+    }
+
+    fn video_block(count: Option<i64>, n: usize) -> Option<crate::space::SpaceVideoBlock> {
+        Some(crate::space::SpaceVideoBlock {
+            count,
+            items: vec![SpaceArchiveItem::default(); n],
+        })
+    }
+
+    #[test]
+    fn home_more_targets_follow_the_baseline_header() {
+        let mut t = tabs(&["home", "dynamic", "contribute", "favorite"]);
+        t[2].items = ["video", "audio"]
+            .iter()
+            .map(|p| SpaceTab2Item {
+                param: Some((*p).to_owned()),
+                ..SpaceTab2Item::default()
+            })
+            .collect();
+        assert_eq!(
+            space_home_more(&t, "contribute", Some("audio")),
+            SpaceHomeMore::Tab {
+                index: 2,
+                sub_index: Some(1)
+            }
+        );
+        // 二级标签里没有：只切一级。
+        assert_eq!(
+            space_home_more(&t, "contribute", Some("comic")),
+            SpaceHomeMore::Tab {
+                index: 2,
+                sub_index: None
+            }
+        );
+        assert_eq!(
+            space_home_more(&t, "favorite", None),
+            SpaceHomeMore::Tab {
+                index: 3,
+                sub_index: None
+            }
+        );
+        assert_eq!(
+            space_home_more(&t, "coinArchive", None),
+            SpaceHomeMore::CoinArchive
+        );
+        assert_eq!(
+            space_home_more(&t, "likeArchive", None),
+            SpaceHomeMore::LikeArchive
+        );
+        assert_eq!(
+            space_home_more(&t, "bangumi", None),
+            SpaceHomeMore::Unsupported
+        );
+    }
+
+    #[test]
+    fn home_sections_keep_order_and_skip_empty_blocks() {
+        let p = SpacePage {
+            archive: video_block(Some(12), 2),
+            coin_archive: video_block(Some(3), 1),
+            like_archive: video_block(Some(5), 0),
+            season: video_block(None, 1),
+            ..SpacePage::default()
+        };
+        let t = tabs(&["home", "contribute", "bangumi"]);
+        let got = space_home_sections(&p, &t, false);
+        let blocks: Vec<_> = got.iter().map(|s| s.block).collect();
+        assert_eq!(
+            blocks,
+            [
+                SpaceHomeBlock::Archive,
+                SpaceHomeBlock::CoinArchive,
+                SpaceHomeBlock::Season
+            ]
+        );
+        assert_eq!(got[0].count, 12);
+        assert_eq!(got[2].count, 0);
+        // 看别人：没有眼睛。
+        assert!(got.iter().all(|s| s.visible.is_none()));
+        assert_eq!(got[1].more, SpaceHomeMore::CoinArchive);
+        assert_eq!(
+            got[2].more,
+            SpaceHomeMore::Tab {
+                index: 2,
+                sub_index: None
+            }
+        );
+    }
+
+    #[test]
+    fn home_sections_show_the_eye_only_for_the_owner() {
+        let p = SpacePage {
+            archive: video_block(Some(1), 1),
+            coin_archive: video_block(Some(1), 1),
+            like_archive: video_block(Some(1), 1),
+            setting: Some(crate::space::SpaceSetting {
+                coins_video: Some(1),
+                likes_video: Some(0),
+                ..Default::default()
+            }),
+            ..SpacePage::default()
+        };
+        let got = space_home_sections(&p, &[], true);
+        assert_eq!(got[0].visible, None);
+        assert_eq!(got[1].visible, Some(true));
+        assert_eq!(got[2].visible, Some(false));
+        // 看别人时即使服务端给了 `setting` 也不画。
+        assert!(
+            space_home_sections(&p, &[], false)
+                .iter()
+                .all(|s| s.visible.is_none())
+        );
+    }
+
+    #[test]
+    fn live_hint_only_when_room_exists_but_offline() {
+        let live = |room, status| SpaceLive {
+            room_status: room,
+            live_status: status,
+            room_id: Some(1),
+        };
+        assert!(space_home_live_hint(Some(&live(Some(1), Some(0)))));
+        assert!(space_home_live_hint(Some(&live(Some(1), None))));
+        assert!(!space_home_live_hint(Some(&live(Some(1), Some(1)))));
+        assert!(!space_home_live_hint(Some(&live(Some(0), Some(0)))));
+        assert!(!space_home_live_hint(None));
+    }
+
+    #[test]
+    fn archive_open_kinds() {
+        let item = |goto: &str, param: Option<&str>, bvid: Option<&str>, pgc, uri: Option<&str>| {
+            SpaceArchiveItem {
+                goto: Some(goto.to_owned()),
+                param: param.map(str::to_owned),
+                bvid: bvid.map(str::to_owned),
+                is_pgc: pgc,
+                uri: uri.map(str::to_owned),
+                ..SpaceArchiveItem::default()
+            }
+        };
+        let o = |i: &SpaceArchiveItem| space_archive_open(i);
+        assert_eq!(
+            o(&item("bangumi", Some("123"), None, None, None)),
+            SpaceItemOpen::PgcEp
+        );
+        assert_eq!(
+            o(&item("bangumi", Some("x"), None, None, None)),
+            SpaceItemOpen::None
+        );
+        assert_eq!(
+            o(&item("av", Some("1"), None, Some(true), Some("u"))),
+            SpaceItemOpen::PgcUri
+        );
+        assert_eq!(
+            o(&item("av", Some("1"), None, Some(true), Some(""))),
+            SpaceItemOpen::None
+        );
+        assert_eq!(
+            o(&item("av", Some("1"), None, None, None)),
+            SpaceItemOpen::Video
+        );
+        assert_eq!(
+            o(&item("av", None, Some("BV1"), None, None)),
+            SpaceItemOpen::Video
+        );
+        assert_eq!(o(&item("av", None, None, None, None)), SpaceItemOpen::None);
+        assert_eq!(
+            o(&item("comic", None, None, None, Some("bilicomic://x"))),
+            SpaceItemOpen::Uri
+        );
+        assert_eq!(
+            o(&item("comic", None, None, None, None)),
+            SpaceItemOpen::None
+        );
+    }
+
+    #[test]
+    fn coin_like_open_kinds() {
+        let item = |param: Option<&str>, pgc, uri: Option<&str>| CoinLikeArcItem {
+            param: param.map(str::to_owned),
+            is_pgc: pgc,
+            uri: uri.map(str::to_owned),
+            ..CoinLikeArcItem::default()
+        };
+        assert_eq!(
+            space_coin_like_open(&item(Some("1"), None, None)),
+            SpaceItemOpen::Video
+        );
+        assert_eq!(
+            space_coin_like_open(&item(None, None, None)),
+            SpaceItemOpen::None
+        );
+        assert_eq!(
+            space_coin_like_open(&item(Some("1"), Some(true), Some("u"))),
+            SpaceItemOpen::PgcUri
+        );
+        assert_eq!(
+            space_coin_like_open(&item(Some("1"), Some(true), None)),
+            SpaceItemOpen::None
+        );
     }
 }

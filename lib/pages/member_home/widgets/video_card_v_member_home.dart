@@ -5,6 +5,7 @@ import 'package:kilikili/http/search.dart';
 import 'package:kilikili/models/common/badge_type.dart';
 import 'package:kilikili/models_new/space/space_archive/item.dart';
 import 'package:kilikili/models_new/video/video_detail/dimension.dart';
+import 'package:kilikili/services/rust/rust_space.dart' show SpaceItemOpen;
 import 'package:kilikili/utils/app_scheme.dart';
 import 'package:kilikili/utils/duration_utils.dart';
 import 'package:kilikili/utils/id_utils.dart';
@@ -18,28 +19,16 @@ class VideoCardVMemberHome extends StatelessWidget {
 
   const VideoCardVMemberHome(this.videoItem, {super.key});
 
+  /// 去哪由 Rust 判（`space_rules::space_archive_open`），这里只按种类跳。
   Future<void> onPushDetail() async {
-    String? goto = videoItem.goto;
-    switch (goto) {
-      case 'bangumi':
+    switch (videoItem.raw.openKind) {
+      case SpaceItemOpen.pgcEp:
         PageUtils.viewPgc(epId: .parse(videoItem.param!));
-        break;
-
-      case 'av':
-        if (videoItem.isPgc) {
-          if (videoItem.uri?.isNotEmpty == true) {
-            PageUtils.viewPgcFromUri(videoItem.uri!);
-          }
-          return;
-        }
-
-        String? aid = videoItem.param;
-        String? bvid = videoItem.bvid;
-        if (aid == null && bvid == null) {
-          return;
-        }
-
-        bvid ??= IdUtils.av2bv(int.parse(aid!));
+      case SpaceItemOpen.pgcUri:
+        PageUtils.viewPgcFromUri(videoItem.uri!);
+      case SpaceItemOpen.video:
+        final aid = videoItem.param;
+        final bvid = videoItem.bvid ?? IdUtils.av2bv(int.parse(aid!));
         int? cid = videoItem.cid;
         Dimension? dimension;
         if (cid == null) {
@@ -58,12 +47,10 @@ class VideoCardVMemberHome extends StatelessWidget {
             dimension: dimension,
           );
         }
+      case SpaceItemOpen.uri:
+        PiliScheme.routePushFromUrl(videoItem.uri!);
+      case SpaceItemOpen.none:
         break;
-
-      default:
-        if (videoItem.uri?.isNotEmpty == true) {
-          PiliScheme.routePushFromUrl(videoItem.uri!);
-        }
     }
   }
 

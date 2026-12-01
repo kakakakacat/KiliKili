@@ -9133,6 +9133,7 @@ fn wire__crate__api__space__fetch_space_page_impl(
             let api_from_view_aid = <Option<String>>::sse_decode(&mut deserializer);
             let api_preferred_tab = <Option<String>>::sse_decode(&mut deserializer);
             let api_show_shop = <bool>::sse_decode(&mut deserializer);
+            let api_is_owner = <bool>::sse_decode(&mut deserializer);
             let api_appkey = <String>::sse_decode(&mut deserializer);
             let api_appsec = <String>::sse_decode(&mut deserializer);
             let api_access_key = <Option<String>>::sse_decode(&mut deserializer);
@@ -9147,6 +9148,7 @@ fn wire__crate__api__space__fetch_space_page_impl(
                                 api_from_view_aid,
                                 api_preferred_tab,
                                 api_show_shop,
+                                api_is_owner,
                                 api_appkey,
                                 api_appsec,
                                 api_access_key,
@@ -19350,6 +19352,7 @@ impl SseDecode for crate::api::space::CoinLikeArcItem {
         let mut var_play = <Option<i64>>::sse_decode(deserializer);
         let mut var_danmaku = <Option<i64>>::sse_decode(deserializer);
         let mut var_ctime = <Option<i64>>::sse_decode(deserializer);
+        let mut var_openKind = <crate::api::space::SpaceItemOpen>::sse_decode(deserializer);
         return crate::api::space::CoinLikeArcItem {
             title: var_title,
             cover: var_cover,
@@ -19362,6 +19365,7 @@ impl SseDecode for crate::api::space::CoinLikeArcItem {
             play: var_play,
             danmaku: var_danmaku,
             ctime: var_ctime,
+            open_kind: var_openKind,
         };
     }
 }
@@ -24458,6 +24462,20 @@ impl SseDecode for Vec<crate::api::space::SpaceFavItem> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::space::SpaceFavItem>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::space::SpaceHomeSection> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::space::SpaceHomeSection>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
@@ -33956,6 +33974,7 @@ impl SseDecode for crate::api::space::SpaceArchiveItem {
         let mut var_seasonMtime = <Option<i64>>::sse_decode(deserializer);
         let mut var_styles = <Option<String>>::sse_decode(deserializer);
         let mut var_label = <Option<String>>::sse_decode(deserializer);
+        let mut var_openKind = <crate::api::space::SpaceItemOpen>::sse_decode(deserializer);
         return crate::api::space::SpaceArchiveItem {
             title: var_title,
             cover: var_cover,
@@ -33978,6 +33997,7 @@ impl SseDecode for crate::api::space::SpaceArchiveItem {
             season_mtime: var_seasonMtime,
             styles: var_styles,
             label: var_label,
+            open_kind: var_openKind,
         };
     }
 }
@@ -34523,6 +34543,58 @@ impl SseDecode for crate::api::space::SpaceGuard {
     }
 }
 
+impl SseDecode for crate::api::space::SpaceHomeBlock {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::space::SpaceHomeBlock::Archive,
+            1 => crate::api::space::SpaceHomeBlock::Favourite,
+            2 => crate::api::space::SpaceHomeBlock::CoinArchive,
+            3 => crate::api::space::SpaceHomeBlock::LikeArchive,
+            4 => crate::api::space::SpaceHomeBlock::Article,
+            5 => crate::api::space::SpaceHomeBlock::Audio,
+            6 => crate::api::space::SpaceHomeBlock::Comic,
+            7 => crate::api::space::SpaceHomeBlock::Season,
+            _ => unreachable!("Invalid variant for SpaceHomeBlock: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::space::SpaceHomeMoreKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::space::SpaceHomeMoreKind::Tab,
+            1 => crate::api::space::SpaceHomeMoreKind::CoinArchive,
+            2 => crate::api::space::SpaceHomeMoreKind::LikeArchive,
+            3 => crate::api::space::SpaceHomeMoreKind::Unsupported,
+            _ => unreachable!("Invalid variant for SpaceHomeMoreKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::space::SpaceHomeSection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_block = <crate::api::space::SpaceHomeBlock>::sse_decode(deserializer);
+        let mut var_count = <i64>::sse_decode(deserializer);
+        let mut var_visible = <Option<bool>>::sse_decode(deserializer);
+        let mut var_more = <crate::api::space::SpaceHomeMoreKind>::sse_decode(deserializer);
+        let mut var_tabIndex = <i64>::sse_decode(deserializer);
+        let mut var_subIndex = <Option<i64>>::sse_decode(deserializer);
+        return crate::api::space::SpaceHomeSection {
+            block: var_block,
+            count: var_count,
+            visible: var_visible,
+            more: var_more,
+            tab_index: var_tabIndex,
+            sub_index: var_subIndex,
+        };
+    }
+}
+
 impl SseDecode for crate::api::space::SpaceImages {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -34533,6 +34605,21 @@ impl SseDecode for crate::api::space::SpaceImages {
             img_url: var_imgUrl,
             night_img_url: var_nightImgUrl,
             top_images: var_topImages,
+        };
+    }
+}
+
+impl SseDecode for crate::api::space::SpaceItemOpen {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::space::SpaceItemOpen::PgcEp,
+            1 => crate::api::space::SpaceItemOpen::PgcUri,
+            2 => crate::api::space::SpaceItemOpen::Video,
+            3 => crate::api::space::SpaceItemOpen::Uri,
+            4 => crate::api::space::SpaceItemOpen::None,
+            _ => unreachable!("Invalid variant for SpaceItemOpen: {}", inner),
         };
     }
 }
@@ -34718,6 +34805,9 @@ impl SseDecode for crate::api::space::SpacePage {
         let mut var_tab2 = <Vec<crate::api::space::SpaceTab2>>::sse_decode(deserializer);
         let mut var_reservations =
             <Vec<crate::api::space::SpaceReservation>>::sse_decode(deserializer);
+        let mut var_homeSections =
+            <Vec<crate::api::space::SpaceHomeSection>>::sse_decode(deserializer);
+        let mut var_liveHint = <bool>::sse_decode(deserializer);
         return crate::api::space::SpacePage {
             relation_status: var_relationStatus,
             initial_tab: var_initialTab,
@@ -34744,6 +34834,8 @@ impl SseDecode for crate::api::space::SpacePage {
             favourite: var_favourite,
             tab2: var_tab2,
             reservations: var_reservations,
+            home_sections: var_homeSections,
+            live_hint: var_liveHint,
         };
     }
 }
@@ -38687,6 +38779,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::space::CoinLikeArcItem {
             self.play.into_into_dart().into_dart(),
             self.danmaku.into_into_dart().into_dart(),
             self.ctime.into_into_dart().into_dart(),
+            self.open_kind.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -50033,6 +50126,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceArchiveItem {
             self.season_mtime.into_into_dart().into_dart(),
             self.styles.into_into_dart().into_dart(),
             self.label.into_into_dart().into_dart(),
+            self.open_kind.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -50803,6 +50897,81 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceGuard>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceHomeBlock {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Archive => 0.into_dart(),
+            Self::Favourite => 1.into_dart(),
+            Self::CoinArchive => 2.into_dart(),
+            Self::LikeArchive => 3.into_dart(),
+            Self::Article => 4.into_dart(),
+            Self::Audio => 5.into_dart(),
+            Self::Comic => 6.into_dart(),
+            Self::Season => 7.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::space::SpaceHomeBlock
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceHomeBlock>
+    for crate::api::space::SpaceHomeBlock
+{
+    fn into_into_dart(self) -> crate::api::space::SpaceHomeBlock {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceHomeMoreKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Tab => 0.into_dart(),
+            Self::CoinArchive => 1.into_dart(),
+            Self::LikeArchive => 2.into_dart(),
+            Self::Unsupported => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::space::SpaceHomeMoreKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceHomeMoreKind>
+    for crate::api::space::SpaceHomeMoreKind
+{
+    fn into_into_dart(self) -> crate::api::space::SpaceHomeMoreKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceHomeSection {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.block.into_into_dart().into_dart(),
+            self.count.into_into_dart().into_dart(),
+            self.visible.into_into_dart().into_dart(),
+            self.more.into_into_dart().into_dart(),
+            self.tab_index.into_into_dart().into_dart(),
+            self.sub_index.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::space::SpaceHomeSection
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceHomeSection>
+    for crate::api::space::SpaceHomeSection
+{
+    fn into_into_dart(self) -> crate::api::space::SpaceHomeSection {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceImages {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -50821,6 +50990,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceImages>
     for crate::api::space::SpaceImages
 {
     fn into_into_dart(self) -> crate::api::space::SpaceImages {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceItemOpen {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::PgcEp => 0.into_dart(),
+            Self::PgcUri => 1.into_dart(),
+            Self::Video => 2.into_dart(),
+            Self::Uri => 3.into_dart(),
+            Self::None => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::space::SpaceItemOpen
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceItemOpen>
+    for crate::api::space::SpaceItemOpen
+{
+    fn into_into_dart(self) -> crate::api::space::SpaceItemOpen {
         self
     }
 }
@@ -51063,6 +51256,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::space::SpacePage {
             self.favourite.into_into_dart().into_dart(),
             self.tab2.into_into_dart().into_dart(),
             self.reservations.into_into_dart().into_dart(),
+            self.home_sections.into_into_dart().into_dart(),
+            self.live_hint.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -53971,6 +54166,7 @@ impl SseEncode for crate::api::space::CoinLikeArcItem {
         <Option<i64>>::sse_encode(self.play, serializer);
         <Option<i64>>::sse_encode(self.danmaku, serializer);
         <Option<i64>>::sse_encode(self.ctime, serializer);
+        <crate::api::space::SpaceItemOpen>::sse_encode(self.open_kind, serializer);
     }
 }
 
@@ -57611,6 +57807,16 @@ impl SseEncode for Vec<crate::api::space::SpaceFavItem> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::space::SpaceFavItem>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::space::SpaceHomeSection> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::space::SpaceHomeSection>::sse_encode(item, serializer);
         }
     }
 }
@@ -64386,6 +64592,7 @@ impl SseEncode for crate::api::space::SpaceArchiveItem {
         <Option<i64>>::sse_encode(self.season_mtime, serializer);
         <Option<String>>::sse_encode(self.styles, serializer);
         <Option<String>>::sse_encode(self.label, serializer);
+        <crate::api::space::SpaceItemOpen>::sse_encode(self.open_kind, serializer);
     }
 }
 
@@ -64761,12 +64968,83 @@ impl SseEncode for crate::api::space::SpaceGuard {
     }
 }
 
+impl SseEncode for crate::api::space::SpaceHomeBlock {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::space::SpaceHomeBlock::Archive => 0,
+                crate::api::space::SpaceHomeBlock::Favourite => 1,
+                crate::api::space::SpaceHomeBlock::CoinArchive => 2,
+                crate::api::space::SpaceHomeBlock::LikeArchive => 3,
+                crate::api::space::SpaceHomeBlock::Article => 4,
+                crate::api::space::SpaceHomeBlock::Audio => 5,
+                crate::api::space::SpaceHomeBlock::Comic => 6,
+                crate::api::space::SpaceHomeBlock::Season => 7,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::space::SpaceHomeMoreKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::space::SpaceHomeMoreKind::Tab => 0,
+                crate::api::space::SpaceHomeMoreKind::CoinArchive => 1,
+                crate::api::space::SpaceHomeMoreKind::LikeArchive => 2,
+                crate::api::space::SpaceHomeMoreKind::Unsupported => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::space::SpaceHomeSection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::space::SpaceHomeBlock>::sse_encode(self.block, serializer);
+        <i64>::sse_encode(self.count, serializer);
+        <Option<bool>>::sse_encode(self.visible, serializer);
+        <crate::api::space::SpaceHomeMoreKind>::sse_encode(self.more, serializer);
+        <i64>::sse_encode(self.tab_index, serializer);
+        <Option<i64>>::sse_encode(self.sub_index, serializer);
+    }
+}
+
 impl SseEncode for crate::api::space::SpaceImages {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<String>>::sse_encode(self.img_url, serializer);
         <Option<String>>::sse_encode(self.night_img_url, serializer);
         <Vec<crate::api::space::SpaceTopImage>>::sse_encode(self.top_images, serializer);
+    }
+}
+
+impl SseEncode for crate::api::space::SpaceItemOpen {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::space::SpaceItemOpen::PgcEp => 0,
+                crate::api::space::SpaceItemOpen::PgcUri => 1,
+                crate::api::space::SpaceItemOpen::Video => 2,
+                crate::api::space::SpaceItemOpen::Uri => 3,
+                crate::api::space::SpaceItemOpen::None => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -64905,6 +65183,8 @@ impl SseEncode for crate::api::space::SpacePage {
         <Option<crate::api::space::SpaceFavBlock>>::sse_encode(self.favourite, serializer);
         <Vec<crate::api::space::SpaceTab2>>::sse_encode(self.tab2, serializer);
         <Vec<crate::api::space::SpaceReservation>>::sse_encode(self.reservations, serializer);
+        <Vec<crate::api::space::SpaceHomeSection>>::sse_encode(self.home_sections, serializer);
+        <bool>::sse_encode(self.live_hint, serializer);
     }
 }
 

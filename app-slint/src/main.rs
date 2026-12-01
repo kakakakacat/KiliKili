@@ -95,7 +95,9 @@
 //!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   `space=<mid>` 打开 UP 主空间，`space-tab=n` 切标签（#459）；写操作与菜单
 //!   `space-follow|space-menu[=n]|space-report…|space-reserve[=n]…`（#460，见
-//!   `space_action`）。
+//!   `space_action`）。主页标签（#461）：`space-home-more=n` 点第 n 块的「查看更多」、
+//!   `space-home-open=n-m` 点第 n 块第 m 张卡；`space-arc=coin|like` 打开投币 / 点赞
+//!   全量页，`space-arc-open=n` 点第 n 张。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -146,6 +148,8 @@ mod session;
 mod share;
 mod space;
 mod space_action;
+mod space_arc;
+mod space_home;
 mod sponsor;
 mod store;
 mod sub;
@@ -278,6 +282,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     play_all::install(&app, rt.handle().clone(), session.clone(), store.clone());
     space::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_action::install(&app, rt.handle().clone(), session.clone());
+    space_home::install(&app, rt.handle().clone(), covers.clone());
+    space_arc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);

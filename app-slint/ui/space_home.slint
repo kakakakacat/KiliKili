@@ -1,0 +1,436 @@
+// UP 主空间的「主页」标签与最近投币 / 点赞全量页（#461，EPIC #352 模块 6）。
+//
+// 主页照 Flutter `MemberHome`：视频 / 收藏 / 最近投币 / 最近点赞 / 图文 / 音频 /
+// 漫画 / 追番各一段预览，标题带数量（本人看自己时再带公开与否的眼睛）与「查看
+// 更多」；有直播间但没在播时底部一条「去TA直播间」。摆哪几块、顺序、数量、眼睛、
+// 「查看更多」与点卡片去哪都在 Rust（`bili_domain::space_rules`，宿主
+// `src/space_home.rs`），这里只按宽度排格子、把点击交回去。
+//
+// 全量页照 `MemberCoinArcPage` / `MemberLikeArcPage`：网格、到底加载、空 / 错误态
+// 与重试，卡片复用收藏夹详情的 FavTile（#424）。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { GridMetrics, Shell, FavTile, FavItemCard } from "fav_page.slint";
+import { SubGrid } from "sub_page.slint";
+import { TopBar } from "follow_page.slint";
+import { Badge } from "history_page.slint";
+
+// 主页上的一张卡。文案都由 Rust 写好。
+export struct SpaceHomeCard {
+    title: string,
+    // 横排卡（收藏 / 图文 / 音频 / 漫画）标题下的两行灰字；空串不画。
+    line1: string,
+    line2: string,
+    // 竖卡封面右上角的时长；空串不画。
+    duration: string,
+    // 竖卡封面左上角的角标（「充电专属」「合作」「互动」）；空串不画。
+    badge: string,
+    badge-error: bool,
+    cover: image,
+    cover-url: string,
+}
+
+// 主页上的一块。
+export struct SpaceHomeSection {
+    title: string,
+    count: string,
+    // 0 不画眼睛（看别人）、1 公开、2 隐藏。
+    eye: int,
+    // 0 视频竖卡、1 横排卡、2 番剧竖封面。
+    layout: int,
+    // 竖屏时摆两行（只有「视频」这一块，基线 `isVertical ? 2 行 : 1 行`）。
+    two-rows: bool,
+    // 横排卡的封面宽高比（收藏 / 图文 16:10，音频 1:1，漫画 3:4）。
+    ratio: float,
+    cards: [SpaceHomeCard],
+}
+
+export global SpaceHome {
+    in property <[SpaceHomeSection]> sections;
+    // 有直播间但没在播：底部「TA现在并没有直播，去TA直播间」。
+    in property <bool> live-hint;
+    // 第 n 块的「查看更多」。
+    callback more(int);
+    // 第 n 块的第 m 张卡。
+    callback open(int, int);
+    callback live();
+}
+
+export global SpaceArc {
+    in property <string> title;
+    in property <[FavItemCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    callback load-more();
+    callback retry();
+    callback refresh();
+    callback clicked(int);
+}
+
+// 标题行：「视频 12 👁」+ 右边「查看更多 >」。
+component Header inherits Rectangle {
+    in property <SpaceHomeSection> section;
+    callback more();
+    height: 44px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 8px;
+        spacing: 4px;
+        Text {
+            text: section.title;
+            font-size: 15px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: section.count;
+            font-size: 13px;
+            color: Theme.outline;
+            vertical-alignment: center;
+        }
+
+        if section.eye != 0: Rectangle {
+            width: 27px;
+            Image {
+                x: 10px;
+                width: 17px;
+                height: 17px;
+                source: section.eye == 1 ? @image-url("icons/visibility.svg") : @image-url("icons/visibility_off.svg");
+                colorize: Theme.outline;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        more-btn := Rectangle {
+            width: more-row.preferred-width + 12px;
+            border-radius: 16px;
+            background: more-touch.has-hover ? Theme.hover-fill : transparent;
+            more-row := HorizontalLayout {
+                x: 8px;
+                spacing: 0px;
+                Text {
+                    text: "查看更多";
+                    font-size: 13px;
+                    color: Theme.outline;
+                    vertical-alignment: center;
+                }
+
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    source: @image-url("icons/chevron_right.svg");
+                    colorize: Theme.outline;
+                }
+            }
+
+            more-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.more();
+                }
+            }
+        }
+    }
+}
+
+// 竖卡（视频、追番）：封面 + 两行标题；视频的封面上带时长与角标。封面高度
+// 随格子走（格子高度已按各自的宽高比算好）。
+component TallTile inherits Rectangle {
+    in property <SpaceHomeCard> item;
+    in property <bool> flat;
+    callback clicked();
+    property <length> inset: flat ? 0px : 8px;
+
+    Shell {
+        flat: root.flat;
+        hover: touch.has-hover;
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+
+        cover-area := Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height - Theme.card-text-extent;
+            background: Theme.surface-container-highest;
+            border-radius: flat ? Theme.card-radius : 0px;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.cover;
+                image-fit: ImageFit.cover;
+            }
+
+            if item.badge != "": Badge {
+                x: 6px;
+                y: 6px;
+                text: item.badge;
+                error: item.badge-error;
+            }
+            if item.duration != "": Badge {
+                x: parent.width - self.width - 6px;
+                y: 6px;
+                text: item.duration;
+                muted: true;
+            }
+        }
+
+        Text {
+            x: inset;
+            y: cover-area.height + 6px;
+            width: parent.width - 2 * inset;
+            height: Theme.title-font-size * Theme.title-line-height * 2;
+            text: item.title;
+            font-size: Theme.title-font-size;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+    }
+}
+
+// 横排卡（收藏夹、图文、音频、漫画）：左封面、右标题与两行灰字。
+component RowTile inherits Rectangle {
+    in property <SpaceHomeCard> item;
+    in property <float> ratio;
+    callback clicked();
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    property <bool> has-cover: item.cover-url != "";
+    property <length> cover-h: root.height - 10px;
+    cover := Rectangle {
+        x: 12px;
+        y: 5px;
+        width: has-cover ? cover-h * root.ratio : 0px;
+        height: cover-h;
+        visible: has-cover;
+        border-radius: 6px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: ImageFit.cover;
+        }
+    }
+
+    property <length> text-x: has-cover ? cover.x + cover.width + 10px : 12px;
+    Text {
+        x: text-x;
+        y: 5px;
+        width: root.width - text-x - 12px;
+        height: Theme.title-font-size * Theme.title-line-height * 2;
+        text: item.title;
+        font-size: Theme.title-font-size;
+        color: Theme.on-surface;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+
+    if item.line1 != "": Text {
+        x: text-x;
+        y: root.height - 5px - (item.line2 == "" ? 1 : 2) * 18px;
+        width: root.width - text-x - 12px;
+        text: item.line1;
+        font-size: 12px;
+        color: Theme.outline;
+        overflow: elide;
+    }
+    if item.line2 != "": Text {
+        x: text-x;
+        y: root.height - 5px - 18px;
+        width: root.width - text-x - 12px;
+        text: item.line2;
+        font-size: 12px;
+        color: Theme.outline;
+        overflow: elide;
+    }
+}
+
+// 一块：标题 + 按宽度排的一行（视频竖屏两行）卡片。高度由宽度算出来，
+// 不靠布局推（避免绑定环），使用处给 `height: self.h`。
+component Section inherits Rectangle {
+    in property <SpaceHomeSection> section;
+    in property <int> index;
+    in property <length> w;
+    in property <bool> portrait;
+    out property <length> h: 44px + rows * row-h - gap-y + 4px;
+
+    m := GridMetrics {
+        w: root.w;
+    }
+
+    // 三种排法的列数与格子尺寸（基线 gridDelegateV / H / Pgc）。
+    property <length> pad: section.layout == 1 ? 0px : m.pad;
+    property <length> avail: root.w - 2 * pad;
+    property <length> gap-x: section.layout == 1 ? 0px : m.gap-x;
+    property <length> gap-y: section.layout == 1 ? 2px : m.gap-y;
+    property <length> extent: section.layout == 1 ? Theme.card-max-width * 2
+        : section.layout == 2 ? Theme.card-max-width * 0.6 : Theme.card-max-width;
+    property <int> cols: max(1, ceil(avail / (extent + gap-x)));
+    property <length> cell-w: (avail - gap-x * (cols - 1)) / cols;
+    property <length> cell-h: section.layout == 1 ? 110px
+        : section.layout == 2 ? cell-w / 0.75 + Theme.card-text-extent
+        : cell-w / Theme.cover-ratio + Theme.card-text-extent;
+    property <int> shown: min(section.cards.length, section.two-rows && portrait ? cols * 2 : cols);
+    property <int> rows: ceil(shown / cols);
+    property <length> row-h: cell-h + gap-y;
+    property <length> margin: section.layout == 1 ? 0px : m.margin;
+
+    Header {
+        x: 0;
+        y: 0;
+        width: root.w;
+        section: root.section;
+        more => {
+            SpaceHome.more(root.index);
+        }
+    }
+
+    for c[i] in section.cards: Rectangle {
+        x: pad + mod(i, cols) * (cell-w + gap-x) + margin;
+        y: 44px + floor(i / cols) * row-h + margin;
+        width: cell-w - 2 * margin;
+        height: cell-h - 2 * margin;
+        visible: i < shown;
+        if section.layout == 1: RowTile {
+            item: c;
+            ratio: section.ratio;
+            clicked => {
+                SpaceHome.open(root.index, i);
+            }
+        }
+        if section.layout != 1: TallTile {
+            item: c;
+            flat: m.flat;
+            clicked => {
+                SpaceHome.open(root.index, i);
+            }
+        }
+    }
+}
+
+// 主页标签的内容。`body-h` 给使用处定高度。
+export component SpaceHomeBody inherits Rectangle {
+    in property <length> w;
+    in property <bool> portrait;
+    out property <length> body-h: col.preferred-height;
+
+    col := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.w;
+        alignment: start;
+        for s[i] in SpaceHome.sections: Section {
+            section: s;
+            index: i;
+            w: root.w;
+            portrait: root.portrait;
+            height: self.h;
+        }
+        if SpaceHome.live-hint: Rectangle {
+            height: 20px + 44px;
+            Rectangle {
+                y: 20px;
+                height: 44px;
+                width: min(root.w, 400px);
+                border-radius: root.w > 400px ? 6px : 0px;
+                background: live-touch.has-hover ? Theme.hover-fill : Theme.surface-container-low;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    Image {
+                        y: (parent.height - self.height) / 2;
+                        width: 18px;
+                        height: 18px;
+                        source: @image-url("icons/equalizer.svg");
+                        colorize: Theme.on-surface-variant;
+                    }
+
+                    Text {
+                        text: "TA现在并没有直播，去TA直播间";
+                        color: Theme.on-surface-variant;
+                        vertical-alignment: center;
+                    }
+                }
+
+                live-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        SpaceHome.live();
+                    }
+                }
+            }
+        }
+        // 基线底部留白 100。
+        Rectangle {
+            height: 100px;
+        }
+    }
+}
+
+// 最近投币 / 点赞全量页。
+export component SpaceArcPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: SpaceArc.title;
+            back => {
+                root.back();
+            }
+        }
+
+        grid := SubGrid {
+            header: false;
+            count: SpaceArc.items.length;
+            phase: SpaceArc.phase;
+            error: SpaceArc.error;
+            footer: SpaceArc.footer;
+            footer-error: SpaceArc.footer-error;
+            scroll-token: SpaceArc.scroll-token;
+            load-more => {
+                SpaceArc.load-more();
+            }
+            retry => {
+                SpaceArc.retry();
+            }
+            for item[index] in SpaceArc.items: FavTile {
+                item: item;
+                flat: grid.flat;
+                owner: false;
+                x: grid.cell-x(index);
+                y: grid.cell-y(index);
+                width: grid.cell-w;
+                height: grid.cell-h;
+                clicked => {
+                    SpaceArc.clicked(index);
+                }
+            }
+        }
+    }
+}

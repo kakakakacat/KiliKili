@@ -15,29 +15,33 @@ import 'package:kilikili/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
-class MemberCoinArcPage extends StatefulWidget {
-  const MemberCoinArcPage({
+/// 最近投币（[coin] 为真）/ 最近点赞的全量页。两页只差接口与标题，
+/// 基线是两份一样的页面，合成一份。
+class MemberCoinLikeArcPage extends StatefulWidget {
+  const MemberCoinLikeArcPage({
     super.key,
+    required this.coin,
     required this.mid,
     this.name,
   });
 
+  final bool coin;
   final dynamic mid;
   final String? name;
 
   @override
-  State<MemberCoinArcPage> createState() => _MemberCoinArcPageState();
+  State<MemberCoinLikeArcPage> createState() => _MemberCoinLikeArcPageState();
 }
 
-class _MemberCoinArcPageState extends State<MemberCoinArcPage> {
+class _MemberCoinLikeArcPageState extends State<MemberCoinLikeArcPage> {
   late final mid = Accounts.main.mid;
-  late final MemberCoinArcController _ctr;
+  late final MemberCoinLikeArcController _ctr;
 
   @override
   void initState() {
     super.initState();
     _ctr = Get.put(
-      MemberCoinArcController(mid: widget.mid),
+      MemberCoinLikeArcController(coin: widget.coin, mid: widget.mid),
       tag: Utils.makeHeroTag(widget.mid),
     );
   }
@@ -48,7 +52,8 @@ class _MemberCoinArcPageState extends State<MemberCoinArcPage> {
     return SimpleScaffold(
       appBar: AppBar(
         title: Text(
-          '${widget.mid == mid ? '我' : '${widget.name}'}的最近投币',
+          '${widget.mid == mid ? '我' : '${widget.name}'}'
+          '${widget.coin ? '的最近投币' : '的推荐'}',
         ),
       ),
       body: refreshIndicator(

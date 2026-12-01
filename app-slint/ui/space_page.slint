@@ -9,7 +9,7 @@
 //
 // 取数、关系状态、标签过滤与初始标签在 Rust（src/space.rs、
 // `bili_domain::space_rules`），这里只摆放、把点击交回去。各标签的内容由
-// 后续单填（#461–#466），这里先放占位。
+// 后续单填（#462–#466），这里先放占位；「主页」见 space_home.slint（#461）。
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
@@ -17,6 +17,7 @@ import { IconButton } from "popular_page.slint";
 import { Tab } from "history_page.slint";
 import { TopBar } from "follow_page.slint";
 import { LevelTag } from "mine_page.slint";
+import { SpaceHomeBody } from "space_home.slint";
 
 // UID 后面那一排标签（IP 属地、学校……）。`link` 为真时可点、染次要色。
 export struct SpaceTag {
@@ -108,6 +109,11 @@ export global Space {
     in property <int> reserve-count;
 
     in property <[string]> tabs;
+    // 各标签的 `param`（与 `tabs` 一一对应），界面据此认出「主页」标签。
+    in property <[string]> tab-params;
+    // 主页「查看更多」要投稿页落到的二级标签（基线 `contributeInitialIndex`），
+    // -1 表示没指定；#462 的投稿页读。
+    in-out property <int> contribute-sub: -1;
     in-out property <int> tab;
     // 换人时滚回顶部。
     in property <int> scroll-token;
@@ -1056,8 +1062,21 @@ export component SpacePage inherits Rectangle {
                 }
             }
 
-            // 标签内容：由后续单填，先放占位（基线没认出来的标签也是居中写标题）。
-            Rectangle {
+            // 主页标签（#461）。
+            if Space.tab-params[Space.tab] == "home": Rectangle {
+                height: max(240px, home.body-h);
+                home := SpaceHomeBody {
+                    x: 0;
+                    y: 0;
+                    w: sv.width;
+                    portrait: root.portrait;
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+
+            // 其余标签：由后续单填，先放占位（基线没认出来的标签也是居中写标题）。
+            if Space.tab-params[Space.tab] != "home": Rectangle {
                 height: max(240px, sv.height - 46px);
                 Text {
                     y: 0;

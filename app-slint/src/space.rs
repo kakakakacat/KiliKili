@@ -18,7 +18,8 @@
 //!   成功后经 [`set_relation`] 等把状态写回来、重摆按钮。
 //! - **还没迁移的去处**（点了提示）：编辑资料（#469）、空间搜索（#466）、充电排行 / 大航海 / 勋章墙（#467）、
 //!   共同关注（#468）、私信、直播间、看大图、网页与站内跳转。
-//! - **各标签的内容**由后续单填（#461–#466），现在是占位。
+//! - **各标签的内容**：「主页」在 [`crate::space_home`]（#461），其余由后续单填
+//!   （#462–#466），现在是占位。
 //!
 //! 与基线不同的地方：收藏头图（`top_images`）多于一张时基线是可左右滑的轮播
 //! 加页码与标题，这里只显示第一张；「偏好的初始标签」与「显示小店」两项设置
@@ -205,6 +206,9 @@ fn remember(s: &mut State, view: View) {
 /// 打开某人的空间（[`crate::nav::open_space`] 调）：每次都是新页面，重新取。
 pub fn open(mid: i64) {
     with_state(|s| {
+        if let Some(app) = s.window.upgrade() {
+            app.global::<Space>().set_contribute_sub(-1);
+        }
         s.current = mid;
         remember(s, View::new(mid));
         s.scroll_token = s.scroll_token.wrapping_add(1);
@@ -233,7 +237,8 @@ fn reload() {
     fetch();
 }
 
-fn select_tab(i: i32) {
+/// 切到第 `i` 个标签（标签栏点按；主页「查看更多」也走这里，#461）。
+pub fn select_tab(i: i32) {
     with_state(|s| {
         let Some(view) = current(s) else { return };
         let Some(i) = usize::try_from(i).ok().filter(|i| *i < view.tabs.len()) else {
@@ -527,8 +532,15 @@ fn publish(s: &mut State) {
         .map(|t| t.title.clone().unwrap_or_default().into())
         .collect();
     ui.set_tabs(ModelRc::new(VecModel::from(titles)));
+    let params: Vec<SharedString> = view
+        .tabs
+        .iter()
+        .map(|t| t.param.clone().unwrap_or_default().into())
+        .collect();
+    ui.set_tab_params(ModelRc::new(VecModel::from(params)));
     ui.set_tab(i32::try_from(view.tab).unwrap_or(0));
     publish_buttons(s);
+    crate::space_home::show(view.page.as_ref(), &view.tabs, is_owner(s));
 
     let page = view.page.as_ref();
     let card = page.and_then(|p| p.card.as_ref());
@@ -899,7 +911,14 @@ fn count_detail(i: i32) {
 /// `KK_NAV` 的 `space…`（`rest` 是去掉 `space` 之后的部分）：`=<mid>` 打开，
 /// `-tab=n` 切标签。
 pub fn debug_run(rest: &str) {
-    if crate::space_action::debug_run(rest) {
+    if crate::space_action::debug_run(rest)
+        || rest
+            .strip_prefix("-home")
+            .is_some_and(crate::space_home::debug_run)
+        || rest
+            .strip_prefix("-arc")
+            .is_some_and(crate::space_arc::debug_run)
+    {
         return;
     }
     if let Some(mid) = rest.strip_prefix('=').and_then(|m| m.parse::<i64>().ok()) {

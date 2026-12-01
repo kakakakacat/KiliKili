@@ -132,6 +132,8 @@ pub struct CoinLikeArcItem {
     pub danmaku: Option<i64>,
     /// 投币/点赞的时间，Unix 秒。不是稿件发布时间。
     pub ctime: Option<i64>,
+    /// 点开去哪（`bili_domain::space_rules::space_coin_like_open`）。
+    pub open_kind: SpaceItemOpen,
 }
 
 /// 一页投币/点赞列表。
@@ -499,6 +501,7 @@ pub async fn fetch_coin_like_arc(
                     .items
                     .into_iter()
                     .map(|i| CoinLikeArcItem {
+                        open_kind: rules::space_coin_like_open(&i).into(),
                         title: i.title,
                         cover: i.cover,
                         uri: i.uri,
@@ -864,6 +867,8 @@ pub struct SpaceArchiveItem {
     pub styles: Option<String>,
     /// 漫画的更新状态。
     pub label: Option<String>,
+    /// 点开去哪（`bili_domain::space_rules::space_archive_open`）。
+    pub open_kind: SpaceItemOpen,
 }
 
 /// 主页上的一块视频（投稿 / 追番 / 投币 / 点赞 / 漫画共用）。
@@ -1016,6 +1021,109 @@ pub struct SpacePage {
     /// 已过滤成客户端认识的标签（见 `bili_domain::space_rules::space_tab_layout`）。
     pub tab2: Vec<SpaceTab2>,
     pub reservations: Vec<SpaceReservation>,
+    /// 主页标签要摆的几块（`bili_domain::space_rules::space_home_sections`，
+    /// 按过滤后的 [`SpacePage::tab2`] 定好「查看更多」的去处）。
+    pub home_sections: Vec<SpaceHomeSection>,
+    /// 主页底部要不要「去TA直播间」（`space_home_live_hint`）。
+    pub live_hint: bool,
+}
+
+/// 主页标签上的一块（`bili_domain::space_rules::SpaceHomeBlock`）。
+#[derive(Debug, Clone, Copy)]
+pub enum SpaceHomeBlock {
+    Archive,
+    Favourite,
+    CoinArchive,
+    LikeArchive,
+    Article,
+    Audio,
+    Comic,
+    Season,
+}
+
+/// 「查看更多」去哪的种类（`bili_domain::space_rules::SpaceHomeMore`）。
+#[derive(Debug, Clone, Copy)]
+pub enum SpaceHomeMoreKind {
+    /// 切到 [`SpaceHomeSection::tab_index`]，有 `sub_index` 时投稿页一并定位。
+    Tab,
+    CoinArchive,
+    LikeArchive,
+    Unsupported,
+}
+
+/// 主页标签上的一块。
+#[derive(Debug, Clone)]
+pub struct SpaceHomeSection {
+    pub block: SpaceHomeBlock,
+    /// 标题右边的数量。
+    pub count: i64,
+    /// 本人看自己时标题右边的眼睛：公开 / 隐藏；看别人时为空。
+    pub visible: Option<bool>,
+    pub more: SpaceHomeMoreKind,
+    /// `more == Tab` 时的一级标签下标。
+    pub tab_index: i64,
+    /// `more == Tab` 时投稿页的二级标签下标。
+    pub sub_index: Option<i64>,
+}
+
+/// 点开空间里一张卡去哪（`bili_domain::space_rules::SpaceItemOpen`）。
+#[derive(Debug, Clone, Copy)]
+pub enum SpaceItemOpen {
+    /// 番剧，`param` 是 ep id。
+    PgcEp,
+    /// 番剧，按 `uri` 打开。
+    PgcUri,
+    /// 普通视频：有 `bvid` 用它，否则 `param` 是 aid。
+    Video,
+    /// 交给站内路由解析 `uri`。
+    Uri,
+    /// 点了不响应。
+    None,
+}
+
+impl From<rules::SpaceItemOpen> for SpaceItemOpen {
+    fn from(v: rules::SpaceItemOpen) -> Self {
+        match v {
+            rules::SpaceItemOpen::PgcEp => Self::PgcEp,
+            rules::SpaceItemOpen::PgcUri => Self::PgcUri,
+            rules::SpaceItemOpen::Video => Self::Video,
+            rules::SpaceItemOpen::Uri => Self::Uri,
+            rules::SpaceItemOpen::None => Self::None,
+        }
+    }
+}
+
+impl From<rules::SpaceHomeSection> for SpaceHomeSection {
+    fn from(v: rules::SpaceHomeSection) -> Self {
+        let block = match v.block {
+            rules::SpaceHomeBlock::Archive => SpaceHomeBlock::Archive,
+            rules::SpaceHomeBlock::Favourite => SpaceHomeBlock::Favourite,
+            rules::SpaceHomeBlock::CoinArchive => SpaceHomeBlock::CoinArchive,
+            rules::SpaceHomeBlock::LikeArchive => SpaceHomeBlock::LikeArchive,
+            rules::SpaceHomeBlock::Article => SpaceHomeBlock::Article,
+            rules::SpaceHomeBlock::Audio => SpaceHomeBlock::Audio,
+            rules::SpaceHomeBlock::Comic => SpaceHomeBlock::Comic,
+            rules::SpaceHomeBlock::Season => SpaceHomeBlock::Season,
+        };
+        let (more, tab_index, sub_index) = match v.more {
+            rules::SpaceHomeMore::Tab { index, sub_index } => (
+                SpaceHomeMoreKind::Tab,
+                i64::try_from(index).unwrap_or(0),
+                sub_index.and_then(|i| i64::try_from(i).ok()),
+            ),
+            rules::SpaceHomeMore::CoinArchive => (SpaceHomeMoreKind::CoinArchive, 0, None),
+            rules::SpaceHomeMore::LikeArchive => (SpaceHomeMoreKind::LikeArchive, 0, None),
+            rules::SpaceHomeMore::Unsupported => (SpaceHomeMoreKind::Unsupported, 0, None),
+        };
+        Self {
+            block,
+            count: v.count,
+            visible: v.visible,
+            more,
+            tab_index,
+            sub_index,
+        }
+    }
 }
 
 /// 「播放全部 / 继续播放」按钮。
@@ -1113,6 +1221,7 @@ impl From<domain::SpaceSimpleUser> for SpaceSimpleUser {
 impl From<domain::SpaceArchiveItem> for SpaceArchiveItem {
     fn from(v: domain::SpaceArchiveItem) -> Self {
         Self {
+            open_kind: rules::space_archive_open(&v).into(),
             title: v.title,
             cover: v.cover,
             bvid: v.bvid,
@@ -1208,7 +1317,11 @@ impl From<domain::SpaceCard> for SpaceCard {
 
 impl From<domain::SpacePage> for SpacePage {
     fn from(v: domain::SpacePage) -> Self {
+        let live_hint = rules::space_home_live_hint(v.live.as_ref());
         Self {
+            // 要知道是不是本人，在 `space_page_view` 里填。
+            home_sections: Vec::new(),
+            live_hint,
             relation_status: rules::space_relation_status(&v),
             initial_tab: 0,
             relation: v.relation,
@@ -1360,7 +1473,8 @@ result_type!(
 /// 排到投稿列表前面。
 ///
 /// `preferred_tab` / `show_shop` 是用户设置（偏好的初始标签、显示「小店」），
-/// 返回的 `tab2` 已按它们过滤好、`initial_tab` 已选好（#457）。
+/// 返回的 `tab2` 已按它们过滤好、`initial_tab` 已选好（#457）。`is_owner` 为看
+/// 自己的空间：只有这时主页各块才带公开与否的眼睛（#461）。
 #[allow(clippy::too_many_arguments)]
 pub async fn fetch_space_page(
     context: SpaceContext,
@@ -1368,6 +1482,7 @@ pub async fn fetch_space_page(
     from_view_aid: Option<String>,
     preferred_tab: Option<String>,
     show_shop: bool,
+    is_owner: bool,
     appkey: String,
     appsec: String,
     access_key: Option<String>,
@@ -1391,7 +1506,12 @@ pub async fn fetch_space_page(
 
     match flatten(joined) {
         Ok(page) => SpacePageResult {
-            data: Some(space_page_view(page, preferred_tab.as_deref(), show_shop)),
+            data: Some(space_page_view(
+                page,
+                preferred_tab.as_deref(),
+                show_shop,
+                is_owner,
+            )),
             error_kind: None,
             error_detail: None,
             error_code: None,
@@ -2348,6 +2468,7 @@ fn space_page_view(
     mut page: domain::SpacePage,
     preferred_tab: Option<&str>,
     show_shop: bool,
+    is_owner: bool,
 ) -> SpacePage {
     let layout = rules::space_tab_layout(
         std::mem::take(&mut page.tab2),
@@ -2357,8 +2478,14 @@ fn space_page_view(
         show_shop,
     );
     page.tab2 = layout.tabs;
+    // 「查看更多」按过滤后的 `tab2` 找下标。
+    let home_sections = rules::space_home_sections(&page, &page.tab2, is_owner)
+        .into_iter()
+        .map(Into::into)
+        .collect();
     let mut view: SpacePage = page.into();
     view.initial_tab = i64::try_from(layout.initial_index).unwrap_or(0);
+    view.home_sections = home_sections;
     view
 }
 

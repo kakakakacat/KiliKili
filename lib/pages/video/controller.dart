@@ -17,6 +17,7 @@ import 'package:kilikili/http/init.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/media_list_compat.dart';
 import 'package:kilikili/services/rust/rust_history.dart';
+import 'package:kilikili/rust/api/play_queue.dart' as rust_api;
 import 'package:kilikili/http/video.dart';
 import 'package:kilikili/models/common/account_type.dart';
 import 'package:kilikili/models/common/sponsor_block/action_type.dart';
@@ -446,36 +447,34 @@ class VideoDetailController extends GetxController
     bool isReverse = false,
     bool isLoadPrevious = false,
   }) async {
-    final count = args['count'];
-    if (!isReverse && count != null && mediaList.length >= count) {
+    // 翻到哪、从哪条起、是否已取满由 Rust 判定（#433）。
+    final page = rust_api.mediaListPageRule(
+      load: isReverse
+          ? rust_api.MediaListLoad.reverse
+          : isLoadPrevious
+          ? rust_api.MediaListLoad.previous
+          : rust_api.MediaListLoad.next,
+      loaded: mediaList.length,
+      firstAid: mediaList.firstOrNull?.aid,
+      firstType: mediaList.firstOrNull?.type,
+      lastAid: mediaList.lastOrNull?.aid,
+      lastType: mediaList.lastOrNull?.type,
+      count: args['count'],
+      continueFrom: args['isContinuePlaying'] == true ? args['oid'] : null,
+    );
+    if (page == null) {
       return;
     }
     final res = await RustHistory.getMediaList(
       type: args['mediaType'] ?? sourceType.mediaType,
       bizId: args['mediaId'] ?? -1,
       ps: 20,
-      direction: isLoadPrevious ? true : false,
-      oid: isReverse
-          ? null
-          : mediaList.isEmpty
-          ? args['isContinuePlaying'] == true
-                ? args['oid']
-                : null
-          : isLoadPrevious
-          ? mediaList.first.aid
-          : mediaList.last.aid,
-      otype: isReverse
-          ? null
-          : mediaList.isEmpty
-          ? null
-          : isLoadPrevious
-          ? mediaList.first.type
-          : mediaList.last.type,
+      direction: page.direction,
+      oid: page.oid,
+      otype: page.otype,
       desc: _mediaDesc,
       sortField: args['sortField'] ?? 1,
-      withCurrent: mediaList.isEmpty && args['isContinuePlaying'] == true
-          ? true
-          : false,
+      withCurrent: page.withCurrent,
     );
     if (res case Success(:final response)) {
       // 还原成 `MediaListItemModel`：播放器的分集机器按 `BaseEpisodeItem`

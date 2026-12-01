@@ -681,6 +681,9 @@ class LaterItem {
   /// 点开去哪（#423）：课程 → 番剧分集 / 链接 → 稿件。
   final LaterOpenKind openKind;
 
+  /// 「播放全部」能从这一条起播（#433）。
+  final bool startsPlayAll;
+
   const LaterItem({
     this.aid,
     this.bvid,
@@ -710,6 +713,7 @@ class LaterItem {
     this.badgeView,
     required this.progressView,
     required this.openKind,
+    required this.startsPlayAll,
   });
 
   @override
@@ -741,7 +745,8 @@ class LaterItem {
       pgcCard.hashCode ^
       badgeView.hashCode ^
       progressView.hashCode ^
-      openKind.hashCode;
+      openKind.hashCode ^
+      startsPlayAll.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -775,7 +780,8 @@ class LaterItem {
           pgcCard == other.pgcCard &&
           badgeView == other.badgeView &&
           progressView == other.progressView &&
-          openKind == other.openKind;
+          openKind == other.openKind &&
+          startsPlayAll == other.startsPlayAll;
 }
 
 /// 点开一条稍后再看去哪。镜像 [`mine::LaterOpenKind`]。

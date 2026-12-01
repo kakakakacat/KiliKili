@@ -17,7 +17,7 @@
 //!   只看空页（基线搜索控制器没覆写 `checkIsEnd`）。
 //! - **多选**：右键或长按一张卡进入，两个标签共用一个开关；换标签时退出。
 //!   搜索页自己一份。复制 / 移动先选收藏夹（[`crate::fav_pick`]）。
-//! - **点开**：稿件进详情页；番剧 / 课程还没迁移，提示。「播放全部」随 #433。
+//! - **点开**：稿件进详情页（带播放列表，#433）；番剧 / 课程还没迁移，提示。「播放全部」见 `play_all.rs`（#433）。
 //!
 //! 调试：`KK_NAV=…:later` 打开本页，`later-tab=n`、`later-select=n`、
 //! `later-sort=asc|desc`、`later-clear=n`（弹确认框）、`later-search=关键字`、
@@ -185,6 +185,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         }
     });
     ui.on_retry(|| retry(None));
+    ui.on_play_all(play_all);
     ui.on_clicked(|i| clicked(None, i));
     ui.on_long_pressed(|i| long_pressed(None, i));
     ui.on_remove(|i| ask_remove_one(None, i));
@@ -733,11 +734,64 @@ fn clicked(which: Option<Which>, i: i32) {
             toggle(s, which, i);
             return None;
         }
-        list(s, which)?.items.get(i).cloned()
+        let item = list(s, which)?.items.get(i).cloned()?;
+        // 标签页里点开稿件带上播放列表（#433，基线 `enablePlayAll` 默认开）：
+        // 点的不是第一条时从这一条接着播。搜索页还没接（基线也会带）。
+        let source = match which {
+            Which::Tab(_) => play_all_source(s, (i != 0).then_some(aid_of(&item))),
+            Which::Search => None,
+        };
+        Some((item, source))
     })
     .flatten();
-    if let Some(item) = item {
-        open_item(&item);
+    if let Some((item, source)) = item {
+        match (source, item.open_kind(), video_bvid(&item)) {
+            (Some(source), LaterOpenKind::Video, Some(bvid)) => {
+                crate::play_all::start(source, &bvid);
+            }
+            _ => open_item(&item),
+        }
+    }
+}
+
+/// 稿件条目要打开的 BV 号：没有 bvid 时由 aid 换算。
+fn video_bvid(l: &LaterItem) -> Option<String> {
+    l.bvid
+        .clone()
+        .filter(|b| !b.is_empty())
+        .or_else(|| l.aid.and_then(bili_protocol::bvid::av_to_bv))
+}
+
+/// 稍后再看的播放列表来源（基线 `toViewPlayAll` / `onViewLater` 的
+/// `extraArguments`）：`biz_id` 是自己的 mid，总数取「全部」标签的，`desc`
+/// 基线传的就是 `asc.value`（照搬）。没登录时为 `None`。
+fn play_all_source(s: &State, continue_from: Option<i64>) -> Option<crate::play_all::Source> {
+    let mid = s.session.main_account().and_then(|a| a.mid())?;
+    Some(crate::play_all::Source {
+        title: "稍后再看".to_owned(),
+        media_type: bili_domain::play_queue::media_type::WATCH_LATER,
+        biz_id: mid,
+        desc: s.tabs.get(s.current).is_some_and(|l| l.asc),
+        count: s.tabs.first().and_then(|l| l.count),
+        continue_from,
+    })
+}
+
+/// 右下角「播放全部」（#433）：从当前标签第一条能播的开始（基线
+/// `toViewPlayAll`，规则 `LaterItem::starts_play_all`）。
+pub fn play_all() {
+    let job = with_state(|s| {
+        let l = s.tabs.get(s.current)?;
+        let bvid = l
+            .items
+            .iter()
+            .find(|i| i.starts_play_all())
+            .and_then(video_bvid)?;
+        Some((play_all_source(s, None)?, bvid))
+    })
+    .flatten();
+    if let Some((source, bvid)) = job {
+        crate::play_all::start(source, &bvid);
     }
 }
 
@@ -818,17 +872,10 @@ fn cancel_select(which: Option<Which>) {
 /// 页的稍后再看横条也走这里。
 pub fn open_item(l: &LaterItem) {
     match l.open_kind() {
-        LaterOpenKind::Video => {
-            let bvid = l
-                .bvid
-                .clone()
-                .filter(|b| !b.is_empty())
-                .or_else(|| l.aid.and_then(bili_protocol::bvid::av_to_bv));
-            match bvid {
-                Some(bvid) => crate::nav::open_video(&bvid),
-                None => not_migrated("这类稿件"),
-            }
-        }
+        LaterOpenKind::Video => match video_bvid(l) {
+            Some(bvid) => crate::nav::open_video(&bvid),
+            None => not_migrated("这类稿件"),
+        },
         LaterOpenKind::Pugv => not_migrated("课程"),
         LaterOpenKind::PgcEpisode | LaterOpenKind::PgcRedirect => not_migrated("番剧播放"),
         // 基线：番剧既没有 ep_id 也没有链接时什么也不做。

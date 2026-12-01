@@ -22,8 +22,8 @@ import 'package:kilikili/pages/common/common_intro_controller.dart';
 import 'package:kilikili/pages/dynamics_repost/view.dart';
 import 'package:kilikili/pages/video/related/controller.dart';
 import 'package:kilikili/pages/video/reply/controller.dart';
+import 'package:kilikili/rust/api/play_queue.dart' as rust_api;
 import 'package:kilikili/rust/api/share_link.dart';
-import 'package:kilikili/plugin/pl_player/models/play_repeat.dart';
 import 'package:kilikili/services/rust/rust_video_write.dart';
 import 'package:kilikili/services/service_locator.dart';
 import 'package:kilikili/utils/accounts.dart';
@@ -618,137 +618,92 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     }
   }
 
+  /// 换集要的三层列表（分 P、播放全部、合集）。谁是上一集 / 下一集由
+  /// Rust `bili_domain::play_queue` 判定（#433），这里只把条目交进去、
+  /// 按结果换集。
+  ({
+    List<Part> parts,
+    List<BaseEpisodeItem>? playAll,
+    List<BaseEpisodeItem>? season,
+  })
+  _episodeLevels() {
+    final videoDetail = this.videoDetail.value;
+    return (
+      parts: videoDetail.pages ?? const <Part>[],
+      playAll: videoDetailCtr.isPlayAll ? videoDetailCtr.mediaList : null,
+      season: videoDetail.ugcSeason == null
+          ? null
+          : [
+              for (final section in videoDetail.ugcSeason!.sections!)
+                ...section.episodes!,
+            ],
+    );
+  }
+
+  bool _applyStep(
+    rust_api.EpisodeStep step,
+    ({
+      List<Part> parts,
+      List<BaseEpisodeItem>? playAll,
+      List<BaseEpisodeItem>? season,
+    })
+    levels,
+  ) {
+    switch (step.kind) {
+      case rust_api.EpisodeActionKind.stay:
+        return false;
+      case rust_api.EpisodeActionKind.replay:
+        videoDetailCtr.plPlayerController.play(repeat: true);
+        return true;
+      case rust_api.EpisodeActionKind.playRelated:
+        return playRelated();
+      case rust_api.EpisodeActionKind.play:
+        final List<BaseEpisodeItem>? list = switch (step.level) {
+          rust_api.EpisodeLevel.parts => levels.parts,
+          rust_api.EpisodeLevel.playAll => levels.playAll,
+          rust_api.EpisodeLevel.season => levels.season,
+          null => null,
+        };
+        final episode = list?.elementAtOrNull(step.index ?? -1);
+        if (episode == null) return false;
+        onChangeEpisode(episode);
+        return true;
+    }
+  }
+
   /// 播放上一个
   @override
-  bool prevPlay({bool skipPart = false}) {
-    final List<BaseEpisodeItem> episodes = <BaseEpisodeItem>[];
-    bool isPart = false;
-    final videoDetail = this.videoDetail.value;
-    if (!skipPart && videoDetail.hasParts) {
-      isPart = true;
-      episodes.addAll(videoDetail.pages!);
-    } else if (videoDetailCtr.isPlayAll) {
-      episodes.addAll(videoDetailCtr.mediaList);
-    } else if (videoDetail.hasSeason) {
-      for (final section in videoDetail.ugcSeason!.sections!) {
-        episodes.addAll(section.episodes!);
-      }
-    }
-
-    final targetCid = skipPart ? seasonCid : this.cid.rawValue;
-    final currIndex = episodes.indexWhere((e) => e.cid == targetCid);
-
-    int prevIndex = currIndex - 1;
-    final playRepeat = videoDetailCtr.plPlayerController.playRepeat;
-
-    // 列表循环
-    if (prevIndex < 0) {
-      if (isPart && (videoDetailCtr.isPlayAll || videoDetail.hasSeason)) {
-        return prevPlay(skipPart: true);
-      }
-      if (playRepeat == PlayRepeat.listCycle) {
-        prevIndex = episodes.length - 1;
-      } else {
-        return false;
-      }
-    }
-
-    int? cid = episodes[prevIndex].cid;
-    while (cid == null) {
-      prevIndex--;
-      if (prevIndex < 0) {
-        return false;
-      }
-      cid = episodes[prevIndex].cid;
-    }
-
-    if (cid != this.cid.value) {
-      onChangeEpisode(episodes[prevIndex]);
-      return true;
-    } else {
-      return false;
-    }
+  bool prevPlay() {
+    final levels = _episodeLevels();
+    final step = rust_api.prevEpisodeRule(
+      parts: [for (final e in levels.parts) e.cid],
+      playAll: levels.playAll?.map((e) => e.cid).toList(),
+      season: levels.season?.map((e) => e.cid).toList(),
+      currentCid: cid.value,
+      seasonCid: seasonCid,
+      repeat: videoDetailCtr.plPlayerController.playRepeat.index,
+    );
+    return _applyStep(step, levels);
   }
 
   /// 列表循环或者顺序播放时，自动播放下一个
   @override
-  bool nextPlay({bool skipPart = false}) {
+  bool nextPlay() {
     try {
-      final List<BaseEpisodeItem> episodes = <BaseEpisodeItem>[];
-      bool isPart = false;
-      final videoDetail = this.videoDetail.value;
-
-      // part -> playall -> season
-      if (!skipPart && videoDetail.hasParts) {
-        isPart = true;
-        final List<Part> pages = videoDetail.pages!;
-        episodes.addAll(pages);
-      } else if (videoDetailCtr.isPlayAll) {
-        episodes.addAll(videoDetailCtr.mediaList);
-      } else if (videoDetail.ugcSeason != null) {
-        for (final section in videoDetail.ugcSeason!.sections!) {
-          episodes.addAll(section.episodes!);
-        }
-      }
-
-      final PlayRepeat playRepeat =
-          videoDetailCtr.plPlayerController.playRepeat;
-
-      if (episodes.isEmpty) {
-        if (playRepeat == PlayRepeat.listCycle) {
-          videoDetailCtr.plPlayerController.play(repeat: true);
-          return true;
-        }
-        if (playRepeat == PlayRepeat.autoPlayRelated &&
-            videoDetailCtr.plPlayerController.showRelatedVideo) {
-          return playRelated();
-        }
-        return false;
-      }
-
-      final targetCid = skipPart ? seasonCid : this.cid.rawValue;
-      final currIndex = episodes.indexWhere((e) => e.cid == targetCid);
-
-      int nextIndex = currIndex + 1;
-
-      if (!isPart &&
-          videoDetailCtr.isPlayAll &&
-          currIndex == episodes.length - 2) {
+      final levels = _episodeLevels();
+      final step = rust_api.nextEpisodeRule(
+        parts: [for (final e in levels.parts) e.cid],
+        playAll: levels.playAll?.map((e) => e.cid).toList(),
+        season: levels.season?.map((e) => e.cid).toList(),
+        currentCid: cid.value,
+        seasonCid: seasonCid,
+        repeat: videoDetailCtr.plPlayerController.playRepeat.index,
+        showRelated: videoDetailCtr.plPlayerController.showRelatedVideo,
+      );
+      if (step.loadMore) {
         videoDetailCtr.getMediaList();
       }
-
-      // 列表循环
-      if (nextIndex >= episodes.length) {
-        if (isPart &&
-            (videoDetailCtr.isPlayAll || videoDetail.ugcSeason != null)) {
-          return nextPlay(skipPart: true);
-        }
-
-        if (playRepeat == PlayRepeat.listCycle) {
-          nextIndex = 0;
-        } else if (playRepeat == PlayRepeat.autoPlayRelated &&
-            videoDetailCtr.plPlayerController.showRelatedVideo) {
-          return playRelated();
-        } else {
-          return false;
-        }
-      }
-
-      int? cid = episodes[nextIndex].cid;
-      while (cid == null) {
-        nextIndex++;
-        if (nextIndex >= episodes.length) {
-          return false;
-        }
-        cid = episodes[nextIndex].cid;
-      }
-
-      if (cid != this.cid.value) {
-        onChangeEpisode(episodes[nextIndex]);
-        return true;
-      } else {
-        return false;
-      }
+      return _applyStep(step, levels);
     } catch (_) {
       return false;
     }

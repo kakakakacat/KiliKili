@@ -21,6 +21,7 @@ pub mod misc;
 pub mod msg;
 pub mod pgc;
 pub mod pgc_home;
+pub mod play_queue;
 pub mod play_url;
 pub mod play_url_fetch;
 pub mod playback;

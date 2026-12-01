@@ -99,11 +99,25 @@ pub fn open_page(p: i32) {
     set_page(p);
 }
 
+/// 从别的页面（不是详情页）打开视频：不再是播放全部（#433）。从详情页里点
+/// 相关推荐不清——返回到列表里那条时还要显示播放列表。
+fn leave_play_all_unless_on_detail() {
+    let on_detail = STATE.with_borrow(|s| {
+        s.as_ref()
+            .and_then(|s| s.window.upgrade())
+            .is_some_and(|app| app.get_page() == VIDEO_PAGE)
+    });
+    if !on_detail {
+        crate::play_all::clear();
+    }
+}
+
 /// 打开一条视频的详情页。
 pub fn open_video(bvid: &str) {
     if bvid.is_empty() {
         return;
     }
+    leave_play_all_unless_on_detail();
     push(Entry::Video(bvid.to_owned()));
     set_page(VIDEO_PAGE);
     crate::detail::open(bvid);
@@ -115,6 +129,7 @@ pub fn open_video_at(bvid: &str, resume: crate::detail::Resume) {
     if bvid.is_empty() {
         return;
     }
+    leave_play_all_unless_on_detail();
     push(Entry::Video(bvid.to_owned()));
     set_page(VIDEO_PAGE);
     crate::detail::open_at(bvid, resume);

@@ -4,13 +4,14 @@
 // 全选 / 复制 / 移动 / 移除）与 `LaterSearchPage`（输入框 + 同样的卡片）。
 //
 // 取数、到底判定、角标与进度、点开去哪都在 Rust（src/later.rs、
-// `bili_domain::mine`），这里只摆放、把点击交回去。「播放全部」随 #433 接。
+// `bili_domain::mine`），这里只摆放、把点击交回去。「播放全部」见 play_all.slint（#433）。
 import { ListView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CardText, Stat } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
 import { Badge, MenuRow, SelectBar, ConfirmLayer, Tab } from "history_page.slint";
+import { PlayAllFab } from "play_all.slint";
 
 // 一张稍后再看卡片。文案都由 Rust 写好。
 export struct LaterCard {
@@ -79,6 +80,8 @@ export global Later {
     callback copy-selected(bool);
     callback confirm-accept();
     callback confirm-cancel();
+    // 右下角「播放全部」（#433）。
+    callback play-all();
 }
 
 export global LaterSearch {
@@ -626,6 +629,15 @@ export component LaterPage inherits Rectangle {
             remove(i) => {
                 Later.remove(i);
             }
+        }
+    }
+
+    // 「播放全部」（#433）：基线 FAB，多选时不显示。
+    if !Later.selecting && Later.items.length > 0: PlayAllFab {
+        x: parent.width - self.width - 16px;
+        y: parent.height - self.height - 16px;
+        clicked => {
+            Later.play-all();
         }
     }
 

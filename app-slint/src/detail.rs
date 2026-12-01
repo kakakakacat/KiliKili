@@ -68,6 +68,8 @@ struct Loaded {
     up_mid: i64,
     duration_ms: Option<i64>,
     reply_count: String,
+    /// 稿件默认的 cid：分 P 到头跳到外层列表时按它定位（基线 `seasonCid`，#433）。
+    cid: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -188,6 +190,7 @@ pub fn open(bvid: &str) {
         eprintln!("[detail] 换片，先停旧的");
         crate::player::stop();
     }
+    crate::play_all::sync(bvid);
     match hit {
         Some(entry) => show(&entry),
         None => fetch_into_page(bvid, true),
@@ -380,6 +383,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
         up_mid: owner.and_then(|o| o.mid).unwrap_or(0),
         duration_ms: d.duration.filter(|d| *d > 0).map(|d| d * 1000),
         reply_count: count(stat.and_then(|s| s.reply)),
+        cid: d.cid,
     }
 }
 
@@ -621,7 +625,66 @@ fn load_images(s: &State, cover: &str, face: &str) {
     }
 }
 
-fn select_part(i: i32) {
+/// 当前详情页的 BV 号（播放全部 #433 据此标出当前项）。
+pub fn current_bvid() -> String {
+    with_state(|s| s.current.clone()).unwrap_or_default()
+}
+
+/// 换集要的：当前视频的分 P、合集与正在播的 cid（#433）。详情还没回来时为
+/// `None`。
+pub struct EpisodeContext {
+    pub bvid: String,
+    pub parts: Vec<Option<i64>>,
+    /// 合集条目的 `(cid, bvid)`；没有合集时为 `None`。
+    pub season: Option<Vec<(Option<i64>, String)>>,
+    pub current_cid: i64,
+    pub season_cid: Option<i64>,
+    /// 相关推荐第一条（自动连播用）。
+    pub first_related: Option<String>,
+}
+
+pub fn episode_context() -> Option<EpisodeContext> {
+    with_state(|s| {
+        let app = s.window.upgrade()?;
+        let ui = app.global::<DetailFeed>();
+        let entry = s.cache.iter().find(|e| e.bvid == s.current)?;
+        let d = &entry.detail;
+        let part = usize::try_from(ui.get_current_part()).unwrap_or(0);
+        let current_cid = s
+            .playing
+            .as_ref()
+            .filter(|(b, c)| *b == entry.bvid && *c > 0)
+            .map(|(_, c)| *c)
+            .or_else(|| d.parts.get(part).and_then(|p| p.cid))
+            .or(d.cid)
+            .unwrap_or(0);
+        Some(EpisodeContext {
+            bvid: entry.bvid.clone(),
+            parts: d.parts.iter().map(|p| p.cid).collect(),
+            season: (!d.season.is_empty())
+                .then(|| d.season.iter().map(|p| (p.cid, p.bvid.clone())).collect()),
+            current_cid,
+            season_cid: d.cid,
+            first_related: s
+                .related
+                .row_data(0)
+                .map(|c| c.bvid.to_string())
+                .filter(|b| !b.is_empty()),
+        })
+    })
+    .flatten()
+}
+
+/// 从头重播当前这一条（单个循环、列表循环但没有列表，#433）。
+pub fn replay() {
+    let target = with_state(|s| s.playing.clone()).flatten();
+    if let Some((bvid, cid)) = target {
+        crate::player::play(&bvid, cid);
+    }
+}
+
+/// 换到第 `i` 个分 P（选集条、播完接着播 #433）。
+pub fn select_part(i: i32) {
     with_state(|s| {
         let Some(app) = s.window.upgrade() else {
             return;

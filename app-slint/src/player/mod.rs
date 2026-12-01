@@ -79,6 +79,8 @@ struct Core {
     debug_switch: Option<usize>,
     /// 这次取流回来后从哪里起播（毫秒；从观看记录续播，#422）。`None` 从头。
     start_ms: Option<u64>,
+    /// 这一次播完已经通知过（#433 播完换下一集）；离开「已播完」再复位。
+    ended_notified: bool,
 }
 
 thread_local! {
@@ -121,6 +123,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             debug_pause_at: None,
             debug_switch: None,
             start_ms: None,
+            ended_notified: false,
         });
     });
 
@@ -645,6 +648,16 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             p.set_paused(s.state == PlaybackState::Paused);
             p.set_buffering(s.state == PlaybackState::Buffering);
             p.set_ended(s.state == PlaybackState::Ended);
+            // 播完一次只通知一次（#433）：怎么接着播由 `play_all::on_ended` 按
+            // 「播放顺序」判。在 with_core 里面，推到下一轮事件循环。
+            if s.state == PlaybackState::Ended {
+                if !c.ended_notified {
+                    c.ended_notified = true;
+                    slint::Timer::single_shot(std::time::Duration::ZERO, crate::play_all::on_ended);
+                }
+            } else if s.state != PlaybackState::Idle {
+                c.ended_notified = false;
+            }
             let progress = if c.duration_ms > 0 {
                 (c.position_ms as f64 / c.duration_ms as f64) as f32
             } else {

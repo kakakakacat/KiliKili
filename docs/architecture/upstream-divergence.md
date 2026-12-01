@@ -1514,3 +1514,13 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 已有非重命名提交，分类不变）。
 与 #488 合并后 `DynamicsHttp` 已无方法，`lib/http/dynamics.dart` 整个删除：在上面的增量之外再记
 实质 **−1**、删除 **+1**。
+
+### 附加卡预约按钮与投票面板规则（#491，2026-12-02）
+
+预约卡显不显示、按钮文字 / 灰态 / 能否点（`reserve_shown` / `reserve_button`），投票面板能否投、
+「投票选项 / 已结束 / 已完成」、最多选几项、选满后换掉最早选的那项、各项占比与百分比文字
+（`VotePanel` / `vote_toggle` / `vote_percent_text`）改由 `bili_domain::dyn_attach` 定，
+`additional_panel.dart` 与 `vote.dart` 经 FRB `api/dyn_attach.rs` 调用，删掉 `_cnt2Percentage` 与
+`_onSelected` 里的选满逻辑。同步上游时这几条判定改 Rust，不要在 widget 里加回来。
+
+按 §6 只记增量：新增 **+1**（`lib/rust/api/dyn_attach.dart`）；两个宿主文件此前已有实质改动，分类不变。

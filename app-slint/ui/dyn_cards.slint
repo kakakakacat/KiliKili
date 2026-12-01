@@ -1,0 +1,815 @@
+// 动态页②（#491，EPIC #353 模块 7）：其余卡片类型、附加卡与投票面板。
+// 对照 Flutter `lib/pages/dynamics/widgets/{module_panel,live_panel,live_panel_sub,
+// live_rcmd_panel,blocked_item,additional_panel,vote}.dart`。
+//
+// 显不显示、按钮写什么、能不能投、占比与百分比文字都在 Rust
+// （`bili_domain::dyn_attach`，宿主 src/dyn_feed.rs / src/dyn_vote.rs），这里只摆。
+// 组件只往外抛回调，由 dyn_page.slint 接到 `DynFeed`。
+import { Theme } from "theme.slint";
+import { ScrollView, CheckBox, Spinner } from "std-widgets.slint";
+
+// 商品附加卡里的一件（基线 `ADDITIONAL_TYPE_GOODS` 的 items）。
+export struct DynGoods {
+    name: string,
+    // 「¥12.3」，空串不画；后面固定跟「 起」。
+    price: string,
+    cover: image,
+    cover-url: string,
+    // 右侧按钮（`jump_desc`），空串没有。
+    button: string,
+}
+
+// 附加卡（基线 `addWidget`）。
+export struct DynAdd {
+    // 0 没有；1 稿件；2 预约；3 充电抽奖；4 商品；5 投票；6 通用；7 赛事。
+    kind: int,
+    title: string,
+    // 灰色次行（稿件 desc_second、预约 desc1 + desc2、抽奖 hint、通用 desc1、
+    // 投票「N人参与」、赛事 sub_title）。
+    desc: string,
+    // 灰色第三行（通用 desc2），空串没有。
+    desc2: string,
+    // 主题色礼物行（预约 desc3、抽奖 desc），空串没有。
+    gift: string,
+    cover: image,
+    cover-url: string,
+    // 右侧按钮文字，空串没有。
+    button: string,
+    button-enabled: bool,
+    // 已预约的灰态。
+    button-dim: bool,
+    // 预约请求在途。
+    busy: bool,
+    goods: [DynGoods],
+    // 赛事：左右队伍与中间比分。
+    left-name: string,
+    left-pic: image,
+    left-pic-url: string,
+    right-name: string,
+    right-pic: image,
+    right-pic-url: string,
+    center-top: string,
+    center-bottom: string,
+}
+
+// 投票面板的一项。
+export struct DynVoteOption {
+    text: string,
+    selected: bool,
+    // 0–1。
+    percent: float,
+    percent-text: string,
+}
+
+// 投票面板（基线 `showVoteDialog` / `VotePanel`）。Rust：src/dyn_vote.rs。
+export global DynVote {
+    // ---- Rust 写入 ----
+    in property <bool> shown;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> title;
+    in property <string> desc;
+    // 「至 2026-12-01 12:00:00」。
+    in property <string> deadline;
+    // 「321」（主题色）+「人参与」。
+    in property <string> joined;
+    // 「投票选项」「已结束」「已完成」。
+    in property <string> status;
+    // 「1 / 3」，能投时才有。
+    in property <string> counter;
+    in property <[DynVoteOption]> options;
+    in property <bool> can-vote;
+    in property <bool> submitting;
+    // 至少选了一项（基线 `groupValue.isNotEmpty`）。
+    in property <bool> can-submit;
+    // 关注的人的投票（基线标题右侧的头像，点开列表），一人一行；没有为空。
+    in property <[string]> followee;
+    // ---- 界面写入 ----
+    in-out property <bool> show-percent;
+    in-out property <bool> anonymous;
+    // ---- 意图 ----
+    callback close();
+    callback toggle(int);
+    callback submit();
+}
+
+component Cover inherits Rectangle {
+    in property <image> source;
+    border-radius: 6px;
+    clip: true;
+    background: Theme.surface-container-highest;
+    Image {
+        source: root.source;
+        width: parent.width;
+        height: parent.height;
+        image-fit: ImageFit.cover;
+    }
+}
+
+// 右侧的 tonal 按钮（基线 `FilledButton.tonal`，紧凑）。
+export component TonalButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> dim;
+    in property <bool> busy;
+    callback clicked();
+    width: label.preferred-width + 20px;
+    height: 30px;
+    border-radius: 6px;
+    background: !root.enabled || root.dim ? Theme.on-surface.with-alpha(0.12) : touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container;
+    label := Text {
+        text: root.text;
+        font-size: 13px;
+        color: !root.enabled || root.dim ? Theme.on-surface.with-alpha(0.38) : Theme.on-secondary-container;
+        opacity: root.busy ? 0.4 : 1;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled && !root.busy;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 直播卡（基线 `liveRcmdPanel` / `livePanelSub`）：大封面、观看人数、直播中 / 直播结束、
+// 分区，下面一行粗体标题。
+export component LiveBlock inherits VerticalLayout {
+    in property <image> cover;
+    in property <string> title;
+    in property <string> area;
+    in property <string> watched;
+    in property <bool> living;
+    spacing: 6px;
+    Rectangle {
+        height: self.width / Theme.cover-ratio;
+        border-radius: 8px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        Image {
+            source: root.cover;
+            width: parent.width;
+            height: parent.height;
+            image-fit: ImageFit.cover;
+        }
+
+        if root.area != "": Rectangle {
+            y: parent.height - self.height;
+            height: 80px;
+            background: @linear-gradient(180deg, transparent 0%, #00000073 100%);
+            Text {
+                x: 12px;
+                y: parent.height - self.height - 10px;
+                text: root.area;
+                color: white;
+                font-size: 12px;
+            }
+        }
+        // 右上：直播中 / 直播结束；其左：观看人数。
+        state := Rectangle {
+            x: parent.width - self.width - 6px;
+            y: 6px;
+            width: state-text.preferred-width + 10px;
+            height: 18px;
+            border-radius: 4px;
+            background: root.living ? Theme.primary : #00000080;
+            state-text := Text {
+                text: root.living ? "直播中" : "直播结束";
+                color: root.living ? Theme.on-primary : white;
+                font-size: 11px;
+            }
+        }
+
+        if root.watched != "": Rectangle {
+            x: state.x - self.width - 6px;
+            y: 6px;
+            width: w-text.preferred-width + 10px;
+            height: 18px;
+            border-radius: 4px;
+            background: #00000080;
+            w-text := Text {
+                text: root.watched;
+                color: white;
+                font-size: 10.5px;
+            }
+        }
+    }
+
+    if root.title != "": Text {
+        text: root.title;
+        font-weight: 700;
+        color: Theme.on-surface;
+        overflow: elide;
+    }
+}
+
+// 横排卡：老式直播（120×75，基线 `livePanel`）、收藏夹（180×110，基线 MEDIALIST）。
+export component RowBlock inherits HorizontalLayout {
+    in property <image> cover;
+    in property <length> cover-w: 120px;
+    in property <length> cover-h: 75px;
+    in property <string> title;
+    in property <bool> bold-title;
+    in property <string> desc;
+    // 封面右上角标（收藏夹）或右侧文字（直播状态）。
+    in property <string> badge;
+    in property <bool> badge-on-cover;
+    in property <bool> badge-accent;
+    spacing: 10px;
+    Rectangle {
+        width: root.cover-w;
+        height: root.cover-h;
+        Cover {
+            width: parent.width;
+            height: parent.height;
+            source: root.cover;
+        }
+
+        if root.badge-on-cover && root.badge != "": Rectangle {
+            x: parent.width - self.width - 6px;
+            y: 6px;
+            width: cb.preferred-width + 8px;
+            height: 18px;
+            border-radius: 4px;
+            background: Theme.primary;
+            cb := Text {
+                text: root.badge;
+                color: Theme.on-primary;
+                font-size: 11px;
+            }
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 4px;
+        alignment: start;
+        Text {
+            text: root.title;
+            color: Theme.on-surface;
+            font-size: root.bold-title ? 16px : 14px;
+            font-weight: root.bold-title ? 700 : 400;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: 2 * 21px;
+        }
+
+        if root.desc != "": Text {
+            text: root.desc;
+            color: Theme.outline;
+            font-size: 12px;
+            overflow: elide;
+        }
+    }
+
+    if !root.badge-on-cover && root.badge != "": Text {
+        text: root.badge;
+        color: root.badge-accent ? Theme.primary : Theme.outline;
+        font-size: 12px;
+    }
+}
+
+// 小方卡：活动（COMMON_SQUARE）、音频（MUSIC）。45×45 封面、主题色标题、灰字。
+export component MiniBlock inherits Rectangle {
+    in property <image> cover;
+    in property <bool> has-cover: true;
+    in property <string> title;
+    in property <string> desc;
+    in property <int> floor: 1;
+    callback clicked();
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.surface-container-highest : root.floor == 1 ? Theme.surface-container-low : Theme.surface;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+        if root.has-cover: Cover {
+            width: 45px;
+            height: 45px;
+            source: root.cover;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Theme.primary;
+                overflow: elide;
+            }
+
+            if root.desc != "": Text {
+                text: root.desc;
+                color: Theme.outline;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// 被屏蔽的内容占位（基线 `blockedItem` → `moduleBlockedItem` 的横排样式）。
+export component BlockedBlock inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <string> button;
+    callback clicked();
+    border-radius: 6px;
+    border-width: 0.8px;
+    border-color: Theme.surface-container-highest;
+    background: Theme.surface-container-low;
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 8px;
+        Image {
+            source: @image-url("icons/lock.svg");
+            colorize: Theme.outline;
+            width: 28px;
+            height: 28px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            if root.title != "": Text {
+                text: root.title;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+            if root.hint != "": Text {
+                text: root.hint;
+                color: Theme.outline;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.button != "": VerticalLayout {
+            alignment: center;
+            TonalButton {
+                text: root.button;
+                clicked => {
+                    root.clicked();
+                }
+            }
+        }
+    }
+}
+
+// 附加卡（基线 `addWidget`）。`floor` 1 是本条（背景 divider 0.08）、2 是转发里的
+// 原动态（背景 surface、圆角）。
+export component AddBlock inherits Rectangle {
+    in property <DynAdd> add;
+    in property <int> floor: 1;
+    // 点卡片 / 点按钮 / 点礼物行 / 点第 n 件商品。
+    callback clicked();
+    callback button-clicked();
+    callback gift-clicked();
+    callback goods-clicked(int);
+    border-radius: 8px;
+    clip: true;
+    background: touch.has-hover && add.kind != 4 ? Theme.surface-container-highest : root.floor == 1 ? Theme.surface-container-low : Theme.surface;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        enabled: add.kind != 4;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    // 各种附加卡放进同一个纵向布局：Rectangle 不会按 `if` 里的子布局推导高度。
+    VerticalLayout {
+        // 商品：一件一行。
+        if add.kind == 4: VerticalLayout {
+            for g[k] in add.goods: Rectangle {
+                background: gt.has-hover ? Theme.surface-container-highest : transparent;
+                gt := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.goods-clicked(k);
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 10px;
+                    if g.cover-url != "": Cover {
+                        width: 45px;
+                        height: 45px;
+                        source: g.cover;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: g.name;
+                            color: Theme.on-surface;
+                            overflow: elide;
+                        }
+
+                        if g.price != "": HorizontalLayout {
+                            alignment: start;
+                            Text {
+                                text: g.price;
+                                color: Theme.primary;
+                            }
+
+                            Text {
+                                text: " 起";
+                                color: Theme.on-surface;
+                                font-size: 12px;
+                                vertical-alignment: bottom;
+                            }
+                        }
+                    }
+
+                    if g.button != "": VerticalLayout {
+                        alignment: center;
+                        TonalButton {
+                            text: g.button;
+                            clicked => {
+                                root.goods-clicked(k);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 赛事：左队、比分、右队。
+        if add.kind == 7: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 8px;
+            if add.title != "" || add.desc != "": VerticalLayout {
+                alignment: center;
+                if add.title != "": Text {
+                    text: add.title;
+                    font-size: 13px;
+                    color: Theme.on-surface;
+                }
+                if add.desc != "": Text {
+                    text: add.desc;
+                    font-size: 13px;
+                    color: Theme.outline;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 5px;
+                Image {
+                    source: add.left-pic;
+                    width: 30px;
+                    height: 30px;
+                    x: (parent.width - self.width) / 2;
+                }
+
+                Text {
+                    text: add.left-name;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                    color: Theme.on-surface;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                if add.center-top != "": Text {
+                    text: add.center-top;
+                    font-size: 16px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    color: Theme.on-surface;
+                }
+                if add.center-bottom != "": Text {
+                    text: add.center-bottom;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    color: Theme.outline;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 5px;
+                Image {
+                    source: add.right-pic;
+                    width: 30px;
+                    height: 30px;
+                    x: (parent.width - self.width) / 2;
+                }
+
+                Text {
+                    text: add.right-name;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                    color: Theme.on-surface;
+                }
+            }
+
+            if add.button != "": VerticalLayout {
+                alignment: center;
+                TonalButton {
+                    text: add.button;
+                    clicked => {
+                        root.button-clicked();
+                    }
+                }
+            }
+        }
+
+        // 其余：左封面（稿件 120×75、投票图标、通用 45×45）+ 文字 + 右按钮。
+        if add.kind != 4 && add.kind != 7: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: add.kind == 2 ? 10px : 8px;
+            padding-bottom: add.kind == 2 ? 10px : 8px;
+            spacing: 10px;
+            if add.kind == 1: Cover {
+                width: 120px;
+                height: 75px;
+                source: add.cover;
+            }
+            if add.kind == 6 && add.cover-url != "": Cover {
+                width: 45px;
+                height: 45px;
+                source: add.cover;
+            }
+            if add.kind == 5: Rectangle {
+                width: 70px;
+                height: 50px;
+                border-radius: 8px;
+                background: root.floor == 1 ? Theme.surface : Theme.surface-container-low;
+                Image {
+                    source: @image-url("icons/how_to_vote.svg");
+                    colorize: Theme.on-surface-variant;
+                    width: 24px;
+                    height: 24px;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                if add.title != "": Text {
+                    text: add.title;
+                    color: Theme.on-surface;
+                    wrap: add.kind == 1 ? word-wrap : no-wrap;
+                    overflow: elide;
+                    max-height: add.kind == 1 ? 2 * 21px : 21px;
+                }
+                if add.desc != "": Text {
+                    text: add.desc;
+                    color: Theme.outline;
+                    font-size: 13px;
+                    overflow: elide;
+                }
+                if add.desc2 != "": Text {
+                    text: add.desc2;
+                    color: Theme.outline;
+                    font-size: 13px;
+                    overflow: elide;
+                }
+                if add.gift != "": HorizontalLayout {
+                    alignment: start;
+                    spacing: 4px;
+                    Image {
+                        source: @image-url("icons/star.svg");
+                        colorize: Theme.primary;
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    Text {
+                        text: add.gift;
+                        color: Theme.primary;
+                        font-size: 13px;
+                        overflow: elide;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.gift-clicked();
+                            }
+                        }
+                    }
+                }
+            }
+
+            if add.button != "": VerticalLayout {
+                alignment: center;
+                TonalButton {
+                    text: add.button;
+                    enabled: add.button-enabled;
+                    dim: add.button-dim;
+                    busy: add.busy;
+                    clicked => {
+                        root.button-clicked();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 投票面板的一项（基线 `PercentageChip`：底色按占比填充）。
+component VoteChip inherits Rectangle {
+    in property <DynVoteOption> opt;
+    in property <bool> show-percent;
+    in property <bool> enabled;
+    callback clicked();
+    height: 38px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.outline-variant;
+    background: opt.selected ? Theme.secondary-container : transparent;
+    clip: true;
+    if root.show-percent: Rectangle {
+        x: 0;
+        width: parent.width * root.opt.percent;
+        height: parent.height;
+        background: (root.opt.selected ? Theme.primary : Theme.outline-variant).with-alpha(0.35);
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.opt.text + (root.opt.selected ? "  ✓" : "");
+            color: Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.show-percent: Text {
+            text: root.opt.percent-text;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 投票面板（叠层，基线 `Dialog(maxWidth: 625)` 里的 `VotePanel`，竖排）。
+export component VoteOverlay inherits Rectangle {
+    background: #00000066;
+    TouchArea {
+        clicked => {
+            DynVote.close();
+        }
+    }
+
+    panel := Rectangle {
+        width: min(root.width - 32px, 480px);
+        height: min(root.height - 64px, body.preferred-height);
+        border-radius: 16px;
+        background: Theme.surface;
+        clip: true;
+        TouchArea { }
+
+        if DynVote.loading: Spinner {
+            width: 32px;
+            height: 32px;
+            indeterminate: true;
+        }
+        if !DynVote.loading && DynVote.error != "": Text {
+            text: DynVote.error;
+            color: Theme.outline;
+        }
+        body := VerticalLayout {
+            visible: !DynVote.loading && DynVote.error == "";
+            padding: 24px;
+            spacing: 8px;
+            Text {
+                text: DynVote.title;
+                font-size: 16px;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+
+            if DynVote.desc != "": Text {
+                text: DynVote.desc;
+                font-size: 14px;
+                color: Theme.on-surface-variant.with-alpha(0.8);
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Text {
+                    text: DynVote.deadline;
+                    color: Theme.on-surface;
+                }
+
+                HorizontalLayout {
+                    Text {
+                        text: DynVote.joined;
+                        color: Theme.primary;
+                    }
+
+                    Text {
+                        text: "人参与";
+                        color: Theme.on-surface;
+                    }
+                }
+            }
+
+            for f in DynVote.followee: Text {
+                text: f;
+                font-size: 12px;
+                color: Theme.outline;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                Text {
+                    horizontal-stretch: 1;
+                    text: DynVote.status;
+                    color: Theme.on-surface;
+                }
+
+                if DynVote.can-vote: Text {
+                    text: DynVote.counter;
+                    color: Theme.on-surface;
+                }
+            }
+
+            ScrollView {
+                min-height: min(opts.preferred-height, 120px);
+                preferred-height: opts.preferred-height;
+                opts := VerticalLayout {
+                    spacing: 8px;
+                    for o[i] in DynVote.options: VoteChip {
+                        opt: o;
+                        show-percent: DynVote.show-percent;
+                        enabled: DynVote.can-vote;
+                        clicked => {
+                            DynVote.toggle(i);
+                        }
+                    }
+                }
+            }
+
+            if DynVote.can-vote: HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                CheckBox {
+                    text: "显示比例";
+                    checked <=> DynVote.show-percent;
+                }
+
+                CheckBox {
+                    text: "匿名";
+                    checked <=> DynVote.anonymous;
+                }
+            }
+            if DynVote.can-vote: Rectangle {
+                height: 40px;
+                border-radius: 20px;
+                border-width: 1px;
+                border-color: Theme.outline;
+                opacity: DynVote.can-submit && !DynVote.submitting ? 1 : 0.4;
+                Text {
+                    text: DynVote.submitting ? "提交中…" : "投票";
+                    color: Theme.primary;
+                }
+
+                TouchArea {
+                    enabled: DynVote.can-submit && !DynVote.submitting;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        DynVote.submit();
+                    }
+                }
+            }
+        }
+    }
+}

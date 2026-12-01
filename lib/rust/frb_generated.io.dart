@@ -9,6 +9,7 @@ import 'package:kilikili/rust/api/audio.dart';
 import 'package:kilikili/rust/api/cast.dart';
 import 'package:kilikili/rust/api/cover_scrim.dart';
 import 'package:kilikili/rust/api/danmaku.dart';
+import 'package:kilikili/rust/api/dyn_attach.dart';
 import 'package:kilikili/rust/api/dyn_feed.dart';
 import 'package:kilikili/rust/api/dyn_list.dart';
 import 'package:kilikili/rust/api/dyn_publish.dart';
@@ -398,6 +399,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynRepostTarget dco_decode_box_autoadd_dyn_repost_target(dynamic raw);
+
+  @protected
+  DynReserveButtonInput dco_decode_box_autoadd_dyn_reserve_button_input(
+    dynamic raw,
+  );
 
   @protected
   DynUpCursor dco_decode_box_autoadd_dyn_up_cursor(dynamic raw);
@@ -1357,6 +1363,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynRepostTarget dco_decode_dyn_repost_target(dynamic raw);
 
   @protected
+  DynReserveButton dco_decode_dyn_reserve_button(dynamic raw);
+
+  @protected
+  DynReserveButtonInput dco_decode_dyn_reserve_button_input(dynamic raw);
+
+  @protected
   DynUpCursor dco_decode_dyn_up_cursor(dynamic raw);
 
   @protected
@@ -1367,6 +1379,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynUpUser dco_decode_dyn_up_user(dynamic raw);
+
+  @protected
+  DynVotePanel dco_decode_dyn_vote_panel(dynamic raw);
 
   @protected
   DynamicAuthor dco_decode_dynamic_author(dynamic raw);
@@ -2184,6 +2199,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PopularSeriesListItem> dco_decode_list_popular_series_list_item(
     dynamic raw,
   );
+
+  @protected
+  Float64List dco_decode_list_prim_f_64_strict(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_i_32_loose(dynamic raw);
@@ -5366,6 +5384,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DynReserveButtonInput sse_decode_box_autoadd_dyn_reserve_button_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DynUpCursor sse_decode_box_autoadd_dyn_up_cursor(
     SseDeserializer deserializer,
   );
@@ -6673,6 +6696,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynRepostTarget sse_decode_dyn_repost_target(SseDeserializer deserializer);
 
   @protected
+  DynReserveButton sse_decode_dyn_reserve_button(SseDeserializer deserializer);
+
+  @protected
+  DynReserveButtonInput sse_decode_dyn_reserve_button_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DynUpCursor sse_decode_dyn_up_cursor(SseDeserializer deserializer);
 
   @protected
@@ -6683,6 +6714,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynUpUser sse_decode_dyn_up_user(SseDeserializer deserializer);
+
+  @protected
+  DynVotePanel sse_decode_dyn_vote_panel(SseDeserializer deserializer);
 
   @protected
   DynamicAuthor sse_decode_dynamic_author(SseDeserializer deserializer);
@@ -7694,6 +7728,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PopularSeriesListItem> sse_decode_list_popular_series_list_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Float64List sse_decode_list_prim_f_64_strict(SseDeserializer deserializer);
 
   @protected
   List<int> sse_decode_list_prim_i_32_loose(SseDeserializer deserializer);
@@ -11828,6 +11865,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_dyn_reserve_button_input(
+    DynReserveButtonInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_dyn_up_cursor(
     DynUpCursor self,
     SseSerializer serializer,
@@ -13589,6 +13632,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_dyn_reserve_button(
+    DynReserveButton self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dyn_reserve_button_input(
+    DynReserveButtonInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_dyn_up_cursor(DynUpCursor self, SseSerializer serializer);
 
   @protected
@@ -13605,6 +13660,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_dyn_up_user(DynUpUser self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dyn_vote_panel(DynVotePanel self, SseSerializer serializer);
 
   @protected
   void sse_encode_dynamic_author(DynamicAuthor self, SseSerializer serializer);
@@ -14944,6 +15002,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_popular_series_list_item(
     List<PopularSeriesListItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_f_64_strict(
+    Float64List self,
     SseSerializer serializer,
   );
 

@@ -7,8 +7,10 @@
 // bili_api::dyn_feed、bili_domain::dyn_card / dyn_rich、bili_core::display_format），
 // 这里只摆。正文复用评论区的 `ReplyText`，配图复用 `PictureGrid`。
 //
+// 其余卡片类型、附加卡、投票面板与折叠（#491）的组件在 dyn_cards.slint。
+//
 // 还没做的（各自的子任务）：UP 主横条与 UP 标签（#492）、点赞与右上角菜单
-// （#493）、动态详情 / 评论（#494）、其余卡片类型、附加卡与折叠（#491）。
+// （#493）、动态详情 / 评论（#494）。
 import { Theme } from "theme.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ReplyPicture, PictureGrid } from "reply_list.slint";
@@ -16,6 +18,8 @@ import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ScrollView, Button } from "std-widgets.slint";
+import { DynAdd, DynGoods, LiveBlock, RowBlock, MiniBlock, BlockedBlock, AddBlock, VoteOverlay, DynVote } from "dyn_cards.slint";
+export { DynAdd, DynGoods, DynVote, DynVoteOption } from "dyn_cards.slint";
 
 // 一条动态里的一层：本条，或转发里内嵌的原动态。
 export struct DynPost {
@@ -47,7 +51,39 @@ export struct DynPost {
     video-stat: string,
     // 已失效 / 原动态已删除的占位文字（基线 `noneWidget`），空串没有。
     none-tips: string,
-    // 还没迁过来的卡片类型的通用占位（随 #491），空串没有。
+    // 直播卡（直播推荐 / 订阅直播，基线 `liveRcmdPanel` / `livePanelSub`）。
+    live: bool,
+    live-cover: image,
+    live-cover-url: string,
+    live-title: string,
+    live-area: string,
+    live-watched: string,
+    live-on: bool,
+    // 横排卡：1 老式直播（120×75）、2 收藏夹（180×110），0 没有。
+    row-kind: int,
+    row-cover: image,
+    row-cover-url: string,
+    row-title: string,
+    row-desc: string,
+    row-badge: string,
+    // 老式直播「直播中」用主题色。
+    row-badge-accent: bool,
+    // 小方卡：活动 / 音频（45×45）。
+    mini: bool,
+    mini-cover: image,
+    mini-cover-url: string,
+    mini-title: string,
+    mini-desc: string,
+    // 被屏蔽的内容（基线 `blockedItem`）。
+    blocked: bool,
+    blocked-title: string,
+    blocked-hint: string,
+    blocked-button: string,
+    // 附加卡（`add.kind == 0` 没有）。
+    add: DynAdd,
+    // 争议提示（基线 `module_dispute`），空串没有。
+    dispute: string,
+    // 还没支持的卡片类型的通用占位（基线 `module` 的 default 分支），空串没有。
     placeholder: string,
 }
 
@@ -60,6 +96,11 @@ export struct DynRow {
     comment: string,
     like: string,
     liked: bool,
+    // 互动行（基线 `dynInteraction`，如「某某 赞了」），一项一行。
+    interaction: [string],
+    // 折叠条（基线 `module_fold`）：文字（缺省「展开」）与几个头像；空串没有。
+    fold: string,
+    fold-faces: [ReplyPicture],
 }
 
 export struct DynTabView {
@@ -99,6 +140,12 @@ export global DynFeed {
     callback link(int, string);
     // 底栏：0 转发、1 评论、2 点赞。
     callback action(int, int, int);
+    // 卡片里的其余可点处：(标签, 行, 是否原动态, 哪里)。哪里：0 小方卡 / 横排卡、
+    // 1 屏蔽卡按钮、2 附加卡、3 附加卡按钮、4 附加卡礼物行、5 争议提示、
+    // 100 + k 第 k 件商品。
+    callback part(int, int, bool, int);
+    // 折叠条「展开」：(标签, 行)。
+    callback unfold(int, int);
     callback login();
 }
 
@@ -190,7 +237,10 @@ component PostBody inherits VerticalLayout {
     in property <DynPost> post;
     in property <length> font-size: 15px;
     in property <int> tab;
+    // 1 本条、2 转发里的原动态（附加卡背景不同，基线 `floor`）。
+    in property <int> floor: 1;
     callback topic();
+    callback part(int);
     spacing: 6px;
 
     if post.topic != "": Text {
@@ -222,6 +272,63 @@ component PostBody inherits VerticalLayout {
 
     if post.video: VideoBlock {
         post: root.post;
+    }
+
+    if post.live: LiveBlock {
+        cover: post.live-cover;
+        title: post.live-title;
+        area: post.live-area;
+        watched: post.live-watched;
+        living: post.live-on;
+    }
+
+    if post.row-kind != 0: RowBlock {
+        cover: post.row-cover;
+        cover-w: post.row-kind == 2 ? 180px : 120px;
+        cover-h: post.row-kind == 2 ? 110px : 75px;
+        title: post.row-title;
+        bold-title: post.row-kind == 2;
+        desc: post.row-desc;
+        badge: post.row-badge;
+        badge-on-cover: post.row-kind == 2;
+        badge-accent: post.row-badge-accent;
+    }
+
+    if post.mini: MiniBlock {
+        cover: post.mini-cover;
+        has-cover: post.mini-cover-url != "";
+        title: post.mini-title;
+        desc: post.mini-desc;
+        floor: root.floor;
+        clicked => {
+            root.part(0);
+        }
+    }
+
+    if post.add.kind != 0: AddBlock {
+        add: post.add;
+        floor: root.floor;
+        clicked => {
+            root.part(2);
+        }
+        button-clicked => {
+            root.part(3);
+        }
+        gift-clicked => {
+            root.part(4);
+        }
+        goods-clicked(k) => {
+            root.part(100 + k);
+        }
+    }
+
+    if post.blocked: BlockedBlock {
+        title: post.blocked-title;
+        hint: post.blocked-hint;
+        button: post.blocked-button;
+        clicked => {
+            root.part(1);
+        }
     }
 
     if post.none-tips != "": HorizontalLayout {
@@ -368,6 +475,47 @@ export component DynItem inherits Rectangle {
             }
         }
 
+        // 争议提示（基线 `_buildDispute`：margin 12/2/12/6、secondaryContainer 底）。
+        if item.main.dispute != "": HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 2px;
+            padding-bottom: 6px;
+            Rectangle {
+                border-radius: 6px;
+                background: Theme.secondary-container.with-alpha(Theme.dark ? 0.7 : 0.5);
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 4px;
+                    Image {
+                        source: @image-url("icons/info.svg");
+                        colorize: Theme.on-secondary-container;
+                        width: 15px;
+                        height: 15px;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: item.main.dispute;
+                        font-size: 13px;
+                        color: Theme.on-secondary-container;
+                        wrap: word-wrap;
+                    }
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        DynFeed.part(root.tab, root.index, false, 5);
+                    }
+                }
+            }
+        }
+
         // 正文（padding 12, 0, 12, 6）。
         HorizontalLayout {
             padding-left: 12px;
@@ -378,6 +526,9 @@ export component DynItem inherits Rectangle {
                 tab: root.tab;
                 topic => {
                     DynFeed.open-topic(root.tab, root.index, false);
+                }
+                part(p) => {
+                    DynFeed.part(root.tab, root.index, false, p);
                 }
             }
         }
@@ -424,10 +575,36 @@ export component DynItem inherits Rectangle {
                 PostBody {
                     post: item.orig;
                     tab: root.tab;
+                    floor: 2;
                     font-size: 14px;
                     topic => {
                         DynFeed.open-topic(root.tab, root.index, true);
                     }
+                    part(p) => {
+                        DynFeed.part(root.tab, root.index, true, p);
+                    }
+                }
+            }
+        }
+
+        // 互动行（基线 `dynInteraction`：左侧 1.5px 竖线，margin 12/6/12）。
+        if item.interaction.length > 0: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 6px;
+            spacing: 8px;
+            Rectangle {
+                width: 1.5px;
+                background: Theme.outline.with-alpha(0.3);
+            }
+
+            VerticalLayout {
+                spacing: 3px;
+                for line in item.interaction: Text {
+                    text: line;
+                    font-size: 13px;
+                    color: Theme.on-surface;
+                    wrap: word-wrap;
                 }
             }
         }
@@ -460,6 +637,57 @@ export component DynItem inherits Rectangle {
                 active: item.liked;
                 clicked => {
                     DynFeed.action(root.tab, root.index, 2);
+                }
+            }
+        }
+
+        // 折叠条（基线 `_buildFoldItem`：分隔线 + 头像 +「展开N条相关动态」+ 下箭头）。
+        if item.fold != "": Rectangle {
+            height: 1px;
+            background: Theme.on-surface.with-alpha(0.1);
+        }
+        if item.fold != "": Rectangle {
+            height: 40px;
+            background: fold-touch.has-hover ? Theme.hover-fill : transparent;
+            fold-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    DynFeed.unfold(root.tab, root.index);
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 5px;
+                for f[k] in item.fold-faces: Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 11px;
+                    border-width: 1px;
+                    border-color: Theme.surface;
+                    clip: true;
+                    background: Theme.secondary-container;
+                    Image {
+                        source: f.image;
+                        width: parent.width;
+                        height: parent.height;
+                        image-fit: cover;
+                    }
+                }
+                Text {
+                    text: item.fold;
+                    font-size: 13px;
+                    color: Theme.outline;
+                    vertical-alignment: center;
+                }
+
+                Image {
+                    source: @image-url("icons/arrow_down.svg");
+                    colorize: Theme.outline;
+                    width: 19px;
+                    height: 19px;
+                    y: (parent.height - self.height) / 2;
                 }
             }
         }
@@ -707,5 +935,11 @@ export component DynPage inherits Rectangle {
                 tab: 3;
             }
         }
+    }
+
+    // 投票面板（基线 `showVoteDialog`）。
+    if DynVote.shown: VoteOverlay {
+        width: root.width;
+        height: root.height;
     }
 }

@@ -388,6 +388,8 @@ pub struct DynLive {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 pub struct DynCommon {
     pub id: Option<String>,
+    /// 标题前缀（基线 `titlePrefix`，如「活动 · 」），直接拼在标题前。
+    pub title_prefix: Option<String>,
     pub title: Option<String>,
     pub desc: Option<String>,
     pub cover: Option<String>,
@@ -466,6 +468,10 @@ pub struct AddReserve {
     pub desc1: Option<String>,
     pub desc2: Option<String>,
     pub desc3: Option<String>,
+    /// `desc3` 的链接（礼物行可点）。
+    pub desc3_jump_url: Option<String>,
+    /// 有没有 `button`（基线 `reserve.button != null`）。
+    pub has_button: bool,
     pub button_status: Option<i64>,
     pub button_type: Option<i64>,
     /// 缺省「已预约」。
@@ -508,12 +514,18 @@ pub struct AddCommon {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 pub struct AddMatch {
     pub title: Option<String>,
+    pub sub_title: Option<String>,
+    /// `center_top` 各段用空格连起来（比分），空串当没有。
+    pub center_top: Option<String>,
     pub center_bottom: Option<String>,
     pub left_team: Option<String>,
     pub left_pic: Option<String>,
     pub right_team: Option<String>,
     pub right_pic: Option<String>,
     pub jump_url: Option<String>,
+    /// 有 `button` 时的文字（`jump_style.text`，缺省空串）与链接。
+    pub button_text: Option<String>,
+    pub button_jump_url: Option<String>,
 }
 
 /// 转发 / 评论 / 点赞 / 收藏计数。

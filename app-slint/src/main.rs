@@ -125,6 +125,8 @@
 //!   真实缓存时用。
 //! - `KK_DYN_FIXTURE=文件`：动态页（#490）不发请求、当作已登录，摆这份
 //!   `feed/all` 响应（出图用），配合 `KK_NAV=…:dyn`、`dyn-tab=n`。
+//! - `KK_VOTE_FIXTURE=文件`：投票面板（#491）不发请求，摆这份 `vote_info` 响应，
+//!   配合 `KK_NAV=…:dyn-vote=<id>`。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -137,6 +139,7 @@ mod danmaku;
 mod detail;
 mod disk_cache;
 mod dyn_feed;
+mod dyn_vote;
 mod fav;
 mod fav_detail;
 mod fav_edit;
@@ -322,6 +325,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     profile_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_search::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     dyn_feed::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    dyn_vote::install(&app, rt.handle().clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);

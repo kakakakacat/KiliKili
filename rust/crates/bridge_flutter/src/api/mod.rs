@@ -6,6 +6,7 @@ pub mod audio;
 pub mod cast;
 pub mod cover_scrim;
 pub mod danmaku;
+pub mod dyn_attach;
 pub mod dyn_feed;
 pub mod dyn_list;
 pub mod dyn_publish;

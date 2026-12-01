@@ -348,6 +348,7 @@ fn parse_live_play(holder: &Value) -> Option<DynLivePlay> {
 fn parse_common(c: &Value) -> DynCommon {
     DynCommon {
         id: string(c, "id").or_else(|| int(c, "id").map(|i| i.to_string())),
+        title_prefix: string(c, "title_prefix"),
         title: string(c, "title"),
         desc: string(c, "desc"),
         cover: string(c, "cover"),
@@ -465,6 +466,8 @@ fn parse_additional(a: &Value) -> DynAdditional {
                 desc1: desc_text(r, "desc1"),
                 desc2: desc_text(r, "desc2"),
                 desc3: desc_text(r, "desc3"),
+                desc3_jump_url: obj(r, "desc3").and_then(|d| string(d, "jump_url")),
+                has_button: button.is_some(),
                 button_status: button.and_then(|b| int(b, "status")),
                 button_type: button.and_then(|b| int(b, "type")),
                 check_text: button
@@ -522,12 +525,34 @@ fn parse_additional(a: &Value) -> DynAdditional {
             };
             AddMatch {
                 title: info.and_then(|i| string(i, "title")),
+                sub_title: info.and_then(|i| string(i, "sub_title")),
+                center_top: info
+                    .and_then(|i| i.get("center_top"))
+                    .and_then(Value::as_array)
+                    .map(|parts| {
+                        parts
+                            .iter()
+                            .filter_map(|p| match p {
+                                Value::String(s) => Some(s.clone()),
+                                Value::Number(n) => Some(n.to_string()),
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .filter(|s| !s.is_empty()),
                 center_bottom: info.and_then(|i| string(i, "center_bottom")),
                 left_team: team("left_team", "name"),
                 left_pic: team("left_team", "pic"),
                 right_team: team("right_team", "name"),
                 right_pic: team("right_team", "pic"),
                 jump_url: string(m, "jump_url"),
+                button_text: obj(m, "button").map(|b| {
+                    obj(b, "jump_style")
+                        .and_then(|j| string(j, "text"))
+                        .unwrap_or_default()
+                }),
+                button_jump_url: obj(m, "button").and_then(|b| string(b, "jump_url")),
             }
         }),
     }

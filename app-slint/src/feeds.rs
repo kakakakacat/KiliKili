@@ -25,7 +25,7 @@ use bili_core::{display_format, image_url};
 use bili_domain::live::{LiveFeedEndHint, LiveRoomCard, live_feed_reached_end};
 use bili_domain::pgc::PgcRankItem;
 use bili_domain::rank_zone::{self, RankSource};
-use bili_domain::video_feed::{FeedFilter, FeedFilterSettings, FeedVideoItem};
+use bili_domain::video_feed::{FeedFilter, FeedVideoItem};
 use bili_domain::video_rcmd::{RcmdItem, RcmdSource, keep_last_count};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
@@ -670,9 +670,9 @@ fn start(job: Job) {
 }
 
 async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
-    // 过滤设置用默认值（全部关闭）：设置的存储还没迁到 Rust（模块 0 的后续
-    // 一刀），Flutter 那边的默认值也是全关。
-    let filter = FeedFilter::compile(&FeedFilterSettings::default())?;
+    // 过滤设置：黑名单取本地屏蔽集合（#431），其余用默认值（全部关闭，
+    // 设置随模块 10；Flutter 那边的默认值也是全关）。
+    let filter = FeedFilter::compile(&crate::blacklist::feed_filter_settings())?;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let anon = session.get().await;
     // 这里的六种列表（热门、推荐、排行两种、直播两条）在接口表里都归「推荐」

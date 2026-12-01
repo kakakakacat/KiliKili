@@ -1,0 +1,530 @@
+// 新建 / 编辑收藏夹、收藏夹排序、收藏夹内容排序（#425，EPIC #351 模块 5）。
+// 照 Flutter `CreateFavPage`（封面 / 名称 / 简介 / 公开，默认收藏夹只能切
+// 公开）、`FavFolderSortPage` 与 `FavSortPage`。
+//
+// 和 Flutter 的差别：两种排序是拖动排序，这里用每行的「上移 / 下移」按钮
+// 代替（Slint 没有现成的可拖动列表）；提交给服务端的串与拖动一致（每挪一步
+// 记一步，规则在 `bili_domain::mine::fav_sort_op`）。
+//
+// 字段规则、长度上限、排序串都在 Rust（src/fav_edit.rs、`bili_domain::mine`），
+// 这里只摆放、把点击交回去。
+import { LineEdit, TextEdit, Switch, Spinner, Button, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { MenuRow, TextButton } from "history_page.slint";
+import { FavFolderCard, FavItemCard, EmptyState, Footer } from "fav_page.slint";
+
+export global FavEdit {
+    // 编辑已有的收藏夹（标题「编辑」）；否则是新建（「创建」）。
+    in property <bool> editing;
+    // 编辑时先取收藏夹信息：加载中 / 失败 / 就绪。新建恒为就绪。
+    in property <FeedPhase> phase: FeedPhase.ready;
+    in property <string> error;
+    in-out property <string> title-text;
+    in-out property <string> intro-text;
+    in-out property <bool> is-public: true;
+    // 默认收藏夹：没有封面、简介两行，名称只读（规则在 Rust）。
+    in property <bool> show-cover: true;
+    in property <bool> title-editable: true;
+    in property <bool> show-intro: true;
+    in property <image> cover;
+    in property <bool> has-cover;
+    // 封面上传中：显示转圈与「取消」。
+    in property <bool> uploading;
+    in property <bool> submitting;
+    // 已有封面时点封面一行弹出的「替换 / 移除」框。
+    in-out property <bool> cover-menu;
+
+    callback submit();
+    callback retry();
+    callback cover-clicked();
+    callback replace-cover();
+    callback remove-cover();
+    callback cancel-upload();
+    // 输入框内容变了：Rust 按长度上限截断后写回。
+    callback title-edited(string);
+    callback intro-edited(string);
+}
+
+export global FavFolderSort {
+    in property <[FavFolderCard]> items;
+    in property <bool> submitting;
+    // 把第 from 项挪到 to（挪完后的下标）。
+    callback move(int, int);
+    callback submit();
+}
+
+export global FavItemSort {
+    // 「排序: 收藏夹名」。
+    in property <string> title;
+    in property <[FavItemCard]> items;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <bool> submitting;
+    callback move(int, int);
+    callback submit();
+    callback load-more();
+    callback retry();
+}
+
+// 二级页顶栏：返回、标题、右侧「完成」。
+export component DoneBar inherits HorizontalLayout {
+    in property <string> title;
+    in property <bool> busy;
+    // 没东西可排时不给「完成」（#430 关注分组排序）。
+    in property <bool> show-done: true;
+    callback back();
+    callback done();
+    height: 52px;
+    padding-left: 6px;
+    padding-right: 12px;
+    spacing: 4px;
+    IconButton {
+        y: (parent.height - self.height) / 2;
+        icon: @image-url("icons/back.svg");
+        clicked => {
+            root.back();
+        }
+    }
+
+    Text {
+        text: root.title;
+        font-size: 18px;
+        color: Theme.on-surface;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+
+    if root.busy: Spinner {
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        indeterminate: true;
+    }
+    if root.show-done: TextButton {
+        y: (parent.height - self.height) / 2;
+        text: "完成";
+        opacity: root.busy ? 0.38 : 1;
+        clicked => {
+            if !root.busy {
+                root.done();
+            }
+        }
+    }
+}
+
+// 编辑页的一行底色（基线 `ListTile.tileColor: onInverseSurface`）。
+component Tile inherits Rectangle {
+    background: Theme.on-inverse-surface;
+}
+
+// 每行右侧的上移 / 下移。
+export component MoveButtons inherits HorizontalLayout {
+    in property <bool> can-up;
+    in property <bool> can-down;
+    callback up();
+    callback down();
+    spacing: 0px;
+    IconButton {
+        y: (parent.height - self.height) / 2;
+        icon: @image-url("icons/arrow_up.svg");
+        opacity: root.can-up ? 1 : 0.3;
+        clicked => {
+            if root.can-up {
+                root.up();
+            }
+        }
+    }
+
+    IconButton {
+        y: (parent.height - self.height) / 2;
+        icon: @image-url("icons/arrow_down.svg");
+        opacity: root.can-down ? 1 : 0.3;
+        clicked => {
+            if root.can-down {
+                root.down();
+            }
+        }
+    }
+}
+
+export component FavEditPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        DoneBar {
+            title: FavEdit.editing ? "编辑" : "创建";
+            busy: FavEdit.submitting;
+            back => {
+                root.back();
+            }
+            done => {
+                FavEdit.submit();
+            }
+        }
+
+        if FavEdit.phase == FeedPhase.loading: Rectangle {
+            Spinner {
+                width: 40px;
+                height: 40px;
+                indeterminate: true;
+            }
+        }
+        if FavEdit.phase == FeedPhase.error: EmptyState {
+            text: FavEdit.error;
+            retry => {
+                FavEdit.retry();
+            }
+        }
+        if FavEdit.phase == FeedPhase.ready: VerticalLayout {
+            spacing: 12px;
+            alignment: start;
+
+            if FavEdit.show-cover: Tile {
+                height: 65px;
+                cover-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        FavEdit.cover-clicked();
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    Text {
+                        text: "封面";
+                        font-size: 14px;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    if FavEdit.uploading: Spinner {
+                        y: (parent.height - self.height) / 2;
+                        width: 20px;
+                        height: 20px;
+                        indeterminate: true;
+                    }
+                    if FavEdit.uploading: Text {
+                        text: "上传中";
+                        font-size: 13px;
+                        color: Theme.outline;
+                        vertical-alignment: center;
+                    }
+                    if FavEdit.uploading: TextButton {
+                        y: (parent.height - self.height) / 2;
+                        text: "取消";
+                        clicked => {
+                            FavEdit.cancel-upload();
+                        }
+                    }
+                    if !FavEdit.uploading && FavEdit.has-cover: Rectangle {
+                        y: 5px;
+                        width: 88px;
+                        height: 55px;
+                        border-radius: 6px;
+                        clip: true;
+                        background: Theme.surface-container-highest;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: FavEdit.cover;
+                            image-fit: cover;
+                        }
+                    }
+                    Image {
+                        y: (parent.height - self.height) / 2;
+                        width: 22px;
+                        height: 22px;
+                        source: @image-url("icons/chevron_right.svg");
+                        colorize: Theme.outline;
+                    }
+                }
+            }
+
+            Tile {
+                height: 52px;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    HorizontalLayout {
+                        width: 55px;
+                        Text {
+                            text: "*";
+                            font-size: 14px;
+                            color: Theme.error;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: "名称";
+                            font-size: 14px;
+                            color: Theme.on-surface;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> FavEdit.title-text;
+                        placeholder-text: "名称";
+                        read-only: !FavEdit.title-editable;
+                        font-size: 14px;
+                        edited(t) => {
+                            FavEdit.title-edited(t);
+                        }
+                    }
+                }
+            }
+
+            if FavEdit.show-intro: Tile {
+                height: 150px;
+                HorizontalLayout {
+                    padding: 12px;
+                    padding-left: 16px;
+                    Text {
+                        width: 55px;
+                        text: "简介";
+                        font-size: 14px;
+                        color: Theme.on-surface-variant;
+                        vertical-alignment: top;
+                    }
+
+                    TextEdit {
+                        horizontal-stretch: 1;
+                        text <=> FavEdit.intro-text;
+                        placeholder-text: "可填写简介";
+                        wrap: word-wrap;
+                        font-size: 14px;
+                        edited(t) => {
+                            FavEdit.intro-edited(t);
+                        }
+                    }
+                }
+            }
+
+            Tile {
+                height: 52px;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        FavEdit.is-public = !FavEdit.is-public;
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    Text {
+                        text: "公开";
+                        font-size: 14px;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    Switch {
+                        checked <=> FavEdit.is-public;
+                    }
+                }
+            }
+        }
+    }
+
+    // 已有封面时的「替换封面 / 移除封面」（基线 SimpleDialog）。
+    if FavEdit.cover-menu: Rectangle {
+        background: #00000052;
+        TouchArea {
+            clicked => {
+                FavEdit.cover-menu = false;
+            }
+        }
+
+        Rectangle {
+            width: min(root.width - 48px, 280px);
+            height: 2 * 38px + 24px;
+            border-radius: 24px;
+            background: Theme.surface-container-highest;
+            clip: true;
+            TouchArea { }
+            VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                MenuRow {
+                    has-icon: false;
+                    text: "替换封面";
+                    clicked => {
+                        FavEdit.cover-menu = false;
+                        FavEdit.replace-cover();
+                    }
+                }
+
+                MenuRow {
+                    has-icon: false;
+                    text: "移除封面";
+                    clicked => {
+                        FavEdit.cover-menu = false;
+                        FavEdit.remove-cover();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 排序页的一行：封面、标题、副标题、上移 / 下移。
+component SortRow inherits Rectangle {
+    in property <image> cover;
+    in property <string> title;
+    in property <string> sub;
+    in property <bool> can-up;
+    in property <bool> can-down;
+    callback up();
+    callback down();
+    height: 84px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 8px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        Rectangle {
+            width: 108px;
+            border-radius: 6px;
+            clip: true;
+            background: Theme.surface-container-highest;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.cover;
+                image-fit: ImageFit.cover;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: root.title;
+                font-size: 14px;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 40px;
+            }
+
+            Text {
+                text: root.sub;
+                font-size: 12px;
+                color: Theme.outline;
+                overflow: elide;
+            }
+        }
+
+        MoveButtons {
+            can-up: root.can-up;
+            can-down: root.can-down;
+            up => {
+                root.up();
+            }
+            down => {
+                root.down();
+            }
+        }
+    }
+}
+
+export component FavFolderSortPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        DoneBar {
+            title: "收藏夹排序";
+            busy: FavFolderSort.submitting;
+            back => {
+                root.back();
+            }
+            done => {
+                FavFolderSort.submit();
+            }
+        }
+
+        ListView {
+            for item[i] in FavFolderSort.items: SortRow {
+                cover: item.cover;
+                title: item.title;
+                sub: item.meta;
+                can-up: i > 0;
+                can-down: i < FavFolderSort.items.length - 1;
+                up => {
+                    FavFolderSort.move(i, i - 1);
+                }
+                down => {
+                    FavFolderSort.move(i, i + 1);
+                }
+            }
+        }
+    }
+}
+
+export component FavItemSortPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        DoneBar {
+            title: FavItemSort.title;
+            busy: FavItemSort.submitting;
+            back => {
+                root.back();
+            }
+            done => {
+                FavItemSort.submit();
+            }
+        }
+
+        list := ListView {
+            // 末尾多一行页脚，和内容行等高（ListView 行高不一时虚拟化会算错）。
+            for i in FavItemSort.items.length + 1: Rectangle {
+                height: 84px;
+                if i < FavItemSort.items.length: SortRow {
+                    cover: FavItemSort.items[i].cover;
+                    title: FavItemSort.items[i].title;
+                    sub: FavItemSort.items[i].up-name;
+                    can-up: i > 0;
+                    can-down: i < FavItemSort.items.length - 1;
+                    up => {
+                        FavItemSort.move(i, i - 1);
+                    }
+                    down => {
+                        FavItemSort.move(i, i + 1);
+                    }
+                }
+                if i == FavItemSort.items.length: Footer {
+                    footer: FavItemSort.footer;
+                    footer-error: FavItemSort.footer-error;
+                    retry => {
+                        FavItemSort.retry();
+                    }
+                }
+            }
+
+            // 基线：滚到离底 300 以内取下一页，取到的接在后面。
+            changed content-y => {
+                if FavItemSort.footer == FooterPhase.idle && -self.content-y + self.visible-height + 300px >= self.content-height {
+                    FavItemSort.load-more();
+                }
+            }
+        }
+    }
+}

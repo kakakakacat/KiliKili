@@ -24,9 +24,10 @@ class HistorySearchController
     return response.list;
   }
 
-  /// 删除接口认的就是这个串，也在同一个列表里唯一，直接拿它当选中态的 id。
+  /// 删除接口认的 id（Rust 算好，`${business}_${kid}`），也在同一个列表里
+  /// 唯一，直接拿它当选中态的 id。
   @override
-  String idOf(HistoryItem item) => '${item.history.business}_${item.kid}';
+  String idOf(HistoryItem item) => item.delId;
 
   /// 搜索页的多选条是自己的，不与别的 tab 共用。
   @override
@@ -37,9 +38,9 @@ class HistorySearchController
 
   final account = Accounts.history;
 
-  Future<void> onDelHistory(int index, int? kid, String? business) async {
+  Future<void> onDelHistory(int index, HistoryItem item) async {
     final res = await RustHistory.delHistory(
-      '${business}_$kid',
+      item.delId,
       account: account,
     );
     if (res.isSuccess) {

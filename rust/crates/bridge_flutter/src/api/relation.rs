@@ -359,3 +359,81 @@ fn flatten<T>(
         )),
     }
 }
+
+// ------------------------------------------------------- 设置关注分组面板（#420）
+//
+// 规则在 `bili_domain::mine`，Slint 宿主用同一套。
+
+/// 面板上列哪些分组：去掉「默认分组」（`tagid == 0`）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn group_panel_tags(tags: Vec<FollowTag>) -> Vec<FollowTag> {
+    bili_domain::mine::group_panel_tags(tags, |t| t.tagid)
+}
+
+/// 勾上（`checked_now`）或取消一个分组之后的组内人数。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn group_count_after_toggle(count: i64, checked_now: bool) -> i64 {
+    bili_domain::mine::group_count_after_toggle(count, checked_now)
+}
+
+/// 分组面板提交参数。
+#[derive(Debug, Clone)]
+pub struct GroupSubmit {
+    /// 接口的 `tagids`；一个都没勾时是 `"0"`。
+    pub tag_ids: String,
+    /// 一个都没勾：按钮文案「保存至默认分组」。
+    pub to_default: bool,
+}
+
+/// 分组面板提交：`selected` 按勾选顺序。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn group_submit(selected: Vec<i64>) -> GroupSubmit {
+    let s = bili_domain::mine::group_submit(&selected);
+    GroupSubmit {
+        tag_ids: s.tag_ids,
+        to_default: s.to_default,
+    }
+}
+
+/// 「设置关注分组」保存后给调用方的结果码：含特别关注（`-10`）为 `-10`，
+/// 否则为 `2`（#430）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn group_save_mod(selected: Vec<i64>) -> i64 {
+    bili_domain::mine::group_save_mod(&selected)
+}
+
+// ------------------------------------------------------- 关注 / 粉丝页（#429）
+//
+// 规则在 `bili_domain::user_list`，Slint 宿主用同一套。
+
+/// 是不是用户自建的关注分组（能改名、删除、排序）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn is_custom_follow_tag(tagid: Option<i64>) -> bool {
+    bili_domain::user_list::is_custom_follow_tag(tagid)
+}
+
+/// 关注列表接口的 `order_type`：`attention` 为「最常访问」，否则「最近关注」。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn follow_order_type(attention: bool) -> String {
+    bili_domain::user_list::follow_order_type(attention).to_owned()
+}
+
+/// 关注列表里的这个人是不是「已关注」。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn follow_user_is_following(attribute: Option<i64>) -> bool {
+    bili_domain::user_list::follow_user_is_following(attribute)
+}
+
+/// 关注 / 取关之后这一行的 `attribute`（`code` 是关注操作的结果码）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn follow_attribute_after_mod(code: i64) -> i64 {
+    bili_domain::user_list::follow_attribute_after_mod(code)
+}

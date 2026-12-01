@@ -5,8 +5,9 @@
 //! 把那一条重新摆出来（它缓存了最近看过的几条，不重新请求）。
 //!
 //! 页号与 `app.slint` 的 `page` 一致：1 每周必看、2 入站必刷、3 搜索、
-//! 4 搜索结果、5 视频详情、6 扫码登录（#408）、7 账号管理（#409）、
-//! 8 登录设备、9 日志表格（#412）。栈空 = 首页（`page == 0`）。
+//! 4 搜索结果、5 视频详情、6 扫码登录（#408）、7 账号管理（#409）、8 登录设备、9 日志表格（#412）、
+//! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
+//! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）。栈空 = 首页（`page == 0`）。
 //!
 //! 线程模型：只在 UI 线程上动，所以用 `thread_local`。
 
@@ -108,6 +109,17 @@ pub fn open_video(bvid: &str) {
     crate::detail::open(bvid);
 }
 
+/// 打开一条视频并从观看记录的位置续播（#422）。返回栈里只记 BV 号：
+/// 返回到这一条时按普通打开处理。
+pub fn open_video_at(bvid: &str, resume: crate::detail::Resume) {
+    if bvid.is_empty() {
+        return;
+    }
+    push(Entry::Video(bvid.to_owned()));
+    set_page(VIDEO_PAGE);
+    crate::detail::open_at(bvid, resume);
+}
+
 /// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，
 /// 返回时直接回到进详情页之前的那一页。对齐 Flutter：合集是在播放页里切换。
 pub fn replace_video(bvid: &str) {
@@ -127,6 +139,72 @@ pub fn replace_video(bvid: &str) {
 
 /// 返回上一页。
 pub fn back() {
+    // 叠在页面上的框先关（#423：选收藏夹、稍后再看的确认框）。
+    if crate::fav_pick::is_open() {
+        crate::fav_pick::close();
+        return;
+    }
+    if crate::later::confirm_open() {
+        crate::later::confirm_cancel();
+        return;
+    }
+    // 收藏夹详情 / 搜索（#424）：先关确认框，多选中先退出多选（基线 popScope）。
+    if crate::fav_detail::confirm_open() {
+        crate::fav_detail::confirm_cancel();
+        return;
+    }
+    // 取消订阅的确认框（#428）。
+    if crate::sub::confirm_open() {
+        crate::sub::confirm_cancel();
+        return;
+    }
+    // 关注分组的输入框 / 删除确认 / 管理菜单 / 设置分组面板（#430），叠在
+    // 所有页面上面，先关。
+    if crate::follow_tags::close_top() {
+        return;
+    }
+    // 关注页「已关注」的菜单、移除粉丝的确认框（#429）。
+    if crate::follow::sheet_open() {
+        crate::follow::close_sheet();
+        return;
+    }
+    if crate::follow::confirm_open() {
+        crate::follow::confirm_cancel();
+        return;
+    }
+    // 黑名单的输入框与确认框（#431）。
+    if crate::blacklist::prompt_open() {
+        crate::blacklist::close_prompt();
+        return;
+    }
+    if crate::blacklist::confirm_open() {
+        crate::blacklist::confirm_cancel();
+        return;
+    }
+    // 编辑收藏夹的封面框（#425）。
+    if crate::fav_edit::cover_menu_open() {
+        crate::fav_edit::close_cover_menu();
+        return;
+    }
+    let page = STATE.with_borrow(|s| {
+        s.as_ref()
+            .and_then(|s| s.window.upgrade())
+            .map_or(0, |app| app.get_page())
+    });
+    // 离开编辑页：上传还在跑就取消（#425）。
+    if page == crate::fav_edit::EDIT_PAGE {
+        crate::fav_edit::leave_edit();
+    }
+    // 详情页的收藏面板（#427）。面板挂在详情页上，别的页（新建收藏夹页）
+    // 返回时不该先关它。
+    if page == VIDEO_PAGE && crate::fav_panel::is_open() {
+        crate::fav_panel::close();
+        return;
+    }
+    if crate::fav_detail::selecting(page) {
+        crate::fav_detail::leave_select(page);
+        return;
+    }
     let top = STATE.with_borrow_mut(|s| {
         let s = s.as_mut()?;
         s.stack.pop()?;

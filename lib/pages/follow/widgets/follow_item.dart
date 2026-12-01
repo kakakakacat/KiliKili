@@ -1,5 +1,6 @@
 import 'package:kilikili/common/widgets/pendant_avatar.dart';
 import 'package:kilikili/services/rust/rust_misc.dart' show FollowUser;
+import 'package:kilikili/services/rust/rust_relation.dart';
 import 'package:kilikili/pages/share/view.dart' show UserModel;
 import 'package:kilikili/utils/feed_back.dart';
 import 'package:kilikili/utils/request_utils.dart';
@@ -25,7 +26,7 @@ class FollowItem extends StatelessWidget {
     final colorScheme = ColorScheme.of(context);
     Widget? followBtn;
     if (isOwner) {
-      final isFollow = item.attribute != -1;
+      final isFollow = RustRelation.followUserIsFollowing(item.attribute);
       followBtn = FilledButton.tonal(
         onPressed: () => RequestUtils.actionRelationMod(
           context: context,

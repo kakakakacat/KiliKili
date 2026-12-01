@@ -1,34 +1,14 @@
 import 'package:kilikili/common/widgets/svg/level_icon.dart';
+import 'package:kilikili/services/rust/rust_fav.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class BiliUtils {
-  static bool isDefaultFav(int? attr) {
-    if (attr == null) {
-      return false;
-    }
-    return (attr & 2) == 0;
-  }
-
+  /// 收藏夹公开/私密的文案。判定（属性位）在 Rust（#420），这里只给文案。
   static String isPublicFavText(int? attr) {
     if (attr == null) {
       return '';
     }
-    return isPublicFav(attr) ? '公开' : '私密';
-  }
-
-  static bool isPublicFav(int attr) {
-    return (attr & 1) == 0;
-  }
-
-  static bool isFavFolderFull(int attr, int count) {
-    if (isDefaultFav(attr)) {
-      return count >= 50000;
-    }
-    return count >= 1000;
-  }
-
-  static bool isCustomFollowTag(int? tagid) {
-    return tagid != null && tagid != 0 && tagid != -10 && tagid != -2;
+    return RustFav.isPublicFolder(attr) ? '公开' : '私密';
   }
 
   // https://s1.hdslb.com/bfs/svg-next/font/2025-10-27/freshspace-zpjpp3aqht.css

@@ -4,7 +4,7 @@ import 'package:kilikili/services/rust/rust_misc.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/member/tags.dart';
 import 'package:kilikili/pages/follow/controller.dart';
-import 'package:kilikili/utils/bili_utils.dart';
+import 'package:kilikili/services/rust/rust_relation.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,7 +27,7 @@ class _FollowTagSortPageState extends State<FollowTagSortPage>
   void initState() {
     super.initState();
     for (final e in widget.controller.tabs) {
-      if (BiliUtils.isCustomFollowTag(e.tagid)) {
+      if (RustRelation.isCustomFollowTag(e.tagid)) {
         _customTags.add(e);
       } else {
         _defTags.add(e);

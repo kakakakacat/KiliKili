@@ -100,3 +100,93 @@ pub struct Relation {
     /// 是否特别关注，`1` 为是。
     pub special: Option<i64>,
 }
+
+// ------------------------------------------------------ 关注 / 粉丝页的判定（#429）
+//
+// 两个宿主（Flutter `lib/pages/follow/`、`lib/pages/fan/` 与 Slint
+// `app-slint/src/follow.rs`）共用。
+
+/// 是不是用户自建的关注分组（能改名、删除、排序）。基线
+/// `BiliUtils.isCustomFollowTag`：「全部关注」（无 id）、默认分组（`0`）、
+/// 特别关注（`-10`）、悄悄关注（`-2`）是服务端固定的那几个。
+#[must_use]
+pub fn is_custom_follow_tag(tagid: Option<i64>) -> bool {
+    tagid.is_some_and(|t| t != 0 && t != -10 && t != -2)
+}
+
+/// 关注列表的排序（基线 `FollowOrderType`）：接口 `order_type` 的取值。
+/// 空串＝最近关注，`attention`＝最常访问。
+#[must_use]
+pub fn follow_order_type(attention: bool) -> &'static str {
+    if attention { "attention" } else { "" }
+}
+
+/// 关注列表里的这个人现在是不是「已关注」（按钮显示「已关注」还是「关注」）。
+/// 基线 `FollowItem`：`attribute != -1`，缺失也算已关注。
+#[must_use]
+pub fn follow_user_is_following(attribute: Option<i64>) -> bool {
+    attribute != Some(-1)
+}
+
+/// 关注 / 取关之后的结果码（基线 `RequestUtils.actionRelationMod` 回调的
+/// 参数）：关注成功、移出特别关注、设置分组后为 [`MOD_FOLLOWED`]，取消关注为
+/// [`MOD_UNFOLLOWED`]，加入特别关注为 [`MOD_SPECIAL_ADDED`]。
+pub const MOD_FOLLOWED: i64 = 2;
+/// 见 [`MOD_FOLLOWED`]。
+pub const MOD_UNFOLLOWED: i64 = 0;
+/// 见 [`MOD_FOLLOWED`]。
+pub const MOD_SPECIAL_ADDED: i64 = -10;
+
+/// 关注列表里一行在关注 / 取关之后的 `attribute`（基线 `FollowChildPage`
+/// 的 `afterMod`：取关记成 `-1`，其余记成 `0`）。只用来配合
+/// [`follow_user_is_following`] 切按钮，不是服务端的真实位掩码。
+#[must_use]
+pub fn follow_attribute_after_mod(code: i64) -> i64 {
+    if code == MOD_UNFOLLOWED { -1 } else { 0 }
+}
+
+/// `relation/modify` 的 `act`：关注、取关、移除粉丝（基线
+/// `RequestUtils.actionRelationMod` 与 `FansController.onRemoveFan`）。
+pub const RELATION_ACT_FOLLOW: i64 = 1;
+/// 见 [`RELATION_ACT_FOLLOW`]。
+pub const RELATION_ACT_UNFOLLOW: i64 = 2;
+/// 见 [`RELATION_ACT_FOLLOW`]。
+pub const RELATION_ACT_REMOVE_FAN: i64 = 7;
+/// 关注页、粉丝页发 `relation/modify` 时的 `re_src`（基线写死的 11）。
+pub const RELATION_RE_SRC_LIST: i64 = 11;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_tags_exclude_the_fixed_ones() {
+        for fixed in [None, Some(0), Some(-10), Some(-2)] {
+            assert!(!is_custom_follow_tag(fixed), "{fixed:?}");
+        }
+        assert!(is_custom_follow_tag(Some(12345)));
+        assert!(is_custom_follow_tag(Some(-1)));
+    }
+
+    #[test]
+    fn order_type_values() {
+        assert_eq!(follow_order_type(false), "");
+        assert_eq!(follow_order_type(true), "attention");
+    }
+
+    #[test]
+    fn following_flag_and_after_mod() {
+        assert!(follow_user_is_following(None));
+        assert!(follow_user_is_following(Some(2)));
+        assert!(!follow_user_is_following(Some(-1)));
+        assert_eq!(follow_attribute_after_mod(MOD_UNFOLLOWED), -1);
+        assert!(!follow_user_is_following(Some(follow_attribute_after_mod(
+            MOD_UNFOLLOWED
+        ))));
+        for code in [MOD_FOLLOWED, MOD_SPECIAL_ADDED] {
+            assert!(follow_user_is_following(Some(follow_attribute_after_mod(
+                code
+            ))));
+        }
+    }
+}

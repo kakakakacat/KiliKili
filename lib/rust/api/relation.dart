@@ -11,7 +11,7 @@ import 'package:kilikili/rust/api/transport.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `flatten`, `split`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 取关注分组清单。
 Future<FollowTagsResult> fetchFollowUpTags({
@@ -139,6 +139,44 @@ Future<WriteResult> specialAction({
   add: add,
 );
 
+/// 面板上列哪些分组：去掉「默认分组」（`tagid == 0`）。
+List<FollowTag> groupPanelTags({required List<FollowTag> tags}) =>
+    RustLib.instance.api.crateApiRelationGroupPanelTags(tags: tags);
+
+/// 勾上（`checked_now`）或取消一个分组之后的组内人数。
+PlatformInt64 groupCountAfterToggle({
+  required PlatformInt64 count,
+  required bool checkedNow,
+}) => RustLib.instance.api.crateApiRelationGroupCountAfterToggle(
+  count: count,
+  checkedNow: checkedNow,
+);
+
+/// 分组面板提交：`selected` 按勾选顺序。
+GroupSubmit groupSubmit({required Int64List selected}) =>
+    RustLib.instance.api.crateApiRelationGroupSubmit(selected: selected);
+
+/// 「设置关注分组」保存后给调用方的结果码：含特别关注（`-10`）为 `-10`，
+/// 否则为 `2`（#430）。
+PlatformInt64 groupSaveMod({required Int64List selected}) =>
+    RustLib.instance.api.crateApiRelationGroupSaveMod(selected: selected);
+
+/// 是不是用户自建的关注分组（能改名、删除、排序）。
+bool isCustomFollowTag({PlatformInt64? tagid}) =>
+    RustLib.instance.api.crateApiRelationIsCustomFollowTag(tagid: tagid);
+
+/// 关注列表接口的 `order_type`：`attention` 为「最常访问」，否则「最近关注」。
+String followOrderType({required bool attention}) =>
+    RustLib.instance.api.crateApiRelationFollowOrderType(attention: attention);
+
+/// 关注列表里的这个人是不是「已关注」。
+bool followUserIsFollowing({PlatformInt64? attribute}) => RustLib.instance.api
+    .crateApiRelationFollowUserIsFollowing(attribute: attribute);
+
+/// 关注 / 取关之后这一行的 `attribute`（`code` 是关注操作的结果码）。
+PlatformInt64 followAttributeAfterMod({required PlatformInt64 code}) =>
+    RustLib.instance.api.crateApiRelationFollowAttributeAfterMod(code: code);
+
 /// 新建分组的结果。成功时 `data` 是服务端分配的 `tagid`。
 class CreatedTagResult {
   final PlatformInt64? data;
@@ -234,6 +272,31 @@ class FollowTagsResult {
           errorKind == other.errorKind &&
           errorDetail == other.errorDetail &&
           errorCode == other.errorCode;
+}
+
+/// 分组面板提交参数。
+class GroupSubmit {
+  /// 接口的 `tagids`；一个都没勾时是 `"0"`。
+  final String tagIds;
+
+  /// 一个都没勾：按钮文案「保存至默认分组」。
+  final bool toDefault;
+
+  const GroupSubmit({
+    required this.tagIds,
+    required this.toDefault,
+  });
+
+  @override
+  int get hashCode => tagIds.hashCode ^ toDefault.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GroupSubmit &&
+          runtimeType == other.runtimeType &&
+          tagIds == other.tagIds &&
+          toDefault == other.toDefault;
 }
 
 /// 当前账号与某个人的关系。

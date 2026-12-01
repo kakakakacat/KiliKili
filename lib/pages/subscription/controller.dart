@@ -43,10 +43,7 @@ class SubController extends CommonListController<SubList, SubItem> {
           ),
           TextButton(
             onPressed: () async {
-              final res = await RustFav.cancelSub(
-                id: subFolderItem.id!,
-                type: subFolderItem.kind!,
-              );
+              final res = await RustFav.cancelSub(subFolderItem);
               if (res.isSuccess) {
                 loadingState
                   ..value.data!.remove(subFolderItem)

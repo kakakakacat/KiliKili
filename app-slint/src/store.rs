@@ -82,6 +82,13 @@ impl Store {
         }
     }
 
+    /// 与本存储同目录的另一个文件（量大、要整份读写的数据单独成文件，例如
+    /// 「我的评论」的本地记录，#432）。`KK_STORE` 指到别处时跟着走，调试出图
+    /// 不会碰到真实数据。没有存储位置（移动端暂未定）时为 `None`。
+    pub fn sibling(&self, file_name: &str) -> Option<PathBuf> {
+        self.path.as_deref().map(|p| p.with_file_name(file_name))
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Map<String, Value>> {
         self.data.lock().unwrap_or_else(|e| e.into_inner())
     }

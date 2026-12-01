@@ -41,20 +41,14 @@ class SpaceSettingController
   /// 这一项当前是「开」还是「关」。
   ///
   /// 反相的那几项（`disable_*` 一族）要取反才是界面上说的那个意思，判据
-  /// 由 Rust 给（`reversed`）——读错它就是把用户的隐私设置显示反。
-  bool isOn(PrivacySetting item) {
-    final value = values[item.key];
-    if (value == null) return false;
-    return item.reversed ? value == 0 : value == 1;
-  }
+  /// 在 Rust（#469 起 Slint 共用）——读错它就是把用户的隐私设置显示反。
+  bool isOn(PrivacySetting item) =>
+      RustUser.privacyIsOn(item, values[item.key]);
 
   /// 拨动一项。只改本地状态，提交在 [onMod]。
   void toggle(PrivacySetting item, [bool? on]) {
     hasMod ??= true;
-    final next = on ?? !isOn(item);
-    values[item.key] = item.reversed
-        ? (next ? 0 : 1)
-        : (next ? 1 : 0);
+    values[item.key] = RustUser.privacyValue(item, on ?? !isOn(item));
   }
 
   @override

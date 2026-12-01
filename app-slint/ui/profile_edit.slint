@@ -1,0 +1,570 @@
+// 编辑资料页与空间隐私设置页（#469，EPIC #352 模块 6）。照 Flutter
+// `EditProfilePage`（「账号资料」：头像、昵称、性别、出生年月、个性签名 |
+// 头像挂件 | UID | 哔哩哔哩认证，组间一道 16px 的粗分隔）与 `SpaceSettingPage`
+// （「空间设置」：三组开关，组间 12px 粗分隔）。
+//
+// 取数、提交、长度上限、开关判据都在 Rust（src/profile_edit.rs），这里只摆放、
+// 把点击交回去。
+import { DatePickerPopup, Date, Switch, Spinner, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase } from "feed_grid.slint";
+import { TextButton } from "history_page.slint";
+import { TopBar } from "follow_page.slint";
+
+export struct PrivacyRow {
+    label: string,
+    on: bool,
+    // 这一项是不是一组的第一项（上面画粗分隔）。
+    group-start: bool,
+    // 正在提交：开关先拨过去，回来前不让再拨。
+    busy: bool,
+}
+
+export global ProfileEdit {
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <image> face;
+    in property <string> name;
+    in property <string> sign;
+    in property <string> birthday;
+    // 0 保密、1 男、2 女；-1 未知。
+    in property <int> sex: -1;
+    in property <string> sex-text;
+    in property <string> uid;
+    in property <bool> uploading;
+
+    // 输入框：0 不显示、1 昵称、2 个性签名。
+    in property <int> edit-field;
+    in property <string> edit-original;
+    in-out property <string> edit-text;
+    in property <bool> sex-shown;
+
+    // 日期框的初值；`date-token` 一变页面就弹框。
+    in property <int> date-year: 2000;
+    in property <int> date-month: 1;
+    in property <int> date-day: 1;
+    in property <int> date-token;
+
+    callback retry();
+    callback face-clicked();
+    callback name-clicked();
+    callback sex-clicked();
+    callback birthday-clicked();
+    callback sign-clicked();
+    callback pendant-clicked();
+    callback uid-clicked();
+    callback official-clicked();
+    callback edit-accept(string);
+    callback edit-cancel();
+    // 输入框内容变了：Rust 按长度上限截断后写回。
+    callback text-edited(string);
+    callback sex-picked(int);
+    callback sex-cancel();
+    callback birthday-picked(int, int, int);
+}
+
+export global SpaceSetting {
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <[PrivacyRow]> rows;
+    callback retry();
+    callback toggle(int);
+}
+
+// 组间粗分隔（基线 `Divider(thickness: 16 / 12)`，分隔色 10% 透明度）。
+component Gap inherits Rectangle {
+    in property <length> size: 16px;
+    height: size;
+    background: Theme.outline.with-alpha(0.1);
+}
+
+component Hairline inherits Rectangle {
+    height: 1px;
+    background: Theme.outline.with-alpha(0.1);
+}
+
+// 一行（基线 `_item`：左标题、右侧灰字或头像、末尾「>」）。
+component Item inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    in property <bool> arrow: true;
+    in property <length> row-height: 48px;
+    callback clicked();
+    height: row-height;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 12px;
+        Text {
+            text: root.title;
+            font-size: 14px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            Text {
+                x: 0;
+                width: parent.width;
+                text: root.text;
+                font-size: 14px;
+                color: Theme.outline;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                @children
+            }
+        }
+
+        Rectangle {
+            width: 24px;
+            if root.arrow: Image {
+                source: @image-url("icons/chevron_right.svg");
+                width: 24px;
+                height: 24px;
+                colorize: Theme.outline;
+            }
+        }
+    }
+}
+
+// 加载中 / 失败（可重试）。
+component Status inherits Rectangle {
+    in property <FeedPhase> phase;
+    in property <string> error;
+    callback retry();
+    if phase == FeedPhase.loading: Spinner {
+        width: 40px;
+        height: 40px;
+        indeterminate: true;
+    }
+    if phase == FeedPhase.error: VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        Text {
+            text: root.error == "" ? "没有数据" : root.error;
+            font-size: 14px;
+            color: Theme.outline;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            TextButton {
+                text: "重试";
+                clicked => {
+                    root.retry();
+                }
+            }
+        }
+    }
+}
+
+// 改昵称 / 签名（基线 AlertDialog：昵称一行、签名四行，取消 / 确定）。
+component EditBox inherits Rectangle {
+    in property <bool> multi-line;
+    in property <string> title;
+    background: #00000052;
+    init => {
+        if root.multi-line {
+            area.focus();
+        } else {
+            input.focus();
+        }
+    }
+    TouchArea {
+        clicked => {
+            ProfileEdit.edit-cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 360px);
+        height: box.preferred-height;
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 24px;
+            padding-bottom: 14px;
+            spacing: 16px;
+            Text {
+                text: "修改" + root.title;
+                font-size: 22px;
+                color: Theme.on-surface;
+            }
+
+            // 两种输入框都常驻（`if` 里的元素 id 在 init 里访问不到），按
+            // multi-line 显示一个。
+            Rectangle {
+                height: root.multi-line ? 110px : 44px;
+                Rectangle {
+                    visible: !root.multi-line;
+                    y: parent.height - self.height;
+                    height: input.has-focus ? 2px : 1px;
+                    background: input.has-focus ? Theme.primary : Theme.outline;
+                }
+
+                Text {
+                    visible: !root.multi-line && input.text == "";
+                    text: ProfileEdit.edit-original;
+                    font-size: 14px;
+                    color: Theme.outline;
+                    x: 0;
+                    vertical-alignment: center;
+                }
+
+                input := TextInput {
+                    visible: !root.multi-line;
+                    x: 0;
+                    width: parent.width;
+                    text <=> ProfileEdit.edit-text;
+                    font-size: 14px;
+                    color: Theme.on-surface;
+                    selection-background-color: Theme.primary-container;
+                    vertical-alignment: center;
+                    single-line: true;
+                    edited => {
+                        ProfileEdit.text-edited(self.text);
+                    }
+                    accepted => {
+                        ProfileEdit.edit-accept(self.text);
+                    }
+                }
+
+                area := TextEdit {
+                    visible: root.multi-line;
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    text <=> ProfileEdit.edit-text;
+                    placeholder-text: ProfileEdit.edit-original;
+                    wrap: word-wrap;
+                    font-size: 14px;
+                    edited(t) => {
+                        ProfileEdit.text-edited(t);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                TextButton {
+                    text: "取消";
+                    tint: Theme.outline;
+                    clicked => {
+                        ProfileEdit.edit-cancel();
+                    }
+                }
+
+                TextButton {
+                    text: "确定";
+                    clicked => {
+                        ProfileEdit.edit-accept(ProfileEdit.edit-text);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 选性别（基线 SimpleDialog：男 / 保密 / 女，当前那项打勾、不可点）。
+component SexBox inherits Rectangle {
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            ProfileEdit.sex-cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 280px);
+        height: 3 * 40px + 24px;
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        clip: true;
+        TouchArea { }
+        VerticalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            for opt in [{ v: 1, t: "男" }, { v: 0, t: "保密" }, { v: 2, t: "女" }]: Rectangle {
+                height: 40px;
+                background: touch.has-hover && opt.v != ProfileEdit.sex ? Theme.hover-fill : transparent;
+                touch := TouchArea {
+                    mouse-cursor: opt.v == ProfileEdit.sex ? MouseCursor.default : MouseCursor.pointer;
+                    clicked => {
+                        if opt.v != ProfileEdit.sex {
+                            ProfileEdit.sex-picked(opt.v);
+                        }
+                    }
+                }
+
+                Text {
+                    x: 26px;
+                    text: opt.t;
+                    font-size: 14px;
+                    color: opt.v == ProfileEdit.sex ? Theme.outline : Theme.on-surface;
+                    vertical-alignment: center;
+                }
+
+                if opt.v == ProfileEdit.sex: Image {
+                    x: parent.width - self.width - 20px;
+                    source: @image-url("icons/check.svg");
+                    width: 22px;
+                    height: 22px;
+                    colorize: Theme.on-surface;
+                }
+            }
+        }
+    }
+}
+
+export component ProfileEditPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    // Rust 弹日期框：盯着 token。
+    property <int> date-token: ProfileEdit.date-token;
+    changed date-token => {
+        picker.show();
+    }
+
+    picker := DatePickerPopup {
+        x: (root.width - self.width) / 2;
+        y: max(0px, (root.height - self.height) / 2);
+        title: "出生年月";
+        date: { year: ProfileEdit.date-year, month: ProfileEdit.date-month, day: ProfileEdit.date-day };
+        accepted(d) => {
+            self.close();
+            ProfileEdit.birthday-picked(d.year, d.month, d.day);
+        }
+        canceled => {
+            self.close();
+        }
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: "账号资料";
+            back => {
+                root.back();
+            }
+        }
+
+        body := Rectangle {
+            Status {
+                visible: ProfileEdit.phase != FeedPhase.ready;
+                phase: ProfileEdit.phase;
+                error: ProfileEdit.error;
+                retry => {
+                    ProfileEdit.retry();
+                }
+            }
+
+            if ProfileEdit.phase == FeedPhase.ready: VerticalLayout {
+                alignment: start;
+                Gap { }
+                Item {
+                    title: "头像";
+                    row-height: 72px;
+                    clicked => {
+                        ProfileEdit.face-clicked();
+                    }
+                    if ProfileEdit.uploading: Spinner {
+                        width: 20px;
+                        height: 20px;
+                        y: (parent.height - self.height) / 2;
+                        indeterminate: true;
+                    }
+                    Rectangle {
+                        width: 55px;
+                        height: 55px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: self.width / 2;
+                        clip: true;
+                        background: Theme.surface-container-highest;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: ProfileEdit.face;
+                            image-fit: ImageFit.cover;
+                        }
+                    }
+                }
+
+                Hairline { }
+                Item {
+                    title: "昵称";
+                    text: ProfileEdit.name;
+                    clicked => {
+                        ProfileEdit.name-clicked();
+                    }
+                }
+
+                Hairline { }
+                Item {
+                    title: "性别";
+                    text: ProfileEdit.sex-text;
+                    clicked => {
+                        ProfileEdit.sex-clicked();
+                    }
+                }
+
+                Hairline { }
+                Item {
+                    title: "出生年月";
+                    text: ProfileEdit.birthday;
+                    clicked => {
+                        ProfileEdit.birthday-clicked();
+                    }
+                }
+
+                Hairline { }
+                Item {
+                    title: "个性签名";
+                    text: ProfileEdit.sign;
+                    clicked => {
+                        ProfileEdit.sign-clicked();
+                    }
+                }
+
+                Gap { }
+                Item {
+                    title: "头像挂件";
+                    clicked => {
+                        ProfileEdit.pendant-clicked();
+                    }
+                }
+
+                Gap { }
+                Item {
+                    title: "UID";
+                    text: ProfileEdit.uid;
+                    arrow: false;
+                    clicked => {
+                        ProfileEdit.uid-clicked();
+                    }
+                }
+
+                Gap { }
+                Item {
+                    title: "哔哩哔哩认证";
+                    clicked => {
+                        ProfileEdit.official-clicked();
+                    }
+                }
+
+                Gap { }
+            }
+        }
+    }
+
+    if ProfileEdit.edit-field != 0: EditBox {
+        multi-line: ProfileEdit.edit-field == 2;
+        title: ProfileEdit.edit-field == 1 ? "昵称" : "个性签名";
+    }
+
+    if ProfileEdit.sex-shown: SexBox { }
+}
+
+export component SpaceSettingPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "空间设置";
+            back => {
+                root.back();
+            }
+        }
+
+        body := Rectangle {
+            Status {
+                visible: SpaceSetting.phase != FeedPhase.ready;
+                phase: SpaceSetting.phase;
+                error: SpaceSetting.error;
+                retry => {
+                    SpaceSetting.retry();
+                }
+            }
+
+            Flickable {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                visible: SpaceSetting.phase == FeedPhase.ready;
+                content-height: list.preferred-height + 100px;
+                list := VerticalLayout {
+                    width: body.width;
+                    alignment: start;
+                    for row[i] in SpaceSetting.rows: VerticalLayout {
+                        if row.group-start: Gap {
+                            size: 12px;
+                        }
+                        if !row.group-start: Rectangle {
+                            height: 1px;
+                            Rectangle {
+                                x: 16px;
+                                width: parent.width - 16px;
+                                background: Theme.outline.with-alpha(0.1);
+                            }
+                        }
+                        Rectangle {
+                            height: 48px;
+                            background: touch.has-hover ? Theme.hover-fill : transparent;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 12px;
+                                Text {
+                                    text: row.label;
+                                    font-size: 14px;
+                                    color: Theme.on-surface;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+
+                                // 开关只显示：点在整行的 TouchArea 上（盖在它上面），
+                                // 免得 Switch 自己翻转后断开与 `row.on` 的绑定。
+                                Switch {
+                                    checked: row.on;
+                                    enabled: !row.busy;
+                                }
+                            }
+
+                            touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    SpaceSetting.toggle(i);
+                                }
+                            }
+                        }
+                    }
+                    // 基线末尾一道粗分隔。
+                    if SpaceSetting.rows.length > 0: Gap {
+                        size: 12px;
+                    }
+                }
+            }
+        }
+    }
+}

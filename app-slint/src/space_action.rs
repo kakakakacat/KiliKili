@@ -12,14 +12,14 @@
 //! （#457 / #460），分组面板保存后的状态是 `mine::group_save_mod`。这里只管
 //! 什么时候发、弹什么框、成功后经 [`crate::space`] 写回状态。
 //!
-//! - **关注按钮**：自己 →「编辑资料」（#469，先提示）；已拉黑 → 直接解除拉黑；
+//! - **关注按钮**：自己 →「编辑资料」（#469，[`crate::profile_edit`]）；已拉黑 → 直接解除拉黑；
 //!   未登录 →「账号未登录」；未关注 → 关注；已关注 → 先取关系（要知道是不是
 //!   特别关注、在哪些分组），再弹「加入 / 移除特别关注、设置分组、取消关注」。
 //! - **拉黑**：未登录直接本地屏蔽（#431 的集合）并提示「屏蔽成功」；登录后弹
 //!   「本地屏蔽 / 取消 / 确认」。拉黑 / 解除失败时同基线不提示（只打日志）。
 //! - **菜单**：分享在桌面是复制链接（基线 `ShareUtils.shareText` 桌面同）；
 //!   「添加至桌面」是 Android 平台胶水，随 #448；网页投稿见 [`crate::space_web`]；空间设置
-//!   （#469）、动态（模块 7）还没迁移，点了提示。登录设备与三种日志（#412）
+//!   见 [`crate::profile_edit`]（#469）；动态（模块 7）还没迁移，点了提示。登录设备与三种日志（#412）
 //!   从顶栏头像的右键菜单挪到这里（与 Flutter 一致）。
 //! - **举报**：「网页举报」与抽奖链接基线是应用内网页，这里用系统浏览器打开。
 //! - **预约**：基线不判登录，未登录时由服务端回错误，照搬。
@@ -238,7 +238,7 @@ pub fn follow() {
         return;
     };
     if snap.owner {
-        not_migrated("编辑资料");
+        crate::profile_edit::open_profile();
     } else if space_rules::space_relation_is_blocked(snap.relation) {
         toggle_block(snap.mid, snap.relation);
     } else if !logged_in() {
@@ -503,7 +503,7 @@ fn menu_choose(i: i32) {
         SpaceMenuItem::LoginLog => app.invoke_open_log(0),
         SpaceMenuItem::CoinLog => app.invoke_open_log(1),
         SpaceMenuItem::ExpLog => app.invoke_open_log(2),
-        SpaceMenuItem::SpaceSetting => not_migrated("空间设置"),
+        SpaceMenuItem::SpaceSetting => crate::profile_edit::open_privacy(),
         SpaceMenuItem::FollowTime => follow_time(mid, snap.name.unwrap_or_default()),
         SpaceMenuItem::Report => open_report(mid, snap.name.unwrap_or_default()),
     }

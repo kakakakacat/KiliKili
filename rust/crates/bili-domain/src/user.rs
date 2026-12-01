@@ -126,6 +126,53 @@ pub struct PrivacySetting {
     pub group: i64,
 }
 
+/// 隐私开关在值 `value` 下是不是「开」（界面上说的那个意思，#469）。
+///
+/// 反相的那几项（`disable_*` 一族）`0` 才是开。服务端没下发（`None`）时按
+/// 「关」显示——与基线 `SpaceSettingController.isOn` 一致；两个宿主读同一份
+/// 判据，不会一端显示反。
+#[must_use]
+pub fn privacy_is_on(reversed: bool, value: Option<i64>) -> bool {
+    match value {
+        Some(v) if reversed => v == 0,
+        Some(v) => v == 1,
+        None => false,
+    }
+}
+
+/// 把开关拨到 `on` 时要提交给服务端的值（[`privacy_is_on`] 的反函数）。
+#[must_use]
+pub fn privacy_value(reversed: bool, on: bool) -> i64 {
+    i64::from(on != reversed)
+}
+
+#[cfg(test)]
+mod privacy_tests {
+    use super::*;
+
+    #[test]
+    fn reversed_switches_are_on_at_zero() {
+        assert!(privacy_is_on(false, Some(1)));
+        assert!(!privacy_is_on(false, Some(0)));
+        assert!(privacy_is_on(true, Some(0)));
+        assert!(!privacy_is_on(true, Some(1)));
+        assert!(!privacy_is_on(false, None), "没下发按关");
+        assert!(!privacy_is_on(true, None), "没下发按关，反相也一样");
+    }
+
+    #[test]
+    fn value_round_trips() {
+        for reversed in [false, true] {
+            for on in [false, true] {
+                let v = privacy_value(reversed, on);
+                assert_eq!(privacy_is_on(reversed, Some(v)), on);
+            }
+        }
+        assert_eq!(privacy_value(true, true), 0);
+        assert_eq!(privacy_value(false, true), 1);
+    }
+}
+
 /// 订阅的收藏夹/合集，一页。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct SubList {

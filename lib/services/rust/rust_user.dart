@@ -222,6 +222,15 @@ abstract final class RustUser {
     'lesson_video': '投稿视频列表中展现课堂视频',
   };
 
+  /// 隐私开关在值 [value] 下是不是「开」。反相项 0 才是开、没下发按关，
+  /// 判据在 Rust（`bili_domain::user::privacy_is_on`，#469 两个宿主共用）。
+  static bool privacyIsOn(rust_api.PrivacySetting item, int? value) =>
+      rust_api.privacyIsOn(reversed: item.reversed, value: value);
+
+  /// 把开关拨到 [on] 时要提交的值（[privacyIsOn] 的反函数）。
+  static int privacyValue(rust_api.PrivacySetting item, bool on) =>
+      rust_api.privacyValue(reversed: item.reversed, turnOn: on);
+
   /// 订阅的收藏夹/合集一页。
   static Future<LoadingState<rust_api.SubList>> userSubFolder({
     required int mid,

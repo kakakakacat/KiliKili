@@ -23307,13 +23307,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   GuardItem dco_decode_guard_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return GuardItem(
       uid: dco_decode_opt_box_autoadd_i_64(arr[0]),
       username: dco_decode_opt_String(arr[1]),
       face: dco_decode_opt_String(arr[2]),
       guardLevel: dco_decode_opt_box_autoadd_i_64(arr[3]),
+      pendant: dco_decode_opt_String(arr[4]),
     );
   }
 
@@ -25998,8 +25999,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LiveMedalWallItem dco_decode_live_medal_wall_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return LiveMedalWallItem(
       wearingStatus: dco_decode_opt_box_autoadd_i_64(arr[0]),
       targetName: dco_decode_opt_String(arr[1]),
@@ -26008,6 +26009,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       liveStatus: dco_decode_opt_box_autoadd_i_64(arr[4]),
       official: dco_decode_opt_box_autoadd_i_64(arr[5]),
       medal: dco_decode_opt_box_autoadd_live_medal(arr[6]),
+      living: dco_decode_bool(arr[7]),
+      wearing: dco_decode_bool(arr[8]),
+      officialType: dco_decode_opt_box_autoadd_i_32(arr[9]),
     );
   }
 
@@ -26793,11 +26797,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   MemberGuardPage dco_decode_member_guard_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return MemberGuardPage(
       hasMore: dco_decode_opt_box_autoadd_i_64(arr[0]),
-      items: dco_decode_list_guard_item(arr[1]),
+      isEnd: dco_decode_bool(arr[1]),
+      tops: dco_decode_list_guard_item(arr[2]),
+      items: dco_decode_list_guard_item(arr[3]),
     );
   }
 
@@ -33662,12 +33668,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   UpowerLevel dco_decode_upower_level(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return UpowerLevel(
       privilegeType: dco_decode_opt_box_autoadd_i_64(arr[0]),
       name: dco_decode_opt_String(arr[1]),
       memberTotal: dco_decode_opt_box_autoadd_i_64(arr[2]),
+      label: dco_decode_String(arr[3]),
     );
   }
 
@@ -33675,13 +33682,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   UpowerRank dco_decode_upower_rank(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return UpowerRank(
       items: dco_decode_list_upower_rank_item(arr[0]),
       privilegeType: dco_decode_opt_box_autoadd_i_64(arr[1]),
       tabs: dco_decode_list_prim_i_32_strict(arr[2]),
       levels: dco_decode_list_upower_level(arr[3]),
+      tabLevels: dco_decode_list_upower_level(arr[4]),
     );
   }
 
@@ -38646,11 +38654,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_username = sse_decode_opt_String(deserializer);
     var var_face = sse_decode_opt_String(deserializer);
     var var_guardLevel = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_pendant = sse_decode_opt_String(deserializer);
     return GuardItem(
       uid: var_uid,
       username: var_username,
       face: var_face,
       guardLevel: var_guardLevel,
+      pendant: var_pendant,
     );
   }
 
@@ -42805,6 +42815,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_liveStatus = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_official = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_medal = sse_decode_opt_box_autoadd_live_medal(deserializer);
+    var var_living = sse_decode_bool(deserializer);
+    var var_wearing = sse_decode_bool(deserializer);
+    var var_officialType = sse_decode_opt_box_autoadd_i_32(deserializer);
     return LiveMedalWallItem(
       wearingStatus: var_wearingStatus,
       targetName: var_targetName,
@@ -42813,6 +42826,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       liveStatus: var_liveStatus,
       official: var_official,
       medal: var_medal,
+      living: var_living,
+      wearing: var_wearing,
+      officialType: var_officialType,
     );
   }
 
@@ -43675,8 +43691,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   MemberGuardPage sse_decode_member_guard_page(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_hasMore = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_isEnd = sse_decode_bool(deserializer);
+    var var_tops = sse_decode_list_guard_item(deserializer);
     var var_items = sse_decode_list_guard_item(deserializer);
-    return MemberGuardPage(hasMore: var_hasMore, items: var_items);
+    return MemberGuardPage(
+      hasMore: var_hasMore,
+      isEnd: var_isEnd,
+      tops: var_tops,
+      items: var_items,
+    );
   }
 
   @protected
@@ -53051,10 +53074,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_privilegeType = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_name = sse_decode_opt_String(deserializer);
     var var_memberTotal = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_label = sse_decode_String(deserializer);
     return UpowerLevel(
       privilegeType: var_privilegeType,
       name: var_name,
       memberTotal: var_memberTotal,
+      label: var_label,
     );
   }
 
@@ -53065,11 +53090,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_privilegeType = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_tabs = sse_decode_list_prim_i_32_strict(deserializer);
     var var_levels = sse_decode_list_upower_level(deserializer);
+    var var_tabLevels = sse_decode_list_upower_level(deserializer);
     return UpowerRank(
       items: var_items,
       privilegeType: var_privilegeType,
       tabs: var_tabs,
       levels: var_levels,
+      tabLevels: var_tabLevels,
     );
   }
 
@@ -57782,6 +57809,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.username, serializer);
     sse_encode_opt_String(self.face, serializer);
     sse_encode_opt_box_autoadd_i_64(self.guardLevel, serializer);
+    sse_encode_opt_String(self.pendant, serializer);
   }
 
   @protected
@@ -61252,6 +61280,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.liveStatus, serializer);
     sse_encode_opt_box_autoadd_i_64(self.official, serializer);
     sse_encode_opt_box_autoadd_live_medal(self.medal, serializer);
+    sse_encode_bool(self.living, serializer);
+    sse_encode_bool(self.wearing, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.officialType, serializer);
   }
 
   @protected
@@ -61893,6 +61924,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_box_autoadd_i_64(self.hasMore, serializer);
+    sse_encode_bool(self.isEnd, serializer);
+    sse_encode_list_guard_item(self.tops, serializer);
     sse_encode_list_guard_item(self.items, serializer);
   }
 
@@ -69665,6 +69698,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.privilegeType, serializer);
     sse_encode_opt_String(self.name, serializer);
     sse_encode_opt_box_autoadd_i_64(self.memberTotal, serializer);
+    sse_encode_String(self.label, serializer);
   }
 
   @protected
@@ -69674,6 +69708,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.privilegeType, serializer);
     sse_encode_list_prim_i_32_strict(self.tabs, serializer);
     sse_encode_list_upower_level(self.levels, serializer);
+    sse_encode_list_upower_level(self.tabLevels, serializer);
   }
 
   @protected

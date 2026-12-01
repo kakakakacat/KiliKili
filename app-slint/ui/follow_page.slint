@@ -234,6 +234,9 @@ export component UserGrid inherits Rectangle {
     in property <string> footer-error;
     in property <int> scroll-token;
     in property <length> bottom-pad: 0px;
+    // 列表上方留给页面自己摆的头部（大航海的前三名，#467）。非 0 时即使
+    // 列表为空也算有内容、不显示空态。
+    in property <length> top-pad: 0px;
     out property <int> cols: max(1, ceil(root.width / max-cell-w));
     out property <length> cell-w: root.width / cols;
     out property <length> cell-h: 66px;
@@ -244,7 +247,7 @@ export component UserGrid inherits Rectangle {
         mod(i, cols) * cell-w
     }
     pure public function cell-y(i: int) -> length {
-        floor(i / cols) * cell-h
+        top-pad + floor(i / cols) * cell-h
     }
 
     changed scroll-token => {
@@ -252,8 +255,8 @@ export component UserGrid inherits Rectangle {
     }
 
     property <int> rows: ceil(count / cols);
-    property <bool> show-list: phase == FeedPhase.ready && count > 0;
-    property <length> body-h: show-list ? rows * cell-h + 64px + bottom-pad : root.height;
+    property <bool> show-list: phase == FeedPhase.ready && (count > 0 || top-pad > 0);
+    property <length> body-h: show-list ? top-pad + rows * cell-h + 64px + bottom-pad : root.height;
 
     function maybe-load-more() {
         if phase == FeedPhase.ready && footer == FooterPhase.idle && count > 0 {
@@ -317,7 +320,7 @@ export component UserGrid inherits Rectangle {
         }
         if show-list: Footer {
             x: 0;
-            y: rows * cell-h;
+            y: top-pad + rows * cell-h;
             width: root.width;
             height: 64px;
             footer: root.footer;

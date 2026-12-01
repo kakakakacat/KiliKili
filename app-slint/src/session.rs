@@ -73,6 +73,13 @@ pub mod api {
     pub const VIDEO_VIEW: &str = "/x/web-interface/wbi/view";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
+    // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
+    // `memberGuard` / `liveMedalWall`（后两条挂在直播域上，写全地址同基线）。
+    pub const UPOWER_RANK: &str = "/x/upower/up/member/rank/v2";
+    pub const MEMBER_GUARD: &str =
+        "https://api.live.bilibili.com/xlive/app-ucenter/v1/guard/MainGuardCardAll";
+    pub const LIVE_MEDAL_WALL: &str =
+        "https://api.live.bilibili.com/xlive/web-ucenter/user/MedalWall";
     // 主账号
     pub const PGC_TIMELINE: &str = "/pgc/web/timeline";
     #[allow(dead_code)] // 登录页直接用主账号取，这里只在测试里钉住它归主账号

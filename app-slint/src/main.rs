@@ -84,6 +84,10 @@
 //!   点在线第 n 行的「移除」，`blacklist-local-remove=n` 长按本地第 n 个，
 //!   `blacklist-ok` 点确认框的「确定」，`blacklist-add` 弹输入框、
 //!   `blacklist-add=<mid>` 直接添加（#431）。
+//!   `my-reply` 打开我的评论，`my-reply-export=clip|<文件>`、
+//!   `my-reply-import=clip|<文件>`（给路径时跳过文件对话框）、`my-reply-open=n`、
+//!   `my-reply-more=n`、`my-reply-menu=export|import`、`my-reply-choose=n`、
+//!   `my-reply-delete=n`、`my-reply-ok`（#432）。
 //!   `favpanel` 点详情页的「收藏」、`favpanel-long` 长按、`favpanel-toggle=n`
 //!   勾 / 取消第 n 个收藏夹、`favpanel-done` / `favpanel-cancel`、
 //!   `favpanel-quick=0|1` 改快速收藏开关（#427）。
@@ -122,6 +126,7 @@ mod history;
 mod later;
 mod login;
 mod mine;
+mod my_reply;
 mod nav;
 mod pager;
 mod pgc;
@@ -226,6 +231,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());
     user_logs::install(&app, rt.handle().clone(), session.clone());
+    // 「我的」页要知道评论记录开没开（入口按钮），先装（#432）。
+    my_reply::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        &store,
+    );
     mine::install(
         &app,
         rt.handle().clone(),
@@ -501,6 +514,12 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 黑名单（#431），见 `blacklist::debug_run`。
                 blacklist::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("my-reply")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 我的评论（#432），见 `my_reply::debug_run`。
+                my_reply::debug_run(rest);
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"

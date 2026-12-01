@@ -174,6 +174,8 @@ pub fn install(
             app.invoke_open_page(crate::accounts::ACCOUNTS_PAGE);
         }
     });
+    ui.set_reply_record(crate::my_reply::enabled());
+    ui.on_my_reply(crate::my_reply::open);
     ui.on_settings(|| not_migrated("设置"));
     ui.on_strip_open(strip_open);
     ui.on_strip_refresh(|i| {

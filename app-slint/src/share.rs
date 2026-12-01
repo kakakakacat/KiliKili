@@ -99,6 +99,23 @@ pub fn copy_text(app: &AppWindow, text: &str, toast: &str) {
     }
 }
 
+/// 读剪贴板里的文字（「我的评论」从剪贴板导入，#432）。没有文字时为空串。
+pub fn read_text() -> Result<String, String> {
+    CLIPBOARD.with_borrow_mut(|slot| {
+        if slot.is_none() {
+            *slot = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+        }
+        match slot.as_mut() {
+            Some(c) => match c.get_text() {
+                Ok(t) => Ok(t),
+                Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
+                Err(e) => Err(e.to_string()),
+            },
+            None => Err("剪贴板不可用".to_owned()),
+        }
+    })
+}
+
 /// 移动端系统分享面板。Slint 宿主还没有移动端的平台桥（JNI / UIKit），
 /// 先退回复制文案；接上移动端构建时在这里换成系统分享面板。
 fn system_share(app: &AppWindow, text: &str) {

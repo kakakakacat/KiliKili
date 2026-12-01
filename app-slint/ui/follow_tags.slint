@@ -74,7 +74,7 @@ export global FollowTags {
 }
 
 // 半透明遮罩 + 居中的圆角框（基线 SimpleDialog / AlertDialog）。
-component Scrim inherits Rectangle {
+export component Scrim inherits Rectangle {
     in property <length> box-w: 280px;
     in property <length> box-h;
     callback dismiss();

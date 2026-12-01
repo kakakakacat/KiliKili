@@ -1487,3 +1487,16 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 同步上游时：上游对这几个文件的改动要改到 Rust 的块模型上，不要恢复 Dart 解析。
 `result.dart` 的 `ItemModulesModel.fromOpusJson` 不再解析 `MODULE_TYPE_CONTENT` / `MODULE_TYPE_TOP`，
 附加卡用的 `Common` 类从 `article_content_model.dart` 挪进 `result.dart`。
+
+### 发布 / 转发 / 编辑 / 删除动态与评论区开关（#489，2026-12-02）
+
+发新动态、转发、编辑（`feed/create/dyn`、`feed/edit/dyn`）、删除（`feed/operate/remove`）与
+动态详情「互动设置」的评论区开关（`reply/subject/modify`）改由 `bili_api::dyn_publish` 发；
+`dyn_req` 的正文节点（编辑器段落 → `type`/`biz_id`、转发转发时的 `//@作者:原文`）、`scene`、
+`option`、`upload_id` 规则在 `bili_domain::dyn_publish`。删掉 `lib/http/msg.dart`、
+`lib/http/reply.dart`、`DynamicsHttp.{createDynamic,editDyn}`，发布页基类的 `getRichContent`
+换成只交出编辑器段落的 `dynEditItems`，转发页的 `getRepostContent` 换成 `_repostSource`。
+同步上游时这几条请求与节点拼法改 Rust，不要把 Dart 请求或 `contents` 拼接加回来。
+
+按 §6 只记增量：修改 **−2**、实质 **−2**、新增 **+5**、删除 **+2**（其余六个宿主文件此前
+已有非重命名提交，分类不变）。

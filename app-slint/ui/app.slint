@@ -55,6 +55,8 @@ import { SpacePage, Space } from "space_page.slint";
 export { Space, SpaceTag } from "space_page.slint";
 import { SpaceArcPage, SpaceArc } from "space_home.slint";
 export { SpaceHome, SpaceArc, SpaceHomeCard, SpaceHomeSection } from "space_home.slint";
+import { SpaceSearchPage, SpaceSearch } from "space_search.slint";
+export { SpaceSearch } from "space_search.slint";
 export { SpaceVideo, SpaceVideoCard, SpaceSeason } from "space_video.slint";
 export { SpacePosts, SpaceOpusCard, SpaceOpusCollectionCard } from "space_posts.slint";
 export { SpaceTabs, SpaceFavGroup, SpaceShopCard } from "space_tabs.slint";
@@ -342,6 +344,8 @@ export component AppWindow inherits Window {
             fav-search-page.focus-input();
         } else if page == 24 {
             follow-search-page.focus-input();
+        } else if page == 33 {
+            space-search-page.focus-input();
         }
     }
 
@@ -423,6 +427,8 @@ export component AppWindow inherits Window {
             ProfileEdit.retry();
         } else if page == 38 {
             SpaceSetting.retry();
+        } else if page == 33 {
+            SpaceSearch.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -893,6 +899,14 @@ export component AppWindow inherits Window {
 
         SpaceSettingPage {
             visible: page == 38;
+            back => {
+                root.back();
+            }
+        }
+
+        // 空间搜索（#466）。
+        space-search-page := SpaceSearchPage {
+            visible: page == 33;
             back => {
                 root.back();
             }

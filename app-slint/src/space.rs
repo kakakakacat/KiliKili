@@ -16,8 +16,8 @@
 //!   粉丝页（别人的是只读），右键看准确数（基线长按 / 右键）。
 //! - **写操作**：关注按钮、预约、右上角菜单在 [`crate::space_action`]（#460），
 //!   成功后经 [`set_relation`] 等把状态写回来、重摆按钮。
-//! - **还没迁移的去处**（点了提示）：编辑资料（#469）、空间搜索（#466）、
-//!   共同关注（#468）、私信、直播间、看大图、网页与站内跳转。
+//! - **还没迁移的去处**（点了提示）：共同关注（#468）、私信、直播间、看大图、网页与站内跳转。
+//!   右上角搜索进 [`crate::space_search`]（#466）。
 //! - **各标签的内容**：「主页」在 [`crate::space_home`]（#461），「投稿」在
 //!   [`crate::space_video`]（#462），「收藏 / 追番 / 课堂 / 小店」在
 //!   [`crate::space_tabs`]（#465），其余（动态）还是占位。
@@ -170,7 +170,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_fan_medal_clicked(|| not_migrated("粉丝勋章"));
     ui.on_pr(|| not_migrated("网页"));
     ui.on_reserve(crate::space_action::open_reserves);
-    ui.on_search(|| not_migrated("空间搜索"));
+    ui.on_search(crate::space_search::open_current);
     ui.on_more(crate::space_action::open_menu);
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -1037,6 +1037,9 @@ pub fn debug_run(rest: &str) {
         || rest
             .strip_prefix("-web")
             .is_some_and(crate::space_web::debug_run)
+        || rest
+            .strip_prefix("-search")
+            .is_some_and(crate::space_search::debug_run)
         || rest
             .strip_prefix("-tabs")
             .is_some_and(crate::space_tabs::debug_run)

@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:kilikili/common/widgets/fractionally_sized_box.dart';
 import 'package:kilikili/common/widgets/image_viewer/gallery_viewer.dart';
 import 'package:kilikili/common/widgets/image_viewer/hero_dialog_route.dart';
-import 'package:kilikili/http/dynamics.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_im.dart';
 import 'package:kilikili/http/search.dart';
@@ -45,6 +44,7 @@ import 'package:kilikili/pages/video/view.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:kilikili/services/rust/rust_dynamic.dart';
 
 abstract final class PageUtils {
   /// 把 `Object?` 形态的 id 归一成 int。
@@ -139,14 +139,14 @@ abstract final class PageUtils {
   }) async {
     assert(id != null || rid != null);
     SmartDialog.showLoading();
-    final res = await DynamicsHttp.dynamicDetail(
+    final res = await RustDynamic.detail(
       id: id,
       rid: rid,
       type: rid != null ? 2 : null,
     );
     SmartDialog.dismiss();
     if (res case Success(:final response)) {
-      if (response.basic?.commentType == 12) {
+      if (response.opensAsArticle) {
         ArticlePage.toArticlePage(
           id: id!,
           type: .opus,
@@ -158,7 +158,7 @@ abstract final class PageUtils {
         toDupNamed(
           '/dynamicDetail',
           arguments: {
-            'item': response,
+            'item': response.toItemModel(),
             rootRpIdKey: ?rootRpId,
             secondRpIdKey: ?secondRpId,
           },

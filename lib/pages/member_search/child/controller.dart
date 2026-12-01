@@ -1,10 +1,12 @@
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/member.dart';
 import 'package:kilikili/models/common/member/search_type.dart';
-import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
 import 'package:kilikili/pages/member_search/controller.dart';
+import 'package:kilikili/rust/api/dyn_feed.dart' as feed_api;
+import 'package:kilikili/services/rust/dyn_feed_compat.dart';
+import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/services/rust/rust_space.dart' as rust;
+import 'package:kilikili/utils/storage_pref.dart';
 
 class MemberSearchChildController extends CommonListController {
   MemberSearchChildController(this.controller, this.searchType);
@@ -36,13 +38,14 @@ class MemberSearchChildController extends CommonListController {
         controller.counts[searchType.index] = data.total?.toInt() ?? 0;
         return data.items;
       case MemberSearchType.dynamic:
-        DynamicsDataModel data = response;
+        final feed_api.DynFeedData data = response;
         offset = data.offset;
         if (data.hasMore == false) {
           isEnd = true;
         }
         controller.counts[searchType.index] = data.total ?? 0;
-        return data.items;
+        // 基线：服务端没给 items 时为 null。
+        return data.items.isEmpty ? null : data.toItemModels();
     }
   }
 
@@ -61,11 +64,14 @@ class MemberSearchChildController extends CommonListController {
         pageSize: _ps,
         keyword: controller.editingController.text,
       ),
-      MemberSearchType.dynamic => MemberHttp.dynSearch(
-        mid: controller.mid,
-        pn: page,
+      // 请求与屏蔽词 / 带货过滤在 Rust（#486），设置同关注动态流。
+      MemberSearchType.dynamic => RustDynamic.spaceDynamicSearch(
+        mid: _mid,
+        page: page,
         offset: offset ?? '',
         keyword: controller.editingController.text,
+        banWord: Pref.banWordForDyn,
+        antiGoods: Pref.antiGoodsDyn,
       ),
     };
   }

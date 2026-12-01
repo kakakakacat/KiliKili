@@ -19,7 +19,6 @@ import 'package:kilikili/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:kilikili/common/widgets/sliver/sliver_to_box_adapter.dart';
 import 'package:kilikili/common/widgets/tap_region_surface.dart';
 import 'package:kilikili/http/constants.dart';
-import 'package:kilikili/http/dynamics.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/reply/reply_option_type.dart';
 import 'package:kilikili/models/dynamics/result.dart';
@@ -43,6 +42,8 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:kilikili/services/rust/rust_dynamic.dart';
+import 'package:kilikili/services/rust/dyn_feed_compat.dart';
 
 class DynamicDetailPage extends StatefulWidget {
   const DynamicDetailPage({super.key});
@@ -246,10 +247,10 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
           const Duration(milliseconds: 500),
           () async {
             if (!mounted) return;
-            final res = await DynamicsHttp.dynamicDetail(id: item.idStr);
+            final res = await RustDynamic.detail(id: item.idStr);
             if (res case Success(:final response)) {
               if (mounted) {
-                controller.dynItem = response;
+                controller.dynItem = response.toItemModel();
                 setState(() {});
               }
             }

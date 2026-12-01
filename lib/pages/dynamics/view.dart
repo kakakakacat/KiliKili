@@ -2,7 +2,6 @@ import 'package:kilikili/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/dynamic/dynamics_type.dart';
 import 'package:kilikili/models/common/dynamic/up_panel_position.dart';
-import 'package:kilikili/models/dynamics/up.dart';
 import 'package:kilikili/pages/common/common_page.dart';
 import 'package:kilikili/pages/dynamics/controller.dart';
 import 'package:kilikili/pages/dynamics/widgets/up_panel.dart';
@@ -80,7 +79,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
     });
   }
 
-  Widget _buildUpPanel(LoadingState<FollowUpModel> upState) {
+  Widget _buildUpPanel(LoadingState<UpPanelState> upState) {
     return switch (upState) {
       Loading() => const SizedBox.shrink(),
       Success(:final response) => UpPanel(

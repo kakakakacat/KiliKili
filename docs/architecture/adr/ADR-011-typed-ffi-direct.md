@@ -476,6 +476,8 @@ S6 #56 与 S7 #57），**但借不成**：
 
 S6/S7（#56、#57）迁完其余生产者后，上述模型、`follow_compat.dart`
 与这份一次性 parity 一起删除；冻结的 Rust fixture 与 golden 保留。
+（实际：模型与 parity 随 S6/S7 删除；`follow_compat.dart` 因动态页横条还在用
+`UpItem`，留到 #486 横条迁 Rust 时才删。）
 
 `sponsor_block_parity_test.dart` 之所以能直接 import，是因为
 `SegmentItemModel` 的闭包是纯数据——这是运气，不是通例。

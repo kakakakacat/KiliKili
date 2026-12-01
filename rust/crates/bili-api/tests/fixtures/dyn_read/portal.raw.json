@@ -1,0 +1,59 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "live_users": {
+      "count": 2,
+      "group": "default",
+      "items": [
+        {
+          "face": "https://i0.example.invalid/face/l1.jpg",
+          "is_reserve_recall": false,
+          "jump_url": "https://live.bilibili.com/30000001",
+          "mid": "20000011",
+          "room_id": 30000001,
+          "title": "直播标题甲",
+          "uname": "主播甲"
+        },
+        {
+          "face": "https://i0.example.invalid/face/l2.jpg",
+          "is_reserve_recall": true,
+          "jump_url": "https://live.bilibili.com/30000002",
+          "mid": 20000012,
+          "room_id": "30000002",
+          "title": "直播标题乙",
+          "uname": "主播乙"
+        }
+      ]
+    },
+    "my_info": {
+      "face": "https://i0.example.invalid/face/me.jpg",
+      "mid": 20000000,
+      "name": "我"
+    },
+    "up_list": {
+      "has_more": true,
+      "offset": "o-portal",
+      "items": [
+        {
+          "face": "https://i0.example.invalid/face/u1.jpg",
+          "has_update": true,
+          "is_reserve_recall": false,
+          "mid": 20000001,
+          "uname": "UP甲"
+        },
+        {
+          "face": "https://i0.example.invalid/face/u2.jpg",
+          "has_update": false,
+          "mid": "20000002",
+          "uname": "UP乙"
+        },
+        {
+          "face": "https://i0.example.invalid/face/u3.jpg",
+          "uname": "缺 mid 的 UP"
+        }
+      ]
+    }
+  }
+}

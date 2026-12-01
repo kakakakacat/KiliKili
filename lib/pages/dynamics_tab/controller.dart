@@ -11,6 +11,7 @@ import 'package:kilikili/services/rust/dyn_feed_compat.dart';
 import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/services/account_service.dart';
 import 'package:kilikili/utils/extension/scroll_controller_ext.dart';
+import 'package:kilikili/utils/storage_pref.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
@@ -47,16 +48,16 @@ class DynamicsTabController
     return response.items.isEmpty ? null : response.toItemModels();
   }
 
-  /// 屏蔽词 / 带货开关读的是动态设置页实时改写的那两个静态量，
-  /// 与空间动态、动态搜索（仍走 `DynamicsDataModel`，#486）口径一致。
+  /// 屏蔽词 / 带货开关每次请求现读设置（动态设置页保存即生效），
+  /// 与空间动态、动态搜索（#486）同一来源。
   @override
   Future<LoadingState<feed_api.DynFeedData>> customGetData() =>
       RustDynamic.followFeed(
         tab: dynamicsType.index,
         hostMid: dynamicsController.hostMid,
         offset: offset,
-        banWord: DynamicsDataModel.banWordForDyn.pattern,
-        antiGoods: DynamicsDataModel.antiGoodsDyn,
+        banWord: Pref.banWordForDyn,
+        antiGoods: Pref.antiGoodsDyn,
         tempBanned: dynamicsController.tempBannedList,
       );
 

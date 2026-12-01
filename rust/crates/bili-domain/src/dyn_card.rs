@@ -247,6 +247,8 @@ pub struct DynAuthor {
     pub is_top: Option<bool>,
     pub badge_text: Option<String>,
     pub vip_status: Option<i64>,
+    /// 2 为年度大会员（昵称用粉色，基线 `vip.type == 2`，#490）。
+    pub vip_type: Option<i64>,
     pub official_type: Option<i64>,
     pub pendant_image: Option<String>,
     pub decorate_card_url: Option<String>,

@@ -17,7 +17,8 @@
         "pub_action": "投稿了视频",
         "pub_time": "1小时前",
         "pub_ts": 1764640000,
-        "vip_status": 1
+        "vip_status": 1,
+        "vip_type": 2
       },
       "basic": {
         "comment_id_str": "100000001",
@@ -103,7 +104,8 @@
         "pub_action": "",
         "pub_time": null,
         "pub_ts": null,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "100000002",
@@ -248,7 +250,8 @@
         "pub_action": "",
         "pub_time": "2小时前",
         "pub_ts": 1764630000,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "1000000000000000003",
@@ -334,7 +337,8 @@
         "pub_action": "",
         "pub_time": "3小时前",
         "pub_ts": 1764620000,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "1000000000000000004",
@@ -392,7 +396,8 @@
           "pub_action": "",
           "pub_time": null,
           "pub_ts": null,
-          "vip_status": null
+          "vip_status": null,
+        "vip_type": null
         },
         "basic": {
           "comment_id_str": "100000005",
@@ -498,7 +503,8 @@
         "pub_action": "投稿了文章",
         "pub_time": "5小时前",
         "pub_ts": 1764610000,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "100000006",
@@ -612,7 +618,8 @@
         "pub_action": "直播了",
         "pub_time": null,
         "pub_ts": null,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "100000007",
@@ -690,7 +697,8 @@
         "pub_action": "更新了",
         "pub_time": null,
         "pub_ts": null,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "100000008",
@@ -789,7 +797,8 @@
         "pub_action": "更新了合集",
         "pub_time": null,
         "pub_ts": null,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "100000009",
@@ -900,7 +909,8 @@
         "pub_action": "",
         "pub_time": null,
         "pub_ts": null,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "100000010",
@@ -996,7 +1006,8 @@
         "pub_action": "",
         "pub_time": null,
         "pub_ts": null,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "100000011",
@@ -1074,7 +1085,8 @@
         "pub_action": "",
         "pub_time": null,
         "pub_ts": null,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "100000012",
@@ -1175,7 +1187,8 @@
         "pub_action": "",
         "pub_time": "刚刚",
         "pub_ts": null,
-        "vip_status": null
+        "vip_status": null,
+        "vip_type": null
       },
       "basic": {
         "comment_id_str": "1000000000000000013",

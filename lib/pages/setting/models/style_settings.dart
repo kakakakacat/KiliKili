@@ -260,12 +260,11 @@ List<SettingsModel> get styleSettings => [
     getSubtitle: () => '当前优先展示「${Pref.memberTab.title}」',
     onTap: _showMemberTabDialog,
   ),
-  SwitchModel(
+  const SwitchModel(
     title: '显示UP主页小店TAB',
-    leading: const Icon(Icons.shop_outlined),
+    leading: Icon(Icons.shop_outlined),
     setKey: SettingBoxKey.showMemberShop,
     defaultVal: false,
-    onChanged: (value) => MemberTabType.showMemberShop = value,
   ),
   SwitchModel(
     title: '首页顶栏收起',

@@ -19,6 +19,20 @@ class _FailingMemberController extends MemberController {
   @override
   Future<LoadingState<SpacePage>> customGetData() async =>
       const Error('code -400: 请求错误');
+
+  // 兜底标签本由 Rust 给（`space_fallback_tab2`，单测在 Rust 侧）；这里
+  // 没有原生库，换成同样的一份。
+  @override
+  List<SpaceTab2> fallbackTab2() => const [
+    SpaceTab2(title: '动态', param: 'dynamic', items: []),
+    SpaceTab2(
+      title: '投稿',
+      param: 'contribute',
+      items: [SpaceTab2Item(title: '视频', param: 'video', filters: [])],
+    ),
+    SpaceTab2(title: '收藏', param: 'favorite', items: []),
+    SpaceTab2(title: '追番', param: 'bangumi', items: []),
+  ];
 }
 
 void main() {
@@ -54,6 +68,7 @@ void main() {
     final controller = _FailingMemberController()..username = '已有昵称';
     await controller.queryData();
     const page = SpacePage(
+      initialTab: 0,
       hasItem: false,
       hasSeasonOrSeries: false,
       tab2: [],
@@ -76,6 +91,7 @@ void main() {
     final controller = _FailingMemberController();
     const loaded = Success<SpacePage>(
       SpacePage(
+        initialTab: 0,
         hasItem: false,
         hasSeasonOrSeries: false,
         tab2: [],
@@ -98,6 +114,7 @@ void main() {
     await controller.queryData();
     const loaded = Success<SpacePage>(
       SpacePage(
+        initialTab: 0,
         hasItem: false,
         hasSeasonOrSeries: false,
         tab2: [],

@@ -1,6 +1,7 @@
 import 'package:kilikili/common/widgets/scroll_physics.dart' show ReloadMixin;
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
+import 'package:kilikili/services/rust/rust_space.dart' show spaceWebIsEnd;
 import 'package:get/get.dart';
 
 const int ps = 30;
@@ -21,9 +22,13 @@ abstract class BaseVideoWebCtr<R, T, V> extends CommonListController<R, T>
 
   @override
   void checkIsEnd(int length) {
-    if (totalPage != null && page >= totalPage!) {
-      isEnd = true;
-    } else if (count != null && length >= count!) {
+    // 到底判定在 `bili_domain::space_rules`（#457）。
+    if (spaceWebIsEnd(
+      page: page,
+      totalPages: totalPage,
+      count: count,
+      loaded: length,
+    )) {
       isEnd = true;
     }
   }

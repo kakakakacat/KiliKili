@@ -885,6 +885,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpacePage dco_decode_box_autoadd_space_page(dynamic raw);
 
   @protected
+  SpacePlayAll dco_decode_box_autoadd_space_play_all(dynamic raw);
+
+  @protected
   SpacePrInfo dco_decode_box_autoadd_space_pr_info(dynamic raw);
 
   @protected
@@ -913,6 +916,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceShopPage dco_decode_box_autoadd_space_shop_page(dynamic raw);
+
+  @protected
+  SpaceTabFilter dco_decode_box_autoadd_space_tab_filter(dynamic raw);
 
   @protected
   SpaceTopTitle dco_decode_box_autoadd_space_top_title(dynamic raw);
@@ -3161,6 +3167,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpacePage? dco_decode_opt_box_autoadd_space_page(dynamic raw);
 
   @protected
+  SpacePlayAll? dco_decode_opt_box_autoadd_space_play_all(dynamic raw);
+
+  @protected
   SpacePrInfo? dco_decode_opt_box_autoadd_space_pr_info(dynamic raw);
 
   @protected
@@ -4058,7 +4067,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpaceArchiveOrder dco_decode_space_archive_order(dynamic raw);
 
   @protected
+  SpaceArchiveOutcome dco_decode_space_archive_outcome(dynamic raw);
+
+  @protected
   SpaceArchivePage dco_decode_space_archive_page(dynamic raw);
+
+  @protected
+  SpaceArchiveQuery dco_decode_space_archive_query(dynamic raw);
 
   @protected
   SpaceArchiveResult dco_decode_space_archive_result(dynamic raw);
@@ -4178,6 +4193,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpacePageResult dco_decode_space_page_result(dynamic raw);
+
+  @protected
+  SpacePlayAll dco_decode_space_play_all(dynamic raw);
 
   @protected
   SpacePrInfo dco_decode_space_pr_info(dynamic raw);
@@ -5607,6 +5625,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpacePage sse_decode_box_autoadd_space_page(SseDeserializer deserializer);
 
   @protected
+  SpacePlayAll sse_decode_box_autoadd_space_play_all(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpacePrInfo sse_decode_box_autoadd_space_pr_info(
     SseDeserializer deserializer,
   );
@@ -5643,6 +5666,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceShopPage sse_decode_box_autoadd_space_shop_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpaceTabFilter sse_decode_box_autoadd_space_tab_filter(
     SseDeserializer deserializer,
   );
 
@@ -8607,6 +8635,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SpacePlayAll? sse_decode_opt_box_autoadd_space_play_all(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpacePrInfo? sse_decode_opt_box_autoadd_space_pr_info(
     SseDeserializer deserializer,
   );
@@ -9750,7 +9783,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SpaceArchiveOutcome sse_decode_space_archive_outcome(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpaceArchivePage sse_decode_space_archive_page(SseDeserializer deserializer);
+
+  @protected
+  SpaceArchiveQuery sse_decode_space_archive_query(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SpaceArchiveResult sse_decode_space_archive_result(
@@ -9894,6 +9937,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpacePageResult sse_decode_space_page_result(SseDeserializer deserializer);
+
+  @protected
+  SpacePlayAll sse_decode_space_play_all(SseDeserializer deserializer);
 
   @protected
   SpacePrInfo sse_decode_space_pr_info(SseDeserializer deserializer);
@@ -11776,6 +11822,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_space_play_all(
+    SpacePlayAll self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_space_pr_info(
     SpacePrInfo self,
     SseSerializer serializer,
@@ -11820,6 +11872,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_space_shop_page(
     SpaceShopPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_space_tab_filter(
+    SpaceTabFilter self,
     SseSerializer serializer,
   );
 
@@ -15616,6 +15674,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_space_play_all(
+    SpacePlayAll? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_space_pr_info(
     SpacePrInfo? self,
     SseSerializer serializer,
@@ -17104,8 +17168,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_space_archive_outcome(
+    SpaceArchiveOutcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_space_archive_page(
     SpaceArchivePage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_space_archive_query(
+    SpaceArchiveQuery self,
     SseSerializer serializer,
   );
 
@@ -17309,6 +17385,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SpacePageResult self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_space_play_all(SpacePlayAll self, SseSerializer serializer);
 
   @protected
   void sse_encode_space_pr_info(SpacePrInfo self, SseSerializer serializer);

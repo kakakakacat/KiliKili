@@ -1,6 +1,8 @@
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/common_data_controller.dart';
 import 'package:kilikili/services/rust/rust_fav.dart';
+import 'package:kilikili/services/rust/rust_space.dart'
+    show spaceFavGroupIsEnd, spaceFavMoreIsEnd;
 import 'package:kilikili/services/rust/rust_user.dart'
     show RustUser, SubItem, SubList;
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -72,8 +74,15 @@ class MemberFavoriteCtr
       favState.value = res.first;
       subState.value = res[1];
 
-      favEnd.value = (res.first.count ?? -1) <= res.first.list.length;
-      subEnd.value = (res[1].count ?? -1) <= res[1].list.length;
+      // 到底判定在 `bili_domain::space_rules`（#457）。
+      favEnd.value = spaceFavGroupIsEnd(
+        total: res.first.count,
+        loaded: res.first.list.length,
+      );
+      subEnd.value = spaceFavGroupIsEnd(
+        total: res[1].count,
+        loaded: res[1].list.length,
+      );
     } catch (e) {
       if (kDebugMode) debugPrint(e.toString());
     }
@@ -108,11 +117,11 @@ class MemberFavoriteCtr
     final res = await fetch();
     if (res case Success(:final response)) {
       onPage();
-      if (response.list.isEmpty) {
-        end.value = true;
-        return;
-      }
-      end.value = response.hasMore == false;
+      end.value = spaceFavMoreIsEnd(
+        pageLen: response.list.length,
+        hasMore: response.hasMore,
+      );
+      if (response.list.isEmpty) return;
       final current = state.value;
       state.value = SpaceFavGroup(
         id: current.id,

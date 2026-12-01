@@ -39,6 +39,7 @@ pub mod search;
 pub mod search_filter;
 pub mod session;
 pub mod space;
+pub mod space_rules;
 pub mod sponsor_block;
 pub mod subtitle;
 pub mod upload;

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1763914413;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1796782826;
 
 // Section: executor
 
@@ -9084,6 +9084,8 @@ fn wire__crate__api__space__fetch_space_page_impl(
             let api_context = <crate::api::space::SpaceContext>::sse_decode(&mut deserializer);
             let api_mid = <i64>::sse_decode(&mut deserializer);
             let api_from_view_aid = <Option<String>>::sse_decode(&mut deserializer);
+            let api_preferred_tab = <Option<String>>::sse_decode(&mut deserializer);
+            let api_show_shop = <bool>::sse_decode(&mut deserializer);
             let api_appkey = <String>::sse_decode(&mut deserializer);
             let api_appsec = <String>::sse_decode(&mut deserializer);
             let api_access_key = <Option<String>>::sse_decode(&mut deserializer);
@@ -9096,6 +9098,8 @@ fn wire__crate__api__space__fetch_space_page_impl(
                                 api_context,
                                 api_mid,
                                 api_from_view_aid,
+                                api_preferred_tab,
+                                api_show_shop,
                                 api_appkey,
                                 api_appsec,
                                 api_access_key,
@@ -15686,6 +15690,98 @@ fn wire__crate__api__misc__sort_follow_tag_impl(
         },
     )
 }
+fn wire__crate__api__space__space_archive_outcome_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_archive_outcome",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_kind = <crate::api::space::SpaceArchiveKind>::sse_decode(&mut deserializer);
+            let api_first_page = <bool>::sse_decode(&mut deserializer);
+            let api_load_previous = <bool>::sse_decode(&mut deserializer);
+            let api_has_next = <Option<bool>>::sse_decode(&mut deserializer);
+            let api_has_prev = <Option<bool>>::sse_decode(&mut deserializer);
+            let api_next = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_item_count = <i64>::sse_decode(&mut deserializer);
+            let api_count = <Option<i64>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_archive_outcome(
+                    api_kind,
+                    api_first_page,
+                    api_load_previous,
+                    api_has_next,
+                    api_has_prev,
+                    api_next,
+                    api_item_count,
+                    api_count,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_archive_query_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_archive_query",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_kind = <crate::api::space::SpaceArchiveKind>::sse_decode(&mut deserializer);
+            let api_load_previous = <bool>::sse_decode(&mut deserializer);
+            let api_locating = <bool>::sse_decode(&mut deserializer);
+            let api_page = <i64>::sse_decode(&mut deserializer);
+            let api_first_aid = <Option<String>>::sse_decode(&mut deserializer);
+            let api_last_aid = <Option<String>>::sse_decode(&mut deserializer);
+            let api_order = <crate::api::space::SpaceArchiveOrder>::sse_decode(&mut deserializer);
+            let api_sort = <crate::api::space::SpaceArchiveSort>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_archive_query(
+                    api_kind,
+                    api_load_previous,
+                    api_locating,
+                    api_page,
+                    api_first_aid,
+                    api_last_aid,
+                    api_order,
+                    api_sort,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__space__space_article_is_end_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -15749,6 +15845,371 @@ fn wire__crate__api__space__space_audio_is_end_impl(
                     api_loaded_count,
                     api_total_count,
                 ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_contribute_items_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_contribute_items",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_items = <Vec<crate::api::space::SpaceTab2Item>>::sse_decode(&mut deserializer);
+            let api_has_season_or_series = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_contribute_items(
+                    api_items,
+                    api_has_season_or_series,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_fallback_tab2_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_fallback_tab2",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_fallback_tab2())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_fav_group_is_end_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_fav_group_is_end",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_total = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_loaded = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_fav_group_is_end(
+                    api_total, api_loaded,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_fav_more_is_end_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_fav_more_is_end",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_page_len = <i64>::sse_decode(&mut deserializer);
+            let api_has_more = <Option<bool>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_fav_more_is_end(
+                    api_page_len,
+                    api_has_more,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_opus_default_filter_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_opus_default_filter",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_opus_default_filter())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_play_all_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_play_all",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_kind = <crate::api::space::SpaceArchiveKind>::sse_decode(&mut deserializer);
+            let api_button_text = <Option<String>>::sse_decode(&mut deserializer);
+            let api_button_uri = <Option<String>>::sse_decode(&mut deserializer);
+            let api_mid = <i64>::sse_decode(&mut deserializer);
+            let api_season_id = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_series_id = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_order = <crate::api::space::SpaceArchiveOrder>::sse_decode(&mut deserializer);
+            let api_sort = <crate::api::space::SpaceArchiveSort>::sse_decode(&mut deserializer);
+            let api_count = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_items_with_cid = <Vec<bool>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_play_all(
+                    api_kind,
+                    api_button_text,
+                    api_button_uri,
+                    api_mid,
+                    api_season_id,
+                    api_series_id,
+                    api_order,
+                    api_sort,
+                    api_count,
+                    api_items_with_cid,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_relation_after_block_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_relation_after_block",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_status = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::space::space_relation_after_block(api_status))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_relation_after_remove_fan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_relation_after_remove_fan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_status = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_relation_after_remove_fan(
+                    api_status,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_relation_block_act_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_relation_block_act",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_status = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::space::space_relation_block_act(api_status))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_relation_is_blocked_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_relation_is_blocked",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_status = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::space::space_relation_is_blocked(api_status))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_relation_is_follow_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_relation_is_follow",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_status = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::space::space_relation_is_follow(api_status))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -15831,6 +16292,110 @@ fn wire__crate__api__user__space_setting_mod_impl(
                     .await,
                 )
             }
+        },
+    )
+}
+fn wire__crate__api__space__space_tab_filter_same_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_tab_filter_same",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_a = <crate::api::space::SpaceTabFilter>::sse_decode(&mut deserializer);
+            let api_b = <crate::api::space::SpaceTabFilter>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::space::space_tab_filter_same(api_a, api_b))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_web_is_end_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_web_is_end",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_page = <i64>::sse_decode(&mut deserializer);
+            let api_total_pages = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_count = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_loaded = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_web_is_end(
+                    api_page,
+                    api_total_pages,
+                    api_count,
+                    api_loaded,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__space__space_web_total_pages_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "space_web_total_pages",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_count = <i64>::sse_decode(&mut deserializer);
+            let api_page_size = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::space::space_web_total_pages(
+                    api_count,
+                    api_page_size,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
         },
     )
 }
@@ -28179,6 +28744,17 @@ impl SseDecode for Option<crate::api::space::SpacePage> {
     }
 }
 
+impl SseDecode for Option<crate::api::space::SpacePlayAll> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::space::SpacePlayAll>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::space::SpacePrInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -33084,6 +33660,22 @@ impl SseDecode for crate::api::space::SpaceArchiveOrder {
     }
 }
 
+impl SseDecode for crate::api::space::SpaceArchiveOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_hasPrev = <Option<bool>>::sse_decode(deserializer);
+        let mut var_releaseInnerScroll = <bool>::sse_decode(deserializer);
+        let mut var_reachedEnd = <bool>::sse_decode(deserializer);
+        let mut var_count = <Option<i64>>::sse_decode(deserializer);
+        return crate::api::space::SpaceArchiveOutcome {
+            has_prev: var_hasPrev,
+            release_inner_scroll: var_releaseInnerScroll,
+            reached_end: var_reachedEnd,
+            count: var_count,
+        };
+    }
+}
+
 impl SseDecode for crate::api::space::SpaceArchivePage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -33101,6 +33693,25 @@ impl SseDecode for crate::api::space::SpaceArchivePage {
             has_next: var_hasNext,
             has_prev: var_hasPrev,
             next: var_next,
+        };
+    }
+}
+
+impl SseDecode for crate::api::space::SpaceArchiveQuery {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_aid = <Option<String>>::sse_decode(deserializer);
+        let mut var_order =
+            <Option<crate::api::space::SpaceArchiveOrder>>::sse_decode(deserializer);
+        let mut var_sort = <Option<crate::api::space::SpaceArchiveSort>>::sse_decode(deserializer);
+        let mut var_page = <Option<i64>>::sse_decode(deserializer);
+        let mut var_includeCursor = <bool>::sse_decode(deserializer);
+        return crate::api::space::SpaceArchiveQuery {
+            aid: var_aid,
+            order: var_order,
+            sort: var_sort,
+            page: var_page,
+            include_cursor: var_includeCursor,
         };
     }
 }
@@ -33703,6 +34314,8 @@ impl SseDecode for crate::api::space::SpaceOpusFlowResult {
 impl SseDecode for crate::api::space::SpacePage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_relationStatus = <Option<i64>>::sse_decode(deserializer);
+        let mut var_initialTab = <i64>::sse_decode(deserializer);
         let mut var_relation = <Option<i64>>::sse_decode(deserializer);
         let mut var_guestRelation = <Option<i64>>::sse_decode(deserializer);
         let mut var_relSpecial = <Option<i64>>::sse_decode(deserializer);
@@ -33733,6 +34346,8 @@ impl SseDecode for crate::api::space::SpacePage {
         let mut var_reservations =
             <Vec<crate::api::space::SpaceReservation>>::sse_decode(deserializer);
         return crate::api::space::SpacePage {
+            relation_status: var_relationStatus,
+            initial_tab: var_initialTab,
             relation: var_relation,
             guest_relation: var_guestRelation,
             rel_special: var_relSpecial,
@@ -33772,6 +34387,30 @@ impl SseDecode for crate::api::space::SpacePageResult {
             error_kind: var_errorKind,
             error_detail: var_errorDetail,
             error_code: var_errorCode,
+        };
+    }
+}
+
+impl SseDecode for crate::api::space::SpacePlayAll {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_isContinue = <bool>::sse_decode(deserializer);
+        let mut var_oid = <Option<i64>>::sse_decode(deserializer);
+        let mut var_index = <Option<i64>>::sse_decode(deserializer);
+        let mut var_mediaId = <i64>::sse_decode(deserializer);
+        let mut var_mediaType = <Option<i64>>::sse_decode(deserializer);
+        let mut var_desc = <bool>::sse_decode(deserializer);
+        let mut var_sortField = <Option<i64>>::sse_decode(deserializer);
+        let mut var_count = <Option<i64>>::sse_decode(deserializer);
+        return crate::api::space::SpacePlayAll {
+            is_continue: var_isContinue,
+            oid: var_oid,
+            index: var_index,
+            media_id: var_mediaId,
+            media_type: var_mediaType,
+            desc: var_desc,
+            sort_field: var_sortField,
+            count: var_count,
         };
     }
 }
@@ -36117,53 +36756,53 @@ fn pde_ffi_dispatcher_primary_impl(
         386 => wire__crate__api__fav__sort_fav_impl(port, ptr, rust_vec_len, data_len),
         387 => wire__crate__api__fav__sort_fav_folder_impl(port, ptr, rust_vec_len, data_len),
         388 => wire__crate__api__misc__sort_follow_tag_impl(port, ptr, rust_vec_len, data_len),
-        391 => wire__crate__api__user__space_reserve_impl(port, ptr, rust_vec_len, data_len),
-        392 => wire__crate__api__user__space_setting_mod_impl(port, ptr, rust_vec_len, data_len),
-        393 => wire__crate__api__relation__special_action_impl(port, ptr, rust_vec_len, data_len),
-        395 => wire__crate__api__sponsor_block__sponsor_change_category_impl(
+        404 => wire__crate__api__user__space_reserve_impl(port, ptr, rust_vec_len, data_len),
+        405 => wire__crate__api__user__space_setting_mod_impl(port, ptr, rust_vec_len, data_len),
+        409 => wire__crate__api__relation__special_action_impl(port, ptr, rust_vec_len, data_len),
+        411 => wire__crate__api__sponsor_block__sponsor_change_category_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        396 => wire__crate__api__sponsor_block__sponsor_post_segments_impl(
+        412 => wire__crate__api__sponsor_block__sponsor_post_segments_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        397 => wire__crate__api__sponsor_block__sponsor_report_viewed_impl(
+        413 => wire__crate__api__sponsor_block__sponsor_report_viewed_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        404 => {
+        420 => {
             wire__crate__api__sponsor_block__sponsor_vote_impl(port, ptr, rust_vec_len, data_len)
         }
-        409 => wire__crate__api__dynamic__thumb_dynamic_impl(port, ptr, rust_vec_len, data_len),
-        410 => wire__crate__api__history__to_view_clear_impl(port, ptr, rust_vec_len, data_len),
-        411 => wire__crate__api__history__to_view_del_impl(port, ptr, rust_vec_len, data_len),
-        412 => wire__crate__api__history__to_view_later_impl(port, ptr, rust_vec_len, data_len),
-        414 => wire__crate__api__dynamic__top_dynamic_impl(port, ptr, rust_vec_len, data_len),
-        415 => wire__crate__api__dynamic__topic_pub_search_impl(port, ptr, rust_vec_len, data_len),
-        416 => wire__crate__api__dynamic__topic_rcmd_impl(port, ptr, rust_vec_len, data_len),
-        417 => wire__crate__api__dynamic__topic_top_impl(port, ptr, rust_vec_len, data_len),
-        419 => wire__crate__api__video_write__ugc_triple_impl(port, ptr, rust_vec_len, data_len),
-        420 => wire__crate__api__fav__unfav_all_impl(port, ptr, rust_vec_len, data_len),
-        421 => wire__crate__api__im__unpin_im_session_impl(port, ptr, rust_vec_len, data_len),
-        422 => {
+        425 => wire__crate__api__dynamic__thumb_dynamic_impl(port, ptr, rust_vec_len, data_len),
+        426 => wire__crate__api__history__to_view_clear_impl(port, ptr, rust_vec_len, data_len),
+        427 => wire__crate__api__history__to_view_del_impl(port, ptr, rust_vec_len, data_len),
+        428 => wire__crate__api__history__to_view_later_impl(port, ptr, rust_vec_len, data_len),
+        430 => wire__crate__api__dynamic__top_dynamic_impl(port, ptr, rust_vec_len, data_len),
+        431 => wire__crate__api__dynamic__topic_pub_search_impl(port, ptr, rust_vec_len, data_len),
+        432 => wire__crate__api__dynamic__topic_rcmd_impl(port, ptr, rust_vec_len, data_len),
+        433 => wire__crate__api__dynamic__topic_top_impl(port, ptr, rust_vec_len, data_len),
+        435 => wire__crate__api__video_write__ugc_triple_impl(port, ptr, rust_vec_len, data_len),
+        436 => wire__crate__api__fav__unfav_all_impl(port, ptr, rust_vec_len, data_len),
+        437 => wire__crate__api__im__unpin_im_session_impl(port, ptr, rust_vec_len, data_len),
+        438 => {
             wire__crate__api__relation__update_follow_tag_impl(port, ptr, rust_vec_len, data_len)
         }
-        423 => wire__crate__api__dynamic__update_reserve_impl(port, ptr, rust_vec_len, data_len),
-        424 => wire__crate__api__msg__update_sys_cursor_impl(port, ptr, rust_vec_len, data_len),
-        425 => wire__crate__api__misc__update_wish_impl(port, ptr, rust_vec_len, data_len),
-        426 => wire__crate__api__upload__upload_bfs_await_impl(port, ptr, rust_vec_len, data_len),
-        429 => wire__crate__api__upload__upload_image_await_impl(port, ptr, rust_vec_len, data_len),
-        433 => wire__crate__api__user__vip_exp_add_impl(port, ptr, rust_vec_len, data_len),
-        434 => wire__crate__api__dynamic__vote_info_impl(port, ptr, rust_vec_len, data_len),
-        435 => wire__crate__api__wbi__wbi_mixin_key_impl(port, ptr, rust_vec_len, data_len),
-        436 => wire__crate__api__wbi__wbi_sign_impl(port, ptr, rust_vec_len, data_len),
+        439 => wire__crate__api__dynamic__update_reserve_impl(port, ptr, rust_vec_len, data_len),
+        440 => wire__crate__api__msg__update_sys_cursor_impl(port, ptr, rust_vec_len, data_len),
+        441 => wire__crate__api__misc__update_wish_impl(port, ptr, rust_vec_len, data_len),
+        442 => wire__crate__api__upload__upload_bfs_await_impl(port, ptr, rust_vec_len, data_len),
+        445 => wire__crate__api__upload__upload_image_await_impl(port, ptr, rust_vec_len, data_len),
+        449 => wire__crate__api__user__vip_exp_add_impl(port, ptr, rust_vec_len, data_len),
+        450 => wire__crate__api__dynamic__vote_info_impl(port, ptr, rust_vec_len, data_len),
+        451 => wire__crate__api__wbi__wbi_mixin_key_impl(port, ptr, rust_vec_len, data_len),
+        452 => wire__crate__api__wbi__wbi_sign_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -36379,58 +37018,80 @@ fn pde_ffi_dispatcher_sync_impl(
             wire__crate__api__media_select__select_target_video_impl(ptr, rust_vec_len, data_len)
         }
         381 => wire__crate__api__user__serialize_user_info_impl(ptr, rust_vec_len, data_len),
-        389 => wire__crate__api__space__space_article_is_end_impl(ptr, rust_vec_len, data_len),
-        390 => wire__crate__api__space__space_audio_is_end_impl(ptr, rust_vec_len, data_len),
-        394 => wire__crate__api__sponsor_block__sponsor_allowed_actions_impl(
+        389 => wire__crate__api__space__space_archive_outcome_impl(ptr, rust_vec_len, data_len),
+        390 => wire__crate__api__space__space_archive_query_impl(ptr, rust_vec_len, data_len),
+        391 => wire__crate__api__space__space_article_is_end_impl(ptr, rust_vec_len, data_len),
+        392 => wire__crate__api__space__space_audio_is_end_impl(ptr, rust_vec_len, data_len),
+        393 => wire__crate__api__space__space_contribute_items_impl(ptr, rust_vec_len, data_len),
+        394 => wire__crate__api__space__space_fallback_tab2_impl(ptr, rust_vec_len, data_len),
+        395 => wire__crate__api__space__space_fav_group_is_end_impl(ptr, rust_vec_len, data_len),
+        396 => wire__crate__api__space__space_fav_more_is_end_impl(ptr, rust_vec_len, data_len),
+        397 => wire__crate__api__space__space_opus_default_filter_impl(ptr, rust_vec_len, data_len),
+        398 => wire__crate__api__space__space_play_all_impl(ptr, rust_vec_len, data_len),
+        399 => {
+            wire__crate__api__space__space_relation_after_block_impl(ptr, rust_vec_len, data_len)
+        }
+        400 => wire__crate__api__space__space_relation_after_remove_fan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        398 => wire__crate__api__sponsor_block__sponsor_segment_set_action_impl(
+        401 => wire__crate__api__space__space_relation_block_act_impl(ptr, rust_vec_len, data_len),
+        402 => wire__crate__api__space__space_relation_is_blocked_impl(ptr, rust_vec_len, data_len),
+        403 => wire__crate__api__space__space_relation_is_follow_impl(ptr, rust_vec_len, data_len),
+        406 => wire__crate__api__space__space_tab_filter_same_impl(ptr, rust_vec_len, data_len),
+        407 => wire__crate__api__space__space_web_is_end_impl(ptr, rust_vec_len, data_len),
+        408 => wire__crate__api__space__space_web_total_pages_impl(ptr, rust_vec_len, data_len),
+        410 => wire__crate__api__sponsor_block__sponsor_allowed_actions_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        399 => wire__crate__api__sponsor_block__sponsor_segment_set_bound_impl(
+        414 => wire__crate__api__sponsor_block__sponsor_segment_set_action_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        400 => wire__crate__api__sponsor_block__sponsor_segment_set_category_impl(
+        415 => wire__crate__api__sponsor_block__sponsor_segment_set_bound_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        401 => wire__crate__api__sponsor_block__sponsor_skip_first_segment_impl(
+        416 => wire__crate__api__sponsor_block__sponsor_segment_set_category_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        402 => wire__crate__api__sponsor_block__sponsor_skip_on_position_impl(
+        417 => wire__crate__api__sponsor_block__sponsor_skip_first_segment_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        403 => wire__crate__api__sponsor_block__sponsor_skip_plan_impl(ptr, rust_vec_len, data_len),
-        405 => wire__crate__api__playback_speed__step_playback_speed_rule_impl(
+        418 => wire__crate__api__sponsor_block__sponsor_skip_on_position_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        406 => wire__crate__api__playback__stream_play_urls_impl(ptr, rust_vec_len, data_len),
-        407 => wire__crate__api__fav__sub_detail_reached_end_impl(ptr, rust_vec_len, data_len),
-        408 => wire__crate__api__fav__sub_detail_starts_desc_impl(ptr, rust_vec_len, data_len),
-        413 => wire__crate__api__playback_speed__toggle_normal_speed_rule_impl(
+        419 => wire__crate__api__sponsor_block__sponsor_skip_plan_impl(ptr, rust_vec_len, data_len),
+        421 => wire__crate__api__playback_speed__step_playback_speed_rule_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        418 => wire__crate__api__share_link__ugc_share_link_impl(ptr, rust_vec_len, data_len),
-        427 => wire__crate__api__upload__upload_bfs_begin_impl(ptr, rust_vec_len, data_len),
-        428 => wire__crate__api__upload__upload_cancel_impl(ptr, rust_vec_len, data_len),
-        430 => wire__crate__api__upload__upload_image_begin_impl(ptr, rust_vec_len, data_len),
-        431 => wire__crate__api__user__user_info_with_profile_impl(ptr, rust_vec_len, data_len),
-        432 => wire__crate__api__account__validate_cookie_impl(ptr, rust_vec_len, data_len),
+        422 => wire__crate__api__playback__stream_play_urls_impl(ptr, rust_vec_len, data_len),
+        423 => wire__crate__api__fav__sub_detail_reached_end_impl(ptr, rust_vec_len, data_len),
+        424 => wire__crate__api__fav__sub_detail_starts_desc_impl(ptr, rust_vec_len, data_len),
+        429 => wire__crate__api__playback_speed__toggle_normal_speed_rule_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        434 => wire__crate__api__share_link__ugc_share_link_impl(ptr, rust_vec_len, data_len),
+        443 => wire__crate__api__upload__upload_bfs_begin_impl(ptr, rust_vec_len, data_len),
+        444 => wire__crate__api__upload__upload_cancel_impl(ptr, rust_vec_len, data_len),
+        446 => wire__crate__api__upload__upload_image_begin_impl(ptr, rust_vec_len, data_len),
+        447 => wire__crate__api__user__user_info_with_profile_impl(ptr, rust_vec_len, data_len),
+        448 => wire__crate__api__account__validate_cookie_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -48985,6 +49646,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceArchiveOrder>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceArchiveOutcome {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.has_prev.into_into_dart().into_dart(),
+            self.release_inner_scroll.into_into_dart().into_dart(),
+            self.reached_end.into_into_dart().into_dart(),
+            self.count.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::space::SpaceArchiveOutcome
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceArchiveOutcome>
+    for crate::api::space::SpaceArchiveOutcome
+{
+    fn into_into_dart(self) -> crate::api::space::SpaceArchiveOutcome {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceArchivePage {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -49006,6 +49690,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceArchivePage>
     for crate::api::space::SpaceArchivePage
 {
     fn into_into_dart(self) -> crate::api::space::SpaceArchivePage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::space::SpaceArchiveQuery {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.aid.into_into_dart().into_dart(),
+            self.order.into_into_dart().into_dart(),
+            self.sort.into_into_dart().into_dart(),
+            self.page.into_into_dart().into_dart(),
+            self.include_cursor.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::space::SpaceArchiveQuery
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceArchiveQuery>
+    for crate::api::space::SpaceArchiveQuery
+{
+    fn into_into_dart(self) -> crate::api::space::SpaceArchiveQuery {
         self
     }
 }
@@ -49849,6 +50557,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpaceOpusFlowResult>
 impl flutter_rust_bridge::IntoDart for crate::api::space::SpacePage {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.relation_status.into_into_dart().into_dart(),
+            self.initial_tab.into_into_dart().into_dart(),
             self.relation.into_into_dart().into_dart(),
             self.guest_relation.into_into_dart().into_dart(),
             self.rel_special.into_into_dart().into_dart(),
@@ -49904,6 +50614,33 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpacePageResult>
     for crate::api::space::SpacePageResult
 {
     fn into_into_dart(self) -> crate::api::space::SpacePageResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::space::SpacePlayAll {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.is_continue.into_into_dart().into_dart(),
+            self.oid.into_into_dart().into_dart(),
+            self.index.into_into_dart().into_dart(),
+            self.media_id.into_into_dart().into_dart(),
+            self.media_type.into_into_dart().into_dart(),
+            self.desc.into_into_dart().into_dart(),
+            self.sort_field.into_into_dart().into_dart(),
+            self.count.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::space::SpacePlayAll
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::space::SpacePlayAll>
+    for crate::api::space::SpacePlayAll
+{
+    fn into_into_dart(self) -> crate::api::space::SpacePlayAll {
         self
     }
 }
@@ -59761,6 +60498,16 @@ impl SseEncode for Option<crate::api::space::SpacePage> {
     }
 }
 
+impl SseEncode for Option<crate::api::space::SpacePlayAll> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::space::SpacePlayAll>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::space::SpacePrInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -63136,6 +63883,16 @@ impl SseEncode for crate::api::space::SpaceArchiveOrder {
     }
 }
 
+impl SseEncode for crate::api::space::SpaceArchiveOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<bool>>::sse_encode(self.has_prev, serializer);
+        <bool>::sse_encode(self.release_inner_scroll, serializer);
+        <bool>::sse_encode(self.reached_end, serializer);
+        <Option<i64>>::sse_encode(self.count, serializer);
+    }
+}
+
 impl SseEncode for crate::api::space::SpaceArchivePage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -63148,6 +63905,17 @@ impl SseEncode for crate::api::space::SpaceArchivePage {
         <Option<bool>>::sse_encode(self.has_next, serializer);
         <Option<bool>>::sse_encode(self.has_prev, serializer);
         <Option<i64>>::sse_encode(self.next, serializer);
+    }
+}
+
+impl SseEncode for crate::api::space::SpaceArchiveQuery {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.aid, serializer);
+        <Option<crate::api::space::SpaceArchiveOrder>>::sse_encode(self.order, serializer);
+        <Option<crate::api::space::SpaceArchiveSort>>::sse_encode(self.sort, serializer);
+        <Option<i64>>::sse_encode(self.page, serializer);
+        <bool>::sse_encode(self.include_cursor, serializer);
     }
 }
 
@@ -63543,6 +64311,8 @@ impl SseEncode for crate::api::space::SpaceOpusFlowResult {
 impl SseEncode for crate::api::space::SpacePage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<i64>>::sse_encode(self.relation_status, serializer);
+        <i64>::sse_encode(self.initial_tab, serializer);
         <Option<i64>>::sse_encode(self.relation, serializer);
         <Option<i64>>::sse_encode(self.guest_relation, serializer);
         <Option<i64>>::sse_encode(self.rel_special, serializer);
@@ -63576,6 +64346,20 @@ impl SseEncode for crate::api::space::SpacePageResult {
         <Option<String>>::sse_encode(self.error_kind, serializer);
         <Option<String>>::sse_encode(self.error_detail, serializer);
         <Option<i64>>::sse_encode(self.error_code, serializer);
+    }
+}
+
+impl SseEncode for crate::api::space::SpacePlayAll {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_continue, serializer);
+        <Option<i64>>::sse_encode(self.oid, serializer);
+        <Option<i64>>::sse_encode(self.index, serializer);
+        <i64>::sse_encode(self.media_id, serializer);
+        <Option<i64>>::sse_encode(self.media_type, serializer);
+        <bool>::sse_encode(self.desc, serializer);
+        <Option<i64>>::sse_encode(self.sort_field, serializer);
+        <Option<i64>>::sse_encode(self.count, serializer);
     }
 }
 

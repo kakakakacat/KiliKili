@@ -37,7 +37,7 @@ class MemberVideoWebCtr
           _totalCount = count;
         }
         this.count = count;
-        totalPage = (count / ps).ceil();
+        totalPage = rust.spaceWebTotalPages(count: count, pageSize: ps);
       }
       if (data.tags.isNotEmpty) {
         // 「全部类型」是本地拼的一条，服务端不下发：它代表「不带筛选

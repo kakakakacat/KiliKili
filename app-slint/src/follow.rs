@@ -28,12 +28,13 @@
 //! - **粉丝页**：网格，按 `total` 判到底（缺省当 0，同基线）。自己的粉丝
 //!   长按 / 右键弹「确定移除 某某 ？」，确定后发 `relation/modify act=7`。
 //! - 点人去个人空间（#459）。
-//! - 别人的关注页里基线还有「我们的共同关注」前三个，那是 `follow_type`，归
-//!   模块 6，这里没有做。
+//! - 别人的关注页列表上方是「我们的共同关注」前三个（基线 `_loadSameFollow`，
+//!   只在打开时取一次），「查看更多」进 [`crate::follow_type`] 的共同关注页（#468）。
 //!
 //! 调试：`KK_NAV=…:follow` 打开自己的关注，`follow=<mid>` 看别人的，
 //! `follow-tab=n` 切标签，`follow-button=n` 点第 n 行的关注按钮，
-//! `follow-order` 切排序，`follow-more` 弹右上角菜单，`follow-search=关键字`
+//! `follow-order` 切排序，`follow-more` 弹右上角菜单，`follow-same-more` /
+//! `follow-same-open=n` 点共同关注的「查看更多」/ 第 n 个，`follow-search=关键字`
 //! 打开关注搜索并搜；`fans` / `fans=<mid>` 打开粉丝页，`fans-remove=n` 长按
 //! 第 n 个。
 
@@ -246,6 +247,9 @@ struct State {
     sheet: Option<Sheet>,
     /// 每次打开关注页加一，丢掉旧页面的分组 / 昵称结果。
     open_generation: u64,
+    /// 看别人时的共同关注（只摆前三个）。
+    same: Vec<FollowUser>,
+    same_cards: Rc<VecModel<FollowCard>>,
     // ---- 关注搜索
     keyword: String,
     searched: bool,
@@ -303,6 +307,10 @@ pub fn install(
     ui.on_sheet_choose(sheet_choose);
     ui.on_sheet_close(close_sheet);
     ui.on_clicked(|i| open_space(Which::Tab, i));
+    let same_cards = Rc::new(VecModel::default());
+    ui.set_same_items(ModelRc::from(same_cards.clone()));
+    ui.on_same_clicked(same_clicked);
+    ui.on_same_more(same_more);
 
     let ui = app.global::<FollowSearch>();
     ui.on_submit(submit_search);
@@ -339,6 +347,8 @@ pub fn install(
         attention,
         sheet: None,
         open_generation: 0,
+        same: Vec::new(),
+        same_cards,
         keyword: String::new(),
         searched: false,
         search: List::new(),
@@ -422,7 +432,7 @@ fn face_url(u: &FollowUser) -> String {
 
 /// 一行（基线 `FollowItem`）。认证角标：服务端的 `type` 0 个人、1 机构，
 /// 其余（含 -1）不画。
-fn card(u: &FollowUser, show_button: bool) -> FollowCard {
+pub(crate) fn card(u: &FollowUser, show_button: bool) -> FollowCard {
     let verify = u
         .official_verify
         .as_ref()
@@ -477,6 +487,8 @@ pub fn open(mid: i64, name: Option<String>) {
         s.current = 0;
         s.tags_loading = s.owner;
         s.tags_ok = false;
+        s.same.clear();
+        s.same_cards.set_vec(Vec::new());
         publish_head(s);
         publish_tabs(s);
         publish(s, Which::Tab);
@@ -493,6 +505,101 @@ pub fn open(mid: i64, name: Option<String>) {
     } else {
         load_name(false);
         load(Which::Tab, true);
+        load_same();
+    }
+}
+
+// ------------------------------------------------------------ 共同关注（#468）
+
+/// 基线共同关注里摆几个。
+const SAME_SHOWN: usize = 3;
+
+/// 看别人的关注：取一次共同关注第一页（基线 `_loadSameFollow`，不传 `pn`）。
+/// 失败或为空时什么也不摆。
+fn load_same() {
+    let Some((mid, generation, rt, session)) =
+        with_state(|s| (s.mid, s.open_generation, s.rt.clone(), s.session.clone()))
+    else {
+        return;
+    };
+    rt.spawn(async move {
+        let transport = ReqwestTransport::new(TransportConfig::default());
+        let anon = session.get().await;
+        let ctx = session.context(&anon, api::SAME_FOLLOWING);
+        let csrf = ctx
+            .csrf
+            .as_ref()
+            .map(|c| c.expose().clone())
+            .unwrap_or_default();
+        let result =
+            bili_api::relation::fetch_same_following(&transport, &ctx, mid, None, &csrf).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let Ok(page) = result else { return };
+            with_state(|s| {
+                if s.open_generation != generation {
+                    return;
+                }
+                s.same = page.list;
+                s.same_cards.set_vec(
+                    s.same
+                        .iter()
+                        .take(SAME_SHOWN)
+                        .map(|u| card(u, false))
+                        .collect::<Vec<_>>(),
+                );
+                for row in 0..s.same_cards.row_count() {
+                    let Some(url) = s
+                        .same_cards
+                        .row_data(row)
+                        .map(|c| c.face_url.to_string())
+                        .filter(|u| !u.is_empty())
+                    else {
+                        continue;
+                    };
+                    if let Some(px) = s.covers.cached(&url) {
+                        put_same_face(s, row, &url, px);
+                        continue;
+                    }
+                    let covers = s.covers.clone();
+                    s.rt.spawn(async move {
+                        if let Some(px) = covers.load(&url).await {
+                            let _ = slint::invoke_from_event_loop(move || {
+                                with_state(|s| {
+                                    if s.open_generation == generation {
+                                        put_same_face(s, row, &url, px);
+                                    }
+                                });
+                            });
+                        }
+                    });
+                }
+            });
+        });
+    });
+}
+
+fn put_same_face(s: &State, row: usize, url: &str, px: crate::covers::Pixels) {
+    if let Some(mut c) = s.same_cards.row_data(row)
+        && c.face_url.as_str() == url
+    {
+        c.face = Image::from_rgba8(px);
+        s.same_cards.set_row_data(row, c);
+    }
+}
+
+fn same_clicked(i: i32) {
+    let mid = usize::try_from(i)
+        .ok()
+        .and_then(|i| with_state(|s| s.same.get(i).map(|u| u.mid)).flatten());
+    if let Some(mid) = mid {
+        crate::nav::open_space(mid);
+    }
+}
+
+/// 「查看更多」：进共同关注页（基线带关注页的 mid 与昵称）。
+fn same_more() {
+    if let Some((mid, name)) = with_state(|s| (s.mid, s.name.clone())) {
+        crate::follow_type::open_same(mid, name);
     }
 }
 
@@ -1503,6 +1610,13 @@ pub fn debug_run(app: &AppWindow, rest: &str) {
         sort_tags();
     } else if rest == "-more" {
         app.invoke_show_follow_more_menu();
+    } else if rest == "-same-more" {
+        same_more();
+    } else if let Some(n) = rest
+        .strip_prefix("-same-open=")
+        .and_then(|n| n.parse().ok())
+    {
+        same_clicked(n);
     } else if let Some(k) = rest.strip_prefix("-search=") {
         open_search();
         app.global::<FollowSearch>().set_keyword(k.into());

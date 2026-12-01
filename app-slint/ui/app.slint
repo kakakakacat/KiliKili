@@ -63,6 +63,8 @@ import { SpaceActionLayer, SpaceAction } from "space_action.slint";
 import { UpowerRankPage, GuardPage, MedalWallLayer, SpaceUpower, SpaceGuard, SpaceMedalWall } from "space_rank.slint";
 export { SpaceUpower, SpaceGuard, SpaceMedalWall, UpowerRow, GuardRow, MedalWallRow } from "space_rank.slint";
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
+import { FollowTypePage, FollowType } from "follow_type.slint";
+export { FollowType } from "follow_type.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
@@ -411,6 +413,8 @@ export component AppWindow inherits Window {
             SpaceUpower.refresh();
         } else if page == 35 {
             SpaceGuard.refresh();
+        } else if page == 36 {
+            FollowType.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -858,6 +862,14 @@ export component AppWindow inherits Window {
 
         GuardPage {
             visible: page == 35;
+            back => {
+                root.back();
+            }
+        }
+
+        // 共同关注与「我关注的人也关注了TA」（#468）。
+        FollowTypePage {
+            visible: page == 36;
             back => {
                 root.back();
             }

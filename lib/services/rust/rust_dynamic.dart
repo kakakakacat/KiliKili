@@ -6,6 +6,7 @@ import 'package:kilikili/rust/api/article.dart' as article_api;
 import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/rust/api/dyn_feed.dart' as feed_api;
+import 'package:kilikili/rust/api/dyn_read.dart' as read_api;
 import 'package:kilikili/rust/api/dynamic.dart' as api;
 import 'package:kilikili/rust/api/write.dart' show WriteResult;
 import 'package:kilikili/services/rust/rust_grpc.dart';
@@ -13,6 +14,7 @@ import 'package:kilikili/services/rust/rust_request.dart';
 import 'package:kilikili/services/rust/rust_transport.dart';
 import 'package:kilikili/services/rust_core.dart';
 import 'package:kilikili/utils/wbi_sign.dart';
+import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/accounts/account.dart';
 
 /// 动态接口的 typed Rust 入口。gRPC 凭据只在请求时传入 Rust。
@@ -596,6 +598,133 @@ abstract final class RustDynamic {
       return _unwrap(result.data, result.errorDetail, result.errorCode);
     } catch (e, st) {
       return _crashed('关注动态', e, st);
+    }
+  }
+
+  // ======================================== 横条、详情、空间动态（#486）
+
+  /// UP 主横条的下一页。首屏 / 翻页 / 到底 / 去重都在 Rust
+  /// （`bili_domain::dyn_up`）；[cursor] 由 [read_api.dynUpCursorNew] 起头，
+  /// 之后用上一次返回的 `cursor` 原样传回。已到底时返回 `Success(null)`。
+  static Future<LoadingState<read_api.DynUpPanelData?>> upPanel({
+    required read_api.DynUpCursor cursor,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      final result = await read_api.dynUpPanel(
+        context: await _readContext(Api.followUp),
+        cursor: cursor,
+        vmid: Accounts.main.mid,
+      );
+      if (result.errorKind != null) {
+        return Error(
+          result.errorDetail ?? '请求失败',
+          code: result.errorCode,
+        );
+      }
+      return Success(result.data);
+    } catch (e, st) {
+      return _crashed('UP 主横条', e, st);
+    }
+  }
+
+  /// 动态详情。按 [id]，或按 [rid] + [type] 取。
+  ///
+  /// [clearCookie] 对应基线 `ReplyHttp.options`：不带 Cookie、不带账号头、
+  /// 不带 csrf——发布后的「反诈」自检要看的是匿名视角。
+  static Future<LoadingState<read_api.DynDetailData>> detail({
+    Object? id,
+    Object? rid,
+    int? type,
+    bool clearCookie = false,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      final result = await read_api.dynDetail(
+        context: clearCookie
+            ? _anonymousReadContext()
+            : await _readContext(Api.dynamicDetail),
+        query: read_api.DynDetailQuery(
+          id: id?.toString(),
+          rid: rid?.toString(),
+          dynType: type,
+          csrf: !clearCookie && Accounts.main.isLogin
+              ? RustRequest.csrfFor(Accounts.main)
+              : null,
+        ),
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('动态详情', e, st);
+    }
+  }
+
+  /// 刻意匿名的只读上下文，照抄基线 `ReplyHttp.options` 的结果（同
+  /// `RustReply._anonymousContext`）：`NoAccount` 让拦截器整段跳过，所以
+  /// 连 `referer` 都没有。
+  static api.DynamicReadContext _anonymousReadContext() =>
+      api.DynamicReadContext(
+        baseUrl: HttpString.apiBaseUrl,
+        cookie: null,
+        headers: [
+          ('user-agent', 'Dart/3.6 (dart:io)'),
+          ('accept-encoding', 'br,gzip'),
+          for (final e in Constants.baseHeaders.entries) (e.key, e.value),
+        ],
+        timeoutMs: BigInt.from(10000),
+        transport: RustTransport.current(),
+        mixinKey: '',
+        wts: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      );
+
+  /// 空间动态一页。过滤（屏蔽词 / 带货）与「整页被滤光就续取」在 Rust，
+  /// 设置项同关注动态流。[offset] 首页传空串。
+  static Future<LoadingState<feed_api.DynFeedData>> spaceDynamic({
+    required int mid,
+    required String offset,
+    required String banWord,
+    required bool antiGoods,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    final mixinKey = await _mixinKey();
+    if (mixinKey == null) return const Error('WBI 签名密钥获取失败');
+    try {
+      final result = await read_api.spaceDynamic(
+        context: await _readContext(Api.memberDynamic, mixinKey: mixinKey),
+        mid: mid,
+        offset: offset,
+        banWord: banWord,
+        antiGoods: antiGoods,
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('空间动态', e, st);
+    }
+  }
+
+  /// 空间动态搜索一页（不自动续取，同基线）。[offset] 首页传空串。
+  static Future<LoadingState<feed_api.DynFeedData>> spaceDynamicSearch({
+    required int mid,
+    required int page,
+    required String offset,
+    required String keyword,
+    required String banWord,
+    required bool antiGoods,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      final result = await read_api.spaceDynamicSearch(
+        context: await _readContext(Api.dynSearch),
+        mid: mid,
+        page: page,
+        offset: offset,
+        keyword: keyword,
+        banWord: banWord,
+        antiGoods: antiGoods,
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('动态搜索', e, st);
     }
   }
 

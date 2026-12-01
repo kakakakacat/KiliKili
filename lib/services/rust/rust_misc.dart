@@ -42,8 +42,8 @@ export 'package:kilikili/rust/api/misc.dart'
 /// 运行时模型 `FollowData` / `FollowItemModel` **这次删不掉**——还有四个
 /// 生产者在 Dart（`user.dart` 的 `followedUp` 与 `sameFollowing` 归 S7 #57，
 /// `member.dart` 的 `followUpGroup` 与 `getfollowSearch` 归 S6 #56），按
-/// ADR-011 决策六不为此把别的切片拖进来，过渡适配见
-/// `lib/services/rust/follow_compat.dart`。
+/// ADR-011 决策六不为此把别的切片拖进来，当时的过渡适配
+/// `follow_compat.dart` 已随动态页横条迁 Rust（#486）删除。
 ///
 /// 这几条接口在 `bili_domain::account` 的接口表里都没有登记，因此与基线拦截器一样
 /// 走 `main` 账号。

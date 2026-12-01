@@ -1,7 +1,6 @@
 import 'package:kilikili/common/widgets/custom_icon.dart';
 import 'package:kilikili/models/common/dynamic/dynamics_type.dart';
-import 'package:kilikili/models/dynamics/result.dart'
-    show DynamicsDataModel, ItemModulesModel;
+import 'package:kilikili/models/dynamics/result.dart' show ItemModulesModel;
 import 'package:kilikili/pages/main/controller.dart';
 import 'package:kilikili/pages/setting/models/model.dart';
 import 'package:kilikili/utils/storage.dart';
@@ -36,10 +35,9 @@ List<SettingsModel> get dynSettings => [
   getBanWordModel(
     title: '动态关键词过滤',
     key: SettingBoxKey.banWordForDyn,
-    onChanged: (value) {
-      DynamicsDataModel.banWordForDyn = value;
-      DynamicsDataModel.enableFilter = value.pattern.isNotEmpty;
-    },
+    // 动态的几处列表每次请求都现读设置交给 Rust 过滤（#485 / #486），
+    // 保存即生效，不再有要同步的静态量。
+    onChanged: (_) {},
   ),
   const SwitchModel(
     title: '发布/转发动态反诈',
@@ -48,12 +46,11 @@ List<SettingsModel> get dynSettings => [
     setKey: SettingBoxKey.enableCreateDynAntifraud,
     defaultVal: false,
   ),
-  SwitchModel(
+  const SwitchModel(
     title: '屏蔽带货动态',
-    leading: const Icon(CustomIcons.shopping_bag_not_interested),
+    leading: Icon(CustomIcons.shopping_bag_not_interested),
     setKey: SettingBoxKey.antiGoodsDyn,
     defaultVal: false,
-    onChanged: (value) => DynamicsDataModel.antiGoodsDyn = value,
   ),
   const SwitchModel(
     title: '动态/专栏详情页展示底部操作栏',

@@ -37,6 +37,7 @@ pub mod danmaku_filter;
 pub mod defaults;
 pub mod dm_view;
 pub mod dyn_feed;
+pub mod dyn_read;
 pub mod dynamic;
 pub mod envelope;
 pub mod fav;

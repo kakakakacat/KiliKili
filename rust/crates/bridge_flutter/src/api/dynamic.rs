@@ -712,6 +712,11 @@ impl DynamicReadContext {
         (ctx, transport, self.mixin_key, self.wts)
     }
 
+    /// 要 WBI 签名的只读接口用（#486 空间动态）：`(ctx, transport, mixin_key, wts)`。
+    pub(crate) fn into_signed(self) -> (RequestContext, ReqwestTransport, String, i64) {
+        self.split()
+    }
+
     /// 不签名的只读接口用（#485 关注动态流）。
     pub(crate) fn into_request(self) -> (RequestContext, ReqwestTransport) {
         let (ctx, transport, _, _) = self.split();

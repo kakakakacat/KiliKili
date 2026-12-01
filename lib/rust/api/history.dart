@@ -9,7 +9,7 @@ import 'package:kilikili/rust/api/transport.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `flatten`, `history_item`, `history_page_result`, `history_page`, `later_item`, `split`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 取一页观看历史。
 Future<HistoryPageResult> fetchHistoryList({
@@ -678,6 +678,9 @@ class LaterItem {
   /// 进度 / 时长角标与进度条。
   final LaterProgressView progressView;
 
+  /// 点开去哪（#423）：课程 → 番剧分集 / 链接 → 稿件。
+  final LaterOpenKind openKind;
+
   const LaterItem({
     this.aid,
     this.bvid,
@@ -706,6 +709,7 @@ class LaterItem {
     required this.pgcCard,
     this.badgeView,
     required this.progressView,
+    required this.openKind,
   });
 
   @override
@@ -736,7 +740,8 @@ class LaterItem {
       height.hashCode ^
       pgcCard.hashCode ^
       badgeView.hashCode ^
-      progressView.hashCode;
+      progressView.hashCode ^
+      openKind.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -769,7 +774,26 @@ class LaterItem {
           height == other.height &&
           pgcCard == other.pgcCard &&
           badgeView == other.badgeView &&
-          progressView == other.progressView;
+          progressView == other.progressView &&
+          openKind == other.openKind;
+}
+
+/// 点开一条稍后再看去哪。镜像 [`mine::LaterOpenKind`]。
+enum LaterOpenKind {
+  /// 课程，按 `aid` 当 `season_id` 打开。
+  pugv,
+
+  /// 番剧，按 `ep_id` 打开。
+  pgcEpisode,
+
+  /// 番剧，按 `redirect_url` 打开。
+  pgcRedirect,
+
+  /// 番剧但没有可打开的入口：什么也不做。
+  pgcUnavailable,
+
+  /// 普通稿件。
+  video,
 }
 
 /// 一页稍后再看。

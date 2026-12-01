@@ -247,6 +247,23 @@ pub struct LaterProgressView {
     pub show_duration: bool,
 }
 
+/// 点开一条稍后再看去哪（#423）。基线 `onPushLater` 的分支顺序：课程 →
+/// 番剧（有 `ep_id` 进分集，否则有 `redirect_url` 按链接进，都没有不动）→
+/// 普通稿件。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaterOpenKind {
+    /// 课程（`is_pugv`），按 `aid` 当 `season_id` 打开。
+    Pugv,
+    /// 番剧，按 `ep_id` 打开。
+    PgcEpisode,
+    /// 番剧，没有 `ep_id`，按 `redirect_url` 打开。
+    PgcRedirect,
+    /// 番剧但两者都没有：基线什么也不做。
+    PgcUnavailable,
+    /// 普通稿件，进详情页。
+    Video,
+}
+
 impl LaterItem {
     /// 番剧条目按番剧排版：标题用季名、不显示 UP 主与播放数。基线
     /// `VideoCardHLater` 的 `isPgc && seasonTitle != null`。
@@ -276,6 +293,24 @@ impl LaterItem {
             text,
             below_top_row,
         })
+    }
+
+    /// 点开去哪。见 [`LaterOpenKind`]。
+    #[must_use]
+    pub fn open_kind(&self) -> LaterOpenKind {
+        if self.is_pugv == Some(true) {
+            LaterOpenKind::Pugv
+        } else if self.is_pgc == Some(true) {
+            if self.ep_id.is_some() {
+                LaterOpenKind::PgcEpisode
+            } else if self.redirect_url.as_deref().is_some_and(|u| !u.is_empty()) {
+                LaterOpenKind::PgcRedirect
+            } else {
+                LaterOpenKind::PgcUnavailable
+            }
+        } else {
+            LaterOpenKind::Video
+        }
     }
 
     /// 进度角标与进度条。基线 `laterProgressIndicator` 与列表卡片里内联的那一份。
@@ -585,6 +620,23 @@ mod tests {
         // 进度为 0 当作没看过。
         i.progress = Some(0);
         assert!(!i.progress_view().has_progress);
+    }
+
+    #[test]
+    fn later_open_kind_follows_baseline_order() {
+        let mut l = later();
+        assert_eq!(l.open_kind(), LaterOpenKind::Video);
+        l.is_pgc = Some(true);
+        assert_eq!(l.open_kind(), LaterOpenKind::PgcUnavailable);
+        l.redirect_url = Some(String::new());
+        assert_eq!(l.open_kind(), LaterOpenKind::PgcUnavailable);
+        l.redirect_url = Some("https://example.invalid/ep".to_owned());
+        assert_eq!(l.open_kind(), LaterOpenKind::PgcRedirect);
+        l.ep_id = Some(1);
+        assert_eq!(l.open_kind(), LaterOpenKind::PgcEpisode);
+        // 课程优先于番剧。
+        l.is_pugv = Some(true);
+        assert_eq!(l.open_kind(), LaterOpenKind::Pugv);
     }
 
     #[test]

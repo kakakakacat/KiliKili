@@ -32,6 +32,10 @@ import { MinePage, Mine } from "mine_page.slint";
 export { Mine, MineCard, MineStrip } from "mine_page.slint";
 import { HistoryPage, HistorySearchPage, History, HistorySearch } from "history_page.slint";
 export { History, HistorySearch, HistoryCard } from "history_page.slint";
+import { LaterPage, LaterSearchPage, Later, LaterSearch } from "later_page.slint";
+export { Later, LaterSearch, LaterCard } from "later_page.slint";
+import { FavPickLayer, FavPick } from "fav_pick.slint";
+export { FavPick } from "fav_pick.slint";
 export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
 
@@ -281,6 +285,17 @@ export component AppWindow inherits Window {
             UserLogs.open-devices();
         } else if p == 11 {
             History.open();
+        } else if p == 13 {
+            Later.open();
+        }
+    }
+
+    // 调试出图（KK_NAV 的 later-sort-menu / later-clear-menu）。
+    public function show-later-menu(clear: bool) {
+        if clear {
+            later-page.show-clear-menu();
+        } else {
+            later-page.show-sort-menu();
         }
     }
 
@@ -309,6 +324,8 @@ export component AppWindow inherits Window {
             Mine.open();
         } else if page == 12 {
             history-search-page.focus-input();
+        } else if page == 14 {
+            later-search-page.focus-input();
         }
     }
 
@@ -352,6 +369,8 @@ export component AppWindow inherits Window {
             Mine.refresh();
         } else if page == 11 {
             History.refresh();
+        } else if page == 13 {
+            Later.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -641,6 +660,21 @@ export component AppWindow inherits Window {
                 root.back();
             }
         }
+
+        // 稍后再看与它的搜索页同理常驻（#423）。
+        later-page := LaterPage {
+            visible: page == 13;
+            back => {
+                root.back();
+            }
+        }
+
+        later-search-page := LaterSearchPage {
+            visible: page == 14;
+            back => {
+                root.back();
+            }
+        }
     }
 
     // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
@@ -652,6 +686,12 @@ export component AppWindow inherits Window {
             Player.close();
             root.player-open = false;
         }
+    }
+
+    // 选收藏夹（src/fav_pick.rs），叠在所有页面上面。
+    if FavPick.shown: FavPickLayer {
+        width: 100%;
+        height: 100%;
     }
 
     // 轻提示在最上层（src/toast.rs）。

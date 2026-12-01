@@ -21947,8 +21947,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LaterItem dco_decode_later_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 27)
-      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
+    if (arr.length != 28)
+      throw Exception('unexpected arr length: expect 28 but see ${arr.length}');
     return LaterItem(
       aid: dco_decode_opt_box_autoadd_i_64(arr[0]),
       bvid: dco_decode_opt_String(arr[1]),
@@ -21977,7 +21977,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       pgcCard: dco_decode_bool(arr[24]),
       badgeView: dco_decode_opt_box_autoadd_later_badge(arr[25]),
       progressView: dco_decode_later_progress_view(arr[26]),
+      openKind: dco_decode_later_open_kind(arr[27]),
     );
+  }
+
+  @protected
+  LaterOpenKind dco_decode_later_open_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return LaterOpenKind.values[raw as int];
   }
 
   @protected
@@ -36998,6 +37005,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_pgcCard = sse_decode_bool(deserializer);
     var var_badgeView = sse_decode_opt_box_autoadd_later_badge(deserializer);
     var var_progressView = sse_decode_later_progress_view(deserializer);
+    var var_openKind = sse_decode_later_open_kind(deserializer);
     return LaterItem(
       aid: var_aid,
       bvid: var_bvid,
@@ -37026,7 +37034,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       pgcCard: var_pgcCard,
       badgeView: var_badgeView,
       progressView: var_progressView,
+      openKind: var_openKind,
     );
+  }
+
+  @protected
+  LaterOpenKind sse_decode_later_open_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return LaterOpenKind.values[inner];
   }
 
   @protected
@@ -55408,6 +55424,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.pgcCard, serializer);
     sse_encode_opt_box_autoadd_later_badge(self.badgeView, serializer);
     sse_encode_later_progress_view(self.progressView, serializer);
+    sse_encode_later_open_kind(self.openKind, serializer);
+  }
+
+  @protected
+  void sse_encode_later_open_kind(
+    LaterOpenKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

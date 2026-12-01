@@ -194,6 +194,23 @@ pub struct LaterItem {
     pub badge_view: Option<LaterBadge>,
     /// 进度 / 时长角标与进度条。
     pub progress_view: LaterProgressView,
+    /// 点开去哪（#423）：课程 → 番剧分集 / 链接 → 稿件。
+    pub open_kind: LaterOpenKind,
+}
+
+/// 点开一条稍后再看去哪。镜像 [`mine::LaterOpenKind`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaterOpenKind {
+    /// 课程，按 `aid` 当 `season_id` 打开。
+    Pugv,
+    /// 番剧，按 `ep_id` 打开。
+    PgcEpisode,
+    /// 番剧，按 `redirect_url` 打开。
+    PgcRedirect,
+    /// 番剧但没有可打开的入口：什么也不做。
+    PgcUnavailable,
+    /// 普通稿件。
+    Video,
 }
 
 /// 稍后再看角标是哪一种。镜像 [`mine::LaterBadgeKind`]。
@@ -692,6 +709,13 @@ fn later_item(i: bili_domain::user::LaterItem) -> LaterItem {
         text: b.text,
         below_top_row: b.below_top_row,
     });
+    let open_kind = match i.open_kind() {
+        mine::LaterOpenKind::Pugv => LaterOpenKind::Pugv,
+        mine::LaterOpenKind::PgcEpisode => LaterOpenKind::PgcEpisode,
+        mine::LaterOpenKind::PgcRedirect => LaterOpenKind::PgcRedirect,
+        mine::LaterOpenKind::PgcUnavailable => LaterOpenKind::PgcUnavailable,
+        mine::LaterOpenKind::Video => LaterOpenKind::Video,
+    };
     let p = i.progress_view();
     let progress_view = LaterProgressView {
         has_progress: p.has_progress,
@@ -727,6 +751,7 @@ fn later_item(i: bili_domain::user::LaterItem) -> LaterItem {
         pgc_card,
         badge_view,
         progress_view,
+        open_kind,
     }
 }
 

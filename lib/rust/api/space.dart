@@ -495,6 +495,17 @@ bool spaceTabFilterSame({
   required SpaceTabFilter b,
 }) => RustLib.instance.api.crateApiSpaceSpaceTabFilterSame(a: a, b: b);
 
+/// 漫画列表是否到底（#464）。
+bool spaceComicIsEnd({required PlatformInt64 loaded, PlatformInt64? count}) =>
+    RustLib.instance.api.crateApiSpaceSpaceComicIsEnd(
+      loaded: loaded,
+      count: count,
+    );
+
+/// 点开一部漫画去的网页（#464）。`param` 为空时为空。
+String? spaceComicUrl({String? param}) =>
+    RustLib.instance.api.crateApiSpaceSpaceComicUrl(param: param);
+
 /// 网页投稿 / 合集列表的总页数。
 PlatformInt64 spaceWebTotalPages({
   required PlatformInt64 count,

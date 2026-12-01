@@ -2866,6 +2866,18 @@ pub fn space_tab_filter_same(a: SpaceTabFilter, b: SpaceTabFilter) -> bool {
     rules::space_tab_filter_same(&a.into(), &b.into())
 }
 
+/// 漫画列表是否到底（#464）。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_comic_is_end(loaded: i64, count: Option<i64>) -> bool {
+    rules::space_comic_is_end(loaded, count)
+}
+
+/// 点开一部漫画去的网页（#464）。`param` 为空时为空。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_comic_url(param: Option<String>) -> Option<String> {
+    rules::space_comic_url(param.as_deref())
+}
+
 /// 网页投稿 / 合集列表的总页数。
 #[flutter_rust_bridge::frb(sync)]
 pub fn space_web_total_pages(count: i64, page_size: i64) -> i64 {

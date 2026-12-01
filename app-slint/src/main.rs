@@ -102,6 +102,8 @@
 //!   space-video-locate|space-video-prev|space-video-more`；合集 / 列表全量页（#463）
 //!   `space-video-detail-sort|-detail-play|-detail-open=n|-detail-more`；网页投稿（#463，
 //!   见 `space_web`）`space-web[-season=<id>|-series=<id>|-order=n|-tag=n|-jump=n|-next|…]`。
+//!   专栏 / 图文 / 音频 / 漫画（#464，见 `space_posts`）`space-posts-open=n|-collection|
+//!   -filter|-filter-pick=n|-play|-more`。
 //!   头部三个榜（#467）：`space-upower[-tab=n|-open=n]` 充电排行、`space-guard[-open=n|-top=n|-more]`
 //!   大航海舰队、`space-medal[-open=n|-avatar=n|-close]` 勋章墙。
 //!   编辑资料（#469）：`profile` 打开、`profile-edit=uname|sign`、`profile-text=字`、
@@ -163,6 +165,7 @@ mod space;
 mod space_action;
 mod space_arc;
 mod space_home;
+mod space_posts;
 mod space_rank;
 mod space_video;
 mod space_web;
@@ -301,6 +304,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     space_home::install(&app, rt.handle().clone(), covers.clone());
     space_arc::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_video::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    space_posts::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_web::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_rank::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     medal_wall::install(&app, rt.handle().clone(), covers.clone(), session.clone());

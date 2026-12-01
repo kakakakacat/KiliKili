@@ -60,6 +60,8 @@ enum Link {
     Video(String),
     /// 打开搜索结果。
     Search(String),
+    /// 打开 UP 主空间（#459）。
+    Space(i64),
     /// 需要还没迁过来的页面（个人空间、网页、专栏……），先不处理。
     Unsupported(&'static str),
 }
@@ -583,8 +585,10 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
     } else {
         String::new()
     };
+    let space_link = link_span(s, Link::Space(r.mid), "").link;
     ReplyRow {
         name: member.name.clone().into(),
+        space_link: space_link.into(),
         face: Image::default(),
         face_url: face_url(r).into(),
         level: i32::try_from(member.level).unwrap_or(0),
@@ -676,7 +680,7 @@ fn message_spans(s: &mut State, r: &ReplyEntity) -> Vec<Span> {
 fn preview_spans(s: &mut State, r: &ReplyEntity) -> Vec<Span> {
     let segments = segments(s, r);
     let mut out = Vec::new();
-    let name = link_span(s, Link::Unsupported("个人空间"), &r.member.name);
+    let name = link_span(s, Link::Space(r.mid), &r.member.name);
     out.push(name);
     if r.mid != 0 && r.mid == s.up_mid {
         out.push(Span {
@@ -708,7 +712,9 @@ fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut Vec<Span>
         }
         let target = match seg.kind {
             ReplySegmentKind::Text | ReplySegmentKind::Emote | ReplySegmentKind::Vote => None,
-            ReplySegmentKind::Mention => Some(Link::Unsupported("个人空间")),
+            ReplySegmentKind::Mention => {
+                Some(seg.mid.map_or(Link::Unsupported("个人空间"), Link::Space))
+            }
             ReplySegmentKind::Topic => seg.topic.clone().map(Link::Search),
             ReplySegmentKind::Timestamp => seg.seek_seconds.map(Link::Seek),
             ReplySegmentKind::Link | ReplySegmentKind::Note => match seg.action {
@@ -768,6 +774,7 @@ fn link(url: &str) {
             app.global::<crate::SearchResults>()
                 .invoke_open(word.into());
         }
+        Link::Space(mid) => crate::nav::open_space(mid),
         Link::Unsupported(what) => eprintln!("[reply] {what}还没迁到 Slint，先不跳"),
     }
 }

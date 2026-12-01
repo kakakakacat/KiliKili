@@ -109,6 +109,8 @@ struct State {
     playing: Option<(String, i64)>,
     /// 从观看记录点进来时要续播的位置（#422），摆出那一条时用掉。
     resume: Option<(String, Resume)>,
+    /// UP 主那一行的「n粉丝    n视频」（#459），按 mid 记住，返回时不再取。
+    up_stats: Vec<(i64, String)>,
 }
 
 /// 续播：停在哪一 P、从哪里起播（#422）。
@@ -138,6 +140,18 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_retry(|| reload(false));
     ui.on_refresh(|| reload(true));
     ui.on_select_part(select_part);
+    ui.on_up_clicked(|| {
+        let mid = with_state(|s| {
+            s.cache
+                .iter()
+                .find(|e| e.bvid == s.current)
+                .map(|e| e.detail.up_mid)
+        })
+        .flatten();
+        if let Some(mid) = mid {
+            crate::nav::open_space(mid);
+        }
+    });
     // 调试出图：`KK_DETAIL_TAB=1` 进详情页直接停在评论标签（#382）。
     if std::env::var("KK_DETAIL_TAB").is_ok_and(|v| v == "1") {
         ui.set_tab(1);
@@ -154,6 +168,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         cache: Vec::new(),
         playing: None,
         resume: None,
+        up_stats: Vec::new(),
     }));
 }
 
@@ -504,6 +519,7 @@ fn show(entry: &Entry) {
     })
     .flatten();
     let d = &entry.detail;
+    load_up_stat(d.up_mid);
     // 收藏按钮的高亮与计数（#427）：同一条再摆一次时保留本页的增减。
     crate::fav_panel::bind(d.aid, d.favorite_count);
     crate::reply::open(d.aid, d.up_mid, d.duration_ms, &d.reply_count);
@@ -511,6 +527,55 @@ fn show(entry: &Entry) {
         eprintln!("[detail] 开播 {bvid} cid={cid} 起播 {start_ms:?}ms");
         crate::player::play_at(&bvid, cid, start_ms);
     }
+}
+
+/// UP 主那一行的第二行（基线 `queryUserStat` → `RustSpace.memberCard`，
+/// 「n粉丝    n视频」）。取过的直接摆；取失败就空着（基线同，不提示）。
+fn load_up_stat(mid: i64) {
+    let job = with_state(|s| {
+        let app = s.window.upgrade()?;
+        let ui = app.global::<DetailFeed>();
+        let hit = s
+            .up_stats
+            .iter()
+            .find(|(m, _)| *m == mid)
+            .map(|(_, t)| t.clone());
+        ui.set_up_stat(hit.clone().unwrap_or_default().into());
+        (hit.is_none() && mid > 0).then(|| (s.generation, s.rt.clone(), s.session.clone()))
+    })
+    .flatten();
+    let Some((generation, rt, session)) = job else {
+        return;
+    };
+    rt.spawn(async move {
+        let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+        let anon = session.get().await;
+        let ctx = session.context(&anon, api::MEMBER_CARD_INFO);
+        let Ok(card) = bili_api::space::fetch_member_card(&transport, &ctx, mid).await else {
+            return;
+        };
+        let text = format!(
+            "{}粉丝    {}视频",
+            card.follower.map(display_format::count).unwrap_or_default(),
+            card.archive_count
+                .map(display_format::count)
+                .unwrap_or_default()
+        );
+        let _ = slint::invoke_from_event_loop(move || {
+            with_state(|s| {
+                s.up_stats.retain(|(m, _)| *m != mid);
+                s.up_stats.push((mid, text.clone()));
+                if s.up_stats.len() > CACHE {
+                    s.up_stats.remove(0);
+                }
+                if s.generation == generation
+                    && let Some(app) = s.window.upgrade()
+                {
+                    app.global::<DetailFeed>().set_up_stat(text.into());
+                }
+            });
+        });
+    });
 }
 
 /// 这条视频的 aid 与标题（投屏 #391 用；基线投的标题是稿件标题，不是分 P

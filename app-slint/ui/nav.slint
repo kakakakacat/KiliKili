@@ -10,6 +10,9 @@ export global Nav {
     callback open-page(int);
     // 在当前详情页原地换一条视频（合集条目），替换栈顶、不压栈。
     callback replace-video(string);
+    // 打开 UP 主空间（#459）。mid 用字符串：超出 int 的范围；空串或解析
+    // 不出来时不响应。
+    callback open-space(string);
     // 返回上一页；栈空时什么也不做。
     callback back();
 }

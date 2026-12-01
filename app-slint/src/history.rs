@@ -861,7 +861,10 @@ fn menu(which: Option<Which>, i: i32, action: i32) {
         return;
     };
     match action {
-        0 => not_migrated("UP 主空间"),
+        0 => match item.author_mid {
+            Some(mid) => crate::nav::open_space(mid),
+            None => not_migrated("UP 主空间"),
+        },
         1 => watch_later(&item),
         _ => delete(which, vec![item.del_id()]),
     }

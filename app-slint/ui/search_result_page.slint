@@ -16,6 +16,8 @@ export struct ResultItem {
     kind: string,
     // 视频结果点击进详情页（#369）；其余类型为空串，暂不响应。
     bvid: string,
+    // 用户结果点击进 UP 主空间（#459）；其余类型为空串。
+    mid: string,
 }
 
 export struct FilterOption {
@@ -103,10 +105,12 @@ component ResultCard inherits Rectangle {
     background: touch.has-hover ? Theme.hover-fill : transparent;
     border-radius: 10px;
     touch := TouchArea {
-        mouse-cursor: root.item.bvid != "" ? pointer : default;
+        mouse-cursor: root.item.bvid != "" || root.item.mid != "" ? pointer : default;
         clicked => {
             if root.item.bvid != "" {
                 Nav.open-video(root.item.bvid);
+            } else if root.item.mid != "" {
+                Nav.open-space(root.item.mid);
             }
         }
     }

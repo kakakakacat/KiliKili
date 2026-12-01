@@ -30,6 +30,7 @@ import 'package:kilikili/rust/api/play_url_fetch.dart';
 import 'package:kilikili/rust/api/playback.dart';
 import 'package:kilikili/rust/api/playback_speed.dart';
 import 'package:kilikili/rust/api/player_port.dart';
+import 'package:kilikili/rust/api/profile.dart';
 import 'package:kilikili/rust/api/rank_zone.dart';
 import 'package:kilikili/rust/api/relation.dart';
 import 'package:kilikili/rust/api/reply.dart';
@@ -590,6 +591,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MusicDetail dco_decode_box_autoadd_music_detail(dynamic raw);
+
+  @protected
+  MyInfo dco_decode_box_autoadd_my_info(dynamic raw);
 
   @protected
   NoteAuthor dco_decode_box_autoadd_note_author(dynamic raw);
@@ -2524,6 +2528,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MusicDetailResult dco_decode_music_detail_result(dynamic raw);
 
   @protected
+  MyInfo dco_decode_my_info(dynamic raw);
+
+  @protected
+  MyInfoResult dco_decode_my_info_result(dynamic raw);
+
+  @protected
   NoteAuthor dco_decode_note_author(dynamic raw);
 
   @protected
@@ -2888,6 +2898,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MusicDetail? dco_decode_opt_box_autoadd_music_detail(dynamic raw);
+
+  @protected
+  MyInfo? dco_decode_opt_box_autoadd_my_info(dynamic raw);
 
   @protected
   NoteAuthor? dco_decode_opt_box_autoadd_note_author(dynamic raw);
@@ -3639,6 +3652,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PrivacySetting dco_decode_privacy_setting(dynamic raw);
+
+  @protected
+  ProfileField dco_decode_profile_field(dynamic raw);
 
   @protected
   QrCodeData dco_decode_qr_code_data(dynamic raw);
@@ -5214,6 +5230,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MusicDetail sse_decode_box_autoadd_music_detail(SseDeserializer deserializer);
+
+  @protected
+  MyInfo sse_decode_box_autoadd_my_info(SseDeserializer deserializer);
 
   @protected
   NoteAuthor sse_decode_box_autoadd_note_author(SseDeserializer deserializer);
@@ -7714,6 +7733,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MyInfo sse_decode_my_info(SseDeserializer deserializer);
+
+  @protected
+  MyInfoResult sse_decode_my_info_result(SseDeserializer deserializer);
+
+  @protected
   NoteAuthor sse_decode_note_author(SseDeserializer deserializer);
 
   @protected
@@ -8236,6 +8261,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MusicDetail? sse_decode_opt_box_autoadd_music_detail(
     SseDeserializer deserializer,
   );
+
+  @protected
+  MyInfo? sse_decode_opt_box_autoadd_my_info(SseDeserializer deserializer);
 
   @protected
   NoteAuthor? sse_decode_opt_box_autoadd_note_author(
@@ -9269,6 +9297,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PrivacySetting sse_decode_privacy_setting(SseDeserializer deserializer);
+
+  @protected
+  ProfileField sse_decode_profile_field(SseDeserializer deserializer);
 
   @protected
   QrCodeData sse_decode_qr_code_data(SseDeserializer deserializer);
@@ -11264,6 +11295,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     MusicDetail self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_box_autoadd_my_info(MyInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_note_author(
@@ -14557,6 +14591,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_my_info(MyInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_my_info_result(MyInfoResult self, SseSerializer serializer);
+
+  @protected
   void sse_encode_note_author(NoteAuthor self, SseSerializer serializer);
 
   @protected
@@ -15192,6 +15232,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_music_detail(
     MusicDetail? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_my_info(
+    MyInfo? self,
     SseSerializer serializer,
   );
 
@@ -16502,6 +16548,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PrivacySetting self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_profile_field(ProfileField self, SseSerializer serializer);
 
   @protected
   void sse_encode_qr_code_data(QrCodeData self, SseSerializer serializer);

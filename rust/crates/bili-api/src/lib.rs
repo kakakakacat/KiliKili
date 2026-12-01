@@ -59,6 +59,7 @@ pub mod music;
 pub mod nav;
 pub mod pgc;
 pub mod playurl;
+pub mod profile;
 pub(crate) mod protobuf;
 pub mod relation;
 pub mod reply;

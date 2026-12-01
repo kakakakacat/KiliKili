@@ -1,20 +1,14 @@
 import 'dart:async';
 import 'dart:io' show File;
 
-import 'package:kilikili/common/constants.dart';
 import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/common/widgets/loading_widget/loading_widget.dart';
 import 'package:kilikili/common/widgets/scaffold/simple_scaffold.dart';
-import 'package:kilikili/http/constants.dart';
-import 'package:kilikili/http/init.dart';
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/models/common/member/profile_type.dart';
 import 'package:kilikili/services/rust/rust_user.dart';
-import 'package:kilikili/models_new/account_myinfo/data.dart';
 import 'package:kilikili/pages/mine/controller.dart';
 import 'package:kilikili/services/account_service.dart';
 import 'package:kilikili/utils/accounts.dart';
-import 'package:kilikili/utils/app_sign.dart';
 import 'package:kilikili/utils/date_utils.dart';
 import 'package:kilikili/utils/extension/file_ext.dart';
 import 'package:kilikili/utils/extension/theme_ext.dart';
@@ -23,7 +17,6 @@ import 'package:kilikili/utils/platform_utils.dart';
 import 'package:kilikili/utils/storage.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 import 'package:kilikili/utils/utils.dart';
-import 'package:dio/dio.dart';
 import 'package:easy_debounce/easy_throttle.dart';
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -41,8 +34,7 @@ class EditProfilePage extends StatefulWidget {
 }
 
 class _EditProfilePageState extends State<EditProfilePage> {
-  LoadingState<AccountMyInfoData> _loadingState =
-      LoadingState<AccountMyInfoData>.loading();
+  LoadingState<MyInfo> _loadingState = LoadingState<MyInfo>.loading();
   late final TextEditingController _textController;
   late final _imagePicker = ImagePicker();
   AccountService accountService = Get.find<AccountService>();
@@ -76,36 +68,15 @@ class _EditProfilePageState extends State<EditProfilePage> {
   }
 
   Future<void> _getInfo() async {
-    Map<String, String> data = {
-      'build': '2001100',
-      'c_locale': 'zh_CN',
-      'channel': 'master',
-      'mobi_app': 'android_hd',
-      'platform': 'android',
-      's_locale': 'zh_CN',
-      'statistics': Constants.statistics,
-    };
-    Request()
-        .get(
-          '${HttpString.appBaseUrl}/x/v2/account/myinfo',
-          queryParameters: data,
-        )
-        .then((res) {
-          if (mounted) {
-            setState(() {
-              if (res.data['code'] == 0) {
-                AccountMyInfoData data = AccountMyInfoData.fromJson(
-                  res.data['data'],
-                );
-                _loadingState = Success(data);
-                accountService.face.value = data.face!;
-                _updateCachedProfile(uname: data.name, face: data.face);
-              } else {
-                _loadingState = Error(res.data['message']);
-              }
-            });
-          }
-        });
+    final res = await RustUser.myInfo();
+    if (!mounted) return;
+    setState(() {
+      _loadingState = res;
+      if (res case Success(:final response)) {
+        accountService.face.value = response.face!;
+        _updateCachedProfile(uname: response.name, face: response.face);
+      }
+    });
   }
 
   Widget _buildBody() {
@@ -149,11 +120,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
             title: '昵称',
             text: response.name,
             onTap: () {
-              if (response.coins! < 6) {
+              if (!RustUser.canRename(response.coins)) {
                 SmartDialog.showToast('硬币不足');
               } else {
                 _editDialog(
-                  type: ProfileType.uname,
+                  type: ProfileField.uname,
                   title: '昵称',
                   text: response.name!,
                 );
@@ -163,10 +134,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
           divider,
           _item(
             title: '性别',
-            text: _sex(response.sex!),
+            text: _sex(response.sex!.toInt()),
             onTap: () => showDialog(
               context: context,
-              builder: (context_) => _sexDialog(response.sex!),
+              builder: (context_) => _sexDialog(response.sex!.toInt()),
             ),
           ),
           divider,
@@ -182,7 +153,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 ).then((res) {
                   if (res != null) {
                     _update(
-                      type: ProfileType.birthday,
+                      type: ProfileField.birthday,
                       datum: DateFormatUtils.longFormat.format(res),
                     );
                   }
@@ -193,7 +164,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
             title: '个性签名',
             text: response.sign,
             onTap: () => _editDialog(
-              type: ProfileType.sign,
+              type: ProfileField.sign,
               title: '个性签名',
               text: response.sign ?? '',
             ),
@@ -259,18 +230,18 @@ class _EditProfilePageState extends State<EditProfilePage> {
       trailing: current == sex ? const Icon(size: 22, Icons.check) : null,
       onTap: () {
         Get.back();
-        _update(type: ProfileType.sex, datum: sex);
+        _update(type: ProfileField.sex, datum: sex.toString());
       },
     );
   }
 
   void _editDialog({
-    required ProfileType type,
+    required ProfileField type,
     required String title,
     required String text,
   }) {
     _textController.text = text;
-    final lines = type == ProfileType.uname ? 1 : 4;
+    final lines = type == ProfileField.uname ? 1 : 4;
     showDialog(
       context: context,
       builder: (BuildContext context) {
@@ -283,13 +254,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
             maxLines: lines,
             autofocus: true,
             style: const TextStyle(fontSize: 14),
-            textInputAction: type == ProfileType.sign
+            textInputAction: type == ProfileField.sign
                 ? TextInputAction.newline
                 : null,
             inputFormatters: [
-              LengthLimitingTextInputFormatter(
-                type == ProfileType.uname ? 16 : 70,
-              ),
+              LengthLimitingTextInputFormatter(RustUser.maxChars(type)),
             ],
             decoration: InputDecoration(
               hintText: text,
@@ -323,68 +292,42 @@ class _EditProfilePageState extends State<EditProfilePage> {
     ).whenComplete(_textController.clear);
   }
 
+  /// [datum] 是性别、生日这两项的新值；昵称、签名取输入框。
   Future<void> _update({
-    required ProfileType type,
-    dynamic datum,
+    required ProfileField type,
+    String? datum,
   }) async {
     final accessKey = Accounts.main.accessKey;
     if (accessKey == null || accessKey.isEmpty) {
       SmartDialog.showToast('请退出账号后重新登录');
       return;
     }
-    final data = <String, String>{
-      'access_key': accessKey,
-      'build': '2001100',
-      'c_locale': 'zh_CN',
-      'channel': 'master',
-      'mobi_app': 'android_hd',
-      'platform': 'android',
-      's_locale': 'zh_CN',
-      'statistics': Constants.statistics,
-      if (type == ProfileType.uname)
-        'uname': _textController.text
-      else if (type == ProfileType.sign)
-        'user_sign': _textController.text
-      else if (type == ProfileType.birthday)
-        'birthday': datum
-      else if (type == ProfileType.sex)
-        'sex': datum.toString(),
+    final value = switch (type) {
+      ProfileField.uname || ProfileField.sign => _textController.text,
+      ProfileField.sex || ProfileField.birthday => datum!,
     };
-    AppSign.appSign(data);
-    Request()
-        .post(
-          '/x/member/app/${type.name}/update',
-          data: data,
-          options: Options(
-            contentType: Headers.formUrlEncodedContentType,
-          ),
-        )
-        .then((res) {
-          if (res.data['code'] == 0) {
-            AccountMyInfoData data = _loadingState.data;
-            if (type == ProfileType.uname) {
-              data
-                ..name = _textController.text
-                ..coins = data.coins! - 6;
-              _updateCachedProfile(uname: _textController.text);
-            } else if (type == ProfileType.sign) {
-              data.sign = _textController.text;
-            } else if (type == ProfileType.birthday) {
-              data.birthday = datum;
-            } else if (type == ProfileType.sex) {
-              data.sex = datum;
-            }
-            SmartDialog.showToast('修改成功');
-            if (mounted) {
-              setState(() {});
-            }
-            if (type == ProfileType.uname || type == ProfileType.sign) {
-              Get.back();
-            }
-          } else {
-            SmartDialog.showToast(res.data['message']);
-          }
-        });
+    final res = await RustUser.updateProfile(
+      accessKey: accessKey,
+      field: type,
+      value: value,
+    );
+    if (res case Error(:final errMsg)) {
+      SmartDialog.showToast(errMsg ?? '修改失败');
+      return;
+    }
+    if (_loadingState case Success(:final response)) {
+      _loadingState = Success(RustUser.afterUpdate(response, type, value));
+    }
+    if (type == ProfileField.uname) {
+      _updateCachedProfile(uname: value);
+    }
+    SmartDialog.showToast('修改成功');
+    if (mounted) {
+      setState(() {});
+    }
+    if (type == ProfileField.uname || type == ProfileField.sign) {
+      Get.back();
+    }
   }
 
   String _sex(int sex) {
@@ -488,33 +431,20 @@ class _EditProfilePageState extends State<EditProfilePage> {
           imagePath = croppedFile?.path;
         }
         if (imagePath != null) {
-          Request()
-              .post(
-                '/x/member/web/face/update',
-                queryParameters: {
-                  'csrf': Accounts.main.csrf,
-                },
-                data: FormData.fromMap({
-                  'dopost': 'save',
-                  'DisplayRank': 10000,
-                  'face': await MultipartFile.fromFile(imagePath),
-                }),
-              )
-              .then((res) {
-                if (res.data['code'] == 0) {
-                  SmartDialog.showToast('修改成功');
-                  Timer(const Duration(milliseconds: 500), () {
-                    if (mounted) {
-                      _getInfo();
-                    }
-                  });
-                } else {
-                  SmartDialog.showToast(res.data['message']);
-                }
-                if (PlatformUtils.isMobile && imagePath != null) {
-                  File(imagePath).tryDel();
-                }
-              });
+          final res = await RustUser.uploadFace(imagePath);
+          if (res case Error(:final errMsg)) {
+            SmartDialog.showToast(errMsg ?? '上传失败');
+          } else {
+            SmartDialog.showToast('修改成功');
+            Timer(const Duration(milliseconds: 500), () {
+              if (mounted) {
+                _getInfo();
+              }
+            });
+          }
+          if (PlatformUtils.isMobile) {
+            File(imagePath).tryDel();
+          }
         }
       }
     } catch (e) {

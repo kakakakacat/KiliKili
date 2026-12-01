@@ -292,3 +292,14 @@ Web Cookie。此前只迁移各调用点的显式参数，遗漏了这一层拦�
 调用点自己做而非拦截器。`object_id` / `playurl_type` 的 UGC/PGC 二选一
 从 `VideoDetailController.onCast` 收进 Rust。匿名请求实测 `code 0`，给到
 720P 整段流。DLNA（局域网协议，非 B 站协议）不在本表范围。
+
+## 2026-12-01：编辑资料三条接口迁入 Rust（#458）
+
+取资料、改资料、上传头像从 `lib/pages/member_profile/view.dart` 搬到
+`bili_api::profile`，参数与基线逐个一致（HD 客户端那组 `android_hd` /
+`2001100` 固定参数与 HD appkey，APP 签名）。取资料走 app 域、不带 Cookie；
+改资料在 api 域，Cookie 与 `access_key` + APP 签名两样都带；上传头像
+csrf 在查询串。与基线不同的一处：multipart 的文件名是固定的 `upload`
+（基线是本地文件名），服务端是否按扩展名判类型未验证。都没有登录态真机
+验证。
+

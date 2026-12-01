@@ -512,6 +512,12 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#458 分支，基于 main `7a7983008`）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
+（碰到的 `lib/pages/member_profile/view.dart` 此前已有实质改动）、新增 **+9**（`bili-domain/src/profile.rs`、
+`bili-api/src/profile.rs`、`bili-api/tests/profile_golden.rs` 与四份 fixture、`bridge_flutter/src/api/profile.rs`、
+`lib/rust/api/profile.dart`）、删除 **+2**（`lib/models_new/account_myinfo/data.dart`、
+`lib/models/common/member/profile_type.dart`，两者此前与上游相同）。见 §6 后的 #458 一节。
+
 2026-12-01（#457 分支，基于 main `7a7983008`）只记增量、没有整表重算：修改 0、仅重命名 **−2**、
 实质 **+2**（`lib/models/common/member/tab_type.dart`、`lib/pages/setting/models/style_settings.dart` 此前只被
 重命名提交触及；其余碰到的 `lib/pages/member*` 控制器此前已有实质改动）、新增 **+1**
@@ -1386,3 +1392,12 @@ Flutter 改接、删掉 Dart 原判定：
 `MemberTabType` 只剩设置页的选项表（`contains` 与静态开关删掉，留存理由写在文件头）。
 
 按 §6 只记增量：修改 0、仅重命名 **−2**、实质 **+2**、新增 **+1**、删除 0。
+
+### 编辑资料的三条接口下沉 Rust（#458，2026-12-01）
+
+`lib/pages/member_profile/view.dart` 里取资料（`/x/v2/account/myinfo`）、改资料（`/x/member/app/{uname|sign|sex|birthday}/update`）、
+上传头像（`/x/member/web/face/update`）三段裸 `Request()` 改由 `bili_api::profile` 发，改名扣 6 枚硬币、昵称 16 / 签名 70 字上限、
+改成功后本地资料怎么变在 `bili_domain::profile`；页面只剩选图、裁剪、对话框与文案。删掉 `AccountMyInfoData` 与
+`ProfileType`。同步上游时这一页的请求面改 Rust，不要把 Dart 请求加回来。
+
+按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+9**、删除 **+2**。

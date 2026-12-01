@@ -48,8 +48,6 @@ class SpaceArchiveItem extends BaseSimpleVideoItemModel {
   bool get isPugv => raw.isPugv == true;
   String? get publishTimeText => raw.publishTimeText;
   int? get seasonMtime => raw.seasonMtime?.toInt();
-  int? get historyProgress => raw.history?.progress?.toInt();
-  int? get historyDuration => raw.history?.duration?.toInt();
   String? get styles => raw.styles;
   String? get label => raw.label;
 }

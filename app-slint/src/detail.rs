@@ -141,15 +141,16 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_refresh(|| reload(true));
     ui.on_select_part(select_part);
     ui.on_up_clicked(|| {
-        let mid = with_state(|s| {
+        let up = with_state(|s| {
             s.cache
                 .iter()
                 .find(|e| e.bvid == s.current)
-                .map(|e| e.detail.up_mid)
+                .map(|e| (e.detail.up_mid, e.detail.aid))
         })
         .flatten();
-        if let Some(mid) = mid {
-            crate::nav::open_space(mid);
+        // 带上这条稿件，空间的投稿列表能定位到它（#462，基线 `from_view_aid`）。
+        if let Some((mid, aid)) = up {
+            crate::nav::open_space_from(mid, aid);
         }
     });
     // 调试出图：`KK_DETAIL_TAB=1` 进详情页直接停在评论标签（#382）。

@@ -814,6 +814,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SmsSendState dco_decode_box_autoadd_sms_send_state(dynamic raw);
 
   @protected
+  SpaceArchiveBadge dco_decode_box_autoadd_space_archive_badge(dynamic raw);
+
+  @protected
   SpaceArchiveHistory dco_decode_box_autoadd_space_archive_history(dynamic raw);
 
   @protected
@@ -821,6 +824,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceArchivePage dco_decode_box_autoadd_space_archive_page(dynamic raw);
+
+  @protected
+  SpaceArchiveProgress dco_decode_box_autoadd_space_archive_progress(
+    dynamic raw,
+  );
 
   @protected
   SpaceArchiveSearchPage dco_decode_box_autoadd_space_archive_search_page(
@@ -3104,6 +3112,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SmsSendState? dco_decode_opt_box_autoadd_sms_send_state(dynamic raw);
 
   @protected
+  SpaceArchiveBadge? dco_decode_opt_box_autoadd_space_archive_badge(
+    dynamic raw,
+  );
+
+  @protected
   SpaceArchiveHistory? dco_decode_opt_box_autoadd_space_archive_history(
     dynamic raw,
   );
@@ -3115,6 +3128,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceArchivePage? dco_decode_opt_box_autoadd_space_archive_page(dynamic raw);
+
+  @protected
+  SpaceArchiveProgress? dco_decode_opt_box_autoadd_space_archive_progress(
+    dynamic raw,
+  );
 
   @protected
   SpaceArchiveSearchPage? dco_decode_opt_box_autoadd_space_archive_search_page(
@@ -4077,6 +4095,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SongHeat dco_decode_song_heat(dynamic raw);
 
   @protected
+  SpaceArchiveBadge dco_decode_space_archive_badge(dynamic raw);
+
+  @protected
   SpaceArchiveHistory dco_decode_space_archive_history(dynamic raw);
 
   @protected
@@ -4093,6 +4114,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceArchivePage dco_decode_space_archive_page(dynamic raw);
+
+  @protected
+  SpaceArchiveProgress dco_decode_space_archive_progress(dynamic raw);
 
   @protected
   SpaceArchiveQuery dco_decode_space_archive_query(dynamic raw);
@@ -5559,6 +5583,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SpaceArchiveBadge sse_decode_box_autoadd_space_archive_badge(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpaceArchiveHistory sse_decode_box_autoadd_space_archive_history(
     SseDeserializer deserializer,
   );
@@ -5570,6 +5599,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceArchivePage sse_decode_box_autoadd_space_archive_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpaceArchiveProgress sse_decode_box_autoadd_space_archive_progress(
     SseDeserializer deserializer,
   );
 
@@ -8581,6 +8615,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SpaceArchiveBadge? sse_decode_opt_box_autoadd_space_archive_badge(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpaceArchiveHistory? sse_decode_opt_box_autoadd_space_archive_history(
     SseDeserializer deserializer,
   );
@@ -8592,6 +8631,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceArchivePage? sse_decode_opt_box_autoadd_space_archive_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpaceArchiveProgress? sse_decode_opt_box_autoadd_space_archive_progress(
     SseDeserializer deserializer,
   );
 
@@ -9832,6 +9876,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SongHeat sse_decode_song_heat(SseDeserializer deserializer);
 
   @protected
+  SpaceArchiveBadge sse_decode_space_archive_badge(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpaceArchiveHistory sse_decode_space_archive_history(
     SseDeserializer deserializer,
   );
@@ -9854,6 +9903,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceArchivePage sse_decode_space_archive_page(SseDeserializer deserializer);
+
+  @protected
+  SpaceArchiveProgress sse_decode_space_archive_progress(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SpaceArchiveQuery sse_decode_space_archive_query(
@@ -11766,6 +11820,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_space_archive_badge(
+    SpaceArchiveBadge self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_space_archive_history(
     SpaceArchiveHistory self,
     SseSerializer serializer,
@@ -11780,6 +11840,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_space_archive_page(
     SpaceArchivePage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_space_archive_progress(
+    SpaceArchiveProgress self,
     SseSerializer serializer,
   );
 
@@ -15648,6 +15714,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_space_archive_badge(
+    SpaceArchiveBadge? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_space_archive_history(
     SpaceArchiveHistory? self,
     SseSerializer serializer,
@@ -15662,6 +15734,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_space_archive_page(
     SpaceArchivePage? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_space_archive_progress(
+    SpaceArchiveProgress? self,
     SseSerializer serializer,
   );
 
@@ -17259,6 +17337,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_song_heat(SongHeat self, SseSerializer serializer);
 
   @protected
+  void sse_encode_space_archive_badge(
+    SpaceArchiveBadge self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_space_archive_history(
     SpaceArchiveHistory self,
     SseSerializer serializer,
@@ -17291,6 +17375,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_space_archive_page(
     SpaceArchivePage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_space_archive_progress(
+    SpaceArchiveProgress self,
     SseSerializer serializer,
   );
 

@@ -869,6 +869,28 @@ pub struct SpaceArchiveItem {
     pub label: Option<String>,
     /// 点开去哪（`bili_domain::space_rules::space_archive_open`）。
     pub open_kind: SpaceItemOpen,
+    /// 卡片上的观看进度（`space_rules::space_archive_progress`）；为空时画稿件
+    /// 自己的时长。
+    pub progress_view: Option<SpaceArchiveProgress>,
+    /// 封面右下角的角标（`space_rules::space_archive_badge`）。
+    pub badge_view: Option<SpaceArchiveBadge>,
+}
+
+/// 投稿卡上的观看进度（#462）。
+#[derive(Debug, Clone, Copy)]
+pub struct SpaceArchiveProgress {
+    pub progress: i64,
+    /// 观看记录里的总时长，恒大于 0。
+    pub duration: i64,
+    /// 看完了：写「已看完」。
+    pub finished: bool,
+}
+
+/// 投稿卡的角标（#462）：全部角标连成一个；`charging` 为第一个是「充电专属」。
+#[derive(Debug, Clone)]
+pub struct SpaceArchiveBadge {
+    pub text: String,
+    pub charging: bool,
 }
 
 /// 主页上的一块视频（投稿 / 追番 / 投币 / 点赞 / 漫画共用）。
@@ -1222,6 +1244,15 @@ impl From<domain::SpaceArchiveItem> for SpaceArchiveItem {
     fn from(v: domain::SpaceArchiveItem) -> Self {
         Self {
             open_kind: rules::space_archive_open(&v).into(),
+            progress_view: rules::space_archive_progress(&v).map(|p| SpaceArchiveProgress {
+                progress: p.progress,
+                duration: p.duration,
+                finished: p.finished,
+            }),
+            badge_view: rules::space_archive_badge(&v).map(|b| SpaceArchiveBadge {
+                text: b.text,
+                charging: b.charging,
+            }),
             title: v.title,
             cover: v.cover,
             bvid: v.bvid,

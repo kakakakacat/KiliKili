@@ -914,6 +914,50 @@ pub fn space_search_is_end(total: Option<i64>, loaded: i64) -> bool {
     loaded >= total.unwrap_or(0)
 }
 
+// ------------------------------------------------------------ 投稿列表的卡片
+
+/// 投稿卡上的观看进度（基线 `VideoCardHMemberVideo` 的 `topDuration` 与进度条）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpaceArchiveProgress {
+    /// 看到的位置，秒。
+    pub progress: i64,
+    /// 观看记录里的总时长，秒（恒大于 0）。
+    pub duration: i64,
+    /// 看完了：封面上写「已看完」而不是「看到哪 / 总长」。
+    pub finished: bool,
+}
+
+/// 有观看进度时给进度；没有（缺字段或总时长不大于 0）时为 `None`，界面改画
+/// 稿件自己的时长（`duration > 0` 才画）。
+#[must_use]
+pub fn space_archive_progress(item: &SpaceArchiveItem) -> Option<SpaceArchiveProgress> {
+    let h = item.history.as_ref()?;
+    let (progress, duration) = (h.progress?, h.duration?);
+    (duration > 0).then_some(SpaceArchiveProgress {
+        progress,
+        duration,
+        finished: progress == duration,
+    })
+}
+
+/// 投稿卡封面右下角的角标（基线把全部角标用 `|` 连成一个）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceArchiveBadge {
+    pub text: String,
+    /// 第一个角标是「充电专属」：用警示色。
+    pub charging: bool,
+}
+
+/// 没有角标时为 `None`。
+#[must_use]
+pub fn space_archive_badge(item: &SpaceArchiveItem) -> Option<SpaceArchiveBadge> {
+    let first = item.badges.first()?;
+    Some(SpaceArchiveBadge {
+        text: item.badges.join("|"),
+        charging: first == "充电专属",
+    })
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -1616,5 +1660,55 @@ mod tests {
         assert!(space_search_is_end(Some(30), 30));
         assert!(space_search_is_end(Some(0), 0));
         assert!(space_search_is_end(None, 20));
+    }
+
+    #[test]
+    fn archive_progress_needs_positive_duration() {
+        use crate::space::SpaceArchiveHistory;
+        let mut item = SpaceArchiveItem::default();
+        assert_eq!(space_archive_progress(&item), None);
+        item.history = Some(SpaceArchiveHistory {
+            progress: Some(30),
+            duration: Some(0),
+        });
+        assert_eq!(space_archive_progress(&item), None);
+        item.history = Some(SpaceArchiveHistory {
+            progress: Some(30),
+            duration: Some(60),
+        });
+        assert_eq!(
+            space_archive_progress(&item),
+            Some(SpaceArchiveProgress {
+                progress: 30,
+                duration: 60,
+                finished: false
+            })
+        );
+        item.history = Some(SpaceArchiveHistory {
+            progress: Some(60),
+            duration: Some(60),
+        });
+        assert!(space_archive_progress(&item).unwrap().finished);
+        item.history = Some(SpaceArchiveHistory {
+            progress: None,
+            duration: Some(60),
+        });
+        assert_eq!(space_archive_progress(&item), None);
+    }
+
+    #[test]
+    fn archive_badge_joins_and_flags_charging() {
+        let mut item = SpaceArchiveItem::default();
+        assert_eq!(space_archive_badge(&item), None);
+        item.badges = vec!["充电专属".to_owned(), "合作".to_owned()];
+        assert_eq!(
+            space_archive_badge(&item),
+            Some(SpaceArchiveBadge {
+                text: "充电专属|合作".to_owned(),
+                charging: true
+            })
+        );
+        item.badges = vec!["合作".to_owned(), "充电专属".to_owned()];
+        assert!(!space_archive_badge(&item).unwrap().charging);
     }
 }

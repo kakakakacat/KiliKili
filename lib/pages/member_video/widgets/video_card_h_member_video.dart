@@ -55,12 +55,9 @@ class VideoCardHMemberVideo extends StatelessWidget {
     final isCurr =
         fromViewAid == videoItem.param ||
         (videoItem.bvid != null && videoItem.bvid == bvid);
-    final progress = videoItem.historyProgress;
-    final duration = videoItem.historyDuration;
-    final hasProgress = progress != null && duration != null && duration > 0;
-    final badge = videoItem.badges.isNotEmpty
-        ? videoItem.badges.join('|')
-        : null;
+    // 进度与角标怎么判在 `bili_domain::space_rules`（#462）。
+    final progress = videoItem.raw.progressView;
+    final badge = videoItem.raw.badgeView;
     final date = videoItem.seasonMtime != null
         ? DateFormatUtils.dateFormat(videoItem.seasonMtime)
         : videoItem.publishTimeText ?? '';
@@ -84,28 +81,26 @@ class VideoCardHMemberVideo extends StatelessWidget {
           (StatType.play, videoItem.stat.view),
           (StatType.danmaku, videoItem.stat.danmu),
         ],
-        topDuration: hasProgress || videoItem.duration > 0
-            ? hasProgress
-                  ? progress == duration
-                        ? '已看完'
-                        : '${DurationUtils.formatDuration(progress)}/${DurationUtils.formatDuration(duration)}'
-                  : DurationUtils.formatDuration(videoItem.duration)
+        topDuration: progress != null
+            ? progress.finished
+                  ? '已看完'
+                  : '${DurationUtils.formatDuration(progress.progress.toInt())}/${DurationUtils.formatDuration(progress.duration.toInt())}'
+            : videoItem.duration > 0
+            ? DurationUtils.formatDuration(videoItem.duration)
             : null,
         coverOverlays: [
           if (badge != null)
             PBadge(
-              text: badge,
+              text: badge.text,
               bottom: 6,
               right: 6,
-              type: videoItem.badges.first == '充电专属'
-                  ? PBadgeType.error
-                  : PBadgeType.primary,
+              type: badge.charging ? PBadgeType.error : PBadgeType.primary,
             ),
           if (isCurr)
             const PBadge(text: '上次观看', top: 82, left: 6, type: PBadgeType.gray),
         ],
         foregroundOverlays: [
-          if (hasProgress)
+          if (progress != null)
             Positioned(
               left: 0,
               right: 0,
@@ -113,7 +108,7 @@ class VideoCardHMemberVideo extends StatelessWidget {
               child: VideoProgressIndicator(
                 color: colorScheme.primary,
                 backgroundColor: colorScheme.secondaryContainer,
-                progress: progress / duration,
+                progress: progress.progress.toInt() / progress.duration.toInt(),
               ),
             ),
         ],

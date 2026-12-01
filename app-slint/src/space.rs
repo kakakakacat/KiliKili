@@ -19,8 +19,8 @@
 //! - **还没迁移的去处**（点了提示）：编辑资料（#469）、充电排行 / 大航海 / 勋章墙（#467）、
 //!   共同关注（#468）、私信、直播间、看大图、网页与站内跳转。右上角搜索进
 //!   [`crate::space_search`]（#466）。
-//! - **各标签的内容**：「主页」在 [`crate::space_home`]（#461），其余由后续单填
-//!   （#462–#466），现在是占位。
+//! - **各标签的内容**：「主页」在 [`crate::space_home`]（#461），「投稿」在
+//!   [`crate::space_video`]（#462），其余由后续单填（#463–#465），现在是占位。
 //!
 //! 与基线不同的地方：收藏头图（`top_images`）多于一张时基线是可左右滑的轮播
 //! 加页码与标题，这里只显示第一张；「偏好的初始标签」与「显示小店」两项设置
@@ -73,6 +73,9 @@ struct View {
     /// 投稿标签当前或曾经选中过（基线 `Get.isRegistered<MemberContributeCtr>`：
     /// 建过投稿标签才有「网页投稿」）。
     contribute_seen: bool,
+    /// 从视频页的 UP 主进来时那条稿件的 aid（基线路由参数 `from_view_aid`）：
+    /// 服务端据此把初始标签放在投稿，投稿列表据此定位（#462）。
+    from_view_aid: Option<String>,
 }
 
 impl View {
@@ -87,6 +90,7 @@ impl View {
             loaded: false,
             followed_me: false,
             contribute_seen: false,
+            from_view_aid: None,
         }
     }
 }
@@ -205,13 +209,13 @@ fn remember(s: &mut State, view: View) {
 // ------------------------------------------------------------------ 打开
 
 /// 打开某人的空间（[`crate::nav::open_space`] 调）：每次都是新页面，重新取。
-pub fn open(mid: i64) {
+/// `from_view_aid` 是从视频页的 UP 主进来时那条稿件的 aid。
+pub fn open(mid: i64, from_view_aid: Option<i64>) {
     with_state(|s| {
-        if let Some(app) = s.window.upgrade() {
-            app.global::<Space>().set_contribute_sub(-1);
-        }
         s.current = mid;
-        remember(s, View::new(mid));
+        let mut view = View::new(mid);
+        view.from_view_aid = from_view_aid.map(|a| a.to_string());
+        remember(s, view);
         s.scroll_token = s.scroll_token.wrapping_add(1);
         publish(s);
     });
@@ -229,7 +233,7 @@ pub fn restore(mid: i64) {
     })
     .flatten();
     if hit.is_none() {
-        open(mid);
+        open(mid, None);
     }
 }
 
@@ -250,27 +254,62 @@ pub fn select_tab(i: i32) {
         if let Some(app) = s.window.upgrade() {
             app.global::<Space>().set_tab(i32::try_from(i).unwrap_or(0));
         }
+        show_contribute(s);
+    });
+}
+
+/// 把投稿标签的二级标签与是否当前标签交给 [`crate::space_video`]（#462）。
+fn show_contribute(s: &State) {
+    let Some(view) = current_ref(s) else { return };
+    let contribute = view
+        .tabs
+        .iter()
+        .find(|t| t.param.as_deref() == Some("contribute"));
+    let active = view
+        .tabs
+        .get(view.tab)
+        .is_some_and(|t| t.param.as_deref() == Some("contribute"));
+    let page = view.page.as_ref();
+    crate::space_video::show(&crate::space_video::Shown {
+        mid: view.mid,
+        name: page
+            .and_then(|p| p.card.as_ref())
+            .and_then(|c| c.name.as_deref()),
+        from_view_aid: view.from_view_aid.as_deref(),
+        items: contribute.map(|t| t.items.as_slice()).unwrap_or_default(),
+        has_season_or_series: page.is_some_and(|p| p.has_season_or_series),
+        active,
     });
 }
 
 // ------------------------------------------------------------------ 取数
 
 fn fetch() {
-    let Some((mid, generation, rt, session)) = with_state(|s| {
+    let Some((mid, from_view_aid, generation, rt, session)) = with_state(|s| {
         s.generation += 1;
-        (s.current > 0).then(|| (s.current, s.generation, s.rt.clone(), s.session.clone()))
+        let from = current_ref(s).and_then(|v| v.from_view_aid.clone());
+        (s.current > 0).then(|| {
+            (
+                s.current,
+                from,
+                s.generation,
+                s.rt.clone(),
+                s.session.clone(),
+            )
+        })
     })
     .flatten() else {
         return;
     };
     rt.spawn(async move {
         let sess = &session;
+        let from = from_view_aid.as_deref();
         let result = crate::retry::auto_retry(
             "空间主页",
             true,
             |_: &SpacePage| false,
             || async move {
-                let r = fetch_page(sess, mid).await;
+                let r = fetch_page(sess, mid, from).await;
                 if r.is_err() {
                     sess.invalidate();
                 }
@@ -284,7 +323,11 @@ fn fetch() {
 
 /// 取空间主页（基线 `RustSpace.spacePage`）：挂在 app 域上、APP 签名，不带
 /// Web cookie，凭主账号的 `access_key` 认人（基线写死 `Accounts.main`）。
-async fn fetch_page(session: &Session, mid: i64) -> Result<SpacePage, LoadError> {
+async fn fetch_page(
+    session: &Session,
+    mid: i64,
+    from_view_aid: Option<&str>,
+) -> Result<SpacePage, LoadError> {
     let anon = session.get().await;
     let account = session.main_account();
     let mut ctx = account
@@ -299,7 +342,7 @@ async fn fetch_page(session: &Session, mid: i64) -> Result<SpacePage, LoadError>
         &transport,
         &ctx,
         mid,
-        None,
+        from_view_aid,
         access_key.as_deref(),
         bili_api::defaults::APP_KEY,
         bili_api::defaults::APP_SEC,
@@ -542,6 +585,7 @@ fn publish(s: &mut State) {
     ui.set_tab(i32::try_from(view.tab).unwrap_or(0));
     publish_buttons(s);
     crate::space_home::show(view.page.as_ref(), &view.tabs, is_owner(s));
+    show_contribute(s);
 
     let page = view.page.as_ref();
     let card = page.and_then(|p| p.card.as_ref());
@@ -912,7 +956,18 @@ fn count_detail(i: i32) {
 /// `KK_NAV` 的 `space…`（`rest` 是去掉 `space` 之后的部分）：`=<mid>` 打开，
 /// `-tab=n` 切标签。
 pub fn debug_run(rest: &str) {
+    if let Some((mid, aid)) = rest
+        .strip_prefix("-from=")
+        .and_then(|r| r.split_once('-'))
+        .and_then(|(m, a)| Some((m.parse::<i64>().ok()?, a.parse::<i64>().ok()?)))
+    {
+        crate::nav::open_space_from(mid, aid);
+        return;
+    }
     if crate::space_action::debug_run(rest)
+        || rest
+            .strip_prefix("-video")
+            .is_some_and(crate::space_video::debug_run)
         || rest
             .strip_prefix("-home")
             .is_some_and(crate::space_home::debug_run)

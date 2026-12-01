@@ -10,7 +10,7 @@ import 'package:kilikili/rust/api/search.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
 // These functions are ignored because they are not marked as `pub`: `archive_order`, `archive_sort`, `archive_tab`, `flatten`, `season_series`, `space_page_view`, `split`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// 取别人的资料。
 ///
@@ -1068,6 +1068,28 @@ class ReportResult {
           errorCode == other.errorCode;
 }
 
+/// 投稿卡的角标（#462）：全部角标连成一个；`charging` 为第一个是「充电专属」。
+class SpaceArchiveBadge {
+  final String text;
+  final bool charging;
+
+  const SpaceArchiveBadge({
+    required this.text,
+    required this.charging,
+  });
+
+  @override
+  int get hashCode => text.hashCode ^ charging.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpaceArchiveBadge &&
+          runtimeType == other.runtimeType &&
+          text == other.text &&
+          charging == other.charging;
+}
+
 /// 一条投稿的观看进度。
 class SpaceArchiveHistory {
   final PlatformInt64? progress;
@@ -1135,6 +1157,13 @@ class SpaceArchiveItem {
   /// 点开去哪（`bili_domain::space_rules::space_archive_open`）。
   final SpaceItemOpen openKind;
 
+  /// 卡片上的观看进度（`space_rules::space_archive_progress`）；为空时画稿件
+  /// 自己的时长。
+  final SpaceArchiveProgress? progressView;
+
+  /// 封面右下角的角标（`space_rules::space_archive_badge`）。
+  final SpaceArchiveBadge? badgeView;
+
   const SpaceArchiveItem({
     this.title,
     this.cover,
@@ -1158,6 +1187,8 @@ class SpaceArchiveItem {
     this.styles,
     this.label,
     required this.openKind,
+    this.progressView,
+    this.badgeView,
   });
 
   @override
@@ -1183,7 +1214,9 @@ class SpaceArchiveItem {
       seasonMtime.hashCode ^
       styles.hashCode ^
       label.hashCode ^
-      openKind.hashCode;
+      openKind.hashCode ^
+      progressView.hashCode ^
+      badgeView.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1211,7 +1244,9 @@ class SpaceArchiveItem {
           seasonMtime == other.seasonMtime &&
           styles == other.styles &&
           label == other.label &&
-          openKind == other.openKind;
+          openKind == other.openKind &&
+          progressView == other.progressView &&
+          badgeView == other.badgeView;
 }
 
 /// 投稿列表的六个 tab。与基线 `ContributeType` 一一对应。
@@ -1315,6 +1350,35 @@ class SpaceArchivePage {
           hasNext == other.hasNext &&
           hasPrev == other.hasPrev &&
           next == other.next;
+}
+
+/// 投稿卡上的观看进度（#462）。
+class SpaceArchiveProgress {
+  final PlatformInt64 progress;
+
+  /// 观看记录里的总时长，恒大于 0。
+  final PlatformInt64 duration;
+
+  /// 看完了：写「已看完」。
+  final bool finished;
+
+  const SpaceArchiveProgress({
+    required this.progress,
+    required this.duration,
+    required this.finished,
+  });
+
+  @override
+  int get hashCode => progress.hashCode ^ duration.hashCode ^ finished.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpaceArchiveProgress &&
+          runtimeType == other.runtimeType &&
+          progress == other.progress &&
+          duration == other.duration &&
+          finished == other.finished;
 }
 
 /// 翻一页投稿要发的可省参数。省掉的就不发。

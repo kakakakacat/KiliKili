@@ -333,6 +333,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FavFolderList dco_decode_box_autoadd_fav_folder_list(dynamic raw);
 
   @protected
+  FavMediaBadge dco_decode_box_autoadd_fav_media_badge(dynamic raw);
+
+  @protected
   FavPgcList dco_decode_box_autoadd_fav_pgc_list(dynamic raw);
 
   @protected
@@ -1205,6 +1208,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FavMedia dco_decode_fav_media(dynamic raw);
+
+  @protected
+  FavMediaBadge dco_decode_fav_media_badge(dynamic raw);
+
+  @protected
+  FavMediaBadgeKind dco_decode_fav_media_badge_kind(dynamic raw);
+
+  @protected
+  FavMediaOpenKind dco_decode_fav_media_open_kind(dynamic raw);
 
   @protected
   FavMoveMode dco_decode_fav_move_mode(dynamic raw);
@@ -2618,6 +2630,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FavFolderList? dco_decode_opt_box_autoadd_fav_folder_list(dynamic raw);
+
+  @protected
+  FavMediaBadge? dco_decode_opt_box_autoadd_fav_media_badge(dynamic raw);
 
   @protected
   FavPgcList? dco_decode_opt_box_autoadd_fav_pgc_list(dynamic raw);
@@ -4778,6 +4793,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FavMediaBadge sse_decode_box_autoadd_fav_media_badge(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   FavPgcList sse_decode_box_autoadd_fav_pgc_list(SseDeserializer deserializer);
 
   @protected
@@ -5972,6 +5992,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FavMedia sse_decode_fav_media(SseDeserializer deserializer);
+
+  @protected
+  FavMediaBadge sse_decode_fav_media_badge(SseDeserializer deserializer);
+
+  @protected
+  FavMediaBadgeKind sse_decode_fav_media_badge_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FavMediaOpenKind sse_decode_fav_media_open_kind(SseDeserializer deserializer);
 
   @protected
   FavMoveMode sse_decode_fav_move_mode(SseDeserializer deserializer);
@@ -7755,6 +7786,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FavFolderList? sse_decode_opt_box_autoadd_fav_folder_list(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FavMediaBadge? sse_decode_opt_box_autoadd_fav_media_badge(
     SseDeserializer deserializer,
   );
 
@@ -10570,6 +10606,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_fav_media_badge(
+    FavMediaBadge self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_fav_pgc_list(
     FavPgcList self,
     SseSerializer serializer,
@@ -12179,6 +12221,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_fav_media(FavMedia self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_fav_media_badge(FavMediaBadge self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_fav_media_badge_kind(
+    FavMediaBadgeKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_fav_media_open_kind(
+    FavMediaOpenKind self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_fav_move_mode(FavMoveMode self, SseSerializer serializer);
@@ -14520,6 +14577,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_fav_folder_list(
     FavFolderList? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_fav_media_badge(
+    FavMediaBadge? self,
     SseSerializer serializer,
   );
 

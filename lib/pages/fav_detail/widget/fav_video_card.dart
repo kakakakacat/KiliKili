@@ -31,30 +31,24 @@ class FavVideoCardH extends StatelessWidget {
 
   bool get isSort => ctr == null;
 
+  /// 去哪由 Rust 判（`bili_domain::mine::FavMediaOpenKind`，#424）。
   void _onTap() {
-    // 0/4/16/...: 正常；9: up自己删除；1: 其他原因删除
-    if (const [1, 9].contains(item.attr)) {
-      Get.toNamed('/member?mid=${item.upperMid}');
-      return;
-    }
-
-    switch (item.kind) {
-      case 12:
+    switch (item.openKind) {
+      case FavMediaOpenKind.space:
+        Get.toNamed('/member?mid=${item.upperMid}');
+      case FavMediaOpenKind.audio:
         AudioPage.toAudioPage(
           oid: item.id!,
           itemType: 3,
           from: AudioPlaylistSource.audioCard,
         );
-        break;
-      case 24:
+      case FavMediaOpenKind.pgc:
         PageUtils.viewPgc(
           seasonId: item.ogvSeasonId,
           epId: item.id,
         );
-        break;
-      default:
+      case FavMediaOpenKind.video:
         ctr!.onViewFav(item, index);
-        break;
     }
   }
 
@@ -76,7 +70,11 @@ class FavVideoCardH extends StatelessWidget {
             cover: item.cover,
             bvid: item.bvid,
           );
-    final badge = item.kind == 12 ? '音频' : item.ogvTypeName;
+    final badge = switch (item.badge) {
+      null => null,
+      FavMediaBadge(kind: FavMediaBadgeKind.audio) => '音频',
+      FavMediaBadge(:final text) => text,
+    };
     final date = DateFormatUtils.dateFormat(item.favTime);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -91,7 +89,7 @@ class FavVideoCardH extends StatelessWidget {
             : _onTap,
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-        topStats: item.kind == 24
+        topStats: item.isOgv
             ? const []
             : [
                 (StatType.play, item.playCount),
@@ -116,7 +114,7 @@ class FavVideoCardH extends StatelessWidget {
             ),
         ],
         metaBuilder: (context, colors) => [
-          if (item.kind == 24 && item.intro?.isNotEmpty == true)
+          if (item.isOgv && item.intro?.isNotEmpty == true)
             Flexible(
               child: Text(
                 item.intro!,
@@ -150,7 +148,7 @@ class FavVideoCardH extends StatelessWidget {
                         TextButton(
                           onPressed: () {
                             Get.back();
-                            ctr!.onCancelFav(index!, item.id!, item.kind!);
+                            ctr!.onCancelFav(index!, item.resource);
                           },
                           child: const Text('确定取消'),
                         ),

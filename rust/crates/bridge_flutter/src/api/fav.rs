@@ -190,6 +190,41 @@ pub struct FavMedia {
     pub ogv_type_name: Option<String>,
     pub ogv_season_id: Option<i64>,
     pub ugc_first_cid: Option<i64>,
+    // ---- 以下由 `bili_domain::mine` 算好（#424），宿主只管颜色、位置与文案。
+    /// 点开去哪：失效 → UP 主空间、音频、番剧、稿件。
+    pub open_kind: FavMediaOpenKind,
+    /// 角标：音频 → 番剧类型名。
+    pub badge: Option<FavMediaBadge>,
+    /// 番剧项：封面顶部不显示播放 / 弹幕数，标题下显示简介。
+    pub is_ogv: bool,
+    /// 写接口认的资源串 `id:type`。
+    pub resource: String,
+}
+
+/// 点开收藏夹里的一项去哪。镜像 [`bili_domain::mine::FavMediaOpenKind`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FavMediaOpenKind {
+    /// 已失效：去 UP 主空间。
+    Space,
+    Audio,
+    Pgc,
+    Video,
+}
+
+/// 收藏夹里一项的角标种类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FavMediaBadgeKind {
+    /// 音频；文案由宿主给。
+    Audio,
+    /// 番剧类型名，原文在 `text`。
+    Ogv,
+}
+
+/// 收藏夹里一项的角标。
+#[derive(Debug, Clone)]
+pub struct FavMediaBadge {
+    pub kind: FavMediaBadgeKind,
+    pub text: Option<String>,
 }
 
 /// 收藏夹详情的一页。
@@ -1030,7 +1065,30 @@ fn folder_to_bridge(f: bili_domain::fav::FavFolder) -> FavFolder {
 }
 
 fn media_to_bridge(m: bili_domain::fav::FavMedia) -> FavMedia {
+    use bili_domain::mine;
+    let open_kind = match m.open_kind() {
+        mine::FavMediaOpenKind::Space => FavMediaOpenKind::Space,
+        mine::FavMediaOpenKind::Audio => FavMediaOpenKind::Audio,
+        mine::FavMediaOpenKind::Pgc => FavMediaOpenKind::Pgc,
+        mine::FavMediaOpenKind::Video => FavMediaOpenKind::Video,
+    };
+    let badge = m.badge().map(|b| match b {
+        mine::FavMediaBadge::Audio => FavMediaBadge {
+            kind: FavMediaBadgeKind::Audio,
+            text: None,
+        },
+        mine::FavMediaBadge::Ogv(t) => FavMediaBadge {
+            kind: FavMediaBadgeKind::Ogv,
+            text: Some(t),
+        },
+    });
+    let is_ogv = m.is_ogv();
+    let resource = m.resource();
     FavMedia {
+        open_kind,
+        badge,
+        is_ogv,
+        resource,
         id: m.id,
         kind: m.kind,
         title: m.title,
@@ -1222,4 +1280,49 @@ pub fn fav_folder_is_public(attr: i64) -> bool {
 #[flutter_rust_bridge::frb(sync)]
 pub fn fav_folder_is_default(attr: i64) -> bool {
     bili_domain::mine::fav_folder_is_default(attr)
+}
+
+// ------------------------------------------------------------ 收藏夹详情（#424）
+//
+// 规则在 `bili_domain::mine`，Slint 宿主用同一套。纯计算，`#[frb(sync)]`。
+
+/// 复制 / 移动的 `resources`：把选中项的 `resource` 倒序连接（基线如此，
+/// 见 `bili_domain::mine::fav_move_resources`）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_move_resources(resources: Vec<String>) -> String {
+    bili_domain::mine::fav_move_resources(&resources)
+}
+
+/// 「页码倒序」时从哪一页开始；正序从 1 开始。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn page_order_first_page(page_desc: bool, count: i64, ps: i64) -> i64 {
+    bili_domain::mine::page_order_first_page(page_desc, count, ps)
+}
+
+/// 取完一页之后的下一页：倒序往前翻，正序往后翻。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn page_order_next(page_desc: bool, page: i64) -> i64 {
+    bili_domain::mine::page_order_next(page_desc, page)
+}
+
+/// 收藏夹详情取完第 `page` 页后是否到底。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn fav_detail_reached_end(
+    page_desc: bool,
+    page: i64,
+    has_more: Option<bool>,
+    loaded: i64,
+    media_count: i64,
+) -> bool {
+    bili_domain::mine::fav_detail_reached_end(
+        page_desc,
+        page,
+        has_more,
+        usize::try_from(loaded).unwrap_or(0),
+        media_count,
+    )
 }

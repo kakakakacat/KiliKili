@@ -512,6 +512,10 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#424 分支，叠在 #423 分支上）只记增量、没有整表重算：修改 0、仅重命名 **−1**、
+实质 **+1**（`lib/pages/common/page_order/page_order_mixin.dart` 此前只被重命名提交触及）、新增 **+7**
+（`app-slint` 的 `fav.rs` / `fav_detail.rs` / `fav_page.slint` 与四个图标）、删除 0，见 §6 后的 #424 一节。
+
 2026-12-01（#420 分支，基于 main `bd5bf0505`）只记增量、没有整表重算：修改 0、仅重命名 **−1**、
 实质 **+1**（`lib/utils/bili_utils.dart` 此前只被重命名提交触及）、新增 **+1**
 （`bili-domain/src/mine.rs`）、删除 0，见 §6 后的 #420 一节。
@@ -1204,3 +1208,23 @@ Slint 用，随 Flutter 改接 `bili-store`（ADR-005 决策五 E2，#407 起待
 
 按 §6 只记增量：修改 0、仅重命名 **−1**、实质 **+1**（`lib/utils/bili_utils.dart` 此前只被重命名
 提交触及；其余宿主文件此前已有实质改动）、新增 **+1**（`rust/crates/bili-domain/src/mine.rs`）、删除 0。
+
+### 收藏夹详情的剩余判定下沉 Rust（#424，2026-12-01）
+
+规则在 `bili_domain::mine` 的「收藏夹详情」一节（带单测），`FavMedia` 的 FRB 镜像多带
+`openKind` / `badge` / `isOgv` / `resource` 四个派生字段，Flutter 改接、删掉 Dart 原判定：
+
+- `lib/pages/fav_detail/widget/fav_video_card.dart`：点开去哪（失效 → UP 主空间、音频、番剧、稿件）、
+  角标（「音频」优先、否则番剧类型名）、番剧不显示播放 / 弹幕数改读 Rust 字段；取消收藏传 `resource`。
+- `lib/pages/fav_detail/controller.dart`：`resources` 串改用 `FavMedia.resource`；判到底（倒序到第 1 页、
+  正序 `has_more == false`、已加载达到内容数）改调 `RustFav.detailReachedEnd`。
+- `lib/pages/common/page_order/page_order_mixin.dart`：倒序时的起始页与往前翻改调
+  `RustFav.pageOrderFirstPage` / `pageOrderPrev`（订阅详情、黑名单等用同一个 mixin，规则不变）。
+- `lib/utils/request_utils.dart`：复制 / 移动的 `resources` 倒序连接改调 `RustFav.moveResources`。
+
+**同步上游时**：上游若改以上任一判定（例如失效的 `attr` 取值、复制顺序、倒序起始页），改
+`bili_domain::mine` 及单测，不要把 Dart 判定带回来。
+
+按 §6 只记增量：修改 0、仅重命名 **−1**、实质 **+1**（`page_order_mixin.dart` 此前只被重命名提交触及；
+其余宿主文件此前已有实质改动）、新增 **+7**（`app-slint/src/{fav,fav_detail}.rs`、
+`app-slint/ui/fav_page.slint`、`app-slint/ui/icons/{sort,sort_order,favorite,favorite_border}.svg`）、删除 0。

@@ -10,7 +10,7 @@ import 'package:kilikili/rust/api/user.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `fetch_folder_list`, `flatten`, `folder_result`, `folder_to_bridge`, `media_to_bridge`, `send_plain`, `split`, `sub_item_to_bridge`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 /// 自己创建的收藏夹，分页。
 Future<FavFolderListResult> fetchFavFolders({
@@ -447,6 +447,46 @@ bool favFolderIsPublic({required PlatformInt64 attr}) =>
 bool favFolderIsDefault({required PlatformInt64 attr}) =>
     RustLib.instance.api.crateApiFavFavFolderIsDefault(attr: attr);
 
+/// 复制 / 移动的 `resources`：把选中项的 `resource` 倒序连接（基线如此，
+/// 见 `bili_domain::mine::fav_move_resources`）。
+String favMoveResources({required List<String> resources}) =>
+    RustLib.instance.api.crateApiFavFavMoveResources(resources: resources);
+
+/// 「页码倒序」时从哪一页开始；正序从 1 开始。
+PlatformInt64 pageOrderFirstPage({
+  required bool pageDesc,
+  required PlatformInt64 count,
+  required PlatformInt64 ps,
+}) => RustLib.instance.api.crateApiFavPageOrderFirstPage(
+  pageDesc: pageDesc,
+  count: count,
+  ps: ps,
+);
+
+/// 取完一页之后的下一页：倒序往前翻，正序往后翻。
+PlatformInt64 pageOrderNext({
+  required bool pageDesc,
+  required PlatformInt64 page,
+}) => RustLib.instance.api.crateApiFavPageOrderNext(
+  pageDesc: pageDesc,
+  page: page,
+);
+
+/// 收藏夹详情取完第 `page` 页后是否到底。
+bool favDetailReachedEnd({
+  required bool pageDesc,
+  required PlatformInt64 page,
+  bool? hasMore,
+  required PlatformInt64 loaded,
+  required PlatformInt64 mediaCount,
+}) => RustLib.instance.api.crateApiFavFavDetailReachedEnd(
+  pageDesc: pageDesc,
+  page: page,
+  hasMore: hasMore,
+  loaded: loaded,
+  mediaCount: mediaCount,
+);
+
 /// 收藏的一篇专栏。`opus_id` 是字符串，取消收藏时原样发回去。
 class FavArticleItem {
   final String? opusId;
@@ -822,6 +862,18 @@ class FavMedia {
   final PlatformInt64? ogvSeasonId;
   final PlatformInt64? ugcFirstCid;
 
+  /// 点开去哪：失效 → UP 主空间、音频、番剧、稿件。
+  final FavMediaOpenKind openKind;
+
+  /// 角标：音频 → 番剧类型名。
+  final FavMediaBadge? badge;
+
+  /// 番剧项：封面顶部不显示播放 / 弹幕数，标题下显示简介。
+  final bool isOgv;
+
+  /// 写接口认的资源串 `id:type`。
+  final String resource;
+
   const FavMedia({
     this.id,
     this.kind,
@@ -840,6 +892,10 @@ class FavMedia {
     this.ogvTypeName,
     this.ogvSeasonId,
     this.ugcFirstCid,
+    required this.openKind,
+    this.badge,
+    required this.isOgv,
+    required this.resource,
   });
 
   @override
@@ -860,7 +916,11 @@ class FavMedia {
       bvid.hashCode ^
       ogvTypeName.hashCode ^
       ogvSeasonId.hashCode ^
-      ugcFirstCid.hashCode;
+      ugcFirstCid.hashCode ^
+      openKind.hashCode ^
+      badge.hashCode ^
+      isOgv.hashCode ^
+      resource.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -883,7 +943,51 @@ class FavMedia {
           bvid == other.bvid &&
           ogvTypeName == other.ogvTypeName &&
           ogvSeasonId == other.ogvSeasonId &&
-          ugcFirstCid == other.ugcFirstCid;
+          ugcFirstCid == other.ugcFirstCid &&
+          openKind == other.openKind &&
+          badge == other.badge &&
+          isOgv == other.isOgv &&
+          resource == other.resource;
+}
+
+/// 收藏夹里一项的角标。
+class FavMediaBadge {
+  final FavMediaBadgeKind kind;
+  final String? text;
+
+  const FavMediaBadge({
+    required this.kind,
+    this.text,
+  });
+
+  @override
+  int get hashCode => kind.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FavMediaBadge &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          text == other.text;
+}
+
+/// 收藏夹里一项的角标种类。
+enum FavMediaBadgeKind {
+  /// 音频；文案由宿主给。
+  audio,
+
+  /// 番剧类型名，原文在 `text`。
+  ogv,
+}
+
+/// 点开收藏夹里的一项去哪。镜像 [`bili_domain::mine::FavMediaOpenKind`]。
+enum FavMediaOpenKind {
+  /// 已失效：去 UP 主空间。
+  space,
+  audio,
+  pgc,
+  video,
 }
 
 /// 复制还是移动。

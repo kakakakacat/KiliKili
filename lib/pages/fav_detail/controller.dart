@@ -34,9 +34,9 @@ mixin BaseFavController
 
   void onViewFav(FavMedia item, int? index);
 
-  Future<void> onCancelFav(int index, int id, int type) async {
+  Future<void> onCancelFav(int index, String resource) async {
     final res = await RustFav.favVideo(
-      resources: '$id:$type',
+      resources: resource,
       delIds: mediaId.toString(),
     );
     if (res.isSuccess) {
@@ -60,9 +60,7 @@ mixin BaseFavController
         final removeList = allChecked.toList();
         if (removeList.isEmpty) return;
         final res = await RustFav.favVideo(
-          resources: removeList
-              .map((item) => '${item.id}:${item.kind}')
-              .join(','),
+          resources: removeList.map((item) => item.resource).join(','),
           delIds: mediaId.toString(),
         );
         if (res.isSuccess) {
@@ -146,21 +144,26 @@ class FavDetailController extends CommonListController<FavDetail, FavMedia>
   @override
   bool get hasFooter => true;
 
+  /// 最近一页的 `has_more`，留给 [checkIsEnd] 判到底。
+  bool? _hasMore;
+
   @override
   List<FavMedia>? getDataList(FavDetail response) {
-    if (pageDesc) {
-      if (page == 1) {
-        isEnd = true;
-      }
-    } else if (response.hasMore == false) {
-      isEnd = true;
-    }
+    _hasMore = response.hasMore;
     return response.medias;
   }
 
+  /// 到底的规则在 Rust（`bili_domain::mine::fav_detail_reached_end`，#424）。
+  /// 空页由 [CommonListController] 判。
   @override
   void checkIsEnd(int length) {
-    if (length >= mediaCount.value) {
+    if (RustFav.detailReachedEnd(
+      pageDesc: pageDesc,
+      page: page,
+      hasMore: _hasMore,
+      loaded: length,
+      mediaCount: mediaCount.value,
+    )) {
       isEnd = true;
     }
   }

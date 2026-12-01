@@ -338,6 +338,8 @@ export component MenuRow inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon: true;
     in property <string> text;
+    // 文字颜色（收藏夹详情「删除」用错误色，#424）。
+    in property <color> tint: Theme.on-surface;
     callback clicked();
     height: 38px;
     background: touch.has-hover ? Theme.hover-fill : transparent;
@@ -355,7 +357,7 @@ export component MenuRow inherits Rectangle {
         Text {
             text: root.text;
             font-size: 13px;
-            color: Theme.on-surface;
+            color: root.tint;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -574,6 +576,8 @@ export component TextButton inherits Rectangle {
 export component SelectBar inherits HorizontalLayout {
     in property <int> count;
     in property <bool> copy-move;
+    // 收藏夹详情页写「删除」（#424，基线如此）。
+    in property <string> remove-text: "移除";
     callback cancel();
     callback select-all();
     callback remove();
@@ -631,7 +635,7 @@ export component SelectBar inherits HorizontalLayout {
 
     TextButton {
         y: (parent.height - self.height) / 2;
-        text: "移除";
+        text: root.remove-text;
         tint: Theme.error;
         clicked => {
             if root.count > 0 {

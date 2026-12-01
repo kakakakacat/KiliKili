@@ -64,6 +64,10 @@
 //!   `fav-sub=n` 切子标签、`fav-tab-select=n` 长按、`fav-tab-action=n` 点「⋮ / ×」（#426）。
 //!   `sub` 打开我的订阅，`sub-open=n` / `sub-cancel=n` 点开 / 取消订阅第 n 项，
 //!   `sub-detail=<season_id>` 打开一个合集，`sub-desc=0|1`、`sub-page-menu`（#428）。
+//!   `follow` 打开自己的关注、`follow=<mid>` 看别人的，`follow-tab=n` 切分组，
+//!   `follow-button=n` 点第 n 行的关注按钮，`follow-order` 切排序，`follow-more`
+//!   弹右上角菜单，`follow-search=关键字` 打开关注搜索并搜；`fans` / `fans=<mid>`
+//!   打开粉丝页，`fans-remove=n` 长按第 n 个（#429）。
 //!   `favpanel` 点详情页的「收藏」、`favpanel-long` 长按、`favpanel-toggle=n`
 //!   勾 / 取消第 n 个收藏夹、`favpanel-done` / `favpanel-cancel`、
 //!   `favpanel-quick=0|1` 改快速收藏开关（#427）。
@@ -93,6 +97,7 @@ mod fav_panel;
 mod fav_pick;
 mod fav_tabs;
 mod feeds;
+mod follow;
 mod history;
 mod later;
 mod login;
@@ -205,12 +210,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store.clone(),
     );
-    fav_panel::install(&app, rt.handle().clone(), session.clone(), store);
+    fav_panel::install(&app, rt.handle().clone(), session.clone(), store.clone());
     later::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_pick::install(&app, rt.handle().clone(), session.clone());
     fav::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     sub::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    follow::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store,
+    );
     fav_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_tabs::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
@@ -413,6 +425,20 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     sub::debug_run(&app, rest);
                 }
+            } else if let Some(rest) = action
+                .strip_prefix("follow")
+                .filter(|r| r.is_empty() || r.starts_with(['-', '=']))
+            {
+                // 关注页与关注搜索（#429），见 `follow::debug_run`。
+                if let Some(app) = weak.upgrade() {
+                    follow::debug_run(&app, rest);
+                }
+            } else if let Some(rest) = action
+                .strip_prefix("fans")
+                .filter(|r| r.is_empty() || r.starts_with(['-', '=']))
+            {
+                // 粉丝页（#429）。
+                follow::debug_run_fans(rest);
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"

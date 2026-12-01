@@ -39,6 +39,8 @@ import { FavPage, FavDetailPage, FavSearchPage, Fav, FavDetail, FavSearch } from
 export { Fav, FavDetail, FavSearch, FavFolderCard, FavItemCard } from "fav_page.slint";
 import { SubPage, SubDetailPage, Sub, SubDetail } from "sub_page.slint";
 export { Sub, SubDetail, SubCard } from "sub_page.slint";
+import { FollowPage, FollowSearchPage, FansPage, Follow, FollowSearch, Fans } from "follow_page.slint";
+export { Follow, FollowSearch, Fans, FollowCard } from "follow_page.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
@@ -310,6 +312,11 @@ export component AppWindow inherits Window {
         sub-detail-page.show-page-menu();
     }
 
+    // 调试出图（KK_NAV 的 follow-more）。
+    public function show-follow-more-menu() {
+        follow-page.show-more-menu();
+    }
+
     // 调试出图（KK_NAV 的 later-sort-menu / later-clear-menu）。
     public function show-later-menu(clear: bool) {
         if clear {
@@ -348,6 +355,8 @@ export component AppWindow inherits Window {
             later-search-page.focus-input();
         } else if page == 17 {
             fav-search-page.focus-input();
+        } else if page == 24 {
+            follow-search-page.focus-input();
         }
     }
 
@@ -401,6 +410,10 @@ export component AppWindow inherits Window {
             Sub.refresh();
         } else if page == 22 {
             SubDetail.refresh();
+        } else if page == 23 {
+            Follow.refresh();
+        } else if page == 25 {
+            Fans.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -757,6 +770,29 @@ export component AppWindow inherits Window {
 
         sub-detail-page := SubDetailPage {
             visible: page == 22;
+            back => {
+                root.back();
+            }
+        }
+
+        // 关注、关注搜索与粉丝（#429）：常驻，从个人空间 / 详情页返回时列表、
+        // 当前分组和滚动位置都还在。
+        follow-page := FollowPage {
+            visible: page == 23;
+            back => {
+                root.back();
+            }
+        }
+
+        follow-search-page := FollowSearchPage {
+            visible: page == 24;
+            back => {
+                root.back();
+            }
+        }
+
+        FansPage {
+            visible: page == 25;
             back => {
                 root.back();
             }

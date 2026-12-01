@@ -11,10 +11,6 @@ abstract final class BiliUtils {
     return RustFav.isPublicFolder(attr) ? '公开' : '私密';
   }
 
-  static bool isCustomFollowTag(int? tagid) {
-    return tagid != null && tagid != 0 && tagid != -10 && tagid != -2;
-  }
-
   // https://s1.hdslb.com/bfs/svg-next/font/2025-10-27/freshspace-zpjpp3aqht.css
   static Widget levelPicture(
     int level, {

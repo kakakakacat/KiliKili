@@ -158,6 +158,15 @@ pub fn back() {
         crate::sub::confirm_cancel();
         return;
     }
+    // 关注页「已关注」的菜单、移除粉丝的确认框（#429）。
+    if crate::follow::sheet_open() {
+        crate::follow::close_sheet();
+        return;
+    }
+    if crate::follow::confirm_open() {
+        crate::follow::confirm_cancel();
+        return;
+    }
     // 编辑收藏夹的封面框（#425）。
     if crate::fav_edit::cover_menu_open() {
         crate::fav_edit::close_cover_menu();

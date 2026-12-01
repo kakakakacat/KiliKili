@@ -847,11 +847,11 @@ fn stat(i: i32) {
     if !logged_in() {
         return;
     }
-    not_migrated(match i {
-        0 => "动态",
-        1 => "关注",
-        _ => "粉丝",
-    });
+    match i {
+        0 => not_migrated("动态"),
+        1 => crate::follow::open_mine(),
+        _ => crate::follow::open_mine_fans(),
+    }
 }
 
 /// 入口行。离线缓存不看登录态（模块 11 占位）；其余未登录时什么也不做，

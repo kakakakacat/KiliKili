@@ -397,3 +397,35 @@ pub fn group_submit(selected: Vec<i64>) -> GroupSubmit {
         to_default: s.to_default,
     }
 }
+
+// ------------------------------------------------------- 关注 / 粉丝页（#429）
+//
+// 规则在 `bili_domain::user_list`，Slint 宿主用同一套。
+
+/// 是不是用户自建的关注分组（能改名、删除、排序）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn is_custom_follow_tag(tagid: Option<i64>) -> bool {
+    bili_domain::user_list::is_custom_follow_tag(tagid)
+}
+
+/// 关注列表接口的 `order_type`：`attention` 为「最常访问」，否则「最近关注」。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn follow_order_type(attention: bool) -> String {
+    bili_domain::user_list::follow_order_type(attention).to_owned()
+}
+
+/// 关注列表里的这个人是不是「已关注」。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn follow_user_is_following(attribute: Option<i64>) -> bool {
+    bili_domain::user_list::follow_user_is_following(attribute)
+}
+
+/// 关注 / 取关之后这一行的 `attribute`（`code` 是关注操作的结果码）。
+#[must_use]
+#[flutter_rust_bridge::frb(sync)]
+pub fn follow_attribute_after_mod(code: i64) -> i64 {
+    bili_domain::user_list::follow_attribute_after_mod(code)
+}

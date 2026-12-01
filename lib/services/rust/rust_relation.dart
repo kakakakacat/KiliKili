@@ -318,4 +318,24 @@ abstract final class RustRelation {
   /// 文案。[selected] 按勾选顺序。
   static rust_api.GroupSubmit groupSubmit(Iterable<int> selected) =>
       rust_api.groupSubmit(selected: Int64List.fromList(selected.toList()));
+
+  // ---------------------------------------------- 关注 / 粉丝页的判定（#429）
+  //
+  // 规则在 `bili_domain::user_list`，Slint 宿主用同一套。
+
+  /// 是不是用户自建的关注分组（能改名、删除、排序）。
+  static bool isCustomFollowTag(int? tagid) =>
+      rust_api.isCustomFollowTag(tagid: tagid);
+
+  /// 关注列表接口的 `order_type`。
+  static String followOrderType({required bool attention}) =>
+      rust_api.followOrderType(attention: attention);
+
+  /// 关注列表里的这个人是不是「已关注」。
+  static bool followUserIsFollowing(int? attribute) =>
+      rust_api.followUserIsFollowing(attribute: attribute);
+
+  /// 关注 / 取关之后这一行的 `attribute`（[code] 是关注操作的结果码）。
+  static int followAttributeAfterMod(int code) =>
+      rust_api.followAttributeAfterMod(code: code);
 }

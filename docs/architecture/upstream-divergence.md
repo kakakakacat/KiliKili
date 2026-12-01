@@ -512,6 +512,11 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#429 分支，叠在 #428 分支上）只记增量、没有整表重算：修改 **+1**、实质 **+1**（`lib/models/common/follow_order_type.dart`，此前未改）、
+仅重命名 0、新增 **+2**（`app-slint/src/follow.rs`、`app-slint/ui/follow_page.slint`）、删除 0；其余碰到的上游
+文件（`lib/utils/bili_utils.dart`、`lib/pages/follow/`、`follow_tag_sort`、`follow_type`）此前都已有实质改动。
+见 §6 后的 #429 一节。
+
 2026-12-01（#428 分支，叠在 #427 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
 （碰到的上游文件 `lib/pages/subscription/controller.dart`、`lib/pages/subscription_detail/controller.dart`
 此前都已有实质改动）、新增 **+3**（`app-slint/src/sub.rs`、`app-slint/ui/sub_page.slint`、
@@ -1293,3 +1298,19 @@ Flutter 改接、删掉 Dart 原判定：
 
 按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+3**（`app-slint/src/sub.rs`、
 `app-slint/ui/sub_page.slint`、`app-slint/ui/icons/delete_outline.svg`）、删除 0。
+
+### 关注 / 粉丝页的判定下沉 Rust（#429，2026-12-01）
+
+规则在 `bili_domain::user_list` 的「关注 / 粉丝页的判定」一节（`is_custom_follow_tag`、`follow_order_type`、
+`follow_user_is_following`、`follow_attribute_after_mod`，带单测），FRB 经 `RustRelation.*` 给 Flutter，删掉 Dart
+原判定：
+
+- `lib/utils/bili_utils.dart`：删 `isCustomFollowTag`，`follow/view.dart`、`follow_tag_sort/view.dart` 改调
+  `RustRelation.isCustomFollowTag`。
+- `lib/models/common/follow_order_type.dart`：删接口取值 `type`，只留文案；`FollowChildController` 改调
+  `RustRelation.followOrderType`。
+- `lib/pages/follow/widgets/follow_item.dart`、`follow/child/child_view.dart`：「已关注」判定与关注后的
+  `attribute` 改调 Rust。
+- `follow/child/child_controller.dart`、`follow_type/controller.dart`：判到底改用 `RustHistory.reachedTotal`。
+
+**同步上游时**：上游若改以上规则，改 `bili_domain::user_list` 及单测，不要把 Dart 判定带回来。

@@ -626,6 +626,12 @@ pub fn close_prompt() {
     }
 }
 
+/// 把一个人加进本地屏蔽集合（空间页的「本地屏蔽」，#460；基线
+/// `Pref.setBlackMid`）。已经在里面的不重复加。
+pub fn block_local(mid: i64) {
+    with_state(|s| edit_local(s, |set| merge(set, [mid])));
+}
+
 /// 「屏蔽用户」确认（基线 `_onAddMid`）：空串什么也不做，解析不了提示错误。
 /// 已经在集合里的照样提示成功（基线 `Set.add`）。
 fn add_mid(text: &str) {

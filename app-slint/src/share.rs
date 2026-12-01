@@ -101,7 +101,7 @@ pub fn copy_text(app: &AppWindow, text: &str, toast: &str) {
 
 /// 移动端系统分享面板。Slint 宿主还没有移动端的平台桥（JNI / UIKit），
 /// 先退回复制文案；接上移动端构建时在这里换成系统分享面板。
-fn system_share(app: &AppWindow, text: &str) {
+pub fn system_share(app: &AppWindow, text: &str) {
     copy(app, text);
 }
 

@@ -4,7 +4,6 @@ import 'dart:math';
 import 'package:kilikili/common/widgets/dialog/dialog.dart';
 import 'package:kilikili/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:kilikili/common/widgets/selection_text.dart';
-import 'package:kilikili/http/dynamics.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_im.dart';
 import 'package:kilikili/http/validate.dart';
@@ -39,6 +38,7 @@ import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:kilikili/services/rust/dyn_feed_compat.dart';
 
 abstract final class RequestUtils {
   static Future<void> syncHistoryStatus() async {
@@ -279,15 +279,16 @@ abstract final class RequestUtils {
     if (id != null) {
       try {
         await Future.pause(const Duration(milliseconds: 450));
-        final res = await DynamicsHttp.dynamicDetail(id: id);
-        if (res case final Success<DynamicItemModel> e) {
+        final res = await RustDynamic.detail(id: id);
+        if (res case Success(response: final detail)) {
+          final item = detail.toItemModel();
           final ctr = Get.find<DynamicsTabController>(tag: 'all');
           if (ctr.loadingState.value case Success(:final response?)) {
-            response.insert(0, e.response);
+            response.insert(0, item);
             ctr.loadingState.refresh();
             return;
           }
-          ctr.loadingState.value = Success([e.response]);
+          ctr.loadingState.value = Success([item]);
         }
       } catch (e) {
         if (kDebugMode) debugPrint('create dyn $e');
@@ -306,7 +307,7 @@ abstract final class RequestUtils {
           if (!isManual) {
             await Future.pause(const Duration(seconds: 5));
           }
-          final res = await DynamicsHttp.dynamicDetail(
+          final res = await RustDynamic.detail(
             id: id,
             clearCookie: true,
           );

@@ -1,0 +1,114 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "item": {
+      "basic": {
+        "comment_id_str": "100000002",
+        "comment_type": 11,
+        "rid_str": "100000002"
+      },
+      "id_str": "1000000000000000002",
+      "modules": {
+        "module_author": {
+          "face": "https://i0.example.invalid/face/u2.jpg",
+          "mid": "20000002",
+          "name": "UP乙",
+          "pub_action": "",
+          "pub_time": "",
+          "pub_ts": 0,
+          "type": "AUTHOR_TYPE_NORMAL",
+          "icon_badge": {
+            "text": "粉丝专享"
+          }
+        },
+        "module_dynamic": {
+          "additional": null,
+          "desc": null,
+          "major": {
+            "opus": {
+              "fold_action": [
+                "全文"
+              ],
+              "jump_url": "//www.bilibili.com/opus/1000000000000000002",
+              "pics": [
+                {
+                  "height": 1080,
+                  "size": 210.5,
+                  "url": "https://i0.example.invalid/pic/p1.jpg",
+                  "width": 1920
+                },
+                {
+                  "height": "720",
+                  "live_url": "https://i0.example.invalid/live/p2.mov",
+                  "url": "https://i0.example.invalid/pic/p2.jpg",
+                  "width": 1280
+                }
+              ],
+              "summary": {
+                "rich_text_nodes": [
+                  {
+                    "orig_text": "图文摘要 ",
+                    "text": "图文摘要 ",
+                    "type": "RICH_TEXT_NODE_TYPE_TEXT"
+                  },
+                  {
+                    "emoji": {
+                      "icon_url": "https://i0.example.invalid/emoji/a.png",
+                      "size": 1,
+                      "text": "[doge]",
+                      "type": 1,
+                      "webp_url": ""
+                    },
+                    "orig_text": "[doge]",
+                    "text": "[doge]",
+                    "type": "RICH_TEXT_NODE_TYPE_EMOJI"
+                  },
+                  {
+                    "orig_text": "查看图片",
+                    "pics": [
+                      {
+                        "src": "https://i0.example.invalid/pic/v1.jpg",
+                        "width": 100,
+                        "height": 50,
+                        "size": 1.5
+                      }
+                    ],
+                    "text": "查看图片",
+                    "type": "RICH_TEXT_NODE_TYPE_VIEW_PICTURE"
+                  }
+                ],
+                "text": "图文摘要 [doge]查看图片"
+              },
+              "title": "图文标题"
+            },
+            "type": "MAJOR_TYPE_OPUS"
+          },
+          "topic": {
+            "id": 1001,
+            "jump_url": "//www.bilibili.com/v/topic/detail?topic_id=1001",
+            "name": "某话题"
+          }
+        },
+        "module_stat": {
+          "comment": {
+            "count": "12"
+          },
+          "forward": {
+            "count": -1
+          },
+          "like": {
+            "count": 3,
+            "status": "STATE_LIKE"
+          }
+        },
+        "module_tag": {
+          "text": "置顶"
+        }
+      },
+      "type": "DYNAMIC_TYPE_DRAW",
+      "visible": true
+    }
+  }
+}

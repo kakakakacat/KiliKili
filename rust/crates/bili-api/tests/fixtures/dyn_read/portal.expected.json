@@ -1,0 +1,54 @@
+{
+  "has_more": true,
+  "live_count": 2,
+  "live_users": [
+    {
+      "face": "https://i0.example.invalid/face/l1.jpg",
+      "has_update": null,
+      "live": {
+        "is_reserve_recall": false,
+        "jump_url": "https://live.bilibili.com/30000001",
+        "room_id": 30000001,
+        "title": "直播标题甲"
+      },
+      "mid": 20000011,
+      "uname": "主播甲"
+    },
+    {
+      "face": "https://i0.example.invalid/face/l2.jpg",
+      "has_update": null,
+      "live": {
+        "is_reserve_recall": true,
+        "jump_url": "https://live.bilibili.com/30000002",
+        "room_id": 30000002,
+        "title": "直播标题乙"
+      },
+      "mid": 20000012,
+      "uname": "主播乙"
+    }
+  ],
+  "offset": "o-portal",
+  "up_list": [
+    {
+      "face": "https://i0.example.invalid/face/u1.jpg",
+      "has_update": true,
+      "live": null,
+      "mid": 20000001,
+      "uname": "UP甲"
+    },
+    {
+      "face": "https://i0.example.invalid/face/u2.jpg",
+      "has_update": false,
+      "live": null,
+      "mid": 20000002,
+      "uname": "UP乙"
+    },
+    {
+      "face": "https://i0.example.invalid/face/u3.jpg",
+      "has_update": null,
+      "live": null,
+      "mid": 0,
+      "uname": "缺 mid 的 UP"
+    }
+  ]
+}

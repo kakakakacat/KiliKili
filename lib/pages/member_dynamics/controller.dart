@@ -1,13 +1,15 @@
+import 'package:kilikili/rust/api/dyn_feed.dart' as feed_api;
+import 'package:kilikili/services/rust/dyn_feed_compat.dart';
 import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/http/member.dart';
 import 'package:kilikili/http/msg.dart';
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
+import 'package:kilikili/utils/storage_pref.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
 class MemberDynamicsController
-    extends CommonListController<DynamicsDataModel, DynamicItemModel> {
+    extends CommonListController<feed_api.DynFeedData, DynamicItemModel> {
   MemberDynamicsController(this.mid);
   int mid;
   String offset = '';
@@ -33,19 +35,23 @@ class MemberDynamicsController
   }
 
   @override
-  List<DynamicItemModel>? getDataList(DynamicsDataModel response) {
+  List<DynamicItemModel>? getDataList(feed_api.DynFeedData response) {
     offset = response.offset?.isNotEmpty == true ? response.offset! : '-1';
     if (response.hasMore == false) {
       isEnd = true;
     }
-    return response.items;
+    // 基线：服务端没给 items 时为 null，由基类判到底。
+    return response.items.isEmpty ? null : response.toItemModels();
   }
 
+  /// 请求、屏蔽词 / 带货过滤与「整页被滤光就续取」都在 Rust（#486）。
   @override
-  Future<LoadingState<DynamicsDataModel>> customGetData() =>
-      MemberHttp.memberDynamic(
-        offset: offset,
+  Future<LoadingState<feed_api.DynFeedData>> customGetData() =>
+      RustDynamic.spaceDynamic(
         mid: mid,
+        offset: offset,
+        banWord: Pref.banWordForDyn,
+        antiGoods: Pref.antiGoodsDyn,
       );
 
   Future<void> onRemove(dynamic dynamicId) async {

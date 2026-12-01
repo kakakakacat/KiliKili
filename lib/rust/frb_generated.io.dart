@@ -9,6 +9,7 @@ import 'package:kilikili/rust/api/cast.dart';
 import 'package:kilikili/rust/api/cover_scrim.dart';
 import 'package:kilikili/rust/api/danmaku.dart';
 import 'package:kilikili/rust/api/dyn_feed.dart';
+import 'package:kilikili/rust/api/dyn_read.dart';
 import 'package:kilikili/rust/api/dynamic.dart';
 import 'package:kilikili/rust/api/fav.dart';
 import 'package:kilikili/rust/api/glass_droplet.dart';
@@ -303,6 +304,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DlnaTransportInfo dco_decode_box_autoadd_dlna_transport_info(dynamic raw);
 
   @protected
+  DynDetailData dco_decode_box_autoadd_dyn_detail_data(dynamic raw);
+
+  @protected
+  DynDetailQuery dco_decode_box_autoadd_dyn_detail_query(dynamic raw);
+
+  @protected
   DynFeedData dco_decode_box_autoadd_dyn_feed_data(dynamic raw);
 
   @protected
@@ -316,6 +323,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynPicPageData dco_decode_box_autoadd_dyn_pic_page_data(dynamic raw);
+
+  @protected
+  DynUpCursor dco_decode_box_autoadd_dyn_up_cursor(dynamic raw);
+
+  @protected
+  DynUpPanelData dco_decode_box_autoadd_dyn_up_panel_data(dynamic raw);
 
   @protected
   DynamicReadContext dco_decode_box_autoadd_dynamic_read_context(dynamic raw);
@@ -1176,6 +1189,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Durl dco_decode_durl(dynamic raw);
 
   @protected
+  DynDetailData dco_decode_dyn_detail_data(dynamic raw);
+
+  @protected
+  DynDetailQuery dco_decode_dyn_detail_query(dynamic raw);
+
+  @protected
+  DynDetailResult dco_decode_dyn_detail_result(dynamic raw);
+
+  @protected
   DynFeedData dco_decode_dyn_feed_data(dynamic raw);
 
   @protected
@@ -1210,6 +1232,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynRedResult dco_decode_dyn_red_result(dynamic raw);
+
+  @protected
+  DynUpCursor dco_decode_dyn_up_cursor(dynamic raw);
+
+  @protected
+  DynUpPanelData dco_decode_dyn_up_panel_data(dynamic raw);
+
+  @protected
+  DynUpPanelResult dco_decode_dyn_up_panel_result(dynamic raw);
+
+  @protected
+  DynUpUser dco_decode_dyn_up_user(dynamic raw);
 
   @protected
   DynamicAuthor dco_decode_dynamic_author(dynamic raw);
@@ -1720,6 +1754,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DynPicData> dco_decode_list_dyn_pic_data(dynamic raw);
+
+  @protected
+  List<DynUpUser> dco_decode_list_dyn_up_user(dynamic raw);
 
   @protected
   List<DynamicAuthor> dco_decode_list_dynamic_author(dynamic raw);
@@ -2706,6 +2743,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DynDetailData? dco_decode_opt_box_autoadd_dyn_detail_data(dynamic raw);
+
+  @protected
   DynFeedData? dco_decode_opt_box_autoadd_dyn_feed_data(dynamic raw);
 
   @protected
@@ -2713,6 +2753,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynPicPageData? dco_decode_opt_box_autoadd_dyn_pic_page_data(dynamic raw);
+
+  @protected
+  DynUpPanelData? dco_decode_opt_box_autoadd_dyn_up_panel_data(dynamic raw);
 
   @protected
   EmoteMeta? dco_decode_opt_box_autoadd_emote_meta(dynamic raw);
@@ -4921,6 +4964,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DynDetailData sse_decode_box_autoadd_dyn_detail_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DynDetailQuery sse_decode_box_autoadd_dyn_detail_query(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DynFeedData sse_decode_box_autoadd_dyn_feed_data(
     SseDeserializer deserializer,
   );
@@ -4942,6 +4995,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynPicPageData sse_decode_box_autoadd_dyn_pic_page_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DynUpCursor sse_decode_box_autoadd_dyn_up_cursor(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DynUpPanelData sse_decode_box_autoadd_dyn_up_panel_data(
     SseDeserializer deserializer,
   );
 
@@ -6138,6 +6201,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Durl sse_decode_durl(SseDeserializer deserializer);
 
   @protected
+  DynDetailData sse_decode_dyn_detail_data(SseDeserializer deserializer);
+
+  @protected
+  DynDetailQuery sse_decode_dyn_detail_query(SseDeserializer deserializer);
+
+  @protected
+  DynDetailResult sse_decode_dyn_detail_result(SseDeserializer deserializer);
+
+  @protected
   DynFeedData sse_decode_dyn_feed_data(SseDeserializer deserializer);
 
   @protected
@@ -6172,6 +6244,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynRedResult sse_decode_dyn_red_result(SseDeserializer deserializer);
+
+  @protected
+  DynUpCursor sse_decode_dyn_up_cursor(SseDeserializer deserializer);
+
+  @protected
+  DynUpPanelData sse_decode_dyn_up_panel_data(SseDeserializer deserializer);
+
+  @protected
+  DynUpPanelResult sse_decode_dyn_up_panel_result(SseDeserializer deserializer);
+
+  @protected
+  DynUpUser sse_decode_dyn_up_user(SseDeserializer deserializer);
 
   @protected
   DynamicAuthor sse_decode_dynamic_author(SseDeserializer deserializer);
@@ -6766,6 +6850,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DynPicData> sse_decode_list_dyn_pic_data(SseDeserializer deserializer);
+
+  @protected
+  List<DynUpUser> sse_decode_list_dyn_up_user(SseDeserializer deserializer);
 
   @protected
   List<DynamicAuthor> sse_decode_list_dynamic_author(
@@ -8046,6 +8133,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DynDetailData? sse_decode_opt_box_autoadd_dyn_detail_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DynFeedData? sse_decode_opt_box_autoadd_dyn_feed_data(
     SseDeserializer deserializer,
   );
@@ -8057,6 +8149,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynPicPageData? sse_decode_opt_box_autoadd_dyn_pic_page_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DynUpPanelData? sse_decode_opt_box_autoadd_dyn_up_panel_data(
     SseDeserializer deserializer,
   );
 
@@ -10933,6 +11030,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_dyn_detail_data(
+    DynDetailData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_dyn_detail_query(
+    DynDetailQuery self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_dyn_feed_data(
     DynFeedData self,
     SseSerializer serializer,
@@ -10959,6 +11068,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_dyn_pic_page_data(
     DynPicPageData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_dyn_up_cursor(
+    DynUpCursor self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_dyn_up_panel_data(
+    DynUpPanelData self,
     SseSerializer serializer,
   );
 
@@ -12571,6 +12692,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_durl(Durl self, SseSerializer serializer);
 
   @protected
+  void sse_encode_dyn_detail_data(DynDetailData self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dyn_detail_query(
+    DynDetailQuery self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dyn_detail_result(
+    DynDetailResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_dyn_feed_data(DynFeedData self, SseSerializer serializer);
 
   @protected
@@ -12611,6 +12747,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_dyn_red_result(DynRedResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dyn_up_cursor(DynUpCursor self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dyn_up_panel_data(
+    DynUpPanelData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dyn_up_panel_result(
+    DynUpPanelResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dyn_up_user(DynUpUser self, SseSerializer serializer);
 
   @protected
   void sse_encode_dynamic_author(DynamicAuthor self, SseSerializer serializer);
@@ -13383,6 +13537,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_dyn_pic_data(
     List<DynPicData> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dyn_up_user(
+    List<DynUpUser> self,
     SseSerializer serializer,
   );
 
@@ -15067,6 +15227,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_dyn_detail_data(
+    DynDetailData? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_dyn_feed_data(
     DynFeedData? self,
     SseSerializer serializer,
@@ -15081,6 +15247,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_dyn_pic_page_data(
     DynPicPageData? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_dyn_up_panel_data(
+    DynUpPanelData? self,
     SseSerializer serializer,
   );
 

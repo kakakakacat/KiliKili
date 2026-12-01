@@ -41,6 +41,30 @@ pub struct DynFeedData {
     pub items: Vec<DynFeedItem>,
     pub offset: Option<String>,
     pub has_more: Option<bool>,
+    /// 总条数。只有空间动态搜索给（#486），其余为 `None`。
+    pub total: Option<i64>,
+}
+
+impl DynFeedData {
+    /// 已过滤的一页 → 导出结构。空间动态 / 动态搜索（#486）共用。
+    pub(crate) fn from_raw(raw: dyn_feed::DynFeedRaw) -> Self {
+        Self {
+            items: raw
+                .page
+                .items
+                .iter()
+                .zip(raw.raw_items)
+                .map(|(card, raw_json)| DynFeedItem {
+                    id_str: card.id_str.clone(),
+                    raw_json,
+                    hidden: card.is_hidden(),
+                })
+                .collect(),
+            offset: raw.page.offset,
+            has_more: raw.page.has_more,
+            total: raw.page.total,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -52,7 +76,7 @@ pub struct DynFeedResult {
 }
 
 impl DynFeedResult {
-    fn error(error: &DomainError) -> Self {
+    pub(crate) fn error(error: &DomainError) -> Self {
         Self {
             data: None,
             error_kind: Some(error.kind().to_string()),
@@ -90,21 +114,7 @@ pub async fn follow_feed(context: DynamicReadContext, query: DynFeedQuery) -> Dy
         });
     match result {
         Ok(raw) => DynFeedResult {
-            data: Some(DynFeedData {
-                items: raw
-                    .page
-                    .items
-                    .iter()
-                    .zip(raw.raw_items)
-                    .map(|(card, raw_json)| DynFeedItem {
-                        id_str: card.id_str.clone(),
-                        raw_json,
-                        hidden: card.is_hidden(),
-                    })
-                    .collect(),
-                offset: raw.page.offset,
-                has_more: raw.page.has_more,
-            }),
+            data: Some(DynFeedData::from_raw(raw)),
             error_kind: None,
             error_detail: None,
             error_code: None,

@@ -8,7 +8,7 @@ import 'package:kilikili/rust/api/dynamic.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
-// These functions are ignored because they are not marked as `pub`: `error`, `into_domain`
+// These functions are ignored because they are not marked as `pub`: `error`, `from_raw`, `into_domain`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// 关注动态流（`/x/polymer/web-dynamic/v1/feed/all`），已过滤、已自动续取。
@@ -45,14 +45,19 @@ class DynFeedData {
   final String? offset;
   final bool? hasMore;
 
+  /// 总条数。只有空间动态搜索给（#486），其余为 `None`。
+  final PlatformInt64? total;
+
   const DynFeedData({
     required this.items,
     this.offset,
     this.hasMore,
+    this.total,
   });
 
   @override
-  int get hashCode => items.hashCode ^ offset.hashCode ^ hasMore.hashCode;
+  int get hashCode =>
+      items.hashCode ^ offset.hashCode ^ hasMore.hashCode ^ total.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -61,7 +66,8 @@ class DynFeedData {
           runtimeType == other.runtimeType &&
           items == other.items &&
           offset == other.offset &&
-          hasMore == other.hasMore;
+          hasMore == other.hasMore &&
+          total == other.total;
 }
 
 /// 过滤后留下的一条动态。

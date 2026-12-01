@@ -1,0 +1,23 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "has_more": false,
+    "offset": "",
+    "items": [
+      {
+        "face": "https://i0.example.invalid/face/u4.jpg",
+        "has_update": true,
+        "mid": 20000004,
+        "uname": "UP丁"
+      },
+      {
+        "face": "https://i0.example.invalid/face/u5.jpg",
+        "has_update": false,
+        "mid": 20000005,
+        "uname": "UP戊"
+      }
+    ]
+  }
+}

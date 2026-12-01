@@ -582,6 +582,13 @@ impl DynCard {
             .map(|a| a.kind)
     }
 
+    /// 按 id 取到详情后，该进图文阅读页而不是动态详情页：评论区类型是
+    /// 12（图文）。基线 `PageUtils.pushDynFromId`（#486）。
+    #[must_use]
+    pub fn opens_as_article(&self) -> bool {
+        self.basic.as_ref().and_then(|b| b.comment_type) == Some(12)
+    }
+
     /// 屏蔽词匹配的文本：图文标题 + 摘要 + 正文 + 稿件 / 合集 / 番剧 / 课程
     /// 标题，按基线 `DynamicsDataModel._getMatchText` 的顺序直接拼接。
     #[must_use]

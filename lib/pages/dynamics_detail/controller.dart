@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:kilikili/common/widgets/scroll_physics.dart' show ReloadMixin;
-import 'package:kilikili/http/dynamics.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/http/reply.dart';
 import 'package:kilikili/models/dynamics/result.dart';
@@ -12,6 +11,7 @@ import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/utils/id_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:kilikili/services/rust/dyn_feed_compat.dart';
 
 class DynamicDetailController extends CommonDynController
     with
@@ -45,9 +45,10 @@ class DynamicDetailController extends CommonDynController
         commentIdStr.isNotEmpty) {
       _init(commentIdStr, commentType);
     } else {
-      DynamicsHttp.dynamicDetail(id: dynItem.idStr).then((res) {
+      RustDynamic.detail(id: dynItem.idStr).then((res) {
         if (res case Success(:final response)) {
-          _init(response.basic!.commentIdStr!, response.basic!.commentType!);
+          final basic = response.toItemModel().basic;
+          _init(basic!.commentIdStr!, basic.commentType!);
         } else {
           res.toast();
         }

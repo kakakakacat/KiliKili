@@ -533,11 +533,11 @@ fn parse_additional(a: &Value) -> DynAdditional {
 
 // ======================================== 取值小工具
 
-fn obj<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+pub(crate) fn obj<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     v.get(key).filter(|x| x.is_object())
 }
 
-fn array<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+pub(crate) fn array<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     v.get(key)
         .and_then(Value::as_array)
         .map(|a| a.iter())
@@ -545,7 +545,7 @@ fn array<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
         .flatten()
 }
 
-fn string(v: &Value, key: &str) -> Option<String> {
+pub(crate) fn string(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
@@ -554,7 +554,7 @@ fn non_empty(v: &Value, key: &str) -> Option<String> {
 }
 
 /// 基线 `safeToInt`：整数、整数串、浮点（截断）都收。
-fn int(v: &Value, key: &str) -> Option<i64> {
+pub(crate) fn int(v: &Value, key: &str) -> Option<i64> {
     match v.get(key)? {
         Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
         Value::String(s) => s.parse().ok(),

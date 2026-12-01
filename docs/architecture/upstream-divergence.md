@@ -517,6 +517,12 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 `lib/pages/member_home/**`、`lib/pages/member_coin_arc/**` 此前已有实质改动）、新增 **+5**（`app-slint/src/space_home.rs`、
 `app-slint/src/space_arc.rs`、`app-slint/ui/space_home.slint` 与两个图标）、删除 **+2**。见 §6 后的 #461 一节。
 
+2026-12-02（#486 分支，基于 main `d3b8d7b66`）只记增量、没有整表重算：修改 **−2**、仅重命名 **−4**、
+实质 **+2**（`lib/pages/dynamics/controller.dart`、`lib/pages/dynamics/widgets/up_panel.dart`、
+`lib/pages/dynamics_detail/view.dart`、`lib/pages/setting/models/dyn_settings.dart` 此前只被重命名提交触及，本次转入
+实质；`lib/http/member.dart`、`lib/models/dynamics/up.dart` 从实质转进删除）、新增 **+9**、删除 **+3**
+（另删上游从未改过的 `lib/http/error_msg.dart`）。见 §6 后的 #486 一节。
+
 2026-12-01（#467 分支，基于 main `762059009`）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
 （碰到的 `lib/pages/member/widget/medal_wall.dart`、`lib/pages/member_guard/{controller,view}.dart`、
 `lib/pages/member_upower_rank/{controller,view}.dart`、`lib/utils/bili_utils.dart` 此前已有实质改动）、新增 **+4**
@@ -1449,3 +1455,16 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 按 §6 对本次修改的上游文件核查：均已有非重命名提交，本次修改与分类增量均为 0；
 新增 **+2**（`lib/common/widgets/message_unread.dart`、
 `lib/pages/msg_feed_top/unread_snapshot.dart`），删除 0。
+
+### UP 主横条、动态详情、空间动态与动态搜索下沉 Rust（#486，2026-12-02）
+
+动态页 UP 主横条（`portal` / `uplist` / 「显示全部关注的 UP」走关注列表）、动态详情（`/x/polymer/web-dynamic/v1/detail`）、
+空间动态（`feed/space`，WBI 签名 + 风控 token）与空间动态搜索（`feed/space/search`）改由 `bili_api::dyn_read` 发，
+横条的首屏 / 翻页 / 到底 / 去重在 `bili_domain::dyn_up`，空间动态与搜索复用 #485 的卡片模型与屏蔽词 / 带货过滤。
+删掉 `DynamicsHttp.{followUp,dynUpList,followings,dynamicDetail}`、整个 `lib/http/member.dart`（`memberDynamic` /
+`dynSearch`）与 `lib/http/error_msg.dart`、`lib/models/dynamics/up.dart`、`DynamicsDataModel` 与
+`lib/services/rust/follow_compat.dart`。屏蔽词 / 带货开关改为每次请求现读设置，设置页不再改写静态量。
+同步上游时这几条请求面与横条规则改 Rust，不要把 Dart 请求加回来；卡片仍经 `dyn_feed_compat.dart` 交给
+`DynamicItemModel`，随 #487 / #488 删。
+
+按 §6 只记增量：修改 **−2**、仅重命名 **−4**、实质 **+2**、新增 **+9**、删除 **+3**。

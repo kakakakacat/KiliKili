@@ -1,9 +1,9 @@
 import 'package:kilikili/common/assets.dart';
 import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/models/common/dynamic/up_panel_position.dart';
-import 'package:kilikili/models/dynamics/up.dart';
 import 'package:kilikili/pages/dynamics/controller.dart';
 import 'package:kilikili/pages/live_follow/view.dart';
+import 'package:kilikili/rust/api/dyn_read.dart' show DynUpUser;
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/extension/num_ext.dart';
 import 'package:kilikili/utils/feed_back.dart';
@@ -19,7 +19,7 @@ class UpPanel extends StatefulWidget {
     required this.dynamicsController,
   });
 
-  final FollowUpModel upData;
+  final UpPanelState upData;
   final DynamicsController dynamicsController;
 
   @override
@@ -37,7 +37,7 @@ class _UpPanelState extends State<UpPanel> {
     final theme = Theme.of(context);
     final upData = widget.upData;
     final upList = upData.upList;
-    final liveList = upData.liveUsers?.items;
+    final liveList = upData.liveUsers;
     return CustomScrollView(
       scrollDirection: isTop ? .horizontal : .vertical,
       physics: const AlwaysScrollableScrollPhysics(),
@@ -63,7 +63,7 @@ class _UpPanelState extends State<UpPanel> {
                 TextSpan(
                   children: [
                     TextSpan(
-                      text: 'Live(${upData.liveUsers?.count ?? 0})',
+                      text: 'Live(${upData.liveCount})',
                     ),
                     if (!isTop) ...[
                       const TextSpan(text: '\n'),
@@ -94,33 +94,31 @@ class _UpPanelState extends State<UpPanel> {
             ),
           ),
         ),
-        if (controller.showLiveUp && liveList != null && liveList.isNotEmpty)
+        if (controller.showLiveUp && liveList.isNotEmpty)
           SliverList.builder(
             itemCount: liveList.length,
             itemBuilder: (context, index) {
-              return upItemBuild(theme, liveList[index]);
+              return _upItem(theme, liveList[index]);
             },
           ),
         SliverToBoxAdapter(
-          child: upItemBuild(theme, UpItem(face: '', uname: '全部动态', mid: -1)),
+          child: upItemBuild(theme, mid: -1, face: '', uname: '全部动态'),
         ),
         SliverToBoxAdapter(
           child: Obx(
             () => upItemBuild(
               theme,
-              UpItem(
-                uname: '我',
-                face: controller.accountService.face.value,
-                mid: Accounts.main.mid,
-              ),
+              mid: Accounts.main.mid,
+              face: controller.accountService.face.value,
+              uname: '我',
             ),
           ),
         ),
-        if (upList != null && upList.isNotEmpty)
+        if (upList.isNotEmpty)
           SliverList.builder(
             itemCount: upList.length,
             itemBuilder: (context, index) {
-              return upItemBuild(theme, upList[index]);
+              return _upItem(theme, upList[index]);
             },
           ),
         if (!isTop) const SliverToBoxAdapter(child: SizedBox(height: 200)),
@@ -128,19 +126,36 @@ class _UpPanelState extends State<UpPanel> {
     );
   }
 
-  void _onSelect(UpItem item) {
-    item.hasUpdate = false;
-    controller.onSelectUp(item.mid);
+  void _onSelect(int mid) {
+    widget.upData.markSeen(mid);
+    controller.onSelectUp(mid);
     setState(() {});
   }
 
-  Widget upItemBuild(ThemeData theme, UpItem item) {
-    final currentMid = controller.currentMid;
-    final isLive = item is LiveUserItem;
-    final isCurrent = isLive || currentMid == item.mid || currentMid == -1;
+  Widget _upItem(ThemeData theme, DynUpUser item) => upItemBuild(
+    theme,
+    mid: item.mid,
+    face: item.face,
+    uname: item.uname,
+    isLive: item.isLive,
+    roomId: item.roomId,
+    hasUpdate: widget.upData.hasUpdate(item),
+  );
 
-    final isAll = item.mid == -1;
-    void toMemberPage() => Get.toNamed('/member?mid=${item.mid}');
+  Widget upItemBuild(
+    ThemeData theme, {
+    required int mid,
+    String? face,
+    String? uname,
+    bool isLive = false,
+    int? roomId,
+    bool hasUpdate = false,
+  }) {
+    final currentMid = controller.currentMid;
+    final isCurrent = isLive || currentMid == mid || currentMid == -1;
+
+    final isAll = mid == -1;
+    void toMemberPage() => Get.toNamed('/member?mid=$mid');
 
     Widget avatar;
     if (isAll) {
@@ -163,7 +178,7 @@ class _UpPanelState extends State<UpPanel> {
         child: NetworkImgLayer(
           width: 38,
           height: 38,
-          src: item.face,
+          src: face,
           type: .avatar,
         ),
       );
@@ -184,7 +199,7 @@ class _UpPanelState extends State<UpPanel> {
             ),
           ],
         );
-      } else if (item.hasUpdate ?? false) {
+      } else if (hasUpdate) {
         avatar = Stack(
           clipBehavior: .none,
           children: [
@@ -209,9 +224,9 @@ class _UpPanelState extends State<UpPanel> {
         onTap: () {
           feedBack();
           if (isLive) {
-            PageUtils.toLiveRoom(item.roomId);
+            PageUtils.toLiveRoom(roomId);
           } else {
-            _onSelect(item);
+            _onSelect(mid);
           }
         },
         // onDoubleTap: isLive ? () => _onSelect(data) : null,
@@ -228,12 +243,12 @@ class _UpPanelState extends State<UpPanel> {
               Padding(
                 padding: const .symmetric(horizontal: 4),
                 child: Text(
-                  isTop ? '${item.uname}\n' : item.uname!,
+                  isTop ? '$uname\n' : uname!,
                   maxLines: 2,
                   textAlign: .center,
                   overflow: .ellipsis,
                   style: TextStyle(
-                    color: currentMid == item.mid
+                    color: currentMid == mid
                         ? theme.colorScheme.primary
                         : theme.colorScheme.outline,
                     height: 1.1,

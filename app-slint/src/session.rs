@@ -95,6 +95,8 @@ pub mod api {
     // 全落到主账号。
     pub const FAV_RESOURCE_LIST: &str = "/x/v3/fav/resource/list";
     pub const FAV_VIDEO: &str = "/x/v3/fav/resource/batch-deal";
+    // 详情页快速收藏时「已收藏就全部移出」（#427），基线 `RustFav.unfavAll`。
+    pub const UNFAV_ALL: &str = "/x/v3/fav/resource/unfav-all";
     pub const COPY_FAV: &str = "/x/v3/fav/resource/copy";
     pub const MOVE_FAV: &str = "/x/v3/fav/resource/move";
     pub const CLEAN_FAV: &str = "/x/v3/fav/resource/clean";
@@ -417,6 +419,7 @@ mod tests {
             api::FAV_FOLDER_ALL,
             api::FAV_RESOURCE_LIST,
             api::FAV_VIDEO,
+            api::UNFAV_ALL,
             api::COPY_FAV,
             api::MOVE_FAV,
             api::CLEAN_FAV,

@@ -533,6 +533,8 @@ fn submitted(generation: u64, media_id: Option<i64>, result: Result<FavFolder, D
             if media_id.is_some() {
                 crate::fav_detail::folder_edited(folder);
             } else {
+                // 从详情页的收藏面板来的（#427）：插进面板并勾上。
+                crate::fav_panel::folder_created(&folder);
                 crate::fav::folder_created(folder);
             }
             back_from(EDIT_PAGE);

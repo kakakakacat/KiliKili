@@ -167,6 +167,12 @@ pub fn back() {
     if page == crate::fav_edit::EDIT_PAGE {
         crate::fav_edit::leave_edit();
     }
+    // 详情页的收藏面板（#427）。面板挂在详情页上，别的页（新建收藏夹页）
+    // 返回时不该先关它。
+    if page == VIDEO_PAGE && crate::fav_panel::is_open() {
+        crate::fav_panel::close();
+        return;
+    }
     if crate::fav_detail::selecting(page) {
         crate::fav_detail::leave_select(page);
         return;

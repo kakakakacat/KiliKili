@@ -4,7 +4,9 @@
 //! （`bili_api::fav::fav_folder_list_request`，主账号），公开 / 私密判定在
 //! `bili_domain::mine`；这里只管什么时候取、把结果摆到界面上。
 //!
-//! - **标签**：只有「视频」迁了，其余六个置灰，点了提示（#426）。
+//! - **标签**：「视频」在这里；其余六个（追番、追剧、专栏、笔记、话题、课堂）
+//!   在 [`crate::fav_tabs`]（#426）。顶栏的新建 / 排序 / 搜索只在「视频」标签显示
+//!   （基线 `_showVideoFavMenu`）。
 //! - **到底**：空页，或服务端 `has_more == false`（基线 `getDataList`）。
 //! - **没登录**：不发请求，直接显示「账号未登录」（基线 `queryData`）。
 //! - **顶栏**：新建收藏夹与收藏夹排序在 [`crate::fav_edit`]（#425）；搜索打开收藏夹搜索页，
@@ -37,9 +39,6 @@ pub const FAV_PAGE: i32 = 15;
 /// 每页条数（基线 `ps: 20`）。
 const PAGE_SIZE: i64 = 20;
 
-/// 标签名（基线 `FavTabType`），与 `fav_page.slint` 的 `Fav.tabs` 一致。
-const TABS: [&str; 7] = ["视频", "追番", "追剧", "专栏", "笔记", "话题", "课堂"];
-
 struct State {
     window: Weak<AppWindow>,
     rt: Handle,
@@ -70,33 +69,33 @@ fn window() -> Option<AppWindow> {
     with_state(|s| s.window.upgrade()).flatten()
 }
 
-fn toast(text: &str) {
-    if let Some(app) = window() {
-        crate::toast::show(&app, text, false);
-    }
-}
-
-fn not_migrated(what: &str) {
-    toast(&format!("「{what}」还没迁移到这个版本"));
-}
-
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let ui = app.global::<Fav>();
     ui.on_open(open);
     ui.on_refresh(|| {
-        scroll_top();
-        load(true);
+        let tab = window().map_or(0, |app| app.global::<Fav>().get_tab());
+        if tab == 0 {
+            scroll_top();
+            load(true);
+        } else {
+            crate::fav_tabs::refresh();
+        }
     });
     ui.on_load_more(|| load(false));
     ui.on_retry(retry);
     ui.on_clicked(clicked);
     ui.on_select_tab(|i| {
-        if i != 0
-            && let Some(name) = usize::try_from(i).ok().and_then(|i| TABS.get(i))
-        {
-            not_migrated(name);
+        let Some(app) = window() else {
+            return;
+        };
+        let ui = app.global::<Fav>();
+        if ui.get_tab() == i && i == 0 {
+            // 基线：点已选中的「视频」回到顶部。
+            scroll_top();
         }
+        ui.set_tab(i);
+        crate::fav_tabs::show(i);
     });
     ui.on_create(crate::fav_edit::open_create);
     ui.on_sort(crate::fav_edit::open_folder_sort);
@@ -122,6 +121,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
 
 /// 打开收藏页（压栈时；基线每次进页面都是新控制器）。从详情页返回不走这里。
 fn open() {
+    if let Some(app) = window() {
+        app.global::<Fav>().set_tab(0);
+    }
+    crate::fav_tabs::reset();
     with_state(|s| {
         s.folders.clear();
         s.cards.set_vec(Vec::new());

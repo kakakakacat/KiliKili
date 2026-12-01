@@ -19095,6 +19095,7 @@ impl SseDecode for crate::api::fav::FavMoveTarget {
 impl SseDecode for crate::api::fav::FavNote {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_delId = <String>::sse_decode(deserializer);
         let mut var_webUrl = <Option<String>>::sse_decode(deserializer);
         let mut var_title = <Option<String>>::sse_decode(deserializer);
         let mut var_summary = <Option<String>>::sse_decode(deserializer);
@@ -19103,6 +19104,7 @@ impl SseDecode for crate::api::fav::FavNote {
         let mut var_cvid = <Option<String>>::sse_decode(deserializer);
         let mut var_noteId = <Option<String>>::sse_decode(deserializer);
         return crate::api::fav::FavNote {
+            del_id: var_delId,
             web_url: var_webUrl,
             title: var_title,
             summary: var_summary,
@@ -19160,6 +19162,7 @@ impl SseDecode for crate::api::fav::FavPanelRow {
 impl SseDecode for crate::api::fav::FavPgcItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_meta = <String>::sse_decode(deserializer);
         let mut var_seasonId = <Option<i64>>::sse_decode(deserializer);
         let mut var_title = <Option<String>>::sse_decode(deserializer);
         let mut var_cover = <Option<String>>::sse_decode(deserializer);
@@ -19169,6 +19172,7 @@ impl SseDecode for crate::api::fav::FavPgcItem {
         let mut var_renewalTime = <Option<String>>::sse_decode(deserializer);
         let mut var_progress = <Option<String>>::sse_decode(deserializer);
         return crate::api::fav::FavPgcItem {
+            meta: var_meta,
             season_id: var_seasonId,
             title: var_title,
             cover: var_cover,
@@ -38374,6 +38378,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::fav::FavMoveTarget>
 impl flutter_rust_bridge::IntoDart for crate::api::fav::FavNote {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.del_id.into_into_dart().into_dart(),
             self.web_url.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
             self.summary.into_into_dart().into_dart(),
@@ -38454,6 +38459,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::fav::FavPanelRow>
 impl flutter_rust_bridge::IntoDart for crate::api::fav::FavPgcItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.meta.into_into_dart().into_dart(),
             self.season_id.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
             self.cover.into_into_dart().into_dart(),
@@ -52744,6 +52750,7 @@ impl SseEncode for crate::api::fav::FavMoveTarget {
 impl SseEncode for crate::api::fav::FavNote {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.del_id, serializer);
         <Option<String>>::sse_encode(self.web_url, serializer);
         <Option<String>>::sse_encode(self.title, serializer);
         <Option<String>>::sse_encode(self.summary, serializer);
@@ -52793,6 +52800,7 @@ impl SseEncode for crate::api::fav::FavPanelRow {
 impl SseEncode for crate::api::fav::FavPgcItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.meta, serializer);
         <Option<i64>>::sse_encode(self.season_id, serializer);
         <Option<String>>::sse_encode(self.title, serializer);
         <Option<String>>::sse_encode(self.cover, serializer);

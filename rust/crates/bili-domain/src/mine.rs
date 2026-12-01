@@ -4,7 +4,7 @@
 //! 剩下的是「协议没规定、但两端必须一致」的决定：历史卡片的角标与进度、
 //! 历史翻页游标、按总数判到底、收藏面板的计数与差集、快速收藏夹回退、
 //! 收藏夹详情的点开去哪 / 角标 / 资源串 / 页码倒序与判到底（#424）、
-//! 新建 / 编辑收藏夹的字段规则与两种排序的提交串（#425）、关注分组面板的过滤与提交。Flutter 与 Slint 两个宿主都用这里的结果，
+//! 新建 / 编辑收藏夹的字段规则与两种排序的提交串（#425）、追番卡片的说明行与笔记删除用的 id（#426）、关注分组面板的过滤与提交。Flutter 与 Slint 两个宿主都用这里的结果，
 //! 自己只管颜色、位置与文案。
 //!
 //! 每条规则都照搬基线（PiliPlus）当时的 Dart 写法，注释里写明出处，
@@ -12,7 +12,7 @@
 
 use std::collections::HashSet;
 
-use crate::fav::FavMedia;
+use crate::fav::{FavMedia, FavNote, FavPgcItem};
 use crate::user::{HistoryItem, HistoryPage, LaterItem, SubItem};
 
 // ------------------------------------------------------------------ 历史
@@ -742,6 +742,49 @@ pub fn fav_sort_op(items: &[(Option<i64>, Option<i64>)], from: usize, to: usize)
     ))
 }
 
+// ------------------------------------------------------------ 收藏页其余标签（#426）
+
+impl FavPgcItem {
+    /// 追番 / 追剧卡片封面底部那一行（基线 `FavPgcCard`）：最新一集、
+    /// 未完结时的更新时间、观看进度，空的跳过，「 · 」连接；全空时为空串
+    /// （宿主据此不画这一行）。
+    #[must_use]
+    pub fn meta(&self) -> String {
+        let renewal = if self.is_finish == Some(0) {
+            self.renewal_time.as_deref()
+        } else {
+            None
+        };
+        [
+            self.new_ep_index_show.as_deref(),
+            renewal,
+            self.progress.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+    }
+}
+
+impl FavNote {
+    /// 删除这条笔记用的 id（基线 `FavNoteController.idOf`）：公开笔记用
+    /// `cvid`，未发布的用 `note_id`，都没有时退到 `web_url`（只为多选时
+    /// 不撞 id；拿它去删会被服务端拒）。取错的表现是删不掉而不是报错。
+    #[must_use]
+    pub fn del_id(&self, published: bool) -> String {
+        let id = if published {
+            self.cvid.as_deref()
+        } else {
+            self.note_id.as_deref()
+        };
+        id.or(self.web_url.as_deref())
+            .unwrap_or_default()
+            .to_owned()
+    }
+}
+
 // ------------------------------------------------------------ 关注分组面板
 
 /// 「设置关注分组」面板的分组：去掉「默认分组」（`tagid == 0`，只去第一个，
@@ -1283,5 +1326,48 @@ mod tests {
         assert_eq!(fav_sort_op(&items, 0, 3).as_deref(), Some("0:0:10:2"));
         assert_eq!(fav_sort_op(&items, 1, 1), None);
         assert_eq!(fav_sort_op(&items, 1, 4), None);
+    }
+
+    #[test]
+    fn pgc_meta_joins_episode_renewal_and_progress() {
+        let item = FavPgcItem {
+            is_finish: Some(0),
+            new_ep_index_show: Some("更新至第12话".to_owned()),
+            renewal_time: Some("每周六更新".to_owned()),
+            progress: Some("看到第3话".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(item.meta(), "更新至第12话 · 每周六更新 · 看到第3话");
+        // 完结了不显示更新时间；空串跳过。
+        let item = FavPgcItem {
+            is_finish: Some(1),
+            new_ep_index_show: Some(String::new()),
+            ..item
+        };
+        assert_eq!(item.meta(), "看到第3话");
+        // 未知是否完结（None）也不显示更新时间（基线 `isFinish == 0`）。
+        let item = FavPgcItem {
+            renewal_time: Some("每周六更新".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(item.meta(), "");
+    }
+
+    #[test]
+    fn note_del_id_follows_published() {
+        let note = FavNote {
+            cvid: Some("11".to_owned()),
+            note_id: Some("22".to_owned()),
+            web_url: Some("https://x".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(note.del_id(true), "11");
+        assert_eq!(note.del_id(false), "22");
+        let note = FavNote {
+            web_url: Some("https://x".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(note.del_id(true), "https://x");
+        assert_eq!(FavNote::default().del_id(false), "");
     }
 }

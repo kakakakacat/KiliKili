@@ -1,6 +1,7 @@
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
 import 'package:kilikili/services/rust/rust_fav.dart';
+import 'package:kilikili/services/rust/rust_history.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
 class FavTopicController
@@ -15,7 +16,7 @@ class FavTopicController
 
   @override
   void checkIsEnd(int length) {
-    if (total != null && length >= total!) {
+    if (RustHistory.reachedTotal(length, total)) {
       isEnd = true;
     }
   }

@@ -337,7 +337,7 @@ abstract final class RustHistory {
     }
   }
 
-  /// 已加载 [loaded] 条、服务端总数 [total] 时是否到底（稍后再看与黑名单）。
+  /// 已加载 [loaded] 条、服务端总数 [total] 时是否到底（稍后再看、黑名单、话题收藏）。
   /// 总数未知不判到底。规则在 `bili_domain::mine`（#420）。
   static bool reachedTotal(int loaded, int? total) =>
       rust_api.listReachedTotal(loaded: loaded, total: total);

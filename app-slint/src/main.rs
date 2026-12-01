@@ -60,7 +60,8 @@
 //!   `fav-create` 打开新建收藏夹页，`fav-edit=<id>` 编辑一个收藏夹，
 //!   `fav-cover=<本地图片>` 跳过文件对话框直接上传封面，`fav-cover-menu` 弹出
 //!   封面的替换 / 移除框，`fav-folder-sort` / `fav-item-sort` 打开两种排序页，
-//!   `fav-move=from-to` 在排序页里挪一项（#425）。
+//!   `fav-move=from-to` 在排序页里挪一项（#425）。`fav-tab=n` 切收藏页标签、
+//!   `fav-sub=n` 切子标签、`fav-tab-select=n` 长按、`fav-tab-action=n` 点「⋮ / ×」（#426）。
 //!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
 //!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
@@ -84,6 +85,7 @@ mod fav;
 mod fav_detail;
 mod fav_edit;
 mod fav_pick;
+mod fav_tabs;
 mod feeds;
 mod history;
 mod later;
@@ -201,6 +203,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fav::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    fav_tabs::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -387,6 +390,7 @@ fn schedule_nav(app: &AppWindow) {
                 // （#424），见 `fav_detail::debug_run`。
                 if !fav_edit::debug_run(rest)
                     && let Some(app) = weak.upgrade()
+                    && !fav_tabs::debug_run(&app, rest)
                 {
                     fav_detail::debug_run(&app, rest);
                 }

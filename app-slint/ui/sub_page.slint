@@ -273,7 +273,7 @@ component SubHeader inherits Rectangle {
 
 // 通用网格：`header` 为真时第一行是合集头部，随列表一起滚走。行高不一，
 // 用 ScrollView 自算 content-height（ListView 虚拟化时高度估不准，见 #343）。
-component SubGrid inherits Rectangle {
+export component SubGrid inherits Rectangle {
     in property <bool> header;
     in property <int> count;
     in property <FeedPhase> phase;

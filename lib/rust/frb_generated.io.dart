@@ -2121,6 +2121,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SpaceFavItem> dco_decode_list_space_fav_item(dynamic raw);
 
   @protected
+  List<SpaceHomeSection> dco_decode_list_space_home_section(dynamic raw);
+
+  @protected
   List<SpaceMenuItem> dco_decode_list_space_menu_item(dynamic raw);
 
   @protected
@@ -4179,7 +4182,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpaceGuard dco_decode_space_guard(dynamic raw);
 
   @protected
+  SpaceHomeBlock dco_decode_space_home_block(dynamic raw);
+
+  @protected
+  SpaceHomeMoreKind dco_decode_space_home_more_kind(dynamic raw);
+
+  @protected
+  SpaceHomeSection dco_decode_space_home_section(dynamic raw);
+
+  @protected
   SpaceImages dco_decode_space_images(dynamic raw);
+
+  @protected
+  SpaceItemOpen dco_decode_space_item_open(dynamic raw);
 
   @protected
   SpaceLive dco_decode_space_live(dynamic raw);
@@ -7232,6 +7247,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SpaceHomeSection> sse_decode_list_space_home_section(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SpaceMenuItem> sse_decode_list_space_menu_item(
     SseDeserializer deserializer,
   );
@@ -9938,7 +9958,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpaceGuard sse_decode_space_guard(SseDeserializer deserializer);
 
   @protected
+  SpaceHomeBlock sse_decode_space_home_block(SseDeserializer deserializer);
+
+  @protected
+  SpaceHomeMoreKind sse_decode_space_home_more_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpaceHomeSection sse_decode_space_home_section(SseDeserializer deserializer);
+
+  @protected
   SpaceImages sse_decode_space_images(SseDeserializer deserializer);
+
+  @protected
+  SpaceItemOpen sse_decode_space_item_open(SseDeserializer deserializer);
 
   @protected
   SpaceLive sse_decode_space_live(SseDeserializer deserializer);
@@ -13925,6 +13959,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_space_home_section(
+    List<SpaceHomeSection> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_space_menu_item(
     List<SpaceMenuItem> self,
     SseSerializer serializer,
@@ -17399,7 +17439,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_space_guard(SpaceGuard self, SseSerializer serializer);
 
   @protected
+  void sse_encode_space_home_block(
+    SpaceHomeBlock self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_space_home_more_kind(
+    SpaceHomeMoreKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_space_home_section(
+    SpaceHomeSection self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_space_images(SpaceImages self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_space_item_open(SpaceItemOpen self, SseSerializer serializer);
 
   @protected
   void sse_encode_space_live(SpaceLive self, SseSerializer serializer);

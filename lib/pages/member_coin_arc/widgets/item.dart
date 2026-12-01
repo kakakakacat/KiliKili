@@ -19,26 +19,25 @@ class MemberCoinLikeItem extends StatelessWidget {
     required this.item,
   });
 
+  /// 去哪由 Rust 判（`space_rules::space_coin_like_open`）。
   Future<void> _onTap() async {
-    if (item.isPgc == true) {
-      if (item.uri?.isNotEmpty == true) {
+    switch (item.openKind) {
+      case SpaceItemOpen.pgcUri:
         PageUtils.viewPgcFromUri(item.uri!);
-      }
-      return;
-    }
-
-    if (item.param != null) {
-      final res = await SearchHttp.ab2cWithDimension(aid: item.param);
-      final cid = res?.cid;
-      if (cid != null) {
-        PageUtils.toVideoPage(
-          aid: int.parse(item.param!),
-          cid: cid,
-          cover: item.cover,
-          title: item.title,
-          dimension: res!.dimension,
-        );
-      }
+      case SpaceItemOpen.video:
+        final res = await SearchHttp.ab2cWithDimension(aid: item.param);
+        final cid = res?.cid;
+        if (cid != null) {
+          PageUtils.toVideoPage(
+            aid: int.parse(item.param!),
+            cid: cid,
+            cover: item.cover,
+            title: item.title,
+            dimension: res!.dimension,
+          );
+        }
+      case SpaceItemOpen.pgcEp || SpaceItemOpen.uri || SpaceItemOpen.none:
+        break;
     }
   }
 

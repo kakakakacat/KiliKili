@@ -15,7 +15,6 @@ import 'package:kilikili/pages/member_comic/widgets/item.dart';
 import 'package:kilikili/pages/member_contribute/controller.dart';
 import 'package:kilikili/pages/member_home/widgets/fav_item.dart';
 import 'package:kilikili/pages/member_home/widgets/video_card_v_member_home.dart';
-import 'package:kilikili/pages/member_like_arc/view.dart';
 import 'package:kilikili/pages/member_opus/widgets/opus_grid.dart';
 import 'package:kilikili/pages/member_pgc/widgets/pgc_card_v_member_pgc.dart';
 import 'package:kilikili/utils/grid.dart';
@@ -47,8 +46,6 @@ class _MemberHomeState extends State<MemberHome>
   @override
   bool get wantKeepAlive => true;
 
-  late final setting = _ctr.spaceSetting;
-  late final isOwner = setting != null;
   late final _ctr = Get.find<MemberController>(tag: widget.heroTag);
 
   late bool isVertical;
@@ -96,44 +93,14 @@ class _MemberHomeState extends State<MemberHome>
       case Success(:final response):
         if (response == null) return scrollableError;
 
-        final archives = response.archive?.items;
-        final favourites = response.favourite?.items;
-        final coinArchives = response.coinArchive?.items;
-        final likeArchives = response.likeArchive?.items;
-        final articles = response.article?.items;
-        final audios = response.audio?.items;
-        final comics = response.comic?.items;
-        final seasons = response.season?.items;
-
+        // 摆哪几块、顺序、数量、眼睛与「查看更多」去哪都由 Rust 定
+        // （`space_rules::space_home_sections`），这里只按块画。
         return CustomScrollView(
           physics: platformAlwaysClampingPhysics,
           slivers: [
-            if (archives != null && archives.isNotEmpty)
-              ..._buildArchive(response.archive!.count!.toInt(), archives),
-            if (favourites != null && favourites.isNotEmpty)
-              ..._buildFavourite(
-                response.favourite!.count!.toInt(),
-                favourites,
-              ),
-            if (coinArchives != null && coinArchives.isNotEmpty)
-              ..._buildCoinArchive(
-                response.coinArchive!.count!.toInt(),
-                coinArchives,
-              ),
-            if (likeArchives != null && likeArchives.isNotEmpty)
-              ..._buildLikeArchive(
-                response.likeArchive!.count!.toInt(),
-                likeArchives,
-              ),
-            if (articles != null && articles.isNotEmpty)
-              ..._buildArticle(response.article!.count!.toInt(), articles),
-            if (audios != null && audios.isNotEmpty)
-              ..._buildAudio(response.audio!.count!.toInt(), audios),
-            if (comics != null && comics.isNotEmpty)
-              ..._buildComic(response.comic!.count!.toInt(), comics),
-            if (seasons != null && seasons.isNotEmpty)
-              ..._buildSeason(response.season!.count!.toInt(), seasons),
-            ?_buildLiveItem,
+            for (final section in response.homeSections)
+              ..._buildSection(response, section),
+            if (response.liveHint) _buildLiveItem,
             SliverToBoxAdapter(
               child: SizedBox(
                 height: 100 + MediaQuery.viewPaddingOf(context).bottom,
@@ -146,53 +113,115 @@ class _MemberHomeState extends State<MemberHome>
     }
   }
 
-  Widget? get _buildLiveItem {
+  Iterable<Widget> _buildSection(
+    rust.SpacePage page,
+    rust.SpaceHomeSection section,
+  ) {
+    return switch (section.block) {
+      rust.SpaceHomeBlock.archive => _buildArchive(
+        section,
+        page.archive!.items,
+      ),
+      rust.SpaceHomeBlock.favourite => _buildFavourite(
+        section,
+        page.favourite!.items,
+      ),
+      rust.SpaceHomeBlock.coinArchive => _buildRecent(
+        section,
+        '最近投币的视频',
+        page.coinArchive!.items,
+      ),
+      rust.SpaceHomeBlock.likeArchive => _buildRecent(
+        section,
+        '最近点赞的视频',
+        page.likeArchive!.items,
+      ),
+      rust.SpaceHomeBlock.article => _buildArticle(
+        section,
+        page.article!.items,
+      ),
+      rust.SpaceHomeBlock.audio => _buildAudio(section, page.audio!.items),
+      rust.SpaceHomeBlock.comic => _buildComic(section, page.comic!.items),
+      rust.SpaceHomeBlock.season => _buildSeason(
+        section,
+        page.season!.items,
+      ),
+    };
+  }
+
+  Widget get _buildLiveItem {
     final live = _ctr.live;
-    if (live != null && live.roomStatus == 1 && live.liveStatus != 1) {
-      return SliverToBoxAdapter(
-        child: Padding(
-          padding: const .only(top: 20),
-          child: _LiveItem(
-            color: colorScheme.surfaceContainerHigh,
-            child: GestureDetector(
-              behavior: .opaque,
-              onTap: () => PageUtils.toLiveRoom(live.roomId?.toInt()),
-              child: Padding(
-                padding: const .symmetric(vertical: 11),
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      WidgetSpan(
-                        alignment: .middle,
-                        child: Icon(
-                          size: 18,
-                          Icons.bar_chart_rounded,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const .only(top: 20),
+        child: _LiveItem(
+          color: colorScheme.surfaceContainerHigh,
+          child: GestureDetector(
+            behavior: .opaque,
+            onTap: () => PageUtils.toLiveRoom(live?.roomId?.toInt()),
+            child: Padding(
+              padding: const .symmetric(vertical: 11),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    WidgetSpan(
+                      alignment: .middle,
+                      child: Icon(
+                        size: 18,
+                        Icons.bar_chart_rounded,
+                        color: colorScheme.onSurfaceVariant,
                       ),
-                      const TextSpan(text: ' TA现在并没有直播，去TA直播间'),
-                    ],
-                  ),
-                  textAlign: .center,
-                  style: TextStyle(color: colorScheme.onSurfaceVariant),
+                    ),
+                    const TextSpan(text: ' TA现在并没有直播，去TA直播间'),
+                  ],
                 ),
+                textAlign: .center,
+                style: TextStyle(color: colorScheme.onSurfaceVariant),
               ),
             ),
           ),
         ),
-      );
-    }
-    return null;
+      ),
+    );
   }
 
-  Widget _header({
-    required String title,
-    required String param,
-    String? param1,
-    required int count,
-    bool? visible,
-  }) {
+  void _onMore(rust.SpaceHomeSection section) {
+    switch (section.more) {
+      case rust.SpaceHomeMoreKind.tab:
+        final subIndex = section.subIndex?.toInt();
+        if (subIndex != null) {
+          try {
+            final contributeCtr = Get.find<MemberContributeCtr>(
+              tag: widget.heroTag,
+            );
+            if (contributeCtr.tabController?.index != subIndex) {
+              contributeCtr.tabController?.index = subIndex;
+            }
+          } catch (e) {
+            _ctr.contributeInitialIndex.value = subIndex;
+          }
+        }
+        _ctr.tabController?.animateTo(section.tabIndex.toInt());
+      case rust.SpaceHomeMoreKind.coinArchive:
+        Get.to(
+          MemberCoinLikeArcPage(coin: true, mid: _ctr.mid, name: _ctr.username),
+        );
+      case rust.SpaceHomeMoreKind.likeArchive:
+        Get.to(
+          MemberCoinLikeArcPage(
+            coin: false,
+            mid: _ctr.mid,
+            name: _ctr.username,
+          ),
+        );
+      case rust.SpaceHomeMoreKind.unsupported:
+        SmartDialog.showToast('view ${section.block.name}');
+    }
+  }
+
+  Widget _header(rust.SpaceHomeSection section, String title) {
     final outline = colorScheme.outline;
+    final visible = section.visible;
     return SliverToBoxAdapter(
       child: Padding(
         padding: const .symmetric(horizontal: 16, vertical: 12),
@@ -204,7 +233,7 @@ class _MemberHomeState extends State<MemberHome>
                 children: [
                   TextSpan(text: '$title '),
                   TextSpan(
-                    text: count.toString(),
+                    text: section.count.toString(),
                     style: TextStyle(fontSize: 13, color: outline),
                   ),
                   if (visible != null)
@@ -222,68 +251,7 @@ class _MemberHomeState extends State<MemberHome>
                 ],
               ),
             ),
-            moreTextButton(
-              onTap: () {
-                int index = _ctr.tab2!.indexWhere(
-                  (item) => item.param == param,
-                );
-                if (index != -1) {
-                  if (const [
-                    'video',
-                    'opus',
-                    'audio',
-                    'comic',
-                  ].contains(param1)) {
-                    final items = _ctr.tab2!
-                        .firstWhere((item) => item.param == param)
-                        .items;
-                    int index1 = items.indexWhere(
-                      (item) => item.param == param1,
-                    );
-                    if (index1 != -1) {
-                      try {
-                        final contributeCtr = Get.find<MemberContributeCtr>(
-                          tag: widget.heroTag,
-                        );
-                        // contributeCtr.tabController?.animateTo(index1);
-                        if (contributeCtr.tabController?.index != index1) {
-                          contributeCtr.tabController?.index = index1;
-                        }
-                        // if (kDebugMode) debugPrint('initialized');
-                      } catch (e) {
-                        _ctr.contributeInitialIndex.value = index1;
-                        // if (kDebugMode) debugPrint('not initialized');
-                      }
-                    }
-                  }
-                  _ctr.tabController?.animateTo(index);
-                } else {
-                  if (param == 'coinArchive') {
-                    Get.to(
-                      MemberCoinArcPage(
-                        mid: _ctr.mid,
-                        name: _ctr.username,
-                      ),
-                    );
-                    return;
-                  }
-
-                  if (param == 'likeArchive') {
-                    Get.to(
-                      MemberLikeArcPage(
-                        mid: _ctr.mid,
-                        name: _ctr.username,
-                      ),
-                    );
-                    return;
-                  }
-
-                  // else TODO
-                  SmartDialog.showToast('view $param');
-                }
-              },
-              color: outline,
-            ),
+            moreTextButton(onTap: () => _onMore(section), color: outline),
           ],
         ),
       ),
@@ -291,15 +259,10 @@ class _MemberHomeState extends State<MemberHome>
   }
 
   Iterable<Widget> _buildArchive(
-    int count,
+    rust.SpaceHomeSection section,
     List<rust.SpaceArchiveItem> archives,
   ) sync* {
-    yield _header(
-      title: '视频',
-      param: 'contribute',
-      param1: 'video',
-      count: count,
-    );
+    yield _header(section, '视频');
     yield SliverToBoxAdapter(
       child: Padding(
         padding: const .symmetric(horizontal: Style.safeSpace),
@@ -321,15 +284,10 @@ class _MemberHomeState extends State<MemberHome>
   }
 
   Iterable<Widget> _buildFavourite(
-    int count,
+    rust.SpaceHomeSection section,
     List<rust.SpaceFavItem> favourites,
   ) sync* {
-    yield _header(
-      title: '收藏',
-      param: 'favorite',
-      count: count,
-      visible: isOwner ? setting!.favVideo == 1 : null,
-    );
+    yield _header(section, '收藏');
     yield SliverToBoxAdapter(
       child: OpusGridBuilder(
         gridDelegate: gridDelegateH,
@@ -350,49 +308,19 @@ class _MemberHomeState extends State<MemberHome>
     );
   }
 
-  Iterable<Widget> _buildCoinArchive(
-    int count,
-    List<rust.SpaceArchiveItem> coinArchives,
+  Iterable<Widget> _buildRecent(
+    rust.SpaceHomeSection section,
+    String title,
+    List<rust.SpaceArchiveItem> items,
   ) sync* {
-    yield _header(
-      title: '最近投币的视频',
-      param: 'coinArchive',
-      count: count,
-      visible: isOwner ? setting!.coinsVideo == 1 : null,
-    );
+    yield _header(section, title);
     yield SliverToBoxAdapter(
       child: Padding(
         padding: const .symmetric(horizontal: Style.safeSpace),
         child: OpusGridBuilder(
           gridDelegate: gridDelegateV,
-          childCount: coinArchives.length,
-          builder: (context, opusGridInfo) => coinArchives
-              .take(opusGridInfo.crossAxisCount)
-              .map(SpaceArchiveItem.fromRust)
-              .map(VideoCardVMemberHome.new)
-              .toList(),
-        ),
-      ),
-    );
-  }
-
-  Iterable<Widget> _buildLikeArchive(
-    int count,
-    List<rust.SpaceArchiveItem> likeArchives,
-  ) sync* {
-    yield _header(
-      title: '最近点赞的视频',
-      param: 'likeArchive',
-      count: count,
-      visible: isOwner ? setting!.likesVideo == 1 : null,
-    );
-    yield SliverToBoxAdapter(
-      child: Padding(
-        padding: const .symmetric(horizontal: Style.safeSpace),
-        child: OpusGridBuilder(
-          gridDelegate: gridDelegateV,
-          childCount: likeArchives.length,
-          builder: (context, opusGridInfo) => likeArchives
+          childCount: items.length,
+          builder: (context, opusGridInfo) => items
               .take(opusGridInfo.crossAxisCount)
               .map(SpaceArchiveItem.fromRust)
               .map(VideoCardVMemberHome.new)
@@ -403,15 +331,10 @@ class _MemberHomeState extends State<MemberHome>
   }
 
   Iterable<Widget> _buildArticle(
-    int count,
+    rust.SpaceHomeSection section,
     List<rust.SpaceArticleItem> articles,
   ) sync* {
-    yield _header(
-      title: '图文',
-      param: 'contribute',
-      param1: 'opus',
-      count: count,
-    );
+    yield _header(section, '图文');
     yield SliverToBoxAdapter(
       child: OpusGridBuilder(
         gridDelegate: gridDelegateH,
@@ -434,15 +357,10 @@ class _MemberHomeState extends State<MemberHome>
   }
 
   Iterable<Widget> _buildAudio(
-    int count,
+    rust.SpaceHomeSection section,
     List<rust.SpaceAudioItem> audios,
   ) sync* {
-    yield _header(
-      title: '音频',
-      param: 'contribute',
-      param1: 'audio',
-      count: count,
-    );
+    yield _header(section, '音频');
     yield SliverToBoxAdapter(
       child: OpusGridBuilder(
         gridDelegate: gridDelegateH,
@@ -465,15 +383,10 @@ class _MemberHomeState extends State<MemberHome>
   }
 
   Iterable<Widget> _buildComic(
-    int count,
+    rust.SpaceHomeSection section,
     List<rust.SpaceArchiveItem> comics,
   ) sync* {
-    yield _header(
-      title: '漫画',
-      param: 'contribute',
-      param1: 'comic',
-      count: count,
-    );
+    yield _header(section, '漫画');
     yield SliverToBoxAdapter(
       child: OpusGridBuilder(
         gridDelegate: gridDelegateH,
@@ -488,15 +401,10 @@ class _MemberHomeState extends State<MemberHome>
   }
 
   Iterable<Widget> _buildSeason(
-    int count,
+    rust.SpaceHomeSection section,
     List<rust.SpaceArchiveItem> seasons,
   ) sync* {
-    yield _header(
-      title: '追番',
-      param: 'bangumi',
-      count: count,
-      visible: isOwner ? setting!.bangumi == 1 : null,
-    );
+    yield _header(section, '追番');
     yield SliverToBoxAdapter(
       child: Padding(
         padding: const .symmetric(horizontal: Style.safeSpace),

@@ -53,6 +53,8 @@ import { MyReplyPage, MyReply } from "my_reply.slint";
 export { MyReply } from "my_reply.slint";
 import { SpacePage, Space } from "space_page.slint";
 export { Space, SpaceTag } from "space_page.slint";
+import { SpaceArcPage, SpaceArc } from "space_home.slint";
+export { SpaceHome, SpaceArc, SpaceHomeCard, SpaceHomeSection } from "space_home.slint";
 import { SpaceActionLayer, SpaceAction } from "space_action.slint";
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
@@ -388,6 +390,8 @@ export component AppWindow inherits Window {
             MyReply.refresh();
         } else if page == 29 {
             Space.refresh();
+        } else if page == 30 {
+            SpaceArc.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -797,6 +801,13 @@ export component AppWindow inherits Window {
         // 换人由 Rust（src/space.rs）按返回栈里的 mid 重摆。
         SpacePage {
             visible: page == 29;
+            back => {
+                root.back();
+            }
+        }
+
+        SpaceArcPage {
+            visible: page == 30;
             back => {
                 root.back();
             }

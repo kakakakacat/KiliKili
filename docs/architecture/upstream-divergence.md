@@ -512,6 +512,11 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#461 分支，基于 main `d0de90d61`）只记增量、没有整表重算：修改 **−2**、仅重命名 0、实质 **−2**
+（`lib/pages/member_like_arc/{controller,view}.dart` 并进 `member_coin_arc` 后删掉，两者此前已有实质改动；碰到的
+`lib/pages/member_home/**`、`lib/pages/member_coin_arc/**` 此前已有实质改动）、新增 **+5**（`app-slint/src/space_home.rs`、
+`app-slint/src/space_arc.rs`、`app-slint/ui/space_home.slint` 与两个图标）、删除 **+2**。见 §6 后的 #461 一节。
+
 2026-12-01（#458 分支，基于 main `7a7983008`）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0
 （碰到的 `lib/pages/member_profile/view.dart` 此前已有实质改动）、新增 **+9**（`bili-domain/src/profile.rs`、
 `bili-api/src/profile.rs`、`bili-api/tests/profile_golden.rs` 与四份 fixture、`bridge_flutter/src/api/profile.rs`、
@@ -1402,6 +1407,16 @@ Flutter 改接、删掉 Dart 原判定：
 
 按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+9**、删除 **+2**。
 
+### 空间主页标签与投币 / 点赞全量页（#461，2026-12-01）
+
+`MemberHome` 里「摆哪几块、顺序、数量、本人才有的眼睛、「查看更多」去哪」与视频卡 / 投币点赞卡「点开去哪」下沉到
+`bili_domain::space_rules`（`space_home_sections` / `space_home_more` / `space_home_live_hint` / `space_archive_open` /
+`space_coin_like_open`）。`fetch_space_page` 多收 `is_owner`，返回 `home_sections` 与 `live_hint`；`SpaceArchiveItem`、
+`CoinLikeArcItem` 带 `open_kind`。Flutter 的主页按块画、两张卡按 `openKind` 跳；`MemberCoinArcPage` 与
+`MemberLikeArcPage` 两份一样的页面合成 `MemberCoinLikeArcPage(coin:)`，删掉 `lib/pages/member_like_arc/`。同步上游时
+这两页改到合并后的那一份上。
+
+按 §6 只记增量：修改 **−2**、仅重命名 0、实质 **−2**、新增 **+5**、删除 **+2**。
 
 ### 消息列表的新消息标记与已读同步（#107，2026-12-01）
 

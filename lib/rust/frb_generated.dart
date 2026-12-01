@@ -1398,6 +1398,7 @@ abstract class RustLibApi extends BaseApi {
     String? fromViewAid,
     String? preferredTab,
     required bool showShop,
+    required bool isOwner,
     required String appkey,
     required String appsec,
     String? accessKey,
@@ -10612,6 +10613,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     String? fromViewAid,
     String? preferredTab,
     required bool showShop,
+    required bool isOwner,
     required String appkey,
     required String appsec,
     String? accessKey,
@@ -10625,6 +10627,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_opt_String(fromViewAid, serializer);
           sse_encode_opt_String(preferredTab, serializer);
           sse_encode_bool(showShop, serializer);
+          sse_encode_bool(isOwner, serializer);
           sse_encode_String(appkey, serializer);
           sse_encode_String(appsec, serializer);
           sse_encode_opt_String(accessKey, serializer);
@@ -10646,6 +10649,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           fromViewAid,
           preferredTab,
           showShop,
+          isOwner,
           appkey,
           appsec,
           accessKey,
@@ -10664,6 +10668,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "fromViewAid",
           "preferredTab",
           "showShop",
+          "isOwner",
           "appkey",
           "appsec",
           "accessKey",
@@ -21802,8 +21807,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CoinLikeArcItem dco_decode_coin_like_arc_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return CoinLikeArcItem(
       title: dco_decode_opt_String(arr[0]),
       cover: dco_decode_opt_String(arr[1]),
@@ -21816,6 +21821,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       play: dco_decode_opt_box_autoadd_i_64(arr[8]),
       danmaku: dco_decode_opt_box_autoadd_i_64(arr[9]),
       ctime: dco_decode_opt_box_autoadd_i_64(arr[10]),
+      openKind: dco_decode_space_item_open(arr[11]),
     );
   }
 
@@ -25293,6 +25299,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<SpaceFavItem> dco_decode_list_space_fav_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_space_fav_item).toList();
+  }
+
+  @protected
+  List<SpaceHomeSection> dco_decode_list_space_home_section(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_space_home_section).toList();
   }
 
   @protected
@@ -31925,8 +31937,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpaceArchiveItem dco_decode_space_archive_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 21)
-      throw Exception('unexpected arr length: expect 21 but see ${arr.length}');
+    if (arr.length != 22)
+      throw Exception('unexpected arr length: expect 22 but see ${arr.length}');
     return SpaceArchiveItem(
       title: dco_decode_opt_String(arr[0]),
       cover: dco_decode_opt_String(arr[1]),
@@ -31949,6 +31961,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       seasonMtime: dco_decode_opt_box_autoadd_i_64(arr[18]),
       styles: dco_decode_opt_String(arr[19]),
       label: dco_decode_opt_String(arr[20]),
+      openKind: dco_decode_space_item_open(arr[21]),
     );
   }
 
@@ -32393,6 +32406,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpaceHomeBlock dco_decode_space_home_block(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SpaceHomeBlock.values[raw as int];
+  }
+
+  @protected
+  SpaceHomeMoreKind dco_decode_space_home_more_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SpaceHomeMoreKind.values[raw as int];
+  }
+
+  @protected
+  SpaceHomeSection dco_decode_space_home_section(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return SpaceHomeSection(
+      block: dco_decode_space_home_block(arr[0]),
+      count: dco_decode_i_64(arr[1]),
+      visible: dco_decode_opt_box_autoadd_bool(arr[2]),
+      more: dco_decode_space_home_more_kind(arr[3]),
+      tabIndex: dco_decode_i_64(arr[4]),
+      subIndex: dco_decode_opt_box_autoadd_i_64(arr[5]),
+    );
+  }
+
+  @protected
   SpaceImages dco_decode_space_images(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -32403,6 +32444,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       nightImgUrl: dco_decode_opt_String(arr[1]),
       topImages: dco_decode_list_space_top_image(arr[2]),
     );
+  }
+
+  @protected
+  SpaceItemOpen dco_decode_space_item_open(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SpaceItemOpen.values[raw as int];
   }
 
   @protected
@@ -32528,8 +32575,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpacePage dco_decode_space_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 25)
-      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
+    if (arr.length != 27)
+      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
     return SpacePage(
       relationStatus: dco_decode_opt_box_autoadd_i_64(arr[0]),
       initialTab: dco_decode_i_64(arr[1]),
@@ -32556,6 +32603,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       favourite: dco_decode_opt_box_autoadd_space_fav_block(arr[22]),
       tab2: dco_decode_list_space_tab_2(arr[23]),
       reservations: dco_decode_list_space_reservation(arr[24]),
+      homeSections: dco_decode_list_space_home_section(arr[25]),
+      liveHint: dco_decode_bool(arr[26]),
     );
   }
 
@@ -36869,6 +36918,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_play = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_danmaku = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_ctime = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_openKind = sse_decode_space_item_open(deserializer);
     return CoinLikeArcItem(
       title: var_title,
       cover: var_cover,
@@ -36881,6 +36931,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       play: var_play,
       danmaku: var_danmaku,
       ctime: var_ctime,
+      openKind: var_openKind,
     );
   }
 
@@ -41732,6 +41783,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <SpaceFavItem>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_space_fav_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<SpaceHomeSection> sse_decode_list_space_home_section(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SpaceHomeSection>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_space_home_section(deserializer));
     }
     return ans_;
   }
@@ -50957,6 +51022,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_seasonMtime = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_styles = sse_decode_opt_String(deserializer);
     var var_label = sse_decode_opt_String(deserializer);
+    var var_openKind = sse_decode_space_item_open(deserializer);
     return SpaceArchiveItem(
       title: var_title,
       cover: var_cover,
@@ -50979,6 +51045,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       seasonMtime: var_seasonMtime,
       styles: var_styles,
       label: var_label,
+      openKind: var_openKind,
     );
   }
 
@@ -51469,6 +51536,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpaceHomeBlock sse_decode_space_home_block(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SpaceHomeBlock.values[inner];
+  }
+
+  @protected
+  SpaceHomeMoreKind sse_decode_space_home_more_kind(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SpaceHomeMoreKind.values[inner];
+  }
+
+  @protected
+  SpaceHomeSection sse_decode_space_home_section(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_block = sse_decode_space_home_block(deserializer);
+    var var_count = sse_decode_i_64(deserializer);
+    var var_visible = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_more = sse_decode_space_home_more_kind(deserializer);
+    var var_tabIndex = sse_decode_i_64(deserializer);
+    var var_subIndex = sse_decode_opt_box_autoadd_i_64(deserializer);
+    return SpaceHomeSection(
+      block: var_block,
+      count: var_count,
+      visible: var_visible,
+      more: var_more,
+      tabIndex: var_tabIndex,
+      subIndex: var_subIndex,
+    );
+  }
+
+  @protected
   SpaceImages sse_decode_space_images(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_imgUrl = sse_decode_opt_String(deserializer);
@@ -51479,6 +51581,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       nightImgUrl: var_nightImgUrl,
       topImages: var_topImages,
     );
+  }
+
+  @protected
+  SpaceItemOpen sse_decode_space_item_open(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SpaceItemOpen.values[inner];
   }
 
   @protected
@@ -51653,6 +51762,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
     var var_tab2 = sse_decode_list_space_tab_2(deserializer);
     var var_reservations = sse_decode_list_space_reservation(deserializer);
+    var var_homeSections = sse_decode_list_space_home_section(deserializer);
+    var var_liveHint = sse_decode_bool(deserializer);
     return SpacePage(
       relationStatus: var_relationStatus,
       initialTab: var_initialTab,
@@ -51679,6 +51790,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       favourite: var_favourite,
       tab2: var_tab2,
       reservations: var_reservations,
+      homeSections: var_homeSections,
+      liveHint: var_liveHint,
     );
   }
 
@@ -56341,6 +56454,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.play, serializer);
     sse_encode_opt_box_autoadd_i_64(self.danmaku, serializer);
     sse_encode_opt_box_autoadd_i_64(self.ctime, serializer);
+    sse_encode_space_item_open(self.openKind, serializer);
   }
 
   @protected
@@ -60231,6 +60345,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_space_fav_item(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_space_home_section(
+    List<SpaceHomeSection> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_space_home_section(item, serializer);
     }
   }
 
@@ -67935,6 +68061,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.seasonMtime, serializer);
     sse_encode_opt_String(self.styles, serializer);
     sse_encode_opt_String(self.label, serializer);
+    sse_encode_space_item_open(self.openKind, serializer);
   }
 
   @protected
@@ -68317,11 +68444,52 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_space_home_block(
+    SpaceHomeBlock self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_space_home_more_kind(
+    SpaceHomeMoreKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_space_home_section(
+    SpaceHomeSection self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_space_home_block(self.block, serializer);
+    sse_encode_i_64(self.count, serializer);
+    sse_encode_opt_box_autoadd_bool(self.visible, serializer);
+    sse_encode_space_home_more_kind(self.more, serializer);
+    sse_encode_i_64(self.tabIndex, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.subIndex, serializer);
+  }
+
+  @protected
   void sse_encode_space_images(SpaceImages self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_String(self.imgUrl, serializer);
     sse_encode_opt_String(self.nightImgUrl, serializer);
     sse_encode_list_space_top_image(self.topImages, serializer);
+  }
+
+  @protected
+  void sse_encode_space_item_open(
+    SpaceItemOpen self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -68454,6 +68622,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_space_fav_block(self.favourite, serializer);
     sse_encode_list_space_tab_2(self.tab2, serializer);
     sse_encode_list_space_reservation(self.reservations, serializer);
+    sse_encode_list_space_home_section(self.homeSections, serializer);
+    sse_encode_bool(self.liveHint, serializer);
   }
 
   @protected

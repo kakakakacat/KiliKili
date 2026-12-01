@@ -73,6 +73,8 @@ void main() {
       hasSeasonOrSeries: false,
       tab2: [],
       reservations: [],
+      homeSections: [],
+      liveHint: false,
     );
     const loaded = Success<SpacePage>(page);
     controller.loadingState.value = loaded;
@@ -96,6 +98,8 @@ void main() {
         hasSeasonOrSeries: false,
         tab2: [],
         reservations: [],
+        homeSections: [],
+        liveHint: false,
       ),
     );
     controller.loadingState.value = loaded;
@@ -119,6 +123,8 @@ void main() {
         hasSeasonOrSeries: false,
         tab2: [],
         reservations: [],
+        homeSections: [],
+        liveHint: false,
         card: SpaceCard(name: '真实昵称', tags: []),
       ),
     );

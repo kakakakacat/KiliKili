@@ -10,7 +10,7 @@ import 'package:kilikili/rust/api/search.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
 // These functions are ignored because they are not marked as `pub`: `archive_order`, `archive_sort`, `archive_tab`, `flatten`, `season_series`, `space_page_view`, `split`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// 取别人的资料。
 ///
@@ -132,13 +132,15 @@ Future<ReportResult> reportMember({
 /// 排到投稿列表前面。
 ///
 /// `preferred_tab` / `show_shop` 是用户设置（偏好的初始标签、显示「小店」），
-/// 返回的 `tab2` 已按它们过滤好、`initial_tab` 已选好（#457）。
+/// 返回的 `tab2` 已按它们过滤好、`initial_tab` 已选好（#457）。`is_owner` 为看
+/// 自己的空间：只有这时主页各块才带公开与否的眼睛（#461）。
 Future<SpacePageResult> fetchSpacePage({
   required SpaceContext context,
   required PlatformInt64 mid,
   String? fromViewAid,
   String? preferredTab,
   required bool showShop,
+  required bool isOwner,
   required String appkey,
   required String appsec,
   String? accessKey,
@@ -148,6 +150,7 @@ Future<SpacePageResult> fetchSpacePage({
   fromViewAid: fromViewAid,
   preferredTab: preferredTab,
   showShop: showShop,
+  isOwner: isOwner,
   appkey: appkey,
   appsec: appsec,
   accessKey: accessKey,
@@ -538,6 +541,9 @@ class CoinLikeArcItem {
   /// 投币/点赞的时间，Unix 秒。不是稿件发布时间。
   final PlatformInt64? ctime;
 
+  /// 点开去哪（`bili_domain::space_rules::space_coin_like_open`）。
+  final SpaceItemOpen openKind;
+
   const CoinLikeArcItem({
     this.title,
     this.cover,
@@ -550,6 +556,7 @@ class CoinLikeArcItem {
     this.play,
     this.danmaku,
     this.ctime,
+    required this.openKind,
   });
 
   @override
@@ -564,7 +571,8 @@ class CoinLikeArcItem {
       isPgc.hashCode ^
       play.hashCode ^
       danmaku.hashCode ^
-      ctime.hashCode;
+      ctime.hashCode ^
+      openKind.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -581,7 +589,8 @@ class CoinLikeArcItem {
           isPgc == other.isPgc &&
           play == other.play &&
           danmaku == other.danmaku &&
-          ctime == other.ctime;
+          ctime == other.ctime &&
+          openKind == other.openKind;
 }
 
 /// 一页投币/点赞列表。
@@ -1115,6 +1124,9 @@ class SpaceArchiveItem {
   /// 漫画的更新状态。
   final String? label;
 
+  /// 点开去哪（`bili_domain::space_rules::space_archive_open`）。
+  final SpaceItemOpen openKind;
+
   const SpaceArchiveItem({
     this.title,
     this.cover,
@@ -1137,6 +1149,7 @@ class SpaceArchiveItem {
     this.seasonMtime,
     this.styles,
     this.label,
+    required this.openKind,
   });
 
   @override
@@ -1161,7 +1174,8 @@ class SpaceArchiveItem {
       history.hashCode ^
       seasonMtime.hashCode ^
       styles.hashCode ^
-      label.hashCode;
+      label.hashCode ^
+      openKind.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1188,7 +1202,8 @@ class SpaceArchiveItem {
           history == other.history &&
           seasonMtime == other.seasonMtime &&
           styles == other.styles &&
-          label == other.label;
+          label == other.label &&
+          openKind == other.openKind;
 }
 
 /// 投稿列表的六个 tab。与基线 `ContributeType` 一一对应。
@@ -2167,6 +2182,75 @@ class SpaceGuard {
           items == other.items;
 }
 
+/// 主页标签上的一块（`bili_domain::space_rules::SpaceHomeBlock`）。
+enum SpaceHomeBlock {
+  archive,
+  favourite,
+  coinArchive,
+  likeArchive,
+  article,
+  audio,
+  comic,
+  season,
+}
+
+/// 「查看更多」去哪的种类（`bili_domain::space_rules::SpaceHomeMore`）。
+enum SpaceHomeMoreKind {
+  /// 切到 [`SpaceHomeSection::tab_index`]，有 `sub_index` 时投稿页一并定位。
+  tab,
+  coinArchive,
+  likeArchive,
+  unsupported,
+}
+
+/// 主页标签上的一块。
+class SpaceHomeSection {
+  final SpaceHomeBlock block;
+
+  /// 标题右边的数量。
+  final PlatformInt64 count;
+
+  /// 本人看自己时标题右边的眼睛：公开 / 隐藏；看别人时为空。
+  final bool? visible;
+  final SpaceHomeMoreKind more;
+
+  /// `more == Tab` 时的一级标签下标。
+  final PlatformInt64 tabIndex;
+
+  /// `more == Tab` 时投稿页的二级标签下标。
+  final PlatformInt64? subIndex;
+
+  const SpaceHomeSection({
+    required this.block,
+    required this.count,
+    this.visible,
+    required this.more,
+    required this.tabIndex,
+    this.subIndex,
+  });
+
+  @override
+  int get hashCode =>
+      block.hashCode ^
+      count.hashCode ^
+      visible.hashCode ^
+      more.hashCode ^
+      tabIndex.hashCode ^
+      subIndex.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpaceHomeSection &&
+          runtimeType == other.runtimeType &&
+          block == other.block &&
+          count == other.count &&
+          visible == other.visible &&
+          more == other.more &&
+          tabIndex == other.tabIndex &&
+          subIndex == other.subIndex;
+}
+
 /// 空间头图与置顶合集的封面轮播。
 class SpaceImages {
   final String? imgUrl;
@@ -2195,6 +2279,24 @@ class SpaceImages {
           imgUrl == other.imgUrl &&
           nightImgUrl == other.nightImgUrl &&
           topImages == other.topImages;
+}
+
+/// 点开空间里一张卡去哪（`bili_domain::space_rules::SpaceItemOpen`）。
+enum SpaceItemOpen {
+  /// 番剧，`param` 是 ep id。
+  pgcEp,
+
+  /// 番剧，按 `uri` 打开。
+  pgcUri,
+
+  /// 普通视频：有 `bvid` 用它，否则 `param` 是 aid。
+  video,
+
+  /// 交给站内路由解析 `uri`。
+  uri,
+
+  /// 点了不响应。
+  none,
 }
 
 /// 直播间状态。
@@ -2513,6 +2615,13 @@ class SpacePage {
   final List<SpaceTab2> tab2;
   final List<SpaceReservation> reservations;
 
+  /// 主页标签要摆的几块（`bili_domain::space_rules::space_home_sections`，
+  /// 按过滤后的 [`SpacePage::tab2`] 定好「查看更多」的去处）。
+  final List<SpaceHomeSection> homeSections;
+
+  /// 主页底部要不要「去TA直播间」（`space_home_live_hint`）。
+  final bool liveHint;
+
   const SpacePage({
     this.relationStatus,
     required this.initialTab,
@@ -2539,6 +2648,8 @@ class SpacePage {
     this.favourite,
     required this.tab2,
     required this.reservations,
+    required this.homeSections,
+    required this.liveHint,
   });
 
   @override
@@ -2567,7 +2678,9 @@ class SpacePage {
       audio.hashCode ^
       favourite.hashCode ^
       tab2.hashCode ^
-      reservations.hashCode;
+      reservations.hashCode ^
+      homeSections.hashCode ^
+      liveHint.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2598,7 +2711,9 @@ class SpacePage {
           audio == other.audio &&
           favourite == other.favourite &&
           tab2 == other.tab2 &&
-          reservations == other.reservations;
+          reservations == other.reservations &&
+          homeSections == other.homeSections &&
+          liveHint == other.liveHint;
 }
 
 /// 空间主页的结果。

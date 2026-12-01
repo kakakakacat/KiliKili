@@ -319,6 +319,11 @@ abstract final class RustRelation {
   static rust_api.GroupSubmit groupSubmit(Iterable<int> selected) =>
       rust_api.groupSubmit(selected: Int64List.fromList(selected.toList()));
 
+  /// 「设置关注分组」保存后给调用方的结果码：新分组含特别关注为 `-10`，
+  /// 否则为 `2`（#430）。
+  static int groupSaveMod(Iterable<int> selected) =>
+      rust_api.groupSaveMod(selected: Int64List.fromList(selected.toList()));
+
   // ---------------------------------------------- 关注 / 粉丝页的判定（#429）
   //
   // 规则在 `bili_domain::user_list`，Slint 宿主用同一套。

@@ -68,6 +68,11 @@
 //!   `follow-button=n` 点第 n 行的关注按钮，`follow-order` 切排序，`follow-more`
 //!   弹右上角菜单，`follow-search=关键字` 打开关注搜索并搜；`fans` / `fans=<mid>`
 //!   打开粉丝页，`fans-remove=n` 长按第 n 个（#429）。
+//!   分组管理与设置分组面板（#430）：`follow-tag-create`、`follow-tag-menu=n`、
+//!   `follow-tag-rename` / `follow-tag-delete`、`follow-tag-text=文字`、
+//!   `follow-tag-ok`、`follow-tag-sort`、`follow-tag-move=a-b`、
+//!   `follow-tag-sort-done`；`follow-group=<mid>` 开面板、`follow-group-toggle=n`、
+//!   `follow-group-create`、`follow-group-save`。
 //!   `favpanel` 点详情页的「收藏」、`favpanel-long` 长按、`favpanel-toggle=n`
 //!   勾 / 取消第 n 个收藏夹、`favpanel-done` / `favpanel-cancel`、
 //!   `favpanel-quick=0|1` 改快速收藏开关（#427）。
@@ -98,6 +103,7 @@ mod fav_pick;
 mod fav_tabs;
 mod feeds;
 mod follow;
+mod follow_tags;
 mod history;
 mod later;
 mod login;
@@ -223,6 +229,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store,
     );
+    follow_tags::install(&app, rt.handle().clone(), session.clone());
     fav_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_tabs::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);

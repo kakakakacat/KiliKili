@@ -856,6 +856,19 @@ pub fn group_submit(selected: &[i64]) -> GroupSubmit {
     }
 }
 
+/// 「设置关注分组」保存成功后交给调用方的结果码（基线
+/// `RequestUtils.actionRelationMod`：新分组里有特别关注 `-10` 就是
+/// [`crate::user_list::MOD_SPECIAL_ADDED`]，否则 [`crate::user_list::MOD_FOLLOWED`]）。
+/// 关注列表据此切这一行的状态。
+#[must_use]
+pub fn group_save_mod(selected: &[i64]) -> i64 {
+    if selected.contains(&-10) {
+        crate::user_list::MOD_SPECIAL_ADDED
+    } else {
+        crate::user_list::MOD_FOLLOWED
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -1305,6 +1318,9 @@ mod tests {
         );
         assert_eq!(group_submit(&[5, 2]).tag_ids, "5,2");
         assert!(!group_submit(&[5]).to_default);
+        assert_eq!(group_save_mod(&[3, -10]), -10);
+        assert_eq!(group_save_mod(&[3]), 2);
+        assert_eq!(group_save_mod(&[]), 2);
     }
 
     #[test]

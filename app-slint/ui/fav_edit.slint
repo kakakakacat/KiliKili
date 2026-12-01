@@ -69,9 +69,11 @@ export global FavItemSort {
 }
 
 // 二级页顶栏：返回、标题、右侧「完成」。
-component DoneBar inherits HorizontalLayout {
+export component DoneBar inherits HorizontalLayout {
     in property <string> title;
     in property <bool> busy;
+    // 没东西可排时不给「完成」（#430 关注分组排序）。
+    in property <bool> show-done: true;
     callback back();
     callback done();
     height: 52px;
@@ -101,7 +103,7 @@ component DoneBar inherits HorizontalLayout {
         height: 20px;
         indeterminate: true;
     }
-    TextButton {
+    if root.show-done: TextButton {
         y: (parent.height - self.height) / 2;
         text: "完成";
         opacity: root.busy ? 0.38 : 1;
@@ -119,7 +121,7 @@ component Tile inherits Rectangle {
 }
 
 // 每行右侧的上移 / 下移。
-component MoveButtons inherits HorizontalLayout {
+export component MoveButtons inherits HorizontalLayout {
     in property <bool> can-up;
     in property <bool> can-down;
     callback up();

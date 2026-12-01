@@ -145,6 +145,13 @@ pub mod api {
     pub const ADD_SPECIAL: &str = "/x/relation/tag/special/add";
     pub const DEL_SPECIAL: &str = "/x/relation/tag/special/del";
     pub const MEMBER_CARD_INFO: &str = "/x/web-interface/card";
+    // 关注分组管理与设置分组面板（#430），基线 `Api.addUsers` /
+    // `createFollowTag` / `updateFollowTag` / `delFollowTag` / `sortFollowTag`
+    pub const ADD_USERS: &str = "/x/relation/tags/addUsers";
+    pub const CREATE_FOLLOW_TAG: &str = "/x/relation/tag/create";
+    pub const UPDATE_FOLLOW_TAG: &str = "/x/relation/tag/update";
+    pub const DEL_FOLLOW_TAG: &str = "/x/relation/tag/del";
+    pub const SORT_FOLLOW_TAG: &str = "/x/relation/tags/update_sort";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -472,6 +479,11 @@ mod tests {
             api::ADD_SPECIAL,
             api::DEL_SPECIAL,
             api::MEMBER_CARD_INFO,
+            api::ADD_USERS,
+            api::CREATE_FOLLOW_TAG,
+            api::UPDATE_FOLLOW_TAG,
+            api::DEL_FOLLOW_TAG,
+            api::SORT_FOLLOW_TAG,
         ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }

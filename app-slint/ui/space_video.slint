@@ -6,6 +6,8 @@
 // 进度与角标都在 Rust（`bili_domain::space_rules`，宿主 `src/space_video.rs`），
 // 这里只按宽度排格子、把点击交回去。
 //
+// 专栏 / 图文 / 音频 / 漫画（#464）由 `SpacePostsBody`（space_posts.slint）摆。
+//
 // 「全部合集/列表」（#463）：合集与列表卡片也用投稿卡摆在同一个网格里（`groups`
 // 为真时不画顶部那一行），点开进单个合集 / 列表的全量页 `SpaceSeasonPage`。
 //
@@ -18,6 +20,7 @@ import { Stat } from "cover_card.slint";
 import { Badge, Tab } from "history_page.slint";
 import { SubGrid } from "sub_page.slint";
 import { TopBar } from "follow_page.slint";
+import { SpacePostsBody, SpacePosts } from "space_posts.slint";
 
 // 一张投稿卡（基线 `VideoCardHMemberVideo`）。文案都由 Rust 写好。
 export struct SpaceVideoCard {
@@ -304,7 +307,8 @@ export component SpaceVideoBody inherits Rectangle {
     property <length> row-h: m.cell-h + m.gap-y;
     property <int> rows: ceil(SpaceVideo.items.length / m.cols);
     property <length> grid-h: rows * row-h - m.gap-y + m.top;
-    out property <length> body-h: show-list ? list-y + grid-h + 48px + 100px : tabs-h + 280px;
+    out property <length> body-h: SpacePosts.active ? tabs-h + posts.body-h
+        : show-list ? list-y + grid-h + 48px + 100px : tabs-h + 280px;
 
     pure public function item-y(i: int) -> length {
         if i < 0 {
@@ -334,7 +338,18 @@ export component SpaceVideoBody inherits Rectangle {
         }
     }
 
-    if !SpaceVideo.supported: Text {
+    // 专栏、图文、音频、漫画（#464）。常驻：`body-h` 要读它的高度，`if` 里的
+    // 元素 id 在外面访问不到。
+    posts := SpacePostsBody {
+        x: 0;
+        y: tabs-h;
+        width: root.w;
+        height: self.body-h;
+        w: root.w;
+        visible: SpacePosts.active;
+    }
+
+    if !SpaceVideo.supported && !SpacePosts.active: Text {
         x: 0;
         y: tabs-h;
         width: root.w;

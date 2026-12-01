@@ -968,6 +968,9 @@ pub fn debug_run(rest: &str) {
             .strip_prefix("-video")
             .is_some_and(crate::space_video::debug_run)
         || rest
+            .strip_prefix("-posts")
+            .is_some_and(crate::space_posts::debug_run)
+        || rest
             .strip_prefix("-home")
             .is_some_and(crate::space_home::debug_run)
         || rest

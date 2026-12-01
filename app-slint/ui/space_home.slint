@@ -204,7 +204,7 @@ component TallTile inherits Rectangle {
 }
 
 // 横排卡（收藏夹、图文、音频、漫画）：左封面、右标题与两行灰字。
-component RowTile inherits Rectangle {
+export component RowTile inherits Rectangle {
     in property <SpaceHomeCard> item;
     in property <float> ratio;
     callback clicked();

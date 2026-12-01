@@ -11,8 +11,8 @@
 //! - **二级标签**：多于一项才画标签栏。实现「视频」（`video`）、「充电视频」
 //!   （`charging_video`）与合集 / 系列（`season_video` / `series`，#463），以及
 //!   「全部合集/列表」（`ugcSeason`，#463：合集与列表卡片网格，点开进单个合集 /
-//!   列表的全量页 [`SEASON_PAGE`]）；其余（专栏、图文、音频、漫画）由 #464 填，现在
-//!   是占位。主页「查看更多」经 [`preselect`] 指定落到哪一项。
+//!   列表的全量页 [`SEASON_PAGE`]）；专栏、图文、音频、漫画交给
+//!   [`crate::space_posts`]（#464）。主页「查看更多」经 [`preselect`] 指定落到哪一项。
 //! - **合集 / 列表**：排序是「默认 / 倒序」；合集一次给全，不翻页（基线
 //!   `widget.type != .season` 才到底加载），「共N视频」取本页条数
 //!   （`space_archive_outcome`）。播放全部带合集 / 列表 id（`space_play_all`）。
@@ -470,6 +470,15 @@ fn on_groups(s: &State) -> bool {
         .is_some_and(|t| t.param.as_deref() == Some(GROUPS_PARAM))
 }
 
+/// 投稿标签当前是不是专栏 / 图文 / 音频 / 漫画（#464）。
+fn on_posts(s: &State) -> bool {
+    s.subs
+        .get(s.sub)
+        .and_then(|t| t.param.as_deref())
+        .and_then(crate::space_posts::kind_of)
+        .is_some()
+}
+
 fn select_sub(i: i32) {
     let start = with_state(|s| {
         let i = usize::try_from(i).ok().filter(|i| *i < s.subs.len())?;
@@ -482,10 +491,13 @@ fn select_sub(i: i32) {
     begin(start);
 }
 
-/// 投稿标签到底：「全部合集/列表」翻下一页，其余列表往后取。
+/// 投稿标签到底：「全部合集/列表」翻下一页，专栏 / 图文 / 音频 / 漫画交给
+/// [`crate::space_posts`]，其余列表往后取。
 fn tab_load_more() {
     if with_state(|s| on_groups(s)).unwrap_or(false) {
         groups_load(false);
+    } else if with_state(|s| on_posts(s)).unwrap_or(false) {
+        crate::space_posts::load_more();
     } else {
         load(Target::Tab, Load::Next);
     }
@@ -1018,6 +1030,8 @@ fn publish(s: &State) {
     let Some(app) = s.window.upgrade() else {
         return;
     };
+    // 专栏 / 图文 / 音频 / 漫画（#464）：只在要摆的那份变了时才重摆。
+    crate::space_posts::show(s.mid, s.subs.get(s.sub).filter(|_| on_posts(s)), s.active);
     let ui = app.global::<SpaceVideo>();
     let titles: Vec<SharedString> = s
         .subs

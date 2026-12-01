@@ -137,6 +137,7 @@ mod fav_tabs;
 mod feeds;
 mod follow;
 mod follow_tags;
+mod follow_type;
 mod history;
 mod later;
 mod login;
@@ -303,6 +304,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     space_web::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_rank::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     medal_wall::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    follow_type::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     profile_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
@@ -529,6 +531,18 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     sub::debug_run(&app, rest);
                 }
+            } else if let Some(rest) = action
+                .strip_prefix("follow-same")
+                .filter(|r| r.starts_with('='))
+            {
+                // 共同关注（#468），见 `follow_type::debug_run`。
+                follow_type::debug_run(follow_type::Kind::Same, rest);
+            } else if let Some(rest) = action
+                .strip_prefix("followed")
+                .filter(|r| r.starts_with(['-', '=']))
+            {
+                // 我关注的人也关注了TA（#468）。
+                follow_type::debug_run(follow_type::Kind::Followed, rest);
             } else if let Some(rest) = action
                 .strip_prefix("follow")
                 .filter(|r| r.is_empty() || r.starts_with(['-', '=']))

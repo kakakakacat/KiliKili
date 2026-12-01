@@ -1,0 +1,711 @@
+// 动态页①（#490，EPIC #353 模块 7）：骨架、类型标签与关注动态流的基础卡片。
+// 对照 Flutter `lib/pages/dynamics/view.dart`、`dynamics_tab/view.dart` 与
+// `dynamics/widgets/{dynamic_panel,author_panel,content_panel,rich_node_panel,
+// module_panel,video_panel,forward_panel,action_panel}.dart`。
+//
+// 取数、过滤、正文分段、点开去哪、时间与计数格式都在 Rust（src/dyn_feed.rs →
+// bili_api::dyn_feed、bili_domain::dyn_card / dyn_rich、bili_core::display_format），
+// 这里只摆。正文复用评论区的 `ReplyText`，配图复用 `PictureGrid`。
+//
+// 还没做的（各自的子任务）：UP 主横条与 UP 标签（#492）、点赞与右上角菜单
+// （#493）、动态详情 / 评论（#494）、其余卡片类型、附加卡与折叠（#491）。
+import { Theme } from "theme.slint";
+import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { ReplyPicture, PictureGrid } from "reply_list.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { TopBar } from "follow_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { ScrollView, Button } from "std-widgets.slint";
+
+// 一条动态里的一层：本条，或转发里内嵌的原动态。
+export struct DynPost {
+    // 作者（基线 `AuthorPanel` / `_forwardAuthor`）。转发里是「@昵称」。
+    name: string,
+    face: image,
+    face-url: string,
+    // 年度大会员：昵称用粉色（基线 `vipColor`）。
+    vip: bool,
+    // 「3小时前 投稿了视频」。
+    meta: string,
+    // 作者行右侧的认证文字（基线 `badge_text`）。
+    badge: string,
+    // 「置顶」等标签（基线 `module_tag`），空串没有。
+    tag: string,
+    // 话题（基线 `module_dynamic.topic`），空串没有。
+    topic: string,
+    has-text: bool,
+    text: [ReplyTextSpan],
+    pictures: [ReplyPicture],
+    // 稿件 / 合集 / 番剧 / 课程卡（基线 `videoSeasonWidget`）。
+    video: bool,
+    video-cover: image,
+    video-cover-url: string,
+    video-title: string,
+    video-badge: string,
+    video-duration: string,
+    // 「12.3万播放 · 456弹幕」。
+    video-stat: string,
+    // 已失效 / 原动态已删除的占位文字（基线 `noneWidget`），空串没有。
+    none-tips: string,
+    // 还没迁过来的卡片类型的通用占位（随 #491），空串没有。
+    placeholder: string,
+}
+
+export struct DynRow {
+    main: DynPost,
+    has-orig: bool,
+    orig: DynPost,
+    // 计数，已格式化；没有时是「转发」「评论」「点赞」。
+    forward: string,
+    comment: string,
+    like: string,
+    liked: bool,
+}
+
+export struct DynTabView {
+    label: string,
+    phase: FeedPhase,
+    error: string,
+    footer: FooterPhase,
+    footer-error: string,
+    items: [DynRow],
+    // 变化时滚回顶部（换账号、再点一次当前标签）。
+    scroll-token: int,
+}
+
+export global DynFeed {
+    // ---- Rust 写入 ----
+    in property <[DynTabView]> tabs;
+    // 没登录：各标签显示「登录后查看关注动态」+「去登录」（基线 `_emptyState`）。
+    in property <bool> logged-in;
+    // 动态未读数（入口按钮上的数字，基线 `dynCount`）。
+    in property <int> unread;
+
+    // ---- 界面写入 ----
+    in-out property <int> current;
+
+    // ---- 意图 ----
+    // 进动态页（清未读数、第一次露面的标签开始取）。
+    callback opened();
+    callback select(int);
+    callback refresh(int);
+    callback retry(int);
+    callback load-more(int);
+    // (标签, 行, 是否点的是转发里的原动态)
+    callback open(int, int, bool);
+    callback open-author(int, int, bool);
+    callback open-topic(int, int, bool);
+    // 正文里的链接：(标签, `kk:N`)。
+    callback link(int, string);
+    // 底栏：0 转发、1 评论、2 点赞。
+    callback action(int, int, int);
+    callback login();
+}
+
+component Avatar inherits Rectangle {
+    in property <image> source;
+    in property <length> size: 40px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    clip: true;
+    background: Theme.secondary-container;
+    Image {
+        source: root.source;
+        image-fit: cover;
+        width: parent.width;
+        height: parent.height;
+    }
+}
+
+// 稿件卡：封面（左上时长、右上角标）+ 标题 + 播放弹幕。
+component VideoBlock inherits Rectangle {
+    in property <DynPost> post;
+    border-radius: 8px;
+    clip: true;
+    background: Theme.surface-container-low;
+    VerticalLayout {
+        Rectangle {
+            height: self.width / Theme.cover-ratio;
+            background: Theme.surface-container-highest;
+            Image {
+                source: post.video-cover;
+                width: parent.width;
+                height: parent.height;
+                image-fit: ImageFit.cover;
+            }
+
+            if post.video-duration != "": Rectangle {
+                x: 10px;
+                y: 8px;
+                width: dur.preferred-width + 8px;
+                height: 18px;
+                border-radius: 4px;
+                background: #00000080;
+                dur := Text {
+                    text: post.video-duration;
+                    color: white;
+                    font-size: 11px;
+                }
+            }
+            if post.video-badge != "": Rectangle {
+                x: parent.width - self.width - 10px;
+                y: 8px;
+                width: bdg.preferred-width + 8px;
+                height: 18px;
+                border-radius: 4px;
+                background: post.video-badge == "充电专属" ? Theme.error : Theme.primary;
+                bdg := Text {
+                    text: post.video-badge;
+                    color: post.video-badge == "充电专属" ? Theme.on-error : Theme.on-primary;
+                    font-size: 11px;
+                }
+            }
+        }
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 4px;
+            Text {
+                text: post.video-title;
+                color: Theme.on-surface;
+                font-size: 14px;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 2 * 20px;
+            }
+
+            if post.video-stat != "": Text {
+                text: post.video-stat;
+                color: Theme.outline;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// 一层的正文部分（基线 `dynContent`）：话题、正文、配图、稿件卡、占位。
+component PostBody inherits VerticalLayout {
+    in property <DynPost> post;
+    in property <length> font-size: 15px;
+    in property <int> tab;
+    callback topic();
+    spacing: 6px;
+
+    if post.topic != "": Text {
+        text: "# " + post.topic;
+        color: Theme.primary;
+        font-size: root.font-size;
+        overflow: elide;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.topic();
+            }
+        }
+    }
+
+    if post.has-text: ReplyText {
+        spans: post.text;
+        font-size: root.font-size;
+        // 基线 `TextMore` 列表里最多 6 行。
+        max-lines: 6;
+        link(url) => {
+            DynFeed.link(root.tab, url);
+        }
+    }
+
+    if post.pictures.length > 0: PictureGrid {
+        pics: post.pictures;
+    }
+
+    if post.video: VideoBlock {
+        post: root.post;
+    }
+
+    if post.none-tips != "": HorizontalLayout {
+        spacing: 5px;
+        alignment: start;
+        Image {
+            source: @image-url("icons/info.svg");
+            colorize: Theme.outline;
+            width: 18px;
+            height: 18px;
+        }
+
+        Text {
+            text: post.none-tips;
+            color: Theme.outline;
+            vertical-alignment: center;
+        }
+    }
+
+    if post.placeholder != "": Text {
+        text: post.placeholder;
+        color: Theme.on-surface;
+        wrap: word-wrap;
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 40px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    border-radius: 20px;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Image {
+            source: root.icon;
+            colorize: root.active ? Theme.primary : Theme.outline;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: root.text;
+            color: root.active ? Theme.primary : Theme.outline;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 一条动态（基线 `DynamicPanel`，非详情）。
+export component DynItem inherits Rectangle {
+    in property <DynRow> item;
+    in property <int> tab;
+    in property <int> index;
+    background: touch.has-hover ? Theme.hover-fill.with-alpha(0.03) : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            DynFeed.open(root.tab, root.index, false);
+        }
+    }
+
+    lay := VerticalLayout {
+        padding-bottom: 8px;
+        // 作者行：头像、昵称、时间与动作、右侧标签（padding 12, 12, 12, 6）。
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 12px;
+            padding-bottom: 6px;
+            spacing: 10px;
+            height: 58px;
+            Avatar {
+                source: item.main.face;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        DynFeed.open-author(root.tab, root.index, false);
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: item.main.name;
+                    color: item.main.vip ? #fb7299 : Theme.on-surface;
+                    font-size: 14px;
+                    overflow: elide;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            DynFeed.open-author(root.tab, root.index, false);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 5px;
+                    alignment: start;
+                    if item.main.meta != "": Text {
+                        text: item.main.meta;
+                        color: Theme.outline;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+
+                    if item.main.badge != "": Text {
+                        text: item.main.badge;
+                        color: Theme.on-surface-variant;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            if item.main.tag != "": Rectangle {
+                y: (parent.height - parent.padding-top - parent.padding-bottom - self.height) / 2 + parent.padding-top;
+                width: tag-text.preferred-width + 8px;
+                height: 18px;
+                border-radius: 4px;
+                border-width: 1.25px;
+                border-color: Theme.primary;
+                tag-text := Text {
+                    text: item.main.tag;
+                    color: Theme.primary;
+                    font-size: 12px;
+                }
+            }
+        }
+
+        // 正文（padding 12, 0, 12, 6）。
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 6px;
+            PostBody {
+                post: item.main;
+                tab: root.tab;
+                topic => {
+                    DynFeed.open-topic(root.tab, root.index, false);
+                }
+            }
+        }
+
+        // 转发：内嵌原动态（基线 `forwardPanel`，背景 divider 0.08，padding 15/8）。
+        if item.has-orig: Rectangle {
+            background: orig-touch.has-hover ? Theme.surface-container-highest : Theme.surface-container-low;
+            orig-touch := TouchArea {
+                mouse-cursor: pointer;
+                enabled: item.orig.none-tips == "";
+                clicked => {
+                    DynFeed.open(root.tab, root.index, true);
+                }
+            }
+
+            orig-lay := VerticalLayout {
+                padding-left: 15px;
+                padding-right: 15px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 5px;
+                if item.orig.none-tips == "": HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text {
+                        text: item.orig.name;
+                        color: Theme.primary;
+                        overflow: elide;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                DynFeed.open-author(root.tab, root.index, true);
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: item.orig.meta;
+                        color: Theme.outline;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                }
+                PostBody {
+                    post: item.orig;
+                    tab: root.tab;
+                    font-size: 14px;
+                    topic => {
+                        DynFeed.open-topic(root.tab, root.index, true);
+                    }
+                }
+            }
+        }
+
+        // 底栏：转发 / 评论 / 点赞（基线 `ActionPanel`）。
+        HorizontalLayout {
+            padding-top: 2px;
+            ActionButton {
+                horizontal-stretch: 1;
+                icon: @image-url("icons/share.svg");
+                text: item.forward;
+                clicked => {
+                    DynFeed.action(root.tab, root.index, 0);
+                }
+            }
+
+            ActionButton {
+                horizontal-stretch: 1;
+                icon: @image-url("icons/comment.svg");
+                text: item.comment;
+                clicked => {
+                    DynFeed.action(root.tab, root.index, 1);
+                }
+            }
+
+            ActionButton {
+                horizontal-stretch: 1;
+                icon: @image-url("icons/thumb_up.svg");
+                text: item.like;
+                active: item.liked;
+                clicked => {
+                    DynFeed.action(root.tab, root.index, 2);
+                }
+            }
+        }
+
+        // 条与条之间 8px 的分隔（基线 `Border(bottom: 8, divider 0.05)`）。
+        Rectangle {
+            height: 8px;
+            background: Theme.on-surface.with-alpha(0.05);
+        }
+    }
+}
+
+// 一个标签的列表：一栏居中，最宽 480（基线非瀑布流 `maxExtent: smallCardWidth * 2`）。
+component DynList inherits Rectangle {
+    in property <DynTabView> view;
+    in property <int> tab;
+    property <length> col-w: min(root.width, 480px);
+    property <bool> show-list: view.phase == FeedPhase.ready && view.items.length > 0;
+
+    changed view => {
+        // 只在 token 变化时滚回顶部：struct 整体替换时 `changed` 也会触发。
+        if root.seen-token != view.scroll-token {
+            root.seen-token = view.scroll-token;
+            list.content-y = 0;
+        }
+    }
+    property <int> seen-token;
+
+    function maybe-load-more() {
+        if show-list && view.footer == FooterPhase.idle {
+            if -list.content-y + list.visible-height + root.height >= list.content-height {
+                DynFeed.load-more(root.tab);
+            }
+        }
+    }
+
+    public function scroll-pages(n: int) {
+        list.content-y = max(-(list.content-height - list.visible-height), list.content-y - n * list.visible-height);
+    }
+
+    list := ScrollView {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        visible: show-list;
+        content-height: col.preferred-height + 64px;
+        col := VerticalLayout {
+            x: (root.width - root.col-w) / 2;
+            y: 0;
+            width: root.col-w;
+            height: self.preferred-height;
+            for row[i] in view.items: DynItem {
+                item: row;
+                tab: root.tab;
+                index: i;
+            }
+        }
+
+        Footer {
+            x: 0;
+            y: col.preferred-height;
+            width: root.width;
+            height: 64px;
+            footer: view.footer;
+            footer-error: view.footer-error;
+            retry => {
+                DynFeed.retry(root.tab);
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+
+    // 首屏加载中：几块灰色骨架（基线 `dynSkeleton`）。
+    if view.phase == FeedPhase.loading: Rectangle {
+        clip: true;
+        for k in 4: Rectangle {
+            x: (root.width - root.col-w) / 2 + 12px;
+            y: k * 140px + 12px;
+            width: root.col-w - 24px;
+            height: 128px;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                x: 0;
+                y: 0;
+                border-radius: 20px;
+                background: Theme.surface-container-highest;
+            }
+
+            Rectangle {
+                x: 50px;
+                y: 6px;
+                width: 120px;
+                height: 12px;
+                border-radius: 4px;
+                background: Theme.surface-container-highest;
+            }
+
+            Rectangle {
+                x: 0;
+                y: 54px;
+                width: parent.width;
+                height: 60px;
+                border-radius: 6px;
+                background: Theme.surface-container-highest;
+            }
+        }
+    }
+
+    // 没登录 / 出错 / 空（基线 `_emptyState`：没登录时「去登录」）。
+    if !DynFeed.logged-in: VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        Text {
+            horizontal-alignment: center;
+            text: "登录后查看关注动态";
+            color: Theme.outline;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "去登录";
+                clicked => {
+                    DynFeed.login();
+                }
+            }
+        }
+    }
+    if DynFeed.logged-in && view.phase != FeedPhase.loading && !show-list: EmptyState {
+        text: view.phase == FeedPhase.error ? view.error : "没有数据";
+        retry => {
+            DynFeed.retry(root.tab);
+        }
+    }
+}
+
+// 标签（基线 `TabBar`，字号 13、选中主题色带下划线）。
+component DynTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    width: label.preferred-width + 28px;
+    height: 42px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: selected ? 600 : 400;
+        color: selected ? Theme.primary : Theme.on-surface;
+    }
+
+    if selected: Rectangle {
+        y: parent.height - 3px;
+        x: (parent.width - self.width) / 2;
+        width: label.preferred-width;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component DynPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function scroll-pages(n: int) {
+        if DynFeed.current == 0 {
+            l0.scroll-pages(n);
+        } else if DynFeed.current == 1 {
+            l1.scroll-pages(n);
+        } else if DynFeed.current == 2 {
+            l2.scroll-pages(n);
+        } else {
+            l3.scroll-pages(n);
+        }
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: "动态";
+            back => {
+                root.back();
+            }
+        }
+
+        HorizontalLayout {
+            height: 42px;
+            padding-left: 6px;
+            alignment: start;
+            for t[i] in DynFeed.tabs: DynTab {
+                text: t.label;
+                selected: i == DynFeed.current;
+                clicked => {
+                    DynFeed.select(i);
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.surface-container-highest;
+        }
+
+        // 四个标签都常驻（visible 切换）：切回来时列表与滚动位置还在
+        // （基线 keepAlive）。
+        body := Rectangle {
+            l0 := DynList {
+                visible: DynFeed.current == 0;
+                view: DynFeed.tabs[0];
+                tab: 0;
+            }
+
+            l1 := DynList {
+                visible: DynFeed.current == 1;
+                view: DynFeed.tabs[1];
+                tab: 1;
+            }
+
+            l2 := DynList {
+                visible: DynFeed.current == 2;
+                view: DynFeed.tabs[2];
+                tab: 2;
+            }
+
+            l3 := DynList {
+                visible: DynFeed.current == 3;
+                view: DynFeed.tabs[3];
+                tab: 3;
+            }
+        }
+    }
+}

@@ -123,6 +123,8 @@
 //!   `KK_CREDENTIALS=文件` 换一份凭据文件（见 `credentials.rs`）。
 //! - `KK_CACHE_DIR=目录`：封面磁盘缓存放这里（`disk_cache.rs`），验冷启动或别碰
 //!   真实缓存时用。
+//! - `KK_DYN_FIXTURE=文件`：动态页（#490）不发请求、当作已登录，摆这份
+//!   `feed/all` 响应（出图用），配合 `KK_NAV=…:dyn`、`dyn-tab=n`。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -134,6 +136,7 @@ mod credentials;
 mod danmaku;
 mod detail;
 mod disk_cache;
+mod dyn_feed;
 mod fav;
 mod fav_detail;
 mod fav_edit;
@@ -318,6 +321,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     follow_type::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     profile_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_search::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    dyn_feed::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -605,6 +609,12 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 空间隐私设置（#469）。
                 profile_edit::debug_run_privacy(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("dyn")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 动态页（#490），见 `dyn_feed::debug_run`。
+                dyn_feed::debug_run(rest);
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"

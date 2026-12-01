@@ -224,6 +224,8 @@ fn parse_author(a: &Value) -> DynAuthor {
                 .or_else(|| int(v, "vipStatus"))
                 .unwrap_or(0)
         }),
+        // 基线 `Vip.type`：`type` → `vipType`。
+        vip_type: obj(a, "vip").and_then(|v| int(v, "type").or_else(|| int(v, "vipType"))),
         official_type: obj(a, "official_verify")
             .or_else(|| obj(a, "official"))
             .and_then(|o| int(o, "type")),

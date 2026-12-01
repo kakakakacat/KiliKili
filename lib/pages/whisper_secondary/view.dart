@@ -19,6 +19,7 @@ class WhisperSecPage extends StatefulWidget {
   });
 
   final String name;
+
   /// Rust 映射好的页面类型（`ImSessionTarget.foldPageType`），不是会话类型。
   final int sessionPageType;
 
@@ -122,6 +123,7 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
                 onSetMute: _controller.onSetMute,
                 onRemove: (i) => _controller.onRemoveAt(i),
                 onAcked: _controller.onAcked,
+                onReturn: _controller.onRefresh,
               );
             },
             separatorBuilder: (context, index) => divider,

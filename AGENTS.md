@@ -227,7 +227,8 @@ PR**，不要只留在代码和 Issues 里：
   gh api -X PUT repos/<owner>/<repo>/rulesets/27013798 -f enforcement=disabled
   ```
 
-- **合并前仍然自己在本机验一遍**（至少 `cargo fmt --check` / `cargo clippy` /
+- **仅解决远端 PR 冲突时，不要在本机编译、运行测试或做性能测量**；解决冲突并推送后，由 PR 的必需 CI 检查验证。用户明确要求本机验证时再执行。
+  - **合并前仍然自己在本机验一遍**（至少 `cargo fmt --check` / `cargo clippy` /
   `cargo test`，动了 Dart 再跑 `flutter test`）。PR 上有必需检查不等于能省掉
   这一步：Android 那项 11–15 分钟，低级错误在本机挡住比来回推分支快得多。
   要在开 PR 前先跑一次完整回归：`gh workflow run "Regression CI" --ref <分支>`。

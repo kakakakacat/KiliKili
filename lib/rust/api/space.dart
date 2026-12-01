@@ -9,8 +9,10 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kilikili/rust/api/search.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_order`, `archive_sort`, `archive_tab`, `flatten`, `season_series`, `space_page_view`, `split`
+// These functions are ignored because they are not marked as `pub`: `archive_order`, `archive_sort`, `archive_tab`, `flatten`, `guard_item`, `season_series`, `space_page_view`, `split`, `upower_level`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `archive_order`, `archive_sort`, `archive_tab`, `flatten`, `guard_item`, `season_series`, `space_page_view`, `split`, `upower_level`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// 取别人的资料。
 ///
@@ -691,16 +693,24 @@ class GuardItem {
   /// 1 总督、2 提督、3 舰长。
   final PlatformInt64? guardLevel;
 
+  /// 头像框（`bili_domain::space_rank::guard_pendant`，等级缺省按舰长）。
+  final String? pendant;
+
   const GuardItem({
     this.uid,
     this.username,
     this.face,
     this.guardLevel,
+    this.pendant,
   });
 
   @override
   int get hashCode =>
-      uid.hashCode ^ username.hashCode ^ face.hashCode ^ guardLevel.hashCode;
+      uid.hashCode ^
+      username.hashCode ^
+      face.hashCode ^
+      guardLevel.hashCode ^
+      pendant.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -710,7 +720,8 @@ class GuardItem {
           uid == other.uid &&
           username == other.username &&
           face == other.face &&
-          guardLevel == other.guardLevel;
+          guardLevel == other.guardLevel &&
+          pendant == other.pendant;
 }
 
 /// 用户名片。
@@ -800,15 +811,27 @@ class MemberCardResult {
 class MemberGuardPage {
   /// `1` 表示还有下一页。服务端给的就是整数，不是布尔。
   final PlatformInt64? hasMore;
+
+  /// 这一页之后到底了（`space_rank::guard_is_end`）。
+  final bool isEnd;
+
+  /// 第一页的前三名（`space_rank::guard_split_tops`），单独摆在顶上；
+  /// 其余页为空。
+  final List<GuardItem> tops;
+
+  /// 去掉前三名之后的其余人。
   final List<GuardItem> items;
 
   const MemberGuardPage({
     this.hasMore,
+    required this.isEnd,
+    required this.tops,
     required this.items,
   });
 
   @override
-  int get hashCode => hasMore.hashCode ^ items.hashCode;
+  int get hashCode =>
+      hasMore.hashCode ^ isEnd.hashCode ^ tops.hashCode ^ items.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -816,6 +839,8 @@ class MemberGuardPage {
       other is MemberGuardPage &&
           runtimeType == other.runtimeType &&
           hasMore == other.hasMore &&
+          isEnd == other.isEnd &&
+          tops == other.tops &&
           items == other.items;
 }
 
@@ -3847,15 +3872,22 @@ class UpowerLevel {
   final String? name;
   final PlatformInt64? memberTotal;
 
+  /// 标签上的字「名字(人数)」（`space_rank::upower_rank_tab_label`）。
+  final String label;
+
   const UpowerLevel({
     this.privilegeType,
     this.name,
     this.memberTotal,
+    required this.label,
   });
 
   @override
   int get hashCode =>
-      privilegeType.hashCode ^ name.hashCode ^ memberTotal.hashCode;
+      privilegeType.hashCode ^
+      name.hashCode ^
+      memberTotal.hashCode ^
+      label.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3864,7 +3896,8 @@ class UpowerLevel {
           runtimeType == other.runtimeType &&
           privilegeType == other.privilegeType &&
           name == other.name &&
-          memberTotal == other.memberTotal;
+          memberTotal == other.memberTotal &&
+          label == other.label;
 }
 
 /// 充电排行。
@@ -3876,19 +3909,28 @@ class UpowerRank {
   /// 个位数——窄化成 `i32`，省掉每个调用点一次 `.toInt()`。
   final Int32List tabs;
 
-  /// 各档位的名字与人数。只有一个档位时界面不显示 tab 条。
+  /// 各档位的名字与人数。
   final List<UpowerLevel> levels;
+
+  /// 要显示的档位标签（`space_rank::upower_rank_tabs`）：只有不指定档位、
+  /// 且多于一个档位时非空。
+  final List<UpowerLevel> tabLevels;
 
   const UpowerRank({
     required this.items,
     this.privilegeType,
     required this.tabs,
     required this.levels,
+    required this.tabLevels,
   });
 
   @override
   int get hashCode =>
-      items.hashCode ^ privilegeType.hashCode ^ tabs.hashCode ^ levels.hashCode;
+      items.hashCode ^
+      privilegeType.hashCode ^
+      tabs.hashCode ^
+      levels.hashCode ^
+      tabLevels.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3898,7 +3940,8 @@ class UpowerRank {
           items == other.items &&
           privilegeType == other.privilegeType &&
           tabs == other.tabs &&
-          levels == other.levels;
+          levels == other.levels &&
+          tabLevels == other.tabLevels;
 }
 
 /// 充电排行里的一个人。

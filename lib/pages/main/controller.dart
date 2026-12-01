@@ -122,12 +122,13 @@ class MainController extends GetxController
   ///
   /// 加法本身（算哪几个桶、垃圾桶算不算）已经下沉到 Rust，这里只剩
   /// 「用户勾没勾私信」这一个判断。
-  Future<int> _msgUnread() async {
+  Future<int?> _msgUnread() async {
     if (msgUnReadTypes.contains(MsgUnReadType.pm)) {
       final res = await RustMsg.msgUnread();
       if (res case Success(:final response)) {
         return response.badge;
       }
+      return null;
     }
     return 0;
   }
@@ -136,7 +137,7 @@ class MainController extends GetxController
   ///
   /// 勾选集在 Dart（它是本地设置），求和规则在 Rust。「赞」那一项是两级
   /// 开关：勾了 like 且没开 disableLikeMsg 才算，合并成一个布尔传过去。
-  Future<int> _msgFeedUnread() async {
+  Future<int?> _msgFeedUnread() async {
     final selection = FeedBadgeSelection(
       reply: msgUnReadTypes.contains(MsgUnReadType.reply),
       at: msgUnReadTypes.contains(MsgUnReadType.at),
@@ -156,7 +157,7 @@ class MainController extends GetxController
     if (res case Success(:final response)) {
       return response.badge;
     }
-    return 0;
+    return null;
   }
 
   void clearUnreadMsg() {
@@ -174,7 +175,9 @@ class MainController extends GetxController
 
     final res = await Future.wait([_msgUnread(), _msgFeedUnread()]);
 
-    final count = res.sum;
+    // 查询失败不能冒充「全部已读」，保留上次成功的数字。
+    if (res.contains(null)) return;
+    final count = res.whereType<int>().sum;
 
     final countStr = count == 0
         ? null

@@ -1055,6 +1055,15 @@ class LiveMedalWallItem {
   final PlatformInt64? official;
   final LiveMedal? medal;
 
+  /// 主播正在直播（`space_rank::medal_wall_living`）：点整行进直播间。
+  final bool living;
+
+  /// 正佩戴着（`space_rank::medal_wall_wearing`）：右侧「佩戴中」。
+  final bool wearing;
+
+  /// 头像认证角标（`space_rank::medal_wall_official_type`）：0 个人、1 机构。
+  final int? officialType;
+
   const LiveMedalWallItem({
     this.wearingStatus,
     this.targetName,
@@ -1063,6 +1072,9 @@ class LiveMedalWallItem {
     this.liveStatus,
     this.official,
     this.medal,
+    required this.living,
+    required this.wearing,
+    this.officialType,
   });
 
   @override
@@ -1073,7 +1085,10 @@ class LiveMedalWallItem {
       link.hashCode ^
       liveStatus.hashCode ^
       official.hashCode ^
-      medal.hashCode;
+      medal.hashCode ^
+      living.hashCode ^
+      wearing.hashCode ^
+      officialType.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1086,7 +1101,10 @@ class LiveMedalWallItem {
           link == other.link &&
           liveStatus == other.liveStatus &&
           official == other.official &&
-          medal == other.medal;
+          medal == other.medal &&
+          living == other.living &&
+          wearing == other.wearing &&
+          officialType == other.officialType;
 }
 
 /// 勋章墙。字段语义同 [`LiveAreaGroupsResult`]。

@@ -124,6 +124,19 @@ Future<WriteResult> spaceReserve({
   reserve: reserve,
 );
 
+/// 隐私开关在值 `value` 下是不是「开」（反相项 0 才是开，没下发按关，#469）。
+bool privacyIsOn({required bool reversed, PlatformInt64? value}) => RustLib
+    .instance
+    .api
+    .crateApiUserPrivacyIsOn(reversed: reversed, value: value);
+
+/// 把开关拨到 `turn_on` 时要提交的值（参数不叫 `on`：那是 Dart 关键字）。
+PlatformInt64 privacyValue({required bool reversed, required bool turnOn}) =>
+    RustLib.instance.api.crateApiUserPrivacyValue(
+      reversed: reversed,
+      turnOn: turnOn,
+    );
+
 /// 把登录用户信息序列化成一段 JSON，供 Dart 存进 Hive。
 ///
 /// JSON 的形状由 `bili_api::user` 定义，Dart 侧只负责把这段串原样存取。

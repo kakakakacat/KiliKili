@@ -24,6 +24,7 @@ import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 import { FavPanelLayer, FavPanel } from "fav_panel.slint";
+import { PlayAllStrip, PlayAll } from "play_all.slint";
 
 // 分 P / 合集里的一行。
 export struct PartRow {
@@ -529,6 +530,9 @@ component Intro inherits VerticalLayout {
 
         ShareButton { }
     }
+
+    // 从稍后再看 / 收藏夹「播放全部」进来（#433）：播放列表在合集之上。
+    if PlayAll.shown: PlayAllStrip { }
 
     if DetailFeed.season.length > 0: ChipStrip {
         heading: "合集 · " + DetailFeed.season-title;

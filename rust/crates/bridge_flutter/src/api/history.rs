@@ -196,6 +196,8 @@ pub struct LaterItem {
     pub progress_view: LaterProgressView,
     /// 点开去哪（#423）：课程 → 番剧分集 / 链接 → 稿件。
     pub open_kind: LaterOpenKind,
+    /// 「播放全部」能从这一条起播（#433）。
+    pub starts_play_all: bool,
 }
 
 /// 点开一条稍后再看去哪。镜像 [`mine::LaterOpenKind`]。
@@ -699,6 +701,7 @@ pub fn list_reached_total(loaded: i64, total: Option<i64>) -> bool {
 
 fn later_item(i: bili_domain::user::LaterItem) -> LaterItem {
     let pgc_card = i.is_pgc_card();
+    let starts_play_all = i.starts_play_all();
     let badge_view = i.badge_view().map(|b| LaterBadge {
         kind: match b.kind {
             mine::LaterBadgeKind::Charging => LaterBadgeKind::Charging,
@@ -752,6 +755,7 @@ fn later_item(i: bili_domain::user::LaterItem) -> LaterItem {
         badge_view,
         progress_view,
         open_kind,
+        starts_play_all,
     }
 }
 

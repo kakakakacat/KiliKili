@@ -125,6 +125,7 @@ mod mine;
 mod nav;
 mod pager;
 mod pgc;
+mod play_all;
 mod player;
 mod popular;
 mod reply;
@@ -251,11 +252,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rt.handle().clone(),
         covers.clone(),
         session.clone(),
-        store,
+        store.clone(),
     );
     follow_tags::install(&app, rt.handle().clone(), session.clone());
     fav_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_tabs::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    play_all::install(&app, rt.handle().clone(), session.clone(), store.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -501,6 +503,12 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 黑名单（#431），见 `blacklist::debug_run`。
                 blacklist::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("play-all")
+                .filter(|r| r.is_empty() || r.starts_with(['-', '=']))
+            {
+                // 播放全部（#433），见 `play_all::debug_run`。
+                play_all::debug_run(rest);
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"

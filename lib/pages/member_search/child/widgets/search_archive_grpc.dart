@@ -28,19 +28,21 @@ class SearchArchiveGrpc extends StatelessWidget {
     final date = DateFormatUtils.dateFormat(item.pubdate?.toInt());
     void onLongPress() =>
         imageSaveDialog(bvid: bvid, title: title, cover: item.cover);
+    // 去哪由 Rust 判（`space_rules::space_search_open`），这里只按种类跳。
     void open() {
-      if (item.isPugv) {
-        PageUtils.viewPgcFromUri(item.uri ?? '', isPgc: false);
-      } else if (item.redirectUrl case final url?) {
-        PageUtils.viewPgcFromUri(url);
-      } else {
-        PageUtils.toVideoPage(
-          bvid: bvid,
-          cid: item.firstCid?.toInt() ?? 0,
-          cover: item.cover,
-          title: title,
-          isVertical: item.isVertical,
-        );
+      switch (item.openKind) {
+        case rust.SpaceSearchOpen.pugv:
+          PageUtils.viewPgcFromUri(item.uri ?? '', isPgc: false);
+        case rust.SpaceSearchOpen.pgc:
+          PageUtils.viewPgcFromUri(item.redirectUrl ?? '');
+        case rust.SpaceSearchOpen.video:
+          PageUtils.toVideoPage(
+            bvid: bvid,
+            cid: item.firstCid?.toInt() ?? 0,
+            cover: item.cover,
+            title: title,
+            isVertical: item.isVertical,
+          );
       }
     }
 

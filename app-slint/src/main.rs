@@ -110,6 +110,8 @@
 //!   `profile-ok`、`profile-sex[=n]`、`profile-birthday[=yyyy-MM-dd]`、
 //!   `profile-face=<本地图片>`；空间隐私设置 `privacy`、`privacy-toggle=n`（见
 //!   `profile_edit`）。
+//!   空间搜索（#466）：`space-search[=关键字]` 打开（并搜），`space-search-tab=n`、
+//!   `space-search-open=n`、`space-search-more`。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -167,6 +169,7 @@ mod space_arc;
 mod space_home;
 mod space_posts;
 mod space_rank;
+mod space_search;
 mod space_video;
 mod space_web;
 mod sponsor;
@@ -310,6 +313,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     medal_wall::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     follow_type::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     profile_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    space_search::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);

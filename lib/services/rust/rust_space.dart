@@ -95,6 +95,8 @@ export 'package:kilikili/rust/api/space.dart'
         SpaceReservationLottery,
         SpaceSearchArchiveItem,
         SpaceSearchArchivePage,
+        SpaceSearchOpen,
+        spaceSearchIsEnd,
         SpaceSeasonSeries,
         SpaceSeasonSeriesPage,
         SpaceSeasonWebKind,

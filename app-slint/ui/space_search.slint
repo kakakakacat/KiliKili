@@ -1,0 +1,217 @@
+// UP 主空间里的搜索：搜 TA 的投稿（#466，EPIC #352 模块 6）。
+//
+// 照 Flutter `MemberSearchPage`：顶栏是返回、输入框（清空按钮：有字清字、没字
+// 返回）与搜索按钮；没搜之前居中一句「搜索「昵称」的动态、视频」；搜了之后是
+// 「视频 N」「动态」两个标签。视频标签是网格、到底加载，卡片复用收藏夹详情的
+// FavTile（#424）；「动态」的接口与卡片属模块 7，先放提示。
+//
+// 什么时候取、到没到底、点开去哪都在 Rust（`src/space_search.rs`、
+// `bili_domain::space_rules::space_search_*`），这里只摆。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { FavTile, FavItemCard } from "fav_page.slint";
+import { SubGrid } from "sub_page.slint";
+import { Tab } from "history_page.slint";
+import { IconButton } from "popular_page.slint";
+
+export global SpaceSearch {
+    // 没搜之前居中的提示里的昵称。
+    in property <string> name;
+    in-out property <string> keyword;
+    // 搜过且输入框不空时显示结果（基线 `hasData`）。
+    in property <bool> searched;
+    // 两个标签的文字（「视频 12」「动态 」），Rust 写好。
+    in property <[string]> tabs: ["视频 ", "动态 "];
+    in-out property <int> tab;
+    in property <[FavItemCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    callback submit();
+    // 输入框内容变了（清空时收起结果）。
+    callback edited(string);
+    // 清空按钮：有字清字并收起结果，没字返回。
+    callback clear();
+    callback select-tab(int);
+    callback load-more();
+    callback retry();
+    callback refresh();
+    callback clicked(int);
+}
+
+export component SpaceSearchPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    VerticalLayout {
+        Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 10px;
+                spacing: 6px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/back.svg");
+                    clicked => {
+                        root.back();
+                    }
+                }
+
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: Theme.on-secondary-container.with-alpha(0.05);
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 4px;
+                        spacing: 4px;
+                        Rectangle {
+                            Text {
+                                x: 0;
+                                width: parent.width;
+                                visible: input.text == "";
+                                text: "搜索";
+                                color: Theme.outline;
+                                vertical-alignment: center;
+                            }
+
+                            input := TextInput {
+                                x: 0;
+                                width: parent.width;
+                                text <=> SpaceSearch.keyword;
+                                vertical-alignment: center;
+                                color: Theme.on-surface;
+                                selection-background-color: Theme.primary-container;
+                                single-line: true;
+                                accepted => {
+                                    SpaceSearch.submit();
+                                }
+                                edited => {
+                                    SpaceSearch.edited(self.text);
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 32px;
+                            Image {
+                                source: @image-url("icons/close.svg");
+                                width: 20px;
+                                height: 20px;
+                                colorize: Theme.outline;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if input.text == "" {
+                                        root.back();
+                                    } else {
+                                        SpaceSearch.clear();
+                                        input.focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/search.svg");
+                    clicked => {
+                        SpaceSearch.submit();
+                    }
+                }
+            }
+        }
+
+        body := Rectangle {
+            // 基线 `Alignment(0, -0.5)`：竖直方向四分之一处。
+            if !SpaceSearch.searched: Text {
+                x: (parent.width - self.width) / 2;
+                y: parent.height / 4 - self.height / 2;
+                width: min(self.preferred-width, parent.width - 32px);
+                text: "搜索「" + SpaceSearch.name + "」的动态、视频";
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                color: Theme.on-surface;
+            }
+
+            // 标签与结果常驻（`visible` 而不是 `if`），切走再回来滚动位置还在。
+            tab-bar := Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 46px;
+                visible: SpaceSearch.searched;
+                for t[i] in SpaceSearch.tabs: Tab {
+                    x: i * parent.width / SpaceSearch.tabs.length;
+                    width: parent.width / SpaceSearch.tabs.length;
+                    text: t;
+                    selected: SpaceSearch.tab == i;
+                    clicked => {
+                        SpaceSearch.select-tab(i);
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.outline-variant.with-alpha(0.5);
+                }
+            }
+
+            grid := SubGrid {
+                x: 0;
+                y: tab-bar.height;
+                width: parent.width;
+                height: parent.height - tab-bar.height;
+                visible: SpaceSearch.searched && SpaceSearch.tab == 0;
+                header: false;
+                count: SpaceSearch.items.length;
+                phase: SpaceSearch.phase;
+                error: SpaceSearch.error;
+                footer: SpaceSearch.footer;
+                footer-error: SpaceSearch.footer-error;
+                scroll-token: SpaceSearch.scroll-token;
+                load-more => {
+                    SpaceSearch.load-more();
+                }
+                retry => {
+                    SpaceSearch.retry();
+                }
+                for item[index] in SpaceSearch.items: FavTile {
+                    item: item;
+                    flat: grid.flat;
+                    owner: false;
+                    x: grid.cell-x(index);
+                    y: grid.cell-y(index);
+                    width: grid.cell-w;
+                    height: grid.cell-h;
+                    clicked => {
+                        SpaceSearch.clicked(index);
+                    }
+                }
+            }
+
+            // 「动态」标签：接口与动态卡片属模块 7（EPIC #352「不在本 EPIC」）。
+            if SpaceSearch.searched && SpaceSearch.tab == 1: Text {
+                x: (parent.width - self.width) / 2;
+                y: tab-bar.height + 120px;
+                width: min(self.preferred-width, parent.width - 32px);
+                text: "搜索动态要等动态模块（模块 7）迁移完成后接入";
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                color: Theme.outline;
+            }
+        }
+    }
+}

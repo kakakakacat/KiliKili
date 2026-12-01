@@ -10,6 +10,7 @@ pub mod audio;
 pub mod danmaku;
 pub mod danmaku_filter;
 pub mod dyn_card;
+pub mod dyn_list;
 pub mod dyn_up;
 pub mod dynamic;
 pub mod error;

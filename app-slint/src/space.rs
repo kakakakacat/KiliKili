@@ -19,7 +19,8 @@
 //! - **还没迁移的去处**（点了提示）：共同关注（#468）、私信、直播间、看大图、网页与站内跳转。
 //!   右上角搜索进 [`crate::space_search`]（#466）。
 //! - **各标签的内容**：「主页」在 [`crate::space_home`]（#461），「投稿」在
-//!   [`crate::space_video`]（#462），其余由后续单填（#463–#465），现在是占位。
+//!   [`crate::space_video`]（#462），「收藏 / 追番 / 课堂 / 小店」在
+//!   [`crate::space_tabs`]（#465），其余（动态）还是占位。
 //!
 //! 与基线不同的地方：收藏头图（`top_images`）多于一张时基线是可左右滑的轮播
 //! 加页码与标题，这里只显示第一张；「偏好的初始标签」与「显示小店」两项设置
@@ -279,6 +280,12 @@ fn show_contribute(s: &State) {
         has_season_or_series: page.is_some_and(|p| p.has_season_or_series),
         active,
     });
+    // 收藏 / 追番 / 课堂 / 小店（#465）。
+    crate::space_tabs::show(
+        view.mid,
+        view.tabs.get(view.tab).and_then(|t| t.param.as_deref()),
+        page.and_then(|p| p.season.as_ref()),
+    );
 }
 
 // ------------------------------------------------------------------ 取数
@@ -1033,6 +1040,9 @@ pub fn debug_run(rest: &str) {
         || rest
             .strip_prefix("-search")
             .is_some_and(crate::space_search::debug_run)
+        || rest
+            .strip_prefix("-tabs")
+            .is_some_and(crate::space_tabs::debug_run)
     {
         return;
     }

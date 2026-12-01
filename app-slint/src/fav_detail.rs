@@ -1234,6 +1234,7 @@ fn delete_folder() {
         Ok(()) => {
             toast("删除成功");
             crate::fav::folder_deleted(media_id);
+            crate::space_tabs::folder_deleted(media_id);
             crate::nav::back();
         }
         Err(e) => toast(e.detail()),

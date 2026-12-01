@@ -4197,6 +4197,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpaceFavItem dco_decode_space_fav_item(dynamic raw);
 
   @protected
+  SpaceFavItemKind dco_decode_space_fav_item_kind(dynamic raw);
+
+  @protected
+  SpaceFavItemOpen dco_decode_space_fav_item_open(dynamic raw);
+
+  @protected
   SpaceFavResult dco_decode_space_fav_result(dynamic raw);
 
   @protected
@@ -10004,6 +10010,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceFavItem sse_decode_space_fav_item(SseDeserializer deserializer);
+
+  @protected
+  SpaceFavItemKind sse_decode_space_fav_item_kind(SseDeserializer deserializer);
+
+  @protected
+  SpaceFavItemOpen sse_decode_space_fav_item_open(SseDeserializer deserializer);
 
   @protected
   SpaceFavResult sse_decode_space_fav_result(SseDeserializer deserializer);
@@ -17518,6 +17530,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_space_fav_item(SpaceFavItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_space_fav_item_kind(
+    SpaceFavItemKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_space_fav_item_open(
+    SpaceFavItemOpen self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_space_fav_result(

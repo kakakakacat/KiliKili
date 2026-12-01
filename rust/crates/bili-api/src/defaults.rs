@@ -23,6 +23,9 @@ pub const API_BASE_URL: &str = "https://api.bilibili.com";
 /// 主站地址，用作默认 `referer`。基线 `HttpString.baseUrl`。
 pub const WWW_BASE_URL: &str = "https://www.bilibili.com";
 
+/// 会员购地址（空间「小店」挂在这上面）。基线 `HttpString.mallBaseUrl`。
+pub const MALL_BASE_URL: &str = "https://mall.bilibili.com";
+
 /// 基线 `BaseOptions` 里的 UA。Http2Adapter 不会自动补，所以基线显式写了
 /// 这一条；值看起来古怪，但服务端见过的就是它，别「修」成浏览器 UA。
 pub const USER_AGENT: &str = "Dart/3.6 (dart:io)";

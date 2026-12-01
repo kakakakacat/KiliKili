@@ -174,6 +174,11 @@ pub mod api {
     pub const MEDIA_LIST: &str = "/x/v2/medialist/resource/list";
     // 空间「全部合集/列表」（#463），基线 `RustSpace.seasonSeries`（主账号）
     pub const SEASON_SERIES: &str = "/x/polymer/web-space/seasons_series_list";
+    // 空间收藏 / 课堂 / 小店（#465），基线 `Api.spaceFav` / `spaceCheese` /
+    // `spaceShop`（不在接口表里，落到主账号）
+    pub const SPACE_FAV: &str = "/x/v3/fav/folder/space";
+    pub const SPACE_CHEESE: &str = "/pugv/app/web/season/page";
+    pub const SPACE_SHOP: &str = "https://mall.bilibili.com/community-hub/small_shop/feed/tab/item";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -514,6 +519,9 @@ mod tests {
             api::BLACK_LIST,
             api::MEDIA_LIST,
             api::SEASON_SERIES,
+            api::SPACE_FAV,
+            api::SPACE_CHEESE,
+            api::SPACE_SHOP,
         ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }

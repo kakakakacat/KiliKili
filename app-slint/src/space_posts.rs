@@ -409,7 +409,7 @@ fn load(fresh: bool) {
 
 /// 主账号的 App 端上下文（同 [`crate::space`] 取空间主页）：挂在 app 域上、
 /// 不带 Web cookie，凭 `access_key` 认人。
-fn app_context(
+pub(crate) fn app_context(
     session: &Session,
     anon: &crate::session::Anonymous,
 ) -> (bili_api::http::RequestContext, Option<String>) {

@@ -21,6 +21,8 @@ export struct SubCard {
     meta: string,
     // 封面右上角的类型：收藏夹 / 合集 / 其它(n)。
     badge: string,
+    // 标题第二行右边的灰字（空间课堂的「收藏于…」，#465）；空串不画。
+    date: string,
     cover: image,
     cover-url: string,
 }
@@ -71,10 +73,12 @@ export global SubDetail {
     callback set-page-desc(bool);
 }
 
-// 订阅卡片（基线 `SubFolderCard`）。
-component SubTile inherits Rectangle {
+// 订阅卡片（基线 `SubFolderCard`）。空间的收藏 / 课堂标签（#465）也用它，
+// 那里没有取消订阅（`cancellable: false`）。
+export component SubTile inherits Rectangle {
     in property <SubCard> item;
     in property <bool> flat;
+    in property <bool> cancellable: true;
     callback clicked();
     callback cancel();
     property <length> inset: flat ? 0px : 8px;
@@ -135,8 +139,9 @@ component SubTile inherits Rectangle {
             property <length> line-mid: 6px + Theme.title-font-size * Theme.title-line-height * 1.5;
 
             del := Rectangle {
-                x: parent.width - self.width - 2px;
+                x: root.cancellable ? parent.width - self.width - 2px : parent.width;
                 y: parent.line-mid - self.height / 2;
+                visible: root.cancellable;
                 width: 29px;
                 height: 29px;
                 border-radius: 14.5px;
@@ -174,10 +179,19 @@ component SubTile inherits Rectangle {
                 }
             }
 
+            date-label := Text {
+                x: del.x - self.width - 2px;
+                y: parent.line-mid - self.height / 2;
+                visible: item.date != "";
+                text: item.date;
+                font-size: 11px;
+                color: Theme.outline;
+            }
+
             Text {
                 x: inset;
                 y: 6px;
-                width: del.x - 6px - inset;
+                width: (item.date == "" ? del.x : date-label.x) - 6px - inset;
                 height: Theme.title-font-size * Theme.title-line-height * 2;
                 text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
                 font-size: Theme.title-font-size;

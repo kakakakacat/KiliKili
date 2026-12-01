@@ -1,0 +1,443 @@
+// UP 主空间的「收藏」「追番」「课堂」「小店」四个一级标签（#465，EPIC #352 模块 6）。
+//
+// 照 Flutter：
+// - 收藏 `MemberFavorite`：两组可折叠分区（TA 的收藏夹、TA 订阅的合集），标题行
+//   「⌃ 名字 数量」点按折叠，组内封面网格（基线 `coverGridDelegate`），没到底时
+//   组底「查看更多内容」手动翻页。卡片复用订阅页的 SubTile（#428），不带取消订阅。
+// - 追番 `MemberBangumi`：竖封面网格（最宽 0.6 张小卡、宽高比 0.75），卡片复用
+//   主页的 TallTile（#461）。
+// - 课堂 `MemberCheese`：封面网格，角标、状态与「收藏于…」，卡片同收藏。
+// - 小店 `MemberShop`：方封面商品卡，底部「查看更多」按钮（服务端给了才有）。
+// 取数、到底、点开去哪在 Rust（src/space_tabs.rs、`bili_domain::space_rules`），
+// 这里只摆与把点击交回去。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { GridMetrics, Shell, Footer, EmptyState } from "fav_page.slint";
+import { SubTile, SubCard } from "sub_page.slint";
+import { TallTile, SpaceHomeCard } from "space_home.slint";
+import { Badge } from "history_page.slint";
+
+// 收藏页的一组。
+export struct SpaceFavGroup {
+    name: string,
+    count: string,
+    expanded: bool,
+    // 组底「查看更多内容」（没到底且展开时）。
+    more: bool,
+    cards: [SubCard],
+}
+
+// 小店的一件商品。文案都由 Rust 写好，空串不画。
+export struct SpaceShopCard {
+    title: string,
+    // 标题下的小标签（`|` 连起来）。
+    labels: string,
+    // 价格前缀（「会员价」）、价格（带货币符号）。
+    price-prefix: string,
+    price: string,
+    // 价格右边的优惠（`|` 连起来）。
+    benefits: string,
+    // 「来自…」。
+    source: string,
+    cover: image,
+    cover-url: string,
+}
+
+export global SpaceTabs {
+    // 当前标签是这四个之一。
+    in property <bool> active;
+    // 0 收藏、1 追番、2 课堂、3 小店。
+    in property <int> kind;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <[SpaceFavGroup]> groups;
+    in property <[SpaceHomeCard]> pgc;
+    in property <[SubCard]> cheese;
+    in property <[SpaceShopCard]> shop;
+    // 小店底部按钮的字；空串不画。
+    in property <string> shop-more;
+    // 当前列表的条数（收藏是组数），为 0 时显示「没有数据」；空间页也据此
+    // 判首屏填没填满。
+    in property <int> count;
+
+    callback toggle(int);
+    callback group-more(int);
+    // 收藏第 g 组第 i 项。
+    callback open-fav(int, int);
+    // 追番 / 课堂 / 小店第 i 项。
+    callback clicked(int);
+    callback open-shop-more();
+    callback load-more();
+    callback retry();
+}
+
+// 收藏的一组：标题行 + 网格 + 「查看更多内容」。高度由宽度算出来。
+component FavGroupView inherits Rectangle {
+    in property <SpaceFavGroup> group;
+    in property <int> index;
+    in property <length> w;
+    out property <length> h: 44px + (group.expanded ? grid-h + (group.more ? 47px : 0px) : 0px);
+
+    m := GridMetrics {
+        w: root.w;
+    }
+
+    property <int> rows: ceil(group.cards.length / m.cols);
+    property <length> row-h: m.cell-h + m.gap-y;
+    property <length> grid-h: group.cards.length == 0 ? 0px : m.top + rows * row-h;
+
+    head := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: 44px;
+        background: head-touch.has-hover ? Theme.hover-fill : transparent;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 4px;
+            Image {
+                y: (parent.height - self.height) / 2;
+                width: 24px;
+                height: 24px;
+                source: group.expanded ? @image-url("icons/arrow_up.svg") : @image-url("icons/arrow_down.svg");
+                colorize: Theme.outline;
+            }
+
+            Text {
+                text: group.name;
+                font-size: 14px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                text: group.count;
+                font-size: 13px;
+                color: Theme.outline;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        head-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                SpaceTabs.toggle(root.index);
+            }
+        }
+    }
+
+    if group.expanded: Rectangle {
+        x: 0;
+        y: 44px;
+        width: root.w;
+        height: grid-h;
+        for c[i] in group.cards: SubTile {
+            x: m.pad + mod(i, m.cols) * (m.cell-w + m.gap-x) + m.margin;
+            y: m.top + floor(i / m.cols) * row-h;
+            width: m.cell-w - 2 * m.margin;
+            height: m.cell-h - 2 * m.margin;
+            item: c;
+            flat: m.flat;
+            cancellable: false;
+            clicked => {
+                SpaceTabs.open-fav(root.index, i);
+            }
+        }
+    }
+
+    if group.expanded && group.more: Rectangle {
+        x: 0;
+        y: 44px + grid-h + 7px;
+        width: root.w;
+        height: 40px;
+        background: more-touch.has-hover ? Theme.hover-fill : transparent;
+        Text {
+            text: "查看更多内容";
+            color: Theme.primary;
+        }
+
+        more-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                SpaceTabs.group-more(root.index);
+            }
+        }
+    }
+}
+
+// 小店的一件商品（基线 `MemberShopItem`）。
+component ShopTile inherits Rectangle {
+    in property <SpaceShopCard> item;
+    callback clicked();
+    border-radius: 6px;
+    clip: true;
+    background: touch.has-hover ? Theme.hover-fill : Theme.surface-container-low;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    cover := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.width;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: ImageFit.cover;
+        }
+    }
+
+    VerticalLayout {
+        x: 8px;
+        y: cover.height + 8px;
+        width: root.width - 16px;
+        height: root.height - cover.height - 16px;
+        alignment: start;
+        spacing: 2px;
+        Text {
+            height: 40px;
+            text: item.title;
+            font-size: 14px;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+
+        if item.labels != "": HorizontalLayout {
+            alignment: start;
+            Badge {
+                text: item.labels;
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            if item.price-prefix != "": Text {
+                text: item.price-prefix;
+                font-size: 11px;
+                color: Theme.primary;
+                vertical-alignment: center;
+            }
+            if item.price != "": Text {
+                text: item.price;
+                font-weight: 500;
+                color: Theme.primary;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            if item.benefits != "": Text {
+                text: item.benefits;
+                font-size: 11px;
+                color: Theme.outline;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        if item.source != "": Text {
+            text: item.source;
+            font-size: 11px;
+            color: Theme.primary;
+            overflow: elide;
+        }
+    }
+}
+
+// 四个标签的内容。`body-h` 给使用处定高度。
+export component SpaceTabsBody inherits Rectangle {
+    in property <length> w;
+
+    property <bool> ready: SpaceTabs.phase == FeedPhase.ready && SpaceTabs.count > 0;
+
+    // 收藏：各组纵向排。
+    property <length> fav-h: fav-col.preferred-height;
+
+    // 追番（基线 `maxCrossAxisExtent: smallCardWidth * 0.6`、宽高比 0.75、
+    // 四周 `Style.safeSpace`）。
+    property <length> pad: 12px;
+    property <length> gap: 12px;
+    property <length> p-avail: root.w - 2 * pad;
+    property <int> p-cols: max(1, ceil(p-avail / (Theme.card-max-width * 0.6 + gap)));
+    property <length> p-cell-w: (p-avail - gap * (p-cols - 1)) / p-cols;
+    property <length> p-cell-h: p-cell-w / 0.75 + Theme.card-text-extent;
+    property <length> pgc-h: pad + ceil(SpaceTabs.pgc.length / p-cols) * (p-cell-h + gap);
+
+    // 课堂（基线 `coverGridDelegate`，顶部 7）。
+    m := GridMetrics {
+        w: root.w;
+    }
+
+    property <length> c-row-h: m.cell-h + m.gap-y;
+    property <length> cheese-h: 7px + m.top + ceil(SpaceTabs.cheese.length / m.cols) * c-row-h;
+
+    // 小店（基线 `maxCrossAxisExtent: smallCardWidth` 的瀑布流；这里各格等高）。
+    property <int> s-cols: max(1, ceil(p-avail / (Theme.card-max-width + gap)));
+    property <length> s-cell-w: (p-avail - gap * (s-cols - 1)) / s-cols;
+    property <length> s-cell-h: s-cell-w + 112px;
+    property <length> s-more-h: SpaceTabs.shop-more != "" ? 25px + 36px : 0px;
+    property <length> shop-h: pad + ceil(SpaceTabs.shop.length / s-cols) * (s-cell-h + gap) + s-more-h;
+
+    property <length> list-h: SpaceTabs.kind == 0 ? fav-h
+        : SpaceTabs.kind == 1 ? pgc-h
+        : SpaceTabs.kind == 2 ? cheese-h : shop-h;
+    property <bool> footer-shown: SpaceTabs.kind == 1 || SpaceTabs.kind == 2;
+    out property <length> body-h: ready ? list-h + (footer-shown ? 48px : 0px) + 100px : 280px;
+
+    if SpaceTabs.phase == FeedPhase.loading: Text {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: 160px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: "加载中…";
+        color: Theme.outline;
+    }
+
+    if SpaceTabs.phase == FeedPhase.error: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: 200px;
+        EmptyState {
+            text: SpaceTabs.error;
+            retry => {
+                SpaceTabs.retry();
+            }
+        }
+    }
+
+    if SpaceTabs.phase == FeedPhase.ready && SpaceTabs.count == 0: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: 200px;
+        EmptyState {
+            text: "没有数据";
+            retry => {
+                SpaceTabs.retry();
+            }
+        }
+    }
+
+    // 收藏（组里没有项时也照基线摆出标题行）。
+    fav-col := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.w;
+        visible: SpaceTabs.kind == 0 && SpaceTabs.phase == FeedPhase.ready;
+        alignment: start;
+        for g[i] in SpaceTabs.groups: FavGroupView {
+            group: g;
+            index: i;
+            w: root.w;
+            height: self.h;
+        }
+    }
+
+    // 追番。
+    if ready && SpaceTabs.kind == 1: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: pgc-h;
+        for c[i] in SpaceTabs.pgc: TallTile {
+            x: pad + mod(i, p-cols) * (p-cell-w + gap);
+            y: pad + floor(i / p-cols) * (p-cell-h + gap);
+            width: p-cell-w;
+            height: p-cell-h;
+            item: c;
+            flat: m.flat;
+            clicked => {
+                SpaceTabs.clicked(i);
+            }
+        }
+    }
+
+    // 课堂。
+    if ready && SpaceTabs.kind == 2: Rectangle {
+        x: 0;
+        y: 7px;
+        width: root.w;
+        height: cheese-h - 7px;
+        for c[i] in SpaceTabs.cheese: SubTile {
+            x: m.pad + mod(i, m.cols) * (m.cell-w + m.gap-x) + m.margin;
+            y: m.top + floor(i / m.cols) * c-row-h;
+            width: m.cell-w - 2 * m.margin;
+            height: m.cell-h - 2 * m.margin;
+            item: c;
+            flat: m.flat;
+            cancellable: false;
+            clicked => {
+                SpaceTabs.clicked(i);
+            }
+        }
+    }
+
+    // 小店。
+    if ready && SpaceTabs.kind == 3: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.w;
+        height: shop-h;
+        for c[i] in SpaceTabs.shop: ShopTile {
+            x: pad + mod(i, s-cols) * (s-cell-w + gap);
+            y: pad + floor(i / s-cols) * (s-cell-h + gap);
+            width: s-cell-w;
+            height: s-cell-h;
+            item: c;
+            clicked => {
+                SpaceTabs.clicked(i);
+            }
+        }
+        if SpaceTabs.shop-more != "": Rectangle {
+            x: (root.w - self.width) / 2;
+            y: shop-h - 36px;
+            width: shop-more-text.preferred-width + 32px;
+            height: 36px;
+            border-radius: 18px;
+            background: shop-touch.has-hover ? Theme.hover-fill : Theme.surface-container-highest;
+            shop-more-text := Text {
+                text: SpaceTabs.shop-more;
+                color: Theme.on-surface;
+            }
+
+            shop-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    SpaceTabs.open-shop-more();
+                }
+            }
+        }
+    }
+
+    if ready && footer-shown: Footer {
+        x: 0;
+        y: list-h;
+        width: root.w;
+        height: 48px;
+        footer: SpaceTabs.footer;
+        footer-error: SpaceTabs.footer-error;
+        retry => {
+            SpaceTabs.load-more();
+        }
+    }
+}

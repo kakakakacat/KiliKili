@@ -644,6 +644,71 @@ pub fn space_comic_url(param: Option<&str>) -> Option<String> {
         .map(|p| format!("https://manga.bilibili.com/detail/mc{p}"))
 }
 
+// ------------------------------------------------------------ 收藏 / 追番 / 课堂（#465）
+
+/// 空间「收藏」页里一项是哪一类（基线 `MemberFavItem` 按 `type` 分的四种）。
+/// 决定卡片的说明行与角标，文案由宿主给。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceFavItemKind {
+    /// 自己建的收藏夹（`type == 0`）：「n个内容 · 公开 / 私密」。
+    Folder,
+    /// 收藏的别人的收藏夹（`type == 11`）：「n个内容 · UP 主」，角标「收藏夹」。
+    SubFolder,
+    /// 订阅的合集（`type == 21`）：「n个视频 · n播放」，角标「合集」，带 UP 主。
+    Season,
+    /// 其它：只有「n个内容」。
+    Other,
+}
+
+/// 见 [`SpaceFavItemKind`]。
+#[must_use]
+pub fn space_fav_item_kind(kind: Option<i64>) -> SpaceFavItemKind {
+    match kind {
+        Some(0) => SpaceFavItemKind::Folder,
+        Some(11) => SpaceFavItemKind::SubFolder,
+        Some(21) => SpaceFavItemKind::Season,
+        _ => SpaceFavItemKind::Other,
+    }
+}
+
+/// 点开空间「收藏」页里的一项去哪。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceFavItemOpen {
+    /// 已失效（`state == 1`）：点了不响应。
+    None,
+    /// 收藏夹详情（`type` 为 0 或 11）。
+    FavDetail,
+    /// 订阅的合集详情（其余）。
+    SubDetail,
+}
+
+/// 基线 `MemberFavItem.onTap`：失效的不响应；`type` 0 / 11 进收藏夹详情，
+/// 其余（含 `type` 缺省）进合集详情。
+#[must_use]
+pub fn space_fav_item_open(kind: Option<i64>, state: Option<i64>) -> SpaceFavItemOpen {
+    if state == Some(1) {
+        return SpaceFavItemOpen::None;
+    }
+    match kind {
+        Some(0 | 11) => SpaceFavItemOpen::FavDetail,
+        _ => SpaceFavItemOpen::SubDetail,
+    }
+}
+
+/// 追番列表是否到底（基线 `MemberBangumiCtr`：已加载条数达到 `count`；
+/// 总数缺省不判到底，空页由列表本身判）。
+#[must_use]
+pub fn space_bangumi_is_end(loaded: i64, count: Option<i64>) -> bool {
+    usize::try_from(loaded).is_ok_and(|n| crate::mine::reached_total(n, count))
+}
+
+/// 课堂卡片右上角的角标：服务端的 `marks` 用「|」连起来（基线
+/// `MemberCheeseItem`，个人空间与收藏页的课堂共用这张卡）。没有时为空串。
+#[must_use]
+pub fn space_cheese_marks(marks: &[String]) -> String {
+    marks.join("|")
+}
+
 // ------------------------------------------------------------ 主页标签（#461）
 
 /// 主页标签上的一块。顺序即 [`space_home_sections`] 的摆放顺序。
@@ -1741,5 +1806,39 @@ mod tests {
         );
         item.badges = vec!["合作".to_owned(), "充电专属".to_owned()];
         assert!(!space_archive_badge(&item).unwrap().charging);
+    }
+
+    #[test]
+    fn fav_items_open_and_kind_follow_the_baseline() {
+        assert_eq!(space_fav_item_kind(Some(0)), SpaceFavItemKind::Folder);
+        assert_eq!(space_fav_item_kind(Some(11)), SpaceFavItemKind::SubFolder);
+        assert_eq!(space_fav_item_kind(Some(21)), SpaceFavItemKind::Season);
+        assert_eq!(space_fav_item_kind(None), SpaceFavItemKind::Other);
+        assert_eq!(
+            space_fav_item_open(Some(0), None),
+            SpaceFavItemOpen::FavDetail
+        );
+        assert_eq!(
+            space_fav_item_open(Some(11), Some(0)),
+            SpaceFavItemOpen::FavDetail
+        );
+        assert_eq!(
+            space_fav_item_open(Some(21), None),
+            SpaceFavItemOpen::SubDetail
+        );
+        assert_eq!(space_fav_item_open(None, None), SpaceFavItemOpen::SubDetail);
+        assert_eq!(
+            space_fav_item_open(Some(0), Some(1)),
+            SpaceFavItemOpen::None
+        );
+    }
+
+    #[test]
+    fn bangumi_end_and_cheese_marks() {
+        assert!(space_bangumi_is_end(20, Some(20)));
+        assert!(!space_bangumi_is_end(19, Some(20)));
+        assert!(!space_bangumi_is_end(5, None));
+        assert_eq!(space_cheese_marks(&[]), "");
+        assert_eq!(space_cheese_marks(&["a".to_owned(), "b".to_owned()]), "a|b");
     }
 }

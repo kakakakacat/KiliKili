@@ -142,7 +142,7 @@ component Header inherits Rectangle {
 
 // 竖卡（视频、追番）：封面 + 两行标题；视频的封面上带时长与角标。封面高度
 // 随格子走（格子高度已按各自的宽高比算好）。
-component TallTile inherits Rectangle {
+export component TallTile inherits Rectangle {
     in property <SpaceHomeCard> item;
     in property <bool> flat;
     callback clicked();

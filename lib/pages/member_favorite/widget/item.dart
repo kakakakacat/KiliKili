@@ -1,6 +1,8 @@
 import 'package:kilikili/common/widgets/badge.dart';
 import 'package:kilikili/common/widgets/image/image_save.dart';
 import 'package:kilikili/common/widgets/video_card/cover_scrim_card.dart';
+import 'package:kilikili/services/rust/rust_space.dart'
+    show SpaceFavItemKind, SpaceFavItemOpen, spaceFavItemKind, spaceFavItemOpen;
 import 'package:kilikili/services/rust/rust_user.dart' show SubItem;
 import 'package:kilikili/pages/subscription_detail/view.dart';
 import 'package:kilikili/utils/bili_utils.dart';
@@ -19,23 +21,26 @@ class MemberFavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     void onLongPress() => imageSaveDialog(title: item.title, cover: item.cover);
-    final info = item.kind == 0
-        ? '${item.mediaCount}个内容 · ${BiliUtils.isPublicFavText(item.attr)}'
-        : item.kind == 11
-        ? '${item.mediaCount}个内容 · ${item.upperName}'
-        : item.kind == 21
-        ? '${item.mediaCount}个视频 · ${NumUtils.numFormat(item.viewCount)}播放'
-        : '${item.mediaCount}个内容';
+    // 哪一类、点开去哪在 Rust（`bili_domain::space_rules`，#465）。
+    final kind = spaceFavItemKind(kind: item.kind);
+    final info = switch (kind) {
+      SpaceFavItemKind.folder =>
+        '${item.mediaCount}个内容 · ${BiliUtils.isPublicFavText(item.attr)}',
+      SpaceFavItemKind.subFolder => '${item.mediaCount}个内容 · ${item.upperName}',
+      SpaceFavItemKind.season =>
+        '${item.mediaCount}个视频 · ${NumUtils.numFormat(item.viewCount)}播放',
+      SpaceFavItemKind.other => '${item.mediaCount}个内容',
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       child: CoverScrimCard(
         cover: item.cover,
         title: item.title ?? '',
-        upName: item.kind == 21 ? item.upperName : null,
+        upName: kind == SpaceFavItemKind.season ? item.upperName : null,
         coverOverlays: [
-          if (item.kind == 21)
+          if (kind == SpaceFavItemKind.season)
             const PBadge(right: 6, top: 6, text: '合集')
-          else if (item.kind == 11)
+          else if (kind == SpaceFavItemKind.subFolder)
             const PBadge(right: 6, top: 6, text: '收藏夹'),
         ],
         metaBuilder: (context, colors) => [
@@ -49,18 +54,20 @@ class MemberFavItem extends StatelessWidget {
           ),
         ],
         onTap: () async {
-          if (item.state == 1) return;
-          if (item.kind == 0 || item.kind == 11) {
-            final isDeleted = await Get.toNamed(
-              '/favDetail',
-              parameters: {
-                'mediaId': item.id.toString(),
-                'heroTag': Utils.makeHeroTag(item.id),
-              },
-            );
-            onDelete?.call(isDeleted);
-          } else {
-            SubDetailPage.toSubDetailPage(item.id!, subInfo: item);
+          switch (spaceFavItemOpen(kind: item.kind, state: item.state)) {
+            case SpaceFavItemOpen.none:
+              return;
+            case SpaceFavItemOpen.favDetail:
+              final isDeleted = await Get.toNamed(
+                '/favDetail',
+                parameters: {
+                  'mediaId': item.id.toString(),
+                  'heroTag': Utils.makeHeroTag(item.id),
+                },
+              );
+              onDelete?.call(isDeleted);
+            case SpaceFavItemOpen.subDetail:
+              SubDetailPage.toSubDetailPage(item.id!, subInfo: item);
           }
         },
         onLongPress: onLongPress,

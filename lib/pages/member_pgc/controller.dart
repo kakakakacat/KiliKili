@@ -28,8 +28,9 @@ class MemberBangumiCtr
       final res = response.season!;
       final items = res.items.map(SpaceArchiveItem.fromRust).toList();
       loadingState.value = Success(items);
-      count = res.count!.toInt();
-      isEnd = items.length >= count!;
+      count = res.count?.toInt();
+      // 到底判定在 Rust（`space_rules::space_bangumi_is_end`，#465）。
+      isEnd = rust.spaceBangumiIsEnd(loaded: items.length, count: count);
     } else {
       queryData();
     }
@@ -42,7 +43,7 @@ class MemberBangumiCtr
 
   @override
   void checkIsEnd(int length) {
-    if (count != null && length >= count!) {
+    if (rust.spaceBangumiIsEnd(loaded: length, count: count)) {
       isEnd = true;
     }
   }

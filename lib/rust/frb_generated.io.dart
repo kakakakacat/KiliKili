@@ -24,6 +24,7 @@ import 'package:kilikili/rust/api/misc.dart';
 import 'package:kilikili/rust/api/msg.dart';
 import 'package:kilikili/rust/api/pgc.dart';
 import 'package:kilikili/rust/api/pgc_home.dart';
+import 'package:kilikili/rust/api/play_queue.dart';
 import 'package:kilikili/rust/api/play_url.dart';
 import 'package:kilikili/rust/api/play_url_fetch.dart';
 import 'package:kilikili/rust/api/playback.dart';
@@ -312,6 +313,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EmoteMeta dco_decode_box_autoadd_emote_meta(dynamic raw);
 
   @protected
+  EpisodeLevel dco_decode_box_autoadd_episode_level(dynamic raw);
+
+  @protected
   double dco_decode_box_autoadd_f_32(dynamic raw);
 
   @protected
@@ -544,6 +548,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MediaList dco_decode_box_autoadd_media_list(dynamic raw);
+
+  @protected
+  MediaListPage dco_decode_box_autoadd_media_list_page(dynamic raw);
 
   @protected
   MediaListParams dco_decode_box_autoadd_media_list_params(dynamic raw);
@@ -878,6 +885,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpacePage dco_decode_box_autoadd_space_page(dynamic raw);
 
   @protected
+  SpacePlayAll dco_decode_box_autoadd_space_play_all(dynamic raw);
+
+  @protected
   SpacePrInfo dco_decode_box_autoadd_space_pr_info(dynamic raw);
 
   @protected
@@ -906,6 +916,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceShopPage dco_decode_box_autoadd_space_shop_page(dynamic raw);
+
+  @protected
+  SpaceTabFilter dco_decode_box_autoadd_space_tab_filter(dynamic raw);
 
   @protected
   SpaceTopTitle dco_decode_box_autoadd_space_top_title(dynamic raw);
@@ -1169,6 +1182,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EmotePanelResult dco_decode_emote_panel_result(dynamic raw);
+
+  @protected
+  EpisodeActionKind dco_decode_episode_action_kind(dynamic raw);
+
+  @protected
+  EpisodeLevel dco_decode_episode_level(dynamic raw);
+
+  @protected
+  EpisodeStep dco_decode_episode_step(dynamic raw);
 
   @protected
   double dco_decode_f_32(dynamic raw);
@@ -1861,6 +1883,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NoteItem> dco_decode_list_note_item(dynamic raw);
 
   @protected
+  List<PlatformInt64?> dco_decode_list_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
   List<PgcBriefImage> dco_decode_list_pgc_brief_image(dynamic raw);
 
   @protected
@@ -2090,6 +2115,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SpaceFavItem> dco_decode_list_space_fav_item(dynamic raw);
+
+  @protected
+  List<SpaceMenuItem> dco_decode_list_space_menu_item(dynamic raw);
 
   @protected
   List<SpaceOpusCollectionItem> dco_decode_list_space_opus_collection_item(
@@ -2421,6 +2449,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MediaListItem dco_decode_media_list_item(dynamic raw);
 
   @protected
+  MediaListLoad dco_decode_media_list_load(dynamic raw);
+
+  @protected
+  MediaListPage dco_decode_media_list_page(dynamic raw);
+
+  @protected
   MediaListParams dco_decode_media_list_params(dynamic raw);
 
   @protected
@@ -2615,6 +2649,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EmoteMeta? dco_decode_opt_box_autoadd_emote_meta(dynamic raw);
+
+  @protected
+  EpisodeLevel? dco_decode_opt_box_autoadd_episode_level(dynamic raw);
 
   @protected
   double? dco_decode_opt_box_autoadd_f_32(dynamic raw);
@@ -2819,6 +2856,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MediaList? dco_decode_opt_box_autoadd_media_list(dynamic raw);
+
+  @protected
+  MediaListPage? dco_decode_opt_box_autoadd_media_list_page(dynamic raw);
 
   @protected
   MediaScore? dco_decode_opt_box_autoadd_media_score(dynamic raw);
@@ -3130,6 +3170,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpacePage? dco_decode_opt_box_autoadd_space_page(dynamic raw);
 
   @protected
+  SpacePlayAll? dco_decode_opt_box_autoadd_space_play_all(dynamic raw);
+
+  @protected
   SpacePrInfo? dco_decode_opt_box_autoadd_space_pr_info(dynamic raw);
 
   @protected
@@ -3325,6 +3368,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<NoteItem>? dco_decode_opt_list_note_item(dynamic raw);
+
+  @protected
+  List<PlatformInt64?>? dco_decode_opt_list_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
   List<PgcRankItem>? dco_decode_opt_list_pgc_rank_item(dynamic raw);
@@ -4024,7 +4070,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpaceArchiveOrder dco_decode_space_archive_order(dynamic raw);
 
   @protected
+  SpaceArchiveOutcome dco_decode_space_archive_outcome(dynamic raw);
+
+  @protected
   SpaceArchivePage dco_decode_space_archive_page(dynamic raw);
+
+  @protected
+  SpaceArchiveQuery dco_decode_space_archive_query(dynamic raw);
 
   @protected
   SpaceArchiveResult dco_decode_space_archive_result(dynamic raw);
@@ -4120,6 +4172,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpaceLiveMedal dco_decode_space_live_medal(dynamic raw);
 
   @protected
+  SpaceMenuItem dco_decode_space_menu_item(dynamic raw);
+
+  @protected
   SpaceOpusCollectionItem dco_decode_space_opus_collection_item(dynamic raw);
 
   @protected
@@ -4144,6 +4199,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpacePageResult dco_decode_space_page_result(dynamic raw);
+
+  @protected
+  SpacePlayAll dco_decode_space_play_all(dynamic raw);
 
   @protected
   SpacePrInfo dco_decode_space_pr_info(dynamic raw);
@@ -4771,6 +4829,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EmoteMeta sse_decode_box_autoadd_emote_meta(SseDeserializer deserializer);
 
   @protected
+  EpisodeLevel sse_decode_box_autoadd_episode_level(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   double sse_decode_box_autoadd_f_32(SseDeserializer deserializer);
 
   @protected
@@ -5095,6 +5158,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MediaList sse_decode_box_autoadd_media_list(SseDeserializer deserializer);
+
+  @protected
+  MediaListPage sse_decode_box_autoadd_media_list_page(
+    SseDeserializer deserializer,
+  );
 
   @protected
   MediaListParams sse_decode_box_autoadd_media_list_params(
@@ -5563,6 +5631,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpacePage sse_decode_box_autoadd_space_page(SseDeserializer deserializer);
 
   @protected
+  SpacePlayAll sse_decode_box_autoadd_space_play_all(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpacePrInfo sse_decode_box_autoadd_space_pr_info(
     SseDeserializer deserializer,
   );
@@ -5599,6 +5672,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpaceShopPage sse_decode_box_autoadd_space_shop_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpaceTabFilter sse_decode_box_autoadd_space_tab_filter(
     SseDeserializer deserializer,
   );
 
@@ -5952,6 +6030,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EmotePanelResult sse_decode_emote_panel_result(SseDeserializer deserializer);
+
+  @protected
+  EpisodeActionKind sse_decode_episode_action_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EpisodeLevel sse_decode_episode_level(SseDeserializer deserializer);
+
+  @protected
+  EpisodeStep sse_decode_episode_step(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_32(SseDeserializer deserializer);
@@ -6798,6 +6887,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NoteItem> sse_decode_list_note_item(SseDeserializer deserializer);
 
   @protected
+  List<PlatformInt64?> sse_decode_list_opt_box_autoadd_i_64(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PgcBriefImage> sse_decode_list_pgc_brief_image(
     SseDeserializer deserializer,
   );
@@ -7115,6 +7209,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SpaceFavItem> sse_decode_list_space_fav_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SpaceMenuItem> sse_decode_list_space_menu_item(
     SseDeserializer deserializer,
   );
 
@@ -7528,6 +7627,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MediaListItem sse_decode_media_list_item(SseDeserializer deserializer);
 
   @protected
+  MediaListLoad sse_decode_media_list_load(SseDeserializer deserializer);
+
+  @protected
+  MediaListPage sse_decode_media_list_page(SseDeserializer deserializer);
+
+  @protected
   MediaListParams sse_decode_media_list_params(SseDeserializer deserializer);
 
   @protected
@@ -7766,6 +7871,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EmoteMeta? sse_decode_opt_box_autoadd_emote_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EpisodeLevel? sse_decode_opt_box_autoadd_episode_level(
     SseDeserializer deserializer,
   );
 
@@ -8074,6 +8184,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MediaList? sse_decode_opt_box_autoadd_media_list(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MediaListPage? sse_decode_opt_box_autoadd_media_list_page(
     SseDeserializer deserializer,
   );
 
@@ -8531,6 +8646,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SpacePlayAll? sse_decode_opt_box_autoadd_space_play_all(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpacePrInfo? sse_decode_opt_box_autoadd_space_pr_info(
     SseDeserializer deserializer,
   );
@@ -8794,6 +8914,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<NoteItem>? sse_decode_opt_list_note_item(SseDeserializer deserializer);
+
+  @protected
+  List<PlatformInt64?>? sse_decode_opt_list_opt_box_autoadd_i_64(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<PgcRankItem>? sse_decode_opt_list_pgc_rank_item(
@@ -9669,7 +9794,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SpaceArchiveOutcome sse_decode_space_archive_outcome(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpaceArchivePage sse_decode_space_archive_page(SseDeserializer deserializer);
+
+  @protected
+  SpaceArchiveQuery sse_decode_space_archive_query(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SpaceArchiveResult sse_decode_space_archive_result(
@@ -9781,6 +9916,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpaceLiveMedal sse_decode_space_live_medal(SseDeserializer deserializer);
 
   @protected
+  SpaceMenuItem sse_decode_space_menu_item(SseDeserializer deserializer);
+
+  @protected
   SpaceOpusCollectionItem sse_decode_space_opus_collection_item(
     SseDeserializer deserializer,
   );
@@ -9813,6 +9951,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpacePageResult sse_decode_space_page_result(SseDeserializer deserializer);
+
+  @protected
+  SpacePlayAll sse_decode_space_play_all(SseDeserializer deserializer);
 
   @protected
   SpacePrInfo sse_decode_space_pr_info(SseDeserializer deserializer);
@@ -10576,6 +10717,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_episode_level(
+    EpisodeLevel self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_f_32(double self, SseSerializer serializer);
 
   @protected
@@ -11031,6 +11178,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_media_list(
     MediaList self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_media_list_page(
+    MediaListPage self,
     SseSerializer serializer,
   );
 
@@ -11683,6 +11836,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_space_play_all(
+    SpacePlayAll self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_space_pr_info(
     SpacePrInfo self,
     SseSerializer serializer,
@@ -11727,6 +11886,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_space_shop_page(
     SpaceShopPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_space_tab_filter(
+    SpaceTabFilter self,
     SseSerializer serializer,
   );
 
@@ -12170,6 +12335,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     EmotePanelResult self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_episode_action_kind(
+    EpisodeActionKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_episode_level(EpisodeLevel self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_episode_step(EpisodeStep self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_32(double self, SseSerializer serializer);
@@ -13288,6 +13465,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_note_item(List<NoteItem> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_opt_box_autoadd_i_64(
+    List<PlatformInt64?> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_pgc_brief_image(
     List<PgcBriefImage> self,
     SseSerializer serializer,
@@ -13704,6 +13887,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_space_fav_item(
     List<SpaceFavItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_space_menu_item(
+    List<SpaceMenuItem> self,
     SseSerializer serializer,
   );
 
@@ -14260,6 +14449,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_media_list_item(MediaListItem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_media_list_load(MediaListLoad self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_media_list_page(MediaListPage self, SseSerializer serializer);
+
+  @protected
   void sse_encode_media_list_params(
     MediaListParams self,
     SseSerializer serializer,
@@ -14556,6 +14751,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_emote_meta(
     EmoteMeta? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_episode_level(
+    EpisodeLevel? self,
     SseSerializer serializer,
   );
 
@@ -14931,6 +15132,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_media_list(
     MediaList? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_media_list_page(
+    MediaListPage? self,
     SseSerializer serializer,
   );
 
@@ -15487,6 +15694,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_space_play_all(
+    SpacePlayAll? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_space_pr_info(
     SpacePrInfo? self,
     SseSerializer serializer,
@@ -15825,6 +16038,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_note_item(
     List<NoteItem>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_list_opt_box_autoadd_i_64(
+    List<PlatformInt64?>? self,
     SseSerializer serializer,
   );
 
@@ -16969,8 +17188,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_space_archive_outcome(
+    SpaceArchiveOutcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_space_archive_page(
     SpaceArchivePage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_space_archive_query(
+    SpaceArchiveQuery self,
     SseSerializer serializer,
   );
 
@@ -17131,6 +17362,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_space_menu_item(SpaceMenuItem self, SseSerializer serializer);
+
+  @protected
   void sse_encode_space_opus_collection_item(
     SpaceOpusCollectionItem self,
     SseSerializer serializer,
@@ -17174,6 +17408,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SpacePageResult self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_space_play_all(SpacePlayAll self, SseSerializer serializer);
 
   @protected
   void sse_encode_space_pr_info(SpacePrInfo self, SseSerializer serializer);

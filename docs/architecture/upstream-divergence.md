@@ -512,6 +512,11 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-01（#457 分支，基于 main `7a7983008`）只记增量、没有整表重算：修改 0、仅重命名 **−2**、
+实质 **+2**（`lib/models/common/member/tab_type.dart`、`lib/pages/setting/models/style_settings.dart` 此前只被
+重命名提交触及；其余碰到的 `lib/pages/member*` 控制器此前已有实质改动）、新增 **+1**
+（`bili-domain/src/space_rules.rs`）、删除 0。见 §6 后的 #457 一节。
+
 2026-12-01（#431 分支，叠在 #430 分支上）只记增量、没有整表重算：修改 0、仅重命名 0、实质 0、新增 **+2**
 （`app-slint/src/blacklist.rs`、`app-slint/ui/blacklist_page.slint`）、删除 0；没有碰上游文件。见 §6 后的 #431 一节。
 
@@ -1370,3 +1375,14 @@ Flutter 改接、删掉 Dart 原判定：
 
 按 §6 只记增量：修改 0、仅重命名 0、实质 0、新增 **+2**（`app-slint/src/blacklist.rs`、
 `app-slint/ui/blacklist_page.slint`）、删除 0。
+
+### UP 主空间的判定下沉 Rust（#457，2026-12-01）
+
+规则在 `bili_domain::space_rules`：关系状态的拼法与拉黑 / 移除粉丝后的状态、认识哪些标签（「小店」受开关）、
+去掉空主页、初始标签（偏好 → 服务端 `default_tab`，`video` 即 `contribute` → 0）、兜底标签、投稿页补
+「全部合集/列表」、投稿翻页参数与到底判定、「播放全部 / 继续播放」参数、空间收藏两组的到底判定、图文筛选的
+兜底与只比 `meta`、网页投稿的总页数与到底。`fetch_space_page` 多收用户的偏好标签与小店开关，返回已过滤的
+`tab2`、`initial_tab` 与 `relation_status`。Flutter 的 `lib/pages/member*` 控制器改接，删掉 Dart 判定；
+`MemberTabType` 只剩设置页的选项表（`contains` 与静态开关删掉，留存理由写在文件头）。
+
+按 §6 只记增量：修改 0、仅重命名 **−2**、实质 **+2**、新增 **+1**、删除 0。

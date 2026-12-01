@@ -68,6 +68,8 @@ struct Loaded {
     up_mid: i64,
     duration_ms: Option<i64>,
     reply_count: String,
+    /// 稿件默认的 cid：分 P 到头跳到外层列表时按它定位（基线 `seasonCid`，#433）。
+    cid: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -107,6 +109,8 @@ struct State {
     playing: Option<(String, i64)>,
     /// 从观看记录点进来时要续播的位置（#422），摆出那一条时用掉。
     resume: Option<(String, Resume)>,
+    /// UP 主那一行的「n粉丝    n视频」（#459），按 mid 记住，返回时不再取。
+    up_stats: Vec<(i64, String)>,
 }
 
 /// 续播：停在哪一 P、从哪里起播（#422）。
@@ -136,6 +140,18 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_retry(|| reload(false));
     ui.on_refresh(|| reload(true));
     ui.on_select_part(select_part);
+    ui.on_up_clicked(|| {
+        let mid = with_state(|s| {
+            s.cache
+                .iter()
+                .find(|e| e.bvid == s.current)
+                .map(|e| e.detail.up_mid)
+        })
+        .flatten();
+        if let Some(mid) = mid {
+            crate::nav::open_space(mid);
+        }
+    });
     // 调试出图：`KK_DETAIL_TAB=1` 进详情页直接停在评论标签（#382）。
     if std::env::var("KK_DETAIL_TAB").is_ok_and(|v| v == "1") {
         ui.set_tab(1);
@@ -152,6 +168,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         cache: Vec::new(),
         playing: None,
         resume: None,
+        up_stats: Vec::new(),
     }));
 }
 
@@ -188,6 +205,7 @@ pub fn open(bvid: &str) {
         eprintln!("[detail] 换片，先停旧的");
         crate::player::stop();
     }
+    crate::play_all::sync(bvid);
     match hit {
         Some(entry) => show(&entry),
         None => fetch_into_page(bvid, true),
@@ -380,6 +398,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
         up_mid: owner.and_then(|o| o.mid).unwrap_or(0),
         duration_ms: d.duration.filter(|d| *d > 0).map(|d| d * 1000),
         reply_count: count(stat.and_then(|s| s.reply)),
+        cid: d.cid,
     }
 }
 
@@ -500,6 +519,7 @@ fn show(entry: &Entry) {
     })
     .flatten();
     let d = &entry.detail;
+    load_up_stat(d.up_mid);
     // 收藏按钮的高亮与计数（#427）：同一条再摆一次时保留本页的增减。
     crate::fav_panel::bind(d.aid, d.favorite_count);
     crate::reply::open(d.aid, d.up_mid, d.duration_ms, &d.reply_count);
@@ -507,6 +527,55 @@ fn show(entry: &Entry) {
         eprintln!("[detail] 开播 {bvid} cid={cid} 起播 {start_ms:?}ms");
         crate::player::play_at(&bvid, cid, start_ms);
     }
+}
+
+/// UP 主那一行的第二行（基线 `queryUserStat` → `RustSpace.memberCard`，
+/// 「n粉丝    n视频」）。取过的直接摆；取失败就空着（基线同，不提示）。
+fn load_up_stat(mid: i64) {
+    let job = with_state(|s| {
+        let app = s.window.upgrade()?;
+        let ui = app.global::<DetailFeed>();
+        let hit = s
+            .up_stats
+            .iter()
+            .find(|(m, _)| *m == mid)
+            .map(|(_, t)| t.clone());
+        ui.set_up_stat(hit.clone().unwrap_or_default().into());
+        (hit.is_none() && mid > 0).then(|| (s.generation, s.rt.clone(), s.session.clone()))
+    })
+    .flatten();
+    let Some((generation, rt, session)) = job else {
+        return;
+    };
+    rt.spawn(async move {
+        let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+        let anon = session.get().await;
+        let ctx = session.context(&anon, api::MEMBER_CARD_INFO);
+        let Ok(card) = bili_api::space::fetch_member_card(&transport, &ctx, mid).await else {
+            return;
+        };
+        let text = format!(
+            "{}粉丝    {}视频",
+            card.follower.map(display_format::count).unwrap_or_default(),
+            card.archive_count
+                .map(display_format::count)
+                .unwrap_or_default()
+        );
+        let _ = slint::invoke_from_event_loop(move || {
+            with_state(|s| {
+                s.up_stats.retain(|(m, _)| *m != mid);
+                s.up_stats.push((mid, text.clone()));
+                if s.up_stats.len() > CACHE {
+                    s.up_stats.remove(0);
+                }
+                if s.generation == generation
+                    && let Some(app) = s.window.upgrade()
+                {
+                    app.global::<DetailFeed>().set_up_stat(text.into());
+                }
+            });
+        });
+    });
 }
 
 /// 这条视频的 aid 与标题（投屏 #391 用；基线投的标题是稿件标题，不是分 P
@@ -621,7 +690,66 @@ fn load_images(s: &State, cover: &str, face: &str) {
     }
 }
 
-fn select_part(i: i32) {
+/// 当前详情页的 BV 号（播放全部 #433 据此标出当前项）。
+pub fn current_bvid() -> String {
+    with_state(|s| s.current.clone()).unwrap_or_default()
+}
+
+/// 换集要的：当前视频的分 P、合集与正在播的 cid（#433）。详情还没回来时为
+/// `None`。
+pub struct EpisodeContext {
+    pub bvid: String,
+    pub parts: Vec<Option<i64>>,
+    /// 合集条目的 `(cid, bvid)`；没有合集时为 `None`。
+    pub season: Option<Vec<(Option<i64>, String)>>,
+    pub current_cid: i64,
+    pub season_cid: Option<i64>,
+    /// 相关推荐第一条（自动连播用）。
+    pub first_related: Option<String>,
+}
+
+pub fn episode_context() -> Option<EpisodeContext> {
+    with_state(|s| {
+        let app = s.window.upgrade()?;
+        let ui = app.global::<DetailFeed>();
+        let entry = s.cache.iter().find(|e| e.bvid == s.current)?;
+        let d = &entry.detail;
+        let part = usize::try_from(ui.get_current_part()).unwrap_or(0);
+        let current_cid = s
+            .playing
+            .as_ref()
+            .filter(|(b, c)| *b == entry.bvid && *c > 0)
+            .map(|(_, c)| *c)
+            .or_else(|| d.parts.get(part).and_then(|p| p.cid))
+            .or(d.cid)
+            .unwrap_or(0);
+        Some(EpisodeContext {
+            bvid: entry.bvid.clone(),
+            parts: d.parts.iter().map(|p| p.cid).collect(),
+            season: (!d.season.is_empty())
+                .then(|| d.season.iter().map(|p| (p.cid, p.bvid.clone())).collect()),
+            current_cid,
+            season_cid: d.cid,
+            first_related: s
+                .related
+                .row_data(0)
+                .map(|c| c.bvid.to_string())
+                .filter(|b| !b.is_empty()),
+        })
+    })
+    .flatten()
+}
+
+/// 从头重播当前这一条（单个循环、列表循环但没有列表，#433）。
+pub fn replay() {
+    let target = with_state(|s| s.playing.clone()).flatten();
+    if let Some((bvid, cid)) = target {
+        crate::player::play(&bvid, cid);
+    }
+}
+
+/// 换到第 `i` 个分 P（选集条、播完接着播 #433）。
+pub fn select_part(i: i32) {
     with_state(|s| {
         let Some(app) = s.window.upgrade() else {
             return;

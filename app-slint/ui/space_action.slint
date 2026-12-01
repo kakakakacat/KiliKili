@@ -1,0 +1,581 @@
+// UP 主空间页的写操作与右上角菜单（#460，EPIC #352 模块 6）。照 Flutter
+// `MemberPage._actions`（右上角菜单、预约列表）、`MemberController`
+// （拉黑确认框）、`RequestUtils.actionRelationMod`（「已关注」的操作菜单）、
+// `showMemberReportDialog`（举报框）与「关注时间」框。
+//
+// 都是叠在所有页面上面的层（`app.slint` 里挂 `SpaceActionLayer`），由 Rust
+// （src/space_action.rs）开关；菜单有哪几项由 `bili_domain::space_rules` 定，
+// 这里只摆放、把点击交回去。
+import { Theme } from "theme.slint";
+import { MenuRow, TextButton } from "history_page.slint";
+
+// 菜单的一行：文字、图标（`SpaceActionLayer.menu-icons` 的下标）、是否错误色
+// （举报）、上面是否带分隔线。
+export struct SpaceMenuRow {
+    text: string,
+    icon: int,
+    danger: bool,
+    divider: bool,
+}
+
+// 预约列表的一行（基线 `_showReserveList` 的 ListTile）。
+export struct SpaceReserveRow {
+    name: string,
+    // 「描述  n人预约」。
+    sub: string,
+    // 抽奖的字（空串不画）、能不能点。
+    lottery: string,
+    lottery-link: bool,
+    followed: bool,
+    has-dyn: bool,
+}
+
+export global SpaceAction {
+    // 右上角菜单。
+    in property <bool> menu-shown;
+    in property <[SpaceMenuRow]> menu-rows;
+    callback menu-choose(int);
+    callback menu-close();
+
+    // 「已关注」的操作菜单（0 特别关注、1 设置分组、2 取消关注）。
+    in property <bool> sheet-shown;
+    in property <bool> sheet-special;
+    callback sheet-choose(int);
+    callback sheet-close();
+
+    // 拉黑确认框：空串不显示（「确定拉黑UP主?」/「从黑名单移除UP主」）。
+    // 0 本地屏蔽、1 取消、2 确认。
+    in property <string> block-text;
+    callback block-choose(int);
+
+    // 举报框。`reasons` 是三项举报内容各自勾没勾，`reason-v2` 是选中的理由
+    // （-1 没选）。
+    in property <bool> report-shown;
+    in property <string> report-name;
+    in property <string> report-uid;
+    in property <[bool]> reasons: [false, false, false];
+    in property <int> reason-v2: -1;
+    callback report-toggle(int);
+    callback report-pick(int);
+    callback report-web();
+    callback report-ok();
+    callback report-cancel();
+
+    // 只读的提示框（关注时间）：正文空串不显示。
+    in property <string> info-title;
+    in property <string> info-text;
+    callback info-close();
+
+    // 预约列表。
+    in property <bool> reserve-shown;
+    in property <[SpaceReserveRow]> reserves;
+    callback reserve-toggle(int);
+    callback reserve-dyn(int);
+    callback reserve-lottery(int);
+    callback reserve-close();
+}
+
+// 半透明遮罩 + 居中的圆角框（基线 AlertDialog / SimpleDialog）。
+component Dialog inherits Rectangle {
+    in property <length> box-w: 280px;
+    in property <length> box-h;
+    callback dismiss();
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, root.box-w);
+        height: min(root.height - 48px, root.box-h);
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        clip: true;
+        TouchArea { }
+        @children
+    }
+}
+
+// 勾选框 / 单选钮的一行（举报框）。
+component CheckRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    in property <bool> radio;
+    callback clicked();
+    height: 40px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 8px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            border-radius: root.radio ? 9px : 3px;
+            border-width: 2px;
+            border-color: root.checked ? Theme.primary : Theme.on-surface-variant;
+            background: root.checked && !root.radio ? Theme.primary : transparent;
+            if root.checked && root.radio: Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.primary;
+            }
+            if root.checked && !root.radio: Image {
+                source: @image-url("icons/check.svg");
+                colorize: Theme.on-primary;
+                width: 14px;
+                height: 14px;
+            }
+        }
+
+        Text {
+            text: root.text;
+            font-size: 14px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component ReportDialog inherits Dialog {
+    property <[string]> reason-texts: ["头像违规", "昵称违规", "签名违规"];
+    property <[string]> v2-texts: ["色情低俗", "不实信息", "违禁", "人身攻击", "赌博诈骗", "违规引流外链"];
+    box-w: 340px;
+    box-h: 96px + 32px + 3 * 40px + 32px + 6 * 40px + 60px;
+    dismiss => {
+        SpaceAction.report-cancel();
+    }
+    VerticalLayout {
+        padding-top: 20px;
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 12px;
+            height: 76px;
+            VerticalLayout {
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: "举报: " + SpaceAction.report-name;
+                    font-size: 18px;
+                    color: Theme.on-surface;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: "uid: " + SpaceAction.report-uid;
+                    font-size: 14px;
+                    color: Theme.on-surface;
+                }
+            }
+
+            TextButton {
+                y: 0;
+                text: "网页举报";
+                clicked => {
+                    SpaceAction.report-web();
+                }
+            }
+        }
+
+        Flickable {
+            property <length> inner: 32px + 3 * 40px + 32px + 6 * 40px;
+            content-height: self.inner;
+            VerticalLayout {
+                alignment: start;
+                HorizontalLayout {
+                    padding-left: 18px;
+                    height: 32px;
+                    Text {
+                        text: "举报内容（必选，可多选）";
+                        font-size: 14px;
+                        color: Theme.on-surface-variant;
+                        vertical-alignment: center;
+                    }
+                }
+
+                for t[i] in root.reason-texts: CheckRow {
+                    text: t;
+                    checked: SpaceAction.reasons[i];
+                    clicked => {
+                        SpaceAction.report-toggle(i);
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 18px;
+                    height: 32px;
+                    Text {
+                        text: "举报理由（单选，非必选）";
+                        font-size: 14px;
+                        color: Theme.on-surface-variant;
+                        vertical-alignment: center;
+                    }
+                }
+
+                for t[i] in root.v2-texts: CheckRow {
+                    text: t;
+                    radio: true;
+                    checked: SpaceAction.reason-v2 == i;
+                    clicked => {
+                        SpaceAction.report-pick(i);
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 60px;
+            padding-right: 16px;
+            padding-bottom: 12px;
+            alignment: end;
+            spacing: 4px;
+            TextButton {
+                y: (parent.height - parent.padding-bottom - self.height) / 2;
+                text: "取消";
+                tint: Theme.outline;
+                clicked => {
+                    SpaceAction.report-cancel();
+                }
+            }
+
+            TextButton {
+                y: (parent.height - parent.padding-bottom - self.height) / 2;
+                text: "确定";
+                clicked => {
+                    SpaceAction.report-ok();
+                }
+            }
+        }
+    }
+}
+
+component ReserveSheet inherits Rectangle {
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            SpaceAction.reserve-close();
+        }
+    }
+
+    sheet := Rectangle {
+        property <length> rows-h: SpaceAction.reserves.length * 64px;
+        width: min(root.width, 640px);
+        height: min(root.height - 48px, 35px + self.rows-h + 30px);
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        border-top-left-radius: 18px;
+        border-top-right-radius: 18px;
+        background: Theme.surface-container-low;
+        clip: true;
+        TouchArea { }
+        // 顶上的小横条，点它收起（基线同）。
+        Rectangle {
+            y: 0;
+            height: 35px;
+            Rectangle {
+                width: 32px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.outline;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    SpaceAction.reserve-close();
+                }
+            }
+        }
+
+        Flickable {
+            y: 35px;
+            height: parent.height - 35px - 30px;
+            content-height: sheet.rows-h;
+            VerticalLayout {
+                alignment: start;
+                for r[i] in SpaceAction.reserves: HorizontalLayout {
+                    height: 64px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: r.name;
+                            font-size: 14px;
+                            color: Theme.on-surface;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: r.sub;
+                            font-size: 12px;
+                            color: Theme.outline;
+                            overflow: elide;
+                        }
+
+                        if r.lottery != "": Text {
+                            text: r.lottery;
+                            font-size: 12px;
+                            color: Theme.primary;
+                            overflow: elide;
+                            TouchArea {
+                                enabled: r.lottery-link;
+                                mouse-cursor: r.lottery-link ? pointer : default;
+                                clicked => {
+                                    SpaceAction.reserve-lottery(i);
+                                }
+                            }
+                        }
+                    }
+
+                    if r.has-dyn: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 16px;
+                        background: dyn-touch.has-hover ? Theme.hover-fill : transparent;
+                        Image {
+                            source: @image-url("icons/chevron_right.svg");
+                            colorize: Theme.outline;
+                            width: 20px;
+                            height: 20px;
+                        }
+
+                        dyn-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                SpaceAction.reserve-dyn(i);
+                            }
+                        }
+                    }
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: max(68px, btn-text.preferred-width + 20px);
+                        height: 34px;
+                        border-radius: 6px;
+                        background: r.followed ? Theme.surface-container-highest : Theme.secondary-container;
+                        btn-text := Text {
+                            text: (r.followed ? "已" : "") + "预约";
+                            font-size: 13px;
+                            color: r.followed ? Theme.outline : Theme.on-secondary-container;
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                SpaceAction.reserve-toggle(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 叠在所有页面上面（app.slint）。
+export component SpaceActionLayer inherits Rectangle {
+    // 菜单图标，顺序同 `bili_domain::space_rules::SpaceMenuItem`。
+    property <[image]> menu-icons: [
+        @image-url("icons/block.svg"),
+        @image-url("icons/close.svg"),
+        @image-url("icons/share.svg"),
+        @image-url("icons/add.svg"),
+        @image-url("icons/playlist_play.svg"),
+        @image-url("icons/star.svg"),
+        @image-url("icons/account_switch.svg"),
+        @image-url("icons/history.svg"),
+        @image-url("icons/coin.svg"),
+        @image-url("icons/equalizer.svg"),
+        @image-url("icons/settings.svg"),
+        @image-url("icons/timer.svg"),
+        @image-url("icons/info.svg"),
+    ];
+    // 右上角菜单（基线 PopupMenuButton，贴着右上角）。
+    if SpaceAction.menu-shown: Rectangle {
+        TouchArea {
+            clicked => {
+                SpaceAction.menu-close();
+            }
+        }
+
+        Rectangle {
+            x: parent.width - self.width - 8px;
+            y: 48px;
+            width: 180px;
+            height: min(parent.height - 56px, menu-box.preferred-height);
+            border-radius: 8px;
+            background: Theme.surface-container-low;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+            TouchArea { }
+            menu-box := VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                for r[i] in SpaceAction.menu-rows: VerticalLayout {
+                    if r.divider: Rectangle {
+                        height: 9px;
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.outline-variant;
+                        }
+                    }
+                    MenuRow {
+                        height: 44px;
+                        icon: root.menu-icons[r.icon];
+                        text: r.text;
+                        tint: r.danger ? Theme.error : Theme.on-surface;
+                        clicked => {
+                            SpaceAction.menu-choose(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 「已关注」的操作菜单。
+    if SpaceAction.sheet-shown: Dialog {
+        box-h: sheet-box.preferred-height;
+        dismiss => {
+            SpaceAction.sheet-close();
+        }
+        sheet-box := VerticalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            MenuRow {
+                has-icon: false;
+                height: 44px;
+                text: SpaceAction.sheet-special ? "移除特别关注" : "加入特别关注";
+                clicked => {
+                    SpaceAction.sheet-choose(0);
+                }
+            }
+
+            MenuRow {
+                has-icon: false;
+                height: 44px;
+                text: "设置分组";
+                clicked => {
+                    SpaceAction.sheet-choose(1);
+                }
+            }
+
+            MenuRow {
+                has-icon: false;
+                height: 44px;
+                text: "取消关注";
+                clicked => {
+                    SpaceAction.sheet-choose(2);
+                }
+            }
+        }
+    }
+
+    // 拉黑确认框。
+    if SpaceAction.block-text != "": Dialog {
+        box-w: 320px;
+        box-h: block-box.preferred-height;
+        dismiss => {
+            SpaceAction.block-choose(1);
+        }
+        block-box := VerticalLayout {
+            padding: 24px;
+            padding-bottom: 14px;
+            spacing: 16px;
+            Text {
+                text: "提示";
+                font-size: 22px;
+                color: Theme.on-surface;
+            }
+
+            Text {
+                text: SpaceAction.block-text;
+                font-size: 14px;
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                TextButton {
+                    text: "本地屏蔽";
+                    clicked => {
+                        SpaceAction.block-choose(0);
+                    }
+                }
+
+                TextButton {
+                    text: "取消";
+                    tint: Theme.outline;
+                    clicked => {
+                        SpaceAction.block-choose(1);
+                    }
+                }
+
+                TextButton {
+                    text: "确认";
+                    clicked => {
+                        SpaceAction.block-choose(2);
+                    }
+                }
+            }
+        }
+    }
+
+    if SpaceAction.report-shown: ReportDialog { }
+
+    // 关注时间。
+    if SpaceAction.info-text != "": Dialog {
+        box-w: 320px;
+        box-h: info-box.preferred-height;
+        dismiss => {
+            SpaceAction.info-close();
+        }
+        info-box := VerticalLayout {
+            padding: 24px;
+            padding-bottom: 14px;
+            spacing: 16px;
+            Text {
+                text: SpaceAction.info-title;
+                font-size: 22px;
+                color: Theme.on-surface;
+                overflow: elide;
+            }
+
+            Text {
+                text: SpaceAction.info-text;
+                font-size: 14px;
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                TextButton {
+                    text: "关闭";
+                    tint: Theme.outline;
+                    clicked => {
+                        SpaceAction.info-close();
+                    }
+                }
+            }
+        }
+    }
+
+    if SpaceAction.reserve-shown: ReserveSheet { }
+}

@@ -9,8 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kilikili/rust/api/search.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
-// These functions are ignored because they are not marked as `pub`: `flatten`, `season_series`, `split`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `archive_order`, `archive_sort`, `archive_tab`, `flatten`, `season_series`, `space_page_view`, `split`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// 取别人的资料。
 ///
@@ -130,10 +130,15 @@ Future<ReportResult> reportMember({
 ///
 /// `from_view_aid` 是从视频页点进来时带的稿件 id，服务端据此把那条稿件
 /// 排到投稿列表前面。
+///
+/// `preferred_tab` / `show_shop` 是用户设置（偏好的初始标签、显示「小店」），
+/// 返回的 `tab2` 已按它们过滤好、`initial_tab` 已选好（#457）。
 Future<SpacePageResult> fetchSpacePage({
   required SpaceContext context,
   required PlatformInt64 mid,
   String? fromViewAid,
+  String? preferredTab,
+  required bool showShop,
   required String appkey,
   required String appsec,
   String? accessKey,
@@ -141,6 +146,8 @@ Future<SpacePageResult> fetchSpacePage({
   context: context,
   mid: mid,
   fromViewAid: fromViewAid,
+  preferredTab: preferredTab,
+  showShop: showShop,
   appkey: appkey,
   appsec: appsec,
   accessKey: accessKey,
@@ -333,6 +340,178 @@ bool spaceAudioIsEnd({
 }) => RustLib.instance.api.crateApiSpaceSpaceAudioIsEnd(
   loadedCount: loadedCount,
   totalCount: totalCount,
+);
+
+/// 关注按钮是否显示「已关注」一侧。
+bool spaceRelationIsFollow({required PlatformInt64 status}) =>
+    RustLib.instance.api.crateApiSpaceSpaceRelationIsFollow(status: status);
+
+/// 是否已拉黑对方。
+bool spaceRelationIsBlocked({required PlatformInt64 status}) =>
+    RustLib.instance.api.crateApiSpaceSpaceRelationIsBlocked(status: status);
+
+/// 拉黑 / 解除拉黑时 `relation/modify` 的 `act`。
+PlatformInt64 spaceRelationBlockAct({required PlatformInt64 status}) =>
+    RustLib.instance.api.crateApiSpaceSpaceRelationBlockAct(status: status);
+
+/// 拉黑 / 解除拉黑成功后的状态。
+PlatformInt64 spaceRelationAfterBlock({required PlatformInt64 status}) =>
+    RustLib.instance.api.crateApiSpaceSpaceRelationAfterBlock(status: status);
+
+/// 移除粉丝成功后的状态。
+PlatformInt64 spaceRelationAfterRemoveFan({required PlatformInt64 status}) =>
+    RustLib.instance.api.crateApiSpaceSpaceRelationAfterRemoveFan(
+      status: status,
+    );
+
+/// 空间页右上角菜单有哪几项、按什么顺序（#460）。参数见
+/// `bili_domain::space_rules::SpaceMenuInput`。
+List<SpaceMenuItem> spaceMenuItems({
+  required bool owner,
+  required bool loggedIn,
+  required PlatformInt64 relation,
+  required bool followedMe,
+  required bool vip,
+  required bool shortcut,
+  required bool webArchive,
+}) => RustLib.instance.api.crateApiSpaceSpaceMenuItems(
+  owner: owner,
+  loggedIn: loggedIn,
+  relation: relation,
+  followedMe: followedMe,
+  vip: vip,
+  shortcut: shortcut,
+  webArchive: webArchive,
+);
+
+/// 取不到空间信息时的兜底标签。
+List<SpaceTab2> spaceFallbackTab2() =>
+    RustLib.instance.api.crateApiSpaceSpaceFallbackTab2();
+
+/// 投稿页的二级标签（多于一个且有合集 / 列表时补「全部合集/列表」）。
+List<SpaceTab2Item> spaceContributeItems({
+  required List<SpaceTab2Item> items,
+  required bool hasSeasonOrSeries,
+}) => RustLib.instance.api.crateApiSpaceSpaceContributeItems(
+  items: items,
+  hasSeasonOrSeries: hasSeasonOrSeries,
+);
+
+/// 算翻一页投稿的参数。`first_aid` / `last_aid` 是已加载首 / 末条的
+/// `param`，`page` 是已翻过的页数（0 为首屏）。
+SpaceArchiveQuery spaceArchiveQuery({
+  required SpaceArchiveKind kind,
+  required bool loadPrevious,
+  required bool locating,
+  required PlatformInt64 page,
+  String? firstAid,
+  String? lastAid,
+  required SpaceArchiveOrder order,
+  required SpaceArchiveSort sort,
+}) => RustLib.instance.api.crateApiSpaceSpaceArchiveQuery(
+  kind: kind,
+  loadPrevious: loadPrevious,
+  locating: locating,
+  page: page,
+  firstAid: firstAid,
+  lastAid: lastAid,
+  order: order,
+  sort: sort,
+);
+
+/// 判一页投稿的翻页状态。
+SpaceArchiveOutcome spaceArchiveOutcome({
+  required SpaceArchiveKind kind,
+  required bool firstPage,
+  required bool loadPrevious,
+  bool? hasNext,
+  bool? hasPrev,
+  PlatformInt64? next,
+  required PlatformInt64 itemCount,
+  PlatformInt64? count,
+}) => RustLib.instance.api.crateApiSpaceSpaceArchiveOutcome(
+  kind: kind,
+  firstPage: firstPage,
+  loadPrevious: loadPrevious,
+  hasNext: hasNext,
+  hasPrev: hasPrev,
+  next: next,
+  itemCount: itemCount,
+  count: count,
+);
+
+/// 算「播放全部 / 继续播放」的参数。`None` 表示什么都不做。
+/// `items_with_cid` 是已加载稿件各自有没有 `cid`。
+SpacePlayAll? spacePlayAll({
+  required SpaceArchiveKind kind,
+  String? buttonText,
+  String? buttonUri,
+  required PlatformInt64 mid,
+  PlatformInt64? seasonId,
+  PlatformInt64? seriesId,
+  required SpaceArchiveOrder order,
+  required SpaceArchiveSort sort,
+  PlatformInt64? count,
+  required List<bool> itemsWithCid,
+}) => RustLib.instance.api.crateApiSpaceSpacePlayAll(
+  kind: kind,
+  buttonText: buttonText,
+  buttonUri: buttonUri,
+  mid: mid,
+  seasonId: seasonId,
+  seriesId: seriesId,
+  order: order,
+  sort: sort,
+  count: count,
+  itemsWithCid: itemsWithCid,
+);
+
+/// 空间「收藏」页首屏某一组是否到底。
+bool spaceFavGroupIsEnd({
+  PlatformInt64? total,
+  required PlatformInt64 loaded,
+}) => RustLib.instance.api.crateApiSpaceSpaceFavGroupIsEnd(
+  total: total,
+  loaded: loaded,
+);
+
+/// 空间「收藏」页某一组翻页后是否到底。
+bool spaceFavMoreIsEnd({required PlatformInt64 pageLen, bool? hasMore}) =>
+    RustLib.instance.api.crateApiSpaceSpaceFavMoreIsEnd(
+      pageLen: pageLen,
+      hasMore: hasMore,
+    );
+
+/// 服务端不下发筛选条时图文页用的筛选项。
+SpaceTabFilter spaceOpusDefaultFilter() =>
+    RustLib.instance.api.crateApiSpaceSpaceOpusDefaultFilter();
+
+/// 两个图文筛选项是不是同一个（只比 `meta`）。
+bool spaceTabFilterSame({
+  required SpaceTabFilter a,
+  required SpaceTabFilter b,
+}) => RustLib.instance.api.crateApiSpaceSpaceTabFilterSame(a: a, b: b);
+
+/// 网页投稿 / 合集列表的总页数。
+PlatformInt64 spaceWebTotalPages({
+  required PlatformInt64 count,
+  required PlatformInt64 pageSize,
+}) => RustLib.instance.api.crateApiSpaceSpaceWebTotalPages(
+  count: count,
+  pageSize: pageSize,
+);
+
+/// 网页投稿 / 合集列表是否到底。
+bool spaceWebIsEnd({
+  required PlatformInt64 page,
+  PlatformInt64? totalPages,
+  PlatformInt64? count,
+  required PlatformInt64 loaded,
+}) => RustLib.instance.api.crateApiSpaceSpaceWebIsEnd(
+  page: page,
+  totalPages: totalPages,
+  count: count,
+  loaded: loaded,
 );
 
 /// 投币/点赞列表里的一个稿件。
@@ -1031,6 +1210,45 @@ enum SpaceArchiveOrder {
   click,
 }
 
+/// 收到一页投稿后要更新的状态。
+class SpaceArchiveOutcome {
+  /// 有值时更新「还能往前翻」。
+  final bool? hasPrev;
+
+  /// 往前翻到头了，放开「只滚内层」。
+  final bool releaseInnerScroll;
+
+  /// 往后到底了（只置真）。
+  final bool reachedEnd;
+
+  /// 「共 N 视频」的 N。
+  final PlatformInt64? count;
+
+  const SpaceArchiveOutcome({
+    this.hasPrev,
+    required this.releaseInnerScroll,
+    required this.reachedEnd,
+    this.count,
+  });
+
+  @override
+  int get hashCode =>
+      hasPrev.hashCode ^
+      releaseInnerScroll.hashCode ^
+      reachedEnd.hashCode ^
+      count.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpaceArchiveOutcome &&
+          runtimeType == other.runtimeType &&
+          hasPrev == other.hasPrev &&
+          releaseInnerScroll == other.releaseInnerScroll &&
+          reachedEnd == other.reachedEnd &&
+          count == other.count;
+}
+
 /// 一页投稿。六个 tab 共用这一个形状。
 class SpaceArchivePage {
   /// 总条数。追番那条不给，界面改用本页长度。
@@ -1074,6 +1292,42 @@ class SpaceArchivePage {
           hasNext == other.hasNext &&
           hasPrev == other.hasPrev &&
           next == other.next;
+}
+
+/// 翻一页投稿要发的可省参数。省掉的就不发。
+class SpaceArchiveQuery {
+  final String? aid;
+  final SpaceArchiveOrder? order;
+  final SpaceArchiveSort? sort;
+  final PlatformInt64? page;
+  final bool includeCursor;
+
+  const SpaceArchiveQuery({
+    this.aid,
+    this.order,
+    this.sort,
+    this.page,
+    required this.includeCursor,
+  });
+
+  @override
+  int get hashCode =>
+      aid.hashCode ^
+      order.hashCode ^
+      sort.hashCode ^
+      page.hashCode ^
+      includeCursor.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpaceArchiveQuery &&
+          runtimeType == other.runtimeType &&
+          aid == other.aid &&
+          order == other.order &&
+          sort == other.sort &&
+          page == other.page &&
+          includeCursor == other.includeCursor;
 }
 
 /// 一页投稿的结果。六个 tab 共用。
@@ -2001,6 +2255,23 @@ class SpaceLiveMedal {
           nameColor == other.nameColor;
 }
 
+/// 空间页右上角菜单的一项（`bili_domain::space_rules::SpaceMenuItem`）。
+enum SpaceMenuItem {
+  block,
+  removeFan,
+  share,
+  shortcut,
+  webArchive,
+  vipExp,
+  loginDevices,
+  loginLog,
+  coinLog,
+  expLog,
+  spaceSetting,
+  followTime,
+  report,
+}
+
 class SpaceOpusCollectionItem {
   /// 文集 id，点进去要它。
   final PlatformInt64? collectionId;
@@ -2200,6 +2471,12 @@ class SpaceOpusFlowResult {
 
 /// 空间主页。
 class SpacePage {
+  /// 界面用的关系状态（`bili_domain::space_rules::space_relation_status`）。
+  /// `None` 表示沿用当前值。
+  final PlatformInt64? relationStatus;
+
+  /// [`SpacePage::tab2`] 里初始落在哪个标签。
+  final PlatformInt64 initialTab;
   final PlatformInt64? relation;
   final PlatformInt64? guestRelation;
 
@@ -2231,10 +2508,14 @@ class SpacePage {
   final SpaceArticleBlock? article;
   final SpaceAudioBlock? audio;
   final SpaceFavBlock? favourite;
+
+  /// 已过滤成客户端认识的标签（见 `bili_domain::space_rules::space_tab_layout`）。
   final List<SpaceTab2> tab2;
   final List<SpaceReservation> reservations;
 
   const SpacePage({
+    this.relationStatus,
+    required this.initialTab,
     this.relation,
     this.guestRelation,
     this.relSpecial,
@@ -2262,6 +2543,8 @@ class SpacePage {
 
   @override
   int get hashCode =>
+      relationStatus.hashCode ^
+      initialTab.hashCode ^
       relation.hashCode ^
       guestRelation.hashCode ^
       relSpecial.hashCode ^
@@ -2291,6 +2574,8 @@ class SpacePage {
       identical(this, other) ||
       other is SpacePage &&
           runtimeType == other.runtimeType &&
+          relationStatus == other.relationStatus &&
+          initialTab == other.initialTab &&
           relation == other.relation &&
           guestRelation == other.guestRelation &&
           relSpecial == other.relSpecial &&
@@ -2346,6 +2631,58 @@ class SpacePageResult {
           errorKind == other.errorKind &&
           errorDetail == other.errorDetail &&
           errorCode == other.errorCode;
+}
+
+/// 「播放全部 / 继续播放」要带给播放页的参数。
+class SpacePlayAll {
+  final bool isContinue;
+
+  /// 继续播放时的稿件 aid。
+  final PlatformInt64? oid;
+
+  /// 播放全部时从已加载列表的第几条开始。
+  final PlatformInt64? index;
+  final PlatformInt64 mediaId;
+  final PlatformInt64? mediaType;
+  final bool desc;
+  final PlatformInt64? sortField;
+  final PlatformInt64? count;
+
+  const SpacePlayAll({
+    required this.isContinue,
+    this.oid,
+    this.index,
+    required this.mediaId,
+    this.mediaType,
+    required this.desc,
+    this.sortField,
+    this.count,
+  });
+
+  @override
+  int get hashCode =>
+      isContinue.hashCode ^
+      oid.hashCode ^
+      index.hashCode ^
+      mediaId.hashCode ^
+      mediaType.hashCode ^
+      desc.hashCode ^
+      sortField.hashCode ^
+      count.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpacePlayAll &&
+          runtimeType == other.runtimeType &&
+          isContinue == other.isContinue &&
+          oid == other.oid &&
+          index == other.index &&
+          mediaId == other.mediaId &&
+          mediaType == other.mediaType &&
+          desc == other.desc &&
+          sortField == other.sortField &&
+          count == other.count;
 }
 
 /// 推广信息。`content` 为空时整块是 `None`，不是一个空结构。

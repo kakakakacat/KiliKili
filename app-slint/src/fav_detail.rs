@@ -17,8 +17,8 @@
 //!   最后一页往前翻，每页内部也倒过来；内容数为 0 时不让切）。
 //! - **到底**：空页，或 `mine::fav_detail_reached_end`。搜索只看空页与
 //!   `has_more == false`（基线搜索控制器）。
-//! - **点开**：稿件进详情页；失效进 UP 主空间、音频、番剧都还没迁移，提示。
-//!   「播放全部」随 #433，「分享至动态」属模块 7；「排序 / 编辑信息」在
+//! - **点开**：稿件进详情页、失效进 UP 主空间（#459）；音频、番剧还没迁移，提示。
+//!   「播放全部」见 `play_all.rs`（#433），「分享至动态」属模块 7；「排序 / 编辑信息」在
 //!   [`crate::fav_edit`]（#425）。
 //!
 //! 调试：`KK_NAV=…:fav-detail=<media_id>` 打开一个收藏夹，`fav-select=n`、
@@ -179,6 +179,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_load_more(|| load(Which::Detail, false));
     ui.on_retry(|| retry(Which::Detail));
     ui.on_clicked(|i| clicked(Which::Detail, i));
+    ui.on_play_all(play_all);
     ui.on_long_pressed(|i| long_pressed(Which::Detail, i));
     ui.on_remove(|i| ask_remove_one(Which::Detail, i));
     ui.on_set_order(|i| set_order(Which::Detail, i));
@@ -199,7 +200,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     });
     ui.on_clean(clean);
     ui.on_delete_folder(ask_delete_folder);
-    ui.on_up_clicked(|| not_migrated("个人空间"));
+    ui.on_up_clicked(|| {
+        if let Some(mid) = with_state(|s| s.info.as_ref()?.upper_mid).flatten() {
+            crate::nav::open_space(mid);
+        }
+    });
     ui.on_select_all(|| select_all(Which::Detail));
     ui.on_cancel_select(|| cancel_select(Which::Detail));
     ui.on_remove_selected(|| ask_remove_selected(Which::Detail));
@@ -295,7 +300,7 @@ pub fn open(media_id: i64) {
 }
 
 /// 打开收藏夹内搜索页（基线 `/favSearch`）：`kind` 0 这个收藏夹、1 全部；
-/// 每次进来都是空的。`count` 留给「播放全部」（#433）。
+/// 每次进来都是空的。`count` 也给「播放全部」（#433）用。
 pub fn open_search(media_id: i64, kind: i64, _count: i64, is_owner: bool) {
     with_state(|s| {
         s.search_media_id = media_id;
@@ -909,29 +914,77 @@ fn clicked(which: Which, i: i32) {
             toggle(s, which, i);
             return None;
         }
-        list(s, which).items.get(i).cloned()
+        let m = list(s, which).items.get(i).cloned()?;
+        // 收藏夹详情里点开稿件带上播放列表（#433，基线 `enablePlayAll` 默认开）：
+        // 点的不是第一条时从这一条接着播。搜索页还没接（基线也会带）。
+        let source = match which {
+            Which::Detail => Some(play_all_source(s, (i != 0).then_some(id_of(&m)))),
+            Which::Search => None,
+        };
+        Some((m, source))
     })
     .flatten();
-    if let Some(m) = item {
-        open_item(&m);
+    if let Some((m, source)) = item {
+        match (source, m.open_kind(), video_bvid(&m)) {
+            (Some(source), FavMediaOpenKind::Video, Some(bvid)) => {
+                crate::play_all::start(source, &bvid);
+            }
+            _ => open_item(&m),
+        }
+    }
+}
+
+/// 稿件条目要打开的 BV 号：没有 bvid 时由 id 换算。
+fn video_bvid(m: &FavMedia) -> Option<String> {
+    m.bvid
+        .clone()
+        .filter(|b| !b.is_empty())
+        .or_else(|| m.id.and_then(bili_protocol::bvid::av_to_bv))
+}
+
+/// 收藏夹的播放列表来源（基线 `onViewFav` 的 `extraArguments`：`desc` 是
+/// `!pageDesc`，总数是当前内容数）。
+fn play_all_source(s: &State, continue_from: Option<i64>) -> crate::play_all::Source {
+    crate::play_all::Source {
+        title: s.info.as_ref().map(|f| f.title.clone()).unwrap_or_default(),
+        media_type: bili_domain::play_queue::media_type::FAV,
+        biz_id: s.media_id,
+        desc: !s.page_desc,
+        count: Some(s.media_count),
+        continue_from,
+    }
+}
+
+/// 右下角「播放全部」（#433）：从第一条能播的开始（基线 `toViewPlayAll`，
+/// 规则 `FavMedia::starts_play_all`）。
+pub fn play_all() {
+    let job = with_state(|s| {
+        let bvid = s
+            .detail
+            .items
+            .iter()
+            .find(|m| m.starts_play_all())
+            .and_then(video_bvid)?;
+        Some((play_all_source(s, None), bvid))
+    })
+    .flatten();
+    if let Some((source, bvid)) = job {
+        crate::play_all::start(source, &bvid);
     }
 }
 
 /// 点开一项（基线 `FavVideoCardH._onTap`）：去哪由 `FavMedia::open_kind` 判。
 fn open_item(m: &FavMedia) {
     match m.open_kind() {
-        FavMediaOpenKind::Video => {
-            let bvid = m
-                .bvid
-                .clone()
-                .filter(|b| !b.is_empty())
-                .or_else(|| m.id.and_then(bili_protocol::bvid::av_to_bv));
-            match bvid {
-                Some(b) => crate::nav::open_video(&b),
-                None => not_migrated("这类稿件"),
-            }
-        }
-        FavMediaOpenKind::Space => not_migrated("个人空间"),
+        FavMediaOpenKind::Video => match video_bvid(m) {
+            Some(b) => crate::nav::open_video(&b),
+            None => not_migrated("这类稿件"),
+        },
+        // 失效稿件进 UP 主空间（#459）。
+        FavMediaOpenKind::Space => match m.upper_mid {
+            Some(mid) => crate::nav::open_space(mid),
+            None => not_migrated("个人空间"),
+        },
         FavMediaOpenKind::Audio => not_migrated("音频"),
         FavMediaOpenKind::Pgc => not_migrated("番剧播放"),
     }

@@ -203,7 +203,7 @@ class FavDetailController extends CommonListController<FavDetail, FavMedia>
       if (response == null || response.isEmpty) return;
 
       for (final element in response) {
-        if (element.ugcFirstCid == null) {
+        if (!element.startsPlayAll) {
           continue;
         } else {
           onViewFav(element, null);

@@ -24,6 +24,7 @@ import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 import { FavPanelLayer, FavPanel } from "fav_panel.slint";
+import { PlayAllStrip, PlayAll } from "play_all.slint";
 
 // 分 P / 合集里的一行。
 export struct PartRow {
@@ -44,6 +45,10 @@ export global DetailFeed {
     in property <string> title;
     in property <string> up-name;
     in property <image> up-face;
+    // 头像下面那行「n粉丝    n视频」（用户卡片，#459）；没取到时为空串。
+    in property <string> up-stat;
+    // 点 UP 主那一行进空间（#459）。
+    callback up-clicked();
     in property <string> view;
     in property <string> danmaku;
     in property <string> date;
@@ -399,31 +404,52 @@ component Intro inherits VerticalLayout {
     spacing: 8px;
     alignment: start;
 
-    // UP 主：头像 35 + 名字。粉丝数要另一条接口（用户卡片），随 UP 主空间
-    // 模块补。
-    HorizontalLayout {
-        spacing: 10px;
-        alignment: start;
-        Rectangle {
-            width: 35px;
-            height: 35px;
-            border-radius: 17.5px;
-            clip: true;
-            background: Theme.secondary-container;
-            Image {
-                source: DetailFeed.up-face;
-                image-fit: cover;
-                width: parent.width;
-                height: parent.height;
+    // UP 主：头像 35 + 名字，下面一行粉丝数与视频数（用户卡片，基线
+    // `_buildAvatar`）。点这一行进 UP 主空间（#459）。
+    Rectangle {
+        height: up-row.preferred-height;
+        up-row := HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Rectangle {
+                width: 35px;
+                height: 35px;
+                border-radius: 17.5px;
+                clip: true;
+                background: Theme.secondary-container;
+                Image {
+                    source: DetailFeed.up-face;
+                    image-fit: cover;
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: DetailFeed.up-name;
+                    color: Theme.on-surface;
+                    font-size: 13px;
+                    overflow: elide;
+                }
+
+                if DetailFeed.up-stat != "": Text {
+                    text: DetailFeed.up-stat;
+                    color: Theme.outline;
+                    font-size: 12px;
+                    overflow: elide;
+                }
             }
         }
 
-        Text {
-            text: DetailFeed.up-name;
-            color: Theme.on-surface;
-            font-size: 13px;
-            vertical-alignment: center;
-            overflow: elide;
+        TouchArea {
+            x: 0;
+            width: up-row.preferred-width;
+            mouse-cursor: pointer;
+            clicked => {
+                DetailFeed.up-clicked();
+            }
         }
     }
 
@@ -529,6 +555,9 @@ component Intro inherits VerticalLayout {
 
         ShareButton { }
     }
+
+    // 从稍后再看 / 收藏夹「播放全部」进来（#433）：播放列表在合集之上。
+    if PlayAll.shown: PlayAllStrip { }
 
     if DetailFeed.season.length > 0: ChipStrip {
         heading: "合集 · " + DetailFeed.season-title;

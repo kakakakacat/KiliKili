@@ -32,6 +32,8 @@ export struct ReplyPreview {
 
 export struct ReplyRow {
     name: string,
+    // 点头像 / 昵称进 UP 主空间（#459）：交给 `ReplyFeed.link` 的 `kk:N`。
+    space-link: string,
     face: image,
     face-url: string,
     level: int,
@@ -238,6 +240,13 @@ export component ReplyItem inherits Rectangle {
                     width: parent.width;
                     height: parent.height;
                 }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        ReplyFeed.link(item.space-link);
+                    }
+                }
             }
 
             VerticalLayout {
@@ -252,6 +261,12 @@ export component ReplyItem inherits Rectangle {
                         font-size: 13px;
                         overflow: elide;
                         vertical-alignment: center;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                ReplyFeed.link(item.space-link);
+                            }
+                        }
                     }
 
                     Badge {

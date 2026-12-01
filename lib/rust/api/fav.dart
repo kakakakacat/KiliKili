@@ -970,6 +970,9 @@ class FavMedia {
   /// 番剧项：封面顶部不显示播放 / 弹幕数，标题下显示简介。
   final bool isOgv;
 
+  /// 「播放全部」能从这一条起播（#433）。
+  final bool startsPlayAll;
+
   /// 写接口认的资源串 `id:type`。
   final String resource;
 
@@ -994,6 +997,7 @@ class FavMedia {
     required this.openKind,
     this.badge,
     required this.isOgv,
+    required this.startsPlayAll,
     required this.resource,
   });
 
@@ -1019,6 +1023,7 @@ class FavMedia {
       openKind.hashCode ^
       badge.hashCode ^
       isOgv.hashCode ^
+      startsPlayAll.hashCode ^
       resource.hashCode;
 
   @override
@@ -1046,6 +1051,7 @@ class FavMedia {
           openKind == other.openKind &&
           badge == other.badge &&
           isOgv == other.isOgv &&
+          startsPlayAll == other.startsPlayAll &&
           resource == other.resource;
 }
 

@@ -1,0 +1,218 @@
+// 播放全部（#433）：稍后再看 / 收藏夹按列表连播。
+//
+// - `PlayAllFab`：列表页右下角的「播放全部」按钮（基线 FloatingActionButton.extended）。
+// - `PlayAllStrip`：详情页里的播放列表一排（基线 `MediaListPanel`）：标题带总数、
+//   正序 / 倒序、播完怎么办（基线播放器菜单里的 `PlayRepeat`），横排条目，前后有
+//   「加载前面 / 加载更多」。
+//
+// 列表怎么翻、下一集是谁都在 Rust（`bili_domain::play_queue`），这里只摆。
+
+import { Theme } from "theme.slint";
+
+export struct PlayAllRow {
+    title: string,
+    // UP 主 · 时长。
+    sub: string,
+    bvid: string,
+}
+
+export global PlayAll {
+    // 当前详情页这条在播放列表里：显示这一排。
+    in property <bool> shown;
+    in property <string> title;
+    // 服务端总数，未知时为空串。
+    in property <string> count-text;
+    in property <[PlayAllRow]> rows;
+    in property <int> current: -1;
+    in property <bool> desc;
+    in property <bool> can-more;
+    in property <bool> can-previous;
+    in property <bool> loading;
+    // 播完怎么办（「播完暂停」等，文案由 Rust 给）。
+    in property <string> repeat-text;
+    // 换了一条：横排滚到当前项。
+    in property <int> scroll-token;
+
+    callback pick(int);
+    callback more();
+    callback previous();
+    callback reverse();
+    callback cycle-repeat();
+}
+
+export component PlayAllFab inherits Rectangle {
+    callback clicked();
+    width: row.preferred-width + 32px;
+    height: 48px;
+    border-radius: 16px;
+    background: touch.pressed ? Theme.primary-container.darker(0.08) : Theme.primary-container;
+    drop-shadow-blur: 6px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: Theme.shadow.with-alpha(0.25);
+    row := HorizontalLayout {
+        x: 16px;
+        spacing: 8px;
+        alignment: center;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 22px;
+            height: 22px;
+            source: @image-url("icons/playlist_play.svg");
+            colorize: Theme.on-secondary-container;
+        }
+
+        Text {
+            text: "播放全部";
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.on-secondary-container;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component TextAction inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width + 16px;
+    height: 28px;
+    border-radius: 14px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    label := Text {
+        text: root.text;
+        color: Theme.primary;
+        font-size: 13px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Item inherits Rectangle {
+    in property <string> title;
+    in property <string> sub;
+    in property <bool> selected;
+    in property <bool> action;
+    callback clicked();
+    width: 168px;
+    height: 56px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: selected ? Theme.primary : transparent;
+    background: touch.has-hover ? Theme.hover-fill : Theme.surface-container-low;
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: title;
+            color: selected || action ? Theme.primary : Theme.on-surface;
+            font-size: 13px;
+            overflow: elide;
+            horizontal-alignment: action ? center : left;
+        }
+
+        if sub != "": Text {
+            text: sub;
+            color: Theme.outline;
+            font-size: 11px;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component PlayAllStrip inherits VerticalLayout {
+    // 横排前面有没有「加载前面」那一格。
+    property <int> lead: PlayAll.can-previous ? 1 : 0;
+    property <length> step: 176px;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 4px;
+        Text {
+            text: PlayAll.title + PlayAll.count-text;
+            color: Theme.on-surface;
+            font-size: 14px;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        TextAction {
+            text: PlayAll.desc ? "倒序" : "正序";
+            clicked => {
+                PlayAll.reverse();
+            }
+        }
+
+        TextAction {
+            text: PlayAll.repeat-text;
+            clicked => {
+                PlayAll.cycle-repeat();
+            }
+        }
+    }
+
+    strip := Flickable {
+        height: 56px;
+        content-width: (root.lead + PlayAll.rows.length + (PlayAll.can-more ? 1 : 0)) * root.step;
+        changed width => {
+            strip.reveal();
+        }
+        function reveal() {
+            if PlayAll.current >= 0 {
+                strip.content-x = -max(0px, min((root.lead + PlayAll.current) * root.step, strip.content-width - strip.width));
+            }
+        }
+        if PlayAll.can-previous: Item {
+            x: 0;
+            title: PlayAll.loading ? "加载中…" : "加载前面";
+            action: true;
+            clicked => {
+                PlayAll.previous();
+            }
+        }
+        for row[i] in PlayAll.rows: Item {
+            x: (root.lead + i) * root.step;
+            title: row.title;
+            sub: row.sub;
+            selected: i == PlayAll.current;
+            clicked => {
+                PlayAll.pick(i);
+            }
+        }
+        if PlayAll.can-more: Item {
+            x: (root.lead + PlayAll.rows.length) * root.step;
+            title: PlayAll.loading ? "加载中…" : "加载更多";
+            action: true;
+            clicked => {
+                PlayAll.more();
+            }
+        }
+    }
+
+    // 换了一条 / 列表变了：滚到当前项。
+    property <int> token: PlayAll.scroll-token;
+    changed token => {
+        strip.reveal();
+    }
+}

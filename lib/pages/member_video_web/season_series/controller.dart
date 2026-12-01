@@ -39,7 +39,7 @@ class MemberSSWebCtr
     if (isRefresh) {
       if (response.response.total?.toInt() case final total?) {
         count = total;
-        totalPage = (total / ps).ceil();
+        totalPage = rust.spaceWebTotalPages(count: total, pageSize: ps);
       }
     }
     return false;

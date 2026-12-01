@@ -197,6 +197,8 @@ pub struct FavMedia {
     pub badge: Option<FavMediaBadge>,
     /// 番剧项：封面顶部不显示播放 / 弹幕数，标题下显示简介。
     pub is_ogv: bool,
+    /// 「播放全部」能从这一条起播（#433）。
+    pub starts_play_all: bool,
     /// 写接口认的资源串 `id:type`。
     pub resource: String,
 }
@@ -1091,10 +1093,12 @@ fn media_to_bridge(m: bili_domain::fav::FavMedia) -> FavMedia {
     });
     let is_ogv = m.is_ogv();
     let resource = m.resource();
+    let starts_play_all = m.starts_play_all();
     FavMedia {
         open_kind,
         badge,
         is_ogv,
+        starts_play_all,
         resource,
         id: m.id,
         kind: m.kind,

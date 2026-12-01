@@ -27,7 +27,7 @@
 //!   改这里的标签；「黑名单管理」开 [`crate::blacklist`]（#431）。
 //! - **粉丝页**：网格，按 `total` 判到底（缺省当 0，同基线）。自己的粉丝
 //!   长按 / 右键弹「确定移除 某某 ？」，确定后发 `relation/modify act=7`。
-//! - 点人去个人空间（模块 6，还没迁移，提示）。
+//! - 点人去个人空间（#459）。
 //! - 别人的关注页里基线还有「我们的共同关注」前三个，那是 `follow_type`，归
 //!   模块 6，这里没有做。
 //!
@@ -277,10 +277,6 @@ fn toast(text: &str) {
     }
 }
 
-fn not_migrated(what: &str) {
-    toast(&format!("「{what}」还没迁移到这个版本"));
-}
-
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(
     app: &AppWindow,
@@ -298,7 +294,6 @@ pub fn install(
     ui.on_retry(|| retry(Which::Tab));
     ui.on_select_tab(select_tab);
     ui.on_tag_menu(tag_menu);
-    ui.on_clicked(|_| not_migrated("个人空间"));
     ui.on_button(follow_button);
     ui.on_toggle_order(toggle_order);
     ui.on_search(open_search);
@@ -307,12 +302,13 @@ pub fn install(
     ui.on_blacklist(crate::blacklist::open);
     ui.on_sheet_choose(sheet_choose);
     ui.on_sheet_close(close_sheet);
+    ui.on_clicked(|i| open_space(Which::Tab, i));
 
     let ui = app.global::<FollowSearch>();
     ui.on_submit(submit_search);
     ui.on_load_more(|| load(Which::Search, false));
     ui.on_retry(|| retry(Which::Search));
-    ui.on_clicked(|_| not_migrated("个人空间"));
+    ui.on_clicked(|i| open_space(Which::Search, i));
 
     let ui = app.global::<Fans>();
     ui.on_refresh(|| {
@@ -321,7 +317,7 @@ pub fn install(
     });
     ui.on_load_more(|| load(Which::Fans, false));
     ui.on_retry(|| retry(Which::Fans));
-    ui.on_clicked(|_| not_migrated("个人空间"));
+    ui.on_clicked(|i| open_space(Which::Fans, i));
     ui.on_remove(ask_remove);
     ui.on_confirm_accept(confirm_remove);
     ui.on_confirm_cancel(confirm_cancel);
@@ -353,6 +349,19 @@ pub fn install(
         pending_remove: None,
         fans_generation: 0,
     }));
+}
+
+/// 点第 `i` 个人进 UP 主空间（#459）。
+fn open_space(which: Which, i: i32) {
+    let mid = with_state(|s| {
+        let slot = slot(s, which);
+        let i = usize::try_from(i).ok()?;
+        list_ref(s, slot)?.items.get(i).map(|u| u.mid)
+    })
+    .flatten();
+    if let Some(mid) = mid {
+        crate::nav::open_space(mid);
+    }
 }
 
 fn main_mid(s: &State) -> Option<i64> {

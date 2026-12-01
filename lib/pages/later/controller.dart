@@ -160,7 +160,7 @@ class LaterController extends CommonListController<LaterPage, LaterItem>
       if (response == null || response.isEmpty) return;
 
       for (LaterItem item in response) {
-        if (item.cid == null || item.pgcLabel?.isNotEmpty == true) {
+        if (!item.startsPlayAll) {
           continue;
         } else {
           PageUtils.toVideoPage(

@@ -16,7 +16,7 @@
 //! - **在线**：要登录（没登录同基线显示「账号未登录」）。按 `total` 判到底；
 //!   「移除」先弹「确定将 某某 移出黑名单？」，成功后去掉这一行并从本地集合
 //!   删掉。
-//! - **本地**：点 mid 去个人空间（模块 6，还没迁移，提示）；长按 / 右键弹
+//! - **本地**：点 mid 去个人空间（#459）；长按 / 右键弹
 //!   「确定移除该用户？」；右下角「添加」输入 UID。基线的「导入 / 导出」没做，
 //!   随设置页的导入导出（模块 10）一起做。
 //! - **入口**：关注页右上角「黑名单管理」（#429）；隐私设置、私信设置属于
@@ -203,9 +203,9 @@ pub fn install(
     });
     ui.on_load_more(|| load(false));
     ui.on_retry(retry);
-    ui.on_clicked(|_| not_migrated());
+    ui.on_clicked(open_online);
     ui.on_remove(ask_remove);
-    ui.on_local_clicked(|_| not_migrated());
+    ui.on_local_clicked(open_local);
     ui.on_local_remove(ask_local_remove);
     ui.on_add(open_prompt);
     ui.on_prompt_accept(|text| add_mid(text.as_str()));
@@ -237,8 +237,24 @@ pub fn install(
     with_state(|s| publish_local(s, &blocked_mids()));
 }
 
-fn not_migrated() {
-    toast("「个人空间」还没迁移到这个版本");
+/// 点在线黑名单的一行进 UP 主空间（#459）。
+fn open_online(i: i32) {
+    let mid = usize::try_from(i)
+        .ok()
+        .and_then(|i| with_state(|s| s.items.get(i)?.mid).flatten());
+    if let Some(mid) = mid {
+        crate::nav::open_space(mid);
+    }
+}
+
+/// 点本地屏蔽集合里的一个 mid 进 UP 主空间（#459）。
+fn open_local(i: i32) {
+    let mid = usize::try_from(i)
+        .ok()
+        .and_then(|i| blocked().get(i).copied());
+    if let Some(mid) = mid {
+        crate::nav::open_space(mid);
+    }
 }
 
 // ------------------------------------------------------------------ 打开
@@ -608,6 +624,12 @@ pub fn close_prompt() {
     if let Some(app) = window() {
         app.global::<Blacklist>().set_prompt_shown(false);
     }
+}
+
+/// 把一个人加进本地屏蔽集合（空间页的「本地屏蔽」，#460；基线
+/// `Pref.setBlackMid`）。已经在里面的不重复加。
+pub fn block_local(mid: i64) {
+    with_state(|s| edit_local(s, |set| merge(set, [mid])));
 }
 
 /// 「屏蔽用户」确认（基线 `_onAddMid`）：空串什么也不做，解析不了提示错误。

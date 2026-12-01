@@ -297,6 +297,13 @@ impl LaterItem {
         })
     }
 
+    /// 「播放全部」能不能从这一条起播（#433）：要有 cid，番剧条目不算
+    /// （基线 `toViewPlayAll` 跳过 `cid == null || pgcLabel` 非空的）。
+    #[must_use]
+    pub fn starts_play_all(&self) -> bool {
+        self.cid.is_some() && self.pgc_label.as_deref().is_none_or(str::is_empty)
+    }
+
     /// 点开去哪。见 [`LaterOpenKind`]。
     #[must_use]
     pub fn open_kind(&self) -> LaterOpenKind {
@@ -530,6 +537,13 @@ pub enum FavMediaBadge {
 }
 
 impl FavMedia {
+    /// 「播放全部」能不能从这一条起播（#433）：要有稿件第一 P 的 cid
+    /// （基线 `toViewPlayAll` 跳过 `ugcFirstCid == null` 的）。
+    #[must_use]
+    pub fn starts_play_all(&self) -> bool {
+        self.ugc_first_cid.is_some()
+    }
+
     /// 已失效：`attr` 为 1（其他原因删除）或 9（UP 主自己删除）。
     #[must_use]
     pub fn is_invalid(&self) -> bool {

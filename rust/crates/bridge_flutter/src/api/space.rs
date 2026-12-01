@@ -24,6 +24,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::error::DomainError;
 use bili_domain::redact::Redacted;
 use bili_domain::space as domain;
+use bili_domain::space_rules as rules;
 use bili_protocol::risk::{RiskTokens, SystemEntropy};
 
 use crate::api::grpc::GrpcContext;
@@ -981,6 +982,11 @@ pub struct SpaceReservation {
 /// 空间主页。
 #[derive(Debug, Clone)]
 pub struct SpacePage {
+    /// 界面用的关系状态（`bili_domain::space_rules::space_relation_status`）。
+    /// `None` 表示沿用当前值。
+    pub relation_status: Option<i64>,
+    /// [`SpacePage::tab2`] 里初始落在哪个标签。
+    pub initial_tab: i64,
     pub relation: Option<i64>,
     pub guest_relation: Option<i64>,
     /// `1` 表示特别关注。
@@ -1007,6 +1013,7 @@ pub struct SpacePage {
     pub article: Option<SpaceArticleBlock>,
     pub audio: Option<SpaceAudioBlock>,
     pub favourite: Option<SpaceFavBlock>,
+    /// 已过滤成客户端认识的标签（见 `bili_domain::space_rules::space_tab_layout`）。
     pub tab2: Vec<SpaceTab2>,
     pub reservations: Vec<SpaceReservation>,
 }
@@ -1202,6 +1209,8 @@ impl From<domain::SpaceCard> for SpaceCard {
 impl From<domain::SpacePage> for SpacePage {
     fn from(v: domain::SpacePage) -> Self {
         Self {
+            relation_status: rules::space_relation_status(&v),
+            initial_tab: 0,
             relation: v.relation,
             guest_relation: v.guest_relation,
             rel_special: v.rel_special,
@@ -1297,33 +1306,7 @@ impl From<domain::SpacePage> for SpacePage {
                     })
                     .collect(),
             }),
-            tab2: v
-                .tab2
-                .into_iter()
-                .map(|t| SpaceTab2 {
-                    title: t.title,
-                    param: t.param,
-                    items: t
-                        .items
-                        .into_iter()
-                        .map(|i| SpaceTab2Item {
-                            title: i.title,
-                            param: i.param,
-                            filters: i
-                                .filters
-                                .into_iter()
-                                .map(|f| SpaceTabFilter {
-                                    text: f.text,
-                                    meta: f.meta,
-                                    tab_name: f.tab_name,
-                                })
-                                .collect(),
-                            season_id: i.season_id,
-                            series_id: i.series_id,
-                        })
-                        .collect(),
-                })
-                .collect(),
+            tab2: v.tab2.into_iter().map(Into::into).collect(),
             reservations: v
                 .reservations
                 .into_iter()
@@ -1375,10 +1358,16 @@ result_type!(
 ///
 /// `from_view_aid` 是从视频页点进来时带的稿件 id，服务端据此把那条稿件
 /// 排到投稿列表前面。
+///
+/// `preferred_tab` / `show_shop` 是用户设置（偏好的初始标签、显示「小店」），
+/// 返回的 `tab2` 已按它们过滤好、`initial_tab` 已选好（#457）。
+#[allow(clippy::too_many_arguments)]
 pub async fn fetch_space_page(
     context: SpaceContext,
     mid: i64,
     from_view_aid: Option<String>,
+    preferred_tab: Option<String>,
+    show_shop: bool,
     appkey: String,
     appsec: String,
     access_key: Option<String>,
@@ -1402,7 +1391,7 @@ pub async fn fetch_space_page(
 
     match flatten(joined) {
         Ok(page) => SpacePageResult {
-            data: Some(page.into()),
+            data: Some(space_page_view(page, preferred_tab.as_deref(), show_shop)),
             error_kind: None,
             error_detail: None,
             error_code: None,
@@ -2293,4 +2282,416 @@ pub fn space_article_is_end(loaded_count: i64, total_count: Option<i64>) -> bool
 #[flutter_rust_bridge::frb(sync)]
 pub fn space_audio_is_end(loaded_count: i64, total_count: Option<i64>) -> bool {
     domain::space_audio_is_end(loaded_count, total_count)
+}
+
+// ------------------------------------------------ 空间页的判定（#457）
+//
+// 规则都在 `bili_domain::space_rules`，这里只做类型转换。宿主（Flutter
+// 与 Slint）按同一份结果画关注按钮、标签栏、翻页与「播放全部」。
+
+impl From<domain::SpaceTabFilter> for SpaceTabFilter {
+    fn from(f: domain::SpaceTabFilter) -> Self {
+        Self {
+            text: f.text,
+            meta: f.meta,
+            tab_name: f.tab_name,
+        }
+    }
+}
+
+impl From<SpaceTabFilter> for domain::SpaceTabFilter {
+    fn from(f: SpaceTabFilter) -> Self {
+        Self {
+            text: f.text,
+            meta: f.meta,
+            tab_name: f.tab_name,
+        }
+    }
+}
+
+impl From<domain::SpaceTab2Item> for SpaceTab2Item {
+    fn from(i: domain::SpaceTab2Item) -> Self {
+        Self {
+            title: i.title,
+            param: i.param,
+            filters: i.filters.into_iter().map(Into::into).collect(),
+            season_id: i.season_id,
+            series_id: i.series_id,
+        }
+    }
+}
+
+impl From<SpaceTab2Item> for domain::SpaceTab2Item {
+    fn from(i: SpaceTab2Item) -> Self {
+        Self {
+            title: i.title,
+            param: i.param,
+            filters: i.filters.into_iter().map(Into::into).collect(),
+            season_id: i.season_id,
+            series_id: i.series_id,
+        }
+    }
+}
+
+impl From<domain::SpaceTab2> for SpaceTab2 {
+    fn from(t: domain::SpaceTab2) -> Self {
+        Self {
+            title: t.title,
+            param: t.param,
+            items: t.items.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// 领域的空间主页 → 导出面，顺带按用户设置定好标签与初始下标。
+fn space_page_view(
+    mut page: domain::SpacePage,
+    preferred_tab: Option<&str>,
+    show_shop: bool,
+) -> SpacePage {
+    let layout = rules::space_tab_layout(
+        std::mem::take(&mut page.tab2),
+        page.has_item,
+        page.default_tab.as_deref(),
+        preferred_tab,
+        show_shop,
+    );
+    page.tab2 = layout.tabs;
+    let mut view: SpacePage = page.into();
+    view.initial_tab = i64::try_from(layout.initial_index).unwrap_or(0);
+    view
+}
+
+/// 关注按钮是否显示「已关注」一侧。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_relation_is_follow(status: i64) -> bool {
+    rules::space_relation_is_follow(status)
+}
+
+/// 是否已拉黑对方。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_relation_is_blocked(status: i64) -> bool {
+    rules::space_relation_is_blocked(status)
+}
+
+/// 拉黑 / 解除拉黑时 `relation/modify` 的 `act`。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_relation_block_act(status: i64) -> i64 {
+    rules::space_relation_block_act(status)
+}
+
+/// 拉黑 / 解除拉黑成功后的状态。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_relation_after_block(status: i64) -> i64 {
+    rules::space_relation_after_block(status)
+}
+
+/// 移除粉丝成功后的状态。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_relation_after_remove_fan(status: i64) -> i64 {
+    rules::space_relation_after_remove_fan(status)
+}
+
+/// 空间页右上角菜单的一项（`bili_domain::space_rules::SpaceMenuItem`）。
+#[derive(Debug, Clone, Copy)]
+pub enum SpaceMenuItem {
+    Block,
+    RemoveFan,
+    Share,
+    Shortcut,
+    WebArchive,
+    VipExp,
+    LoginDevices,
+    LoginLog,
+    CoinLog,
+    ExpLog,
+    SpaceSetting,
+    FollowTime,
+    Report,
+}
+
+impl From<rules::SpaceMenuItem> for SpaceMenuItem {
+    fn from(m: rules::SpaceMenuItem) -> Self {
+        use rules::SpaceMenuItem as M;
+        match m {
+            M::Block => Self::Block,
+            M::RemoveFan => Self::RemoveFan,
+            M::Share => Self::Share,
+            M::Shortcut => Self::Shortcut,
+            M::WebArchive => Self::WebArchive,
+            M::VipExp => Self::VipExp,
+            M::LoginDevices => Self::LoginDevices,
+            M::LoginLog => Self::LoginLog,
+            M::CoinLog => Self::CoinLog,
+            M::ExpLog => Self::ExpLog,
+            M::SpaceSetting => Self::SpaceSetting,
+            M::FollowTime => Self::FollowTime,
+            M::Report => Self::Report,
+        }
+    }
+}
+
+/// 空间页右上角菜单有哪几项、按什么顺序（#460）。参数见
+/// `bili_domain::space_rules::SpaceMenuInput`。
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::fn_params_excessive_bools)] // 导出面保持扁平，免得再导一个结构
+pub fn space_menu_items(
+    owner: bool,
+    logged_in: bool,
+    relation: i64,
+    followed_me: bool,
+    vip: bool,
+    shortcut: bool,
+    web_archive: bool,
+) -> Vec<SpaceMenuItem> {
+    rules::space_menu_items(rules::SpaceMenuInput {
+        owner,
+        logged_in,
+        relation,
+        followed_me,
+        vip,
+        shortcut,
+        web_archive,
+    })
+    .into_iter()
+    .map(Into::into)
+    .collect()
+}
+
+/// 取不到空间信息时的兜底标签。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_fallback_tab2() -> Vec<SpaceTab2> {
+    rules::space_fallback_tab2()
+        .into_iter()
+        .map(Into::into)
+        .collect()
+}
+
+/// 投稿页的二级标签（多于一个且有合集 / 列表时补「全部合集/列表」）。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_contribute_items(
+    items: Vec<SpaceTab2Item>,
+    has_season_or_series: bool,
+) -> Vec<SpaceTab2Item> {
+    rules::space_contribute_items(
+        items.into_iter().map(Into::into).collect(),
+        has_season_or_series,
+    )
+    .into_iter()
+    .map(Into::into)
+    .collect()
+}
+
+fn archive_tab(kind: SpaceArchiveKind) -> rules::SpaceArchiveTab {
+    match kind {
+        SpaceArchiveKind::Video => rules::SpaceArchiveTab::Video,
+        SpaceArchiveKind::Charging => rules::SpaceArchiveTab::Charging,
+        SpaceArchiveKind::Season => rules::SpaceArchiveTab::Season,
+        SpaceArchiveKind::Series => rules::SpaceArchiveTab::Series,
+        SpaceArchiveKind::Bangumi => rules::SpaceArchiveTab::Bangumi,
+        SpaceArchiveKind::Comic => rules::SpaceArchiveTab::Comic,
+    }
+}
+
+fn archive_order(order: SpaceArchiveOrder) -> rules::SpaceArchiveOrderBy {
+    match order {
+        SpaceArchiveOrder::Pubdate => rules::SpaceArchiveOrderBy::Pubdate,
+        SpaceArchiveOrder::Click => rules::SpaceArchiveOrderBy::Click,
+    }
+}
+
+fn archive_sort(sort: SpaceArchiveSort) -> rules::SpaceArchiveDirection {
+    match sort {
+        SpaceArchiveSort::Desc => rules::SpaceArchiveDirection::Desc,
+        SpaceArchiveSort::Asc => rules::SpaceArchiveDirection::Asc,
+    }
+}
+
+/// 翻一页投稿要发的可省参数。省掉的就不发。
+#[derive(Debug, Clone)]
+pub struct SpaceArchiveQuery {
+    pub aid: Option<String>,
+    pub order: Option<SpaceArchiveOrder>,
+    pub sort: Option<SpaceArchiveSort>,
+    pub page: Option<i64>,
+    pub include_cursor: bool,
+}
+
+/// 算翻一页投稿的参数。`first_aid` / `last_aid` 是已加载首 / 末条的
+/// `param`，`page` 是已翻过的页数（0 为首屏）。
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn space_archive_query(
+    kind: SpaceArchiveKind,
+    load_previous: bool,
+    locating: bool,
+    page: i64,
+    first_aid: Option<String>,
+    last_aid: Option<String>,
+    order: SpaceArchiveOrder,
+    sort: SpaceArchiveSort,
+) -> SpaceArchiveQuery {
+    let q = rules::space_archive_query(
+        archive_tab(kind),
+        load_previous,
+        locating,
+        page,
+        first_aid.as_deref(),
+        last_aid.as_deref(),
+        archive_order(order),
+        archive_sort(sort),
+    );
+    SpaceArchiveQuery {
+        aid: q.aid,
+        order: q.order.map(|o| match o {
+            rules::SpaceArchiveOrderBy::Pubdate => SpaceArchiveOrder::Pubdate,
+            rules::SpaceArchiveOrderBy::Click => SpaceArchiveOrder::Click,
+        }),
+        sort: q.sort.map(|s| match s {
+            rules::SpaceArchiveDirection::Desc => SpaceArchiveSort::Desc,
+            rules::SpaceArchiveDirection::Asc => SpaceArchiveSort::Asc,
+        }),
+        page: q.page,
+        include_cursor: q.include_cursor,
+    }
+}
+
+/// 收到一页投稿后要更新的状态。
+#[derive(Debug, Clone)]
+pub struct SpaceArchiveOutcome {
+    /// 有值时更新「还能往前翻」。
+    pub has_prev: Option<bool>,
+    /// 往前翻到头了，放开「只滚内层」。
+    pub release_inner_scroll: bool,
+    /// 往后到底了（只置真）。
+    pub reached_end: bool,
+    /// 「共 N 视频」的 N。
+    pub count: Option<i64>,
+}
+
+/// 判一页投稿的翻页状态。
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn space_archive_outcome(
+    kind: SpaceArchiveKind,
+    first_page: bool,
+    load_previous: bool,
+    has_next: Option<bool>,
+    has_prev: Option<bool>,
+    next: Option<i64>,
+    item_count: i64,
+    count: Option<i64>,
+) -> SpaceArchiveOutcome {
+    let o = rules::space_archive_outcome(
+        archive_tab(kind),
+        first_page,
+        load_previous,
+        has_next,
+        has_prev,
+        next,
+        item_count,
+        count,
+    );
+    SpaceArchiveOutcome {
+        has_prev: o.has_prev,
+        release_inner_scroll: o.release_inner_scroll,
+        reached_end: o.reached_end,
+        count: o.count,
+    }
+}
+
+/// 「播放全部 / 继续播放」要带给播放页的参数。
+#[derive(Debug, Clone)]
+pub struct SpacePlayAll {
+    pub is_continue: bool,
+    /// 继续播放时的稿件 aid。
+    pub oid: Option<i64>,
+    /// 播放全部时从已加载列表的第几条开始。
+    pub index: Option<i64>,
+    pub media_id: i64,
+    pub media_type: Option<i64>,
+    pub desc: bool,
+    pub sort_field: Option<i64>,
+    pub count: Option<i64>,
+}
+
+/// 算「播放全部 / 继续播放」的参数。`None` 表示什么都不做。
+/// `items_with_cid` 是已加载稿件各自有没有 `cid`。
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn space_play_all(
+    kind: SpaceArchiveKind,
+    button_text: Option<String>,
+    button_uri: Option<String>,
+    mid: i64,
+    season_id: Option<i64>,
+    series_id: Option<i64>,
+    order: SpaceArchiveOrder,
+    sort: SpaceArchiveSort,
+    count: Option<i64>,
+    items_with_cid: Vec<bool>,
+) -> Option<SpacePlayAll> {
+    rules::space_play_all(
+        archive_tab(kind),
+        button_text.as_deref(),
+        button_uri.as_deref(),
+        mid,
+        season_id,
+        series_id,
+        archive_order(order),
+        archive_sort(sort),
+        count,
+        &items_with_cid,
+    )
+    .map(|p| SpacePlayAll {
+        is_continue: p.is_continue,
+        oid: p.oid,
+        index: p.index,
+        media_id: p.media_id,
+        media_type: p.media_type,
+        desc: p.desc,
+        sort_field: p.sort_field,
+        count: p.count,
+    })
+}
+
+/// 空间「收藏」页首屏某一组是否到底。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_fav_group_is_end(total: Option<i64>, loaded: i64) -> bool {
+    rules::space_fav_group_is_end(total, loaded)
+}
+
+/// 空间「收藏」页某一组翻页后是否到底。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_fav_more_is_end(page_len: i64, has_more: Option<bool>) -> bool {
+    rules::space_fav_more_is_end(page_len, has_more)
+}
+
+/// 服务端不下发筛选条时图文页用的筛选项。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_opus_default_filter() -> SpaceTabFilter {
+    rules::space_opus_default_filter().into()
+}
+
+/// 两个图文筛选项是不是同一个（只比 `meta`）。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_tab_filter_same(a: SpaceTabFilter, b: SpaceTabFilter) -> bool {
+    rules::space_tab_filter_same(&a.into(), &b.into())
+}
+
+/// 网页投稿 / 合集列表的总页数。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_web_total_pages(count: i64, page_size: i64) -> i64 {
+    rules::space_web_total_pages(count, page_size)
+}
+
+/// 网页投稿 / 合集列表是否到底。
+#[flutter_rust_bridge::frb(sync)]
+pub fn space_web_is_end(
+    page: i64,
+    total_pages: Option<i64>,
+    count: Option<i64>,
+    loaded: i64,
+) -> bool {
+    rules::space_web_is_end(page, total_pages, count, loaded)
 }

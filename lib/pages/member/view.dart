@@ -42,6 +42,8 @@ import 'package:kilikili/utils/page_utils.dart';
 import 'package:kilikili/utils/platform_utils.dart';
 import 'package:kilikili/utils/utils.dart';
 import 'package:kilikili/services/rust/rust_relation.dart';
+import 'package:kilikili/services/rust/rust_space.dart'
+    show SpaceMenuItem, spaceMenuItems;
 import 'package:kilikili/services/rust/rust_user.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -360,230 +362,140 @@ class _MemberPageState extends State<MemberPage> {
     ),
     PopupMenuButton(
       icon: const Icon(Icons.more_vert),
-      itemBuilder: (_) => <PopupMenuEntry>[
-        if (_userController.account.mid != _mid) ...[
-          PopupMenuItem(
-            onTap: () => _userController.blockUser(context),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.block, size: 19),
-                const SizedBox(width: 10),
-                Text(
-                  _userController.relation.value != 128 ? '加入黑名单' : '移除黑名单',
-                ),
-              ],
-            ),
-          ),
-          if (_userController.account.isLogin &&
-              _userController.isFollowed == 1)
-            PopupMenuItem(
-              onTap: _userController.onRemoveFan,
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.remove_circle_outline_outlined, size: 19),
-                  SizedBox(width: 10),
-                  Text('移除粉丝'),
-                ],
-              ),
-            ),
-        ],
-        PopupMenuItem(
-          onTap: _userController.shareUser,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.share_outlined, size: 19),
-              const SizedBox(width: 10),
-              Text(
-                _userController.account.mid != _mid ? '分享UP主' : '分享我的主页',
-              ),
-            ],
-          ),
-        ),
-        if (PlatformUtils.isMobile)
-          PopupMenuItem(
-            onTap: _createShortcut,
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.add_box_outlined, size: 19),
-                SizedBox(width: 10),
-                Text('添加至桌面'),
-              ],
-            ),
-          ),
-        // if (_userController.hasCharge)
-        //   PopupMenuItem(
-        //     onTap: () => UpowerRankPage.toUpowerRank(
-        //       mid: _userController.mid,
-        //       name: _userController.username ?? '',
-        //       count: _userController.chargeCount,
-        //     ),
-        //     child: const Row(
-        //       mainAxisSize: MainAxisSize.min,
-        //       children: [
-        //         Icon(Icons.electric_bolt, size: 19),
-        //         SizedBox(width: 10),
-        //         Text('充电排行榜'),
-        //       ],
-        //     ),
-        //   ),
-        // if (_userController.hasGuard)
-        //   PopupMenuItem(
-        //     onTap: () => MemberGuard.toMemberGuard(
-        //       mid: _userController.mid,
-        //       name: _userController.username ?? '',
-        //       count: _userController.guardCount,
-        //     ),
-        //     child: const Row(
-        //       mainAxisSize: MainAxisSize.min,
-        //       children: [
-        //         Icon(Icons.anchor, size: 19),
-        //         SizedBox(width: 10),
-        //         Text('大航海舰队'),
-        //       ],
-        //     ),
-        //   ),
-        if (Get.isRegistered<MemberContributeCtr>(tag: _heroTag))
-          PopupMenuItem(
-            onTap: _toWebArchive,
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.extension_outlined, size: 19),
-                SizedBox(width: 10),
-                Text('网页投稿'),
-              ],
-            ),
-          ),
-        if (_userController.account.isLogin)
-          if (_userController.mid == _userController.account.mid) ...[
-            if ((_userController
-                        .loadingState
-                        .value
-                        .dataOrNull
-                        ?.card
-                        ?.vipStatus ??
-                    0) >
-                0)
-              PopupMenuItem(
-                onTap: _userController.vipExpAdd,
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.upcoming_outlined, size: 19),
-                    SizedBox(width: 10),
-                    Text('大会员经验'),
-                  ],
-                ),
-              ),
-            PopupMenuItem(
-              onTap: () => Get.to(const LoginDevicesPage()),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.devices, size: 18),
-                  SizedBox(width: 10),
-                  Text('登录设备'),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              onTap: () => Get.to(
-                const LogPage(),
-                arguments: LoginLogController(),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.login, size: 18),
-                  SizedBox(width: 10),
-                  Text('登录记录'),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              onTap: () => Get.to(
-                const LogPage(),
-                arguments: CoinLogController(),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(FontAwesomeIcons.b, size: 16),
-                  SizedBox(width: 10),
-                  Text('硬币记录'),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              onTap: () => Get.to(
-                const LogPage(),
-                arguments: ExpLogController(),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.linear_scale, size: 18),
-                  SizedBox(width: 10),
-                  Text('经验记录'),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              onTap: () => Get.toNamed('/spaceSetting'),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.settings_outlined, size: 19),
-                  SizedBox(width: 10),
-                  Text('空间设置'),
-                ],
-              ),
-            ),
-          ] else ...[
-            if (_userController.isFollow)
-              PopupMenuItem(
-                onTap: _showFollowTime,
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.more_time_outlined, size: 19),
-                    SizedBox(width: 10),
-                    Text('关注时间'),
-                  ],
-                ),
-              ),
-            const PopupMenuDivider(),
-            PopupMenuItem(
-              onTap: () => showMemberReportDialog(
-                context,
-                name: _userController.username,
-                mid: _mid,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.error_outline,
-                    size: 19,
-                    color: theme.error,
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    '举报',
-                    style: TextStyle(color: theme.error),
-                  ),
-                ],
-              ),
-            ),
-          ],
-      ],
+      itemBuilder: (_) => _menuEntries(theme),
     ),
     const SizedBox(width: 4),
   ];
+
+  PopupMenuItem _menuItem(
+    VoidCallback onTap,
+    IconData icon,
+    String text, {
+    double size = 19,
+    Color? color,
+  }) => PopupMenuItem(
+    onTap: onTap,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: size, color: color),
+        const SizedBox(width: 10),
+        Text(text, style: color == null ? null : TextStyle(color: color)),
+      ],
+    ),
+  );
+
+  /// 有哪几项、按什么顺序由 Rust 定（`bili_domain::space_rules`，#460），
+  /// 这里只给每一项配文案、图标与动作。
+  List<PopupMenuEntry> _menuEntries(ColorScheme theme) {
+    final account = _userController.account;
+    final owner = account.mid == _mid;
+    final items = spaceMenuItems(
+      owner: owner,
+      loggedIn: account.isLogin,
+      relation: _userController.relation.value,
+      followedMe: _userController.isFollowed == 1,
+      vip:
+          (_userController.loadingState.value.dataOrNull?.card?.vipStatus ??
+              0) >
+          0,
+      shortcut: PlatformUtils.isMobile,
+      webArchive: Get.isRegistered<MemberContributeCtr>(tag: _heroTag),
+    );
+    return [
+      for (final item in items) ...switch (item) {
+        SpaceMenuItem.block => [
+          _menuItem(
+            () => _userController.blockUser(context),
+            Icons.block,
+            !_userController.isBlocked ? '加入黑名单' : '移除黑名单',
+          ),
+        ],
+        SpaceMenuItem.removeFan => [
+          _menuItem(
+            _userController.onRemoveFan,
+            Icons.remove_circle_outline_outlined,
+            '移除粉丝',
+          ),
+        ],
+        SpaceMenuItem.share => [
+          _menuItem(
+            _userController.shareUser,
+            Icons.share_outlined,
+            owner ? '分享我的主页' : '分享UP主',
+          ),
+        ],
+        SpaceMenuItem.shortcut => [
+          _menuItem(_createShortcut, Icons.add_box_outlined, '添加至桌面'),
+        ],
+        SpaceMenuItem.webArchive => [
+          _menuItem(_toWebArchive, Icons.extension_outlined, '网页投稿'),
+        ],
+        SpaceMenuItem.vipExp => [
+          _menuItem(
+            _userController.vipExpAdd,
+            Icons.upcoming_outlined,
+            '大会员经验',
+          ),
+        ],
+        SpaceMenuItem.loginDevices => [
+          _menuItem(
+            () => Get.to(const LoginDevicesPage()),
+            Icons.devices,
+            '登录设备',
+            size: 18,
+          ),
+        ],
+        SpaceMenuItem.loginLog => [
+          _menuItem(
+            () => Get.to(const LogPage(), arguments: LoginLogController()),
+            Icons.login,
+            '登录记录',
+            size: 18,
+          ),
+        ],
+        SpaceMenuItem.coinLog => [
+          _menuItem(
+            () => Get.to(const LogPage(), arguments: CoinLogController()),
+            FontAwesomeIcons.b,
+            '硬币记录',
+            size: 16,
+          ),
+        ],
+        SpaceMenuItem.expLog => [
+          _menuItem(
+            () => Get.to(const LogPage(), arguments: ExpLogController()),
+            Icons.linear_scale,
+            '经验记录',
+            size: 18,
+          ),
+        ],
+        SpaceMenuItem.spaceSetting => [
+          _menuItem(
+            () => Get.toNamed('/spaceSetting'),
+            Icons.settings_outlined,
+            '空间设置',
+          ),
+        ],
+        SpaceMenuItem.followTime => [
+          _menuItem(_showFollowTime, Icons.more_time_outlined, '关注时间'),
+        ],
+        SpaceMenuItem.report => [
+          const PopupMenuDivider(),
+          _menuItem(
+            () => showMemberReportDialog(
+              context,
+              name: _userController.username,
+              mid: _mid,
+            ),
+            Icons.error_outline,
+            '举报',
+            color: theme.error,
+          ),
+        ],
+      },
+    ];
+  }
 
   Widget get _buildBody => tabBarView(
     hitTestBehavior: .translucent,

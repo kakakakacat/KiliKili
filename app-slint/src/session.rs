@@ -154,6 +154,8 @@ pub mod api {
     pub const SORT_FOLLOW_TAG: &str = "/x/relation/tags/update_sort";
     // 黑名单（#431），基线 `Api.blackList`
     pub const BLACK_LIST: &str = "/x/relation/blacks";
+    // 播放全部的播放列表（#433），基线 `Api.mediaList`（调用点写死 `Accounts.main`）
+    pub const MEDIA_LIST: &str = "/x/v2/medialist/resource/list";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -487,6 +489,7 @@ mod tests {
             api::DEL_FOLLOW_TAG,
             api::SORT_FOLLOW_TAG,
             api::BLACK_LIST,
+            api::MEDIA_LIST,
         ] {
             assert_eq!(slot(p), AccountType::Main, "{p}");
         }

@@ -1,7 +1,4 @@
-import 'dart:math';
-
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/models/common/member/tab_type.dart';
 import 'package:kilikili/pages/common/common_data_controller.dart';
 import 'package:kilikili/pages/member/reserve_item.dart';
 import 'package:kilikili/services/rust/rust_space.dart';
@@ -32,11 +29,11 @@ class MemberController extends CommonDataController<SpacePage, SpacePage?>
   int? silence;
 
   int? isFollowed; // 被关注
+  /// 关系状态。怎么从空间主页拼出来、各操作后怎么变，规则都在
+  /// `bili_domain::space_rules`（#457）。
   RxInt relation = 0.obs;
-  bool get isFollow {
-    final relation = this.relation.value;
-    return relation != 0 && relation != 128 && relation != -1;
-  }
+  bool get isFollow => spaceRelationIsFollow(status: relation.value);
+  bool get isBlocked => spaceRelationIsBlocked(status: relation.value);
 
   SpaceSetting? spaceSetting;
   List<SpaceTab2>? tab2;
@@ -92,67 +89,33 @@ class MemberController extends CommonDataController<SpacePage, SpacePage?>
 
     reserves = data.reservations.map(MemberReserveItem.new).toList();
 
-    switch (data.relation?.toInt()) {
-      case -1:
-        relation.value = 128;
-      case -999:
-        if (data.guestRelation == -1) {
-          relation.value = -1;
-        }
-      default:
-        relation.value = card?.relation?.isFollow == 1
-            ? data.relSpecial == 1
-                  ? -10
-                  : card?.relation?.status?.toInt() ?? 2
-            : data.relation?.toInt() ?? 0;
+    // `null` 表示沿用当前值。
+    if (data.relationStatus?.toInt() case final status?) {
+      relation.value = status;
     }
+    // 已按设置过滤好、初始下标也已选好。
     tab2 = data.tab2.toList();
     live = data.live;
     silence = card?.silence?.toInt();
     hasSeasonOrSeries = data.hasSeasonOrSeries;
-    tab2!.retainWhere((item) => MemberTabType.contains(item.param!));
     if (tab2!.isNotEmpty) {
-      if (!data.hasItem && tab2!.first.param == 'home') {
-        // remove empty home tab
-        tab2!.removeAt(0);
-      }
-      if (tab2!.isNotEmpty) {
-        int initialIndex = -1;
-        MemberTabType memberTab = Pref.memberTab;
-        if (memberTab != MemberTabType.def) {
-          initialIndex = tab2!.indexWhere((item) {
-            return item.param == memberTab.name;
-          });
-        }
-        if (initialIndex == -1) {
-          // 服务端的 `video` 与 tab2 里的 `contribute` 是同一个 tab。
-          // 基线在这里就地改写 `data.defaultTab`；Rust 的结构不可变，
-          // 改写落到这个局部变量上。
-          final defaultTab = data.defaultTab == 'video'
-              ? 'contribute'
-              : data.defaultTab;
-          initialIndex = tab2!.indexWhere((item) {
-            return item.param == defaultTab;
-          });
-        }
-        tabs = tab2!
-            .map(
-              (item) => Tab(
-                child: Text(
-                  item.title ?? '',
-                  softWrap: false,
-                  overflow: .fade,
-                ),
+      tabs = tab2!
+          .map(
+            (item) => Tab(
+              child: Text(
+                item.title ?? '',
+                softWrap: false,
+                overflow: .fade,
               ),
-            )
-            .toList();
-        tabController?.dispose();
-        tabController = TabController(
-          vsync: this,
-          length: tabs.length,
-          initialIndex: max(0, initialIndex),
-        );
-      }
+            ),
+          )
+          .toList();
+      tabController?.dispose();
+      tabController = TabController(
+        vsync: this,
+        length: tabs.length,
+        initialIndex: data.initialTab.toInt(),
+      );
     }
     if (mid == account.mid) {
       spaceSetting = data.setting;
@@ -166,18 +129,8 @@ class MemberController extends CommonDataController<SpacePage, SpacePage?>
     profileError.value = errMsg ?? '请求失败';
     // 各标签独立取数，资料失败不能清掉已加载内容或重置正在浏览的标签。
     if (tabController != null) return true;
-    // 取不到空间信息时的兜底 tab。FRB 的列表字段是非空的，所以这里的
-    // `items` 要显式给空表，不能像基线那样省掉。
-    tab2 = const [
-      SpaceTab2(title: '动态', param: 'dynamic', items: []),
-      SpaceTab2(
-        title: '投稿',
-        param: 'contribute',
-        items: [SpaceTab2Item(title: '视频', param: 'video', filters: [])],
-      ),
-      SpaceTab2(title: '收藏', param: 'favorite', items: []),
-      SpaceTab2(title: '追番', param: 'bangumi', items: []),
-    ];
+    // 取不到空间信息时的兜底 tab。
+    tab2 = fallbackTab2();
     tabs = tab2!.map((item) => Tab(text: item.title)).toList();
     tabController?.dispose();
     tabController = TabController(
@@ -197,10 +150,18 @@ class MemberController extends CommonDataController<SpacePage, SpacePage?>
   @override
   Future<void> onReload() => queryData();
 
+  /// 兜底标签由 Rust 给。单独成方法，是因为不带原生库的 Dart 测试走得到
+  /// 这条失败路径，要能替换掉这次同步调用。
+  @visibleForTesting
+  List<SpaceTab2> fallbackTab2() => spaceFallbackTab2();
+
   @override
   Future<LoadingState<SpacePage>> customGetData() => RustSpace.spacePage(
     mid: mid,
     fromViewAid: fromViewAid,
+    // `def`（默认）在 Rust 侧按「没偏好」处理。
+    preferredTab: Pref.memberTab.name,
+    showShop: Pref.showMemberShop,
   );
 
   void blockUser(BuildContext context) {
@@ -213,7 +174,7 @@ class MemberController extends CommonDataController<SpacePage, SpacePage?>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('提示'),
-        content: Text(relation.value != 128 ? '确定拉黑UP主?' : '从黑名单移除UP主'),
+        content: Text(!isBlocked ? '确定拉黑UP主?' : '从黑名单移除UP主'),
         actions: [
           TextButton(
             onPressed: () {
@@ -246,21 +207,21 @@ class MemberController extends CommonDataController<SpacePage, SpacePage?>
   }
 
   Future<void> _onBlock() async {
-    final isBlocked = relation.value == 128;
+    final status = relation.value;
     final res = await RustVideoWrite.relationMod(
       mid: mid,
-      act: isBlocked ? 6 : 5,
+      act: spaceRelationBlockAct(status: status),
       reSrc: 11,
     );
     if (res.isSuccess) {
-      relation.value = isBlocked ? 0 : 128;
+      relation.value = spaceRelationAfterBlock(status: status);
     }
   }
 
   void onFollow(BuildContext context) {
     if (mid == account.mid) {
       Get.toNamed('/editProfile');
-    } else if (relation.value == 128) {
+    } else if (isBlocked) {
       _onBlock();
     } else {
       if (!account.isLogin) {
@@ -286,9 +247,7 @@ class MemberController extends CommonDataController<SpacePage, SpacePage?>
     final res = await RustVideoWrite.relationMod(mid: mid, act: 7, reSrc: 11);
     if (res.isSuccess) {
       isFollowed = null;
-      if (relation.value == 4) {
-        relation.value = 2;
-      }
+      relation.value = spaceRelationAfterRemoveFan(status: relation.value);
       SmartDialog.showToast('移除成功');
     } else {
       res.toast();

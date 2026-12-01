@@ -67,7 +67,7 @@ export global Mine {
     // 页面露面 / 手动刷新。
     callback open();
     callback refresh();
-    // 点头像或昵称：未登录进登录页，登录了进个人空间（模块 6，暂提示）。
+    // 点头像或昵称：未登录进登录页，登录了进自己的空间（#459）。
     callback profile();
     // 长按 / 右键头像：进登录页（基线 `onLogin(true)`，用来加账号）。
     callback profile-alt();
@@ -176,7 +176,7 @@ component ToolCapsule inherits Rectangle {
 }
 
 // 等级标签。基线用等级图片；这里画同样大小的文字标签。
-component LevelTag inherits Rectangle {
+export component LevelTag inherits Rectangle {
     in property <int> level;
     in property <bool> senior;
     height: 16px;

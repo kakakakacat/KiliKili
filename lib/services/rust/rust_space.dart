@@ -33,8 +33,29 @@ export 'package:kilikili/rust/api/space.dart'
         SpaceArchiveSearchPage,
         SpaceArchiveSort,
         SpaceArchiveTag,
+        spaceArchiveOutcome,
+        SpaceArchiveOutcome,
+        spaceArchiveQuery,
+        SpaceArchiveQuery,
         spaceArticleIsEnd,
         spaceAudioIsEnd,
+        spaceContributeItems,
+        spaceFallbackTab2,
+        spaceFavGroupIsEnd,
+        spaceFavMoreIsEnd,
+        spaceMenuItems,
+        SpaceMenuItem,
+        spaceOpusDefaultFilter,
+        spacePlayAll,
+        SpacePlayAll,
+        spaceRelationAfterBlock,
+        spaceRelationAfterRemoveFan,
+        spaceRelationBlockAct,
+        spaceRelationIsBlocked,
+        spaceRelationIsFollow,
+        spaceTabFilterSame,
+        spaceWebIsEnd,
+        spaceWebTotalPages,
         SpaceArticlePage,
         SpaceAudioPage,
         SpaceCheesePage,
@@ -371,9 +392,15 @@ abstract final class RustSpace {
   ///
   /// [fromViewAid] 是从视频页点进来时带的稿件 id，服务端据此把那条稿件
   /// 排到投稿列表前面。
+  ///
+  /// [preferredTab]（`null` 表示没偏好）与 [showShop] 是用户设置：返回的
+  /// `tab2` 已按它们过滤、`initialTab` 已选好（规则在
+  /// `bili_domain::space_rules`，#457）。
   static Future<LoadingState<rust_api.SpacePage>> spacePage({
     required int mid,
     String? fromViewAid,
+    String? preferredTab,
+    bool showShop = false,
   }) async {
     if (!RustCore.isReady) return const Error(_notReady);
     try {
@@ -388,6 +415,8 @@ abstract final class RustSpace {
         ),
         mid: mid,
         fromViewAid: fromViewAid,
+        preferredTab: preferredTab,
+        showShop: showShop,
         accessKey: account.accessKey,
         appkey: Constants.appKey,
         appsec: Constants.appSec,

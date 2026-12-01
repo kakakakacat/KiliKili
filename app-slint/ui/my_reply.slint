@@ -1,0 +1,277 @@
+// 我的评论（#432，EPIC #351 模块 5）。照 Flutter `MyReply`：本地记录的、自己
+// 发过的评论，按时间倒序；顶栏「导出」「导入」（剪贴板 / 本地文件），每条可
+// 删除，点条目去原视频。
+//
+// 记录的读写、格式（`bili_api::reply_grpc_store`）、排序与跳转都在 Rust
+// （src/my_reply.rs），这里只摆放、把点击交回去。正文复用评论区的 `ReplyText`。
+import { Theme } from "theme.slint";
+import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { ReplyPicture, PictureGrid } from "reply_list.slint";
+import { TopBar } from "follow_page.slint";
+import { Scrim } from "follow_tags.slint";
+import { IconButton } from "popular_page.slint";
+import { ConfirmLayer, MenuRow } from "history_page.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct MyReplyRow {
+    name: string,
+    face: image,
+    face-url: string,
+    level: int,
+    // 年度大会员：昵称用粉色（基线 `vipColor`）。
+    vip: bool,
+    // 「3小时前 • IP属地：上海」。
+    meta: string,
+    message: [ReplyTextSpan],
+    pictures: [ReplyPicture],
+    // 点赞数，0 为空串。
+    like: string,
+}
+
+export global MyReply {
+    in property <[MyReplyRow]> items;
+    // 弹出的选项框（基线 SimpleDialog）：空 = 不显示。选第 i 项回 `choose(i)`。
+    in property <[string]> menu-items;
+    // 删除确认框的正文：空串不显示。
+    in property <string> confirm-text;
+
+    callback refresh();
+    callback open-item(int);
+    callback more(int);
+    callback export();
+    callback import();
+    callback choose(int);
+    callback menu-close();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+component LevelBadge inherits Rectangle {
+    in property <int> level;
+    property <color> tint: level >= 6 ? #ff6c00 : Theme.outline;
+    width: label.preferred-width + 8px;
+    height: 14px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: tint;
+    label := Text {
+        text: "LV" + root.level;
+        color: root.tint;
+        font-size: 9px;
+        font-weight: 600;
+    }
+}
+
+// 一条评论（基线 `ReplyItemGrpc`，replyLevel 0：头像、昵称、等级、时间与属地、
+// 正文、配图；这里只留「⋮」，赞 / 踩 / 回复要在原评论区里做）。
+component MyReplyItem inherits Rectangle {
+    in property <MyReplyRow> item;
+    in property <int> index;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            MyReply.open-item(root.index);
+        }
+    }
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 4px;
+        padding-top: 12px;
+        padding-bottom: 8px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            height: 36px;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                y: 1px;
+                border-radius: 17px;
+                clip: true;
+                background: Theme.secondary-container;
+                Image {
+                    source: item.face;
+                    image-fit: cover;
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text {
+                        text: item.name;
+                        color: item.vip ? #fb7299 : Theme.outline;
+                        font-size: 13px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+
+                    LevelBadge {
+                        y: (parent.height - self.height) / 2;
+                        level: item.level;
+                    }
+                }
+
+                Text {
+                    text: item.meta;
+                    color: Theme.outline;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                width: 36px;
+                height: 36px;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    MyReply.more(root.index);
+                }
+            }
+        }
+
+        VerticalLayout {
+            padding-left: 44px;
+            padding-right: 8px;
+            spacing: 6px;
+            ReplyText {
+                spans: item.message;
+                font-size: 14px;
+                // 正文里的链接与点条目一样：去原处。
+                link(url) => {
+                    MyReply.open-item(root.index);
+                }
+            }
+
+            if item.pictures.length > 0: PictureGrid {
+                pics: item.pictures;
+            }
+
+            if item.like != "": HorizontalLayout {
+                alignment: start;
+                spacing: 4px;
+                height: 20px;
+                Image {
+                    source: @image-url("icons/thumb_up.svg");
+                    width: 14px;
+                    height: 14px;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Theme.outline;
+                }
+
+                Text {
+                    text: item.like;
+                    color: Theme.outline;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.surface-container-highest;
+        }
+    }
+}
+
+export component MyReplyPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "我的评论";
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/upload.svg");
+                clicked => {
+                    MyReply.export();
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/download.svg");
+                clicked => {
+                    MyReply.import();
+                }
+            }
+        }
+
+        body := Rectangle {
+            // 读宽时一栏最宽 760（基线是瀑布流多栏；这里先一栏居中）。
+            property <length> col-w: min(body.width, 760px);
+            list := ScrollView {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                visible: MyReply.items.length > 0;
+                content-height: col.preferred-height + 24px;
+                col := VerticalLayout {
+                    x: (body.width - body.col-w) / 2;
+                    y: 0;
+                    width: body.col-w;
+                    height: self.preferred-height;
+                    for item[i] in MyReply.items: MyReplyItem {
+                        item: item;
+                        index: i;
+                    }
+                }
+            }
+
+            // 空（基线 `HttpError` 默认文案）。
+            if MyReply.items.length == 0: Text {
+                text: "没有数据";
+                color: Theme.outline;
+                font-size: 14px;
+            }
+        }
+    }
+
+    if MyReply.menu-items.length > 0: Scrim {
+        box-h: menu-box.preferred-height;
+        dismiss => {
+            MyReply.menu-close();
+        }
+        menu-box := VerticalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            for label[i] in MyReply.menu-items: MenuRow {
+                has-icon: false;
+                height: 44px;
+                text: label;
+                clicked => {
+                    MyReply.choose(i);
+                }
+            }
+        }
+    }
+
+    if MyReply.confirm-text != "": ConfirmLayer {
+        title: "删除评论";
+        text: MyReply.confirm-text;
+        ok: "确定";
+        accept => {
+            MyReply.confirm-accept();
+        }
+        cancel => {
+            MyReply.confirm-cancel();
+        }
+    }
+}

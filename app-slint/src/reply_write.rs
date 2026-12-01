@@ -310,6 +310,8 @@ fn send() {
                     ui.set_emote_open(false);
                     STATE.with_borrow_mut(|s| s.compose = None);
                     if let Some(reply) = reply {
+                        // 记进「我的评论」（#432，基线 `GStorage.reply.put`）。
+                        crate::my_reply::record(&reply);
                         let target = match target_pos {
                             None => None,
                             Some((list, rpid)) => match reply::locate(list, rpid) {
@@ -604,6 +606,7 @@ fn delete() {
             match result {
                 Ok(()) => {
                     crate::toast::show(&app, "删除成功", false);
+                    crate::my_reply::forget(rpid);
                     if let Some(i) = reply::locate(list, rpid) {
                         reply::remove(list, i);
                     }

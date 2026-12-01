@@ -97,7 +97,7 @@ export global ReplyFeed {
 }
 
 // 评论配图：九宫格缩略图。
-component PictureGrid inherits Rectangle {
+export component PictureGrid inherits Rectangle {
     in property <[ReplyPicture]> pics;
     property <length> gap: 5px;
     property <length> max-w: min(525px, root.width);

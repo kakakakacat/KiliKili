@@ -160,6 +160,18 @@ pub fn full_date(time: i64, utc_offset_secs: i64) -> String {
     )
 }
 
+/// 带秒的完整日期时间 `yyyy-MM-dd HH:mm:ss`（本地时区），黑名单的「添加时间」
+/// 用（#431）。基线 `DateFormatUtils.format(…, format: longFormatDs)`。
+/// `time == 0` 是接口的「没有」，返回空串，同 [`full_date`]。
+#[must_use]
+pub fn full_date_seconds(time: i64, utc_offset_secs: i64) -> String {
+    if time == 0 {
+        return String::new();
+    }
+    let secs = (time + utc_offset_secs).rem_euclid(60);
+    format!("{}:{secs:02}", full_date(time, utc_offset_secs))
+}
+
 /// 观看记录卡片上的观看时间（本地时区）。基线 `DateFormatUtils.chatFormat`
 /// 的 `isHistory: true` 分支：当天「今天 HH:mm」、前一天「昨天 HH:mm」，
 /// 今年内 `MM-dd HH:mm`，更早 `yyyy-MM-dd HH:mm`。按**日历日**判，未来的
@@ -239,6 +251,16 @@ mod tests {
         assert_eq!(full_date(0, CST), "");
         assert_eq!(full_date(NOW, CST), "2026-11-28 12:00");
         assert_eq!(full_date(NOW - 12 * 3600 - 1, CST), "2026-11-27 23:59");
+    }
+
+    #[test]
+    fn full_date_seconds_appends_seconds() {
+        assert_eq!(full_date_seconds(0, CST), "");
+        assert_eq!(full_date_seconds(NOW, CST), "2026-11-28 12:00:00");
+        assert_eq!(
+            full_date_seconds(NOW - 12 * 3600 - 1, CST),
+            "2026-11-27 23:59:59"
+        );
     }
 
     #[test]

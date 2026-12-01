@@ -23,7 +23,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_api::video_feed;
 use bili_core::{display_format, image_url};
 use bili_domain::video::VideoDetail;
-use bili_domain::video_feed::{FeedFilter, FeedFilterSettings};
+use bili_domain::video_feed::FeedFilter;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -261,7 +261,8 @@ async fn fetch(session: &Session, bvid: &str) -> Result<Entry, LoadError> {
     let ctx = session.context(&anon, api::VIDEO_VIEW);
     let related_ctx = session.context(&anon, api::RELATED);
     let clock = clock();
-    let filter = FeedFilter::compile(&FeedFilterSettings::default())?;
+    // 相关推荐同基线也按本地屏蔽集合过滤（#431）。
+    let filter = FeedFilter::compile(&crate::blacklist::feed_filter_settings())?;
     let (detail, related) = tokio::join!(
         bili_api::client::fetch_video_detail(&transport, &ctx, bvid, &mixin_key, clock.0),
         // 相关推荐是列表，单独按列表的规则重试（#376）。

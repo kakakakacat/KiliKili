@@ -23,6 +23,8 @@ export struct FollowCard {
     // 右侧的「关注 / 已关注」按钮：只在看自己的关注时有。
     show-button: bool,
     following: bool,
+    // 按钮换成别的字（黑名单的「移除」，#431）：非空时画成文字按钮。
+    button-text: string,
 }
 
 export global Follow {
@@ -104,7 +106,7 @@ export global Fans {
 
 // 一行用户（基线 `FollowItem` / `FollowTypeItem`）：头像 45、昵称、签名，
 // 右侧可选「关注 / 已关注」。
-component UserRow inherits Rectangle {
+export component UserRow inherits Rectangle {
     in property <FollowCard> item;
     callback clicked();
     callback long-pressed();
@@ -184,14 +186,14 @@ component UserRow inherits Rectangle {
         width: item.show-button ? btn-text.preferred-width + 30px : 0px;
         height: 30px;
         border-radius: 15px;
-        background: item.following ? Theme.on-inverse-surface : Theme.secondary-container;
+        background: item.button-text != "" ? (btn-touch.has-hover ? Theme.hover-fill : transparent) : item.following ? Theme.on-inverse-surface : Theme.secondary-container;
         btn-text := Text {
-            text: item.following ? "已关注" : "关注";
-            font-size: 12px;
-            color: item.following ? Theme.outline : Theme.on-secondary-container;
+            text: item.button-text != "" ? item.button-text : item.following ? "已关注" : "关注";
+            font-size: item.button-text != "" ? 14px : 12px;
+            color: item.button-text != "" ? Theme.primary : item.following ? Theme.outline : Theme.on-secondary-container;
         }
 
-        TouchArea {
+        btn-touch := TouchArea {
             mouse-cursor: pointer;
             clicked => {
                 root.button();
@@ -223,7 +225,7 @@ component UserRow inherits Rectangle {
 // 用户列表：骨架、错误 / 空态、到底加载、页脚。`max-cell-w` 是每格的最大宽度
 // （基线粉丝页 `SliverGridDelegateWithMaxCrossAxisExtent(smallCardWidth * 2)`；
 // 关注页是单列，给一个够大的值）。行高固定 66，不用 ListView 也能自算高度。
-component UserGrid inherits Rectangle {
+export component UserGrid inherits Rectangle {
     in property <int> count;
     in property <length> max-cell-w: 100000px;
     in property <FeedPhase> phase;
@@ -338,7 +340,7 @@ component UserGrid inherits Rectangle {
     }
 }
 
-component TopBar inherits HorizontalLayout {
+export component TopBar inherits HorizontalLayout {
     in property <string> title;
     callback back();
     height: 52px;

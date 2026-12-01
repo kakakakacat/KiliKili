@@ -5,6 +5,7 @@ import 'package:kilikili/common/widgets/selection_text.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/pages/dynamics/widgets/vote.dart';
+import 'package:kilikili/rust/api/dyn_attach.dart' as attach;
 import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/utils/app_scheme.dart';
 import 'package:kilikili/utils/num_utils.dart';
@@ -74,7 +75,12 @@ Widget? addWidget(
 
       case 'ADDITIONAL_TYPE_RESERVE' when (additional.reserve != null):
         final reserve = additional.reserve!;
-        if (reserve.state != -1 && reserve.title != null) {
+        // 显不显示、按钮写什么、灰不灰、能不能点由 Rust 定
+        // （`bili_domain::dyn_attach`）。
+        if (attach.dynReserveShown(
+          state: reserve.state,
+          title: reserve.title,
+        )) {
           child = InkWell(
             onTap: () {},
             borderRadius: borderRadius,
@@ -146,8 +152,19 @@ Widget? addWidget(
                     Builder(
                       builder: (context) {
                         final btn = reserve.button!;
-                        final isReserved = btn.status == btn.type;
-                        final bool canJump = btn.jumpUrl?.isNotEmpty == true;
+                        final view = attach.dynReserveButton(
+                          input: attach.DynReserveButtonInput(
+                            status: btn.status,
+                            buttonType: btn.type,
+                            jumpText: btn.jumpText,
+                            jumpUrl: btn.jumpUrl,
+                            checkText: btn.checkText,
+                            uncheckText: btn.uncheckText,
+                            disable: btn.disable,
+                          ),
+                        );
+                        final isReserved = view.reserved;
+                        final bool canJump = view.canJump;
                         return FilledButton.tonal(
                           style: FilledButton.styleFrom(
                             foregroundColor: canJump
@@ -174,7 +191,7 @@ Widget? addWidget(
                               ? () => PiliScheme.routePushFromUrl(
                                   btn.jumpUrl!,
                                 )
-                              : btn.disable == 1
+                              : !view.enabled
                               ? null
                               : () async {
                                   final res = await RustDynamic.dynReserve(
@@ -187,23 +204,21 @@ Widget? addWidget(
                                   if (response != null) {
                                     reserve
                                       ..desc2?.text = response.descUpdate
-                                      ..reserveTotal = response.reserveUpdate?.toInt()
+                                      ..reserveTotal = response.reserveUpdate
+                                          ?.toInt()
                                       ..button!.status =
                                           response.finalBtnStatus;
                                     if (context.mounted) {
                                       (context as Element?)?.markNeedsBuild();
                                     }
                                   } else {
-                                    Error(res.errorDetail ?? '动态预约请求失败', code: res.errorCode).toast();
+                                    Error(
+                                      res.errorDetail ?? '动态预约请求失败',
+                                      code: res.errorCode,
+                                    ).toast();
                                   }
                                 },
-                          child: Text(
-                            btn.jumpText != null
-                                ? btn.jumpText!
-                                : isReserved
-                                ? btn.checkText!
-                                : btn.uncheckText!,
-                          ),
+                          child: Text(view.label),
                         );
                       },
                     ),

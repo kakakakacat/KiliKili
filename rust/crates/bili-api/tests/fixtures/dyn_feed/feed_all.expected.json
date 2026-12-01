@@ -397,7 +397,7 @@
           "pub_time": null,
           "pub_ts": null,
           "vip_status": null,
-        "vip_type": null
+          "vip_type": null
         },
         "basic": {
           "comment_id_str": "100000005",
@@ -818,7 +818,9 @@
             "desc1": "预计明天发布",
             "desc2": "10人预约",
             "desc3": null,
+            "desc3_jump_url": null,
             "disable": 0,
+            "has_button": true,
             "jump_text": "去观看",
             "jump_url": "https://example.invalid/r",
             "reserve_total": 10,

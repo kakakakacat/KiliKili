@@ -16,13 +16,21 @@
 //!   回到首页时取，五分钟内不重取（基线 `dynamicPeriod` 默认 5）；进动态页、
 //!   刷新「全部」时清零（基线 `setDynCount()`）。
 //! - **没登录**：不发请求，各标签显示「登录后查看关注动态」+「去登录」。
-//! - **折叠**：服务端折叠的（`visible == false`）先不摆，「展开」随 #491。
+//! - **折叠**（#491）：服务端折叠的（`visible == false`）先不摆；带 `module_fold`
+//!   的那条底下画折叠条，点「展开」把紧跟其后的几条摆出来（哪几条由
+//!   `dyn_card::unfold_range` 定），折叠条随即消失（基线 `onUnfold`）。
 //!
-//! 卡片只做基础几种：文字、图文 / 专栏、稿件 / 合集 / 番剧 / 课程、转发、已失效；
-//! 其余类型画通用占位（#491）。点赞、转发、评论、话题、动态详情都还没迁，
-//! 点了先提示。
+//! 卡片（#490 基础几种 + #491 其余）：文字、图文 / 专栏、稿件 / 合集 / 番剧 / 课程、
+//! 转发、已失效、直播与直播推荐、订阅直播、活动（COMMON_SQUARE）、音频、收藏夹、
+//! 被屏蔽的内容占位；附加卡（稿件 / 预约 / 充电抽奖 / 商品 / 投票 / 通用 / 赛事）、
+//! 争议提示、互动行。还没支持的类型画基线的通用占位。预约按钮与投票面板的
+//! 规则在 `bili_domain::dyn_attach`（投票面板宿主在 `dyn_vote.rs`）。附加卡里的
+//! 链接：视频链接进视频页，其余网页交给系统浏览器（Slint 还没有内置网页页）。
+//! 点赞、转发、评论、话题、动态详情都还没迁，点了先提示。
 //!
-//! 调试：`KK_NAV=…:dyn`、`dyn-tab=n`、`dyn-open=n`、`dyn-orig=n`、`dyn-author=n`；
+//! 调试：`KK_NAV=…:dyn`、`dyn-tab=n`、`dyn-open=n`、`dyn-orig=n`、`dyn-author=n`、
+//! `dyn-unfold=n`、`dyn-part=n,p`（第 n 行的可点处 p，见 `DynFeed.part`）、
+//! `dyn-vote=<vote_id>`（直接开投票面板）、`dyn-vote-pick=i`（点第 i 项）；
 //! `KK_DYN_FIXTURE=<feed/all 响应 JSON>` 不发请求、当作已登录摆这份数据（出图用）。
 
 use std::cell::RefCell;
@@ -34,9 +42,10 @@ use std::time::{Duration, Instant};
 use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
+use bili_domain::dyn_attach;
 use bili_domain::dyn_card::{
-    self, DynArchive, DynCard, DynFeedFilter, DynFeedPage, DynFilterSettings, DynOpenKind, DynTab,
-    DynType, MajorType,
+    self, AdditionalType, DynAdditional, DynArchive, DynCard, DynFeedFilter, DynFeedPage,
+    DynFilterSettings, DynOpenKind, DynTab, DynType, MajorType,
 };
 use bili_domain::dyn_rich::{DynRichAction, DynRichText};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
@@ -47,8 +56,8 @@ use crate::reply_text::{self, Span};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
 use crate::{
-    AppWindow, DynFeed, DynPost, DynRow, DynTabView, FeedPhase, FooterPhase, ReplyPicture,
-    ReplyTextSpan,
+    AppWindow, DynAdd, DynFeed, DynGoods, DynPost, DynRow, DynTabView, FeedPhase, FooterPhase,
+    ReplyPicture, ReplyTextSpan,
 };
 
 /// 页号（`app.slint` 的 `page`）。
@@ -77,16 +86,20 @@ enum Link {
     Space(i64),
     Search(String),
     Video(String),
+    /// 投票面板（投票 id）。
+    Vote(i64),
     /// 还没迁过来的页面，提示它的名字。
     Unsupported(&'static str),
 }
 
 struct Tab {
     kind: DynTab,
-    /// 与 `rows` 一一对应（折叠的已去掉）。
+    /// 这一页拿到的全部卡片（含被折叠、还没展开的）。
     cards: Vec<DynCard>,
-    /// 每张卡正文里有没有被折叠的链接（点开时要用）：(本条, 原动态)。
+    /// 每张卡正文里有没有被折叠的链接（点开时要用）：(本条, 原动态)。与 `cards` 对应。
     folded: Vec<(bool, bool)>,
+    /// 第 r 行摆的是 `cards[row_card[r]]`（折叠的不摆）。
+    row_card: Vec<usize>,
     rows: Rc<VecModel<DynRow>>,
     links: Vec<Link>,
     phase: FeedPhase,
@@ -143,6 +156,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             kind,
             cards: Vec::new(),
             folded: Vec::new(),
+            row_card: Vec::new(),
             rows: Rc::new(VecModel::default()),
             links: Vec::new(),
             phase: FeedPhase::Loading,
@@ -182,6 +196,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_open_author(open_author);
     ui.on_open_topic(|_, _, _| toast("「话题」还没迁移到这个版本"));
     ui.on_link(|t, url| link(t, url.as_str()));
+    ui.on_part(part);
+    ui.on_unfold(unfold);
     ui.on_action(|_, _, which| {
         toast(match which {
             0 => "「转发」还没迁移到这个版本",
@@ -269,6 +285,7 @@ pub fn account_changed() {
             t.loading = false;
             t.cards.clear();
             t.folded.clear();
+            t.row_card.clear();
             t.links.clear();
             t.rows.set_vec(Vec::new());
             t.phase = FeedPhase::Loading;
@@ -458,6 +475,7 @@ fn loaded(i: usize, generation: u64, fresh: bool, result: Result<DynFeedPage, Lo
                 if fresh {
                     t.cards.clear();
                     t.folded.clear();
+                    t.row_card.clear();
                     t.links.clear();
                     t.rows.set_vec(Vec::new());
                     t.scroll_token = t.scroll_token.wrapping_add(1);
@@ -465,10 +483,16 @@ fn loaded(i: usize, generation: u64, fresh: bool, result: Result<DynFeedPage, Lo
                 let from = t.rows.row_count();
                 let raw_empty = page.items.is_empty();
                 let (now, offset) = clock();
-                for card in page.items.into_iter().filter(|c| !c.is_hidden()) {
-                    let (row, folded) = row(&s.covers, t, &card, now, offset);
-                    t.rows.push(row);
-                    t.folded.push(folded);
+                for card in page.items {
+                    // 折叠的先不摆，展开时再建行（`unfold`）。
+                    if card.is_hidden() {
+                        t.folded.push((false, false));
+                    } else {
+                        let (row, folded) = row(&s.covers, t, &card, now, offset);
+                        t.rows.push(row);
+                        t.row_card.push(t.cards.len());
+                        t.folded.push(folded);
+                    }
                     t.cards.push(card);
                 }
                 t.end = raw_empty || page.has_more == Some(false);
@@ -495,7 +519,8 @@ fn loaded(i: usize, generation: u64, fresh: bool, result: Result<DynFeedPage, Lo
         };
         publish_tab(&s.views, i, t);
         if let Some(from) = from {
-            load_images(s, i, from);
+            let end = t.rows.row_count();
+            load_images(s, i, from..end);
         }
     });
 }
@@ -551,6 +576,28 @@ fn row(covers: &Covers, t: &mut Tab, card: &DynCard, now: i64, off: i64) -> (Dyn
             .map_or_else(|| label.to_owned(), display_format::count)
             .into()
     };
+    // 互动行（基线 `dynInteraction`）：只摆文字。
+    let interaction: Vec<SharedString> = card
+        .interaction
+        .iter()
+        .filter_map(|x| x.desc.as_ref()?.text.clone())
+        .filter(|t| !t.is_empty())
+        .map(SharedString::from)
+        .collect();
+    // 折叠条（基线 `_buildFoldItem`）：文字缺省「展开」。
+    let (fold, fold_faces) = match &card.fold {
+        Some(f) => (
+            f.statement
+                .clone()
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| "展开".to_owned()),
+            f.users
+                .iter()
+                .map(|u| picture(covers, u.face.as_deref(), None, None))
+                .collect(),
+        ),
+        None => (String::new(), Vec::new()),
+    };
     (
         DynRow {
             main,
@@ -563,6 +610,9 @@ fn row(covers: &Covers, t: &mut Tab, card: &DynCard, now: i64, off: i64) -> (Dyn
                 .and_then(|s| s.like.as_ref())
                 .and_then(|l| l.status)
                 .unwrap_or(false),
+            interaction: ModelRc::new(VecModel::from(interaction)),
+            fold: fold.into(),
+            fold_faces: ModelRc::new(VecModel::from(fold_faces)),
         },
         (main_folded, orig_folded),
     )
@@ -618,6 +668,12 @@ fn post(
             .filter(|t| !t.is_empty())
             .unwrap_or_default()
             .into();
+        p.dispute = card
+            .dispute
+            .as_ref()
+            .and_then(|d| d.title.clone())
+            .unwrap_or_default()
+            .into();
     }
     let content = card.content.as_ref();
     let major = content.and_then(|c| c.major.as_ref());
@@ -666,9 +722,68 @@ fn post(
                 video(covers, &mut p, arc);
             }
         }
+        // 直播推荐（基线 `liveRcmdPanel`）；没有数据时什么也不画。
+        DynType::LiveRcmd => {
+            if let Some(l) = major.and_then(|m| m.live_rcmd.as_ref()) {
+                live(covers, &mut p, l);
+            }
+        }
+        // 订阅里的直播（基线 `livePanelSub`，只认 `MAJOR_TYPE_SUBSCRIPTION_NEW`）。
+        DynType::SubscriptionNew if major.is_some_and(|m| m.kind == MajorType::SubscriptionNew) => {
+            if let Some(l) = major.and_then(|m| m.subscription_live.as_ref()) {
+                live(covers, &mut p, l);
+            }
+        }
+        // 老式直播卡（基线 `livePanel`）：120×75 封面、标题、`desc_first`、右侧状态。
+        DynType::Live => {
+            if let Some(l) = major.and_then(|m| m.live.as_ref()) {
+                p.row_kind = 1;
+                p.row_cover_url = thumb(l.cover.as_deref()).into();
+                p.row_cover = cached(covers, &p.row_cover_url);
+                p.row_title = l.title.clone().unwrap_or_default().into();
+                p.row_desc = l.desc_first.clone().unwrap_or_default().into();
+                p.row_badge = l.badge.clone().unwrap_or_default().into();
+                p.row_badge_accent = l.live_state == Some(1);
+            }
+        }
+        // 活动（基线 `DYNAMIC_TYPE_COMMON_SQUARE`）：`common`，没有再看 `upower_common`。
+        DynType::CommonSquare => {
+            if let Some(c) = major.and_then(|m| m.common.as_ref().or(m.upower_common.as_ref())) {
+                p.mini = true;
+                p.mini_cover_url = thumb(c.cover.as_deref()).into();
+                p.mini_cover = cached(covers, &p.mini_cover_url);
+                p.mini_title = format!(
+                    "{}{}",
+                    c.title_prefix.as_deref().unwrap_or_default(),
+                    c.title.as_deref().unwrap_or_default()
+                )
+                .into();
+                p.mini_desc = c.desc.clone().unwrap_or_default().into();
+            }
+        }
+        // 音频（基线 `DYNAMIC_TYPE_MUSIC`）：点了进音频页（模块 11，先提示）。
+        DynType::Music => {
+            if let Some(m) = major.and_then(|m| m.music.as_ref()) {
+                p.mini = true;
+                p.mini_cover_url = thumb(m.cover.as_deref()).into();
+                p.mini_cover = cached(covers, &p.mini_cover_url);
+                p.mini_title = m.title.clone().unwrap_or_default().into();
+                p.mini_desc = m.label.clone().unwrap_or_default().into();
+            }
+        }
+        // 收藏夹（基线 `DYNAMIC_TYPE_MEDIALIST`）：180×110 封面带角标、粗体标题、副标题。
+        DynType::Medialist => {
+            if let Some(m) = major.and_then(|m| m.medialist.as_ref()) {
+                p.row_kind = 2;
+                p.row_cover_url = thumb(m.cover.as_deref()).into();
+                p.row_cover = cached(covers, &p.row_cover_url);
+                p.row_title = m.title.clone().unwrap_or_default().into();
+                p.row_desc = m.sub_title.clone().unwrap_or_default().into();
+                p.row_badge = m.badge.clone().unwrap_or_default().into();
+            }
+        }
         _ => {
-            // 基线 `module` 的 default 分支文案；直播 / 活动 / 音频 / 收藏夹等
-            // 卡片随 #491。
+            // 基线 `module` 的 default 分支文案。
             p.placeholder = format!(
                 "暂未支持的类型: \n{}\n{}",
                 card.id_str.as_deref().unwrap_or_default(),
@@ -677,7 +792,147 @@ fn post(
             .into();
         }
     }
+    // 被屏蔽的内容（基线 `blockedItem`，不看动态类型）。
+    if let Some(b) = major.and_then(|m| m.blocked.as_ref()) {
+        p.blocked = true;
+        p.blocked_title = b.title.clone().unwrap_or_default().into();
+        p.blocked_hint = b.hint_message.clone().unwrap_or_default().into();
+        p.blocked_button = b.button_text.clone().unwrap_or_default().into();
+    }
+    if let Some(a) = content.and_then(|c| c.additional.as_ref()) {
+        p.add = additional(covers, a);
+    }
     (p, folded)
+}
+
+fn live(covers: &Covers, p: &mut DynPost, l: &dyn_card::DynLivePlay) {
+    p.live = true;
+    p.live_cover_url = thumb(l.cover.as_deref()).into();
+    p.live_cover = cached(covers, &p.live_cover_url);
+    p.live_title = l.title.clone().unwrap_or_default().into();
+    p.live_area = l.area_name.clone().unwrap_or_default().into();
+    p.live_watched = l.watched_text.clone().unwrap_or_default().into();
+    p.live_on = l.live_status == Some(1);
+}
+
+fn text(v: Option<&String>) -> SharedString {
+    v.map(String::as_str).unwrap_or_default().into()
+}
+
+/// 附加卡（基线 `addWidget`）。显不显示、预约按钮写什么由 `dyn_attach` 定。
+fn additional(covers: &Covers, a: &DynAdditional) -> DynAdd {
+    let mut d = DynAdd::default();
+    let cover = |d: &mut DynAdd, url: Option<&str>| {
+        d.cover_url = thumb(url).into();
+        d.cover = cached(covers, &d.cover_url);
+    };
+    match a.kind {
+        AdditionalType::Ugc => {
+            if let Some(u) = &a.ugc {
+                d.kind = 1;
+                d.title = text(u.title.as_ref());
+                d.desc = text(u.desc_second.as_ref());
+                cover(&mut d, u.cover.as_deref());
+            }
+        }
+        AdditionalType::Reserve => {
+            if let Some(r) = a.reserve.as_ref().filter(|r| r.shown()) {
+                d.kind = 2;
+                d.title = text(r.title.as_ref());
+                // 基线：desc1，再隔四个空格接 desc2。
+                let mut desc = r
+                    .desc1
+                    .clone()
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_default();
+                if let Some(d2) = r.desc2.as_deref().filter(|t| !t.is_empty()) {
+                    desc.push_str("    ");
+                    desc.push_str(d2);
+                }
+                d.desc = desc.into();
+                d.gift = text(r.desc3.as_ref().filter(|t| !t.is_empty()));
+                if let Some(b) = r.button() {
+                    d.button = b.label.into();
+                    d.button_enabled = b.enabled;
+                    d.button_dim = b.reserved && !b.can_jump;
+                }
+            }
+        }
+        AdditionalType::UpowerLottery => {
+            if let Some(u) = &a.upower_lottery {
+                d.kind = 3;
+                d.title = text(u.title.as_ref());
+                d.desc = text(u.hint.as_ref());
+                d.gift = text(u.desc.as_ref().filter(|t| !t.is_empty()));
+                d.button = text(u.button_text.as_ref());
+                d.button_enabled = true;
+            }
+        }
+        AdditionalType::Goods => {
+            if !a.goods.is_empty() {
+                d.kind = 4;
+                let goods: Vec<DynGoods> = a
+                    .goods
+                    .iter()
+                    .map(|g| {
+                        let url: SharedString = thumb(g.cover.as_deref()).into();
+                        DynGoods {
+                            name: text(g.name.as_ref()),
+                            price: text(g.price.as_ref()),
+                            cover: cached(covers, &url),
+                            cover_url: url,
+                            button: text(g.jump_desc.as_ref()),
+                        }
+                    })
+                    .collect();
+                d.goods = ModelRc::new(VecModel::from(goods));
+            }
+        }
+        AdditionalType::Vote => {
+            if let Some(v) = &a.vote {
+                d.kind = 5;
+                d.title = text(v.title.as_ref());
+                d.desc = format!(
+                    "{}{}",
+                    display_format::count(v.join_num.unwrap_or(0)),
+                    dyn_attach::VOTE_JOIN_SUFFIX
+                )
+                .into();
+                d.button = "参与".into();
+                d.button_enabled = true;
+            }
+        }
+        AdditionalType::Common => {
+            if let Some(c) = &a.common {
+                d.kind = 6;
+                d.title = text(c.title.as_ref());
+                d.desc = text(c.desc1.as_ref());
+                d.desc2 = text(c.desc2.as_ref());
+                cover(&mut d, c.cover.as_deref());
+                d.button = text(c.button_text.as_ref());
+                d.button_enabled = true;
+            }
+        }
+        AdditionalType::Match => {
+            if let Some(m) = &a.match_card {
+                d.kind = 7;
+                d.title = text(m.title.as_ref());
+                d.desc = text(m.sub_title.as_ref());
+                d.left_name = text(m.left_team.as_ref());
+                d.left_pic_url = thumb(m.left_pic.as_deref()).into();
+                d.left_pic = cached(covers, &d.left_pic_url);
+                d.right_name = text(m.right_team.as_ref());
+                d.right_pic_url = thumb(m.right_pic.as_deref()).into();
+                d.right_pic = cached(covers, &d.right_pic_url);
+                d.center_top = text(m.center_top.as_ref());
+                d.center_bottom = text(m.center_bottom.as_ref());
+                d.button = text(m.button_text.as_ref().filter(|t| !t.is_empty()));
+                d.button_enabled = true;
+            }
+        }
+        AdditionalType::Unknown => {}
+    }
+    d
 }
 
 /// 稿件类卡片用哪一份（基线 `videoSeasonWidget` 的 switch）。
@@ -756,7 +1011,7 @@ fn spans(t: &mut Tab, rich: &DynRichText) -> Vec<Span> {
             DynRichAction::Search(w) => Some(Link::Search(w.clone())),
             DynRichAction::Video(bvid) => Some(Link::Video(bvid.clone())),
             DynRichAction::Web(_) => Some(Link::Unsupported("网页")),
-            DynRichAction::Vote(_) => Some(Link::Unsupported("投票")),
+            DynRichAction::Vote(id) => Some(Link::Vote(*id)),
             DynRichAction::ViewPicture(_) => Some(Link::Unsupported("查看图片")),
             DynRichAction::Opus(_) => Some(Link::Unsupported("图文")),
         };
@@ -782,22 +1037,37 @@ fn spans(t: &mut Tab, rich: &DynRichText) -> Vec<Span> {
 
 // ─────────────────────────── 图片 ───────────────────────────
 
+/// 一层里「一个地址 + 一张图」的槽位（配图、表情、商品另算）。
+fn slots(p: &mut DynPost) -> [(&str, &mut Image); 8] {
+    [
+        (p.face_url.as_str(), &mut p.face),
+        (p.video_cover_url.as_str(), &mut p.video_cover),
+        (p.live_cover_url.as_str(), &mut p.live_cover),
+        (p.row_cover_url.as_str(), &mut p.row_cover),
+        (p.mini_cover_url.as_str(), &mut p.mini_cover),
+        (p.add.cover_url.as_str(), &mut p.add.cover),
+        (p.add.left_pic_url.as_str(), &mut p.add.left_pic),
+        (p.add.right_pic_url.as_str(), &mut p.add.right_pic),
+    ]
+}
+
 fn row_urls(r: &DynRow) -> Vec<String> {
-    let mut urls = Vec::new();
-    for p in [&r.main, &r.orig] {
-        urls.push(p.face_url.to_string());
-        urls.push(p.video_cover_url.to_string());
+    let mut r = r.clone();
+    let mut urls: Vec<String> = r.fold_faces.iter().map(|x| x.url.to_string()).collect();
+    for p in [&mut r.main, &mut r.orig] {
         urls.extend(p.pictures.iter().map(|x| x.url.to_string()));
         urls.extend(p.text.iter().map(|x| x.emote_url.to_string()));
+        urls.extend(p.add.goods.iter().map(|x| x.cover_url.to_string()));
+        urls.extend(slots(p).into_iter().map(|(u, _)| u.to_owned()));
     }
     urls.retain(|u| !u.is_empty());
     urls
 }
 
-fn load_images(s: &mut State, i: usize, from: usize) {
+fn load_images(s: &mut State, i: usize, rows: std::ops::Range<usize>) {
     let Some(t) = s.tabs.get(i) else { return };
     let mut urls = Vec::new();
-    for row in from..t.rows.row_count() {
+    for row in rows {
         if let Some(r) = t.rows.row_data(row) {
             urls.extend(row_urls(&r));
         }
@@ -821,6 +1091,18 @@ fn load_images(s: &mut State, i: usize, from: usize) {
     }
 }
 
+/// 列表模型里地址对得上的图换成 `image`。
+fn paint_pictures(model: &ModelRc<ReplyPicture>, url: &str, image: &Image) {
+    for k in 0..model.row_count() {
+        if let Some(mut pic) = model.row_data(k)
+            && pic.url.as_str() == url
+        {
+            pic.image = image.clone();
+            model.set_row_data(k, pic);
+        }
+    }
+}
+
 /// 一张图回来了：填进所有用到它的地方（各标签可能有同一个头像）。
 fn paint(s: &State, url: &str, px: &Pixels) {
     let image = Image::from_rgba8(px.clone());
@@ -831,24 +1113,24 @@ fn paint(s: &State, url: &str, px: &Pixels) {
             };
             let mut changed = false;
             for p in [&mut r.main, &mut r.orig] {
-                if p.face_url.as_str() == url {
-                    p.face = image.clone();
-                    changed = true;
-                }
-                if p.video_cover_url.as_str() == url {
-                    p.video_cover = image.clone();
-                    changed = true;
+                for (u, img) in slots(p) {
+                    if u == url {
+                        *img = image.clone();
+                        changed = true;
+                    }
                 }
                 reply_text::paint(&p.text, url, &image);
-                for k in 0..p.pictures.row_count() {
-                    if let Some(mut pic) = p.pictures.row_data(k)
-                        && pic.url.as_str() == url
+                paint_pictures(&p.pictures, url, &image);
+                for k in 0..p.add.goods.row_count() {
+                    if let Some(mut g) = p.add.goods.row_data(k)
+                        && g.cover_url.as_str() == url
                     {
-                        pic.image = image.clone();
-                        p.pictures.set_row_data(k, pic);
+                        g.cover = image.clone();
+                        p.add.goods.set_row_data(k, g);
                     }
                 }
             }
+            paint_pictures(&r.fold_faces, url, &image);
             if changed {
                 t.rows.set_row_data(row, r);
             }
@@ -862,8 +1144,9 @@ fn card_at(t: i32, i: i32, orig: bool) -> Option<(DynCard, bool)> {
     let (t, i) = (usize::try_from(t).ok()?, usize::try_from(i).ok()?);
     with_state(|s| {
         let tab = s.tabs.get(t)?;
-        let card = tab.cards.get(i)?;
-        let folded = tab.folded.get(i).copied().unwrap_or_default();
+        let c = *tab.row_card.get(i)?;
+        let card = tab.cards.get(c)?;
+        let folded = tab.folded.get(c).copied().unwrap_or_default();
         if orig {
             Some(((**card.orig.as_ref()?).clone(), folded.1))
         } else {
@@ -908,6 +1191,257 @@ fn open(t: i32, i: i32, orig: bool) {
     }
 }
 
+/// 折叠条「展开」（基线 `onUnfold`）：紧跟其后的几条摆出来，折叠条消失。
+fn unfold(t: i32, i: i32) {
+    let (Ok(ti), Ok(row_i)) = (usize::try_from(t), usize::try_from(i)) else {
+        return;
+    };
+    with_state(|s| {
+        let (now, off) = clock();
+        let covers = s.covers.clone();
+        let (lo, hi) = {
+            let Some(tab) = s.tabs.get_mut(ti) else {
+                return;
+            };
+            let Some(&c) = tab.row_card.get(row_i) else {
+                return;
+            };
+            let Some(fold) = tab.cards.get_mut(c).and_then(|card| card.fold.take()) else {
+                return;
+            };
+            if let Some(mut r) = tab.rows.row_data(row_i) {
+                r.fold = SharedString::default();
+                r.fold_faces = ModelRc::default();
+                tab.rows.set_row_data(row_i, r);
+            }
+            let (mut lo, mut hi) = (usize::MAX, 0);
+            for k in dyn_card::unfold_range(c, fold.ids.len(), tab.cards.len()) {
+                if tab.row_card.contains(&k) {
+                    continue;
+                }
+                let at = tab
+                    .row_card
+                    .iter()
+                    .position(|&x| x > k)
+                    .unwrap_or(tab.row_card.len());
+                let mut card = tab.cards[k].clone();
+                card.visible = Some(true);
+                let (r, folded) = row(&covers, tab, &card, now, off);
+                tab.cards[k] = card;
+                tab.folded[k] = folded;
+                tab.rows.insert(at, r);
+                tab.row_card.insert(at, k);
+                lo = lo.min(at);
+                hi = hi.max(at + 1);
+            }
+            (lo, hi)
+        };
+        if lo < hi {
+            load_images(s, ti, lo..hi);
+        }
+    });
+}
+
+/// 附加卡、小方卡、屏蔽卡、争议提示等的点击（`DynFeed.part`）。
+fn part(t: i32, i: i32, orig: bool, which: i32) {
+    let Some((card, _)) = card_at(t, i, orig) else {
+        return;
+    };
+    let content = card.content.as_ref();
+    let major = content.and_then(|c| c.major.as_ref());
+    let add = content.and_then(|c| c.additional.as_ref());
+    match which {
+        // 小方卡：活动开链接，音频进音频页（模块 11）。
+        0 => match card.kind {
+            DynType::Music => toast("「音频播放」还没迁移到这个版本"),
+            _ => {
+                let url = major
+                    .and_then(|m| m.common.as_ref().or(m.upower_common.as_ref()))
+                    .and_then(|c| c.jump_url.clone());
+                open_link(url.as_deref());
+            }
+        },
+        1 => open_link(
+            major
+                .and_then(|m| m.blocked.as_ref())
+                .and_then(|b| b.button_jump_url.as_deref()),
+        ),
+        2..=4 => {
+            let Some(a) = add else { return };
+            add_click(t, i, orig, &card, a, which);
+        }
+        5 => open_link(card.dispute.as_ref().and_then(|d| d.jump_url.as_deref())),
+        n if n >= 100 => {
+            let k = usize::try_from(n - 100).unwrap_or(usize::MAX);
+            open_link(
+                add.and_then(|a| a.goods.get(k))
+                    .and_then(|g| g.jump_url.as_deref()),
+            );
+        }
+        _ => {}
+    }
+}
+
+/// 附加卡：2 卡片、3 按钮、4 礼物行（基线 `addWidget` 各分支的 `onTap`）。
+fn add_click(t: i32, i: i32, orig: bool, card: &DynCard, a: &DynAdditional, which: i32) {
+    match a.kind {
+        AdditionalType::Vote => {
+            if let Some(id) = a.vote.as_ref().and_then(|v| v.vote_id) {
+                let dyn_id = card.id_str.as_deref().and_then(|d| d.parse().ok());
+                crate::dyn_vote::open(id, dyn_id);
+            }
+        }
+        AdditionalType::Reserve => {
+            let Some(r) = &a.reserve else { return };
+            match which {
+                3 => match r.button() {
+                    Some(b) if b.can_jump => open_link(r.jump_url.as_deref()),
+                    Some(b) if b.enabled => reserve(t, i, orig, card, r),
+                    _ => {}
+                },
+                4 => open_link(r.desc3_jump_url.as_deref()),
+                // 基线预约卡本身点了什么也不做。
+                _ => {}
+            }
+        }
+        AdditionalType::Match if which == 3 => {
+            open_link(
+                a.match_card
+                    .as_ref()
+                    .and_then(|m| m.button_jump_url.as_deref()),
+            );
+        }
+        _ => {
+            let url = match a.kind {
+                AdditionalType::Ugc => a.ugc.as_ref().and_then(|u| u.jump_url.as_deref()),
+                AdditionalType::UpowerLottery => a
+                    .upower_lottery
+                    .as_ref()
+                    .and_then(|u| u.jump_url.as_deref()),
+                AdditionalType::Common => a.common.as_ref().and_then(|c| c.jump_url.as_deref()),
+                AdditionalType::Match => a.match_card.as_ref().and_then(|m| m.jump_url.as_deref()),
+                _ => None,
+            };
+            open_link(url);
+        }
+    }
+}
+
+/// 卡片里的链接（基线 `PiliScheme.routePushFromUrl`）：视频链接进视频页，网页交给
+/// 系统浏览器（Slint 还没有内置网页页），其余 `bilibili://` 之类先提示。
+fn open_link(url: Option<&str>) {
+    let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) else {
+        return;
+    };
+    if let Some(bvid) = bili_protocol::bvid::video_bvid_from_input(url) {
+        crate::nav::open_video(&bvid);
+        return;
+    }
+    let web = if url.starts_with("//") {
+        format!("https:{url}")
+    } else if url.starts_with("http://") || url.starts_with("https://") {
+        url.to_owned()
+    } else {
+        toast("暂不支持打开这个链接");
+        return;
+    };
+    if let Err(e) = webbrowser::open(&web) {
+        eprintln!("[dyn] 打开网页失败：{e}");
+        toast("打开网页失败");
+    }
+}
+
+/// 预约 / 取消预约（基线 `RustDynamic.dynReserve`）。成功后按响应就地改卡片
+/// （`AddReserve::apply`），重建这一行。
+fn reserve(t: i32, i: i32, orig: bool, card: &DynCard, r: &dyn_card::AddReserve) {
+    let Some(ti) = usize::try_from(t).ok() else {
+        return;
+    };
+    let dyn_id = card.id_str.clone().unwrap_or_default();
+    let (rid, status, total) = (
+        r.rid,
+        r.button_status.and_then(|v| i32::try_from(v).ok()),
+        r.reserve_total,
+    );
+    // 卡片下标（行号会因展开而变）。
+    let job = with_state(|s| {
+        let tab = s.tabs.get(ti)?;
+        let c = *tab.row_card.get(usize::try_from(i).ok()?)?;
+        Some((c, s.rt.clone(), s.session.clone()))
+    })
+    .flatten();
+    let Some((c, rt, session)) = job else { return };
+    let Some(ctx) = session
+        .main_account()
+        .as_ref()
+        .and_then(bili_api::account_request::web_context)
+    else {
+        toast("账号未登录");
+        return;
+    };
+    set_busy(ti, c, orig, true);
+    rt.spawn(async move {
+        let transport = ReqwestTransport::new(TransportConfig::default());
+        let result =
+            bili_api::dynamic::send_dyn_reserve(&transport, &ctx, rid, status, &dyn_id, total)
+                .await;
+        let _ = slint::invoke_from_event_loop(move || match result {
+            Ok(action) => reserved(ti, c, orig, &action),
+            Err(e) => {
+                set_busy(ti, c, orig, false);
+                toast(e.detail());
+            }
+        });
+    });
+}
+
+fn set_busy(ti: usize, c: usize, orig: bool, busy: bool) {
+    with_state(|s| {
+        let Some(tab) = s.tabs.get(ti) else { return };
+        let Some(row_i) = tab.row_card.iter().position(|&x| x == c) else {
+            return;
+        };
+        if let Some(mut r) = tab.rows.row_data(row_i) {
+            if orig {
+                r.orig.add.busy = busy;
+            } else {
+                r.main.add.busy = busy;
+            }
+            tab.rows.set_row_data(row_i, r);
+        }
+    });
+}
+
+fn reserved(ti: usize, c: usize, orig: bool, action: &bili_domain::dynamic::ReserveAction) {
+    with_state(|s| {
+        let (now, off) = clock();
+        let covers = s.covers.clone();
+        let Some(tab) = s.tabs.get_mut(ti) else {
+            return;
+        };
+        let Some(card) = tab.cards.get_mut(c) else {
+            return;
+        };
+        let target = if orig {
+            card.orig.as_deref_mut()
+        } else {
+            Some(card)
+        };
+        if let Some(r) = target
+            .and_then(|x| x.content.as_mut())
+            .and_then(|x| x.additional.as_mut())
+            .and_then(|x| x.reserve.as_mut())
+        {
+            r.apply(action);
+        }
+        let card = tab.cards[c].clone();
+        let (r, _) = row(&covers, tab, &card, now, off);
+        if let Some(row_i) = tab.row_card.iter().position(|&x| x == c) {
+            tab.rows.set_row_data(row_i, r);
+        }
+    });
+}
+
 /// 点头像 / 昵称：普通用户进空间（基线只有 `AUTHOR_TYPE_NORMAL` 可点）。
 fn open_author(t: i32, i: i32, orig: bool) {
     let Some((card, _)) = card_at(t, i, orig) else {
@@ -946,13 +1480,16 @@ fn link(t: i32, url: &str) {
                     .invoke_open(word.into());
             }
         }
+        Link::Vote(id) => crate::dyn_vote::open(id, None),
         Link::Unsupported(what) => toast(&format!("「{what}」还没迁移到这个版本")),
     }
 }
 
 /// `KK_NAV` 的 `dyn…`（`rest` 是去掉 `dyn` 之后的部分）：空 = 进动态页，
 /// `-tab=n` 切标签，`-open=n` / `-orig=n` 点第 n 条 / 它的原动态，
-/// `-author=n` 点第 n 条的头像，`-scroll=n` 往下滚 n 屏。
+/// `-author=n` 点第 n 条的头像，`-scroll=n` 往下滚 n 屏，`-unfold=n` 展开第 n 行的
+/// 折叠条，`-part=n,p` 点第 n 行的可点处 p，`-vote=<id>` 开投票面板，
+/// `-vote-pick=i` 点投票面板的第 i 项。
 pub fn debug_run(rest: &str) -> bool {
     let num = |p: &str| rest.strip_prefix(p).and_then(|n| n.parse::<i32>().ok());
     let current = with_state(|s| i32::try_from(s.current).unwrap_or(0)).unwrap_or(0);
@@ -973,6 +1510,24 @@ pub fn debug_run(rest: &str) -> bool {
         }
     } else if let Some(n) = num("-author=") {
         open_author(current, n, false);
+    } else if let Some(n) = num("-unfold=") {
+        unfold(current, n);
+    } else if let Some((n, p)) = rest
+        .strip_prefix("-part=")
+        .and_then(|v| v.split_once(','))
+        .and_then(|(n, p)| Some((n.parse().ok()?, p.parse().ok()?)))
+    {
+        part(current, n, false, p);
+    } else if let Some(n) = rest
+        .strip_prefix("-vote-pick=")
+        .and_then(|v| v.parse::<usize>().ok())
+    {
+        crate::dyn_vote::toggle(n);
+    } else if let Some(id) = rest
+        .strip_prefix("-vote=")
+        .and_then(|v| v.parse::<i64>().ok())
+    {
+        crate::dyn_vote::open(id, None);
     } else {
         return false;
     }

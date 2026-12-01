@@ -7,6 +7,7 @@ import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/badge_type.dart';
 import 'package:kilikili/models/common/image_preview_type.dart';
+import 'package:kilikili/rust/api/dyn_attach.dart' as attach;
 import 'package:kilikili/rust/api/dynamic.dart' as rust;
 import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/pages/dynamics/widgets/vote_decoration.dart';
@@ -17,6 +18,8 @@ import 'package:kilikili/utils/num_utils.dart';
 import 'package:kilikili/utils/page_utils.dart';
 import 'package:kilikili/utils/platform_utils.dart';
 import 'package:collection/collection.dart';
+// FRB 自带的 Int64List（与 dart:typed_data 的同名类不是一个类型）。
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show Int64List;
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -40,12 +43,13 @@ class _VotePanelState extends State<VotePanel> {
   late rust.VoteInfoData _voteInfo;
   late final RxList<int> groupValue =
       (_voteInfo.myVotes?.toList() ?? <int>[]).obs;
-  late var _percentage = _cnt2Percentage(_voteInfo.options);
-  late bool _enabled =
-      groupValue.isEmpty &&
-      _voteInfo.endTime! * 1000 > DateTime.now().millisecondsSinceEpoch;
-  late bool _showPercentage = !_enabled;
-  late final _maxCnt = _voteInfo.choiceCnt ?? _voteInfo.options.length;
+  // 能不能投、标题行的字、最多选几项、各项占比都由 Rust 定
+  // （`bili_domain::dyn_attach::VotePanel`）。
+  late attach.DynVotePanel _panel = _derive(_voteInfo, groupValue);
+  late var _percentage = _panel.percentages;
+  late bool _enabled = _panel.canVote;
+  late bool _showPercentage = _panel.showPercentage;
+  late final _maxCnt = _panel.maxChoices;
   final isLogin = Accounts.main.isLogin;
   late final followeeVote = Rxn<List<rust.FolloweeVoteData>>();
 
@@ -70,13 +74,7 @@ class _VotePanelState extends State<VotePanel> {
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            _enabled
-                ? '投票选项'
-                : groupValue.isEmpty
-                ? '已结束'
-                : '已完成',
-          ),
+          Text(_panel.statusLabel),
           if (_enabled) Obx(() => Text('${groupValue.length} / $_maxCnt')),
         ],
       ),
@@ -121,10 +119,12 @@ class _VotePanelState extends State<VotePanel> {
                       );
                       if (!mounted) return;
                       if (res.data case final response?) {
-                        _enabled = false;
-                        _showPercentage = true;
                         _voteInfo = response;
-                        _percentage = _cnt2Percentage(_voteInfo.options);
+                        // 已投过：按新票数重算（能投 → 否、显示占比）。
+                        _panel = _derive(_voteInfo, groupValue);
+                        _enabled = _panel.canVote;
+                        _showPercentage = _panel.showPercentage;
+                        _percentage = _panel.percentages;
                         setState(() {});
                       } else {
                         Error(
@@ -393,8 +393,7 @@ class _VotePanelState extends State<VotePanel> {
                           horizontal: 3,
                           vertical: 1,
                         ),
-                        text:
-                            '${(_percentage[index] * 100).toStringAsFixed(0)}%',
+                        text: attach.dynVotePercentText(p: _percentage[index]),
                       ),
                     ],
                   ],
@@ -433,30 +432,29 @@ class _VotePanelState extends State<VotePanel> {
     );
   }
 
+  // 选满后再选换掉最早选的那项，规则在 Rust（`dyn_attach::vote_toggle`）。
   void _onSelected(BuildContext itemCtx, bool value, int optidx) {
-    final bool isMax = groupValue.length >= _maxCnt;
-    if (isMax && value && !groupValue.contains(optidx)) {
-      groupValue
-        ..removeAt(0)
-        ..add(optidx);
-      setState(() {});
-      return;
-    }
-
-    if (value) {
-      groupValue.add(optidx);
-    } else {
-      groupValue.remove(optidx);
-    }
-    (itemCtx as Element).markNeedsBuild();
+    groupValue.assignAll(
+      attach.dynVoteToggle(
+        selected: groupValue,
+        opt: optidx,
+        checked: value,
+        max: _maxCnt,
+      ),
+    );
+    setState(() {});
   }
 
-  static List<double> _cnt2Percentage(List<rust.VoteOptionData> options) {
-    final total = options.fold(0, (sum, opt) => sum + opt.cnt);
-    return total == 0
-        ? List<double>.filled(options.length, 0)
-        : options.map((i) => i.cnt / total).toList(growable: false);
-  }
+  static attach.DynVotePanel _derive(
+    rust.VoteInfoData info,
+    List<int> myVotes,
+  ) => attach.dynVotePanel(
+    myVotes: myVotes,
+    endTime: info.endTime,
+    choiceCnt: info.choiceCnt,
+    counts: Int64List.fromList(info.options.map((e) => e.cnt).toList()),
+    nowMs: DateTime.now().millisecondsSinceEpoch,
+  );
 }
 
 class PercentageChip extends StatelessWidget {
@@ -519,7 +517,7 @@ class PercentageChip extends StatelessWidget {
                   ),
                 ),
                 if (percentage != null)
-                  Text('${(percentage! * 100).toStringAsFixed(0)}%'),
+                  Text(attach.dynVotePercentText(p: percentage!)),
               ],
             ),
           ),

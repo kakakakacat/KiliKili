@@ -15,7 +15,7 @@
 //! - **无痕模式**：开关在凭据存储（`CredentialStore::enter_incognito` /
 //!   `leave_incognito`）。打开时先按「仅本次」生效，底部面板里选「保存为永久」
 //!   才落盘；面板两秒后自己收起（基线 SmartDialog 的 `displayTime`）。
-//! - **还没迁移的去处**（个人空间、关注 / 粉丝、各列表页、收藏夹详情、订阅
+//! - **还没迁移的去处**（个人空间、关注 / 粉丝、观看记录以外的列表页、收藏夹详情、订阅
 //!   详情、离线缓存、设置、账号管理）：点了提示「还没迁移过来」，随对应的单
 //!   接上。
 //!
@@ -874,19 +874,28 @@ fn action(i: i32) {
     if !logged_in() {
         return;
     }
-    not_migrated(match i {
-        1 => "观看记录",
-        2 => "我的订阅",
-        _ => "稍后再看",
-    });
+    match i {
+        1 => open_history(),
+        2 => not_migrated("我的订阅"),
+        _ => not_migrated("稍后再看"),
+    }
+}
+
+/// 打开观看记录页（#422）。
+fn open_history() {
+    if let Some(app) = window() {
+        app.invoke_open_page(crate::history::HISTORY_PAGE);
+    }
 }
 
 fn strip_open(i: i32) {
     let tab = usize::try_from(i)
         .ok()
         .and_then(|i| with_state(|s| s.strips.get(i).map(|st| st.tab)).flatten());
-    if let Some(tab) = tab {
-        not_migrated(tab.title());
+    match tab {
+        Some(Tab::History) => open_history(),
+        Some(tab) => not_migrated(tab.title()),
+        None => {}
     }
 }
 
@@ -901,8 +910,16 @@ fn card(strip: usize, i: usize) {
     match entry {
         Entry::Fav(_) => not_migrated("收藏夹详情"),
         Entry::History(h) => match h.open_kind() {
+            // 从记录的那一 P、记录的进度续播（#422）。
             HistoryOpenKind::Video => match h.history.bvid.as_deref() {
-                Some(b) if !b.is_empty() => crate::nav::open_video(b),
+                Some(b) if !b.is_empty() => crate::nav::open_video_at(
+                    b,
+                    crate::detail::Resume {
+                        cid: h.history.cid,
+                        page: h.history.page,
+                        start_ms: h.playback_progress_ms(),
+                    },
+                ),
                 _ => not_migrated("这类记录"),
             },
             HistoryOpenKind::LiveOffline => toast("直播未开播"),

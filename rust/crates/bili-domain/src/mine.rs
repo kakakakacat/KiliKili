@@ -163,6 +163,21 @@ impl HistoryItem {
     }
 }
 
+/// 从观看记录点进稿件时停在第几 P（0 起）。`part_cids` 是详情里各 P 的
+/// cid。基线 `onPushHistory`：记录带 cid 就用它；没有 cid 时按记录的
+/// `page`（1 起）换出那一 P 的 cid（`ab2c(part: page)`）；都对不上时第一 P。
+#[must_use]
+pub fn resume_part(part_cids: &[Option<i64>], cid: Option<i64>, page: Option<i64>) -> usize {
+    if let Some(cid) = cid
+        && let Some(i) = part_cids.iter().position(|c| *c == Some(cid))
+    {
+        return i;
+    }
+    page.and_then(|p| usize::try_from(p - 1).ok())
+        .filter(|&i| i < part_cids.len())
+        .unwrap_or(0)
+}
+
 /// 历史翻页的下一页游标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HistoryCursor {
@@ -505,6 +520,17 @@ mod tests {
 
     fn later() -> LaterItem {
         LaterItem::default()
+    }
+
+    #[test]
+    fn resume_part_prefers_cid_then_page() {
+        let parts = [Some(11), Some(22), Some(33)];
+        assert_eq!(resume_part(&parts, Some(33), Some(1)), 2);
+        assert_eq!(resume_part(&parts, None, Some(2)), 1);
+        assert_eq!(resume_part(&parts, Some(99), Some(3)), 2);
+        assert_eq!(resume_part(&parts, None, Some(9)), 0);
+        assert_eq!(resume_part(&parts, None, Some(0)), 0);
+        assert_eq!(resume_part(&[], Some(1), Some(1)), 0);
     }
 
     #[test]

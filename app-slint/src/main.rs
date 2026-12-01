@@ -44,6 +44,9 @@
 //!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
 //!   `mine` 打开「我的」页，`incognito` 点一下它的无痕按钮（#421；横条用
 //!   `KK_MINE_TABS=favorite,history,later,sub` 选）。
+//!   `history` 打开观看记录页，`history-menu` 弹出它右上角的菜单，
+//!   `history-tab=n` 切到第 n 个分类，`history-select=n` 右键第 n 张卡进多选，
+//!   `history-search=关键字` 打开搜索观看记录页并搜索（#422）。
 //!   `reply=动作` 评论写操作的面板（#386）：`compose`、`emote`（连表情面板）、
 //!   `menu=n` / `report=n` / `delete=n`（根列表第 n 条的菜单 / 举报 / 删除确认）。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
@@ -64,6 +67,7 @@ mod danmaku;
 mod detail;
 mod disk_cache;
 mod feeds;
+mod history;
 mod login;
 mod mine;
 mod nav;
@@ -160,6 +164,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     user_logs::install(&app, rt.handle().clone(), session.clone());
     mine::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store.clone(),
+    );
+    history::install(
         &app,
         rt.handle().clone(),
         covers.clone(),
@@ -303,6 +314,25 @@ fn schedule_nav(app: &AppWindow) {
                 if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
                     app.invoke_open_log(n);
                 }
+            } else if action == "history" {
+                // 观看记录页（#422）。
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_open_page(history::HISTORY_PAGE);
+                }
+            } else if action == "history-menu" {
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_show_history_menu();
+                }
+            } else if let Some(n) = action.strip_prefix("history-tab=") {
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
+                    app.global::<History>().invoke_select_tab(n);
+                }
+            } else if let Some(n) = action.strip_prefix("history-select=") {
+                if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse()) {
+                    app.global::<History>().invoke_long_pressed(n);
+                }
+            } else if let Some(k) = action.strip_prefix("history-search=") {
+                history::debug_search(k);
             } else if action == "back" {
                 nav::back();
             } else if action == "fullscreen"

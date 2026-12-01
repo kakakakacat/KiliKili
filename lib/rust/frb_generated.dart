@@ -118,7 +118,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1763914413;
+  int get rustContentHash => 1796782826;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1380,6 +1380,8 @@ abstract class RustLibApi extends BaseApi {
     required SpaceContext context,
     required PlatformInt64 mid,
     String? fromViewAid,
+    String? preferredTab,
+    required bool showShop,
     required String appkey,
     required String appsec,
     String? accessKey,
@@ -2256,6 +2258,28 @@ abstract class RustLibApi extends BaseApi {
     required String tagids,
   });
 
+  SpaceArchiveOutcome crateApiSpaceSpaceArchiveOutcome({
+    required SpaceArchiveKind kind,
+    required bool firstPage,
+    required bool loadPrevious,
+    bool? hasNext,
+    bool? hasPrev,
+    PlatformInt64? next,
+    required PlatformInt64 itemCount,
+    PlatformInt64? count,
+  });
+
+  SpaceArchiveQuery crateApiSpaceSpaceArchiveQuery({
+    required SpaceArchiveKind kind,
+    required bool loadPrevious,
+    required bool locating,
+    required PlatformInt64 page,
+    String? firstAid,
+    String? lastAid,
+    required SpaceArchiveOrder order,
+    required SpaceArchiveSort sort,
+  });
+
   bool crateApiSpaceSpaceArticleIsEnd({
     required PlatformInt64 loadedCount,
     PlatformInt64? totalCount,
@@ -2266,6 +2290,54 @@ abstract class RustLibApi extends BaseApi {
     PlatformInt64? totalCount,
   });
 
+  List<SpaceTab2Item> crateApiSpaceSpaceContributeItems({
+    required List<SpaceTab2Item> items,
+    required bool hasSeasonOrSeries,
+  });
+
+  List<SpaceTab2> crateApiSpaceSpaceFallbackTab2();
+
+  bool crateApiSpaceSpaceFavGroupIsEnd({
+    PlatformInt64? total,
+    required PlatformInt64 loaded,
+  });
+
+  bool crateApiSpaceSpaceFavMoreIsEnd({
+    required PlatformInt64 pageLen,
+    bool? hasMore,
+  });
+
+  SpaceTabFilter crateApiSpaceSpaceOpusDefaultFilter();
+
+  SpacePlayAll? crateApiSpaceSpacePlayAll({
+    required SpaceArchiveKind kind,
+    String? buttonText,
+    String? buttonUri,
+    required PlatformInt64 mid,
+    PlatformInt64? seasonId,
+    PlatformInt64? seriesId,
+    required SpaceArchiveOrder order,
+    required SpaceArchiveSort sort,
+    PlatformInt64? count,
+    required List<bool> itemsWithCid,
+  });
+
+  PlatformInt64 crateApiSpaceSpaceRelationAfterBlock({
+    required PlatformInt64 status,
+  });
+
+  PlatformInt64 crateApiSpaceSpaceRelationAfterRemoveFan({
+    required PlatformInt64 status,
+  });
+
+  PlatformInt64 crateApiSpaceSpaceRelationBlockAct({
+    required PlatformInt64 status,
+  });
+
+  bool crateApiSpaceSpaceRelationIsBlocked({required PlatformInt64 status});
+
+  bool crateApiSpaceSpaceRelationIsFollow({required PlatformInt64 status});
+
   Future<WriteResult> crateApiUserSpaceReserve({
     required UserContext context,
     required PlatformInt64 sid,
@@ -2275,6 +2347,23 @@ abstract class RustLibApi extends BaseApi {
   Future<WriteResult> crateApiUserSpaceSettingMod({
     required UserContext context,
     required List<(String, String)> values,
+  });
+
+  bool crateApiSpaceSpaceTabFilterSame({
+    required SpaceTabFilter a,
+    required SpaceTabFilter b,
+  });
+
+  bool crateApiSpaceSpaceWebIsEnd({
+    required PlatformInt64 page,
+    PlatformInt64? totalPages,
+    PlatformInt64? count,
+    required PlatformInt64 loaded,
+  });
+
+  PlatformInt64 crateApiSpaceSpaceWebTotalPages({
+    required PlatformInt64 count,
+    required PlatformInt64 pageSize,
   });
 
   Future<WriteResult> crateApiRelationSpecialAction({
@@ -10398,6 +10487,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required SpaceContext context,
     required PlatformInt64 mid,
     String? fromViewAid,
+    String? preferredTab,
+    required bool showShop,
     required String appkey,
     required String appsec,
     String? accessKey,
@@ -10409,6 +10500,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_box_autoadd_space_context(context, serializer);
           sse_encode_i_64(mid, serializer);
           sse_encode_opt_String(fromViewAid, serializer);
+          sse_encode_opt_String(preferredTab, serializer);
+          sse_encode_bool(showShop, serializer);
           sse_encode_String(appkey, serializer);
           sse_encode_String(appsec, serializer);
           sse_encode_opt_String(accessKey, serializer);
@@ -10424,7 +10517,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiSpaceFetchSpacePageConstMeta,
-        argValues: [context, mid, fromViewAid, appkey, appsec, accessKey],
+        argValues: [
+          context,
+          mid,
+          fromViewAid,
+          preferredTab,
+          showShop,
+          appkey,
+          appsec,
+          accessKey,
+        ],
         apiImpl: this,
       ),
     );
@@ -10437,6 +10539,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "context",
           "mid",
           "fromViewAid",
+          "preferredTab",
+          "showShop",
           "appkey",
           "appsec",
           "accessKey",
@@ -16582,6 +16686,134 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  SpaceArchiveOutcome crateApiSpaceSpaceArchiveOutcome({
+    required SpaceArchiveKind kind,
+    required bool firstPage,
+    required bool loadPrevious,
+    bool? hasNext,
+    bool? hasPrev,
+    PlatformInt64? next,
+    required PlatformInt64 itemCount,
+    PlatformInt64? count,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_space_archive_kind(kind, serializer);
+          sse_encode_bool(firstPage, serializer);
+          sse_encode_bool(loadPrevious, serializer);
+          sse_encode_opt_box_autoadd_bool(hasNext, serializer);
+          sse_encode_opt_box_autoadd_bool(hasPrev, serializer);
+          sse_encode_opt_box_autoadd_i_64(next, serializer);
+          sse_encode_i_64(itemCount, serializer);
+          sse_encode_opt_box_autoadd_i_64(count, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 389,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_space_archive_outcome,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceArchiveOutcomeConstMeta,
+        argValues: [
+          kind,
+          firstPage,
+          loadPrevious,
+          hasNext,
+          hasPrev,
+          next,
+          itemCount,
+          count,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceArchiveOutcomeConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_archive_outcome",
+        argNames: [
+          "kind",
+          "firstPage",
+          "loadPrevious",
+          "hasNext",
+          "hasPrev",
+          "next",
+          "itemCount",
+          "count",
+        ],
+      );
+
+  @override
+  SpaceArchiveQuery crateApiSpaceSpaceArchiveQuery({
+    required SpaceArchiveKind kind,
+    required bool loadPrevious,
+    required bool locating,
+    required PlatformInt64 page,
+    String? firstAid,
+    String? lastAid,
+    required SpaceArchiveOrder order,
+    required SpaceArchiveSort sort,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_space_archive_kind(kind, serializer);
+          sse_encode_bool(loadPrevious, serializer);
+          sse_encode_bool(locating, serializer);
+          sse_encode_i_64(page, serializer);
+          sse_encode_opt_String(firstAid, serializer);
+          sse_encode_opt_String(lastAid, serializer);
+          sse_encode_space_archive_order(order, serializer);
+          sse_encode_space_archive_sort(sort, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 390,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_space_archive_query,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceArchiveQueryConstMeta,
+        argValues: [
+          kind,
+          loadPrevious,
+          locating,
+          page,
+          firstAid,
+          lastAid,
+          order,
+          sort,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceArchiveQueryConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_archive_query",
+        argNames: [
+          "kind",
+          "loadPrevious",
+          "locating",
+          "page",
+          "firstAid",
+          "lastAid",
+          "order",
+          "sort",
+        ],
+      );
+
+  @override
   bool crateApiSpaceSpaceArticleIsEnd({
     required PlatformInt64 loadedCount,
     PlatformInt64? totalCount,
@@ -16595,7 +16827,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 389,
+            funcId: 391,
           )!;
         },
         codec: SseCodec(
@@ -16629,7 +16861,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 390,
+            funcId: 392,
           )!;
         },
         codec: SseCodec(
@@ -16650,6 +16882,393 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  List<SpaceTab2Item> crateApiSpaceSpaceContributeItems({
+    required List<SpaceTab2Item> items,
+    required bool hasSeasonOrSeries,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_space_tab_2_item(items, serializer);
+          sse_encode_bool(hasSeasonOrSeries, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 393,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_space_tab_2_item,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceContributeItemsConstMeta,
+        argValues: [items, hasSeasonOrSeries],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceContributeItemsConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_contribute_items",
+        argNames: ["items", "hasSeasonOrSeries"],
+      );
+
+  @override
+  List<SpaceTab2> crateApiSpaceSpaceFallbackTab2() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 394,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_space_tab_2,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceFallbackTab2ConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceFallbackTab2ConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_fallback_tab2",
+        argNames: [],
+      );
+
+  @override
+  bool crateApiSpaceSpaceFavGroupIsEnd({
+    PlatformInt64? total,
+    required PlatformInt64 loaded,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_box_autoadd_i_64(total, serializer);
+          sse_encode_i_64(loaded, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 395,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceFavGroupIsEndConstMeta,
+        argValues: [total, loaded],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceFavGroupIsEndConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_fav_group_is_end",
+        argNames: ["total", "loaded"],
+      );
+
+  @override
+  bool crateApiSpaceSpaceFavMoreIsEnd({
+    required PlatformInt64 pageLen,
+    bool? hasMore,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(pageLen, serializer);
+          sse_encode_opt_box_autoadd_bool(hasMore, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 396,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceFavMoreIsEndConstMeta,
+        argValues: [pageLen, hasMore],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceFavMoreIsEndConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_fav_more_is_end",
+        argNames: ["pageLen", "hasMore"],
+      );
+
+  @override
+  SpaceTabFilter crateApiSpaceSpaceOpusDefaultFilter() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 397,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_space_tab_filter,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceOpusDefaultFilterConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceOpusDefaultFilterConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_opus_default_filter",
+        argNames: [],
+      );
+
+  @override
+  SpacePlayAll? crateApiSpaceSpacePlayAll({
+    required SpaceArchiveKind kind,
+    String? buttonText,
+    String? buttonUri,
+    required PlatformInt64 mid,
+    PlatformInt64? seasonId,
+    PlatformInt64? seriesId,
+    required SpaceArchiveOrder order,
+    required SpaceArchiveSort sort,
+    PlatformInt64? count,
+    required List<bool> itemsWithCid,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_space_archive_kind(kind, serializer);
+          sse_encode_opt_String(buttonText, serializer);
+          sse_encode_opt_String(buttonUri, serializer);
+          sse_encode_i_64(mid, serializer);
+          sse_encode_opt_box_autoadd_i_64(seasonId, serializer);
+          sse_encode_opt_box_autoadd_i_64(seriesId, serializer);
+          sse_encode_space_archive_order(order, serializer);
+          sse_encode_space_archive_sort(sort, serializer);
+          sse_encode_opt_box_autoadd_i_64(count, serializer);
+          sse_encode_list_bool(itemsWithCid, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 398,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_space_play_all,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpacePlayAllConstMeta,
+        argValues: [
+          kind,
+          buttonText,
+          buttonUri,
+          mid,
+          seasonId,
+          seriesId,
+          order,
+          sort,
+          count,
+          itemsWithCid,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpacePlayAllConstMeta => const TaskConstMeta(
+    debugName: "space_play_all",
+    argNames: [
+      "kind",
+      "buttonText",
+      "buttonUri",
+      "mid",
+      "seasonId",
+      "seriesId",
+      "order",
+      "sort",
+      "count",
+      "itemsWithCid",
+    ],
+  );
+
+  @override
+  PlatformInt64 crateApiSpaceSpaceRelationAfterBlock({
+    required PlatformInt64 status,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(status, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 399,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceRelationAfterBlockConstMeta,
+        argValues: [status],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceRelationAfterBlockConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_relation_after_block",
+        argNames: ["status"],
+      );
+
+  @override
+  PlatformInt64 crateApiSpaceSpaceRelationAfterRemoveFan({
+    required PlatformInt64 status,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(status, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 400,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceRelationAfterRemoveFanConstMeta,
+        argValues: [status],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceRelationAfterRemoveFanConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_relation_after_remove_fan",
+        argNames: ["status"],
+      );
+
+  @override
+  PlatformInt64 crateApiSpaceSpaceRelationBlockAct({
+    required PlatformInt64 status,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(status, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 401,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceRelationBlockActConstMeta,
+        argValues: [status],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceRelationBlockActConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_relation_block_act",
+        argNames: ["status"],
+      );
+
+  @override
+  bool crateApiSpaceSpaceRelationIsBlocked({required PlatformInt64 status}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(status, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 402,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceRelationIsBlockedConstMeta,
+        argValues: [status],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceRelationIsBlockedConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_relation_is_blocked",
+        argNames: ["status"],
+      );
+
+  @override
+  bool crateApiSpaceSpaceRelationIsFollow({required PlatformInt64 status}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(status, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 403,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceRelationIsFollowConstMeta,
+        argValues: [status],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceRelationIsFollowConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_relation_is_follow",
+        argNames: ["status"],
+      );
+
+  @override
   Future<WriteResult> crateApiUserSpaceReserve({
     required UserContext context,
     required PlatformInt64 sid,
@@ -16665,7 +17284,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 391,
+            funcId: 404,
             port: port_,
           );
         },
@@ -16699,7 +17318,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 392,
+            funcId: 405,
             port: port_,
           );
         },
@@ -16721,6 +17340,111 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  bool crateApiSpaceSpaceTabFilterSame({
+    required SpaceTabFilter a,
+    required SpaceTabFilter b,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_space_tab_filter(a, serializer);
+          sse_encode_box_autoadd_space_tab_filter(b, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 406,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceTabFilterSameConstMeta,
+        argValues: [a, b],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceTabFilterSameConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_tab_filter_same",
+        argNames: ["a", "b"],
+      );
+
+  @override
+  bool crateApiSpaceSpaceWebIsEnd({
+    required PlatformInt64 page,
+    PlatformInt64? totalPages,
+    PlatformInt64? count,
+    required PlatformInt64 loaded,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(page, serializer);
+          sse_encode_opt_box_autoadd_i_64(totalPages, serializer);
+          sse_encode_opt_box_autoadd_i_64(count, serializer);
+          sse_encode_i_64(loaded, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 407,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceWebIsEndConstMeta,
+        argValues: [page, totalPages, count, loaded],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceWebIsEndConstMeta => const TaskConstMeta(
+    debugName: "space_web_is_end",
+    argNames: ["page", "totalPages", "count", "loaded"],
+  );
+
+  @override
+  PlatformInt64 crateApiSpaceSpaceWebTotalPages({
+    required PlatformInt64 count,
+    required PlatformInt64 pageSize,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(count, serializer);
+          sse_encode_i_64(pageSize, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 408,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSpaceSpaceWebTotalPagesConstMeta,
+        argValues: [count, pageSize],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpaceSpaceWebTotalPagesConstMeta =>
+      const TaskConstMeta(
+        debugName: "space_web_total_pages",
+        argNames: ["count", "pageSize"],
+      );
+
+  @override
   Future<WriteResult> crateApiRelationSpecialAction({
     required RelationContext context,
     required PlatformInt64 fid,
@@ -16736,7 +17460,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 393,
+            funcId: 409,
             port: port_,
           );
         },
@@ -16769,7 +17493,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 394,
+            funcId: 410,
           )!;
         },
         codec: SseCodec(
@@ -16807,7 +17531,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 395,
+            funcId: 411,
             port: port_,
           );
         },
@@ -16842,7 +17566,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 396,
+            funcId: 412,
             port: port_,
           );
         },
@@ -16877,7 +17601,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 397,
+            funcId: 413,
             port: port_,
           );
         },
@@ -16912,7 +17636,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 398,
+            funcId: 414,
           )!;
         },
         codec: SseCodec(
@@ -16948,7 +17672,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 399,
+            funcId: 415,
           )!;
         },
         codec: SseCodec(
@@ -16982,7 +17706,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 400,
+            funcId: 416,
           )!;
         },
         codec: SseCodec(
@@ -17018,7 +17742,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 401,
+            funcId: 417,
           )!;
         },
         codec: SseCodec(
@@ -17056,7 +17780,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 402,
+            funcId: 418,
           )!;
         },
         codec: SseCodec(
@@ -17092,7 +17816,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 403,
+            funcId: 419,
           )!;
         },
         codec: SseCodec(
@@ -17130,7 +17854,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 404,
+            funcId: 420,
             port: port_,
           );
         },
@@ -17165,7 +17889,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 405,
+            funcId: 421,
           )!;
         },
         codec: SseCodec(
@@ -17195,7 +17919,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 406,
+            funcId: 422,
           )!;
         },
         codec: SseCodec(
@@ -17233,7 +17957,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 407,
+            funcId: 423,
           )!;
         },
         codec: SseCodec(
@@ -17263,7 +17987,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 408,
+            funcId: 424,
           )!;
         },
         codec: SseCodec(
@@ -17299,7 +18023,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 409,
+            funcId: 425,
             port: port_,
           );
         },
@@ -17334,7 +18058,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 410,
+            funcId: 426,
             port: port_,
           );
         },
@@ -17368,7 +18092,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 411,
+            funcId: 427,
             port: port_,
           );
         },
@@ -17404,7 +18128,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 412,
+            funcId: 428,
             port: port_,
           );
         },
@@ -17438,7 +18162,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 413,
+            funcId: 429,
           )!;
         },
         codec: SseCodec(
@@ -17474,7 +18198,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 414,
+            funcId: 430,
             port: port_,
           );
         },
@@ -17518,7 +18242,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 415,
+            funcId: 431,
             port: port_,
           );
         },
@@ -17569,7 +18293,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 416,
+            funcId: 432,
             port: port_,
           );
         },
@@ -17609,7 +18333,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 417,
+            funcId: 433,
             port: port_,
           );
         },
@@ -17645,7 +18369,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 418,
+            funcId: 434,
           )!;
         },
         codec: SseCodec(
@@ -17679,7 +18403,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 419,
+            funcId: 435,
             port: port_,
           );
         },
@@ -17716,7 +18440,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 420,
+            funcId: 436,
             port: port_,
           );
         },
@@ -17750,7 +18474,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 421,
+            funcId: 437,
             port: port_,
           );
         },
@@ -17786,7 +18510,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 422,
+            funcId: 438,
             port: port_,
           );
         },
@@ -17827,7 +18551,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 423,
+            funcId: 439,
             port: port_,
           );
         },
@@ -17864,7 +18588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 424,
+            funcId: 440,
             port: port_,
           );
         },
@@ -17900,7 +18624,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 425,
+            funcId: 441,
             port: port_,
           );
         },
@@ -17932,7 +18656,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 426,
+            funcId: 442,
             port: port_,
           );
         },
@@ -17971,7 +18695,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 427,
+            funcId: 443,
           )!;
         },
         codec: SseCodec(
@@ -18001,7 +18725,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 428,
+            funcId: 444,
           )!;
         },
         codec: SseCodec(
@@ -18032,7 +18756,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 429,
+            funcId: 445,
             port: port_,
           );
         },
@@ -18071,7 +18795,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 430,
+            funcId: 446,
           )!;
         },
         codec: SseCodec(
@@ -18107,7 +18831,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 431,
+            funcId: 447,
           )!;
         },
         codec: SseCodec(
@@ -18137,7 +18861,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 432,
+            funcId: 448,
           )!;
         },
         codec: SseCodec(
@@ -18171,7 +18895,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 433,
+            funcId: 449,
             port: port_,
           );
         },
@@ -18205,7 +18929,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 434,
+            funcId: 450,
             port: port_,
           );
         },
@@ -18239,7 +18963,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 435,
+            funcId: 451,
             port: port_,
           );
         },
@@ -18273,7 +18997,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 436,
+            funcId: 452,
             port: port_,
           );
         },
@@ -20238,6 +20962,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpacePlayAll dco_decode_box_autoadd_space_play_all(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_space_play_all(raw);
+  }
+
+  @protected
   SpacePrInfo dco_decode_box_autoadd_space_pr_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_space_pr_info(raw);
@@ -20289,6 +21019,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpaceShopPage dco_decode_box_autoadd_space_shop_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_space_shop_page(raw);
+  }
+
+  @protected
+  SpaceTabFilter dco_decode_box_autoadd_space_tab_filter(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_space_tab_filter(raw);
   }
 
   @protected
@@ -27233,6 +27969,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpacePlayAll? dco_decode_opt_box_autoadd_space_play_all(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_space_play_all(raw);
+  }
+
+  @protected
   SpacePrInfo? dco_decode_opt_box_autoadd_space_pr_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_space_pr_info(raw);
@@ -30804,6 +31546,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpaceArchiveOutcome dco_decode_space_archive_outcome(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return SpaceArchiveOutcome(
+      hasPrev: dco_decode_opt_box_autoadd_bool(arr[0]),
+      releaseInnerScroll: dco_decode_bool(arr[1]),
+      reachedEnd: dco_decode_bool(arr[2]),
+      count: dco_decode_opt_box_autoadd_i_64(arr[3]),
+    );
+  }
+
+  @protected
   SpaceArchivePage dco_decode_space_archive_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -30816,6 +31572,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       hasNext: dco_decode_opt_box_autoadd_bool(arr[3]),
       hasPrev: dco_decode_opt_box_autoadd_bool(arr[4]),
       next: dco_decode_opt_box_autoadd_i_64(arr[5]),
+    );
+  }
+
+  @protected
+  SpaceArchiveQuery dco_decode_space_archive_query(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return SpaceArchiveQuery(
+      aid: dco_decode_opt_String(arr[0]),
+      order: dco_decode_opt_box_autoadd_space_archive_order(arr[1]),
+      sort: dco_decode_opt_box_autoadd_space_archive_sort(arr[2]),
+      page: dco_decode_opt_box_autoadd_i_64(arr[3]),
+      includeCursor: dco_decode_bool(arr[4]),
     );
   }
 
@@ -31332,32 +32103,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpacePage dco_decode_space_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 23)
-      throw Exception('unexpected arr length: expect 23 but see ${arr.length}');
+    if (arr.length != 25)
+      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
     return SpacePage(
-      relation: dco_decode_opt_box_autoadd_i_64(arr[0]),
-      guestRelation: dco_decode_opt_box_autoadd_i_64(arr[1]),
-      relSpecial: dco_decode_opt_box_autoadd_i_64(arr[2]),
-      medal: dco_decode_opt_box_autoadd_i_64(arr[3]),
-      defaultTab: dco_decode_opt_String(arr[4]),
-      hasItem: dco_decode_bool(arr[5]),
-      hasSeasonOrSeries: dco_decode_bool(arr[6]),
-      setting: dco_decode_opt_box_autoadd_space_setting(arr[7]),
-      card: dco_decode_opt_box_autoadd_space_card(arr[8]),
-      images: dco_decode_opt_box_autoadd_space_images(arr[9]),
-      live: dco_decode_opt_box_autoadd_space_live(arr[10]),
-      elec: dco_decode_opt_box_autoadd_space_elec(arr[11]),
-      guard: dco_decode_opt_box_autoadd_space_guard(arr[12]),
-      archive: dco_decode_opt_box_autoadd_space_video_block(arr[13]),
-      season: dco_decode_opt_box_autoadd_space_video_block(arr[14]),
-      coinArchive: dco_decode_opt_box_autoadd_space_video_block(arr[15]),
-      likeArchive: dco_decode_opt_box_autoadd_space_video_block(arr[16]),
-      comic: dco_decode_opt_box_autoadd_space_video_block(arr[17]),
-      article: dco_decode_opt_box_autoadd_space_article_block(arr[18]),
-      audio: dco_decode_opt_box_autoadd_space_audio_block(arr[19]),
-      favourite: dco_decode_opt_box_autoadd_space_fav_block(arr[20]),
-      tab2: dco_decode_list_space_tab_2(arr[21]),
-      reservations: dco_decode_list_space_reservation(arr[22]),
+      relationStatus: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      initialTab: dco_decode_i_64(arr[1]),
+      relation: dco_decode_opt_box_autoadd_i_64(arr[2]),
+      guestRelation: dco_decode_opt_box_autoadd_i_64(arr[3]),
+      relSpecial: dco_decode_opt_box_autoadd_i_64(arr[4]),
+      medal: dco_decode_opt_box_autoadd_i_64(arr[5]),
+      defaultTab: dco_decode_opt_String(arr[6]),
+      hasItem: dco_decode_bool(arr[7]),
+      hasSeasonOrSeries: dco_decode_bool(arr[8]),
+      setting: dco_decode_opt_box_autoadd_space_setting(arr[9]),
+      card: dco_decode_opt_box_autoadd_space_card(arr[10]),
+      images: dco_decode_opt_box_autoadd_space_images(arr[11]),
+      live: dco_decode_opt_box_autoadd_space_live(arr[12]),
+      elec: dco_decode_opt_box_autoadd_space_elec(arr[13]),
+      guard: dco_decode_opt_box_autoadd_space_guard(arr[14]),
+      archive: dco_decode_opt_box_autoadd_space_video_block(arr[15]),
+      season: dco_decode_opt_box_autoadd_space_video_block(arr[16]),
+      coinArchive: dco_decode_opt_box_autoadd_space_video_block(arr[17]),
+      likeArchive: dco_decode_opt_box_autoadd_space_video_block(arr[18]),
+      comic: dco_decode_opt_box_autoadd_space_video_block(arr[19]),
+      article: dco_decode_opt_box_autoadd_space_article_block(arr[20]),
+      audio: dco_decode_opt_box_autoadd_space_audio_block(arr[21]),
+      favourite: dco_decode_opt_box_autoadd_space_fav_block(arr[22]),
+      tab2: dco_decode_list_space_tab_2(arr[23]),
+      reservations: dco_decode_list_space_reservation(arr[24]),
     );
   }
 
@@ -31372,6 +32145,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       errorKind: dco_decode_opt_String(arr[1]),
       errorDetail: dco_decode_opt_String(arr[2]),
       errorCode: dco_decode_opt_box_autoadd_i_64(arr[3]),
+    );
+  }
+
+  @protected
+  SpacePlayAll dco_decode_space_play_all(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return SpacePlayAll(
+      isContinue: dco_decode_bool(arr[0]),
+      oid: dco_decode_opt_box_autoadd_i_64(arr[1]),
+      index: dco_decode_opt_box_autoadd_i_64(arr[2]),
+      mediaId: dco_decode_i_64(arr[3]),
+      mediaType: dco_decode_opt_box_autoadd_i_64(arr[4]),
+      desc: dco_decode_bool(arr[5]),
+      sortField: dco_decode_opt_box_autoadd_i_64(arr[6]),
+      count: dco_decode_opt_box_autoadd_i_64(arr[7]),
     );
   }
 
@@ -35097,6 +35888,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpacePlayAll sse_decode_box_autoadd_space_play_all(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_space_play_all(deserializer));
+  }
+
+  @protected
   SpacePrInfo sse_decode_box_autoadd_space_pr_info(
     SseDeserializer deserializer,
   ) {
@@ -35158,6 +35957,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_space_shop_page(deserializer));
+  }
+
+  @protected
+  SpaceTabFilter sse_decode_box_autoadd_space_tab_filter(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_space_tab_filter(deserializer));
   }
 
   @protected
@@ -45087,6 +45894,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpacePlayAll? sse_decode_opt_box_autoadd_space_play_all(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_space_play_all(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   SpacePrInfo? sse_decode_opt_box_autoadd_space_pr_info(
     SseDeserializer deserializer,
   ) {
@@ -49678,6 +50498,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SpaceArchiveOutcome sse_decode_space_archive_outcome(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_hasPrev = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_releaseInnerScroll = sse_decode_bool(deserializer);
+    var var_reachedEnd = sse_decode_bool(deserializer);
+    var var_count = sse_decode_opt_box_autoadd_i_64(deserializer);
+    return SpaceArchiveOutcome(
+      hasPrev: var_hasPrev,
+      releaseInnerScroll: var_releaseInnerScroll,
+      reachedEnd: var_reachedEnd,
+      count: var_count,
+    );
+  }
+
+  @protected
   SpaceArchivePage sse_decode_space_archive_page(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_count = sse_decode_opt_box_autoadd_i_64(deserializer);
@@ -49695,6 +50532,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       hasNext: var_hasNext,
       hasPrev: var_hasPrev,
       next: var_next,
+    );
+  }
+
+  @protected
+  SpaceArchiveQuery sse_decode_space_archive_query(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_aid = sse_decode_opt_String(deserializer);
+    var var_order = sse_decode_opt_box_autoadd_space_archive_order(
+      deserializer,
+    );
+    var var_sort = sse_decode_opt_box_autoadd_space_archive_sort(deserializer);
+    var var_page = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_includeCursor = sse_decode_bool(deserializer);
+    return SpaceArchiveQuery(
+      aid: var_aid,
+      order: var_order,
+      sort: var_sort,
+      page: var_page,
+      includeCursor: var_includeCursor,
     );
   }
 
@@ -50252,6 +51110,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   SpacePage sse_decode_space_page(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_relationStatus = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_initialTab = sse_decode_i_64(deserializer);
     var var_relation = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_guestRelation = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_relSpecial = sse_decode_opt_box_autoadd_i_64(deserializer);
@@ -50286,6 +51146,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_tab2 = sse_decode_list_space_tab_2(deserializer);
     var var_reservations = sse_decode_list_space_reservation(deserializer);
     return SpacePage(
+      relationStatus: var_relationStatus,
+      initialTab: var_initialTab,
       relation: var_relation,
       guestRelation: var_guestRelation,
       relSpecial: var_relSpecial,
@@ -50324,6 +51186,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       errorKind: var_errorKind,
       errorDetail: var_errorDetail,
       errorCode: var_errorCode,
+    );
+  }
+
+  @protected
+  SpacePlayAll sse_decode_space_play_all(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_isContinue = sse_decode_bool(deserializer);
+    var var_oid = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_index = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_mediaId = sse_decode_i_64(deserializer);
+    var var_mediaType = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_desc = sse_decode_bool(deserializer);
+    var var_sortField = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_count = sse_decode_opt_box_autoadd_i_64(deserializer);
+    return SpacePlayAll(
+      isContinue: var_isContinue,
+      oid: var_oid,
+      index: var_index,
+      mediaId: var_mediaId,
+      mediaType: var_mediaType,
+      desc: var_desc,
+      sortField: var_sortField,
+      count: var_count,
     );
   }
 
@@ -54399,6 +55284,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_space_play_all(
+    SpacePlayAll self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_space_play_all(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_space_pr_info(
     SpacePrInfo self,
     SseSerializer serializer,
@@ -54468,6 +55362,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_space_shop_page(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_space_tab_filter(
+    SpaceTabFilter self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_space_tab_filter(self, serializer);
   }
 
   @protected
@@ -62872,6 +63775,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_space_play_all(
+    SpacePlayAll? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_space_play_all(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_space_pr_info(
     SpacePrInfo? self,
     SseSerializer serializer,
@@ -66473,6 +67389,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_space_archive_outcome(
+    SpaceArchiveOutcome self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_bool(self.hasPrev, serializer);
+    sse_encode_bool(self.releaseInnerScroll, serializer);
+    sse_encode_bool(self.reachedEnd, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.count, serializer);
+  }
+
+  @protected
   void sse_encode_space_archive_page(
     SpaceArchivePage self,
     SseSerializer serializer,
@@ -66487,6 +67415,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bool(self.hasNext, serializer);
     sse_encode_opt_box_autoadd_bool(self.hasPrev, serializer);
     sse_encode_opt_box_autoadd_i_64(self.next, serializer);
+  }
+
+  @protected
+  void sse_encode_space_archive_query(
+    SpaceArchiveQuery self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.aid, serializer);
+    sse_encode_opt_box_autoadd_space_archive_order(self.order, serializer);
+    sse_encode_opt_box_autoadd_space_archive_sort(self.sort, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.page, serializer);
+    sse_encode_bool(self.includeCursor, serializer);
   }
 
   @protected
@@ -66912,6 +67853,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_space_page(SpacePage self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_i_64(self.relationStatus, serializer);
+    sse_encode_i_64(self.initialTab, serializer);
     sse_encode_opt_box_autoadd_i_64(self.relation, serializer);
     sse_encode_opt_box_autoadd_i_64(self.guestRelation, serializer);
     sse_encode_opt_box_autoadd_i_64(self.relSpecial, serializer);
@@ -66947,6 +67890,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.errorKind, serializer);
     sse_encode_opt_String(self.errorDetail, serializer);
     sse_encode_opt_box_autoadd_i_64(self.errorCode, serializer);
+  }
+
+  @protected
+  void sse_encode_space_play_all(SpacePlayAll self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.isContinue, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.oid, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.index, serializer);
+    sse_encode_i_64(self.mediaId, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.mediaType, serializer);
+    sse_encode_bool(self.desc, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.sortField, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.count, serializer);
   }
 
   @protected

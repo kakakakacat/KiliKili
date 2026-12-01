@@ -105,18 +105,27 @@ class MemberVideoCtr
     next = data.next?.toInt();
     // Rust 的结构不可变，拼接落在这个本地列表上。
     final items = data.items.map(SpaceArchiveItem.fromRust).toList();
-    if (page == 0 || isLoadPrevious) {
-      hasPrev = data.hasPrev;
-      if (isLoadPrevious && hasPrev != true) {
-        onlyInnerScroll = false;
-      }
+    // 前翻 / 到底 / 条数的判定在 `bili_domain::space_rules`（#457）。
+    final outcome = rust.spaceArchiveOutcome(
+      kind: type.kind,
+      firstPage: page == 0,
+      loadPrevious: isLoadPrevious,
+      hasNext: data.hasNext,
+      hasPrev: data.hasPrev,
+      next: data.next,
+      itemCount: items.length,
+      count: data.count,
+    );
+    if (outcome.hasPrev case final hasPrev?) {
+      this.hasPrev = hasPrev;
     }
-    if (page == 0 || !isLoadPrevious) {
-      if ((isVideo ? data.hasNext == false : next == 0) || items.isEmpty) {
-        isEnd = true;
-      }
+    if (outcome.releaseInnerScroll) {
+      onlyInnerScroll = false;
     }
-    count = type == .season ? items.length : data.count?.toInt();
+    if (outcome.reachedEnd) {
+      isEnd = true;
+    }
+    count = outcome.count?.toInt();
     if (page != 0) {
       if (loadingState.value case Success(:final response)) {
         if (isLoadPrevious) {
@@ -134,27 +143,31 @@ class MemberVideoCtr
   }
 
   @override
-  Future<LoadingState<rust.SpaceArchivePage>> customGetData() =>
-      rust.RustSpace.spaceArchive(
-        kind: type.kind,
-        mid: mid,
-        aid: isVideo
-            ? isLoadPrevious
-                  ? firstAid
-                  : lastAid
-            : null,
-        order: isVideo ? order.kind : null,
-        sort: isVideo
-            ? isLoadPrevious
-                  ? rust.SpaceArchiveSort.asc
-                  : null
-            : sort.kind,
-        page: type == .charging ? page : null,
-        next: next,
-        seasonId: seasonId,
-        seriesId: seriesId,
-        includeCursor: isLocating && page == 0,
-      );
+  Future<LoadingState<rust.SpaceArchivePage>> customGetData() {
+    // 游标、排序与页码哪些要发，由 Rust 定（#457）。
+    final query = rust.spaceArchiveQuery(
+      kind: type.kind,
+      loadPrevious: isLoadPrevious,
+      locating: isLocating,
+      page: page,
+      firstAid: firstAid,
+      lastAid: lastAid,
+      order: order.kind,
+      sort: sort.kind,
+    );
+    return rust.RustSpace.spaceArchive(
+      kind: type.kind,
+      mid: mid,
+      aid: query.aid,
+      order: query.order,
+      sort: query.sort,
+      page: query.page?.toInt(),
+      next: next,
+      seasonId: seasonId,
+      seriesId: seriesId,
+      includeCursor: query.includeCursor,
+    );
+  }
 
   void queryBySort() {
     if (isLoading) return;
@@ -169,82 +182,73 @@ class MemberVideoCtr
 
   Future<void> toViewPlayAll() async {
     final episodicButton = this.episodicButton!;
-    if (episodicButton.text == '继续播放' &&
-        episodicButton.uri?.isNotEmpty == true) {
-      final params = Uri.parse(episodicButton.uri!).queryParameters;
-      String? oid = params['oid'];
-      if (oid != null) {
-        final bvid = IdUtils.av2bv(int.parse(oid));
-        final res = await SearchHttp.ab2cWithDimension(aid: oid, bvid: bvid);
-        final cid = res?.cid;
-        if (cid != null) {
-          PageUtils.toVideoPage(
-            aid: int.parse(oid),
-            bvid: bvid,
-            cid: cid,
-            dimension: res!.dimension,
-            // title: res.title,
-            extraArguments: {
-              'sourceType': SourceType.archive,
-              'mediaId': seasonId ?? seriesId ?? mid,
-              'oid': oid,
-              'favTitle':
-                  '$username: ${title ?? episodicButton.text ?? '播放全部'}',
-              if (seriesId == null) 'count': ?count,
-              if (seasonId != null || seriesId != null)
-                'mediaType': params['page_type'],
-              'desc': params['desc'] == '1',
-              'sortField': params['sort_field'],
-              'isContinuePlaying': true,
-            },
-          );
-        }
+    final items = loadingState.value.dataOrNull ?? const <SpaceArchiveItem>[];
+    // 走「继续播放」还是「播放全部」、带哪些参数，由 Rust 定（#457）。
+    final plan = rust.spacePlayAll(
+      kind: type.kind,
+      buttonText: episodicButton.text,
+      buttonUri: episodicButton.uri,
+      mid: mid,
+      seasonId: seasonId,
+      seriesId: seriesId,
+      order: order.kind,
+      sort: sort.kind,
+      count: count,
+      itemsWithCid: items.map((e) => e.cid != null).toList(),
+    );
+    if (plan == null) return;
+    final favTitle = '$username: ${title ?? episodicButton.text ?? '播放全部'}';
+
+    if (plan.isContinue) {
+      final aid = plan.oid!.toInt();
+      final oid = aid.toString();
+      final bvid = IdUtils.av2bv(aid);
+      final res = await SearchHttp.ab2cWithDimension(aid: oid, bvid: bvid);
+      final cid = res?.cid;
+      if (cid != null) {
+        PageUtils.toVideoPage(
+          aid: aid,
+          bvid: bvid,
+          cid: cid,
+          dimension: res!.dimension,
+          extraArguments: {
+            'sourceType': SourceType.archive,
+            'mediaId': plan.mediaId.toInt(),
+            'oid': oid,
+            'favTitle': favTitle,
+            'count': ?plan.count?.toInt(),
+            'mediaType': ?plan.mediaType?.toInt(),
+            'desc': plan.desc,
+            'sortField': ?plan.sortField?.toInt(),
+            'isContinuePlaying': true,
+          },
+        );
       }
       return;
     }
 
-    if (loadingState.value case Success(:final response)) {
-      if (response == null || response.isEmpty) return;
-
-      for (SpaceArchiveItem element in response) {
-        if (element.cid == null) {
-          continue;
-        } else {
-          bool desc = seasonId != null ? false : true;
-          desc =
-              (seasonId != null || seriesId != null) &&
-                  (isVideo ? order == .click : sort == .asc)
-              ? !desc
-              : desc;
-          bool isVertical = false;
-          if (element.uri case final uri?) {
-            isVertical = uri.isVerticalFromUri;
-          }
-          PageUtils.toVideoPage(
-            bvid: element.bvid,
-            cid: element.cid!,
-            cover: element.cover,
-            title: element.title,
-            isVertical: isVertical,
-            extraArguments: {
-              'sourceType': SourceType.archive,
-              'mediaId': seasonId ?? seriesId ?? mid,
-              'oid': IdUtils.bv2av(element.bvid!),
-              'favTitle':
-                  '$username: ${title ?? episodicButton.text ?? '播放全部'}',
-              if (seriesId == null) 'count': ?count,
-              if (seasonId != null || seriesId != null)
-                'mediaType': Uri.parse(
-                  episodicButton.uri!,
-                ).queryParameters['page_type'],
-              'desc': desc,
-              if (isVideo) 'sortField': order == .click ? 2 : 1,
-            },
-          );
-          break;
-        }
-      }
+    final element = items[plan.index!.toInt()];
+    bool isVertical = false;
+    if (element.uri case final uri?) {
+      isVertical = uri.isVerticalFromUri;
     }
+    PageUtils.toVideoPage(
+      bvid: element.bvid,
+      cid: element.cid!,
+      cover: element.cover,
+      title: element.title,
+      isVertical: isVertical,
+      extraArguments: {
+        'sourceType': SourceType.archive,
+        'mediaId': plan.mediaId.toInt(),
+        'oid': IdUtils.bv2av(element.bvid!),
+        'favTitle': favTitle,
+        'count': ?plan.count?.toInt(),
+        'mediaType': ?plan.mediaType?.toInt(),
+        'desc': plan.desc,
+        'sortField': ?plan.sortField?.toInt(),
+      },
+    );
   }
 
   @override

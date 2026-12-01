@@ -1,5 +1,9 @@
-import 'package:kilikili/utils/storage_pref.dart';
-
+/// 设置页「用户页默认展示TAB」的选项表。
+///
+/// 只剩设置页的静态选项与文案：哪些标签认识、「小店」开关、初始标签怎么
+/// 选，都已下沉到 `bili_domain::space_rules`（#457），空间页把 [name]
+/// 原样交给 Rust。这张表留在宿主是因为它绑着 `Pref.memberTab` 存的下标
+/// 与设置页的单选框，随设置页迁到 Slint 时删（EPIC #352 之后的设置模块）。
 enum MemberTabType {
   def('默认'),
   home('主页'),
@@ -10,20 +14,6 @@ enum MemberTabType {
   cheese('课堂'),
   shop('小店'),
   ;
-
-  static bool showMemberShop = Pref.showMemberShop;
-
-  static bool contains(String type) {
-    if (type == shop.name && !showMemberShop) {
-      return false;
-    }
-    for (final e in MemberTabType.values) {
-      if (e.name == type) {
-        return true;
-      }
-    }
-    return false;
-  }
 
   final String title;
   const MemberTabType(this.title);

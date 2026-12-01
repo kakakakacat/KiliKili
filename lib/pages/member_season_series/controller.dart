@@ -1,5 +1,6 @@
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
+import 'package:kilikili/services/rust/rust_history.dart' show RustHistory;
 import 'package:kilikili/services/rust/rust_space.dart';
 
 class SeasonSeriesController
@@ -23,7 +24,8 @@ class SeasonSeriesController
 
   @override
   void checkIsEnd(int length) {
-    if (count != null && length >= count!) {
+    // 按总数判到底的规则在 Rust（`bili_domain::mine::reached_total`，#457）。
+    if (RustHistory.reachedTotal(length, count)) {
       isEnd = true;
     }
   }

@@ -370,7 +370,7 @@ class _MemberPageState extends State<MemberPage> {
                 const Icon(Icons.block, size: 19),
                 const SizedBox(width: 10),
                 Text(
-                  _userController.relation.value != 128 ? '加入黑名单' : '移除黑名单',
+                  !_userController.isBlocked ? '加入黑名单' : '移除黑名单',
                 ),
               ],
             ),

@@ -19,19 +19,14 @@ class MemberOpusController
 
   String? next;
 
-  /// 当前选中的筛选项。服务端不下发筛选条时就用这个兜底。
+  /// 当前选中的筛选项。服务端不下发筛选条时就用 Rust 给的兜底项。
   ///
-  /// **比较一律只看 `meta`**（见 [isSelected]）：基线给
-  /// `SpaceTabFilter` 自定义过 `==`，只比 `meta`；Rust 那边是生成的结构，
-  /// 三个字段都比。文案由服务端决定，拿它参与相等判断等于把选中态压在
-  /// 一句可变的中文上。
-  Rx<SpaceTabFilter> type = const SpaceTabFilter(
-    text: "全部图文",
-    meta: "all",
-    tabName: "图文",
-  ).obs;
+  /// 比较只看 `meta`（见 [isSelected]）：FRB 生成的 `==` 三个字段都比，
+  /// 不能直接用。兜底项与选中判定都在 `bili_domain::space_rules`（#457）。
+  Rx<SpaceTabFilter> type = spaceOpusDefaultFilter().obs;
 
-  bool isSelected(SpaceTabFilter filter) => filter.meta == type.value.meta;
+  bool isSelected(SpaceTabFilter filter) =>
+      spaceTabFilterSame(a: filter, b: type.value);
   List<SpaceTabFilter>? filter;
   SpaceOpusCollectionSection? collection;
 

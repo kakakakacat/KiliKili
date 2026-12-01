@@ -1,9 +1,7 @@
-import 'package:kilikili/http/dynamics.dart';
+import 'package:kilikili/services/rust/dyn_feed_compat.dart';
 import 'package:kilikili/services/rust/rust_fav.dart';
 import 'package:kilikili/http/loading_state.dart';
-import 'package:kilikili/models_new/dynamic/dyn_topic_feed/item.dart';
-import 'package:kilikili/models_new/dynamic/dyn_topic_feed/topic_card_list.dart';
-import 'package:kilikili/models_new/dynamic/dyn_topic_feed/topic_sort_by_conf.dart';
+import 'package:kilikili/rust/api/dyn_list.dart' as list_api;
 import 'package:kilikili/rust/api/dynamic.dart' as rust;
 import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
@@ -13,13 +11,14 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
 class DynTopicController
-    extends CommonListController<TopicCardList?, TopicCardItem> {
+    extends CommonListController<list_api.TopicFeedData, TopicFeedEntry> {
   final topicId = Get.parameters['id']!;
   String topicName = Get.parameters['name'] ?? '';
 
   int sortBy = 0;
   String? offset;
-  final topicSortByConf = Rxn<TopicSortByConf>();
+  /// 排序项。每页都拿服务端给的覆盖（同基线）；为空时不画排序条。
+  final sortOptions = <list_api.TopicSortOption>[].obs;
 
   double? appbarOffset;
 
@@ -63,17 +62,17 @@ class DynTopicController
   }
 
   @override
-  List<TopicCardItem>? getDataList(TopicCardList? response) {
-    if (response != null) {
-      offset = response.offset;
-      topicSortByConf.value = response.topicSortByConf;
-      sortBy = response.topicSortByConf?.showSortBy ?? 0;
-      if (response.hasMore == false) {
-        isEnd = true;
-      }
-      return response.items;
+  List<TopicFeedEntry>? getDataList(list_api.TopicFeedData response) {
+    final page = response.page;
+    if (page == null) return null;
+    offset = page.offset;
+    sortOptions.value = page.sortOptions;
+    // 排序回落与到底判定在 Rust（`bili_domain::dyn_list::TopicFeedPage`）。
+    sortBy = page.sortBy;
+    if (page.isEnd) {
+      isEnd = true;
     }
-    return null;
+    return page.toEntries();
   }
 
   @override
@@ -97,8 +96,8 @@ class DynTopicController
   }
 
   @override
-  Future<LoadingState<TopicCardList?>> customGetData() =>
-      DynamicsHttp.topicFeed(
+  Future<LoadingState<list_api.TopicFeedData>> customGetData() =>
+      RustDynamic.topicFeed(
         topicId: topicId,
         offset: offset,
         sortBy: sortBy,
@@ -141,9 +140,10 @@ class DynTopicController
   }
 
   Future<void> topicFold() async {
-    final res = await DynamicsHttp.topicFold(topicId: topicId, sortBy: sortBy);
+    final res = await RustDynamic.topicFold(topicId: topicId, sortBy: sortBy);
     if (res case Success(:final response)) {
-      if (response?.items case final items? when items.isNotEmpty) {
+      if (response.page?.toEntries() case final items?
+          when items.isNotEmpty) {
         loadingState.value.data!
           ..removeLast()
           ..addAll(items);

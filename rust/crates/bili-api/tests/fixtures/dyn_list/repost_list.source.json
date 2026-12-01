@@ -1,0 +1,209 @@
+{
+  "list": [
+    {
+      "cardType": "forward",
+      "itemType": "forward",
+      "modules": [
+        {
+          "moduleType": "module_author",
+          "moduleAuthor": {
+            "mid": "10001",
+            "ptimeLabelText": "3分钟前",
+            "uri": "bilibili://space/10001",
+            "author": {
+              "mid": "10001",
+              "name": "用户甲",
+              "face": "https://i0.example.com/face/a.jpg",
+              "official": {"type": 0, "desc": "认证说明"},
+              "vip": {"type": 2, "status": 1, "nicknameColor": "#FB7299"},
+              "pendant": {"pid": "7", "name": "挂件", "image": "https://i0.example.com/pendant/a.png"},
+              "level": 6,
+              "sign": "签名甲",
+              "isSeniorMember": 1
+            }
+          }
+        },
+        {
+          "moduleType": "module_desc",
+          "moduleDesc": {
+            "text": "不该被画出来：摘要优先",
+            "desc": [{"text": "不该被画出来", "type": "desc_type_text"}]
+          }
+        },
+        {
+          "moduleType": "module_stat",
+          "moduleStat": {"repost": "1", "reply": "2", "like": "3"}
+        }
+      ],
+      "extend": {
+        "dynIdStr": "900000000000000001",
+        "businessId": "1",
+        "opusSummary": {
+          "summary": {
+            "paraType": "TEXT",
+            "text": {
+              "nodes": [
+                {"nodeType": "WORDS", "rawText": "开头文字", "word": {"words": "开头文字", "fontSize": 17}},
+                {
+                  "nodeType": "EMOTE",
+                  "rawText": "[doge]",
+                  "emote": {
+                    "rawText": {"words": "[doge]"},
+                    "emoteUrl": "https://i0.example.com/emote/doge.png",
+                    "emoteWidth": {"width": 1.5, "emojiSize": 2}
+                  }
+                },
+                {
+                  "nodeType": "EMOTE",
+                  "rawText": "[无尺寸]",
+                  "emote": {
+                    "rawText": {"words": "[无尺寸]"},
+                    "emoteUrl": "https://i0.example.com/emote/plain.png"
+                  }
+                },
+                {"nodeType": "EMOTE", "rawText": "[只有原文]"},
+                {
+                  "nodeType": "BIZ_LINK",
+                  "rawText": "网页链接",
+                  "link": {
+                    "showText": {"words": "网页标题"},
+                    "link": "https://www.example.com/page",
+                    "linkTypeEnum": "URL",
+                    "icon": "https://i0.example.com/icon/link.png"
+                  }
+                },
+                {
+                  "nodeType": "BIZ_LINK",
+                  "rawText": "番剧原文",
+                  "link": {
+                    "link": "https://www.bilibili.com/bangumi/play/ss1",
+                    "linkTypeEnum": "OGV_SS"
+                  }
+                },
+                {
+                  "nodeType": "BIZ_LINK",
+                  "rawText": "剧集",
+                  "link": {
+                    "showText": {"words": "第 1 话"},
+                    "link": "https://www.bilibili.com/bangumi/play/ep1",
+                    "linkTypeEnum": "OGV_EP"
+                  }
+                },
+                {
+                  "nodeType": "BIZ_LINK",
+                  "rawText": "投票标题",
+                  "link": {"link": "https://t.example.com/vote", "linkTypeEnum": "VOTE", "bizId": "4321"}
+                },
+                {
+                  "nodeType": "BIZ_LINK",
+                  "rawText": "坏投票",
+                  "link": {"link": "https://t.example.com/vote2", "linkTypeEnum": "VOTE", "bizId": "abc"}
+                },
+                {
+                  "nodeType": "BIZ_LINK",
+                  "rawText": "没 id 的投票",
+                  "link": {"showText": {"words": "当普通链接"}, "link": "https://t.example.com/vote3", "linkTypeEnum": "VOTE"}
+                },
+                {
+                  "nodeType": "BIZ_LINK",
+                  "rawText": "查看图片",
+                  "link": {
+                    "link": "https://t.example.com/pics",
+                    "linkTypeEnum": "REPOST_PIC_URL",
+                    "linkPics": {
+                      "items": [
+                        {"src": "https://i0.example.com/pic/1.jpg", "width": "1080", "height": "1920", "size": 123.5},
+                        {"src": "https://i0.example.com/pic/2.jpg", "width": "640", "height": "480"}
+                      ]
+                    }
+                  }
+                },
+                {
+                  "nodeType": "BIZ_LINK",
+                  "rawText": "没图的图片链接",
+                  "link": {"link": "https://t.example.com/nopics", "linkTypeEnum": "REPOST_PIC_DYN_URL"}
+                },
+                {
+                  "nodeType": "AT_TextNodeType",
+                  "rawText": "@用户乙",
+                  "link": {"showText": {"words": "@用户乙"}, "link": "bilibili://space/10002", "linkTypeEnum": "AT"}
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "modules": [
+        {
+          "moduleType": "module_author",
+          "moduleAuthor": {
+            "ptimeLabelText": "昨天",
+            "author": {"mid": "10003", "name": "用户丙", "face": "https://i0.example.com/face/c.jpg", "level": 3}
+          }
+        },
+        {
+          "moduleType": "module_opus_summary",
+          "moduleOpusSummary": {
+            "summary": {"text": {"nodes": [{"nodeType": "WORDS", "rawText": "第一个摘要"}]}}
+          }
+        },
+        {
+          "moduleType": "module_opus_summary",
+          "moduleOpusSummary": {
+            "summary": {"text": {"nodes": [{"nodeType": "WORDS", "rawText": "第二个摘要不该出现"}]}}
+          }
+        }
+      ],
+      "extend": {"dynIdStr": "900000000000000002"}
+    },
+    {
+      "modules": [
+        {
+          "moduleType": "module_author",
+          "moduleAuthor": {
+            "ptimeLabelText": "前一个作者",
+            "author": {"mid": "1", "name": "被覆盖"}
+          }
+        },
+        {
+          "moduleType": "module_author",
+          "moduleAuthor": {
+            "ptimeLabelText": "2025-01-01",
+            "author": {"mid": "10004", "name": "用户丁", "vip": {"type": 1, "status": 0}, "official": {"type": 1}}
+          }
+        },
+        {
+          "moduleType": "module_desc",
+          "moduleDesc": {
+            "desc": [
+              {"text": "描述文字", "type": "desc_type_text"},
+              {"text": "[笑]", "type": "desc_type_emoji", "uri": "https://i0.example.com/emote/laugh.png", "emojiSize": 3},
+              {"text": "[哭]", "type": "desc_type_emoji", "uri": "https://i0.example.com/emote/cry.png"},
+              {"text": "#话题#", "type": "desc_type_topic", "uri": "https://t.example.com/topic"},
+              {"text": "@用户戊", "type": "desc_type_aite", "uri": "bilibili://space/10005", "rid": "10005"}
+            ]
+          }
+        }
+      ],
+      "extend": {"dynIdStr": "900000000000000003"}
+    },
+    {
+      "modules": [
+        {"moduleType": "module_desc", "moduleDesc": {"desc": [{"text": "没有作者"}]}}
+      ],
+      "extend": {"dynIdStr": "900000000000000004"}
+    },
+    {
+      "modules": [
+        {"moduleType": "module_author"},
+        {"moduleType": "module_desc"}
+      ]
+    }
+  ],
+  "offset": "next-offset-1",
+  "hasMore": true,
+  "totalCount": "57",
+  "repostType": "repost_general"
+}

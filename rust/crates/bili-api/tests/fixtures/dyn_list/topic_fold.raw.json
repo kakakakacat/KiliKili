@@ -1,0 +1,95 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "topic_card_list": {
+      "has_more": false,
+      "items": [
+        {
+          "topic_type": "DYNAMIC",
+          "dynamic_card_item": {
+            "basic": {
+              "comment_id_str": "100000006",
+              "comment_type": 12,
+              "rid_str": "100000006"
+            },
+            "id_str": "1000000000000000006",
+            "modules": {
+              "module_author": {
+                "face": "https://i0.example.invalid/face/u1.jpg",
+                "mid": 20000001,
+                "name": "UP甲",
+                "pub_action": "投稿了文章",
+                "pub_time": "5小时前",
+                "pub_ts": 1764610000,
+                "type": "AUTHOR_TYPE_NORMAL"
+              },
+              "module_dynamic": {
+                "additional": {
+                  "type": "ADDITIONAL_TYPE_VOTE",
+                  "vote": {
+                    "choice_cnt": 1,
+                    "default_share": 1,
+                    "desc": "投票描述",
+                    "end_time": 1764900000,
+                    "join_num": "321",
+                    "status": 1,
+                    "title": "",
+                    "type": null,
+                    "uid": 20000001,
+                    "vote_id": 4001
+                  }
+                },
+                "desc": null,
+                "major": {
+                  "opus": {
+                    "fold_action": [
+                      "展开",
+                      "收起"
+                    ],
+                    "jump_url": "//www.bilibili.com/opus/1000000000000000006",
+                    "pics": [
+                      {
+                        "height": 400,
+                        "url": "https://i0.example.invalid/pic/a6.jpg",
+                        "width": 800
+                      }
+                    ],
+                    "summary": {
+                      "rich_text_nodes": [
+                        {
+                          "orig_text": "专栏摘要",
+                          "text": "专栏摘要",
+                          "type": "RICH_TEXT_NODE_TYPE_TEXT"
+                        }
+                      ],
+                      "text": "专栏摘要"
+                    },
+                    "title": "专栏标题"
+                  },
+                  "type": "MAJOR_TYPE_OPUS"
+                },
+                "topic": null
+              },
+              "module_stat": {
+                "comment": {
+                  "count": 7
+                },
+                "forward": {
+                  "count": 0
+                },
+                "like": {
+                  "count": 8,
+                  "status": false
+                }
+              }
+            },
+            "type": "DYNAMIC_TYPE_ARTICLE",
+            "visible": true
+          }
+        }
+      ]
+    }
+  }
+}

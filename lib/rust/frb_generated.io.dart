@@ -10,6 +10,7 @@ import 'package:kilikili/rust/api/cast.dart';
 import 'package:kilikili/rust/api/cover_scrim.dart';
 import 'package:kilikili/rust/api/danmaku.dart';
 import 'package:kilikili/rust/api/dyn_feed.dart';
+import 'package:kilikili/rust/api/dyn_list.dart';
 import 'package:kilikili/rust/api/dyn_publish.dart';
 import 'package:kilikili/rust/api/dyn_read.dart';
 import 'package:kilikili/rust/api/dynamic.dart';
@@ -403,6 +404,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynUpPanelData dco_decode_box_autoadd_dyn_up_panel_data(dynamic raw);
+
+  @protected
+  DynamicAuthor dco_decode_box_autoadd_dynamic_author(dynamic raw);
 
   @protected
   DynamicReadContext dco_decode_box_autoadd_dynamic_read_context(dynamic raw);
@@ -879,6 +883,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReplyVoteState dco_decode_box_autoadd_reply_vote_state(dynamic raw);
 
   @protected
+  RepostListPage dco_decode_box_autoadd_repost_list_page(dynamic raw);
+
+  @protected
   ReserveActionData dco_decode_box_autoadd_reserve_action_data(dynamic raw);
 
   @protected
@@ -1067,6 +1074,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TopicCreatorData dco_decode_box_autoadd_topic_creator_data(dynamic raw);
+
+  @protected
+  TopicFeedData dco_decode_box_autoadd_topic_feed_data(dynamic raw);
+
+  @protected
+  TopicFeedPage dco_decode_box_autoadd_topic_feed_page(dynamic raw);
+
+  @protected
+  TopicFoldCard dco_decode_box_autoadd_topic_fold_card(dynamic raw);
 
   @protected
   TopicItemData dco_decode_box_autoadd_topic_item_data(dynamic raw);
@@ -2100,6 +2116,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MediaStream> dco_decode_list_media_stream(dynamic raw);
 
   @protected
+  List<MentionGroup> dco_decode_list_mention_group(dynamic raw);
+
+  @protected
+  List<MentionUser> dco_decode_list_mention_user(dynamic raw);
+
+  @protected
   List<MsgDndSetting> dco_decode_list_msg_dnd_setting(dynamic raw);
 
   @protected
@@ -2250,6 +2272,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ReplyThreadRow> dco_decode_list_reply_thread_row(dynamic raw);
+
+  @protected
+  List<RepostItem> dco_decode_list_repost_item(dynamic raw);
+
+  @protected
+  List<RepostNode> dco_decode_list_repost_node(dynamic raw);
+
+  @protected
+  List<RepostPic> dco_decode_list_repost_pic(dynamic raw);
 
   @protected
   List<SearchActivityItem> dco_decode_list_search_activity_item(dynamic raw);
@@ -2407,7 +2438,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TitleSpan> dco_decode_list_title_span(dynamic raw);
 
   @protected
+  List<TopicFeedCard> dco_decode_list_topic_feed_card(dynamic raw);
+
+  @protected
   List<TopicItemData> dco_decode_list_topic_item_data(dynamic raw);
+
+  @protected
+  List<TopicSortOption> dco_decode_list_topic_sort_option(dynamic raw);
 
   @protected
   List<UpowerLevel> dco_decode_list_upower_level(dynamic raw);
@@ -2723,6 +2760,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MemberUpStatResult dco_decode_member_up_stat_result(dynamic raw);
 
   @protected
+  MentionGroup dco_decode_mention_group(dynamic raw);
+
+  @protected
+  MentionResult dco_decode_mention_result(dynamic raw);
+
+  @protected
+  MentionUser dco_decode_mention_user(dynamic raw);
+
+  @protected
   MiscContext dco_decode_misc_context(dynamic raw);
 
   @protected
@@ -2914,6 +2960,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynUpPanelData? dco_decode_opt_box_autoadd_dyn_up_panel_data(dynamic raw);
+
+  @protected
+  DynamicAuthor? dco_decode_opt_box_autoadd_dynamic_author(dynamic raw);
 
   @protected
   EmoteMeta? dco_decode_opt_box_autoadd_emote_meta(dynamic raw);
@@ -3326,6 +3375,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReplyVoteOption? dco_decode_opt_box_autoadd_reply_vote_option(dynamic raw);
 
   @protected
+  RepostListPage? dco_decode_opt_box_autoadd_repost_list_page(dynamic raw);
+
+  @protected
   ReserveActionData? dco_decode_opt_box_autoadd_reserve_action_data(
     dynamic raw,
   );
@@ -3510,6 +3562,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TopicCreatorData? dco_decode_opt_box_autoadd_topic_creator_data(dynamic raw);
 
   @protected
+  TopicFeedData? dco_decode_opt_box_autoadd_topic_feed_data(dynamic raw);
+
+  @protected
+  TopicFeedPage? dco_decode_opt_box_autoadd_topic_feed_page(dynamic raw);
+
+  @protected
+  TopicFoldCard? dco_decode_opt_box_autoadd_topic_fold_card(dynamic raw);
+
+  @protected
   TopicItemData? dco_decode_opt_box_autoadd_topic_item_data(dynamic raw);
 
   @protected
@@ -3652,6 +3713,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MediaStream>? dco_decode_opt_list_media_stream(dynamic raw);
+
+  @protected
+  List<MentionGroup>? dco_decode_opt_list_mention_group(dynamic raw);
 
   @protected
   List<MsgDndSetting>? dco_decode_opt_list_msg_dnd_setting(dynamic raw);
@@ -4198,6 +4262,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReportResult dco_decode_report_result(dynamic raw);
 
   @protected
+  RepostItem dco_decode_repost_item(dynamic raw);
+
+  @protected
+  RepostLinkIcon dco_decode_repost_link_icon(dynamic raw);
+
+  @protected
+  RepostListPage dco_decode_repost_list_page(dynamic raw);
+
+  @protected
+  RepostListResult dco_decode_repost_list_result(dynamic raw);
+
+  @protected
+  RepostNode dco_decode_repost_node(dynamic raw);
+
+  @protected
+  RepostNodeKind dco_decode_repost_node_kind(dynamic raw);
+
+  @protected
+  RepostPic dco_decode_repost_pic(dynamic raw);
+
+  @protected
   ReserveActionData dco_decode_reserve_action_data(dynamic raw);
 
   @protected
@@ -4683,6 +4768,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TopicCreatorData dco_decode_topic_creator_data(dynamic raw);
 
   @protected
+  TopicFeedCard dco_decode_topic_feed_card(dynamic raw);
+
+  @protected
+  TopicFeedData dco_decode_topic_feed_data(dynamic raw);
+
+  @protected
+  TopicFeedPage dco_decode_topic_feed_page(dynamic raw);
+
+  @protected
+  TopicFeedResult dco_decode_topic_feed_result(dynamic raw);
+
+  @protected
+  TopicFoldCard dco_decode_topic_fold_card(dynamic raw);
+
+  @protected
   TopicItemData dco_decode_topic_item_data(dynamic raw);
 
   @protected
@@ -4693,6 +4793,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TopicPubSearchResult dco_decode_topic_pub_search_result(dynamic raw);
+
+  @protected
+  TopicSortOption dco_decode_topic_sort_option(dynamic raw);
 
   @protected
   TopicTopData dco_decode_topic_top_data(dynamic raw);
@@ -5269,6 +5372,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynUpPanelData sse_decode_box_autoadd_dyn_up_panel_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DynamicAuthor sse_decode_box_autoadd_dynamic_author(
     SseDeserializer deserializer,
   );
 
@@ -5935,6 +6043,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RepostListPage sse_decode_box_autoadd_repost_list_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ReserveActionData sse_decode_box_autoadd_reserve_action_data(
     SseDeserializer deserializer,
   );
@@ -6203,6 +6316,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TopicCreatorData sse_decode_box_autoadd_topic_creator_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TopicFeedData sse_decode_box_autoadd_topic_feed_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TopicFeedPage sse_decode_box_autoadd_topic_feed_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TopicFoldCard sse_decode_box_autoadd_topic_fold_card(
     SseDeserializer deserializer,
   );
 
@@ -7470,6 +7598,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MediaStream> sse_decode_list_media_stream(SseDeserializer deserializer);
 
   @protected
+  List<MentionGroup> sse_decode_list_mention_group(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MentionUser> sse_decode_list_mention_user(SseDeserializer deserializer);
+
+  @protected
   List<MsgDndSetting> sse_decode_list_msg_dnd_setting(
     SseDeserializer deserializer,
   );
@@ -7676,6 +7812,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ReplyThreadRow> sse_decode_list_reply_thread_row(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<RepostItem> sse_decode_list_repost_item(SseDeserializer deserializer);
+
+  @protected
+  List<RepostNode> sse_decode_list_repost_node(SseDeserializer deserializer);
+
+  @protected
+  List<RepostPic> sse_decode_list_repost_pic(SseDeserializer deserializer);
 
   @protected
   List<SearchActivityItem> sse_decode_list_search_activity_item(
@@ -7899,7 +8044,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TitleSpan> sse_decode_list_title_span(SseDeserializer deserializer);
 
   @protected
+  List<TopicFeedCard> sse_decode_list_topic_feed_card(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<TopicItemData> sse_decode_list_topic_item_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<TopicSortOption> sse_decode_list_topic_sort_option(
     SseDeserializer deserializer,
   );
 
@@ -8279,6 +8434,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MentionGroup sse_decode_mention_group(SseDeserializer deserializer);
+
+  @protected
+  MentionResult sse_decode_mention_result(SseDeserializer deserializer);
+
+  @protected
+  MentionUser sse_decode_mention_user(SseDeserializer deserializer);
+
+  @protected
   MiscContext sse_decode_misc_context(SseDeserializer deserializer);
 
   @protected
@@ -8528,6 +8692,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynUpPanelData? sse_decode_opt_box_autoadd_dyn_up_panel_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DynamicAuthor? sse_decode_opt_box_autoadd_dynamic_author(
     SseDeserializer deserializer,
   );
 
@@ -9150,6 +9319,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RepostListPage? sse_decode_opt_box_autoadd_repost_list_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ReserveActionData? sse_decode_opt_box_autoadd_reserve_action_data(
     SseDeserializer deserializer,
   );
@@ -9402,6 +9576,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TopicFeedData? sse_decode_opt_box_autoadd_topic_feed_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TopicFeedPage? sse_decode_opt_box_autoadd_topic_feed_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TopicFoldCard? sse_decode_opt_box_autoadd_topic_fold_card(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   TopicItemData? sse_decode_opt_box_autoadd_topic_item_data(
     SseDeserializer deserializer,
   );
@@ -9594,6 +9783,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MediaStream>? sse_decode_opt_list_media_stream(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MentionGroup>? sse_decode_opt_list_mention_group(
     SseDeserializer deserializer,
   );
 
@@ -10264,6 +10458,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReportResult sse_decode_report_result(SseDeserializer deserializer);
 
   @protected
+  RepostItem sse_decode_repost_item(SseDeserializer deserializer);
+
+  @protected
+  RepostLinkIcon sse_decode_repost_link_icon(SseDeserializer deserializer);
+
+  @protected
+  RepostListPage sse_decode_repost_list_page(SseDeserializer deserializer);
+
+  @protected
+  RepostListResult sse_decode_repost_list_result(SseDeserializer deserializer);
+
+  @protected
+  RepostNode sse_decode_repost_node(SseDeserializer deserializer);
+
+  @protected
+  RepostNodeKind sse_decode_repost_node_kind(SseDeserializer deserializer);
+
+  @protected
+  RepostPic sse_decode_repost_pic(SseDeserializer deserializer);
+
+  @protected
   ReserveActionData sse_decode_reserve_action_data(
     SseDeserializer deserializer,
   );
@@ -10879,6 +11094,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TopicCreatorData sse_decode_topic_creator_data(SseDeserializer deserializer);
 
   @protected
+  TopicFeedCard sse_decode_topic_feed_card(SseDeserializer deserializer);
+
+  @protected
+  TopicFeedData sse_decode_topic_feed_data(SseDeserializer deserializer);
+
+  @protected
+  TopicFeedPage sse_decode_topic_feed_page(SseDeserializer deserializer);
+
+  @protected
+  TopicFeedResult sse_decode_topic_feed_result(SseDeserializer deserializer);
+
+  @protected
+  TopicFoldCard sse_decode_topic_fold_card(SseDeserializer deserializer);
+
+  @protected
   TopicItemData sse_decode_topic_item_data(SseDeserializer deserializer);
 
   @protected
@@ -10893,6 +11123,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TopicPubSearchResult sse_decode_topic_pub_search_result(
     SseDeserializer deserializer,
   );
+
+  @protected
+  TopicSortOption sse_decode_topic_sort_option(SseDeserializer deserializer);
 
   @protected
   TopicTopData sse_decode_topic_top_data(SseDeserializer deserializer);
@@ -11603,6 +11836,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_dyn_up_panel_data(
     DynUpPanelData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_dynamic_author(
+    DynamicAuthor self,
     SseSerializer serializer,
   );
 
@@ -12537,6 +12776,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_repost_list_page(
+    RepostListPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_reserve_action_data(
     ReserveActionData self,
     SseSerializer serializer,
@@ -12881,6 +13126,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_topic_creator_data(
     TopicCreatorData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_topic_feed_data(
+    TopicFeedData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_topic_feed_page(
+    TopicFeedPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_topic_fold_card(
+    TopicFoldCard self,
     SseSerializer serializer,
   );
 
@@ -14556,6 +14819,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_mention_group(
+    List<MentionGroup> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_mention_user(
+    List<MentionUser> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_msg_dnd_setting(
     List<MsgDndSetting> self,
     SseSerializer serializer,
@@ -14838,6 +15113,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_repost_item(
+    List<RepostItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_repost_node(
+    List<RepostNode> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_repost_pic(
+    List<RepostPic> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_search_activity_item(
     List<SearchActivityItem> self,
     SseSerializer serializer,
@@ -15114,8 +15407,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_topic_feed_card(
+    List<TopicFeedCard> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_topic_item_data(
     List<TopicItemData> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_topic_sort_option(
+    List<TopicSortOption> self,
     SseSerializer serializer,
   );
 
@@ -15630,6 +15935,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_mention_group(MentionGroup self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mention_result(MentionResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mention_user(MentionUser self, SseSerializer serializer);
+
+  @protected
   void sse_encode_misc_context(MiscContext self, SseSerializer serializer);
 
   @protected
@@ -15929,6 +16243,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_dyn_up_panel_data(
     DynUpPanelData? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_dynamic_author(
+    DynamicAuthor? self,
     SseSerializer serializer,
   );
 
@@ -16692,6 +17012,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_repost_list_page(
+    RepostListPage? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_reserve_action_data(
     ReserveActionData? self,
     SseSerializer serializer,
@@ -16998,6 +17324,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_topic_feed_data(
+    TopicFeedData? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_topic_feed_page(
+    TopicFeedPage? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_topic_fold_card(
+    TopicFoldCard? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_topic_item_data(
     TopicItemData? self,
     SseSerializer serializer,
@@ -17246,6 +17590,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_media_stream(
     List<MediaStream>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_list_mention_group(
+    List<MentionGroup>? self,
     SseSerializer serializer,
   );
 
@@ -18129,6 +18479,39 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_report_result(ReportResult self, SseSerializer serializer);
 
   @protected
+  void sse_encode_repost_item(RepostItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repost_link_icon(
+    RepostLinkIcon self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repost_list_page(
+    RepostListPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repost_list_result(
+    RepostListResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repost_node(RepostNode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repost_node_kind(
+    RepostNodeKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repost_pic(RepostPic self, SseSerializer serializer);
+
+  @protected
   void sse_encode_reserve_action_data(
     ReserveActionData self,
     SseSerializer serializer,
@@ -18951,6 +19334,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_topic_feed_card(TopicFeedCard self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_topic_feed_data(TopicFeedData self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_topic_feed_page(TopicFeedPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_topic_feed_result(
+    TopicFeedResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_topic_fold_card(TopicFoldCard self, SseSerializer serializer);
+
+  @protected
   void sse_encode_topic_item_data(TopicItemData self, SseSerializer serializer);
 
   @protected
@@ -18968,6 +19369,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_topic_pub_search_result(
     TopicPubSearchResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_topic_sort_option(
+    TopicSortOption self,
     SseSerializer serializer,
   );
 

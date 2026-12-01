@@ -6,6 +6,7 @@ import 'package:kilikili/rust/api/article.dart' as article_api;
 import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/rust/api/dyn_feed.dart' as feed_api;
+import 'package:kilikili/rust/api/dyn_list.dart' as list_api;
 import 'package:kilikili/rust/api/dyn_read.dart' as read_api;
 import 'package:kilikili/rust/api/dynamic.dart' as api;
 import 'package:kilikili/rust/api/write.dart' show WriteResult;
@@ -725,6 +726,81 @@ abstract final class RustDynamic {
       return _unwrap(result.data, result.errorDetail, result.errorCode);
     } catch (e, st) {
       return _crashed('动态搜索', e, st);
+    }
+  }
+
+  // ======================================== 转发列表、话题 feed、@ 搜索（#488）
+
+  /// 动态转发列表一页（App gRPC）。[offset] 首页传 null，之后原样传回。
+  static Future<LoadingState<list_api.RepostListPage>> repostList({
+    required String dynamicId,
+    String? offset,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      final result = await list_api.fetchRepostList(
+        context: RustGrpc.context(),
+        dynamicId: dynamicId,
+        offset: offset,
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('动态转发列表', e, st);
+    }
+  }
+
+  /// 话题 feed 一页。到底判定与排序回落在 Rust（`bili_domain::dyn_list`）。
+  /// [offset] 首屏传 null；刷新时基线传空串，照传。
+  static Future<LoadingState<list_api.TopicFeedData>> topicFeed({
+    required String topicId,
+    required int sortBy,
+    String? offset,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      final result = await list_api.topicFeed(
+        context: await _readContext(Api.topicFeed),
+        topicId: topicId,
+        sortBy: sortBy,
+        offset: offset,
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('话题动态', e, st);
+    }
+  }
+
+  /// 话题的折叠内容。
+  static Future<LoadingState<list_api.TopicFeedData>> topicFold({
+    required String topicId,
+    required int sortBy,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      final result = await list_api.topicFold(
+        context: await _readContext(Api.topicFold),
+        topicId: topicId,
+        sortBy: sortBy,
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('话题折叠内容', e, st);
+    }
+  }
+
+  /// @ 提及搜索（要登录）。[keyword] 为空时服务端返回默认分组。
+  static Future<LoadingState<List<list_api.MentionGroup>>> mentionSearch({
+    required String keyword,
+  }) async {
+    if (!RustCore.isReady) return const Error(_notReady);
+    try {
+      final result = await list_api.mentionSearch(
+        context: await _readContext(Api.dynMention),
+        keyword: keyword,
+      );
+      return _unwrap(result.data, result.errorDetail, result.errorCode);
+    } catch (e, st) {
+      return _crashed('@ 搜索', e, st);
     }
   }
 

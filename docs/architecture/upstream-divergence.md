@@ -1488,6 +1488,18 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 `result.dart` 的 `ItemModulesModel.fromOpusJson` 不再解析 `MODULE_TYPE_CONTENT` / `MODULE_TYPE_TOP`，
 附加卡用的 `Common` 类从 `article_content_model.dart` 挪进 `result.dart`。
 
+### 转发列表、话题 feed 与 @ 提及搜索（#488，2026-12-02）
+
+转发列表（App gRPC `RepostList`）、话题 feed / 折叠（`feed/topic`、`topic/web/details/fold`）与
+@ 提及搜索（`mention/search`）改由 `bili_api::dyn_list` 发；转发条目「摘要优先、否则描述」与正文
+节点分类（表情 / 链接图标 / 投票 / 转发图）、话题页的到底判定与排序回落在 `bili_domain::dyn_list`。
+删掉 `lib/grpc/dyn.dart`、`DynamicsHttp.{topicFeed,topicFold,dynMention}`、
+`lib/models_new/dynamic/dyn_topic_feed/*` 与 `dyn_mention/{data,group}.dart`；`MentionItem` 去掉
+`fromJson`、作为宿主选择态留下。话题 feed 的动态卡仍经 `dyn_feed_compat.dart` 交给
+`DynamicItemModel`。同步上游时这几条请求与分类改 Rust，不要把 Dart 请求或 widget 里的分类加回来。
+
+按 §6 只记增量：修改 **−6**、仅重命名 **−11**、实质 **+5**、新增 **+16**、删除 **+8**。
+
 ### 发布 / 转发 / 编辑 / 删除动态与评论区开关（#489，2026-12-02）
 
 发新动态、转发、编辑（`feed/create/dyn`、`feed/edit/dyn`）、删除（`feed/operate/remove`）与
@@ -1500,3 +1512,5 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 
 按 §6 只记增量：修改 **−2**、实质 **−2**、新增 **+5**、删除 **+2**（其余六个宿主文件此前
 已有非重命名提交，分类不变）。
+与 #488 合并后 `DynamicsHttp` 已无方法，`lib/http/dynamics.dart` 整个删除：在上面的增量之外再记
+实质 **−1**、删除 **+1**。

@@ -11,9 +11,10 @@ import 'package:kilikili/common/widgets/sliver/sliver_pinned_header.dart';
 import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/image_type.dart';
-import 'package:kilikili/models_new/dynamic/dyn_topic_feed/fold_card_item.dart';
-import 'package:kilikili/models_new/dynamic/dyn_topic_feed/item.dart';
+import 'package:kilikili/rust/api/dyn_list.dart' show TopicFoldCard;
 import 'package:kilikili/rust/api/dynamic.dart' as rust;
+import 'package:kilikili/services/rust/dyn_feed_compat.dart'
+    show TopicFeedEntry;
 import 'package:kilikili/pages/common/fab_mixin.dart';
 import 'package:kilikili/pages/dynamics/widgets/dynamic_panel.dart';
 import 'package:kilikili/pages/dynamics_create/view.dart';
@@ -75,8 +76,8 @@ class _DynTopicPageState extends State<DynTopicPage>
                 ),
               ),
               Obx(() {
-                final allSortBy = _controller.topicSortByConf.value?.allSortBy;
-                if (allSortBy != null && allSortBy.isNotEmpty) {
+                final allSortBy = _controller.sortOptions.toList();
+                if (allSortBy.isNotEmpty) {
                   return SliverPinnedHeader(
                     backgroundColor: colorScheme.surface,
                     child: Padding(
@@ -97,7 +98,7 @@ class _DynTopicPageState extends State<DynTopicPage>
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             borderRadius: const .all(.circular(25)),
                             onPressed: (index) {
-                              _controller.onSort(allSortBy[index].sortBy!);
+                              _controller.onSort(allSortBy[index].sortBy);
                               (context as Element).markNeedsBuild();
                             },
                             isSelected: allSortBy
@@ -105,7 +106,7 @@ class _DynTopicPageState extends State<DynTopicPage>
                                 .toList(),
                             children: allSortBy.map((e) {
                               return Text(
-                                e.sortName!,
+                                e.name,
                                 style: const TextStyle(
                                   fontSize: 13,
                                   height: 1,
@@ -355,7 +356,7 @@ class _DynTopicPageState extends State<DynTopicPage>
     };
   }
 
-  Widget _buildBody(LoadingState<List<TopicCardItem>?> loadingState) {
+  Widget _buildBody(LoadingState<List<TopicFeedEntry>?> loadingState) {
     return switch (loadingState) {
       Loading() => dynSkeleton,
       Success(:final response) =>
@@ -382,25 +383,25 @@ class _DynTopicPageState extends State<DynTopicPage>
     };
   }
 
-  Widget _itemBuilder(List<TopicCardItem> list, int index) {
+  Widget _itemBuilder(List<TopicFeedEntry> list, int index) {
     if (index == list.length - 1) {
       _controller.onLoadMore();
     }
 
     final item = list[index];
 
-    if (item.dynamicCardItem case final dynamicCardItem?) {
+    if (item.card case final dynamicCardItem?) {
       return DynamicPanel(item: dynamicCardItem);
     }
 
-    if (item.foldCardItem case final foldCardItem?) {
+    if (item.fold case final foldCardItem?) {
       return _buildFoldItem(foldCardItem);
     }
 
     return Text(item.topicType ?? 'err');
   }
 
-  Widget _buildFoldItem(FoldCardItem item) {
+  Widget _buildFoldItem(TopicFoldCard item) {
     return Padding(
       padding: const .only(top: 12),
       child: Material(
@@ -413,7 +414,7 @@ class _DynTopicPageState extends State<DynTopicPage>
               mainAxisSize: .min,
               mainAxisAlignment: .center,
               children: [
-                Text(item.foldDesc!),
+                Text(item.desc),
                 const Icon(Icons.keyboard_arrow_right, size: 22),
               ],
             ),

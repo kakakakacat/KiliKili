@@ -1,0 +1,38 @@
+[
+  {
+    "name": "最近@过",
+    "users": [
+      {
+        "face": "https://i0.example.com/face/m1.jpg",
+        "fans": 12345,
+        "name": "用户甲",
+        "uid": "20001"
+      },
+      {
+        "face": "https://i0.example.com/face/m2.jpg",
+        "fans": null,
+        "name": "用户乙",
+        "uid": "20002"
+      }
+    ]
+  },
+  {
+    "name": "我的关注",
+    "users": [
+      {
+        "face": "https://i0.example.com/face/m3.jpg",
+        "fans": 0,
+        "name": "用户丙",
+        "uid": "20003"
+      }
+    ]
+  },
+  {
+    "name": "空组",
+    "users": []
+  },
+  {
+    "name": "缺条目",
+    "users": []
+  }
+]

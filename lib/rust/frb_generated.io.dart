@@ -1346,6 +1346,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynEditSourceNode dco_decode_dyn_edit_source_node(dynamic raw);
 
   @protected
+  DynExtraLimits dco_decode_dyn_extra_limits(dynamic raw);
+
+  @protected
   DynFeedData dco_decode_dyn_feed_data(dynamic raw);
 
   @protected
@@ -1440,6 +1443,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynUpUser dco_decode_dyn_up_user(dynamic raw);
+
+  @protected
+  DynVoteOptionInput dco_decode_dyn_vote_option_input(dynamic raw);
 
   @protected
   DynVotePanel dco_decode_dyn_vote_panel(dynamic raw);
@@ -1995,6 +2001,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DynUpUser> dco_decode_list_dyn_up_user(dynamic raw);
+
+  @protected
+  List<DynVoteOptionInput> dco_decode_list_dyn_vote_option_input(dynamic raw);
 
   @protected
   List<DynamicAuthor> dco_decode_list_dynamic_author(dynamic raw);
@@ -6789,6 +6798,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DynExtraLimits sse_decode_dyn_extra_limits(SseDeserializer deserializer);
+
+  @protected
   DynFeedData sse_decode_dyn_feed_data(SseDeserializer deserializer);
 
   @protected
@@ -6887,6 +6899,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynUpUser sse_decode_dyn_up_user(SseDeserializer deserializer);
+
+  @protected
+  DynVoteOptionInput sse_decode_dyn_vote_option_input(
+    SseDeserializer deserializer,
+  );
 
   @protected
   DynVotePanel sse_decode_dyn_vote_panel(SseDeserializer deserializer);
@@ -7542,6 +7559,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DynUpUser> sse_decode_list_dyn_up_user(SseDeserializer deserializer);
+
+  @protected
+  List<DynVoteOptionInput> sse_decode_list_dyn_vote_option_input(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<DynamicAuthor> sse_decode_list_dynamic_author(
@@ -13852,6 +13874,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_dyn_extra_limits(
+    DynExtraLimits self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_dyn_feed_data(DynFeedData self, SseSerializer serializer);
 
   @protected
@@ -13982,6 +14010,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_dyn_up_user(DynUpUser self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dyn_vote_option_input(
+    DynVoteOptionInput self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_dyn_vote_panel(DynVotePanel self, SseSerializer serializer);
@@ -14838,6 +14872,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_dyn_up_user(
     List<DynUpUser> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dyn_vote_option_input(
+    List<DynVoteOptionInput> self,
     SseSerializer serializer,
   );
 

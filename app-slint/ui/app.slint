@@ -74,6 +74,8 @@ import { DynPage, DynFeed } from "dyn_page.slint";
 import { DynDetailPage, DynDetail } from "dyn_detail.slint";
 import { DynPublishPage, DynRepostLayer, DynPublish } from "dyn_publish.slint";
 export { DynPublish, DynPubPicRow } from "dyn_publish.slint";
+import { DynPubSheet, DynVotePage, DynReservePage, DynPubExtra } from "dyn_pub_extra.slint";
+export { DynPubExtra, DynMentionRow, DynTopicRow, DynVoteOptRow } from "dyn_pub_extra.slint";
 export { DynDetail, DynUserRow, DynRepostRow } from "dyn_detail.slint";
 import { ArticlePage, ArticleListPage, ArticleFeed, ArticleListFeed } from "article_page.slint";
 import { TopicPage, TopicRcmdPage, TopicFeed, TopicRcmd } from "topic_page.slint";
@@ -1109,6 +1111,20 @@ export component AppWindow inherits Window {
         height: 100%;
     }
     if DynPublish.repost-shown: DynRepostLayer {
+        width: 100%;
+        height: 100%;
+    }
+    // 发布页的辅助页：@、话题、投票、直播预约（src/dyn_pub_extra.rs，#498），
+    // 叠在发布页 / 转发面板上面。
+    if DynPubExtra.vote-shown: DynVotePage {
+        width: 100%;
+        height: 100%;
+    }
+    if DynPubExtra.reserve-shown: DynReservePage {
+        width: 100%;
+        height: 100%;
+    }
+    if DynPubExtra.sheet != 0: DynPubSheet {
         width: 100%;
         height: 100%;
     }

@@ -2,6 +2,14 @@ import 'package:kilikili/common/widgets/dialog/dialog.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_upload.dart';
 import 'package:kilikili/rust/api/dynamic.dart' as rust;
+import 'package:kilikili/rust/api/dyn_publish.dart'
+    show
+        DynVoteOptionInput,
+        dynExtraLimits,
+        dynVoteCanAdd,
+        dynVoteCanCreate,
+        dynVoteCanRemove,
+        dynVoteChoiceAfterRemove;
 import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/utils.dart';
@@ -22,24 +30,28 @@ class CreateVoteController extends GetxController {
   ].obs;
   final RxInt choiceCnt = 1.obs;
   final now = DateTime.now();
-  late final end = now.copyWith(day: now.day + 90);
+  late final end = now.copyWith(day: now.day + limits.pickMaxDays.toInt());
   late Rx<DateTime> endtime;
   final RxBool canCreate = false.obs;
 
+  /// 输入框上限与日期范围（`bili_domain::dyn_pub_extra`）。
+  static final limits = dynExtraLimits();
+
+  /// 能不能点「发起投票」的规则在 Rust（`dyn_pub_extra::vote_can_create`）。
   void updateCanCreate() {
-    if (type.value == 0) {
-      canCreate.value =
-          title.value.isNotEmpty &&
-          options.every((e) => e.optDesc?.isNotEmpty == true);
-    } else {
-      canCreate.value =
-          title.value.isNotEmpty &&
-          options.every(
-            (e) =>
-                e.optDesc?.isNotEmpty == true && e.imgUrl?.isNotEmpty == true,
-          );
-    }
+    canCreate.value = dynVoteCanCreate(
+      title: title.value,
+      imageVote: type.value == 1,
+      options: [
+        for (final e in options)
+          DynVoteOptionInput(desc: e.optDesc ?? '', imgUrl: e.imgUrl ?? ''),
+      ],
+    );
   }
+
+  bool get canAddOption => dynVoteCanAdd(len: options.length);
+
+  bool get canRemoveOption => dynVoteCanRemove(len: options.length);
 
   @override
   void onInit() {
@@ -81,9 +93,10 @@ class CreateVoteController extends GetxController {
   void onDel(int i) {
     options.removeAt(i);
     updateCanCreate();
-    if (choiceCnt.value > options.length) {
-      choiceCnt.value = options.length;
-    }
+    choiceCnt.value = dynVoteChoiceAfterRemove(
+      choiceCnt: choiceCnt.value,
+      remaining: options.length,
+    );
   }
 
   void addOption() {

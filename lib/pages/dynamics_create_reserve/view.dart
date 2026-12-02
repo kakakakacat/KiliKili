@@ -1,6 +1,7 @@
 import 'package:kilikili/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:kilikili/common/widgets/time_picker.dart';
 import 'package:kilikili/pages/dynamics_create_reserve/controller.dart';
+import 'package:kilikili/rust/api/dyn_publish.dart' show dynPickTimeOk;
 import 'package:kilikili/utils/date_utils.dart';
 import 'package:kilikili/utils/utils.dart';
 import 'package:flutter/services.dart'
@@ -122,8 +123,11 @@ class _CreateReservePageState extends State<CreateReservePage> {
                           newTime.hour,
                           newTime.minute,
                         );
-                        if (newEndtime.difference(DateTime.now()) >=
-                            const Duration(minutes: 5)) {
+                        if (dynPickTimeOk(
+                          targetSecs: newEndtime.millisecondsSinceEpoch ~/ 1000,
+                          nowSecs:
+                              DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                        )) {
                           _controller.date.value = newEndtime;
                         } else {
                           SmartDialog.showToast('至少选择5分钟之后');
@@ -156,7 +160,11 @@ class _CreateReservePageState extends State<CreateReservePage> {
                 ..updateCanCreate(),
               desc: '标题',
               hintText: '请填写标题，最多14字',
-              inputFormatters: [LengthLimitingTextInputFormatter(14)],
+              inputFormatters: [
+                LengthLimitingTextInputFormatter(
+                  CreateReserveController.limits.reserveTitle,
+                ),
+              ],
             ),
           ),
           ...divider,

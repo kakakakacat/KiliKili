@@ -1,5 +1,7 @@
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/rust/api/dynamic.dart' as rust;
+import 'package:kilikili/rust/api/dyn_publish.dart'
+    show dynExtraLimits, dynReserveCanCreate;
 import 'package:kilikili/services/rust/rust_dynamic.dart';
 import 'package:kilikili/utils/utils.dart';
 import 'package:get/get.dart';
@@ -12,7 +14,7 @@ class CreateReserveController extends GetxController {
   final RxString title = ''.obs;
   final now = DateTime.now();
   late final Rx<DateTime> date;
-  late final end = now.copyWith(day: now.day + 90);
+  late final end = now.copyWith(day: now.day + limits.pickMaxDays.toInt());
   final RxBool canCreate = false.obs;
 
   @override
@@ -24,8 +26,12 @@ class CreateReserveController extends GetxController {
     }
   }
 
+  /// 输入框上限与日期范围（`bili_domain::dyn_pub_extra`）。
+  static final limits = dynExtraLimits();
+
+  /// 能不能点「添加预约」的规则在 Rust（`dyn_pub_extra::reserve_can_create`）。
   void updateCanCreate() {
-    canCreate.value = title.value.trim().isNotEmpty;
+    canCreate.value = dynReserveCanCreate(title: title.value);
   }
 
   Future<void> queryData() async {

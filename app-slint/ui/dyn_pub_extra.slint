@@ -1,0 +1,952 @@
+// 发布页的辅助页：@ 提及、选择话题、发起投票、直播预约（#498，EPIC #353
+// 模块 7）。对照 Flutter `dynamics_mention/*`、`dynamics_select_topic/*`、
+// `dynamics_create_vote/*`、`dynamics_create_reserve/*`。
+//
+// 四样都叠在发布页上面（不进返回栈，返回键先关它们，src/nav.rs）。能不能点
+// 「发起投票 / 添加预约」、选项增删上限、单 / 多选回退、时间至少 5 分钟之后、
+// @ 与投票插进正文的样子都在 Rust（src/dyn_pub_extra.rs、
+// `bili_domain::dyn_pub_extra`），这里只摆放。
+//
+// 与基线的差别：两个底部面板固定高度（基线可拖到整屏）；投票选项的字超过
+// 20 个时整行重建（Slint 的输入框没有限长，Rust 截断后重摆那一行）。
+
+import { LineEdit, ScrollView, Spinner, CheckBox, DatePickerPopup, TimePickerPopup } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { RoundIcon, PillButton, OptionMenu } from "dyn_publish.slint";
+import { TextButton } from "history_page.slint";
+
+// @ 面板的一行：组名，或一个人。
+export struct DynMentionRow {
+    header: bool,
+    name: string,
+    // 「1.2万粉丝」；空 = 不显示。
+    fans: string,
+    face: image,
+    face-url: string,
+    checked: bool,
+}
+
+// 话题面板的一行。
+export struct DynTopicRow {
+    name: string,
+    // 「1.2万浏览 · 30讨论」。
+    stat: string,
+}
+
+// 投票页的一个选项。
+export struct DynVoteOptRow {
+    desc: string,
+    image: image,
+    has-image: bool,
+    uploading: bool,
+}
+
+export global DynPubExtra {
+    // ── @ 提及 / 选择话题（底部面板）──
+    // 0 无、1 @、2 话题。
+    in property <int> sheet;
+    in-out property <string> keyword;
+    // 0 加载中、1 有内容、2 空 / 出错（看 error-text）。
+    in property <int> phase;
+    in property <string> error-text;
+    in property <[DynMentionRow]> mention-rows;
+    in property <bool> mention-any-checked;
+    in property <[DynTopicRow]> topic-rows;
+    // 盯着它变：搜索换了词，列表回到顶上。
+    in property <int> scroll-token;
+
+    callback keyword-edited(string);
+    callback reload();
+    callback sheet-close();
+    callback mention-pick(int);
+    callback mention-check(int, bool);
+    callback mention-done();
+    callback topic-pick(int);
+    callback topic-more();
+
+    // ── 发起投票 ──
+    in property <bool> vote-shown;
+    // 编辑已有投票（标题「投票」，否则「发起投票」）。
+    in property <bool> vote-editing;
+    in property <bool> vote-loading;
+    in property <bool> vote-image;
+    in-out property <string> vote-title;
+    in-out property <string> vote-desc;
+    in property <[DynVoteOptRow]> vote-options;
+    in property <bool> vote-can-add;
+    in property <bool> vote-can-remove;
+    in property <string> vote-choice-label;
+    // 「最多选几项」菜单的项（单选、最多选2项…）。
+    in property <[string]> vote-choice-items;
+    in property <[bool]> vote-choice-enabled;
+    in property <int> vote-choice;
+    in property <string> vote-end-label;
+    in property <bool> vote-can-create;
+    in property <string> busy-text;
+
+    callback vote-set-image(bool);
+    callback vote-title-edited(string);
+    callback vote-desc-edited(string);
+    callback vote-option-edited(int, string);
+    callback vote-option-pick(int);
+    callback vote-option-remove(int);
+    callback vote-add-option();
+    callback vote-choice-picked(int);
+    callback vote-create();
+    callback vote-close();
+
+    // ── 直播预约 ──
+    in property <bool> reserve-shown;
+    in property <bool> reserve-loading;
+    in property <int> reserve-sub-type;
+    in-out property <string> reserve-title;
+    in property <string> reserve-time-label;
+    in property <bool> reserve-can-create;
+
+    callback reserve-sub-type-picked(int);
+    callback reserve-title-edited(string);
+    callback reserve-create();
+    callback reserve-close();
+
+    // ── 日期 / 时间（投票截止、开播时间共用）──
+    callback time-clicked();
+    callback date-picked(int, int, int);
+    callback time-picked(int, int);
+    in property <string> picker-title;
+    in property <int> date-token;
+    in property <int> time-token;
+    in property <int> date-year: 2026;
+    in property <int> date-month: 1;
+    in property <int> date-day: 1;
+    in property <int> time-hour;
+    in property <int> time-minute;
+}
+
+component Avatar inherits Rectangle {
+    in property <image> source;
+    in property <length> size: 42px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    clip: true;
+    background: Theme.secondary-container;
+    Image {
+        source: root.source;
+        image-fit: ImageFit.cover;
+        width: parent.width;
+        height: parent.height;
+    }
+}
+
+// 底部面板里的搜索框（圆角、左边放大镜；清空用输入框自带的「×」）。
+component SearchField inherits Rectangle {
+    in property <string> placeholder;
+    height: 40px;
+    border-radius: 20px;
+    background: Theme.surface-container-highest;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 4px;
+        Image {
+            source: @image-url("icons/search.svg");
+            colorize: Theme.on-surface-variant;
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        field := LineEdit {
+            text <=> DynPubExtra.keyword;
+            placeholder-text: root.placeholder;
+            font-size: 14px;
+            edited(t) => {
+                DynPubExtra.keyword-edited(t);
+            }
+        }
+    }
+
+    init => {
+        field.focus();
+    }
+}
+
+component SheetState inherits Rectangle {
+    if DynPubExtra.phase == 0: Spinner {
+        indeterminate: true;
+        width: 32px;
+        height: 32px;
+        y: 24px;
+    }
+    if DynPubExtra.phase == 2: VerticalLayout {
+        alignment: start;
+        padding-top: 40px;
+        spacing: 12px;
+        Text {
+            text: DynPubExtra.error-text == "" ? "没有数据" : DynPubExtra.error-text;
+            color: Theme.outline;
+            font-size: 14px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            TextButton {
+                text: "重试";
+                clicked => {
+                    DynPubExtra.reload();
+                }
+            }
+        }
+    }
+}
+
+// @ 提及 / 选择话题的底部面板（基线 `DynMentionPanel` / `SelectTopicPanel`，
+// `showModalBottomSheet` 初始 65% 高）。
+export component DynPubSheet inherits Rectangle {
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            DynPubExtra.sheet-close();
+        }
+    }
+
+    property <int> scroll-token: DynPubExtra.scroll-token;
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+
+    sheet := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        width: min(root.width, 600px);
+        height: max(320px, root.height * 0.65);
+        border-top-left-radius: 18px;
+        border-top-right-radius: 18px;
+        background: Theme.surface-container-low;
+        clip: true;
+        TouchArea { }
+        VerticalLayout {
+            // 拖动条（只是样子）。
+            Rectangle {
+                height: 35px;
+                Rectangle {
+                    width: 32px;
+                    height: 3px;
+                    border-radius: 2px;
+                    background: Theme.outline;
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-bottom: 5px;
+                SearchField {
+                    placeholder: DynPubExtra.sheet == 1 ? "输入你想@的人" : "搜索话题";
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                list := ScrollView {
+                    visible: DynPubExtra.phase == 1;
+                    if DynPubExtra.sheet == 1: VerticalLayout {
+                        width: list.visible-width;
+                        for r[i] in DynPubExtra.mention-rows: Rectangle {
+                            height: r.header ? 40px : 60px;
+                            background: !r.header && row-touch.has-hover ? Theme.hover-fill : transparent;
+                            if r.header: Text {
+                                x: 16px;
+                                text: r.name;
+                                font-size: 14px;
+                                color: Theme.on-surface;
+                                vertical-alignment: center;
+                            }
+                            row-touch := TouchArea {
+                                enabled: !r.header;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    DynPubExtra.mention-pick(i);
+                                }
+                            }
+
+                            if !r.header: HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 8px;
+                                spacing: 14px;
+                                Avatar {
+                                    y: (parent.height - self.height) / 2;
+                                    source: r.face;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: r.name;
+                                        font-size: 14px;
+                                        color: Theme.on-surface;
+                                        overflow: elide;
+                                    }
+
+                                    if r.fans != "": Text {
+                                        text: r.fans;
+                                        font-size: 12px;
+                                        color: Theme.outline;
+                                    }
+                                }
+
+                                CheckBox {
+                                    checked: r.checked;
+                                    toggled => {
+                                        DynPubExtra.mention-check(i, self.checked);
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 100px;
+                        }
+                    }
+                    if DynPubExtra.sheet == 2: VerticalLayout {
+                        width: list.visible-width;
+                        for t[i] in DynPubExtra.topic-rows: Rectangle {
+                            height: 58px;
+                            background: topic-touch.has-hover ? Theme.hover-fill : transparent;
+                            init => {
+                                if i == DynPubExtra.topic-rows.length - 1 {
+                                    DynPubExtra.topic-more();
+                                }
+                            }
+                            topic-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    DynPubExtra.topic-pick(i);
+                                }
+                            }
+
+                            VerticalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                alignment: center;
+                                spacing: 2px;
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    Text {
+                                        text: "#";
+                                        font-size: 16px;
+                                        font-weight: 700;
+                                        color: Theme.on-surface;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: t.name;
+                                        font-size: 14px;
+                                        color: Theme.on-surface;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 23px;
+                                    Text {
+                                        text: t.stat;
+                                        font-size: 12px;
+                                        color: Theme.outline;
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 100px;
+                        }
+                    }
+                }
+
+                if DynPubExtra.phase != 1: SheetState {
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+        }
+
+        // 多选后的「✓」（基线 FAB）。
+        if DynPubExtra.sheet == 1 && DynPubExtra.mention-any-checked: Rectangle {
+            x: parent.width - self.width - 16px;
+            y: parent.height - self.height - 16px;
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+            background: fab-touch.has-hover ? Theme.primary-container.darker(0.05) : Theme.primary-container;
+            drop-shadow-blur: 6px;
+            drop-shadow-color: #00000040;
+            Image {
+                source: @image-url("icons/check.svg");
+                colorize: Theme.primary;
+                width: 24px;
+                height: 24px;
+            }
+
+            fab-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    DynPubExtra.mention-done();
+                }
+            }
+        }
+    }
+}
+
+// 投票 / 预约页里的一行：左边固定宽的说明，右边内容。
+component FieldRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <length> label-width: 65px;
+    min-height: 44px;
+    spacing: 12px;
+    Text {
+        width: root.label-width;
+        text: root.label;
+        font-size: 15px;
+        color: Theme.on-surface-variant.with-alpha(0.9);
+        vertical-alignment: center;
+    }
+
+    @children
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.outline.with-alpha(0.1);
+}
+
+// 可点的一段字（单选 / 多选、截止时间、预约类型）。
+component LinkText inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width + 8px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    border-radius: 4px;
+    label := Text {
+        text: root.text;
+        font-size: 15px;
+        color: Theme.on-surface;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 「文字投票」/「图片投票」二选一（选中的右下角带勾）。
+component TypeChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    width: label.preferred-width + 28px;
+    height: 34px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: selected ? Theme.primary : Theme.outline;
+    background: selected ? Theme.secondary-container : transparent;
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        color: selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+    }
+
+    if root.selected: Rectangle {
+        x: parent.width - self.width;
+        y: parent.height - self.height;
+        width: 12px;
+        height: 12px;
+        border-top-left-radius: 4px;
+        border-bottom-right-radius: 6px;
+        background: Theme.primary;
+        Image {
+            source: @image-url("icons/check.svg");
+            colorize: Theme.on-primary;
+            width: 10px;
+            height: 10px;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 整页的外框：顶栏（返回 + 标题）+ 可滚动的内容。
+component ExtraPage inherits Rectangle {
+    in property <string> title;
+    in property <length> content-height;
+    callback close();
+    background: #00000052;
+    TouchArea { }
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        width: min(root.width, 720px);
+        height: root.height;
+        background: Theme.surface;
+        VerticalLayout {
+            Rectangle {
+                height: 56px;
+                RoundIcon {
+                    x: 8px;
+                    icon: @image-url("icons/back.svg");
+                    size: 20px;
+                    clicked => {
+                        root.close();
+                    }
+                }
+
+                Text {
+                    x: 56px;
+                    text: root.title;
+                    font-size: 18px;
+                    color: Theme.on-surface;
+                }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-height: max(self.height, root.content-height);
+                @children
+            }
+        }
+    }
+}
+
+component BusyBox inherits Rectangle {
+    in property <string> text;
+    background: #00000052;
+    TouchArea { }
+    Rectangle {
+        width: busy.preferred-width;
+        height: busy.preferred-height;
+        border-radius: 16px;
+        background: Theme.surface-container-highest;
+        busy := VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            HorizontalLayout {
+                alignment: center;
+                Spinner {
+                    indeterminate: true;
+                    width: 32px;
+                    height: 32px;
+                }
+            }
+
+            Text {
+                text: root.text;
+                font-size: 14px;
+                color: Theme.on-surface;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+// 截止 / 开播时间的日期框与时间框（Rust 改 token 时弹出）。
+component TimePickers inherits Rectangle {
+    property <int> date-token: DynPubExtra.date-token;
+    changed date-token => {
+        date-picker.show();
+    }
+    property <int> time-token: DynPubExtra.time-token;
+    changed time-token => {
+        time-picker.show();
+    }
+    date-picker := DatePickerPopup {
+        x: (root.width - self.width) / 2;
+        y: max(0px, (root.height - self.height) / 2);
+        title: DynPubExtra.picker-title;
+        date: { year: DynPubExtra.date-year, month: DynPubExtra.date-month, day: DynPubExtra.date-day };
+        accepted(d) => {
+            self.close();
+            DynPubExtra.date-picked(d.year, d.month, d.day);
+        }
+        canceled => {
+            self.close();
+        }
+    }
+
+    time-picker := TimePickerPopup {
+        x: (root.width - self.width) / 2;
+        y: max(0px, (root.height - self.height) / 2);
+        use-24-hour-format: true;
+        time: { hour: DynPubExtra.time-hour, minute: DynPubExtra.time-minute, second: 0 };
+        accepted(t) => {
+            self.close();
+            DynPubExtra.time-picked(t.hour, t.minute);
+        }
+        canceled => {
+            self.close();
+        }
+    }
+}
+
+// 发起 / 编辑投票（基线 `CreateVotePage`）。
+export component DynVotePage inherits Rectangle {
+    property <bool> choice-menu;
+    ExtraPage {
+        title: DynPubExtra.vote-editing ? "投票" : "发起投票";
+        content-height: col.preferred-height;
+        close => {
+            DynPubExtra.vote-close();
+        }
+        col := VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 100px;
+            alignment: start;
+            Text {
+                text: "投票类型";
+                font-size: 14px;
+                color: Theme.on-surface;
+            }
+
+            Rectangle {
+                height: 12px;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 16px;
+                TypeChip {
+                    text: "文字投票";
+                    selected: !DynPubExtra.vote-image;
+                    clicked => {
+                        DynPubExtra.vote-set-image(false);
+                    }
+                }
+
+                TypeChip {
+                    text: "图片投票";
+                    selected: DynPubExtra.vote-image;
+                    clicked => {
+                        DynPubExtra.vote-set-image(true);
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 40px;
+            }
+
+            FieldRow {
+                label: "投票标题";
+                LineEdit {
+                    text <=> DynPubExtra.vote-title;
+                    placeholder-text: "请填写标题";
+                    font-size: 15px;
+                    edited(t) => {
+                        DynPubExtra.vote-title-edited(t);
+                    }
+                }
+            }
+
+            Divider { }
+            FieldRow {
+                label: "投票说明";
+                LineEdit {
+                    text <=> DynPubExtra.vote-desc;
+                    placeholder-text: "投票说明";
+                    font-size: 15px;
+                    edited(t) => {
+                        DynPubExtra.vote-desc-edited(t);
+                    }
+                }
+            }
+
+            Divider { }
+            Rectangle {
+                height: 40px;
+            }
+
+            for o[i] in DynPubExtra.vote-options: VerticalLayout {
+                FieldRow {
+                    label: "选项" + (i + 1);
+                    LineEdit {
+                        text: o.desc;
+                        placeholder-text: "选项内容，最多20字";
+                        font-size: 15px;
+                        edited(t) => {
+                            DynPubExtra.vote-option-edited(i, t);
+                        }
+                    }
+
+                    if DynPubExtra.vote-image: Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 6px;
+                        clip: true;
+                        background: Theme.surface-container-highest;
+                        if o.has-image: Image {
+                            source: o.image;
+                            width: parent.width;
+                            height: parent.height;
+                            image-fit: ImageFit.cover;
+                        }
+                        if !o.has-image && !o.uploading: Image {
+                            source: @image-url("icons/image.svg");
+                            colorize: Theme.outline;
+                            width: 22px;
+                            height: 22px;
+                        }
+                        if o.uploading: Spinner {
+                            indeterminate: true;
+                            width: 22px;
+                            height: 22px;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                DynPubExtra.vote-option-pick(i);
+                            }
+                        }
+                    }
+                    if DynPubExtra.vote-can-remove: RoundIcon {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/close.svg");
+                        size: 18px;
+                        clicked => {
+                            DynPubExtra.vote-option-remove(i);
+                        }
+                    }
+                }
+
+                Divider { }
+            }
+
+            if DynPubExtra.vote-can-add: HorizontalLayout {
+                alignment: start;
+                padding-top: 6px;
+                Rectangle {
+                    width: add-row.preferred-width + 24px;
+                    height: 28px;
+                    border-radius: 14px;
+                    background: add-touch.has-hover ? Theme.surface-container-highest : Theme.on-inverse-surface;
+                    add-row := HorizontalLayout {
+                        x: 10px;
+                        width: self.preferred-width;
+                        spacing: 2px;
+                        Image {
+                            source: @image-url("icons/add.svg");
+                            colorize: Theme.on-surface-variant;
+                            width: 16px;
+                            height: 16px;
+                            y: (parent.height - self.height) / 2;
+                        }
+
+                        Text {
+                            text: "添加选项";
+                            font-size: 13px;
+                            color: Theme.on-surface-variant;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    add-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            DynPubExtra.vote-add-option();
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 40px;
+            }
+
+            FieldRow {
+                label: "单选/多选";
+                label-width: 100px;
+                LinkText {
+                    text: DynPubExtra.vote-choice-label;
+                    clicked => {
+                        root.choice-menu = true;
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            Divider { }
+            FieldRow {
+                label: "投票截止时间";
+                label-width: 100px;
+                LinkText {
+                    text: DynPubExtra.vote-end-label;
+                    clicked => {
+                        DynPubExtra.time-clicked();
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            Divider { }
+            Rectangle {
+                height: 40px;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                PillButton {
+                    text: "发起投票";
+                    enabled: DynPubExtra.vote-can-create && DynPubExtra.busy-text == "";
+                    clicked => {
+                        DynPubExtra.vote-create();
+                    }
+                }
+            }
+        }
+    }
+
+    if root.choice-menu: OptionMenu {
+        items: DynPubExtra.vote-choice-items;
+        icons: [];
+        current: DynPubExtra.vote-choice - 1;
+        enabled: DynPubExtra.vote-choice-enabled;
+        picked(i) => {
+            root.choice-menu = false;
+            DynPubExtra.vote-choice-picked(i + 1);
+        }
+        dismiss => {
+            root.choice-menu = false;
+        }
+    }
+
+    if DynPubExtra.vote-loading: BusyBox {
+        text: "正在读取投票…";
+    }
+    if DynPubExtra.busy-text != "": BusyBox {
+        text: DynPubExtra.busy-text;
+    }
+
+    TimePickers {
+        width: 100%;
+        height: 100%;
+    }
+}
+
+// 添加 / 编辑直播预约（基线 `CreateReservePage`）。
+export component DynReservePage inherits Rectangle {
+    property <bool> type-menu;
+    ExtraPage {
+        title: "添加直播预约";
+        content-height: col.preferred-height;
+        close => {
+            DynPubExtra.reserve-close();
+        }
+        col := VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 16px;
+            padding-bottom: 100px;
+            alignment: start;
+            FieldRow {
+                label: "类型";
+                LinkText {
+                    text: DynPubExtra.reserve-sub-type == 1 ? "大航海直播" : "公开直播";
+                    clicked => {
+                        root.type-menu = true;
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            Divider { }
+            FieldRow {
+                label: "时间";
+                LinkText {
+                    text: DynPubExtra.reserve-time-label;
+                    clicked => {
+                        DynPubExtra.time-clicked();
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            Divider { }
+            FieldRow {
+                label: "标题";
+                LineEdit {
+                    text <=> DynPubExtra.reserve-title;
+                    placeholder-text: "请填写标题，最多14字";
+                    font-size: 15px;
+                    edited(t) => {
+                        DynPubExtra.reserve-title-edited(t);
+                    }
+                }
+            }
+
+            Divider { }
+            Rectangle {
+                height: 25px;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                PillButton {
+                    text: "添加预约";
+                    enabled: DynPubExtra.reserve-can-create && DynPubExtra.busy-text == "";
+                    clicked => {
+                        DynPubExtra.reserve-create();
+                    }
+                }
+            }
+        }
+    }
+
+    if root.type-menu: OptionMenu {
+        items: ["公开直播", "大航海直播"];
+        icons: [];
+        current: DynPubExtra.reserve-sub-type;
+        enabled: [true, true];
+        picked(i) => {
+            root.type-menu = false;
+            DynPubExtra.reserve-sub-type-picked(i);
+        }
+        dismiss => {
+            root.type-menu = false;
+        }
+    }
+
+    if DynPubExtra.reserve-loading: BusyBox {
+        text: "正在读取预约…";
+    }
+    if DynPubExtra.busy-text != "": BusyBox {
+        text: DynPubExtra.busy-text;
+    }
+
+    TimePickers {
+        width: 100%;
+        height: 100%;
+    }
+}

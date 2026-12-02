@@ -10,7 +10,7 @@ import 'package:kilikili/rust/api/video_write.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `clock`, `edit_item`, `flatten`, `repost_source`, `send`, `to_draft`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 发新动态或转发。`mid` 是主账号 mid。
 Future<DynCreateResult> createDynamic({
@@ -97,6 +97,50 @@ bool dynTimerPubOk({
   hour: hour,
   minute: minute,
 );
+
+DynExtraLimits dynExtraLimits() =>
+    RustLib.instance.api.crateApiDynPublishDynExtraLimits();
+
+/// 「发起投票」可不可以点。
+bool dynVoteCanCreate({
+  required String title,
+  required bool imageVote,
+  required List<DynVoteOptionInput> options,
+}) => RustLib.instance.api.crateApiDynPublishDynVoteCanCreate(
+  title: title,
+  imageVote: imageVote,
+  options: options,
+);
+
+/// 还能不能「添加选项」（`len` 是现有选项数）。
+bool dynVoteCanAdd({required int len}) =>
+    RustLib.instance.api.crateApiDynPublishDynVoteCanAdd(len: len);
+
+/// 选项能不能删。
+bool dynVoteCanRemove({required int len}) =>
+    RustLib.instance.api.crateApiDynPublishDynVoteCanRemove(len: len);
+
+/// 删掉一个选项后「最多选几项」。
+int dynVoteChoiceAfterRemove({
+  required int choiceCnt,
+  required int remaining,
+}) => RustLib.instance.api.crateApiDynPublishDynVoteChoiceAfterRemove(
+  choiceCnt: choiceCnt,
+  remaining: remaining,
+);
+
+/// 选好的截止 / 开播时间能不能用（Unix 秒）。
+bool dynPickTimeOk({
+  required PlatformInt64 targetSecs,
+  required PlatformInt64 nowSecs,
+}) => RustLib.instance.api.crateApiDynPublishDynPickTimeOk(
+  targetSecs: targetSecs,
+  nowSecs: nowSecs,
+);
+
+/// 「添加预约」可不可以点。
+bool dynReserveCanCreate({required String title}) =>
+    RustLib.instance.api.crateApiDynPublishDynReserveCanCreate(title: title);
 
 /// 时、分。
 class DynClock {
@@ -282,6 +326,48 @@ class DynEditSourceNode {
           origText == other.origText &&
           rid == other.rid &&
           emojiUrl == other.emojiUrl;
+}
+
+/// 投票 / 预约页输入框的上限（规则见 `bili_domain::dyn_pub_extra`）。
+class DynExtraLimits {
+  final int voteTitle;
+  final int voteDesc;
+  final int voteOption;
+  final int voteOptionsMax;
+  final int reserveTitle;
+
+  /// 截止 / 开播时间最晚选到今天之后第几天。
+  final PlatformInt64 pickMaxDays;
+
+  const DynExtraLimits({
+    required this.voteTitle,
+    required this.voteDesc,
+    required this.voteOption,
+    required this.voteOptionsMax,
+    required this.reserveTitle,
+    required this.pickMaxDays,
+  });
+
+  @override
+  int get hashCode =>
+      voteTitle.hashCode ^
+      voteDesc.hashCode ^
+      voteOption.hashCode ^
+      voteOptionsMax.hashCode ^
+      reserveTitle.hashCode ^
+      pickMaxDays.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DynExtraLimits &&
+          runtimeType == other.runtimeType &&
+          voteTitle == other.voteTitle &&
+          voteDesc == other.voteDesc &&
+          voteOption == other.voteOption &&
+          voteOptionsMax == other.voteOptionsMax &&
+          reserveTitle == other.reserveTitle &&
+          pickMaxDays == other.pickMaxDays;
 }
 
 /// 一张图：刚上传好的，或编辑时原有的网络图。
@@ -481,6 +567,28 @@ enum DynSeedKind {
   at,
   emoji,
   vote,
+}
+
+/// 投票页上的一个选项（只要判定用的两样）。
+class DynVoteOptionInput {
+  final String desc;
+  final String imgUrl;
+
+  const DynVoteOptionInput({
+    required this.desc,
+    required this.imgUrl,
+  });
+
+  @override
+  int get hashCode => desc.hashCode ^ imgUrl.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DynVoteOptionInput &&
+          runtimeType == other.runtimeType &&
+          desc == other.desc &&
+          imgUrl == other.imgUrl;
 }
 
 /// 评论区开关的结果。成功时 `toast` 是服务端给的提示（可能没有）。

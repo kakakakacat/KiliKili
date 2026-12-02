@@ -170,6 +170,7 @@ mod dyn_pub_extra;
 mod dyn_publish;
 mod dyn_up;
 mod dyn_vote;
+mod episodes;
 mod fav;
 mod fav_detail;
 mod fav_edit;
@@ -343,6 +344,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fav_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     fav_tabs::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     play_all::install(&app, rt.handle().clone(), session.clone(), store.clone());
+    episodes::install(&app);
     space::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_action::install(&app, rt.handle().clone(), session.clone());
     space_home::install(&app, rt.handle().clone(), covers.clone());
@@ -643,6 +645,12 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 播放全部（#433），见 `play_all::debug_run`。
                 play_all::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("episode")
+                .filter(|r| r.starts_with('-'))
+            {
+                // 上一集 / 下一集与选集面板（#400），见 `episodes::debug_run`。
+                episodes::debug_run(rest);
             } else if let Some(rest) = action
                 .strip_prefix("space")
                 .filter(|r| r.starts_with(['-', '=']))

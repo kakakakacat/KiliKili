@@ -10,6 +10,7 @@ import { Slider } from "std-widgets.slint";
 import { Danmaku, DanmakuLayer } from "danmaku.slint";
 import { Cast } from "cast.slint";
 import { Sponsor, SponsorMarks, SponsorPrompts, SponsorList, SponsorPost } from "sponsor.slint";
+import { Episodes, EpisodePanel } from "episodes.slint";
 
 export enum PlayerPhase { idle, loading, ready, error }
 
@@ -363,6 +364,25 @@ export component VideoPlayer inherits Rectangle {
                     }
                 }
 
+                // 上一集 / 下一集（#400）：到头时变暗，点了提示（基线同样可点、提示）。
+                if Episodes.shown: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/episode_prev.svg");
+                    opacity: Episodes.has-prev ? 1 : 0.45;
+                    clicked => {
+                        Episodes.prev();
+                    }
+                }
+
+                if Episodes.shown: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/episode_next.svg");
+                    opacity: Episodes.has-next ? 1 : 0.45;
+                    clicked => {
+                        Episodes.next();
+                    }
+                }
+
                 Text {
                     text: Player.position-text + " / " + Player.duration-text;
                     color: white;
@@ -401,6 +421,15 @@ export component VideoPlayer inherits Rectangle {
                     }
                 }
 
+                // 选集（#400）：打开右侧的分 P / 合集 / 播放列表面板。
+                if Episodes.shown: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/episode_list.svg");
+                    clicked => {
+                        Episodes.open-panel();
+                    }
+                }
+
                 if Player.qualities.length > 0: Rectangle {
                     width: quality-text.preferred-width + 20px;
                     height: 32px;
@@ -430,6 +459,8 @@ export component VideoPlayer inherits Rectangle {
             }
         }
     }
+
+    if Episodes.panel-open: EpisodePanel { }
 
     // 点里面的投票按钮不能关弹窗（要切到投票菜单），关由列表自己调 close。
     sponsor-popup := PopupWindow {

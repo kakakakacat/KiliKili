@@ -572,6 +572,7 @@ fn show(entry: &Entry) {
         eprintln!("[detail] 开播 {bvid} cid={cid} 起播 {start_ms:?}ms");
         crate::player::play_at(&bvid, cid, start_ms);
     }
+    crate::episodes::schedule();
 }
 
 /// UP 主那一行的第二行（基线 `queryUserStat` → `RustSpace.memberCard`，
@@ -752,6 +753,12 @@ pub struct EpisodeContext {
     pub parts: Vec<Option<i64>>,
     /// 合集条目的 `(cid, bvid)`；没有合集时为 `None`。
     pub season: Option<Vec<(Option<i64>, String)>>,
+    /// 选集面板（#400）要的：分 P 与合集各条的 `(标题, 时长)`、当前下标、合集名。
+    pub part_rows: Vec<(String, String)>,
+    pub current_part: usize,
+    pub season_rows: Vec<(String, String)>,
+    pub season_current: Option<usize>,
+    pub season_title: String,
     pub current_cid: i64,
     pub season_cid: Option<i64>,
     /// 相关推荐第一条（自动连播用）。
@@ -778,6 +785,19 @@ pub fn episode_context() -> Option<EpisodeContext> {
             parts: d.parts.iter().map(|p| p.cid).collect(),
             season: (!d.season.is_empty())
                 .then(|| d.season.iter().map(|p| (p.cid, p.bvid.clone())).collect()),
+            part_rows: d
+                .parts
+                .iter()
+                .map(|p| (p.title.clone(), p.duration.clone()))
+                .collect(),
+            current_part: part,
+            season_rows: d
+                .season
+                .iter()
+                .map(|p| (p.title.clone(), p.duration.clone()))
+                .collect(),
+            season_current: usize::try_from(d.season_current).ok(),
+            season_title: d.season_title.clone(),
             current_cid,
             season_cid: d.cid,
             first_related: s
@@ -823,4 +843,5 @@ pub fn select_part(i: i32) {
             crate::player::play(&target.0, target.1);
         }
     });
+    crate::episodes::schedule();
 }

@@ -177,15 +177,17 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       if (season == null) {
         _seasonIndex = 0;
       } else {
-        for (final (sectionIndex, section) in season.sections!.indexed) {
-          final episodes = section.episodes!;
-          for (final (seasonIndex, episode) in episodes.indexed) {
-            if (episode.cid == seasonCid) {
-              _sectionIndex = sectionIndex;
-              _seasonIndex = seasonIndex;
-              break;
-            }
-          }
+        // 定位规则在 Rust（`bili_domain::play_queue::season_position`，#398）。
+        final pos = rust_api.seasonPositionRule(
+          sections: [
+            for (final section in season.sections!)
+              [for (final e in section.episodes!) e.cid],
+          ],
+          seasonCid: seasonCid,
+        );
+        if (pos != null) {
+          _sectionIndex = pos.section;
+          _seasonIndex = pos.index;
         }
       }
     }

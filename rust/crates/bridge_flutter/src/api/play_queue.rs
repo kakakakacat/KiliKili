@@ -212,3 +212,34 @@ mod tests {
         assert_eq!(page.oid, Some(9));
     }
 }
+
+/// 当前视频在合集里的位置（#398）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeasonPosition {
+    /// 所在小节的下标。
+    pub section: u32,
+    /// 在小节里的下标。
+    pub index: u32,
+    /// 小节的集数。
+    pub section_len: u32,
+    /// 在展平后的整个合集里的下标。
+    pub flat: u32,
+}
+
+/// 按 `season_cid` 在合集里定位当前视频；`sections` 是每个小节各集的 cid。
+/// 找不到返回空。
+#[frb(sync)]
+#[must_use]
+pub fn season_position_rule(
+    sections: Vec<Vec<Option<i64>>>,
+    season_cid: Option<i64>,
+) -> Option<SeasonPosition> {
+    let p = domain::season_position(&sections, season_cid)?;
+    let u = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    Some(SeasonPosition {
+        section: u(p.section),
+        index: u(p.index),
+        section_len: u(p.section_len),
+        flat: u(p.flat),
+    })
+}

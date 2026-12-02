@@ -1,0 +1,39 @@
+//! 字体回退（#532）：让默认按文字显示的 emoji 也能落到彩色 emoji 字体。
+//!
+//! Parley 只给「按 emoji 显示」的字簇（`Emoji_Presentation=Yes` 或带 VS16）
+//! 追加 emoji 字体；`👁`（U+1F441）、`☺`、`✌` 这类 `Emoji_Presentation=No`
+//! 又没带 U+FE0F 的码位按文字处理，只查正文字体和按书写系统选的系统回退。
+//! 它们的书写系统是 Common，会并进前后的汉字段，回退只拿到苹方之类的
+//! 中文字体，没有字形就画成方块。Flutter（Skia）按字符本身问系统，会落到
+//! Apple Color Emoji。
+//!
+//! 做法：把平台的 emoji 字体接在 `sans-serif` 通用族末尾。Slint 的 `Text`
+//! 和评论排版（`reply_text.rs`）的字体列表都以 `system-ui, sans-serif` 结尾，
+//! 正文字体有的字形照旧用正文字体，都没有时先试 emoji 字体，再走按书写
+//! 系统的回退（中文仍由苹方等负责，emoji 字体没有汉字）。
+//! 字体集合是 Slint 的共享集合，改一次全局生效，须在平台初始化之后调用。
+
+use slint::fontique_012::fontique::{self, GenericFamily};
+
+/// 把 emoji 字体接到 `sans-serif` 末尾；重复调用不会重复追加。
+pub fn install() {
+    append_emoji_to_sans_serif(&mut slint::fontique_012::shared_collection());
+}
+
+pub fn append_emoji_to_sans_serif(collection: &mut fontique::Collection) {
+    let emoji: Vec<_> = collection.generic_families(GenericFamily::Emoji).collect();
+    let mut sans: Vec<_> = collection
+        .generic_families(GenericFamily::SansSerif)
+        .collect();
+    let before = sans.len();
+    for id in emoji {
+        if !sans.contains(&id) {
+            sans.push(id);
+        }
+    }
+    if sans.len() != before {
+        // 通用族是「自设的在前、系统的在后」；整组写回，emoji 才排在系统的
+        // sans-serif（如 Helvetica）之后。
+        collection.set_generic_families(GenericFamily::SansSerif, sans.into_iter());
+    }
+}

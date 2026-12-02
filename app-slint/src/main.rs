@@ -184,6 +184,7 @@ mod feeds;
 mod follow;
 mod follow_tags;
 mod follow_type;
+mod fonts;
 mod history;
 mod later;
 mod login;
@@ -254,6 +255,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let covers = covers::Covers::new()?;
 
     let app = AppWindow::new()?;
+    // 平台已初始化，可以改 Slint 的共享字体集合了（#532）。
+    fonts::install();
     app.global::<CardText>().on_indent(feeds::indent);
     app.global::<Theme>().set_touch(is_touch());
     if let Some((w, h)) = std::env::var("KK_WINDOW_SIZE")

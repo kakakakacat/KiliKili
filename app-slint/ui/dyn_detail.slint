@@ -518,12 +518,8 @@ export component DynDetailPage inherits Rectangle {
                             item: r;
                             tab: DynDetail.card-tab;
                             index: i;
+                            // 卡片自带底部那条 8px 分隔带（基线竖屏 `isDetailPortraitW`）。
                             detail: true;
-                        }
-                        // 基线竖屏时卡片底下 8 px 的分隔带。
-                        Rectangle {
-                            height: 8px;
-                            background: Theme.on-surface.with-alpha(0.03);
                         }
                     }
 
@@ -561,6 +557,8 @@ export component DynDetailPage inherits Rectangle {
                             tab: DynDetail.card-tab;
                             index: i;
                             detail: true;
+                            // 基线横屏卡片不带分隔带和底部留白。
+                            separator: false;
                         }
                         Rectangle {
                             height: 64px;

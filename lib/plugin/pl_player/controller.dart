@@ -22,8 +22,8 @@ import 'package:kilikili/plugin/pl_player/player_port/flutter_media_kit_adapter.
 import 'package:kilikili/plugin/pl_player/player_port/media_kit_backend.dart';
 import 'package:kilikili/rust/api/player_port.dart';
 import 'package:kilikili/rust/api/playback_speed.dart';
+import 'package:kilikili/rust/api/player_gesture.dart';
 import 'package:kilikili/plugin/pl_player/models/data_status.dart';
-import 'package:kilikili/plugin/pl_player/models/double_tap_type.dart';
 import 'package:kilikili/plugin/pl_player/models/duration.dart';
 import 'package:kilikili/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:kilikili/plugin/pl_player/models/heart_beat_type.dart';
@@ -526,11 +526,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   late final fullScreenGestureReverse = Pref.fullScreenGestureReverse;
 
   late final isRelative = Pref.useRelativeSlide;
-  late final offset = isRelative
-      ? Pref.sliderDuration / 100
-      : Pref.sliderDuration * 1000;
+  late final sliderDuration = Pref.sliderDuration;
 
-  num get sliderScale => isRelative ? durationInMilliseconds * offset : offset;
+  /// 横滑一个播放区宽度对应的毫秒数（规则在 `bili_domain::player_gesture`）。
+  double get sliderScale => playerSlideScaleMs(
+    relative: isRelative,
+    sliderDuration: sliderDuration,
+    durationMs: durationInMilliseconds,
+  );
 
   // 播放顺序相关
   late PlayRepeat playRepeat = Pref.playRepeat;
@@ -1622,23 +1625,19 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     ).whenComplete(play);
   }
 
-  void doubleTapFuc(DoubleTapType type) {
-    if (!enableQuickDouble) {
-      onDoubleTapCenter();
-      return;
-    }
-    switch (type) {
-      case DoubleTapType.left:
-        // 双击左边区域 👈
+  /// 触屏双击：落在哪一块做什么由 `bili_domain::player_gesture` 判。
+  void doubleTapFuc(double x, double width) {
+    switch (playerDoubleTapAction(
+      x: x,
+      width: width,
+      quickDouble: enableQuickDouble,
+    )) {
+      case PlayerDoubleTapAction.backward:
         onDoubleTapSeekBackward();
-        break;
-      case DoubleTapType.center:
+      case PlayerDoubleTapAction.togglePause:
         onDoubleTapCenter();
-        break;
-      case DoubleTapType.right:
-        // 双击右边区域 👈
+      case PlayerDoubleTapAction.forward:
         onDoubleTapSeekForward();
-        break;
     }
   }
 

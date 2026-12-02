@@ -39,6 +39,9 @@
 //!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`、`submit=文本`（当作在搜索框
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
 //!   `speed-step=±1`（倍速换档，同 `,` / `.`）、`long-press=1|0|demo`（长按倍速按下 / 松开 / 摆样子出图，#399）。
+//!   `pan=x0/y0/x1/y1`（触屏手势，#401：在播放区内从 (x0,y0) 分十步滑到 (x1,y1)，
+//!   不松手，留着提示出图）、`pan-end`（松手）、`double-tap=x`（触屏双击）；坐标是
+//!   播放区内的逻辑像素，播放区尺寸按窗口算（全窗口播放页 `KK_PLAY`）。
 //!   `sponsor-post` 打开空降助手的提交面板（#388）；`cast` 打开投屏页（#391，
 //!   播放器拿到流之后才有效，会真的在局域网里搜设备）。`share=动作` 分享菜单（#389）：
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
@@ -701,6 +704,25 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 倍速（#399）：等同 `,`（-1）/ `.`（1）。
                 app.global::<Player>().invoke_step_speed(n);
+            } else if let Some(spec) = action.strip_prefix("pan=")
+                && let Some(app) = weak.upgrade()
+            {
+                debug_pan(&app, spec);
+            } else if action == "pan-end"
+                && let Some(app) = weak.upgrade()
+            {
+                app.global::<Player>().invoke_pan_end();
+            } else if let Some(x) = action
+                .strip_prefix("double-tap=")
+                .and_then(|x| x.parse().ok())
+                && let Some(app) = weak.upgrade()
+            {
+                let width = app
+                    .window()
+                    .size()
+                    .to_logical(app.window().scale_factor())
+                    .width;
+                app.global::<Player>().invoke_double_tap(x, width);
             } else if let Some(on) = action.strip_prefix("long-press=")
                 && let Some(app) = weak.upgrade()
             {
@@ -716,6 +738,22 @@ fn schedule_nav(app: &AppWindow) {
                 }
             }
         });
+    }
+}
+
+/// `KK_NAV` 的 `pan=x0/y0/x1/y1`（#401）：按全窗口播放页的尺寸送一次滑动，不松手。
+fn debug_pan(app: &AppWindow, spec: &str) {
+    let v: Vec<f32> = spec.split('/').filter_map(|n| n.parse().ok()).collect();
+    let [x0, y0, x1, y1] = v[..] else {
+        eprintln!("KK_NAV pan 应为 x0/y0/x1/y1，收到 {spec:?}");
+        return;
+    };
+    let size = app.window().size().to_logical(app.window().scale_factor());
+    let p = app.global::<Player>();
+    p.invoke_pan_start(x0, y0, size.width, size.height);
+    for i in 1..=10 {
+        let t = i as f32 / 10.0;
+        p.invoke_pan_move(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
     }
 }
 

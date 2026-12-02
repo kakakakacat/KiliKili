@@ -36,6 +36,7 @@ import 'package:kilikili/rust/api/play_url.dart';
 import 'package:kilikili/rust/api/play_url_fetch.dart';
 import 'package:kilikili/rust/api/playback.dart';
 import 'package:kilikili/rust/api/playback_speed.dart';
+import 'package:kilikili/rust/api/player_gesture.dart';
 import 'package:kilikili/rust/api/player_port.dart';
 import 'package:kilikili/rust/api/profile.dart';
 import 'package:kilikili/rust/api/rank_zone.dart';
@@ -795,6 +796,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlayerIntent dco_decode_box_autoadd_player_intent(dynamic raw);
+
+  @protected
+  PlayerPanKind dco_decode_box_autoadd_player_pan_kind(dynamic raw);
 
   @protected
   PlayerPortBatch dco_decode_box_autoadd_player_port_batch(dynamic raw);
@@ -3397,6 +3401,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlayerPanKind? dco_decode_opt_box_autoadd_player_pan_kind(dynamic raw);
+
+  @protected
   PlayerPortBatch? dco_decode_opt_box_autoadd_player_port_batch(dynamic raw);
 
   @protected
@@ -4080,6 +4087,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlayerCommandTicket dco_decode_player_command_ticket(dynamic raw);
 
   @protected
+  PlayerDoubleTapAction dco_decode_player_double_tap_action(dynamic raw);
+
+  @protected
+  PlayerFullscreenSwipe dco_decode_player_fullscreen_swipe(dynamic raw);
+
+  @protected
   PlayerIntent dco_decode_player_intent(dynamic raw);
 
   @protected
@@ -4090,6 +4103,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlayerObservationKind dco_decode_player_observation_kind(dynamic raw);
+
+  @protected
+  PlayerPanKind dco_decode_player_pan_kind(dynamic raw);
 
   @protected
   PlayerPortActionResult dco_decode_player_port_action_result(dynamic raw);
@@ -6058,6 +6074,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlayerIntent sse_decode_box_autoadd_player_intent(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlayerPanKind sse_decode_box_autoadd_player_pan_kind(
     SseDeserializer deserializer,
   );
 
@@ -9458,6 +9479,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlayerPanKind? sse_decode_opt_box_autoadd_player_pan_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlayerPortBatch? sse_decode_opt_box_autoadd_player_port_batch(
     SseDeserializer deserializer,
   );
@@ -10401,6 +10427,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlayerDoubleTapAction sse_decode_player_double_tap_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlayerFullscreenSwipe sse_decode_player_fullscreen_swipe(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlayerIntent sse_decode_player_intent(SseDeserializer deserializer);
 
   @protected
@@ -10413,6 +10449,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlayerObservationKind sse_decode_player_observation_kind(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PlayerPanKind sse_decode_player_pan_kind(SseDeserializer deserializer);
 
   @protected
   PlayerPortActionResult sse_decode_player_port_action_result(
@@ -12915,6 +12954,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_player_intent(
     PlayerIntent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_player_pan_kind(
+    PlayerPanKind self,
     SseSerializer serializer,
   );
 
@@ -17344,6 +17389,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_player_pan_kind(
+    PlayerPanKind? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_player_port_batch(
     PlayerPortBatch? self,
     SseSerializer serializer,
@@ -18526,6 +18577,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_player_double_tap_action(
+    PlayerDoubleTapAction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_player_fullscreen_swipe(
+    PlayerFullscreenSwipe self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_player_intent(PlayerIntent self, SseSerializer serializer);
 
   @protected
@@ -18545,6 +18608,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PlayerObservationKind self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_player_pan_kind(PlayerPanKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_player_port_action_result(

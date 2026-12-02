@@ -35,6 +35,7 @@ pub mod pgc_home;
 pub mod play_queue;
 pub mod playback_speed;
 pub mod player;
+pub mod player_gesture;
 pub mod playurl;
 pub mod profile;
 pub mod rank_zone;

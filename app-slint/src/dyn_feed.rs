@@ -59,10 +59,11 @@ use std::time::{Duration, Instant};
 use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
+use bili_domain::article;
 use bili_domain::dyn_attach;
 use bili_domain::dyn_card::{
-    self, AdditionalType, DynAdditional, DynArchive, DynCard, DynFeedFilter, DynFeedPage,
-    DynFilterSettings, DynOpenKind, DynTab, DynType, MajorType,
+    self, AdditionalType, DynAdditional, DynArchive, DynAuthor, DynCard, DynFeedFilter,
+    DynFeedPage, DynFilterSettings, DynOpenKind, DynTab, DynType, MajorType,
 };
 use bili_domain::dyn_rich::{DynRichAction, DynRichText};
 use bili_domain::dyn_up::DynUpSelect;
@@ -744,6 +745,34 @@ fn thumb(url: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
+/// 作者行的挂件与装扮卡（#520，基线 `PendantAvatar` / `AuthorPanel`）。
+#[derive(Debug, Default, PartialEq)]
+struct Decor {
+    pendant_url: String,
+    deco_url: String,
+    /// 基线 `decorate != null` 就摆；这里卡片图和编号都没有时不摆（摆了也是空的）。
+    has_deco: bool,
+    fan_number: String,
+    /// 基线 `ColourUtils.parseColor`（`#rrggbb`，不透明）。
+    fan_color: Option<slint::Color>,
+}
+
+fn decor(a: &DynAuthor) -> Decor {
+    let deco_url = thumb(a.decorate_card_url.as_deref());
+    let fan_number = a.decorate_fan_number.clone().unwrap_or_default();
+    Decor {
+        pendant_url: thumb(a.pendant_image.as_deref()),
+        has_deco: !deco_url.is_empty() || !fan_number.is_empty(),
+        deco_url,
+        fan_number,
+        fan_color: a
+            .decorate_fan_color
+            .as_deref()
+            .and_then(article::parse_hex_color)
+            .map(slint::Color::from_argb_encoded),
+    }
+}
+
 /// 一层（本条或原动态）→ [`DynPost`]。`orig`：转发里的原动态（作者写成
 /// 「@昵称」、时间不带动作，基线 `_forwardAuthor`）。
 fn post(
@@ -779,6 +808,17 @@ fn post(
         .into();
         if !orig {
             p.badge = a.badge_text.clone().unwrap_or_default().into();
+            let d = decor(a);
+            p.pendant_url = d.pendant_url.into();
+            p.pendant = cached(covers, &p.pendant_url);
+            p.deco_url = d.deco_url.into();
+            p.deco = cached(covers, &p.deco_url);
+            p.has_deco = d.has_deco;
+            p.fan_number = d.fan_number.into();
+            if let Some(c) = d.fan_color {
+                p.fan_color = c;
+                p.fan_colored = true;
+            }
         }
     }
     if !orig {
@@ -1159,9 +1199,11 @@ fn spans(t: &mut Tab, rich: &DynRichText) -> Vec<Span> {
 // ─────────────────────────── 图片 ───────────────────────────
 
 /// 一层里「一个地址 + 一张图」的槽位（配图、表情、商品另算）。
-fn slots(p: &mut DynPost) -> [(&str, &mut Image); 8] {
+fn slots(p: &mut DynPost) -> [(&str, &mut Image); 10] {
     [
         (p.face_url.as_str(), &mut p.face),
+        (p.pendant_url.as_str(), &mut p.pendant),
+        (p.deco_url.as_str(), &mut p.deco),
         (p.video_cover_url.as_str(), &mut p.video_cover),
         (p.live_cover_url.as_str(), &mut p.live_cover),
         (p.row_cover_url.as_str(), &mut p.row_cover),
@@ -1896,4 +1938,47 @@ pub fn debug_run(rest: &str) -> bool {
         return false;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decor_maps_pendant_card_and_fan_number() {
+        let a = DynAuthor {
+            pendant_image: Some("https://i0.hdslb.com/bfs/garb/p.png".into()),
+            decorate_card_url: Some("https://i0.hdslb.com/bfs/garb/c.png".into()),
+            decorate_fan_number: Some("000996".into()),
+            decorate_fan_color: Some("#ff7f50".into()),
+            ..DynAuthor::default()
+        };
+        let d = decor(&a);
+        assert!(
+            d.pendant_url
+                .starts_with("https://i0.hdslb.com/bfs/garb/p.png@")
+        );
+        assert!(
+            d.deco_url
+                .starts_with("https://i0.hdslb.com/bfs/garb/c.png@")
+        );
+        assert!(d.has_deco);
+        assert_eq!(d.fan_number, "000996");
+        assert_eq!(
+            d.fan_color,
+            Some(slint::Color::from_rgb_u8(0xff, 0x7f, 0x50))
+        );
+    }
+
+    #[test]
+    fn decor_absent_or_bad_color_stays_empty() {
+        assert_eq!(decor(&DynAuthor::default()), Decor::default());
+        let a = DynAuthor {
+            pendant_image: Some(String::new()),
+            decorate_card_url: Some(String::new()),
+            decorate_fan_color: Some("ff7f50".into()),
+            ..DynAuthor::default()
+        };
+        assert_eq!(decor(&a), Decor::default());
+    }
 }

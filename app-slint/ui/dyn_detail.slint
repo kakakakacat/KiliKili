@@ -334,40 +334,57 @@ component LikeList inherits VerticalLayout {
     }
 }
 
-// 「转发 N / 评论 N / 赞 N」（基线 `DynTabBar`，高 40、左对齐、底部分隔线）。
+// 一个标签：文字左右各留 12px，选中时字色变主色并在底部画 2px 下划线。
+component TabItem inherits Rectangle {
+    in property <int> index;
+    in property <string> label;
+    width: tab-text.preferred-width + 24px;
+    background: tab-touch.has-hover ? Theme.hover-fill : transparent;
+    tab-text := Text {
+        text: root.label;
+        color: root.index == DynDetail.tab ? Theme.primary : Theme.on-surface-variant;
+        font-size: 14px;
+        font-weight: root.index == DynDetail.tab ? 600 : 400;
+    }
+
+    Rectangle {
+        y: parent.height - self.height;
+        width: parent.width;
+        height: 2px;
+        background: Theme.primary;
+        visible: root.index == DynDetail.tab;
+    }
+
+    tab-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            DynDetail.select(root.index);
+        }
+    }
+}
+
+// 「转发 N / 评论 N」靠左、「赞 N」单独靠右（基线 `DynTabBar`：`_TabLabelBar`
+// 撑满整行、最后一项前留空，指示条跟着它走），高 40、底部分隔线。
 component Tabs inherits Rectangle {
     height: 40px;
-    property <[string]> labels: [
-        DynDetail.forward-count == "" ? "转发" : "转发 " + DynDetail.forward-count,
-        ReplyFeed.count == "" ? "评论" : "评论 " + ReplyFeed.count,
-        DynDetail.like-count == "" ? "赞" : "赞 " + DynDetail.like-count,
-    ];
     HorizontalLayout {
-        alignment: start;
-        for label[i] in labels: Rectangle {
-            width: tab-text.preferred-width + 24px;
-            background: tab-touch.has-hover ? Theme.hover-fill : transparent;
-            tab-text := Text {
-                text: label;
-                color: i == DynDetail.tab ? Theme.primary : Theme.on-surface-variant;
-                font-size: 14px;
-                font-weight: i == DynDetail.tab ? 600 : 400;
-            }
+        TabItem {
+            index: 0;
+            label: DynDetail.forward-count == "" ? "转发" : "转发 " + DynDetail.forward-count;
+        }
 
-            Rectangle {
-                y: parent.height - self.height;
-                width: parent.width;
-                height: 2px;
-                background: Theme.primary;
-                visible: i == DynDetail.tab;
-            }
+        TabItem {
+            index: 1;
+            label: ReplyFeed.count == "" ? "评论" : "评论 " + ReplyFeed.count;
+        }
 
-            tab-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    DynDetail.select(i);
-                }
-            }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        TabItem {
+            index: 2;
+            label: DynDetail.like-count == "" ? "赞" : "赞 " + DynDetail.like-count;
         }
     }
 

@@ -9,8 +9,10 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bili_api::dyn_publish::{self as api, EditSign};
+use bili_domain::dyn_compose;
 use bili_domain::dyn_publish as domain;
 use bili_domain::error::{DomainError, ErrorKind};
+use flutter_rust_bridge::frb;
 
 use crate::api::init;
 use crate::api::video_write::VideoWriteContext;
@@ -319,4 +321,103 @@ async fn send(
         .spawn(async move { api::send(&transport, &ctx, &prepared).await })
         .await;
     WriteResult::from_result(flatten(joined))
+}
+
+// ─────────────────────────── 编辑页的判定（#497） ───────────────────────────
+
+/// 编辑时还原出来的一段的种类（`Common`：BV / 话题 / 抽奖 / 查看图片，按文字发）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DynSeedKind {
+    Text,
+    Common,
+    At,
+    Emoji,
+    Vote,
+}
+
+/// 原动态正文的一个节点。
+#[derive(Debug, Clone)]
+pub struct DynEditSourceNode {
+    /// `RICH_TEXT_NODE_TYPE_*`。
+    pub node_type: String,
+    pub orig_text: Option<String>,
+    pub rid: Option<String>,
+    pub emoji_url: Option<String>,
+}
+
+/// 还原出来的一段（规则见 `bili_domain::dyn_compose::edit_items`）。
+#[derive(Debug, Clone)]
+pub struct DynEditSeedItem {
+    pub kind: DynSeedKind,
+    pub text: String,
+    /// 只有表情给（`[xxx]`）。
+    pub raw_text: Option<String>,
+    pub id: Option<String>,
+    pub emoji_url: Option<String>,
+}
+
+/// 编辑动态时，原动态正文节点 → 编辑器的段。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_edit_seed_items(nodes: Vec<DynEditSourceNode>) -> Vec<DynEditSeedItem> {
+    let nodes: Vec<dyn_compose::SourceNode> = nodes
+        .into_iter()
+        .map(|n| dyn_compose::SourceNode {
+            node_type: n.node_type,
+            orig_text: n.orig_text,
+            rid: n.rid,
+            emoji_url: n.emoji_url,
+        })
+        .collect();
+    dyn_compose::edit_items(&nodes)
+        .into_iter()
+        .map(|s| DynEditSeedItem {
+            kind: match s.kind {
+                dyn_compose::SeedKind::Text => DynSeedKind::Text,
+                dyn_compose::SeedKind::Common => DynSeedKind::Common,
+                dyn_compose::SeedKind::At => DynSeedKind::At,
+                dyn_compose::SeedKind::Emoji => DynSeedKind::Emoji,
+                dyn_compose::SeedKind::Vote => DynSeedKind::Vote,
+            },
+            text: s.text,
+            raw_text: s.raw_text,
+            id: s.id,
+            emoji_url: s.emoji_url,
+        })
+        .collect()
+}
+
+/// 编辑时评论设置的初值是否为「关闭评论」（读评论区回的业务码）。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_edit_reply_closed(reply_error_code: Option<i64>) -> bool {
+    dyn_compose::edit_reply_closed(reply_error_code)
+}
+
+/// 时、分。
+#[derive(Debug, Clone, Copy)]
+pub struct DynClock {
+    pub hour: i32,
+    pub minute: i32,
+}
+
+/// 定时发布选时间时的默认值（现在往后 6 分钟）。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_timer_pub_default(now_hour: i32, now_minute: i32) -> DynClock {
+    let (hour, minute) = dyn_compose::timer_pub_default(now_hour, now_minute);
+    DynClock { hour, minute }
+}
+
+/// 定时发布选的时间能不能用（`same_day`：选的是不是今天）。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_timer_pub_ok(
+    same_day: bool,
+    now_hour: i32,
+    now_minute: i32,
+    hour: i32,
+    minute: i32,
+) -> bool {
+    dyn_compose::timer_pub_ok(same_day, now_hour, now_minute, hour, minute)
 }

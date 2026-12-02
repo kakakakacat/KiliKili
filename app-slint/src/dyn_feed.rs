@@ -235,7 +235,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_part(part);
     ui.on_unfold(unfold);
     ui.on_action(|t, i, which| match which {
-        0 => toast("「转发」还没迁移到这个版本"),
+        0 => {
+            if let Some((tab, _, card)) = card_for_menu(t, i) {
+                crate::dyn_publish::open_repost(&card, tab);
+            }
+        }
         1 => open_detail(t, i, false, true),
         _ => crate::dyn_menu::like(t, i),
     });
@@ -1824,6 +1828,8 @@ pub fn debug_run(rest: &str) -> bool {
         return crate::dyn_up::debug_run(up);
     } else if crate::dyn_menu::debug_run(rest, current) {
         // 点赞与菜单（#493），见 `dyn_menu::debug_run`。
+    } else if crate::dyn_publish::debug_run(rest, current) {
+        // 发布 / 编辑页与转发面板（#497），见 `dyn_publish::debug_run`。
     } else if let Some(d) = rest.strip_prefix("-detail-") {
         // 动态详情（#494）：`dyn-detail-id=<id>`、`dyn-detail-tab=k`。
         return crate::dyn_detail::debug_run(&format!("-{d}"));

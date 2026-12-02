@@ -72,6 +72,8 @@ export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
 import { FollowTypePage, FollowType } from "follow_type.slint";
 import { DynPage, DynFeed } from "dyn_page.slint";
 import { DynDetailPage, DynDetail } from "dyn_detail.slint";
+import { DynPublishPage, DynRepostLayer, DynPublish } from "dyn_publish.slint";
+export { DynPublish, DynPubPicRow } from "dyn_publish.slint";
 export { DynDetail, DynUserRow, DynRepostRow } from "dyn_detail.slint";
 import { ArticlePage, ArticleListPage, ArticleFeed, ArticleListFeed } from "article_page.slint";
 import { TopicPage, TopicRcmdPage, TopicFeed, TopicRcmd } from "topic_page.slint";
@@ -1096,6 +1098,17 @@ export component AppWindow inherits Window {
         }
     }
     if FollowTags.prompt-title != "": PromptLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 发布 / 编辑动态页与转发面板（src/dyn_publish.rs，#497），叠在所有
+    // 页面上面、轻提示之下。
+    if DynPublish.shown: DynPublishPage {
+        width: 100%;
+        height: 100%;
+    }
+    if DynPublish.repost-shown: DynRepostLayer {
         width: 100%;
         height: 100%;
     }

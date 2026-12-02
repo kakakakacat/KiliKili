@@ -352,7 +352,8 @@ fn with_ui_ret<R>(f: impl FnOnce(ReplyWrite<'_>) -> R) -> Option<R> {
     Some(f(app.global::<ReplyWrite>()))
 }
 
-fn load_emotes() {
+/// 取表情包（已取过 / 正在取时什么也不做）。发布动态页也用（#497）。
+pub(crate) fn load_emotes() {
     let Some(env) = reply::env() else { return };
     let start = STATE.with_borrow_mut(|s| {
         if s.emotes.is_some() || s.emotes_loading {
@@ -527,6 +528,19 @@ fn paint(url: &str, image: Image) {
 }
 
 /// 点了一个表情：把它的文本接到正文末尾（Slint 的 TextEdit 拿不到光标位置）。
+/// 表情面板第 `pack` 组第 `index` 个插进正文的文本（如 `[doge]`）。
+pub(crate) fn emote_text(pack: i32, index: i32) -> Option<String> {
+    let env = reply::env()?;
+    let app = env.window.upgrade()?;
+    let ui = app.global::<ReplyWrite>();
+    let cell = ui
+        .get_emote_packs()
+        .row_data(usize::try_from(pack).ok()?)?
+        .items
+        .row_data(usize::try_from(index).ok()?)?;
+    Some(cell.text.to_string())
+}
+
 fn emote_pick(pack: i32, index: i32) {
     with_ui(|_, ui| {
         let Some(cell) = usize::try_from(pack)

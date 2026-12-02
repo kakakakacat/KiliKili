@@ -75,6 +75,10 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
   @override
   void initState() {
     super.initState();
+    // 预览取图 / 取字的回退链、转发的转发接原文、「同时评论」的目标，Slint 用
+    // 的是 Rust 版（`bili_domain::dyn_compose::repost_preview` 等，#497，吃
+    // `DynCard`）。这里吃的还是 Dart 的 `DynamicItemModel`，随它删除（#150 的
+    // 卡片切片）时改接 Rust，删掉这段。
     late final modules = widget.item?.modules;
     late final moduleDynamic = modules?.moduleDynamic;
     late final major = moduleDynamic?.major;

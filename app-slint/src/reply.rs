@@ -119,6 +119,8 @@ struct State {
     links: Vec<Link>,
     /// 正在下载的表情 / 配图地址，同一张只取一次。
     images_loading: HashSet<String>,
+    /// 第一页失败时服务端给的业务码（编辑动态时判评论区是否已关，#497）。
+    main_error_code: Option<i64>,
 }
 
 thread_local! {
@@ -165,6 +167,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         ents: Vec::new(),
         thread: None,
         thread_generation: 0,
+        main_error_code: None,
         thread_paging: Paging::default(),
         thread_items,
         thread_ents: Vec::new(),
@@ -212,6 +215,7 @@ pub fn open(target: Target, up_mid: i64, duration_ms: Option<i64>, count: &str, 
 
 fn reset_main(s: &mut State) {
     s.generation += 1;
+    s.main_error_code = None;
     s.main = Paging::default();
     s.items.set_vec(Vec::new());
     s.ents.clear();
@@ -280,6 +284,19 @@ pub fn unavailable(error: &str, count: &str) {
 }
 
 /// 清空重取当前评论区（动态详情改了互动设置之后，基线 `onReload`）。
+/// 当前评论区第一页失败时的业务码（`oid` 不对时为 `None`）。编辑动态时
+/// 判评论区是否已关（`bili_domain::dyn_compose::edit_reply_closed`，#497）。
+pub fn main_error_code(oid: i64) -> Option<i64> {
+    with_state(|s| {
+        if s.target.oid == oid {
+            s.main_error_code
+        } else {
+            None
+        }
+    })
+    .flatten()
+}
+
 pub fn reload() {
     let go = with_state(|s| {
         if s.target.oid == 0 {
@@ -340,7 +357,7 @@ fn load_main(first: bool) {
             grpc_reply::fetch_main_list(
                 &transport,
                 &ctx,
-                &filter()?,
+                &filter().map_err(|e| (e, None))?,
                 target.oid,
                 target.kind,
                 None,
@@ -349,14 +366,14 @@ fn load_main(first: bool) {
                 offset.is_none(),
             )
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| (e.to_string(), e.code()))
         }
         .await;
         let _ = slint::invoke_from_event_loop(move || main_loaded(generation, first, result));
     });
 }
 
-fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, String>) {
+fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, (String, Option<i64>)>) {
     with_state(|s| {
         if generation != s.generation {
             return;
@@ -368,9 +385,10 @@ fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, Strin
         let ui = app.global::<ReplyFeed>();
         let page = match result {
             Ok(page) => page,
-            Err(e) => {
+            Err((e, code)) => {
                 eprintln!("[reply] 取评论失败：{e}");
                 if first {
+                    s.main_error_code = code;
                     ui.set_phase(FeedPhase::Error);
                     ui.set_error(e.into());
                 } else {

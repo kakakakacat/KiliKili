@@ -148,7 +148,10 @@ component MenuItem inherits Rectangle {
 }
 
 // 表情面板：上面一格格表情，下面一排组图标（基线 `EmotePanel`）。
-component EmotePanel inherits Rectangle {
+// 表情面板（#497 起发布动态页、转发面板也用）：数据在 `ReplyWrite` 的
+// emote-* 属性上（同一份表情包），点了哪个交给 `picked`。
+export component EmotePanel inherits Rectangle {
+    callback picked(int /* pack */, int /* index */);
     property <int> pack: ReplyWrite.emote-pack;
     property <bool> has-pack: pack >= 0 && pack < ReplyWrite.emote-packs.length;
     property <bool> small: has-pack && ReplyWrite.emote-packs[pack].small;
@@ -204,7 +207,7 @@ component EmotePanel inherits Rectangle {
             }
             cell-touch := TouchArea {
                 clicked => {
-                    ReplyWrite.emote-pick(pack, i);
+                    root.picked(pack, i);
                 }
             }
         }
@@ -318,6 +321,9 @@ component ComposeSheet inherits Rectangle {
     }
 
     if ReplyWrite.emote-open: EmotePanel {
+        picked(p, i) => {
+            ReplyWrite.emote-pick(p, i);
+        }
         x: 0;
         y: 48px + 120px + 48px;
         width: root.width;

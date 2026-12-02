@@ -43,6 +43,8 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kilikili/services/rust/rust_dynamic.dart';
+import 'package:kilikili/services/rust/rust_dyn_publish.dart'
+    show DynEditSourceNode, DynSeedKind, dynEditSeedItems, dynEditReplyClosed;
 import 'package:kilikili/services/rust/dyn_feed_compat.dart';
 
 class DynamicDetailPage extends StatefulWidget {
@@ -143,78 +145,44 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
 
     final richTextNodes = desc?.richTextNodes ?? opus?.summary?.richTextNodes;
     if (richTextNodes != null && richTextNodes.isNotEmpty) {
+      // 节点各还原成哪种段由 Rust 定（`bili_domain::dyn_compose::edit_items`，
+      // #497，Slint 编辑页同用）；这里只按段算区间、给表情配图。
       items = <RichTextItem>[];
-      final buffer = StringBuffer();
-      try {
-        for (final e in richTextNodes) {
-          if (e.type == 'RICH_TEXT_NODE_TYPE_EMOJI') {
-            items.add(
-              RichTextItem(
-                text: Style.placeHolder,
-                rawText: e.origText,
-                type: .emoji,
-                range: TextRange(
-                  start: buffer.length,
-                  end: buffer.length + Style.placeHolder.length,
-                ),
-                emote: Emote(
-                  url: e.emoji!.url!,
-                  width: 22,
-                ),
-              ),
-            );
-            buffer.write(Style.placeHolder);
-            continue;
-          }
-          final range = TextRange(
-            start: buffer.length,
-            end: buffer.length + e.origText!.length,
-          );
-          final item = switch (e.type) {
-            'RICH_TEXT_NODE_TYPE_AT' => RichTextItem(
-              text: e.origText!,
-              type: .at,
-              range: range,
-              id: e.rid,
+      var offset = 0;
+      final seeds = dynEditSeedItems(
+        nodes: [
+          for (final e in richTextNodes)
+            DynEditSourceNode(
+              nodeType: e.type ?? '',
+              origText: e.origText,
+              rid: e.rid,
+              emojiUrl: e.emoji?.url,
             ),
-            'RICH_TEXT_NODE_TYPE_BV' ||
-            'RICH_TEXT_NODE_TYPE_TOPIC' ||
-            'RICH_TEXT_NODE_TYPE_LOTTERY' ||
-            'RICH_TEXT_NODE_TYPE_VIEW_PICTURE' => RichTextItem(
-              text: e.origText!,
-              type: .common,
-              range: range,
-              id: e.rid,
-            ),
-            'RICH_TEXT_NODE_TYPE_VOTE' => RichTextItem(
-              text: e.origText!,
-              type: .vote,
-              range: range,
-              id: e.rid,
-            ),
-            _ => RichTextItem(
-              text: e.origText!,
-              range: range,
-            ),
-          };
-          items.add(item);
-          buffer.write(e.origText!);
-        }
-
-        bool isValid = true;
-        int cursor = 0;
-        for (final e in items) {
-          final range = e.range;
-          if (range.start == cursor) {
-            cursor = range.end;
-          } else {
-            isValid = false;
-            break;
-          }
-        }
-        assert(isValid);
-      } catch (e) {
-        if (kDebugMode) rethrow;
+        ],
+      );
+      for (final e in seeds) {
+        final emojiUrl = e.emojiUrl;
+        final emote = e.kind == DynSeedKind.emoji && emojiUrl != null
+            ? Emote(url: emojiUrl, width: 22)
+            : null;
+        final text = emote != null ? Style.placeHolder : e.text;
+        items.add(
+          RichTextItem(
+            text: text,
+            rawText: e.rawText,
+            type: switch (e.kind) {
+              DynSeedKind.text => RichTextType.text,
+              DynSeedKind.common => RichTextType.common,
+              DynSeedKind.at => RichTextType.at,
+              DynSeedKind.emoji => RichTextType.emoji,
+              DynSeedKind.vote => RichTextType.vote,
+            },
+            range: TextRange(start: offset, end: offset + text.length),
+            emote: emote,
+            id: e.id,
+          ),
+        );
+        offset += text.length;
       }
     } else {
       final text = desc?.text ?? opus?.summary?.text;
@@ -226,7 +194,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     }
     ReplyOptionType? replyOption;
     if (controller.loadingState.value case Error(:final code)) {
-      if (code == 12061 || code == 12002) {
+      if (dynEditReplyClosed(replyErrorCode: code)) {
         replyOption = .close;
       }
     }

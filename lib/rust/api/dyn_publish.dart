@@ -10,7 +10,7 @@ import 'package:kilikili/rust/api/video_write.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `clock`, `edit_item`, `flatten`, `repost_source`, `send`, `to_draft`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 发新动态或转发。`mid` 是主账号 mid。
 Future<DynCreateResult> createDynamic({
@@ -66,6 +66,59 @@ Future<ReplySubjectModifyResult> replySubjectModify({
   replyType: replyType,
   action: action,
 );
+
+/// 编辑动态时，原动态正文节点 → 编辑器的段。
+List<DynEditSeedItem> dynEditSeedItems({
+  required List<DynEditSourceNode> nodes,
+}) => RustLib.instance.api.crateApiDynPublishDynEditSeedItems(nodes: nodes);
+
+/// 编辑时评论设置的初值是否为「关闭评论」（读评论区回的业务码）。
+bool dynEditReplyClosed({PlatformInt64? replyErrorCode}) => RustLib.instance.api
+    .crateApiDynPublishDynEditReplyClosed(replyErrorCode: replyErrorCode);
+
+/// 定时发布选时间时的默认值（现在往后 6 分钟）。
+DynClock dynTimerPubDefault({required int nowHour, required int nowMinute}) =>
+    RustLib.instance.api.crateApiDynPublishDynTimerPubDefault(
+      nowHour: nowHour,
+      nowMinute: nowMinute,
+    );
+
+/// 定时发布选的时间能不能用（`same_day`：选的是不是今天）。
+bool dynTimerPubOk({
+  required bool sameDay,
+  required int nowHour,
+  required int nowMinute,
+  required int hour,
+  required int minute,
+}) => RustLib.instance.api.crateApiDynPublishDynTimerPubOk(
+  sameDay: sameDay,
+  nowHour: nowHour,
+  nowMinute: nowMinute,
+  hour: hour,
+  minute: minute,
+);
+
+/// 时、分。
+class DynClock {
+  final int hour;
+  final int minute;
+
+  const DynClock({
+    required this.hour,
+    required this.minute,
+  });
+
+  @override
+  int get hashCode => hour.hashCode ^ minute.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DynClock &&
+          runtimeType == other.runtimeType &&
+          hour == other.hour &&
+          minute == other.minute;
+}
 
 class DynCreateResult {
   final DynCreatedData? data;
@@ -161,6 +214,74 @@ enum DynEditKind {
   at,
   emoji,
   vote,
+}
+
+/// 还原出来的一段（规则见 `bili_domain::dyn_compose::edit_items`）。
+class DynEditSeedItem {
+  final DynSeedKind kind;
+  final String text;
+
+  /// 只有表情给（`[xxx]`）。
+  final String? rawText;
+  final String? id;
+  final String? emojiUrl;
+
+  const DynEditSeedItem({
+    required this.kind,
+    required this.text,
+    this.rawText,
+    this.id,
+    this.emojiUrl,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      text.hashCode ^
+      rawText.hashCode ^
+      id.hashCode ^
+      emojiUrl.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DynEditSeedItem &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          text == other.text &&
+          rawText == other.rawText &&
+          id == other.id &&
+          emojiUrl == other.emojiUrl;
+}
+
+/// 原动态正文的一个节点。
+class DynEditSourceNode {
+  /// `RICH_TEXT_NODE_TYPE_*`。
+  final String nodeType;
+  final String? origText;
+  final String? rid;
+  final String? emojiUrl;
+
+  const DynEditSourceNode({
+    required this.nodeType,
+    this.origText,
+    this.rid,
+    this.emojiUrl,
+  });
+
+  @override
+  int get hashCode =>
+      nodeType.hashCode ^ origText.hashCode ^ rid.hashCode ^ emojiUrl.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DynEditSourceNode &&
+          runtimeType == other.runtimeType &&
+          nodeType == other.nodeType &&
+          origText == other.origText &&
+          rid == other.rid &&
+          emojiUrl == other.emojiUrl;
 }
 
 /// 一张图：刚上传好的，或编辑时原有的网络图。
@@ -351,6 +472,15 @@ class DynRepostTarget {
           dynIdStr == other.dynIdStr &&
           rid == other.rid &&
           dynType == other.dynType;
+}
+
+/// 编辑时还原出来的一段的种类（`Common`：BV / 话题 / 抽奖 / 查看图片，按文字发）。
+enum DynSeedKind {
+  text,
+  common,
+  at,
+  emoji,
+  vote,
 }
 
 /// 评论区开关的结果。成功时 `toast` 是服务端给的提示（可能没有）。

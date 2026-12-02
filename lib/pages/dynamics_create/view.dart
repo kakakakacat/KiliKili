@@ -38,6 +38,8 @@ import 'package:material_ui/material_ui.dart' hide showTimePicker;
 class CreateDynPanel extends CommonRichTextPubPage {
   const CreateDynPanel({
     super.key,
+    // 同 `bili_domain::dyn_compose::PIC_LIMIT`（标题 20 字同 `TITLE_MAX_CHARS`）：
+    // const 默认值调不了 FRB，常量随 Flutter 下线（#454）删。
     super.imageLengthLimit = 18,
     super.items,
     super.pics,
@@ -509,28 +511,29 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
                   );
                   if (selectedDate != null && mounted) {
                     TimeOfDay nowTime = TimeOfDay.now();
+                    // 默认时间与「至少 6 分钟之后」在 Rust
+                    // （`bili_domain::dyn_compose`，#497，Slint 同用）。
+                    final initial = dynTimerPubDefault(
+                      nowHour: nowTime.hour,
+                      nowMinute: nowTime.minute,
+                    );
                     final selectedTime = await showTimePicker(
                       context: context,
                       initialTime: nowTime.replacing(
-                        hour: nowTime.minute + 6 >= 60
-                            ? (nowTime.hour + 1) % 24
-                            : nowTime.hour,
-                        minute: (nowTime.minute + 6) % 60,
+                        hour: initial.hour,
+                        minute: initial.minute,
                       ),
                     );
                     if (selectedTime != null) {
-                      if (selectedDate.day == nowDate.day) {
-                        if (selectedTime.hour < nowTime.hour) {
-                          SmartDialog.showToast('时间设置错误，至少选择6分钟之后');
-                          return;
-                        } else if (selectedTime.hour == nowTime.hour) {
-                          if (selectedTime.minute < nowTime.minute + 6) {
-                            if (selectedDate.day == nowDate.day) {
-                              SmartDialog.showToast('时间设置错误，至少选择6分钟之后');
-                            }
-                            return;
-                          }
-                        }
+                      if (!dynTimerPubOk(
+                        sameDay: selectedDate.day == nowDate.day,
+                        nowHour: nowTime.hour,
+                        nowMinute: nowTime.minute,
+                        hour: selectedTime.hour,
+                        minute: selectedTime.minute,
+                      )) {
+                        SmartDialog.showToast('时间设置错误，至少选择6分钟之后');
+                        return;
                       }
                       _publishTime.value = DateTime(
                         selectedDate.year,

@@ -21,7 +21,13 @@ export 'package:kilikili/rust/api/dyn_publish.dart'
         DynReplyOption,
         DynRepostNode,
         DynRepostSource,
-        DynRepostTarget;
+        DynRepostTarget,
+        DynEditSourceNode,
+        DynSeedKind,
+        dynEditSeedItems,
+        dynEditReplyClosed,
+        dynTimerPubDefault,
+        dynTimerPubOk;
 
 /// 发布 / 转发 / 编辑 / 删除动态与评论区开关（#489）。
 ///

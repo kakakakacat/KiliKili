@@ -26,6 +26,7 @@ export { DynUp, DynUpItem } from "dyn_up.slint";
 import { DynAdd, DynGoods, LiveBlock, RowBlock, MiniBlock, BlockedBlock, AddBlock, VoteOverlay, DynVote } from "dyn_cards.slint";
 export { DynAdd, DynGoods, DynVote, DynVoteOption } from "dyn_cards.slint";
 import { DynMenuLayer, DynMenu } from "dyn_menu.slint";
+import { DynPublish } from "dyn_publish.slint";
 export { DynMenu, DynMenuRow, DynChoiceRow } from "dyn_menu.slint";
 
 // 一条动态里的一层：本条，或转发里内嵌的原动态。
@@ -928,15 +929,39 @@ export component DynPage inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
+        Rectangle {
             height: 42px;
-            padding-left: 6px;
-            alignment: start;
-            for t[i] in DynFeed.tabs: DynTab {
-                text: t.label;
-                selected: i == DynFeed.current;
-                clicked => {
-                    DynFeed.select(i);
+            HorizontalLayout {
+                padding-left: 6px;
+                alignment: start;
+                for t[i] in DynFeed.tabs: DynTab {
+                    text: t.label;
+                    selected: i == DynFeed.current;
+                    clicked => {
+                        DynFeed.select(i);
+                    }
+                }
+            }
+
+            // 发布动态（#497，基线 `_createDynamicBtn`：标签栏右侧的「+」）。
+            if DynFeed.logged-in: Rectangle {
+                x: parent.width - self.width - 16px;
+                width: 34px;
+                height: 34px;
+                border-radius: 17px;
+                background: create-touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container;
+                Image {
+                    source: @image-url("icons/add.svg");
+                    colorize: Theme.on-secondary-container;
+                    width: 18px;
+                    height: 18px;
+                }
+
+                create-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        DynPublish.create();
+                    }
                 }
             }
         }

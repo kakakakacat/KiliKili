@@ -1316,6 +1316,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Durl dco_decode_durl(dynamic raw);
 
   @protected
+  DynClock dco_decode_dyn_clock(dynamic raw);
+
+  @protected
   DynCreateResult dco_decode_dyn_create_result(dynamic raw);
 
   @protected
@@ -1335,6 +1338,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynEditKind dco_decode_dyn_edit_kind(dynamic raw);
+
+  @protected
+  DynEditSeedItem dco_decode_dyn_edit_seed_item(dynamic raw);
+
+  @protected
+  DynEditSourceNode dco_decode_dyn_edit_source_node(dynamic raw);
 
   @protected
   DynFeedData dco_decode_dyn_feed_data(dynamic raw);
@@ -1413,6 +1422,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynReserveButtonInput dco_decode_dyn_reserve_button_input(dynamic raw);
+
+  @protected
+  DynSeedKind dco_decode_dyn_seed_kind(dynamic raw);
 
   @protected
   DynUpCursor dco_decode_dyn_up_cursor(dynamic raw);
@@ -1956,6 +1968,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DynEditItem> dco_decode_list_dyn_edit_item(dynamic raw);
+
+  @protected
+  List<DynEditSeedItem> dco_decode_list_dyn_edit_seed_item(dynamic raw);
+
+  @protected
+  List<DynEditSourceNode> dco_decode_list_dyn_edit_source_node(dynamic raw);
 
   @protected
   List<DynFeedItem> dco_decode_list_dyn_feed_item(dynamic raw);
@@ -6739,6 +6757,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Durl sse_decode_durl(SseDeserializer deserializer);
 
   @protected
+  DynClock sse_decode_dyn_clock(SseDeserializer deserializer);
+
+  @protected
   DynCreateResult sse_decode_dyn_create_result(SseDeserializer deserializer);
 
   @protected
@@ -6758,6 +6779,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynEditKind sse_decode_dyn_edit_kind(SseDeserializer deserializer);
+
+  @protected
+  DynEditSeedItem sse_decode_dyn_edit_seed_item(SseDeserializer deserializer);
+
+  @protected
+  DynEditSourceNode sse_decode_dyn_edit_source_node(
+    SseDeserializer deserializer,
+  );
 
   @protected
   DynFeedData sse_decode_dyn_feed_data(SseDeserializer deserializer);
@@ -6840,6 +6869,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynReserveButtonInput sse_decode_dyn_reserve_button_input(
     SseDeserializer deserializer,
   );
+
+  @protected
+  DynSeedKind sse_decode_dyn_seed_kind(SseDeserializer deserializer);
 
   @protected
   DynUpCursor sse_decode_dyn_up_cursor(SseDeserializer deserializer);
@@ -7473,6 +7505,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DynEditItem> sse_decode_list_dyn_edit_item(SseDeserializer deserializer);
+
+  @protected
+  List<DynEditSeedItem> sse_decode_list_dyn_edit_seed_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DynEditSourceNode> sse_decode_list_dyn_edit_source_node(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<DynFeedItem> sse_decode_list_dyn_feed_item(SseDeserializer deserializer);
@@ -13762,6 +13804,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_durl(Durl self, SseSerializer serializer);
 
   @protected
+  void sse_encode_dyn_clock(DynClock self, SseSerializer serializer);
+
+  @protected
   void sse_encode_dyn_create_result(
     DynCreateResult self,
     SseSerializer serializer,
@@ -13793,6 +13838,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_dyn_edit_kind(DynEditKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dyn_edit_seed_item(
+    DynEditSeedItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dyn_edit_source_node(
+    DynEditSourceNode self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_dyn_feed_data(DynFeedData self, SseSerializer serializer);
@@ -13901,6 +13958,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     DynReserveButtonInput self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_dyn_seed_kind(DynSeedKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_dyn_up_cursor(DynUpCursor self, SseSerializer serializer);
@@ -14724,6 +14784,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_dyn_edit_item(
     List<DynEditItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dyn_edit_seed_item(
+    List<DynEditSeedItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dyn_edit_source_node(
+    List<DynEditSourceNode> self,
     SseSerializer serializer,
   );
 

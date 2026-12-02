@@ -15,7 +15,7 @@
 //! - **转发 / 赞**：`dyn_list::fetch_repost_list`（offset 翻页）与
 //!   `dynamic::fetch_like_list`（页码 + 上一页最后一个人的 mid），各自第一次露面
 //!   才取；标签上的数先用卡片的计数，取回来后换成接口给的总数（基线 `count`）。
-//! - **底栏**：转发（#497 的转发面板还没做，先提示）、分享（同卡片菜单，复制
+//! - **底栏**：转发（#497 的转发面板）、分享（同卡片菜单，复制
 //!   `opus` 链接）、评论（切到评论标签）、点赞（`dyn_menu::like`）。
 //!
 //! 线程模型同 `reply.rs`：状态只在 UI 线程上动，跨线程只传 `Send` 的数据。
@@ -120,12 +120,6 @@ fn window() -> Option<AppWindow> {
     with_state(|s| s.window.upgrade()).flatten()
 }
 
-fn toast(text: &str) {
-    if let Some(app) = window() {
-        crate::toast::show(&app, text, false);
-    }
-}
-
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let reposts = Rc::new(VecModel::<DynRepostRow>::default());
     let likes = Rc::new(VecModel::<DynUserRow>::default());
@@ -187,6 +181,14 @@ pub fn open_id(id: &str) {
     stash();
     crate::nav::open_dyn(id);
     fetch_card(id, true);
+}
+
+/// 重取当前这一条（编辑动态成功后，#497）。列表与评论区保留。
+pub fn reload() {
+    let id = with_state(|s| s.id.clone()).unwrap_or_default();
+    if !id.is_empty() {
+        fetch_card(&id, false);
+    }
 }
 
 /// 返回栈回到这一条：缓存里有就直接摆，没有就重取。
@@ -857,8 +859,12 @@ fn repost_link(url: &str) {
 fn action(which: i32) {
     let tab = i32::try_from(crate::dyn_feed::DETAIL_TAB).unwrap_or(5);
     match which {
-        // 转发面板随 #497。
-        0 => toast("「转发」还没迁移到这个版本"),
+        // 转发面板（#497）。
+        0 => {
+            if let Some(card) = crate::dyn_feed::detail_card() {
+                crate::dyn_publish::open_repost(&card, crate::dyn_feed::DETAIL_TAB);
+            }
+        }
         1 => {
             let id = with_state(|s| s.id.clone()).unwrap_or_default();
             if let Some(app) = window()

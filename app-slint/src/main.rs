@@ -141,6 +141,10 @@
 //!   `topic-action=k`（0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人）；
 //!   话题推荐 `topic-rcmd`、`topic-rcmd-open=n`；`dyn-topic=n` 点第 n 条卡片的
 //!   话题标签；话题页上 `dyn-open=n`、`dyn-like=n`、`dyn-menu=n` 作用于话题页的卡片。
+//! - 发布 / 编辑动态与转发（#497）：`dyn-publish`、`dyn-publish-edit`、
+//!   `dyn-publish-text=字`、`dyn-publish-pic=<图>`、`dyn-publish-emote`、
+//!   `dyn-publish-menu=1|2`、`dyn-publish-timer=y-m-d-H-M`、`dyn-publish-go`；
+//!   `dyn-repost=n`、`dyn-repost-video=<aid>`、`dyn-repost-reply`、`dyn-repost-go`。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -156,6 +160,7 @@ mod disk_cache;
 mod dyn_detail;
 mod dyn_feed;
 mod dyn_menu;
+mod dyn_publish;
 mod dyn_up;
 mod dyn_vote;
 mod fav;
@@ -347,6 +352,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     dyn_up::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     dyn_vote::install(&app, rt.handle().clone(), session.clone());
     dyn_menu::install(&app, rt.handle().clone(), session.clone());
+    dyn_publish::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     dyn_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     topic::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     article::install(

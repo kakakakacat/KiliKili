@@ -21,8 +21,8 @@
 //! - **举报**：基线是应用内举报框；这里先用系统浏览器打开这条动态的网页，在网页
 //!   里举报。
 //! - **检查动态**：基线弹结果框；这里用提示。
-//! - **保存动态**（截图分享）、**分享至消息**（模块 8）、**编辑动态**（#497）
-//!   还没迁，点了提示。
+//! - **保存动态**（截图分享）、**分享至消息**（模块 8）还没迁，点了提示。
+//! - **编辑动态**：打开发布页的编辑模式（#497，`dyn_publish::open_edit`）。
 //!
 //! 调试（`KK_NAV`，都以 `dyn` 开头）：`dyn-like=n` 点第 n 行的赞，`dyn-menu=n`
 //! 打开第 n 行的菜单，`dyn-menu-all=n` 同上但当作自己的动态、所有写操作都提供
@@ -353,7 +353,7 @@ fn choose(k: i32) {
         DynMenuItem::SetTop => set_top(&t),
         DynMenuItem::ReplySetting => reply_setting(t),
         DynMenuItem::PubSetting => pub_setting(t),
-        DynMenuItem::Edit => not_migrated("编辑动态"),
+        DynMenuItem::Edit => crate::dyn_publish::open_edit(&t.card),
         DynMenuItem::Remove => {
             with_state(|s| s.confirm = Some(t));
             if let Some(app) = window() {

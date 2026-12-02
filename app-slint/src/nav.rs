@@ -282,6 +282,10 @@ pub fn back() {
         crate::medal_wall::close();
         return;
     }
+    // 发布 / 编辑动态页与转发面板（#497），叠在所有页面上面。
+    if crate::dyn_publish::close_top() {
+        return;
+    }
     // 动态卡片的菜单、删除确认与选择框（#493）。
     if crate::dyn_menu::close_top() {
         return;

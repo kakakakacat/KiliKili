@@ -15,9 +15,9 @@
 //!   瀑布流的列与位置在这里按宽度排（[`masonry`]），正文行数按字宽估。
 //! - 空页一律到底（基线 `endIfNullOrEmpty`）；首屏空或失败按 `crate::retry` 自动重试。
 //!
-//! **点开去哪**（与 Flutter 的差异）：专栏 / 图文详情属模块 7、音频播放属模块 11，
-//! 现在先提示「还没迁移」；漫画基线开内置网页，这里用系统浏览器打开。长按存封面
-//! 没有做。
+//! **点开去哪**：专栏按 `uri` 进专栏页、图文按 id 进动态详情（评论区类型 12 转
+//! 图文页）、文集进文集页（#495）；音频播放属模块 11，先提示「还没迁移」；漫画
+//! 基线开内置网页，这里用系统浏览器打开。长按存封面没有做。
 //!
 //! 调试：`KK_NAV=…:space-posts-open=n|-collection|-collection-open=n|-filter|
 //! -filter-pick=n|-play|-more`。
@@ -208,7 +208,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.set_opus(ModelRc::from(opus.clone()));
     ui.set_collections(ModelRc::from(collections.clone()));
     ui.on_clicked(clicked);
-    ui.on_collection_clicked(|_| not_migrated("文集"));
+    ui.on_collection_clicked(open_collection);
     ui.on_toggle_collection(toggle_collection);
     ui.on_relayout(relayout);
     ui.on_open_filter(|| set_filter_open(true));
@@ -1050,7 +1050,9 @@ fn clicked(i: i32) {
         let list = current_ref(s)?;
         let url = match list.kind {
             Kind::Comic => space_rules::space_comic_url(list.comics.get(i)?.param.as_deref()),
-            _ => None,
+            Kind::Article => list.articles.get(i)?.uri.clone(),
+            Kind::Opus => list.opus.get(i)?.oid.map(|o| o.to_string()),
+            Kind::Audio => None,
         };
         Some((list.kind, url))
     })
@@ -1058,8 +1060,18 @@ fn clicked(i: i32) {
         return;
     };
     match kind {
-        Kind::Article => not_migrated("专栏"),
-        Kind::Opus => not_migrated("图文"),
+        // 专栏（#495）：基线 `PiliScheme.routePushFromUrl(uri)`。
+        Kind::Article => {
+            if !url.as_deref().is_some_and(crate::article::open_url) {
+                toast("暂不支持打开这个链接");
+            }
+        }
+        // 图文（#495）：基线 `pushDynFromId`，评论区类型 12 再转图文页。
+        Kind::Opus => {
+            if let Some(id) = url {
+                crate::dyn_detail::open_id(&id);
+            }
+        }
         Kind::Audio => not_migrated("音频播放"),
         Kind::Comic => {
             // 基线开内置网页；Slint 还没有网页页，交给系统浏览器。
@@ -1070,6 +1082,22 @@ fn clicked(i: i32) {
                 toast("打开网页失败");
             }
         }
+    }
+}
+
+/// 点文集区的第 `i` 个（#495，基线 `/articleList?id=`）。
+fn open_collection(i: i32) {
+    let id = with_state(|s| {
+        let list = current_ref(s)?;
+        list.collection
+            .as_ref()?
+            .items
+            .get(usize::try_from(i).ok()?)?
+            .collection_id
+    })
+    .flatten();
+    if let Some(id) = id {
+        crate::article::open_list(&id.to_string());
     }
 }
 
@@ -1125,8 +1153,11 @@ pub fn debug_run(rest: &str) -> bool {
         .and_then(|n| n.parse().ok())
     {
         pick_filter(n);
-    } else if rest.starts_with("-collection-open=") {
-        not_migrated("文集");
+    } else if let Some(n) = rest
+        .strip_prefix("-collection-open=")
+        .and_then(|n| n.parse().ok())
+    {
+        open_collection(n);
     } else {
         match rest {
             "-collection" => toggle_collection(),

@@ -36,10 +36,26 @@ pub fn model_with_images(
                     emote_size,
                     emote,
                     emote_url,
+                    color: argb(s.style.color),
+                    dark_color: argb(s.style.dark_color),
+                    italic: s.style.italic,
+                    strike: s.style.strike,
                 }
             })
             .collect::<Vec<_>>(),
     ))
+}
+
+/// `None` 是透明色，界面据此回到默认色。
+fn argb(c: Option<u32>) -> slint::Color {
+    c.map_or(
+        slint::Color::from_argb_encoded(0),
+        slint::Color::from_argb_encoded,
+    )
+}
+
+fn from_argb(c: slint::Color) -> Option<u32> {
+    (c.alpha() > 0).then(|| c.as_argb_encoded())
 }
 
 /// 一张表情图回来了：填进用到它的片段，返回是否填了。只改图，排版不变。
@@ -67,8 +83,8 @@ pub fn install(app: &AppWindow) {
         ..Default::default()
     };
     let mut shaping = parley::LayoutContext::<()>::new();
-    app.global::<ReplyTextEngine>()
-        .on_layout(move |spans, width, max_lines, family, size| {
+    app.global::<ReplyTextEngine>().on_layout(
+        move |spans, width, max_lines, family, size, align| {
             let spans = spans
                 .iter()
                 .enumerate()
@@ -87,11 +103,17 @@ pub fn install(app: &AppWindow) {
                         link: s.link.into(),
                         bold: s.bold,
                         emote,
+                        style: SpanStyle {
+                            color: from_argb(s.color),
+                            dark_color: from_argb(s.dark_color),
+                            italic: s.italic,
+                            strike: s.strike,
+                        },
                     }
                 })
                 .collect();
             let mut cache = std::collections::HashMap::new();
-            let flow = layout(
+            let mut flow = layout(
                 spans,
                 width,
                 usize::try_from(max_lines).unwrap_or(0),
@@ -120,6 +142,7 @@ pub fn install(app: &AppWindow) {
                     })
                 },
             );
+            align_lines(&mut flow, width, align);
             ReplyTextLayout {
                 height: flow.height,
                 line_height: flow.line_height,
@@ -134,6 +157,10 @@ pub fn install(app: &AppWindow) {
                             },
                             link: r.span.link.into(),
                             bold: r.span.bold,
+                            color: argb(r.span.style.color),
+                            dark_color: argb(r.span.style.dark_color),
+                            italic: r.span.style.italic,
+                            strike: r.span.style.strike,
                             x: r.x,
                             y: r.y,
                             width: r.width,
@@ -149,7 +176,38 @@ pub fn install(app: &AppWindow) {
                         .collect::<Vec<_>>(),
                 )),
             }
-        });
+        },
+    );
+}
+
+/// 按行对齐（#495 图文段落的 `align`）：1 居中、2 靠右，其余不动。
+pub fn align_lines(flow: &mut Flow, width: f32, align: i32) {
+    if align != 1 && align != 2 {
+        return;
+    }
+    let mut start = 0;
+    while start < flow.runs.len() {
+        let y = flow.runs[start].y;
+        let top = y + flow.runs[start].height;
+        let mut end = start;
+        // 同一行的片段：竖直区间相交（表情与文字高度不同、各自居中）。
+        while end < flow.runs.len()
+            && flow.runs[end].y < top
+            && flow.runs[end].y + flow.runs[end].height > y
+        {
+            end += 1;
+        }
+        let end = end.max(start + 1);
+        let right = flow.runs[start..end]
+            .iter()
+            .map(|r| r.x + r.hit_x + r.hit_width)
+            .fold(0., f32::max);
+        let shift = (width - right).max(0.) / if align == 1 { 2. } else { 1. };
+        for r in &mut flow.runs[start..end] {
+            r.x += shift;
+        }
+        start = end;
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -159,6 +217,18 @@ pub struct Span {
     pub bold: bool,
     /// 表情（#385）；此时 `text` 是 [`EMOTE_TEXT`]。
     pub emote: Option<Emote>,
+    /// 图文正文（#495）的颜色、斜体、删除线；评论不用，全是默认。
+    pub style: SpanStyle,
+}
+
+/// 片段的附加样式（#495）。只影响绘制，不参与测宽（斜体与正体等宽近似）。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SpanStyle {
+    /// 浅色 / 深色主题下的文字颜色（ARGB，`None` 用默认色）。
+    pub color: Option<u32>,
+    pub dark_color: Option<u32>,
+    pub italic: bool,
+    pub strike: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -196,7 +266,11 @@ fn width_of(span: &Span, text: &str, measure: &mut impl FnMut(&str, bool) -> (f3
 
 /// 两段能否并成一段（表情不并）。
 fn same_style(a: &Span, b: &Span) -> bool {
-    a.emote.is_none() && b.emote.is_none() && a.link == b.link && a.bold == b.bold
+    a.emote.is_none()
+        && b.emote.is_none()
+        && a.link == b.link
+        && a.bold == b.bold
+        && a.style == b.style
 }
 
 pub fn paragraphs(spans: Vec<Span>) -> Vec<Vec<Span>> {
@@ -230,6 +304,7 @@ fn append(style: &Span, text: &str, out: &mut Vec<Span>) {
             link: style.link.clone(),
             bold: style.bold,
             emote: style.emote.clone(),
+            style: style.style,
         });
     }
 }
@@ -255,6 +330,7 @@ fn normalize_paragraph(spans: Vec<Span>) -> Vec<Span> {
                 link: first.link.clone(),
                 bold: first.bold,
                 emote: first.emote.clone(),
+                style: first.style,
             });
         }
     }
@@ -452,6 +528,7 @@ fn visual_order(
                             link: run.span.link.clone(),
                             bold: run.span.bold,
                             emote: run.span.emote.clone(),
+                            style: run.span.style,
                         });
                     }
                 }
@@ -534,6 +611,7 @@ fn split_units(spans: &[Span], ends: impl Iterator<Item = usize>) -> Vec<Vec<Spa
                     link: span.link.clone(),
                     bold: span.bold,
                     emote: span.emote.clone(),
+                    style: span.style,
                 });
                 start = hi;
             }
@@ -557,6 +635,20 @@ fn split_units(spans: &[Span], ends: impl Iterator<Item = usize>) -> Vec<Vec<Spa
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn align_centers_and_right_aligns_each_line() {
+        let measure = |t: &str, _| (10. * t.chars().count() as f32, 10.);
+        let mut flow = layout(vec![plain("ab")], 100., 0, measure);
+        align_lines(&mut flow, 100., 1);
+        assert!((flow.runs[0].x - 40.).abs() < 0.01);
+        let mut flow = layout(vec![plain("ab")], 100., 0, measure);
+        align_lines(&mut flow, 100., 2);
+        assert!((flow.runs[0].x - 80.).abs() < 0.01);
+        let mut flow = layout(vec![plain("ab")], 100., 0, measure);
+        align_lines(&mut flow, 100., 0);
+        assert!(flow.runs[0].x.abs() < 0.01);
+    }
 
     fn plain(text: &str) -> Span {
         Span {
@@ -592,6 +684,7 @@ mod tests {
             link: "kk:7".into(),
             bold: true,
             emote: None,
+            style: SpanStyle::default(),
         }]);
         let pieces = &lines[0];
         assert!(pieces.len() > 2);
@@ -618,6 +711,7 @@ mod tests {
                     link: "kk:7".into(),
                     bold: false,
                     emote: None,
+                    style: SpanStyle::default(),
                 },
                 plain("后"),
                 plain(" "),
@@ -650,6 +744,7 @@ mod tests {
                     link: "kk:8".into(),
                     bold: false,
                     emote: None,
+                    style: SpanStyle::default(),
                 },
             ],
             100.,
@@ -670,6 +765,7 @@ mod tests {
                     link: "kk:1".into(),
                     bold: false,
                     emote: None,
+                    style: SpanStyle::default(),
                 },
                 plain("cd"),
             ],
@@ -730,12 +826,14 @@ mod tests {
                     link: "kk:1".into(),
                     bold: false,
                     emote: None,
+                    style: SpanStyle::default(),
                 },
                 Span {
                     text: "עולם".into(),
                     link: "kk:2".into(),
                     bold: false,
                     emote: None,
+                    style: SpanStyle::default(),
                 },
             ],
             200.,
@@ -757,6 +855,7 @@ mod tests {
                     link: "kk:2".into(),
                     bold: true,
                     emote: None,
+                    style: SpanStyle::default(),
                 },
             ],
             20.,

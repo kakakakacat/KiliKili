@@ -134,10 +134,14 @@
 //! - 动态详情（#494）：`dyn-detail=n`（当前标签第 n 条）、`dyn-detail-id=<动态 id>`、
 //!   `dyn-detail-tab=k`（0 转发、1 评论、2 赞）；详情页上 `dyn-like=0`、`dyn-menu=0`
 //!   作用于顶部那张卡。
+//! - 图文 / 专栏（#495）：`article=opus:<id>`、`article=read:<cv>`、`article-tap=n`、
+//!   `article-action=k`（0 转发、1 收藏、2 评论、3 点赞）、`article-collection`；
+//!   文集 `article-list=<id>`、`article-list-open=n`。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+mod article;
 mod blacklist;
 mod cast;
 mod covers;
@@ -339,6 +343,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     dyn_vote::install(&app, rt.handle().clone(), session.clone());
     dyn_menu::install(&app, rt.handle().clone(), session.clone());
     dyn_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    article::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store.clone(),
+    );
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);
@@ -626,6 +637,12 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 空间隐私设置（#469）。
                 profile_edit::debug_run_privacy(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("article")
+                .filter(|r| r.starts_with(['-', '=']))
+            {
+                // 图文 / 专栏与文集（#495），见 `article::debug_run`。
+                article::debug_run(rest);
             } else if let Some(rest) = action
                 .strip_prefix("dyn")
                 .filter(|r| r.is_empty() || r.starts_with('-'))

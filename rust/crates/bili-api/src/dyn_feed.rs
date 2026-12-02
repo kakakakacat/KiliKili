@@ -205,7 +205,7 @@ fn parse_card_at(value: &Value, depth: u8) -> DynCard {
     }
 }
 
-fn parse_author(a: &Value) -> DynAuthor {
+pub(crate) fn parse_author(a: &Value) -> DynAuthor {
     let decorate = obj(a, "decorate").or_else(|| obj(a, "decoration_card"));
     let fan = decorate.and_then(|d| obj(d, "fan"));
     DynAuthor {
@@ -237,7 +237,7 @@ fn parse_author(a: &Value) -> DynAuthor {
     }
 }
 
-fn parse_count(c: &Value) -> DynCount {
+pub(crate) fn parse_count(c: &Value) -> DynCount {
     DynCount {
         count: int(c, "count").filter(|n| *n >= 0),
         status: match c.get("status") {
@@ -357,7 +357,7 @@ fn parse_common(c: &Value) -> DynCommon {
     }
 }
 
-fn parse_blocked(b: &Value) -> DynBlocked {
+pub(crate) fn parse_blocked(b: &Value) -> DynBlocked {
     let bg = obj(b, "bg_img");
     let button = obj(b, "button");
     DynBlocked {

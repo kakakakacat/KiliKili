@@ -1,4 +1,23 @@
 {
+  "author": {
+    "author_type": null,
+    "badge_text": null,
+    "decorate_card_url": null,
+    "decorate_fan_color": null,
+    "decorate_fan_number": null,
+    "face": "https://i0.example.invalid/face.jpg",
+    "is_top": null,
+    "mid": 10001,
+    "name": "作者甲",
+    "official_type": null,
+    "pendant_image": null,
+    "pub_action": null,
+    "pub_time": null,
+    "pub_ts": 1700000000,
+    "vip_status": null,
+    "vip_type": null
+  },
+  "blocked": null,
   "blocks": [
     {
       "align": 0,
@@ -1005,6 +1024,7 @@
       "tap": null
     }
   ],
+  "collection": null,
   "comment_id": 100000001,
   "comment_type": 11,
   "fallback_id": null,
@@ -1014,6 +1034,24 @@
   ],
   "has_stat": true,
   "id_str": "900000000000000001",
+  "stat": {
+    "comment": {
+      "count": 1,
+      "status": null
+    },
+    "favorite": {
+      "count": 4,
+      "status": false
+    },
+    "forward": {
+      "count": 2,
+      "status": null
+    },
+    "like": {
+      "count": 3,
+      "status": false
+    }
+  },
   "title": "脱敏标题",
   "top_pics": [
     {

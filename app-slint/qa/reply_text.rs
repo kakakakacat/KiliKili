@@ -85,6 +85,7 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
                     bold,
                     link: String::new(),
                     emote: None,
+                    ..Default::default()
                 }]);
                 let flow = app.global::<ReplyTextEngine>().invoke_layout(
                     input,
@@ -92,6 +93,7 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
                     0,
                     "sans-serif".into(),
                     size,
+                    0,
                 );
                 // Slint preferred-width 向上取整；排字仍保留浮点推进宽度。
                 let actual: f32 = flow.runs.iter().map(|r| r.width).sum();
@@ -118,12 +120,14 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
             link: "kk:1".into(),
             bold: false,
             emote: None,
+            ..Default::default()
         },
         reply_text::Span {
             text: "https://example.invalid/abcdefghijklmnopqrstuvwxyz 12:34 #话题#".into(),
             link: "kk:7".into(),
             bold: false,
             emote: None,
+            ..Default::default()
         },
         reply_text::Span {
             text: "，后续正文\n\n    *普通文本* <b>不是标签</b>".into(),
@@ -147,6 +151,7 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
         0,
         "sans-serif".into(),
         14.,
+        0,
     );
     for run in wide
         .runs
@@ -186,19 +191,21 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
             link: "kk:1".into(),
             bold: false,
             emote: None,
+            ..Default::default()
         },
         reply_text::Span {
             text: "עולם".into(),
             link: "kk:2".into(),
             bold: false,
             emote: None,
+            ..Default::default()
         },
     ]);
     app.set_spans(rtl.clone());
     let _ = app.get_text_height();
     let flow =
         app.global::<ReplyTextEngine>()
-            .invoke_layout(rtl, 320., 0, "sans-serif".into(), 14.);
+            .invoke_layout(rtl, 320., 0, "sans-serif".into(), 14., 0);
     for run in flow.runs.iter() {
         hits.borrow_mut().clear();
         click(
@@ -240,6 +247,7 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
         0,
         "sans-serif".into(),
         14.,
+        0,
     );
     let pic = flow
         .runs

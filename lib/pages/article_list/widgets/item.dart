@@ -2,6 +2,8 @@ import 'package:kilikili/common/style.dart';
 import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/common/widgets/stat/stat.dart';
 import 'package:kilikili/models/common/stat_type.dart';
+import 'package:kilikili/rust/api/article.dart'
+    show ArticleKind, articleListItemTarget;
 import 'package:kilikili/rust/api/dynamic.dart' as rust;
 import 'package:kilikili/pages/article/view.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,10 +23,15 @@ class ArticleListItem extends StatelessWidget {
       type: MaterialType.transparency,
       child: InkWell(
         onTap: () {
-          final dynIdStr = item.dynIdStr;
+          // 有动态 id 按图文、否则按 cv 号（Rust `list_item_target`，#495）。
+          final target = articleListItemTarget(
+            dynIdStr: item.dynIdStr,
+            id: item.id,
+          );
+          if (target == null) return;
           ArticlePage.toArticlePage(
-            id: dynIdStr ?? item.id!.toString(),
-            type: dynIdStr != null ? .opus : .read,
+            id: target.id,
+            type: target.kind == ArticleKind.opus ? .opus : .read,
           );
         },
         child: Padding(

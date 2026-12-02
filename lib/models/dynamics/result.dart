@@ -87,8 +87,7 @@ class ItemModulesModel {
   ModuleInteraction? moduleInteraction;
   ModuleDispute? moduleDispute;
 
-  // 专栏
-  ModuleCollection? moduleCollection;
+  // 专栏（图文的计数与文集已在 Rust 解析，#495）
   List<ModuleTag>? moduleExtend; // opus的tag
   ModuleBlocked? moduleBlocked;
   ModuleFold? moduleFold;
@@ -133,11 +132,6 @@ class ItemModulesModel {
               ? null
               : ModuleTag.fromJson(i['module_title']);
           break;
-        case 'MODULE_TYPE_COLLECTION':
-          moduleCollection = i['module_collection'] == null
-              ? null
-              : ModuleCollection.fromJson(i['module_collection']);
-          break;
         case 'MODULE_TYPE_AUTHOR':
           moduleAuthor = i['module_author'] == null
               ? null
@@ -152,11 +146,6 @@ class ItemModulesModel {
           moduleExtend = (i['module_extend']?['items'] as List?)
               ?.map((i) => ModuleTag.fromJson(i))
               .toList();
-          break;
-        case 'MODULE_TYPE_STAT':
-          moduleStat = i['module_stat'] == null
-              ? null
-              : ModuleStatModel.fromJson(i['module_stat']);
           break;
         case 'MODULE_TYPE_TRIBEE':
           moduleTribee = i['module_tribee'] == null
@@ -239,20 +228,6 @@ class ModuleFold {
     ids = (json['ids'] as List?)?.fromCast();
     statement = json['statement'];
     users = (json['users'] as List?)?.map((e) => Owner.fromJson(e)).toList();
-  }
-}
-
-class ModuleCollection {
-  String? count;
-  int? id;
-  String? name;
-  String? title;
-
-  ModuleCollection.fromJson(Map<String, dynamic> json) {
-    count = json['count'];
-    id = safeToInt(json['id']);
-    name = json['name'];
-    title = json['title'];
   }
 }
 

@@ -367,10 +367,67 @@ pub struct OpusDetailData {
     /// 正文；`None` 表示没有正文模块（页面改画屏蔽提示）。
     pub blocks: Option<Vec<ArticleBlock>>,
     pub gallery: Vec<String>,
-    /// `data` 的原始 JSON。**过渡用**：作者 / 计数 / 头图 / 部落 / 文集 /
-    /// 屏蔽模块与转发面板还在吃 Dart 的 `DynamicItemModel`，随 #486 / #488
-    /// 的卡片模型迁完删。
+    /// 作者（`MODULE_TYPE_AUTHOR`，#495）。
+    pub author_mid: Option<i64>,
+    pub author_name: Option<String>,
+    pub author_face: Option<String>,
+    pub author_pub_ts: Option<i64>,
+    /// 底栏计数（`MODULE_TYPE_STAT`，#495）。
+    pub stat: Option<ArticleStatData>,
+    /// 所属文集（`MODULE_TYPE_COLLECTION`，#495）。
+    pub collection: Option<OpusCollectionData>,
+    /// `data` 的原始 JSON。**过渡用**：部落 / 屏蔽模块与转发面板还在吃 Dart
+    /// 的 `DynamicItemModel`，随 #486 / #488 的卡片模型迁完删。
     pub raw_json: String,
+}
+
+/// 详情页底栏的一个计数。
+#[derive(Debug, Clone, Copy)]
+pub struct ArticleCountData {
+    pub count: Option<i64>,
+    pub status: Option<bool>,
+}
+
+/// 详情页底栏的计数（`bili_domain::dyn_card::DynStat`）。
+#[derive(Debug, Clone, Copy)]
+pub struct ArticleStatData {
+    pub comment: Option<ArticleCountData>,
+    pub forward: Option<ArticleCountData>,
+    pub like: Option<ArticleCountData>,
+    pub favorite: Option<ArticleCountData>,
+}
+
+impl From<bili_domain::dyn_card::DynStat> for ArticleStatData {
+    fn from(s: bili_domain::dyn_card::DynStat) -> Self {
+        let c = |c: Option<bili_domain::dyn_card::DynCount>| {
+            c.map(|c| ArticleCountData {
+                count: c.count,
+                status: c.status,
+            })
+        };
+        Self {
+            comment: c(s.comment),
+            forward: c(s.forward),
+            like: c(s.like),
+            favorite: c(s.favorite),
+        }
+    }
+}
+
+/// 图文所属文集。
+#[derive(Debug, Clone)]
+pub struct OpusCollectionData {
+    pub id: Option<i64>,
+    pub title: Option<String>,
+    pub name: Option<String>,
+    pub count: Option<String>,
+}
+
+/// 要打开的一篇（`bili_domain::article::ArticleTarget`）。
+#[derive(Debug, Clone)]
+pub struct ArticleTargetData {
+    pub kind: ArticleKind,
+    pub id: String,
 }
 
 #[derive(Debug, Clone)]
@@ -428,6 +485,17 @@ pub async fn opus_detail(context: DynamicReadContext, opus_id: String) -> OpusDe
     match result {
         Ok((d, raw_json)) => OpusDetailResult {
             data: Some(OpusDetailData {
+                author_mid: d.author.as_ref().and_then(|a| a.mid),
+                author_name: d.author.as_ref().and_then(|a| a.name.clone()),
+                author_face: d.author.as_ref().and_then(|a| a.face.clone()),
+                author_pub_ts: d.author.as_ref().and_then(|a| a.pub_ts),
+                stat: d.stat.map(Into::into),
+                collection: d.collection.map(|c| OpusCollectionData {
+                    id: c.id,
+                    title: c.title,
+                    name: c.name,
+                    count: c.count,
+                }),
                 fallback_id: d.fallback_id,
                 id_str: d.id_str,
                 comment_type: d.comment_type,
@@ -605,6 +673,41 @@ pub fn article_should_report_history(
 #[must_use]
 pub fn article_needs_info(show_action_bar: bool, has_module_stat: bool) -> bool {
     domain::needs_article_info(show_action_bar, has_module_stat)
+}
+
+/// 专栏补拉的计数换成底栏计数（「已点赞」照抄基线的计数 == 1，见
+/// `bili_domain::article::stat_from_info`）。
+#[frb(sync)]
+#[must_use]
+pub fn article_info_stat(info: crate::api::dynamic::ArticleInfoData) -> ArticleStatData {
+    let info = bili_domain::dynamic::ArticleInfo {
+        favorite: info.favorite,
+        title: info.title,
+        origin_image_urls: info.origin_image_urls,
+        stats: info.stats.map(|s| bili_domain::dynamic::ArticleStats {
+            favorite: s.favorite,
+            like: s.like,
+            reply: s.reply,
+            share: s.share,
+        }),
+    };
+    domain::stat_from_info(&info).into()
+}
+
+/// 文集里点一篇去哪：有动态 id 按图文，否则按专栏 cv 号；都没有为 `None`。
+#[frb(sync)]
+#[must_use]
+pub fn article_list_item_target(
+    dyn_id_str: Option<String>,
+    id: Option<i64>,
+) -> Option<ArticleTargetData> {
+    domain::list_item_target(dyn_id_str.as_deref(), id).map(|t| ArticleTargetData {
+        kind: match t.kind {
+            domain::ArticleKind::Opus => ArticleKind::Opus,
+            domain::ArticleKind::Read => ArticleKind::Read,
+        },
+        id: t.id,
+    })
 }
 
 #[cfg(test)]

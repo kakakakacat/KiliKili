@@ -249,15 +249,13 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
                 ),
               SliverToBoxAdapter(child: _buildAuthor()),
               if (isOpus) ...?modules?.moduleTribee?.items?.map(_buildTribee),
-              if (isOpus && modules?.moduleCollection != null)
-                SliverToBoxAdapter(
-                  child: SelectionContainer.disabled(
-                    child: opusCollection(
-                      theme.colorScheme,
-                      modules!.moduleCollection!,
+              if (isOpus)
+                if (controller.opusDetail?.collection case final collection?)
+                  SliverToBoxAdapter(
+                    child: SelectionContainer.disabled(
+                      child: opusCollection(theme.colorScheme, collection),
                     ),
                   ),
-                ),
               content,
             ],
           );
@@ -658,7 +656,7 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
 
   Widget? _buildAuthor() {
     final pubTime =
-        controller.opusData?.modules.moduleAuthor?.pubTs ??
+        controller.opusDetail?.authorPubTs ??
         controller.articleData?.publishTime;
     return Padding(
       padding: const .symmetric(vertical: 10),

@@ -7,9 +7,12 @@ export struct ReplyTextSpan {
     text: string, link: string, bold: bool,
     // 表情：边长（逻辑像素，0 = 文字）、图与地址。
     emote-size: float, emote: image, emote-url: string,
+    // 图文正文（#495）：浅色 / 深色主题下的文字颜色（透明 = 默认色）、斜体、删除线。
+    color: color, dark-color: color, italic: bool, strike: bool,
 }
 export struct ReplyTextRun {
     text: string, link: string, bold: bool,
+    color: color, dark-color: color, italic: bool, strike: bool,
     x: float, y: float, width: float, height: float, hit-width: float, hit-x: float,
     // 表情所在的输入片段下标，文字为 -1。
     emote: int,
@@ -17,7 +20,8 @@ export struct ReplyTextRun {
 export struct ReplyTextLayout { runs: [ReplyTextRun], height: float, line-height: float }
 
 export global ReplyTextEngine {
-    pure callback layout([ReplyTextSpan], float, int, string, float) -> ReplyTextLayout;
+    // 最后一个参数是对齐：0 靠左、1 居中、2 靠右（#495）。
+    pure callback layout([ReplyTextSpan], float, int, string, float, int) -> ReplyTextLayout;
 }
 
 export component ReplyText inherits Rectangle {
@@ -25,8 +29,11 @@ export component ReplyText inherits Rectangle {
     in property <int> max-lines;
     in property <string> font-family;
     in property <length> font-size: 14px;
+    // 默认文字色（图文的引用用 on-surface-variant，#495）与对齐（0 左、1 中、2 右）。
+    in property <color> text-color: Theme.on-surface;
+    in property <int> align;
     callback link(string);
-    private property <ReplyTextLayout> flow: ReplyTextEngine.layout(root.spans, root.width / 1px, root.max-lines, root.font-family, root.font-size / 1px);
+    private property <ReplyTextLayout> flow: ReplyTextEngine.layout(root.spans, root.width / 1px, root.max-lines, root.font-family, root.font-size / 1px, root.align);
     min-width: 0px;
     preferred-width: 0px;
     height: flow.height * 1px;
@@ -37,10 +44,18 @@ export component ReplyText inherits Rectangle {
         width: run.width * 1px;
         height: run.height * 1px;
         text: run.text;
-        color: run.link == "" ? Theme.on-surface : Theme.primary;
+        property <color> own: Theme.dark ? run.dark-color : run.color;
+        color: run.link != "" ? Theme.primary : own.alpha > 0 ? own : root.text-color;
         font-family: root.font-family;
         font-size: root.font-size;
         font-weight: run.bold ? 700 : 400;
+        font-italic: run.italic;
+        if run.strike: Rectangle {
+            y: parent.height / 2;
+            width: parent.width;
+            height: 1px;
+            background: parent.color;
+        }
         wrap: no-wrap;
         vertical-alignment: center;
         if run.emote >= 0: Image {

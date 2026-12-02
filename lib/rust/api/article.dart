@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
 // These functions are ignored because they are not marked as `pub`: `blocks`, `nodes`, `split`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// 图文详情（`/x/polymer/web-dynamic/v1/opus/detail`，WBI）。
 Future<OpusDetailResult> opusDetail({
@@ -97,6 +97,20 @@ bool articleNeedsInfo({
 }) => RustLib.instance.api.crateApiArticleArticleNeedsInfo(
   showActionBar: showActionBar,
   hasModuleStat: hasModuleStat,
+);
+
+/// 专栏补拉的计数换成底栏计数（「已点赞」照抄基线的计数 == 1，见
+/// `bili_domain::article::stat_from_info`）。
+ArticleStatData articleInfoStat({required ArticleInfoData info}) =>
+    RustLib.instance.api.crateApiArticleArticleInfoStat(info: info);
+
+/// 文集里点一篇去哪：有动态 id 按图文，否则按专栏 cv 号；都没有为 `None`。
+ArticleTargetData? articleListItemTarget({
+  String? dynIdStr,
+  PlatformInt64? id,
+}) => RustLib.instance.api.crateApiArticleArticleListItemTarget(
+  dynIdStr: dynIdStr,
+  id: id,
 );
 
 /// 一段正文（字段说明见 `bili_domain::article::ArticleBlock`）。
@@ -190,6 +204,28 @@ class ArticleCode {
           content == other.content &&
           lang == other.lang &&
           languages == other.languages;
+}
+
+/// 详情页底栏的一个计数。
+class ArticleCountData {
+  final PlatformInt64? count;
+  final bool? status;
+
+  const ArticleCountData({
+    this.count,
+    this.status,
+  });
+
+  @override
+  int get hashCode => count.hashCode ^ status.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArticleCountData &&
+          runtimeType == other.runtimeType &&
+          count == other.count &&
+          status == other.status;
 }
 
 /// 收藏走哪条写接口（`bili_domain::article::ArticleFavPlan`）。
@@ -494,6 +530,35 @@ class ArticlePic {
           isLongPic == other.isLongPic;
 }
 
+/// 详情页底栏的计数（`bili_domain::dyn_card::DynStat`）。
+class ArticleStatData {
+  final ArticleCountData? comment;
+  final ArticleCountData? forward;
+  final ArticleCountData? like;
+  final ArticleCountData? favorite;
+
+  const ArticleStatData({
+    this.comment,
+    this.forward,
+    this.like,
+    this.favorite,
+  });
+
+  @override
+  int get hashCode =>
+      comment.hashCode ^ forward.hashCode ^ like.hashCode ^ favorite.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArticleStatData &&
+          runtimeType == other.runtimeType &&
+          comment == other.comment &&
+          forward == other.forward &&
+          like == other.like &&
+          favorite == other.favorite;
+}
+
 class ArticleTap {
   final ArticleTapKind kind;
   final String value;
@@ -534,6 +599,28 @@ enum ArticleTapKind {
 
   /// 视频（av / BV 原文）。
   video,
+}
+
+/// 要打开的一篇（`bili_domain::article::ArticleTarget`）。
+class ArticleTargetData {
+  final ArticleKind kind;
+  final String id;
+
+  const ArticleTargetData({
+    required this.kind,
+    required this.id,
+  });
+
+  @override
+  int get hashCode => kind.hashCode ^ id.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArticleTargetData &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          id == other.id;
 }
 
 /// 专栏详情。
@@ -648,6 +735,35 @@ enum LinkCardKind {
   unknown,
 }
 
+/// 图文所属文集。
+class OpusCollectionData {
+  final PlatformInt64? id;
+  final String? title;
+  final String? name;
+  final String? count;
+
+  const OpusCollectionData({
+    this.id,
+    this.title,
+    this.name,
+    this.count,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ title.hashCode ^ name.hashCode ^ count.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OpusCollectionData &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          title == other.title &&
+          name == other.name &&
+          count == other.count;
+}
+
 /// 图文详情。
 class OpusDetailData {
   /// 有值：改按这个 cv 号走专栏。
@@ -665,9 +781,20 @@ class OpusDetailData {
   final List<ArticleBlock>? blocks;
   final List<String> gallery;
 
-  /// `data` 的原始 JSON。**过渡用**：作者 / 计数 / 头图 / 部落 / 文集 /
-  /// 屏蔽模块与转发面板还在吃 Dart 的 `DynamicItemModel`，随 #486 / #488
-  /// 的卡片模型迁完删。
+  /// 作者（`MODULE_TYPE_AUTHOR`，#495）。
+  final PlatformInt64? authorMid;
+  final String? authorName;
+  final String? authorFace;
+  final PlatformInt64? authorPubTs;
+
+  /// 底栏计数（`MODULE_TYPE_STAT`，#495）。
+  final ArticleStatData? stat;
+
+  /// 所属文集（`MODULE_TYPE_COLLECTION`，#495）。
+  final OpusCollectionData? collection;
+
+  /// `data` 的原始 JSON。**过渡用**：部落 / 屏蔽模块与转发面板还在吃 Dart
+  /// 的 `DynamicItemModel`，随 #486 / #488 的卡片模型迁完删。
   final String rawJson;
 
   const OpusDetailData({
@@ -680,6 +807,12 @@ class OpusDetailData {
     required this.topPics,
     this.blocks,
     required this.gallery,
+    this.authorMid,
+    this.authorName,
+    this.authorFace,
+    this.authorPubTs,
+    this.stat,
+    this.collection,
     required this.rawJson,
   });
 
@@ -694,6 +827,12 @@ class OpusDetailData {
       topPics.hashCode ^
       blocks.hashCode ^
       gallery.hashCode ^
+      authorMid.hashCode ^
+      authorName.hashCode ^
+      authorFace.hashCode ^
+      authorPubTs.hashCode ^
+      stat.hashCode ^
+      collection.hashCode ^
       rawJson.hashCode;
 
   @override
@@ -710,6 +849,12 @@ class OpusDetailData {
           topPics == other.topPics &&
           blocks == other.blocks &&
           gallery == other.gallery &&
+          authorMid == other.authorMid &&
+          authorName == other.authorName &&
+          authorFace == other.authorFace &&
+          authorPubTs == other.authorPubTs &&
+          stat == other.stat &&
+          collection == other.collection &&
           rawJson == other.rawJson;
 }
 

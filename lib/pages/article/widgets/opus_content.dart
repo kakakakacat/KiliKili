@@ -889,7 +889,7 @@ Widget moduleBlockedItem(
   );
 }
 
-Widget opusCollection(ColorScheme colorScheme, ModuleCollection item) {
+Widget opusCollection(ColorScheme colorScheme, OpusCollectionData item) {
   return Padding(
     padding: const .only(bottom: 10),
     child: Material(

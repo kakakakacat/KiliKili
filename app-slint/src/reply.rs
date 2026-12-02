@@ -74,7 +74,9 @@ enum Link {
     Search(String),
     /// 打开 UP 主空间（#459）。
     Space(i64),
-    /// 需要还没迁过来的页面（个人空间、网页、专栏……），先不处理。
+    /// 打开图文 / 专栏（#495）。
+    Article(bili_domain::article::ArticleKind, String),
+    /// 需要还没迁过来的页面（网页、站内跳转……），先不处理。
     Unsupported(&'static str),
 }
 
@@ -777,8 +779,14 @@ fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut Vec<Span>
                 ),
                 ReplyTapAction::Search => Some(Link::Search(seg.target.clone())),
                 ReplyTapAction::Webview => Some(Link::Unsupported("网页")),
-                ReplyTapAction::Article => Some(Link::Unsupported("专栏")),
-                ReplyTapAction::Opus => Some(Link::Unsupported("图文动态")),
+                ReplyTapAction::Article => Some(Link::Article(
+                    bili_domain::article::ArticleKind::Read,
+                    seg.target.clone(),
+                )),
+                ReplyTapAction::Opus => Some(Link::Article(
+                    bili_domain::article::ArticleKind::Opus,
+                    seg.target.clone(),
+                )),
                 ReplyTapAction::Scheme => Some(Link::Unsupported("站内跳转")),
             },
         };
@@ -827,6 +835,7 @@ fn link(url: &str) {
                 .invoke_open(word.into());
         }
         Link::Space(mid) => crate::nav::open_space(mid),
+        Link::Article(kind, id) => crate::article::open(kind, &id),
         Link::Unsupported(what) => eprintln!("[reply] {what}还没迁到 Slint，先不跳"),
     }
 }

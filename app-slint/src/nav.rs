@@ -282,6 +282,10 @@ pub fn back() {
         crate::medal_wall::close();
         return;
     }
+    // 发布页的辅助页：@、话题、投票、直播预约（#498），叠在发布页上面。
+    if crate::dyn_pub_extra::close_top() {
+        return;
+    }
     // 发布 / 编辑动态页与转发面板（#497），叠在所有页面上面。
     if crate::dyn_publish::close_top() {
         return;

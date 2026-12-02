@@ -18,8 +18,11 @@
 //! 其余几张（基线 eagerError + cancelToken），上传中可取消、关掉页面也取消
 //! （#273）。移动端选图随 #448 / #449。
 //!
-//! 与基线不同、先不做的：@ 提及、选择话题、发起投票、直播预约（#498，点了
-//! 提示）；发布成功后把新动态插进列表、过一会儿检查是否被折叠
+//! @ 提及、选择话题、发起投票、直播预约的页面在 `dyn_pub_extra`（#498），
+//! 选好了经 [`insert_mentions`]、[`set_topic`]、[`put_vote`]、[`set_reserve`]
+//! 交回这里；正文里刚敲一个 `@` 也弹出选人（[`body_edited`]）。
+//!
+//! 与基线不同、先不做的：发布成功后把新动态插进列表、过一会儿检查是否被折叠
 //! （`RequestUtils.insertCreatedDyn` / `checkCreatedDyn`）；图片裁剪（基线
 //! 只在移动端）。
 //!
@@ -43,10 +46,12 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::image_url;
 use bili_domain::dyn_card::{DynCard, DynCount, DynStat};
 use bili_domain::dyn_compose::{self as compose, Token};
+use bili_domain::dyn_pub_extra;
 use bili_domain::dyn_publish::{
     self as domain, DynDraft, EditKind, PubPic, PublishOption, ReplyOption, RepostSource,
     RepostTarget,
 };
+use bili_domain::dynamic::ReserveInfo;
 use bili_domain::error::{DomainError, ErrorKind};
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, TimeZone, Timelike};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
@@ -114,6 +119,10 @@ struct State {
     pics: Vec<Pic>,
     pic_rows: std::rc::Rc<VecModel<DynPubPicRow>>,
     topic: Option<(i64, String)>,
+    /// 挂着的直播预约（编辑时不带，基线同）。
+    reserve: Option<ReserveInfo>,
+    /// 正文上一次的样子：比出「刚敲了一个 `@`」。
+    last_body: String,
     private_pub: bool,
     reply_option: ReplyOption,
     timer: Option<NaiveDateTime>,
@@ -153,10 +162,6 @@ fn toast(text: &str) {
     }
 }
 
-fn not_migrated(what: &str) {
-    toast(&format!("「{what}」还没迁移到这个版本"));
-}
-
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let pic_rows = std::rc::Rc::new(VecModel::<DynPubPicRow>::default());
@@ -167,7 +172,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_publish(publish);
     ui.on_repost_send(publish);
     ui.on_title_edited(|t| title_edited(t.as_str()));
-    ui.on_body_edited(|_| refresh_can_publish());
+    ui.on_body_edited(|t| body_edited(t.as_str()));
     ui.on_emote_toggle(emote_toggle);
     ui.on_emote_pick(emote_pick);
     ui.on_add_pic(pick_pics);
@@ -181,15 +186,20 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     });
     ui.on_date_picked(date_picked);
     ui.on_time_picked(time_picked);
-    ui.on_topic_clicked(|| not_migrated("选择话题"));
+    ui.on_topic_clicked(crate::dyn_pub_extra::open_topic);
     ui.on_topic_clear(|| {
         with_state(|s| s.topic = None);
         publish_options();
     });
     ui.on_tool(|k| match k {
-        0 => not_migrated("@ 提及"),
-        1 => not_migrated("发起投票"),
-        _ => not_migrated("直播预约"),
+        0 => crate::dyn_pub_extra::open_mention(None),
+        1 => open_vote(),
+        _ => open_reserve(),
+    });
+    ui.on_reserve_clicked(open_reserve);
+    ui.on_reserve_clear(|| {
+        with_state(|s| s.reserve = None);
+        publish_reserve();
     });
     ui.on_cancel_busy(cancel_upload);
     STATE.set(Some(State {
@@ -202,6 +212,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         pics: Vec::new(),
         pic_rows,
         topic: None,
+        reserve: None,
+        last_body: String::new(),
         private_pub: false,
         reply_option: ReplyOption::Allow,
         timer: None,
@@ -253,6 +265,8 @@ fn reset(s: &mut State, mode: Mode) {
     s.pics.clear();
     s.pic_rows.set_vec(Vec::new());
     s.topic = None;
+    s.reserve = None;
+    s.last_body.clear();
     s.private_pub = false;
     s.reply_option = ReplyOption::Allow;
     s.timer = None;
@@ -268,6 +282,8 @@ fn reset_ui(ui: &DynPublish<'_>) {
     ui.set_busy_cancel(false);
     ui.set_menu(0);
     ui.set_repost_reply(false);
+    ui.set_reserve_title("".into());
+    ui.set_reserve_time("".into());
 }
 
 /// 发新动态（动态页顶栏「+」）。
@@ -283,6 +299,107 @@ pub fn open_create() {
     });
     publish_options();
     refresh_can_publish();
+}
+
+/// 改正文（插 @ / 表情 / 投票、编辑时的初值）：界面和「上一次的样子」一起改。
+fn set_body(ui: &DynPublish<'_>, text: String) {
+    with_state(|s| s.last_body.clone_from(&text));
+    ui.set_body_text(text.into());
+}
+
+/// 正文被用户改了：刚敲一个 `@` 就弹出选人（基线 `onMention`）。
+fn body_edited(text: &str) {
+    let typed = with_state(|s| {
+        let typed = dyn_pub_extra::typed_at(&s.last_body, text);
+        text.clone_into(&mut s.last_body);
+        typed
+    })
+    .flatten();
+    refresh_can_publish();
+    if typed.is_some() {
+        crate::dyn_pub_extra::open_mention(typed);
+    }
+}
+
+/// 选好的人插进正文（`typed`：刚敲的那个 `@` 的位置，替换掉它；多选时只有
+/// 第一个替换，其余接末尾，基线同）。
+pub fn insert_mentions(people: &[(String, String)], typed: Option<usize>) {
+    let Some(app) = window() else { return };
+    let ui = app.global::<DynPublish>();
+    let mut body = ui.get_body_text().to_string();
+    let mut typed = typed;
+    with_state(|s| {
+        for (name, uid) in people {
+            body = dyn_pub_extra::insert_mention(&body, name, typed.take());
+            let token = dyn_pub_extra::at_token(name, uid);
+            if !s.tokens.iter().any(|t| t.text == token.text) {
+                s.tokens.push(token);
+            }
+        }
+    });
+    set_body(&ui, body);
+    refresh_can_publish();
+}
+
+/// 选好了话题。
+pub fn set_topic(id: i64, name: String) {
+    with_state(|s| s.topic = Some((id, name)));
+    publish_options();
+}
+
+/// 投票：正文里已有就编辑它，否则新建（基线 `voteBtn`）。
+fn open_vote() {
+    let vote_id = window().and_then(|app| {
+        let body = app.global::<DynPublish>().get_body_text().to_string();
+        with_state(|s| dyn_pub_extra::current_vote_id(&body, &s.tokens)).flatten()
+    });
+    crate::dyn_pub_extra::open_vote(vote_id);
+}
+
+/// 投票存好了：放进正文（已有的换掉）。
+pub fn put_vote(title: &str, vote_id: i64) {
+    let Some(app) = window() else { return };
+    let ui = app.global::<DynPublish>();
+    let body = ui.get_body_text().to_string();
+    let Some(body) = with_state(|s| dyn_pub_extra::put_vote(&body, &mut s.tokens, title, vote_id))
+    else {
+        return;
+    };
+    set_body(&ui, body);
+    refresh_can_publish();
+}
+
+/// 直播预约：已挂着就编辑它。
+fn open_reserve() {
+    let sid = with_state(|s| s.reserve.as_ref().map(|r| r.id)).flatten();
+    crate::dyn_pub_extra::open_reserve(sid);
+}
+
+/// 预约存好了：挂到发布内容上。
+pub fn set_reserve(reserve: ReserveInfo) {
+    with_state(|s| s.reserve = Some(reserve));
+    publish_reserve();
+}
+
+fn publish_reserve() {
+    let reserve = with_state(|s| s.reserve.clone()).flatten();
+    with_ui(|ui| match reserve {
+        Some(r) => {
+            ui.set_reserve_title(r.title.as_str().into());
+            ui.set_reserve_time(
+                Local
+                    .timestamp_opt(r.live_plan_start_time, 0)
+                    .single()
+                    .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+                    .unwrap_or_default()
+                    .into(),
+            );
+        }
+        None => {
+            ui.set_reserve_title("".into());
+            ui.set_reserve_time("".into());
+        }
+    });
 }
 
 /// 编辑一条已发布的动态（动态详情右上角菜单「编辑动态」，基线 `_onEdit`）。
@@ -321,7 +438,7 @@ pub fn open_edit(card: &DynCard) {
         reset_ui(&ui);
         ui.set_editing(true);
         ui.set_title_text(seed.title.clone().unwrap_or_default().into());
-        ui.set_body_text(text.into());
+        set_body(&ui, text);
         ui.set_shown(true);
     });
     publish_pics();
@@ -512,7 +629,7 @@ fn emote_pick(pack: i32, index: i32) {
     with_ui(|ui| {
         let mut body = ui.get_body_text().to_string();
         body.push_str(&text);
-        ui.set_body_text(body.into());
+        set_body(&ui, body);
     });
     refresh_can_publish();
 }
@@ -942,7 +1059,12 @@ fn submit(generation: u64, uploaded: Vec<(usize, PubPic)>) {
                         reply_option: Some(s.reply_option),
                     },
                     topic: s.topic.clone(),
-                    attach_reserve_id: None,
+                    // 编辑时不带预约（基线 `_isEdit ? null : ...`）。
+                    attach_reserve_id: if edit.is_some() {
+                        None
+                    } else {
+                        s.reserve.as_ref().map(|r| r.id)
+                    },
                 }
             }
             Mode::Repost(job) => DynDraft {
@@ -1125,14 +1247,16 @@ pub fn debug_run(rest: &str, current: i32) -> bool {
 }
 
 fn debug_publish(p: &str) {
-    if p.is_empty() {
+    if crate::dyn_pub_extra::debug_run(p) {
+        // @ / 话题 / 投票 / 预约（#498），见 `dyn_pub_extra::debug_run`。
+    } else if p.is_empty() {
         open_create();
     } else if p == "-edit" {
         if let Some(card) = crate::dyn_feed::detail_card() {
             open_edit(&card);
         }
     } else if let Some(t) = p.strip_prefix("-text=") {
-        with_ui(|ui| ui.set_body_text(t.into()));
+        with_ui(|ui| set_body(&ui, t.to_owned()));
         refresh_can_publish();
     } else if let Some(path) = p.strip_prefix("-pic=") {
         add_pics(vec![PathBuf::from(path)]);

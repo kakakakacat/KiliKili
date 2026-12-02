@@ -145,6 +145,9 @@
 //!   `dyn-publish-text=字`、`dyn-publish-pic=<图>`、`dyn-publish-emote`、
 //!   `dyn-publish-menu=1|2`、`dyn-publish-timer=y-m-d-H-M`、`dyn-publish-go`；
 //!   `dyn-repost=n`、`dyn-repost-video=<aid>`、`dyn-repost-reply`、`dyn-repost-go`。
+//! - 发布页的 @、话题、投票、直播预约（#498）：`dyn-publish-at[-q=词|-pick=n|-check=n|-done]`、
+//!   `dyn-publish-topic[-q=词|-pick=n]`、`dyn-publish-vote[-edit=id|-title=字|-opt=i-字|-add|-del=i|-image|-choice=n|-go|-put=id-标题]`、
+//!   `dyn-publish-reserve[-title=字|-type=1|-go|-put=id-标题]`、`dyn-publish-extra-close`。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -160,6 +163,7 @@ mod disk_cache;
 mod dyn_detail;
 mod dyn_feed;
 mod dyn_menu;
+mod dyn_pub_extra;
 mod dyn_publish;
 mod dyn_up;
 mod dyn_vote;
@@ -353,6 +357,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     dyn_vote::install(&app, rt.handle().clone(), session.clone());
     dyn_menu::install(&app, rt.handle().clone(), session.clone());
     dyn_publish::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    dyn_pub_extra::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     dyn_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     topic::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     article::install(

@@ -10,7 +10,8 @@
 //
 // 与基线的差别：表情在输入框里显示成 `[xxx]` 文字（基线画成图）；转发面板
 // 一打开就是输入框（基线先是一行占位，点了展开成整页）；图片裁剪没有做
-// （基线只在移动端提供）。@、话题、投票、直播预约随 #498。
+// （基线只在移动端提供）。@、话题、投票、直播预约的页面在
+// dyn_pub_extra.slint（#498）。
 
 import { LineEdit, TextEdit, Button, Spinner, CheckBox, DatePickerPopup, TimePickerPopup } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -87,12 +88,17 @@ export global DynPublish {
     callback time-picked(int, int);
     callback topic-clicked();
     callback topic-clear();
-    // @ / 投票 / 更多（#498 之前先提示）。
+    // 工具栏：0 @、1 投票、2 直播预约（基线「更多」面板里只有这一项）。
     callback tool(int);
+    // 挂着的直播预约（空 = 没有）：标题、开播时间。
+    in property <string> reserve-title;
+    in property <string> reserve-time;
+    callback reserve-clicked();
+    callback reserve-clear();
     callback cancel-busy();
 }
 
-component RoundIcon inherits Rectangle {
+export component RoundIcon inherits Rectangle {
     in property <image> icon;
     in property <color> tint: Theme.on-surface-variant;
     in property <length> size: 22px;
@@ -159,7 +165,7 @@ component OptionLink inherits Rectangle {
     }
 }
 
-component PillButton inherits Rectangle {
+export component PillButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;
     in property <bool> outlined;
@@ -200,7 +206,7 @@ component PillButton inherits Rectangle {
 }
 
 // 叠层上弹出的选项框（基线 `PopupMenuButton`）。
-component OptionMenu inherits Rectangle {
+export component OptionMenu inherits Rectangle {
     in property <[string]> items;
     in property <[image]> icons;
     in property <int> current;
@@ -482,6 +488,54 @@ export component DynPublishPage inherits Rectangle {
                     font-size: 15px;
                     edited(t) => {
                         DynPublish.body-edited(t);
+                    }
+                }
+            }
+
+            // 挂着的直播预约（基线 `_buildReserveItem`）：点了编辑，「×」去掉。
+            if DynPublish.reserve-title != "": HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 10px;
+                Rectangle {
+                    height: reserve-col.preferred-height + 24px;
+                    border-radius: 8px;
+                    background: Theme.surface-container-highest;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            DynPublish.reserve-clicked();
+                        }
+                    }
+
+                    reserve-col := VerticalLayout {
+                        x: 12px;
+                        y: 12px;
+                        width: parent.width - 54px;
+                        height: self.preferred-height;
+                        spacing: 3px;
+                        Text {
+                            text: "直播预约: " + DynPublish.reserve-title;
+                            font-size: 14px;
+                            color: Theme.on-surface;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: DynPublish.reserve-time + " 直播";
+                            font-size: 14px;
+                            color: Theme.on-surface;
+                        }
+                    }
+
+                    RoundIcon {
+                        x: parent.width - self.width - 2px;
+                        y: 2px;
+                        icon: @image-url("icons/close.svg");
+                        size: 18px;
+                        clicked => {
+                            DynPublish.reserve-clear();
+                        }
                     }
                 }
             }

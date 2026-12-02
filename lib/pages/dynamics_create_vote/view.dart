@@ -5,6 +5,7 @@ import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:kilikili/common/widgets/time_picker.dart';
 import 'package:kilikili/pages/dynamics_create_vote/controller.dart';
+import 'package:kilikili/rust/api/dyn_publish.dart' show dynPickTimeOk;
 import 'package:kilikili/utils/date_utils.dart';
 import 'package:kilikili/utils/extension/file_ext.dart';
 import 'package:kilikili/utils/platform_utils.dart';
@@ -81,7 +82,11 @@ class _CreateVotePageState extends State<CreateVotePage> {
                 ..updateCanCreate(),
               desc: '投票标题',
               hintText: '请填写标题',
-              inputFormatters: [LengthLimitingTextInputFormatter(32)],
+              inputFormatters: [
+                LengthLimitingTextInputFormatter(
+                  CreateVoteController.limits.voteTitle,
+                ),
+              ],
             ),
           ),
           divider,
@@ -92,7 +97,11 @@ class _CreateVotePageState extends State<CreateVotePage> {
               initialValue: _controller.desc.value,
               onChanged: _controller.desc.call,
               desc: '投票说明',
-              inputFormatters: [LengthLimitingTextInputFormatter(100)],
+              inputFormatters: [
+                LengthLimitingTextInputFormatter(
+                  CreateVoteController.limits.voteDesc,
+                ),
+              ],
             ),
           ),
           divider,
@@ -100,7 +109,7 @@ class _CreateVotePageState extends State<CreateVotePage> {
           Obx(
             () {
               final showImg = _controller.type.value == 1;
-              final showDel = _controller.options.length > 2;
+              final showDel = _controller.canRemoveOption;
               List<Widget> children = [];
               for (int i = 0; i < _controller.options.length; i++) {
                 final e = _controller.options[i];
@@ -128,7 +137,11 @@ class _CreateVotePageState extends State<CreateVotePage> {
                       ),
                       desc: '选项${i + 1}',
                       hintText: '选项内容，最多20字',
-                      inputFormatters: [LengthLimitingTextInputFormatter(20)],
+                      inputFormatters: [
+                        LengthLimitingTextInputFormatter(
+                          CreateVoteController.limits.voteOption,
+                        ),
+                      ],
                     ),
                   )
                   ..add(divider);
@@ -138,7 +151,7 @@ class _CreateVotePageState extends State<CreateVotePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   ...children,
-                  if (_controller.options.length < 20)
+                  if (_controller.canAddOption)
                     FilledButton(
                       onPressed: _controller.addOption,
                       style: FilledButton.styleFrom(
@@ -242,8 +255,10 @@ class _CreateVotePageState extends State<CreateVotePage> {
                         newTime.hour,
                         newTime.minute,
                       );
-                      if (newEndtime.difference(DateTime.now()) >=
-                          const Duration(minutes: 5)) {
+                      if (dynPickTimeOk(
+                        targetSecs: newEndtime.millisecondsSinceEpoch ~/ 1000,
+                        nowSecs: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                      )) {
                         _controller.endtime.value = newEndtime;
                       } else {
                         SmartDialog.showToast('至少选择5分钟之后');

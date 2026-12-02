@@ -14,6 +14,7 @@ pub mod dyn_card;
 pub mod dyn_compose;
 pub mod dyn_list;
 pub mod dyn_menu;
+pub mod dyn_pub_extra;
 pub mod dyn_publish;
 pub mod dyn_rich;
 pub mod dyn_up;

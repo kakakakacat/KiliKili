@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bili_api::dyn_publish::{self as api, EditSign};
 use bili_domain::dyn_compose;
+use bili_domain::dyn_pub_extra;
 use bili_domain::dyn_publish as domain;
 use bili_domain::error::{DomainError, ErrorKind};
 use flutter_rust_bridge::frb;
@@ -420,4 +421,97 @@ pub fn dyn_timer_pub_ok(
     minute: i32,
 ) -> bool {
     dyn_compose::timer_pub_ok(same_day, now_hour, now_minute, hour, minute)
+}
+
+// ─────────────────── 投票 / 预约页的判定（#498） ───────────────────
+
+/// 投票 / 预约页输入框的上限（规则见 `bili_domain::dyn_pub_extra`）。
+#[derive(Debug, Clone, Copy)]
+pub struct DynExtraLimits {
+    pub vote_title: u32,
+    pub vote_desc: u32,
+    pub vote_option: u32,
+    pub vote_options_max: u32,
+    pub reserve_title: u32,
+    /// 截止 / 开播时间最晚选到今天之后第几天。
+    pub pick_max_days: i64,
+}
+
+#[frb(sync)]
+#[must_use]
+pub fn dyn_extra_limits() -> DynExtraLimits {
+    let l = dyn_pub_extra::limits();
+    let n = |v: usize| u32::try_from(v).unwrap_or(u32::MAX);
+    DynExtraLimits {
+        vote_title: n(l.vote_title),
+        vote_desc: n(l.vote_desc),
+        vote_option: n(l.vote_option),
+        vote_options_max: n(l.vote_options_max),
+        reserve_title: n(l.reserve_title),
+        pick_max_days: l.pick_max_days,
+    }
+}
+
+/// 投票页上的一个选项（只要判定用的两样）。
+#[derive(Debug, Clone)]
+pub struct DynVoteOptionInput {
+    pub desc: String,
+    pub img_url: String,
+}
+
+/// 「发起投票」可不可以点。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_vote_can_create(
+    title: String,
+    image_vote: bool,
+    options: Vec<DynVoteOptionInput>,
+) -> bool {
+    let options: Vec<dyn_pub_extra::VoteOptionDraft> = options
+        .into_iter()
+        .map(|o| dyn_pub_extra::VoteOptionDraft {
+            desc: o.desc,
+            img_url: o.img_url,
+            ..dyn_pub_extra::VoteOptionDraft::default()
+        })
+        .collect();
+    dyn_pub_extra::vote_can_create(&title, image_vote, &options)
+}
+
+/// 还能不能「添加选项」（`len` 是现有选项数）。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_vote_can_add(len: u32) -> bool {
+    dyn_pub_extra::vote_can_add(usize::try_from(len).unwrap_or(usize::MAX))
+}
+
+/// 选项能不能删。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_vote_can_remove(len: u32) -> bool {
+    dyn_pub_extra::vote_can_remove(usize::try_from(len).unwrap_or(usize::MAX))
+}
+
+/// 删掉一个选项后「最多选几项」。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_vote_choice_after_remove(choice_cnt: i32, remaining: u32) -> i32 {
+    dyn_pub_extra::vote_choice_after_remove(
+        choice_cnt,
+        usize::try_from(remaining).unwrap_or(usize::MAX),
+    )
+}
+
+/// 选好的截止 / 开播时间能不能用（Unix 秒）。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_pick_time_ok(target_secs: i64, now_secs: i64) -> bool {
+    dyn_pub_extra::pick_time_ok(target_secs, now_secs)
+}
+
+/// 「添加预约」可不可以点。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_reserve_can_create(title: String) -> bool {
+    dyn_pub_extra::reserve_can_create(&title)
 }

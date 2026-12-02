@@ -48,7 +48,7 @@
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
 //!   `login` 打开扫码登录页（#408），`login-cookie` 再切到 Cookie 标签，
 //!   `login-tab=n` 切到第 n 个标签（0 扫码、1 Cookie、2 密码、3 短信，#410），
-//!   `cookie=文本` 用这段 cookie 登录；
+//!   `cookie=文本` 用这段 cookie 登录，`login-save=路径` 把二维码存成 PNG（#536）；
 //!   `accounts` 打开账号管理页（#409），`account=动作` 操作它（见
 //!   `accounts::debug_run`，`assign=槽位:第几个` 的冒号与 `KK_NAV` 的分隔不冲突，
 //!   只按第一个冒号切）。
@@ -524,6 +524,9 @@ fn schedule_nav(app: &AppWindow) {
                 if let (Some(app), Ok(n)) = (weak.upgrade(), n.parse::<i32>()) {
                     app.global::<Login>().invoke_select_tab(n);
                 }
+            } else if let Some(p) = action.strip_prefix("login-save=") {
+                // 当作点了「保存至相册」并在对话框里选了路径 p（#536）。
+                login::save_qr(Some(p.into()));
             } else if action == "login-cookie" {
                 if let Some(app) = weak.upgrade() {
                     app.global::<Login>().invoke_select_tab(1);

@@ -302,14 +302,21 @@ fn emoji_family_follows_sans_serif_once() {
     // 原有的在前、顺序不变；系统族在「自设的」之后还会再列一遍，只看前缀。
     assert_eq!(after[..sans.len()], sans[..]);
     for id in &emoji {
-        assert_eq!(
-            after.iter().filter(|x| *x == id).count(),
-            1,
-            "emoji 字体只接一次"
+        // 只看我们自设的那份（前缀之后不再出现第二次）。
+        assert!(
+            !after[sans.len()..].contains(id) || !sans.contains(id),
+            "emoji 字体已在 sans-serif 里时不再追加"
         );
         assert!(
-            after.iter().position(|x| x == id) >= Some(sans.len()),
-            "emoji 字体在正文字体之后"
+            after[sans.len()..].iter().filter(|x| *x == id).count() <= 1,
+            "emoji 字体只接一次"
         );
+        // Linux 的 fontconfig 已把 emoji 字体列进 sans-serif，那就不动它的位置。
+        if !sans.contains(id) {
+            assert!(
+                after.iter().position(|x| x == id) >= Some(sans.len()),
+                "emoji 字体在正文字体之后"
+            );
+        }
     }
 }

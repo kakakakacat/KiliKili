@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kilikili/rust/api/transport.dart';
 
 // These functions are ignored because they are not marked as `pub`: `error`, `feed_result`, `flatten`, `space_filter`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// 刷新后的初始游标。`show_all` 对应设置项「显示全部关注的 UP」。
 DynUpCursor dynUpCursorNew({required bool showAll}) =>
@@ -58,6 +58,21 @@ Future<DynDetailResult> dynDetail({
   context: context,
   query: query,
 );
+
+/// 卡片 `basic` 的 `comment_type` / `comment_id_str` 能不能直接打开评论区；
+/// `None` 时宿主按 id 取一次详情，再用详情的这两个字段判一次（#494）。
+DynReplyTarget? dynReplyTarget({
+  PlatformInt64? commentType,
+  String? commentIdStr,
+}) => RustLib.instance.api.crateApiDynReadDynReplyTarget(
+  commentType: commentType,
+  commentIdStr: commentIdStr,
+);
+
+/// 动态详情页里点顶部那张卡还跳不跳（`dyn_card::opens_from_detail`）。
+/// `dyn_type` 是 `type` 原文。
+bool dynOpensFromDetail({required String dynType}) =>
+    RustLib.instance.api.crateApiDynReadDynOpensFromDetail(dynType: dynType);
 
 /// 空间动态一页（`/x/polymer/web-dynamic/v1/feed/space`），已过滤、已自动
 /// 续取。`context` 要带 WBI `mixin_key` 与 `wts`。`offset` 首页传空串。
@@ -186,6 +201,28 @@ class DynDetailResult {
           errorKind == other.errorKind &&
           errorDetail == other.errorDetail &&
           errorCode == other.errorCode;
+}
+
+/// 动态详情的评论区（`bili_domain::dyn_card::reply_target`）。
+class DynReplyTarget {
+  final PlatformInt64 oid;
+  final PlatformInt64 replyType;
+
+  const DynReplyTarget({
+    required this.oid,
+    required this.replyType,
+  });
+
+  @override
+  int get hashCode => oid.hashCode ^ replyType.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DynReplyTarget &&
+          runtimeType == other.runtimeType &&
+          oid == other.oid &&
+          replyType == other.replyType;
 }
 
 /// 横条翻页状态（`bili_domain::dyn_up::DynUpCursor`）。宿主原样存着、下次

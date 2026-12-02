@@ -1,0 +1,665 @@
+// 动态详情页（#494，EPIC #353 模块 7），对应 Flutter `DynamicDetailPage` 与
+// `CommonDynPage` / `DynLikePage` / `DynRepostPage`。
+//
+// 顶部那张卡复用 dyn_page.slint 的 `DynItem`（详情模式）：它的点击都走
+// `DynFeed` 的回调，标签号是 Rust 的 `dyn_feed::DETAIL_TAB`。下面三个标签：
+// 转发（`fetch_repost_list`）、评论（复用 reply_list.slint 的 `ReplyList`，
+// 状态在 `ReplyFeed`）、赞（`fetch_like_list`），默认评论（基线 `DynType.reply`）。
+//
+// 布局同基线：竖屏（宽 < 600 或 高 ≥ 宽）一栏，卡片在上、标签在下，左右留白
+// `max(宽 / 2 - 240, 0)`；横屏两栏，卡片 60%、标签 40%（基线
+// `dynamicDetailRatio` 默认 [60, 40]），留白取四分之一。底栏转发 / 分享 / 评论 /
+// 点赞（基线 `showDynActionBar` 默认开）。宿主在 src/dyn_detail.rs。
+import { ScrollView, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { TopBar } from "follow_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { ReplyList, ReplyFeed, ReplyPicture, PictureGrid } from "reply_list.slint";
+import { ReplyWriteLayer } from "reply_write.slint";
+import { DynItem, DynRow, DynFeed } from "dyn_page.slint";
+import { VoteOverlay, DynVote } from "dyn_cards.slint";
+import { DynMenuLayer } from "dyn_menu.slint";
+
+// 点赞列表一行（基线 `DynLikeItem`）。
+export struct DynUserRow {
+    face: image,
+    face-url: string,
+    name: string,
+    vip: bool,
+    level: int,
+    sign: string,
+}
+
+// 转发列表一行（基线 `DynRepostItem`）。
+export struct DynRepostRow {
+    face: image,
+    face-url: string,
+    name: string,
+    vip: bool,
+    level: int,
+    time: string,
+    has-text: bool,
+    text: [ReplyTextSpan],
+    pictures: [ReplyPicture],
+}
+
+export global DynDetail {
+    // 卡片本身（按 id 打开时要先取详情）。
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    // 顶部那张卡（`dyn_feed` 详情标签的行模型，只有一行）。
+    in property <[DynRow]> card;
+    // 0 转发、1 评论、2 赞。
+    in-out property <int> tab: 1;
+    // 标签上的数（没有时空串，基线 count < 0 时只写标签名）。
+    in property <string> forward-count;
+    in property <string> like-count;
+
+    in property <[DynRepostRow]> reposts;
+    in property <FeedPhase> repost-phase: FeedPhase.loading;
+    in property <string> repost-error;
+    in property <FooterPhase> repost-footer;
+    in property <string> repost-footer-error;
+
+    in property <[DynUserRow]> likes;
+    in property <FeedPhase> like-phase: FeedPhase.loading;
+    in property <string> like-error;
+    in property <FooterPhase> like-footer;
+    in property <string> like-footer-error;
+
+    // 换了一条动态时滚回顶部。
+    in property <int> scroll-token;
+    // 顶部那张卡在 `DynFeed` 回调里的标签号（Rust 的 `dyn_feed::DETAIL_TAB`）。
+    in property <int> card-tab: 5;
+
+    callback select(int);
+    callback retry();
+    // 转发 / 赞列表：翻页、首屏重试（参数是标签号）。
+    callback more(int);
+    callback retry-list(int);
+    // 点头像或那一行：(标签, 行)。转发行进那条转发动态，赞行进空间。
+    callback open-row(int, int);
+    callback open-user(int, int);
+    callback repost-link(string);
+    // 底栏：0 转发、1 分享、2 评论、3 点赞。
+    callback action(int);
+}
+
+component Avatar inherits Rectangle {
+    in property <image> source;
+    in property <length> size: 34px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    clip: true;
+    background: Theme.secondary-container;
+    Image {
+        source: root.source;
+        image-fit: cover;
+        width: parent.width;
+        height: parent.height;
+    }
+}
+
+component Level inherits Rectangle {
+    in property <int> level;
+    width: label.preferred-width + 8px;
+    height: 14px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: level >= 6 ? #ff6c00 : Theme.outline;
+    label := Text {
+        text: "LV" + root.level;
+        color: root.level >= 6 ? #ff6c00 : Theme.outline;
+        font-size: 9px;
+        font-weight: 600;
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    Rectangle {
+        x: 60px;
+        width: parent.width - 75px;
+        height: 1px;
+        background: Theme.outline.with-alpha(0.08);
+    }
+}
+
+// 点赞列表一行：头像 34、昵称（大会员粉色）+ 等级、签名。
+component LikeItem inherits Rectangle {
+    in property <DynUserRow> item;
+    in property <int> index;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            DynDetail.open-user(2, root.index);
+        }
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 12px;
+            Avatar {
+                source: item.face;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text {
+                        text: item.name;
+                        color: item.vip ? #fb7299 : Theme.on-surface;
+                        font-size: 14px;
+                        overflow: elide;
+                    }
+
+                    Level {
+                        y: (parent.height - self.height) / 2;
+                        level: item.level;
+                    }
+                }
+
+                if item.sign != "": Text {
+                    text: item.sign;
+                    color: Theme.outline;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+        }
+
+        Divider { }
+    }
+}
+
+// 转发列表一行：头像、昵称 + 等级、时间、转发时写的话（表情、链接、投票、配图）。
+component RepostItem inherits Rectangle {
+    in property <DynRepostRow> item;
+    in property <int> index;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            DynDetail.open-row(0, root.index);
+        }
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: start;
+                Avatar {
+                    source: item.face;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            DynDetail.open-user(0, root.index);
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text {
+                        text: item.name;
+                        color: item.vip ? #fb7299 : Theme.outline;
+                        font-size: 13px;
+                        overflow: elide;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                DynDetail.open-user(0, root.index);
+                            }
+                        }
+                    }
+
+                    Level {
+                        y: (parent.height - self.height) / 2;
+                        level: item.level;
+                    }
+                }
+
+                Text {
+                    text: item.time;
+                    color: Theme.outline;
+                    font-size: 11px;
+                }
+
+                if item.has-text: Rectangle {
+                    height: 6px;
+                }
+                if item.has-text: ReplyText {
+                    spans: item.text;
+                    font-size: 14px;
+                    link(url) => {
+                        DynDetail.repost-link(url);
+                    }
+                }
+
+                if item.pictures.length > 0: PictureGrid {
+                    pics: item.pictures;
+                }
+            }
+        }
+
+        Divider { }
+    }
+}
+
+// 转发 / 赞列表的状态与页脚。
+component ListState inherits Rectangle {
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <bool> empty;
+    callback retry();
+    height: 160px;
+    if phase == FeedPhase.loading: Spinner {
+        indeterminate: true;
+        width: 32px;
+        height: 32px;
+    }
+    if phase != FeedPhase.loading: EmptyState {
+        width: parent.width;
+        height: parent.height;
+        text: phase == FeedPhase.error ? root.error : "还没有数据";
+        retry => {
+            root.retry();
+        }
+    }
+}
+
+component RepostList inherits VerticalLayout {
+    alignment: start;
+    if DynDetail.repost-phase != FeedPhase.ready || DynDetail.reposts.length == 0: ListState {
+        phase: DynDetail.repost-phase;
+        error: DynDetail.repost-error;
+        retry => {
+            DynDetail.retry-list(0);
+        }
+    }
+    for item[i] in DynDetail.reposts: RepostItem {
+        item: item;
+        index: i;
+    }
+    if DynDetail.repost-phase == FeedPhase.ready && DynDetail.reposts.length > 0: Footer {
+        height: 64px;
+        footer: DynDetail.repost-footer;
+        footer-error: DynDetail.repost-footer-error;
+        retry => {
+            DynDetail.more(0);
+        }
+    }
+}
+
+component LikeList inherits VerticalLayout {
+    alignment: start;
+    if DynDetail.like-phase != FeedPhase.ready || DynDetail.likes.length == 0: ListState {
+        phase: DynDetail.like-phase;
+        error: DynDetail.like-error;
+        retry => {
+            DynDetail.retry-list(2);
+        }
+    }
+    for item[i] in DynDetail.likes: LikeItem {
+        item: item;
+        index: i;
+    }
+    if DynDetail.like-phase == FeedPhase.ready && DynDetail.likes.length > 0: Footer {
+        height: 64px;
+        footer: DynDetail.like-footer;
+        footer-error: DynDetail.like-footer-error;
+        retry => {
+            DynDetail.more(2);
+        }
+    }
+}
+
+// 「转发 N / 评论 N / 赞 N」（基线 `DynTabBar`，高 40、左对齐、底部分隔线）。
+component Tabs inherits Rectangle {
+    height: 40px;
+    property <[string]> labels: [
+        DynDetail.forward-count == "" ? "转发" : "转发 " + DynDetail.forward-count,
+        ReplyFeed.count == "" ? "评论" : "评论 " + ReplyFeed.count,
+        DynDetail.like-count == "" ? "赞" : "赞 " + DynDetail.like-count,
+    ];
+    HorizontalLayout {
+        alignment: start;
+        for label[i] in labels: Rectangle {
+            width: tab-text.preferred-width + 24px;
+            background: tab-touch.has-hover ? Theme.hover-fill : transparent;
+            tab-text := Text {
+                text: label;
+                color: i == DynDetail.tab ? Theme.primary : Theme.on-surface-variant;
+                font-size: 14px;
+                font-weight: i == DynDetail.tab ? 600 : 400;
+            }
+
+            Rectangle {
+                y: parent.height - self.height;
+                width: parent.width;
+                height: 2px;
+                background: Theme.primary;
+                visible: i == DynDetail.tab;
+            }
+
+            tab-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    DynDetail.select(i);
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.outline.with-alpha(0.1);
+    }
+}
+
+// 当前标签的内容。
+component TabBody inherits VerticalLayout {
+    alignment: start;
+    if DynDetail.tab == 0: RepostList { }
+    if DynDetail.tab == 1: ReplyList { }
+    if DynDetail.tab == 2: LikeList { }
+    // 给底栏留出位置（基线列表底部 `padding.bottom + 100`）。
+    Rectangle {
+        height: 64px;
+    }
+}
+
+// 底栏一个按钮：图标 16 + 数字或文字。
+component BarButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Image {
+            source: root.icon;
+            colorize: root.active ? Theme.primary : Theme.outline;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: root.text;
+            color: root.active ? Theme.primary : Theme.outline;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component DynDetailPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    // 基线 `size.isPortrait`：宽 < 600 或高 ≥ 宽。
+    property <bool> wide: root.width >= 600px && root.width > root.height;
+    // 基线 `max(maxWidth / 2 - Grid.smallCardWidth, 0)`，smallCardWidth 默认 240。
+    property <length> pad: max(root.width / 2 - 240px, 0px);
+
+    changed scroll-token => {
+        single.content-y = 0;
+        side.content-y = 0;
+        main-col.content-y = 0;
+    }
+    property <int> scroll-token: DynDetail.scroll-token;
+
+    // 滚到底附近就取当前标签的下一页（评论区与视频详情同款）。
+    function maybe-more(view-y: length, view-h: length, content-h: length) {
+        if -view-y + view-h + 240px < content-h {
+            return;
+        }
+        if DynDetail.tab == 1 {
+            if ReplyFeed.thread-open {
+                if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-footer == FooterPhase.idle {
+                    ReplyFeed.thread-more();
+                }
+            } else if ReplyFeed.phase == FeedPhase.ready && ReplyFeed.footer == FooterPhase.idle && ReplyFeed.items.length > 0 {
+                ReplyFeed.more();
+            }
+        } else if DynDetail.tab == 0 {
+            if DynDetail.repost-phase == FeedPhase.ready && DynDetail.repost-footer == FooterPhase.idle && DynDetail.reposts.length > 0 {
+                DynDetail.more(0);
+            }
+        } else if DynDetail.like-phase == FeedPhase.ready && DynDetail.like-footer == FooterPhase.idle && DynDetail.likes.length > 0 {
+            DynDetail.more(2);
+        }
+    }
+
+    // 调试出图（`KK_SCROLL` / `dyn-scroll`）：把放标签的那一栏滚下去 n 屏。
+    public function scroll-pages(n: int) {
+        if wide {
+            side.content-y = max(side.visible-height - side.content-height, side.content-y - n * side.visible-height);
+        } else {
+            single.content-y = max(single.visible-height - single.content-height, single.content-y - n * single.visible-height);
+        }
+    }
+
+    // 底栏「评论」（基线 `_jumpToComment`）：竖屏时切到评论并滚到标签那里。
+    public function jump-to-comment() {
+        if !wide {
+            single.content-y = max(single.visible-height - single.content-height, -single-card.height);
+        }
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: "动态详情";
+            back => {
+                root.back();
+            }
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            if DynDetail.phase == FeedPhase.loading: Spinner {
+                indeterminate: true;
+                width: 40px;
+                height: 40px;
+            }
+
+            if DynDetail.phase == FeedPhase.error: EmptyState {
+                width: body.width;
+                height: body.height;
+                text: DynDetail.error;
+                retry => {
+                    DynDetail.retry();
+                }
+            }
+
+            // 竖屏：一栏。滚动区常驻、只切 visible（`if` 里的名字外面调不到）。
+            single := ScrollView {
+                visible: DynDetail.phase == FeedPhase.ready && !wide;
+                width: body.width;
+                height: body.height;
+                content-height: single-content.preferred-height;
+                single-content := VerticalLayout {
+                    x: root.pad;
+                    width: single.width - 2 * root.pad;
+                    alignment: start;
+                    single-card := VerticalLayout {
+                        for r[i] in DynDetail.card: DynItem {
+                            item: r;
+                            tab: DynDetail.card-tab;
+                            index: i;
+                            detail: true;
+                        }
+                        // 基线竖屏时卡片底下 8 px 的分隔带。
+                        Rectangle {
+                            height: 8px;
+                            background: Theme.on-surface.with-alpha(0.03);
+                        }
+                    }
+
+                    Tabs { }
+
+                    TabBody { }
+                }
+
+                changed content-y => {
+                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                }
+                changed content-height => {
+                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                }
+            }
+
+            // 横屏：卡片一栏、标签一栏（60 : 40）。
+            // 给定 x / y：别让留白（跟窗口宽走）反过来撑窗口的最小尺寸。
+            HorizontalLayout {
+                x: 0;
+                y: 0;
+                visible: DynDetail.phase == FeedPhase.ready && wide;
+                width: body.width;
+                height: body.height;
+                padding-left: root.pad / 4;
+                padding-right: root.pad / 4;
+                main-col := ScrollView {
+                    horizontal-stretch: 60;
+                    content-height: main-content.preferred-height;
+                    main-content := VerticalLayout {
+                        width: main-col.width;
+                        alignment: start;
+                        for r[i] in DynDetail.card: DynItem {
+                            item: r;
+                            tab: DynDetail.card-tab;
+                            index: i;
+                            detail: true;
+                        }
+                        Rectangle {
+                            height: 64px;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 40;
+                    Tabs { }
+
+                    side := ScrollView {
+                        vertical-stretch: 1;
+                        content-height: side-content.preferred-height;
+                        side-content := TabBody {
+                            width: side.width;
+                        }
+
+                        changed content-y => {
+                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        }
+                        changed content-height => {
+                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        }
+                    }
+                }
+            }
+
+            // 底栏（基线 `_buildBottom`）：转发、分享、评论、点赞。数字跟着那张卡走。
+            for row in DynDetail.card: Rectangle {
+                visible: DynDetail.phase == FeedPhase.ready;
+                y: body.height - self.height;
+                width: body.width;
+                height: 48px;
+                background: Theme.surface;
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.outline.with-alpha(0.08);
+                }
+
+                HorizontalLayout {
+                    BarButton {
+                        horizontal-stretch: 1;
+                        icon: @image-url("icons/forward.svg");
+                        text: row.forward;
+                        clicked => {
+                            DynDetail.action(0);
+                        }
+                    }
+
+                    BarButton {
+                        horizontal-stretch: 1;
+                        icon: @image-url("icons/share.svg");
+                        text: "分享";
+                        clicked => {
+                            DynDetail.action(1);
+                        }
+                    }
+
+                    BarButton {
+                        horizontal-stretch: 1;
+                        icon: @image-url("icons/comment.svg");
+                        text: row.comment;
+                        clicked => {
+                            DynDetail.action(2);
+                            root.jump-to-comment();
+                        }
+                    }
+
+                    BarButton {
+                        horizontal-stretch: 1;
+                        icon: @image-url("icons/thumb_up.svg");
+                        text: row.like;
+                        active: row.liked;
+                        clicked => {
+                            DynDetail.action(3);
+                        }
+                    }
+                }
+            }
+
+            // 评论写操作的面板（#386）。
+            ReplyWriteLayer {
+                width: body.width;
+                height: body.height;
+            }
+        }
+    }
+
+    // 投票面板（基线 `showVoteDialog`）。
+    if DynVote.shown: VoteOverlay {
+        width: root.width;
+        height: root.height;
+    }
+
+    // 右上角菜单与各个框（#493，详情页传 `DynMenuOps::DETAIL`）。
+    DynMenuLayer {
+        width: root.width;
+        height: root.height;
+    }
+}

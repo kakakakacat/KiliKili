@@ -71,6 +71,8 @@ export { SpaceUpower, SpaceGuard, SpaceMedalWall, UpowerRow, GuardRow, MedalWall
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
 import { FollowTypePage, FollowType } from "follow_type.slint";
 import { DynPage, DynFeed } from "dyn_page.slint";
+import { DynDetailPage, DynDetail } from "dyn_detail.slint";
+export { DynDetail, DynUserRow, DynRepostRow } from "dyn_detail.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
 export { FollowType } from "follow_type.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
@@ -273,7 +275,7 @@ export component AppWindow inherits Window {
     // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
     // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 = 账号管理 #409），
     // 10 = 我的（#421），11 = 观看记录，12 = 搜索观看记录（#422），39 = 动态
-    // （#490）。首页
+    // （#490），40 = 动态详情（#494）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -397,6 +399,8 @@ export component AppWindow inherits Window {
             detail-page.scroll-pages(n);
         } else if page == 39 {
             dyn-page.scroll-pages(n);
+        } else if page == 40 {
+            dyn-detail-page.scroll-pages(n);
         } else if current-tab == 0 {
             live-page.scroll-pages(n);
         } else if current-tab == 4 {
@@ -474,6 +478,8 @@ export component AppWindow inherits Window {
             SpaceSearch.refresh();
         } else if page == 39 {
             DynFeed.refresh(DynFeed.current);
+        } else if page == 40 {
+            DynDetail.retry();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -967,6 +973,14 @@ export component AppWindow inherits Window {
         // 动态（#490）：常驻，从详情页 / 空间返回时各标签的列表与滚动位置还在。
         dyn-page := DynPage {
             visible: page == 39;
+            back => {
+                root.back();
+            }
+        }
+
+        // 动态详情（#494）。
+        dyn-detail-page := DynDetailPage {
+            visible: page == 40;
             back => {
                 root.back();
             }

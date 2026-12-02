@@ -131,6 +131,9 @@
 //!   响应，配合 `KK_NAV=…:dyn-up=n`、`dyn-up-all`、`dyn-up-me`、`dyn-up-live`。
 //! - 动态卡片点赞与菜单（#493）：`dyn-like=n`、`dyn-menu=n`、`dyn-menu-all=n`、
 //!   `dyn-menu-pick=k`、`dyn-confirm=0|1`、`dyn-choice-demo`、`dyn-choice=k`。
+//! - 动态详情（#494）：`dyn-detail=n`（当前标签第 n 条）、`dyn-detail-id=<动态 id>`、
+//!   `dyn-detail-tab=k`（0 转发、1 评论、2 赞）；详情页上 `dyn-like=0`、`dyn-menu=0`
+//!   作用于顶部那张卡。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -142,6 +145,7 @@ mod credentials;
 mod danmaku;
 mod detail;
 mod disk_cache;
+mod dyn_detail;
 mod dyn_feed;
 mod dyn_menu;
 mod dyn_up;
@@ -334,6 +338,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     dyn_up::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     dyn_vote::install(&app, rt.handle().clone(), session.clone());
     dyn_menu::install(&app, rt.handle().clone(), session.clone());
+    dyn_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     share::install(&app);
     nav::install(&app);

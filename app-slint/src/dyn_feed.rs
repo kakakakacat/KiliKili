@@ -31,7 +31,12 @@
 //! 点赞与右上角菜单（#493）在 `dyn_menu.rs`：这里给它查卡片（[`card_for_menu`]）、
 //! 改完写回（[`update_card`]）、摘掉一条（[`remove_card`]）和临时屏蔽
 //! （[`temp_block`]：本次运行内，之后各标签取数都滤掉这个人，UP 标签除外）。
-//! 转发、评论、话题、动态详情都还没迁，点了先提示。
+//! 转发、话题还没迁，点了先提示。
+//!
+//! **动态详情**（#494）在 `dyn_detail.rs`：详情页顶部那张卡借这里的第
+//! [`DETAIL_TAB`] 个「标签」摆（不进标签栏，只有一行），卡片上的点击、点赞、菜单
+//! 与图片回填全都照常按（标签, 行）走。点卡片（基线 `pushDynDetail`）与评论按钮
+//! 进详情；在详情页里点那张卡本身，只有稿件、直播之类会跳走（基线 `isDetail`）。
 //!
 //! 调试：`KK_NAV=…:dyn`、`dyn-tab=n`、`dyn-open=n`、`dyn-orig=n`、`dyn-author=n`、
 //! `dyn-unfold=n`、`dyn-part=n,p`（第 n 行的可点处 p，见 `DynFeed.part`）、
@@ -77,6 +82,9 @@ const TABS: [(DynTab, &str); 5] = [
     (DynTab::Article, "专栏"),
     (DynTab::Up, "UP"),
 ];
+
+/// 动态详情页（#494）那张卡用的「标签」下标：排在五个标签之后，不进标签栏。
+pub const DETAIL_TAB: usize = TABS.len();
 
 /// 未读数多久取一次（基线 `Pref.dynamicPeriod` 默认 5 分钟；设置随模块 10）。
 const UNREAD_PERIOD: Duration = Duration::from_secs(5 * 60);
@@ -159,9 +167,12 @@ fn toast(text: &str) {
 
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
+    // 五个标签之后多一个给动态详情（`DETAIL_TAB`），它从不自己取数。
     let tabs: Vec<Tab> = TABS
         .iter()
-        .map(|&(kind, _)| Tab {
+        .map(|&(kind, _)| kind)
+        .chain([DynTab::All])
+        .map(|kind| Tab {
             kind,
             cards: Vec::new(),
             folded: Vec::new(),
@@ -209,7 +220,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_unfold(unfold);
     ui.on_action(|t, i, which| match which {
         0 => toast("「转发」还没迁移到这个版本"),
-        1 => toast("「动态详情」还没迁移到这个版本"),
+        1 => open_detail(t, i, false, true),
         _ => crate::dyn_menu::like(t, i),
     });
     ui.on_more(crate::dyn_menu::open);
@@ -289,7 +300,8 @@ pub fn account_changed() {
     let showing = window().is_some_and(|app| app.get_page() == DYN_PAGE);
     crate::dyn_up::account_changed();
     let current = with_state(|s| {
-        for (i, t) in s.tabs.iter_mut().enumerate() {
+        // 详情页那张卡不动（它跟着详情页走）。
+        for (i, t) in s.tabs.iter_mut().enumerate().take(TABS.len()) {
             t.generation += 1;
             t.started = false;
             t.loading = false;
@@ -1237,10 +1249,20 @@ fn card_at(t: i32, i: i32, orig: bool) -> Option<(DynCard, bool)> {
 
 /// 点卡片（基线 `PageUtils.pushDynDetail`，去哪由 `dyn_card::open_target` 定）。
 fn open(t: i32, i: i32, orig: bool) {
+    open_detail(t, i, orig, false);
+}
+
+/// 点卡片（`force_detail == false`）或评论按钮（`true`，基线 `isPush`）。
+fn open_detail(t: i32, i: i32, orig: bool, force_detail: bool) {
     let Some((card, folded)) = card_at(t, i, orig) else {
         return;
     };
-    let target = dyn_card::open_target(&card.open_input(folded), false);
+    let target = dyn_card::open_target(&card.open_input(folded), force_detail);
+    // 详情页里点那张卡本身：只有稿件、直播之类会跳（`dyn_card::opens_from_detail`）。
+    let on_detail = usize::try_from(t).ok() == Some(DETAIL_TAB) && !orig;
+    if on_detail && !dyn_card::opens_from_detail(card.kind) {
+        return;
+    }
     match target.kind {
         // 番剧稿件（`try_pgc`）基线先按链接试番剧页，失败再进视频页；番剧页还没
         // 迁，直接进视频页。
@@ -1259,7 +1281,14 @@ fn open(t: i32, i: i32, orig: bool) {
                 crate::fav_detail::open(id);
             }
         }
-        DynOpenKind::Detail | DynOpenKind::DetailById => toast("「动态详情」还没迁移到这个版本"),
+        // 正文里的网页链接被折叠了（`DetailById`）：基线按 id 重取一次详情，拿
+        // 完整正文；这里同样按 id 打开。
+        DynOpenKind::Detail => crate::dyn_detail::open_card(card),
+        DynOpenKind::DetailById => {
+            if let Some(id) = target.id {
+                crate::dyn_detail::open_id(&id);
+            }
+        }
         DynOpenKind::Opus | DynOpenKind::Article => toast("「图文 / 专栏」还没迁移到这个版本"),
         DynOpenKind::PgcEp => toast("「番剧播放」还没迁移到这个版本"),
         DynOpenKind::Pugv => toast("「课程」还没迁移到这个版本"),
@@ -1408,7 +1437,7 @@ fn add_click(t: i32, i: i32, orig: bool, card: &DynCard, a: &DynAdditional, whic
 
 /// 卡片里的链接（基线 `PiliScheme.routePushFromUrl`）：视频链接进视频页，网页交给
 /// 系统浏览器（Slint 还没有内置网页页），其余 `bilibili://` 之类先提示。
-fn open_link(url: Option<&str>) {
+pub fn open_link(url: Option<&str>) {
     let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) else {
         return;
     };
@@ -1519,6 +1548,47 @@ fn reserved(ti: usize, c: usize, orig: bool, action: &bili_domain::dynamic::Rese
             tab.rows.set_row_data(row_i, r);
         }
     });
+}
+
+// ─────────────────────────── 给动态详情用（#494） ───────────────────────────
+
+/// 把详情页那张卡换成 `card`（`dyn_detail` 打开 / 返回时调）。
+pub fn show_detail(card: DynCard) {
+    with_state(|s| {
+        let (now, off) = clock();
+        let covers = s.covers.clone();
+        let Some(t) = s.tabs.get_mut(DETAIL_TAB) else {
+            return;
+        };
+        t.generation += 1;
+        t.links.clear();
+        // 详情页不折叠（服务端的 `visible` 只对列表有意义）。
+        let mut card = card;
+        card.visible = Some(true);
+        card.fold = None;
+        let (r, folded) = row(&covers, t, &card, now, off);
+        t.cards = vec![card];
+        t.folded = vec![folded];
+        t.row_card = vec![0];
+        t.rows.set_vec(vec![r]);
+        t.phase = FeedPhase::Ready;
+        load_images(s, DETAIL_TAB, 0..1);
+    });
+}
+
+/// 详情页那张卡（点赞、菜单改过之后的样子）。
+pub fn detail_card() -> Option<DynCard> {
+    with_state(|s| s.tabs.get(DETAIL_TAB)?.cards.first().cloned()).flatten()
+}
+
+/// 详情页摆卡片的那个列表模型（`DynDetail.card` 绑它）。
+pub fn detail_rows() -> Option<ModelRc<DynRow>> {
+    with_state(|s| {
+        s.tabs
+            .get(DETAIL_TAB)
+            .map(|t| ModelRc::from(t.rows.clone()))
+    })
+    .flatten()
 }
 
 // ─────────────────────────── 给菜单用（#493） ───────────────────────────
@@ -1647,10 +1717,18 @@ fn link(t: i32, url: &str) {
 /// `-author=n` 点第 n 条的头像，`-scroll=n` 往下滚 n 屏，`-unfold=n` 展开第 n 行的
 /// 折叠条，`-part=n,p` 点第 n 行的可点处 p，`-vote=<id>` 开投票面板，
 /// `-vote-pick=i` 点投票面板的第 i 项；`-up…` 交给 `dyn_up::debug_run`（横条），
-/// `-like=` / `-menu…` / `-confirm=` / `-choice…` 交给 `dyn_menu::debug_run`。
+/// `-like=` / `-menu…` / `-confirm=` / `-choice…` 交给 `dyn_menu::debug_run`；
+/// `-detail=n` 打开第 n 条的动态详情，`-detail-…` 交给 `dyn_detail::debug_run`。
 pub fn debug_run(rest: &str) -> bool {
     let num = |p: &str| rest.strip_prefix(p).and_then(|n| n.parse::<i32>().ok());
-    let current = with_state(|s| i32::try_from(s.current).unwrap_or(0)).unwrap_or(0);
+    // 在动态详情页上时，点赞 / 菜单之类按详情页那张卡算。
+    let on_detail =
+        window().is_some_and(|app| app.get_page() == crate::dyn_detail::DYN_DETAIL_PAGE);
+    let current = if on_detail {
+        i32::try_from(DETAIL_TAB).unwrap_or(0)
+    } else {
+        with_state(|s| i32::try_from(s.current).unwrap_or(0)).unwrap_or(0)
+    };
     if rest.is_empty() {
         if let Some(app) = window() {
             app.invoke_open_page(DYN_PAGE);
@@ -1659,6 +1737,11 @@ pub fn debug_run(rest: &str) -> bool {
         return crate::dyn_up::debug_run(up);
     } else if crate::dyn_menu::debug_run(rest, current) {
         // 点赞与菜单（#493），见 `dyn_menu::debug_run`。
+    } else if let Some(d) = rest.strip_prefix("-detail-") {
+        // 动态详情（#494）：`dyn-detail-id=<id>`、`dyn-detail-tab=k`。
+        return crate::dyn_detail::debug_run(&format!("-{d}"));
+    } else if let Some(n) = num("-detail=") {
+        open_detail(current, n, false, true);
     } else if let Some(n) = num("-tab=") {
         select(usize::try_from(n).unwrap_or(0));
     } else if let Some(n) = num("-open=") {

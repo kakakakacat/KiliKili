@@ -8,10 +8,12 @@
 //! 4 搜索结果、5 视频详情、6 扫码登录（#408）、7 账号管理（#409）、8 登录设备、9 日志表格（#412）、
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
 //! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）、
-//! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）。栈空 = 首页（`page == 0`）。
+//! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）。
+//! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
-//! 按 mid 让 [`crate::space`] 把上一个人重新摆出来。
+//! 按 mid 让 [`crate::space`] 把上一个人重新摆出来。动态详情记动态 id，返回时按 id
+//! 让 [`crate::dyn_detail`] 重摆（它缓存了最近几张卡）。
 //!
 //! 线程模型：只在 UI 线程上动，所以用 `thread_local`。
 
@@ -35,6 +37,8 @@ enum Entry {
     Video(String),
     /// UP 主空间（#459），记 mid。
     Space(i64),
+    /// 动态详情（#494），记动态 id。
+    Dyn(String),
 }
 
 impl Entry {
@@ -43,6 +47,7 @@ impl Entry {
             Self::Page(p) => *p,
             Self::Video(_) => VIDEO_PAGE,
             Self::Space(_) => crate::space::SPACE_PAGE,
+            Self::Dyn(_) => crate::dyn_detail::DYN_DETAIL_PAGE,
         }
     }
 }
@@ -171,6 +176,15 @@ fn open_space_with(mid: i64, from_view_aid: Option<i64>) {
     crate::space::open(mid, from_view_aid);
 }
 
+/// 打开动态详情（#494）：压栈并露出那一页。摆什么由 [`crate::dyn_detail`] 管。
+pub fn open_dyn(id: &str) {
+    if id.is_empty() {
+        return;
+    }
+    push(Entry::Dyn(id.to_owned()));
+    set_page(crate::dyn_detail::DYN_DETAIL_PAGE);
+}
+
 /// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，
 /// 返回时直接回到进详情页之前的那一页。对齐 Flutter：合集是在播放页里切换。
 pub fn replace_video(bvid: &str) {
@@ -284,6 +298,7 @@ pub fn back() {
     match top {
         Some(Entry::Video(bvid)) => crate::detail::open(&bvid),
         Some(Entry::Space(mid)) => crate::space::restore(mid),
+        Some(Entry::Dyn(id)) => crate::dyn_detail::restore(&id),
         _ => {}
     }
 }
@@ -302,5 +317,9 @@ mod tests {
         assert_eq!(Entry::Video("BV1".to_owned()).page(), VIDEO_PAGE);
         assert_eq!(Entry::Page(3).page(), 3);
         assert_eq!(Entry::Space(1).page(), crate::space::SPACE_PAGE);
+        assert_eq!(
+            Entry::Dyn("1".to_owned()).page(),
+            crate::dyn_detail::DYN_DETAIL_PAGE
+        );
     }
 }

@@ -603,6 +603,13 @@ impl DynCard {
         self.basic.as_ref().and_then(|b| b.comment_type) == Some(12)
     }
 
+    /// 这条动态的评论区（[`reply_target`]）。
+    #[must_use]
+    pub fn reply_target(&self) -> Option<DynReplyTarget> {
+        let basic = self.basic.as_ref()?;
+        reply_target(basic.comment_type, basic.comment_id_str.as_deref())
+    }
+
     /// 屏蔽词匹配的文本：图文标题 + 摘要 + 正文 + 稿件 / 合集 / 番剧 / 课程
     /// 标题，按基线 `DynamicsDataModel._getMatchText` 的顺序直接拼接。
     #[must_use]
@@ -1043,10 +1050,114 @@ pub fn open_target(input: &DynOpenInput, force_detail: bool) -> DynOpenTarget {
     }
 }
 
+/// 在动态详情页里点顶部那张卡本身还跳不跳（基线 `DynamicPanel` 的 `isDetail`
+/// 分支）：只有稿件、合集、番剧、课程、直播、直播推荐、收藏夹这几类会跳去
+/// 各自的页面，其余（会进详情的，就是这一页自己）什么也不做。
+#[must_use]
+pub const fn opens_from_detail(kind: DynType) -> bool {
+    matches!(
+        kind,
+        DynType::Av
+            | DynType::UgcSeason
+            | DynType::PgcUnion
+            | DynType::Pgc
+            | DynType::Live
+            | DynType::LiveRcmd
+            | DynType::Medialist
+            | DynType::CoursesSeason
+    )
+}
+
+/// 动态详情的评论区：评论区 id（`oid`）与评论区类型。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DynReplyTarget {
+    pub oid: i64,
+    pub kind: i64,
+}
+
+/// 动态详情的评论区按什么打开（基线 `DynamicDetailController.onInit`）：卡片
+/// `basic` 里的 `comment_type` 非 0、`comment_id_str` 非空且是整数时直接用；
+/// 否则返回 `None`，由宿主按 id 取一次详情，再用详情的 `basic` 判一次。
+///
+/// 与基线的一处差别：基线对解析不了的 `comment_id_str` 直接 `int.parse` 抛异常
+/// （评论区一直转圈）；这里当作没有，走取详情那条路。
+#[must_use]
+pub fn reply_target(
+    comment_type: Option<i64>,
+    comment_id_str: Option<&str>,
+) -> Option<DynReplyTarget> {
+    let kind = comment_type.filter(|&t| t != 0)?;
+    let oid = comment_id_str.filter(|s| !s.is_empty())?.parse().ok()?;
+    Some(DynReplyTarget { oid, kind })
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_media_cards_open_from_detail() {
+        let yes = [
+            "DYNAMIC_TYPE_AV",
+            "DYNAMIC_TYPE_UGC_SEASON",
+            "DYNAMIC_TYPE_PGC_UNION",
+            "DYNAMIC_TYPE_PGC",
+            "DYNAMIC_TYPE_LIVE",
+            "DYNAMIC_TYPE_LIVE_RCMD",
+            "DYNAMIC_TYPE_MEDIALIST",
+            "DYNAMIC_TYPE_COURSES_SEASON",
+        ];
+        for t in yes {
+            assert!(opens_from_detail(DynType::parse(t)), "{t}");
+        }
+        for t in [
+            "DYNAMIC_TYPE_WORD",
+            "DYNAMIC_TYPE_DRAW",
+            "DYNAMIC_TYPE_FORWARD",
+            "DYNAMIC_TYPE_ARTICLE",
+            "DYNAMIC_TYPE_COMMON_SQUARE",
+            "DYNAMIC_TYPE_MUSIC",
+            "DYNAMIC_TYPE_WHATEVER",
+            "",
+        ] {
+            assert!(!opens_from_detail(DynType::parse(t)), "{t}");
+        }
+    }
+
+    #[test]
+    fn reply_target_needs_a_type_and_a_numeric_id() {
+        let t = |ty, id| reply_target(ty, id);
+        assert_eq!(
+            t(Some(11), Some("123")),
+            Some(DynReplyTarget { oid: 123, kind: 11 })
+        );
+        assert_eq!(
+            t(Some(17), Some("9007199254740993")),
+            Some(DynReplyTarget {
+                oid: 9_007_199_254_740_993,
+                kind: 17
+            })
+        );
+        assert_eq!(t(None, Some("123")), None);
+        assert_eq!(t(Some(0), Some("123")), None);
+        assert_eq!(t(Some(11), None), None);
+        assert_eq!(t(Some(11), Some("")), None);
+        assert_eq!(t(Some(11), Some("abc")), None);
+        let card = DynCard {
+            basic: Some(DynBasic {
+                comment_id_str: Some("42".to_owned()),
+                comment_type: Some(1),
+                rid_str: None,
+            }),
+            ..DynCard::default()
+        };
+        assert_eq!(
+            card.reply_target(),
+            Some(DynReplyTarget { oid: 42, kind: 1 })
+        );
+        assert_eq!(DynCard::default().reply_target(), None);
+    }
 
     fn card(id: &str, mid: i64) -> DynCard {
         DynCard {

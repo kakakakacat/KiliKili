@@ -5,7 +5,7 @@
 // 密码 / 短信两个标签（#410）只占位：极验人机验证在 Flutter 靠 WebView，Slint
 // 怎么跑（系统浏览器 + 回环 / 嵌 WebView / 不做）待所有者选，眼下按最保守的
 // 「不做」处理，标签里提示改用扫码。选定后把 PasswordlessHint 换成真表单。
-import { Spinner, TextEdit } from "std-widgets.slint";
+import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { SubPageBar } from "popular_page.slint";
 
@@ -100,18 +100,153 @@ component TabChip inherits Rectangle {
     }
 }
 
-// Cookie 登录（Flutter `loginByCookie`）：说明、输入框（不许输入空白）、登录按钮。
+// 主操作（Flutter `_primaryAction`，#162、#236）：整行填充胶囊，高 56，一屏只有
+// 这一个。左右边距由外层给（和输入框同为 20），宽度本身就是层级。以后密码 /
+// 短信标签（#410）做成真表单时复用。
+component PrimaryAction inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    callback clicked();
+    height: 56px;
+    border-radius: self.height / 2;
+    background: touch.pressed ? Theme.primary.darker(0.15)
+        : touch.has-hover ? Theme.primary.darker(0.08) : Theme.primary;
+    HorizontalLayout {
+        alignment: center;
+        padding-left: 28px;
+        padding-right: 28px;
+        spacing: 8px;
+        Image {
+            source: icon;
+            colorize: Theme.on-primary;
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: label;
+            color: Theme.on-primary;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 多行胶囊输入框（Flutter `_pillInput(multiline: true)`）：填充色、圆角 24、平时
+// 不描边、聚焦时 2px 主色描边；前面一个图标，尾部 × 清空。随内容长高，最多
+// 10 行，再多就在框里滚动。
+component PillTextArea inherits Rectangle {
+    in property <string> placeholder;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> input.text;
+    property <length> line: input.font-size * 1.4;
+    border-radius: 24px;
+    background: Theme.surface-container-highest;
+    border-width: input.has-focus ? 2px : 0px;
+    border-color: Theme.primary;
+    height: max(56px, min(input.preferred-height, root.line * 10) + 36px);
+
+    // 点框里空白处也聚焦。
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+        }
+    }
+
+    Image {
+        x: 12px;
+        y: 16px;
+        width: 24px;
+        height: 24px;
+        source: icon;
+        colorize: Theme.on-surface-variant;
+    }
+
+    flick := Flickable {
+        x: 48px;
+        y: 18px;
+        width: root.width - 48px - 48px;
+        height: root.height - 36px;
+        content-width: self.width;
+        content-height: max(self.height, input.preferred-height);
+        input := TextInput {
+            single-line: false;
+            wrap: char-wrap;
+            // 要写明：默认 0（跟随窗口字号），上面按行数算高会得到 0。
+            font-size: 14px;
+            enabled: root.enabled;
+            color: Theme.on-surface;
+            selection-background-color: Theme.primary-container;
+            // 光标跟随（同 std TextEdit）：超过 10 行在框里滚动时别让光标跑出视野。
+            cursor-position-changed(cpos) => {
+                if (cpos.y + flick.content-y < 0px) {
+                    flick.content-y = min(0px, -cpos.y);
+                } else if (cpos.y + flick.content-y > flick.height - root.line) {
+                    flick.content-y = min(0px, max(flick.height - self.height, flick.height - cpos.y - root.line));
+                }
+            }
+        }
+
+        if input.text == "": Text {
+            width: flick.width;
+            text: root.placeholder;
+            color: Theme.on-surface-variant;
+            font-size: input.font-size;
+        }
+    }
+
+    clear := Rectangle {
+        x: root.width - 48px;
+        y: 4px;
+        width: 48px;
+        height: 48px;
+        border-radius: 24px;
+        background: clear-touch.has-hover ? Theme.on-surface.with-alpha(0.08) : transparent;
+        Image {
+            width: 24px;
+            height: 24px;
+            source: @image-url("icons/close.svg");
+            colorize: Theme.on-surface-variant;
+        }
+
+        clear-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                input.text = "";
+                input.focus();
+            }
+        }
+    }
+}
+
+// Cookie 登录（Flutter `loginByCookie`）：说明、输入框（前面 cookie 图标、尾部
+// × 清空）、整行「登录」主按钮。内容列最宽 625 居中（Flutter `constraintWidth`）。
 component CookieTab inherits Rectangle {
     VerticalLayout {
+        width: min(root.width, 625px);
+        x: (root.width - self.width) / 2;
         alignment: start;
         padding-top: 20px;
-        padding-left: 20px;
-        padding-right: 20px;
-        spacing: 10px;
+        spacing: 0px;
         Text {
             text: "使用Cookie登录";
             color: Theme.on-surface;
             horizontal-alignment: center;
+        }
+
+        Rectangle {
+            height: 10px;
         }
 
         Text {
@@ -121,29 +256,26 @@ component CookieTab inherits Rectangle {
             horizontal-alignment: center;
         }
 
-        input := TextEdit {
-            height: 140px;
-            wrap: char-wrap;
-            placeholder-text: "Cookie";
-            enabled: !Login.cookie-busy;
+        VerticalLayout {
+            padding: 20px;
+            padding-bottom: 10px;
+            input := PillTextArea {
+                placeholder: "Cookie";
+                icon: @image-url("icons/cookie.svg");
+                enabled: !Login.cookie-busy;
+            }
         }
 
-        HorizontalLayout {
-            alignment: center;
-            spacing: 8px;
-            PillButton {
+        // Flutter：输入框下 10 + 按钮上 20。
+        VerticalLayout {
+            padding-top: 20px;
+            padding-left: 20px;
+            padding-right: 20px;
+            PrimaryAction {
                 label: Login.cookie-busy ? "正在验证…" : "登录";
-                icon: @image-url("icons/person.svg");
+                icon: @image-url("icons/login.svg");
                 clicked => {
                     Login.cookie-login(input.text);
-                }
-            }
-
-            PillButton {
-                label: "清空";
-                icon: @image-url("icons/close.svg");
-                clicked => {
-                    input.text = "";
                 }
             }
         }

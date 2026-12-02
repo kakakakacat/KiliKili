@@ -38,9 +38,9 @@ import 'package:kilikili/pages/video/post_panel/view.dart';
 import 'package:kilikili/pages/video/widgets/header_control.dart';
 import 'package:kilikili/plugin/pl_player/controller.dart';
 import 'package:kilikili/rust/api/playback_speed.dart';
+import 'package:kilikili/rust/api/player_gesture.dart';
 import 'package:kilikili/plugin/pl_player/models/bottom_control_type.dart';
 import 'package:kilikili/plugin/pl_player/models/data_status.dart';
-import 'package:kilikili/plugin/pl_player/models/double_tap_type.dart';
 import 'package:kilikili/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:kilikili/plugin/pl_player/models/gesture_type.dart';
 import 'package:kilikili/plugin/pl_player/models/video_fit_type.dart';
@@ -1042,10 +1042,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     final curPos =
         plPlayerController.seekToPos?.inMilliseconds ??
         plPlayerController.seekPosition.value * 1000;
-    final posDelta = (plPlayerController.sliderScale * dx / maxWidth).round();
-    final newPos = (curPos + posDelta).clamp(
-      0,
-      plPlayerController.durationInMilliseconds,
+    final newPos = playerSeekTargetMs(
+      currentMs: curPos.round(),
+      dx: dx,
+      width: maxWidth,
+      scaleMs: plPlayerController.sliderScale,
+      durationMs: plPlayerController.durationInMilliseconds,
     );
     final seconds = newPos ~/ 1000;
     plPlayerController
@@ -1074,44 +1076,28 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   void _onPanUpdate(ScaleUpdateDetails details) {
     if (_gestureType == null) {
+      // 归类规则（三倍主导、竖滑三等分、开关）在 `bili_domain::player_gesture`。
       final cumulativeDelta = details.localFocalPoint - _initialFocalPoint!;
-      if (cumulativeDelta.distanceSquared < 1) return;
-      final dx = cumulativeDelta.dx.abs();
-      final dy = cumulativeDelta.dy.abs();
-      if (dx > 3 * dy) {
-        _onHorizontalDragStart();
-        _gestureType = .horizontal;
-      } else if (dy > 3 * dx) {
-        if (!plPlayerController.enableSlideVolumeBrightness &&
-            !plPlayerController.enableSlideFS) {
-          return;
-        }
-
-        final double tapPosition = details.localFocalPoint.dx;
-        final double sectionWidth = maxWidth / 3;
-        if (tapPosition < sectionWidth) {
-          if (!plPlayerController.enableSlideVolumeBrightness) {
-            return;
-          }
-          // 左边区域
-          if (PlatformUtils.isDesktop) {
-            _gestureType = .right;
-          } else {
-            _gestureType = .left;
-          }
-        } else if (tapPosition < sectionWidth * 2) {
-          if (!plPlayerController.enableSlideFS) {
-            return;
-          }
-          // 全屏
+      final kind = classifyPlayerPan(
+        dx: cumulativeDelta.dx,
+        dy: cumulativeDelta.dy,
+        x: details.localFocalPoint.dx,
+        width: maxWidth,
+        slideVolumeBrightness: plPlayerController.enableSlideVolumeBrightness,
+        slideFullscreen: plPlayerController.enableSlideFS,
+        hasBrightness: !PlatformUtils.isDesktop,
+      );
+      switch (kind) {
+        case PlayerPanKind.seek:
+          _onHorizontalDragStart();
+          _gestureType = .horizontal;
+        case PlayerPanKind.brightness:
+          _gestureType = .left;
+        case PlayerPanKind.fullscreen:
           _gestureType = .center;
-        } else {
-          if (!plPlayerController.enableSlideVolumeBrightness) {
-            return;
-          }
-          // 右边区域
+        case PlayerPanKind.volume:
           _gestureType = .right;
-        }
+        case null:
       }
       return;
     }
@@ -1122,10 +1108,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       // live模式下禁用
       if (plPlayerController.isLive) return;
 
-      final height = maxHeight * 0.125;
-      if (details.localFocalPoint.dy <= height &&
-          (details.localFocalPoint.dx >= maxWidth * 0.875 ||
-              details.localFocalPoint.dx <= maxWidth * 0.125)) {
+      if (playerInSeekCancelZone(
+        x: details.localFocalPoint.dx,
+        y: details.localFocalPoint.dy,
+        width: maxWidth,
+        height: maxHeight,
+      )) {
         if (!plPlayerController.hasToasted) {
           plPlayerController
             ..seekToPos = null
@@ -1160,32 +1148,25 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       _onHorizontalDragUpdate(delta.dx);
     } else if (_gestureType == .left) {
       // 左边区域 👈
-      final double level = maxHeight * 3;
-      final double brightness = (_brightnessValue.value - delta.dy / level)
-          .clamp(0.0, 1.0);
-      setBrightness(brightness);
+      setBrightness(
+        playerBrightnessAfterPan(
+          brightness: _brightnessValue.value,
+          dy: delta.dy,
+          height: maxHeight,
+        ),
+      );
     } else if (_gestureType == .center) {
-      // 全屏
-      const double threshold = 2.5; // 滑动阈值
-      double cumulativeDy = details.localFocalPoint.dy - _initialFocalPoint!.dy;
-
-      void fullScreenTrigger(bool status) {
-        plPlayerController.triggerFullScreen(status: status);
-      }
-
-      if (cumulativeDy > threshold) {
+      // 全屏：方向阈值与反转规则在 `bili_domain::player_gesture`。
+      final swipe = playerFullscreenSwipe(
+        cumulativeDy: details.localFocalPoint.dy - _initialFocalPoint!.dy,
+        fullscreen: isFullScreen,
+        reverse: plPlayerController.fullScreenGestureReverse,
+      );
+      if (swipe.settled) {
+        // 判过方向就不再处理；center_up / center_down 只用来标记这一点。
         _gestureType = .center_down;
-        if (isFullScreen ^ plPlayerController.fullScreenGestureReverse) {
-          fullScreenTrigger(
-            plPlayerController.fullScreenGestureReverse,
-          );
-        }
-      } else if (cumulativeDy < -threshold) {
-        _gestureType = .center_up;
-        if (!isFullScreen ^ plPlayerController.fullScreenGestureReverse) {
-          fullScreenTrigger(
-            !plPlayerController.fullScreenGestureReverse,
-          );
+        if (swipe.target case final target?) {
+          plPlayerController.triggerFullScreen(status: target);
         }
       }
     } else if (_gestureType == .right) {
@@ -1194,10 +1175,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         'setVolume',
         const Duration(milliseconds: 20),
         () => plPlayerController.setVolume(
-          clampDouble(
-            plPlayerController.volume.value - delta.dy / (maxHeight * 0.5),
-            0.0,
-            plPlayerController.maxVolume,
+          playerVolumeAfterPan(
+            volume: plPlayerController.volume.value,
+            dy: delta.dy,
+            height: maxHeight,
+            max: plPlayerController.maxVolume,
           ),
         ),
       );
@@ -1216,17 +1198,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     if (plPlayerController.isLive || plPlayerController.controlsLock.value) {
       return;
     }
-    final double tapPosition = details.localPosition.dx;
-    final double sectionWidth = maxWidth / 4;
-    DoubleTapType type;
-    if (tapPosition < sectionWidth) {
-      type = DoubleTapType.left;
-    } else if (tapPosition < sectionWidth * 3) {
-      type = DoubleTapType.center;
-    } else {
-      type = DoubleTapType.right;
-    }
-    plPlayerController.doubleTapFuc(type);
+    plPlayerController.doubleTapFuc(details.localPosition.dx, maxWidth);
   }
 
   void _onTapUp(TapUpDetails details) {
@@ -1294,16 +1266,13 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   StreamSubscription<bool>? _danmakuListener;
 
-  static const _kOffsetThreshold = 25.0;
-  bool _isPositionAllowed(Offset offset) {
-    if (offset.dx < _kOffsetThreshold ||
-        offset.dy < _kOffsetThreshold ||
-        offset.dx > maxWidth - _kOffsetThreshold ||
-        offset.dy > maxHeight - _kOffsetThreshold) {
-      return false;
-    }
-    return true;
-  }
+  /// 贴边按下的让给系统手势；边距在 `bili_domain::player_gesture`。
+  bool _isPositionAllowed(Offset offset) => playerPanStartAllowed(
+    x: offset.dx,
+    y: offset.dy,
+    width: maxWidth,
+    height: maxHeight,
+  );
 
   /// 鼠标中键/右键全屏切换的挂起项：(进入全屏, 应用内全屏)。
   /// 在鼠标按下时启动原生全屏过渡会与本次点击重叠，窗口可能卡在半过渡状态
@@ -1369,14 +1338,13 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     if (plPlayerController.controlsLock.value) return;
     if (_gestureType == null) {
       final pan = event.pan;
-      if (pan.distanceSquared < 1) return;
-      final dx = pan.dx.abs();
-      final dy = pan.dy.abs();
-      if (dx > 3 * dy) {
-        _onHorizontalDragStart();
-        _gestureType = .horizontal;
-      } else if (dy > 3 * dx) {
-        _gestureType = .right;
+      switch (classifyPlayerTrackpadPan(dx: pan.dx, dy: pan.dy)) {
+        case PlayerPanKind.seek:
+          _onHorizontalDragStart();
+          _gestureType = .horizontal;
+        case PlayerPanKind.volume:
+          _gestureType = .right;
+        case _:
       }
       return;
     }
@@ -1394,11 +1362,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         'setVolume',
         const Duration(milliseconds: 20),
         () => plPlayerController.setVolume(
-          clampDouble(
-            plPlayerController.volume.value -
-                event.localPanDelta.dy / (maxHeight * 0.5),
-            0.0,
-            plPlayerController.maxVolume,
+          playerVolumeAfterPan(
+            volume: plPlayerController.volume.value,
+            dy: event.localPanDelta.dy,
+            height: maxHeight,
+            max: plPlayerController.maxVolume,
           ),
         ),
       );

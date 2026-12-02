@@ -17,6 +17,7 @@
 //! `AlreadySet`）。播放器在启动时就装上，别的模块以后要用 GL 回调得与这里合并。
 
 mod fetch;
+mod gesture;
 mod gl;
 mod mpv;
 mod sys;
@@ -190,6 +191,10 @@ pub fn install(
     });
     p.on_step_speed(step_speed);
     p.on_long_press(long_press);
+    p.on_pan_start(gesture::pan_start);
+    p.on_pan_move(gesture::pan_move);
+    p.on_pan_end(gesture::pan_end);
+    p.on_double_tap(gesture::double_tap);
     with_core(|c| show_speed(c, app));
     p.on_surface_resized(|w, h| {
         with_core(|c| {

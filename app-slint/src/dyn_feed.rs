@@ -31,12 +31,16 @@
 //! 点赞与右上角菜单（#493）在 `dyn_menu.rs`：这里给它查卡片（[`card_for_menu`]）、
 //! 改完写回（[`update_card`]）、摘掉一条（[`remove_card`]）和临时屏蔽
 //! （[`temp_block`]：本次运行内，之后各标签取数都滤掉这个人，UP 标签除外）。
-//! 转发、话题还没迁，点了先提示。
+//! 转发还没迁，点了先提示。
 //!
 //! **动态详情**（#494）在 `dyn_detail.rs`：详情页顶部那张卡借这里的第
 //! [`DETAIL_TAB`] 个「标签」摆（不进标签栏，只有一行），卡片上的点击、点赞、菜单
 //! 与图片回填全都照常按（标签, 行）走。点卡片（基线 `pushDynDetail`）与评论按钮
 //! 进详情；在详情页里点那张卡本身，只有稿件、直播之类会跳走（基线 `isDetail`）。
+//!
+//! **话题页**（#496）在 `topic.rs`：话题 feed 借这里的第 [`TOPIC_TAB`] 个「标签」摆
+//! （同样不进标签栏），取数、翻页、排序由 `topic.rs` 管，这里只建行
+//! （[`put_cards`]）。卡片上的话题标签与话题链接进话题页。
 //!
 //! 调试：`KK_NAV=…:dyn`、`dyn-tab=n`、`dyn-open=n`、`dyn-orig=n`、`dyn-author=n`、
 //! `dyn-unfold=n`、`dyn-part=n,p`（第 n 行的可点处 p，见 `DynFeed.part`）、
@@ -85,6 +89,9 @@ const TABS: [(DynTab, &str); 5] = [
 
 /// 动态详情页（#494）那张卡用的「标签」下标：排在五个标签之后，不进标签栏。
 pub const DETAIL_TAB: usize = TABS.len();
+
+/// 话题页（#496）的动态卡用的「标签」下标：排在详情之后，不进标签栏。
+pub const TOPIC_TAB: usize = TABS.len() + 1;
 
 /// 未读数多久取一次（基线 `Pref.dynamicPeriod` 默认 5 分钟；设置随模块 10）。
 const UNREAD_PERIOD: Duration = Duration::from_secs(5 * 60);
@@ -169,11 +176,12 @@ fn toast(text: &str) {
 
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
-    // 五个标签之后多一个给动态详情（`DETAIL_TAB`），它从不自己取数。
+    // 五个标签之后多一个给动态详情（`DETAIL_TAB`）、一个给话题页
+    // （`TOPIC_TAB`），它们从不自己取数。
     let tabs: Vec<Tab> = TABS
         .iter()
         .map(|&(kind, _)| kind)
-        .chain([DynTab::All])
+        .chain([DynTab::All, DynTab::All])
         .map(|kind| Tab {
             kind,
             cards: Vec::new(),
@@ -212,11 +220,17 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_opened(opened);
     ui.on_select(|i| select(usize::try_from(i).unwrap_or(0)));
     ui.on_refresh(|i| refresh(usize::try_from(i).unwrap_or(0)));
-    ui.on_retry(|i| retry(usize::try_from(i).unwrap_or(0)));
-    ui.on_load_more(|i| load(usize::try_from(i).unwrap_or(0), false));
+    ui.on_retry(|i| match usize::try_from(i).unwrap_or(0) {
+        TOPIC_TAB => crate::topic::retry(),
+        i => retry(i),
+    });
+    ui.on_load_more(|i| match usize::try_from(i).unwrap_or(0) {
+        TOPIC_TAB => crate::topic::more(),
+        i => load(i, false),
+    });
     ui.on_open(open);
     ui.on_open_author(open_author);
-    ui.on_open_topic(|_, _, _| toast("「话题」还没迁移到这个版本"));
+    ui.on_open_topic(open_topic);
     ui.on_link(|t, url| link(t, url.as_str()));
     ui.on_part(part);
     ui.on_unfold(unfold);
@@ -1457,6 +1471,11 @@ pub fn open_link(url: Option<&str>) {
     if crate::article::open_url(url) {
         return;
     }
+    // 话题链接进话题页（#496）。
+    if let Some(id) = bili_domain::dyn_list::topic_link(url) {
+        crate::topic::open(&id, "");
+        return;
+    }
     let web = if url.starts_with("//") {
         format!("https:{url}")
     } else if url.starts_with("http://") || url.starts_with("https://") {
@@ -1603,6 +1622,46 @@ pub fn detail_rows() -> Option<ModelRc<DynRow>> {
     .flatten()
 }
 
+// ─────────────────────────── 给话题页用（#496） ───────────────────────────
+
+/// 第 ti 个「标签」（话题页用 [`TOPIC_TAB`]）摆上 `cards`：`fresh` 时先清空并回顶，
+/// 否则接在后面。话题 feed 不判折叠（基线不判），一律摆出来。
+pub fn put_cards(ti: usize, cards: Vec<DynCard>, fresh: bool) {
+    with_state(|s| {
+        let (now, off) = clock();
+        let covers = s.covers.clone();
+        let Some(t) = s.tabs.get_mut(ti) else {
+            return;
+        };
+        if fresh {
+            t.generation += 1;
+            t.cards.clear();
+            t.folded.clear();
+            t.row_card.clear();
+            t.links.clear();
+            t.rows.set_vec(Vec::new());
+        }
+        let from = t.rows.row_count();
+        for mut card in cards {
+            card.visible = Some(true);
+            card.fold = None;
+            let (r, folded) = row(&covers, t, &card, now, off);
+            t.rows.push(r);
+            t.row_card.push(t.cards.len());
+            t.folded.push(folded);
+            t.cards.push(card);
+        }
+        t.phase = FeedPhase::Ready;
+        let to = t.rows.row_count();
+        load_images(s, ti, from..to);
+    });
+}
+
+/// 第 ti 个「标签」的行模型（话题页的列表绑它）。
+pub fn tab_rows(ti: usize) -> Option<ModelRc<DynRow>> {
+    with_state(|s| s.tabs.get(ti).map(|t| ModelRc::from(t.rows.clone()))).flatten()
+}
+
 // ─────────────────────────── 给菜单用（#493） ───────────────────────────
 
 /// 第 t 个标签第 i 行的卡片（本条），连同标签下标与卡片在 `cards` 里的下标。
@@ -1681,6 +1740,18 @@ pub fn temp_block(ti: usize, id: &str, mid: i64) {
     }
 }
 
+/// 点卡片上的话题标签（基线 `content_panel` 的 `module_dynamic.topic`）：进话题页。
+fn open_topic(t: i32, i: i32, orig: bool) {
+    let Some((card, _)) = card_at(t, i, orig) else {
+        return;
+    };
+    let topic = card.content.as_ref().and_then(|c| c.topic.as_ref());
+    if let Some(id) = topic.and_then(|t| t.id) {
+        let name = topic.and_then(|t| t.name.as_deref()).unwrap_or_default();
+        crate::topic::open(&id.to_string(), name);
+    }
+}
+
 /// 点头像 / 昵称：普通用户进空间（基线只有 `AUTHOR_TYPE_NORMAL` 可点）。
 fn open_author(t: i32, i: i32, orig: bool) {
     let Some((card, _)) = card_at(t, i, orig) else {
@@ -1727,7 +1798,7 @@ fn link(t: i32, url: &str) {
 
 /// `KK_NAV` 的 `dyn…`（`rest` 是去掉 `dyn` 之后的部分）：空 = 进动态页，
 /// `-tab=n` 切标签，`-open=n` / `-orig=n` 点第 n 条 / 它的原动态，
-/// `-author=n` 点第 n 条的头像，`-scroll=n` 往下滚 n 屏，`-unfold=n` 展开第 n 行的
+/// `-author=n` 点第 n 条的头像，`-topic=n` 点第 n 条的话题标签（#496），`-scroll=n` 往下滚 n 屏，`-unfold=n` 展开第 n 行的
 /// 折叠条，`-part=n,p` 点第 n 行的可点处 p，`-vote=<id>` 开投票面板，
 /// `-vote-pick=i` 点投票面板的第 i 项；`-up…` 交给 `dyn_up::debug_run`（横条），
 /// `-like=` / `-menu…` / `-confirm=` / `-choice…` 交给 `dyn_menu::debug_run`；
@@ -1735,10 +1806,13 @@ fn link(t: i32, url: &str) {
 pub fn debug_run(rest: &str) -> bool {
     let num = |p: &str| rest.strip_prefix(p).and_then(|n| n.parse::<i32>().ok());
     // 在动态详情页上时，点赞 / 菜单之类按详情页那张卡算。
-    let on_detail =
-        window().is_some_and(|app| app.get_page() == crate::dyn_detail::DYN_DETAIL_PAGE);
+    let page = window().map(|app| app.get_page());
+    let on_detail = page == Some(crate::dyn_detail::DYN_DETAIL_PAGE);
     let current = if on_detail {
         i32::try_from(DETAIL_TAB).unwrap_or(0)
+    } else if page == Some(crate::topic::TOPIC_PAGE) {
+        // 话题页上点卡片、点赞之类按话题页的列表算（#496）。
+        i32::try_from(TOPIC_TAB).unwrap_or(0)
     } else {
         with_state(|s| i32::try_from(s.current).unwrap_or(0)).unwrap_or(0)
     };
@@ -1768,6 +1842,8 @@ pub fn debug_run(rest: &str) -> bool {
         }
     } else if let Some(n) = num("-author=") {
         open_author(current, n, false);
+    } else if let Some(n) = num("-topic=") {
+        open_topic(current, n, false);
     } else if let Some(n) = num("-unfold=") {
         unfold(current, n);
     } else if let Some((n, p)) = rest

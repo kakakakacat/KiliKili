@@ -16,8 +16,8 @@
 //!   底栏批量改状态；改了状态的项挪到目标子标签的列表头部（那个子标签取过时）。
 //!   课堂、专栏卡片的「×」与话题的长按 / 右键先确认再取消收藏；笔记长按 / 右键
 //!   多选后删除。
-//! - **点开**：番剧播放、课程、专栏、笔记、话题页都还没迁到 Slint，一律提示
-//!   （与收藏夹详情里点番剧一样）。
+//! - **点开**：话题进话题页（#496）；番剧播放、课程、专栏、笔记都还没迁到
+//!   Slint，一律提示（与收藏夹详情里点番剧一样）。
 //!
 //! 调试：`KK_NAV=…:fav-tab=n` 切到第 n 个标签（0 起，0 是视频），
 //! `fav-sub=n` 切子标签，`fav-tab-select=n` 长按第 n 项，`fav-tab-action=n`
@@ -783,17 +783,24 @@ fn clicked(i: i32) {
             publish(s);
             return None;
         }
-        Some(kind)
+        let entry = l.entries.get(row).cloned();
+        Some((kind, entry))
     })
     .flatten();
-    // 点开的页面都还没迁（与收藏夹详情里点番剧一样提示）。
-    match open {
+    // 话题进话题页（#496，基线 `/dynTopic`）；其余点开的页面都还没迁（与收藏夹
+    // 详情里点番剧一样提示）。
+    if let Some((_, Some(Entry::Topic(t)))) = &open {
+        if let Some(id) = t.id {
+            crate::topic::open(&id.to_string(), t.name.as_deref().unwrap_or_default());
+        }
+        return;
+    }
+    match open.map(|(k, _)| k) {
         Some(Kind::Pgc(_)) => not_migrated("番剧播放"),
         Some(Kind::Cheese) => not_migrated("课程播放"),
         Some(Kind::Article) => not_migrated("专栏"),
         Some(Kind::Note) => not_migrated("笔记"),
-        Some(Kind::Topic) => not_migrated("话题"),
-        None => {}
+        Some(Kind::Topic) | None => {}
     }
 }
 

@@ -137,6 +137,10 @@
 //! - 图文 / 专栏（#495）：`article=opus:<id>`、`article=read:<cv>`、`article-tap=n`、
 //!   `article-action=k`（0 转发、1 收藏、2 评论、3 点赞）、`article-collection`；
 //!   文集 `article-list=<id>`、`article-list-open=n`。
+//! - 话题（#496）：`topic=<话题 id>`、`topic-sort=k`、`topic-unfold`、
+//!   `topic-action=k`（0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人）；
+//!   话题推荐 `topic-rcmd`、`topic-rcmd-open=n`；`dyn-topic=n` 点第 n 条卡片的
+//!   话题标签；话题页上 `dyn-open=n`、`dyn-like=n`、`dyn-menu=n` 作用于话题页的卡片。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -200,6 +204,7 @@ mod store;
 mod sub;
 mod theme;
 mod toast;
+mod topic;
 mod user_logs;
 mod window;
 
@@ -343,6 +348,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     dyn_vote::install(&app, rt.handle().clone(), session.clone());
     dyn_menu::install(&app, rt.handle().clone(), session.clone());
     dyn_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    topic::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     article::install(
         &app,
         rt.handle().clone(),
@@ -643,6 +649,12 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 图文 / 专栏与文集（#495），见 `article::debug_run`。
                 article::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("topic")
+                .filter(|r| r.starts_with(['-', '=']))
+            {
+                // 话题页与话题推荐（#496），见 `topic::debug_run`。
+                topic::debug_run(rest);
             } else if let Some(rest) = action
                 .strip_prefix("dyn")
                 .filter(|r| r.is_empty() || r.starts_with('-'))

@@ -142,6 +142,14 @@ pub mod api {
     pub const DEL_NOTE: &str = "/x/note/del";
     pub const FAV_TOPIC_LIST: &str = "/x/topic/web/fav/list";
     pub const DEL_FAV_TOPIC: &str = "/x/topic/fav/sub/cancel";
+    // 话题页（#496），基线 `Api.topicTop` / `topicFeed` / `topicFold` /
+    // `dynTopicRcmd` / `addFavTopic` / `likeTopic`
+    pub const TOPIC_TOP: &str = "https://app.bilibili.com/x/topic/web/details/top";
+    pub const TOPIC_FEED: &str = "/x/polymer/web-dynamic/v1/feed/topic";
+    pub const TOPIC_FOLD: &str = "/x/topic/web/details/fold";
+    pub const TOPIC_RCMD: &str = "/x/topic/web/dynamic/rcmd";
+    pub const ADD_FAV_TOPIC: &str = "/x/topic/fav/sub/add";
+    pub const LIKE_TOPIC: &str = "/x/topic/like";
     pub const FAV_PUGV: &str = "/pugv/app/web/favorite/page";
     pub const DEL_FAV_PUGV: &str = "/pugv/app/web/favorite/del";
     // 关注 / 粉丝（#429），基线 `Api.followings` / `fans` / `followUpTag` /

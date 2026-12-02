@@ -290,6 +290,9 @@ fn open_with(t: i32, i: i32, all: bool) {
     } else if tab == crate::dyn_feed::DETAIL_TAB {
         // 动态详情（基线 `DynamicDetailPage` 传可见范围、编辑、互动设置）。
         DynMenuOps::DETAIL
+    } else if tab == crate::dyn_feed::TOPIC_TAB {
+        // 话题页（基线 `DynTopicPage` 的 `DynamicPanel` 不传任何写操作）。
+        DynMenuOps::NONE
     } else {
         DynMenuOps::FEED
     };

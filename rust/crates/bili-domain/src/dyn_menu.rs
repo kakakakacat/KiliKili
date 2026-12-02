@@ -293,6 +293,37 @@ pub const fn set_top_label(is_top: bool) -> &'static str {
     if is_top { "取消置顶" } else { "置顶" }
 }
 
+/// 卡片右上角的置顶标签文字（基线 `ModuleTag(text: '置顶')`）。
+pub const TOP_TAG: &str = "置顶";
+
+/// 空间动态置顶 / 取消置顶成功后，列表怎么变（基线
+/// `MemberDynamicsController.onSetTop`）：先把第一条的置顶标记清掉（基线认定
+/// 原来置顶的那条在第一条）；置顶时再给这条打上标记并挪到第一条。取消置顶
+/// 不挪位置。`was_top` 是操作前这条是不是置顶。
+///
+/// 现在只有 Slint 在用：Flutter 的空间动态列表还是 Dart `DynamicItemModel`，
+/// `MemberDynamicsController.onSetTop` 暂留同一套 Dart 实现，随动态卡片改接
+/// FRB（删 `DynamicItemModel`）时改调这里（#499）。
+pub fn apply_space_set_top(cards: &mut Vec<DynCard>, id: &str, was_top: bool) {
+    fn mark(card: &mut DynCard, top: bool) {
+        card.tag = top.then(|| TOP_TAG.to_owned());
+        if let Some(a) = card.author.as_mut() {
+            a.is_top = Some(top);
+        }
+    }
+    if let Some(first) = cards.first_mut() {
+        mark(first, false);
+    }
+    if was_top {
+        return;
+    }
+    if let Some(i) = cards.iter().position(|c| c.id_str.as_deref() == Some(id)) {
+        let mut card = cards.remove(i);
+        mark(&mut card, true);
+        cards.insert(0, card);
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -478,5 +509,59 @@ mod tests {
         assert_eq!(share_url("123"), "https://www.bilibili.com/opus/123");
         assert_eq!(set_top_label(true), "取消置顶");
         assert_eq!(set_top_label(false), "置顶");
+    }
+
+    fn card(id: &str, top: bool) -> DynCard {
+        DynCard {
+            id_str: Some(id.to_owned()),
+            tag: top.then(|| TOP_TAG.to_owned()),
+            author: Some(crate::dyn_card::DynAuthor {
+                is_top: Some(top),
+                ..Default::default()
+            }),
+            ..DynCard::default()
+        }
+    }
+
+    fn ids(cards: &[DynCard]) -> Vec<(&str, Option<&str>, Option<bool>)> {
+        cards
+            .iter()
+            .map(|c| {
+                (
+                    c.id_str.as_deref().unwrap_or_default(),
+                    c.tag.as_deref(),
+                    c.author.as_ref().and_then(|a| a.is_top),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn space_set_top_moves_to_front_and_clears_old_top() {
+        let mut cards = vec![card("a", true), card("b", false), card("c", false)];
+        apply_space_set_top(&mut cards, "c", false);
+        assert_eq!(
+            ids(&cards),
+            [
+                ("c", Some("置顶"), Some(true)),
+                ("a", None, Some(false)),
+                ("b", None, Some(false)),
+            ]
+        );
+    }
+
+    #[test]
+    fn space_cancel_top_clears_first_without_moving() {
+        let mut cards = vec![card("a", true), card("b", false)];
+        apply_space_set_top(&mut cards, "a", true);
+        assert_eq!(
+            ids(&cards),
+            [("a", None, Some(false)), ("b", None, Some(false))]
+        );
+        // 找不到这条时也只清第一条（基线同）。
+        let mut cards = vec![card("a", true)];
+        apply_space_set_top(&mut cards, "x", false);
+        assert_eq!(ids(&cards), [("a", None, Some(false))]);
+        apply_space_set_top(&mut Vec::new(), "x", false);
     }
 }

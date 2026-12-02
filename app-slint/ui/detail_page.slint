@@ -35,7 +35,7 @@ export struct PartRow {
 }
 
 // 分享菜单的四个动作（#389）。
-export enum ShareAction { copy, copy-precise, open-external, system }
+export enum ShareAction { copy, copy-precise, open-external, system, dynamic }
 
 // 由 Rust（src/detail.rs）写入。
 export global DetailFeed {
@@ -95,6 +95,8 @@ export global DetailFeed {
     // 「精确分享」）。`share-system`：移动端才有系统分享（桌面不显示，基线同）。
     in property <bool> share-precise;
     in property <bool> share-system;
+    // 登录了才有「分享至动态」（#499，基线 `if (isLogin)`），`share-prepare` 时定。
+    in property <bool> share-login;
     callback share-prepare();
     callback share-run(ShareAction);
     // 调试出图（`KK_NAV=…:share=menu`）：每加一就弹一次菜单。
@@ -237,7 +239,7 @@ component ShareButton inherits ActionItem {
 
     menu := PopupWindow {
         width: 200px;
-        height: (DetailFeed.share-system ? 3 : 2) * 40px + 16px;
+        height: (2 + (DetailFeed.share-system ? 1 : 0) + (DetailFeed.share-login ? 1 : 0)) * 40px + 16px;
         x: root.width - self.width;
         y: root.height;
         Rectangle {
@@ -290,6 +292,13 @@ component ShareButton inherits ActionItem {
                     text: "分享视频";
                     clicked => {
                         DetailFeed.share-run(ShareAction.system);
+                    }
+                }
+
+                if DetailFeed.share-login: ShareRow {
+                    text: "分享至动态";
+                    clicked => {
+                        DetailFeed.share-run(ShareAction.dynamic);
                     }
                 }
             }

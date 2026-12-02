@@ -10,7 +10,7 @@
 // 取数、关系状态、标签过滤与初始标签在 Rust（src/space.rs、
 // `bili_domain::space_rules`），这里只摆放、把点击交回去。「主页」见
 // space_home.slint（#461），「投稿」见 space_video.slint（#462–#464），「收藏 /
-// 追番 / 课堂 / 小店」见 space_tabs.slint（#465），「动态」还是占位。
+// 追番 / 课堂 / 小店」见 space_tabs.slint（#465），「动态」见 space_dyn.slint（#499）。
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
@@ -22,6 +22,7 @@ import { SpaceHomeBody } from "space_home.slint";
 import { SpaceVideoBody, SpaceVideo, LocateButton } from "space_video.slint";
 import { SpacePosts, PostsFilterButton, PostsFilterDialog } from "space_posts.slint";
 import { SpaceTabsBody, SpaceTabs } from "space_tabs.slint";
+import { SpaceDynBody, SpaceDyn } from "space_dyn.slint";
 
 // UID 后面那一排标签（IP 属地、学校……）。`link` 为真时可点、染次要色。
 export struct SpaceTag {
@@ -1106,8 +1107,21 @@ export component SpacePage inherits Rectangle {
                 }
             }
 
-            // 其余标签：由后续单填，先放占位（基线没认出来的标签也是居中写标题）。
-            if Space.tab-params[Space.tab] != "home" && Space.tab-params[Space.tab] != "contribute" && !root.on-tabs: Rectangle {
+            // 动态（#499）：列宽同动态页，居中。
+            if root.on-dyn: Rectangle {
+                height: max(240px, dyn-body.preferred-height);
+                dyn-body := SpaceDynBody {
+                    x: (parent.width - self.width) / 2;
+                    y: 0;
+                    width: min(parent.width, 480px);
+                    view: SpaceDyn.space;
+                    card-tab: SpaceDyn.space-tab;
+                    which: 0;
+                }
+            }
+
+            // 其余标签：基线没认出来的标签居中写标题。
+            if Space.tab-params[Space.tab] != "home" && Space.tab-params[Space.tab] != "contribute" && !root.on-tabs && !root.on-dyn: Rectangle {
                 height: max(240px, sv.height - 46px);
                 Text {
                     y: 0;
@@ -1157,6 +1171,21 @@ export component SpacePage inherits Rectangle {
         }
     }
     property <int> tabs-count: SpaceTabs.count;
+
+    // 动态到底加载（#499），同投稿。
+    property <bool> on-dyn: cur-param == "dynamic";
+    property <bool> dyn-near-end: on-dyn && SpaceDyn.space.phase == FeedPhase.ready && SpaceDyn.space.items.length > 0 && sv.visible-height - sv.content-y >= content.preferred-height - 400px;
+    changed dyn-near-end => {
+        if dyn-near-end {
+            SpaceDyn.load-more(0);
+        }
+    }
+    property <int> dyn-count: SpaceDyn.space.items.length;
+    changed dyn-count => {
+        if dyn-near-end {
+            SpaceDyn.load-more(0);
+        }
+    }
 
     if on-contribute && SpaceVideo.locate-shown: LocateButton {
         x: parent.width - self.width - 16px;

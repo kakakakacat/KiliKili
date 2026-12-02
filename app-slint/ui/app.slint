@@ -80,6 +80,8 @@ export { DynDetail, DynUserRow, DynRepostRow } from "dyn_detail.slint";
 import { ArticlePage, ArticleListPage, ArticleFeed, ArticleListFeed } from "article_page.slint";
 import { TopicPage, TopicRcmdPage, TopicFeed, TopicRcmd } from "topic_page.slint";
 export { TopicFeed, TopicRcmd, TopicRcmdRow } from "topic_page.slint";
+import { MyDynPage, SpaceDyn } from "space_dyn.slint";
+export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
 export { FollowType } from "follow_type.slint";
@@ -414,6 +416,8 @@ export component AppWindow inherits Window {
             article-page.scroll-pages(n);
         } else if page == 43 {
             topic-page.scroll-pages(n);
+        } else if page == 45 {
+            my-dyn-page.scroll-pages(n);
         } else if current-tab == 0 {
             live-page.scroll-pages(n);
         } else if current-tab == 4 {
@@ -501,6 +505,8 @@ export component AppWindow inherits Window {
             TopicFeed.refresh();
         } else if page == 44 {
             TopicRcmd.retry();
+        } else if page == 45 {
+            SpaceDyn.refresh(1);
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -1034,6 +1040,14 @@ export component AppWindow inherits Window {
         // 话题推荐（#496）。
         TopicRcmdPage {
             visible: page == 44;
+            back => {
+                root.back();
+            }
+        }
+
+        // 我的动态（#499）：常驻，从卡片点进详情 / 空间再返回时列表与滚动位置还在。
+        my-dyn-page := MyDynPage {
+            visible: page == 45;
             back => {
                 root.back();
             }

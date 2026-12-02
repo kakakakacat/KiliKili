@@ -6,7 +6,7 @@
 //
 // 取数、到底判定、点开去哪、角标、资源串在 Rust（src/fav.rs、
 // src/fav_detail.rs、`bili_domain::mine`），这里只摆放、把点击交回去。
-// 「播放全部」见 `play_all.rs`（#433），「分享至动态」属模块 7；「编辑信息 / 排序 / 新建」的页面在 fav_edit.slint（#425）。
+// 「播放全部」见 `play_all.rs`（#433），「分享至动态」开 #497 的转发面板（#499）；「编辑信息 / 排序 / 新建」的页面在 fav_edit.slint（#425）。
 import { ListView, ScrollView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CardText, Stat } from "cover_card.slint";
@@ -121,6 +121,8 @@ export global FavDetail {
     callback share();
     // 收藏 / 取消收藏这个（别人的）收藏夹。
     callback toggle-fav();
+    // 「分享至动态」（#499，公开的收藏夹才有）。
+    callback share-dyn();
     // 菜单：排序与编辑信息（#425）、清除失效内容、删除收藏夹。
     callback sort-items();
     callback edit();
@@ -979,7 +981,7 @@ export component FavDetailPage inherits Rectangle {
     }
 
     // 「⋮」菜单有几行。
-    property <int> more-rows: FavDetail.is-owner ? (FavDetail.is-default ? 3 : 4) : 1;
+    property <int> more-rows: (FavDetail.is-owner ? (FavDetail.is-default ? 3 : 4) : 1) + (FavDetail.is-public ? 1 : 0);
 
     VerticalLayout {
         if !FavDetail.selecting: HorizontalLayout {
@@ -1157,7 +1159,7 @@ export component FavDetailPage inherits Rectangle {
     }
 
     // 基线菜单：本人——排序、编辑信息、清除失效内容、删除（默认收藏夹没有）；
-    // 别人——收藏 / 取消收藏。「分享至动态」属模块 7，不在这里。
+    // 别人——收藏 / 取消收藏。公开的收藏夹另有「分享至动态」（#499）。
     more-menu := PopupWindow {
         width: 150px;
         height: more-rows * 38px + 16px;
@@ -1191,6 +1193,13 @@ export component FavDetailPage inherits Rectangle {
                     text: FavDetail.faved ? "取消收藏" : "收藏";
                     clicked => {
                         FavDetail.toggle-fav();
+                    }
+                }
+                if FavDetail.is-public: MenuRow {
+                    has-icon: false;
+                    text: "分享至动态";
+                    clicked => {
+                        FavDetail.share-dyn();
                     }
                 }
                 if FavDetail.is-owner: MenuRow {

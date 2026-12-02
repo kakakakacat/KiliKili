@@ -14,8 +14,8 @@
 //! - **视频**：每页 20 条；标签写「视频 <总数>」；空页或条数够了总数即到底
 //!   （总数缺省按 0）。首页失败或为空时同各列表页先自动重试（#376）。点开：
 //!   视频进详情页；番剧、课堂还没迁移，先提示。再点一次当前标签回到顶部。
-//! - **动态**：接口（`MemberHttp.dynSearch`）与动态卡片属模块 7，这里只放标签
-//!   和提示，不发请求，标签上也不写数。
+//! - **动态**（#499）：取数、翻页与卡片在 [`crate::space_dyn`]；提交、清空、换人时
+//!   这里通知它，它把每页的总数写回标签（「动态 N」）。
 //!
 //! 与基线不同的地方：标题里 `<em>` 命中的字基线加粗加下划线，这里是纯文字
 //! （同 Slint 的搜索结果页）；卡片右上角「⋮」菜单（复制 BV 号、稍后再看）与
@@ -57,6 +57,8 @@ struct State {
     keyword: String,
     /// 视频结果的总数；还没取过为 `None`（标签上不写数）。
     total: Option<i64>,
+    /// 动态结果的总数（#499），同上。
+    dyn_total: Option<i64>,
     items: Vec<SpaceSearchArchiveItem>,
     cards: Rc<VecModel<FavItemCard>>,
     phase: FeedPhase,
@@ -103,6 +105,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         mid: 0,
         keyword: String::new(),
         total: None,
+        dyn_total: None,
         items: Vec::new(),
         cards,
         phase: FeedPhase::Loading,
@@ -117,13 +120,21 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     }));
 }
 
-/// 两个标签的文字（基线 `'视频 ${count != -1 ? count : ''}'`）。动态的数属
-/// 模块 7，先不写。
-fn tab_texts(total: Option<i64>) -> [String; 2] {
+/// 两个标签的文字（基线 `'视频 ${count != -1 ? count : ''}'`，动态同）。
+fn tab_texts(total: Option<i64>, dyn_total: Option<i64>) -> [String; 2] {
+    let n = |t: Option<i64>| t.map(|n| n.to_string()).unwrap_or_default();
     [
-        format!("视频 {}", total.map(|n| n.to_string()).unwrap_or_default()),
-        "动态 ".to_owned(),
+        format!("视频 {}", n(total)),
+        format!("动态 {}", n(dyn_total)),
     ]
+}
+
+/// 动态结果回来一页（[`crate::space_dyn`]）：改标签上的数。
+pub fn set_dyn_total(n: i64) {
+    with_state(|s| {
+        s.dyn_total = Some(n);
+        publish(s);
+    });
 }
 
 /// 从空间页右上角进来：搜当前摆着的这个人。
@@ -141,6 +152,7 @@ pub fn open(mid: i64, name: String) {
         s.generation += 1;
         s.loading = false;
         s.total = None;
+        s.dyn_total = None;
         reset(s);
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<SpaceSearch>();
@@ -151,6 +163,7 @@ pub fn open(mid: i64, name: String) {
         }
         publish(s);
     });
+    crate::space_dyn::search(mid, "");
     crate::nav::open_page(SEARCH_PAGE);
 }
 
@@ -192,6 +205,14 @@ fn submit() {
     .unwrap_or(false);
     if ok {
         load(true);
+        search_dyn();
+    }
+}
+
+/// 动态那一半跟着视频一起重取（基线 `submit` 两个控制器都 `onReload`）。
+fn search_dyn() {
+    if let Some((mid, keyword)) = with_state(|s| (s.mid, s.keyword.clone())) {
+        crate::space_dyn::search(mid, &keyword);
     }
 }
 
@@ -201,6 +222,7 @@ fn clear() {
         s.generation += 1;
         s.loading = false;
         s.total = None;
+        s.dyn_total = None;
         reset(s);
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<SpaceSearch>();
@@ -209,6 +231,9 @@ fn clear() {
         }
         publish(s);
     });
+    if let Some(mid) = with_state(|s| s.mid) {
+        crate::space_dyn::search(mid, "");
+    }
 }
 
 /// 点标签：切过去；点的是当前标签就回到顶部（基线 `animateToTop`）。
@@ -218,7 +243,9 @@ fn select_tab(i: i32) {
             return;
         };
         let ui = app.global::<SpaceSearch>();
-        if ui.get_tab() == i {
+        if ui.get_tab() == i && i == 1 {
+            crate::space_dyn::search_to_top();
+        } else if ui.get_tab() == i {
             s.scroll_token = s.scroll_token.wrapping_add(1);
             ui.set_scroll_token(s.scroll_token);
         } else {
@@ -227,15 +254,21 @@ fn select_tab(i: i32) {
     });
 }
 
-/// F5：搜过就按当前的词重取。
+/// F5：搜过就按当前的词重取当前标签（基线下拉刷新只刷当前标签）。
 fn refresh() {
-    let searched = with_state(|s| {
-        s.window
-            .upgrade()
-            .is_some_and(|app| app.global::<SpaceSearch>().get_searched())
+    let (searched, tab) = with_state(|s| {
+        s.window.upgrade().map_or((false, 0), |app| {
+            let ui = app.global::<SpaceSearch>();
+            (ui.get_searched(), ui.get_tab())
+        })
     })
-    .unwrap_or(false);
-    if searched {
+    .unwrap_or((false, 0));
+    if !searched {
+        return;
+    }
+    if tab == 1 {
+        crate::space_dyn::refresh_search();
+    } else {
         load(true);
     }
 }
@@ -375,7 +408,10 @@ fn publish(s: &State) {
     ui.set_footer(s.footer);
     ui.set_footer_error(s.footer_error.as_str().into());
     ui.set_scroll_token(s.scroll_token);
-    let tabs: Vec<SharedString> = tab_texts(s.total).into_iter().map(Into::into).collect();
+    let tabs: Vec<SharedString> = tab_texts(s.total, s.dyn_total)
+        .into_iter()
+        .map(Into::into)
+        .collect();
     ui.set_tabs(ModelRc::new(VecModel::from(tabs)));
 }
 
@@ -518,9 +554,12 @@ mod tests {
 
     #[test]
     fn tab_texts_follow_the_baseline() {
-        assert_eq!(tab_texts(None), ["视频 ".to_owned(), "动态 ".to_owned()]);
-        assert_eq!(tab_texts(Some(0))[0], "视频 0");
-        assert_eq!(tab_texts(Some(12))[0], "视频 12");
+        assert_eq!(
+            tab_texts(None, None),
+            ["视频 ".to_owned(), "动态 ".to_owned()]
+        );
+        assert_eq!(tab_texts(Some(0), None)[0], "视频 0");
+        assert_eq!(tab_texts(Some(12), Some(3)), ["视频 12", "动态 3"]);
     }
 
     #[test]

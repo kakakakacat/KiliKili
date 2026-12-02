@@ -18,7 +18,8 @@
 //! - **到底**：空页，或 `mine::fav_detail_reached_end`。搜索只看空页与
 //!   `has_more == false`（基线搜索控制器）。
 //! - **点开**：稿件进详情页、失效进 UP 主空间（#459）；音频、番剧还没迁移，提示。
-//!   「播放全部」见 `play_all.rs`（#433），「分享至动态」属模块 7；「排序 / 编辑信息」在
+//!   「播放全部」见 `play_all.rs`（#433），「分享至动态」开转发面板（#499，
+//!   `dyn_publish::open_share_fav`）；「排序 / 编辑信息」在
 //!   [`crate::fav_edit`]（#425）。
 //!
 //! 调试：`KK_NAV=…:fav-detail=<media_id>` 打开一个收藏夹，`fav-select=n`、
@@ -192,6 +193,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     });
     ui.on_share(share);
     ui.on_toggle_fav(toggle_fav);
+    ui.on_share_dyn(share_dyn);
     ui.on_sort_items(crate::fav_edit::open_item_sort);
     ui.on_edit(|| {
         if let Some(id) = with_state(|s| s.media_id) {
@@ -1239,6 +1241,21 @@ fn delete_folder() {
         }
         Err(e) => toast(e.detail()),
     });
+}
+
+/// 分享至动态（基线 `RepostPanel(rid: mediaId, dynType: 4300, pic: cover,
+/// title, uname: upperName)`）。
+fn share_dyn() {
+    let Some((media_id, info)) = with_state(|s| (s.media_id, s.info.clone())) else {
+        return;
+    };
+    let cover = info
+        .as_ref()
+        .map(|f| f.cover.clone())
+        .filter(|c| !c.is_empty());
+    let title = info.as_ref().map(|f| f.title.clone()).unwrap_or_default();
+    let uname = info.and_then(|f| f.upper_name);
+    crate::dyn_publish::open_share_fav(media_id, cover, &title, uname);
 }
 
 /// 收藏 / 取消收藏这个（别人的）收藏夹（基线 `onFav`）。

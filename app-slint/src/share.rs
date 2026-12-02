@@ -3,13 +3,15 @@
 //! 链接怎么拼（`?p=`、精确分享的 `t=`）在 `bili_core::share_link`，与 Flutter
 //! 共用。这里只有宿主的活：剪贴板、浏览器 / 其它 app、系统分享、轻提示。
 //!
-//! 分享至动态 / 消息要登录，随模块 4 之后另开（issue 范围外）。
+//! 「分享至动态」（#499，登录了才有）开 #497 的转发面板带上这条稿件；「分享至
+//! 消息」随私信迁移。
 
 use std::cell::RefCell;
 
 use bili_core::share_link;
 use slint::ComponentHandle;
 
+use crate::session::Session;
 use crate::{AppWindow, DetailFeed, ShareAction};
 
 /// 移动端才有系统分享（桌面不显示，基线 `PlatformUtils.isMobile` 同）。
@@ -22,14 +24,16 @@ thread_local! {
 }
 
 /// 接到窗口上。必须在 UI 线程调。
-pub fn install(app: &AppWindow) {
+pub fn install(app: &AppWindow, session: std::sync::Arc<Session>) {
     let ui = app.global::<DetailFeed>();
     ui.set_share_system(SYSTEM_SHARE);
     let weak = app.as_weak();
     ui.on_share_prepare(move || {
         let Some(app) = weak.upgrade() else { return };
         let precise = current().is_some_and(|(_, link)| link.precise_url.is_some());
-        app.global::<DetailFeed>().set_share_precise(precise);
+        let ui = app.global::<DetailFeed>();
+        ui.set_share_precise(precise);
+        ui.set_share_login(session.main_account().is_some());
     });
     let weak = app.as_weak();
     ui.on_share_run(move |action| {
@@ -63,6 +67,12 @@ fn share(app: &AppWindow, action: ShareAction) {
                 crate::toast::show(app, "打开失败", false);
             }
         }
+        ShareAction::Dynamic => crate::dyn_publish::open_repost_video(
+            target.aid,
+            target.pic,
+            &target.title,
+            Some(target.up_name),
+        ),
         ShareAction::System => {
             // 文案与基线一致：「标题 UP主: 名字 - 链接」。
             let text = format!("{} UP主: {} - {}", target.title, target.up_name, link.url);

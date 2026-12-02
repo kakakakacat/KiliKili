@@ -3,7 +3,7 @@
 // 照 Flutter `MemberSearchPage`：顶栏是返回、输入框（清空按钮：有字清字、没字
 // 返回）与搜索按钮；没搜之前居中一句「搜索「昵称」的动态、视频」；搜了之后是
 // 「视频 N」「动态」两个标签。视频标签是网格、到底加载，卡片复用收藏夹详情的
-// FavTile（#424）；「动态」的接口与卡片属模块 7，先放提示。
+// FavTile（#424）；「动态」标签的列表见 space_dyn.slint（#499）。
 //
 // 什么时候取、到没到底、点开去哪都在 Rust（`src/space_search.rs`、
 // `bili_domain::space_rules::space_search_*`），这里只摆。
@@ -13,6 +13,7 @@ import { FavTile, FavItemCard } from "fav_page.slint";
 import { SubGrid } from "sub_page.slint";
 import { Tab } from "history_page.slint";
 import { IconButton } from "popular_page.slint";
+import { SpaceDynScroll, SpaceDyn } from "space_dyn.slint";
 
 export global SpaceSearch {
     // 没搜之前居中的提示里的昵称。
@@ -202,15 +203,16 @@ export component SpaceSearchPage inherits Rectangle {
                 }
             }
 
-            // 「动态」标签：接口与动态卡片属模块 7（EPIC #352「不在本 EPIC」）。
-            if SpaceSearch.searched && SpaceSearch.tab == 1: Text {
-                x: (parent.width - self.width) / 2;
-                y: tab-bar.height + 120px;
-                width: min(self.preferred-width, parent.width - 32px);
-                text: "搜索动态要等动态模块（模块 7）迁移完成后接入";
-                horizontal-alignment: center;
-                wrap: word-wrap;
-                color: Theme.outline;
+            // 「动态」标签（#499）：常驻，切走再回来滚动位置还在。
+            SpaceDynScroll {
+                x: 0;
+                y: tab-bar.height;
+                width: parent.width;
+                height: parent.height - tab-bar.height;
+                visible: SpaceSearch.searched && SpaceSearch.tab == 1;
+                view: SpaceDyn.search;
+                card-tab: SpaceDyn.search-tab;
+                which: 2;
             }
         }
     }

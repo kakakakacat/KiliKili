@@ -137,6 +137,9 @@
 //! - 图文 / 专栏（#495）：`article=opus:<id>`、`article=read:<cv>`、`article-tap=n`、
 //!   `article-action=k`（0 转发、1 收藏、2 评论、3 点赞）、`article-collection`；
 //!   文集 `article-list=<id>`、`article-list-open=n`。
+//! - 空间动态 / 我的动态 / 空间搜索的动态（#499）：`space=<mid>,space-tab=n` 切到
+//!   「动态」标签、`space-dyn-more`、`my-dyn`、`space-search=词,space-search-tab=1`；
+//!   `KK_SPACE_DYN_FIXTURE=文件` 让这三处不发请求，摆这份 `feed/space` 响应。
 //! - 话题（#496）：`topic=<话题 id>`、`topic-sort=k`、`topic-unfold`、
 //!   `topic-action=k`（0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人）；
 //!   话题推荐 `topic-rcmd`、`topic-rcmd-open=n`；`dyn-topic=n` 点第 n 条卡片的
@@ -201,6 +204,7 @@ mod share;
 mod space;
 mod space_action;
 mod space_arc;
+mod space_dyn;
 mod space_home;
 mod space_posts;
 mod space_rank;
@@ -360,6 +364,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     dyn_pub_extra::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     dyn_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     topic::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    space_dyn::install(&app, rt.handle().clone(), session.clone());
+    share::install(&app, session.clone());
     article::install(
         &app,
         rt.handle().clone(),
@@ -368,7 +374,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         store.clone(),
     );
     detail::install(&app, rt.handle().clone(), covers, session);
-    share::install(&app);
     nav::install(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
         app.invoke_open_page(p);
@@ -624,6 +629,8 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 黑名单（#431），见 `blacklist::debug_run`。
                 blacklist::debug_run(rest);
+            } else if space_dyn::debug_run(&action) {
+                // 空间动态 / 我的动态（#499），见 `space_dyn::debug_run`。
             } else if let Some(rest) = action
                 .strip_prefix("my-reply")
                 .filter(|r| r.is_empty() || r.starts_with('-'))

@@ -290,9 +290,13 @@ fn open_with(t: i32, i: i32, all: bool) {
     } else if tab == crate::dyn_feed::DETAIL_TAB {
         // 动态详情（基线 `DynamicDetailPage` 传可见范围、编辑、互动设置）。
         DynMenuOps::DETAIL
-    } else if tab == crate::dyn_feed::TOPIC_TAB {
-        // 话题页（基线 `DynTopicPage` 的 `DynamicPanel` 不传任何写操作）。
+    } else if tab == crate::dyn_feed::TOPIC_TAB || tab == crate::dyn_feed::SEARCH_TAB {
+        // 话题页、空间搜索的动态结果（基线 `DynTopicPage` / `MemberSearchChildPage`
+        // 的 `DynamicPanel` 不传任何写操作）。
         DynMenuOps::NONE
+    } else if tab == crate::dyn_feed::SPACE_TAB || tab == crate::dyn_feed::MINE_TAB {
+        // 空间动态、我的动态（基线 `MemberDynamicsPage`：删除、置顶）。
+        DynMenuOps::SPACE
     } else {
         DynMenuOps::FEED
     };
@@ -417,7 +421,9 @@ fn check(id: &str) {
 }
 
 /// 置顶 / 取消置顶（基线 `MemberDynamicsController.onSetTop`）：成功后改这张卡的
-/// 「置顶」标签。动态流里不挪位置（基线只有空间动态把它挪到第一条，随 #499）。
+/// 「置顶」标签。空间动态 / 我的动态按 `dyn_menu::apply_space_set_top` 清掉
+/// 原来的置顶、把新置顶的挪到第一条（#499）；其余地方只有调试菜单能置顶，
+/// 只改这一张。
 fn set_top(t: &Target) {
     let is_top = t.card.author.as_ref().and_then(|a| a.is_top) == Some(true);
     let (tab, id) = (t.tab, t.id.clone());
@@ -428,6 +434,16 @@ fn set_top(t: &Target) {
             bili_api::dynamic::send_top(&transport, &ctx, &send_id, !is_top).await
         },
         move |result| match result {
+            Ok(()) if tab == crate::dyn_feed::SPACE_TAB || tab == crate::dyn_feed::MINE_TAB => {
+                crate::dyn_feed::rearrange_cards(tab, |cards| {
+                    dyn_menu::apply_space_set_top(cards, &id, is_top);
+                });
+                toast(if is_top {
+                    "取消置顶成功"
+                } else {
+                    "置顶成功"
+                });
+            }
             Ok(()) => {
                 crate::dyn_feed::update_card(tab, &id, |c| {
                     if let Some(a) = c.author.as_mut() {

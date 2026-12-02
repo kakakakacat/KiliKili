@@ -27,6 +27,13 @@
 //!   跑极验，Slint 用哪种办法待所有者选（issue #410 的 A / B / C），在那之前
 //!   按最保守的 C 处理；Rust 的 `login_by_password` / `send_sms_code` 等已就绪。
 //!
+//! - **保存二维码**（#536）：照基线「保存至相册」，把白底二维码区域按 3 倍
+//!   像素（600×600，四周 24px 白边）编成 PNG，经系统保存对话框写盘。文件名
+//!   `KiliKili_loginQRCode_<十六进制>.png`：基线用 Dart 的 `String.hashCode`
+//!   （各运行时不同，Rust 复刻不了），这里换成 auth_code 的 FNV-1a 32 位，
+//!   只为同一张码同名、换码不同名。「其他应用打开」基线只在移动端显示，
+//!   桌面端同样不显示，移动端随正式工程再接。
+//!
 //! 调试：`KK_NAV=…:login` 打开登录页，`login-cookie` 切到 Cookie 标签（`login-tab=n` 切到任一标签）；`KK_CREDENTIALS` 指向临时文件可以不碰
 //! 真实凭据。
 
@@ -65,6 +72,8 @@ struct State {
     /// 换一张二维码、离开页面时加一：在飞的结果回来对不上就丢掉。
     generation: u64,
     auth_code: Option<String>,
+    /// 当前这张码的 auth_code（过期后仍保留，保存图片时取名用；换码时清空）。
+    shown_code: String,
     url: String,
     ticks: i32,
     /// 上一次轮询还没回来。
@@ -86,6 +95,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_refresh(refresh);
     ui.on_select_tab(select_tab);
     ui.on_cookie_login(|text| cookie_login(text.as_str()));
+    ui.on_save_qr(|| save_qr(None));
     ui.on_copy_url(|| {
         let url = with_state(|s| s.url.clone()).unwrap_or_default();
         if let (false, Some(app)) = (url.is_empty(), window()) {
@@ -104,6 +114,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         timer: slint::Timer::default(),
         generation: 0,
         auth_code: None,
+        shown_code: String::new(),
         url: String::new(),
         ticks: 0,
         polling: false,
@@ -214,6 +225,7 @@ fn refresh() {
         s.generation += 1;
         s.polling = false;
         s.auth_code = None;
+        s.shown_code.clear();
         s.url.clear();
         (s.generation, s.rt.clone(), s.session.clone())
     }) else {
@@ -279,6 +291,7 @@ fn show_qr(
         ui.set_url(url.as_str().into());
         ui.set_phase(LoginPhase::Ready);
         ui.set_left(QR_LIFETIME);
+        s.shown_code.clone_from(&auth_code);
         s.auth_code = Some(auth_code);
         s.url = url;
         s.ticks = 0;
@@ -546,6 +559,81 @@ pub fn note_error_code(code: Option<i64>) {
     });
 }
 
+/// 「保存至相册」（#536，基线 `loginByQRCode` 第二个胶囊）：把当前二维码存成
+/// PNG。`path` 为 `None` 时弹系统保存对话框（模态）；调试入口
+/// `KK_NAV=…:login-save=路径` 直接给路径。二维码还没出来时什么也不做。
+pub fn save_qr(path: Option<std::path::PathBuf>) {
+    let Some((code, url)) = with_state(|s| (s.shown_code.clone(), s.url.clone())) else {
+        return;
+    };
+    let Some(app) = window() else { return };
+    if url.is_empty() {
+        return;
+    }
+    let Some(png) = qr_png(&url) else {
+        crate::toast::show(&app, "二维码生成失败", false);
+        return;
+    };
+    let name = qr_file_name(&code);
+    let path = path.or_else(|| {
+        rfd::FileDialog::new()
+            .set_title("保存二维码")
+            .set_file_name(&name)
+            .add_filter("PNG", &["png"])
+            .save_file()
+    });
+    let Some(path) = path else {
+        crate::toast::show(&app, "取消保存", false);
+        return;
+    };
+    match std::fs::write(&path, png) {
+        Ok(()) => crate::toast::show(&app, "已保存", false),
+        Err(e) => crate::toast::show(&app, &format!("保存失败，{e}"), false),
+    }
+}
+
+/// 保存二维码的文件名（含 `.png`）。基线是
+/// `KiliKili_loginQRCode_${authCode.hashCode.toUnsigned(32).toRadixString(16)}`，
+/// Dart 的字符串哈希没法在 Rust 复刻，换成 FNV-1a 32 位，格式不变。
+fn qr_file_name(auth_code: &str) -> String {
+    let hash = auth_code.bytes().fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    format!("KiliKili_loginQRCode_{hash:x}.png")
+}
+
+/// 存图用的像素边长：基线 200×200 的白底区域按 3 倍截图。
+const QR_PNG_EDGE: u32 = 600;
+/// 白边（基线 8px 内边距 × 3）。
+const QR_PNG_PAD: u32 = 24;
+
+/// 把链接编成可存盘的 PNG：600×600 白底，二维码按整数倍放大后居中放进
+/// 四周 24px 白边以内（整数倍保证每个模块大小一致，扫起来最稳）。
+fn qr_png(text: &str) -> Option<Vec<u8>> {
+    let qr = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium).ok()?;
+    let modules = u32::try_from(qr.size()).ok()?;
+    let scale = ((QR_PNG_EDGE - 2 * QR_PNG_PAD) / modules).max(1);
+    let edge = (modules * scale + 2 * QR_PNG_PAD).max(QR_PNG_EDGE);
+    let offset = (edge - modules * scale) / 2;
+    let img = image::RgbaImage::from_fn(edge, edge, |x, y| {
+        let inside = |v: u32| v >= offset && v < offset + modules * scale;
+        let dark = inside(x)
+            && inside(y)
+            && i32::try_from((x - offset) / scale)
+                .ok()
+                .zip(i32::try_from((y - offset) / scale).ok())
+                .is_some_and(|(mx, my)| qr.get_module(mx, my));
+        if dark {
+            image::Rgba([0x21, 0x21, 0x21, 0xFF])
+        } else {
+            image::Rgba([0xFF, 0xFF, 0xFF, 0xFF])
+        }
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
 /// 登录请求的客户端标识。设备号每个进程只生成一次（基线 `static final
 /// deviceId`，见 `bili_api::login::LoginEnv::device_id`）。
 pub(crate) fn login_env(session: &Session) -> bili_api::login::LoginEnv {
@@ -596,5 +684,28 @@ mod tests {
         // 定位图形外框内侧一圈是浅色。
         let w = px.width() as usize;
         assert_eq!(px.as_slice()[w + 1].r, 0xFF);
+    }
+
+    #[test]
+    fn qr_png_is_600_square_with_white_border() {
+        let url = "https://passport.bilibili.com/x/passport-tv-login/h5/qrcode/auth?auth_code=0123";
+        let png = qr_png(url).unwrap();
+        let img = image::load_from_memory(&png).unwrap().to_rgba8();
+        assert_eq!((img.width(), img.height()), (600, 600));
+        // 白边。
+        assert_eq!(img.get_pixel(10, 10).0[0], 0xFF);
+        // 沿对角线第一个深色像素是定位图形的左上角，落在白边以内不远处。
+        let first_dark = (0..600).find(|&x| img.get_pixel(x, x).0[0] != 0xFF);
+        assert!(first_dark.is_some_and(|x| (24..60).contains(&x)));
+    }
+
+    #[test]
+    fn qr_file_name_is_stable_and_differs_per_code() {
+        let a = qr_file_name("abc");
+        assert_eq!(a, qr_file_name("abc"));
+        assert_ne!(a, qr_file_name("abd"));
+        assert!(a.starts_with("KiliKili_loginQRCode_") && a.ends_with(".png"));
+        // FNV-1a 32 位的已知值：空串是偏移基数。
+        assert_eq!(qr_file_name(""), "KiliKili_loginQRCode_811c9dc5.png");
     }
 }

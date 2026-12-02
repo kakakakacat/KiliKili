@@ -37,6 +37,8 @@ export global Login {
     callback open();
     callback refresh();
     callback copy-url();
+    // 「保存至相册」（#536）：存当前二维码为 PNG（桌面弹保存对话框）。
+    callback save-qr();
 }
 
 component PillButton inherits Rectangle {
@@ -272,13 +274,23 @@ export component LoginPage inherits Rectangle {
                     height: 5px;
                 }
 
+                // 基线一排三个胶囊；「其他应用打开」只在移动端显示，桌面端不显示（#536）。
                 HorizontalLayout {
                     alignment: center;
+                    spacing: 8px;
                     PillButton {
                         label: "刷新二维码";
                         icon: @image-url("icons/refresh.svg");
                         clicked => {
                             Login.refresh();
+                        }
+                    }
+
+                    PillButton {
+                        label: "保存至相册";
+                        icon: @image-url("icons/download.svg");
+                        clicked => {
+                            Login.save-qr();
                         }
                     }
                 }

@@ -943,6 +943,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchQuery dco_decode_box_autoadd_search_query(dynamic raw);
 
   @protected
+  SeasonPosition dco_decode_box_autoadd_season_position(dynamic raw);
+
+  @protected
   SeasonStatus dco_decode_box_autoadd_season_status(dynamic raw);
 
   @protected
@@ -2111,6 +2114,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LikeFeedItem> dco_decode_list_like_feed_item(dynamic raw);
+
+  @protected
+  List<List<PlatformInt64?>> dco_decode_list_list_opt_box_autoadd_i_64(
+    dynamic raw,
+  );
 
   @protected
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
@@ -3521,6 +3529,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchAllData? dco_decode_opt_box_autoadd_search_all_data(dynamic raw);
 
   @protected
+  SeasonPosition? dco_decode_opt_box_autoadd_season_position(dynamic raw);
+
+  @protected
   SeasonStatus? dco_decode_opt_box_autoadd_season_status(dynamic raw);
 
   @protected
@@ -4529,6 +4540,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchVideoZoneOption dco_decode_search_video_zone_option(dynamic raw);
+
+  @protected
+  SeasonPosition dco_decode_season_position(dynamic raw);
 
   @protected
   SeasonStatus dco_decode_season_status(dynamic raw);
@@ -6250,6 +6264,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchQuery sse_decode_box_autoadd_search_query(SseDeserializer deserializer);
 
   @protected
+  SeasonPosition sse_decode_box_autoadd_season_position(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SeasonStatus sse_decode_box_autoadd_season_status(
     SseDeserializer deserializer,
   );
@@ -7702,6 +7721,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LikeFeedItem> sse_decode_list_like_feed_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<List<PlatformInt64?>> sse_decode_list_list_opt_box_autoadd_i_64(
     SseDeserializer deserializer,
   );
 
@@ -9632,6 +9656,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SeasonPosition? sse_decode_opt_box_autoadd_season_position(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SeasonStatus? sse_decode_opt_box_autoadd_season_status(
     SseDeserializer deserializer,
   );
@@ -10938,6 +10967,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchVideoZoneOption sse_decode_search_video_zone_option(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SeasonPosition sse_decode_season_position(SseDeserializer deserializer);
 
   @protected
   SeasonStatus sse_decode_season_status(SseDeserializer deserializer);
@@ -13172,6 +13204,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_season_position(
+    SeasonPosition self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_season_status(
     SeasonStatus self,
     SseSerializer serializer,
@@ -15079,6 +15117,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_like_feed_item(
     List<LikeFeedItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_list_opt_box_autoadd_i_64(
+    List<List<PlatformInt64?>> self,
     SseSerializer serializer,
   );
 
@@ -17540,6 +17584,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_season_position(
+    SeasonPosition? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_season_status(
     SeasonStatus? self,
     SseSerializer serializer,
@@ -19231,6 +19281,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_search_video_zone_option(
     SearchVideoZoneOption self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_season_position(
+    SeasonPosition self,
     SseSerializer serializer,
   );
 

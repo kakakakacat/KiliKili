@@ -74,6 +74,8 @@ import { DynPage, DynFeed } from "dyn_page.slint";
 import { DynDetailPage, DynDetail } from "dyn_detail.slint";
 export { DynDetail, DynUserRow, DynRepostRow } from "dyn_detail.slint";
 import { ArticlePage, ArticleListPage, ArticleFeed, ArticleListFeed } from "article_page.slint";
+import { TopicPage, TopicRcmdPage, TopicFeed, TopicRcmd } from "topic_page.slint";
+export { TopicFeed, TopicRcmd, TopicRcmdRow } from "topic_page.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
 export { FollowType } from "follow_type.slint";
@@ -277,7 +279,8 @@ export component AppWindow inherits Window {
     // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
     // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 = 账号管理 #409），
     // 10 = 我的（#421），11 = 观看记录，12 = 搜索观看记录（#422），39 = 动态
-    // （#490），40 = 动态详情（#494），41 = 图文 / 专栏、42 = 文集（#495）。首页
+    // （#490），40 = 动态详情（#494），41 = 图文 / 专栏、42 = 文集（#495），
+    // 43 = 话题、44 = 话题推荐（#496）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -405,6 +408,8 @@ export component AppWindow inherits Window {
             dyn-detail-page.scroll-pages(n);
         } else if page == 41 {
             article-page.scroll-pages(n);
+        } else if page == 43 {
+            topic-page.scroll-pages(n);
         } else if current-tab == 0 {
             live-page.scroll-pages(n);
         } else if current-tab == 4 {
@@ -488,6 +493,10 @@ export component AppWindow inherits Window {
             ArticleFeed.retry();
         } else if page == 42 {
             ArticleListFeed.retry();
+        } else if page == 43 {
+            TopicFeed.refresh();
+        } else if page == 44 {
+            TopicRcmd.retry();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -1005,6 +1014,22 @@ export component AppWindow inherits Window {
         // 文集（#495）。
         ArticleListPage {
             visible: page == 42;
+            back => {
+                root.back();
+            }
+        }
+
+        // 话题（#496）：常驻，从卡片点进详情 / 空间再返回时列表与滚动位置还在。
+        topic-page := TopicPage {
+            visible: page == 43;
+            back => {
+                root.back();
+            }
+        }
+
+        // 话题推荐（#496）。
+        TopicRcmdPage {
+            visible: page == 44;
             back => {
                 root.back();
             }

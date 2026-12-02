@@ -1,0 +1,625 @@
+// 话题页与话题推荐（#496，EPIC #353 模块 7），对应 Flutter
+// `lib/pages/dynamics_topic/view.dart` 与 `lib/pages/dynamics_topic_rcmd/view.dart`。
+//
+// 话题页：头部（发起人、话题名、简介、浏览 / 讨论、点赞、收藏，背景同基线
+// `topic-header-bg.png`）、排序条（滚过头部后吸顶，基线 `SliverPinnedHeader`）、
+// 动态卡片（复用 dyn_page.slint 的 `DynItem`，标签号是 Rust 的
+// `dyn_feed::TOPIC_TAB`）、末尾的「查看折叠内容」条、右下角「参与话题」。
+// 话题推荐：一行一个话题（基线 `DynTopicItem`）。
+//
+// 取数、排序回落、到底判定、计数格式都在 Rust（src/topic.rs →
+// bili_api::dyn_list / dynamic、bili_domain::dyn_list），这里只摆。
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { TopBar } from "follow_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { IconButton } from "popular_page.slint";
+import { DynItem, DynRow } from "dyn_page.slint";
+import { VoteOverlay, DynVote } from "dyn_cards.slint";
+import { DynMenuLayer } from "dyn_menu.slint";
+
+export global TopicFeed {
+    // ---- 头部（基线 `topState`） ----
+    // 话题名：头部取回来之前用进来时带的名字（基线 `Get.parameters['name']`）。
+    in property <string> name;
+    // 服务端给了顶部信息（基线 `response.topic != null`）才画大头部。
+    in property <bool> has-top;
+    in property <string> creator-name;
+    in property <image> creator-face;
+    in property <string> description;
+    // 「12.3万浏览 · 456讨论」。
+    in property <string> stat;
+    in property <string> like-count;
+    in property <string> fav-count;
+    in property <bool> liked;
+    in property <bool> faved;
+
+    // ---- 排序（空 = 不画排序条） ----
+    in property <[string]> sorts;
+    in property <int> sort-index: -1;
+
+    // ---- 列表 ----
+    // `dyn_feed` 话题「标签」的行模型。
+    in property <[DynRow]> rows;
+    // 卡片在 `DynFeed` 回调里的标签号（Rust 的 `dyn_feed::TOPIC_TAB`）。
+    in property <int> card-tab: 6;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    // 「查看折叠内容」条的文字（基线 `fold_desc`），空串没有。
+    in property <string> fold;
+    // 变化时滚回顶部（换话题、换排序）。
+    in property <int> scroll-token;
+
+    // ---- 意图 ----
+    callback sort(int);
+    callback more();
+    callback retry();
+    // F5 / ⌘R（基线下拉刷新）。
+    callback refresh();
+    callback unfold();
+    // 0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人。
+    callback action(int);
+}
+
+export struct TopicRcmdRow {
+    name: string,
+    // 「12.3万浏览 · 456讨论」。
+    stat: string,
+}
+
+export global TopicRcmd {
+    in property <[TopicRcmdRow]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    callback open(int);
+    callback retry();
+}
+
+component Avatar inherits Rectangle {
+    in property <image> source;
+    in property <length> size: 28px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    clip: true;
+    background: Theme.secondary-container;
+    Image {
+        source: root.source;
+        image-fit: cover;
+        width: parent.width;
+        height: parent.height;
+    }
+}
+
+// 头部的点赞 / 收藏按钮（基线 `OutlinedButton.icon`，描边 outline 20%）。
+component OutlineButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    width: row.preferred-width + 20px;
+    height: 28px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.outline.with-alpha(0.2);
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    row := HorizontalLayout {
+        x: 10px;
+        spacing: 6px;
+        Image {
+            source: root.icon;
+            colorize: root.active ? Theme.primary : Theme.on-surface-variant;
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: root.active ? Theme.primary : Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 头部（基线 `flexibleSpace`）。
+component Header inherits Rectangle {
+    // 浅色主题才铺背景图（图本身是浅底，深色主题下压不住浅色字）。
+    if !Theme.dark: Image {
+        source: @image-url("icons/topic_header.png");
+        width: parent.width;
+        height: parent.height;
+        image-fit: ImageFit.cover;
+        image-rendering: smooth;
+    }
+    lay := VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 4px;
+        padding-bottom: 6px;
+        spacing: 0px;
+        // 发起人（基线点了进空间）。
+        if TopicFeed.creator-name != "": HorizontalLayout {
+            height: 40px;
+            alignment: start;
+            spacing: 10px;
+            Avatar {
+                y: (parent.height - self.height) / 2;
+                source: TopicFeed.creator-face;
+            }
+
+            Text {
+                text: TopicFeed.creator-name;
+                color: Theme.on-surface;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: " 发起";
+                color: Theme.outline;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    TopicFeed.action(5);
+                }
+            }
+        }
+        Text {
+            text: TopicFeed.name;
+            font-size: 16px;
+            font-weight: 700;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+        }
+
+        if TopicFeed.description != "": VerticalLayout {
+            padding-top: 6px;
+            Text {
+                text: TopicFeed.description;
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            padding-top: 10px;
+            spacing: 10px;
+            height: 38px;
+            Text {
+                text: TopicFeed.stat;
+                font-size: 13px;
+                color: Theme.outline;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            OutlineButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/thumb_up.svg");
+                text: TopicFeed.like-count;
+                active: TopicFeed.liked;
+                clicked => {
+                    TopicFeed.action(0);
+                }
+            }
+
+            OutlineButton {
+                y: (parent.height - self.height) / 2;
+                icon: TopicFeed.faved ? @image-url("icons/star.svg") : @image-url("icons/star_border.svg");
+                text: TopicFeed.fav-count;
+                active: TopicFeed.faved;
+                clicked => {
+                    TopicFeed.action(1);
+                }
+            }
+        }
+    }
+}
+
+// 排序条（基线 `ToggleButtons`：圆角 25 的一组，选中 secondaryContainer）。
+component SortBar inherits Rectangle {
+    height: 36px;
+    background: Theme.surface;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        alignment: start;
+        Rectangle {
+            width: segs.preferred-width;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.outline.with-alpha(0.3);
+            clip: true;
+            segs := HorizontalLayout {
+                for s[i] in TopicFeed.sorts: Rectangle {
+                    width: max(54px, label.preferred-width + 20px);
+                    background: i == TopicFeed.sort-index ? Theme.secondary-container : seg-touch.has-hover ? Theme.hover-fill : transparent;
+                    label := Text {
+                        text: s;
+                        font-size: 13px;
+                        color: i == TopicFeed.sort-index ? Theme.on-secondary-container : Theme.on-surface-variant;
+                    }
+
+                    seg-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            TopicFeed.sort(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component TopicPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    property <length> col-w: min(root.width, 480px);
+    property <bool> menu-open;
+    property <bool> show-list: TopicFeed.phase == FeedPhase.ready && TopicFeed.rows.length > 0;
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+    property <int> scroll-token: TopicFeed.scroll-token;
+
+    function maybe-load-more() {
+        if show-list && TopicFeed.footer == FooterPhase.idle {
+            if -list.content-y + list.visible-height + root.height >= list.content-height {
+                TopicFeed.more();
+            }
+        }
+    }
+
+    public function scroll-pages(n: int) {
+        list.content-y = max(-(list.content-height - list.visible-height), list.content-y - n * list.visible-height);
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: TopicFeed.name;
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/share.svg");
+                clicked => {
+                    TopicFeed.action(2);
+                }
+            }
+
+            if TopicFeed.has-top: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    root.menu-open = !root.menu-open;
+                }
+            }
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            list := ScrollView {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                content-height: col.preferred-height + 64px + 72px;
+                col := VerticalLayout {
+                    x: (body.width - root.col-w) / 2;
+                    y: 0;
+                    width: root.col-w;
+                    height: self.preferred-height;
+                    head := VerticalLayout {
+                        if TopicFeed.has-top: Header { }
+                        if TopicFeed.sorts.length > 0: SortBar { }
+                    }
+
+                    if show-list: VerticalLayout {
+                        for row[i] in TopicFeed.rows: DynItem {
+                            item: row;
+                            tab: TopicFeed.card-tab;
+                            index: i;
+                        }
+                    }
+                    // 「查看折叠内容」（基线 `_buildFoldItem`）。
+                    if show-list && TopicFeed.fold != "": VerticalLayout {
+                        padding-top: 12px;
+                        Rectangle {
+                            height: 42px;
+                            background: fold-touch.has-hover ? Theme.on-surface.with-alpha(0.08) : Theme.outline.with-alpha(0.05);
+                            fold-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    TopicFeed.unfold();
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                Text {
+                                    text: TopicFeed.fold;
+                                    color: Theme.on-surface;
+                                    vertical-alignment: center;
+                                }
+
+                                Image {
+                                    source: @image-url("icons/chevron_right.svg");
+                                    colorize: Theme.on-surface;
+                                    width: 22px;
+                                    height: 22px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                            }
+                        }
+                    }
+                    // 首屏加载中（基线 `dynSkeleton`）。
+                    if TopicFeed.phase == FeedPhase.loading: VerticalLayout {
+                        padding: 12px;
+                        spacing: 12px;
+                        for k in 3: Rectangle {
+                            height: 128px;
+                            Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: 40px;
+                                height: 40px;
+                                border-radius: 20px;
+                                background: Theme.surface-container-highest;
+                            }
+
+                            Rectangle {
+                                x: 50px;
+                                y: 6px;
+                                width: 120px;
+                                height: 12px;
+                                border-radius: 4px;
+                                background: Theme.surface-container-highest;
+                            }
+
+                            Rectangle {
+                                x: 0;
+                                y: 54px;
+                                width: parent.width;
+                                height: 60px;
+                                border-radius: 6px;
+                                background: Theme.surface-container-highest;
+                            }
+                        }
+                    }
+                    // 出错 / 空（基线 `HttpError`）。
+                    if TopicFeed.phase != FeedPhase.loading && !show-list: EmptyState {
+                        height: 240px;
+                        text: TopicFeed.phase == FeedPhase.error ? TopicFeed.error : "没有数据";
+                        retry => {
+                            TopicFeed.retry();
+                        }
+                    }
+                }
+
+                if show-list: Footer {
+                    x: 0;
+                    y: col.preferred-height;
+                    width: body.width;
+                    height: 64px;
+                    footer: TopicFeed.footer;
+                    footer-error: TopicFeed.footer-error;
+                    retry => {
+                        TopicFeed.retry();
+                    }
+                }
+
+                changed content-y => {
+                    root.maybe-load-more();
+                }
+                changed content-height => {
+                    root.maybe-load-more();
+                }
+                changed visible-height => {
+                    root.maybe-load-more();
+                }
+            }
+
+            // 排序条吸顶：头部滚出去之后在顶上再摆一份（基线 `SliverPinnedHeader`）。
+            if TopicFeed.sorts.length > 0 && TopicFeed.has-top && -list.content-y > head.height - 36px: SortBar {
+                x: (body.width - root.col-w) / 2;
+                y: 0;
+                width: root.col-w;
+            }
+
+            // 「参与话题」（基线 FAB）。
+            Rectangle {
+                x: body.width - self.width - 16px;
+                y: body.height - self.height - 16px;
+                width: fab-row.preferred-width + 32px;
+                height: 48px;
+                border-radius: 16px;
+                background: fab-touch.has-hover ? Theme.primary-container.darker(0.05) : Theme.primary-container;
+                drop-shadow-blur: 6px;
+                drop-shadow-offset-y: 2px;
+                drop-shadow-color: #00000030;
+                fab-row := HorizontalLayout {
+                    x: 16px;
+                    width: self.preferred-width;
+                    spacing: 8px;
+                    Text {
+                        text: "#";
+                        font-size: 18px;
+                        font-weight: 700;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: "参与话题";
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                    }
+                }
+
+                fab-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        TopicFeed.action(4);
+                    }
+                }
+            }
+        }
+    }
+
+    // 右上角「⋮」：收藏 / 取消收藏、举报（基线 `PopupMenuButton`）。
+    if root.menu-open: TouchArea {
+        clicked => {
+            root.menu-open = false;
+        }
+    }
+    if root.menu-open: Rectangle {
+        x: root.width - self.width - 8px;
+        y: 48px;
+        width: 160px;
+        height: menu-col.preferred-height;
+        border-radius: 8px;
+        background: Theme.surface-container-low;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #00000040;
+        menu-col := VerticalLayout {
+            padding-top: 4px;
+            padding-bottom: 4px;
+            for item[k] in [TopicFeed.faved ? "取消收藏" : "收藏", "举报"]: Rectangle {
+                height: 40px;
+                background: item-touch.has-hover ? Theme.hover-fill : transparent;
+                Text {
+                    x: 16px;
+                    text: item;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                }
+
+                item-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.menu-open = false;
+                        TopicFeed.action(k == 0 ? 1 : 3);
+                    }
+                }
+            }
+        }
+    }
+
+    // 卡片里的投票（基线 `showVoteDialog`）与右上角菜单（#493）。
+    if DynVote.shown: VoteOverlay {
+        width: root.width;
+        height: root.height;
+    }
+    DynMenuLayer {
+        width: root.width;
+        height: root.height;
+    }
+}
+
+// 话题推荐（基线 `DynTopicRcmdPage`）：标题「话题」，一行一个话题。
+export component TopicRcmdPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    property <length> col-w: min(root.width, 480px);
+
+    VerticalLayout {
+        TopBar {
+            title: "话题";
+            back => {
+                root.back();
+            }
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            if TopicRcmd.phase == FeedPhase.loading: Rectangle {
+                y: 0;
+                height: 3px;
+                background: Theme.primary.with-alpha(0.4);
+            }
+            if TopicRcmd.phase == FeedPhase.ready && TopicRcmd.items.length > 0: ScrollView {
+                width: body.width;
+                height: body.height;
+                content-height: rcmd-col.preferred-height;
+                rcmd-col := VerticalLayout {
+                    x: (body.width - root.col-w) / 2;
+                    width: root.col-w;
+                    padding-top: 4px;
+                    padding-bottom: 16px;
+                    for t[i] in TopicRcmd.items: Rectangle {
+                        height: 56px;
+                        background: row-touch.has-hover ? Theme.hover-fill : transparent;
+                        row-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                TopicRcmd.open(i);
+                            }
+                        }
+
+                        VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            alignment: center;
+                            spacing: 2px;
+                            HorizontalLayout {
+                                spacing: 5px;
+                                Text {
+                                    text: "#";
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                    color: Theme.on-surface;
+                                    vertical-alignment: center;
+                                }
+
+                                Text {
+                                    text: t.name;
+                                    font-size: 14px;
+                                    color: Theme.on-surface;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 23px;
+                                Text {
+                                    text: t.stat;
+                                    font-size: 12px;
+                                    color: Theme.outline;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if TopicRcmd.phase != FeedPhase.loading && (TopicRcmd.phase == FeedPhase.error || TopicRcmd.items.length == 0): EmptyState {
+                width: body.width;
+                height: body.height;
+                text: TopicRcmd.phase == FeedPhase.error ? TopicRcmd.error : "没有数据";
+                retry => {
+                    TopicRcmd.retry();
+                }
+            }
+        }
+    }
+}

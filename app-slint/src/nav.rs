@@ -9,7 +9,7 @@
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
 //! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）、
 //! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）、
-//! 41 图文 / 专栏详情、42 文集（#495）。
+//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）。
 //! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
@@ -43,6 +43,8 @@ enum Entry {
     Dyn(String),
     /// 图文 / 专栏详情（#495），记（种类, id）。
     Article(bili_domain::article::ArticleKind, String),
+    /// 话题页（#496），记（话题 id, 进来时带的名字）。
+    Topic(String, String),
 }
 
 impl Entry {
@@ -53,6 +55,7 @@ impl Entry {
             Self::Space(_) => crate::space::SPACE_PAGE,
             Self::Dyn(_) => crate::dyn_detail::DYN_DETAIL_PAGE,
             Self::Article(..) => crate::article::ARTICLE_PAGE,
+            Self::Topic(..) => crate::topic::TOPIC_PAGE,
         }
     }
 }
@@ -196,6 +199,12 @@ pub fn open_article(kind: bili_domain::article::ArticleKind, id: &str) {
     set_page(crate::article::ARTICLE_PAGE);
 }
 
+/// 打开话题页（#496）：压栈并露出那一页。摆什么由 [`crate::topic`] 管。
+pub fn open_topic(id: &str, name: &str) {
+    push(Entry::Topic(id.to_owned(), name.to_owned()));
+    set_page(crate::topic::TOPIC_PAGE);
+}
+
 /// 栈顶的动态详情换成图文页（按 id 打开动态、取回来发现是图文，#495）。
 pub fn replace_with_article(kind: bili_domain::article::ArticleKind, id: &str) {
     STATE.with_borrow_mut(|s| {
@@ -322,6 +331,7 @@ pub fn back() {
         Some(Entry::Space(mid)) => crate::space::restore(mid),
         Some(Entry::Dyn(id)) => crate::dyn_detail::restore(&id),
         Some(Entry::Article(kind, id)) => crate::article::restore(kind, &id),
+        Some(Entry::Topic(id, name)) => crate::topic::restore(&id, &name),
         _ => {}
     }
 }
@@ -347,6 +357,10 @@ mod tests {
         assert_eq!(
             Entry::Article(bili_domain::article::ArticleKind::Read, "1".to_owned()).page(),
             crate::article::ARTICLE_PAGE
+        );
+        assert_eq!(
+            Entry::Topic("1".to_owned(), String::new()).page(),
+            crate::topic::TOPIC_PAGE
         );
     }
 }

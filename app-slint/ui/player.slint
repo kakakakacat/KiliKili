@@ -461,7 +461,9 @@ export component VideoPlayer inherits Rectangle {
                     }
                 }
 
-                Slider {
+                // 播放区窄时（详情页非全屏）底栏放不下，先收起音量条：静音键与
+                // ↑ / ↓ 照样能调（#400 加了上一集 / 下一集 / 选集三个按钮）。
+                if root.width >= 720px: Slider {
                     width: 96px;
                     minimum: 0;
                     maximum: 100;

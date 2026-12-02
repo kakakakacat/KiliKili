@@ -144,6 +144,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_retry(|| reload(false));
     ui.on_refresh(|| reload(true));
     ui.on_select_part(select_part);
+    // 简介里的链接（#531）：空降助手先看是不是要「搬运视频同步」，不接手就照常打开。
+    ui.on_desc_link(|url| {
+        if !crate::sponsor::desc_link(&url) {
+            crate::dyn_feed::open_link(Some(&url));
+        }
+    });
     ui.on_up_clicked(|| {
         let up = with_state(|s| {
             s.cache
@@ -477,6 +483,19 @@ fn rows(parts: &[Part]) -> ModelRc<PartRow> {
 }
 
 /// 把一条结果摆到页面上，并开始取它的图。
+/// 简介按链接切成片段（#531）；链接的识别式与评论、基线 `urlRegExp` 同源。
+fn desc_spans(desc: &str) -> ModelRc<crate::ReplyTextSpan> {
+    let spans = bili_domain::reply_richtext::split_urls(desc)
+        .into_iter()
+        .map(|(text, link)| crate::reply_text::Span {
+            text: text.to_owned(),
+            link: if link { text.to_owned() } else { String::new() },
+            ..crate::reply_text::Span::default()
+        })
+        .collect();
+    crate::reply_text::model(spans)
+}
+
 fn show(entry: &Entry) {
     let start = with_state(|s| {
         let app = s.window.upgrade()?;
@@ -490,6 +509,7 @@ fn show(entry: &Entry) {
         ui.set_bvid(d.bvid.clone().into());
         ui.set_avid(d.avid.clone().into());
         ui.set_desc(d.desc.clone().into());
+        ui.set_desc_spans(desc_spans(&d.desc));
         ui.set_argue(d.argue.clone().into());
         ui.set_like(d.like.clone().into());
         ui.set_coin(d.coin.clone().into());

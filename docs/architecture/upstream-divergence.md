@@ -1202,6 +1202,18 @@ Slint 的七标签表放进 `bili_domain::search_filter::SEARCH_TABS`，Flutter 
 **同步上游时**：上游若改这三条写接口的请求面或提交面板的约束，改 `bili_api::sponsor_block`
 与 `submit.rs`（及单测），不要把 Dart 实现带回来；面板的布局与文案照常同步到 Dart。
 
+### 空降助手搬运视频同步迁到 Rust（#531，2026-12-03）
+
+`postPortVideo`（`POST portVideo`）随 Slint 的「搬运视频同步」一起迁到
+`bili_api::sponsor_block::post_port_video`，Dart 经 `RustSponsorBlock.postPortVideo` 调用；
+`lib/http/sponsor_block.dart` 与 `lib/http/sponsor_block_api.dart` 至此整个删除。简介里
+YouTube 链接的识别式（原 `UgcIntroPanel.youtubeRegExp`）搬到
+`bili_domain::sponsor_block::port_video::youtube_video_id`，Dart 经 `RustSponsorBlock.youtubeId`
+调用；确认框与「取消 / 已绑定时照旧开链接」的流程留在 `ugc/view.dart`。
+
+**同步上游时**：上游若改绑定接口的请求面或识别式，改 `bili_api::sponsor_block` 与
+`port_video.rs`（及单测），不要把 Dart 实现带回来；对话框文案照常同步到 Dart。
+
 ### 投屏：DLNA 与 TV 取流迁到 Rust（#390，2026-11-30）
 
 - `lib/pages/dlna/view.dart`：发现与控制改调 `lib/rust/api/cast.dart`（`cast-dlna`

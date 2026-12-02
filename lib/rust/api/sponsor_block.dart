@@ -50,6 +50,29 @@ Future<SponsorTextResult> fetchPortVideo({
   cid: cid,
 );
 
+/// 把稿件绑定到 YouTube 视频（搬运视频同步，#531）。成功时 `data` 是服务端
+/// 给的 UUID。`duration_ms` 是稿件时长（毫秒），按基线四舍五入成整数秒。
+Future<SponsorTextResult> sponsorPostPortVideo({
+  required SponsorBlockContext context,
+  required String bvid,
+  required PlatformInt64 cid,
+  required String ytbId,
+  required String userId,
+  required PlatformInt64 durationMs,
+}) => RustLib.instance.api.crateApiSponsorBlockSponsorPostPortVideo(
+  context: context,
+  bvid: bvid,
+  cid: cid,
+  ytbId: ytbId,
+  userId: userId,
+  durationMs: durationMs,
+);
+
+/// 链接里的 YouTube 视频 id；不是 YouTube 视频链接时为 `None`（基线
+/// `UgcIntroPanel.youtubeRegExp`）。
+String? sponsorYoutubeId({required String url}) =>
+    RustLib.instance.api.crateApiSponsorBlockSponsorYoutubeId(url: url);
+
 /// 按设置筛出生效片段，并算出进度条比例。
 ///
 /// `fallback_duration_ms` 是取流给的时长（基线 `timeLength`），第一条片段

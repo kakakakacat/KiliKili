@@ -42,7 +42,8 @@
 //!   `pan=x0/y0/x1/y1`（触屏手势，#401：在播放区内从 (x0,y0) 分十步滑到 (x1,y1)，
 //!   不松手，留着提示出图）、`pan-end`（松手）、`double-tap=x`（触屏双击）；坐标是
 //!   播放区内的逻辑像素，播放区尺寸按窗口算（全窗口播放页 `KK_PLAY`）。
-//!   `sponsor-post` 打开空降助手的提交面板（#388）；`cast` 打开投屏页（#391，
+//!   `sponsor-post` 打开空降助手的提交面板（#388）；`sponsor-toggle` 切空降助手开关
+//!   （会写进存储，出完图再切回来）；`desc-link=网址` 当作点了简介里的这条链接（#531）；`cast` 打开投屏页（#391，
 //!   播放器拿到流之后才有效，会真的在局域网里搜设备）。`share=动作` 分享菜单（#389）：
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
 //!   `login` 打开扫码登录页（#408），`login-cookie` 再切到 Cookie 标签，
@@ -491,6 +492,15 @@ fn schedule_nav(app: &AppWindow) {
                 // 打开空降助手的提交面板（#388 出图用）。
                 if let Some(app) = weak.upgrade() {
                     app.global::<Sponsor>().invoke_post_open();
+                }
+            } else if action == "sponsor-toggle" {
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Sponsor>().invoke_toggle();
+                }
+            } else if let Some(url) = action.strip_prefix("desc-link=") {
+                // 当作点了简介里的这条链接（#531「搬运视频同步」出图用）。
+                if let Some(app) = weak.upgrade() {
+                    app.global::<DetailFeed>().invoke_desc_link(url.into());
                 }
             } else if action == "cast" {
                 // 打开投屏页（#391 出图用）：要等播放器拿到流之后。

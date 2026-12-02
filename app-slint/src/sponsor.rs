@@ -9,6 +9,10 @@
 //! - 投票 / 改分类、跳过上报、提交片段（#388）：`bili_api::sponsor_block` 的写
 //!   接口；提交面板里分类 × 动作 × 起止的约束：`bili_domain::sponsor_block::submit`
 //!
+//! - 搬运视频同步（#531）：识别 YouTube 链接在
+//!   `bili_domain::sponsor_block::port_video`，查 / 绑定在 `bili_api::sponsor_block`
+//!   的 `fetch_port_video` / `post_port_video`
+//!
 //! 留在宿主的只有分类 / 动作名称、颜色与提示文案（AGENTS.md §2 允许的字面量）。
 //!
 //! 开关默认关，与 Flutter `Pref.enableSponsorBlock` 一致——关着时不向第三方
@@ -26,13 +30,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bili_api::http::{RequestContext, TransportConfig};
-use bili_api::sponsor_block::{Submission, Vote};
+use bili_api::sponsor_block::{PortVideo, Submission, Vote};
 use bili_api::transport_reqwest::ReqwestTransport;
-use bili_domain::sponsor_block::SkipSegment;
 use bili_domain::sponsor_block::skip::{
     self, PlannedSegment, PositionAction, SkipMode, SkipRules, SkipTracker,
 };
 use bili_domain::sponsor_block::submit::{self, NewSegment};
+use bili_domain::sponsor_block::{SkipSegment, port_video};
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::store::Store;
@@ -136,6 +140,21 @@ struct State {
     prompts: Vec<(i32, usize)>,
     next_prompt: i32,
     prompt_timer: slint::Timer,
+    /// 搬运视频同步（#531）：查绑定中或确认框开着时的那条链接。
+    port: Option<PendingPort>,
+}
+
+/// 一次「搬运视频同步」：点的链接、要绑定的稿件与 YouTube 视频。
+#[derive(Debug, Clone)]
+struct PendingPort {
+    generation: u64,
+    url: String,
+    bvid: String,
+    cid: i64,
+    ytb_id: String,
+    duration_ms: i64,
+    /// 查到的绑定就是这个 YouTube 视频（确认框只是告知）。
+    bound: bool,
 }
 
 thread_local! {
@@ -173,6 +192,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
             prompts: Vec::new(),
             next_prompt: 0,
             prompt_timer: slint::Timer::default(),
+            port: None,
         });
     });
 
@@ -250,6 +270,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
         });
     });
     s.on_submit(submit_drafts);
+    s.on_port_answer(port_answer);
 
     let categories: Vec<SponsorCategory> = CATEGORIES
         .iter()
@@ -329,6 +350,8 @@ pub fn close() {
 
 fn reset(s: &mut State) {
     s.generation += 1;
+    // 换了视频：在查的、开着的「搬运视频同步」都作废（#531）。
+    s.port = None;
     s.raw.clear();
     s.segments.clear();
     s.tracker = SkipTracker::default();
@@ -340,6 +363,7 @@ fn reset(s: &mut State) {
         g.set_marks(ModelRc::default());
         g.set_items(ModelRc::default());
         g.set_prompts(ModelRc::default());
+        g.set_port_text(SharedString::new());
     }
 }
 
@@ -754,6 +778,123 @@ fn submit_drafts() {
                     }
                     show_drafts(s);
                 });
+            });
+        });
+    });
+}
+
+// ---------------------------------------------------------------------------
+// 搬运视频同步（#531）
+// ---------------------------------------------------------------------------
+
+/// 简介里的链接被点了（基线 `UgcIntroPanel.buildDesc`）。空降助手开着、时长
+/// 已知、又是 YouTube 视频链接时接手：先查这个稿件绑了哪个 YouTube 视频，
+/// 再弹确认框。返回 `false` 时调用方照常打开链接。
+pub fn desc_link(url: &str) -> bool {
+    with_state(|s| {
+        if !s.enabled {
+            return false;
+        }
+        let Some((bvid, cid, time_length)) = s.target.clone() else {
+            return false;
+        };
+        // 基线 `timeLength ?? durationInMilliseconds`，> 0 才走这一步。
+        let duration_ms = time_length.unwrap_or(s.duration_ms);
+        if duration_ms <= 0 {
+            return false;
+        }
+        let Some(ytb_id) = port_video::youtube_video_id(url) else {
+            return false;
+        };
+        if s.port.is_some() {
+            // 上一次还在查或确认框开着：吞掉这次点击。
+            return true;
+        }
+        let generation = s.generation;
+        s.port = Some(PendingPort {
+            generation,
+            url: url.to_owned(),
+            bvid: bvid.clone(),
+            cid,
+            ytb_id: ytb_id.clone(),
+            duration_ms,
+            bound: false,
+        });
+        s.rt.spawn(async move {
+            let transport = ReqwestTransport::new(TransportConfig::default());
+            let r = bili_api::sponsor_block::fetch_port_video(
+                &transport,
+                &request_context(),
+                bili_api::sponsor_block::DEFAULT_BASE_URL,
+                &bvid,
+                cid,
+            )
+            .await;
+            // 查不到（404 / 失败）按「没绑定」处理，与基线一致。
+            let bound = r.is_ok_and(|id| id == ytb_id);
+            let _ = slint::invoke_from_event_loop(move || {
+                with_state(|s| show_port(s, generation, bound));
+            });
+        });
+        true
+    })
+    .unwrap_or(false)
+}
+
+fn show_port(s: &mut State, generation: u64, bound: bool) {
+    let Some(port) = s.port.as_mut().filter(|p| p.generation == generation) else {
+        return;
+    };
+    port.bound = bound;
+    let text = if bound {
+        format!("该视频已绑定到此YouTube视频({})", port.ytb_id)
+    } else {
+        format!("是否将该视频绑定到此YouTube视频({})", port.ytb_id)
+    };
+    if let Some(app) = s.app.upgrade() {
+        app.global::<Sponsor>().set_port_text(text.into());
+    }
+}
+
+/// 确认框的回答。没绑定又点了确认就提交绑定；其余情况（取消、已绑定）照旧
+/// 打开链接——基线就是这么走的。
+fn port_answer(ok: bool) {
+    let Some(port) = with_state(|s| {
+        if let Some(app) = s.app.upgrade() {
+            app.global::<Sponsor>().set_port_text(SharedString::new());
+        }
+        s.port.take()
+    })
+    .flatten() else {
+        return;
+    };
+    if !ok || port.bound {
+        crate::dyn_feed::open_link(Some(&port.url));
+        return;
+    }
+    with_state(|s| {
+        let body = PortVideo {
+            bvid: port.bvid,
+            cid: port.cid,
+            ytb_id: port.ytb_id,
+            user_id: user_id(s),
+            duration_sec: port_video::duration_sec(port.duration_ms),
+        };
+        s.rt.spawn(async move {
+            let transport = ReqwestTransport::new(TransportConfig::default());
+            let r = bili_api::sponsor_block::post_port_video(
+                &transport,
+                &request_context(),
+                bili_api::sponsor_block::DEFAULT_BASE_URL,
+                &body,
+            )
+            .await;
+            let text = match r {
+                Ok(_) => "提交搬运视频成功".to_owned(),
+                Err(e) => format!("提交搬运视频失败: {}", e.detail()),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                with_state(|s| toast(s, &text));
             });
         });
     });

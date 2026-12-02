@@ -13,7 +13,6 @@ import 'package:kilikili/common/widgets/scroll_physics.dart'
 import 'package:kilikili/common/widgets/selection_text.dart';
 import 'package:kilikili/common/widgets/stat/stat.dart';
 import 'package:kilikili/common/widgets/translucent_column.dart';
-import 'package:kilikili/http/sponsor_block.dart';
 import 'package:kilikili/services/rust/rust_sponsor_block.dart';
 import 'package:kilikili/services/rust/rust_video_page.dart';
 import 'package:kilikili/models_new/video/video_detail/data.dart';
@@ -572,11 +571,6 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     caseSensitive: false,
   );
 
-  static final youtubeRegExp = RegExp(
-    r'(?:youtube\.com\/(?:[^\/\n\s]+\/\S+\/|(?:v|e(?:mbed)?)\/|\S*?[?&]v=)|youtu\.be\/)([a-z0-9_\-]{11})',
-    caseSensitive: false,
-  );
-
   TextSpan buildDesc(List<DescV2> descV2) {
     // type
     // 1 普通文本
@@ -606,9 +600,10 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                                   .plPlayerController
                                   .durationInMilliseconds;
                           if (duration > 0) {
-                            final ytbId = youtubeRegExp
-                                .firstMatch(matchStr)
-                                ?.group(1);
+                            // YouTube 链接的识别在 Rust（#531）。
+                            final ytbId = RustSponsorBlock.youtubeId(
+                              matchStr,
+                            );
                             if (ytbId != null) {
                               final bvid = videoDetailCtr.bvid;
                               final cid = videoDetailCtr.cid.value;
@@ -631,14 +626,15 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                                 ),
                               );
                               if (!hasPortVideo && confirmed) {
-                                final res = await SponsorBlock.postPortVideo(
-                                  bvid: bvid,
-                                  cid: cid,
-                                  ytbId: ytbId,
-                                  videoDuration: (duration / 1000).round(),
-                                );
+                                final res =
+                                    await RustSponsorBlock.postPortVideo(
+                                      bvid: bvid,
+                                      cid: cid,
+                                      ytbId: ytbId,
+                                      durationMs: duration,
+                                    );
                                 SmartDialog.showToast(
-                                  '提交搬运视频${res.isSuccess ? "成功" : "失败: $res"}',
+                                  '提交搬运视频${res.data != null ? "成功" : "失败: ${res.errorDetail}"}',
                                 );
                                 return;
                               }

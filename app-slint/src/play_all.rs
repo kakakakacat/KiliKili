@@ -31,9 +31,7 @@ use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::display_format;
 use bili_domain::error::DomainError;
-use bili_domain::play_queue::{
-    self, EpisodeAction, EpisodeLevel, EpisodeLevels, MediaListAnchor, MediaListLoad, PlayRepeat,
-};
+use bili_domain::play_queue::{self, MediaListAnchor, MediaListLoad, PlayRepeat};
 use bili_domain::user::{MediaList, MediaListItem};
 use slint::{ComponentHandle, VecModel, Weak};
 use tokio::runtime::Handle;
@@ -209,6 +207,7 @@ fn publish_for(s: &State, bvid: &str) {
             && !s.items.is_empty(),
     );
     ui.set_scroll_token(s.scroll_token);
+    crate::episodes::schedule();
 }
 
 fn anchor(i: &MediaListItem) -> MediaListAnchor {
@@ -338,7 +337,7 @@ fn loaded(load: MediaListLoad, generation: u64, result: Result<MediaList, Domain
 }
 
 /// 点了列表里的一条：原地换过去（基线 `onChangeEpisode`）。
-fn pick(i: i32) {
+pub fn pick(i: i32) {
     let bvid = with_state(|s| {
         let item = usize::try_from(i).ok().and_then(|i| s.items.get(i))?;
         item.bvid.clone().filter(|b| !b.is_empty())
@@ -376,14 +375,54 @@ fn cycle_repeat() {
             crate::toast::show(&app, text, false);
         }
     });
+    crate::episodes::schedule();
+}
+
+/// 当前详情页这条所在的播放列表（只在这条属于它时给，同 `sync` 的显示条件）：
+/// 每条的 `(cid, bvid)`、面板行与当前下标（选集面板 / 上一集下一集用，#400）。
+pub struct ListView {
+    pub title: String,
+    pub items: Vec<(Option<i64>, String)>,
+    pub rows: Vec<PlayAllRow>,
+    pub current: usize,
+}
+
+pub fn list_view(bvid: &str) -> Option<ListView> {
+    with_state(|s| {
+        s.source.as_ref()?;
+        let current = current_index(s, bvid)?;
+        Some(ListView {
+            title: s
+                .source
+                .as_ref()
+                .map(|x| x.title.clone())
+                .unwrap_or_default(),
+            items: s
+                .items
+                .iter()
+                .map(|i| (i.first_page_cid, i.bvid.clone().unwrap_or_default()))
+                .collect(),
+            rows: s.items.iter().map(row).collect(),
+            current,
+        })
+    })
+    .flatten()
+}
+
+/// 当前的「播放顺序」。
+pub fn repeat() -> PlayRepeat {
+    with_state(|s| s.repeat).unwrap_or_default()
+}
+
+/// 播放列表往后翻一页（找下一集时判定该翻了）。
+pub fn load_more() {
+    load(MediaListLoad::Next);
 }
 
 /// 播完了一次（播放器通知）：按「播放顺序」决定接着做什么（基线
 /// `VideoDetailPage` 的 `onComplete` + `nextPlay`）。
 pub fn on_ended() {
-    let Some(repeat) = with_state(|s| s.repeat) else {
-        return;
-    };
+    let repeat = repeat();
     if repeat == PlayRepeat::SingleCycle {
         crate::detail::replay();
         return;
@@ -391,66 +430,7 @@ pub fn on_ended() {
     if !repeat.advances_on_end() {
         return;
     }
-    let Some(ctx) = crate::detail::episode_context() else {
-        return;
-    };
-    // 播放全部的列表只在当前这条属于它时参与（同 `sync` 的显示条件）。
-    let play_all = with_state(|s| {
-        s.source.as_ref()?;
-        current_index(s, &ctx.bvid)?;
-        Some(
-            s.items
-                .iter()
-                .map(|i| (i.first_page_cid, i.bvid.clone().unwrap_or_default()))
-                .collect::<Vec<_>>(),
-        )
-    })
-    .flatten();
-    let levels = EpisodeLevels {
-        parts: ctx.parts.clone(),
-        play_all: play_all
-            .as_ref()
-            .map(|l| l.iter().map(|(c, _)| *c).collect()),
-        season: ctx
-            .season
-            .as_ref()
-            .map(|l| l.iter().map(|(c, _)| *c).collect()),
-    };
-    let step = play_queue::next_episode(
-        &levels,
-        ctx.current_cid,
-        ctx.season_cid,
-        repeat,
-        ctx.first_related.is_some(),
-    );
-    eprintln!("[play-all] 播完：{repeat:?} → {step:?}");
-    if step.load_more {
-        load(MediaListLoad::Next);
-    }
-    match step.action {
-        EpisodeAction::Stay => {}
-        EpisodeAction::Replay => crate::detail::replay(),
-        EpisodeAction::PlayRelated => {
-            if let Some(bvid) = ctx.first_related {
-                crate::nav::replace_video(&bvid);
-            }
-        }
-        EpisodeAction::Play { level, index } => match level {
-            EpisodeLevel::Parts => {
-                crate::detail::select_part(i32::try_from(index).unwrap_or(0));
-            }
-            EpisodeLevel::PlayAll => {
-                if let Some((_, bvid)) = play_all.and_then(|l| l.into_iter().nth(index)) {
-                    crate::nav::replace_video(&bvid);
-                }
-            }
-            EpisodeLevel::Season => {
-                if let Some((_, bvid)) = ctx.season.and_then(|l| l.into_iter().nth(index)) {
-                    crate::nav::replace_video(&bvid);
-                }
-            }
-        },
-    }
+    crate::episodes::next(false);
 }
 
 /// 调试（`KK_NAV`）：`=later`、`=fav`（当前收藏夹详情）、`-more`、`-reverse`、

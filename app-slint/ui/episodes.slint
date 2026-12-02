@@ -1,0 +1,115 @@
+// 播放器的上一集 / 下一集与选集面板（#400，基线 `BottomControlType.pre/next/episode`）。
+//
+// 下一集 / 上一集是谁、按钮亮不亮、面板摆哪一层都由 Rust（src/episodes.rs，规则在
+// `bili_domain::play_queue`）算好写进来；这里只摆。
+
+export struct EpisodeRow {
+    title: string,
+    // 时长，或「UP 主 · 时长」（播放列表）。
+    sub: string,
+}
+
+export global Episodes {
+    // 有分 P、合集或播放全部：底栏出上一集 / 下一集与选集按钮。
+    in property <bool> shown;
+    // 往前 / 往后换得了（换不了时按钮变暗，点了提示到头）。
+    in property <bool> has-prev;
+    in property <bool> has-next;
+
+    // 选集面板：打开时 Rust 填好再置 `panel-open`。
+    in-out property <bool> panel-open;
+    in property <string> panel-title;
+    in property <[EpisodeRow]> rows;
+    in property <int> current: -1;
+
+    callback prev();
+    callback next();
+    callback open-panel();
+    callback pick(int);
+}
+
+// 右侧的选集列表（基线全屏时从右边滑出的选集面板），点外面关。
+export component EpisodePanel inherits Rectangle {
+    background: #00000066;
+    TouchArea {
+        clicked => {
+            Episodes.panel-open = false;
+        }
+    }
+
+    panel := Rectangle {
+        x: root.width - self.width;
+        width: min(360px, root.width * 0.8);
+        height: root.height;
+        background: #000000dd;
+        // 吃掉面板里的空白点击，别穿透到外面关面板。
+        TouchArea { }
+
+        HorizontalLayout {
+            y: 0;
+            height: 48px;
+            padding-left: 16px;
+            padding-right: 16px;
+            Text {
+                text: Episodes.panel-title;
+                color: white;
+                font-size: 15px;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // 不放进布局：放在布局里的 Flickable 内容宽度会跟着首选宽度走。
+        list := Flickable {
+            y: 48px;
+            width: parent.width;
+            height: parent.height - 48px;
+            content-height: Episodes.rows.length * 52px;
+            // 打开时滚到当前项（放在中间偏上）。
+            init => {
+                self.content-y = -clamp(Episodes.current * 52px - self.height / 3, 0px, max(0px, self.content-height - self.height));
+            }
+            for item[i] in Episodes.rows: Rectangle {
+                y: i * 52px;
+                width: list.width;
+                height: 52px;
+                background: row.has-hover ? #ffffff1a : transparent;
+                Rectangle {
+                    x: 0;
+                    width: 3px;
+                    height: 24px;
+                    border-radius: 1.5px;
+                    background: #fb7299;
+                    visible: i == Episodes.current;
+                }
+
+                VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: item.title;
+                        color: i == Episodes.current ? #fb7299 : white;
+                        font-size: 13px;
+                        overflow: elide;
+                    }
+
+                    if item.sub != "": Text {
+                        text: item.sub;
+                        color: #ffffff88;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+
+                row := TouchArea {
+                    clicked => {
+                        Episodes.pick(i);
+                    }
+                }
+            }
+        }
+    }
+}

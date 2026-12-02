@@ -1,0 +1,223 @@
+// 动态卡片右上角菜单（#493，EPIC #353 模块 7）：照 Flutter
+// `lib/pages/dynamics/widgets/author_panel.dart` 的 `morePanel`（底部弹出的
+// 列表）、删除确认框与可见范围 / 互动设置的选择框。
+//
+// 菜单有哪几项、可见范围 / 互动设置两行的字与能不能点都由 Rust 定
+// （`bili_domain::dyn_menu`，宿主 src/dyn_menu.rs），这里只摆、把点击交回去。
+import { Theme } from "theme.slint";
+import { ConfirmLayer } from "history_page.slint";
+
+// 菜单的一行：文字、图标（`DynMenuLayer.icons` 的下标，顺序同
+// `bili_domain::dyn_menu::DynMenuItem`）、是否错误色（删除 / 屏蔽 / 举报）。
+export struct DynMenuRow {
+    text: string,
+    icon: int,
+    danger: bool,
+}
+
+// 选择框的一行（可见范围、互动设置）：不能点时灰掉。
+export struct DynChoiceRow {
+    text: string,
+    enabled: bool,
+}
+
+export global DynMenu {
+    // 底部菜单。
+    in property <bool> shown;
+    in property <[DynMenuRow]> rows;
+    callback choose(int);
+    callback close();
+
+    // 删除确认框：空串不显示。
+    in property <string> confirm-text;
+    callback confirm(bool);
+
+    // 选择框（可见范围 / 互动设置）：行为空不显示。
+    in property <[DynChoiceRow]> choices;
+    callback choice(int);
+    callback choice-close();
+}
+
+component SheetRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> danger;
+    callback clicked();
+    height: 48px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        Image {
+            source: root.icon;
+            width: 19px;
+            height: 19px;
+            y: (parent.height - self.height) / 2;
+            colorize: root.danger ? Theme.error : Theme.on-surface-variant;
+        }
+
+        Text {
+            text: root.text;
+            font-size: 14px;
+            font-weight: 500;
+            color: root.danger ? Theme.error : Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 叠在动态页上面（dyn_page.slint）。
+export component DynMenuLayer inherits Rectangle {
+    property <[image]> icons: [
+        @image-url("icons/watch_later.svg"),
+        @image-url("icons/download.svg"),
+        @image-url("icons/share.svg"),
+        @image-url("icons/mail.svg"),
+        @image-url("icons/visibility_off.svg"),
+        @image-url("icons/shield.svg"),
+        @image-url("icons/arrow_up.svg"),
+        @image-url("icons/comment.svg"),
+        @image-url("icons/visibility.svg"),
+        @image-url("icons/edit.svg"),
+        @image-url("icons/delete_outline.svg"),
+        @image-url("icons/info.svg"),
+        @image-url("icons/info.svg"),
+    ];
+
+    // 底部菜单（基线 `showModalBottomSheet`，最宽 640）。
+    if DynMenu.shown: Rectangle {
+        background: #00000052;
+        TouchArea {
+            clicked => {
+                DynMenu.close();
+            }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height;
+            width: min(parent.width, 640px);
+            height: min(parent.height - 48px, sheet.preferred-height);
+            border-top-left-radius: 18px;
+            border-top-right-radius: 18px;
+            background: Theme.surface-container-low;
+            clip: true;
+            TouchArea { }
+            sheet := VerticalLayout {
+                // 顶部的小横条（点了也关）。
+                Rectangle {
+                    height: 35px;
+                    Rectangle {
+                        width: 32px;
+                        height: 3px;
+                        border-radius: 1.5px;
+                        background: Theme.outline;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            DynMenu.close();
+                        }
+                    }
+                }
+
+                for r[i] in DynMenu.rows: SheetRow {
+                    icon: root.icons[r.icon];
+                    text: r.text;
+                    danger: r.danger;
+                    clicked => {
+                        DynMenu.choose(i);
+                    }
+                }
+                Rectangle {
+                    height: 1px;
+                    background: Theme.outline-variant.with-alpha(0.4);
+                }
+
+                Rectangle {
+                    height: 40px;
+                    background: cancel-touch.has-hover ? Theme.hover-fill : transparent;
+                    Text {
+                        text: "取消";
+                        font-size: 13px;
+                        color: Theme.outline;
+                    }
+
+                    cancel-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            DynMenu.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 选择框（基线 `SimpleDialog`：可见范围两项、互动设置两项）。
+    if DynMenu.choices.length > 0: Rectangle {
+        background: #00000052;
+        TouchArea {
+            clicked => {
+                DynMenu.choice-close();
+            }
+        }
+
+        Rectangle {
+            width: min(parent.width - 48px, 280px);
+            height: choice-box.preferred-height;
+            border-radius: 24px;
+            background: Theme.surface-container-highest;
+            clip: true;
+            TouchArea { }
+            choice-box := VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                for c[i] in DynMenu.choices: Rectangle {
+                    height: 44px;
+                    background: c.enabled && choice-touch.has-hover ? Theme.hover-fill : transparent;
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        Text {
+                            text: c.text;
+                            font-size: 14px;
+                            color: c.enabled ? Theme.on-surface : Theme.on-surface.with-alpha(0.38);
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    choice-touch := TouchArea {
+                        enabled: c.enabled;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            DynMenu.choice(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 删除确认（基线 `AlertDialog('确定删除该动态?')`）。
+    if DynMenu.confirm-text != "": ConfirmLayer {
+        text: DynMenu.confirm-text;
+        ok: "确定";
+        accept => {
+            DynMenu.confirm(true);
+        }
+        cancel => {
+            DynMenu.confirm(false);
+        }
+    }
+}

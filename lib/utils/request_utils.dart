@@ -1,6 +1,7 @@
 import 'dart:convert' show jsonEncode;
 import 'dart:math';
 
+import 'package:kilikili/rust/api/dyn_menu.dart' as dyn_menu_api;
 import 'package:kilikili/common/widgets/dialog/dialog.dart';
 import 'package:kilikili/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:kilikili/common/widgets/selection_text.dart';
@@ -399,15 +400,21 @@ abstract final class RequestUtils {
       return;
     }
 
+    // 发哪个 up、成功后的状态 / 计数 / 提示由 Rust 定（`dyn_menu::like_toggle`，
+    // Slint 动态页同一份）。
+    final toggle = dyn_menu_api.dynLikeToggle(
+      liked: status,
+      count: like?.count,
+    );
     final res = await RustDynamic.thumb(
       dynamicId: item.idStr!,
-      up: status ? 2 : 1, // 1 已点赞 2 不喜欢 0 未操作
+      up: toggle.up,
     );
     if (res.errorKind == null) {
-      SmartDialog.showToast(status ? '取消赞' : '点赞成功');
+      SmartDialog.showToast(toggle.toast);
       like
-        ?..count = (like.count ?? 0) + (status ? -1 : 1)
-        ..status = !status;
+        ?..count = toggle.count
+        ..status = toggle.liked;
       onSuccess();
     } else {
       SmartDialog.showToast(res.errorDetail ?? '动态点赞失败');

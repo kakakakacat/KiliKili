@@ -237,6 +237,10 @@ pub fn back() {
         crate::medal_wall::close();
         return;
     }
+    // 动态卡片的菜单、删除确认与选择框（#493）。
+    if crate::dyn_menu::close_top() {
+        return;
+    }
     // 空间页的菜单与各个框（#460），叠在所有页面上面。
     if crate::space_action::close_top() {
         return;

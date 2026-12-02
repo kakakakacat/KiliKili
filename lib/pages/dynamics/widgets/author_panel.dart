@@ -6,16 +6,15 @@ import 'package:kilikili/common/widgets/custom_icon.dart';
 import 'package:kilikili/common/widgets/dialog/report.dart';
 import 'package:kilikili/common/widgets/pendant_avatar.dart';
 import 'package:kilikili/common/widgets/translucent_row.dart';
-import 'package:kilikili/http/constants.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_history.dart';
 import 'package:kilikili/models/dynamics/result.dart';
 import 'package:kilikili/pages/dynamics/controller.dart';
 import 'package:kilikili/pages/save_panel/view.dart';
+import 'package:kilikili/rust/api/dyn_menu.dart' as menu_api;
 import 'package:kilikili/services/rust/rust_reply.dart';
 import 'package:kilikili/services/rust/rust_video_write.dart';
 import 'package:kilikili/utils/accounts.dart';
-import 'package:kilikili/utils/bili_utils.dart';
 import 'package:kilikili/utils/color_utils.dart';
 import 'package:kilikili/utils/date_utils.dart';
 import 'package:kilikili/utils/extension/context_ext.dart';
@@ -29,7 +28,6 @@ import 'package:kilikili/utils/share_utils.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 import 'package:kilikili/services/rust/rust_user.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -261,6 +259,23 @@ class AuthorPanel extends StatelessWidget {
       }
     } catch (_) {}
     final commentType = item.basic!.commentType;
+    final moduleAuthor = item.modules.moduleAuthor!;
+    // 有哪几项、什么顺序由 Rust 定（`bili_domain::dyn_menu::menu_items`，
+    // Slint 动态页同一份）；这里只按项摆、接回调。
+    final entries = menu_api.dynMenuItems(
+      args: menu_api.DynMenuArgs(
+        owner: Accounts.main.isLogin && moduleAuthor.mid == Accounts.main.mid,
+        loggedIn: Accounts.main.isLogin,
+        hasBvid: bvid != null,
+        commentType: commentType,
+        blocked: item.modules.moduleDynamic?.major?.blocked != null,
+        setTop: onSetTop != null,
+        replySetting: onSetReplySubject != null,
+        pubSetting: onSetPubSetting != null,
+        edit: onEdit != null,
+        remove: onRemove != null,
+      ),
+    );
 
     showModalBottomSheet(
       context: context,
@@ -271,7 +286,336 @@ class AuthorPanel extends StatelessWidget {
       ),
       builder: (context1) {
         final theme = Theme.of(context);
-        final moduleAuthor = item.modules.moduleAuthor!;
+        Widget tile(menu_api.DynMenuEntry entry) => switch (entry) {
+          .watchLater => ListTile(
+            onTap: () {
+              Get.back();
+              RustHistory.toViewLater(bvid: bvid);
+            },
+            minLeadingWidth: 0,
+            leading: const Icon(Icons.watch_later_outlined, size: 19),
+            title: Text(
+              '稍后再看',
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
+          .save => ListTile(
+            onTap: () {
+              Get.back();
+              SavePanel.toSavePanel(item: item);
+            },
+            minLeadingWidth: 0,
+            leading: const Icon(Icons.save_alt, size: 19),
+            title: Text('保存动态', style: theme.textTheme.titleSmall!),
+          ),
+          .share => ListTile(
+            title: Text(
+              '分享动态',
+              style: theme.textTheme.titleSmall,
+            ),
+            leading: const Icon(Icons.share_outlined, size: 19),
+            onTap: () {
+              Get.back();
+              ShareUtils.shareText(menu_api.dynShareUrl(idStr: item.idStr));
+            },
+            minLeadingWidth: 0,
+          ),
+          .shareMsg => ListTile(
+            title: Text('分享至消息', style: theme.textTheme.titleSmall),
+            leading: const Icon(Icons.forward_to_inbox, size: 19),
+            onTap: () {
+              Get.back();
+              try {
+                final isDyn = commentType == 17;
+                final id = isDyn ? item.idStr : item.basic!.ridStr!;
+                final source = switch (commentType) {
+                  11 => 2,
+                  12 => 6,
+                  17 => 11,
+                  _ => throw UnsupportedError(commentType.toString()),
+                };
+                final moduleDynamic = item.modules.moduleDynamic!;
+                final title =
+                    moduleDynamic.desc?.text ??
+                    moduleDynamic.major!.opus!.summary!.text!;
+                final thumb = isDyn
+                    ? moduleAuthor.face
+                    : moduleDynamic.major?.opus?.pics?.firstOrNull?.url;
+                PageUtils.pmShare(
+                  context,
+                  content: {
+                    "id": id,
+                    "title": title,
+                    "headline": "",
+                    "source": source,
+                    if (thumb?.isNotEmpty == true) "thumb": thumb,
+                    "author": moduleAuthor.name,
+                    "author_id": moduleAuthor.mid.toString(),
+                  },
+                );
+              } catch (e) {
+                SmartDialog.showToast(e.toString());
+              }
+            },
+            minLeadingWidth: 0,
+          ),
+          .tempBlock => ListTile(
+            title: Text(
+              '临时屏蔽：${moduleAuthor.name}',
+              style: theme.textTheme.titleSmall,
+            ),
+            leading: const Icon(Icons.visibility_off_outlined, size: 19),
+            onTap: () {
+              Get.back();
+              onBlock?.call();
+              try {
+                Get.find<DynamicsController>().tempBannedList.add(
+                  moduleAuthor.mid!,
+                );
+                SmartDialog.showToast(
+                  '已临时屏蔽${moduleAuthor.name}(${moduleAuthor.mid!})，重启恢复',
+                );
+              } catch (_) {}
+            },
+            minLeadingWidth: 0,
+          ),
+          .check => ListTile(
+            onTap: () {
+              Get.back();
+              RequestUtils.checkCreatedDyn(
+                id: item.idStr,
+                isManual: true,
+              );
+            },
+            minLeadingWidth: 0,
+            leading: const Icon(CustomIcons.shield_published, size: 19),
+            title: Text('检查动态', style: theme.textTheme.titleSmall!),
+          ),
+          .setTop => ListTile(
+            onTap: () {
+              Get.back();
+              onSetTop!(moduleAuthor.isTop ?? false, item.idStr);
+            },
+            minLeadingWidth: 0,
+            leading: const Icon(Icons.vertical_align_top, size: 19),
+            title: Text(
+              menu_api.dynSetTopLabel(isTop: moduleAuthor.isTop == true),
+              style: theme.textTheme.titleSmall!,
+            ),
+          ),
+          .replySetting => ListTile(
+            onTap: () async {
+              Get.back();
+              final res = await RustReply.replyInteraction(
+                // 服务端给的是字符串形式的 oid（绕开 JS 精度），
+                // Rust 侧按整数收。
+                oid: int.parse(item.basic!.commentIdStr!),
+                type: commentType!,
+              );
+              if (res case Success(:final response)) {
+                if (context.mounted) {
+                  final rows = menu_api.dynReplySettingRows(
+                    selectionStatus: response.upReplySelection.status,
+                    selectionCanModify: response.upReplySelection.canModify,
+                    replyStatus: response.upReply.status,
+                    replyCanModify: response.upReply.canModify,
+                  );
+                  showDialog(
+                    context: context,
+                    builder: (context) => SimpleDialog(
+                      clipBehavior: .hardEdge,
+                      contentPadding: const .symmetric(vertical: 12),
+                      children: [
+                        for (final row in rows)
+                          ListTile(
+                            dense: true,
+                            enabled: row.enabled,
+                            title: Text(
+                              row.label,
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                            onTap: () {
+                              Get.back();
+                              onSetReplySubject!(row.action);
+                            },
+                          ),
+                      ],
+                    ),
+                  );
+                }
+              } else {
+                res.toast();
+              }
+            },
+            minLeadingWidth: 0,
+            leading: const Icon(
+              Icons.mark_unread_chat_alt_outlined,
+              size: 19,
+            ),
+            title: Text(
+              '互动设置',
+              style: theme.textTheme.titleSmall!,
+            ),
+          ),
+          .pubSetting => ListTile(
+            onTap: () {
+              Get.back();
+
+              final setting = menu_api.dynPubSetting(
+                badgeText: moduleAuthor.badgeText,
+              );
+              Future<void> onTap() async {
+                Get.back();
+                if ((await onSetPubSetting!(
+                  setting.private,
+                  item.idStr,
+                )).isSuccess) {
+                  if (context.mounted) {
+                    (context as Element).markNeedsBuild();
+                  }
+                }
+              }
+
+              showDialog(
+                context: context,
+                builder: (context) => SimpleDialog(
+                  clipBehavior: Clip.hardEdge,
+                  contentPadding: const .symmetric(vertical: 12),
+                  children: [
+                    ListTile(
+                      dense: true,
+                      enabled: setting.private,
+                      title: const Text(
+                        '所有用户可见',
+                        style: TextStyle(fontSize: 14),
+                      ),
+                      onTap: onTap,
+                    ),
+                    ListTile(
+                      dense: true,
+                      enabled: !setting.private,
+                      title: const Text(
+                        '仅自己可见',
+                        style: TextStyle(fontSize: 14),
+                      ),
+                      onTap: onTap,
+                    ),
+                  ],
+                ),
+              );
+            },
+            minLeadingWidth: 0,
+            leading: const Icon(Icons.visibility, size: 19),
+            title: Text('可见范围', style: theme.textTheme.titleSmall!),
+          ),
+          .edit => ListTile(
+            onTap: () {
+              Get.back();
+              onEdit!();
+            },
+            minLeadingWidth: 0,
+            leading: const Icon(Icons.edit_note, size: 19),
+            title: Text('编辑动态', style: theme.textTheme.titleSmall!),
+          ),
+          .remove => ListTile(
+            onTap: () {
+              Get.back();
+              showDialog(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('确定删除该动态?'),
+                  actions: [
+                    TextButton(
+                      onPressed: Get.back,
+                      child: Text(
+                        '取消',
+                        style: TextStyle(
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        Get.back();
+                        onRemove!(item.idStr);
+                      },
+                      child: const Text('确定'),
+                    ),
+                  ],
+                ),
+              );
+            },
+            minLeadingWidth: 0,
+            leading: Icon(
+              Icons.delete_outline,
+              color: theme.colorScheme.error,
+              size: 19,
+            ),
+            title: Text(
+              '删除',
+              style: theme.textTheme.titleSmall!.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+          .block => ListTile(
+            title: Text(
+              '屏蔽',
+              style: TextStyle(
+                fontSize: 14,
+                color: theme.colorScheme.error,
+              ),
+            ),
+            leading: Icon(
+              Icons.error_outline_outlined,
+              size: 19,
+              color: theme.colorScheme.error,
+            ),
+            onTap: () {
+              Get.back();
+              Pref.setBlackMid(moduleAuthor.mid!);
+              SmartDialog.showToast('屏蔽成功');
+            },
+            minLeadingWidth: 0,
+          ),
+          .report => ListTile(
+            title: Text(
+              '举报',
+              style: theme.textTheme.titleSmall!.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+            leading: Icon(
+              Icons.error_outline_outlined,
+              size: 19,
+              color: theme.colorScheme.error,
+            ),
+            onTap: () {
+              Get.back();
+              autoWrapReportDialog(
+                context,
+                mid: () => moduleAuthor.mid!,
+                ReportOptions.dynamicReport,
+                (reasonType, reasonDesc, banUid) {
+                  if (banUid) {
+                    RustVideoWrite.relationMod(
+                      mid: moduleAuthor.mid!,
+                      act: 5,
+                      reSrc: 11,
+                    );
+                  }
+                  return RustUser.dynamicReport(
+                    mid: moduleAuthor.mid!,
+                    dynId: item.idStr,
+                    reasonType: reasonType,
+                    reasonDesc: reasonDesc,
+                  );
+                },
+              );
+            },
+            minLeadingWidth: 0,
+          ),
+        };
         return Padding(
           padding: EdgeInsets.only(
             bottom: MediaQuery.viewPaddingOf(context1).bottom,
@@ -296,361 +640,7 @@ class AuthorPanel extends StatelessWidget {
                   ),
                 ),
               ),
-              if (bvid != null)
-                ListTile(
-                  onTap: () {
-                    Get.back();
-                    RustHistory.toViewLater(bvid: bvid);
-                  },
-                  minLeadingWidth: 0,
-                  leading: const Icon(Icons.watch_later_outlined, size: 19),
-                  title: Text(
-                    '稍后再看',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                ),
-              ListTile(
-                onTap: () {
-                  Get.back();
-                  SavePanel.toSavePanel(item: item);
-                },
-                minLeadingWidth: 0,
-                leading: const Icon(Icons.save_alt, size: 19),
-                title: Text('保存动态', style: theme.textTheme.titleSmall!),
-              ),
-              ListTile(
-                title: Text(
-                  '分享动态',
-                  style: theme.textTheme.titleSmall,
-                ),
-                leading: const Icon(Icons.share_outlined, size: 19),
-                onTap: () {
-                  Get.back();
-                  ShareUtils.shareText(
-                    '${HttpString.opusBaseUrl}/${item.idStr}',
-                  );
-                },
-                minLeadingWidth: 0,
-              ),
-              if (BiliUtils.isDynOrArticle(commentType) &&
-                  item.modules.moduleDynamic?.major?.blocked == null)
-                ListTile(
-                  title: Text('分享至消息', style: theme.textTheme.titleSmall),
-                  leading: const Icon(Icons.forward_to_inbox, size: 19),
-                  onTap: () {
-                    Get.back();
-                    try {
-                      final isDyn = commentType == 17;
-                      final id = isDyn ? item.idStr : item.basic!.ridStr!;
-                      final source = switch (commentType) {
-                        11 => 2,
-                        12 => 6,
-                        17 => 11,
-                        _ => throw UnsupportedError(commentType.toString()),
-                      };
-                      final moduleDynamic = item.modules.moduleDynamic!;
-                      final title =
-                          moduleDynamic.desc?.text ??
-                          moduleDynamic.major!.opus!.summary!.text!;
-                      final thumb = isDyn
-                          ? moduleAuthor.face
-                          : moduleDynamic.major?.opus?.pics?.firstOrNull?.url;
-                      PageUtils.pmShare(
-                        context,
-                        content: {
-                          "id": id,
-                          "title": title,
-                          "headline": "",
-                          "source": source,
-                          if (thumb?.isNotEmpty == true) "thumb": thumb,
-                          "author": moduleAuthor.name,
-                          "author_id": moduleAuthor.mid.toString(),
-                        },
-                      );
-                    } catch (e) {
-                      SmartDialog.showToast(e.toString());
-                    }
-                  },
-                  minLeadingWidth: 0,
-                ),
-              ListTile(
-                title: Text(
-                  '临时屏蔽：${moduleAuthor.name}',
-                  style: theme.textTheme.titleSmall,
-                ),
-                leading: const Icon(Icons.visibility_off_outlined, size: 19),
-                onTap: () {
-                  Get.back();
-                  onBlock?.call();
-                  try {
-                    Get.find<DynamicsController>().tempBannedList.add(
-                      moduleAuthor.mid!,
-                    );
-                    SmartDialog.showToast(
-                      '已临时屏蔽${moduleAuthor.name}(${moduleAuthor.mid!})，重启恢复',
-                    );
-                  } catch (_) {}
-                },
-                minLeadingWidth: 0,
-              ),
-              if (kDebugMode || moduleAuthor.mid == Accounts.main.mid) ...[
-                ListTile(
-                  onTap: () {
-                    Get.back();
-                    RequestUtils.checkCreatedDyn(
-                      id: item.idStr,
-                      isManual: true,
-                    );
-                  },
-                  minLeadingWidth: 0,
-                  leading: const Icon(CustomIcons.shield_published, size: 19),
-                  title: Text('检查动态', style: theme.textTheme.titleSmall!),
-                ),
-                if (onSetTop != null)
-                  ListTile(
-                    onTap: () {
-                      Get.back();
-                      onSetTop!(moduleAuthor.isTop ?? false, item.idStr);
-                    },
-                    minLeadingWidth: 0,
-                    leading: const Icon(Icons.vertical_align_top, size: 19),
-                    title: Text(
-                      '${moduleAuthor.isTop == true ? '取消' : ''}置顶',
-                      style: theme.textTheme.titleSmall!,
-                    ),
-                  ),
-                if (onSetReplySubject != null)
-                  ListTile(
-                    onTap: () async {
-                      Get.back();
-                      final res = await RustReply.replyInteraction(
-                        // 服务端给的是字符串形式的 oid（绕开 JS 精度），
-                        // Rust 侧按整数收。
-                        oid: int.parse(item.basic!.commentIdStr!),
-                        type: commentType!,
-                      );
-                      if (res case Success(:final response)) {
-                        if (context.mounted) {
-                          showDialog(
-                            context: context,
-                            builder: (context) {
-                              final selection = response.upReplySelection;
-                              final enableSelection = selection.status == 1;
-
-                              final reply = response.upReply;
-                              final enableReply = reply.status == 1;
-
-                              return SimpleDialog(
-                                clipBehavior: .hardEdge,
-                                contentPadding: const .symmetric(vertical: 12),
-                                children: [
-                                  ListTile(
-                                    dense: true,
-                                    enabled: selection.canModify,
-                                    title: Text(
-                                      '${enableSelection ? '停止' : '开启'}评论精选',
-                                      style: const TextStyle(fontSize: 14),
-                                    ),
-                                    onTap: () {
-                                      Get.back();
-                                      onSetReplySubject!(
-                                        enableSelection ? 2 : 1,
-                                      );
-                                    },
-                                  ),
-                                  ListTile(
-                                    dense: true,
-                                    enabled: reply.canModify,
-                                    title: Text(
-                                      '${enableReply ? '关闭' : '恢复'}评论',
-                                      style: const TextStyle(fontSize: 14),
-                                    ),
-                                    onTap: () {
-                                      Get.back();
-                                      onSetReplySubject!(enableReply ? 3 : 4);
-                                    },
-                                  ),
-                                ],
-                              );
-                            },
-                          );
-                        }
-                      } else {
-                        res.toast();
-                      }
-                    },
-                    minLeadingWidth: 0,
-                    leading: const Icon(
-                      Icons.mark_unread_chat_alt_outlined,
-                      size: 19,
-                    ),
-                    title: Text(
-                      '互动设置',
-                      style: theme.textTheme.titleSmall!,
-                    ),
-                  ),
-                if (onSetPubSetting != null)
-                  ListTile(
-                    onTap: () {
-                      Get.back();
-
-                      final isPrivate = moduleAuthor.badgeText != null;
-                      Future<void> onTap() async {
-                        Get.back();
-                        if ((await onSetPubSetting!(
-                          isPrivate,
-                          item.idStr,
-                        )).isSuccess) {
-                          if (context.mounted) {
-                            (context as Element).markNeedsBuild();
-                          }
-                        }
-                      }
-
-                      showDialog(
-                        context: context,
-                        builder: (context) => SimpleDialog(
-                          clipBehavior: Clip.hardEdge,
-                          contentPadding: const .symmetric(vertical: 12),
-                          children: [
-                            ListTile(
-                              dense: true,
-                              enabled: isPrivate,
-                              title: const Text(
-                                '所有用户可见',
-                                style: TextStyle(fontSize: 14),
-                              ),
-                              onTap: onTap,
-                            ),
-                            ListTile(
-                              dense: true,
-                              enabled: !isPrivate,
-                              title: const Text(
-                                '仅自己可见',
-                                style: TextStyle(fontSize: 14),
-                              ),
-                              onTap: onTap,
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                    minLeadingWidth: 0,
-                    leading: const Icon(Icons.visibility, size: 19),
-                    title: Text('可见范围', style: theme.textTheme.titleSmall!),
-                  ),
-                if (onEdit != null)
-                  ListTile(
-                    onTap: () {
-                      Get.back();
-                      onEdit!();
-                    },
-                    minLeadingWidth: 0,
-                    leading: const Icon(Icons.edit_note, size: 19),
-                    title: Text('编辑动态', style: theme.textTheme.titleSmall!),
-                  ),
-                if (onRemove != null)
-                  ListTile(
-                    onTap: () {
-                      Get.back();
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('确定删除该动态?'),
-                          actions: [
-                            TextButton(
-                              onPressed: Get.back,
-                              child: Text(
-                                '取消',
-                                style: TextStyle(
-                                  color: theme.colorScheme.outline,
-                                ),
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: () {
-                                Get.back();
-                                onRemove!(item.idStr);
-                              },
-                              child: const Text('确定'),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                    minLeadingWidth: 0,
-                    leading: Icon(
-                      Icons.delete_outline,
-                      color: theme.colorScheme.error,
-                      size: 19,
-                    ),
-                    title: Text(
-                      '删除',
-                      style: theme.textTheme.titleSmall!.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ),
-              ],
-              if (!Accounts.main.isLogin)
-                ListTile(
-                  title: Text(
-                    '屏蔽',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                  leading: Icon(
-                    Icons.error_outline_outlined,
-                    size: 19,
-                    color: theme.colorScheme.error,
-                  ),
-                  onTap: () {
-                    Get.back();
-                    Pref.setBlackMid(moduleAuthor.mid!);
-                    SmartDialog.showToast('屏蔽成功');
-                  },
-                  minLeadingWidth: 0,
-                )
-              else
-                ListTile(
-                  title: Text(
-                    '举报',
-                    style: theme.textTheme.titleSmall!.copyWith(
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                  leading: Icon(
-                    Icons.error_outline_outlined,
-                    size: 19,
-                    color: theme.colorScheme.error,
-                  ),
-                  onTap: () {
-                    Get.back();
-                    autoWrapReportDialog(
-                      context,
-                      mid: () => moduleAuthor.mid!,
-                      ReportOptions.dynamicReport,
-                      (reasonType, reasonDesc, banUid) {
-                        if (banUid) {
-                          RustVideoWrite.relationMod(
-                            mid: moduleAuthor.mid!,
-                            act: 5,
-                            reSrc: 11,
-                          );
-                        }
-                        return RustUser.dynamicReport(
-                          mid: moduleAuthor.mid!,
-                          dynId: item.idStr,
-                          reasonType: reasonType,
-                          reasonDesc: reasonDesc,
-                        );
-                      },
-                    );
-                  },
-                  minLeadingWidth: 0,
-                ),
+              for (final entry in entries) tile(entry),
               const Divider(thickness: 0.1, height: 1),
               ListTile(
                 onTap: Get.back,

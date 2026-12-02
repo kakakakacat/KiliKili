@@ -14,6 +14,8 @@
 // 点赞与右上角菜单（#493）：菜单层在 dyn_menu.slint，宿主 src/dyn_menu.rs。
 //
 // 还没做的（各自的子任务）：动态详情 / 评论（#494）。
+// 装扮卡粉丝编号的数字字体（基线 `Assets.digitalNum`，同一个字体文件）。
+import "fonts/digital_id_num.ttf";
 import { Theme } from "theme.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ReplyPicture, PictureGrid } from "reply_list.slint";
@@ -41,6 +43,17 @@ export struct DynPost {
     meta: string,
     // 作者行右侧的认证文字（基线 `badge_text`）。
     badge: string,
+    // 头像挂件（基线 `PendantAvatar.pendantImage`，#520），地址空串没有。
+    pendant: image,
+    pendant-url: string,
+    // 装扮卡（基线 `module_author.decorate`，#520）：卡片图与粉丝编号。
+    // `has-deco` 为假时整块不摆；编号颜色解析不出来时 `fan-colored` 为假。
+    has-deco: bool,
+    deco: image,
+    deco-url: string,
+    fan-number: string,
+    fan-color: color,
+    fan-colored: bool,
     // 「置顶」等标签（基线 `module_tag`），空串没有。
     tag: string,
     // 话题（基线 `module_dynamic.topic`），空串没有。
@@ -172,6 +185,31 @@ component Avatar inherits Rectangle {
         image-fit: cover;
         width: parent.width;
         height: parent.height;
+    }
+}
+
+// 带挂件的头像（基线 `PendantAvatar`，`size` 40、`pendentOffset` 6）：有挂件时
+// 头像缩到 34，挂件按 1.75 倍居中叠在上面、可伸出 40 的方框；挂件图没回来时不占位。
+component PendantAvatar inherits Rectangle {
+    in property <image> source;
+    in property <image> pendant;
+    in property <bool> has-pendant;
+    width: 40px;
+    height: 40px;
+    Avatar {
+        size: root.has-pendant ? 34px : 40px;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        source: root.source;
+    }
+
+    if root.has-pendant: Image {
+        source: root.pendant;
+        width: 34px * 1.75;
+        height: 34px * 1.75;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        image-fit: contain;
     }
 }
 
@@ -431,8 +469,10 @@ export component DynItem inherits Rectangle {
             padding-bottom: 6px;
             spacing: 10px;
             height: 58px;
-            Avatar {
+            PendantAvatar {
                 source: item.main.face;
+                pendant: item.main.pendant;
+                has-pendant: item.main.pendant-url != "";
                 TouchArea {
                     mouse-cursor: pointer;
                     clicked => {
@@ -488,6 +528,30 @@ export component DynItem inherits Rectangle {
                     text: item.main.tag;
                     color: Theme.primary;
                     font-size: 12px;
+                }
+            }
+            // 装扮卡（基线 `AuthorPanel` 的 `decorate`）：没有右上角标签时摆；详情页
+            // 不摆标签，所以照样摆。基线给昵称一栏让出 80，卡片高 32 贴着「更多」
+            // 靠右、可往左盖到昵称栏上；粉丝编号右边距卡片右缘 32，数字字体 11 号。
+            if item.main.has-deco && (item.main.tag == "" || root.detail): Rectangle {
+                // 70 + 布局间距 10 = 基线让出的 80。
+                width: 70px;
+                deco-img := Image {
+                    source: item.main.deco;
+                    height: 32px;
+                    width: self.source.height > 0 ? self.height * self.source.width / self.source.height : 0px;
+                    // 贴着「更多」：右缘越过布局间距 10。
+                    x: parent.width + 10px - self.width;
+                    y: (parent.height - self.height) / 2;
+                }
+
+                if item.main.fan-number != "": Text {
+                    text: item.main.fan-number;
+                    font-family: "REEJI-BigRuixianGB1.0 Bold";
+                    font-size: 11px;
+                    color: item.main.fan-colored ? item.main.fan-color : Theme.on-surface;
+                    x: parent.width + 10px - 32px - self.width;
+                    y: (parent.height - self.height) / 2;
                 }
             }
             // 「更多」（基线 32×32 的 `more_vert`，图标 18）。

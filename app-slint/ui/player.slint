@@ -35,6 +35,13 @@ export global Player {
     in property <int> quality-index: -1;
     in property <bool> fullscreen;
     in property <float> volume: 100;
+    // 倍速（#399）：档位表与显示数字都由 Rust 给（`bili_domain::playback_speed`）。
+    in property <[string]> speed-labels;
+    // 当前倍速在档位表里的位置；不在档位上（例如长按中）为 -1。
+    in property <int> speed-index: -1;
+    in property <string> speed-text: "1.0";
+    // 长按临时倍速中：画面上方显示「x倍速中」。
+    in property <bool> long-pressing;
 
     // ---- 意图 ----
     // cid <= 0：取详情拿第一 P。
@@ -52,6 +59,11 @@ export global Player {
     callback toggle-mute();
     callback select-quality(int);
     callback toggle-fullscreen();
+    callback select-speed(int);
+    // `,` / `.` 换到相邻档位（基线 player_focus.dart）：负数减速。
+    callback step-speed(int);
+    // 长按画面开始 / 松开（基线 `setLongPressStatus`）；只在播放中生效，Rust 判。
+    callback long-press(bool);
     // 播放区的物理像素尺寸；纹理按它分配。
     callback surface-resized(int, int);
 }
@@ -162,11 +174,39 @@ export component VideoPlayer inherits Rectangle {
         height: 100%;
     }
 
-    property <bool> show-controls: area.has-hover || Player.paused || Player.phase != PlayerPhase.ready;
+    property <bool> show-controls: (area.has-hover && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready;
+    // 这次按下已经算长按：松开时恢复倍速，且不再当点按（不切暂停）。
+    property <bool> long-fired;
+
+    long-timer := Timer {
+        // Flutter `LongPressGestureRecognizer` 的默认时长。
+        interval: 500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.long-fired = true;
+            Player.long-press(true);
+        }
+    }
 
     area := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.long-fired = false;
+                long-timer.running = Player.phase == PlayerPhase.ready;
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                long-timer.running = false;
+                if root.long-fired {
+                    Player.long-press(false);
+                }
+            }
+        }
         clicked => {
             keys.focus();
+            if root.long-fired {
+                root.long-fired = false;
+                return;
+            }
             Player.toggle-pause();
         }
         double-clicked => {
@@ -195,6 +235,10 @@ export component VideoPlayer inherits Rectangle {
                 }
                 if event.text == "m" || event.text == "M" {
                     Player.toggle-mute();
+                    return accept;
+                }
+                if event.text == "," || event.text == "." {
+                    Player.step-speed(event.text == "." ? 1 : -1);
                     return accept;
                 }
             }
@@ -268,6 +312,21 @@ export component VideoPlayer inherits Rectangle {
         y: 56px;
         width: parent.width / 2;
         height: parent.height - 56px - 80px;
+    }
+
+    // 长按倍速提示（基线 view.dart 顶部居中的「x倍速中」）。
+    if Player.long-pressing: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 24px;
+        width: long-text.preferred-width + 24px;
+        height: 30px;
+        border-radius: 15px;
+        background: #00000088;
+        long-text := Text {
+            text: Player.speed-text + "倍速中";
+            color: white;
+            font-size: 13px;
+        }
     }
 
     // ---- 顶栏 ----
@@ -401,6 +460,26 @@ export component VideoPlayer inherits Rectangle {
                     }
                 }
 
+                // 倍速按钮（基线底栏的「1.0X」）。
+                Rectangle {
+                    width: speed-label.preferred-width + 20px;
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 6px;
+                    background: speed-touch.has-hover ? #ffffff22 : transparent;
+                    speed-label := Text {
+                        text: Player.speed-text + "X";
+                        color: white;
+                        font-size: 13px;
+                    }
+
+                    speed-touch := TouchArea {
+                        clicked => {
+                            speed-popup.show();
+                        }
+                    }
+                }
+
                 if Player.qualities.length > 0: Rectangle {
                     width: quality-text.preferred-width + 20px;
                     height: 32px;
@@ -456,6 +535,44 @@ export component VideoPlayer inherits Rectangle {
         SponsorPost {
             avail-width: root.width;
             avail-height: root.height;
+        }
+    }
+
+    // 倍速菜单：档位从小到大一列（基线 PopupMenu 同序），当前档高亮。
+    speed-popup := PopupWindow {
+        x: root.width - self.width - 120px;
+        y: max(8px, root.height - self.height - 80px);
+        width: 120px;
+        // 小窗里放不下八档时可以上下拖（详情页里的播放区只有两三百像素高）。
+        height: min(Player.speed-labels.length * 32px + 16px, root.height - 16px);
+        Rectangle {
+            border-radius: 10px;
+            background: #000000dd;
+            clip: true;
+            Flickable {
+                content-height: speed-list.preferred-height;
+                speed-list := VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    for label[i] in Player.speed-labels: Rectangle {
+                        height: 32px;
+                        background: speed-row.has-hover ? #ffffff22 : transparent;
+                        Text {
+                            x: 16px;
+                            text: label + "X";
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            color: i == Player.speed-index ? #fb7299 : white;
+                        }
+
+                        speed-row := TouchArea {
+                            clicked => {
+                                Player.select-speed(i);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

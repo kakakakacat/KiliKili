@@ -25,6 +25,7 @@ import 'package:kilikili/models/common/video/cdn_type.dart';
 import 'package:kilikili/models/common/video/subtitle_pref_type.dart';
 import 'package:kilikili/models/common/video/video_decode_type.dart';
 import 'package:kilikili/models/user/danmaku_rule.dart';
+import 'package:kilikili/rust/api/playback_speed.dart';
 import 'package:kilikili/services/rust/rust_user.dart';
 import 'package:kilikili/pages/setting/pages/fullscreen_sc.dart'
     show kFullScreenSCWidth;
@@ -114,7 +115,7 @@ abstract final class Pref {
   static List<double> get speedList => List<double>.from(
     _video.get(
       VideoBoxKey.speedsList,
-      defaultValue: const [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0],
+      defaultValue: defaultPlaybackSpeeds(),
     ),
   );
 
@@ -900,7 +901,7 @@ abstract final class Pref {
       _setting.get(SettingBoxKey.enableAutoLongPressSpeed, defaultValue: false);
 
   static double get playSpeedDefault =>
-      _video.get(VideoBoxKey.playSpeedDefault, defaultValue: 1.0);
+      _video.get(VideoBoxKey.playSpeedDefault, defaultValue: defaultPlaySpeed());
 
   static double get rememberedPlaybackSpeed => _video.get(
     VideoBoxKey.rememberedPlaybackSpeed,
@@ -911,7 +912,10 @@ abstract final class Pref {
       _video.get(VideoBoxKey.lastNonNormalSpeed, defaultValue: 1.0);
 
   static double get longPressSpeedDefault =>
-      _video.get(VideoBoxKey.longPressSpeedDefault, defaultValue: 3.0);
+      _video.get(
+    VideoBoxKey.longPressSpeedDefault,
+    defaultValue: defaultLongPressSpeed(),
+  );
 
   static bool get defaultShowComment =>
       _setting.get(SettingBoxKey.defaultShowComment, defaultValue: false);

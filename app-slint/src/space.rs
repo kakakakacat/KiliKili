@@ -20,7 +20,7 @@
 //!   右上角搜索进 [`crate::space_search`]（#466）。
 //! - **各标签的内容**：「主页」在 [`crate::space_home`]（#461），「投稿」在
 //!   [`crate::space_video`]（#462），「收藏 / 追番 / 课堂 / 小店」在
-//!   [`crate::space_tabs`]（#465），其余（动态）还是占位。
+//!   [`crate::space_tabs`]（#465），「动态」在 [`crate::space_dyn`]（#499）。
 //!
 //! 与基线不同的地方：收藏头图（`top_images`）多于一张时基线是可左右滑的轮播
 //! 加页码与标题，这里只显示第一张；「偏好的初始标签」与「显示小店」两项设置
@@ -237,10 +237,23 @@ pub fn restore(mid: i64) {
     }
 }
 
-/// 重试 / 刷新：已加载的资料和标签留着，回来再换（基线 `onReload`）。
+/// 重试 / 刷新：已加载的资料和标签留着，回来再换（基线 `onReload`）。停在
+/// 「动态」标签上时动态列表一起刷新（基线下拉刷新的是标签里的列表）。
 fn reload() {
     fetch();
+    let on_dyn = with_state(|s| {
+        current_ref(s)
+            .and_then(|v| v.tabs.get(v.tab))
+            .is_some_and(|t| t.param.as_deref() == Some(DYN_PARAM))
+    })
+    .unwrap_or(false);
+    if on_dyn {
+        crate::space_dyn::refresh_space();
+    }
 }
+
+/// 「动态」标签的 `param`（基线 `'dynamic' => MemberDynamicsPage`）。
+const DYN_PARAM: &str = "dynamic";
 
 /// 切到第 `i` 个标签（标签栏点按；主页「查看更多」也走这里，#461）。
 pub fn select_tab(i: i32) {
@@ -280,6 +293,13 @@ fn show_contribute(s: &State) {
         has_season_or_series: page.is_some_and(|p| p.has_season_or_series),
         active,
     });
+    // 动态（#499）。
+    crate::space_dyn::show_space(
+        view.mid,
+        view.tabs
+            .get(view.tab)
+            .is_some_and(|t| t.param.as_deref() == Some(DYN_PARAM)),
+    );
     // 收藏 / 追番 / 课堂 / 小店（#465）。
     crate::space_tabs::show(
         view.mid,

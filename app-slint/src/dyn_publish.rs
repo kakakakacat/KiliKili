@@ -76,6 +76,9 @@ const UPLOAD_BIZ: &str = "new_dyn";
 const ARCHIVE_DYN_TYPE: i64 = 8;
 const ARCHIVE_REPLY_TYPE: i64 = 1;
 
+/// 收藏夹分享至动态的 `dyn_type`（基线收藏夹详情 `dynType: 4300`，没有「同时评论」）。
+const FAV_DYN_TYPE: i64 = 4300;
+
 /// 一张配图：本地新选的，或编辑时原有的网络图。
 #[derive(Clone)]
 enum Pic {
@@ -466,25 +469,48 @@ pub fn open_repost(card: &DynCard, tab: usize) {
     show_repost(job, "转发动态", "转发", preview);
 }
 
-/// 把稿件分享至动态（视频详情的分享菜单，入口随 #499 接）。
+/// 把稿件分享至动态（视频详情的分享菜单，#499）。
 pub fn open_repost_video(aid: i64, cover: Option<String>, title: &str, uname: Option<String>) {
+    open_share(
+        aid,
+        ARCHIVE_DYN_TYPE,
+        Some((aid, ARCHIVE_REPLY_TYPE)),
+        compose::RepostPreview {
+            pic: cover,
+            text: title.to_owned(),
+            uname,
+        },
+    );
+}
+
+/// 把公开收藏夹分享至动态（收藏夹详情的菜单，#499）。
+pub fn open_share_fav(media_id: i64, cover: Option<String>, title: &str, uname: Option<String>) {
+    open_share(
+        media_id,
+        FAV_DYN_TYPE,
+        None,
+        compose::RepostPreview {
+            pic: cover,
+            text: title.to_owned(),
+            uname,
+        },
+    );
+}
+
+/// 分享至动态（基线 `RepostPanel(rid:, dynType:)`）：没登录提示「账号未登录」。
+fn open_share(rid: i64, dyn_type: i64, reply: Option<(i64, i64)>, preview: compose::RepostPreview) {
     if !logged_in() {
         return;
     }
     let job = RepostJob {
         target: RepostTarget {
             dyn_id_str: None,
-            rid: Some(aid),
-            dyn_type: Some(ARCHIVE_DYN_TYPE),
+            rid: Some(rid),
+            dyn_type: Some(dyn_type),
         },
         source: None,
-        reply: Some((aid, ARCHIVE_REPLY_TYPE)),
+        reply,
         card: None,
-    };
-    let preview = compose::RepostPreview {
-        pic: cover,
-        text: title.to_owned(),
-        uname,
     };
     show_repost(job, "分享至动态", "发布", preview);
 }

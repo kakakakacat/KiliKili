@@ -19,7 +19,7 @@
 //!   「本地屏蔽 / 取消 / 确认」。拉黑 / 解除失败时同基线不提示（只打日志）。
 //! - **菜单**：分享在桌面是复制链接（基线 `ShareUtils.shareText` 桌面同）；
 //!   「添加至桌面」是 Android 平台胶水，随 #448；网页投稿见 [`crate::space_web`]；空间设置
-//!   见 [`crate::profile_edit`]（#469）；动态（模块 7）还没迁移，点了提示。登录设备与三种日志（#412）
+//!   见 [`crate::profile_edit`]（#469）。登录设备与三种日志（#412）
 //!   从顶栏头像的右键菜单挪到这里（与 Flutter 一致）。
 //! - **举报**：「网页举报」与抽奖链接基线是应用内网页，这里用系统浏览器打开。
 //! - **预约**：基线不判登录，未登录时由服务端回错误，照搬。
@@ -139,7 +139,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>) {
     ui.on_report_cancel(close_report);
     ui.on_info_close(close_info);
     ui.on_reserve_toggle(reserve_toggle);
-    ui.on_reserve_dyn(|_| not_migrated("动态"));
+    ui.on_reserve_dyn(reserve_dyn);
     ui.on_reserve_lottery(reserve_lottery);
     ui.on_reserve_close(close_reserves);
     STATE.set(Some(State {
@@ -789,6 +789,19 @@ pub fn open_reserves() {
 fn close_reserves() {
     if let Some(app) = window() {
         app.global::<SpaceAction>().set_reserve_shown(false);
+    }
+}
+
+/// 第 `i` 条预约的「预约动态」（基线 `PageUtils.pushDynFromId`）：进动态详情。
+/// 预约框叠在所有页面上面，先收起来（基线是底部弹层，被新页面盖住）。
+fn reserve_dyn(i: i32) {
+    let id = usize::try_from(i)
+        .ok()
+        .and_then(|i| with_state(|s| s.reserves.get(i)?.dynamic_id.clone()).flatten())
+        .filter(|d| !d.is_empty());
+    if let Some(id) = id {
+        close_reserves();
+        crate::dyn_detail::open_id(&id);
     }
 }
 

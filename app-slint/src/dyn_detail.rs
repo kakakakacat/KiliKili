@@ -183,6 +183,37 @@ pub fn open_id(id: &str) {
     fetch_card(id, true);
 }
 
+/// 只有评论区的 oid 与类型时打开（基线我的评论 `_replyReply` 的
+/// `pushDynFromId(rid: oid, type: type)`：按 `rid` + `type = 2` 取详情，#499）。
+/// 先取后压栈（基线先转圈再跳）：图文进图文页，其余进详情；失败提示
+/// 「type: 类型 原因」（基线同）。
+pub fn open_rid(rid: i64, reply_type: i64) {
+    let Some((rt, session)) = with_state(|s| (s.rt.clone(), s.session.clone())) else {
+        return;
+    };
+    rt.spawn(async move {
+        let key = bili_api::dyn_read::DynDetailKey::Rid {
+            rid: rid.to_string(),
+            dyn_type: Some(2),
+        };
+        let result = detail_by(&session, key).await;
+        let _ = slint::invoke_from_event_loop(move || match result {
+            Ok(card) if card.opens_as_article() => {
+                if let Some(id) = card.id_str.as_deref().filter(|i| !i.is_empty()) {
+                    crate::article::open(bili_domain::article::ArticleKind::Opus, id);
+                }
+            }
+            Ok(card) => open_card(card),
+            Err(e) => {
+                if let Some(app) = window() {
+                    let text = format!("type: {reply_type} {}", e.detail());
+                    crate::toast::show(&app, &text, false);
+                }
+            }
+        });
+    });
+}
+
 /// 重取当前这一条（编辑动态成功后，#497）。列表与评论区保留。
 pub fn reload() {
     let id = with_state(|s| s.id.clone()).unwrap_or_default();
@@ -245,6 +276,13 @@ fn fetch_card(id: &str, fresh: bool) {
 
 /// 取一条动态详情（基线 `RustDynamic.detail`：已登录带 csrf）。
 async fn detail(session: &Session, id: &str) -> Result<DynCard, DomainError> {
+    detail_by(session, bili_api::dyn_read::DynDetailKey::Id(id.to_owned())).await
+}
+
+async fn detail_by(
+    session: &Session,
+    key: bili_api::dyn_read::DynDetailKey,
+) -> Result<DynCard, DomainError> {
     let anon = session.get().await;
     let ctx = session.context(&anon, DETAIL_API);
     let csrf = session
@@ -253,7 +291,6 @@ async fn detail(session: &Session, id: &str) -> Result<DynCard, DomainError> {
         .and_then(bili_api::account_request::web_context)
         .and_then(|c| c.csrf.map(|v| v.expose().clone()));
     let transport = ReqwestTransport::new(TransportConfig::default());
-    let key = bili_api::dyn_read::DynDetailKey::Id(id.to_owned());
     bili_api::dyn_read::fetch_detail(&transport, &ctx, &key, csrf.as_deref())
         .await
         .map(|d| d.card)

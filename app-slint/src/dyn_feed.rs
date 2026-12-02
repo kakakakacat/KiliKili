@@ -31,7 +31,7 @@
 //! 点赞与右上角菜单（#493）在 `dyn_menu.rs`：这里给它查卡片（[`card_for_menu`]）、
 //! 改完写回（[`update_card`]）、摘掉一条（[`remove_card`]）和临时屏蔽
 //! （[`temp_block`]：本次运行内，之后各标签取数都滤掉这个人，UP 标签除外）。
-//! 转发还没迁，点了先提示。
+//! 转发开 `dyn_publish.rs` 的转发面板（#497）。
 //!
 //! **动态详情**（#494）在 `dyn_detail.rs`：详情页顶部那张卡借这里的第
 //! [`DETAIL_TAB`] 个「标签」摆（不进标签栏，只有一行），卡片上的点击、点赞、菜单
@@ -41,6 +41,9 @@
 //! **话题页**（#496）在 `topic.rs`：话题 feed 借这里的第 [`TOPIC_TAB`] 个「标签」摆
 //! （同样不进标签栏），取数、翻页、排序由 `topic.rs` 管，这里只建行
 //! （[`put_cards`]）。卡片上的话题标签与话题链接进话题页。
+//!
+//! **空间动态 / 我的动态 / 空间搜索的动态**（#499）在 `space_dyn.rs`：分别借第
+//! [`SPACE_TAB`] / [`MINE_TAB`] / [`SEARCH_TAB`] 个「标签」摆，同话题页。
 //!
 //! 调试：`KK_NAV=…:dyn`、`dyn-tab=n`、`dyn-open=n`、`dyn-orig=n`、`dyn-author=n`、
 //! `dyn-unfold=n`、`dyn-part=n,p`（第 n 行的可点处 p，见 `DynFeed.part`）、
@@ -92,6 +95,12 @@ pub const DETAIL_TAB: usize = TABS.len();
 
 /// 话题页（#496）的动态卡用的「标签」下标：排在详情之后，不进标签栏。
 pub const TOPIC_TAB: usize = TABS.len() + 1;
+
+/// UP 主空间「动态」标签、「我的动态」页、空间搜索的动态结果（#499，
+/// `space_dyn.rs`）各用的「标签」下标，同样不进标签栏、不自己取数。
+pub const SPACE_TAB: usize = TABS.len() + 2;
+pub const MINE_TAB: usize = TABS.len() + 3;
+pub const SEARCH_TAB: usize = TABS.len() + 4;
 
 /// 未读数多久取一次（基线 `Pref.dynamicPeriod` 默认 5 分钟；设置随模块 10）。
 const UNREAD_PERIOD: Duration = Duration::from_secs(5 * 60);
@@ -177,11 +186,11 @@ fn toast(text: &str) {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     // 五个标签之后多一个给动态详情（`DETAIL_TAB`）、一个给话题页
-    // （`TOPIC_TAB`），它们从不自己取数。
+    // （`TOPIC_TAB`）、三个给空间动态那几处（`SPACE_TAB` 等），它们从不自己取数。
     let tabs: Vec<Tab> = TABS
         .iter()
         .map(|&(kind, _)| kind)
-        .chain([DynTab::All, DynTab::All])
+        .chain([DynTab::All; 5])
         .map(|kind| Tab {
             kind,
             cards: Vec::new(),
@@ -1659,6 +1668,21 @@ pub fn put_cards(ti: usize, cards: Vec<DynCard>, fresh: bool) {
         let to = t.rows.row_count();
         load_images(s, ti, from..to);
     });
+}
+
+/// 第 ti 个「标签」现有的全部卡片（空间动态切人时存起来，#499）。
+pub fn tab_cards(ti: usize) -> Vec<DynCard> {
+    with_state(|s| s.tabs.get(ti).map(|t| t.cards.clone()))
+        .flatten()
+        .unwrap_or_default()
+}
+
+/// 第 ti 个「标签」现有的卡片按 `f` 改过之后整个重摆（空间动态置顶后挪位置，
+/// #499）。滚动位置不动。
+pub fn rearrange_cards(ti: usize, f: impl FnOnce(&mut Vec<DynCard>)) {
+    let mut cards = tab_cards(ti);
+    f(&mut cards);
+    put_cards(ti, cards, true);
 }
 
 /// 第 ti 个「标签」的行模型（话题页的列表绑它）。

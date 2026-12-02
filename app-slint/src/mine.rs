@@ -860,7 +860,13 @@ fn stat(i: i32) {
         return;
     }
     match i {
-        0 => not_migrated("动态"),
+        // 「我的动态」（#499，基线 `push('memberDynamics')`：有 mid 才进）。
+        0 => {
+            let mid = with_state(|s| s.session.main_account().and_then(|a| a.mid())).flatten();
+            if let Some(mid) = mid {
+                crate::space_dyn::open_mine(mid);
+            }
+        }
         1 => crate::follow::open_mine(),
         _ => crate::follow::open_mine_fans(),
     }

@@ -1,0 +1,179 @@
+// UP 主空间的「动态」标签、「我的动态」页与空间搜索的动态结果（#499，EPIC #353
+// 模块 7），对应 Flutter `lib/pages/member_dynamics/view.dart` 与
+// `member_search/child/view.dart` 的动态那一半。
+//
+// 卡片复用动态页的 `DynItem`（点击、点赞、菜单都按「标签, 行」回到
+// src/dyn_feed.rs）；什么时候取、翻页、到底在 src/space_dyn.rs，这里只摆。
+//
+// `SpaceDynBody` 本身不滚动：空间页把它嵌在整页的 ScrollView 里（到底加载由
+// 空间页判），「我的动态」与空间搜索各包一层 ScrollView（`SpaceDynScroll`）。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { TopBar } from "follow_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { ScrollView } from "std-widgets.slint";
+import { DynItem, DynTabView } from "dyn_page.slint";
+
+export global SpaceDyn {
+    // ---- Rust 写入 ----
+    // 三处列表：空间「动态」标签、我的动态、空间搜索的动态结果。
+    in property <DynTabView> space;
+    in property <DynTabView> mine;
+    in property <DynTabView> search;
+    // 各自的卡片借动态页的第几个「标签」（`DynItem.tab`）。
+    in property <int> space-tab;
+    in property <int> mine-tab;
+    in property <int> search-tab;
+
+    // ---- 意图：参数是哪一处（0 空间、1 我的、2 搜索）----
+    callback load-more(int);
+    callback retry(int);
+    callback refresh(int);
+}
+
+// 一处列表的内容：卡片、首屏骨架、出错 / 空、页脚。
+export component SpaceDynBody inherits VerticalLayout {
+    in property <DynTabView> view;
+    in property <int> card-tab;
+    in property <int> which;
+    property <bool> show-list: view.phase == FeedPhase.ready && view.items.length > 0;
+    alignment: start;
+
+    if show-list: VerticalLayout {
+        for row[i] in view.items: DynItem {
+            item: row;
+            tab: root.card-tab;
+            index: i;
+        }
+    }
+    // 首屏加载中（基线 `dynSkeleton`）。
+    if view.phase == FeedPhase.loading: VerticalLayout {
+        padding: 12px;
+        spacing: 12px;
+        for k in 3: Rectangle {
+            height: 128px;
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: Theme.surface-container-highest;
+            }
+
+            Rectangle {
+                x: 50px;
+                y: 6px;
+                width: 120px;
+                height: 12px;
+                border-radius: 4px;
+                background: Theme.surface-container-highest;
+            }
+
+            Rectangle {
+                x: 0;
+                y: 54px;
+                width: parent.width;
+                height: 60px;
+                border-radius: 6px;
+                background: Theme.surface-container-highest;
+            }
+        }
+    }
+    // 出错 / 空（基线 `HttpError`，空时也有「重试」）。
+    if view.phase != FeedPhase.loading && !show-list: EmptyState {
+        height: 240px;
+        text: view.phase == FeedPhase.error ? view.error : "没有数据";
+        retry => {
+            SpaceDyn.retry(root.which);
+        }
+    }
+    if show-list: Footer {
+        height: 64px;
+        footer: view.footer;
+        footer-error: view.footer-error;
+        retry => {
+            SpaceDyn.retry(root.which);
+        }
+    }
+}
+
+// 自己滚动的一处列表（我的动态、空间搜索）：列宽同动态页，到底加载。
+export component SpaceDynScroll inherits Rectangle {
+    in property <DynTabView> view;
+    in property <int> card-tab;
+    in property <int> which;
+    property <length> col-w: min(root.width, 480px);
+    clip: true;
+
+    changed token => {
+        list.content-y = 0;
+    }
+    property <int> token: view.scroll-token;
+
+    function maybe-load-more() {
+        if view.phase == FeedPhase.ready && view.items.length > 0 && view.footer == FooterPhase.idle {
+            if -list.content-y + list.visible-height + root.height >= list.content-height {
+                SpaceDyn.load-more(root.which);
+            }
+        }
+    }
+
+    public function scroll-pages(n: int) {
+        list.content-y = max(-(list.content-height - list.visible-height), list.content-y - n * list.visible-height);
+    }
+
+    list := ScrollView {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        content-height: body.preferred-height;
+        body := SpaceDynBody {
+            x: (root.width - root.col-w) / 2;
+            y: 0;
+            width: root.col-w;
+            height: self.preferred-height;
+            view: root.view;
+            card-tab: root.card-tab;
+            which: root.which;
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}
+
+// 「我的」页「动态」计数进来的「我的动态」（基线 `MemberDynamicsPage` 不带 mid 时
+// 的 `SimpleScaffold` + `AppBar(title: '我的动态')`）。
+export component MyDynPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function scroll-pages(n: int) {
+        scroll.scroll-pages(n);
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: "我的动态";
+            back => {
+                root.back();
+            }
+        }
+
+        scroll := SpaceDynScroll {
+            vertical-stretch: 1;
+            view: SpaceDyn.mine;
+            card-tab: SpaceDyn.mine-tab;
+            which: 1;
+        }
+    }
+}

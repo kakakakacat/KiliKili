@@ -57,6 +57,8 @@ struct Loaded {
     favorite_count: i64,
     share: String,
     cover_url: String,
+    /// 封面原图地址（分享至动态的预览，#499；`cover_url` 已缩过）。
+    pic: Option<String>,
     duration: String,
     vertical: bool,
     parts: Vec<Part>,
@@ -389,6 +391,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
             .filter(|p| !p.is_empty())
             .map(|p| image_url::thumbnail(p, image_url::DEFAULT_QUALITY))
             .unwrap_or_default(),
+        pic: d.pic.clone().filter(|p| !p.is_empty()),
         duration: duration(d.duration),
         vertical: d.dimension.is_some_and(|dim| dim.is_vertical()),
         parts,
@@ -613,6 +616,9 @@ pub struct ShareTarget {
     pub part_index: Option<usize>,
     pub title: String,
     pub up_name: String,
+    /// 分享至动态要的（#499）。
+    pub aid: i64,
+    pub pic: Option<String>,
 }
 
 pub fn share_target() -> Option<ShareTarget> {
@@ -631,6 +637,8 @@ pub fn share_target() -> Option<ShareTarget> {
             part_index,
             title: entry.detail.title.clone(),
             up_name: entry.detail.up_name.clone(),
+            aid: entry.detail.aid,
+            pic: entry.detail.pic.clone(),
         })
     })
     .flatten()

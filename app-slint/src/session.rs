@@ -194,6 +194,10 @@ pub mod api {
     pub const DYN_UP_PORTAL: &str = "/x/polymer/web-dynamic/v1/portal";
     #[allow(dead_code)] // 与 `DYN_UP_PORTAL` 共用一个上下文，只在测试里钉住
     pub const DYN_UP_LIST: &str = "/x/polymer/web-dynamic/v1/uplist";
+    // 空间动态 / 空间动态搜索（#499），基线 `Api.memberDynamic`（不在接口表里，
+    // 落到主账号）/ `dynSearch`（「推荐」槽位：不同账号搜索结果可能不一样）
+    pub const SPACE_DYNAMIC: &str = "/x/polymer/web-dynamic/v1/feed/space";
+    pub const SPACE_DYN_SEARCH: &str = "/x/polymer/web-dynamic/v1/feed/space/search";
 }
 
 #[derive(Debug, Clone, Default)]
@@ -463,6 +467,7 @@ mod tests {
             api::SEARCH_ALL,
             api::SEARCH_TYPE,
             api::SEARCH_ARCHIVE,
+            api::SPACE_DYN_SEARCH,
         ] {
             assert_eq!(slot(p), AccountType::Recommend, "{p}");
         }
@@ -536,6 +541,7 @@ mod tests {
             api::FOLLOW_DYNAMIC,
             api::DYN_UP_PORTAL,
             api::DYN_UP_LIST,
+            api::SPACE_DYNAMIC,
             api::SEASON_SERIES,
             api::SPACE_FAV,
             api::SPACE_CHEESE,

@@ -10,6 +10,7 @@ import { Slider } from "std-widgets.slint";
 import { Danmaku, DanmakuLayer } from "danmaku.slint";
 import { Cast } from "cast.slint";
 import { Sponsor, SponsorMarks, SponsorPrompts, SponsorList, SponsorPost } from "sponsor.slint";
+import { Theme } from "theme.slint";
 
 export enum PlayerPhase { idle, loading, ready, error }
 
@@ -66,6 +67,18 @@ export global Player {
     callback long-press(bool);
     // 播放区的物理像素尺寸；纹理按它分配。
     callback surface-resized(int, int);
+
+    // ---- 触屏手势（#401），只在触屏档发 ----
+    // 手势进行中的提示（横滑的目标时间、音量）；空串不显示。Rust 写入。
+    in property <string> gesture-hint;
+    // 坐标都是播放区内的逻辑像素（不带单位）。按下：x, y, 宽, 高。
+    callback pan-start(float, float, float, float);
+    // 移动：x, y。返回这次按下是否已经算滑动（是就取消长按、不当点按）。
+    callback pan-move(float, float) -> bool;
+    // 抬起 / 取消：横滑在这时 seek。
+    callback pan-end();
+    // 双击：x, 宽。哪一块做什么由 Rust 判（左右快退快进、中间暂停）。
+    callback double-tap(float, float);
 }
 
 component IconButton inherits Rectangle {
@@ -174,9 +187,22 @@ export component VideoPlayer inherits Rectangle {
         height: 100%;
     }
 
-    property <bool> show-controls: (area.has-hover && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready;
+    // 触屏档没有悬停：单击显隐控制层（基线移动端同），播放中 3 秒后自动收起。
+    property <bool> touch-controls;
+    property <bool> show-controls: ((Theme.touch ? root.touch-controls : area.has-hover) && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready;
     // 这次按下已经算长按：松开时恢复倍速，且不再当点按（不切暂停）。
     property <bool> long-fired;
+    // 这次按下已经算滑动（触屏手势）：不再当点按。
+    property <bool> panned;
+
+    hide-timer := Timer {
+        // Flutter `showControlDuration` 的默认值。
+        interval: 3s;
+        running: Theme.touch && root.touch-controls && !Player.paused && Player.phase == PlayerPhase.ready;
+        triggered => {
+            root.touch-controls = false;
+        }
+    }
 
     long-timer := Timer {
         // Flutter `LongPressGestureRecognizer` 的默认时长。
@@ -193,12 +219,28 @@ export component VideoPlayer inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 root.long-fired = false;
+                root.panned = false;
                 long-timer.running = Player.phase == PlayerPhase.ready;
+                if Theme.touch && Player.phase == PlayerPhase.ready {
+                    Player.pan-start(self.pressed-x / 1px, self.pressed-y / 1px, self.width / 1px, self.height / 1px);
+                }
             } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
                 long-timer.running = false;
                 if root.long-fired {
                     Player.long-press(false);
                 }
+                if Theme.touch {
+                    Player.pan-end();
+                }
+            }
+        }
+        // 长按已经生效时不再判滑动（基线长按与滑动互斥，先赢的算）。
+        moved => {
+            if Theme.touch && !root.long-fired && !root.panned && Player.pan-move(self.mouse-x / 1px, self.mouse-y / 1px) {
+                root.panned = true;
+                long-timer.running = false;
+            } else if root.panned {
+                Player.pan-move(self.mouse-x / 1px, self.mouse-y / 1px);
             }
         }
         clicked => {
@@ -207,9 +249,22 @@ export component VideoPlayer inherits Rectangle {
                 root.long-fired = false;
                 return;
             }
+            if root.panned {
+                root.panned = false;
+                return;
+            }
+            if Theme.touch {
+                root.touch-controls = !root.touch-controls;
+                return;
+            }
             Player.toggle-pause();
         }
+        // 桌面双击切全屏；触屏双击暂停 / 快退快进（基线 `_onDoubleTapDown`）。
         double-clicked => {
+            if Theme.touch {
+                Player.double-tap(self.mouse-x / 1px, self.width / 1px);
+                return;
+            }
             Player.toggle-fullscreen();
         }
     }
@@ -326,6 +381,21 @@ export component VideoPlayer inherits Rectangle {
             text: Player.speed-text + "倍速中";
             color: white;
             font-size: 13px;
+        }
+    }
+
+    // 触屏手势的提示（横滑目标时间、音量），画面正中。
+    if Player.gesture-hint != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: hint-text.preferred-width + 32px;
+        height: 40px;
+        border-radius: 8px;
+        background: #000000aa;
+        hint-text := Text {
+            text: Player.gesture-hint;
+            color: white;
+            font-size: 16px;
         }
     }
 

@@ -33,6 +33,7 @@ pub mod play_url;
 pub mod play_url_fetch;
 pub mod playback;
 pub mod playback_speed;
+pub mod player_gesture;
 pub mod player_port;
 pub mod profile;
 pub mod rank_zone;

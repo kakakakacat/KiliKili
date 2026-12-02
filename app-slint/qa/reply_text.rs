@@ -46,6 +46,9 @@ slint::slint! {
 #[path = "../src/reply_text.rs"]
 mod reply_text;
 
+#[path = "../src/fonts.rs"]
+mod fonts;
+
 fn click(app: &AppWindow, x: f32, y: f32) {
     use slint::platform::PointerEventButton;
     app.window().dispatch_event(WindowEvent::PointerPressed {
@@ -72,13 +75,15 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
         .expect("测试前提必须成立");
     }
     let app = AppWindow::new().expect("测试前提必须成立");
+    fonts::install();
     reply_text::install(&app);
     let measure = Measure::new().expect("创建参考 Text");
     for size in [14., 28.] {
         measure.set_size(size);
         for bold in [false, true] {
             measure.set_bold(bold);
-            for text in ["Hello ", "中文，", "e\u{301}", "12:34", "👩‍👩‍👧‍👦"] {
+            for text in ["Hello ", "中文，", "e\u{301}", "12:34", "👩‍👩‍👧‍👦", "高中👁👁，"]
+            {
                 measure.set_value(text.into());
                 let input = reply_text::model(vec![reply_text::Span {
                     text: text.into(),
@@ -278,5 +283,40 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
             image::ColorType::Rgba8,
         )
         .expect("测试前提必须成立");
+    }
+}
+
+/// #532：emoji 字体接在 sans-serif 末尾，且只接一次。
+#[test]
+fn emoji_family_follows_sans_serif_once() {
+    use slint::fontique_012::fontique::{Collection, CollectionOptions, GenericFamily};
+    let mut c = Collection::new(CollectionOptions {
+        shared: false,
+        system_fonts: true,
+    });
+    let emoji: Vec<_> = c.generic_families(GenericFamily::Emoji).collect();
+    let sans: Vec<_> = c.generic_families(GenericFamily::SansSerif).collect();
+    fonts::append_emoji_to_sans_serif(&mut c);
+    fonts::append_emoji_to_sans_serif(&mut c);
+    let after: Vec<_> = c.generic_families(GenericFamily::SansSerif).collect();
+    // 原有的在前、顺序不变；系统族在「自设的」之后还会再列一遍，只看前缀。
+    assert_eq!(after[..sans.len()], sans[..]);
+    for id in &emoji {
+        // 只看我们自设的那份（前缀之后不再出现第二次）。
+        assert!(
+            !after[sans.len()..].contains(id) || !sans.contains(id),
+            "emoji 字体已在 sans-serif 里时不再追加"
+        );
+        assert!(
+            after[sans.len()..].iter().filter(|x| *x == id).count() <= 1,
+            "emoji 字体只接一次"
+        );
+        // Linux 的 fontconfig 已把 emoji 字体列进 sans-serif，那就不动它的位置。
+        if !sans.contains(id) {
+            assert!(
+                after.iter().position(|x| x == id) >= Some(sans.len()),
+                "emoji 字体在正文字体之后"
+            );
+        }
     }
 }

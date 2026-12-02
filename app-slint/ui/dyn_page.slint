@@ -248,6 +248,8 @@ component PostBody inherits VerticalLayout {
     in property <int> tab;
     // 1 本条、2 转发里的原动态（附加卡背景不同，基线 `floor`）。
     in property <int> floor: 1;
+    // 动态详情（#494）：正文不限行数（基线 `isDetail` 时不折叠）。
+    in property <bool> detail;
     callback topic();
     callback part(int);
     spacing: 6px;
@@ -268,8 +270,8 @@ component PostBody inherits VerticalLayout {
     if post.has-text: ReplyText {
         spans: post.text;
         font-size: root.font-size;
-        // 基线 `TextMore` 列表里最多 6 行。
-        max-lines: 6;
+        // 基线 `TextMore` 列表里最多 6 行；详情页不限。
+        max-lines: root.detail ? 0 : 6;
         link(url) => {
             DynFeed.link(root.tab, url);
         }
@@ -399,11 +401,13 @@ component ActionButton inherits Rectangle {
     }
 }
 
-// 一条动态（基线 `DynamicPanel`，非详情）。
+// 一条动态（基线 `DynamicPanel`）。`detail`：动态详情页顶部那张（#494，基线
+// `isDetail`）——正文 16 号不限行、不摆右上角标签、互动行、底栏与折叠条。
 export component DynItem inherits Rectangle {
     in property <DynRow> item;
     in property <int> tab;
     in property <int> index;
+    in property <bool> detail;
     background: touch.has-hover ? Theme.hover-fill.with-alpha(0.03) : transparent;
 
     touch := TouchArea {
@@ -469,7 +473,7 @@ export component DynItem inherits Rectangle {
                 }
             }
 
-            if item.main.tag != "": Rectangle {
+            if item.main.tag != "" && !root.detail: Rectangle {
                 y: (parent.height - parent.padding-top - parent.padding-bottom - self.height) / 2 + parent.padding-top;
                 width: tag-text.preferred-width + 8px;
                 height: 18px;
@@ -554,6 +558,8 @@ export component DynItem inherits Rectangle {
             PostBody {
                 post: item.main;
                 tab: root.tab;
+                detail: root.detail;
+                font-size: root.detail ? 16px : 15px;
                 topic => {
                     DynFeed.open-topic(root.tab, root.index, false);
                 }
@@ -618,7 +624,7 @@ export component DynItem inherits Rectangle {
         }
 
         // 互动行（基线 `dynInteraction`：左侧 1.5px 竖线，margin 12/6/12）。
-        if item.interaction.length > 0: HorizontalLayout {
+        if item.interaction.length > 0 && !root.detail: HorizontalLayout {
             padding-left: 12px;
             padding-right: 12px;
             padding-top: 6px;
@@ -640,7 +646,7 @@ export component DynItem inherits Rectangle {
         }
 
         // 底栏：转发 / 评论 / 点赞（基线 `ActionPanel`）。
-        HorizontalLayout {
+        if !root.detail: HorizontalLayout {
             padding-top: 2px;
             ActionButton {
                 horizontal-stretch: 1;
@@ -672,11 +678,11 @@ export component DynItem inherits Rectangle {
         }
 
         // 折叠条（基线 `_buildFoldItem`：分隔线 + 头像 +「展开N条相关动态」+ 下箭头）。
-        if item.fold != "": Rectangle {
+        if item.fold != "" && !root.detail: Rectangle {
             height: 1px;
             background: Theme.on-surface.with-alpha(0.1);
         }
-        if item.fold != "": Rectangle {
+        if item.fold != "" && !root.detail: Rectangle {
             height: 40px;
             background: fold-touch.has-hover ? Theme.hover-fill : transparent;
             fold-touch := TouchArea {

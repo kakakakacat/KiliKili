@@ -1,4 +1,9 @@
-//! 视频详情页的评论区（#382，EPIC #349 模块 3）。
+//! 评论区（#382，EPIC #349 模块 3）：视频详情页与动态详情页（#494）共用。
+//!
+//! 按（`oid`，评论区类型）打开（[`Target`]）：视频是（aid，1），动态的评论区由
+//! `bili_domain::dyn_card::reply_target` 判。界面状态在 `ReplyFeed` 这一个
+//! global 里，同一时间只摆一个评论区；从动态详情返回视频页（或反过来）时
+//! 换了评论区，就清空重取。
 //!
 //! 规则都在 Rust 业务 crate 里，这里只是宿主的活：何时发请求、结果怎么摆。
 //!
@@ -43,7 +48,14 @@ use crate::session::Session;
 use crate::{AppWindow, FeedPhase, FooterPhase, ReplyFeed, ReplyPicture, ReplyPreview, ReplyRow};
 
 /// 视频稿件的评论区类型（基线 `ReplyType.video`）。
-const KIND_VIDEO: i64 = 1;
+pub const KIND_VIDEO: i64 = 1;
+
+/// 一个评论区：评论区 id 与类型（基线 `oid` / `replyType`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Target {
+    pub oid: i64,
+    pub kind: i64,
+}
 
 /// 头像、表情、配图的缩略图质量（同详情页 UP 主头像）。
 const FACE_QUALITY: u32 = image_url::DEFAULT_QUALITY;
@@ -79,8 +91,8 @@ struct State {
     rt: Handle,
     covers: Arc<Covers>,
     session: Arc<Session>,
-    /// 当前稿件；0 = 还没摆出来。
-    aid: i64,
+    /// 当前评论区；`oid == 0` = 还没摆出来。
+    target: Target,
     up_mid: i64,
     /// 当前稿件时长（毫秒），决定时间戳能不能点（`ReplyRichTextSettings`）。
     duration_ms: Option<i64>,
@@ -140,7 +152,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         rt,
         covers,
         session,
-        aid: 0,
+        target: Target::default(),
         up_mid: 0,
         duration_ms: None,
         mode: ReplyMode::Hot,
@@ -160,25 +172,31 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     }));
 }
 
-/// 详情页摆出了一条视频。同一条再摆一次（刷新、返回）不清空。
-pub fn open(aid: i64, up_mid: i64, duration_ms: Option<i64>, count: &str) {
+/// 详情页摆出了一个评论区。同一个再摆一次（刷新、返回）不清空。
+///
+/// `active`：评论这一栏眼下是不是露着（详情页的评论标签）。`ReplyFeed.active`
+/// 两个详情页共用，由这里按调用方的标签重设，免得从另一页带过来。
+pub fn open(target: Target, up_mid: i64, duration_ms: Option<i64>, count: &str, active: bool) {
     let active = with_state(|s| {
         if let Some(app) = s.window.upgrade() {
-            app.global::<ReplyFeed>().set_count(count.into());
+            let ui = app.global::<ReplyFeed>();
+            ui.set_count(count.into());
+            ui.set_active(active);
         }
-        if s.aid == aid {
+        if s.target == target {
+            // 同一个评论区：露出来时还没取过就取（`activate` 同款）。
+            if active && !s.started && s.target.oid != 0 {
+                s.started = true;
+                return true;
+            }
             return false;
         }
-        s.aid = aid;
+        s.target = target;
         s.up_mid = up_mid;
         s.duration_ms = duration_ms;
         s.started = false;
         reset_main(s);
-        // 评论标签正开着（从一条视频的评论区点进另一条）：直接取。
-        let active = s
-            .window
-            .upgrade()
-            .is_some_and(|app| app.global::<ReplyFeed>().get_active());
+        // 评论这一栏正露着（从一条视频的评论区点进另一条）：直接取。
         if active {
             s.started = true;
         }
@@ -208,7 +226,7 @@ fn reset_main(s: &mut State) {
 /// 评论标签显示出来了。
 fn activate() {
     let start = with_state(|s| {
-        if s.started || s.aid == 0 {
+        if s.started || s.target.oid == 0 {
             return false;
         }
         s.started = true;
@@ -241,6 +259,40 @@ fn more() {
     load_main(false);
 }
 
+/// 评论区还判不出来（动态详情先取一次详情，#494）或没有评论区：清掉旧的，
+/// `error` 为空时显示加载中，否则显示这条错误。
+pub fn unavailable(error: &str, count: &str) {
+    with_state(|s| {
+        s.target = Target::default();
+        s.started = false;
+        reset_main(s);
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<ReplyFeed>();
+            ui.set_count(count.into());
+            if !error.is_empty() {
+                ui.set_error(error.into());
+                ui.set_phase(FeedPhase::Error);
+            }
+        }
+    });
+}
+
+/// 清空重取当前评论区（动态详情改了互动设置之后，基线 `onReload`）。
+pub fn reload() {
+    let go = with_state(|s| {
+        if s.target.oid == 0 {
+            return false;
+        }
+        reset_main(s);
+        s.started = true;
+        true
+    })
+    .unwrap_or(false);
+    if go {
+        load_main(true);
+    }
+}
+
 /// 首屏失败或页脚失败后的重试。
 fn retry() {
     let first = with_state(|s| s.ents.is_empty()).unwrap_or(true);
@@ -253,7 +305,7 @@ fn filter() -> Result<ReplyFilter, String> {
 
 fn load_main(first: bool) {
     let Some(job) = with_state(|s| {
-        if s.aid == 0 || s.main.loading || (!first && s.main.end) {
+        if s.target.oid == 0 || s.main.loading || (!first && s.main.end) {
             return None;
         }
         s.main.loading = true;
@@ -267,7 +319,7 @@ fn load_main(first: bool) {
         let offset = (!first).then(|| s.main.next.clone());
         Some((
             s.generation,
-            s.aid,
+            s.target,
             s.mode,
             offset,
             s.rt.clone(),
@@ -277,7 +329,7 @@ fn load_main(first: bool) {
     .flatten() else {
         return;
     };
-    let (generation, aid, mode, offset, rt, session) = job;
+    let (generation, target, mode, offset, rt, session) = job;
     rt.spawn(async move {
         let result = async {
             let anon = session.get().await;
@@ -287,8 +339,8 @@ fn load_main(first: bool) {
                 &transport,
                 &ctx,
                 &filter()?,
-                aid,
-                KIND_VIDEO,
+                target.oid,
+                target.kind,
                 None,
                 mode,
                 offset.as_deref(),
@@ -430,7 +482,7 @@ fn load_thread(first: bool) {
         let offset = (!first).then(|| s.thread_paging.next.clone());
         Some((
             s.thread_generation,
-            s.aid,
+            s.target,
             root,
             s.mode,
             offset,
@@ -441,7 +493,7 @@ fn load_thread(first: bool) {
     .flatten() else {
         return;
     };
-    let (generation, aid, root, mode, offset, rt, session) = job;
+    let (generation, target, root, mode, offset, rt, session) = job;
     rt.spawn(async move {
         let result = async {
             let anon = session.get().await;
@@ -451,8 +503,8 @@ fn load_thread(first: bool) {
                 &transport,
                 &ctx,
                 &filter()?,
-                aid,
-                KIND_VIDEO,
+                target.oid,
+                target.kind,
                 root,
                 0,
                 mode,
@@ -961,8 +1013,8 @@ pub(crate) fn env() -> Option<Env> {
         rt: s.rt.clone(),
         session: s.session.clone(),
         covers: s.covers.clone(),
-        oid: s.aid,
-        kind: KIND_VIDEO,
+        oid: s.target.oid,
+        kind: s.target.kind,
         up_mid: s.up_mid,
     })
 }

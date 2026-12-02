@@ -523,7 +523,22 @@ fn show(entry: &Entry) {
     load_up_stat(d.up_mid);
     // 收藏按钮的高亮与计数（#427）：同一条再摆一次时保留本页的增减。
     crate::fav_panel::bind(d.aid, d.favorite_count);
-    crate::reply::open(d.aid, d.up_mid, d.duration_ms, &d.reply_count);
+    let reply_tab = with_state(|s| {
+        s.window
+            .upgrade()
+            .is_some_and(|app| app.global::<DetailFeed>().get_tab() == 1)
+    })
+    .unwrap_or(false);
+    crate::reply::open(
+        crate::reply::Target {
+            oid: d.aid,
+            kind: crate::reply::KIND_VIDEO,
+        },
+        d.up_mid,
+        d.duration_ms,
+        &d.reply_count,
+        reply_tab,
+    );
     if let Some(((bvid, cid), start_ms)) = start {
         eprintln!("[detail] 开播 {bvid} cid={cid} 起播 {start_ms:?}ms");
         crate::player::play_at(&bvid, cid, start_ms);

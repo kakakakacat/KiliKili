@@ -282,6 +282,37 @@ pub async fn dyn_detail(context: DynamicReadContext, query: DynDetailQuery) -> D
     }
 }
 
+/// 动态详情的评论区（`bili_domain::dyn_card::reply_target`）。
+#[derive(Debug, Clone, Copy)]
+pub struct DynReplyTarget {
+    pub oid: i64,
+    pub reply_type: i64,
+}
+
+/// 卡片 `basic` 的 `comment_type` / `comment_id_str` 能不能直接打开评论区；
+/// `None` 时宿主按 id 取一次详情，再用详情的这两个字段判一次（#494）。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_reply_target(
+    comment_type: Option<i64>,
+    comment_id_str: Option<String>,
+) -> Option<DynReplyTarget> {
+    bili_domain::dyn_card::reply_target(comment_type, comment_id_str.as_deref()).map(|t| {
+        DynReplyTarget {
+            oid: t.oid,
+            reply_type: t.kind,
+        }
+    })
+}
+
+/// 动态详情页里点顶部那张卡还跳不跳（`dyn_card::opens_from_detail`）。
+/// `dyn_type` 是 `type` 原文。
+#[frb(sync)]
+#[must_use]
+pub fn dyn_opens_from_detail(dyn_type: String) -> bool {
+    bili_domain::dyn_card::opens_from_detail(bili_domain::dyn_card::DynType::parse(&dyn_type))
+}
+
 // ======================================== 空间动态与空间搜索
 
 /// 空间动态 / 动态搜索的过滤设置：同关注动态流的屏蔽词与带货，不按临时

@@ -287,6 +287,9 @@ fn open_with(t: i32, i: i32, all: bool) {
             edit: true,
             remove: true,
         }
+    } else if tab == crate::dyn_feed::DETAIL_TAB {
+        // 动态详情（基线 `DynamicDetailPage` 传可见范围、编辑、互动设置）。
+        DynMenuOps::DETAIL
     } else {
         DynMenuOps::FEED
     };
@@ -484,19 +487,11 @@ fn pub_setting(t: Target) {
 
 /// 互动设置（基线 `onSetReplySubject`）：先取评论区两个开关的状态，再弹框。
 fn reply_setting(t: Target) {
-    let Some(basic) = t.card.basic.as_ref() else {
-        return;
-    };
-    let (Some(oid), Some(kind)) = (
-        basic
-            .comment_id_str
-            .as_deref()
-            .and_then(|o| o.parse::<i64>().ok()),
-        basic.comment_type,
-    ) else {
+    let Some(target) = t.card.reply_target() else {
         toast("这条动态没有评论区");
         return;
     };
+    let (oid, kind) = (target.oid, target.kind);
     spawn(
         move |session, transport| async move {
             let ctx = write_context(&session)?;
@@ -559,6 +554,7 @@ fn choice(k: i32) {
             let Some(&action) = usize::try_from(k).ok().and_then(|k| actions.get(k)) else {
                 return;
             };
+            let on_detail = t.tab == crate::dyn_feed::DETAIL_TAB;
             spawn(
                 move |session, transport| async move {
                     let ctx = write_context(&session)?;
@@ -567,9 +563,19 @@ fn choice(k: i32) {
                     )
                     .await
                 },
-                |result| match result {
-                    Ok(Some(msg)) => toast(&msg),
-                    Ok(None) => {}
+                move |result| match result {
+                    Ok(msg) => {
+                        if let Some(msg) = msg {
+                            toast(&msg);
+                        }
+                        // 动态详情：半秒后重取评论区（基线 `onSetReplySubject`）。
+                        if on_detail {
+                            slint::Timer::single_shot(
+                                std::time::Duration::from_millis(500),
+                                crate::reply::reload,
+                            );
+                        }
+                    }
                     Err(e) => toast(e.detail()),
                 },
             );

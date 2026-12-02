@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:kilikili/rust/api/dyn_menu.dart' as dyn_menu_api;
+import 'package:kilikili/rust/api/dyn_read.dart' as read_api;
 import 'package:kilikili/common/widgets/scroll_physics.dart' show ReloadMixin;
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/dynamics/result.dart';
@@ -38,18 +39,20 @@ class DynamicDetailController extends CommonDynController
   void onInit() {
     super.onInit();
     dynItem = args['item'];
-    final commentType = dynItem.basic?.commentType;
-    final commentIdStr = dynItem.basic?.commentIdStr;
-    if (commentType != null &&
-        commentType != 0 &&
-        commentIdStr != null &&
-        commentIdStr.isNotEmpty) {
-      _init(commentIdStr, commentType);
+    // 卡片上的评论区能不能直接用、取了详情之后用哪个，由 Rust 判
+    // （`dyn_card::reply_target`，#494）。
+    final target = _replyTarget(dynItem.basic);
+    if (target != null) {
+      _init(target);
     } else {
       RustDynamic.detail(id: dynItem.idStr).then((res) {
         if (res case Success(:final response)) {
-          final basic = response.toItemModel().basic;
-          _init(basic!.commentIdStr!, basic.commentType!);
+          final target = _replyTarget(response.toItemModel().basic);
+          if (target != null) {
+            _init(target);
+          } else {
+            SmartDialog.showToast('这条动态没有评论区');
+          }
         } else {
           res.toast();
         }
@@ -57,9 +60,15 @@ class DynamicDetailController extends CommonDynController
     }
   }
 
-  void _init(String commentIdStr, int commentType) {
-    oid = int.parse(commentIdStr);
-    replyType = commentType;
+  static read_api.DynReplyTarget? _replyTarget(Basic? basic) =>
+      read_api.dynReplyTarget(
+        commentType: basic?.commentType,
+        commentIdStr: basic?.commentIdStr,
+      );
+
+  void _init(read_api.DynReplyTarget target) {
+    oid = target.oid;
+    replyType = target.replyType;
     queryData();
   }
 

@@ -399,6 +399,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynReplyOption dco_decode_box_autoadd_dyn_reply_option(dynamic raw);
 
   @protected
+  DynReplyTarget dco_decode_box_autoadd_dyn_reply_target(dynamic raw);
+
+  @protected
   DynRepostSource dco_decode_box_autoadd_dyn_repost_source(dynamic raw);
 
   @protected
@@ -1371,6 +1374,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynReplySettingRow dco_decode_dyn_reply_setting_row(dynamic raw);
+
+  @protected
+  DynReplyTarget dco_decode_dyn_reply_target(dynamic raw);
 
   @protected
   DynRepostNode dco_decode_dyn_repost_node(dynamic raw);
@@ -2997,6 +3003,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynReplyOption? dco_decode_opt_box_autoadd_dyn_reply_option(dynamic raw);
+
+  @protected
+  DynReplyTarget? dco_decode_opt_box_autoadd_dyn_reply_target(dynamic raw);
 
   @protected
   DynRepostSource? dco_decode_opt_box_autoadd_dyn_repost_source(dynamic raw);
@@ -5407,6 +5416,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DynReplyTarget sse_decode_box_autoadd_dyn_reply_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DynRepostSource sse_decode_box_autoadd_dyn_repost_source(
     SseDeserializer deserializer,
   );
@@ -6735,6 +6749,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DynReplySettingRow sse_decode_dyn_reply_setting_row(
     SseDeserializer deserializer,
   );
+
+  @protected
+  DynReplyTarget sse_decode_dyn_reply_target(SseDeserializer deserializer);
 
   @protected
   DynRepostNode sse_decode_dyn_repost_node(SseDeserializer deserializer);
@@ -8777,6 +8794,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DynReplyOption? sse_decode_opt_box_autoadd_dyn_reply_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DynReplyTarget? sse_decode_opt_box_autoadd_dyn_reply_target(
     SseDeserializer deserializer,
   );
 
@@ -11922,6 +11944,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_dyn_reply_target(
+    DynReplyTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_dyn_repost_source(
     DynRepostSource self,
     SseSerializer serializer,
@@ -13700,6 +13728,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_dyn_reply_setting_row(
     DynReplySettingRow self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dyn_reply_target(
+    DynReplyTarget self,
     SseSerializer serializer,
   );
 
@@ -16391,6 +16425,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_dyn_reply_option(
     DynReplyOption? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_dyn_reply_target(
+    DynReplyTarget? self,
     SseSerializer serializer,
   );
 

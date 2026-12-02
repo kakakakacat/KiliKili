@@ -6,6 +6,7 @@ import 'package:kilikili/pages/dynamics/widgets/action_panel.dart';
 import 'package:kilikili/pages/dynamics/widgets/author_panel.dart';
 import 'package:kilikili/pages/dynamics/widgets/dyn_content.dart';
 import 'package:kilikili/pages/dynamics/widgets/interaction.dart';
+import 'package:kilikili/rust/api/dyn_read.dart' as read_api;
 import 'package:kilikili/utils/extension/theme_ext.dart';
 import 'package:kilikili/utils/page_utils.dart';
 import 'package:kilikili/utils/platform_utils.dart';
@@ -63,18 +64,9 @@ class DynamicPanel extends StatelessWidget {
     final child = Material(
       type: MaterialType.transparency,
       child: InkWell(
+        // 详情页里哪些类型还能点开，由 Rust 判（`dyn_card::opens_from_detail`）。
         onTap:
-            isDetail &&
-                !const {
-                  'DYNAMIC_TYPE_AV',
-                  'DYNAMIC_TYPE_UGC_SEASON',
-                  'DYNAMIC_TYPE_PGC_UNION',
-                  'DYNAMIC_TYPE_PGC',
-                  'DYNAMIC_TYPE_LIVE',
-                  'DYNAMIC_TYPE_LIVE_RCMD',
-                  'DYNAMIC_TYPE_MEDIALIST',
-                  'DYNAMIC_TYPE_COURSES_SEASON',
-                }.contains(item.type)
+            isDetail && !read_api.dynOpensFromDetail(dynType: item.type ?? '')
             ? null
             : () => PageUtils.pushDynDetail(item),
         onLongPress: showMore,

@@ -34,3 +34,24 @@ double longPressSpeedRule({
   automatic: automatic,
   configured: configured,
 );
+
+/// 倍速菜单的默认档位；用户没存过自定义档位时用它。
+Float64List defaultPlaybackSpeeds() =>
+    RustLib.instance.api.crateApiPlaybackSpeedDefaultPlaybackSpeeds();
+
+double defaultPlaySpeed() =>
+    RustLib.instance.api.crateApiPlaybackSpeedDefaultPlaySpeed();
+
+double defaultLongPressSpeed() =>
+    RustLib.instance.api.crateApiPlaybackSpeedDefaultLongPressSpeed();
+
+/// 档位表里的相邻一档；已在两端时为 null。
+double? stepSpeedInList({
+  required double current,
+  required List<double> speeds,
+  required bool increase,
+}) => RustLib.instance.api.crateApiPlaybackSpeedStepSpeedInList(
+  current: current,
+  speeds: speeds,
+  increase: increase,
+);

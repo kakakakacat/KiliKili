@@ -22,10 +22,12 @@ mod mpv;
 mod sys;
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use bili_core::media_select::VideoCodec;
 use bili_core::play_plan::{self, PlayPlan, PlayPrefs};
+use bili_domain::playback_speed;
 use bili_domain::player::{
     MediaSource, PlaybackEvent, PlaybackState, PlayerCommand, PlayerEventSink, PlayerFailureKind,
     PlayerPort,
@@ -35,6 +37,7 @@ use bili_domain::session::{GenerationGate, SessionId, Stamped};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::session::Session;
+use crate::store::Store;
 use crate::{AppWindow, Player, PlayerPhase, QualityItem};
 
 use mpv::{MpvPlayer, MpvRender};
@@ -72,6 +75,13 @@ struct Core {
     duration_ms: u64,
     volume: f32,
     volume_before_mute: f32,
+    store: Rc<Store>,
+    /// 用户选的倍速（#399），记在本地存储里，下次打开沿用（基线
+    /// `rememberedPlaybackSpeed`）。长按期间不变，松手回到它。
+    speed: f64,
+    /// 倍速档位。自定义档位随设置模块（10）做；在那之前用默认表。
+    speeds: Vec<f64>,
+    long_pressing: bool,
     last_log: std::time::Instant,
     /// 调试出图（`KK_PLAY_PAUSE_MS`）：播到这个位置暂停一次，让控制层露出来。
     debug_pause_at: Option<u64>,
@@ -95,7 +105,16 @@ fn with_core<R>(f: impl FnOnce(&mut Core) -> R) -> Option<R> {
 }
 
 /// 装上 `Player` 的回调与窗口的渲染回调。启动时调用一次。
-pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session>) {
+pub fn install(
+    app: &AppWindow,
+    rt: tokio::runtime::Handle,
+    session: Arc<Session>,
+    store: Rc<Store>,
+) {
+    let speed = store
+        .get::<f64>(KEY_SPEED)
+        .and_then(playback_speed::normalize)
+        .unwrap_or(playback_speed::DEFAULT_PLAY_SPEED);
     CORE.with(|cell| {
         *cell.borrow_mut() = Some(Core {
             app: app.as_weak(),
@@ -119,6 +138,10 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             duration_ms: 0,
             volume: 100.0,
             volume_before_mute: 100.0,
+            store,
+            speed,
+            speeds: playback_speed::DEFAULT_SPEEDS.to_vec(),
+            long_pressing: false,
             last_log: std::time::Instant::now(),
             debug_pause_at: None,
             debug_switch: None,
@@ -159,6 +182,15 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
     });
     p.on_select_quality(|i| select_quality(usize::try_from(i).unwrap_or(usize::MAX)));
     p.on_toggle_fullscreen(toggle_fullscreen);
+    p.on_select_speed(|i| {
+        let picked = with_core(|c| c.speeds.get(usize::try_from(i).ok()?).copied()).flatten();
+        if let Some(speed) = picked {
+            set_speed(speed);
+        }
+    });
+    p.on_step_speed(step_speed);
+    p.on_long_press(long_press);
+    with_core(|c| show_speed(c, app));
     p.on_surface_resized(|w, h| {
         with_core(|c| {
             let size = (u32::try_from(w).unwrap_or(0), u32::try_from(h).unwrap_or(0));
@@ -418,8 +450,10 @@ fn flush_open(c: &mut Core) {
         println!("[player] Open 已下发 gen={generation:?}");
     }
     if let Err(e) = player.dispatch(Stamped::new(c.gate.session(), generation, command)) {
-        fail(c, format!("打开视频失败：{e}"));
+        return fail(c, format!("打开视频失败：{e}"));
     }
+    // 新建的 mpv 是 1 倍；已有的也再下发一次，免得和界面上显示的对不上。
+    apply_speed(c);
 }
 
 fn dispatch(c: &mut Core, command: PlayerCommand) {
@@ -433,6 +467,11 @@ fn dispatch(c: &mut Core, command: PlayerCommand) {
 
 fn stop_playback(c: &mut Core) {
     c.pending_open = None;
+    if c.long_pressing {
+        // 按着的时候换了视频 / 关了：松手事件可能不会再来，这里收回长按。
+        c.long_pressing = false;
+        apply_speed(c);
+    }
     c.play = None;
     c.plan = None;
     c.position_ms = 0;
@@ -547,6 +586,102 @@ pub fn seek_to_ms(position_ms: u64) {
         c.gate.bump();
         crate::danmaku::seeked();
         dispatch(c, PlayerCommand::Seek { position_ms });
+    });
+}
+
+const KEY_SPEED: &str = "player.speed";
+
+/// 实际该给播放器的倍速：长按中是长按倍速，否则是用户选的。
+fn effective_speed(c: &Core) -> f64 {
+    if c.long_pressing {
+        // 「自动长按倍速」（当前倍速 ×2）的开关随设置模块（10）做，基线默认关。
+        playback_speed::long_press_target(c.speed, false, playback_speed::DEFAULT_LONG_PRESS_SPEED)
+    } else {
+        c.speed
+    }
+}
+
+fn apply_speed(c: &mut Core) {
+    let speed = effective_speed(c);
+    crate::danmaku::set_rate(speed);
+    if c.player.is_some() {
+        dispatch(c, PlayerCommand::SetSpeed(speed as f32));
+    }
+    if let Some(app) = ui(c) {
+        show_speed(c, &app);
+    }
+}
+
+fn show_speed(c: &Core, app: &AppWindow) {
+    let speed = effective_speed(c);
+    let p = app.global::<Player>();
+    let labels: Vec<SharedString> = c
+        .speeds
+        .iter()
+        .map(|s| playback_speed::label(*s).into())
+        .collect();
+    p.set_speed_labels(ModelRc::new(VecModel::from(labels)));
+    let index = c.speeds.iter().position(|s| *s == speed);
+    p.set_speed_index(index.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
+    p.set_speed_text(playback_speed::label(speed).into());
+    p.set_long_pressing(c.long_pressing);
+}
+
+/// 用户选了一个倍速：生效并记下来。
+fn set_speed(speed: f64) {
+    with_core(|c| {
+        let Some(speed) = playback_speed::normalize(speed) else {
+            return;
+        };
+        c.speed = speed;
+        c.store.set(KEY_SPEED, &speed);
+        apply_speed(c);
+    });
+}
+
+/// `,` / `.`：换到相邻档位，提示新倍速（基线 `_stepPlaybackSpeed` 的 toast）。
+fn step_speed(direction: i32) {
+    let Some((next, current)) = with_core(|c| {
+        (
+            playback_speed::step_in_list(c.speed, &c.speeds, direction > 0),
+            c.speed,
+        )
+    }) else {
+        return;
+    };
+    if let Some(speed) = next {
+        set_speed(speed);
+    }
+    let shown = next.unwrap_or(current);
+    with_core(|c| {
+        if let Some(app) = ui(c) {
+            let raised = app.global::<Player>().get_fullscreen();
+            crate::toast::show(
+                &app,
+                &format!("{}x播放", playback_speed::label(shown)),
+                raised,
+            );
+        }
+    });
+}
+
+/// 长按画面（基线 `setLongPressStatus`）：只在播放中开始，松手回到用户倍速。
+fn long_press(on: bool) {
+    with_core(|c| {
+        if on == c.long_pressing || c.plan.is_none() {
+            return;
+        }
+        if on {
+            let playing = ui(c).is_some_and(|app| {
+                let p = app.global::<Player>();
+                p.get_phase() == PlayerPhase::Ready && !p.get_paused() && !p.get_ended()
+            });
+            if !playing {
+                return;
+            }
+        }
+        c.long_pressing = on;
+        apply_speed(c);
     });
 }
 

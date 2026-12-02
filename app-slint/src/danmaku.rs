@@ -64,6 +64,8 @@ struct State {
     /// 时钟：最近一次校准时的进度与墙钟时刻。
     base_ms: f64,
     base_at: Instant,
+    /// 播放倍速（#399）：时钟按它外推，弹幕跟着画面一起快 / 慢。
+    rate: f64,
     playing: bool,
     timer: slint::Timer,
 }
@@ -107,6 +109,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             ends: Vec::new(),
             base_ms: 0.0,
             base_at: Instant::now(),
+            rate: 1.0,
             playing: false,
             timer: slint::Timer::default(),
         });
@@ -175,6 +178,15 @@ fn clear_screen(s: &mut State) {
 }
 
 /// 播放器宣告了一次 seek：下一帧清屏、按新位置重排（`cursor` 的 Restart）。
+/// 播放倍速变了（#399）：先按旧倍速把时钟结到现在，再换倍速。
+pub fn set_rate(rate: f64) {
+    with_state(|s| {
+        s.base_ms = now_ms(s);
+        s.base_at = Instant::now();
+        s.rate = rate;
+    });
+}
+
 pub fn seeked() {
     with_state(|s| s.epoch += 1);
 }
@@ -251,7 +263,7 @@ fn sync_clock(s: &mut State, reported: f64, playing: bool) {
 
 fn now_ms(s: &State) -> f64 {
     if s.playing {
-        s.base_ms + s.base_at.elapsed().as_secs_f64() * 1000.0
+        s.base_ms + s.base_at.elapsed().as_secs_f64() * 1000.0 * s.rate
     } else {
         s.base_ms
     }

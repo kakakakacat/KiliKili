@@ -5,10 +5,10 @@ import 'dart:math' as math;
 import 'package:kilikili/pages/common/common_intro_controller.dart';
 import 'package:kilikili/pages/video/introduction/ugc/controller.dart';
 import 'package:kilikili/plugin/pl_player/controller.dart';
+import 'package:kilikili/rust/api/playback_speed.dart';
 import 'package:kilikili/utils/platform_utils.dart';
 import 'package:kilikili/utils/storage.dart';
 import 'package:kilikili/utils/storage_key.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyUpEvent, LogicalKeyboardKey, HardwareKeyboard;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -72,10 +72,11 @@ class PlayerFocus extends StatelessWidget {
 
   void _stepPlaybackSpeed({required bool isIncrease}) {
     final speed = plPlayerController.playbackSpeed;
-    final speedList = plPlayerController.speedList;
-    final newSpeed = isIncrease
-        ? speedList.where((e) => e > speed).minOrNull
-        : speedList.where((e) => e < speed).maxOrNull;
+    final newSpeed = stepSpeedInList(
+      current: speed,
+      speeds: plPlayerController.speedList,
+      increase: isIncrease,
+    );
     if (newSpeed != null) {
       plPlayerController.setPlaybackSpeed(newSpeed);
     }

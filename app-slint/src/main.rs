@@ -38,6 +38,7 @@
 //!   `video=BV号`（压栈打开）、`replace=BV号`（原地换，合集）、`part=n`（选第
 //!   n 个分 P，0 起）、`fullscreen`（切全屏）、`back`、`submit=文本`（当作在搜索框
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
+//!   `speed-step=±1`（倍速换档，同 `,` / `.`）、`long-press=1|0|demo`（长按倍速按下 / 松开 / 摆样子出图，#399）。
 //!   `sponsor-post` 打开空降助手的提交面板（#388）；`cast` 打开投屏页（#391，
 //!   播放器拿到流之后才有效，会真的在局域网里搜设备）。`share=动作` 分享菜单（#389）：
 //!   `menu` 弹出菜单，`copy` / `copy-precise` / `open-external` / `system` 直接执行。
@@ -295,7 +296,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         store.clone(),
     );
     search_result::install(&app, rt.handle().clone(), covers.clone(), session.clone());
-    player::install(&app, rt.handle().clone(), session.clone());
+    player::install(&app, rt.handle().clone(), session.clone(), store.clone());
     cast::install(&app, rt.handle().clone(), session.clone());
     danmaku::install(&app, rt.handle().clone(), session.clone());
     sponsor::install(&app, rt.handle().clone(), store.clone());
@@ -693,6 +694,26 @@ fn schedule_nav(app: &AppWindow) {
                 && let Some(app) = weak.upgrade()
             {
                 app.global::<Player>().invoke_toggle_fullscreen();
+            } else if let Some(n) = action
+                .strip_prefix("speed-step=")
+                .and_then(|n| n.parse().ok())
+                && let Some(app) = weak.upgrade()
+            {
+                // 倍速（#399）：等同 `,`（-1）/ `.`（1）。
+                app.global::<Player>().invoke_step_speed(n);
+            } else if let Some(on) = action.strip_prefix("long-press=")
+                && let Some(app) = weak.upgrade()
+            {
+                // 长按倍速（#399）：1 按下、0 松开；`demo` 不播放也摆出底栏与
+                // 「x倍速中」（锁屏时 mpv 不出帧、进不了就绪态，出图用）。
+                let p = app.global::<Player>();
+                if on == "demo" {
+                    p.set_phase(crate::PlayerPhase::Ready);
+                    p.set_paused(true);
+                    p.set_long_pressing(true);
+                } else {
+                    p.invoke_long_press(on == "1");
+                }
             }
         });
     }

@@ -11,13 +11,15 @@ use bili_domain::{
     article::{
         ArticleBlock, ArticleBlockKind, ArticleCode, ArticleGoods, ArticleLinkCard,
         ArticleListItem, ArticleNode, ArticleNodeKind, ArticlePic, ArticleTap, ArticleTapKind,
-        ArticleView, LinkCardKind, OpusDetail, gallery_urls, html_to_blocks, parse_hex_color,
-        rich_font_size, rich_tap, word_font_size,
+        ArticleView, LinkCardKind, OpusCollection, OpusDetail, gallery_urls, html_to_blocks,
+        parse_hex_color, rich_font_size, rich_tap, word_font_size,
     },
+    dyn_card::DynStat,
     error::{DomainError, ErrorKind},
 };
 use serde_json::Value;
 
+use crate::dyn_feed;
 use crate::envelope::kind_for_code;
 use crate::http::{HttpTransport, RequestContext};
 use crate::request::PreparedRequest;
@@ -141,7 +143,28 @@ pub fn parse_opus_detail_raw(
                     .unwrap_or_default();
             }
             Some("MODULE_TYPE_STAT") => {
-                detail.has_stat = obj(module, "module_stat").is_some();
+                let stat = obj(module, "module_stat");
+                detail.has_stat = stat.is_some();
+                detail.stat = stat.map(|s| DynStat {
+                    comment: obj(s, "comment").map(dyn_feed::parse_count),
+                    forward: obj(s, "forward").map(dyn_feed::parse_count),
+                    like: obj(s, "like").map(dyn_feed::parse_count),
+                    favorite: obj(s, "favorite").map(dyn_feed::parse_count),
+                });
+            }
+            Some("MODULE_TYPE_AUTHOR") => {
+                detail.author = obj(module, "module_author").map(dyn_feed::parse_author);
+            }
+            Some("MODULE_TYPE_COLLECTION") => {
+                detail.collection = obj(module, "module_collection").map(|c| OpusCollection {
+                    id: int(c, "id"),
+                    title: string(c, "title"),
+                    name: string(c, "name"),
+                    count: string(c, "count"),
+                });
+            }
+            Some("MODULE_TYPE_BLOCKED") => {
+                detail.blocked = obj(module, "module_blocked").map(dyn_feed::parse_blocked);
             }
             Some("MODULE_TYPE_CONTENT") => {
                 detail.blocks = obj(module, "module_content")
@@ -728,6 +751,30 @@ mod tests {
         .unwrap();
         assert_eq!(detail.fallback_id.as_deref(), Some("42"));
         assert!(detail.blocks.is_none());
+    }
+
+    #[test]
+    fn opus_author_stat_collection_blocked() {
+        let detail = parse_opus_detail(
+            r#"{"code":0,"data":{"item":{"modules":[
+              {"module_type":"MODULE_TYPE_AUTHOR","module_author":{"mid":7,"name":"n","face":"f","pub_ts":100}},
+              {"module_type":"MODULE_TYPE_STAT","module_stat":{"comment":{"count":3},"like":{"count":5,"status":true},"favorite":{"count":2,"status":false}}},
+              {"module_type":"MODULE_TYPE_COLLECTION","module_collection":{"id":"11","title":"t","name":"文集","count":"第1篇"}},
+              {"module_type":"MODULE_TYPE_BLOCKED","module_blocked":{"title":"x","hint_message":"y"}}
+            ]}}}"#,
+            "1",
+        )
+        .unwrap();
+        let author = detail.author.unwrap();
+        assert_eq!((author.mid, author.pub_ts), (Some(7), Some(100)));
+        let stat = detail.stat.unwrap();
+        assert!(detail.has_stat);
+        assert_eq!(stat.like.and_then(|l| l.status), Some(true));
+        assert_eq!(stat.comment.and_then(|c| c.count), Some(3));
+        assert!(stat.forward.is_none());
+        let c = detail.collection.unwrap();
+        assert_eq!((c.id, c.count.as_deref()), (Some(11), Some("第1篇")));
+        assert_eq!(detail.blocked.unwrap().hint_message.as_deref(), Some("y"));
     }
 
     #[test]

@@ -8,12 +8,14 @@
 //! 4 搜索结果、5 视频详情、6 扫码登录（#408）、7 账号管理（#409）、8 登录设备、9 日志表格（#412）、
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
 //! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）、
-//! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）。
+//! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）、
+//! 41 图文 / 专栏详情、42 文集（#495）。
 //! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
 //! 按 mid 让 [`crate::space`] 把上一个人重新摆出来。动态详情记动态 id，返回时按 id
-//! 让 [`crate::dyn_detail`] 重摆（它缓存了最近几张卡）。
+//! 让 [`crate::dyn_detail`] 重摆（它缓存了最近几张卡）；图文 / 专栏记（种类, id），
+//! 同样由 [`crate::article`] 从缓存重摆。
 //!
 //! 线程模型：只在 UI 线程上动，所以用 `thread_local`。
 
@@ -39,6 +41,8 @@ enum Entry {
     Space(i64),
     /// 动态详情（#494），记动态 id。
     Dyn(String),
+    /// 图文 / 专栏详情（#495），记（种类, id）。
+    Article(bili_domain::article::ArticleKind, String),
 }
 
 impl Entry {
@@ -48,6 +52,7 @@ impl Entry {
             Self::Video(_) => VIDEO_PAGE,
             Self::Space(_) => crate::space::SPACE_PAGE,
             Self::Dyn(_) => crate::dyn_detail::DYN_DETAIL_PAGE,
+            Self::Article(..) => crate::article::ARTICLE_PAGE,
         }
     }
 }
@@ -185,6 +190,23 @@ pub fn open_dyn(id: &str) {
     set_page(crate::dyn_detail::DYN_DETAIL_PAGE);
 }
 
+/// 打开图文 / 专栏详情（#495）：压栈并露出那一页。摆什么由 [`crate::article`] 管。
+pub fn open_article(kind: bili_domain::article::ArticleKind, id: &str) {
+    push(Entry::Article(kind, id.to_owned()));
+    set_page(crate::article::ARTICLE_PAGE);
+}
+
+/// 栈顶的动态详情换成图文页（按 id 打开动态、取回来发现是图文，#495）。
+pub fn replace_with_article(kind: bili_domain::article::ArticleKind, id: &str) {
+    STATE.with_borrow_mut(|s| {
+        let Some(s) = s.as_mut() else { return };
+        if matches!(s.stack.last(), Some(Entry::Dyn(_))) {
+            s.stack.pop();
+        }
+    });
+    open_article(kind, id);
+}
+
 /// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，
 /// 返回时直接回到进详情页之前的那一页。对齐 Flutter：合集是在播放页里切换。
 pub fn replace_video(bvid: &str) {
@@ -299,6 +321,7 @@ pub fn back() {
         Some(Entry::Video(bvid)) => crate::detail::open(&bvid),
         Some(Entry::Space(mid)) => crate::space::restore(mid),
         Some(Entry::Dyn(id)) => crate::dyn_detail::restore(&id),
+        Some(Entry::Article(kind, id)) => crate::article::restore(kind, &id),
         _ => {}
     }
 }
@@ -320,6 +343,10 @@ mod tests {
         assert_eq!(
             Entry::Dyn("1".to_owned()).page(),
             crate::dyn_detail::DYN_DETAIL_PAGE
+        );
+        assert_eq!(
+            Entry::Article(bili_domain::article::ArticleKind::Read, "1".to_owned()).page(),
+            crate::article::ARTICLE_PAGE
         );
     }
 }

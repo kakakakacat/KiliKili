@@ -103,6 +103,8 @@ enum Link {
     Video(String),
     /// 投票面板（投票 id）。
     Vote(i64),
+    /// 图文全文（动态 id，#495）。
+    Opus(String),
     /// 还没迁过来的页面，提示它的名字。
     Unsupported(&'static str),
 }
@@ -1104,7 +1106,7 @@ fn spans(t: &mut Tab, rich: &DynRichText) -> Vec<Span> {
             DynRichAction::Web(_) => Some(Link::Unsupported("网页")),
             DynRichAction::Vote(id) => Some(Link::Vote(*id)),
             DynRichAction::ViewPicture(_) => Some(Link::Unsupported("查看图片")),
-            DynRichAction::Opus(_) => Some(Link::Unsupported("图文")),
+            DynRichAction::Opus(id) => Some(Link::Opus(id.clone())),
         };
         // 有主题色就算链接（`ReplyText` 只有链接才上主题色）；点不了的给个
         // 指向「什么也不做」的下标外链接。
@@ -1121,6 +1123,7 @@ fn spans(t: &mut Tab, rich: &DynRichText) -> Vec<Span> {
             link,
             bold: seg.bold,
             emote: None,
+            ..Span::default()
         });
     }
     out
@@ -1289,7 +1292,12 @@ fn open_detail(t: i32, i: i32, orig: bool, force_detail: bool) {
                 crate::dyn_detail::open_id(&id);
             }
         }
-        DynOpenKind::Opus | DynOpenKind::Article => toast("「图文 / 专栏」还没迁移到这个版本"),
+        // 图文 / 专栏（#495）：`id` 是动态 id，基线都按图文打开。
+        DynOpenKind::Opus | DynOpenKind::Article => {
+            if let Some(id) = target.id {
+                crate::article::open(bili_domain::article::ArticleKind::Opus, &id);
+            }
+        }
         DynOpenKind::PgcEp => toast("「番剧播放」还没迁移到这个版本"),
         DynOpenKind::Pugv => toast("「课程」还没迁移到这个版本"),
         DynOpenKind::LiveRoom => toast("「直播间」还没迁移到这个版本"),
@@ -1443,6 +1451,10 @@ pub fn open_link(url: Option<&str>) {
     };
     if let Some(bvid) = bili_protocol::bvid::video_bvid_from_input(url) {
         crate::nav::open_video(&bvid);
+        return;
+    }
+    // 专栏 / 图文 / 文集链接在应用内打开（#495）。
+    if crate::article::open_url(url) {
         return;
     }
     let web = if url.starts_with("//") {
@@ -1708,6 +1720,7 @@ fn link(t: i32, url: &str) {
             }
         }
         Link::Vote(id) => crate::dyn_vote::open(id, None),
+        Link::Opus(id) => crate::article::open(bili_domain::article::ArticleKind::Opus, &id),
         Link::Unsupported(what) => toast(&format!("「{what}」还没迁移到这个版本")),
     }
 }

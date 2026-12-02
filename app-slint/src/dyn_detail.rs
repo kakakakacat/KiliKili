@@ -6,8 +6,8 @@
 //!
 //! - **打开**：点卡片 / 评论按钮带着整张卡进来（[`open_card`]，基线
 //!   `pushDynDetail`）；只有 id 时（转发列表里点一条、正文链接被折叠的卡）先取
-//!   详情（[`open_id`]，基线 `pushDynFromId`：评论区类型 12 是图文，图文页还没迁，
-//!   提示后不进）。返回栈记 id（`nav`），返回时从这里缓存的最近几张卡重摆。
+//!   详情（[`open_id`]，基线 `pushDynFromId`：评论区类型 12 是图文，换成图文页，
+//!   #495）。返回栈记 id（`nav`），返回时从这里缓存的最近几张卡重摆。
 //! - **卡片**：借 `dyn_feed` 的第 [`crate::dyn_feed::DETAIL_TAB`] 个标签摆（详情
 //!   模式），点击、点赞、菜单（`DynMenuOps::DETAIL`）、图片回填都走那边。
 //! - **评论**：复用 `reply.rs`，评论区按 `dyn_card::reply_target` 判；卡片上判不出
@@ -263,10 +263,10 @@ fn card_fetched(generation: u64, fresh: bool, result: Result<DynCard, DomainErro
         return;
     }
     match result {
-        // 图文（评论区类型 12）基线进图文阅读页，还没迁：提示后退回去。
+        // 图文（评论区类型 12）基线进图文阅读页（#495）：栈顶换成图文页。
         Ok(card) if card.opens_as_article() => {
-            toast("「图文 / 专栏」还没迁移到这个版本");
-            crate::nav::back();
+            let id = card.id_str.clone().unwrap_or_default();
+            crate::article::replace_dyn(&id);
         }
         Ok(card) => show(card, fresh),
         Err(e) => {

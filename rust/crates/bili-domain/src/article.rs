@@ -15,6 +15,9 @@
 
 use serde::Serialize;
 
+use crate::dyn_card::{DynAuthor, DynBlocked, DynCount, DynStat};
+use crate::dynamic::ArticleInfo;
+
 // ======================================== 块
 
 /// 段落类型，对应 `para_type`。
@@ -581,7 +584,133 @@ pub fn gallery_urls(blocks: &[ArticleBlock]) -> Vec<String> {
         .collect()
 }
 
+/// 专栏补拉的计数（`/x/article/viewinfo`）换成详情页底栏用的计数
+/// （基线 `getArticleInfo`）：评论 = reply、转发 = share、收藏带状态。
+///
+/// 「已点赞」照抄基线：拿 like 的**计数**与 1 相比。看着像 bug，但它是
+/// 上游的行为，两端一致（#150 / #495）。
+#[must_use]
+pub fn stat_from_info(info: &ArticleInfo) -> DynStat {
+    let stats = info.stats.as_ref();
+    let count = |n: Option<i64>| DynCount {
+        count: n,
+        status: None,
+    };
+    let like = stats.and_then(|s| s.like);
+    DynStat {
+        comment: Some(count(stats.and_then(|s| s.reply))),
+        forward: Some(count(stats.and_then(|s| s.share))),
+        like: Some(DynCount {
+            count: like,
+            status: Some(like == Some(1)),
+        }),
+        favorite: Some(DynCount {
+            count: stats.and_then(|s| s.favorite),
+            status: info.favorite,
+        }),
+    }
+}
+
+/// 要打开的一篇：种类 + id。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArticleTarget {
+    pub kind: ArticleKind,
+    pub id: String,
+}
+
+/// 文集里点一篇去哪（基线 `ArticleListItem.onTap`）：有动态 id 就按图文
+/// 打开，否则按专栏 cv 号。两样都没有不可点。
+#[must_use]
+pub fn list_item_target(dyn_id_str: Option<&str>, id: Option<i64>) -> Option<ArticleTarget> {
+    match dyn_id_str {
+        Some(dyn_id) => Some(ArticleTarget {
+            kind: ArticleKind::Opus,
+            id: dyn_id.to_owned(),
+        }),
+        None => id.map(|id| ArticleTarget {
+            kind: ArticleKind::Read,
+            id: id.to_string(),
+        }),
+    }
+}
+
+/// 链接里认出来的专栏 / 图文 / 文集（Slint 宿主的链接路由用）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum ArticleLink {
+    /// 专栏 cv 号（不带 `cv`）。
+    Read(String),
+    /// 图文 / 动态 id：基线 `_onPushDynDetail` 按动态详情打开（评论区类型
+    /// 12 再转图文页）。
+    Opus(String),
+    /// 文集 id。
+    List(String),
+}
+
+fn leading_digits(s: &str) -> Option<&str> {
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    (end > 0).then(|| &s[..end])
+}
+
+/// 认链接（基线 `PiliScheme.routePush` 的 `article` / `read` / `opus` 三支）：
+///
+/// - `bilibili://article/{cv}`；
+/// - `*.bilibili.com/read/…rl{id}`（路径含 `readlist`）是文集，其余
+///   `/read/…cv{id}` 是专栏；
+/// - `*.bilibili.com/opus/{id}`、`bilibili://opus/{id}`。
+///
+/// 其余链接（以及认不出 id 的）给 `None`，交回宿主的通用路由。Flutter 的
+/// `PiliScheme` 整体随链接路由单下沉，这里先只收这三种。
+#[must_use]
+pub fn link_target(url: &str) -> Option<ArticleLink> {
+    let url = url.trim();
+    if let Some(rest) = url.strip_prefix("bilibili://article/") {
+        return leading_digits(rest).map(|d| ArticleLink::Read(d.to_owned()));
+    }
+    if let Some(rest) = url.strip_prefix("bilibili://opus/") {
+        let rest = rest.strip_prefix("detail/").unwrap_or(rest);
+        return leading_digits(rest).map(|d| ArticleLink::Opus(d.to_owned()));
+    }
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .or_else(|| url.strip_prefix("//"))?;
+    let (host, path) = rest.split_at(rest.find('/')?);
+    if !(host == "bilibili.com" || host.ends_with(".bilibili.com")) {
+        return None;
+    }
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    let lower = path.to_ascii_lowercase();
+    if let Some(read) = lower.strip_prefix("/read/") {
+        if read.contains("readlist") {
+            let at = read.find("/rl").map(|i| i + 3)?;
+            return leading_digits(&read[at..]).map(|d| ArticleLink::List(d.to_owned()));
+        }
+        let at = read.find("cv").map(|i| i + 2)?;
+        return leading_digits(&read[at..]).map(|d| ArticleLink::Read(d.to_owned()));
+    }
+    if let Some(opus) = lower.strip_prefix("/opus/") {
+        return leading_digits(opus).map(|d| ArticleLink::Opus(d.to_owned()));
+    }
+    None
+}
+
+/// 文集网页地址（文集页「浏览器打开」，基线 `/read/mobile-readlist/rl{id}`）。
+#[must_use]
+pub fn article_list_url(id: &str) -> String {
+    format!("https://www.bilibili.com/read/mobile-readlist/rl{id}")
+}
+
 // ======================================== 详情
+
+/// 图文所属文集（`MODULE_TYPE_COLLECTION`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct OpusCollection {
+    pub id: Option<i64>,
+    pub title: Option<String>,
+    pub name: Option<String>,
+    /// 服务端给好的「第 N 篇 / 共 M 篇」之类的字，原样显示。
+    pub count: Option<String>,
+}
 
 /// 图文详情（`/x/polymer/web-dynamic/v1/opus/detail`）。
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
@@ -602,6 +731,14 @@ pub struct OpusDetail {
     pub blocks: Option<Vec<ArticleBlock>>,
     /// 大图浏览的图片列表，见 [`gallery_urls`]。
     pub gallery: Vec<String>,
+    /// `MODULE_TYPE_AUTHOR`（作者行：头像、昵称、发布时间）。
+    pub author: Option<DynAuthor>,
+    /// `MODULE_TYPE_STAT`（底栏计数与点赞 / 收藏状态）。
+    pub stat: Option<DynStat>,
+    /// `MODULE_TYPE_COLLECTION`。
+    pub collection: Option<OpusCollection>,
+    /// `MODULE_TYPE_BLOCKED`（没有正文时的提示）。
+    pub blocked: Option<DynBlocked>,
 }
 
 /// 专栏详情（`/x/article/view`）。
@@ -710,6 +847,60 @@ mod tests {
         assert!(!should_report_history(true, true, true));
         assert!(needs_article_info(true, false));
         assert!(!needs_article_info(true, true));
+    }
+
+    #[test]
+    fn list_targets_and_info_stat() {
+        assert_eq!(
+            list_item_target(Some("9"), Some(1)),
+            Some(ArticleTarget {
+                kind: ArticleKind::Opus,
+                id: "9".to_owned()
+            })
+        );
+        assert_eq!(
+            list_item_target(None, Some(1)).map(|t| (t.kind, t.id)),
+            Some((ArticleKind::Read, "1".to_owned()))
+        );
+        assert_eq!(list_item_target(None, None), None);
+        assert_eq!(
+            link_target("bilibili://article/40679479?jump_opus=1"),
+            Some(ArticleLink::Read("40679479".to_owned()))
+        );
+        assert_eq!(
+            link_target("https://www.bilibili.com/read/cv123/?a=1"),
+            Some(ArticleLink::Read("123".to_owned()))
+        );
+        assert_eq!(
+            link_target("https://www.bilibili.com/read/mobile-readlist/rl77"),
+            Some(ArticleLink::List("77".to_owned()))
+        );
+        assert_eq!(
+            link_target("//m.bilibili.com/opus/99"),
+            Some(ArticleLink::Opus("99".to_owned()))
+        );
+        assert_eq!(link_target("https://example.com/read/cv1"), None);
+        assert_eq!(link_target("https://www.bilibili.com/video/BV1"), None);
+        assert_eq!(
+            article_list_url("5"),
+            "https://www.bilibili.com/read/mobile-readlist/rl5"
+        );
+        let info = ArticleInfo {
+            favorite: Some(true),
+            title: None,
+            origin_image_urls: Vec::new(),
+            stats: Some(crate::dynamic::ArticleStats {
+                favorite: Some(3),
+                like: Some(1),
+                reply: Some(4),
+                share: Some(5),
+            }),
+        };
+        let stat = stat_from_info(&info);
+        assert_eq!(stat.like.as_ref().and_then(|l| l.status), Some(true));
+        assert_eq!(stat.comment.and_then(|c| c.count), Some(4));
+        assert_eq!(stat.forward.and_then(|c| c.count), Some(5));
+        assert_eq!(stat.favorite.and_then(|c| c.status), Some(true));
     }
 
     #[test]

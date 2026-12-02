@@ -17,7 +17,7 @@
 //!   「我的」页也不出入口（基线盒子为 null 时同）。设置页随模块 10。
 //! - **列表**：`reply_grpc_store::decode_stored_list`（解不开的跳过、按 ctime
 //!   倒序，#420）。正文复用评论区的 `reply_text` 排版；点条目去原处：视频
-//!   （type 1）打开详情，其余（专栏、动态……）的页面还没迁，提示。
+//!   （type 1）打开详情，专栏（type 12，#495）打开专栏页，其余（动态……）的页面还没迁，提示。
 //! - **删除**：「⋮」里的「删除」与基线一样是删服务端的评论（先确认），成功后
 //!   连本地记录一起删；菜单项由 `bili_domain::reply_action::reply_menu` 定。
 //! - **导出 / 导入**：剪贴板或本地文件（桌面走 `rfd` 文件对话框），文件名
@@ -465,8 +465,11 @@ fn open_item(i: usize) {
         && let Some(bvid) = bili_protocol::bvid::av_to_bv(e.oid)
     {
         crate::nav::open_video(&bvid);
+    } else if e.kind == bili_domain::article::ArticleKind::Read.reply_type() && e.oid > 0 {
+        // 专栏评论（12）：oid 是 cv 号（#495）。
+        crate::article::open(bili_domain::article::ArticleKind::Read, &e.oid.to_string());
     } else {
-        // 专栏（12）、动态与其它评论区的页面还没迁到 Slint。
+        // 动态与其它评论区的页面还没迁到 Slint。
         toast("这条评论所在的页面还没迁移");
     }
 }

@@ -132,12 +132,18 @@ class ArticleController extends CommonDynController
           hasModuleStat: response.hasStat,
         )) {
           getArticleInfo();
-        } else {
-          stats.value = item.modules.moduleStat;
+        } else if (response.stat case final stat?) {
+          stats.value = _moduleStat(stat);
         }
       }
       summary
-        ..author ??= item.modules.moduleAuthor
+        ..author ??= response.authorMid == null && response.authorName == null
+            ? null
+            : Avatar.fromJson({
+                'mid': response.authorMid,
+                'name': response.authorName,
+                'face': response.authorFace,
+              })
         ..title ??= response.title;
       return true;
     } else {
@@ -179,20 +185,9 @@ class ArticleController extends CommonDynController
         ..cover ??= response.originImageUrls.firstOrNull
         ..title ??= response.title;
 
-      stats.value ??= ModuleStatModel(
-        comment: DynamicStat(count: response.stats?.reply?.toInt()),
-        forward: DynamicStat(count: response.stats?.share?.toInt()),
-        like: DynamicStat(
-          count: response.stats?.like?.toInt(),
-          // 基线这里拿 like 的**计数**与 1 相比当作「已点赞」。看着像 bug，
-          // 但它是上游的行为，这一批只迁解析、不改语义（#150）。
-          status: response.stats?.like?.toInt() == 1,
-        ),
-        favorite: DynamicStat(
-          count: response.stats?.favorite?.toInt(),
-          status: response.favorite,
-        ),
-      );
+      // 计数怎么对应（含基线「like 计数 == 1 当已点赞」的怪癖）在 Rust
+      // （`bili_domain::article::stat_from_info`，#495）。
+      stats.value ??= _moduleStat(article_api.articleInfoStat(info: response));
       return true;
     }
     if (isGetCover) {
@@ -200,6 +195,17 @@ class ArticleController extends CommonDynController
     }
     return false;
   }
+
+  static DynamicStat? _count(article_api.ArticleCountData? c) =>
+      c == null ? null : DynamicStat(count: c.count?.toInt(), status: c.status);
+
+  static ModuleStatModel _moduleStat(article_api.ArticleStatData s) =>
+      ModuleStatModel(
+        comment: _count(s.comment),
+        forward: _count(s.forward),
+        like: _count(s.like),
+        favorite: _count(s.favorite),
+      );
 
   // 请求动态内容
   Future<void> _queryContent() async {

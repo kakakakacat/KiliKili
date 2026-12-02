@@ -91,6 +91,12 @@ export global Sponsor {
     callback draft-action(int, int);
     // 已在界面上确认过（基线「确定无误再提交」）。
     callback submit();
+
+    // ---- 搬运视频同步（#531） ----
+    // 确认框正文；空串 = 不显示。
+    in property <string> port-text;
+    // 确认框的回答：true 确认、false 取消。
+    callback port-answer(bool);
 }
 
 // 文字小按钮（菜单项、面板里的操作）。

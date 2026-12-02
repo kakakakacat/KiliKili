@@ -25,7 +25,7 @@ export 'package:kilikili/rust/api/sponsor_block.dart'
 ///
 /// 往返模式下每条路径都配一个 `rust.*` 开关，失败就走 Dart 原实现。
 /// typed 直连**删掉了 Dart 原实现**，降级无处可去：`lib/http/sponsor_block.dart`
-/// 里对应的四个只读函数已随本次迁移删除。
+/// 已整个删除（只读接口随 #64、写接口随 #388、绑定 YouTube 视频随 #531）。
 ///
 /// 代价写在明处：`RustCore` 未就绪时（原生库没打进产物）本功能整体不可用，
 /// 表现为"查不到片段"，而不是崩溃。这是 typed 直连的固有取舍，已作为
@@ -235,6 +235,52 @@ abstract final class RustSponsorBlock {
     } catch (e, st) {
       if (kDebugMode) debugPrint('[rust] 提交片段出错: $e\n$st');
       return rust_api.SkipSegmentsResult(
+        errorKind: 'protocol',
+        errorDetail: '$e',
+      );
+    }
+  }
+
+  // ---- 搬运视频同步（#531）----
+
+  /// 链接里的 YouTube 视频 id；不是 YouTube 视频链接（或 Rust 未就绪）时为
+  /// null，调用点照旧打开链接。
+  static String? youtubeId(String url) {
+    if (!RustCore.isReady) return null;
+    try {
+      return rust_api.sponsorYoutubeId(url: url);
+    } catch (e) {
+      if (kDebugMode) debugPrint('[rust] 识别 YouTube 链接出错: $e');
+      return null;
+    }
+  }
+
+  /// 把稿件绑定到 YouTube 视频。成功时 `data` 是服务端给的 UUID。
+  /// `durationMs` 是稿件时长（毫秒），Rust 按基线四舍五入成秒。
+  static Future<rust_api.SponsorTextResult> postPortVideo({
+    required String bvid,
+    required int cid,
+    required String ytbId,
+    required int durationMs,
+  }) async {
+    if (!RustCore.isReady) {
+      return const rust_api.SponsorTextResult(
+        errorKind: 'storage',
+        errorDetail: _notReady,
+      );
+    }
+    try {
+      return await rust_api.sponsorPostPortVideo(
+        context: _context(),
+        bvid: bvid,
+        cid: cid,
+        ytbId: ytbId,
+        userId: Pref.blockUserID,
+        durationMs: durationMs,
+      );
+    } catch (e, st) {
+      if (kDebugMode) debugPrint('[rust] 绑定搬运视频出错: $e\n$st');
+      return rust_api.SponsorTextResult(
         errorKind: 'protocol',
         errorDetail: '$e',
       );

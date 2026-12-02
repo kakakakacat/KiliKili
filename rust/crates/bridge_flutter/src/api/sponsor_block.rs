@@ -45,7 +45,7 @@ use bili_api::http::RequestContext;
 use bili_api::sponsor_block;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::error::DomainError;
-use bili_domain::sponsor_block::{skip, submit};
+use bili_domain::sponsor_block::{port_video, skip, submit};
 use flutter_rust_bridge::frb;
 
 use crate::api::init;
@@ -258,6 +258,54 @@ pub async fn fetch_port_video(
             error_code: e.code(),
         },
     }
+}
+
+/// 把稿件绑定到 YouTube 视频（搬运视频同步，#531）。成功时 `data` 是服务端
+/// 给的 UUID。`duration_ms` 是稿件时长（毫秒），按基线四舍五入成整数秒。
+pub async fn sponsor_post_port_video(
+    context: SponsorBlockContext,
+    bvid: String,
+    cid: i64,
+    ytb_id: String,
+    user_id: String,
+    duration_ms: i64,
+) -> SponsorTextResult {
+    let (base_url, ctx, transport) = context.split();
+    let port = sponsor_block::PortVideo {
+        bvid,
+        cid,
+        ytb_id,
+        user_id,
+        duration_sec: port_video::duration_sec(duration_ms),
+    };
+    let result = init::runtime()
+        .spawn(
+            async move { sponsor_block::post_port_video(&transport, &ctx, &base_url, &port).await },
+        )
+        .await;
+
+    match flatten(result) {
+        Ok(uuid) => SponsorTextResult {
+            data: Some(uuid),
+            error_kind: None,
+            error_detail: None,
+            error_code: None,
+        },
+        Err(e) => SponsorTextResult {
+            data: None,
+            error_kind: Some(e.kind().to_string()),
+            error_detail: Some(e.detail().to_owned()),
+            error_code: e.code(),
+        },
+    }
+}
+
+/// 链接里的 YouTube 视频 id；不是 YouTube 视频链接时为 `None`（基线
+/// `UgcIntroPanel.youtubeRegExp`）。
+#[frb(sync)]
+#[must_use]
+pub fn sponsor_youtube_id(url: String) -> Option<String> {
+    port_video::youtube_video_id(&url)
 }
 
 /// 把 `JoinHandle` 的两层结果压平。

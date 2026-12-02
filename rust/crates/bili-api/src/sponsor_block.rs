@@ -51,6 +51,19 @@ pub enum Vote {
     Category(String),
 }
 
+/// 一次绑定（`POST portVideo`）的全部参数。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortVideo {
+    pub bvid: String,
+    pub cid: i64,
+    /// YouTube 视频 id，见 `bili_domain::sponsor_block::port_video::youtube_video_id`。
+    pub ytb_id: String,
+    /// 本地生成的 SponsorBlock 用户 ID（基线 `Pref.blockUserID`）。
+    pub user_id: String,
+    /// 稿件时长（整数秒）。
+    pub duration_sec: i64,
+}
+
 /// 一次提交（`POST skipSegments`）的全部参数。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Submission {
@@ -282,6 +295,63 @@ pub async fn post_segments<T: HttpTransport>(
     )
     .await?;
     parse_segments(&text)
+}
+
+/// 把稿件绑定到一个 YouTube 视频（搬运视频同步，#531）。成功时返回服务端
+/// 给的 UUID。请求体照抄基线 `SponsorBlock.postPortVideo`：`cid` 是字符串、
+/// `biliDuration` 是整数秒。
+///
+/// 幂等定级 `Unsafe`：与提交片段同理，重发查不到上一次是否落库。
+///
+/// # Errors
+/// 非 200 见 [`status_error`]；200 但没有 `UUID` 为 `Protocol`。
+pub async fn post_port_video<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    base_url: &str,
+    port: &PortVideo,
+) -> Result<String, DomainError> {
+    let req = PreparedRequest {
+        path: path::PORT_VIDEO,
+        query: Vec::new(),
+    };
+    let body = serde_json::json!({
+        "bvID": port.bvid,
+        "cid": port.cid.to_string(),
+        "ytbID": port.ytb_id,
+        "userID": port.user_id,
+        "biliDuration": port.duration_sec,
+    })
+    .to_string();
+    let text = send_post(
+        transport,
+        ctx,
+        base_url,
+        &req,
+        PostBody::Json(body),
+        Idempotency::Unsafe,
+    )
+    .await?;
+
+    #[derive(Deserialize)]
+    struct PortResultDto {
+        #[serde(rename = "UUID")]
+        uuid: Option<String>,
+    }
+
+    serde_json::from_str::<PortResultDto>(&text)
+        .ok()
+        .and_then(|d| d.uuid)
+        .filter(|u| !u.is_empty())
+        .ok_or_else(|| {
+            // 基线：200 但不是预期结构时报「意料之外的响应」并附上短响应体。
+            let detail = if !text.is_empty() && text.len() < 200 {
+                format!("意料之外的响应：{text}")
+            } else {
+                "意料之外的响应".to_owned()
+            };
+            DomainError::with_code(ErrorKind::Protocol, detail, 200)
+        })
 }
 
 /// 提交的请求体。字段名与形状照抄基线 `SponsorBlock.postSkipSegments`：
@@ -782,6 +852,74 @@ mod tests {
             &write_ctx(),
             "https://sb.example.invalid",
             &sub,
+        ))
+        .expect_err("409 是失败");
+        assert!(e.detail().contains("重复提交"));
+    }
+
+    #[test]
+    fn port_video_body_matches_the_baseline_shape() {
+        let t = Recorder::new(200, r#"{"UUID":"port-1"}"#);
+        let port = PortVideo {
+            bvid: "BV1xx".to_owned(),
+            cid: 42,
+            ytb_id: "dQw4w9WgXcQ".to_owned(),
+            user_id: "me".to_owned(),
+            duration_sec: 300,
+        };
+        let uuid = block_on(post_port_video(
+            &t,
+            &write_ctx(),
+            "https://sb.example.invalid",
+            &port,
+        ))
+        .expect("200 + UUID 即成功");
+        assert_eq!(uuid, "port-1");
+
+        let req = t.seen();
+        assert_eq!(req.url, "https://sb.example.invalid/api/portVideo");
+        assert_eq!(req.retry_policy, RetryPolicy::Write(Idempotency::Unsafe));
+        let PostBody::Json(body) = req.body else {
+            panic!("绑定是 JSON 体");
+        };
+        let v: serde_json::Value = serde_json::from_str(&body).expect("合法 JSON");
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "bvID": "BV1xx",
+                "cid": "42",
+                "ytbID": "dQw4w9WgXcQ",
+                "userID": "me",
+                "biliDuration": 300,
+            })
+        );
+    }
+
+    #[test]
+    fn port_video_without_uuid_or_rejected_is_an_error() {
+        let port = PortVideo {
+            bvid: "BV1xx".to_owned(),
+            cid: 1,
+            ytb_id: "dQw4w9WgXcQ".to_owned(),
+            user_id: "me".to_owned(),
+            duration_sec: 1,
+        };
+        let t = Recorder::new(200, "{}");
+        let e = block_on(post_port_video(
+            &t,
+            &write_ctx(),
+            "https://sb.example.invalid",
+            &port,
+        ))
+        .expect_err("没有 UUID 是失败");
+        assert!(e.detail().contains("意料之外的响应"));
+
+        let t = Recorder::new(409, "");
+        let e = block_on(post_port_video(
+            &t,
+            &write_ctx(),
+            "https://sb.example.invalid",
+            &port,
         ))
         .expect_err("409 是失败");
         assert!(e.detail().contains("重复提交"));

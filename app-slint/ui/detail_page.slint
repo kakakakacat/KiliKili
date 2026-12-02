@@ -25,6 +25,7 @@ import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 import { FavPanelLayer, FavPanel } from "fav_panel.slint";
 import { PlayAllStrip, PlayAll } from "play_all.slint";
+import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 
 // 分 P / 合集里的一行。
 export struct PartRow {
@@ -55,6 +56,10 @@ export global DetailFeed {
     in property <string> bvid;
     in property <string> avid;
     in property <string> desc;
+    // 简介按链接切好的片段（#531）；点链接走 `desc-link`（空降助手开着时 YouTube
+    // 链接先问「搬运视频同步」，其余链接照常打开）。
+    in property <[ReplyTextSpan]> desc-spans;
+    callback desc-link(string);
     // 争议提示（argue_info）。
     in property <string> argue;
     in property <string> like;
@@ -554,10 +559,11 @@ component Intro inherits VerticalLayout {
         }
     }
 
-    if expand && DetailFeed.desc != "": Text {
-        text: DetailFeed.desc;
-        color: Theme.on-surface;
-        wrap: word-wrap;
+    if expand && DetailFeed.desc != "": ReplyText {
+        spans: DetailFeed.desc-spans;
+        link(url) => {
+            DetailFeed.desc-link(url);
+        }
     }
 
     // 收起 / 展开的入口：Flutter 是点整块简介区，Slint 的 TouchArea 会盖住

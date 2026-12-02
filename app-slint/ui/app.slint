@@ -89,6 +89,7 @@ export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
 import { FavEditPage, FavFolderSortPage, FavItemSortPage } from "fav_edit.slint";
+import { Sponsor } from "sponsor.slint";
 export { FavEdit, FavFolderSort, FavItemSort } from "fav_edit.slint";
 export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
@@ -1116,6 +1117,22 @@ export component AppWindow inherits Window {
     if FollowTags.prompt-title != "": PromptLayer {
         width: 100%;
         height: 100%;
+    }
+
+    // 空降助手「搬运视频同步」确认框（src/sponsor.rs，#531）：点简介里的
+    // YouTube 链接时弹，叠在所有页面上面（全屏时也看得到）。
+    if Sponsor.port-text != "": ConfirmLayer {
+        width: 100%;
+        height: 100%;
+        title: "空降助手：搬运视频同步";
+        text: Sponsor.port-text;
+        ok: "确认";
+        accept => {
+            Sponsor.port-answer(true);
+        }
+        cancel => {
+            Sponsor.port-answer(false);
+        }
     }
 
     // 发布 / 编辑动态页与转发面板（src/dyn_publish.rs，#497），叠在所有

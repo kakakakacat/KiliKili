@@ -71,6 +71,28 @@ static ARCHIVE_RE: LazyLock<Regex> = LazyLock::new(|| compile("(?i)^(?:av|bv)"))
 static ARTICLE_RE: LazyLock<Regex> =
     LazyLock::new(|| compile(r"(?i)^cv([0-9]+)|/read/cv([0-9]+)|note-app/view\?cvid=([0-9]+)"));
 
+/// 纯文本里的链接（视频简介，#531）。基线简介用的 `urlRegExp` 整体不分大小写，
+/// 链接部分即 [`URL_PATTERN`] 前面加 `(?i)`。
+static PLAIN_URL_RE: LazyLock<Regex> = LazyLock::new(|| compile(&format!("(?i){URL_PATTERN}")));
+
+/// 把纯文本按链接切开：`(片段, 是否链接)`，顺序与原文一致，拼起来等于原文。
+#[must_use]
+pub fn split_urls(text: &str) -> Vec<(&str, bool)> {
+    let mut out = Vec::new();
+    let mut last = 0;
+    for m in PLAIN_URL_RE.find_iter(text) {
+        if m.start() > last {
+            out.push((&text[last..m.start()], false));
+        }
+        out.push((m.as_str(), true));
+        last = m.end();
+    }
+    if last < text.len() {
+        out.push((&text[last..], false));
+    }
+    out
+}
+
 /// 编译一条**本模块自己写死**的正则。
 ///
 /// 这些式子不来自用户配置，编不过就是本文件写错了，属于编程错误而不是
@@ -508,6 +530,24 @@ fn parse_duration(text: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_urls_keeps_the_text_and_marks_links() {
+        let text = "看这里 https://youtu.be/dQw4w9WgXcQ。HTTP://a.b/c 完";
+        let parts = split_urls(text);
+        assert_eq!(
+            parts,
+            vec![
+                ("看这里 ", false),
+                ("https://youtu.be/dQw4w9WgXcQ", true),
+                ("。", false),
+                ("HTTP://a.b/c", true),
+                (" 完", false),
+            ]
+        );
+        assert_eq!(parts.iter().map(|p| p.0).collect::<String>(), text);
+        assert!(split_urls("").is_empty());
+    }
 
     fn input(message: &str) -> ReplyRichTextInput {
         ReplyRichTextInput {

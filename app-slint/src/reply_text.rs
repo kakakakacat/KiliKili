@@ -10,8 +10,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 /// 表情片段的占位文字。
 pub const EMOTE_TEXT: &str = "\u{fffc}";
 
-// 宿主只用 `model_with_images`；`qa/reply_text.rs` 用这个。
-#[allow(dead_code)]
+/// 没有表情的片段（详情页简介 #531、`qa/reply_text.rs`）。
 pub fn model(spans: Vec<Span>) -> ModelRc<ReplyTextSpan> {
     model_with_images(spans, |_| None)
 }

@@ -65,6 +65,8 @@ struct Loaded {
     season_title: String,
     season: Vec<Part>,
     season_current: i32,
+    /// 合集标题行右边的「第几集/共几集」（#398，基线按所在小节数）；定位不到为空。
+    season_position: String,
     /// 评论区要的（#382）：稿件 aid、UP 主 mid、时长（毫秒）、评论数。
     aid: i64,
     up_mid: i64,
@@ -326,11 +328,29 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
             cid: p.cid,
         })
         .collect();
+    let sections = d
+        .ugc_season
+        .as_ref()
+        .and_then(|s| s.sections.as_deref())
+        .unwrap_or_default();
+    // 当前这条在合集里的位置（#398）：按稿件 cid 定位（基线 `seasonCid`；
+    // Slint 还没有分 P 倒序，所以就是 `d.cid`）。
+    let position = bili_domain::play_queue::season_position(
+        &sections
+            .iter()
+            .map(|sec| {
+                sec.episodes
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|ep| ep.cid)
+                    .collect()
+            })
+            .collect::<Vec<Vec<Option<i64>>>>(),
+        d.cid,
+    );
     let (season_title, season) = d.ugc_season.as_ref().map_or_else(Default::default, |s| {
-        let rows: Vec<Part> = s
-            .sections
-            .as_deref()
-            .unwrap_or_default()
+        let rows: Vec<Part> = sections
             .iter()
             .flat_map(|sec| sec.episodes.as_deref().unwrap_or_default())
             .map(|ep| Part {
@@ -347,11 +367,15 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
             .collect();
         (s.title.clone().unwrap_or_default(), rows)
     });
-    let season_current = season
-        .iter()
-        .position(|p| p.bvid == bvid)
+    // 高亮与横条滚动的目标；cid 缺失时退回按 bvid 找。
+    let season_current = position
+        .map(|p| p.flat)
+        .or_else(|| season.iter().position(|p| p.bvid == bvid))
         .and_then(|i| i32::try_from(i).ok())
         .unwrap_or(-1);
+    let season_position = position
+        .map(|p| format!("{}/{}", p.index + 1, p.section_len))
+        .unwrap_or_default();
     let owner = d.owner.as_ref();
     Loaded {
         title: d.title.clone().unwrap_or_default(),
@@ -398,6 +422,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
         season_title,
         season,
         season_current,
+        season_position,
         aid: d.aid.unwrap_or(0),
         up_mid: owner.and_then(|o| o.mid).unwrap_or(0),
         duration_ms: d.duration.filter(|d| *d > 0).map(|d| d * 1000),
@@ -489,6 +514,7 @@ fn show(entry: &Entry) {
         ui.set_season_title(d.season_title.clone().into());
         ui.set_season(rows(&d.season));
         ui.set_season_current(d.season_current);
+        ui.set_season_position(d.season_position.clone().into());
         ui.set_cover(Image::default());
         ui.set_up_face(Image::default());
         ui.set_phase(FeedPhase::Ready);

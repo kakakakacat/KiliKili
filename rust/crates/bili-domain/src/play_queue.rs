@@ -350,10 +350,73 @@ pub const MEDIA_LIST_PAGE_SIZE: i64 = 20;
 /// 播放列表排序字段（基线默认 1）。
 pub const MEDIA_LIST_SORT_FIELD: i64 = 1;
 
+/// 当前视频在合集里的位置（#398）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeasonPosition {
+    /// 所在小节的下标。
+    pub section: usize,
+    /// 在小节里的下标（合集标题行「第几集 / 共几集」的「第几」减一）。
+    pub index: usize,
+    /// 小节的集数（「共几集」）。
+    pub section_len: usize,
+    /// 在展平后的整个合集里的下标（横条高亮、滚到这一项）。
+    pub flat: usize,
+}
+
+/// 按 `season_cid`（基线 `seasonCid`：分 P 倒序时取最后一 P 的 cid，否则稿件
+/// 的 cid）在合集里定位当前视频。`sections` 是每个小节各集的 cid。
+///
+/// 照搬基线 `UgcIntroController` 的查找：每个小节取第一个命中的，后面小节
+/// 再命中会覆盖前面的（Dart 只 `break` 了内层循环）。找不到返回 `None`。
+#[must_use]
+pub fn season_position(
+    sections: &[Vec<Option<i64>>],
+    season_cid: Option<i64>,
+) -> Option<SeasonPosition> {
+    let cid = season_cid?;
+    let mut found = None;
+    let mut offset = 0;
+    for (section, eps) in sections.iter().enumerate() {
+        if let Some(index) = eps.iter().position(|c| *c == Some(cid)) {
+            found = Some(SeasonPosition {
+                section,
+                index,
+                section_len: eps.len(),
+                flat: offset + index,
+            });
+        }
+        offset += eps.len();
+    }
+    found
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn season_position_counts_within_its_section() {
+        let sections = vec![vec![Some(1), Some(2)], vec![Some(3), None, Some(5)]];
+        assert_eq!(
+            season_position(&sections, Some(5)),
+            Some(SeasonPosition {
+                section: 1,
+                index: 2,
+                section_len: 3,
+                flat: 4,
+            })
+        );
+        assert_eq!(season_position(&sections, Some(9)), None);
+        assert_eq!(season_position(&sections, None), None);
+    }
+
+    #[test]
+    fn season_position_later_section_wins_like_baseline() {
+        let sections = vec![vec![Some(7), Some(7)], vec![Some(8), Some(7)]];
+        let p = season_position(&sections, Some(7)).expect("命中");
+        assert_eq!((p.section, p.index, p.flat), (1, 1, 3));
+    }
 
     fn levels(parts: &[i64], play_all: Option<&[Option<i64>]>) -> EpisodeLevels {
         EpisodeLevels {

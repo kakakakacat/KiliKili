@@ -79,6 +79,8 @@ export global DetailFeed {
     in property <string> season-title;
     in property <[PartRow]> season;
     in property <int> season-current: -1;
+    // 合集标题行右边的「当前序号/总数」（#398，Rust 按所在小节算）；空串不显示。
+    in property <string> season-position;
 
     in property <[VideoCard]> related;
     // 0 简介、1 评论（#382）。放在全局里是为了调试入口 `KK_DETAIL_TAB` 能设。
@@ -344,26 +346,52 @@ component Chip inherits Rectangle {
     }
 }
 
-// 横向一排可拖动的条目（分 P、合集）。
+// 横向一排可拖动的条目（分 P、合集）。进页面、换集、列表变了都滚到当前项
+// （#398，基线 `_jumpToCurrent` / `calcPageItemOffset`：当前项左边留半格，
+// 到末尾不再往右滚）。下标由 Rust 给（`current`）。
 component ChipStrip inherits VerticalLayout {
     in property <string> heading;
+    // 标题行右边的位置提示（「10/10」）；空串不显示。
+    in property <string> position;
     in property <[PartRow]> rows;
     in property <int> current;
     callback picked(int);
+    property <length> step: 176px;
     spacing: 6px;
-    Text {
-        text: heading;
-        color: Theme.on-surface;
-        font-size: 14px;
-        font-weight: 600;
-        overflow: elide;
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: heading;
+            color: Theme.on-surface;
+            font-size: 14px;
+            font-weight: 600;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        if position != "": Text {
+            text: position;
+            color: Theme.on-surface-variant;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
     }
 
-    Flickable {
+    strip := Flickable {
         height: 56px;
-        content-width: rows.length * 176px;
+        content-width: rows.length * root.step;
+        changed width => {
+            strip.reveal();
+        }
+        function reveal() {
+            if root.current > 0 {
+                strip.content-x = -max(0px, min(root.current * root.step - root.step / 2, strip.content-width - strip.width));
+            } else {
+                strip.content-x = 0;
+            }
+        }
         for row[i] in rows: Chip {
-            x: i * 176px;
+            x: i * root.step;
             title: row.title;
             sub: row.duration;
             selected: i == current;
@@ -371,6 +399,17 @@ component ChipStrip inherits VerticalLayout {
                 root.picked(i);
             }
         }
+    }
+
+    // 条子随 `if` 现建时 `current` / `width` 已是终值，不会再触发 changed。
+    init => {
+        strip.reveal();
+    }
+    changed current => {
+        strip.reveal();
+    }
+    changed rows => {
+        strip.reveal();
     }
 }
 
@@ -570,6 +609,7 @@ component Intro inherits VerticalLayout {
 
     if DetailFeed.season.length > 0: ChipStrip {
         heading: "合集 · " + DetailFeed.season-title;
+        position: DetailFeed.season-position;
         rows: DetailFeed.season;
         current: DetailFeed.season-current;
         picked(i) => {

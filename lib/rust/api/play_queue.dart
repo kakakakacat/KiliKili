@@ -7,7 +7,7 @@ import 'package:kilikili/rust/frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `levels`, `step`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 找下一集。`parts` 传本视频全部分 P 的 cid；`play_all` 只在播放全部时传；
 /// `season` 只在有合集时传（展平）。`repeat` 是 `PlayRepeat` 的下标。
@@ -66,6 +66,16 @@ MediaListPage? mediaListPageRule({
   lastType: lastType,
   count: count,
   continueFrom: continueFrom,
+);
+
+/// 按 `season_cid` 在合集里定位当前视频；`sections` 是每个小节各集的 cid。
+/// 找不到返回空。
+SeasonPosition? seasonPositionRule({
+  required List<List<PlatformInt64?>> sections,
+  PlatformInt64? seasonCid,
+}) => RustLib.instance.api.crateApiPlayQueueSeasonPositionRule(
+  sections: sections,
+  seasonCid: seasonCid,
 );
 
 /// 换集要做的事。
@@ -155,4 +165,40 @@ class MediaListPage {
           otype == other.otype &&
           direction == other.direction &&
           withCurrent == other.withCurrent;
+}
+
+/// 当前视频在合集里的位置（#398）。
+class SeasonPosition {
+  /// 所在小节的下标。
+  final int section;
+
+  /// 在小节里的下标。
+  final int index;
+
+  /// 小节的集数。
+  final int sectionLen;
+
+  /// 在展平后的整个合集里的下标。
+  final int flat;
+
+  const SeasonPosition({
+    required this.section,
+    required this.index,
+    required this.sectionLen,
+    required this.flat,
+  });
+
+  @override
+  int get hashCode =>
+      section.hashCode ^ index.hashCode ^ sectionLen.hashCode ^ flat.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SeasonPosition &&
+          runtimeType == other.runtimeType &&
+          section == other.section &&
+          index == other.index &&
+          sectionLen == other.sectionLen &&
+          flat == other.flat;
 }

@@ -18,7 +18,8 @@
 //! - **多选**：右键或长按一张卡进入，各分类共用一个开关（基线
 //!   `HistoryBaseController.enableMultiSelect`）；换分类时退出。搜索页自己一份。
 //! - **点开**：稿件进详情页、停在记录的那一 P、从记录的进度起播
-//!   （[`crate::nav::open_video_at`]）；番剧 / 直播 / 专栏 / 课程还没迁移，提示。
+//!   （[`crate::nav::open_video_at`]）；专栏按 `article_id()` 进 Read 页（文集用 cid），
+//!   番剧 / 直播 / 课程还没迁移，提示。
 //!
 //! 调试：`KK_NAV=…:history` 打开本页，`…:history-search=关键字` 打开搜索页并搜索，
 //! `…:history-menu` 弹出右上角菜单。
@@ -840,7 +841,11 @@ fn open_item(h: &HistoryItem) {
         HistoryOpenKind::Live => not_migrated("直播间"),
         HistoryOpenKind::Pgc => not_migrated("番剧播放"),
         HistoryOpenKind::Cheese => not_migrated("课程"),
-        HistoryOpenKind::Article => not_migrated("专栏"),
+        HistoryOpenKind::Article => {
+            if let Some(id) = h.article_id() {
+                crate::nav::open_article(bili_domain::article::ArticleKind::Read, &id.to_string());
+            }
+        }
     }
 }
 

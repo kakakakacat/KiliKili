@@ -31,7 +31,7 @@ RFC-0001 §7.2 每个模块的第 3 步，EPIC #351。日期 2026-12-03，对照
 
 | 页面 | 现象 | 单 |
 |---|---|---|
-| 观看记录、「我的」记录横条、收藏「专栏」标签 | 点专栏条目仍提示「「专栏」还没迁移到这个版本」。专栏 / 图文页在模块 7（#495）已迁好，`nav::open_article` 可用；Flutter 记录点专栏进 `ArticlePage(type: read, id: articleId)`，收藏专栏进 `ArticlePage(type: opus, id: opusId)`。我的评论（#432）已经接上了，这三处漏了 | #541 |
+| 观看记录、「我的」记录横条、收藏「专栏」标签 | 原先漏接专栏 / 图文页。观看记录两处现按 `article_id()`（文集用 cid）进 Read 页，收藏按 `opus_id` 进 Opus 页；多选时仍只切换选中。登录态点按尚待真人验证 | #541 |
 | 稍后再看搜索、收藏夹内搜索 | 点开稿件不带播放列表来源（`later.rs` 里 `Which::Search => None`，收藏夹搜索同）。Flutter `later_search/view.dart`、`fav_search/controller.dart` 都带 `sourceType` 与 `isContinuePlaying`，从搜索结果点进去也能按列表连播 | #542 |
 | 详情页「播放列表」一排 | 没有删除按钮：Flutter `video/medialist/view.dart` 在稍后再看 / 自己的收藏夹列表里每条有删除（列表多于 1 条时，确认后移除）；换集时也没有 `updateMediaListHistory` 上报。#456 写在「没做 / 留给后续」，但没有对应的单 | #543 |
 

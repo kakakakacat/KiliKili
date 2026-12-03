@@ -23,9 +23,9 @@
 //!   有效（`isLogin`）再存，无效时提示、不落盘。切到这个标签时停止扫码轮询
 //!   （基线停在别的标签上不轮询）。
 //!
-//! - **密码 / 短信**（#410）：只有标签和「改用扫码」提示。Flutter 靠 WebView
-//!   跑极验，Slint 用哪种办法待所有者选（issue #410 的 A / B / C），在那之前
-//!   按最保守的 C 处理；Rust 的 `login_by_password` / `send_sms_code` 等已就绪。
+//! - **密码 / 短信**（#410）：仍只有标签和「改用扫码」提示。Windows 的 Wry
+//!   极验弹窗已有调试入口；表单及完整登录路径尚未接入。Rust 的
+//!   `login_by_password` / `send_sms_code` 等已就绪。
 //!
 //! - **保存二维码**（#536）：照基线「保存至相册」，把白底二维码区域按 3 倍
 //!   像素（600×600，四周 24px 白边）编成 PNG，经系统保存对话框写盘。文件名
@@ -95,6 +95,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_refresh(refresh);
     ui.on_select_tab(select_tab);
     ui.on_cookie_login(|text| cookie_login(text.as_str()));
+    #[cfg(all(windows, feature = "wry-probe"))]
+    ui.on_captcha_close(crate::geetest::cancel);
     ui.on_save_qr(|| save_qr(None));
     ui.on_copy_url(|| {
         let url = with_state(|s| s.url.clone()).unwrap_or_default();
@@ -139,7 +141,7 @@ fn open() {
 }
 
 /// 切换登录方式标签：0 扫码、1 Cookie、2 密码、3 短信（后两个暂只提示改用
-/// 扫码，#410 待所有者选极验方案）。离开扫码标签就停止轮询。
+/// 扫码，#410 的表单尚未接入）。离开扫码标签就停止轮询。
 fn select_tab(tab: i32) {
     if let Some(app) = window() {
         app.global::<Login>().set_tab(tab);
@@ -207,6 +209,8 @@ fn cookie_login(text: &str) {
 
 /// 离开登录页：停表、丢掉在飞的结果，不再轮询。返回栈换页时调。
 pub fn leave() {
+    #[cfg(all(windows, feature = "wry-probe"))]
+    crate::geetest::cancel();
     with_state(|s| {
         if s.timer.running() || s.polling || s.auth_code.is_some() {
             eprintln!("[login] 离开登录页，停止轮询");
@@ -215,6 +219,31 @@ pub fn leave() {
         s.generation += 1;
         s.polling = false;
         s.auth_code = None;
+    });
+}
+
+/// #410：用真实的预注册参数检查极验页面加载与 IPC，不提交登录请求。
+#[cfg(all(windows, feature = "wry-probe"))]
+pub fn debug_geetest() {
+    crate::nav::open_page(LOGIN_PAGE);
+    let Some((rt, app)) = with_state(|s| (s.rt.clone(), s.window.clone())) else {
+        return;
+    };
+    rt.spawn(async move {
+        let transport = ReqwestTransport::new(TransportConfig::default());
+        let registration =
+            bili_api::login::pre_capture(&transport, &bili_api::defaults::login_context()).await;
+        let _ = slint::invoke_from_event_loop(move || match registration {
+            Ok(registration) => {
+                let Some(app) = app.upgrade() else { return };
+                if let Err(error) = crate::geetest::open(&app, registration, |_solution| {
+                    eprintln!("[geetest] 收到完整验证结果");
+                }) {
+                    eprintln!("[geetest] {error}");
+                }
+            }
+            Err(error) => eprintln!("[geetest] 预注册失败：{error}"),
+        });
     });
 }
 

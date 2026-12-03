@@ -2,9 +2,8 @@
 // 刷新按钮、二维码、状态文案、可复制的链接。计时、轮询、存账号全在 Rust
 // （src/login.rs），这里只显示。
 // 第二个标签是 Cookie 登录（#409，Flutter 登录页的 Cookie 标签）。
-// 密码 / 短信两个标签（#410）只占位：极验人机验证在 Flutter 靠 WebView，Slint
-// 怎么跑（系统浏览器 + 回环 / 嵌 WebView / 不做）待所有者选，眼下按最保守的
-// 「不做」处理，标签里提示改用扫码。选定后把 PasswordlessHint 换成真表单。
+// 密码 / 短信两个标签（#410）仍只占位；Windows 的 Wry 验证码弹窗已有
+// 调试入口，表单与登录请求尚未接入。这里暂提示改用扫码。
 import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { SubPageBar } from "popular_page.slint";
@@ -31,6 +30,9 @@ export global Login {
     in property <int> tab;
     // Cookie 登录正在确认（取用户信息）。
     in property <bool> cookie-busy;
+    // Windows Wry 子窗口由 Rust 摆在弹层内容区；这里负责遮罩与关闭入口。
+    in property <bool> captcha-open;
+    callback captcha-close();
     callback select-tab(int);
     callback cookie-login(string);
     // 登录页露面（申请二维码）。
@@ -282,7 +284,7 @@ component CookieTab inherits Rectangle {
     }
 }
 
-// 密码 / 短信标签（#410）：Slint 暂不支持，说明原因并给一个去扫码的按钮。
+// 密码 / 短信标签（#410）：表单尚未接入，给一个去扫码的按钮。
 component PasswordlessHint inherits Rectangle {
     in property <string> title;
     VerticalLayout {
@@ -524,6 +526,46 @@ export component LoginPage inherits Rectangle {
                     color: Theme.on-surface.with-alpha(0.4);
                     horizontal-alignment: center;
                     wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    if Login.captcha-open: Rectangle {
+        background: #00000099;
+        TouchArea {
+            clicked => { Login.captcha-close(); }
+        }
+
+        dialog := Rectangle {
+            width: min(parent.width - 32px, 560px);
+            height: min(parent.height - 32px, 480px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 20px;
+            background: Theme.surface;
+            Text {
+                x: 20px;
+                y: 15px;
+                text: "人机验证";
+                color: Theme.on-surface;
+                font-size: 16px;
+                font-weight: 600;
+            }
+            Rectangle {
+                x: parent.width - 48px;
+                width: 48px;
+                height: 48px;
+                Text {
+                    text: "×";
+                    color: Theme.on-surface;
+                    font-size: 24px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Login.captcha-close(); }
                 }
             }
         }

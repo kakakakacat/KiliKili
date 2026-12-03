@@ -187,6 +187,8 @@ mod follow;
 mod follow_tags;
 mod follow_type;
 mod fonts;
+#[cfg(all(windows, feature = "wry-probe"))]
+mod geetest;
 mod history;
 mod later;
 mod login;
@@ -227,6 +229,8 @@ mod toast;
 mod topic;
 mod user_logs;
 mod window;
+#[cfg(all(windows, feature = "wry-probe"))]
+mod wry_probe;
 
 use std::time::Duration;
 
@@ -404,6 +408,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     player::debug_open_from_env(&app);
     schedule_nav(&app);
     schedule_snapshot(&app);
+    #[cfg(all(windows, feature = "wry-probe"))]
+    if std::env::var("KK_GEETEST").as_deref() == Ok("1") {
+        slint::Timer::single_shot(Duration::from_secs(1), login::debug_geetest);
+    }
+    #[cfg(all(windows, feature = "wry-probe"))]
+    if std::env::var("KK_WRY_PROBE").as_deref() == Ok("1") {
+        let weak = app.as_weak();
+        slint::Timer::single_shot(Duration::from_secs(1), move || {
+            if let Some(app) = weak.upgrade() {
+                wry_probe::open(&app);
+            }
+        });
+    }
     app.run()?;
     window::save();
     // 运行时里可能还有在飞的封面下载；不等它们，直接丢。

@@ -339,7 +339,7 @@ fn clicked(i: i32) {
 fn search() {
     let first = with_state(|s| s.folders.first().cloned()).flatten();
     if let Some(f) = first {
-        crate::fav_detail::open_search(f.id, 1, f.media_count, true);
+        crate::fav_detail::open_search(f.id, 1, &f.title, f.media_count, true);
     }
 }
 

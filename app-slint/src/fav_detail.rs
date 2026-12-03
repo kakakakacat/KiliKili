@@ -18,7 +18,8 @@
 //! - **到底**：空页，或 `mine::fav_detail_reached_end`。搜索只看空页与
 //!   `has_more == false`（基线搜索控制器）。
 //! - **点开**：稿件进详情页、失效进 UP 主空间（#459）；音频、番剧还没迁移，提示。
-//!   「播放全部」见 `play_all.rs`（#433），「分享至动态」开转发面板（#499，
+//!   详情页与搜索页都带播放列表（#433 / #542），「播放全部」见 `play_all.rs`（#433），
+//!   「分享至动态」开转发面板（#499，
 //!   `dyn_publish::open_share_fav`）；「排序 / 编辑信息」在
 //!   [`crate::fav_edit`]（#425）。
 //!
@@ -144,6 +145,10 @@ struct State {
     search_media_id: i64,
     /// 0 这个收藏夹，1 全部收藏夹（基线 `type`）。
     search_type: i64,
+    /// 进搜索页时带进来的收藏夹标题与内容数（基线 `/favSearch` 的两个参数）。
+    /// 搜索页没有 `info` / `media_count`，播放列表来源（#542）只能靠这两个值。
+    search_title: String,
+    search_count: i64,
     search_is_owner: bool,
     search_order: usize,
     keyword: String,
@@ -185,12 +190,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_remove(|i| ask_remove_one(Which::Detail, i));
     ui.on_set_order(|i| set_order(Which::Detail, i));
     ui.on_set_page_desc(set_page_desc);
-    ui.on_search(|| {
-        let args = with_state(|s| (s.media_id, s.media_count, s.is_owner));
-        if let Some((id, count, owner)) = args {
-            open_search(id, 0, count, owner);
-        }
-    });
+    ui.on_search(open_search_current);
     ui.on_share(share);
     ui.on_toggle_fav(toggle_fav);
     ui.on_share_dyn(share_dyn);
@@ -244,6 +244,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         detail: List::new(),
         search_media_id: 0,
         search_type: 0,
+        search_title: String::new(),
+        search_count: 0,
         search_is_owner: false,
         search_order: 0,
         keyword: String::new(),
@@ -302,11 +304,14 @@ pub fn open(media_id: i64) {
 }
 
 /// 打开收藏夹内搜索页（基线 `/favSearch`）：`kind` 0 这个收藏夹、1 全部；
-/// 每次进来都是空的。`count` 也给「播放全部」（#433）用。
-pub fn open_search(media_id: i64, kind: i64, _count: i64, is_owner: bool) {
+/// 每次进来都是空的。`title` / `count` 是调用方带进来的收藏夹标题与内容数，
+/// 给「播放全部」（#433 / #542）用——搜索页自己不取 `info`。
+pub fn open_search(media_id: i64, kind: i64, title: &str, count: i64, is_owner: bool) {
     with_state(|s| {
         s.search_media_id = media_id;
         s.search_type = kind;
+        s.search_title = title.to_owned();
+        s.search_count = count;
         s.search_is_owner = is_owner;
         s.search_order = 0;
         s.keyword.clear();
@@ -322,6 +327,18 @@ pub fn open_search(media_id: i64, kind: i64, _count: i64, is_owner: bool) {
     });
     if let Some(app) = window() {
         app.invoke_open_page(SEARCH_PAGE);
+    }
+}
+
+/// 从详情页进搜索页（基线 `fav_detail/view.dart` 的放大镜）：带当前收藏夹的
+/// 标题与内容数。收藏夹还没取回来时标题为空，基线此时也是 `null`。
+fn open_search_current() {
+    let args = with_state(|s| {
+        let title = s.info.as_ref().map(|f| f.title.clone()).unwrap_or_default();
+        (s.media_id, title, s.media_count, s.is_owner)
+    });
+    if let Some((id, title, count, owner)) = args {
+        open_search(id, 0, &title, count, owner);
     }
 }
 
@@ -917,11 +934,12 @@ fn clicked(which: Which, i: i32) {
             return None;
         }
         let m = list(s, which).items.get(i).cloned()?;
-        // 收藏夹详情里点开稿件带上播放列表（#433，基线 `enablePlayAll` 默认开）：
-        // 点的不是第一条时从这一条接着播。搜索页还没接（基线也会带）。
+        // 点开稿件带上播放列表（#433 / #542，基线 `enablePlayAll` 默认开）：详情页
+        // 点的不是第一条时从这一条接着播；搜索页基线一律从点的那一条接着播
+        // （`fav_search/controller.dart` 写死 `isContinuePlaying: true`）。
         let source = match which {
             Which::Detail => Some(play_all_source(s, (i != 0).then_some(id_of(&m)))),
-            Which::Search => None,
+            Which::Search => Some(search_play_all_source(s, Some(id_of(&m)))),
         };
         Some((m, source))
     })
@@ -944,8 +962,8 @@ fn video_bvid(m: &FavMedia) -> Option<String> {
         .or_else(|| m.id.and_then(bili_protocol::bvid::av_to_bv))
 }
 
-/// 收藏夹的播放列表来源（基线 `onViewFav` 的 `extraArguments`：`desc` 是
-/// `!pageDesc`，总数是当前内容数）。
+/// 收藏夹详情页的播放列表来源（基线 `fav_detail/controller.dart` 的
+/// `onViewFav`：`desc` 是 `!pageDesc`，总数是当前内容数）。
 fn play_all_source(s: &State, continue_from: Option<i64>) -> crate::play_all::Source {
     crate::play_all::Source {
         title: s.info.as_ref().map(|f| f.title.clone()).unwrap_or_default(),
@@ -953,6 +971,23 @@ fn play_all_source(s: &State, continue_from: Option<i64>) -> crate::play_all::So
         biz_id: s.media_id,
         desc: !s.page_desc,
         count: Some(s.media_count),
+        continue_from,
+        sort_field: bili_domain::play_queue::MEDIA_LIST_SORT_FIELD,
+    }
+}
+
+/// 收藏夹内搜索页的播放列表来源（基线 `fav_search/controller.dart` 的
+/// `onViewFav`）：收藏夹与它的标题 / 内容数都是进搜索页时带进来的（搜索页没有
+/// `info`）；`desc` 写死 `true`（搜索页没有页码正序 / 倒序），且每次都从点的那
+/// 一条接着播。`kind == 1`（从收藏页搜全部收藏夹）时基线拿的是第一个收藏夹，
+/// 这里照搬——播放列表里找不到点开的这条时这一排不显示，与基线一致。
+fn search_play_all_source(s: &State, continue_from: Option<i64>) -> crate::play_all::Source {
+    crate::play_all::Source {
+        title: s.search_title.clone(),
+        media_type: bili_domain::play_queue::media_type::FAV,
+        biz_id: s.search_media_id,
+        desc: true,
+        count: Some(s.search_count),
         continue_from,
         sort_field: bili_domain::play_queue::MEDIA_LIST_SORT_FIELD,
     }
@@ -1437,10 +1472,7 @@ pub fn debug_run(app: &AppWindow, rest: &str) {
     } else if rest == "delete" {
         ui.invoke_delete_folder();
     } else if let Some(k) = rest.strip_prefix("search=") {
-        let args = with_state(|s| (s.media_id, s.media_count, s.is_owner));
-        if let Some((id, count, owner)) = args {
-            open_search(id, 0, count, owner);
-        }
+        open_search_current();
         app.global::<FavSearch>().set_keyword(k.into());
         submit();
     }

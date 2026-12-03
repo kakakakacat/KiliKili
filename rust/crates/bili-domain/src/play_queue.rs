@@ -344,6 +344,13 @@ pub mod media_type {
     pub const FAV: i64 = 3;
 }
 
+/// 基线只允许从稍后再看、自己的收藏夹移除；最后一条保留。
+#[must_use]
+pub fn can_remove_media_list_item(media_type: i64, is_owner: bool, loaded: usize) -> bool {
+    loaded > 1
+        && (media_type == media_type::WATCH_LATER || (media_type == media_type::FAV && is_owner))
+}
+
 /// 播放列表一页的条数（基线写死 20）。
 pub const MEDIA_LIST_PAGE_SIZE: i64 = 20;
 
@@ -394,6 +401,28 @@ pub fn season_position(
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removal_requires_an_owned_source_and_multiple_loaded_items() {
+        for count in [0, 1, 2, 20] {
+            for owner in [false, true] {
+                assert_eq!(
+                    can_remove_media_list_item(media_type::WATCH_LATER, owner, count),
+                    count > 1
+                );
+                assert_eq!(
+                    can_remove_media_list_item(media_type::FAV, owner, count),
+                    count > 1 && owner
+                );
+                assert!(!can_remove_media_list_item(
+                    media_type::ARCHIVE,
+                    owner,
+                    count
+                ));
+                assert!(!can_remove_media_list_item(99, owner, count));
+            }
+        }
+    }
 
     #[test]
     fn season_position_counts_within_its_section() {

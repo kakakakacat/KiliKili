@@ -1392,9 +1392,8 @@ fn play_all(target: Target) {
                 desc: plan.desc,
                 count: plan.count,
                 continue_from,
-                sort_field: plan
-                    .sort_field
-                    .unwrap_or(bili_domain::play_queue::MEDIA_LIST_SORT_FIELD),
+                is_owner: false,
+                sort_field: plan.sort_field,
             },
             bvid,
         ))

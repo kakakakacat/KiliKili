@@ -70,8 +70,10 @@ pub struct Source {
     pub count: Option<i64>,
     /// 「继续播放」：从点的那一条（aid）起。按「播放全部」按钮进来时为 `None`。
     pub continue_from: Option<i64>,
-    /// 接口的 `sort_field`（空间投稿按「最多播放」排时是 2，其余默认 1）。
-    pub sort_field: i64,
+    /// 基线路由的 `sortField`：有值才上报播放位置；请求列表时缺省为 1。
+    pub sort_field: Option<i64>,
+    /// 收藏夹来源是否属于当前用户；稍后再看不依赖此值。
+    pub is_owner: bool,
 }
 
 struct State {
@@ -89,6 +91,9 @@ struct State {
     head_reached: bool,
     repeat: PlayRepeat,
     scroll_token: i32,
+    pending_remove: Option<MediaListAnchor>,
+    removing: bool,
+    current_bvid: String,
 }
 
 thread_local! {
@@ -105,6 +110,9 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     let rows = Rc::new(VecModel::<PlayAllRow>::default());
     ui.set_rows(rows.clone().into());
     ui.on_pick(pick);
+    ui.on_remove(ask_remove);
+    ui.on_confirm_accept(confirm_accept);
+    ui.on_confirm_cancel(confirm_cancel);
     ui.on_more(|| load(MediaListLoad::Next));
     ui.on_previous(|| load(MediaListLoad::Previous));
     ui.on_reverse(reverse);
@@ -127,6 +135,9 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         head_reached: false,
         repeat,
         scroll_token: 0,
+        pending_remove: None,
+        removing: false,
+        current_bvid: String::new(),
     }));
 }
 
@@ -141,6 +152,9 @@ pub fn start(source: Source, bvid: &str) {
     with_state(|s| {
         s.generation += 1;
         s.source = Some(source);
+        s.pending_remove = None;
+        s.removing = false;
+        s.current_bvid = bvid.to_owned();
         s.items.clear();
         s.rows.set_vec(Vec::new());
         s.loading = false;
@@ -171,6 +185,8 @@ pub fn clear() {
         s.items.clear();
         s.rows.set_vec(Vec::new());
         s.loading = false;
+        s.pending_remove = None;
+        s.removing = false;
         publish(s);
     });
 }
@@ -178,6 +194,11 @@ pub fn clear() {
 /// 详情页换了一条：标出当前项、决定显不显示这一排。
 pub fn sync(bvid: &str) {
     with_state(|s| {
+        let changed = s.current_bvid != bvid;
+        s.current_bvid = bvid.to_owned();
+        if changed {
+            report_history(s, bvid);
+        }
         s.scroll_token = s.scroll_token.wrapping_add(1);
         publish_for(s, bvid);
     });
@@ -200,7 +221,17 @@ fn publish_for(s: &State, bvid: &str) {
     let current = current_index(s, bvid);
     ui.set_shown(s.source.is_some() && current.is_some());
     ui.set_current(current.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
-    ui.set_loading(s.loading);
+    ui.set_loading(s.loading || s.removing);
+    ui.set_can_remove(can_remove(s) && !s.loading && !s.removing);
+    ui.set_confirm_shown(s.pending_remove.is_some());
+    ui.set_count_text(
+        s.source
+            .as_ref()
+            .and_then(|src| src.count)
+            .map(|n| format!("（{n}）"))
+            .unwrap_or_default()
+            .into(),
+    );
     let page = |load| s.source.as_ref().and_then(|src| page_params(s, src, load));
     ui.set_can_more(page(MediaListLoad::Next).is_some() && !s.items.is_empty());
     ui.set_can_previous(
@@ -236,7 +267,7 @@ fn page_params(s: &State, src: &Source, load: MediaListLoad) -> Option<MediaList
         page_size: play_queue::MEDIA_LIST_PAGE_SIZE,
         direction: page.direction,
         desc: src.desc,
-        sort_field: src.sort_field,
+        sort_field: src.sort_field.unwrap_or(play_queue::MEDIA_LIST_SORT_FIELD),
         with_current: page.with_current,
     })
 }
@@ -263,7 +294,7 @@ fn row(i: &MediaListItem) -> PlayAllRow {
 fn load(load: MediaListLoad) {
     let job = with_state(|s| {
         let src = s.source.as_ref()?;
-        if s.loading && load != MediaListLoad::Reverse {
+        if s.removing || (s.loading && load != MediaListLoad::Reverse) {
             return None;
         }
         let params = page_params(s, src, load)?;
@@ -352,8 +383,166 @@ pub fn pick(i: i32) {
     }
 }
 
+fn can_remove(s: &State) -> bool {
+    s.source.as_ref().is_some_and(|src| {
+        play_queue::can_remove_media_list_item(src.media_type, src.is_owner, s.items.len())
+    })
+}
+
+fn ask_remove(index: i32) {
+    with_state(|s| {
+        if !can_remove(s) || s.loading || s.removing {
+            return;
+        }
+        s.pending_remove = usize::try_from(index)
+            .ok()
+            .and_then(|i| s.items.get(i))
+            .filter(|i| i.aid.is_some())
+            .map(anchor);
+        publish(s);
+    });
+}
+
+pub fn confirm_open() -> bool {
+    with_state(|s| s.pending_remove.is_some()).unwrap_or(false)
+}
+
+pub fn confirm_cancel() {
+    with_state(|s| {
+        s.pending_remove = None;
+        publish(s);
+    });
+}
+
+fn confirm_accept() {
+    let job = with_state(|s| {
+        let item = s.pending_remove.take()?;
+        publish(s);
+        if !can_remove(s) || s.loading || s.removing {
+            return None;
+        }
+        let src = s.source.as_ref()?;
+        // 确认期间列表可能翻页或倒序，始终按 aid/type 找，不能沿用行下标。
+        s.items.iter().find(|i| anchor(i) == item)?;
+        let aid = item.aid?;
+        let (path, request) = if src.media_type == play_queue::media_type::WATCH_LATER {
+            (
+                api::TO_VIEW_DEL,
+                bili_api::history::to_view_del_request(&aid.to_string()),
+            )
+        } else {
+            (
+                api::FAV_VIDEO,
+                bili_api::fav::fav_video_request(
+                    &format!("{aid}:{}", item.kind?),
+                    "",
+                    &src.biz_id.to_string(),
+                ),
+            )
+        };
+        s.removing = true;
+        publish(s);
+        Some((
+            s.rt.clone(),
+            s.session.clone(),
+            s.generation,
+            item,
+            path,
+            request,
+        ))
+    })
+    .flatten();
+    let Some((rt, session, generation, item, path, request)) = job else {
+        return;
+    };
+    rt.spawn(async move {
+        let result = match session
+            .account_for(path)
+            .as_ref()
+            .and_then(bili_api::account_request::web_context)
+        {
+            Some(ctx) => {
+                let transport = ReqwestTransport::new(TransportConfig::default());
+                bili_api::video_write::send_write(&transport, &ctx, &request).await
+            }
+            None => Err(DomainError::new(
+                bili_domain::error::ErrorKind::Auth,
+                "请先登录",
+            )),
+        };
+        let _ = slint::invoke_from_event_loop(move || removed(generation, item, result));
+    });
+}
+
+fn removed(generation: u64, item: MediaListAnchor, result: Result<(), DomainError>) {
+    with_state(|s| {
+        if generation != s.generation {
+            return;
+        }
+        s.removing = false;
+        match result {
+            Ok(()) => {
+                s.items.retain(|i| anchor(i) != item);
+                if let Some(src) = s.source.as_mut() {
+                    src.count = src.count.map(|n| n.saturating_sub(1).max(0));
+                    if src.media_type == play_queue::media_type::FAV
+                        && let Some(app) = s.window.upgrade()
+                    {
+                        crate::toast::show(&app, "取消收藏", false);
+                    }
+                }
+                s.rows.set_vec(s.items.iter().map(row).collect::<Vec<_>>());
+                s.scroll_token = s.scroll_token.wrapping_add(1);
+            }
+            Err(e) => {
+                crate::login::note_error_code(e.code());
+                if let Some(app) = s.window.upgrade() {
+                    crate::toast::show(&app, e.detail(), false);
+                }
+            }
+        }
+        publish(s);
+    });
+}
+
+/// 同稿件切分 P 也经过基线 onChangeEpisode，上报的 oid 仍是稿件 aid。
+pub fn report_current(bvid: &str) {
+    with_state(|s| report_history(s, bvid));
+}
+
+fn report_history(s: &State, bvid: &str) {
+    // 基线只在 extraArguments 带 sortField 时上报；收藏夹、稍后再看以及
+    // 合集 / 系列不带它。换来源的首次开播也不算换集。
+    let Some(src) = s.source.as_ref().filter(|src| src.sort_field.is_some()) else {
+        return;
+    };
+    let Some(aid) = current_index(s, bvid).and_then(|i| s.items[i].aid) else {
+        return;
+    };
+    let request =
+        bili_api::video_write::media_list_history_request(i64::from(src.desc), aid, src.biz_id);
+    let session = s.session.clone();
+    s.rt.spawn(async move {
+        let path = bili_api::video_write::path::MEDIA_LIST_HISTORY;
+        let Some(ctx) = session
+            .account_for(path)
+            .as_ref()
+            .and_then(bili_api::account_request::web_context)
+        else {
+            return;
+        };
+        let transport = ReqwestTransport::new(TransportConfig::default());
+        // 与 Flutter 一样静默、不重试，失败不打断换集。
+        let _ = bili_api::video_write::send_write(&transport, &ctx, &request).await;
+    });
+}
+
 /// 正序 / 倒序：从头重取、整表替换，播新列表的第一条（基线 `onReverse`）。
 fn reverse() {
+    let blocked = with_state(|s| s.removing).unwrap_or(false);
+    if blocked {
+        return;
+    }
     with_state(|s| {
         if let Some(src) = s.source.as_mut() {
             src.desc = !src.desc;

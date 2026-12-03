@@ -972,7 +972,8 @@ fn play_all_source(s: &State, continue_from: Option<i64>) -> crate::play_all::So
         desc: !s.page_desc,
         count: Some(s.media_count),
         continue_from,
-        sort_field: bili_domain::play_queue::MEDIA_LIST_SORT_FIELD,
+        is_owner: s.is_owner,
+        sort_field: None,
     }
 }
 
@@ -989,7 +990,8 @@ fn search_play_all_source(s: &State, continue_from: Option<i64>) -> crate::play_
         desc: true,
         count: Some(s.search_count),
         continue_from,
-        sort_field: bili_domain::play_queue::MEDIA_LIST_SORT_FIELD,
+        is_owner: s.search_is_owner,
+        sort_field: None,
     }
 }
 

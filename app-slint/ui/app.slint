@@ -94,6 +94,7 @@ import { Sponsor } from "sponsor.slint";
 export { FavEdit, FavFolderSort, FavItemSort } from "fav_edit.slint";
 export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
+import { PlayAll } from "play_all.slint";
 export { PlayAll, PlayAllRow } from "play_all.slint";
 
 export { Theme, ThemeMode, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, ShareAction, Nav }
@@ -1101,6 +1102,14 @@ export component AppWindow inherits Window {
     if FollowTags.menu-name != "": TagMenuLayer {
         width: 100%;
         height: 100%;
+    }
+    if PlayAll.confirm-shown: ConfirmLayer {
+        width: 100%;
+        height: 100%;
+        text: "即将移除该视频，确定是否移除";
+        ok: "确认移除";
+        accept => { PlayAll.confirm-accept(); }
+        cancel => { PlayAll.confirm-cancel(); }
     }
     if FollowTags.confirm-shown: ConfirmLayer {
         width: 100%;

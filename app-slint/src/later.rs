@@ -782,7 +782,8 @@ fn play_all_source(
         desc,
         count: s.tabs.first().and_then(|l| l.count),
         continue_from,
-        sort_field: bili_domain::play_queue::MEDIA_LIST_SORT_FIELD,
+        is_owner: true,
+        sort_field: None,
     })
 }
 

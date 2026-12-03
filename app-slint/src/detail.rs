@@ -859,6 +859,7 @@ pub fn select_part(i: i32) {
         let target = (s.current.clone(), part.cid.unwrap_or(0));
         if s.playing.as_ref() != Some(&target) {
             eprintln!("[detail] 切分 P {} cid={}", target.0, target.1);
+            crate::play_all::report_current(&target.0);
             s.playing = Some(target.clone());
             crate::player::play(&target.0, target.1);
         }

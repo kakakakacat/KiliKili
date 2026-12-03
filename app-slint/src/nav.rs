@@ -235,6 +235,10 @@ pub fn replace_video(bvid: &str) {
 
 /// 返回上一页。
 pub fn back() {
+    if crate::play_all::confirm_open() {
+        crate::play_all::confirm_cancel();
+        return;
+    }
     // 叠在页面上的框先关（#423：选收藏夹、稍后再看的确认框）。
     if crate::fav_pick::is_open() {
         crate::fav_pick::close();

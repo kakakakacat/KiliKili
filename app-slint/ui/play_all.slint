@@ -33,6 +33,11 @@ export global PlayAll {
     // 换了一条：横排滚到当前项。
     in property <int> scroll-token;
 
+    in property <bool> can-remove;
+    in property <bool> confirm-shown;
+    callback remove(int);
+    callback confirm-accept();
+    callback confirm-cancel();
     callback pick(int);
     callback more();
     callback previous();
@@ -104,6 +109,8 @@ component Item inherits Rectangle {
     in property <string> sub;
     in property <bool> selected;
     in property <bool> action;
+    in property <bool> can-remove;
+    callback remove();
     callback clicked();
     width: 168px;
     height: 56px;
@@ -113,7 +120,7 @@ component Item inherits Rectangle {
     background: touch.has-hover ? Theme.hover-fill : Theme.surface-container-low;
     VerticalLayout {
         padding-left: 10px;
-        padding-right: 10px;
+        padding-right: root.can-remove ? 34px : 10px;
         alignment: center;
         spacing: 2px;
         Text {
@@ -136,6 +143,26 @@ component Item inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
+        }
+    }
+    if root.can-remove: Rectangle {
+        x: parent.width - 32px;
+        y: 14px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: remove-touch.has-hover ? Theme.hover-fill : transparent;
+        Image {
+            x: 6px;
+            y: 6px;
+            width: 16px;
+            height: 16px;
+            source: @image-url("icons/delete_outline.svg");
+            colorize: Theme.outline;
+        }
+        remove-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.remove(); }
         }
     }
 }
@@ -196,6 +223,8 @@ export component PlayAllStrip inherits VerticalLayout {
             title: row.title;
             sub: row.sub;
             selected: i == PlayAll.current;
+            can-remove: PlayAll.can-remove;
+            remove => { PlayAll.remove(i); }
             clicked => {
                 PlayAll.pick(i);
             }

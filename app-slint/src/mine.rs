@@ -947,7 +947,14 @@ fn card(strip: usize, i: usize) {
             HistoryOpenKind::Live => not_migrated("直播间"),
             HistoryOpenKind::Pgc => not_migrated("番剧播放"),
             HistoryOpenKind::Cheese => not_migrated("课程"),
-            HistoryOpenKind::Article => not_migrated("专栏"),
+            HistoryOpenKind::Article => {
+                if let Some(id) = h.article_id() {
+                    crate::nav::open_article(
+                        bili_domain::article::ArticleKind::Read,
+                        &id.to_string(),
+                    );
+                }
+            }
         },
         // 去哪由 `LaterItem::open_kind` 判，与稍后再看页同一处（#423）。
         Entry::Later(l) => crate::later::open_item(&l),

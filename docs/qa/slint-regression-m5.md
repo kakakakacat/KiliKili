@@ -32,7 +32,7 @@ RFC-0001 §7.2 每个模块的第 3 步，EPIC #351。日期 2026-12-03，对照
 | 页面 | 现象 | 单 |
 |---|---|---|
 | 观看记录、「我的」记录横条、收藏「专栏」标签 | 点专栏条目仍提示「「专栏」还没迁移到这个版本」。专栏 / 图文页在模块 7（#495）已迁好，`nav::open_article` 可用；Flutter 记录点专栏进 `ArticlePage(type: read, id: articleId)`，收藏专栏进 `ArticlePage(type: opus, id: opusId)`。我的评论（#432）已经接上了，这三处漏了 | #541 |
-| 稍后再看搜索、收藏夹内搜索 | 点开稿件不带播放列表来源（`later.rs` 里 `Which::Search => None`，收藏夹搜索同）。Flutter `later_search/view.dart`、`fav_search/controller.dart` 都带 `sourceType` 与 `isContinuePlaying`，从搜索结果点进去也能按列表连播 | #542 |
+| 稍后再看搜索、收藏夹内搜索 | 原先点开稿件不带播放列表来源。现按 Flutter `later_search/view.dart` / `fav_search/controller.dart` 带上：稍后再看搜索 `desc` 写死 `false`、从点的那一条起（`index != 0` 时）；收藏夹内搜索 `desc: true`、一律从点的那一条起，收藏夹标题与内容数在进搜索页时带进来。登录态点按尚待真人验证 | #542 |
 | 详情页「播放列表」一排 | 补齐与 Flutter 一致的删除入口：稍后再看 / 自己的收藏夹在已加载多于 1 条时确认后移除，收藏夹成功提示「取消收藏」、失败保留条目并提示服务端文案；换集按基线 `sortField` 是否存在决定是否上报，沿用记录观看账号。登录态删除与上报尚待真人验证 | #543 |
 
 ## 待所有者确认

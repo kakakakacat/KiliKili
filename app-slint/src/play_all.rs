@@ -63,6 +63,8 @@ pub struct Source {
     pub media_type: i64,
     /// 稍后再看是自己的 mid，收藏夹是收藏夹 id。
     pub biz_id: i64,
+    /// 列表取倒序（基线 `extraArguments.desc`；稍后再看标签页跟「最早添加」开关，
+    /// 搜索页与收藏夹内搜索各自写死，见 `later.rs` / `fav_detail.rs`）。
     pub desc: bool,
     /// 服务端总数。
     pub count: Option<i64>,

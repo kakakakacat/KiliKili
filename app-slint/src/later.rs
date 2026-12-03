@@ -17,7 +17,7 @@
 //!   只看空页（基线搜索控制器没覆写 `checkIsEnd`）。
 //! - **多选**：右键或长按一张卡进入，两个标签共用一个开关；换标签时退出。
 //!   搜索页自己一份。复制 / 移动先选收藏夹（[`crate::fav_pick`]）。
-//! - **点开**：稿件进详情页（带播放列表，#433）；番剧 / 课程还没迁移，提示。「播放全部」见 `play_all.rs`（#433）。
+//! - **点开**：稿件进详情页（带播放列表，#433；搜索页同样带，#542）；番剧 / 课程还没迁移，提示。「播放全部」见 `play_all.rs`（#433）。
 //!
 //! 调试：`KK_NAV=…:later` 打开本页，`later-tab=n`、`later-select=n`、
 //! `later-sort=asc|desc`、`later-clear=n`（弹确认框）、`later-search=关键字`、
@@ -735,11 +735,14 @@ fn clicked(which: Option<Which>, i: i32) {
             return None;
         }
         let item = list(s, which)?.items.get(i).cloned()?;
-        // 标签页里点开稿件带上播放列表（#433，基线 `enablePlayAll` 默认开）：
-        // 点的不是第一条时从这一条接着播。搜索页还没接（基线也会带）。
+        // 点开稿件带上播放列表（#433 / #542，基线 `enablePlayAll` 默认开）：点的
+        // 不是第一条时从这一条接着播。搜索页的 `desc` 基线写死 `false`，不跟标签
+        // 页的「最早添加」开关走（`later_search/view.dart`）。
+        let continue_from = (i != 0).then_some(aid_of(&item));
+        let asc = s.tabs.get(s.current).is_some_and(|l| l.asc);
         let source = match which {
-            Which::Tab(_) => play_all_source(s, (i != 0).then_some(aid_of(&item))),
-            Which::Search => None,
+            Which::Tab(_) => play_all_source(s, asc, continue_from),
+            Which::Search => play_all_source(s, false, continue_from),
         };
         Some((item, source))
     })
@@ -764,14 +767,19 @@ fn video_bvid(l: &LaterItem) -> Option<String> {
 
 /// 稍后再看的播放列表来源（基线 `toViewPlayAll` / `onViewLater` 的
 /// `extraArguments`）：`biz_id` 是自己的 mid，总数取「全部」标签的，`desc`
-/// 基线传的就是 `asc.value`（照搬）。没登录时为 `None`。
-fn play_all_source(s: &State, continue_from: Option<i64>) -> Option<crate::play_all::Source> {
+/// 基线传的就是 `asc.value`（搜索页写死 `false`，所以由调用方给）。没登录时
+/// 为 `None`。
+fn play_all_source(
+    s: &State,
+    desc: bool,
+    continue_from: Option<i64>,
+) -> Option<crate::play_all::Source> {
     let mid = s.session.main_account().and_then(|a| a.mid())?;
     Some(crate::play_all::Source {
         title: "稍后再看".to_owned(),
         media_type: bili_domain::play_queue::media_type::WATCH_LATER,
         biz_id: mid,
-        desc: s.tabs.get(s.current).is_some_and(|l| l.asc),
+        desc,
         count: s.tabs.first().and_then(|l| l.count),
         continue_from,
         is_owner: true,
@@ -789,7 +797,10 @@ pub fn play_all() {
             .iter()
             .find(|i| i.starts_play_all())
             .and_then(video_bvid)?;
-        Some((play_all_source(s, None)?, bvid))
+        Some((
+            play_all_source(s, s.tabs.get(s.current).is_some_and(|l| l.asc), None)?,
+            bvid,
+        ))
     })
     .flatten();
     if let Some((source, bvid)) = job {

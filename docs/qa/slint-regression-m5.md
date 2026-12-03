@@ -32,7 +32,7 @@ RFC-0001 §7.2 每个模块的第 3 步，EPIC #351。日期 2026-12-03，对照
 | 页面 | 现象 | 单 |
 |---|---|---|
 | 观看记录、「我的」记录横条、收藏「专栏」标签 | 原先漏接专栏 / 图文页。观看记录两处现按 `article_id()`（文集用 cid）进 Read 页，收藏按 `opus_id` 进 Opus 页；多选时仍只切换选中。登录态点按尚待真人验证 | #541 |
-| 稍后再看搜索、收藏夹内搜索 | 点开稿件不带播放列表来源（`later.rs` 里 `Which::Search => None`，收藏夹搜索同）。Flutter `later_search/view.dart`、`fav_search/controller.dart` 都带 `sourceType` 与 `isContinuePlaying`，从搜索结果点进去也能按列表连播 | #542 |
+| 稍后再看搜索、收藏夹内搜索 | 原先点开稿件不带播放列表来源。现按 Flutter `later_search/view.dart` / `fav_search/controller.dart` 带上：稍后再看搜索 `desc` 写死 `false`、从点的那一条起（`index != 0` 时）；收藏夹内搜索 `desc: true`、一律从点的那一条起，收藏夹标题与内容数在进搜索页时带进来。登录态点按尚待真人验证 | #542 |
 | 详情页「播放列表」一排 | 没有删除按钮：Flutter `video/medialist/view.dart` 在稍后再看 / 自己的收藏夹列表里每条有删除（列表多于 1 条时，确认后移除）；换集时也没有 `updateMediaListHistory` 上报。#456 写在「没做 / 留给后续」，但没有对应的单 | #543 |
 
 ## 待所有者确认

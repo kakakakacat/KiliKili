@@ -28,6 +28,7 @@ pub mod im_list;
 pub mod im_share;
 pub mod list_retry;
 pub mod live;
+pub mod live_area;
 pub mod live_danmaku;
 pub mod login;
 pub mod match_info;

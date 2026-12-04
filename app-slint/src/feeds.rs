@@ -13,6 +13,8 @@
 //! UI 线程上动，放在 thread_local 里。跨线程只传 `Send` 的数据（[`CardData`]、
 //! 像素），由 `slint::invoke_from_event_loop` 投递回来。
 
+pub mod live_area;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -284,6 +286,7 @@ fn with_ui(app: &AppWindow, kind: Kind, f: impl FnOnce(&dyn FeedUi)) {
 /// 把两个标签接到窗口上，并发出热门的首屏请求；推荐的首屏等页面上报容量。
 /// 必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
+    live_area::install(app, rt.clone(), covers.clone(), session.clone());
     let new_feed = |pager| Feed {
         pager,
         model: Rc::new(VecModel::<VideoCard>::default()),
@@ -308,6 +311,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     live_ui.on_select_area(select_live_area);
     live_ui.on_select_tag(select_live_tag);
     live_ui.on_toggle_first_frame(toggle_first_frame);
+    live_ui.on_open_areas(live_area::open);
     let hot_ui = app.global::<HotFeed>();
     hot_ui.on_refresh(|| refresh(Kind::Hot));
     hot_ui.on_load_more(|| load_more(Kind::Hot));

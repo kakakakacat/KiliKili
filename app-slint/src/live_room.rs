@@ -2091,7 +2091,12 @@ pub fn close_top() -> bool {
 /// `live-route=n`、`live-qn=n`。
 pub fn debug_run(app: &AppWindow, action: &str) {
     let ui = app.global::<LiveRoom>();
-    if send::debug_run(app, action) || rank::debug_run(action) || dm_block::debug_run(action) {
+    // 「全部标签」（#572）不在直播间里，借 `live-` 前缀的分派，免得改 main.rs。
+    if send::debug_run(app, action)
+        || rank::debug_run(action)
+        || dm_block::debug_run(action)
+        || crate::feeds::live_area::debug_run(action)
+    {
         return;
     }
     if action == "live-menu" {

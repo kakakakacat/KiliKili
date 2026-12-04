@@ -100,6 +100,13 @@ pub mod api {
     // `Api.superChatMsg` / `LiveHttp.superChatReport`。
     pub const LIVE_SC_LIST: &str = "https://api.live.bilibili.com/av/v1/SuperChat/getMessageList";
     pub const LIVE_SC_REPORT: &str = "https://api.live.bilibili.com/av/v1/SuperChat/report";
+    // 发弹幕、直播表情（主账号）与点赞上报（「记录观看」槽位）（#569），基线
+    // `Api.sendLiveMsg` / `getLiveEmoticons` / `liveLikeReport`。
+    pub const LIVE_SEND_MSG: &str = "https://api.live.bilibili.com/msg/send";
+    pub const LIVE_EMOTICONS: &str =
+        "https://api.live.bilibili.com/xlive/web-ucenter/v2/emoticon/GetEmoticons";
+    pub const LIVE_LIKE_REPORT: &str =
+        "https://api.live.bilibili.com/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
     // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
@@ -508,6 +515,9 @@ mod tests {
         assert_eq!(slot(api::LIVE_DM_REPORT), AccountType::Main);
         assert_eq!(slot(api::LIVE_SC_LIST), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_SC_REPORT), AccountType::Main);
+        assert_eq!(slot(api::LIVE_SEND_MSG), AccountType::Main);
+        assert_eq!(slot(api::LIVE_EMOTICONS), AccountType::Main);
+        assert_eq!(slot(api::LIVE_LIKE_REPORT), AccountType::Heartbeat);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);

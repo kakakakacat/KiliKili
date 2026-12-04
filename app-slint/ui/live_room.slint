@@ -8,7 +8,10 @@
 //
 // 布局同基线：窗口横着时左边播放区、右边聊天区（宽 ≤ 400）；窗口竖着时，竖屏
 // 房间（`is_portrait`）播放区铺满、聊天叠在下方，横屏房间 16:9 播放区在上、聊天
-// 在下。全屏时只剩播放区（和醒目留言浮层）。发弹幕随后一单，这里先占位。
+// 在下。全屏时只剩播放区（和醒目留言浮层）。
+//
+// 发弹幕、直播表情与点赞（#569）：底栏的「发送弹幕」/ 点赞 / 表情三个入口，面板在
+// live_send.slint（src/live_room/send.rs）。
 //
 // 聊天区（#567，基线 `widgets/chat_panel.dart`）：条目怎么拼、什么时候裁、
 // 滚不滚到底都在 Rust（src/live_room.rs → bili_core::live_message），这里只摆。
@@ -18,6 +21,7 @@
 import { Theme } from "theme.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { LiveSend, LiveSendLayer } from "live_send.slint";
 
 // 一张醒目留言卡片（#568，基线 `superchat_card.dart` 的 `_build`）。颜色、倒计时、
 // 开始时间都由 Rust 算好（src/live_room/superchat.rs）。
@@ -102,8 +106,6 @@ export global LiveRoom {
     callback dialog-exit();
     callback pick-route(int);
     callback close-routes();
-    // 占位的发弹幕框被点了。
-    callback send-placeholder();
 
     // ---- 聊天区（#567） ----
     in property <[LiveChatRow]> chat;
@@ -208,7 +210,8 @@ component MenuRow inherits Rectangle {
     }
 }
 
-// 输入栏占位（基线 `_buildInputWidget` 的「发送弹幕」）。
+// 输入栏（基线 `_buildInputWidget`）：整条点了打开发弹幕面板，右边点赞与表情两个按钮。
+// 弹幕开关（基线最左边的 `toggleDanmaku`）随播放器设置迁移，这里没有。
 component InputPlaceholder inherits Rectangle {
     height: 54px;
     // 聊天 / 醒目留言哪一页（基线 `_BorderIndicator`：输入栏上沿左半或右半一道 white38 的线）。
@@ -226,6 +229,12 @@ component InputPlaceholder inherits Rectangle {
         height: 38px;
         border-radius: 19px;
         background: input-touch.has-hover ? #ffffff2a : #ffffff1a;
+        input-touch := TouchArea {
+            clicked => {
+                LiveSend.open-panel(false);
+            }
+        }
+
         Text {
             x: 16px;
             text: "发送弹幕";
@@ -234,9 +243,63 @@ component InputPlaceholder inherits Rectangle {
             vertical-alignment: center;
         }
 
-        input-touch := TouchArea {
-            clicked => {
-                LiveRoom.send-placeholder();
+        // 点赞：按住 / 连点累计，松开 800ms 后一次上报（基线 `onLikeTapDown` / `onLikeTapUp`）。
+        like := Rectangle {
+            x: parent.width - 2 * 34px - 6px - 4px;
+            y: (parent.height - self.height) / 2;
+            width: 34px;
+            height: 34px;
+            border-radius: 17px;
+            background: like-touch.pressed ? #ffffff33 : like-touch.has-hover ? #ffffff1a : transparent;
+            Image {
+                source: @image-url("icons/thumb_up.svg");
+                colorize: white;
+                width: 22px;
+                height: 22px;
+            }
+
+            like-touch := TouchArea {
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left || e.button == PointerEventButton.other {
+                        if e.kind == PointerEventKind.down {
+                            LiveSend.like-press();
+                        } else if e.kind == PointerEventKind.up {
+                            LiveSend.like-release(false);
+                        } else if e.kind == PointerEventKind.cancel {
+                            LiveSend.like-release(true);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 「x3」（基线点赞按钮右上角 left 30、top -12）。
+        if LiveSend.like-count > 0: Text {
+            x: like.x + 30px;
+            y: like.y - 12px;
+            text: "x" + LiveSend.like-count;
+            color: #ffb1c6;
+            font-size: 16px;
+        }
+
+        Rectangle {
+            x: parent.width - 34px - 4px;
+            y: (parent.height - self.height) / 2;
+            width: 34px;
+            height: 34px;
+            border-radius: 17px;
+            background: emote-touch.has-hover ? #ffffff1a : transparent;
+            Image {
+                source: @image-url("icons/emoji.svg");
+                colorize: white;
+                width: 22px;
+                height: 22px;
+            }
+
+            emote-touch := TouchArea {
+                clicked => {
+                    LiveSend.open-panel(true);
+                }
             }
         }
     }
@@ -1144,6 +1207,14 @@ export component LiveRoomPage inherits Rectangle {
                 }
             }
         }
+    }
+
+    // ---- 发弹幕面板（#569，基线 `PublishRoute`：透明遮罩、贴底） ----
+    if LiveSend.open: LiveSendLayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
     }
 
     // ---- 举报选中弹幕（基线 `autoWrapReportDialog`：一组理由、无补充说明、无拉黑） ----

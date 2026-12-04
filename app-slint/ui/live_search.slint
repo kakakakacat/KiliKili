@@ -1,0 +1,411 @@
+// 直播搜索（#574，EPIC #355 模块 9）。照 Flutter `LiveSearchPage` /
+// `LiveSearchChildPage`：
+//
+// - 顶栏：返回、输入框「搜索房间或主播」（清空按钮：有字清字、没字返回）、
+//   搜索按钮；回车或点搜索才搜；
+// - 搜过之后两个标签「正在直播 N」「主播 N」（N 是服务端的总数，没取到时空），
+//   再点当前标签回到顶部；
+// - 正在直播：直播卡片网格（沿用首页直播卡，封面左上角是围观数，信息行是
+//   主播名），点卡片进直播间；
+// - 主播：一行一个（头像 42、昵称 14 号、直播中标记、「分区: … 关注数: …」），
+//   点一行进 TA 的直播间。
+//
+// 取数、分页、到底判断、纯数字直接进房间都在 Rust（src/feeds/live_search.rs），
+// 这里只摆放、把点击交回去。
+import { Theme } from "theme.slint";
+import { Tab } from "history_page.slint";
+import { IconButton } from "popular_page.slint";
+import { VideoCard } from "cover_card.slint";
+import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// 主播标签里的一行（基线 `LiveSearchUserItem`）。
+export struct LiveSearchUser {
+    name: string,
+    face: image,
+    // 头像地址；图回来时 Rust 按它对上这一行。
+    face-url: string,
+    // 直播中（基线 `liveStatus == 1`）。
+    living: bool,
+    // 「分区: …    关注数: …」，Rust 拼好。
+    detail: string,
+}
+
+export global LiveSearch {
+    in-out property <string> keyword;
+    // 搜过且输入框不空时显示结果（基线 `hasData`）。
+    in property <bool> has-data;
+    // 两个标签的文字，Rust 写好。
+    in property <[string]> tabs: ["正在直播 ", "主播 "];
+    in property <int> tab;
+
+    // 正在直播。
+    in property <[VideoCard]> rooms;
+    in property <FeedPhase> room-phase: FeedPhase.loading;
+    in property <string> room-error;
+    in property <FooterPhase> room-footer;
+    in property <string> room-footer-error;
+    in property <int> room-scroll-token;
+
+    // 主播。
+    in property <[LiveSearchUser]> users;
+    in property <FeedPhase> user-phase: FeedPhase.loading;
+    in property <string> user-error;
+    in property <FooterPhase> user-footer;
+    in property <string> user-footer-error;
+    in property <int> user-scroll-token;
+
+    callback submit();
+    // 输入框内容变了（清空时收起结果）。
+    callback edited(string);
+    // 清空按钮有字时：清字并收起结果。
+    callback clear();
+    callback select-tab(int);
+    callback tap-room(int);
+    callback tap-user(int);
+    // 参数是标签（0 正在直播、1 主播）。
+    callback load-more(int);
+    callback retry(int);
+}
+
+// 主播一行（基线 `LiveSearchUserItem`：左 15、头像 42、间距 10）。
+component UserRow inherits Rectangle {
+    in property <LiveSearchUser> item;
+    callback clicked();
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 15px;
+        padding-right: 12px;
+        spacing: 10px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 42px;
+            height: 42px;
+            border-radius: 21px;
+            clip: true;
+            background: Theme.surface-container-highest;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.item.face;
+                image-fit: cover;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                Text {
+                    text: root.item.name;
+                    font-size: 14px;
+                    color: Theme.on-surface;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                // 直播中（基线 `Assets.livingRect`，高 14 的图片标记）。
+                if root.item.living: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 14px;
+                    width: living.preferred-width + 8px;
+                    border-radius: 3px;
+                    background: Theme.primary;
+                    living := Text {
+                        text: "直播中";
+                        font-size: 10px;
+                        color: Theme.on-primary;
+                    }
+                }
+            }
+
+            Text {
+                text: root.item.detail;
+                font-size: 13px;
+                color: Theme.outline;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// 主播列表（基线 `SliverGridDelegateWithMaxCrossAxisExtent`：每格最宽
+// 2 × smallCardWidth、高 60；上下左右不留白，底部 100）。
+component UserGrid inherits Rectangle {
+    in property <[LiveSearchUser]> items;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    callback tapped(int);
+    callback load-more();
+    callback retry();
+
+    property <int> cols: max(1, ceil(self.width / (2 * Theme.card-max-width)));
+    property <length> cell-w: self.width / cols;
+    property <length> cell-h: 60px;
+    property <int> rows: ceil(items.length / cols);
+    property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
+    property <length> body-h: show-list ? rows * cell-h + 100px : max(240px, root.height);
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+
+    function maybe-load-more() {
+        if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
+            if -list.content-y + list.visible-height + cell-h + root.height / 2 >= list.content-height {
+                load-more();
+            }
+        }
+    }
+
+    list := ScrollView {
+        width: root.width;
+        height: root.height;
+        content-height: body-h;
+        // 加载中的占位（基线 12 格 `MsgFeedTopSkeleton`）。
+        if !show-list && phase == FeedPhase.loading: Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: body-h;
+            clip: true;
+            for c in cols * 6: Rectangle {
+                x: mod(c, cols) * cell-w + 15px;
+                y: floor(c / cols) * cell-h + 9px;
+                width: 42px;
+                height: 42px;
+                border-radius: 21px;
+                background: Theme.surface-container-highest;
+            }
+        }
+        if !show-list && phase != FeedPhase.loading: EmptyState {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: body-h;
+            text: phase == FeedPhase.error ? root.error : "没有数据";
+            retry => {
+                root.retry();
+            }
+        }
+        if show-list: Footer {
+            x: 0;
+            y: rows * cell-h;
+            width: root.width;
+            height: 64px;
+            footer: root.footer;
+            footer-error: root.footer-error;
+            retry => {
+                root.retry();
+            }
+        }
+        if show-list: Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: rows * cell-h;
+            for item[i] in root.items: UserRow {
+                x: mod(i, root.cols) * root.cell-w;
+                y: floor(i / root.cols) * root.cell-h;
+                width: root.cell-w;
+                height: root.cell-h;
+                item: item;
+                clicked => {
+                    root.tapped(i);
+                }
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}
+
+export component LiveSearchPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    VerticalLayout {
+        Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 10px;
+                spacing: 6px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/back.svg");
+                    clicked => {
+                        root.back();
+                    }
+                }
+
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 40px;
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        spacing: 4px;
+                        Rectangle {
+                            Text {
+                                x: 0;
+                                width: parent.width;
+                                visible: input.text == "";
+                                text: "搜索房间或主播";
+                                color: Theme.outline;
+                                vertical-alignment: center;
+                            }
+
+                            input := TextInput {
+                                x: 0;
+                                width: parent.width;
+                                text <=> LiveSearch.keyword;
+                                vertical-alignment: center;
+                                color: Theme.on-surface;
+                                selection-background-color: Theme.primary-container;
+                                single-line: true;
+                                accepted => {
+                                    LiveSearch.submit();
+                                }
+                                edited => {
+                                    LiveSearch.edited(self.text);
+                                }
+                            }
+                        }
+
+                        // 清空（基线 suffixIcon）：有字清字，没字返回。
+                        Rectangle {
+                            width: 32px;
+                            Image {
+                                source: @image-url("icons/close.svg");
+                                width: 20px;
+                                height: 20px;
+                                colorize: Theme.outline;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if input.text == "" {
+                                        root.back();
+                                    } else {
+                                        LiveSearch.clear();
+                                        input.focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/search.svg");
+                    clicked => {
+                        LiveSearch.submit();
+                    }
+                }
+            }
+        }
+
+        // 结果常驻（`visible` 而不是 `if`），切走再回来滚动位置还在；没搜之前
+        // 整块透明（基线 `Opacity(hasData ? 1 : 0)`）。
+        Rectangle {
+            tab-bar := Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 46px;
+                visible: LiveSearch.has-data;
+                for t[i] in LiveSearch.tabs: Tab {
+                    x: i * parent.width / LiveSearch.tabs.length;
+                    width: parent.width / LiveSearch.tabs.length;
+                    text: t;
+                    selected: LiveSearch.tab == i;
+                    clicked => {
+                        LiveSearch.select-tab(i);
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.outline-variant.with-alpha(0.5);
+                }
+            }
+
+            // 正在直播（基线四周留 12）。
+            FeedGrid {
+                x: 12px;
+                y: tab-bar.height + 12px;
+                width: parent.width - 24px;
+                height: parent.height - tab-bar.height - 12px;
+                visible: LiveSearch.has-data && LiveSearch.tab == 0;
+                main-spacing: 8px;
+                cross-spacing: 8px;
+                items: LiveSearch.rooms;
+                phase: LiveSearch.room-phase;
+                error: LiveSearch.room-error;
+                footer: LiveSearch.room-footer;
+                footer-error: LiveSearch.room-footer-error;
+                scroll-top-token: LiveSearch.room-scroll-token;
+                tappable: true;
+                tapped(i) => {
+                    LiveSearch.tap-room(i);
+                }
+                load-more => {
+                    LiveSearch.load-more(0);
+                }
+                retry => {
+                    LiveSearch.retry(0);
+                }
+            }
+
+            UserGrid {
+                x: 0;
+                y: tab-bar.height;
+                width: parent.width;
+                height: parent.height - tab-bar.height;
+                visible: LiveSearch.has-data && LiveSearch.tab == 1;
+                items: LiveSearch.users;
+                phase: LiveSearch.user-phase;
+                error: LiveSearch.user-error;
+                footer: LiveSearch.user-footer;
+                footer-error: LiveSearch.user-footer-error;
+                scroll-token: LiveSearch.user-scroll-token;
+                tapped(i) => {
+                    LiveSearch.tap-user(i);
+                }
+                load-more => {
+                    LiveSearch.load-more(1);
+                }
+                retry => {
+                    LiveSearch.retry(1);
+                }
+            }
+        }
+    }
+}

@@ -129,6 +129,9 @@ pub mod api {
     // 首页直播卡片「不感兴趣」（#576，「推荐」槽位），基线 `Api.liveFeedback`。
     pub const LIVE_FEEDBACK: &str =
         "https://api.live.bilibili.com/xlive/app-interface/v2/index/feedback";
+    // 直播搜索（#574，「推荐」槽位），基线 `Api.liveSearch`。
+    pub const LIVE_SEARCH: &str =
+        "https://api.live.bilibili.com/xlive/app-interface/v2/search_live";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
     // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
@@ -546,6 +549,7 @@ mod tests {
         assert_eq!(slot(api::LIVE_SET_FAV_TAG), AccountType::Main);
         assert_eq!(slot(api::LIVE_ROOM_AREA_LIST), AccountType::Recommend);
         assert_eq!(slot(api::LIVE_FEEDBACK), AccountType::Recommend);
+        assert_eq!(slot(api::LIVE_SEARCH), AccountType::Recommend);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);

@@ -64,6 +64,9 @@ pub mod keys {
     pub const THEME_MODE: &str = "themeMode";
     pub const LIVE_STREAM: &str = "liveStream";
     pub const FOLLOW_ORDER_TYPE: &str = "followOrderType";
+    pub const MAX_CACHE_SIZE: &str = "maxCacheSize";
+    pub const AUTO_UPDATE: &str = "autoUpdate";
+    pub const CDN_SPEED_TEST: &str = "cdnSpeedTest";
 }
 
 /// 设置存在基线的哪个 Hive 箱里。导出 JSON 按箱分组（与 Flutter 的

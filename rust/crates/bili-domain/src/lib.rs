@@ -6,6 +6,7 @@
 
 pub mod account;
 pub mod antifraud;
+pub mod app_update;
 pub mod article;
 pub mod audio;
 pub mod danmaku;

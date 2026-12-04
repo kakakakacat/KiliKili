@@ -104,6 +104,8 @@ import { WhisperDetailPage, WhisperChat } from "whisper_detail.slint";
 export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detail.slint";
 import { WhisperSettingPage, WhisperSetting } from "whisper_setting.slint";
 export { WhisperSetting } from "whisper_setting.slint";
+import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
+export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
@@ -1191,6 +1193,20 @@ export component AppWindow inherits Window {
         // 私信会话设置（#558）。
         WhisperSettingPage {
             visible: page == 62;
+            back => {
+                root.back();
+            }
+        }
+
+        // 消息设置与消息屏蔽词（#559）。
+        MsgSettingPage {
+            visible: page == 63;
+            back => {
+                root.back();
+            }
+        }
+        KeywordBlockPage {
+            visible: page == 65;
             back => {
                 root.back();
             }

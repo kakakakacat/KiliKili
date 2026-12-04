@@ -16,7 +16,8 @@
 //!   （#555），回来刷新。
 //! - **长按 / 右键菜单**：置顶 / 移除置顶、标为已读、开启 / 关闭免打扰、删除
 //!   （先确认）。「⋮」菜单与顶栏的 outside 按钮：一键已读、清空列表（都先确认），
-//!   UP 主小助手进私信详情（#556），消息设置、通讯录的去处随后续单，点了只提示。
+//!   UP 主小助手进私信详情（#556），消息设置进 [`msg_setting`]（#559），通讯录的去处
+//!   随后续单，点了只提示。
 //! - **点会话**：私聊进私信详情（[`detail`]，#556）；折叠类进二级列表；
 //!   系统消息进系统通知（#555）。从二级列表与系统通知回来刷新主列表
 //!   （基线 `onReturn`）。点头像进个人空间。
@@ -32,6 +33,8 @@
 //! 直接打开二级列表，`whisper-badge` 立即查一次红点。
 
 pub mod detail;
+pub mod keyword_block;
+pub mod msg_setting;
 pub mod setting;
 
 use std::cell::RefCell;
@@ -205,6 +208,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
 
     detail::install(app, rt.clone(), covers.clone(), session.clone());
     setting::install(app, rt.clone(), covers.clone(), session.clone());
+    msg_setting::install(app, rt.clone(), session.clone());
+    keyword_block::install(app, rt.clone(), session.clone());
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -1030,8 +1035,8 @@ fn dot(l: usize, outside: bool, i: i32) {
     match d.kind {
         ThreeDotKind::ReadAll => ask(Confirm::ReadAll(l)),
         ThreeDotKind::ClearList => ask(Confirm::ClearList(l)),
-        // 消息设置随 #559 迁移。
-        ThreeDotKind::MsgSetting => toast("「消息设置」还没迁移到这个版本"),
+        // 消息设置（#559），全部私信设置。
+        ThreeDotKind::MsgSetting => msg_setting::open(bili_domain::im::setting_page_type::ALL),
         ThreeDotKind::UpHelper => {
             // 对方 mid 取不到时基线点了没反应；取到了进私信详情（#556），
             // 不带 mid（没有输入区，同基线）。
@@ -1305,6 +1310,15 @@ pub fn debug_run(action: &str) -> bool {
     // 私信会话设置（#558），见 `setting::debug_run`。
     if let Some(r) = rest.strip_prefix("-setting") {
         setting::debug_run(r);
+        return true;
+    }
+    // 消息设置与消息屏蔽词（#559），见 `msg_setting::debug_run` / `keyword_block::debug_run`。
+    if let Some(r) = rest.strip_prefix("-msg-setting") {
+        msg_setting::debug_run(r);
+        return true;
+    }
+    if let Some(r) = rest.strip_prefix("-keyword") {
+        keyword_block::debug_run(r);
         return true;
     }
     let current = || window().map_or(0, |app| usize::from(app.get_page() == SEC_PAGE));

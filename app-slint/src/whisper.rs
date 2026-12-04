@@ -22,8 +22,8 @@
 //!   系统消息进系统通知（#555）。从二级列表与系统通知回来刷新主列表
 //!   （基线 `onReturn`）。点头像进个人空间。
 //! - **顶栏红点**：登录后启动时查一次；回到首页时五分钟内只查一次；从消息页
-//!   回到首页时立即查（基线 `msgBadge` 的 `onPressed`）。红点模式与勾选项按
-//!   基线默认值（数字、全勾、不关「收到的赞」），设置页随模块 10。
+//!   回到首页时立即查（基线 `msgBadge` 的 `onPressed`）。红点模式与勾选项取
+//!   外观设置（#622），「消息页禁用收到的赞」先按基线默认（不关，随 #624）。
 //!
 //! 调试：`KK_NAV=…:whisper` 打开，`whisper-entry=n` 点第 n 个入口，
 //! `whisper-open=n` 点当前列表第 n 条，`whisper-face=n` 点头像，
@@ -71,16 +71,26 @@ pub const SEC_PAGE: i32 = 53;
 /// 顶栏红点的查询间隔（基线 `MainController._period`）。
 const BADGE_PERIOD: Duration = Duration::from_secs(5 * 60);
 
-/// 红点设置：基线默认值（设置页随模块 10）。
-const BADGE_MODE: MsgBadgeMode = MsgBadgeMode::Number;
+/// 红点模式（设置「消息未读标记」，#622）。
+fn badge_mode() -> MsgBadgeMode {
+    crate::store::current_settings().msg_badge_mode()
+}
+
 /// 「收到的赞」开关（基线 `Pref.disableLikeMsg` 默认关）。
 const DISABLE_LIKE: bool = false;
 
 /// 「新增粉丝」网页（基线在应用内 webview 打开，这里交给浏览器）。
 const NEW_FANS_URL: &str = "https://www.bilibili.com/h5/follow/newFans?navhide=1";
 
+/// 红点算哪几项（设置「消息未读类型」，#622）。
 fn badge_types() -> MsgUnreadTypes {
-    MsgUnreadTypes::default()
+    crate::store::current_settings().msg_unread_types()
+}
+
+/// 设置「消息未读标记」「消息未读类型」改了（#622）：立刻按新设置重查；隐藏时
+/// 清掉（基线 `_setMsgBadge` / `_showMsgUnReadDialog`）。
+pub fn badge_settings_changed() {
+    check_badge(true);
 }
 
 // ------------------------------------------------------------------ 状态
@@ -285,8 +295,9 @@ fn publish_badge(s: &State) {
     };
     let ui = app.global::<Whisper>();
     // 基线：模式不是「隐藏」且有数字才显示；数字模式画数字，否则画点。
-    ui.set_badge_shown(BADGE_MODE != MsgBadgeMode::Hidden && s.badge.is_some());
-    ui.set_badge_number(BADGE_MODE == MsgBadgeMode::Number);
+    let mode = badge_mode();
+    ui.set_badge_shown(mode != MsgBadgeMode::Hidden && s.badge.is_some());
+    ui.set_badge_number(mode == MsgBadgeMode::Number);
     ui.set_badge_text(s.badge.clone().unwrap_or_default().into());
 }
 
@@ -309,7 +320,7 @@ fn vc_context(session: &Session) -> Result<RequestContext, DomainError> {
 pub fn check_badge(force: bool) {
     let job = with_state(|s| {
         let plan = if logged_in(s) {
-            im_list::msg_badge_plan(badge_types(), BADGE_MODE, DISABLE_LIKE)
+            im_list::msg_badge_plan(badge_types(), badge_mode(), DISABLE_LIKE)
         } else {
             None
         };

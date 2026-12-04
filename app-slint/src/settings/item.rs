@@ -138,6 +138,9 @@ pub struct Item {
     pub on_change: Option<fn()>,
     /// 普通项右边的当前值（基线 `NormalModel.getTrailing`，如「弹幕行高」）。
     pub trailing: Option<fn(&Settings) -> String>,
+    /// 多选对话框（[`Kind::MultiSelect`]）的初值按它算（存的值要经规则换算的，
+    /// 如「消息未读类型」没存过 = 全勾）。
+    pub read_list: Option<fn(&Settings) -> Vec<usize>>,
 }
 
 impl Item {
@@ -149,6 +152,7 @@ impl Item {
             toast: None,
             on_change: None,
             trailing: None,
+            read_list: None,
         }
     }
 
@@ -169,6 +173,11 @@ impl Item {
 
     pub const fn trailing(mut self, f: fn(&Settings) -> String) -> Self {
         self.trailing = Some(f);
+        self
+    }
+
+    pub const fn read_list(mut self, f: fn(&Settings) -> Vec<usize>) -> Self {
+        self.read_list = Some(f);
         self
     }
 

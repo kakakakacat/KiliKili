@@ -38,7 +38,10 @@
 //! 页号 83）是 #619，调试入口 `settings-speed…` / `settings-fs-sc…` 见各自模块。
 //! 弹幕设置是第 4 类（[`dm`]，#620；第 2 行在桌面端是「弹幕行高」），它的
 //! 「弹幕屏蔽」进弹幕屏蔽页（[`dm_block`]，页号 84），调试入口 `settings-dm-block…`。
+//! 外观设置是第 7 类（[`style`]，#622），它的「首页标签页」「Navbar编辑」进
+//! [`bar_set`]（页号 88），调试入口 `settings-bar…`。
 
+mod bar_set;
 mod dm;
 pub mod dm_block;
 mod fs_sc;
@@ -47,6 +50,7 @@ mod play;
 mod privacy;
 mod recommend;
 mod speed;
+mod style;
 mod video;
 
 use std::cell::RefCell;
@@ -285,6 +289,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     speed::install(app);
     fs_sc::install(app);
     dm_block::install(app, &store);
+    bar_set::install(app);
     STATE.set(Some(State {
         window: app.as_weak(),
         store,
@@ -342,6 +347,7 @@ fn items_of(category: usize) -> Vec<Item> {
         2 => video::items(),
         3 => play::items(),
         4 => dm::items(),
+        7 => style::items(),
         DEMO => demo_items(),
         _ => Vec::new(),
     }
@@ -805,7 +811,10 @@ fn tap(row: usize) {
         }
         Kind::MultiSelect { key, labels } => Dialog::Multi {
             row,
-            selected: item::index_list(&settings, key, labels.len()),
+            selected: it.read_list.map_or_else(
+                || item::index_list(&settings, key, labels.len()),
+                |f| f(&settings),
+            ),
         },
         Kind::OrderedMultiSelect { key, labels } => Dialog::Ordered {
             row,
@@ -1258,6 +1267,9 @@ pub fn debug_run(action: &str) -> bool {
     }
     if let Some(r) = arg("-dm-block") {
         return dm_block::debug_run(r);
+    }
+    if let Some(r) = arg("-bar") {
+        return bar_set::debug_run(r);
     }
     if rest.is_empty() {
         if let Some(app) = window() {

@@ -10,9 +10,11 @@
 //! - [`file`]：文件读写——整份原子落盘、读坏不阻塞启动、导入前备份。
 //! - [`settings`]：设置的 JSON 形状、整份导出 / 导入与恢复默认（#610；设置项表
 //!   与校验规则在 `bili_domain::settings`，文件由宿主存）。
+//! - [`cache_files`]：缓存目录的大小统计与清除（#611，规则在 `bili_core::cache_rules`）。
 //!
 //! 账号模型与槽位规则本身在 `bili_domain::account`（#406），这里不重复。
 
+pub mod cache_files;
 pub mod credentials;
 pub mod file;
 pub mod import;

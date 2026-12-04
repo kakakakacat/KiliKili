@@ -29,8 +29,10 @@
 //! 换嵌套层级都止步于此。
 
 pub mod account_request;
+pub mod app_update;
 pub mod article;
 pub mod audio;
+pub mod cdn_speed;
 pub mod client;
 pub mod danmaku;
 pub mod danmaku_filter;

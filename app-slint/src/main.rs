@@ -128,6 +128,8 @@
 //!   `KK_CREDENTIALS=文件` 换一份凭据文件（见 `credentials.rs`）。
 //! - `KK_CACHE_DIR=目录`：封面磁盘缓存放这里（`disk_cache.rs`），验冷启动或别碰
 //!   真实缓存时用。
+//!   `KK_NAV=…:upkeep-cache|upkeep-clear|upkeep-update|upkeep-cdn` 跑缓存大小 /
+//!   清除、检查更新与 CDN 测速（#611，`upkeep.rs`）。
 //! - `KK_DYN_FIXTURE=文件`：动态页（#490）不发请求、当作已登录，摆这份
 //!   `feed/all` 响应（出图用），配合 `KK_NAV=…:dyn`、`dyn-tab=n`。
 //! - `KK_VOTE_FIXTURE=文件`：投票面板（#491）不发请求，摆这份 `vote_info` 响应，
@@ -234,6 +236,7 @@ mod sub;
 mod theme;
 mod toast;
 mod topic;
+mod upkeep;
 mod user_logs;
 mod whisper;
 mod window;
@@ -405,6 +408,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store.clone(),
     );
+    upkeep::install(rt.handle().clone(), session.clone(), &store, &covers);
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
@@ -523,6 +527,11 @@ fn schedule_nav(app: &AppWindow) {
             } else if action.starts_with("live-") {
                 if let Some(app) = weak.upgrade() {
                     live_room::debug_run(&app, &action);
+                }
+            } else if action.starts_with("upkeep-") {
+                // 缓存大小 / 清除、检查更新、CDN 测速（#611，见 `upkeep.rs`）。
+                if let Some(app) = weak.upgrade() {
+                    upkeep::debug_run(&app, &action);
                 }
             } else if let Some(a) = action.strip_prefix("share=") {
                 // 分享菜单（#389）：`menu` 弹出菜单出图，其余直接执行并读回剪贴板。

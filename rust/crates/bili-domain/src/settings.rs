@@ -48,6 +48,10 @@ pub mod keys {
     pub const QUICK_FAV_ID: &str = "quickFavId";
     pub const MINE_TABS: &str = "mineTabs";
     pub const SAVE_REPLY: &str = "saveReply";
+    // 发评 / 发动态反诈（#612，`antifraud`）。
+    pub const ENABLE_COMM_ANTIFRAUD: &str = "enableCommAntifraud";
+    pub const BILI_SEND_COMM_ANTIFRAUD: &str = "biliSendCommAntifraud";
+    pub const ENABLE_CREATE_DYN_ANTIFRAUD: &str = "enableCreateDynAntifraud";
     pub const PLAY_REPEAT: &str = "playRepeat";
     pub const REMEMBERED_PLAYBACK_SPEED: &str = "rememberedPlaybackSpeed";
     pub const RECORD_SEARCH_HISTORY: &str = "recordSearchHistory";
@@ -618,7 +622,7 @@ impl Settings {
     /// Android 上有。
     #[must_use]
     pub fn bili_send_comm_antifraud(&self) -> bool {
-        self.platform.android && self.bool("biliSendCommAntifraud")
+        self.platform.android && self.bool(keys::BILI_SEND_COMM_ANTIFRAUD)
     }
 
     /// 「我的」页横条（基线 `Pref.mineTabs`，`MineTabType` 下标，去重保序）。
@@ -813,6 +817,9 @@ mod tests {
             keys::QUICK_FAV_ID,
             keys::MINE_TABS,
             keys::SAVE_REPLY,
+            keys::ENABLE_COMM_ANTIFRAUD,
+            keys::BILI_SEND_COMM_ANTIFRAUD,
+            keys::ENABLE_CREATE_DYN_ANTIFRAUD,
             keys::PLAY_REPEAT,
             keys::REMEMBERED_PLAYBACK_SPEED,
             keys::RECORD_SEARCH_HISTORY,

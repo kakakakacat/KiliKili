@@ -89,6 +89,9 @@ pub struct ReplyMenu {
     /// 置顶 / 取消置顶：我是 UP 主、且这是根评论列表里的一条（楼中楼与预览
     /// 里的子评论没有）。
     pub top: bool,
+    /// 检查评论（#612，反诈自检）：这条是我发的（基线 `item.mid == ownerMid`，
+    /// 调试包对所有评论都给，这里不跟）。
+    pub check: bool,
 }
 
 /// 菜单项。`viewer_mid` 是当前主账号（未登录为 0），`up_mid` 是评论区 UP 主，
@@ -106,6 +109,7 @@ pub const fn reply_menu(
         report: logged_in,
         block: !logged_in,
         top: root_list && viewer_mid == up_mid,
+        check: logged_in && viewer_mid == author_mid,
     }
 }
 
@@ -236,19 +240,20 @@ mod tests {
                 delete: false,
                 report: false,
                 block: true,
-                top: false
+                top: false,
+                check: false,
             }
         );
         // 自己的评论可删，不是 UP 主不能置顶。
         let m = reply_menu(9, 7, 9, true);
-        assert!(m.delete && m.report && !m.block && !m.top);
+        assert!(m.delete && m.report && !m.block && !m.top && m.check);
         // UP 主：别人的评论也能删，根列表里能置顶，楼中楼里不能。
         assert!(reply_menu(7, 7, 9, true).top);
         assert!(reply_menu(7, 7, 9, true).delete);
         assert!(!reply_menu(7, 7, 9, false).top);
         // 路人：只能举报。
         let m = reply_menu(5, 7, 9, true);
-        assert!(!m.delete && m.report && !m.top);
+        assert!(!m.delete && m.report && !m.top && !m.check);
     }
 
     #[test]

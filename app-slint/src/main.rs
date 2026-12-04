@@ -567,6 +567,11 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     reply_write::debug_run(&app, a);
                 }
+            } else if action.starts_with("shutdown") {
+                // 定时关闭（#648），见 `player::shutdown::debug_run`。
+                if let Some(app) = weak.upgrade() {
+                    player::shutdown::debug_run(&app, &action);
+                }
             } else if action == "sponsor-post" {
                 // 打开空降助手的提交面板（#388 出图用）。
                 if let Some(app) = weak.upgrade() {

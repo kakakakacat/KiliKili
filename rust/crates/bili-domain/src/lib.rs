@@ -65,6 +65,7 @@ pub mod search;
 pub mod search_filter;
 pub mod session;
 pub mod settings;
+pub mod shutdown_timer;
 pub mod space;
 pub mod space_rank;
 pub mod space_rules;

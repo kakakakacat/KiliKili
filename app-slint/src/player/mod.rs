@@ -20,6 +20,7 @@ mod fetch;
 mod gesture;
 mod gl;
 mod mpv;
+pub mod shutdown;
 mod sys;
 
 use std::cell::RefCell;
@@ -251,6 +252,7 @@ pub fn install(
         with_core(|c| c.lib = Some(Err(message)));
     }
     apply_settings();
+    shutdown::install(app);
 }
 
 /// `KK_PLAY=<bvid>`：启动后直接打开全窗口播放页（`KK_PLAY_CID` 指定分 P）。
@@ -335,6 +337,17 @@ pub fn pause() {
             dispatch(c, PlayerCommand::Pause);
         }
     });
+}
+
+/// 此刻是否在播（定时关闭到点时问，#648；基线 `playerStatus.isPlaying`）。
+pub fn is_playing() -> bool {
+    with_core(|c| {
+        ui(c).is_some_and(|app| {
+            let p = app.global::<Player>();
+            p.get_phase() == PlayerPhase::Ready && !p.get_paused() && !p.get_ended()
+        })
+    })
+    .unwrap_or(false)
 }
 
 /// 直播间开始取流（#566）：停掉在播的，播放区进「加载中」、切到直播模式
@@ -626,6 +639,8 @@ fn close() {
             }
         }
     });
+    // 定时关闭面板随播放器收起；计时本身不停（基线是全局单例）。
+    shutdown::close();
 }
 
 fn toggle_pause() {

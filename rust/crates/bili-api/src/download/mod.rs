@@ -5,7 +5,8 @@
 //! - 选档：`bili_core::download_plan`，结果经 [`apply_plan`] 写进条目、
 //!   变成 `index.json`；
 //! - 排队、取弹幕、取流、Range 下载、进度、取消与删除：[`engine`]（要网络栈，
-//!   随 `reqwest-transport` 特性）。
+//!   随 `reqwest-transport` 特性）；
+//! - 附属资源（字幕、看点）与各项「更新」：[`update`]（#645）。
 //!
 //! 状态与各步之后的去向是纯规则，在 `bili_domain::download_task`；条目与
 //! 目录的读写在 `bili_store::download`。宿主只收快照与事件（[`engine::Event`]）
@@ -16,6 +17,8 @@
 
 #[cfg(feature = "reqwest-transport")]
 pub mod engine;
+#[cfg(feature = "reqwest-transport")]
+pub mod update;
 
 use std::path::{Path, PathBuf};
 

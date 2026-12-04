@@ -8,13 +8,14 @@
 //! 与基线的差异写在各处注释里；汇总：
 //! - 416（本地已是全量）直接算这一轨下完，不把 416 的响应体接到文件后面；
 //! - 选档按 #586 的降级规则（见 `bili_core::download_plan`）；
-//! - 播放信息（字幕、看点，基线 `cachePlayInfo`）与更新片段 / 音量 / 合集
-//!   信息不在本单，随下载③（#645）；
+//! - 播放信息（字幕、看点，基线 `cachePlayInfo`）与各项「更新」在
+//!   [`super::update`]（#645）；
 //! - 封面直接下载，不先查图片缓存。
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -24,6 +25,7 @@ use bili_domain::download as rules;
 use bili_domain::download_task::{
     self as task, AfterTrack, DownloadQueue, DownloadStatus, ProgressThrottle, TrackStatus,
 };
+use bili_domain::download_update::UpdateKind;
 use bili_protocol::risk::SystemEntropy;
 use bili_store::download::{self as disk, EntryInfo, LocalEntry, MediaInfo};
 use futures_util::future::BoxFuture;
@@ -56,7 +58,28 @@ pub trait Env: Send + Sync + 'static {
     /// 取弹幕分段的上下文（App gRPC）。
     fn danmaku_context(&self) -> BoxFuture<'static, Result<RequestContext, String>>;
     /// SponsorBlock 开着时给（上下文, 服务器地址），关着给 `None`。
-    fn sponsor_block(&self) -> Option<(RequestContext, String)>;
+    fn sponsor_block(&self) -> Option<(RequestContext, String)> {
+        self.sponsor_block_enabled()
+            .then(|| self.sponsor_block_server())
+    }
+    /// 空降助手开关（基线 `Pref.enableSponsorBlock`）。
+    fn sponsor_block_enabled(&self) -> bool;
+    /// SponsorBlock 的（上下文, 服务器地址）。「更新片段」不看开关（同基线）。
+    fn sponsor_block_server(&self) -> (RequestContext, String);
+    /// Web 接口的上下文与 WBI 密钥（`logged_in` 是那个账号是否已登录）。
+    fn web_auth(&self, api: WebApi) -> BoxFuture<'static, Result<PlayAuth, String>>;
+    /// 主账号是否已登录（基线 `Accounts.main.isLogin`，决定字幕要不要改问
+    /// `DmView`）。
+    fn main_logged_in(&self) -> bool;
+}
+
+/// [`Env::web_auth`] 问的是哪条接口（各自的账号不同）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebApi {
+    /// 播放信息 `/x/player/wbi/v2`：主账号（基线 `RustVideoPage.playInfo`）。
+    PlayInfo,
+    /// 稿件详情 `/x/web-interface/wbi/view`：按接口表选账号。
+    VideoDetail,
 }
 
 /// 引擎的设置。
@@ -67,6 +90,8 @@ pub struct Config {
     pub prefs: PlayPrefs,
     /// 未登录试看 1080P（基线 `Pref.p1080`，默认开）。
     pub p1080: bool,
+    /// 下载时顺带缓存播放信息：字幕与看点（基线 `cachePlayInfo`，默认开）。
+    pub cache_play_info: bool,
 }
 
 /// 引擎通知宿主的事。
@@ -354,6 +379,25 @@ impl Engine {
     pub fn next(&self) {
         next_download(&self.0);
     }
+
+    /// 更新已完成的条目（#645，见 [`super::update::update_batch`]）：在运行时
+    /// 上做，做完在运行时线程上调 `done`。数量检查由调用方先做。
+    pub fn update(
+        &self,
+        kind: UpdateKind,
+        entries: Vec<LocalEntry>,
+        cancel: Arc<AtomicBool>,
+        done: impl FnOnce(super::update::BatchOutcome) + Send + 'static,
+    ) {
+        let inner = self.0.clone();
+        self.0.rt.spawn(async move {
+            let config = lock(&inner.config).clone();
+            let outcome =
+                super::update::update_batch(inner.env.as_ref(), &config, kind, entries, &cancel)
+                    .await;
+            done(outcome);
+        });
+    }
 }
 
 impl Inner {
@@ -526,7 +570,22 @@ async fn start(inner: &Arc<Inner>, cid: i64) {
         inner.set_status(cid, DownloadStatus::FailPlayUrl);
         return;
     }
-    download_cover(&local, &config).await;
+    // 基线 `Future.wait([写 index.json, 封面, if (cachePlayInfo) 播放信息])`，
+    // 两者的成败都不影响下载。
+    let play_info = async {
+        if config.cache_play_info {
+            match super::update::fetch_play_info(inner.env.as_ref(), &config, &local).await {
+                Ok(patch) => {
+                    if patch.touches_entry() {
+                        inner.update_entry(cid, |e| patch.apply(e));
+                    }
+                    super::update::spawn_subtitle_files(&config, patch.subtitle_files);
+                }
+                Err(e) => tracing::warn!("缓存播放信息失败：{e}"),
+            }
+        }
+    };
+    tokio::join!(download_cover(&local, &config), play_info);
 
     if !inner.is_current(cid) {
         return;
@@ -609,7 +668,9 @@ async fn download_danmaku(
         return true;
     }
     inner.set_status(cid, DownloadStatus::GetDanmaku);
-    match fetch_danmaku(inner, cid, local.info.total_time_milli, config).await {
+    match super::update::fetch_danmaku(inner.env.as_ref(), config, cid, local.info.total_time_milli)
+        .await
+    {
         Ok(bytes) => match write_file(&file, &bytes) {
             Ok(()) => true,
             Err(e) => {
@@ -624,32 +685,6 @@ async fn download_danmaku(
             false
         }
     }
-}
-
-async fn fetch_danmaku(
-    inner: &Arc<Inner>,
-    cid: i64,
-    total_time_milli: i64,
-    config: &Config,
-) -> Result<Vec<u8>, String> {
-    let segments = task::danmaku_segments(total_time_milli)
-        .ok_or_else(|| format!("弹幕分段数不对：时长 {total_time_milli}"))?;
-    let ctx = inner.env.danmaku_context().await?;
-    let transport = ReqwestTransport::new(config.transport.clone());
-    let first = crate::grpc_danmaku::fetch_segment(&transport, &ctx, cid, 1, 1)
-        .await
-        .map_err(|e| e.to_string())?;
-    let mut rest = Vec::new();
-    for (from, to) in task::danmaku_batches(segments) {
-        let batch = futures_util::future::join_all(
-            (from..=to).map(|i| crate::grpc_danmaku::fetch_segment(&transport, &ctx, cid, i, 1)),
-        )
-        .await;
-        for r in batch {
-            rest.push(r.map_err(|e| e.to_string())?);
-        }
-    }
-    crate::danmaku::merge_segments(&first, &rest).map_err(|e| e.to_string())
 }
 
 /// 基线 `_downloadCover`：已有就不下；失败不影响下载。
@@ -929,8 +964,17 @@ mod tests {
         fn danmaku_context(&self) -> BoxFuture<'static, Result<RequestContext, String>> {
             Box::pin(async { Err("测试里不取弹幕".to_owned()) })
         }
-        fn sponsor_block(&self) -> Option<(RequestContext, String)> {
-            None
+        fn sponsor_block_enabled(&self) -> bool {
+            false
+        }
+        fn sponsor_block_server(&self) -> (RequestContext, String) {
+            (crate::defaults::anonymous_context(), String::new())
+        }
+        fn web_auth(&self, _api: WebApi) -> BoxFuture<'static, Result<PlayAuth, String>> {
+            Box::pin(async { Err("测试里不请求".to_owned()) })
+        }
+        fn main_logged_in(&self) -> bool {
+            false
         }
     }
 

@@ -15,8 +15,8 @@
 
 pub mod live_area;
 pub mod live_area_detail;
-pub mod live_follow;
 pub mod live_feedback;
+pub mod live_follow;
 pub mod live_search;
 
 use std::cell::RefCell;

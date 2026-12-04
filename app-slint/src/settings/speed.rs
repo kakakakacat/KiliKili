@@ -181,6 +181,7 @@ fn open_add_dialog() {
             title: "添加倍速".to_owned(),
             text: String::new(),
             hint: "自定义倍速",
+            suffix: "",
             on_ok: add_ok,
         };
     });

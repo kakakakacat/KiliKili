@@ -93,6 +93,8 @@ export global DetailFeed {
     in property <FeedPhase> related-phase: FeedPhase.loading;
     // 设置「视频页显示相关视频」（#618，基线 `showRelatedVideo`）：关了不取、不摆。
     in property <bool> show-related: true;
+    // 设置「显示视频评论」（#621，基线 `showVideoReply`）：关了只有「简介」标签。
+    in property <bool> show-reply: true;
 
     callback retry();
     callback refresh();
@@ -769,7 +771,7 @@ component Tabs inherits HorizontalLayout {
     height: 42px;
     padding-left: 4px;
     alignment: start;
-    for label[i] in ["简介", "评论 " + ReplyFeed.count]: Rectangle {
+    for label[i] in DetailFeed.show-reply ? ["简介", "评论 " + ReplyFeed.count] : ["简介"]: Rectangle {
         width: tab-text.preferred-width + 28px;
         tab-text := Text {
             text: label;

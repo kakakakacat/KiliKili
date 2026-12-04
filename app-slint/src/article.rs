@@ -523,6 +523,8 @@ fn show(l: Loaded, fresh: bool) {
             return;
         };
         let ui = app.global::<ArticleFeed>();
+        // 动态设置「动态/专栏详情页展示底部操作栏」（#621，基线 `showDynActionBar`）。
+        ui.set_show_action_bar(crate::store::current_settings().bool("showDynActionBar"));
         ui.set_title(l.title.clone().unwrap_or_default().into());
         ui.set_author_name(l.author_name.clone().unwrap_or_default().into());
         let face = thumb(l.author_face.as_deref().unwrap_or_default());
@@ -570,7 +572,7 @@ fn show(l: Loaded, fresh: bool) {
         load_images(s, face);
     });
     if target.oid > 0 {
-        crate::reply::open(target, up_mid, None, &comment_count, true);
+        crate::reply::open(target, up_mid, None, None, &comment_count, true);
     } else {
         crate::reply::unavailable("这篇没有评论区", &comment_count);
     }

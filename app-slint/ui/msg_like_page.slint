@@ -1,0 +1,786 @@
+// 收到的赞、点赞详情与系统通知（#555，EPIC #354 模块 8）。照 Flutter
+// `LikeMePage` / `LikeDetailPage` / `SysMsgPage`：
+//
+// - 收到的赞：「最新」「累计」两段，多人头像叠放、「等 N 人」、本次新消息
+//   标签、被赞内容摘要、时间、右侧图与「不再通知」图标；长按 / 右键菜单
+//   （删除、不再通知 / 接收通知，都先确认，「接收通知」不确认）。
+// - 点赞详情：顶部「类型: 标题」入口、点赞用户列表（点头像 / 条目进空间）。
+// - 系统通知：标题、本次新消息标签、正文（可点链接）、右下时间；长按 / 右键
+//   确认删除。
+//
+// 取数、翻页、到底判定、本次新消息标记、正文切段与点开去哪都在 Rust
+// （src/msg_like.rs、src/sys_msg.rs 与 bili_domain::msg / msg_nav、
+// bili_api::msg_text），这里只摆放、把点击交回去。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { MenuRow, ConfirmLayer } from "history_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { TopBar } from "follow_page.slint";
+import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// 「收到的赞」的一条。
+export struct LikeRow {
+    // 非空时在这一条上方画分段标题（「最新」「累计」）。
+    header: string,
+    // 昵称（主色）+「 等N人」+「 赞了我的xx」。
+    title: [ReplyTextSpan],
+    fresh: bool,
+    // 头像：1 人时一个 45×45（可点进空间），多人时最多 4 个 30×30 叠放。
+    face-count: int,
+    face0: image,
+    face1: image,
+    face2: image,
+    face3: image,
+    // 被赞内容的标题（空串不显示，最多 3 行）。
+    subtitle: string,
+    time: string,
+    has-image: bool,
+    image: image,
+    // 这条已「不再通知」（`notice_state == 1`）。
+    notice-off: bool,
+}
+
+// 点赞详情里的一个人。
+export struct LikeUserRow {
+    face: image,
+    name: string,
+    time: string,
+}
+
+// 系统通知的一条。
+export struct SysMsgRow {
+    title: string,
+    fresh: bool,
+    content: [ReplyTextSpan],
+    time: string,
+}
+
+export global MsgLike {
+    // ---- 收到的赞。
+    in property <[LikeRow]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+
+    // ---- 点赞详情。
+    in property <string> detail-card;
+    in property <[LikeUserRow]> detail-items;
+    in property <FeedPhase> detail-phase: FeedPhase.loading;
+    in property <string> detail-error;
+    in property <FooterPhase> detail-footer;
+    in property <string> detail-footer-error;
+    in property <int> detail-scroll-token;
+
+    // ---- 系统通知。
+    in property <[SysMsgRow]> sys-items;
+    in property <FeedPhase> sys-phase: FeedPhase.loading;
+    in property <string> sys-error;
+    in property <FooterPhase> sys-footer;
+    in property <string> sys-footer-error;
+    in property <int> sys-scroll-token;
+
+    // ---- 长按菜单（空列表不显示）与确认框（标题空串不显示）。
+    in property <[string]> menu-items;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+
+    // 列表：0 收到的赞、1 点赞详情、2 系统通知。
+    callback refresh(int);
+    callback load-more(int);
+    callback retry(int);
+    callback clicked(int, int);
+    callback face-clicked(int, int);
+    callback long-pressed(int, int);
+    // 系统通知正文里第 n 行的链接。
+    callback link(int, string);
+    callback card-clicked();
+    callback settings();
+    callback menu-pick(int);
+    callback menu-close();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+// 可长按的一行：按下 500ms 没松开算长按，右键直接算。
+component PressRow inherits Rectangle {
+    callback clicked();
+    callback long-pressed();
+    in property <bool> pressable: true;
+    property <bool> armed;
+    property <bool> swallow-click;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if !root.pressable {
+                return;
+            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.long-pressed();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        moved => {
+            root.armed = false;
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.long-pressed();
+        }
+    }
+
+    @children
+}
+
+component Avatar inherits Rectangle {
+    in property <image> source;
+    border-radius: self.width / 2;
+    clip: true;
+    background: Theme.surface-container-highest;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: ImageFit.cover;
+    }
+}
+
+component FreshLabel inherits Rectangle {
+    width: fresh-text.preferred-width + 12px;
+    height: 20px;
+    border-radius: 4px;
+    background: Theme.primary-container;
+    fresh-text := Text {
+        text: "本次新消息";
+        font-size: 12px;
+        font-weight: 700;
+        color: Theme.on-secondary-container;
+    }
+}
+
+// 分隔线（基线 Divider：indent 72、endIndent 20）。
+// 位置在使用处给（组件根上访问不到 parent）。
+component Divider inherits Rectangle {
+    x: 72px;
+    height: 1px;
+    background: #8080801a;
+}
+
+component LikeItem inherits Rectangle {
+    in property <LikeRow> item;
+    callback clicked();
+    callback face-clicked();
+    callback long-pressed();
+    property <length> head: item.header != "" ? 28px : 0px;
+    property <length> trail: (item.has-image ? 45px : 0px) + (item.notice-off ? 22px : 0px) + (item.has-image || item.notice-off ? 16px : 0px);
+    height: head + max(col.preferred-height + 20px, 69px);
+
+    if item.header != "": Text {
+        x: 16px;
+        y: 6px;
+        text: item.header;
+        font-size: 14px;
+        font-weight: 500;
+        color: Theme.primary;
+    }
+
+    PressRow {
+        y: root.head;
+        width: root.width;
+        height: root.height - root.head;
+        clicked => {
+            root.clicked();
+        }
+        long-pressed => {
+            root.long-pressed();
+        }
+
+        if item.face-count <= 1: Avatar {
+            x: 16px;
+            y: 12px;
+            width: 45px;
+            height: 45px;
+            source: item.face0;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.face-clicked();
+                }
+            }
+        }
+        // 多人：2×2 叠放（基线 left 15*(j%2)、top 15*(j~/2)）。
+        if item.face-count > 1: Rectangle {
+            x: 16px;
+            y: 12px;
+            width: 45px;
+            height: 45px;
+            Avatar {
+                x: 0;
+                y: 0;
+                width: 30px;
+                height: 30px;
+                source: item.face0;
+            }
+
+            Avatar {
+                x: 15px;
+                y: 0;
+                width: 30px;
+                height: 30px;
+                source: item.face1;
+            }
+
+            if item.face-count > 2: Avatar {
+                x: 0;
+                y: 15px;
+                width: 30px;
+                height: 30px;
+                source: item.face2;
+            }
+            if item.face-count > 3: Avatar {
+                x: 15px;
+                y: 15px;
+                width: 30px;
+                height: 30px;
+                source: item.face3;
+            }
+        }
+
+        col := VerticalLayout {
+            x: 16px + 45px + 16px;
+            y: 10px;
+            width: root.width - self.x - 20px - root.trail;
+            height: self.preferred-height;
+            spacing: 4px;
+            ReplyText {
+                spans: item.title;
+                max-lines: 2;
+                font-size: 14px;
+                text-color: Theme.on-surface-variant;
+                link => {
+                    root.clicked();
+                }
+            }
+
+            if item.fresh: HorizontalLayout {
+                alignment: start;
+                FreshLabel { }
+            }
+            if item.subtitle != "": Text {
+                text: item.subtitle;
+                font-size: 14px;
+                color: Theme.outline;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 3 * 21px;
+            }
+            Text {
+                text: item.time;
+                font-size: 13px;
+                color: Theme.outline;
+            }
+        }
+
+        if item.has-image: Rectangle {
+            x: root.width - 16px - (item.notice-off ? 22px : 0px) - self.width;
+            y: (parent.height - self.height) / 2;
+            width: 45px;
+            height: 45px;
+            border-radius: 8px;
+            clip: true;
+            background: Theme.surface-container-highest;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.image;
+                image-fit: ImageFit.cover;
+            }
+        }
+        if item.notice-off: Image {
+            x: root.width - 16px - self.width;
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            source: @image-url("icons/notifications_off.svg");
+            colorize: Theme.outline;
+        }
+
+        Divider {
+            y: parent.height - 1px;
+            width: parent.width - 92px;
+        }
+    }
+}
+
+component LikeUserItem inherits Rectangle {
+    in property <LikeUserRow> item;
+    callback clicked();
+    height: 69px;
+    PressRow {
+        pressable: false;
+        clicked => {
+            root.clicked();
+        }
+        Avatar {
+            x: 16px;
+            y: 12px;
+            width: 45px;
+            height: 45px;
+            source: item.face;
+        }
+
+        VerticalLayout {
+            x: 77px;
+            y: 0;
+            width: root.width - self.x - 20px;
+            height: root.height;
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 0;
+                Text {
+                    text: item.name;
+                    font-size: 14px;
+                    color: Theme.primary;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: " 赞了我";
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    color: Theme.on-surface-variant;
+                }
+            }
+
+            Text {
+                text: item.time;
+                font-size: 13px;
+                color: Theme.outline;
+            }
+        }
+
+        Divider {
+            y: parent.height - 1px;
+            width: parent.width - 92px;
+        }
+    }
+}
+
+component SysMsgItem inherits Rectangle {
+    in property <SysMsgRow> item;
+    callback long-pressed();
+    callback link(string);
+    height: col.preferred-height + 20px;
+    PressRow {
+        clicked => { }
+        long-pressed => {
+            root.long-pressed();
+        }
+        col := VerticalLayout {
+            x: 16px;
+            y: 10px;
+            width: root.width - 36px;
+            height: self.preferred-height;
+            spacing: 4px;
+            Text {
+                text: item.title;
+                font-size: 16px;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+
+            if item.fresh: HorizontalLayout {
+                alignment: start;
+                FreshLabel { }
+            }
+            ReplyText {
+                spans: item.content;
+                font-size: 14px;
+                text-color: Theme.on-surface;
+                link(l) => {
+                    root.link(l);
+                }
+            }
+
+            Text {
+                text: item.time;
+                horizontal-alignment: right;
+                font-size: 13px;
+                color: Theme.outline;
+                overflow: elide;
+            }
+        }
+
+        Divider {
+            y: parent.height - 1px;
+            width: parent.width - 92px;
+        }
+    }
+}
+
+// 列表外壳：加载骨架、空态 / 错误、到底加载与页脚。行放在 @children。
+component ListShell inherits Rectangle {
+    in property <int> list;
+    in property <bool> has-items;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    in property <length> list-height;
+
+    changed scroll-token => {
+        sv.content-y = 0;
+    }
+
+    property <bool> show-list: phase == FeedPhase.ready && has-items;
+
+    function maybe-load-more() {
+        if show-list && footer == FooterPhase.idle {
+            if -sv.content-y + sv.visible-height + root.height / 2 >= sv.content-height {
+                MsgLike.load-more(list);
+            }
+        }
+    }
+
+    sv := ScrollView {
+        width: root.width;
+        height: root.height;
+        content-height: show-list ? root.list-height + 64px + 100px : root.height;
+
+        if !show-list && phase == FeedPhase.loading: Rectangle {
+            width: root.width;
+            height: root.height;
+            clip: true;
+            // 骨架（基线 MsgFeedTopSkeleton）。
+            for c in 12: Rectangle {
+                x: 0;
+                y: c * 72px;
+                width: root.width;
+                height: 72px;
+                Rectangle {
+                    x: 16px;
+                    width: 45px;
+                    height: 45px;
+                    border-radius: 22.5px;
+                    background: Theme.surface-container-highest;
+                }
+
+                Rectangle {
+                    x: 77px;
+                    y: 22px;
+                    width: min(100px, parent.width - 90px);
+                    height: 11px;
+                    border-radius: 4px;
+                    background: Theme.surface-container-highest;
+                }
+
+                Rectangle {
+                    x: 77px;
+                    y: 42px;
+                    width: min(125px, parent.width - 90px);
+                    height: 11px;
+                    border-radius: 4px;
+                    background: Theme.surface-container-highest;
+                }
+            }
+        }
+        if !show-list && phase != FeedPhase.loading: EmptyState {
+            width: root.width;
+            height: root.height;
+            text: phase == FeedPhase.error ? root.error : "没有数据";
+            retry => {
+                MsgLike.retry(list);
+            }
+        }
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.list-height;
+            visible: show-list;
+            @children
+        }
+
+        if show-list: Footer {
+            x: 0;
+            y: root.list-height;
+            width: root.width;
+            height: 64px;
+            footer: root.footer;
+            footer-error: root.footer-error;
+            retry => {
+                MsgLike.retry(list);
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}
+
+export component LikeMePage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "收到的赞";
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/refresh.svg");
+                clicked => {
+                    MsgLike.refresh(0);
+                }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/settings.svg");
+                clicked => {
+                    MsgLike.settings();
+                }
+            }
+        }
+
+        body := Rectangle {
+            ListShell {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                list: 0;
+                has-items: MsgLike.items.length > 0;
+                phase: MsgLike.phase;
+                error: MsgLike.error;
+                footer: MsgLike.footer;
+                footer-error: MsgLike.footer-error;
+                scroll-token: MsgLike.scroll-token;
+                list-height: col.preferred-height;
+                col := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: body.width;
+                    height: self.preferred-height;
+                    for item[i] in MsgLike.items: LikeItem {
+                        item: item;
+                        clicked => {
+                            MsgLike.clicked(0, i);
+                        }
+                        face-clicked => {
+                            MsgLike.face-clicked(0, i);
+                        }
+                        long-pressed => {
+                            MsgLike.long-pressed(0, i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component LikeDetailPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "点赞详情";
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/refresh.svg");
+                clicked => {
+                    MsgLike.refresh(1);
+                }
+            }
+        }
+
+        body := Rectangle {
+            ListShell {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                list: 1;
+                // 基线成功后即使没有人也照样画顶部卡片与空列表。
+                has-items: true;
+                phase: MsgLike.detail-phase;
+                error: MsgLike.detail-error;
+                footer: MsgLike.detail-footer;
+                footer-error: MsgLike.detail-footer-error;
+                scroll-token: MsgLike.detail-scroll-token;
+                list-height: col.preferred-height;
+                col := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: body.width;
+                    height: self.preferred-height;
+                    if MsgLike.detail-card != "": Rectangle {
+                        height: card-text.preferred-height + 32px;
+                        background: card-touch.has-hover ? Theme.hover-fill : transparent;
+                        card-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                MsgLike.card-clicked();
+                            }
+                        }
+
+                        card-text := Text {
+                            x: 16px;
+                            width: parent.width - 40px;
+                            text: MsgLike.detail-card;
+                            font-size: 16px;
+                            color: Theme.on-surface;
+                            wrap: word-wrap;
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: #8080801a;
+                        }
+                    }
+                    for item[i] in MsgLike.detail-items: LikeUserItem {
+                        item: item;
+                        clicked => {
+                            MsgLike.face-clicked(1, i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SysMsgPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "系统通知";
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/refresh.svg");
+                clicked => {
+                    MsgLike.refresh(2);
+                }
+            }
+        }
+
+        body := Rectangle {
+            ListShell {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                list: 2;
+                has-items: MsgLike.sys-items.length > 0;
+                phase: MsgLike.sys-phase;
+                error: MsgLike.sys-error;
+                footer: MsgLike.sys-footer;
+                footer-error: MsgLike.sys-footer-error;
+                scroll-token: MsgLike.sys-scroll-token;
+                list-height: col.preferred-height;
+                col := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: body.width;
+                    height: self.preferred-height;
+                    for item[i] in MsgLike.sys-items: SysMsgItem {
+                        item: item;
+                        long-pressed => {
+                            MsgLike.long-pressed(2, i);
+                        }
+                        link(l) => {
+                            MsgLike.link(i, l);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 长按菜单与确认框（基线 SimpleDialog / showConfirmDialog），挂在 app 根上。
+export component MsgLikeLayer inherits Rectangle {
+    if MsgLike.menu-items.length > 0: Rectangle {
+        background: #00000052;
+        TouchArea {
+            clicked => {
+                MsgLike.menu-close();
+            }
+        }
+
+        Rectangle {
+            width: min(root.width - 48px, 280px);
+            height: box.preferred-height;
+            border-radius: 24px;
+            background: Theme.surface-container-highest;
+            clip: true;
+            TouchArea { }
+            box := VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                for m[i] in MsgLike.menu-items: MenuRow {
+                    has-icon: false;
+                    height: 46px;
+                    text: m;
+                    clicked => {
+                        MsgLike.menu-pick(i);
+                    }
+                }
+            }
+        }
+    }
+    if MsgLike.confirm-title != "": ConfirmLayer {
+        title: MsgLike.confirm-title;
+        text: MsgLike.confirm-text;
+        ok: "确认";
+        accept => {
+            MsgLike.confirm-accept();
+        }
+        cancel => {
+            MsgLike.confirm-cancel();
+        }
+    }
+}

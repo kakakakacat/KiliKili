@@ -565,3 +565,119 @@ mod unread_tests {
         assert!(!s.contains(7));
     }
 }
+
+// ------------------------------------------- 收到的赞 / 系统通知的翻页（#555）
+
+impl LikeFeed {
+    /// 「收到的赞」这一页之后还有没有下一页（基线 `LikeMeController`）。
+    ///
+    /// 只看 `total` 段：`cursor.is_end` 为真，或 `total.items` 是空列表就算
+    /// 到底。`total` 整段缺时基线的 `isNullOrEmpty == true` 不成立，**不算**
+    /// 到底——照搬，下一页带着空游标再取一次。
+    #[must_use]
+    pub fn reached_end(&self) -> bool {
+        self.total.as_ref().is_some_and(|t| {
+            t.cursor.as_ref().and_then(|c| c.is_end) == Some(true) || t.items.is_empty()
+        })
+    }
+}
+
+/// 点赞详情取完一页后到没到底（基线 `LikeDetailController`）。
+///
+/// `loaded` 是加上这一页之后的总条数，`page_len` 是这一页的条数。空页到底
+/// （基线 `endIfNullOrEmpty`）；否则凑够 `counts` 人到底。基线不看响应里的
+/// `page.is_end`，照搬。
+#[must_use]
+pub fn like_detail_reached_end(loaded: usize, page_len: usize, counts: i64) -> bool {
+    page_len == 0 || i64::try_from(loaded).unwrap_or(i64::MAX) >= counts
+}
+
+/// 系统通知一页的两个游标（基线 `SysMsgController`）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SysMsgCursors {
+    /// 下一页请求带的游标：本页最后一条的 `cursor`；空页不变（`None`）。
+    pub next: Option<i64>,
+    /// 要回写的已读游标（`update_cursor`）：只在第一页、且非空时给，取
+    /// 第一条（最新）的 `cursor`。
+    pub ack: Option<i64>,
+}
+
+/// 见 [`SysMsgCursors`]。`first_page` 是「请求时游标为空」。
+#[must_use]
+pub fn sys_msg_cursors(items: &[SysMsgItem], first_page: bool) -> SysMsgCursors {
+    SysMsgCursors {
+        next: items.last().and_then(|i| i.cursor),
+        ack: if first_page {
+            items.first().and_then(|i| i.cursor)
+        } else {
+            None
+        },
+    }
+}
+
+#[cfg(test)]
+mod paging_tests {
+    use super::*;
+
+    fn like(id: i64) -> LikeFeedItem {
+        LikeFeedItem {
+            id: Some(id),
+            ..LikeFeedItem::default()
+        }
+    }
+
+    #[test]
+    fn like_feed_end_only_looks_at_total() {
+        let mut feed = LikeFeed::default();
+        assert!(!feed.reached_end(), "total 整段缺不算到底");
+        feed.total = Some(LikeTotal {
+            cursor: None,
+            items: vec![like(1)],
+        });
+        assert!(!feed.reached_end());
+        feed.total = Some(LikeTotal {
+            cursor: Some(FeedCursor {
+                is_end: Some(true),
+                ..FeedCursor::default()
+            }),
+            items: vec![like(1)],
+        });
+        assert!(feed.reached_end());
+        feed.total = Some(LikeTotal::default());
+        assert!(feed.reached_end(), "空列表到底");
+    }
+
+    #[test]
+    fn like_detail_ends_on_empty_page_or_enough_people() {
+        assert!(like_detail_reached_end(10, 0, 30));
+        assert!(!like_detail_reached_end(20, 20, 30));
+        assert!(like_detail_reached_end(30, 10, 30));
+        assert!(
+            like_detail_reached_end(5, 5, 0),
+            "counts 缺（0）时一页就到底"
+        );
+    }
+
+    #[test]
+    fn sys_msg_cursors_take_last_for_next_and_first_for_ack() {
+        let items = [
+            SysMsgItem {
+                cursor: Some(30),
+                ..SysMsgItem::default()
+            },
+            SysMsgItem {
+                cursor: Some(10),
+                ..SysMsgItem::default()
+            },
+        ];
+        assert_eq!(
+            sys_msg_cursors(&items, true),
+            SysMsgCursors {
+                next: Some(10),
+                ack: Some(30)
+            }
+        );
+        assert_eq!(sys_msg_cursors(&items, false).ack, None);
+        assert_eq!(sys_msg_cursors(&[], true), SysMsgCursors::default());
+    }
+}

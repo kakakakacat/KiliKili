@@ -94,6 +94,9 @@ import { LiveAreaPage } from "live_area.slint";
 export { LiveTags, LiveTagItem } from "live_area.slint";
 import { LiveAreaDetailPage } from "live_area_detail.slint";
 export { LiveAreaDetail, LiveAreaCell } from "live_area_detail.slint";
+// 直播搜索（#574）。
+import { LiveSearchPage } from "live_search.slint";
+export { LiveSearch, LiveSearchUser } from "live_search.slint";
 import { MsgEntry, WhisperPage, WhisperSecPage, WhisperLayer, Whisper } from "whisper_page.slint";
 import { MsgFeedPage, MsgFeedLayer, MsgFeed } from "msg_feed_page.slint";
 export { MsgFeed, MsgFeedRow } from "msg_feed_page.slint";
@@ -438,6 +441,8 @@ export component AppWindow inherits Window {
             follow-search-page.focus-input();
         } else if page == 33 {
             space-search-page.focus-input();
+        } else if page == 72 {
+            live-search-page.focus-input();
         }
     }
 
@@ -1222,6 +1227,14 @@ export component AppWindow inherits Window {
         // 直播分区详情（#573）。
         LiveAreaDetailPage {
             visible: page == 70;
+            back => {
+                root.back();
+            }
+        }
+
+        // 直播搜索（#574）：常驻，从直播间返回时输入与结果都还在。
+        live-search-page := LiveSearchPage {
+            visible: page == 72;
             back => {
                 root.back();
             }

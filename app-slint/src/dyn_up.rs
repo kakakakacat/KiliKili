@@ -93,7 +93,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.set_ups(ups_model.clone().into());
     ui.set_show_live(SHOW_LIVE);
     ui.on_toggle_live(toggle_live);
-    ui.on_live_follow(|| toast("「直播关注」还没迁移到这个版本"));
+    ui.on_live_follow(crate::feeds::live_follow::open);
     ui.on_pick(pick);
     ui.on_space(space);
     ui.on_load_more(|| load(false));

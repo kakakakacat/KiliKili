@@ -89,6 +89,10 @@ export { LiveDmBlock } from "live_dm_block.slint";
 export { LiveRoom, LiveRouteRow } from "live_room.slint";
 export { LiveSend, LiveEmotePack, LiveEmoteCell } from "live_send.slint";
 export { LiveRank, LiveRankRow } from "live_rank.slint";
+// 关注的直播（#575）。
+import { LiveFollowPage } from "live_follow.slint";
+export { LiveFollow } from "live_follow.slint";
+export { LiveFollowUp } from "live_page.slint";
 // 直播「全部标签」（#572）。
 import { LiveAreaPage } from "live_area.slint";
 export { LiveTags, LiveTagItem } from "live_area.slint";
@@ -1214,6 +1218,14 @@ export component AppWindow inherits Window {
 
         // 直播「全部标签」（#572）。
         if page == 64: LiveAreaPage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 关注的直播（#575）。
+        LiveFollowPage {
+            visible: page == 74;
             back => {
                 root.back();
             }

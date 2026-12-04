@@ -1,0 +1,242 @@
+// 直播弹幕屏蔽页（#571，EPIC #355 模块 9）。照 Flutter `LiveDmBlockPage`：两个标签
+// 「关键词」「用户」，各是一串可点的条目（基线 `SearchText` 的 Wrap，间距 12），点一条
+// 弹「确定删除该规则？」；右下角「添加」弹输入框。
+//
+// 取数、增删与离开时把规则交回直播间都在 Rust（src/live_room/dm_block.rs），这里只
+// 摆放、把点击交回去。
+import { Theme } from "theme.slint";
+import { ConfirmLayer, Tab, TextButton } from "history_page.slint";
+import { TopBar } from "follow_page.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export global LiveDmBlock {
+    // 0 关键词、1 用户。
+    in-out property <int> current-tab;
+    in property <[string]> keywords;
+    // 屏蔽的用户，显示昵称。
+    in property <[string]> users;
+    in property <bool> confirm-shown;
+    in property <bool> prompt-shown;
+    // 输入框是在加关键词（否则加用户：提示「UID」、数字键盘）。
+    in property <bool> prompt-keyword: true;
+
+    callback remove(int);
+    callback add();
+    callback prompt-accept(string);
+    callback prompt-cancel();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+// 一条规则（基线 `SearchText`：圆角 6、内边距 11×5）。
+component RuleChip inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: label.preferred-height + 10px;
+    width: label.preferred-width + 22px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.surface-container-highest : Theme.surface-container-low;
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        color: Theme.on-surface-variant;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 一个标签的内容：空时「没有数据」（基线 `scrollableError`）。
+component RuleList inherits Rectangle {
+    in property <[string]> items;
+    if root.items.length == 0: Text {
+        text: "没有数据";
+        font-size: 14px;
+        color: Theme.on-surface;
+    }
+    if root.items.length > 0: ScrollView {
+        // 底下给右下角的按钮让位（基线 bottom: padding.bottom + 100）。
+        content-height: flow.preferred-height + 12px + 100px;
+        flow := FlexboxLayout {
+            x: 12px;
+            y: 12px;
+            width: root.width - 24px;
+            height: self.preferred-height;
+            max-width: 100000px;
+            spacing: 12px;
+            cross-axis-line-alignment: start;
+            for t[i] in root.items: RuleChip {
+                text: t;
+                clicked => {
+                    LiveDmBlock.remove(i);
+                }
+            }
+        }
+    }
+}
+
+// 「关键词屏蔽」/「用户屏蔽」输入框（基线 `_addShieldKeyword`）。
+component PromptBox inherits Rectangle {
+    background: #00000052;
+    init => {
+        input.focus();
+    }
+    TouchArea {
+        clicked => {
+            LiveDmBlock.prompt-cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 340px);
+        height: box.preferred-height;
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 24px;
+            padding-bottom: 14px;
+            spacing: 16px;
+            Text {
+                text: LiveDmBlock.prompt-keyword ? "关键词屏蔽" : "用户屏蔽";
+                font-size: 22px;
+                color: Theme.on-surface;
+            }
+
+            Rectangle {
+                height: 52px;
+                border-radius: 4px;
+                border-width: input.has-focus ? 2px : 1px;
+                border-color: input.has-focus ? Theme.primary : Theme.outline;
+                Text {
+                    x: 14px;
+                    visible: !LiveDmBlock.prompt-keyword && input.text == "";
+                    text: "UID";
+                    font-size: 16px;
+                    color: Theme.outline;
+                }
+
+                input := TextInput {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    input-type: LiveDmBlock.prompt-keyword ? InputType.text : InputType.number;
+                    font-size: 16px;
+                    color: Theme.on-surface;
+                    selection-background-color: Theme.primary-container;
+                    vertical-alignment: center;
+                    single-line: true;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                TextButton {
+                    text: "取消";
+                    tint: Theme.outline;
+                    clicked => {
+                        LiveDmBlock.prompt-cancel();
+                    }
+                }
+
+                TextButton {
+                    text: "确定";
+                    clicked => {
+                        LiveDmBlock.prompt-accept(input.text);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component LiveDmBlockPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "弹幕屏蔽";
+            back => {
+                root.back();
+            }
+        }
+
+        Rectangle {
+            height: 47px;
+            for t[i] in ["关键词", "用户"]: Tab {
+                x: i * parent.width / 2;
+                y: 0;
+                width: parent.width / 2;
+                text: t;
+                selected: i == LiveDmBlock.current-tab;
+                clicked => {
+                    LiveDmBlock.current-tab = i;
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.outline-variant.with-alpha(0.5);
+            }
+        }
+
+        body := Rectangle {
+            // 两个标签各留各的滚动位置（基线 `KeepAliveWrapper`）。
+            RuleList {
+                visible: LiveDmBlock.current-tab == 0;
+                items: LiveDmBlock.keywords;
+            }
+
+            RuleList {
+                visible: LiveDmBlock.current-tab == 1;
+                items: LiveDmBlock.users;
+            }
+        }
+    }
+
+    // 右下角「添加」（基线 FloatingActionButton）。
+    Rectangle {
+        x: parent.width - self.width - 16px;
+        y: parent.height - self.height - 16px;
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: Theme.primary-container;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000033;
+        Image {
+            source: @image-url("icons/add.svg");
+            width: 24px;
+            height: 24px;
+            colorize: Theme.on-secondary-container;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                LiveDmBlock.add();
+            }
+        }
+    }
+
+    if LiveDmBlock.confirm-shown: ConfirmLayer {
+        title: "确定删除该规则？";
+        text: "";
+        ok: "确定";
+        accept => {
+            LiveDmBlock.confirm-accept();
+        }
+        cancel => {
+            LiveDmBlock.confirm-cancel();
+        }
+    }
+
+    if LiveDmBlock.prompt-shown: PromptBox { }
+}

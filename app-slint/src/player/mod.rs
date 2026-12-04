@@ -170,6 +170,7 @@ pub fn install(
     });
     p.on_live_refresh(crate::live_room::refresh);
     p.on_live_routes(crate::live_room::show_routes);
+    p.on_live_block(crate::live_room::dm_block::open);
     p.on_close(close);
     p.on_toggle_pause(toggle_pause);
     p.on_seek(seek);

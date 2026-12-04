@@ -51,6 +51,8 @@ export global Player {
     in property <string> live-quality;
     callback live-refresh();
     callback live-routes();
+    // 直播：底栏「屏蔽」打开直播弹幕屏蔽页（#571）。
+    callback live-block();
 
     // ---- 意图 ----
     // cid <= 0：取详情拿第一 P。
@@ -566,6 +568,15 @@ export component VideoPlayer inherits Rectangle {
                     value: Player.volume;
                     changed(v) => {
                         Player.set-volume(v);
+                    }
+                }
+
+                // 直播：屏蔽（#571，基线 `BottomControl` 的「屏蔽」，挨着弹幕开关）。
+                if Player.live: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/block.svg");
+                    clicked => {
+                        Player.live-block();
                     }
                 }
 

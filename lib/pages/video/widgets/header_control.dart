@@ -11,7 +11,6 @@ import 'package:kilikili/common/widgets/marquee.dart';
 import 'package:kilikili/common/widgets/player_bar.dart';
 import 'package:kilikili/http/danmaku.dart';
 import 'package:kilikili/services/rust/rust_misc.dart';
-import 'package:kilikili/http/live.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/http/video.dart';
 import 'package:kilikili/models/common/super_resolution_type.dart';
@@ -54,6 +53,7 @@ import 'package:kilikili/utils/storage_utils.dart';
 import 'package:kilikili/utils/subtitle_utils.dart';
 import 'package:kilikili/utils/utils.dart';
 import 'package:kilikili/utils/video_utils.dart';
+import 'package:kilikili/services/rust/rust_live_write.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:collection/collection.dart';
@@ -284,9 +284,9 @@ class HeaderControl extends StatefulWidget {
     if (Accounts.main.isLogin) {
       return autoWrapReportDialog(
         context,
-        ReportOptions.liveDanmakuReport,
-        withContent: ReportOptions.liveDanmakuReportCheck,
-        contentRequired: ReportOptions.liveDanmakuReportCheck,
+        RustLiveWrite.reportOptions(),
+        withContent: RustLiveWrite.reportWithContent,
+        contentRequired: RustLiveWrite.reportWithContent,
         (reasonType, reasonDesc, banUid) {
           // if (banUid) {
           //   final filter = ctr.filters;
@@ -299,11 +299,10 @@ class HeaderControl extends StatefulWidget {
           //   }
           //   RustMisc.danmakuFilterAdd(filter: extra.mid, type: 2);
           // }
-          return LiveHttp.liveDmReport(
+          return RustLiveWrite.dmReport(
             roomId: roomId,
             mid: extra.mid,
             msg: msg,
-            reason: ReportOptions.liveDanmakuReport['']![reasonType]!,
             reasonId: reasonType,
             dmType: extra.dmType,
             idStr: extra.id,

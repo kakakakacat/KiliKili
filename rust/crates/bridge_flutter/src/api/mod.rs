@@ -22,6 +22,7 @@ pub mod init;
 pub mod list_retry;
 pub mod live;
 pub mod live_danmaku;
+pub mod live_write;
 pub mod login;
 pub mod media_select;
 pub mod misc;

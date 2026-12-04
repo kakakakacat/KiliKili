@@ -316,3 +316,15 @@ csrf 在查询串。与基线不同的一处：multipart 的文件名是固定�
 签名覆盖的查询串里（与基线 `WbiSign.makSign` 同）。与基线不同的两处：删除
 不再带从没有调用点传过的 `dyn_type` / `rid_str`；`biz_id`、`raw_text` 缺值时
 发空串而不是 `null`。都没有登录态真机验证。
+
+
+## 2026-12-04：直播写操作迁入 Rust（#563）
+
+`LiveHttp` 剩下的写接口（`/msg/send`、`likeReportV3`、`AddShieldKeyword` /
+`DelShieldKeyword`、`/liveact/shield_user`、`dMReport/Report`、
+`/av/v1/SuperChat/report`、`set_fav_tag`、`index/feedback`）搬到
+`bili_api::live_write`，字段与基线逐键一致；举报理由表在 `bili_domain::live`。
+账号按接口表：点赞上报落 `heartbeat`（csrf 也取它的，并且在 WBI 签名覆盖的
+表单里），不感兴趣落 `recommend`，其余落主账号。与基线不同的两处：发弹幕的
+体从 dio `FormData`（multipart）改成 urlencoded 表单，字段不变；无调用点的
+`/liveact/user_silent` 删掉没迁。都没有登录态真机验证。

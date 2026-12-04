@@ -6,7 +6,8 @@
 //!
 //! **不在本模块**：
 //! - 弹幕长连接（S11b / issue #62）——见 `live_danmaku` 与 ADR-014；
-//! - 发弹幕、屏蔽词、点赞上报等写操作——归 ADR-013（#50）。
+//! - 发弹幕、屏蔽词、点赞上报等写操作的请求——在 `bili_api::live_write`
+//!   （#563）；它们用到的举报理由表放在本模块末尾（两个宿主共用）。
 //!
 //! ## 为什么卡片只有一个类型
 //!
@@ -17,6 +18,8 @@
 //! 这里在解析时就把壳拆掉，两条接口都产出 [`LiveRoomCard`]。
 
 use serde::Serialize;
+
+use crate::reply_action::ReportReason;
 
 /// 直播分区。
 ///
@@ -323,9 +326,9 @@ pub struct LiveSearchData {
 
 /// 被屏蔽的一个用户。
 ///
-/// 写操作（增删屏蔽用户，`liveShieldUser`）仍在 Dart 且归 ADR-013
-/// （#50），但它**直接构造本结构的 Dart 绑定**而不是另留一个等价模型
-/// ——ADR-011 补充七的做法，读写共用一个类型就没有两边漂移的机会。
+/// 写操作（增删屏蔽用户，`liveShieldUser`）的回执也是本结构
+/// （`bili_api::live_write::parse_shield_user`，#563）——ADR-011 补充七的
+/// 做法，读写共用一个类型就没有两边漂移的机会。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LiveShieldUser {
     pub uid: i64,
@@ -451,6 +454,47 @@ pub fn live_feed_reached_end(hint: LiveFeedEndHint, first_page: bool, loaded: us
     }
 }
 
+// ------------------------------------------------------------ 举报理由
+
+/// 直播弹幕 / 醒目留言的举报理由表（基线 `ReportOptions.liveDanmakuReport`，
+/// 只有一组、组名为空），顺序即界面顺序。`code` 是弹幕举报的 `reason_id`。
+///
+/// 两条举报接口都要的是**文案**（`reason`），弹幕举报另带码；醒目留言举报
+/// 把文案同时填进 `reason` 与 `reason_id`（基线如此，照抄）。文案由
+/// [`live_report_reason_label`] 按码查，宿主不必各自留一份表。
+#[must_use]
+pub fn live_report_reasons() -> Vec<ReportReason> {
+    vec![
+        r(1, "违法违规"),
+        r(2, "低俗色情"),
+        r(3, "垃圾广告"),
+        r(4, "辱骂引战"),
+        r(5, "政治敏感"),
+        r(6, "青少年不良信息"),
+        r(0, "其他"),
+    ]
+}
+
+const fn r(code: i64, label: &'static str) -> ReportReason {
+    ReportReason { code, label }
+}
+
+/// 按码查举报理由的文案。不在表里返回 `None`。
+#[must_use]
+pub fn live_report_reason_label(code: i64) -> Option<&'static str> {
+    live_report_reasons()
+        .into_iter()
+        .find(|x| x.code == code)
+        .map(|x| x.label)
+}
+
+/// 选了理由之后是否显示补充说明框。直播举报恒不显示（基线
+/// `liveDanmakuReportCheck` 恒为 `false`，也就谈不上必填）。
+#[must_use]
+pub const fn live_report_with_content(_reason: Option<i64>) -> bool {
+    false
+}
+
 #[cfg(test)]
 // 测试里 expect 是正确做法：前提不成立时就该崩掉并指出原因。
 #[allow(clippy::expect_used)]
@@ -499,5 +543,16 @@ mod tests {
             .expect("基线表里有颜值");
         assert_eq!(beauty.area_v2_id, Some(145));
         assert_eq!(beauty.area_v2_parent_id, Some(1));
+    }
+
+    #[test]
+    fn live_report_reasons_match_baseline() {
+        let codes: Vec<i64> = live_report_reasons().iter().map(|x| x.code).collect();
+        assert_eq!(codes, [1, 2, 3, 4, 5, 6, 0]);
+        assert_eq!(live_report_reason_label(0), Some("其他"));
+        assert_eq!(live_report_reason_label(6), Some("青少年不良信息"));
+        assert_eq!(live_report_reason_label(7), None);
+        assert!(!live_report_with_content(Some(0)));
+        assert!(!live_report_with_content(None));
     }
 }

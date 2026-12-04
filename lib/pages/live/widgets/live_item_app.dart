@@ -2,11 +2,11 @@ import 'package:kilikili/common/widgets/image/image_save.dart';
 import 'package:kilikili/common/widgets/video_card/cover_pill.dart';
 import 'package:kilikili/common/widgets/video_card/cover_scrim_card.dart';
 import 'package:kilikili/common/widgets/video_card/live_meta.dart';
-import 'package:kilikili/http/live.dart';
 import 'package:kilikili/services/rust/rust_live.dart';
 import 'package:kilikili/pages/search/widgets/search_text.dart';
 import 'package:kilikili/utils/page_utils.dart';
 import 'package:kilikili/utils/platform_utils.dart';
+import 'package:kilikili/services/rust/rust_live_write.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,10 +54,10 @@ class LiveCardVApp extends StatelessWidget {
           onTap: (_) async {
             Get.back();
             SmartDialog.showLoading(msg: '正在提交');
-            final res = await LiveHttp.liveFeedback(
-              item.roomid!,
-              r.id!,
-              r.idType!,
+            final res = await RustLiveWrite.feedback(
+              roomId: item.roomid!,
+              id: r.id!,
+              idType: r.idType!,
             );
             SmartDialog.dismiss();
             if (res.isSuccess) {

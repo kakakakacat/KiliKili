@@ -8,7 +8,8 @@
 //! - 「收到的赞」点一条去哪（`like_me/view.dart` 的 `onTap`）；
 //! - 消息入口红点的文字（`main/controller.dart` 的 `queryUnreadMsg`）。
 //!
-//! 换掉宿主时这三条都得原样存在，按 AGENTS.md §2 下沉到这里，两个宿主共用。
+//! 换掉宿主时这三条都得原样存在，按 AGENTS.md §2 下沉到这里。Flutter 已冻结
+//! （#582），冻结的 `lib/` 不改接；调用方是 Slint 的消息页（#553、#555）。
 
 use serde::Serialize;
 

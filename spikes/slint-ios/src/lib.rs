@@ -30,6 +30,9 @@
 //!   （空格分词，如 `seek 30 absolute`、`set speed 2`），或 `quality`：换到
 //!   `SPIKE_VIDEO2` / `SPIKE_AUDIO2` 这一对流并从当前位置续播（切清晰度）。
 
+// #206：与正式 App 用同一份字体安装代码（自带中文字体 + emoji 回退）。
+#[path = "../../../app-slint/src/fonts.rs"]
+mod fonts;
 mod interp;
 mod mpv;
 mod platform;
@@ -1169,6 +1172,17 @@ fn run() -> Result<(), slint::PlatformError> {
         _ => Mode::Gl,
     };
     let ui = AppWindow::new()?;
+    fonts::install();
+    {
+        let mut c = slint::fontique_012::shared_collection();
+        let han = fontique::FallbackKey::new(fontique::Script::from_bytes(*b"Hani"), None);
+        let ids: Vec<_> = c.fallback_families(han).collect();
+        let names: Vec<String> = ids
+            .into_iter()
+            .filter_map(|id| c.family(id).map(|f| f.name().to_owned()))
+            .collect();
+        log(&format!("装好字体后 fallback(Hani) = {names:?}"));
+    }
     ui.set_mode(format!("{mode:?}").into());
 
     // 帧计数放在渲染回调里：定时器跑了不代表画了。

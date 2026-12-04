@@ -512,6 +512,12 @@ UPSTREAM_TIP = 2dd24225b01a4d7b7aab6ac8eb3398c1bf1d0642
 新增 6 个（`bili-domain/src/account.rs`、它的 golden 测试与两份 fixture、`bridge_flutter/src/api/account.rs`、
 `lib/rust/api/account.dart`），见 §6 后的 #406 一节。
 
+2026-12-04（#563 分支，基于 main `34bf415af`）只记增量、没有整表重算：修改 **−1**、仅重命名 **−1**、实质 0
+（`lib/pages/live_room/send_danmaku/view.dart` 此前只被重命名提交触及、现转入实质 +1；`lib/http/live.dart` 整个删掉，
+此前已有实质改动，实质 −1、删除 **+1**；其余碰到的 `lib/http/api.dart`、`report.dart`、直播各页控制器与
+`header_control.dart` 此前已有实质改动）、新增 **+4**（`bili-api/src/live_write.rs`、`bridge_flutter/src/api/live_write.rs`、
+`lib/rust/api/live_write.dart`、`lib/services/rust/rust_live_write.dart`）。
+
 2026-12-01（#461 分支，基于 main `d0de90d61`）只记增量、没有整表重算：修改 **−2**、仅重命名 0、实质 **−2**
 （`lib/pages/member_like_arc/{controller,view}.dart` 并进 `member_coin_arc` 后删掉，两者此前已有实质改动；碰到的
 `lib/pages/member_home/**`、`lib/pages/member_coin_arc/**` 此前已有实质改动）、新增 **+5**（`app-slint/src/space_home.rs`、
@@ -781,7 +787,7 @@ ADR-011 决策四定下「迁一条路径就连同 Dart 原实现一起删」之
 | --- | ---: | --- |
 | `lib/models_new/` | 232 | 空间 60、直播 47、PGC 25、评论 18、视频 13、member 10，及历史、稍后再看、账号与其他已迁模型；包含 triple 两个模型 |
 | `lib/models/` | 14 | 旧用户资料/计数及 Hive 适配器、member 资料、登录配置、赛事、弹幕规则与取流模型，分区表 `RankType`（#340），搜索联想词 `SearchSuggestModel`（#361），搜索筛选项三份 `*_search_type.dart`（#363） |
-| `lib/http/` | 9 | `black`、`danmaku_block`、`fan`、`follow`、`login`、`match`、`music`、`pgc`、`user` |
+| `lib/http/` | 10 | `black`、`danmaku_block`、`fan`、`follow`、`live`（直播写操作，#563）、`login`、`match`、`music`、`pgc`、`user` |
 | `lib/grpc/` | 15 | metadata 生成代码 14 个，以及迁空的 `space.dart` |
 | `lib/tcp/` | 1 | 直播弹幕 TCP 宿主实现 |
 | `lib/pages/` | 1 | 无消费者的 REST 图文卡片 |
@@ -1549,15 +1555,3 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 
 按 §6 只记增量：新增 **+5**（两个 Rust 模块、`im_content_golden.rs` 与两份 fixture）；
 四个宿主文件此前已有实质改动，分类不变。
-
-### 系统通知正文分段、收到的赞跳转与消息入口红点（#551，2026-12-04）
-
-系统通知正文的切段（`#{文字}{链接}`、http / www 链接、`【av/BV】`、`（动态 id）` 与 av↔BV 换算）
-改由 `bili_api::msg_text` 给出「文字 / 链接(去向)」分段，`sys_msg/view.dart` 删掉正则与
-`IdUtils` 换算，只按 `SysMsgSegmentKind` 上色、接点击；收到的赞点一条去哪（`native_uri`
-为空或以 `?` 开头算无效、多人进详情、单人有效才跳）与消息入口红点（两项求和、任一失败保留
-上次值、0 不显示、超过 99 显示 `99+`）在 `bili_domain::msg_nav`，`like_me/view.dart` 与
-`main/controller.dart` 经 FRB `likeTap` / `msgBadge` 调用。同步上游时这几条规则改 Rust，
-不要把正则或判断加回 Dart。
-
-按 §6 只记增量：新增 **+2**（两个 Rust 模块）；三个宿主文件此前已有实质改动，分类不变。

@@ -31,10 +31,7 @@ export 'package:kilikili/rust/api/msg.dart'
         LikeFeedContent,
         LikeFeedItem,
         LikeLatest,
-        LikeTap,
-        LikeTapKind,
         LikeTotal,
-        MsgBadge,
         MsgDndSetting,
         MsgFeedUnread,
         ReplyFeed,
@@ -42,9 +39,7 @@ export 'package:kilikili/rust/api/msg.dart'
         ReplyFeedItem,
         SessionSs,
         SingleUnread,
-        SysMsgItem,
-        SysMsgSegment,
-        SysMsgSegmentKind;
+        SysMsgItem;
 
 /// 消息中心与私信设置的取数路径（S12 / issue #63）。
 ///
@@ -287,18 +282,6 @@ abstract final class RustMsg {
     offset: BigInt.from(offset),
     latest: latest,
   );
-
-  /// 系统通知正文切成文字与链接（issue #551，规则在 `bili_api::msg_text`）。
-  static List<rust_api.SysMsgSegment> sysMsgSegments(String content) =>
-      rust_api.sysMsgSegments(content: content);
-
-  /// 「收到的赞」点一条去哪（issue #551）。
-  static rust_api.LikeTap likeTap(rust_api.LikeFeedItem item) =>
-      rust_api.likeTap(counts: item.counts, nativeUri: item.item?.nativeUri);
-
-  /// 消息入口红点：两项未读（`null` 是查询失败）合成要显示的文字（#551）。
-  static rust_api.MsgBadge msgBadge({int? pm, int? feed}) =>
-      rust_api.msgBadge(pm: pm, feed: feed);
 
   // ------------------------------------------------------------ 未读数
 

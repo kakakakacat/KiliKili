@@ -18,9 +18,23 @@ export component AppWindow inherits Window {
     in property <string> mode: "";
     callback toggle-pip();
     background: #000000;
-    // iOS 上 Slint（fontique）给汉字的回退列表是空的、也看不到苹方，不指定就全是方块；
-    // Hiragino 是唯一可见的 CJK 字体，但缺简体专用字（「弹」）。只是权宜，见 README。
-    default-font-family: "Hiragino Sans";
+    // 不指定字体：汉字靠回退。#206 之前回退为空、全是方块；现在由
+    // app-slint/src/fonts_ios.rs 注册苹方并设为汉字回退。
+
+    // #206 字体对照：简体专用字「弹」、繁体、注音，以及界面用到的四个字重。
+    VerticalLayout {
+        x: 16px;
+        y: 120px;
+        width: parent.width - 32px;
+        height: 200px;
+        spacing: 4px;
+        for w in [400, 500, 600, 700]: Text {
+            text: "弹幕 简体这个 繁體這個 ㄅㄆㄇ 1080P 😀 · " + w;
+            color: #ffffff;
+            font-size: 20px;
+            font-weight: w;
+        }
+    }
 
     if root.has-video: Image {
         source: root.video;

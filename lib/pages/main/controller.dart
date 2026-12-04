@@ -20,6 +20,7 @@ import 'package:kilikili/utils/storage.dart';
 import 'package:kilikili/utils/storage_key.dart';
 import 'package:kilikili/utils/storage_pref.dart';
 import 'package:kilikili/utils/update.dart';
+import 'package:collection/collection.dart';
 import 'package:easy_debounce/easy_throttle.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -174,10 +175,15 @@ class MainController extends GetxController
 
     final res = await Future.wait([_msgUnread(), _msgFeedUnread()]);
 
-    // 求和、失败保留上次值、0 不显示、超过 99 显示 99+ 都在 Rust（#551）。
-    final badge = RustMsg.msgBadge(pm: res[0], feed: res[1]);
-    if (badge.keep) return;
-    final countStr = badge.text;
+    // 查询失败不能冒充「全部已读」，保留上次成功的数字。
+    if (res.contains(null)) return;
+    final count = res.whereType<int>().sum;
+
+    final countStr = count == 0
+        ? null
+        : count > 99
+        ? '99+'
+        : count.toString();
     if (msgUnReadCount.value == countStr) {
       if (isChangeType) {
         msgUnReadCount.refresh();

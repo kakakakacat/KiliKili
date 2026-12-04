@@ -11,6 +11,12 @@ Apple 与 Android 改为手动 dispatch（理由见 §2.1）；「成本约束�
 修订：2026-11-11 — `flutter-test.yml` 新增 bridge job：编出原生库、打开开关，
 在 CI 里真正跨 FFI 跑一遍（§3.1 的 Dart 单测那一行改写）。在此之前桥接层从未被
 执行过一次；`bili-danmaku` 已建立，§3.1 末尾那段随之更正
+修订：2026-12-04 — **Flutter 冻结**（#582）：`ci.yml` 去掉 flutter（Dart 测试与
+真实 FFI）、android（Flutter APK）及 ios / macos / windows / linux 四个 Flutter
+打包 job，`regression gate` 只聚合 rust / proto / app-slint；`bridge_flutter` 移出
+cargo workspace。下文写 Flutter CI、Flutter 打包能验到什么的段落是冻结前的历史
+记录；Flutter 侧的对照基准改为 Release `v0.1.0` 安装包。五端 Slint 安装包进 CI
+见 #450
 修订：2026-11-28 — **PR 上的回归检查恢复**（issue #114）：`pull_request:` 触发
 2026-11-27 恢复，ruleset「main regression gate」2026-11-28 改回 `active`；
 §2.2 按此重写，下文凡写「每个 PR」的地方重新成立

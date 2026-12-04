@@ -34,6 +34,8 @@ slint = { version = "1.19", default-features = false, features = [
     # 拿 Slint 的 wgpu 设备（RenderingSetup 里的 GraphicsAPI::WGPU30）、
     # 把外部纹理包成 Image。版本号就是 wgpu 的大版本，必须与 Slint 内部用的一致。
     "unstable-wgpu-30",
+    # #206：拿 Slint 的共享字体集合注册自带中文字体（复用 app-slint/src/fonts.rs）。
+    "unstable-fontique-012",
 ] }
 # 只用它的 Metal hal：`texture_from_raw` + `create_texture_from_hal`。
 # 不单独声明 wgpu 依赖，直接用 `slint::wgpu_30::wgpu`，免得版本漂移。

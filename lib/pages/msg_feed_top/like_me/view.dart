@@ -254,24 +254,25 @@ class _LikeMePageState extends State<LikeMePage> {
     );
     return ListTile(
       safeArea: true,
-      // 去哪由 Rust 判（`RustMsg.likeTap`，#551）：多人进详情，单人有效才跳。
       onTap: () {
-        final tap = RustMsg.likeTap(item);
-        switch (tap.kind) {
-          case LikeTapKind.detail:
-            Get.toNamed(
-              'msgLikeDetail',
-              arguments: {
-                'id': item.id!.toString(),
-                'uri': ?tap.uri,
-                'counts': item.counts,
-              },
-            );
-          case LikeTapKind.open:
-            PiliScheme.routePushFromUrl(tap.uri!);
-          case LikeTapKind.ignore:
-            break;
+        String? nativeUri = item.item?.nativeUri;
+        bool isInvalid =
+            nativeUri == null || nativeUri.isEmpty || nativeUri.startsWith('?');
+        if (item.counts! > 1) {
+          Get.toNamed(
+            'msgLikeDetail',
+            arguments: {
+              'id': item.id!.toString(),
+              if (!isInvalid) 'uri': nativeUri,
+              'counts': item.counts,
+            },
+          );
+          return;
         }
+        if (isInvalid) {
+          return;
+        }
+        PiliScheme.routePushFromUrl(nativeUri);
       },
       onLongPress: onLongPress,
       onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,

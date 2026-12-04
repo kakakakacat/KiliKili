@@ -1,11 +1,11 @@
 import 'package:kilikili/common/widgets/button/icon_button.dart';
 import 'package:kilikili/common/widgets/flutter/text_field/text_field.dart';
 import 'package:kilikili/common/widgets/view_safe_area.dart';
-import 'package:kilikili/http/live.dart';
 import 'package:kilikili/pages/common/publish/common_rich_text_pub_page.dart';
 import 'package:kilikili/pages/live_emote/controller.dart';
 import 'package:kilikili/pages/live_emote/view.dart';
 import 'package:kilikili/pages/live_room/controller.dart';
+import 'package:kilikili/services/rust/rust_live_write.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide TextField;
@@ -171,13 +171,13 @@ class _ReplyPageState extends CommonRichTextPubPageState<LiveSendDmPanel> {
       }
       message = buffer.toString();
     }
-    final res = await LiveHttp.sendLiveMsg(
+    final res = await RustLiveWrite.sendMsg(
       roomId: liveRoomController.roomId,
       msg: message,
       dmType: dmType,
-      emoticonOptions: emoticonOptions,
+      emoticonOptions: emoticonOptions?.toString(),
       replyMid: replyMid,
-      replayDmid: replyDmid,
+      replyDmid: replyDmid,
     );
     if (res.isSuccess) {
       hasPub = true;

@@ -4,8 +4,8 @@
 //! 收藏分区、首页推荐、分区二级列表、关注的直播、H5 房间信息；
 //! 以及第二批的取流（`liveRoomInfo`）。
 //!
-//! **不在本模块**：弹幕长连接（S11b）、以及 `lib/http/live.dart` 里的
-//! 全部写操作。边界与理由见 [`bili_domain::live`]。
+//! **不在本模块**：弹幕长连接（S11b）、以及全部写操作（在
+//! [`crate::live_write`]，#563）。边界与理由见 [`bili_domain::live`]。
 //!
 //! ## 三类接口，三套签名
 //!
@@ -127,7 +127,7 @@ fn put(query: &mut Vec<(String, String)>, key: &str, value: impl Into<String>) {
 ///
 /// 整组一起才有意义：少一个，服务端会按它自己的默认值处理（比如
 /// `disable_rcmd` 缺失时按开启个性化推荐算）。
-fn app_base(id: &AppIdentity) -> Vec<(String, String)> {
+pub(crate) fn app_base(id: &AppIdentity) -> Vec<(String, String)> {
     let mut query = Vec::with_capacity(16);
     if let Some(key) = &id.access_key {
         put(&mut query, "access_key", key.clone());

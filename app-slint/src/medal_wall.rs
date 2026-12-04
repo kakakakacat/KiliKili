@@ -7,8 +7,8 @@
 //! - 基线先转圈、取到再弹框；这里先弹框显示「加载中…」，取到再填。失败时
 //!   关框、轻提示原因（基线 `res.toast()`）。
 //! - 取到的按 mid 缓存（基线缓存在那一页上），再点不重新请求。
-//! - 点一行：直播中进直播间（还没迁移，先提示），否则进勋章主播的空间；
-//!   直播中时点头像进空间。进空间时关框（基线框留在原页上，返回时还在）。
+//! - 点一行：直播中按 `link` 进直播间（#577），否则进勋章主播的空间；
+//!   直播中时点头像进空间。跳走时关框（基线框留在原页上，返回时还在）。
 //!
 //! 调试：`KK_NAV=…:space=<mid>,…:space-medal`（`-open=n`、`-avatar=n`、`-close`）。
 
@@ -300,9 +300,13 @@ fn clicked(i: i32, avatar: bool) {
             close();
             crate::nav::open_space(mid);
         }
-        MedalWallOpen::Link(_) => {
-            if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
-                crate::toast::show(&app, "「直播间」还没迁移到这个版本", false);
+        // 基线 `PiliScheme.routePushFromUrl(link)`：直播间链接进直播间，
+        // 别的链接按网页链接打开。
+        MedalWallOpen::Link(link) => {
+            close();
+            match bili_domain::msg_nav::web_live_room(&link) {
+                Some(room) => crate::live_room::open_live_room(room),
+                None => crate::dyn_feed::open_link(Some(&link)),
             }
         }
         MedalWallOpen::None => {}

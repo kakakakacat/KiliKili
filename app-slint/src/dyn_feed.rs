@@ -1369,7 +1369,11 @@ fn open_detail(t: i32, i: i32, orig: bool, force_detail: bool) {
         }
         DynOpenKind::PgcEp => toast("「番剧播放」还没迁移到这个版本"),
         DynOpenKind::Pugv => toast("「课程」还没迁移到这个版本"),
-        DynOpenKind::LiveRoom => toast("「直播间」还没迁移到这个版本"),
+        DynOpenKind::LiveRoom => {
+            if let Some(room) = target.room_id {
+                crate::live_room::open_live_room(room);
+            }
+        }
         DynOpenKind::Web => toast("「网页」还没迁移到这个版本"),
         DynOpenKind::Unsupported => toast("暂不支持打开这类动态"),
         DynOpenKind::Nothing => {}

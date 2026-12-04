@@ -9,7 +9,7 @@
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
 //! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）、
 //! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）、
-//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、51 直播弹幕屏蔽（#571）、52 消息、53 二级会话列表（#553）、54 回复我的、55 @我（#554）、56 收到的赞、57 点赞详情、58 系统通知（#555）、61 私信详情（#556）、62 私信会话设置（#558）。
+//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、51 直播弹幕屏蔽（#571）、52 消息、53 二级会话列表（#553）、54 回复我的、55 @我（#554）、56 收到的赞、57 点赞详情、58 系统通知（#555）、61 私信详情（#556）、62 私信会话设置（#558）、63 消息设置、65 消息屏蔽词（#559）、64 直播全部标签（#572）。
 //! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
@@ -51,6 +51,8 @@ enum Entry {
     Chat(i64),
     /// 私信会话设置（#558），记对方 mid。
     ChatSetting(i64),
+    /// 消息设置（#559），记 `ImSettingType`（子设置页同一个组件）。
+    MsgSetting(i32),
 }
 
 impl Entry {
@@ -65,6 +67,7 @@ impl Entry {
             Self::Live(_) => crate::live_room::LIVE_ROOM_PAGE,
             Self::Chat(_) => crate::whisper::detail::PAGE,
             Self::ChatSetting(_) => crate::whisper::setting::PAGE,
+            Self::MsgSetting(_) => crate::whisper::msg_setting::PAGE,
         }
     }
 }
@@ -244,6 +247,13 @@ pub fn open_chat_setting(talker_uid: i64) {
     set_page(crate::whisper::setting::PAGE);
 }
 
+/// 打开消息设置（#559）：压栈并露出那一页。取数与摆放由
+/// [`crate::whisper::msg_setting`] 管。
+pub fn open_msg_setting(setting_type: i32) {
+    push(Entry::MsgSetting(setting_type));
+    set_page(crate::whisper::msg_setting::PAGE);
+}
+
 /// 栈顶的动态详情换成图文页（按 id 打开动态、取回来发现是图文，#495）。
 pub fn replace_with_article(kind: bili_domain::article::ArticleKind, id: &str) {
     STATE.with_borrow_mut(|s| {
@@ -282,6 +292,10 @@ pub fn back() {
     if crate::live_room::dm_block::close_top() {
         return;
     }
+    // 直播分区详情的「显示菜单」（#573）。
+    if crate::feeds::live_area_detail::close_menu() {
+        return;
+    }
     if crate::play_all::confirm_open() {
         crate::play_all::confirm_cancel();
         return;
@@ -289,6 +303,10 @@ pub fn back() {
     // 叠在页面上的框先关（#423：选收藏夹、稍后再看的确认框）。
     if crate::fav_pick::is_open() {
         crate::fav_pick::close();
+        return;
+    }
+    // 消息设置的弹窗选择、消息屏蔽词的确认框与输入面板（#559）。
+    if crate::whisper::msg_setting::close_top() || crate::whisper::keyword_block::close_top() {
         return;
     }
     // 私信会话设置的确认框（#558）。
@@ -413,6 +431,7 @@ pub fn back() {
         Some(Entry::Live(room_id)) => crate::live_room::restore(room_id),
         Some(Entry::Chat(talker_id)) => crate::whisper::detail::restore(talker_id),
         Some(Entry::ChatSetting(talker)) => crate::whisper::setting::restore(talker),
+        Some(Entry::MsgSetting(t)) => crate::whisper::msg_setting::restore(t),
         _ => {}
     }
 }
@@ -447,5 +466,9 @@ mod tests {
         assert_eq!(Entry::Live(1).page(), crate::live_room::LIVE_ROOM_PAGE);
         assert_eq!(Entry::Chat(1).page(), crate::whisper::detail::PAGE);
         assert_eq!(Entry::ChatSetting(1).page(), crate::whisper::setting::PAGE);
+        assert_eq!(
+            Entry::MsgSetting(0).page(),
+            crate::whisper::msg_setting::PAGE
+        );
     }
 }

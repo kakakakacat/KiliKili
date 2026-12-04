@@ -2,8 +2,9 @@
 //!
 //! 三档：跟随系统、浅色、深色，与 Flutter 的 `ThemeType` 一样；「我的」页的主题按钮（#421）按
 //! 跟随系统 → 浅色 → 深色 → 跟随系统 循环（Flutter 的 `nextThemeType` 也是
-//! 这个循环，只是起点不同）。选择存在本地存储的 `theme.mode` 键里，存名字
-//! 不存序号——两个宿主的枚举顺序本来就不一样。
+//! 这个循环，只是起点不同）。选择存在设置项 `themeMode` 里（#610），与基线
+//! 一样存 `ThemeType` 的下标（0 浅色、1 深色、2 跟随系统）；Slint 的
+//! `ThemeMode` 枚举顺序不同，读写时经 [`index`] / [`from_index`] 换算。
 //!
 //! 落到界面上靠 std-widgets 的 `Palette.color-scheme`：`theme.slint` 的配色和
 //! 滚动条、输入框都读它。它默认绑在系统设置上，**一旦写过就不再自动跟随**。
@@ -37,7 +38,8 @@ use slint::{ComponentHandle, Weak};
 use crate::store::Store;
 use crate::{AppWindow, Theme, ThemeMode};
 
-const KEY: &str = "theme.mode";
+/// 主题档位的设置项（基线 `SettingBoxKey.themeMode`，存 `ThemeType` 下标）。
+const KEY: &str = bili_domain::settings::keys::THEME_MODE;
 
 struct State {
     window: Weak<AppWindow>,
@@ -53,11 +55,7 @@ crate::ui_local::ui_local! {
 
 /// 读出上次选的档位并接上按钮。必须在 UI 线程、窗口显示之前调。
 pub fn install(app: &AppWindow, store: Rc<Store>) {
-    let mode = store
-        .get::<String>(KEY)
-        .as_deref()
-        .and_then(parse)
-        .unwrap_or(ThemeMode::System);
+    let mode = from_index(store.settings().int(KEY));
     let theme = app.global::<Theme>();
     theme.set_mode(mode);
     theme.on_cycle_mode(cycle);
@@ -89,7 +87,7 @@ fn cycle() {
     STATE.with_borrow_mut(|s| {
         let Some(s) = s.as_mut() else { return };
         s.mode = next(s.mode);
-        s.store.set(KEY, &name(s.mode));
+        s.store.set_setting(KEY, index(s.mode));
         if let Some(app) = s.window.upgrade() {
             app.global::<Theme>().set_mode(s.mode);
         }
@@ -132,20 +130,20 @@ fn next(mode: ThemeMode) -> ThemeMode {
     }
 }
 
-fn name(mode: ThemeMode) -> &'static str {
+/// 基线 `ThemeType` 的下标：0 浅色、1 深色、2 跟随系统。
+fn index(mode: ThemeMode) -> i64 {
     match mode {
-        ThemeMode::Light => "light",
-        ThemeMode::Dark => "dark",
-        _ => "system",
+        ThemeMode::Light => 0,
+        ThemeMode::Dark => 1,
+        _ => 2,
     }
 }
 
-fn parse(s: &str) -> Option<ThemeMode> {
-    match s {
-        "system" => Some(ThemeMode::System),
-        "light" => Some(ThemeMode::Light),
-        "dark" => Some(ThemeMode::Dark),
-        _ => None,
+fn from_index(i: i64) -> ThemeMode {
+    match i {
+        0 => ThemeMode::Light,
+        1 => ThemeMode::Dark,
+        _ => ThemeMode::System,
     }
 }
 
@@ -165,10 +163,10 @@ mod tests {
     }
 
     #[test]
-    fn stored_names_round_trip() {
+    fn stored_indices_round_trip() {
         for mode in [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark] {
-            assert_eq!(parse(name(mode)), Some(mode));
+            assert_eq!(from_index(index(mode)), mode);
         }
-        assert_eq!(parse("2"), None);
+        assert_eq!(from_index(7), ThemeMode::System);
     }
 }

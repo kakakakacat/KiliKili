@@ -1,0 +1,259 @@
+// 直播分区详情页（#573，EPIC #355 模块 9）。照 Flutter `LiveAreaDetailPage` /
+// `LiveAreaChildPage`：
+//
+// - 顶栏是父分区名，右边搜索（直播搜索还没迁移，Rust 先提示）；
+// - 同一父分区下的子分区取到时：一排可横向拖动的子分区标签（初始选中点进来
+//   的那个），右边「封面 / 首帧」切换与「显示菜单」（全屏面板，图标 45 +
+//   名字 12 号的宫格，点一格切过去）；没取到或取失败时只有点进来那个分区，
+//   没有这一排（基线同样）；
+// - 每个子分区：首屏成功且服务端给了排序标签时上方一排排序标签，下面是直播
+//   卡片网格（沿用首页直播卡），点卡片进直播间。
+//
+// 取数、分页、到底判断、每个子分区各自的排序与列表都在 Rust
+// （src/feeds/live_area_detail.rs），这里只摆放、把点击交回去。
+import { Theme } from "theme.slint";
+import { Tab } from "history_page.slint";
+import { TopBar } from "follow_page.slint";
+import { IconButton } from "popular_page.slint";
+import { VideoCard } from "cover_card.slint";
+import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { ChipRow, IconToggle } from "live_page.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// 「显示菜单」宫格里的一格。
+export struct LiveAreaCell {
+    name: string,
+    icon: image,
+    // 图标地址；图回来时 Rust 按它对上这一格。
+    icon-url: string,
+}
+
+export global LiveAreaDetail {
+    // 父分区名（基线 `parentName`）。
+    in property <string> title;
+    // 子分区列表还在取（基线 Loading 时整页空白）。
+    in property <bool> top-loading;
+    // 子分区列表取到且非空：显示子分区标签行；否则只有点进来那个分区。
+    in property <bool> tabbed;
+    in property <[string]> tabs;
+    in property <int> current-tab;
+    in property <[LiveAreaCell]> cells;
+    in-out property <bool> menu-open;
+    in property <bool> first-frame;
+
+    // 当前子分区的列表。
+    in property <[VideoCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    // 排序标签（基线 `newTags`）；只在首屏成功后显示。
+    in property <[string]> tags;
+    in property <int> current-tag;
+    // 换子分区、换排序、再点当前子分区时自增，网格回到顶部。
+    in property <int> scroll-top-token;
+
+    callback select-tab(int);
+    callback select-tag(int);
+    callback toggle-first-frame();
+    callback open-menu();
+    callback pick-cell(int);
+    callback search();
+    callback tap-card(int);
+    callback load-more();
+    callback retry();
+}
+
+// 宫格里的一格（基线 `_tagItem`）。
+component AreaCell inherits Rectangle {
+    in property <LiveAreaCell> item;
+    callback clicked();
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 45px;
+                height: 45px;
+                border-radius: 4px;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.item.icon;
+                    image-fit: contain;
+                }
+            }
+        }
+
+        Text {
+            text: root.item.name;
+            font-size: 12px;
+            color: Theme.on-surface;
+            overflow: elide;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component LiveAreaDetailPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: LiveAreaDetail.title;
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/search.svg");
+                clicked => {
+                    LiveAreaDetail.search();
+                }
+            }
+        }
+
+        if !LiveAreaDetail.top-loading && LiveAreaDetail.tabbed: VerticalLayout {
+            HorizontalLayout {
+                height: 46px;
+                padding-right: 8px;
+                spacing: 4px;
+                Flickable {
+                    content-width: max(self.width, tabs-row.preferred-width);
+                    tabs-row := HorizontalLayout {
+                        alignment: start;
+                        for t[i] in LiveAreaDetail.tabs: Tab {
+                            text: t;
+                            selected: i == LiveAreaDetail.current-tab;
+                            clicked => {
+                                LiveAreaDetail.select-tab(i);
+                            }
+                        }
+                    }
+                }
+
+                // 切换封面 / 首帧（基线 alphaFBox / image）。
+                IconToggle {
+                    y: (parent.height - self.height) / 2;
+                    icon: LiveAreaDetail.first-frame ? @image-url("icons/first_frame.svg") : @image-url("icons/image.svg");
+                    clicked => {
+                        LiveAreaDetail.toggle-first-frame();
+                    }
+                }
+
+                // 显示菜单（基线 Icons.menu）。
+                IconToggle {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/menu.svg");
+                    clicked => {
+                        LiveAreaDetail.open-menu();
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.outline-variant.with-alpha(0.5);
+            }
+        }
+
+        if !LiveAreaDetail.top-loading: VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            // 排序标签（基线 SliverPinnedHeader，高 48、上下 12）。
+            if LiveAreaDetail.phase == FeedPhase.ready && LiveAreaDetail.tags.length > 0: ChipRow {
+                height: 48px;
+                labels: LiveAreaDetail.tags;
+                current: LiveAreaDetail.current-tag;
+                picked(i) => {
+                    LiveAreaDetail.select-tag(i);
+                }
+            }
+
+            FeedGrid {
+                main-spacing: 8px;
+                cross-spacing: 8px;
+                items: LiveAreaDetail.items;
+                phase: LiveAreaDetail.phase;
+                error: LiveAreaDetail.error;
+                footer: LiveAreaDetail.footer;
+                footer-error: LiveAreaDetail.footer-error;
+                scroll-top-token: LiveAreaDetail.scroll-top-token;
+                tappable: true;
+                tapped(i) => {
+                    LiveAreaDetail.tap-card(i);
+                }
+                load-more => {
+                    LiveAreaDetail.load-more();
+                }
+                retry => {
+                    LiveAreaDetail.retry();
+                }
+            }
+        }
+
+        if LiveAreaDetail.top-loading: Rectangle { }
+    }
+
+    // 「显示菜单」：铺满的面板，标题是父分区名，右上角关闭（基线
+    // DraggableScrollableSheet，初始即全屏）。
+    if LiveAreaDetail.menu-open: Rectangle {
+        background: Theme.surface;
+        TouchArea { }
+
+        VerticalLayout {
+            HorizontalLayout {
+                height: 52px;
+                padding-left: 52px;
+                padding-right: 12px;
+                Text {
+                    text: LiveAreaDetail.title;
+                    font-size: 18px;
+                    color: Theme.on-surface;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/close.svg");
+                    clicked => {
+                        LiveAreaDetail.menu-open = false;
+                    }
+                }
+            }
+
+            grid := ScrollView {
+                // SliverGridDelegateWithMaxCrossAxisExtent：列数 ceil(宽 / (100 + 10))。
+                property <int> cols: max(1, ceil(self.visible-width / 110px));
+                property <length> cell-w: (self.visible-width - (cols - 1) * 10px) / cols;
+                property <int> rows: ceil(LiveAreaDetail.cells.length / cols);
+                // 上 12、下 100（基线 padding）。
+                content-height: 12px + max(0, rows * 90px - 10px) + 100px;
+                content-width: self.visible-width;
+                for item[i] in LiveAreaDetail.cells: AreaCell {
+                    x: mod(i, grid.cols) * (grid.cell-w + 10px);
+                    y: 12px + floor(i / grid.cols) * 90px;
+                    width: grid.cell-w;
+                    height: 80px;
+                    item: item;
+                    clicked => {
+                        LiveAreaDetail.pick-cell(i);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -19,7 +19,7 @@
 //!   `HistoryBaseController.enableMultiSelect`）；换分类时退出。搜索页自己一份。
 //! - **点开**：稿件进详情页、停在记录的那一 P、从记录的进度起播
 //!   （[`crate::nav::open_video_at`]）；专栏按 `article_id()` 进 Read 页（文集用 cid），
-//!   番剧 / 直播 / 课程还没迁移，提示。
+//!   直播进直播间（#577，未开播的提示），番剧 / 课程还没迁移，提示。
 //!
 //! 调试：`KK_NAV=…:history` 打开本页，`…:history-search=关键字` 打开搜索页并搜索，
 //! `…:history-menu` 弹出右上角菜单。
@@ -49,7 +49,7 @@ pub const HISTORY_PAGE: i32 = 11;
 pub const SEARCH_PAGE: i32 = 12;
 
 /// 存储键：服务端说观看历史已暂停（基线 `LocalCacheKey.historyPause`）。
-const PAUSE_KEY: &str = "history.pause";
+const PAUSE_KEY: &str = bili_domain::settings::keys::HISTORY_PAUSE;
 /// 每页条数（基线 `RustHistory.historyList` 的 `ps` 默认 20）。
 const PAGE_SIZE: i64 = 20;
 
@@ -210,7 +210,7 @@ pub fn install(
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
 
-    let paused = store.get::<bool>(PAUSE_KEY).unwrap_or(false);
+    let paused = store.settings().bool(PAUSE_KEY);
     app.global::<History>().set_paused(paused);
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -549,7 +549,7 @@ fn query_status() {
 fn set_paused(paused: bool) {
     with_state(|s| {
         s.paused = paused;
-        s.store.set(PAUSE_KEY, &paused);
+        s.store.set_setting(PAUSE_KEY, paused);
         if let Some(app) = s.window.upgrade() {
             app.global::<History>().set_paused(paused);
         }
@@ -838,7 +838,11 @@ fn open_item(h: &HistoryItem) {
             }
         }
         HistoryOpenKind::LiveOffline => toast("直播未开播"),
-        HistoryOpenKind::Live => not_migrated("直播间"),
+        HistoryOpenKind::Live => {
+            if let Some(room) = h.history.oid {
+                crate::live_room::open_live_room(room);
+            }
+        }
         HistoryOpenKind::Pgc => not_migrated("番剧播放"),
         HistoryOpenKind::Cheese => not_migrated("课程"),
         HistoryOpenKind::Article => {

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use bili_api::search::{self, SearchParams};
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
+use bili_domain::msg_nav;
 use bili_domain::search::{
     SearchAllEntry, SearchAllResult, SearchArticleItem, SearchLiveItem, SearchPgcItem,
     SearchUserItem, SearchVideoItem,
@@ -92,6 +93,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             .collect::<Vec<_>>(),
     )));
     ui.on_open(|word| open(word.as_str()));
+    ui.on_open_live(|room| {
+        if let Ok(room) = room.trim().parse::<i64>() {
+            crate::live_room::open_live_room(room);
+        }
+    });
     ui.on_select(select);
     ui.on_choose(choose);
     ui.on_custom_dates(|begin, end| custom_dates(begin.as_str(), end.as_str()));
@@ -471,6 +477,9 @@ struct Row {
     bvid: String,
     /// 点击进 UP 主空间的 mid；只有用户结果有（#459）。
     mid: String,
+    /// 点击进直播间的房间号（#577）：直播结果、视频结果里的直播间、综合页的
+    /// 直播活动卡。
+    room: String,
 }
 
 async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
@@ -590,6 +599,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                 kind: "赛事",
                 bvid: String::new(),
                 mid: String::new(),
+                room: String::new(),
             },
             SearchAllEntry::Activity(activity) => Row {
                 title: activity.title.clone().unwrap_or_default(),
@@ -599,6 +609,12 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                 kind: "活动",
                 bvid: String::new(),
                 mid: String::new(),
+                room: activity
+                    .url
+                    .as_deref()
+                    .and_then(msg_nav::web_live_room)
+                    .map(|r| r.to_string())
+                    .unwrap_or_default(),
             },
             SearchAllEntry::User(user) => Row {
                 title: user.uname.clone().unwrap_or_default(),
@@ -611,6 +627,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                 kind: "用户",
                 bvid: String::new(),
                 mid: user.mid.map(|m| m.to_string()).unwrap_or_default(),
+                room: String::new(),
             },
             SearchAllEntry::Work(video) => {
                 let mut row = video_row(video, clock);
@@ -646,14 +663,26 @@ fn video_row(v: &SearchVideoItem, clock: (i64, i64)) -> Row {
     .flatten()
     .collect::<Vec<_>>()
     .join("  ");
+    // 基线 `pushVideoH`：`item_type == "live_room"` 的条目（角标「直播」）点了
+    // 进直播间，缺房间号时什么也不做，不进视频页。
+    let live = v.item_type.as_deref() == Some("live_room");
     Row {
         title: v.title.clone(),
         subtitle: v.owner.name.clone().unwrap_or_default(),
         detail,
         cover: v.pic.clone().unwrap_or_default(),
-        kind: "视频",
-        bvid: v.bvid.clone().unwrap_or_default(),
+        kind: if live { "直播" } else { "视频" },
+        bvid: if live {
+            String::new()
+        } else {
+            v.bvid.clone().unwrap_or_default()
+        },
         mid: String::new(),
+        room: if live {
+            v.roomid.map(|r| r.to_string()).unwrap_or_default()
+        } else {
+            String::new()
+        },
     }
 }
 
@@ -666,6 +695,7 @@ fn pgc_row(v: &SearchPgcItem) -> Row {
         kind: "番剧/影视",
         bvid: String::new(),
         mid: String::new(),
+        room: String::new(),
     }
 }
 
@@ -686,6 +716,7 @@ fn live_row(v: &SearchLiveItem) -> Row {
         kind: "直播",
         bvid: String::new(),
         mid: String::new(),
+        room: v.roomid.map(|r| r.to_string()).unwrap_or_default(),
     }
 }
 
@@ -702,6 +733,7 @@ fn user_row(v: &SearchUserItem) -> Row {
         kind: "用户",
         bvid: String::new(),
         mid: v.mid.map(|m| m.to_string()).unwrap_or_default(),
+        room: String::new(),
     }
 }
 
@@ -718,6 +750,7 @@ fn article_row(v: &SearchArticleItem) -> Row {
         kind: "专栏",
         bvid: String::new(),
         mid: String::new(),
+        room: String::new(),
     }
 }
 
@@ -763,6 +796,7 @@ fn finish(job: Job, result: Result<Fetched, LoadError>) {
                         kind: r.kind.into(),
                         bvid: r.bvid.into(),
                         mid: r.mid.into(),
+                        room: r.room.into(),
                     }
                 }));
                 tab.rows.set_vec(rows);

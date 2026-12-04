@@ -8,8 +8,8 @@
 //! - **用户信息**：先摆本地缓存（存储键 `mine.user_info`，格式由
 //!   `bili_api::user::serialize_user_info_cache` 决定），再取 nav；nav 说未登录
 //!   时删掉主账号（[`crate::login::main_invalid`]），同基线 `_onLogoutMain`。
-//! - **预览横条**：显示哪几条由存储键 `mine.tabs`（`favorite` / `history` /
-//!   `later` / `sub` 的列表）决定，默认只有「我的收藏」，同基线
+//! - **预览横条**：显示哪几条由设置项 `mineTabs`（`MineTabType` 下标：收藏 /
+//!   历史 / 稍后再看 / 订阅）决定，默认只有「我的收藏」，同基线
 //!   `MineTabType.kDefault`。设置页（模块 10）做好之前只能改存储文件，或用
 //!   调试变量 `KK_MINE_TABS=favorite,history,later,sub`。
 //! - **无痕模式**：开关在凭据存储（`CredentialStore::enter_incognito` /
@@ -47,8 +47,6 @@ use crate::{AppWindow, FeedPhase, Mine, MineCard, MineStrip};
 /// 「我的」页的页号（`app.slint` 的 `page`；7 留给账号管理 #409）。
 pub const MINE_PAGE: i32 = 10;
 
-/// 存储键：预览横条。
-const TABS_KEY: &str = "mine.tabs";
 /// 存储键：用户信息缓存。
 const USER_CACHE_KEY: &str = "mine.user_info";
 /// 横条每页条数（基线 `_ps`）。
@@ -64,6 +62,17 @@ enum Tab {
 }
 
 impl Tab {
+    /// 基线 `MineTabType` 的下标（设置项 `mineTabs` 存的就是它）。
+    fn from_index(i: i64) -> Option<Self> {
+        Some(match i {
+            0 => Self::Fav,
+            1 => Self::History,
+            2 => Self::Later,
+            3 => Self::Sub,
+            _ => return None,
+        })
+    }
+
     fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "favorite" => Self::Fav,
@@ -232,19 +241,24 @@ pub fn install(
     STATE.set(Some(state));
 }
 
-/// 要显示的横条：存储键 `mine.tabs`，调试变量 `KK_MINE_TABS` 优先；都没有时
+/// 要显示的横条：设置项 `mineTabs`，调试变量 `KK_MINE_TABS` 优先；都没有时
 /// 只有「我的收藏」（基线 `MineTabType.kDefault`）。
 fn configured_tabs(store: &Store) -> Vec<Tab> {
-    let names: Vec<String> = std::env::var("KK_MINE_TABS")
-        .ok()
-        .map(|v| v.split(',').map(|s| s.trim().to_owned()).collect())
-        .or_else(|| store.get::<Vec<String>>(TABS_KEY))
-        .unwrap_or_else(|| vec!["favorite".to_owned()]);
+    let picked: Vec<Tab> = match std::env::var("KK_MINE_TABS") {
+        Ok(v) => v
+            .split(',')
+            .filter_map(|n| Tab::from_name(n.trim()))
+            .collect(),
+        Err(_) => store
+            .settings()
+            .mine_tabs()
+            .into_iter()
+            .filter_map(Tab::from_index)
+            .collect(),
+    };
     let mut tabs = Vec::new();
-    for n in &names {
-        if let Some(t) = Tab::from_name(n)
-            && !tabs.contains(&t)
-        {
+    for t in picked {
+        if !tabs.contains(&t) {
             tabs.push(t);
         }
     }
@@ -946,7 +960,11 @@ fn card(strip: usize, i: usize) {
                 _ => not_migrated("这类记录"),
             },
             HistoryOpenKind::LiveOffline => toast("直播未开播"),
-            HistoryOpenKind::Live => not_migrated("直播间"),
+            HistoryOpenKind::Live => {
+                if let Some(room) = h.history.oid {
+                    crate::live_room::open_live_room(room);
+                }
+            }
             HistoryOpenKind::Pgc => not_migrated("番剧播放"),
             HistoryOpenKind::Cheese => not_migrated("课程"),
             HistoryOpenKind::Article => {

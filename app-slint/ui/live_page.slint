@@ -33,6 +33,8 @@ export global LiveFeed {
     in property <bool> first-frame;
     // 换了分区或排序、新列表回来时自增，网格回到顶部。
     in property <int> scroll-top-token;
+    // 点第 i 张卡进直播间（#577）。
+    callback open-room(int);
     // 标签页第一次露面时调；之后再调什么也不做。
     callback activate();
     callback select-area(int);
@@ -47,7 +49,7 @@ export global LiveFeed {
 
 // Flutter 的 `SearchText`：圆角 6，内边距 (8, 5)，行高 1；选中时
 // secondaryContainer 底，否则透明。
-component Chip inherits Rectangle {
+export component Chip inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
     in property <length> font-size: 14px;
@@ -71,7 +73,7 @@ component Chip inherits Rectangle {
 }
 
 // 一行可横向拖动的标签。
-component ChipRow inherits Flickable {
+export component ChipRow inherits Flickable {
     in property <[string]> labels;
     in property <int> current;
     in property <length> font-size: 14px;
@@ -94,7 +96,7 @@ component ChipRow inherits Flickable {
     }
 }
 
-component IconToggle inherits Rectangle {
+export component IconToggle inherits Rectangle {
     in property <image> icon;
     callback clicked();
     width: 26px;
@@ -175,6 +177,10 @@ export component LivePage inherits Rectangle {
             // Style.cardSpace，主轴与交叉轴都是 8（LivePage 的 gridDelegate）。
             main-spacing: 8px;
             cross-spacing: 8px;
+            tappable: true;
+            tapped(i) => {
+                LiveFeed.open-room(i);
+            }
             items: LiveFeed.items;
             phase: LiveFeed.phase;
             error: LiveFeed.error;

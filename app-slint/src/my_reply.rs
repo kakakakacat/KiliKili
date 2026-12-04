@@ -57,8 +57,8 @@ use crate::{AppWindow, MyReply, MyReplyRow, ReplyPicture};
 /// 本页的页号（`app.slint` 的 `page`）。
 pub const PAGE: i32 = 28;
 
-/// 记录开关在 store 里的键（基线 `SettingBoxKey.saveReply`，默认开）。
-const SAVE_KEY: &str = "save_reply";
+/// 记录开关的设置项（基线 `SettingBoxKey.saveReply`，默认开）。
+const SAVE_KEY: &str = bili_domain::settings::keys::SAVE_REPLY;
 /// 记录文件名（与 `slint-store.json` 同目录）。
 const FILE_NAME: &str = "slint-replies.json";
 /// 删除评论的接口串（按它查账号，落主账号）。
@@ -153,7 +153,7 @@ pub fn install(
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
 
-    if !store.get::<bool>(SAVE_KEY).unwrap_or(true) {
+    if !store.settings().bool(SAVE_KEY) {
         return;
     }
     let path = store.sibling(FILE_NAME);

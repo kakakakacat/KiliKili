@@ -195,6 +195,33 @@ pub fn uri_target(url: &str, business_id: Option<i64>, oid: Option<i64>) -> UriT
     }
 }
 
+/// 网页直播间链接的房间号（基线 `PiliScheme._fullPathPush` 的
+/// `live.bilibili.com` 分支）：主机名含 `live.bilibili.com` 时取路径里第一段
+/// `/数字`；不是直播间链接返回 `None`，宿主按普通网页链接处理。
+#[must_use]
+pub fn web_live_room(url: &str) -> Option<i64> {
+    let url = url.trim();
+    let rest = if let Some(rest) = url.strip_prefix("//") {
+        rest
+    } else {
+        let (scheme, rest) = url.split_once("://")?;
+        if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+            return None;
+        }
+        rest
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = host.split_once(':').map_or(host, |(h, _)| h);
+    if !host.to_ascii_lowercase().contains("live.bilibili.com") {
+        return None;
+    }
+    let after = &rest[end..];
+    let path_end = after.find(['?', '#']).unwrap_or(after.len());
+    first_digits(&after[..path_end])?.parse().ok()
+}
+
 /// 基线 `_prefixRegex`：`^\S+://`。
 fn has_scheme(url: &str) -> bool {
     url.find("://")
@@ -415,7 +442,25 @@ fn hex(b: u8) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{LikeTap, LikeTapKind, MsgBadge, UriTarget, like_tap, msg_badge, uri_target};
+    use super::{
+        LikeTap, LikeTapKind, MsgBadge, UriTarget, like_tap, msg_badge, uri_target, web_live_room,
+    };
+
+    #[test]
+    fn web_live_room_takes_the_first_number_on_live_hosts() {
+        assert_eq!(
+            web_live_room("https://live.bilibili.com/123?from=x"),
+            Some(123)
+        );
+        assert_eq!(web_live_room("http://live.bilibili.com/h5/456"), Some(456));
+        assert_eq!(web_live_room("//live.bilibili.com/789"), Some(789));
+        assert_eq!(web_live_room("HTTPS://Live.Bilibili.com:443/9"), Some(9));
+        // 不是直播间主机、没有数字、不是网页链接。
+        assert_eq!(web_live_room("https://space.bilibili.com/1"), None);
+        assert_eq!(web_live_room("https://live.bilibili.com/p/eden"), None);
+        assert_eq!(web_live_room("https://live.bilibili.com/?id=1"), None);
+        assert_eq!(web_live_room("bilibili://live/1"), None);
+    }
 
     fn tap(kind: LikeTapKind, uri: Option<&str>) -> LikeTap {
         LikeTap {

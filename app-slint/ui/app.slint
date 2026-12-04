@@ -92,6 +92,8 @@ export { LiveRank, LiveRankRow } from "live_rank.slint";
 // 直播「全部标签」（#572）。
 import { LiveAreaPage } from "live_area.slint";
 export { LiveTags, LiveTagItem } from "live_area.slint";
+import { LiveAreaDetailPage } from "live_area_detail.slint";
+export { LiveAreaDetail, LiveAreaCell } from "live_area_detail.slint";
 import { MsgEntry, WhisperPage, WhisperSecPage, WhisperLayer, Whisper } from "whisper_page.slint";
 import { MsgFeedPage, MsgFeedLayer, MsgFeed } from "msg_feed_page.slint";
 export { MsgFeed, MsgFeedRow } from "msg_feed_page.slint";
@@ -102,6 +104,8 @@ import { WhisperDetailPage, WhisperChat } from "whisper_detail.slint";
 export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detail.slint";
 import { WhisperSettingPage, WhisperSetting } from "whisper_setting.slint";
 export { WhisperSetting } from "whisper_setting.slint";
+import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
+export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
@@ -1208,8 +1212,30 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // 消息设置与消息屏蔽词（#559）。
+            MsgSettingPage {
+                visible: page == 63;
+                back => {
+                    root.back();
+                }
+            }
+            KeywordBlockPage {
+                visible: page == 65;
+                back => {
+                    root.back();
+                }
+            }
+
             // 直播「全部标签」（#572）。
             if page == 64: LiveAreaPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            // 直播分区详情（#573）。
+            LiveAreaDetailPage {
+                visible: page == 70;
                 back => {
                     root.back();
                 }

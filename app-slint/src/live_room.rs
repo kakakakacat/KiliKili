@@ -14,7 +14,7 @@
 //!   没有进度条、不能拖动、不变速、不续播、不报观看记录。
 //! - **画质 / 切换路线**：换画质重新取流（基线 `changeQn`）；切线路不重新取流，
 //!   直接按新下标拼地址，并记下协议 / 封装 / 编码名作为以后选流的偏好（基线写
-//!   `SettingBoxKey.liveStream`，这里存在本地存储 [`KEY_STREAM`]）。
+//!   `SettingBoxKey.liveStream`，这里写进同名设置项 [`KEY_STREAM`]）。
 //! - **开播时长**：`bili_core::live_message::live_duration_label`，五分钟刷新一次。
 //! - **进房上报**：「记录观看」槽位已登录且没暂停观看历史时发一次
 //!   `roomEntryAction`（基线 `onInit`），结果不看。
@@ -83,7 +83,7 @@ use bili_core::live_message::{
     SuperChatCountdown, SuperChatMode,
 };
 use bili_core::live_play::{
-    self, LivePlayPlan, LiveQualityOption, LiveStreamIndex, LiveStreamPref, LiveUnplayable,
+    self, LivePlayPlan, LiveQualityOption, LiveStreamIndex, LiveUnplayable,
 };
 use bili_core::{image_url, live_message, share_link};
 use bili_domain::error::DomainError;
@@ -105,11 +105,11 @@ use crate::{
 /// 页号（`app.slint` 的 `page`）。与在途的其他单错开，留在 50。
 pub const LIVE_ROOM_PAGE: i32 = 50;
 
-/// 选流偏好的存储键（基线 `SettingBoxKey.liveStream`：协议 / 封装 / 编码名）。
-const KEY_STREAM: &str = "live.stream";
+/// 选流偏好的设置项（基线 `SettingBoxKey.liveStream`：协议 / 封装 / 编码名）。
+const KEY_STREAM: &str = bili_domain::settings::keys::LIVE_STREAM;
 
-/// 观看历史暂停的存储键（同 `history.rs`）。
-const HISTORY_PAUSE_KEY: &str = "history.pause";
+/// 观看历史暂停的设置项（同 `history.rs`）。
+const HISTORY_PAUSE_KEY: &str = bili_domain::settings::keys::HISTORY_PAUSE;
 
 /// 长连接取批的间隔（基线 `LiveMessageSession` 的 `Timer.periodic(100ms)`）。
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -475,7 +475,7 @@ fn show(room_id: i64) {
             ui.set_routes_open(false);
             app.global::<Player>().set_title(SharedString::new());
         }
-        let paused = s.store.get::<bool>(HISTORY_PAUSE_KEY).unwrap_or(false);
+        let paused = s.store.settings().bool(HISTORY_PAUSE_KEY);
         (s.generation, s.rt.clone(), s.session.clone(), paused)
     });
     let Some((generation, rt, session, paused)) = job else {
@@ -565,10 +565,7 @@ fn on_play_info(generation: u64, request: u64, result: Result<LiveRoomPlayInfo, 
             Ok(info) => info,
             Err(e) => return Some(Err(e)),
         };
-        let pref = s
-            .store
-            .get::<Vec<String>>(KEY_STREAM)
-            .and_then(|parts| LiveStreamPref::from_parts(&parts));
+        let pref = bili_core::prefs::live_stream_pref(&s.store.settings());
         // CDN 覆盖（基线 `Pref.liveCdnUrl`）的设置随模块 10，默认不覆盖。
         let plan = match live_play::plan_live_play(&info, pref.as_ref(), s.index, None) {
             Ok(plan) => plan,
@@ -734,7 +731,7 @@ fn pick_route(row: usize) {
             return None;
         }
         if let Some(pref) = live_play::route_pref(&s.streams, at) {
-            s.store.set(KEY_STREAM, &pref.to_parts());
+            s.store.set_setting(KEY_STREAM, pref.to_parts().to_vec());
         }
         let plan = live_play::live_play_plan(&s.streams, at, None)?;
         if let Some(app) = s.window.upgrade() {
@@ -2096,6 +2093,7 @@ pub fn debug_run(app: &AppWindow, action: &str) {
         || rank::debug_run(action)
         || dm_block::debug_run(action)
         || crate::feeds::live_area::debug_run(action)
+        || crate::feeds::live_area_detail::debug_run(action)
     {
         return;
     }

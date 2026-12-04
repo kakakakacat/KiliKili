@@ -117,9 +117,7 @@ pub fn install(
     session: Arc<Session>,
     store: Rc<Store>,
 ) {
-    let speed = store
-        .get::<f64>(KEY_SPEED)
-        .and_then(playback_speed::normalize)
+    let speed = playback_speed::normalize(store.settings().double(KEY_SPEED))
         .unwrap_or(playback_speed::DEFAULT_PLAY_SPEED);
     CORE.with(|cell| {
         *cell.borrow_mut() = Some(Core {
@@ -667,7 +665,8 @@ pub fn seek_to_ms(position_ms: u64) {
     });
 }
 
-const KEY_SPEED: &str = "player.speed";
+/// 记住的倍速（基线 `VideoBoxKey.rememberedPlaybackSpeed`）。
+const KEY_SPEED: &str = bili_domain::settings::keys::REMEMBERED_PLAYBACK_SPEED;
 
 /// 实际该给播放器的倍速：长按中是长按倍速，否则是用户选的。
 fn effective_speed(c: &Core) -> f64 {
@@ -715,7 +714,7 @@ fn set_speed(speed: f64) {
             return;
         };
         c.speed = speed;
-        c.store.set(KEY_SPEED, &speed);
+        c.store.set_setting(KEY_SPEED, speed);
         apply_speed(c);
     });
 }

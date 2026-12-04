@@ -9,7 +9,7 @@
 //!   `space_video::preselect`，#462）；投币 / 点赞进
 //!   [`crate::space_arc`] 的全量页；找不到标签时同基线提示 `view <param>`。
 //! - **点卡片**：视频进详情页，收藏夹进收藏夹详情（#424）；番剧、图文、音频、
-//!   漫画（网页）、站内跳转与直播间还没迁移，先提示。
+//!   漫画（网页）与站内跳转还没迁移，先提示。底部「去TA直播间」进直播间（#577）。
 //!
 //! 与基线不同：竖卡的角标都在左上、时长在右上（基线时长也在右上，角标在
 //! 左上；「合作 / 互动」基线也在左上）；图文卡的阅读 / 评论数写成文字，
@@ -68,7 +68,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
     let ui = app.global::<SpaceHome>();
     ui.on_more(more);
     ui.on_open(open);
-    ui.on_live(|| not_migrated("直播间"));
+    ui.on_live(live);
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -427,6 +427,15 @@ fn open(si: i32, row: i32) {
 
 // ------------------------------------------------------------------ 调试
 
+/// 「去TA直播间」（基线 `PageUtils.toLiveRoom(live?.roomId)`）：房间号缺失
+/// 不响应。
+fn live() {
+    let room = with_state(|s| s.page.as_ref()?.live.as_ref()?.room_id).flatten();
+    if let Some(room) = room {
+        crate::live_room::open_live_room(room);
+    }
+}
+
 /// `KK_NAV` 的 `space-home…`（`rest` 是去掉 `space-home` 之后的部分）：
 /// `-more=n` 点第 n 块的「查看更多」，`-open=n-m` 点第 n 块第 m 张卡，
 /// `-live` 点「去TA直播间」。认出来返回 true。
@@ -438,7 +447,7 @@ pub fn debug_run(rest: &str) -> bool {
             open(a, b);
         }
     } else if rest == "-live" {
-        not_migrated("直播间");
+        live();
     } else {
         return false;
     }

@@ -78,12 +78,6 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     })
 }
 
-fn toast(text: &str) {
-    if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
-        crate::toast::show(&app, text, false);
-    }
-}
-
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let live_model = std::rc::Rc::new(VecModel::default());

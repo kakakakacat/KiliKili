@@ -353,6 +353,62 @@ pub struct LiveContributionRankItem {
     pub medal: Option<LiveMedal>,
 }
 
+/// 贡献榜的四个榜（基线 `LiveContributionRankType`），按标签顺序。
+///
+/// 请求时 [`Self::kind`] 与 [`Self::switch_name`] **必须成对**带上：只带其一
+/// 服务端回一个空榜而不是报错。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveContributionRankType {
+    Online,
+    Daily,
+    Weekly,
+    Monthly,
+}
+
+impl LiveContributionRankType {
+    /// 标签顺序（基线 `values`）。
+    pub const ALL: [Self; 4] = [Self::Online, Self::Daily, Self::Weekly, Self::Monthly];
+
+    /// 标签上的字（基线 `title`）。
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Online => "在线榜",
+            Self::Daily => "日榜",
+            Self::Weekly => "周榜",
+            Self::Monthly => "月榜",
+        }
+    }
+
+    /// 请求的 `type`（基线枚举名 `name`）。
+    #[must_use]
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::Online => "online_rank",
+            Self::Daily => "daily_rank",
+            Self::Weekly => "weekly_rank",
+            Self::Monthly => "monthly_rank",
+        }
+    }
+
+    /// 请求的 `switch`（基线 `sw1tch`）。
+    #[must_use]
+    pub const fn switch_name(self) -> &'static str {
+        match self {
+            Self::Online => "contribution_rank",
+            Self::Daily => "today_rank",
+            Self::Weekly => "current_week_rank",
+            Self::Monthly => "current_month_rank",
+        }
+    }
+
+    /// 条目末尾显示贡献值：只有在线榜（基线 `showScore = type == online_rank`）。
+    #[must_use]
+    pub const fn shows_score(self) -> bool {
+        matches!(self, Self::Online)
+    }
+}
+
 /// 勋章墙的一项。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LiveMedalWallItem {
@@ -554,5 +610,22 @@ mod tests {
         assert_eq!(live_report_reason_label(7), None);
         assert!(!live_report_with_content(Some(0)));
         assert!(!live_report_with_content(None));
+    }
+
+    #[test]
+    fn contribution_rank_types_match_the_baseline_enum() {
+        let table: Vec<_> = LiveContributionRankType::ALL
+            .iter()
+            .map(|t| (t.title(), t.kind(), t.switch_name(), t.shows_score()))
+            .collect();
+        assert_eq!(
+            table,
+            [
+                ("在线榜", "online_rank", "contribution_rank", true),
+                ("日榜", "daily_rank", "today_rank", false),
+                ("周榜", "weekly_rank", "current_week_rank", false),
+                ("月榜", "monthly_rank", "current_month_rank", false),
+            ]
+        );
     }
 }

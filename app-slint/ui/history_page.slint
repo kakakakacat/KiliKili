@@ -338,7 +338,7 @@ export component MenuRow inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon: true;
     in property <string> text;
-    // 文字颜色（收藏夹详情「删除」用错误色，#424）。
+    // 菜单文字与图标同色（收藏夹详情「删除」用错误色，#424）。
     in property <color> tint: Theme.on-surface;
     callback clicked();
     height: 38px;
@@ -352,7 +352,7 @@ export component MenuRow inherits Rectangle {
             width: 16px;
             height: 16px;
             y: (parent.height - self.height) / 2;
-            colorize: Theme.on-surface;
+            colorize: root.tint;
         }
         Text {
             text: root.text;

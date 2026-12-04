@@ -141,8 +141,9 @@ fn open() {
 
 /// 切换登录方式标签：0 扫码、1 Cookie、2 密码、3 短信。离开扫码标签就停止轮询。
 fn select_tab(tab: i32) {
-    // 回到扫码也必须取消表单，否则旧密码请求可能在新二维码页落盘。
-    leave();
+    // 回到扫码也必须取消表单；标签切换保留短信冷却，离页才销毁凭证。
+    crate::login_forms::cancel();
+    stop_qr();
     if let Some(app) = window() {
         app.global::<Login>().set_tab(tab);
     }
@@ -207,7 +208,11 @@ fn cookie_login(text: &str) {
 
 /// 离开登录页：停表、丢掉在飞的结果，不再轮询。返回栈换页时调。
 pub fn leave() {
-    crate::login_forms::cancel();
+    crate::login_forms::leave();
+    stop_qr();
+}
+
+fn stop_qr() {
     with_state(|s| {
         if s.timer.running() || s.polling || s.auth_code.is_some() {
             eprintln!("[login] 离开登录页，停止轮询");

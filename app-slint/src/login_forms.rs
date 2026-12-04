@@ -222,6 +222,23 @@ pub fn cancel() {
     }
 }
 
+/// 对应 Flutter 控制器销毁；临时短信凭证不能带进下一次登录页会话。
+pub fn leave() {
+    cancel();
+    state(|s| {
+        s.receipt = None;
+        s.cooldown.stop();
+    });
+    if let Some(app) = window() {
+        let ui = app.global::<Login>();
+        ui.set_sms_cooldown(0);
+        ui.set_sms_code("".into());
+        ui.set_username("".into());
+        ui.set_tel("".into());
+        ui.set_dial_index(0);
+    }
+}
+
 fn password_login(generation: u64, username: String, password: String, solution: CaptchaSolution) {
     let Some(env) = env() else { return };
     run(
@@ -473,6 +490,16 @@ mod tests {
             session,
         );
         let ui = app.global::<Login>();
+        state(|s| {
+            s.receipt = Some(SmsReceipt {
+                cid: "86".into(),
+                tel: "13800000000".into(),
+                captcha_key: "temporary-key".into(),
+                sent_at_ms: now_ms(),
+            })
+        });
+        ui.set_sms_cooldown(60);
+        ui.set_sms_code("123456".into());
         for target in [0, 1, 3] {
             ui.set_tab(2);
             ui.set_password("test-only-password".into());
@@ -487,7 +514,12 @@ mod tests {
             assert!(!ui.get_risk_open());
             assert!(ui.get_password().is_empty());
             assert!(ui.get_risk_code().is_empty());
+            assert!(state(|s| s.receipt.is_some()).unwrap());
+            assert_eq!(ui.get_sms_cooldown(), 60);
         }
         crate::login::leave();
+        assert!(state(|s| s.receipt.is_none()).unwrap());
+        assert_eq!(ui.get_sms_cooldown(), 0);
+        assert!(ui.get_sms_code().is_empty());
     }
 }

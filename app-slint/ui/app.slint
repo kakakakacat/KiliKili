@@ -84,6 +84,8 @@ export { TopicFeed, TopicRcmd, TopicRcmdRow } from "topic_page.slint";
 import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
+import { LiveDmBlockPage } from "live_dm_block.slint";
+export { LiveDmBlock } from "live_dm_block.slint";
 export { LiveRoom, LiveRouteRow } from "live_room.slint";
 export { LiveSend, LiveEmotePack, LiveEmoteCell } from "live_send.slint";
 export { LiveRank, LiveRankRow } from "live_rank.slint";
@@ -1108,6 +1110,14 @@ export component AppWindow inherits Window {
         }
 
         if page == 50: LiveRoomPage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 直播弹幕屏蔽（#571）。
+        LiveDmBlockPage {
+            visible: page == 51;
             back => {
                 root.back();
             }

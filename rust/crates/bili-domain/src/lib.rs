@@ -26,6 +26,7 @@ pub mod im;
 pub mod im_chat;
 pub mod im_content;
 pub mod im_list;
+pub mod im_setting;
 pub mod im_share;
 pub mod list_retry;
 pub mod live;

@@ -193,7 +193,8 @@ fn main_context(session: &Session) -> Result<RequestContext, DomainError> {
         .ok_or_else(|| DomainError::new(ErrorKind::Auth, "账号未登录"))
 }
 
-async fn relation_mod(session: &Session, mid: i64, act: i64) -> Result<(), DomainError> {
+/// 发一次 `relation/modify`（`re_src` 11）。私信会话设置的拉黑也用它（#558）。
+pub async fn relation_mod(session: &Session, mid: i64, act: i64) -> Result<(), DomainError> {
     let ctx = crate::follow::relation_mod_context(session, mid)?;
     let prepared = bili_api::video_write::relation_mod_request(
         mid,
@@ -603,7 +604,8 @@ fn follow_time(mid: i64, name: String) {
 
 // ------------------------------------------------------------------ 举报
 
-fn open_report(mid: i64, name: String) {
+/// 打开举报用户的面板。私信会话设置的「举报」也用它（#558）。
+pub fn open_report(mid: i64, name: String) {
     with_state(|s| {
         s.report = Some(Report {
             mid,

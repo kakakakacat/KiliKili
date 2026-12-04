@@ -39,7 +39,7 @@ use crate::session::{Session, api};
 use crate::{AppWindow, FeedPhase, LiveTagItem, LiveTags};
 
 /// 页号（`app.slint` 的 `page`）。
-pub const PAGE: i32 = 62;
+pub const PAGE: i32 = 64;
 
 struct State {
     window: Weak<AppWindow>,

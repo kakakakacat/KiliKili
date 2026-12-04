@@ -13,7 +13,8 @@
 //! - **翻页与已读**：首屏不带游标；之后按上一页最老那条的 seqno 往前翻。首屏
 //!   成功且有已读位点就标记已读，失败只提示。回到消息页时刷新会话列表（基线
 //!   `onReturn`），未读随之清掉。
-//! - **还没迁移的去处**（点了提示）：会话设置（#558）、看大图、番剧播放。直播卡
+//! - **会话设置**（#558）在 [`super::setting`]。
+//! - **还没迁移的去处**（点了提示）：看大图、番剧播放。直播卡
 //!   进直播间（#566）。
 //! - **发送与消息菜单**（#557）在 [`send`]。
 //!
@@ -128,8 +129,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let rows = Rc::new(VecModel::default());
     ui.set_items(ModelRc::from(rows.clone()));
     ui.on_face_clicked(face_clicked);
-    // 会话设置随 #558 迁移。
-    ui.on_settings(|| not_migrated("私信设置"));
+    // 会话设置（#558）。
+    ui.on_settings(|| {
+        if let Some(talker) = with_state(|s| s.peer.as_ref().map(|p| p.talker_id)).flatten() {
+            super::setting::open(talker);
+        }
+    });
     ui.on_refresh(refresh);
     ui.on_load_more(|| load(false));
     ui.on_retry(retry);

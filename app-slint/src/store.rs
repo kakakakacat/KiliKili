@@ -1,7 +1,17 @@
 //! 宿主的本地存储（RFC §7.2 模块 0「设置的存储」；#362 搜索历史是第一个用户）。
 //!
-//! 一个 JSON 文件，顶层是 `{键: 值}`。只放宿主自己的状态（搜索历史、开关），
-//! 规则不在这里：例如历史的去重与置顶在 `bili_domain::search`。
+//! 一个 JSON 文件，顶层是 `{键: 值}`。规则不在这里：例如历史的去重与置顶在
+//! `bili_domain::search`。
+//!
+//! **设置**（#610）统一放在 `settings` 键下，键名、类型、默认值、取值约束都按
+//! `bili_domain::settings` 的设置项表，读写走 [`Store::settings`] /
+//! [`Store::set_setting`]，JSON 形状与导出 / 导入在 `bili_store::settings`。
+//! 收口前各页各写各的零散键，打开时按 [`LEGACY`] 读旧写新地迁过去。
+//!
+//! 留在顶层、不进设置项表的是宿主自己的状态或用户数据，不是「设置」：
+//! 窗口几何（`window`，`window.rs`）、搜索历史（`search.history`）、本地黑名单
+//! （`black_mids`，随黑名单页的导入导出走）、「我的」页的用户信息缓存
+//! （`mine.user_info`）。
 //!
 //! 刻意做得很小：
 //!
@@ -21,13 +31,18 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use bili_domain::settings::{HostPlatform, SettingValue, Settings};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+/// 设置在存储文件里的键。
+const SETTINGS_KEY: &str = "settings";
+
 pub struct Store {
     path: Option<PathBuf>,
     data: Mutex<Map<String, Value>>,
+    settings: Mutex<Settings>,
 }
 
 impl Store {
@@ -36,11 +51,66 @@ impl Store {
         let path = std::env::var_os("KK_STORE")
             .map(PathBuf::from)
             .or_else(|| data_dir().map(|d| d.join("KiliKili").join("slint-store.json")));
-        let data = path.as_deref().map(load).unwrap_or_default();
+        let mut data = path.as_deref().map(load).unwrap_or_default();
+        if migrate_legacy(&mut data)
+            && let Some(path) = &path
+            && let Err(e) = save(path, &data)
+        {
+            eprintln!("本地存储写入失败（{}）：{e}", path.display());
+        }
+        Self::with_data(path, data)
+    }
+
+    fn with_data(path: Option<PathBuf>, data: Map<String, Value>) -> Self {
+        let raw = data
+            .get(SETTINGS_KEY)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let (settings, dropped) = bili_store::settings::load(HostPlatform::current(), &raw);
+        if !dropped.is_empty() {
+            eprintln!("设置里这些项读不出来，按默认值：{}", dropped.join("、"));
+        }
         Self {
             path,
             data: Mutex::new(data),
+            settings: Mutex::new(settings),
         }
+    }
+
+    /// 当前设置的一份快照。
+    pub fn settings(&self) -> Settings {
+        self.lock_settings().clone()
+    }
+
+    /// 校验后写一项设置并落盘。不合法的值（键不认识、类型不对、超出范围）只
+    /// 打日志，不写——调用方给的都是界面上选出来的值，走到这里是代码错误。
+    pub fn set_setting(&self, key: &str, value: impl Into<SettingValue>) {
+        let map = {
+            let mut s = self.lock_settings();
+            if let Err(e) = s.set(key, value) {
+                eprintln!("设置没写进去：{e}");
+                return;
+            }
+            bili_store::settings::to_map(&s)
+        };
+        self.set(SETTINGS_KEY, &Value::Object(map));
+    }
+
+    /// 删掉一项设置（回到默认值）并落盘。
+    pub fn remove_setting(&self, key: &str) {
+        let map = {
+            let mut s = self.lock_settings();
+            if !s.remove(key) {
+                return;
+            }
+            bili_store::settings::to_map(&s)
+        };
+        self.set(SETTINGS_KEY, &Value::Object(map));
+    }
+
+    fn lock_settings(&self) -> std::sync::MutexGuard<'_, Settings> {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
@@ -66,22 +136,6 @@ impl Store {
         }
     }
 
-    /// 删掉一个键并落盘（键本来就没有时什么也不做）。
-    pub fn remove(&self, key: &str) {
-        let snapshot = {
-            let mut data = self.lock();
-            if data.remove(key).is_none() {
-                return;
-            }
-            data.clone()
-        };
-        if let Some(path) = &self.path
-            && let Err(e) = save(path, &snapshot)
-        {
-            eprintln!("本地存储写入失败（{}）：{e}", path.display());
-        }
-    }
-
     /// 与本存储同目录的另一个文件（量大、要整份读写的数据单独成文件，例如
     /// 「我的评论」的本地记录，#432）。`KK_STORE` 指到别处时跟着走，调试出图
     /// 不会碰到真实数据。没有存储位置（移动端暂未定）时为 `None`。
@@ -92,6 +146,82 @@ impl Store {
     fn lock(&self) -> std::sync::MutexGuard<'_, Map<String, Value>> {
         self.data.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// 收口前的零散键 → 设置项表的键（#610）。第三项把旧的存法换成表里的
+/// 存法（旧值认不出时丢掉，按默认值）。
+type Convert = fn(Value) -> Option<Value>;
+const LEGACY: &[(&str, &str, Convert)] = &[
+    ("history.pause", "historyPause", Some),
+    ("fav.quick_enabled", "enableQuickFav", Some),
+    ("fav.quick_id", "quickFavId", Some),
+    ("mine.tabs", "mineTabs", mine_tabs_to_indices),
+    ("save_reply", "saveReply", Some),
+    ("play_repeat", "playRepeat", Some),
+    ("player.speed", "rememberedPlaybackSpeed", Some),
+    ("search.record", "recordSearchHistory", Some),
+    ("sponsor_block.enabled", "enableSponsorBlock", Some),
+    ("sponsor_block.user_id", "blockUserID", Some),
+    ("sponsor_block.track", "blockTrack", Some),
+    ("theme.mode", "themeMode", theme_name_to_index),
+    ("live.stream", "liveStream", Some),
+    (
+        "follow.order_attention",
+        "followOrderType",
+        follow_attention_to_index,
+    ),
+];
+
+/// 读旧写新：把 [`LEGACY`] 里的旧键挪进 `settings`，删掉旧键。新键已经有值
+/// 时以新键为准。返回有没有改动。
+fn migrate_legacy(data: &mut Map<String, Value>) -> bool {
+    let mut settings = data
+        .get(SETTINGS_KEY)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut changed = false;
+    for (old, new, convert) in LEGACY {
+        let Some(v) = data.remove(*old) else { continue };
+        changed = true;
+        if !settings.contains_key(*new)
+            && let Some(v) = convert(v)
+        {
+            settings.insert((*new).to_owned(), v);
+        }
+    }
+    if changed {
+        data.insert(SETTINGS_KEY.to_owned(), Value::Object(settings));
+    }
+    changed
+}
+
+/// 旧存法是名字列表，表里是 `MineTabType` 下标（顺序 favorite / history /
+/// later / sub）。
+fn mine_tabs_to_indices(v: Value) -> Option<Value> {
+    const NAMES: [&str; 4] = ["favorite", "history", "later", "sub"];
+    let list: Vec<i64> = v
+        .as_array()?
+        .iter()
+        .filter_map(|n| NAMES.iter().position(|x| Some(*x) == n.as_str()))
+        .filter_map(|i| i64::try_from(i).ok())
+        .collect();
+    Some(Value::from(list))
+}
+
+/// 旧存法是名字，表里是 `ThemeType` 下标（0 浅色、1 深色、2 跟随系统）。
+fn theme_name_to_index(v: Value) -> Option<Value> {
+    Some(Value::from(match v.as_str()? {
+        "light" => 0,
+        "dark" => 1,
+        "system" => 2,
+        _ => return None,
+    }))
+}
+
+/// 旧存法是「是否按最常访问」，表里是 `FollowOrderType` 下标。
+fn follow_attention_to_index(v: Value) -> Option<Value> {
+    Some(Value::from(i64::from(v.as_bool()?)))
 }
 
 fn load(path: &Path) -> Map<String, Value> {
@@ -151,10 +281,7 @@ mod tests {
     #[test]
     fn values_survive_a_reopen() {
         let path = temp("reopen.json");
-        let store = Store {
-            path: Some(path.clone()),
-            data: Mutex::new(Map::new()),
-        };
+        let store = Store::with_data(Some(path.clone()), Map::new());
         store.set("words", &vec!["a".to_owned(), "b".to_owned()]);
         let reopened = load(&path);
         assert_eq!(reopened.get("words"), Some(&serde_json::json!(["a", "b"])));
@@ -170,5 +297,63 @@ mod tests {
         let aside = path.with_extension("json.broken");
         assert!(aside.exists());
         let _ = std::fs::remove_file(aside);
+    }
+    #[test]
+    fn legacy_keys_move_into_settings() {
+        let mut data = serde_json::json!({
+            "theme.mode": "dark",
+            "mine.tabs": ["history", "favorite", "bogus"],
+            "follow.order_attention": true,
+            "play_repeat": 3,
+            "save_reply": false,
+            "search.history": ["a"],
+            "settings": {"enableQuickFav": true},
+            "fav.quick_enabled": false,
+        })
+        .as_object()
+        .cloned()
+        .expect("object");
+        assert!(migrate_legacy(&mut data));
+        assert!(!migrate_legacy(&mut data));
+        assert_eq!(
+            data,
+            serde_json::json!({
+                "search.history": ["a"],
+                "settings": {
+                    "enableQuickFav": true,
+                    "themeMode": 1,
+                    "mineTabs": [1, 0],
+                    "followOrderType": 1,
+                    "playRepeat": 3,
+                    "saveReply": false,
+                },
+            })
+            .as_object()
+            .cloned()
+            .expect("object")
+        );
+        let store = Store::with_data(None, data);
+        let s = store.settings();
+        assert_eq!(s.int("themeMode"), 1);
+        assert_eq!(s.mine_tabs(), vec![1, 0]);
+        assert!(!s.bool("saveReply"));
+    }
+
+    #[test]
+    fn settings_are_validated_and_persisted() {
+        let path = temp("settings.json");
+        let store = Store::with_data(Some(path.clone()), Map::new());
+        store.set_setting("retryCount", 3_i64);
+        store.set_setting("retryCount", 99_i64); // 超出范围，不写
+        store.set_setting("nope", true);
+        assert_eq!(store.settings().int("retryCount"), 3);
+        let reopened = load(&path);
+        assert_eq!(
+            reopened.get("settings"),
+            Some(&serde_json::json!({"retryCount": 3}))
+        );
+        store.remove_setting("retryCount");
+        assert_eq!(store.settings().int("retryCount"), 2);
+        let _ = std::fs::remove_file(path);
     }
 }

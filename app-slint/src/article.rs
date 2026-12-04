@@ -69,7 +69,7 @@ const HISTORY_API: &str = "/x/v2/history/report";
 const THUMB_REFERER: &str = "https://t.bilibili.com";
 
 /// 观看历史暂停的存储键（同 `history.rs`）。
-const HISTORY_PAUSE_KEY: &str = "history.pause";
+const HISTORY_PAUSE_KEY: &str = bili_domain::settings::keys::HISTORY_PAUSE;
 
 /// 返回时重摆用的缓存篇数。
 const CACHE: usize = 8;
@@ -469,7 +469,7 @@ fn report_history(l: &Loaded) {
         (
             s.rt.clone(),
             s.session.clone(),
-            s.store.get::<bool>(HISTORY_PAUSE_KEY).unwrap_or(false),
+            s.store.settings().bool(HISTORY_PAUSE_KEY),
         )
     }) else {
         return;

@@ -7,7 +7,8 @@ PiP 与后台音频怎么做、AVPlayer 作为备选的代价。**结论在
 ## 跑
 
 ```sh
-# 一次性：仓库根目录 flutter pub get（取 media_kit 的 iOS libmpv）、brew install xcodegen
+# 一次性：仓库根目录 flutter pub get（取 media_kit 的 iOS libmpv）、brew install xcodegen、
+# tool/fetch-cjk-font.sh（iOS 自带的中文字体，#206）
 DEVELOPMENT_TEAM=<你的团队 ID> SPIKE_DEVICE=<iPhone UDID> \
   spikes/slint-ios/build-run.sh <env.json> [秒数] [日志文件]
 ```

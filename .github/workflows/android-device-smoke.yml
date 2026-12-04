@@ -1,0 +1,27 @@
+# 真机 self-hosted runner 的最小冒烟任务（#608）。
+#
+# 只允许手动派发：设备是仓库所有者的手机，公开 PR 的代码绝不能路由到它，
+# 所以这里刻意不加 pull_request / pull_request_target / push 触发。
+name: Android device smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: [self-hosted, kilikili-android-device]
+    timeout-minutes: 10
+    steps:
+      - name: 环境信息
+        run: |
+          set -eu
+          echo "runner: $RUNNER_NAME ($RUNNER_OS/$RUNNER_ARCH)"
+          id
+          uname -a
+          . /etc/os-release && echo "rootfs: $PRETTY_NAME"
+          nproc
+          free -m
+          df -h "$GITHUB_WORKSPACE"

@@ -24,6 +24,7 @@ import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 import { FavPanelLayer, FavPanel } from "fav_panel.slint";
+import { DownloadPanelLayer, DownloadPanel } from "download_panel.slint";
 import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 
@@ -70,6 +71,8 @@ export global DetailFeed {
     in property <bool> faved;
     callback fav-tap();
     callback fav-long();
+    // 「缓存」按钮（#649）：打开缓存面板（src/download/panel.rs）。
+    callback download();
 
     // 播放区占位用的封面与时长。
     in property <image> cover;
@@ -133,8 +136,8 @@ component Stat inherits HorizontalLayout {
     }
 }
 
-// 点赞 / 投币 / 收藏 / 分享：图标在上，计数在下。点赞 / 投币只读；收藏
-// 可点、可长按（#427）；分享可点（#389）。
+// 点赞 / 投币 / 收藏 / 缓存 / 分享：图标在上，计数在下。点赞 / 投币只读；收藏
+// 可点、可长按（#427）；缓存（#649）、分享（#389）可点。
 component ActionItem inherits Rectangle {
     in property <image> icon;
     in property <string> text;
@@ -616,6 +619,15 @@ component Intro inherits VerticalLayout {
             }
         }
 
+        ActionItem {
+            icon: @image-url("icons/download.svg");
+            text: "缓存";
+            enabled: true;
+            clicked => {
+                DetailFeed.download();
+            }
+        }
+
         ShareButton { }
     }
 
@@ -984,6 +996,12 @@ export component DetailPage inherits Rectangle {
 
             // 收藏面板（#427）。
             if FavPanel.shown && !Player.fullscreen: FavPanelLayer {
+                width: body.width;
+                height: body.height;
+            }
+
+            // 缓存面板（#649）。
+            if DownloadPanel.shown && !Player.fullscreen: DownloadPanelLayer {
                 width: body.width;
                 height: body.height;
             }

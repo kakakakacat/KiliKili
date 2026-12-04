@@ -31,6 +31,7 @@ use bili_store::download::{self as disk, EntryInfo, LocalEntry, SeasonInfo};
 use serde_json::{Map, Value, json};
 
 use super::engine::{Config, Env, WebApi};
+use super::panel::season_info;
 use super::{entry_cid, segments_json, volume_json};
 use crate::request::PlayUrlParams;
 use crate::transport_reqwest::ReqwestTransport;
@@ -144,21 +145,6 @@ pub fn subtitles_json(subtitles: &[LocalSubtitle]) -> Value {
 #[must_use]
 pub fn subtitle_path(entry_dir: &Path, sub: &LocalSubtitle) -> PathBuf {
     entry_dir.join(rules::SUBTITLE_DIR).join(sub.file_name())
-}
-
-/// 稿件详情拼出的合集信息（基线 `VideoDetailData.seasonInfo`：合集的 id /
-/// 标题 / 封面与 UP 的 mid / 名字缺一个就是空值）。
-fn season_info(detail: &bili_domain::video::VideoDetail, index: i64) -> Option<SeasonInfo> {
-    let season = detail.ugc_season.as_ref()?;
-    let owner = detail.owner.as_ref()?;
-    Some(SeasonInfo {
-        index,
-        id: season.id?,
-        title: season.title.clone()?,
-        cover: season.cover.clone()?,
-        mid: owner.mid?,
-        uname: owner.name.clone()?,
-    })
 }
 
 fn now_secs() -> i64 {

@@ -152,6 +152,8 @@
 //!   `KK_SPACE_DYN_FIXTURE=文件` 让这三处不发请求，摆这份 `feed/space` 响应。
 //! - 离线缓存（#643，`download.rs`）：`download-scan` 扫下载目录并打印分组、
 //!   `download-path=<目录>` 设缓存路径后重扫、`download-path-reset` 回默认后重扫。
+//!   详情页缓存面板（#649）：`download-panel`、`download-panel-tap=n` 等，见
+//!   `download/panel.rs`。
 //! - 话题（#496）：`topic=<话题 id>`、`topic-sort=k`、`topic-unfold`、
 //!   `topic-action=k`（0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人）；
 //!   话题推荐 `topic-rcmd`、`topic-rcmd-open=n`；`dyn-topic=n` 点第 n 条卡片的
@@ -312,7 +314,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
     let session = std::sync::Arc::new(session::Session::new(credentials));
     // 离线缓存任务引擎（#644）。
-    download::install_engine(rt.handle().clone(), session.clone());
+    download::install_engine(&app, rt.handle().clone(), session.clone(), covers.clone());
     // 本地屏蔽集合要在首页取数之前读出来（#431）。
     blacklist::install(
         &app,

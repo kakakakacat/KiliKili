@@ -330,6 +330,33 @@ pub fn download_options(
     }
 }
 
+/// 下载面板取流失败时的选项（#649）：退回设置页的「偏好上限」两张表，
+/// 都可选；预选按偏好落在表里（建任务后各 P 取流时再按实际档位降级）。
+#[must_use]
+pub fn fallback_download_options(video_pref: VideoQualityPref, audio_pref: i64) -> DownloadOptions {
+    let codes: Vec<i64> = VIDEO_CAPS.iter().map(|q| q.code).collect();
+    let audio_codes: Vec<i64> = AUDIO_CAPS.iter().map(|q| q.code).collect();
+    DownloadOptions {
+        video: VIDEO_CAPS
+            .iter()
+            .map(|q| QualityOption {
+                quality: q.code,
+                label: q.label.to_owned(),
+                available: true,
+            })
+            .collect(),
+        audio: AUDIO_CAPS
+            .iter()
+            .map(|q| AudioOption {
+                quality: q.code,
+                label: q.label.to_owned(),
+            })
+            .collect(),
+        video_default: pick_video_quality(&codes, video_pref),
+        audio_default: downgrade_audio(&audio_codes, audio_pref),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic)]
 mod tests {
@@ -491,5 +518,22 @@ mod tests {
             .collect();
         assert_eq!(audio, [(30280, "192K"), (30216, "64K")]);
         assert_eq!(o.audio_default, Some(30280));
+    }
+
+    #[test]
+    fn fallback_options_are_the_caps_with_pref_preselected() {
+        let o = fallback_download_options(pref(80, false), 30280);
+        assert_eq!(o.video.len(), video_quality_caps().len());
+        assert!(o.video.iter().all(|v| v.available));
+        assert_eq!(o.video_default, Some(80));
+        assert_eq!(o.audio_default, Some(30280));
+        // 偏好比表里最低的还低：取最低档（同 `pick_video_quality` 的兜底）。
+        assert_eq!(
+            fallback_download_options(pref(1, false), 1).video_default,
+            Some(6)
+        );
+        let o = fallback_download_options(pref(127, true), 30251);
+        assert_eq!(o.video_default, Some(127));
+        assert_eq!(o.audio[0].label, "Hi-Res无损");
     }
 }

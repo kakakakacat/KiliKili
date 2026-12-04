@@ -21,6 +21,9 @@ url.workspace = true
 # 弹幕屏蔽「用户」规则存的是 mid 的 CRC32（与弹幕的 `midHash` 同源，
 # danmaku_filter::user_filter）。已在依赖树里（flate2 带进来），不新增编译单元。
 crc32fast = "1.5"
+# 由种子色生成 Material 配色（color_scheme，#623）：MCU 的 Rust 移植。关掉默认
+# 特性就没有任何依赖（取色量化与 serde 都不要）。
+material-colors = { version = "0.5", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 # 过滤规则的对照用例是 JSON：同一份输入与期望值，Rust 与基线各跑一遍

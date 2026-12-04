@@ -41,12 +41,17 @@
 //! 评论设置是第 5 类（[`reply`]，#621；第 6 行起在 Android 上多一行「哔哩发评反诈」），
 //! 动态设置是第 6 类（[`dynamics`]，#621；`settings-tap=0` 打开检查周期输入框）。
 //! 外观设置是第 7 类（[`style`]，#622），它的「首页标签页」「Navbar编辑」进
-//! [`bar_set`]（页号 88），调试入口 `settings-bar…`。
+//! [`bar_set`]（页号 88），调试入口 `settings-bar…`；「应用主题」「App字体设置」
+//! 「屏幕帧率」（#623）进 [`theme_pick`]（页号 93）、[`font_pick`]（94）、
+//! [`display_mode`]（95），调试入口 `settings-theme…`、`settings-font…`、
+//! `settings-display…`。
 
 mod bar_set;
+mod display_mode;
 mod dm;
 pub mod dm_block;
 mod dynamics;
+pub mod font_pick;
 mod fs_sc;
 pub mod item;
 mod play;
@@ -55,6 +60,7 @@ mod recommend;
 mod reply;
 mod speed;
 mod style;
+mod theme_pick;
 mod video;
 
 use std::cell::RefCell;
@@ -297,6 +303,9 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     fs_sc::install(app);
     dm_block::install(app, &store);
     bar_set::install(app);
+    theme_pick::install(app);
+    font_pick::install(app);
+    display_mode::install(app);
     STATE.set(Some(State {
         window: app.as_weak(),
         store,
@@ -1306,6 +1315,15 @@ pub fn debug_run(action: &str) -> bool {
     }
     if let Some(r) = arg("-bar") {
         return bar_set::debug_run(r);
+    }
+    if let Some(r) = arg("-theme") {
+        return theme_pick::debug_run(r);
+    }
+    if let Some(r) = arg("-font") {
+        return font_pick::debug_run(r);
+    }
+    if let Some(r) = arg("-display") {
+        return display_mode::debug_run(r);
     }
     if rest.is_empty() {
         if let Some(app) = window() {

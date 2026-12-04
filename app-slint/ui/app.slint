@@ -88,6 +88,8 @@ export { LiveRoom, LiveRouteRow } from "live_room.slint";
 import { MsgEntry, WhisperPage, WhisperSecPage, WhisperLayer, Whisper } from "whisper_page.slint";
 import { MsgFeedPage, MsgFeedLayer, MsgFeed } from "msg_feed_page.slint";
 export { MsgFeed, MsgFeedRow } from "msg_feed_page.slint";
+import { LikeMePage, LikeDetailPage, SysMsgPage, MsgLikeLayer, MsgLike } from "msg_like_page.slint";
+export { MsgLike, LikeRow, LikeUserRow, SysMsgRow } from "msg_like_page.slint";
 export { Whisper, SessionCard, DotItem, SessionMenuItem } from "whisper_page.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
@@ -297,7 +299,8 @@ export component AppWindow inherits Window {
     // 10 = 我的（#421），11 = 观看记录，12 = 搜索观看记录（#422），39 = 动态
     // （#490），40 = 动态详情（#494），41 = 图文 / 专栏、42 = 文集（#495），
     // 43 = 话题、44 = 话题推荐（#496），52 = 消息、53 = 二级会话列表（#553），
-    // 54 = 回复我的、55 = @我（#554）。首页
+    // 54 = 回复我的、55 = @我（#554），56 = 收到的赞、57 = 点赞详情、58 = 系统
+    // 通知（#555）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -538,6 +541,12 @@ export component AppWindow inherits Window {
             MsgFeed.refresh(0);
         } else if page == 55 {
             MsgFeed.refresh(1);
+        } else if page == 56 {
+            MsgLike.refresh(0);
+        } else if page == 57 {
+            MsgLike.refresh(1);
+        } else if page == 58 {
+            MsgLike.refresh(2);
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -1127,6 +1136,26 @@ export component AppWindow inherits Window {
                 root.back();
             }
         }
+
+        // 收到的赞、点赞详情、系统通知（#555）。
+        LikeMePage {
+            visible: page == 56;
+            back => {
+                root.back();
+            }
+        }
+        LikeDetailPage {
+            visible: page == 57;
+            back => {
+                root.back();
+            }
+        }
+        SysMsgPage {
+            visible: page == 58;
+            back => {
+                root.back();
+            }
+        }
     }
 
     // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
@@ -1250,6 +1279,12 @@ export component AppWindow inherits Window {
 
     // 回复我的 / @我 的删除确认框（src/msg_feed.rs，#554）。
     MsgFeedLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 收到的赞的长按菜单与确认框、系统通知的删除确认框（src/msg_like.rs，#555）。
+    MsgLikeLayer {
         width: 100%;
         height: 100%;
     }

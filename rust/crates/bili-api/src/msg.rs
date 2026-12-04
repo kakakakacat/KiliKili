@@ -64,6 +64,10 @@ use crate::request::{CsrfIn, PreparedRequest, PreparedWrite, WriteBody};
 /// 路径，调用方把它填进 `RequestContext::base_url`。
 pub const VC_BASE_URL: &str = "https://api.vc.bilibili.com";
 
+/// `message.bilibili.com` 的根地址（基线 `HttpString.messageBaseUrl`）：系统
+/// 通知的列表、已读游标与删除走这个域名。
+pub const MESSAGE_BASE_URL: &str = "https://message.bilibili.com";
+
 /// 接口路径。与基线 `lib/http/api.dart` 保持一致。
 ///
 /// **这些是路径不是整条 URL**：这一片横跨三个域名（`api.bilibili.com`、

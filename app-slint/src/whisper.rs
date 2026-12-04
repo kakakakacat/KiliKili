@@ -12,13 +12,13 @@
 //!   [`SEC_PAGE`]，同一个组件按 page type 复用）。翻页游标原样带回；
 //!   `has_more` 为假即到底。首屏失败或为空按 #376 自动重试。
 //! - **顶部四个入口**：未读数在打开与刷新时取（基线 `queryMsgFeedUnread`）。
-//!   回复我的 / @我 进 `msg_feed`（#554），回来刷新；收到的赞 / 系统通知随
-//!   #555 迁移，现在点了只提示。
+//!   回复我的 / @我 进 `msg_feed`（#554），收到的赞 / 系统通知进 `msg_like`
+//!   （#555），回来刷新。
 //! - **长按 / 右键菜单**：置顶 / 移除置顶、标为已读、开启 / 关闭免打扰、删除
 //!   （先确认）。「⋮」菜单与顶栏的 outside 按钮：一键已读、清空列表（都先确认），
 //!   其余几种（消息设置、UP 主小助手、通讯录）的去处随后续单，点了只提示。
 //! - **点会话**：私聊进私信详情（#556，未迁移，只提示）；折叠类进二级列表；
-//!   系统消息进系统通知（#555，未迁移，只提示）。从二级列表回来刷新主列表
+//!   系统消息进系统通知（#555）。从二级列表与系统通知回来刷新主列表
 //!   （基线 `onReturn`）。点头像进个人空间。
 //! - **顶栏红点**：登录后启动时查一次；回到首页时五分钟内只查一次；从消息页
 //!   回到首页时立即查（基线 `msgBadge` 的 `onPressed`）。红点模式与勾选项按
@@ -524,22 +524,12 @@ fn entry(i: i32) {
         return;
     }
     // 基线 `await Get.toNamed(...)` 之后刷新消息页（入口未读数与会话列表）。
-    let opened = match e {
-        im_list::MsgFeedEntry::Reply => Some(0),
-        im_list::MsgFeedEntry::At => Some(1),
-        // 收到的赞 / 系统通知随 #555 迁移。
-        im_list::MsgFeedEntry::Like => {
-            toast("「收到的赞」还没迁移到这个版本");
-            None
-        }
-        im_list::MsgFeedEntry::SysMsg => {
-            toast("「系统通知」还没迁移到这个版本");
-            None
-        }
-    };
-    if let Some(l) = opened {
-        with_state(|s| s.lists[0].refresh_on_return = true);
-        crate::msg_feed::open(l);
+    with_state(|s| s.lists[0].refresh_on_return = true);
+    match e {
+        im_list::MsgFeedEntry::Reply => crate::msg_feed::open(0),
+        im_list::MsgFeedEntry::At => crate::msg_feed::open(1),
+        im_list::MsgFeedEntry::Like => crate::msg_like::open_like(),
+        im_list::MsgFeedEntry::SysMsg => crate::msg_like::open_sys(),
     }
 }
 
@@ -878,17 +868,16 @@ fn clicked(l: usize, i: i32) {
         return;
     };
     let open = im_list::session_open(&session);
-    // 私信详情与系统通知还没迁移（只提示、不离开本页），回来刷新只对真的
-    // 进了页面的二级列表生效。
-    if open.refresh_on_return() && matches!(open, SessionOpen::Secondary(_)) {
+    // 私信详情还没迁移（只提示、不离开本页），回来刷新只对真的进了页面的
+    // 二级列表与系统通知生效。
+    if open.refresh_on_return() && matches!(open, SessionOpen::Secondary(_) | SessionOpen::SysMsg) {
         with_state(|s| s.lists[l].refresh_on_return = true);
     }
     match open {
         // 私信详情随 #556 迁移。
         SessionOpen::Private(_) => toast("「私信」还没迁移到这个版本"),
         SessionOpen::Secondary(page_type) => open_secondary(page_type, &session.name),
-        // 系统通知随 #555 迁移。
-        SessionOpen::SysMsg => toast("「系统通知」还没迁移到这个版本"),
+        SessionOpen::SysMsg => crate::msg_like::open_sys(),
         SessionOpen::Toast(text) => toast(&text),
         SessionOpen::None => {}
     }

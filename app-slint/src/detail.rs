@@ -24,7 +24,7 @@ use bili_api::video_feed;
 use bili_core::{display_format, image_url};
 use bili_domain::video::VideoDetail;
 use bili_domain::video_feed::FeedFilter;
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
@@ -36,6 +36,11 @@ use crate::{AppWindow, DetailFeed, FeedPhase, PartRow, VideoCard};
 /// 缓存最近几条详情，返回时直接摆。一路点相关推荐再一路退回来，常见深度
 /// 不过几层。
 const CACHE: usize = 8;
+
+/// 设置「视频页显示相关视频」（基线 `SettingBoxKey.showRelatedVideo`，#618）。
+const KEY_SHOW_RELATED: &str = "showRelatedVideo";
+/// 设置「显示视频警告/争议信息」（基线 `SettingBoxKey.showArgueMsg`，#618）。
+const KEY_SHOW_ARGUE: &str = "showArgueMsg";
 
 /// 跨线程传回来的详情（`Image` 不是 `Send`，只带地址）。
 #[derive(Debug, Clone, Default)]
@@ -292,12 +297,20 @@ async fn fetch(session: &Session, bvid: &str) -> Result<Entry, LoadError> {
     let clock = clock();
     // 相关推荐同基线也按本地屏蔽集合过滤（#431）。
     let filter = FeedFilter::compile(&crate::blacklist::feed_filter_settings())?;
+    // 设置「视频页显示相关视频」关着时不取（基线 `showRelatedVideo`，#618）。
+    let show_related = crate::store::current_settings().bool(KEY_SHOW_RELATED);
     let (detail, related) = tokio::join!(
         bili_api::client::fetch_video_detail(&transport, &ctx, bvid, &mixin_key, clock.0),
-        // 相关推荐是列表，单独按列表的规则重试（#376）。
-        crate::retry::auto_retry("相关推荐", true, Vec::is_empty, || {
-            video_feed::fetch_related(&transport, &related_ctx, &filter, bvid)
-        }),
+        async {
+            if !show_related {
+                return Ok(Vec::new());
+            }
+            // 相关推荐是列表，单独按列表的规则重试（#376）。
+            crate::retry::auto_retry("相关推荐", true, Vec::is_empty, || {
+                video_feed::fetch_related(&transport, &related_ctx, &filter, bvid)
+            })
+            .await
+        },
     );
     let detail = detail?;
     Ok(Entry {
@@ -510,7 +523,14 @@ fn show(entry: &Entry) {
         ui.set_avid(d.avid.clone().into());
         ui.set_desc(d.desc.clone().into());
         ui.set_desc_spans(desc_spans(&d.desc));
-        ui.set_argue(d.argue.clone().into());
+        // 设置「显示视频警告/争议信息」与「视频页显示相关视频」（#618）。
+        let settings = crate::store::current_settings();
+        ui.set_argue(if settings.bool(KEY_SHOW_ARGUE) {
+            d.argue.clone().into()
+        } else {
+            SharedString::new()
+        });
+        ui.set_show_related(settings.bool(KEY_SHOW_RELATED));
         ui.set_like(d.like.clone().into());
         ui.set_coin(d.coin.clone().into());
         ui.set_favorite(d.favorite.clone().into());

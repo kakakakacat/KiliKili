@@ -27,15 +27,18 @@ struct Pan {
     seek_ms: Option<i64>,
     /// 中间竖滑已经判过方向，本次滑动不再处理。
     settled: bool,
+    /// 按下时读的手势设置（一次滑动里不变）。
+    prefs: GesturePrefs,
 }
 
 thread_local! {
     static PAN: RefCell<Option<Pan>> = const { RefCell::new(None) };
 }
 
-/// 手势偏好。设置页（模块 10）做出来之前用 Flutter 的默认值。
+/// 手势偏好：设置页「播放器设置」（#618）存的值。基线在播放器创建时读一次，
+/// 这里每次按下 / 双击时读，改了设置下一次手势就生效。
 fn prefs() -> GesturePrefs {
-    GesturePrefs::default()
+    GesturePrefs::from_settings(&crate::store::current_settings())
 }
 
 /// 手指按下。贴边按下的不算滑动（让给系统手势），同 Flutter 移动端。
@@ -53,6 +56,7 @@ pub(super) fn pan_start(x: f32, y: f32, width: f32, height: f32) {
         kind: None,
         seek_ms: None,
         settled: false,
+        prefs: prefs(),
     });
     PAN.with(|p| *p.borrow_mut() = pan);
 }
@@ -74,7 +78,7 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
     pan.last = (x, y);
     let Some(kind) = pan.kind else {
         let (dx, dy) = (x - pan.origin.0, y - pan.origin.1);
-        pan.kind = player_gesture::classify(dx, dy, x, w, &prefs(), HAS_BRIGHTNESS);
+        pan.kind = player_gesture::classify(dx, dy, x, w, &pan.prefs, HAS_BRIGHTNESS);
         if pan.kind == Some(PanKind::Seek) {
             pan.seek_ms = with_core(|c| i64::try_from(c.position_ms).unwrap_or(0));
         }
@@ -100,7 +104,7 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
             if let FullscreenSwipe::Settled { target } = player_gesture::fullscreen_swipe(
                 y - pan.origin.1,
                 fullscreen,
-                prefs().fullscreen_reverse,
+                pan.prefs.fullscreen_reverse,
             ) {
                 pan.settled = true;
                 if target.is_some() {
@@ -134,7 +138,7 @@ fn seek_move(pan: &mut Pan, x: f64, y: f64, dx: f64) {
     }
     // 离开取消区后从当前播放位置接着算（同 Flutter：`seekToPos ?? 当前位置`）。
     let current = pan.seek_ms.unwrap_or(position_ms);
-    let scale = player_gesture::slide_scale_ms(&prefs(), duration_ms);
+    let scale = player_gesture::slide_scale_ms(&pan.prefs, duration_ms);
     let target = player_gesture::seek_target_ms(current, dx, w, scale, duration_ms);
     pan.seek_ms = Some(target);
     hint(&format!(

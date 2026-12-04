@@ -236,6 +236,7 @@ pub fn install(
         let message = format!("当前渲染后端不支持视频：{e}");
         with_core(|c| c.lib = Some(Err(message)));
     }
+    apply_settings();
 }
 
 /// `KK_PLAY=<bvid>`：启动后直接打开全窗口播放页（`KK_PLAY_CID` 指定分 P）。
@@ -367,6 +368,18 @@ pub fn play_live(url: String) {
 
 /// 设置页改了画质或「HDR 优先」（#617）：之后打开的视频按设置，不再沿用
 /// 播放器里手动切的那档。
+/// 播放器设置（#618）里宿主要提前摆到界面上的几项：启动时与设置页改了之后各调
+/// 一次。
+pub fn apply_settings() {
+    with_core(|c| {
+        let settings = c.store.settings();
+        if let Some(app) = ui(c) {
+            app.global::<Player>()
+                .set_keyboard_control(settings.bool("keyboardControl"));
+        }
+    });
+}
+
 pub fn quality_settings_changed() {
     with_core(|c| c.manual_quality = None);
 }
@@ -637,9 +650,9 @@ fn seek(fraction: f32) {
     });
 }
 
-/// 方向键快退 / 快进一步的长度：Flutter `Pref.fastForBackwardDuration` 的默认值。
-/// 设置模块（10）做成可调时从设置里读。
-const SEEK_STEP_MS: i64 = 10_000;
+/// 方向键 / 双击快退快进一步的秒数（基线 `Pref.fastForBackwardDuration`，设置页
+/// 「播放器设置」#618 的「双击快进/快退时长」）。基线在播放器创建时读，这里每步都读。
+const KEY_SEEK_STEP: &str = "fastForBackwardDuration";
 
 /// 方向键调音量一步：Flutter 是 0..1 上的 0.1，这里音量是 0..100。
 const VOLUME_STEP: f32 = 10.0;
@@ -650,7 +663,9 @@ fn step_seek(steps: i32) {
         if c.plan.is_none() || c.duration_ms == 0 {
             return;
         }
-        let Some(position_ms) = stepped_position(c.position_ms, c.duration_ms, steps) else {
+        let step_ms = c.store.settings().int(KEY_SEEK_STEP).saturating_mul(1000);
+        let Some(position_ms) = stepped_position(c.position_ms, c.duration_ms, step_ms, steps)
+        else {
             return;
         };
         c.gate.bump();
@@ -660,8 +675,8 @@ fn step_seek(steps: i32) {
 }
 
 /// 快进到底时停在结尾，快退到头停在 0；已经在边上、位置不变时返回 `None`。
-fn stepped_position(position_ms: u64, duration_ms: u64, steps: i32) -> Option<u64> {
-    let delta = SEEK_STEP_MS * i64::from(steps);
+fn stepped_position(position_ms: u64, duration_ms: u64, step_ms: i64, steps: i32) -> Option<u64> {
+    let delta = step_ms.saturating_mul(i64::from(steps));
     let current = i64::try_from(position_ms).unwrap_or(i64::MAX);
     let end = i64::try_from(duration_ms).unwrap_or(i64::MAX);
     let target = u64::try_from(current.saturating_add(delta).clamp(0, end)).unwrap_or(0);
@@ -1113,12 +1128,12 @@ mod tests {
 
     #[test]
     fn arrow_seek_stays_inside_the_video() {
-        assert_eq!(stepped_position(30_000, 60_000, 1), Some(40_000));
-        assert_eq!(stepped_position(30_000, 60_000, -1), Some(20_000));
-        assert_eq!(stepped_position(55_000, 60_000, 1), Some(60_000));
-        assert_eq!(stepped_position(4_000, 60_000, -1), Some(0));
-        assert_eq!(stepped_position(0, 60_000, -1), None);
-        assert_eq!(stepped_position(60_000, 60_000, 1), None);
+        assert_eq!(stepped_position(30_000, 60_000, 10_000, 1), Some(40_000));
+        assert_eq!(stepped_position(30_000, 60_000, 10_000, -1), Some(20_000));
+        assert_eq!(stepped_position(55_000, 60_000, 10_000, 1), Some(60_000));
+        assert_eq!(stepped_position(4_000, 60_000, 10_000, -1), Some(0));
+        assert_eq!(stepped_position(0, 60_000, 10_000, -1), None);
+        assert_eq!(stepped_position(60_000, 60_000, 10_000, 1), None);
     }
 
     #[test]

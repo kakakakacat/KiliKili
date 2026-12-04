@@ -44,8 +44,9 @@
 //!   聊天区与醒目留言两页切换（基线 `PageView`）；全屏时左下角浮层（基线 `fsSC`）。
 //!   卡片菜单：访问发送者空间、复制 SC 信息、保存为图片（还没迁移，先提示）、
 //!   举报（与举报弹幕共用理由表与对话框，接口 `super_chat_report_request`）。
-//!   显示方式 / 浮层开关 / 宽度 / 缩放 / 透明度的设置随模块 10，现按基线默认值
-//!   （[`SC_MODE`]、[`FS_SC_ENABLED`]、宽 255、缩放与透明度 1）。
+//!   显示方式进房时按设置读（[`SC_MODE_KEY`]，#618）；浮层开关 / 宽度 / 缩放 /
+//!   透明度的设置随 #619，现按基线默认值（[`FS_SC_ENABLED`]、宽 255、缩放与
+//!   透明度 1）。
 //!
 //! - **发弹幕、直播表情与点赞（#569）**：在 [`send`]。
 //! - **贡献榜（#570）**：点顶栏「高能观众(n)」打开，在 [`rank`]。
@@ -133,9 +134,10 @@ const UEMOTE_PX: f32 = 162.0;
 /// 移动端才有「分享直播间」（基线 `PlatformUtils.isMobile`）。
 const SYSTEM_SHARE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
-/// 醒目留言显示方式（基线 `Pref.superChatType`，默认「有效时间内显示」）。
-/// 设置界面随模块 10。
-const SC_MODE: SuperChatMode = SuperChatMode::Valid;
+/// 醒目留言显示方式的设置项（基线 `Pref.superChatType`，默认「有效时间内
+/// 显示」；设置页「播放器设置」#618）。进房时读一次（基线
+/// `LiveRoomController` 创建时读），存在 `State::sc_mode`。
+const SC_MODE_KEY: &str = "superChatType";
 
 /// 「全屏时显示醒目留言浮层」（基线 `Pref.enableFullScreenSC`，默认开）。设置随模块 10。
 const FS_SC_ENABLED: bool = true;
@@ -173,6 +175,8 @@ struct State {
     covers: Arc<Covers>,
     session: Arc<Session>,
     store: std::rc::Rc<Store>,
+    /// 醒目留言显示方式（进房时读设置，见 [`SC_MODE_KEY`]）。
+    sc_mode: SuperChatMode,
 
     /// 打开时用的房间号（返回栈按它认）；0 = 没打开。
     opened: i64,
@@ -297,7 +301,6 @@ pub fn install(
     ui.on_sc_menu_pick(sc_menu_pick);
     ui.on_sc_menu_close(close_sc_menu);
     ui.on_sc_close_overlay(close_fs_sc);
-    ui.set_show_sc(SC_MODE.shows());
     let chat = Rc::new(VecModel::<LiveChatRow>::default());
     ui.set_chat(ModelRc::from(chat.clone()));
     let sc_model = Rc::new(VecModel::<LiveScCard>::default());
@@ -316,6 +319,7 @@ pub fn install(
         covers,
         session,
         store,
+        sc_mode: SuperChatMode::default(),
         opened: 0,
         room_id: 0,
         generation: 0,
@@ -427,6 +431,7 @@ fn show(room_id: i64) {
     let job = with_state(|s| {
         s.opened = room_id;
         s.room_id = room_id;
+        s.sc_mode = SuperChatMode::from_index(s.store.settings().int(SC_MODE_KEY));
         s.generation += 1;
         s.active = true;
         s.h5 = None;
@@ -459,6 +464,7 @@ fn show(room_id: i64) {
         start_sc_timer(s);
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<LiveRoom>();
+            ui.set_show_sc(s.sc_mode.shows());
             ui.set_sc_page(false);
             ui.set_sc_menu_open(false);
             ui.set_fs_sc_open(false);
@@ -929,10 +935,11 @@ fn start_msg() {
             s.session.clone(),
             s.room_id,
             empty,
+            s.sc_mode.shows(),
         ))
     })
     .flatten();
-    let Some((generation, rt, session, room_id, empty)) = job else {
+    let Some((generation, rt, session, room_id, empty, show_sc)) = job else {
         return;
     };
     let token_session = session.clone();
@@ -940,7 +947,7 @@ fn start_msg() {
         let result = fetch_token(&token_session, room_id).await;
         let _ = slint::invoke_from_event_loop(move || on_token(generation, room_id, result));
     });
-    if empty && SC_MODE.shows() {
+    if empty && show_sc {
         // 基线 `getSuperChatMsg`：与历史弹幕一起，只在聊天区为空时取。
         let session = session.clone();
         rt.spawn(async move {
@@ -1074,7 +1081,8 @@ fn on_sc_list(generation: u64, result: Result<Vec<LiveSuperChat>, DomainError>) 
         let now = chrono::Local::now().timestamp();
         let offset = utc_offset();
         for sc in list {
-            let card = sc_card(s, &sc, super_chat_countdown(sc.end_time, now), offset);
+            let countdown = super_chat_countdown(s.sc_mode, sc.end_time, now);
+            let card = sc_card(s, &sc, countdown, offset);
             s.sc_model.push(card);
             s.sc_list.push(ScEntry {
                 data: sc,
@@ -1166,7 +1174,7 @@ fn fs_sc_context(s: &State) -> FullscreenSuperChatContext {
         )
     });
     FullscreenSuperChatContext {
-        mode: SC_MODE,
+        mode: s.sc_mode,
         enabled: FS_SC_ENABLED,
         in_system_pip: false,
         show_danmaku,
@@ -1812,9 +1820,9 @@ fn utc_offset() -> i64 {
     i64::from(chrono::Local::now().offset().local_minus_utc())
 }
 
-/// 醒目留言页的卡片此刻的倒计时（显示方式按 [`SC_MODE`]）。
-fn super_chat_countdown(display_end: i64, now: i64) -> SuperChatCountdown {
-    live_message::super_chat_countdown(SC_MODE, display_end, now)
+/// 醒目留言页的卡片此刻的倒计时（显示方式按 `State::sc_mode`）。
+fn super_chat_countdown(mode: SuperChatMode, display_end: i64, now: i64) -> SuperChatCountdown {
+    live_message::super_chat_countdown(mode, display_end, now)
 }
 
 /// 摆一张卡，顺手把要用的图排上加载。
@@ -1837,7 +1845,8 @@ fn sc_card(
 /// 列表最前、进聊天区；`fullscreen_end` 有值时上全屏浮层（替换掉原来那条）。
 fn add_super_chat(s: &mut State, sc: LiveSuperChat, fullscreen_end: Option<i64>, now: i64) {
     let offset = utc_offset();
-    let card = sc_card(s, &sc, super_chat_countdown(sc.end_time, now), offset);
+    let countdown = super_chat_countdown(s.sc_mode, sc.end_time, now);
+    let card = sc_card(s, &sc, countdown, offset);
     s.sc_model.insert(0, card);
     s.sc_list.insert(
         0,
@@ -1862,7 +1871,7 @@ fn add_super_chat(s: &mut State, sc: LiveSuperChat, fullscreen_end: Option<i64>,
 }
 
 fn start_sc_timer(s: &mut State) {
-    if !SC_MODE.shows() {
+    if !s.sc_mode.shows() {
         return;
     }
     let timer = slint::Timer::default();
@@ -1878,12 +1887,13 @@ fn sc_tick() {
         let now = chrono::Local::now().timestamp();
         let offset = utc_offset();
         let menu_id = s.sc_menu.as_ref().map(|m| m.id);
+        let mode = s.sc_mode;
         let mut any_expired = false;
         for (i, entry) in s.sc_list.iter_mut().enumerate() {
             if entry.expired || Some(entry.data.id) == menu_id {
                 continue;
             }
-            let countdown = super_chat_countdown(entry.data.end_time, now);
+            let countdown = super_chat_countdown(mode, entry.data.end_time, now);
             if countdown == SuperChatCountdown::Expired {
                 entry.expired = true;
                 any_expired = true;

@@ -7,6 +7,7 @@ pub mod cover_scrim;
 pub mod display_format;
 pub mod glass_droplet;
 pub mod image_url;
+pub mod live_message;
 pub mod live_play;
 pub mod media_kit_port;
 pub mod media_select;

@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <application android:label="Wry Probe" android:hasCode="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name="dev.kilikili.wryprobe.SlintActivity" android:exported="true" android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" >
+            <meta-data android:name="android.app.lib_name" android:value="wry_geetest_probe" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name="dev.kilikili.wryprobe.WryActivity" android:exported="false" />
+    </application>
+</manifest>

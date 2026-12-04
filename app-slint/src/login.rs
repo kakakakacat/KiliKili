@@ -9,7 +9,7 @@
 //!   的位图，界面按最近邻放大显示（像 Flutter 的 `PrettyQrView`，只是位图）。
 //! - **计时与轮询**：与基线一致，180 秒倒计时、每秒轮询一次、上一次没回来
 //!   就跳过这一秒。离开登录页（返回栈换了页）立刻停表、丢掉在飞的结果——
-//!   基线是停在别的标签上时不轮询，Slint 没有标签，离开就是离开。
+//!   切到其它登录标签时同样停止轮询。
 //! - **登录成功**：账号并进凭据存储并落盘（槽位怎么分配见
 //!   `CredentialStore::login`），激活这个账号的 buvid，取用户信息拿头像；
 //!   用户信息说未登录（`isLogin == false` 或 `-101`）时删掉账号，同基线
@@ -23,9 +23,8 @@
 //!   有效（`isLogin`）再存，无效时提示、不落盘。切到这个标签时停止扫码轮询
 //!   （基线停在别的标签上不轮询）。
 //!
-//! - **密码 / 短信**（#410）：只有标签和「改用扫码」提示。Flutter 靠 WebView
-//!   跑极验，Slint 用哪种办法待所有者选（issue #410 的 A / B / C），在那之前
-//!   按最保守的 C 处理；Rust 的 `login_by_password` / `send_sms_code` 等已就绪。
+//! - **密码 / 短信**（#410）：表单与风控弹窗在 `login_forms`，共用本模块的
+//!   登录态落盘；桌面极验由系统 WebView 承载，接口结论由 bili-api 给出。
 //!
 //! - **保存二维码**（#536）：照基线「保存至相册」，把白底二维码区域按 3 倍
 //!   像素（600×600，四周 24px 白边）编成 PNG，经系统保存对话框写盘。文件名
@@ -90,11 +89,13 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 /// 接到窗口上，并按存下的主账号摆顶栏。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
+    crate::login_forms::install(app, rt.clone(), session.clone());
     let ui = app.global::<Login>();
     ui.on_open(open);
     ui.on_refresh(refresh);
     ui.on_select_tab(select_tab);
     ui.on_cookie_login(|text| cookie_login(text.as_str()));
+    ui.on_captcha_close(crate::geetest::cancel);
     ui.on_save_qr(|| save_qr(None));
     ui.on_copy_url(|| {
         let url = with_state(|s| s.url.clone()).unwrap_or_default();
@@ -138,16 +139,16 @@ fn open() {
     }
 }
 
-/// 切换登录方式标签：0 扫码、1 Cookie、2 密码、3 短信（后两个暂只提示改用
-/// 扫码，#410 待所有者选极验方案）。离开扫码标签就停止轮询。
+/// 切换登录方式标签：0 扫码、1 Cookie、2 密码、3 短信。离开扫码标签就停止轮询。
 fn select_tab(tab: i32) {
+    // 回到扫码也必须取消表单；标签切换保留短信冷却，离页才销毁凭证。
+    crate::login_forms::cancel();
+    stop_qr();
     if let Some(app) = window() {
         app.global::<Login>().set_tab(tab);
     }
     if tab == 0 {
         open();
-    } else {
-        leave();
     }
 }
 
@@ -207,6 +208,11 @@ fn cookie_login(text: &str) {
 
 /// 离开登录页：停表、丢掉在飞的结果，不再轮询。返回栈换页时调。
 pub fn leave() {
+    crate::login_forms::leave();
+    stop_qr();
+}
+
+fn stop_qr() {
     with_state(|s| {
         if s.timer.running() || s.polling || s.auth_code.is_some() {
             eprintln!("[login] 离开登录页，停止轮询");
@@ -218,8 +224,38 @@ pub fn leave() {
     });
 }
 
+/// #410：用真实的预注册参数检查极验页面加载与 IPC，不提交登录请求。
+#[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]
+pub fn debug_geetest() {
+    crate::nav::open_page(LOGIN_PAGE);
+    let Some((rt, app)) = with_state(|s| (s.rt.clone(), s.window.clone())) else {
+        return;
+    };
+    rt.spawn(async move {
+        let transport = ReqwestTransport::new(TransportConfig::default());
+        let registration =
+            bili_api::login::pre_capture(&transport, &bili_api::defaults::login_context()).await;
+        let _ = slint::invoke_from_event_loop(move || match registration {
+            Ok(registration) => {
+                let Some(app) = app.upgrade() else { return };
+                if let Err(error) = crate::geetest::open(&app, registration, |solution| {
+                    if solution.is_some() {
+                        eprintln!("[geetest] 收到完整验证结果");
+                    }
+                }) {
+                    eprintln!("[geetest] {error}");
+                }
+            }
+            Err(error) => eprintln!("[geetest] 预注册失败：{error}"),
+        });
+    });
+}
+
 /// 申请一张新二维码。
 fn refresh() {
+    if window().is_some_and(|app| app.global::<Login>().get_tab() != 0) {
+        return;
+    }
     let Some((generation, rt, session)) = with_state(|s| {
         s.timer.stop();
         s.generation += 1;
@@ -382,8 +418,8 @@ fn polled(generation: u64, result: Result<QrPoll, bili_domain::error::DomainErro
     }
 }
 
-/// 扫码登录成功。
-fn finish_login(tokens: LoginTokens) {
+/// 任一方式登录成功，统一进入凭据保存路径。
+pub(super) fn finish_login(tokens: LoginTokens) {
     finish_account(Account::from_login_tokens(tokens));
 }
 
@@ -397,6 +433,7 @@ fn finish_account(account: Account) {
         if let Some(app) = window() {
             app.global::<Login>()
                 .set_status("登录返回的身份信息不完整".into());
+            crate::toast::show(&app, "登录返回的身份信息不完整", false);
         }
         return;
     };

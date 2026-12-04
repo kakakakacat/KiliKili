@@ -43,6 +43,17 @@ pub struct Covers {
 }
 
 impl Covers {
+    /// 登录页无窗口测试不应触碰真实磁盘缓存或启动淘汰线程。
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> Arc<Self> {
+        Arc::new(Self {
+            client: reqwest::Client::new(),
+            cache: Mutex::new(Lru::default()),
+            disk: None,
+            permits: Semaphore::new(CONCURRENCY),
+        })
+    }
+
     pub fn new() -> Result<Arc<Self>, reqwest::Error> {
         let client = reqwest::Client::builder()
             .user_agent(bili_api::defaults::USER_AGENT)

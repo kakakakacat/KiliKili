@@ -469,6 +469,35 @@ Widget 测试，覆盖六位自动提交、粘贴过滤、重复提交保护、�
 构建准备后的 material_ui/Flutter SDK；不将弹窗外壳测试视为真实 WebView 内部
 验证码布局或真实短信登录的端到端验证。
 
+### Slint + Wry 极验接入探针（#410，2026-12-04）
+
+`spikes/wry-geetest/` 提供 Android APK 与 iOS 真机 Xcode 工程；macOS 直接启用
+`app-slint` 的 `wry-probe` feature。三端共用极验页面生成器和既有 Rust
+预注册接口，普通 HTML 检查 JS→Rust IPC，真实网页检查 `ready` 与完整成功结果。
+共享页面单元测试检查参数成组、转义及 token 不进入 HTML；构建、运行方式与
+设备证据见 [探针记录](../../spikes/wry-geetest/README.md)。
+
+Android 用 Slint NativeActivity 加独立 Wry Activity，不能把「IPC 有回传但页面
+被原生 Surface 遮住」视为通过；iOS 仅使用已连接的真机，未用模拟器。
+这些手动探针没有加入 CI，也不覆盖密码 / 短信登录和风控整条链，不能代替
+Flutter 的 F09a 或最终 Slint 安装包回归。
+
+### Slint 密码 / 短信正式接入（#410，2026-12-04）
+
+桌面宿主默认启用系统 WebView；现有 Slint fmt / clippy / test 覆盖表单编译，
+macOS 本地检查覆盖 Wry 后端。`bili-domain` 增加短信凭证的号码绑定、冷却与
+失效边界单测，以及区号表条数、顺序与重复国际区号保留测试；迁移时将 215 项
+区号与旧 Dart 表逐字段、按顺序一次性比对。Flutter 已按 #582 冻结，
+本切片不增加 FFI 用例。共享网页测试会重新解析嵌入 JSON，
+保证 HTML 转义后 gt / challenge 的原值仍可还原，不只比转义字面量。
+Slint 无事件循环测试执行真实标签切换回调，验证重复提交拦截、在飞结果作废、
+风控弹窗关闭和密码 / 风控验证码清除，并区分切标签保留短信状态与离页销毁
+临时短信凭证，不访问网络或实际凭据文件。
+
+没有新增 CI 工作流；Linux 既有 Slint job 不编译 Windows / macOS Wry 后端。
+本次未重做真实账号、短信发送与风控人工验证；完整移动宿主和 Linux WebView
+仍未覆盖，发布验证入口为 SL10。
+
 ### 用户与空间切片的离线验证（#56、#57）
 
 `relation_golden`、`user_golden`、`history_golden`、`space_golden` 与

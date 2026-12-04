@@ -7,7 +7,6 @@ import 'package:kilikili/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:kilikili/common/widgets/image/network_img_layer.dart';
 import 'package:kilikili/common/widgets/scroll_physics.dart'
     show platformClampingPhysics;
-import 'package:kilikili/http/live.dart';
 import 'package:kilikili/rust/api/live_danmaku.dart';
 import 'package:kilikili/pages/live_room/superchat/super_chat_state.dart';
 import 'package:kilikili/pages/live_room/controller.dart';
@@ -16,6 +15,7 @@ import 'package:kilikili/pages/member/widget/medal_widget.dart';
 import 'package:kilikili/pages/video/widgets/header_control.dart';
 import 'package:kilikili/utils/extension/theme_ext.dart';
 import 'package:kilikili/utils/utils.dart';
+import 'package:kilikili/services/rust/rust_live_write.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -373,10 +373,9 @@ class LiveRoomChatPanel extends StatelessWidget {
           PopupMenuItem(
             height: 38,
             onTap: () async {
-              final res = await LiveHttp.liveShieldUser(
-                uid: item.mid,
-                roomid: liveRoomController.roomId,
-                type: 1,
+              final res = await RustLiveWrite.shieldUser(
+                uid: item.mid.toString(),
+                roomId: liveRoomController.roomId,
               );
               if (res.isSuccess) {
                 SmartDialog.showToast('屏蔽成功');

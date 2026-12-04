@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Flutter 已冻结（#582）：FRB 桥不再跟着 Rust 签名改，移出 workspace，
+# 让它的编译错误不拦 CI。#454 删 Flutter 时连目录一起删。
+exclude = ["crates/bridge_flutter"]
 
 [workspace.package]
 version = "0.1.0"
@@ -34,7 +37,6 @@ regex = "1"
 # 这里只是显式用上，不新增编译单元。
 url = "2"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 # "fs" 是上传要的：文件流式读进 multipart 体（ADR-015 决策五）。
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs"] }
 

@@ -686,35 +686,3 @@ pub async fn login_devices(
             .collect()
     }))
 }
-
-/// 两端共用的登录区号表，顺序与 Flutter 基线一致。
-#[derive(Debug, Clone)]
-pub struct DialPrefixData {
-    pub id: i32,
-    pub cname: String,
-    pub country_id: i32,
-}
-
-#[flutter_rust_bridge::frb(sync)]
-pub fn login_dial_prefixes() -> Vec<DialPrefixData> {
-    bili_domain::dial_prefix::dial_prefixes()
-        .into_iter()
-        .map(|row| DialPrefixData {
-            id: row.id,
-            cname: row.cname,
-            country_id: row.country_id,
-        })
-        .collect()
-}
-
-/// 发送后还需等待多少秒；时钟由宿主提供，边界与 Slint 共用。
-#[flutter_rust_bridge::frb(sync)]
-pub fn login_sms_cooldown_remaining(sent_at_ms: u64, now_ms: u64) -> i32 {
-    bili_domain::login::sms_cooldown_remaining(sent_at_ms, now_ms) as i32
-}
-
-/// 登录短信的五分钟失效边界与 Slint 共用。
-#[flutter_rust_bridge::frb(sync)]
-pub fn login_sms_code_expired(sent_at_ms: u64, now_ms: u64) -> bool {
-    bili_domain::login::sms_code_expired(sent_at_ms, now_ms)
-}

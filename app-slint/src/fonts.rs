@@ -12,12 +12,22 @@
 //! 正文字体有的字形照旧用正文字体，都没有时先试 emoji 字体，再走按书写
 //! 系统的回退（中文仍由苹方等负责，emoji 字体没有汉字）。
 //! 字体集合是 Slint 的共享集合，改一次全局生效，须在平台初始化之后调用。
+//!
+//! iOS 另有一步：注册自带的简体中文字体作为汉字回退（#206，见 `fonts_ios.rs`）。
 
 use slint::fontique_012::fontique::{self, GenericFamily};
 
+#[cfg(target_os = "ios")]
+#[path = "fonts_ios.rs"]
+mod ios;
+
 /// 把 emoji 字体接到 `sans-serif` 末尾；重复调用不会重复追加。
+/// iOS 上先注册自带的中文字体。
 pub fn install() {
-    append_emoji_to_sans_serif(&mut slint::fontique_012::shared_collection());
+    let mut collection = slint::fontique_012::shared_collection();
+    #[cfg(target_os = "ios")]
+    ios::install_han_fallback(&mut collection);
+    append_emoji_to_sans_serif(&mut collection);
 }
 
 pub fn append_emoji_to_sans_serif(collection: &mut fontique::Collection) {

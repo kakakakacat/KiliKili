@@ -11,6 +11,12 @@ Apple 与 Android 改为手动 dispatch（理由见 §2.1）；「成本约束�
 修订：2026-11-11 — `flutter-test.yml` 新增 bridge job：编出原生库、打开开关，
 在 CI 里真正跨 FFI 跑一遍（§3.1 的 Dart 单测那一行改写）。在此之前桥接层从未被
 执行过一次；`bili-danmaku` 已建立，§3.1 末尾那段随之更正
+修订：2026-12-04 — **Flutter 冻结**（#582）：`ci.yml` 去掉 flutter（Dart 测试与
+真实 FFI）、android（Flutter APK）及 ios / macos / windows / linux 四个 Flutter
+打包 job，`regression gate` 只聚合 rust / proto / app-slint；`bridge_flutter` 移出
+cargo workspace。下文写 Flutter CI、Flutter 打包能验到什么的段落是冻结前的历史
+记录；Flutter 侧的对照基准改为 Release `v0.1.0` 安装包。五端 Slint 安装包进 CI
+见 #450
 修订：2026-11-28 — **PR 上的回归检查恢复**（issue #114）：`pull_request:` 触发
 2026-11-27 恢复，ruleset「main regression gate」2026-11-28 改回 `active`；
 §2.2 按此重写，下文凡写「每个 PR」的地方重新成立
@@ -481,8 +487,8 @@ Flutter 的 F09a 或最终 Slint 安装包回归。
 桌面宿主默认启用系统 WebView；现有 Slint fmt / clippy / test 覆盖表单编译，
 macOS 本地检查覆盖 Wry 后端。`bili-domain` 增加短信凭证的号码绑定、冷却与
 失效边界单测，以及区号表条数、顺序与重复国际区号保留测试；迁移时将 215 项
-区号与旧 Dart 表逐字段、按顺序一次性比对。真实 FFI 用例同时验证区号表映射
-和 Flutter 共用的冷却 / 失效边界。共享网页测试会重新解析嵌入 JSON，
+区号与旧 Dart 表逐字段、按顺序一次性比对。Flutter 已按 #582 冻结，
+本切片不增加 FFI 用例。共享网页测试会重新解析嵌入 JSON，
 保证 HTML 转义后 gt / challenge 的原值仍可还原，不只比转义字面量。
 Slint 无事件循环测试执行真实标签切换回调，验证重复提交拦截、在飞结果作废、
 风控弹窗关闭和密码 / 风控验证码清除，并区分切标签保留短信状态与离页销毁

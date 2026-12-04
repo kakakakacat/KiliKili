@@ -25,6 +25,7 @@ import 'package:kilikili/rust/api/init.dart';
 import 'package:kilikili/rust/api/list_retry.dart';
 import 'package:kilikili/rust/api/live.dart';
 import 'package:kilikili/rust/api/live_danmaku.dart';
+import 'package:kilikili/rust/api/live_write.dart';
 import 'package:kilikili/rust/api/login.dart';
 import 'package:kilikili/rust/api/media_select.dart';
 import 'package:kilikili/rust/api/misc.dart';
@@ -669,6 +670,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LiveShieldInfo dco_decode_box_autoadd_live_shield_info(dynamic raw);
 
   @protected
+  LiveShieldUser dco_decode_box_autoadd_live_shield_user(dynamic raw);
+
+  @protected
   LiveSocketBatch dco_decode_box_autoadd_live_socket_batch(dynamic raw);
 
   @protected
@@ -1303,9 +1307,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Dash dco_decode_dash(dynamic raw);
-
-  @protected
-  DialPrefixData dco_decode_dial_prefix_data(dynamic raw);
 
   @protected
   DlnaActionResult dco_decode_dlna_action_result(dynamic raw);
@@ -2031,9 +2032,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DanmakuBucketItem> dco_decode_list_danmaku_bucket_item(dynamic raw);
 
   @protected
-  List<DialPrefixData> dco_decode_list_dial_prefix_data(dynamic raw);
-
-  @protected
   List<DlnaDevice> dco_decode_list_dlna_device(dynamic raw);
 
   @protected
@@ -2253,6 +2251,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LiveQn> dco_decode_list_live_qn(dynamic raw);
+
+  @protected
+  List<LiveReportReason> dco_decode_list_live_report_reason(dynamic raw);
 
   @protected
   List<LiveRoomCard> dco_decode_list_live_room_card(dynamic raw);
@@ -2776,6 +2777,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LiveRankQuery dco_decode_live_rank_query(dynamic raw);
 
   @protected
+  LiveReportReason dco_decode_live_report_reason(dynamic raw);
+
+  @protected
   LiveRoomCard dco_decode_live_room_card(dynamic raw);
 
   @protected
@@ -2819,6 +2823,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LiveShieldUser dco_decode_live_shield_user(dynamic raw);
+
+  @protected
+  LiveShieldUserResult dco_decode_live_shield_user_result(dynamic raw);
 
   @protected
   LiveSocketActionResult dco_decode_live_socket_action_result(dynamic raw);
@@ -3362,6 +3369,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LiveShieldInfo? dco_decode_opt_box_autoadd_live_shield_info(dynamic raw);
+
+  @protected
+  LiveShieldUser? dco_decode_opt_box_autoadd_live_shield_user(dynamic raw);
 
   @protected
   LiveSocketBatch? dco_decode_opt_box_autoadd_live_socket_batch(dynamic raw);
@@ -5984,6 +5994,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  LiveShieldUser sse_decode_box_autoadd_live_shield_user(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   LiveSocketBatch sse_decode_box_autoadd_live_socket_batch(
     SseDeserializer deserializer,
   );
@@ -6872,9 +6887,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Dash sse_decode_dash(SseDeserializer deserializer);
 
   @protected
-  DialPrefixData sse_decode_dial_prefix_data(SseDeserializer deserializer);
-
-  @protected
   DlnaActionResult sse_decode_dlna_action_result(SseDeserializer deserializer);
 
   @protected
@@ -7714,11 +7726,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<DialPrefixData> sse_decode_list_dial_prefix_data(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<DlnaDevice> sse_decode_list_dlna_device(SseDeserializer deserializer);
 
   @protected
@@ -8010,6 +8017,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LiveQn> sse_decode_list_live_qn(SseDeserializer deserializer);
+
+  @protected
+  List<LiveReportReason> sse_decode_list_live_report_reason(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<LiveRoomCard> sse_decode_list_live_room_card(
@@ -8719,6 +8731,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LiveRankQuery sse_decode_live_rank_query(SseDeserializer deserializer);
 
   @protected
+  LiveReportReason sse_decode_live_report_reason(SseDeserializer deserializer);
+
+  @protected
   LiveRoomCard sse_decode_live_room_card(SseDeserializer deserializer);
 
   @protected
@@ -8768,6 +8783,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LiveShieldUser sse_decode_live_shield_user(SseDeserializer deserializer);
+
+  @protected
+  LiveShieldUserResult sse_decode_live_shield_user_result(
+    SseDeserializer deserializer,
+  );
 
   @protected
   LiveSocketActionResult sse_decode_live_socket_action_result(
@@ -9499,6 +9519,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LiveShieldInfo? sse_decode_opt_box_autoadd_live_shield_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LiveShieldUser? sse_decode_opt_box_autoadd_live_shield_user(
     SseDeserializer deserializer,
   );
 
@@ -12912,6 +12937,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_live_shield_user(
+    LiveShieldUser self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_live_socket_batch(
     LiveSocketBatch self,
     SseSerializer serializer,
@@ -14091,12 +14122,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_dash(Dash self, SseSerializer serializer);
 
   @protected
-  void sse_encode_dial_prefix_data(
-    DialPrefixData self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_dlna_action_result(
     DlnaActionResult self,
     SseSerializer serializer,
@@ -15195,12 +15220,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_dial_prefix_data(
-    List<DialPrefixData> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_dlna_device(
     List<DlnaDevice> self,
     SseSerializer serializer,
@@ -15601,6 +15620,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_live_qn(List<LiveQn> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_live_report_reason(
+    List<LiveReportReason> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_live_room_card(
@@ -16536,6 +16561,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_live_rank_query(LiveRankQuery self, SseSerializer serializer);
 
   @protected
+  void sse_encode_live_report_reason(
+    LiveReportReason self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_live_room_card(LiveRoomCard self, SseSerializer serializer);
 
   @protected
@@ -16613,6 +16644,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_live_shield_user(
     LiveShieldUser self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_live_shield_user_result(
+    LiveShieldUserResult self,
     SseSerializer serializer,
   );
 
@@ -17516,6 +17553,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_live_shield_info(
     LiveShieldInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_live_shield_user(
+    LiveShieldUser? self,
     SseSerializer serializer,
   );
 

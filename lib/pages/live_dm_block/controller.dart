@@ -1,7 +1,7 @@
-import 'package:kilikili/http/live.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_live.dart';
 import 'package:kilikili/pages/live_room/controller.dart';
+import 'package:kilikili/services/rust/rust_live_write.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -52,17 +52,16 @@ class LiveDmBlockController extends GetxController
 
   Future<void> addShieldKeyword(bool isKeyword, String value) async {
     if (isKeyword) {
-      final res = await LiveHttp.addShieldKeyword(keyword: value);
+      final res = await RustLiveWrite.addShieldKeyword(value);
       if (res.isSuccess) {
         keywordList.insert(0, value);
       } else {
         res.toast();
       }
     } else {
-      final res = await LiveHttp.liveShieldUser(
+      final res = await RustLiveWrite.shieldUser(
         uid: value,
-        roomid: roomId,
-        type: 1,
+        roomId: int.parse(roomId),
       );
       if (res case Success(:final response)) {
         shieldUserList.insert(0, response);
@@ -75,10 +74,9 @@ class LiveDmBlockController extends GetxController
   Future<void> onRemove(int index, Object item) async {
     assert(item is LiveShieldUser || item is String);
     if (item is LiveShieldUser) {
-      final res = await LiveHttp.liveShieldUser(
+      final res = await RustLiveWrite.unshieldUser(
         uid: item.uid,
-        roomid: roomId,
-        type: 0,
+        roomId: int.parse(roomId),
       );
       if (res.isSuccess) {
         shieldUserList.removeAt(index);
@@ -86,7 +84,7 @@ class LiveDmBlockController extends GetxController
         res.toast();
       }
     } else {
-      final res = await LiveHttp.delShieldKeyword(keyword: item as String);
+      final res = await RustLiveWrite.delShieldKeyword(item as String);
       if (res.isSuccess) {
         keywordList.removeAt(index);
       } else {

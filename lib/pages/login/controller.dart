@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:kilikili/common/dial_prefix.dart';
 import 'package:kilikili/common/widgets/button/icon_button.dart';
 import 'package:kilikili/common/widgets/radio_widget.dart';
 import 'package:kilikili/http/init.dart';
@@ -9,7 +10,6 @@ import 'package:kilikili/models/common/account_type.dart';
 import 'package:kilikili/models/login/model.dart';
 import 'package:kilikili/pages/login/geetest/geetest_webview_dialog.dart';
 import 'package:kilikili/rust/api/account.dart' as rust_account;
-import 'package:kilikili/rust/api/login.dart' as rust_login;
 import 'package:kilikili/services/rust/rust_login.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/accounts/account.dart';
@@ -39,8 +39,7 @@ class LoginPageController extends GetxController
   late final RxInt qrCodeLeftTime = 180.obs;
   late final RxString statusQRCode = ''.obs;
 
-  final dialPrefixes = rust_login.loginDialPrefixes();
-  late var selectedCountryCodeId = dialPrefixes.first;
+  late var selectedCountryCodeId = Login.dialPrefix.first;
   late String captchaKey = '';
   late final RxInt smsSendCooldown = 0.obs;
   late int smsSendTimestamp = 0;
@@ -462,10 +461,8 @@ class LoginPageController extends GetxController
       SmartDialog.showToast('验证码不能为空');
       return;
     }
-    if (rust_login.loginSmsCodeExpired(
-      sentAtMs: BigInt.from(smsSendTimestamp),
-      nowMs: BigInt.from(DateTime.now().millisecondsSinceEpoch),
-    )) {
+    if (DateTime.now().millisecondsSinceEpoch - smsSendTimestamp >
+        1000 * 60 * 5) {
       SmartDialog.showToast('验证码已过期，请重新获取');
       return;
     }
@@ -529,20 +526,14 @@ class LoginPageController extends GetxController
       case SmsSendStatus.sent:
         SmartDialog.showToast('发送成功');
         smsSendTimestamp = DateTime.now().millisecondsSinceEpoch;
-        smsSendCooldown.value = rust_login.loginSmsCooldownRemaining(
-          sentAtMs: BigInt.from(smsSendTimestamp),
-          nowMs: BigInt.from(smsSendTimestamp),
-        );
+        smsSendCooldown.value = 60;
         captchaKey = state.captchaKey ?? '';
         // 拿到验证码就把焦点交给输入框，省掉一次手点（#140）。
         smsCodeFocusNode.requestFocus();
         smsSendCooldownTimer = Timer.periodic(const Duration(seconds: 1), (
-          _,
+          timer,
         ) {
-          smsSendCooldown.value = rust_login.loginSmsCooldownRemaining(
-            sentAtMs: BigInt.from(smsSendTimestamp),
-            nowMs: BigInt.from(DateTime.now().millisecondsSinceEpoch),
-          );
+          smsSendCooldown.value = 60 - timer.tick;
           if (smsSendCooldown <= 0) {
             smsSendCooldownTimer?.cancel();
             smsSendCooldown.value = 0;

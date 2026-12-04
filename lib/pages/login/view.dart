@@ -1,4 +1,5 @@
 import 'package:kilikili/common/constants.dart';
+import 'package:kilikili/common/dial_prefix.dart';
 import 'package:kilikili/common/widgets/capsule_segmented_tab_bar.dart';
 import 'package:kilikili/common/widgets/loading_widget/http_error.dart';
 import 'package:kilikili/common/widgets/loading_widget/loading_widget.dart';
@@ -497,19 +498,18 @@ class _LoginPageState extends State<LoginPage> {
                         (context as Element).markNeedsBuild();
                       },
                       initialValue: _loginPageCtr.selectedCountryCodeId,
-                      itemBuilder: (_) =>
-                          _loginPageCtr.dialPrefixes.map((item) {
-                            return PopupMenuItem(
-                              value: item,
-                              child: Row(
-                                children: [
-                                  Text(item.cname),
-                                  const Spacer(),
-                                  Text("+${item.countryId}"),
-                                ],
-                              ),
-                            );
-                          }).toList(),
+                      itemBuilder: (_) => Login.dialPrefix.map((item) {
+                        return PopupMenuItem(
+                          value: item,
+                          child: Row(
+                            children: [
+                              Text(item.cname),
+                              const Spacer(),
+                              Text("+${item.countryId}"),
+                            ],
+                          ),
+                        );
+                      }).toList(),
                       child: Row(
                         children: [
                           Icon(

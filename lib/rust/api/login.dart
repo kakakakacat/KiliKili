@@ -9,7 +9,7 @@ import 'package:kilikili/rust/api/transport.dart';
 import 'package:kilikili/rust/api/write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `device_id`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `geetest_context`, `now_millis`, `split`, `to_domain`, `to_domain`, `tokens_to_dart`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
 
 /// 申请扫码登录的二维码。
 Future<QrCodeResult> loginQrcode({required LoginContext context}) =>
@@ -143,25 +143,6 @@ Future<LoginDevicesResult> loginDevices({
   accessKey: accessKey,
 );
 
-List<DialPrefixData> loginDialPrefixes() =>
-    RustLib.instance.api.crateApiLoginLoginDialPrefixes();
-
-/// 发送后还需等待多少秒；时钟由宿主提供，边界与 Slint 共用。
-int loginSmsCooldownRemaining({
-  required BigInt sentAtMs,
-  required BigInt nowMs,
-}) => RustLib.instance.api.crateApiLoginLoginSmsCooldownRemaining(
-  sentAtMs: sentAtMs,
-  nowMs: nowMs,
-);
-
-/// 登录短信的五分钟失效边界与 Slint 共用。
-bool loginSmsCodeExpired({required BigInt sentAtMs, required BigInt nowMs}) =>
-    RustLib.instance.api.crateApiLoginLoginSmsCodeExpired(
-      sentAtMs: sentAtMs,
-      nowMs: nowMs,
-    );
-
 ///风控短信发出后的 captcha_key。
 class CaptchaKeyResult {
   final String? data;
@@ -283,31 +264,6 @@ class CaptchaSolutionData {
           seccode == other.seccode &&
           validate == other.validate &&
           token == other.token;
-}
-
-/// 两端共用的登录区号表，顺序与 Flutter 基线一致。
-class DialPrefixData {
-  final int id;
-  final String cname;
-  final int countryId;
-
-  const DialPrefixData({
-    required this.id,
-    required this.cname,
-    required this.countryId,
-  });
-
-  @override
-  int get hashCode => id.hashCode ^ cname.hashCode ^ countryId.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is DialPrefixData &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          cname == other.cname &&
-          countryId == other.countryId;
 }
 
 /// 一次登录调用的上下文。

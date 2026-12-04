@@ -3,6 +3,9 @@
 Status: **Accepted（2026-11-11 仓库所有者确认，决策四选 A：迁移期不保留旧
 实现。本文以 S13/SponsorBlock 的实现为具体依据）**
 Date: 2026-11-11
+Update 2026-12-04：Flutter 冻结（#582，RFC-0001 §7.3a）。本文中关于 Dart 侧
+（FRB 导出、Dart parity 测试、同 PR 删 Dart 模型）的要求**停止执行**；Rust 侧的
+`XxxResult` 约定与「不留旧实现、不设降级开关」继续有效。FRB 桥随 #454 删除。
 Related: RFC-0001 §2.2 / §5.3、ADR-008、ADR-010、issue #48、issue #64、EPIC #67
 落地证据：S13 #64、S9 #59、S3 #53、S1 #51、S15 #66、S10 #73 #83、
 S11a #76 #86 及第三批（文末按切片追加补充）

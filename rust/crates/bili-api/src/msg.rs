@@ -655,6 +655,19 @@ pub fn set_push_ss_request(setting: i64, talker_uid: i64) -> PreparedWrite {
     }
 }
 
+/// 举报私信里的一条消息时 `comment` 与 `extra` 两个字段（已序列化的 JSON）。
+///
+/// 照基线 `WhisperDetailController.onReport` 的字面量：
+/// `{'group_id': 0, 'msg_key': '<msg_key>'}`（`msg_key` 是**字符串**）与
+/// `{"msg_keys": []}`，`jsonEncode` 不带空格。
+#[must_use]
+pub fn im_msg_report_fields(msg_key: i64) -> (String, String) {
+    (
+        format!(r#"{{"group_id":0,"msg_key":"{msg_key}"}}"#),
+        r#"{"msg_keys":[]}"#.to_owned(),
+    )
+}
+
 /// 构造「举报」请求。
 ///
 /// **定级 [`Idempotency::Unsafe`]：传输层一次都不会重发。** 没有幂等键，
@@ -1358,6 +1371,13 @@ pub fn parse_msg_dnd(body: &str) -> Result<Vec<MsgDndSetting>, DomainError> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn im_msg_report_fields_match_baseline_json() {
+        let (comment, extra) = im_msg_report_fields(123);
+        assert_eq!(comment, r#"{"group_id":0,"msg_key":"123"}"#);
+        assert_eq!(extra, r#"{"msg_keys":[]}"#);
+    }
 
     // 与 bili-protocol 的 fixture 同源的占位 key（非真实凭据）。
     const MIXIN_KEY: &str = "ea1db124af3c7062474693fa704f4ff8";

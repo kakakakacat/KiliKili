@@ -172,7 +172,6 @@ class _WhisperDetailPageState
                       _whisperDetailController.account.mid;
                   return ChatItem(
                     item: item,
-                    eInfos: _whisperDetailController.eInfos,
                     onLongPress: () => onLongPress(index, item, isOwner),
                     onSecondaryTapUp: PlatformUtils.isDesktop
                         ? (e) =>
@@ -335,18 +334,17 @@ class _WhisperDetailPageState
                                 path,
                               )?.split('/').elementAtOrNull(1) ??
                               'jpg';
-                          final picMsg = {
-                            'url': response.url,
-                            'height': response.height?.toInt(),
-                            'width': response.width?.toInt(),
-                            'imageType': mimeType,
-                            'original': 1,
-                            'size': response.size,
-                          };
+                          final picContent = RustIm.pictureContent(
+                            url: response.url,
+                            width: response.width?.toInt(),
+                            height: response.height?.toInt(),
+                            imageType: mimeType,
+                            size: response.size,
+                          );
                           SmartDialog.showLoading(msg: '正在发送');
                           await _whisperDetailController
                               .sendMsg(
-                                picMsg: picMsg,
+                                picContent: picContent,
                                 onClearText: editController.clear,
                               )
                               .whenComplete(() {

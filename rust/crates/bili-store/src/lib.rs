@@ -10,9 +10,14 @@
 //! - [`file`]：文件读写——整份原子落盘、读坏不阻塞启动、导入前备份。
 //! - [`settings`]：设置的 JSON 形状、整份导出 / 导入与恢复默认（#610；设置项表
 //!   与校验规则在 `bili_domain::settings`，文件由宿主存）。
+//! - [`backup`]：关于页的设置 / 登录信息单项导入导出、两档重置、WebDAV 备份
+//!   用的设置 JSON（#613）。
+//! - [`archive`]：全部数据归档（zip）的导出与导入（#613）。
 //!
 //! 账号模型与槽位规则本身在 `bili_domain::account`（#406），这里不重复。
 
+pub mod archive;
+pub mod backup;
 pub mod credentials;
 pub mod file;
 pub mod import;

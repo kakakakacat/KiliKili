@@ -23,8 +23,8 @@
 //!   `space_rules::space_search_is_end(总数, 已有条数)`。标签上的数是这一页的
 //!   `total ?? 0`（基线 `counts[1]`）。
 //!
-//! 与基线不同的地方：基线「动态瀑布流」设置（默认关）随设置页（模块 10）；屏蔽词
-//! 与带货过滤的设置同样随模块 10，先按默认（不屏蔽）。
+//! 与基线不同的地方：基线「动态瀑布流」设置（默认关）随设置页（模块 10）。屏蔽词
+//! 与带货过滤取动态设置（#621）。
 //!
 //! 调试（`KK_NAV`）：`space-dyn-more` 空间动态取下一页，`my-dyn` 打开我的动态
 //! （没登录时提示），`my-dyn=<mid>` 按给的 mid 打开（出图用）；`KK_SPACE_DYN_FIXTURE=<feed/space 响应 JSON>` 让这三处不发请求、
@@ -35,7 +35,7 @@ use std::sync::Arc;
 
 use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
-use bili_domain::dyn_card::{DynCard, DynFeedFilter, DynFeedPage, DynFilterSettings, DynTab};
+use bili_domain::dyn_card::{DynCard, DynFeedFilter, DynFeedPage, DynTab};
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::space_rules;
 use bili_protocol::risk::{RiskTokens, SystemEntropy};
@@ -419,9 +419,11 @@ async fn fetch(
     cursor: &Cursor,
     fixture: Option<&str>,
 ) -> Result<DynFeedPage, LoadError> {
-    // 过滤设置随模块 10，先按默认；空间动态不看临时屏蔽（基线 `tempBannedList`
-    // 只在关注动态流里用）。
-    let filter = DynFeedFilter::compile(&DynFilterSettings::default(), DynTab::All)?;
+    // 屏蔽词与带货取动态设置（#621，基线 `Pref.banWordForDyn` / `antiGoodsDyn`，
+    // 每次请求现读）；空间动态不看临时屏蔽（基线 `tempBannedList` 只在关注
+    // 动态流里用）。
+    let settings = crate::store::current_settings().dyn_filter(Vec::new());
+    let filter = DynFeedFilter::compile(&settings, DynTab::All)?;
     if let Some(body) = fixture {
         // 调试数据只有一页。
         if cursor.offset.is_some() {

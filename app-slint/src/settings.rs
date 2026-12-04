@@ -38,14 +38,18 @@
 //! 页号 83）是 #619，调试入口 `settings-speed…` / `settings-fs-sc…` 见各自模块。
 //! 弹幕设置是第 4 类（[`dm`]，#620；第 2 行在桌面端是「弹幕行高」），它的
 //! 「弹幕屏蔽」进弹幕屏蔽页（[`dm_block`]，页号 84），调试入口 `settings-dm-block…`。
+//! 评论设置是第 5 类（[`reply`]，#621；第 6 行起在 Android 上多一行「哔哩发评反诈」），
+//! 动态设置是第 6 类（[`dynamics`]，#621；`settings-tap=0` 打开检查周期输入框）。
 
 mod dm;
 pub mod dm_block;
+mod dynamics;
 mod fs_sc;
 pub mod item;
 mod play;
 mod privacy;
 mod recommend;
+mod reply;
 mod speed;
 mod video;
 
@@ -179,6 +183,8 @@ enum Dialog {
         text: String,
         /// 输入框里的灰字（倍速设置「添加倍速」的「自定义倍速」，[`speed`]）。
         hint: &'static str,
+        /// 输入框右边的单位（动态设置「检查周期」的 `min`，[`dynamics`]）。
+        suffix: &'static str,
         on_ok: fn(String),
     },
     /// buvid 设置（[`privacy`]）：每行一个输入框，行的内容在 `model` 里由界面
@@ -276,6 +282,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         close_top();
     });
     ui.on_dialog_extra(|| logout_confirmed(false));
+    ui.on_dialog_remove(dialog_remove);
     ui.on_slider_moved(|which, v| slider_moved(which, f64::from(v)));
     ui.on_buvid_random(|k| {
         if let Some(k) = index(k) {
@@ -342,6 +349,8 @@ fn items_of(category: usize) -> Vec<Item> {
         2 => video::items(),
         3 => play::items(),
         4 => dm::items(),
+        5 => reply::items(),
+        6 => dynamics::items(),
         DEMO => demo_items(),
         _ => Vec::new(),
     }
@@ -442,6 +451,8 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
     let mut selected = -1;
     let mut marks: Vec<i32> = Vec::new();
     let mut subtitles: Vec<String> = Vec::new();
+    // 单行输入框左边多一个「删掉这一项」的按钮（「屏蔽评论@数量」的「禁用」）。
+    let mut remove_label = "";
     match &s.dialog {
         Dialog::None => {}
         Dialog::SelectStr { row } => {
@@ -478,6 +489,7 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
             title = dialog_title.to_owned();
             ui.set_input_suffix(suffix.into());
             ui.set_input_hint(SharedString::new());
+            remove_label = it.remove_label.unwrap_or_default();
         }
         Dialog::Select { row, values } => {
             let Some(it) = item(*row) else { return };
@@ -639,12 +651,13 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
             title: t,
             text: x,
             hint,
+            suffix,
             ..
         } => {
             kind = 6;
             t.clone_into(&mut title);
             x.clone_into(&mut text);
-            ui.set_input_suffix(SharedString::new());
+            ui.set_input_suffix((*suffix).into());
             ui.set_input_hint((*hint).into());
         }
         Dialog::Buvid { .. } => {
@@ -659,6 +672,7 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
     ui.set_dialog_selected(selected);
     ui.set_dialog_marks(ModelRc::new(VecModel::from(marks)));
     ui.set_dialog_subtitles(strings(subtitles));
+    ui.set_dialog_remove_label(remove_label.into());
     ui.set_busy(s.busy);
 }
 
@@ -1149,6 +1163,28 @@ fn input_ok(row: usize) {
     }
 }
 
+/// 单行输入框左边的「禁用」：删掉这一项、关框（基线 `onChanged()` 写 null）。
+fn dialog_remove() {
+    let Some((store, it)) = with_state(|s| {
+        let Dialog::Input { row } = s.dialog else {
+            return None;
+        };
+        let it = *s.items.get(row)?;
+        s.dialog = Dialog::None;
+        Some((s.store.clone(), it))
+    })
+    .flatten() else {
+        return;
+    };
+    if let Kind::Input { key, .. } = it.kind {
+        store.remove_setting(key);
+        if let Some(f) = it.on_change {
+            f();
+        }
+    }
+    render();
+}
+
 fn row_key(row: usize) -> Option<&'static str> {
     with_state(|s| match s.items.get(row)?.kind {
         Kind::Switch { key, .. }
@@ -1304,6 +1340,8 @@ pub fn debug_run(action: &str) -> bool {
         close_top();
     } else if rest == "-extra" {
         logout_confirmed(false);
+    } else if rest == "-remove" {
+        dialog_remove();
     } else if rest == "-logout" {
         ask_logout();
     } else if let Some(k) = arg("-buvid-random=").and_then(|n| n.parse().ok()) {

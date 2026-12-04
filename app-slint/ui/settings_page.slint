@@ -104,6 +104,9 @@ export global SettingsUi {
     callback dialog-cancel();
     // 退出登录确认框的「仅登出」。
     callback dialog-extra();
+    // 单行输入框左边的「禁用」（#621「屏蔽评论@数量」）：空串不显示。
+    in property <string> dialog-remove-label;
+    callback dialog-remove();
     callback slider-moved(int, float);
 }
 
@@ -879,6 +882,12 @@ export component SettingsDialogLayer inherits Rectangle {
                 padding-right: 16px;
                 alignment: end;
                 spacing: 4px;
+                if SettingsUi.dialog == 6 && SettingsUi.dialog-remove-label != "": DlgButton {
+                    text: SettingsUi.dialog-remove-label;
+                    clicked => {
+                        SettingsUi.dialog-remove();
+                    }
+                }
                 if SettingsUi.dialog != 9: DlgButton {
                     text: SettingsUi.dialog == 8 ? "点错了" : "取消";
                     tint: Theme.outline;
@@ -897,7 +906,7 @@ export component SettingsDialogLayer inherits Rectangle {
                     }
                 }
                 DlgButton {
-                    text: SettingsUi.busy ? "正在登出…" : SettingsUi.dialog == 8 || SettingsUi.dialog == 9 ? "确认" : "确定";
+                    text: SettingsUi.busy ? "正在登出…" : SettingsUi.dialog == 8 || SettingsUi.dialog == 9 || SettingsUi.dialog-remove-label != "" ? "确认" : "确定";
                     enabled: !SettingsUi.busy;
                     clicked => {
                         SettingsUi.dialog-ok();

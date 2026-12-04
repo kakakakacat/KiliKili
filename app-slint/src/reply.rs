@@ -10,7 +10,11 @@
 //! - 取数：`bili_api::grpc_reply::fetch_main_list` / `fetch_detail_list`
 //!   （App gRPC；过滤、UP 置顶合并、整页被滤空时自动翻页都在里面）
 //! - 过滤规则：`bili_domain::reply_filter`，黑名单取本地屏蔽集合（#431），其余
-//!   用基线默认（全关，设置随模块 10）
+//!   取评论设置（#621，`Settings::reply_filter`，每次取数现读）
+//! - 评论设置（#621）：根评论 / 楼中楼的默认排序（`replySortType` /
+//!   `reply2SortType`）、正文折叠行数（`replyLengthLimit`，点「查看更多」展开）、
+//!   评论区搜索关键词（`enableWordRe`）在换评论区 / 开一楼时读，同基线（控制器
+//!   建出来时读）
 //! - 正文分词：`bili_domain::reply_richtext::segment`
 //! - 时间与计数：`bili_core::display_format`
 //!
@@ -98,7 +102,13 @@ struct State {
     up_mid: i64,
     /// 当前稿件时长（毫秒），决定时间戳能不能点（`ReplyRichTextSettings`）。
     duration_ms: Option<i64>,
+    /// 稿件简介（「屏蔽复制简介评论」用，基线 `intro`）；动态、专栏没有。
+    intro: Option<String>,
     mode: ReplyMode,
+    /// 楼中楼的排序（基线 `reply2SortType`，每开一楼按设置重设）。
+    thread_mode: ReplyMode,
+    /// 评论区搜索关键词（基线 `enableWordRe`），换评论区时读。
+    word_re: bool,
     /// 评论标签第一次显示时才取第一页。
     started: bool,
     generation: u64,
@@ -142,6 +152,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.set_thread_items(ModelRc::from(thread_items.clone()));
     ui.on_activate(activate);
     ui.on_set_hot(set_hot);
+    ui.on_expand(expand);
     ui.on_more(more);
     ui.on_retry(retry);
     ui.on_open_thread(open_thread);
@@ -159,7 +170,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         target: Target::default(),
         up_mid: 0,
         duration_ms: None,
+        intro: None,
         mode: ReplyMode::Hot,
+        thread_mode: ReplyMode::Time,
+        word_re: false,
         started: false,
         generation: 0,
         main: Paging::default(),
@@ -181,7 +195,16 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
 ///
 /// `active`：评论这一栏眼下是不是露着（详情页的评论标签）。`ReplyFeed.active`
 /// 两个详情页共用，由这里按调用方的标签重设，免得从另一页带过来。
-pub fn open(target: Target, up_mid: i64, duration_ms: Option<i64>, count: &str, active: bool) {
+///
+/// `intro`：稿件简介（视频才有），「屏蔽复制简介评论」开着时与它相同的评论滤掉。
+pub fn open(
+    target: Target,
+    up_mid: i64,
+    duration_ms: Option<i64>,
+    intro: Option<String>,
+    count: &str,
+    active: bool,
+) {
     let active = with_state(|s| {
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<ReplyFeed>();
@@ -199,7 +222,13 @@ pub fn open(target: Target, up_mid: i64, duration_ms: Option<i64>, count: &str, 
         s.target = target;
         s.up_mid = up_mid;
         s.duration_ms = duration_ms;
+        s.intro = intro;
         s.started = false;
+        // 换了评论区：排序回到设置的默认（基线每个评论区一个新控制器）。
+        s.mode = sort_mode(crate::store::current_settings().int("replySortType"));
+        if let Some(app) = s.window.upgrade() {
+            app.global::<ReplyFeed>().set_hot(s.mode == ReplyMode::Hot);
+        }
         reset_main(s);
         // 评论这一栏正露着（从一条视频的评论区点进另一条）：直接取。
         if active {
@@ -213,7 +242,19 @@ pub fn open(target: Target, up_mid: i64, duration_ms: Option<i64>, count: &str, 
     }
 }
 
+/// 设置里的排序（`ReplySortType` 下标：0 按时间、1 按热度）→ 请求的排序。
+/// 只有「按时间」走时间序，其余同基线按热度。
+fn sort_mode(index: i64) -> ReplyMode {
+    if index == 0 {
+        ReplyMode::Time
+    } else {
+        ReplyMode::Hot
+    }
+}
+
 fn reset_main(s: &mut State) {
+    let settings = crate::store::current_settings();
+    s.word_re = settings.bool("enableWordRe");
     s.generation += 1;
     s.main_error_code = None;
     s.main = Paging::default();
@@ -226,7 +267,20 @@ fn reset_main(s: &mut State) {
         ui.set_phase(FeedPhase::Loading);
         ui.set_footer(FooterPhase::Idle);
         ui.set_scroll_token(ui.get_scroll_token().wrapping_add(1));
+        let lines = settings.reply_length_limit().unwrap_or(0);
+        ui.set_max_lines(i32::try_from(lines).unwrap_or(i32::MAX));
     }
+}
+
+/// 根评论列表第 `index` 行点了「查看更多」：这一行不再折叠。
+fn expand(index: i32) {
+    with_state(|s| {
+        let i = usize::try_from(index).ok()?;
+        let mut r = s.items.row_data(i)?;
+        r.expanded = true;
+        s.items.set_row_data(i, r);
+        Some(())
+    });
 }
 
 /// 评论标签显示出来了。
@@ -318,8 +372,8 @@ fn retry() {
     load_main(first);
 }
 
-fn filter() -> Result<ReplyFilter, String> {
-    ReplyFilter::compile(&crate::blacklist::reply_filter_settings()).map_err(|e| e.to_string())
+fn filter(intro: Option<String>) -> Result<ReplyFilter, String> {
+    ReplyFilter::compile(&crate::blacklist::reply_filter_settings(intro)).map_err(|e| e.to_string())
 }
 
 fn load_main(first: bool) {
@@ -341,6 +395,7 @@ fn load_main(first: bool) {
             s.target,
             s.mode,
             offset,
+            s.intro.clone(),
             s.rt.clone(),
             s.session.clone(),
         ))
@@ -348,7 +403,7 @@ fn load_main(first: bool) {
     .flatten() else {
         return;
     };
-    let (generation, target, mode, offset, rt, session) = job;
+    let (generation, target, mode, offset, intro, rt, session) = job;
     rt.spawn(async move {
         let result = async {
             let anon = session.get().await;
@@ -357,7 +412,7 @@ fn load_main(first: bool) {
             grpc_reply::fetch_main_list(
                 &transport,
                 &ctx,
-                &filter().map_err(|e| (e, None))?,
+                &filter(intro).map_err(|e| (e, None))?,
                 target.oid,
                 target.kind,
                 None,
@@ -447,6 +502,7 @@ fn open_thread(index: i32) {
         let root = s.items.row_data(usize::try_from(index).ok()?)?;
         s.thread = Some(ent.id);
         s.thread_root = Some(ent);
+        s.thread_mode = sort_mode(crate::store::current_settings().int("reply2SortType"));
         s.thread_ents.clear();
         s.thread_generation += 1;
         s.thread_paging = Paging::default();
@@ -504,8 +560,9 @@ fn load_thread(first: bool) {
             s.thread_generation,
             s.target,
             root,
-            s.mode,
+            s.thread_mode,
             offset,
+            s.intro.clone(),
             s.rt.clone(),
             s.session.clone(),
         ))
@@ -513,7 +570,7 @@ fn load_thread(first: bool) {
     .flatten() else {
         return;
     };
-    let (generation, target, root, mode, offset, rt, session) = job;
+    let (generation, target, root, mode, offset, intro, rt, session) = job;
     rt.spawn(async move {
         let result = async {
             let anon = session.get().await;
@@ -522,7 +579,7 @@ fn load_thread(first: bool) {
             grpc_reply::fetch_detail_list(
                 &transport,
                 &ctx,
-                &filter()?,
+                &filter(intro)?,
                 target.oid,
                 target.kind,
                 root,
@@ -680,6 +737,7 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         pictures: ModelRc::new(VecModel::from(pictures(s, r))),
         previews: ModelRc::new(VecModel::from(previews)),
         more: more.into(),
+        expanded: false,
     }
 }
 
@@ -727,8 +785,7 @@ fn segments(s: &State, r: &ReplyEntity) -> Vec<ReplySegment> {
         is_note_v2: r.control.is_note_v2,
     };
     let settings = ReplyRichTextSettings {
-        // 基线 `Pref.enableWordRe` 默认关。
-        enable_word_re: false,
+        enable_word_re: s.word_re,
         video_duration_ms: s.duration_ms,
     };
     reply_richtext::segment(&input, &settings)
@@ -1078,6 +1135,7 @@ fn redraw(s: &mut State, list: i32, index: usize) {
             let mut r = row(s, &ent, now, list == 1);
             if let Some(old) = old {
                 r.face = old.face;
+                r.expanded = old.expanded;
             }
             items.set_row_data(index, r);
         }

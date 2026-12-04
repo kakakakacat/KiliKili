@@ -150,6 +150,8 @@
 //! - 空间动态 / 我的动态 / 空间搜索的动态（#499）：`space=<mid>,space-tab=n` 切到
 //!   「动态」标签、`space-dyn-more`、`my-dyn`、`space-search=词,space-search-tab=1`；
 //!   `KK_SPACE_DYN_FIXTURE=文件` 让这三处不发请求，摆这份 `feed/space` 响应。
+//! - 离线缓存（#643，`download.rs`）：`download-scan` 扫下载目录并打印分组、
+//!   `download-path=<目录>` 设缓存路径后重扫、`download-path-reset` 回默认后重扫。
 //! - 话题（#496）：`topic=<话题 id>`、`topic-sort=k`、`topic-unfold`、
 //!   `topic-action=k`（0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人）；
 //!   话题推荐 `topic-rcmd`、`topic-rcmd-open=n`；`dyn-topic=n` 点第 n 条卡片的
@@ -176,6 +178,7 @@ mod credentials;
 mod danmaku;
 mod detail;
 mod disk_cache;
+mod download;
 mod dyn_detail;
 mod dyn_feed;
 mod dyn_menu;
@@ -305,6 +308,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     error_log::install(&store);
     theme::install(&app, store.clone());
     window::install(&app, store.clone());
+    download::install(store.clone());
     let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
     let session = std::sync::Arc::new(session::Session::new(credentials));
     // 本地屏蔽集合要在首页取数之前读出来（#431）。
@@ -529,6 +533,9 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     debug_keys(&app, k);
                 }
+            } else if action.starts_with("download-") {
+                // 离线缓存目录（#643）。
+                download::debug_run(&action);
             } else if let Some(id) = action.strip_prefix("live=") {
                 // 直播间（#566）。
                 if let Ok(id) = id.parse() {

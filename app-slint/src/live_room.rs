@@ -2095,6 +2095,7 @@ pub fn debug_run(app: &AppWindow, action: &str) {
         || crate::feeds::live_follow::debug_run(action)
         || crate::feeds::live_area::debug_run(action)
         || crate::feeds::live_area_detail::debug_run(action)
+        || crate::feeds::live_search::debug_run(action)
     {
         return;
     }

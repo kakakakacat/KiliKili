@@ -128,6 +128,9 @@ pub mod api {
     // 直播分区详情（#573）：同一父分区下的子分区（「推荐」槽位），基线
     // `Api.liveRoomAreaList`。
     pub const LIVE_ROOM_AREA_LIST: &str = "https://api.live.bilibili.com/room/v1/Area/getList";
+    // 直播搜索（#574，「推荐」槽位），基线 `Api.liveSearch`。
+    pub const LIVE_SEARCH: &str =
+        "https://api.live.bilibili.com/xlive/app-interface/v2/search_live";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
     // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
@@ -545,6 +548,7 @@ mod tests {
         assert_eq!(slot(api::LIVE_FAV_TAG), AccountType::Main);
         assert_eq!(slot(api::LIVE_SET_FAV_TAG), AccountType::Main);
         assert_eq!(slot(api::LIVE_ROOM_AREA_LIST), AccountType::Recommend);
+        assert_eq!(slot(api::LIVE_SEARCH), AccountType::Recommend);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);

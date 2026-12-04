@@ -8,9 +8,26 @@
 //
 // 布局同基线：窗口横着时左边播放区、右边聊天区（宽 ≤ 400）；窗口竖着时，竖屏
 // 房间（`is_portrait`）播放区铺满、聊天叠在下方，横屏房间 16:9 播放区在上、聊天
-// 在下。全屏时只剩播放区。聊天、醒目留言、发弹幕随后几单，这里先占位。
+// 在下。全屏时只剩播放区。醒目留言、发弹幕随后几单，这里先占位。
+//
+// 聊天区（#567，基线 `widgets/chat_panel.dart`）：条目怎么拼、什么时候裁、
+// 滚不滚到底都在 Rust（src/live_room.rs → bili_core::live_message），这里只摆。
 import { Theme } from "theme.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
+import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+
+// 聊天区的一条弹幕（基线 `LiveRoomChatPanel` 的一项）。
+export struct LiveChatRow {
+    // 发送者是主播（基线 `item.mid == ruid`，前面一个「主播」标）。
+    anchor: bool,
+    // 粉丝勋章；名字为空 = 不显示。
+    medal-name: string,
+    medal-level: string,
+    medal-bg: color,
+    medal-fg: color,
+    // 「昵称: 」（链接 "m"，点开菜单）、「@xx 」（链接 "r<mid>"）、正文与表情。
+    spans: [ReplyTextSpan],
+}
 
 // 「切换路线」线路树摊平后的一行（基线是逐层的 ExpansionTile，这里全部展开）。
 export struct LiveRouteRow {
@@ -25,7 +42,7 @@ export global LiveRoom {
     in property <bool> has-info;
     in property <string> anchor-name;
     in property <image> anchor-face;
-    // 高能观众人数（基线 `onlineCount`，来自弹幕长连接；连接随后迁移，先为空）。
+    // 高能观众人数（基线 `onlineCount`，来自弹幕长连接，#567）。
     in property <string> online;
     // 「x人看过」（`watched_show.text_large`）。
     in property <string> watched;
@@ -50,6 +67,34 @@ export global LiveRoom {
     callback close-routes();
     // 占位的发弹幕框被点了。
     callback send-placeholder();
+
+    // ---- 聊天区（#567） ----
+    in property <[LiveChatRow]> chat;
+    // 用户往上翻了（基线 `disableAutoScroll`）：显示「回到底部」。
+    in property <bool> chat-paused;
+    // 每加一就滚到底一次（Rust 已按基线 500ms 节流）。
+    in property <int> chat-scroll;
+    // 第 i 条里点了链接："m" 昵称（菜单）、"r<mid>" @ 的人。
+    callback chat-link(int, string);
+    // 用户拖动了聊天列表：是否往上翻、是否离底部 100px 以内。
+    callback chat-scrolled(bool, bool);
+    callback chat-jump-bottom();
+    // 条目菜单（基线 `_showMsgMenu`）。
+    in property <bool> chat-menu-open;
+    in property <string> chat-menu-name;
+    // 已登录才有「@TA / 屏蔽发送者 / 举报选中弹幕」。
+    in property <bool> chat-menu-login;
+    // 0 复制弹幕信息、1 去TA的个人空间、2 @TA、3 屏蔽发送者、4 举报选中弹幕。
+    callback chat-menu-pick(int);
+    callback chat-menu-close();
+    // 举报选中弹幕（基线 `reportLiveDanmaku` → `autoWrapReportDialog`）。
+    in property <bool> report-open;
+    in property <[string]> report-reasons;
+    in property <int> report-reason: -1;
+    in property <bool> reporting;
+    callback report-select(int);
+    callback report-send();
+    callback report-cancel();
     // 调试出图：弹出右上菜单。
     in property <int> debug-menu;
 }
@@ -134,21 +179,163 @@ component InputPlaceholder inherits Rectangle {
     }
 }
 
-// 聊天区占位（基线 `_buildBottomWidget`：聊天列表 + 输入栏）。
-component ChatPlaceholder inherits Rectangle {
+component ChatMenuRow inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 38px;
+    background: row-touch.has-hover ? #ffffff1a : transparent;
+    Text {
+        x: 16px;
+        text: root.text;
+        color: white;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+
+    row-touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 一条弹幕的气泡（基线：圆角 14、横 10 竖 4 的内边距；竖屏房间叠在画面上时底色更深）。
+component ChatBubble inherits Rectangle {
+    in property <LiveChatRow> item;
+    in property <int> index;
+    in property <bool> pp;
+    height: bubble-row.preferred-height;
+    border-radius: 14px;
+    background: pp ? #00000066 : #ffffff15;
+    bubble-row := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 4px;
+        // 「主播」标（基线 `PBadge(type: line_primary)`）。
+        if root.item.anchor: Rectangle {
+            y: 4px + 1px;
+            width: anchor-text.preferred-width + 8px;
+            height: 17px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: #ffb1c6;
+            anchor-text := Text {
+                text: "主播";
+                color: #ffb1c6;
+                font-size: 10px;
+            }
+        }
+        // 粉丝勋章（基线 `MedalWidget.fromMedalInfo`）。
+        if root.item.medal-name != "": Rectangle {
+            y: 4px + 1px;
+            width: medal-text.preferred-width + 12px;
+            height: 17px;
+            border-radius: 4px;
+            background: root.item.medal-bg;
+            medal-text := Text {
+                text: root.item.medal-name + " " + root.item.medal-level;
+                color: root.item.medal-fg;
+                font-size: 10px;
+            }
+        }
+        ReplyText {
+            horizontal-stretch: 1;
+            spans: root.item.spans;
+            font-size: 14px;
+            text-color: white;
+            link-color: root.pp ? #ffffffe6 : #ffffff99;
+            link-own-color: true;
+            link(l) => {
+                LiveRoom.chat-link(root.index, l);
+            }
+        }
+    }
+}
+
+// 聊天区（基线 `_buildBottomWidget`：聊天列表 + 输入栏）。
+component ChatPanel inherits Rectangle {
     in property <bool> show-input: true;
-    VerticalLayout {
-        padding-bottom: 12px;
-        Text {
-            vertical-stretch: 1;
-            text: "聊天区随后迁移";
-            color: #ffffff88;
-            font-size: 13px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+    in property <bool> pp;
+    property <length> input-height: show-input ? 54px : 0px;
+    property <length> last-y;
+
+    function to-bottom() {
+        list.content-y = min(0px, list.height - list.content-height);
+        root.last-y = list.content-y;
+    }
+    property <int> scroll-request: LiveRoom.chat-scroll;
+    changed scroll-request => {
+        root.to-bottom();
+    }
+    init => {
+        root.to-bottom();
+    }
+
+    list := Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: max(0px, root.height - root.input-height - 12px);
+        content-height: rows.preferred-height;
+        flicked => {
+            // 基线 `listener`：往上翻就停住自动滚动；往下翻到离底部 100 以内再恢复。
+            LiveRoom.chat-scrolled(self.content-y > root.last-y, self.content-height - self.height + self.content-y <= 100px);
+            root.last-y = self.content-y;
+        }
+        rows := VerticalLayout {
+            width: list.width;
+            alignment: start;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            for row[i] in LiveRoom.chat: ChatBubble {
+                item: row;
+                index: i;
+                pp: root.pp;
+            }
+        }
+    }
+
+    // 「回到底部」（基线 `disableAutoScroll` 时右下角的按钮）。
+    if LiveRoom.chat-paused: Rectangle {
+        x: root.width - self.width - 12px;
+        y: list.height - self.height;
+        width: jump-row.preferred-width + 28px;
+        height: 36px;
+        border-radius: 18px;
+        background: jump-touch.has-hover ? #4a3a40 : #3a2e33;
+        jump-row := HorizontalLayout {
+            x: 14px;
+            spacing: 6px;
+            Image {
+                y: (parent.height - self.height) / 2;
+                source: @image-url("icons/arrow_down.svg");
+                colorize: #ffb1c6;
+                width: 18px;
+                height: 18px;
+            }
+
+            Text {
+                text: "回到底部";
+                color: #ffb1c6;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
         }
 
-        if root.show-input: InputPlaceholder { }
+        jump-touch := TouchArea {
+            clicked => {
+                LiveRoom.chat-jump-bottom();
+            }
+        }
+    }
+
+    if root.show-input: InputPlaceholder {
+        x: 0;
+        y: root.height - 54px - 12px;
+        width: root.width;
     }
 }
 
@@ -192,24 +379,25 @@ export component LiveRoomPage inherits Rectangle {
     }
 
     // ---- 聊天区（占位） ----
-    if !fs && landscape: ChatPlaceholder {
+    if !fs && landscape: ChatPanel {
         x: root.width - root.right-width;
         y: root.bar-height;
         width: root.right-width;
         height: root.body-height;
     }
-    if !fs && !landscape && !pp: ChatPlaceholder {
+    if !fs && !landscape && !pp: ChatPanel {
         x: 0;
         y: root.bar-height + root.video-height;
         width: root.width;
         height: max(0px, root.body-height - root.video-height);
     }
-    if !fs && pp: ChatPlaceholder {
+    if !fs && pp: ChatPanel {
         x: 0;
         y: root.height - root.pp-bottom - 55px - root.height * 0.32;
         width: root.width;
         height: root.height * 0.32;
         show-input: false;
+        pp: true;
     }
     if !fs && pp: InputPlaceholder {
         x: 0;
@@ -491,6 +679,197 @@ export component LiveRoomPage inherits Rectangle {
                         exit-touch := TouchArea {
                             clicked => {
                                 LiveRoom.dialog-exit();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- 聊天条目菜单（基线 `_showMsgMenu`；基线弹在点击处，这里居中） ----
+    if LiveRoom.chat-menu-open: Rectangle {
+        background: #00000066;
+        TouchArea {
+            clicked => {
+                LiveRoom.chat-menu-close();
+            }
+        }
+
+        Rectangle {
+            width: 200px;
+            height: chat-menu.preferred-height;
+            border-radius: 10px;
+            background: #2b2b2bf2;
+            clip: true;
+            TouchArea { }
+            chat-menu := VerticalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                Rectangle {
+                    height: 38px;
+                    Text {
+                        x: 16px;
+                        width: parent.width - 32px;
+                        text: LiveRoom.chat-menu-name;
+                        color: white;
+                        font-size: 13px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: #ffffff22;
+                }
+
+                ChatMenuRow {
+                    text: "复制弹幕信息";
+                    clicked => {
+                        LiveRoom.chat-menu-pick(0);
+                    }
+                }
+
+                ChatMenuRow {
+                    text: "去TA的个人空间";
+                    clicked => {
+                        LiveRoom.chat-menu-pick(1);
+                    }
+                }
+
+                if LiveRoom.chat-menu-login: ChatMenuRow {
+                    text: "@TA";
+                    clicked => {
+                        LiveRoom.chat-menu-pick(2);
+                    }
+                }
+                if LiveRoom.chat-menu-login: ChatMenuRow {
+                    text: "屏蔽发送者";
+                    clicked => {
+                        LiveRoom.chat-menu-pick(3);
+                    }
+                }
+                if LiveRoom.chat-menu-login: ChatMenuRow {
+                    text: "举报选中弹幕";
+                    clicked => {
+                        LiveRoom.chat-menu-pick(4);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- 举报选中弹幕（基线 `autoWrapReportDialog`：一组理由、无补充说明、无拉黑） ----
+    if LiveRoom.report-open: Rectangle {
+        background: #00000080;
+        TouchArea { }
+        Rectangle {
+            width: min(root.width - 48px, 340px);
+            height: report-box.preferred-height;
+            border-radius: 24px;
+            background: #2d2d2d;
+            TouchArea { }
+            report-box := VerticalLayout {
+                padding-top: 16px;
+                padding-bottom: 14px;
+                spacing: 4px;
+                Rectangle {
+                    height: 28px;
+                    Text {
+                        x: 22px;
+                        text: "举报";
+                        color: white;
+                        font-size: 18px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    height: 32px;
+                    Text {
+                        x: 22px;
+                        text: "请选择举报的理由：";
+                        color: #ffffffaa;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                for reason[i] in LiveRoom.report-reasons: Rectangle {
+                    height: 36px;
+                    background: reason-touch.has-hover ? #ffffff14 : transparent;
+                    HorizontalLayout {
+                        padding-left: 22px;
+                        spacing: 8px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 9px;
+                            border-width: 2px;
+                            border-color: LiveRoom.report-reason == i ? #ffb1c6 : #ffffff66;
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: LiveRoom.report-reason == i ? #ffb1c6 : transparent;
+                            }
+                        }
+
+                        Text {
+                            text: reason;
+                            color: white;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    reason-touch := TouchArea {
+                        clicked => {
+                            LiveRoom.report-select(i);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-top: 8px;
+                    padding-right: 16px;
+                    alignment: end;
+                    spacing: 4px;
+                    Rectangle {
+                        width: cancel-text.preferred-width + 24px;
+                        height: 40px;
+                        border-radius: 20px;
+                        background: cancel-touch.has-hover ? #ffffff14 : transparent;
+                        cancel-text := Text {
+                            text: "取消";
+                            color: #ffffff99;
+                            font-size: 14px;
+                        }
+
+                        cancel-touch := TouchArea {
+                            clicked => {
+                                LiveRoom.report-cancel();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: ok-text.preferred-width + 24px;
+                        height: 40px;
+                        border-radius: 20px;
+                        background: ok-touch.has-hover && ok-touch.enabled ? #ffffff14 : transparent;
+                        ok-text := Text {
+                            text: LiveRoom.reporting ? "提交中…" : "确定";
+                            color: LiveRoom.report-reason >= 0 && !LiveRoom.reporting ? #ffb1c6 : #ffb1c666;
+                            font-size: 14px;
+                        }
+
+                        ok-touch := TouchArea {
+                            enabled: LiveRoom.report-reason >= 0 && !LiveRoom.reporting;
+                            clicked => {
+                                LiveRoom.report-send();
                             }
                         }
                     }

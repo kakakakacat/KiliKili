@@ -166,7 +166,7 @@ fn thumb(url: Option<&str>) -> String {
 }
 
 /// 勋章底色 `#RRGGBBAA`（基线 `parseMedalColor`）；六位按不透明。
-fn medal_bg(text: &str) -> Option<Color> {
+pub(crate) fn medal_bg(text: &str) -> Option<Color> {
     let hex = text.trim().strip_prefix('#')?;
     let v = u32::from_str_radix(hex, 16).ok()?;
     match hex.len() {
@@ -183,7 +183,7 @@ fn medal_bg(text: &str) -> Option<Color> {
 }
 
 /// 勋章字色 `#RRGGBB`（基线 `parseColor`，补不透明）。
-fn medal_fg(text: &str) -> Option<Color> {
+pub(crate) fn medal_fg(text: &str) -> Option<Color> {
     let hex = text.trim().strip_prefix('#')?;
     let v = u32::from_str_radix(hex, 16).ok()?;
     let [_, r, g, b] = v.to_be_bytes();

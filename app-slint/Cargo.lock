@@ -550,6 +550,7 @@ dependencies = [
  "bili-domain",
  "bili-grpc",
  "bili-protocol",
+ "bili-store",
  "brotli",
  "flate2",
  "futures-util",

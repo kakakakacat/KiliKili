@@ -311,6 +311,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     download::install(store.clone());
     let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
     let session = std::sync::Arc::new(session::Session::new(credentials));
+    // 离线缓存任务引擎（#644）。
+    download::install_engine(rt.handle().clone(), session.clone());
     // 本地屏蔽集合要在首页取数之前读出来（#431）。
     blacklist::install(
         &app,

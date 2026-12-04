@@ -16,8 +16,8 @@
 //!   （#555），回来刷新。
 //! - **长按 / 右键菜单**：置顶 / 移除置顶、标为已读、开启 / 关闭免打扰、删除
 //!   （先确认）。「⋮」菜单与顶栏的 outside 按钮：一键已读、清空列表（都先确认），
-//!   其余几种（消息设置、UP 主小助手、通讯录）的去处随后续单，点了只提示。
-//! - **点会话**：私聊进私信详情（#556，未迁移，只提示）；折叠类进二级列表；
+//!   UP 主小助手进私信详情（#556），消息设置、通讯录的去处随后续单，点了只提示。
+//! - **点会话**：私聊进私信详情（[`detail`]，#556）；折叠类进二级列表；
 //!   系统消息进系统通知（#555）。从二级列表与系统通知回来刷新主列表
 //!   （基线 `onReturn`）。点头像进个人空间。
 //! - **顶栏红点**：登录后启动时查一次；回到首页时五分钟内只查一次；从消息页
@@ -30,6 +30,8 @@
 //! `whisper-dots` 弹「⋮」菜单，`whisper-dot=k` / `whisper-outside=k` 点菜单 /
 //! 顶栏按钮第 k 项，`whisper-ok` 点确认框的「确认」，`whisper-sec=<page type>`
 //! 直接打开二级列表，`whisper-badge` 立即查一次红点。
+
+pub mod detail;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -200,6 +202,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
 
+    detail::install(app, rt.clone(), covers.clone(), session.clone());
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -868,14 +871,17 @@ fn clicked(l: usize, i: i32) {
         return;
     };
     let open = im_list::session_open(&session);
-    // 私信详情还没迁移（只提示、不离开本页），回来刷新只对真的进了页面的
-    // 二级列表与系统通知生效。
-    if open.refresh_on_return() && matches!(open, SessionOpen::Secondary(_) | SessionOpen::SysMsg) {
+    if open.refresh_on_return() {
         with_state(|s| s.lists[l].refresh_on_return = true);
     }
     match open {
-        // 私信详情随 #556 迁移。
-        SessionOpen::Private(_) => toast("「私信」还没迁移到这个版本"),
+        SessionOpen::Private(talker_id) => detail::open(detail::Peer {
+            talker_id,
+            name: session.name.clone(),
+            face: session.avatar_url.clone(),
+            mid: session.mid,
+            live: session.is_live,
+        }),
         SessionOpen::Secondary(page_type) => open_secondary(page_type, &session.name),
         SessionOpen::SysMsg => crate::msg_like::open_sys(),
         SessionOpen::Toast(text) => toast(&text),
@@ -1019,9 +1025,16 @@ fn dot(l: usize, outside: bool, i: i32) {
         // 消息设置随 #559 迁移。
         ThreeDotKind::MsgSetting => toast("「消息设置」还没迁移到这个版本"),
         ThreeDotKind::UpHelper => {
-            // 对方 mid 取不到时基线点了没反应；取到了进私信详情（#556）。
-            if im_list::up_helper_target(d.url.as_deref(), d.icon.as_deref()).is_some() {
-                toast("「私信」还没迁移到这个版本");
+            // 对方 mid 取不到时基线点了没反应；取到了进私信详情（#556），
+            // 不带 mid（没有输入区，同基线）。
+            if let Some(t) = im_list::up_helper_target(d.url.as_deref(), d.icon.as_deref()) {
+                detail::open(detail::Peer {
+                    talker_id: t.talker_id,
+                    name: d.title.clone().unwrap_or_default(),
+                    face: t.face,
+                    mid: None,
+                    live: false,
+                });
             }
         }
         // 通讯录随 #560 迁移。
@@ -1276,6 +1289,11 @@ pub fn debug_run(action: &str) -> bool {
     else {
         return false;
     };
+    // 私信详情（#556），见 `detail::debug_run`。
+    if let Some(r) = rest.strip_prefix("-chat") {
+        detail::debug_run(r);
+        return true;
+    }
     let current = || window().map_or(0, |app| usize::from(app.get_page() == SEC_PAGE));
     let num = |v: &str| v.parse::<i32>().ok();
     match rest {

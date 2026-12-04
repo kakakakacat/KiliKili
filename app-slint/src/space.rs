@@ -16,8 +16,8 @@
 //!   粉丝页（别人的是只读），右键看准确数（基线长按 / 右键）。
 //! - **写操作**：关注按钮、预约、右上角菜单在 [`crate::space_action`]（#460），
 //!   成功后经 [`set_relation`] 等把状态写回来、重摆按钮。
-//! - **还没迁移的去处**（点了提示）：共同关注（#468）、私信、直播间、看大图、网页与站内跳转。
-//!   右上角搜索进 [`crate::space_search`]（#466）。
+//! - **还没迁移的去处**（点了提示）：共同关注（#468）、直播间、看大图、网页与站内跳转。
+//!   右上角搜索进 [`crate::space_search`]（#466）。「私信」进 [`crate::whisper::detail`]（#556）。
 //! - **各标签的内容**：「主页」在 [`crate::space_home`]（#461），「投稿」在
 //!   [`crate::space_video`]（#462），「收藏 / 追番 / 课堂 / 小店」在
 //!   [`crate::space_tabs`]（#465），「动态」在 [`crate::space_dyn`]（#499）。
@@ -132,6 +132,26 @@ fn toast(text: &str) {
     }
 }
 
+/// 「私信」按钮（#556，基线 `UserInfoCard`）：对方 mid 取自资料卡，登录了才进。
+fn message() {
+    let peer = with_state(|s| {
+        let page = current_ref(s)?.page.as_ref()?;
+        let card = page.card.as_ref()?;
+        let mid = card.mid.as_deref()?.trim().parse::<i64>().ok()?;
+        let live = page.live.as_ref().is_some_and(|l| l.live_status == Some(1));
+        Some((
+            mid,
+            card.name.clone().unwrap_or_default(),
+            card.face.clone(),
+            live,
+        ))
+    })
+    .flatten();
+    if let Some((mid, name, face, live)) = peer {
+        crate::whisper::detail::open_from_space(mid, name, face, live);
+    }
+}
+
 fn not_migrated(what: &str) {
     toast(&format!("「{what}」还没迁移到这个版本"));
 }
@@ -153,7 +173,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_count(count);
     ui.on_count_detail(count_detail);
     ui.on_follow(crate::space_action::follow);
-    ui.on_message(|| not_migrated("私信"));
+    ui.on_message(message);
     ui.on_avatar(|| not_migrated("看大图"));
     ui.on_banner_clicked(|| not_migrated("看大图"));
     ui.on_live(|| not_migrated("直播间"));

@@ -1,0 +1,306 @@
+// 直播「全部标签」页（#572，EPIC #355 模块 9）。照 Flutter `LiveAreaPage`：
+//
+// - 顶栏「全部标签」，登录时右边「编辑」/「完成」；
+// - 登录且常用取到时，上方「我的常用标签  点击进入标签」，下面一串常用（描边
+//   圆角 4，编辑中右上角红色「−」）；
+// - 一排可横向拖动的分组标签，下面是当前分组的分区宫格（图标 45 + 名字 12 号，
+//   最大格宽 100、间距 10、格高 80），编辑中右上角「+」/「✓」。
+//
+// 取数、编辑规则（`bili_domain::live_area`）与保存都在 Rust
+// （src/feeds/live_area.rs），这里只摆放、把点击交回去。
+import { Theme } from "theme.slint";
+import { Tab, TextButton } from "history_page.slint";
+import { TopBar } from "follow_page.slint";
+import { FeedPhase } from "feed_grid.slint";
+import { Button, ScrollView } from "std-widgets.slint";
+
+export struct LiveTagItem {
+    name: string,
+    icon: image,
+    // 图标地址；图回来时 Rust 按它对上这一格。
+    icon-url: string,
+    // 编辑中能不能加入 / 移出（基线 `item.id != 0`）。
+    can-toggle: bool,
+    // 已在常用里（编辑中显示「✓」，否则「+」）。
+    fav: bool,
+}
+
+export global LiveTags {
+    // 主账号已登录（基线 `isLogin`）：决定「编辑」按钮与常用区块。
+    in property <bool> login;
+    in property <bool> editing;
+    // 常用取到了（基线 `favState` 为 `Success`）。
+    in property <bool> fav-loaded;
+    in property <[string]> fav;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <[string]> groups;
+    in property <int> current;
+    // 当前分组的分区。
+    in property <[LiveTagItem]> items;
+    // 换分组时自增，宫格回到顶部。
+    in property <int> scroll-token;
+
+    callback edit();
+    callback select-group(int);
+    callback tap-item(int);
+    callback tap-fav(int);
+    callback retry();
+}
+
+// 右上角的小圆钮（基线 `iconButton`）。
+component Badge inherits Rectangle {
+    in property <image> icon;
+    in property <color> bg;
+    in property <color> fg;
+    in property <length> icon-size;
+    callback clicked();
+    border-radius: self.width / 2;
+    background: bg;
+    Image {
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        colorize: root.fg;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 常用里的一项（基线 `_favTagItem`：描边 outline、圆角 4、内边距 12×4、14 号字）。
+component FavChip inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width + 24px;
+    height: label.preferred-height + 8px;
+    Rectangle {
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Theme.outline;
+        background: touch.has-hover ? Theme.hover-fill : Theme.surface;
+    }
+
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        color: Theme.on-surface-variant;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    // 编辑中右上角「−」（基线深色 error / onError，浅色 errorContainer /
+    // onErrorContainer）。
+    if LiveTags.editing: Badge {
+        x: parent.width - 12px;
+        y: -4px;
+        width: 16px;
+        height: 16px;
+        icon-size: 12px;
+        icon: @image-url("icons/remove.svg");
+        bg: Theme.dark ? Theme.error : #ffdad6;
+        fg: Theme.dark ? Theme.on-error : #410002;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 宫格里的一格（基线 `_tagItem`）。
+component TagCell inherits Rectangle {
+    in property <LiveTagItem> item;
+    callback clicked();
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 45px;
+                height: 45px;
+                border-radius: 4px;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.item.icon;
+                    image-fit: contain;
+                }
+            }
+        }
+
+        Text {
+            text: root.item.name;
+            font-size: 12px;
+            color: Theme.on-surface;
+            overflow: elide;
+            horizontal-alignment: center;
+        }
+    }
+
+    // 编辑中右上角「+」/「✓」（基线 top 0、right 16）。
+    if LiveTags.editing && LiveTags.fav-loaded && root.item.can-toggle: Badge {
+        x: parent.width - 16px - self.width;
+        y: 0;
+        width: 17px;
+        height: 17px;
+        icon-size: 13px;
+        icon: root.item.fav ? @image-url("icons/check.svg") : @image-url("icons/add.svg");
+        bg: root.item.fav ? Theme.on-inverse-surface : Theme.secondary-container;
+        fg: root.item.fav ? Theme.outline : Theme.on-secondary-container;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component LiveAreaPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "全部标签";
+            back => {
+                root.back();
+            }
+            if LiveTags.login: TextButton {
+                y: (parent.height - self.height) / 2;
+                text: LiveTags.editing ? "完成" : "编辑";
+                clicked => {
+                    LiveTags.edit();
+                }
+            }
+        }
+
+        // 我的常用标签（基线 `_buildFavWidget`，只在取到时显示）。
+        if LiveTags.login && LiveTags.fav-loaded: VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: LiveTags.fav.length > 0 ? 4px : 0px;
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: start;
+                Text {
+                    text: "我的常用标签  ";
+                    font-size: 14px;
+                    color: Theme.on-surface;
+                    vertical-alignment: bottom;
+                }
+
+                Text {
+                    text: "点击进入标签";
+                    font-size: 13px;
+                    color: Theme.outline;
+                    vertical-alignment: bottom;
+                }
+            }
+
+            if LiveTags.fav.length > 0: FlexboxLayout {
+                spacing: 12px;
+                // 基线 runSpacing 8。
+                padding-top: 4px;
+                cross-axis-line-alignment: start;
+                for t[i] in LiveTags.fav: FavChip {
+                    text: t;
+                    clicked => {
+                        LiveTags.tap-fav(i);
+                    }
+                }
+            }
+        }
+
+        body := Rectangle {
+            if LiveTags.phase == FeedPhase.error || (LiveTags.phase == FeedPhase.ready && LiveTags.groups.length == 0): VerticalLayout {
+                alignment: center;
+                spacing: 12px;
+                Text {
+                    horizontal-alignment: center;
+                    text: LiveTags.phase == FeedPhase.error ? LiveTags.error : "没有数据";
+                    color: Theme.outline;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        text: "重试";
+                        clicked => {
+                            LiveTags.retry();
+                        }
+                    }
+                }
+            }
+
+            if LiveTags.phase == FeedPhase.ready && LiveTags.groups.length > 0: VerticalLayout {
+                // 分组标签（基线可横向滚动的 TabBar）。
+                Rectangle {
+                    height: 47px;
+                    Flickable {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: max(self.width, tabs-row.preferred-width);
+                        tabs-row := HorizontalLayout {
+                            alignment: start;
+                            for g[i] in LiveTags.groups: Tab {
+                                text: g;
+                                selected: i == LiveTags.current;
+                                clicked => {
+                                    LiveTags.select-group(i);
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.outline-variant.with-alpha(0.5);
+                    }
+                }
+
+                grid := ScrollView {
+                    // SliverGridDelegateWithMaxCrossAxisExtent：列数 ceil(宽 / (100 + 10))。
+                    property <int> cols: max(1, ceil(self.visible-width / 110px));
+                    property <length> cell-w: (self.visible-width - (cols - 1) * 10px) / cols;
+                    property <int> rows: ceil(LiveTags.items.length / cols);
+                    property <int> token: LiveTags.scroll-token;
+                    changed token => {
+                        self.content-y = 0;
+                    }
+                    // 上 12、下 100（基线 padding）。
+                    content-height: 12px + max(0, rows * 90px - 10px) + 100px;
+                    content-width: self.visible-width;
+                    for item[i] in LiveTags.items: TagCell {
+                        x: mod(i, grid.cols) * (grid.cell-w + 10px);
+                        y: 12px + floor(i / grid.cols) * 90px;
+                        width: grid.cell-w;
+                        height: 80px;
+                        item: item;
+                        clicked => {
+                            LiveTags.tap-item(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

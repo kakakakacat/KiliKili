@@ -115,6 +115,14 @@ pub mod api {
     // 直播间贡献榜（#570，主账号），基线 `Api.liveContributionRank`。
     pub const LIVE_CONTRIBUTION_RANK: &str =
         "https://api.live.bilibili.com/xlive/general-interface/v1/rank/queryContributionRank";
+    // 直播「全部标签」页（#572）：分区列表（「推荐」槽位）与我的常用标签的取 / 存
+    // （主账号），基线 `Api.liveAreaList` / `getLiveFavTag` / `setLiveFavTag`。
+    pub const LIVE_AREA_LIST: &str =
+        "https://api.live.bilibili.com/xlive/app-interface/v2/index/getAreaList";
+    pub const LIVE_FAV_TAG: &str =
+        "https://api.live.bilibili.com/xlive/app-interface/v2/second/get_fav_tag";
+    pub const LIVE_SET_FAV_TAG: &str =
+        "https://api.live.bilibili.com/xlive/app-interface/v2/second/set_fav_tag";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
     // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
@@ -527,6 +535,9 @@ mod tests {
         assert_eq!(slot(api::LIVE_EMOTICONS), AccountType::Main);
         assert_eq!(slot(api::LIVE_LIKE_REPORT), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_CONTRIBUTION_RANK), AccountType::Main);
+        assert_eq!(slot(api::LIVE_AREA_LIST), AccountType::Recommend);
+        assert_eq!(slot(api::LIVE_FAV_TAG), AccountType::Main);
+        assert_eq!(slot(api::LIVE_SET_FAV_TAG), AccountType::Main);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);

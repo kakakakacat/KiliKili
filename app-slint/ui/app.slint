@@ -89,6 +89,9 @@ export { LiveDmBlock } from "live_dm_block.slint";
 export { LiveRoom, LiveRouteRow } from "live_room.slint";
 export { LiveSend, LiveEmotePack, LiveEmoteCell } from "live_send.slint";
 export { LiveRank, LiveRankRow } from "live_rank.slint";
+// 直播「全部标签」（#572）。
+import { LiveAreaPage } from "live_area.slint";
+export { LiveTags, LiveTagItem } from "live_area.slint";
 import { MsgEntry, WhisperPage, WhisperSecPage, WhisperLayer, Whisper } from "whisper_page.slint";
 import { MsgFeedPage, MsgFeedLayer, MsgFeed } from "msg_feed_page.slint";
 export { MsgFeed, MsgFeedRow } from "msg_feed_page.slint";
@@ -1186,6 +1189,13 @@ export component AppWindow inherits Window {
         // 私信会话设置（#558）。
         WhisperSettingPage {
             visible: page == 62;
+            back => {
+                root.back();
+            }
+        }
+
+        // 直播「全部标签」（#572）。
+        if page == 64: LiveAreaPage {
             back => {
                 root.back();
             }

@@ -1,8 +1,8 @@
-import 'package:kilikili/http/live.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
 import 'package:kilikili/services/rust/rust_live.dart';
 import 'package:kilikili/utils/accounts.dart';
+import 'package:kilikili/services/rust/rust_live_write.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' show TabController;
@@ -60,8 +60,8 @@ class LiveAreaController
 
   Future<void> setFavTag() async {
     if (favState.value case Success(:final response)) {
-      final res = await LiveHttp.setLiveFavTag(
-        ids: response.map((e) => e.id).join(','),
+      final res = await RustLiveWrite.setFavTag(
+        response.map((e) => e.id).join(','),
       );
       if (res.isSuccess) {
         isEditing.toggle();

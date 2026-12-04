@@ -4,7 +4,6 @@ import 'dart:math' as math;
 
 import 'package:kilikili/common/widgets/dialog/report.dart';
 import 'package:kilikili/common/widgets/flutter/text_field/controller.dart';
-import 'package:kilikili/http/live.dart';
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/models/common/super_chat_type.dart';
 import 'package:kilikili/models/common/video/base_quality.dart';
@@ -38,6 +37,7 @@ import 'package:kilikili/utils/storage_pref.dart';
 import 'package:kilikili/utils/theme_utils.dart';
 import 'package:kilikili/utils/utils.dart';
 import 'package:kilikili/utils/video_utils.dart';
+import 'package:kilikili/services/rust/rust_live_write.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:easy_debounce/easy_throttle.dart';
 import 'package:flutter/foundation.dart'
@@ -682,7 +682,7 @@ class LiveRoomController extends GetxController {
       likeClickTime.value = 0;
       return;
     }
-    final res = await LiveHttp.liveLikeReport(
+    final res = await RustLiveWrite.likeReport(
       clickTime: likeClickTime.value,
       roomId: roomId,
       uid: mid,
@@ -755,16 +755,16 @@ class LiveRoomController extends GetxController {
     }
     autoWrapReportDialog(
       Get.context!,
-      ReportOptions.liveDanmakuReport,
-      withContent: ReportOptions.liveDanmakuReportCheck,
-      contentRequired: ReportOptions.liveDanmakuReportCheck,
+      RustLiveWrite.reportOptions(),
+      withContent: RustLiveWrite.reportWithContent,
+      contentRequired: RustLiveWrite.reportWithContent,
       (reasonType, reasonDesc, banUid) {
-        return LiveHttp.superChatReport(
+        return RustLiveWrite.superChatReport(
           id: item.data.id,
           roomId: roomId,
           uid: item.data.uid,
           msg: item.data.message,
-          reason: ReportOptions.liveDanmakuReport['']![reasonType]!,
+          reasonId: reasonType,
           ts: item.data.ts,
           token: item.data.token,
         );

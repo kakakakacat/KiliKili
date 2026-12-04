@@ -58,6 +58,8 @@ export struct ReplyRow {
     previews: [ReplyPreview],
     // 「UP主等人 共N条回复」；楼里都已带出来时为空串。
     more: string,
+    // 点过「查看更多」，正文不再按折叠行数截（#621）。
+    expanded: bool,
 }
 
 export global ReplyFeed {
@@ -84,10 +86,14 @@ export global ReplyFeed {
     // 评论标签正显示着（Rust 换视频时据此决定要不要立刻取）。
     in-out property <bool> active;
     in-out property <bool> hot: true;
+    // 根评论正文的折叠行数（设置「评论折叠行数」，基线 `replyLengthLimit`），0 不折叠。
+    in property <int> max-lines;
 
     // ---- 意图 ----
     callback activate();
     callback set-hot(bool);
+    // 根评论列表第 i 行点了「查看更多」。
+    callback expand(int);
     callback more();
     callback retry();
     callback open-thread(int);
@@ -302,11 +308,26 @@ export component ReplyItem inherits Rectangle {
                 wrap: word-wrap;
             }
 
-            ReplyText {
+            msg := ReplyText {
                 spans: item.message;
                 font-size: 14px;
+                // 只有根评论列表折叠（基线 `replyLevel == 1`）。
+                max-lines: root.list == 0 && !item.expanded ? ReplyFeed.max-lines : 0;
                 link(url) => {
                     ReplyFeed.link(url);
+                }
+            }
+
+            // 基线 `TextMore` 把「查看更多」接在最后一行末尾，这里单独一行。
+            if msg.truncated: Text {
+                text: "查看更多";
+                color: Theme.primary;
+                font-size: 14px;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        ReplyFeed.expand(root.index);
+                    }
                 }
             }
 

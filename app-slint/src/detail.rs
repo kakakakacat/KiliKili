@@ -41,6 +41,10 @@ const CACHE: usize = 8;
 const KEY_SHOW_RELATED: &str = "showRelatedVideo";
 /// 设置「显示视频警告/争议信息」（基线 `SettingBoxKey.showArgueMsg`，#618）。
 const KEY_SHOW_ARGUE: &str = "showArgueMsg";
+/// 评论设置「显示视频评论」与「默认展示评论区」（#621，基线 `showVideoReply` /
+/// `defaultShowComment`）。
+const KEY_SHOW_REPLY: &str = "showVideoReply";
+const KEY_DEFAULT_COMMENT: &str = "defaultShowComment";
 
 /// 跨线程传回来的详情（`Image` 不是 `Send`，只带地址）。
 #[derive(Debug, Clone, Default)]
@@ -77,6 +81,8 @@ struct Loaded {
     up_mid: i64,
     duration_ms: Option<i64>,
     reply_count: String,
+    /// 稿件简介原文（「屏蔽复制简介评论」，基线 `response.desc?.trim()`）。
+    intro: Option<String>,
     /// 稿件默认的 cid：分 P 到头跳到外层列表时按它定位（基线 `seasonCid`，#433）。
     cid: Option<i64>,
     /// 原始详情：缓存面板（#649）按它列行、建任务。
@@ -206,10 +212,21 @@ pub fn open_at(bvid: &str, resume: Resume) {
 pub fn open(bvid: &str) {
     let hit = with_state(|s| {
         s.generation += 1;
+        let changed = s.current != bvid;
         s.current = bvid.to_owned();
         s.scroll_token = s.scroll_token.wrapping_add(1);
         if let Some(app) = s.window.upgrade() {
             app.set_detail_scroll_token(s.scroll_token);
+            // 换了一条视频：标签回到默认（基线每条视频一个新页面，
+            // `initialIndex: defaultShowComment ? 1 : 0`）。
+            if changed {
+                let settings = crate::store::current_settings();
+                // 调试出图的 `KK_DETAIL_TAB=1` 照旧停在评论标签。
+                let debug = std::env::var("KK_DETAIL_TAB").is_ok_and(|v| v == "1");
+                let comment =
+                    (debug || settings.bool(KEY_DEFAULT_COMMENT)) && settings.bool(KEY_SHOW_REPLY);
+                app.global::<DetailFeed>().set_tab(i32::from(comment));
+            }
         }
         // 换了视频：旧的先停，别在新详情回来之前接着出声。
         let switching = s.playing.as_ref().is_some_and(|(b, _)| b != bvid);
@@ -448,6 +465,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
         up_mid: owner.and_then(|o| o.mid).unwrap_or(0),
         duration_ms: d.duration.filter(|d| *d > 0).map(|d| d * 1000),
         reply_count: count(stat.and_then(|s| s.reply)),
+        intro: d.desc.as_deref().map(|t| t.trim().to_owned()),
         cid: d.cid,
         raw: Some(Arc::new(d.clone())),
     }
@@ -534,6 +552,12 @@ fn show(entry: &Entry) {
             SharedString::new()
         });
         ui.set_show_related(settings.bool(KEY_SHOW_RELATED));
+        // 「显示视频评论」关着：只有简介一个标签（基线 `showReply`）。
+        let show_reply = settings.bool(KEY_SHOW_REPLY);
+        ui.set_show_reply(show_reply);
+        if !show_reply {
+            ui.set_tab(0);
+        }
         ui.set_like(d.like.clone().into());
         ui.set_coin(d.coin.clone().into());
         ui.set_favorite(d.favorite.clone().into());
@@ -603,16 +627,20 @@ fn show(entry: &Entry) {
             .is_some_and(|app| app.global::<DetailFeed>().get_tab() == 1)
     })
     .unwrap_or(false);
-    crate::reply::open(
-        crate::reply::Target {
-            oid: d.aid,
-            kind: crate::reply::KIND_VIDEO,
-        },
-        d.up_mid,
-        d.duration_ms,
-        &d.reply_count,
-        reply_tab,
-    );
+    // 「显示视频评论」关着就不摆评论区（基线不建评论控制器）。
+    if crate::store::current_settings().bool(KEY_SHOW_REPLY) {
+        crate::reply::open(
+            crate::reply::Target {
+                oid: d.aid,
+                kind: crate::reply::KIND_VIDEO,
+            },
+            d.up_mid,
+            d.duration_ms,
+            d.intro.clone(),
+            &d.reply_count,
+            reply_tab,
+        );
+    }
     if let Some(((bvid, cid), start_ms)) = start {
         eprintln!("[detail] 开播 {bvid} cid={cid} 起播 {start_ms:?}ms");
         crate::player::play_at(&bvid, cid, start_ms);

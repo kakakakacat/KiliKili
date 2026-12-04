@@ -423,6 +423,7 @@ fn norm_picked(k: usize) {
                 title: "自定义参数".to_owned(),
                 text: "等同于 --lavfi-complex=\"[aid1] 参数 [ao]\"".to_owned(),
                 hint: "",
+                suffix: "",
                 on_ok: if fallback {
                     norm_custom_fallback
                 } else {

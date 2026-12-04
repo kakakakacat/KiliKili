@@ -71,6 +71,8 @@ export struct ArticleRow {
 }
 
 export global ArticleFeed {
+    // 设置「动态/专栏详情页展示底部操作栏」（#621，基线 `showDynActionBar`）。
+    in property <bool> show-action-bar: true;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <string> title;
@@ -782,7 +784,7 @@ export component ArticlePage inherits Rectangle {
             }
 
             // 底栏（基线 `_buildBottom`）：转发、收藏、评论、点赞。
-            if ArticleFeed.phase == FeedPhase.ready && ArticleFeed.has-stat: Rectangle {
+            if ArticleFeed.phase == FeedPhase.ready && ArticleFeed.has-stat && ArticleFeed.show-action-bar: Rectangle {
                 y: body.height - self.height;
                 width: body.width;
                 height: 48px;

@@ -9,8 +9,7 @@
 //   服务端不下发，随账号模块（4）再做，到时再改成随列表滚动的头部。
 // - 标签行用 Flickable 横向拖动；鼠标滚轮在 Slint 的 Flickable 上是竖直
 //   方向，所以桌面上要拖动或用触控板横滑。
-// - 「游戏赛事」「全部标签」两个按钮没做：一个是 webview，一个是另一个页面，
-//   都不在 #342 的范围。
+// - 「游戏赛事」按钮没做（webview，不在 #342 的范围）；「全部标签」#572 起有了。
 
 import { Theme } from "theme.slint";
 import { VideoCard } from "cover_card.slint";
@@ -39,6 +38,8 @@ export global LiveFeed {
     callback select-area(int);
     callback select-tag(int);
     callback toggle-first-frame();
+    // 「全部标签」（#572）。
+    callback open-areas();
     callback load-more();
     callback retry();
     callback refresh();
@@ -141,6 +142,15 @@ export component LivePage inherits Rectangle {
                 icon: LiveFeed.first-frame ? @image-url("icons/first_frame.svg") : @image-url("icons/image.svg");
                 clicked => {
                     LiveFeed.toggle-first-frame();
+                }
+            }
+
+            // 「全部标签」（基线 Icons.widgets，#572）。
+            IconToggle {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/widgets.svg");
+                clicked => {
+                    LiveFeed.open-areas();
                 }
             }
         }

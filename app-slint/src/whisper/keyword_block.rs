@@ -30,7 +30,7 @@ use crate::session::Session;
 use crate::{AppWindow, KeywordBlock};
 
 /// 屏蔽词页的页号（`app.slint` 的 `page`）。
-pub const PAGE: i32 = 64;
+pub const PAGE: i32 = 65;
 
 enum Phase {
     Loading,

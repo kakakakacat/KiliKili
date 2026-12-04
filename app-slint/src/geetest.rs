@@ -1,14 +1,31 @@
-//! #410 极验平台入口；移动版正式宿主接入前不伪装成已支持。
-#[cfg(all(any(windows, target_os = "macos"), feature = "webview"))]
-#[path = "geetest_desktop.rs"]
-mod desktop;
-#[cfg(all(any(windows, target_os = "macos"), feature = "webview"))]
-pub use desktop::{cancel, open};
+//! #410 极验平台入口。Windows / macOS 用子窗口 WebView，Android 用独立
+//! Activity（#448）；其它平台（Linux 尚无 GTK WebView、iOS 尚无正式宿主）
+//! 不伪装成已支持。
+#[cfg(all(
+    any(windows, target_os = "macos", target_os = "android"),
+    feature = "webview"
+))]
+#[path = "geetest_webview.rs"]
+mod webview;
+#[cfg(all(
+    any(windows, target_os = "macos", target_os = "android"),
+    feature = "webview"
+))]
+pub use webview::{cancel, open};
+// Android 的网页在另一个 Activity 里，消息与关页经 `android_host` 转回来。
+#[cfg(all(target_os = "android", feature = "webview"))]
+pub use webview::{MOBILE_UA, dismissed, receive as deliver};
 
-#[cfg(not(all(any(windows, target_os = "macos"), feature = "webview")))]
+#[cfg(not(all(
+    any(windows, target_os = "macos", target_os = "android"),
+    feature = "webview"
+)))]
 pub fn cancel() {}
 
-#[cfg(not(all(any(windows, target_os = "macos"), feature = "webview")))]
+#[cfg(not(all(
+    any(windows, target_os = "macos", target_os = "android"),
+    feature = "webview"
+)))]
 pub fn open(
     _app: &crate::AppWindow,
     _registration: bili_domain::login::CaptchaRegistration,

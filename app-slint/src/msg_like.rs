@@ -213,7 +213,7 @@ struct State {
     confirm: Option<(Pending, Action)>,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 

@@ -498,6 +498,16 @@ Slint 无事件循环测试执行真实标签切换回调，验证重复提交�
 本次未重做真实账号、短信发送与风控人工验证；完整移动宿主和 Linux WebView
 仍未覆盖，发布验证入口为 SL10。
 
+### Slint Android 打包（#448，2026-12-04）
+
+`app-slint` 拆成库加薄 `main.rs`，Android 从同一个库的 `android_main` 进入。
+新增手动触发的 `app-slint-android.yml`：装 NDK 30.0.16248370、交叉编译
+`aarch64-linux-android` 的 release so、用 CI 验证密钥签 APK，并用
+`tool/android-signing.py verify` 核对证书与应用 ID。它不进 `regression gate`
+（一次十几分钟），与五端 Flutter 打包一样只手动触发；Android 目标的
+`cargo clippy -D warnings` 目前只在本机由 `android-build.sh --check` 跑，
+CI 的 `app-slint.yml` 仍只查 Linux 桌面。人工验证入口为 SL11。
+
 ### 用户与空间切片的离线验证（#56、#57）
 
 `relation_golden`、`user_golden`、`history_golden`、`space_golden` 与

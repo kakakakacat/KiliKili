@@ -18,8 +18,20 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use slint::language::ColorScheme;
+#[cfg(not(target_os = "android"))]
 use slint::winit_030::WinitWindowAccessor;
+#[cfg(not(target_os = "android"))]
 use slint::winit_030::winit::window::Theme as WinitTheme;
+
+/// Android 不走 winit（#448）：系统深浅色由 Slint 的 android 后端直接喂给
+/// 调色板，查不到时交给 std-widgets 自己判（同下面 Linux 的 `None`）。
+#[cfg(target_os = "android")]
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum WinitTheme {
+    Light,
+    Dark,
+}
 use slint::{ComponentHandle, Weak};
 
 use crate::store::Store;
@@ -35,7 +47,7 @@ struct State {
     overridden: bool,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
@@ -61,6 +73,7 @@ pub fn install(app: &AppWindow, store: Rc<Store>) {
 
 /// 系统深浅色变了（窗口的 `ThemeChanged`）。只有「跟随系统」且调色板已经
 /// 被我们写过时才要管：没写过的话它自己会跟着变。
+#[cfg(not(target_os = "android"))]
 pub fn system_changed(theme: WinitTheme) {
     STATE.with_borrow_mut(|s| {
         if let Some(s) = s.as_mut()
@@ -97,6 +110,7 @@ fn apply(s: &mut State, system: Option<WinitTheme>) {
                 // 调色板还绑在系统上，不用管。
                 return;
             }
+            #[cfg(not(target_os = "android"))]
             let system = system.or_else(|| app.window().with_winit_window(|w| w.theme()).flatten());
             match system {
                 Some(WinitTheme::Dark) => ColorScheme::Dark,

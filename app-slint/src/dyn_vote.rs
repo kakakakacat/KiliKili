@@ -45,7 +45,7 @@ struct State {
     fixture: Option<String>,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 

@@ -93,7 +93,7 @@ struct State {
     item: ItemSort,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
@@ -355,10 +355,7 @@ fn cover_clicked() {
 
 /// 选图（桌面：系统文件对话框，模态，返回前事件循环停着）。
 fn pick_cover() {
-    let picked = rfd::FileDialog::new()
-        .set_title("选择封面")
-        .add_filter("图片", &["jpg", "jpeg", "png", "webp", "gif", "bmp"])
-        .pick_file();
+    let picked = crate::file_dialog::pick_file("选择封面", crate::file_dialog::IMAGES);
     if let Some(path) = picked {
         upload_cover(&path.to_string_lossy());
     }

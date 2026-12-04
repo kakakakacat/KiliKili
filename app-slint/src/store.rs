@@ -132,11 +132,21 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
         env("APPDATA")
     } else if cfg!(target_os = "macos") {
         env("HOME").map(|h| h.join("Library/Application Support"))
-    } else if cfg!(any(target_os = "android", target_os = "ios")) {
+    } else if cfg!(target_os = "android") {
+        android_data_dir()
+    } else if cfg!(target_os = "ios") {
         None
     } else {
         env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))
     }
+}
+
+/// Android 没有那些环境变量，用 `Context.getFilesDir()`（#448）。
+fn android_data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    return crate::android_host::data_dir();
+    #[cfg(not(target_os = "android"))]
+    None
 }
 
 #[cfg(test)]

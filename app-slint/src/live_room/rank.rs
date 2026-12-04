@@ -77,7 +77,7 @@ struct RankState {
     scroll_token: i32,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static RANK: RefCell<RankState> = RefCell::new(RankState::default());
 }
 

@@ -592,753 +592,764 @@ export component AppWindow inherits Window {
     property <[string]> tabs: ["直播", "推荐", "热门", "分区", "番剧", "影视"];
 
     forward-focus: keys;
-    keys := FocusScope {
-        // 全局快捷键（#347）。输入框、播放器各自先处理，没吃掉的才到这里。
-        // macOS 上 Slint 的 `control` 就是 ⌘，所以 Ctrl+F / Ctrl+R 在 Mac 上是
-        // ⌘F / ⌘R（Flutter 版的刷新就是 ⌘R）。
-        key-pressed(event) => {
-            if event.text == Key.F5 || (event.modifiers.control && (event.text == "r" || event.text == "R")) {
-                refresh-current();
-                return accept;
-            }
-            if event.text == Key.F11 {
-                if page == 5 || page == 50 || Player.fullscreen {
-                    // 详情页、直播间上 F11 等于播放器全屏（同 F 键）。
-                    Player.toggle-fullscreen();
-                } else {
-                    toggle-window-fullscreen();
-                }
-                return accept;
-            }
-            if event.text == Key.Escape && window-fullscreen && !Player.fullscreen {
-                toggle-window-fullscreen();
-                return accept;
-            }
-            // 返回：Esc、Alt+←（Windows / Linux 浏览器习惯）、⌘[（macOS 习惯）。
-            // 输入框有焦点时 Alt+← 是按词左移，被它吃掉、到不了这里——刻意不抢。
-            if page != 0 && (event.text == Key.Escape
-                    || (event.modifiers.alt && event.text == Key.LeftArrow)
-                    || (event.modifiers.control && event.text == "[")) {
-                back();
-                return accept;
-            }
-            // 搜索：Ctrl+F / ⌘F，或单按 `/`（输入框有焦点时 `/` 会被它吃掉，
-            // 到不了这里）。
-            if (event.modifiers.control && (event.text == "f" || event.text == "F"))
-                    || (event.text == "/" && !event.modifiers.control && !event.modifiers.alt) {
-                if page == 3 {
-                    search-page.focus-input();
-                } else {
-                    open-page(3);
-                }
-                return accept;
-            }
-            reject
-        }
-
-        VerticalLayout {
-            visible: page == 0;
-            // 顶栏：Style.topBarHeight = 52，内边距 (14, 6, 14, 0)。
-            HorizontalLayout {
-                height: 52px;
-                padding-left: 14px;
-                padding-right: 14px;
-                padding-top: 6px;
-                spacing: 8px;
-                SearchBar {
-                    clicked => {
-                        open-page(3);
-                    }
-                }
-
-                DynEntry {
-                    y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                    clicked => {
-                        open-page(39);
-                    }
-                }
-
-                // 消息入口（#553，基线 `msgBadge`）：登录才显示。
-                if Whisper.logged-in: MsgEntry {
-                    y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                    clicked => {
-                        Whisper.open();
-                    }
-                }
-
-                Avatar {
-                    y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                    mine => {
-                        open-page(10);
-                    }
-                }
-            }
-
-            // 标签栏：高 42，上边距 4。
-            HorizontalLayout {
-                height: 46px;
-                padding-top: 4px;
-                padding-left: 14px;
-                padding-right: 14px;
-                spacing: 8px;
-                alignment: start;
-                for label[i] in tabs: TabChip {
-                    y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                    label: label;
-                    selected: i == current-tab;
-                    clicked => {
-                        if current-tab == i {
-                            // 再点一次当前标签 = 刷新。与 Flutter 不同：Flutter 只回到
-                            // 顶部、不刷新（`HomeController.animateToTop`），见
-                            // docs/qa/slint-regression-m1-m2.md「可后补」。
-                            refresh-current();
-                        }
-                        current-tab = i;
-                    }
-                }
-            }
-
-            // 各标签的页面用 visible 切换而不是 `if`：`if` 会销毁再重建，
-            // 已加载的列表和滚动位置都会丢（Flutter 那边是 keepAlive）。
-            Rectangle {
-                live-page := LivePage {
-                    visible: current-tab == 0;
-                }
-
-                rcmd-grid := FeedGrid {
-                    visible: current-tab == 1;
-                    main-spacing: 8px;
-                    cross-spacing: 8px;
-                    items: RcmdFeed.items;
-                    phase: RcmdFeed.phase;
-                    error: RcmdFeed.error;
-                    footer: RcmdFeed.footer;
-                    footer-error: RcmdFeed.footer-error;
-                    load-more => {
-                        RcmdFeed.load-more();
-                    }
-                    retry => {
-                        RcmdFeed.retry();
-                    }
-                    capacity-changed(n) => {
-                        RcmdFeed.report-capacity(n);
-                    }
-                }
-
-                VerticalLayout {
-                    visible: current-tab == 2;
-                    HotEntrances {
-                        rank => {
-                            // Flutter：首页有分区标签就切过去。
-                            current-tab = 3;
-                        }
-                        series => {
-                            open-page(1);
-                        }
-                        precious => {
-                            open-page(2);
-                        }
-                    }
-
-                    hot-grid := FeedGrid {
-                        items: HotFeed.items;
-                        phase: HotFeed.phase;
-                        error: HotFeed.error;
-                        footer: HotFeed.footer;
-                        footer-error: HotFeed.footer-error;
-                        load-more => {
-                            HotFeed.load-more();
-                        }
-                        retry => {
-                            HotFeed.retry();
-                        }
-                    }
-                }
-
-                rank-page := RankPage {
-                    visible: current-tab == 3;
-                }
-
-                // 两页一直建着（没露面时是空的，请求由 Rust 在第一次露面时
-                // 才发），这样才能起名字、从这里调它们的函数。
-                bangumi-page := PgcPage {
-                    visible: current-tab == 4;
-                    tab: PgcFeed.tabs[0];
-                    index: 0;
-                }
-
-                cinema-page := PgcPage {
-                    visible: current-tab == 5;
-                    tab: PgcFeed.tabs[1];
-                    index: 1;
-                }
-            }
-        }
-
-        if page == 1: SeriesPage {
-            back => {
-                root.back();
-            }
-        }
-
-        if page == 2: PreciousPage {
-            back => {
-                root.back();
-            }
-        }
-
-        // 搜索页用 visible 而不是 `if`：从结果页回来时输入框里的字、联想词
-        // 和滚动位置要原样还在。
-        search-page := SearchPage {
-            visible: page == 3;
-            back => {
-                root.back();
-            }
-            searched => {
-                open-page(4);
-                SearchResults.open(SearchFeed.result-keyword);
-            }
-        }
-
-        if page == 4: SearchResultPage {
-            back => {
-                root.back();
-            }
-        }
-
-        // 详情页常驻（visible 切换）：返回栈回到它时 Rust 只换内容，滚动区
-        // 要能从外面滚回顶部，得有名字。
-        detail-page := DetailPage {
-            visible: page == 5;
-            scroll-token: detail-scroll-token;
-            back => {
-                root.back();
-            }
-        }
-
-        if page == 6: LoginPage {
-            back => {
-                root.back();
-            }
-        }
-
-        if page == 7: AccountsPage {
-            back => { root.back(); }
-        }
-
-        if page == 8: LoginDevicesPage {
-            back => {
-                root.back();
-            }
-        }
-
-        if page == 9: LogTablePage {
-            back => {
-                root.back();
-            }
-        }
-
-        // 「我的」常驻（visible 切换）：从详情页返回时横条的滚动位置还在。
-        MinePage {
-            visible: page == 10;
-            back => {
-                root.back();
-            }
-        }
-
-        // 观看记录与它的搜索页常驻（visible 切换）：从详情页返回时列表、
-        // 选中的分类和滚动位置都还在（#422）。
-        history-page := HistoryPage {
-            visible: page == 11;
-            back => {
-                root.back();
-            }
-        }
-
-        history-search-page := HistorySearchPage {
-            visible: page == 12;
-            back => {
-                root.back();
-            }
-        }
-
-        // 稍后再看与它的搜索页同理常驻（#423）。
-        later-page := LaterPage {
-            visible: page == 13;
-            back => {
-                root.back();
-            }
-        }
-
-        later-search-page := LaterSearchPage {
-            visible: page == 14;
-            back => {
-                root.back();
-            }
-        }
-
-        // 收藏页、收藏夹详情与搜索同理常驻（#424）。
-        FavPage {
-            visible: page == 15;
-            back => {
-                root.back();
-            }
-        }
-
-        fav-detail-page := FavDetailPage {
-            visible: page == 16;
-            back => {
-                root.back();
-            }
-        }
-
-        fav-search-page := FavSearchPage {
-            visible: page == 17;
-            back => {
-                root.back();
-            }
-        }
-
-        // 新建 / 编辑收藏夹与两种排序（#425）：每次进来都由 Rust 重置，不用常驻。
-        if page == 18: FavEditPage {
-            back => {
-                root.back();
-            }
-        }
-
-        if page == 19: FavFolderSortPage {
-            back => {
-                root.back();
-            }
-        }
-
-        if page == 20: FavItemSortPage {
-            back => {
-                root.back();
-            }
-        }
-
-        // 我的订阅与合集详情（#428）：常驻，从详情页返回时列表还在。
-        SubPage {
-            visible: page == 21;
-            back => {
-                root.back();
-            }
-        }
-
-        sub-detail-page := SubDetailPage {
-            visible: page == 22;
-            back => {
-                root.back();
-            }
-        }
-
-        // 关注、关注搜索与粉丝（#429）：常驻，从个人空间 / 详情页返回时列表、
-        // 当前分组和滚动位置都还在。
-        follow-page := FollowPage {
-            visible: page == 23;
-            back => {
-                root.back();
-            }
-        }
-
-        follow-search-page := FollowSearchPage {
-            visible: page == 24;
-            back => {
-                root.back();
-            }
-        }
-
-        FansPage {
-            visible: page == 25;
-            back => {
-                root.back();
-            }
-        }
-
-        // 关注分组排序（#430）。
-        FollowTagSortPage {
-            visible: page == 26;
-            back => {
-                root.back();
-            }
-        }
-
-        // 黑名单管理（#431）。
-        BlacklistPage {
-            visible: page == 27;
-            back => {
-                root.back();
-            }
-        }
-
-        // 我的评论（#432）。
-        MyReplyPage {
-            visible: page == 28;
-            back => {
-                root.back();
-            }
-        }
-
-        // UP 主空间（#459）：常驻，从关注 / 粉丝 / 详情页返回时滚动位置还在。
-        // 换人由 Rust（src/space.rs）按返回栈里的 mid 重摆。
-        SpacePage {
-            visible: page == 29;
-            back => {
-                root.back();
-            }
-        }
-
-        SpaceArcPage {
-            visible: page == 30;
-            back => {
-                root.back();
-            }
-        }
-
-        // 单个合集 / 列表（#463）。
-        SpaceSeasonPage {
-            visible: page == 31;
-            back => {
-                root.back();
-            }
-        }
-
-        // 网页投稿（#463）。
-        space-web-page := SpaceWebPage {
-            visible: page == 32;
-            back => {
-                root.back();
-            }
-        }
-
-        // 充电排行与大航海舰队（#467）。
-        UpowerRankPage {
-            visible: page == 34;
-            back => {
-                root.back();
-            }
-        }
-
-        GuardPage {
-            visible: page == 35;
-            back => {
-                root.back();
-            }
-        }
-
-        // 共同关注与「我关注的人也关注了TA」（#468）。
-        FollowTypePage {
-            visible: page == 36;
-            back => {
-                root.back();
-            }
-        }
-
-        // 编辑资料与空间隐私设置（#469），只从自己的空间进。
-        ProfileEditPage {
-            visible: page == 37;
-            back => {
-                root.back();
-            }
-        }
-
-        SpaceSettingPage {
-            visible: page == 38;
-            back => {
-                root.back();
-            }
-        }
-
-        // 空间搜索（#466）。
-        space-search-page := SpaceSearchPage {
-            visible: page == 33;
-            back => {
-                root.back();
-            }
-        }
-
-        // 动态（#490）：常驻，从详情页 / 空间返回时各标签的列表与滚动位置还在。
-        dyn-page := DynPage {
-            visible: page == 39;
-            back => {
-                root.back();
-            }
-        }
-
-        // 动态详情（#494）。
-        dyn-detail-page := DynDetailPage {
-            visible: page == 40;
-            back => {
-                root.back();
-            }
-        }
-
-        // 图文 / 专栏详情（#495）。
-        article-page := ArticlePage {
-            visible: page == 41;
-            back => {
-                root.back();
-            }
-        }
-
-        // 文集（#495）。
-        ArticleListPage {
-            visible: page == 42;
-            back => {
-                root.back();
-            }
-        }
-
-        // 话题（#496）：常驻，从卡片点进详情 / 空间再返回时列表与滚动位置还在。
-        topic-page := TopicPage {
-            visible: page == 43;
-            back => {
-                root.back();
-            }
-        }
-
-        // 话题推荐（#496）。
-        TopicRcmdPage {
-            visible: page == 44;
-            back => {
-                root.back();
-            }
-        }
-
-        // 我的动态（#499）：常驻，从卡片点进详情 / 空间再返回时列表与滚动位置还在。
-        my-dyn-page := MyDynPage {
-            visible: page == 45;
-            back => {
-                root.back();
-            }
-        }
-
-        if page == 50: LiveRoomPage {
-            back => {
-                root.back();
-            }
-        }
-
-        // 直播弹幕屏蔽（#571）。
-        LiveDmBlockPage {
-            visible: page == 51;
-            back => {
-                root.back();
-            }
-        }
-
-        // 消息页与二级会话列表（#553）。
-        whisper-page := WhisperPage {
-            visible: page == 52;
-            back => {
-                root.back();
-            }
-        }
-        whisper-sec-page := WhisperSecPage {
-            visible: page == 53;
-            back => {
-                root.back();
-            }
-        }
-
-        // 回复我的 / @我（#554）。
-        MsgFeedPage {
-            visible: page == 54;
-            list: 0;
-            back => {
-                root.back();
-            }
-        }
-        MsgFeedPage {
-            visible: page == 55;
-            list: 1;
-            back => {
-                root.back();
-            }
-        }
-
-        // 收到的赞、点赞详情、系统通知（#555）。
-        LikeMePage {
-            visible: page == 56;
-            back => {
-                root.back();
-            }
-        }
-        LikeDetailPage {
-            visible: page == 57;
-            back => {
-                root.back();
-            }
-        }
-        SysMsgPage {
-            visible: page == 58;
-            back => {
-                root.back();
-            }
-        }
-
-        // 私信详情（#556）。
-        WhisperDetailPage {
-            visible: page == 61;
-            back => {
-                root.back();
-            }
-        }
-
-        // 私信会话设置（#558）。
-        WhisperSettingPage {
-            visible: page == 62;
-            back => {
-                root.back();
-            }
-        }
-
-        // 直播「全部标签」（#572）。
-        if page == 64: LiveAreaPage {
-            back => {
-                root.back();
-            }
-        }
-    }
 
     // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
     // 正常路径是详情页的播放区（#373）。
     in-out property <bool> player-open: false;
-    if player-open: VideoPlayer {
-        show-back: true;
-        back => {
-            Player.close();
-            root.player-open = false;
+
+    // 安全区（#448）：Android / iOS 的状态栏、导航条、刘海。界面元素都缩进
+    // 安全区里，底色（Window.background）照旧铺满整屏；桌面上四边都是 0。
+    // 属性与回调留在根上，Rust 侧照旧按 AppWindow 访问。
+    Rectangle {
+        x: root.safe-area-insets.left;
+        y: root.safe-area-insets.top;
+        width: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
+        height: root.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
+        keys := FocusScope {
+            // 全局快捷键（#347）。输入框、播放器各自先处理，没吃掉的才到这里。
+            // macOS 上 Slint 的 `control` 就是 ⌘，所以 Ctrl+F / Ctrl+R 在 Mac 上是
+            // ⌘F / ⌘R（Flutter 版的刷新就是 ⌘R）。
+            key-pressed(event) => {
+                if event.text == Key.F5 || (event.modifiers.control && (event.text == "r" || event.text == "R")) {
+                    refresh-current();
+                    return accept;
+                }
+                if event.text == Key.F11 {
+                    if page == 5 || page == 50 || Player.fullscreen {
+                        // 详情页、直播间上 F11 等于播放器全屏（同 F 键）。
+                        Player.toggle-fullscreen();
+                    } else {
+                        toggle-window-fullscreen();
+                    }
+                    return accept;
+                }
+                if event.text == Key.Escape && window-fullscreen && !Player.fullscreen {
+                    toggle-window-fullscreen();
+                    return accept;
+                }
+                // 返回：Esc、Alt+←（Windows / Linux 浏览器习惯）、⌘[（macOS 习惯）、
+                // Android 系统返回键（#448；首页不接，交回系统退到桌面）。
+                // 输入框有焦点时 Alt+← 是按词左移，被它吃掉、到不了这里——刻意不抢。
+                if page != 0 && (event.text == Key.Escape || event.text == Key.Back
+                        || (event.modifiers.alt && event.text == Key.LeftArrow)
+                        || (event.modifiers.control && event.text == "[")) {
+                    back();
+                    return accept;
+                }
+                // 搜索：Ctrl+F / ⌘F，或单按 `/`（输入框有焦点时 `/` 会被它吃掉，
+                // 到不了这里）。
+                if (event.modifiers.control && (event.text == "f" || event.text == "F"))
+                        || (event.text == "/" && !event.modifiers.control && !event.modifiers.alt) {
+                    if page == 3 {
+                        search-page.focus-input();
+                    } else {
+                        open-page(3);
+                    }
+                    return accept;
+                }
+                reject
+            }
+
+            VerticalLayout {
+                visible: page == 0;
+                // 顶栏：Style.topBarHeight = 52，内边距 (14, 6, 14, 0)。
+                HorizontalLayout {
+                    height: 52px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 6px;
+                    spacing: 8px;
+                    SearchBar {
+                        clicked => {
+                            open-page(3);
+                        }
+                    }
+
+                    DynEntry {
+                        y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                        clicked => {
+                            open-page(39);
+                        }
+                    }
+
+                    // 消息入口（#553，基线 `msgBadge`）：登录才显示。
+                    if Whisper.logged-in: MsgEntry {
+                        y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                        clicked => {
+                            Whisper.open();
+                        }
+                    }
+
+                    Avatar {
+                        y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                        mine => {
+                            open-page(10);
+                        }
+                    }
+                }
+
+                // 标签栏：高 42，上边距 4。
+                HorizontalLayout {
+                    height: 46px;
+                    padding-top: 4px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 8px;
+                    alignment: start;
+                    for label[i] in tabs: TabChip {
+                        y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                        label: label;
+                        selected: i == current-tab;
+                        clicked => {
+                            if current-tab == i {
+                                // 再点一次当前标签 = 刷新。与 Flutter 不同：Flutter 只回到
+                                // 顶部、不刷新（`HomeController.animateToTop`），见
+                                // docs/qa/slint-regression-m1-m2.md「可后补」。
+                                refresh-current();
+                            }
+                            current-tab = i;
+                        }
+                    }
+                }
+
+                // 各标签的页面用 visible 切换而不是 `if`：`if` 会销毁再重建，
+                // 已加载的列表和滚动位置都会丢（Flutter 那边是 keepAlive）。
+                Rectangle {
+                    live-page := LivePage {
+                        visible: current-tab == 0;
+                    }
+
+                    rcmd-grid := FeedGrid {
+                        visible: current-tab == 1;
+                        main-spacing: 8px;
+                        cross-spacing: 8px;
+                        items: RcmdFeed.items;
+                        phase: RcmdFeed.phase;
+                        error: RcmdFeed.error;
+                        footer: RcmdFeed.footer;
+                        footer-error: RcmdFeed.footer-error;
+                        load-more => {
+                            RcmdFeed.load-more();
+                        }
+                        retry => {
+                            RcmdFeed.retry();
+                        }
+                        capacity-changed(n) => {
+                            RcmdFeed.report-capacity(n);
+                        }
+                    }
+
+                    VerticalLayout {
+                        visible: current-tab == 2;
+                        HotEntrances {
+                            rank => {
+                                // Flutter：首页有分区标签就切过去。
+                                current-tab = 3;
+                            }
+                            series => {
+                                open-page(1);
+                            }
+                            precious => {
+                                open-page(2);
+                            }
+                        }
+
+                        hot-grid := FeedGrid {
+                            items: HotFeed.items;
+                            phase: HotFeed.phase;
+                            error: HotFeed.error;
+                            footer: HotFeed.footer;
+                            footer-error: HotFeed.footer-error;
+                            load-more => {
+                                HotFeed.load-more();
+                            }
+                            retry => {
+                                HotFeed.retry();
+                            }
+                        }
+                    }
+
+                    rank-page := RankPage {
+                        visible: current-tab == 3;
+                    }
+
+                    // 两页一直建着（没露面时是空的，请求由 Rust 在第一次露面时
+                    // 才发），这样才能起名字、从这里调它们的函数。
+                    bangumi-page := PgcPage {
+                        visible: current-tab == 4;
+                        tab: PgcFeed.tabs[0];
+                        index: 0;
+                    }
+
+                    cinema-page := PgcPage {
+                        visible: current-tab == 5;
+                        tab: PgcFeed.tabs[1];
+                        index: 1;
+                    }
+                }
+            }
+
+            if page == 1: SeriesPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            if page == 2: PreciousPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            // 搜索页用 visible 而不是 `if`：从结果页回来时输入框里的字、联想词
+            // 和滚动位置要原样还在。
+            search-page := SearchPage {
+                visible: page == 3;
+                back => {
+                    root.back();
+                }
+                searched => {
+                    open-page(4);
+                    SearchResults.open(SearchFeed.result-keyword);
+                }
+            }
+
+            if page == 4: SearchResultPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            // 详情页常驻（visible 切换）：返回栈回到它时 Rust 只换内容，滚动区
+            // 要能从外面滚回顶部，得有名字。
+            detail-page := DetailPage {
+                visible: page == 5;
+                scroll-token: detail-scroll-token;
+                back => {
+                    root.back();
+                }
+            }
+
+            if page == 6: LoginPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            if page == 7: AccountsPage {
+                back => { root.back(); }
+            }
+
+            if page == 8: LoginDevicesPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            if page == 9: LogTablePage {
+                back => {
+                    root.back();
+                }
+            }
+
+            // 「我的」常驻（visible 切换）：从详情页返回时横条的滚动位置还在。
+            MinePage {
+                visible: page == 10;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 观看记录与它的搜索页常驻（visible 切换）：从详情页返回时列表、
+            // 选中的分类和滚动位置都还在（#422）。
+            history-page := HistoryPage {
+                visible: page == 11;
+                back => {
+                    root.back();
+                }
+            }
+
+            history-search-page := HistorySearchPage {
+                visible: page == 12;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 稍后再看与它的搜索页同理常驻（#423）。
+            later-page := LaterPage {
+                visible: page == 13;
+                back => {
+                    root.back();
+                }
+            }
+
+            later-search-page := LaterSearchPage {
+                visible: page == 14;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 收藏页、收藏夹详情与搜索同理常驻（#424）。
+            FavPage {
+                visible: page == 15;
+                back => {
+                    root.back();
+                }
+            }
+
+            fav-detail-page := FavDetailPage {
+                visible: page == 16;
+                back => {
+                    root.back();
+                }
+            }
+
+            fav-search-page := FavSearchPage {
+                visible: page == 17;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 新建 / 编辑收藏夹与两种排序（#425）：每次进来都由 Rust 重置，不用常驻。
+            if page == 18: FavEditPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            if page == 19: FavFolderSortPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            if page == 20: FavItemSortPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            // 我的订阅与合集详情（#428）：常驻，从详情页返回时列表还在。
+            SubPage {
+                visible: page == 21;
+                back => {
+                    root.back();
+                }
+            }
+
+            sub-detail-page := SubDetailPage {
+                visible: page == 22;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 关注、关注搜索与粉丝（#429）：常驻，从个人空间 / 详情页返回时列表、
+            // 当前分组和滚动位置都还在。
+            follow-page := FollowPage {
+                visible: page == 23;
+                back => {
+                    root.back();
+                }
+            }
+
+            follow-search-page := FollowSearchPage {
+                visible: page == 24;
+                back => {
+                    root.back();
+                }
+            }
+
+            FansPage {
+                visible: page == 25;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 关注分组排序（#430）。
+            FollowTagSortPage {
+                visible: page == 26;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 黑名单管理（#431）。
+            BlacklistPage {
+                visible: page == 27;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 我的评论（#432）。
+            MyReplyPage {
+                visible: page == 28;
+                back => {
+                    root.back();
+                }
+            }
+
+            // UP 主空间（#459）：常驻，从关注 / 粉丝 / 详情页返回时滚动位置还在。
+            // 换人由 Rust（src/space.rs）按返回栈里的 mid 重摆。
+            SpacePage {
+                visible: page == 29;
+                back => {
+                    root.back();
+                }
+            }
+
+            SpaceArcPage {
+                visible: page == 30;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 单个合集 / 列表（#463）。
+            SpaceSeasonPage {
+                visible: page == 31;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 网页投稿（#463）。
+            space-web-page := SpaceWebPage {
+                visible: page == 32;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 充电排行与大航海舰队（#467）。
+            UpowerRankPage {
+                visible: page == 34;
+                back => {
+                    root.back();
+                }
+            }
+
+            GuardPage {
+                visible: page == 35;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 共同关注与「我关注的人也关注了TA」（#468）。
+            FollowTypePage {
+                visible: page == 36;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 编辑资料与空间隐私设置（#469），只从自己的空间进。
+            ProfileEditPage {
+                visible: page == 37;
+                back => {
+                    root.back();
+                }
+            }
+
+            SpaceSettingPage {
+                visible: page == 38;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 空间搜索（#466）。
+            space-search-page := SpaceSearchPage {
+                visible: page == 33;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 动态（#490）：常驻，从详情页 / 空间返回时各标签的列表与滚动位置还在。
+            dyn-page := DynPage {
+                visible: page == 39;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 动态详情（#494）。
+            dyn-detail-page := DynDetailPage {
+                visible: page == 40;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 图文 / 专栏详情（#495）。
+            article-page := ArticlePage {
+                visible: page == 41;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 文集（#495）。
+            ArticleListPage {
+                visible: page == 42;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 话题（#496）：常驻，从卡片点进详情 / 空间再返回时列表与滚动位置还在。
+            topic-page := TopicPage {
+                visible: page == 43;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 话题推荐（#496）。
+            TopicRcmdPage {
+                visible: page == 44;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 我的动态（#499）：常驻，从卡片点进详情 / 空间再返回时列表与滚动位置还在。
+            my-dyn-page := MyDynPage {
+                visible: page == 45;
+                back => {
+                    root.back();
+                }
+            }
+
+            if page == 50: LiveRoomPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            // 直播弹幕屏蔽（#571）。
+            LiveDmBlockPage {
+                visible: page == 51;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 消息页与二级会话列表（#553）。
+            whisper-page := WhisperPage {
+                visible: page == 52;
+                back => {
+                    root.back();
+                }
+            }
+            whisper-sec-page := WhisperSecPage {
+                visible: page == 53;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 回复我的 / @我（#554）。
+            MsgFeedPage {
+                visible: page == 54;
+                list: 0;
+                back => {
+                    root.back();
+                }
+            }
+            MsgFeedPage {
+                visible: page == 55;
+                list: 1;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 收到的赞、点赞详情、系统通知（#555）。
+            LikeMePage {
+                visible: page == 56;
+                back => {
+                    root.back();
+                }
+            }
+            LikeDetailPage {
+                visible: page == 57;
+                back => {
+                    root.back();
+                }
+            }
+            SysMsgPage {
+                visible: page == 58;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 私信详情（#556）。
+            WhisperDetailPage {
+                visible: page == 61;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 私信会话设置（#558）。
+            WhisperSettingPage {
+                visible: page == 62;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 直播「全部标签」（#572）。
+            if page == 64: LiveAreaPage {
+                back => {
+                    root.back();
+                }
+            }
         }
-    }
-
-    // 投屏页（#391）叠在页面与全窗口播放页之上、轻提示之下。
-    if Cast.shown: CastPage {
-        width: 100%;
-        height: 100%;
-    }
-
-    // 选收藏夹（src/fav_pick.rs），叠在所有页面上面。
-    if FavPick.shown: FavPickLayer {
-        width: 100%;
-        height: 100%;
-    }
-
-    // 空间页的右上角菜单、关注菜单、拉黑 / 举报 / 关注时间框、预约列表
-    // （src/space_action.rs，#460）。「设置分组」面板在它上面。
-    SpaceActionLayer {
-        width: 100%;
-        height: 100%;
-    }
-
-    // 空间页头部勋章点开的粉丝勋章墙（src/medal_wall.rs，#467）。
-    if SpaceMedalWall.shown: MedalWallLayer {
-        width: 100%;
-        height: 100%;
-    }
-
-    // 关注分组（src/follow_tags.rs，#430）：设置分组面板、分组菜单、删除
-    // 确认框、输入框，叠在所有页面上面；输入框最上（面板里也能新建分组）。
-    if FollowTags.panel-shown: GroupPanelLayer {
-        width: 100%;
-        height: 100%;
-    }
-    if FollowTags.menu-name != "": TagMenuLayer {
-        width: 100%;
-        height: 100%;
-    }
-    if PlayAll.confirm-shown: ConfirmLayer {
-        width: 100%;
-        height: 100%;
-        text: "即将移除该视频，确定是否移除";
-        ok: "确认移除";
-        accept => { PlayAll.confirm-accept(); }
-        cancel => { PlayAll.confirm-cancel(); }
-    }
-    if FollowTags.confirm-shown: ConfirmLayer {
-        width: 100%;
-        height: 100%;
-        title: "删除分组";
-        text: "删除后，该分组下的用户依旧保留？";
-        ok: "确认";
-        accept => {
-            FollowTags.confirm-accept();
+        if player-open: VideoPlayer {
+            show-back: true;
+            back => {
+                Player.close();
+                root.player-open = false;
+            }
         }
-        cancel => {
-            FollowTags.confirm-cancel();
+
+        // 投屏页（#391）叠在页面与全窗口播放页之上、轻提示之下。
+        if Cast.shown: CastPage {
+            width: 100%;
+            height: 100%;
         }
-    }
-    if FollowTags.prompt-title != "": PromptLayer {
-        width: 100%;
-        height: 100%;
-    }
 
-    // 空降助手「搬运视频同步」确认框（src/sponsor.rs，#531）：点简介里的
-    // YouTube 链接时弹，叠在所有页面上面（全屏时也看得到）。
-    if Sponsor.port-text != "": ConfirmLayer {
-        width: 100%;
-        height: 100%;
-        title: "空降助手：搬运视频同步";
-        text: Sponsor.port-text;
-        ok: "确认";
-        accept => {
-            Sponsor.port-answer(true);
+        // 选收藏夹（src/fav_pick.rs），叠在所有页面上面。
+        if FavPick.shown: FavPickLayer {
+            width: 100%;
+            height: 100%;
         }
-        cancel => {
-            Sponsor.port-answer(false);
+
+        // 空间页的右上角菜单、关注菜单、拉黑 / 举报 / 关注时间框、预约列表
+        // （src/space_action.rs，#460）。「设置分组」面板在它上面。
+        SpaceActionLayer {
+            width: 100%;
+            height: 100%;
         }
-    }
 
-    // 发布 / 编辑动态页与转发面板（src/dyn_publish.rs，#497），叠在所有
-    // 页面上面、轻提示之下。
-    if DynPublish.shown: DynPublishPage {
-        width: 100%;
-        height: 100%;
-    }
-    if DynPublish.repost-shown: DynRepostLayer {
-        width: 100%;
-        height: 100%;
-    }
-    // 发布页的辅助页：@、话题、投票、直播预约（src/dyn_pub_extra.rs，#498），
-    // 叠在发布页 / 转发面板上面。
-    if DynPubExtra.vote-shown: DynVotePage {
-        width: 100%;
-        height: 100%;
-    }
-    if DynPubExtra.reserve-shown: DynReservePage {
-        width: 100%;
-        height: 100%;
-    }
-    if DynPubExtra.sheet != 0: DynPubSheet {
-        width: 100%;
-        height: 100%;
-    }
+        // 空间页头部勋章点开的粉丝勋章墙（src/medal_wall.rs，#467）。
+        if SpaceMedalWall.shown: MedalWallLayer {
+            width: 100%;
+            height: 100%;
+        }
 
-    // 消息页的长按菜单与确认框（src/whisper.rs，#553）。
-    WhisperLayer {
-        width: 100%;
-        height: 100%;
-    }
+        // 关注分组（src/follow_tags.rs，#430）：设置分组面板、分组菜单、删除
+        // 确认框、输入框，叠在所有页面上面；输入框最上（面板里也能新建分组）。
+        if FollowTags.panel-shown: GroupPanelLayer {
+            width: 100%;
+            height: 100%;
+        }
+        if FollowTags.menu-name != "": TagMenuLayer {
+            width: 100%;
+            height: 100%;
+        }
+        if PlayAll.confirm-shown: ConfirmLayer {
+            width: 100%;
+            height: 100%;
+            text: "即将移除该视频，确定是否移除";
+            ok: "确认移除";
+            accept => { PlayAll.confirm-accept(); }
+            cancel => { PlayAll.confirm-cancel(); }
+        }
+        if FollowTags.confirm-shown: ConfirmLayer {
+            width: 100%;
+            height: 100%;
+            title: "删除分组";
+            text: "删除后，该分组下的用户依旧保留？";
+            ok: "确认";
+            accept => {
+                FollowTags.confirm-accept();
+            }
+            cancel => {
+                FollowTags.confirm-cancel();
+            }
+        }
+        if FollowTags.prompt-title != "": PromptLayer {
+            width: 100%;
+            height: 100%;
+        }
 
-    // 回复我的 / @我 的删除确认框（src/msg_feed.rs，#554）。
-    MsgFeedLayer {
-        width: 100%;
-        height: 100%;
-    }
+        // 空降助手「搬运视频同步」确认框（src/sponsor.rs，#531）：点简介里的
+        // YouTube 链接时弹，叠在所有页面上面（全屏时也看得到）。
+        if Sponsor.port-text != "": ConfirmLayer {
+            width: 100%;
+            height: 100%;
+            title: "空降助手：搬运视频同步";
+            text: Sponsor.port-text;
+            ok: "确认";
+            accept => {
+                Sponsor.port-answer(true);
+            }
+            cancel => {
+                Sponsor.port-answer(false);
+            }
+        }
 
-    // 收到的赞的长按菜单与确认框、系统通知的删除确认框（src/msg_like.rs，#555）。
-    MsgLikeLayer {
-        width: 100%;
-        height: 100%;
-    }
+        // 发布 / 编辑动态页与转发面板（src/dyn_publish.rs，#497），叠在所有
+        // 页面上面、轻提示之下。
+        if DynPublish.shown: DynPublishPage {
+            width: 100%;
+            height: 100%;
+        }
+        if DynPublish.repost-shown: DynRepostLayer {
+            width: 100%;
+            height: 100%;
+        }
+        // 发布页的辅助页：@、话题、投票、直播预约（src/dyn_pub_extra.rs，#498），
+        // 叠在发布页 / 转发面板上面。
+        if DynPubExtra.vote-shown: DynVotePage {
+            width: 100%;
+            height: 100%;
+        }
+        if DynPubExtra.reserve-shown: DynReservePage {
+            width: 100%;
+            height: 100%;
+        }
+        if DynPubExtra.sheet != 0: DynPubSheet {
+            width: 100%;
+            height: 100%;
+        }
 
-    if Login.risk-open: LoginRiskOverlay { width: 100%; height: 100%; }
-    if Login.captcha-open: LoginCaptchaOverlay { width: 100%; height: 100%; }
+        // 消息页的长按菜单与确认框（src/whisper.rs，#553）。
+        WhisperLayer {
+            width: 100%;
+            height: 100%;
+        }
 
-    // 轻提示在最上层（src/toast.rs）。
-    ToastLayer {
-        width: 100%;
-        height: 100%;
+        // 回复我的 / @我 的删除确认框（src/msg_feed.rs，#554）。
+        MsgFeedLayer {
+            width: 100%;
+            height: 100%;
+        }
+
+        // 收到的赞的长按菜单与确认框、系统通知的删除确认框（src/msg_like.rs，#555）。
+        MsgLikeLayer {
+            width: 100%;
+            height: 100%;
+        }
+
+        if Login.risk-open: LoginRiskOverlay { width: 100%; height: 100%; }
+        if Login.captcha-open: LoginCaptchaOverlay { width: 100%; height: 100%; }
+
+        // 轻提示在最上层（src/toast.rs）。
+        ToastLayer {
+            width: 100%;
+            height: 100%;
+        }
     }
 }

@@ -29,7 +29,7 @@ struct State {
     risk_key: String,
     cooldown: slint::Timer,
 }
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 fn state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {

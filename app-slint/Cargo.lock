@@ -555,6 +555,7 @@ dependencies = [
  "futures-util",
  "percent-encoding",
  "prost",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

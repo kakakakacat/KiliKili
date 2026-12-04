@@ -166,59 +166,6 @@ impl TopicFeedPage {
     }
 }
 
-/// 认话题链接（基线 `PiliScheme` 的两支）：
-///
-/// - `bilibili://m.bilibili.com/topic-detail?topic_id=…`（`bilibili_m` 那支只看
-///   有没有 `topic_id`）；
-/// - `*.bilibili.com` 下第一段路径（`mobile` / `h5` / `v` 开头时取第二段）是
-///   `topic` 或 `topic-detail` 且带 `topic_id`，如
-///   `https://m.bilibili.com/topic-detail?topic_id=1`、
-///   `https://www.bilibili.com/v/topic/detail?topic_id=1`。
-///
-/// 返回 `topic_id` 原文（基线原样当字符串传给话题页）；其余链接给 `None`。
-#[must_use]
-pub fn topic_link(url: &str) -> Option<String> {
-    let url = url.trim();
-    let (rest, scheme) = if let Some(r) = url.strip_prefix("bilibili://") {
-        (r, true)
-    } else {
-        let r = url
-            .strip_prefix("https://")
-            .or_else(|| url.strip_prefix("http://"))
-            .or_else(|| url.strip_prefix("//"))?;
-        (r, false)
-    };
-    let (before_hash, _) = rest.split_once('#').unwrap_or((rest, ""));
-    let (head, query) = before_hash.split_once('?').unwrap_or((before_hash, ""));
-    let (host, path) = head.split_once('/').unwrap_or((head, ""));
-    let host = host.to_ascii_lowercase();
-    if scheme {
-        if host != "m.bilibili.com" {
-            return None;
-        }
-    } else {
-        if !(host == "bilibili.com" || host.ends_with(".bilibili.com")) {
-            return None;
-        }
-        let mut segs = path.split('/').filter(|s| !s.is_empty());
-        let first = segs.next()?;
-        let area = if matches!(first, "mobile" | "h5" | "v") {
-            segs.next()?
-        } else {
-            first
-        };
-        if !matches!(area, "topic" | "topic-detail") {
-            return None;
-        }
-    }
-    query
-        .split('&')
-        .filter_map(|kv| kv.split_once('='))
-        .find(|(k, _)| *k == "topic_id")
-        .map(|(_, v)| v.to_owned())
-        .filter(|v| !v.is_empty())
-}
-
 // ======================================== @ 提及搜索
 
 /// 可 @ 的一个人。
@@ -254,30 +201,5 @@ mod tests {
     fn sort_falls_back_to_zero() {
         assert_eq!(TopicFeedPage::next_sort_by(Some(2)), 2);
         assert_eq!(TopicFeedPage::next_sort_by(None), 0);
-    }
-
-    #[test]
-    fn topic_links() {
-        let id = topic_link;
-        assert_eq!(
-            id("https://m.bilibili.com/topic-detail?topic_id=1028161&frommodule=H5").as_deref(),
-            Some("1028161")
-        );
-        assert_eq!(
-            id("https://www.bilibili.com/v/topic/detail?topic_id=42").as_deref(),
-            Some("42")
-        );
-        assert_eq!(
-            id("bilibili://m.bilibili.com/topic-detail?topic_id=7&h5awaken=x").as_deref(),
-            Some("7")
-        );
-        assert_eq!(
-            id("//m.bilibili.com/topic-detail?topic_id=9").as_deref(),
-            Some("9")
-        );
-        assert_eq!(id("https://m.bilibili.com/topic-detail"), None);
-        assert_eq!(id("https://www.bilibili.com/video/BV1?topic_id=1"), None);
-        assert_eq!(id("https://example.com/topic-detail?topic_id=1"), None);
-        assert_eq!(id("bilibili://space/1?topic_id=1"), None);
     }
 }

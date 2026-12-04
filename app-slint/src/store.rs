@@ -11,7 +11,8 @@
 //! 留在顶层、不进设置项表的是宿主自己的状态或用户数据，不是「设置」：
 //! 窗口几何（`window`，`window.rs`）、搜索历史（`search.history`）、本地黑名单
 //! （`black_mids`，随黑名单页的导入导出走）、「我的」页的用户信息缓存
-//! （`mine.user_info`）。
+//! （`mine.user_info`）、云端弹幕屏蔽规则的本地副本（`danmaku_filter_rules`，
+//! `settings::dm_block`）。
 //!
 //! 刻意做得很小：
 //!

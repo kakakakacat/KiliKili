@@ -12,7 +12,9 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: [self-hosted, kilikili-android-device]
+    # 设备注册时用了 --no-default-labels，只有这一个自定义标签：写 self-hosted
+    # 反而匹配不上。这是刻意的——泛写 runs-on: self-hosted 的任务落不到这台手机。
+    runs-on: kilikili-android-device
     timeout-minutes: 10
     steps:
       - name: 环境信息

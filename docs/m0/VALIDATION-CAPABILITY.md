@@ -11,6 +11,8 @@ Apple 与 Android 改为手动 dispatch（理由见 §2.1）；「成本约束�
 修订：2026-11-11 — `flutter-test.yml` 新增 bridge job：编出原生库、打开开关，
 在 CI 里真正跨 FFI 跑一遍（§3.1 的 Dart 单测那一行改写）。在此之前桥接层从未被
 执行过一次；`bili-danmaku` 已建立，§3.1 末尾那段随之更正
+修订：2026-12-04 — 新增 §2.3：Android 真机注册为专用 self-hosted runner（#608），
+只用唯一标签、只能手动派发；跑通一次最小任务，开机自动恢复仍未解决
 修订：2026-12-04 — **Flutter 冻结**（#582）：`ci.yml` 去掉 flutter（Dart 测试与
 真实 FFI）、android（Flutter APK）及 ios / macos / windows / linux 四个 Flutter
 打包 job，`regression gate` 只聚合 rust / proto / app-slint；`bridge_flutter` 移出
@@ -317,6 +319,53 @@ job 都要先 `apt-get install libgtk-3-dev libx11-dev libxi-dev`。runner 侧 D
 其实没装上，错误被推到后面的构建步骤。它的重试与失败归因由
 `tool/test-ci-apt-install.sh` 用假的 `apt-get` 验，`test` job 里每次跑一遍
 （约 1 秒），本机 `bash tool/test-ci-apt-install.sh` 也跑得过。
+
+### 2.3 Android 真机 self-hosted runner（#608，2026-12-04）
+
+一台已 root 的 Android 真机注册成了本仓库专用的 self-hosted runner。它目前
+**只证明了「能领任务、能跑、能回传日志」**，还没有任何正式任务跑在它上面；
+真机上的 GUI、播放与性能仍按 §1 的方式人工驱动。
+
+| 项 | 现状 |
+|---|---|
+| 运行环境 | 手机上的 Ubuntu 24.04 ARM64 chroot，官方 runner 2.338.2，Linux/ARM64 |
+| 身份 | chroot 内以 `nobody`（uid 65534）运行，不是 root |
+| 标签 | **只有** `kilikili-android-device`：注册时用了 `--no-default-labels`，没有 `self-hosted` / `Linux` / `ARM64` |
+| 唯一使用方 | `.github/workflows/android-device-smoke.yml`，只有 `workflow_dispatch` |
+| 已验证 | 2026-12-04 手动跑通一次最小任务（run 47357964353）：领取、执行、日志上报均正常 |
+
+#### 安全边界
+
+仓库是公开的，任何人都能对它开 PR。**公开 PR 的代码绝不能落到这台设备上**，
+靠的是下面三条同时成立，少一条就要重新评估：
+
+- 标签只有那一个自定义名字。泛写 `runs-on: self-hosted` 的任务匹配不到它；
+  要用它必须**点名** `kilikili-android-device`。
+- 点名它的 workflow 只允许 `workflow_dispatch`。**不要给它加 `pull_request`、
+  `pull_request_target`，也不要加对任意分支生效的 `push`**；派发需要仓库写权限。
+- runner 进程以非 root 身份运行，但它在 chroot 里、和 Android 共用一个内核，
+  不能当作沙箱。任务里不要放不该让这台手机持有的密钥。
+
+#### 启动与守护
+
+- 由设备上的监督脚本拉起：先持有一个内核唤醒锁，再以非 root 身份运行
+  `run.sh`；runner 退出后 10 秒自动重启。锁屏进入 Doze 后进程仍然存活，
+  被手动杀掉也能自动拉起，这两点都实测过。
+- **开机自动恢复还没解决**：Magisk `service.d` 下的脚本在这台设备上重启后不执行，
+  连只写时间戳的最小脚本也不执行。现在每次重启后都要经 ADB 手动启动监督脚本。
+
+#### 断线
+
+- 设备直连时，`*.actions.githubusercontent.com`（broker、token、pipelines、
+  results）的 TLS 握手失败，runner 在 GitHub 上显示 offline，`_diag/Runner_*.log`
+  里反复出现 `The SSL connection could not be established` /
+  `unexpected EOF`。`api.github.com` 同时能通，所以「能访问 GitHub」不等于
+  runner 能上线。
+- 现在靠局域网网关的分流规则把这台设备访问这些域名的流量转到一条能通的出口。
+  规则按设备和域名限定，只做转发、不解密。**网关规则丢失时，runner 会回到
+  上面那种 offline**；判断方法是看 `_diag` 里有没有握手错误。
+- 断线期间派发的任务会一直排队，等 runner 重新连上后才被领取；超过
+  24 小时仍未领取则失败（GitHub 对 self-hosted 任务的排队上限）。
 
 ## 3. Linux：明确降级为 best-effort
 

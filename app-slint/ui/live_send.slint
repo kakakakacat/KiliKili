@@ -1,0 +1,343 @@
+// 直播间④（#569）：发弹幕面板、直播表情面板。
+// 对应 Flutter `lib/pages/live_room/send_danmaku/view.dart`（`LiveSendDmPanel`）与
+// `lib/pages/live_emote/view.dart`（`LiveEmotePanel`）。
+//
+// 草稿、@ 段、拼装、发送、表情包取数与尺寸都在 Rust（src/live_room/send.rs →
+// bili_core::live_message::assemble_send、bili_api::live / live_write），这里只摆。
+// 面板贴在直播间底部（宽 ≤ 640，基线同），点面板外面关掉（草稿保留）。
+import { Spinner } from "std-widgets.slint";
+
+// 表情面板的一格。
+export struct LiveEmoteCell {
+    image: image,
+    url: string,
+}
+
+// 一个表情包（基线一页 `GridView` + 底部一个组图标）。格子尺寸由 Rust 按包里第一个
+// 表情的宽高算好（基线 `widthFac` / `heightFac`）。
+export struct LiveEmotePack {
+    icon: image,
+    icon-url: string,
+    // 一格的最大宽（`maxCrossAxisExtent`）、行高（`mainAxisExtent`）、图的宽高。
+    cell-w: length,
+    cell-h: length,
+    img-w: length,
+    img-h: length,
+    items: [LiveEmoteCell],
+}
+
+export global LiveSend {
+    in-out property <bool> open;
+    // 草稿正文（@ 段以外的部分）。
+    in-out property <string> text;
+    // @ 段的显示文字（「@昵称 」）；空 = 没有 @。
+    in property <string> at-name;
+    // 能不能发（基线 `enablePublish`：去掉首尾空白后不为空）。
+    in property <bool> can-send;
+    in property <bool> sending;
+    in-out property <bool> emote-open;
+    // 0 加载中、1 好了、2 出错（`emote-error` 是文案）。
+    in property <int> emote-phase;
+    in property <string> emote-error;
+    in property <[LiveEmotePack]> packs;
+    in-out property <int> pack;
+    // 底栏点赞累计的次数（基线 `likeClickTime`）；0 不显示。
+    in property <int> like-count;
+
+    // 打开面板；参数为真时直接打开表情面板（基线 `onSendDanmaku(fromEmote)`）。
+    callback open-panel(bool);
+    callback close();
+    callback edited(string);
+    callback send();
+    callback clear();
+    callback remove-at();
+    callback emote-toggle();
+    callback emote-select(int);
+    callback emote-pick(int /* pack */, int /* index */);
+    callback emote-reload();
+    // 点赞按下 / 松开（基线 `onLikeTapDown` / `onLikeTapUp`）；松开的参数为真表示手势取消。
+    callback like-press();
+    callback like-release(bool);
+}
+
+component SendIcon inherits Rectangle {
+    in property <image> icon;
+    in property <color> tint: #ffffffb3;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    background: touch.has-hover && root.enabled ? #ffffff1a : transparent;
+    Image {
+        source: root.icon;
+        colorize: root.tint;
+        width: 22px;
+        height: 22px;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 直播表情面板（基线 `LiveEmotePanel`）：上面一页表情格，下面一排组图标。
+component EmoteGrid inherits Rectangle {
+    property <int> pack: LiveSend.pack;
+    property <bool> has-pack: pack >= 0 && pack < LiveSend.packs.length;
+    property <length> cell-w: has-pack ? LiveSend.packs[pack].cell-w : 40px;
+    property <length> cell-h: has-pack ? LiveSend.packs[pack].cell-h : 40px;
+    // 基线 `SliverGridDelegateWithMaxCrossAxisExtent`：左右各留 12、间距 8，列数取
+    // 「每格不超过 cell-w」的最少列数，格子再平分余下的宽度。
+    property <length> inner: max(1px, root.width - 24px);
+    property <int> cols: max(1, ceil((inner + 8px) / (cell-w + 8px)));
+    property <length> col-w: (inner - (cols - 1) * 8px) / cols;
+    property <int> count: has-pack ? LiveSend.packs[pack].items.length : 0;
+    border-width: 0;
+    background: transparent;
+
+    if LiveSend.emote-phase == 0: Spinner {
+        indeterminate: true;
+        width: 28px;
+        height: 28px;
+    }
+    // 基线 `_errorWidget`：一个「刷新」图标加文案（没有数据 / 错误原文），点了重取。
+    if LiveSend.emote-phase == 2: Rectangle {
+        width: err-row.preferred-width + 24px;
+        height: 40px;
+        border-radius: 20px;
+        background: err-touch.has-hover ? #ffffff14 : transparent;
+        err-row := HorizontalLayout {
+            x: 12px;
+            spacing: 6px;
+            Image {
+                y: (parent.height - self.height) / 2;
+                source: @image-url("icons/refresh.svg");
+                colorize: #ffb1c6;
+                width: 18px;
+                height: 18px;
+            }
+
+            Text {
+                text: LiveSend.emote-error;
+                color: #ffb1c6;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+        }
+
+        err-touch := TouchArea {
+            clicked => {
+                LiveSend.emote-reload();
+            }
+        }
+    }
+
+    if LiveSend.emote-phase == 1 && has-pack: Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height - 41px;
+        content-height: ceil(count / cols) * (cell-h + 8px) + 16px;
+        for e[i] in LiveSend.packs[pack].items: Rectangle {
+            x: 12px + mod(i, cols) * (col-w + 8px);
+            y: 12px + floor(i / cols) * (cell-h + 8px);
+            width: col-w;
+            height: cell-h;
+            border-radius: 6px;
+            background: cell-touch.has-hover ? #ffffff1a : transparent;
+            Image {
+                source: e.image;
+                width: min(parent.width - 12px, LiveSend.packs[pack].img-w);
+                height: min(parent.height - 12px, LiveSend.packs[pack].img-h);
+                image-fit: contain;
+            }
+
+            cell-touch := TouchArea {
+                clicked => {
+                    LiveSend.emote-pick(pack, i);
+                }
+            }
+        }
+    }
+
+    if LiveSend.emote-phase == 1: Rectangle {
+        x: 0;
+        y: root.height - 41px;
+        width: root.width;
+        height: 1px;
+        background: #ffffff1a;
+    }
+
+    // 组图标一排（基线 `TabBar`：每个 24 见方、四周留 8，右边留 60）。
+    if LiveSend.emote-phase == 1: Flickable {
+        x: 0;
+        y: root.height - 40px;
+        width: root.width;
+        height: 40px;
+        content-width: max(root.width, LiveSend.packs.length * 40px + 60px);
+        for p[pi] in LiveSend.packs: Rectangle {
+            x: pi * 40px;
+            y: 0;
+            width: 40px;
+            height: 40px;
+            background: pack-touch.has-hover ? #ffffff14 : transparent;
+            Image {
+                source: p.icon;
+                width: 24px;
+                height: 24px;
+                image-fit: contain;
+            }
+
+            if pi == pack: Rectangle {
+                y: parent.height - 2px;
+                width: 24px;
+                height: 2px;
+                background: #ffb1c6;
+            }
+
+            pack-touch := TouchArea {
+                clicked => {
+                    LiveSend.emote-select(pi);
+                }
+            }
+        }
+    }
+}
+
+// 发弹幕面板（基线 `LiveSendDmPanel.build`）：输入行在上，表情面板在下。
+component SendSheet inherits Rectangle {
+    in property <length> avail-height;
+    property <length> row-height: 52px;
+    property <length> emote-height: LiveSend.emote-open ? min(300px, avail-height * 0.45) : 0px;
+    height: row-height + emote-height;
+    background: #211f24;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+    TouchArea { }
+
+    HorizontalLayout {
+        y: 0;
+        height: root.row-height;
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 2px;
+        spacing: 6px;
+        SendIcon {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/emoji.svg");
+            tint: LiveSend.emote-open ? #ffb1c6 : #ffffffb3;
+            clicked => {
+                LiveSend.emote-toggle();
+            }
+        }
+
+        // @ 段（基线 `RichTextField` 里的 at 项）：点一下去掉。
+        if LiveSend.at-name != "": Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: at-text.preferred-width + 12px;
+            height: 28px;
+            border-radius: 6px;
+            background: at-touch.has-hover ? #ffb1c633 : #ffb1c61f;
+            at-text := Text {
+                text: LiveSend.at-name;
+                color: #ffb1c6;
+                font-size: 15px;
+            }
+
+            at-touch := TouchArea {
+                clicked => {
+                    LiveSend.remove-at();
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            input := TextInput {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                single-line: true;
+                text <=> LiveSend.text;
+                color: white;
+                font-size: 16px;
+                selection-background-color: #ffb1c666;
+                edited => {
+                    LiveSend.edited(self.text);
+                }
+                accepted => {
+                    // 基线 `onSubmitted`：能发才发。
+                    if LiveSend.can-send && !LiveSend.sending {
+                        LiveSend.send();
+                    }
+                }
+            }
+
+            if LiveSend.text == "": Text {
+                x: 0;
+                text: "输入弹幕内容";
+                color: #ffffff66;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            init => {
+                if !LiveSend.emote-open {
+                    input.focus();
+                }
+            }
+        }
+
+        if LiveSend.can-send: SendIcon {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/close.svg");
+            clicked => {
+                LiveSend.clear();
+            }
+        }
+
+        SendIcon {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/send.svg");
+            enabled: LiveSend.can-send && !LiveSend.sending;
+            tint: LiveSend.can-send ? #ffb1c6 : #ffffff4d;
+            clicked => {
+                LiveSend.send();
+            }
+        }
+    }
+
+    if LiveSend.emote-open: Rectangle {
+        x: 0;
+        y: root.row-height;
+        width: root.width;
+        height: 1px;
+        background: #ffffff1a;
+    }
+
+    if LiveSend.emote-open: EmoteGrid {
+        x: 0;
+        y: root.row-height + 1px;
+        width: root.width;
+        height: root.emote-height - 1px;
+    }
+}
+
+// 叠在直播间上的一层：透明遮罩（点了关面板）+ 底部面板。
+export component LiveSendLayer inherits Rectangle {
+    TouchArea {
+        clicked => {
+            LiveSend.close();
+        }
+    }
+
+    sheet := SendSheet {
+        avail-height: root.height;
+        width: min(root.width, 640px);
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+    }
+}

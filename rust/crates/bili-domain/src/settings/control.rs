@@ -70,6 +70,27 @@ pub fn parse_custom_int(text: &str) -> Option<i64> {
     t.parse().ok()
 }
 
+/// 小数输入框（基线 `_showDecimalDialog`：输入只收数字和小数点，确定时
+/// `double.parse`）。空的、带别的字符的、不止一个小数点的都不收。
+#[must_use]
+pub fn parse_decimal(text: &str) -> Option<f64> {
+    let t = text.trim();
+    if t.is_empty() || !t.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return None;
+    }
+    t.parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// 小数在输入框里的初值，照 Dart `double.toString`：整数也带 `.0`（`4.0`）。
+#[must_use]
+pub fn decimal_text(v: f64) -> String {
+    if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e21 {
+        format!("{v:.1}")
+    } else {
+        v.to_string()
+    }
+}
+
 /// 有序多选点了第 `k` 项（基线 `OrderedMultiSelectDialog`）：没勾的接到最后，
 /// 勾了的去掉、后面的序号往前挪。`order` 是按勾选先后排的项下标，项上显示的
 /// 数字是它在 `order` 里的位置 + 1。
@@ -90,6 +111,19 @@ pub fn multi_toggle(selected: &mut Vec<usize>, k: usize) {
 #[allow(clippy::unwrap_used, clippy::float_cmp)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decimal_input_follows_baseline_formatter() {
+        assert_eq!(parse_decimal("4"), Some(4.0));
+        assert_eq!(parse_decimal(" 0.5 "), Some(0.5));
+        assert_eq!(parse_decimal(".5"), Some(0.5));
+        assert_eq!(parse_decimal(""), None);
+        assert_eq!(parse_decimal("-1"), None);
+        assert_eq!(parse_decimal("1.2.3"), None);
+        assert_eq!(parse_decimal("1e3"), None);
+        assert_eq!(decimal_text(4.0), "4.0");
+        assert_eq!(decimal_text(16.5), "16.5");
+    }
 
     #[test]
     fn slider_snaps_to_divisions_then_precision() {

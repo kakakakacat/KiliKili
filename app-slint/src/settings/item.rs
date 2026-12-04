@@ -84,6 +84,32 @@ pub enum Kind {
         hint: &'static str,
         scope: &'static str,
     },
+    /// 存字符串的单选（基线 `SelectDialog<String>`）：选项是（值, 名字）。
+    SelectStr {
+        key: &'static str,
+        dialog_title: &'static str,
+        choices: &'static [(&'static str, &'static str)],
+    },
+    /// 存字符串的有序多选（基线 `OrderedMultiSelectDialog<String>` 等）：
+    /// `values` 是存的值、`labels` 是选项名，一一对应。`joined` 为真时存成
+    /// 逗号连接的一个字符串（`hardwareDecoding`、`audioOutput`），否则存字符串
+    /// 列表（`preferCodecs`）。一项都不勾时不写（基线 `res.isNotEmpty`）。
+    OrderedStr {
+        key: &'static str,
+        values: &'static [&'static str],
+        labels: &'static [&'static str],
+        joined: bool,
+    },
+    /// 单行输入框（基线 `_showDecimalDialog`、`_showAutoSyncDialog`、
+    /// `_showLiveCDNDialog`）：初值是 `initial`，确定时 `parse` 出要写的值——
+    /// `Ok(None)` 删掉这一项、`Err` 提示且框不关。
+    Input {
+        key: &'static str,
+        dialog_title: &'static str,
+        suffix: &'static str,
+        initial: fn(&Settings) -> String,
+        parse: fn(&str) -> Result<Option<SettingValue>, String>,
+    },
 }
 
 /// 一行设置。
@@ -205,6 +231,10 @@ pub fn selected_index(item: &Item, s: &Settings) -> i32 {
             let v = read.map_or_else(|| s.int(key), |f| f(s));
             choices.iter().position(|c| c.0 == v)
         }
+        Kind::SelectStr { key, choices, .. } => {
+            let v = s.string(key);
+            choices.iter().position(|c| c.0 == v)
+        }
         _ => None,
     };
     i.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1)
@@ -222,6 +252,38 @@ pub fn index_list(s: &Settings, key: &str, n: usize) -> Vec<usize> {
         }
     }
     out
+}
+
+/// 存字符串的有序多选的当前顺序（值的下标）。认不出的、重复的去掉。
+pub fn str_order(s: &Settings, key: &str, values: &[&str], joined: bool) -> Vec<usize> {
+    let stored: Vec<String> = if joined {
+        s.string(key).split(',').map(str::to_owned).collect()
+    } else {
+        s.str_list(key).unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    for v in stored {
+        if let Some(i) = values.iter().position(|x| *x == v)
+            && !out.contains(&i)
+        {
+            out.push(i);
+        }
+    }
+    out
+}
+
+/// 存字符串的有序多选写回存储的形状。
+pub fn str_order_value(order: &[usize], values: &[&str], joined: bool) -> SettingValue {
+    let picked: Vec<String> = order
+        .iter()
+        .filter_map(|i| values.get(*i))
+        .map(|v| (*v).to_owned())
+        .collect();
+    if joined {
+        SettingValue::Str(picked.join(","))
+    } else {
+        SettingValue::StrList(picked)
+    }
 }
 
 /// 下标列表写回存储的形状。
@@ -269,6 +331,26 @@ mod tests {
         );
         let s = Settings::new(HostPlatform::current());
         assert_eq!(item.display_subtitle(&s), "作用域: 推荐、热门\n点击添加");
+    }
+
+    #[test]
+    fn string_orders_round_trip() {
+        let mut s = Settings::new(HostPlatform::current());
+        let values = ["DVH1", "AV1", "HEVC", "AVC"];
+        assert_eq!(str_order(&s, "preferCodecs", &values, false), vec![3, 1]);
+        assert_eq!(
+            str_order_value(&[2, 0], &values, false),
+            SettingValue::StrList(vec!["HEVC".to_owned(), "DVH1".to_owned()])
+        );
+        s.set("hardwareDecoding", "x,auto,auto").ok();
+        assert_eq!(
+            str_order(&s, "hardwareDecoding", &["no", "auto"], true),
+            vec![1]
+        );
+        assert_eq!(
+            str_order_value(&[1, 0], &["no", "auto"], true),
+            SettingValue::Str("auto,no".to_owned())
+        );
     }
 
     #[test]

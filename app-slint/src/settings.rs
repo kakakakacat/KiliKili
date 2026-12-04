@@ -9,7 +9,7 @@
 //!   右栏显示选中的分类（打开时选中「隐私设置」，同基线）。宽窄由页面判断
 //!   （ui/settings_page.slint）。
 //! - **各分类的设置项**逐页填进 [`items_of`]：隐私（[`privacy`]）与推荐流
-//!   （[`recommend`]）是 #616，其余随 #617–#628；没填之前右栏 / 二级页
+//!   （[`recommend`]）是 #616，音视频（[`video`]）是 #617，其余随 #618–#628；没填之前右栏 / 二级页
 //!   提示「还没迁移过来」与对应的单号。设置搜索随 #629，现在点了只提示。
 //! - **通用控件**（[`item`]）：普通项、开关、分栏开关、弹出选择、单选、选一个或
 //!   自定义、多选、有序多选、滑杆、双滑杆、文本输入。值按设置项表
@@ -30,11 +30,13 @@
 //! `settings-extra` 点对话框按钮、`settings-logout` 点「退出登录」。隐私设置
 //! （第 0 类，[`privacy`]）的 buvid 框：`settings-buvid-random=k` 点第 k 行的
 //! 「随机」、`settings-buvid-set=k:文本` 填第 k 行（「确定」会真的改 buvid，配
-//! `KK_CREDENTIALS` 用）。推荐流设置是第 1 类（[`recommend`]）。
+//! `KK_CREDENTIALS` 用）。推荐流设置是第 1 类（[`recommend`]），音视频设置是第 2 类（[`video`]，
+//! #617；「CDN 设置」用 `settings-tap=3` 打开，开着测速时会真的下载样片）。
 
 pub mod item;
 mod privacy;
 mod recommend;
+mod video;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -100,6 +102,22 @@ enum Dialog {
     /// 「自定义」的数字输入框。
     CustomInput {
         row: usize,
+    },
+    /// 存字符串的单选（`SelectStr`）。
+    SelectStr {
+        row: usize,
+    },
+    /// 单行输入框（`Input`）。
+    Input {
+        row: usize,
+    },
+    /// CDN 选择（[`video`]）：选项是 `bili_core::cdn::CDN_SERVICES`，开着测速
+    /// 时 `results` 与选项一一对应（`None` 显示 `---`），关着时为空。
+    Cdn {
+        results: Vec<Option<String>>,
+        /// 测速批次，见 `video::RUN`。
+        run: u64,
+        task: Option<video::AbortOnDrop>,
     },
     /// 文本输入框。
     TextInput {
@@ -281,6 +299,7 @@ fn items_of(category: usize) -> Vec<Item> {
     match category {
         0 => privacy::items(),
         1 => recommend::items(),
+        2 => video::items(),
         DEMO => demo_items(),
         _ => Vec::new(),
     }
@@ -376,8 +395,44 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
     let mut options: Vec<String> = Vec::new();
     let mut selected = -1;
     let mut marks: Vec<i32> = Vec::new();
+    let mut subtitles: Vec<String> = Vec::new();
     match &s.dialog {
         Dialog::None => {}
+        Dialog::SelectStr { row } => {
+            let Some(it) = item(*row) else { return };
+            let Kind::SelectStr {
+                dialog_title,
+                choices,
+                ..
+            } = it.kind
+            else {
+                return;
+            };
+            kind = 1;
+            title = dialog_title.to_owned();
+            options = choices.iter().map(|c| c.1.to_owned()).collect();
+            selected = item::selected_index(it, settings);
+        }
+        Dialog::Cdn { results, .. } => {
+            kind = 1;
+            "CDN 设置".clone_into(&mut title);
+            (options, subtitles, selected) = video::cdn_dialog(settings, results);
+        }
+        Dialog::Input { row } => {
+            let Some(it) = item(*row) else { return };
+            let Kind::Input {
+                dialog_title,
+                suffix,
+                ..
+            } = it.kind
+            else {
+                return;
+            };
+            kind = 6;
+            title = dialog_title.to_owned();
+            ui.set_input_suffix(suffix.into());
+            ui.set_input_hint(SharedString::new());
+        }
         Dialog::Select { row, values } => {
             let Some(it) = item(*row) else { return };
             kind = 1;
@@ -456,7 +511,9 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
         }
         Dialog::Ordered { row, order } => {
             let Some(it) = item(*row) else { return };
-            let Kind::OrderedMultiSelect { labels, .. } = it.kind else {
+            let (Kind::OrderedMultiSelect { labels, .. } | Kind::OrderedStr { labels, .. }) =
+                it.kind
+            else {
                 return;
             };
             kind = 3;
@@ -532,6 +589,7 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
     ui.set_dialog_options(strings(options));
     ui.set_dialog_selected(selected);
     ui.set_dialog_marks(ModelRc::new(VecModel::from(marks)));
+    ui.set_dialog_subtitles(strings(subtitles));
     ui.set_busy(s.busy);
 }
 
@@ -627,6 +685,20 @@ fn tap(row: usize) {
             row,
             order: item::index_list(&settings, key, labels.len()),
         },
+        Kind::OrderedStr {
+            key,
+            values,
+            joined,
+            ..
+        } => Dialog::Ordered {
+            row,
+            order: item::str_order(&settings, key, values, joined),
+        },
+        Kind::SelectStr { .. } => Dialog::SelectStr { row },
+        Kind::Input { initial, .. } => {
+            set_input(&initial(&settings));
+            Dialog::Input { row }
+        }
         Kind::Slider { .. } | Kind::DualSlider { .. } => {
             let Some(sl) = slider_spec(&it) else { return };
             Dialog::Slider {
@@ -705,6 +777,19 @@ fn popup_pick(row: usize, k: usize) {
 
 /// 单选里点了第 `k` 项：点了就关（基线 `RadioGroup.onChanged` 直接 pop）。
 fn dialog_pick(k: usize) {
+    if with_state(|s| matches!(s.dialog, Dialog::Cdn { .. })) == Some(true) {
+        video::cdn_picked(k);
+        return;
+    }
+    let str_row = with_state(|s| match s.dialog {
+        Dialog::SelectStr { row } => Some(row),
+        _ => None,
+    })
+    .flatten();
+    if let Some(row) = str_row {
+        pick_str(row, k);
+        return;
+    }
     let Some((row, picked, custom)) = with_state(|s| match &s.dialog {
         Dialog::Select { row, values } => Some((*row, values.get(k).copied(), k == values.len())),
         _ => None,
@@ -728,6 +813,22 @@ fn dialog_pick(k: usize) {
     render();
 }
 
+/// 存字符串的单选里点了第 `k` 项：点了就关、写入。
+fn pick_str(row: usize, k: usize) {
+    let picked = with_state(|s| {
+        s.dialog = Dialog::None;
+        match s.items.get(row)?.kind {
+            Kind::SelectStr { key, choices, .. } => choices.get(k).map(|c| (key, c.0)),
+            _ => None,
+        }
+    })
+    .flatten();
+    if let Some((key, v)) = picked {
+        write(row, key, SettingValue::Str(v.to_owned()));
+    }
+    render();
+}
+
 fn dialog_toggle(k: usize) {
     with_state(|s| match &mut s.dialog {
         Dialog::Multi { selected, row } => {
@@ -741,7 +842,9 @@ fn dialog_toggle(k: usize) {
         }
         Dialog::Ordered { order, row } => {
             let n = match s.items.get(*row).map(|it| it.kind) {
-                Some(Kind::OrderedMultiSelect { labels, .. }) => labels.len(),
+                Some(Kind::OrderedMultiSelect { labels, .. } | Kind::OrderedStr { labels, .. }) => {
+                    labels.len()
+                }
                 _ => 0,
             };
             if k < n {
@@ -783,7 +886,12 @@ fn dialog_ok() {
         return;
     };
     match dialog {
-        Dialog::None | Dialog::Select { .. } | Dialog::Info { .. } => {}
+        Dialog::None
+        | Dialog::Select { .. }
+        | Dialog::SelectStr { .. }
+        | Dialog::Cdn { .. }
+        | Dialog::Info { .. } => {}
+        Dialog::Input { row } => input_ok(row),
         Dialog::Buvid { targets, model } => privacy::save(&targets, &model),
         Dialog::CustomInput { row } => {
             let Some(key) = row_key(row) else { return };
@@ -809,8 +917,24 @@ fn dialog_ok() {
             }
         }
         Dialog::Ordered { row, order } => {
-            if let Some(key) = row_key(row) {
-                write(row, key, item::index_value(&order));
+            let it = with_state(|s| s.items.get(row).copied()).flatten();
+            match it.map(|it| it.kind) {
+                // 基线 `res != null && res.isNotEmpty` 才写。
+                Some(Kind::OrderedStr {
+                    key,
+                    values,
+                    joined,
+                    ..
+                }) => {
+                    if !order.is_empty() {
+                        write(row, key, item::str_order_value(&order, values, joined));
+                    }
+                }
+                _ => {
+                    if let Some(key) = row_key(row) {
+                        write(row, key, item::index_value(&order));
+                    }
+                }
             }
         }
         Dialog::Slider { row, v } => {
@@ -855,6 +979,33 @@ fn dialog_ok() {
     render();
 }
 
+/// 单行输入框点了「确定」：解析失败提示、框不关（基线 `try … catch` 里
+/// `showToast`）；解析出「删掉」时删这一项。
+fn input_ok(row: usize) {
+    let Some((store, it)) = with_state(|s| Some((s.store.clone(), *s.items.get(row)?))).flatten()
+    else {
+        return;
+    };
+    let Kind::Input { key, parse, .. } = it.kind else {
+        return;
+    };
+    match parse(&input_text()) {
+        Ok(Some(v)) => {
+            write(row, key, v);
+        }
+        Ok(None) => {
+            store.remove_setting(key);
+            if let Some(f) = it.on_change {
+                f();
+            }
+        }
+        Err(e) => {
+            toast(&e);
+            with_state(|s| s.dialog = Dialog::Input { row });
+        }
+    }
+}
+
 fn row_key(row: usize) -> Option<&'static str> {
     with_state(|s| match s.items.get(row)?.kind {
         Kind::Switch { key, .. }
@@ -864,7 +1015,10 @@ fn row_key(row: usize) -> Option<&'static str> {
         | Kind::MultiSelect { key, .. }
         | Kind::OrderedMultiSelect { key, .. }
         | Kind::Slider { key, .. }
-        | Kind::Text { key, .. } => Some(key),
+        | Kind::Text { key, .. }
+        | Kind::SelectStr { key, .. }
+        | Kind::OrderedStr { key, .. }
+        | Kind::Input { key, .. } => Some(key),
         Kind::DualSlider { keys, .. } => Some(keys[0]),
         Kind::Normal { .. } => None,
     })
@@ -1151,7 +1305,10 @@ mod tests {
                 | Kind::MultiSelect { key, .. }
                 | Kind::OrderedMultiSelect { key, .. }
                 | Kind::Slider { key, .. }
-                | Kind::Text { key, .. } => vec![key],
+                | Kind::Text { key, .. }
+                | Kind::SelectStr { key, .. }
+                | Kind::OrderedStr { key, .. }
+                | Kind::Input { key, .. } => vec![key],
             };
             for k in keys {
                 assert!(spec(k).is_some(), "{k}");

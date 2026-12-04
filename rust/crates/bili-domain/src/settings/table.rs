@@ -157,6 +157,10 @@ pub(super) const TABLE: &[SettingSpec] = &[
     i("defaultVideoQaCellular", 80).with(IntChoices(VIDEO_QUALITY_CODES)),
     i("defaultAudioQa", 30251).with(IntChoices(AUDIO_QUALITY_CODES)),
     i("defaultAudioQaCellular", 30280).with(IntChoices(AUDIO_QUALITY_CODES)),
+    // 本端新增（#586 / #617）：「有 HDR/杜比视界时优先」，Wi-Fi 与蜂窝网络共用。
+    // 基线没有这一项，画质下拉里直接列 HDR 档位；默认开，与默认上限 8K 一起
+    // 对应 `VideoQualityPref::default`。
+    b("preferHdr", true),
     b("autoPlayEnable", true),
     // 基线第一次读时按「横屏布局且是平板」写入 none(1)，否则 auto(0)。
     by(

@@ -955,7 +955,9 @@ export component DetailPage inherits Rectangle {
             // 播放器叠在当前占位上（坐标换算到 body 里），滚动时跟着走、被 body
             // 裁掉；全屏时铺满。`if` 让每次开播都新建一次，进来时上报一次尺寸
             // （关播时播放器把尺寸清零）。
-            if Player.phase != PlayerPhase.idle && DetailFeed.phase == FeedPhase.ready: VideoPlayer {
+            // 直播间（#566）也用这个全局播放器：直播模式时详情页不建自己的播放区，
+            // 免得两个播放区抢着报尺寸。
+            if Player.phase != PlayerPhase.idle && !Player.live && DetailFeed.phase == FeedPhase.ready: VideoPlayer {
                 property <length> slot-x: wide ? wide-slot.absolute-position.x : narrow-slot.absolute-position.x;
                 property <length> slot-y: wide ? wide-slot.absolute-position.y : narrow-slot.absolute-position.y;
                 x: Player.fullscreen ? 0px : slot-x - body.absolute-position.x;

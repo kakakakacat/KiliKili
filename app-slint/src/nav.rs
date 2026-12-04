@@ -9,7 +9,7 @@
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
 //! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）、
 //! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）、
-//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、52 消息、53 二级会话列表（#553）。
+//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、52 消息、53 二级会话列表（#553）。
 //! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
@@ -45,6 +45,8 @@ enum Entry {
     Article(bili_domain::article::ArticleKind, String),
     /// 话题页（#496），记（话题 id, 进来时带的名字）。
     Topic(String, String),
+    /// 直播间（#566），记房间号。
+    Live(i64),
 }
 
 impl Entry {
@@ -56,6 +58,7 @@ impl Entry {
             Self::Dyn(_) => crate::dyn_detail::DYN_DETAIL_PAGE,
             Self::Article(..) => crate::article::ARTICLE_PAGE,
             Self::Topic(..) => crate::topic::TOPIC_PAGE,
+            Self::Live(_) => crate::live_room::LIVE_ROOM_PAGE,
         }
     }
 }
@@ -105,6 +108,10 @@ fn set_page(p: i32) {
     // 离开详情页就停播，不留声音（#373）。
     if p != VIDEO_PAGE {
         crate::detail::leave();
+    }
+    // 离开直播间同样停播（#566）。
+    if p != crate::live_room::LIVE_ROOM_PAGE {
+        crate::live_room::leave();
     }
     // 离开登录页就停止轮询二维码（#408）。
     if p != crate::login::LOGIN_PAGE {
@@ -207,6 +214,12 @@ pub fn open_topic(id: &str, name: &str) {
     set_page(crate::topic::TOPIC_PAGE);
 }
 
+/// 打开直播间（#566）：压栈并露出那一页。取流与摆放由 [`crate::live_room`] 管。
+pub fn open_live_room(room_id: i64) {
+    push(Entry::Live(room_id));
+    set_page(crate::live_room::LIVE_ROOM_PAGE);
+}
+
 /// 栈顶的动态详情换成图文页（按 id 打开动态、取回来发现是图文，#495）。
 pub fn replace_with_article(kind: bili_domain::article::ArticleKind, id: &str) {
     STATE.with_borrow_mut(|s| {
@@ -237,6 +250,10 @@ pub fn replace_video(bvid: &str) {
 
 /// 返回上一页。
 pub fn back() {
+    // 直播间的切换路线面板与「未开播」框（#566）。
+    if crate::live_room::close_top() {
+        return;
+    }
     if crate::play_all::confirm_open() {
         crate::play_all::confirm_cancel();
         return;
@@ -351,6 +368,7 @@ pub fn back() {
         Some(Entry::Dyn(id)) => crate::dyn_detail::restore(&id),
         Some(Entry::Article(kind, id)) => crate::article::restore(kind, &id),
         Some(Entry::Topic(id, name)) => crate::topic::restore(&id, &name),
+        Some(Entry::Live(room_id)) => crate::live_room::restore(room_id),
         _ => {}
     }
 }
@@ -381,5 +399,6 @@ mod tests {
             Entry::Topic("1".to_owned(), String::new()).page(),
             crate::topic::TOPIC_PAGE
         );
+        assert_eq!(Entry::Live(1).page(), crate::live_room::LIVE_ROOM_PAGE);
     }
 }

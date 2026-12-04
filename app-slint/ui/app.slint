@@ -82,6 +82,9 @@ import { ArticlePage, ArticleListPage, ArticleFeed, ArticleListFeed } from "arti
 import { TopicPage, TopicRcmdPage, TopicFeed, TopicRcmd } from "topic_page.slint";
 export { TopicFeed, TopicRcmd, TopicRcmdRow } from "topic_page.slint";
 import { MyDynPage, SpaceDyn } from "space_dyn.slint";
+// 直播间（#566）。
+import { LiveRoomPage } from "live_room.slint";
+export { LiveRoom, LiveRouteRow } from "live_room.slint";
 import { MsgEntry, WhisperPage, WhisperSecPage, WhisperLayer, Whisper } from "whisper_page.slint";
 export { Whisper, SessionCard, DotItem, SessionMenuItem } from "whisper_page.slint";
 export { SpaceDyn } from "space_dyn.slint";
@@ -521,6 +524,9 @@ export component AppWindow inherits Window {
             TopicRcmd.retry();
         } else if page == 45 {
             SpaceDyn.refresh(1);
+        } else if page == 50 {
+            // 直播间：重新取流（基线 `PlayerFocus.onRefresh` = `queryLiveUrl`）。
+            Player.live-refresh();
         } else if page == 52 {
             Whisper.refresh(0);
         } else if page == 53 {
@@ -567,8 +573,8 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if event.text == Key.F11 {
-                if page == 5 || Player.fullscreen {
-                    // 详情页上 F11 等于播放器全屏（同 F 键）。
+                if page == 5 || page == 50 || Player.fullscreen {
+                    // 详情页、直播间上 F11 等于播放器全屏（同 F 键）。
                     Player.toggle-fullscreen();
                 } else {
                     toggle-window-fullscreen();
@@ -1074,6 +1080,12 @@ export component AppWindow inherits Window {
         // 我的动态（#499）：常驻，从卡片点进详情 / 空间再返回时列表与滚动位置还在。
         my-dyn-page := MyDynPage {
             visible: page == 45;
+            back => {
+                root.back();
+            }
+        }
+
+        if page == 50: LiveRoomPage {
             back => {
                 root.back();
             }

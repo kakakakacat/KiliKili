@@ -149,6 +149,8 @@
 //!   `topic-action=k`（0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人）；
 //!   话题推荐 `topic-rcmd`、`topic-rcmd-open=n`；`dyn-topic=n` 点第 n 条卡片的
 //!   话题标签；话题页上 `dyn-open=n`、`dyn-like=n`、`dyn-menu=n` 作用于话题页的卡片。
+//! - 直播间（#566）：`live=<房间号>`、`live-menu`、`live-menu-pick=k`（0 复制链接、
+//!   1 分享、2 浏览器、3 分享至消息）、`live-routes`、`live-route=n`、`live-qn=n`。
 //! - 发布 / 编辑动态与转发（#497）：`dyn-publish`、`dyn-publish-edit`、
 //!   `dyn-publish-text=字`、`dyn-publish-pic=<图>`、`dyn-publish-emote`、
 //!   `dyn-publish-menu=1|2`、`dyn-publish-timer=y-m-d-H-M`、`dyn-publish-go`；
@@ -192,6 +194,7 @@ mod geetest;
 mod geetest_page;
 mod history;
 mod later;
+mod live_room;
 mod login;
 mod login_forms;
 mod medal_wall;
@@ -391,6 +394,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store.clone(),
     );
+    live_room::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store.clone(),
+    );
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
@@ -500,6 +510,15 @@ fn schedule_nav(app: &AppWindow) {
             } else if let Some(k) = action.strip_prefix("key=") {
                 if let Some(app) = weak.upgrade() {
                     debug_keys(&app, k);
+                }
+            } else if let Some(id) = action.strip_prefix("live=") {
+                // 直播间（#566）。
+                if let Ok(id) = id.parse() {
+                    live_room::open_live_room(id);
+                }
+            } else if action.starts_with("live-") {
+                if let Some(app) = weak.upgrade() {
+                    live_room::debug_run(&app, &action);
                 }
             } else if let Some(a) = action.strip_prefix("share=") {
                 // 分享菜单（#389）：`menu` 弹出菜单出图，其余直接执行并读回剪贴板。

@@ -1167,8 +1167,8 @@ fn poll_msg() {
 
 fn on_event(s: &mut State, event: &LiveEvent, now_secs: i64) {
     let entry = DanmakuEntryOptions {
-        // 「屏蔽彩色弹幕」的设置随模块 10，默认关。
-        block_colorful: false,
+        // 「屏蔽彩色弹幕」（#620，`danmakuBlockType` 含 6）。
+        block_colorful: crate::danmaku::block_colorful(),
         self_mid: s.self_mid,
     };
     let fullscreen = fs_sc_context(s);

@@ -136,6 +136,8 @@ pub struct Item {
     pub toast: Option<&'static str>,
     /// 写入成功后要做的事（基线各项的 `onChanged` / `onSelected`）。
     pub on_change: Option<fn()>,
+    /// 普通项右边的当前值（基线 `NormalModel.getTrailing`，如「弹幕行高」）。
+    pub trailing: Option<fn(&Settings) -> String>,
 }
 
 impl Item {
@@ -146,6 +148,7 @@ impl Item {
             kind,
             toast: None,
             on_change: None,
+            trailing: None,
         }
     }
 
@@ -161,6 +164,11 @@ impl Item {
 
     pub const fn toast(mut self, t: &'static str) -> Self {
         self.toast = Some(t);
+        self
+    }
+
+    pub const fn trailing(mut self, f: fn(&Settings) -> String) -> Self {
+        self.trailing = Some(f);
         self
     }
 

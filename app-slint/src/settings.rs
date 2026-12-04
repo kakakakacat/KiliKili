@@ -36,7 +36,11 @@
 //! 播放器设置是第 3 类（[`play`]，#618；调试构建里第 2 行是「音量均衡」），它的
 //! 两个子页「倍速设置」（[`speed`]，页号 82）与「全屏 SuperChat 设置」（[`fs_sc`]，
 //! 页号 83）是 #619，调试入口 `settings-speed…` / `settings-fs-sc…` 见各自模块。
+//! 弹幕设置是第 4 类（[`dm`]，#620；第 2 行在桌面端是「弹幕行高」），它的
+//! 「弹幕屏蔽」进弹幕屏蔽页（[`dm_block`]，页号 84），调试入口 `settings-dm-block…`。
 
+mod dm;
+pub mod dm_block;
 mod fs_sc;
 pub mod item;
 mod play;
@@ -280,6 +284,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     });
     speed::install(app);
     fs_sc::install(app);
+    dm_block::install(app, &store);
     STATE.set(Some(State {
         window: app.as_weak(),
         store,
@@ -290,6 +295,11 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         dialog: Dialog::None,
         busy: false,
     }));
+}
+
+/// 设置页以外的地方改一项设置（播放器上切弹幕开关，#620）。返回写没写进去。
+pub fn set_setting(key: &str, value: impl Into<SettingValue>) -> bool {
+    with_state(|s| s.store.clone()).is_some_and(|store| store.set_setting(key, value))
 }
 
 /// 打开设置首页（`app.slint` 的 `open-page(80)` 调）：右栏回到第一个分类
@@ -306,6 +316,10 @@ fn open() {
 /// 露出了某一页（`nav.rs` 调）：回到首页时重看有没有账号（在账号管理页登出、
 /// 登录回来）。
 pub fn page_shown(p: i32) {
+    // 离开弹幕屏蔽页：规则存下来、交给弹幕层（#620）。
+    if p != dm_block::PAGE {
+        dm_block::leave();
+    }
     if p == HOME_PAGE {
         refresh_account();
     }
@@ -327,6 +341,7 @@ fn items_of(category: usize) -> Vec<Item> {
         1 => recommend::items(),
         2 => video::items(),
         3 => play::items(),
+        4 => dm::items(),
         DEMO => demo_items(),
         _ => Vec::new(),
     }
@@ -409,7 +424,11 @@ fn row(it: &Item, s: &Settings) -> SettingItem {
                 .into();
             r.options = strings(labels.iter().map(|l| (*l).to_owned()));
         }
-        _ => {}
+        _ => {
+            if let Some(f) = it.trailing {
+                r.value = f(s).into();
+            }
+        }
     }
     r
 }
@@ -1152,6 +1171,10 @@ fn row_key(row: usize) -> Option<&'static str> {
 
 /// 关掉最上面的对话框（返回键、点遮罩、「取消」）。登出请求在路上时不关。
 pub fn close_top() -> bool {
+    // 弹幕屏蔽页的输入框与确认框（#620）。
+    if dm_block::close_top() {
+        return true;
+    }
     // 倍速设置的底部菜单（#619）。
     if speed::close_menu() {
         return true;
@@ -1232,6 +1255,9 @@ pub fn debug_run(action: &str) -> bool {
     }
     if let Some(r) = arg("-fs-sc") {
         return fs_sc::debug_run(r);
+    }
+    if let Some(r) = arg("-dm-block") {
+        return dm_block::debug_run(r);
     }
     if rest.is_empty() {
         if let Some(app) = window() {

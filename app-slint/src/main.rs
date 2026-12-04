@@ -164,6 +164,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+mod antifraud;
 mod article;
 mod blacklist;
 mod cast;
@@ -327,6 +328,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
+    antifraud::install(&app, rt.handle().clone(), session.clone(), store.clone());
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());
     user_logs::install(&app, rt.handle().clone(), session.clone());
@@ -537,6 +539,9 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     share::debug_run(&app, a);
                 }
+            } else if let Some(a) = action.strip_prefix("antifraud=") {
+                // 反诈检查结论框（#612）：`reply` / `ban` / `dyn`，不发请求。
+                antifraud::debug_run(a);
             } else if let Some(a) = action.strip_prefix("reply=") {
                 // 评论写操作的面板（#386）：`compose` / `emote` / `menu=n` /
                 // `report=n` / `delete=n`，只开面板、不发请求。

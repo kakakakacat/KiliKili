@@ -57,6 +57,8 @@ export global ReplyWrite {
     in property <bool> menu-delete;
     in property <bool> menu-report;
     in property <bool> menu-top;
+    // 检查评论（#612）：自己发的那条。
+    in property <bool> menu-check;
     // 这条现在是置顶的（菜单项写「取消置顶」）。
     in property <bool> menu-is-top;
     in-out property <bool> confirm-delete;
@@ -88,6 +90,7 @@ export global ReplyWrite {
     callback delete();
     callback report();
     callback toggle-top();
+    callback check();
     callback report-select(int /* code */);
     callback report-send();
 }
@@ -336,7 +339,7 @@ component ComposeSheet inherits Rectangle {
 }
 
 component MenuSheet inherits Rectangle {
-    property <int> rows: 1 + (ReplyWrite.menu-delete ? 1 : 0) + (ReplyWrite.menu-report ? 1 : 0) + (ReplyWrite.menu-top ? 1 : 0);
+    property <int> rows: 1 + (ReplyWrite.menu-delete ? 1 : 0) + (ReplyWrite.menu-report ? 1 : 0) + (ReplyWrite.menu-top ? 1 : 0) + (ReplyWrite.menu-check ? 1 : 0);
     height: rows * 48px + 16px;
     background: Theme.surface-container-low;
     drop-shadow-blur: 12px;
@@ -372,6 +375,12 @@ component MenuSheet inherits Rectangle {
             text: "复制全部";
             clicked => {
                 ReplyWrite.copy();
+            }
+        }
+        if ReplyWrite.menu-check: MenuItem {
+            text: "检查评论";
+            clicked => {
+                ReplyWrite.check();
             }
         }
     }

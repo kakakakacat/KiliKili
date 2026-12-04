@@ -22,9 +22,11 @@
 //! 选好了经 [`insert_mentions`]、[`set_topic`]、[`put_vote`]、[`set_reserve`]
 //! 交回这里；正文里刚敲一个 `@` 也弹出选人（[`body_edited`]）。
 //!
-//! 与基线不同、先不做的：发布成功后把新动态插进列表、过一会儿检查是否被折叠
-//! （`RequestUtils.insertCreatedDyn` / `checkCreatedDyn`）；图片裁剪（基线
-//! 只在移动端）。
+//! 发布 / 转发成功后按设置过一会儿检查新动态是否仅自己可见（#612，
+//! `crate::antifraud`，基线 `RequestUtils.checkCreatedDyn`）。
+//!
+//! 与基线不同、先不做的：发布成功后把新动态插进列表
+//! （`RequestUtils.insertCreatedDyn`）；图片裁剪（基线只在移动端）。
 //!
 //! 调试（`KK_NAV`）：`dyn-publish` 打开发布页、`dyn-publish-edit` 编辑动态
 //! 详情页上那条、`dyn-publish-text=字`、`dyn-publish-pic=<本地图片>`、
@@ -44,6 +46,7 @@ use bili_api::http::{RequestContext, TransportConfig};
 use bili_api::reply_write::{self, ReplyAddParams};
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::image_url;
+use bili_domain::antifraud::DynSent;
 use bili_domain::dyn_card::{DynCard, DynCount, DynStat};
 use bili_domain::dyn_compose::{self as compose, Token};
 use bili_domain::dyn_pub_extra;
@@ -1118,9 +1121,17 @@ fn submit(generation: u64, uploaded: Vec<(usize, PubPic)>) {
     {
         send_reply(&rt, &session, oid, kind, text.clone(), &items_at(&text));
     }
+    let kind = sent_kind(&mode, &draft);
     let job = rt.spawn(async move {
         let result = send(&session, &mode, &draft).await;
-        let _ = slint::invoke_from_event_loop(move || sent(generation, &mode, result));
+        let _ = slint::invoke_from_event_loop(move || {
+            let id = sent(generation, &mode, result);
+            // 反诈：过一会儿换无账号看看新动态在不在（#612，基线
+            // `checkCreatedDyn`）。
+            if let Some(id) = id {
+                crate::antifraud::dyn_sent(id, kind, text);
+            }
+        });
     });
     with_state(|s| s.job = Some(job.abort_handle()));
 }
@@ -1140,7 +1151,31 @@ fn items_at(text: &str) -> Vec<(String, i64)> {
     out
 }
 
-async fn send(session: &Session, mode: &Mode, draft: &DynDraft) -> Result<(), DomainError> {
+/// 新动态的 id（反诈检查用，#612）。
+fn created_id(c: api::DynCreated) -> Option<String> {
+    c.dyn_id_str
+        .filter(|s| !s.is_empty())
+        .or_else(|| c.dyn_id.map(|i| i.to_string()))
+}
+
+/// 发出去的是哪一种（决定要不要做反诈检查，`antifraud::should_check_dyn`）。
+fn sent_kind(mode: &Mode, draft: &DynDraft) -> DynSent {
+    match mode {
+        Mode::Publish { edit: None } => DynSent::Create {
+            private: draft.option.private_pub.is_some(),
+            scheduled: draft.option.timer_pub_time.is_some(),
+        },
+        Mode::Publish { edit: Some(_) } => DynSent::Edit,
+        Mode::Repost(_) => DynSent::Repost,
+    }
+}
+
+/// 发出去，成功时给新动态的 id（编辑没有）。
+async fn send(
+    session: &Session,
+    mode: &Mode,
+    draft: &DynDraft,
+) -> Result<Option<String>, DomainError> {
     let ctx = write_context(session)?;
     let mid = session.main_account().and_then(|a| a.mid()).unwrap_or(0);
     let transport = ReqwestTransport::new(TransportConfig::default());
@@ -1149,7 +1184,9 @@ async fn send(session: &Session, mode: &Mode, draft: &DynDraft) -> Result<(), Do
         Mode::Publish { edit: None } => {
             let upload_id = domain::upload_id(mid, false, now, seed);
             let req = api::create_request(draft, &RepostTarget::default(), &upload_id);
-            api::send_create(&transport, &ctx, &req).await.map(|_| ())
+            api::send_create(&transport, &ctx, &req)
+                .await
+                .map(created_id)
         }
         Mode::Publish { edit: Some(e) } => {
             let anon = session.get().await;
@@ -1173,17 +1210,24 @@ async fn send(session: &Session, mode: &Mode, draft: &DynDraft) -> Result<(), Do
                     wts: now,
                 },
             );
-            api::send(&transport, &ctx, &req).await
+            api::send(&transport, &ctx, &req).await.map(|()| None)
         }
         Mode::Repost(job) => {
             let upload_id = domain::upload_id(mid, job.target.rid.is_some(), now, seed);
             let req = api::create_request(draft, &job.target, &upload_id);
-            api::send_create(&transport, &ctx, &req).await.map(|_| ())
+            api::send_create(&transport, &ctx, &req)
+                .await
+                .map(created_id)
         }
     }
 }
 
-fn sent(generation: u64, mode: &Mode, result: Result<(), DomainError>) {
+/// 发完的收尾；成功时交回新动态的 id。
+fn sent(
+    generation: u64,
+    mode: &Mode,
+    result: Result<Option<String>, DomainError>,
+) -> Option<String> {
     let current = with_state(|s| {
         if s.generation != generation {
             return false;
@@ -1193,18 +1237,21 @@ fn sent(generation: u64, mode: &Mode, result: Result<(), DomainError>) {
     })
     .unwrap_or(false);
     if !current {
-        return;
+        return None;
     }
     with_ui(|ui| ui.set_busy_text("".into()));
-    if let Err(e) = result {
-        let detail = e.detail();
-        toast(if detail.is_empty() {
-            "发布失败"
-        } else {
-            detail
-        });
-        return;
-    }
+    let id = match result {
+        Ok(id) => id,
+        Err(e) => {
+            let detail = e.detail();
+            toast(if detail.is_empty() {
+                "发布失败"
+            } else {
+                detail
+            });
+            return None;
+        }
+    };
     close();
     match mode {
         Mode::Publish { edit } => {
@@ -1225,6 +1272,7 @@ fn sent(generation: u64, mode: &Mode, result: Result<(), DomainError>) {
             }
         }
     }
+    id
 }
 
 fn send_reply(

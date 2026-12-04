@@ -206,6 +206,18 @@ impl MpvPlayer {
         self.set_property_string("volume", &format!("{:.0}", volume.clamp(0.0, 100.0)))
     }
 
+    /// 加一条外挂字幕并选中（离线播放的本地字幕，#652；基线
+    /// `setSubtitleTrack(SubtitleTrack(uri, …))`）。`uri` 可以是 `memory://`
+    /// 开头的字幕正文。同 [`Self::set_volume`]，字幕不进播放契约。
+    pub fn add_subtitle(&self, uri: &str, title: &str) -> Result<(), String> {
+        self.command(&["sub-add", uri, "select", title])
+    }
+
+    /// 关掉字幕（基线 `setSubtitleTrack(SubtitleTrack.no())`）。
+    pub fn subtitle_off(&self) -> Result<(), String> {
+        self.set_property_string("sid", "no")
+    }
+
     /// 发命令。**一律走异步版本**：同步的 `mpv_command` 等核心处理完，而核心
     /// 有时在等渲染线程画完一帧；调用点（UI 回调、渲染回调）就在渲染线程上，
     /// 两边互等会冻死窗口（ADR-004 决策三）。

@@ -151,6 +151,9 @@ struct State {
     prompt_timer: slint::Timer,
     /// 搬运视频同步（#531）：查绑定中或确认框开着时的那条链接。
     port: Option<PendingPort>,
+    /// 离线播放（#652）：条目里缓存的片段，不去服务器取（基线
+    /// `_initLocalSkipIfNeeded`）。
+    local: Option<Vec<SkipSegment>>,
 }
 
 /// 一次「搬运视频同步」：点的链接、要绑定的稿件与 YouTube 视频。
@@ -203,6 +206,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
             next_prompt: 0,
             prompt_timer: slint::Timer::default(),
             port: None,
+            local: None,
         });
     });
 
@@ -344,7 +348,21 @@ fn user_id(s: &State) -> String {
 pub fn open(bvid: &str, cid: i64, duration_ms: Option<i64>) {
     with_state(|s| {
         reset(s);
+        s.local = None;
         s.target = Some((bvid.to_owned(), cid, duration_ms));
+        if s.enabled {
+            fetch(s);
+        }
+    });
+}
+
+/// 离线播放开了一条（#652，基线 `_initLocalSkipIfNeeded`）：片段用条目里
+/// 缓存的，开关打开时直接装上。
+pub fn open_local(bvid: &str, cid: i64, duration_ms: Option<i64>, segments: Vec<SkipSegment>) {
+    with_state(|s| {
+        reset(s);
+        s.target = Some((bvid.to_owned(), cid, duration_ms));
+        s.local = Some(segments);
         if s.enabled {
             fetch(s);
         }
@@ -356,6 +374,7 @@ pub fn close() {
     with_state(|s| {
         reset(s);
         s.target = None;
+        s.local = None;
     });
 }
 
@@ -393,6 +412,11 @@ fn toggle() {
 }
 
 fn fetch(s: &mut State) {
+    if let Some(local) = s.local.clone() {
+        let generation = s.generation;
+        apply(s, generation, &local);
+        return;
+    }
     let Some((bvid, cid, _)) = s.target.clone() else {
         return;
     };

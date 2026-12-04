@@ -86,6 +86,10 @@ struct State {
     /// 直播模式（#567）：没有时间轴与分段，时钟是墙钟，弹幕到达即发射
     /// （[`live_open`] / [`live_push`]）。
     live: bool,
+    /// 离线播放（#652）：弹幕来自缓存目录里的这个文件，不按分段取。
+    local: Option<std::path::PathBuf>,
+    /// 本地弹幕文件读过了（基线 `_fileDmLoaded`）。
+    local_loaded: bool,
 }
 
 thread_local! {
@@ -150,6 +154,8 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             playing: false,
             timer: slint::Timer::default(),
             live: false,
+            local: None,
+            local_loaded: false,
         });
     });
 
@@ -199,6 +205,16 @@ pub fn open(cid: i64) {
     });
 }
 
+/// 离线播放（#652，基线 `PlDanmakuController` 的 `isFileSource` 分支）：
+/// 弹幕是缓存目录里的 `danmaku.pb`，第一次要弹幕时整份读进来，不按分段取。
+pub fn open_local(cid: i64, file: std::path::PathBuf) {
+    open(cid);
+    with_state(|s| {
+        s.local = Some(file);
+        s.local_loaded = false;
+    });
+}
+
 /// 停播（离开页面、换片前）。
 pub fn close() {
     with_state(reset);
@@ -212,6 +228,8 @@ fn reset(s: &mut State) {
     s.cursor = CursorState::default();
     s.playing = false;
     s.live = false;
+    s.local = None;
+    s.local_loaded = false;
     s.timer.stop();
     clear_screen(s);
 }
@@ -337,10 +355,20 @@ pub fn on_progress(position_ms: u64, playing: bool) {
                 bucket_ms
             }
         };
+        // 离线播放：第一次时读本地文件，这一桶照常取（基线
+        // `initFileDmIfNeeded`，不跳过）。
+        if let Some(file) = &s.local {
+            let load = (!s.local_loaded).then(|| file.clone());
+            s.local_loaded = true;
+            if playing && s.enabled {
+                emit(s, bucket_ms);
+            }
+            return load.map(Need::File);
+        }
         // 基线 `getCurrentDanmaku`：所在分段没请求过就先请求，这一桶跳过。
         let segment = segment_index(i64::from(bucket_ms));
         if s.requested.insert(segment) {
-            return Some(segment);
+            return Some(Need::Segment(segment));
         }
         if playing && s.enabled {
             emit(s, bucket_ms);
@@ -348,9 +376,36 @@ pub fn on_progress(position_ms: u64, playing: bool) {
         None
     })
     .flatten();
-    if let Some(segment) = need {
-        request(segment);
+    match need {
+        Some(Need::Segment(segment)) => request(segment),
+        Some(Need::File(file)) => load_file(file),
+        None => {}
     }
+}
+
+/// 进度推进后要补的弹幕。
+enum Need {
+    Segment(i64),
+    File(std::path::PathBuf),
+}
+
+/// 读本地弹幕文件（基线 `_initFileDm`）：文件不存在或是空的就没有弹幕；它就是
+/// 一个分段的字节，与网络取到的同形，按第 0 段入桶。
+fn load_file(file: std::path::PathBuf) {
+    let Some((generation, rt)) = with_state(|s| (s.generation, s.rt.clone())) else {
+        return;
+    };
+    rt.spawn(async move {
+        // 弹幕文件不大（一个视频的全部分段），直接读。
+        let result = match std::fs::read(&file) {
+            Ok(bytes) if bytes.is_empty() => return,
+            Ok(bytes) => bili_api::danmaku::parse_segment(&bytes)
+                .map_err(|e| format!("本地弹幕解码失败：{e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => Err(format!("读本地弹幕失败：{e}")),
+        };
+        let _ = slint::invoke_from_event_loop(move || ingest(generation, 0, result));
+    });
 }
 
 fn sync_clock(s: &mut State, reported: f64, playing: bool) {

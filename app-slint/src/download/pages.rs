@@ -14,7 +14,7 @@
 //!   已完成列表（基线 `downloadList`，从新到旧）；下完一条插到最前面，删了就
 //!   拿掉，换缓存路径后重读。
 //! - **卡片**：合集卡、单条卡、分 P 卡三种（`CardKind`）。单条卡点开是离线
-//!   播放（#652，先提示），合集卡 / 分 P 卡点开是合集分 P 页 / 条目页
+//!   播放（[`super::play`]，#652），合集卡 / 分 P 卡点开是合集分 P 页 / 条目页
 //!   （[`parts`]）。长按 / 右键菜单：单条是条目菜单（删除、更新弹幕、空降
 //!   片段、各项更新，`bili_domain::download_update::entry_menu`），合集 / 分 P
 //!   是「删除」加五项更新；多选时顶栏多一个「更新」。
@@ -26,8 +26,8 @@
 //! - **缓存路径**：设置页那一项（#624）没合入之前挂在本页「⋮」里，只在桌面
 //!   有（同基线）：打开、复制、重置、设置新路径（系统文件夹对话框），改完重读
 //!   已完成列表。
-//! - **观看进度**：基线卡片底部有本地观看进度条、删除时一并删进度；Slint 宿主
-//!   还没有本地观看进度（随离线播放 #652），这两处先不做。
+//! - **观看进度**：离线播放（#652）已记本地观看进度；基线卡片底部的进度条与
+//!   删除时一并删进度这两处还没做（留下的进度按 cid 记，不影响别的条目）。
 //!
 //! 调试：`KK_NAV=…:offline` 打开离线缓存页，`offline-tap=n` / `offline-long=n` /
 //! `offline-more=n` 点 / 长按第 n 张卡 / 点它的「⋮」，`offline-pick=k` 点选项框
@@ -194,6 +194,11 @@ thread_local! {
 
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.with_borrow_mut(|s| s.as_mut().map(f))
+}
+
+/// 已下完的条目，从新到旧（离线播放的列表从这里取，#652）。
+pub(super) fn completed_entries() -> Vec<LocalEntry> {
+    with_state(|s| s.completed.clone()).unwrap_or_default()
 }
 
 fn window() -> Option<AppWindow> {
@@ -789,7 +794,11 @@ fn group_clicked(i: i32) {
         return;
     }
     match kind {
-        CardKind::Entry => toast(parts::OFFLINE_PLAY_TODO),
+        CardKind::Entry => {
+            if let Some(path) = group_first_entry(i) {
+                crate::nav::open_offline(&path);
+            }
+        }
         CardKind::Season => {
             // 合集分 P 页（基线 `DownloadPagePage`，标题是合集名）。
             let season = with_state(|s| {
@@ -1037,7 +1046,12 @@ fn search_clicked(i: i32) {
     .flatten();
     match selecting {
         Some(true) => publish_search(),
-        Some(false) => toast(parts::OFFLINE_PLAY_TODO),
+        Some(false) => {
+            let path = with_state(|s| s.results.get(usize::try_from(i).ok()?).cloned()).flatten();
+            if let Some(path) = path {
+                crate::nav::open_offline(&path);
+            }
+        }
         None => {}
     }
 }
@@ -1582,7 +1596,7 @@ pub fn debug_run(action: &str) {
         confirm_accept();
     } else if rest == "-path" {
         show_options(Options::CachePath);
-    } else if !parts::debug_run(rest) {
+    } else if !parts::debug_run(rest) && !super::play::debug_run(rest) {
         eprintln!("[download] 不认识的动作 offline{rest}");
     }
 }

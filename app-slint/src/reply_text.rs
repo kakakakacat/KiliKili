@@ -143,6 +143,7 @@ pub fn install(app: &AppWindow) {
             );
             align_lines(&mut flow, width, align);
             ReplyTextLayout {
+                content_width: flow.runs.iter().map(|r| r.x + r.width).fold(0., f32::max),
                 height: flow.height,
                 line_height: flow.line_height,
                 runs: ModelRc::new(VecModel::from(

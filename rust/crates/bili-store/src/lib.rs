@@ -11,15 +11,20 @@
 //! - [`error_log`]：错误日志的行格式、读取解析、清空、大小上限与报告文本（#614）。
 //! - [`settings`]：设置的 JSON 形状、整份导出 / 导入与恢复默认（#610；设置项表
 //!   与校验规则在 `bili_domain::settings`，文件由宿主存）。
+//! - [`cache_files`]：缓存目录的大小统计与清除（#611，规则在 `bili_core::cache_rules`）。
 //! - [`backup`]：关于页的设置 / 登录信息单项导入导出、两档重置、WebDAV 备份
 //!   用的设置 JSON（#613）。
 //! - [`archive`]：全部数据归档（zip）的导出与导入（#613）。
+//! - [`download`]：离线缓存的 `entry.json` / `index.json` 格式与目录读写（#643；
+//!   分组、排序、搜索等规则在 `bili_domain::download`）。
 //!
 //! 账号模型与槽位规则本身在 `bili_domain::account`（#406），这里不重复。
 
 pub mod archive;
 pub mod backup;
+pub mod cache_files;
 pub mod credentials;
+pub mod download;
 pub mod error_log;
 pub mod file;
 pub mod import;

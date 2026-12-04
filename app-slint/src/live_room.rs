@@ -51,8 +51,10 @@
 //! - **贡献榜（#570）**：点顶栏「高能观众(n)」打开，在 [`rank`]。
 //! - **弹幕屏蔽页（#571）**：播放器底栏「屏蔽」打开（页号 51），在 [`dm_block`]。
 //!
+//! - **起播画质与 CDN 覆盖**按设置（#617，`bili_core::prefs::live_quality` /
+//!   `live_cdn_url`，桌面恒按 Wi-Fi）。
+//!
 //! 没做的（随后几单或模块 10）：播放信息、定时关闭、置顶、后台播放、仅播音频；
-//! 起播画质与 CDN 覆盖的设置（模块 10，现在用基线默认值、桌面恒按 Wi-Fi）；
 //! 按视频实际宽高判竖屏（基线订阅播放器的 `size`，这里只看取流响应的
 //! `is_portrait`）。
 //!
@@ -502,12 +504,13 @@ fn query_url() {
         }
         s.play_request += 1;
         // 桌面端基线在构造时就用 `Pref.liveQuality` 填好当前画质，等于恒按
-        // Wi-Fi；起播画质的设置随模块 10。
+        // Wi-Fi（#617 起按设置）。
+        let settings = s.store.settings();
         let qn = live_play::request_quality(
             s.current_qn,
             true,
-            live_play::DEFAULT_LIVE_QUALITY,
-            live_play::DEFAULT_LIVE_QUALITY_CELLULAR,
+            bili_core::prefs::live_quality(&settings, false),
+            bili_core::prefs::live_quality(&settings, true),
         );
         Some((
             s.generation,
@@ -565,9 +568,11 @@ fn on_play_info(generation: u64, request: u64, result: Result<LiveRoomPlayInfo, 
             Ok(info) => info,
             Err(e) => return Some(Err(e)),
         };
-        let pref = bili_core::prefs::live_stream_pref(&s.store.settings());
-        // CDN 覆盖（基线 `Pref.liveCdnUrl`）的设置随模块 10，默认不覆盖。
-        let plan = match live_play::plan_live_play(&info, pref.as_ref(), s.index, None) {
+        let settings = s.store.settings();
+        let pref = bili_core::prefs::live_stream_pref(&settings);
+        // CDN 覆盖（基线 `Pref.liveCdnUrl`，#617 起按设置）。
+        let cdn = bili_core::prefs::live_cdn_url(&settings);
+        let plan = match live_play::plan_live_play(&info, pref.as_ref(), s.index, cdn.as_deref()) {
             Ok(plan) => plan,
             Err(e) => return Some(Err(unplayable_text(e).to_owned())),
         };

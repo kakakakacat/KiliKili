@@ -95,6 +95,10 @@ struct Core {
     /// 直播模式（#566）：地址由 [`crate::live_room`] 选好直接给，没有 `plan`、
     /// 不能拖动、不变速、不开空降助手、不报播完。
     live: bool,
+    /// 在播放器里手动切过的清晰度偏好（`VideoQualityPref::after_manual_pick`）。
+    /// 基线记在播放器控制器的 `cacheVideoQa` 上、不写回设置；这里同样只记在
+    /// 本次运行里，设置页改了画质 / HDR 开关时作废（[`quality_settings_changed`]）。
+    manual_quality: Option<bili_core::quality::VideoQualityPref>,
     /// 上一次告诉直播间的「在播」（#567），只在变化时通知。
     live_playing: bool,
 }
@@ -153,6 +157,7 @@ pub fn install(
             ended_notified: false,
             live: false,
             live_playing: false,
+            manual_quality: None,
         });
     });
 
@@ -360,9 +365,23 @@ pub fn play_live(url: String) {
     });
 }
 
+/// 设置页改了画质或「HDR 优先」（#617）：之后打开的视频按设置，不再沿用
+/// 播放器里手动切的那档。
+pub fn quality_settings_changed() {
+    with_core(|c| c.manual_quality = None);
+}
+
 fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
     let job = with_core(|c| {
         c.request += 1;
+        // 播放偏好每次打开时按设置读（#617）；桌面恒按 Wi-Fi（基线桌面在
+        // 控制器创建时读 `Pref.defaultVideoQa` 等，不看网络类型）。
+        let settings = c.store.settings();
+        c.prefs = bili_core::prefs::play_prefs(&settings, false);
+        if let Some(q) = c.manual_quality {
+            c.prefs.video_quality = q;
+        }
+        let p1080 = settings.bool("p1080");
         c.target = Some((bvid.clone(), cid));
         c.start_ms = start_ms;
         stop_playback(c);
@@ -378,13 +397,13 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
             p.set_quality_index(-1);
             p.set_frame(slint::Image::default());
         }
-        (c.request, c.rt.clone(), c.session.clone())
+        (c.request, c.rt.clone(), c.session.clone(), p1080)
     });
-    let Some((request, rt, session)) = job else {
+    let Some((request, rt, session, p1080)) = job else {
         return;
     };
     rt.spawn(async move {
-        let result = fetch::fetch(&session, &bvid, cid).await;
+        let result = fetch::fetch(&session, &bvid, cid, p1080).await;
         if result.is_err() {
             // 签名被拒时多半是跨天换了 key，下一次重试重新取（同其他模块）。
             session.invalidate();
@@ -485,15 +504,21 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
             );
         }
     };
+    let settings = c.store.settings();
     if c.player.is_none() {
         let sink = Box::new(UiSink);
-        match MpvPlayer::new(lib, c.gate.clone(), c.volume, sink) {
+        // 硬解、视频同步等（#617）：同基线只在创建播放器时读。
+        let options = bili_core::prefs::mpv_init_options(&settings, cfg!(target_os = "android"));
+        match MpvPlayer::new(lib, c.gate.clone(), c.volume, &options, sink) {
             Ok(player) => c.player = Some(player),
             Err(e) => return fail(c, format!("mpv 初始化失败：{e}")),
         }
     }
+    // 缓冲（#617，基线 `Pref.initBuffer` / `initLiveBuffer`）。
+    let buffer = bili_core::prefs::buffer_options(&settings, c.live, effective_speed(c));
     if let Some(player) = c.player.as_mut() {
         player.set_next_start(start_ms);
+        player.set_next_options(buffer);
     }
     c.pending_open = Some(source);
     c.force_render = true;
@@ -798,9 +823,10 @@ fn select_quality(index: usize) {
                     );
                 }
                 // 基线切画质会改 `cacheVideoQa`：之后打开的视频也按这一档（规则见
-                // `VideoQualityPref::after_manual_pick`）。持久化到设置随模块 10，
-                // 这里只记在本进程。
+                // `VideoQualityPref::after_manual_pick`）。基线不写回设置，这里同样
+                // 只记在本次运行（#617）。
                 c.prefs.video_quality = c.prefs.video_quality.after_manual_pick(quality);
+                c.manual_quality = Some(c.prefs.video_quality);
                 show_plan(c, &next);
                 let source = next.source.clone();
                 let resume = c.position_ms;

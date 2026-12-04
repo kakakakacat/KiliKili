@@ -6,11 +6,13 @@
 
 pub mod account;
 pub mod antifraud;
+pub mod app_update;
 pub mod article;
 pub mod audio;
 pub mod danmaku;
 pub mod danmaku_filter;
 pub mod dial_prefix;
+pub mod download;
 pub mod dyn_attach;
 pub mod dyn_card;
 pub mod dyn_compose;

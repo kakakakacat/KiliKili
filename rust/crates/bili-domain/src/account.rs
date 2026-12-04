@@ -687,10 +687,27 @@ fn is_cookie_value(value: &[u8]) -> bool {
         .all(|&b| (0x21..=0x7e).contains(&b) && !matches!(b, b'"' | b',' | b';' | b'\\'))
 }
 
+/// 设置页手填的 buvid 只留 ASCII 字母、数字、`-` 与 `_`（基线 buvid 设置
+/// 对话框输入框的 `FilteringTextInputFormatter.allow(r"[a-z\d\-_]+",
+/// caseSensitive: false)`：不合法的字符直接丢掉）。结果为空时基线不写。
+#[must_use]
+pub fn buvid_input(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect()
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn buvid_input_keeps_only_the_baseline_charset() {
+        assert_eq!(buvid_input("XY12-ab_CD"), "XY12-ab_CD");
+        assert_eq!(buvid_input(" XY 1/2：中\n"), "XY12");
+        assert_eq!(buvid_input("！？"), "");
+    }
 
     fn account(mid: &str, types: &[AccountType]) -> Account {
         Account::new(

@@ -10,17 +10,36 @@ use crate::live_message::SuperChatMode;
 use crate::live_play::LiveStreamPref;
 use crate::media_select::VideoCodec;
 use crate::play_plan::PlayPrefs;
-use crate::quality::{HDR, VideoQualityPref};
+use crate::quality::VideoQualityPref;
 
-/// 基线存的是单个画质代码，按「不超过它的最高档」选——代码不低于 HDR 真彩
-/// （125）时，杜比视界 / HDR 真彩会被选上，相当于「HDR 优先」；低于它就选不到
-/// HDR。默认 127 正好对应 [`VideoQualityPref::default`]。
+/// 「有 HDR/杜比视界时优先」开关的键（本端新增，#617）。
+pub const KEY_PREFER_HDR: &str = "preferHdr";
+
+/// 画质偏好：上限是存着的画质代码（基线的键，按「不超过它的最高档」选），
+/// HDR 优先看 [`KEY_PREFER_HDR`]（#586 把 HDR 档位从下拉里拿出来做成开关）。
+///
+/// 与基线的差别：基线存 120（4K）时选不到 HDR（125 > 120），这里开关开着
+/// （默认）就会优先 HDR；存 125 及以上时两边一样。默认 127 + 开对应
+/// [`VideoQualityPref::default`]。
 #[must_use]
-pub const fn video_quality_pref(code: i64) -> VideoQualityPref {
+pub const fn video_quality_pref(code: i64, prefer_hdr: bool) -> VideoQualityPref {
     VideoQualityPref {
         max: code,
-        prefer_hdr: code >= HDR,
+        prefer_hdr,
     }
+}
+
+/// 点播的画质偏好（[`play_prefs`] 里的那一项）。
+#[must_use]
+pub fn video_quality(s: &Settings, cellular: bool) -> VideoQualityPref {
+    video_quality_pref(
+        s.int(if cellular {
+            "defaultVideoQaCellular"
+        } else {
+            "defaultVideoQa"
+        }),
+        s.bool(KEY_PREFER_HDR),
+    )
 }
 
 /// 编码名 → 编码（基线 `VideoDecodeFormatType.values.byName`）。
@@ -41,14 +60,10 @@ pub fn codec_from_name(name: &str) -> Option<VideoCodec> {
 /// `cellular` 为真时取蜂窝网络那组；桌面恒为假。
 #[must_use]
 pub fn play_prefs(s: &Settings, cellular: bool) -> PlayPrefs {
-    let (vq, aq, codecs) = if cellular {
-        (
-            "defaultVideoQaCellular",
-            "defaultAudioQaCellular",
-            "preferCodecsCellular",
-        )
+    let (aq, codecs) = if cellular {
+        ("defaultAudioQaCellular", "preferCodecsCellular")
     } else {
-        ("defaultVideoQa", "defaultAudioQa", "preferCodecs")
+        ("defaultAudioQa", "preferCodecs")
     };
     let codecs: Vec<VideoCodec> = s
         .str_list(codecs)
@@ -57,7 +72,7 @@ pub fn play_prefs(s: &Settings, cellular: bool) -> PlayPrefs {
         .filter_map(|n| codec_from_name(n))
         .collect();
     PlayPrefs {
-        video_quality: video_quality_pref(s.int(vq)),
+        video_quality: video_quality(s, cellular),
         audio_quality: s.int(aq),
         // 存了空列表时基线就是「没有偏好」，选流按接口顺序；这里同样传空。
         codecs,
@@ -86,6 +101,100 @@ pub fn live_stream_pref(s: &Settings) -> Option<LiveStreamPref> {
 #[must_use]
 pub fn live_cdn_url(s: &Settings) -> Option<String> {
     s.opt_string("liveCdnUrl").filter(|u| !u.is_empty())
+}
+
+/// 「直播 CDN 设置」输入框确定后要存的值（基线 `_showLiveCDNDialog`）：空串
+/// 表示删掉这一项（不覆盖）；不以 `http` 开头的补 `https://`。基线不 trim，
+/// 这里同样原样保留。
+#[must_use]
+pub fn normalize_live_cdn_url(text: &str) -> Option<String> {
+    if text.is_empty() {
+        None
+    } else if text.starts_with("http") {
+        Some(text.to_owned())
+    } else {
+        Some(format!("https://{text}"))
+    }
+}
+
+/// 播放器初始化时的 mpv 选项（基线 `PlPlayerController._initPlayer` 的
+/// `options` 与 `hwdec`）：
+///
+/// - `hwdec`：开了硬解（`enableHA`）用「硬解模式」（`hardwareDecoding`），
+///   关了是 `no`（基线 `enableHardwareAcceleration: false`）；
+/// - `video-sync`；
+/// - `ao`：只在 Android（`audioOutput`）；
+/// - `autosync`：不是 `"0"` 时才设。
+///
+/// 基线这些都在播放器创建时读一次，改了设置要等下次创建播放器才生效。
+#[must_use]
+pub fn mpv_init_options(s: &Settings, android: bool) -> Vec<(&'static str, String)> {
+    let hwdec = if s.bool("enableHA") {
+        s.string("hardwareDecoding")
+    } else {
+        "no".to_owned()
+    };
+    let mut out = vec![("hwdec", hwdec), ("video-sync", s.string("videoSync"))];
+    if android {
+        out.push(("ao", s.string("audioOutput")));
+    }
+    let autosync = s.string("autosync");
+    if autosync != "0" {
+        out.push(("autosync", autosync));
+    }
+    out
+}
+
+/// mpv `--cache-secs` 的默认值（1000 小时）。
+const MPV_DEFAULT_CACHE_SECS: &str = "3600000";
+
+/// 每次打开媒体前设的缓冲选项（基线 `Pref.initBuffer` / `initLiveBuffer`）。
+///
+/// - 点播：前向 / 后向缓冲都是 `bufferSize` MB，缓冲时长 `bufferSec` 乘倍速，
+///   回滞时长取它的 1/1.5；
+/// - 直播：`liveBufferSize` 大于 0 时用它，否则用 `bufferSize` 的两倍，不留
+///   后向缓冲；`liveBufferSec` 大于 0 时才限制缓冲时长。
+///
+/// 基线把它们作为 `loadfile` 的单文件选项传，播完就回到默认；宿主是在打开
+/// 前设全局属性，所以每次都给全同一组键——直播不限时长时写回 mpv 的默认值
+/// （`cache-secs` 1000 小时、`demuxer-hysteresis-secs` 0），免得沿用上一个点播
+/// 视频的值。
+#[must_use]
+pub fn buffer_options(s: &Settings, live: bool, speed: f64) -> Vec<(&'static str, String)> {
+    const MB: f64 = 1_048_576.0;
+    let size = s.double("bufferSize");
+    if live {
+        let live_size = s.double("liveBufferSize");
+        let effective = if live_size > 0.0 {
+            live_size
+        } else {
+            size * 2.0
+        };
+        let mut out = vec![
+            ("cache", "yes".to_owned()),
+            ("demuxer-max-bytes", format!("{:.0}", effective * MB)),
+            ("demuxer-max-back-bytes", "0".to_owned()),
+        ];
+        let sec = s.double("liveBufferSec");
+        let (secs, hysteresis) = if sec > 0.0 {
+            (format!("{sec:.3}"), format!("{:.3}", sec / 1.5))
+        } else {
+            (MPV_DEFAULT_CACHE_SECS.to_owned(), "0".to_owned())
+        };
+        out.push(("cache-secs", secs));
+        out.push(("demuxer-hysteresis-secs", hysteresis));
+        out
+    } else {
+        let sec = s.double("bufferSec") * speed;
+        let bytes = format!("{:.0}", size * MB);
+        vec![
+            ("cache", "yes".to_owned()),
+            ("cache-secs", format!("{sec:.3}")),
+            ("demuxer-hysteresis-secs", format!("{:.3}", sec / 1.5)),
+            ("demuxer-max-bytes", bytes.clone()),
+            ("demuxer-max-back-bytes", bytes),
+        ]
+    }
 }
 
 /// 醒目留言的显示参数（基线 `Pref.superChatType`、`enableFullScreenSC`、
@@ -155,9 +264,11 @@ mod tests {
             p.video_quality,
             VideoQualityPref {
                 max: 120,
-                prefer_hdr: false
+                prefer_hdr: true
             }
         );
+        s.set(KEY_PREFER_HDR, false).unwrap();
+        assert!(!play_prefs(&s, false).video_quality.prefer_hdr);
         assert_eq!(p.cdn, CdnService::BaseUrl);
         let c = play_prefs(&s, true);
         // 蜂窝网络的编码偏好没存过，跟随 preferCodecs。
@@ -173,5 +284,57 @@ mod tests {
         assert_eq!(live_stream_pref(&s).unwrap().codec, "avc");
         s.set("superChatType", 2_i64).unwrap();
         assert_eq!(super_chat_display(&s).mode, SuperChatMode::Disable);
+    }
+
+    #[test]
+    fn live_cdn_input_is_normalized_like_baseline() {
+        assert_eq!(normalize_live_cdn_url(""), None);
+        assert_eq!(
+            normalize_live_cdn_url("cn-gotcha.example.com").as_deref(),
+            Some("https://cn-gotcha.example.com")
+        );
+        assert_eq!(
+            normalize_live_cdn_url("http://a.b").as_deref(),
+            Some("http://a.b")
+        );
+    }
+
+    #[test]
+    fn mpv_options_follow_player_settings() {
+        let mut s = settings();
+        assert_eq!(
+            mpv_init_options(&s, false),
+            vec![
+                ("hwdec", "auto".to_owned()),
+                ("video-sync", "display-resample".to_owned())
+            ]
+        );
+        s.set("enableHA", false).unwrap();
+        s.set("autosync", "30").unwrap();
+        let o = mpv_init_options(&s, true);
+        assert_eq!(o[0], ("hwdec", "no".to_owned()));
+        assert_eq!(o[2], ("ao", "opensles,aaudio,audiotrack".to_owned()));
+        assert_eq!(o[3], ("autosync", "30".to_owned()));
+    }
+
+    #[test]
+    fn buffer_options_follow_baseline() {
+        let mut s = settings();
+        let vod = buffer_options(&s, false, 2.0);
+        assert_eq!(vod[1], ("cache-secs", "32.000".to_owned()));
+        assert_eq!(vod[2], ("demuxer-hysteresis-secs", "21.333".to_owned()));
+        assert_eq!(vod[3], ("demuxer-max-bytes", "4194304".to_owned()));
+        assert_eq!(vod[4], ("demuxer-max-back-bytes", "4194304".to_owned()));
+        let live = buffer_options(&s, true, 1.0);
+        assert_eq!(live[1], ("demuxer-max-bytes", "8388608".to_owned()));
+        assert_eq!(live[2], ("demuxer-max-back-bytes", "0".to_owned()));
+        assert_eq!(live[3], ("cache-secs", "3600000".to_owned()));
+        assert_eq!(live[4], ("demuxer-hysteresis-secs", "0".to_owned()));
+        s.set("liveBufferSize", 1.5).unwrap();
+        s.set("liveBufferSec", 3.0).unwrap();
+        let live = buffer_options(&s, true, 1.0);
+        assert_eq!(live[1], ("demuxer-max-bytes", "1572864".to_owned()));
+        assert_eq!(live[3], ("cache-secs", "3.000".to_owned()));
+        assert_eq!(live[4], ("demuxer-hysteresis-secs", "2.000".to_owned()));
     }
 }

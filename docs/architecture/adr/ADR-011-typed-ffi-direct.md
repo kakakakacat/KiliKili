@@ -342,6 +342,11 @@ S11a 第二批要迁的 `LiveQuality` 是 `BaseQuality` 的子类，与
 >
 > 教训：**写「随 X 一并删」时要逐条检查每个理由是不是都随 X 消失**，
 > 只核对主要理由会给出一个过于乐观的期限。
+>
+> **2026-12-04 后续（#564）**：Flutter 冻结（#582）后，静态表与三级回退
+> 下沉到 `bili_core::live_play`（`LIVE_QUALITIES` / `live_qn_label`），供
+> Slint 宿主使用；冻结的 `lib/` 里的 `live_playurl_compat.dart` 原样留着，
+> 随 #454 删 Flutter 一并消失。
 
 ### 补充十一：先问「这条接口是不是真的只读」，别信名字
 

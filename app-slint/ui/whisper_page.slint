@@ -1,0 +1,805 @@
+// 消息页（#553，EPIC #354 模块 8）。照 Flutter `WhisperPage` / `WhisperSecPage`：
+// 顶部四个消息入口（回复我的 / @我 / 收到的赞 / 系统通知，各带未读数），
+// 下面是私信会话列表；右上角「新增粉丝」、服务端下发的 outside 按钮与「⋮」菜单。
+// 折叠类会话点进去是二级会话列表（同一个列表组件，按 page type 复用）。
+// 顶栏的消息入口与红点（基线 `msgBadge`）也在这里。
+//
+// 取数、菜单项、点开去哪、写操作后怎么改列表都在 Rust（src/whisper.rs 与
+// bili_domain::im_list），这里只摆放、把点击交回去。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { MenuRow, ConfirmLayer } from "history_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { TopBar } from "follow_page.slint";
+import { ScrollView, Button } from "std-widgets.slint";
+
+// 列表里的一条会话（基线 `WhisperSessionItem`）。
+export struct SessionCard {
+    name: string,
+    // 昵称染成会员色（年度大会员）。
+    name-vip: bool,
+    face: image,
+    face-url: string,
+    pendant: image,
+    pendant-url: string,
+    // 头像角标：0 无、1 个人认证、2 机构认证、3 大会员。
+    badge: int,
+    // 昵称后面的描边小标签。
+    label: string,
+    live: bool,
+    time: string,
+    summary: string,
+    muted: bool,
+    // 未读：0 无、1 数字、2 点。
+    unread: int,
+    unread-text: string,
+    pinned: bool,
+}
+
+// 「⋮」菜单 / 顶栏按钮里的一项。`icon` 按 Rust 的 `ThreeDotKind` 顺序：
+// 0 一键已读、1 清空列表、2 消息设置、3 UP 主小助手、4 通讯录、5 粉丝团助手、6 其他。
+export struct DotItem {
+    title: string,
+    icon: int,
+}
+
+// 长按 / 右键菜单的一项。
+export struct SessionMenuItem {
+    text: string,
+    danger: bool,
+}
+
+export global Whisper {
+    // ---- 顶栏入口（基线 `msgBadge`）：登录才显示。
+    in property <bool> logged-in;
+    // 红点：shown 为假不画；number 为真画数字、否则画点。
+    in property <bool> badge-shown;
+    in property <bool> badge-number;
+    in property <string> badge-text;
+
+    // ---- 顶部四个入口的未读数（顺序同 bili_domain::im_list::MSG_FEED_ENTRIES）。
+    in property <[int]> feed-unread: [0, 0, 0, 0];
+
+    // ---- 列表 0：主列表；列表 1：二级会话列表。
+    in property <[SessionCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    in property <[DotItem]> dots;
+    in property <[DotItem]> outside;
+
+    in property <string> sec-title;
+    in property <[SessionCard]> sec-items;
+    in property <FeedPhase> sec-phase: FeedPhase.loading;
+    in property <string> sec-error;
+    in property <FooterPhase> sec-footer;
+    in property <string> sec-footer-error;
+    in property <int> sec-scroll-token;
+    in property <[DotItem]> sec-dots;
+
+    // ---- 叠层：长按菜单（空数组不显示）与确认框（标题空串不显示）。
+    in property <[SessionMenuItem]> menu-items;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+
+    callback open();
+    callback entry(int);
+    callback login();
+    callback new-fans(bool);
+    callback refresh(int);
+    callback load-more(int);
+    callback retry(int);
+    callback clicked(int, int);
+    callback face-clicked(int, int);
+    callback long-pressed(int, int);
+    // （列表, 是否 outside 那一组, 下标）
+    callback dot(int, bool, int);
+    callback menu-pick(int);
+    callback menu-close();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+// ------------------------------------------------------------ 顶栏入口
+
+// 顶栏的「消息」入口（基线 `msgBadge`：铃铛 + 红点；数字模式数字居中在上，
+// 点模式点在右上）。
+export component MsgEntry inherits Rectangle {
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    Image {
+        source: @image-url("icons/notifications.svg");
+        colorize: Theme.on-surface;
+        width: 24px;
+        height: 24px;
+    }
+
+    if Whisper.badge-shown && Whisper.badge-number: Rectangle {
+        x: (parent.width - self.width) / 2 + 6px;
+        y: 2px;
+        width: max(16px, badge.preferred-width + 8px);
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.error;
+        badge := Text {
+            text: Whisper.badge-text;
+            color: Theme.on-error;
+            font-size: 10px;
+        }
+    }
+    if Whisper.badge-shown && !Whisper.badge-number: Rectangle {
+        x: parent.width - 12px;
+        y: 7px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.error;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// ------------------------------------------------------------ 列表
+
+component DotIcon inherits Image {
+    in property <int> kind;
+    source: kind == 0 ? @image-url("icons/cleaning_services.svg")
+        : kind == 1 ? @image-url("icons/delete_outline.svg")
+        : kind == 2 ? @image-url("icons/settings.svg")
+        : kind == 3 ? @image-url("icons/live_tv.svg")
+        : kind == 4 ? @image-url("icons/account_box.svg")
+        : kind == 5 ? @image-url("icons/notifications.svg")
+        : @image-url("icons/circle_medium.svg");
+    colorize: Theme.on-surface;
+}
+
+// 小红标（基线 Material `Badge`）：有字是胶囊，没字是 6px 的点。
+component RedBadge inherits Rectangle {
+    in property <string> text;
+    width: text == "" ? 6px : max(16px, label.preferred-width + 8px);
+    height: text == "" ? 6px : 16px;
+    border-radius: self.height / 2;
+    background: Theme.error;
+    label := Text {
+        text: root.text;
+        color: Theme.on-error;
+        font-size: 11px;
+    }
+}
+
+component SessionRow inherits Rectangle {
+    in property <SessionCard> item;
+    callback clicked();
+    callback face-clicked();
+    callback long-pressed();
+    // 长按：按下后 500ms 还没松开就算；右键直接算。
+    property <bool> armed;
+    property <bool> swallow-click;
+    background: item.pinned ? Theme.on-inverse-surface.with-alpha(Theme.dark ? 0.4 : 0.8)
+        : touch.has-hover ? Theme.hover-fill : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.long-pressed();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        moved => {
+            root.armed = false;
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.long-pressed();
+        }
+    }
+
+    // 头像（基线 PendantAvatar size 42、角标 14；有挂件时头像缩 6、挂件 1.75 倍）。
+    avatar := Rectangle {
+        property <bool> has-pendant: item.pendant-url != "";
+        property <length> face-size: has-pendant ? 36px : 42px;
+        x: 16px;
+        y: (parent.height - self.height) / 2;
+        width: 42px;
+        height: 42px;
+        Rectangle {
+            width: avatar.face-size;
+            height: avatar.face-size;
+            border-radius: self.width / 2;
+            clip: true;
+            background: Theme.surface-container-highest;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.face;
+                image-fit: ImageFit.cover;
+            }
+        }
+
+        if avatar.has-pendant: Image {
+            width: avatar.face-size * 1.75;
+            height: self.width;
+            source: item.pendant;
+            image-fit: ImageFit.contain;
+        }
+        if item.badge > 0: Rectangle {
+            x: parent.width - 14px;
+            y: parent.height - 14px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            border-width: 1.5px;
+            border-color: Theme.surface;
+            background: item.badge == 1 ? #f5b301 : item.badge == 2 ? #4a9ff5 : #fb7299;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.face-clicked();
+            }
+        }
+    }
+
+    property <length> text-x: avatar.x + avatar.width + 16px;
+
+    // 第一行：昵称、标签、直播中；右边时间。
+    time := Text {
+        x: root.width - self.width - 20px;
+        y: 14px;
+        width: self.preferred-width;
+        text: item.time;
+        font-size: 12px;
+        color: Theme.outline;
+    }
+
+    Rectangle {
+        x: text-x;
+        y: 12px;
+        width: time.x - 5px - self.x;
+        height: 20px;
+        HorizontalLayout {
+            spacing: 5px;
+            alignment: start;
+            Text {
+                text: item.name;
+                font-size: 15px;
+                color: item.name-vip ? #fb7299 : Theme.on-surface;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+                min-width: 0px;
+            }
+
+            if item.label != "": Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: label-text.preferred-width + 6px;
+                height: 15px;
+                border-radius: 3px;
+                border-width: 1px;
+                border-color: Theme.outline;
+                label-text := Text {
+                    text: item.label;
+                    font-size: 10px;
+                    color: Theme.outline;
+                }
+            }
+            if item.live: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: live-text.preferred-width + 6px;
+                height: 15px;
+                border-radius: 3px;
+                background: #fb7299;
+                live-text := Text {
+                    text: "直播中";
+                    font-size: 10px;
+                    color: white;
+                }
+            }
+        }
+    }
+
+    // 第二行：摘要；右边免打扰、「未读」与红标。
+    tail := HorizontalLayout {
+        x: root.width - self.width - 20px;
+        y: 38px;
+        width: self.preferred-width;
+        height: 18px;
+        spacing: 4px;
+        if item.muted: Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: @image-url("icons/notifications_off.svg");
+            colorize: Theme.outline;
+        }
+        if item.unread > 0: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: unread-text.preferred-width + 12px;
+            height: 18px;
+            border-radius: 4px;
+            background: Theme.primary-container;
+            unread-text := Text {
+                text: "未读";
+                font-size: 12px;
+                font-weight: 700;
+                color: Theme.on-secondary-container;
+            }
+        }
+        if item.unread > 0: RedBadge {
+            y: (parent.height - self.height) / 2;
+            text: item.unread == 1 ? item.unread-text : "";
+        }
+    }
+
+    Text {
+        x: text-x;
+        y: 38px;
+        width: tail.x - 4px - self.x;
+        height: 18px;
+        text: item.summary;
+        font-size: 13px;
+        color: Theme.outline;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+
+    // 分隔线（基线 Divider：indent 72、endIndent 20）。
+    Rectangle {
+        x: 72px;
+        y: parent.height - 1px;
+        width: parent.width - 92px;
+        height: 1px;
+        background: #8080801a;
+    }
+}
+
+// 顶部四个消息入口（基线 `_buildTopItems`）。
+component FeedEntries inherits Rectangle {
+    height: 92px;
+    for name[i] in ["回复我的", "@我", "收到的赞", "系统通知"]: Rectangle {
+        x: i * root.width / 4;
+        width: root.width / 4;
+        height: root.height;
+        Rectangle {
+            y: 10px;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            background: Theme.on-inverse-surface;
+            Image {
+                width: 20px;
+                height: 20px;
+                colorize: Theme.primary;
+                source: i == 0 ? @image-url("icons/comment.svg")
+                    : i == 1 ? @image-url("icons/alternate_email.svg")
+                    : i == 2 ? @image-url("icons/favorite_border.svg")
+                    : @image-url("icons/notifications.svg");
+            }
+        }
+
+        if Whisper.feed-unread[i] > 0: RedBadge {
+            x: parent.width / 2 + 22px - self.width / 2 - 2px;
+            y: 8px;
+            text: " \{Whisper.feed-unread[i]} ";
+        }
+        Text {
+            y: 60px;
+            text: name;
+            font-size: 13px;
+            color: Theme.on-surface;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Whisper.entry(i);
+            }
+        }
+    }
+}
+
+// 会话列表：骨架、错误 / 空态、到底加载、页脚。`top-pad` 是列表上方留给
+// 页面自己摆的头部（主列表的四个入口）。
+component SessionList inherits Rectangle {
+    in property <int> list;
+    in property <[SessionCard]> items;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    in property <length> top-pad;
+    property <length> cell-h: 70px;
+
+    changed scroll-token => {
+        sv.content-y = 0;
+    }
+
+    property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
+    property <length> body-h: show-list ? top-pad + items.length * cell-h + 64px + 100px : max(root.height, top-pad + 320px);
+
+    function maybe-load-more() {
+        if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
+            if -sv.content-y + sv.visible-height + cell-h + root.height / 2 >= sv.content-height {
+                Whisper.load-more(list);
+            }
+        }
+    }
+
+    sv := ScrollView {
+        width: root.width;
+        height: root.height;
+        content-height: body-h;
+        @children
+
+        if !show-list && phase == FeedPhase.loading: Rectangle {
+            x: 0;
+            y: top-pad;
+            width: root.width;
+            height: body-h - top-pad;
+            clip: true;
+            for c in 12: Rectangle {
+                x: 0;
+                y: c * cell-h;
+                width: root.width;
+                height: cell-h;
+                Rectangle {
+                    x: 16px;
+                    width: 42px;
+                    height: 42px;
+                    border-radius: 21px;
+                    background: Theme.surface-container-highest;
+                }
+
+                Rectangle {
+                    x: 74px;
+                    y: 18px;
+                    width: min(140px, parent.width - 90px);
+                    height: 13px;
+                    border-radius: 4px;
+                    background: Theme.surface-container-highest;
+                }
+
+                Rectangle {
+                    x: 74px;
+                    y: 40px;
+                    width: min(220px, parent.width - 90px);
+                    height: 12px;
+                    border-radius: 4px;
+                    background: Theme.surface-container-highest;
+                }
+            }
+        }
+        if !show-list && phase != FeedPhase.loading: EmptyState {
+            x: 0;
+            y: top-pad;
+            width: root.width;
+            height: body-h - top-pad;
+            text: phase == FeedPhase.error ? root.error : "没有数据";
+            retry => {
+                Whisper.retry(list);
+            }
+        }
+        if show-list: Footer {
+            x: 0;
+            y: top-pad + items.length * cell-h;
+            width: root.width;
+            height: 64px;
+            footer: root.footer;
+            footer-error: root.footer-error;
+            retry => {
+                Whisper.retry(list);
+            }
+        }
+        for item[i] in (show-list ? items : []): SessionRow {
+            x: 0;
+            y: top-pad + i * cell-h;
+            width: root.width;
+            height: cell-h;
+            item: item;
+            clicked => {
+                Whisper.clicked(list, i);
+            }
+            face-clicked => {
+                Whisper.face-clicked(list, i);
+            }
+            long-pressed => {
+                Whisper.long-pressed(list, i);
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}
+
+// 「⋮」菜单（服务端下发，基线 PopupMenuButton）。
+component DotMenu inherits PopupWindow {
+    in property <int> list;
+    in property <[DotItem]> items;
+    width: 180px;
+    height: items.length * 38px + 16px;
+    Rectangle {
+        border-radius: 10px;
+        background: Theme.surface-container-highest;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Theme.shadow;
+        clip: true;
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+            for d[i] in root.items: Rectangle {
+                height: 38px;
+                background: row-touch.has-hover ? Theme.hover-fill : transparent;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    DotIcon {
+                        y: (parent.height - self.height) / 2;
+                        width: 20px;
+                        height: 20px;
+                        kind: d.icon;
+                    }
+
+                    Text {
+                        text: d.title;
+                        font-size: 13px;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                row-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Whisper.dot(root.list, false, i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 长按 / 右键菜单（基线 SimpleDialog）与确认框。两页共用，挂在 app 根上。
+export component WhisperLayer inherits Rectangle {
+    if Whisper.menu-items.length > 0: Rectangle {
+        background: #00000052;
+        TouchArea {
+            clicked => {
+                Whisper.menu-close();
+            }
+        }
+
+        Rectangle {
+            width: min(root.width - 48px, 280px);
+            height: box.preferred-height;
+            border-radius: 24px;
+            background: Theme.surface-container-highest;
+            clip: true;
+            TouchArea { }
+            box := VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                for m[i] in Whisper.menu-items: MenuRow {
+                    has-icon: false;
+                    height: 46px;
+                    text: m.text;
+                    tint: m.danger ? Theme.error : Theme.on-surface;
+                    clicked => {
+                        Whisper.menu-pick(i);
+                    }
+                }
+            }
+        }
+    }
+    if Whisper.confirm-title != "": ConfirmLayer {
+        title: Whisper.confirm-title;
+        text: Whisper.confirm-text;
+        ok: "确认";
+        accept => {
+            Whisper.confirm-accept();
+        }
+        cancel => {
+            Whisper.confirm-cancel();
+        }
+    }
+}
+
+export component WhisperPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function show-dot-menu() {
+        menu.show();
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: "消息";
+            back => {
+                root.back();
+            }
+            if Whisper.logged-in: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/refresh.svg");
+                clicked => {
+                    Whisper.refresh(0);
+                }
+            }
+            if Whisper.logged-in: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/account_circle.svg");
+                clicked => {
+                    Whisper.new-fans(Theme.dark);
+                }
+            }
+            for d[i] in Whisper.outside: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: out-touch.has-hover ? Theme.hover-fill : transparent;
+                DotIcon {
+                    width: 22px;
+                    height: 22px;
+                    kind: d.icon;
+                }
+
+                out-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Whisper.dot(0, true, i);
+                    }
+                }
+            }
+            if Whisper.dots.length > 0: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    menu.show();
+                }
+            }
+        }
+
+        body := Rectangle {
+            if Whisper.logged-in: SessionList {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                list: 0;
+                items: Whisper.items;
+                phase: Whisper.phase;
+                error: Whisper.error;
+                footer: Whisper.footer;
+                footer-error: Whisper.footer-error;
+                scroll-token: Whisper.scroll-token;
+                top-pad: 92px;
+                FeedEntries {
+                    x: 0;
+                    y: 0;
+                    width: body.width;
+                }
+            }
+            // 未登录（基线进不来：顶栏入口登录才显示；这里给一个登录入口）。
+            if !Whisper.logged-in: VerticalLayout {
+                alignment: center;
+                spacing: 12px;
+                Text {
+                    horizontal-alignment: center;
+                    text: "账号未登录";
+                    color: Theme.outline;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        text: "去登录";
+                        clicked => {
+                            Whisper.login();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    menu := DotMenu {
+        x: root.width - self.width - 8px;
+        y: 48px;
+        list: 0;
+        items: Whisper.dots;
+    }
+}
+
+export component WhisperSecPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function show-dot-menu() {
+        menu.show();
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: Whisper.sec-title;
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/refresh.svg");
+                clicked => {
+                    Whisper.refresh(1);
+                }
+            }
+            if Whisper.sec-dots.length > 0: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    menu.show();
+                }
+            }
+        }
+
+        body := Rectangle {
+            SessionList {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                list: 1;
+                items: Whisper.sec-items;
+                phase: Whisper.sec-phase;
+                error: Whisper.sec-error;
+                footer: Whisper.sec-footer;
+                footer-error: Whisper.sec-footer-error;
+                scroll-token: Whisper.sec-scroll-token;
+                top-pad: 0px;
+            }
+        }
+    }
+
+    menu := DotMenu {
+        x: root.width - self.width - 8px;
+        y: 48px;
+        list: 1;
+        items: Whisper.sec-dots;
+    }
+}

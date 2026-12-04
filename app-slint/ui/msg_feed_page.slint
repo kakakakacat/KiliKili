@@ -1,0 +1,395 @@
+// 回复我的 / @我（#554，EPIC #354 模块 8）。照 Flutter `ReplyMePage` /
+// `AtMePage`：头像、昵称与动作文案、「本次新消息」标签、正文（回复我的还有
+// 被回复的内容与原文摘要）、时间；@我 右边带图。长按 / 右键删除（先确认），
+// 点头像进空间，点条目按 Rust 给的目标跳。右上「设置」进消息设置（随 #559）。
+//
+// 取数、本次新消息标记（bili_domain::msg::FeedUnreadSnapshot）、点开去哪
+// （bili_domain::msg_nav::uri_target）都在 Rust（src/msg_feed.rs），这里只摆放、
+// 把点击交回去。两页共用一个组件，`list` 0 是回复我的、1 是 @我。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { ConfirmLayer } from "history_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { TopBar } from "follow_page.slint";
+import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// 列表里的一条。
+export struct MsgFeedRow {
+    // 标题：昵称、「等人」（回复我的 `is_multi == 1`）、动作文案
+    // （「 对我的视频发布了1条评论」「 在评论中@了我」）。
+    title: [ReplyTextSpan],
+    // 本次新消息。
+    fresh: bool,
+    face: image,
+    face-url: string,
+    // 正文（回复我的：对方说的话；@我：@ 所在的内容，空串不显示）。
+    content: [ReplyTextSpan],
+    has-content: bool,
+    // 回复我的：被回复的那条、根评论（空串不显示）。
+    target: string,
+    root-text: string,
+    time: string,
+    // @我：右边的图。
+    image: image,
+    image-url: string,
+}
+
+export global MsgFeed {
+    // ---- 列表 0：回复我的；列表 1：@我。
+    in property <[MsgFeedRow]> reply-items;
+    in property <FeedPhase> reply-phase: FeedPhase.loading;
+    in property <string> reply-error;
+    in property <FooterPhase> reply-footer;
+    in property <string> reply-footer-error;
+    in property <int> reply-scroll-token;
+
+    in property <[MsgFeedRow]> at-items;
+    in property <FeedPhase> at-phase: FeedPhase.loading;
+    in property <string> at-error;
+    in property <FooterPhase> at-footer;
+    in property <string> at-footer-error;
+    in property <int> at-scroll-token;
+
+    // ---- 删除确认框（空串不显示）。
+    in property <string> confirm-title;
+
+    callback refresh(int);
+    callback load-more(int);
+    callback retry(int);
+    callback clicked(int, int);
+    callback face-clicked(int, int);
+    callback long-pressed(int, int);
+    callback settings(int);
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+component FeedRow inherits Rectangle {
+    in property <MsgFeedRow> item;
+    // 回复我的的正文不限行；@我 最多 3 行（基线 maxLines）。
+    in property <int> content-lines;
+    callback clicked();
+    callback face-clicked();
+    callback long-pressed();
+    // 长按：按下后 500ms 还没松开就算；右键直接算。
+    property <bool> armed;
+    property <bool> swallow-click;
+    property <length> text-x: 16px + 45px + 16px;
+    property <length> trail: item.image-url != "" ? 45px + 16px : 0px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    height: col.preferred-height + 20px;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.long-pressed();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        moved => {
+            root.armed = false;
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.long-pressed();
+        }
+    }
+
+    // 头像（基线 45×45）。
+    Rectangle {
+        x: 16px;
+        y: 12px;
+        width: 45px;
+        height: 45px;
+        border-radius: self.width / 2;
+        clip: true;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.face;
+            image-fit: ImageFit.cover;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.face-clicked();
+            }
+        }
+    }
+
+    col := VerticalLayout {
+        x: text-x;
+        y: 10px;
+        width: root.width - self.x - 20px - trail;
+        height: self.preferred-height;
+        spacing: 4px;
+        // 昵称（主色）+「等人」+ 动作文案。昵称片段带一个占位链接只为染主色，
+        // 点它与点整行一样（基线标题本身没有单独的点击）。
+        ReplyText {
+            spans: item.title;
+            font-size: 14px;
+            text-color: Theme.on-surface-variant;
+            link => {
+                root.clicked();
+            }
+        }
+
+        if item.fresh: HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: fresh-text.preferred-width + 12px;
+                height: 20px;
+                border-radius: 4px;
+                background: Theme.primary-container;
+                fresh-text := Text {
+                    text: "本次新消息";
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: Theme.on-secondary-container;
+                }
+            }
+        }
+        if item.has-content: ReplyText {
+            spans: item.content;
+            max-lines: root.content-lines;
+            font-size: 14px;
+            text-color: root.content-lines > 0 ? Theme.outline : Theme.on-surface;
+        }
+        if item.target != "": Text {
+            text: "| " + item.target;
+            font-size: 12px;
+            color: Theme.outline;
+            overflow: elide;
+        }
+        if item.root-text != "": Text {
+            text: " | " + item.root-text;
+            font-size: 12px;
+            color: Theme.outline;
+            overflow: elide;
+        }
+        Text {
+            text: item.time;
+            font-size: 13px;
+            color: Theme.outline;
+        }
+    }
+
+    if item.image-url != "": Rectangle {
+        x: root.width - 16px - self.width;
+        y: (root.height - self.height) / 2;
+        width: 45px;
+        height: 45px;
+        border-radius: 8px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.image;
+            image-fit: ImageFit.cover;
+        }
+    }
+
+    // 分隔线（基线 Divider：indent 72、endIndent 20）。
+    Rectangle {
+        x: 72px;
+        y: parent.height - 1px;
+        width: parent.width - 92px;
+        height: 1px;
+        background: #8080801a;
+    }
+}
+
+component FeedList inherits Rectangle {
+    in property <int> list;
+    in property <[MsgFeedRow]> items;
+    in property <FeedPhase> phase;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+
+    changed scroll-token => {
+        sv.content-y = 0;
+    }
+
+    property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
+
+    function maybe-load-more() {
+        if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
+            if -sv.content-y + sv.visible-height + root.height / 2 >= sv.content-height {
+                MsgFeed.load-more(list);
+            }
+        }
+    }
+
+    sv := ScrollView {
+        width: root.width;
+        height: root.height;
+        content-height: show-list ? col.preferred-height + 100px : root.height;
+
+        if !show-list && phase == FeedPhase.loading: Rectangle {
+            width: root.width;
+            height: root.height;
+            clip: true;
+            // 骨架（基线 MsgFeedTopSkeleton）。
+            for c in 12: Rectangle {
+                x: 0;
+                y: c * 72px;
+                width: root.width;
+                height: 72px;
+                Rectangle {
+                    x: 16px;
+                    width: 45px;
+                    height: 45px;
+                    border-radius: 22.5px;
+                    background: Theme.surface-container-highest;
+                }
+
+                Rectangle {
+                    x: 77px;
+                    y: 22px;
+                    width: min(100px, parent.width - 90px);
+                    height: 11px;
+                    border-radius: 4px;
+                    background: Theme.surface-container-highest;
+                }
+
+                Rectangle {
+                    x: 77px;
+                    y: 42px;
+                    width: min(125px, parent.width - 90px);
+                    height: 11px;
+                    border-radius: 4px;
+                    background: Theme.surface-container-highest;
+                }
+            }
+        }
+        if !show-list && phase != FeedPhase.loading: EmptyState {
+            width: root.width;
+            height: root.height;
+            text: phase == FeedPhase.error ? root.error : "没有数据";
+            retry => {
+                MsgFeed.retry(list);
+            }
+        }
+        col := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: self.preferred-height;
+            for item[i] in (show-list ? items : []): FeedRow {
+                item: item;
+                content-lines: list == 1 ? 3 : 0;
+                clicked => {
+                    MsgFeed.clicked(list, i);
+                }
+                face-clicked => {
+                    MsgFeed.face-clicked(list, i);
+                }
+                long-pressed => {
+                    MsgFeed.long-pressed(list, i);
+                }
+            }
+            if show-list: Footer {
+                height: 64px;
+                footer: root.footer;
+                footer-error: root.footer-error;
+                retry => {
+                    MsgFeed.retry(list);
+                }
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+        changed content-height => {
+            maybe-load-more();
+        }
+        changed visible-height => {
+            maybe-load-more();
+        }
+    }
+}
+
+// 两页共用：`list` 0 回复我的、1 @我。
+export component MsgFeedPage inherits Rectangle {
+    in property <int> list;
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: list == 0 ? "回复我的" : "@我的";
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/refresh.svg");
+                clicked => {
+                    MsgFeed.refresh(list);
+                }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/settings.svg");
+                clicked => {
+                    MsgFeed.settings(list);
+                }
+            }
+        }
+
+        body := Rectangle {
+            FeedList {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                list: root.list;
+                items: root.list == 0 ? MsgFeed.reply-items : MsgFeed.at-items;
+                phase: root.list == 0 ? MsgFeed.reply-phase : MsgFeed.at-phase;
+                error: root.list == 0 ? MsgFeed.reply-error : MsgFeed.at-error;
+                footer: root.list == 0 ? MsgFeed.reply-footer : MsgFeed.at-footer;
+                footer-error: root.list == 0 ? MsgFeed.reply-footer-error : MsgFeed.at-footer-error;
+                scroll-token: root.list == 0 ? MsgFeed.reply-scroll-token : MsgFeed.at-scroll-token;
+            }
+        }
+    }
+}
+
+// 删除确认框（基线 `showConfirmDialog`），挂在 app 根上。
+export component MsgFeedLayer inherits Rectangle {
+    if MsgFeed.confirm-title != "": ConfirmLayer {
+        title: MsgFeed.confirm-title;
+        ok: "确定";
+        accept => {
+            MsgFeed.confirm-accept();
+        }
+        cancel => {
+            MsgFeed.confirm-cancel();
+        }
+    }
+}

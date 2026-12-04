@@ -86,6 +86,8 @@ struct LiveSel {
     sort_types: Vec<Option<String>>,
     sort_type: Option<String>,
     first_frame: bool,
+    /// 每张卡的房间号（#577），与列表模型同序；点卡片据此进直播间。
+    rooms: Vec<Option<i64>>,
     /// 每张卡的 `(封面, 首帧)` 地址，与列表模型同序；切换时据此换图。
     covers: Vec<(String, String)>,
     scroll_token: i32,
@@ -192,6 +194,8 @@ type AreaIds = (Option<i64>, Option<i64>);
 /// 直播一屏除卡片之外带回来的东西。
 struct LiveExtra {
     hint: LiveFeedEndHint,
+    /// 每张卡的房间号，与 `cards` 同序。
+    rooms: Vec<Option<i64>>,
     /// 每张卡的 `(封面, 首帧)`，与 `cards` 同序。
     covers: Vec<(String, String)>,
     /// 新的顶部分区入口：`(名字, area_v2_id, area_v2_parent_id)`。只有刷新
@@ -307,6 +311,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let live_ui = app.global::<LiveFeed>();
     live_ui.set_areas(area_labels(&[]));
     live_ui.on_activate(activate_live);
+    live_ui.on_open_room(open_live_card);
     live_ui.on_refresh(|| refresh(Kind::Live));
     live_ui.on_load_more(|| load_more(Kind::Live));
     live_ui.on_retry(|| retry(Kind::Live));
@@ -855,6 +860,7 @@ async fn fetch_live(
         cards: cards.iter().map(live_card).collect(),
         live: Some(LiveExtra {
             hint,
+            rooms: cards.iter().map(|c| c.roomid).collect(),
             covers: cards
                 .iter()
                 .map(|c| {
@@ -920,6 +926,7 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
         let model = feed.model.clone();
         let switched = job.live.as_ref().is_some_and(|q| q.to_top);
         if switched && outcome == Outcome::FirstFailed {
+            s.live_sel.rooms.clear();
             s.live_sel.covers.clear();
         }
         with_ui(&app, job.kind, |ui| match (outcome, result) {
@@ -988,6 +995,10 @@ fn apply_live_extra(
     to_top: bool,
 ) {
     let ui = app.global::<LiveFeed>();
+    if replacing {
+        sel.rooms.clear();
+    }
+    sel.rooms.extend(x.rooms);
     if replacing {
         sel.covers = x.covers;
     } else {
@@ -1160,8 +1171,18 @@ fn live_card(item: &LiveRoomCard) -> CardData {
         corner_error: false,
         follow_stat: false,
         cover_url: String::new(),
-        // 直播间是模块 9。
+        // 没有 BV 号：点卡片喊 `open-room`，见 [`open_live_card`]。
         bvid: String::new(),
+    }
+}
+
+/// 点直播标签第 `i` 张卡（基线 `LiveCardVApp` 的 `PageUtils.toLiveRoom(item.roomid)`，
+/// #577）。房间号缺失不响应。
+fn open_live_card(i: i32) {
+    let Ok(i) = usize::try_from(i) else { return };
+    let room = with_state(|s| s.live_sel.rooms.get(i).copied().flatten()).flatten();
+    if let Some(room) = room {
+        crate::live_room::open_live_room(room);
     }
 }
 

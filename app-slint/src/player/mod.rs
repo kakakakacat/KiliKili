@@ -20,6 +20,7 @@ mod fetch;
 mod gesture;
 mod gl;
 mod mpv;
+pub mod shutdown;
 mod sys;
 
 use std::cell::RefCell;
@@ -80,8 +81,12 @@ struct Core {
     /// 用户选的倍速（#399），记在本地存储里，下次打开沿用（基线
     /// `rememberedPlaybackSpeed`）。长按期间不变，松手回到它。
     speed: f64,
-    /// 倍速档位。自定义档位随设置模块（10）做；在那之前用默认表。
+    /// 倍速档位（基线 `Pref.speedList`，倍速设置页 #619 可改）。
     speeds: Vec<f64>,
+    /// 默认长按倍速（基线 `Pref.longPressSpeedDefault`）。
+    long_press_speed: f64,
+    /// 动态长按倍速：长按时按当前倍速翻倍（基线 `enableAutoLongPressSpeed`）。
+    auto_long_press: bool,
     long_pressing: bool,
     last_log: std::time::Instant,
     /// 调试出图（`KK_PLAY_PAUSE_MS`）：播到这个位置暂停一次，让控制层露出来。
@@ -95,6 +100,10 @@ struct Core {
     /// 直播模式（#566）：地址由 [`crate::live_room`] 选好直接给，没有 `plan`、
     /// 不能拖动、不变速、不开空降助手、不报播完。
     live: bool,
+    /// 在播放器里手动切过的清晰度偏好（`VideoQualityPref::after_manual_pick`）。
+    /// 基线记在播放器控制器的 `cacheVideoQa` 上、不写回设置；这里同样只记在
+    /// 本次运行里，设置页改了画质 / HDR 开关时作废（[`quality_settings_changed`]）。
+    manual_quality: Option<bili_core::quality::VideoQualityPref>,
     /// 上一次告诉直播间的「在播」（#567），只在变化时通知。
     live_playing: bool,
 }
@@ -117,8 +126,10 @@ pub fn install(
     session: Arc<Session>,
     store: Rc<Store>,
 ) {
-    let speed = playback_speed::normalize(store.settings().double(KEY_SPEED))
+    let settings = store.settings();
+    let speed = playback_speed::normalize(settings.double(KEY_SPEED))
         .unwrap_or(playback_speed::DEFAULT_PLAY_SPEED);
+    let (speeds, long_press_speed, auto_long_press) = speed_prefs(&settings);
     CORE.with(|cell| {
         *cell.borrow_mut() = Some(Core {
             app: app.as_weak(),
@@ -144,7 +155,9 @@ pub fn install(
             volume_before_mute: 100.0,
             store,
             speed,
-            speeds: playback_speed::DEFAULT_SPEEDS.to_vec(),
+            speeds,
+            long_press_speed,
+            auto_long_press,
             long_pressing: false,
             last_log: std::time::Instant::now(),
             debug_pause_at: None,
@@ -153,6 +166,7 @@ pub fn install(
             ended_notified: false,
             live: false,
             live_playing: false,
+            manual_quality: None,
         });
     });
 
@@ -168,7 +182,13 @@ pub fn install(
     });
     p.on_live_refresh(crate::live_room::refresh);
     p.on_live_routes(crate::live_room::show_routes);
-    p.on_live_block(crate::live_room::dm_block::open);
+    p.on_live_block(|| {
+        if with_core(|c| c.live) == Some(true) {
+            crate::live_room::dm_block::open();
+        } else {
+            crate::settings::dm_block::open();
+        }
+    });
     p.on_close(close);
     p.on_toggle_pause(toggle_pause);
     p.on_seek(seek);
@@ -231,6 +251,8 @@ pub fn install(
         let message = format!("当前渲染后端不支持视频：{e}");
         with_core(|c| c.lib = Some(Err(message)));
     }
+    apply_settings();
+    shutdown::install(app);
 }
 
 /// `KK_PLAY=<bvid>`：启动后直接打开全窗口播放页（`KK_PLAY_CID` 指定分 P）。
@@ -317,6 +339,17 @@ pub fn pause() {
     });
 }
 
+/// 此刻是否在播（定时关闭到点时问，#648；基线 `playerStatus.isPlaying`）。
+pub fn is_playing() -> bool {
+    with_core(|c| {
+        ui(c).is_some_and(|app| {
+            let p = app.global::<Player>();
+            p.get_phase() == PlayerPhase::Ready && !p.get_paused() && !p.get_ended()
+        })
+    })
+    .unwrap_or(false)
+}
+
 /// 直播间开始取流（#566）：停掉在播的，播放区进「加载中」、切到直播模式
 /// （底栏没有进度条）。取到地址后调 [`play_live`]。
 pub fn begin_live() {
@@ -360,9 +393,35 @@ pub fn play_live(url: String) {
     });
 }
 
+/// 设置页改了画质或「HDR 优先」（#617）：之后打开的视频按设置，不再沿用
+/// 播放器里手动切的那档。
+/// 播放器设置（#618）里宿主要提前摆到界面上的几项：启动时与设置页改了之后各调
+/// 一次。
+pub fn apply_settings() {
+    with_core(|c| {
+        let settings = c.store.settings();
+        if let Some(app) = ui(c) {
+            app.global::<Player>()
+                .set_keyboard_control(settings.bool("keyboardControl"));
+        }
+    });
+}
+
+pub fn quality_settings_changed() {
+    with_core(|c| c.manual_quality = None);
+}
+
 fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
     let job = with_core(|c| {
         c.request += 1;
+        // 播放偏好每次打开时按设置读（#617）；桌面恒按 Wi-Fi（基线桌面在
+        // 控制器创建时读 `Pref.defaultVideoQa` 等，不看网络类型）。
+        let settings = c.store.settings();
+        c.prefs = bili_core::prefs::play_prefs(&settings, false);
+        if let Some(q) = c.manual_quality {
+            c.prefs.video_quality = q;
+        }
+        let p1080 = settings.bool("p1080");
         c.target = Some((bvid.clone(), cid));
         c.start_ms = start_ms;
         stop_playback(c);
@@ -378,13 +437,13 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
             p.set_quality_index(-1);
             p.set_frame(slint::Image::default());
         }
-        (c.request, c.rt.clone(), c.session.clone())
+        (c.request, c.rt.clone(), c.session.clone(), p1080)
     });
-    let Some((request, rt, session)) = job else {
+    let Some((request, rt, session, p1080)) = job else {
         return;
     };
     rt.spawn(async move {
-        let result = fetch::fetch(&session, &bvid, cid).await;
+        let result = fetch::fetch(&session, &bvid, cid, p1080).await;
         if result.is_err() {
             // 签名被拒时多半是跨天换了 key，下一次重试重新取（同其他模块）。
             session.invalidate();
@@ -485,15 +544,21 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
             );
         }
     };
+    let settings = c.store.settings();
     if c.player.is_none() {
         let sink = Box::new(UiSink);
-        match MpvPlayer::new(lib, c.gate.clone(), c.volume, sink) {
+        // 硬解、视频同步等（#617）：同基线只在创建播放器时读。
+        let options = bili_core::prefs::mpv_init_options(&settings, cfg!(target_os = "android"));
+        match MpvPlayer::new(lib, c.gate.clone(), c.volume, &options, sink) {
             Ok(player) => c.player = Some(player),
             Err(e) => return fail(c, format!("mpv 初始化失败：{e}")),
         }
     }
+    // 缓冲（#617，基线 `Pref.initBuffer` / `initLiveBuffer`）。
+    let buffer = bili_core::prefs::buffer_options(&settings, c.live, effective_speed(c));
     if let Some(player) = c.player.as_mut() {
         player.set_next_start(start_ms);
+        player.set_next_options(buffer);
     }
     c.pending_open = Some(source);
     c.force_render = true;
@@ -574,6 +639,8 @@ fn close() {
             }
         }
     });
+    // 定时关闭面板随播放器收起；计时本身不停（基线是全局单例）。
+    shutdown::close();
 }
 
 fn toggle_pause() {
@@ -612,9 +679,9 @@ fn seek(fraction: f32) {
     });
 }
 
-/// 方向键快退 / 快进一步的长度：Flutter `Pref.fastForBackwardDuration` 的默认值。
-/// 设置模块（10）做成可调时从设置里读。
-const SEEK_STEP_MS: i64 = 10_000;
+/// 方向键 / 双击快退快进一步的秒数（基线 `Pref.fastForBackwardDuration`，设置页
+/// 「播放器设置」#618 的「双击快进/快退时长」）。基线在播放器创建时读，这里每步都读。
+const KEY_SEEK_STEP: &str = "fastForBackwardDuration";
 
 /// 方向键调音量一步：Flutter 是 0..1 上的 0.1，这里音量是 0..100。
 const VOLUME_STEP: f32 = 10.0;
@@ -625,7 +692,9 @@ fn step_seek(steps: i32) {
         if c.plan.is_none() || c.duration_ms == 0 {
             return;
         }
-        let Some(position_ms) = stepped_position(c.position_ms, c.duration_ms, steps) else {
+        let step_ms = c.store.settings().int(KEY_SEEK_STEP).saturating_mul(1000);
+        let Some(position_ms) = stepped_position(c.position_ms, c.duration_ms, step_ms, steps)
+        else {
             return;
         };
         c.gate.bump();
@@ -635,8 +704,8 @@ fn step_seek(steps: i32) {
 }
 
 /// 快进到底时停在结尾，快退到头停在 0；已经在边上、位置不变时返回 `None`。
-fn stepped_position(position_ms: u64, duration_ms: u64, steps: i32) -> Option<u64> {
-    let delta = SEEK_STEP_MS * i64::from(steps);
+fn stepped_position(position_ms: u64, duration_ms: u64, step_ms: i64, steps: i32) -> Option<u64> {
+    let delta = step_ms.saturating_mul(i64::from(steps));
     let current = i64::try_from(position_ms).unwrap_or(i64::MAX);
     let end = i64::try_from(duration_ms).unwrap_or(i64::MAX);
     let target = u64::try_from(current.saturating_add(delta).clamp(0, end)).unwrap_or(0);
@@ -667,6 +736,12 @@ pub fn seek_to_ms(position_ms: u64) {
 
 /// 记住的倍速（基线 `VideoBoxKey.rememberedPlaybackSpeed`）。
 const KEY_SPEED: &str = bili_domain::settings::keys::REMEMBERED_PLAYBACK_SPEED;
+/// 倍速档位（基线 `VideoBoxKey.speedsList`）。
+pub const KEY_SPEEDS: &str = "speedsList";
+/// 默认长按倍速（基线 `VideoBoxKey.longPressSpeedDefault`）。
+pub const KEY_LONG_PRESS_SPEED: &str = "longPressSpeedDefault";
+/// 动态长按倍速（基线 `SettingBoxKey.enableAutoLongPressSpeed`）。
+pub const KEY_AUTO_LONG_PRESS: &str = "enableAutoLongPressSpeed";
 
 /// 实际该给播放器的倍速：长按中是长按倍速，否则是用户选的。
 fn effective_speed(c: &Core) -> f64 {
@@ -674,8 +749,7 @@ fn effective_speed(c: &Core) -> f64 {
         // 直播恒为 1 倍（基线 `isLive ? 1.0 : _desiredPlaybackSpeed`）。
         1.0
     } else if c.long_pressing {
-        // 「自动长按倍速」（当前倍速 ×2）的开关随设置模块（10）做，基线默认关。
-        playback_speed::long_press_target(c.speed, false, playback_speed::DEFAULT_LONG_PRESS_SPEED)
+        playback_speed::long_press_target(c.speed, c.auto_long_press, c.long_press_speed)
     } else {
         c.speed
     }
@@ -705,6 +779,32 @@ fn show_speed(c: &Core, app: &AppWindow) {
     p.set_speed_index(index.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
     p.set_speed_text(playback_speed::label(speed).into());
     p.set_long_pressing(c.long_pressing);
+}
+
+/// 倍速档位、默认长按倍速与动态长按倍速（基线 `PlPlayerController` 的
+/// `speedList` / `longPressSpeed` / `enableAutoLongPressSpeed`）。
+fn speed_prefs(s: &bili_domain::settings::Settings) -> (Vec<f64>, f64, bool) {
+    let speeds = s
+        .double_list(KEY_SPEEDS)
+        .unwrap_or_else(|| playback_speed::DEFAULT_SPEEDS.to_vec());
+    (
+        speeds,
+        s.double(KEY_LONG_PRESS_SPEED),
+        s.bool(KEY_AUTO_LONG_PRESS),
+    )
+}
+
+/// 倍速设置页（#619）改了档位 / 默认倍速 / 长按倍速：重读并摆到菜单上。
+/// 基线的播放器控制器在打开视频页时读这些值；Slint 的播放器常驻，改了就重读，
+/// 「设为默认倍速」同时改了记住的倍速，这里也跟着换（正在播的视频会立刻变速）。
+pub fn speed_settings_changed() {
+    with_core(|c| {
+        let settings = c.store.settings();
+        (c.speeds, c.long_press_speed, c.auto_long_press) = speed_prefs(&settings);
+        c.speed = playback_speed::normalize(settings.double(KEY_SPEED))
+            .unwrap_or(playback_speed::DEFAULT_PLAY_SPEED);
+        apply_speed(c);
+    });
 }
 
 /// 用户选了一个倍速：生效并记下来。
@@ -798,9 +898,10 @@ fn select_quality(index: usize) {
                     );
                 }
                 // 基线切画质会改 `cacheVideoQa`：之后打开的视频也按这一档（规则见
-                // `VideoQualityPref::after_manual_pick`）。持久化到设置随模块 10，
-                // 这里只记在本进程。
+                // `VideoQualityPref::after_manual_pick`）。基线不写回设置，这里同样
+                // 只记在本次运行（#617）。
                 c.prefs.video_quality = c.prefs.video_quality.after_manual_pick(quality);
+                c.manual_quality = Some(c.prefs.video_quality);
                 show_plan(c, &next);
                 let source = next.source.clone();
                 let resume = c.position_ms;
@@ -1087,12 +1188,12 @@ mod tests {
 
     #[test]
     fn arrow_seek_stays_inside_the_video() {
-        assert_eq!(stepped_position(30_000, 60_000, 1), Some(40_000));
-        assert_eq!(stepped_position(30_000, 60_000, -1), Some(20_000));
-        assert_eq!(stepped_position(55_000, 60_000, 1), Some(60_000));
-        assert_eq!(stepped_position(4_000, 60_000, -1), Some(0));
-        assert_eq!(stepped_position(0, 60_000, -1), None);
-        assert_eq!(stepped_position(60_000, 60_000, 1), None);
+        assert_eq!(stepped_position(30_000, 60_000, 10_000, 1), Some(40_000));
+        assert_eq!(stepped_position(30_000, 60_000, 10_000, -1), Some(20_000));
+        assert_eq!(stepped_position(55_000, 60_000, 10_000, 1), Some(60_000));
+        assert_eq!(stepped_position(4_000, 60_000, 10_000, -1), Some(0));
+        assert_eq!(stepped_position(0, 60_000, 10_000, -1), None);
+        assert_eq!(stepped_position(60_000, 60_000, 10_000, 1), None);
     }
 
     #[test]

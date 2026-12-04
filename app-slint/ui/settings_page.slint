@@ -1,0 +1,909 @@
+// 设置首页（页号 80）、窄屏的分类二级页（页号 81）与设置页通用控件（#615，
+// EPIC #356 模块 10）。
+//
+// 首页对应 Flutter `SettingPage`（lib/pages/setting/view.dart）：顶部搜索框、九个
+// 分类 + WebDAV、切换账号、退出登录（有账号时）、关于。竖屏（宽 ≤ 高）点分类进
+// 二级页；横屏左右 4:6 两栏，右栏显示选中的分类，左栏高亮它，顶栏标题换成分类名。
+//
+// 一行设置对应 `SettingsModel` 的几种：普通项（NormalModel）、开关（SwitchModel，
+// 关着时副标题不变）、分栏开关（SplitModel：整行点进去、右边的开关单独切，开关
+// 关着时整行变灰不可点）、弹出选择（PopupModel，当前值写在副标题位）。对话框
+// 对应 `widgets/*`：单选、多选、有序多选、滑杆、双滑杆、输入框、确认框。
+//
+// 哪一项是什么、当前值、点下去弹什么、写回与校验都在 Rust（src/settings.rs、
+// src/settings/item.rs 与 `bili_domain::settings`），这里只摆放。
+
+import { Theme } from "theme.slint";
+import { Nav } from "nav.slint";
+import { TopBar } from "follow_page.slint";
+import { Slider } from "std-widgets.slint";
+
+export struct SettingCategory {
+    title: string,
+    subtitle: string,
+}
+
+// 一行设置。kind：0 普通、1 开关、2 分栏开关、3 弹出选择。
+export struct SettingItem {
+    kind: int,
+    title: string,
+    subtitle: string,
+    // 开关的状态。
+    on: bool,
+    // 弹出选择的当前项名（副标题位，主色）。
+    value: string,
+    options: [string],
+    selected: int,
+}
+
+// buvid 设置框的一行（#616）：「mid: …」与输入框里的字，输入框双向绑定。
+export struct SettingBuvidRow {
+    label: string,
+    text: string,
+}
+
+export global SettingsUi {
+    // 前 10 项是九个分类 + WebDAV，第 11 项是「关于」。
+    in property <[SettingCategory]> categories;
+    // 有账号时才显示「退出登录」（基线 `_noAccount`）。
+    in property <bool> has-account;
+    // 右栏 / 二级页显示的是第几个分类。
+    in property <int> current;
+    in property <string> pane-title;
+    in property <[SettingItem]> items;
+    // 分类还没迁移过来时的提示；空 = 显示 items。
+    in property <string> placeholder;
+
+    // 对话框：0 无、1 单选、2 多选、3 有序多选、4 滑杆、5 双滑杆、6 输入框、
+    // 7 确认（取消 / 确定）、8 退出登录确认（点错了 / 仅登出 / 确认）、9 只看的
+    // 说明（确认）、10 buvid 设置（#616）。
+    in property <int> dialog;
+    in property <string> dialog-title;
+    in property <string> dialog-text;
+    in property <[string]> dialog-options;
+    // 单选：选中第几项。
+    in property <int> dialog-selected: -1;
+    // 多选：每项 0 / 1；有序多选：每项的序号，0 = 没勾。
+    in property <[int]> dialog-marks;
+    // 单选各项下面的小字（CDN 测速结果，#617）；空列表 = 没有。
+    in property <[string]> dialog-subtitles;
+    in property <float> slider-min;
+    in property <float> slider-max: 1;
+    // 0 = 连续。
+    in property <float> slider-step;
+    in-out property <float> slider1;
+    in-out property <float> slider2;
+    in property <string> slider1-label;
+    in property <string> slider2-label;
+    in property <string> slider1-desc;
+    in property <string> slider2-desc;
+    in-out property <string> input-text;
+    in property <string> input-hint;
+    in property <string> input-suffix;
+    // 正在调登出接口（基线 `SmartDialog.showLoading`）。
+    in property <bool> busy;
+    // buvid 设置框（dialog 10）的各行。
+    in property <[SettingBuvidRow]> buvid-rows;
+    callback buvid-random(int);
+
+    callback open();
+    // 点了第 i 个分类（10 = 关于）。是否进二级页由页面按宽窄决定。
+    callback select(int);
+    callback search();
+    callback switch-account();
+    callback logout();
+
+    callback item-tap(int);
+    // 分栏开关右边的开关。
+    callback item-switch(int);
+    callback popup-pick(int, int);
+
+    callback dialog-pick(int);
+    callback dialog-toggle(int);
+    callback dialog-ok();
+    callback dialog-cancel();
+    // 退出登录确认框的「仅登出」。
+    callback dialog-extra();
+    callback slider-moved(int, float);
+}
+
+// 分隔线以下的一行（基线 `ListTile`：leading 图标、标题 titleMedium、副标题
+// labelMedium outline 色）。
+export component Tile inherits Rectangle {
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <color> subtitle-color: Theme.outline;
+    in property <bool> enabled: true;
+    in property <bool> highlighted;
+    callback clicked(length, length);
+
+    height: max(56px, box.preferred-height);
+    background: highlighted ? Theme.on-inverse-surface
+        : touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked(self.mouse-x, self.mouse-y);
+        }
+    }
+
+    box := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 16px;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            Image {
+                width: 24px;
+                height: 24px;
+                source: root.icon;
+                colorize: root.enabled ? Theme.on-surface-variant : Theme.outline;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-size: 16px;
+                color: root.enabled ? Theme.on-surface : Theme.outline;
+                wrap: word-wrap;
+            }
+
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: 12px;
+                color: root.subtitle-color;
+                wrap: word-wrap;
+            }
+        }
+
+        @children
+    }
+}
+
+// 开关（基线 Material `Switch`，缩到 0.8）。只画，不吃点击：点击由所在的行或
+// 分栏开关的那块处理。
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    width: 42px;
+    height: 26px;
+    border-radius: 13px;
+    background: on ? Theme.primary : Theme.surface-container-highest;
+    border-width: on ? 0px : 2px;
+    border-color: Theme.outline;
+    Rectangle {
+        width: on ? 18px : 13px;
+        height: self.width;
+        border-radius: self.width / 2;
+        x: on ? parent.width - self.width - 4px : 6px;
+        y: (parent.height - self.height) / 2;
+        background: on ? Theme.on-primary : Theme.outline;
+        animate x, width { duration: 120ms; }
+    }
+}
+
+component ItemRow inherits VerticalLayout {
+    in property <int> index;
+    in property <SettingItem> item;
+    if root.item.kind == 0: Tile {
+        title: root.item.title;
+        subtitle: root.item.subtitle;
+        clicked => {
+            SettingsUi.item-tap(root.index);
+        }
+        // 右边的当前值（基线 `NormalModel.getTrailing`，如「弹幕行高」）。
+        if root.item.value != "": VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.item.value;
+                font-size: 14px;
+                color: Theme.on-surface;
+            }
+        }
+    }
+    if root.item.kind == 1: Tile {
+        title: root.item.title;
+        subtitle: root.item.subtitle;
+        clicked => {
+            SettingsUi.item-tap(root.index);
+        }
+        VerticalLayout {
+            alignment: center;
+            Toggle {
+                on: root.item.on;
+            }
+        }
+    }
+    if root.item.kind == 2: HorizontalLayout {
+        Tile {
+            horizontal-stretch: 1;
+            title: root.item.title;
+            subtitle: root.item.subtitle;
+            enabled: root.item.on;
+            clicked => {
+                SettingsUi.item-tap(root.index);
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 1px;
+                height: 25px;
+                background: Theme.outline.with-alpha(0.3);
+            }
+        }
+
+        Rectangle {
+            width: 70px;
+            Toggle {
+                x: 4px;
+                on: root.item.on;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    SettingsUi.item-switch(root.index);
+                }
+            }
+        }
+    }
+    if root.item.kind == 3: Rectangle {
+        property <length> menu-x;
+        property <length> menu-y;
+        height: tile.height;
+        tile := Tile {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            title: root.item.title;
+            subtitle: root.item.value;
+            subtitle-color: Theme.primary;
+            clicked(x, y) => {
+                parent.menu-x = max(0px, min(x, self.width - 200px));
+                parent.menu-y = y;
+                menu.show();
+            }
+        }
+
+        // 基线 `showMenu`：贴着点击位置弹出，选中项高亮。
+        menu := PopupWindow {
+            x: parent.menu-x;
+            y: parent.menu-y;
+            width: 200px;
+            Rectangle {
+                border-radius: 4px;
+                background: Theme.surface-container-highest;
+                drop-shadow-blur: 8px;
+                drop-shadow-color: #00000040;
+                VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    for o[k] in root.item.options: Rectangle {
+                        height: 44px;
+                        background: k == root.item.selected ? Theme.on-surface.with-alpha(0.1)
+                            : opt.has-hover ? Theme.hover-fill : transparent;
+                        Text {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            text: o;
+                            font-size: 14px;
+                            color: Theme.on-surface;
+                            vertical-alignment: center;
+                        }
+
+                        opt := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                SettingsUi.popup-pick(root.index, k);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 一个分类的设置项列表（基线 `CommonSetting`），或还没迁移时的提示。
+export component SettingPane inherits Rectangle {
+    // 下面的 Flickable 不在布局里，几何显式给。
+    if SettingsUi.placeholder != "": Text {
+        x: 24px;
+        y: 0;
+        width: parent.width - 48px;
+        height: parent.height;
+        text: SettingsUi.placeholder;
+        font-size: 14px;
+        color: Theme.outline;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if SettingsUi.placeholder == "": Flickable {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        // 底下留白（基线 bottom: padding.bottom + 100）。
+        content-height: list.preferred-height + 100px;
+        list := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: self.preferred-height;
+            alignment: start;
+            for it[i] in SettingsUi.items: ItemRow {
+                index: i;
+                item: it;
+            }
+        }
+    }
+}
+
+// 首页左栏（基线 `_buildList`）。
+component HomeList inherits Flickable {
+    in property <bool> wide;
+    callback picked(int);
+    property <[image]> icons: [
+        @image-url("icons/shield.svg"),
+        @image-url("icons/thumb_up.svg"),
+        @image-url("icons/play_circle.svg"),
+        @image-url("icons/player_play.svg"),
+        @image-url("icons/danmaku.svg"),
+        @image-url("icons/comment.svg"),
+        @image-url("icons/motion_photos_on.svg"),
+        @image-url("icons/theme_light.svg"),
+        @image-url("icons/widgets.svg"),
+        @image-url("icons/folder.svg"),
+        @image-url("icons/info.svg"),
+    ];
+    content-height: col.preferred-height + 100px;
+    col := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: self.preferred-height;
+        alignment: start;
+        // 搜索框（基线圆角 50 的 onInverseSurface 胶囊，点了进设置搜索）。
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 8px;
+            Rectangle {
+                height: 36px;
+                border-radius: 18px;
+                background: search-touch.has-hover ? Theme.on-inverse-surface.darker(0.04) : Theme.on-inverse-surface;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 18px;
+                            height: 18px;
+                            source: @image-url("icons/search.svg");
+                            colorize: Theme.on-surface;
+                        }
+                    }
+
+                    Text {
+                        text: "搜索";
+                        font-size: 14px;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                    }
+                }
+
+                search-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        SettingsUi.search();
+                    }
+                }
+            }
+        }
+
+        for c[i] in SettingsUi.categories: VerticalLayout {
+            if i < 10: Tile {
+                has-icon: true;
+                icon: root.icons[i];
+                title: c.title;
+                subtitle: c.subtitle;
+                highlighted: root.wide && SettingsUi.current == i;
+                clicked => {
+                    root.picked(i);
+                }
+            }
+            if i == 9: Tile {
+                has-icon: true;
+                icon: @image-url("icons/account_switch.svg");
+                title: "切换账号";
+                clicked => {
+                    SettingsUi.switch-account();
+                }
+            }
+            if i == 9 && SettingsUi.has-account: Tile {
+                has-icon: true;
+                icon: @image-url("icons/login.svg");
+                title: "退出登录";
+                clicked => {
+                    SettingsUi.logout();
+                }
+            }
+            if i == 10: Tile {
+                has-icon: true;
+                icon: root.icons[i];
+                title: c.title;
+                highlighted: root.wide && SettingsUi.current == i;
+                clicked => {
+                    root.picked(i);
+                }
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    // 基线 `MediaQuery.sizeOf(context).isPortrait`：宽 ≤ 高。
+    property <bool> wide: root.width > root.height;
+
+    VerticalLayout {
+        TopBar {
+            title: root.wide ? SettingsUi.pane-title : "设置";
+            back => {
+                root.back();
+            }
+        }
+
+        // Flickable 放进布局时内容宽度会跟着首选宽度走，所以拿出布局、显式给
+        // 几何（见 #388 的坑）。
+        body := Rectangle {
+            vertical-stretch: 1;
+            if !root.wide: HomeList {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                wide: false;
+                picked(i) => {
+                    root.pick(i);
+                }
+            }
+            if root.wide: HomeList {
+                x: 0;
+                y: 0;
+                width: body.width * 0.4;
+                height: body.height;
+                wide: true;
+                picked(i) => {
+                    root.pick(i);
+                }
+            }
+            if root.wide: Rectangle {
+                x: body.width * 0.4;
+                y: 0;
+                width: 1px;
+                height: body.height;
+                background: Theme.outline.with-alpha(0.1);
+            }
+            if root.wide: SettingPane {
+                x: body.width * 0.4 + 1px;
+                y: 0;
+                width: body.width * 0.6 - 1px;
+                height: body.height;
+            }
+        }
+    }
+
+    // 基线 `_toPage`：竖屏进二级页（页号 81），横屏只换右栏。宽窄是布局的事，
+    // 留在宿主；右栏摆什么由 Rust 的 `select` 决定。
+    function pick(i: int) {
+        SettingsUi.select(i);
+        if !root.wide {
+            Nav.open-page(81);
+        }
+    }
+}
+
+// 窄屏的分类二级页（基线 `CommonSetting(showAppBar: true)`）。
+export component SettingCategoryPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    VerticalLayout {
+        TopBar {
+            title: SettingsUi.pane-title;
+            back => {
+                root.back();
+            }
+        }
+
+        SettingPane {
+            vertical-stretch: 1;
+        }
+    }
+}
+
+component DlgButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.primary;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 40px;
+    width: t.preferred-width + 24px;
+    border-radius: 20px;
+    background: touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
+    t := Text {
+        text: root.text;
+        font-size: 14px;
+        color: root.enabled ? root.tint : Theme.outline;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 单选 / 多选 / 有序多选的一行。mark：单选 0/1、多选 0/1、有序多选为序号。
+component ChoiceRow inherits Rectangle {
+    in property <string> text;
+    // 选项下面的小字（基线 `RadioListTile.subtitle`，13px、单行）。
+    in property <string> subtitle;
+    // 0 单选、1 多选、2 有序多选。
+    in property <int> style;
+    in property <int> mark;
+    callback clicked();
+    height: max(48px, texts.preferred-height + 16px);
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 24px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            if root.style == 0: Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                border-width: 2px;
+                border-color: root.mark > 0 ? Theme.primary : Theme.on-surface-variant;
+                if root.mark > 0: Rectangle {
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    background: Theme.primary;
+                }
+            }
+            if root.style != 0: Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 2px;
+                border-width: root.mark > 0 ? 0px : 2px;
+                border-color: Theme.on-surface-variant;
+                background: root.mark > 0 ? Theme.primary : transparent;
+                if root.mark > 0 && root.style == 1: Image {
+                    width: 16px;
+                    height: 16px;
+                    source: @image-url("icons/check.svg");
+                    colorize: Theme.on-primary;
+                }
+                if root.mark > 0 && root.style == 2: Text {
+                    text: root.mark;
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: Theme.on-primary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        texts := VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.text;
+                font-size: 16px;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: 13px;
+                color: Theme.on-surface-variant;
+                overflow: elide;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component SliderBlock inherits VerticalLayout {
+    in property <string> desc;
+    in property <string> label;
+    in-out property <float> value;
+    callback moved(float);
+    spacing: 4px;
+    if root.desc != "": Text {
+        text: root.desc;
+        font-size: 14px;
+        color: Theme.on-surface;
+        horizontal-alignment: center;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        Slider {
+            horizontal-stretch: 1;
+            minimum: SettingsUi.slider-min;
+            maximum: SettingsUi.slider-max;
+            step: SettingsUi.slider-step > 0 ? SettingsUi.slider-step : (SettingsUi.slider-max - SettingsUi.slider-min) / 100;
+            value <=> root.value;
+            changed(v) => {
+                root.moved(v);
+            }
+        }
+
+        Text {
+            min-width: 56px;
+            text: root.label;
+            font-size: 14px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+// 设置页的对话框层（基线 `AlertDialog` 系列）。叠在设置首页 / 二级页上面。
+export component SettingsDialogLayer inherits Rectangle {
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            if !SettingsUi.busy {
+                SettingsUi.dialog-cancel();
+            }
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 340px);
+        height: min(box.preferred-height, root.height - 48px);
+        border-radius: 24px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        TouchArea { }
+        box := VerticalLayout {
+            padding-top: 24px;
+            padding-bottom: 12px;
+            spacing: 12px;
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                Text {
+                    text: SettingsUi.dialog-title;
+                    font-size: 22px;
+                    color: Theme.on-surface;
+                    wrap: word-wrap;
+                }
+            }
+
+            if SettingsUi.dialog-text != "" && SettingsUi.dialog != 9: HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                Text {
+                    text: SettingsUi.dialog-text;
+                    font-size: 14px;
+                    color: Theme.on-surface-variant;
+                    wrap: word-wrap;
+                }
+            }
+
+            if SettingsUi.dialog >= 1 && SettingsUi.dialog <= 3: Flickable {
+                height: min(opts.preferred-height, 360px);
+                content-height: opts.preferred-height;
+                opts := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: box.width;
+                    height: self.preferred-height;
+                    for o[k] in SettingsUi.dialog-options: ChoiceRow {
+                        text: o;
+                        subtitle: k < SettingsUi.dialog-subtitles.length ? SettingsUi.dialog-subtitles[k] : "";
+                        style: SettingsUi.dialog - 1;
+                        mark: SettingsUi.dialog == 1 ? (k == SettingsUi.dialog-selected ? 1 : 0) : SettingsUi.dialog-marks[k];
+                        clicked => {
+                            if SettingsUi.dialog == 1 {
+                                SettingsUi.dialog-pick(k);
+                            } else {
+                                SettingsUi.dialog-toggle(k);
+                            }
+                        }
+                    }
+                }
+            }
+            // 只看的长说明（「了解账号模式」），可滚动。
+            if SettingsUi.dialog == 9: Flickable {
+                height: min(info.preferred-height, 360px);
+                content-height: info.preferred-height;
+                info := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: box.width;
+                    height: self.preferred-height;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    Text {
+                        text: SettingsUi.dialog-text;
+                        font-size: 14px;
+                        color: Theme.on-surface-variant;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            // buvid 设置：每行「mid: …」+ 输入框 +「随机」。
+            if SettingsUi.dialog == 10: Flickable {
+                height: min(rows.preferred-height, 360px);
+                content-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: box.width;
+                    height: self.preferred-height;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 8px;
+                    for r[k] in SettingsUi.buvid-rows: VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: r.label;
+                            font-size: 16px;
+                            color: Theme.on-surface;
+                        }
+
+                        HorizontalLayout {
+                            height: 40px;
+                            spacing: 4px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 4px;
+                                border-width: 1px;
+                                border-color: field.has-focus ? Theme.primary : Theme.outline;
+                                field := TextInput {
+                                    x: 8px;
+                                    width: parent.width - 16px;
+                                    height: parent.height;
+                                    text <=> r.text;
+                                    font-size: 13px;
+                                    color: Theme.on-surface;
+                                    selection-background-color: Theme.primary-container;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                }
+                            }
+
+                            DlgButton {
+                                text: "随机";
+                                clicked => {
+                                    SettingsUi.buvid-random(k);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if SettingsUi.dialog == 4 || SettingsUi.dialog == 5: SliderBlock {
+                desc: SettingsUi.slider1-desc;
+                label: SettingsUi.slider1-label;
+                value <=> SettingsUi.slider1;
+                moved(v) => {
+                    SettingsUi.slider-moved(0, v);
+                }
+            }
+            if SettingsUi.dialog == 5: SliderBlock {
+                desc: SettingsUi.slider2-desc;
+                label: SettingsUi.slider2-label;
+                value <=> SettingsUi.slider2;
+                moved(v) => {
+                    SettingsUi.slider-moved(1, v);
+                }
+            }
+            if SettingsUi.dialog == 6: HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 8px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 40px;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: input.has-focus ? Theme.primary : Theme.outline;
+                    Text {
+                        x: 12px;
+                        visible: input.text == "";
+                        text: SettingsUi.input-hint;
+                        font-size: 14px;
+                        color: Theme.outline;
+                    }
+
+                    input := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text <=> SettingsUi.input-text;
+                        font-size: 14px;
+                        color: Theme.on-surface;
+                        selection-background-color: Theme.primary-container;
+                        vertical-alignment: center;
+                        single-line: true;
+                        init => {
+                            self.focus();
+                        }
+                        accepted => {
+                            SettingsUi.dialog-ok();
+                        }
+                    }
+                }
+
+                if SettingsUi.input-suffix != "": Text {
+                    text: SettingsUi.input-suffix;
+                    font-size: 14px;
+                    color: Theme.on-surface-variant;
+                    vertical-alignment: center;
+                }
+            }
+            // 单选点了就关（基线 `RadioGroup.onChanged` 直接 pop），没有按钮。
+            if SettingsUi.dialog >= 2: HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                alignment: end;
+                spacing: 4px;
+                if SettingsUi.dialog != 9: DlgButton {
+                    text: SettingsUi.dialog == 8 ? "点错了" : "取消";
+                    tint: Theme.outline;
+                    enabled: !SettingsUi.busy;
+                    clicked => {
+                        SettingsUi.dialog-cancel();
+                    }
+                }
+
+                if SettingsUi.dialog == 8: DlgButton {
+                    text: "仅登出";
+                    tint: Theme.error;
+                    enabled: !SettingsUi.busy;
+                    clicked => {
+                        SettingsUi.dialog-extra();
+                    }
+                }
+                DlgButton {
+                    text: SettingsUi.busy ? "正在登出…" : SettingsUi.dialog == 8 || SettingsUi.dialog == 9 ? "确认" : "确定";
+                    enabled: !SettingsUi.busy;
+                    clicked => {
+                        SettingsUi.dialog-ok();
+                    }
+                }
+            }
+        }
+    }
+}

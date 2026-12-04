@@ -54,6 +54,7 @@
 //!   `accounts` 打开账号管理页（#409），`account=动作` 操作它（见
 //!   `accounts::debug_run`，`assign=槽位:第几个` 的冒号与 `KK_NAV` 的分隔不冲突，
 //!   只按第一个冒号切）。
+//!   `settings` 打开设置首页，`settings-…` 见 `settings::debug_run`（#615）。
 //!   `devices` 打开登录设备页，`log=n` 打开
 //!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
 //!   `mine` 打开「我的」页，`incognito` 点一下它的无痕按钮（#421；横条用
@@ -130,6 +131,8 @@
 //!   `KK_CREDENTIALS=文件` 换一份凭据文件（见 `credentials.rs`）。
 //! - `KK_CACHE_DIR=目录`：封面磁盘缓存放这里（`disk_cache.rs`），验冷启动或别碰
 //!   真实缓存时用。
+//!   `KK_NAV=…:upkeep-cache|upkeep-clear|upkeep-update|upkeep-cdn` 跑缓存大小 /
+//!   清除、检查更新与 CDN 测速（#611，`upkeep.rs`）。
 //! - `KK_DYN_FIXTURE=文件`：动态页（#490）不发请求、当作已登录，摆这份
 //!   `feed/all` 响应（出图用），配合 `KK_NAV=…:dyn`、`dyn-tab=n`。
 //! - `KK_VOTE_FIXTURE=文件`：投票面板（#491）不发请求，摆这份 `vote_info` 响应，
@@ -223,6 +226,7 @@ mod retry;
 mod search;
 mod search_result;
 mod session;
+mod settings;
 mod share;
 mod space;
 mod space_action;
@@ -241,6 +245,7 @@ mod sub;
 mod theme;
 mod toast;
 mod topic;
+mod upkeep;
 mod user_logs;
 mod whisper;
 mod window;
@@ -337,6 +342,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     antifraud::install(&app, rt.handle().clone(), session.clone(), store.clone());
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());
+    settings::install(&app, rt.handle().clone(), session.clone(), store.clone());
     user_logs::install(&app, rt.handle().clone(), session.clone());
     // 「我的」页要知道评论记录开没开（入口按钮），先装（#432）。
     my_reply::install(
@@ -418,6 +424,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store.clone(),
     );
+    upkeep::install(rt.handle().clone(), session.clone(), &store, &covers);
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
@@ -543,6 +550,11 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     live_room::debug_run(&app, &action);
                 }
+            } else if action.starts_with("upkeep-") {
+                // 缓存大小 / 清除、检查更新、CDN 测速（#611，见 `upkeep.rs`）。
+                if let Some(app) = weak.upgrade() {
+                    upkeep::debug_run(&app, &action);
+                }
             } else if let Some(a) = action.strip_prefix("share=") {
                 // 分享菜单（#389）：`menu` 弹出菜单出图，其余直接执行并读回剪贴板。
                 if let Some(app) = weak.upgrade() {
@@ -556,6 +568,11 @@ fn schedule_nav(app: &AppWindow) {
                 // `report=n` / `delete=n`，只开面板、不发请求。
                 if let Some(app) = weak.upgrade() {
                     reply_write::debug_run(&app, a);
+                }
+            } else if action.starts_with("shutdown") {
+                // 定时关闭（#648），见 `player::shutdown::debug_run`。
+                if let Some(app) = weak.upgrade() {
+                    player::shutdown::debug_run(&app, &action);
                 }
             } else if action == "sponsor-post" {
                 // 打开空降助手的提交面板（#388 出图用）。
@@ -717,6 +734,8 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 黑名单（#431），见 `blacklist::debug_run`。
                 blacklist::debug_run(rest);
+            } else if settings::debug_run(&action) {
+                // 设置首页与通用控件（#615），见 `settings::debug_run`。
             } else if whisper::debug_run(&action) {
                 // 消息页（#553），见 `whisper::debug_run`。
             } else if msg_feed::debug_run(&action) {

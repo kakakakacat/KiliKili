@@ -6,8 +6,10 @@
 
 pub mod account;
 pub mod antifraud;
+pub mod app_update;
 pub mod article;
 pub mod audio;
+pub mod audio_queue;
 pub mod danmaku;
 pub mod danmaku_filter;
 pub mod dial_prefix;
@@ -32,6 +34,7 @@ pub mod im_content;
 pub mod im_list;
 pub mod im_setting;
 pub mod im_share;
+pub mod link_route;
 pub mod list_retry;
 pub mod live;
 pub mod live_area;
@@ -64,6 +67,7 @@ pub mod search;
 pub mod search_filter;
 pub mod session;
 pub mod settings;
+pub mod shutdown_timer;
 pub mod space;
 pub mod space_rank;
 pub mod space_rules;

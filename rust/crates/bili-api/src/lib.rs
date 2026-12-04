@@ -30,8 +30,10 @@
 
 pub mod account_request;
 pub mod antifraud;
+pub mod app_update;
 pub mod article;
 pub mod audio;
+pub mod cdn_speed;
 pub mod client;
 pub mod danmaku;
 pub mod danmaku_filter;
@@ -79,6 +81,7 @@ pub mod request;
 pub mod search;
 pub mod search_suggest;
 pub mod search_text;
+pub mod short_link;
 pub mod space;
 pub mod sponsor_block;
 pub mod subtitle;

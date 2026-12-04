@@ -23,6 +23,7 @@
 //! 少数带规则的专用访问器（[`Settings::rcmd_source`] 这类），改一项只动表里
 //! 一行。
 
+pub mod control;
 pub mod table;
 
 use std::collections::BTreeMap;
@@ -63,6 +64,9 @@ pub mod keys {
     pub const THEME_MODE: &str = "themeMode";
     pub const LIVE_STREAM: &str = "liveStream";
     pub const FOLLOW_ORDER_TYPE: &str = "followOrderType";
+    pub const MAX_CACHE_SIZE: &str = "maxCacheSize";
+    pub const AUTO_UPDATE: &str = "autoUpdate";
+    pub const CDN_SPEED_TEST: &str = "cdnSpeedTest";
 }
 
 /// 设置存在基线的哪个 Hive 箱里。导出 JSON 按箱分组（与 Flutter 的
@@ -888,8 +892,11 @@ mod tests {
             s.set("retryCount", 9_i64),
             Err(SettingError::OutOfRange("retryCount".into()))
         );
-        assert!(s.set("minPlayForRcmd", 70_i64).is_err());
-        assert!(s.set("minPlayForRcmd", 500_i64).is_ok());
+        assert!(s.set("defaultVideoQa", 1_i64).is_err());
+        assert!(s.set("defaultVideoQa", 80_i64).is_ok());
+        // 「选一个或自定义」的项预设之外也能写（#615），负数不行。
+        assert!(s.set("minPlayForRcmd", 70_i64).is_ok());
+        assert!(s.set("minPlayForRcmd", -1_i64).is_err());
         assert!(s.set("themeMode", 3_i64).is_err());
         assert!(s.set("uiScale", f64::NAN).is_err());
         assert!(s.set("mineTabs", vec![1_i64, 1]).is_err());

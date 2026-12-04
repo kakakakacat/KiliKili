@@ -29,9 +29,8 @@ pub const REQUEST_QUALITY: i64 = 129;
 ///
 /// [`Default`] 是 Flutter 基线在**桌面**上的默认值（`Pref.defaultVideoQa`
 /// 等，`lib/utils/storage_pref.dart`）；移动端在蜂窝网络下另有一组默认值，
-/// 随移动端胶水另做。偏好的持久化与设置页是模块 10 的事，在那之前 Slint
-/// 宿主一律用这组默认值。**改这里要同步改上面那几个 Dart 默认值**，否则两个
-/// 宿主起播的清晰度不一样。
+/// 随移动端胶水另做。Slint 宿主按设置装配（`crate::prefs::play_prefs`，
+/// #617），这组值即设置项表的默认值。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayPrefs {
     /// 偏好画质：上限加「HDR 优先」（#586）。基线是单个档位代码

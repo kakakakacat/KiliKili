@@ -20,6 +20,7 @@ export { Player, PlayerPhase, QualityItem } from "player.slint";
 export { Episodes, EpisodeRow } from "episodes.slint";
 export { Danmaku, DanmakuItem } from "danmaku.slint";
 export { Sponsor, SponsorCategory, SponsorDraft, SponsorItem, SponsorMark, SponsorPrompt } from "sponsor.slint";
+export { Shutdown } from "shutdown.slint";
 export { ReplyTextSpan, ReplyTextRun, ReplyTextLayout, ReplyTextEngine } from "reply_text.slint";
 export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slint";
 export { ReplyWrite, EmotePack, EmoteCell, ReportRow } from "reply_write.slint";
@@ -87,6 +88,8 @@ import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
 import { LiveDmBlockPage } from "live_dm_block.slint";
+import { DanmakuBlockPage } from "danmaku_block.slint";
+export { DanmakuBlock } from "danmaku_block.slint";
 export { LiveDmBlock } from "live_dm_block.slint";
 export { LiveRoom, LiveRouteRow } from "live_room.slint";
 export { LiveSend, LiveEmotePack, LiveEmoteCell } from "live_send.slint";
@@ -110,7 +113,15 @@ export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detai
 import { WhisperSettingPage, WhisperSetting } from "whisper_setting.slint";
 export { WhisperSetting } from "whisper_setting.slint";
 import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
+import { SettingsPage, SettingCategoryPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
+export { SettingsUi, SettingCategory, SettingItem, SettingBuvidRow } from "settings_page.slint";
+import { SpeedSettingPage, FsScSettingPage, SpeedSetting, FsScSetting } from "play_sub_settings.slint";
+export { SpeedSetting, FsScSetting } from "play_sub_settings.slint";
 export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
+import { ContactPage } from "contact.slint";
+import { PmShareLayer, PmShare } from "pm_share.slint";
+export { Contact } from "contact.slint";
+export { PmShare, ShareUser } from "pm_share.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
@@ -369,6 +380,8 @@ export component AppWindow inherits Window {
             Fav.open();
         } else if p == 39 {
             DynFeed.opened();
+        } else if p == 80 {
+            SettingsUi.open();
         }
     }
 
@@ -1219,6 +1232,14 @@ export component AppWindow inherits Window {
             }
         }
 
+        // 通讯录（#560）：分享面板选人、消息页「⋮」菜单的「通讯录」。
+        ContactPage {
+            visible: page == 67;
+            back => {
+                root.back();
+            }
+        }
+
         // 直播「全部标签」（#572）。
         if page == 64: LiveAreaPage {
             back => {
@@ -1229,6 +1250,35 @@ export component AppWindow inherits Window {
         // 直播分区详情（#573）。
         LiveAreaDetailPage {
             visible: page == 70;
+            back => {
+                root.back();
+            }
+        }
+
+        // 设置首页与分类二级页（#615）。
+        if page == 80: SettingsPage {
+            back => {
+                root.back();
+            }
+        }
+        if page == 81: SettingCategoryPage {
+            back => {
+                root.back();
+            }
+        }
+        // 播放器设置的两个子页：倍速设置、全屏 SuperChat 设置（#619）。
+        if page == 82: SpeedSettingPage {
+            back => {
+                root.back();
+            }
+        }
+        if page == 83: FsScSettingPage {
+            back => {
+                root.back();
+            }
+        }
+        // 弹幕屏蔽页（#620）：弹幕设置与播放器底栏进来。
+        if page == 84: DanmakuBlockPage {
             back => {
                 root.back();
             }
@@ -1370,6 +1420,18 @@ export component AppWindow inherits Window {
 
     // 收到的赞的长按菜单与确认框、系统通知的删除确认框（src/msg_like.rs，#555）。
     MsgLikeLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 设置页的对话框（src/settings.rs，#615）。
+    if (page == 80 || page == 81 || page == 82) && SettingsUi.dialog != 0: SettingsDialogLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 「分享至消息」面板（src/whisper/pm_share.rs，#560），叠在所有页面上面。
+    if PmShare.shown: PmShareLayer {
         width: 100%;
         height: 100%;
     }

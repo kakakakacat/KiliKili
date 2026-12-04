@@ -1,0 +1,301 @@
+// 定时关闭面板（#648，基线 `ShutdownTimerService.showScheduleExitDialog`）。
+//
+// 规则在 `bili_domain::shutdown_timer`，由 src/player/shutdown.rs 写进 `Shutdown`；
+// 这里只画。叠在播放器上（视频与直播间共用），播放器全屏时同样可用。
+
+import { Switch, SpinBox } from "std-widgets.slint";
+
+export global Shutdown {
+    // ---- Rust 写入 ----
+    in property <bool> panel-open;
+    // 直播间没有「额外等待视频播放完毕」。
+    in property <bool> live;
+    in property <[string]> options;
+    // 打勾的那一档；-1 没有。
+    in property <int> selected: -1;
+    in property <bool> wait-until-completed;
+    in property <[string]> actions;
+    in property <int> action-index;
+    // 倒计时（「mm:ss」或「当前播放结束后关闭」）；空串不显示。
+    in property <string> countdown;
+    in property <bool> picker-open;
+    in-out property <int> picker-hours;
+    in-out property <int> picker-minutes;
+    in property <int> max-hours: 24;
+    in property <int> max-minutes: 59;
+
+    // ---- 意图 ----
+    callback open();
+    callback close();
+    callback pick(int);
+    callback open-picker();
+    callback picker-done(bool /* 确认 */);
+    callback toggle-wait();
+    callback select-action(int);
+}
+
+component Row inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback clicked();
+    height: 40px;
+    background: touch.has-hover ? #ffffff22 : transparent;
+    Text {
+        x: 20px;
+        text: root.text;
+        color: white;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    if root.checked: Image {
+        x: parent.width - self.width - 20px;
+        width: 20px;
+        height: 20px;
+        source: @image-url("icons/check.svg");
+        colorize: #fb7299;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    width: label.preferred-width + 16px;
+    height: 28px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.selected ? #fb7299 : #ffffff55;
+    background: root.selected ? #fb729922 : transparent;
+    label := Text {
+        text: root.text;
+        color: root.selected ? #fb7299 : white;
+        font-size: 13px;
+    }
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component ShutdownLayer inherits Rectangle {
+    background: #00000066;
+    // 点空白处关（基线底部弹层同）。
+    TouchArea {
+        clicked => {
+            if Shutdown.picker-open {
+                Shutdown.picker-done(false);
+            } else {
+                Shutdown.close();
+            }
+        }
+    }
+
+    card := Rectangle {
+        width: min(512px, root.width - 24px);
+        height: min(body.preferred-height, root.height - 24px);
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 12px;
+        border-radius: 12px;
+        background: #202020;
+        clip: true;
+        // 吞掉卡片里的点击，别漏到背后关面板。
+        TouchArea { }
+
+        Flickable {
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                width: card.width;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                Rectangle {
+                    height: 30px;
+                    Text {
+                        text: "定时关闭";
+                        color: white;
+                        font-size: 14px;
+                    }
+
+                    Text {
+                        x: parent.width - self.width - 16px;
+                        text: Shutdown.countdown;
+                        color: white;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    height: 6px;
+                }
+
+                for label[i] in Shutdown.options: Row {
+                    text: label;
+                    checked: i == Shutdown.selected;
+                    clicked => {
+                        Shutdown.pick(i);
+                    }
+                }
+                Row {
+                    text: "自定义";
+                    clicked => {
+                        Shutdown.open-picker();
+                    }
+                }
+
+                if !Shutdown.live: Rectangle {
+                    height: 40px;
+                    background: wait-touch.has-hover ? #ffffff22 : transparent;
+                    Text {
+                        x: 20px;
+                        text: "额外等待视频播放完毕";
+                        color: white;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+
+                    wait-touch := TouchArea {
+                        clicked => {
+                            Shutdown.toggle-wait();
+                        }
+                    }
+
+                    Switch {
+                        x: parent.width - self.width - 16px;
+                        checked: Shutdown.wait-until-completed;
+                        toggled => {
+                            Shutdown.toggle-wait();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 5px;
+                }
+
+                HorizontalLayout {
+                    height: 32px;
+                    padding-left: 18px;
+                    spacing: 12px;
+                    alignment: start;
+                    Text {
+                        text: "倒计时结束:";
+                        color: white;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+
+                    for label[i] in Shutdown.actions: Chip {
+                        y: (parent.height - self.height) / 2;
+                        text: label;
+                        selected: i == Shutdown.action-index;
+                        clicked => {
+                            Shutdown.select-action(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 自定义：时 / 分两个数值框（基线是两列滚轮，0–24 时、0–59 分）。
+    if Shutdown.picker-open: Rectangle {
+        background: #00000066;
+        TouchArea {
+            clicked => {
+                Shutdown.picker-done(false);
+            }
+        }
+
+        Rectangle {
+            width: min(320px, root.width - 24px);
+            height: 180px;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            border-radius: 12px;
+            background: #2a2a2a;
+            TouchArea { }
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    SpinBox {
+                        minimum: 0;
+                        maximum: Shutdown.max-hours;
+                        value <=> Shutdown.picker-hours;
+                    }
+
+                    Text {
+                        text: "时";
+                        color: white;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+
+                    SpinBox {
+                        minimum: 0;
+                        maximum: Shutdown.max-minutes;
+                        value <=> Shutdown.picker-minutes;
+                    }
+
+                    Text {
+                        text: "分";
+                        color: white;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 64px;
+                        height: 36px;
+                        border-radius: 6px;
+                        background: cancel-touch.has-hover ? #ffffff22 : transparent;
+                        Text {
+                            text: "取消";
+                            color: #ffffff99;
+                            font-size: 14px;
+                        }
+
+                        cancel-touch := TouchArea {
+                            clicked => {
+                                Shutdown.picker-done(false);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 64px;
+                        height: 36px;
+                        border-radius: 6px;
+                        background: ok-touch.has-hover ? #ffffff22 : transparent;
+                        Text {
+                            text: "确认";
+                            color: #fb7299;
+                            font-size: 14px;
+                        }
+
+                        ok-touch := TouchArea {
+                            clicked => {
+                                Shutdown.picker-done(true);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

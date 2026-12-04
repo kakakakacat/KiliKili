@@ -1,0 +1,1483 @@
+//! 设置首页与设置页通用控件（#615，EPIC #356 模块 10），页号 [`HOME_PAGE`] /
+//! [`CATEGORY_PAGE`]。
+//!
+//! 对应 Flutter `SettingPage`（lib/pages/setting/view.dart）、`CommonSetting` 与
+//! `lib/pages/setting/widgets/*`：
+//!
+//! - **首页**：搜索框、九个分类 + WebDAV（带基线的副标题）、切换账号、退出登录
+//!   （有账号时）、关于。竖屏点分类进二级页（[`CATEGORY_PAGE`]），横屏左右两栏、
+//!   右栏显示选中的分类（打开时选中「隐私设置」，同基线）。宽窄由页面判断
+//!   （ui/settings_page.slint）。
+//! - **各分类的设置项**逐页填进 [`items_of`]：隐私（[`privacy`]）与推荐流
+//!   （[`recommend`]）是 #616，音视频（[`video`]）是 #617，播放器（[`play`]）是
+//!   #618，其余随 #619–#628；没填之前右栏 / 二级页
+//!   提示「还没迁移过来」与对应的单号。设置搜索随 #629，现在点了只提示。
+//! - **通用控件**（[`item`]）：普通项、开关、分栏开关、弹出选择、单选、选一个或
+//!   自定义、多选、有序多选、滑杆、双滑杆、文本输入。值按设置项表
+//!   （`bili_domain::settings`，#610）读写，写入时由 Rust 校验类型与范围
+//!   （[`Store::set_setting`]）；标了重启生效的开关切完提示「重启生效」，
+//!   `badCertificateCallback` 打开前先确认（基线 `SetSwitchItem`）。
+//! - **切换账号**：去账号管理页（[`crate::accounts`]，基线是对话框）。**退出登录**：
+//!   多选账号 →「点错了 / 仅登出 / 确认」，确认走 `bili_api::login::logout`，部分
+//!   失败按基线提示（[`crate::accounts::logout_mids`]）；主账号因此变成未登录时
+//!   回到首页（#164，基线 `Get.until(isFirst)`）。
+//!
+//! 调试：`KK_NAV=…:settings` 打开首页，`settings-select=n` 点第 n 个分类（竖屏会
+//! 进二级页），`settings-demo` 在右栏 / 二级页摆一份覆盖全部控件的演示列表
+//! （**会真的写设置**，配 `KK_STORE` 用），`settings-tap=n` 点第 n 行、
+//! `settings-switch=n` 点第 n 行的分栏开关、`settings-pick=k` 在单选里选第 k 项、
+//! `settings-toggle=k` 在多选里点第 k 项、`settings-slide=0:v` 拖滑杆、
+//! `settings-input=文本` 填输入框、`settings-ok` / `settings-cancel` /
+//! `settings-extra` 点对话框按钮、`settings-logout` 点「退出登录」。隐私设置
+//! （第 0 类，[`privacy`]）的 buvid 框：`settings-buvid-random=k` 点第 k 行的
+//! 「随机」、`settings-buvid-set=k:文本` 填第 k 行（「确定」会真的改 buvid，配
+//! `KK_CREDENTIALS` 用）。推荐流设置是第 1 类（[`recommend`]），音视频设置是第 2 类（[`video`]，
+//! #617；「CDN 设置」用 `settings-tap=3` 打开，开着测速时会真的下载样片），
+//! 播放器设置是第 3 类（[`play`]，#618；调试构建里第 2 行是「音量均衡」），它的
+//! 两个子页「倍速设置」（[`speed`]，页号 82）与「全屏 SuperChat 设置」（[`fs_sc`]，
+//! 页号 83）是 #619，调试入口 `settings-speed…` / `settings-fs-sc…` 见各自模块。
+//! 弹幕设置是第 4 类（[`dm`]，#620；第 2 行在桌面端是「弹幕行高」），它的
+//! 「弹幕屏蔽」进弹幕屏蔽页（[`dm_block`]，页号 84），调试入口 `settings-dm-block…`。
+
+mod dm;
+pub mod dm_block;
+mod fs_sc;
+pub mod item;
+mod play;
+mod privacy;
+mod recommend;
+mod speed;
+mod video;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use bili_domain::settings::{SettingType, SettingValue, Settings, control, spec};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use tokio::runtime::Handle;
+
+use crate::session::Session;
+use crate::store::Store;
+use crate::{AppWindow, SettingBuvidRow, SettingCategory, SettingItem, SettingsUi};
+use item::{Item, Kind};
+
+/// 设置首页的页号（`app.slint` 的 `page`）。
+pub const HOME_PAGE: i32 = 80;
+/// 竖屏时分类的二级页。
+pub const CATEGORY_PAGE: i32 = 81;
+
+/// 控件演示（只有调试入口能进）。
+const DEMO: usize = 11;
+
+/// 基线 `SettingType` 的标题、首页的副标题，以及还没迁移时提示的单号。
+const CATEGORIES: [(&str, &str, &str); 11] = [
+    ("隐私设置", "账号、黑名单", "#616"),
+    (
+        "推荐流设置",
+        "推荐来源（web/app）、刷新保留内容、过滤器",
+        "#616",
+    ),
+    ("音视频设置", "画质、音质、解码、缓冲、音频输出等", "#617"),
+    (
+        "播放器设置",
+        "双击/长按、全屏、后台播放、弹幕、字幕、底部进度条等",
+        "#618",
+    ),
+    ("弹幕设置", "点击弹幕、弹幕行高、彩色弹幕、合并弹幕", "#620"),
+    ("评论设置", "过滤、屏蔽、记录、默认展示等", "#621"),
+    ("动态设置", "过滤、屏蔽、默认展示等", "#621"),
+    (
+        "外观设置",
+        "横屏适配（平板）、侧栏、列宽、首页、动态红点、主题、字号、图片、帧率等",
+        "#622",
+    ),
+    (
+        "其它设置",
+        "震动、搜索、收藏、ai、评论、动态、代理、更新检查等",
+        "#624",
+    ),
+    ("WebDAV 设置", "", "#626"),
+    ("关于", "", "#627"),
+];
+
+/// 开着的对话框。
+enum Dialog {
+    None,
+    /// 单选（`Select` 与 `CustomInt`）。`values` 与选项一一对应；`CustomInt` 的
+    /// 最后一项「自定义」不在 `values` 里。
+    Select {
+        row: usize,
+        values: Vec<i64>,
+    },
+    /// 「自定义」的数字输入框。
+    CustomInput {
+        row: usize,
+    },
+    /// 存字符串的单选（`SelectStr`）。
+    SelectStr {
+        row: usize,
+    },
+    /// 单行输入框（`Input`）。
+    Input {
+        row: usize,
+    },
+    /// CDN 选择（[`video`]）：选项是 `bili_core::cdn::CDN_SERVICES`，开着测速
+    /// 时 `results` 与选项一一对应（`None` 显示 `---`），关着时为空。
+    Cdn {
+        results: Vec<Option<String>>,
+        /// 测速批次，见 `video::RUN`。
+        run: u64,
+        task: Option<video::AbortOnDrop>,
+    },
+    /// 文本输入框。
+    TextInput {
+        row: usize,
+    },
+    Multi {
+        row: usize,
+        selected: Vec<usize>,
+    },
+    Ordered {
+        row: usize,
+        order: Vec<usize>,
+    },
+    Slider {
+        row: usize,
+        v: [f64; 2],
+    },
+    /// 打开 `badCertificateCallback` 前的确认。
+    ConfirmSwitch {
+        row: usize,
+    },
+    /// 退出登录第一步：选账号。
+    LogoutPick {
+        mids: Vec<i64>,
+        selected: Vec<usize>,
+    },
+    /// 退出登录第二步：点错了 / 仅登出 / 确认。
+    LogoutConfirm {
+        mids: Vec<i64>,
+    },
+    /// 只看的说明框，一个「确认」（「了解账号模式」）。正文可滚动。
+    Info {
+        title: &'static str,
+        text: String,
+    },
+    /// 选项由分类模块自己算的单选（「音量均衡」，[`play`]）：点了关框、调
+    /// `on_pick`。
+    Choice {
+        title: String,
+        options: Vec<String>,
+        selected: i32,
+        on_pick: fn(usize),
+    },
+    /// 由分类模块自己处理的单行输入框（「音量均衡」的自定义参数，[`play`]）：
+    /// 「确定」关框、把输入交给 `on_ok`。
+    Prompt {
+        title: String,
+        text: String,
+        /// 输入框里的灰字（倍速设置「添加倍速」的「自定义倍速」，[`speed`]）。
+        hint: &'static str,
+        on_ok: fn(String),
+    },
+    /// buvid 设置（[`privacy`]）：每行一个输入框，行的内容在 `model` 里由界面
+    /// 双向绑定改写。
+    Buvid {
+        targets: Vec<privacy::BuvidTarget>,
+        model: Rc<VecModel<SettingBuvidRow>>,
+    },
+}
+
+struct State {
+    window: Weak<AppWindow>,
+    store: Rc<Store>,
+    session: Arc<Session>,
+    rt: Handle,
+    current: usize,
+    items: Vec<Item>,
+    dialog: Dialog,
+    busy: bool,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
+    STATE.with_borrow_mut(|s| s.as_mut().map(f))
+}
+
+fn window() -> Option<AppWindow> {
+    with_state(|s| s.window.upgrade()).flatten()
+}
+
+fn toast(text: &str) {
+    if let Some(app) = window() {
+        crate::toast::show(&app, text, false);
+    }
+}
+
+fn index(i: i32) -> Option<usize> {
+    usize::try_from(i).ok()
+}
+
+/// 接到窗口上。必须在 UI 线程调。
+pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Store>) {
+    let ui = app.global::<SettingsUi>();
+    let cats: Vec<SettingCategory> = CATEGORIES
+        .iter()
+        .map(|(t, sub, _)| SettingCategory {
+            title: (*t).into(),
+            subtitle: (*sub).into(),
+        })
+        .collect();
+    ui.set_categories(ModelRc::new(VecModel::from(cats)));
+    ui.on_open(open);
+    ui.on_select(|i| {
+        if let Some(i) = index(i) {
+            select(i);
+        }
+    });
+    ui.on_search(|| toast("设置搜索还没迁移到这个版本"));
+    ui.on_switch_account(|| {
+        if let Some(app) = window() {
+            app.invoke_open_page(crate::accounts::ACCOUNTS_PAGE);
+        }
+    });
+    ui.on_logout(ask_logout);
+    ui.on_item_tap(|i| {
+        if let Some(i) = index(i) {
+            tap(i);
+        }
+    });
+    ui.on_item_switch(|i| {
+        if let Some(i) = index(i) {
+            flip_switch(i);
+        }
+    });
+    ui.on_popup_pick(|i, k| {
+        if let (Some(i), Some(k)) = (index(i), index(k)) {
+            popup_pick(i, k);
+        }
+    });
+    ui.on_dialog_pick(|k| {
+        if let Some(k) = index(k) {
+            dialog_pick(k);
+        }
+    });
+    ui.on_dialog_toggle(|k| {
+        if let Some(k) = index(k) {
+            dialog_toggle(k);
+        }
+    });
+    ui.on_dialog_ok(dialog_ok);
+    ui.on_dialog_cancel(|| {
+        close_top();
+    });
+    ui.on_dialog_extra(|| logout_confirmed(false));
+    ui.on_slider_moved(|which, v| slider_moved(which, f64::from(v)));
+    ui.on_buvid_random(|k| {
+        if let Some(k) = index(k) {
+            privacy::random(k);
+        }
+    });
+    speed::install(app);
+    fs_sc::install(app);
+    dm_block::install(app, &store);
+    STATE.set(Some(State {
+        window: app.as_weak(),
+        store,
+        session,
+        rt,
+        current: 0,
+        items: Vec::new(),
+        dialog: Dialog::None,
+        busy: false,
+    }));
+}
+
+/// 设置页以外的地方改一项设置（播放器上切弹幕开关，#620）。返回写没写进去。
+pub fn set_setting(key: &str, value: impl Into<SettingValue>) -> bool {
+    with_state(|s| s.store.clone()).is_some_and(|store| store.set_setting(key, value))
+}
+
+/// 打开设置首页（`app.slint` 的 `open-page(80)` 调）：右栏回到第一个分类
+/// （基线每次进设置页 `_type = privacySetting`）。
+fn open() {
+    with_state(|s| {
+        s.dialog = Dialog::None;
+        s.busy = false;
+    });
+    select(0);
+    refresh_account();
+}
+
+/// 露出了某一页（`nav.rs` 调）：回到首页时重看有没有账号（在账号管理页登出、
+/// 登录回来）。
+pub fn page_shown(p: i32) {
+    // 离开弹幕屏蔽页：规则存下来、交给弹幕层（#620）。
+    if p != dm_block::PAGE {
+        dm_block::leave();
+    }
+    if p == HOME_PAGE {
+        refresh_account();
+    }
+}
+
+fn refresh_account() {
+    with_state(|s| {
+        let has = s.session.credentials().has_accounts();
+        if let Some(app) = s.window.upgrade() {
+            app.global::<SettingsUi>().set_has_account(has);
+        }
+    });
+}
+
+/// 各分类的设置项。随 #616–#628 逐页填进来；空的分类显示「还没迁移过来」。
+fn items_of(category: usize) -> Vec<Item> {
+    match category {
+        0 => privacy::items(),
+        1 => recommend::items(),
+        2 => video::items(),
+        3 => play::items(),
+        4 => dm::items(),
+        DEMO => demo_items(),
+        _ => Vec::new(),
+    }
+}
+
+fn select(i: usize) {
+    if i > DEMO {
+        return;
+    }
+    with_state(|s| {
+        s.current = i;
+        s.items = items_of(i);
+        s.dialog = Dialog::None;
+    });
+    render();
+}
+
+fn category_title(i: usize) -> &'static str {
+    if i == DEMO {
+        "控件演示（调试）"
+    } else {
+        CATEGORIES.get(i).map_or("", |c| c.0)
+    }
+}
+
+/// 按当前设置重摆右栏 / 二级页与对话框。
+fn render() {
+    with_state(|s| {
+        let Some(app) = s.window.upgrade() else {
+            return;
+        };
+        let ui = app.global::<SettingsUi>();
+        let settings = s.store.settings();
+        ui.set_current(i32::try_from(s.current).unwrap_or(0));
+        ui.set_pane_title(category_title(s.current).into());
+        let placeholder = if s.items.is_empty() {
+            let issue = CATEGORIES.get(s.current).map_or("", |c| c.2);
+            format!(
+                "「{}」还没迁移到这个版本（{issue}）",
+                category_title(s.current)
+            )
+        } else {
+            String::new()
+        };
+        ui.set_placeholder(placeholder.into());
+        let rows: Vec<SettingItem> = s.items.iter().map(|it| row(it, &settings)).collect();
+        ui.set_items(ModelRc::new(VecModel::from(rows)));
+        render_dialog(s, &ui, &settings);
+    });
+}
+
+fn strings(v: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(
+        v.into_iter().map(SharedString::from).collect::<Vec<_>>(),
+    ))
+}
+
+fn row(it: &Item, s: &Settings) -> SettingItem {
+    let mut r = SettingItem {
+        kind: 0,
+        title: it.display_title().into(),
+        subtitle: it.display_subtitle(s).into(),
+        on: false,
+        value: SharedString::new(),
+        options: ModelRc::default(),
+        selected: -1,
+    };
+    match it.kind {
+        Kind::Switch { key, split } => {
+            r.kind = if split.is_some() { 2 } else { 1 };
+            r.on = s.bool(key);
+        }
+        Kind::Popup { labels, .. } => {
+            r.kind = 3;
+            r.selected = item::selected_index(it, s);
+            r.value = index(r.selected)
+                .and_then(|i| labels.get(i))
+                .copied()
+                .unwrap_or_default()
+                .into();
+            r.options = strings(labels.iter().map(|l| (*l).to_owned()));
+        }
+        _ => {
+            if let Some(f) = it.trailing {
+                r.value = f(s).into();
+            }
+        }
+    }
+    r
+}
+
+fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
+    let item = |row: usize| s.items.get(row);
+    let mut kind = 0;
+    let mut title = String::new();
+    let mut text = String::new();
+    let mut options: Vec<String> = Vec::new();
+    let mut selected = -1;
+    let mut marks: Vec<i32> = Vec::new();
+    let mut subtitles: Vec<String> = Vec::new();
+    match &s.dialog {
+        Dialog::None => {}
+        Dialog::SelectStr { row } => {
+            let Some(it) = item(*row) else { return };
+            let Kind::SelectStr {
+                dialog_title,
+                choices,
+                ..
+            } = it.kind
+            else {
+                return;
+            };
+            kind = 1;
+            title = dialog_title.to_owned();
+            options = choices.iter().map(|c| c.1.to_owned()).collect();
+            selected = item::selected_index(it, settings);
+        }
+        Dialog::Cdn { results, .. } => {
+            kind = 1;
+            "CDN 设置".clone_into(&mut title);
+            (options, subtitles, selected) = video::cdn_dialog(settings, results);
+        }
+        Dialog::Input { row } => {
+            let Some(it) = item(*row) else { return };
+            let Kind::Input {
+                dialog_title,
+                suffix,
+                ..
+            } = it.kind
+            else {
+                return;
+            };
+            kind = 6;
+            title = dialog_title.to_owned();
+            ui.set_input_suffix(suffix.into());
+            ui.set_input_hint(SharedString::new());
+        }
+        Dialog::Select { row, values } => {
+            let Some(it) = item(*row) else { return };
+            kind = 1;
+            match it.kind {
+                Kind::Select {
+                    dialog_title,
+                    choices,
+                    ..
+                } => {
+                    title = dialog_title.to_owned();
+                    options = choices.iter().map(|c| c.1.to_owned()).collect();
+                    selected = item::selected_index(it, settings);
+                }
+                Kind::CustomInt {
+                    key,
+                    suffix,
+                    filter,
+                    ..
+                } => {
+                    title = format!(
+                        "选择{}{}",
+                        it.title,
+                        if filter { "（0即不过滤）" } else { "" }
+                    );
+                    options = values
+                        .iter()
+                        .map(|v| {
+                            if suffix.is_empty() {
+                                v.to_string()
+                            } else {
+                                format!("{v} {suffix}")
+                            }
+                        })
+                        .collect();
+                    options.push("自定义".to_owned());
+                    let v = settings.int(key);
+                    selected = values
+                        .iter()
+                        .position(|x| *x == v)
+                        .and_then(|i| i32::try_from(i).ok())
+                        .unwrap_or(-1);
+                }
+                _ => return,
+            }
+        }
+        Dialog::CustomInput { row } => {
+            let Some(it) = item(*row) else { return };
+            kind = 6;
+            title = format!("自定义{}", it.title);
+            if let Kind::CustomInt { suffix, .. } = it.kind {
+                ui.set_input_suffix(suffix.into());
+            }
+            ui.set_input_hint(SharedString::new());
+        }
+        Dialog::TextInput { row } => {
+            let Some(it) = item(*row) else { return };
+            kind = 6;
+            title = it.title.to_owned();
+            text = "使用|隔开，如：尝试|测试".to_owned();
+            ui.set_input_suffix(SharedString::new());
+            if let Kind::Text { hint, .. } = it.kind {
+                ui.set_input_hint(hint.into());
+            }
+        }
+        Dialog::Multi { row, selected: sel } => {
+            let Some(it) = item(*row) else { return };
+            let Kind::MultiSelect { labels, .. } = it.kind else {
+                return;
+            };
+            kind = 2;
+            title = it.title.to_owned();
+            options = labels.iter().map(|l| (*l).to_owned()).collect();
+            marks = (0..labels.len())
+                .map(|k| i32::from(sel.contains(&k)))
+                .collect();
+        }
+        Dialog::Ordered { row, order } => {
+            let Some(it) = item(*row) else { return };
+            let (Kind::OrderedMultiSelect { labels, .. } | Kind::OrderedStr { labels, .. }) =
+                it.kind
+            else {
+                return;
+            };
+            kind = 3;
+            title = it.title.to_owned();
+            options = labels.iter().map(|l| (*l).to_owned()).collect();
+            marks = (0..labels.len())
+                .map(|k| {
+                    order
+                        .iter()
+                        .position(|x| *x == k)
+                        .and_then(|p| i32::try_from(p + 1).ok())
+                        .unwrap_or(0)
+                })
+                .collect();
+        }
+        Dialog::Slider { row, v } => {
+            let Some(it) = item(*row) else { return };
+            let Some(sl) = slider_spec(it) else { return };
+            kind = if sl.dual.is_some() { 5 } else { 4 };
+            title = it.title.to_owned();
+            #[allow(clippy::cast_possible_truncation)] // 设置页的范围都很小
+            {
+                ui.set_slider_min(sl.min as f32);
+                ui.set_slider_max(sl.max as f32);
+                ui.set_slider_step(sl.step() as f32);
+                ui.set_slider1(v[0] as f32);
+                ui.set_slider2(v[1] as f32);
+            }
+            ui.set_slider1_label(control::slider_label(v[0], sl.precise, sl.suffix).into());
+            ui.set_slider2_label(control::slider_label(v[1], sl.precise, sl.suffix).into());
+            let descs = sl.dual.unwrap_or(["", ""]);
+            ui.set_slider1_desc(descs[0].into());
+            ui.set_slider2_desc(descs[1].into());
+        }
+        Dialog::ConfirmSwitch { .. } => {
+            kind = 7;
+            "确定禁用 SSL 证书验证？".clone_into(&mut title);
+            "禁用容易受到中间人攻击".clone_into(&mut text);
+        }
+        Dialog::LogoutPick {
+            mids,
+            selected: sel,
+        } => {
+            kind = 2;
+            "选择要登出的账号uid".clone_into(&mut title);
+            options = mids.iter().map(i64::to_string).collect();
+            marks = (0..mids.len())
+                .map(|k| i32::from(sel.contains(&k)))
+                .collect();
+        }
+        Dialog::LogoutConfirm { mids } => {
+            kind = 8;
+            "提示".clone_into(&mut title);
+            let list: Vec<String> = mids.iter().map(i64::to_string).collect();
+            text = format!("确认要退出以下账号登录吗\n\n{}", list.join("\n"));
+        }
+        Dialog::Info {
+            title: t,
+            text: body,
+        } => {
+            kind = 9;
+            (*t).clone_into(&mut title);
+            body.clone_into(&mut text);
+        }
+        Dialog::Choice {
+            title: t,
+            options: o,
+            selected: sel,
+            ..
+        } => {
+            kind = 1;
+            t.clone_into(&mut title);
+            options.clone_from(o);
+            selected = *sel;
+        }
+        Dialog::Prompt {
+            title: t,
+            text: x,
+            hint,
+            ..
+        } => {
+            kind = 6;
+            t.clone_into(&mut title);
+            x.clone_into(&mut text);
+            ui.set_input_suffix(SharedString::new());
+            ui.set_input_hint((*hint).into());
+        }
+        Dialog::Buvid { .. } => {
+            kind = 10;
+            "buvid".clone_into(&mut title);
+        }
+    }
+    ui.set_dialog(kind);
+    ui.set_dialog_title(title.into());
+    ui.set_dialog_text(text.into());
+    ui.set_dialog_options(strings(options));
+    ui.set_dialog_selected(selected);
+    ui.set_dialog_marks(ModelRc::new(VecModel::from(marks)));
+    ui.set_dialog_subtitles(strings(subtitles));
+    ui.set_busy(s.busy);
+}
+
+/// 滑杆对话框的参数。
+struct SliderSpec {
+    keys: [&'static str; 2],
+    dual: Option<[&'static str; 2]>,
+    min: f64,
+    max: f64,
+    divisions: Option<u32>,
+    precise: u32,
+    suffix: &'static str,
+    /// 显示值 = 存的值 × `scale`（[`Kind::RangeSlider`]）；别的滑杆是 1。
+    scale: f64,
+    /// 写回时的精度（只对 `scale != 1` 有用）。
+    store_precise: u32,
+}
+
+impl SliderSpec {
+    /// 滑杆上的值换回存的值。
+    fn stored(&self, v: f64) -> f64 {
+        #[allow(clippy::float_cmp)] // 1 是字面量，没有误差
+        if self.scale == 1.0 {
+            v
+        } else {
+            control::to_precision(v / self.scale, self.store_precise)
+        }
+    }
+
+    fn step(&self) -> f64 {
+        self.divisions
+            .filter(|n| *n > 0)
+            .map_or(0.0, |n| (self.max - self.min) / f64::from(n))
+    }
+}
+
+fn slider_spec(it: &Item) -> Option<SliderSpec> {
+    if let Kind::RangeSlider {
+        key,
+        min,
+        max,
+        divisions,
+        precise,
+        suffix,
+        scale,
+        store_precise,
+    } = it.kind
+    {
+        return Some(SliderSpec {
+            keys: [key, key],
+            dual: None,
+            min,
+            max,
+            divisions,
+            precise,
+            suffix,
+            scale,
+            store_precise,
+        });
+    }
+    let (keys, dual, divisions, precise, suffix) = match it.kind {
+        Kind::Slider {
+            key,
+            divisions,
+            precise,
+            suffix,
+        } => ([key, key], None, divisions, precise, suffix),
+        Kind::DualSlider {
+            keys,
+            descs,
+            divisions,
+            precise,
+            suffix,
+        } => (keys, Some(descs), divisions, precise, suffix),
+        _ => return None,
+    };
+    let (min, max) = control::slider_bounds(spec(keys[0])?)?;
+    Some(SliderSpec {
+        keys,
+        dual,
+        min,
+        max,
+        divisions,
+        precise,
+        suffix,
+        scale: 1.0,
+        store_precise: precise,
+    })
+}
+
+/// 滑杆读的值：整数项按整数读（「倾斜角度阈值」）。
+#[allow(clippy::cast_precision_loss)] // 设置里的整数远小于 2^53
+fn slider_read(s: &Settings, key: &str) -> f64 {
+    match spec(key).map(|sp| sp.ty) {
+        Some(SettingType::Int) => s.int(key) as f64,
+        _ => s.double(key),
+    }
+}
+
+/// 滑杆写回的值：整数项取整（基线 `res.toInt()`），别的存小数。
+#[allow(clippy::cast_possible_truncation)] // 滑杆范围都很小
+fn slider_value(key: &str, v: f64) -> SettingValue {
+    match spec(key).map(|sp| sp.ty) {
+        Some(SettingType::Int) => SettingValue::Int(v as i64),
+        _ => SettingValue::Double(v),
+    }
+}
+
+/// 点了第 `row` 行（分栏开关是整行那块）。
+fn tap(row: usize) {
+    let Some((it, settings)) =
+        with_state(|s| Some((*s.items.get(row)?, s.store.settings()))).flatten()
+    else {
+        return;
+    };
+    let dialog = match it.kind {
+        Kind::Normal { tap } => {
+            if let Some(f) = tap {
+                f();
+            }
+            return;
+        }
+        Kind::Switch { split: Some(f), .. } => {
+            f();
+            return;
+        }
+        Kind::Switch { split: None, .. } => {
+            flip_switch(row);
+            return;
+        }
+        // 弹出菜单由页面自己弹。
+        Kind::Popup { .. } => return,
+        Kind::Select { choices, .. } => Dialog::Select {
+            row,
+            values: choices.iter().map(|c| c.0).collect(),
+        },
+        Kind::CustomInt { .. } => Dialog::Select {
+            row,
+            values: it.custom_choices(&settings),
+        },
+        Kind::Text { key, .. } => {
+            set_input(&settings.string(key));
+            Dialog::TextInput { row }
+        }
+        Kind::MultiSelect { key, labels } => Dialog::Multi {
+            row,
+            selected: item::index_list(&settings, key, labels.len()),
+        },
+        Kind::OrderedMultiSelect { key, labels } => Dialog::Ordered {
+            row,
+            order: item::index_list(&settings, key, labels.len()),
+        },
+        Kind::OrderedStr {
+            key,
+            values,
+            joined,
+            ..
+        } => Dialog::Ordered {
+            row,
+            order: item::str_order(&settings, key, values, joined),
+        },
+        Kind::SelectStr { .. } => Dialog::SelectStr { row },
+        Kind::Input { initial, .. } => {
+            set_input(&initial(&settings));
+            Dialog::Input { row }
+        }
+        Kind::Slider { .. } | Kind::DualSlider { .. } | Kind::RangeSlider { .. } => {
+            let Some(sl) = slider_spec(&it) else { return };
+            Dialog::Slider {
+                row,
+                v: sl.keys.map(|k| slider_read(&settings, k) * sl.scale),
+            }
+        }
+    };
+    with_state(|s| s.dialog = dialog);
+    render();
+}
+
+fn set_input(text: &str) {
+    if let Some(app) = window() {
+        app.global::<SettingsUi>().set_input_text(text.into());
+    }
+}
+
+/// 写一项并做写完之后的事。返回写没写进去。
+fn write(row: usize, key: &str, value: SettingValue) -> bool {
+    let Some((store, it)) = with_state(|s| Some((s.store.clone(), *s.items.get(row)?))).flatten()
+    else {
+        return false;
+    };
+    if !store.set_setting(key, value) {
+        return false;
+    }
+    if let Some(f) = it.on_change {
+        f();
+    }
+    // 开关的「重启生效」看设置项表（基线 `needReboot`）；别的控件各自写提示。
+    let reboot =
+        matches!(it.kind, Kind::Switch { .. }) && spec(key).is_some_and(|sp| sp.need_reboot);
+    if reboot {
+        toast("重启生效");
+    } else if let Some(t) = it.toast {
+        toast(t);
+    }
+    true
+}
+
+/// 切第 `row` 行的开关（基线 `SetSwitchItem.switchChange`）。
+fn flip_switch(row: usize) {
+    let Some((key, on)) = with_state(|s| match s.items.get(row)?.kind {
+        Kind::Switch { key, .. } => Some((key, s.store.settings().bool(key))),
+        _ => None,
+    })
+    .flatten() else {
+        return;
+    };
+    if !on && key == "badCertificateCallback" {
+        with_state(|s| s.dialog = Dialog::ConfirmSwitch { row });
+        render();
+        return;
+    }
+    write(row, key, SettingValue::Bool(!on));
+    render();
+}
+
+fn popup_pick(row: usize, k: usize) {
+    let Some(key) = with_state(|s| match s.items.get(row)?.kind {
+        Kind::Popup { key, labels } if k < labels.len() => Some(key),
+        _ => None,
+    })
+    .flatten() else {
+        return;
+    };
+    let Ok(v) = i64::try_from(k) else { return };
+    // 基线选了当前值不回调。
+    if with_state(|s| s.store.settings().int(key)) == Some(v) {
+        return;
+    }
+    write(row, key, SettingValue::Int(v));
+    render();
+}
+
+/// 单选里点了第 `k` 项：点了就关（基线 `RadioGroup.onChanged` 直接 pop）。
+fn dialog_pick(k: usize) {
+    if with_state(|s| matches!(s.dialog, Dialog::Cdn { .. })) == Some(true) {
+        video::cdn_picked(k);
+        return;
+    }
+    let choice = with_state(|s| match s.dialog {
+        Dialog::Choice {
+            ref options,
+            on_pick,
+            ..
+        } if k < options.len() => Some(on_pick),
+        _ => None,
+    })
+    .flatten();
+    if let Some(on_pick) = choice {
+        with_state(|s| s.dialog = Dialog::None);
+        on_pick(k);
+        render();
+        return;
+    }
+    let str_row = with_state(|s| match s.dialog {
+        Dialog::SelectStr { row } => Some(row),
+        _ => None,
+    })
+    .flatten();
+    if let Some(row) = str_row {
+        pick_str(row, k);
+        return;
+    }
+    let Some((row, picked, custom)) = with_state(|s| match &s.dialog {
+        Dialog::Select { row, values } => Some((*row, values.get(k).copied(), k == values.len())),
+        _ => None,
+    })
+    .flatten() else {
+        return;
+    };
+    let Some(it) = with_state(|s| s.items.get(row).copied()).flatten() else {
+        return;
+    };
+    if custom {
+        set_input("");
+        with_state(|s| s.dialog = Dialog::CustomInput { row });
+        render();
+        return;
+    }
+    with_state(|s| s.dialog = Dialog::None);
+    if let (Some(v), Kind::Select { key, .. } | Kind::CustomInt { key, .. }) = (picked, it.kind) {
+        write(row, key, SettingValue::Int(v));
+    }
+    render();
+}
+
+/// 存字符串的单选里点了第 `k` 项：点了就关、写入。
+fn pick_str(row: usize, k: usize) {
+    let picked = with_state(|s| {
+        s.dialog = Dialog::None;
+        match s.items.get(row)?.kind {
+            Kind::SelectStr { key, choices, .. } => choices.get(k).map(|c| (key, c.0)),
+            _ => None,
+        }
+    })
+    .flatten();
+    if let Some((key, v)) = picked {
+        write(row, key, SettingValue::Str(v.to_owned()));
+    }
+    render();
+}
+
+fn dialog_toggle(k: usize) {
+    with_state(|s| match &mut s.dialog {
+        Dialog::Multi { selected, row } => {
+            let n = match s.items.get(*row).map(|it| it.kind) {
+                Some(Kind::MultiSelect { labels, .. }) => labels.len(),
+                _ => 0,
+            };
+            if k < n {
+                control::multi_toggle(selected, k);
+            }
+        }
+        Dialog::Ordered { order, row } => {
+            let n = match s.items.get(*row).map(|it| it.kind) {
+                Some(Kind::OrderedMultiSelect { labels, .. } | Kind::OrderedStr { labels, .. }) => {
+                    labels.len()
+                }
+                _ => 0,
+            };
+            if k < n {
+                control::ordered_toggle(order, k);
+            }
+        }
+        Dialog::LogoutPick { mids, selected } if k < mids.len() => {
+            control::multi_toggle(selected, k);
+        }
+        _ => {}
+    });
+    render();
+}
+
+fn slider_moved(which: i32, raw: f64) {
+    with_state(|s| {
+        let Dialog::Slider { row, v } = &mut s.dialog else {
+            return;
+        };
+        let Some(sl) = s.items.get(*row).and_then(slider_spec) else {
+            return;
+        };
+        let Some(slot) = index(which).and_then(|w| v.get_mut(w)) else {
+            return;
+        };
+        *slot = control::slider_value(raw, sl.min, sl.max, sl.divisions, sl.precise);
+    });
+    render();
+}
+
+fn input_text() -> String {
+    window()
+        .map(|app| app.global::<SettingsUi>().get_input_text().to_string())
+        .unwrap_or_default()
+}
+
+fn dialog_ok() {
+    let Some(dialog) = with_state(|s| std::mem::replace(&mut s.dialog, Dialog::None)) else {
+        return;
+    };
+    match dialog {
+        Dialog::None
+        | Dialog::Select { .. }
+        | Dialog::SelectStr { .. }
+        | Dialog::Cdn { .. }
+        | Dialog::Choice { .. }
+        | Dialog::Info { .. } => {}
+        Dialog::Prompt { on_ok, .. } => on_ok(input_text()),
+        Dialog::Input { row } => input_ok(row),
+        Dialog::Buvid { targets, model } => privacy::save(&targets, &model),
+        Dialog::CustomInput { row } => {
+            let Some(key) = row_key(row) else { return };
+            // 基线 `int.parse` 失败时提示异常、框不关。
+            let ok = control::parse_custom_int(&input_text())
+                .is_some_and(|v| write(row, key, SettingValue::Int(v)));
+            if !ok {
+                toast("请输入有效的数字");
+                with_state(|s| s.dialog = Dialog::CustomInput { row });
+            }
+        }
+        Dialog::TextInput { row } => {
+            if let Some(key) = row_key(row)
+                && write(row, key, SettingValue::Str(input_text()))
+            {
+                toast("已保存");
+            }
+        }
+        Dialog::Multi { row, mut selected } => {
+            if let Some(key) = row_key(row) {
+                selected.sort_unstable();
+                write(row, key, item::index_value(&selected));
+            }
+        }
+        Dialog::Ordered { row, order } => {
+            let it = with_state(|s| s.items.get(row).copied()).flatten();
+            match it.map(|it| it.kind) {
+                // 基线 `res != null && res.isNotEmpty` 才写。
+                Some(Kind::OrderedStr {
+                    key,
+                    values,
+                    joined,
+                    ..
+                }) => {
+                    if !order.is_empty() {
+                        write(row, key, item::str_order_value(&order, values, joined));
+                    }
+                }
+                _ => {
+                    if let Some(key) = row_key(row) {
+                        write(row, key, item::index_value(&order));
+                    }
+                }
+            }
+        }
+        Dialog::Slider { row, v } => {
+            let spec = with_state(|s| s.items.get(row).and_then(slider_spec)).flatten();
+            if let Some(sl) = spec {
+                if sl.dual.is_some() {
+                    // 两项一起写，提示只出一次（基线 `putAll` 后一条 toast）。
+                    let store = with_state(|s| s.store.clone());
+                    if let Some(store) = store
+                        && store.set_setting(sl.keys[0], slider_value(sl.keys[0], v[0]))
+                    {
+                        write(row, sl.keys[1], slider_value(sl.keys[1], v[1]));
+                    }
+                } else {
+                    write(row, sl.keys[0], slider_value(sl.keys[0], sl.stored(v[0])));
+                }
+            }
+        }
+        Dialog::ConfirmSwitch { row } => {
+            if let Some(key) = row_key(row) {
+                write(row, key, SettingValue::Bool(true));
+            }
+        }
+        Dialog::LogoutPick { mids, selected } => {
+            // 基线：没选或取消就什么也不做。按列表顺序排。
+            let picked: Vec<i64> = mids
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| selected.contains(k))
+                .map(|(_, m)| *m)
+                .collect();
+            if !picked.is_empty() {
+                with_state(|s| s.dialog = Dialog::LogoutConfirm { mids: picked });
+            }
+        }
+        Dialog::LogoutConfirm { mids } => {
+            with_state(|s| s.dialog = Dialog::LogoutConfirm { mids });
+            logout_confirmed(true);
+            return;
+        }
+    }
+    render();
+}
+
+/// 单行输入框点了「确定」：解析失败提示、框不关（基线 `try … catch` 里
+/// `showToast`）；解析出「删掉」时删这一项。
+fn input_ok(row: usize) {
+    let Some((store, it)) = with_state(|s| Some((s.store.clone(), *s.items.get(row)?))).flatten()
+    else {
+        return;
+    };
+    let Kind::Input { key, parse, .. } = it.kind else {
+        return;
+    };
+    match parse(&input_text()) {
+        Ok(Some(v)) => {
+            write(row, key, v);
+        }
+        Ok(None) => {
+            store.remove_setting(key);
+            if let Some(f) = it.on_change {
+                f();
+            }
+        }
+        Err(e) => {
+            toast(&e);
+            with_state(|s| s.dialog = Dialog::Input { row });
+        }
+    }
+}
+
+fn row_key(row: usize) -> Option<&'static str> {
+    with_state(|s| match s.items.get(row)?.kind {
+        Kind::Switch { key, .. }
+        | Kind::Popup { key, .. }
+        | Kind::Select { key, .. }
+        | Kind::CustomInt { key, .. }
+        | Kind::MultiSelect { key, .. }
+        | Kind::OrderedMultiSelect { key, .. }
+        | Kind::Slider { key, .. }
+        | Kind::RangeSlider { key, .. }
+        | Kind::Text { key, .. }
+        | Kind::SelectStr { key, .. }
+        | Kind::OrderedStr { key, .. }
+        | Kind::Input { key, .. } => Some(key),
+        Kind::DualSlider { keys, .. } => Some(keys[0]),
+        Kind::Normal { .. } => None,
+    })
+    .flatten()
+}
+
+/// 关掉最上面的对话框（返回键、点遮罩、「取消」）。登出请求在路上时不关。
+pub fn close_top() -> bool {
+    // 弹幕屏蔽页的输入框与确认框（#620）。
+    if dm_block::close_top() {
+        return true;
+    }
+    // 倍速设置的底部菜单（#619）。
+    if speed::close_menu() {
+        return true;
+    }
+    let closed = with_state(|s| {
+        if matches!(s.dialog, Dialog::None) {
+            return false;
+        }
+        if !s.busy {
+            s.dialog = Dialog::None;
+        }
+        true
+    })
+    .unwrap_or(false);
+    if closed {
+        render();
+    }
+    closed
+}
+
+/// 「退出登录」：先选账号（基线 `MultiSelectDialog`，一个都不预选）。
+fn ask_logout() {
+    with_state(|s| {
+        let mids = s.session.credentials().mids();
+        if mids.is_empty() || s.busy {
+            return;
+        }
+        s.dialog = Dialog::LogoutPick {
+            mids,
+            selected: Vec::new(),
+        };
+    });
+    render();
+}
+
+/// 确认框里点了「确认」（`remote`）或「仅登出」。
+fn logout_confirmed(remote: bool) {
+    let Some((mids, rt, session)) = with_state(|s| match &s.dialog {
+        Dialog::LogoutConfirm { mids } if !s.busy => {
+            Some((mids.clone(), s.rt.clone(), s.session.clone()))
+        }
+        _ => None,
+    })
+    .flatten() else {
+        return;
+    };
+    if remote {
+        with_state(|s| s.busy = true);
+    } else {
+        with_state(|s| s.dialog = Dialog::None);
+    }
+    render();
+    crate::accounts::logout_mids(rt, session, mids, remote, |outcome| {
+        with_state(|s| {
+            s.busy = false;
+            // 全部失败时基线不关框（只提示）。
+            if outcome.removed_any {
+                s.dialog = Dialog::None;
+            }
+        });
+        refresh_account();
+        render();
+        // 主账号因此变成未登录：回首页（#164）。
+        if outcome.main_logged_out {
+            crate::nav::go_home();
+        }
+    });
+}
+
+/// 调试（`KK_NAV` 的 `settings…`），见模块文档。返回认不认得这个动作。
+pub fn debug_run(action: &str) -> bool {
+    let Some(rest) = action.strip_prefix("settings") else {
+        return false;
+    };
+    let arg = |p: &str| rest.strip_prefix(p);
+    if let Some(r) = arg("-speed") {
+        return speed::debug_run(r);
+    }
+    if let Some(r) = arg("-fs-sc") {
+        return fs_sc::debug_run(r);
+    }
+    if let Some(r) = arg("-dm-block") {
+        return dm_block::debug_run(r);
+    }
+    if rest.is_empty() {
+        if let Some(app) = window() {
+            app.invoke_open_page(HOME_PAGE);
+        }
+    } else if let Some(n) = arg("-select=").and_then(|n| n.parse::<i32>().ok()) {
+        if let Some(app) = window() {
+            app.global::<SettingsUi>().invoke_select(n);
+            let wide = {
+                let size = app.window().size();
+                size.width > size.height
+            };
+            if !wide {
+                crate::nav::open_page(CATEGORY_PAGE);
+            }
+        }
+    } else if rest == "-demo" {
+        select(DEMO);
+        if let Some(app) = window() {
+            let size = app.window().size();
+            if size.width <= size.height {
+                crate::nav::open_page(CATEGORY_PAGE);
+            }
+        }
+    } else if let Some(n) = arg("-tap=").and_then(|n| n.parse().ok()) {
+        tap(n);
+    } else if let Some(n) = arg("-switch=").and_then(|n| n.parse().ok()) {
+        flip_switch(n);
+    } else if let Some(k) = arg("-pick=").and_then(|n| n.parse().ok()) {
+        dialog_pick(k);
+    } else if let Some(k) = arg("-toggle=").and_then(|n| n.parse().ok()) {
+        dialog_toggle(k);
+    } else if let Some(v) = arg("-slide=") {
+        if let Some((w, v)) = v.split_once(':')
+            && let (Ok(w), Ok(v)) = (w.parse(), v.parse())
+        {
+            slider_moved(w, v);
+        }
+    } else if let Some(t) = arg("-input=") {
+        set_input(t);
+    } else if rest == "-ok" {
+        dialog_ok();
+    } else if rest == "-cancel" {
+        close_top();
+    } else if rest == "-extra" {
+        logout_confirmed(false);
+    } else if rest == "-logout" {
+        ask_logout();
+    } else if let Some(k) = arg("-buvid-random=").and_then(|n| n.parse().ok()) {
+        privacy::random(k);
+    } else if let Some(v) = arg("-buvid-set=") {
+        if let Some((k, t)) = v.split_once(':')
+            && let Ok(k) = k.parse()
+        {
+            privacy::set_row(k, t);
+        }
+    } else {
+        return false;
+    }
+    true
+}
+
+/// 控件演示：每种控件一行，绑在设置项表里真实的键上（标题照基线对应项）。
+/// 只给 `KK_NAV=…:settings-demo` 用，验控件能打开、能写、不报错。
+fn demo_items() -> Vec<Item> {
+    const THEME: [&str; 3] = ["浅色", "深色", "跟随系统"];
+    const MSG_TYPES: [&str; 5] = ["私信", "回复我的", "@我", "收到的赞", "系统通知"];
+    const MINE_TABS: [&str; 4] = ["我的收藏", "观看记录", "稍后再看", "我的订阅"];
+    const REPLY_SORT: [(i64, &str); 3] = [(0, "按时间"), (1, "按热度"), (2, "精选评论")];
+    vec![
+        Item::new("说明", Kind::Normal { tap: None })
+            .subtitle("这一页只在调试入口出现，每种控件一行，会真的写设置"),
+        Item::new(
+            "允许不安全的 SSL 证书",
+            Kind::Switch {
+                key: "badCertificateCallback",
+                split: None,
+            },
+        ),
+        Item::new(
+            "空降助手",
+            Kind::Switch {
+                key: "enableSponsorBlock",
+                split: Some(|| toast("空降助手设置页随 #625")),
+            },
+        )
+        .subtitle("点击配置"),
+        Item::new(
+            "主题模式",
+            Kind::Popup {
+                key: "themeMode",
+                labels: &THEME,
+            },
+        )
+        .on_change(crate::theme::reload),
+        Item::new(
+            "评论展示",
+            Kind::Select {
+                key: "replySortType",
+                dialog_title: "评论展示",
+                choices: &REPLY_SORT,
+                read: None,
+            },
+        )
+        .subtitle_with(|s| {
+            let label = REPLY_SORT
+                .iter()
+                .find(|c| c.0 == s.int("replySortType"))
+                .map_or("", |c| c.1);
+            format!("当前优先展示「{label}」")
+        })
+        .toast("设置成功"),
+        Item::new(
+            "视频时长",
+            Kind::CustomInt {
+                key: "minDurationForRcmd",
+                presets: &[0, 30, 60, 90, 120],
+                suffix: "s",
+                filter: true,
+                scope: "",
+            },
+        ),
+        Item::new(
+            "标题关键词过滤",
+            Kind::Text {
+                key: "banWordForRecommend",
+                hint: "",
+                scope: "",
+            },
+        ),
+        Item::new(
+            "消息未读类型",
+            Kind::MultiSelect {
+                key: "msgUnReadTypeV2",
+                labels: &MSG_TYPES,
+            },
+        )
+        .toast("设置成功"),
+        Item::new(
+            "我的页卡片",
+            Kind::OrderedMultiSelect {
+                key: "mineTabs",
+                labels: &MINE_TABS,
+            },
+        )
+        .toast("重启生效"),
+        Item::new(
+            "Toast不透明度",
+            Kind::Slider {
+                key: "defaultToastOp",
+                divisions: Some(10),
+                precise: 1,
+                suffix: "",
+            },
+        )
+        .toast("设置成功"),
+        Item::new(
+            "列表最大列宽度（默认240dp）",
+            Kind::DualSlider {
+                keys: ["recommendCardWidth", "smallCardWidth"],
+                descs: ["主页推荐流", "其他"],
+                divisions: Some(35),
+                precise: 1,
+                suffix: "dp",
+            },
+        )
+        .toast("重启生效"),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn categories_follow_baseline_order() {
+        let titles: Vec<&str> = CATEGORIES.iter().map(|c| c.0).collect();
+        assert_eq!(
+            titles,
+            [
+                "隐私设置",
+                "推荐流设置",
+                "音视频设置",
+                "播放器设置",
+                "弹幕设置",
+                "评论设置",
+                "动态设置",
+                "外观设置",
+                "其它设置",
+                "WebDAV 设置",
+                "关于",
+            ]
+        );
+    }
+
+    #[test]
+    fn demo_items_point_at_real_settings() {
+        for it in demo_items() {
+            let keys: Vec<&str> = match it.kind {
+                Kind::Normal { .. } => Vec::new(),
+                Kind::DualSlider { keys, .. } => keys.to_vec(),
+                Kind::Switch { key, .. }
+                | Kind::Popup { key, .. }
+                | Kind::Select { key, .. }
+                | Kind::CustomInt { key, .. }
+                | Kind::MultiSelect { key, .. }
+                | Kind::OrderedMultiSelect { key, .. }
+                | Kind::Slider { key, .. }
+                | Kind::RangeSlider { key, .. }
+                | Kind::Text { key, .. }
+                | Kind::SelectStr { key, .. }
+                | Kind::OrderedStr { key, .. }
+                | Kind::Input { key, .. } => vec![key],
+            };
+            for k in keys {
+                assert!(spec(k).is_some(), "{k}");
+            }
+            if matches!(it.kind, Kind::Slider { .. } | Kind::DualSlider { .. }) {
+                assert!(slider_spec(&it).is_some(), "{}", it.title);
+            }
+        }
+    }
+}

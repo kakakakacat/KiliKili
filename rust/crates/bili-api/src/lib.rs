@@ -39,6 +39,7 @@ pub mod danmaku;
 pub mod danmaku_filter;
 pub mod defaults;
 pub mod dm_view;
+pub mod download;
 pub mod dyn_feed;
 pub mod dyn_list;
 pub mod dyn_publish;

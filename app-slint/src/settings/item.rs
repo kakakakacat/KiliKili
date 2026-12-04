@@ -141,6 +141,9 @@ pub struct Item {
     /// 多选对话框（[`Kind::MultiSelect`]）的初值按它算（存的值要经规则换算的，
     /// 如「消息未读类型」没存过 = 全勾）。
     pub read_list: Option<fn(&Settings) -> Vec<usize>>,
+    /// 单行输入框（[`Kind::Input`]）多一个删掉这一项的按钮，值是按钮上的字
+    /// （基线「屏蔽评论@数量」的「禁用」）。
+    pub remove_label: Option<&'static str>,
 }
 
 impl Item {
@@ -153,6 +156,7 @@ impl Item {
             on_change: None,
             trailing: None,
             read_list: None,
+            remove_label: None,
         }
     }
 
@@ -178,6 +182,11 @@ impl Item {
 
     pub const fn read_list(mut self, f: fn(&Settings) -> Vec<usize>) -> Self {
         self.read_list = Some(f);
+        self
+    }
+
+    pub const fn remove_button(mut self, label: &'static str) -> Self {
+        self.remove_label = Some(label);
         self
     }
 

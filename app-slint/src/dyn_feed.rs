@@ -4,19 +4,23 @@
 //! 规则都在 Rust 业务 crate 里，这里只管什么时候取、怎么摆：
 //!
 //! - 取数与过滤：`bili_api::dyn_feed::fetch_feed_all`（整页被滤光时自动续取），
-//!   过滤设置随模块 10，先用基线默认（屏蔽词空、不屏蔽带货）；
+//!   屏蔽词与带货取动态设置（#621，`Settings::dyn_filter`，每次取数现读）；
 //! - 卡片模型：`bili_domain::dyn_card`；正文分段：`bili_domain::dyn_rich`；
 //! - 点开去哪：`dyn_card::open_target`；时间与计数：`bili_core::display_format`。
 //!
-//! - **标签**：全部 / 投稿 / 番剧 / 专栏 / UP，默认「全部」（基线 `defaultDynamicType`）。
+//! - **标签**：全部 / 投稿 / 番剧 / 专栏 / UP，启动时停在设置「动态展示」那一个
+//!   （#621，基线 `defaultDynamicType`，默认「全部」）。
 //!   各标签第一次露面才取，之后常驻。UP 标签按横条选中的人取（`host_mid`，没选过
 //!   时同基线发 -1）；点横条之后的标签切换与重取见 [`apply_select`]（#492）。
 //! - **横条**：`dyn_up.rs`。进动态页时取首屏，刷新时一起重取。
 //! - **翻页**：`offset` 续取，空页或 `has_more == false` 即到底；首屏失败或为空
 //!   先自动重试（#376）。
-//! - **未读数**：入口按钮上的数字（`fetch_dyn_red`，基线 `dynCount`）。启动时、
-//!   回到首页时取，五分钟内不重取（基线 `dynamicPeriod` 默认 5）；进动态页、
-//!   刷新「全部」时清零（基线 `setDynCount()`）。
+//! - **未读数**：入口按钮上的数字（`fetch_dyn_red`，基线 `dynCount`）。启动时与
+//!   换账号时总取一次；回到首页时按设置「检查未读动态」与周期取（#621，基线
+//!   `checkDynamic` / `dynamicPeriod`，默认开、5 分钟）；进动态页、刷新「全部」
+//!   时清零（基线 `setDynCount()`）。
+//! - **争议信息、互动行**：按动态设置「显示动态警告/争议信息」「显示动态互动
+//!   内容」摆（#621），之后摆出来的卡片生效。
 //! - **没登录**：不发请求，各标签显示「登录后查看关注动态」+「去登录」。
 //! - **折叠**（#491）：服务端折叠的（`visible == false`）先不摆；带 `module_fold`
 //!   的那条底下画折叠条，点「展开」把紧跟其后的几条摆出来（哪几条由
@@ -105,8 +109,11 @@ pub const SPACE_TAB: usize = TABS.len() + 2;
 pub const MINE_TAB: usize = TABS.len() + 3;
 pub const SEARCH_TAB: usize = TABS.len() + 4;
 
-/// 未读数多久取一次（基线 `Pref.dynamicPeriod` 默认 5 分钟；设置随模块 10）。
-const UNREAD_PERIOD: Duration = Duration::from_secs(5 * 60);
+/// 动态设置（#621）：回到首页时检不检查未读、多久检查一次（分钟）。
+const KEY_CHECK_UNREAD: &str = "checkDynamic";
+const KEY_UNREAD_PERIOD: &str = "dynamicPeriod";
+/// 启动时停在哪个标签（基线 `defaultDynamicType`，`DynamicsTabType` 下标）。
+const KEY_DEFAULT_TAB: &str = "defaultDynamicType";
 
 /// 头像、封面、配图、表情的缩略图质量。
 const QUALITY: u32 = image_url::DEFAULT_QUALITY;
@@ -277,9 +284,16 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         fixture,
         temp_banned: Vec::new(),
     }));
+    let first = crate::store::current_settings().int(KEY_DEFAULT_TAB);
+    if let Ok(i) = usize::try_from(first)
+        && i < TABS.len()
+    {
+        with_state(|s| s.current = i);
+        ui.set_current(i32::try_from(i).unwrap_or(0));
+    }
     publish_login();
     publish_badge_mode();
-    check_unread();
+    fetch_unread(true);
 }
 
 /// 入口按钮上的未读标记怎么画（设置「动态未读标记」，#622）：0 不画、1 画点、
@@ -299,8 +313,7 @@ fn publish_badge_mode() {
 /// （基线 `_setDynBadge` → `getUnreadDynamic`）。
 pub fn badge_mode_changed() {
     publish_badge_mode();
-    with_state(|s| s.last_unread = None);
-    check_unread();
+    fetch_unread(true);
 }
 
 fn logged_in(s: &State) -> bool {
@@ -323,15 +336,30 @@ fn set_unread(n: i64) {
     }
 }
 
-/// 取一次动态未读数（五分钟内取过就不取）。回到首页时由 `nav` 调。
+/// 回到首页时由 `nav` 调：设置「检查未读动态」开着、离上次过了一个周期才取
+/// （基线 `checkUnreadDynamic`）。
 pub fn check_unread() {
-    // 「动态未读标记」为隐藏时不取（基线 `checkUnreadDynamic` / `onLoad`）。
-    if crate::store::current_settings().dynamic_badge_mode() == MsgBadgeMode::Hidden {
+    fetch_unread(false);
+}
+
+/// 取一次动态未读数。`force`：启动与换账号时不看开关与周期（基线
+/// `getUnreadDynamic`）。
+fn fetch_unread(force: bool) {
+    let settings = crate::store::current_settings();
+    let period = Duration::from_secs(
+        u64::try_from(settings.int(KEY_UNREAD_PERIOD))
+            .unwrap_or(0)
+            .saturating_mul(60),
+    );
+    let check = settings.bool(KEY_CHECK_UNREAD);
+    // 「动态未读标记」为隐藏时不取（基线 `checkUnreadDynamic` 与 `onLoad`、
+    // `_setDynBadge` 都先看它，#622）。
+    if settings.dynamic_badge_mode() == MsgBadgeMode::Hidden {
         return;
     }
     let job = with_state(|s| {
         s.session.main_account()?;
-        if s.last_unread.is_some_and(|t| t.elapsed() < UNREAD_PERIOD) {
+        if !force && (!check || s.last_unread.is_some_and(|t| t.elapsed() < period)) {
             return None;
         }
         s.last_unread = Some(Instant::now());
@@ -378,7 +406,7 @@ pub fn account_changed() {
     });
     set_unread(0);
     publish_login();
-    check_unread();
+    fetch_unread(true);
     if showing && let Some(i) = current {
         crate::dyn_up::ensure_started();
         load(i, true);
@@ -559,10 +587,7 @@ fn load(i: usize, fresh: bool) {
             first,
             |p: &DynFeedPage| p.items.is_empty(),
             || async move {
-                let filter = DynFilterSettings {
-                    temp_banned: banned.clone(),
-                    ..DynFilterSettings::default()
-                };
+                let filter = crate::store::current_settings().dyn_filter(banned.clone());
                 fetch(
                     sess,
                     tab,
@@ -700,7 +725,12 @@ fn clock() -> (i64, i64) {
 
 /// 一条动态 → 一行；顺带返回正文里有没有被折叠的链接 (本条, 原动态)。
 fn row(covers: &Covers, t: &mut Tab, card: &DynCard, now: i64, off: i64) -> (DynRow, (bool, bool)) {
-    let (main, main_folded) = post(covers, t, card, false, now, off);
+    let settings = crate::store::current_settings();
+    let (mut main, main_folded) = post(covers, t, card, false, now, off);
+    // 动态设置「显示动态警告/争议信息」（基线 `showDynDispute`，默认关）。
+    if !settings.bool("showDynDispute") {
+        main.dispute = SharedString::new();
+    }
     let (has_orig, orig, orig_folded) = if card.kind == DynType::Forward {
         match card.orig.as_deref() {
             Some(o) => {
@@ -726,9 +756,12 @@ fn row(covers: &Covers, t: &mut Tab, card: &DynCard, now: i64, off: i64) -> (Dyn
             .into()
     };
     // 互动行（基线 `dynInteraction`）：只摆文字。
+    // 动态设置「显示动态互动内容」（基线 `showDynInteraction`）。
+    let show_interaction = settings.bool("showDynInteraction");
     let interaction: Vec<SharedString> = card
         .interaction
         .iter()
+        .filter(|_| show_interaction)
         .filter_map(|x| x.desc.as_ref()?.text.clone())
         .filter(|t| !t.is_empty())
         .map(SharedString::from)

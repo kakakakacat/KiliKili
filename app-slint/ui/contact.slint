@@ -1,0 +1,140 @@
+// 通讯录（#560，基线 `ContactPage`）：「我的关注 / 我的粉丝」两个标签 + 右上搜索。
+// 列表沿用关注页的 `UserGrid` / `UserRow`（#429）；数据与点开去哪在
+// src/follow/contact.rs（选人模式点人即返回所选用户，否则进个人空间）。
+
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { Tab } from "history_page.slint";
+import { FollowCard, UserGrid, UserRow, TopBar } from "follow_page.slint";
+
+export global Contact {
+    in property <int> tab;
+    // 0 我的关注（单列）。
+    in property <[FollowCard]> follow-items;
+    in property <FeedPhase> follow-phase: FeedPhase.loading;
+    in property <string> follow-error;
+    in property <FooterPhase> follow-footer;
+    in property <string> follow-footer-error;
+    in property <int> follow-scroll-token;
+    // 1 我的粉丝（网格）。
+    in property <[FollowCard]> fans-items;
+    in property <FeedPhase> fans-phase: FeedPhase.loading;
+    in property <string> fans-error;
+    in property <FooterPhase> fans-footer;
+    in property <string> fans-footer-error;
+    in property <int> fans-scroll-token;
+
+    callback select-tab(int);
+    // （标签, 下标）。
+    callback clicked(int, int);
+    callback load-more(int);
+    callback retry(int);
+    callback search();
+}
+
+export component ContactPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "通讯录";
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/search.svg");
+                clicked => {
+                    Contact.search();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 47px;
+            HorizontalLayout {
+                alignment: center;
+                Tab {
+                    text: "我的关注";
+                    selected: Contact.tab == 0;
+                    clicked => {
+                        Contact.select-tab(0);
+                    }
+                }
+
+                Tab {
+                    text: "我的粉丝";
+                    selected: Contact.tab == 1;
+                    clicked => {
+                        Contact.select-tab(1);
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.outline-variant.with-alpha(0.5);
+            }
+        }
+
+        Rectangle {
+            follow-grid := UserGrid {
+                visible: Contact.tab == 0;
+                width: parent.width;
+                height: parent.height;
+                count: Contact.follow-items.length;
+                phase: Contact.follow-phase;
+                error: Contact.follow-error;
+                footer: Contact.follow-footer;
+                footer-error: Contact.follow-footer-error;
+                scroll-token: Contact.follow-scroll-token;
+                load-more => {
+                    Contact.load-more(0);
+                }
+                retry => {
+                    Contact.retry(0);
+                }
+                for item[index] in Contact.follow-items: UserRow {
+                    item: item;
+                    x: follow-grid.cell-x(index);
+                    y: follow-grid.cell-y(index);
+                    width: follow-grid.cell-w;
+                    clicked => {
+                        Contact.clicked(0, index);
+                    }
+                }
+            }
+
+            fans-grid := UserGrid {
+                visible: Contact.tab == 1;
+                width: parent.width;
+                height: parent.height;
+                count: Contact.fans-items.length;
+                max-cell-w: Theme.card-max-width * 2;
+                phase: Contact.fans-phase;
+                error: Contact.fans-error;
+                footer: Contact.fans-footer;
+                footer-error: Contact.fans-footer-error;
+                scroll-token: Contact.fans-scroll-token;
+                load-more => {
+                    Contact.load-more(1);
+                }
+                retry => {
+                    Contact.retry(1);
+                }
+                for item[index] in Contact.fans-items: UserRow {
+                    item: item;
+                    x: fans-grid.cell-x(index);
+                    y: fans-grid.cell-y(index);
+                    width: fans-grid.cell-w;
+                    clicked => {
+                        Contact.clicked(1, index);
+                    }
+                }
+            }
+        }
+    }
+}

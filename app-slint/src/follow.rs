@@ -31,6 +31,10 @@
 //! - 别人的关注页列表上方是「我们的共同关注」前三个（基线 `_loadSameFollow`，
 //!   只在打开时取一次），「查看更多」进 [`crate::follow_type`] 的共同关注页（#468）。
 //!
+//! - **通讯录**（#560，基线 `ContactPage`）在 [`contact`]：「我的关注 / 我的粉丝」
+//!   两份列表与关注搜索都走这里的 [`List`] / [`load`]，选人模式下点人把这个人交给
+//!   分享面板（[`crate::whisper::pm_share`]）。
+//!
 //! 调试：`KK_NAV=…:follow` 打开自己的关注，`follow=<mid>` 看别人的，
 //! `follow-tab=n` 切标签，`follow-button=n` 点第 n 行的关注按钮，
 //! `follow-order` 切排序，`follow-more` 弹右上角菜单，`follow-same-more` /
@@ -57,7 +61,10 @@ use tokio::runtime::Handle;
 use crate::covers::Covers;
 use crate::session::{Session, api};
 use crate::store::Store;
-use crate::{AppWindow, Fans, FeedPhase, Follow, FollowCard, FollowSearch, FooterPhase};
+use crate::{AppWindow, Contact, Fans, FeedPhase, Follow, FollowCard, FollowSearch, FooterPhase};
+
+mod contact;
+pub use contact::{CONTACT_PAGE, contact_left, open_contact};
 
 /// 关注页的页号（`app.slint` 的 `page`）。
 pub const FOLLOW_PAGE: i32 = 23;
@@ -254,6 +261,17 @@ struct State {
     keyword: String,
     searched: bool,
     search: List,
+    /// 搜谁的关注：关注页打开的是关注页的 `mid`，通讯录打开的是主账号。
+    search_mid: i64,
+    /// 从选人模式的通讯录打开（#560）：点人是选人，不进空间。
+    search_pick: bool,
+    // ---- 通讯录（#560）
+    contact_mid: i64,
+    contact_tab: usize,
+    /// 0 我的关注、1 我的粉丝。
+    contact: [List; 2],
+    /// 选人模式（分享面板打开的）。
+    contact_pick: bool,
     // ---- 粉丝页
     fans_mid: i64,
     fans_owner: bool,
@@ -316,7 +334,7 @@ pub fn install(
     ui.on_submit(submit_search);
     ui.on_load_more(|| load(Which::Search, false));
     ui.on_retry(|| retry(Which::Search));
-    ui.on_clicked(|i| open_space(Which::Search, i));
+    ui.on_clicked(search_clicked);
 
     let ui = app.global::<Fans>();
     ui.on_refresh(|| {
@@ -329,6 +347,8 @@ pub fn install(
     ui.on_remove(ask_remove);
     ui.on_confirm_accept(confirm_remove);
     ui.on_confirm_cancel(confirm_cancel);
+
+    contact::install(app);
 
     let attention = store.get::<bool>(KEY_ORDER).unwrap_or(false);
     STATE.set(Some(State {
@@ -352,6 +372,12 @@ pub fn install(
         keyword: String::new(),
         searched: false,
         search: List::new(),
+        search_mid: 0,
+        search_pick: false,
+        contact_mid: 0,
+        contact_tab: 0,
+        contact: [List::new(), List::new()],
+        contact_pick: false,
         fans_mid: 0,
         fans_owner: false,
         fans_name: None,
@@ -953,6 +979,8 @@ enum Which {
     Tab,
     Search,
     Fans,
+    /// 通讯录的第 n 个标签（0 我的关注、1 我的粉丝）。
+    Contact(usize),
 }
 
 /// 要取的是哪一份列表。标签按下标认，结果回来时标签可能已经切走。
@@ -961,6 +989,7 @@ enum Slot {
     Tab(usize),
     Search,
     Fans,
+    Contact(usize),
 }
 
 fn slot(s: &State, which: Which) -> Slot {
@@ -968,6 +997,7 @@ fn slot(s: &State, which: Which) -> Slot {
         Which::Tab => Slot::Tab(s.current),
         Which::Search => Slot::Search,
         Which::Fans => Slot::Fans,
+        Which::Contact(i) => Slot::Contact(i),
     }
 }
 
@@ -976,6 +1006,7 @@ fn list_mut(s: &mut State, slot: Slot) -> Option<&mut List> {
         Slot::Tab(i) => s.tabs.get_mut(i).map(|t| &mut t.list),
         Slot::Search => Some(&mut s.search),
         Slot::Fans => Some(&mut s.fans),
+        Slot::Contact(i) => s.contact.get_mut(i),
     }
 }
 
@@ -984,6 +1015,7 @@ fn list_ref(s: &State, slot: Slot) -> Option<&List> {
         Slot::Tab(i) => s.tabs.get(i).map(|t| &t.list),
         Slot::Search => Some(&s.search),
         Slot::Fans => Some(&s.fans),
+        Slot::Contact(i) => s.contact.get(i),
     }
 }
 
@@ -1000,6 +1032,8 @@ fn scroll_top(which: Which) {
                 Which::Tab => app.global::<Follow>().set_scroll_token(token),
                 Which::Search => app.global::<FollowSearch>().set_scroll_token(token),
                 Which::Fans => app.global::<Fans>().set_scroll_token(token),
+                Which::Contact(0) => app.global::<Contact>().set_follow_scroll_token(token),
+                Which::Contact(_) => app.global::<Contact>().set_fans_scroll_token(token),
             }
         }
     });
@@ -1056,11 +1090,18 @@ fn load(which: Which, fresh: bool) {
                     return None;
                 }
                 Job::Search {
-                    mid: s.mid,
+                    mid: s.search_mid,
                     keyword: s.keyword.clone(),
                 }
             }
             Slot::Fans => Job::Fans { mid: s.fans_mid },
+            // 基线 `FollowChildPage` 不带关注页的控制器：全部关注、最近关注序。
+            Slot::Contact(0) => Job::Follow {
+                mid: s.contact_mid,
+                tagid: None,
+                order: user_list::follow_order_type(false),
+            },
+            Slot::Contact(_) => Job::Fans { mid: s.contact_mid },
         };
         let list = list_mut(s, slot)?;
         if !list.begin(fresh) {
@@ -1196,10 +1237,12 @@ fn loaded(
                     let end = empty
                         || match slot {
                             // 全部关注按总数；分组接口不给总数，只看空页。
-                            Slot::Tab(_) => mine::reached_total(list.items.len(), total),
+                            Slot::Tab(_) | Slot::Contact(0) => {
+                                mine::reached_total(list.items.len(), total)
+                            }
                             Slot::Search => false,
                             // 粉丝页总数缺省当 0（基线 `total.value = response.total ?? 0`）。
-                            Slot::Fans => {
+                            Slot::Fans | Slot::Contact(_) => {
                                 mine::reached_total(list.items.len(), Some(total.unwrap_or(0)))
                             }
                         };
@@ -1269,6 +1312,22 @@ fn publish(s: &State, which: Which) {
             ui.set_error(list.error.as_str().into());
             ui.set_footer(list.footer);
             ui.set_footer_error(list.footer_error.as_str().into());
+        }
+        Which::Contact(0) => {
+            let ui = app.global::<Contact>();
+            ui.set_follow_items(items);
+            ui.set_follow_phase(list.phase);
+            ui.set_follow_error(list.error.as_str().into());
+            ui.set_follow_footer(list.footer);
+            ui.set_follow_footer_error(list.footer_error.as_str().into());
+        }
+        Which::Contact(_) => {
+            let ui = app.global::<Contact>();
+            ui.set_fans_items(items);
+            ui.set_fans_phase(list.phase);
+            ui.set_fans_error(list.error.as_str().into());
+            ui.set_fans_footer(list.footer);
+            ui.set_fans_footer_error(list.footer_error.as_str().into());
         }
     }
 }
@@ -1482,7 +1541,15 @@ fn sheet_choose(choice: i32) {
 
 /// 打开关注搜索（基线 `/followSearch`，带关注页的 `mid`）。每次都是新页面。
 fn open_search() {
+    let mid = with_state(|s| s.mid).unwrap_or(0);
+    open_search_for(mid, false);
+}
+
+/// 打开搜 `mid` 的关注的搜索页；`pick` 为选人模式（通讯录打开，#560）。
+fn open_search_for(mid: i64, pick: bool) {
     with_state(|s| {
+        s.search_mid = mid;
+        s.search_pick = pick;
         s.keyword.clear();
         s.searched = false;
         s.search.reset();
@@ -1491,6 +1558,22 @@ fn open_search() {
     if let Some(app) = window() {
         app.global::<FollowSearch>().set_keyword("".into());
         app.invoke_open_page(SEARCH_PAGE);
+    }
+}
+
+/// 点搜索结果第 `i` 个人：选人模式交给分享面板（基线 `Get.back(result: …)`，
+/// 连同通讯录一起退出），否则进个人空间。
+fn search_clicked(i: i32) {
+    let picked = with_state(|s| {
+        if !s.search_pick {
+            return None;
+        }
+        s.search.items.get(usize::try_from(i).ok()?).cloned()
+    })
+    .flatten();
+    match picked {
+        Some(u) => contact::deliver(&u, 2),
+        None => open_space(Which::Search, i),
     }
 }
 
@@ -1617,6 +1700,8 @@ pub fn debug_run(app: &AppWindow, rest: &str) {
         .and_then(|n| n.parse().ok())
     {
         same_clicked(n);
+    } else if let Some(r) = rest.strip_prefix("-contact") {
+        contact::debug_run(r);
     } else if let Some(k) = rest.strip_prefix("-search=") {
         open_search();
         app.global::<FollowSearch>().set_keyword(k.into());

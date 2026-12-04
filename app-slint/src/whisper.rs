@@ -16,8 +16,8 @@
 //!   （#555），回来刷新。
 //! - **长按 / 右键菜单**：置顶 / 移除置顶、标为已读、开启 / 关闭免打扰、删除
 //!   （先确认）。「⋮」菜单与顶栏的 outside 按钮：一键已读、清空列表（都先确认），
-//!   UP 主小助手进私信详情（#556），消息设置进 [`msg_setting`]（#559），通讯录的去处
-//!   随后续单，点了只提示。
+//!   UP 主小助手进私信详情（#556），消息设置进 [`msg_setting`]（#559），通讯录进
+//!   [`crate::follow::open_contact`]（#560，非选人模式）。
 //! - **点会话**：私聊进私信详情（[`detail`]，#556）；折叠类进二级列表；
 //!   系统消息进系统通知（#555）。从二级列表与系统通知回来刷新主列表
 //!   （基线 `onReturn`）。点头像进个人空间。
@@ -35,6 +35,7 @@
 pub mod detail;
 pub mod keyword_block;
 pub mod msg_setting;
+pub mod pm_share;
 pub mod setting;
 
 use std::cell::RefCell;
@@ -210,6 +211,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     setting::install(app, rt.clone(), covers.clone(), session.clone());
     msg_setting::install(app, rt.clone(), session.clone());
     keyword_block::install(app, rt.clone(), session.clone());
+    pm_share::install(app, rt.clone(), covers.clone(), session.clone());
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -1050,8 +1052,8 @@ fn dot(l: usize, outside: bool, i: i32) {
                 });
             }
         }
-        // 通讯录随 #560 迁移。
-        ThreeDotKind::Contacts => toast("「通讯录」还没迁移到这个版本"),
+        // 通讯录（#560，基线 `ContactPage(isFromSelect: false)`）：点人进空间。
+        ThreeDotKind::Contacts => crate::follow::open_contact(false),
         ThreeDotKind::FansGroupHelper => toast(&format!(
             "TODO: {}",
             d.title.as_deref().unwrap_or("fansGroupHelper")
@@ -1319,6 +1321,11 @@ pub fn debug_run(action: &str) -> bool {
     }
     if let Some(r) = rest.strip_prefix("-keyword") {
         keyword_block::debug_run(r);
+        return true;
+    }
+    // 「分享至消息」面板（#560），见 `pm_share::debug_run`。
+    if let Some(r) = rest.strip_prefix("-share") {
+        pm_share::debug_run(r);
         return true;
     }
     let current = || window().map_or(0, |app| usize::from(app.get_page() == SEC_PAGE));

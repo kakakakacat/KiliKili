@@ -35,8 +35,8 @@ export struct PartRow {
     bvid: string,
 }
 
-// 分享菜单的四个动作（#389）。
-export enum ShareAction { copy, copy-precise, open-external, system, dynamic }
+// 分享菜单的动作（#389；分享至动态 #499、分享至消息 #560）。
+export enum ShareAction { copy, copy-precise, open-external, system, dynamic, message }
 
 // 由 Rust（src/detail.rs）写入。
 export global DetailFeed {
@@ -246,7 +246,7 @@ component ShareButton inherits ActionItem {
 
     menu := PopupWindow {
         width: 200px;
-        height: (2 + (DetailFeed.share-system ? 1 : 0) + (DetailFeed.share-login ? 1 : 0)) * 40px + 16px;
+        height: (2 + (DetailFeed.share-system ? 1 : 0) + (DetailFeed.share-login ? 2 : 0)) * 40px + 16px;
         x: root.width - self.width;
         y: root.height;
         Rectangle {
@@ -306,6 +306,13 @@ component ShareButton inherits ActionItem {
                     text: "分享至动态";
                     clicked => {
                         DetailFeed.share-run(ShareAction.dynamic);
+                    }
+                }
+
+                if DetailFeed.share-login: ShareRow {
+                    text: "分享至消息";
+                    clicked => {
+                        DetailFeed.share-run(ShareAction.message);
                     }
                 }
             }

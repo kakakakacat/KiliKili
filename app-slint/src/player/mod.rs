@@ -21,6 +21,7 @@ mod gesture;
 mod gl;
 mod mpv;
 mod sys;
+mod upscale;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -33,6 +34,7 @@ use bili_domain::player::{
     MediaSource, PlaybackEvent, PlaybackState, PlayerCommand, PlayerEventSink, PlayerFailureKind,
     PlayerPort,
 };
+use bili_domain::player_upscale::{self, UpscaleLevel, UpscalePlan};
 use bili_domain::playurl::PlayUrl;
 use bili_domain::session::{GenerationGate, SessionId, Stamped};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -59,6 +61,11 @@ struct Core {
     render: Option<MpvRender>,
     surface: Option<gl::VideoSurface>,
     surface_size: (u32, u32),
+    /// 播放区的逻辑尺寸（Slint 报来的）。物理像素 [`Self::surface_size`] 在渲染
+    /// 时按窗口当前的缩放算：窗口挪到缩放不同的屏上时逻辑尺寸不变、
+    /// `changed width` 不触发，只在 Slint 里换算会漏掉这一下（#633 实测：
+    /// 1.0 建窗、挪到 1.5 的屏，纹理停在 1600×900、由 Slint 拉到 2400×1350）。
+    surface_logical: (f32, f32),
     /// 尺寸变了或刚开新视频，即使 mpv 没报新帧也要重画一次。
     force_render: bool,
     gate: GenerationGate,
@@ -97,6 +104,13 @@ struct Core {
     live: bool,
     /// 上一次告诉直播间的「在播」（#567），只在变化时通知。
     live_playing: bool,
+    /// 用户选的超分档位（#633），记在本地存储里。
+    upscale: UpscaleLevel,
+    /// 已经交给 mpv 的超分处理；`None` 表示还没交过（新建的播放器、刚换档），
+    /// 下一次渲染一定重设。
+    upscale_applied: Option<UpscalePlan>,
+    /// 着色器目录：第一次要用时才写文件；外层 `None` 是还没试过。
+    shader_dir: Option<Option<std::path::PathBuf>>,
 }
 
 thread_local! {
@@ -121,6 +135,10 @@ pub fn install(
         .get::<f64>(KEY_SPEED)
         .and_then(playback_speed::normalize)
         .unwrap_or(playback_speed::DEFAULT_PLAY_SPEED);
+    let upscale = store
+        .get::<String>(upscale::KEY_LEVEL)
+        .map(|k| UpscaleLevel::from_key(&k))
+        .unwrap_or_default();
     CORE.with(|cell| {
         *cell.borrow_mut() = Some(Core {
             app: app.as_weak(),
@@ -131,6 +149,7 @@ pub fn install(
             render: None,
             surface: None,
             surface_size: (0, 0),
+            surface_logical: (0.0, 0.0),
             force_render: false,
             gate: GenerationGate::new(SessionId(1)),
             pending_open: None,
@@ -155,6 +174,9 @@ pub fn install(
             ended_notified: false,
             live: false,
             live_playing: false,
+            upscale,
+            upscale_applied: None,
+            shader_dir: None,
         });
     });
 
@@ -217,12 +239,19 @@ pub fn install(
     p.on_pan_end(gesture::pan_end);
     p.on_double_tap(gesture::double_tap);
     with_core(|c| show_speed(c, app));
+    p.on_select_upscale(|i| {
+        if let Some(level) = usize::try_from(i)
+            .ok()
+            .and_then(|i| UpscaleLevel::ALL.get(i).copied())
+        {
+            set_upscale(level);
+        }
+    });
+    with_core(|c| show_upscale(c, app));
     p.on_surface_resized(|w, h| {
         with_core(|c| {
-            let size = (u32::try_from(w).unwrap_or(0), u32::try_from(h).unwrap_or(0));
-            if size != c.surface_size {
-                c.surface_size = size;
-                c.force_render = true;
+            if (w, h) != c.surface_logical {
+                c.surface_logical = (w, h);
                 redraw(c);
             }
         });
@@ -490,7 +519,10 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
     if c.player.is_none() {
         let sink = Box::new(UiSink);
         match MpvPlayer::new(lib, c.gate.clone(), c.volume, sink) {
-            Ok(player) => c.player = Some(player),
+            Ok(player) => {
+                c.player = Some(player);
+                c.upscale_applied = None;
+            }
             Err(e) => return fail(c, format!("mpv 初始化失败：{e}")),
         }
     }
@@ -564,6 +596,7 @@ fn close() {
         stop_playback(c);
         c.live = false;
         c.surface_size = (0, 0);
+        c.surface_logical = (0.0, 0.0);
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
             p.set_live(false);
@@ -668,6 +701,78 @@ pub fn seek_to_ms(position_ms: u64) {
 }
 
 const KEY_SPEED: &str = "player.speed";
+
+/// 用户选了一个超分档位：记下来，下一帧按它重设。
+fn set_upscale(level: UpscaleLevel) {
+    with_core(|c| {
+        c.upscale = level;
+        c.store.set(upscale::KEY_LEVEL, &level.key());
+        c.upscale_applied = None;
+        c.force_render = true;
+        redraw(c);
+        if let Some(app) = ui(c) {
+            show_upscale(c, &app);
+        }
+    });
+}
+
+fn show_upscale(c: &Core, app: &AppWindow) {
+    let p = app.global::<Player>();
+    let labels: Vec<SharedString> = UpscaleLevel::ALL
+        .iter()
+        .map(|l| upscale::label(*l).into())
+        .collect();
+    p.set_upscale_labels(ModelRc::new(VecModel::from(labels)));
+    let index = UpscaleLevel::ALL.iter().position(|l| *l == c.upscale);
+    p.set_upscale_index(index.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
+}
+
+/// 按当前档位、视频显示尺寸与播放区尺寸，算出该做的超分处理；与上次交给
+/// mpv 的不同才重设（播放区尺寸每帧都在，但只有跨过门槛时结果才会变）。
+/// 直播不做（#633 只管点播）。
+fn sync_upscale(c: &mut Core) {
+    let Some(video) = c.player.as_ref().map(MpvPlayer::video_size) else {
+        return;
+    };
+    let video = video.unwrap_or((0, 0));
+    let level = if c.live { UpscaleLevel::Off } else { c.upscale };
+    let wanted = player_upscale::plan(level, video, c.surface_size);
+    if c.upscale_applied == Some(wanted) {
+        return;
+    }
+    if !wanted.shaders.is_empty() && c.shader_dir.is_none() {
+        c.shader_dir = Some(upscale::ensure_shader_dir(
+            c.store.sibling(upscale::DIR_NAME),
+        ));
+    }
+    let dir = if wanted.shaders.is_empty() {
+        None
+    } else {
+        c.shader_dir.as_ref().and_then(|d| d.as_deref())
+    };
+    if log_enabled() {
+        println!(
+            "[player] 超分 {level:?}：视频 {video:?} → 播放区 {:?}，高质量缩放={}，着色器 {} 个",
+            c.surface_size,
+            wanted.hq_scaler,
+            if dir.is_some() {
+                wanted.shaders.len()
+            } else {
+                0
+            },
+        );
+    }
+    let Some(player) = c.player.as_ref() else {
+        return;
+    };
+    match player.apply_upscale(wanted, dir) {
+        Ok(()) => {
+            c.upscale_applied = Some(wanted);
+            c.force_render = true;
+        }
+        Err(e) => eprintln!("[player] 超分设置失败：{e}"),
+    }
+}
 
 /// 实际该给播放器的倍速：长按中是长按倍速，否则是用户选的。
 fn effective_speed(c: &Core) -> f64 {
@@ -1034,11 +1139,31 @@ fn new_glow(loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void) -> glow
     unsafe { glow::Context::from_loader_function_cstr(|name| loader(name)) }
 }
 
+/// 逻辑尺寸 × 缩放 → 物理像素（四舍五入；负数、NaN 当 0）。
+fn physical_size((w, h): (f32, f32), scale: f32) -> (u32, u32) {
+    let px = |v: f32| {
+        let v = (v * scale).round();
+        if v.is_finite() && v > 0.0 {
+            v as u32
+        } else {
+            0
+        }
+    };
+    (px(w), px(h))
+}
+
 fn before_rendering(
     c: &mut Core,
     loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
     weak: &slint::Weak<AppWindow>,
 ) -> Option<slint::Image> {
+    if let Some(app) = weak.upgrade() {
+        let size = physical_size(c.surface_logical, app.window().scale_factor());
+        if size != c.surface_size {
+            c.surface_size = size;
+            c.force_render = true;
+        }
+    }
     let player = c.player.as_ref()?;
     if c.render.is_none() {
         let weak = weak.clone();
@@ -1062,6 +1187,7 @@ fn before_rendering(
         }
     }
     flush_open(c);
+    sync_upscale(c);
 
     let (w, h) = c.surface_size;
     if w == 0 || h == 0 || (c.plan.is_none() && !c.live) {
@@ -1085,6 +1211,14 @@ fn before_rendering(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn physical_size_follows_window_scale() {
+        assert_eq!(physical_size((1600.0, 900.0), 1.5), (2400, 1350));
+        assert_eq!(physical_size((333.3, 187.5), 2.75), (917, 516));
+        assert_eq!(physical_size((0.0, -4.0), 1.0), (0, 0));
+        assert_eq!(physical_size((f32::NAN, 10.0), 1.0), (0, 10));
+    }
 
     #[test]
     fn arrow_seek_stays_inside_the_video() {

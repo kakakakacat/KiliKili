@@ -8,9 +8,46 @@ fn main() {
             panic!("iOS 构建缺中文字体：先运行 tool/fetch-cjk-font.sh（#206）");
         }
     }
+    build_info();
     // 失败时让构建直接停下：`slint-build` 的报错带行列号，比运行时找不到
     // 组件好查得多。
     if let Err(e) = slint_build::compile("ui/app.slint") {
         panic!("Slint 编译失败: {e}");
     }
+}
+
+/// 关于页与检查更新要的构建信息（#611，基线 `BuildConfig` 的 `pili.time` /
+/// `pili.hash`，Flutter 由打包脚本经 `--dart-define` 传入）。
+///
+/// 发布构建（#450）在环境变量里给 `KK_BUILD_TIME`（Unix 秒）与 `KK_COMMIT_HASH`；
+/// 没给时取 `SOURCE_DATE_EPOCH` / 当前时间与 `git rev-parse HEAD`。本机开发构建
+/// 里这两个值只在构建脚本重跑时更新（改了 `ui/` 或这两个环境变量），会旧一些；
+/// 调试构建本来就不检查更新（同基线 `kDebugMode`），旧了只影响显示。
+fn build_info() {
+    println!("cargo:rerun-if-env-changed=KK_BUILD_TIME");
+    println!("cargo:rerun-if-env-changed=KK_COMMIT_HASH");
+    println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let time = env("KK_BUILD_TIME")
+        .or_else(|| env("SOURCE_DATE_EPOCH"))
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
+        });
+    let hash = env("KK_COMMIT_HASH")
+        .or_else(|| {
+            std::process::Command::new("git")
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or_else(|| "N/A".to_owned());
+    println!("cargo:rustc-env=KK_BUILD_TIME={time}");
+    println!("cargo:rustc-env=KK_COMMIT_HASH={hash}");
 }

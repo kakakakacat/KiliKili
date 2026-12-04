@@ -16,8 +16,8 @@
 //!   `leave_incognito`）。打开时先按「仅本次」生效，底部面板里选「保存为永久」
 //!   才落盘；面板两秒后自己收起（基线 SmartDialog 的 `displayTime`）。
 //! - 点头像 / 昵称：登录了进自己的空间（#459）。
-//! - **还没迁移的去处**（离线缓存、设置）：点了提示「还没迁移过来」，随对应的单
-//!   接上。
+//! - **还没迁移的去处**（离线缓存）：点了提示「还没迁移过来」，随对应的单接上。
+//!   设置进设置首页（#615）。
 //!
 //! 调试：`KK_NAV=…:mine` 打开本页，`…:incognito` 点一下无痕按钮。
 
@@ -186,7 +186,11 @@ pub fn install(
     });
     ui.set_reply_record(crate::my_reply::enabled());
     ui.on_my_reply(crate::my_reply::open);
-    ui.on_settings(|| not_migrated("设置"));
+    ui.on_settings(|| {
+        if let Some(app) = window() {
+            app.invoke_open_page(crate::settings::HOME_PAGE);
+        }
+    });
     ui.on_strip_open(strip_open);
     ui.on_strip_refresh(|i| {
         if let Ok(i) = usize::try_from(i) {

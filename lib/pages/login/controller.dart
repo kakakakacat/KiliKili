@@ -462,8 +462,10 @@ class LoginPageController extends GetxController
       SmartDialog.showToast('验证码不能为空');
       return;
     }
-    if (DateTime.now().millisecondsSinceEpoch - smsSendTimestamp >
-        1000 * 60 * 5) {
+    if (rust_login.loginSmsCodeExpired(
+      sentAtMs: BigInt.from(smsSendTimestamp),
+      nowMs: BigInt.from(DateTime.now().millisecondsSinceEpoch),
+    )) {
       SmartDialog.showToast('验证码已过期，请重新获取');
       return;
     }
@@ -527,14 +529,20 @@ class LoginPageController extends GetxController
       case SmsSendStatus.sent:
         SmartDialog.showToast('发送成功');
         smsSendTimestamp = DateTime.now().millisecondsSinceEpoch;
-        smsSendCooldown.value = 60;
+        smsSendCooldown.value = rust_login.loginSmsCooldownRemaining(
+          sentAtMs: BigInt.from(smsSendTimestamp),
+          nowMs: BigInt.from(smsSendTimestamp),
+        );
         captchaKey = state.captchaKey ?? '';
         // 拿到验证码就把焦点交给输入框，省掉一次手点（#140）。
         smsCodeFocusNode.requestFocus();
         smsSendCooldownTimer = Timer.periodic(const Duration(seconds: 1), (
-          timer,
+          _,
         ) {
-          smsSendCooldown.value = 60 - timer.tick;
+          smsSendCooldown.value = rust_login.loginSmsCooldownRemaining(
+            sentAtMs: BigInt.from(smsSendTimestamp),
+            nowMs: BigInt.from(DateTime.now().millisecondsSinceEpoch),
+          );
           if (smsSendCooldown <= 0) {
             smsSendCooldownTimer?.cancel();
             smsSendCooldown.value = 0;

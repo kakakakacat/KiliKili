@@ -1542,7 +1542,9 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 删除 `lib/common/dial_prefix.dart`，215 项数据（含顺序、id、名称与区号）移至
 `bili_domain::dial_prefix::dial_prefixes`。Flutter 登录控制器经 FRB 的同步
 `loginDialPrefixes` 读取一次，区号菜单直接消费此列表；Slint 使用同一函数。
-同步上游时，把区号表的变动改到 Rust，不恢复 Dart 表。登录请求协议未改变。
+冷却秒数与验证码过期判断也改调 Rust 的共享函数，Flutter 只提供当前时钟
+并安排计时器。同步上游时，把区号表和时间边界变动改到 Rust，不恢复 Dart 表
+或硬编码阈值。登录请求协议未改变。
 
 本次修改的控制器与 view 此前均已有实质改动，分类不变；区号表在
 `2dd24225b` 上已存在，且该 tip 后未修改，本次从未修改文件变成删除，

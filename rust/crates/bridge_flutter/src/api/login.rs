@@ -706,3 +706,15 @@ pub fn login_dial_prefixes() -> Vec<DialPrefixData> {
         })
         .collect()
 }
+
+/// 发送后还需等待多少秒；时钟由宿主提供，边界与 Slint 共用。
+#[flutter_rust_bridge::frb(sync)]
+pub fn login_sms_cooldown_remaining(sent_at_ms: u64, now_ms: u64) -> i32 {
+    bili_domain::login::sms_cooldown_remaining(sent_at_ms, now_ms) as i32
+}
+
+/// 登录短信的五分钟失效边界与 Slint 共用。
+#[flutter_rust_bridge::frb(sync)]
+pub fn login_sms_code_expired(sent_at_ms: u64, now_ms: u64) -> bool {
+    bili_domain::login::sms_code_expired(sent_at_ms, now_ms)
+}

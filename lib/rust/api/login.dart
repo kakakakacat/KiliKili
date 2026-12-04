@@ -146,6 +146,22 @@ Future<LoginDevicesResult> loginDevices({
 List<DialPrefixData> loginDialPrefixes() =>
     RustLib.instance.api.crateApiLoginLoginDialPrefixes();
 
+/// 发送后还需等待多少秒；时钟由宿主提供，边界与 Slint 共用。
+int loginSmsCooldownRemaining({
+  required BigInt sentAtMs,
+  required BigInt nowMs,
+}) => RustLib.instance.api.crateApiLoginLoginSmsCooldownRemaining(
+  sentAtMs: sentAtMs,
+  nowMs: nowMs,
+);
+
+/// 登录短信的五分钟失效边界与 Slint 共用。
+bool loginSmsCodeExpired({required BigInt sentAtMs, required BigInt nowMs}) =>
+    RustLib.instance.api.crateApiLoginLoginSmsCodeExpired(
+      sentAtMs: sentAtMs,
+      nowMs: nowMs,
+    );
+
 ///风控短信发出后的 captcha_key。
 class CaptchaKeyResult {
   final String? data;

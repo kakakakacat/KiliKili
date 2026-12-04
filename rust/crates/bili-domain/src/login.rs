@@ -177,12 +177,23 @@ impl std::fmt::Debug for SmsReceipt {
     }
 }
 
+/// 冷却与失效边界两端共用，宿主只提供时钟并安排计时器（#410）。
+#[must_use]
+pub fn sms_cooldown_remaining(sent_at_ms: u64, now_ms: u64) -> u64 {
+    60_000_u64
+        .saturating_sub(now_ms.saturating_sub(sent_at_ms))
+        .div_ceil(1000)
+}
+
+#[must_use]
+pub fn sms_code_expired(sent_at_ms: u64, now_ms: u64) -> bool {
+    now_ms.saturating_sub(sent_at_ms) > 300_000
+}
+
 impl SmsReceipt {
     #[must_use]
     pub fn cooldown(&self, now_ms: u64) -> u64 {
-        60_000_u64
-            .saturating_sub(now_ms.saturating_sub(self.sent_at_ms))
-            .div_ceil(1000)
+        sms_cooldown_remaining(self.sent_at_ms, now_ms)
     }
 
     #[must_use]
@@ -192,7 +203,7 @@ impl SmsReceipt {
 
     #[must_use]
     pub fn expired(&self, now_ms: u64) -> bool {
-        now_ms.saturating_sub(self.sent_at_ms) > 300_000
+        sms_code_expired(self.sent_at_ms, now_ms)
     }
 }
 

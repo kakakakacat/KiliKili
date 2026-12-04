@@ -641,7 +641,8 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 ### 登录页的系统 WebView 边界（#410，2026-12-04）
 
 密码 / 短信和风控判定复用 `bili-api::login`，区号数据移至
-`bili-domain::dial_prefix`，Flutter 通过 typed FRB 读取同表。Slint 桌面宿主
+`bili-domain::dial_prefix`，Flutter 通过 typed FRB 读取同表；短信冷却与
+失效边界也共用 Rust 纯函数，宿主只提供时钟和计时器。Slint 桌面宿主
 默认使用 Wry 承载极验（Windows WebView2、macOS WKWebView），宿主只处理
 网页 IPC、窗口生命周期与表单交互，不复制登录协议或注册回退规则。
 Android / iOS 原生承载方式已在独立探针验证，完整移动宿主接入随移动端工程

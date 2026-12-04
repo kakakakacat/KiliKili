@@ -90,6 +90,44 @@ void main() {
     expect(rows.map((row) => row.id).toSet().length, rows.length);
   }, skip: bridgeSkip);
 
+  test('短信时间边界：Flutter 与 Slint 使用同一份规则（#410）', () {
+    expect(
+      login_api.loginSmsCooldownRemaining(
+        sentAtMs: BigInt.from(1000),
+        nowMs: BigInt.from(1000),
+      ),
+      60,
+    );
+    expect(
+      login_api.loginSmsCooldownRemaining(
+        sentAtMs: BigInt.from(1000),
+        nowMs: BigInt.from(2001),
+      ),
+      59,
+    );
+    expect(
+      login_api.loginSmsCooldownRemaining(
+        sentAtMs: BigInt.from(1000),
+        nowMs: BigInt.from(61000),
+      ),
+      0,
+    );
+    expect(
+      login_api.loginSmsCodeExpired(
+        sentAtMs: BigInt.from(1000),
+        nowMs: BigInt.from(301000),
+      ),
+      false,
+    );
+    expect(
+      login_api.loginSmsCodeExpired(
+        sentAtMs: BigInt.from(1000),
+        nowMs: BigInt.from(301001),
+      ),
+      true,
+    );
+  }, skip: bridgeSkip);
+
   test('短信验证码：签名齐全，没给的人机验证字段整条不出现', () async {
     final (server, seen) = await stubServer({
       '/x/passport-login/sms/send': '{"code":0,"message":"0","data":{"captcha_key":"ck","recaptcha_url":""}}',

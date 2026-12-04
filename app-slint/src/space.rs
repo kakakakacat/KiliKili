@@ -16,7 +16,8 @@
 //!   粉丝页（别人的是只读），右键看准确数（基线长按 / 右键）。
 //! - **写操作**：关注按钮、预约、右上角菜单在 [`crate::space_action`]（#460），
 //!   成功后经 [`set_relation`] 等把状态写回来、重摆按钮。
-//! - **还没迁移的去处**（点了提示）：共同关注（#468）、直播间、看大图、网页与站内跳转。
+//! - **还没迁移的去处**（点了提示）：共同关注（#468）、看大图、网页与站内跳转。
+//!   头像上的「直播中」角标进直播间（#577）。
 //!   右上角搜索进 [`crate::space_search`]（#466）。「私信」进 [`crate::whisper::detail`]（#556）。
 //! - **各标签的内容**：「主页」在 [`crate::space_home`]（#461），「投稿」在
 //!   [`crate::space_video`]（#462），「收藏 / 追番 / 课堂 / 小店」在
@@ -152,6 +153,23 @@ fn message() {
     }
 }
 
+/// 头像上的「直播中」角标（基线 `PendantAvatar._buildLive`）：只在播时才有
+/// 房间号，点了进直播间。
+fn live() {
+    let room = with_state(|s| {
+        let live = current_ref(s)?.page.as_ref()?.live.as_ref()?;
+        if live.live_status == Some(1) {
+            live.room_id
+        } else {
+            None
+        }
+    })
+    .flatten();
+    if let Some(room) = room {
+        crate::live_room::open_live_room(room);
+    }
+}
+
 fn not_migrated(what: &str) {
     toast(&format!("「{what}」还没迁移到这个版本"));
 }
@@ -176,7 +194,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_message(message);
     ui.on_avatar(|| not_migrated("看大图"));
     ui.on_banner_clicked(|| not_migrated("看大图"));
-    ui.on_live(|| not_migrated("直播间"));
+    ui.on_live(live);
     ui.on_medal(crate::medal_wall::open_current);
     ui.on_strip(|i| {
         if i == 0 {

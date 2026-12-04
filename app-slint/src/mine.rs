@@ -960,7 +960,11 @@ fn card(strip: usize, i: usize) {
                 _ => not_migrated("这类记录"),
             },
             HistoryOpenKind::LiveOffline => toast("直播未开播"),
-            HistoryOpenKind::Live => not_migrated("直播间"),
+            HistoryOpenKind::Live => {
+                if let Some(room) = h.history.oid {
+                    crate::live_room::open_live_room(room);
+                }
+            }
             HistoryOpenKind::Pgc => not_migrated("番剧播放"),
             HistoryOpenKind::Cheese => not_migrated("课程"),
             HistoryOpenKind::Article => {

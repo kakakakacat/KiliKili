@@ -33,6 +33,8 @@ export global LiveFeed {
     in property <bool> first-frame;
     // 换了分区或排序、新列表回来时自增，网格回到顶部。
     in property <int> scroll-top-token;
+    // 点第 i 张卡进直播间（#577）。
+    callback open-room(int);
     // 标签页第一次露面时调；之后再调什么也不做。
     callback activate();
     callback select-area(int);
@@ -175,6 +177,10 @@ export component LivePage inherits Rectangle {
             // Style.cardSpace，主轴与交叉轴都是 8（LivePage 的 gridDelegate）。
             main-spacing: 8px;
             cross-spacing: 8px;
+            tappable: true;
+            tapped(i) => {
+                LiveFeed.open-room(i);
+            }
             items: LiveFeed.items;
             phase: LiveFeed.phase;
             error: LiveFeed.error;

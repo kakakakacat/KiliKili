@@ -12,6 +12,11 @@ bili-domain = { path = "../bili-domain" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# 全部数据归档（#613）是 zip：只开 deflate（flate2 已在依赖树里，经 reqwest
+# 的 gzip），不带 bzip2 / zstd / aes 等基线归档用不到的编解码。
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# 只为给 zip 的 deflate 选纯 Rust 后端（miniz_oxide，与 reqwest 那份同一个）。
+flate2 = "1"
 
 [lints]
 workspace = true

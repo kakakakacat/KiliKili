@@ -48,6 +48,8 @@ pub mod keys {
     pub const QUICK_FAV_ID: &str = "quickFavId";
     pub const MINE_TABS: &str = "mineTabs";
     pub const SAVE_REPLY: &str = "saveReply";
+    /// 错误日志开关（#614，`bili_store::error_log`），重启生效。
+    pub const ENABLE_LOG: &str = "enableLog";
     pub const PLAY_REPEAT: &str = "playRepeat";
     pub const REMEMBERED_PLAYBACK_SPEED: &str = "rememberedPlaybackSpeed";
     pub const RECORD_SEARCH_HISTORY: &str = "recordSearchHistory";

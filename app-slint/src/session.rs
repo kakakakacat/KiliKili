@@ -96,6 +96,10 @@ pub mod api {
     pub const LIVE_SHIELD_USER: &str = "https://api.live.bilibili.com/liveact/shield_user";
     pub const LIVE_DM_REPORT: &str =
         "https://api.live.bilibili.com/xlive/web-ucenter/v1/dMReport/Report";
+    // 醒目留言（#568）：进房取列表（「记录观看」槽位）与举报（主账号），基线
+    // `Api.superChatMsg` / `LiveHttp.superChatReport`。
+    pub const LIVE_SC_LIST: &str = "https://api.live.bilibili.com/av/v1/SuperChat/getMessageList";
+    pub const LIVE_SC_REPORT: &str = "https://api.live.bilibili.com/av/v1/SuperChat/report";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
     // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
@@ -502,6 +506,8 @@ mod tests {
         assert_eq!(slot(api::LIVE_INFO_BY_USER), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_SHIELD_USER), AccountType::Main);
         assert_eq!(slot(api::LIVE_DM_REPORT), AccountType::Main);
+        assert_eq!(slot(api::LIVE_SC_LIST), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_SC_REPORT), AccountType::Main);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);

@@ -87,7 +87,7 @@ fn window() -> Option<AppWindow> {
 }
 
 /// 槽位的名字（基线 `AccountType.title`）。
-fn slot_title(t: AccountType) -> &'static str {
+pub(crate) fn slot_title(t: AccountType) -> &'static str {
     match t {
         AccountType::Main => "主账号",
         AccountType::Heartbeat => "记录观看",

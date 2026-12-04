@@ -8,7 +8,8 @@
 //!   （有账号时）、关于。竖屏点分类进二级页（[`CATEGORY_PAGE`]），横屏左右两栏、
 //!   右栏显示选中的分类（打开时选中「隐私设置」，同基线）。宽窄由页面判断
 //!   （ui/settings_page.slint）。
-//! - **各分类的设置项**随 #616–#628 逐页填进 [`items_of`]；没填之前右栏 / 二级页
+//! - **各分类的设置项**逐页填进 [`items_of`]：隐私（[`privacy`]）与推荐流
+//!   （[`recommend`]）是 #616，其余随 #617–#628；没填之前右栏 / 二级页
 //!   提示「还没迁移过来」与对应的单号。设置搜索随 #629，现在点了只提示。
 //! - **通用控件**（[`item`]）：普通项、开关、分栏开关、弹出选择、单选、选一个或
 //!   自定义、多选、有序多选、滑杆、双滑杆、文本输入。值按设置项表
@@ -26,9 +27,14 @@
 //! `settings-switch=n` 点第 n 行的分栏开关、`settings-pick=k` 在单选里选第 k 项、
 //! `settings-toggle=k` 在多选里点第 k 项、`settings-slide=0:v` 拖滑杆、
 //! `settings-input=文本` 填输入框、`settings-ok` / `settings-cancel` /
-//! `settings-extra` 点对话框按钮、`settings-logout` 点「退出登录」。
+//! `settings-extra` 点对话框按钮、`settings-logout` 点「退出登录」。隐私设置
+//! （第 0 类，[`privacy`]）的 buvid 框：`settings-buvid-random=k` 点第 k 行的
+//! 「随机」、`settings-buvid-set=k:文本` 填第 k 行（「确定」会真的改 buvid，配
+//! `KK_CREDENTIALS` 用）。推荐流设置是第 1 类（[`recommend`]）。
 
 pub mod item;
+mod privacy;
+mod recommend;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -40,7 +46,7 @@ use tokio::runtime::Handle;
 
 use crate::session::Session;
 use crate::store::Store;
-use crate::{AppWindow, SettingCategory, SettingItem, SettingsUi};
+use crate::{AppWindow, SettingBuvidRow, SettingCategory, SettingItem, SettingsUi};
 use item::{Item, Kind};
 
 /// 设置首页的页号（`app.slint` 的 `page`）。
@@ -123,6 +129,17 @@ enum Dialog {
     /// 退出登录第二步：点错了 / 仅登出 / 确认。
     LogoutConfirm {
         mids: Vec<i64>,
+    },
+    /// 只看的说明框，一个「确认」（「了解账号模式」）。正文可滚动。
+    Info {
+        title: &'static str,
+        text: String,
+    },
+    /// buvid 设置（[`privacy`]）：每行一个输入框，行的内容在 `model` 里由界面
+    /// 双向绑定改写。
+    Buvid {
+        targets: Vec<privacy::BuvidTarget>,
+        model: Rc<VecModel<SettingBuvidRow>>,
     },
 }
 
@@ -214,6 +231,11 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     });
     ui.on_dialog_extra(|| logout_confirmed(false));
     ui.on_slider_moved(|which, v| slider_moved(which, f64::from(v)));
+    ui.on_buvid_random(|k| {
+        if let Some(k) = index(k) {
+            privacy::random(k);
+        }
+    });
     STATE.set(Some(State {
         window: app.as_weak(),
         store,
@@ -257,6 +279,8 @@ fn refresh_account() {
 /// 各分类的设置项。随 #616–#628 逐页填进来；空的分类显示「还没迁移过来」。
 fn items_of(category: usize) -> Vec<Item> {
     match category {
+        0 => privacy::items(),
+        1 => recommend::items(),
         DEMO => demo_items(),
         _ => Vec::new(),
     }
@@ -359,18 +383,13 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
             kind = 1;
             match it.kind {
                 Kind::Select {
-                    key,
                     dialog_title,
                     choices,
+                    ..
                 } => {
                     title = dialog_title.to_owned();
                     options = choices.iter().map(|c| c.1.to_owned()).collect();
-                    let v = settings.int(key);
-                    selected = choices
-                        .iter()
-                        .position(|c| c.0 == v)
-                        .and_then(|i| i32::try_from(i).ok())
-                        .unwrap_or(-1);
+                    selected = item::selected_index(it, settings);
                 }
                 Kind::CustomInt {
                     key,
@@ -493,6 +512,18 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
             "提示".clone_into(&mut title);
             let list: Vec<String> = mids.iter().map(i64::to_string).collect();
             text = format!("确认要退出以下账号登录吗\n\n{}", list.join("\n"));
+        }
+        Dialog::Info {
+            title: t,
+            text: body,
+        } => {
+            kind = 9;
+            (*t).clone_into(&mut title);
+            body.clone_into(&mut text);
+        }
+        Dialog::Buvid { .. } => {
+            kind = 10;
+            "buvid".clone_into(&mut title);
         }
     }
     ui.set_dialog(kind);
@@ -752,7 +783,8 @@ fn dialog_ok() {
         return;
     };
     match dialog {
-        Dialog::None | Dialog::Select { .. } => {}
+        Dialog::None | Dialog::Select { .. } | Dialog::Info { .. } => {}
+        Dialog::Buvid { targets, model } => privacy::save(&targets, &model),
         Dialog::CustomInput { row } => {
             let Some(key) = row_key(row) else { return };
             // 基线 `int.parse` 失败时提示异常、框不关。
@@ -959,6 +991,14 @@ pub fn debug_run(action: &str) -> bool {
         logout_confirmed(false);
     } else if rest == "-logout" {
         ask_logout();
+    } else if let Some(k) = arg("-buvid-random=").and_then(|n| n.parse().ok()) {
+        privacy::random(k);
+    } else if let Some(v) = arg("-buvid-set=") {
+        if let Some((k, t)) = v.split_once(':')
+            && let Ok(k) = k.parse()
+        {
+            privacy::set_row(k, t);
+        }
     } else {
         return false;
     }
@@ -1004,6 +1044,7 @@ fn demo_items() -> Vec<Item> {
                 key: "replySortType",
                 dialog_title: "评论展示",
                 choices: &REPLY_SORT,
+                read: None,
             },
         )
         .subtitle_with(|s| {

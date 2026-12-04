@@ -34,11 +34,13 @@ pub enum Kind {
         key: &'static str,
         labels: &'static [&'static str],
     },
-    /// 单选对话框（基线 `SelectDialog`）：存整数，选项是（值, 名字）。
+    /// 单选对话框（基线 `SelectDialog`）：存整数，选项是（值, 名字）。`read`
+    /// 有值时当前值按它算（存的值要经规则换算的，如推荐来源的旧键回退）。
     Select {
         key: &'static str,
         dialog_title: &'static str,
         choices: &'static [(i64, &'static str)],
+        read: Option<fn(&Settings) -> i64>,
     },
     /// 选一个或自定义（基线 `getVideoFilterSelectModel`）：预设档位 + 「自定义」
     /// 输入框。`filter` 为真时标题加「过滤」、副标题说过滤掉多少以下的视频。
@@ -197,8 +199,10 @@ pub fn selected_index(item: &Item, s: &Settings) -> i32 {
         Kind::Popup { key, labels } => usize::try_from(s.int(key))
             .ok()
             .filter(|i| *i < labels.len()),
-        Kind::Select { key, choices, .. } => {
-            let v = s.int(key);
+        Kind::Select {
+            key, choices, read, ..
+        } => {
+            let v = read.map_or_else(|| s.int(key), |f| f(s));
             choices.iter().position(|c| c.0 == v)
         }
         _ => None,

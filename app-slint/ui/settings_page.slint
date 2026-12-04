@@ -36,6 +36,12 @@ export struct SettingItem {
     selected: int,
 }
 
+// buvid 设置框的一行（#616）：「mid: …」与输入框里的字，输入框双向绑定。
+export struct SettingBuvidRow {
+    label: string,
+    text: string,
+}
+
 export global SettingsUi {
     // 前 10 项是九个分类 + WebDAV，第 11 项是「关于」。
     in property <[SettingCategory]> categories;
@@ -49,7 +55,8 @@ export global SettingsUi {
     in property <string> placeholder;
 
     // 对话框：0 无、1 单选、2 多选、3 有序多选、4 滑杆、5 双滑杆、6 输入框、
-    // 7 确认（取消 / 确定）、8 退出登录确认（点错了 / 仅登出 / 确认）。
+    // 7 确认（取消 / 确定）、8 退出登录确认（点错了 / 仅登出 / 确认）、9 只看的
+    // 说明（确认）、10 buvid 设置（#616）。
     in property <int> dialog;
     in property <string> dialog-title;
     in property <string> dialog-text;
@@ -73,6 +80,9 @@ export global SettingsUi {
     in property <string> input-suffix;
     // 正在调登出接口（基线 `SmartDialog.showLoading`）。
     in property <bool> busy;
+    // buvid 设置框（dialog 10）的各行。
+    in property <[SettingBuvidRow]> buvid-rows;
+    callback buvid-random(int);
 
     callback open();
     // 点了第 i 个分类（10 = 关于）。是否进二级页由页面按宽窄决定。
@@ -678,7 +688,7 @@ export component SettingsDialogLayer inherits Rectangle {
                 }
             }
 
-            if SettingsUi.dialog-text != "": HorizontalLayout {
+            if SettingsUi.dialog-text != "" && SettingsUi.dialog != 9: HorizontalLayout {
                 padding-left: 24px;
                 padding-right: 24px;
                 Text {
@@ -706,6 +716,76 @@ export component SettingsDialogLayer inherits Rectangle {
                                 SettingsUi.dialog-pick(k);
                             } else {
                                 SettingsUi.dialog-toggle(k);
+                            }
+                        }
+                    }
+                }
+            }
+            // 只看的长说明（「了解账号模式」），可滚动。
+            if SettingsUi.dialog == 9: Flickable {
+                height: min(info.preferred-height, 360px);
+                content-height: info.preferred-height;
+                info := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: box.width;
+                    height: self.preferred-height;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    Text {
+                        text: SettingsUi.dialog-text;
+                        font-size: 14px;
+                        color: Theme.on-surface-variant;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            // buvid 设置：每行「mid: …」+ 输入框 +「随机」。
+            if SettingsUi.dialog == 10: Flickable {
+                height: min(rows.preferred-height, 360px);
+                content-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: box.width;
+                    height: self.preferred-height;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 8px;
+                    for r[k] in SettingsUi.buvid-rows: VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: r.label;
+                            font-size: 16px;
+                            color: Theme.on-surface;
+                        }
+
+                        HorizontalLayout {
+                            height: 40px;
+                            spacing: 4px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 4px;
+                                border-width: 1px;
+                                border-color: field.has-focus ? Theme.primary : Theme.outline;
+                                field := TextInput {
+                                    x: 8px;
+                                    width: parent.width - 16px;
+                                    height: parent.height;
+                                    text <=> r.text;
+                                    font-size: 13px;
+                                    color: Theme.on-surface;
+                                    selection-background-color: Theme.primary-container;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                }
+                            }
+
+                            DlgButton {
+                                text: "随机";
+                                clicked => {
+                                    SettingsUi.buvid-random(k);
+                                }
                             }
                         }
                     }
@@ -776,7 +856,7 @@ export component SettingsDialogLayer inherits Rectangle {
                 padding-right: 16px;
                 alignment: end;
                 spacing: 4px;
-                DlgButton {
+                if SettingsUi.dialog != 9: DlgButton {
                     text: SettingsUi.dialog == 8 ? "点错了" : "取消";
                     tint: Theme.outline;
                     enabled: !SettingsUi.busy;
@@ -794,7 +874,7 @@ export component SettingsDialogLayer inherits Rectangle {
                     }
                 }
                 DlgButton {
-                    text: SettingsUi.busy ? "正在登出…" : SettingsUi.dialog == 8 ? "确认" : "确定";
+                    text: SettingsUi.busy ? "正在登出…" : SettingsUi.dialog == 8 || SettingsUi.dialog == 9 ? "确认" : "确定";
                     enabled: !SettingsUi.busy;
                     clicked => {
                         SettingsUi.dialog-ok();

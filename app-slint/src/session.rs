@@ -94,6 +94,11 @@ pub mod api {
     pub const LIVE_INFO_BY_USER: &str =
         "https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByUser";
     pub const LIVE_SHIELD_USER: &str = "https://api.live.bilibili.com/liveact/shield_user";
+    // 直播弹幕屏蔽页（#571，主账号），基线 `Api.addShieldKeyword` / `delShieldKeyword`。
+    pub const LIVE_ADD_SHIELD_KEYWORD: &str =
+        "https://api.live.bilibili.com/xlive/web-ucenter/v1/banned/AddShieldKeyword";
+    pub const LIVE_DEL_SHIELD_KEYWORD: &str =
+        "https://api.live.bilibili.com/xlive/web-ucenter/v1/banned/DelShieldKeyword";
     pub const LIVE_DM_REPORT: &str =
         "https://api.live.bilibili.com/xlive/web-ucenter/v1/dMReport/Report";
     // 醒目留言（#568）：进房取列表（「记录观看」槽位）与举报（主账号），基线

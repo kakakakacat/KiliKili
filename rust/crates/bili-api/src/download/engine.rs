@@ -126,6 +126,18 @@ pub struct Snapshot {
     pub tasks: Vec<TaskView>,
 }
 
+impl Snapshot {
+    /// 离线缓存页顶上「正在缓存」那一格画哪条（基线
+    /// `waitDownloadQueue.firstWhereOrNull(cid == curCid) ?? firstOrNull`）。
+    #[must_use]
+    pub fn headline(&self) -> Option<&TaskView> {
+        self.tasks
+            .iter()
+            .find(|t| t.is_current)
+            .or_else(|| self.tasks.first())
+    }
+}
+
 /// [`Engine::add`] 的结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddOutcome {
@@ -347,23 +359,30 @@ impl Engine {
     /// 先取消；再删磁盘上的条目（稿件目录只剩它时连稿件目录一起删）。
     pub fn delete(&self, cid: i64, download_next: bool) {
         let inner = self.0.clone();
+        self.0
+            .rt
+            .spawn(async move { delete_task(&inner, cid, download_next).await });
+    }
+
+    /// 正在缓存页多选删除（基线 `DownloadingPage.onRemove`）：逐条删、都不
+    /// 接着下；删之前在下（状态正是「正在下载」）、删完没有当前任务了，才接着
+    /// 下队首。
+    pub fn delete_many(&self, cids: Vec<i64>) {
+        let inner = self.0.clone();
         self.0.rt.spawn(async move {
-            let (is_current, local) = {
-                let mut st = lock(&inner.state);
-                let is_current = st.queue.current() == Some(cid);
-                // 先从队列里拿掉，取消时的收尾就不会再把它记成「暂停中」。
-                st.queue.remove(cid);
-                (is_current, st.tasks.remove(&cid).map(|t| t.local))
+            let was_downloading = {
+                let st = lock(&inner.state);
+                st.queue
+                    .current()
+                    .and_then(|c| st.tasks.get(&c))
+                    .is_some_and(|t| t.status == DownloadStatus::Downloading)
             };
-            if is_current {
-                cancel_download(inner.clone(), true, download_next).await;
+            for cid in cids {
+                delete_task(&inner, cid, false).await;
             }
-            if let Some(local) = local
-                && let Err(e) = disk::delete_entry(&local.page_dir, &local.entry_dir)
-            {
-                tracing::warn!("删缓存条目失败：{e}");
+            if was_downloading && lock(&inner.state).queue.current().is_none() {
+                next_download(&inner);
             }
-            inner.emit(Event::Changed);
         });
     }
 
@@ -374,6 +393,12 @@ impl Engine {
         for cid in cids {
             st.completed.remove(&cid);
         }
+    }
+
+    /// 换了缓存路径、重新读已完成列表之后（基线设置页改路径时只
+    /// `initDownloadList`，不动等待队列），换掉去重用的已完成 cid。
+    pub fn reset_completed(&self, cids: impl IntoIterator<Item = i64>) {
+        lock(&self.0.state).completed = cids.into_iter().collect();
     }
 
     /// 接着下队首（基线 `nextDownload`）。
@@ -533,6 +558,25 @@ async fn join_tracks(tracks: Vec<Track>) {
     for t in tracks {
         let _ = t.handle.await;
     }
+}
+
+async fn delete_task(inner: &Arc<Inner>, cid: i64, download_next: bool) {
+    let (is_current, local) = {
+        let mut st = lock(&inner.state);
+        let is_current = st.queue.current() == Some(cid);
+        // 先从队列里拿掉，取消时的收尾就不会再把它记成「暂停中」。
+        st.queue.remove(cid);
+        (is_current, st.tasks.remove(&cid).map(|t| t.local))
+    };
+    if is_current {
+        cancel_download(inner.clone(), true, download_next).await;
+    }
+    if let Some(local) = local
+        && let Err(e) = disk::delete_entry(&local.page_dir, &local.entry_dir)
+    {
+        tracing::warn!("删缓存条目失败：{e}");
+    }
+    inner.emit(Event::Changed);
 }
 
 async fn cancel_download(inner: Arc<Inner>, is_delete: bool, download_next: bool) {
@@ -1125,6 +1169,44 @@ mod tests {
         assert!(!root.join("7/c_2").exists());
         assert!(root.join("7/c_1/entry.json").is_file());
         assert!(events.load(Ordering::SeqCst) > 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn delete_many_removes_all_and_headline_falls_back() {
+        let root = temp_root("delete-many");
+        let engine = Engine::new(
+            Handle::current(),
+            Config::default(),
+            Arc::new(NoEnv),
+            |_| {},
+        );
+        engine.load(Vec::new(), []);
+        assert!(engine.snapshot().headline().is_none());
+        // 逐条加、等它卡在弹幕失败（前一条不在下，新加的那条直接开始）。
+        for cid in [1, 2, 3] {
+            assert_eq!(engine.add(&root, seed(cid)), Ok(AddOutcome::Queued));
+            settle(&engine, |s| {
+                s.tasks.iter().any(|t| {
+                    t.cid == cid && t.is_current && t.status == DownloadStatus::FailDanmaku
+                })
+            })
+            .await;
+        }
+        // 顶上那格画当前那条，不是队首。
+        assert_eq!(engine.snapshot().headline().map(|t| t.cid), Some(3));
+
+        engine.delete_many(vec![1, 3]);
+        let gone = [root.join("7/c_1"), root.join("7/c_3")];
+        let snap = settle(&engine, |s| {
+            s.tasks.len() == 1 && gone.iter().all(|d| !d.exists())
+        })
+        .await;
+        assert_eq!(snap.tasks.len(), 1);
+        // 删前不在「正在下载」：不接着下，剩下那条没有当前，顶上退回队首。
+        assert!(!snap.tasks[0].is_current);
+        assert_eq!(snap.headline().map(|t| t.cid), Some(2));
+        assert!(root.join("7/c_2/entry.json").is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -40,8 +40,8 @@ use crate::session::{Session, api};
 use crate::store::Store;
 use crate::{AppWindow, PlayAll, PlayAllRow};
 
-/// 本地存储里「播放顺序」的键（值是基线 `PlayRepeat` 的下标）。
-const REPEAT_KEY: &str = "play_repeat";
+/// 「播放顺序」的设置项（值是基线 `PlayRepeat` 的下标）。
+const REPEAT_KEY: &str = bili_domain::settings::keys::PLAY_REPEAT;
 
 /// 「播放顺序」各档的文案（文案留在宿主，顺序同 `PlayRepeat::ALL`）。
 fn repeat_text(r: PlayRepeat) -> &'static str {
@@ -117,10 +117,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     ui.on_previous(|| load(MediaListLoad::Previous));
     ui.on_reverse(reverse);
     ui.on_cycle_repeat(cycle_repeat);
-    let repeat = store
-        .get::<i64>(REPEAT_KEY)
-        .map(PlayRepeat::from_index)
-        .unwrap_or_default();
+    let repeat = store.settings().play_repeat();
     ui.set_repeat_text(repeat_text(repeat).into());
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -559,7 +556,7 @@ fn cycle_repeat() {
     with_state(|s| {
         let i = (s.repeat.index() + 1) % i64::try_from(PlayRepeat::ALL.len()).unwrap_or(1);
         s.repeat = PlayRepeat::from_index(i);
-        s.store.set(REPEAT_KEY, &s.repeat.index());
+        s.store.set_setting(REPEAT_KEY, s.repeat.index());
         if let Some(app) = s.window.upgrade() {
             let text = repeat_text(s.repeat);
             app.global::<PlayAll>().set_repeat_text(text.into());

@@ -31,9 +31,10 @@ const SUGGEST_DEBOUNCE: Duration = Duration::from_millis(200);
 /// 大家都在搜取几条。与 Flutter `queryTrendingList` 的 `limit: 10` 一致。
 const TRENDING_LIMIT: i64 = 10;
 
+/// 搜索历史是用户数据，不进设置项表，留在宿主存储的顶层键（见 `store.rs`）。
 const KEY_HISTORY: &str = "search.history";
 /// 「记录搜索」开关，默认开（Flutter `Pref.recordSearchHistory` 默认 true）。
-const KEY_RECORD: &str = "search.record";
+const KEY_RECORD: &str = bili_domain::settings::keys::RECORD_SEARCH_HISTORY;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Board {
@@ -86,7 +87,7 @@ pub fn install(
     let ui = app.global::<SearchFeed>();
     let history: Vec<String> = store.get(KEY_HISTORY).unwrap_or_default();
     ui.set_history(strings(&history));
-    ui.set_record_history(store.get(KEY_RECORD).unwrap_or(true));
+    ui.set_record_history(store.settings().bool(KEY_RECORD));
     let trending = Rc::new(VecModel::<HotWord>::default());
     let discover = Rc::new(VecModel::<HotWord>::default());
     ui.set_trending(trending.clone().into());
@@ -448,5 +449,5 @@ fn clear_history() {
 fn set_record(on: bool) {
     let Some(app) = window() else { return };
     app.global::<SearchFeed>().set_record_history(on);
-    with_state(|s| s.store.set(KEY_RECORD, &on));
+    with_state(|s| s.store.set_setting(KEY_RECORD, on));
 }

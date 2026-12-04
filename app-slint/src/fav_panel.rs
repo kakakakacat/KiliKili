@@ -33,7 +33,7 @@ use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::fav::FavFolder;
-use bili_domain::mine;
+use bili_domain::{mine, settings};
 use slint::{ComponentHandle, ModelRc, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -42,9 +42,9 @@ use crate::store::Store;
 use crate::{AppWindow, DetailFeed, FavPanel, FavPanelItem, FeedPhase};
 
 /// 快速收藏开关（基线 `SettingBoxKey.enableQuickFav`，默认关）。
-const KEY_QUICK_ENABLED: &str = "fav.quick_enabled";
+const KEY_QUICK_ENABLED: &str = settings::keys::ENABLE_QUICK_FAV;
 /// 记住的快速收藏夹（基线 `SettingBoxKey.quickFavId`）。
-const KEY_QUICK_ID: &str = "fav.quick_id";
+const KEY_QUICK_ID: &str = settings::keys::QUICK_FAV_ID;
 /// 稿件在收藏接口里的类型（基线 ugc `getFavRidType => (aid, 2)`）。
 const UGC_TYPE: i64 = 2;
 
@@ -231,7 +231,7 @@ fn fav_pressed(long: bool) {
     let Some((logged_in, quick, aid)) = with_state(|s| {
         (
             main_mid(s).is_some(),
-            s.store.get::<bool>(KEY_QUICK_ENABLED).unwrap_or(false),
+            s.store.settings().bool(KEY_QUICK_ENABLED),
             s.aid,
         )
     }) else {
@@ -510,9 +510,9 @@ fn quick_loaded(generation: u64, aid: i64, result: Result<Vec<FavFolder>, Domain
         }
         let id = s.quick_id.or_else(|| {
             let ids: Vec<i64> = folders.iter().map(|f| f.id).collect();
-            let pick = mine::quick_fav_folder(&ids, s.store.get::<i64>(KEY_QUICK_ID));
+            let pick = mine::quick_fav_folder(&ids, s.store.settings().opt_int(KEY_QUICK_ID));
             if pick.forget_remembered {
-                s.store.remove(KEY_QUICK_ID);
+                s.store.remove_setting(KEY_QUICK_ID);
             }
             s.quick_id = pick.folder;
             pick.folder
@@ -574,6 +574,6 @@ pub fn debug_run(rest: &str) {
     } else if rest == "-cancel" {
         close();
     } else if let Some(v) = rest.strip_prefix("-quick=") {
-        with_state(|s| s.store.set(KEY_QUICK_ENABLED, &(v == "1")));
+        with_state(|s| s.store.set_setting(KEY_QUICK_ENABLED, v == "1"));
     }
 }

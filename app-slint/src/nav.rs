@@ -292,6 +292,10 @@ pub fn back() {
     if crate::live_room::dm_block::close_top() {
         return;
     }
+    // 直播分区详情的「显示菜单」（#573）。
+    if crate::feeds::live_area_detail::close_menu() {
+        return;
+    }
     if crate::play_all::confirm_open() {
         crate::play_all::confirm_cancel();
         return;

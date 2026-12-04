@@ -14,6 +14,7 @@
 //! 像素），由 `slint::invoke_from_event_loop` 投递回来。
 
 pub mod live_area;
+pub mod live_area_detail;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -287,6 +288,7 @@ fn with_ui(app: &AppWindow, kind: Kind, f: impl FnOnce(&dyn FeedUi)) {
 /// 必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     live_area::install(app, rt.clone(), covers.clone(), session.clone());
+    live_area_detail::install(app, rt.clone(), covers.clone(), session.clone());
     let new_feed = |pager| Feed {
         pager,
         model: Rc::new(VecModel::<VideoCard>::default()),

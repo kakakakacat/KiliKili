@@ -86,6 +86,8 @@ import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 import { LiveRoomPage } from "live_room.slint";
 export { LiveRoom, LiveRouteRow } from "live_room.slint";
 import { MsgEntry, WhisperPage, WhisperSecPage, WhisperLayer, Whisper } from "whisper_page.slint";
+import { MsgFeedPage, MsgFeedLayer, MsgFeed } from "msg_feed_page.slint";
+export { MsgFeed, MsgFeedRow } from "msg_feed_page.slint";
 export { Whisper, SessionCard, DotItem, SessionMenuItem } from "whisper_page.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
@@ -294,7 +296,8 @@ export component AppWindow inherits Window {
     // 登录（#408），8 = 登录设备，9 = 日志表格（#412；7 = 账号管理 #409），
     // 10 = 我的（#421），11 = 观看记录，12 = 搜索观看记录（#422），39 = 动态
     // （#490），40 = 动态详情（#494），41 = 图文 / 专栏、42 = 文集（#495），
-    // 43 = 话题、44 = 话题推荐（#496），52 = 消息、53 = 二级会话列表（#553）。首页
+    // 43 = 话题、44 = 话题推荐（#496），52 = 消息、53 = 二级会话列表（#553），
+    // 54 = 回复我的、55 = @我（#554）。首页
     // 一直建着、只是藏起来，回来时列表和滚动位置都在。
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
@@ -531,6 +534,10 @@ export component AppWindow inherits Window {
             Whisper.refresh(0);
         } else if page == 53 {
             Whisper.refresh(1);
+        } else if page == 54 {
+            MsgFeed.refresh(0);
+        } else if page == 55 {
+            MsgFeed.refresh(1);
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -1104,6 +1111,22 @@ export component AppWindow inherits Window {
                 root.back();
             }
         }
+
+        // 回复我的 / @我（#554）。
+        MsgFeedPage {
+            visible: page == 54;
+            list: 0;
+            back => {
+                root.back();
+            }
+        }
+        MsgFeedPage {
+            visible: page == 55;
+            list: 1;
+            back => {
+                root.back();
+            }
+        }
     }
 
     // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
@@ -1221,6 +1244,12 @@ export component AppWindow inherits Window {
 
     // 消息页的长按菜单与确认框（src/whisper.rs，#553）。
     WhisperLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 回复我的 / @我 的删除确认框（src/msg_feed.rs，#554）。
+    MsgFeedLayer {
         width: 100%;
         height: 100%;
     }

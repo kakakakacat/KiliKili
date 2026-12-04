@@ -12,7 +12,8 @@
 //!   [`SEC_PAGE`]，同一个组件按 page type 复用）。翻页游标原样带回；
 //!   `has_more` 为假即到底。首屏失败或为空按 #376 自动重试。
 //! - **顶部四个入口**：未读数在打开与刷新时取（基线 `queryMsgFeedUnread`）。
-//!   对应的页面随 #554 / #555 迁移，现在点了只提示。
+//!   回复我的 / @我 进 `msg_feed`（#554），回来刷新；收到的赞 / 系统通知随
+//!   #555 迁移，现在点了只提示。
 //! - **长按 / 右键菜单**：置顶 / 移除置顶、标为已读、开启 / 关闭免打扰、删除
 //!   （先确认）。「⋮」菜单与顶栏的 outside 按钮：一键已读、清空列表（都先确认），
 //!   其余几种（消息设置、UP 主小助手、通讯录）的去处随后续单，点了只提示。
@@ -522,13 +523,24 @@ fn entry(i: i32) {
         toast("已禁用");
         return;
     }
-    // 四个页面随 #554（回复我的 / @我）与 #555（收到的赞 / 系统通知）迁移。
-    toast(match e {
-        im_list::MsgFeedEntry::Reply => "「回复我的」还没迁移到这个版本",
-        im_list::MsgFeedEntry::At => "「@我」还没迁移到这个版本",
-        im_list::MsgFeedEntry::Like => "「收到的赞」还没迁移到这个版本",
-        im_list::MsgFeedEntry::SysMsg => "「系统通知」还没迁移到这个版本",
-    });
+    // 基线 `await Get.toNamed(...)` 之后刷新消息页（入口未读数与会话列表）。
+    let opened = match e {
+        im_list::MsgFeedEntry::Reply => Some(0),
+        im_list::MsgFeedEntry::At => Some(1),
+        // 收到的赞 / 系统通知随 #555 迁移。
+        im_list::MsgFeedEntry::Like => {
+            toast("「收到的赞」还没迁移到这个版本");
+            None
+        }
+        im_list::MsgFeedEntry::SysMsg => {
+            toast("「系统通知」还没迁移到这个版本");
+            None
+        }
+    };
+    if let Some(l) = opened {
+        with_state(|s| s.lists[0].refresh_on_return = true);
+        crate::msg_feed::open(l);
+    }
 }
 
 /// 右上角「新增粉丝」（基线在应用内 webview 打开，带主题参数）。

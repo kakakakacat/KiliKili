@@ -6,7 +6,8 @@ Windows 下已验证 Wry 能在 Slint 的 winit 窗口内创建 WebView2 子窗�
 本地 HTML 的 JavaScript 能通过 IPC 把消息传回 Rust。`KK_GEETEST=1`
 另用 `bili-api::login::pre_capture` 取得真实注册参数，加载 Flutter 同款
 极验网页并解析成功消息；窗口显示在登录页的遮罩弹层里，关闭按钮和遮罩
-都能撤掉它。它目前仍是调试入口，密码和短信标签尚未接入。
+都能撤掉它。上述为探针记录；正式密码 / 短信与风控表单现已接入
+`app-slint/src/login_forms.rs`，见下方「正式宿主边界」。
 
 ## 运行
 
@@ -48,8 +49,9 @@ Android 另验证了：网页打开时切后台，从启动器回到同一个 Sl
 `SlintActivity` 使用 `singleTask`，从启动器返回会撤掉上层 Wry Activity；
 这不证明原验证码页面在这种切换后仍能续验。
 
-这证明的是 WebView 接入可行性。密码 / 短信表单及风控登录链尚未接入，
-也不代表完整 `app-slint` 移动版已能打包或通过功能回归。Linux 未适配；
+这轮证明的是 WebView 接入可行性，当时尚未接入密码 / 短信与风控登录链
+（正式桌面表单见文末），也不代表完整 `app-slint` 移动版已能打包或通过
+功能回归。Linux 未适配；
 Windows 沿用上面的既有记录，本轮没有 Windows 设备复验。
 
 ### macOS
@@ -130,3 +132,20 @@ xcrun devicectl device process launch --device <iPhone-UDID> --console \
 `cargo clippy --lib --target aarch64-apple-ios` 与 Android 上述静态检查。
 共享页面保留原注册参数成组、HTML 转义与不泄漏 token 的测试。
 这次没有运行性能或功耗测量，也未改变 CI 工作流。
+
+## 正式宿主边界（#410，2026-12-04）
+
+正式 `app-slint` 默认启用 `webview`，Windows / macOS 不必再开探针 feature
+即可在密码 / 短信登录时使用极验。`wry-probe` 仅增加调试入口。验证码关闭、
+加载错误和超时会释放提交状态；切标签、离页或取消风控后丢弃在飞结果，旧
+WebView 的 IPC 和超时回调不会串到新窗口。原生内容随窗口尺寸调整。
+短信保留 60 秒发送冷却和 5 分钟有效期，凭证绑定发送时的区号与号码。
+区号表由 `bili_domain::dial_prefix` 提供，Flutter 同读 FRB 导出，原 Dart 表删除。
+
+这次交付按迁移规则验证代码与编译，没有再次发送真实短信或提交真实账号。
+Android / iOS 仍是本目录的独立接入探针，完整宿主尚无移动端构建入口；本次
+没有把桌面播放器依赖直接移进移动工程。Linux 尚未接入 GTK WebView，遇到
+服务端要求人机验证时明确提示使用其它登录方式；普通密码 / 短信请求仍可发出。
+以上差异随正式移动宿主与 Linux 平台集成统一补齐，不能把探针结果当成完整
+移动登录链已通过。Windows 发布目录仍须附上匹配的 WebView2Loader.dll，
+并在目标设备安装 WebView2 Runtime。

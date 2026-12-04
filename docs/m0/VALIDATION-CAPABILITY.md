@@ -476,6 +476,20 @@ Android 用 Slint NativeActivity 加独立 Wry Activity，不能把「IPC 有回
 这些手动探针没有加入 CI，也不覆盖密码 / 短信登录和风控整条链，不能代替
 Flutter 的 F09a 或最终 Slint 安装包回归。
 
+### Slint 密码 / 短信正式接入（#410，2026-12-04）
+
+桌面宿主默认启用系统 WebView；现有 Slint fmt / clippy / test 覆盖表单编译，
+macOS 本地检查覆盖 Wry 后端。`bili-domain` 增加短信凭证的号码绑定、冷却与
+失效边界单测，以及区号表条数、顺序与重复国际区号保留测试；迁移时将 215 项
+区号与旧 Dart 表逐字段、按顺序一次性比对。共享网页测试会重新解析嵌入 JSON，
+保证 HTML 转义后 gt / challenge 的原值仍可还原，不只比转义字面量。
+Slint 无事件循环测试执行真实标签切换回调，验证重复提交拦截、在飞结果作废、
+风控弹窗关闭和密码 / 风控验证码清除，不访问网络或实际凭据文件。
+
+没有新增 CI 工作流；Linux 既有 Slint job 不编译 Windows / macOS Wry 后端。
+本次未重做真实账号、短信发送与风控人工验证；完整移动宿主和 Linux WebView
+仍未覆盖，发布验证入口为 SL10。
+
 ### 用户与空间切片的离线验证（#56、#57）
 
 `relation_golden`、`user_golden`、`history_golden`、`space_golden` 与

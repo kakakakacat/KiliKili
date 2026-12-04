@@ -637,3 +637,13 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 | 上游变更映射缺失 | UPSTREAM_COMMIT + Rust fixtures 回归 |
 | 弹幕时钟不明 | 使用单一播放器事实时钟 |
 | 五端同时卡验收 | macOS/Android 先行，其余单独准入 |
+
+### 登录页的系统 WebView 边界（#410，2026-12-04）
+
+密码 / 短信和风控判定复用 `bili-api::login`，区号数据移至
+`bili-domain::dial_prefix`，Flutter 通过 typed FRB 读取同表。Slint 桌面宿主
+默认使用 Wry 承载极验（Windows WebView2、macOS WKWebView），宿主只处理
+网页 IPC、窗口生命周期与表单交互，不复制登录协议或注册回退规则。
+Android / iOS 原生承载方式已在独立探针验证，完整移动宿主接入随移动端工程
+建设执行；Linux 尚无 GTK WebView 承载，遇到人机验证时提示其它登录方式。
+此处说明平台覆盖边界，不将未完成的平台集成视为与 Flutter 功能齐平。

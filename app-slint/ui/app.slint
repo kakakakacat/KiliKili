@@ -28,7 +28,7 @@ import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
 import { CastPage, Cast } from "cast.slint";
 export { Cast, CastDevice } from "cast.slint";
-import { LoginPage, Login } from "login_page.slint";
+import { LoginPage, Login, LoginCaptchaOverlay, LoginRiskOverlay } from "login_page.slint";
 import { AccountsPage, Accounts } from "accounts_page.slint";
 export { Accounts, AccountEntry } from "accounts_page.slint";
 export { Login, LoginPhase } from "login_page.slint";
@@ -1169,6 +1169,9 @@ export component AppWindow inherits Window {
         width: 100%;
         height: 100%;
     }
+
+    if Login.risk-open: LoginRiskOverlay { width: 100%; height: 100%; }
+    if Login.captcha-open: LoginCaptchaOverlay { width: 100%; height: 100%; }
 
     // 轻提示在最上层（src/toast.rs）。
     ToastLayer {

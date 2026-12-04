@@ -1536,3 +1536,15 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 `_onSelected` 里的选满逻辑。同步上游时这几条判定改 Rust，不要在 widget 里加回来。
 
 按 §6 只记增量：新增 **+1**（`lib/rust/api/dyn_attach.dart`）；两个宿主文件此前已有实质改动，分类不变。
+
+### 登录区号表统一到 Rust（#410，2026-12-04）
+
+删除 `lib/common/dial_prefix.dart`，215 项数据（含顺序、id、名称与区号）移至
+`bili_domain::dial_prefix::dial_prefixes`。Flutter 登录控制器经 FRB 的同步
+`loginDialPrefixes` 读取一次，区号菜单直接消费此列表；Slint 使用同一函数。
+同步上游时，把区号表的变动改到 Rust，不恢复 Dart 表。登录请求协议未改变。
+
+本次修改的控制器与 view 此前均已有实质改动，分类不变；区号表在
+`2dd24225b` 上已存在，且该 tip 后未修改，本次从未修改文件变成删除，
+删除 **+1**；控制器与 view 的实质改动增量为 0。新增 **+3**：Rust 区号表、
+Slint 表单与桌面 WebView 模块。FRB 生成产物已按最终导出面整体重生。

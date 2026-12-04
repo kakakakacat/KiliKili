@@ -1290,6 +1290,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Dash dco_decode_dash(dynamic raw);
 
   @protected
+  DialPrefixData dco_decode_dial_prefix_data(dynamic raw);
+
+  @protected
   DlnaActionResult dco_decode_dlna_action_result(dynamic raw);
 
   @protected
@@ -1972,6 +1975,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DanmakuBucketItem> dco_decode_list_danmaku_bucket_item(dynamic raw);
+
+  @protected
+  List<DialPrefixData> dco_decode_list_dial_prefix_data(dynamic raw);
 
   @protected
   List<DlnaDevice> dco_decode_list_dlna_device(dynamic raw);
@@ -6762,6 +6768,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Dash sse_decode_dash(SseDeserializer deserializer);
 
   @protected
+  DialPrefixData sse_decode_dial_prefix_data(SseDeserializer deserializer);
+
+  @protected
   DlnaActionResult sse_decode_dlna_action_result(SseDeserializer deserializer);
 
   @protected
@@ -7554,6 +7563,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DanmakuBucketItem> sse_decode_list_danmaku_bucket_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DialPrefixData> sse_decode_list_dial_prefix_data(
     SseDeserializer deserializer,
   );
 
@@ -13855,6 +13869,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_dash(Dash self, SseSerializer serializer);
 
   @protected
+  void sse_encode_dial_prefix_data(
+    DialPrefixData self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_dlna_action_result(
     DlnaActionResult self,
     SseSerializer serializer,
@@ -14892,6 +14912,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_danmaku_bucket_item(
     List<DanmakuBucketItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dial_prefix_data(
+    List<DialPrefixData> self,
     SseSerializer serializer,
   );
 

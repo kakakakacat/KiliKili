@@ -187,13 +187,13 @@ mod follow;
 mod follow_tags;
 mod follow_type;
 mod fonts;
-#[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]
 mod geetest;
-#[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]
+#[cfg(all(any(windows, target_os = "macos"), feature = "webview"))]
 mod geetest_page;
 mod history;
 mod later;
 mod login;
+mod login_forms;
 mod medal_wall;
 mod mine;
 mod my_reply;

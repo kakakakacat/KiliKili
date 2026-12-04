@@ -78,6 +78,18 @@ void main() {
     if (bridgeTestsRequested) await closeRustBridge();
   });
 
+  test('共享区号表：跨 FFI 保留顺序、行 id 与重复区号（#410）', () {
+    final rows = login_api.loginDialPrefixes();
+    expect(rows.length, 215);
+    expect(
+      (rows.first.id, rows.first.cname, rows.first.countryId),
+      (1, '中国大陆', 86),
+    );
+    expect((rows[4].id, rows[4].countryId), (4, 1));
+    expect((rows[8].id, rows[8].countryId), (9, 1));
+    expect(rows.map((row) => row.id).toSet().length, rows.length);
+  }, skip: bridgeSkip);
+
   test('短信验证码：签名齐全，没给的人机验证字段整条不出现', () async {
     final (server, seen) = await stubServer({
       '/x/passport-login/sms/send': '{"code":0,"message":"0","data":{"captcha_key":"ck","recaptcha_url":""}}',

@@ -74,13 +74,16 @@ qrcodegen = "1.8"
 # tokio 版）。只多编 rfd / ashpd / pollster / urlencoding 四个 crate。
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
-# #410 极验窗口原型：复用系统 WebView，不引入网页渲染引擎。
+# #410 极验窗口：复用系统 WebView，不引入网页渲染引擎。
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 wry = { version = "0.58.2", optional = true }
 
 [features]
-# Windows 原型需要 WebView2Loader.dll 随程序可见；macOS 使用系统 WebKit。
-wry-probe = ["dep:wry", "slint/raw-window-handle-06"]
+default = ["webview"]
+webview = ["dep:wry", "slint/raw-window-handle-06"]
+# Windows 需要 WebView2Loader.dll 随程序可见；macOS 使用系统 WebKit。
+# 探针只增加调试入口，正式登录不依赖它。
+wry-probe = ["webview"]
 
 [dev-dependencies]
 i-slint-backend-testing = { version = "~1.19", features = ["renderer-software"] }

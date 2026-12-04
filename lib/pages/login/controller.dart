@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:kilikili/common/dial_prefix.dart';
 import 'package:kilikili/common/widgets/button/icon_button.dart';
 import 'package:kilikili/common/widgets/radio_widget.dart';
 import 'package:kilikili/http/init.dart';
@@ -10,6 +9,7 @@ import 'package:kilikili/models/common/account_type.dart';
 import 'package:kilikili/models/login/model.dart';
 import 'package:kilikili/pages/login/geetest/geetest_webview_dialog.dart';
 import 'package:kilikili/rust/api/account.dart' as rust_account;
+import 'package:kilikili/rust/api/login.dart' as rust_login;
 import 'package:kilikili/services/rust/rust_login.dart';
 import 'package:kilikili/utils/accounts.dart';
 import 'package:kilikili/utils/accounts/account.dart';
@@ -39,7 +39,8 @@ class LoginPageController extends GetxController
   late final RxInt qrCodeLeftTime = 180.obs;
   late final RxString statusQRCode = ''.obs;
 
-  late var selectedCountryCodeId = Login.dialPrefix.first;
+  final dialPrefixes = rust_login.loginDialPrefixes();
+  late var selectedCountryCodeId = dialPrefixes.first;
   late String captchaKey = '';
   late final RxInt smsSendCooldown = 0.obs;
   late int smsSendTimestamp = 0;

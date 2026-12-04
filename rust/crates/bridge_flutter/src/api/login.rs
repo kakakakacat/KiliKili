@@ -686,3 +686,23 @@ pub async fn login_devices(
             .collect()
     }))
 }
+
+/// 两端共用的登录区号表，顺序与 Flutter 基线一致。
+#[derive(Debug, Clone)]
+pub struct DialPrefixData {
+    pub id: i32,
+    pub cname: String,
+    pub country_id: i32,
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn login_dial_prefixes() -> Vec<DialPrefixData> {
+    bili_domain::dial_prefix::dial_prefixes()
+        .into_iter()
+        .map(|row| DialPrefixData {
+            id: row.id,
+            cname: row.cname,
+            country_id: row.country_id,
+        })
+        .collect()
+}

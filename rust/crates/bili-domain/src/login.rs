@@ -162,6 +162,40 @@ pub enum SmsSent {
 /// 短信登录成功后的身份材料，与密码登录共用。
 pub type SmsLogin = LoginTokens;
 
+/// 短信凭证只属于发送时的区号和手机号，改号后不能复用（#410）。
+#[derive(Clone)]
+pub struct SmsReceipt {
+    pub cid: String,
+    pub tel: String,
+    pub captcha_key: String,
+    pub sent_at_ms: u64,
+}
+
+impl std::fmt::Debug for SmsReceipt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SmsReceipt(<redacted>)")
+    }
+}
+
+impl SmsReceipt {
+    #[must_use]
+    pub fn cooldown(&self, now_ms: u64) -> u64 {
+        60_000_u64
+            .saturating_sub(now_ms.saturating_sub(self.sent_at_ms))
+            .div_ceil(1000)
+    }
+
+    #[must_use]
+    pub fn matches(&self, cid: &str, tel: &str) -> bool {
+        self.cid == cid && self.tel == tel && !self.captcha_key.is_empty()
+    }
+
+    #[must_use]
+    pub fn expired(&self, now_ms: u64) -> bool {
+        now_ms.saturating_sub(self.sent_at_ms) > 300_000
+    }
+}
+
 /// 一台已登录设备。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginDevice {
@@ -174,6 +208,24 @@ pub struct LoginDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sms_receipt_binds_number_and_keeps_baseline_time_boundaries() {
+        let receipt = SmsReceipt {
+            cid: "86".into(),
+            tel: "13800000000".into(),
+            captcha_key: "key".into(),
+            sent_at_ms: 1000,
+        };
+        assert!(receipt.matches("86", "13800000000"));
+        assert!(!receipt.matches("852", "13800000000"));
+        assert!(!receipt.matches("86", "13800000001"));
+        assert_eq!(receipt.cooldown(1000), 60);
+        assert_eq!(receipt.cooldown(2001), 59);
+        assert_eq!(receipt.cooldown(61000), 0);
+        assert!(!receipt.expired(301000));
+        assert!(receipt.expired(301001));
+    }
 
     #[test]
     fn credentials_never_appear_in_debug_output() {

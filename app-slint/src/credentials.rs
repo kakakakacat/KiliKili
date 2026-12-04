@@ -71,7 +71,7 @@ impl CredentialStore {
         store
     }
 
-    fn in_memory() -> Self {
+    pub(crate) fn in_memory() -> Self {
         Self {
             file: None,
             data: Mutex::new(Credentials::default()),

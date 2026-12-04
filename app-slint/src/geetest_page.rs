@@ -2,6 +2,8 @@
 use bili_domain::login::CaptchaRegistration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+// 固定 URL 的解析失败属于程序常量错误，不是用户或网络输入。
+#[allow(clippy::expect_used)]
 pub fn html(registration: &CaptchaRegistration) -> String {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -32,6 +34,7 @@ pub fn html(registration: &CaptchaRegistration) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -43,7 +46,17 @@ mod tests {
             token: "secret-token".into(),
         });
         assert!(page.contains("gt%3C%26"));
-        assert!(page.contains("challenge\\u003c&"));
+        let config = page
+            .split("C=Object.assign(")
+            .nth(1)
+            .unwrap()
+            .split(",data.data)")
+            .next()
+            .unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(config).unwrap();
+        assert_eq!(parsed["gt"], "gt<&");
+        assert_eq!(parsed["challenge"], "challenge<&");
+        assert!(!config.contains('<'));
         assert!(!page.contains("secret-token"));
     }
 }

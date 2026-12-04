@@ -176,10 +176,10 @@ pub struct LiveRoomH5 {
 /// `LiveQuality.fromFormat` 在表里查不到时会回退到客户端内置的静态表
 /// （`LiveQuality.fromCode`），内置表再查不到才用 code 的十进制串。
 ///
-/// 那张静态表（原画 10000、蓝光 400、超清 250……）**没有跟着迁过来**，
-/// 因为它不是协议数据：设置页的画质下拉与 `Pref.liveQuality` 的默认值
-/// 都在吃它，而那两处与取流无关。所以这里只如实报告响应里有没有说，
-/// 补齐留给 `lib/services/rust/live_playurl_compat.dart`——这正是
+/// 那张静态表（原画 10000、蓝光 400、超清 250……）不是协议数据，所以不放
+/// 在这里：#564 起它和三级回退一起在 `bili_core::live_play`
+/// （`LIVE_QUALITIES` / `live_qn_label`），这里只如实报告响应里有没有说。
+/// 冻结的 Flutter 仍用 `lib/services/rust/live_playurl_compat.dart` 补齐——这是
 /// ADR-011 决策六所说的单向适配。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LiveQn {

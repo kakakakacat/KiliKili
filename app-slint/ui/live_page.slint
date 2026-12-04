@@ -47,7 +47,7 @@ export global LiveFeed {
 
 // Flutter 的 `SearchText`：圆角 6，内边距 (8, 5)，行高 1；选中时
 // secondaryContainer 底，否则透明。
-component Chip inherits Rectangle {
+export component Chip inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
     in property <length> font-size: 14px;
@@ -71,7 +71,7 @@ component Chip inherits Rectangle {
 }
 
 // 一行可横向拖动的标签。
-component ChipRow inherits Flickable {
+export component ChipRow inherits Flickable {
     in property <[string]> labels;
     in property <int> current;
     in property <length> font-size: 14px;
@@ -94,7 +94,7 @@ component ChipRow inherits Flickable {
     }
 }
 
-component IconToggle inherits Rectangle {
+export component IconToggle inherits Rectangle {
     in property <image> icon;
     callback clicked();
     width: 26px;

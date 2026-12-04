@@ -17,7 +17,7 @@
 //!   视频 / 动态 / 专栏 / 空间 / 直播间 / 网页能开，评论定位（root / second）
 //!   Slint 还不支持，只打开所在页面；其他评论区的楼中楼与认不出的去处提示。
 //!   点头像进个人空间。
-//! - **设置**：右上角进消息设置（随 #559 迁移，现在只提示）。
+//! - **设置**：右上角进消息设置（[`crate::whisper::msg_setting`]，#559）。
 //!
 //! 调试：`KK_NAV=…:reply-me` / `at-me` 打开，`msg-feed-open=n` 点当前列表第
 //! n 条，`msg-feed-face=n` 点头像，`msg-feed-del=n` 长按第 n 条（弹确认框），
@@ -214,7 +214,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_clicked(|l, i| clicked(list_index(l), i));
     ui.on_face_clicked(|l, i| face_clicked(list_index(l), i));
     ui.on_long_pressed(|l, i| long_pressed(list_index(l), i));
-    ui.on_settings(|_| settings());
+    ui.on_settings(|l| settings(list_index(l)));
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
 
@@ -626,9 +626,15 @@ fn face_clicked(l: usize, i: i32) {
     }
 }
 
-fn settings() {
-    // 消息设置随 #559 迁移。
-    toast("「消息设置」还没迁移到这个版本");
+/// 右上角「设置」：回复我的 / @我 各自的通知设置（#559）。
+fn settings(l: usize) {
+    use bili_domain::im::setting_page_type as t;
+    let ty = if l == 0 {
+        t::OLD_REPLY_ME
+    } else {
+        t::OLD_AT_ME
+    };
+    crate::whisper::msg_setting::open(ty);
 }
 
 // ------------------------------------------------------------------ 删除
@@ -727,7 +733,7 @@ pub fn debug_run(action: &str) -> bool {
         "reply-me" => open(0),
         "at-me" => open(1),
         "msg-feed-ok" => confirm_accept(),
-        "msg-feed-settings" => settings(),
+        "msg-feed-settings" => settings(current()),
         _ => {
             let Some(rest) = action.strip_prefix("msg-feed-") else {
                 return false;

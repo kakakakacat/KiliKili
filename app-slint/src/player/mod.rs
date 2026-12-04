@@ -92,6 +92,9 @@ struct Core {
     start_ms: Option<u64>,
     /// 这一次播完已经通知过（#433 播完换下一集）；离开「已播完」再复位。
     ended_notified: bool,
+    /// 直播模式（#566）：地址由 [`crate::live_room`] 选好直接给，没有 `plan`、
+    /// 不能拖动、不变速、不开弹幕 / 空降助手、不报播完。
+    live: bool,
 }
 
 thread_local! {
@@ -148,16 +151,22 @@ pub fn install(
             debug_switch: None,
             start_ms: None,
             ended_notified: false,
+            live: false,
         });
     });
 
     let p = app.global::<Player>();
     p.on_open(|bvid, cid| open(bvid.to_string(), i64::from(cid), None));
     p.on_retry(|| {
-        if let Some(Some((bvid, cid))) = with_core(|c| c.target.clone()) {
+        // 直播的「重试」是重新取流（基线底栏的刷新同 `queryLiveUrl`）。
+        if with_core(|c| c.live) == Some(true) {
+            crate::live_room::refresh();
+        } else if let Some(Some((bvid, cid))) = with_core(|c| c.target.clone()) {
             open(bvid, cid, None);
         }
     });
+    p.on_live_refresh(crate::live_room::refresh);
+    p.on_live_routes(crate::live_room::show_routes);
     p.on_close(close);
     p.on_toggle_pause(toggle_pause);
     p.on_seek(seek);
@@ -181,7 +190,15 @@ pub fn install(
             set_volume(v, true);
         }
     });
-    p.on_select_quality(|i| select_quality(usize::try_from(i).unwrap_or(usize::MAX)));
+    p.on_select_quality(|i| {
+        let i = usize::try_from(i).unwrap_or(usize::MAX);
+        // 直播的画质表由直播间管（换画质要重新取流，基线 `changeQn`）。
+        if with_core(|c| c.live) == Some(true) {
+            crate::live_room::select_quality(i);
+        } else {
+            select_quality(i);
+        }
+    });
     p.on_toggle_fullscreen(toggle_fullscreen);
     p.on_select_speed(|i| {
         let picked = with_core(|c| c.speeds.get(usize::try_from(i).ok()?).copied()).flatten();
@@ -298,14 +315,58 @@ pub fn pause() {
     });
 }
 
+/// 直播间开始取流（#566）：停掉在播的，播放区进「加载中」、切到直播模式
+/// （底栏没有进度条）。取到地址后调 [`play_live`]。
+pub fn begin_live() {
+    with_core(|c| {
+        c.request += 1;
+        c.target = None;
+        c.start_ms = None;
+        stop_playback(c);
+        c.live = true;
+        apply_speed(c);
+        if let Some(app) = ui(c) {
+            let p = app.global::<Player>();
+            p.set_live(true);
+            p.set_live_quality(SharedString::new());
+            p.set_phase(PlayerPhase::Loading);
+            p.set_error(SharedString::new());
+            p.set_qualities(ModelRc::default());
+            p.set_quality_index(-1);
+            p.set_frame(slint::Image::default());
+        }
+    });
+}
+
+/// 直播间选好了流（`bili_core::live_play`），直接播这个地址。不续播、不拖动
+/// （基线 `setDataSource(isLive: true)`）。
+pub fn play_live(url: String) {
+    with_core(|c| {
+        if !c.live {
+            return;
+        }
+        stop_playback(c);
+        if let Some(app) = ui(c) {
+            let p = app.global::<Player>();
+            p.set_phase(PlayerPhase::Loading);
+            p.set_error(SharedString::new());
+            p.set_frame(slint::Image::default());
+        }
+        start(c, MediaSource::Segments(vec![url.into()]), None);
+    });
+}
+
 fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
     let job = with_core(|c| {
         c.request += 1;
         c.target = Some((bvid.clone(), cid));
         c.start_ms = start_ms;
         stop_playback(c);
+        c.live = false;
+        apply_speed(c);
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
+            p.set_live(false);
             p.set_phase(PlayerPhase::Loading);
             p.set_error(SharedString::new());
             p.set_title(SharedString::new());
@@ -494,9 +555,11 @@ fn close() {
         c.request += 1;
         c.target = None;
         stop_playback(c);
+        c.live = false;
         c.surface_size = (0, 0);
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
+            p.set_live(false);
             p.set_phase(PlayerPhase::Idle);
             p.set_frame(slint::Image::default());
             if p.get_fullscreen() {
@@ -515,7 +578,10 @@ fn toggle_pause() {
         if p.get_phase() != PlayerPhase::Ready {
             return;
         }
-        if p.get_ended() {
+        if p.get_ended() && c.live {
+            // 直播断流后再点：重新开播（没有「从头」）。
+            dispatch(c, PlayerCommand::Play);
+        } else if p.get_ended() {
             // 播完再点：从头播（基线同）。
             c.gate.bump();
             crate::danmaku::seeked();
@@ -598,7 +664,10 @@ const KEY_SPEED: &str = "player.speed";
 
 /// 实际该给播放器的倍速：长按中是长按倍速，否则是用户选的。
 fn effective_speed(c: &Core) -> f64 {
-    if c.long_pressing {
+    if c.live {
+        // 直播恒为 1 倍（基线 `isLive ? 1.0 : _desiredPlaybackSpeed`）。
+        1.0
+    } else if c.long_pressing {
         // 「自动长按倍速」（当前倍速 ×2）的开关随设置模块（10）做，基线默认关。
         playback_speed::long_press_target(c.speed, false, playback_speed::DEFAULT_LONG_PRESS_SPEED)
     } else {
@@ -777,7 +846,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
     let p = app.global::<Player>();
     match event {
         PlaybackEvent::Snapshot(s) => {
-            if c.plan.is_none() {
+            if c.plan.is_none() && !c.live {
                 // 已关闭 / 正在取下一条：stop 之后的残余快照不该把界面拉回来。
                 return;
             }
@@ -791,7 +860,9 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             p.set_ended(s.state == PlaybackState::Ended);
             // 播完一次只通知一次（#433）：怎么接着播由 `play_all::on_ended` 按
             // 「播放顺序」判。在 with_core 里面，推到下一轮事件循环。
-            if s.state == PlaybackState::Ended {
+            if c.live {
+                // 直播没有「播完换下一集」。
+            } else if s.state == PlaybackState::Ended {
                 if !c.ended_notified {
                     c.ended_notified = true;
                     slint::Timer::single_shot(std::time::Duration::ZERO, crate::play_all::on_ended);
@@ -807,7 +878,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             p.set_progress(progress.clamp(0.0, 1.0));
             p.set_position_text(clock(c.position_ms).into());
             // 起播 / 切清晰度重开时进度会先报 0，不拿它驱动弹幕时钟。
-            if s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
+            if !c.live && s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
                 crate::danmaku::on_progress(s.position_ms, s.state == PlaybackState::Playing);
                 crate::sponsor::on_progress(s.position_ms, c.duration_ms);
             }
@@ -834,7 +905,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             }
         }
         PlaybackEvent::Failed(kind) => {
-            if c.plan.is_some() {
+            if c.plan.is_some() || c.live {
                 fail(
                     c,
                     format!("拉流 / 播放失败（播放器）：{}", failure_text(kind)),
@@ -977,7 +1048,7 @@ fn before_rendering(
     flush_open(c);
 
     let (w, h) = c.surface_size;
-    if w == 0 || h == 0 || c.plan.is_none() {
+    if w == 0 || h == 0 || (c.plan.is_none() && !c.live) {
         return None;
     }
     let render = c.render.as_ref()?;

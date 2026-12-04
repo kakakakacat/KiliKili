@@ -1,0 +1,501 @@
+// 直播间（#566，EPIC #355 模块 9 的第一单）：页面骨架、房间信息与直播播放。
+// 对应 Flutter `lib/pages/live_room/view.dart`（`_buildAppBar`、`_buildBodyH`、
+// `_buildPH` / `_buildPP`）与 `widgets/header_control.dart` 的「切换路线」。
+//
+// 播放区就是全局的 `VideoPlayer`（Player.live 为真时是直播模式，见 player.slint）。
+// 取流、选流、画质表、线路树、开播时长都在 Rust（src/live_room.rs →
+// bili_api::live、bili_core::live_play / live_message），这里只摆。
+//
+// 布局同基线：窗口横着时左边播放区、右边聊天区（宽 ≤ 400）；窗口竖着时，竖屏
+// 房间（`is_portrait`）播放区铺满、聊天叠在下方，横屏房间 16:9 播放区在上、聊天
+// 在下。全屏时只剩播放区。聊天、醒目留言、发弹幕随后几单，这里先占位。
+import { Theme } from "theme.slint";
+import { VideoPlayer, Player, PlayerPhase } from "player.slint";
+
+// 「切换路线」线路树摊平后的一行（基线是逐层的 ExpansionTile，这里全部展开）。
+export struct LiveRouteRow {
+    label: string,
+    // 0 协议、1 封装、2 编码、3 线路。只有线路可点。
+    depth: int,
+    selected: bool,
+}
+
+export global LiveRoom {
+    // ---- 房间信息（基线 `roomInfoH5`），取回来之前 has-info 为假 ----
+    in property <bool> has-info;
+    in property <string> anchor-name;
+    in property <image> anchor-face;
+    // 高能观众人数（基线 `onlineCount`，来自弹幕长连接；连接随后迁移，先为空）。
+    in property <string> online;
+    // 「x人看过」（`watched_show.text_large`）。
+    in property <string> watched;
+    // 「开播x小时y分钟」/「刚刚开播」，五分钟刷新一次。
+    in property <string> live-time;
+    in property <image> background;
+    // 房间是竖屏直播（取流响应的 `is_portrait`）。
+    in property <bool> room-portrait;
+    // 不能播时的对话框标题（「当前直播间未开播」等）；空 = 不显示。
+    in property <string> dialog;
+    // 移动端才有「分享直播间」（系统分享）。
+    in property <bool> share-system;
+    in property <[LiveRouteRow]> routes;
+    in property <bool> routes-open;
+
+    callback open-anchor();
+    // 右上菜单：0 复制链接、1 分享直播间、2 浏览器打开、3 分享至消息。
+    callback menu(int);
+    callback dialog-close();
+    callback dialog-exit();
+    callback pick-route(int);
+    callback close-routes();
+    // 占位的发弹幕框被点了。
+    callback send-placeholder();
+    // 调试出图：弹出右上菜单。
+    in property <int> debug-menu;
+}
+
+component LiveIcon inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    background: touch.has-hover ? #ffffff22 : transparent;
+    Image {
+        source: root.icon;
+        colorize: white;
+        width: 22px;
+        height: 22px;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component MenuRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    callback clicked();
+    height: 44px;
+    background: touch.has-hover ? #ffffff1a : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+        Image {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            colorize: white;
+            width: 19px;
+            height: 19px;
+        }
+
+        Text {
+            text: root.text;
+            color: white;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 输入栏占位（基线 `_buildInputWidget` 的「发送弹幕」）。
+component InputPlaceholder inherits Rectangle {
+    height: 54px;
+    Rectangle {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        height: 38px;
+        border-radius: 19px;
+        background: input-touch.has-hover ? #ffffff2a : #ffffff1a;
+        Text {
+            x: 16px;
+            text: "发送弹幕";
+            color: #ffffffcc;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+
+        input-touch := TouchArea {
+            clicked => {
+                LiveRoom.send-placeholder();
+            }
+        }
+    }
+}
+
+// 聊天区占位（基线 `_buildBottomWidget`：聊天列表 + 输入栏）。
+component ChatPlaceholder inherits Rectangle {
+    in property <bool> show-input: true;
+    VerticalLayout {
+        padding-bottom: 12px;
+        Text {
+            vertical-stretch: 1;
+            text: "聊天区随后迁移";
+            color: #ffffff88;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        if root.show-input: InputPlaceholder { }
+    }
+}
+
+export component LiveRoomPage inherits Rectangle {
+    callback back();
+    background: black;
+
+    property <bool> fs: Player.fullscreen;
+    // 基线判的是屏幕方向（`size.isPortrait`），不是房间方向。
+    property <bool> landscape: root.width >= root.height;
+    property <length> bar-height: fs ? 0px : 56px;
+    property <length> body-height: root.height - bar-height;
+    // 横屏窗口（基线 `_buildBodyH`）：播放区宽 = clamp(高 / 宽 × 1.08, 0.56, 0.7) × 宽，
+    // 右栏 min(400, 剩下的)，播放区再取余下全部。
+    property <length> right-width: min(400px, root.width - max(0.56, min(0.7, root.height / root.width * 1.08)) * root.width);
+    // 竖屏房间的输入栏高（基线 `70 + padding.bottom`）。
+    property <length> pp-bottom: 70px;
+    property <bool> pp: !landscape && LiveRoom.room-portrait;
+
+    property <length> video-x: 0px;
+    property <length> video-y: fs ? 0px : bar-height;
+    property <length> video-width: fs ? root.width : landscape ? root.width - right-width : root.width;
+    property <length> video-height: fs ? root.height : landscape ? body-height : pp ? body-height - pp-bottom : root.width * 9 / 16;
+
+    // 背景（基线 `appBackground`，没有时是内置的直播背景图；这里没有那张图，留黑）。
+    if !fs: Image {
+        width: 100%;
+        height: 100%;
+        source: LiveRoom.background;
+        image-fit: cover;
+        opacity: 0.6;
+    }
+
+    // ---- 播放区 ----
+    if Player.live && Player.phase != PlayerPhase.idle: VideoPlayer {
+        x: root.video-x;
+        y: root.video-y;
+        width: root.video-width;
+        height: root.video-height;
+        background: landscape && !fs ? transparent : black;
+    }
+
+    // ---- 聊天区（占位） ----
+    if !fs && landscape: ChatPlaceholder {
+        x: root.width - root.right-width;
+        y: root.bar-height;
+        width: root.right-width;
+        height: root.body-height;
+    }
+    if !fs && !landscape && !pp: ChatPlaceholder {
+        x: 0;
+        y: root.bar-height + root.video-height;
+        width: root.width;
+        height: max(0px, root.body-height - root.video-height);
+    }
+    if !fs && pp: ChatPlaceholder {
+        x: 0;
+        y: root.height - root.pp-bottom - 55px - root.height * 0.32;
+        width: root.width;
+        height: root.height * 0.32;
+        show-input: false;
+    }
+    if !fs && pp: InputPlaceholder {
+        x: 0;
+        y: root.height - root.pp-bottom + 8px;
+        width: root.width;
+    }
+
+    // ---- 顶栏（基线 `_buildAppBar`，全屏时没有） ----
+    if !fs: HorizontalLayout {
+        y: 0;
+        height: 56px;
+        padding-left: 4px;
+        padding-right: 8px;
+        spacing: 6px;
+        LiveIcon {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/back.svg");
+            clicked => {
+                root.back();
+            }
+        }
+
+        if LiveRoom.has-info: Rectangle {
+            horizontal-stretch: 1;
+            anchor := HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 17px;
+                    clip: true;
+                    background: #ffffff22;
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: LiveRoom.anchor-face;
+                        image-fit: cover;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 1px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: LiveRoom.anchor-name;
+                            color: white;
+                            font-size: 14px;
+                            overflow: elide;
+                        }
+
+                        if LiveRoom.online != "": Text {
+                            text: "高能观众(" + LiveRoom.online + ")";
+                            color: white;
+                            font-size: 12px;
+                            vertical-alignment: bottom;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        if LiveRoom.watched != "": Text {
+                            text: LiveRoom.watched;
+                            color: white;
+                            font-size: 12px;
+                        }
+                        if LiveRoom.live-time != "": Text {
+                            text: LiveRoom.live-time;
+                            color: white;
+                            font-size: 12px;
+                        }
+                    }
+                }
+            }
+
+            TouchArea {
+                width: min(parent.width, anchor.preferred-width);
+                x: 0;
+                clicked => {
+                    LiveRoom.open-anchor();
+                }
+            }
+        }
+        if !LiveRoom.has-info: Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        LiveIcon {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/more_vert.svg");
+            clicked => {
+                menu.show();
+            }
+        }
+    }
+
+    property <int> debug-menu: LiveRoom.debug-menu;
+    changed debug-menu => {
+        menu.show();
+    }
+
+    menu := PopupWindow {
+        x: root.width - self.width - 12px;
+        y: 48px;
+        width: 180px;
+        height: menu-list.preferred-height;
+        Rectangle {
+            border-radius: 10px;
+            background: #2b2b2bf2;
+            clip: true;
+            menu-list := VerticalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                MenuRow {
+                    icon: @image-url("icons/copy.svg");
+                    text: "复制链接";
+                    clicked => {
+                        LiveRoom.menu(0);
+                    }
+                }
+
+                if LiveRoom.share-system: MenuRow {
+                    icon: @image-url("icons/share.svg");
+                    text: "分享直播间";
+                    clicked => {
+                        LiveRoom.menu(1);
+                    }
+                }
+                MenuRow {
+                    icon: @image-url("icons/open_in_browser.svg");
+                    text: "浏览器打开";
+                    clicked => {
+                        LiveRoom.menu(2);
+                    }
+                }
+
+                if LiveRoom.has-info: MenuRow {
+                    icon: @image-url("icons/mail.svg");
+                    text: "分享至消息";
+                    clicked => {
+                        LiveRoom.menu(3);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- 切换路线（基线 `_showLiveStreamDialog` 的底部面板） ----
+    if LiveRoom.routes-open: Rectangle {
+        background: #00000066;
+        TouchArea {
+            clicked => {
+                LiveRoom.close-routes();
+            }
+        }
+
+        Rectangle {
+            width: min(root.width, 640px);
+            height: root.height * 0.7;
+            x: (root.width - self.width) / 2;
+            y: root.height - self.height;
+            border-top-left-radius: 18px;
+            border-top-right-radius: 18px;
+            background: #1e1e1e;
+            clip: true;
+            TouchArea { }
+            Rectangle {
+                y: 0;
+                height: 35px;
+                Rectangle {
+                    width: 32px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: #ffffff66;
+                }
+
+                TouchArea {
+                    clicked => {
+                        LiveRoom.close-routes();
+                    }
+                }
+            }
+
+            Flickable {
+                y: 35px;
+                height: parent.height - 35px;
+                content-height: route-list.preferred-height;
+                route-list := VerticalLayout {
+                    padding-bottom: 24px;
+                    for row[i] in LiveRoom.routes: Rectangle {
+                        height: row.depth == 3 ? 40px : 44px;
+                        background: row.depth == 3 && !row.selected && route-touch.has-hover ? #ffffff14 : row.depth == 3 && row.selected ? #ffb1c61f : transparent;
+                        Text {
+                            x: 16px + row.depth * 20px;
+                            width: parent.width - self.x - 16px;
+                            text: row.label;
+                            font-size: 14px;
+                            overflow: elide;
+                            vertical-alignment: center;
+                            // 基线：当前那一层用 secondary 色，线路行选中的是正常色、
+                            // 其余线路是 onSurfaceVariant。
+                            color: row.depth == 3 ? (row.selected ? white : #ffffffaa) : (row.selected ? #ffb1c6 : white);
+                        }
+
+                        route-touch := TouchArea {
+                            enabled: row.depth == 3 && !row.selected;
+                            clicked => {
+                                LiveRoom.pick-route(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- 不能播（基线 `_showDialog`：关闭 / 退出） ----
+    if LiveRoom.dialog != "": Rectangle {
+        background: #00000080;
+        TouchArea {
+            clicked => {
+                LiveRoom.dialog-close();
+            }
+        }
+
+        Rectangle {
+            width: min(root.width - 48px, 340px);
+            height: box.preferred-height;
+            border-radius: 24px;
+            background: #2d2d2d;
+            TouchArea { }
+            box := VerticalLayout {
+                padding: 24px;
+                padding-bottom: 14px;
+                spacing: 20px;
+                Text {
+                    text: LiveRoom.dialog;
+                    font-size: 20px;
+                    color: white;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 4px;
+                    Rectangle {
+                        width: close-text.preferred-width + 24px;
+                        height: 40px;
+                        border-radius: 20px;
+                        background: close-touch.has-hover ? #ffffff14 : transparent;
+                        close-text := Text {
+                            text: "关闭";
+                            color: #ffffff99;
+                            font-size: 14px;
+                        }
+
+                        close-touch := TouchArea {
+                            clicked => {
+                                LiveRoom.dialog-close();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: exit-text.preferred-width + 24px;
+                        height: 40px;
+                        border-radius: 20px;
+                        background: exit-touch.has-hover ? #ffffff14 : transparent;
+                        exit-text := Text {
+                            text: "退出";
+                            color: #ffb1c6;
+                            font-size: 14px;
+                        }
+
+                        exit-touch := TouchArea {
+                            clicked => {
+                                LiveRoom.dialog-exit();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

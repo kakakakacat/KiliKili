@@ -43,6 +43,15 @@ pub fn pgc(ep_id: i64, played_ms: Option<i64>) -> String {
     format!("{BASE_URL}/bangumi/play/ep{ep_id}{t}")
 }
 
+/// 直播间的站点前缀（基线 `live_room/view.dart` 菜单里写死的地址）。
+pub const LIVE_URL: &str = "https://live.bilibili.com";
+
+/// 直播间：`https://live.bilibili.com/<room_id>`（复制链接、浏览器打开、系统
+/// 分享、分享至消息共用，#566）。`room_id` 用取流后服务端给的真实房间号。
+pub fn live(room_id: i64) -> String {
+    format!("{LIVE_URL}/{room_id}")
+}
+
 /// 播放位置参数：`?t=12.345`（地址里已有参数时用 `&`）。位置缺失或不大于 0
 /// 时为 `None`。
 ///
@@ -60,6 +69,11 @@ pub fn time_param(played_ms: Option<i64>, has_params: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_room_link_is_the_bare_room_id() {
+        assert_eq!(live(21_452_505), "https://live.bilibili.com/21452505");
+    }
 
     #[test]
     fn first_part_has_no_page_param() {

@@ -19,6 +19,7 @@ use crate::cdn::{CdnService, pick_cdn_url};
 use crate::media_select::{
     FormatCandidate, VideoCandidate, VideoCodec, find_target_audio, find_target_video,
 };
+use crate::quality::{VideoQualityPref, pick_video_quality};
 
 /// 取流时请求的清晰度：基线固定用 `VideoQuality.hdrVivid.code`（129）去要
 /// 「能给的全部」，再按用户偏好在结果里挑。
@@ -33,8 +34,10 @@ pub const REQUEST_QUALITY: i64 = 129;
 /// 宿主起播的清晰度不一样。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayPrefs {
-    /// 偏好清晰度。基线默认 `VideoQuality.super8k`（127）。
-    pub video_quality: i64,
+    /// 偏好画质：上限加「HDR 优先」（#586）。基线是单个档位代码
+    /// `VideoQuality.super8k`（127），按「不超过它的最高档」选；新模型的
+    /// 默认值见 [`VideoQualityPref::default`]。
+    pub video_quality: VideoQualityPref,
     /// 偏好音质。基线默认 `AudioQuality.hiRes`（30251）。
     pub audio_quality: i64,
     /// 编码偏好，顺序即优先级。基线默认 `[AVC, AV1]`。
@@ -48,7 +51,7 @@ pub struct PlayPrefs {
 impl Default for PlayPrefs {
     fn default() -> Self {
         Self {
-            video_quality: 127,
+            video_quality: VideoQualityPref::default(),
             audio_quality: 30251,
             codecs: vec![VideoCodec::Avc, VideoCodec::Av1],
             cdn: CdnService::BackupUrl,
@@ -83,11 +86,26 @@ pub struct PlayPlan {
 
 /// 首次起播：按偏好选。
 ///
+/// 先用 [`pick_video_quality`] 在 DASH 实际有的档位里定下一档，再交给
+/// [`find_target_video`] 选编码与流。
+///
 /// # Errors
 /// 既没有 DASH 也没有整段流 → `Remote`（基线「视频资源不存在」）；选流算法
 /// 失败沿用 [`find_target_video`] 的错误。
 pub fn plan(play: &PlayUrl, prefs: &PlayPrefs) -> Result<PlayPlan, DomainError> {
-    plan_inner(play, prefs.video_quality, &prefs.codecs, prefs)
+    let available: Vec<i64> = play
+        .dash
+        .as_ref()
+        .and_then(|d| d.video.as_deref())
+        .unwrap_or_default()
+        .iter()
+        .map(|v| v.id)
+        .collect();
+    // DASH 为空时走整段流，档位用不上；给什么都行。
+    let quality = pick_video_quality(&available, prefs.video_quality).unwrap_or(0);
+    // 档位已经落在 DASH 实际有的流上，不再让 `accept_quality` 参与定档
+    // （它可能列出 DASH 里没有的档位，见 `find_target_video`）。
+    plan_inner(play, quality, None, &prefs.codecs, prefs)
 }
 
 /// 切清晰度：同 [`plan`]，但当前编码排在偏好最前（基线 `findVideoByQa`
@@ -103,12 +121,19 @@ pub fn switch_quality(
 ) -> Result<PlayPlan, DomainError> {
     let mut codecs = vec![current_codec];
     codecs.extend(prefs.codecs.iter().copied().filter(|c| *c != current_codec));
-    plan_inner(play, quality, &codecs, prefs)
+    plan_inner(
+        play,
+        quality,
+        play.accept_quality.as_deref(),
+        &codecs,
+        prefs,
+    )
 }
 
 fn plan_inner(
     play: &PlayUrl,
     prefer_quality: i64,
+    accept_quality: Option<&[i64]>,
     codecs: &[VideoCodec],
     prefs: &PlayPrefs,
 ) -> Result<PlayPlan, DomainError> {
@@ -132,7 +157,7 @@ fn plan_inner(
     let selection = find_target_video(
         &candidates,
         prefer_quality,
-        play.accept_quality.as_deref(),
+        accept_quality,
         &formats,
         codecs,
     )?;
@@ -300,6 +325,34 @@ mod tests {
                 (64, "720P 准高清", true),
             ]
         );
+    }
+
+    #[test]
+    fn hdr_preference_decides_between_dolby_and_4k() {
+        let play = play(
+            r#"{
+            "accept_quality": [126, 120, 80],
+            "support_formats": [
+                {"quality": 126, "codecs": ["hev1.2.4.L153"]},
+                {"quality": 120, "codecs": ["avc1.640033"]},
+                {"quality": 80, "codecs": ["avc1.640032"]}
+            ],
+            "dash": {
+                "video": [
+                    {"id": 126, "base_url": "https://a.invalid/126", "codecs": "hev1.2.4.L153"},
+                    {"id": 120, "base_url": "https://a.invalid/120", "codecs": "avc1.640033"},
+                    {"id": 80, "base_url": "https://a.invalid/80", "codecs": "avc1.640032"}
+                ],
+                "audio": [{"id": 30280, "base_url": "https://a.invalid/a"}]
+            }
+        }"#,
+        );
+        let mut prefs = PlayPrefs::default();
+        assert_eq!(plan(&play, &prefs).expect("HDR 优先").quality, 126);
+        prefs.video_quality.prefer_hdr = false;
+        assert_eq!(plan(&play, &prefs).expect("关掉 HDR").quality, 120);
+        prefs.video_quality.max = 112;
+        assert_eq!(plan(&play, &prefs).expect("上限 1080P+").quality, 80);
     }
 
     #[test]

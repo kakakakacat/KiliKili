@@ -12,6 +12,7 @@ pub mod media_select;
 pub mod play_plan;
 pub mod playback;
 pub mod player_session;
+pub mod quality;
 pub mod share_link;
 pub mod subtitle_format;
 

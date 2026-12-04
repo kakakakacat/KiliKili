@@ -8,12 +8,14 @@
 //! - [`import`]：读 Flutter `config_archive` 导出的 `account.json` /
 //!   `setting.json`，全部校验通过才生效、可重复执行。
 //! - [`file`]：文件读写——整份原子落盘、读坏不阻塞启动、导入前备份。
+//! - [`error_log`]：错误日志的行格式、读取解析、清空、大小上限与报告文本（#614）。
 //! - [`settings`]：设置的 JSON 形状、整份导出 / 导入与恢复默认（#610；设置项表
 //!   与校验规则在 `bili_domain::settings`，文件由宿主存）。
 //!
 //! 账号模型与槽位规则本身在 `bili_domain::account`（#406），这里不重复。
 
 pub mod credentials;
+pub mod error_log;
 pub mod file;
 pub mod import;
 pub mod settings;

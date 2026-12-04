@@ -1,0 +1,249 @@
+// 「分享至消息」面板（#560，基线 `SharePanel`）：最近联系人横排（点一下选中 /
+// 取消）、「更多」从通讯录添加、附言、发送。数据与发送在 src/whisper/pm_share.rs。
+
+import { Theme } from "theme.slint";
+import { IconButton } from "popular_page.slint";
+
+export struct ShareUser {
+    name: string,
+    face: image,
+    face-url: string,
+    selected: bool,
+}
+
+export global PmShare {
+    in property <bool> shown;
+    in property <[ShareUser]> users;
+    in-out property <string> message;
+    in property <bool> sending;
+    // 从通讯录加了人：横排滚回最前面。
+    in property <int> scroll-token;
+
+    callback toggle(int);
+    callback add();
+    callback edited();
+    callback send();
+    callback close();
+}
+
+component UserCell inherits Rectangle {
+    in property <ShareUser> user;
+    callback clicked();
+    width: 65px;
+    height: 72px;
+
+    Rectangle {
+        x: (parent.width - 40px) / 2;
+        y: 5px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: user.face;
+            image-fit: ImageFit.cover;
+        }
+    }
+
+    Text {
+        x: 0;
+        y: 52px;
+        width: parent.width;
+        text: user.name;
+        font-size: 12px;
+        color: Theme.on-surface;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+
+    if user.selected: Rectangle {
+        x: (parent.width - 50px) / 2;
+        y: 0;
+        width: 50px;
+        height: 50px;
+        border-radius: 25px;
+        border-width: 1.5px;
+        border-color: Theme.primary;
+        background: Theme.primary.with-alpha(0.3);
+        Image {
+            source: @image-url("icons/check.svg");
+            colorize: white;
+            width: 20px;
+            height: 20px;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component PmShareLayer inherits Rectangle {
+    background: #00000052;
+
+    // 点遮罩关面板（基线 modal bottom sheet）。
+    TouchArea {
+        clicked => {
+            PmShare.close();
+        }
+    }
+
+    sheet := Rectangle {
+        width: min(root.width, 640px);
+        height: box.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: Theme.surface-container-low;
+        TouchArea { }
+
+        box := VerticalLayout {
+            padding: 12px;
+            spacing: 5px;
+            HorizontalLayout {
+                height: 32px;
+                Text {
+                    text: "分享给";
+                    font-size: 14px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                IconButton {
+                    width: 32px;
+                    height: 32px;
+                    icon: @image-url("icons/close.svg");
+                    clicked => {
+                        PmShare.close();
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                height: 72px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    users := Flickable {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: max(self.width, PmShare.users.length * 75px);
+                        property <int> token: PmShare.scroll-token;
+                        changed token => {
+                            self.content-x = 0;
+                        }
+                        for u[i] in PmShare.users: UserCell {
+                            x: i * 75px;
+                            y: 0;
+                            user: u;
+                            clicked => {
+                                PmShare.toggle(i);
+                            }
+                        }
+                    }
+                }
+
+                // 「更多」：从通讯录选一个人加进来。
+                Rectangle {
+                    width: 65px;
+                    Rectangle {
+                        x: (parent.width - 40px) / 2;
+                        y: 5px;
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 20px;
+                        background: Theme.on-inverse-surface;
+                        Image {
+                            source: @image-url("icons/person_add.svg");
+                            colorize: Theme.on-surface-variant;
+                            width: 24px;
+                            height: 24px;
+                        }
+                    }
+
+                    Text {
+                        x: 0;
+                        y: 52px;
+                        width: parent.width;
+                        text: "更多";
+                        font-size: 12px;
+                        color: Theme.on-surface;
+                        horizontal-alignment: center;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            PmShare.add();
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 7px;
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                height: 40px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 20px;
+                    background: Theme.on-inverse-surface;
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        visible: input.text == "";
+                        text: "说说你的想法吧...";
+                        font-size: 14px;
+                        color: Theme.outline;
+                        vertical-alignment: center;
+                    }
+
+                    input := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text <=> PmShare.message;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                        color: Theme.on-surface;
+                        selection-background-color: Theme.primary-container;
+                        single-line: true;
+                        edited => {
+                            PmShare.edited();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: send-text.preferred-width + 32px;
+                    border-radius: 20px;
+                    background: PmShare.sending ? Theme.surface-container-highest : send-touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container;
+                    send-text := Text {
+                        text: PmShare.sending ? "发送中…" : "发送";
+                        font-size: 14px;
+                        color: Theme.on-secondary-container;
+                    }
+
+                    send-touch := TouchArea {
+                        enabled: !PmShare.sending;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            PmShare.send();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -21,7 +21,9 @@
 //! - **举报**：基线是应用内举报框；这里先用系统浏览器打开这条动态的网页，在网页
 //!   里举报。
 //! - **检查动态**：结论弹窗与申诉在 [`crate::antifraud`]（#612）。
-//! - **保存动态**（截图分享）、**分享至消息**（模块 8）还没迁，点了提示。
+//! - **分享至消息**（#560）：卡片由 `bili_domain::im_share::ShareCard::from_dyn_card`
+//!   构造，开 [`crate::whisper::pm_share`] 的分享面板；构造不出来（基线抛错）就提示。
+//! - **保存动态**（截图分享）还没迁，点了提示。
 //! - **编辑动态**：打开发布页的编辑模式（#497，`dyn_publish::open_edit`）。
 //!
 //! 调试（`KK_NAV`，都以 `dyn` 开头）：`dyn-like=n` 点第 n 行的赞，`dyn-menu=n`
@@ -341,7 +343,10 @@ fn choose(k: i32) {
                 crate::share::system_share(&app, &dyn_menu::share_url(&t.id));
             }
         }
-        DynMenuItem::ShareMsg => not_migrated("分享至消息"),
+        DynMenuItem::ShareMsg => match bili_domain::im_share::ShareCard::from_dyn_card(&t.card) {
+            Some(card) => crate::whisper::pm_share::open(card),
+            None => toast("这条动态缺少分享需要的内容"),
+        },
         DynMenuItem::TempBlock => {
             let Some(mid) = mid else { return };
             crate::dyn_feed::temp_block(t.tab, &t.id, mid);

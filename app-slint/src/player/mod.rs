@@ -722,9 +722,10 @@ fn select_quality(index: usize) {
                         plan.quality, next.quality, c.position_ms
                     );
                 }
-                // 基线切画质会改 `cacheVideoQa`：之后打开的视频也按这一档。持久化
-                // 到设置随模块 10，这里只记在本进程。
-                c.prefs.video_quality = quality;
+                // 基线切画质会改 `cacheVideoQa`：之后打开的视频也按这一档（规则见
+                // `VideoQualityPref::after_manual_pick`）。持久化到设置随模块 10，
+                // 这里只记在本进程。
+                c.prefs.video_quality = c.prefs.video_quality.after_manual_pick(quality);
                 show_plan(c, &next);
                 let source = next.source.clone();
                 let resume = c.position_ms;

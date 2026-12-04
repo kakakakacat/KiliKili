@@ -5,6 +5,7 @@
 pub mod cdn;
 pub mod cover_scrim;
 pub mod display_format;
+pub mod download_plan;
 pub mod glass_droplet;
 pub mod image_url;
 pub mod live_message;

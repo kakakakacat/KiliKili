@@ -236,7 +236,7 @@ fn pick(stream: &MediaStream, prefs: &PlayPrefs, is_audio: bool) -> String {
 
 /// 主地址在前、备用地址依次在后，空串剔除（与 `bridge_flutter` 的
 /// `stream_play_urls` 同一条规则）。
-fn candidate_urls(main: Option<&str>, backup: Option<&[String]>) -> Vec<String> {
+pub(crate) fn candidate_urls(main: Option<&str>, backup: Option<&[String]>) -> Vec<String> {
     main.filter(|s| !s.is_empty())
         .map(str::to_owned)
         .into_iter()

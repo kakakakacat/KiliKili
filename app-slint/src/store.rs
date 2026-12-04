@@ -29,7 +29,7 @@
 //! 适配再定，在那之前取不到就只存在内存里。
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bili_domain::settings::{HostPlatform, SettingValue, Settings};
 use serde::Serialize;
@@ -42,7 +42,20 @@ const SETTINGS_KEY: &str = "settings";
 pub struct Store {
     path: Option<PathBuf>,
     data: Mutex<Map<String, Value>>,
-    settings: Mutex<Settings>,
+    settings: Arc<Mutex<Settings>>,
+}
+
+/// [`Store::open`] 打开的那份设置，给取数线程读（`Store` 放在 UI 线程的 `Rc`
+/// 里，tokio 线程拿不到）。与 `Store` 共用同一把锁，设置页一写就生效。
+static SHARED: OnceLock<Arc<Mutex<Settings>>> = OnceLock::new();
+
+/// 当前设置的一份快照，哪个线程都能调（首页推荐来源与过滤 #616）。还没打开
+/// 存储时（单元测试）是全默认。
+pub fn current_settings() -> Settings {
+    SHARED.get().map_or_else(
+        || Settings::new(HostPlatform::current()),
+        |m| m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+    )
 }
 
 impl Store {
@@ -58,7 +71,9 @@ impl Store {
         {
             eprintln!("本地存储写入失败（{}）：{e}", path.display());
         }
-        Self::with_data(path, data)
+        let store = Self::with_data(path, data);
+        let _ = SHARED.set(store.settings.clone());
+        store
     }
 
     fn with_data(path: Option<PathBuf>, data: Map<String, Value>) -> Self {
@@ -74,7 +89,7 @@ impl Store {
         Self {
             path,
             data: Mutex::new(data),
-            settings: Mutex::new(settings),
+            settings: Arc::new(Mutex::new(settings)),
         }
     }
 

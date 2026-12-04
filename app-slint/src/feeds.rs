@@ -45,12 +45,11 @@ use crate::{
 /// 热门每页条数。与 Flutter 的 `HotController`（`ps: 20`）一致。
 const HOT_PAGE_SIZE: i64 = 20;
 
-/// 推荐来源。Flutter 的默认值是 App 端（`Pref.appRcmd` 默认 true）；设置页
-/// 迁过来（模块 10）之前固定用它。
-const RCMD_SOURCE: RcmdSource = RcmdSource::App;
-
-/// 「已关注的 UP 主不受过滤」的默认值（`Pref.exemptFilterForFollowed`）。
-const EXEMPT_FOLLOWED: bool = true;
+/// 「已关注的 UP 主不受过滤」（基线 `Pref.exemptFilterForFollowed`）。推荐来源、
+/// 过滤阈值与「保留上次内容」也都按设置走（推荐流设置 #616），每次请求时读。
+const KEY_EXEMPT_FOLLOWED: &str = "exemptFilterForFollowed";
+/// 下拉刷新时保留上次内容（基线 `Pref.enableSaveLastData`）。
+const KEY_SAVE_LAST_DATA: &str = "enableSaveLastData";
 
 /// 首屏等页面上报「一屏放几张」最多等多久，超时就按单次请求处理。与
 /// Flutter `RcmdController._capacityWait` 一致。
@@ -415,6 +414,29 @@ fn refresh(kind: Kind) {
     refresh_with(kind, false);
 }
 
+/// 设置页换了推荐来源：清掉旧来源的列表重新取（基线 `_switchRcmdSource` 调
+/// `onReload` 而不是 `onRefresh`：「保留上次内容」只在同一来源内生效）。首屏
+/// 还没发出时什么也不做，等它按新来源取。
+pub fn reload_rcmd() {
+    let Some((started, window)) = with_state(|s| {
+        if s.rcmd.started {
+            s.rcmd.model.set_vec(Vec::new());
+        }
+        (s.rcmd.started, s.window.clone())
+    }) else {
+        return;
+    };
+    if !started {
+        return;
+    }
+    if let Some(app) = window.upgrade() {
+        let ui = app.global::<RcmdFeed>();
+        ui.set_phase(FeedPhase::Loading);
+        ui.set_footer(FooterPhase::Idle);
+    }
+    refresh(Kind::Rcmd);
+}
+
 fn refresh_with(kind: Kind, to_top: bool) {
     let job = with_state(|s| {
         let live = (kind == Kind::Live).then(|| {
@@ -681,8 +703,7 @@ fn start(job: Job) {
 }
 
 async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
-    // 过滤设置：黑名单取本地屏蔽集合（#431），其余用默认值（全部关闭，
-    // 设置随模块 10；Flutter 那边的默认值也是全关）。
+    // 过滤设置：黑名单取本地屏蔽集合（#431），其余取推荐流设置（#616）。
     let filter = FeedFilter::compile(&crate::blacklist::feed_filter_settings())?;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let anon = session.get().await;
@@ -707,8 +728,11 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
             })
         }
         Kind::Rcmd => {
+            // 推荐来源换了之后立即生效（基线 `RcmdController.rcmdSource`）。
+            let settings = crate::store::current_settings();
+            let source = settings.rcmd_source();
             let mixin_key = anon.mixin_key.clone().unwrap_or_default();
-            if RCMD_SOURCE != RcmdSource::App && mixin_key.is_empty() {
+            if source != RcmdSource::App && mixin_key.is_empty() {
                 return Err("WBI 签名密钥获取失败".into());
             }
             // App 来源：不带 Web cookie，凭 `access_key` 认人（基线
@@ -728,15 +752,15 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
                 ts: clock.0,
             };
             let req = RcmdRequest {
-                source: RCMD_SOURCE,
+                source,
                 fresh_idx: job.ticket.page,
                 min_count: job.min_count,
                 mixin_key: &mixin_key,
                 wts: clock.0,
                 app: Some(&signing),
-                exempt_followed: EXEMPT_FOLLOWED,
+                exempt_followed: settings.bool(KEY_EXEMPT_FOLLOWED),
             };
-            let rctx = if RCMD_SOURCE == RcmdSource::App {
+            let rctx = if source == RcmdSource::App {
                 &app_ctx
             } else {
                 &ctx
@@ -934,9 +958,12 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
             (Outcome::Replace, Ok(f)) if !job.top_up => {
                 let mut cards = f.cards.into_iter().map(to_card).collect::<Vec<_>>();
                 // 推荐刷新「保留上次数据」（Flutter `enableSaveLastData` 默认开，
-                // #378）：新卡在前，旧卡接在后面；留多少由 Rust 定
-                // （`video_rcmd::keep_last_count`）。旧卡带着已解码的封面，不重下。
-                if job.kind == Kind::Rcmd {
+                // #378；设置页可关，#616）：新卡在前，旧卡接在后面；留多少由
+                // Rust 定（`video_rcmd::keep_last_count`）。旧卡带着已解码的
+                // 封面，不重下。
+                if job.kind == Kind::Rcmd
+                    && crate::store::current_settings().bool(KEY_SAVE_LAST_DATA)
+                {
                     let old = model.row_count();
                     cards.extend((0..keep_last_count(old)).filter_map(|r| model.row_data(r)));
                 }

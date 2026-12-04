@@ -8,16 +8,53 @@
 //
 // 布局同基线：窗口横着时左边播放区、右边聊天区（宽 ≤ 400）；窗口竖着时，竖屏
 // 房间（`is_portrait`）播放区铺满、聊天叠在下方，横屏房间 16:9 播放区在上、聊天
-// 在下。全屏时只剩播放区。醒目留言、发弹幕随后几单，这里先占位。
+// 在下。全屏时只剩播放区（和醒目留言浮层）。发弹幕随后一单，这里先占位。
 //
 // 聊天区（#567，基线 `widgets/chat_panel.dart`）：条目怎么拼、什么时候裁、
 // 滚不滚到底都在 Rust（src/live_room.rs → bili_core::live_message），这里只摆。
+//
+// 醒目留言（#568，基线 `superchat/`）：聊天 / 醒目留言两页、卡片、全屏浮层与卡片菜单；
+// 倒计时与到期在 Rust（src/live_room/superchat.rs → bili_core::live_message）。
 import { Theme } from "theme.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 
+// 一张醒目留言卡片（#568，基线 `superchat_card.dart` 的 `_build`）。颜色、倒计时、
+// 开始时间都由 Rust 算好（src/live_room/superchat.rs）。
+export struct LiveScCard {
+    uname: string,
+    name-color: color,
+    // 「￥30」。
+    price: string,
+    // 剩余秒数；空 = 不倒计时，价格那一行右边改显示开始时间 `time`。
+    remains: string,
+    time: string,
+    message: string,
+    // 顶部底色、底部（价格 / 正文区）底色与边框色、正文色。
+    bg: color,
+    bottom: color,
+    msg-color: color,
+    face: image,
+    frame: image,
+    has-frame: bool,
+    // 顶部右上角的背景图（基线 `DecorationImage(alignment: topRight)`）。
+    bg-image: image,
+    // 图加载好后按地址换上（Rust 用）。
+    face-url: string,
+    frame-url: string,
+    bg-url: string,
+    // 粉丝勋章；名字为空 = 不显示。
+    medal-name: string,
+    medal-level: string,
+    medal-bg: color,
+    medal-fg: color,
+}
+
 // 聊天区的一条弹幕（基线 `LiveRoomChatPanel` 的一项）。
 export struct LiveChatRow {
+    // 这一条是醒目留言（#568）：显示 `card`（常驻样式），其余字段不用。
+    sc: bool,
+    card: LiveScCard,
     // 发送者是主播（基线 `item.mid == ruid`，前面一个「主播」标）。
     anchor: bool,
     // 粉丝勋章；名字为空 = 不显示。
@@ -97,6 +134,24 @@ export global LiveRoom {
     callback report-cancel();
     // 调试出图：弹出右上菜单。
     in property <int> debug-menu;
+
+    // ---- 醒目留言（#568） ----
+    // 显示醒目留言（基线 `showSuperChat`）：为假时没有醒目留言页与入口。
+    in property <bool> show-sc;
+    // 聊天区当前是醒目留言页（基线 `pageIndex == 1`）。
+    in-out property <bool> sc-page;
+    in property <[LiveScCard]> sc-list;
+    // 全屏浮层（基线 `fsSC`）。
+    in property <bool> fs-sc-open;
+    in property <LiveScCard> fs-sc;
+    // 点了卡片顶部：来源 0 醒目留言页、1 聊天区、2 全屏浮层，与第几条。
+    callback sc-open-menu(int, int);
+    callback sc-close-overlay();
+    // 卡片菜单（基线 `_showMenu`）：0 访问、1 复制 SC 信息、2 保存为图片、3 举报。
+    in property <bool> sc-menu-open;
+    in property <string> sc-menu-name;
+    callback sc-menu-pick(int);
+    callback sc-menu-close();
 }
 
 component LiveIcon inherits Rectangle {
@@ -156,6 +211,14 @@ component MenuRow inherits Rectangle {
 // 输入栏占位（基线 `_buildInputWidget` 的「发送弹幕」）。
 component InputPlaceholder inherits Rectangle {
     height: 54px;
+    // 聊天 / 醒目留言哪一页（基线 `_BorderIndicator`：输入栏上沿左半或右半一道 white38 的线）。
+    if LiveRoom.show-sc: Rectangle {
+        x: LiveRoom.sc-page ? parent.width / 2 : 0;
+        y: 0;
+        width: parent.width / 2;
+        height: 1px;
+        background: #ffffff61;
+    }
     Rectangle {
         x: 12px;
         y: 8px;
@@ -195,6 +258,165 @@ component ChatMenuRow inherits Rectangle {
     row-touch := TouchArea {
         clicked => {
             root.clicked();
+        }
+    }
+}
+
+// 一张醒目留言卡片（基线 `SuperChatCard._build`）：上半是头像、勋章、昵称、价格与
+// 倒计时 / 开始时间，下半是正文。点上半（桌面右键也行）弹菜单。基线的正文可选中
+// 复制、选中后菜单多「视频 / 搜索」两项；Slint 的 Text 不能选中，没有这一项。
+component ScCard inherits Rectangle {
+    in property <LiveScCard> card;
+    callback open-menu();
+    height: sc-col.preferred-height;
+    sc-col := VerticalLayout {
+        Rectangle {
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+            border-width: 1px;
+            border-color: root.card.bottom;
+            background: root.card.bg;
+            clip: true;
+            // 背景图贴右上角、按原始像素大小（基线 `DecorationImage(alignment: topRight)`）。
+            Image {
+                x: parent.width - self.width;
+                y: 0;
+                width: min(parent.width, root.card.bg-image.width * 1px);
+                height: root.card.bg-image.height * 1px;
+                source: root.card.bg-image;
+                image-fit: cover;
+                horizontal-alignment: right;
+                vertical-alignment: top;
+            }
+
+            HorizontalLayout {
+                padding: 8px;
+                spacing: 12px;
+                // 头像 45 + 头像框（基线 `_avatar`：框是头像的 1.16 倍，居中压在上面）。
+                Rectangle {
+                    width: 45px;
+                    height: 45px;
+                    y: (parent.height - self.height) / 2;
+                    Rectangle {
+                        border-radius: 22.5px;
+                        clip: true;
+                        background: #ffffff33;
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.card.face;
+                            image-fit: cover;
+                        }
+                    }
+
+                    if root.card.has-frame: Image {
+                        width: 45px * 1.16;
+                        height: 45px * 1.16;
+                        x: (45px - self.width) / 2;
+                        y: (45px - self.height) / 2;
+                        source: root.card.frame;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 5px;
+                        if root.card.medal-name != "": Rectangle {
+                            width: sc-medal-text.preferred-width + 12px;
+                            height: 17px;
+                            border-radius: 4px;
+                            background: root.card.medal-bg;
+                            sc-medal-text := Text {
+                                text: root.card.medal-name + " " + root.card.medal-level;
+                                color: root.card.medal-fg;
+                                font-size: 10px;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.card.uname;
+                            color: root.card.name-color;
+                            font-size: 14px;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: root.card.price;
+                            color: root.card.bottom;
+                            font-size: 14px;
+                            vertical-alignment: bottom;
+                        }
+
+                        if root.card.remains == "": Text {
+                            horizontal-stretch: 1;
+                            text: root.card.time;
+                            color: root.card.bottom;
+                            font-size: 13.5px;
+                            horizontal-alignment: right;
+                            vertical-alignment: bottom;
+                        }
+                    }
+                }
+
+                if root.card.remains != "": Text {
+                    text: root.card.remains;
+                    color: #9e9e9e;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+            }
+
+            TouchArea {
+                clicked => {
+                    root.open-menu();
+                }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                        root.open-menu();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            border-bottom-left-radius: 8px;
+            border-bottom-right-radius: 8px;
+            background: root.card.bottom;
+            VerticalLayout {
+                padding: 8px;
+                Text {
+                    text: root.card.message;
+                    color: root.card.msg-color;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// 醒目留言页（基线 `SuperChatPanel`：横向 12 的内边距、卡片间隔 8，新的在最前）。
+component ScPanel inherits Rectangle {
+    Flickable {
+        content-height: sc-rows.preferred-height;
+        sc-rows := VerticalLayout {
+            alignment: start;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            for card[i] in LiveRoom.sc-list: ScCard {
+                card: card;
+                open-menu => {
+                    LiveRoom.sc-open-menu(0, i);
+                }
+            }
         }
     }
 }
@@ -254,6 +476,24 @@ component ChatBubble inherits Rectangle {
     }
 }
 
+// 聊天区的一行：弹幕气泡，或夹在里面的醒目留言卡片（#568，常驻样式）。
+component ChatEntry inherits VerticalLayout {
+    in property <LiveChatRow> item;
+    in property <int> index;
+    in property <bool> pp;
+    if root.item.sc: ScCard {
+        card: root.item.card;
+        open-menu => {
+            LiveRoom.sc-open-menu(1, root.index);
+        }
+    }
+    if !root.item.sc: ChatBubble {
+        item: root.item;
+        index: root.index;
+        pp: root.pp;
+    }
+}
+
 // 聊天区（基线 `_buildBottomWidget`：聊天列表 + 输入栏）。
 component ChatPanel inherits Rectangle {
     in property <bool> show-input: true;
@@ -273,33 +513,92 @@ component ChatPanel inherits Rectangle {
         root.to-bottom();
     }
 
-    list := Flickable {
+    // 聊天页与醒目留言页（#568，基线 `PageView`）：左右滑动切换。
+    swipe := SwipeGestureHandler {
         x: 0;
         y: 0;
         width: root.width;
         height: max(0px, root.height - root.input-height - 12px);
-        content-height: rows.preferred-height;
-        flicked => {
-            // 基线 `listener`：往上翻就停住自动滚动；往下翻到离底部 100 以内再恢复。
-            LiveRoom.chat-scrolled(self.content-y > root.last-y, self.content-height - self.height + self.content-y <= 100px);
-            root.last-y = self.content-y;
+        enabled: LiveRoom.show-sc;
+        handle-swipe-left: !LiveRoom.sc-page;
+        handle-swipe-right: LiveRoom.sc-page;
+        swiped => {
+            LiveRoom.sc-page = self.current-position.x < self.pressed-position.x;
         }
-        rows := VerticalLayout {
-            width: list.width;
-            alignment: start;
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 8px;
-            for row[i] in LiveRoom.chat: ChatBubble {
-                item: row;
-                index: i;
-                pp: root.pp;
+        list := Flickable {
+            x: 0;
+            y: 0;
+            width: swipe.width;
+            height: swipe.height;
+            visible: !LiveRoom.sc-page;
+            content-height: rows.preferred-height;
+            flicked => {
+                // 基线 `listener`：往上翻就停住自动滚动；往下翻到离底部 100 以内再恢复。
+                LiveRoom.chat-scrolled(self.content-y > root.last-y, self.content-height - self.height + self.content-y <= 100px);
+                root.last-y = self.content-y;
+            }
+            rows := VerticalLayout {
+                width: list.width;
+                alignment: start;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 8px;
+                for row[i] in LiveRoom.chat: ChatEntry {
+                    item: row;
+                    index: i;
+                    pp: root.pp;
+                }
+            }
+        }
+
+        if LiveRoom.show-sc && LiveRoom.sc-page: ScPanel {
+            x: 0;
+            y: 0;
+            width: swipe.width;
+            height: swipe.height;
+        }
+    }
+
+    // 「SC(n) >」（基线聊天区右上角：没有醒目留言时透明且不可点，点了翻到醒目留言页）。
+    if LiveRoom.show-sc && !LiveRoom.sc-page: Rectangle {
+        x: root.width - self.width - 12px;
+        y: 12px;
+        width: sc-jump.preferred-width + 14px;
+        height: 26px;
+        border-radius: 8px;
+        border-width: 0.7px;
+        border-color: #ffffff3d;
+        background: #2fffffff;
+        opacity: LiveRoom.sc-list.length == 0 ? 0 : 1;
+        animate opacity { duration: 120ms; }
+        sc-jump := HorizontalLayout {
+            x: 10px;
+            Text {
+                text: "SC(" + LiveRoom.sc-list.length + ")";
+                color: white;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+
+            Image {
+                y: (parent.height - self.height) / 2;
+                source: @image-url("icons/chevron_right.svg");
+                colorize: white;
+                width: 18px;
+                height: 18px;
+            }
+        }
+
+        TouchArea {
+            enabled: LiveRoom.sc-list.length > 0;
+            clicked => {
+                LiveRoom.sc-page = true;
             }
         }
     }
 
     // 「回到底部」（基线 `disableAutoScroll` 时右下角的按钮）。
-    if LiveRoom.chat-paused: Rectangle {
+    if LiveRoom.chat-paused && !LiveRoom.sc-page: Rectangle {
         x: root.width - self.width - 12px;
         y: list.height - self.height;
         width: jump-row.preferred-width + 28px;
@@ -376,6 +675,43 @@ export component LiveRoomPage inherits Rectangle {
         width: root.video-width;
         height: root.video-height;
         background: landscape && !fs ? transparent : black;
+    }
+
+    // ---- 全屏醒目留言浮层（#568，基线 `fsSC`：左下角距边 25、宽 255，右上角一个
+    // 关闭钮；缩放与透明度的设置随模块 10，现按默认 1） ----
+    if fs && LiveRoom.show-sc && LiveRoom.fs-sc-open: Rectangle {
+        x: 25px;
+        y: root.height - self.height - 25px;
+        width: 255px;
+        height: fs-card.preferred-height;
+        fs-card := ScCard {
+            width: parent.width;
+            card: LiveRoom.fs-sc;
+            open-menu => {
+                LiveRoom.sc-open-menu(2, 0);
+            }
+        }
+
+        Rectangle {
+            x: parent.width - self.width + 6px;
+            y: -6px;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: #eeffffff;
+            Image {
+                source: @image-url("icons/close.svg");
+                colorize: #0000008a;
+                width: 14px;
+                height: 14px;
+            }
+
+            TouchArea {
+                clicked => {
+                    LiveRoom.sc-close-overlay();
+                }
+            }
+        }
     }
 
     // ---- 聊天区（占位） ----
@@ -754,6 +1090,56 @@ export component LiveRoomPage inherits Rectangle {
                     text: "举报选中弹幕";
                     clicked => {
                         LiveRoom.chat-menu-pick(4);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- 醒目留言卡片菜单（#568，基线 `SuperChatCard._showMenu`；基线弹在点击处，这里居中） ----
+    if LiveRoom.sc-menu-open: Rectangle {
+        background: #00000066;
+        TouchArea {
+            clicked => {
+                LiveRoom.sc-menu-close();
+            }
+        }
+
+        Rectangle {
+            width: 200px;
+            height: sc-menu.preferred-height;
+            border-radius: 10px;
+            background: #2b2b2bf2;
+            clip: true;
+            TouchArea { }
+            sc-menu := VerticalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                ChatMenuRow {
+                    text: LiveRoom.sc-menu-name;
+                    clicked => {
+                        LiveRoom.sc-menu-pick(0);
+                    }
+                }
+
+                ChatMenuRow {
+                    text: "复制 SC 信息";
+                    clicked => {
+                        LiveRoom.sc-menu-pick(1);
+                    }
+                }
+
+                ChatMenuRow {
+                    text: "保存为图片";
+                    clicked => {
+                        LiveRoom.sc-menu-pick(2);
+                    }
+                }
+
+                ChatMenuRow {
+                    text: "举报";
+                    clicked => {
+                        LiveRoom.sc-menu-pick(3);
                     }
                 }
             }

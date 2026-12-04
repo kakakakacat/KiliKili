@@ -36,8 +36,18 @@
 //!   看过 / 高能观众 / 标题变更更新顶栏。条目菜单：复制弹幕信息、去 TA 的空间、
 //!   @TA（发送面板随直播间④，先提示）、屏蔽发送者、举报选中弹幕。
 //!
-//! 没做的（随后几单或模块 10）：醒目留言（长连接里的醒目留言事件先丢弃）、
-//! 发弹幕、高能观众榜；播放信息、定时关闭、置顶、后台播放、仅播音频；
+//! - **醒目留言（#568）**：进房（聊天区为空、长连接第一次连上）时取
+//!   `fetch_super_chat`（「记录观看」槽位）接在列表后面，长连接推来的插到最前，
+//!   同时进聊天区（常驻样式，显示开始时间）。显示方式、倒计时、到期与全屏浮层
+//!   寿命都在 `bili_core::live_message`（#565）：每秒按墙钟重算一次剩余秒数，
+//!   到期的标记后 300ms 统一移除（基线 `DebounceStreamState` → `clearSC`）。
+//!   聊天区与醒目留言两页切换（基线 `PageView`）；全屏时左下角浮层（基线 `fsSC`）。
+//!   卡片菜单：访问发送者空间、复制 SC 信息、保存为图片（还没迁移，先提示）、
+//!   举报（与举报弹幕共用理由表与对话框，接口 `super_chat_report_request`）。
+//!   显示方式 / 浮层开关 / 宽度 / 缩放 / 透明度的设置随模块 10，现按基线默认值
+//!   （[`SC_MODE`]、[`FS_SC_ENABLED`]、宽 255、缩放与透明度 1）。
+//!
+//! 没做的（随后几单或模块 10）：发弹幕、高能观众榜；播放信息、定时关闭、置顶、后台播放、仅播音频；
 //! 起播画质与 CDN 覆盖的设置（模块 10，现在用基线默认值、桌面恒按 Wi-Fi）；
 //! 按视频实际宽高判竖屏（基线订阅播放器的 `size`，这里只看取流响应的
 //! `is_portrait`）。
@@ -46,7 +56,11 @@
 //! `live-menu-pick=k` 执行第 k 项，`live-routes` 打开切换路线，`live-route=n` 点第
 //! n 行，`live-qn=n` 选画质表第 n 项；`live-chat-menu=n` 打开聊天区第 n 条的菜单，
 //! `live-chat-pick=k` 点菜单第 k 项，`live-report-pick=n` 选第 n 个举报理由，
-//! `live-chat-top` 模拟用户往上翻。
+//! `live-chat-top` 模拟用户往上翻；`live-sc-demo` 插一条假醒目留言（基线调试版的
+//! 「add superchat」，全屏时也上浮层），`live-sc-page=0|1` 切聊天 / 醒目留言页，
+//! `live-sc-menu=n` 打开醒目留言页第 n 张卡的菜单，`live-sc-pick=k` 点菜单第 k 项。
+
+mod superchat;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -59,14 +73,17 @@ use bili_api::live_socket::SocketSession;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::live_message::{
     ChatTrim, DanmakuEntryOptions, FullscreenSuperChatContext, LiveMessageAction,
+    SuperChatCountdown, SuperChatMode,
 };
 use bili_core::live_play::{
     self, LivePlayPlan, LiveQualityOption, LiveStreamIndex, LiveStreamPref, LiveUnplayable,
 };
 use bili_core::{image_url, live_message, share_link};
 use bili_domain::error::DomainError;
-use bili_domain::live::{LiveRoomH5, LiveRoomPlayInfo, LiveShieldInfo, LiveStream};
-use bili_domain::live_danmaku::{LiveBlockRules, LiveDanmakuMessage, LiveDanmakuToken, LiveEvent};
+use bili_domain::live::{LiveMedal, LiveRoomH5, LiveRoomPlayInfo, LiveShieldInfo, LiveStream};
+use bili_domain::live_danmaku::{
+    LiveBlockRules, LiveDanmakuMessage, LiveDanmakuToken, LiveEvent, LiveSuperChat,
+};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -74,7 +91,9 @@ use crate::covers::Covers;
 use crate::reply_text::{self, Span, SpanStyle};
 use crate::session::{Session, api};
 use crate::store::Store;
-use crate::{AppWindow, LiveChatRow, LiveRoom, LiveRouteRow, Player, QualityItem};
+use crate::{
+    AppWindow, Danmaku, LiveChatRow, LiveRoom, LiveRouteRow, LiveScCard, Player, QualityItem,
+};
 
 /// 页号（`app.slint` 的 `page`）。与在途的其他单错开，留在 50。
 pub const LIVE_ROOM_PAGE: i32 = 50;
@@ -104,6 +123,40 @@ const UEMOTE_PX: f32 = 162.0;
 
 /// 移动端才有「分享直播间」（基线 `PlatformUtils.isMobile`）。
 const SYSTEM_SHARE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+/// 醒目留言显示方式（基线 `Pref.superChatType`，默认「有效时间内显示」）。
+/// 设置界面随模块 10。
+const SC_MODE: SuperChatMode = SuperChatMode::Valid;
+
+/// 「全屏时显示醒目留言浮层」（基线 `Pref.enableFullScreenSC`，默认开）。设置随模块 10。
+const FS_SC_ENABLED: bool = true;
+
+/// 醒目留言倒计时的步长（基线 `SuperChatCard` 的 `Timer.periodic(1s)`）。
+const SC_TICK: Duration = Duration::from_secs(1);
+
+/// 到期的醒目留言攒一下再统一移除（基线 `SuperChatPanel` 的 300ms 防抖 → `clearSC`）。
+const SC_CLEAR_DEBOUNCE: Duration = Duration::from_millis(300);
+
+/// 聊天区的一条：弹幕，或夹在里面的醒目留言（基线 `messages` 是 `List<dynamic>`）。
+#[derive(Clone)]
+enum ChatItem {
+    Danmaku(LiveDanmakuMessage),
+    SuperChat(LiveSuperChat),
+}
+
+/// 醒目留言页的一张卡（基线 `LiveSuperChatState`）。
+struct ScEntry {
+    data: LiveSuperChat,
+    /// 到期了、等防抖后移除（基线 `expired`）。
+    expired: bool,
+}
+
+/// 举报框举报的是什么。
+#[derive(Clone)]
+enum ReportTarget {
+    Danmaku(LiveDanmakuMessage),
+    SuperChat(LiveSuperChat),
+}
 
 struct State {
     window: Weak<AppWindow>,
@@ -151,7 +204,7 @@ struct State {
 
     // ---- 聊天区 ----
     /// 与 `chat` 的行一一对应；裁掉的不留（`trim.trimmed()` 记着裁掉了多少）。
-    messages: std::collections::VecDeque<LiveDanmakuMessage>,
+    messages: std::collections::VecDeque<ChatItem>,
     chat: Rc<VecModel<LiveChatRow>>,
     trim: ChatTrim,
     /// 基线 `autoScroll`：菜单开着时临时关掉。
@@ -162,10 +215,25 @@ struct State {
     /// 菜单开着的那条；关菜单时要不要恢复自动滚动。
     menu: Option<LiveDanmakuMessage>,
     menu_restore_scroll: bool,
-    /// 举报框：那条弹幕与选中的理由码。
-    report: Option<(LiveDanmakuMessage, Option<i64>)>,
+    /// 举报框：举报的那条与选中的理由码。
+    report: Option<(ReportTarget, Option<i64>)>,
+    /// 聊天区表情与醒目留言卡片上的图（头像、头像框、背景），按地址缓存。
     emote_images: HashMap<String, Image>,
     emote_pending: HashSet<String>,
+
+    // ---- 醒目留言（#568） ----
+    /// 与 `sc_model` 一一对应，新的在最前。
+    sc_list: Vec<ScEntry>,
+    sc_model: Rc<VecModel<LiveScCard>>,
+    /// 全屏浮层上那条与它的展示到期时刻（基线 `fsSC` 的 `displayEndTime`）。
+    fs_sc: Option<(LiveSuperChat, i64)>,
+    sc_timer: Option<slint::Timer>,
+    /// 已排了一次到期移除，别重复排。
+    sc_clear_pending: bool,
+    /// 菜单开着的那张卡（基线开菜单时停住那张卡的倒计时）。
+    sc_menu: Option<LiveSuperChat>,
+    /// 调试插入的假留言计数。
+    sc_demo_seq: i64,
 }
 
 thread_local! {
@@ -217,8 +285,15 @@ pub fn install(
     ui.on_report_select(|i| report_select(usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_report_send(report_send);
     ui.on_report_cancel(close_report);
+    ui.on_sc_open_menu(|source, i| open_sc_menu(source, usize::try_from(i).unwrap_or(usize::MAX)));
+    ui.on_sc_menu_pick(sc_menu_pick);
+    ui.on_sc_menu_close(close_sc_menu);
+    ui.on_sc_close_overlay(close_fs_sc);
+    ui.set_show_sc(SC_MODE.shows());
     let chat = Rc::new(VecModel::<LiveChatRow>::default());
     ui.set_chat(ModelRc::from(chat.clone()));
+    let sc_model = Rc::new(VecModel::<LiveScCard>::default());
+    ui.set_sc_list(ModelRc::from(sc_model.clone()));
     let reasons: Vec<SharedString> = bili_domain::live::live_report_reasons()
         .into_iter()
         .map(|r| r.label.into())
@@ -262,6 +337,13 @@ pub fn install(
         report: None,
         emote_images: HashMap::new(),
         emote_pending: HashSet::new(),
+        sc_list: Vec::new(),
+        sc_model,
+        fs_sc: None,
+        sc_timer: None,
+        sc_clear_pending: false,
+        sc_menu: None,
+        sc_demo_seq: 0,
     }));
 }
 
@@ -289,6 +371,7 @@ pub fn restore(room_id: i64) {
             s.active = true;
             s.generation += 1;
             start_timer(s);
+            start_sc_timer(s);
         });
         query_url();
         // 直播弹幕屏蔽页还没迁移：回来时重取一次屏蔽设置再下发（代替基线
@@ -311,12 +394,18 @@ pub fn leave() {
         s.menu_restore_scroll = false;
         s.auto_scroll = true;
         s.report = None;
+        // 醒目留言列表留着（同聊天区，回来接着显示）；浮层与菜单收掉。
+        s.sc_timer = None;
+        s.sc_menu = None;
+        s.fs_sc = None;
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<LiveRoom>();
             ui.set_dialog(SharedString::new());
             ui.set_routes_open(false);
             ui.set_chat_menu_open(false);
             ui.set_report_open(false);
+            ui.set_sc_menu_open(false);
+            ui.set_fs_sc_open(false);
         }
         was
     })
@@ -355,8 +444,17 @@ fn show(room_id: i64) {
         s.menu = None;
         s.menu_restore_scroll = false;
         s.report = None;
+        s.sc_list.clear();
+        s.sc_model.clear();
+        s.fs_sc = None;
+        s.sc_menu = None;
+        s.sc_clear_pending = false;
+        start_sc_timer(s);
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<LiveRoom>();
+            ui.set_sc_page(false);
+            ui.set_sc_menu_open(false);
+            ui.set_fs_sc_open(false);
             ui.set_chat_paused(false);
             ui.set_chat_menu_open(false);
             ui.set_report_open(false);
@@ -833,6 +931,18 @@ fn start_msg() {
         let result = fetch_token(&token_session, room_id).await;
         let _ = slint::invoke_from_event_loop(move || on_token(generation, room_id, result));
     });
+    if empty && SC_MODE.shows() {
+        // 基线 `getSuperChatMsg`：与历史弹幕一起，只在聊天区为空时取。
+        let session = session.clone();
+        rt.spawn(async move {
+            let anon = session.get().await;
+            let mut ctx = session.context(&anon, api::LIVE_SC_LIST);
+            bili_api::defaults::LIVE_BASE_URL.clone_into(&mut ctx.base_url);
+            let transport = ReqwestTransport::new(TransportConfig::default());
+            let result = bili_api::live_danmaku::fetch_super_chat(&transport, &ctx, room_id).await;
+            let _ = slint::invoke_from_event_loop(move || on_sc_list(generation, result));
+        });
+    }
     if empty {
         rt.spawn(async move {
             let anon = session.get().await;
@@ -930,11 +1040,38 @@ fn on_prefetch(generation: u64, result: Result<Vec<LiveDanmakuMessage>, DomainEr
             if s.rules.is_blocked(&msg.text, msg.mid) {
                 continue;
             }
-            let row = chat_row(s, &msg, scale);
+            let item = ChatItem::Danmaku(msg);
+            let row = chat_row(s, &item, scale);
             s.chat.push(row);
-            s.messages.push_back(msg);
+            s.messages.push_back(item);
         }
         request_scroll(s);
+    });
+}
+
+/// 进房取到的醒目留言（基线 `superChatMsg.addAll`：接在已有的后面，失败不提示）。
+fn on_sc_list(generation: u64, result: Result<Vec<LiveSuperChat>, DomainError>) {
+    let list = match result {
+        Ok(list) => list,
+        Err(e) => {
+            eprintln!("[live] 取醒目留言失败：{}", e.detail());
+            return;
+        }
+    };
+    with_state(|s| {
+        if !owns_msg(s, generation) {
+            return;
+        }
+        let now = chrono::Local::now().timestamp();
+        let offset = utc_offset();
+        for sc in list {
+            let card = sc_card(s, &sc, super_chat_countdown(sc.end_time, now), offset);
+            s.sc_model.push(card);
+            s.sc_list.push(ScEntry {
+                data: sc,
+                expired: false,
+            });
+        }
     });
 }
 
@@ -978,16 +1115,14 @@ fn on_event(s: &mut State, event: &LiveEvent, now_secs: i64) {
         block_colorful: false,
         self_mid: s.self_mid,
     };
-    // 醒目留言随后一单（直播间③），这里不显示：其分派结果直接丢弃。
-    match live_message::dispatch(
-        event,
-        entry,
-        FullscreenSuperChatContext::default(),
-        now_secs,
-    ) {
+    let fullscreen = fs_sc_context(s);
+    match live_message::dispatch(event, entry, fullscreen, now_secs) {
         LiveMessageAction::Danmaku { msg, entry } => {
             crate::danmaku::live_push(&entry.text, entry.argb, entry.mode, entry.self_send);
-            add_chat(s, msg.clone());
+            add_chat(s, ChatItem::Danmaku(msg.clone()));
+        }
+        LiveMessageAction::SuperChat { sc, fullscreen_end } => {
+            add_super_chat(s, sc.clone(), fullscreen_end, now_secs);
         }
         LiveMessageAction::Watched(text) => {
             if let Some(app) = s.window.upgrade() {
@@ -1008,7 +1143,26 @@ fn on_event(s: &mut State, event: &LiveEvent, now_secs: i64) {
                 app.global::<Player>().set_title(title.into());
             }
         }
-        LiveMessageAction::SuperChat { .. } | LiveMessageAction::Ignore => {}
+        LiveMessageAction::Ignore => {}
+    }
+}
+
+/// 决定新醒目留言上不上全屏浮层用的状态（基线 `_danmakuListener` 的条件）。
+/// Slint 宿主没有 Android 画中画与桌面小窗，这两项恒假。
+fn fs_sc_context(s: &State) -> FullscreenSuperChatContext {
+    let (show_danmaku, is_fullscreen) = s.window.upgrade().map_or((false, false), |app| {
+        (
+            app.global::<Danmaku>().get_enabled(),
+            app.global::<Player>().get_fullscreen(),
+        )
+    });
+    FullscreenSuperChatContext {
+        mode: SC_MODE,
+        enabled: FS_SC_ENABLED,
+        in_system_pip: false,
+        show_danmaku,
+        is_fullscreen,
+        is_desktop_pip: false,
     }
 }
 
@@ -1074,7 +1228,7 @@ fn scale_factor(s: &State) -> f32 {
 }
 
 /// 基线 `addDm`：先裁剪，再加；跟着底部时滚到底。
-fn add_chat(s: &mut State, msg: LiveDanmakuMessage) {
+fn add_chat(s: &mut State, msg: ChatItem) {
     let following = s.auto_scroll && !s.scroll_paused;
     let len = s.trim.trimmed() + s.messages.len();
     // 基线的 `chatSimpleIndex` 是列表最后建到的那一条。这里没有逐条回报：
@@ -1101,8 +1255,21 @@ fn add_chat(s: &mut State, msg: LiveDanmakuMessage) {
     }
 }
 
-/// 一条弹幕 → 聊天区的一行（基线 `LiveRoomChatPanel.itemBuilder` + `_buildMsg`）。
-fn chat_row(s: &mut State, msg: &LiveDanmakuMessage, scale: f32) -> LiveChatRow {
+/// 聊天区的一行（基线 `LiveRoomChatPanel.itemBuilder`）：醒目留言是常驻样式的卡片
+/// （`SuperChatCard(persistentSC: true)`，显示开始时间、不倒计时）。
+fn chat_row(s: &mut State, item: &ChatItem, scale: f32) -> LiveChatRow {
+    match item {
+        ChatItem::Danmaku(msg) => danmaku_row(s, msg, scale),
+        ChatItem::SuperChat(sc) => LiveChatRow {
+            sc: true,
+            card: sc_card(s, sc, SuperChatCountdown::Persistent, utc_offset()),
+            ..LiveChatRow::default()
+        },
+    }
+}
+
+/// 一条弹幕 → 聊天区的一行（基线 `_buildMsg`）。
+fn danmaku_row(s: &mut State, msg: &LiveDanmakuMessage, scale: f32) -> LiveChatRow {
     let mut spans = vec![Span {
         text: format!("{}: ", msg.name),
         // 基线 `mid == 0` 时昵称不可点。
@@ -1167,7 +1334,7 @@ fn chat_row(s: &mut State, msg: &LiveDanmakuMessage, scale: f32) -> LiveChatRow 
     for url in urls {
         load_emote(s, url);
     }
-    let (medal_name, medal_level, medal_bg, medal_fg) = medal(msg);
+    let (medal_name, medal_level, medal_bg, medal_fg) = medal(msg.medal.as_ref());
     LiveChatRow {
         anchor: s.ruid == Some(msg.mid),
         medal_name: medal_name.into(),
@@ -1175,12 +1342,13 @@ fn chat_row(s: &mut State, msg: &LiveDanmakuMessage, scale: f32) -> LiveChatRow 
         medal_bg,
         medal_fg,
         spans: model,
+        ..LiveChatRow::default()
     }
 }
 
 /// 粉丝勋章（基线 `MedalWidget.fromMedalInfo`：名字、等级、两种颜色缺一个就抛，
 /// 外面 catch 住不显示）。
-fn medal(msg: &LiveDanmakuMessage) -> (String, String, slint::Color, slint::Color) {
+fn medal(m: Option<&LiveMedal>) -> (String, String, slint::Color, slint::Color) {
     let none = (
         String::new(),
         String::new(),
@@ -1190,7 +1358,7 @@ fn medal(msg: &LiveDanmakuMessage) -> (String, String, slint::Color, slint::Colo
     if !SHOW_MEDAL {
         return none;
     }
-    let Some(m) = &msg.medal else { return none };
+    let Some(m) = m else { return none };
     let (Some(name), Some(level), Some(bg), Some(fg)) = (
         m.name.as_ref(),
         m.level,
@@ -1219,8 +1387,23 @@ fn load_emote(s: &mut State, url: String) {
                 let Some(px) = px else { return };
                 let image = Image::from_rgba8(px);
                 for i in 0..s.chat.row_count() {
-                    if let Some(row) = s.chat.row_data(i) {
+                    let Some(mut row) = s.chat.row_data(i) else {
+                        continue;
+                    };
+                    if row.sc {
+                        if superchat::paint_card(&mut row.card, &url, &image) {
+                            s.chat.set_row_data(i, row);
+                        }
+                    } else {
                         reply_text::paint(&row.spans, &url, &image);
+                    }
+                }
+                superchat::paint_model(&s.sc_model, &url, &image);
+                if let Some(app) = s.window.upgrade() {
+                    let ui = app.global::<LiveRoom>();
+                    let mut card = ui.get_fs_sc();
+                    if superchat::paint_card(&mut card, &url, &image) {
+                        ui.set_fs_sc(card);
                     }
                 }
                 s.emote_images.insert(url, image);
@@ -1287,7 +1470,7 @@ fn chat_link(i: usize, link: &str) {
         return;
     }
     with_state(|s| {
-        let Some(msg) = s.messages.get(i).cloned() else {
+        let Some(ChatItem::Danmaku(msg)) = s.messages.get(i).cloned() else {
             return;
         };
         // 基线：菜单开着时暂停自动滚动，关了再恢复并滚到底。
@@ -1335,7 +1518,7 @@ fn chat_menu_pick(k: i32) {
         1 => crate::nav::open_space(msg.mid),
         2 if login => toast(SEND_TODO),
         3 if login => shield_user(msg.mid),
-        4 if login => open_report(msg),
+        4 if login => open_report(ReportTarget::Danmaku(msg)),
         _ => {}
     }
 }
@@ -1465,13 +1648,19 @@ fn shield_user(mid: i64) {
 
 // ─────────────────────────── 举报选中弹幕 ───────────────────────────
 
-/// 基线 `HeaderControl.reportLiveDanmaku`：未登录提示「请先登录」。
-fn open_report(msg: LiveDanmakuMessage) {
+/// 弹幕：基线 `HeaderControl.reportLiveDanmaku`，未登录提示「请先登录」；
+/// 醒目留言：基线 `reportSC`，未登录提示「账号未登录」。两者同一套理由表与对话框
+/// （`autoWrapReportDialog` + `reportOptions`）。
+fn open_report(target: ReportTarget) {
+    let not_login = match target {
+        ReportTarget::Danmaku(_) => "请先登录",
+        ReportTarget::SuperChat(_) => "账号未登录",
+    };
     let opened = with_state(|s| {
         if s.session.main_account().is_none() {
             return false;
         }
-        s.report = Some((msg, None));
+        s.report = Some((target, None));
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<LiveRoom>();
             ui.set_report_reason(-1);
@@ -1482,7 +1671,7 @@ fn open_report(msg: LiveDanmakuMessage) {
     })
     .unwrap_or(false);
     if !opened {
-        toast("请先登录");
+        toast(not_login);
     }
 }
 
@@ -1507,33 +1696,58 @@ fn report_select(i: usize) {
 
 fn report_send() {
     let job = with_state(|s| {
-        let (msg, reason) = s.report.as_ref()?;
+        let (target, reason) = s.report.as_ref()?;
         let reason_id = (*reason)?;
-        let params = bili_api::live_write::LiveDmReportParams {
-            room_id: s.room_id,
-            mid: msg.mid,
-            msg: msg.text.clone(),
-            reason_id,
-            dm_type: msg.dm_type,
-            id_str: msg.id.clone(),
-            ts: msg.ts.to_string(),
-            sign: msg.ct.clone(),
+        let (prepared, ctx) = match target {
+            ReportTarget::Danmaku(msg) => {
+                let params = bili_api::live_write::LiveDmReportParams {
+                    room_id: s.room_id,
+                    mid: msg.mid,
+                    msg: msg.text.clone(),
+                    reason_id,
+                    dm_type: msg.dm_type,
+                    id_str: msg.id.clone(),
+                    ts: msg.ts.to_string(),
+                    sign: msg.ct.clone(),
+                };
+                (
+                    bili_api::live_write::dm_report_request(&params),
+                    write_context(s, api::LIVE_DM_REPORT),
+                )
+            }
+            // 基线 `reportSC` → `RustLiveWrite.superChatReport`。
+            ReportTarget::SuperChat(sc) => {
+                let params = bili_api::live_write::SuperChatReportParams {
+                    id: sc.id,
+                    room_id: s.room_id,
+                    uid: sc.uid,
+                    msg: sc.message.clone(),
+                    reason_id,
+                    ts: sc.ts,
+                    token: sc.token.clone(),
+                };
+                (
+                    bili_api::live_write::super_chat_report_request(&params),
+                    write_context(s, api::LIVE_SC_REPORT),
+                )
+            }
         };
-        let ctx = write_context(s, api::LIVE_DM_REPORT);
         if let Some(app) = s.window.upgrade() {
             app.global::<LiveRoom>().set_reporting(ctx.is_some());
         }
-        Some((ctx, params, s.rt.clone()))
+        Some((ctx, prepared, s.rt.clone()))
     })
     .flatten();
-    let Some((ctx, params, rt)) = job else { return };
+    let Some((ctx, prepared, rt)) = job else {
+        return;
+    };
     let Some(ctx) = ctx else {
         toast("请先登录");
         return;
     };
     rt.spawn(async move {
         let transport = ReqwestTransport::new(TransportConfig::default());
-        let result = match bili_api::live_write::dm_report_request(&params) {
+        let result = match prepared {
             Ok(prepared) => bili_api::live_write::send(&transport, &ctx, &prepared).await,
             Err(e) => Err(e),
         };
@@ -1560,6 +1774,227 @@ fn close_report() {
             ui.set_report_open(false);
             ui.set_reporting(false);
         }
+    });
+}
+
+// ─────────────────────────── 醒目留言（#568） ───────────────────────────
+
+fn utc_offset() -> i64 {
+    i64::from(chrono::Local::now().offset().local_minus_utc())
+}
+
+/// 醒目留言页的卡片此刻的倒计时（显示方式按 [`SC_MODE`]）。
+fn super_chat_countdown(display_end: i64, now: i64) -> SuperChatCountdown {
+    live_message::super_chat_countdown(SC_MODE, display_end, now)
+}
+
+/// 摆一张卡，顺手把要用的图排上加载。
+fn sc_card(
+    s: &mut State,
+    sc: &LiveSuperChat,
+    countdown: SuperChatCountdown,
+    offset: i64,
+) -> LiveScCard {
+    let card = superchat::card(sc, countdown, offset, |u| s.emote_images.get(u).cloned());
+    for url in superchat::image_urls(sc) {
+        if !url.is_empty() {
+            load_emote(s, url);
+        }
+    }
+    card
+}
+
+/// 长连接推来一条（基线 `_danmakuListener` 的 `superChat` 分支）：插到醒目留言
+/// 列表最前、进聊天区；`fullscreen_end` 有值时上全屏浮层（替换掉原来那条）。
+fn add_super_chat(s: &mut State, sc: LiveSuperChat, fullscreen_end: Option<i64>, now: i64) {
+    let offset = utc_offset();
+    let card = sc_card(s, &sc, super_chat_countdown(sc.end_time, now), offset);
+    s.sc_model.insert(0, card);
+    s.sc_list.insert(
+        0,
+        ScEntry {
+            data: sc.clone(),
+            expired: false,
+        },
+    );
+    add_chat(s, ChatItem::SuperChat(sc.clone()));
+    if let Some(end) = fullscreen_end {
+        // 浮层卡片不是常驻样式（基线 `SuperChatCard` 默认 `persistentSC: false`），
+        // 恒按「有效时间内」倒计时。
+        let countdown = live_message::super_chat_countdown(SuperChatMode::Valid, end, now);
+        let card = sc_card(s, &sc, countdown, offset);
+        s.fs_sc = Some((sc, end));
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<LiveRoom>();
+            ui.set_fs_sc(card);
+            ui.set_fs_sc_open(true);
+        }
+    }
+}
+
+fn start_sc_timer(s: &mut State) {
+    if !SC_MODE.shows() {
+        return;
+    }
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, SC_TICK, sc_tick);
+    s.sc_timer = Some(timer);
+}
+
+/// 每秒一次（基线每张卡各自的 `Timer.periodic`）：重算剩余秒数，到期的标记后
+/// 排一次防抖移除；浮层到期、或已经退出全屏（基线 `_buildPlayer` 里
+/// `!isFullScreen` 时清 `fsSC`）就收掉。菜单开着的那张不动（基线开菜单时停表）。
+fn sc_tick() {
+    let clear = with_state(|s| {
+        let now = chrono::Local::now().timestamp();
+        let offset = utc_offset();
+        let menu_id = s.sc_menu.as_ref().map(|m| m.id);
+        let mut any_expired = false;
+        for (i, entry) in s.sc_list.iter_mut().enumerate() {
+            if entry.expired || Some(entry.data.id) == menu_id {
+                continue;
+            }
+            let countdown = super_chat_countdown(entry.data.end_time, now);
+            if countdown == SuperChatCountdown::Expired {
+                entry.expired = true;
+                any_expired = true;
+                continue;
+            }
+            if let Some(mut card) = s.sc_model.row_data(i)
+                && superchat::set_countdown(&mut card, &entry.data, countdown, offset)
+            {
+                s.sc_model.set_row_data(i, card);
+            }
+        }
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<LiveRoom>();
+            let fullscreen = app.global::<Player>().get_fullscreen();
+            let mut drop_fs = false;
+            if let Some((sc, end)) = &s.fs_sc
+                && Some(sc.id) != menu_id
+            {
+                let countdown = live_message::super_chat_countdown(SuperChatMode::Valid, *end, now);
+                if countdown == SuperChatCountdown::Expired || !fullscreen {
+                    drop_fs = true;
+                } else {
+                    let mut card = ui.get_fs_sc();
+                    if superchat::set_countdown(&mut card, sc, countdown, offset) {
+                        ui.set_fs_sc(card);
+                    }
+                }
+            }
+            if drop_fs {
+                s.fs_sc = None;
+                ui.set_fs_sc_open(false);
+            }
+        }
+        let schedule = any_expired && !s.sc_clear_pending;
+        if schedule {
+            s.sc_clear_pending = true;
+        }
+        schedule
+    })
+    .unwrap_or(false);
+    if clear {
+        slint::Timer::single_shot(SC_CLEAR_DEBOUNCE, clear_sc);
+    }
+}
+
+/// 基线 `clearSC`：移除所有已到期的。
+fn clear_sc() {
+    with_state(|s| {
+        s.sc_clear_pending = false;
+        let mut i = 0;
+        while i < s.sc_list.len() {
+            if s.sc_list[i].expired {
+                s.sc_list.remove(i);
+                s.sc_model.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+    });
+}
+
+/// 浮层右上角的关闭（基线 `fsSC.value = null`）。
+fn close_fs_sc() {
+    with_state(|s| {
+        s.fs_sc = None;
+        if let Some(app) = s.window.upgrade() {
+            app.global::<LiveRoom>().set_fs_sc_open(false);
+        }
+    });
+}
+
+/// 点了卡片顶部（基线 `onTapUp` / 桌面右键 → `_showMenu`）。`source`：0 醒目留言页
+/// 第 `i` 张、1 聊天区第 `i` 行、2 全屏浮层。
+fn open_sc_menu(source: i32, i: usize) {
+    with_state(|s| {
+        let sc = match source {
+            0 => s.sc_list.get(i).map(|e| e.data.clone()),
+            1 => match s.messages.get(i) {
+                Some(ChatItem::SuperChat(sc)) => Some(sc.clone()),
+                _ => None,
+            },
+            2 => s.fs_sc.as_ref().map(|(sc, _)| sc.clone()),
+            _ => None,
+        };
+        let Some(sc) = sc else { return };
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<LiveRoom>();
+            ui.set_sc_menu_name(format!("访问: {}", sc.user_info.uname).into());
+            ui.set_sc_menu_open(true);
+        }
+        s.sc_menu = Some(sc);
+    });
+}
+
+fn close_sc_menu() {
+    with_state(|s| {
+        s.sc_menu = None;
+        if let Some(app) = s.window.upgrade() {
+            app.global::<LiveRoom>().set_sc_menu_open(false);
+        }
+    });
+}
+
+/// 卡片菜单第 `k` 项：0 访问发送者、1 复制 SC 信息、2 保存为图片、3 举报。
+fn sc_menu_pick(k: i32) {
+    let Some(sc) = with_state(|s| s.sc_menu.clone()).flatten() else {
+        return;
+    };
+    close_sc_menu();
+    match k {
+        // 基线 `Get.toNamed('/member?mid=${item.data.uid}')`。
+        0 => crate::nav::open_space(sc.uid),
+        1 => {
+            if let Some(app) = window() {
+                crate::share::copy_text(&app, &superchat::info_json(&sc), "已复制");
+            }
+        }
+        // 基线把卡片离屏渲染成 PNG 存进相册；Slint 宿主还没有离屏截图与存相册。
+        2 => toast("「保存为图片」还没迁移到这个版本"),
+        3 => open_report(ReportTarget::SuperChat(sc)),
+        _ => {}
+    }
+}
+
+/// 调试：插一条假醒目留言（基线调试版「add superchat」：进列表、进聊天区，
+/// 全屏时直接上浮层）。
+fn sc_demo() {
+    with_state(|s| {
+        s.sc_demo_seq += 1;
+        let now = chrono::Local::now().timestamp();
+        let sc = superchat::demo(s.sc_demo_seq, s.room_id, now);
+        let fs = s
+            .window
+            .upgrade()
+            .is_some_and(|app| app.global::<Player>().get_fullscreen());
+        let end = fs.then(|| {
+            sc.end_time
+                .min(now + live_message::FULLSCREEN_SUPER_CHAT_SECS)
+        });
+        add_super_chat(s, sc, end, now);
     });
 }
 
@@ -1598,6 +2033,10 @@ pub fn close_top() -> bool {
     let ui = app.global::<LiveRoom>();
     if ui.get_report_open() {
         close_report();
+        return true;
+    }
+    if ui.get_sc_menu_open() {
+        close_sc_menu();
         return true;
     }
     if ui.get_chat_menu_open() {
@@ -1652,6 +2091,20 @@ pub fn debug_run(app: &AppWindow, action: &str) {
         report_select(n);
     } else if action == "live-chat-top" {
         chat_scrolled(true, false);
+    } else if action == "live-sc-demo" {
+        sc_demo();
+    } else if let Some(p) = action.strip_prefix("live-sc-page=") {
+        ui.set_sc_page(p == "1");
+    } else if let Some(n) = action
+        .strip_prefix("live-sc-menu=")
+        .and_then(|n| n.parse().ok())
+    {
+        open_sc_menu(0, n);
+    } else if let Some(k) = action
+        .strip_prefix("live-sc-pick=")
+        .and_then(|k| k.parse().ok())
+    {
+        sc_menu_pick(k);
     }
 }
 
@@ -1745,7 +2198,7 @@ mod tests {
     #[test]
     fn medal_needs_every_field_like_the_baseline() {
         let mut msg = message();
-        assert!(medal(&msg).0.is_empty());
+        assert!(medal(msg.medal.as_ref()).0.is_empty());
         msg.medal = Some(bili_domain::live::LiveMedal {
             name: Some("勋章".to_owned()),
             level: Some(21),
@@ -1754,11 +2207,11 @@ mod tests {
             color_start: Some("#5866C7FF".to_owned()),
             color_text: None,
         });
-        assert!(medal(&msg).0.is_empty());
+        assert!(medal(msg.medal.as_ref()).0.is_empty());
         if let Some(m) = msg.medal.as_mut() {
             m.color_text = Some("#FFFFFF".to_owned());
         }
-        let (name, level, bg, fg) = medal(&msg);
+        let (name, level, bg, fg) = medal(msg.medal.as_ref());
         assert_eq!((name.as_str(), level.as_str()), ("勋章", "21"));
         assert_eq!(bg, slint::Color::from_argb_u8(0xFF, 0x58, 0x66, 0xC7));
         assert_eq!(fg, slint::Color::from_rgb_u8(0xFF, 0xFF, 0xFF));

@@ -24,8 +24,8 @@
 //!   [`crate::space_tabs`]（#465），「动态」在 [`crate::space_dyn`]（#499）。
 //!
 //! 与基线不同的地方：收藏头图（`top_images`）多于一张时基线是可左右滑的轮播
-//! 加页码与标题，这里只显示第一张；「偏好的初始标签」与「显示小店」两项设置
-//! 随设置页（模块 10）迁移，现在按默认值（没偏好、不显示）。
+//! 加页码与标题，这里只显示第一张。「偏好的初始标签」与「显示小店」取外观设置
+//! （#622）。
 //!
 //! 调试：`KK_NAV=…:space=<mid>` 打开某人的空间，`space-tab=n` 切标签。
 
@@ -428,13 +428,14 @@ fn finish(mid: i64, generation: u64, result: Result<SpacePage, LoadError>) {
                 if let Some(status) = space_rules::space_relation_status(&page) {
                     view.relation = status;
                 }
-                // 偏好的初始标签与「显示小店」随设置页迁移，先按默认值。
+                // 外观设置「用户页默认展示TAB」「显示UP主页小店TAB」（#622）。
+                let settings = crate::store::current_settings();
                 let layout = space_rules::space_tab_layout(
                     std::mem::take(&mut page.tab2),
                     page.has_item,
                     page.default_tab.as_deref(),
-                    None,
-                    false,
+                    space_rules::member_tab_param(settings.int("memberTab")),
+                    settings.bool("showMemberShop"),
                 );
                 if !layout.tabs.is_empty() {
                     view.tabs = layout.tabs;

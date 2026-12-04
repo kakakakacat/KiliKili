@@ -40,7 +40,10 @@
 //! 「弹幕屏蔽」进弹幕屏蔽页（[`dm_block`]，页号 84），调试入口 `settings-dm-block…`。
 //! 评论设置是第 5 类（[`reply`]，#621；第 6 行起在 Android 上多一行「哔哩发评反诈」），
 //! 动态设置是第 6 类（[`dynamics`]，#621；`settings-tap=0` 打开检查周期输入框）。
+//! 外观设置是第 7 类（[`style`]，#622），它的「首页标签页」「Navbar编辑」进
+//! [`bar_set`]（页号 88），调试入口 `settings-bar…`。
 
+mod bar_set;
 mod dm;
 pub mod dm_block;
 mod dynamics;
@@ -51,6 +54,7 @@ mod privacy;
 mod recommend;
 mod reply;
 mod speed;
+mod style;
 mod video;
 
 use std::cell::RefCell;
@@ -292,6 +296,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     speed::install(app);
     fs_sc::install(app);
     dm_block::install(app, &store);
+    bar_set::install(app);
     STATE.set(Some(State {
         window: app.as_weak(),
         store,
@@ -351,6 +356,7 @@ fn items_of(category: usize) -> Vec<Item> {
         4 => dm::items(),
         5 => reply::items(),
         6 => dynamics::items(),
+        7 => style::items(),
         DEMO => demo_items(),
         _ => Vec::new(),
     }
@@ -819,7 +825,10 @@ fn tap(row: usize) {
         }
         Kind::MultiSelect { key, labels } => Dialog::Multi {
             row,
-            selected: item::index_list(&settings, key, labels.len()),
+            selected: it.read_list.map_or_else(
+                || item::index_list(&settings, key, labels.len()),
+                |f| f(&settings),
+            ),
         },
         Kind::OrderedMultiSelect { key, labels } => Dialog::Ordered {
             row,
@@ -1294,6 +1303,9 @@ pub fn debug_run(action: &str) -> bool {
     }
     if let Some(r) = arg("-dm-block") {
         return dm_block::debug_run(r);
+    }
+    if let Some(r) = arg("-bar") {
+        return bar_set::debug_run(r);
     }
     if rest.is_empty() {
         if let Some(app) = window() {

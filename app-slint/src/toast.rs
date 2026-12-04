@@ -19,6 +19,9 @@ pub fn show(app: &AppWindow, text: &str, raised: bool) {
     let t = app.global::<Toast>();
     t.set_text(text.into());
     t.set_raised(raised);
+    // 外观设置「气泡提示不透明度」（#622，基线 `CustomToast.toastOpacity`）。
+    #[allow(clippy::cast_possible_truncation)] // 0–1
+    t.set_opacity(crate::store::current_settings().double("defaultToastOp") as f32);
     t.set_shown(true);
     let weak = app.as_weak();
     TIMER.with(|timer| {

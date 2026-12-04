@@ -429,9 +429,79 @@ pub fn feed_unread_flags(
         .collect()
 }
 
+/// 「本次新消息」标记的快照（基线 `FeedUnreadSnapshot`，#554 下沉）。
+///
+/// feed 取数会推进服务端的已读状态，所以**进入前**要先存一份未读数；标记
+/// 一直保留到下次刷新 / 进入，不能随服务端清零消失。规则：
+///
+/// - 每轮（进入或刷新后）只取一次未读数（[`Self::needs_capture`] /
+///   [`Self::capture`]），取失败也算取过（计数为 `None`，不再猜）；
+/// - `last_view_at` 只认第一页给的（翻页时服务端回的已经是推进后的值）；
+/// - 翻页时下标接着上一页往下数（[`feed_unread_flags`] 的 `offset`）。
+///
+/// 宿主只负责取未读数、把每页的 id 与时间交进来，再按 [`Self::contains`]
+/// 画标签。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FeedUnreadSnapshot {
+    captured: bool,
+    count: Option<i64>,
+    offset: u64,
+    last_view_at: Option<i64>,
+    ids: std::collections::BTreeSet<i64>,
+}
+
+impl FeedUnreadSnapshot {
+    /// 这一轮还没取过未读数。
+    #[must_use]
+    pub fn needs_capture(&self) -> bool {
+        !self.captured
+    }
+
+    /// 记下进入前的未读数（取失败传 `None`）。一轮只认第一次。
+    pub fn capture(&mut self, count: Option<i64>) {
+        if self.captured {
+            return;
+        }
+        self.count = count;
+        self.captured = true;
+    }
+
+    /// 刷新：下一页起重新取未读数、重新从零数，旧标记清掉。
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// 收下一页：`item_ids` 与 `times` 一一对应（缺时间传 0），`last_view_at`
+    /// 只在第一页生效，`latest` 见 [`feed_unread_flags`]。
+    pub fn add(
+        &mut self,
+        item_ids: &[Option<i64>],
+        times: &[i64],
+        last_view_at: Option<i64>,
+        latest: bool,
+    ) {
+        if self.offset == 0 {
+            self.last_view_at = last_view_at;
+        }
+        let flags = feed_unread_flags(times, self.last_view_at, self.count, self.offset, latest);
+        for (flag, id) in flags.iter().zip(item_ids) {
+            if let (true, Some(id)) = (flag, id) {
+                self.ids.insert(*id);
+            }
+        }
+        self.offset = self.offset.saturating_add(item_ids.len() as u64);
+    }
+
+    /// 这一条是不是本次新消息。
+    #[must_use]
+    pub fn contains(&self, id: i64) -> bool {
+        self.ids.contains(&id)
+    }
+}
+
 #[cfg(test)]
 mod unread_tests {
-    use super::feed_unread_flags;
+    use super::{FeedUnreadSnapshot, feed_unread_flags};
 
     #[test]
     fn boundary_wins_and_equal_time_is_read() {
@@ -469,5 +539,29 @@ mod unread_tests {
             feed_unread_flags(&[0; 2], None, Some(1), u64::MAX, false),
             [false; 2]
         );
+    }
+
+    #[test]
+    fn snapshot_keeps_first_page_boundary_and_counts_across_pages() {
+        let mut s = FeedUnreadSnapshot::default();
+        assert!(s.needs_capture());
+        s.capture(Some(3));
+        s.capture(Some(0));
+        assert!(!s.needs_capture(), "一轮只取一次");
+        // 第一页带边界：按时间判；缺时间的退到计数。
+        s.add(&[Some(1), Some(2), None], &[105, 90, 0], Some(100), false);
+        assert!(s.contains(1));
+        assert!(!s.contains(2));
+        // 第二页服务端回的边界已推进，不认；下标从 3 接着数，计数 3 已用完。
+        s.add(&[Some(4)], &[0], Some(200), false);
+        assert!(!s.contains(4));
+
+        s.reset();
+        assert!(s.needs_capture());
+        assert!(!s.contains(1), "刷新清掉旧标记");
+        // 取失败：不猜。
+        s.capture(None);
+        s.add(&[Some(7)], &[0], None, false);
+        assert!(!s.contains(7));
     }
 }

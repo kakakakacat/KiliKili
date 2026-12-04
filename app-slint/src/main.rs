@@ -199,6 +199,7 @@ mod login;
 mod login_forms;
 mod medal_wall;
 mod mine;
+mod msg_feed;
 mod my_reply;
 mod nav;
 mod pager;
@@ -233,6 +234,7 @@ mod theme;
 mod toast;
 mod topic;
 mod user_logs;
+mod whisper;
 mod window;
 #[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]
 mod wry_probe;
@@ -385,6 +387,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     topic::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_dyn::install(&app, rt.handle().clone(), session.clone());
     share::install(&app, session.clone());
+    whisper::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    msg_feed::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     article::install(
         &app,
         rt.handle().clone(),
@@ -689,6 +693,10 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 黑名单（#431），见 `blacklist::debug_run`。
                 blacklist::debug_run(rest);
+            } else if whisper::debug_run(&action) {
+                // 消息页（#553），见 `whisper::debug_run`。
+            } else if msg_feed::debug_run(&action) {
+                // 回复我的 / @我（#554），见 `msg_feed::debug_run`。
             } else if space_dyn::debug_run(&action) {
                 // 空间动态 / 我的动态（#499），见 `space_dyn::debug_run`。
             } else if let Some(rest) = action

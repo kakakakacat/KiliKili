@@ -1,0 +1,86 @@
+// 发评 / 发动态反诈的检查结果弹窗（#612，基线 `ReplyUtils.showReplyCheckResult`
+// 与 `RequestUtils.checkCreatedDyn` 的 AlertDialog）。结论与文案在
+// `bili_domain::antifraud`，什么时候弹由 src/antifraud.rs 管，这里只画。
+
+import { Theme } from "theme.slint";
+import { TextButton } from "history_page.slint";
+
+export global Antifraud {
+    in property <bool> shown;
+    in property <string> title;
+    in property <string> text;
+    // 有问题的结论：标题标红、给「申诉」。
+    in property <bool> ban;
+    // 手动检查点外面可关、不给「关闭」；自动检查反过来（基线
+    // `barrierDismissible: isManual`）。
+    in property <bool> manual;
+    callback close();
+    callback appeal();
+}
+
+export component AntifraudLayer inherits Rectangle {
+    if Antifraud.shown: Rectangle {
+        background: #00000052;
+        TouchArea {
+            clicked => {
+                if Antifraud.manual {
+                    Antifraud.close();
+                }
+            }
+        }
+
+        Rectangle {
+            width: min(root.width - 48px, 360px);
+            height: min(box.preferred-height, root.height - 96px);
+            border-radius: 24px;
+            background: Theme.surface-container-highest;
+            TouchArea { }
+            box := VerticalLayout {
+                padding: 24px;
+                padding-bottom: 14px;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Image {
+                        source: Antifraud.ban ? @image-url("icons/close.svg") : @image-url("icons/check.svg");
+                        width: 22px;
+                        height: 22px;
+                        colorize: Antifraud.ban ? Theme.error : Theme.primary;
+                    }
+
+                    Text {
+                        text: Antifraud.title;
+                        font-size: 20px;
+                        color: Antifraud.ban ? Theme.error : Theme.primary;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: Antifraud.text;
+                    font-size: 14px;
+                    color: Theme.on-surface-variant;
+                    wrap: word-wrap;
+                }
+
+                if Antifraud.ban || !Antifraud.manual: HorizontalLayout {
+                    alignment: end;
+                    spacing: 4px;
+                    if Antifraud.ban: TextButton {
+                        text: "申诉";
+                        clicked => {
+                            Antifraud.appeal();
+                        }
+                    }
+                    if !Antifraud.manual: TextButton {
+                        text: "关闭";
+                        tint: Theme.outline;
+                        clicked => {
+                            Antifraud.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

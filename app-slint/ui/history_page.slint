@@ -578,9 +578,12 @@ export component SelectBar inherits HorizontalLayout {
     in property <bool> copy-move;
     // 收藏夹详情页写「删除」（#424，基线如此）。
     in property <string> remove-text: "移除";
+    // 全选与移除之间多一个按钮（离线缓存的「更新」，#651）；空串不画。
+    in property <string> extra-text;
     callback cancel();
     callback select-all();
     callback remove();
+    callback extra();
     callback copy();
     callback move();
     height: 52px;
@@ -608,6 +611,15 @@ export component SelectBar inherits HorizontalLayout {
         text: "全选";
         clicked => {
             root.select-all();
+        }
+    }
+
+    if extra-text != "": TextButton {
+        y: (parent.height - self.height) / 2;
+        text: root.extra-text;
+        tint: Theme.on-surface;
+        clicked => {
+            root.extra();
         }
     }
 

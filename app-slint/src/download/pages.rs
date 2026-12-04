@@ -1,5 +1,6 @@
 //! 离线缓存页、正在缓存页与离线缓存搜索页（#650，EPIC #357 模块 11），页号
-//! [`OFFLINE_PAGE`] / [`DOWNLOADING_PAGE`] / [`SEARCH_PAGE`]。
+//! [`OFFLINE_PAGE`] / [`DOWNLOADING_PAGE`] / [`SEARCH_PAGE`]；合集分 P 页与
+//! 条目页（#651）在 [`parts`]，页号 [`SEASON_PAGE`] / [`ENTRIES_PAGE`]。
 //!
 //! 对应 Flutter `lib/pages/download/download/*`（`DownloadPage` /
 //! `DownloadController`、`SeasonInfoItem`、`PageInfoItem`）、
@@ -13,8 +14,10 @@
 //!   已完成列表（基线 `downloadList`，从新到旧）；下完一条插到最前面，删了就
 //!   拿掉，换缓存路径后重读。
 //! - **卡片**：合集卡、单条卡、分 P 卡三种（`CardKind`）。单条卡点开是离线
-//!   播放（#652），合集卡 / 分 P 卡点开是合集分 P 页 / 条目页（#651），都先
-//!   提示。长按 / 右键菜单目前只有「删除」，更新弹幕等几项随 #651。
+//!   播放（#652，先提示），合集卡 / 分 P 卡点开是合集分 P 页 / 条目页
+//!   （[`parts`]）。长按 / 右键菜单：单条是条目菜单（删除、更新弹幕、空降
+//!   片段、各项更新，`bili_domain::download_update::entry_menu`），合集 / 分 P
+//!   是「删除」加五项更新；多选时顶栏多一个「更新」。
 //! - **「⋮」**（基线 `moreBtn`）：查看详情页（稿件进详情页、停在这一 P；番剧 /
 //!   课程还没迁移，提示）、打开本地文件夹（桌面；移动端是复制缓存路径）、
 //!   访问 UP 主。
@@ -30,7 +33,8 @@
 //! `offline-more=n` 点 / 长按第 n 张卡 / 点它的「⋮」，`offline-pick=k` 点选项框
 //! 第 k 项，`offline-select`、`offline-ok` 进多选、点确认框的「确认」，
 //! `offline-path` 打开缓存路径框；`downloading` 打开正在缓存页；
-//! `offline-search=关键字` 打开搜索页并搜索。会真的删文件，配
+//! `offline-search=关键字` 打开搜索页并搜索；合集分 P 页 / 条目页与更新菜单
+//! 的动作见 [`parts::debug_run`]。会真的删 / 改文件，配
 //! `download-path=<临时目录>` 用。
 
 use std::cell::RefCell;
@@ -44,14 +48,20 @@ use bili_api::download::entry_cid;
 use bili_core::cache_rules::format_size;
 use bili_core::download_plan::entry_quality_badge;
 use bili_core::{display_format, image_url};
-use bili_domain::download::{self as rules, CardKind, SeasonGroup};
+use bili_domain::download::{self as rules, CardKind, PageGroup, SeasonGroup};
+use bili_domain::download_update::{EntryMenuItem, UpdateKind};
 use bili_domain::settings::HostPlatform;
 use bili_store::download::{self as disk, LocalEntry};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
+use super::update;
 use crate::covers::Covers;
-use crate::{AppWindow, CacheCard, Downloading, OfflineCache, OfflineSearch};
+use crate::{
+    AppWindow, CacheCard, Downloading, OfflineCache, OfflineEntries, OfflineSearch, OfflineSeason,
+};
+
+mod parts;
 
 /// 离线缓存页的页号（`app.slint` 的 `page`）。
 pub const OFFLINE_PAGE: i32 = 90;
@@ -59,6 +69,10 @@ pub const OFFLINE_PAGE: i32 = 90;
 pub const DOWNLOADING_PAGE: i32 = 91;
 /// 离线缓存搜索页。
 pub const SEARCH_PAGE: i32 = 92;
+/// 合集分 P 页（#651）。
+pub const SEASON_PAGE: i32 = 96;
+/// 条目页：一个稿件 / 番剧的各条（#651）。
+pub const ENTRIES_PAGE: i32 = 97;
 
 /// 确认框等着的动作。
 #[derive(Debug, Clone)]
@@ -71,25 +85,63 @@ enum Pending {
     Task(i64),
     /// 正在缓存页多选删除。
     Tasks,
-    /// 搜索页：删一条（条目目录）。
-    SearchEntry(PathBuf),
+    /// 条目菜单的「删除」（基线 `DetailItem` 的 `onDelete`）：在第几页、条目
+    /// 目录。
+    Entry { page: i32, path: PathBuf },
     /// 搜索页多选删除。
     SearchSelected,
+    /// 合集分 P 页：删一格（整个稿件目录，基线 `PageInfoItem` 的删除）。
+    Page(String),
+    /// 合集分 P 页多选删除。
+    SeasonSelected,
+    /// 条目页多选删除。
+    EntriesSelected,
+}
+
+/// 「删除 + 五项更新」菜单对着哪一项（基线 `SeasonInfoItem` / `PageInfoItem`
+/// 的长按菜单）。
+#[derive(Debug, Clone)]
+enum GroupTarget {
+    /// 离线缓存页的合集卡 / 分 P 卡（[`group_key`]）。
+    Group(String),
+    /// 合集分 P 页里不止一条的那格（`page_id`）。
+    Page(String),
+}
+
+impl GroupTarget {
+    fn page(&self) -> i32 {
+        match self {
+            Self::Group(_) => OFFLINE_PAGE,
+            Self::Page(_) => SEASON_PAGE,
+        }
+    }
 }
 
 /// 选项框里是哪一种菜单。
 #[derive(Debug, Clone)]
 enum Options {
-    /// 离线缓存页长按一项。
-    Group(String),
+    /// 合集 / 分 P 的长按菜单。
+    GroupMenu(GroupTarget),
+    /// 单个条目的长按菜单（条目目录）。
+    EntryMenu {
+        page: i32,
+        path: PathBuf,
+        items: Vec<EntryMenuItem>,
+    },
+    /// 多选时顶栏「更新」弹出的五项。
+    UpdateMenu(i32),
+    /// 条目的「空降片段」框（只看，点哪项都是关）：在第几页、条目目录。
+    Segments(i32, PathBuf),
     /// 某个条目的「⋮」（条目目录）。
-    More(PathBuf, Vec<MoreAction>),
+    More {
+        page: i32,
+        path: PathBuf,
+        actions: Vec<MoreAction>,
+    },
     /// 缓存路径框。
     CachePath,
     /// 正在缓存页长按一条。
     Task(i64),
-    /// 搜索页长按一条。
-    SearchEntry(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,8 +177,15 @@ struct State {
     search_selected: HashSet<PathBuf>,
     pending: Option<Pending>,
     options: Option<Options>,
+    /// 合集分 P 页、条目页（#651）。
+    season: Option<parts::SeasonView>,
+    season_cards: Rc<VecModel<CacheCard>>,
+    entries: Option<parts::EntriesView>,
+    entry_cards: Rc<VecModel<CacheCard>>,
+    /// 开着加载框的那次批量更新。
+    busy: Option<parts::Busy>,
     /// 每份卡片（[`Which`]）重建一次加一，丢掉旧的封面。
-    generations: [u64; 4],
+    generations: [u64; 6],
 }
 
 thread_local! {
@@ -194,6 +253,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
         }
         ask(Pending::Groups);
     });
+    ui.on_update(|| show_options(Options::UpdateMenu(OFFLINE_PAGE)));
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(close_confirm);
     ui.on_option_picked(option_picked);
@@ -267,7 +327,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
         })
         .flatten();
         if let Some(path) = path {
-            show_options(Options::SearchEntry(path));
+            show_entry_menu(SEARCH_PAGE, path);
         }
     });
     ui.on_more(|i| {
@@ -279,7 +339,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
         })
         .flatten();
         if let Some(path) = path {
-            show_more(path);
+            show_more(SEARCH_PAGE, path);
         }
     });
     ui.on_select_all(|| {
@@ -293,10 +353,13 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
         }
         ask(Pending::SearchSelected);
     });
+    ui.on_update(|| show_options(Options::UpdateMenu(SEARCH_PAGE)));
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(close_confirm);
     ui.on_option_picked(option_picked);
     ui.on_options_cancel(close_options);
+
+    let (season_cards, entry_cards) = parts::install(app);
 
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -319,7 +382,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
         search_selected: HashSet::new(),
         pending: None,
         options: None,
-        generations: [0; 4],
+        season: None,
+        season_cards,
+        entries: None,
+        entry_cards,
+        busy: None,
+        generations: [0; 6],
     }));
 }
 
@@ -469,30 +537,32 @@ fn group_card(
             };
             (card, season.and_then(|s| net_cover(&s.cover)))
         }
-        CardKind::Page => {
-            let head = &completed[page.head];
-            let first = &completed[page.entries[0]];
-            let card = CacheCard {
-                title: head.info.title.as_str().into(),
-                up_name: first.info.owner_name.clone().unwrap_or_default().into(),
-                badge: head
-                    .info
-                    .ep
-                    .as_ref()
-                    .and_then(|ep| bili_domain::im_share::pgc_type_label(ep.season_type))
-                    .unwrap_or("")
-                    .into(),
-                count: format!("{}个视频", page.entries.len()).into(),
-                meta: total_size(page.entries.iter().map(|&i| completed[i].info.total_bytes))
-                    .into(),
-                more: true,
-                ..CacheCard::default()
-            };
-            (card, net_cover(&completed[page.cover].info.cover))
-        }
+        CardKind::Page => page_card(completed, page),
     };
     card.checked = checked;
     (card, src)
+}
+
+/// 一个稿件 / 番剧的多条（基线 `PageInfoItem`）。
+fn page_card(completed: &[LocalEntry], page: &PageGroup) -> (CacheCard, Option<CoverSrc>) {
+    let head = &completed[page.head];
+    let first = &completed[page.entries[0]];
+    let card = CacheCard {
+        title: head.info.title.as_str().into(),
+        up_name: first.info.owner_name.clone().unwrap_or_default().into(),
+        badge: head
+            .info
+            .ep
+            .as_ref()
+            .and_then(|ep| bili_domain::im_share::pgc_type_label(ep.season_type))
+            .unwrap_or("")
+            .into(),
+        count: format!("{}个视频", page.entries.len()).into(),
+        meta: total_size(page.entries.iter().map(|&i| completed[i].info.total_bytes)).into(),
+        more: true,
+        ..CacheCard::default()
+    };
+    (card, net_cover(&completed[page.cover].info.cover))
 }
 
 fn task_card(t: &TaskView, checked: bool) -> (CacheCard, Option<CoverSrc>) {
@@ -534,6 +604,8 @@ enum Which {
     Tasks,
     Search,
     Head,
+    Season,
+    Entries,
 }
 
 fn set_cover(s: &State, which: Which, i: usize, image: Image) {
@@ -541,6 +613,8 @@ fn set_cover(s: &State, which: Which, i: usize, image: Image) {
         Which::Groups => &s.cards,
         Which::Tasks => &s.task_cards,
         Which::Search => &s.search_cards,
+        Which::Season => &s.season_cards,
+        Which::Entries => &s.entry_cards,
         Which::Head => {
             if let Some(app) = s.window.upgrade() {
                 let ui = app.global::<OfflineCache>();
@@ -587,6 +661,8 @@ fn rebuild_groups() {
         }
     });
     publish_groups();
+    // 合集分 P 页、条目页跟着列表变（基线两页都听 `flag` 重读）。
+    parts::rebuild();
 }
 
 /// 只改勾选与开关（不重读封面）。
@@ -687,13 +763,23 @@ fn group_at(i: i32) -> Option<(String, CardKind)> {
     .flatten()
 }
 
+/// 第 i 项的第一条（单条卡就是那一条）的条目目录。
+fn group_first_entry(i: i32) -> Option<PathBuf> {
+    with_state(|s| {
+        let g = s.groups.get(usize::try_from(i).ok()?)?;
+        let first = *g.pages.first()?.entries.first()?;
+        Some(s.completed.get(first)?.entry_dir.clone())
+    })
+    .flatten()
+}
+
 fn group_clicked(i: i32) {
     let Some((key, kind)) = group_at(i) else {
         return;
     };
     let selecting = with_state(|s| {
         if s.selecting && !s.selected.remove(&key) {
-            s.selected.insert(key);
+            s.selected.insert(key.clone());
         }
         s.selecting
     })
@@ -703,9 +789,35 @@ fn group_clicked(i: i32) {
         return;
     }
     match kind {
-        CardKind::Entry => toast("离线播放还没迁移到这个版本"),
-        CardKind::Season => toast("「合集分 P 页」还没迁移到这个版本"),
-        CardKind::Page => toast("「离线缓存分 P 页」还没迁移到这个版本"),
+        CardKind::Entry => toast(parts::OFFLINE_PLAY_TODO),
+        CardKind::Season => {
+            // 合集分 P 页（基线 `DownloadPagePage`，标题是合集名）。
+            let season = with_state(|s| {
+                let g = s.groups.iter().find(|g| group_key(g) == key)?;
+                let head = &s.completed[g.pages.first()?.head];
+                let title = head.info.season_info.as_ref().map(|x| x.title.clone());
+                Some((g.season_id?, title.unwrap_or_default()))
+            })
+            .flatten();
+            if let Some((id, title)) = season {
+                parts::open_season(id, title);
+            }
+        }
+        CardKind::Page => {
+            // 条目页（基线 `DownloadDetailPage`，标题是这一格的标题）。
+            let page = with_state(|s| {
+                let g = s.groups.iter().find(|g| group_key(g) == key)?;
+                let page = g.pages.first()?;
+                Some((
+                    page.page_id.clone(),
+                    s.completed[page.head].info.title.clone(),
+                ))
+            })
+            .flatten();
+            if let Some((page_id, title)) = page {
+                parts::open_entries(page_id, title);
+            }
+        }
     }
 }
 
@@ -713,21 +825,22 @@ fn group_long_pressed(i: i32) {
     if with_state(|s| s.selecting).unwrap_or(true) {
         return;
     }
-    if let Some((key, _)) = group_at(i) {
-        show_options(Options::Group(key));
+    let Some((key, kind)) = group_at(i) else {
+        return;
+    };
+    if kind == CardKind::Entry {
+        if let Some(path) = group_first_entry(i) {
+            show_entry_menu(OFFLINE_PAGE, path);
+        }
+    } else {
+        show_options(Options::GroupMenu(GroupTarget::Group(key)));
     }
 }
 
 /// 卡片「⋮」：单条卡是那一条，分 P 卡是第一条（基线 `entries.first.moreBtn`）。
 fn group_more(i: i32) {
-    let path = with_state(|s| {
-        let g = s.groups.get(usize::try_from(i).ok()?)?;
-        let first = *g.pages.first()?.entries.first()?;
-        Some(s.completed.get(first)?.entry_dir.clone())
-    })
-    .flatten();
-    if let Some(path) = path {
-        show_more(path);
+    if let Some(path) = group_first_entry(i) {
+        show_more(OFFLINE_PAGE, path);
     }
 }
 
@@ -924,7 +1037,7 @@ fn search_clicked(i: i32) {
     .flatten();
     match selecting {
         Some(true) => publish_search(),
-        Some(false) => toast("离线播放还没迁移到这个版本"),
+        Some(false) => toast(parts::OFFLINE_PLAY_TODO),
         None => {}
     }
 }
@@ -942,7 +1055,7 @@ fn entries_at(paths: &[PathBuf]) -> Vec<(CardKind, Vec<PathBuf>, Vec<LocalEntry>
 
 // ---- 「⋮」菜单 ----
 
-fn show_more(path: PathBuf) {
+fn show_more(page: i32, path: PathBuf) {
     let actions = with_state(|s| {
         let e = s.completed.iter().find(|e| e.entry_dir == path)?;
         let mut actions = vec![MoreAction::Detail];
@@ -958,7 +1071,27 @@ fn show_more(path: PathBuf) {
     })
     .flatten();
     if let Some(actions) = actions {
-        show_options(Options::More(path, actions));
+        show_options(Options::More {
+            page,
+            path,
+            actions,
+        });
+    }
+}
+
+/// 条目的长按菜单（基线 `DetailItem` 的 `onLongPress`）：有哪几项看条目。
+fn show_entry_menu(page: i32, path: PathBuf) {
+    let items = with_state(|s| {
+        let e = s.completed.iter().find(|e| e.entry_dir == path)?;
+        Some(bili_domain::download_update::entry_menu(
+            bili_api::download::local_segments(&e.info).is_some(),
+            e.info.is_completed,
+            e.info.ep.is_some(),
+        ))
+    })
+    .flatten();
+    if let Some(items) = items {
+        show_options(Options::EntryMenu { page, path, items });
     }
 }
 
@@ -1054,11 +1187,47 @@ fn cache_path_action(k: i32) {
 // ---- 选项框与确认框 ----
 
 fn show_options(options: Options) {
-    let (title, items): (String, Vec<String>) = match &options {
-        Options::Group(_) | Options::Task(_) | Options::SearchEntry(_) => {
-            (String::new(), vec!["删除".to_owned()])
+    let mut subs: Vec<String> = Vec::new();
+    let (page, title, items): (i32, String, Vec<String>) = match &options {
+        Options::Task(_) => (DOWNLOADING_PAGE, String::new(), vec!["删除".to_owned()]),
+        Options::EntryMenu { page, items, .. } => (
+            *page,
+            String::new(),
+            items
+                .iter()
+                .map(|&i| update::entry_label(i).to_owned())
+                .collect(),
+        ),
+        Options::GroupMenu(target) => (
+            target.page(),
+            String::new(),
+            std::iter::once("删除")
+                .chain(UpdateKind::MENU.into_iter().map(update::label))
+                .map(str::to_owned)
+                .collect(),
+        ),
+        Options::UpdateMenu(page) => (
+            *page,
+            String::new(),
+            UpdateKind::MENU
+                .into_iter()
+                .map(|k| update::label(k).to_owned())
+                .collect(),
+        ),
+        Options::Segments(page, path) => {
+            let (items, lines) = parts::segment_lines(path);
+            // 一段都没有时基线弹的是空框；空的选项框画不出来，干脆不弹。
+            if items.is_empty() {
+                return;
+            }
+            subs = lines;
+            (*page, String::new(), items)
         }
-        Options::More(path, actions) => {
+        Options::More {
+            page,
+            path,
+            actions,
+        } => {
             let owner = with_state(|s| {
                 s.completed
                     .iter()
@@ -1078,11 +1247,12 @@ fn show_options(options: Options) {
                     },
                 })
                 .collect();
-            (String::new(), items)
+            (*page, String::new(), items)
         }
         Options::CachePath => {
             let path = super::root().map_or_else(String::new, |r| r.path.display().to_string());
             (
+                OFFLINE_PAGE,
                 format!("缓存路径\n{path}"),
                 ["打开", "复制", "重置", "设置新路径"]
                     .map(str::to_owned)
@@ -1090,44 +1260,41 @@ fn show_options(options: Options) {
             )
         }
     };
-    let page = page_of_options(&options);
     with_state(|s| s.options = Some(options));
     let Some(app) = window() else {
         return;
     };
-    let items = ModelRc::new(VecModel::from(
-        items
-            .into_iter()
-            .map(SharedString::from)
-            .collect::<Vec<_>>(),
-    ));
+    let model = |v: Vec<String>| {
+        ModelRc::new(VecModel::from(
+            v.into_iter().map(SharedString::from).collect::<Vec<_>>(),
+        ))
+    };
+    let (items, subs) = (model(items), model(subs));
+    // 先写第二行再写选项：选项一有内容框就出来。
     match page {
         DOWNLOADING_PAGE => app.global::<Downloading>().set_options(items),
         SEARCH_PAGE => {
             let ui = app.global::<OfflineSearch>();
             ui.set_options_title(title.into());
+            ui.set_options_subs(subs);
+            ui.set_options(items);
+        }
+        SEASON_PAGE => {
+            let ui = app.global::<OfflineSeason>();
+            ui.set_options_subs(subs);
+            ui.set_options(items);
+        }
+        ENTRIES_PAGE => {
+            let ui = app.global::<OfflineEntries>();
+            ui.set_options_subs(subs);
             ui.set_options(items);
         }
         _ => {
             let ui = app.global::<OfflineCache>();
             ui.set_options_title(title.into());
+            ui.set_options_subs(subs);
             ui.set_options(items);
         }
-    }
-}
-
-fn page_of_options(options: &Options) -> i32 {
-    match options {
-        Options::Task(_) => DOWNLOADING_PAGE,
-        Options::SearchEntry(_) => SEARCH_PAGE,
-        Options::More(..) => {
-            if window().is_some_and(|app| app.get_page() == SEARCH_PAGE) {
-                SEARCH_PAGE
-            } else {
-                OFFLINE_PAGE
-            }
-        }
-        Options::Group(_) | Options::CachePath => OFFLINE_PAGE,
     }
 }
 
@@ -1137,7 +1304,9 @@ fn close_options() {
         let empty = ModelRc::new(VecModel::<SharedString>::default());
         app.global::<OfflineCache>().set_options(empty.clone());
         app.global::<Downloading>().set_options(empty.clone());
-        app.global::<OfflineSearch>().set_options(empty);
+        app.global::<OfflineSearch>().set_options(empty.clone());
+        app.global::<OfflineSeason>().set_options(empty.clone());
+        app.global::<OfflineEntries>().set_options(empty);
     }
 }
 
@@ -1146,16 +1315,47 @@ fn option_picked(k: i32) {
         return;
     };
     close_options();
+    let k = usize::try_from(k).ok();
     match options {
-        Options::Group(key) => ask(Pending::Group(key)),
         Options::Task(cid) => ask(Pending::Task(cid)),
-        Options::SearchEntry(path) => ask(Pending::SearchEntry(path)),
-        Options::More(path, actions) => {
-            if let Some(&a) = usize::try_from(k).ok().and_then(|k| actions.get(k)) {
+        Options::EntryMenu { page, path, items } => match k.and_then(|k| items.get(k)) {
+            Some(EntryMenuItem::Delete) => ask(Pending::Entry { page, path }),
+            Some(EntryMenuItem::ShowSegments) => show_options(Options::Segments(page, path)),
+            Some(&item) => {
+                if let Some(kind) = item.update_kind() {
+                    parts::update_entry(kind, &path);
+                }
+            }
+            None => {}
+        },
+        Options::GroupMenu(target) => match k {
+            Some(0) => match target {
+                GroupTarget::Group(key) => ask(Pending::Group(key)),
+                GroupTarget::Page(page_id) => ask(Pending::Page(page_id)),
+            },
+            Some(k) => {
+                if let Some(&kind) = UpdateKind::MENU.get(k - 1) {
+                    parts::update_group(kind, &target);
+                }
+            }
+            None => {}
+        },
+        Options::UpdateMenu(page) => {
+            if let Some(&kind) = k.and_then(|k| UpdateKind::MENU.get(k)) {
+                parts::update_selected(kind, page);
+            }
+        }
+        Options::Segments(..) => {}
+        Options::More { path, actions, .. } => {
+            if let Some(&a) = k.and_then(|k| actions.get(k)) {
                 more_action(&path, a);
             }
         }
-        Options::CachePath => cache_path_action(k),
+        Options::CachePath => {
+            if let Some(k) = k.and_then(|k| i32::try_from(k).ok()) {
+                cache_path_action(k);
+            }
+        }
     }
 }
 
@@ -1175,12 +1375,20 @@ fn ask(pending: Pending) {
                 "确定删除？"
             }
         }
-        Pending::Task(_) | Pending::SearchEntry(_) => "确定删除该视频？",
-        Pending::Groups | Pending::Tasks | Pending::SearchSelected => "确定删除选中视频？",
+        Pending::Page(_) => "确定删除？",
+        Pending::Task(_) | Pending::Entry { .. } => "确定删除该视频？",
+        Pending::Groups
+        | Pending::Tasks
+        | Pending::SearchSelected
+        | Pending::SeasonSelected
+        | Pending::EntriesSelected => "确定删除选中视频？",
     };
     let page = match pending {
         Pending::Task(_) | Pending::Tasks => DOWNLOADING_PAGE,
-        Pending::SearchEntry(_) | Pending::SearchSelected => SEARCH_PAGE,
+        Pending::SearchSelected => SEARCH_PAGE,
+        Pending::Page(_) | Pending::SeasonSelected => SEASON_PAGE,
+        Pending::EntriesSelected => ENTRIES_PAGE,
+        Pending::Entry { page, .. } => page,
         Pending::Group(_) | Pending::Groups => OFFLINE_PAGE,
     };
     with_state(|s| s.pending = Some(pending));
@@ -1188,6 +1396,8 @@ fn ask(pending: Pending) {
         match page {
             DOWNLOADING_PAGE => app.global::<Downloading>().set_confirm_text(text.into()),
             SEARCH_PAGE => app.global::<OfflineSearch>().set_confirm_text(text.into()),
+            SEASON_PAGE => app.global::<OfflineSeason>().set_confirm_text(text.into()),
+            ENTRIES_PAGE => app.global::<OfflineEntries>().set_confirm_text(text.into()),
             _ => app.global::<OfflineCache>().set_confirm_text(text.into()),
         }
     }
@@ -1201,6 +1411,10 @@ fn close_confirm() {
         app.global::<Downloading>()
             .set_confirm_text(SharedString::new());
         app.global::<OfflineSearch>()
+            .set_confirm_text(SharedString::new());
+        app.global::<OfflineSeason>()
+            .set_confirm_text(SharedString::new());
+        app.global::<OfflineEntries>()
             .set_confirm_text(SharedString::new());
     }
 }
@@ -1252,7 +1466,13 @@ fn confirm_accept() {
                 engine.delete_many(cids);
             }
         }
-        Pending::SearchEntry(path) => delete_completed(entries_at(&[path])),
+        Pending::Entry { page, path } => {
+            if page == ENTRIES_PAGE {
+                parts::delete_on_entries_page(&path);
+            } else {
+                delete_completed(entries_at(&[path]));
+            }
+        }
         Pending::SearchSelected => {
             let paths = with_state(|s| {
                 let paths: Vec<PathBuf> = s
@@ -1268,6 +1488,9 @@ fn confirm_accept() {
             .unwrap_or_default();
             delete_completed(entries_at(&paths));
         }
+        Pending::Page(page_id) => parts::delete_pages(&[page_id]),
+        Pending::SeasonSelected => parts::delete_selected_pages(),
+        Pending::EntriesSelected => parts::delete_selected_entries(),
     }
 }
 
@@ -1281,6 +1504,7 @@ fn leave_select(page: i32) {
             s.search_selecting = false;
             s.search_selected.clear();
         }
+        SEASON_PAGE | ENTRIES_PAGE => parts::clear_select(s, page),
         _ => {
             s.selecting = false;
             s.selected.clear();
@@ -1289,12 +1513,17 @@ fn leave_select(page: i32) {
     match page {
         DOWNLOADING_PAGE => publish_tasks(false),
         SEARCH_PAGE => publish_search(),
+        SEASON_PAGE | ENTRIES_PAGE => parts::publish(page),
         _ => publish_groups(),
     }
 }
 
-/// 返回键：先关选项框 / 确认框，再退出多选（基线 `popScope`）。吃掉了返回 true。
+/// 返回键：先关加载框（= 取消那次更新）、选项框 / 确认框，再退出多选（基线
+/// `popScope`）。吃掉了返回 true。
 pub fn close_top(page: i32) -> bool {
+    if parts::cancel_update() {
+        return true;
+    }
     if with_state(|s| s.options.is_some()).unwrap_or(false) {
         close_options();
         return true;
@@ -1307,6 +1536,7 @@ pub fn close_top(page: i32) -> bool {
         OFFLINE_PAGE => s.selecting,
         DOWNLOADING_PAGE => s.task_selecting,
         SEARCH_PAGE => s.search_selecting,
+        SEASON_PAGE | ENTRIES_PAGE => parts::selecting(s, page),
         _ => false,
     })
     .unwrap_or(false);
@@ -1352,7 +1582,7 @@ pub fn debug_run(action: &str) {
         confirm_accept();
     } else if rest == "-path" {
         show_options(Options::CachePath);
-    } else {
+    } else if !parts::debug_run(rest) {
         eprintln!("[download] 不认识的动作 offline{rest}");
     }
 }

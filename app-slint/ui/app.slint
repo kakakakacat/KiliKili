@@ -132,8 +132,8 @@ export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
 export { DownloadPanel, DownloadRow, DownloadQuality } from "download_panel.slint";
-import { OfflineCachePage, DownloadingPage, OfflineSearchPage, OfflineCache } from "offline_cache.slint";
-export { OfflineCache, Downloading, OfflineSearch, CacheCard } from "offline_cache.slint";
+import { OfflineCachePage, DownloadingPage, OfflineSearchPage, OfflineSeasonPage, OfflineEntriesPage, OfflineCache } from "offline_cache.slint";
+export { OfflineCache, Downloading, OfflineSearch, OfflineSeason, OfflineEntries, OfflineUpdate, CacheCard } from "offline_cache.slint";
 import { FavEditPage, FavFolderSortPage, FavItemSortPage } from "fav_edit.slint";
 import { Sponsor } from "sponsor.slint";
 export { FavEdit, FavFolderSort, FavItemSort } from "fav_edit.slint";
@@ -1309,6 +1309,19 @@ export component AppWindow inherits Window {
         }
         offline-search-page := OfflineSearchPage {
             visible: page == 92;
+            back => {
+                root.back();
+            }
+        }
+        // 合集分 P 页、条目页（#651）：内容由 Rust 在打开前写好。
+        OfflineSeasonPage {
+            visible: page == 96;
+            back => {
+                root.back();
+            }
+        }
+        OfflineEntriesPage {
+            visible: page == 97;
             back => {
                 root.back();
             }

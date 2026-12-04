@@ -242,6 +242,38 @@ pub fn entry_cid(entry: &EntryInfo) -> Option<i64> {
         .or(entry.source.map(|s| s.cid))
 }
 
+/// 条目里存着的一段空降片段（基线 `DetailItem.showSegmentsDetail` 用到的
+/// `category` 与 `segment` 起止，毫秒）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalSegment {
+    pub category: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+/// 读出条目的空降片段，给长按菜单的「空降片段」框。`None` 表示条目没有
+/// `segments`（基线 `entry.segments == null`，菜单不出这一项）；空数组照样
+/// 给 `Some`。缺 `category` 或起止的元素跳过（基线强解包会抛，这里不让整个
+/// 框打不开）。
+#[must_use]
+pub fn local_segments(entry: &EntryInfo) -> Option<Vec<LocalSegment>> {
+    let list = entry.segments.as_ref()?.as_array()?;
+    #[allow(clippy::cast_possible_truncation)]
+    let ms = |v: Option<&Value>| v.and_then(Value::as_f64).map(|f| f as i64);
+    Some(
+        list.iter()
+            .filter_map(|item| {
+                let seg = item.get("segment")?.as_array()?;
+                Some(LocalSegment {
+                    category: item.get("category")?.as_str()?.to_owned(),
+                    start_ms: ms(seg.first())?,
+                    end_ms: ms(seg.get(1))?,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// 片段写进 `entry.json` 的形状（基线 `SegmentItemModel.toJson`：可空的键
 /// 没值时省略）。
 #[must_use]
@@ -636,6 +668,33 @@ mod tests {
         let (video, audio) = track_files(Path::new("/d/64"), &media);
         assert_eq!(video.map(|v| v.path), Some(PathBuf::from("/d/64/0.mp4")));
         assert!(audio.is_none());
+    }
+
+    #[test]
+    fn local_segments_read_back_what_was_written() {
+        let mut e = ugc_entry(
+            ugc_seed(),
+            QualityChoice {
+                video: 80,
+                audio: None,
+            },
+            0,
+        );
+        assert_eq!(local_segments(&e), None);
+        e.segments = Some(json!([
+            {"category": "intro", "segment": [1000, 2500.0], "UUID": ""},
+            {"category": "sponsor"},
+        ]));
+        assert_eq!(
+            local_segments(&e),
+            Some(vec![LocalSegment {
+                category: "intro".to_owned(),
+                start_ms: 1000,
+                end_ms: 2500,
+            }])
+        );
+        e.segments = Some(json!([]));
+        assert_eq!(local_segments(&e), Some(Vec::new()));
     }
 
     #[test]

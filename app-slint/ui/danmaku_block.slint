@@ -1,0 +1,291 @@
+// 弹幕屏蔽页（#620，EPIC #356 模块 10）。照 Flutter `DanmakuBlockPage`：三个标签
+// 「关键词(n)」「正则(n)」「用户(n)」，每条一行，右边「编辑」（用户没有）与「删除」；
+// 右下角「添加」弹输入框。
+//
+// 取数、增删、离开时存规则都在 Rust（src/settings/dm_block.rs），这里只摆放、把点击
+// 交回去。
+import { Theme } from "theme.slint";
+import { ConfirmLayer, Tab, TextButton } from "history_page.slint";
+import { TopBar } from "follow_page.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export global DanmakuBlock {
+    // 0 关键词、1 正则、2 用户（下标即服务端的 type）。
+    in-out property <int> current-tab;
+    in property <[string]> keywords;
+    in property <[string]> patterns;
+    // 用户规则存的是 UID 的 CRC32，显示的也是它（基线同）。
+    in property <[string]> users;
+    // 正在同步云端规则。
+    in property <bool> loading;
+    in property <bool> confirm-shown;
+    in property <bool> prompt-shown;
+    in property <string> prompt-title;
+    in property <string> prompt-hint;
+    // 输入框的初值（编辑时是原来的规则）。
+    in property <string> prompt-text;
+    // 用户标签：数字键盘。
+    in property <bool> prompt-number;
+
+    callback add();
+    callback edit(int);
+    callback remove(int);
+    callback prompt-accept(string);
+    callback prompt-cancel();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+component SmallIcon inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    Image {
+        source: root.icon;
+        width: 20px;
+        height: 20px;
+        colorize: Theme.on-surface-variant;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 一个标签的内容（基线 `ListTile` 列表）：空时「没有数据」（基线 `scrollableError`）。
+component RuleList inherits Rectangle {
+    in property <[string]> items;
+    in property <bool> editable;
+    if root.items.length == 0: Text {
+        text: DanmakuBlock.loading ? "正在同步弹幕屏蔽规则……" : "没有数据";
+        font-size: 14px;
+        color: Theme.on-surface;
+    }
+    if root.items.length > 0: ScrollView {
+        // 底下给右下角的按钮让位（基线 bottom: padding.bottom + 100）。
+        content-height: rows.preferred-height + 100px;
+        rows := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: self.preferred-height;
+            for t[i] in root.items: HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 8px;
+                min-height: 52px;
+                spacing: 4px;
+                Text {
+                    text: t;
+                    font-size: 14px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+
+                if root.editable: VerticalLayout {
+                    alignment: center;
+                    SmallIcon {
+                        icon: @image-url("icons/edit.svg");
+                        clicked => {
+                            DanmakuBlock.edit(i);
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    SmallIcon {
+                        icon: @image-url("icons/delete_outline.svg");
+                        clicked => {
+                            DanmakuBlock.remove(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 添加 / 编辑输入框（基线 `_showAddDialog`）。
+component PromptBox inherits Rectangle {
+    background: #00000052;
+    init => {
+        input.text = DanmakuBlock.prompt-text;
+        input.focus();
+    }
+    TouchArea {
+        clicked => {
+            DanmakuBlock.prompt-cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 340px);
+        height: box.preferred-height;
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 24px;
+            padding-bottom: 14px;
+            spacing: 16px;
+            Text {
+                text: DanmakuBlock.prompt-title;
+                font-size: 22px;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: DanmakuBlock.prompt-hint;
+                font-size: 14px;
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                height: 52px;
+                border-radius: 4px;
+                border-width: input.has-focus ? 2px : 1px;
+                border-color: input.has-focus ? Theme.primary : Theme.outline;
+                input := TextInput {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    input-type: DanmakuBlock.prompt-number ? InputType.number : InputType.text;
+                    font-size: 16px;
+                    color: Theme.on-surface;
+                    selection-background-color: Theme.primary-container;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accepted => {
+                        DanmakuBlock.prompt-accept(self.text);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                TextButton {
+                    text: "取消";
+                    tint: Theme.outline;
+                    clicked => {
+                        DanmakuBlock.prompt-cancel();
+                    }
+                }
+
+                TextButton {
+                    text: "确定";
+                    clicked => {
+                        DanmakuBlock.prompt-accept(input.text);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component DanmakuBlockPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "弹幕屏蔽";
+            back => {
+                root.back();
+            }
+        }
+
+        Rectangle {
+            height: 47px;
+            for t[i] in [
+                "关键词(" + DanmakuBlock.keywords.length + ")",
+                "正则(" + DanmakuBlock.patterns.length + ")",
+                "用户(" + DanmakuBlock.users.length + ")",
+            ]: Tab {
+                x: i * parent.width / 3;
+                y: 0;
+                width: parent.width / 3;
+                text: t;
+                selected: i == DanmakuBlock.current-tab;
+                clicked => {
+                    DanmakuBlock.current-tab = i;
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.outline-variant.with-alpha(0.5);
+            }
+        }
+
+        Rectangle {
+            // 三个标签各留各的滚动位置（基线 `KeepAliveWrapper`）。
+            RuleList {
+                visible: DanmakuBlock.current-tab == 0;
+                items: DanmakuBlock.keywords;
+                editable: true;
+            }
+
+            RuleList {
+                visible: DanmakuBlock.current-tab == 1;
+                items: DanmakuBlock.patterns;
+                editable: true;
+            }
+
+            RuleList {
+                visible: DanmakuBlock.current-tab == 2;
+                items: DanmakuBlock.users;
+                editable: false;
+            }
+        }
+    }
+
+    // 右下角「添加」（基线 FloatingActionButton）。
+    Rectangle {
+        x: parent.width - self.width - 16px;
+        y: parent.height - self.height - 16px;
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: Theme.primary-container;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000033;
+        Image {
+            source: @image-url("icons/add.svg");
+            width: 24px;
+            height: 24px;
+            colorize: Theme.on-secondary-container;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                DanmakuBlock.add();
+            }
+        }
+    }
+
+    if DanmakuBlock.confirm-shown: ConfirmLayer {
+        title: "确定删除该规则？";
+        text: "";
+        ok: "确定";
+        accept => {
+            DanmakuBlock.confirm-accept();
+        }
+        cancel => {
+            DanmakuBlock.confirm-cancel();
+        }
+    }
+
+    if DanmakuBlock.prompt-shown: PromptBox { }
+}

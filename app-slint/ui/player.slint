@@ -53,7 +53,7 @@ export global Player {
     in property <string> live-quality;
     callback live-refresh();
     callback live-routes();
-    // 直播：底栏「屏蔽」打开直播弹幕屏蔽页（#571）。
+    // 底栏「屏蔽」：直播打开直播弹幕屏蔽页（#571），视频打开弹幕屏蔽页（#620）。
     callback live-block();
 
     // ---- 意图 ----
@@ -577,8 +577,10 @@ export component VideoPlayer inherits Rectangle {
                     }
                 }
 
-                // 直播：屏蔽（#571，基线 `BottomControl` 的「屏蔽」，挨着弹幕开关）。
-                if Player.live: IconButton {
+                // 屏蔽：直播进直播弹幕屏蔽页（#571，基线 `BottomControl` 的「屏蔽」，
+                // 挨着弹幕开关）；视频进弹幕屏蔽页（#620，基线在顶栏菜单的
+                // 「弹幕屏蔽」，Slint 视频顶栏还没有那个菜单）。
+                IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/block.svg");
                     clicked => {

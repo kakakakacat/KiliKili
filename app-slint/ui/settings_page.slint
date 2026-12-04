@@ -198,6 +198,15 @@ component ItemRow inherits VerticalLayout {
         clicked => {
             SettingsUi.item-tap(root.index);
         }
+        // 右边的当前值（基线 `NormalModel.getTrailing`，如「弹幕行高」）。
+        if root.item.value != "": VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.item.value;
+                font-size: 14px;
+                color: Theme.on-surface;
+            }
+        }
     }
     if root.item.kind == 1: Tile {
         title: root.item.title;

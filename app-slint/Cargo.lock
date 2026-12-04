@@ -587,6 +587,7 @@ dependencies = [
 name = "bili-domain"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "regex",
  "serde",
  "thiserror 2.0.21",

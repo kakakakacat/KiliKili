@@ -81,6 +81,13 @@ pub fn parse_decimal(text: &str) -> Option<f64> {
     t.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
+/// 「弹幕行高」输入框的值（基线 `_showDmHeightDialog`：`max(1.0,
+/// double.parse(text).toPrecision(1))`）。解析不了时 `None`（基线弹异常文案）。
+#[must_use]
+pub fn danmaku_line_height(text: &str) -> Option<f64> {
+    parse_decimal(text).map(|v| to_precision(v, 1).max(1.0))
+}
+
 /// 小数在输入框里的初值，照 Dart `double.toString`：整数也带 `.0`（`4.0`）。
 #[must_use]
 pub fn decimal_text(v: f64) -> String {
@@ -160,6 +167,15 @@ pub fn audio_norm_asks_fallback(value: &str, custom: bool, fallback: bool) -> bo
 #[allow(clippy::unwrap_used, clippy::float_cmp)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn danmaku_line_height_rounds_and_floors_at_one() {
+        assert_eq!(danmaku_line_height("1.66"), Some(1.7));
+        assert_eq!(danmaku_line_height("0.5"), Some(1.0));
+        assert_eq!(danmaku_line_height("2"), Some(2.0));
+        assert_eq!(danmaku_line_height(""), None);
+        assert_eq!(danmaku_line_height("abc"), None);
+    }
 
     #[test]
     fn decimal_input_follows_baseline_formatter() {

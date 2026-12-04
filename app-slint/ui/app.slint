@@ -87,6 +87,8 @@ import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
 import { LiveDmBlockPage } from "live_dm_block.slint";
+import { DanmakuBlockPage } from "danmaku_block.slint";
+export { DanmakuBlock } from "danmaku_block.slint";
 export { LiveDmBlock } from "live_dm_block.slint";
 export { LiveRoom, LiveRouteRow } from "live_room.slint";
 export { LiveSend, LiveEmotePack, LiveEmoteCell } from "live_send.slint";
@@ -1270,6 +1272,12 @@ export component AppWindow inherits Window {
             }
         }
         if page == 83: FsScSettingPage {
+            back => {
+                root.back();
+            }
+        }
+        // 弹幕屏蔽页（#620）：弹幕设置与播放器底栏进来。
+        if page == 84: DanmakuBlockPage {
             back => {
                 root.back();
             }

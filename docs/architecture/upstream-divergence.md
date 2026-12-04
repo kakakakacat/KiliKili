@@ -1537,6 +1537,19 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 
 按 §6 只记增量：新增 **+1**（`lib/rust/api/dyn_attach.dart`）；两个宿主文件此前已有实质改动，分类不变。
 
+### 私信消息内容 typed 模型与「点开去哪」（#550，2026-12-04）
+
+私信 `content` 的 JSON 解析（文字切段含表情、图片、分享 V2、视频卡失效判定与时长、专栏卡、
+直播分享卡、通知、提示条、图片卡、16 号多子卡）与每类卡片的去向改由 Rust 给：实体与纯规则
+（`source` → 去向与类型名、BV 号匹配、正文切段）在 `bili_domain::im_content`，JSON 取字段在
+`bili_api::im_content`，随 `ImMessage.body` 过 FRB。`chat_item.dart` 删掉 `jsonDecode` 与逐类
+取字段，只按 `body` 画、按 `ImMsgTarget.kind` 分发；发送文字 / 图片 / 撤回的 `content` 组装改调
+`RustIm.{textContent,pictureContent,drawBackContent}`，控制器不再累加 `eInfos`。同步上游时
+这几类消息的字段与分支改 Rust，不要把 Dart 的 JSON 取字段加回来。
+
+按 §6 只记增量：新增 **+5**（两个 Rust 模块、`im_content_golden.rs` 与两份 fixture）；
+四个宿主文件此前已有实质改动，分类不变。
+
 ### 系统通知正文分段、收到的赞跳转与消息入口红点（#551，2026-12-04）
 
 系统通知正文的切段（`#{文字}{链接}`、http / www 链接、`【av/BV】`、`（动态 id）` 与 av↔BV 换算）

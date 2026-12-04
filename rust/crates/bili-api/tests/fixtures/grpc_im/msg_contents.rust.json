@@ -1,0 +1,682 @@
+[
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [
+        {
+          "emote_size": 0,
+          "emote_url": null,
+          "kind": "Plain",
+          "text": "看这个 "
+        },
+        {
+          "emote_size": 0,
+          "emote_url": null,
+          "kind": "Link",
+          "text": "https://b23.tv/xxxxxxx"
+        },
+        {
+          "emote_size": 0,
+          "emote_url": null,
+          "kind": "Plain",
+          "text": " "
+        },
+        {
+          "emote_size": 1,
+          "emote_url": "https://i0.example.invalid/emote/doge.png",
+          "kind": "Emote",
+          "text": "[doge]"
+        },
+        {
+          "emote_size": 0,
+          "emote_url": null,
+          "kind": "Plain",
+          "text": "[不存在]"
+        }
+      ],
+      "tip": null
+    },
+    "case": "文字：链接 + 表情 + 未知表情"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": {
+        "height": 1920.0,
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": null,
+          "kind": "Image",
+          "num_id": null,
+          "source": null,
+          "url": "https://i0.example.invalid/bfs/im/a.png"
+        },
+        "url": "https://i0.example.invalid/bfs/im/a.png",
+        "width": 1080.0
+      },
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "图片"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": {
+        "height": 120.0,
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": null,
+          "kind": "Image",
+          "num_id": null,
+          "source": null,
+          "url": "https://i0.example.invalid/bfs/emote/b.gif"
+        },
+        "url": "https://i0.example.invalid/bfs/emote/b.gif",
+        "width": 120.0
+      },
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "自定义表情（走图片）"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": true,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "撤回"
+  },
+  {
+    "body": {
+      "card": {
+        "attach": [],
+        "cover": "https://i0.example.invalid/c.jpg",
+        "covers": [],
+        "duration": null,
+        "headline": null,
+        "invalid": false,
+        "subtitle": "作者甲 · 相簿",
+        "summary": null,
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": "100001",
+          "kind": "DynamicRid",
+          "num_id": null,
+          "source": null,
+          "url": null
+        },
+        "title": "相簿标题"
+      },
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "分享 V2 相簿"
+  },
+  {
+    "body": {
+      "card": {
+        "attach": [],
+        "cover": "https://i0.example.invalid/d.jpg",
+        "covers": [],
+        "duration": null,
+        "headline": null,
+        "invalid": false,
+        "subtitle": "作者乙 · 视频",
+        "summary": null,
+        "target": {
+          "aid": 170001,
+          "bvid": "BV17x411w7KC",
+          "cover": "https://i0.example.invalid/d.jpg",
+          "id": null,
+          "kind": "Video",
+          "num_id": null,
+          "source": null,
+          "url": null
+        },
+        "title": "视频标题"
+      },
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "分享 V2 视频（只有字符串 aid，没有 bvid）"
+  },
+  {
+    "body": {
+      "card": {
+        "attach": [],
+        "cover": "https://i0.example.invalid/e.jpg",
+        "covers": [],
+        "duration": null,
+        "headline": "副标题",
+        "invalid": false,
+        "subtitle": "作者丙 · 专栏",
+        "summary": null,
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": "200001",
+          "kind": "Article",
+          "num_id": null,
+          "source": null,
+          "url": null
+        },
+        "title": "专栏标题"
+      },
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "分享 V2 专栏（带 headline）"
+  },
+  {
+    "body": {
+      "card": {
+        "attach": [],
+        "cover": null,
+        "covers": [],
+        "duration": null,
+        "headline": null,
+        "invalid": false,
+        "subtitle": "12345 · 动态",
+        "summary": null,
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": "900000000000000001",
+          "kind": "Dynamic",
+          "num_id": null,
+          "source": null,
+          "url": null
+        },
+        "title": "动态标题"
+      },
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "分享 V2 动态（数字作者）"
+  },
+  {
+    "body": {
+      "card": {
+        "attach": [],
+        "cover": null,
+        "covers": [],
+        "duration": null,
+        "headline": null,
+        "invalid": false,
+        "subtitle": "番剧",
+        "summary": null,
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": null,
+          "kind": "Pgc",
+          "num_id": 300001,
+          "source": null,
+          "url": null
+        },
+        "title": "第1话"
+      },
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "分享 V2 番剧"
+  },
+  {
+    "body": {
+      "card": {
+        "attach": [],
+        "cover": null,
+        "covers": [],
+        "duration": null,
+        "headline": null,
+        "invalid": false,
+        "subtitle": null,
+        "summary": null,
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": null,
+          "kind": "UnsupportedShare",
+          "num_id": null,
+          "source": "8",
+          "url": null
+        },
+        "title": "音乐"
+      },
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "分享 V2 不认识的来源"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": {
+        "jumps": [
+          {
+            "target": {
+              "aid": null,
+              "bvid": null,
+              "cover": null,
+              "id": null,
+              "kind": "Scheme",
+              "num_id": null,
+              "source": null,
+              "url": "bilibili://video/1"
+            },
+            "text": null
+          },
+          {
+            "target": {
+              "aid": null,
+              "bvid": null,
+              "cover": null,
+              "id": null,
+              "kind": "Scheme",
+              "num_id": null,
+              "source": null,
+              "url": "https://www.bilibili.com/"
+            },
+            "text": "去看看"
+          }
+        ],
+        "modules": [
+          {
+            "detail": "内容",
+            "title": "项目"
+          }
+        ],
+        "text": "正文",
+        "title": "通知标题"
+      },
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "通知消息"
+  },
+  {
+    "body": {
+      "card": {
+        "attach": [
+          {
+            "emote_size": 0,
+            "emote_url": null,
+            "kind": "Plain",
+            "text": "附带文字 "
+          },
+          {
+            "emote_size": 1,
+            "emote_url": "https://i0.example.invalid/emote/doge.png",
+            "kind": "Emote",
+            "text": "[doge]"
+          }
+        ],
+        "cover": "https://i0.example.invalid/f.jpg",
+        "covers": [],
+        "duration": "01:02:05",
+        "headline": null,
+        "invalid": false,
+        "subtitle": null,
+        "summary": null,
+        "target": {
+          "aid": null,
+          "bvid": "BV1xx411c7mD",
+          "cover": "https://i0.example.invalid/f.jpg",
+          "id": null,
+          "kind": "Video",
+          "num_id": null,
+          "source": null,
+          "url": null
+        },
+        "title": "视频卡标题"
+      },
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "视频卡"
+  },
+  {
+    "body": {
+      "card": {
+        "attach": [],
+        "cover": "https://i0.example.invalid/g.jpg",
+        "covers": [],
+        "duration": null,
+        "headline": null,
+        "invalid": true,
+        "subtitle": null,
+        "summary": null,
+        "target": {
+          "aid": null,
+          "bvid": "BV1xx411c7mE",
+          "cover": "https://i0.example.invalid/g.jpg",
+          "id": null,
+          "kind": "Video",
+          "num_id": null,
+          "source": null,
+          "url": null
+        },
+        "title": "不显示"
+      },
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "视频卡（失效）"
+  },
+  {
+    "body": {
+      "card": {
+        "attach": [],
+        "cover": null,
+        "covers": [
+          "https://i0.example.invalid/h1.jpg",
+          "https://i0.example.invalid/h2.jpg"
+        ],
+        "duration": null,
+        "headline": null,
+        "invalid": false,
+        "subtitle": null,
+        "summary": null,
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": "400001",
+          "kind": "Article",
+          "num_id": null,
+          "source": null,
+          "url": null
+        },
+        "title": "专栏卡标题"
+      },
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "专栏卡"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": {
+        "pic_url": "https://i0.example.invalid/i.jpg",
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": null,
+          "kind": "Scheme",
+          "num_id": null,
+          "source": null,
+          "url": "https://www.bilibili.com/blackboard/x.html"
+        }
+      },
+      "text": [],
+      "tip": null
+    },
+    "case": "图片卡"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": {
+        "pic_url": "https://i0.example.invalid/j.jpg",
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": null,
+          "kind": "None",
+          "num_id": null,
+          "source": null,
+          "url": null
+        }
+      },
+      "text": [],
+      "tip": null
+    },
+    "case": "图片卡（无跳转）"
+  },
+  {
+    "body": {
+      "card": {
+        "attach": [],
+        "cover": "https://i0.example.invalid/k.jpg",
+        "covers": [],
+        "duration": null,
+        "headline": null,
+        "invalid": false,
+        "subtitle": "主播 · 直播",
+        "summary": null,
+        "target": {
+          "aid": null,
+          "bvid": null,
+          "cover": null,
+          "id": null,
+          "kind": "LiveRoom",
+          "num_id": 500001,
+          "source": null,
+          "url": null
+        },
+        "title": "直播间标题"
+      },
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "通用分享卡（直播）"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": true,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "通用分享卡（非直播，画原文）"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": false,
+      "multi_card": {
+        "main_title": "本周推荐",
+        "sub_cards": [
+          {
+            "cover": "https://i0.example.invalid/l.jpg",
+            "field1": "子卡一",
+            "field2": "UP",
+            "field3": "1万播放",
+            "target": {
+              "aid": null,
+              "bvid": "BV1xx411c7mF",
+              "cover": "https://i0.example.invalid/l.jpg",
+              "id": null,
+              "kind": "Video",
+              "num_id": null,
+              "source": null,
+              "url": null
+            }
+          },
+          {
+            "cover": "https://i0.example.invalid/m.jpg",
+            "field1": "子卡二",
+            "field2": "",
+            "field3": "",
+            "target": {
+              "aid": null,
+              "bvid": null,
+              "cover": null,
+              "id": null,
+              "kind": "Web",
+              "num_id": null,
+              "source": null,
+              "url": "https://example.invalid/page"
+            }
+          }
+        ]
+      },
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "16 号多子卡"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": false,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": "第一行\n第二行"
+    },
+    "case": "提示条"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": null,
+      "fallback": true,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "不支持的种类"
+  },
+  {
+    "body": {
+      "card": null,
+      "error": "缺少字段 content",
+      "fallback": true,
+      "multi_card": null,
+      "notify": null,
+      "picture": null,
+      "picture_card": null,
+      "text": [],
+      "tip": null
+    },
+    "case": "文字缺字段（画原文 + 错误）"
+  }
+]

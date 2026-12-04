@@ -167,10 +167,9 @@ pub struct ImSessionPage {
 
 /// 一条私信。
 ///
-/// `content` **原样是一段 JSON 字符串**，不在这里解：它的形状随 `msg_type`
-/// 变（文字、图片、分享卡、撤回、系统提示……），而每一种的画法都是
-/// Widget 的事。把它拆开等于把十几种卡片的布局搬进 Rust，那是 AGENTS.md
-/// §2 明确留在宿主的一侧。
+/// `content` 原样留着那段 JSON 字符串（兜底显示要用它），解好的 typed
+/// 内容与「点开去哪」在 [`Self::body`]（issue #550，见
+/// [`crate::im_content`]）。宿主只画 `body`，不再自己解 JSON。
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ImMessage {
     pub sender_uid: i64,
@@ -189,6 +188,8 @@ pub struct ImMessage {
     /// 协议如此。
     pub timestamp: i64,
     pub content: String,
+    /// 解好的内容。解析在 `bili_api::im_content`。
+    pub body: crate::im_content::MsgBody,
 }
 
 /// 一条私信是哪一种，按界面的画法分。

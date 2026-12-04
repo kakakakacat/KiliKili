@@ -44,6 +44,7 @@
 //! 去重」，而服务端去不去重我们验不了。
 
 use bili_domain::error::{DomainError, ErrorKind};
+use bili_domain::im::msg_type;
 use bili_domain::im::{
     ImEmote, ImMessage, ImMessagePage, ImSession, ImSessionPage, ImSetting, ImSettingOption,
     ImSettingRedirect, ImSettingsPage, ImTotalUnread, KeywordBlockingList, SessionOffset,
@@ -51,6 +52,7 @@ use bili_domain::im::{
     msg_kind, official_type_from_local_res, three_dot_kind,
 };
 use bili_domain::im_content::TextSegmenter;
+use bili_domain::im_share::{self, ShareCard, ShareOutcome};
 use bili_grpc::bilibili::app::im::v1 as pb;
 use bili_grpc::bilibili::dagw::component::avatar::common as avatar_common;
 use bili_grpc::bilibili::dagw::component::avatar::v1 as avatar;
@@ -713,6 +715,106 @@ pub async fn send_msg<T: HttpTransport>(
     )
     .await?;
     Ok(())
+}
+
+/// 「分享至消息」：把一张卡片（和可选的附言）发给若干人（issue #552，
+/// 基线 `RequestUtils.pmShare` + `SharePanel._onSend`）。
+///
+/// - 一个人都没选：不发请求，返回 [`ShareOutcome::NoReceiver`]；
+/// - 每个收件人：先发卡片（类型见 [`ShareCard::msg_type`]），成功了且
+///   附言非空（不 trim）再发附言；这个人算成功 = 卡片成功且（没有附言
+///   或附言也成功）。卡片失败就不发附言；
+/// - 收件人之间并发（基线 `Future.wait`），最后归纳成
+///   [`ShareOutcome`]。
+///
+/// `dev_id` 每条消息各一个（卡片与附言是两条不同的消息，共用会被服务端
+/// 当重发吞掉），由调用方的 `new_dev_id` 现生成——见模块文档。
+pub async fn pm_share<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    share: &PmShare<'_>,
+    new_dev_id: impl FnMut() -> String,
+) -> ShareOutcome {
+    let PmShare {
+        sender_uid,
+        timestamp,
+        ..
+    } = *share;
+    pm_share_with(
+        share.receivers,
+        share.card,
+        share.message,
+        new_dev_id,
+        |receiver_id, msg_type, content, dev_id| async move {
+            let msg = OutgoingMessage {
+                sender_uid,
+                receiver_id,
+                msg_type,
+                content: &content,
+                timestamp,
+                dev_id: &dev_id,
+            };
+            send_msg(transport, ctx, &msg).await.is_ok()
+        },
+    )
+    .await
+}
+
+/// 一次「分享至消息」要发的东西，见 [`pm_share`]。
+#[derive(Debug, Clone, Copy)]
+pub struct PmShare<'a> {
+    /// 当前登录账号（基线 `Accounts.main.mid`）。
+    pub sender_uid: i64,
+    /// 选中的收件人，按面板上的顺序。
+    pub receivers: &'a [i64],
+    pub card: &'a ShareCard,
+    /// 附言，原样（不 trim）。
+    pub message: &'a str,
+    /// Unix 秒。由调用方注入，使请求可被 fixture 固定。
+    pub timestamp: i64,
+}
+
+/// [`pm_share`] 的流程本体，发送动作注入（测试用记录桩代替网络）。
+/// `send` 的参数：收件人、消息类型、已编码的内容、`dev_id`。
+async fn pm_share_with<F, Fut>(
+    receivers: &[i64],
+    card: &ShareCard,
+    message: &str,
+    mut new_dev_id: impl FnMut() -> String,
+    send: F,
+) -> ShareOutcome
+where
+    F: Fn(i64, i32, String, String) -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    if receivers.is_empty() {
+        return ShareOutcome::NoReceiver;
+    }
+    let card_type = card.msg_type();
+    let card_content = im_content::encode_share(card);
+    let with_message = im_share::should_send_message(message);
+    let text_content = im_content::encode_text(message);
+    let text_type = msg_type::TEXT;
+    let send = &send;
+    let jobs = receivers.iter().map(|&receiver| {
+        let card_dev_id = new_dev_id();
+        let text_dev_id = with_message.then(&mut new_dev_id);
+        let card_content = card_content.clone();
+        let text_content = text_content.clone();
+        async move {
+            if !send(receiver, card_type, card_content, card_dev_id).await {
+                return false;
+            }
+            match text_dev_id {
+                Some(dev_id) => send(receiver, text_type, text_content, dev_id).await,
+                None => true,
+            }
+        }
+    });
+    // 先把 dev_id 全部生成好（`map` 是惰性的，收集时才逐个调用），再并发。
+    let jobs: Vec<_> = jobs.collect();
+    let results = futures_util::future::join_all(jobs).await;
+    ShareOutcome::from_results(&results)
 }
 
 /// 取会话详情。界面只要 `ack_seqno`（「标为已读」的位点）。
@@ -1574,5 +1676,85 @@ mod tests {
         assert_eq!(projected.options.len(), 2);
         assert_eq!(projected.options[1].value, 20);
         assert_eq!(projected.switch_on, None, "选择型没有开关");
+    }
+
+    /// 记录桩：按 (收件人, 类型) 决定成败，记下发出的每条消息。
+    fn run_share(
+        receivers: &[i64],
+        message: &str,
+        fail: &[(i64, i32)],
+    ) -> (ShareOutcome, Vec<(i64, i32, String, String)>) {
+        use std::cell::{Cell, RefCell};
+        let sent = RefCell::new(Vec::new());
+        let n = Cell::new(0);
+        let card = ShareCard::Live {
+            room_id: 1,
+            cover: "c".into(),
+            title: "t".into(),
+            url: "u".into(),
+            anchor_mid: 2,
+            anchor_name: None,
+        };
+        let Some(outcome) = futures_util::FutureExt::now_or_never(pm_share_with(
+            receivers,
+            &card,
+            message,
+            || {
+                n.set(n.get() + 1);
+                format!("dev{}", n.get())
+            },
+            |r, t, c, d| {
+                sent.borrow_mut().push((r, t, c, d));
+                let ok = !fail.contains(&(r, t));
+                async move { ok }
+            },
+        )) else {
+            panic!("桩不挂起");
+        };
+        (outcome, sent.into_inner())
+    }
+
+    #[test]
+    fn pm_share_sends_card_then_message_with_distinct_dev_ids() {
+        let (outcome, sent) = run_share(&[10, 20], "附言", &[]);
+        assert_eq!(outcome, ShareOutcome::AllSucceeded);
+        let card: Vec<_> = sent
+            .iter()
+            .filter(|m| m.1 == msg_type::COMMON_SHARE_CARD)
+            .collect();
+        let text: Vec<_> = sent.iter().filter(|m| m.1 == msg_type::TEXT).collect();
+        assert_eq!((card.len(), text.len()), (2, 2));
+        assert_eq!(text[0].2, r#"{"content":"附言"}"#);
+        // 每条消息各自的 dev_id。
+        let mut ids: Vec<_> = sent.iter().map(|m| m.3.clone()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 4);
+        // 同一个人：卡片在附言之前。
+        for r in [10, 20] {
+            let kinds: Vec<_> = sent.iter().filter(|m| m.0 == r).map(|m| m.1).collect();
+            assert_eq!(kinds, [msg_type::COMMON_SHARE_CARD, msg_type::TEXT]);
+        }
+    }
+
+    #[test]
+    fn pm_share_skips_empty_message_and_failed_cards() {
+        let (outcome, sent) = run_share(&[10], "", &[]);
+        assert_eq!(outcome, ShareOutcome::AllSucceeded);
+        assert_eq!(sent.len(), 1, "空附言不发");
+
+        // 卡片失败就不发附言。
+        let (outcome, sent) = run_share(&[10], "附言", &[(10, msg_type::COMMON_SHARE_CARD)]);
+        assert_eq!(outcome, ShareOutcome::AllFailed);
+        assert_eq!(sent.len(), 1);
+    }
+
+    #[test]
+    fn pm_share_summarises_receivers() {
+        assert_eq!(run_share(&[], "x", &[]).0, ShareOutcome::NoReceiver);
+        assert!(run_share(&[], "x", &[]).1.is_empty(), "没选人不发请求");
+        // 附言失败也算这个人失败。
+        let (outcome, _) = run_share(&[10, 20], "附言", &[(20, msg_type::TEXT)]);
+        assert_eq!(outcome, ShareOutcome::PartlyFailed);
     }
 }

@@ -24,6 +24,7 @@ use bili_domain::im_content::{
     MsgPictureCard, MsgSubCard, MsgTarget, MsgTargetKind, TextSegmenter, author_line, share_source,
     share_v2_type_name, sub_card_target,
 };
+use bili_domain::im_share::{self, ShareCard};
 use serde_json::{Map, Value};
 
 /// 按种类解一条消息的内容。`segmenter` 用这一页的表情表建好。
@@ -85,6 +86,107 @@ pub fn encode_picture(
         Value::from(image_type),
         size.map_or(Value::Null, dart_double),
     )
+}
+
+/// 「分享至消息」那张卡片的 `content`（issue #552）。
+///
+/// 键序照基线各调用点的字面量手工拼（理由同 [`encode_picture`]）；可空
+/// 字段写 `null`、动态卡的 `thumb` 空了省键，见 [`bili_domain::im_share`]。
+#[must_use]
+pub fn encode_share(card: &ShareCard) -> String {
+    let s = |v: &str| Value::from(v);
+    let opt = |v: &Option<String>| v.as_deref().map_or(Value::Null, Value::from);
+    let n = |v: i64| Value::from(v.to_string());
+    let fields: Vec<(&str, Value)> = match card {
+        ShareCard::Video {
+            aid,
+            title,
+            cover,
+            author_name,
+            author_mid,
+        } => vec![
+            ("id", n(*aid)),
+            ("title", s(title)),
+            ("headline", s(title)),
+            ("source", Value::from(share_source::VIDEO)),
+            ("thumb", s(cover)),
+            ("author", s(author_name)),
+            ("author_id", n(*author_mid)),
+        ],
+        ShareCard::Pgc {
+            ep_id,
+            title,
+            url,
+            cover,
+            type_label,
+        } => vec![
+            ("id", n(*ep_id)),
+            ("title", s(title)),
+            ("url", opt(url)),
+            ("headline", s(title)),
+            ("source", Value::from(share_source::PGC_EP)),
+            ("thumb", opt(cover)),
+            ("source_desc", opt(type_label)),
+        ],
+        ShareCard::Dynamic {
+            source,
+            id,
+            title,
+            thumb,
+            author_name,
+            author_mid,
+        } => {
+            let mut v = vec![
+                ("id", s(id)),
+                ("title", s(title)),
+                ("headline", s("")),
+                ("source", Value::from(source.source())),
+            ];
+            if let Some(thumb) = thumb {
+                v.push(("thumb", s(thumb)));
+            }
+            v.push(("author", opt(author_name)));
+            v.push(("author_id", n(*author_mid)));
+            v
+        }
+        ShareCard::Article {
+            id,
+            headline,
+            cover,
+            author_name,
+            author_mid,
+        } => vec![
+            ("id", s(id)),
+            ("title", s(im_share::ARTICLE_TITLE)),
+            ("headline", s(headline)),
+            ("source", Value::from(share_source::ARTICLE)),
+            ("thumb", s(cover)),
+            ("author", opt(author_name)),
+            ("author_id", n(*author_mid)),
+        ],
+        ShareCard::Live {
+            room_id,
+            cover,
+            title,
+            url,
+            anchor_mid,
+            anchor_name,
+        } => vec![
+            ("cover", s(cover)),
+            ("sourceID", n(*room_id)),
+            ("title", s(title)),
+            ("url", s(url)),
+            ("authorID", n(*anchor_mid)),
+            ("source", s(im_share::LIVE_SOURCE)),
+            ("desc", s(title)),
+            ("author", opt(anchor_name)),
+        ],
+    };
+    let body: Vec<String> = fields
+        .into_iter()
+        .map(|(k, v)| format!("{}:{v}", Value::from(k)))
+        .collect();
+    format!("{{{}}}", body.join(","))
 }
 
 /// 撤回消息的 `content`：被撤回那条的 `msg_key`，不是 JSON。
@@ -466,5 +568,97 @@ mod tests {
         let body = parse_body(MsgKind::DrawBack, "123", &segmenter(&[]));
         assert!(body.fallback);
         assert!(body.error.is_none());
+    }
+
+    /// 各调用点的卡片与基线字面量逐字一致：键序、数字转字符串、可空写
+    /// `null`、动态 `thumb` 空了省键。
+    #[test]
+    fn encoded_share_cards_match_the_baseline_literals() {
+        let video = ShareCard::Video {
+            aid: 170001,
+            title: "标题".into(),
+            cover: "http://c/v.jpg".into(),
+            author_name: "UP".into(),
+            author_mid: 42,
+        };
+        assert_eq!(
+            encode_share(&video),
+            r#"{"id":"170001","title":"标题","headline":"标题","source":5,"thumb":"http://c/v.jpg","author":"UP","author_id":"42"}"#
+        );
+
+        let pgc = ShareCard::Pgc {
+            ep_id: 7,
+            title: "剧 第1话".into(),
+            url: None,
+            cover: Some("c".into()),
+            type_label: im_share::pgc_type_label(1).map(str::to_owned),
+        };
+        assert_eq!(
+            encode_share(&pgc),
+            r#"{"id":"7","title":"剧 第1话","url":null,"headline":"剧 第1话","source":16,"thumb":"c","source_desc":"番剧"}"#
+        );
+
+        let Some(dyn_card) =
+            ShareCard::dynamic(17, "99", None, Some("正文"), None, Some(""), None, None, 3)
+        else {
+            panic!("应能构造");
+        };
+        assert_eq!(
+            encode_share(&dyn_card),
+            r#"{"id":"99","title":"正文","headline":"","source":11,"author":null,"author_id":"3"}"#
+        );
+
+        let article = ShareCard::Article {
+            id: "123".into(),
+            headline: "专栏标题".into(),
+            cover: "c".into(),
+            author_name: Some("作者".into()),
+            author_mid: 5,
+        };
+        assert_eq!(
+            encode_share(&article),
+            r#"{"id":"123","title":"- 哔哩哔哩专栏","headline":"专栏标题","source":6,"thumb":"c","author":"作者","author_id":"5"}"#
+        );
+
+        let live = ShareCard::Live {
+            room_id: 1000,
+            cover: "c".into(),
+            title: "直播标题".into(),
+            url: "https://live.bilibili.com/1000".into(),
+            anchor_mid: 8,
+            anchor_name: None,
+        };
+        assert_eq!(
+            encode_share(&live),
+            r#"{"cover":"c","sourceID":"1000","title":"直播标题","url":"https://live.bilibili.com/1000","authorID":"8","source":"直播","desc":"直播标题","author":null}"#
+        );
+    }
+
+    /// 编出去的卡片，私信详情能按同一种消息类型解回来。
+    #[test]
+    fn encoded_share_cards_parse_back() {
+        let video = ShareCard::Video {
+            aid: 1,
+            title: "标题".into(),
+            cover: "c".into(),
+            author_name: "UP".into(),
+            author_mid: 2,
+        };
+        let body = parse_body(MsgKind::ShareV2, &encode_share(&video), &segmenter(&[]));
+        assert!(body.error.is_none(), "{:?}", body.error);
+        let live = ShareCard::Live {
+            room_id: 1,
+            cover: "c".into(),
+            title: "t".into(),
+            url: "u".into(),
+            anchor_mid: 2,
+            anchor_name: Some("主播".into()),
+        };
+        let body = parse_body(
+            MsgKind::CommonShareCard,
+            &encode_share(&live),
+            &segmenter(&[]),
+        );
+        assert!(body.error.is_none(), "{:?}", body.error);
     }
 }

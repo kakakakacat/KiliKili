@@ -24,6 +24,7 @@ pub mod error;
 pub mod fav;
 pub mod im;
 pub mod im_content;
+pub mod im_share;
 pub mod list_retry;
 pub mod live;
 pub mod live_danmaku;

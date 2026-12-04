@@ -68,6 +68,9 @@ struct State {
     rate: f64,
     playing: bool,
     timer: slint::Timer,
+    /// 直播模式（#567）：没有时间轴与分段，时钟是墙钟，弹幕到达即发射
+    /// （[`live_open`] / [`live_push`]）。
+    live: bool,
 }
 
 thread_local! {
@@ -112,6 +115,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             rate: 1.0,
             playing: false,
             timer: slint::Timer::default(),
+            live: false,
         });
     });
 
@@ -167,6 +171,7 @@ fn reset(s: &mut State) {
     s.requested.clear();
     s.cursor = CursorState::default();
     s.playing = false;
+    s.live = false;
     s.timer.stop();
     clear_screen(s);
 }
@@ -175,6 +180,67 @@ fn clear_screen(s: &mut State) {
     s.layout.clear();
     s.items.clear();
     s.ends.clear();
+}
+
+/// 直播间开播（#567）：进直播模式，时钟从 0 起按墙钟走。直播没有时间轴，
+/// 复用视频弹幕的轨道排布（`bili_danmaku::layout`），按到达时间发射
+/// （基线 `LiveDanmaku` 同样是 `DanmakuScreen` + `addDanmaku`）。
+pub fn live_open() {
+    with_state(|s| {
+        reset(s);
+        s.live = true;
+        s.base_ms = 0.0;
+        s.base_at = Instant::now();
+        s.rate = 1.0;
+    });
+}
+
+/// 直播播放 / 暂停（基线 `playerListener`：`danmakuController.resume / pause`）。
+/// 暂停时时钟停住，屏上的弹幕停在原地。
+pub fn live_set_playing(playing: bool) {
+    with_state(|s| {
+        if !s.live || s.playing == playing {
+            return;
+        }
+        s.base_ms = now_ms(s);
+        s.base_at = Instant::now();
+        s.playing = playing;
+        if playing {
+            s.timer.start(slint::TimerMode::Repeated, FRAME, tick);
+        } else {
+            s.timer.stop();
+        }
+        push_clock(s);
+    });
+}
+
+/// 一条直播弹幕到了（`bili_core::live_message::danmaku_entry` 的结果）：
+/// 关着弹幕、暂停中、没在直播模式时不上屏（基线 `addDm` 只在 `showDanmaku`
+/// 时 `addDanmaku`）。
+pub fn live_push(text: &str, argb: u32, mode: i32, self_send: bool) {
+    with_state(|s| {
+        if !s.live || !s.playing || !s.enabled {
+            return;
+        }
+        let now = now_ms(s) as i64;
+        let opts = s.layout.options().clone();
+        let kind = layout::kind_of(mode);
+        let width = layout::estimate_width(text, 1, opts.font_size, opts.stroke_width);
+        let Some(placed) = s.layout.place(now, kind, width, self_send) else {
+            return;
+        };
+        let [_, r, g, b] = argb.to_be_bytes();
+        s.items.push(DanmakuItem {
+            text: SharedString::from(text),
+            badge: SharedString::new(),
+            color: slint::Color::from_rgb_u8(r, g, b),
+            x: placed.x,
+            y: placed.y,
+            speed: placed.speed,
+            start: placed.start_ms as f32,
+        });
+        s.ends.push(placed.end_ms);
+    });
 }
 
 /// 播放器宣告了一次 seek：下一帧清屏、按新位置重排（`cursor` 的 Restart）。

@@ -21,34 +21,60 @@
 //! - **右上菜单**：复制链接、分享直播间（移动端系统分享）、浏览器打开、分享至
 //!   消息（#560 还没合，先提示）。链接拼法在 `bili_core::share_link::live`。
 //!
-//! 没做的（随后几单或模块 10）：聊天区、醒目留言、发弹幕、直播弹幕、屏蔽词、
-//! 高能观众（都依赖弹幕长连接）；播放信息、定时关闭、置顶、后台播放、仅播音频；
+//! - **弹幕长连接（#567）**：播放器在播时连（基线 `playerListener` →
+//!   `startLiveMsg`），暂停、离开、换房间时关（`closeLiveMsg`）。token 走
+//!   `bili_api::live_danmaku::fetch_token`，连接、解包、屏蔽过滤与有界队列都在
+//!   `bili_api::live_socket::SocketSession`，这里每 100ms 取一批（同基线
+//!   `LiveMessageSession`）；每次连都换一代，过期的回调按代丢弃。聊天区为空时
+//!   先取历史弹幕（`fetch_prefetch`）。断线不自动重连（基线同），下次开播再连。
+//! - **屏蔽规则**：「记录观看」槽位已登录时，第一次取流成功后取
+//!   `fetch_shield_info`，关键词 + 用户下发给连接（基线 `_fetchBlockRules`）。
+//!   直播弹幕屏蔽页还没迁移；从别的页面回到同一个房间时重取一次再下发，
+//!   代替基线屏蔽页里直接调 `updateBlockRules`。
+//! - **聊天区 / 弹幕层**：事件按 `bili_core::live_message::dispatch` 分派；弹幕进
+//!   聊天区（裁剪用 `ChatTrim`），同时交给 `crate::danmaku` 的直播模式上屏；
+//!   看过 / 高能观众 / 标题变更更新顶栏。条目菜单：复制弹幕信息、去 TA 的空间、
+//!   @TA（发送面板随直播间④，先提示）、屏蔽发送者、举报选中弹幕。
+//!
+//! 没做的（随后几单或模块 10）：醒目留言（长连接里的醒目留言事件先丢弃）、
+//! 发弹幕、高能观众榜；播放信息、定时关闭、置顶、后台播放、仅播音频；
 //! 起播画质与 CDN 覆盖的设置（模块 10，现在用基线默认值、桌面恒按 Wi-Fi）；
 //! 按视频实际宽高判竖屏（基线订阅播放器的 `size`，这里只看取流响应的
 //! `is_portrait`）。
 //!
 //! 调试（`KK_NAV`）：`live=<房间号>` 打开直播间，`live-menu` 弹出右上菜单，
 //! `live-menu-pick=k` 执行第 k 项，`live-routes` 打开切换路线，`live-route=n` 点第
-//! n 行，`live-qn=n` 选画质表第 n 项。
+//! n 行，`live-qn=n` 选画质表第 n 项；`live-chat-menu=n` 打开聊天区第 n 条的菜单，
+//! `live-chat-pick=k` 点菜单第 k 项，`live-report-pick=n` 选第 n 个举报理由，
+//! `live-chat-top` 模拟用户往上翻。
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bili_api::http::TransportConfig;
+use bili_api::live_socket::SocketSession;
 use bili_api::transport_reqwest::ReqwestTransport;
+use bili_core::live_message::{
+    ChatTrim, DanmakuEntryOptions, FullscreenSuperChatContext, LiveMessageAction,
+};
 use bili_core::live_play::{
     self, LivePlayPlan, LiveQualityOption, LiveStreamIndex, LiveStreamPref, LiveUnplayable,
 };
 use bili_core::{image_url, live_message, share_link};
 use bili_domain::error::DomainError;
-use bili_domain::live::{LiveRoomH5, LiveRoomPlayInfo, LiveStream};
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
+use bili_domain::live::{LiveRoomH5, LiveRoomPlayInfo, LiveShieldInfo, LiveStream};
+use bili_domain::live_danmaku::{LiveBlockRules, LiveDanmakuMessage, LiveDanmakuToken, LiveEvent};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
+use crate::reply_text::{self, Span, SpanStyle};
 use crate::session::{Session, api};
 use crate::store::Store;
-use crate::{AppWindow, LiveRoom, LiveRouteRow, Player, QualityItem};
+use crate::{AppWindow, LiveChatRow, LiveRoom, LiveRouteRow, Player, QualityItem};
 
 /// 页号（`app.slint` 的 `page`）。与在途的其他单错开，留在 50。
 pub const LIVE_ROOM_PAGE: i32 = 50;
@@ -58,6 +84,23 @@ const KEY_STREAM: &str = "live.stream";
 
 /// 观看历史暂停的存储键（同 `history.rs`）。
 const HISTORY_PAUSE_KEY: &str = "history.pause";
+
+/// 长连接取批的间隔（基线 `LiveMessageSession` 的 `Timer.periodic(100ms)`）。
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// 自动滚到底的节流（基线 `EasyThrottle.throttle('liveDm', 500ms)`：窗口内的
+/// 后续请求直接丢掉，不补发）。
+const SCROLL_THROTTLE: Duration = Duration::from_millis(500);
+
+/// 「显示粉丝勋章」（基线 `Pref.showMedal`，默认开）。设置随模块 10。
+const SHOW_MEDAL: bool = true;
+
+/// 「@xx」的颜色（基线深色背景下的 primary / inversePrimary，与本页其他强调色
+/// 同一个粉色）。
+const REPLY_ARGB: u32 = 0xFFFF_B1C6;
+
+/// `uemote` 非官方表情的边长（物理像素，基线 `162.0 / devicePixelRatio`）。
+const UEMOTE_PX: f32 = 162.0;
 
 /// 移动端才有「分享直播间」（基线 `PlatformUtils.isMobile`）。
 const SYSTEM_SHARE: bool = cfg!(any(target_os = "android", target_os = "ios"));
@@ -89,6 +132,40 @@ struct State {
     timer: Option<slint::Timer>,
     /// 「切换路线」每行对应的下标；不是线路的行为 `None`。
     route_index: Vec<Option<LiveStreamIndex>>,
+
+    /// 主播 uid（取流响应的 `uid`，基线 `ruid`）：聊天区的「主播」标。
+    ruid: Option<i64>,
+    /// 这个房间取流成功过（基线 `isLoaded`）：屏蔽规则只在第一次成功时取。
+    loaded: bool,
+    /// 打开房间时主账号的 mid（基线 `onInit` 里定下的 `isLogin` / `mid`）。
+    self_mid: Option<i64>,
+
+    // ---- 弹幕长连接（#567） ----
+    /// 长连接在用（基线 `LiveMessageSession.active`）。
+    msg_active: bool,
+    /// 每连一次加一；token、历史弹幕、取批的回调按它认自己是不是过期的。
+    msg_generation: u64,
+    socket: Option<SocketSession>,
+    poll_timer: Option<slint::Timer>,
+    rules: LiveBlockRules,
+
+    // ---- 聊天区 ----
+    /// 与 `chat` 的行一一对应；裁掉的不留（`trim.trimmed()` 记着裁掉了多少）。
+    messages: std::collections::VecDeque<LiveDanmakuMessage>,
+    chat: Rc<VecModel<LiveChatRow>>,
+    trim: ChatTrim,
+    /// 基线 `autoScroll`：菜单开着时临时关掉。
+    auto_scroll: bool,
+    /// 基线 `disableAutoScroll`：用户往上翻了。
+    scroll_paused: bool,
+    last_scroll: Option<Instant>,
+    /// 菜单开着的那条；关菜单时要不要恢复自动滚动。
+    menu: Option<LiveDanmakuMessage>,
+    menu_restore_scroll: bool,
+    /// 举报框：那条弹幕与选中的理由码。
+    report: Option<(LiveDanmakuMessage, Option<i64>)>,
+    emote_images: HashMap<String, Image>,
+    emote_pending: HashSet<String>,
 }
 
 thread_local! {
@@ -131,7 +208,22 @@ pub fn install(
     });
     ui.on_pick_route(|i| pick_route(usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_close_routes(close_routes);
-    ui.on_send_placeholder(|| toast("「发送弹幕」还没迁移到这个版本"));
+    ui.on_send_placeholder(|| toast(SEND_TODO));
+    ui.on_chat_link(|i, link| chat_link(usize::try_from(i).unwrap_or(usize::MAX), &link));
+    ui.on_chat_scrolled(chat_scrolled);
+    ui.on_chat_jump_bottom(jump_to_bottom);
+    ui.on_chat_menu_pick(chat_menu_pick);
+    ui.on_chat_menu_close(close_chat_menu);
+    ui.on_report_select(|i| report_select(usize::try_from(i).unwrap_or(usize::MAX)));
+    ui.on_report_send(report_send);
+    ui.on_report_cancel(close_report);
+    let chat = Rc::new(VecModel::<LiveChatRow>::default());
+    ui.set_chat(ModelRc::from(chat.clone()));
+    let reasons: Vec<SharedString> = bili_domain::live::live_report_reasons()
+        .into_iter()
+        .map(|r| r.label.into())
+        .collect();
+    ui.set_report_reasons(ModelRc::new(VecModel::from(reasons)));
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -151,8 +243,30 @@ pub fn install(
         live_time: None,
         timer: None,
         route_index: Vec::new(),
+        ruid: None,
+        loaded: false,
+        self_mid: None,
+        msg_active: false,
+        msg_generation: 0,
+        socket: None,
+        poll_timer: None,
+        rules: LiveBlockRules::default(),
+        messages: std::collections::VecDeque::new(),
+        chat,
+        trim: ChatTrim::new(),
+        auto_scroll: true,
+        scroll_paused: false,
+        last_scroll: None,
+        menu: None,
+        menu_restore_scroll: false,
+        report: None,
+        emote_images: HashMap::new(),
+        emote_pending: HashSet::new(),
     }));
 }
+
+/// 「发送弹幕」与「@TA」的提示：发送面板随直播间④迁移。
+const SEND_TODO: &str = "「发送弹幕」还没迁移到这个版本";
 
 // ─────────────────────────── 打开、返回与离开 ───────────────────────────
 
@@ -177,6 +291,9 @@ pub fn restore(room_id: i64) {
             start_timer(s);
         });
         query_url();
+        // 直播弹幕屏蔽页还没迁移：回来时重取一次屏蔽设置再下发（代替基线
+        // 屏蔽页改完直接 `updateBlockRules`）。
+        fetch_block_rules();
     } else {
         show(room_id);
     }
@@ -189,10 +306,17 @@ pub fn leave() {
         s.active = false;
         s.generation += 1;
         s.timer = None;
+        close_msg(s);
+        s.menu = None;
+        s.menu_restore_scroll = false;
+        s.auto_scroll = true;
+        s.report = None;
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<LiveRoom>();
             ui.set_dialog(SharedString::new());
             ui.set_routes_open(false);
+            ui.set_chat_menu_open(false);
+            ui.set_report_open(false);
         }
         was
     })
@@ -217,8 +341,25 @@ fn show(room_id: i64) {
         s.live_time = None;
         s.timer = None;
         s.route_index.clear();
+        s.ruid = None;
+        s.loaded = false;
+        s.self_mid = s.session.main_account().and_then(|a| a.mid());
+        close_msg(s);
+        s.rules = LiveBlockRules::default();
+        s.messages.clear();
+        s.chat.clear();
+        s.trim.reset();
+        s.auto_scroll = true;
+        s.scroll_paused = false;
+        s.last_scroll = None;
+        s.menu = None;
+        s.menu_restore_scroll = false;
+        s.report = None;
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<LiveRoom>();
+            ui.set_chat_paused(false);
+            ui.set_chat_menu_open(false);
+            ui.set_report_open(false);
             ui.set_has_info(false);
             ui.set_anchor_name(SharedString::new());
             ui.set_anchor_face(Image::default());
@@ -331,6 +472,7 @@ fn on_play_info(generation: u64, request: u64, result: Result<LiveRoomPlayInfo, 
         if let Some(id) = info.room_id {
             s.room_id = id;
         }
+        s.ruid = info.uid;
         s.live_time = info.live_time;
         start_timer(s);
         s.streams = info.streams;
@@ -338,11 +480,19 @@ fn on_play_info(generation: u64, request: u64, result: Result<LiveRoomPlayInfo, 
             app.global::<LiveRoom>()
                 .set_room_portrait(info.is_portrait.unwrap_or(false));
         }
-        Some(Ok(apply_plan(s, plan)))
+        // 基线 `if (!isLoaded.value && Accounts.heartbeat.isLogin) _fetchBlockRules()`。
+        let first = !s.loaded;
+        s.loaded = true;
+        Some(Ok((apply_plan(s, plan), first)))
     })
     .flatten();
     match outcome {
-        Some(Ok(url)) => crate::player::play_live(url),
+        Some(Ok((url, first))) => {
+            crate::player::play_live(url);
+            if first {
+                fetch_block_rules();
+            }
+        }
         Some(Err(text)) => {
             // 基线不能播时播放器不出现（`isLoaded` 为假），只弹框。
             crate::player::stop();
@@ -640,6 +790,779 @@ fn room_entry(rt: &Handle, session: &Session, room_id: i64, history_paused: bool
     });
 }
 
+// ─────────────────────────── 弹幕长连接（#567） ───────────────────────────
+
+/// 播放器播 / 停（基线 `playerListener`）：在播就连长连接、弹幕层走时钟；
+/// 暂停、断流就关长连接、弹幕停住。
+pub fn on_player_state(playing: bool) {
+    if !with_state(|s| s.active).unwrap_or(false) {
+        return;
+    }
+    crate::danmaku::live_set_playing(playing);
+    if playing {
+        start_msg();
+    } else {
+        with_state(close_msg);
+    }
+}
+
+/// 基线 `startLiveMsg`：已经连着就不动；聊天区为空时先取历史弹幕。
+fn start_msg() {
+    let job = with_state(|s| {
+        if !s.active || s.msg_active || s.room_id <= 0 {
+            return None;
+        }
+        close_msg(s);
+        s.msg_active = true;
+        s.msg_generation += 1;
+        let empty = s.messages.is_empty() && s.trim.trimmed() == 0;
+        Some((
+            s.msg_generation,
+            s.rt.clone(),
+            s.session.clone(),
+            s.room_id,
+            empty,
+        ))
+    })
+    .flatten();
+    let Some((generation, rt, session, room_id, empty)) = job else {
+        return;
+    };
+    let token_session = session.clone();
+    rt.spawn(async move {
+        let result = fetch_token(&token_session, room_id).await;
+        let _ = slint::invoke_from_event_loop(move || on_token(generation, room_id, result));
+    });
+    if empty {
+        rt.spawn(async move {
+            let anon = session.get().await;
+            let mut ctx = session.context(&anon, api::LIVE_DM_PREFETCH);
+            bili_api::defaults::LIVE_BASE_URL.clone_into(&mut ctx.base_url);
+            let transport = ReqwestTransport::new(TransportConfig::default());
+            let result = bili_api::live_danmaku::fetch_prefetch(
+                &transport,
+                &ctx,
+                room_id,
+                bili_api::defaults::PC_USER_AGENT,
+            )
+            .await;
+            let _ = slint::invoke_from_event_loop(move || on_prefetch(generation, result));
+        });
+    }
+}
+
+async fn fetch_token(session: &Session, room_id: i64) -> Result<LiveDanmakuToken, String> {
+    let anon = session.get().await;
+    let Some(key) = &anon.mixin_key else {
+        return Err("WBI 密钥获取失败，请稍后重试".to_owned());
+    };
+    let mut ctx = session.context(&anon, api::LIVE_DM_TOKEN);
+    bili_api::defaults::LIVE_BASE_URL.clone_into(&mut ctx.base_url);
+    let transport = ReqwestTransport::new(TransportConfig::default());
+    let wts = chrono::Local::now().timestamp();
+    bili_api::live_danmaku::fetch_token(&transport, &ctx, room_id, key, wts)
+        .await
+        .map_err(|e| e.detail().to_owned())
+}
+
+fn owns_msg(s: &State, generation: u64) -> bool {
+    s.msg_active && s.msg_generation == generation
+}
+
+fn on_token(generation: u64, room_id: i64, result: Result<LiveDanmakuToken, String>) {
+    let failed = with_state(|s| {
+        if !owns_msg(s, generation) {
+            return None;
+        }
+        let token = match result {
+            Ok(token) => token,
+            Err(e) => {
+                close_msg(s);
+                return Some(e);
+            }
+        };
+        // 基线 `uid: Accounts.heartbeat.mid`（未登录为 0）。
+        let uid = s
+            .session
+            .account_for(api::LIVE_DM_TOKEN)
+            .and_then(|a| a.mid())
+            .unwrap_or(0);
+        // `SocketSession::start` 要在 tokio 运行时里起任务。
+        let socket = {
+            let _guard = s.rt.enter();
+            SocketSession::start(
+                token.servers,
+                room_id,
+                uid,
+                token.token,
+                TransportConfig::default(),
+            )
+        };
+        socket.set_rules(s.rules.clone());
+        s.socket = Some(socket);
+        let timer = slint::Timer::default();
+        timer.start(slint::TimerMode::Repeated, POLL_INTERVAL, poll_msg);
+        s.poll_timer = Some(timer);
+        None
+    })
+    .flatten();
+    if let Some(e) = failed {
+        toast(&e);
+    }
+}
+
+fn on_prefetch(generation: u64, result: Result<Vec<LiveDanmakuMessage>, DomainError>) {
+    let list = match result {
+        Ok(list) => list,
+        Err(e) => {
+            // 基线只在调试版上报。
+            eprintln!("[live] 取历史弹幕失败：{}", e.detail());
+            return;
+        }
+    };
+    with_state(|s| {
+        if !owns_msg(s, generation) {
+            return;
+        }
+        // 基线 `messages.addAll`：按屏蔽规则滤掉，不经裁剪，加完滚到底。
+        let scale = scale_factor(s);
+        for msg in list {
+            if s.rules.is_blocked(&msg.text, msg.mid) {
+                continue;
+            }
+            let row = chat_row(s, &msg, scale);
+            s.chat.push(row);
+            s.messages.push_back(msg);
+        }
+        request_scroll(s);
+    });
+}
+
+/// 取一批事件并处理（基线 `_poll` → `onBatch` → `_danmakuListener`）。
+fn poll_msg() {
+    let failed = with_state(|s| {
+        let batch = s.socket.as_ref()?.poll();
+        if std::env::var("KK_PLAYER_LOG").is_ok_and(|v| v == "1")
+            && (batch.dropped > 0 || !batch.events.is_empty())
+        {
+            println!(
+                "[live] 长连接一批 {} 条，队列丢弃 {} 条，聊天区 {} 条",
+                batch.events.len(),
+                batch.dropped,
+                s.messages.len()
+            );
+        }
+        let now = chrono::Local::now().timestamp();
+        for event in &batch.events {
+            on_event(s, event, now);
+        }
+        if let Some(e) = batch.error {
+            close_msg(s);
+            // 基线 `kind != 'cancelled'` 才提示。
+            return (!e.kind().is_cancellation()).then(|| e.detail().to_owned());
+        }
+        if batch.ended {
+            close_msg(s);
+        }
+        None
+    })
+    .flatten();
+    if let Some(e) = failed {
+        toast(&e);
+    }
+}
+
+fn on_event(s: &mut State, event: &LiveEvent, now_secs: i64) {
+    let entry = DanmakuEntryOptions {
+        // 「屏蔽彩色弹幕」的设置随模块 10，默认关。
+        block_colorful: false,
+        self_mid: s.self_mid,
+    };
+    // 醒目留言随后一单（直播间③），这里不显示：其分派结果直接丢弃。
+    match live_message::dispatch(
+        event,
+        entry,
+        FullscreenSuperChatContext::default(),
+        now_secs,
+    ) {
+        LiveMessageAction::Danmaku { msg, entry } => {
+            crate::danmaku::live_push(&entry.text, entry.argb, entry.mode, entry.self_send);
+            add_chat(s, msg.clone());
+        }
+        LiveMessageAction::Watched(text) => {
+            if let Some(app) = s.window.upgrade() {
+                app.global::<LiveRoom>()
+                    .set_watched(text.unwrap_or_default().into());
+            }
+        }
+        LiveMessageAction::OnlineCount(count) => {
+            if let Some(app) = s.window.upgrade() {
+                app.global::<LiveRoom>().set_online(count.into());
+            }
+        }
+        LiveMessageAction::Title(title) => {
+            if let Some(h5) = s.h5.as_mut() {
+                h5.title = Some(title.to_owned());
+            }
+            if let Some(app) = s.window.upgrade() {
+                app.global::<Player>().set_title(title.into());
+            }
+        }
+        LiveMessageAction::SuperChat { .. } | LiveMessageAction::Ignore => {}
+    }
+}
+
+/// 基线 `closeLiveMsg`：作废这一代、停取批、关连接。
+fn close_msg(s: &mut State) {
+    s.msg_active = false;
+    s.msg_generation += 1;
+    s.poll_timer = None;
+    if let Some(mut socket) = s.socket.take() {
+        socket.close();
+    }
+}
+
+/// 取屏蔽设置并下发（基线 `_fetchBlockRules`）。「记录观看」槽位未登录时不取。
+fn fetch_block_rules() {
+    let job = with_state(|s| {
+        if s.room_id <= 0 || s.session.account_for(api::LIVE_INFO_BY_USER).is_none() {
+            return None;
+        }
+        Some((s.generation, s.rt.clone(), s.session.clone(), s.room_id))
+    })
+    .flatten();
+    let Some((generation, rt, session, room_id)) = job else {
+        return;
+    };
+    rt.spawn(async move {
+        let anon = session.get().await;
+        let Some(key) = anon.mixin_key.clone() else {
+            return;
+        };
+        let mut ctx = session.context(&anon, api::LIVE_INFO_BY_USER);
+        bili_api::defaults::LIVE_BASE_URL.clone_into(&mut ctx.base_url);
+        let transport = ReqwestTransport::new(TransportConfig::default());
+        let wts = chrono::Local::now().timestamp();
+        let result = bili_api::live::fetch_shield_info(&transport, &ctx, room_id, &key, wts).await;
+        let _ = slint::invoke_from_event_loop(move || on_block_rules(generation, result));
+    });
+}
+
+fn on_block_rules(generation: u64, result: Result<LiveShieldInfo, DomainError>) {
+    // 基线失败时什么也不做。
+    let Ok(info) = result else { return };
+    with_state(|s| {
+        if s.generation != generation {
+            return;
+        }
+        s.rules = LiveBlockRules {
+            keywords: info.keywords,
+            uids: info.shield_users.iter().map(|u| u.uid).collect(),
+        };
+        if let Some(socket) = &s.socket {
+            socket.set_rules(s.rules.clone());
+        }
+    });
+}
+
+// ─────────────────────────── 聊天区 ───────────────────────────
+
+fn scale_factor(s: &State) -> f32 {
+    s.window
+        .upgrade()
+        .map_or(1.0, |app| app.window().scale_factor())
+}
+
+/// 基线 `addDm`：先裁剪，再加；跟着底部时滚到底。
+fn add_chat(s: &mut State, msg: LiveDanmakuMessage) {
+    let following = s.auto_scroll && !s.scroll_paused;
+    let len = s.trim.trimmed() + s.messages.len();
+    // 基线的 `chatSimpleIndex` 是列表最后建到的那一条。这里没有逐条回报：
+    // 跟着底部时就是最后一条；用户往上翻了就当停在已裁处，不裁（宁可多留）。
+    let visible = if following {
+        len.saturating_sub(1)
+    } else {
+        s.trim.trimmed()
+    };
+    let before = s.trim.trimmed();
+    if let Some(range) = s.trim.before_add(len, visible) {
+        let n = range.end.saturating_sub(before).min(s.messages.len());
+        s.messages.drain(..n);
+        for _ in 0..n {
+            s.chat.remove(0);
+        }
+    }
+    let scale = scale_factor(s);
+    let row = chat_row(s, &msg, scale);
+    s.chat.push(row);
+    s.messages.push_back(msg);
+    if following {
+        request_scroll(s);
+    }
+}
+
+/// 一条弹幕 → 聊天区的一行（基线 `LiveRoomChatPanel.itemBuilder` + `_buildMsg`）。
+fn chat_row(s: &mut State, msg: &LiveDanmakuMessage, scale: f32) -> LiveChatRow {
+    let mut spans = vec![Span {
+        text: format!("{}: ", msg.name),
+        // 基线 `mid == 0` 时昵称不可点。
+        link: if msg.mid == 0 {
+            String::new()
+        } else {
+            "m".to_owned()
+        },
+        style: SpanStyle {
+            // 不可点时没有链接色，按非竖屏的昵称色画。
+            color: (msg.mid == 0).then_some(0x99FF_FFFF),
+            ..SpanStyle::default()
+        },
+        ..Span::default()
+    }];
+    if let Some(reply) = &msg.reply {
+        let color = Some(REPLY_ARGB);
+        spans.push(Span {
+            // 基线 `'@${reply.name} '`：名字缺失时 Dart 插值写出 "null"。
+            text: format!("@{} ", reply.name.as_deref().unwrap_or("null")),
+            link: format!("r{}", reply.mid),
+            style: SpanStyle {
+                color,
+                dark_color: color,
+                ..SpanStyle::default()
+            },
+            ..Span::default()
+        });
+    }
+    if let Some(uemote) = &msg.uemote {
+        // 基线：官方表情按图片像素 / 设备像素比，其余一律 162 物理像素见方。
+        let size = if uemote.is_official {
+            (uemote.width.max(uemote.height) as f32) / scale
+        } else {
+            UEMOTE_PX / scale
+        };
+        spans.push(Span::emote(uemote.url.clone(), size));
+    } else {
+        for segment in &msg.segments {
+            let emote = segment
+                .emote_index
+                .and_then(|i| msg.emotes.get(usize::try_from(i).ok()?));
+            match emote {
+                // 基线按表情自己的宽高画；这里的行内表情是方块，取长边、等比放进去。
+                Some(e) => spans.push(Span::emote(
+                    e.emote.url.clone(),
+                    e.emote.width.max(e.emote.height) as f32,
+                )),
+                None => spans.push(Span {
+                    text: segment.text.clone(),
+                    ..Span::default()
+                }),
+            }
+        }
+    }
+    let urls: Vec<String> = spans
+        .iter()
+        .filter_map(|sp| sp.emote.as_ref().map(|e| e.url.clone()))
+        .filter(|u| !u.is_empty())
+        .collect();
+    let model = reply_text::model_with_images(spans, |u| s.emote_images.get(u).cloned());
+    for url in urls {
+        load_emote(s, url);
+    }
+    let (medal_name, medal_level, medal_bg, medal_fg) = medal(msg);
+    LiveChatRow {
+        anchor: s.ruid == Some(msg.mid),
+        medal_name: medal_name.into(),
+        medal_level: medal_level.into(),
+        medal_bg,
+        medal_fg,
+        spans: model,
+    }
+}
+
+/// 粉丝勋章（基线 `MedalWidget.fromMedalInfo`：名字、等级、两种颜色缺一个就抛，
+/// 外面 catch 住不显示）。
+fn medal(msg: &LiveDanmakuMessage) -> (String, String, slint::Color, slint::Color) {
+    let none = (
+        String::new(),
+        String::new(),
+        slint::Color::default(),
+        slint::Color::default(),
+    );
+    if !SHOW_MEDAL {
+        return none;
+    }
+    let Some(m) = &msg.medal else { return none };
+    let (Some(name), Some(level), Some(bg), Some(fg)) = (
+        m.name.as_ref(),
+        m.level,
+        m.color_start
+            .as_deref()
+            .and_then(crate::medal_wall::medal_bg),
+        m.color_text
+            .as_deref()
+            .and_then(crate::medal_wall::medal_fg),
+    ) else {
+        return none;
+    };
+    (name.clone(), level.to_string(), bg, fg)
+}
+
+fn load_emote(s: &mut State, url: String) {
+    if s.emote_images.contains_key(&url) || !s.emote_pending.insert(url.clone()) {
+        return;
+    }
+    let covers = s.covers.clone();
+    s.rt.spawn(async move {
+        let px = covers.load(&url).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            with_state(|s| {
+                s.emote_pending.remove(&url);
+                let Some(px) = px else { return };
+                let image = Image::from_rgba8(px);
+                for i in 0..s.chat.row_count() {
+                    if let Some(row) = s.chat.row_data(i) {
+                        reply_text::paint(&row.spans, &url, &image);
+                    }
+                }
+                s.emote_images.insert(url, image);
+            });
+        });
+    });
+}
+
+/// 滚到底（基线 `scrollToBottom`：500ms 节流，下一帧再滚）。
+fn request_scroll(s: &mut State) {
+    if s.last_scroll.is_some_and(|t| t.elapsed() < SCROLL_THROTTLE) {
+        return;
+    }
+    s.last_scroll = Some(Instant::now());
+    // 下一帧再滚：新加的行要先排版，列表高度才对。
+    slint::Timer::single_shot(Duration::from_millis(16), scroll_now);
+}
+
+fn scroll_now() {
+    if let Some(app) = window() {
+        let ui = app.global::<LiveRoom>();
+        ui.set_chat_scroll(ui.get_chat_scroll().wrapping_add(1));
+    }
+}
+
+/// 用户拖了聊天列表（基线 `listener`）：往上翻就停住；往下翻到离底 100 以内恢复。
+fn chat_scrolled(up: bool, near_bottom: bool) {
+    with_state(|s| {
+        let paused = if up {
+            true
+        } else if near_bottom {
+            false
+        } else {
+            s.scroll_paused
+        };
+        if paused != s.scroll_paused {
+            s.scroll_paused = paused;
+            if let Some(app) = s.window.upgrade() {
+                app.global::<LiveRoom>().set_chat_paused(paused);
+            }
+        }
+    });
+}
+
+/// 「回到底部」（基线 `handleJumpToBottom`：不带动画直接跳）。
+fn jump_to_bottom() {
+    with_state(|s| {
+        s.scroll_paused = false;
+        if let Some(app) = s.window.upgrade() {
+            app.global::<LiveRoom>().set_chat_paused(false);
+        }
+    });
+    scroll_now();
+}
+
+/// 聊天区第 `i` 行里点了链接。
+fn chat_link(i: usize, link: &str) {
+    if let Some(mid) = link.strip_prefix('r').and_then(|m| m.parse::<i64>().ok()) {
+        // 基线 `Get.toNamed('/member?mid=${reply.mid}')`。
+        crate::nav::open_space(mid);
+        return;
+    }
+    if link != "m" {
+        return;
+    }
+    with_state(|s| {
+        let Some(msg) = s.messages.get(i).cloned() else {
+            return;
+        };
+        // 基线：菜单开着时暂停自动滚动，关了再恢复并滚到底。
+        s.menu_restore_scroll = s.auto_scroll && !s.scroll_paused;
+        if s.menu_restore_scroll {
+            s.auto_scroll = false;
+        }
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<LiveRoom>();
+            ui.set_chat_menu_name(msg.name.clone().into());
+            ui.set_chat_menu_login(s.self_mid.is_some());
+            ui.set_chat_menu_open(true);
+        }
+        s.menu = Some(msg);
+    });
+}
+
+fn close_chat_menu() {
+    with_state(|s| {
+        s.menu = None;
+        if let Some(app) = s.window.upgrade() {
+            app.global::<LiveRoom>().set_chat_menu_open(false);
+        }
+        if std::mem::take(&mut s.menu_restore_scroll) {
+            s.auto_scroll = true;
+            request_scroll(s);
+        }
+    });
+}
+
+/// 条目菜单的第 `k` 项（基线 `_showMsgMenu` 的 `PopupMenuItem`）。
+fn chat_menu_pick(k: i32) {
+    let Some((msg, login)) =
+        with_state(|s| s.menu.clone().map(|m| (m, s.self_mid.is_some()))).flatten()
+    else {
+        return;
+    };
+    close_chat_menu();
+    match k {
+        0 => {
+            if let Some(app) = window() {
+                crate::share::copy_text(&app, &danmaku_info_json(&msg), "已复制");
+            }
+        }
+        1 => crate::nav::open_space(msg.mid),
+        2 if login => toast(SEND_TODO),
+        3 if login => shield_user(msg.mid),
+        4 if login => open_report(msg),
+        _ => {}
+    }
+}
+
+/// 「复制弹幕信息」（基线 `Utils.jsonEncoder`：四空格缩进，字段顺序照抄）。
+/// 这是给人看的剪贴板文案，同其他文案留在宿主。
+fn danmaku_info_json(msg: &LiveDanmakuMessage) -> String {
+    #[derive(serde::Serialize)]
+    struct Emote<'a> {
+        key: &'a str,
+        url: &'a str,
+        is_official: bool,
+        emoticon_unique: &'a str,
+        width: f64,
+        height: f64,
+    }
+    #[derive(serde::Serialize)]
+    struct Reply<'a> {
+        mid: i64,
+        name: Option<&'a str>,
+    }
+    #[derive(serde::Serialize)]
+    struct Medal<'a> {
+        name: Option<&'a str>,
+        level: Option<i64>,
+        id: Option<i64>,
+        ruid: Option<i64>,
+        color_start: Option<&'a str>,
+        color_text: Option<&'a str>,
+    }
+    #[derive(serde::Serialize)]
+    struct Info<'a> {
+        id: &'a str,
+        mid: i64,
+        name: &'a str,
+        text: &'a str,
+        dm_type: i64,
+        ts: i64,
+        ct: &'a str,
+        color: i64,
+        mode: i64,
+        emotes: Vec<Emote<'a>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reply: Option<Reply<'a>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        medal: Option<Medal<'a>>,
+    }
+    let info = Info {
+        id: &msg.id,
+        mid: msg.mid,
+        name: &msg.name,
+        text: &msg.text,
+        dm_type: msg.dm_type,
+        ts: msg.ts,
+        ct: &msg.ct,
+        color: msg.color,
+        mode: msg.mode,
+        emotes: msg
+            .emotes
+            .iter()
+            .map(|e| Emote {
+                key: &e.key,
+                url: &e.emote.url,
+                is_official: e.emote.is_official,
+                emoticon_unique: &e.emote.emoticon_unique,
+                width: e.emote.width,
+                height: e.emote.height,
+            })
+            .collect(),
+        reply: msg.reply.as_ref().map(|r| Reply {
+            mid: r.mid,
+            name: r.name.as_deref(),
+        }),
+        medal: msg.medal.as_ref().map(|m| Medal {
+            name: m.name.as_deref(),
+            level: m.level,
+            id: m.id,
+            ruid: m.ruid,
+            color_start: m.color_start.as_deref(),
+            color_text: m.color_text.as_deref(),
+        }),
+    };
+    let mut out = Vec::new();
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let mut ser = serde_json::Serializer::with_formatter(&mut out, formatter);
+    if serde::Serialize::serialize(&info, &mut ser).is_err() {
+        return String::new();
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// 写操作的上下文（主账号，直播域）。未登录为 `None`。
+fn write_context(s: &State, endpoint: &str) -> Option<bili_api::http::RequestContext> {
+    let mut ctx = s
+        .session
+        .account_for(endpoint)
+        .as_ref()
+        .and_then(bili_api::account_request::web_context)?;
+    bili_api::defaults::LIVE_BASE_URL.clone_into(&mut ctx.base_url);
+    Some(ctx)
+}
+
+/// 屏蔽发送者（基线 `RustLiveWrite.shieldUser`）：只提示结果，不改本地规则（基线同）。
+fn shield_user(mid: i64) {
+    let Some((ctx, rt, room_id)) = with_state(|s| {
+        Some((
+            write_context(s, api::LIVE_SHIELD_USER)?,
+            s.rt.clone(),
+            s.room_id,
+        ))
+    })
+    .flatten() else {
+        toast("账号未登录");
+        return;
+    };
+    rt.spawn(async move {
+        let transport = ReqwestTransport::new(TransportConfig::default());
+        let result =
+            bili_api::live_write::send_shield_user(&transport, &ctx, &mid.to_string(), room_id)
+                .await;
+        let _ = slint::invoke_from_event_loop(move || match result {
+            Ok(_) => toast("屏蔽成功"),
+            Err(e) => toast(e.detail()),
+        });
+    });
+}
+
+// ─────────────────────────── 举报选中弹幕 ───────────────────────────
+
+/// 基线 `HeaderControl.reportLiveDanmaku`：未登录提示「请先登录」。
+fn open_report(msg: LiveDanmakuMessage) {
+    let opened = with_state(|s| {
+        if s.session.main_account().is_none() {
+            return false;
+        }
+        s.report = Some((msg, None));
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<LiveRoom>();
+            ui.set_report_reason(-1);
+            ui.set_reporting(false);
+            ui.set_report_open(true);
+        }
+        true
+    })
+    .unwrap_or(false);
+    if !opened {
+        toast("请先登录");
+    }
+}
+
+fn report_select(i: usize) {
+    with_state(|s| {
+        let Some(code) = bili_domain::live::live_report_reasons()
+            .get(i)
+            .map(|r| r.code)
+        else {
+            return;
+        };
+        let Some((_, reason)) = s.report.as_mut() else {
+            return;
+        };
+        *reason = Some(code);
+        if let Some(app) = s.window.upgrade() {
+            app.global::<LiveRoom>()
+                .set_report_reason(i32::try_from(i).unwrap_or(-1));
+        }
+    });
+}
+
+fn report_send() {
+    let job = with_state(|s| {
+        let (msg, reason) = s.report.as_ref()?;
+        let reason_id = (*reason)?;
+        let params = bili_api::live_write::LiveDmReportParams {
+            room_id: s.room_id,
+            mid: msg.mid,
+            msg: msg.text.clone(),
+            reason_id,
+            dm_type: msg.dm_type,
+            id_str: msg.id.clone(),
+            ts: msg.ts.to_string(),
+            sign: msg.ct.clone(),
+        };
+        let ctx = write_context(s, api::LIVE_DM_REPORT);
+        if let Some(app) = s.window.upgrade() {
+            app.global::<LiveRoom>().set_reporting(ctx.is_some());
+        }
+        Some((ctx, params, s.rt.clone()))
+    })
+    .flatten();
+    let Some((ctx, params, rt)) = job else { return };
+    let Some(ctx) = ctx else {
+        toast("请先登录");
+        return;
+    };
+    rt.spawn(async move {
+        let transport = ReqwestTransport::new(TransportConfig::default());
+        let result = match bili_api::live_write::dm_report_request(&params) {
+            Ok(prepared) => bili_api::live_write::send(&transport, &ctx, &prepared).await,
+            Err(e) => Err(e),
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = window() {
+                app.global::<LiveRoom>().set_reporting(false);
+            }
+            match result {
+                Ok(()) => {
+                    close_report();
+                    toast("举报成功");
+                }
+                Err(e) => toast(e.detail()),
+            }
+        });
+    });
+}
+
+fn close_report() {
+    with_state(|s| {
+        s.report = None;
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<LiveRoom>();
+            ui.set_report_open(false);
+            ui.set_reporting(false);
+        }
+    });
+}
+
 // ─────────────────────────── 右上菜单与对话框 ───────────────────────────
 
 fn menu(action: i32) {
@@ -673,6 +1596,14 @@ fn close_dialog() {
 pub fn close_top() -> bool {
     let Some(app) = window() else { return false };
     let ui = app.global::<LiveRoom>();
+    if ui.get_report_open() {
+        close_report();
+        return true;
+    }
+    if ui.get_chat_menu_open() {
+        close_chat_menu();
+        return true;
+    }
     if ui.get_routes_open() {
         ui.set_routes_open(false);
         return true;
@@ -704,10 +1635,28 @@ pub fn debug_run(app: &AppWindow, action: &str) {
         pick_route(n);
     } else if let Some(n) = action.strip_prefix("live-qn=").and_then(|n| n.parse().ok()) {
         select_quality(n);
+    } else if let Some(n) = action
+        .strip_prefix("live-chat-menu=")
+        .and_then(|n| n.parse().ok())
+    {
+        chat_link(n, "m");
+    } else if let Some(k) = action
+        .strip_prefix("live-chat-pick=")
+        .and_then(|k| k.parse().ok())
+    {
+        chat_menu_pick(k);
+    } else if let Some(n) = action
+        .strip_prefix("live-report-pick=")
+        .and_then(|n| n.parse().ok())
+    {
+        report_select(n);
+    } else if action == "live-chat-top" {
+        chat_scrolled(true, false);
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)] // 前提不成立时就该崩掉并指出原因
 mod tests {
     use super::*;
     use bili_domain::live::{LiveCodec, LiveFormat, LiveQn, LiveUrlInfo};
@@ -756,6 +1705,63 @@ mod tests {
                 ..LiveStreamIndex::default()
             })
         );
+    }
+
+    fn message() -> LiveDanmakuMessage {
+        LiveDanmakuMessage {
+            id: "dm1".to_owned(),
+            mid: 7,
+            dm_type: 0,
+            ts: 1_700_000_000,
+            ct: "ct".to_owned(),
+            color: 16_777_215,
+            mode: 1,
+            name: "观众".to_owned(),
+            text: "你好".to_owned(),
+            segments: Vec::new(),
+            emotes: Vec::new(),
+            uemote: None,
+            reply: None,
+            medal: None,
+        }
+    }
+
+    #[test]
+    fn danmaku_info_json_keeps_the_baseline_order_and_indent() {
+        let mut msg = message();
+        msg.reply = Some(bili_domain::live_danmaku::LiveDanmakuReply { mid: 9, name: None });
+        let json = danmaku_info_json(&msg);
+        assert!(json.starts_with("{\n    \"id\": \"dm1\",\n    \"mid\": 7,"));
+        let keys: Vec<usize> = ["\"id\"", "\"text\"", "\"mode\"", "\"emotes\"", "\"reply\""]
+            .iter()
+            .map(|k| json.find(k).expect("字段缺失"))
+            .collect();
+        assert!(keys.windows(2).all(|w| w[0] < w[1]));
+        assert!(json.contains("\"name\": null"));
+        // 没有勋章时不写这一项（基线 `if (item.medal case final medal?)`）。
+        assert!(!json.contains("\"medal\""));
+    }
+
+    #[test]
+    fn medal_needs_every_field_like_the_baseline() {
+        let mut msg = message();
+        assert!(medal(&msg).0.is_empty());
+        msg.medal = Some(bili_domain::live::LiveMedal {
+            name: Some("勋章".to_owned()),
+            level: Some(21),
+            id: None,
+            ruid: None,
+            color_start: Some("#5866C7FF".to_owned()),
+            color_text: None,
+        });
+        assert!(medal(&msg).0.is_empty());
+        if let Some(m) = msg.medal.as_mut() {
+            m.color_text = Some("#FFFFFF".to_owned());
+        }
+        let (name, level, bg, fg) = medal(&msg);
+        assert_eq!((name.as_str(), level.as_str()), ("勋章", "21"));
+        assert_eq!(bg, slint::Color::from_argb_u8(0xFF, 0x58, 0x66, 0xC7));
+        assert_eq!(fg, slint::Color::from_rgb_u8(0xFF, 0xFF, 0xFF));
     }
 
     #[test]

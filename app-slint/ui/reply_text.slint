@@ -32,6 +32,10 @@ export component ReplyText inherits Rectangle {
     // 默认文字色（图文的引用用 on-surface-variant，#495）与对齐（0 左、1 中、2 右）。
     in property <color> text-color: Theme.on-surface;
     in property <int> align;
+    // 链接色（#567 直播聊天：昵称可点，但用聊天区自己的昵称色）。
+    in property <color> link-color: Theme.primary;
+    // 为真时带颜色的链接片段用自己的颜色（#567 的「@xx」）；默认链接一律 link-color。
+    in property <bool> link-own-color;
     callback link(string);
     private property <ReplyTextLayout> flow: ReplyTextEngine.layout(root.spans, root.width / 1px, root.max-lines, root.font-family, root.font-size / 1px, root.align);
     min-width: 0px;
@@ -45,7 +49,7 @@ export component ReplyText inherits Rectangle {
         height: run.height * 1px;
         text: run.text;
         property <color> own: Theme.dark ? run.dark-color : run.color;
-        color: run.link != "" ? Theme.primary : own.alpha > 0 ? own : root.text-color;
+        color: run.link != "" ? (root.link-own-color && own.alpha > 0 ? own : root.link-color) : own.alpha > 0 ? own : root.text-color;
         font-family: root.font-family;
         font-size: root.font-size;
         font-weight: run.bold ? 700 : 400;

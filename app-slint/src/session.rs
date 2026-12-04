@@ -84,6 +84,18 @@ pub mod api {
         "https://api.live.bilibili.com/xlive/web-room/v1/index/getH5InfoByRoom";
     pub const ROOM_ENTRY_ACTION: &str =
         "https://api.live.bilibili.com/xlive/web-room/v1/index/roomEntryAction";
+    // 直播间弹幕（#567）：长连接 token、历史弹幕、屏蔽设置（「记录观看」槽位），
+    // 屏蔽发送者与举报弹幕（主账号）。基线 `Api.liveRoomDmToken` /
+    // `liveRoomDmPrefetch` / `getLiveInfoByUser` / `liveShieldUser` / `liveDmReport`。
+    pub const LIVE_DM_TOKEN: &str =
+        "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo";
+    pub const LIVE_DM_PREFETCH: &str =
+        "https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory";
+    pub const LIVE_INFO_BY_USER: &str =
+        "https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByUser";
+    pub const LIVE_SHIELD_USER: &str = "https://api.live.bilibili.com/liveact/shield_user";
+    pub const LIVE_DM_REPORT: &str =
+        "https://api.live.bilibili.com/xlive/web-ucenter/v1/dMReport/Report";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
     // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
@@ -485,6 +497,11 @@ mod tests {
         assert_eq!(slot(api::LIVE_ROOM_PLAY_INFO), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_ROOM_H5), AccountType::Heartbeat);
         assert_eq!(slot(api::ROOM_ENTRY_ACTION), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_DM_TOKEN), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_DM_PREFETCH), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_INFO_BY_USER), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_SHIELD_USER), AccountType::Main);
+        assert_eq!(slot(api::LIVE_DM_REPORT), AccountType::Main);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);

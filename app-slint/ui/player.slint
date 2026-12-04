@@ -569,8 +569,9 @@ export component VideoPlayer inherits Rectangle {
                     }
                 }
 
-                // 直播弹幕随后迁移（#566 之后的几单），先不显示开关。
-                if !Player.live: IconButton {
+                // 直播也有弹幕开关（#567）。基线直播另有一个持久化的开关
+                // （`enableShowLiveDanmaku`），设置随模块 10，这里与视频共用。
+                IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/danmaku.svg");
                     opacity: Danmaku.enabled ? 1 : 0.45;

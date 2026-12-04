@@ -1,0 +1,558 @@
+// 消息设置页（页号 63）与私信关键词屏蔽页（页号 65）（#559，EPIC #354 模块 8）。
+//
+// 设置页对应 Flutter `WhisperSettingsPage` / `ImSettingsItem`：一行三种形态（开关、
+// 跳转、选择），trailing 文字由 Rust 算好；跳转项可能弹「弹窗选择」。屏蔽词页对应
+// `WhisperBlockPage`：一串可点的词（点了确认删除）、计数、底部「添加消息屏蔽词」，
+// 空时插图 + 「添加」；添加是底部面板里的输入框。
+//
+// 取数、写回、点下去去哪都在 Rust（src/whisper/msg_setting.rs、
+// src/whisper/keyword_block.rs 与 `bili_domain::msg_setting`），这里只摆放。
+
+import { Theme } from "theme.slint";
+import { ConfirmLayer } from "history_page.slint";
+import { TopBar } from "follow_page.slint";
+import { EmptyState } from "fav_page.slint";
+import { ScrollView, Switch } from "std-widgets.slint";
+
+// 设置页的一行。kind：0 开关、1 跳转、2 选择、3 不画。
+export struct MsgSettingRow {
+    kind: int,
+    title: string,
+    subtitle: string,
+    on: bool,
+    trailing: string,
+    options: [string],
+    selected: int,
+}
+
+export global MsgSetting {
+    in property <string> title;
+    // 0 取数中（空白，基线 `SizedBox.shrink`）、1 有、2 失败。
+    in property <int> phase;
+    in property <string> error;
+    in property <[MsgSettingRow]> rows;
+    // 弹窗选择（基线 `SimpleDialog`）。
+    in property <bool> window-shown;
+    in property <[string]> window-options;
+    in property <int> window-selected: -1;
+
+    callback tap(int);
+    callback pick(int, int);
+    callback window-pick(int);
+    callback window-close();
+    callback retry();
+}
+
+export global KeywordBlock {
+    // 0 取数中、1 有、2 失败。
+    in property <int> phase;
+    in property <string> error;
+    in property <[string]> keywords;
+    // 「已加 / 上限」，为空不显示。
+    in property <string> count-text;
+    in property <bool> confirm-shown;
+    in property <bool> prompt-shown;
+    in-out property <string> prompt-text;
+    // 输入框下的「n/上限」，为空不显示。
+    in property <string> prompt-counter;
+
+    callback remove(int);
+    callback add();
+    callback prompt-edited(string);
+    callback prompt-accept();
+    callback prompt-cancel();
+    callback confirm-accept();
+    callback confirm-cancel();
+    callback retry();
+}
+
+// 细分隔（基线 `Divider(height: 1)`，可缩进）。
+component Hairline inherits Rectangle {
+    in property <length> indent;
+    height: 1px;
+    Rectangle {
+        x: root.indent;
+        width: parent.width - root.indent;
+        background: Theme.outline.with-alpha(0.1);
+    }
+}
+
+// dense `ListTile`：标题 + 可选副标题，右边放 @children。
+component Tile inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: max(48px, box.preferred-height);
+    background: touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    box := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-size: 14px;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: 13px;
+                color: Theme.outline;
+                wrap: word-wrap;
+            }
+        }
+
+        @children
+    }
+}
+
+component SettingRow inherits VerticalLayout {
+    in property <int> index;
+    in property <MsgSettingRow> item;
+    if root.item.kind == 0: Tile {
+        title: root.item.title;
+        subtitle: root.item.subtitle;
+        clicked => {
+            MsgSetting.tap(root.index);
+        }
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                checked: root.item.on;
+            }
+        }
+    }
+    if root.item.kind == 1: Tile {
+        title: root.item.title;
+        subtitle: root.item.subtitle;
+        clicked => {
+            MsgSetting.tap(root.index);
+        }
+        if root.item.trailing != "": Text {
+            text: root.item.trailing;
+            font-size: 13px;
+            color: Theme.outline;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 22px;
+                height: 22px;
+                source: @image-url("icons/chevron_right.svg");
+                colorize: Theme.outline;
+            }
+        }
+    }
+    if root.item.kind == 2: VerticalLayout {
+        for o[k] in root.item.options: VerticalLayout {
+            if k > 0: Hairline {
+                indent: 16px;
+            }
+            Tile {
+                title: o;
+                enabled: k != root.item.selected;
+                clicked => {
+                    MsgSetting.pick(root.index, k);
+                }
+                if k == root.item.selected: VerticalLayout {
+                    alignment: center;
+                    Image {
+                        width: 20px;
+                        height: 20px;
+                        source: @image-url("icons/check.svg");
+                        colorize: Theme.primary;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 弹窗选择（基线 `SimpleDialog` + `DialogOption`，选中项用主色）。
+component WindowSelect inherits Rectangle {
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            MsgSetting.window-close();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 320px);
+        height: list.preferred-height;
+        border-radius: 24px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        TouchArea { }
+        list := VerticalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            for o[i] in MsgSetting.window-options: Rectangle {
+                height: 44px;
+                background: opt-touch.has-hover ? Theme.hover-fill : transparent;
+                Text {
+                    x: 24px;
+                    width: parent.width - 48px;
+                    text: o;
+                    font-size: 14px;
+                    color: i == MsgSetting.window-selected ? Theme.primary : Theme.on-surface;
+                    vertical-alignment: center;
+                }
+
+                opt-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        MsgSetting.window-pick(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component MsgSettingPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: MsgSetting.title;
+            back => {
+                root.back();
+            }
+        }
+
+        body := Rectangle {
+            if MsgSetting.phase == 1: Flickable {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                // 底下留白（基线 bottom: padding.bottom + 100）。
+                content-height: list.preferred-height + 100px;
+                list := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: body.width;
+                    height: self.preferred-height;
+                    for r[i] in MsgSetting.rows: VerticalLayout {
+                        if i > 0: Hairline { }
+                        SettingRow {
+                            index: i;
+                            item: r;
+                        }
+                    }
+                }
+            }
+            if MsgSetting.phase == 2: EmptyState {
+                text: MsgSetting.error;
+                retry => {
+                    MsgSetting.retry();
+                }
+            }
+        }
+    }
+
+    if MsgSetting.window-shown: WindowSelect { }
+}
+
+// 一个屏蔽词（基线 `SearchText`：圆角 6、内边距 11×5）。
+component WordChip inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: label.preferred-height + 10px;
+    width: label.preferred-width + 22px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.surface-container-highest : Theme.surface-container-low;
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        color: Theme.on-surface-variant;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 「+ 文字」的 tonal 按钮（基线 `FilledButton.tonal`）。
+component AddButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 40px;
+    border-radius: 20px;
+    background: touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container;
+    HorizontalLayout {
+        alignment: center;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 4px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 22px;
+                height: 22px;
+                source: @image-url("icons/add.svg");
+                colorize: Theme.on-secondary-container;
+            }
+        }
+
+        Text {
+            text: root.text;
+            font-size: 14px;
+            color: Theme.on-secondary-container;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 添加屏蔽词的底部面板（基线 `showModalBottomSheet`）。
+component AddSheet inherits Rectangle {
+    background: #00000052;
+    init => {
+        input.focus();
+    }
+    TouchArea {
+        clicked => {
+            KeywordBlock.prompt-cancel();
+        }
+    }
+
+    Rectangle {
+        y: parent.height - self.height;
+        height: box.preferred-height;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: Theme.surface-container-low;
+        TouchArea { }
+        box := VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 12px;
+            HorizontalLayout {
+                Text {
+                    text: "添加消息屏蔽词";
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                Image {
+                    width: 24px;
+                    height: 24px;
+                    source: @image-url("icons/close.svg");
+                    colorize: Theme.on-surface-variant;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            KeywordBlock.prompt-cancel();
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                Rectangle {
+                    height: 36px;
+                    border-radius: 18px;
+                    background: Theme.surface-container-highest;
+                    Text {
+                        x: 12px;
+                        visible: input.text == "";
+                        text: "请输入";
+                        font-size: 14px;
+                        color: Theme.outline;
+                    }
+
+                    input := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text <=> KeywordBlock.prompt-text;
+                        font-size: 14px;
+                        color: Theme.on-surface;
+                        selection-background-color: Theme.primary-container;
+                        vertical-alignment: center;
+                        single-line: true;
+                        edited => {
+                            KeywordBlock.prompt-edited(self.text);
+                        }
+                        accepted => {
+                            KeywordBlock.prompt-accept();
+                        }
+                    }
+                }
+
+                if KeywordBlock.prompt-counter != "": Text {
+                    text: KeywordBlock.prompt-counter;
+                    font-size: 12px;
+                    color: Theme.on-surface-variant;
+                    horizontal-alignment: right;
+                }
+            }
+
+            AddButton {
+                text: "添加消息屏蔽词";
+                clicked => {
+                    KeywordBlock.prompt-accept();
+                }
+            }
+        }
+    }
+}
+
+export component KeywordBlockPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "消息屏蔽词";
+            back => {
+                root.back();
+            }
+        }
+
+        body := Rectangle {
+            if KeywordBlock.phase == 1 && KeywordBlock.keywords.length > 0: VerticalLayout {
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text {
+                        text: "点击屏蔽词即可删除";
+                        font-size: 13px;
+                        color: Theme.outline;
+                        horizontal-stretch: 1;
+                    }
+
+                    if KeywordBlock.count-text != "": Text {
+                        text: KeywordBlock.count-text;
+                        font-size: 13px;
+                        color: Theme.outline;
+                    }
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    content-height: flow.preferred-height + 24px;
+                    flow := FlexboxLayout {
+                        x: 12px;
+                        y: 12px;
+                        width: body.width - 24px;
+                        height: self.preferred-height;
+                        max-width: 100000px;
+                        spacing: 12px;
+                        cross-axis-line-alignment: start;
+                        for t[i] in KeywordBlock.keywords: WordChip {
+                            text: t;
+                            clicked => {
+                                KeywordBlock.remove(i);
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 25px;
+                    padding-right: 25px;
+                    padding-bottom: 10px;
+                    AddButton {
+                        text: "添加消息屏蔽词";
+                        clicked => {
+                            KeywordBlock.add();
+                        }
+                    }
+                }
+            }
+            // 空（基线插图 + 「还未添加屏蔽词」，位置偏上）。
+            if KeywordBlock.phase == 1 && KeywordBlock.keywords.length == 0: VerticalLayout {
+                y: (body.height - self.preferred-height) * 0.25;
+                height: self.preferred-height;
+                spacing: 6px;
+                alignment: start;
+                Image {
+                    height: 120px;
+                    source: @image-url("icons/shield.svg");
+                    colorize: Theme.outline.with-alpha(0.5);
+                    image-fit: contain;
+                }
+
+                Text {
+                    text: "还未添加屏蔽词";
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.on-surface;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "添加后，将不再接受包含屏蔽词的消息";
+                    font-size: 14px;
+                    color: Theme.on-surface;
+                    horizontal-alignment: center;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    AddButton {
+                        text: "添加";
+                        clicked => {
+                            KeywordBlock.add();
+                        }
+                    }
+                }
+            }
+            if KeywordBlock.phase == 2: EmptyState {
+                text: KeywordBlock.error;
+                retry => {
+                    KeywordBlock.retry();
+                }
+            }
+        }
+    }
+
+    if KeywordBlock.confirm-shown: ConfirmLayer {
+        title: "删除屏蔽词？";
+        text: "该屏蔽词将不再生效";
+        ok: "确认";
+        accept => {
+            KeywordBlock.confirm-accept();
+        }
+        cancel => {
+            KeywordBlock.confirm-cancel();
+        }
+    }
+
+    if KeywordBlock.prompt-shown: AddSheet { }
+}

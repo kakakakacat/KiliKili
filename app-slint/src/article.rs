@@ -43,6 +43,7 @@ use bili_domain::article::{
 use bili_domain::dyn_card::{DynBlocked, DynCount, DynStat};
 use bili_domain::dynamic::ArticleList;
 use bili_domain::error::{DomainError, ErrorKind};
+use bili_domain::im_share;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -112,6 +113,8 @@ struct Loaded {
     /// 点赞用的动态 id（图文 `id_str`、专栏 `dyn_id_str`）。
     dyn_id: Option<String>,
     stat: Option<DynStat>,
+    /// 分享至消息的封面（基线 `summary.cover`：专栏正文或专栏信息的第一张原图）。
+    cover: Option<String>,
 }
 
 /// 正文里可点的东西。
@@ -393,6 +396,7 @@ async fn load(session: &Session, kind: ArticleKind, id: String) -> Result<Loaded
                 comment_id: d.comment_id.unwrap_or(0),
                 dyn_id: d.id_str,
                 stat: d.stat,
+                cover: None,
             });
         }
     }
@@ -419,6 +423,7 @@ async fn load(session: &Session, kind: ArticleKind, id: String) -> Result<Loaded
                 collection: None,
                 dyn_id: v.dyn_id_str,
                 stat: None,
+                cover: v.origin_image_urls.into_iter().next(),
             }
         }
     };
@@ -437,6 +442,9 @@ async fn load(session: &Session, kind: ArticleKind, id: String) -> Result<Loaded
             loaded.stat = Some(article::stat_from_info(&info));
             if loaded.title.is_none() {
                 loaded.title = info.title;
+            }
+            if loaded.cover.is_none() {
+                loaded.cover = info.origin_image_urls.into_iter().next();
             }
         }
     }
@@ -549,6 +557,11 @@ fn show(l: Loaded, fresh: bool) {
         }
         build_rows(s, &l);
         publish_stat(&ui, l.stat.as_ref());
+        ui.set_can_share_msg(im_share::article_can_share(
+            l.comment_type,
+            l.stat.is_some(),
+            l.blocked.is_some(),
+        ));
         if fresh {
             s.scroll_token = s.scroll_token.wrapping_add(1);
             ui.set_scroll_token(s.scroll_token);
@@ -1305,8 +1318,12 @@ fn current_url() -> Option<String> {
     with_state(|s| s.current.as_ref().map(|c| c.kind.page_url(&c.id))).flatten()
 }
 
-/// 右上角：0 浏览器打开、1 分享、2 复制链接。
+/// 右上角：0 浏览器打开、1 分享、2 复制链接、3 分享至消息。
 fn menu(which: i32) {
+    if which == 3 {
+        share_msg();
+        return;
+    }
     let Some(url) = current_url() else {
         return;
     };
@@ -1322,6 +1339,93 @@ fn menu(which: i32) {
                 crate::share::copy_text(&app, &url, "已复制");
             }
         }
+    }
+}
+
+/// 分享至消息（#560，基线 `article/view.dart`）：还没有封面时先补拉一次专栏信息
+/// （失败就提示错误），再用标题、封面、作者构造卡片开分享面板。
+fn share_msg() {
+    let Some((key, cv_id, has_cover)) = with_state(|s| {
+        s.current
+            .as_ref()
+            .map(|c| (c.key.clone(), c.comment_id, c.cover.is_some()))
+    })
+    .flatten() else {
+        return;
+    };
+    if has_cover {
+        share_msg_now();
+        return;
+    }
+    let Some((rt, session)) = with_state(|s| (s.rt.clone(), s.session.clone())) else {
+        return;
+    };
+    rt.spawn(async move {
+        let anon = session.get().await;
+        let result = match anon.mixin_key.clone() {
+            Some(mixin) => {
+                let ctx = session.context(&anon, INFO_API);
+                let transport = ReqwestTransport::new(TransportConfig::default());
+                bili_api::dynamic::fetch_article_info(
+                    &transport,
+                    &ctx,
+                    &cv_id.to_string(),
+                    &mixin,
+                    now_secs(),
+                )
+                .await
+            }
+            None => Err(DomainError::new(ErrorKind::Network, "WBI 签名密钥获取失败")),
+        };
+        let _ = slint::invoke_from_event_loop(move || match result {
+            Ok(info) => {
+                let fill = |l: &mut Loaded| {
+                    if l.cover.is_none() {
+                        l.cover = info.origin_image_urls.first().cloned();
+                    }
+                    if l.title.is_none() {
+                        l.title.clone_from(&info.title);
+                    }
+                };
+                let still_here = with_state(|s| {
+                    for l in s.cache.iter_mut().filter(|l| l.key == key) {
+                        fill(l);
+                    }
+                    match s.current.as_mut() {
+                        Some(c) if c.key == key => {
+                            fill(c);
+                            true
+                        }
+                        _ => false,
+                    }
+                })
+                .unwrap_or(false);
+                if still_here {
+                    share_msg_now();
+                }
+            }
+            Err(e) => toast(e.detail()),
+        });
+    });
+}
+
+fn share_msg_now() {
+    let card = with_state(|s| {
+        let c = s.current.as_ref()?;
+        let author = (c.author_mid.is_some() || c.author_name.is_some())
+            .then_some((c.author_name.as_deref(), c.author_mid));
+        Some(im_share::ShareCard::article(
+            c.comment_id,
+            c.title.as_deref(),
+            c.cover.as_deref(),
+            author,
+        ))
+    })
+    .flatten();
+    match card {
+        Some(Some(card)) => crate::whisper::pm_share::open(card),
+        Some(None) => toast("这篇缺少分享需要的标题、封面或作者"),
+        None => {}
     }
 }
 

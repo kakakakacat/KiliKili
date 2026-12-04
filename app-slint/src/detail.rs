@@ -683,6 +683,8 @@ pub struct ShareTarget {
     pub part_index: Option<usize>,
     pub title: String,
     pub up_name: String,
+    /// 分享至消息的卡片要的（#560）。
+    pub up_mid: i64,
     /// 分享至动态要的（#499）。
     pub aid: i64,
     pub pic: Option<String>,
@@ -704,6 +706,7 @@ pub fn share_target() -> Option<ShareTarget> {
             part_index,
             title: entry.detail.title.clone(),
             up_name: entry.detail.up_name.clone(),
+            up_mid: entry.detail.up_mid,
             aid: entry.detail.aid,
             pic: entry.detail.pic.clone(),
         })

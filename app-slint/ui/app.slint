@@ -113,6 +113,10 @@ import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
 import { SettingsPage, SettingCategoryPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
 export { SettingsUi, SettingCategory, SettingItem, SettingBuvidRow } from "settings_page.slint";
 export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
+import { ContactPage } from "contact.slint";
+import { PmShareLayer, PmShare } from "pm_share.slint";
+export { Contact } from "contact.slint";
+export { PmShare, ShareUser } from "pm_share.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
@@ -1223,6 +1227,14 @@ export component AppWindow inherits Window {
             }
         }
 
+        // 通讯录（#560）：分享面板选人、消息页「⋮」菜单的「通讯录」。
+        ContactPage {
+            visible: page == 67;
+            back => {
+                root.back();
+            }
+        }
+
         // 直播「全部标签」（#572）。
         if page == 64: LiveAreaPage {
             back => {
@@ -1392,6 +1404,12 @@ export component AppWindow inherits Window {
 
     // 设置页的对话框（src/settings.rs，#615）。
     if (page == 80 || page == 81) && SettingsUi.dialog != 0: SettingsDialogLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 「分享至消息」面板（src/whisper/pm_share.rs，#560），叠在所有页面上面。
+    if PmShare.shown: PmShareLayer {
         width: 100%;
         height: 100%;
     }

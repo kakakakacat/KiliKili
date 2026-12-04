@@ -108,7 +108,9 @@ export global ArticleFeed {
     callback tap-top(int);
     // 底栏：0 转发、1 收藏、2 评论、3 点赞。
     callback action(int);
-    // 右上角：0 浏览器打开、1 分享、2 复制链接。
+    // 右上角菜单有没有「分享至消息」（专栏、计数已取到、没被屏蔽，#560）。
+    in property <bool> can-share-msg;
+    // 右上角：0 浏览器打开、1 分享、2 复制链接、3 分享至消息。
     callback menu(int);
 }
 
@@ -870,6 +872,14 @@ export component ArticlePage inherits Rectangle {
                 clicked => {
                     root.menu-open = false;
                     ArticleFeed.menu(2);
+                }
+            }
+
+            if ArticleFeed.can-share-msg: MenuItem {
+                text: "分享至消息";
+                clicked => {
+                    root.menu-open = false;
+                    ArticleFeed.menu(3);
                 }
             }
         }

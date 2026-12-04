@@ -107,6 +107,9 @@ pub mod api {
         "https://api.live.bilibili.com/xlive/web-ucenter/v2/emoticon/GetEmoticons";
     pub const LIVE_LIKE_REPORT: &str =
         "https://api.live.bilibili.com/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3";
+    // 直播间贡献榜（#570，主账号），基线 `Api.liveContributionRank`。
+    pub const LIVE_CONTRIBUTION_RANK: &str =
+        "https://api.live.bilibili.com/xlive/general-interface/v1/rank/queryContributionRank";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
     // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
@@ -518,6 +521,7 @@ mod tests {
         assert_eq!(slot(api::LIVE_SEND_MSG), AccountType::Main);
         assert_eq!(slot(api::LIVE_EMOTICONS), AccountType::Main);
         assert_eq!(slot(api::LIVE_LIKE_REPORT), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_CONTRIBUTION_RANK), AccountType::Main);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);

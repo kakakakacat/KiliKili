@@ -764,7 +764,7 @@ export component AppWindow inherits Window {
 
                 VerticalLayout {
                     visible: current-tab == 2;
-                    HotEntrances {
+                    if PopularFeed.show-entrances: HotEntrances {
                         rank => {
                             // Flutter：首页有分区标签就切过去。
                             current-tab = 3;

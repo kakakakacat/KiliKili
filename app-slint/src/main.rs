@@ -304,6 +304,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         feeds::debug_select_live_area(n);
     }
     let store = std::rc::Rc::new(store::Store::open());
+    // 重试、代理、证书、HTTP/2 按设置定一次（#624，基线重启生效）。
+    bili_api::http::TransportConfig::install_default(
+        bili_api::http::TransportConfig::from_settings(&store.settings()),
+    );
     // 错误日志（#614）：开关重启生效，越早装 panic hook 越好。
     error_log::install(&store);
     theme::install(&app, store.clone());

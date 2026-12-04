@@ -143,6 +143,7 @@ pub fn install(app: &AppWindow) {
             );
             align_lines(&mut flow, width, align);
             ReplyTextLayout {
+                truncated: flow.truncated,
                 content_width: flow.runs.iter().map(|r| r.x + r.width).fold(0., f32::max),
                 height: flow.height,
                 line_height: flow.line_height,
@@ -362,6 +363,8 @@ pub struct Flow {
     pub runs: Vec<Run>,
     pub height: f32,
     pub line_height: f32,
+    /// 超过 `max_lines` 被截掉了（评论折叠行数的「查看更多」，#621）。
+    pub truncated: bool,
 }
 
 /// 每个输出都是单行 Text，命中宽度不包含尾随空白。
@@ -419,6 +422,7 @@ pub fn layout(
                     line += 1;
                 }
                 if max_lines > 0 && line >= max_lines {
+                    flow.truncated = true;
                     continue;
                 }
                 for span in unit {
@@ -648,6 +652,15 @@ mod tests {
         let mut flow = layout(vec![plain("ab")], 100., 0, measure);
         align_lines(&mut flow, 100., 0);
         assert!(flow.runs[0].x.abs() < 0.01);
+    }
+
+    #[test]
+    fn max_lines_marks_truncated() {
+        let measure = |t: &str, _| (10. * t.chars().count() as f32, 10.);
+        let three = || vec![plain("a\nb\nc")];
+        assert!(layout(three(), 100., 2, measure).truncated);
+        assert!(!layout(three(), 100., 3, measure).truncated);
+        assert!(!layout(three(), 100., 0, measure).truncated);
     }
 
     fn plain(text: &str) -> Span {

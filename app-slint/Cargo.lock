@@ -550,6 +550,7 @@ dependencies = [
  "bili-domain",
  "bili-grpc",
  "bili-protocol",
+ "bili-store",
  "brotli",
  "flate2",
  "futures-util",
@@ -587,9 +588,11 @@ dependencies = [
 name = "bili-domain"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "regex",
  "serde",
  "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]

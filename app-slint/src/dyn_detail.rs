@@ -346,6 +346,8 @@ fn show(card: DynCard, fresh: bool) {
             ui.set_forward_count(forward.unwrap_or_default().into());
             ui.set_like_count(like.unwrap_or_default().into());
         }
+        // 动态设置「动态/专栏详情页展示底部操作栏」（#621，基线 `showDynActionBar`）。
+        ui.set_show_action_bar(crate::store::current_settings().bool("showDynActionBar"));
         ui.set_phase(FeedPhase::Ready);
         Some(ui.get_tab())
     })
@@ -396,6 +398,7 @@ fn open_reply(card: &DynCard, count: &str, active: bool) {
             },
             up_mid,
             None,
+            None,
             count,
             active,
         );
@@ -425,6 +428,7 @@ fn open_reply(card: &DynCard, count: &str, active: bool) {
                         kind: t.kind,
                     },
                     up_mid,
+                    None,
                     None,
                     &count,
                     active,

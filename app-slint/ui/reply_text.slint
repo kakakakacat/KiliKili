@@ -18,7 +18,7 @@ export struct ReplyTextRun {
     emote: int,
 }
 // content-width：最宽那一行的右端（#556 私信气泡按内容收窄）。
-export struct ReplyTextLayout { runs: [ReplyTextRun], height: float, line-height: float, content-width: float }
+export struct ReplyTextLayout { runs: [ReplyTextRun], height: float, line-height: float, content-width: float, truncated: bool }
 
 export global ReplyTextEngine {
     // 最后一个参数是对齐：0 靠左、1 居中、2 靠右（#495）。
@@ -42,6 +42,8 @@ export component ReplyText inherits Rectangle {
     // 默认 0：首选宽度 0，由使用处给宽。
     in property <length> measure-width;
     private property <ReplyTextLayout> flow: ReplyTextEngine.layout(root.spans, root.width / 1px, root.max-lines, root.font-family, root.font-size / 1px, root.align);
+    // 超过 `max-lines` 被截掉了（评论折叠行数的「查看更多」，#621）。
+    out property <bool> truncated: flow.truncated;
     min-width: 0px;
     preferred-width: root.measure-width > 0 ? ReplyTextEngine.layout(root.spans, root.measure-width / 1px, root.max-lines, root.font-family, root.font-size / 1px, 0).content-width * 1px : 0px;
     height: flow.height * 1px;

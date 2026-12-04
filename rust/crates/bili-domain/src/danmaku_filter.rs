@@ -40,3 +40,50 @@ pub struct FilterRule {
     pub kind: i64,
     pub filter: String,
 }
+
+/// 用户标签新增时真正发给服务端的 `filter`：UID 的 CRC32 十六进制串（小写、
+/// 不补零），与弹幕的 `mid_hash` 同源，引擎拿它直接比对（基线
+/// `DanmakuBlockController.danmakuFilterAdd`：`getCrc32(ascii.encode(uid))
+/// .toRadixString(16)`）。
+#[must_use]
+pub fn user_filter(uid: &str) -> String {
+    format!("{:x}", crc32fast::hash(uid.as_bytes()))
+}
+
+/// 新增 / 编辑框「确定」时的校验（基线 `_showAddDialog`）：与打开时的内容
+/// 相同（新增时打开内容是空串）就不发，给出提示。注意基线只比较「是否与
+/// 初值相同」，编辑时清空再确定**会**发出空规则——照抄。
+///
+/// # Errors
+/// 返回要提示的文案。
+pub fn check_input(input: &str, initial: &str) -> Result<(), &'static str> {
+    if input != initial {
+        Ok(())
+    } else if input.is_empty() {
+        Err("输入内容不能为空")
+    } else {
+        Err("输入内容与上次相同")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{check_input, user_filter};
+
+    #[test]
+    fn user_filter_is_unpadded_lowercase_crc32() {
+        // CRC-32/ISO-HDLC 的标准校验值。
+        assert_eq!(user_filter("123456789"), "cbf43926");
+        // 高位为 0 时不补零（Dart `toRadixString(16)`）。
+        assert!(!user_filter("1").starts_with('0'));
+        assert_eq!(user_filter("1"), "83dcefb7");
+    }
+
+    #[test]
+    fn input_check_matches_baseline() {
+        assert_eq!(check_input("", ""), Err("输入内容不能为空"));
+        assert_eq!(check_input("a", "a"), Err("输入内容与上次相同"));
+        assert_eq!(check_input("b", "a"), Ok(()));
+        assert_eq!(check_input("", "a"), Ok(()));
+    }
+}

@@ -65,6 +65,35 @@ impl FilterRules {
         })
     }
 
+    /// 按云端规则（弹幕屏蔽页同步下来的那一份）编译，基线
+    /// `RuleFilter.fromRuleTypeEntries`：正则两端是 `/` 时去掉（`^/(.*)/$`），
+    /// 关键词与用户原样。
+    ///
+    /// 与 [`Self::compile`] 不同，**这里逐条放弃**两端语义不同或编不过的
+    /// 正则，返回被放弃的条数：Flutter 冻结后没有「整条降级回 Dart」可退，
+    /// 整份拒绝等于一条规则都不生效，比少一条更糟。调用方要把条数告诉用户。
+    #[must_use]
+    pub fn from_user_rules(
+        keywords: &[String],
+        patterns: &[String],
+        uids: &[String],
+    ) -> (Self, usize) {
+        let mut regexes = Vec::with_capacity(patterns.len());
+        let mut skipped = 0;
+        for (index, raw) in patterns.iter().enumerate() {
+            match compile_user_pattern(strip_slashes(raw), &format!("第 {index} 条正则")) {
+                Ok(r) => regexes.push(r),
+                Err(_) => skipped += 1,
+            }
+        }
+        let rules = Self {
+            keywords: keywords.to_vec(),
+            regexes,
+            uids: uids.iter().cloned().collect(),
+        };
+        (rules, skipped)
+    }
+
     /// 规则条数。基线的 `filters.count`：为 0 时整个过滤步骤跳过。
     #[must_use]
     pub fn len(&self) -> usize {
@@ -85,6 +114,15 @@ impl FilterRules {
     }
 }
 
+/// 基线 `RegExp(r'^/(.*)/$')`：整串以 `/` 开头、以 `/` 结尾（至少两个字符）
+/// 时取中间；Dart 的 `.` 不跨行，中间含换行就不剥。
+fn strip_slashes(raw: &str) -> &str {
+    raw.strip_prefix('/')
+        .and_then(|r| r.strip_suffix('/'))
+        .filter(|inner| !inner.contains(['\n', '\r', '\u{2028}', '\u{2029}']))
+        .unwrap_or(raw)
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
@@ -98,6 +136,34 @@ mod tests {
             mid_hash: mid_hash.to_owned(),
             ..DanmakuElem::default()
         }
+    }
+
+    #[test]
+    fn user_rules_strip_slashes_and_skip_divergent_patterns() {
+        let s = |v: &str| v.to_owned();
+        let (rules, skipped) = FilterRules::from_user_rules(
+            &[s("广告")],
+            &[s("/^前方/"), s("高能$"), s(r"\d+"), s("/a\nb/")],
+            &[s("deadbeef")],
+        );
+        // `\d` 两端语义不同，放弃；其余三条生效。
+        assert_eq!(skipped, 1);
+        assert_eq!(rules.len(), 5);
+        assert!(rules.removes(&elem("前方注意", "x")));
+        assert!(rules.removes(&elem("这里高能", "x")));
+        assert!(rules.removes(&elem("有广告", "x")));
+        assert!(rules.removes(&elem("无关", "deadbeef")));
+        // 中间有换行的不剥斜杠（Dart 的 `.` 不跨行），按原串当正则。
+        assert!(rules.removes(&elem("/a\nb/", "x")));
+        assert!(!rules.removes(&elem("123", "x")));
+    }
+
+    #[test]
+    fn strip_slashes_follows_baseline_pattern() {
+        assert_eq!(super::strip_slashes("/abc/"), "abc");
+        assert_eq!(super::strip_slashes("//"), "");
+        assert_eq!(super::strip_slashes("/"), "/");
+        assert_eq!(super::strip_slashes("abc/"), "abc/");
     }
 
     #[test]

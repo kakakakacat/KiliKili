@@ -43,6 +43,8 @@ export struct VideoCard {
     // 点击要打开的普通视频；空串 = 不响应。哪些卡能进视频页由 Rust 判
     // （`FeedVideoItem::video_bvid` / `RcmdItem::video_bvid`）。
     bvid: string,
+    // 右下角带 ⋮ 按钮，点了喊 `more`（首页直播卡的「不感兴趣」，#576）。
+    menu: bool,
 }
 
 export global CardText {
@@ -81,6 +83,10 @@ export component CoverCard inherits Rectangle {
     // 其余列表的行为不变。
     in property <bool> tappable;
     callback tapped();
+    // `item.menu` 时右下角 ⋮ 被点（#576）。
+    callback more();
+    // ⋮ 按钮占的宽度（日期挨在它左边，同 Flutter 的 trailing）。
+    property <length> more-w: item.menu ? 24px : 0px;
     // 文字离卡片左右缘的距离：无卡片档与封面左缘对齐。
     property <length> inset: flat ? 0px : 8px;
 
@@ -204,7 +210,7 @@ export component CoverCard inherits Rectangle {
 
         if !skeleton: Rectangle {
             date-label := Text {
-                x: parent.width - self.width - inset;
+                x: parent.width - self.width - inset - more-w;
                 y: 6px + Theme.title-font-size * Theme.title-line-height * 1.5 - self.height / 2;
                 text: item.date;
                 font-size: 11px;
@@ -232,7 +238,7 @@ export component CoverCard inherits Rectangle {
             Text {
                 x: inset;
                 y: 6px;
-                width: parent.width - 2 * inset - (item.date == "" ? 0 : date-label.width + 6px);
+                width: parent.width - 2 * inset - more-w - (item.date == "" ? 0 : date-label.width + 6px);
                 height: Theme.title-font-size * Theme.title-line-height * 2;
                 text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
                 font-size: Theme.title-font-size;
@@ -251,12 +257,36 @@ export component CoverCard inherits Rectangle {
 
     touch := TouchArea {
         enabled: !skeleton;
+        // 写在 ⋮ 前面：后写的元素在上层，先拿到点击。
         mouse-cursor: item.bvid != "" || tappable ? pointer : default;
         clicked => {
             if item.bvid != "" {
                 Nav.open-video(item.bvid);
             } else if tappable {
                 root.tapped();
+            }
+        }
+    }
+
+    // ⋮（基线 `Icons.more_vert_outlined`，17）：与日期同一行、贴右边。
+    if !skeleton && item.menu: Rectangle {
+        x: parent.width - self.width - max(0px, inset - 4px);
+        y: text-area.y + 6px + Theme.title-font-size * Theme.title-line-height * 1.5 - self.height / 2;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: more-touch.has-hover ? Theme.hover-fill : transparent;
+        Image {
+            source: @image-url("icons/more_vert.svg");
+            colorize: Theme.outline;
+            width: 17px;
+            height: 17px;
+        }
+
+        more-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.more();
             }
         }
     }

@@ -70,6 +70,19 @@ pub enum Kind {
         precise: u32,
         suffix: &'static str,
     },
+    /// 范围写在这里的滑杆（基线 `showVolumeDialog`：设置项表里没有范围，或
+    /// 显示的与存的差一个倍数）。显示值 = 存的值 × `scale`，写回时除回去并按
+    /// `store_precise` 取整（基线 `(rawValue / 100).toPrecision(2)`）。
+    RangeSlider {
+        key: &'static str,
+        min: f64,
+        max: f64,
+        divisions: Option<u32>,
+        precise: u32,
+        suffix: &'static str,
+        scale: f64,
+        store_precise: u32,
+    },
     /// 双滑杆对话框（基线 `DualSliderDialog`）：两项共用范围（取第一项的约束）。
     DualSlider {
         keys: [&'static str; 2],
@@ -123,6 +136,11 @@ pub struct Item {
     pub toast: Option<&'static str>,
     /// 写入成功后要做的事（基线各项的 `onChanged` / `onSelected`）。
     pub on_change: Option<fn()>,
+    /// 普通项右边的当前值（基线 `NormalModel.getTrailing`，如「弹幕行高」）。
+    pub trailing: Option<fn(&Settings) -> String>,
+    /// 单行输入框（[`Kind::Input`]）多一个删掉这一项的按钮，值是按钮上的字
+    /// （基线「屏蔽评论@数量」的「禁用」）。
+    pub remove_label: Option<&'static str>,
 }
 
 impl Item {
@@ -133,6 +151,8 @@ impl Item {
             kind,
             toast: None,
             on_change: None,
+            trailing: None,
+            remove_label: None,
         }
     }
 
@@ -148,6 +168,16 @@ impl Item {
 
     pub const fn toast(mut self, t: &'static str) -> Self {
         self.toast = Some(t);
+        self
+    }
+
+    pub const fn trailing(mut self, f: fn(&Settings) -> String) -> Self {
+        self.trailing = Some(f);
+        self
+    }
+
+    pub const fn remove_button(mut self, label: &'static str) -> Self {
+        self.remove_label = Some(label);
         self
     }
 

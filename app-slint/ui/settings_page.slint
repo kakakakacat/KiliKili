@@ -104,12 +104,15 @@ export global SettingsUi {
     callback dialog-cancel();
     // 退出登录确认框的「仅登出」。
     callback dialog-extra();
+    // 单行输入框左边的「禁用」（#621「屏蔽评论@数量」）：空串不显示。
+    in property <string> dialog-remove-label;
+    callback dialog-remove();
     callback slider-moved(int, float);
 }
 
 // 分隔线以下的一行（基线 `ListTile`：leading 图标、标题 titleMedium、副标题
 // labelMedium outline 色）。
-component Tile inherits Rectangle {
+export component Tile inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon;
     in property <string> title;
@@ -170,7 +173,7 @@ component Tile inherits Rectangle {
 
 // 开关（基线 Material `Switch`，缩到 0.8）。只画，不吃点击：点击由所在的行或
 // 分栏开关的那块处理。
-component Toggle inherits Rectangle {
+export component Toggle inherits Rectangle {
     in property <bool> on;
     width: 42px;
     height: 26px;
@@ -197,6 +200,15 @@ component ItemRow inherits VerticalLayout {
         subtitle: root.item.subtitle;
         clicked => {
             SettingsUi.item-tap(root.index);
+        }
+        // 右边的当前值（基线 `NormalModel.getTrailing`，如「弹幕行高」）。
+        if root.item.value != "": VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.item.value;
+                font-size: 14px;
+                color: Theme.on-surface;
+            }
         }
     }
     if root.item.kind == 1: Tile {
@@ -870,6 +882,12 @@ export component SettingsDialogLayer inherits Rectangle {
                 padding-right: 16px;
                 alignment: end;
                 spacing: 4px;
+                if SettingsUi.dialog == 6 && SettingsUi.dialog-remove-label != "": DlgButton {
+                    text: SettingsUi.dialog-remove-label;
+                    clicked => {
+                        SettingsUi.dialog-remove();
+                    }
+                }
                 if SettingsUi.dialog != 9: DlgButton {
                     text: SettingsUi.dialog == 8 ? "点错了" : "取消";
                     tint: Theme.outline;
@@ -888,7 +906,7 @@ export component SettingsDialogLayer inherits Rectangle {
                     }
                 }
                 DlgButton {
-                    text: SettingsUi.busy ? "正在登出…" : SettingsUi.dialog == 8 || SettingsUi.dialog == 9 ? "确认" : "确定";
+                    text: SettingsUi.busy ? "正在登出…" : SettingsUi.dialog == 8 || SettingsUi.dialog == 9 || SettingsUi.dialog-remove-label != "" ? "确认" : "确定";
                     enabled: !SettingsUi.busy;
                     clicked => {
                         SettingsUi.dialog-ok();

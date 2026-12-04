@@ -84,8 +84,10 @@ pub struct EntryInfo {
     pub source: Option<SourceInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ep: Option<EpInfo>,
-    /// 空降片段、字幕、看点、音量均衡：随下载③（#645）各自定型，这里原样
-    /// 读写。
+    /// 空降片段、字幕、看点、音量均衡：原样读写（不认识的键也保留）；写入
+    /// 时的形状由 `bili_api::download`（`segments_json` / `volume_json`）与
+    /// `bili_api::download::update`（`subtitles_json` / `view_points_json`）
+    /// 照基线 `toJson` 拼。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub segments: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

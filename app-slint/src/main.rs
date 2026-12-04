@@ -311,6 +311,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     download::install(store.clone());
     let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
     let session = std::sync::Arc::new(session::Session::new(credentials));
+    // 离线缓存任务引擎（#644）。
+    download::install_engine(rt.handle().clone(), session.clone());
     // 本地屏蔽集合要在首页取数之前读出来（#431）。
     blacklist::install(
         &app,
@@ -566,6 +568,11 @@ fn schedule_nav(app: &AppWindow) {
                 // `report=n` / `delete=n`，只开面板、不发请求。
                 if let Some(app) = weak.upgrade() {
                     reply_write::debug_run(&app, a);
+                }
+            } else if action.starts_with("shutdown") {
+                // 定时关闭（#648），见 `player::shutdown::debug_run`。
+                if let Some(app) = weak.upgrade() {
+                    player::shutdown::debug_run(&app, &action);
                 }
             } else if action == "sponsor-post" {
                 // 打开空降助手的提交面板（#388 出图用）。

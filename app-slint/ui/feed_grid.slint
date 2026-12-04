@@ -48,6 +48,8 @@ export component FeedGrid inherits Rectangle {
     callback load-more();
     callback retry();
     callback capacity-changed(int);
+    // 带 ⋮ 的卡片（`VideoCard.menu`）点了 ⋮ 喊 `more(下标)`（#576）。
+    callback more(int);
     // 打开后，没有 BV 号的卡片点了喊 `tapped(下标)`（直播卡，#573）。
     in property <bool> tappable;
     callback tapped(int);
@@ -148,6 +150,9 @@ export component FeedGrid inherits Rectangle {
                     tappable: root.tappable;
                     tapped => {
                         root.tapped(r * cols + c);
+                    }
+                    more => {
+                        root.more(r * cols + c);
                     }
                     x: pad + c * (cell-w + gap-x) + margin;
                     y: head + top;

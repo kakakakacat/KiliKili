@@ -81,6 +81,13 @@ pub fn parse_decimal(text: &str) -> Option<f64> {
     t.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
+/// 「弹幕行高」输入框的值（基线 `_showDmHeightDialog`：`max(1.0,
+/// double.parse(text).toPrecision(1))`）。解析不了时 `None`（基线弹异常文案）。
+#[must_use]
+pub fn danmaku_line_height(text: &str) -> Option<f64> {
+    parse_decimal(text).map(|v| to_precision(v, 1).max(1.0))
+}
+
 /// 小数在输入框里的初值，照 Dart `double.toString`：整数也带 `.0`（`4.0`）。
 #[must_use]
 pub fn decimal_text(v: f64) -> String {
@@ -107,10 +114,68 @@ pub fn multi_toggle(selected: &mut Vec<usize>, k: usize) {
     ordered_toggle(selected, k);
 }
 
+/// 「音量均衡」的「自定义参数」（基线 `AudioNormalization.custom` 存的 `'3'`
+/// 是对话框里的选项值，选了之后存的是输入的参数串）。
+pub const AUDIO_NORM_CUSTOM: &str = "3";
+
+/// 「音量均衡」对话框的选项值（基线 `audioNormalization` 里的 `Set`）：
+/// 禁用 `0`、dynaudnorm `1`、（不是兜底那一问时）loudnorm `2`、当前值（已有的
+/// 不重复）、自定义 `3`，按插入顺序去重。
+#[must_use]
+pub fn audio_norm_choices(current: &str, fallback: bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |v: &str| {
+        if !out.iter().any(|x| x == v) {
+            out.push(v.to_owned());
+        }
+    };
+    push("0");
+    push("1");
+    if !fallback {
+        push("2");
+    }
+    push(current);
+    push(AUDIO_NORM_CUSTOM);
+    out
+}
+
+/// 自定义参数里有没有 loudnorm 段（基线 `loudnormRegExp = 'loudnorm=([^,]+)'`
+/// 的 `hasMatch`）：有就接着问「服务器无 loudnorm 配置时使用」。
+#[must_use]
+pub fn has_loudnorm(param: &str) -> bool {
+    const KEY: &str = "loudnorm=";
+    param.match_indices(KEY).any(|(i, _)| {
+        param[i + KEY.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c != ',')
+    })
+}
+
+/// 选了「音量均衡」的哪一项之后要不要接着问兜底（基线：选了 loudnorm `2`，
+/// 或主设置的自定义参数里带 loudnorm）。
+#[must_use]
+pub fn audio_norm_asks_fallback(value: &str, custom: bool, fallback: bool) -> bool {
+    if custom {
+        !fallback && has_loudnorm(value)
+    } else {
+        value == "2"
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::float_cmp)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn danmaku_line_height_rounds_and_floors_at_one() {
+        assert_eq!(danmaku_line_height("1.66"), Some(1.7));
+        assert_eq!(danmaku_line_height("0.5"), Some(1.0));
+        assert_eq!(danmaku_line_height("2"), Some(2.0));
+        assert_eq!(danmaku_line_height(""), None);
+        assert_eq!(danmaku_line_height("abc"), None);
+    }
 
     #[test]
     fn decimal_input_follows_baseline_formatter() {
@@ -169,6 +234,27 @@ mod tests {
         assert_eq!(o, vec![2, 0, 1]);
         ordered_toggle(&mut o, 2);
         assert_eq!(o, vec![0, 1]);
+    }
+
+    #[test]
+    fn audio_norm_choices_follow_baseline_set() {
+        assert_eq!(audio_norm_choices("0", false), ["0", "1", "2", "3"]);
+        assert_eq!(audio_norm_choices("2", true), ["0", "1", "2", "3"]);
+        assert_eq!(audio_norm_choices("0", true), ["0", "1", "3"]);
+        assert_eq!(
+            audio_norm_choices("dynaudnorm=g=3", false),
+            ["0", "1", "2", "dynaudnorm=g=3", "3"]
+        );
+        assert!(has_loudnorm("loudnorm=I=-16"));
+        assert!(has_loudnorm("x,loudnorm=I"));
+        assert!(!has_loudnorm("loudnorm="));
+        assert!(!has_loudnorm("loudnorm=,x"));
+        assert!(!has_loudnorm("dynaudnorm"));
+        assert!(audio_norm_asks_fallback("2", false, false));
+        assert!(audio_norm_asks_fallback("2", false, true));
+        assert!(!audio_norm_asks_fallback("1", false, false));
+        assert!(audio_norm_asks_fallback("loudnorm=I=-16", true, false));
+        assert!(!audio_norm_asks_fallback("loudnorm=I=-16", true, true));
     }
 
     #[test]

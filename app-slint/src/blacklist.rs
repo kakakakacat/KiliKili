@@ -81,12 +81,10 @@ pub fn feed_filter_settings() -> FeedFilterSettings {
     crate::store::current_settings().feed_filter(blocked_mids())
 }
 
-/// 评论区的过滤设置：同上。
-pub fn reply_filter_settings() -> ReplyFilterSettings {
-    ReplyFilterSettings {
-        blocked_mids: blocked_mids(),
-        ..ReplyFilterSettings::default()
-    }
+/// 评论区的过滤设置：黑名单同上，其余取评论设置（#621，
+/// `Settings::reply_filter`）。`intro` 是稿件简介（「屏蔽复制简介评论」）。
+pub fn reply_filter_settings(intro: Option<String>) -> ReplyFilterSettings {
+    crate::store::current_settings().reply_filter(blocked_mids(), intro)
 }
 
 /// 把 `mids` 并进集合（去重、保持加入顺序），返回有没有变。

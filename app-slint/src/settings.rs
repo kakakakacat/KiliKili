@@ -9,7 +9,8 @@
 //!   右栏显示选中的分类（打开时选中「隐私设置」，同基线）。宽窄由页面判断
 //!   （ui/settings_page.slint）。
 //! - **各分类的设置项**逐页填进 [`items_of`]：隐私（[`privacy`]）与推荐流
-//!   （[`recommend`]）是 #616，音视频（[`video`]）是 #617，其余随 #618–#628；没填之前右栏 / 二级页
+//!   （[`recommend`]）是 #616，音视频（[`video`]）是 #617，播放器（[`play`]）是
+//!   #618，其余随 #619–#628；没填之前右栏 / 二级页
 //!   提示「还没迁移过来」与对应的单号。设置搜索随 #629，现在点了只提示。
 //! - **通用控件**（[`item`]）：普通项、开关、分栏开关、弹出选择、单选、选一个或
 //!   自定义、多选、有序多选、滑杆、双滑杆、文本输入。值按设置项表
@@ -31,18 +32,32 @@
 //! （第 0 类，[`privacy`]）的 buvid 框：`settings-buvid-random=k` 点第 k 行的
 //! 「随机」、`settings-buvid-set=k:文本` 填第 k 行（「确定」会真的改 buvid，配
 //! `KK_CREDENTIALS` 用）。推荐流设置是第 1 类（[`recommend`]），音视频设置是第 2 类（[`video`]，
-//! #617；「CDN 设置」用 `settings-tap=3` 打开，开着测速时会真的下载样片）。
+//! #617；「CDN 设置」用 `settings-tap=3` 打开，开着测速时会真的下载样片），
+//! 播放器设置是第 3 类（[`play`]，#618；调试构建里第 2 行是「音量均衡」），它的
+//! 两个子页「倍速设置」（[`speed`]，页号 82）与「全屏 SuperChat 设置」（[`fs_sc`]，
+//! 页号 83）是 #619，调试入口 `settings-speed…` / `settings-fs-sc…` 见各自模块。
+//! 弹幕设置是第 4 类（[`dm`]，#620；第 2 行在桌面端是「弹幕行高」），它的
+//! 「弹幕屏蔽」进弹幕屏蔽页（[`dm_block`]，页号 84），调试入口 `settings-dm-block…`。
+//! 评论设置是第 5 类（[`reply`]，#621；第 6 行起在 Android 上多一行「哔哩发评反诈」），
+//! 动态设置是第 6 类（[`dynamics`]，#621；`settings-tap=0` 打开检查周期输入框）。
 
+mod dm;
+pub mod dm_block;
+mod dynamics;
+mod fs_sc;
 pub mod item;
+mod play;
 mod privacy;
 mod recommend;
+mod reply;
+mod speed;
 mod video;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use bili_domain::settings::{SettingValue, Settings, control, spec};
+use bili_domain::settings::{SettingType, SettingValue, Settings, control, spec};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -153,6 +168,25 @@ enum Dialog {
         title: &'static str,
         text: String,
     },
+    /// 选项由分类模块自己算的单选（「音量均衡」，[`play`]）：点了关框、调
+    /// `on_pick`。
+    Choice {
+        title: String,
+        options: Vec<String>,
+        selected: i32,
+        on_pick: fn(usize),
+    },
+    /// 由分类模块自己处理的单行输入框（「音量均衡」的自定义参数，[`play`]）：
+    /// 「确定」关框、把输入交给 `on_ok`。
+    Prompt {
+        title: String,
+        text: String,
+        /// 输入框里的灰字（倍速设置「添加倍速」的「自定义倍速」，[`speed`]）。
+        hint: &'static str,
+        /// 输入框右边的单位（动态设置「检查周期」的 `min`，[`dynamics`]）。
+        suffix: &'static str,
+        on_ok: fn(String),
+    },
     /// buvid 设置（[`privacy`]）：每行一个输入框，行的内容在 `model` 里由界面
     /// 双向绑定改写。
     Buvid {
@@ -248,12 +282,16 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         close_top();
     });
     ui.on_dialog_extra(|| logout_confirmed(false));
+    ui.on_dialog_remove(dialog_remove);
     ui.on_slider_moved(|which, v| slider_moved(which, f64::from(v)));
     ui.on_buvid_random(|k| {
         if let Some(k) = index(k) {
             privacy::random(k);
         }
     });
+    speed::install(app);
+    fs_sc::install(app);
+    dm_block::install(app, &store);
     STATE.set(Some(State {
         window: app.as_weak(),
         store,
@@ -264,6 +302,11 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         dialog: Dialog::None,
         busy: false,
     }));
+}
+
+/// 设置页以外的地方改一项设置（播放器上切弹幕开关，#620）。返回写没写进去。
+pub fn set_setting(key: &str, value: impl Into<SettingValue>) -> bool {
+    with_state(|s| s.store.clone()).is_some_and(|store| store.set_setting(key, value))
 }
 
 /// 打开设置首页（`app.slint` 的 `open-page(80)` 调）：右栏回到第一个分类
@@ -280,6 +323,10 @@ fn open() {
 /// 露出了某一页（`nav.rs` 调）：回到首页时重看有没有账号（在账号管理页登出、
 /// 登录回来）。
 pub fn page_shown(p: i32) {
+    // 离开弹幕屏蔽页：规则存下来、交给弹幕层（#620）。
+    if p != dm_block::PAGE {
+        dm_block::leave();
+    }
     if p == HOME_PAGE {
         refresh_account();
     }
@@ -300,6 +347,10 @@ fn items_of(category: usize) -> Vec<Item> {
         0 => privacy::items(),
         1 => recommend::items(),
         2 => video::items(),
+        3 => play::items(),
+        4 => dm::items(),
+        5 => reply::items(),
+        6 => dynamics::items(),
         DEMO => demo_items(),
         _ => Vec::new(),
     }
@@ -382,7 +433,11 @@ fn row(it: &Item, s: &Settings) -> SettingItem {
                 .into();
             r.options = strings(labels.iter().map(|l| (*l).to_owned()));
         }
-        _ => {}
+        _ => {
+            if let Some(f) = it.trailing {
+                r.value = f(s).into();
+            }
+        }
     }
     r
 }
@@ -396,6 +451,8 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
     let mut selected = -1;
     let mut marks: Vec<i32> = Vec::new();
     let mut subtitles: Vec<String> = Vec::new();
+    // 单行输入框左边多一个「删掉这一项」的按钮（「屏蔽评论@数量」的「禁用」）。
+    let mut remove_label = "";
     match &s.dialog {
         Dialog::None => {}
         Dialog::SelectStr { row } => {
@@ -432,6 +489,7 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
             title = dialog_title.to_owned();
             ui.set_input_suffix(suffix.into());
             ui.set_input_hint(SharedString::new());
+            remove_label = it.remove_label.unwrap_or_default();
         }
         Dialog::Select { row, values } => {
             let Some(it) = item(*row) else { return };
@@ -578,6 +636,30 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
             (*t).clone_into(&mut title);
             body.clone_into(&mut text);
         }
+        Dialog::Choice {
+            title: t,
+            options: o,
+            selected: sel,
+            ..
+        } => {
+            kind = 1;
+            t.clone_into(&mut title);
+            options.clone_from(o);
+            selected = *sel;
+        }
+        Dialog::Prompt {
+            title: t,
+            text: x,
+            hint,
+            suffix,
+            ..
+        } => {
+            kind = 6;
+            t.clone_into(&mut title);
+            x.clone_into(&mut text);
+            ui.set_input_suffix((*suffix).into());
+            ui.set_input_hint((*hint).into());
+        }
         Dialog::Buvid { .. } => {
             kind = 10;
             "buvid".clone_into(&mut title);
@@ -590,6 +672,7 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
     ui.set_dialog_selected(selected);
     ui.set_dialog_marks(ModelRc::new(VecModel::from(marks)));
     ui.set_dialog_subtitles(strings(subtitles));
+    ui.set_dialog_remove_label(remove_label.into());
     ui.set_busy(s.busy);
 }
 
@@ -602,9 +685,23 @@ struct SliderSpec {
     divisions: Option<u32>,
     precise: u32,
     suffix: &'static str,
+    /// 显示值 = 存的值 × `scale`（[`Kind::RangeSlider`]）；别的滑杆是 1。
+    scale: f64,
+    /// 写回时的精度（只对 `scale != 1` 有用）。
+    store_precise: u32,
 }
 
 impl SliderSpec {
+    /// 滑杆上的值换回存的值。
+    fn stored(&self, v: f64) -> f64 {
+        #[allow(clippy::float_cmp)] // 1 是字面量，没有误差
+        if self.scale == 1.0 {
+            v
+        } else {
+            control::to_precision(v / self.scale, self.store_precise)
+        }
+    }
+
     fn step(&self) -> f64 {
         self.divisions
             .filter(|n| *n > 0)
@@ -613,6 +710,29 @@ impl SliderSpec {
 }
 
 fn slider_spec(it: &Item) -> Option<SliderSpec> {
+    if let Kind::RangeSlider {
+        key,
+        min,
+        max,
+        divisions,
+        precise,
+        suffix,
+        scale,
+        store_precise,
+    } = it.kind
+    {
+        return Some(SliderSpec {
+            keys: [key, key],
+            dual: None,
+            min,
+            max,
+            divisions,
+            precise,
+            suffix,
+            scale,
+            store_precise,
+        });
+    }
     let (keys, dual, divisions, precise, suffix) = match it.kind {
         Kind::Slider {
             key,
@@ -638,7 +758,27 @@ fn slider_spec(it: &Item) -> Option<SliderSpec> {
         divisions,
         precise,
         suffix,
+        scale: 1.0,
+        store_precise: precise,
     })
+}
+
+/// 滑杆读的值：整数项按整数读（「倾斜角度阈值」）。
+#[allow(clippy::cast_precision_loss)] // 设置里的整数远小于 2^53
+fn slider_read(s: &Settings, key: &str) -> f64 {
+    match spec(key).map(|sp| sp.ty) {
+        Some(SettingType::Int) => s.int(key) as f64,
+        _ => s.double(key),
+    }
+}
+
+/// 滑杆写回的值：整数项取整（基线 `res.toInt()`），别的存小数。
+#[allow(clippy::cast_possible_truncation)] // 滑杆范围都很小
+fn slider_value(key: &str, v: f64) -> SettingValue {
+    match spec(key).map(|sp| sp.ty) {
+        Some(SettingType::Int) => SettingValue::Int(v as i64),
+        _ => SettingValue::Double(v),
+    }
 }
 
 /// 点了第 `row` 行（分栏开关是整行那块）。
@@ -699,11 +839,11 @@ fn tap(row: usize) {
             set_input(&initial(&settings));
             Dialog::Input { row }
         }
-        Kind::Slider { .. } | Kind::DualSlider { .. } => {
+        Kind::Slider { .. } | Kind::DualSlider { .. } | Kind::RangeSlider { .. } => {
             let Some(sl) = slider_spec(&it) else { return };
             Dialog::Slider {
                 row,
-                v: sl.keys.map(|k| settings.double(k)),
+                v: sl.keys.map(|k| slider_read(&settings, k) * sl.scale),
             }
         }
     };
@@ -779,6 +919,21 @@ fn popup_pick(row: usize, k: usize) {
 fn dialog_pick(k: usize) {
     if with_state(|s| matches!(s.dialog, Dialog::Cdn { .. })) == Some(true) {
         video::cdn_picked(k);
+        return;
+    }
+    let choice = with_state(|s| match s.dialog {
+        Dialog::Choice {
+            ref options,
+            on_pick,
+            ..
+        } if k < options.len() => Some(on_pick),
+        _ => None,
+    })
+    .flatten();
+    if let Some(on_pick) = choice {
+        with_state(|s| s.dialog = Dialog::None);
+        on_pick(k);
+        render();
         return;
     }
     let str_row = with_state(|s| match s.dialog {
@@ -890,7 +1045,9 @@ fn dialog_ok() {
         | Dialog::Select { .. }
         | Dialog::SelectStr { .. }
         | Dialog::Cdn { .. }
+        | Dialog::Choice { .. }
         | Dialog::Info { .. } => {}
+        Dialog::Prompt { on_ok, .. } => on_ok(input_text()),
         Dialog::Input { row } => input_ok(row),
         Dialog::Buvid { targets, model } => privacy::save(&targets, &model),
         Dialog::CustomInput { row } => {
@@ -944,12 +1101,12 @@ fn dialog_ok() {
                     // 两项一起写，提示只出一次（基线 `putAll` 后一条 toast）。
                     let store = with_state(|s| s.store.clone());
                     if let Some(store) = store
-                        && store.set_setting(sl.keys[0], v[0])
+                        && store.set_setting(sl.keys[0], slider_value(sl.keys[0], v[0]))
                     {
-                        write(row, sl.keys[1], SettingValue::Double(v[1]));
+                        write(row, sl.keys[1], slider_value(sl.keys[1], v[1]));
                     }
                 } else {
-                    write(row, sl.keys[0], SettingValue::Double(v[0]));
+                    write(row, sl.keys[0], slider_value(sl.keys[0], sl.stored(v[0])));
                 }
             }
         }
@@ -1006,6 +1163,28 @@ fn input_ok(row: usize) {
     }
 }
 
+/// 单行输入框左边的「禁用」：删掉这一项、关框（基线 `onChanged()` 写 null）。
+fn dialog_remove() {
+    let Some((store, it)) = with_state(|s| {
+        let Dialog::Input { row } = s.dialog else {
+            return None;
+        };
+        let it = *s.items.get(row)?;
+        s.dialog = Dialog::None;
+        Some((s.store.clone(), it))
+    })
+    .flatten() else {
+        return;
+    };
+    if let Kind::Input { key, .. } = it.kind {
+        store.remove_setting(key);
+        if let Some(f) = it.on_change {
+            f();
+        }
+    }
+    render();
+}
+
 fn row_key(row: usize) -> Option<&'static str> {
     with_state(|s| match s.items.get(row)?.kind {
         Kind::Switch { key, .. }
@@ -1015,6 +1194,7 @@ fn row_key(row: usize) -> Option<&'static str> {
         | Kind::MultiSelect { key, .. }
         | Kind::OrderedMultiSelect { key, .. }
         | Kind::Slider { key, .. }
+        | Kind::RangeSlider { key, .. }
         | Kind::Text { key, .. }
         | Kind::SelectStr { key, .. }
         | Kind::OrderedStr { key, .. }
@@ -1027,6 +1207,14 @@ fn row_key(row: usize) -> Option<&'static str> {
 
 /// 关掉最上面的对话框（返回键、点遮罩、「取消」）。登出请求在路上时不关。
 pub fn close_top() -> bool {
+    // 弹幕屏蔽页的输入框与确认框（#620）。
+    if dm_block::close_top() {
+        return true;
+    }
+    // 倍速设置的底部菜单（#619）。
+    if speed::close_menu() {
+        return true;
+    }
     let closed = with_state(|s| {
         if matches!(s.dialog, Dialog::None) {
             return false;
@@ -1098,6 +1286,15 @@ pub fn debug_run(action: &str) -> bool {
         return false;
     };
     let arg = |p: &str| rest.strip_prefix(p);
+    if let Some(r) = arg("-speed") {
+        return speed::debug_run(r);
+    }
+    if let Some(r) = arg("-fs-sc") {
+        return fs_sc::debug_run(r);
+    }
+    if let Some(r) = arg("-dm-block") {
+        return dm_block::debug_run(r);
+    }
     if rest.is_empty() {
         if let Some(app) = window() {
             app.invoke_open_page(HOME_PAGE);
@@ -1143,6 +1340,8 @@ pub fn debug_run(action: &str) -> bool {
         close_top();
     } else if rest == "-extra" {
         logout_confirmed(false);
+    } else if rest == "-remove" {
+        dialog_remove();
     } else if rest == "-logout" {
         ask_logout();
     } else if let Some(k) = arg("-buvid-random=").and_then(|n| n.parse().ok()) {
@@ -1305,6 +1504,7 @@ mod tests {
                 | Kind::MultiSelect { key, .. }
                 | Kind::OrderedMultiSelect { key, .. }
                 | Kind::Slider { key, .. }
+                | Kind::RangeSlider { key, .. }
                 | Kind::Text { key, .. }
                 | Kind::SelectStr { key, .. }
                 | Kind::OrderedStr { key, .. }

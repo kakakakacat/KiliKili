@@ -362,3 +362,44 @@ fn player_info_uses_wire_insertion_order_not_sorted_key_order() {
     let playback = decode_play_url(&bytes, 80, "baseUrl", false).expect("取流应解码");
     assert_eq!(playback.url.as_deref(), Some("first"));
 }
+
+/// #646：列表状态机吃真实解码结果，请求参数原样落到协议枚举值上。
+#[test]
+fn queue_consumes_decoded_playlist_and_builds_requests() {
+    use bili_domain::audio_queue::{
+        AudioListOrder, AudioOpenArgs, AudioPageLoad, AudioPlaylistSource, AudioQueue, AudioStart,
+    };
+    let bytes = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/audio/playlist.raw.pb"),
+    )
+    .expect("读取冻结 fixture");
+    let (mut queue, start) = AudioQueue::open(AudioOpenArgs {
+        oid: 123,
+        item_type: 1,
+        source: AudioPlaylistSource::AudioCard,
+        extra_id: Some(4),
+        ..Default::default()
+    });
+    assert_eq!(start, AudioStart::FetchPlayUrl);
+    assert!(queue.set_order(AudioListOrder::OrderReverse));
+    let req: AudioPlaylistRequest = queue.query(AudioPageLoad::Init).expect("init 请求").into();
+    assert_eq!(req.id, 123);
+    assert_eq!(req.source, Some(pb::PlaylistSource::AudioCard as i32));
+    assert_eq!(req.order, pb::ListOrder::OrderReverse as i32);
+    assert_eq!(
+        req.anchor.as_ref().map(|a| a.sub_id.clone()),
+        Some(vec![123])
+    );
+    assert_eq!(req.extra_id, Some(4));
+
+    let page = decode_playlist(&bytes).expect("列表应解码");
+    assert!(queue.apply(AudioPageLoad::Init, page));
+    assert_eq!(queue.index(), Some(0));
+    // fixture 是 reach_end：没有下一页，但能往前翻。
+    assert!(queue.query(AudioPageLoad::Next).is_none());
+    let prev: AudioPlaylistRequest = queue.query(AudioPageLoad::Prev).expect("上一页请求").into();
+    assert_eq!(prev.next.as_deref(), Some("previous-page"));
+    assert!(prev.anchor.is_none() && prev.source.is_none());
+    assert_eq!(prev.extra_id, Some(4));
+}

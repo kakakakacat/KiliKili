@@ -1,0 +1,112 @@
+[
+  {
+    "case": "文字：链接 + 表情 + 未知表情",
+    "msg_type": 1,
+    "content": "{\"content\": \"看这个 https://b23.tv/xxxxxxx [doge][不存在]\"}"
+  },
+  {
+    "case": "图片",
+    "msg_type": 2,
+    "content": "{\"url\": \"https://i0.example.invalid/bfs/im/a.png\", \"width\": 1080, \"height\": 1920, \"imageType\": \"png\", \"original\": 1, \"size\": 123.0}"
+  },
+  {
+    "case": "自定义表情（走图片）",
+    "msg_type": 6,
+    "content": "{\"url\": \"https://i0.example.invalid/bfs/emote/b.gif\", \"width\": 120, \"height\": 120}"
+  },
+  {
+    "case": "撤回",
+    "msg_type": 5,
+    "content": "7000000000000000001"
+  },
+  {
+    "case": "分享 V2 相簿",
+    "msg_type": 7,
+    "content": "{\"source\": 2, \"id\": 100001, \"author\": \"作者甲\", \"title\": \"相簿标题\", \"thumb\": \"https://i0.example.invalid/c.jpg\"}"
+  },
+  {
+    "case": "分享 V2 视频（只有字符串 aid，没有 bvid）",
+    "msg_type": 7,
+    "content": "{\"source\": 5, \"id\": \"170001\", \"author\": \"作者乙\", \"title\": \"视频标题\", \"thumb\": \"https://i0.example.invalid/d.jpg\"}"
+  },
+  {
+    "case": "分享 V2 专栏（带 headline）",
+    "msg_type": 7,
+    "content": "{\"source\": 6, \"id\": 200001, \"author\": \"作者丙\", \"title\": \"专栏标题\", \"headline\": \"副标题\", \"thumb\": \"https://i0.example.invalid/e.jpg\"}"
+  },
+  {
+    "case": "分享 V2 动态（数字作者）",
+    "msg_type": 7,
+    "content": "{\"source\": 11, \"id\": \"900000000000000001\", \"author\": 12345, \"title\": \"动态标题\"}"
+  },
+  {
+    "case": "分享 V2 番剧",
+    "msg_type": 7,
+    "content": "{\"source\": 16, \"id\": 300001, \"author\": \"番剧\", \"title\": \"第1话\"}"
+  },
+  {
+    "case": "分享 V2 不认识的来源",
+    "msg_type": 7,
+    "content": "{\"source\": 8, \"id\": 1, \"title\": \"音乐\"}"
+  },
+  {
+    "case": "通知消息",
+    "msg_type": 10,
+    "content": "{\"title\": \"通知标题\", \"text\": \"正文\", \"modules\": [{\"title\": \"项目\", \"detail\": \"内容\"}], \"jump_uri\": \"bilibili://video/1\", \"jump_text\": \"\", \"jump_uri_2\": \"\", \"jump_uri_3\": \"https://www.bilibili.com/\", \"jump_text_3\": \"去看看\"}"
+  },
+  {
+    "case": "视频卡",
+    "msg_type": 11,
+    "content": "{\"bvid\": \"BV1xx411c7mD\", \"cover\": \"https://i0.example.invalid/f.jpg\", \"times\": 3725, \"title\": \"视频卡标题\", \"attach_msg\": {\"content\": \"附带文字 [doge]\"}}"
+  },
+  {
+    "case": "视频卡（失效）",
+    "msg_type": 11,
+    "content": "{\"bvid\": \"BV1xx411c7mE\", \"cover\": \"https://i0.example.invalid/g.jpg\", \"times\": 0, \"title\": \"不显示\"}"
+  },
+  {
+    "case": "专栏卡",
+    "msg_type": 12,
+    "content": "{\"rid\": 400001, \"image_urls\": [\"https://i0.example.invalid/h1.jpg\", \"https://i0.example.invalid/h2.jpg\"], \"title\": \"专栏卡标题\", \"summary\": \"\"}"
+  },
+  {
+    "case": "图片卡",
+    "msg_type": 13,
+    "content": "{\"pic_url\": \"https://i0.example.invalid/i.jpg\", \"jump_url\": \"https://www.bilibili.com/blackboard/x.html\"}"
+  },
+  {
+    "case": "图片卡（无跳转）",
+    "msg_type": 13,
+    "content": "{\"pic_url\": \"https://i0.example.invalid/j.jpg\", \"jump_url\": \"\"}"
+  },
+  {
+    "case": "通用分享卡（直播）",
+    "msg_type": 14,
+    "content": "{\"source\": \"直播\", \"sourceID\": \"500001\", \"cover\": \"https://i0.example.invalid/k.jpg\", \"title\": \"直播间标题\", \"author\": \"主播\"}"
+  },
+  {
+    "case": "通用分享卡（非直播，画原文）",
+    "msg_type": 14,
+    "content": "{\"source\": \"音乐\", \"sourceID\": \"1\"}"
+  },
+  {
+    "case": "16 号多子卡",
+    "msg_type": 16,
+    "content": "{\"main_title\": \"本周推荐\", \"sub_cards\": [{\"cover_url\": \"https://i0.example.invalid/l.jpg\", \"field1\": \"子卡一\", \"field2\": \"UP\", \"field3\": \"1万播放\", \"jump_url\": \"https://www.bilibili.com/video/BV1xx411c7mF\"}, {\"cover_url\": \"https://i0.example.invalid/m.jpg\", \"field1\": \"子卡二\", \"field2\": \"\", \"field3\": \"\", \"jump_url\": \"https://example.invalid/page\"}]}"
+  },
+  {
+    "case": "提示条",
+    "msg_type": 18,
+    "content": "{\"content\": \"[{\\\"text\\\": \\\"第一行\\\"}, {\\\"text\\\": \\\"第二行\\\"}]\"}"
+  },
+  {
+    "case": "不支持的种类",
+    "msg_type": 12345,
+    "content": "{}"
+  },
+  {
+    "case": "文字缺字段（画原文 + 错误）",
+    "msg_type": 1,
+    "content": "{}"
+  }
+]

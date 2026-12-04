@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/pages/common/common_list_controller.dart';
@@ -24,9 +23,6 @@ class WhisperDetailController
 
   int? msgSeqno;
 
-  /// 表情转图片的规则。每页都可能带新的，累加。
-  List<ImEmote>? eInfos;
-
   @override
   void onInit() {
     super.onInit();
@@ -45,7 +41,6 @@ class WhisperDetailController
     if (msgs.isNotEmpty) {
       msgSeqno = msgs.last.msgSeqno;
       msgs.removeWhere((e) => e.kind == ImMsgKind.drawBack);
-      (eInfos ??= <ImEmote>[]).addAll(response.response.emotes);
     }
     return false;
   }
@@ -68,14 +63,17 @@ class WhisperDetailController
   /// **这条一次都不会自动重发**（Rust 侧定级 `Unsafe`）。`devId` 由
   /// `RustIm.sendMessage` 在这一次调用内生成一次——服务端拿它去重，
   /// 每次重新生成等于告诉服务端「这是新的一条」。
+  ///
+  /// [picContent] 是 [RustIm.pictureContent] 组好的图片内容；`content`
+  /// 的 JSON 组装都在 Rust（issue #550）。
   Future<void> sendMsg({
     String? message,
-    Map? picMsg,
+    String? picContent,
     required VoidCallback onClearText,
     ImMsgKind? kind,
     int? index,
   }) async {
-    assert((message != null) ^ (picMsg != null));
+    assert((message != null) ^ (picContent != null));
     if (_isSending) return;
     _isSending = true;
     feedBack();
@@ -87,7 +85,7 @@ class WhisperDetailController
     }
     final isDrawBack = kind == ImMsgKind.drawBack;
     final msgKind =
-        kind ?? (picMsg != null ? ImMsgKind.picture : ImMsgKind.text);
+        kind ?? (picContent != null ? ImMsgKind.picture : ImMsgKind.text);
     final msgType = RustIm.msgTypeOf(msgKind);
     if (msgType == null) {
       SmartDialog.showToast('不支持发送这种消息');
@@ -99,8 +97,8 @@ class WhisperDetailController
       receiverId: mid!,
       msgType: msgType,
       content: isDrawBack
-          ? message!
-          : jsonEncode(picMsg ?? {"content": message!}),
+          ? RustIm.drawBackContent(loadingState.value.data![index!].msgKey)
+          : picContent ?? RustIm.textContent(message!),
     );
     SmartDialog.dismiss();
     if (res.isSuccess) {
@@ -119,6 +117,7 @@ class WhisperDetailController
           msgSeqno: item.msgSeqno,
           timestamp: item.timestamp,
           content: item.content,
+          body: item.body,
         );
         loadingState.refresh();
         SmartDialog.showToast('撤回成功');
@@ -144,7 +143,6 @@ class WhisperDetailController
   @override
   Future<void> onRefresh() {
     msgSeqno = null;
-    eInfos = null;
     scrollController.jumpToTop();
     return super.onRefresh();
   }

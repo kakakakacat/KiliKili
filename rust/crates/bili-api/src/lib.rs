@@ -52,6 +52,7 @@ pub mod grpc_reply;
 pub mod grpc_space;
 pub mod history;
 pub mod http;
+pub mod im_content;
 pub mod lenient;
 pub mod live;
 pub mod live_danmaku;

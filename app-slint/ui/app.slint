@@ -110,6 +110,8 @@ export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detai
 import { WhisperSettingPage, WhisperSetting } from "whisper_setting.slint";
 export { WhisperSetting } from "whisper_setting.slint";
 import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
+import { SettingsPage, SettingCategoryPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
+export { SettingsUi, SettingCategory, SettingItem, SettingBuvidRow } from "settings_page.slint";
 export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
 import { ContactPage } from "contact.slint";
 import { PmShareLayer, PmShare } from "pm_share.slint";
@@ -373,6 +375,8 @@ export component AppWindow inherits Window {
             Fav.open();
         } else if p == 39 {
             DynFeed.opened();
+        } else if p == 80 {
+            SettingsUi.open();
         }
     }
 
@@ -1246,6 +1250,18 @@ export component AppWindow inherits Window {
             }
         }
 
+        // 设置首页与分类二级页（#615）。
+        if page == 80: SettingsPage {
+            back => {
+                root.back();
+            }
+        }
+        if page == 81: SettingCategoryPage {
+            back => {
+                root.back();
+            }
+        }
+
         // 直播搜索（#574）：常驻，从直播间返回时输入与结果都还在。
         live-search-page := LiveSearchPage {
             visible: page == 72;
@@ -1382,6 +1398,12 @@ export component AppWindow inherits Window {
 
     // 收到的赞的长按菜单与确认框、系统通知的删除确认框（src/msg_like.rs，#555）。
     MsgLikeLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // 设置页的对话框（src/settings.rs，#615）。
+    if (page == 80 || page == 81) && SettingsUi.dialog != 0: SettingsDialogLayer {
         width: 100%;
         height: 100%;
     }

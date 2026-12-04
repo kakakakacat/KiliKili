@@ -29,6 +29,7 @@ pub mod login;
 pub mod match_info;
 pub mod mine;
 pub mod msg;
+pub mod msg_nav;
 pub mod music;
 pub mod pgc;
 pub mod pgc_home;

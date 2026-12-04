@@ -1008,3 +1008,120 @@ pub fn feed_unread_flags(
 ) -> Vec<bool> {
     domain::feed_unread_flags(&times, last_view_at, unread_count, offset, latest)
 }
+
+// ------------------------------------------- 点开去哪与入口红点（#551）
+
+/// 系统通知正文一段的种类。见 `bili_domain::msg_nav::SysMsgLink`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SysMsgSegmentKind {
+    /// 普通文字。
+    Plain,
+    /// 走应用内 scheme 路由，地址在 `url`。
+    Url,
+    /// 视频页，`aid` 与 `bvid` 都给。
+    Video,
+    /// 动态详情，id 在 `dyn_id`。
+    DynamicId,
+}
+
+/// 系统通知正文的一段。
+#[derive(Debug, Clone)]
+pub struct SysMsgSegment {
+    pub kind: SysMsgSegmentKind,
+    pub text: String,
+    pub url: Option<String>,
+    pub aid: Option<i64>,
+    pub bvid: Option<String>,
+    pub dyn_id: Option<String>,
+}
+
+/// 系统通知正文切成文字与链接，规则在 `bili_api::msg_text`。
+#[flutter_rust_bridge::frb(sync)]
+pub fn sys_msg_segments(content: String) -> Vec<SysMsgSegment> {
+    bili_api::msg_text::sys_msg_segments(&content)
+        .into_iter()
+        .map(sys_msg_segment)
+        .collect()
+}
+
+fn sys_msg_segment(s: bili_domain::msg_nav::SysMsgSegment) -> SysMsgSegment {
+    use bili_domain::msg_nav::SysMsgLink;
+    let mut out = SysMsgSegment {
+        kind: SysMsgSegmentKind::Plain,
+        text: s.text,
+        url: None,
+        aid: None,
+        bvid: None,
+        dyn_id: None,
+    };
+    match s.link {
+        None => {}
+        Some(SysMsgLink::Url(u)) => {
+            out.kind = SysMsgSegmentKind::Url;
+            out.url = Some(u);
+        }
+        Some(SysMsgLink::Video { aid, bvid }) => {
+            out.kind = SysMsgSegmentKind::Video;
+            out.aid = Some(aid);
+            out.bvid = Some(bvid);
+        }
+        Some(SysMsgLink::Dynamic(id)) => {
+            out.kind = SysMsgSegmentKind::DynamicId;
+            out.dyn_id = Some(id);
+        }
+    }
+    out
+}
+
+/// 点一条「收到的赞」之后做什么。见 `bili_domain::msg_nav::LikeTapKind`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LikeTapKind {
+    /// 进点赞详情页，`uri` 有效时一并带上。
+    Detail,
+    /// 按 `uri` 直接跳。
+    Open,
+    /// 点了没反应。
+    Ignore,
+}
+
+#[derive(Debug, Clone)]
+pub struct LikeTap {
+    pub kind: LikeTapKind,
+    /// 只在有效时给出。
+    pub uri: Option<String>,
+}
+
+/// 「收到的赞」点一条去哪，规则在 `bili_domain::msg_nav::like_tap`。
+#[flutter_rust_bridge::frb(sync)]
+pub fn like_tap(counts: Option<i64>, native_uri: Option<String>) -> LikeTap {
+    use bili_domain::msg_nav as nav;
+    let t = nav::like_tap(counts, native_uri.as_deref());
+    LikeTap {
+        kind: match t.kind {
+            nav::LikeTapKind::Detail => LikeTapKind::Detail,
+            nav::LikeTapKind::Open => LikeTapKind::Open,
+            nav::LikeTapKind::None => LikeTapKind::Ignore,
+        },
+        uri: t.uri,
+    }
+}
+
+/// 消息入口红点这一轮怎么变。
+#[derive(Debug, Clone)]
+pub struct MsgBadge {
+    /// 有一项查询失败：保留上次的值。
+    pub keep: bool,
+    /// 要显示的文字，`None` 不显示。
+    pub text: Option<String>,
+}
+
+/// 私信与消息中心的未读（各自已按勾选算好，`None` 是查询失败）合成入口
+/// 红点，规则在 `bili_domain::msg_nav::msg_badge`。
+#[flutter_rust_bridge::frb(sync)]
+pub fn msg_badge(pm: Option<i64>, feed: Option<i64>) -> MsgBadge {
+    let b = bili_domain::msg_nav::msg_badge(&[pm, feed]);
+    MsgBadge {
+        keep: b.keep,
+        text: b.text,
+    }
+}

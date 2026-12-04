@@ -24,6 +24,8 @@ percent-encoding = "2.3"
 reqwest = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+# 系统通知正文切段（msg_text），与基线同一条正则。
+regex.workspace = true
 # 只为重试之间的退避等待。传输实现已经要求调用方在 Tokio 运行时上跑
 # （reqwest 需要它的反应器），不是为此新引入的运行时依赖。
 tokio = { workspace = true, optional = true }

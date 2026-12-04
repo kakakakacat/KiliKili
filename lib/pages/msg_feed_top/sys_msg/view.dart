@@ -11,7 +11,6 @@ import 'package:kilikili/http/loading_state.dart';
 import 'package:kilikili/services/rust/rust_msg.dart';
 import 'package:kilikili/pages/msg_feed_top/sys_msg/controller.dart';
 import 'package:kilikili/utils/app_scheme.dart';
-import 'package:kilikili/utils/id_utils.dart';
 import 'package:kilikili/utils/page_utils.dart';
 import 'package:kilikili/utils/platform_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -27,10 +26,6 @@ class SysMsgPage extends StatefulWidget {
 
 class _SysMsgPageState extends State<SysMsgPage> {
   final _sysMsgController = Get.put(SysMsgController());
-
-  static final RegExp _urlRegExp = RegExp(
-    r'#\{([^}]*)\}\{([^}]*)\}|https?:\/\/[^\s/\$.?#].[^\s]*|www\.[^\s/\$.?#].[^\s]*|【(.*?)】|（(\d+)）',
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -145,102 +140,45 @@ class _SysMsgPageState extends State<SysMsgPage> {
     }
   }
 
+  /// 正文切段与每段去哪由 Rust 给（`RustMsg.sysMsgSegments`，#551），
+  /// 这里只按种类上色、接点击。
   InlineSpan _buildContent(ThemeData theme, String content) {
-    final List<InlineSpan> spanChildren = <InlineSpan>[];
-    content.splitMapJoin(
-      _urlRegExp,
-      onMatch: (Match match) {
-        final matchStr = match[0]!;
-        if (matchStr.startsWith('#')) {
-          try {
-            final url = match[2]!.replaceAll('"', '');
-            spanChildren.add(
-              TextSpan(
-                text: match[1],
-                style: TextStyle(color: theme.colorScheme.primary),
-                recognizer: NoDeadlineTapGestureRecognizer()
-                  ..onTap = () {
-                    try {
-                      PiliScheme.routePushFromUrl(url);
-                    } catch (err) {
-                      SmartDialog.showToast(err.toString());
-                    }
-                  },
-              ),
-            );
-          } catch (e) {
-            spanChildren.add(TextSpan(text: matchStr));
-          }
-        } else if (matchStr.startsWith('【')) {
-          try {
-            final isBV = match[3]!.startsWith('BV');
-            final int validAv;
-            final String validBv;
-            if (isBV) {
-              validBv = match[3]!;
-              validAv = IdUtils.bv2av(validBv);
-            } else {
-              validAv = int.parse(match[3]!);
-              validBv = IdUtils.av2bv(validAv);
-            }
-            spanChildren
-              ..add(const TextSpan(text: '【'))
-              ..add(
-                TextSpan(
-                  text: match[3],
-                  style: TextStyle(color: theme.colorScheme.primary),
-                  recognizer: NoDeadlineTapGestureRecognizer()
-                    ..onTap = () {
-                      PiliScheme.videoPush(validAv, validBv);
-                    },
-                ),
-              )
-              ..add(const TextSpan(text: '】'));
-          } catch (e) {
-            spanChildren.add(TextSpan(text: matchStr));
-          }
-        } else if (matchStr.startsWith('（')) {
-          try {
-            final dynId = match[4]!; // check dynId
-            spanChildren
-              ..add(const TextSpan(text: '（'))
-              ..add(
-                TextSpan(
-                  text: '查看动态',
-                  style: TextStyle(color: theme.colorScheme.primary),
-                  recognizer: NoDeadlineTapGestureRecognizer()
-                    ..onTap = () {
-                      PageUtils.pushDynFromId(id: dynId).catchError(
-                        (err) => SmartDialog.showToast(err.toString()),
-                      );
-                    },
-                ),
-              )
-              ..add(const TextSpan(text: '）'));
-          } catch (e) {
-            spanChildren.add(TextSpan(text: matchStr));
-          }
-        } else {
-          spanChildren.add(
-            TextSpan(
-              text: '\u{1F517}网页链接',
-              style: TextStyle(color: theme.colorScheme.primary),
+    final linkStyle = TextStyle(color: theme.colorScheme.primary);
+    return TextSpan(
+      children: [
+        for (final seg in RustMsg.sysMsgSegments(content))
+          switch (seg.kind) {
+            SysMsgSegmentKind.plain => TextSpan(text: seg.text),
+            SysMsgSegmentKind.url => TextSpan(
+              text: seg.text,
+              style: linkStyle,
               recognizer: NoDeadlineTapGestureRecognizer()
                 ..onTap = () {
-                  PiliScheme.routePushFromUrl(matchStr);
+                  try {
+                    PiliScheme.routePushFromUrl(seg.url!);
+                  } catch (err) {
+                    SmartDialog.showToast(err.toString());
+                  }
                 },
             ),
-          );
-        }
-        return '';
-      },
-      onNonMatch: (String nonMatchStr) {
-        spanChildren.add(
-          TextSpan(text: nonMatchStr),
-        );
-        return '';
-      },
+            SysMsgSegmentKind.video => TextSpan(
+              text: seg.text,
+              style: linkStyle,
+              recognizer: NoDeadlineTapGestureRecognizer()
+                ..onTap = () => PiliScheme.videoPush(seg.aid!, seg.bvid!),
+            ),
+            SysMsgSegmentKind.dynamicId => TextSpan(
+              text: seg.text,
+              style: linkStyle,
+              recognizer: NoDeadlineTapGestureRecognizer()
+                ..onTap = () {
+                  PageUtils.pushDynFromId(id: seg.dynId!).catchError(
+                    (err) => SmartDialog.showToast(err.toString()),
+                  );
+                },
+            ),
+          },
+      ],
     );
-    return TextSpan(children: spanChildren);
   }
 }

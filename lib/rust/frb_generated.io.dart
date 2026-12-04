@@ -1893,6 +1893,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LikeListResult dco_decode_like_list_result(dynamic raw);
 
   @protected
+  LikeTap dco_decode_like_tap(dynamic raw);
+
+  @protected
+  LikeTapKind dco_decode_like_tap_kind(dynamic raw);
+
+  @protected
   LikeTotal dco_decode_like_total(dynamic raw);
 
   @protected
@@ -2544,6 +2550,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SysMsgItem> dco_decode_list_sys_msg_item(dynamic raw);
 
   @protected
+  List<SysMsgSegment> dco_decode_list_sys_msg_segment(dynamic raw);
+
+  @protected
   List<TimelineDay> dco_decode_list_timeline_day(dynamic raw);
 
   @protected
@@ -2885,6 +2894,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MiscContext dco_decode_misc_context(dynamic raw);
+
+  @protected
+  MsgBadge dco_decode_msg_badge(dynamic raw);
 
   @protected
   MsgContext dco_decode_msg_context(dynamic raw);
@@ -4903,6 +4915,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SysMsgItem dco_decode_sys_msg_item(dynamic raw);
+
+  @protected
+  SysMsgSegment dco_decode_sys_msg_segment(dynamic raw);
+
+  @protected
+  SysMsgSegmentKind dco_decode_sys_msg_segment_kind(dynamic raw);
 
   @protected
   SysNotifyResult dco_decode_sys_notify_result(dynamic raw);
@@ -7451,6 +7469,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LikeListResult sse_decode_like_list_result(SseDeserializer deserializer);
 
   @protected
+  LikeTap sse_decode_like_tap(SseDeserializer deserializer);
+
+  @protected
+  LikeTapKind sse_decode_like_tap_kind(SseDeserializer deserializer);
+
+  @protected
   LikeTotal sse_decode_like_total(SseDeserializer deserializer);
 
   @protected
@@ -8336,6 +8360,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SysMsgItem> sse_decode_list_sys_msg_item(SseDeserializer deserializer);
 
   @protected
+  List<SysMsgSegment> sse_decode_list_sys_msg_segment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<TimelineDay> sse_decode_list_timeline_day(SseDeserializer deserializer);
 
   @protected
@@ -8747,6 +8776,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MiscContext sse_decode_misc_context(SseDeserializer deserializer);
+
+  @protected
+  MsgBadge sse_decode_msg_badge(SseDeserializer deserializer);
 
   @protected
   MsgContext sse_decode_msg_context(SseDeserializer deserializer);
@@ -11433,6 +11465,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SysMsgItem sse_decode_sys_msg_item(SseDeserializer deserializer);
+
+  @protected
+  SysMsgSegment sse_decode_sys_msg_segment(SseDeserializer deserializer);
+
+  @protected
+  SysMsgSegmentKind sse_decode_sys_msg_segment_kind(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SysNotifyResult sse_decode_sys_notify_result(SseDeserializer deserializer);
@@ -14752,6 +14792,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_like_tap(LikeTap self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_like_tap_kind(LikeTapKind self, SseSerializer serializer);
+
+  @protected
   void sse_encode_like_total(LikeTotal self, SseSerializer serializer);
 
   @protected
@@ -15940,6 +15986,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_sys_msg_segment(
+    List<SysMsgSegment> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_timeline_day(
     List<TimelineDay> self,
     SseSerializer serializer,
@@ -16496,6 +16548,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_misc_context(MiscContext self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_msg_badge(MsgBadge self, SseSerializer serializer);
 
   @protected
   void sse_encode_msg_context(MsgContext self, SseSerializer serializer);
@@ -19925,6 +19980,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sys_msg_item(SysMsgItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sys_msg_segment(SysMsgSegment self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sys_msg_segment_kind(
+    SysMsgSegmentKind self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_sys_notify_result(

@@ -1536,3 +1536,15 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 `_onSelected` 里的选满逻辑。同步上游时这几条判定改 Rust，不要在 widget 里加回来。
 
 按 §6 只记增量：新增 **+1**（`lib/rust/api/dyn_attach.dart`）；两个宿主文件此前已有实质改动，分类不变。
+
+### 系统通知正文分段、收到的赞跳转与消息入口红点（#551，2026-12-04）
+
+系统通知正文的切段（`#{文字}{链接}`、http / www 链接、`【av/BV】`、`（动态 id）` 与 av↔BV 换算）
+改由 `bili_api::msg_text` 给出「文字 / 链接(去向)」分段，`sys_msg/view.dart` 删掉正则与
+`IdUtils` 换算，只按 `SysMsgSegmentKind` 上色、接点击；收到的赞点一条去哪（`native_uri`
+为空或以 `?` 开头算无效、多人进详情、单人有效才跳）与消息入口红点（两项求和、任一失败保留
+上次值、0 不显示、超过 99 显示 `99+`）在 `bili_domain::msg_nav`，`like_me/view.dart` 与
+`main/controller.dart` 经 FRB `likeTap` / `msgBadge` 调用。同步上游时这几条规则改 Rust，
+不要把正则或判断加回 Dart。
+
+按 §6 只记增量：新增 **+2**（两个 Rust 模块）；三个宿主文件此前已有实质改动，分类不变。

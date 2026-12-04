@@ -60,6 +60,7 @@ pub mod live_socket;
 pub mod login;
 pub mod match_info;
 pub mod msg;
+pub mod msg_text;
 pub mod music;
 pub mod nav;
 pub mod pgc;

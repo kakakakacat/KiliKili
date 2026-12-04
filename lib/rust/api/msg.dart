@@ -8,8 +8,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kilikili/rust/api/transport.dart';
 import 'package:kilikili/rust/api/write.dart';
 
-// These functions are ignored because they are not marked as `pub`: `at_feed`, `cursor`, `flatten`, `im_user_info`, `like_detail`, `like_feed`, `like_item`, `reply_feed`, `split`, `sys_msg_item`, `user`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `at_feed`, `cursor`, `flatten`, `im_user_info`, `like_detail`, `like_feed`, `like_item`, `reply_feed`, `split`, `sys_msg_item`, `sys_msg_segment`, `user`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 取「回复我的」一页。
 Future<ReplyFeedResult> fetchReplyFeed({
@@ -249,6 +249,21 @@ List<bool> feedUnreadFlags({
   offset: offset,
   latest: latest,
 );
+
+/// 系统通知正文切成文字与链接，规则在 `bili_api::msg_text`。
+List<SysMsgSegment> sysMsgSegments({required String content}) =>
+    RustLib.instance.api.crateApiMsgSysMsgSegments(content: content);
+
+/// 「收到的赞」点一条去哪，规则在 `bili_domain::msg_nav::like_tap`。
+LikeTap likeTap({PlatformInt64? counts, String? nativeUri}) => RustLib
+    .instance
+    .api
+    .crateApiMsgLikeTap(counts: counts, nativeUri: nativeUri);
+
+/// 私信与消息中心的未读（各自已按勾选算好，`None` 是查询失败）合成入口
+/// 红点，规则在 `bili_domain::msg_nav::msg_badge`。
+MsgBadge msgBadge({PlatformInt64? pm, PlatformInt64? feed}) =>
+    RustLib.instance.api.crateApiMsgMsgBadge(pm: pm, feed: feed);
 
 /// 「@我的」一页。
 class AtFeed {
@@ -802,6 +817,41 @@ class LikeLatest {
           lastViewAt == other.lastViewAt;
 }
 
+class LikeTap {
+  final LikeTapKind kind;
+
+  /// 只在有效时给出。
+  final String? uri;
+
+  const LikeTap({
+    required this.kind,
+    this.uri,
+  });
+
+  @override
+  int get hashCode => kind.hashCode ^ uri.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LikeTap &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          uri == other.uri;
+}
+
+/// 点一条「收到的赞」之后做什么。见 `bili_domain::msg_nav::LikeTapKind`。
+enum LikeTapKind {
+  /// 进点赞详情页，`uri` 有效时一并带上。
+  detail,
+
+  /// 按 `uri` 直接跳。
+  open,
+
+  /// 点了没反应。
+  ignore,
+}
+
 /// 全部赞，可翻页。
 class LikeTotal {
   final FeedCursor? cursor;
@@ -822,6 +872,31 @@ class LikeTotal {
           runtimeType == other.runtimeType &&
           cursor == other.cursor &&
           items == other.items;
+}
+
+/// 消息入口红点这一轮怎么变。
+class MsgBadge {
+  /// 有一项查询失败：保留上次的值。
+  final bool keep;
+
+  /// 要显示的文字，`None` 不显示。
+  final String? text;
+
+  const MsgBadge({
+    required this.keep,
+    this.text,
+  });
+
+  @override
+  int get hashCode => keep.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MsgBadge &&
+          runtimeType == other.runtimeType &&
+          keep == other.keep &&
+          text == other.text;
 }
 
 /// 一次请求所需的公共参数。
@@ -1335,6 +1410,61 @@ class SysMsgItem {
           title == other.title &&
           content == other.content &&
           timeAt == other.timeAt;
+}
+
+/// 系统通知正文的一段。
+class SysMsgSegment {
+  final SysMsgSegmentKind kind;
+  final String text;
+  final String? url;
+  final PlatformInt64? aid;
+  final String? bvid;
+  final String? dynId;
+
+  const SysMsgSegment({
+    required this.kind,
+    required this.text,
+    this.url,
+    this.aid,
+    this.bvid,
+    this.dynId,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      text.hashCode ^
+      url.hashCode ^
+      aid.hashCode ^
+      bvid.hashCode ^
+      dynId.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SysMsgSegment &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          text == other.text &&
+          url == other.url &&
+          aid == other.aid &&
+          bvid == other.bvid &&
+          dynId == other.dynId;
+}
+
+/// 系统通知正文一段的种类。见 `bili_domain::msg_nav::SysMsgLink`。
+enum SysMsgSegmentKind {
+  /// 普通文字。
+  plain,
+
+  /// 走应用内 scheme 路由，地址在 `url`。
+  url,
+
+  /// 视频页，`aid` 与 `bvid` 都给。
+  video,
+
+  /// 动态详情，id 在 `dyn_id`。
+  dynamicId,
 }
 
 /// 系统通知列表的结果。

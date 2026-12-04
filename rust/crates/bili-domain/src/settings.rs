@@ -52,6 +52,8 @@ pub mod keys {
     pub const ENABLE_COMM_ANTIFRAUD: &str = "enableCommAntifraud";
     pub const BILI_SEND_COMM_ANTIFRAUD: &str = "biliSendCommAntifraud";
     pub const ENABLE_CREATE_DYN_ANTIFRAUD: &str = "enableCreateDynAntifraud";
+    /// 错误日志开关（#614，`bili_store::error_log`），重启生效。
+    pub const ENABLE_LOG: &str = "enableLog";
     pub const PLAY_REPEAT: &str = "playRepeat";
     pub const REMEMBERED_PLAYBACK_SPEED: &str = "rememberedPlaybackSpeed";
     pub const RECORD_SEARCH_HISTORY: &str = "recordSearchHistory";

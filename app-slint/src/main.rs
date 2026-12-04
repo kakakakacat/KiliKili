@@ -24,6 +24,8 @@
 //! - `KK_SEARCH=词`：配合 `KK_PAGE=3` 填搜索框（验联想词），配合
 //!   `KK_PAGE=4` 直接打开结果页（验标签与筛选）。
 //! - `KK_STORE=路径`：本地存储用这个文件，出图时别碰真实的搜索历史（`store.rs`）。
+//!   错误日志（#614）也跟着放到同目录；`KK_NAV=…:error-log-demo|error-log-read|error-log-clear`
+//!   记一条 / 读出 / 清空（`error_log.rs`）。
 //! - `KK_PLAY=<bvid>`：启动后直接打开全窗口播放页（#370），`KK_PLAY_CID`
 //!   指定分 P；`KK_PLAYER_LOG=1` 每秒打印一行后端报告的播放位置；
 //!   `KK_PLAY_PAUSE_MS=n` 播到 n 毫秒暂停一次（出图时露出控制层）；
@@ -179,6 +181,7 @@ mod dyn_publish;
 mod dyn_up;
 mod dyn_vote;
 mod episodes;
+mod error_log;
 mod fav;
 mod fav_detail;
 mod fav_edit;
@@ -293,6 +296,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         feeds::debug_select_live_area(n);
     }
     let store = std::rc::Rc::new(store::Store::open());
+    // 错误日志（#614）：开关重启生效，越早装 panic hook 越好。
+    error_log::install(&store);
     theme::install(&app, store.clone());
     window::install(&app, store.clone());
     let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
@@ -522,6 +527,9 @@ fn schedule_nav(app: &AppWindow) {
                 if let Ok(id) = id.parse() {
                     live_room::open_live_room(id);
                 }
+            } else if action.starts_with("error-log-") {
+                // 错误日志（#614，见 `error_log.rs`）。
+                error_log::debug_run(&action);
             } else if action.starts_with("live-") {
                 if let Some(app) = weak.upgrade() {
                     live_room::debug_run(&app, &action);

@@ -67,6 +67,7 @@ use bili_domain::dyn_card::{
 };
 use bili_domain::dyn_rich::{DynRichAction, DynRichText};
 use bili_domain::dyn_up::DynUpSelect;
+use bili_domain::link_route;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -1531,7 +1532,9 @@ pub fn open_link(url: Option<&str>) {
         return;
     }
     // 话题链接进话题页（#496）。
-    if let Some(id) = bili_domain::dyn_list::topic_link(url) {
+    if let link_route::Route::Open(link_route::LinkTarget::Topic { id }) =
+        link_route::resolve(url, &link_route::LinkContext::default())
+    {
         crate::topic::open(&id, "");
         return;
     }

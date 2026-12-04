@@ -634,66 +634,6 @@ pub fn list_item_target(dyn_id_str: Option<&str>, id: Option<i64>) -> Option<Art
     }
 }
 
-/// 链接里认出来的专栏 / 图文 / 文集（Slint 宿主的链接路由用）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub enum ArticleLink {
-    /// 专栏 cv 号（不带 `cv`）。
-    Read(String),
-    /// 图文 / 动态 id：基线 `_onPushDynDetail` 按动态详情打开（评论区类型
-    /// 12 再转图文页）。
-    Opus(String),
-    /// 文集 id。
-    List(String),
-}
-
-fn leading_digits(s: &str) -> Option<&str> {
-    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
-    (end > 0).then(|| &s[..end])
-}
-
-/// 认链接（基线 `PiliScheme.routePush` 的 `article` / `read` / `opus` 三支）：
-///
-/// - `bilibili://article/{cv}`；
-/// - `*.bilibili.com/read/…rl{id}`（路径含 `readlist`）是文集，其余
-///   `/read/…cv{id}` 是专栏；
-/// - `*.bilibili.com/opus/{id}`、`bilibili://opus/{id}`。
-///
-/// 其余链接（以及认不出 id 的）给 `None`，交回宿主的通用路由。Flutter 的
-/// `PiliScheme` 整体随链接路由单下沉，这里先只收这三种。
-#[must_use]
-pub fn link_target(url: &str) -> Option<ArticleLink> {
-    let url = url.trim();
-    if let Some(rest) = url.strip_prefix("bilibili://article/") {
-        return leading_digits(rest).map(|d| ArticleLink::Read(d.to_owned()));
-    }
-    if let Some(rest) = url.strip_prefix("bilibili://opus/") {
-        let rest = rest.strip_prefix("detail/").unwrap_or(rest);
-        return leading_digits(rest).map(|d| ArticleLink::Opus(d.to_owned()));
-    }
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .or_else(|| url.strip_prefix("//"))?;
-    let (host, path) = rest.split_at(rest.find('/')?);
-    if !(host == "bilibili.com" || host.ends_with(".bilibili.com")) {
-        return None;
-    }
-    let path = path.split(['?', '#']).next().unwrap_or(path);
-    let lower = path.to_ascii_lowercase();
-    if let Some(read) = lower.strip_prefix("/read/") {
-        if read.contains("readlist") {
-            let at = read.find("/rl").map(|i| i + 3)?;
-            return leading_digits(&read[at..]).map(|d| ArticleLink::List(d.to_owned()));
-        }
-        let at = read.find("cv").map(|i| i + 2)?;
-        return leading_digits(&read[at..]).map(|d| ArticleLink::Read(d.to_owned()));
-    }
-    if let Some(opus) = lower.strip_prefix("/opus/") {
-        return leading_digits(opus).map(|d| ArticleLink::Opus(d.to_owned()));
-    }
-    None
-}
-
 /// 文集网页地址（文集页「浏览器打开」，基线 `/read/mobile-readlist/rl{id}`）。
 #[must_use]
 pub fn article_list_url(id: &str) -> String {
@@ -863,24 +803,6 @@ mod tests {
             Some((ArticleKind::Read, "1".to_owned()))
         );
         assert_eq!(list_item_target(None, None), None);
-        assert_eq!(
-            link_target("bilibili://article/40679479?jump_opus=1"),
-            Some(ArticleLink::Read("40679479".to_owned()))
-        );
-        assert_eq!(
-            link_target("https://www.bilibili.com/read/cv123/?a=1"),
-            Some(ArticleLink::Read("123".to_owned()))
-        );
-        assert_eq!(
-            link_target("https://www.bilibili.com/read/mobile-readlist/rl77"),
-            Some(ArticleLink::List("77".to_owned()))
-        );
-        assert_eq!(
-            link_target("//m.bilibili.com/opus/99"),
-            Some(ArticleLink::Opus("99".to_owned()))
-        );
-        assert_eq!(link_target("https://example.com/read/cv1"), None);
-        assert_eq!(link_target("https://www.bilibili.com/video/BV1"), None);
         assert_eq!(
             article_list_url("5"),
             "https://www.bilibili.com/read/mobile-readlist/rl5"

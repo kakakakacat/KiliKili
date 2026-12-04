@@ -32,6 +32,7 @@ pub mod im_content;
 pub mod im_list;
 pub mod im_setting;
 pub mod im_share;
+pub mod link_route;
 pub mod list_retry;
 pub mod live;
 pub mod live_area;

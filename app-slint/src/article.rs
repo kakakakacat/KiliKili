@@ -37,13 +37,14 @@ use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
 use bili_domain::article::{
-    self, ArticleBlock, ArticleBlockKind, ArticleKind, ArticleLink, ArticleLinkCard, ArticleNode,
+    self, ArticleBlock, ArticleBlockKind, ArticleKind, ArticleLinkCard, ArticleNode,
     ArticleNodeKind, ArticlePic, ArticleTap, ArticleTapKind, LinkCardKind, OpusCollection,
 };
 use bili_domain::dyn_card::{DynBlocked, DynCount, DynStat};
 use bili_domain::dynamic::ArticleList;
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::im_share;
+use bili_domain::link_route::{self, LinkContext, LinkTarget, Route};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -271,11 +272,17 @@ pub fn restore(kind: ArticleKind, id: &str) {
 
 /// 链接里认得出专栏 / 图文 / 文集就在应用内打开，返回是否接手了。
 pub fn open_url(url: &str) -> bool {
-    match article::link_target(url) {
-        Some(ArticleLink::Read(id)) => open(ArticleKind::Read, &id),
-        Some(ArticleLink::Opus(id)) => crate::dyn_detail::open_id(&id),
-        Some(ArticleLink::List(id)) => open_list(&id),
-        None => return false,
+    // 判定在 `bili_domain::link_route`（#647）；这里只接专栏 / 文集 / 动态三类，
+    // 其余页面的统一接入见「链接路由②」（#660）。
+    match link_route::resolve(url, &LinkContext::default()) {
+        Route::Open(LinkTarget::Article { cvid }) => open(ArticleKind::Read, &cvid),
+        Route::Open(LinkTarget::ArticleList { id }) => open_list(&id),
+        Route::Open(LinkTarget::Dyn {
+            id: Some(id),
+            rid: None,
+            ..
+        }) => crate::dyn_detail::open_id(&id),
+        _ => return false,
     }
     true
 }

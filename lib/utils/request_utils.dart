@@ -91,7 +91,7 @@ abstract final class RequestUtils {
           senderUid: ownerMid,
           receiverId: receiverId,
           msgType: RustIm.msgTypeOf(ImMsgKind.text)!,
-          content: jsonEncode({"content": message}),
+          content: RustIm.textContent(message!),
         );
         return msgRes.isSuccess;
       } else {

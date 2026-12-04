@@ -9,8 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kilikili/rust/api/transport.dart';
 import 'package:kilikili/rust/api/write.dart';
 
-// These functions are ignored because they are not marked as `pub`: `flatten`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `message_page_from`, `offsets_into`, `options_from`, `page_from`, `session_from`, `settings_from`, `target_from`, `three_dots_from`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `body_from`, `flatten`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `from_result`, `message_page_from`, `msg_target_from`, `offsets_into`, `options_from`, `page_from`, `segments_from`, `session_from`, `settings_from`, `target_from`, `target_kind_from`, `three_dots_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 把 [`ImSettingPage`] 换成协议的 `ImSettingType` 取值。
 ///
@@ -26,6 +26,29 @@ int imSettingType({required ImSettingPage page}) =>
 /// 返回 `None`。
 int? imMsgType({required ImMsgKind kind}) =>
     RustLib.instance.api.crateApiImImMsgType(kind: kind);
+
+/// 文字消息发送时的 `content`。
+String imTextContent({required String text}) =>
+    RustLib.instance.api.crateApiImImTextContent(text: text);
+
+/// 图片消息发送时的 `content`。参数是上传结果与 MIME 子类型。
+String imPictureContent({
+  required String url,
+  PlatformInt64? width,
+  PlatformInt64? height,
+  required String imageType,
+  double? size,
+}) => RustLib.instance.api.crateApiImImPictureContent(
+  url: url,
+  width: width,
+  height: height,
+  imageType: imageType,
+  size: size,
+);
+
+/// 撤回消息发送时的 `content`：被撤回那条的 `msg_key`。
+String imDrawBackContent({required PlatformInt64 msgKey}) =>
+    RustLib.instance.api.crateApiImImDrawBackContent(msgKey: msgKey);
 
 /// 主会话列表那一页的页面类型。
 ///
@@ -349,9 +372,8 @@ class ImKeywordBlockingResult {
 
 /// 一条私信。
 ///
-/// `content` **原样是一段 JSON 字符串**，形状随 `msg_type` 变。不在
-/// Rust 里拆：每一种的画法都是 Widget 的事（AGENTS.md §2 明确留在宿主
-/// 的那一侧）。
+/// `content` 原样留着那段 JSON 字符串，只在 [`ImMsgBody::fallback`] 时
+/// 原文显示；要画的东西都在 [`Self::body`]（issue #550）。
 class ImMessage {
   final PlatformInt64 senderUid;
   final PlatformInt64 receiverId;
@@ -373,6 +395,9 @@ class ImMessage {
   final PlatformInt64 timestamp;
   final String content;
 
+  /// 解好的内容与「点开去哪」。见 `bili_domain::im_content`。
+  final ImMsgBody body;
+
   const ImMessage({
     required this.senderUid,
     required this.receiverId,
@@ -384,6 +409,7 @@ class ImMessage {
     required this.msgSeqno,
     required this.timestamp,
     required this.content,
+    required this.body,
   });
 
   @override
@@ -397,7 +423,8 @@ class ImMessage {
       msgKey.hashCode ^
       msgSeqno.hashCode ^
       timestamp.hashCode ^
-      content.hashCode;
+      content.hashCode ^
+      body.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -413,7 +440,8 @@ class ImMessage {
           msgKey == other.msgKey &&
           msgSeqno == other.msgSeqno &&
           timestamp == other.timestamp &&
-          content == other.content;
+          content == other.content &&
+          body == other.body;
 }
 
 /// 一页私信。
@@ -479,6 +507,119 @@ class ImMessagePageResult {
           errorCode == other.errorCode;
 }
 
+/// 解好的消息内容。按 [`ImMessage::kind`] 只有对应那一块有值；
+/// `fallback` 时原文显示 `content`，`error` 有值时附上调试信息。
+class ImMsgBody {
+  final List<ImTextSegment> text;
+  final ImMsgPicture? picture;
+  final ImMsgCard? card;
+  final ImMsgNotify? notify;
+  final String? tip;
+  final ImMsgPictureCard? pictureCard;
+  final ImMsgMultiCard? multiCard;
+  final bool fallback;
+  final String? error;
+
+  const ImMsgBody({
+    required this.text,
+    this.picture,
+    this.card,
+    this.notify,
+    this.tip,
+    this.pictureCard,
+    this.multiCard,
+    required this.fallback,
+    this.error,
+  });
+
+  @override
+  int get hashCode =>
+      text.hashCode ^
+      picture.hashCode ^
+      card.hashCode ^
+      notify.hashCode ^
+      tip.hashCode ^
+      pictureCard.hashCode ^
+      multiCard.hashCode ^
+      fallback.hashCode ^
+      error.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImMsgBody &&
+          runtimeType == other.runtimeType &&
+          text == other.text &&
+          picture == other.picture &&
+          card == other.card &&
+          notify == other.notify &&
+          tip == other.tip &&
+          pictureCard == other.pictureCard &&
+          multiCard == other.multiCard &&
+          fallback == other.fallback &&
+          error == other.error;
+}
+
+/// 分享 V2 / 视频卡 / 专栏卡 / 直播分享卡共用的卡片。
+class ImMsgCard {
+  final String? cover;
+  final List<String> covers;
+  final String? title;
+  final String? headline;
+  final String? summary;
+
+  /// 「作者 · 类型」，已查好类型名。
+  final String? subtitle;
+
+  /// 视频卡失效（宿主画「内容已失效」与「--:--」）。
+  final bool invalid;
+  final String? duration;
+  final List<ImTextSegment> attach;
+  final ImMsgTarget target;
+
+  const ImMsgCard({
+    this.cover,
+    required this.covers,
+    this.title,
+    this.headline,
+    this.summary,
+    this.subtitle,
+    required this.invalid,
+    this.duration,
+    required this.attach,
+    required this.target,
+  });
+
+  @override
+  int get hashCode =>
+      cover.hashCode ^
+      covers.hashCode ^
+      title.hashCode ^
+      headline.hashCode ^
+      summary.hashCode ^
+      subtitle.hashCode ^
+      invalid.hashCode ^
+      duration.hashCode ^
+      attach.hashCode ^
+      target.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImMsgCard &&
+          runtimeType == other.runtimeType &&
+          cover == other.cover &&
+          covers == other.covers &&
+          title == other.title &&
+          headline == other.headline &&
+          summary == other.summary &&
+          subtitle == other.subtitle &&
+          invalid == other.invalid &&
+          duration == other.duration &&
+          attach == other.attach &&
+          target == other.target;
+}
+
 /// 一条私信是哪一种，按界面的画法分。
 ///
 /// 协议的 `MsgType` 有三十来个取值，这里只列界面有分支的那些，其余
@@ -505,6 +646,267 @@ enum ImMsgKind {
   /// 协议里没有名字的 16，基线按数字单独画一种卡片。
   unnamed16,
   unsupported,
+}
+
+class ImMsgMultiCard {
+  final String mainTitle;
+  final List<ImMsgSubCard> subCards;
+
+  const ImMsgMultiCard({
+    required this.mainTitle,
+    required this.subCards,
+  });
+
+  @override
+  int get hashCode => mainTitle.hashCode ^ subCards.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImMsgMultiCard &&
+          runtimeType == other.runtimeType &&
+          mainTitle == other.mainTitle &&
+          subCards == other.subCards;
+}
+
+class ImMsgNotify {
+  final String title;
+  final String? text;
+  final List<ImMsgNotifyModule> modules;
+  final List<ImMsgNotifyJump> jumps;
+
+  const ImMsgNotify({
+    required this.title,
+    this.text,
+    required this.modules,
+    required this.jumps,
+  });
+
+  @override
+  int get hashCode =>
+      title.hashCode ^ text.hashCode ^ modules.hashCode ^ jumps.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImMsgNotify &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          text == other.text &&
+          modules == other.modules &&
+          jumps == other.jumps;
+}
+
+class ImMsgNotifyJump {
+  /// 空表示宿主显示「查看详情」。
+  final String? text;
+  final ImMsgTarget target;
+
+  const ImMsgNotifyJump({
+    this.text,
+    required this.target,
+  });
+
+  @override
+  int get hashCode => text.hashCode ^ target.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImMsgNotifyJump &&
+          runtimeType == other.runtimeType &&
+          text == other.text &&
+          target == other.target;
+}
+
+class ImMsgNotifyModule {
+  final String title;
+  final String detail;
+
+  const ImMsgNotifyModule({
+    required this.title,
+    required this.detail,
+  });
+
+  @override
+  int get hashCode => title.hashCode ^ detail.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImMsgNotifyModule &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          detail == other.detail;
+}
+
+class ImMsgPicture {
+  final String url;
+  final double width;
+  final double height;
+  final ImMsgTarget target;
+
+  const ImMsgPicture({
+    required this.url,
+    required this.width,
+    required this.height,
+    required this.target,
+  });
+
+  @override
+  int get hashCode =>
+      url.hashCode ^ width.hashCode ^ height.hashCode ^ target.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImMsgPicture &&
+          runtimeType == other.runtimeType &&
+          url == other.url &&
+          width == other.width &&
+          height == other.height &&
+          target == other.target;
+}
+
+class ImMsgPictureCard {
+  final String? picUrl;
+  final ImMsgTarget target;
+
+  const ImMsgPictureCard({
+    this.picUrl,
+    required this.target,
+  });
+
+  @override
+  int get hashCode => picUrl.hashCode ^ target.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImMsgPictureCard &&
+          runtimeType == other.runtimeType &&
+          picUrl == other.picUrl &&
+          target == other.target;
+}
+
+class ImMsgSubCard {
+  final String? cover;
+  final String field1;
+  final String field2;
+  final String field3;
+  final ImMsgTarget target;
+
+  const ImMsgSubCard({
+    this.cover,
+    required this.field1,
+    required this.field2,
+    required this.field3,
+    required this.target,
+  });
+
+  @override
+  int get hashCode =>
+      cover.hashCode ^
+      field1.hashCode ^
+      field2.hashCode ^
+      field3.hashCode ^
+      target.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImMsgSubCard &&
+          runtimeType == other.runtimeType &&
+          cover == other.cover &&
+          field1 == other.field1 &&
+          field2 == other.field2 &&
+          field3 == other.field3 &&
+          target == other.target;
+}
+
+/// 去向的参数，按 [`Self::kind`] 取。
+class ImMsgTarget {
+  final ImMsgTargetKind kind;
+  final PlatformInt64? aid;
+  final String? bvid;
+  final String? cover;
+  final String? id;
+  final PlatformInt64? numId;
+  final String? url;
+  final String? source;
+
+  const ImMsgTarget({
+    required this.kind,
+    this.aid,
+    this.bvid,
+    this.cover,
+    this.id,
+    this.numId,
+    this.url,
+    this.source,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      aid.hashCode ^
+      bvid.hashCode ^
+      cover.hashCode ^
+      id.hashCode ^
+      numId.hashCode ^
+      url.hashCode ^
+      source.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImMsgTarget &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          aid == other.aid &&
+          bvid == other.bvid &&
+          cover == other.cover &&
+          id == other.id &&
+          numId == other.numId &&
+          url == other.url &&
+          source == other.source;
+}
+
+/// 点开去哪。见 `bili_domain::im_content::MsgTargetKind`。
+enum ImMsgTargetKind {
+  /// 点了没反应。
+  none,
+
+  /// 视频页：先用 `bvid` 换 cid 再进。
+  video,
+
+  /// 动态详情，按动态 id。不叫 `Dynamic`：那在 Dart 里是关键字，会被
+  /// 生成成 `dynamic_`。
+  dynamicId,
+
+  /// 动态详情，按相簿 rid。
+  dynamicRid,
+
+  /// 专栏（read）。
+  article,
+
+  /// 番剧，`num_id` 是 ep id。
+  pgc,
+
+  /// 直播间，`num_id` 是房间号。
+  liveRoom,
+
+  /// 应用内 scheme 路由。
+  scheme,
+
+  /// 认不出 BV 号的子卡：先提示，再按网页打开。
+  web,
+
+  /// 看大图。
+  image,
+
+  /// 不认识的分享来源：提示 `source`。
+  unsupportedShare,
 }
 
 /// 私信列表里的一条会话。
@@ -1050,6 +1452,47 @@ class ImShareTarget {
           talkerId == other.talkerId &&
           name == other.name &&
           avatar == other.avatar;
+}
+
+class ImTextSegment {
+  final ImTextSegmentKind kind;
+  final String text;
+  final String? emoteUrl;
+
+  /// 尺寸倍数，基线乘 22 逻辑像素。
+  final int emoteSize;
+
+  const ImTextSegment({
+    required this.kind,
+    required this.text,
+    this.emoteUrl,
+    required this.emoteSize,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^ text.hashCode ^ emoteUrl.hashCode ^ emoteSize.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImTextSegment &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          text == other.text &&
+          emoteUrl == other.emoteUrl &&
+          emoteSize == other.emoteSize;
+}
+
+/// 正文一段是什么。
+enum ImTextSegmentKind {
+  plain,
+
+  /// 链接，点开走 scheme 路由。
+  link,
+
+  /// 表情图，`text` 是原文。
+  emote,
 }
 
 /// 会话列表顶部「…」菜单里的一项。

@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:kilikili/common/constants.dart';
 import 'package:kilikili/common/style.dart';
 import 'package:kilikili/common/widgets/badge.dart';
 import 'package:kilikili/common/widgets/emote_tooltip.dart';
@@ -15,9 +13,7 @@ import 'package:kilikili/models/common/image_preview_type.dart';
 import 'package:kilikili/pages/article/view.dart';
 import 'package:kilikili/utils/app_scheme.dart';
 import 'package:kilikili/utils/date_utils.dart';
-import 'package:kilikili/utils/duration_utils.dart';
 import 'package:kilikili/utils/extension/num_ext.dart';
-import 'package:kilikili/utils/id_utils.dart';
 import 'package:kilikili/utils/image_utils.dart';
 import 'package:kilikili/utils/page_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
@@ -28,14 +24,12 @@ class ChatItem extends StatelessWidget {
   const ChatItem({
     super.key,
     required this.item,
-    required this.eInfos,
     required this.onLongPress,
     required this.onSecondaryTapUp,
     required this.isOwner,
   });
 
   final ImMessage item;
-  final List<ImEmote>? eInfos;
   final VoidCallback onLongPress;
   final GestureTapUpCallback? onSecondaryTapUp;
   final bool isOwner;
@@ -59,12 +53,9 @@ class ChatItem extends StatelessWidget {
     late final Color textColor = isOwner
         ? theme.colorScheme.onSecondaryContainer
         : theme.colorScheme.onSurface;
-    late final dynamic content = jsonDecode(item.content);
-
     Widget child = messageContent(
       context: context,
       theme: theme,
-      content: content,
       textColor: textColor,
     );
 
@@ -161,105 +152,142 @@ class ChatItem extends StatelessWidget {
   Widget messageContent({
     required BuildContext context,
     required ThemeData theme,
-    required dynamic content,
     required Color textColor,
   }) {
-    try {
-      // 类型判定在 Rust（`bili_domain::im::msg_kind`），这里只按结果
-      // 分支。没有 default：协议加一种新消息时，这个 switch 会在编译期
-      // 缺分支，而不是悄悄掉进兜底。
-      switch (item.kind) {
-        case ImMsgKind.notifyMsg:
-          return msgTypeNotifyMsg_10(theme, content);
-        case ImMsgKind.pictureCard:
-          return msgTypePictureCard_13(content);
-        case ImMsgKind.tipMessage:
-          return msgTypeTipMessage_18(theme, content);
-        case ImMsgKind.text:
-          return msgTypeText_1(theme, content: content, textColor: textColor);
-        case ImMsgKind.picture:
-          return msgTypePic_2(content);
-        case ImMsgKind.shareV2:
-          return msgTypeShareV2_7(content, textColor);
-        case ImMsgKind.videoCard:
-          return msgTypeVideoCard_11(theme, content, textColor);
-        case ImMsgKind.articleCard:
-          return msgTypeArticleCard_12(content, textColor);
-        case ImMsgKind.commonShareCard:
-          return msgTypeCommonShareCard_14(content, textColor);
-        case ImMsgKind.unnamed16:
-          return msgType_16(theme, content, textColor);
-        case ImMsgKind.drawBack:
-        case ImMsgKind.unsupported:
-          return def(textColor);
-      }
-    } catch (err) {
-      return def(textColor, err: err);
+    // 内容的解析、失效判定、类型名与「点开去哪」都在 Rust
+    // （`bili_domain::im_content`，issue #550），这里只按结果画。
+    final body = item.body;
+    if (body.fallback) {
+      return def(textColor, err: body.error);
+    }
+    // 没有 default：协议加一种新消息时，这个 switch 会在编译期缺分支。
+    switch (item.kind) {
+      case ImMsgKind.notifyMsg:
+        return msgTypeNotifyMsg_10(theme, body.notify!);
+      case ImMsgKind.pictureCard:
+        return msgTypePictureCard_13(body.pictureCard!);
+      case ImMsgKind.tipMessage:
+        return msgTypeTipMessage_18(theme, body.tip!);
+      case ImMsgKind.text:
+        return msgTypeText_1(theme, segments: body.text, textColor: textColor);
+      case ImMsgKind.picture:
+        return msgTypePic_2(body.picture!);
+      case ImMsgKind.shareV2:
+        return msgTypeShareV2_7(body.card!, textColor);
+      case ImMsgKind.videoCard:
+        return msgTypeVideoCard_11(theme, body.card!, textColor);
+      case ImMsgKind.articleCard:
+        return msgTypeArticleCard_12(body.card!, textColor);
+      case ImMsgKind.commonShareCard:
+        return msgTypeCommonShareCard_14(body.card!, textColor);
+      case ImMsgKind.unnamed16:
+        return msgType_16(theme, body.multiCard!, textColor);
+      case ImMsgKind.drawBack:
+      case ImMsgKind.unsupported:
+        return def(textColor);
     }
   }
 
-  Widget msgTypeCommonShareCard_14(dynamic content, Color textColor) {
-    if (content['source'] == '直播') {
-      return GestureDetector(
-        behavior: .opaque,
-        onTap: () {
-          dynamic roomId = content['sourceID'];
-          if (roomId is String) {
-            roomId = int.parse(roomId);
+  /// 按 Rust 给的去向分发。宿主只负责调对应的页面。
+  static Future<void> openTarget(ImMsgTarget target) async {
+    switch (target.kind) {
+      case ImMsgTargetKind.none:
+        return;
+      case ImMsgTargetKind.video:
+        final bvid = target.bvid;
+        if (bvid == null) {
+          // 基线分享 V2 视频卡 aid 与 bvid 都缺时也只是提示一下。
+          SmartDialog.showToast('null');
+          return;
+        }
+        try {
+          SmartDialog.showLoading();
+          final res = await SearchHttp.ab2cWithDimension(bvid: bvid);
+          final cid = res?.cid;
+          SmartDialog.dismiss();
+          if (cid != null) {
+            PageUtils.toVideoPage(
+              aid: target.aid,
+              bvid: bvid,
+              cid: cid,
+              cover: target.cover,
+              dimension: res!.dimension,
+            );
           }
-          PageUtils.toLiveRoom(roomId);
-        },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            NetworkImgLayer(
-              width: 220,
-              height: 123.75,
-              src: content['cover'],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              content['title'] ?? "",
-              style: TextStyle(
-                letterSpacing: 0.6,
-                height: 1.5,
-                color: textColor,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 1),
-            Text(
-              '${content['author']} · 直播',
-              style: TextStyle(
-                letterSpacing: 0.6,
-                height: 1.5,
-                color: textColor.withValues(alpha: 0.6),
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
-      );
-    } else {
-      return def(textColor);
+        } catch (err) {
+          SmartDialog.dismiss();
+          SmartDialog.showToast(err.toString());
+        }
+      case ImMsgTargetKind.dynamicId:
+        PageUtils.pushDynFromId(id: target.id);
+      case ImMsgTargetKind.dynamicRid:
+        PageUtils.pushDynFromId(rid: target.id);
+      case ImMsgTargetKind.article:
+        ArticlePage.toArticlePage(id: target.id!, type: .read);
+      case ImMsgTargetKind.pgc:
+        PageUtils.viewPgc(epId: target.numId);
+      case ImMsgTargetKind.liveRoom:
+        PageUtils.toLiveRoom(target.numId);
+      case ImMsgTargetKind.scheme:
+        PiliScheme.routePushFromUrl(target.url!);
+      case ImMsgTargetKind.web:
+        SmartDialog.showToast('未匹配到 BV 号');
+        PageUtils.handleWebview(target.url!);
+      case ImMsgTargetKind.image:
+        PageUtils.imageView(imgList: [SourceModel(url: target.url!)]);
+      case ImMsgTargetKind.unsupportedShare:
+        SmartDialog.showToast('unsupported source type: ${target.source}');
     }
   }
 
-  Widget msgTypeArticleCard_12(dynamic content, Color textColor) {
+  Widget msgTypeCommonShareCard_14(ImMsgCard card, Color textColor) {
     return GestureDetector(
       behavior: .opaque,
-      onTap: () => ArticlePage.toArticlePage(
-        id: content['rid'].toString(),
-        type: .read,
-      ),
+      onTap: () => openTarget(card.target),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (content['image_urls'] case final List urls
-              when urls.isNotEmpty) ...[
+          NetworkImgLayer(
+            width: 220,
+            height: 123.75,
+            src: card.cover,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            card.title ?? "",
+            style: TextStyle(
+              letterSpacing: 0.6,
+              height: 1.5,
+              color: textColor,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            card.subtitle ?? '',
+            style: TextStyle(
+              letterSpacing: 0.6,
+              height: 1.5,
+              color: textColor.withValues(alpha: 0.6),
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget msgTypeArticleCard_12(ImMsgCard card, Color textColor) {
+    return GestureDetector(
+      behavior: .opaque,
+      onTap: () => openTarget(card.target),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (card.covers.isNotEmpty) ...[
             Row(
               children: [
-                for (final url in urls)
+                for (final url in card.covers)
                   NetworkImgLayer(
                     width: 130,
                     height: 73.125,
@@ -269,7 +297,7 @@ class ChatItem extends StatelessWidget {
             ),
             const SizedBox(height: 6),
           ],
-          if (content['title'] case final String title when title.isNotEmpty)
+          if (card.title case final String title)
             Text(
               title,
               style: TextStyle(
@@ -279,8 +307,7 @@ class ChatItem extends StatelessWidget {
                 fontWeight: FontWeight.bold,
               ),
             ),
-          if (content['summary'] case final String summary
-              when summary.isNotEmpty) ...[
+          if (card.summary case final String summary) ...[
             const SizedBox(height: 1),
             Text(
               summary,
@@ -299,7 +326,7 @@ class ChatItem extends StatelessWidget {
     );
   }
 
-  Widget msgType_16(ThemeData theme, content, Color textColor) {
+  Widget msgType_16(ThemeData theme, ImMsgMultiCard card, Color textColor) {
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 400),
@@ -313,7 +340,7 @@ class ChatItem extends StatelessWidget {
           spacing: 6,
           children: [
             Text(
-              content['main_title'],
+              card.mainTitle,
               style: TextStyle(
                 letterSpacing: 0.6,
                 height: 1.5,
@@ -321,52 +348,23 @@ class ChatItem extends StatelessWidget {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            for (final i in content['sub_cards'])
+            for (final i in card.subCards)
               GestureDetector(
-                onTap: () async {
-                  String? bvid = IdUtils.bvRegex
-                      .firstMatch(i['jump_url'])
-                      ?.group(0);
-                  if (bvid != null) {
-                    try {
-                      SmartDialog.showLoading();
-                      final res = await SearchHttp.ab2cWithDimension(
-                        bvid: bvid,
-                      );
-                      final cid = res?.cid;
-                      SmartDialog.dismiss();
-                      if (cid != null) {
-                        PageUtils.toVideoPage(
-                          bvid: bvid,
-                          cid: cid,
-                          cover: i['cover_url'],
-                          dimension: res!.dimension,
-                          // title: res.title,
-                        );
-                      }
-                    } catch (err) {
-                      SmartDialog.dismiss();
-                      SmartDialog.showToast(err.toString());
-                    }
-                  } else {
-                    SmartDialog.showToast('未匹配到 BV 号');
-                    PageUtils.handleWebview(i['jump_url']);
-                  }
-                },
+                onTap: () => openTarget(i.target),
                 child: Row(
                   spacing: 6,
                   children: [
                     NetworkImgLayer(
                       width: 130,
                       height: 73.125,
-                      src: i['cover_url'],
+                      src: i.cover,
                     ),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            i['field1'],
+                            i.field1,
                             maxLines: 2,
                             style: TextStyle(
                               letterSpacing: 0.6,
@@ -376,7 +374,7 @@ class ChatItem extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            i['field2'],
+                            i.field2,
                             style: TextStyle(
                               letterSpacing: 0.6,
                               height: 1.5,
@@ -385,7 +383,7 @@ class ChatItem extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            i['field3'],
+                            i.field3,
                             style: TextStyle(
                               letterSpacing: 0.6,
                               height: 1.5,
@@ -405,12 +403,7 @@ class ChatItem extends StatelessWidget {
     );
   }
 
-  Widget msgTypeVideoCard_11(ThemeData theme, content, Color textColor) {
-    String? attachMsg;
-    try {
-      attachMsg = content['attach_msg']?['content'];
-    } catch (_) {}
-
+  Widget msgTypeVideoCard_11(ThemeData theme, ImMsgCard card, Color textColor) {
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 400.0),
@@ -422,27 +415,7 @@ class ChatItem extends StatelessWidget {
           builder: (_, constrains) {
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () async {
-                try {
-                  SmartDialog.showLoading();
-                  final bvid = content["bvid"];
-                  final res = await SearchHttp.ab2cWithDimension(bvid: bvid);
-                  final cid = res?.cid;
-                  SmartDialog.dismiss();
-                  if (cid != null) {
-                    PageUtils.toVideoPage(
-                      bvid: bvid,
-                      cid: cid,
-                      cover: content['cover'],
-                      dimension: res!.dimension,
-                      // title: res.title,
-                    );
-                  }
-                } catch (err) {
-                  SmartDialog.dismiss();
-                  SmartDialog.showToast(err.toString());
-                }
-              },
+              onTap: () => openTarget(card.target),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -452,16 +425,14 @@ class ChatItem extends StatelessWidget {
                       NetworkImgLayer(
                         width: constrains.maxWidth,
                         height: constrains.maxWidth / Style.aspectRatio16x9,
-                        src: content['cover'],
+                        src: card.cover,
                         borderRadius: const .vertical(top: Style.imgRadius),
                       ),
                       PBadge(
                         left: 6,
                         bottom: 6,
                         type: .gray,
-                        text: content['times'] == 0
-                            ? '--:--'
-                            : DurationUtils.formatDuration(content['times']),
+                        text: card.invalid ? '--:--' : card.duration,
                       ),
                     ],
                   ),
@@ -471,7 +442,7 @@ class ChatItem extends StatelessWidget {
                       vertical: 8,
                     ),
                     child: Text(
-                      content['times'] == 0 ? '内容已失效' : content['title'],
+                      card.invalid ? '内容已失效' : card.title ?? '',
                       style: TextStyle(
                         letterSpacing: 0.6,
                         height: 1.5,
@@ -480,7 +451,7 @@ class ChatItem extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (attachMsg?.isNotEmpty ?? false)
+                  if (card.attach.isNotEmpty)
                     Container(
                       margin: const .fromLTRB(12, 0, 12, 8),
                       padding: const .symmetric(horizontal: 11, vertical: 3.5),
@@ -490,7 +461,7 @@ class ChatItem extends StatelessWidget {
                       ),
                       child: msgTypeText_1(
                         theme,
-                        content: content['attach_msg'],
+                        segments: card.attach,
                         textColor: textColor,
                       ),
                     ),
@@ -503,75 +474,9 @@ class ChatItem extends StatelessWidget {
     );
   }
 
-  Widget msgTypeShareV2_7(dynamic content, Color textColor) {
-    String? type;
-    GestureTapCallback onTap;
-    switch (content['source']) {
-      // album
-      case 2:
-        type = '相簿';
-        onTap = () => PageUtils.pushDynFromId(rid: content['id']);
-        break;
-
-      // video
-      case 5:
-        type = '视频';
-        onTap = () async {
-          dynamic aid = content['id'];
-          if (aid is String) {
-            aid = int.tryParse(aid);
-          }
-          dynamic bvid = content["bvid"];
-          if (aid == null && bvid == null) {
-            SmartDialog.showToast('null');
-          }
-          bvid ??= IdUtils.av2bv(aid);
-          SmartDialog.showLoading();
-          final res = await SearchHttp.ab2cWithDimension(
-            bvid: bvid,
-          );
-          final cid = res?.cid;
-          SmartDialog.dismiss();
-          if (cid != null) {
-            PageUtils.toVideoPage(
-              aid: aid,
-              bvid: bvid,
-              cid: cid,
-              cover: content['thumb'],
-              dimension: res!.dimension,
-              // title: res.title,
-            );
-          }
-        };
-        break;
-
-      // article
-      case 6:
-        type = '专栏';
-        onTap = () => ArticlePage.toArticlePage(
-          id: content['id'].toString(),
-          type: .read,
-        );
-        break;
-
-      // dynamic
-      case 11:
-        type = '动态';
-        onTap = () => PageUtils.pushDynFromId(id: content['id']);
-        break;
-
-      // pgc
-      case 16:
-        onTap = () => PageUtils.viewPgc(epId: content['id']);
-        break;
-
-      default:
-        onTap = () => SmartDialog.showToast(
-          'unsupported source type: ${content['source']}',
-        );
-    }
+  Widget msgTypeShareV2_7(ImMsgCard card, Color textColor) {
     return GestureDetector(
-      onTap: onTap,
+      onTap: () => openTarget(card.target),
       behavior: .opaque,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -579,11 +484,11 @@ class ChatItem extends StatelessWidget {
           NetworkImgLayer(
             width: 220,
             height: 123.75,
-            src: content['thumb'],
+            src: card.cover,
           ),
           const SizedBox(height: 6),
           Text(
-            content['title'] ?? "",
+            card.title ?? "",
             style: TextStyle(
               letterSpacing: 0.6,
               height: 1.5,
@@ -591,11 +496,10 @@ class ChatItem extends StatelessWidget {
               fontWeight: FontWeight.bold,
             ),
           ),
-          if (content['source'] == 6 &&
-              (content['headline'] as String?)?.isNotEmpty == true) ...[
+          if (card.headline case final String headline) ...[
             const SizedBox(height: 1),
             Text(
-              content['headline'],
+              headline,
               style: TextStyle(
                 letterSpacing: 0.6,
                 height: 1.5,
@@ -604,10 +508,10 @@ class ChatItem extends StatelessWidget {
               ),
             ),
           ],
-          if (content['author'] != null) ...[
+          if (card.subtitle case final String subtitle) ...[
             const SizedBox(height: 1),
             Text(
-              '${content['author']}${type != null ? ' · $type' : ''}',
+              subtitle,
               style: TextStyle(
                 letterSpacing: 0.6,
                 height: 1.5,
@@ -621,12 +525,10 @@ class ChatItem extends StatelessWidget {
     );
   }
 
-  Widget msgTypePic_2(Map content) {
-    final url = content['url'];
-    final imgWidth = (content['width'] as num).toDouble();
-    final imgHeight = (content['height'] as num).toDouble();
-    final width = math.min(220.0, imgWidth);
-    final ratio = imgHeight / imgWidth;
+  Widget msgTypePic_2(ImMsgPicture pic) {
+    final url = pic.url;
+    final width = math.min(220.0, pic.width);
+    final ratio = pic.height / pic.width;
     Widget child = NetworkImgLayer(
       width: width,
       height: width * ratio,
@@ -639,16 +541,16 @@ class ChatItem extends StatelessWidget {
       );
     }
     return GestureDetector(
-      onTap: () => PageUtils.imageView(imgList: [SourceModel(url: url)]),
+      onTap: () => openTarget(pic.target),
       child: child,
     );
   }
 
-  Widget msgTypeTipMessage_18(ThemeData theme, content) {
+  Widget msgTypeTipMessage_18(ThemeData theme, String tip) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Text(
-        jsonDecode(content['content']).map((e) => e['text']).join("\n"),
+        tip,
         textAlign: TextAlign.center,
         style: TextStyle(
           height: 1.5,
@@ -661,93 +563,50 @@ class ChatItem extends StatelessWidget {
 
   Widget msgTypeText_1(
     ThemeData theme, {
-    required dynamic content,
+    required List<ImTextSegment> segments,
     required Color textColor,
   }) {
     final style = TextStyle(color: textColor, letterSpacing: 0.6, height: 1.5);
     final List<InlineSpan> children = [];
-    late final Map<String, Map> emojiMap = {};
-    final List<String> patterns = [Constants.urlRegex.pattern];
-    if (eInfos != null) {
-      for (final e in eInfos!) {
-        emojiMap[e.text] ??= {
-          // 有 gif 就用 gif。Rust 侧已经把空串归一成 null。
-          'url': e.gifUrl ?? e.url,
-          'size': e.size * 22.0,
-        };
-      }
-      patterns.addAll(emojiMap.keys.map(RegExp.escape));
-    }
-    final regex = RegExp(patterns.join('|'));
-    content['content'].splitMapJoin(
-      regex,
-      onMatch: (Match match) {
-        final matchStr = match[0]!;
-        if (matchStr.startsWith('[')) {
-          final emoji = emojiMap[matchStr];
-          if (emoji != null) {
-            final size = emoji['size'];
-            final url = emoji['url'];
-            children.add(
-              WidgetSpan(
-                rawText: matchStr,
-                child: emoteTooltipBuilder(
-                  url: url,
-                  emote: matchStr,
-                  triggerMode: .tap,
-                  colorScheme: theme.colorScheme,
-                  child: NetworkImgLayer(
-                    width: size,
-                    height: size,
-                    src: url,
-                    type: .emote,
-                  ),
+    for (final seg in segments) {
+      switch (seg.kind) {
+        case ImTextSegmentKind.plain:
+          children.add(TextSpan(text: seg.text, style: style));
+        case ImTextSegmentKind.emote:
+          final size = seg.emoteSize * 22.0;
+          final url = seg.emoteUrl!;
+          children.add(
+            WidgetSpan(
+              rawText: seg.text,
+              child: emoteTooltipBuilder(
+                url: url,
+                emote: seg.text,
+                triggerMode: .tap,
+                colorScheme: theme.colorScheme,
+                child: NetworkImgLayer(
+                  width: size,
+                  height: size,
+                  src: url,
+                  type: .emote,
                 ),
               ),
-            );
-          } else {
-            children.add(TextSpan(text: matchStr, style: style));
-          }
-        } else {
-          children.add(
-            TextSpan(
-              text: matchStr,
-              style: style.copyWith(color: theme.colorScheme.primary),
-              recognizer: NoDeadlineTapGestureRecognizer()
-                ..onTap = () => PiliScheme.routePushFromUrl(matchStr),
             ),
           );
-        }
-        return '';
-      },
-      onNonMatch: (String text) {
-        children.add(TextSpan(text: text, style: style));
-        return '';
-      },
-    );
+        case ImTextSegmentKind.link:
+          children.add(
+            TextSpan(
+              text: seg.text,
+              style: style.copyWith(color: theme.colorScheme.primary),
+              recognizer: NoDeadlineTapGestureRecognizer()
+                ..onTap = () => PiliScheme.routePushFromUrl(seg.text),
+            ),
+          );
+      }
+    }
     return SelectionText.rich(TextSpan(children: children));
   }
 
-  Widget msgTypeNotifyMsg_10(ThemeData theme, content) {
-    List? modules = content['modules'] as List?;
-    List<Widget>? jumpItem([String index = '']) {
-      final String? uri = content['jump_uri$index'];
-      if (uri != null && uri.isNotEmpty) {
-        final String? text = content['jump_text$index'];
-        return [
-          Divider(color: theme.colorScheme.primary.withValues(alpha: 0.05)),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => PiliScheme.routePushFromUrl(uri),
-            child: Text(
-              text != null && text.isNotEmpty ? text : '查看详情',
-            ),
-          ),
-        ];
-      }
-      return null;
-    }
-
+  Widget msgTypeNotifyMsg_10(ThemeData theme, ImMsgNotify notify) {
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 400),
@@ -760,17 +619,16 @@ class ChatItem extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              content['title'],
+              notify.title,
               style: theme.textTheme.titleMedium!.copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),
             Divider(color: theme.colorScheme.primary.withValues(alpha: 0.05)),
-            if ((content['text'] as String?)?.isNotEmpty == true)
-              Text(content['text']),
-            if (modules != null && modules.isNotEmpty) ...[
+            if (notify.text case final String text) Text(text),
+            if (notify.modules.isNotEmpty) ...[
               const SizedBox(height: 4),
-              ...modules.map(
+              ...notify.modules.map(
                 (e) => Row(
                   spacing: 10,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -778,26 +636,30 @@ class ChatItem extends StatelessWidget {
                     SizedBox(
                       width: 80,
                       child: Text(
-                        e['title'],
+                        e.title,
                         style: TextStyle(color: theme.colorScheme.outline),
                       ),
                     ),
-                    Expanded(child: Text(e['detail'])),
+                    Expanded(child: Text(e.detail)),
                   ],
                 ),
               ),
             ],
-            ...?jumpItem(),
-            ...?jumpItem('_2'),
-            ...?jumpItem('_3'),
+            for (final jump in notify.jumps) ...[
+              Divider(color: theme.colorScheme.primary.withValues(alpha: 0.05)),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => openTarget(jump.target),
+                child: Text(jump.text ?? '查看详情'),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget msgTypePictureCard_13(dynamic content) {
-    final String? url = content['jump_url'];
+  Widget msgTypePictureCard_13(ImMsgPictureCard card) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = math.max(400.0, constraints.maxWidth);
@@ -807,13 +669,13 @@ class ChatItem extends StatelessWidget {
             width: maxWidth,
             gaplessPlayback: true,
             memCacheWidth: maxWidth.cacheSize(context),
-            imageUrl: ImageUtils.thumbnailUrl(content['pic_url']),
+            imageUrl: ImageUtils.thumbnailUrl(card.picUrl),
             placeholder: (_, _) => const SizedBox.shrink(),
           ),
         );
-        if (url != null && url.isNotEmpty) {
+        if (card.target.kind != ImMsgTargetKind.none) {
           child = GestureDetector(
-            onTap: () => PiliScheme.routePushFromUrl(url),
+            onTap: () => openTarget(card.target),
             child: child,
           );
         }

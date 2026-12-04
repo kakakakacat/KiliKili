@@ -12,7 +12,7 @@ Apple 与 Android 改为手动 dispatch（理由见 §2.1）；「成本约束�
 在 CI 里真正跨 FFI 跑一遍（§3.1 的 Dart 单测那一行改写）。在此之前桥接层从未被
 执行过一次；`bili-danmaku` 已建立，§3.1 末尾那段随之更正
 修订：2026-12-04 — 新增 §2.3：Android 真机注册为专用 self-hosted runner（#608），
-只用唯一标签、只能手动派发；跑通一次最小任务，开机自动恢复仍未解决
+只用唯一标签、只能手动派发；跑通一次最小任务，重启后自动恢复已实测
 修订：2026-12-04 — **Flutter 冻结**（#582）：`ci.yml` 去掉 flutter（Dart 测试与
 真实 FFI）、android（Flutter APK）及 ios / macos / windows / linux 四个 Flutter
 打包 job，`regression gate` 只聚合 rust / proto / app-slint；`bridge_flutter` 移出
@@ -351,8 +351,16 @@ job 都要先 `apt-get install libgtk-3-dev libx11-dev libxi-dev`。runner 侧 D
 - 由设备上的监督脚本拉起：先持有一个内核唤醒锁，再以非 root 身份运行
   `run.sh`；runner 退出后 10 秒自动重启。锁屏进入 Doze 后进程仍然存活，
   被手动杀掉也能自动拉起，这两点都实测过。
-- **开机自动恢复还没解决**：Magisk `service.d` 下的脚本在这台设备上重启后不执行，
-  连只写时间戳的最小脚本也不执行。现在每次重启后都要经 ADB 手动启动监督脚本。
+- 开机由 Magisk 的 `/data/adb/service.d/` 脚本拉起监督脚本，2026-12-04 重启实测：
+  开机约 25 秒后 runner 进程起来，随后在 GitHub 上 online，全程无人工介入。
+- **service.d 一度不执行，原因是 Magisk 环境不完整，不是脚本的问题。**
+  `/cache/magisk.log` 里写着 `Magisk environment incomplete, abort`，后面跟一条
+  `execve /data/adb/magisk/busybox failed`：`/data/adb/magisk/` 是空的。service.d 脚本
+  要靠这个 busybox 执行，所以日志里虽然有 `service.d: exec [...]`，实际一条都没跑。
+  补法与 Magisk app「完成额外设置」一致：把 app 自带的 `libbusybox.so`、
+  `libmagisk*.so`，以及 assets 里的 `util_functions.sh` 等，按去掉 `lib` 前缀和 `.so`
+  后缀的名字复制进 `/data/adb/magisk/`（root，0755）。**以后再遇到「脚本不执行」，
+  先看这份日志里有没有 `environment incomplete`。**
 
 #### 断线
 

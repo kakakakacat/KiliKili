@@ -32,6 +32,7 @@
 //! 直接打开二级列表，`whisper-badge` 立即查一次红点。
 
 pub mod detail;
+pub mod setting;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -203,6 +204,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_confirm_cancel(confirm_cancel);
 
     detail::install(app, rt.clone(), covers.clone(), session.clone());
+    setting::install(app, rt.clone(), covers.clone(), session.clone());
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -971,9 +973,15 @@ fn close_menu() {
 /// 叠层（菜单、确认框）开着时返回键先关它（`nav::back` 调）。
 pub fn overlay_open() -> bool {
     with_state(|s| s.menu.is_some() || s.confirm.is_some()).unwrap_or(false)
+        || detail::overlay_open()
 }
 
 pub fn close_overlay() {
+    // 私信详情的叠层（#557）。
+    if detail::overlay_open() {
+        detail::close_overlay();
+        return;
+    }
     with_state(|s| {
         s.menu = None;
         s.confirm = None;
@@ -1292,6 +1300,11 @@ pub fn debug_run(action: &str) -> bool {
     // 私信详情（#556），见 `detail::debug_run`。
     if let Some(r) = rest.strip_prefix("-chat") {
         detail::debug_run(r);
+        return true;
+    }
+    // 私信会话设置（#558），见 `setting::debug_run`。
+    if let Some(r) = rest.strip_prefix("-setting") {
+        setting::debug_run(r);
         return true;
     }
     let current = || window().map_or(0, |app| usize::from(app.get_page() == SEC_PAGE));

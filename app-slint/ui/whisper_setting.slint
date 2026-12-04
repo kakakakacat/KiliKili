@@ -1,0 +1,334 @@
+// 私信会话设置页「聊天设置」（#558，EPIC #354 模块 8），页号 62。
+//
+// 对应 Flutter `WhisperLinkSettingPage`：对方信息卡（点进空间）、接收消息推送、
+// 置顶聊天、消息免打扰、加入黑名单、举报。各段独立取数：取数中不显示，失败
+// 显示原因、点了重取（基线 `_errWidget`）。逻辑在 src/whisper/setting.rs 与
+// `bili_domain::im_setting`。
+
+import { Theme } from "theme.slint";
+import { TopBar } from "follow_page.slint";
+import { ConfirmLayer } from "history_page.slint";
+import { Switch } from "std-widgets.slint";
+
+export global WhisperSetting {
+    // 对方信息卡：0 取数中 / 为空（不显示）、1 有、2 失败。
+    in property <int> user-phase;
+    in property <image> face;
+    in property <string> name;
+    in property <bool> name-vip;
+    in property <string> subtitle;
+    in property <string> user-error;
+    // 会话设置（推送 / 置顶 / 免打扰 / 黑名单）：0 取数中、1 有、2 失败。
+    in property <int> ss-phase;
+    in property <string> ss-error;
+    in property <bool> push-shown;
+    in property <bool> push-on;
+    in property <bool> pinned;
+    in property <bool> blocked;
+    // 免打扰：0 取数中 / 为空（不显示）、1 有、2 失败。
+    in property <int> dnd-phase;
+    in property <string> dnd-error;
+    in property <bool> muted;
+    // 确认框（标题为空时不显示）。
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+
+    callback user-clicked();
+    callback retry(int);
+    callback toggle-push();
+    callback toggle-pin();
+    callback toggle-mute();
+    callback toggle-block();
+    callback report();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+// 组间粗分隔（基线 `Divider(height: 12, thickness: 12)`）。
+component Gap inherits Rectangle {
+    height: 12px;
+    background: Theme.outline.with-alpha(0.1);
+}
+
+// 组内细分隔（基线 `Divider(height: 1, indent: 16)`）。
+component Hairline inherits Rectangle {
+    height: 1px;
+    Rectangle {
+        x: 16px;
+        width: parent.width - 16px;
+        background: Theme.outline.with-alpha(0.1);
+    }
+}
+
+// 一行开关（基线 dense `ListTile` + 缩小的 `Switch`）。开关只显示，点在整行上。
+component SwitchRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> on;
+    callback clicked();
+    height: max(48px, box.preferred-height);
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    box := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-size: 14px;
+                color: Theme.on-surface;
+            }
+
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: 13px;
+                color: Theme.outline;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                checked: root.on;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 取数失败：原因居中，点了重取。
+component ErrRow inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: max(44px, t.preferred-height + 24px);
+    t := Text {
+        x: 16px;
+        width: parent.width - 32px;
+        text: root.text;
+        font-size: 14px;
+        color: Theme.on-surface;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component WhisperSettingPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "聊天设置";
+            back => {
+                root.back();
+            }
+        }
+
+        body := Rectangle {
+            Flickable {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                content-height: list.preferred-height + 100px;
+                list := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: body.width;
+                    height: self.preferred-height;
+                    Gap { }
+                    // 对方信息卡。
+                    if WhisperSetting.user-phase == 1: VerticalLayout {
+                        Rectangle {
+                            height: max(64px, info.preferred-height);
+                            background: user-touch.has-hover ? Theme.hover-fill : transparent;
+                            user-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    WhisperSetting.user-clicked();
+                                }
+                            }
+
+                            info := HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 16px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 42px;
+                                        height: 42px;
+                                        border-radius: 21px;
+                                        clip: true;
+                                        background: Theme.surface-container-highest;
+                                        Image {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            source: WhisperSetting.face;
+                                            image-fit: ImageFit.cover;
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: WhisperSetting.name;
+                                        font-size: 14px;
+                                        color: WhisperSetting.name-vip ? #fb7299 : Theme.on-surface;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: WhisperSetting.subtitle;
+                                        font-size: 13px;
+                                        color: Theme.outline;
+                                        wrap: word-wrap;
+                                        overflow: elide;
+                                        max-height: 13px * 1.4 * 2;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Image {
+                                        width: 22px;
+                                        height: 22px;
+                                        source: @image-url("icons/chevron_right.svg");
+                                        colorize: Theme.outline;
+                                    }
+                                }
+                            }
+                        }
+
+                        Gap { }
+                    }
+                    if WhisperSetting.user-phase == 2: ErrRow {
+                        text: WhisperSetting.user-error;
+                        clicked => {
+                            WhisperSetting.retry(0);
+                        }
+                    }
+                    // 推送 / 置顶 / 免打扰。
+                    if WhisperSetting.ss-phase == 1: VerticalLayout {
+                        if WhisperSetting.push-shown: SwitchRow {
+                            title: "接收消息推送";
+                            subtitle: "若关闭此开关，你将不再收到该账号的图文消息与稿件推送，但通知类消息不受影响";
+                            on: WhisperSetting.push-on;
+                            clicked => {
+                                WhisperSetting.toggle-push();
+                            }
+                        }
+                        Hairline { }
+                        SwitchRow {
+                            title: "置顶聊天";
+                            on: WhisperSetting.pinned;
+                            clicked => {
+                                WhisperSetting.toggle-pin();
+                            }
+                        }
+
+                        Hairline { }
+                        if WhisperSetting.dnd-phase == 1: SwitchRow {
+                            title: "消息免打扰";
+                            on: WhisperSetting.muted;
+                            clicked => {
+                                WhisperSetting.toggle-mute();
+                            }
+                        }
+                        if WhisperSetting.dnd-phase == 2: ErrRow {
+                            text: WhisperSetting.dnd-error;
+                            clicked => {
+                                WhisperSetting.retry(2);
+                            }
+                        }
+                        Gap { }
+                        SwitchRow {
+                            title: "加入黑名单";
+                            on: WhisperSetting.blocked;
+                            clicked => {
+                                WhisperSetting.toggle-block();
+                            }
+                        }
+                    }
+                    if WhisperSetting.ss-phase == 2: ErrRow {
+                        text: WhisperSetting.ss-error;
+                        clicked => {
+                            WhisperSetting.retry(1);
+                        }
+                    }
+                    Hairline { }
+                    Rectangle {
+                        height: 48px;
+                        background: report-touch.has-hover ? Theme.hover-fill : transparent;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            Text {
+                                text: "举报";
+                                font-size: 14px;
+                                color: Theme.on-surface;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 22px;
+                                    height: 22px;
+                                    source: @image-url("icons/chevron_right.svg");
+                                    colorize: Theme.outline;
+                                }
+                            }
+                        }
+
+                        report-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                WhisperSetting.report();
+                            }
+                        }
+                    }
+
+                    Gap { }
+                }
+            }
+        }
+    }
+
+    if WhisperSetting.confirm-title != "": ConfirmLayer {
+        title: WhisperSetting.confirm-title;
+        text: WhisperSetting.confirm-text;
+        ok: "确认";
+        accept => {
+            WhisperSetting.confirm-accept();
+        }
+        cancel => {
+            WhisperSetting.confirm-cancel();
+        }
+    }
+}

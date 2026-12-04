@@ -29,8 +29,8 @@
 //!   先取历史弹幕（`fetch_prefetch`）。断线不自动重连（基线同），下次开播再连。
 //! - **屏蔽规则**：「记录观看」槽位已登录时，第一次取流成功后取
 //!   `fetch_shield_info`，关键词 + 用户下发给连接（基线 `_fetchBlockRules`）。
-//!   直播弹幕屏蔽页还没迁移；从别的页面回到同一个房间时重取一次再下发，
-//!   代替基线屏蔽页里直接调 `updateBlockRules`。
+//!   直播弹幕屏蔽页（#571，[`dm_block`]）离开时把改过的规则直接交回来
+//!   （[`update_block_rules`]，基线 `updateBlockRules`）。
 //! - **聊天区 / 弹幕层**：事件按 `bili_core::live_message::dispatch` 分派；弹幕进
 //!   聊天区（裁剪用 `ChatTrim`），同时交给 `crate::danmaku` 的直播模式上屏；
 //!   看过 / 高能观众 / 标题变更更新顶栏。条目菜单：复制弹幕信息、去 TA 的空间、
@@ -49,6 +49,7 @@
 //!
 //! - **发弹幕、直播表情与点赞（#569）**：在 [`send`]。
 //! - **贡献榜（#570）**：点顶栏「高能观众(n)」打开，在 [`rank`]。
+//! - **弹幕屏蔽页（#571）**：播放器底栏「屏蔽」打开（页号 51），在 [`dm_block`]。
 //!
 //! 没做的（随后几单或模块 10）：播放信息、定时关闭、置顶、后台播放、仅播音频；
 //! 起播画质与 CDN 覆盖的设置（模块 10，现在用基线默认值、桌面恒按 Wi-Fi）；
@@ -63,6 +64,7 @@
 //! 「add superchat」，全屏时也上浮层），`live-sc-page=0|1` 切聊天 / 醒目留言页，
 //! `live-sc-menu=n` 打开醒目留言页第 n 张卡的菜单，`live-sc-pick=k` 点菜单第 k 项。
 
+pub(crate) mod dm_block;
 mod rank;
 mod send;
 mod superchat;
@@ -305,6 +307,7 @@ pub fn install(
     ui.set_report_reasons(ModelRc::new(VecModel::from(reasons)));
     send::install(app);
     rank::install(app);
+    dm_block::install(app);
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -377,9 +380,6 @@ pub fn restore(room_id: i64) {
             start_sc_timer(s);
         });
         query_url();
-        // 直播弹幕屏蔽页还没迁移：回来时重取一次屏蔽设置再下发（代替基线
-        // 屏蔽页改完直接 `updateBlockRules`）。
-        fetch_block_rules();
     } else {
         show(room_id);
     }
@@ -1206,6 +1206,20 @@ fn fetch_block_rules() {
         let wts = chrono::Local::now().timestamp();
         let result = bili_api::live::fetch_shield_info(&transport, &ctx, room_id, &key, wts).await;
         let _ = slint::invoke_from_event_loop(move || on_block_rules(generation, result));
+    });
+}
+
+/// 屏蔽页离开时交回的规则（基线 `updateBlockRules`）：记下，连着就下发。
+/// 已经换了房间的不收（基线屏蔽页拿的是那个直播间的控制器）。
+fn update_block_rules(room_id: i64, keywords: Vec<String>, uids: Vec<i64>) {
+    with_state(|s| {
+        if s.opened != room_id {
+            return;
+        }
+        s.rules = LiveBlockRules { keywords, uids };
+        if let Some(socket) = &s.socket {
+            socket.set_rules(s.rules.clone());
+        }
     });
 }
 
@@ -2077,7 +2091,7 @@ pub fn close_top() -> bool {
 /// `live-route=n`、`live-qn=n`。
 pub fn debug_run(app: &AppWindow, action: &str) {
     let ui = app.global::<LiveRoom>();
-    if send::debug_run(app, action) || rank::debug_run(action) {
+    if send::debug_run(app, action) || rank::debug_run(action) || dm_block::debug_run(action) {
         return;
     }
     if action == "live-menu" {

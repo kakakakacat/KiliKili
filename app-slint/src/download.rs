@@ -15,6 +15,10 @@
 //! `download-add=<BV号>` 取详情、按第 1 P、1080P 建任务；`download-pause`、
 //! `download-start=<cid>`、`download-delete=<cid>`。之后引擎的进度与状态打到
 //! stderr。
+//!
+//! 更新（#645）：`download-update=<dm|seg|season|volume|playinfo>` 更新全部
+//! 已完成的条目，`…=<项>:<cid>` 只更新那一条，结论打到 stderr（会真的改
+//! 缓存目录里的文件，配 `download-path=<临时目录>`）。
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -22,7 +26,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bili_api::download::engine::{self, Engine, Env, Event, PlayAuth};
+use bili_api::download::engine::{self, Engine, Env, Event, PlayAuth, WebApi};
 use bili_api::download::{QualityChoice, UgcSeed, ugc_entry};
 use bili_api::http::{RequestContext, TransportConfig};
 use bili_domain::download::{self as rules, DOWNLOAD_PATH_KEY};
@@ -31,6 +35,12 @@ use bili_store::download::{self as disk, ResolvedRoot};
 
 use crate::session::{Session, api};
 use crate::store::Store;
+
+pub mod update;
+
+/// 下载时顺带缓存字幕与看点（基线 `Pref.cachePlayInfo`，默认开；开关在
+/// 正在缓存页，随 #650）。
+const CACHE_PLAY_INFO_KEY: &str = "cachePlayInfo";
 
 /// Flutter 0.1.0 的应用标识：它的应用支持目录按这个取名。
 const FLUTTER_APP_ID: &str = "io.github.kakacat.kilikili";
@@ -86,13 +96,50 @@ impl Env for HostEnv {
         })
     }
 
-    fn sponsor_block(&self) -> Option<(RequestContext, String)> {
-        self.sponsor_block.load(Ordering::Relaxed).then(|| {
-            (
-                crate::sponsor::request_context(),
-                bili_api::sponsor_block::DEFAULT_BASE_URL.to_owned(),
-            )
+    fn sponsor_block_enabled(&self) -> bool {
+        self.sponsor_block.load(Ordering::Relaxed)
+    }
+
+    fn sponsor_block_server(&self) -> (RequestContext, String) {
+        (
+            crate::sponsor::request_context(),
+            bili_api::sponsor_block::DEFAULT_BASE_URL.to_owned(),
+        )
+    }
+
+    fn web_auth(&self, which: WebApi) -> BoxFuture<Result<PlayAuth, String>> {
+        let session = self.session.clone();
+        Box::pin(async move {
+            let anon = session.get().await;
+            let mixin_key = anon
+                .mixin_key
+                .clone()
+                .ok_or_else(|| "WBI 签名密钥获取失败".to_owned())?;
+            let (ctx, logged_in) = match which {
+                // 基线 `RustVideoPage.playInfo` 固定用主账号。
+                WebApi::PlayInfo => {
+                    let main = session.main_account();
+                    let ctx = main
+                        .as_ref()
+                        .and_then(bili_api::account_request::web_context)
+                        .unwrap_or_else(|| Session::anonymous_context(&anon));
+                    (ctx, main.is_some())
+                }
+                WebApi::VideoDetail => (
+                    session.context(&anon, api::VIDEO_VIEW),
+                    session.account_for(api::VIDEO_VIEW).is_some(),
+                ),
+            };
+            Ok(PlayAuth {
+                ctx,
+                mixin_key,
+                logged_in,
+            })
         })
+    }
+
+    fn main_logged_in(&self) -> bool {
+        self.session.main_account().is_some()
     }
 }
 
@@ -142,6 +189,7 @@ pub fn refresh_config() {
                 transport: TransportConfig::default(),
                 prefs: bili_core::prefs::play_prefs(&settings, false),
                 p1080: settings.bool("p1080"),
+                cache_play_info: settings.bool(CACHE_PLAY_INFO_KEY),
             });
         }
     });
@@ -416,6 +464,9 @@ fn debug_engine(action: &str) -> bool {
         if let (Some(e), Ok(cid)) = (engine, cid.parse()) {
             e.delete(cid, false);
         }
+    } else if let Some(arg) = action.strip_prefix("download-update=") {
+        update::debug_run(arg);
+        return true;
     } else {
         return false;
     }

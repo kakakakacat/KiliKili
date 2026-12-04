@@ -17,6 +17,7 @@ pub mod danmaku_filter;
 pub mod dial_prefix;
 pub mod download;
 pub mod download_task;
+pub mod download_update;
 pub mod dyn_attach;
 pub mod dyn_card;
 pub mod dyn_compose;

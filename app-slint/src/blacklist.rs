@@ -50,7 +50,8 @@ use crate::{AppWindow, Blacklist, FeedPhase, FollowCard, FooterPhase};
 /// 黑名单页的页号（`app.slint` 的 `page`）。
 pub const PAGE: i32 = 27;
 
-/// 本地屏蔽集合在 store 里的键。
+/// 本地屏蔽集合在 store 里的键。是用户数据不是设置（基线存在 localCache
+/// 箱、设置导出不带它），所以不进设置项表（#610）。
 const KEY: &str = "black_mids";
 /// 每页条数（基线 `RustMisc.blackListPageSize`）。
 const PAGE_SIZE: i64 = 50;

@@ -49,7 +49,7 @@ pub const HISTORY_PAGE: i32 = 11;
 pub const SEARCH_PAGE: i32 = 12;
 
 /// 存储键：服务端说观看历史已暂停（基线 `LocalCacheKey.historyPause`）。
-const PAUSE_KEY: &str = "history.pause";
+const PAUSE_KEY: &str = bili_domain::settings::keys::HISTORY_PAUSE;
 /// 每页条数（基线 `RustHistory.historyList` 的 `ps` 默认 20）。
 const PAGE_SIZE: i64 = 20;
 
@@ -210,7 +210,7 @@ pub fn install(
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
 
-    let paused = store.get::<bool>(PAUSE_KEY).unwrap_or(false);
+    let paused = store.settings().bool(PAUSE_KEY);
     app.global::<History>().set_paused(paused);
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -549,7 +549,7 @@ fn query_status() {
 fn set_paused(paused: bool) {
     with_state(|s| {
         s.paused = paused;
-        s.store.set(PAUSE_KEY, &paused);
+        s.store.set_setting(PAUSE_KEY, paused);
         if let Some(app) = s.window.upgrade() {
             app.global::<History>().set_paused(paused);
         }

@@ -68,8 +68,8 @@ pub const FANS_PAGE: i32 = 25;
 
 /// 每页条数（关注、分组、搜索、粉丝都是基线的 20）。
 const PAGE_SIZE: i64 = 20;
-/// 排序记在 store 的这个键里（`true` 为最常访问）。
-const KEY_ORDER: &str = "follow.order_attention";
+/// 排序记在这个设置项里（基线 `FollowOrderType` 下标：0 最近关注、1 最常访问）。
+const KEY_ORDER: &str = bili_domain::settings::keys::FOLLOW_ORDER_TYPE;
 
 struct List {
     items: Vec<FollowUser>,
@@ -330,7 +330,7 @@ pub fn install(
     ui.on_confirm_accept(confirm_remove);
     ui.on_confirm_cancel(confirm_cancel);
 
-    let attention = store.get::<bool>(KEY_ORDER).unwrap_or(false);
+    let attention = store.settings().int(KEY_ORDER) == 1;
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -805,7 +805,7 @@ fn select_tab(i: i32) {
 fn toggle_order() {
     with_state(|s| {
         s.attention = !s.attention;
-        s.store.set(KEY_ORDER, &s.attention);
+        s.store.set_setting(KEY_ORDER, i64::from(s.attention));
         for t in &mut s.tabs {
             t.list.reset();
         }

@@ -2094,6 +2094,7 @@ pub fn debug_run(app: &AppWindow, action: &str) {
         || dm_block::debug_run(action)
         || crate::feeds::live_area::debug_run(action)
         || crate::feeds::live_area_detail::debug_run(action)
+        || crate::feeds::live_feedback::debug_run(action)
     {
         return;
     }

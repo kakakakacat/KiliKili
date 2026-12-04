@@ -15,6 +15,7 @@
 
 pub mod live_area;
 pub mod live_area_detail;
+pub mod live_feedback;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -88,6 +89,8 @@ struct LiveSel {
     first_frame: bool,
     /// 每张卡的 `(封面, 首帧)` 地址，与列表模型同序；切换时据此换图。
     covers: Vec<(String, String)>,
+    /// 每张卡的「不感兴趣」反馈（#576），与列表模型同序。
+    feedback: Vec<live_feedback::Entry>,
     scroll_token: i32,
 }
 
@@ -194,6 +197,8 @@ struct LiveExtra {
     hint: LiveFeedEndHint,
     /// 每张卡的 `(封面, 首帧)`，与 `cards` 同序。
     covers: Vec<(String, String)>,
+    /// 每张卡的「不感兴趣」反馈，与 `cards` 同序。
+    feedback: Vec<live_feedback::Entry>,
     /// 新的顶部分区入口：`(名字, area_v2_id, area_v2_parent_id)`。只有刷新
     /// 时才有（首页推荐的首屏，或分区模式下顺带重取的顶部）。
     entrances: Option<Vec<(String, AreaIds)>>,
@@ -314,6 +319,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     live_ui.on_select_tag(select_live_tag);
     live_ui.on_toggle_first_frame(toggle_first_frame);
     live_ui.on_open_areas(live_area::open);
+    live_ui.on_open_match(open_match);
+    live_feedback::install(&live_ui);
     let hot_ui = app.global::<HotFeed>();
     hot_ui.on_refresh(|| refresh(Kind::Hot));
     hot_ui.on_load_more(|| load_more(Kind::Hot));
@@ -521,6 +528,22 @@ fn live_query(s: &State, kind: Kind) -> Option<LiveQuery> {
 fn activate_live() {
     if with_state(|s| !s.live.started).unwrap_or(false) {
         refresh(Kind::Live);
+    }
+}
+
+/// 「游戏赛事」（#576）。基线是应用内网页（`/webview`，移动端 UA）；Slint
+/// 宿主没有内嵌浏览器（模块 11），交给系统浏览器打开同一个地址。
+fn open_match() {
+    let Some(app) = window() else { return };
+    let dark = app.global::<crate::Theme>().get_dark();
+    let url = format!(
+        "https://www.bilibili.com/h5/match/data/home?navhide=1&native.theme={}&night={}",
+        if dark { 2 } else { 1 },
+        i32::from(dark)
+    );
+    if let Err(e) = webbrowser::open(&url) {
+        eprintln!("[live] 打开 {url} 失败：{e}");
+        crate::toast::show(&app, "打开失败", false);
     }
 }
 
@@ -864,6 +887,7 @@ async fn fetch_live(
                     )
                 })
                 .collect(),
+            feedback: cards.iter().map(live_feedback::entry).collect(),
             entrances,
             tags,
         }),
@@ -921,6 +945,7 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
         let switched = job.live.as_ref().is_some_and(|q| q.to_top);
         if switched && outcome == Outcome::FirstFailed {
             s.live_sel.covers.clear();
+            s.live_sel.feedback.clear();
         }
         with_ui(&app, job.kind, |ui| match (outcome, result) {
             (Outcome::Stale, _) => {}
@@ -974,6 +999,7 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
             && landed
         {
             apply_live_extra(&mut s.live_sel, &app, x, replacing, switched);
+            live_feedback::mark(&s.live.model, &s.live_sel.feedback);
         }
     });
 }
@@ -990,8 +1016,10 @@ fn apply_live_extra(
     let ui = app.global::<LiveFeed>();
     if replacing {
         sel.covers = x.covers;
+        sel.feedback = x.feedback;
     } else {
         sel.covers.extend(x.covers);
+        sel.feedback.extend(x.feedback);
     }
 
     if let Some(list) = x.entrances {
@@ -1180,6 +1208,7 @@ pub(crate) fn to_card(c: CardData) -> VideoCard {
         cover: Image::default(),
         cover_url: c.cover_url.into(),
         bvid: c.bvid.into(),
+        menu: false,
     }
 }
 

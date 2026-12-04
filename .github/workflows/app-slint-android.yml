@@ -13,9 +13,6 @@ name: app-slint-android
 on:
   workflow_call:
   workflow_dispatch:
-  # 临时：本文件进 main 之前没法手动触发，先按分支推送跑一次验证。合并前删掉。
-  push:
-    branches: [feat/448-slint-android]
 
 permissions:
   contents: read

@@ -888,4 +888,5 @@ fn space(path: &str, q: &HashMap<String, String>) -> Option<Route> {
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic)]
-mod tests;
+// 不叫 tests.rs：仓库 .gitignore 的 `test*` 会把它忽略掉。
+mod cases;

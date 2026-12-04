@@ -93,8 +93,10 @@ struct Core {
     /// 这一次播完已经通知过（#433 播完换下一集）；离开「已播完」再复位。
     ended_notified: bool,
     /// 直播模式（#566）：地址由 [`crate::live_room`] 选好直接给，没有 `plan`、
-    /// 不能拖动、不变速、不开弹幕 / 空降助手、不报播完。
+    /// 不能拖动、不变速、不开空降助手、不报播完。
     live: bool,
+    /// 上一次告诉直播间的「在播」（#567），只在变化时通知。
+    live_playing: bool,
 }
 
 thread_local! {
@@ -152,6 +154,7 @@ pub fn install(
             start_ms: None,
             ended_notified: false,
             live: false,
+            live_playing: false,
         });
     });
 
@@ -353,6 +356,8 @@ pub fn play_live(url: String) {
             p.set_frame(slint::Image::default());
         }
         start(c, MediaSource::Segments(vec![url.into()]), None);
+        // 上面 stop_playback 清掉了弹幕；直播弹幕层按墙钟重新开始（#567）。
+        crate::danmaku::live_open();
     });
 }
 
@@ -533,6 +538,7 @@ fn dispatch(c: &mut Core, command: PlayerCommand) {
 
 fn stop_playback(c: &mut Core) {
     c.pending_open = None;
+    c.live_playing = false;
     if c.long_pressing {
         // 按着的时候换了视频 / 关了：松手事件可能不会再来，这里收回长按。
         c.long_pressing = false;
@@ -861,7 +867,16 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             // 播完一次只通知一次（#433）：怎么接着播由 `play_all::on_ended` 按
             // 「播放顺序」判。在 with_core 里面，推到下一轮事件循环。
             if c.live {
-                // 直播没有「播完换下一集」。
+                // 直播没有「播完换下一集」。播放 / 暂停驱动弹幕长连接与弹幕层
+                // （#567，基线 `playerListener`）；缓冲不算暂停（基线的
+                // `PlayerStatus` 没有缓冲态）。在 with_core 里面，推到下一轮。
+                let playing = matches!(s.state, PlaybackState::Playing | PlaybackState::Buffering);
+                if playing != c.live_playing {
+                    c.live_playing = playing;
+                    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                        crate::live_room::on_player_state(playing);
+                    });
+                }
             } else if s.state == PlaybackState::Ended {
                 if !c.ended_notified {
                     c.ended_notified = true;

@@ -34,7 +34,7 @@
 //! - **聊天区 / 弹幕层**：事件按 `bili_core::live_message::dispatch` 分派；弹幕进
 //!   聊天区（裁剪用 `ChatTrim`），同时交给 `crate::danmaku` 的直播模式上屏；
 //!   看过 / 高能观众 / 标题变更更新顶栏。条目菜单：复制弹幕信息、去 TA 的空间、
-//!   @TA（发送面板随直播间④，先提示）、屏蔽发送者、举报选中弹幕。
+//!   @TA（带进发弹幕面板，见 [`send`]）、屏蔽发送者、举报选中弹幕。
 //!
 //! - **醒目留言（#568）**：进房（聊天区为空、长连接第一次连上）时取
 //!   `fetch_super_chat`（「记录观看」槽位）接在列表后面，长连接推来的插到最前，
@@ -47,7 +47,9 @@
 //!   显示方式 / 浮层开关 / 宽度 / 缩放 / 透明度的设置随模块 10，现按基线默认值
 //!   （[`SC_MODE`]、[`FS_SC_ENABLED`]、宽 255、缩放与透明度 1）。
 //!
-//! 没做的（随后几单或模块 10）：发弹幕、高能观众榜；播放信息、定时关闭、置顶、后台播放、仅播音频；
+//! - **发弹幕、直播表情与点赞（#569）**：在 [`send`]。
+//!
+//! 没做的（随后几单或模块 10）：高能观众榜；播放信息、定时关闭、置顶、后台播放、仅播音频；
 //! 起播画质与 CDN 覆盖的设置（模块 10，现在用基线默认值、桌面恒按 Wi-Fi）；
 //! 按视频实际宽高判竖屏（基线订阅播放器的 `size`，这里只看取流响应的
 //! `is_portrait`）。
@@ -60,6 +62,7 @@
 //! 「add superchat」，全屏时也上浮层），`live-sc-page=0|1` 切聊天 / 醒目留言页，
 //! `live-sc-menu=n` 打开醒目留言页第 n 张卡的菜单，`live-sc-pick=k` 点菜单第 k 项。
 
+mod send;
 mod superchat;
 
 use std::cell::RefCell;
@@ -276,7 +279,6 @@ pub fn install(
     });
     ui.on_pick_route(|i| pick_route(usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_close_routes(close_routes);
-    ui.on_send_placeholder(|| toast(SEND_TODO));
     ui.on_chat_link(|i, link| chat_link(usize::try_from(i).unwrap_or(usize::MAX), &link));
     ui.on_chat_scrolled(chat_scrolled);
     ui.on_chat_jump_bottom(jump_to_bottom);
@@ -299,6 +301,7 @@ pub fn install(
         .map(|r| r.label.into())
         .collect();
     ui.set_report_reasons(ModelRc::new(VecModel::from(reasons)));
+    send::install(app);
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -346,9 +349,6 @@ pub fn install(
         sc_demo_seq: 0,
     }));
 }
-
-/// 「发送弹幕」与「@TA」的提示：发送面板随直播间④迁移。
-const SEND_TODO: &str = "「发送弹幕」还没迁移到这个版本";
 
 // ─────────────────────────── 打开、返回与离开 ───────────────────────────
 
@@ -410,6 +410,7 @@ pub fn leave() {
         was
     })
     .unwrap_or(false);
+    send::leave();
     if was_active {
         crate::player::stop();
     }
@@ -476,6 +477,7 @@ fn show(room_id: i64) {
     let Some((generation, rt, session, paused)) = job else {
         return;
     };
+    send::reset();
     query_url();
     query_h5(generation, &rt, session.clone(), room_id);
     room_entry(&rt, &session, room_id, paused);
@@ -1516,7 +1518,7 @@ fn chat_menu_pick(k: i32) {
             }
         }
         1 => crate::nav::open_space(msg.mid),
-        2 if login => toast(SEND_TODO),
+        2 if login => send::at_user(&msg),
         3 if login => shield_user(msg.mid),
         4 if login => open_report(ReportTarget::Danmaku(msg)),
         _ => {}
@@ -2031,6 +2033,9 @@ fn close_dialog() {
 pub fn close_top() -> bool {
     let Some(app) = window() else { return false };
     let ui = app.global::<LiveRoom>();
+    if send::close_top() {
+        return true;
+    }
     if ui.get_report_open() {
         close_report();
         return true;
@@ -2058,6 +2063,9 @@ pub fn close_top() -> bool {
 /// `live-route=n`、`live-qn=n`。
 pub fn debug_run(app: &AppWindow, action: &str) {
     let ui = app.global::<LiveRoom>();
+    if send::debug_run(app, action) {
+        return;
+    }
     if action == "live-menu" {
         ui.set_debug_menu(ui.get_debug_menu() + 1);
     } else if action == "live-routes" {

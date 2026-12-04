@@ -76,6 +76,14 @@ pub mod api {
     // 网页投稿的合集 / 列表（#463），基线 `RustSpace.seasonWeb` 写明走记录观看槽位
     pub const SEASON_ARCHIVES: &str = "/x/polymer/web-space/seasons_archives_list";
     pub const SERIES_ARCHIVES: &str = "/x/series/archives";
+    // 直播间（#566）：取流、H5 房间信息、进房上报，基线 `Api.liveRoomInfo` /
+    // `liveRoomInfoH5` / `roomEntryAction`，都挂在直播域上、写全地址。
+    pub const LIVE_ROOM_PLAY_INFO: &str =
+        "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo";
+    pub const LIVE_ROOM_H5: &str =
+        "https://api.live.bilibili.com/xlive/web-room/v1/index/getH5InfoByRoom";
+    pub const ROOM_ENTRY_ACTION: &str =
+        "https://api.live.bilibili.com/xlive/web-room/v1/index/roomEntryAction";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
     // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
@@ -474,6 +482,9 @@ mod tests {
         assert_eq!(slot(api::VIDEO_VIEW), AccountType::Heartbeat);
         assert_eq!(slot(api::SEASON_ARCHIVES), AccountType::Heartbeat);
         assert_eq!(slot(api::SERIES_ARCHIVES), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_ROOM_PLAY_INFO), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_ROOM_H5), AccountType::Heartbeat);
+        assert_eq!(slot(api::ROOM_ENTRY_ACTION), AccountType::Heartbeat);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);

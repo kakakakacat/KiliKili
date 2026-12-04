@@ -95,6 +95,8 @@ export { MsgFeed, MsgFeedRow } from "msg_feed_page.slint";
 import { LikeMePage, LikeDetailPage, SysMsgPage, MsgLikeLayer, MsgLike } from "msg_like_page.slint";
 export { MsgLike, LikeRow, LikeUserRow, SysMsgRow } from "msg_like_page.slint";
 export { Whisper, SessionCard, DotItem, SessionMenuItem } from "whisper_page.slint";
+import { WhisperDetailPage, WhisperChat } from "whisper_detail.slint";
+export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detail.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
@@ -551,6 +553,8 @@ export component AppWindow inherits Window {
             MsgLike.refresh(1);
         } else if page == 58 {
             MsgLike.refresh(2);
+        } else if page == 61 {
+            WhisperChat.refresh();
         } else if current-tab == 0 {
             LiveFeed.refresh();
         } else if current-tab == 1 {
@@ -1164,6 +1168,14 @@ export component AppWindow inherits Window {
         }
         SysMsgPage {
             visible: page == 58;
+            back => {
+                root.back();
+            }
+        }
+
+        // 私信详情（#556）。
+        WhisperDetailPage {
+            visible: page == 61;
             back => {
                 root.back();
             }

@@ -570,6 +570,21 @@ mod tests {
     }
 }
 
+impl ImMessage {
+    /// 已撤回（`msg_status == 1`）：气泡下加「已撤回」。基线 `ChatItem`。
+    #[must_use]
+    pub fn revoked(&self) -> bool {
+        self.msg_status == 1
+    }
+
+    /// 自动回复（`msg_source` 8..=11：被关注、收到消息、关键词、领航员几种
+    /// 自动回复）：气泡下加「此条消息为自动回复」。基线 `ChatItem`。
+    #[must_use]
+    pub fn auto_reply(&self) -> bool {
+        (8..=11).contains(&self.msg_source)
+    }
+}
+
 impl ImMessagePage {
     /// 翻页游标取最老消息，已读位点却必须取最新消息，二者不能混用。
     /// 单独的来源 18 提示不推进已读，否则服务端不会再返回该提示。
@@ -585,6 +600,23 @@ impl ImMessagePage {
             .map(|m| m.msg_seqno)
             .filter(|n| *n > 0)
             .max()
+    }
+
+    /// 向前翻页的游标：这一页最后（最老）那条的 seqno，在滤掉撤回之前取。
+    /// 空页返回 `None`，调用方沿用旧游标（基线 `customHandleResponse`）。
+    #[must_use]
+    pub fn cursor(&self) -> Option<i64> {
+        self.messages.last().map(|m| m.msg_seqno)
+    }
+
+    /// 列表里要显示的消息：滤掉撤回通知（`DrawBack`）那一类，顺序不变
+    /// （新的在前）。基线 `msgs.removeWhere((e) => e.kind == drawBack)`。
+    #[must_use]
+    pub fn into_visible(self) -> Vec<ImMessage> {
+        self.messages
+            .into_iter()
+            .filter(|m| m.kind != MsgKind::DrawBack)
+            .collect()
     }
 }
 
@@ -605,6 +637,40 @@ mod read_seqno_tests {
         assert_eq!(page.read_seqno(), Some(12));
         page.messages.reverse();
         assert_eq!(page.read_seqno(), Some(12));
+    }
+
+    #[test]
+    fn cursor_before_filter_and_visible_drops_draw_back() {
+        let msg = |msg_seqno, kind| ImMessage {
+            msg_seqno,
+            kind,
+            ..Default::default()
+        };
+        let page = ImMessagePage {
+            messages: vec![
+                msg(12, MsgKind::Text),
+                msg(11, MsgKind::DrawBack),
+                msg(10, MsgKind::DrawBack),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(page.cursor(), Some(10), "游标取滤掉之前的最后一条");
+        let visible = page.into_visible();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].msg_seqno, 12);
+        assert_eq!(ImMessagePage::default().cursor(), None);
+    }
+
+    #[test]
+    fn revoked_and_auto_reply_flags() {
+        let mut m = ImMessage::default();
+        assert!(!m.revoked() && !m.auto_reply());
+        m.msg_status = 1;
+        assert!(m.revoked());
+        for (source, auto) in [(7, false), (8, true), (11, true), (12, false)] {
+            m.msg_source = source;
+            assert_eq!(m.auto_reply(), auto, "msg_source {source}");
+        }
     }
 
     #[test]

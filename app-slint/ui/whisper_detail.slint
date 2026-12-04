@@ -1,0 +1,818 @@
+// 私信详情①：消息列表、各类消息卡片、翻页与已读（#556，EPIC #354 模块 8）。
+// 照 Flutter `WhisperDetailPage`（列表部分）与 `ChatItem`：
+//
+// - 顶栏：对方头像 / 昵称 / 直播中标记（点了进空间），右上「设置」（#558）。
+// - 列表：新消息在下、往上翻更早的（基线 `ChatListView` 是倒着的列表）；内容
+//   最宽 625、居中。每条上方是时间；自己的气泡靠右、对方的靠左，最宽 300；
+//   视频卡、通知、图片卡、提示条、多子卡不画气泡、占整行。
+// - 输入区先占位（发送随 #557）。
+//
+// 消息内容的解析、点开去哪、时间格式、已读与翻页游标都在 Rust
+// （src/whisper/detail.rs、bili_domain::im / im_content、
+// bili_core::display_format::chat_date），这里只摆放、把点击交回去。
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { IconButton } from "popular_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// 通知消息里的一行「标题 / 内容」。
+export struct ChatNotifyLine {
+    title: string,
+    detail: string,
+}
+
+// 多子卡（16）里的一张子卡。
+export struct ChatSubCard {
+    cover: image,
+    field1: string,
+    field2: string,
+    field3: string,
+}
+
+// 一条消息。按 kind 只用到其中几项：
+// 0 正文（文字、兜底原文）、1 图片、2 分享卡（分享 V2、直播分享卡）、
+// 3 视频卡、4 专栏卡、5 通知、6 图片卡、7 提示条、8 多子卡。
+export struct ChatRow {
+    time: string,
+    owner: bool,
+    kind: int,
+    // 正文；视频卡的附言。
+    text: [ReplyTextSpan],
+    revoked: bool,
+    auto-reply: bool,
+    // 图片：显示尺寸（逻辑像素，Rust 按基线算好）。
+    pic: image,
+    pic-w: float,
+    pic-h: float,
+    // 图片卡：图回来之前高 0（基线占位是空的）；`pic-ratio` = 高 / 宽。
+    pic-ratio: float,
+    cover: image,
+    covers: [image],
+    // 专栏卡的标题缺省时不画这一行；分享卡缺省时画空串。
+    has-title: bool,
+    title: string,
+    headline: string,
+    subtitle: string,
+    summary: string,
+    duration: string,
+    invalid: bool,
+    tip: string,
+    notify-text: string,
+    notify-lines: [ChatNotifyLine],
+    jumps: [string],
+    subs: [ChatSubCard],
+}
+
+export global WhisperChat {
+    in property <string> name;
+    in property <image> face;
+    in property <bool> live;
+    // 有对方 mid 才有输入区（基线 `mid != null`；UP 主小助手进来没有）。
+    in property <bool> can-send;
+    in property <[ChatRow]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+
+    callback face-clicked();
+    callback settings();
+    callback refresh();
+    callback load-more();
+    callback retry();
+    // 点第 n 条（第二个参数：-1 整张卡，否则是通知的第 k 个跳转 / 第 k 张子卡）。
+    callback open(int, int);
+    // 正文里的链接。
+    callback link(int, string);
+    // 输入区占位被点。
+    callback input();
+}
+
+// 有圆角的网络图。
+component Pic inherits Rectangle {
+    in property <image> source;
+    border-radius: 6px;
+    clip: true;
+    background: Theme.surface-container-highest;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: ImageFit.cover;
+    }
+}
+
+component CardText inherits Text {
+    letter-spacing: 0.6px;
+    wrap: word-wrap;
+    font-size: 14px;
+}
+
+// 分享卡（分享 V2 / 直播分享卡）：220 宽的封面、粗体标题、副标题、灰色小字。
+component ShareCard inherits Rectangle {
+    in property <ChatRow> item;
+    in property <color> fg;
+    callback open();
+    VerticalLayout {
+        alignment: start;
+        Pic {
+            width: 220px;
+            height: 123.75px;
+            source: item.cover;
+        }
+
+        Rectangle {
+            height: 6px;
+        }
+
+        CardText {
+            text: item.title;
+            color: root.fg;
+            font-weight: 700;
+        }
+
+        if item.headline != "": CardText {
+            text: item.headline;
+            color: root.fg;
+            font-weight: 700;
+        }
+        if item.subtitle != "": CardText {
+            text: item.subtitle;
+            font-size: 12px;
+            color: root.fg.with-alpha(0.6);
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.open();
+        }
+    }
+}
+
+// 专栏卡：一排 130 宽的封面、标题、两行摘要。
+component ArticleCard inherits Rectangle {
+    in property <ChatRow> item;
+    in property <color> fg;
+    callback open();
+    VerticalLayout {
+        alignment: start;
+        if item.covers.length > 0: HorizontalLayout {
+            alignment: start;
+            for c in item.covers: Pic {
+                width: 130px;
+                height: 73.125px;
+                source: c;
+            }
+        }
+        if item.covers.length > 0: Rectangle {
+            height: 6px;
+        }
+        if item.has-title: CardText {
+            text: item.title;
+            color: root.fg;
+            font-weight: 700;
+        }
+        if item.summary != "": CardText {
+            text: item.summary;
+            font-size: 12px;
+            color: root.fg.with-alpha(0.6);
+            overflow: elide;
+            max-height: 2 * 18px;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.open();
+        }
+    }
+}
+
+// 气泡：文字、图片、分享卡、专栏卡与兜底原文。
+component Bubble inherits Rectangle {
+    in property <ChatRow> item;
+    callback open(int);
+    callback link(string);
+    property <length> pad: item.kind == 1 ? 8px : 12px;
+    property <color> fg: item.owner ? Theme.on-secondary-container : Theme.on-surface;
+    max-width: 300px;
+    background: item.owner ? Theme.secondary-container : Theme.on-inverse-surface;
+    border-top-left-radius: 16px;
+    border-top-right-radius: 16px;
+    border-bottom-left-radius: item.owner ? 16px : 6px;
+    border-bottom-right-radius: item.owner ? 6px : 16px;
+
+    VerticalLayout {
+        alignment: start;
+        padding-top: 8px;
+        padding-bottom: 6px;
+        padding-left: root.pad;
+        padding-right: root.pad;
+
+        if item.kind == 0: ReplyText {
+            spans: item.text;
+            measure-width: 300px - 24px;
+            font-size: 14px;
+            text-color: root.fg;
+            link(u) => {
+                root.link(u);
+            }
+        }
+        if item.kind == 1: Pic {
+            width: item.pic-w * 1px;
+            height: item.pic-h * 1px;
+            source: item.pic;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.open(-1);
+                }
+            }
+        }
+        if item.kind == 2: ShareCard {
+            item: item;
+            fg: root.fg;
+            open => {
+                root.open(-1);
+            }
+        }
+        if item.kind == 4: ArticleCard {
+            item: item;
+            fg: root.fg;
+            open => {
+                root.open(-1);
+            }
+        }
+
+        Rectangle {
+            height: item.kind == 1 ? 7px : 2px;
+        }
+
+        if item.revoked: Text {
+            text: "  已撤回";
+            font-size: 11px;
+            horizontal-alignment: item.owner ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            color: Theme.error;
+        }
+        if item.auto-reply: Rectangle {
+            height: 10px;
+            Rectangle {
+                y: 4.5px;
+                height: 1px;
+                background: Theme.outline.with-alpha(0.2);
+            }
+        }
+        if item.auto-reply: Text {
+            text: "此条消息为自动回复";
+            font-size: 12px;
+            horizontal-alignment: item.owner ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            color: Theme.outline;
+        }
+    }
+}
+
+// 视频卡（11）：整行居中、最宽 400；封面 16:9 + 时长、标题、附言。
+component VideoCard inherits Rectangle {
+    in property <ChatRow> item;
+    callback open();
+    callback link(string);
+    border-radius: 6px;
+    background: Theme.on-inverse-surface;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            height: self.width * 9 / 16;
+            border-top-left-radius: 6px;
+            border-top-right-radius: 6px;
+            clip: true;
+            background: Theme.surface-container-highest;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.cover;
+                image-fit: ImageFit.cover;
+            }
+
+            Rectangle {
+                x: 6px;
+                y: parent.height - self.height - 6px;
+                width: dur.preferred-width + 8px;
+                height: 18px;
+                border-radius: 4px;
+                background: #00000080;
+                dur := Text {
+                    text: item.invalid ? "--:--" : item.duration;
+                    font-size: 11px;
+                    color: white;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            CardText {
+                text: item.invalid ? "内容已失效" : item.title;
+                color: Theme.on-surface;
+                font-weight: 700;
+            }
+        }
+
+        if item.text.length > 0: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 8px;
+            Rectangle {
+                border-radius: 6px;
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding-left: 11px;
+                    padding-right: 11px;
+                    padding-top: 3.5px;
+                    padding-bottom: 3.5px;
+                    ReplyText {
+                        spans: item.text;
+                        font-size: 14px;
+                        text-color: Theme.on-surface;
+                        link(u) => {
+                            root.link(u);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.open();
+        }
+    }
+}
+
+// 通知消息（10）：整行居中、最宽 400；标题、正文、「标题 / 内容」几行、跳转。
+component NotifyCard inherits Rectangle {
+    in property <ChatRow> item;
+    callback open(int);
+    border-radius: 16px;
+    background: Theme.on-inverse-surface;
+    VerticalLayout {
+        alignment: start;
+        padding: 12px;
+        CardText {
+            text: item.title;
+            font-size: 16px;
+            font-weight: 700;
+            color: Theme.on-surface;
+        }
+
+        Rectangle {
+            height: 16px;
+            Rectangle {
+                height: 1px;
+                background: Theme.primary.with-alpha(0.05);
+            }
+        }
+
+        if item.notify-text != "": CardText {
+            text: item.notify-text;
+            color: Theme.on-surface;
+        }
+        if item.notify-lines.length > 0: Rectangle {
+            height: 4px;
+        }
+        for line in item.notify-lines: HorizontalLayout {
+            spacing: 10px;
+            CardText {
+                width: 80px;
+                text: line.title;
+                color: Theme.outline;
+            }
+
+            CardText {
+                horizontal-stretch: 1;
+                text: line.detail;
+                color: Theme.on-surface;
+            }
+        }
+        for jump[k] in item.jumps: VerticalLayout {
+            Rectangle {
+                height: 16px;
+                Rectangle {
+                    height: 1px;
+                    background: Theme.primary.with-alpha(0.05);
+                }
+            }
+
+            Rectangle {
+                height: jump-text.preferred-height;
+                jump-text := CardText {
+                    width: parent.width;
+                    text: jump;
+                    color: Theme.on-surface;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.open(k);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 多子卡（16）：整行居中、最宽 400；主标题与几张「封面 + 三行字」的子卡。
+component MultiCard inherits Rectangle {
+    in property <ChatRow> item;
+    callback open(int);
+    border-radius: 16px;
+    background: Theme.on-inverse-surface;
+    VerticalLayout {
+        alignment: start;
+        padding: 12px;
+        spacing: 6px;
+        CardText {
+            text: item.title;
+            color: Theme.on-surface;
+            font-weight: 700;
+        }
+
+        for sub[k] in item.subs: Rectangle {
+            height: sub-row.preferred-height;
+            sub-row := HorizontalLayout {
+                spacing: 6px;
+                Pic {
+                    width: 130px;
+                    height: 73.125px;
+                    source: sub.cover;
+                }
+
+                VerticalLayout {
+                    alignment: start;
+                    horizontal-stretch: 1;
+                    CardText {
+                        text: sub.field1;
+                        color: Theme.on-surface;
+                        font-weight: 700;
+                        overflow: elide;
+                        max-height: 2 * 21px;
+                    }
+
+                    CardText {
+                        text: sub.field2;
+                        font-size: 12px;
+                        color: Theme.on-surface.with-alpha(0.6);
+                    }
+
+                    CardText {
+                        text: sub.field3;
+                        font-size: 12px;
+                        color: Theme.on-surface.with-alpha(0.6);
+                    }
+                }
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.open(k);
+                }
+            }
+        }
+    }
+}
+
+// 一条：上方时间，下方气泡或整行卡片。
+component ChatItem inherits VerticalLayout {
+    in property <ChatRow> item;
+    in property <length> avail;
+    callback open(int);
+    callback link(string);
+    alignment: start;
+
+    Text {
+        text: item.time;
+        horizontal-alignment: center;
+        color: Theme.outline;
+        font-size: 14px;
+    }
+
+    Rectangle {
+        height: 18px;
+    }
+
+    if item.kind <= 2 || item.kind == 4: HorizontalLayout {
+        alignment: item.owner ? LayoutAlignment.end : LayoutAlignment.start;
+        Bubble {
+            item: item;
+            open(k) => {
+                root.open(k);
+            }
+            link(u) => {
+                root.link(u);
+            }
+        }
+    }
+    if item.kind == 3: HorizontalLayout {
+        alignment: center;
+        VideoCard {
+            width: min(400px, root.avail);
+            item: item;
+            open => {
+                root.open(-1);
+            }
+            link(u) => {
+                root.link(u);
+            }
+        }
+    }
+    if item.kind == 5: HorizontalLayout {
+        alignment: center;
+        NotifyCard {
+            width: min(400px, root.avail);
+            item: item;
+            open(k) => {
+                root.open(k);
+            }
+        }
+    }
+    if item.kind == 6: Rectangle {
+        height: root.avail * item.pic-ratio;
+        Pic {
+            width: parent.width;
+            height: parent.height;
+            source: item.pic;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.open(-1);
+                }
+            }
+        }
+    }
+    if item.kind == 7: HorizontalLayout {
+        padding-top: 10px;
+        padding-bottom: 10px;
+        CardText {
+            text: item.tip;
+            horizontal-alignment: center;
+            color: Theme.outline.with-alpha(0.8);
+        }
+    }
+    if item.kind == 8: HorizontalLayout {
+        alignment: center;
+        MultiCard {
+            width: min(400px, root.avail);
+            item: item;
+            open(k) => {
+                root.open(k);
+            }
+        }
+    }
+}
+
+// 输入区占位：表情、输入框、图片三样都在，点了提示（发送随 #557）。
+component InputStub inherits Rectangle {
+    border-top-left-radius: 16px;
+    border-top-right-radius: 16px;
+    background: Theme.surface-container-low;
+    height: 56px;
+    HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        padding-right: 4px;
+        IconButton {
+            icon: @image-url("icons/emoji.svg");
+            clicked => {
+                WhisperChat.input();
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 6px;
+            background: Theme.surface;
+            Text {
+                x: 10px;
+                text: "发个消息聊聊呗~";
+                color: Theme.outline;
+                font-size: 14px;
+            }
+
+            TouchArea {
+                mouse-cursor: text;
+                clicked => {
+                    WhisperChat.input();
+                }
+            }
+        }
+
+        IconButton {
+            icon: @image-url("icons/image.svg");
+            clicked => {
+                WhisperChat.input();
+            }
+        }
+    }
+}
+
+// 消息列表：新的在下。内容变高（往上翻页、图片卡的图回来）时保持离底部的
+// 距离不变，所以首屏落在最底下、翻页后停在原处。
+component ChatList inherits Rectangle {
+    property <bool> show-list: WhisperChat.phase == FeedPhase.ready && WhisperChat.items.length > 0;
+    property <bool> show-footer: WhisperChat.footer == FooterPhase.loading || WhisperChat.footer == FooterPhase.error;
+    property <length> head: show-footer ? 40px : 0px;
+    property <length> pad: 14px;
+    property <length> inner-w: min(625px, root.width) - 2 * pad;
+    property <length> list-h: show-list ? head + col.preferred-height + 2 * pad : 0px;
+    property <length> last-h;
+    property <int> token: WhisperChat.scroll-token;
+
+    changed token => {
+        sv.content-y = 0;
+        root.last-h = 0;
+    }
+
+    changed list-h => {
+        sv.content-y = max(min(0px, sv.content-y - (root.list-h - root.last-h)), min(0px, sv.visible-height - root.list-h));
+        root.last-h = root.list-h;
+        maybe-load-more();
+    }
+
+    function maybe-load-more() {
+        if show-list && WhisperChat.footer == FooterPhase.idle && -sv.content-y <= root.height / 2 {
+            WhisperChat.load-more();
+        }
+    }
+
+    sv := ScrollView {
+        width: root.width;
+        height: root.height;
+        content-height: show-list ? root.list-h : root.height;
+
+        if !show-list && WhisperChat.phase == FeedPhase.loading: Rectangle {
+            width: root.width;
+            height: root.height;
+            Text {
+                text: "加载中…";
+                color: Theme.outline;
+            }
+        }
+        if !show-list && WhisperChat.phase != FeedPhase.loading: EmptyState {
+            width: root.width;
+            height: root.height;
+            text: WhisperChat.phase == FeedPhase.error ? WhisperChat.error : "没有数据";
+            retry => {
+                WhisperChat.retry();
+            }
+        }
+        if show-list && show-footer: Footer {
+            x: 0;
+            y: root.pad;
+            width: root.width;
+            height: root.head;
+            footer: WhisperChat.footer;
+            footer-error: WhisperChat.footer-error;
+            retry => {
+                WhisperChat.retry();
+            }
+        }
+        col := VerticalLayout {
+            x: (root.width - root.inner-w) / 2;
+            y: root.pad + root.head;
+            width: root.inner-w;
+            height: self.preferred-height;
+            spacing: 12px;
+            for item[i] in (show-list ? WhisperChat.items : []): ChatItem {
+                item: item;
+                avail: root.inner-w;
+                open(k) => {
+                    WhisperChat.open(i, k);
+                }
+                link(u) => {
+                    WhisperChat.link(i, u);
+                }
+            }
+        }
+
+        changed content-y => {
+            maybe-load-more();
+        }
+    }
+}
+
+export component WhisperDetailPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        HorizontalLayout {
+            height: 52px;
+            padding-left: 6px;
+            padding-right: 8px;
+            spacing: 4px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                clicked => {
+                    root.back();
+                }
+            }
+
+            // 头像、昵称、直播中（点了进空间）。
+            Rectangle {
+                horizontal-stretch: 1;
+                title := HorizontalLayout {
+                    x: 0;
+                    width: min(self.preferred-width, parent.width);
+                    alignment: start;
+                    spacing: 6px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 34px;
+                        height: 34px;
+                        border-radius: 17px;
+                        clip: true;
+                        background: Theme.surface-container-highest;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: WhisperChat.face;
+                            image-fit: ImageFit.cover;
+                        }
+                    }
+
+                    Text {
+                        text: WhisperChat.name;
+                        font-size: 16px;
+                        color: Theme.on-surface;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+
+                    if WhisperChat.live: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: live-text.preferred-width + 8px;
+                        height: 16px;
+                        border-radius: 3px;
+                        background: #fb7299;
+                        live-text := Text {
+                            text: "直播中";
+                            font-size: 10px;
+                            color: white;
+                        }
+                    }
+                }
+
+                TouchArea {
+                    x: 0;
+                    width: title.width;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        WhisperChat.face-clicked();
+                    }
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/settings.svg");
+                clicked => {
+                    WhisperChat.settings();
+                }
+            }
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            ChatList {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+            }
+        }
+
+        if WhisperChat.can-send: HorizontalLayout {
+            alignment: center;
+            InputStub {
+                width: min(625px, root.width);
+            }
+        }
+    }
+}

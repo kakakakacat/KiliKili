@@ -203,6 +203,31 @@ pub fn history_date(time: i64, now: i64, utc_offset_secs: i64) -> String {
     }
 }
 
+/// 私信详情里每条消息上方的时间（本地时区）。基线 `DateFormatUtils.chatFormat`
+/// 的默认分支：当天 `HH:mm`、前一天「昨天 HH:mm」，其余 `yyyy-MM-dd HH:mm`
+/// （不分今年与否）。按**日历日**判，同 [`history_date`]。`time == 0` 返回空串。
+#[must_use]
+pub fn chat_date(time: i64, now: i64, utc_offset_secs: i64) -> String {
+    if time == 0 {
+        return String::new();
+    }
+    let local = time + utc_offset_secs;
+    let (day, today) = (
+        local.div_euclid(86_400),
+        (now + utc_offset_secs).div_euclid(86_400),
+    );
+    let secs = local.rem_euclid(86_400);
+    let hm = format!("{:02}:{:02}", secs / 3600, secs % 3600 / 60);
+    if day == today {
+        return hm;
+    }
+    if day == today - 1 {
+        return format!("昨天 {hm}");
+    }
+    let (y, m, d) = civil_from_days(day);
+    format!("{y}-{m:02}-{d:02} {hm}")
+}
+
 /// 视频简介的纯文本：普通文本原样，`@用户` 片段前面补 `@`，其余类型丢掉。
 /// 基线 `UgcIntroPanel.buildDesc`（`type` 1 / 2）。链接高亮与点击跳转是
 /// 界面的事，这里只管拼出哪些字。
@@ -276,6 +301,17 @@ mod tests {
         );
         // 未来一天（时钟偏差）不算今天。
         assert_eq!(history_date(NOW + 86_400, NOW, CST), "11-29 12:00");
+    }
+
+    #[test]
+    fn chat_date_today_yesterday_full() {
+        // NOW 是本地 2026-11-28 12:00。
+        assert_eq!(chat_date(0, NOW, CST), "");
+        assert_eq!(chat_date(NOW - 12 * 3600, NOW, CST), "00:00");
+        assert_eq!(chat_date(NOW - 12 * 3600 - 1, NOW, CST), "昨天 23:59");
+        // 今年内也带年份（与观看记录不同）。
+        assert_eq!(chat_date(NOW - 36 * 3600 - 1, NOW, CST), "2026-11-26 23:59");
+        assert_eq!(chat_date(NOW + 86_400, NOW, CST), "2026-11-29 12:00");
     }
 
     #[test]

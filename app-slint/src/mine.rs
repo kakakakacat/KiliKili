@@ -272,6 +272,8 @@ pub fn account_changed() {
     refresh_incognito();
     // 动态页（#490）同样按新账号重取。
     crate::dyn_feed::account_changed();
+    // 消息页与顶栏消息红点（#553）。
+    crate::whisper::account_changed();
 }
 
 fn logged_in() -> bool {

@@ -9,7 +9,7 @@
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
 //! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）、
 //! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）、
-//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）。
+//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、52 消息、53 二级会话列表（#553）。
 //! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
@@ -114,6 +114,8 @@ fn set_page(p: i32) {
     if p == 0 {
         crate::dyn_feed::check_unread();
     }
+    // 回到首页查消息红点、回到消息列表按需刷新（#553）。
+    crate::whisper::page_shown(p);
     STATE.with_borrow(|s| {
         if let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) {
             app.set_page(p);
@@ -242,6 +244,11 @@ pub fn back() {
     // 叠在页面上的框先关（#423：选收藏夹、稍后再看的确认框）。
     if crate::fav_pick::is_open() {
         crate::fav_pick::close();
+        return;
+    }
+    // 消息页的长按菜单与确认框（#553）。
+    if crate::whisper::overlay_open() {
+        crate::whisper::close_overlay();
         return;
     }
     if crate::later::confirm_open() {

@@ -82,6 +82,18 @@ fn cycle() {
     });
 }
 
+/// 设置页改了主题档位（#615）：按存储重读并应用。
+pub fn reload() {
+    STATE.with_borrow_mut(|s| {
+        let Some(s) = s.as_mut() else { return };
+        s.mode = from_index(s.store.settings().int(KEY));
+        if let Some(app) = s.window.upgrade() {
+            app.global::<Theme>().set_mode(s.mode);
+        }
+        apply(s, None);
+    });
+}
+
 /// 把档位写到调色板。`system` 是刚收到的系统值；`None` 时现查窗口。
 fn apply(s: &mut State, system: Option<WinitTheme>) {
     let Some(app) = s.window.upgrade() else {

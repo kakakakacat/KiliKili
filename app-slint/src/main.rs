@@ -54,6 +54,7 @@
 //!   `accounts` 打开账号管理页（#409），`account=动作` 操作它（见
 //!   `accounts::debug_run`，`assign=槽位:第几个` 的冒号与 `KK_NAV` 的分隔不冲突，
 //!   只按第一个冒号切）。
+//!   `settings` 打开设置首页，`settings-…` 见 `settings::debug_run`（#615）。
 //!   `devices` 打开登录设备页，`log=n` 打开
 //!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
 //!   `mine` 打开「我的」页，`incognito` 点一下它的无痕按钮（#421；横条用
@@ -219,6 +220,7 @@ mod retry;
 mod search;
 mod search_result;
 mod session;
+mod settings;
 mod share;
 mod space;
 mod space_action;
@@ -329,6 +331,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     reply_write::install(&app);
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());
+    settings::install(&app, rt.handle().clone(), session.clone(), store.clone());
     user_logs::install(&app, rt.handle().clone(), session.clone());
     // 「我的」页要知道评论记录开没开（入口按钮），先装（#432）。
     my_reply::install(
@@ -703,6 +706,8 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 黑名单（#431），见 `blacklist::debug_run`。
                 blacklist::debug_run(rest);
+            } else if settings::debug_run(&action) {
+                // 设置首页与通用控件（#615），见 `settings::debug_run`。
             } else if whisper::debug_run(&action) {
                 // 消息页（#553），见 `whisper::debug_run`。
             } else if msg_feed::debug_run(&action) {

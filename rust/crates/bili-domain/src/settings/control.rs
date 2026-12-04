@@ -1,0 +1,163 @@
+//! 设置页通用控件的取值规则（#615，对应 Flutter `lib/pages/setting/widgets/*`）。
+//!
+//! 控件长什么样留在宿主；这里只放「两端必须一致」的那部分：滑杆的吸附与
+//! 精度、滑杆标签的格式、「选一个或自定义」的选项列表怎么拼、自定义数字怎么
+//! 解析、有序多选的勾选顺序、滑杆的取值范围从设置项表的哪里来。
+
+use super::{Constraint, SettingSpec};
+
+/// 滑杆的范围：设置项表里的 `DoubleRange` / `IntRange`（与基线各处
+/// `SliderDialog(min:, max:)` 一致，表就是照它抄的）。别的约束没有范围。
+#[must_use]
+#[allow(clippy::cast_precision_loss)] // 设置里的整数远小于 2^53
+pub fn slider_bounds(spec: &SettingSpec) -> Option<(f64, f64)> {
+    match spec.constraint {
+        Constraint::DoubleRange { min, max } => Some((min, max)),
+        Constraint::IntRange { min, max } => Some((min as f64, max as f64)),
+        _ => None,
+    }
+}
+
+/// 基线 `double.toPrecision(n)`：乘 10ⁿ 四舍五入再除回去。
+#[must_use]
+pub fn to_precision(v: f64, precise: u32) -> f64 {
+    let m = 10_f64.powi(i32::try_from(precise).unwrap_or(i32::MAX));
+    (v * m).round() / m
+}
+
+/// 拖动滑杆得到的值：先夹进范围，有 `divisions` 时吸附到最近的刻度（基线
+/// Material `Slider` 的行为），再按精度取整（基线 `onChanged` 里的
+/// `toPrecision(precise)`）。
+#[must_use]
+pub fn slider_value(raw: f64, min: f64, max: f64, divisions: Option<u32>, precise: u32) -> f64 {
+    if !raw.is_finite() || max <= min {
+        return min;
+    }
+    let mut v = raw.clamp(min, max);
+    if let Some(n) = divisions.filter(|n| *n > 0) {
+        let step = (max - min) / f64::from(n);
+        v = (((v - min) / step).round() * step + min).clamp(min, max);
+    }
+    to_precision(v, precise)
+}
+
+/// 滑杆的标签（基线 `toStringAsFixed(precise)` + 后缀）。
+#[must_use]
+pub fn slider_label(v: f64, precise: u32, suffix: &str) -> String {
+    format!("{v:.prec$}{suffix}", prec = precise as usize)
+}
+
+/// 「选一个或自定义」的选项（基线 `getVideoFilterSelectModel`）：预设档位里
+/// 没有当前值时把它加进去，升序排好。「自定义」那一项由宿主接在最后。
+#[must_use]
+pub fn choice_list(presets: &[i64], current: i64) -> Vec<i64> {
+    let mut out = presets.to_vec();
+    if !out.contains(&current) {
+        out.push(current);
+    }
+    out.sort_unstable();
+    out
+}
+
+/// 自定义数字（基线输入框只收数字，确定时 `int.parse`）。空的、带别的字符的、
+/// 超出 `i64` 的都不收。
+#[must_use]
+pub fn parse_custom_int(text: &str) -> Option<i64> {
+    let t = text.trim();
+    if t.is_empty() || !t.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    t.parse().ok()
+}
+
+/// 有序多选点了第 `k` 项（基线 `OrderedMultiSelectDialog`）：没勾的接到最后，
+/// 勾了的去掉、后面的序号往前挪。`order` 是按勾选先后排的项下标，项上显示的
+/// 数字是它在 `order` 里的位置 + 1。
+pub fn ordered_toggle(order: &mut Vec<usize>, k: usize) {
+    if let Some(p) = order.iter().position(|x| *x == k) {
+        order.remove(p);
+    } else {
+        order.push(k);
+    }
+}
+
+/// 无序多选点了第 `k` 项（基线 `MultiSelectDialog`）。
+pub fn multi_toggle(selected: &mut Vec<usize>, k: usize) {
+    ordered_toggle(selected, k);
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::float_cmp)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slider_snaps_to_divisions_then_precision() {
+        // Toast 不透明度：0–1，10 档，一位小数。
+        assert_eq!(slider_value(0.34, 0.0, 1.0, Some(10), 1), 0.3);
+        assert_eq!(slider_value(0.36, 0.0, 1.0, Some(10), 1), 0.4);
+        assert_eq!(slider_value(1.7, 0.0, 1.0, Some(10), 1), 1.0);
+        // 列宽：150–500，35 档（每档 10）。
+        assert_eq!(slider_value(244.0, 150.0, 500.0, Some(35), 1), 240.0);
+        // 没有刻度时只按精度取整。
+        assert_eq!(slider_value(0.456, 0.0, 1.0, None, 2), 0.46);
+        assert_eq!(slider_value(f64::NAN, 0.0, 1.0, None, 1), 0.0);
+    }
+
+    #[test]
+    fn slider_label_is_fixed_digits_with_suffix() {
+        assert_eq!(slider_label(0.3, 1, ""), "0.3");
+        assert_eq!(slider_label(240.0, 1, "dp"), "240.0dp");
+        assert_eq!(slider_label(50.0, 0, "%"), "50%");
+    }
+
+    #[test]
+    fn choice_list_keeps_custom_value_sorted() {
+        assert_eq!(choice_list(&[0, 30, 60], 30), vec![0, 30, 60]);
+        assert_eq!(choice_list(&[0, 30, 60], 45), vec![0, 30, 45, 60]);
+        assert_eq!(choice_list(&[5, 10, 15], 99), vec![5, 10, 15, 99]);
+    }
+
+    #[test]
+    fn custom_int_takes_digits_only() {
+        assert_eq!(parse_custom_int("42"), Some(42));
+        assert_eq!(parse_custom_int(" 7 "), Some(7));
+        assert_eq!(parse_custom_int(""), None);
+        assert_eq!(parse_custom_int("-1"), None);
+        assert_eq!(parse_custom_int("1.5"), None);
+        assert_eq!(parse_custom_int("99999999999999999999"), None);
+    }
+
+    #[test]
+    fn ordered_toggle_renumbers() {
+        let mut o = vec![2, 0];
+        ordered_toggle(&mut o, 1);
+        assert_eq!(o, vec![2, 0, 1]);
+        ordered_toggle(&mut o, 2);
+        assert_eq!(o, vec![0, 1]);
+    }
+
+    #[test]
+    fn bounds_come_from_the_table() {
+        let sp = super::super::spec("defaultToastOp").unwrap();
+        assert_eq!(slider_bounds(sp), Some((0.0, 1.0)));
+        let sp = super::super::spec("themeMode").unwrap();
+        assert_eq!(slider_bounds(sp), None);
+    }
+
+    #[test]
+    fn custom_filter_values_are_writable() {
+        // 预设档位之外的自定义值要写得进去（基线「自定义」），负数不行。
+        let mut s = super::super::Settings::new(super::super::HostPlatform::current());
+        for key in [
+            "minDurationForRcmd",
+            "minPlayForRcmd",
+            "minLikeRatioForRecommend",
+            "fastForBackwardDuration",
+            "sliderOffset",
+        ] {
+            assert!(s.set(key, 45_i64).is_ok(), "{key}");
+            assert!(s.set(key, -1_i64).is_err(), "{key}");
+        }
+    }
+}

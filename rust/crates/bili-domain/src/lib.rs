@@ -59,6 +59,7 @@ pub mod reply_thread;
 pub mod search;
 pub mod search_filter;
 pub mod session;
+pub mod settings;
 pub mod space;
 pub mod space_rank;
 pub mod space_rules;

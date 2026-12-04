@@ -893,9 +893,6 @@ abstract final class Api {
   static const String getLiveInfoByUser =
       '${HttpString.liveBaseUrl}/xlive/web-room/v1/index/getInfoByUser';
 
-  static const String liveSetSilent =
-      '${HttpString.liveBaseUrl}/liveact/user_silent';
-
   static const String addShieldKeyword =
       '${HttpString.liveBaseUrl}/xlive/web-ucenter/v1/banned/AddShieldKeyword';
 

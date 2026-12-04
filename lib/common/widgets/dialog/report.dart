@@ -253,7 +253,8 @@ class _CheckBoxTextState extends State<CheckBoxText> {
 
 abstract final class ReportOptions {
   // 评论的举报理由表与补充说明规则已下沉 Rust（#386），见
-  // `RustReplyWrite.commentReportOptions`。
+  // `RustReplyWrite.commentReportOptions`。直播弹幕 / 醒目留言的举报理由表
+  // 同样下沉了（#563），见 `RustLiveWrite.reportOptions`。
 
   static Map<String, Map<int, String>> get dynamicReport => const {
     '': {
@@ -288,19 +289,6 @@ abstract final class ReportOptions {
     },
   };
   static bool danmakuReportCheck(int? reasonType) => reasonType == 11;
-
-  static Map<String, Map<int, String>> get liveDanmakuReport => const {
-    '': {
-      1: '违法违规',
-      2: '低俗色情',
-      3: '垃圾广告',
-      4: '辱骂引战',
-      5: '政治敏感',
-      6: '青少年不良信息',
-      0: '其他',
-    },
-  };
-  static bool liveDanmakuReportCheck(int? _) => false;
 
   static Map<String, Map<int, String>> get imMsgReport => const {
     '': {

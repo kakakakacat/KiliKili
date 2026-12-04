@@ -92,7 +92,7 @@ pub struct LiveAppIdentity {
 }
 
 impl LiveAppIdentity {
-    fn into_api(self) -> AppIdentity {
+    pub(crate) fn into_api(self) -> AppIdentity {
         AppIdentity {
             appkey: self.appkey,
             appsec: self.appsec,
@@ -364,8 +364,8 @@ pub struct LiveSearchData {
 
 /// 被屏蔽的一个用户。
 ///
-/// 增删屏蔽用户的写操作仍在 Dart（归 ADR-013 / #50），但它**直接构造
-/// 本结构的 Dart 绑定**，读写共用一个类型。
+/// 屏蔽用户的写操作（[`crate::api::live_write::shield_live_user`]，#563）
+/// 回的也是本结构，读写共用一个类型。
 #[derive(Debug, Clone)]
 pub struct LiveShieldUser {
     pub uid: i64,

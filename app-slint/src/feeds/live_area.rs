@@ -11,7 +11,7 @@
 //!   移出，规则在 `bili_domain::live_area::LiveFavEditor`。「完成」时常用取到了
 //!   就保存（`bili_api::live_write::set_fav_tag_request`，主账号），成功退出编辑
 //!   并提示「设置成功」，失败提示原文、留在编辑中；没取到常用则直接退出编辑。
-//! - **点进分区**：非编辑时点宫格或常用去分区详情页（#573，还没迁移，先提示）。
+//! - **点进分区**：非编辑时点宫格或常用去分区详情页（#573，`live_area_detail`）。
 //!
 //! 与基线的差别：常用不能拖动排序（基线 `SortableWrap`，拖动时还会进入编辑）；
 //! 分组只能点标签切换、不能左右滑，切换后宫格回到顶部（基线每组各留滚动位置）。
@@ -336,13 +336,13 @@ fn select_group(i: usize) {
     });
 }
 
-/// 点进分区详情（#573 还没迁移）。
+/// 点进分区详情（#573，基线 `parentName ?? ''`）。
 fn open_detail(area: &LiveArea) {
-    eprintln!(
-        "[live_area] 分区详情 area={} parent={} {:?}",
-        area.id, area.parent_id, area.parent_name
+    super::live_area_detail::open(
+        area.id,
+        area.parent_id,
+        area.parent_name.as_deref().unwrap_or_default(),
     );
-    toast("「分区详情」还没迁移到这个版本");
 }
 
 /// 点宫格第 `i` 格（基线 `_tagItem` 的 onTap）。

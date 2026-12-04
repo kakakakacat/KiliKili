@@ -48,6 +48,9 @@ export component FeedGrid inherits Rectangle {
     callback load-more();
     callback retry();
     callback capacity-changed(int);
+    // 打开后，没有 BV 号的卡片点了喊 `tapped(下标)`（直播卡，#573）。
+    in property <bool> tappable;
+    callback tapped(int);
     changed capacity => {
         capacity-changed(capacity);
     }
@@ -136,6 +139,10 @@ export component FeedGrid inherits Rectangle {
                     visible: r * cols + c < items.length;
                     item: items[r * cols + c];
                     flat: flat;
+                    tappable: root.tappable;
+                    tapped => {
+                        root.tapped(r * cols + c);
+                    }
                     x: pad + c * (cell-w + gap-x) + margin;
                     y: top;
                     width: cell-w - 2 * margin;

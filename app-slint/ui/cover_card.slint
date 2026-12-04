@@ -77,6 +77,10 @@ export component CoverCard inherits Rectangle {
     in property <bool> skeleton;
     // 无卡片档（#346），由网格按 Theme.flat 判好传进来。
     in property <bool> flat;
+    // `bvid` 为空时点卡片改喊 `tapped`（直播卡进直播间，#573）；默认关，
+    // 其余列表的行为不变。
+    in property <bool> tappable;
+    callback tapped();
     // 文字离卡片左右缘的距离：无卡片档与封面左缘对齐。
     property <length> inset: flat ? 0px : 8px;
 
@@ -247,10 +251,12 @@ export component CoverCard inherits Rectangle {
 
     touch := TouchArea {
         enabled: !skeleton;
-        mouse-cursor: item.bvid != "" ? pointer : default;
+        mouse-cursor: item.bvid != "" || tappable ? pointer : default;
         clicked => {
             if item.bvid != "" {
                 Nav.open-video(item.bvid);
+            } else if tappable {
+                root.tapped();
             }
         }
     }

@@ -48,8 +48,9 @@
 //!   （[`SC_MODE`]、[`FS_SC_ENABLED`]、宽 255、缩放与透明度 1）。
 //!
 //! - **发弹幕、直播表情与点赞（#569）**：在 [`send`]。
+//! - **贡献榜（#570）**：点顶栏「高能观众(n)」打开，在 [`rank`]。
 //!
-//! 没做的（随后几单或模块 10）：高能观众榜；播放信息、定时关闭、置顶、后台播放、仅播音频；
+//! 没做的（随后几单或模块 10）：播放信息、定时关闭、置顶、后台播放、仅播音频；
 //! 起播画质与 CDN 覆盖的设置（模块 10，现在用基线默认值、桌面恒按 Wi-Fi）；
 //! 按视频实际宽高判竖屏（基线订阅播放器的 `size`，这里只看取流响应的
 //! `is_portrait`）。
@@ -62,6 +63,7 @@
 //! 「add superchat」，全屏时也上浮层），`live-sc-page=0|1` 切聊天 / 醒目留言页，
 //! `live-sc-menu=n` 打开醒目留言页第 n 张卡的菜单，`live-sc-pick=k` 点菜单第 k 项。
 
+mod rank;
 mod send;
 mod superchat;
 
@@ -302,6 +304,7 @@ pub fn install(
         .collect();
     ui.set_report_reasons(ModelRc::new(VecModel::from(reasons)));
     send::install(app);
+    rank::install(app);
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -411,6 +414,7 @@ pub fn leave() {
     })
     .unwrap_or(false);
     send::leave();
+    rank::close();
     if was_active {
         crate::player::stop();
     }
@@ -478,6 +482,7 @@ fn show(room_id: i64) {
         return;
     };
     send::reset();
+    rank::close();
     query_url();
     query_h5(generation, &rt, session.clone(), room_id);
     room_entry(&rt, &session, room_id, paused);
@@ -1351,15 +1356,21 @@ fn danmaku_row(s: &mut State, msg: &LiveDanmakuMessage, scale: f32) -> LiveChatR
 /// 粉丝勋章（基线 `MedalWidget.fromMedalInfo`：名字、等级、两种颜色缺一个就抛，
 /// 外面 catch 住不显示）。
 fn medal(m: Option<&LiveMedal>) -> (String, String, slint::Color, slint::Color) {
+    if !SHOW_MEDAL {
+        return medal_parts(None);
+    }
+    medal_parts(m)
+}
+
+/// 勋章的名字、等级、底色、字色（基线 `MedalWidget.fromMedalInfo`：四项缺一不画）。
+/// 不看聊天区的「显示勋章」设置，贡献榜（[`rank`]）也用它。
+fn medal_parts(m: Option<&LiveMedal>) -> (String, String, slint::Color, slint::Color) {
     let none = (
         String::new(),
         String::new(),
         slint::Color::default(),
         slint::Color::default(),
     );
-    if !SHOW_MEDAL {
-        return none;
-    }
     let Some(m) = m else { return none };
     let (Some(name), Some(level), Some(bg), Some(fg)) = (
         m.name.as_ref(),
@@ -2036,6 +2047,9 @@ pub fn close_top() -> bool {
     if send::close_top() {
         return true;
     }
+    if rank::close_top() {
+        return true;
+    }
     if ui.get_report_open() {
         close_report();
         return true;
@@ -2063,7 +2077,7 @@ pub fn close_top() -> bool {
 /// `live-route=n`、`live-qn=n`。
 pub fn debug_run(app: &AppWindow, action: &str) {
     let ui = app.global::<LiveRoom>();
-    if send::debug_run(app, action) {
+    if send::debug_run(app, action) || rank::debug_run(action) {
         return;
     }
     if action == "live-menu" {

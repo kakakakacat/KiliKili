@@ -1,0 +1,261 @@
+// 直播间⑤（#570）：贡献榜。
+// 对应 Flutter `lib/pages/live_room/contribution_rank/view.dart`（`ContributionRankPanel`）
+// 与 `lib/pages/live_room/view.dart` 的 `_showRank`（底部弹层，宽 ≤ 450，高 0.7 屏；
+// 触屏设备横着时铺满高度）。
+//
+// 四个榜的标签、取数、名次颜色档、勋章、贡献值、点了去哪都在 Rust
+// （src/live_room/rank.rs → bili_domain::live::LiveContributionRankType、
+// bili_api::live::fetch_contribution_rank），这里只摆。点面板外面关掉。
+import { Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase } from "feed_grid.slint";
+
+// 榜上的一行（基线 `_Item`）。
+export struct LiveRankRow {
+    // 名次（从 1 起）。
+    rank: string,
+    // 前三名金 / 银 / 铜（基线 `index2Color`）：0、1、2，其余 3。
+    tone: int,
+    name: string,
+    face: image,
+    face-url: string,
+    // 粉丝勋章；名字为空 = 不显示。
+    medal-name: string,
+    medal-level: string,
+    medal-bg: color,
+    medal-fg: color,
+    // 贡献值；空 = 不显示（只有在线榜有）。
+    score: string,
+}
+
+export global LiveRank {
+    in property <bool> open;
+    in property <[string]> tabs;
+    in property <int> current;
+    in property <[LiveRankRow]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    // 出错的原因；为空且列表为空时显示「没有数据」。
+    in property <string> error;
+    // 每加一滚回顶部一次。
+    in property <int> scroll-token;
+
+    // 点顶栏「高能观众(n)」。
+    callback open-panel();
+    callback close();
+    callback select-tab(int);
+    callback retry();
+    callback clicked(int);
+}
+
+component RankTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    background: touch.has-hover ? #ffffff0d : transparent;
+    Text {
+        text: root.text;
+        color: root.selected ? #ffb1c6 : #ffffffb3;
+        font-size: 14px;
+        font-weight: root.selected ? 600 : 400;
+    }
+
+    if root.selected: Rectangle {
+        y: parent.height - self.height;
+        width: min(parent.width, 48px);
+        height: 3px;
+        border-top-left-radius: 3px;
+        border-top-right-radius: 3px;
+        background: #ffb1c6;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component RankItem inherits Rectangle {
+    in property <LiveRankRow> item;
+    callback clicked();
+    height: 60px;
+    background: touch.has-hover ? #ffffff0d : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 16px;
+        padding-top: 9px;
+        padding-bottom: 8px;
+        spacing: 10px;
+        Text {
+            width: 32px;
+            text: root.item.rank;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: 16px;
+            font-weight: 700;
+            font-italic: true;
+            color: root.item.tone == 0 ? #fdad13 : root.item.tone == 1 ? #8aace1 : root.item.tone == 2 ? #dfa777 : #938f99;
+        }
+
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 42px;
+            height: 42px;
+            border-radius: 21px;
+            clip: true;
+            background: #ffffff22;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.item.face;
+                image-fit: cover;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: root.item.name;
+                color: white;
+                font-size: 14px;
+                overflow: elide;
+            }
+
+            if root.item.medal-name != "": HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: medal-text.preferred-width + 12px;
+                    height: medal-text.preferred-height + 6px;
+                    border-radius: 4px;
+                    background: root.item.medal-bg;
+                    medal-text := Text {
+                        text: root.item.medal-name + " " + root.item.medal-level;
+                        color: root.item.medal-fg;
+                        font-size: 10px;
+                    }
+                }
+            }
+        }
+
+        if root.item.score != "": Text {
+            text: root.item.score;
+            color: #938f99;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component RankSheet inherits Rectangle {
+    background: #211f24;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+    clip: true;
+    TouchArea { }
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 45px;
+            for t[i] in LiveRank.tabs: RankTab {
+                horizontal-stretch: 1;
+                text: t;
+                selected: i == LiveRank.current;
+                clicked => {
+                    LiveRank.select-tab(i);
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #938f994d;
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            if LiveRank.phase == FeedPhase.loading: Spinner {
+                y: 16px;
+                width: 28px;
+                height: 28px;
+                indeterminate: true;
+            }
+
+            // 基线 `HttpError`：原因（为空时「没有数据」）+「点击重试」。
+            if LiveRank.phase == FeedPhase.error || (LiveRank.phase == FeedPhase.ready && LiveRank.items.length == 0): VerticalLayout {
+                alignment: center;
+                spacing: 12px;
+                Text {
+                    text: LiveRank.error != "" ? LiveRank.error : "没有数据";
+                    color: white;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: retry-text.preferred-width + 32px;
+                        height: 40px;
+                        border-radius: 20px;
+                        background: retry-touch.has-hover ? #ffb1c633 : #ffb1c614;
+                        retry-text := Text {
+                            text: "点击重试";
+                            color: #ffb1c6;
+                            font-size: 14px;
+                        }
+
+                        retry-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                LiveRank.retry();
+                            }
+                        }
+                    }
+                }
+            }
+
+            if LiveRank.phase == FeedPhase.ready && LiveRank.items.length > 0: list := Flickable {
+                content-height: LiveRank.items.length * 60px;
+                property <int> token: LiveRank.scroll-token;
+                changed token => {
+                    self.content-y = 0;
+                }
+                for item[i] in LiveRank.items: RankItem {
+                    y: i * 60px;
+                    width: list.width;
+                    item: item;
+                    clicked => {
+                        LiveRank.clicked(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component LiveRankLayer inherits Rectangle {
+    // 触屏设备横着时铺满高度，其余 0.7（基线 `isMobile && !isPortrait ? 1.0 : 0.7`）。
+    property <bool> full: Theme.touch && root.width > root.height;
+    TouchArea {
+        clicked => {
+            LiveRank.close();
+        }
+    }
+
+    RankSheet {
+        width: min(root.width, 450px);
+        height: root.full ? root.height : root.height * 0.7;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+    }
+}

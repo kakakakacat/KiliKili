@@ -18,10 +18,13 @@
 //
 // 醒目留言（#568，基线 `superchat/`）：聊天 / 醒目留言两页、卡片、全屏浮层与卡片菜单；
 // 倒计时与到期在 Rust（src/live_room/superchat.rs → bili_core::live_message）。
+//
+// 贡献榜（#570）：点顶栏「高能观众(n)」打开，面板在 live_rank.slint（src/live_room/rank.rs）。
 import { Theme } from "theme.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { LiveSend, LiveSendLayer } from "live_send.slint";
+import { LiveRank, LiveRankLayer } from "live_rank.slint";
 
 // 一张醒目留言卡片（#568，基线 `superchat_card.dart` 的 `_build`）。颜色、倒计时、
 // 开始时间都由 Rust 算好（src/live_room/superchat.rs）。
@@ -821,6 +824,16 @@ export component LiveRoomPage inherits Rectangle {
 
         if LiveRoom.has-info: Rectangle {
             horizontal-stretch: 1;
+            // 点头像 / 名字进主播空间。放在最下层：上面「高能观众」自己的点击区先接
+            // （基线外层 `GestureDetector` 里嵌着 `_buildOnline` 的那一个）。
+            TouchArea {
+                width: min(parent.width, anchor.preferred-width);
+                x: 0;
+                clicked => {
+                    LiveRoom.open-anchor();
+                }
+            }
+
             anchor := HorizontalLayout {
                 spacing: 10px;
                 alignment: start;
@@ -851,11 +864,24 @@ export component LiveRoomPage inherits Rectangle {
                             overflow: elide;
                         }
 
-                        if LiveRoom.online != "": Text {
-                            text: "高能观众(" + LiveRoom.online + ")";
-                            color: white;
-                            font-size: 12px;
-                            vertical-alignment: bottom;
+                        // 点开贡献榜（基线 `_buildOnline` → `_showRank`）。
+                        if LiveRoom.online != "": Rectangle {
+                            width: online-text.preferred-width;
+                            online-text := Text {
+                                width: 100%;
+                                height: 100%;
+                                text: "高能观众(" + LiveRoom.online + ")";
+                                color: white;
+                                font-size: 12px;
+                                vertical-alignment: bottom;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    LiveRank.open-panel();
+                                }
+                            }
                         }
                     }
 
@@ -873,14 +899,6 @@ export component LiveRoomPage inherits Rectangle {
                             font-size: 12px;
                         }
                     }
-                }
-            }
-
-            TouchArea {
-                width: min(parent.width, anchor.preferred-width);
-                x: 0;
-                clicked => {
-                    LiveRoom.open-anchor();
                 }
             }
         }
@@ -1211,6 +1229,14 @@ export component LiveRoomPage inherits Rectangle {
 
     // ---- 发弹幕面板（#569，基线 `PublishRoute`：透明遮罩、贴底） ----
     if LiveSend.open: LiveSendLayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+
+    // ---- 贡献榜（#570，基线 `_showRank`：底部弹层） ----
+    if LiveRank.open: LiveRankLayer {
         x: 0;
         y: 0;
         width: root.width;

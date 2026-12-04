@@ -80,8 +80,12 @@ struct Core {
     /// 用户选的倍速（#399），记在本地存储里，下次打开沿用（基线
     /// `rememberedPlaybackSpeed`）。长按期间不变，松手回到它。
     speed: f64,
-    /// 倍速档位。自定义档位随设置模块（10）做；在那之前用默认表。
+    /// 倍速档位（基线 `Pref.speedList`，倍速设置页 #619 可改）。
     speeds: Vec<f64>,
+    /// 默认长按倍速（基线 `Pref.longPressSpeedDefault`）。
+    long_press_speed: f64,
+    /// 动态长按倍速：长按时按当前倍速翻倍（基线 `enableAutoLongPressSpeed`）。
+    auto_long_press: bool,
     long_pressing: bool,
     last_log: std::time::Instant,
     /// 调试出图（`KK_PLAY_PAUSE_MS`）：播到这个位置暂停一次，让控制层露出来。
@@ -121,8 +125,10 @@ pub fn install(
     session: Arc<Session>,
     store: Rc<Store>,
 ) {
-    let speed = playback_speed::normalize(store.settings().double(KEY_SPEED))
+    let settings = store.settings();
+    let speed = playback_speed::normalize(settings.double(KEY_SPEED))
         .unwrap_or(playback_speed::DEFAULT_PLAY_SPEED);
+    let (speeds, long_press_speed, auto_long_press) = speed_prefs(&settings);
     CORE.with(|cell| {
         *cell.borrow_mut() = Some(Core {
             app: app.as_weak(),
@@ -148,7 +154,9 @@ pub fn install(
             volume_before_mute: 100.0,
             store,
             speed,
-            speeds: playback_speed::DEFAULT_SPEEDS.to_vec(),
+            speeds,
+            long_press_speed,
+            auto_long_press,
             long_pressing: false,
             last_log: std::time::Instant::now(),
             debug_pause_at: None,
@@ -707,6 +715,12 @@ pub fn seek_to_ms(position_ms: u64) {
 
 /// 记住的倍速（基线 `VideoBoxKey.rememberedPlaybackSpeed`）。
 const KEY_SPEED: &str = bili_domain::settings::keys::REMEMBERED_PLAYBACK_SPEED;
+/// 倍速档位（基线 `VideoBoxKey.speedsList`）。
+pub const KEY_SPEEDS: &str = "speedsList";
+/// 默认长按倍速（基线 `VideoBoxKey.longPressSpeedDefault`）。
+pub const KEY_LONG_PRESS_SPEED: &str = "longPressSpeedDefault";
+/// 动态长按倍速（基线 `SettingBoxKey.enableAutoLongPressSpeed`）。
+pub const KEY_AUTO_LONG_PRESS: &str = "enableAutoLongPressSpeed";
 
 /// 实际该给播放器的倍速：长按中是长按倍速，否则是用户选的。
 fn effective_speed(c: &Core) -> f64 {
@@ -714,8 +728,7 @@ fn effective_speed(c: &Core) -> f64 {
         // 直播恒为 1 倍（基线 `isLive ? 1.0 : _desiredPlaybackSpeed`）。
         1.0
     } else if c.long_pressing {
-        // 「自动长按倍速」（当前倍速 ×2）的开关随设置模块（10）做，基线默认关。
-        playback_speed::long_press_target(c.speed, false, playback_speed::DEFAULT_LONG_PRESS_SPEED)
+        playback_speed::long_press_target(c.speed, c.auto_long_press, c.long_press_speed)
     } else {
         c.speed
     }
@@ -745,6 +758,32 @@ fn show_speed(c: &Core, app: &AppWindow) {
     p.set_speed_index(index.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
     p.set_speed_text(playback_speed::label(speed).into());
     p.set_long_pressing(c.long_pressing);
+}
+
+/// 倍速档位、默认长按倍速与动态长按倍速（基线 `PlPlayerController` 的
+/// `speedList` / `longPressSpeed` / `enableAutoLongPressSpeed`）。
+fn speed_prefs(s: &bili_domain::settings::Settings) -> (Vec<f64>, f64, bool) {
+    let speeds = s
+        .double_list(KEY_SPEEDS)
+        .unwrap_or_else(|| playback_speed::DEFAULT_SPEEDS.to_vec());
+    (
+        speeds,
+        s.double(KEY_LONG_PRESS_SPEED),
+        s.bool(KEY_AUTO_LONG_PRESS),
+    )
+}
+
+/// 倍速设置页（#619）改了档位 / 默认倍速 / 长按倍速：重读并摆到菜单上。
+/// 基线的播放器控制器在打开视频页时读这些值；Slint 的播放器常驻，改了就重读，
+/// 「设为默认倍速」同时改了记住的倍速，这里也跟着换（正在播的视频会立刻变速）。
+pub fn speed_settings_changed() {
+    with_core(|c| {
+        let settings = c.store.settings();
+        (c.speeds, c.long_press_speed, c.auto_long_press) = speed_prefs(&settings);
+        c.speed = playback_speed::normalize(settings.double(KEY_SPEED))
+            .unwrap_or(playback_speed::DEFAULT_PLAY_SPEED);
+        apply_speed(c);
+    });
 }
 
 /// 用户选了一个倍速：生效并记下来。

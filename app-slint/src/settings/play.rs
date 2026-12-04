@@ -1,7 +1,7 @@
 //! 播放器设置（#618，对应 Flutter `lib/pages/setting/models/play_settings.dart`）。
 //!
 //! 设置项的有无、顺序、默认值、取值范围与平台显隐同基线。「倍速设置」与「全屏
-//! SuperChat 设置」两个子页随 #619，这里先占位、点了提示。
+//! SuperChat 设置」两个子页（#619）在 [`super::speed`] 与 [`super::fs_sc`]。
 //!
 //! 改了之后在哪里生效：
 //! - 双击快退/快进、左右侧滑动调节亮度/音量、中间滑动进出全屏、全屏手势反向、
@@ -68,15 +68,6 @@ fn switch(title: &'static str, key: &'static str) -> Item {
     Item::new(title, Kind::Switch { key, split: None })
 }
 
-/// 子页还没迁移过来的占位项（随 #619）。
-fn todo_speed() {
-    toast("「倍速设置」还没迁移到这个版本（#619）");
-}
-
-fn todo_fs_sc() {
-    toast("「全屏 SuperChat 设置」还没迁移到这个版本（#619）");
-}
-
 /// 基线 `showVolumeDialog`：100%–300%，40 档，整数。
 fn volume_slider(key: &'static str, scale: f64) -> Kind {
     Kind::RangeSlider {
@@ -113,7 +104,7 @@ pub fn items() -> Vec<Item> {
         Item::new(
             "倍速设置",
             Kind::Normal {
-                tap: Some(todo_speed),
+                tap: Some(super::speed::open),
             },
         )
         .subtitle("设置视频播放速度"),
@@ -247,7 +238,7 @@ pub fn items() -> Vec<Item> {
         Item::new(
             "全屏 SuperChat 设置",
             Kind::Normal {
-                tap: Some(todo_fs_sc),
+                tap: Some(super::fs_sc::open),
             },
         )
         .subtitle("全屏 SuperChat (醒目留言) 大小、不透明度、缩放设置"),
@@ -431,6 +422,7 @@ fn norm_picked(k: usize) {
             s.dialog = Dialog::Prompt {
                 title: "自定义参数".to_owned(),
                 text: "等同于 --lavfi-complex=\"[aid1] 参数 [ao]\"".to_owned(),
+                hint: "",
                 on_ok: if fallback {
                     norm_custom_fallback
                 } else {

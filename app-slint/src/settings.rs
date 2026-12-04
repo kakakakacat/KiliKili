@@ -33,12 +33,16 @@
 //! 「随机」、`settings-buvid-set=k:文本` 填第 k 行（「确定」会真的改 buvid，配
 //! `KK_CREDENTIALS` 用）。推荐流设置是第 1 类（[`recommend`]），音视频设置是第 2 类（[`video`]，
 //! #617；「CDN 设置」用 `settings-tap=3` 打开，开着测速时会真的下载样片），
-//! 播放器设置是第 3 类（[`play`]，#618；调试构建里第 2 行是「音量均衡」）。
+//! 播放器设置是第 3 类（[`play`]，#618；调试构建里第 2 行是「音量均衡」），它的
+//! 两个子页「倍速设置」（[`speed`]，页号 82）与「全屏 SuperChat 设置」（[`fs_sc`]，
+//! 页号 83）是 #619，调试入口 `settings-speed…` / `settings-fs-sc…` 见各自模块。
 
+mod fs_sc;
 pub mod item;
 mod play;
 mod privacy;
 mod recommend;
+mod speed;
 mod video;
 
 use std::cell::RefCell;
@@ -169,6 +173,8 @@ enum Dialog {
     Prompt {
         title: String,
         text: String,
+        /// 输入框里的灰字（倍速设置「添加倍速」的「自定义倍速」，[`speed`]）。
+        hint: &'static str,
         on_ok: fn(String),
     },
     /// buvid 设置（[`privacy`]）：每行一个输入框，行的内容在 `model` 里由界面
@@ -272,6 +278,8 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
             privacy::random(k);
         }
     });
+    speed::install(app);
+    fs_sc::install(app);
     STATE.set(Some(State {
         window: app.as_weak(),
         store,
@@ -609,13 +617,16 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
             selected = *sel;
         }
         Dialog::Prompt {
-            title: t, text: x, ..
+            title: t,
+            text: x,
+            hint,
+            ..
         } => {
             kind = 6;
             t.clone_into(&mut title);
             x.clone_into(&mut text);
             ui.set_input_suffix(SharedString::new());
-            ui.set_input_hint(SharedString::new());
+            ui.set_input_hint((*hint).into());
         }
         Dialog::Buvid { .. } => {
             kind = 10;
@@ -1141,6 +1152,10 @@ fn row_key(row: usize) -> Option<&'static str> {
 
 /// 关掉最上面的对话框（返回键、点遮罩、「取消」）。登出请求在路上时不关。
 pub fn close_top() -> bool {
+    // 倍速设置的底部菜单（#619）。
+    if speed::close_menu() {
+        return true;
+    }
     let closed = with_state(|s| {
         if matches!(s.dialog, Dialog::None) {
             return false;
@@ -1212,6 +1227,12 @@ pub fn debug_run(action: &str) -> bool {
         return false;
     };
     let arg = |p: &str| rest.strip_prefix(p);
+    if let Some(r) = arg("-speed") {
+        return speed::debug_run(r);
+    }
+    if let Some(r) = arg("-fs-sc") {
+        return fs_sc::debug_run(r);
+    }
     if rest.is_empty() {
         if let Some(app) = window() {
             app.invoke_open_page(HOME_PAGE);

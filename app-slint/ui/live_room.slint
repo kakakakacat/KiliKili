@@ -149,6 +149,11 @@ export global LiveRoom {
     // 全屏浮层（基线 `fsSC`）。
     in property <bool> fs-sc-open;
     in property <LiveScCard> fs-sc;
+    // 浮层的宽、缩放与不透明度（基线 `fullScreenSCWidth` / `Scale` / `Opacity`，
+    // 设置页「全屏 SuperChat 设置」#619），进房时按设置给。
+    in property <float> fs-sc-width: 255;
+    in property <float> fs-sc-scale: 1;
+    in property <float> fs-sc-opacity: 1;
     // 点了卡片顶部：来源 0 醒目留言页、1 聊天区、2 全屏浮层，与第几条。
     callback sc-open-menu(int, int);
     callback sc-close-overlay();
@@ -331,7 +336,7 @@ component ChatMenuRow inherits Rectangle {
 // 一张醒目留言卡片（基线 `SuperChatCard._build`）：上半是头像、勋章、昵称、价格与
 // 倒计时 / 开始时间，下半是正文。点上半（桌面右键也行）弹菜单。基线的正文可选中
 // 复制、选中后菜单多「视频 / 搜索」两项；Slint 的 Text 不能选中，没有这一项。
-component ScCard inherits Rectangle {
+export component ScCard inherits Rectangle {
     in property <LiveScCard> card;
     callback open-menu();
     height: sc-col.preferred-height;
@@ -743,13 +748,16 @@ export component LiveRoomPage inherits Rectangle {
         background: landscape && !fs ? transparent : black;
     }
 
-    // ---- 全屏醒目留言浮层（#568，基线 `fsSC`：左下角距边 25、宽 255，右上角一个
-    // 关闭钮；缩放与透明度的设置随模块 10，现按默认 1） ----
+    // ---- 全屏醒目留言浮层（#568，基线 `fsSC`：左下角距边 25、宽按设置（默认
+    // 255），右上角一个关闭钮；整块按设置以左下角为原点缩放、调不透明度，#619） ----
     if fs && LiveRoom.show-sc && LiveRoom.fs-sc-open: Rectangle {
         x: 25px;
         y: root.height - self.height - 25px;
-        width: 255px;
+        width: LiveRoom.fs-sc-width * 1px;
         height: fs-card.preferred-height;
+        opacity: LiveRoom.fs-sc-opacity;
+        transform-scale: LiveRoom.fs-sc-scale;
+        transform-origin: { x: 0, y: self.height };
         fs-card := ScCard {
             width: parent.width;
             card: LiveRoom.fs-sc;

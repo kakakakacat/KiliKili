@@ -109,7 +109,7 @@ export global SettingsUi {
 
 // 分隔线以下的一行（基线 `ListTile`：leading 图标、标题 titleMedium、副标题
 // labelMedium outline 色）。
-component Tile inherits Rectangle {
+export component Tile inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon;
     in property <string> title;
@@ -170,7 +170,7 @@ component Tile inherits Rectangle {
 
 // 开关（基线 Material `Switch`，缩到 0.8）。只画，不吃点击：点击由所在的行或
 // 分栏开关的那块处理。
-component Toggle inherits Rectangle {
+export component Toggle inherits Rectangle {
     in property <bool> on;
     width: 42px;
     height: 26px;

@@ -45,8 +45,7 @@
 //!   卡片菜单：访问发送者空间、复制 SC 信息、保存为图片（还没迁移，先提示）、
 //!   举报（与举报弹幕共用理由表与对话框，接口 `super_chat_report_request`）。
 //!   显示方式进房时按设置读（[`SC_MODE_KEY`]，#618）；浮层开关 / 宽度 / 缩放 /
-//!   透明度的设置随 #619，现按基线默认值（[`FS_SC_ENABLED`]、宽 255、缩放与
-//!   透明度 1）。
+//!   不透明度也是进房时读（[`FsScPrefs`]，设置页「全屏 SuperChat 设置」#619）。
 //!
 //! - **发弹幕、直播表情与点赞（#569）**：在 [`send`]。
 //! - **贡献榜（#570）**：点顶栏「高能观众(n)」打开，在 [`rank`]。
@@ -93,6 +92,7 @@ use bili_domain::error::DomainError;
 use bili_domain::live::{LiveMedal, LiveRoomH5, LiveRoomPlayInfo, LiveShieldInfo, LiveStream};
 use bili_domain::live_danmaku::{
     LiveBlockRules, LiveDanmakuMessage, LiveDanmakuToken, LiveEvent, LiveSuperChat,
+    LiveSuperChatUser,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
@@ -139,8 +139,32 @@ const SYSTEM_SHARE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 /// `LiveRoomController` 创建时读），存在 `State::sc_mode`。
 const SC_MODE_KEY: &str = "superChatType";
 
-/// 「全屏时显示醒目留言浮层」（基线 `Pref.enableFullScreenSC`，默认开）。设置随模块 10。
-const FS_SC_ENABLED: bool = true;
+/// 全屏醒目留言浮层的设置（基线 `Pref.enableFullScreenSC` / `fullScreenSCWidth` /
+/// `fullScreenSCScale` / `fullScreenSCOpacity`；设置页「全屏 SuperChat 设置」
+/// #619，`settings/fs_sc.rs`）。基线在直播间控制器 / 页面创建时读一次。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FsScPrefs {
+    pub enabled: bool,
+    pub width: f64,
+    pub scale: f64,
+    pub opacity: f64,
+}
+
+impl FsScPrefs {
+    pub const ENABLED_KEY: &str = "enableFullScreenSC";
+    pub const WIDTH_KEY: &str = "fullScreenSCWidth";
+    pub const SCALE_KEY: &str = "fullScreenSCScale";
+    pub const OPACITY_KEY: &str = "fullScreenSCOpacity";
+
+    pub fn read(s: &bili_domain::settings::Settings) -> Self {
+        Self {
+            enabled: s.bool(Self::ENABLED_KEY),
+            width: s.double(Self::WIDTH_KEY),
+            scale: s.double(Self::SCALE_KEY),
+            opacity: s.double(Self::OPACITY_KEY),
+        }
+    }
+}
 
 /// 醒目留言倒计时的步长（基线 `SuperChatCard` 的 `Timer.periodic(1s)`）。
 const SC_TICK: Duration = Duration::from_secs(1);
@@ -177,6 +201,8 @@ struct State {
     store: std::rc::Rc<Store>,
     /// 醒目留言显示方式（进房时读设置，见 [`SC_MODE_KEY`]）。
     sc_mode: SuperChatMode,
+    /// 全屏醒目留言浮层开关（进房时读，见 [`FsScPrefs`]）。
+    fs_sc_enabled: bool,
 
     /// 打开时用的房间号（返回栈按它认）；0 = 没打开。
     opened: i64,
@@ -320,6 +346,7 @@ pub fn install(
         session,
         store,
         sc_mode: SuperChatMode::default(),
+        fs_sc_enabled: true,
         opened: 0,
         room_id: 0,
         generation: 0,
@@ -431,7 +458,19 @@ fn show(room_id: i64) {
     let job = with_state(|s| {
         s.opened = room_id;
         s.room_id = room_id;
-        s.sc_mode = SuperChatMode::from_index(s.store.settings().int(SC_MODE_KEY));
+        let settings = s.store.settings();
+        s.sc_mode = SuperChatMode::from_index(settings.int(SC_MODE_KEY));
+        let fs = FsScPrefs::read(&settings);
+        s.fs_sc_enabled = fs.enabled;
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<LiveRoom>();
+            #[allow(clippy::cast_possible_truncation)] // 界面尺寸与比例
+            {
+                ui.set_fs_sc_width(fs.width as f32);
+                ui.set_fs_sc_scale(fs.scale as f32);
+                ui.set_fs_sc_opacity(fs.opacity as f32);
+            }
+        }
         s.generation += 1;
         s.active = true;
         s.h5 = None;
@@ -1175,7 +1214,7 @@ fn fs_sc_context(s: &State) -> FullscreenSuperChatContext {
     });
     FullscreenSuperChatContext {
         mode: s.sc_mode,
-        enabled: FS_SC_ENABLED,
+        enabled: s.fs_sc_enabled,
         in_system_pip: false,
         show_danmaku,
         is_fullscreen,
@@ -1823,6 +1862,44 @@ fn utc_offset() -> i64 {
 /// 醒目留言页的卡片此刻的倒计时（显示方式按 `State::sc_mode`）。
 fn super_chat_countdown(mode: SuperChatMode, display_end: i64, now: i64) -> SuperChatCountdown {
     live_message::super_chat_countdown(mode, display_end, now)
+}
+
+/// 设置页「全屏 SuperChat 设置」的预览卡（#619，基线 `LiveSuperChatState.random`
+/// 摆成常驻样式的 `SuperChatCard`）：固定的颜色与文案，勋章等级随机。没有头像。
+pub fn preview_sc_card() -> LiveScCard {
+    let now = chrono::Utc::now().timestamp();
+    let nanos = i64::from(chrono::Utc::now().timestamp_subsec_nanos());
+    let sc = LiveSuperChat {
+        id: nanos,
+        uid: 0,
+        price: 66,
+        background_image: None,
+        background_color: "#EDF5FF".to_owned(),
+        background_bottom_color: "#2A60B2".to_owned(),
+        background_price_color: "#7497CD".to_owned(),
+        message_font_color: "#FFFFFF".to_owned(),
+        start_time: now,
+        end_time: now + 5,
+        message: "这是一条用于预览的醒目留言。".to_owned(),
+        token: String::new(),
+        ts: now,
+        user_info: LiveSuperChatUser {
+            face: String::new(),
+            face_frame: None,
+            uname: "UNAME".to_owned(),
+            name_color: "#000000".to_owned(),
+        },
+        medal: Some(LiveMedal {
+            name: Some("Medal".to_owned()),
+            level: Some(nanos % 40),
+            id: Some(123),
+            ruid: Some(456),
+            color_start: Some("#4C7DFF99".to_owned()),
+            color_text: Some("#FFFFFF".to_owned()),
+        }),
+        room_id: nanos,
+    };
+    superchat::card(&sc, SuperChatCountdown::Persistent, utc_offset(), |_| None)
 }
 
 /// 摆一张卡，顺手把要用的图排上加载。

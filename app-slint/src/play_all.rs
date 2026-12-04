@@ -623,6 +623,10 @@ pub fn load_more() {
 /// 播完了一次（播放器通知）：按「播放顺序」决定接着做什么（基线
 /// `VideoDetailPage` 的 `onComplete` + `nextPlay`）。
 pub fn on_ended() {
+    // 定时关闭在等「播完再停」（#648，基线 `isWaiting` 优先于播放顺序）。
+    if crate::player::shutdown::on_ended() {
+        return;
+    }
     let repeat = repeat();
     if repeat == PlayRepeat::SingleCycle {
         crate::detail::replay();

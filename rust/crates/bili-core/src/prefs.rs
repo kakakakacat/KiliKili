@@ -60,10 +60,10 @@ pub fn codec_from_name(name: &str) -> Option<VideoCodec> {
 /// `cellular` 为真时取蜂窝网络那组；桌面恒为假。
 #[must_use]
 pub fn play_prefs(s: &Settings, cellular: bool) -> PlayPrefs {
-    let (aq, codecs) = if cellular {
-        ("defaultAudioQaCellular", "preferCodecsCellular")
+    let codecs = if cellular {
+        "preferCodecsCellular"
     } else {
-        ("defaultAudioQa", "preferCodecs")
+        "preferCodecs"
     };
     let codecs: Vec<VideoCodec> = s
         .str_list(codecs)
@@ -73,12 +73,24 @@ pub fn play_prefs(s: &Settings, cellular: bool) -> PlayPrefs {
         .collect();
     PlayPrefs {
         video_quality: video_quality(s, cellular),
-        audio_quality: s.int(aq),
+        audio_quality: audio_quality(s, cellular),
         // 存了空列表时基线就是「没有偏好」，选流按接口顺序；这里同样传空。
         codecs,
         cdn: CdnService::from_key(&s.string("CDNService")),
         disable_audio_cdn: s.bool("disableAudioCDN"),
     }
+}
+
+/// 音质偏好（基线 `Pref.defaultAudioQa` / `defaultAudioQaCellular`）。音频页
+/// 取流的 `preferredQuality` 也用它（基线 `AudioController.cacheAudioQa`：
+/// 进页面时按是否 Wi-Fi 取一次，之后切歌不再重取）。
+#[must_use]
+pub fn audio_quality(s: &Settings, cellular: bool) -> i64 {
+    s.int(if cellular {
+        "defaultAudioQaCellular"
+    } else {
+        "defaultAudioQa"
+    })
 }
 
 /// 直播起播画质（基线 `Pref.liveQuality` / `liveQualityCellular`）。
@@ -275,6 +287,9 @@ mod tests {
         assert_eq!(c.codecs, p.codecs);
         assert_eq!(c.video_quality.max, 80);
         assert_eq!(c.audio_quality, 30280);
+        s.set("defaultAudioQa", 30216_i64).unwrap();
+        assert_eq!(audio_quality(&s, false), 30216);
+        assert_eq!(audio_quality(&s, true), 30280);
 
         s.set(
             "liveStream",

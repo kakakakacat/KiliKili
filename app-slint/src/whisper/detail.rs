@@ -13,11 +13,13 @@
 //! - **翻页与已读**：首屏不带游标；之后按上一页最老那条的 seqno 往前翻。首屏
 //!   成功且有已读位点就标记已读，失败只提示。回到消息页时刷新会话列表（基线
 //!   `onReturn`），未读随之清掉。
-//! - **还没迁移的去处**（点了提示）：会话设置（#558）、发送（#557，输入区只是
-//!   占位）、看大图、番剧播放。直播卡进直播间（#566）。
+//! - **会话设置**（#558）在 [`super::setting`]。
+//! - **还没迁移的去处**（点了提示）：看大图、番剧播放。直播卡
+//!   进直播间（#566）。
+//! - **发送与消息菜单**（#557）在 [`send`]。
 //!
-//! 与基线不同：表情没有点按的大图提示；长按 / 右键菜单（撤回、举报）随 #557；
-//! 加载更多失败时顶上显示「加载失败，点击重试」（基线什么也不显示）。
+//! 与基线不同：表情没有点按的大图提示；加载更多失败时顶上显示「加载失败，点击
+//! 重试」（基线什么也不显示）。
 //!
 //! 调试：`KK_NAV=…:whisper-chat=<mid>` 打开和某人的私信，`whisper-chat-open=n[,k]`
 //! 点第 n 条（第 k 个跳转 / 子卡），`whisper-chat-more` 加载更早的；
@@ -41,6 +43,8 @@ use crate::covers::{Covers, Pixels};
 use crate::reply_text::{self, Span};
 use crate::retry::LoadError;
 use crate::session::Session;
+mod send;
+
 use crate::{AppWindow, ChatNotifyLine, ChatRow, ChatSubCard, FeedPhase, FooterPhase, WhisperChat};
 
 /// 私信详情的页号（`app.slint` 的 `page`）。
@@ -136,8 +140,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_retry(retry);
     ui.on_open(open_item);
     ui.on_link(|_, url| crate::dyn_feed::open_link(Some(url.as_str())));
-    // 发送随 #557 迁移。
-    ui.on_input(|| not_migrated("发私信"));
+    send::install(&ui);
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -210,6 +213,7 @@ fn show(peer: Peer) {
         }
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<WhisperChat>();
+            send::reset(&ui);
             ui.set_name(peer.name.as_str().into());
             ui.set_face(Image::default());
             ui.set_live(peer.live);
@@ -904,7 +908,16 @@ pub fn debug_run(rest: &str) {
         if let Some(i) = it.next() {
             open_item(i, it.next().unwrap_or(-1));
         }
-    } else {
+    } else if !send::debug_run(rest) {
         eprintln!("[chat] 不认识的调试动作：whisper-chat{rest}");
     }
+}
+
+/// 返回键先关的叠层（菜单、举报面板、上传 / 发送遮罩），见 [`send`]。
+pub fn overlay_open() -> bool {
+    send::overlay_open()
+}
+
+pub fn close_overlay() {
+    send::close_overlay();
 }

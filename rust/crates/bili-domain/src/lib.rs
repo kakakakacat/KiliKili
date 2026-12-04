@@ -23,6 +23,7 @@ pub mod dynamic;
 pub mod error;
 pub mod fav;
 pub mod im;
+pub mod im_chat;
 pub mod im_content;
 pub mod im_list;
 pub mod im_setting;

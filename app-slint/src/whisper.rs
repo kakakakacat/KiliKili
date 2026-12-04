@@ -973,9 +973,15 @@ fn close_menu() {
 /// 叠层（菜单、确认框）开着时返回键先关它（`nav::back` 调）。
 pub fn overlay_open() -> bool {
     with_state(|s| s.menu.is_some() || s.confirm.is_some()).unwrap_or(false)
+        || detail::overlay_open()
 }
 
 pub fn close_overlay() {
+    // 私信详情的叠层（#557）。
+    if detail::overlay_open() {
+        detail::close_overlay();
+        return;
+    }
     with_state(|s| {
         s.menu = None;
         s.confirm = None;

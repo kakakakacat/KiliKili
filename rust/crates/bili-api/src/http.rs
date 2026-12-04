@@ -302,6 +302,8 @@ pub fn check_status(status: u16) -> Result<(), DomainError> {
 /// 由调用方按请求传入而非在 Rust 侧读配置：这些开关的真相源是 Dart 的
 /// `Pref`（用户在设置页改的就是它），Rust 再存一份就会出现「设置改了但
 /// Rust 路径还用旧值」的问题——与凭据不落 Rust 是同一个理由。
+/// Slint 宿主的设置已在 Rust（#610），由 [`TransportConfig::from_settings`]
+/// 从当前设置装配，同样每次按请求传入。
 ///
 /// 默认值刻意与基线的默认值一致，见各字段注释。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -335,6 +337,33 @@ pub struct ProxyConfig {
     pub port: u16,
 }
 
+impl TransportConfig {
+    /// 从设置装配（#610），与 Dart `RustTransport.current()` 同一套折算：
+    ///
+    /// - 开了系统代理且 host 非空、port 是 1–65535 的整数时才走代理，半截配置
+    ///   按直连（基线 `_createPool`）；
+    /// - 走代理时无条件接受无效证书，否则看 `badCertificateCallback`；
+    /// - 重试次数为负按 0；`enableHttp2` 关着时只用 HTTP/1.1。
+    #[must_use]
+    pub fn from_settings(s: &bili_domain::settings::Settings) -> Self {
+        let proxy = s
+            .bool("enableSystemProxy")
+            .then(|| {
+                let host = s.string("systemProxyHost");
+                let port = s.string("systemProxyPort").parse::<u16>().ok()?;
+                (!host.is_empty() && port != 0).then_some(ProxyConfig { host, port })
+            })
+            .flatten();
+        Self {
+            retry_count: u32::try_from(s.int("retryCount")).unwrap_or(0),
+            retry_delay_ms: u64::try_from(s.int("retryDelay")).unwrap_or(0),
+            accept_invalid_certs: proxy.is_some() || s.bool("badCertificateCallback"),
+            proxy,
+            http1_only: !s.bool("enableHttp2"),
+        }
+    }
+}
+
 impl Default for TransportConfig {
     fn default() -> Self {
         Self {
@@ -351,6 +380,41 @@ impl Default for TransportConfig {
 #[cfg(test)]
 mod tests {
     use super::{FailureShape, Idempotency, RetryPolicy, should_retry};
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn transport_config_from_settings() {
+        use super::{ProxyConfig, TransportConfig};
+        use bili_domain::settings::{HostPlatform, Settings};
+        let mut s = Settings::new(HostPlatform::current());
+        assert_eq!(
+            TransportConfig::from_settings(&s),
+            TransportConfig::default()
+        );
+        s.set("systemProxyHost", "127.0.0.1").unwrap();
+        s.set("systemProxyPort", "8888").unwrap();
+        // 没开代理开关：直连。
+        assert_eq!(TransportConfig::from_settings(&s).proxy, None);
+        s.set("enableSystemProxy", true).unwrap();
+        s.set("retryCount", 0_i64).unwrap();
+        s.set("enableHttp2", true).unwrap();
+        let c = TransportConfig::from_settings(&s);
+        assert_eq!(
+            c.proxy,
+            Some(ProxyConfig {
+                host: "127.0.0.1".into(),
+                port: 8888
+            })
+        );
+        assert!(c.accept_invalid_certs);
+        assert_eq!(c.retry_count, 0);
+        assert!(!c.http1_only);
+        // 端口不是 1–65535 的整数：按直连，证书也不放开。
+        s.set("systemProxyPort", "70000").unwrap();
+        let c = TransportConfig::from_settings(&s);
+        assert_eq!(c.proxy, None);
+        assert!(!c.accept_invalid_certs);
+    }
 
     /// 逐格钉死 ADR-013 决策一那张表。写成全表而不是只测几条：
     /// 这里每放开一格，代价都是用户可见的重复提交。

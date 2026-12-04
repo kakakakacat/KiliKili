@@ -43,15 +43,16 @@ use crate::{AppWindow, PlayAll, PlayAllRow};
 /// 「播放顺序」的设置项（值是基线 `PlayRepeat` 的下标）。
 const REPEAT_KEY: &str = bili_domain::settings::keys::PLAY_REPEAT;
 
-/// 「播放顺序」各档的文案（文案留在宿主，顺序同 `PlayRepeat::ALL`）。
+/// 「播放顺序」各档的文案（文案留在宿主，顺序同 `PlayRepeat::ALL`；设置页
+/// 「播放器设置」的弹出选择也用它）。
+pub const REPEAT_LABELS: [&str; 5] = ["播完暂停", "顺序播放", "单个循环", "列表循环", "自动连播"];
+
 fn repeat_text(r: PlayRepeat) -> &'static str {
-    match r {
-        PlayRepeat::Pause => "播完暂停",
-        PlayRepeat::ListOrder => "顺序播放",
-        PlayRepeat::SingleCycle => "单个循环",
-        PlayRepeat::ListCycle => "列表循环",
-        PlayRepeat::AutoPlayRelated => "自动连播",
-    }
+    usize::try_from(r.index())
+        .ok()
+        .and_then(|i| REPEAT_LABELS.get(i))
+        .copied()
+        .unwrap_or_default()
 }
 
 /// 列表来源（基线 `extraArguments` 里那几项）。
@@ -595,6 +596,18 @@ pub fn list_view(bvid: &str) -> Option<ListView> {
         })
     })
     .flatten()
+}
+
+/// 设置页（「播放器设置」#618）改了「播放顺序」：按存的值重摆。
+pub fn reload_repeat() {
+    with_state(|s| {
+        s.repeat = s.store.settings().play_repeat();
+        if let Some(app) = s.window.upgrade() {
+            app.global::<PlayAll>()
+                .set_repeat_text(repeat_text(s.repeat).into());
+        }
+    });
+    crate::episodes::schedule();
 }
 
 /// 当前的「播放顺序」。

@@ -25,6 +25,8 @@ export global Player {
     in property <image> frame;
     in property <PlayerPhase> phase: PlayerPhase.idle;
     in property <string> error;
+    // 设置页「启用键盘控制」（#618，src/player/mod.rs `apply_settings`）。
+    in property <bool> keyboard-control: true;
     in property <string> title;
     in property <bool> paused;
     in property <bool> buffering;
@@ -281,6 +283,10 @@ export component VideoPlayer inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
+            // 「启用键盘控制」关着时播放器不认任何按键（基线不包 `PlayerFocus`）。
+            if !Player.keyboard-control {
+                return reject;
+            }
             if event.text == " " {
                 Player.toggle-pause();
                 return accept;

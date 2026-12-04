@@ -70,6 +70,19 @@ pub enum Kind {
         precise: u32,
         suffix: &'static str,
     },
+    /// 范围写在这里的滑杆（基线 `showVolumeDialog`：设置项表里没有范围，或
+    /// 显示的与存的差一个倍数）。显示值 = 存的值 × `scale`，写回时除回去并按
+    /// `store_precise` 取整（基线 `(rawValue / 100).toPrecision(2)`）。
+    RangeSlider {
+        key: &'static str,
+        min: f64,
+        max: f64,
+        divisions: Option<u32>,
+        precise: u32,
+        suffix: &'static str,
+        scale: f64,
+        store_precise: u32,
+    },
     /// 双滑杆对话框（基线 `DualSliderDialog`）：两项共用范围（取第一项的约束）。
     DualSlider {
         keys: [&'static str; 2],

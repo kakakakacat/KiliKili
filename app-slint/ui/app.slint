@@ -97,6 +97,8 @@ export { MsgLike, LikeRow, LikeUserRow, SysMsgRow } from "msg_like_page.slint";
 export { Whisper, SessionCard, DotItem, SessionMenuItem } from "whisper_page.slint";
 import { WhisperDetailPage, WhisperChat } from "whisper_detail.slint";
 export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detail.slint";
+import { WhisperSettingPage, WhisperSetting } from "whisper_setting.slint";
+export { WhisperSetting } from "whisper_setting.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
@@ -1176,6 +1178,14 @@ export component AppWindow inherits Window {
         // 私信详情（#556）。
         WhisperDetailPage {
             visible: page == 61;
+            back => {
+                root.back();
+            }
+        }
+
+        // 私信会话设置（#558）。
+        WhisperSettingPage {
+            visible: page == 62;
             back => {
                 root.back();
             }

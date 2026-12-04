@@ -32,6 +32,7 @@
 //! 直接打开二级列表，`whisper-badge` 立即查一次红点。
 
 pub mod detail;
+pub mod setting;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -203,6 +204,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_confirm_cancel(confirm_cancel);
 
     detail::install(app, rt.clone(), covers.clone(), session.clone());
+    setting::install(app, rt.clone(), covers.clone(), session.clone());
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -1292,6 +1294,11 @@ pub fn debug_run(action: &str) -> bool {
     // 私信详情（#556），见 `detail::debug_run`。
     if let Some(r) = rest.strip_prefix("-chat") {
         detail::debug_run(r);
+        return true;
+    }
+    // 私信会话设置（#558），见 `setting::debug_run`。
+    if let Some(r) = rest.strip_prefix("-setting") {
+        setting::debug_run(r);
         return true;
     }
     let current = || window().map_or(0, |app| usize::from(app.get_page() == SEC_PAGE));

@@ -125,8 +125,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let rows = Rc::new(VecModel::default());
     ui.set_items(ModelRc::from(rows.clone()));
     ui.on_face_clicked(face_clicked);
-    // 会话设置随 #558 迁移。
-    ui.on_settings(|| not_migrated("私信设置"));
+    // 会话设置（#558）。
+    ui.on_settings(|| {
+        if let Some(talker) = with_state(|s| s.peer.as_ref().map(|p| p.talker_id)).flatten() {
+            super::setting::open(talker);
+        }
+    });
     ui.on_refresh(refresh);
     ui.on_load_more(|| load(false));
     ui.on_retry(retry);

@@ -1,7 +1,7 @@
 //! #410：极验网页留在宿主，注册有效性和登录分支仍由 bili-api 决定。
 
 use std::cell::RefCell;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use bili_domain::login::{CaptchaRegistration, CaptchaSolution};
 use serde::Deserialize;
@@ -50,7 +50,7 @@ pub fn open(
         return Err("人机验证参数不完整".into());
     }
     cancel();
-    let html = html(&registration);
+    let html = crate::geetest_page::html(&registration);
     let handle = app.window().window_handle();
     let size = app.window().size();
     let scale = f64::from(app.window().scale_factor());
@@ -153,51 +153,5 @@ fn receive(raw: &str) {
             }
         }
         _ => {}
-    }
-}
-
-fn html(registration: &CaptchaRegistration) -> String {
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    let callback = format!("geetest_{ts}");
-    let mut url = reqwest::Url::parse("https://api.geetest.com/gettype.php")
-        .expect("固定的极验 URL 必须有效");
-    url.query_pairs_mut()
-        .append_pair("gt", &registration.gt)
-        .append_pair("callback", &callback);
-    let config = serde_json::json!({
-        "gt": registration.gt,
-        "challenge": registration.challenge,
-        "offline": false,
-        "new_captcha": true,
-        "product": "bind",
-        "width": "100%",
-        "https": true,
-        "protocol": "https://"
-    })
-    .to_string()
-    .replace('<', "\\u003c");
-    include_str!("geetest.html")
-        .replace("__CONFIG__", &config)
-        .replace("__CALLBACK__", &callback)
-        .replace("__GETTYPE_URL__", url.as_str())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn registration_is_kept_as_one_group_in_page() {
-        let page = html(&CaptchaRegistration {
-            gt: "gt<&".into(),
-            challenge: "challenge<&".into(),
-            token: "secret-token".into(),
-        });
-        assert!(page.contains("gt%3C%26"));
-        assert!(page.contains("challenge\\u003c&"));
-        assert!(!page.contains("secret-token"));
     }
 }

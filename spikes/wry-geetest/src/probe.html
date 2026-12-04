@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KiliKili WebView #410</title>
+<body style="font:18px sans-serif;padding:16px;background:#fff;color:#222">
+<h2>系统 WebView 已加载</h2>
+<p id="status">等待 JS → Rust 回传</p>
+<p><button onclick="send('manual-ok')">手动回传 IPC</button></p>
+<p><button onclick="send('close')">关闭，返回 Slint</button></p>
+<script>
+function send(value) {
+  window.ipc.postMessage(value);
+  document.getElementById('status').textContent = value;
+}
+setTimeout(() => send('auto-ok'), 500);
+const script = document.createElement('script');
+script.src = 'https://static.geetest.com/static/tools/gt.js';
+script.onload = () => send(typeof initGeetest === 'function' ? 'geetest-js-ok' : 'geetest-js-missing');
+script.onerror = () => send('geetest-js-error');
+document.head.appendChild(script);
+</script>

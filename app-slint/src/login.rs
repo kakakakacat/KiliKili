@@ -23,7 +23,7 @@
 //!   有效（`isLogin`）再存，无效时提示、不落盘。切到这个标签时停止扫码轮询
 //!   （基线停在别的标签上不轮询）。
 //!
-//! - **密码 / 短信**（#410）：仍只有标签和「改用扫码」提示。Windows 的 Wry
+//! - **密码 / 短信**（#410）：仍只有标签和「改用扫码」提示。Windows / macOS 的 Wry
 //!   极验弹窗已有调试入口；表单及完整登录路径尚未接入。Rust 的
 //!   `login_by_password` / `send_sms_code` 等已就绪。
 //!
@@ -95,7 +95,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_refresh(refresh);
     ui.on_select_tab(select_tab);
     ui.on_cookie_login(|text| cookie_login(text.as_str()));
-    #[cfg(all(windows, feature = "wry-probe"))]
+    #[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]
     ui.on_captcha_close(crate::geetest::cancel);
     ui.on_save_qr(|| save_qr(None));
     ui.on_copy_url(|| {
@@ -209,7 +209,7 @@ fn cookie_login(text: &str) {
 
 /// 离开登录页：停表、丢掉在飞的结果，不再轮询。返回栈换页时调。
 pub fn leave() {
-    #[cfg(all(windows, feature = "wry-probe"))]
+    #[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]
     crate::geetest::cancel();
     with_state(|s| {
         if s.timer.running() || s.polling || s.auth_code.is_some() {
@@ -223,7 +223,7 @@ pub fn leave() {
 }
 
 /// #410：用真实的预注册参数检查极验页面加载与 IPC，不提交登录请求。
-#[cfg(all(windows, feature = "wry-probe"))]
+#[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]
 pub fn debug_geetest() {
     crate::nav::open_page(LOGIN_PAGE);
     let Some((rt, app)) = with_state(|s| (s.rt.clone(), s.window.clone())) else {

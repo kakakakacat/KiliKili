@@ -1,0 +1,11 @@
+/android/.gradle/
+/android/.kotlin/
+/android/app/build/
+/android/local.properties
+/android/app/src/main/jniLibs/
+/android/app/src/main/kotlin/dev/kilikili/wryprobe/generated/
+/ios/*.xcodeproj/
+/ios/Info.plist
+!android/gradlew
+!android/gradlew.bat
+!android/gradle/wrapper/gradle-wrapper.jar

@@ -18,7 +18,7 @@ pub fn open(app: &AppWindow) {
     let html = r#"<!doctype html><meta charset="utf-8"><title>Wry 探针</title>
 <body style="font:20px sans-serif;padding:24px;background:#fff">
 <h2>Wry 已加载</h2>
-<p>本页在 KiliKili 窗口内，由 Windows WebView2 渲染。</p>
+<p>本页在 KiliKili 窗口内，由系统 WebView 渲染。</p>
 <button onclick="window.ipc.postMessage('manual-ok')">向 Rust 发送消息</button>
 <script>setTimeout(() => window.ipc.postMessage('auto-ok'), 500);</script>
 </body>"#;
@@ -38,7 +38,7 @@ pub fn open(app: &AppWindow) {
     match result {
         Ok(view) => {
             WEBVIEW.set(Some(view));
-            eprintln!("[wry-probe] WebView2 子窗口已创建");
+            eprintln!("[wry-probe] 系统 WebView 子窗口已创建");
         }
         Err(error) => eprintln!("[wry-probe] 创建 WebView 失败：{error}"),
     }

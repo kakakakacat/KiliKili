@@ -1,0 +1,38 @@
+name: WryGeetestProbe
+options:
+  bundleIdPrefix: dev.kilikili.spike
+  deploymentTarget:
+    # 本机预编译的 Skia / ring 对象最低为 27.2；不把此探针当低版本兼容证据。
+    iOS: "27.2"
+targets:
+  WryGeetestProbe:
+    type: application
+    platform: iOS
+    sources:
+      - main.c
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kilikili.spike.wryprobe
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_BITCODE: NO
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/../target/aarch64-apple-ios/debug
+        # staticlib 不会向 Xcode 传递 Rust 的 framework 链接指令；与
+        # cargo rustc -- --print native-static-libs 的输出核对。
+        OTHER_LDFLAGS: -lwry_geetest_probe -lc++ -lobjc -liconv -framework WebKit -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework ImageIO -framework MobileCoreServices -framework UIKit -framework Metal -framework Foundation -framework QuartzCore
+        TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Wry Probe
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: SlintWindowSceneDelegate

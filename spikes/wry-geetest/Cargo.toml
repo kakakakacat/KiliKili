@@ -1,0 +1,34 @@
+# #410 的移动端接入探针；独立于完整宿主，避免把桌面播放器依赖带进手机包。
+[workspace]
+
+[package]
+name = "wry-geetest-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "wry_geetest_probe"
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+wry = "=0.58.2"
+log = "0.4"
+bili-api = { path = "../../rust/crates/bili-api" }
+bili-domain = { path = "../../rust/crates/bili-domain" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "http2"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "~1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "raw-window-handle-06"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "~1.19", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06", "renderer-software"] }
+android_logger = "0.15"
+jni = "0.21"
+ndk = "0.9"
+raw-window-handle = "0.6"
+
+[profile.dev]
+debug = 1

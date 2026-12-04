@@ -463,6 +463,19 @@ Widget 测试，覆盖六位自动提交、粘贴过滤、重复提交保护、�
 构建准备后的 material_ui/Flutter SDK；不将弹窗外壳测试视为真实 WebView 内部
 验证码布局或真实短信登录的端到端验证。
 
+### Slint + Wry 极验接入探针（#410，2026-12-04）
+
+`spikes/wry-geetest/` 提供 Android APK 与 iOS 真机 Xcode 工程；macOS 直接启用
+`app-slint` 的 `wry-probe` feature。三端共用极验页面生成器和既有 Rust
+预注册接口，普通 HTML 检查 JS→Rust IPC，真实网页检查 `ready` 与完整成功结果。
+共享页面单元测试检查参数成组、转义及 token 不进入 HTML；构建、运行方式与
+设备证据见 [探针记录](../../spikes/wry-geetest/README.md)。
+
+Android 用 Slint NativeActivity 加独立 Wry Activity，不能把「IPC 有回传但页面
+被原生 Surface 遮住」视为通过；iOS 仅使用已连接的真机，未用模拟器。
+这些手动探针没有加入 CI，也不覆盖密码 / 短信登录和风控整条链，不能代替
+Flutter 的 F09a 或最终 Slint 安装包回归。
+
 ### 用户与空间切片的离线验证（#56、#57）
 
 `relation_golden`、`user_golden`、`history_golden`、`space_golden` 与

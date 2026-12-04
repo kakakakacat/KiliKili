@@ -10,7 +10,7 @@
 //!   中的 UP 默认收起（基线 `expandDynLivePanel` 默认关），点「Live(N)」展开。
 //! - **点一个人**：切哪个标签、重取什么由 `dyn_up::select_up` 定，交给
 //!   `dyn_feed::apply_select` 去做；点过的人不再显示小红点（刷新即复原，同基线）。
-//!   直播中的 UP 点了进直播间（模块 9，先提示）；长按 / 右键进空间。
+//!   直播中的 UP 点了进直播间（#577）；长按 / 右键进空间。
 //! - **刷新**：动态页刷新时横条一起从首屏重取（基线 `onRefresh` → `singleRefresh`）。
 //!
 //! 调试：`KK_NAV=…:dyn-up=n`（点 UP 列表第 n 个）、`dyn-up-all`、`dyn-up-me`、
@@ -396,6 +396,16 @@ fn toggle_live() {
     });
 }
 
+/// (组, 下标) → 直播中 / UP 列表里的那个人。
+fn user_at(s: &State, group: i32, i: i32) -> Option<&DynUpUser> {
+    let i = usize::try_from(i).ok()?;
+    match group {
+        GROUP_LIVE => s.live.get(i),
+        GROUP_UPS => s.ups.get(i),
+        _ => None,
+    }
+}
+
 /// (组, 下标) → 那个人的 mid（「全部动态」为 -1，「我」为主账号）。
 fn mid_at(s: &State, group: i32, i: i32) -> Option<i64> {
     let i = usize::try_from(i).ok();
@@ -410,8 +420,15 @@ fn mid_at(s: &State, group: i32, i: i32) -> Option<i64> {
 
 /// 点横条里的一项（基线 `_onSelect` / 直播中的 UP 进直播间）。
 fn pick(group: i32, i: i32) {
-    if group == GROUP_LIVE {
-        toast("「直播间」还没迁移到这个版本");
+    // 基线按 `isLive` 分：直播中的人点了进直播间（房间号缺失不响应），
+    // 不再选中。
+    let live =
+        with_state(|s| user_at(s, group, i).and_then(|u| u.live.as_ref().map(|l| l.room_id)))
+            .flatten();
+    if let Some(room) = live {
+        if let Some(room) = room {
+            crate::live_room::open_live_room(room);
+        }
         return;
     }
     let select = with_state(|s| {

@@ -365,7 +365,7 @@ PiliPlus-Rust/
 
 每个模块内部的做法相同：
 
-1. 该模块还在 Dart 里的逻辑先下沉到 Rust（AGENTS.md §2），Flutter 同时改接，不留两份（ADR-011 决策四）。
+1. 该模块还在 Dart 里的逻辑先下沉到 Rust（AGENTS.md §2）。~~Flutter 同时改接~~：2026-12-04 起 Flutter 冻结（#582），只下沉、只接 Slint，`lib/` 不再改动。
 2. 写 Slint 页面。宿主只做展示与平台调用；排序、过滤、阈值、格式化一律在 Rust。
 3. 迁移时对照 Flutter 原实现检查代码逻辑，并确认编译通过；不按每个 issue 做人工功能验证，也不以模块人工回归通过作为开始下一个模块的前置条件。已知差异与未验证路径记入对应 issue / PR，仓库所有者后续统一做人工回归；发版前做全量回归。
 
@@ -384,6 +384,14 @@ PiliPlus-Rust/
 | Linux | libmpv（候选） | Wayland/X11、视频输出、系统库兼容 |
 
 **注意**：Bilibili 视频可能提供分离音视频 DASH 资源；AVPlayer/Media3 是否能使用相同清单/封装，需用真实、合法可访问的样本验证。必要时对不同平台使用适配后的 Manifest/资源描述，不能仅用单 URL 接口硬编码。
+
+### 7.3a Flutter 冻结（2026-12-04，#582）
+
+仓库所有者决定：Slint 迁移基本完成后，**Flutter 立即冻结，不再写任何 Dart 代码**；删除仍按模块 12（#455）放在 Slint 正式版发布之后（#454）。
+
+- 理由：冻结前每个下沉单都要多改一份 Dart、重跑 FRB 生成，这份双端成本在 Flutter 被删前没有收益。
+- 做法：`bridge_flutter` 移出 cargo workspace；`ci.yml` 去掉 Flutter 测试、Flutter APK 与四个 Flutter 打包 job；对照基准改用 GitHub Release `v0.1.0` 安装包。
+- 代价：main 上的 Flutter 不保证能编；Slint 移动端正式包（#448 / #449）出来之前，移动端只有 0.1.0。0.1.0 的紧急修复从 tag `v0.1.0` 拉分支做。
 
 ### 7.4 Slint 阶段完成标准
 

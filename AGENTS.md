@@ -14,15 +14,32 @@ KiliKili 是 PiliPlus（Flutter/Dart）的分支，正在把业务层逐步迁�
 总方案见 `docs/architecture/RFC-0001-rust-slint-migration.md`，迁移形态见
 `docs/architecture/adr/ADR-011-typed-ffi-direct.md`。
 
-当前阶段：Flutter 仍是宿主，Rust 通过 flutter_rust_bridge（FRB）提供
-typed 结构；按**切片**（slice）逐条接口迁移，一条接口一个 PR。
+当前阶段：宿主已换成 Slint（`app-slint/`），业务逻辑在 `rust/`。
+
+### Flutter 已冻结（2026-12-04，#582）
+
+**从现在起不写任何 Dart / Flutter 代码。** `lib/`、`test/`、Flutter 平台外壳
+（`android/` `ios/` `macos/` `windows/` `linux/`）、`rust_builder/`、
+`rust/crates/bridge_flutter` 原样留着，等 Slint 正式版发布后由 #454 一次删掉，
+在那之前**不修、不改接、不为它们调整 Rust**。
+
+- 下沉 Rust 时**不再**「Flutter 同 PR 改接」；不重跑 `tool/frb-generate.sh`，
+  不写 Dart parity 测试。下文凡是要求动 Dart / FRB 的条目都已作废，只保留
+  作历史说明。
+- `bridge_flutter` 已移出 cargo workspace，CI 也不再跑 Flutter 测试与 Flutter
+  打包；main 上的 Flutter 代码**不保证能编译**。
+- **对照基准一律用 GitHub Release `v0.1.0` 的安装包**（Android 装 APK 到测试机，
+  桌面装对应安装包），不在本机编 Flutter。
+- 0.1.0 出现非修不可的线上问题时，从 tag `v0.1.0` 拉分支修、在那个分支上
+  发补丁版，**不在 main 上动 Flutter**；那条分支按 tag 里那份 AGENTS.md 的
+  Flutter 约定构建。
 
 ---
 
 ## 2. 架构铁律：宿主是可替换的
 
-**Flutter/Dart 这一层以后会被换掉**（RFC 的 Stage 2 是 Slint，实际也可能是
-别的跨平台框架），**Rust 这一层不会**。
+**宿主这一层是可以换掉的**（Flutter 已经被 Slint 换掉，以后也可能再换），
+**Rust 这一层不会**。
 
 因此判断一段逻辑该放哪边，标准**不是**「它算不算展示规则」，而是：
 
@@ -44,13 +61,10 @@ typed 结构；按**切片**（slice）逐条接口迁移，一条接口一个 P
 
 推论，写代码时会反复用到：
 
-- **FRB 的导出面保持语言中立。** 纯数据结构 + 明确的函数。不要把宿主语言的
-  习惯（Dart 的 sealed 层级、extension、可变模型）泄进 Rust 的导出签名。
-- **不要把逻辑搬进 `*_ext.dart`。** 迁一条路径时，顺手把它的算法从 Dart
-  搬掉，而不是换个 Dart 文件接着放。
-- **已经在 Rust 实现、却还藏在开关后面的**（典型：`bili-core::media_select`），
-  迁到它那条路径时就让 Rust 成为**唯一**实现，删掉 Dart 原实现与开关
-  （ADR-011 决策四）。
+- **Rust 的公开接口保持宿主中立。** 纯数据结构 + 明确的函数，不要把某个
+  宿主框架的类型或习惯泄进 Rust 的签名。
+- **不要把逻辑搬进 Slint 宿主的 Rust 胶水里。** `app-slint/src/*.rs` 只做
+  状态绑定与平台调用；规则写进 `rust/crates/` 里对应的 crate。
 - `bili-core` 的 crate 文档写着「不得依赖 Flutter Widget 或 Slint 具体
   类型」——这条铁律就是它的来源，不是随口一句。
 
@@ -65,14 +79,12 @@ typed 结构；按**切片**（slice）逐条接口迁移，一条接口一个 P
 
 ## 3. 迁移切片的规矩（ADR-011）
 
-- **typed 直连**：Rust 侧 `XxxResult { data, error_kind, error_detail,
-  error_code }`，失败一律**返回值而非异常**；Dart 侧直接消费 FRB 类型，
-  不再还原成 Dart 模型。
-- **决策四：不留旧实现、不设降级开关。** 迁一条路径，就在**同一个 PR 内**
-  删掉被取代的 Dart 模型与 `lib/http/*.dart` 里对应的函数。
-- **一次性 parity 测试**：用尚未删除的 Dart 模型解析同一份 fixture，与 Rust
-  输出逐字段比对，通过后随旧模型一并删除。parity 测试**刻意不 import
-  `lib/`**，这样它在没打 Flutter SDK 补丁的机器上也跑得起来。
+- **typed 结果**：Rust 侧 `XxxResult { data, error_kind, error_detail,
+  error_code }`，失败一律**返回值而非异常**。
+- **不留旧实现、不设降级开关**（ADR-011 决策四）。Flutter 冻结后，这条只约束
+  Rust 与 Slint 宿主内部；冻结的 `lib/` 不再跟着删改。
+- **不再写 Dart parity 测试**（Flutter 冻结）。要对照旧行为，读 `lib/` 里的
+  原实现，或拿 `v0.1.0` 安装包实测。
 - **golden fixture** 取自真实响应并**脱敏**：CDN 地址、稿件 id、昵称、mid
   一律替换。
 - 账号选择必须与 `bili_domain::account` 的接口表（原 Dart `ApiType.apiTypeSet`，
@@ -83,6 +95,8 @@ typed 结构；按**切片**（slice）逐条接口迁移，一条接口一个 P
 
 - 迁移任务以代码逻辑尽量与原 Flutter 实现一致、编译通过为交付标准；
   不按每个 issue 做人工功能验证或对照回归。
+- 需要拿 Flutter 做对照时，用 GitHub Release `v0.1.0` 的安装包，不在本机
+  编 Flutter（会改全局 SDK，而且 main 上的 Flutter 代码已冻结、不保证能编）。
 - Slint 的人工回归由仓库所有者后续统一执行。开发时记录明确知道的差异与
   未验证路径，不把逐项手测作为关闭迁移 issue 或进入下一模块的前置条件。
 - 自动化格式检查、静态检查、测试与 CI 仍按 §5、§7 执行；这里省去的是
@@ -90,21 +104,14 @@ typed 结构；按**切片**（slice）逐条接口迁移，一条接口一个 P
 
 ---
 
-## 4. 生成产物与 FRB
+## 4. 共享模块清单与 FRB（已冻结）
 
-`lib/rust/frb_generated.dart`、`lib/rust/frb_generated.io.dart`、
-`rust/crates/bridge_flutter/src/frb_generated.rs` 是**生成产物**，多分支并行
-时必然冲突。
-
-- **不要手工解冲突标记。** 取一侧做基底，`git add` 之后整体重跑
-  `tool/frb-generate.sh`，让两边的导出一起生成。
-- **改了 Rust 的导出签名就必须重跑 `tool/frb-generate.sh`**，否则
-  `frb_generated.rs` 里还是旧调用，报出来的错会像是自己写错了参数个数。
-- 共享的手写模块清单（`bridge_flutter/src/api/mod.rs`、`bili-domain/src/lib.rs`、
-  `bili-api/src/lib.rs`）**只追加自己的行**，冲突时取并集、按字母序排回去。
-- **FRB 不支持 `Option<Option<T>>`**，codegen 会直接 panic。要表达「成功但
-  没有值」，用一个没有 `data` 字段、靠 `error_kind == null` 判成功的结果
-  类型（例见 `LiveMedalNameResult`）。
+- 共享的手写模块清单（`bili-domain/src/lib.rs`、`bili-api/src/lib.rs`）
+  **只追加自己的行**，冲突时取并集、按字母序排回去。
+- FRB 生成产物（`lib/rust/frb_generated*.dart`、
+  `rust/crates/bridge_flutter/src/frb_generated.rs`）随 Flutter 冻结：**不再
+  重跑 `tool/frb-generate.sh`**，改 Rust 签名也不用照顾 `bridge_flutter`
+  （它已移出 workspace）。合并 main 时这几个文件起冲突，直接取 main 那一侧。
 
 ---
 
@@ -128,27 +135,16 @@ cd rust
 cargo fmt --manifest-path ../tool/proto-generator/Cargo.toml --check
 ```
 
-Dart：
+Slint 宿主（另一个 cargo workspace，CI 的 `app-slint.yml` 跑同样三条）：
 
 ```sh
-dart analyze lib
+cd app-slint
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
-> `dart analyze` 在**没跑过 `tool/prepare-build.sh`** 的机器上恒有一批既有
-> 报错（上百条），它们来自 `lib/scripts/*.patch` 要打进 Flutter SDK 的符号。
-> 判断自己是否干净**不能看绝对数**，要把「有 error 的文件集合」与「本分支
-> 改过的文件集合」求交集，交集为空即可。
->
-> 同理，本机 `flutter test` 只能跑不碰 widget 层与 `Pref`/`storage` 的测试；
-> 其余只能靠 CI（CI 会先跑 `prepare-build.sh`）。
->
-> **交集判据有一个例外：自己给 `lib/scripts/*.patch` 新加符号的时候。**
-> 那个符号只存在于打过补丁的 SDK，未跑 `prepare-build.sh` 的机器上会在
-> **自己刚改过的文件里**报 `undefined_*`，交集必然非空，但并不说明改错了。
-> 当前已知的这类符号：`DoubleTapGestureRecognizer.doubleTapTimeout`
-> （`double_tap_gesture.patch`，见 #143）、`DoubleTapGestureRecognizer.checkUp`。
-> 遇到时先用 `git apply --check` 确认补丁能干净打上（只读，不动 SDK），
-> 真正的编译验证交给 CI。
+Dart / Flutter 已冻结（§1），不再跑 `dart analyze` 与 `flutter test`。
 
 ### 性能与功耗测试不属于「改完要跑什么」
 
@@ -238,7 +234,7 @@ PR**，不要只留在代码和 Issues 里：
 
 - **仅解决远端 PR 冲突时，不要在本机编译、运行测试或做性能测量**；解决冲突并推送后，由 PR 的必需 CI 检查验证。用户明确要求本机验证时再执行。
   - **合并前仍然自己在本机验一遍**（至少 `cargo fmt --check` / `cargo clippy` /
-  `cargo test`，动了 Dart 再跑 `flutter test`）。PR 上有必需检查不等于能省掉
+  `cargo test`，动了 `app-slint/` 再跑 §5 里它那三条）。PR 上有必需检查不等于能省掉
   这一步：Android 那项 11–15 分钟，低级错误在本机挡住比来回推分支快得多。
   要在开 PR 前先跑一次完整回归：`gh workflow run "Regression CI" --ref <分支>`。
 - 回归触发的地方：PR、合并进 main 的 push、每日 02:17 定时、手动 dispatch。
@@ -289,30 +285,30 @@ PR**，不要只留在代码和 Issues 里：
 
   缓存（`actions/cache/usage`）另算、不计费，GitHub 按 LRU 自动淘汰到 10 GB，
   不用管。
-- **定时回归红在 `ios` / `macos` 时，先看是不是没抢到 runner。** 托管 macOS
-  runner 容量紧张时 job 会在 15 分钟整处被取消——`steps` 为空、日志拉不到、
-  运行注解写着 `The job was not acquired by Runner of type hosted even after
-  multiple attempts`。那跟你的改动无关，重跑即可。2026-11-24 起 `gate` 不再
-  把平台打包的 `abandoned` / `cancelled` 判红（issue #181），所以**反过来也要
-  注意：这四项绿着不等于它们真的编出了包**，扫一眼运行页上有没有「Platform
-  package never started / cancelled」那两条 warning。rust / flutter / proto /
-  app-slint / android 不在放宽范围内。
+- **`ci.yml` 已不再调 Flutter 的平台打包**（#582 冻结 Flutter 时去掉了
+  flutter、android 与 ios / macos / windows / linux 四个打包 job）。Slint 的
+  安装包进 CI 时（#450）注意下面这条托管 runner 的坑：托管 macOS runner 容量
+  紧张时 job 会在 15 分钟整处被取消——`steps` 为空、日志拉不到、运行注解写着
+  `The job was not acquired by Runner of type hosted even after multiple
+  attempts`。那跟改动无关，重跑即可；旧 gate 曾因此把平台打包的
+  `abandoned` / `cancelled` 放过不判红（issue #181）。
 
   **写这类判断时别照着运行页抄状态词。** 没抢到 runner 的 job，运行页与
   Jobs API 显示 `conclusion: cancelled`，而 `needs.<job>.result` 给的是
   **`abandoned`**——#223 的第一版就是照着页面写了 `cancelled`，合完照旧红。
   要看 `gate` 日志里那几个 `*_RESULT:` 的实际取值。
 - 必需检查叫 **`regression gate`**（`.github/workflows/ci.yml` 的 `gate` job
-  用 `needs:` 聚合 rust / flutter / proto / app-slint / android 五项）。它只在上面那几种触发下
-  运行。恢复 PR 触发后，每个 PR 会打一次 Android APK，11–15 分钟，是全流程
-  最慢的一项，按这个量级估时间。
+  用 `needs:` 聚合 rust / proto / app-slint 三项；Flutter 冻结后去掉了
+  flutter 与 android）。它只在上面那几种触发下运行。
 - （PR 检查恢复后适用）`mergeable=MERGEABLE` 且 `mergeStateStatus=CLEAN`
   才能合；`BLOCKED` 通常只是 gate 还没上报。
 - **不要 rebase 已开 PR 的分支**，用 `git merge origin/main` 跟上 main。
 - **堆叠 PR**：`gh pr create --base <上一个分支>`，合并顺序必须从下往上。
   注意上一个分支被删时 GitHub 会把堆在它上面的 PR 一并关掉——先把 base
   改到 `main` 再合，或恢复那个 ref 后重开。
-- 五端 app 构建（`build.yml` / `win_x64.yml` / `linux_x64.yml` …）保持
+- 五端 app 构建（`build.yml` / `win_x64.yml` / `linux_x64.yml` …）打的是
+  **Flutter** 包，Flutter 冻结后只在 `v0.1.0` 应急分支上用（main 上的 Flutter
+  不保证能编），#454 时删除。它们保持
   `workflow_dispatch` 手动触发，**不要提议打开 `pull_request` 触发**；需要
   验证构建时手动 dispatch。dispatch 时把不需要的平台显式置 false，
   `tag` 留空——填了 `tag` 会直接建一个 GitHub Release：
@@ -344,7 +340,9 @@ PR**，不要只留在代码和 Issues 里：
 
 ## 8. 本地工具链
 
-跨机器可复用的要求（具体安装路径因机器而异，不写在这里）：
+跨机器可复用的要求（具体安装路径因机器而异，不写在这里）。Flutter 冻结后，
+下面 Flutter SDK、FRB codegen、PowerShell、`prepare-build.sh`、pub cache 这几条
+只在 `v0.1.0` 应急分支上需要，main 上日常开发用不到：
 
 - Rust 工具链 + **MinGW-w64 的 MSVCRT 变体**（Windows）：rustup 的宿主工具链
   是 `x86_64-pc-windows-gnu`，链的是 msvcrt，混用 UCRT 会出 CRT 不一致。

@@ -50,6 +50,7 @@ use bili_domain::im::{
     SessionTarget, SessionTargetKind, ShareTarget, ThreeDotItem, UnreadStyle, fold_page_type,
     msg_kind, official_type_from_local_res, three_dot_kind,
 };
+use bili_domain::im_content::TextSegmenter;
 use bili_grpc::bilibili::app::im::v1 as pb;
 use bili_grpc::bilibili::dagw::component::avatar::common as avatar_common;
 use bili_grpc::bilibili::dagw::component::avatar::v1 as avatar;
@@ -59,6 +60,7 @@ use bili_protocol::grpc as protocol;
 use prost::Message;
 
 use crate::http::{HttpTransport, Idempotency, RequestContext, RetryPolicy};
+use crate::im_content;
 
 /// 基线 `syncFetchSessionMsgs` 固定一页 20 条。
 const SESSION_MSG_PAGE_SIZE: i32 = 20;
@@ -573,18 +575,21 @@ pub async fn delete_session_list<T: HttpTransport>(
 
 // ====================================================== 消息
 
-fn project_message(msg: &tpb::Msg) -> ImMessage {
+fn project_message(msg: &tpb::Msg, segmenter: &TextSegmenter) -> ImMessage {
+    let kind = msg_kind(msg.msg_type.unwrap_or_default());
+    let content = msg.content.clone().unwrap_or_default();
     ImMessage {
         sender_uid: msg.sender_uid.unwrap_or_default(),
         receiver_id: msg.receiver_id.unwrap_or_default(),
         msg_type: msg.msg_type.unwrap_or_default(),
-        kind: msg_kind(msg.msg_type.unwrap_or_default()),
+        kind,
         msg_source: msg.msg_source.unwrap_or_default(),
         msg_status: msg.msg_status.unwrap_or_default(),
         msg_key: msg.msg_key.unwrap_or_default(),
         msg_seqno: msg.msg_seqno.unwrap_or_default(),
         timestamp: msg.timestamp.unwrap_or_default(),
-        content: msg.content.clone().unwrap_or_default(),
+        body: im_content::parse_body(kind, &content, segmenter),
+        content,
     }
 }
 
@@ -630,20 +635,29 @@ pub async fn fetch_session_msgs<T: HttpTransport>(
 /// 同上。
 pub fn project_session_msgs(bytes: &[u8]) -> Result<ImMessagePage, DomainError> {
     let reply: ipb::RspSessionMsg = decode(bytes, "会话消息")?;
-    Ok(ImMessagePage {
-        messages: reply.messages.iter().map(project_message).collect(),
-        emotes: reply
-            .e_infos
-            .iter()
-            .filter_map(|e| {
-                Some(ImEmote {
-                    text: e.text.clone().filter(|t| !t.is_empty())?,
-                    url: e.url.clone().unwrap_or_default(),
-                    size: e.size.unwrap_or_default(),
-                    gif_url: e.gif_url.clone().filter(|u| !u.is_empty()),
-                })
+    let emotes: Vec<ImEmote> = reply
+        .e_infos
+        .iter()
+        .filter_map(|e| {
+            Some(ImEmote {
+                text: e.text.clone().filter(|t| !t.is_empty())?,
+                url: e.url.clone().unwrap_or_default(),
+                size: e.size.unwrap_or_default(),
+                gif_url: e.gif_url.clone().filter(|u| !u.is_empty()),
             })
+        })
+        .collect();
+    // 正文按**这一页**的表情表切段。基线把各页的表情累加起来再切，差别
+    // 只在「某条消息用的表情只在别的页的 e_infos 里出现」时——服务端按页
+    // 给出本页消息用到的表情，正常不会发生（已知差异，写在 #550 的 PR）。
+    let segmenter = TextSegmenter::new(&emotes);
+    Ok(ImMessagePage {
+        messages: reply
+            .messages
+            .iter()
+            .map(|m| project_message(m, &segmenter))
             .collect(),
+        emotes,
         // 协议是 int32，0 表示没有更多。
         has_more: reply.has_more.unwrap_or_default() != 0,
     })

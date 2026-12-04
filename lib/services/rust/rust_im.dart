@@ -14,7 +14,15 @@ export 'package:kilikili/rust/api/im.dart'
         ImKeywordBlocking,
         ImMessage,
         ImMessagePage,
+        ImMsgBody,
+        ImMsgCard,
         ImMsgKind,
+        ImMsgMultiCard,
+        ImMsgNotify,
+        ImMsgPicture,
+        ImMsgPictureCard,
+        ImMsgTarget,
+        ImMsgTargetKind,
         ImSession,
         ImSessionOffset,
         ImSessionPage,
@@ -26,6 +34,8 @@ export 'package:kilikili/rust/api/im.dart'
         ImSettingRedirect,
         ImSettingsSnapshot,
         ImShareTarget,
+        ImTextSegment,
+        ImTextSegmentKind,
         ImThreeDotItem,
         ImThreeDotKind,
         ImTotalUnread,
@@ -72,6 +82,29 @@ abstract final class RustIm {
   /// 把消息类型换成协议取值。界面不会发的那几种返回 null。
   static int? msgTypeOf(rust_api.ImMsgKind kind) =>
       rust_api.imMsgType(kind: kind);
+
+  /// 文字消息的 `content`。JSON 组装在 Rust（issue #550）。
+  static String textContent(String text) =>
+      rust_api.imTextContent(text: text);
+
+  /// 图片消息的 `content`。参数是上传结果与 MIME 子类型。
+  static String pictureContent({
+    required String url,
+    int? width,
+    int? height,
+    required String imageType,
+    double? size,
+  }) => rust_api.imPictureContent(
+    url: url,
+    width: width,
+    height: height,
+    imageType: imageType,
+    size: size,
+  );
+
+  /// 撤回消息的 `content`：被撤回那条的 `msg_key`。
+  static String drawBackContent(int msgKey) =>
+      rust_api.imDrawBackContent(msgKey: msgKey);
 
   /// 界面会主动打开的四个设置页。
   ///

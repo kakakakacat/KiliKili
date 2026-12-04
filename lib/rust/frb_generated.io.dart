@@ -546,6 +546,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImMessagePage dco_decode_box_autoadd_im_message_page(dynamic raw);
 
   @protected
+  ImMsgCard dco_decode_box_autoadd_im_msg_card(dynamic raw);
+
+  @protected
+  ImMsgMultiCard dco_decode_box_autoadd_im_msg_multi_card(dynamic raw);
+
+  @protected
+  ImMsgNotify dco_decode_box_autoadd_im_msg_notify(dynamic raw);
+
+  @protected
+  ImMsgPicture dco_decode_box_autoadd_im_msg_picture(dynamic raw);
+
+  @protected
+  ImMsgPictureCard dco_decode_box_autoadd_im_msg_picture_card(dynamic raw);
+
+  @protected
   ImSession dco_decode_box_autoadd_im_session(dynamic raw);
 
   @protected
@@ -1755,7 +1770,40 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImMessagePageResult dco_decode_im_message_page_result(dynamic raw);
 
   @protected
+  ImMsgBody dco_decode_im_msg_body(dynamic raw);
+
+  @protected
+  ImMsgCard dco_decode_im_msg_card(dynamic raw);
+
+  @protected
   ImMsgKind dco_decode_im_msg_kind(dynamic raw);
+
+  @protected
+  ImMsgMultiCard dco_decode_im_msg_multi_card(dynamic raw);
+
+  @protected
+  ImMsgNotify dco_decode_im_msg_notify(dynamic raw);
+
+  @protected
+  ImMsgNotifyJump dco_decode_im_msg_notify_jump(dynamic raw);
+
+  @protected
+  ImMsgNotifyModule dco_decode_im_msg_notify_module(dynamic raw);
+
+  @protected
+  ImMsgPicture dco_decode_im_msg_picture(dynamic raw);
+
+  @protected
+  ImMsgPictureCard dco_decode_im_msg_picture_card(dynamic raw);
+
+  @protected
+  ImMsgSubCard dco_decode_im_msg_sub_card(dynamic raw);
+
+  @protected
+  ImMsgTarget dco_decode_im_msg_target(dynamic raw);
+
+  @protected
+  ImMsgTargetKind dco_decode_im_msg_target_kind(dynamic raw);
 
   @protected
   ImSession dco_decode_im_session(dynamic raw);
@@ -1801,6 +1849,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImShareTarget dco_decode_im_share_target(dynamic raw);
+
+  @protected
+  ImTextSegment dco_decode_im_text_segment(dynamic raw);
+
+  @protected
+  ImTextSegmentKind dco_decode_im_text_segment_kind(dynamic raw);
 
   @protected
   ImThreeDotItem dco_decode_im_three_dot_item(dynamic raw);
@@ -2093,6 +2147,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ImMessage> dco_decode_list_im_message(dynamic raw);
 
   @protected
+  List<ImMsgNotifyJump> dco_decode_list_im_msg_notify_jump(dynamic raw);
+
+  @protected
+  List<ImMsgNotifyModule> dco_decode_list_im_msg_notify_module(dynamic raw);
+
+  @protected
+  List<ImMsgSubCard> dco_decode_list_im_msg_sub_card(dynamic raw);
+
+  @protected
   List<ImSession> dco_decode_list_im_session(dynamic raw);
 
   @protected
@@ -2106,6 +2169,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ImShareTarget> dco_decode_list_im_share_target(dynamic raw);
+
+  @protected
+  List<ImTextSegment> dco_decode_list_im_text_segment(dynamic raw);
 
   @protected
   List<ImThreeDotItem> dco_decode_list_im_three_dot_item(dynamic raw);
@@ -3175,6 +3241,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImMessagePage? dco_decode_opt_box_autoadd_im_message_page(dynamic raw);
+
+  @protected
+  ImMsgCard? dco_decode_opt_box_autoadd_im_msg_card(dynamic raw);
+
+  @protected
+  ImMsgMultiCard? dco_decode_opt_box_autoadd_im_msg_multi_card(dynamic raw);
+
+  @protected
+  ImMsgNotify? dco_decode_opt_box_autoadd_im_msg_notify(dynamic raw);
+
+  @protected
+  ImMsgPicture? dco_decode_opt_box_autoadd_im_msg_picture(dynamic raw);
+
+  @protected
+  ImMsgPictureCard? dco_decode_opt_box_autoadd_im_msg_picture_card(dynamic raw);
 
   @protected
   ImSession? dco_decode_opt_box_autoadd_im_session(dynamic raw);
@@ -5724,6 +5805,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ImMsgCard sse_decode_box_autoadd_im_msg_card(SseDeserializer deserializer);
+
+  @protected
+  ImMsgMultiCard sse_decode_box_autoadd_im_msg_multi_card(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ImMsgNotify sse_decode_box_autoadd_im_msg_notify(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ImMsgPicture sse_decode_box_autoadd_im_msg_picture(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ImMsgPictureCard sse_decode_box_autoadd_im_msg_picture_card(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ImSession sse_decode_box_autoadd_im_session(SseDeserializer deserializer);
 
   @protected
@@ -7303,7 +7407,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ImMsgBody sse_decode_im_msg_body(SseDeserializer deserializer);
+
+  @protected
+  ImMsgCard sse_decode_im_msg_card(SseDeserializer deserializer);
+
+  @protected
   ImMsgKind sse_decode_im_msg_kind(SseDeserializer deserializer);
+
+  @protected
+  ImMsgMultiCard sse_decode_im_msg_multi_card(SseDeserializer deserializer);
+
+  @protected
+  ImMsgNotify sse_decode_im_msg_notify(SseDeserializer deserializer);
+
+  @protected
+  ImMsgNotifyJump sse_decode_im_msg_notify_jump(SseDeserializer deserializer);
+
+  @protected
+  ImMsgNotifyModule sse_decode_im_msg_notify_module(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ImMsgPicture sse_decode_im_msg_picture(SseDeserializer deserializer);
+
+  @protected
+  ImMsgPictureCard sse_decode_im_msg_picture_card(SseDeserializer deserializer);
+
+  @protected
+  ImMsgSubCard sse_decode_im_msg_sub_card(SseDeserializer deserializer);
+
+  @protected
+  ImMsgTarget sse_decode_im_msg_target(SseDeserializer deserializer);
+
+  @protected
+  ImMsgTargetKind sse_decode_im_msg_target_kind(SseDeserializer deserializer);
 
   @protected
   ImSession sse_decode_im_session(SseDeserializer deserializer);
@@ -7359,6 +7498,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImShareTarget sse_decode_im_share_target(SseDeserializer deserializer);
+
+  @protected
+  ImTextSegment sse_decode_im_text_segment(SseDeserializer deserializer);
+
+  @protected
+  ImTextSegmentKind sse_decode_im_text_segment_kind(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ImThreeDotItem sse_decode_im_three_dot_item(SseDeserializer deserializer);
@@ -7713,6 +7860,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ImMessage> sse_decode_list_im_message(SseDeserializer deserializer);
 
   @protected
+  List<ImMsgNotifyJump> sse_decode_list_im_msg_notify_jump(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ImMsgNotifyModule> sse_decode_list_im_msg_notify_module(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ImMsgSubCard> sse_decode_list_im_msg_sub_card(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ImSession> sse_decode_list_im_session(SseDeserializer deserializer);
 
   @protected
@@ -7730,6 +7892,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ImShareTarget> sse_decode_list_im_share_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ImTextSegment> sse_decode_list_im_text_segment(
     SseDeserializer deserializer,
   );
 
@@ -9149,6 +9316,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImMessagePage? sse_decode_opt_box_autoadd_im_message_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ImMsgCard? sse_decode_opt_box_autoadd_im_msg_card(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ImMsgMultiCard? sse_decode_opt_box_autoadd_im_msg_multi_card(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ImMsgNotify? sse_decode_opt_box_autoadd_im_msg_notify(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ImMsgPicture? sse_decode_opt_box_autoadd_im_msg_picture(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ImMsgPictureCard? sse_decode_opt_box_autoadd_im_msg_picture_card(
     SseDeserializer deserializer,
   );
 
@@ -12474,6 +12666,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_im_msg_card(
+    ImMsgCard self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_im_msg_multi_card(
+    ImMsgMultiCard self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_im_msg_notify(
+    ImMsgNotify self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_im_msg_picture(
+    ImMsgPicture self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_im_msg_picture_card(
+    ImMsgPictureCard self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_im_session(
     ImSession self,
     SseSerializer serializer,
@@ -14553,7 +14775,55 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_im_msg_body(ImMsgBody self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_im_msg_card(ImMsgCard self, SseSerializer serializer);
+
+  @protected
   void sse_encode_im_msg_kind(ImMsgKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_im_msg_multi_card(
+    ImMsgMultiCard self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_im_msg_notify(ImMsgNotify self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_im_msg_notify_jump(
+    ImMsgNotifyJump self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_im_msg_notify_module(
+    ImMsgNotifyModule self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_im_msg_picture(ImMsgPicture self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_im_msg_picture_card(
+    ImMsgPictureCard self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_im_msg_sub_card(ImMsgSubCard self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_im_msg_target(ImMsgTarget self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_im_msg_target_kind(
+    ImMsgTargetKind self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_im_session(ImSession self, SseSerializer serializer);
@@ -14629,6 +14899,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_im_share_target(ImShareTarget self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_im_text_segment(ImTextSegment self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_im_text_segment_kind(
+    ImTextSegmentKind self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_im_three_dot_item(
@@ -15126,6 +15405,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_im_msg_notify_jump(
+    List<ImMsgNotifyJump> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_im_msg_notify_module(
+    List<ImMsgNotifyModule> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_im_msg_sub_card(
+    List<ImMsgSubCard> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_im_session(
     List<ImSession> self,
     SseSerializer serializer,
@@ -15152,6 +15449,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_im_share_target(
     List<ImShareTarget> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_im_text_segment(
+    List<ImTextSegment> self,
     SseSerializer serializer,
   );
 
@@ -16991,6 +17294,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_im_message_page(
     ImMessagePage? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_im_msg_card(
+    ImMsgCard? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_im_msg_multi_card(
+    ImMsgMultiCard? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_im_msg_notify(
+    ImMsgNotify? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_im_msg_picture(
+    ImMsgPicture? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_im_msg_picture_card(
+    ImMsgPictureCard? self,
     SseSerializer serializer,
   );
 

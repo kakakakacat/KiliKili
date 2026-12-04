@@ -24,8 +24,10 @@
 //! Dart 侧只需把它当黑盒存着，不要解释它。
 
 use bili_api::grpc_im::{self, OutgoingMessage};
+use bili_api::im_content;
 use bili_domain::error::DomainError;
 use bili_domain::im as domain;
+use bili_domain::im_content as content;
 
 use crate::api::grpc::GrpcContext;
 use crate::api::init;
@@ -187,9 +189,8 @@ pub struct ImSessionPage {
 
 /// 一条私信。
 ///
-/// `content` **原样是一段 JSON 字符串**，形状随 `msg_type` 变。不在
-/// Rust 里拆：每一种的画法都是 Widget 的事（AGENTS.md §2 明确留在宿主
-/// 的那一侧）。
+/// `content` 原样留着那段 JSON 字符串，只在 [`ImMsgBody::fallback`] 时
+/// 原文显示；要画的东西都在 [`Self::body`]（issue #550）。
 #[derive(Debug, Clone)]
 pub struct ImMessage {
     pub sender_uid: i64,
@@ -207,6 +208,150 @@ pub struct ImMessage {
     /// **秒**级时间戳，与 [`ImSession::timestamp_us`] 不是一个单位。
     pub timestamp: i64,
     pub content: String,
+    /// 解好的内容与「点开去哪」。见 `bili_domain::im_content`。
+    pub body: ImMsgBody,
+}
+
+/// 点开去哪。见 `bili_domain::im_content::MsgTargetKind`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImMsgTargetKind {
+    /// 点了没反应。
+    None,
+    /// 视频页：先用 `bvid` 换 cid 再进。
+    Video,
+    /// 动态详情，按动态 id。不叫 `Dynamic`：那在 Dart 里是关键字，会被
+    /// 生成成 `dynamic_`。
+    DynamicId,
+    /// 动态详情，按相簿 rid。
+    DynamicRid,
+    /// 专栏（read）。
+    Article,
+    /// 番剧，`num_id` 是 ep id。
+    Pgc,
+    /// 直播间，`num_id` 是房间号。
+    LiveRoom,
+    /// 应用内 scheme 路由。
+    Scheme,
+    /// 认不出 BV 号的子卡：先提示，再按网页打开。
+    Web,
+    /// 看大图。
+    Image,
+    /// 不认识的分享来源：提示 `source`。
+    UnsupportedShare,
+}
+
+/// 去向的参数，按 [`Self::kind`] 取。
+#[derive(Debug, Clone)]
+pub struct ImMsgTarget {
+    pub kind: ImMsgTargetKind,
+    pub aid: Option<i64>,
+    pub bvid: Option<String>,
+    pub cover: Option<String>,
+    pub id: Option<String>,
+    pub num_id: Option<i64>,
+    pub url: Option<String>,
+    pub source: Option<String>,
+}
+
+/// 正文一段是什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImTextSegmentKind {
+    Plain,
+    /// 链接，点开走 scheme 路由。
+    Link,
+    /// 表情图，`text` 是原文。
+    Emote,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImTextSegment {
+    pub kind: ImTextSegmentKind,
+    pub text: String,
+    pub emote_url: Option<String>,
+    /// 尺寸倍数，基线乘 22 逻辑像素。
+    pub emote_size: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImMsgPicture {
+    pub url: String,
+    pub width: f64,
+    pub height: f64,
+    pub target: ImMsgTarget,
+}
+
+/// 分享 V2 / 视频卡 / 专栏卡 / 直播分享卡共用的卡片。
+#[derive(Debug, Clone)]
+pub struct ImMsgCard {
+    pub cover: Option<String>,
+    pub covers: Vec<String>,
+    pub title: Option<String>,
+    pub headline: Option<String>,
+    pub summary: Option<String>,
+    /// 「作者 · 类型」，已查好类型名。
+    pub subtitle: Option<String>,
+    /// 视频卡失效（宿主画「内容已失效」与「--:--」）。
+    pub invalid: bool,
+    pub duration: Option<String>,
+    pub attach: Vec<ImTextSegment>,
+    pub target: ImMsgTarget,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImMsgNotifyModule {
+    pub title: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImMsgNotifyJump {
+    /// 空表示宿主显示「查看详情」。
+    pub text: Option<String>,
+    pub target: ImMsgTarget,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImMsgNotify {
+    pub title: String,
+    pub text: Option<String>,
+    pub modules: Vec<ImMsgNotifyModule>,
+    pub jumps: Vec<ImMsgNotifyJump>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImMsgPictureCard {
+    pub pic_url: Option<String>,
+    pub target: ImMsgTarget,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImMsgSubCard {
+    pub cover: Option<String>,
+    pub field1: String,
+    pub field2: String,
+    pub field3: String,
+    pub target: ImMsgTarget,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImMsgMultiCard {
+    pub main_title: String,
+    pub sub_cards: Vec<ImMsgSubCard>,
+}
+
+/// 解好的消息内容。按 [`ImMessage::kind`] 只有对应那一块有值；
+/// `fallback` 时原文显示 `content`，`error` 有值时附上调试信息。
+#[derive(Debug, Clone)]
+pub struct ImMsgBody {
+    pub text: Vec<ImTextSegment>,
+    pub picture: Option<ImMsgPicture>,
+    pub card: Option<ImMsgCard>,
+    pub notify: Option<ImMsgNotify>,
+    pub tip: Option<String>,
+    pub picture_card: Option<ImMsgPictureCard>,
+    pub multi_card: Option<ImMsgMultiCard>,
+    pub fallback: bool,
+    pub error: Option<String>,
 }
 
 /// 一条私信是哪一种，按界面的画法分。
@@ -511,6 +656,7 @@ fn message_page_from(p: domain::ImMessagePage) -> ImMessagePage {
                 msg_seqno: m.msg_seqno,
                 timestamp: m.timestamp,
                 content: m.content,
+                body: body_from(m.body),
             })
             .collect(),
         emotes: p
@@ -524,6 +670,116 @@ fn message_page_from(p: domain::ImMessagePage) -> ImMessagePage {
             })
             .collect(),
         has_more: p.has_more,
+    }
+}
+
+fn target_kind_from(k: content::MsgTargetKind) -> ImMsgTargetKind {
+    use content::MsgTargetKind as K;
+    match k {
+        K::None => ImMsgTargetKind::None,
+        K::Video => ImMsgTargetKind::Video,
+        K::Dynamic => ImMsgTargetKind::DynamicId,
+        K::DynamicRid => ImMsgTargetKind::DynamicRid,
+        K::Article => ImMsgTargetKind::Article,
+        K::Pgc => ImMsgTargetKind::Pgc,
+        K::LiveRoom => ImMsgTargetKind::LiveRoom,
+        K::Scheme => ImMsgTargetKind::Scheme,
+        K::Web => ImMsgTargetKind::Web,
+        K::Image => ImMsgTargetKind::Image,
+        K::UnsupportedShare => ImMsgTargetKind::UnsupportedShare,
+    }
+}
+
+fn msg_target_from(t: content::MsgTarget) -> ImMsgTarget {
+    ImMsgTarget {
+        kind: target_kind_from(t.kind),
+        aid: t.aid,
+        bvid: t.bvid,
+        cover: t.cover,
+        id: t.id,
+        num_id: t.num_id,
+        url: t.url,
+        source: t.source,
+    }
+}
+
+fn segments_from(segs: Vec<content::TextSegment>) -> Vec<ImTextSegment> {
+    segs.into_iter()
+        .map(|s| ImTextSegment {
+            kind: match s.kind {
+                content::TextSegmentKind::Plain => ImTextSegmentKind::Plain,
+                content::TextSegmentKind::Link => ImTextSegmentKind::Link,
+                content::TextSegmentKind::Emote => ImTextSegmentKind::Emote,
+            },
+            text: s.text,
+            emote_url: s.emote_url,
+            emote_size: s.emote_size,
+        })
+        .collect()
+}
+
+fn body_from(b: content::MsgBody) -> ImMsgBody {
+    ImMsgBody {
+        text: segments_from(b.text),
+        picture: b.picture.map(|p| ImMsgPicture {
+            url: p.url,
+            width: p.width,
+            height: p.height,
+            target: msg_target_from(p.target),
+        }),
+        card: b.card.map(|c| ImMsgCard {
+            cover: c.cover,
+            covers: c.covers,
+            title: c.title,
+            headline: c.headline,
+            summary: c.summary,
+            subtitle: c.subtitle,
+            invalid: c.invalid,
+            duration: c.duration,
+            attach: segments_from(c.attach),
+            target: msg_target_from(c.target),
+        }),
+        notify: b.notify.map(|n| ImMsgNotify {
+            title: n.title,
+            text: n.text,
+            modules: n
+                .modules
+                .into_iter()
+                .map(|m| ImMsgNotifyModule {
+                    title: m.title,
+                    detail: m.detail,
+                })
+                .collect(),
+            jumps: n
+                .jumps
+                .into_iter()
+                .map(|j| ImMsgNotifyJump {
+                    text: j.text,
+                    target: msg_target_from(j.target),
+                })
+                .collect(),
+        }),
+        tip: b.tip,
+        picture_card: b.picture_card.map(|p| ImMsgPictureCard {
+            pic_url: p.pic_url,
+            target: msg_target_from(p.target),
+        }),
+        multi_card: b.multi_card.map(|m| ImMsgMultiCard {
+            main_title: m.main_title,
+            sub_cards: m
+                .sub_cards
+                .into_iter()
+                .map(|c| ImMsgSubCard {
+                    cover: c.cover,
+                    field1: c.field1,
+                    field2: c.field2,
+                    field3: c.field3,
+                    target: msg_target_from(c.target),
+                })
+                .collect(),
+        }),
+        fallback: b.fallback,
+        error: b.error,
     }
 }
 
@@ -582,6 +838,33 @@ pub fn im_msg_type(kind: ImMsgKind) -> Option<i32> {
         ImMsgKind::CommonShareCard => t::COMMON_SHARE_CARD,
         _ => return None,
     })
+}
+
+/// 文字消息发送时的 `content`。
+#[flutter_rust_bridge::frb(sync)]
+#[must_use]
+pub fn im_text_content(text: String) -> String {
+    im_content::encode_text(&text)
+}
+
+/// 图片消息发送时的 `content`。参数是上传结果与 MIME 子类型。
+#[flutter_rust_bridge::frb(sync)]
+#[must_use]
+pub fn im_picture_content(
+    url: String,
+    width: Option<i64>,
+    height: Option<i64>,
+    image_type: String,
+    size: Option<f64>,
+) -> String {
+    im_content::encode_picture(&url, width, height, &image_type, size)
+}
+
+/// 撤回消息发送时的 `content`：被撤回那条的 `msg_key`。
+#[flutter_rust_bridge::frb(sync)]
+#[must_use]
+pub fn im_draw_back_content(msg_key: i64) -> String {
+    im_content::encode_draw_back(msg_key)
 }
 
 /// 主会话列表那一页的页面类型。

@@ -1550,3 +1550,16 @@ Flutter 的四类通知在正文顶部显示「本次新消息」，私信显示
 `2dd24225b` 上已存在，且该 tip 后未修改，本次从未修改文件变成删除，
 删除 **+1**；控制器与 view 的实质改动增量为 0。新增 **+3**：Rust 区号表、
 Slint 表单与桌面 WebView 模块。FRB 生成产物已按最终导出面整体重生。
+
+### 私信消息内容 typed 模型与「点开去哪」（#550，2026-12-04）
+
+私信 `content` 的 JSON 解析（文字切段含表情、图片、分享 V2、视频卡失效判定与时长、专栏卡、
+直播分享卡、通知、提示条、图片卡、16 号多子卡）与每类卡片的去向改由 Rust 给：实体与纯规则
+（`source` → 去向与类型名、BV 号匹配、正文切段）在 `bili_domain::im_content`，JSON 取字段在
+`bili_api::im_content`，随 `ImMessage.body` 过 FRB。`chat_item.dart` 删掉 `jsonDecode` 与逐类
+取字段，只按 `body` 画、按 `ImMsgTarget.kind` 分发；发送文字 / 图片 / 撤回的 `content` 组装改调
+`RustIm.{textContent,pictureContent,drawBackContent}`，控制器不再累加 `eInfos`。同步上游时
+这几类消息的字段与分支改 Rust，不要把 Dart 的 JSON 取字段加回来。
+
+按 §6 只记增量：新增 **+5**（两个 Rust 模块、`im_content_golden.rs` 与两份 fixture）；
+四个宿主文件此前已有实质改动，分类不变。

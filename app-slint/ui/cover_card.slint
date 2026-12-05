@@ -19,6 +19,7 @@
 
 import { Theme } from "theme.slint";
 import { Nav } from "nav.slint";
+import { CoverZoom } from "cover_zoom.slint";
 
 export struct VideoCard {
     title: string,
@@ -261,6 +262,14 @@ export component CoverCard inherits Rectangle {
         mouse-cursor: item.bvid != "" || tappable ? pointer : default;
         clicked => {
             if item.bvid != "" {
+                // 封面放大转场（cover_zoom.slint）：记下这张封面在窗口里的位置。
+                CoverZoom.cover = item.cover;
+                CoverZoom.from-x = cover-area.absolute-position.x;
+                CoverZoom.from-y = cover-area.absolute-position.y;
+                CoverZoom.from-w = cover-area.width;
+                CoverZoom.from-h = cover-area.height;
+                CoverZoom.from-radius = Theme.card-radius;
+                CoverZoom.armed = true;
                 Nav.open-video(item.bvid);
             } else if tappable {
                 root.tapped();

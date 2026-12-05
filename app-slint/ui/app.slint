@@ -156,6 +156,7 @@ import { PlayAll } from "play_all.slint";
 export { PlayAll, PlayAllRow } from "play_all.slint";
 import { SponsorSettingPage } from "sponsor_settings.slint";
 import { GlassNavBar } from "glass_nav.slint";
+import { CoverZoom, CoverZoomLayer } from "cover_zoom.slint";
 export { SponsorSetting, SponsorSettingRow } from "sponsor_settings.slint";
 
 export { Theme, ThemeMode, ThemeColors, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, OfflineRow, ShareAction, Nav }
@@ -511,7 +512,41 @@ export component AppWindow inherits Window {
         search-page.type-text(t);
     }
 
+    // 封面放大转场（cover_zoom.slint）。`zoom-d` 由 jump / glide 拼成：开始时
+    // 一步到 1、再缓动回 0（同首页翻页的做法）。进场 t = 1 - d（卡片 → 播放器），
+    // 退场 t = d（播放器 → 卡片）。
+    property <bool> zoom-on;
+    property <bool> zoom-back;
+    property <int> zoom-src-page: -1;
+    property <int> prev-page: 0;
+    property <float> zoom-jump;
+    property <float> zoom-glide;
+    animate zoom-glide {
+        duration: 320ms;
+        easing: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+    }
+    property <float> zoom-d: zoom-jump - zoom-glide;
+    property <float> zoom-t: zoom-back ? zoom-d : 1 - zoom-d;
+    property <bool> zoom-flying: zoom-on && zoom-d > 0.002;
+    function zoom-start(back: bool) {
+        zoom-on = true;
+        zoom-back = back;
+        zoom-jump = zoom-glide + 1;
+        zoom-glide = zoom-glide + 1;
+    }
+
     changed page => {
+        if page == 5 && CoverZoom.armed {
+            CoverZoom.armed = false;
+            zoom-src-page = prev-page;
+            zoom-start(false);
+        } else if zoom-on && !zoom-back && prev-page == 5 && page == zoom-src-page {
+            zoom-start(true);
+        } else {
+            zoom-on = false;
+            CoverZoom.armed = false;
+        }
+        prev-page = page;
         if page == 3 {
             search-page.focus-input();
         } else if page == 10 {
@@ -1020,6 +1055,8 @@ export component AppWindow inherits Window {
             // 要能从外面滚回顶部，得有名字。
             detail-page := DetailPage {
                 visible: page == 5;
+                // 封面放大进场时淡入（基线 `CoverZoomPageRoute`）。
+                opacity: zoom-on && !zoom-back && page == 5 ? zoom-t : 1;
                 scroll-token: detail-scroll-token;
                 back => {
                     root.back();
@@ -1711,6 +1748,23 @@ export component AppWindow inherits Window {
         if (page == 80 || page == 81 || page == 82 || page == 86) && SettingsUi.dialog != 0: SettingsDialogLayer {
             width: 100%;
             height: 100%;
+        }
+
+        // 封面放大转场：退场时先盖一层底色、随封面缩回淡出，像详情页淡去。
+        if root.zoom-flying && root.zoom-back: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: Theme.surface;
+            opacity: root.zoom-t;
+        }
+        if root.zoom-flying: CoverZoomLayer {
+            width: 100%;
+            height: 100%;
+            t: root.zoom-t;
+            to-x: detail-page.slot-x;
+            to-y: detail-page.slot-y;
+            to-w: detail-page.slot-w;
+            to-h: detail-page.slot-h;
         }
 
         // 首页底栏（#448）：悬浮在页面上，底下的内容透过玻璃看得见。

@@ -1,0 +1,44 @@
+// 「封面放大」转场（#448，基线 `cover_zoom.dart`，#265）：点 feed 里的封面
+// 进详情页时，封面从卡片的位置放大到播放器的位置，详情页随后淡入；返回时
+// 封面缩回卡片原位，详情页淡出。
+//
+// 卡片（`cover_card.slint`）点下去时把封面图和它在窗口里的位置记到这里并
+// `armed`；`app.slint` 在进详情页时认领、播动画。飞的是卡片上那张已经解码
+// 好的图，全程不重新加载（与基线相同）。
+
+export global CoverZoom {
+    in-out property <image> cover;
+    // 封面在窗口里的位置与大小（`absolute-position`，逻辑像素）。
+    in-out property <length> from-x;
+    in-out property <length> from-y;
+    in-out property <length> from-w;
+    in-out property <length> from-h;
+    in-out property <length> from-radius;
+    // 刚点过一张封面、下一次进详情页时用；认领一次就清。
+    in-out property <bool> armed;
+}
+
+// 飞行中的那张封面。`t` 为 0 时在卡片上，1 时在播放器的位置（`to-*`，同样
+// 是窗口坐标）。自己换算成父元素里的坐标。
+export component CoverZoomLayer inherits Rectangle {
+    in property <float> t;
+    in property <length> to-x;
+    in property <length> to-y;
+    in property <length> to-w;
+    in property <length> to-h;
+
+    flyer := Rectangle {
+        x: CoverZoom.from-x + (root.to-x - CoverZoom.from-x) * root.t - root.absolute-position.x;
+        y: CoverZoom.from-y + (root.to-y - CoverZoom.from-y) * root.t - root.absolute-position.y;
+        width: CoverZoom.from-w + (root.to-w - CoverZoom.from-w) * root.t;
+        height: CoverZoom.from-h + (root.to-h - CoverZoom.from-h) * root.t;
+        border-radius: CoverZoom.from-radius * (1 - root.t);
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: CoverZoom.cover;
+            image-fit: cover;
+        }
+    }
+}

@@ -20,6 +20,7 @@
 import { Theme } from "theme.slint";
 import { Nav } from "nav.slint";
 import { CoverZoom } from "cover_zoom.slint";
+import { Design, Type } from "design.slint";
 
 export struct VideoCard {
     title: string,
@@ -288,6 +289,186 @@ export component CoverCard inherits Rectangle {
         Image {
             source: @image-url("icons/more_vert.svg");
             colorize: Theme.outline;
+            width: 17px;
+            height: 17px;
+        }
+
+        more-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.more();
+            }
+        }
+    }
+}
+
+// 设计规格 v1.0 的首页卡片（#700）：封面单独一块（16:9，圆角 8 / 10，右下
+// 时长 38 × 18），下面两行标题、一行元信息。没有卡片底；桌面悬停外扩一圈
+// 浅底。尺寸由网格按 `compact` 给（feed_grid.slint 的 `v1`）。
+export component ShelfCard inherits Rectangle {
+    in property <VideoCard> item;
+    in property <bool> skeleton;
+    in property <bool> compact: true;
+    in property <bool> tappable;
+    callback tapped();
+    callback more();
+
+    property <length> radius: compact ? 8px : 10px;
+    property <length> title-gap: compact ? 6px : 8px;
+    property <length> title-h: 2 * Type.card-title(compact).line;
+    property <length> meta-h: Type.meta.line;
+    // 设计稿的元信息：「UP 主 · n播放」（字面量留在宿主；日期设计稿没有）。
+    property <string> meta: item.up-name + (item.up-name != "" && item.view != "" ? " · " : "")
+        + (item.view != "" ? item.view + "播放" : "");
+
+    // 卡片总高 = 封面 + 下面这一截；网格据此排行。
+    out property <length> text-extent: title-gap + title-h + 4px + meta-h;
+
+    if !skeleton: Rectangle {
+        x: -6px;
+        y: -6px;
+        width: parent.width + 12px;
+        height: parent.height + 12px;
+        border-radius: root.radius + 6px;
+        background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+        animate background { duration: 120ms; }
+    }
+
+    cover-area := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.width * 9 / 16;
+        border-radius: root.radius;
+        clip: true;
+        background: Design.pressed;
+
+        if !skeleton: Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: cover;
+        }
+
+        // 推荐理由 / 番剧标签（原卡片左下角的角标），照旧压在封面上。
+        if !skeleton && item.badge != "": Rectangle {
+            x: 6px;
+            y: parent.height - self.height - 6px;
+            width: badge-text.preferred-width + 10px;
+            height: 18px;
+            border-radius: 4px;
+            background: Design.scrim;
+            badge-text := Text {
+                text: item.badge;
+                color: Design.on-image;
+                font-size: 11px;
+            }
+        }
+
+        if !skeleton && item.corner != "": Rectangle {
+            x: parent.width - self.width - 6px;
+            y: 6px;
+            width: corner-text.preferred-width + 10px;
+            height: 18px;
+            border-radius: 4px;
+            background: item.corner-error ? #E5484D : Design.accent;
+            corner-text := Text {
+                text: item.corner;
+                color: item.corner-error ? white : Design.on-accent;
+                font-size: 11px;
+            }
+        }
+
+        if !skeleton && item.duration != "": Rectangle {
+            x: parent.width - self.width - 6px;
+            y: parent.height - self.height - 6px;
+            width: max(38px, dur.preferred-width + 10px);
+            height: 18px;
+            border-radius: 4px;
+            background: Design.scrim;
+            dur := Text {
+                text: item.duration;
+                color: Design.on-image;
+                font-family: Design.latin-family;
+                font-size: Type.timecode.size;
+                font-weight: Type.timecode.weight;
+            }
+        }
+    }
+
+    if skeleton: Rectangle {
+        x: 0;
+        y: cover-area.height + root.title-gap + 3px;
+        width: parent.width * 0.8;
+        height: 14px;
+        border-radius: 4px;
+        background: Design.pressed;
+    }
+    if skeleton: Rectangle {
+        x: 0;
+        y: cover-area.height + root.title-gap + root.title-h + 4px + 2px;
+        width: parent.width * 0.45;
+        height: 12px;
+        border-radius: 4px;
+        background: Design.pressed;
+    }
+
+    if !skeleton: Text {
+        x: 0;
+        y: cover-area.height + root.title-gap;
+        width: parent.width;
+        height: root.title-h;
+        text: item.title;
+        color: Design.text-primary;
+        font-size: Type.card-title(root.compact).size;
+        font-weight: Type.card-title(root.compact).weight;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+
+    if !skeleton: Text {
+        x: 0;
+        y: cover-area.height + root.title-gap + root.title-h + 4px;
+        width: parent.width - (item.menu ? 24px : 0px);
+        height: root.meta-h;
+        text: root.meta;
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        enabled: !skeleton;
+        mouse-cursor: item.bvid != "" || tappable ? pointer : default;
+        clicked => {
+            if item.bvid != "" {
+                CoverZoom.cover = item.cover;
+                CoverZoom.from-x = cover-area.absolute-position.x;
+                CoverZoom.from-y = cover-area.absolute-position.y;
+                CoverZoom.from-w = cover-area.width;
+                CoverZoom.from-h = cover-area.height;
+                CoverZoom.from-radius = root.radius;
+                CoverZoom.armed = true;
+                Nav.open-video(item.bvid);
+            } else if tappable {
+                root.tapped();
+            }
+        }
+    }
+
+    // ⋮：与元信息同一行、贴右边。
+    if !skeleton && item.menu: Rectangle {
+        x: parent.width - 20px;
+        y: cover-area.height + root.title-gap + root.title-h + 4px + (root.meta-h - self.height) / 2;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: more-touch.has-hover ? Design.hover : transparent;
+        Image {
+            source: @image-url("icons/more_vert.svg");
+            colorize: Design.text-secondary;
             width: 17px;
             height: 17px;
         }

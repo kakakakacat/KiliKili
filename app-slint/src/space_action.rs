@@ -240,25 +240,40 @@ pub fn follow() {
     };
     if snap.owner {
         crate::profile_edit::open_profile();
-    } else if space_rules::space_relation_is_blocked(snap.relation) {
-        toggle_block(snap.mid, snap.relation);
+    } else {
+        follow_user(snap.mid, snap.relation);
+    }
+}
+
+/// 关系变了：空间页与视频详情页的关注按钮都跟着改（#700）。
+fn relation_changed(mid: i64, status: i64) {
+    crate::space::set_relation(mid, status);
+    crate::detail::relation_changed(mid, status);
+}
+
+/// 视频详情页的关注按钮（#700，基线 `UgcIntroController.actionRelationMod`）：
+/// 与空间页的关注按钮同一套流程——未关注就关注，已拉黑就解除，已关注弹
+/// 「特别关注 / 设置分组 / 取消关注」。
+pub fn follow_user(mid: i64, relation: i64) {
+    if mid <= 0 {
+        return;
+    }
+    if space_rules::space_relation_is_blocked(relation) {
+        toggle_block(mid, relation);
     } else if !logged_in() {
         toast("账号未登录");
-    } else if !space_rules::space_relation_is_follow(snap.relation) {
-        let mid = snap.mid;
+    } else if !space_rules::space_relation_is_follow(relation) {
         spawn_relation_mod(mid, ACT_FOLLOW, move |result| match result {
             Ok(()) => {
                 toast("关注成功");
-                crate::space::set_relation(mid, space_rules::RELATION_FOLLOWING);
+                relation_changed(mid, space_rules::RELATION_FOLLOWING);
             }
             Err(e) => toast(e.detail()),
         });
     } else {
-        // 已关注：先取关系（要知道是不是特别关注、在哪些分组），再弹菜单。
         let Some((rt, session)) = tools() else {
             return;
         };
-        let mid = snap.mid;
         rt.spawn(async move {
             let result = fetch_relation(&session, mid).await;
             let _ = slint::invoke_from_event_loop(move || match result {
@@ -326,7 +341,7 @@ fn sheet_choose(choice: i32) {
                 let _ = slint::invoke_from_event_loop(move || match result {
                     Ok(()) => {
                         toast(&format!("{text}成功"));
-                        crate::space::set_relation(
+                        relation_changed(
                             mid,
                             if add {
                                 space_rules::RELATION_SPECIAL
@@ -340,12 +355,12 @@ fn sheet_choose(choice: i32) {
             });
         }
         1 => crate::follow_tags::open_panel(mid, sheet.tags, move |selected| {
-            crate::space::set_relation(mid, mine::group_save_mod(&selected));
+            relation_changed(mid, mine::group_save_mod(&selected));
         }),
         _ => spawn_relation_mod(mid, ACT_UNFOLLOW, move |result| match result {
             Ok(()) => {
                 toast("取消关注成功");
-                crate::space::set_relation(mid, 0);
+                relation_changed(mid, 0);
             }
             Err(e) => toast(e.detail()),
         }),
@@ -359,7 +374,7 @@ fn toggle_block(mid: i64, status: i64) {
     let act = space_rules::space_relation_block_act(status);
     spawn_relation_mod(mid, act, move |result| match result {
         Ok(()) => {
-            crate::space::set_relation(mid, space_rules::space_relation_after_block(status));
+            relation_changed(mid, space_rules::space_relation_after_block(status));
         }
         Err(e) => eprintln!("[space] 拉黑 / 解除拉黑失败：{}", e.detail()),
     });

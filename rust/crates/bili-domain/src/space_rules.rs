@@ -53,6 +53,18 @@ pub fn space_relation_status(page: &SpacePage) -> Option<i64> {
     }
 }
 
+/// 把 `x/relation` 的回包折成同一个关系值（视频详情页的关注按钮，#700；
+/// 基线 `UgcIntroController.queryFollowStatus`：特别关注折成 -10，其余取
+/// `attribute`，缺省按未关注）。
+#[must_use]
+pub fn relation_status(relation: &crate::user_list::Relation) -> i64 {
+    if relation.special == Some(1) {
+        RELATION_SPECIAL
+    } else {
+        relation.attribute.unwrap_or(0)
+    }
+}
+
 /// 关注按钮显示「已关注」一侧：除了未关注（0）、已拉黑、被拉黑都算。
 #[must_use]
 pub fn space_relation_is_follow(status: i64) -> bool {
@@ -1056,6 +1068,19 @@ pub fn space_archive_badge(item: &SpaceArchiveItem) -> Option<SpaceArchiveBadge>
 mod tests {
     use super::*;
     use crate::space::{SpaceCard, SpaceRelation};
+
+    #[test]
+    fn relation_status_folds_special_into_minus_ten() {
+        let mut r = crate::user_list::Relation::default();
+        assert_eq!(relation_status(&r), 0);
+        r.attribute = Some(2);
+        assert_eq!(relation_status(&r), RELATION_FOLLOWING);
+        r.special = Some(1);
+        assert_eq!(relation_status(&r), RELATION_SPECIAL);
+        r.special = Some(0);
+        r.attribute = Some(128);
+        assert_eq!(relation_status(&r), RELATION_BLOCKED);
+    }
 
     #[test]
     fn member_tab_param_follows_enum() {

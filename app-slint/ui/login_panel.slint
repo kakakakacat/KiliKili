@@ -20,7 +20,7 @@ component PillInput inherits Rectangle {
     in property <bool> enabled: true;
     in-out property <string> text <=> input.text;
     callback accepted();
-    public function focus() {
+    public function grab-focus() {
         input.focus();
     }
     height: 46px;
@@ -258,7 +258,7 @@ component QrForm inherits Rectangle {
 component SmsForm inherits Rectangle {
     property <int> focus-token: Login.sms-focus-token;
     changed focus-token => {
-        code.focus();
+        code.grab-focus();
     }
     DialPicker {
         x: 0;

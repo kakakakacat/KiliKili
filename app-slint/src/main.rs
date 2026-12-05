@@ -584,9 +584,10 @@ fn schedule_nav(app: &AppWindow) {
                     app.global::<Sponsor>().invoke_post_open();
                 }
             } else if action == "sponsor-toggle" {
-                if let Some(app) = weak.upgrade() {
-                    app.global::<Sponsor>().invoke_toggle();
-                }
+                // 切空降助手开关（设置项，#625 起不在播放器上），下一条视频生效。
+                let on = store::current_settings()
+                    .bool(bili_domain::settings::keys::ENABLE_SPONSOR_BLOCK);
+                settings::set_setting(bili_domain::settings::keys::ENABLE_SPONSOR_BLOCK, !on);
             } else if let Some(url) = action.strip_prefix("desc-link=") {
                 // 当作点了简介里的这条链接（#531「搬运视频同步」出图用）。
                 if let Some(app) = weak.upgrade() {

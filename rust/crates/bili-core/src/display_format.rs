@@ -32,6 +32,48 @@ pub fn count(n: i64) -> String {
     }
 }
 
+/// 千分位：`1234567` 是 `1,234,567`，不满 1000 原样（基线
+/// `NumUtils.formatPositiveDecimal`，只给非负数用）。
+#[must_use]
+pub fn grouped(n: i64) -> String {
+    let digits = n.to_string();
+    if n < 1000 {
+        return digits;
+    }
+    let head = match digits.len() % 3 {
+        0 => 3,
+        r => r,
+    };
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    out.push_str(&digits[..head]);
+    for chunk in digits.as_bytes()[head..].chunks(3) {
+        out.push(',');
+        out.extend(chunk.iter().map(|&b| char::from(b)));
+    }
+    out
+}
+
+/// 一段时长的中文写法：`N年N月N天N小时N分钟`，为 0 的段不写，不满一分钟是
+/// 空串（基线 `DurationUtils.formatTimeDuration`：一年按 365 天、一月按 30 天）。
+#[must_use]
+pub fn time_span_minutes(minutes: i64) -> String {
+    let m = minutes.max(0);
+    let days = m / 1440;
+    let left = days % 365;
+    let parts = [
+        (days / 365, "年"),
+        (left / 30, "月"),
+        (left % 30, "天"),
+        (m / 60 % 24, "小时"),
+        (m % 60, "分钟"),
+    ];
+    parts
+        .iter()
+        .filter(|(v, _)| *v > 0)
+        .map(|(v, unit)| format!("{v}{unit}"))
+        .collect()
+}
+
 fn scaled(n: i64, unit: i64, label: &str) -> String {
     #[allow(clippy::cast_precision_loss)] // 计数远小于 2^53
     let tenths = (n as f64 / unit as f64 * 10.0).round();
@@ -382,6 +424,20 @@ mod tests {
     fn counts_below_ten_thousand_are_verbatim() {
         assert_eq!(count(0), "0");
         assert_eq!(count(9_999), "9999");
+    }
+
+    #[test]
+    fn grouped_and_time_span_follow_baseline() {
+        assert_eq!(grouped(0), "0");
+        assert_eq!(grouped(999), "999");
+        assert_eq!(grouped(1000), "1,000");
+        assert_eq!(grouped(123_456), "123,456");
+        assert_eq!(grouped(1_234_567), "1,234,567");
+        assert_eq!(time_span_minutes(0), "");
+        assert_eq!(time_span_minutes(59), "59分钟");
+        assert_eq!(time_span_minutes(60), "1小时");
+        assert_eq!(time_span_minutes(1441), "1天1分钟");
+        assert_eq!(time_span_minutes(1440 * 400 + 61), "1年1月5天1小时1分钟");
     }
 
     #[test]

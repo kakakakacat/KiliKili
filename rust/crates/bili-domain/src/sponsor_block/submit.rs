@@ -42,6 +42,16 @@ pub fn user_id_from_bytes(bytes: [u8; 16]) -> String {
     })
 }
 
+/// 设置页「用户ID」输入框的值（基线 `_userIdItem`）：只留字母与数字（基线
+/// `FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\d]+'))`），不少于 30 个
+/// 字符才收（基线 validator）。收不下时 `None`，宿主提示
+/// 「用户ID要求至少为30个字符长度的纯字符串」、框不关。
+#[must_use]
+pub fn parse_user_id(input: &str) -> Option<String> {
+    let id: String = input.chars().filter(char::is_ascii_alphanumeric).collect();
+    (id.len() >= 30).then_some(id)
+}
+
 /// 一条待提交的片段。
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewSegment {
@@ -129,6 +139,16 @@ impl NewSegment {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_id_input_keeps_alnum_and_needs_thirty() {
+        let id = "a".repeat(30);
+        assert_eq!(parse_user_id(&id), Some(id.clone()));
+        assert_eq!(parse_user_id(&format!(" {id}-_ ")), Some(id));
+        assert_eq!(parse_user_id(&"a".repeat(29)), None);
+        assert_eq!(parse_user_id(&format!("{}--", "b".repeat(29))), None);
+        assert_eq!(parse_user_id(""), None);
+    }
 
     #[test]
     fn every_category_allows_at_least_one_action_from_the_table() {

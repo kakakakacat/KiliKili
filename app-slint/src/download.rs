@@ -103,7 +103,7 @@ impl Env for HostEnv {
     fn sponsor_block_server(&self) -> (RequestContext, String) {
         (
             crate::sponsor::request_context(),
-            bili_api::sponsor_block::DEFAULT_BASE_URL.to_owned(),
+            crate::sponsor::base_url(),
         )
     }
 

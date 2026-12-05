@@ -451,16 +451,6 @@ export component VideoPlayer inherits Rectangle {
                 }
             }
 
-            // 空降助手开关（#387）。设置页（模块 10）做出来之前放在这里。
-            if !Player.live: IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/shield.svg");
-                opacity: Sponsor.enabled ? 1 : 0.45;
-                clicked => {
-                    Sponsor.toggle();
-                }
-            }
-
             // 提交片段（#388）：开关开着时才出现（基线 `enableSponsorBlock`）。
             if Sponsor.enabled && !Player.live: IconButton {
                 y: (parent.height - self.height) / 2;

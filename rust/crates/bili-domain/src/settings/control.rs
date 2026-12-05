@@ -223,10 +223,137 @@ pub fn digits_only(text: &str) -> String {
     text.chars().filter(char::is_ascii_digit).collect()
 }
 
+/// 空降助手设置页改了第 `index` 个分类的跳过方式后要存的 `blockSettings`
+/// （基线 `_blockSettings.map((e) => e.second.index)`：整张表 12 项一起存）。
+#[must_use]
+pub fn sponsor_skip_value(s: &super::Settings, index: usize, code: u8) -> super::SettingValue {
+    let mut codes = s.sponsor_skip_codes();
+    if let Some(c) = codes.get_mut(index) {
+        *c = code.min(super::SPONSOR_SKIP_DISABLED);
+    }
+    super::SettingValue::IntList(codes.iter().map(|&c| i64::from(c)).collect())
+}
+
+/// 空降助手设置页改了第 `index` 个分类的颜色后要存的 `blockColor`（基线
+/// `onSelectColor`）：`rgb` 为 `None` 是「重置」回默认色；整张表 12 项一起存，
+/// 每项是 `toARGB32().toRadixString(16).substring(2)`（不透明时即小写 `rrggbb`）。
+#[must_use]
+pub fn sponsor_color_value(
+    s: &super::Settings,
+    index: usize,
+    rgb: Option<u32>,
+) -> super::SettingValue {
+    let mut colors = s.sponsor_colors();
+    if let Some(c) = colors.get_mut(index) {
+        *c = rgb.map_or(super::SPONSOR_DEFAULT_COLORS[index], |v| {
+            0xff00_0000 | (v & 0x00ff_ffff)
+        });
+    }
+    super::SettingValue::StrList(
+        colors
+            .iter()
+            .map(|c| format!("{c:x}").get(2..).unwrap_or_default().to_owned())
+            .collect(),
+    )
+}
+
+/// 取色框十六进制输入框的文字（基线 `SlideColorPicker._convert`：大写、补足
+/// 六位）。
+#[must_use]
+pub fn color_hex(rgb: u32) -> String {
+    format!("{:06X}", rgb & 0x00ff_ffff)
+}
+
+/// 取色框的十六进制输入（基线只收 `[0-9a-fA-F]`、最多 6 位，满 6 位才改颜色）。
+/// 返回过滤后的文字，以及满 6 位时的颜色。
+#[must_use]
+pub fn parse_color_hex(text: &str) -> (String, Option<u32>) {
+    let t: String = text
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .take(6)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    let rgb = (t.len() == 6)
+        .then(|| u32::from_str_radix(&t, 16).ok())
+        .flatten();
+    (t, rgb)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::float_cmp)]
 mod tests {
     use super::*;
+    use crate::settings::{HostPlatform, SettingValue, Settings};
+
+    fn settings() -> Settings {
+        Settings::new(HostPlatform {
+            mobile: false,
+            ios: false,
+            android: false,
+            tablet: true,
+            debug: false,
+        })
+    }
+
+    #[test]
+    fn sponsor_skip_writes_whole_table() {
+        let mut s = settings();
+        let v = sponsor_skip_value(&s, 2, 4);
+        let SettingValue::IntList(l) = &v else {
+            panic!("{v:?}")
+        };
+        assert_eq!(l.len(), 12);
+        assert_eq!(l[2], 4);
+        assert!(l.iter().enumerate().all(|(i, &c)| i == 2 || c == 1));
+        s.set("blockSettings", v).unwrap();
+        assert_eq!(s.sponsor_skip_codes()[2], 4);
+        assert_eq!(s.sponsor_skip_rules().categories.len(), 11);
+        // 越界的分类不改。
+        let SettingValue::IntList(l) = sponsor_skip_value(&s, 99, 0) else {
+            panic!()
+        };
+        assert_eq!(l[2], 4);
+    }
+
+    #[test]
+    fn sponsor_color_writes_rrggbb_and_resets() {
+        let mut s = settings();
+        assert_eq!(s.sponsor_colors(), crate::settings::SPONSOR_DEFAULT_COLORS);
+        let v = sponsor_color_value(&s, 1, Some(0x12_ab_ef));
+        let SettingValue::StrList(l) = &v else {
+            panic!("{v:?}")
+        };
+        assert_eq!(l[0], "00d400");
+        assert_eq!(l[1], "12abef");
+        assert_eq!(l[8], "222222");
+        s.set("blockColor", v).unwrap();
+        assert_eq!(s.sponsor_colors()[1], 0xff12_abef);
+        let v = sponsor_color_value(&s, 1, None);
+        s.set("blockColor", v).unwrap();
+        assert_eq!(s.sponsor_colors()[1], 0xffff_ff00);
+        // 空串与认不出的项用默认色；长度不对整张表用默认色。
+        let mut list = vec![String::new(); 12];
+        list[0] = "zz".to_owned();
+        list[3] = "0000ff".to_owned();
+        s.set("blockColor", list).unwrap();
+        let c = s.sponsor_colors();
+        assert_eq!(c[0], 0xff00_d400);
+        assert_eq!(c[3], 0xff00_00ff);
+        s.set("blockColor", vec!["0000ff".to_owned()]).unwrap();
+        assert_eq!(s.sponsor_colors(), crate::settings::SPONSOR_DEFAULT_COLORS);
+    }
+
+    #[test]
+    fn color_hex_input_follows_picker() {
+        assert_eq!(color_hex(0xff00_d400), "00D400");
+        assert_eq!(
+            parse_color_hex("#a1b2c3d"),
+            ("A1B2C3".to_owned(), Some(0xa1_b2c3))
+        );
+        assert_eq!(parse_color_hex("a1b"), ("A1B".to_owned(), None));
+        assert_eq!(parse_color_hex("xyz"), (String::new(), None));
+    }
 
     #[test]
     fn danmaku_line_height_rounds_and_floors_at_one() {

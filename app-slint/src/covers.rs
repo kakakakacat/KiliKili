@@ -131,6 +131,20 @@ impl Covers {
         Some(pixels)
     }
 
+    /// 读本地图片（离线缓存条目目录里的 `cover.jpg`，#650）。只进内存缓存，
+    /// 键是带 `file://` 前缀的路径；读盘与解码挪出 tokio 的工作线程。
+    pub async fn load_local(&self, path: std::path::PathBuf) -> Option<Pixels> {
+        let key = format!("file://{}", path.display());
+        if let Some(hit) = self.cached(&key) {
+            return Some(hit);
+        }
+        let pixels = tokio::task::spawn_blocking(move || decode(&std::fs::read(path).ok()?))
+            .await
+            .ok()??;
+        self.lock().put(key, pixels.clone());
+        Some(pixels)
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Lru> {
         // 缓存里只有图，没有要维持一致性的状态；锁被毒化也照常用。
         self.cache.lock().unwrap_or_else(|e| e.into_inner())

@@ -1,4 +1,5 @@
-// 离线缓存页、正在缓存页与离线缓存搜索页（#650，EPIC #357 模块 11）。照
+// 离线缓存页、正在缓存页与离线缓存搜索页（#650，EPIC #357 模块 11），合集
+// 分 P 页、条目页、更新菜单与加载框（#651）。照
 // Flutter `DownloadPage`（顶上「正在缓存 (N)」一格、「已缓存视频」网格：合集卡 /
 // 单条卡 / 分 P 卡，长按 / 右键菜单、多选删除）、`DownloadingPage`（等待队列
 // 网格，点一下暂停 / 继续，长按删除，多选删除）与 `DownloadSearchPage`。
@@ -34,10 +35,12 @@ export struct CacheCard {
     more: bool,
 }
 
-// 弹出的选项框（基线长按 / 右键的 SimpleDialog，与「⋮」菜单）。
+// 弹出的选项框（基线长按 / 右键的 SimpleDialog，与「⋮」菜单）。`subs` 是
+// 各项的第二行（「空降片段」框的起止，#651）；空串只画一行。
 component OptionsLayer inherits Rectangle {
     in property <string> title;
     in property <[string]> items;
+    in property <[string]> subs;
     callback picked(int);
     callback cancel();
     background: #00000052;
@@ -67,11 +70,14 @@ component OptionsLayer inherits Rectangle {
                 width: parent.width - 48px;
             }
             for t[i] in root.items: Rectangle {
-                height: 44px;
+                property <string> sub: root.subs[i];
+                height: sub == "" ? 44px : 56px;
                 background: touch.has-hover ? Theme.hover-fill : transparent;
                 Text {
                     x: 24px;
+                    y: sub == "" ? 0px : 6px;
                     width: parent.width - 48px;
+                    height: sub == "" ? parent.height : 24px;
                     text: t;
                     font-size: 15px;
                     color: Theme.on-surface;
@@ -79,10 +85,58 @@ component OptionsLayer inherits Rectangle {
                     overflow: elide;
                 }
 
+                if sub != "": Text {
+                    x: 24px;
+                    y: 30px;
+                    width: parent.width - 48px;
+                    text: sub;
+                    font-size: 13px;
+                    color: Theme.outline;
+                    overflow: elide;
+                }
+
                 touch := TouchArea {
                     mouse-cursor: pointer;
                     clicked => {
                         root.picked(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 批量更新时的加载框（基线 `SmartDialog.showLoading`，#651）。基线靠返回键
+// 关掉它来取消；这里多一个「取消」按钮，桌面上没有返回键也能取消。
+export global OfflineUpdate {
+    in property <bool> busy;
+    callback cancel();
+}
+
+component LoadingLayer inherits Rectangle {
+    background: #00000052;
+    TouchArea { }
+
+    Rectangle {
+        width: 168px;
+        height: box.preferred-height;
+        border-radius: 16px;
+        background: Theme.surface-container-highest;
+        box := VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Text {
+                text: "加载中…";
+                color: Theme.on-surface;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                TextButton {
+                    text: "取消";
+                    clicked => {
+                        OfflineUpdate.cancel();
                     }
                 }
             }
@@ -371,6 +425,7 @@ export global OfflineCache {
     // 选项框：没有选项不显示。
     in property <string> options-title;
     in property <[string]> options;
+    in property <[string]> options-subs;
     // 桌面才有「缓存路径」（同基线）。
     in property <bool> desktop;
 
@@ -385,6 +440,8 @@ export global OfflineCache {
     callback select-all();
     callback cancel-select();
     callback remove-selected();
+    // 多选时顶栏的「更新」（#651）。
+    callback update();
     callback confirm-accept();
     callback confirm-cancel();
     callback option-picked(int);
@@ -422,6 +479,7 @@ export global OfflineSearch {
     in property <string> confirm-text;
     in property <string> options-title;
     in property <[string]> options;
+    in property <[string]> options-subs;
 
     callback submit();
     callback toggle-select();
@@ -431,6 +489,55 @@ export global OfflineSearch {
     callback select-all();
     callback cancel-select();
     callback remove-selected();
+    callback update();
+    callback confirm-accept();
+    callback confirm-cancel();
+    callback option-picked(int);
+    callback options-cancel();
+}
+
+// 合集分 P 页（基线 `DownloadPagePage`）与条目页（`DownloadDetailPage`，
+// #651）共用的形状；两页可能同时在栈里，各用一份。
+export global OfflineSeason {
+    in property <string> title;
+    in property <[CacheCard]> items;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-text;
+    in property <[string]> options;
+    in property <[string]> options-subs;
+
+    callback toggle-select();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback more(int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback update();
+    callback confirm-accept();
+    callback confirm-cancel();
+    callback option-picked(int);
+    callback options-cancel();
+}
+
+export global OfflineEntries {
+    in property <string> title;
+    in property <[CacheCard]> items;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-text;
+    in property <[string]> options;
+    in property <[string]> options-subs;
+
+    callback toggle-select();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback more(int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback update();
     callback confirm-accept();
     callback confirm-cancel();
     callback option-picked(int);
@@ -500,6 +607,10 @@ export component OfflineCachePage inherits Rectangle {
         if OfflineCache.selecting: SelectBar {
             count: OfflineCache.checked-count;
             remove-text: "删除";
+            extra-text: "更新";
+            extra => {
+                OfflineCache.update();
+            }
             cancel => {
                 OfflineCache.cancel-select();
             }
@@ -543,6 +654,7 @@ export component OfflineCachePage inherits Rectangle {
     if OfflineCache.options.length > 0: OptionsLayer {
         title: OfflineCache.options-title;
         items: OfflineCache.options;
+        subs: OfflineCache.options-subs;
         picked(i) => {
             OfflineCache.option-picked(i);
         }
@@ -561,6 +673,8 @@ export component OfflineCachePage inherits Rectangle {
             OfflineCache.confirm-cancel();
         }
     }
+
+    if OfflineUpdate.busy: LoadingLayer { }
 }
 
 export component DownloadingPage inherits Rectangle {
@@ -731,6 +845,10 @@ export component OfflineSearchPage inherits Rectangle {
                 SelectBar {
                     count: OfflineSearch.checked-count;
                     remove-text: "删除";
+                    extra-text: "更新";
+                    extra => {
+                        OfflineSearch.update();
+                    }
                     cancel => {
                         OfflineSearch.cancel-select();
                     }
@@ -765,6 +883,7 @@ export component OfflineSearchPage inherits Rectangle {
     if OfflineSearch.options.length > 0: OptionsLayer {
         title: OfflineSearch.options-title;
         items: OfflineSearch.options;
+        subs: OfflineSearch.options-subs;
         picked(i) => {
             OfflineSearch.option-picked(i);
         }
@@ -782,5 +901,195 @@ export component OfflineSearchPage inherits Rectangle {
         cancel => {
             OfflineSearch.confirm-cancel();
         }
+    }
+
+    if OfflineUpdate.busy: LoadingLayer { }
+}
+
+// 合集分 P 页与条目页的页面本体（标题栏「多选」、多选顶栏的「更新」、网格、
+// 选项框、确认框、加载框）。
+component PartsPage inherits Rectangle {
+    in property <string> title;
+    in property <[CacheCard]> items;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-text;
+    in property <[string]> options;
+    in property <[string]> options-subs;
+    callback back();
+    callback toggle-select();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback more(int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback update();
+    callback confirm-accept();
+    callback confirm-cancel();
+    callback option-picked(int);
+    callback options-cancel();
+    background: Theme.surface;
+
+    VerticalLayout {
+        if !root.selecting: TitleBar {
+            title: root.title;
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/edit.svg");
+                clicked => {
+                    root.toggle-select();
+                }
+            }
+        }
+        if root.selecting: SelectBar {
+            count: root.checked-count;
+            remove-text: "删除";
+            extra-text: "更新";
+            extra => {
+                root.update();
+            }
+            cancel => {
+                root.cancel-select();
+            }
+            select-all => {
+                root.select-all();
+            }
+            remove => {
+                root.remove-selected();
+            }
+        }
+
+        CacheGrid {
+            items: root.items;
+            clicked(i) => {
+                root.clicked(i);
+            }
+            long-pressed(i) => {
+                root.long-pressed(i);
+            }
+            more(i) => {
+                root.more(i);
+            }
+        }
+    }
+
+    if root.options.length > 0: OptionsLayer {
+        items: root.options;
+        subs: root.options-subs;
+        picked(i) => {
+            root.option-picked(i);
+        }
+        cancel => {
+            root.options-cancel();
+        }
+    }
+
+    if root.confirm-text != "": ConfirmLayer {
+        text: root.confirm-text;
+        ok: "确认";
+        accept => {
+            root.confirm-accept();
+        }
+        cancel => {
+            root.confirm-cancel();
+        }
+    }
+
+    if OfflineUpdate.busy: LoadingLayer { }
+}
+
+export component OfflineSeasonPage inherits PartsPage {
+    title: OfflineSeason.title;
+    items: OfflineSeason.items;
+    selecting: OfflineSeason.selecting;
+    checked-count: OfflineSeason.checked-count;
+    confirm-text: OfflineSeason.confirm-text;
+    options: OfflineSeason.options;
+    options-subs: OfflineSeason.options-subs;
+    toggle-select => {
+        OfflineSeason.toggle-select();
+    }
+    clicked(i) => {
+        OfflineSeason.clicked(i);
+    }
+    long-pressed(i) => {
+        OfflineSeason.long-pressed(i);
+    }
+    more(i) => {
+        OfflineSeason.more(i);
+    }
+    select-all => {
+        OfflineSeason.select-all();
+    }
+    cancel-select => {
+        OfflineSeason.cancel-select();
+    }
+    remove-selected => {
+        OfflineSeason.remove-selected();
+    }
+    update => {
+        OfflineSeason.update();
+    }
+    confirm-accept => {
+        OfflineSeason.confirm-accept();
+    }
+    confirm-cancel => {
+        OfflineSeason.confirm-cancel();
+    }
+    option-picked(i) => {
+        OfflineSeason.option-picked(i);
+    }
+    options-cancel => {
+        OfflineSeason.options-cancel();
+    }
+}
+
+export component OfflineEntriesPage inherits PartsPage {
+    title: OfflineEntries.title;
+    items: OfflineEntries.items;
+    selecting: OfflineEntries.selecting;
+    checked-count: OfflineEntries.checked-count;
+    confirm-text: OfflineEntries.confirm-text;
+    options: OfflineEntries.options;
+    options-subs: OfflineEntries.options-subs;
+    toggle-select => {
+        OfflineEntries.toggle-select();
+    }
+    clicked(i) => {
+        OfflineEntries.clicked(i);
+    }
+    long-pressed(i) => {
+        OfflineEntries.long-pressed(i);
+    }
+    more(i) => {
+        OfflineEntries.more(i);
+    }
+    select-all => {
+        OfflineEntries.select-all();
+    }
+    cancel-select => {
+        OfflineEntries.cancel-select();
+    }
+    remove-selected => {
+        OfflineEntries.remove-selected();
+    }
+    update => {
+        OfflineEntries.update();
+    }
+    confirm-accept => {
+        OfflineEntries.confirm-accept();
+    }
+    confirm-cancel => {
+        OfflineEntries.confirm-cancel();
+    }
+    option-picked(i) => {
+        OfflineEntries.option-picked(i);
+    }
+    options-cancel => {
+        OfflineEntries.options-cancel();
     }
 }

@@ -92,6 +92,14 @@ fn category(key: &str) -> (&'static str, &'static str, Color) {
     )
 }
 
+/// 分类的名称（离线缓存「空降片段」框，#651）；不认识的写「未知」。
+pub(crate) fn category_title(key: &str) -> &'static str {
+    CATEGORIES
+        .iter()
+        .find(|c| c.0 == key)
+        .map_or("未知", |c| c.1)
+}
+
 fn mode_label(mode: SkipMode) -> &'static str {
     match mode {
         SkipMode::AlwaysSkip => "总是跳过",

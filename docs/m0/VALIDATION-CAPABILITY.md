@@ -11,6 +11,8 @@ Apple 与 Android 改为手动 dispatch（理由见 §2.1）；「成本约束�
 修订：2026-11-11 — `flutter-test.yml` 新增 bridge job：编出原生库、打开开关，
 在 CI 里真正跨 FFI 跑一遍（§3.1 的 Dart 单测那一行改写）。在此之前桥接层从未被
 执行过一次；`bili-danmaku` 已建立，§3.1 末尾那段随之更正
+修订：2026-12-05 — Slint 宿主检查在 main 上也回到托管 runner、缓存只在 main 上存、
+main 上不再取消运行，PR 上去掉 x86_64 Linux 交叉编译（#697，理由见 §2.2）
 修订：2026-12-04 — **Flutter 冻结**（#582）：`ci.yml` 去掉 flutter（Dart 测试与
 真实 FFI）、android（Flutter APK）及 ios / macos / windows / linux 四个 Flutter
 打包 job，`regression gate` 只聚合 rust / proto / app-slint；`bridge_flutter` 移出
@@ -95,7 +97,7 @@ push / PR 上自动运行的只有两个，都**不产出任何平台产物**：
 | workflow | 触发路径 | 内容 |
 |---|---|---|
 | `flutter-test.yml` | `lib/**` `test/**` `pubspec.*` `tool/prepare-build.sh` `rust/crates/bili-api/tests/fixtures/**` | `ubuntu-latest`；`tool/prepare-build.sh Linux` 打补丁后跑 `flutter test` |
-| `rust.yml` | `rust/**` | `cargo fmt` / `clippy` / `test`，外加 **x86_64 Linux 与 Windows** 两个 target 的交叉编译 |
+| `rust.yml` | `rust/**` | `cargo fmt` / `clippy` / `test`，外加 **x86_64 Windows** 的交叉编译（x86_64 Linux 2026-12-05 去掉，#697） |
 
 `flutter-test.yml` 把 fixture 目录也列为触发路径，是因为 Dart 侧有测试读 `rust/`
 下的 golden（核对它们确实出自基线）；只改 fixture 时若不触发，唯一检查它们的
@@ -119,7 +121,8 @@ Linux 的 PR 回归不会验证这些 Windows 环境条件。
 习惯，比没有这个检查更糟。
 
 判断依据是**交叉编译能证明什么**：它只回答「代码里有没有写死某个平台」，而
-x86_64 的 Linux + Windows 已经能回答这个问题，且一分钟内结束。真正的平台级断裂
+x86_64 的 Windows 已经能回答这个问题，且几分钟内结束（x86_64 Linux 与 check 同平台，
+2026-12-05 去掉，见 §2.2）。真正的平台级断裂
 （链接器、NDK、cargokit 把 Rust 接进 app 构建）本来就不是 `cargo build --target`
 能发现的，要靠五个 app workflow——而它们一直是手动 dispatch。
 
@@ -256,13 +259,33 @@ Android 的 Rust 交叉编译改为手动 dispatch（§2.1）；五个 app workf
 这三项都是必需检查，门只汇总它们的结果。
 
 本仓库 `main` 的 push、定时和手动运行使用已注册的 Linux x64 自托管 runner 跑
-Rust fmt / clippy / test、Rust 的 Linux 构建与手动 Android 交叉构建、Protobuf
-检查、Slint 宿主检查和回归门。PR、其他分支、fork、macOS 和 Windows 仍用托管 runner。
+Rust fmt / clippy / test、手动 Android 交叉构建、Protobuf 检查和回归门（#692）。
+PR、其他分支、fork、macOS 和 Windows 仍用托管 runner。
 面向发布的旧 Flutter 工作流保留原有环境。自托管机器在宿主机上以专用账户运行，
 预装仓库指定的 Rust 工具链、C/C++ 编译器、pkg-config 和 Slint 原生开发库。
-Slint 清理预装工具、配置 16 GiB swap 和用 apt 装库的步骤仅在 GitHub 托管环境执行。
-Slint 每次只编译一个目标，避免两路链接耗尽内存。
 自托管 runner 离线时，匹配到它的任务会排队。
+
+**Slint 宿主检查例外，main 上也用托管 runner（2026-12-05，#697）。**
+`Swatinem/rust-cache` 的 key 里有一段环境哈希，由已装 rustc 版本与 `CARGO_*`
+环境变量算出；PR 只能读自己 ref 与 main 的缓存。#692 把 main 的 Slint 检查挪到
+自托管机器后，main 存下的缓存（`…-0d79e2c3-…`）与托管 runner 上 PR 要找的
+（`…-ef702ee1-…`）对不上，每个 PR 首次运行都冷编译：clippy 16–33 分钟、test
+30–55 分钟，整项 48–92 分钟；命中缓存时 clippy 约 2 分钟、test 约 5.5 分钟，整项
+约 10 分钟。自托管那台 14 GiB 机器两路 rustc 会 OOM，只能逐个编译，冷编译一次
+92 分钟，所以这一项留在那里没有收益。同一单里一并做了：
+
+- 托管 runner 腾磁盘、加 16 GiB swap。只有 Clippy 那一步 `CARGO_BUILD_JOBS=2`（只出元数据，
+  冷编译从 16–33 分钟降到约 6 分钟）；Test 仍逐个编译——#698 上 test 开 2 路，冷编译约
+  50 分钟后 runner 失联（"lost communication with the server"，内存被耗尽）。
+- Slint 的 rust-cache 只在 main 上保存，PR 只读。一份约 1 GB，仓库缓存上限 10 GB，
+  12-05 实测已占 10.1 GB；每个 PR 各存一份会把 main 那份挤掉。
+- `ci.yml`、`rust.yml`、`app-slint.yml` 的 `cancel-in-progress` 只对 PR 生效：
+  main 上连续合并时取消前一次（12-05 取消了 4 次），被取消的那次不存缓存。
+- PR 上的 `cross-build x86_64-unknown-linux-gnu` 去掉，只留 Windows：Linux 那项与
+  `fmt / clippy / test` 同一平台，只多编一遍 release。
+
+Rust 的 `fmt / clippy / test` 同样存在 main 与 PR 哈希不一致的问题，但冷编译只要
+几分钟，不影响整条回归的耗时，暂不处理。
 
 回归门的判断规则：
 
@@ -334,7 +357,7 @@ job 都要先 `apt-get install libgtk-3-dev libx11-dev libxi-dev`。runner 侧 D
 |---|---|---|
 | PR 上跑 Dart 单测 | ✅ 已落地 | `flutter-test.yml` 的 `test` job，`ubuntu-latest`，命中 `lib/**` / `test/**` / `rust/**` 等路径时触发。**只跑测试，不产出 Linux 产物**。该 job 不加载原生库，`RustCore.isReady` 恒为 false，因此它验的是**开关关闭**下的 Dart 原路径、纯算法单测，以及 golden 的裁判（「这份期望值确实是基线会得出的结果」） |
 | PR 上真正跨 FFI 跑一遍 | ✅ 已落地（2026-11-11） | 同一 workflow 的 `bridge` job：`cargo build -p bridge_flutter --release` 之后打开开关跑 `test/bridge`。在它之前，FRB 的类型映射、弹幕会话的生命周期、失败降级在 CI 里一次也没被执行过——Rust 单测证明引擎算得对，这个 job 证明那个结果能原样回到 Dart。原生库没加载起来时**直接失败而不是跳过**（理由见 `test/bridge/bridge_env.dart`：这组测试最可能的退化就是悄悄变成 0 个测试） |
-| PR 上跑 Rust 单测与交叉编译 | ✅ 已落地（交叉编译部分收窄） | `rust.yml`，命中 `rust/**` 时触发；`bili-domain` / `bili-api` / `bili-protocol` / `bili-core` 的单测与 fixture 对照在 `ubuntu-latest` 上直接运行（非容器内）。交叉编译在 PR 上只剩 x86_64 Linux/Windows，Apple 与 Android 改为手动，见 §2.1 |
+| PR 上跑 Rust 单测与交叉编译 | ✅ 已落地（交叉编译部分收窄） | `rust.yml`，命中 `rust/**` 时触发；`bili-domain` / `bili-api` / `bili-protocol` / `bili-core` 的单测与 fixture 对照在 `ubuntu-latest` 上直接运行（非容器内）。交叉编译在 PR 上只剩 x86_64 Windows（Linux 2026-12-05 去掉，#697），Apple 与 Android 改为手动，见 §2.1 |
 | Linux 产物构建 | ⚠️ 手动 | `linux_x64.yml` 只有 `workflow_dispatch` / `workflow_call`，见 §2.1 |
 | Docker 多发行版矩阵（`ubuntu:22.04` / `ubuntu:24.04` / `debian:12` / `fedora:41`）验证 **glibc 版本与动态库符号兼容性** | ❌ 计划，尚未落地 | 仓库中没有对应 workflow 或 compose 文件。这是 Flutter Linux 最常见的发布事故（构建机能跑、用户机 glibc 过旧起不来），在该矩阵建起来之前，Linux 的兼容性保障实际为零 |
 

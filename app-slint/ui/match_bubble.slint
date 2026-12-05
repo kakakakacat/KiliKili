@@ -1,0 +1,503 @@
+// 比赛详情与部落（#656，EPIC #357 模块 11），对应 Flutter
+// `lib/pages/match_info/*` 与 `lib/pages/bubble/*`。
+//
+// 比赛详情：标题「比赛详情」，上面一张赛事卡（赛事名、赛段与时间、两队与
+// 比分、直播 / 回放按钮，基线 `buildContestItem`），下面是评论区（类型 27，
+// 复用 reply_list.slint 的 `ReplyList`，状态在 `ReplyFeed`）。
+// 部落：标题「<部落名>小站」，分类标签（第一个是「全部」），一格一条帖子
+// （标题 + 时间），「全部」那一栏右下角是排序按钮。
+//
+// 状态文字、按钮种类、排序项、分类 id 都在 Rust（src/match_info.rs、
+// src/bubble.rs → bili_core::match_view、bili_domain::dynamic），这里只摆。
+import { ScrollView, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { TopBar } from "follow_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { Tab } from "history_page.slint";
+import { ReplyList, ReplyFeed } from "reply_list.slint";
+import { ReplyWriteLayer } from "reply_write.slint";
+
+export global MatchFeed {
+    // 赛事详情这一块的加载状态（评论区另算，在 `ReplyFeed`）。
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    // 取到了、而且两队都在，才画赛事卡（基线 `Success(:final response?)`）。
+    in property <bool> has-card;
+    in property <string> season;
+    in property <string> info;
+    in property <string> score;
+    in property <string> home-title;
+    in property <image> home-logo;
+    in property <string> away-title;
+    in property <image> away-logo;
+    // 底部按钮，从左到右：0 观看直播（实心）、1 直播间、2 回放。
+    in property <[int]> buttons;
+    // 变化时滚回顶部（换了一场比赛）。
+    in property <int> scroll-token;
+    callback button(int);
+    callback retry();
+    // F5 / ⌘R（基线下拉刷新：赛事与评论一起重取）。
+    callback refresh();
+}
+
+export struct BubbleRow {
+    title: string,
+    time: string,
+}
+
+export global BubbleFeed {
+    // 部落名；取回来之前为空，标题栏什么也不写（基线 `tribeName == null`）。
+    in property <string> name;
+    // 分类标签；空 = 不画标签栏。
+    in property <[string]> tabs;
+    in property <int> current-tab;
+    // 当前排序的名字；空串不画排序按钮（只在「全部」那一栏画）。
+    in property <string> sort-label;
+    in property <[string]> sorts;
+    in property <int> sort-index: -1;
+    in-out property <bool> sort-open;
+    // 当前标签的列表。
+    in property <[BubbleRow]> rows;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    callback select-tab(int);
+    callback sort(int);
+    callback open(int);
+    callback more();
+    callback retry();
+    callback refresh();
+}
+
+// 队伍：队徽 50×50 + 队名（基线 `buildTeamInfo`）。
+component Team inherits VerticalLayout {
+    in property <image> logo;
+    in property <string> title;
+    spacing: 6px;
+    alignment: center;
+    HorizontalLayout {
+        alignment: center;
+        Image {
+            source: root.logo;
+            width: 50px;
+            height: 50px;
+            image-fit: contain;
+        }
+    }
+
+    if root.title != "": Text {
+        text: root.title;
+        font-size: 13px;
+        color: Theme.on-surface;
+        horizontal-alignment: center;
+    }
+}
+
+component MatchButtonView inherits Rectangle {
+    in property <int> kind;
+    callback clicked();
+    property <bool> filled: kind == 0;
+    width: label.preferred-width + 32px;
+    height: 32px;
+    border-radius: 6px;
+    border-width: filled ? 0 : 1px;
+    border-color: Theme.outline;
+    background: filled ? (touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container) : (touch.has-hover ? Theme.hover-fill : transparent);
+    label := Text {
+        text: kind == 0 ? "观看直播" : kind == 1 ? "直播间" : "回放";
+        font-size: 14px;
+        color: filled ? Theme.on-secondary-container : Theme.on-surface-variant;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 赛事卡（基线 `buildContestItem`）。
+component ContestCard inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 4px;
+    alignment: start;
+    if MatchFeed.season != "": Text {
+        text: MatchFeed.season;
+        font-size: 16px;
+        font-weight: 700;
+        color: Theme.on-surface;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    Text {
+        text: MatchFeed.info;
+        font-size: 13px;
+        color: Theme.outline;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    // 两队与比分：两队按宽的那支等宽、各离比分 40 px（基线 `TeamInfoLayout`）。
+    property <length> team-w: max(home.preferred-width, away.preferred-width);
+    HorizontalLayout {
+        padding-top: 5px;
+        alignment: center;
+        spacing: 40px;
+        Rectangle {
+            width: root.team-w;
+            home := Team {
+                width: parent.width;
+                logo: MatchFeed.home-logo;
+                title: MatchFeed.home-title;
+            }
+        }
+
+        Text {
+            text: MatchFeed.score;
+            font-size: 25px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            width: root.team-w;
+            away := Team {
+                width: parent.width;
+                logo: MatchFeed.away-logo;
+                title: MatchFeed.away-title;
+            }
+        }
+    }
+
+    if MatchFeed.buttons.length > 0: HorizontalLayout {
+        padding-top: 10px;
+        alignment: center;
+        spacing: 12px;
+        for b[i] in MatchFeed.buttons: MatchButtonView {
+            kind: b;
+            clicked => {
+                MatchFeed.button(i);
+            }
+        }
+    }
+}
+
+// 比赛详情（基线 `MatchInfoPage`）。
+export component MatchInfoPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    property <length> col-w: min(root.width, 640px);
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+    property <int> scroll-token: MatchFeed.scroll-token;
+
+    function maybe-more() {
+        // 评论区的状态是几个详情页共用的：这页藏着时它变了不该替别的页翻页。
+        if !root.visible || -list.content-y + list.visible-height + 240px < list.content-height {
+            return;
+        }
+        if ReplyFeed.thread-open {
+            if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-footer == FooterPhase.idle {
+                ReplyFeed.thread-more();
+            }
+        } else if ReplyFeed.phase == FeedPhase.ready && ReplyFeed.footer == FooterPhase.idle && ReplyFeed.items.length > 0 {
+            ReplyFeed.more();
+        }
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: "比赛详情";
+            back => {
+                root.back();
+            }
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            if MatchFeed.phase == FeedPhase.loading: Spinner {
+                indeterminate: true;
+                width: 40px;
+                height: 40px;
+            }
+
+            if MatchFeed.phase == FeedPhase.error: EmptyState {
+                width: body.width;
+                height: body.height;
+                text: MatchFeed.error;
+                retry => {
+                    MatchFeed.retry();
+                }
+            }
+
+            list := ScrollView {
+                visible: MatchFeed.phase == FeedPhase.ready;
+                width: body.width;
+                height: body.height;
+                content-height: col.preferred-height;
+                col := VerticalLayout {
+                    x: (body.width - root.col-w) / 2;
+                    width: root.col-w;
+                    alignment: start;
+                    if MatchFeed.has-card: ContestCard { }
+                    ReplyList { }
+                    Rectangle {
+                        height: 64px;
+                    }
+                }
+
+                changed content-y => {
+                    root.maybe-more();
+                }
+                changed content-height => {
+                    root.maybe-more();
+                }
+            }
+
+            ReplyWriteLayer {
+                width: body.width;
+                height: body.height;
+            }
+        }
+    }
+}
+
+// 部落（基线 `BubblePage`）。
+export component BubblePage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    // 基线 `SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 2 *
+    // smallCardWidth, mainAxisExtent: 56)`：一格最宽两张小卡、高 56。
+    property <length> max-cell: 2 * Theme.card-max-width;
+    property <int> cols: max(1, ceil(root.width / max-cell));
+    property <length> cell-w: root.width / cols;
+    property <int> line-count: ceil(BubbleFeed.rows.length / cols);
+    property <bool> show-list: BubbleFeed.phase == FeedPhase.ready && BubbleFeed.rows.length > 0;
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+    property <int> scroll-token: BubbleFeed.scroll-token;
+
+    function maybe-more() {
+        if !show-list || BubbleFeed.footer != FooterPhase.idle {
+            return;
+        }
+        if -list.content-y + list.visible-height + 120px >= list.content-height {
+            BubbleFeed.more();
+        }
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: BubbleFeed.name == "" ? "" : BubbleFeed.name + "小站";
+            back => {
+                root.back();
+            }
+        }
+
+        if BubbleFeed.tabs.length > 0: Flickable {
+            height: 46px;
+            content-width: max(self.width, tabs-row.preferred-width);
+            tabs-row := HorizontalLayout {
+                alignment: start;
+                for t[i] in BubbleFeed.tabs: Tab {
+                    text: t;
+                    selected: i == BubbleFeed.current-tab;
+                    clicked => {
+                        BubbleFeed.select-tab(i);
+                    }
+                }
+            }
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            list := ScrollView {
+                width: body.width;
+                height: body.height;
+                content-height: show-list ? root.line-count * 56px + 64px + 100px : body.height;
+                if show-list: Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: body.width;
+                    height: root.line-count * 56px;
+                    for r[i] in BubbleFeed.rows: Rectangle {
+                        x: mod(i, root.cols) * root.cell-w;
+                        y: floor(i / root.cols) * 56px;
+                        width: root.cell-w;
+                        height: 56px;
+                        background: row-touch.has-hover ? Theme.hover-fill : transparent;
+                        row-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                BubbleFeed.open(i);
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 12px;
+                            Text {
+                                text: r.title;
+                                font-size: 15px;
+                                color: Theme.on-surface;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+
+                            if r.time != "": Text {
+                                text: r.time;
+                                font-size: 13px;
+                                color: Theme.on-surface-variant;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                if show-list: Footer {
+                    x: 0;
+                    y: root.line-count * 56px;
+                    width: body.width;
+                    height: 64px;
+                    footer: BubbleFeed.footer;
+                    footer-error: BubbleFeed.footer-error;
+                    retry => {
+                        BubbleFeed.retry();
+                    }
+                }
+                changed content-y => {
+                    root.maybe-more();
+                }
+                changed content-height => {
+                    root.maybe-more();
+                }
+                changed visible-height => {
+                    root.maybe-more();
+                }
+            }
+
+            if BubbleFeed.phase == FeedPhase.loading: Spinner {
+                indeterminate: true;
+                width: 40px;
+                height: 40px;
+            }
+
+            // 出错 / 空（基线 `HttpError`）。
+            if BubbleFeed.phase != FeedPhase.loading && !show-list: EmptyState {
+                width: body.width;
+                height: body.height;
+                text: BubbleFeed.phase == FeedPhase.error ? BubbleFeed.error : "没有数据";
+                retry => {
+                    BubbleFeed.retry();
+                }
+            }
+
+            // 排序（基线 `FloatingActionButton.extended`）：只在「全部」那一栏。
+            if BubbleFeed.current-tab == 0 && BubbleFeed.sort-label != "": Rectangle {
+                x: body.width - self.width - 16px;
+                y: body.height - self.height - 16px;
+                width: fab-row.preferred-width + 32px;
+                height: 48px;
+                border-radius: 16px;
+                background: fab-touch.has-hover ? Theme.primary-container.darker(0.05) : Theme.primary-container;
+                drop-shadow-blur: 6px;
+                drop-shadow-offset-y: 2px;
+                drop-shadow-color: #00000030;
+                fab-row := HorizontalLayout {
+                    x: 16px;
+                    width: self.preferred-width;
+                    spacing: 8px;
+                    Image {
+                        source: @image-url("icons/sort.svg");
+                        colorize: Theme.on-surface;
+                        width: 20px;
+                        height: 20px;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    Text {
+                        text: BubbleFeed.sort-label;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                    }
+                }
+
+                fab-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        BubbleFeed.sort-open = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // 排序框（基线 `SimpleDialog`）：当前项打勾、不可点。
+    if BubbleFeed.sort-open: Rectangle {
+        background: #00000060;
+        TouchArea {
+            clicked => {
+                BubbleFeed.sort-open = false;
+            }
+        }
+
+        Rectangle {
+            width: min(root.width - 48px, 280px);
+            height: sort-col.preferred-height;
+            border-radius: 16px;
+            background: Theme.surface-container-low;
+            clip: true;
+            TouchArea { }
+            sort-col := VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                for s[k] in BubbleFeed.sorts: Rectangle {
+                    height: 40px;
+                    background: k != BubbleFeed.sort-index && item-touch.has-hover ? Theme.hover-fill : transparent;
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        Text {
+                            text: s;
+                            font-size: 14px;
+                            color: k == BubbleFeed.sort-index ? Theme.outline : Theme.on-surface;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        if k == BubbleFeed.sort-index: Image {
+                            source: @image-url("icons/check.svg");
+                            colorize: Theme.outline;
+                            width: 22px;
+                            height: 22px;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+
+                    item-touch := TouchArea {
+                        enabled: k != BubbleFeed.sort-index;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            BubbleFeed.sort-open = false;
+                            BubbleFeed.sort(k);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -289,3 +289,75 @@ pub struct BubbleSortItem {
     pub sort_type: Option<i64>,
     pub text: Option<String>,
 }
+
+impl BubbleSortInfo {
+    /// 当前排序项：服务端说要显示排序（`show_sort == true`）且当前排序在选项里
+    /// 时才有（#656）。基线部落页的排序按钮就按这两条决定画不画。
+    #[must_use]
+    pub fn current(&self) -> Option<&BubbleSortItem> {
+        if self.show_sort != Some(true) {
+            return None;
+        }
+        self.items
+            .iter()
+            .find(|i| i.sort_type == self.cur_sort_type)
+    }
+}
+
+/// 部落页第 `tab` 个分类标签取数时带的分类 id（#656）。
+///
+/// 基线把第一个标签当「全部」：它就是不带分类的那份（页面本身的控制器），
+/// 后面的标签才按各自的 `id` 取。标签不存在时也按「全部」。
+#[must_use]
+pub fn bubble_tab_category(categories: &[BubbleCategory], tab: usize) -> Option<&str> {
+    if tab == 0 {
+        return None;
+    }
+    categories.get(tab).and_then(|c| c.id.as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(sort_type: i64, text: &str) -> BubbleSortItem {
+        BubbleSortItem {
+            sort_type: Some(sort_type),
+            text: Some(text.to_owned()),
+        }
+    }
+
+    #[test]
+    fn current_sort_needs_show_sort_and_a_match() {
+        let mut info = BubbleSortInfo {
+            show_sort: Some(true),
+            cur_sort_type: Some(2),
+            items: vec![item(1, "最新"), item(2, "最热")],
+        };
+        assert_eq!(info.current().and_then(|i| i.text.as_deref()), Some("最热"));
+        info.cur_sort_type = Some(9);
+        assert!(info.current().is_none());
+        info.cur_sort_type = Some(1);
+        info.show_sort = None;
+        assert!(info.current().is_none());
+    }
+
+    #[test]
+    fn first_tab_is_all() {
+        let cats = vec![
+            BubbleCategory {
+                id: Some("0".into()),
+                name: Some("全部".into()),
+                kind: None,
+            },
+            BubbleCategory {
+                id: Some("7".into()),
+                name: Some("攻略".into()),
+                kind: None,
+            },
+        ];
+        assert_eq!(bubble_tab_category(&cats, 0), None);
+        assert_eq!(bubble_tab_category(&cats, 1), Some("7"));
+        assert_eq!(bubble_tab_category(&cats, 5), None);
+    }
+}

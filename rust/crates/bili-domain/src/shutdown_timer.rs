@@ -197,6 +197,12 @@ impl ShutdownTimer {
         self.minutes = minutes;
     }
 
+    /// 停掉计时、不再等播完，时长回到 0（基线 `reset()`：音频页关闭时调）。
+    /// 动作与「额外等待」开关保留。
+    pub fn cancel(&mut self) {
+        self.reset(0);
+    }
+
     /// 选了一档（含自定义确认）。0 是取消。宿主先停掉旧计时器，再按
     /// [`Started::delay`] 开新的，到点调 [`Self::fire`]。
     pub fn start(&mut self, minutes: u32, now: Instant) -> Started {
@@ -394,6 +400,24 @@ mod cases {
     #[test]
     fn stale_fire_is_ignored() {
         let mut t = ShutdownTimer::new();
+        assert_eq!(t.fire(true), Fired::Nothing);
+    }
+
+    #[test]
+    fn cancel_keeps_the_action_and_wait_switch() {
+        let now = Instant::now();
+        let mut t = ShutdownTimer::new();
+        t.set_action(ShutdownAction::Exit);
+        t.toggle_wait_until_completed();
+        t.start(15, now);
+        assert_eq!(t.fire(true), Fired::Wait);
+        t.cancel();
+        assert!(!t.is_waiting());
+        assert!(!t.is_active());
+        assert_eq!(t.minutes(), 0);
+        assert_eq!(t.countdown(now), None);
+        assert_eq!(t.action(), ShutdownAction::Exit);
+        assert!(t.wait_until_completed());
         assert_eq!(t.fire(true), Fired::Nothing);
     }
 }

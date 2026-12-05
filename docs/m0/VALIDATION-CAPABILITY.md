@@ -260,7 +260,7 @@ Rust fmt / clippy / test、Rust 的 Linux 构建与手动 Android 交叉构建�
 检查、Slint 宿主检查和回归门。PR、其他分支、fork、macOS 和 Windows 仍用托管 runner。
 面向发布的旧 Flutter 工作流保留原有环境。自托管机器在宿主机上以专用账户运行，
 预装仓库指定的 Rust 工具链、C/C++ 编译器、pkg-config 和 Slint 原生开发库。
-Slint 清理预装工具和用 apt 装库的步骤仅在 GitHub 托管环境执行。
+Slint 清理预装工具、配置 16 GiB swap 和用 apt 装库的步骤仅在 GitHub 托管环境执行。
 Slint 每次只编译一个目标，避免两路链接耗尽内存。
 自托管 runner 离线时，匹配到它的任务会排队。
 

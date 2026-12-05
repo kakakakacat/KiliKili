@@ -12,6 +12,12 @@
 //! 切回来时只能由我们照着系统当前的值写，之后系统再变，靠窗口的
 //! `ThemeChanged` 事件（`window.rs` 转过来）跟着改。
 //!
+//! 配色（#623）：浅色、深色各一套，由 `bili_domain::color_scheme` 按「应用主题」
+//! （`customColor` + `schemeVariant`）与「纯黑主题」算好写进 `Theme.light-colors`
+//! / `dark-colors`（[`apply_colors`]），设置改了调 [`colors_changed`]。「动态取色」
+//! Slint 还拿不到系统配色（Android 随 #448），开着也按指定颜色画，同基线取不到
+//! 系统配色时的回退。
+//!
 //! 已知限制：Linux 上 winit 拿不到系统深浅色（X11 没有这个概念，桌面设置
 //! 走 xdg portal），从手动档切回「跟随系统」后按浅色显示，重启后恢复跟随。
 
@@ -23,8 +29,11 @@ use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::window::Theme as WinitTheme;
 use slint::{ComponentHandle, Weak};
 
+use bili_domain::color_scheme::{self, ColorScheme as Scheme};
+use bili_domain::settings::Settings;
+
 use crate::store::Store;
-use crate::{AppWindow, Theme, ThemeMode};
+use crate::{AppWindow, Theme, ThemeColors, ThemeMode};
 
 /// 主题档位的设置项（基线 `SettingBoxKey.themeMode`，存 `ThemeType` 下标）。
 const KEY: &str = bili_domain::settings::keys::THEME_MODE;
@@ -46,6 +55,8 @@ pub fn install(app: &AppWindow, store: Rc<Store>) {
     let mode = from_index(store.settings().int(KEY));
     let theme = app.global::<Theme>();
     theme.set_mode(mode);
+    apply_colors(app, &store.settings());
+    crate::settings::font_pick::apply_app_font(app, &store);
     theme.on_cycle_mode(cycle);
     let mut state = State {
         window: app.as_weak(),
@@ -92,6 +103,69 @@ pub fn reload() {
         }
         apply(s, None);
     });
+}
+
+/// 设置页改了应用主题 / 调色板风格 / 纯黑主题（#623）：重算配色。
+pub fn colors_changed() {
+    STATE.with_borrow(|s| {
+        if let Some(s) = s.as_ref()
+            && let Some(app) = s.window.upgrade()
+        {
+            apply_colors(&app, &s.store.settings());
+        }
+    });
+}
+
+/// 按设置算浅色、深色两套配色写进 `Theme`（基线 `MyApp.getAllTheme`）。
+pub fn apply_colors(app: &AppWindow, settings: &Settings) {
+    let seed = color_scheme::seed_color(settings.int("customColor"));
+    let variant =
+        usize::try_from(settings.int("schemeVariant")).unwrap_or(color_scheme::DEFAULT_VARIANT);
+    let light = color_scheme::from_seed(seed, variant, false);
+    let mut dark = color_scheme::from_seed(seed, variant, true);
+    // 基线 `isDark && Pref.isPureBlackTheme ? darkenTheme(theme) : theme`。
+    if settings.bool("isPureBlackTheme") {
+        dark = color_scheme::pure_black(&dark);
+    }
+    let theme = app.global::<Theme>();
+    theme.set_light_colors(colors(&light));
+    theme.set_dark_colors(colors(&dark));
+}
+
+pub fn rgb(c: u32) -> slint::Color {
+    slint::Color::from_argb_encoded(0xFF00_0000 | c)
+}
+
+fn colors(c: &Scheme) -> ThemeColors {
+    ThemeColors {
+        primary: rgb(c.primary),
+        on_primary: rgb(c.on_primary),
+        primary_container: rgb(c.primary_container),
+        secondary_container: rgb(c.secondary_container),
+        on_secondary_container: rgb(c.on_secondary_container),
+        tertiary: rgb(c.tertiary),
+        surface: rgb(c.surface),
+        on_surface: rgb(c.on_surface),
+        on_surface_variant: rgb(c.on_surface_variant),
+        outline: rgb(c.outline),
+        surface_container_low: rgb(c.surface_container_low),
+        surface_container: rgb(c.surface_container),
+        surface_container_lowest: rgb(c.surface_container_lowest),
+        outline_variant: rgb(c.outline_variant),
+        surface_container_highest: rgb(c.surface_container_highest),
+        on_inverse_surface: rgb(c.on_inverse_surface),
+        error: rgb(c.error),
+        on_error: rgb(c.on_error),
+    }
+}
+
+/// 当前档位下界面是不是深色（色板按它取浅 / 深色配色，基线 `theme.brightness`）。
+pub fn is_dark() -> bool {
+    STATE.with_borrow(|s| {
+        s.as_ref()
+            .and_then(|s| s.window.upgrade())
+            .is_some_and(|app| app.global::<Theme>().get_dark())
+    })
 }
 
 /// 把档位写到调色板。`system` 是刚收到的系统值；`None` 时现查窗口。

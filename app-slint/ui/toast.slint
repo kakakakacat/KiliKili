@@ -7,6 +7,9 @@ export global Toast {
     in property <bool> shown;
     // 全屏播放时往上挪，别压住底栏（基线全屏时 `Alignment(0, 0.7)`）。
     in property <bool> raised;
+    // 外观设置「气泡提示不透明度」（#622，0–1）：底色的不透明度按它缩放（1 时
+    // 就是原来的 #000000cc）。
+    in property <float> opacity: 1;
 }
 
 export component ToastLayer inherits Rectangle {
@@ -16,7 +19,7 @@ export component ToastLayer inherits Rectangle {
         width: min(label.preferred-width + 32px, parent.width - 32px);
         height: label.preferred-height + 16px;
         border-radius: 8px;
-        background: #000000cc;
+        background: #000000.with-alpha(0.8 * Toast.opacity);
         label := Text {
             width: parent.width - 32px;
             text: Toast.text;

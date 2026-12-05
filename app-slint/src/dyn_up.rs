@@ -5,9 +5,10 @@
 //!
 //! - **取数**：`bili_api::dyn_read::fetch_up_panel`，游标 `DynUpCursor` 原样存着、
 //!   原样传回。首屏走 `portal`（带直播中的 UP），之后按模式翻页；「显示全部关注
-//!   的 UP」设置随模块 10，先按基线默认（关）。到底前 300px 取下一页。
-//! - **摆法**：基线默认「左侧常驻」竖条；首屏没取到、失败、没登录都不摆。直播
-//!   中的 UP 默认收起（基线 `expandDynLivePanel` 默认关），点「Live(N)」展开。
+//!   的 UP」取外观设置（#622，默认关）。到底前 300px 取下一页。
+//! - **摆法**：竖条，左侧常驻（基线默认）或右侧常驻，取外观设置「动态页UP主
+//!   显示位置」（#622）；首屏没取到、失败、没登录都不摆。直播中的 UP 默认收起
+//!   （外观设置「动态页展开正在直播UP列表」，默认关），点「Live(N)」展开。
 //! - **点一个人**：切哪个标签、重取什么由 `dyn_up::select_up` 定，交给
 //!   `dyn_feed::apply_select` 去做；点过的人不再显示小红点（刷新即复原，同基线）。
 //!   直播中的 UP 点了进直播间（#577）；长按 / 右键进空间。
@@ -32,10 +33,28 @@ use crate::covers::Covers;
 use crate::session::{Session, api};
 use crate::{AppWindow, DynUp, DynUpItem};
 
-/// 「显示全部关注的 UP」（基线 `dynamicsShowAllFollowedUp` 默认关；设置随模块 10）。
-const SHOW_ALL: bool = false;
-/// 直播中的 UP 默认展开与否（基线 `expandDynLivePanel` 默认关；设置随模块 10）。
-const SHOW_LIVE: bool = false;
+/// 外观设置里横条那几项（#622）。都是「重启生效」，启动时读一次（基线
+/// `DynamicsController` 建出来时读）。
+struct Prefs {
+    /// 「动态页显示所有已关注UP主」（`dynamicsShowAllFollowedUp`，默认关）。
+    show_all: bool,
+    /// 「动态页展开正在直播UP列表」（`expandDynLivePanel`，默认关）。
+    show_live: bool,
+    /// 「动态页UP主显示位置」是右侧常驻（`upPanelPosition` 2）。顶部与左右抽屉
+    /// Slint 还没有对应的摆法，按左侧常驻摆（PR #622 的已知差异）。
+    right: bool,
+}
+
+impl Prefs {
+    fn read() -> Self {
+        let s = crate::store::current_settings();
+        Self {
+            show_all: s.bool("dynamicsShowAllFollowedUp"),
+            show_live: s.bool("expandDynLivePanel"),
+            right: s.int("upPanelPosition") == 2,
+        }
+    }
+}
 
 /// 横条里的分组（`DynUp.pick` 的第一个参数）。
 const GROUP_LIVE: i32 = 0;
@@ -49,6 +68,8 @@ struct State {
     covers: Arc<Covers>,
     session: Arc<Session>,
     cursor: DynUpCursor,
+    /// 见 [`Prefs::show_all`]。
+    show_all: bool,
     live: Vec<DynUpUser>,
     ups: Vec<DynUpUser>,
     live_model: std::rc::Rc<VecModel<DynUpItem>>,
@@ -78,12 +99,6 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     })
 }
 
-fn toast(text: &str) {
-    if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
-        crate::toast::show(&app, text, false);
-    }
-}
-
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let live_model = std::rc::Rc::new(VecModel::default());
@@ -91,9 +106,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let ui = app.global::<DynUp>();
     ui.set_live(live_model.clone().into());
     ui.set_ups(ups_model.clone().into());
-    ui.set_show_live(SHOW_LIVE);
+    let prefs = Prefs::read();
+    ui.set_show_live(prefs.show_live);
+    ui.set_right(prefs.right);
     ui.on_toggle_live(toggle_live);
-    ui.on_live_follow(|| toast("「直播关注」还没迁移到这个版本"));
+    ui.on_live_follow(crate::feeds::live_follow::open);
     ui.on_pick(pick);
     ui.on_space(space);
     ui.on_load_more(|| load(false));
@@ -105,7 +122,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         rt,
         covers,
         session,
-        cursor: DynUpCursor::new(SHOW_ALL),
+        cursor: DynUpCursor::new(prefs.show_all),
+        show_all: prefs.show_all,
         live: Vec::new(),
         ups: Vec::new(),
         live_model,
@@ -113,7 +131,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         seen: HashSet::new(),
         current_mid: ALL_MID,
         host_mid: ALL_MID,
-        show_live: SHOW_LIVE,
+        show_live: prefs.show_live,
         started: false,
         loading: false,
         generation: 0,
@@ -147,7 +165,7 @@ pub fn account_changed() {
         s.generation += 1;
         s.started = false;
         s.loading = false;
-        s.cursor = DynUpCursor::new(SHOW_ALL);
+        s.cursor = DynUpCursor::new(s.show_all);
         s.live.clear();
         s.ups.clear();
         s.seen.clear();
@@ -176,7 +194,7 @@ fn load(fresh: bool) {
         if fresh {
             s.started = true;
             s.generation += 1;
-            s.cursor = DynUpCursor::new(SHOW_ALL);
+            s.cursor = DynUpCursor::new(s.show_all);
         } else if s.loading || s.cursor.end || s.cursor.is_first() {
             // 首屏还没回来、已到底、在取：都不翻页。
             return None;

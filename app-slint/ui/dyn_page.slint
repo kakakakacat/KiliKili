@@ -142,6 +142,8 @@ export global DynFeed {
     in property <bool> logged-in;
     // 动态未读数（入口按钮上的数字，基线 `dynCount`）。
     in property <int> unread;
+    // 未读标记（设置「动态未读标记」，#622）：0 隐藏、1 红点、2 数字。
+    in property <int> badge-mode: 2;
 
     // ---- 界面写入 ----
     in-out property <int> current;
@@ -1040,7 +1042,7 @@ export component DynPage inherits Rectangle {
 
         HorizontalLayout {
             // UP 主横条（基线 `upPanelPart`：没登录、首屏没取到、失败都不摆）。
-            if DynFeed.logged-in && DynUp.shown: DynUpPanel { }
+            if DynFeed.logged-in && DynUp.shown && !DynUp.right: DynUpPanel { }
             // 五个标签都常驻（visible 切换）：切回来时列表与滚动位置还在
             // （基线 keepAlive）。
             body := Rectangle {
@@ -1075,6 +1077,8 @@ export component DynPage inherits Rectangle {
                     tab: 4;
                 }
             }
+            // 右侧常驻（外观设置「动态页UP主显示位置」，#622）。
+            if DynFeed.logged-in && DynUp.shown && DynUp.right: DynUpPanel { }
         }
     }
 

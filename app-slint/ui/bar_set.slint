@@ -1,0 +1,172 @@
+// 「首页标签页」「Navbar编辑」页（#622，页号 88，EPIC #356 模块 10）。对照
+// Flutter `BarSetPage`（lib/pages/setting/pages/bar_set.dart）：顶栏「重置」
+// 「保存」，每行左边是拖动把手、右边是勾选框，列表下面右对齐一行「*长按拖动排序」。
+//
+// 列表的初值、挪动与存什么都在 Rust（src/settings/bar_set.rs），这里只摆、把拖动
+// 换算成「第几行挪到第几行」。行数很少（最多 6 行），不放 Flickable：Flickable
+// 会抢走把手上的拖动。
+import { Theme } from "theme.slint";
+import { TopBar } from "follow_page.slint";
+
+export struct BarRow {
+    label: string,
+    on: bool,
+}
+
+export global BarSetting {
+    in property <string> title;
+    in property <[BarRow]> rows;
+
+    callback toggle(int);
+    // 拖动中第 from 行挪到 to（每越过半行挪一次）。
+    callback moved(int, int);
+    callback save();
+    callback reset();
+}
+
+component TextAction inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 40px;
+    width: t.preferred-width + 24px;
+    border-radius: 20px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    t := Text {
+        text: root.text;
+        font-size: 14px;
+        color: Theme.primary;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component BarSettingPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    property <length> row-height: 56px;
+    // 正在拖的行（-1 没在拖）。
+    property <int> dragging: -1;
+
+    VerticalLayout {
+        TopBar {
+            title: BarSetting.title;
+            back => {
+                root.back();
+            }
+            TextAction {
+                y: (parent.height - self.height) / 2;
+                text: "重置";
+                clicked => {
+                    BarSetting.reset();
+                }
+            }
+
+            TextAction {
+                y: (parent.height - self.height) / 2;
+                text: "保存";
+                clicked => {
+                    BarSetting.save();
+                }
+            }
+        }
+
+        list := Rectangle {
+            vertical-stretch: 1;
+            for r[i] in BarSetting.rows: Rectangle {
+                x: 0;
+                y: 10px + i * root.row-height;
+                width: list.width;
+                height: root.row-height;
+                background: root.dragging == i ? Theme.surface-container-highest
+                    : row-touch.has-hover ? Theme.hover-fill : transparent;
+                row-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        BarSetting.toggle(i);
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 24px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 24px;
+                            height: 24px;
+                            source: @image-url("icons/drag_indicator.svg");
+                            colorize: Theme.on-surface-variant;
+                        }
+                    }
+
+                    Text {
+                        text: r.label;
+                        font-size: 16px;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 2px;
+                            border-width: r.on ? 0px : 2px;
+                            border-color: Theme.on-surface-variant;
+                            background: r.on ? Theme.primary : transparent;
+                            if r.on: Image {
+                                width: 16px;
+                                height: 16px;
+                                source: @image-url("icons/check.svg");
+                                colorize: Theme.on-primary;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 把手那一列：一块盖住所有行的 TouchArea，按下时记下第几行，拖过半行
+            // 就挪一次（行本身每次挪动都会重排，不能让行自己接拖动）。
+            handle := TouchArea {
+                x: 0;
+                y: 10px;
+                width: 56px;
+                height: BarSetting.rows.length * root.row-height;
+                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        root.dragging = clamp(floor(self.mouse-y / root.row-height), 0, BarSetting.rows.length - 1);
+                    } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                        root.dragging = -1;
+                    }
+                }
+                moved => {
+                    if root.dragging >= 0 {
+                        let to = clamp(floor(self.mouse-y / root.row-height), 0, BarSetting.rows.length - 1);
+                        if to != root.dragging {
+                            BarSetting.moved(root.dragging, to);
+                            root.dragging = to;
+                        }
+                    }
+                }
+            }
+
+            Text {
+                x: list.width - self.width - 34px;
+                y: 10px + BarSetting.rows.length * root.row-height;
+                text: "*长按拖动排序";
+                font-size: 14px;
+                color: Theme.on-surface;
+            }
+        }
+    }
+}

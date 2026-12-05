@@ -163,6 +163,66 @@ pub fn audio_norm_asks_fallback(value: &str, custom: bool, fallback: bool) -> bo
     }
 }
 
+/// 「首页标签页 / Navbar 编辑」页（基线 `BarSetPage.initState`）的初始列表：
+/// 每项是（枚举下标, 勾没勾）。
+///
+/// - 没存过（`None`）：按枚举顺序全勾；
+/// - 存过：勾的是存的那几项（存的是空列表时一个都不勾，同基线
+///   `cache?.contains(e.index) ?? true`）；存的非空时按存的先后排，没存的排在
+///   后面、彼此保持枚举顺序（基线按 `cacheIndex[index] ?? cacheIndex.length`
+///   排序，同一下标存了两次以后一次为准）。认不出的下标忽略。
+#[must_use]
+pub fn bar_rows(stored: Option<&[i64]>, n: usize) -> Vec<(usize, bool)> {
+    let pos = |i: usize| -> Option<usize> {
+        let i = i64::try_from(i).ok()?;
+        stored?.iter().rposition(|v| *v == i)
+    };
+    let mut rows: Vec<(usize, bool)> = (0..n)
+        .map(|i| (i, stored.is_none() || pos(i).is_some()))
+        .collect();
+    if let Some(s) = stored
+        && !s.is_empty()
+    {
+        // 基线没存的排在 `cacheIndex.length`，即所有存过的后面。
+        rows.sort_by_key(|(i, _)| pos(*i).unwrap_or(usize::MAX));
+    }
+    rows
+}
+
+/// 「保存」时存的值（基线 `list.where((e) => e.second).map((e) => e.first.index)`）：
+/// 勾了的按当前顺序。
+#[must_use]
+pub fn bar_saved(rows: &[(usize, bool)]) -> Vec<i64> {
+    rows.iter()
+        .filter(|(_, on)| *on)
+        .filter_map(|(i, _)| i64::try_from(*i).ok())
+        .collect()
+}
+
+/// 系统的横向滑动阈值（基线 `deviceTouchSlop`：平台没给 `physicalTouchSlop`
+/// 时取 Flutter 的 `kTouchSlop`）。Slint 宿主取不到平台值，一律按它。
+pub const DEVICE_TOUCH_SLOP: f64 = 18.0;
+
+/// 「横向滑动阈值」的当前值（基线 `Pref.touchSlopH`，没存过是系统值 + 6）。
+#[must_use]
+pub fn touch_slop_h(s: &super::Settings) -> f64 {
+    s.opt_double("touchSlopH")
+        .unwrap_or(DEVICE_TOUCH_SLOP + 6.0)
+}
+
+/// 刷新滑动距离（基线 `refreshDragExtent = (displacement + kIndicatorSize) *
+/// _kDragSizeFactorLimit`，指示器 49、系数 1.5）。
+#[must_use]
+pub fn refresh_drag_extent(displacement: f64) -> f64 {
+    (displacement + 49.0) * 1.5
+}
+
+/// 代理端口输入框只收数字（基线 `FilteringTextInputFormatter.digitsOnly`）。
+#[must_use]
+pub fn digits_only(text: &str) -> String {
+    text.chars().filter(char::is_ascii_digit).collect()
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::float_cmp)]
 mod tests {
@@ -188,6 +248,8 @@ mod tests {
         assert_eq!(parse_decimal("1e3"), None);
         assert_eq!(decimal_text(4.0), "4.0");
         assert_eq!(decimal_text(16.5), "16.5");
+        assert_eq!(digits_only(" 8a8-88 "), "8888");
+        assert!((refresh_drag_extent(40.0) - 133.5).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -279,5 +341,26 @@ mod tests {
             assert!(s.set(key, 45_i64).is_ok(), "{key}");
             assert!(s.set(key, -1_i64).is_err(), "{key}");
         }
+    }
+    #[test]
+    fn bar_rows_follow_baseline() {
+        assert_eq!(bar_rows(None, 3), vec![(0, true), (1, true), (2, true)]);
+        assert_eq!(
+            bar_rows(Some(&[]), 3),
+            vec![(0, false), (1, false), (2, false)]
+        );
+        assert_eq!(
+            bar_rows(Some(&[2, 0, 9]), 4),
+            vec![(2, true), (0, true), (1, false), (3, false)]
+        );
+        assert_eq!(bar_saved(&[(2, true), (0, false), (1, true)]), vec![2, 1]);
+    }
+
+    #[test]
+    fn touch_slop_defaults_to_device_plus_six() {
+        let mut s = super::super::Settings::new(super::super::HostPlatform::current());
+        assert!((touch_slop_h(&s) - 24.0).abs() < f64::EPSILON);
+        assert!(s.set("touchSlopH", 10.5).is_ok());
+        assert!((touch_slop_h(&s) - 10.5).abs() < f64::EPSILON);
     }
 }

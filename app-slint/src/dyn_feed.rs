@@ -71,6 +71,7 @@ use bili_domain::dyn_card::{
 };
 use bili_domain::dyn_rich::{DynRichAction, DynRichText};
 use bili_domain::dyn_up::DynUpSelect;
+use bili_domain::im_list::MsgBadgeMode;
 use bili_domain::link_route;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
@@ -291,6 +292,27 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         ui.set_current(i32::try_from(i).unwrap_or(0));
     }
     publish_login();
+    publish_badge_mode();
+    fetch_unread(true);
+}
+
+/// 入口按钮上的未读标记怎么画（设置「动态未读标记」，#622）：0 不画、1 画点、
+/// 2 画数字。
+fn publish_badge_mode() {
+    let mode = match crate::store::current_settings().dynamic_badge_mode() {
+        MsgBadgeMode::Hidden => 0,
+        MsgBadgeMode::Point => 1,
+        MsgBadgeMode::Number => 2,
+    };
+    if let Some(app) = window() {
+        app.global::<DynFeed>().set_badge_mode(mode);
+    }
+}
+
+/// 设置「动态未读标记」改了（#622）：按新模式画；不是「隐藏」就立刻取一次
+/// （基线 `_setDynBadge` → `getUnreadDynamic`）。
+pub fn badge_mode_changed() {
+    publish_badge_mode();
     fetch_unread(true);
 }
 
@@ -330,6 +352,11 @@ fn fetch_unread(force: bool) {
             .saturating_mul(60),
     );
     let check = settings.bool(KEY_CHECK_UNREAD);
+    // 「动态未读标记」为隐藏时不取（基线 `checkUnreadDynamic` 与 `onLoad`、
+    // `_setDynBadge` 都先看它，#622）。
+    if settings.dynamic_badge_mode() == MsgBadgeMode::Hidden {
+        return;
+    }
     let job = with_state(|s| {
         s.session.main_account()?;
         if !force && (!check || s.last_unread.is_some_and(|t| t.elapsed() < period)) {

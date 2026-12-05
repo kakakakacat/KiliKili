@@ -119,6 +119,8 @@ import { SettingsPage, SettingCategoryPage, SettingsDialogLayer, SettingsUi } fr
 export { SettingsUi, SettingCategory, SettingItem, SettingBuvidRow } from "settings_page.slint";
 import { SpeedSettingPage, FsScSettingPage, SpeedSetting, FsScSetting } from "play_sub_settings.slint";
 export { SpeedSetting, FsScSetting } from "play_sub_settings.slint";
+import { BarSettingPage, BarSetting } from "bar_set.slint";
+export { BarSetting, BarRow } from "bar_set.slint";
 export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
 import { ContactPage } from "contact.slint";
 import { PmShareLayer, PmShare } from "pm_share.slint";
@@ -272,7 +274,16 @@ component DynEntry inherits Rectangle {
         height: 24px;
     }
 
-    if DynFeed.unread > 0: Rectangle {
+    // 红点模式（设置「动态未读标记」，#622）只画一个点。
+    if DynFeed.unread > 0 && DynFeed.badge-mode == 1: Rectangle {
+        x: parent.width - self.width - 4px;
+        y: 6px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.error;
+    }
+    if DynFeed.unread > 0 && DynFeed.badge-mode == 2: Rectangle {
         x: parent.width - self.width + 2px;
         y: 2px;
         width: max(16px, badge.preferred-width + 8px);
@@ -1282,6 +1293,12 @@ export component AppWindow inherits Window {
         }
         // 弹幕屏蔽页（#620）：弹幕设置与播放器底栏进来。
         if page == 84: DanmakuBlockPage {
+            back => {
+                root.back();
+            }
+        }
+        // 外观设置的「首页标签页」「Navbar编辑」（#622）。
+        if page == 88: BarSettingPage {
             back => {
                 root.back();
             }

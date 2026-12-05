@@ -8,7 +8,7 @@ on:
   # BLOCKED 永久合不进去——这也是 2026-11-12 当初必须两处一起关的原因。
   pull_request:
   push:
-    branches: [main]
+    branches: [ci/self-hosted-linux-690]
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
@@ -47,7 +47,7 @@ jobs:
     needs: [rust, proto, app-slint]
     runs-on: >-
       ${{ github.repository == 'kakakakacat/KiliKili' &&
-        github.ref == 'refs/heads/main' &&
+        github.ref == 'refs/heads/ci/self-hosted-linux-690' &&
         (github.event_name == 'push' || github.event_name == 'schedule' ||
          github.event_name == 'workflow_dispatch') &&
         fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-latest' }}

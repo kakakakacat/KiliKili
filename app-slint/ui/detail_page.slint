@@ -110,6 +110,8 @@ export global DetailFeed {
     in property <bool> share-login;
     callback share-prepare();
     callback share-run(ShareAction);
+    // 播放器顶栏的「听音频」（#654，基线 `toAudioPage`）。
+    callback listen-audio();
     // 调试出图（`KK_NAV=…:share=menu`）：每加一就弹一次菜单。
     in property <int> debug-share-menu;
 }
@@ -976,6 +978,10 @@ export component DetailPage inherits Rectangle {
                 y: Player.fullscreen ? 0px : slot-y - body.absolute-position.y;
                 width: Player.fullscreen ? body.width : (wide ? wide-slot.width : narrow-slot.width);
                 height: Player.fullscreen ? body.height : (wide ? wide-slot.height : narrow-slot.height);
+                audio-entry: true;
+                listen-audio => {
+                    DetailFeed.listen-audio();
+                }
             }
 
             // 评论写操作的面板（#386）：发评论、菜单、举报，叠在正文最上层。

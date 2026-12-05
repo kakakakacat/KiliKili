@@ -486,6 +486,27 @@ pub fn open_repost_video(aid: i64, cover: Option<String>, title: &str, uname: Op
     );
 }
 
+/// 把音频分享至动态（音频页的分享菜单，#654）：视频的音频 `dyn_type` 8、音频区
+/// 稿件 256；基线不带「同时评论」。
+pub fn open_repost_audio(
+    rid: i64,
+    dyn_type: i64,
+    cover: Option<String>,
+    title: &str,
+    uname: Option<String>,
+) {
+    open_share(
+        rid,
+        dyn_type,
+        None,
+        compose::RepostPreview {
+            pic: cover,
+            text: title.to_owned(),
+            uname,
+        },
+    );
+}
+
 /// 把公开收藏夹分享至动态（收藏夹详情的菜单，#499）。
 pub fn open_share_fav(media_id: i64, cover: Option<String>, title: &str, uname: Option<String>) {
     open_share(

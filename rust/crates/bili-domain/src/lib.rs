@@ -9,6 +9,7 @@ pub mod antifraud;
 pub mod app_update;
 pub mod article;
 pub mod audio;
+pub mod audio_action;
 pub mod audio_queue;
 pub mod danmaku;
 pub mod danmaku_filter;

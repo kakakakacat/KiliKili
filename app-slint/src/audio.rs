@@ -19,8 +19,13 @@
 //!   Slint 的视频播放器同样还没有），也没有响度均衡；
 //! - 播放列表顶部「加载前面的」是一行按钮（基线是下拉刷新）；
 //! - 顶栏没有「片段信息」与「更多」（举报要内置网页 #661，播放信息另做）；
-//! - 点赞 / 投币 / 收藏 / 评论 / 分享 / 看 MV 一排与各处入口属 #654；
 //! - 系统媒体控制、后台播放随 #448 / #449。
+//!
+//! 点赞 / 投币 / 收藏 / 三连、评论、分享与看 MV（#654）在 [`actions`]。各处
+//! 入口（#654）：视频页播放器顶栏「听音频」（[`listen_from_detail`]）、动态音频卡
+//! 与收藏夹音频条目（[`open_audio_card`]）、空间投稿音频（[`open_member_audio`]）。
+
+mod actions;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -30,6 +35,7 @@ use std::sync::Arc;
 use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::audio::{AudioDetail, AudioPlayback, AudioPlaylist};
+use bili_domain::audio_action::{self, AudioActions};
 use bili_domain::audio_queue::{
     self, AudioCompletion, AudioListOrder, AudioOpenArgs, AudioPageLoad, AudioQueue, AudioStart,
     AudioSwitch,
@@ -90,6 +96,8 @@ struct State {
     expanded: HashSet<usize>,
     /// 当前在前台（页号是 [`AUDIO_PAGE`]）。
     visible: bool,
+    /// 点赞、投币的状态与计数（#654）。
+    actions: AudioActions,
 }
 
 thread_local! {
@@ -134,12 +142,14 @@ pub fn install(
             loading_next: false,
             expanded: HashSet::new(),
             visible: false,
+            actions: AudioActions::default(),
         });
     });
     let g = app.global::<Audio>();
     g.set_desktop(!cfg!(any(target_os = "android", target_os = "ios")));
     g.set_speed_min(f32_of(audio_queue::AUDIO_SPEED_MIN));
     g.set_speed_max(f32_of(audio_queue::AUDIO_SPEED_MAX));
+    actions::install(app);
     g.on_toggle_play(toggle_play);
     g.on_prev(|| switch_by(|q, ready| q.play_prev(ready)));
     g.on_next(|| switch_by(|q, ready| q.play_next(false, ready)));
@@ -190,7 +200,7 @@ fn f32_of(v: f64) -> f32 {
 }
 
 /// 打开音频页（基线 `AudioPage.toAudioPage`）。`start_ms` 是起播位置（从视频
-/// 页带来，基线 `start`）。各处入口属 #654，这里先给调试与入口用。
+/// 页带来，基线 `start`）。
 pub fn open(args: AudioOpenArgs, start_ms: Option<u64>) {
     let Some(app) = with_state(|s| s.app.upgrade()).flatten() else {
         return;
@@ -219,6 +229,41 @@ pub fn open(args: AudioOpenArgs, start_ms: Option<u64>) {
             with_state(|s| open_media(s, url, true));
         }
         AudioStart::FetchPlayUrl => fetch_play_url(None),
+    }
+}
+
+/// 视频页播放器顶栏「听音频」（#654，基线 `VideoDetailController.toAudioPage`）：
+/// 按播放全部 / 合集 / UP 主投稿列出，从视频当前位置起播。
+pub fn listen_from_detail() {
+    let Some(target) = crate::detail::share_target() else {
+        return;
+    };
+    let Some(ep) = crate::detail::episode_context() else {
+        return;
+    };
+    let start_ms = crate::player::position_ms(&target.bvid);
+    let args = audio_action::from_video(
+        target.aid,
+        ep.current_cid,
+        crate::detail::season_id(),
+        crate::play_all::media_list(),
+    );
+    open(args, start_ms);
+}
+
+/// 动态音频卡、收藏夹里的音频条目（#654）。
+pub fn open_audio_card(oid: Option<i64>) {
+    match oid {
+        Some(oid) => open(audio_action::audio_card(oid), None),
+        None => toast("没有音频 id"),
+    }
+}
+
+/// UP 主空间的投稿音频（#654）：点一条，或「播放全部」点第一条。
+pub fn open_member_audio(uid: Option<i64>, oid: Option<i64>) {
+    match oid {
+        Some(oid) => open(audio_action::member_space(uid, oid), None),
+        None => toast("没有音频 id"),
     }
 }
 
@@ -253,6 +298,7 @@ fn reset_ui(s: &mut State, app: &AppWindow) {
     g.set_volume(s.volume);
     g.set_sponsor(s.queue.as_ref().is_some_and(AudioQueue::is_ugc));
     g.set_rows(ModelRc::default());
+    actions::reset_ui(app);
 }
 
 /// 关掉音频页（从音频页返回、回首页）：停播、销毁播放器，定时关闭复位（基线
@@ -291,6 +337,7 @@ pub fn page_shown(p: i32) {
     if back {
         query_sponsor();
     }
+    actions::page_shown(p);
 }
 
 /// 此刻是否在播（定时关闭到点时问）。
@@ -414,6 +461,7 @@ fn show_item(s: &mut State, detail: AudioDetail) {
     g.set_displayed_oid(detail.arc.displayed_oid.as_str().into());
     g.set_has_desc(detail.has_desc);
     g.set_desc(detail.arc.desc.as_str().into());
+    actions::show(s, &detail);
     let cover = bili_core::image_url::http_to_https(&detail.arc.cover);
     let avatar = detail.owner.avatar.clone();
     s.shown = Some(detail);
@@ -977,7 +1025,7 @@ pub fn close_top() -> bool {
             g.set_order_menu_open(false);
             true
         } else {
-            false
+            actions::close_top(&app)
         }
     })
     .unwrap_or(false)
@@ -1054,7 +1102,11 @@ pub fn debug_run(action: &str) -> bool {
         "seek" => seek_fraction(float),
         "end" => on_completed(),
         "owner" => open_owner(),
-        _ => eprintln!("[audio] 认不出的调试动作 {action:?}"),
+        _ => {
+            if !actions::debug_run(name, value) {
+                eprintln!("[audio] 认不出的调试动作 {action:?}");
+            }
+        }
     }
     true
 }

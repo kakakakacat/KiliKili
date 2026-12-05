@@ -89,7 +89,7 @@ import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
 // 音频页（#653）。
-import { AudioPage } from "audio_page.slint";
+import { AudioPage, AudioReplyPage } from "audio_page.slint";
 import { LiveDmBlockPage } from "live_dm_block.slint";
 import { DanmakuBlockPage } from "danmaku_block.slint";
 export { DanmakuBlock } from "danmaku_block.slint";
@@ -1163,6 +1163,13 @@ export component AppWindow inherits Window {
         // 音频页（#653）：常驻，进 UP 主空间再返回时还在。
         AudioPage {
             visible: page == 100;
+            back => {
+                root.back();
+            }
+        }
+
+        // 音频的「查看评论」（#654）。
+        if page == 101: AudioReplyPage {
             back => {
                 root.back();
             }

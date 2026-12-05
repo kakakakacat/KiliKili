@@ -173,6 +173,12 @@ pub fn start(source: Source, bvid: &str) {
     load(MediaListLoad::Next);
 }
 
+/// 正在「播放全部」时的 `(列表 type, 列表 id)`（视频页「听音频」按它列出，
+/// #654）。
+pub fn media_list() -> Option<(i64, i64)> {
+    with_state(|s| s.source.as_ref().map(|x| (x.media_type, x.biz_id))).flatten()
+}
+
 /// 不再是播放全部（从别的页面打开了视频）。
 pub fn clear() {
     with_state(|s| {

@@ -14,7 +14,7 @@
 //! - **Source Code / 基于 PiliPlus / 开源许可证 / 问题反馈**：用浏览器打开。
 //! - **打开受支持的链接**：只有 Android 有，进系统的「默认打开」设置
 //!   （`android_host::open_link_verify_settings`）。
-//! - **错误日志**：页面是 #628，还没迁过来，点了提示；长按 / 右键清空日志
+//! - **错误日志**：点了进错误日志页（[`super::logs`]，#628）；长按 / 右键清空日志
 //!   （[`crate::error_log::clear`]，同基线不提示）。
 //! - **清除缓存**：副标题是缓存大小（`upkeep::cache_size`，规则 #611）；大小还没
 //!   算出来时点了不动（同基线），否则确认后清除、提示、重算大小。
@@ -135,7 +135,7 @@ pub fn install(app: &AppWindow) {
         _ => {}
     });
     ui.on_link_verify(link_verify);
-    ui.on_open_logs(|| toast("错误日志页还没迁移到这个版本（#628）"));
+    ui.on_open_logs(super::logs::open);
     ui.on_clear_logs(clear_logs);
     ui.on_clear_cache(ask_clear_cache);
     ui.on_accounts(|| ask_io(Target::Accounts));

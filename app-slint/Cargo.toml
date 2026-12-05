@@ -35,7 +35,6 @@ unicode-bidi = "0.3"
 unicode-segmentation = "1.13"
 # 与 Slint 1.19 共用 Fontique 字体集合和 Parley 整形，避免创建额外原生窗口。
 parley = "=0.12.0"
-slint = { version = "~1.19", features = ["unstable-winit-030", "unstable-fontique-012"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 # 封面下载。与 `rust/Cargo.toml` 的 reqwest 同一组 feature（rustls + webpki
 # 根证书），版本一致时 cargo 只编一份。
@@ -64,18 +63,13 @@ md-5 = "0.10"
 glow = "0.18"
 # 分享菜单（#389）：复制链接、用浏览器打开。两者都是 Slint winit 后端已经
 # 依赖的版本，不多编 crate。
-arboard = { version = "3.7", default-features = false }
 webbrowser = "1.2"
 # 扫码登录的二维码位图（#408）。纯 Rust、无依赖；链接由 Rust 登录接口给出，
 # 这里只负责编码成位图交给界面显示。
 qrcodegen = "1.8"
-# 收藏夹封面的选图框（#425）：系统原生文件对话框（macOS NSOpenPanel、
-# Windows IFileDialog、Linux 走 xdg-desktop-portal，zbus 用依赖树里已有的
-# tokio 版）。只多编 rfd / ashpd / pollster / urlencoding 四个 crate。
-rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
 # #410 极验窗口：复用系统 WebView，不引入网页渲染引擎。
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+[target.'cfg(any(windows, target_os = "macos", target_os = "android"))'.dependencies]
 wry = { version = "0.58.2", optional = true }
 
 [features]
@@ -84,6 +78,33 @@ webview = ["dep:wry", "slint/raw-window-handle-06"]
 # Windows 需要 WebView2Loader.dll 随程序可见；macOS 使用系统 WebKit。
 # 探针只增加调试入口，正式登录不依赖它。
 wry-probe = ["webview"]
+
+# Slint 按平台分两份（#448）：桌面走 winit；Android 只编 android-activity 后端
+#（NativeActivity + Skia），不带 winit，免得 winit 的 Android 分支要求另选
+# 一套 activity 实现、与 Slint 的那份打架。
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# 收藏夹封面的选图框（#425）：系统原生文件对话框（macOS NSOpenPanel、
+# Windows IFileDialog、Linux 走 xdg-desktop-portal，zbus 用依赖树里已有的
+# tokio 版）。只多编 rfd / ashpd / pollster / urlencoding 四个 crate。
+# 剪贴板（#389）：arboard 同样没有 Android 后端，那边走 ClipboardManager（#448）。
+arboard = { version = "3.7", default-features = false }
+# rfd 没有 Android 后端，那边见 `src/file_dialog.rs`（#448）。
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+slint = { version = "~1.19", features = ["unstable-winit-030", "unstable-fontique-012"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "~1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-android-activity-06",
+    "unstable-fontique-012",
+] }
+# Android 胶水（`src/android_host.rs`）：JNI 与 Wry 同一版（0.21），Looper 与
+# 窗口句柄与 Slint / Wry 同一版，都是依赖树里已有的，不多编 crate。
+jni = "0.21"
+ndk = "0.9"
+raw-window-handle = "0.6"
+libc = "0.2"
 
 [dev-dependencies]
 i-slint-backend-testing = { version = "~1.19", features = ["renderer-software"] }

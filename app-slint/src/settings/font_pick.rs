@@ -81,7 +81,7 @@ enum Row {
     System(usize),
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static LOCAL: RefCell<Option<Local>> = const { RefCell::new(None) };
 }
 
@@ -253,10 +253,7 @@ fn set_scale(v: f64) {
 
 /// 「导入」：系统文件对话框（桌面，模态）。
 fn import() {
-    let picked = rfd::FileDialog::new()
-        .set_title("选择字体")
-        .add_filter("字体", &font::EXTENSIONS)
-        .pick_files();
+    let picked = crate::file_dialog::pick_files("选择字体", ("字体", &font::EXTENSIONS[..]));
     for p in picked.unwrap_or_default() {
         import_file(&p);
     }

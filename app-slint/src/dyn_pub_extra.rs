@@ -117,7 +117,7 @@ struct State {
     generation: u64,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
@@ -937,10 +937,7 @@ fn vote_choice_picked(n: i32) {
 /// 点选项右边的图：选一张本地图并上传（基线 `_onPickImg` + `onUpload`）。
 fn vote_option_pick(i: i32) {
     let Ok(i) = usize::try_from(i) else { return };
-    let picked = rfd::FileDialog::new()
-        .set_title("选择图片")
-        .add_filter("图片", &["jpg", "jpeg", "png", "webp", "gif", "bmp"])
-        .pick_file();
+    let picked = crate::file_dialog::pick_file("选择图片", crate::file_dialog::IMAGES);
     if let Some(path) = picked {
         upload_option_image(i, path);
     }

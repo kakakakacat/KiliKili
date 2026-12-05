@@ -29,7 +29,7 @@ struct State {
     risk_key: String,
     cooldown: slint::Timer,
 }
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 fn state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
@@ -93,6 +93,8 @@ fn run<T: Send + 'static>(
             match result {
                 Ok(value) => done(value),
                 Err(error) => {
+                    // 只记错误本身；手机号、密码、验证码与各类 key 一律不进日志。
+                    eprintln!("[login] 请求失败：{}", error.detail());
                     idle();
                     message(error.detail());
                 }
@@ -350,6 +352,7 @@ fn captcha(
 
 fn send_sms(generation: u64, cid: String, tel: String, solution: CaptchaSolution) {
     let Some(env) = env() else { return };
+    let solved = solution.validate.is_some();
     run(
         generation,
         async move {
@@ -360,6 +363,9 @@ fn send_sms(generation: u64, cid: String, tel: String, solution: CaptchaSolution
         },
         move |(result, cid, tel)| match result {
             SmsSent::Sent { captcha_key } => {
+                // 「服务端已受理」与「真的收到短信」是两回事；收不到时先凭这行
+                // 判断请求有没有成功（#448 真机排查）。
+                eprintln!("[login] 短信发送：服务端已受理（区号 {cid}，带人机验证结果 {solved}）");
                 state(|s| {
                     s.receipt = Some(SmsReceipt {
                         cid,
@@ -382,6 +388,7 @@ fn send_sms(generation: u64, cid: String, tel: String, solution: CaptchaSolution
                 }
             }
             SmsSent::CaptchaRequired(registration) => {
+                eprintln!("[login] 短信发送：服务端要求人机验证");
                 captcha(generation, *registration, true, move |solution| {
                     send_sms(generation, cid, tel, solution)
                 })

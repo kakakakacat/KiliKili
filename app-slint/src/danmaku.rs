@@ -92,7 +92,7 @@ struct State {
     local_loaded: bool,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
     /// 云端屏蔽规则（基线 `PlPlayerController.filters`），开视频时交给引擎。
     static RULES: RefCell<FilterRules> = RefCell::new(FilterRules::default());

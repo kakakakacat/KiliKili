@@ -143,7 +143,7 @@ pub struct LocalSource {
     pub audio_filter: Option<String>,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static CORE: RefCell<Option<Core>> = const { RefCell::new(None) };
 }
 
@@ -1357,7 +1357,7 @@ fn probe_after_rendering(
     loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
     weak: &slint::Weak<AppWindow>,
 ) {
-    thread_local! {
+    crate::ui_local::ui_local! {
         static STARTED: std::time::Instant = std::time::Instant::now();
         static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }

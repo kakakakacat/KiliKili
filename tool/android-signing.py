@@ -14,8 +14,8 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-KEYSTORE = ROOT / "android/app/key.jks"
-PROPERTIES = ROOT / "android/key.properties"
+# 默认是 Flutter 外壳；Slint 的 Android 外壳传 `--project app-slint/android`（#448）。
+DEFAULT_PROJECT = "android"
 
 
 def required(name: str) -> str:
@@ -39,14 +39,16 @@ def property_value(value: str) -> str:
     return "\\" + escaped if escaped.startswith(" ") else escaped
 
 
-def configure() -> None:
+def configure(project: str = DEFAULT_PROJECT) -> None:
+    keystore = ROOT / project / "app/key.jks"
+    properties = ROOT / project / "key.properties"
     encoded = required("ANDROID_SIGNING_KEYSTORE_BASE64")
     store_password = required("ANDROID_SIGNING_STORE_PASSWORD")
     alias = required("ANDROID_SIGNING_KEY_ALIAS")
     key_password = required("ANDROID_SIGNING_KEY_PASSWORD")
     expected = fingerprint()
 
-    if KEYSTORE.exists() or PROPERTIES.exists():
+    if keystore.exists() or properties.exists():
         raise ValueError("本地已有 Android 签名文件；拒绝覆盖")
     try:
         data = base64.b64decode("".join(encoded.split()), validate=True)
@@ -70,19 +72,19 @@ def configure() -> None:
     if actual != expected:
         raise ValueError(f"Android 签名证书指纹不匹配：预期 {expected}，实际 {actual}")
 
-    KEYSTORE.write_bytes(data)
-    KEYSTORE.chmod(0o600)
+    keystore.write_bytes(data)
+    keystore.chmod(0o600)
     try:
-        PROPERTIES.write_text(
+        properties.write_text(
             "storeFile=key.jks\n"
             f"storePassword={property_value(store_password)}\n"
             f"keyAlias={property_value(alias)}\n"
             f"keyPassword={property_value(key_password)}\n",
             encoding="utf-8",
         )
-        PROPERTIES.chmod(0o600)
+        properties.chmod(0o600)
     except Exception:
-        KEYSTORE.unlink(missing_ok=True)
+        keystore.unlink(missing_ok=True)
         raise
     print(f"Android 签名证书 SHA-256: {actual}")
 
@@ -133,12 +135,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("configure", "verify"))
     parser.add_argument("apks", nargs="*")
+    parser.add_argument(
+        "--project", default=DEFAULT_PROJECT,
+        help="Gradle 工程目录（相对仓库根），configure 把密钥写进这里",
+    )
     args = parser.parse_args()
     try:
         if args.action == "configure":
             if args.apks:
                 parser.error("configure 不接受 APK 路径")
-            configure()
+            configure(args.project)
         else:
             verify(args.apks)
     except (OSError, ValueError) as error:

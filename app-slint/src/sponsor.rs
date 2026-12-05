@@ -152,7 +152,7 @@ pub(crate) const CATEGORIES: [(&str, &str, &str, &str); 12] = [
     ),
 ];
 
-thread_local! {
+crate::ui_local::ui_local! {
     /// 各分类的颜色（ARGB），开视频时按设置读（基线 `BlockConfigMixin.blockColor`）。
     static COLORS: std::cell::Cell<[u32; 12]> =
         const { std::cell::Cell::new(bili_domain::settings::SPONSOR_DEFAULT_COLORS) };
@@ -240,7 +240,7 @@ struct PendingPort {
     bound: bool,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 

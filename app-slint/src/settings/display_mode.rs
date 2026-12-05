@@ -22,7 +22,7 @@ use crate::{AppWindow, DisplayModeSetting};
 /// 页号（`app.slint` 的 `page`）。
 pub const PAGE: i32 = 95;
 
-thread_local! {
+crate::ui_local::ui_local! {
     static MODES: RefCell<Vec<DisplayMode>> = const { RefCell::new(Vec::new()) };
 }
 

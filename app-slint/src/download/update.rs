@@ -21,7 +21,7 @@ use bili_store::download::{self as disk, LocalEntry};
 /// 等结果的回调（界面线程上的闭包不能跨线程，按编号存在这里）。
 type Done = Box<dyn FnOnce(UpdateKind, BatchOutcome)>;
 
-thread_local! {
+crate::ui_local::ui_local! {
     static PENDING: RefCell<(u64, HashMap<u64, Done>)> = RefCell::new((0, HashMap::new()));
 }
 

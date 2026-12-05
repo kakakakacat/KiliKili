@@ -7,6 +7,7 @@
 //! 消息」（#560，登录了才有）开 [`crate::whisper::pm_share`] 的分享面板，卡片是
 //! `bili_domain::im_share::ShareCard::Video`。
 
+#[cfg(not(target_os = "android"))]
 use std::cell::RefCell;
 
 use bili_core::share_link;
@@ -18,7 +19,8 @@ use crate::{AppWindow, DetailFeed, ShareAction};
 /// 移动端才有系统分享（桌面不显示，基线 `PlatformUtils.isMobile` 同）。
 const SYSTEM_SHARE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
-thread_local! {
+#[cfg(not(target_os = "android"))]
+crate::ui_local::ui_local! {
     /// 剪贴板实例常驻：Linux 上剪贴板内容由持有者进程提供，实例一丢内容就
     /// 跟着没了（arboard 文档的要求）。
     static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
@@ -103,16 +105,7 @@ fn copy(app: &AppWindow, text: &str) {
 
 /// 复制并弹出给定的提示（登录页复制二维码链接也用，#408）。
 pub fn copy_text(app: &AppWindow, text: &str, toast: &str) {
-    let result = CLIPBOARD.with_borrow_mut(|slot| {
-        if slot.is_none() {
-            *slot = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
-        }
-        match slot.as_mut() {
-            Some(c) => c.set_text(text).map_err(|e| e.to_string()),
-            None => Err("剪贴板不可用".to_owned()),
-        }
-    });
-    match result {
+    match write_text(text) {
         Ok(()) => {
             eprintln!("[share] 已复制 {text}");
             crate::toast::show(app, toast, false);
@@ -124,8 +117,27 @@ pub fn copy_text(app: &AppWindow, text: &str, toast: &str) {
     }
 }
 
+/// 写剪贴板。Android 没有 arboard 后端，走 `ClipboardManager`（#448）。
+fn write_text(text: &str) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return crate::android_host::set_clipboard(text);
+    #[cfg(not(target_os = "android"))]
+    CLIPBOARD.with_borrow_mut(|slot| {
+        if slot.is_none() {
+            *slot = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+        }
+        match slot.as_mut() {
+            Some(c) => c.set_text(text).map_err(|e| e.to_string()),
+            None => Err("剪贴板不可用".to_owned()),
+        }
+    })
+}
+
 /// 读剪贴板里的文字（「我的评论」从剪贴板导入，#432）。没有文字时为空串。
 pub fn read_text() -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    return crate::android_host::clipboard_text();
+    #[cfg(not(target_os = "android"))]
     CLIPBOARD.with_borrow_mut(|slot| {
         if slot.is_none() {
             *slot = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
@@ -164,6 +176,6 @@ pub fn debug_run(app: &AppWindow, action: &str) {
         _ => return,
     };
     share(app, action);
-    let back = CLIPBOARD.with_borrow_mut(|slot| slot.as_mut().and_then(|c| c.get_text().ok()));
+    let back = read_text().ok();
     eprintln!("[share] 剪贴板读回：{back:?}");
 }

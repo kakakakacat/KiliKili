@@ -278,7 +278,7 @@ struct State {
     sc_demo_seq: i64,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 

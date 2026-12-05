@@ -48,7 +48,7 @@ const CACHE_PLAY_INFO_KEY: &str = "cachePlayInfo";
 /// Flutter 0.1.0 的应用标识：它的应用支持目录按这个取名。
 const FLUTTER_APP_ID: &str = "io.github.kakacat.kilikili";
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STORE: RefCell<Option<Rc<Store>>> = const { RefCell::new(None) };
     static ENGINE: RefCell<Option<Host>> = const { RefCell::new(None) };
     /// 用过 `download-*` 调试动作后，把引擎的事件打到 stderr。

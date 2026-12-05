@@ -56,7 +56,7 @@ const KEY_PROXY_PORT: &str = "systemProxyPort";
 /// 「番剧片头/片尾跳过类型」的选项（基线 `SkipType.values` 的 label）。
 const SKIP_TYPES: [&str; 5] = ["总是跳过", "跳过一次", "手动跳过", "仅显示", "禁用"];
 
-thread_local! {
+crate::ui_local::ui_local! {
     /// 「选择默认收藏夹」里各项的收藏夹 id，与选项一一对应。
     static FOLDERS: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
 }

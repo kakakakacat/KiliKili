@@ -115,7 +115,7 @@ struct State {
     followed_faces: std::rc::Rc<VecModel<Image>>,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 

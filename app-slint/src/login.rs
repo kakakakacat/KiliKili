@@ -79,7 +79,7 @@ struct State {
     polling: bool,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
@@ -612,13 +612,7 @@ pub fn save_qr(path: Option<std::path::PathBuf>) {
         return;
     };
     let name = qr_file_name(&code);
-    let path = path.or_else(|| {
-        rfd::FileDialog::new()
-            .set_title("保存二维码")
-            .set_file_name(&name)
-            .add_filter("PNG", &["png"])
-            .save_file()
-    });
+    let path = path.or_else(|| crate::file_dialog::save_file("保存二维码", &name, ("PNG", "png")));
     let Some(path) = path else {
         crate::toast::show(&app, "取消保存", false);
         return;

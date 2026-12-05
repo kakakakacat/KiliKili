@@ -32,7 +32,7 @@ struct Bar {
     rows: Vec<(usize, bool)>,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static BAR: RefCell<Option<Bar>> = const { RefCell::new(None) };
 }
 

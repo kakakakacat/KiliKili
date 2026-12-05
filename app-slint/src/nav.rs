@@ -86,7 +86,7 @@ struct State {
     stack: Vec<Entry>,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
@@ -518,6 +518,7 @@ pub fn go_home() {
 }
 
 /// 当前栈顶是不是首页（鼠标侧键据此决定吃不吃这次按键）。
+#[cfg(not(target_os = "android"))]
 pub fn at_home() -> bool {
     STATE.with_borrow(|s| s.as_ref().is_none_or(|s| s.stack.is_empty()))
 }

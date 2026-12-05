@@ -134,7 +134,7 @@ impl State {
     }
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
     /// 调试出图用（`KK_LIVE_AREA`）：顶部入口第一次回来后选中第 n 个。
     static DEBUG_LIVE_AREA: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };

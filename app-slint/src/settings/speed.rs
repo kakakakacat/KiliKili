@@ -35,7 +35,7 @@ pub const PAGE: i32 = 82;
 /// 默认倍速（基线 `VideoBoxKey.playSpeedDefault`）。
 const KEY_DEFAULT: &str = "playSpeedDefault";
 
-thread_local! {
+crate::ui_local::ui_local! {
     /// 底部菜单开着时点的是第几个档位。
     static MENU: Cell<Option<usize>> = const { Cell::new(None) };
 }

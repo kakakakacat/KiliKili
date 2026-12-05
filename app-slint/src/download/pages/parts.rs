@@ -80,7 +80,7 @@ pub(super) struct Busy {
     from_select: bool,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static NEXT_UPDATE: Cell<u64> = const { Cell::new(0) };
 }
 

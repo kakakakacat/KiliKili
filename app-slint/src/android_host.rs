@@ -1,0 +1,374 @@
+//! Android 宿主胶水（#448）：只做平台调用，不放业务规则（AGENTS.md §2）。
+//!
+//! - 标准输出 / 错误转进 logcat（tag `KiliKili`）：宿主里到处是 `eprintln!`，
+//!   NativeActivity 下它们默认写进 /dev/null，出了问题什么都看不到。
+//! - 应用私有目录：`store.rs`、`credentials.rs`、`disk_cache.rs` 在桌面读环境
+//!   变量，Android 没有那些变量，改由这里给出 `Context.getFilesDir()` 一族。
+//! - 剪贴板：arboard 没有 Android 后端，走 `ClipboardManager`。
+//! - 极验（#410）：见 [`webview`]。
+//!
+//! JNI 调用统一经 [`with_env`]：出了 Java 异常就清掉并转成 `Err`，不让异常
+//! 挂在线程上把下一次调用一起带崩。
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use jni::objects::{GlobalRef, JObject, JValue};
+use jni::{JNIEnv, JavaVM};
+use slint::android::AndroidApp;
+
+static VM: OnceLock<JavaVM> = OnceLock::new();
+static ACTIVITY: OnceLock<GlobalRef> = OnceLock::new();
+static FILES_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// 在 `slint::android::init` 之前调一次。
+pub fn init(app: &AndroidApp) {
+    redirect_stdio();
+    if let Some(dir) = app.internal_data_path() {
+        let _ = FILES_DIR.set(dir);
+    }
+    // SAFETY: 两个指针都由 android-activity 给出，在进程存活期间有效。
+    #[allow(unsafe_code)]
+    let vm = match unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) } {
+        Ok(vm) => vm,
+        Err(e) => {
+            eprintln!("取 JavaVM 失败：{e}");
+            return;
+        }
+    };
+    let activity = vm.attach_current_thread().and_then(|env| {
+        // SAFETY: 同上；这里立刻转成 GlobalRef，不持有局部引用。
+        #[allow(unsafe_code)]
+        let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+        env.new_global_ref(activity)
+    });
+    match activity {
+        Ok(activity) => {
+            let _ = ACTIVITY.set(activity);
+        }
+        Err(e) => eprintln!("取 Activity 失败：{e}"),
+    }
+    let _ = VM.set(vm);
+}
+
+/// 应用私有的数据目录（`/data/user/0/<包名>/files`）。
+pub fn data_dir() -> Option<PathBuf> {
+    FILES_DIR.get().cloned()
+}
+
+/// 应用私有的缓存目录，与 `Context.getCacheDir()` 同一个位置：系统存储紧张
+/// 时可以清它，封面缓存放这里正合适。
+pub fn cache_dir() -> Option<PathBuf> {
+    FILES_DIR
+        .get()
+        .and_then(|d| d.parent())
+        .map(|d| d.join("cache"))
+}
+
+fn with_env<T>(
+    f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<T>,
+) -> Result<T, String> {
+    let vm = VM.get().ok_or("JVM 未就绪")?;
+    let activity = ACTIVITY.get().ok_or("Activity 未就绪")?;
+    let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
+    let result = f(&mut env, activity.as_obj());
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    result.map_err(|e| e.to_string())
+}
+
+fn clipboard_manager<'a>(
+    env: &mut JNIEnv<'a>,
+    activity: &JObject,
+) -> jni::errors::Result<JObject<'a>> {
+    let name = env.new_string("clipboard")?;
+    env.call_method(
+        activity,
+        "getSystemService",
+        "(Ljava/lang/String;)Ljava/lang/Object;",
+        &[JValue::Object(&name)],
+    )?
+    .l()
+}
+
+pub fn set_clipboard(text: &str) -> Result<(), String> {
+    with_env(|env, activity| {
+        let manager = clipboard_manager(env, activity)?;
+        let label = env.new_string("KiliKili")?;
+        let text = env.new_string(text)?;
+        let clip = env
+            .call_static_method(
+                "android/content/ClipData",
+                "newPlainText",
+                "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+                &[JValue::Object(&label), JValue::Object(&text)],
+            )?
+            .l()?;
+        env.call_method(
+            &manager,
+            "setPrimaryClip",
+            "(Landroid/content/ClipData;)V",
+            &[JValue::Object(&clip)],
+        )?;
+        Ok(())
+    })
+}
+
+/// 没有文字时为空串（与桌面 `share::read_text` 一致）。
+pub fn clipboard_text() -> Result<String, String> {
+    with_env(|env, activity| {
+        let manager = clipboard_manager(env, activity)?;
+        let clip = env
+            .call_method(
+                &manager,
+                "getPrimaryClip",
+                "()Landroid/content/ClipData;",
+                &[],
+            )?
+            .l()?;
+        if clip.is_null() {
+            return Ok(String::new());
+        }
+        let count = env.call_method(&clip, "getItemCount", "()I", &[])?.i()?;
+        if count < 1 {
+            return Ok(String::new());
+        }
+        let item = env
+            .call_method(
+                &clip,
+                "getItemAt",
+                "(I)Landroid/content/ClipData$Item;",
+                &[JValue::Int(0)],
+            )?
+            .l()?;
+        let text = env
+            .call_method(
+                &item,
+                "coerceToText",
+                "(Landroid/content/Context;)Ljava/lang/CharSequence;",
+                &[JValue::Object(activity)],
+            )?
+            .l()?;
+        if text.is_null() {
+            return Ok(String::new());
+        }
+        let text = env
+            .call_method(&text, "toString", "()Ljava/lang/String;", &[])?
+            .l()?;
+        let text = jni::objects::JString::from(text);
+        Ok(env.get_string(&text)?.into())
+    })
+}
+
+/// 把 fd 1 / 2 接到一根管道上，另起线程按行写进 logcat。
+fn redirect_stdio() {
+    use std::io::BufRead;
+    use std::os::fd::FromRawFd;
+
+    #[allow(unsafe_code)]
+    unsafe extern "C" {
+        fn __android_log_write(
+            prio: i32,
+            tag: *const std::ffi::c_char,
+            text: *const std::ffi::c_char,
+        ) -> i32;
+    }
+    const ANDROID_LOG_INFO: i32 = 4;
+
+    let mut fds = [0; 2];
+    // SAFETY: 标准 POSIX 调用，参数是本函数里的局部数组与已知的 fd。
+    #[allow(unsafe_code)]
+    let reader = unsafe {
+        if libc::pipe(fds.as_mut_ptr()) != 0 {
+            return;
+        }
+        libc::dup2(fds[1], 1);
+        libc::dup2(fds[1], 2);
+        libc::close(fds[1]);
+        std::fs::File::from_raw_fd(fds[0])
+    };
+    let _ = std::thread::Builder::new()
+        .name("kk-logcat".into())
+        .spawn(move || {
+            let tag = c"KiliKili";
+            for line in std::io::BufReader::new(reader).lines() {
+                let Ok(line) = line else { break };
+                let Ok(text) = std::ffi::CString::new(line) else {
+                    continue;
+                };
+                // SAFETY: 两个参数都是以 NUL 结尾的有效 C 字符串。
+                #[allow(unsafe_code)]
+                unsafe {
+                    __android_log_write(ANDROID_LOG_INFO, tag.as_ptr(), text.as_ptr());
+                }
+            }
+        });
+}
+
+/// 极验网页（#410）。
+///
+/// NativeActivity 独占整个 Window 的 Surface，往它的内容视图里塞 WebView 会被
+/// Slint 的画面盖住（#410 探针实测）。所以和探针一样：另开一个同进程的
+/// `WryActivity`，Wry 在它的 Java UI 线程里建 WebView，关掉后回到 Slint。
+///
+/// 线程：`open` / `close` 在 Slint 线程调；`setup` / `dispose` 是 Java UI 线程上
+/// 的 JNI 回调；IPC 从 WebView 的 Java Bridge 线程到达。结果一律经
+/// `slint::invoke_from_event_loop` 交回 Slint 线程，由 `geetest_webview.rs`
+/// 按对话框 id 认领，旧页面的消息不会串进新流程。
+#[cfg(feature = "webview")]
+pub mod webview {
+    use std::cell::RefCell;
+    use std::ptr::NonNull;
+    use std::sync::Mutex;
+
+    use jni::JNIEnv;
+    use jni::objects::{GlobalRef, JObject};
+    use raw_window_handle::{
+        AndroidNdkWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle,
+    };
+    use wry::{WebView, WebViewBuilder, WebViewExtAndroid};
+
+    /// 等 `WryActivity` 起来后要加载的页面。
+    struct Page {
+        id: u64,
+        html: String,
+    }
+
+    static PENDING: Mutex<Option<Page>> = Mutex::new(None);
+    /// 当前 WebView 所属的对话框 id 与把闭包投到 Java UI 线程的句柄。
+    static HANDLE: Mutex<Option<(u64, wry::JniHandle)>> = Mutex::new(None);
+
+    crate::ui_local::ui_local! {
+        // 只在 Java UI 线程上有值。
+        static VIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
+    }
+
+    /// Wry 0.58 的 Android 实现把 `AndroidNdkWindowHandle` 的指针字段当
+    /// WindowManager 的 jobject 用，而不是 ANativeWindow（探针实测）。
+    /// 升级 Wry 时必须重查这一点。
+    struct Manager(GlobalRef);
+
+    impl HasWindowHandle for Manager {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            let pointer =
+                NonNull::new(self.0.as_obj().as_raw().cast()).ok_or(HandleError::Unavailable)?;
+            // SAFETY: GlobalRef 保证 jobject 活过 `build`；Wry 只在 build 内使用它。
+            #[allow(unsafe_code)]
+            Ok(unsafe {
+                WindowHandle::borrow_raw(RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(
+                    pointer,
+                )))
+            })
+        }
+    }
+
+    pub fn open(id: u64, html: String) -> Result<(), String> {
+        if let Ok(mut pending) = PENDING.lock() {
+            *pending = Some(Page { id, html });
+        }
+        super::with_env(|env, activity| {
+            env.call_method(activity, "openWebView", "()V", &[])?;
+            Ok(())
+        })
+    }
+
+    /// 关掉 id 对应的页面；页面已经换成别的或已关闭时什么也不做。
+    pub fn close(id: u64) {
+        if let Ok(mut pending) = PENDING.lock()
+            && pending.as_ref().is_some_and(|p| p.id == id)
+        {
+            *pending = None;
+        }
+        let Ok(handle) = HANDLE.lock() else { return };
+        if let Some((current, handle)) = handle.as_ref()
+            && *current == id
+        {
+            handle.exec(|env, activity, _webview| {
+                VIEW.take();
+                let _ = env.call_method(activity, "finish", "()V", &[]);
+            });
+        }
+    }
+
+    const PACKAGE: &str = "io/github/kakacat/kilikili";
+
+    /// `WryActivity.onCreate`。
+    #[allow(unsafe_code)]
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_kakacat_kilikili_WryActivity_setup(
+        mut env: JNIEnv,
+        activity: JObject,
+    ) {
+        let page = PENDING.lock().ok().and_then(|mut p| p.take());
+        let Some(page) = page else {
+            // 页面在 Activity 起来之前就被取消了。
+            let _ = env.call_method(&activity, "finish", "()V", &[]);
+            return;
+        };
+        if let Err(e) = build(&mut env, &activity, page) {
+            eprintln!("[geetest] 创建 WebView 失败：{e}");
+            let _ = env.call_method(&activity, "finish", "()V", &[]);
+        }
+    }
+
+    fn build(env: &mut JNIEnv, activity: &JObject, page: Page) -> Result<(), String> {
+        let manager = env
+            .call_method(
+                activity,
+                "getWindowManager",
+                "()Landroid/view/WindowManager;",
+                &[],
+            )
+            .and_then(|m| m.l())
+            .and_then(|m| env.new_global_ref(m))
+            .map_err(|e| e.to_string())?;
+        let global = env.new_global_ref(activity).map_err(|e| e.to_string())?;
+        let looper = ndk::looper::ThreadLooper::for_thread().ok_or("当前线程没有 Looper")?;
+        // SAFETY: 在 Activity 的 onCreate（Java UI 线程）里调用，满足 Wry 的要求。
+        #[allow(unsafe_code)]
+        unsafe {
+            // `android_setup` 要一个拿所有权的 JNIEnv；这个回调的 env 只在本次
+            // 调用内有效，复制出来的 env 也不会越过本次调用。
+            let owned = env.unsafe_clone();
+            wry::android_setup(PACKAGE, owned, &looper, global);
+        }
+        let id = page.id;
+        let view = WebViewBuilder::new()
+            .with_html(page.html)
+            .with_user_agent(crate::geetest::MOBILE_UA)
+            .with_ipc_handler(move |request| {
+                let body = request.body().clone();
+                let _ = slint::invoke_from_event_loop(move || crate::geetest::deliver(id, &body));
+            })
+            .build(&Manager(manager))
+            .map_err(|e| e.to_string())?;
+        if let Ok(mut handle) = HANDLE.lock() {
+            *handle = Some((id, view.handle()));
+        }
+        VIEW.set(Some(view));
+        Ok(())
+    }
+
+    /// `WryActivity.onDestroy`：返回键、`finish()` 或系统回收都会走到这里。
+    #[allow(unsafe_code)]
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_kakacat_kilikili_WryActivity_dispose(
+        _env: JNIEnv,
+        _activity: JObject,
+    ) {
+        VIEW.take();
+        let closed = HANDLE.lock().ok().and_then(|mut h| h.take());
+        if let Some((id, _)) = closed {
+            let _ = slint::invoke_from_event_loop(move || crate::geetest::dismissed(id));
+        }
+    }
+
+    // Wry 的宏导出 RustWebView 等类要的 JNI 符号；Tao 的 Activity 回调用不上，
+    // Activity 由 Slint（NativeActivity）和上面两个回调管。
+    #[allow(dead_code, unsafe_code)]
+    fn bindings() {
+        wry::android_binding!(io_github_kakacat, kilikili);
+    }
+}

@@ -10,7 +10,7 @@ use crate::{AppWindow, Toast};
 
 const SHOW_FOR: Duration = Duration::from_secs(2);
 
-thread_local! {
+crate::ui_local::ui_local! {
     static TIMER: RefCell<slint::Timer> = RefCell::new(slint::Timer::default());
 }
 

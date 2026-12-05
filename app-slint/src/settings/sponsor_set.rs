@@ -87,7 +87,7 @@ struct Page {
     mode_row: usize,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static PAGE_STATE: RefCell<Page> = const {
         RefCell::new(Page {
             status: Status::Unknown,

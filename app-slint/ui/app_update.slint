@@ -1,0 +1,142 @@
+// 新版本弹框（#627，基线 `Update.checkUpdate` 里的 `AlertDialog`）。启动时的
+// 自动检查与关于页「当前版本」、其它设置「检查更新」开关共用，叠在所有页面
+// 上面。查不查、什么时候弹、下载按钮有哪几个与点了挑哪个包都在 Rust
+// （src/update_dialog.rs 与 `bili_domain::app_update`），这里只摆放。
+
+import { Theme } from "theme.slint";
+
+export global AppUpdate {
+    in property <bool> shown;
+    in property <string> tag;
+    in property <string> body;
+    // 启动时自动检查弹的：多一个「不再提醒」（基线 `isAuto`）。
+    in property <bool> auto;
+    // 下载按钮上的字（Windows：zip / exe；Linux：rpm / deb / targz；其余 Github）。
+    in property <[string]> buttons;
+    callback cancel();
+    callback never();
+    callback download(int);
+    callback commits();
+}
+
+component UpdateButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.primary;
+    callback clicked();
+    height: 40px;
+    width: t.preferred-width + 24px;
+    border-radius: 20px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    t := Text {
+        text: root.text;
+        font-size: 14px;
+        color: root.tint;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component AppUpdateLayer inherits Rectangle {
+    background: #00000052;
+    // 基线 SmartDialog 默认点遮罩关闭。
+    TouchArea {
+        clicked => {
+            AppUpdate.cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 400px);
+        height: box.preferred-height;
+        border-radius: 24px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        TouchArea { }
+        box := VerticalLayout {
+            padding-top: 24px;
+            padding-bottom: 12px;
+            spacing: 12px;
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                Text {
+                    text: "🎉 发现新版本 ";
+                    font-size: 22px;
+                    color: Theme.on-surface;
+                }
+            }
+
+            // 基线正文区固定 280 高、可滚动。
+            Flickable {
+                height: 280px;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: box.width;
+                    height: self.preferred-height;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 8px;
+                    Text {
+                        text: AppUpdate.tag;
+                        font-size: 20px;
+                        color: Theme.on-surface;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: AppUpdate.body;
+                        font-size: 14px;
+                        color: Theme.on-surface-variant;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+                        UpdateButton {
+                            text: "点此查看完整更新(即commit)内容";
+                            clicked => {
+                                AppUpdate.commits();
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                alignment: end;
+                spacing: 4px;
+                if AppUpdate.auto: UpdateButton {
+                    text: "不再提醒";
+                    tint: Theme.outline;
+                    clicked => {
+                        AppUpdate.never();
+                    }
+                }
+                UpdateButton {
+                    text: "取消";
+                    tint: Theme.outline;
+                    clicked => {
+                        AppUpdate.cancel();
+                    }
+                }
+
+                for b[i] in AppUpdate.buttons: UpdateButton {
+                    text: b;
+                    clicked => {
+                        AppUpdate.download(i);
+                    }
+                }
+            }
+        }
+    }
+}

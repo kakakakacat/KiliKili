@@ -119,6 +119,20 @@ fn edit_local(s: &State, f: impl FnOnce(&mut Vec<i64>) -> bool) -> bool {
     true
 }
 
+/// 整份换掉本地屏蔽集合并落盘（关于页的数据包导入与「重置所有数据」，#627；
+/// 归档里的黑名单是整份替换，规则见 `bili_store::archive`）。
+pub fn replace_all(next: Vec<i64>) {
+    with_state(|s| {
+        edit_local(s, |set| {
+            if *set == next {
+                return false;
+            }
+            *set = next;
+            true
+        })
+    });
+}
+
 fn publish_local(s: &State, set: &[i64]) {
     if let Some(app) = s.window.upgrade() {
         let mids: Vec<SharedString> = set.iter().map(|m| m.to_string().into()).collect();

@@ -51,7 +51,7 @@ use crate::player::LocalSource;
 use crate::{AppWindow, DetailFeed, OfflineRow};
 
 /// 本地观看进度在宿主存储里的键（基线 `watchProgress` 箱：`cid → 毫秒`）。
-const PROGRESS_KEY: &str = "offline.watch_progress";
+pub const PROGRESS_KEY: &str = "offline.watch_progress";
 /// 「音量均衡」与兜底（基线 `Pref.audioNormalization` / `fallbackNormalization`）。
 const NORM_KEY: &str = "audioNormalization";
 const NORM_FALLBACK_KEY: &str = "fallbackNormalization";

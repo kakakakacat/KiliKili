@@ -48,7 +48,7 @@ use crate::{AppWindow, FeedPhase, Mine, MineCard, MineStrip};
 pub const MINE_PAGE: i32 = 10;
 
 /// 存储键：用户信息缓存。
-const USER_CACHE_KEY: &str = "mine.user_info";
+pub const USER_CACHE_KEY: &str = "mine.user_info";
 /// 横条每页条数（基线 `_ps`）。
 const PAGE_SIZE: i64 = 20;
 

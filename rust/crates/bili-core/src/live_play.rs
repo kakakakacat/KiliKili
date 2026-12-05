@@ -11,7 +11,8 @@
 //! 只把取回来的 [`LiveRoomPlayInfo`] 变成宿主能直接用的结果（#564）。
 //!
 //! 偏好（协议 / 封装 / 编码名、Wi-Fi 与蜂窝画质、CDN 覆盖）都由宿主传入；
-//! 持久化与设置界面随模块 10。
+//! 持久化在设置项表（`bili_domain::settings`），由 [`crate::prefs`] 装配；设置
+//! 界面在音视频设置（#617）。
 
 use bili_domain::live::{LiveCodec, LiveQn, LiveRoomPlayInfo, LiveStream};
 

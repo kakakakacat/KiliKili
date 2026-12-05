@@ -613,8 +613,7 @@ async fn fetch(
     fixture: Option<&str>,
     settings: &DynFilterSettings,
 ) -> Result<DynFeedPage, LoadError> {
-    // 过滤设置界面随模块 10；先用基线默认（屏蔽词空、不屏蔽带货），临时屏蔽
-    // 来自卡片菜单（#493）。
+    // 屏蔽词与带货取动态设置（#621，调用方现读），临时屏蔽来自卡片菜单（#493）。
     let filter = DynFeedFilter::compile(settings, tab)?;
     if let Some(body) = fixture {
         // 调试数据只有一页。

@@ -94,6 +94,10 @@ export { LiveDmBlock } from "live_dm_block.slint";
 export { LiveRoom, LiveRouteRow } from "live_room.slint";
 export { LiveSend, LiveEmotePack, LiveEmoteCell } from "live_send.slint";
 export { LiveRank, LiveRankRow } from "live_rank.slint";
+// 关注的直播（#575）。
+import { LiveFollowPage } from "live_follow.slint";
+export { LiveFollow } from "live_follow.slint";
+export { LiveFollowUp } from "live_page.slint";
 // 直播「全部标签」（#572）。
 import { LiveAreaPage } from "live_area.slint";
 export { LiveTags, LiveTagItem } from "live_area.slint";
@@ -135,6 +139,7 @@ export { FollowType } from "follow_type.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
+export { DownloadPanel, DownloadRow, DownloadQuality } from "download_panel.slint";
 import { FavEditPage, FavFolderSortPage, FavItemSortPage } from "fav_edit.slint";
 import { Sponsor } from "sponsor.slint";
 export { FavEdit, FavFolderSort, FavItemSort } from "fav_edit.slint";
@@ -773,7 +778,7 @@ export component AppWindow inherits Window {
 
                 VerticalLayout {
                     visible: current-tab == 2;
-                    HotEntrances {
+                    if PopularFeed.show-entrances: HotEntrances {
                         rank => {
                             // Flutter：首页有分区标签就切过去。
                             current-tab = 3;
@@ -1264,6 +1269,14 @@ export component AppWindow inherits Window {
 
         // 直播「全部标签」（#572）。
         if page == 64: LiveAreaPage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 关注的直播（#575）。
+        LiveFollowPage {
+            visible: page == 74;
             back => {
                 root.back();
             }

@@ -99,12 +99,6 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     })
 }
 
-fn toast(text: &str) {
-    if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
-        crate::toast::show(&app, text, false);
-    }
-}
-
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let live_model = std::rc::Rc::new(VecModel::default());
@@ -116,7 +110,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.set_show_live(prefs.show_live);
     ui.set_right(prefs.right);
     ui.on_toggle_live(toggle_live);
-    ui.on_live_follow(|| toast("「直播关注」还没迁移到这个版本"));
+    ui.on_live_follow(crate::feeds::live_follow::open);
     ui.on_pick(pick);
     ui.on_space(space);
     ui.on_load_more(|| load(false));

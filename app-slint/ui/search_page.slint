@@ -45,6 +45,9 @@ export global SearchFeed {
     in property <FeedPhase> trending-phase: FeedPhase.loading;
     in property <string> trending-error;
     in property <[HotWord]> discover;
+    // 设置「大家都在搜」「搜索发现」（#624），打开搜索页时由 Rust 写入。
+    in property <bool> show-trending: true;
+    in property <bool> show-discover: true;
     in property <FeedPhase> discover-phase: FeedPhase.loading;
     in property <string> discover-error;
     in property <[string]> history;
@@ -370,7 +373,8 @@ export component SearchPage inherits Rectangle {
         }
     }
 
-    property <bool> wide: self.width >= 840px;
+    // 两块榜单都关了时基线横屏也只有历史一栏。
+    property <bool> wide: self.width >= 840px && (SearchFeed.show-trending || SearchFeed.show-discover);
     property <bool> show-suggest: input.text != "" && SearchFeed.suggestions.length > 0;
 
     VerticalLayout {
@@ -496,30 +500,33 @@ export component SearchPage inherits Rectangle {
                     VerticalLayout {
                         alignment: start;
                         spacing: 6px;
-                        SectionHeader {
-                            title: "大家都在搜";
-                            Rectangle { }
+                        if SearchFeed.show-trending: VerticalLayout {
+                            spacing: 6px;
+                            SectionHeader {
+                                title: "大家都在搜";
+                                Rectangle { }
 
-                            TextLink {
-                                y: (parent.height - self.height) / 2;
-                                text: "刷新";
-                                icon: @image-url("icons/refresh.svg");
-                                tint: Theme.on-surface-variant;
-                                clicked => {
-                                    SearchFeed.refresh-trending();
+                                TextLink {
+                                    y: (parent.height - self.height) / 2;
+                                    text: "刷新";
+                                    icon: @image-url("icons/refresh.svg");
+                                    tint: Theme.on-surface-variant;
+                                    clicked => {
+                                        SearchFeed.refresh-trending();
+                                    }
                                 }
                             }
-                        }
 
-                        HotBoard {
-                            words: SearchFeed.trending;
-                            phase: SearchFeed.trending-phase;
-                            error: SearchFeed.trending-error;
-                            picked(k) => {
-                                root.do-submit(k);
-                            }
-                            retry => {
-                                SearchFeed.refresh-trending();
+                            HotBoard {
+                                words: SearchFeed.trending;
+                                phase: SearchFeed.trending-phase;
+                                error: SearchFeed.trending-error;
+                                picked(k) => {
+                                    root.do-submit(k);
+                                }
+                                retry => {
+                                    SearchFeed.refresh-trending();
+                                }
                             }
                         }
 
@@ -529,34 +536,37 @@ export component SearchPage inherits Rectangle {
                             }
                         }
 
-                        Rectangle {
-                            height: 18px;
-                        }
+                        if SearchFeed.show-discover: VerticalLayout {
+                            spacing: 6px;
+                            Rectangle {
+                                height: 18px;
+                            }
 
-                        SectionHeader {
-                            title: "搜索发现";
-                            Rectangle { }
+                            SectionHeader {
+                                title: "搜索发现";
+                                Rectangle { }
 
-                            TextLink {
-                                y: (parent.height - self.height) / 2;
-                                text: "刷新";
-                                icon: @image-url("icons/refresh.svg");
-                                tint: Theme.on-surface-variant;
-                                clicked => {
-                                    SearchFeed.refresh-discover();
+                                TextLink {
+                                    y: (parent.height - self.height) / 2;
+                                    text: "刷新";
+                                    icon: @image-url("icons/refresh.svg");
+                                    tint: Theme.on-surface-variant;
+                                    clicked => {
+                                        SearchFeed.refresh-discover();
+                                    }
                                 }
                             }
-                        }
 
-                        HotBoard {
-                            words: SearchFeed.discover;
-                            phase: SearchFeed.discover-phase;
-                            error: SearchFeed.discover-error;
-                            picked(k) => {
-                                root.do-submit(k);
-                            }
-                            retry => {
-                                SearchFeed.refresh-discover();
+                            HotBoard {
+                                words: SearchFeed.discover;
+                                phase: SearchFeed.discover-phase;
+                                error: SearchFeed.discover-error;
+                                picked(k) => {
+                                    root.do-submit(k);
+                                }
+                                retry => {
+                                    SearchFeed.refresh-discover();
+                                }
                             }
                         }
                     }

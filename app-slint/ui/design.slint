@@ -1,7 +1,8 @@
 // 设计规格 v1.0（#700，`docs/design/KiliKili-Figma-Spec-v1.0.md`）的令牌：
 // 语义色浅深两套、字号表、首页与详情页用到的尺寸。
 //
-// 只给按规格重做过的页面用（首页推荐、视频详情 / 播放、底栏）；其余页面
+// 只给按规格重做过的页面用（首页推荐、视频详情 / 播放、底栏；#702 起加上
+// 动态与「我的」，规格见 `docs/design/KiliKili-Dynamics-Mine-Spec-v1.0.md`）；其余页面
 // 仍走 `Theme` 的 Material 配色，换令牌另开单。深浅跟 `Theme.dark`（系统 /
 // 「我的」页的切换），不跟「应用主题」的种子色——规格把强调色定死了。
 //
@@ -27,6 +28,11 @@ export global Design {
     out property <color> scrim: #000000b8;
     // 悬停（桌面）：规格没给，取 Pressed 的一半力度。
     out property <color> hover: dark ? #ffffff0d : #19191d0a;
+    // 「动态与我的」规格（#702）：账户卡底、等级徽章底、观看进度轨道。规格只给了
+    // 浅色，深色是照 Canvas / Panel 的明度推的。
+    out property <color> account-card: dark ? #2A1D23 : #F6E8ED;
+    out property <color> level-badge: dark ? #4A2535 : #F0CDDA;
+    out property <color> track: dark ? #3A3A44 : #DADAE0;
 
     // ---- 字体 ----
     // 字标与时间码用 Inter（系统没装时回退到默认字体）；中文跟系统。
@@ -62,6 +68,13 @@ export global Type {
     public pure function nav-label(compact: bool) -> TypeStyle {
         return compact ? { size: 11px, line: 14px, weight: 500 } : { size: 13px, line: 18px, weight: 500 };
     }
+    // 页面标题（动态 / 我的，#702）。
+    public pure function page-title(compact: bool) -> TypeStyle {
+        return compact ? { size: 22px, line: 30px, weight: 700 } : { size: 24px, line: 32px, weight: 700 };
+    }
+    // 分组标题（关注的 UP 主、继续观看…）与动态的作者名（#702）。
+    out property <TypeStyle> group: { size: 18px, line: 24px, weight: 700 };
+    out property <TypeStyle> author: { size: 15px, line: 20px, weight: 700 };
     out property <TypeStyle> section: { size: 16px, line: 22px, weight: 500 };
     out property <TypeStyle> related-title: { size: 14px, line: 20px, weight: 500 };
     out property <TypeStyle> tab: { size: 14px, line: 20px, weight: 500 };

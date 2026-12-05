@@ -1,0 +1,174 @@
+// 动态与「我的」两页共用的零件（设计规格「动态与我的 v1.0」，#702）：根页顶栏、
+// 页面标题、40 × 40 圆形图标按钮、强调色胶囊按钮、面板底、观看进度轨道。
+//
+// 只摆，不判：数值都来自 `Design` / `Type`（ui/design.slint）。
+import { Design, Type } from "design.slint";
+
+// 面板底：Panel 色、细描边、可设圆角。
+export component Panel inherits Rectangle {
+    in property <length> radius: 16px;
+    border-radius: radius;
+    background: Design.panel;
+    border-width: 1px;
+    border-color: Design.border-subtle;
+}
+
+// 顶栏右侧的圆形图标按钮（同首页手机搜索按钮：40 × 40、图标 20）。
+export component RoundIconButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: touch.pressed ? Design.pressed
+        : root.selected ? Design.level-badge
+        : touch.has-hover ? Design.hover : Design.panel;
+    Image {
+        source: root.icon;
+        colorize: root.selected ? Design.accent : Design.text-primary;
+        width: 20px;
+        height: 20px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 根页顶栏：手机高 48、左右 16，桌面高 64、左右 32（同首页）。左边 KiliKili
+// 字标，右边放各页自己的按钮（`@children`，从右往左排在一行里）。
+export component RootTopBar inherits Rectangle {
+    in property <bool> compact;
+    height: compact ? 48px : 64px;
+
+    Text {
+        x: root.compact ? 16px : 32px;
+        text: "KiliKili";
+        color: Design.accent;
+        font-family: Design.latin-family;
+        font-size: Type.wordmark(root.compact).size;
+        font-weight: Type.wordmark(root.compact).weight;
+        vertical-alignment: center;
+    }
+
+    HorizontalLayout {
+        x: parent.width - (root.compact ? 16px : 32px) - self.width;
+        width: self.preferred-width;
+        y: (parent.height - self.height) / 2;
+        height: 40px;
+        spacing: 8px;
+        alignment: end;
+        @children
+    }
+}
+
+// 页面标题（手机 22 / 30、桌面 24 / 32，Bold）。
+export component PageTitle inherits Text {
+    in property <bool> compact;
+    color: Design.text-primary;
+    font-size: Type.page-title(root.compact).size;
+    font-weight: Type.page-title(root.compact).weight;
+    height: Type.page-title(root.compact).line;
+    vertical-alignment: center;
+}
+
+// 分组标题行：左边 18 / 24 Bold 标题，右边可选「全部 ›」。
+export component GroupHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> more;
+    callback more-clicked();
+    height: Type.group.line;
+    Text {
+        x: 0;
+        text: root.title;
+        color: Design.text-primary;
+        font-size: Type.group.size;
+        font-weight: Type.group.weight;
+        vertical-alignment: center;
+    }
+
+    if root.more != "": Rectangle {
+        x: parent.width - self.width;
+        width: more-row.preferred-width;
+        more-row := HorizontalLayout {
+            spacing: 2px;
+            Text {
+                text: root.more;
+                color: more-touch.has-hover ? Design.accent : Design.text-secondary;
+                font-size: Type.meta.size;
+                vertical-alignment: center;
+            }
+
+            Image {
+                source: @image-url("icons/chevron_right.svg");
+                colorize: Design.text-secondary;
+                width: 14px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+
+        more-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.more-clicked();
+            }
+        }
+    }
+}
+
+// 强调色胶囊按钮（「发布」：64 × 32）。
+export component AccentPill inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon;
+    callback clicked();
+    width: 64px;
+    height: 32px;
+    border-radius: 16px;
+    background: touch.pressed ? Design.accent.darker(0.15) : Design.accent;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 4px;
+        if root.has-icon: Image {
+            source: root.icon;
+            colorize: Design.on-accent;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: Design.on-accent;
+            font-size: Type.tab.size;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 观看进度轨道：高 4、圆角 2，轨道 #DADAE0、已播强调色。
+export component ProgressTrack inherits Rectangle {
+    in property <float> ratio;
+    height: 4px;
+    border-radius: 2px;
+    background: Design.track;
+    Rectangle {
+        x: 0;
+        width: parent.width * max(0, min(1, root.ratio));
+        height: parent.height;
+        border-radius: 2px;
+        background: Design.accent;
+    }
+}

@@ -308,8 +308,9 @@ export component AppWindow inherits Window {
     preferred-height: 760px;
     min-width: 360px;
     min-height: 480px;
-    // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），其余页面照旧。
-    background: page == 0 || page == 5 ? Design.canvas : Theme.surface;
+    // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），动态与我的同样
+    // （#702），其余页面照旧。
+    background: page == 0 || page == 5 || page == 39 || page == 10 ? Design.canvas : Theme.surface;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
     // 字号的文字（Slint 的默认字体）；写了 font-size 的文字不跟字号倍数走。
     in property <string> app-font-family;
@@ -1015,9 +1016,8 @@ export component AppWindow inherits Window {
             // 「我的」常驻（visible 切换）：从详情页返回时横条的滚动位置还在。
             MinePage {
                 visible: page == 10;
-                back => {
-                    root.back();
-                }
+                compact: root.compact;
+                bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
             }
 
             // 观看记录与它的搜索页常驻（visible 切换）：从详情页返回时列表、
@@ -1235,8 +1235,10 @@ export component AppWindow inherits Window {
             // 动态（#490）：常驻，从详情页 / 空间返回时各标签的列表与滚动位置还在。
             dyn-page := DynPage {
                 visible: page == 39;
-                back => {
-                    root.back();
+                compact: root.compact;
+                bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
+                search => {
+                    open-page(3);
                 }
             }
 

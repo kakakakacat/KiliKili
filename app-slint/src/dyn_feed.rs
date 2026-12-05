@@ -263,6 +263,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         _ => crate::dyn_menu::like(t, i),
     });
     ui.on_more(crate::dyn_menu::open);
+    // 桌面右栏「快捷入口」的话题（#702）。
+    ui.on_topics(crate::topic::open_rcmd);
     ui.on_login(|| {
         if let Some(app) = window() {
             app.invoke_open_page(crate::login::LOGIN_PAGE);

@@ -62,17 +62,6 @@ enum Tab {
 }
 
 impl Tab {
-    /// 基线 `MineTabType` 的下标（设置项 `mineTabs` 存的就是它）。
-    fn from_index(i: i64) -> Option<Self> {
-        Some(match i {
-            0 => Self::Fav,
-            1 => Self::History,
-            2 => Self::Later,
-            3 => Self::Sub,
-            _ => return None,
-        })
-    }
-
     fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "favorite" => Self::Fav,
@@ -208,7 +197,7 @@ pub fn install(
         }
     });
 
-    let tabs = configured_tabs(&store);
+    let tabs = configured_tabs();
     let strips: Vec<Strip> = tabs
         .into_iter()
         .map(|tab| Strip {
@@ -227,6 +216,16 @@ pub fn install(
         .collect();
     let strip_model = Rc::new(VecModel::default());
     ui.set_strips(ModelRc::from(strip_model.clone()));
+    // 「继续观看」「稍后再看」两块各取哪条横条（#702）；没有时为 -1。
+    let index_of = |t: Tab| {
+        strips
+            .iter()
+            .position(|st| st.tab == t)
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(-1)
+    };
+    ui.set_history_strip(index_of(Tab::History));
+    ui.set_later_strip(index_of(Tab::Later));
     let mut state = State {
         window: app.as_weak(),
         rt,
@@ -245,20 +244,16 @@ pub fn install(
     STATE.set(Some(state));
 }
 
-/// 要显示的横条：设置项 `mineTabs`，调试变量 `KK_MINE_TABS` 优先；都没有时
-/// 只有「我的收藏」（基线 `MineTabType.kDefault`）。
-fn configured_tabs(store: &Store) -> Vec<Tab> {
+/// 要取的横条。设计规格「动态与我的 v1.0」（#702）把页面定成固定的「继续观看」
+/// （观看记录）与「稍后再看」（桌面）两块，收藏与订阅改走快捷工具条和设置区，
+/// 所以不再按设置项 `mineTabs` 摆横条。调试变量 `KK_MINE_TABS` 仍可改。
+fn configured_tabs() -> Vec<Tab> {
     let picked: Vec<Tab> = match std::env::var("KK_MINE_TABS") {
         Ok(v) => v
             .split(',')
             .filter_map(|n| Tab::from_name(n.trim()))
             .collect(),
-        Err(_) => store
-            .settings()
-            .mine_tabs()
-            .into_iter()
-            .filter_map(Tab::from_index)
-            .collect(),
+        Err(_) => vec![Tab::History, Tab::Later],
     };
     let mut tabs = Vec::new();
     for t in picked {
@@ -892,7 +887,8 @@ fn stat(i: i32) {
     }
 }
 
-/// 入口行。离线缓存不看登录态（#650）；其余未登录时什么也不做，
+/// 快捷工具条与设置区：0 离线缓存、1 观看记录、2 我的订阅、3 稍后再看、
+/// 4 我的收藏（#702）。离线缓存不看登录态（#650）；其余未登录时什么也不做，
 /// 同基线。
 fn action(i: i32) {
     if i == 0 {
@@ -907,7 +903,15 @@ fn action(i: i32) {
     match i {
         1 => open_history(),
         2 => crate::sub::open(),
+        4 => open_fav(),
         _ => open_later(),
+    }
+}
+
+/// 打开收藏页（#702 起快捷工具条的「我的收藏」）。
+fn open_fav() {
+    if let Some(app) = window() {
+        app.invoke_open_page(crate::fav::FAV_PAGE);
     }
 }
 
@@ -932,11 +936,7 @@ fn strip_open(i: i32) {
     match tab {
         Some(Tab::History) => open_history(),
         Some(Tab::Later) => open_later(),
-        Some(Tab::Fav) => {
-            if let Some(app) = window() {
-                app.invoke_open_page(crate::fav::FAV_PAGE);
-            }
-        }
+        Some(Tab::Fav) => open_fav(),
         Some(Tab::Sub) => crate::sub::open(),
         None => {}
     }

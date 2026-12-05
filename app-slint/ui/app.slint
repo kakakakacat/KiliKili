@@ -319,19 +319,38 @@ component DynEntry inherits Rectangle {
     }
 }
 
+// 首页标签（基线 `HomePage` 的 TabBar）：胶囊里图标 18、间距 6、文字，左右内边距 12。
 component TabChip inherits Rectangle {
     in property <string> label;
+    in property <image> icon;
     in property <bool> selected;
     callback clicked();
+    property <color> foreground: selected ? Theme.on-primary : Theme.on-surface-variant;
     height: 32px;
-    width: label-text.preferred-width + 24px;
+    width: row.preferred-width;
     border-radius: self.height / 2;
     background: selected ? Theme.primary : Theme.surface-container-highest;
     animate background { duration: 150ms; }
-    label-text := Text {
-        text: label;
-        color: selected ? Theme.on-primary : Theme.on-surface-variant;
-        font-size: 14px;
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+        Image {
+            source: root.icon;
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            colorize: root.foreground;
+        }
+
+        Text {
+            text: root.label;
+            color: root.foreground;
+            font-size: 14px;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+        }
     }
 
     TouchArea {
@@ -658,6 +677,15 @@ export component AppWindow inherits Window {
     }
 
     property <[string]> tabs: ["直播", "推荐", "热门", "分区", "番剧", "影视"];
+    // 与 `tabs` 一一对应（基线 `HomeTabType` 的 Material 图标，outlined 版）。
+    property <[image]> tab-icons: [
+        @image-url("icons/home_tab_live.svg"),
+        @image-url("icons/home_tab_rcmd.svg"),
+        @image-url("icons/home_tab_hot.svg"),
+        @image-url("icons/home_tab_rank.svg"),
+        @image-url("icons/home_tab_bangumi.svg"),
+        @image-url("icons/home_tab_cinema.svg"),
+    ];
 
     forward-focus: keys;
 
@@ -756,26 +784,33 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                // 标签栏：高 42，上边距 4。
-                HorizontalLayout {
+                // 标签栏：高 42，上边距 4。带图标后手机上一行放不下，与基线
+                //（可滚动的 TabBar）一样能左右拖。
+                tab-strip := Flickable {
                     height: 46px;
-                    padding-top: 4px;
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    spacing: 8px;
-                    alignment: start;
-                    for label[i] in tabs: TabChip {
-                        y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                        label: label;
-                        selected: i == current-tab;
-                        clicked => {
-                            if current-tab == i {
-                                // 再点一次当前标签 = 刷新。与 Flutter 不同：Flutter 只回到
-                                // 顶部、不刷新（`HomeController.animateToTop`），见
-                                // docs/qa/slint-regression-m1-m2.md「可后补」。
-                                refresh-current();
+                    viewport-width: max(self.width, tab-row.preferred-width);
+                    viewport-height: self.height;
+                    tab-row := HorizontalLayout {
+                        height: tab-strip.height;
+                        padding-top: 4px;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 8px;
+                        alignment: start;
+                        for label[i] in tabs: TabChip {
+                            y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                            label: label;
+                            icon: root.tab-icons[i];
+                            selected: i == current-tab;
+                            clicked => {
+                                if current-tab == i {
+                                    // 再点一次当前标签 = 刷新。与 Flutter 不同：Flutter 只回到
+                                    // 顶部、不刷新（`HomeController.animateToTop`），见
+                                    // docs/qa/slint-regression-m1-m2.md「可后补」。
+                                    refresh-current();
+                                }
+                                current-tab = i;
                             }
-                            current-tab = i;
                         }
                     }
                 }

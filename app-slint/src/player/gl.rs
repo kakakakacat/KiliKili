@@ -164,6 +164,10 @@ struct SkiaState {
     blend_equation: [i32; 2],
     scissor: [i32; 4],
     pixel_store: Vec<(u32, i32)>,
+    /// Skia 也缓存清屏色：mpv 用黑色清自己的纹理后不还原，Skia 以为还是窗口
+    /// 底色，结果整个窗口底色（包括状态栏那一条）都被清成黑的（#448 真机）。
+    clear_color: [f32; 4],
+    clear_stencil: i32,
 }
 
 /// `GL_OES_EGL_image_external`：mediacodec 出来的帧是这种纹理。
@@ -235,6 +239,12 @@ impl SkiaState {
                 ],
                 scissor,
                 pixel_store,
+                clear_color: {
+                    let mut c = [0.0; 4];
+                    gl.get_parameter_f32_slice(glow::COLOR_CLEAR_VALUE, &mut c);
+                    c
+                },
+                clear_stencil: gl.get_parameter_i32(glow::STENCIL_CLEAR_VALUE),
             }
         }
     }
@@ -280,6 +290,9 @@ impl SkiaState {
             for &(param, value) in &self.pixel_store {
                 gl.pixel_store_i32(param, value);
             }
+            let [r, g, b, a] = self.clear_color;
+            gl.clear_color(r, g, b, a);
+            gl.clear_stencil(self.clear_stencil);
         }
     }
 }

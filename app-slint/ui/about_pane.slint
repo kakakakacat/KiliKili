@@ -1,0 +1,340 @@
+// 关于（#627，设置首页第 10 类；横屏在右栏、竖屏进分类二级页 81）。对应
+// Flutter `AboutPage`（lib/pages/about/view.dart）。
+//
+// 每一行点了、长按了做什么都在 Rust（src/settings/about.rs）；这里只摆放，并把
+// 「长按 / 右键」翻成回调。右键只在桌面端算（基线 `onSecondaryTap` 移动端为
+// null）。导入 / 导出与重置的对话框走设置页的对话框层（settings_page.slint）。
+
+import { Theme } from "theme.slint";
+
+export global About {
+    // 「当前版本」右边的字。
+    in property <string> version;
+    // 「Build Time: …\nCommit Hash: …」两行。
+    in property <string> build-text;
+    // 「清除缓存」副标题里的大小；没算完时为空。
+    in property <string> cache-size;
+    in property <bool> android;
+    in property <bool> desktop;
+    in property <string> source-url;
+    in property <string> upstream-url;
+
+    // Logo：点（连点 5 次弹链接输入框）与右键（桌面直接弹）。
+    callback logo-tap();
+    callback logo-secondary();
+    callback check-update();
+    callback copy-version();
+    callback open-commit();
+    callback copy-commit();
+    // 0 源码、1 基于 PiliPlus、2 开源许可证、3 问题反馈。
+    callback open-link(int);
+    callback link-verify();
+    callback open-logs();
+    callback clear-logs();
+    callback clear-cache();
+    callback accounts();
+    callback settings();
+    callback data();
+    callback reset();
+}
+
+// 一行（基线 `ListTile`）：leading 图标、标题、副标题、右边的字或箭头。
+// `long-press` 时按住 500ms 算长按（松开不再算点按），桌面端右键同长按。
+component AboutTile inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <int> title-size: 16;
+    in property <string> subtitle;
+    in property <string> trailing;
+    in property <bool> arrow;
+    in property <bool> long-press;
+    callback clicked();
+    callback long-pressed();
+    property <bool> armed;
+    property <bool> swallow-click;
+
+    height: max(56px, box.preferred-height);
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if root.long-press {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.armed = true;
+                } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    if About.desktop {
+                        root.long-pressed();
+                    }
+                } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    root.armed = false;
+                }
+            }
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.long-pressed();
+        }
+    }
+
+    box := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 24px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 24px;
+                height: 24px;
+                source: root.icon;
+                colorize: Theme.on-surface-variant;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-size: root.title-size * 1px;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: 13px;
+                color: Theme.outline;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.trailing != "": VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.trailing;
+                font-size: 13px;
+                color: Theme.outline;
+            }
+        }
+        if root.arrow: VerticalLayout {
+            alignment: center;
+            Image {
+                width: 16px;
+                height: 16px;
+                source: @image-url("icons/arrow_forward.svg");
+                colorize: Theme.outline;
+            }
+        }
+    }
+}
+
+export component AboutPane inherits Rectangle {
+    Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        // 基线 ListView 底下留 100。
+        content-height: list.preferred-height + 100px;
+        list := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: self.preferred-height;
+            alignment: start;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 150px;
+                    height: 150px;
+                    Image {
+                        width: 150px;
+                        height: 150px;
+                        source: @image-url("icons/logo.png");
+                    }
+
+                    TouchArea {
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && About.desktop {
+                                About.logo-secondary();
+                            }
+                        }
+                        clicked => {
+                            About.logo-tap();
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                padding-bottom: 8px;
+                spacing: 4px;
+                Text {
+                    text: "KiliKili";
+                    font-size: 16px;
+                    font-weight: 500;
+                    color: Theme.on-surface;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "使用 Slint 开发的B站第三方客户端";
+                    font-size: 14px;
+                    color: Theme.outline;
+                    horizontal-alignment: center;
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/commit.svg");
+                title: "当前版本";
+                trailing: About.version;
+                long-press: true;
+                clicked => {
+                    About.check-update();
+                }
+                long-pressed => {
+                    About.copy-version();
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/info.svg");
+                title: About.build-text;
+                title-size: 14;
+                long-press: true;
+                clicked => {
+                    About.open-commit();
+                }
+                long-pressed => {
+                    About.copy-commit();
+                }
+            }
+
+            // 基线 Divider(thickness: 1, height: 30)。
+            Rectangle {
+                height: 30px;
+                Rectangle {
+                    height: 1px;
+                    background: Theme.outline-variant;
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/code.svg");
+                title: "Source Code";
+                subtitle: About.source-url;
+                clicked => {
+                    About.open-link(0);
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/call_split.svg");
+                title: "基于 PiliPlus";
+                subtitle: About.upstream-url;
+                clicked => {
+                    About.open-link(1);
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/gavel.svg");
+                title: "开源许可证";
+                subtitle: "GNU GPL v3.0 · 非官方客户端，与哔哩哔哩无关";
+                clicked => {
+                    About.open-link(2);
+                }
+            }
+
+            if About.android: AboutTile {
+                icon: @image-url("icons/link.svg");
+                title: "打开受支持的链接";
+                arrow: true;
+                clicked => {
+                    About.link-verify();
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/feedback.svg");
+                title: "问题反馈";
+                arrow: true;
+                clicked => {
+                    About.open-link(3);
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/bug_report.svg");
+                title: "错误日志";
+                subtitle: "长按清除日志";
+                arrow: true;
+                long-press: true;
+                clicked => {
+                    About.open-logs();
+                }
+                long-pressed => {
+                    About.clear-logs();
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/delete_outline.svg");
+                title: "清除缓存";
+                subtitle: "图片及网络缓存 " + About.cache-size;
+                clicked => {
+                    About.clear-cache();
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/import_export.svg");
+                title: "导入/导出登录信息";
+                clicked => {
+                    About.accounts();
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/import_export.svg");
+                title: "导入/导出设置";
+                clicked => {
+                    About.settings();
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/archive.svg");
+                title: "导入/导出所有数据";
+                clicked => {
+                    About.data();
+                }
+            }
+
+            AboutTile {
+                icon: @image-url("icons/settings_backup_restore.svg");
+                title: "重置所有设置";
+                clicked => {
+                    About.reset();
+                }
+            }
+        }
+    }
+}

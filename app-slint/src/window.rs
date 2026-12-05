@@ -113,6 +113,17 @@ pub fn save() {
     });
 }
 
+/// 忘掉记下的窗口几何（关于页「重置所有设置」两档都清，#627；基线窗口大小存在
+/// `setting` 箱里）。当前的样子当作「已存」，退出时不再写回；之后再挪动、改大小
+/// 才重新记。
+pub fn forget() {
+    STATE.with_borrow_mut(|s| {
+        let Some(s) = s.as_mut() else { return };
+        s.store.remove(KEY);
+        s.loaded = s.current;
+    });
+}
+
 fn install_events(app: &AppWindow) {
     let weak = app.as_weak();
     app.window()

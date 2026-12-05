@@ -128,6 +128,9 @@ export { WhisperSetting } from "whisper_setting.slint";
 import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
 import { SettingsPage, SettingCategoryPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
 export { SettingsUi, SettingCategory, SettingItem, SettingBuvidRow } from "settings_page.slint";
+export { About } from "about_pane.slint";
+import { AppUpdateLayer, AppUpdate } from "app_update.slint";
+export { AppUpdate } from "app_update.slint";
 import { SpeedSettingPage, FsScSettingPage, SpeedSetting, FsScSetting } from "play_sub_settings.slint";
 export { SpeedSetting, FsScSetting } from "play_sub_settings.slint";
 import { BarSettingPage, BarSetting } from "bar_set.slint";
@@ -1753,6 +1756,12 @@ export component AppWindow inherits Window {
 
         // 发评 / 发动态反诈的检查结果（#612，src/antifraud.rs）。
         AntifraudLayer {
+            width: 100%;
+            height: 100%;
+        }
+
+        // 新版本弹框（#627，src/update_dialog.rs），叠在所有页面上面。
+        if AppUpdate.shown: AppUpdateLayer {
             width: 100%;
             height: 100%;
         }

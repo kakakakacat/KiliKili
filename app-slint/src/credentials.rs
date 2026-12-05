@@ -10,8 +10,8 @@
 //!
 //! 从 Flutter 导入：启动时设 `KK_IMPORT_ACCOUNTS=<account.json>`（Flutter
 //! 「导出数据」zip 里的那一份），可再加 `KK_IMPORT_SETTINGS=<setting.json>`
-//! 一并带上设备 buvid。导入前自动备份，失败不改动任何东西。界面入口随设置
-//! 页的导入 / 导出（模块 5），#409 的账号管理页没有做。
+//! 一并带上设备 buvid。导入前自动备份，失败不改动任何东西。界面入口在关于页的
+//! 「导入/导出登录信息」与「导入/导出所有数据」（#627，`settings/about.rs`）。
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -81,6 +81,12 @@ impl CredentialStore {
 
     pub fn anonymous(&self) -> AnonymousIds {
         self.lock().anonymous.clone()
+    }
+
+    /// 整份凭据的副本（关于页导出登录信息、导入 / 重置前取当前值，#627）。
+    /// **里面是明文凭据**，只交给用户选的去处。
+    pub fn snapshot(&self) -> Credentials {
+        self.lock().clone()
     }
 
     /// 接口 `api`（Dart `Api.*` 原值）该用的账号；槽位指向未登录身份、或

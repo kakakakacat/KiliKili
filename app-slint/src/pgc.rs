@@ -10,6 +10,9 @@
 //! 动（thread_local），跨线程只传 `Send` 的数据。
 //!
 //! 「最近追番 / 追剧」要登录，#334 先做未登录，这里没有。
+//!
+//! 「推荐」右边的「查看更多」进索引页（#657，`pgc_index.rs`），推荐卡片的
+//! 数据与封面贴图也给那边复用。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -69,7 +72,7 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 /// 跨线程传回来的卡片数据（`PgcCard` 里有 `Image`，不是 `Send`）。
 #[derive(Debug, Clone)]
-struct CardData {
+pub(crate) struct CardData {
     title: String,
     badge: String,
     corner: String,
@@ -131,6 +134,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_retry(|i| tab_index(i).map_or((), retry));
     ui.on_load_more(|i| tab_index(i).map_or((), load_more));
     ui.on_retry_timeline(|i| tab_index(i).map_or((), refresh_timeline));
+    // 「查看更多」：番剧进单个索引，影视进分标签的索引（#657）。
+    ui.on_open_index(|i| crate::pgc_index::open(tab_index(i) == Some(1)));
     ui.on_timeline_day(|i, d| {
         if let (Some(i), Ok(d)) = (tab_index(i), usize::try_from(d)) {
             load_covers(i, Target::Day(d), 0);
@@ -398,7 +403,7 @@ fn cover_url(cover: Option<&str>) -> String {
 }
 
 /// 推荐卡片，对应 `PgcCardVPgcIndex`：右上角标、左上排名、底部「更新至」。
-fn index_card(item: &PgcIndexItem) -> CardData {
+pub(crate) fn index_card(item: &PgcIndexItem) -> CardData {
     CardData {
         title: item.title.clone().unwrap_or_default(),
         badge: item.badge.clone().unwrap_or_default(),
@@ -443,7 +448,7 @@ fn day_data(day: &TimelineDay) -> DayData {
     }
 }
 
-fn to_card(c: CardData) -> PgcCard {
+pub(crate) fn to_card(c: CardData) -> PgcCard {
     PgcCard {
         title: c.title.into(),
         badge: c.badge.into(),
@@ -498,7 +503,7 @@ fn load_covers(i: usize, target: Target, from: usize) {
 }
 
 /// 只有那一行的封面地址仍是这张图时才贴：刷新后同一行可能已经换了条目。
-fn set_cover(model: &VecModel<PgcCard>, row: usize, url: &str, px: &Pixels) {
+pub(crate) fn set_cover(model: &VecModel<PgcCard>, row: usize, url: &str, px: &Pixels) {
     if let Some(mut card) = model.row_data(row)
         && card.cover_url.as_str() == url
     {

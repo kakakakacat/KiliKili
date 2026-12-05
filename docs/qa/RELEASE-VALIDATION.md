@@ -263,13 +263,15 @@ macOS 使用完整宿主，Android / iOS 使用独立探针；不可将探针安
 ### Slint Android 正式工程（#448）
 
 APK 由 `app-slint/android-build.sh` 打（本机或手动触发 `app-slint-android.yml`），
-应用 ID `io.github.kakacat.kilikili.slint.dev`，与 Flutter 版并存。第一段只接了
-打包、日志、私有目录、剪贴板、返回键和极验 WebView；libmpv、文件选择、系统
-分享、安全区域、前后台与横竖屏仍按 #448 推进，那些路径出问题不算本项失败。
+应用 ID `io.github.kakacat.kilikili.slint.dev`，与 Flutter 版并存。第一段接了
+打包、日志、私有目录、剪贴板、返回键和极验 WebView；第二段接了 libmpv（与
+Flutter 版同一份 media_kit 构建）与播放的前后台。文件选择、系统分享、横竖屏
+与全屏、画中画仍按 #448 推进，那些路径出问题不算本项失败。
 
 | ID | 优先级 | 路径 | 操作与通过标准 |
 |---|---|---|---|
 | SL11 | P0 | Android 手机 / 平板，Slint 验证包：安装、首页、登录（#448、#410） | 覆盖安装后能启动到首页并出封面，中文与 emoji 不是方块；`adb logcat -s KiliKili` 能看到宿主日志；二级页按系统返回键回到上一页，首页按返回键退到桌面；扫码、Cookie、密码、短信登录都能存账号，杀进程重开仍是登录态（凭据在应用私有目录）；密码 / 短信要求人机验证时弹出全屏极验页，完成后回到 Slint 并继续登录，按返回键或页内「关闭」能取消且可重开；复制链接后到别的 app 能粘贴 |
+| SL12 | P0 | Android 手机 / 平板，Slint 验证包：播放与前后台（#448，ADR-004） | 点播、直播都能出画面出声，画面方向正确（不上下颠倒）；`adb logcat -s KiliKili` 里没有「JavaVM 没交给 FFmpeg」，开播后的 `[player] hwdec-current=` 为 `mediacodec` 而不是 `mediacodec-copy`。设置里「后台继续播放」关着时：播放中按 Home 键退后台即暂停，切回来接着播，画面回来、进度不归零；自己先暂停再退后台，切回来仍是暂停。开着时：退后台继续出声，切回来画面恢复、进度连续。锁屏再解锁同上。直播退后台再回来回到直播点 |
 
 ### 「我的」卡片与工具胶囊（#262）
 

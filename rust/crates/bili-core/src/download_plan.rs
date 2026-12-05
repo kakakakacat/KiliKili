@@ -29,7 +29,23 @@ pub const DURL_FALLBACK_QUALITY: i64 = 32;
 /// `quality_pithy_description`。表里没有的给代码数字（基线 `fromId`）。
 #[must_use]
 pub fn video_quality_short_label(code: i64) -> String {
-    let label = match code {
+    video_quality_short_name(code).map_or_else(|| code.to_string(), str::to_owned)
+}
+
+/// 离线缓存卡片右上角的画质角标（基线 `BiliDownloadEntryInfo.qaBadge`）：
+/// 认得 `video_quality` 就用它的短名，否则（或没有）用条目里存的
+/// `quality_pithy_description`。
+#[must_use]
+pub fn entry_quality_badge(video_quality: Option<i64>, pithy: &str) -> String {
+    video_quality
+        .and_then(video_quality_short_name)
+        .unwrap_or(pithy)
+        .to_owned()
+}
+
+/// 画质短名表（基线 `VideoQuality.safeFromCode(code)?.shortDesc`）。
+fn video_quality_short_name(code: i64) -> Option<&'static str> {
+    Some(match code {
         129 => "HDR Vivid",
         127 => "8K",
         126 => "杜比",
@@ -44,9 +60,8 @@ pub fn video_quality_short_label(code: i64) -> String {
         32 => "480P",
         16 => "360P",
         6 => "240P",
-        _ => return code.to_string(),
-    };
-    label.to_owned()
+        _ => return None,
+    })
 }
 
 /// DASH 的一条流（写进 `index.json` 的 `video` / `audio`）。
@@ -229,6 +244,14 @@ mod tests {
             cdn: CdnService::BaseUrl,
             ..PlayPrefs::default()
         }
+    }
+
+    #[test]
+    fn entry_quality_badge_prefers_the_known_code() {
+        assert_eq!(entry_quality_badge(Some(80), "高清"), "1080P");
+        assert_eq!(entry_quality_badge(Some(999), "高清"), "高清");
+        assert_eq!(entry_quality_badge(None, "720P"), "720P");
+        assert_eq!(video_quality_short_label(999), "999");
     }
 
     #[test]

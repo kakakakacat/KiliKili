@@ -138,6 +138,8 @@ export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
 export { DownloadPanel, DownloadRow, DownloadQuality } from "download_panel.slint";
+import { OfflineCachePage, DownloadingPage, OfflineSearchPage, OfflineCache } from "offline_cache.slint";
+export { OfflineCache, Downloading, OfflineSearch, CacheCard } from "offline_cache.slint";
 import { FavEditPage, FavFolderSortPage, FavItemSortPage } from "fav_edit.slint";
 import { Sponsor } from "sponsor.slint";
 export { FavEdit, FavFolderSort, FavItemSort } from "fav_edit.slint";
@@ -400,6 +402,8 @@ export component AppWindow inherits Window {
             DynFeed.opened();
         } else if p == 80 {
             SettingsUi.open();
+        } else if p == 90 {
+            OfflineCache.open();
         }
     }
 
@@ -476,6 +480,8 @@ export component AppWindow inherits Window {
             space-search-page.focus-input();
         } else if page == 72 {
             live-search-page.focus-input();
+        } else if page == 92 {
+            offline-search-page.focus-input();
         }
     }
 
@@ -1311,6 +1317,27 @@ export component AppWindow inherits Window {
         }
         // 外观设置的「首页标签页」「Navbar编辑」（#622）。
         if page == 88: BarSettingPage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 离线缓存、正在缓存与离线缓存搜索（#650）：常驻，从别的页返回时
+        // 多选与搜索结果都还在。
+        OfflineCachePage {
+            visible: page == 90;
+            back => {
+                root.back();
+            }
+        }
+        DownloadingPage {
+            visible: page == 91;
+            back => {
+                root.back();
+            }
+        }
+        offline-search-page := OfflineSearchPage {
+            visible: page == 92;
             back => {
                 root.back();
             }

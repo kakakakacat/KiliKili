@@ -93,6 +93,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             .collect::<Vec<_>>(),
     )));
     ui.on_open(|word| open(word.as_str()));
+    ui.on_open_match(|cid| {
+        if let Ok(cid) = cid.trim().parse::<i64>() {
+            crate::match_info::open(cid);
+        }
+    });
     ui.on_open_live(|room| {
         if let Ok(room) = room.trim().parse::<i64>() {
             crate::live_room::open_live_room(room);
@@ -480,6 +485,8 @@ struct Row {
     /// 点击进直播间的房间号（#577）：直播结果、视频结果里的直播间、综合页的
     /// 直播活动卡。
     room: String,
+    /// 点击进比赛详情的比赛 id（#656）：只有综合页的赛事卡有。
+    contest: String,
 }
 
 async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
@@ -576,6 +583,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
         }
         rows.push(match entry {
             SearchAllEntry::Esport(event) => Row {
+                contest: event.id.map(|id| id.to_string()).unwrap_or_default(),
                 title: event
                     .season
                     .as_ref()
@@ -602,6 +610,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                 room: String::new(),
             },
             SearchAllEntry::Activity(activity) => Row {
+                contest: String::new(),
                 title: activity.title.clone().unwrap_or_default(),
                 subtitle: activity.author.clone().unwrap_or_default(),
                 detail: activity.desc.clone().unwrap_or_default(),
@@ -617,6 +626,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                     .unwrap_or_default(),
             },
             SearchAllEntry::User(user) => Row {
+                contest: String::new(),
                 title: user.uname.clone().unwrap_or_default(),
                 subtitle: user.usign.clone().unwrap_or_default(),
                 detail: user
@@ -667,6 +677,7 @@ fn video_row(v: &SearchVideoItem, clock: (i64, i64)) -> Row {
     // 进直播间，缺房间号时什么也不做，不进视频页。
     let live = v.item_type.as_deref() == Some("live_room");
     Row {
+        contest: String::new(),
         title: v.title.clone(),
         subtitle: v.owner.name.clone().unwrap_or_default(),
         detail,
@@ -688,6 +699,7 @@ fn video_row(v: &SearchVideoItem, clock: (i64, i64)) -> Row {
 
 fn pgc_row(v: &SearchPgcItem) -> Row {
     Row {
+        contest: String::new(),
         title: v.title.clone(),
         subtitle: v.index_show.clone().unwrap_or_default(),
         detail: v.desc.clone().unwrap_or_default(),
@@ -701,6 +713,7 @@ fn pgc_row(v: &SearchPgcItem) -> Row {
 
 fn live_row(v: &SearchLiveItem) -> Row {
     Row {
+        contest: String::new(),
         title: v.title.clone(),
         subtitle: v.uname.clone().unwrap_or_default(),
         detail: format!(
@@ -722,6 +735,7 @@ fn live_row(v: &SearchLiveItem) -> Row {
 
 fn user_row(v: &SearchUserItem) -> Row {
     Row {
+        contest: String::new(),
         title: v.uname.clone().unwrap_or_default(),
         subtitle: v.usign.clone().unwrap_or_default(),
         detail: format!(
@@ -739,6 +753,7 @@ fn user_row(v: &SearchUserItem) -> Row {
 
 fn article_row(v: &SearchArticleItem) -> Row {
     Row {
+        contest: String::new(),
         title: v.title.clone(),
         subtitle: v.category_name.clone().unwrap_or_default(),
         detail: format!(
@@ -797,6 +812,7 @@ fn finish(job: Job, result: Result<Fetched, LoadError>) {
                         bvid: r.bvid.into(),
                         mid: r.mid.into(),
                         room: r.room.into(),
+                        contest: r.contest.into(),
                     }
                 }));
                 tab.rows.set_vec(rows);

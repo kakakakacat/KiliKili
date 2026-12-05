@@ -208,6 +208,9 @@ pub mod api {
     pub const TOPIC_RCMD: &str = "/x/topic/web/dynamic/rcmd";
     pub const ADD_FAV_TOPIC: &str = "/x/topic/fav/sub/add";
     pub const LIKE_TOPIC: &str = "/x/topic/like";
+    // 比赛详情与部落（#656），基线 `Api.matchInfo` / `bubble`
+    pub const MATCH_INFO: &str = "/x/esports/match/info";
+    pub const BUBBLE: &str = "/x/tribee/v1/dyn/all";
     pub const FAV_PUGV: &str = "/pugv/app/web/favorite/page";
     pub const DEL_FAV_PUGV: &str = "/pugv/app/web/favorite/del";
     // 关注 / 粉丝（#429），基线 `Api.followings` / `fans` / `followUpTag` /
@@ -554,6 +557,8 @@ mod tests {
         assert_eq!(slot(api::LIVE_DM_PREFETCH), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_INFO_BY_USER), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_SHIELD_USER), AccountType::Main);
+        assert_eq!(slot(api::MATCH_INFO), AccountType::Main);
+        assert_eq!(slot(api::BUBBLE), AccountType::Main);
         assert_eq!(slot(api::LIVE_DM_REPORT), AccountType::Main);
         assert_eq!(slot(api::LIVE_SC_LIST), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_SC_REPORT), AccountType::Main);

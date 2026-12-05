@@ -707,7 +707,13 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
     if c.player.is_none() {
         let sink = Box::new(UiSink);
         // 硬解、视频同步等（#617）：同基线只在创建播放器时读。
-        let options = bili_core::prefs::mpv_init_options(&settings, cfg!(target_os = "android"));
+        let mut options =
+            bili_core::prefs::mpv_init_options(&settings, cfg!(target_os = "android"));
+        // 调试（`KK_MPV_LOG=路径`）：mpv 自己的日志写进这个文件。着色器编不过、
+        // 硬解退回软解这类事 mpv 只写日志、不报给调用方（#639 验超分时加）。
+        if let Ok(path) = std::env::var("KK_MPV_LOG") {
+            options.push(("log-file", path));
+        }
         match MpvPlayer::new(lib, c.gate.clone(), c.volume, &options, sink) {
             Ok(player) => {
                 c.player = Some(player);

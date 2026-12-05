@@ -9,7 +9,8 @@
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
 //! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）、
 //! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）、
-//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、51 直播弹幕屏蔽（#571）、52 消息、53 二级会话列表（#553）、54 回复我的、55 @我（#554）、56 收到的赞、57 点赞详情、58 系统通知（#555）、61 私信详情（#556）、62 私信会话设置（#558）、63 消息设置、65 消息屏蔽词（#559）、64 直播全部标签（#572）、67 通讯录（#560）、80 设置首页、81 设置分类二级页（#615）、90 离线缓存、91 正在缓存、92 离线缓存搜索（#650）、96 离线缓存合集分 P、97 离线缓存条目页（#651）、100 音频页（#653）。
+//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、51 直播弹幕屏蔽（#571）、52 消息、53 二级会话列表（#553）、54 回复我的、55 @我（#554）、56 收到的赞、57 点赞详情、58 系统通知（#555）、61 私信详情（#556）、62 私信会话设置（#558）、63 消息设置、65 消息屏蔽词（#559）、64 直播全部标签（#572）、67 通讯录（#560）、80 设置首页、81 设置分类二级页（#615）、90 离线缓存、91 正在缓存、92 离线缓存搜索（#650）、96 离线缓存合集分 P、97 离线缓存条目页（#651）、100 音频页（#653）、
+//! 102 比赛详情、103 部落（#656）。
 //! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
@@ -55,6 +56,10 @@ enum Entry {
     MsgSetting(i32),
     /// 离线播放（#652），记条目目录。用的是详情页。
     Offline(std::path::PathBuf),
+    /// 比赛详情（#656），记比赛 id。
+    Match(i64),
+    /// 部落（#656），记部落 id。
+    Bubble(String),
 }
 
 impl Entry {
@@ -70,6 +75,8 @@ impl Entry {
             Self::Chat(_) => crate::whisper::detail::PAGE,
             Self::ChatSetting(_) => crate::whisper::setting::PAGE,
             Self::MsgSetting(_) => crate::whisper::msg_setting::PAGE,
+            Self::Match(_) => crate::match_info::PAGE,
+            Self::Bubble(_) => crate::bubble::PAGE,
         }
     }
 }
@@ -260,6 +267,18 @@ pub fn open_msg_setting(setting_type: i32) {
     set_page(crate::whisper::msg_setting::PAGE);
 }
 
+/// 打开比赛详情（#656）：压栈并露出那一页。取数与摆放由 [`crate::match_info`] 管。
+pub fn open_match(cid: i64) {
+    push(Entry::Match(cid));
+    set_page(crate::match_info::PAGE);
+}
+
+/// 打开部落（#656）：压栈并露出那一页。取数与摆放由 [`crate::bubble`] 管。
+pub fn open_bubble(id: &str) {
+    push(Entry::Bubble(id.to_owned()));
+    set_page(crate::bubble::PAGE);
+}
+
 /// 栈顶的动态详情换成图文页（按 id 打开动态、取回来发现是图文，#495）。
 pub fn replace_with_article(kind: bili_domain::article::ArticleKind, id: &str) {
     STATE.with_borrow_mut(|s| {
@@ -308,6 +327,10 @@ pub fn back() {
     }
     // 「分享至消息」面板（#560），叠在所有页面上面。
     if crate::whisper::pm_share::close_top() {
+        return;
+    }
+    // 部落的排序框（#656）。
+    if crate::bubble::close_top() {
         return;
     }
     // 直播分区详情的「显示菜单」（#573）。
@@ -476,6 +499,8 @@ pub fn back() {
         Some(Entry::Chat(talker_id)) => crate::whisper::detail::restore(talker_id),
         Some(Entry::ChatSetting(talker)) => crate::whisper::setting::restore(talker),
         Some(Entry::MsgSetting(t)) => crate::whisper::msg_setting::restore(t),
+        Some(Entry::Match(cid)) => crate::match_info::restore(cid),
+        Some(Entry::Bubble(id)) => crate::bubble::restore(&id),
         _ => {}
     }
 }
@@ -526,5 +551,7 @@ mod tests {
             Entry::MsgSetting(0).page(),
             crate::whisper::msg_setting::PAGE
         );
+        assert_eq!(Entry::Match(1).page(), crate::match_info::PAGE);
+        assert_eq!(Entry::Bubble("1".to_owned()).page(), crate::bubble::PAGE);
     }
 }

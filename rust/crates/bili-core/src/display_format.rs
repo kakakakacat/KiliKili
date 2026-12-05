@@ -228,6 +228,25 @@ pub fn full_date_seconds(time: i64, utc_offset_secs: i64) -> String {
     format!("{}:{secs:02}", full_date(time, utc_offset_secs))
 }
 
+/// 两位年份的日期时间 `yy-MM-dd HH:mm`（本地时区），赛事卡的开赛时间用
+/// （#656）。基线 `DateFormatUtils.format(…, format: DateFormat('yy-MM-dd HH:mm'))`。
+/// `time == 0` 是接口的「没有」，返回空串，同 [`full_date`]。
+#[must_use]
+pub fn short_year_date_time(time: i64, utc_offset_secs: i64) -> String {
+    if time == 0 {
+        return String::new();
+    }
+    let local = time + utc_offset_secs;
+    let (y, m, d) = civil_from_days(local.div_euclid(86_400));
+    let secs = local.rem_euclid(86_400);
+    format!(
+        "{:02}-{m:02}-{d:02} {:02}:{:02}",
+        y.rem_euclid(100),
+        secs / 3600,
+        secs % 3600 / 60
+    )
+}
+
 /// 观看记录卡片上的观看时间（本地时区）。基线 `DateFormatUtils.chatFormat`
 /// 的 `isHistory: true` 分支：当天「今天 HH:mm」、前一天「昨天 HH:mm」，
 /// 今年内 `MM-dd HH:mm`，更早 `yyyy-MM-dd HH:mm`。按**日历日**判，未来的
@@ -332,6 +351,14 @@ mod tests {
         assert_eq!(full_date(0, CST), "");
         assert_eq!(full_date(NOW, CST), "2026-11-28 12:00");
         assert_eq!(full_date(NOW - 12 * 3600 - 1, CST), "2026-11-27 23:59");
+    }
+
+    #[test]
+    fn short_year_date_time_keeps_two_digit_year() {
+        assert_eq!(short_year_date_time(0, CST), "");
+        assert_eq!(short_year_date_time(NOW, CST), "26-11-28 12:00");
+        // 2005-01-02 03:04 +08:00：年份补零。
+        assert_eq!(short_year_date_time(1_104_606_240, CST), "05-01-02 03:04");
     }
 
     #[test]

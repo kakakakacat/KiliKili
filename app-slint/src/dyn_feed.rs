@@ -1595,12 +1595,25 @@ pub fn open_link(url: Option<&str>) {
     if crate::article::open_url(url) {
         return;
     }
-    // 话题链接进话题页（#496）。
-    if let link_route::Route::Open(link_route::LinkTarget::Topic { id }) =
-        link_route::resolve(url, &link_route::LinkContext::default())
-    {
-        crate::topic::open(&id, "");
-        return;
+    match link_route::resolve(url, &link_route::LinkContext::default()) {
+        // 话题链接进话题页（#496）。
+        link_route::Route::Open(link_route::LinkTarget::Topic { id }) => {
+            crate::topic::open(&id, "");
+            return;
+        }
+        // 赛事链接进比赛详情、部落链接进部落（#656；动态的赛事附加卡就是这条路，
+        // 基线 `routePushFromUrl` → `/matchInfo`）。
+        link_route::Route::Open(link_route::LinkTarget::Match { cid }) => {
+            if let Ok(cid) = cid.parse() {
+                crate::match_info::open(cid);
+                return;
+            }
+        }
+        link_route::Route::Open(link_route::LinkTarget::Bubble { id }) => {
+            crate::bubble::open(&id);
+            return;
+        }
+        _ => {}
     }
     let web = if url.starts_with("//") {
         format!("https:{url}")

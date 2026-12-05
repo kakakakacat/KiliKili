@@ -165,6 +165,10 @@ pub fn default_names() -> &'static [&'static str] {
             "/opt/homebrew/lib/libmpv.2.dylib",
             "/usr/local/lib/libmpv.2.dylib",
         ]
+    } else if cfg!(target_os = "android") {
+        // APK 里只带这一个名字（`android-build.sh` 从 media_kit 的 jar 取），
+        // 动态链接器在应用的 lib 目录里找得到它。
+        &["libmpv.so"]
     } else {
         &["libmpv.so.2", "libmpv.so.1", "libmpv.so"]
     }
@@ -233,6 +237,25 @@ impl MpvLib {
             _lib: lib,
             path,
         })
+    }
+
+    /// 把 JavaVM 交给 libmpv 里静态链进去的 FFmpeg（`av_jni_set_java_vm`）。
+    /// 不交的话 `hwdec=mediacodec` 静默退到 `mediacodec-copy`，画面照出、
+    /// 只是多一次拷贝（SPIKE-002 坑 1）。要在创建第一个 mpv 之前调用。
+    #[cfg(target_os = "android")]
+    pub fn register_java_vm(&self, vm: *mut c_void) -> Result<(), String> {
+        type SetJavaVm = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+        if vm.is_null() {
+            return Err("没有 JavaVM".to_owned());
+        }
+        // SAFETY: 签名按 libavcodec/jni.h；符号随库一起活到进程结束。
+        let set: SetJavaVm = *unsafe { self._lib.get(b"av_jni_set_java_vm\0") }
+            .map_err(|e| format!("{} 里没有符号 av_jni_set_java_vm：{e}", self.path))?;
+        // SAFETY: `vm` 是 android-activity 给出的进程级 JavaVM，始终有效。
+        match unsafe { set(vm, std::ptr::null_mut()) } {
+            0 => Ok(()),
+            code => Err(format!("av_jni_set_java_vm 返回 {code}")),
+        }
     }
 
     #[must_use]

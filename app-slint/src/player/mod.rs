@@ -33,8 +33,8 @@ use bili_core::media_select::VideoCodec;
 use bili_core::play_plan::{self, PlayPlan, PlayPrefs};
 use bili_domain::playback_speed;
 use bili_domain::player::{
-    MediaSource, PlaybackEvent, PlaybackState, PlayerCommand, PlayerEventSink, PlayerFailureKind,
-    PlayerPort,
+    Lifecycle, MediaSource, PlaybackEvent, PlaybackState, PlayerCommand, PlayerEventSink,
+    PlayerFailureKind, PlayerPort,
 };
 use bili_domain::player_upscale::{self, UpscaleLevel, UpscalePlan};
 use bili_domain::playurl::PlayUrl;
@@ -123,6 +123,13 @@ struct Core {
     shader_dir: Option<Option<std::path::PathBuf>>,
     /// 离线播放（#652）在播的本地文件；网络视频、直播时为 `None`。
     local: Option<LocalSource>,
+    /// 最近一次交给 [`start`] 的媒体，表面重建后重开用（#448）。
+    opened: Option<MediaSource>,
+    /// render context 随表面一起销毁过，下次建好后要重开 [`Self::opened`]：
+    /// 只换回视频轨不出画面（ADR-004 Android 恢复配方，SPIKE-002 坑 5）。
+    reopen: bool,
+    /// 退后台时因「后台继续播放」关着而替用户暂停了，回前台要接着播。
+    paused_for_background: bool,
     /// 上一次打开时设过音量均衡滤镜（`lavfi-complex` 是全局属性，下一次打开
     /// 不要时得清掉）。
     filter_set: bool,
@@ -212,6 +219,9 @@ pub fn install(
             shader_dir: None,
             local: None,
             filter_set: false,
+            opened: None,
+            reopen: false,
+            paused_for_background: false,
         });
     });
 
@@ -386,7 +396,7 @@ pub fn play_local(src: LocalSource) {
         });
         let (media, start_ms) = (src.media.clone(), src.start_ms);
         c.local = Some(src);
-        start(c, media, start_ms);
+        start_new(c, media, start_ms);
     });
 }
 
@@ -490,6 +500,55 @@ pub fn pause() {
     });
 }
 
+/// 应用进出后台（Android 的 `Pause` / `Resume`，#448）。
+///
+/// - 没开「后台继续播放」（`continuePlayInBackground`）时，进后台若正在播就
+///   暂停，回来再接着播；用户自己暂停的不动（基线 `didChangeAppLifecycleState`）。
+/// - 不管开没开，进后台都要先关视频轨、回前台再开（`SetLifecycle`）：这一步
+///   必须赶在表面销毁之前，否则 VO 一死 mpv 会把整条播放卸掉（ADR-004）。
+// 目前只有 Android 宿主报前后台；桌面最小化不算进后台（基线也只看移动端）。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn set_background(background: bool) {
+    with_core(|c| {
+        if c.player.is_none() {
+            return;
+        }
+        let lifecycle = if background {
+            Lifecycle::Background
+        } else {
+            Lifecycle::Foreground
+        };
+        dispatch(c, PlayerCommand::SetLifecycle(lifecycle));
+        let Some(app) = ui(c) else { return };
+        let p = app.global::<Player>();
+        if background {
+            let playing = p.get_phase() == PlayerPhase::Ready && !p.get_paused() && !p.get_ended();
+            if playing && !c.store.settings().bool("continuePlayInBackground") {
+                c.paused_for_background = true;
+                dispatch(c, PlayerCommand::Pause);
+            }
+        } else if std::mem::take(&mut c.paused_for_background) {
+            dispatch(c, PlayerCommand::Play);
+        }
+    });
+}
+
+/// 表面重建后的恢复配方（ADR-004）：记下的进度上重开同一个媒体。直播没有
+/// 进度可回，从当前直播点开。
+fn reopen_after_surface_lost(c: &mut Core) {
+    if !std::mem::take(&mut c.reopen) {
+        return;
+    }
+    let Some(source) = c.opened.clone() else {
+        return;
+    };
+    let at = (!c.live).then_some(c.position_ms);
+    if log_enabled() {
+        println!("[player] 表面重建，从 {at:?} 重开");
+    }
+    start(c, source, at);
+}
+
 /// 此刻是否在播（定时关闭到点时问，#648；基线 `playerStatus.isPlaying`）。
 pub fn is_playing() -> bool {
     if crate::audio::is_playing() {
@@ -541,7 +600,7 @@ pub fn play_live(url: String) {
             p.set_error(SharedString::new());
             p.set_frame(slint::Image::default());
         }
-        start(c, MediaSource::Segments(vec![url.into()]), None);
+        start_new(c, MediaSource::Segments(vec![url.into()]), None);
         // 上面 stop_playback 清掉了弹幕；直播弹幕层按墙钟重新开始（#567）。
         crate::danmaku::live_open();
     });
@@ -632,7 +691,7 @@ fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
                 let source = plan.source.clone();
                 c.plan = Some(plan);
                 let start_ms = c.start_ms.take();
-                start(c, source, start_ms);
+                start_new(c, source, start_ms);
             }
             Err(e) => fail(c, format!("选流失败：{e}")),
         }
@@ -648,6 +707,7 @@ fn show_plan(c: &Core, plan: &PlayPlan) {
         .map(|o| QualityItem {
             label: o.label.clone().into(),
             available: o.available,
+            vip: o.need_vip,
         })
         .collect();
     let index = plan
@@ -679,6 +739,13 @@ fn library(c: &mut Core) -> Result<Arc<MpvLib>, String> {
                     lib.path,
                     lib.api_version()
                 );
+                #[cfg(target_os = "android")]
+                if let Err(e) = crate::android_host::java_vm_ptr()
+                    .ok_or_else(|| "JavaVM 未就绪".to_owned())
+                    .and_then(|vm| lib.register_java_vm(vm))
+                {
+                    eprintln!("[player] JavaVM 没交给 FFmpeg，硬解会退到 -copy：{e}");
+                }
             })
         })
         .clone()
@@ -687,6 +754,16 @@ fn library(c: &mut Core) -> Result<Arc<MpvLib>, String> {
 /// 音频页的播放器（[`audio_out`]）与视频播放器共用同一份已加载的 libmpv。
 fn shared_library() -> Result<Arc<MpvLib>, String> {
     with_core(library).unwrap_or_else(|| MpvLib::load().map(Arc::new))
+}
+
+/// 打开一条新的视频 / 直播 / 离线文件：开了就播。mpv 的 `pause` 是全局属性，
+/// `loadfile` 不会复位——上一条被暂停过、或者播完停在末尾（`keep-open`）的话，
+/// 下一条会停在第一帧等人点。切清晰度、表面重建后重开走 [`start`]，保持原来
+/// 的播放 / 暂停状态。
+fn start_new(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
+    c.paused_for_background = false;
+    start(c, source, start_ms);
+    dispatch(c, PlayerCommand::Play);
 }
 
 fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
@@ -739,6 +816,7 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
         player.set_next_start(start_ms);
         player.set_next_options(buffer);
     }
+    c.opened = Some(source.clone());
     c.pending_open = Some(source);
     c.force_render = true;
     // render context 已在：直接开；否则等下一次 BeforeRendering 建好再开。
@@ -781,6 +859,9 @@ fn dispatch(c: &mut Core, command: PlayerCommand) {
 
 fn stop_playback(c: &mut Core) {
     c.pending_open = None;
+    c.opened = None;
+    c.reopen = false;
+    c.paused_for_background = false;
     c.live_playing = false;
     if c.long_pressing {
         // 按着的时候换了视频 / 关了：松手事件可能不会再来，这里收回长按。
@@ -1341,6 +1422,9 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                 slint::RenderingState::RenderingTeardown => {
                     // render context 与纹理都必须在 GL 上下文还在时释放。
                     with_core(|c| {
+                        // Android 退后台时表面跟着销毁，回来要重开（#448）；
+                        // 桌面只在关窗时走到这里，不用管。
+                        c.reopen = cfg!(target_os = "android") && c.render.is_some();
                         c.render = None;
                         c.surface = None;
                     });
@@ -1435,6 +1519,7 @@ fn before_rendering(
                     println!("[player] render context 已建");
                 }
                 c.render = Some(render);
+                reopen_after_surface_lost(c);
             }
             Err(e) => {
                 fail(c, format!("mpv 渲染上下文建不起来：{e}"));

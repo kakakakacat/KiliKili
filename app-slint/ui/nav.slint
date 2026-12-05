@@ -15,4 +15,6 @@ export global Nav {
     callback open-space(string);
     // 返回上一页；栈空时什么也不做。
     callback back();
+    // 底栏切根页（#448）：清空返回栈，0 是首页，其它页号单独压一层（返回回首页）。
+    callback switch-root(int);
 }

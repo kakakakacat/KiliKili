@@ -60,6 +60,8 @@ impl VideoSurface {
         let h = i32::try_from(height).map_err(|e| e.to_string())?;
         // SAFETY: 渲染回调期间上下文 current；所有对象都由本结构创建。
         unsafe {
+            #[cfg(target_os = "android")]
+            let skia_state = SkiaState::save(gl);
             let saved_draw = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
             let saved_read = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
             let saved_texture = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
@@ -116,6 +118,8 @@ impl VideoSurface {
                 saved_viewport[2],
                 saved_viewport[3],
             );
+            #[cfg(target_os = "android")]
+            skia_state.restore(gl);
             result?;
 
             self.current = next;
@@ -136,6 +140,159 @@ impl Drop for VideoSurface {
             for tex in self.textures {
                 self.gl.delete_texture(tex);
             }
+        }
+    }
+}
+
+/// Android 上 Slint 用 Skia 画界面。Skia 记着它以为的 GL 状态、只在变化时才
+/// 重新设置，而 Slint 在渲染回调之后不让它重置（`GrDirectContext::resetContext`），
+/// mpv 画完又不还原。#448 真机实测：开播后界面上每个字都垫着黑块（混合被关、
+/// 或者纹理单元上换了纹理，Skia 都察觉不到）。所以把 Skia 依赖、mpv 会碰的
+/// 状态整组存下、画完还原。桌面的 femtovg 不需要，见 [`VideoSurface::render`]。
+#[cfg(target_os = "android")]
+struct SkiaState {
+    program: i32,
+    vertex_array: i32,
+    array_buffer: i32,
+    element_buffer: i32,
+    unpack_buffer: i32,
+    active_texture: i32,
+    /// 每个纹理单元：(2D 纹理, 外部纹理, 采样器)。
+    units: Vec<(i32, i32, i32)>,
+    caps: Vec<(u32, bool)>,
+    blend_func: [i32; 4],
+    blend_equation: [i32; 2],
+    scissor: [i32; 4],
+    pixel_store: Vec<(u32, i32)>,
+    /// Skia 也缓存清屏色：mpv 用黑色清自己的纹理后不还原，Skia 以为还是窗口
+    /// 底色，结果整个窗口底色（包括状态栏那一条）都被清成黑的（#448 真机）。
+    clear_color: [f32; 4],
+    clear_stencil: i32,
+}
+
+/// `GL_OES_EGL_image_external`：mediacodec 出来的帧是这种纹理。
+#[cfg(target_os = "android")]
+const TEXTURE_EXTERNAL_OES: u32 = 0x8D65;
+#[cfg(target_os = "android")]
+const TEXTURE_BINDING_EXTERNAL_OES: u32 = 0x8D67;
+
+#[cfg(target_os = "android")]
+impl SkiaState {
+    unsafe fn save(gl: &glow::Context) -> Self {
+        // SAFETY: 调用方保证上下文 current。
+        unsafe {
+            let active_texture = gl.get_parameter_i32(glow::ACTIVE_TEXTURE);
+            let count = gl
+                .get_parameter_i32(glow::MAX_COMBINED_TEXTURE_IMAGE_UNITS)
+                .clamp(1, 16);
+            let units = (0..count)
+                .map(|i| {
+                    gl.active_texture(glow::TEXTURE0 + i.unsigned_abs());
+                    (
+                        gl.get_parameter_i32(glow::TEXTURE_BINDING_2D),
+                        gl.get_parameter_i32(TEXTURE_BINDING_EXTERNAL_OES),
+                        gl.get_parameter_i32(glow::SAMPLER_BINDING),
+                    )
+                })
+                .collect();
+            gl.active_texture(active_texture.unsigned_abs());
+            let caps = [
+                glow::BLEND,
+                glow::SCISSOR_TEST,
+                glow::CULL_FACE,
+                glow::DEPTH_TEST,
+                glow::STENCIL_TEST,
+                glow::DITHER,
+            ]
+            .into_iter()
+            .map(|cap| (cap, gl.is_enabled(cap)))
+            .collect();
+            let mut scissor = [0; 4];
+            gl.get_parameter_i32_slice(glow::SCISSOR_BOX, &mut scissor);
+            let pixel_store = [
+                glow::UNPACK_ALIGNMENT,
+                glow::UNPACK_ROW_LENGTH,
+                glow::PACK_ALIGNMENT,
+                glow::PACK_ROW_LENGTH,
+            ]
+            .into_iter()
+            .map(|p| (p, gl.get_parameter_i32(p)))
+            .collect();
+            Self {
+                program: gl.get_parameter_i32(glow::CURRENT_PROGRAM),
+                vertex_array: gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING),
+                array_buffer: gl.get_parameter_i32(glow::ARRAY_BUFFER_BINDING),
+                element_buffer: gl.get_parameter_i32(glow::ELEMENT_ARRAY_BUFFER_BINDING),
+                unpack_buffer: gl.get_parameter_i32(glow::PIXEL_UNPACK_BUFFER_BINDING),
+                active_texture,
+                units,
+                caps,
+                blend_func: [
+                    gl.get_parameter_i32(glow::BLEND_SRC_RGB),
+                    gl.get_parameter_i32(glow::BLEND_DST_RGB),
+                    gl.get_parameter_i32(glow::BLEND_SRC_ALPHA),
+                    gl.get_parameter_i32(glow::BLEND_DST_ALPHA),
+                ],
+                blend_equation: [
+                    gl.get_parameter_i32(glow::BLEND_EQUATION_RGB),
+                    gl.get_parameter_i32(glow::BLEND_EQUATION_ALPHA),
+                ],
+                scissor,
+                pixel_store,
+                clear_color: {
+                    let mut c = [0.0; 4];
+                    gl.get_parameter_f32_slice(glow::COLOR_CLEAR_VALUE, &mut c);
+                    c
+                },
+                clear_stencil: gl.get_parameter_i32(glow::STENCIL_CLEAR_VALUE),
+            }
+        }
+    }
+
+    unsafe fn restore(&self, gl: &glow::Context) {
+        let id = |v: i32| u32::try_from(v).ok().and_then(std::num::NonZeroU32::new);
+        // SAFETY: 调用方保证上下文 current；名字都是刚才从同一上下文读出来的。
+        unsafe {
+            gl.use_program(id(self.program).map(glow::NativeProgram));
+            gl.bind_vertex_array(id(self.vertex_array).map(glow::NativeVertexArray));
+            gl.bind_buffer(
+                glow::ARRAY_BUFFER,
+                id(self.array_buffer).map(glow::NativeBuffer),
+            );
+            gl.bind_buffer(
+                glow::ELEMENT_ARRAY_BUFFER,
+                id(self.element_buffer).map(glow::NativeBuffer),
+            );
+            gl.bind_buffer(
+                glow::PIXEL_UNPACK_BUFFER,
+                id(self.unpack_buffer).map(glow::NativeBuffer),
+            );
+            for (unit, &(tex, external, sampler)) in (0u32..).zip(&self.units) {
+                gl.active_texture(glow::TEXTURE0 + unit);
+                gl.bind_texture(glow::TEXTURE_2D, id(tex).map(glow::NativeTexture));
+                gl.bind_texture(TEXTURE_EXTERNAL_OES, id(external).map(glow::NativeTexture));
+                gl.bind_sampler(unit, id(sampler).map(glow::NativeSampler));
+            }
+            gl.active_texture(self.active_texture.unsigned_abs());
+            for &(cap, on) in &self.caps {
+                if on {
+                    gl.enable(cap);
+                } else {
+                    gl.disable(cap);
+                }
+            }
+            let [src_rgb, dst_rgb, src_a, dst_a] = self.blend_func.map(i32::unsigned_abs);
+            gl.blend_func_separate(src_rgb, dst_rgb, src_a, dst_a);
+            let [eq_rgb, eq_a] = self.blend_equation.map(i32::unsigned_abs);
+            gl.blend_equation_separate(eq_rgb, eq_a);
+            let [x, y, w, h] = self.scissor;
+            gl.scissor(x, y, w, h);
+            for &(param, value) in &self.pixel_store {
+                gl.pixel_store_i32(param, value);
+            }
+            let [r, g, b, a] = self.clear_color;
+            gl.clear_color(r, g, b, a);
+            gl.clear_stencil(self.clear_stencil);
         }
     }
 }

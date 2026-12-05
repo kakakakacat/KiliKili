@@ -19,6 +19,8 @@ export enum PlayerPhase { idle, loading, ready, error }
 export struct QualityItem {
     label: string,
     available: bool,
+    // 要大会员（`bili_core::quality::video_quality_needs_vip`）：标灰时后面注明。
+    vip: bool,
 }
 
 export global Player {
@@ -921,7 +923,7 @@ export component VideoPlayer inherits Rectangle {
     quality-popup := PopupWindow {
         x: root.width - self.width - 16px;
         y: root.height - self.height - 80px;
-        width: 180px;
+        width: 200px;
         height: Player.qualities.length * 36px + 16px;
         Rectangle {
             border-radius: 10px;
@@ -932,12 +934,21 @@ export component VideoPlayer inherits Rectangle {
                 for item[i] in Player.qualities: Rectangle {
                     height: 36px;
                     background: item.available && row.has-hover ? #ffffff22 : transparent;
-                    Text {
+                    quality-label := Text {
                         x: 16px;
                         text: item.label;
                         font-size: 13px;
                         vertical-alignment: center;
                         color: i == Player.quality-index ? #fb7299 : item.available ? white : #ffffff55;
+                    }
+
+                    // 标灰的会员档后面注明「（大会员）」，用 B 站粉，与只要登录的档位区分。
+                    if !item.available && item.vip: Text {
+                        x: quality-label.x + quality-label.preferred-width + 2px;
+                        text: "（大会员）";
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        color: #fb7299;
                     }
 
                     row := TouchArea {

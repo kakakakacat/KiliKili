@@ -155,6 +155,8 @@ export { Toast } from "toast.slint";
 import { PlayAll } from "play_all.slint";
 export { PlayAll, PlayAllRow } from "play_all.slint";
 import { SponsorSettingPage } from "sponsor_settings.slint";
+import { GlassNavBar } from "glass_nav.slint";
+import { CoverZoom, CoverZoomLayer } from "cover_zoom.slint";
 export { SponsorSetting, SponsorSettingRow } from "sponsor_settings.slint";
 
 export { Theme, ThemeMode, ThemeColors, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, OfflineRow, ShareAction, Nav }
@@ -319,19 +321,38 @@ component DynEntry inherits Rectangle {
     }
 }
 
+// 首页标签（基线 `HomePage` 的 TabBar）：胶囊里图标 18、间距 6、文字，左右内边距 12。
 component TabChip inherits Rectangle {
     in property <string> label;
+    in property <image> icon;
     in property <bool> selected;
     callback clicked();
+    property <color> foreground: selected ? Theme.on-primary : Theme.on-surface-variant;
     height: 32px;
-    width: label-text.preferred-width + 24px;
+    width: row.preferred-width;
     border-radius: self.height / 2;
     background: selected ? Theme.primary : Theme.surface-container-highest;
     animate background { duration: 150ms; }
-    label-text := Text {
-        text: label;
-        color: selected ? Theme.on-primary : Theme.on-surface-variant;
-        font-size: 14px;
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+        Image {
+            source: root.icon;
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            colorize: root.foreground;
+        }
+
+        Text {
+            text: root.label;
+            color: root.foreground;
+            font-size: 14px;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+        }
     }
 
     TouchArea {
@@ -393,6 +414,19 @@ export component AppWindow inherits Window {
             Nav.back();
         }
     }
+
+    // 底栏（#448）切「首页 / 动态 / 我的」：三者是并列的根页，不叠栈。
+    public function switch-root(p: int) {
+        if p == page {
+            return;
+        }
+        Nav.switch-root(p);
+        if p == 39 {
+            DynFeed.opened();
+        }
+    }
+    // 手机竖屏（窄于 600）显示底栏（基线横屏 / 宽屏改用侧栏）。
+    property <bool> show-bottom-nav: (page == 0 || page == 39 || page == 10) && root.width < 600px && !Player.fullscreen;
 
     public function open-page(p: int) {
         Nav.open-page(p);
@@ -478,7 +512,49 @@ export component AppWindow inherits Window {
         search-page.type-text(t);
     }
 
+    // 封面放大转场（cover_zoom.slint）。`zoom-d` 由 jump / glide 拼成：开始时
+    // 一步到 1、再缓动回 0（同首页翻页的做法）。进场 t = 1 - d（卡片 → 播放器），
+    // 退场 t = d（播放器 → 卡片）。
+    property <bool> zoom-on;
+    property <bool> zoom-back;
+    property <int> zoom-src-page: -1;
+    property <int> prev-page: 0;
+    property <float> zoom-jump;
+    property <float> zoom-glide;
+    animate zoom-glide {
+        duration: 320ms;
+        easing: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+    }
+    property <float> zoom-d: zoom-jump - zoom-glide;
+    property <float> zoom-t: zoom-back ? zoom-d : 1 - zoom-d;
+    property <bool> zoom-flying: zoom-on && zoom-d > 0.002;
+    function zoom-start(back: bool) {
+        zoom-on = true;
+        zoom-back = back;
+        zoom-jump = zoom-glide + 1;
+        zoom-glide = zoom-glide + 1;
+    }
+
     changed page => {
+        // 换页先把焦点交回全局快捷键（#448）。播放器建好、被点时会抢焦点；
+        // 退出详情页后它被隐藏，Slint 会清掉焦点且不还给 `keys`，之后的
+        // Android 返回键没人接，后端就直接 finish() 退到桌面（「动态」「我的」
+        // 上按返回会退出 app）。详情页、直播间留给播放器自己抢；搜索类页面
+        // 下面会再把焦点给输入框。
+        if page != 5 && page != 50 {
+            keys.focus();
+        }
+        if page == 5 && CoverZoom.armed {
+            CoverZoom.armed = false;
+            zoom-src-page = prev-page;
+            zoom-start(false);
+        } else if zoom-on && !zoom-back && prev-page == 5 && page == zoom-src-page {
+            zoom-start(true);
+        } else {
+            zoom-on = false;
+            CoverZoom.armed = false;
+        }
+        prev-page = page;
         if page == 3 {
             search-page.focus-input();
         } else if page == 10 {
@@ -655,9 +731,63 @@ export component AppWindow inherits Window {
             // 番剧 / 影视同理：第一次露面才请求，Rust 侧对已露面的什么也不做。
             PgcFeed.select(current-tab - 4);
         }
+        // 标签栏放不下时跟着翻页滚：按标签序号在可滚范围里等比例取位置，
+        // 当前标签始终露在视口里。
+        if tab-strip.viewport-width > tab-strip.width {
+            tab-strip.viewport-x = -(tab-strip.viewport-width - tab-strip.width) * current-tab / (tabs.length - 1);
+        }
     }
 
     property <[string]> tabs: ["直播", "推荐", "热门", "分区", "番剧", "影视"];
+    // 首页翻页（见页面那里的说明）。`home-base` 是当前标签的位置（以页为
+    // 单位），带动画：点标签、翻页时整排滑过去。松手那一刻手指已经把整排拖
+    // 开了 dx，翻页动画得从那里接着走、不能先跳回去：`home-jump - home-glide`
+    // 先一步到 dx、再缓动回 0（Slint 的 animate 做不到先跳后动，拆成两个量；
+    // glide 只增不归零，无所谓）。
+    property <float> home-base: current-tab;
+    animate home-base {
+        duration: 300ms;
+        easing: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+    }
+    property <length> home-jump;
+    property <length> home-glide;
+    animate home-glide {
+        duration: 300ms;
+        easing: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+    }
+    // 手指拖动量；两头没有页可翻时不让拖出去。
+    property <length> home-drag: !home-swipe.swiping ? 0px
+        : current-tab == 0 ? min(0px, home-swipe.current-position.x - home-swipe.pressed-position.x)
+        : current-tab == tabs.length - 1 ? max(0px, home-swipe.current-position.x - home-swipe.pressed-position.x)
+        : home-swipe.current-position.x - home-swipe.pressed-position.x;
+    pure function home-page-x(i: int, w: length) -> length {
+        return (i - home-base) * w + home-drag + home-jump - home-glide;
+    }
+    pure function home-page-shown(i: int, w: length) -> bool {
+        return abs(home-page-x(i, w)) < w;
+    }
+    function home-swiped(raw-dx: length, w: length) {
+        let dx = current-tab == 0 ? min(0px, raw-dx) : current-tab == tabs.length - 1 ? max(0px, raw-dx) : raw-dx;
+        // 翻页时 current-tab 一变，home-base 从旧位置缓动到新位置；同时把松手
+        // 时的拖动量 dx 交给 jump / glide 慢慢补回，画面从手指停下处接着走。
+        home-jump = dx + home-glide;
+        home-glide = home-glide + dx;
+        if dx < -w / 5 && current-tab < tabs.length - 1 {
+            current-tab += 1;
+        } else if dx > w / 5 && current-tab > 0 {
+            current-tab -= 1;
+        }
+    }
+
+    // 与 `tabs` 一一对应（基线 `HomeTabType` 的 Material 图标，outlined 版）。
+    property <[image]> tab-icons: [
+        @image-url("icons/home_tab_live.svg"),
+        @image-url("icons/home_tab_rcmd.svg"),
+        @image-url("icons/home_tab_hot.svg"),
+        @image-url("icons/home_tab_rank.svg"),
+        @image-url("icons/home_tab_bangumi.svg"),
+        @image-url("icons/home_tab_cinema.svg"),
+    ];
 
     forward-focus: keys;
 
@@ -756,103 +886,144 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                // 标签栏：高 42，上边距 4。
-                HorizontalLayout {
+                // 标签栏：高 42，上边距 4。带图标后手机上一行放不下，与基线
+                //（可滚动的 TabBar）一样能左右拖。
+                tab-strip := Flickable {
                     height: 46px;
-                    padding-top: 4px;
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    spacing: 8px;
-                    alignment: start;
-                    for label[i] in tabs: TabChip {
-                        y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                        label: label;
-                        selected: i == current-tab;
-                        clicked => {
-                            if current-tab == i {
-                                // 再点一次当前标签 = 刷新。与 Flutter 不同：Flutter 只回到
-                                // 顶部、不刷新（`HomeController.animateToTop`），见
-                                // docs/qa/slint-regression-m1-m2.md「可后补」。
-                                refresh-current();
+                    viewport-width: max(self.width, tab-row.preferred-width);
+                    viewport-height: self.height;
+                    tab-row := HorizontalLayout {
+                        height: tab-strip.height;
+                        padding-top: 4px;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 8px;
+                        alignment: start;
+                        for label[i] in tabs: TabChip {
+                            y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                            label: label;
+                            icon: root.tab-icons[i];
+                            selected: i == current-tab;
+                            clicked => {
+                                if current-tab == i {
+                                    // 再点一次当前标签 = 刷新。与 Flutter 不同：Flutter 只回到
+                                    // 顶部、不刷新（`HomeController.animateToTop`），见
+                                    // docs/qa/slint-regression-m1-m2.md「可后补」。
+                                    refresh-current();
+                                }
+                                current-tab = i;
                             }
-                            current-tab = i;
                         }
                     }
                 }
 
-                // 各标签的页面用 visible 切换而不是 `if`：`if` 会销毁再重建，
-                // 已加载的列表和滚动位置都会丢（Flutter 那边是 keepAlive）。
-                Rectangle {
-                    live-page := LivePage {
-                        visible: current-tab == 0;
+                // 各标签的页面一直建着、不用 `if`：`if` 会销毁再重建，已加载的
+                // 列表和滚动位置都会丢（Flutter 那边是 keepAlive）。
+                //
+                // 左右滑动翻页（基线 `TabBarView`，#448）：六页横向并排，第 i 页
+                // 在 `home-page-x(i)`，只画落在视口里的（平时一页、拖动与翻页
+                // 动画中两页）。拖动时整排跟手，松手过五分之一宽翻到相邻页，
+                // 不够就弹回；点标签也是同一个滑动过渡。
+                home-swipe := SwipeGestureHandler {
+                    vertical-stretch: 1;
+                    handle-swipe-left: current-tab < root.tabs.length - 1;
+                    handle-swipe-right: current-tab > 0;
+                    swiped => {
+                        root.home-swiped(self.current-position.x - self.pressed-position.x, self.width);
                     }
-
-                    rcmd-grid := FeedGrid {
-                        visible: current-tab == 1;
-                        main-spacing: 8px;
-                        cross-spacing: 8px;
-                        items: RcmdFeed.items;
-                        phase: RcmdFeed.phase;
-                        error: RcmdFeed.error;
-                        footer: RcmdFeed.footer;
-                        footer-error: RcmdFeed.footer-error;
-                        load-more => {
-                            RcmdFeed.load-more();
-                        }
-                        retry => {
-                            RcmdFeed.retry();
-                        }
-                        capacity-changed(n) => {
-                            RcmdFeed.report-capacity(n);
-                        }
-                    }
-
-                    VerticalLayout {
-                        visible: current-tab == 2;
-                        if PopularFeed.show-entrances: HotEntrances {
-                            rank => {
-                                // Flutter：首页有分区标签就切过去。
-                                current-tab = 3;
-                            }
-                            series => {
-                                open-page(1);
-                            }
-                            precious => {
-                                open-page(2);
-                            }
+                    Rectangle {
+                        width: home-swipe.width;
+                        height: home-swipe.height;
+                        clip: true;
+                        live-page := LivePage {
+                            x: root.home-page-x(0, parent.width);
+                            visible: root.home-page-shown(0, parent.width);
+                            width: parent.width;
+                            height: parent.height;
                         }
 
-                        hot-grid := FeedGrid {
-                            items: HotFeed.items;
-                            phase: HotFeed.phase;
-                            error: HotFeed.error;
-                            footer: HotFeed.footer;
-                            footer-error: HotFeed.footer-error;
+                        rcmd-grid := FeedGrid {
+                            x: root.home-page-x(1, parent.width);
+                            visible: root.home-page-shown(1, parent.width);
+                            width: parent.width;
+                            height: parent.height;
+                            main-spacing: 8px;
+                            cross-spacing: 8px;
+                            items: RcmdFeed.items;
+                            phase: RcmdFeed.phase;
+                            error: RcmdFeed.error;
+                            footer: RcmdFeed.footer;
+                            footer-error: RcmdFeed.footer-error;
                             load-more => {
-                                HotFeed.load-more();
+                                RcmdFeed.load-more();
                             }
                             retry => {
-                                HotFeed.retry();
+                                RcmdFeed.retry();
+                            }
+                            capacity-changed(n) => {
+                                RcmdFeed.report-capacity(n);
                             }
                         }
-                    }
 
-                    rank-page := RankPage {
-                        visible: current-tab == 3;
-                    }
+                        VerticalLayout {
+                            x: root.home-page-x(2, parent.width);
+                            visible: root.home-page-shown(2, parent.width);
+                            width: parent.width;
+                            height: parent.height;
+                            if PopularFeed.show-entrances: HotEntrances {
+                                rank => {
+                                    // Flutter：首页有分区标签就切过去。
+                                    current-tab = 3;
+                                }
+                                series => {
+                                    open-page(1);
+                                }
+                                precious => {
+                                    open-page(2);
+                                }
+                            }
 
-                    // 两页一直建着（没露面时是空的，请求由 Rust 在第一次露面时
-                    // 才发），这样才能起名字、从这里调它们的函数。
-                    bangumi-page := PgcPage {
-                        visible: current-tab == 4;
-                        tab: PgcFeed.tabs[0];
-                        index: 0;
-                    }
+                            hot-grid := FeedGrid {
+                                items: HotFeed.items;
+                                phase: HotFeed.phase;
+                                error: HotFeed.error;
+                                footer: HotFeed.footer;
+                                footer-error: HotFeed.footer-error;
+                                load-more => {
+                                    HotFeed.load-more();
+                                }
+                                retry => {
+                                    HotFeed.retry();
+                                }
+                            }
+                        }
 
-                    cinema-page := PgcPage {
-                        visible: current-tab == 5;
-                        tab: PgcFeed.tabs[1];
-                        index: 1;
+                        rank-page := RankPage {
+                            x: root.home-page-x(3, parent.width);
+                            visible: root.home-page-shown(3, parent.width);
+                            width: parent.width;
+                            height: parent.height;
+                        }
+
+                        // 两页一直建着（没露面时是空的，请求由 Rust 在第一次露面时
+                        // 才发），这样才能起名字、从这里调它们的函数。
+                        bangumi-page := PgcPage {
+                            x: root.home-page-x(4, parent.width);
+                            visible: root.home-page-shown(4, parent.width);
+                            width: parent.width;
+                            height: parent.height;
+                            tab: PgcFeed.tabs[0];
+                            index: 0;
+                        }
+
+                        cinema-page := PgcPage {
+                            x: root.home-page-x(5, parent.width);
+                            visible: root.home-page-shown(5, parent.width);
+                            width: parent.width;
+                            height: parent.height;
+                            tab: PgcFeed.tabs[1];
+                            index: 1;
+                        }
                     }
                 }
             }
@@ -892,6 +1063,8 @@ export component AppWindow inherits Window {
             // 要能从外面滚回顶部，得有名字。
             detail-page := DetailPage {
                 visible: page == 5;
+                // 封面放大进场时淡入（基线 `CoverZoomPageRoute`）。
+                opacity: zoom-on && !zoom-back && page == 5 ? zoom-t : 1;
                 scroll-token: detail-scroll-token;
                 back => {
                     root.back();
@@ -1583,6 +1756,33 @@ export component AppWindow inherits Window {
         if (page == 80 || page == 81 || page == 82 || page == 86) && SettingsUi.dialog != 0: SettingsDialogLayer {
             width: 100%;
             height: 100%;
+        }
+
+        // 封面放大转场：退场时先盖一层底色、随封面缩回淡出，像详情页淡去。
+        if root.zoom-flying && root.zoom-back: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: Theme.surface;
+            opacity: root.zoom-t;
+        }
+        if root.zoom-flying: CoverZoomLayer {
+            width: 100%;
+            height: 100%;
+            t: root.zoom-t;
+            to-x: detail-page.slot-x;
+            to-y: detail-page.slot-y;
+            to-w: detail-page.slot-w;
+            to-h: detail-page.slot-h;
+        }
+
+        // 首页底栏（#448）：悬浮在页面上，底下的内容透过玻璃看得见。
+        if root.show-bottom-nav: GlassNavBar {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - 12px;
+            selected: page == 39 ? 1 : page == 10 ? 2 : 0;
+            select(i) => {
+                root.switch-root(i == 1 ? 39 : i == 2 ? 10 : 0);
+            }
         }
 
         // 「分享至消息」面板（src/whisper/pm_share.rs，#560），叠在所有页面上面。

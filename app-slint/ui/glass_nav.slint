@@ -1,0 +1,98 @@
+// 首页底栏（#448，移动端）：「首页 / 动态 / 我的」，悬浮的 Liquid Glass 胶囊。
+//
+// 参数对着基线 `lib/common/widgets/floating_navigation_bar.dart` 抄：高 64、
+// 每项 86 宽、胶囊圆角、指示条四周内缩 4。玻璃走 ADR-016 决策四的「原生那
+// 一半」——`backdrop-blur`（σ 10，基线不支持自定义 shader 时的回退值）加表面
+// 渐变、1px 白描边与阴影；`spikes/slint-glass` 在 Android / Skia 上量过一条
+// 导航栏约 0.64 ms/帧。自绘的边缘折射与高光（GL 覆盖）还没接进宿主。
+//
+// 选中指示条换项时带回弹（ease-out-back），模仿基线水滴的「拉伸后回弹」：
+// 先略冲过目标再落位。
+
+import { Theme } from "theme.slint";
+
+struct GlassNavItem {
+    label: string,
+    icon: image,
+    selected-icon: image,
+}
+
+export component GlassNavBar inherits Rectangle {
+    // 0 首页、1 动态、2 我的。
+    in property <int> selected;
+    callback select(int);
+
+    property <[GlassNavItem]> items: [
+        { label: "首页", icon: @image-url("icons/nav_home.svg"), selected-icon: @image-url("icons/nav_home_fill.svg") },
+        { label: "动态", icon: @image-url("icons/nav_dyn.svg"), selected-icon: @image-url("icons/nav_dyn_fill.svg") },
+        { label: "我的", icon: @image-url("icons/nav_mine.svg"), selected-icon: @image-url("icons/nav_mine_fill.svg") },
+    ];
+    property <length> item-width: 86px;
+    property <length> inset: 4px;
+
+    width: self.items.length * self.item-width;
+    height: 64px;
+    border-radius: self.height / 2;
+    clip: false;
+
+    backdrop-blur: 10px;
+    // 基线 surface α 0.78 / 0.68 / 0.74，左上到右下。
+    background: @linear-gradient(135deg,
+        Theme.surface.with-alpha(0.78) 0%,
+        Theme.surface.with-alpha(0.68) 50%,
+        Theme.surface.with-alpha(0.74) 100%);
+    border-width: 1px;
+    border-color: #ffffff5c;
+    drop-shadow-color: #00000038;
+    drop-shadow-blur: 22px;
+    drop-shadow-offset-y: 7px;
+
+    // 选中指示条：onSurface α 0.08（浅色）/ 0.14（深色）。
+    property <length> slot: (root.width - 2 * root.inset) / root.items.length;
+    indicator := Rectangle {
+        x: root.inset + root.slot * root.selected;
+        y: root.inset;
+        width: root.slot;
+        height: root.height - 2 * root.inset;
+        border-radius: self.height / 2;
+        background: Theme.on-surface.with-alpha(Theme.dark ? 0.14 : 0.08);
+        animate x {
+            duration: 380ms;
+            easing: ease-out-back;
+        }
+    }
+
+    HorizontalLayout {
+        padding: root.inset;
+        for item[i] in root.items: Rectangle {
+            property <bool> on: i == root.selected;
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        source: on ? item.selected-icon : item.icon;
+                        width: 24px;
+                        height: 24px;
+                        colorize: on ? Theme.primary : Theme.on-surface-variant;
+                    }
+                }
+
+                Text {
+                    text: item.label;
+                    horizontal-alignment: center;
+                    font-size: 12px;
+                    font-weight: on ? 600 : 400;
+                    color: on ? Theme.primary : Theme.on-surface-variant;
+                }
+            }
+
+            TouchArea {
+                clicked => {
+                    root.select(i);
+                }
+            }
+        }
+    }
+}

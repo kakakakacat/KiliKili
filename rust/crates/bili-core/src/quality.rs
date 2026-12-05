@@ -91,6 +91,15 @@ pub const fn audio_quality_caps() -> &'static [QualityLabel] {
     AUDIO_CAPS
 }
 
+/// 这一档画质要不要大会员：1080P 高码率（112）及以上——1080P 60帧、4K、
+/// HDR、杜比视界、8K 都是会员档；1080P 高清（80）及以下至多要登录。
+/// 取流接口不总带 `need_vip`（匿名取流的 `support_formats` 里就没有），所以按
+/// 档位判断。
+#[must_use]
+pub const fn video_quality_needs_vip(code: i64) -> bool {
+    code >= 112
+}
+
 /// 画质档位名；表里没有的返回 `None`（宿主或调用方再退回服务端给的名字或数字）。
 #[must_use]
 pub fn video_quality_label(code: i64) -> Option<&'static str> {
@@ -295,6 +304,7 @@ pub fn download_options(
                 quality,
                 label,
                 available: videos.iter().any(|v| v.id == quality),
+                need_vip: video_quality_needs_vip(quality),
             })
         })
         .collect();
@@ -343,6 +353,7 @@ pub fn fallback_download_options(video_pref: VideoQualityPref, audio_pref: i64) 
                 quality: q.code,
                 label: q.label.to_owned(),
                 available: true,
+                need_vip: video_quality_needs_vip(q.code),
             })
             .collect(),
         audio: AUDIO_CAPS
@@ -363,6 +374,16 @@ mod tests {
     use super::*;
     use bili_api::playurl::{Outcome, parse};
     use bili_domain::video::VideoType;
+
+    #[test]
+    fn vip_starts_at_1080p_high_bitrate() {
+        for code in [112, 116, 120, 125, 126, 127, 129] {
+            assert!(video_quality_needs_vip(code), "{code}");
+        }
+        for code in [6, 16, 32, 64, 74, 80] {
+            assert!(!video_quality_needs_vip(code), "{code}");
+        }
+    }
 
     const fn pref(max: i64, prefer_hdr: bool) -> VideoQualityPref {
         VideoQualityPref { max, prefer_hdr }

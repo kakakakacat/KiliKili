@@ -67,6 +67,9 @@ pub struct QualityOption {
     pub label: String,
     /// DASH 里有没有这一档的流。没有的（通常要登录或大会员）基线标灰、不可点。
     pub available: bool,
+    /// 这一档要大会员（[`crate::quality::video_quality_needs_vip`]）。标灰时
+    /// 宿主据此注明「大会员」，与「要登录」的档位区分开。
+    pub need_vip: bool,
 }
 
 /// 一次选流的结果。
@@ -223,6 +226,7 @@ fn quality_options(play: &PlayUrl, videos: &[MediaStream]) -> Vec<QualityOption>
                 quality,
                 label,
                 available: videos.iter().any(|v| v.id == quality),
+                need_vip: crate::quality::video_quality_needs_vip(quality),
             })
         })
         .collect()

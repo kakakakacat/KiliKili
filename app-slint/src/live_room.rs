@@ -685,6 +685,8 @@ fn apply_plan(s: &mut State, plan: LivePlayPlan) -> String {
             .map(|q| QualityItem {
                 label: q.label.clone().into(),
                 available: true,
+                // 直播档位都能选，不标会员。
+                vip: false,
             })
             .collect();
         let index = s

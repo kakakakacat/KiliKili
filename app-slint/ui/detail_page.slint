@@ -908,6 +908,21 @@ component RelatedList inherits VerticalLayout {
     }
 }
 
+// 「简介 / 评论」的内容区（基线 `TabBarView`）：拖动时整块跟手平移，松手后
+// 滑入新标签或弹回。宽度不变、只改 x，被自己裁掉，不影响上下滚动的布局。
+component TabPane inherits Rectangle {
+    in property <length> offset;
+    clip: true;
+    height: inner.preferred-height;
+    inner := VerticalLayout {
+        x: root.offset;
+        width: root.width;
+        height: root.height;
+        alignment: start;
+        @children
+    }
+}
+
 // 「简介 / 评论 N」两个标签（基线 `VideoDetailPageV` 的 TabBar）。
 component Tabs inherits HorizontalLayout {
     in-out property <int> current;
@@ -957,6 +972,39 @@ export component DetailPage inherits Rectangle {
             ReplyFeed.activate();
         }
     }
+    // 正文左右滑动切「简介 / 评论」（基线 `TabBarView`）。没有评论标签
+    //（离线、关了评论）时不接手势。
+    property <bool> can-swipe: DetailFeed.show-reply && !DetailFeed.offline;
+    // 内容区的水平偏移 = 手指的拖动量 + 松手后的过渡（`pane-jump - pane-glide`）。
+    // 过渡要「先瞬移到起点、再缓动到 0」，Slint 的 animate 做不到先跳后动，
+    // 所以拆成两个量：jump 不带动画、一步到起点；glide 带动画、同时把差值
+    // 慢慢补回来。glide 只增不归零，无所谓。
+    property <length> pane-jump;
+    property <length> pane-glide;
+    animate pane-glide {
+        duration: 260ms;
+        easing: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+    }
+    property <length> pane-offset: pane-jump - pane-glide + (wide ? wide-drag : narrow-drag);
+    // 只允许朝能切的方向拖：简介页只能往左、评论页只能往右。
+    function drag-of(swiping: bool, pressed-x: length, current-x: length) -> length {
+        if !swiping {
+            return 0px;
+        }
+        return tab == 0 ? min(0px, current-x - pressed-x) : max(0px, current-x - pressed-x);
+    }
+    property <length> wide-drag: drag-of(wide-swipe.swiping, wide-swipe.pressed-position.x, wide-swipe.current-position.x);
+    property <length> narrow-drag: drag-of(narrow-swipe.swiping, narrow-swipe.pressed-position.x, narrow-swipe.current-position.x);
+    // 松手：拖过五分之一宽就切，新标签从手指停下的地方接着滑进来；不够就弹回。
+    function on-swiped(pressed-x: length, current-x: length, width: length) {
+        let dx = tab == 0 ? min(0px, current-x - pressed-x) : max(0px, current-x - pressed-x);
+        let start = (tab == 0 && dx < -width / 5) ? dx + width : (tab == 1 && dx > width / 5) ? dx - width : dx;
+        if start != dx {
+            tab = tab == 0 ? 1 : 0;
+        }
+        pane-jump = start + pane-glide;
+        pane-glide = pane-glide + start;
+    }
     // 评论滚到底附近就取下一页（楼中楼同理）。
     function maybe-more(view-y: length, view-h: length, content-h: length) {
         if tab != 1 || -view-y + view-h + 240px < content-h {
@@ -978,6 +1026,12 @@ export component DetailPage inherits Rectangle {
             single.content-y = max(single.visible-height - single.content-height, single.content-y - n * single.visible-height);
         }
     }
+
+    // 播放器占位在窗口里的位置（封面放大转场的落点，cover_zoom.slint）。
+    out property <length> slot-x: wide ? wide-slot.absolute-position.x : narrow-slot.absolute-position.x;
+    out property <length> slot-y: wide ? wide-slot.absolute-position.y : narrow-slot.absolute-position.y;
+    out property <length> slot-w: wide ? wide-slot.width : narrow-slot.width;
+    out property <length> slot-h: wide ? wide-slot.height : narrow-slot.height;
 
     // 换视频时回到顶部（Rust 每打开一条加一）。
     in property <int> scroll-token;
@@ -1044,30 +1098,43 @@ export component DetailPage inherits Rectangle {
                 visible: DetailFeed.phase == FeedPhase.ready && wide;
                 width: body.width;
                 height: body.height;
-                main-col := ScrollView {
+                wide-swipe := SwipeGestureHandler {
                     horizontal-stretch: 1;
-                    content-height: main-content.preferred-height;
-                    main-content := VerticalLayout {
-                        width: main-col.width;
-                        alignment: start;
-                        wide-slot := PlayerSlot {
-                            limit: main-col.height * 0.75;
+                    enabled: root.can-swipe;
+                    handle-swipe-left: root.tab == 0;
+                    handle-swipe-right: root.tab == 1;
+                    swiped => {
+                        root.on-swiped(self.pressed-position.x, self.current-position.x, self.width);
+                    }
+                    main-col := ScrollView {
+                        width: wide-swipe.width;
+                        height: wide-swipe.height;
+                        content-height: main-content.preferred-height;
+                        main-content := VerticalLayout {
+                            width: main-col.width;
+                            alignment: start;
+                            wide-slot := PlayerSlot {
+                                limit: main-col.height * 0.75;
+                            }
+
+                            Tabs {
+                                current <=> root.tab;
+                            }
+
+                            if DetailFeed.offline: OfflineList { }
+                            if !DetailFeed.offline: TabPane {
+                                offset: root.pane-offset;
+                                if root.tab == 0: Intro { }
+                                if root.tab == 1: ReplyList { }
+                            }
                         }
 
-                        Tabs {
-                            current <=> root.tab;
+                        changed content-y => {
+                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
                         }
-
-                        if root.tab == 0 && !DetailFeed.offline: Intro { }
-                        if DetailFeed.offline: OfflineList { }
-                        if root.tab == 1 && !DetailFeed.offline: ReplyList { }
-                    }
-
-                    changed content-y => {
-                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                    }
-                    changed content-height => {
-                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        changed content-height => {
+                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        }
                     }
                 }
 
@@ -1081,31 +1148,44 @@ export component DetailPage inherits Rectangle {
                 }
             }
 
-            single := ScrollView {
+            narrow-swipe := SwipeGestureHandler {
                 visible: DetailFeed.phase == FeedPhase.ready && !wide;
                 width: body.width;
                 height: body.height;
-                content-height: single-content.preferred-height;
-                single-content := VerticalLayout {
-                    width: single.width;
-                    alignment: start;
-                    narrow-slot := PlayerSlot { }
+                enabled: root.can-swipe && !wide;
+                handle-swipe-left: root.tab == 0;
+                handle-swipe-right: root.tab == 1;
+                swiped => {
+                    root.on-swiped(self.pressed-position.x, self.current-position.x, self.width);
+                }
+                single := ScrollView {
+                    width: narrow-swipe.width;
+                    height: narrow-swipe.height;
+                    content-height: single-content.preferred-height;
+                    single-content := VerticalLayout {
+                        width: single.width;
+                        alignment: start;
+                        narrow-slot := PlayerSlot { }
 
-                    Tabs {
-                        current <=> root.tab;
+                        Tabs {
+                            current <=> root.tab;
+                        }
+
+                        if DetailFeed.offline: OfflineList { }
+                        if !DetailFeed.offline: TabPane {
+                            offset: root.pane-offset;
+                            if root.tab == 0: Intro { }
+                            if root.tab == 0 && DetailFeed.show-related: RelatedList { }
+                            if root.tab == 1: ReplyList { }
+                        }
                     }
 
-                    if root.tab == 0 && !DetailFeed.offline: Intro { }
-                    if DetailFeed.offline: OfflineList { }
-                    if root.tab == 0 && DetailFeed.show-related && !DetailFeed.offline: RelatedList { }
-                    if root.tab == 1 && !DetailFeed.offline: ReplyList { }
-                }
-
-                changed content-y => {
-                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                }
-                changed content-height => {
-                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    changed content-y => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    }
+                    changed content-height => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    }
                 }
             }
 

@@ -537,6 +537,11 @@ Slint 无事件循环测试执行真实标签切换回调，验证重复提交�
 `cargo clippy -D warnings` 目前只在本机由 `android-build.sh --check` 跑，
 CI 的 `app-slint.yml` 仍只查 Linux 桌面。人工验证入口为 SL11。
 
+2026-12-05 第二段起 APK 带 `libmpv.so`：`android-build.sh` 按 media_kit
+`media_kit_libs_android_video` 里写的 URL 下载 jar、校验 sha256 再取出，
+与 Flutter 版是同一份构建；jar 缓存在 `app-slint/android/.libmpv/`（不进仓库）。
+播放与前后台的人工验证入口为 SL12。
+
 ### 用户与空间切片的离线验证（#56、#57）
 
 `relation_golden`、`user_golden`、`history_golden`、`space_golden` 与

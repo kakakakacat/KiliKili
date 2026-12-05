@@ -378,8 +378,8 @@ impl PlayerPort for MpvPlayer {
                 }
                 Ok(())
             }
-            // 桌面上表面就是 Slint 的 GL 上下文，attach/detach 由 render context
-            // 的生死代表。移动端的表面重建配方随移动端胶水另做。
+            // 表面就是 Slint 的 GL 上下文，attach/detach 由 render context 的生死
+            // 代表。Android 表面重建后的恢复配方在 `mod.rs`（重开并 seek，#448）。
             PlayerCommand::AttachSurface(_) | PlayerCommand::DetachSurface => Ok(()),
             PlayerCommand::SetLifecycle(lifecycle) => {
                 let background = matches!(lifecycle, Lifecycle::Background);
@@ -648,7 +648,10 @@ fn apply_property(observed: &mut Observed, id: u64, data: *mut c_void) {
             (13, format::INT64) => observed.dheight = *property.data.cast::<i64>(),
             (10, format::STRING) => {
                 let text = *property.data.cast::<*const c_char>();
-                if !text.is_null() && super::log_enabled() {
+                // Android 上没法设环境变量，而硬解有没有静默退到 -copy 只有
+                // 这一行能看出来（SPIKE-002 坑 1），那边总是打。只在变化时来。
+                let wanted = super::log_enabled() || cfg!(target_os = "android");
+                if !text.is_null() && wanted {
                     let text = std::ffi::CStr::from_ptr(text).to_string_lossy();
                     println!("[player] hwdec-current={text}");
                 }

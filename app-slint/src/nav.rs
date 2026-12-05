@@ -96,6 +96,7 @@ pub fn install(app: &AppWindow) {
     ui.on_open_video(|bvid| open_video(bvid.as_str()));
     ui.on_open_page(open_page);
     ui.on_back(back);
+    ui.on_switch_root(switch_root);
     ui.on_replace_video(|bvid| replace_video(bvid.as_str()));
     ui.on_open_space(|mid| {
         if let Ok(mid) = mid.trim().parse::<i64>() {
@@ -515,6 +516,21 @@ pub fn go_home() {
         }
     });
     set_page(0);
+}
+
+/// 底栏切「首页 / 动态 / 我的」（#448，基线 `NavigationBarType`）：它们是
+/// 并列的根页，切换时清空返回栈；非首页单独压一层，返回键回到首页（基线
+/// 「返回时直接退出」关着时先回到第一个 tab）。
+pub fn switch_root(p: i32) {
+    STATE.with_borrow_mut(|s| {
+        if let Some(s) = s.as_mut() {
+            s.stack.clear();
+        }
+    });
+    if p != 0 {
+        push(Entry::Page(p));
+    }
+    set_page(p);
 }
 
 /// 当前栈顶是不是首页（鼠标侧键据此决定吃不吃这次按键）。

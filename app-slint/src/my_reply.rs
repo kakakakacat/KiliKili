@@ -263,6 +263,31 @@ fn import_text(s: &mut State, text: &str) -> Result<usize, String> {
     Ok(n)
 }
 
+/// 「导出所有数据」里的那一份（关于页，#627）。记录开关关着、或导不出来时为
+/// `None`，整项不带（基线 `ConfigArchive._exportReply`）。
+pub fn export_all() -> Option<String> {
+    with_state(|s| export_text(s).ok()).flatten()
+}
+
+/// 数据包里的评论记录并进来（基线 `_importReply`：按 rpid 覆盖）。记录开关关着
+/// 时跳过（基线 `GStorage.reply == null`）。
+pub fn import_all(json: &str) -> Result<(), String> {
+    match with_state(|s| import_text(s, json)) {
+        Some(Err(e)) => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// 清空记录（关于页「重置所有数据」，基线清 `reply` 盒子）。
+pub fn clear_all() {
+    with_state(|s| {
+        s.records.clear();
+        s.ents.clear();
+        s.rows.set_vec(Vec::new());
+        save(s);
+    });
+}
+
 fn export_text(s: &State) -> Result<String, String> {
     let values: Vec<Vec<u8>> = s.records.values().cloned().collect();
     reply_grpc_store::export_json(&values).map_err(|e| format!("导出失败：{e}"))

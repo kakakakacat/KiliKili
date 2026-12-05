@@ -47,7 +47,10 @@
 //! `settings-display…`。其它设置是第 8 类（[`extra`]，#624；桌面端第 0 行是
 //! 「退出时最小化」），`settings-field=k:文本` 填「设置代理」对话框的第 k 个输入框；
 //! 它的「空降助手」整行进 [`sponsor_set`]（#625，页号 86），调试入口 `settings-sponsor…`。
+//! WebDAV 是第 9 类（[`webdav`]，#626），关于是第 10 类（[`about`]，#627），两者
+//! 都不是设置项列表，各自一块界面，调试入口 `settings-webdav…`、`settings-about…`。
 
+mod about;
 mod bar_set;
 mod display_mode;
 mod dm;
@@ -218,6 +221,33 @@ enum Dialog {
         model: Rc<VecModel<SettingBuvidRow>>,
         on_ok: fn(Vec<String>),
     },
+    /// 不带勾选标记的选项列表（基线 `SimpleDialog`，关于页的「导入/导出…」与
+    /// 「重置所有设置」，[`about`]）：点了关框、调 `on_pick`。
+    Menu {
+        title: String,
+        options: Vec<&'static str>,
+        on_pick: fn(usize),
+    },
+    /// 取消 / 确定的确认框，「确定」关框后调 `on_ok`（关于页「清除缓存」、导入
+    /// 数据包前的确认与警告）。`ok_label` 为空时按钮是「确定」。
+    Confirm {
+        title: String,
+        text: String,
+        ok_label: &'static str,
+        on_ok: fn(),
+    },
+    /// 可滚动的长文 + 取消 / 确定（关于页从剪贴板导入前的预览）。
+    Review {
+        title: String,
+        text: String,
+        on_ok: fn(),
+    },
+    /// 多行输入框（关于页导入时的「输入」）。`on_ok` 返回 `Err` 时提示、框不关
+    /// （基线 `validator` 把错误写在输入框下面）。
+    MultiInput {
+        title: String,
+        on_ok: fn(String) -> Result<(), String>,
+    },
 }
 
 struct State {
@@ -272,6 +302,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     });
     ui.on_search(|| toast("设置搜索还没迁移到这个版本"));
     webdav::install(app);
+    about::install(app);
     ui.on_switch_account(|| {
         if let Some(app) = window() {
             app.invoke_open_page(crate::accounts::ACCOUNTS_PAGE);
@@ -401,6 +432,9 @@ fn select(i: usize) {
     if i == webdav::CATEGORY {
         webdav::open();
     }
+    if i == about::CATEGORY {
+        about::open();
+    }
     render();
 }
 
@@ -422,7 +456,10 @@ fn render() {
         let settings = s.store.settings();
         ui.set_current(i32::try_from(s.current).unwrap_or(0));
         ui.set_pane_title(category_title(s.current).into());
-        let placeholder = if s.items.is_empty() && s.current != webdav::CATEGORY {
+        let placeholder = if s.items.is_empty()
+            && s.current != webdav::CATEGORY
+            && s.current != about::CATEGORY
+        {
             let issue = CATEGORIES.get(s.current).map_or("", |c| c.2);
             format!(
                 "「{}」还没迁移到这个版本（{issue}）",
@@ -489,6 +526,8 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
     let mut subtitles: Vec<String> = Vec::new();
     // 单行输入框左边多一个「删掉这一项」的按钮（「屏蔽评论@数量」的「禁用」）。
     let mut remove_label = "";
+    // 「确定」换个字（空 = 按种类）。
+    let mut ok_label = "";
     match &s.dialog {
         Dialog::None => {}
         Dialog::SelectStr { row } => {
@@ -708,6 +747,37 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
             kind = 11;
             (*t).clone_into(&mut title);
         }
+        Dialog::Menu {
+            title: t,
+            options: o,
+            ..
+        } => {
+            kind = 12;
+            t.clone_into(&mut title);
+            options = o.iter().map(|x| (*x).to_owned()).collect();
+        }
+        Dialog::Confirm {
+            title: t,
+            text: x,
+            ok_label: l,
+            ..
+        } => {
+            kind = 7;
+            t.clone_into(&mut title);
+            x.clone_into(&mut text);
+            ok_label = *l;
+        }
+        Dialog::Review {
+            title: t, text: x, ..
+        } => {
+            kind = 14;
+            t.clone_into(&mut title);
+            x.clone_into(&mut text);
+        }
+        Dialog::MultiInput { title: t, .. } => {
+            kind = 13;
+            t.clone_into(&mut title);
+        }
     }
     ui.set_dialog(kind);
     ui.set_dialog_title(title.into());
@@ -717,6 +787,7 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
     ui.set_dialog_marks(ModelRc::new(VecModel::from(marks)));
     ui.set_dialog_subtitles(strings(subtitles));
     ui.set_dialog_remove_label(remove_label.into());
+    ui.set_dialog_ok_label(ok_label.into());
     ui.set_busy(s.busy);
 }
 
@@ -974,6 +1045,11 @@ fn dialog_pick(k: usize) {
             on_pick,
             ..
         } if k < options.len() => Some(on_pick),
+        Dialog::Menu {
+            ref options,
+            on_pick,
+            ..
+        } if k < options.len() => Some(on_pick),
         _ => None,
     })
     .flatten();
@@ -1093,7 +1169,15 @@ fn dialog_ok() {
         | Dialog::SelectStr { .. }
         | Dialog::Cdn { .. }
         | Dialog::Choice { .. }
+        | Dialog::Menu { .. }
         | Dialog::Info { .. } => {}
+        Dialog::Confirm { on_ok, .. } | Dialog::Review { on_ok, .. } => on_ok(),
+        Dialog::MultiInput { title, on_ok } => {
+            if let Err(e) = on_ok(input_text()) {
+                toast(&e);
+                with_state(|s| s.dialog = Dialog::MultiInput { title, on_ok });
+            }
+        }
         Dialog::Prompt { on_ok, .. } => on_ok(input_text()),
         Dialog::Input { row } => input_ok(row),
         Dialog::Buvid { targets, model } => privacy::save(&targets, &model),
@@ -1358,6 +1442,9 @@ pub fn debug_run(action: &str) -> bool {
     let arg = |p: &str| rest.strip_prefix(p);
     if let Some(r) = arg("-webdav") {
         return webdav::debug_run(r);
+    }
+    if let Some(r) = arg("-about") {
+        return about::debug_run(r);
     }
     if let Some(r) = arg("-speed") {
         return speed::debug_run(r);

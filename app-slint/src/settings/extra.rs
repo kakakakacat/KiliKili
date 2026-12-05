@@ -19,8 +19,8 @@
 //! - 快速收藏：开关与默认收藏夹由 [`crate::fav_panel`] 点「收藏」时读；
 //! - 消息页禁用「收到的赞」：[`crate::whisper`] 摆入口、算红点时读；
 //! - 最大缓存大小：写完立即交给封面磁盘缓存（`upkeep::apply_max_cache_size`）；
-//! - 检查更新：打开时立即查一次（基线 `Update.checkUpdate(false)`）。新版本
-//!   弹框是 #627，这里先用轻提示说有新版本。
+//! - 检查更新：打开时立即查一次（基线 `Update.checkUpdate(false)`），提示与新版本
+//!   弹框在 `crate::update_dialog`（#627）。
 //!
 //! 只存设置、Slint 里还没有对应功能的（已知差异，写在 PR 里）：退出时最小化
 //! （没有托盘，关窗即退出）、允许三方APP访问私有存储（要 JNI）、番剧片头 /
@@ -44,7 +44,6 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use super::item::{Item, Kind};
 use super::{Dialog, render, toast, with_state};
 use crate::session::api;
-use crate::upkeep::UpdateOutcome;
 use crate::{SettingBuvidRow, SettingsUi};
 
 const DESKTOP: bool = !cfg!(any(target_os = "android", target_os = "ios"));
@@ -243,20 +242,7 @@ fn auto_update_changed() {
     if !on {
         return;
     }
-    crate::upkeep::check_update(false, |outcome| {
-        use bili_domain::app_update::UpdateCheck;
-        match outcome {
-            UpdateOutcome::Silent => {}
-            UpdateOutcome::Checked(UpdateCheck::NoData) => {
-                toast("检查更新失败，GitHub接口未返回数据，请检查网络");
-            }
-            UpdateOutcome::Checked(UpdateCheck::UpToDate) => toast("已是最新版本"),
-            // 新版本弹框是 #627。
-            UpdateOutcome::Checked(UpdateCheck::Available(r)) => {
-                toast(&format!("发现新版本 {}", r.tag_name));
-            }
-        }
-    });
+    crate::update_dialog::check(false);
 }
 
 /// 「空降助手」整行：进空降助手设置页（基线 `/sponsorBlock`，#625）。

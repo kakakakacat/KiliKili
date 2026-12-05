@@ -6,7 +6,8 @@
 //! 这里只把它们按顺序调起来、决定在哪个线程跑、结果交回 UI 线程。
 //!
 //! 界面不在本单：视频设置里的 CDN 对话框是 #617，「最大缓存大小」与「检查更新」
-//! 开关是 #624，关于页的版本、检查更新与清除缓存是 #627。它们直接调这里的
+//! 开关是 #624，关于页的版本、清除缓存是 #627（`settings/about.rs`），检查更新的
+//! 提示与新版本弹框是 `update_dialog.rs`（#627）。它们直接调这里的
 //! [`cache_size`]、[`clear_cache`]、[`check_update`]、[`cdn_speed_test`]。
 //!
 //! 调试：`KK_NAV=…:upkeep-cache`（打印缓存大小）、`upkeep-clear`（清除缓存）、
@@ -36,6 +37,12 @@ use crate::store::Store;
 /// 版本号（基线 `BuildConfig.versionName`）。Flutter 还有一个 `versionCode`
 /// （`+N`），Slint 的打包（#450）还没定要不要，先只给版本名。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// 构建号（基线 `BuildConfig.versionCode`，0.1.0 是 `pubspec.yaml` 的 `+1`）。只用在
+/// 数据包的 `meta.versionCode` 与「来自更新的构建号」那条警告上（#627）：Slint
+/// 还没有自己的构建号，先与 0.1.0 取同一个值，免得导入 0.1.0 的数据包时误报
+/// 「来自更新版本」。随 #450 定打包的版本号时一起改。
+pub const VERSION_CODE: i64 = 1;
 
 /// 构建时间，Unix 秒（`build.rs` 注入，基线 `BuildConfig.buildTime`）。
 pub fn build_time() -> i64 {
@@ -176,7 +183,6 @@ pub fn check_update(force: bool, done: impl FnOnce(UpdateOutcome) + Send + 'stat
 /// 点了新版本弹框里的下载按钮（基线 `onDownload`）：按平台挑安装包并用浏览器打开。
 ///
 /// Android 的 ABI 要从平台取，随移动端适配再接；在那之前退回系统名。
-#[allow(dead_code)] // #627 的新版本弹框接上后去掉。
 pub fn open_download(release: &Release, ext: Option<&str>) {
     use bili_domain::app_update::{
         DownloadTarget, LATEST_RELEASE_URL, download_target, platform_token,

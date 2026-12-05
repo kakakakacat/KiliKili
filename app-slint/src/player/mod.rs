@@ -16,6 +16,7 @@
 //! **一个窗口只能装一个渲染回调**（`set_rendering_notifier` 第二次调用返回
 //! `AlreadySet`）。播放器在启动时就装上，别的模块以后要用 GL 回调得与这里合并。
 
+pub mod audio_out;
 mod fetch;
 mod gesture;
 mod gl;
@@ -359,6 +360,9 @@ pub fn cast_target() -> Option<CastTarget> {
 /// 暂停本机播放（进投屏页时，基线 `didPushNext` 同样暂停）。已暂停或没在
 /// 播时什么也不做。
 pub fn pause() {
+    // 音频页在播时一并暂停（定时关闭到点，#653；基线音频页把自己的
+    // `onPause` 交给定时关闭）。
+    crate::audio::pause();
     with_core(|c| {
         let Some(app) = ui(c) else { return };
         let p = app.global::<Player>();
@@ -370,6 +374,9 @@ pub fn pause() {
 
 /// 此刻是否在播（定时关闭到点时问，#648；基线 `playerStatus.isPlaying`）。
 pub fn is_playing() -> bool {
+    if crate::audio::is_playing() {
+        return true;
+    }
     with_core(|c| {
         ui(c).is_some_and(|app| {
             let p = app.global::<Player>();
@@ -557,6 +564,11 @@ fn library(c: &mut Core) -> Result<Arc<MpvLib>, String> {
             })
         })
         .clone()
+}
+
+/// 音频页的播放器（[`audio_out`]）与视频播放器共用同一份已加载的 libmpv。
+fn shared_library() -> Result<Arc<MpvLib>, String> {
+    with_core(library).unwrap_or_else(|| MpvLib::load().map(Arc::new))
 }
 
 fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
@@ -757,6 +769,10 @@ pub fn position_ms(bvid: &str) -> Option<u64> {
 
 /// 跳到某个位置（评论里的时间戳，#382）。
 pub fn seek_to_ms(position_ms: u64) {
+    // 音频页在前台时，空降助手的跳过落到音频播放器上（#653）。
+    if crate::audio::seek_to_ms(position_ms) {
+        return;
+    }
     with_core(|c| {
         if c.plan.is_none() {
             return;

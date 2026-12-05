@@ -59,6 +59,7 @@ mod reply;
 mod speed;
 mod style;
 mod video;
+mod webdav;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -260,6 +261,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         }
     });
     ui.on_search(|| toast("设置搜索还没迁移到这个版本"));
+    webdav::install(app);
     ui.on_switch_account(|| {
         if let Some(app) = window() {
             app.invoke_open_page(crate::accounts::ACCOUNTS_PAGE);
@@ -382,6 +384,9 @@ fn select(i: usize) {
         s.items = items_of(i);
         s.dialog = Dialog::None;
     });
+    if i == webdav::CATEGORY {
+        webdav::open();
+    }
     render();
 }
 
@@ -403,7 +408,7 @@ fn render() {
         let settings = s.store.settings();
         ui.set_current(i32::try_from(s.current).unwrap_or(0));
         ui.set_pane_title(category_title(s.current).into());
-        let placeholder = if s.items.is_empty() {
+        let placeholder = if s.items.is_empty() && s.current != webdav::CATEGORY {
             let issue = CATEGORIES.get(s.current).map_or("", |c| c.2);
             format!(
                 "「{}」还没迁移到这个版本（{issue}）",
@@ -1313,6 +1318,9 @@ pub fn debug_run(action: &str) -> bool {
         return false;
     };
     let arg = |p: &str| rest.strip_prefix(p);
+    if let Some(r) = arg("-webdav") {
+        return webdav::debug_run(r);
+    }
     if let Some(r) = arg("-speed") {
         return speed::debug_run(r);
     }

@@ -5,6 +5,8 @@
 /local.properties
 # 由 ../android-build.sh 每次生成：Rust 的 so、NDK 的 libc++、Wry 的 Kotlin 文件。
 /app/src/main/jniLibs/
+# 同上，libmpv 的 jar 下载缓存（校验通过就不再下）。
+/.libmpv/
 /app/src/main/kotlin/io/github/kakacat/kilikili/generated/
 # 签名材料（tool/android-signing.py configure --project app-slint/android 写入）。
 /key.properties

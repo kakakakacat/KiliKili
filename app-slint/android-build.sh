@@ -54,6 +54,40 @@ export WRY_ANDROID_LIBRARY=kilikili_slint
 export WRY_ANDROID_KOTLIN_FILES_OUT_DIR="$PWD/$package_dir/generated"
 mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
 
+# 播放器的 libmpv.so（ADR-004）：与 Flutter 版同一份 media_kit 构建，运行期
+# dlopen（`src/player/sys.rs`）。URL 与 sha256 抄自 media_kit 的
+# `libs/android/media_kit_libs_android_video/android/build.gradle`，换版本时跟着改。
+# 下载的 jar 留在 android/.libmpv/ 里，校验通过就不再下。
+LIBMPV_URL=https://github.com/My-Responsitories/libmpv-android-video-build/releases/download/20260906/default-arm64-v8a.jar
+LIBMPV_SHA256=98df6410375cc7a4be7e6eff56f9ccd88fa52678973cc23bcf7e934ab8c8682d
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+fetch_libmpv() {
+    jar=android/.libmpv/$(basename "$(dirname "$LIBMPV_URL")")-$(basename "$LIBMPV_URL")
+    if [ ! -f "$jar" ] || [ "$(sha256_of "$jar")" != "$LIBMPV_SHA256" ]; then
+        mkdir -p android/.libmpv
+        curl -fsSL --retry 3 -o "$jar.part" "$LIBMPV_URL"
+        got=$(sha256_of "$jar.part")
+        if [ "$got" != "$LIBMPV_SHA256" ]; then
+            rm -f "$jar.part"
+            echo "libmpv jar 校验失败：期望 $LIBMPV_SHA256，得到 $got" >&2
+            exit 1
+        fi
+        mv "$jar.part" "$jar"
+    fi
+    # jar 就是 zip；Linux 用 unzip，Windows / macOS 自带的 bsdtar 也认 zip。
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -q -o -j "$jar" lib/arm64-v8a/libmpv.so -d "$1"
+    else
+        tar -xf "$jar" -C "$1" --strip-components 2 lib/arm64-v8a/libmpv.so
+    fi
+}
+
 if [ "$mode" = check ]; then
     cargo clippy --lib --target "$TARGET" -- -D warnings
     exit
@@ -70,6 +104,7 @@ libs=android/app/src/main/jniLibs/arm64-v8a
 rm -rf android/app/src/main/jniLibs
 mkdir -p "$libs"
 cp "target/$TARGET/$profile/libkilikili_slint.so" "$libs/"
+fetch_libmpv "$libs"
 # Slint 的 Skia 预编译库依赖 NDK 的共享 C++ 运行时（且要 NDK 30 的
 # `__hash_memory`，#410 探针实测），必须随包带同一版。
 cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host/sysroot/usr/lib/$TARGET/libc++_shared.so" "$libs/"

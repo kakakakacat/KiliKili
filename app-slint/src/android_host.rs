@@ -51,6 +51,11 @@ pub fn init(app: &AndroidApp) {
     let _ = VM.set(vm);
 }
 
+/// 进程的 JavaVM 指针，交给 libmpv 里的 FFmpeg 用（mediacodec 硬解）。
+pub fn java_vm_ptr() -> Option<*mut std::ffi::c_void> {
+    VM.get().map(|vm| vm.get_java_vm_pointer().cast())
+}
+
 /// 应用私有的数据目录（`/data/user/0/<包名>/files`）。
 pub fn data_dir() -> Option<PathBuf> {
     FILES_DIR.get().cloned()

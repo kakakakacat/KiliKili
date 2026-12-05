@@ -291,8 +291,16 @@ pub(crate) use ui::*;
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 fn android_main(android: slint::android::AndroidApp) {
+    use slint::android::android_activity::{MainEvent, PollEvent};
     android_host::init(&android);
-    if let Err(e) = slint::android::init(android) {
+    // 前后台（#448）：`Pause` 比销毁表面的 `TerminateWindow` 先到，播放器要在
+    // 那之前关掉视频轨（ADR-004）。监听器在 UI 线程上、事件交给 Slint 之前调。
+    let on_event = |event: &PollEvent<'_>| match event {
+        PollEvent::Main(MainEvent::Pause) => player::set_background(true),
+        PollEvent::Main(MainEvent::Resume { .. }) => player::set_background(false),
+        _ => {}
+    };
+    if let Err(e) = slint::android::init_with_event_listener(android, on_event) {
         eprintln!("Slint Android 后端初始化失败：{e}");
         return;
     }

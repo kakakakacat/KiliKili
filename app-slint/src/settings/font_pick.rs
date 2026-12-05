@@ -354,7 +354,7 @@ fn save() {
 }
 
 /// 导入的字体存在哪（基线 `FontUtils.fontFile`）。没有数据目录（移动端还没接）时为空。
-fn custom_font_file(store: &Store) -> Option<PathBuf> {
+pub fn custom_font_file(store: &Store) -> Option<PathBuf> {
     store.dir().map(|d| d.join(font::CUSTOM_FONT_FILE))
 }
 

@@ -179,6 +179,12 @@ fn restore() {
 fn apply(bytes: &[u8]) -> Result<(), String> {
     let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
     let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    apply_json(&json)
+}
+
+/// 把一份设置备份（`{"setting":…, "video":…}`）整份换成当前设置并落盘，设备
+/// buvid 写回凭据并立即用上。WebDAV 恢复与关于页「导入设置」（#627）共用。
+pub(super) fn apply_json(json: &serde_json::Value) -> Result<(), String> {
     let (store, session) = with_state(|s| (s.store.clone(), s.session.clone()))
         .ok_or_else(|| "设置页还没装好".to_owned())?;
     let mut creds = Credentials {
@@ -186,10 +192,10 @@ fn apply(bytes: &[u8]) -> Result<(), String> {
         ..Credentials::default()
     };
     let before = creds.anonymous.device_buvid.clone();
-    let (next, report) = import(&store.settings(), &mut creds, &json)?;
+    let (next, report) = import(&store.settings(), &mut creds, json)?;
     if !report.skipped.is_empty() {
         eprintln!(
-            "WebDAV 恢复：这些项没认出来，跳过：{}",
+            "导入设置：这些项没认出来，跳过：{}",
             report.skipped.join("、")
         );
     }

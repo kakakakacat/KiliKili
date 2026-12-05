@@ -261,6 +261,7 @@ mod theme;
 mod toast;
 mod topic;
 mod ui_local;
+mod update_dialog;
 mod upkeep;
 mod user_logs;
 mod whisper;
@@ -487,6 +488,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         store.clone(),
     );
     upkeep::install(rt.handle().clone(), session.clone(), &store, &covers);
+    // 新版本弹框，并按设置在启动时自动检查更新（#627）。要在 upkeep 之后。
+    update_dialog::install(&app, store.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
@@ -619,6 +622,9 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     live_room::debug_run(&app, &action);
                 }
+            } else if action.starts_with("update-dialog") {
+                // 新版本弹框（#627，见 `update_dialog.rs`）。
+                update_dialog::debug_run(&action);
             } else if action.starts_with("upkeep-") {
                 // 缓存大小 / 清除、检查更新、CDN 测速（#611，见 `upkeep.rs`）。
                 if let Some(app) = weak.upgrade() {

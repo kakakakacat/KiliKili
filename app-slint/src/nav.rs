@@ -338,6 +338,10 @@ pub fn replace_video(bvid: &str) {
 
 /// 返回上一页。
 pub fn back() {
+    // 新版本弹框（#627），叠在所有页面上面。
+    if crate::update_dialog::close_top() {
+        return;
+    }
     // 直播间的切换路线面板与「未开播」框（#566）。
     if crate::live_room::close_top() {
         return;

@@ -491,6 +491,21 @@ fn clear_history() {
     app.global::<SearchFeed>().set_history(strings(&[]));
 }
 
+/// 当前的搜索历史（关于页「导出所有数据」，#627）。
+pub fn history() -> Vec<String> {
+    with_state(|s| s.history.clone()).unwrap_or_default()
+}
+
+/// 整份换掉搜索历史并落盘（关于页的数据包导入与「重置所有数据」，#627）。
+pub fn replace_history(next: Vec<String>) {
+    let Some(app) = window() else { return };
+    with_state(|s| {
+        s.history = next;
+        s.store.set(KEY_HISTORY, &s.history);
+        app.global::<SearchFeed>().set_history(strings(&s.history));
+    });
+}
+
 fn set_record(on: bool) {
     let Some(app) = window() else { return };
     app.global::<SearchFeed>().set_record_history(on);

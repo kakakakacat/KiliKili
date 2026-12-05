@@ -43,6 +43,20 @@ jobs:
             /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
 
+      # 限 2 路、清磁盘之后（#689）编 kilikili-slint 仍被杀（#693）：本机单个
+      # rustc 峰值 10–11 GB，runner 只有 16 GB 内存。腾出来的磁盘给 16G swap，
+      # 让峰值落到 swap 上慢一点，而不是整台 runner 被关。
+      - name: Add swap
+        working-directory: /
+        run: |
+          sudo swapoff -a || true
+          sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -m
+
       - uses: actions/checkout@v5
 
       # winit / Slint 在 Linux 上编译期要的系统库。缺了的话 build script

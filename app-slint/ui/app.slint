@@ -189,53 +189,6 @@ export global RcmdFeed {
     callback report-capacity(int);
 }
 
-// 消息入口（#553）：设计稿的底栏第四项是「收藏」，消息没有位置，为了不丢
-// 功能放在首页顶栏、登录后才显示（手机是方按钮，桌面是透明底圆按钮）。
-// 角标规则同原顶栏入口（`Whisper.badge-*`）。
-component MsgButton inherits Rectangle {
-    in property <bool> compact;
-    callback clicked();
-    width: 40px;
-    height: 40px;
-    border-radius: compact ? 12px : 20px;
-    background: compact ? (touch.pressed ? Design.border-subtle : Design.pressed)
-        : touch.has-hover ? Design.hover : transparent;
-    Image {
-        source: @image-url("icons/notifications.svg");
-        colorize: Design.text-primary;
-        width: 20px;
-        height: 20px;
-    }
-
-    if Whisper.badge-shown && Whisper.badge-number: Rectangle {
-        x: parent.width - self.width + 4px;
-        y: -4px;
-        width: max(16px, badge.preferred-width + 8px);
-        height: 16px;
-        border-radius: 8px;
-        background: #E5484D;
-        badge := Text {
-            text: Whisper.badge-text;
-            color: white;
-            font-size: 10px;
-        }
-    }
-    if Whisper.badge-shown && !Whisper.badge-number: Rectangle {
-        x: parent.width - 10px;
-        y: 4px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: #E5484D;
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
 // 首页顶栏（设计稿 Home）：左边 KiliKili 字标。手机右边是搜索与观看历史两个
 // 方按钮；桌面正中搜索框，右边「观看历史」与头像。动态、收藏、我的在底栏。
 component HomeTopBar inherits Rectangle {
@@ -243,7 +196,6 @@ component HomeTopBar inherits Rectangle {
     callback search();
     callback history();
     callback mine();
-    callback message();
     height: compact ? 48px : 64px;
 
     Text {
@@ -259,16 +211,9 @@ component HomeTopBar inherits Rectangle {
     if root.compact: HorizontalLayout {
         x: parent.width - 14px - self.width;
         y: (parent.height - 40px) / 2;
-        width: Whisper.logged-in ? 132px : 86px;
+        width: 86px;
         height: 40px;
         spacing: 6px;
-        if Whisper.logged-in: MsgButton {
-            compact: true;
-            clicked => {
-                root.message();
-            }
-        }
-
         SquareButton {
             icon: @image-url("icons/kk_search.svg");
             clicked => {
@@ -292,17 +237,7 @@ component HomeTopBar inherits Rectangle {
         }
     }
 
-    if !root.compact && Whisper.logged-in: MsgButton {
-        compact: false;
-        x: parent.width - 32px - 36px - 25px - history-box.width - 8px - self.width;
-        y: (parent.height - self.height) / 2;
-        clicked => {
-            root.message();
-        }
-    }
-
-    history-box := Rectangle {
-        visible: !root.compact;
+    if !root.compact: Rectangle {
         x: parent.width - 32px - 36px - 25px - self.width;
         y: (parent.height - self.height) / 2;
         width: history-row.preferred-width + 16px;
@@ -883,9 +818,6 @@ export component AppWindow inherits Window {
                     }
                     mine => {
                         root.switch-root(10);
-                    }
-                    message => {
-                        Whisper.open();
                     }
                 }
 

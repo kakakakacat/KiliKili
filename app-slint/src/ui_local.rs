@@ -75,6 +75,12 @@ impl<T: 'static> UiLocal<RefCell<T>> {
         });
     }
 
+    /// 调用方只在极验 WebView（Windows / macOS / Android）与 `android_host`；
+    /// Linux 上编不到它们。
+    #[cfg_attr(
+        not(any(windows, target_os = "macos", target_os = "android")),
+        allow(dead_code)
+    )]
     pub fn take(&'static self) -> T
     where
         T: Default,

@@ -144,12 +144,14 @@ fn set_page(p: i32) {
     if p == 0 {
         crate::dyn_feed::check_unread();
     }
-    // 回到首页查消息红点、回到消息列表按需刷新（#553）。
+    // 进「我的」页查消息红点（入口在那里，#700）、回到消息列表按需刷新（#553）。
     crate::whisper::page_shown(p);
     // 回到设置首页重看有没有账号（#615）。
     crate::settings::page_shown(p);
     // 音频页（#653）：开视频 / 直播间时暂停它，回到音频页时重查空降片段。
     crate::audio::page_shown(p);
+    // 视频详情页固定深色（#700 设计稿）。
+    crate::theme::page_shown(p);
     STATE.with_borrow(|s| {
         if let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) {
             app.set_page(p);

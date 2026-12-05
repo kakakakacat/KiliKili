@@ -22,6 +22,7 @@ use std::sync::Arc;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_api::video_feed;
 use bili_core::{display_format, image_url};
+use bili_domain::space_rules;
 use bili_domain::video::VideoDetail;
 use bili_domain::video_feed::FeedFilter;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
@@ -130,6 +131,8 @@ struct State {
     resume: Option<(String, Resume)>,
     /// UP 主那一行的「n粉丝    n视频」（#459），按 mid 记住，返回时不再取。
     up_stats: Vec<(i64, String)>,
+    /// 关注按钮（#700）：当前 UP 主的 mid 与关系值（`space_rules` 的取值）。
+    relation: Option<(i64, i64)>,
 }
 
 /// 续播：停在哪一 P、从哪里起播（#422）。
@@ -178,6 +181,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             crate::nav::open_space_from(mid, aid);
         }
     });
+    // 关注按钮（#700）：流程与空间页同一套（src/space_action.rs）。
+    ui.on_follow(|| {
+        if let Some((mid, status)) = with_state(|s| s.relation).flatten() {
+            crate::space_action::follow_user(mid, status);
+        }
+    });
     // 调试出图：`KK_DETAIL_TAB=1` 进详情页直接停在评论标签（#382）。
     if std::env::var("KK_DETAIL_TAB").is_ok_and(|v| v == "1") {
         ui.set_tab(1);
@@ -195,6 +204,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         playing: None,
         resume: None,
         up_stats: Vec::new(),
+        relation: None,
     }));
 }
 
@@ -622,6 +632,7 @@ fn show(entry: &Entry) {
     .flatten();
     let d = &entry.detail;
     load_up_stat(d.up_mid);
+    load_relation(d.up_mid);
     // 收藏按钮的高亮与计数（#427）：同一条再摆一次时保留本页的增减。
     crate::fav_panel::bind(d.aid, d.favorite_count);
     // 换了稿件就关缓存面板（#649）。
@@ -699,6 +710,60 @@ fn load_up_stat(mid: i64) {
                 }
             });
         });
+    });
+}
+
+/// 关注按钮（#700，基线 `UgcIntroController.queryFollowStatus`）：登录了、
+/// 不是自己的稿件才显示，并查一次关系；未登录照样显示「关注」，点了提示
+/// 未登录（基线同）。
+fn load_relation(mid: i64) {
+    let job = with_state(|s| {
+        let app = s.window.upgrade()?;
+        let ui = app.global::<DetailFeed>();
+        let me = s.session.main_account().and_then(|a| a.mid());
+        let status = s.relation.filter(|(m, _)| *m == mid).map_or(0, |(_, r)| r);
+        s.relation = Some((mid, status));
+        let shown = mid > 0 && me != Some(mid);
+        ui.set_follow_shown(shown);
+        publish_relation(&ui, status);
+        (shown && me.is_some()).then(|| (s.rt.clone(), s.session.clone()))
+    })
+    .flatten();
+    let Some((rt, session)) = job else {
+        return;
+    };
+    rt.spawn(async move {
+        let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+        let anon = session.get().await;
+        let ctx = session.context(&anon, api::RELATION);
+        // 失败就按未关注摆着（基线同，不提示）。
+        let Ok(r) = bili_api::relation::fetch_relation(&transport, &ctx, mid).await else {
+            return;
+        };
+        let status = space_rules::relation_status(&r);
+        let _ = slint::invoke_from_event_loop(move || relation_changed(mid, status));
+    });
+}
+
+fn publish_relation(ui: &DetailFeed<'_>, status: i64) {
+    let text = match crate::space::follow_button(false, status).0 {
+        "" => "已关注",
+        t => t,
+    };
+    ui.set_follow_text(text.into());
+    ui.set_follow_active(!space_rules::space_relation_is_follow(status));
+}
+
+/// 关系变了（关注、取关、特别关注、拉黑，src/space_action.rs 调）：还在看
+/// 这位 UP 主的稿件就改按钮。
+pub fn relation_changed(mid: i64, status: i64) {
+    with_state(|s| {
+        if s.relation.is_some_and(|(m, _)| m == mid) {
+            s.relation = Some((mid, status));
+            if let Some(app) = s.window.upgrade() {
+                publish_relation(&app.global::<DetailFeed>(), status);
+            }
+        }
     });
 }
 

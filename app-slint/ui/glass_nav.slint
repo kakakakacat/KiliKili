@@ -1,15 +1,18 @@
-// 首页底栏（#448，移动端）：「首页 / 动态 / 我的」，悬浮的 Liquid Glass 胶囊。
+// 根页底栏（#448 起，#700 按设计规格 v1.0 重做）：「首页 / 动态 / 收藏 / 我的」，
+// 悬浮的 Liquid Glass 胶囊，手机与桌面都显示。
 //
-// 参数对着基线 `lib/common/widgets/floating_navigation_bar.dart` 抄：高 64、
-// 每项 86 宽、胶囊圆角、指示条四周内缩 4。玻璃走 ADR-016 决策四的「原生那
-// 一半」——`backdrop-blur`（σ 10，基线不支持自定义 shader 时的回退值）加表面
-// 渐变、1px 白描边与阴影；`spikes/slint-glass` 在 Android / Skia 上量过一条
-// 导航栏约 0.64 ms/帧。自绘的边缘折射与高光（GL 覆盖）还没接进宿主。
+// 尺寸照规格「Liquid Glass 底栏」：手机 342 × 60、圆角 30，项 79.5 × 48、图标
+// 20 在上文字在下；桌面 404 × 56、圆角 28，项 95 × 44、图标 18 与文字横排。
+// 内边距 6、项间距 4，水滴圆角 24 / 22。
 //
-// 选中指示条换项时带回弹（ease-out-back），模仿基线水滴的「拉伸后回弹」：
-// 先略冲过目标再落位。
+// 玻璃：外壳 #FFFFFF 74%（深色用 Panel 74%）、1px 白描边 72%、表面高光（白
+// 24% 到透明）、`backdrop-blur` 24、投影 Y8 Blur24 #201322 18%。规格要求在
+// 目标渲染后端验证模糊；不支持时可换成 #FFFFFF 96% 的实色（`solid`）。
+//
+// 动效：水滴 260 ms ease-out 移到新项；前 110 ms 横向拉到 118%，随后回弹。
+// 按下的项缩到 92%。`Design.reduce-motion` 时直接定位。
 
-import { Theme } from "theme.slint";
+import { Design, Type } from "design.slint";
 
 struct GlassNavItem {
     label: string,
@@ -18,80 +21,175 @@ struct GlassNavItem {
 }
 
 export component GlassNavBar inherits Rectangle {
-    // 0 首页、1 动态、2 我的。
+    // 0 首页、1 动态、2 收藏、3 我的。
     in property <int> selected;
+    // 手机档（窄于 600）：图标在上、文字在下。
+    in property <bool> compact: true;
+    // 不支持背景模糊的后端换实色。
+    in property <bool> solid: false;
+    // 未读：每项一个数字角标（空串不画）或一个红点。动态未读与消息未读由
+    // app.slint 按原顶栏入口的规则填（`DynFeed.badge-mode`、`Whisper.badge-*`）。
+    in property <[string]> badges: ["", "", "", ""];
+    in property <[bool]> dots: [false, false, false, false];
     callback select(int);
 
     property <[GlassNavItem]> items: [
-        { label: "首页", icon: @image-url("icons/nav_home.svg"), selected-icon: @image-url("icons/nav_home_fill.svg") },
-        { label: "动态", icon: @image-url("icons/nav_dyn.svg"), selected-icon: @image-url("icons/nav_dyn_fill.svg") },
-        { label: "我的", icon: @image-url("icons/nav_mine.svg"), selected-icon: @image-url("icons/nav_mine_fill.svg") },
+        // 图标是设计稿的线性图标（离线包 kili-fig-build.js 的 paths，描边 1.75），
+        // 选中与否只换颜色。
+        { label: "首页", icon: @image-url("icons/kk_home.svg"), selected-icon: @image-url("icons/kk_home.svg") },
+        { label: "动态", icon: @image-url("icons/kk_activity.svg"), selected-icon: @image-url("icons/kk_activity.svg") },
+        { label: "收藏", icon: @image-url("icons/kk_star.svg"), selected-icon: @image-url("icons/kk_star.svg") },
+        { label: "我的", icon: @image-url("icons/kk_user.svg"), selected-icon: @image-url("icons/kk_user.svg") },
     ];
-    property <length> item-width: 86px;
-    property <length> inset: 4px;
+    property <length> pad: 6px;
+    property <length> gap: 4px;
+    property <length> item-w: compact ? 79.5px : 95px;
+    property <length> item-h: compact ? 48px : 44px;
+    property <length> icon-size: compact ? 20px : 18px;
+    property <color> on-color: Design.dark ? Design.accent : #A82050;
+    property <color> off-color: Design.dark ? Design.text-secondary : #44444E;
 
-    width: self.items.length * self.item-width;
-    height: 64px;
+    width: self.items.length * self.item-w + (self.items.length - 1) * self.gap + 2 * self.pad;
+    height: compact ? 60px : 56px;
     border-radius: self.height / 2;
     clip: false;
 
-    backdrop-blur: 10px;
-    // 基线 surface α 0.78 / 0.68 / 0.74，左上到右下。
-    background: @linear-gradient(135deg,
-        Theme.surface.with-alpha(0.78) 0%,
-        Theme.surface.with-alpha(0.68) 50%,
-        Theme.surface.with-alpha(0.74) 100%);
+    backdrop-blur: solid ? 0px : 24px;
+    background: solid ? (Design.dark ? Design.panel.with-alpha(0.96) : #FFFFFFF5)
+        : (Design.dark ? Design.panel.with-alpha(0.74) : #FFFFFFBD);
     border-width: 1px;
-    border-color: #ffffff5c;
-    drop-shadow-color: #00000038;
-    drop-shadow-blur: 22px;
-    drop-shadow-offset-y: 7px;
+    border-color: Design.dark ? #FFFFFF24 : #FFFFFFB8;
+    drop-shadow-color: #2013222E;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
 
-    // 选中指示条：onSurface α 0.08（浅色）/ 0.14（深色）。
-    property <length> slot: (root.width - 2 * root.inset) / root.items.length;
-    indicator := Rectangle {
-        x: root.inset + root.slot * root.selected;
-        y: root.inset;
-        width: root.slot;
-        height: root.height - 2 * root.inset;
-        border-radius: self.height / 2;
-        background: Theme.on-surface.with-alpha(Theme.dark ? 0.14 : 0.08);
-        animate x {
-            duration: 380ms;
-            easing: ease-out-back;
+    // 表面高光：上缘白 24% 渐隐。
+    Rectangle {
+        y: 0;
+        height: root.height / 2;
+        border-radius: root.border-radius;
+        background: @linear-gradient(180deg, #FFFFFF3D 0%, #FFFFFF00 100%);
+    }
+
+    // 水滴。`pos` 带 260 ms 缓动；`stretch` 在换项时先拉到 1.18、110 ms 后
+    // 由计时器放回 1（两段各自缓动，合起来就是「拉伸后回弹」）。
+    property <length> pos: root.pad + root.selected * (root.item-w + root.gap);
+    animate pos {
+        duration: Design.reduce-motion ? 0ms : 260ms;
+        easing: ease-out;
+    }
+    property <float> stretch: 1;
+    animate stretch {
+        duration: 110ms;
+        easing: ease-out;
+    }
+    changed selected => {
+        if !Design.reduce-motion {
+            root.stretch = 1.18;
+            settle.running = true;
+        }
+    }
+    settle := Timer {
+        interval: 110ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.stretch = 1;
         }
     }
 
-    HorizontalLayout {
-        padding: root.inset;
-        for item[i] in root.items: Rectangle {
-            property <bool> on: i == root.selected;
-            VerticalLayout {
-                alignment: center;
-                spacing: 2px;
-                HorizontalLayout {
-                    alignment: center;
-                    Image {
-                        source: on ? item.selected-icon : item.icon;
-                        width: 24px;
-                        height: 24px;
-                        colorize: on ? Theme.primary : Theme.on-surface-variant;
-                    }
-                }
+    Rectangle {
+        width: root.item-w * root.stretch;
+        x: root.pos + (root.item-w - self.width) / 2;
+        y: (root.height - root.item-h) / 2;
+        height: root.item-h;
+        border-radius: compact ? 24px : 22px;
+        background: Design.dark ? Design.accent.with-alpha(0.22) : #F5D7E3EB;
+        border-width: 1px;
+        border-color: Design.dark ? #FFFFFF1F : #FFFFFFA8;
+    }
 
-                Text {
-                    text: item.label;
-                    horizontal-alignment: center;
-                    font-size: 12px;
-                    font-weight: on ? 600 : 400;
-                    color: on ? Theme.primary : Theme.on-surface-variant;
-                }
+    for item[i] in root.items: Rectangle {
+        property <bool> on: i == root.selected;
+        property <color> fg: on ? root.on-color : root.off-color;
+        x: root.pad + i * (root.item-w + root.gap);
+        y: (root.height - root.item-h) / 2;
+        width: root.item-w;
+        height: root.item-h;
+        transform-scale-x: touch.pressed ? 0.92 : 1;
+        transform-scale-y: touch.pressed ? 0.92 : 1;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        animate transform-scale-x, transform-scale-y { duration: 120ms; easing: ease-out; }
+
+        // 手机：图标在胶囊 y 12、文字在 y 34（设计稿；项本身从 y 6 起）。
+        if root.compact: Image {
+            y: 6px;
+            source: on ? item.selected-icon : item.icon;
+            width: root.icon-size;
+            height: root.icon-size;
+            colorize: fg;
+        }
+        if root.compact: Text {
+            y: 28px;
+            width: parent.width;
+            height: Type.nav-label(true).line;
+            text: item.label;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: Type.nav-label(true).size;
+            font-weight: Type.nav-label(true).weight;
+            color: fg;
+            animate color { duration: 100ms; }
+        }
+
+        // 桌面：图标在项内 x 22、文字在 x 46（设计稿）。
+        if !root.compact: Image {
+            x: 22px;
+            y: (parent.height - self.height) / 2;
+            source: on ? item.selected-icon : item.icon;
+            width: root.icon-size;
+            height: root.icon-size;
+            colorize: fg;
+        }
+        if !root.compact: Text {
+            x: 46px;
+            height: Type.nav-label(false).line;
+            y: (parent.height - self.height) / 2;
+            text: item.label;
+            vertical-alignment: center;
+            font-size: Type.nav-label(false).size;
+            font-weight: Type.nav-label(false).weight;
+            color: fg;
+            animate color { duration: 100ms; }
+        }
+
+        // 角标贴在图标右上角。
+        if root.badges[i] != "": Rectangle {
+            x: root.compact ? (parent.width + root.icon-size) / 2 - 6px : 32px;
+            y: root.compact ? 2px : 4px;
+            width: max(16px, badge-text.preferred-width + 8px);
+            height: 16px;
+            border-radius: 8px;
+            background: #E5484D;
+            badge-text := Text {
+                text: root.badges[i];
+                color: white;
+                font-size: 10px;
             }
+        }
+        if root.badges[i] == "" && root.dots[i]: Rectangle {
+            x: root.compact ? (parent.width + root.icon-size) / 2 - 3px : 36px;
+            y: root.compact ? 5px : 8px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: #E5484D;
+        }
 
-            TouchArea {
-                clicked => {
-                    root.select(i);
-                }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.select(i);
             }
         }
     }

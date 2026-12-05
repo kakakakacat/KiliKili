@@ -9,6 +9,7 @@ import { Spinner } from "std-widgets.slint";
 import { Theme, ThemeMode } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
+import { Whisper } from "whisper_page.slint";
 
 // 横条里的一张卡片。四种横条共用：收藏夹只用标题、副标题与封面。
 export struct MineCard {
@@ -101,9 +102,12 @@ component Surface inherits Rectangle {
 }
 
 // 右上角的圆形工具按钮（基线 `MineToolButton`，44 点击区、21 图标）。
+// `badge` 非空画数字角标，`dot` 画红点（消息入口用）。
 component ToolButton inherits Rectangle {
     in property <image> icon;
     in property <bool> selected;
+    in property <string> badge;
+    in property <bool> dot;
     callback clicked();
     width: 44px;
     height: 44px;
@@ -115,6 +119,28 @@ component ToolButton inherits Rectangle {
         width: 21px;
         height: 21px;
         colorize: selected ? Theme.primary : Theme.on-surface-variant;
+    }
+
+    if root.badge != "": Rectangle {
+        x: parent.width - self.width + 2px;
+        y: 2px;
+        width: max(16px, badge-text.preferred-width + 8px);
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.error;
+        badge-text := Text {
+            text: root.badge;
+            color: Theme.on-error;
+            font-size: 10px;
+        }
+    }
+    if root.badge == "" && root.dot: Rectangle {
+        x: parent.width - 14px;
+        y: 8px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.error;
     }
 
     touch := TouchArea {
@@ -129,12 +155,23 @@ component ToolButton inherits Rectangle {
 component ToolCapsule inherits Rectangle {
     border-radius: 28px;
     background: Theme.surface-container-low;
-    property <int> n: Mine.reply-record ? 5 : 4;
+    property <int> n: (Mine.reply-record ? 5 : 4) + (Whisper.logged-in ? 1 : 0);
     width: n * 44px + (n - 1) * 2px + 10px;
     height: 44px + 10px;
     HorizontalLayout {
         padding: 5px;
         spacing: 2px;
+        // 消息（#553）：设计稿的底栏没有消息，入口放在「我的」（#700）。登录才
+        // 显示；角标规则同原首页顶栏入口（`Whisper.badge-*`）。
+        if Whisper.logged-in: ToolButton {
+            icon: @image-url("icons/notifications.svg");
+            badge: Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "";
+            dot: Whisper.badge-shown && !Whisper.badge-number;
+            clicked => {
+                Whisper.open();
+            }
+        }
+
         if Mine.reply-record: ToolButton {
             icon: @image-url("icons/comment.svg");
             clicked => {

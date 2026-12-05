@@ -4,8 +4,6 @@
 //
 // 与 Flutter 版刻意不同的几处：
 //
-// - 入口行在 Flutter 受设置 `showHotRcmd` 控制且**默认隐藏**。Slint 还没有
-//   设置界面（模块 10），照默认值隐藏的话这两页就没有入口，所以先常显。
 // - 入口行固定在网格上方，不随列表滚动：`FeedGrid` 是虚拟化列表，还没有
 //   表头行的位置。
 // - 下拉刷新换成顶栏的刷新按钮与 F5（桌面没有下拉手势）。
@@ -43,6 +41,9 @@ export global PopularFeed {
 
     // 三个入口的图标（排行榜、每周必看、入站必刷），由 Rust 下载。
     in property <[image]> entrance-icons;
+    // 入口行显不显示：设置「显示热门推荐」（`showHotRcmd`，默认关、重启生效，
+    // #624），启动时由 Rust 写入。
+    in property <bool> show-entrances;
 
     // 调试出图用（main.rs 的 KK_SERIES_PICKER）：变真时打开期号弹窗。
     in property <bool> debug-picker;

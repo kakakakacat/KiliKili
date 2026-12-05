@@ -56,7 +56,7 @@ export global SettingsUi {
 
     // 对话框：0 无、1 单选、2 多选、3 有序多选、4 滑杆、5 双滑杆、6 输入框、
     // 7 确认（取消 / 确定）、8 退出登录确认（点错了 / 仅登出 / 确认）、9 只看的
-    // 说明（确认）、10 buvid 设置（#616）。
+    // 说明（确认）、10 buvid 设置（#616）、11 几个带标题的输入框（「设置代理」，#624）。
     in property <int> dialog;
     in property <string> dialog-title;
     in property <string> dialog-text;
@@ -82,7 +82,7 @@ export global SettingsUi {
     in property <string> input-suffix;
     // 正在调登出接口（基线 `SmartDialog.showLoading`）。
     in property <bool> busy;
-    // buvid 设置框（dialog 10）的各行。
+    // buvid 设置框（dialog 10）与多输入框（dialog 11）的各行。
     in property <[SettingBuvidRow]> buvid-rows;
     callback buvid-random(int);
 
@@ -767,7 +767,7 @@ export component SettingsDialogLayer inherits Rectangle {
                 }
             }
             // buvid 设置：每行「mid: …」+ 输入框 +「随机」。
-            if SettingsUi.dialog == 10: Flickable {
+            if SettingsUi.dialog == 10 || SettingsUi.dialog == 11: Flickable {
                 height: min(rows.preferred-height, 360px);
                 content-height: rows.preferred-height;
                 rows := VerticalLayout {
@@ -807,7 +807,7 @@ export component SettingsDialogLayer inherits Rectangle {
                                 }
                             }
 
-                            DlgButton {
+                            if SettingsUi.dialog == 10: DlgButton {
                                 text: "随机";
                                 clicked => {
                                     SettingsUi.buvid-random(k);

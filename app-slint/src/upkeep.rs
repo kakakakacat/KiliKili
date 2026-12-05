@@ -73,7 +73,6 @@ fn with_state<R>(f: impl FnOnce(&State) -> R) -> Option<R> {
 }
 
 /// 设置里改了「最大缓存大小」之后调（#624）：新上限立即生效，下一次写入或启动时按它清。
-#[allow(dead_code)] // #624 的设置页接上后去掉。
 pub fn apply_max_cache_size(store: &Store) {
     with_state(|s| {
         if let Some(disk) = &s.disk {

@@ -170,6 +170,23 @@ impl Store {
         }
     }
 
+    /// 删掉一个键并落盘（关于页「重置所有数据」清用户信息缓存、观看进度、
+    /// 窗口几何，#627）。没有这个键时不落盘。
+    pub fn remove(&self, key: &str) {
+        let snapshot = {
+            let mut data = self.lock();
+            if data.remove(key).is_none() {
+                return;
+            }
+            data.clone()
+        };
+        if let Some(path) = &self.path
+            && let Err(e) = save(path, &snapshot)
+        {
+            eprintln!("本地存储写入失败（{}）：{e}", path.display());
+        }
+    }
+
     /// 与本存储同目录的另一个文件（量大、要整份读写的数据单独成文件，例如
     /// 「我的评论」的本地记录，#432）。`KK_STORE` 指到别处时跟着走，调试出图
     /// 不会碰到真实数据。没有存储位置（移动端暂未定）时为 `None`。

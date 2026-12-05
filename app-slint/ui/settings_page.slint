@@ -16,7 +16,8 @@
 import { Theme } from "theme.slint";
 import { Nav } from "nav.slint";
 import { TopBar } from "follow_page.slint";
-import { Slider } from "std-widgets.slint";
+import { Slider, TextEdit } from "std-widgets.slint";
+import { AboutPane } from "about_pane.slint";
 
 export struct SettingCategory {
     title: string,
@@ -43,7 +44,8 @@ export struct SettingBuvidRow {
 }
 
 export global SettingsUi {
-    // 前 10 项是九个分类 + WebDAV，第 11 项是「关于」。
+    // 前 10 项是九个分类 + WebDAV，第 11 项是「关于」（右栏 / 二级页是
+    // about_pane.slint，#627）。
     in property <[SettingCategory]> categories;
     // 有账号时才显示「退出登录」（基线 `_noAccount`）。
     in property <bool> has-account;
@@ -56,8 +58,13 @@ export global SettingsUi {
 
     // 对话框：0 无、1 单选、2 多选、3 有序多选、4 滑杆、5 双滑杆、6 输入框、
     // 7 确认（取消 / 确定）、8 退出登录确认（点错了 / 仅登出 / 确认）、9 只看的
-    // 说明（确认）、10 buvid 设置（#616）、11 几个带标题的输入框（「设置代理」，#624）。
+    // 说明（确认）、10 buvid 设置（#616）、11 几个带标题的输入框（「设置代理」，#624）、
+    // 12 选项列表（点了就关，没有按钮；关于页的「导入/导出…」「重置所有设置」，
+    // #627）、13 多行输入框（导入时「输入」JSON）、14 可滚动的长文 + 取消 / 确定
+    // （「是否导入如下…？」）。
     in property <int> dialog;
+    // 「确定」按钮换个字（关于页导入数据包的「继续」）；空 = 按对话框种类。
+    in property <string> dialog-ok-label;
     in property <string> dialog-title;
     in property <string> dialog-text;
     in property <[string]> dialog-options;
@@ -518,7 +525,14 @@ export component SettingPane inherits Rectangle {
         width: parent.width;
         height: parent.height;
     }
-    if SettingsUi.placeholder == "" && SettingsUi.current != 9: Flickable {
+    // 关于也是单独一块（#627）。
+    if SettingsUi.current == 10: AboutPane {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
+    if SettingsUi.placeholder == "" && SettingsUi.current != 9 && SettingsUi.current != 10: Flickable {
         x: 0;
         y: 0;
         width: parent.width;
@@ -754,7 +768,7 @@ component ChoiceRow inherits Rectangle {
     in property <string> text;
     // 选项下面的小字（基线 `RadioListTile.subtitle`，13px、单行）。
     in property <string> subtitle;
-    // 0 单选、1 多选、2 有序多选。
+    // 0 单选、1 多选、2 有序多选、3 不带勾选标记（选项列表）。
     in property <int> style;
     in property <int> mark;
     callback clicked();
@@ -779,7 +793,7 @@ component ChoiceRow inherits Rectangle {
                     background: Theme.primary;
                 }
             }
-            if root.style != 0: Rectangle {
+            if root.style == 1 || root.style == 2: Rectangle {
                 width: 18px;
                 height: 18px;
                 border-radius: 2px;
@@ -900,7 +914,7 @@ export component SettingsDialogLayer inherits Rectangle {
                 }
             }
 
-            if SettingsUi.dialog-text != "" && SettingsUi.dialog != 9: HorizontalLayout {
+            if SettingsUi.dialog-text != "" && SettingsUi.dialog != 9 && SettingsUi.dialog != 14: HorizontalLayout {
                 padding-left: 24px;
                 padding-right: 24px;
                 Text {
@@ -911,7 +925,7 @@ export component SettingsDialogLayer inherits Rectangle {
                 }
             }
 
-            if SettingsUi.dialog >= 1 && SettingsUi.dialog <= 3: Flickable {
+            if (SettingsUi.dialog >= 1 && SettingsUi.dialog <= 3) || SettingsUi.dialog == 12: Flickable {
                 height: min(opts.preferred-height, 360px);
                 content-height: opts.preferred-height;
                 opts := VerticalLayout {
@@ -922,10 +936,10 @@ export component SettingsDialogLayer inherits Rectangle {
                     for o[k] in SettingsUi.dialog-options: ChoiceRow {
                         text: o;
                         subtitle: k < SettingsUi.dialog-subtitles.length ? SettingsUi.dialog-subtitles[k] : "";
-                        style: SettingsUi.dialog - 1;
-                        mark: SettingsUi.dialog == 1 ? (k == SettingsUi.dialog-selected ? 1 : 0) : SettingsUi.dialog-marks[k];
+                        style: SettingsUi.dialog == 12 ? 3 : SettingsUi.dialog - 1;
+                        mark: SettingsUi.dialog == 12 ? 0 : SettingsUi.dialog == 1 ? (k == SettingsUi.dialog-selected ? 1 : 0) : SettingsUi.dialog-marks[k];
                         clicked => {
-                            if SettingsUi.dialog == 1 {
+                            if SettingsUi.dialog == 1 || SettingsUi.dialog == 12 {
                                 SettingsUi.dialog-pick(k);
                             } else {
                                 SettingsUi.dialog-toggle(k);
@@ -934,8 +948,8 @@ export component SettingsDialogLayer inherits Rectangle {
                     }
                 }
             }
-            // 只看的长说明（「了解账号模式」），可滚动。
-            if SettingsUi.dialog == 9: Flickable {
+            // 只看的长说明（「了解账号模式」）与导入前的预览（#627），可滚动。
+            if SettingsUi.dialog == 9 || SettingsUi.dialog == 14: Flickable {
                 height: min(info.preferred-height, 360px);
                 content-height: info.preferred-height;
                 info := VerticalLayout {
@@ -1063,8 +1077,23 @@ export component SettingsDialogLayer inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            // 单选点了就关（基线 `RadioGroup.onChanged` 直接 pop），没有按钮。
-            if SettingsUi.dialog >= 2: HorizontalLayout {
+            // 关于页「输入」JSON（基线 `TextFormField` minLines 4、maxLines 12）。
+            if SettingsUi.dialog == 13: HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                TextEdit {
+                    height: 200px;
+                    text <=> SettingsUi.input-text;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                    init => {
+                        self.focus();
+                    }
+                }
+            }
+            // 单选与选项列表点了就关（基线 `RadioGroup.onChanged` / `SimpleDialog`
+            // 直接 pop），没有按钮。
+            if SettingsUi.dialog >= 2 && SettingsUi.dialog != 12: HorizontalLayout {
                 padding-left: 16px;
                 padding-right: 16px;
                 alignment: end;
@@ -1093,7 +1122,7 @@ export component SettingsDialogLayer inherits Rectangle {
                     }
                 }
                 DlgButton {
-                    text: SettingsUi.busy ? "正在登出…" : SettingsUi.dialog == 8 || SettingsUi.dialog == 9 || SettingsUi.dialog-remove-label != "" ? "确认" : "确定";
+                    text: SettingsUi.busy ? "正在登出…" : SettingsUi.dialog-ok-label != "" ? SettingsUi.dialog-ok-label : SettingsUi.dialog == 8 || SettingsUi.dialog == 9 || SettingsUi.dialog-remove-label != "" ? "确认" : "确定";
                     enabled: !SettingsUi.busy;
                     clicked => {
                         SettingsUi.dialog-ok();

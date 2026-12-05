@@ -167,6 +167,101 @@ pub fn clipboard_text() -> Result<String, String> {
     })
 }
 
+/// 关于页「打开受支持的链接」（#627，同 Flutter `AndroidHelper.openLinkVerifySettings`）：
+/// Android 12 起进本应用的「默认打开」设置页，更早的系统进设置里同一页的旧入口，
+/// 打不开时退到应用详情页。
+pub fn open_link_verify_settings() -> Result<(), String> {
+    /// `Build.VERSION_CODES.S`。
+    const ANDROID_12: i32 = 31;
+    with_env(|env, activity| {
+        let pkg = env
+            .call_method(activity, "getPackageName", "()Ljava/lang/String;", &[])?
+            .l()?;
+        let prefix = env.new_string("package:")?;
+        let spec = env
+            .call_method(
+                &prefix,
+                "concat",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&pkg)],
+            )?
+            .l()?;
+        let uri = env
+            .call_static_method(
+                "android/net/Uri",
+                "parse",
+                "(Ljava/lang/String;)Landroid/net/Uri;",
+                &[JValue::Object(&spec)],
+            )?
+            .l()?;
+        let sdk = env
+            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+            .i()?;
+        let first = if sdk >= ANDROID_12 {
+            intent(env, "android.settings.APP_OPEN_BY_DEFAULT_SETTINGS", &uri)
+        } else {
+            intent(env, "android.intent.action.MAIN", &uri).and_then(|i| {
+                let p = env.new_string("com.android.settings")?;
+                let c = env.new_string(
+                    "com.android.settings.applications.InstalledAppOpenByDefaultActivity",
+                )?;
+                env.call_method(
+                    &i,
+                    "setClassName",
+                    "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+                    &[JValue::Object(&p), JValue::Object(&c)],
+                )?;
+                Ok(i)
+            })
+        };
+        if first
+            .and_then(|i| start_activity(env, activity, &i))
+            .is_ok()
+        {
+            return Ok(());
+        }
+        // 基线 `catch` 之后退到应用详情页；先清掉上一次留下的 Java 异常。
+        let _ = env.exception_clear();
+        let fallback = intent(env, "android.settings.APPLICATION_DETAILS_SETTINGS", &uri)?;
+        start_activity(env, activity, &fallback)
+    })
+}
+
+fn intent<'a>(
+    env: &mut JNIEnv<'a>,
+    action: &str,
+    uri: &JObject,
+) -> jni::errors::Result<JObject<'a>> {
+    let action = env.new_string(action)?;
+    env.new_object(
+        "android/content/Intent",
+        "(Ljava/lang/String;Landroid/net/Uri;)V",
+        &[JValue::Object(&action), JValue::Object(uri)],
+    )
+}
+
+fn start_activity(
+    env: &mut JNIEnv,
+    activity: &JObject,
+    intent: &JObject,
+) -> jni::errors::Result<()> {
+    /// `Intent.FLAG_ACTIVITY_NEW_TASK`。
+    const FLAG_ACTIVITY_NEW_TASK: i32 = 0x1000_0000;
+    env.call_method(
+        intent,
+        "setFlags",
+        "(I)Landroid/content/Intent;",
+        &[JValue::Int(FLAG_ACTIVITY_NEW_TASK)],
+    )?;
+    env.call_method(
+        activity,
+        "startActivity",
+        "(Landroid/content/Intent;)V",
+        &[JValue::Object(intent)],
+    )?;
+    Ok(())
+}
+
 /// 把 fd 1 / 2 接到一根管道上，另起线程按行写进 logcat。
 fn redirect_stdio() {
     use std::io::BufRead;

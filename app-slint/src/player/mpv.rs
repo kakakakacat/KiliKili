@@ -461,7 +461,13 @@ impl Observed {
 }
 
 /// 超分档位用的高质量缩放算法（mpv `profile=high-quality` 的 `scale`）。
+#[cfg(not(target_os = "android"))]
 const HQ_SCALER: &str = "ewa_lanczossharp";
+/// Android 上不用 EWA（圆形核）缩放：Adreno 740（GLES 3.2）上 360P 放大到
+/// 全屏时 `ewa_lanczossharp` 出现横竖网格接缝（#636 实测），桌面 GL 与 Mesa
+/// 的 GLES 上都正常。换成可分离的 `spline36`。属后端选项的平台差异，留在宿主。
+#[cfg(target_os = "android")]
+const HQ_SCALER: &str = "spline36";
 
 /// 同步读一个字符串属性。**只在初始化阶段用**（还没有 render context，不会
 /// 与渲染线程互等）；之后一律异步。

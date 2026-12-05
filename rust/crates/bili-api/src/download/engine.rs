@@ -1064,7 +1064,11 @@ mod tests {
 
         // 删掉当前那条：目录一并删掉；稿件目录里还有别的条目时只删条目目录。
         engine.delete(2, false);
-        let snap = settle(&engine, |s| s.tasks.len() == 1).await;
+        // 任务先从列表里拿掉、目录随后才删（在运行时上），两样都等到。
+        let snap = settle(&engine, |s| {
+            s.tasks.len() == 1 && !root.join("7/c_2").exists()
+        })
+        .await;
         assert_eq!(snap.tasks.len(), 1);
         assert!(!root.join("7/c_2").exists());
         assert!(root.join("7/c_1/entry.json").is_file());

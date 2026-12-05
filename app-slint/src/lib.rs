@@ -165,6 +165,8 @@
 //! - 比赛详情与部落（#656）：`match=<比赛 id>`、`match-button=k`；`bubble=<部落 id>`、
 //!   `bubble-tab=k`、`bubble-sort=k`、`bubble-open=n`。
 //! - 音乐详情（#655）：`music=<MA…>`、`music-videos`、`music-wish`、`music-artist=n`。
+//! - 番剧 / 影视索引（#657）：`pgc-index=0|1`、`pgc-index-tab=k`、
+//!   `pgc-index-pick=r-k`、`pgc-index-expand`。
 //! - 番剧点评（#658）：`pgc-review=<media_id>[-名字]`、`pgc-review-tab=k`、`pgc-review-sort`、
 //!   `pgc-review-like=n`、`pgc-review-dislike=n`、`pgc-review-menu=n`、`pgc-review-write`、
 //!   `pgc-review-score=k`、`pgc-review-text=字`、`pgc-review-send`。
@@ -233,6 +235,7 @@ mod my_reply;
 mod nav;
 mod pager;
 mod pgc;
+mod pgc_index;
 mod pgc_review;
 mod play_all;
 mod player;
@@ -466,6 +469,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     music::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     pgc_review::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     bubble::install(&app, rt.handle().clone(), session.clone());
+    pgc_index::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_dyn::install(&app, rt.handle().clone(), session.clone());
     share::install(&app, session.clone());
     whisper::install(&app, rt.handle().clone(), covers.clone(), session.clone());
@@ -891,6 +895,12 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 音乐详情（#655），见 `music::debug_run`。
                 music::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("pgc-index")
+                .filter(|r| r.starts_with(['-', '=']))
+            {
+                // 番剧 / 影视索引（#657），见 `pgc_index::debug_run`。
+                pgc_index::debug_run(rest);
             } else if let Some(rest) = action
                 .strip_prefix("pgc-review")
                 .filter(|r| r.starts_with(['-', '=']))

@@ -274,7 +274,9 @@ PR、其他分支、fork、macOS 和 Windows 仍用托管 runner。
 约 10 分钟。自托管那台 14 GiB 机器两路 rustc 会 OOM，只能逐个编译，冷编译一次
 92 分钟，所以这一项留在那里没有收益。同一单里一并做了：
 
-- 托管 runner 腾磁盘、加 16 GiB swap，`CARGO_BUILD_JOBS=2`（1 路是给自托管机器设的）。
+- 托管 runner 腾磁盘、加 16 GiB swap。只有 Clippy 那一步 `CARGO_BUILD_JOBS=2`（只出元数据，
+  冷编译从 16–33 分钟降到约 6 分钟）；Test 仍逐个编译——#698 上 test 开 2 路，冷编译约
+  50 分钟后 runner 失联（"lost communication with the server"，内存被耗尽）。
 - Slint 的 rust-cache 只在 main 上保存，PR 只读。一份约 1 GB，仓库缓存上限 10 GB，
   12-05 实测已占 10.1 GB；每个 PR 各存一份会把 main 那份挤掉。
 - `ci.yml`、`rust.yml`、`app-slint.yml` 的 `cancel-in-progress` 只对 PR 生效：

@@ -35,13 +35,14 @@ jobs:
     # 撑爆，`cargo test` 编到一半 runner 收到 shutdown 信号退出（2026-12-04，
     # main 与 #663 连续三次，日志里没有编译错误）。行号表仍够 panic 回溯定位。
     # 只编行号表仍不够：12-04 之后 main 与多个 PR 的 test 仍在编译中途被杀（exit 143）。
-    # 托管 runner 先腾出预装工具链占用的磁盘，再加 16G swap，并行限 2 路。
-    # 1 路是给 14 GiB 自托管机器设的（两路 rustc 在那里 OOM 过）；托管 runner
-    # 有 swap 兜底，1 路只会让冷编译 600 多个 crate 全部串行（#697）。
+    # 托管 runner 先腾出预装工具链占用的磁盘，再加 16G swap。test 逐个编译：
+    # #698 上 test 开 2 路，冷编译约 50 分钟后 runner 失联（内存被耗尽）。
+    # clippy 只出元数据、不做代码生成，2 路没问题，冷编译从 16–33 分钟降到
+    # 约 6 分钟，所以只在 Clippy 那一步开到 2 路（#697）。
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
-      CARGO_BUILD_JOBS: 2
+      CARGO_BUILD_JOBS: 1
     steps:
       - name: Free runner disk
         working-directory: /
@@ -90,6 +91,8 @@ jobs:
         run: cargo fmt --check
 
       - name: Clippy
+        env:
+          CARGO_BUILD_JOBS: 2
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Show resources

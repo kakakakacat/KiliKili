@@ -85,6 +85,8 @@ struct Loaded {
     intro: Option<String>,
     /// 稿件默认的 cid：分 P 到头跳到外层列表时按它定位（基线 `seasonCid`，#433）。
     cid: Option<i64>,
+    /// 合集 id（「听音频」按合集列出，#654，基线 `ugcSeason?.id`）。
+    season_id: Option<i64>,
     /// 原始详情：缓存面板（#649）按它列行、建任务。
     raw: Option<Arc<VideoDetail>>,
 }
@@ -210,6 +212,8 @@ pub fn open_at(bvid: &str, resume: Resume) {
 
 /// 摆出一条视频：缓存里有就直接摆，没有就请求。
 pub fn open(bvid: &str) {
+    // 从离线播放回到网络视频（返回栈里的上一条）：先记进度、退出离线模式。
+    crate::download::play::leave();
     let hit = with_state(|s| {
         s.generation += 1;
         let changed = s.current != bvid;
@@ -467,6 +471,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
         reply_count: count(stat.and_then(|s| s.reply)),
         intro: d.desc.as_deref().map(|t| t.trim().to_owned()),
         cid: d.cid,
+        season_id: d.ugc_season.as_ref().and_then(|s| s.id),
         raw: Some(Arc::new(d.clone())),
     }
 }
@@ -747,8 +752,44 @@ pub fn share_target() -> Option<ShareTarget> {
     .flatten()
 }
 
+/// 离线播放（#652）占用详情页：作废在途的详情请求、不再记网络视频在播，
+/// 页面直接就绪，只有「离线视频」一个标签（基线 `isFileSource` 时
+/// `showReply` / `showRelatedVideo` 为假）。
+pub fn enter_offline() {
+    let was_playing = with_state(|s| {
+        s.generation += 1;
+        s.current.clear();
+        s.resume = None;
+        s.scroll_token = s.scroll_token.wrapping_add(1);
+        s.related.set_vec(Vec::new());
+        if let Some(app) = s.window.upgrade() {
+            app.set_detail_scroll_token(s.scroll_token);
+            let ui = app.global::<DetailFeed>();
+            ui.set_offline(true);
+            ui.set_tab(0);
+            ui.set_show_reply(false);
+            ui.set_show_related(false);
+            ui.set_argue(SharedString::new());
+            ui.set_parts(ModelRc::default());
+            ui.set_season(ModelRc::default());
+            ui.set_season_current(-1);
+            ui.set_phase(FeedPhase::Ready);
+            ui.set_related_phase(FeedPhase::Ready);
+        }
+        s.playing.take().is_some()
+    })
+    .unwrap_or(false);
+    if was_playing {
+        crate::player::stop();
+    }
+    crate::play_all::clear();
+    crate::download::panel::bind(0);
+}
+
 /// 离开详情页（返回到别的页、打开二级页）：停播（#373）。
 pub fn leave() {
+    // 离线播放（#652）：记进度、停播。
+    crate::download::play::leave();
     let was_playing = with_state(|s| s.playing.take().is_some()).unwrap_or(false);
     if was_playing {
         eprintln!("[detail] 离开详情页，停播");
@@ -820,6 +861,16 @@ fn load_images(s: &State, cover: &str, face: &str) {
 /// 当前详情页的 BV 号（播放全部 #433 据此标出当前项）。
 pub fn current_bvid() -> String {
     with_state(|s| s.current.clone()).unwrap_or_default()
+}
+
+/// 当前视频所在合集的 id（「听音频」，#654）；没有合集或详情还没回来时为
+/// `None`。
+pub fn season_id() -> Option<i64> {
+    with_state(|s| {
+        let entry = s.cache.iter().find(|e| e.bvid == s.current)?;
+        entry.detail.season_id
+    })
+    .flatten()
 }
 
 /// 换集要的：当前视频的分 P、合集与正在播的 cid（#433）。详情还没回来时为
@@ -906,6 +957,10 @@ pub fn download_target() -> Option<(Arc<VideoDetail>, Option<i64>, i64)> {
 
 /// 从头重播当前这一条（单个循环、列表循环但没有列表，#433）。
 pub fn replay() {
+    if crate::download::play::active() {
+        crate::download::play::replay();
+        return;
+    }
     let target = with_state(|s| s.playing.clone()).flatten();
     if let Some((bvid, cid)) = target {
         crate::player::play(&bvid, cid);

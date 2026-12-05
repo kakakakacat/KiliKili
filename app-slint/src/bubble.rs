@@ -39,7 +39,7 @@ use crate::session::{Session, api};
 use crate::{AppWindow, BubbleFeed, BubbleRow, FeedPhase, FooterPhase};
 
 /// 页号（`app.slint` 的 `page`）。
-pub const PAGE: i32 = 93;
+pub const PAGE: i32 = 103;
 
 /// 一个分类标签的列表（基线一个 `BubbleController`）。
 #[derive(Default)]

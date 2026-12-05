@@ -39,7 +39,7 @@ use crate::session::{Session, api};
 use crate::{AppWindow, FeedPhase, MatchFeed};
 
 /// 页号（`app.slint` 的 `page`）。
-pub const PAGE: i32 = 92;
+pub const PAGE: i32 = 102;
 
 /// 比赛的评论区类型（基线 `MatchInfoController.replyType`）。
 const REPLY_KIND: i64 = 27;

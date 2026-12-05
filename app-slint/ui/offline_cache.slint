@@ -1,0 +1,1095 @@
+// 离线缓存页、正在缓存页与离线缓存搜索页（#650，EPIC #357 模块 11），合集
+// 分 P 页、条目页、更新菜单与加载框（#651）。照
+// Flutter `DownloadPage`（顶上「正在缓存 (N)」一格、「已缓存视频」网格：合集卡 /
+// 单条卡 / 分 P 卡，长按 / 右键菜单、多选删除）、`DownloadingPage`（等待队列
+// 网格，点一下暂停 / 继续，长按删除，多选删除）与 `DownloadSearchPage`。
+//
+// 分组、卡片种类、排序、搜索、角标与大小的写法都在 Rust（src/download/pages.rs、
+// `bili_domain::download`、`bili_core`），这里只摆放、把点击交回去。
+//
+// 「缓存路径」（基线在「其它设置」里，#624 划给本模块）：设置页那一项没合入
+// 之前挂在本页右上角「⋮」里，只在桌面显示（同基线）。
+import { Theme } from "theme.slint";
+import { CardText } from "cover_card.slint";
+import { IconButton } from "popular_page.slint";
+import { Badge, SelectBar, ConfirmLayer, TextButton } from "history_page.slint";
+import { GridMetrics, Shell } from "fav_page.slint";
+
+// 一张离线缓存卡片。文案都由 Rust 写好。
+export struct CacheCard {
+    title: string,
+    up-name: string,
+    // 封面顶部右侧的时长；空串不画。
+    duration: string,
+    // 封面右上角标（画质 / 「合集」/ 番剧类型）；空串不画。
+    badge: string,
+    // 角标用灰底（画质）还是主色（「合集」、番剧类型）。
+    badge-muted: bool,
+    // 封面左上角「N个视频」；空串不画。
+    count: string,
+    // 标题下面一行：大小或下载状态。
+    meta: string,
+    cover: image,
+    checked: bool,
+    // 右下角带「⋮」（基线 `moreBtn`，只给已下完的条目）。
+    more: bool,
+}
+
+// 弹出的选项框（基线长按 / 右键的 SimpleDialog，与「⋮」菜单）。`subs` 是
+// 各项的第二行（「空降片段」框的起止，#651）；空串只画一行。
+component OptionsLayer inherits Rectangle {
+    in property <string> title;
+    in property <[string]> items;
+    in property <[string]> subs;
+    callback picked(int);
+    callback cancel();
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            root.cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 300px);
+        height: box.preferred-height;
+        border-radius: 24px;
+        background: Theme.surface-container-highest;
+        clip: true;
+        TouchArea { }
+        box := VerticalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            if root.title != "": Text {
+                text: root.title;
+                font-size: 13px;
+                color: Theme.outline;
+                wrap: word-wrap;
+                horizontal-alignment: left;
+                x: 24px;
+                width: parent.width - 48px;
+            }
+            for t[i] in root.items: Rectangle {
+                property <string> sub: root.subs[i];
+                height: sub == "" ? 44px : 56px;
+                background: touch.has-hover ? Theme.hover-fill : transparent;
+                Text {
+                    x: 24px;
+                    y: sub == "" ? 0px : 6px;
+                    width: parent.width - 48px;
+                    height: sub == "" ? parent.height : 24px;
+                    text: t;
+                    font-size: 15px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if sub != "": Text {
+                    x: 24px;
+                    y: 30px;
+                    width: parent.width - 48px;
+                    text: sub;
+                    font-size: 13px;
+                    color: Theme.outline;
+                    overflow: elide;
+                }
+
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.picked(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 批量更新时的加载框（基线 `SmartDialog.showLoading`，#651）。基线靠返回键
+// 关掉它来取消；这里多一个「取消」按钮，桌面上没有返回键也能取消。
+export global OfflineUpdate {
+    in property <bool> busy;
+    callback cancel();
+}
+
+component LoadingLayer inherits Rectangle {
+    background: #00000052;
+    TouchArea { }
+
+    Rectangle {
+        width: 168px;
+        height: box.preferred-height;
+        border-radius: 16px;
+        background: Theme.surface-container-highest;
+        box := VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Text {
+                text: "加载中…";
+                color: Theme.on-surface;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                TextButton {
+                    text: "取消";
+                    clicked => {
+                        OfflineUpdate.cancel();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component CacheTile inherits Shell {
+    in property <CacheCard> item;
+    callback clicked();
+    callback long-pressed();
+    callback more();
+    property <length> inset: root.flat ? 0px : 8px;
+    // 长按：按下后 500ms 还没松开就算；右键直接算（基线 onSecondaryTap）。
+    property <bool> armed;
+    property <bool> swallow-click;
+    hover: touch.has-hover;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.long-pressed();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.long-pressed();
+        }
+    }
+
+    cover-area := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height - Theme.card-text-extent;
+        background: Theme.surface-container-highest;
+        border-radius: root.flat ? Theme.card-radius : 0px;
+        clip: true;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.cover;
+            image-fit: cover;
+        }
+
+        // 顶部信息条：右侧时长（基线 topDuration）。
+        if item.duration != "": Rectangle {
+            y: 0;
+            height: 48px;
+            background: @linear-gradient(180deg, #000000cc 0%, #00000000 100%);
+            Text {
+                x: parent.width - self.width - 8px;
+                y: 5px;
+                text: item.duration;
+                color: white;
+                font-size: 12px;
+            }
+        }
+    }
+
+    if item.count != "": Badge {
+        x: 6px;
+        y: 6px;
+        text: item.count;
+        muted: true;
+    }
+
+    if item.badge != "": Badge {
+        x: root.width - self.width - 6px;
+        y: item.duration != "" ? 54px : 6px;
+        text: item.badge;
+        muted: item.badge-muted;
+    }
+
+    text-area := Rectangle {
+        x: 0;
+        y: cover-area.height;
+        width: parent.width;
+        height: Theme.card-text-extent;
+        property <length> line-mid: 6px + Theme.title-font-size * Theme.title-line-height * 1.5;
+
+        more-btn := Rectangle {
+            x: parent.width - self.width - 2px;
+            y: parent.line-mid - self.height / 2;
+            width: item.more ? 29px : 0px;
+            height: 29px;
+            border-radius: 14.5px;
+            visible: item.more;
+            background: more-touch.has-hover ? Theme.hover-fill : transparent;
+            Image {
+                source: @image-url("icons/more_vert.svg");
+                width: 18px;
+                height: 18px;
+                colorize: Theme.outline;
+            }
+
+            more-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.more();
+                }
+            }
+        }
+
+        meta-label := Text {
+            x: more-btn.x - self.width - 4px;
+            y: parent.line-mid - self.height / 2;
+            text: item.meta;
+            font-size: 11px;
+            color: Theme.outline;
+        }
+
+        pill := Rectangle {
+            x: inset;
+            y: 6px + (Theme.title-font-size * Theme.title-line-height - self.height) / 2;
+            visible: item.up-name != "";
+            width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
+            height: pill-text.preferred-height + 2px;
+            border-radius: self.height / 2;
+            background: Theme.primary;
+            pill-text := Text {
+                text: item.up-name;
+                font-size: 11px;
+                font-weight: 500;
+                color: Theme.on-primary;
+                overflow: elide;
+                width: min(self.preferred-width, text-area.width * 0.5);
+            }
+        }
+
+        Text {
+            x: inset;
+            y: 6px;
+            width: meta-label.x - 6px - inset;
+            height: Theme.title-font-size * Theme.title-line-height * 2;
+            text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
+            font-size: Theme.title-font-size;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+    }
+
+    // 多选遮罩（基线 selectMask）。
+    if item.checked: Rectangle {
+        border-radius: root.border-radius;
+        background: #00000080;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: Theme.primary;
+            Image {
+                source: @image-url("icons/check.svg");
+                width: 26px;
+                height: 26px;
+                colorize: Theme.on-primary;
+            }
+        }
+    }
+}
+
+// 网格。`head-h` 是网格上面另摆的内容高度（离线缓存页的「正在缓存」一格与
+// 小标题），由 `head` 插槽外面的页面画；这里只让出位置。
+component CacheGrid inherits Rectangle {
+    in property <[CacheCard]> items;
+    // 网格上方的小标题（「已缓存视频」）；空串不画。
+    in property <string> label;
+    // 网格上方先空出这么高（离线缓存页的「正在缓存」一格）。
+    in property <length> head-h;
+    // 头部那一格（`head-h > 0` 时画）。
+    in property <CacheCard> head;
+    in property <string> head-label;
+    in property <string> empty-text: "没有数据";
+    callback clicked(int);
+    callback long-pressed(int);
+    callback more(int);
+    callback head-clicked();
+
+    m := GridMetrics {
+        w: root.width;
+    }
+
+    property <int> rows: ceil(items.length / m.cols);
+    property <length> label-h: label != "" && items.length > 0 ? 30px : 0px;
+
+    if items.length == 0 && head-h == 0: Text {
+        text: root.empty-text;
+        color: Theme.outline;
+    }
+
+    Flickable {
+        content-height: head-h + label-h + rows * (m.cell-h + m.gap-y) + 64px;
+        content-width: self.width;
+
+        if head-h > 0: Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: head-h;
+            Text {
+                x: 12px;
+                y: 0;
+                height: 30px;
+                text: root.head-label;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+            }
+
+            CacheTile {
+                x: (parent.width - self.width) / 2;
+                y: 30px;
+                width: min(256px, parent.width - 24px);
+                height: 200px - 2 * m.margin;
+                flat: m.flat;
+                item: root.head;
+                clicked => {
+                    root.head-clicked();
+                }
+            }
+        }
+
+        if label-h > 0: Text {
+            x: 12px;
+            y: head-h;
+            height: 30px;
+            text: root.label;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+
+        for card[index] in items: CacheTile {
+            property <int> r: floor(index / m.cols);
+            property <int> c: mod(index, m.cols);
+            x: m.pad + c * (m.cell-w + m.gap-x) + m.margin;
+            y: head-h + label-h + r * (m.cell-h + m.gap-y) + m.top;
+            width: m.cell-w - 2 * m.margin;
+            height: m.cell-h - 2 * m.margin;
+            flat: m.flat;
+            item: card;
+            clicked => {
+                root.clicked(index);
+            }
+            long-pressed => {
+                root.long-pressed(index);
+            }
+            more => {
+                root.more(index);
+            }
+        }
+    }
+}
+
+// 离线缓存页。
+export global OfflineCache {
+    // 第一次扫描下载目录还没完。
+    in property <bool> loading: true;
+    in property <[CacheCard]> items;
+    // 顶上「正在缓存 (N)」那一格（队列空时 `queue-count == 0`）。
+    in property <int> queue-count;
+    in property <CacheCard> head;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    // 确认框：空串不显示。
+    in property <string> confirm-text;
+    // 选项框：没有选项不显示。
+    in property <string> options-title;
+    in property <[string]> options;
+    in property <[string]> options-subs;
+    // 桌面才有「缓存路径」（同基线）。
+    in property <bool> desktop;
+
+    callback open();
+    callback search();
+    callback toggle-select();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback more(int);
+    callback head-clicked();
+    callback cache-path();
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    // 多选时顶栏的「更新」（#651）。
+    callback update();
+    callback confirm-accept();
+    callback confirm-cancel();
+    callback option-picked(int);
+    callback options-cancel();
+}
+
+// 正在缓存页。
+export global Downloading {
+    in property <[CacheCard]> items;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-text;
+    in property <[string]> options;
+
+    callback toggle-select();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback confirm-accept();
+    callback confirm-cancel();
+    callback option-picked(int);
+    callback options-cancel();
+}
+
+// 离线缓存搜索页。
+export global OfflineSearch {
+    in-out property <string> keyword;
+    // 还没搜过：什么也不显示。
+    in property <bool> searched;
+    in property <[CacheCard]> items;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-text;
+    in property <string> options-title;
+    in property <[string]> options;
+    in property <[string]> options-subs;
+
+    callback submit();
+    callback toggle-select();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback more(int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback update();
+    callback confirm-accept();
+    callback confirm-cancel();
+    callback option-picked(int);
+    callback options-cancel();
+}
+
+// 合集分 P 页（基线 `DownloadPagePage`）与条目页（`DownloadDetailPage`，
+// #651）共用的形状；两页可能同时在栈里，各用一份。
+export global OfflineSeason {
+    in property <string> title;
+    in property <[CacheCard]> items;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-text;
+    in property <[string]> options;
+    in property <[string]> options-subs;
+
+    callback toggle-select();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback more(int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback update();
+    callback confirm-accept();
+    callback confirm-cancel();
+    callback option-picked(int);
+    callback options-cancel();
+}
+
+export global OfflineEntries {
+    in property <string> title;
+    in property <[CacheCard]> items;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-text;
+    in property <[string]> options;
+    in property <[string]> options-subs;
+
+    callback toggle-select();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback more(int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback update();
+    callback confirm-accept();
+    callback confirm-cancel();
+    callback option-picked(int);
+    callback options-cancel();
+}
+
+component TitleBar inherits HorizontalLayout {
+    in property <string> title;
+    callback back();
+    height: 52px;
+    padding-left: 6px;
+    padding-right: 6px;
+    spacing: 4px;
+    IconButton {
+        y: (parent.height - self.height) / 2;
+        icon: @image-url("icons/back.svg");
+        clicked => {
+            root.back();
+        }
+    }
+
+    Text {
+        text: root.title;
+        font-size: 18px;
+        color: Theme.on-surface;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+
+    @children
+}
+
+export component OfflineCachePage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        if !OfflineCache.selecting: TitleBar {
+            title: "离线缓存";
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/search.svg");
+                clicked => {
+                    OfflineCache.search();
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/edit.svg");
+                clicked => {
+                    OfflineCache.toggle-select();
+                }
+            }
+
+            if OfflineCache.desktop: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    OfflineCache.cache-path();
+                }
+            }
+        }
+        if OfflineCache.selecting: SelectBar {
+            count: OfflineCache.checked-count;
+            remove-text: "删除";
+            extra-text: "更新";
+            extra => {
+                OfflineCache.update();
+            }
+            cancel => {
+                OfflineCache.cancel-select();
+            }
+            select-all => {
+                OfflineCache.select-all();
+            }
+            remove => {
+                OfflineCache.remove-selected();
+            }
+        }
+
+        Rectangle {
+            if OfflineCache.loading: Text {
+                text: "加载中…";
+                color: Theme.outline;
+            }
+            if !OfflineCache.loading: CacheGrid {
+                width: parent.width;
+                height: parent.height;
+                items: OfflineCache.items;
+                label: "已缓存视频";
+                head-h: OfflineCache.queue-count > 0 ? 237px : 0px;
+                head: OfflineCache.head;
+                head-label: "正在缓存 (\{OfflineCache.queue-count})";
+                clicked(i) => {
+                    OfflineCache.clicked(i);
+                }
+                long-pressed(i) => {
+                    OfflineCache.long-pressed(i);
+                }
+                more(i) => {
+                    OfflineCache.more(i);
+                }
+                head-clicked => {
+                    OfflineCache.head-clicked();
+                }
+            }
+        }
+    }
+
+    if OfflineCache.options.length > 0: OptionsLayer {
+        title: OfflineCache.options-title;
+        items: OfflineCache.options;
+        subs: OfflineCache.options-subs;
+        picked(i) => {
+            OfflineCache.option-picked(i);
+        }
+        cancel => {
+            OfflineCache.options-cancel();
+        }
+    }
+
+    if OfflineCache.confirm-text != "": ConfirmLayer {
+        text: OfflineCache.confirm-text;
+        ok: "确认";
+        accept => {
+            OfflineCache.confirm-accept();
+        }
+        cancel => {
+            OfflineCache.confirm-cancel();
+        }
+    }
+
+    if OfflineUpdate.busy: LoadingLayer { }
+}
+
+export component DownloadingPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        if !Downloading.selecting: TitleBar {
+            title: "正在缓存";
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/edit.svg");
+                clicked => {
+                    Downloading.toggle-select();
+                }
+            }
+        }
+        if Downloading.selecting: SelectBar {
+            count: Downloading.checked-count;
+            remove-text: "删除";
+            cancel => {
+                Downloading.cancel-select();
+            }
+            select-all => {
+                Downloading.select-all();
+            }
+            remove => {
+                Downloading.remove-selected();
+            }
+        }
+
+        CacheGrid {
+            items: Downloading.items;
+            clicked(i) => {
+                Downloading.clicked(i);
+            }
+            long-pressed(i) => {
+                Downloading.long-pressed(i);
+            }
+        }
+    }
+
+    if Downloading.options.length > 0: OptionsLayer {
+        items: Downloading.options;
+        picked(i) => {
+            Downloading.option-picked(i);
+        }
+        cancel => {
+            Downloading.options-cancel();
+        }
+    }
+
+    if Downloading.confirm-text != "": ConfirmLayer {
+        text: Downloading.confirm-text;
+        ok: "确认";
+        accept => {
+            Downloading.confirm-accept();
+        }
+        cancel => {
+            Downloading.confirm-cancel();
+        }
+    }
+}
+
+export component OfflineSearchPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    VerticalLayout {
+        Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                visible: !OfflineSearch.selecting;
+                padding-left: 6px;
+                padding-right: 10px;
+                spacing: 6px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/back.svg");
+                    clicked => {
+                        root.back();
+                    }
+                }
+
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: Theme.on-secondary-container.with-alpha(0.05);
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 4px;
+                        spacing: 4px;
+                        Rectangle {
+                            Text {
+                                x: 0;
+                                width: parent.width;
+                                visible: input.text == "";
+                                text: "搜索";
+                                color: Theme.outline;
+                                vertical-alignment: center;
+                            }
+
+                            input := TextInput {
+                                x: 0;
+                                width: parent.width;
+                                text <=> OfflineSearch.keyword;
+                                vertical-alignment: center;
+                                color: Theme.on-surface;
+                                selection-background-color: Theme.primary-container;
+                                single-line: true;
+                                accepted => {
+                                    OfflineSearch.submit();
+                                }
+                            }
+                        }
+
+                        // 清空（基线：有字时清字，没字时返回）。
+                        Rectangle {
+                            width: 32px;
+                            Image {
+                                source: @image-url("icons/close.svg");
+                                width: 20px;
+                                height: 20px;
+                                colorize: Theme.outline;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if input.text == "" {
+                                        root.back();
+                                    } else {
+                                        input.text = "";
+                                        input.focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/search.svg");
+                    clicked => {
+                        OfflineSearch.submit();
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/edit.svg");
+                    clicked => {
+                        OfflineSearch.toggle-select();
+                    }
+                }
+            }
+            if OfflineSearch.selecting: Rectangle {
+                background: Theme.surface;
+                SelectBar {
+                    count: OfflineSearch.checked-count;
+                    remove-text: "删除";
+                    extra-text: "更新";
+                    extra => {
+                        OfflineSearch.update();
+                    }
+                    cancel => {
+                        OfflineSearch.cancel-select();
+                    }
+                    select-all => {
+                        OfflineSearch.select-all();
+                    }
+                    remove => {
+                        OfflineSearch.remove-selected();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            if OfflineSearch.searched: CacheGrid {
+                width: parent.width;
+                height: parent.height;
+                items: OfflineSearch.items;
+                clicked(i) => {
+                    OfflineSearch.clicked(i);
+                }
+                long-pressed(i) => {
+                    OfflineSearch.long-pressed(i);
+                }
+                more(i) => {
+                    OfflineSearch.more(i);
+                }
+            }
+        }
+    }
+
+    if OfflineSearch.options.length > 0: OptionsLayer {
+        title: OfflineSearch.options-title;
+        items: OfflineSearch.options;
+        subs: OfflineSearch.options-subs;
+        picked(i) => {
+            OfflineSearch.option-picked(i);
+        }
+        cancel => {
+            OfflineSearch.options-cancel();
+        }
+    }
+
+    if OfflineSearch.confirm-text != "": ConfirmLayer {
+        text: OfflineSearch.confirm-text;
+        ok: "确认";
+        accept => {
+            OfflineSearch.confirm-accept();
+        }
+        cancel => {
+            OfflineSearch.confirm-cancel();
+        }
+    }
+
+    if OfflineUpdate.busy: LoadingLayer { }
+}
+
+// 合集分 P 页与条目页的页面本体（标题栏「多选」、多选顶栏的「更新」、网格、
+// 选项框、确认框、加载框）。
+component PartsPage inherits Rectangle {
+    in property <string> title;
+    in property <[CacheCard]> items;
+    in property <bool> selecting;
+    in property <int> checked-count;
+    in property <string> confirm-text;
+    in property <[string]> options;
+    in property <[string]> options-subs;
+    callback back();
+    callback toggle-select();
+    callback clicked(int);
+    callback long-pressed(int);
+    callback more(int);
+    callback select-all();
+    callback cancel-select();
+    callback remove-selected();
+    callback update();
+    callback confirm-accept();
+    callback confirm-cancel();
+    callback option-picked(int);
+    callback options-cancel();
+    background: Theme.surface;
+
+    VerticalLayout {
+        if !root.selecting: TitleBar {
+            title: root.title;
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/edit.svg");
+                clicked => {
+                    root.toggle-select();
+                }
+            }
+        }
+        if root.selecting: SelectBar {
+            count: root.checked-count;
+            remove-text: "删除";
+            extra-text: "更新";
+            extra => {
+                root.update();
+            }
+            cancel => {
+                root.cancel-select();
+            }
+            select-all => {
+                root.select-all();
+            }
+            remove => {
+                root.remove-selected();
+            }
+        }
+
+        CacheGrid {
+            items: root.items;
+            clicked(i) => {
+                root.clicked(i);
+            }
+            long-pressed(i) => {
+                root.long-pressed(i);
+            }
+            more(i) => {
+                root.more(i);
+            }
+        }
+    }
+
+    if root.options.length > 0: OptionsLayer {
+        items: root.options;
+        subs: root.options-subs;
+        picked(i) => {
+            root.option-picked(i);
+        }
+        cancel => {
+            root.options-cancel();
+        }
+    }
+
+    if root.confirm-text != "": ConfirmLayer {
+        text: root.confirm-text;
+        ok: "确认";
+        accept => {
+            root.confirm-accept();
+        }
+        cancel => {
+            root.confirm-cancel();
+        }
+    }
+
+    if OfflineUpdate.busy: LoadingLayer { }
+}
+
+export component OfflineSeasonPage inherits PartsPage {
+    title: OfflineSeason.title;
+    items: OfflineSeason.items;
+    selecting: OfflineSeason.selecting;
+    checked-count: OfflineSeason.checked-count;
+    confirm-text: OfflineSeason.confirm-text;
+    options: OfflineSeason.options;
+    options-subs: OfflineSeason.options-subs;
+    toggle-select => {
+        OfflineSeason.toggle-select();
+    }
+    clicked(i) => {
+        OfflineSeason.clicked(i);
+    }
+    long-pressed(i) => {
+        OfflineSeason.long-pressed(i);
+    }
+    more(i) => {
+        OfflineSeason.more(i);
+    }
+    select-all => {
+        OfflineSeason.select-all();
+    }
+    cancel-select => {
+        OfflineSeason.cancel-select();
+    }
+    remove-selected => {
+        OfflineSeason.remove-selected();
+    }
+    update => {
+        OfflineSeason.update();
+    }
+    confirm-accept => {
+        OfflineSeason.confirm-accept();
+    }
+    confirm-cancel => {
+        OfflineSeason.confirm-cancel();
+    }
+    option-picked(i) => {
+        OfflineSeason.option-picked(i);
+    }
+    options-cancel => {
+        OfflineSeason.options-cancel();
+    }
+}
+
+export component OfflineEntriesPage inherits PartsPage {
+    title: OfflineEntries.title;
+    items: OfflineEntries.items;
+    selecting: OfflineEntries.selecting;
+    checked-count: OfflineEntries.checked-count;
+    confirm-text: OfflineEntries.confirm-text;
+    options: OfflineEntries.options;
+    options-subs: OfflineEntries.options-subs;
+    toggle-select => {
+        OfflineEntries.toggle-select();
+    }
+    clicked(i) => {
+        OfflineEntries.clicked(i);
+    }
+    long-pressed(i) => {
+        OfflineEntries.long-pressed(i);
+    }
+    more(i) => {
+        OfflineEntries.more(i);
+    }
+    select-all => {
+        OfflineEntries.select-all();
+    }
+    cancel-select => {
+        OfflineEntries.cancel-select();
+    }
+    remove-selected => {
+        OfflineEntries.remove-selected();
+    }
+    update => {
+        OfflineEntries.update();
+    }
+    confirm-accept => {
+        OfflineEntries.confirm-accept();
+    }
+    confirm-cancel => {
+        OfflineEntries.confirm-cancel();
+    }
+    option-picked(i) => {
+        OfflineEntries.option-picked(i);
+    }
+    options-cancel => {
+        OfflineEntries.options-cancel();
+    }
+}

@@ -6,7 +6,7 @@
 // 分区（#340）、番剧与影视（#343）。
 
 import { Palette } from "std-widgets.slint";
-import { Theme, ThemeMode } from "theme.slint";
+import { Theme, ThemeMode, ThemeColors } from "theme.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
@@ -21,10 +21,11 @@ export { Episodes, EpisodeRow } from "episodes.slint";
 export { Danmaku, DanmakuItem } from "danmaku.slint";
 export { Sponsor, SponsorCategory, SponsorDraft, SponsorItem, SponsorMark, SponsorPrompt } from "sponsor.slint";
 export { Shutdown } from "shutdown.slint";
+export { Audio, AudioRow } from "audio_page.slint";
 export { ReplyTextSpan, ReplyTextRun, ReplyTextLayout, ReplyTextEngine } from "reply_text.slint";
 export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slint";
 export { ReplyWrite, EmotePack, EmoteCell, ReportRow } from "reply_write.slint";
-import { DetailPage, DetailFeed, PartRow, ShareAction } from "detail_page.slint";
+import { DetailPage, DetailFeed, PartRow, OfflineRow, ShareAction } from "detail_page.slint";
 import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
 import { AntifraudLayer } from "antifraud.slint";
@@ -89,6 +90,8 @@ export { MatchFeed, BubbleFeed, BubbleRow } from "match_bubble.slint";
 import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
+// 音频页（#653）。
+import { AudioPage, AudioReplyPage } from "audio_page.slint";
 import { LiveDmBlockPage } from "live_dm_block.slint";
 import { DanmakuBlockPage } from "danmaku_block.slint";
 export { DanmakuBlock } from "danmaku_block.slint";
@@ -127,6 +130,8 @@ import { SpeedSettingPage, FsScSettingPage, SpeedSetting, FsScSetting } from "pl
 export { SpeedSetting, FsScSetting } from "play_sub_settings.slint";
 import { BarSettingPage, BarSetting } from "bar_set.slint";
 export { BarSetting, BarRow } from "bar_set.slint";
+import { ThemeSettingPage, FontSettingPage, DisplayModePage } from "appearance_settings.slint";
+export { ThemeSetting, ThemeSwatch, FontSetting, FontRow, DisplayModeSetting } from "appearance_settings.slint";
 export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
 import { ContactPage } from "contact.slint";
 import { PmShareLayer, PmShare } from "pm_share.slint";
@@ -140,6 +145,8 @@ export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
 export { DownloadPanel, DownloadRow, DownloadQuality } from "download_panel.slint";
+import { OfflineCachePage, DownloadingPage, OfflineSearchPage, OfflineSeasonPage, OfflineEntriesPage, OfflineCache } from "offline_cache.slint";
+export { OfflineCache, Downloading, OfflineSearch, OfflineSeason, OfflineEntries, OfflineUpdate, CacheCard } from "offline_cache.slint";
 import { FavEditPage, FavFolderSortPage, FavItemSortPage } from "fav_edit.slint";
 import { Sponsor } from "sponsor.slint";
 export { FavEdit, FavFolderSort, FavItemSort } from "fav_edit.slint";
@@ -147,8 +154,10 @@ export { UserLogs, DeviceRow, LogRow } from "user_logs.slint";
 export { Toast } from "toast.slint";
 import { PlayAll } from "play_all.slint";
 export { PlayAll, PlayAllRow } from "play_all.slint";
+import { SponsorSettingPage } from "sponsor_settings.slint";
+export { SponsorSetting, SponsorSettingRow } from "sponsor_settings.slint";
 
-export { Theme, ThemeMode, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, ShareAction, Nav }
+export { Theme, ThemeMode, ThemeColors, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, OfflineRow, ShareAction, Nav }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
@@ -340,7 +349,14 @@ export component AppWindow inherits Window {
     min-width: 360px;
     min-height: 480px;
     background: Theme.surface;
-    default-font-size: 14px;
+    // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
+    // 字号的文字（Slint 的默认字体）；写了 font-size 的文字不跟字号倍数走。
+    in property <string> app-font-family;
+    in property <int> app-font-weight;
+    in property <float> app-text-scale: 1;
+    default-font-family: app-font-family;
+    default-font-weight: app-font-weight;
+    default-font-size: 14px * app-text-scale;
 
     // 默认打开「推荐」，与 Flutter 一致。
     in-out property <int> current-tab: 1;
@@ -402,6 +418,8 @@ export component AppWindow inherits Window {
             DynFeed.opened();
         } else if p == 80 {
             SettingsUi.open();
+        } else if p == 90 {
+            OfflineCache.open();
         }
     }
 
@@ -478,6 +496,8 @@ export component AppWindow inherits Window {
             space-search-page.focus-input();
         } else if page == 72 {
             live-search-page.focus-input();
+        } else if page == 92 {
+            offline-search-page.focus-input();
         }
     }
 
@@ -583,9 +603,9 @@ export component AppWindow inherits Window {
             TopicFeed.refresh();
         } else if page == 44 {
             TopicRcmd.retry();
-        } else if page == 92 {
+        } else if page == 102 {
             MatchFeed.refresh();
-        } else if page == 93 {
+        } else if page == 103 {
             BubbleFeed.refresh();
         } else if page == 45 {
             SpaceDyn.refresh(1);
@@ -1156,7 +1176,7 @@ export component AppWindow inherits Window {
 
         // 比赛详情（#656）：常驻，从评论点进空间 / 视频再返回时评论区与滚动位置还在。
         MatchInfoPage {
-            visible: page == 92;
+            visible: page == 102;
             back => {
                 root.back();
             }
@@ -1164,7 +1184,7 @@ export component AppWindow inherits Window {
 
         // 部落（#656）：常驻，点进帖子再返回时列表与滚动位置还在。
         BubblePage {
-            visible: page == 93;
+            visible: page == 103;
             back => {
                 root.back();
             }
@@ -1179,6 +1199,21 @@ export component AppWindow inherits Window {
         }
 
         if page == 50: LiveRoomPage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 音频页（#653）：常驻，进 UP 主空间再返回时还在。
+        AudioPage {
+            visible: page == 100;
+            back => {
+                root.back();
+            }
+        }
+
+        // 音频的「查看评论」（#654）。
+        if page == 101: AudioReplyPage {
             back => {
                 root.back();
             }
@@ -1331,8 +1366,64 @@ export component AppWindow inherits Window {
                 root.back();
             }
         }
+        // 其它设置「空降助手」整行进来的空降助手设置页（#625）。
+        if page == 86: SponsorSettingPage {
+            back => {
+                root.back();
+            }
+        }
         // 外观设置的「首页标签页」「Navbar编辑」（#622）。
         if page == 88: BarSettingPage {
+            back => {
+                root.back();
+            }
+        }
+        // 外观设置的「应用主题」「App字体设置」「屏幕帧率」（#623）。
+        if page == 93: ThemeSettingPage {
+            back => {
+                root.back();
+            }
+        }
+        if page == 94: FontSettingPage {
+            back => {
+                root.back();
+            }
+        }
+        if page == 95: DisplayModePage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 离线缓存、正在缓存与离线缓存搜索（#650）：常驻，从别的页返回时
+        // 多选与搜索结果都还在。
+        OfflineCachePage {
+            visible: page == 90;
+            back => {
+                root.back();
+            }
+        }
+        DownloadingPage {
+            visible: page == 91;
+            back => {
+                root.back();
+            }
+        }
+        offline-search-page := OfflineSearchPage {
+            visible: page == 92;
+            back => {
+                root.back();
+            }
+        }
+        // 合集分 P 页、条目页（#651）：内容由 Rust 在打开前写好。
+        OfflineSeasonPage {
+            visible: page == 96;
+            back => {
+                root.back();
+            }
+        }
+        OfflineEntriesPage {
+            visible: page == 97;
             back => {
                 root.back();
             }
@@ -1479,7 +1570,7 @@ export component AppWindow inherits Window {
     }
 
     // 设置页的对话框（src/settings.rs，#615）。
-    if (page == 80 || page == 81 || page == 82) && SettingsUi.dialog != 0: SettingsDialogLayer {
+    if (page == 80 || page == 81 || page == 82 || page == 86) && SettingsUi.dialog != 0: SettingsDialogLayer {
         width: 100%;
         height: 100%;
     }

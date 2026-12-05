@@ -32,6 +32,48 @@ pub fn count(n: i64) -> String {
     }
 }
 
+/// 千分位：`1234567` 是 `1,234,567`，不满 1000 原样（基线
+/// `NumUtils.formatPositiveDecimal`，只给非负数用）。
+#[must_use]
+pub fn grouped(n: i64) -> String {
+    let digits = n.to_string();
+    if n < 1000 {
+        return digits;
+    }
+    let head = match digits.len() % 3 {
+        0 => 3,
+        r => r,
+    };
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    out.push_str(&digits[..head]);
+    for chunk in digits.as_bytes()[head..].chunks(3) {
+        out.push(',');
+        out.extend(chunk.iter().map(|&b| char::from(b)));
+    }
+    out
+}
+
+/// 一段时长的中文写法：`N年N月N天N小时N分钟`，为 0 的段不写，不满一分钟是
+/// 空串（基线 `DurationUtils.formatTimeDuration`：一年按 365 天、一月按 30 天）。
+#[must_use]
+pub fn time_span_minutes(minutes: i64) -> String {
+    let m = minutes.max(0);
+    let days = m / 1440;
+    let left = days % 365;
+    let parts = [
+        (days / 365, "年"),
+        (left / 30, "月"),
+        (left % 30, "天"),
+        (m / 60 % 24, "小时"),
+        (m % 60, "分钟"),
+    ];
+    parts
+        .iter()
+        .filter(|(v, _)| *v > 0)
+        .map(|(v, unit)| format!("{v}{unit}"))
+        .collect()
+}
+
 fn scaled(n: i64, unit: i64, label: &str) -> String {
     #[allow(clippy::cast_precision_loss)] // 计数远小于 2^53
     let tenths = (n as f64 / unit as f64 * 10.0).round();
@@ -105,6 +147,20 @@ pub fn relative_date(time: i64, now: i64, utc_offset_secs: i64) -> String {
 #[must_use]
 pub fn relative_date_compact(time: i64, now: i64, utc_offset_secs: i64) -> String {
     relative_date_styled(time, now, utc_offset_secs, true)
+}
+
+/// 同 [`relative_date`]，但不是今年的写完整日期时间 `yyyy-MM-dd HH:mm`（基线
+/// `dateFormat(…, long: longFormatD)`，音频页的发布时间用，#653）。
+#[must_use]
+pub fn relative_date_long(time: i64, now: i64, utc_offset_secs: i64) -> String {
+    let text = relative_date(time, now, utc_offset_secs);
+    // 只有「不是今年」那一档带四位年份（`yyyy-MM-dd`，第 5 个字符是 `-`），
+    // 换成带时分的完整写法；其余几档原样。
+    if text.len() == 10 && text.as_bytes().get(4) == Some(&b'-') {
+        full_date(time, utc_offset_secs)
+    } else {
+        text
+    }
 }
 
 fn relative_date_styled(time: i64, now: i64, utc_offset_secs: i64, compact: bool) -> String {
@@ -379,6 +435,17 @@ mod tests {
     }
 
     #[test]
+    fn long_dates_add_the_time_for_other_years() {
+        assert_eq!(relative_date_long(NOW - 4 * 86_400, NOW, CST), "11-24");
+        assert_eq!(relative_date_long(NOW - 60, NOW, CST), "1分钟前");
+        assert_eq!(
+            relative_date_long(1_767_193_200, NOW, CST),
+            "2025-12-31 23:00"
+        );
+        assert_eq!(relative_date_long(0, NOW, CST), "");
+    }
+
+    #[test]
     fn compact_dates_drop_padding_and_century() {
         assert_eq!(relative_date_compact(NOW - 4 * 86_400, NOW, CST), "11-24");
         assert_eq!(relative_date_compact(NOW - 25 * 86_400, NOW, CST), "11-3");
@@ -409,6 +476,20 @@ mod tests {
     fn counts_below_ten_thousand_are_verbatim() {
         assert_eq!(count(0), "0");
         assert_eq!(count(9_999), "9999");
+    }
+
+    #[test]
+    fn grouped_and_time_span_follow_baseline() {
+        assert_eq!(grouped(0), "0");
+        assert_eq!(grouped(999), "999");
+        assert_eq!(grouped(1000), "1,000");
+        assert_eq!(grouped(123_456), "123,456");
+        assert_eq!(grouped(1_234_567), "1,234,567");
+        assert_eq!(time_span_minutes(0), "");
+        assert_eq!(time_span_minutes(59), "59分钟");
+        assert_eq!(time_span_minutes(60), "1小时");
+        assert_eq!(time_span_minutes(1441), "1天1分钟");
+        assert_eq!(time_span_minutes(1440 * 400 + 61), "1年1月5天1小时1分钟");
     }
 
     #[test]

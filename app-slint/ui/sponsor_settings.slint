@@ -1,0 +1,513 @@
+// 空降助手设置页（#625，页号 86，EPIC #356 模块 10）。对照 Flutter
+// `SponsorBlockPage`（lib/pages/sponsor_block/view.dart）：粗分隔条把页面分成
+// 服务器状态 ｜ 最短片段时长、显示跳过Toast、跳过次数统计跟踪、您的信息 ｜
+// 12 个分类 ｜ 用户ID、服务器地址 ｜ 关于空降助手。
+//
+// 值的读写、校验与文案的数字写法都在 Rust（src/settings/sponsor_set.rs），这里只
+// 摆放、把点击转回去。「最短片段时长」「用户ID」「服务器地址」的输入框与跳过方式
+// 的单选框用设置页的对话框层（SettingsDialogLayer）；取色框（基线
+// `SlideColorPicker`）画在本页上。
+import { Theme } from "theme.slint";
+import { TopBar } from "follow_page.slint";
+import { Slider } from "std-widgets.slint";
+import { Tile, Toggle } from "settings_page.slint";
+
+export struct SponsorSettingRow {
+    title: string,
+    // 分类说明（基线 `SegmentType.description`）。
+    desc: string,
+    color: color,
+    // 跳过方式的名称。
+    mode: string,
+    // 跳过方式是「禁用」：整行变灰、不能点开取色框（跳过方式仍能改）。
+    disabled: bool,
+}
+
+export global SponsorSetting {
+    // 服务器状态：文字与配色（0 默认、1 正常 primary、2 错误 error）。
+    in property <string> status-text;
+    in property <int> status-kind;
+    // 「最短片段时长」右边的「0.0s」。
+    in property <string> limit-text;
+    in property <bool> toast-on;
+    in property <bool> track-on;
+    // 「您的信息」：取的时候是空串；出错时红字。
+    in property <string> info-text;
+    in property <bool> info-error;
+    in property <[SponsorSettingRow]> rows;
+    in property <string> user-id;
+    in property <string> server;
+
+    // 取色框。
+    in property <bool> picker-visible;
+    in property <string> picker-title;
+    in property <color> picker-color;
+    in-out property <string> picker-hex;
+    in-out property <float> picker-r;
+    in-out property <float> picker-g;
+    in-out property <float> picker-b;
+
+    callback status-tap();
+    callback limit-tap();
+    callback toast-tap();
+    callback track-tap();
+    callback info-tap();
+    // 点了第 i 个分类（开取色框）/ 它的跳过方式。
+    callback category-tap(int);
+    callback mode-tap(int);
+    callback user-id-tap();
+    callback server-tap();
+    callback about-tap();
+    // 取色框：第 which 条滑杆（0 R、1 G、2 B）拖到 v；十六进制输入框改了。
+    callback picker-channel(int, int);
+    callback hex-edited(string);
+    callback picker-ok();
+    callback picker-reset();
+    callback picker-cancel();
+}
+
+// 基线 `Divider(thickness: 16)`。
+component Band inherits Rectangle {
+    height: 16px;
+    background: Theme.outline.with-alpha(0.1);
+}
+
+// 基线 `Divider(height: 1)`。
+component Line inherits Rectangle {
+    height: 1px;
+    background: Theme.outline.with-alpha(0.1);
+}
+
+component Dot inherits Rectangle {
+    in property <color> fill;
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background: root.fill;
+}
+
+// 一个分类（基线 `_buildItem`）：颜色点 + 名称、右边跳过方式，副标题是说明。
+component CategoryRow inherits Rectangle {
+    in property <SponsorSettingRow> item;
+    in property <int> index;
+    property <color> mode-color: item.disabled ? Theme.outline.with-alpha(0.7) : Theme.primary;
+    height: max(56px, box.preferred-height);
+    background: touch.has-hover && !item.disabled ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        enabled: !root.item.disabled;
+        mouse-cursor: pointer;
+        clicked => {
+            SponsorSetting.category-tap(root.index);
+        }
+    }
+
+    box := VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 4px;
+        padding-bottom: 8px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Dot {
+                    fill: root.item.color;
+                }
+            }
+
+            Text {
+                text: root.item.title;
+                font-size: 14px;
+                color: root.item.disabled ? Theme.outline : Theme.on-surface;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Rectangle {
+                width: mode.preferred-width;
+                height: 36px;
+                mode := HorizontalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: root.item.mode;
+                        font-size: 14px;
+                        color: root.mode-color;
+                        vertical-alignment: center;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 14px;
+                            height: 14px;
+                            source: @image-url("icons/arrow_down.svg");
+                            colorize: root.mode-color;
+                        }
+                    }
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        SponsorSetting.mode-tap(root.index);
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: root.item.desc;
+            font-size: 12px;
+            color: root.item.disabled ? Theme.outline.with-alpha(0.7) : Theme.outline;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// 右边一段文字（基线 `trailing: Text(fontSize: 13)`）。
+component Trailing inherits VerticalLayout {
+    in property <string> text;
+    in property <color> color: Theme.on-surface;
+    alignment: center;
+    Text {
+        text: root.text;
+        font-size: 13px;
+        color: root.color;
+    }
+}
+
+component PickerButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.primary;
+    callback clicked();
+    height: 40px;
+    width: t.preferred-width + 24px;
+    border-radius: 20px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    t := Text {
+        text: root.text;
+        font-size: 14px;
+        color: root.tint;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 取色框的一条滑杆（基线 `_slider`：标题、0–255、右边数值）。
+component ChannelSlider inherits HorizontalLayout {
+    in property <string> name;
+    in property <int> which;
+    in-out property <float> value;
+    padding-left: 16px;
+    padding-right: 16px;
+    spacing: 12px;
+    Text {
+        width: 16px;
+        text: root.name;
+        font-size: 14px;
+        color: Theme.on-surface;
+        vertical-alignment: center;
+    }
+
+    Slider {
+        horizontal-stretch: 1;
+        minimum: 0;
+        maximum: 255;
+        step: 1;
+        value <=> root.value;
+        changed(v) => {
+            SponsorSetting.picker-channel(root.which, round(v));
+        }
+    }
+
+    Text {
+        width: 41px;
+        text: round(root.value);
+        font-size: 14px;
+        color: Theme.on-surface;
+        vertical-alignment: center;
+    }
+}
+
+component PickerLayer inherits Rectangle {
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            SponsorSetting.picker-cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 340px);
+        height: min(box.preferred-height, root.height - 48px);
+        border-radius: 24px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        TouchArea { }
+        box := VerticalLayout {
+            padding-top: 24px;
+            padding-bottom: 12px;
+            spacing: 10px;
+            // 基线标题「Color Picker ● 分类名」。
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 4px;
+                Text {
+                    text: "Color Picker";
+                    font-size: 15px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    Dot {
+                        fill: SponsorSetting.picker-color;
+                    }
+                }
+
+                Text {
+                    text: SponsorSetting.picker-title;
+                    font-size: 13px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            Rectangle {
+                height: 100px;
+                background: SponsorSetting.picker-color;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: "#";
+                    font-size: 14px;
+                    color: Theme.on-surface-variant;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    width: 72px;
+                    height: 32px;
+                    border-width: 1px;
+                    border-radius: 4px;
+                    border-color: hex.has-focus ? Theme.primary : Theme.outline;
+                    hex := TextInput {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        text <=> SponsorSetting.picker-hex;
+                        font-size: 14px;
+                        color: Theme.on-surface;
+                        selection-background-color: Theme.primary-container;
+                        vertical-alignment: center;
+                        single-line: true;
+                        edited => {
+                            SponsorSetting.hex-edited(self.text);
+                        }
+                    }
+                }
+            }
+
+            ChannelSlider {
+                name: "R";
+                which: 0;
+                value <=> SponsorSetting.picker-r;
+            }
+
+            ChannelSlider {
+                name: "G";
+                which: 1;
+                value <=> SponsorSetting.picker-g;
+            }
+
+            ChannelSlider {
+                name: "B";
+                which: 2;
+                value <=> SponsorSetting.picker-b;
+            }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 4px;
+                PickerButton {
+                    text: "重置";
+                    clicked => {
+                        SponsorSetting.picker-reset();
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                PickerButton {
+                    text: "取消";
+                    tint: Theme.outline;
+                    clicked => {
+                        SponsorSetting.picker-cancel();
+                    }
+                }
+
+                PickerButton {
+                    text: "确定";
+                    clicked => {
+                        SponsorSetting.picker-ok();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SponsorSettingPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: "空降助手";
+            back => {
+                root.back();
+            }
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            Flickable {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: body.height;
+                // 底下留白（基线 55 + 底部安全区）。
+                content-height: col.preferred-height + 55px;
+                col := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: root.width;
+                    height: self.preferred-height;
+                    alignment: start;
+                    Band { }
+                    Tile {
+                        title: "服务器状态";
+                        clicked => {
+                            SponsorSetting.status-tap();
+                        }
+                        Trailing {
+                            text: SponsorSetting.status-text;
+                            color: SponsorSetting.status-kind == 1 ? Theme.primary
+                                : SponsorSetting.status-kind == 2 ? Theme.error : Theme.on-surface;
+                        }
+                    }
+
+                    Band { }
+                    Tile {
+                        title: "最短片段时长";
+                        subtitle: "忽略短于此时长的片段";
+                        clicked => {
+                            SponsorSetting.limit-tap();
+                        }
+                        Trailing {
+                            text: SponsorSetting.limit-text;
+                        }
+                    }
+
+                    Line { }
+                    Tile {
+                        title: "显示跳过Toast";
+                        clicked => {
+                            SponsorSetting.toast-tap();
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Toggle {
+                                on: SponsorSetting.toast-on;
+                            }
+                        }
+                    }
+
+                    Line { }
+                    Tile {
+                        title: "跳过次数统计跟踪";
+                        // 基线照搬原扩展的说明。
+                        subtitle: "此功能追踪您跳过了哪些片段，让用户知道他们提交的片段帮助了多少人。同时点赞会作为依据，确保垃圾信息不会污染数据库。在您每次跳过片段时，我们都会向服务器发送一条消息。希望大家开启此项设置，以便得到更准确的统计数据。:)";
+                        clicked => {
+                            SponsorSetting.track-tap();
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Toggle {
+                                on: SponsorSetting.track-on;
+                            }
+                        }
+                    }
+
+                    Line { }
+                    Tile {
+                        title: "您的信息";
+                        subtitle: SponsorSetting.info-text;
+                        subtitle-color: SponsorSetting.info-error ? Theme.error : Theme.outline;
+                        clicked => {
+                            SponsorSetting.info-tap();
+                        }
+                    }
+
+                    Band { }
+                    for r[i] in SponsorSetting.rows: VerticalLayout {
+                        if i > 0: Line { }
+                        CategoryRow {
+                            item: r;
+                            index: i;
+                        }
+                    }
+
+                    Band { }
+                    Tile {
+                        title: "用户ID";
+                        subtitle: SponsorSetting.user-id;
+                        clicked => {
+                            SponsorSetting.user-id-tap();
+                        }
+                    }
+
+                    Line { }
+                    Tile {
+                        title: "服务器地址";
+                        subtitle: SponsorSetting.server;
+                        clicked => {
+                            SponsorSetting.server-tap();
+                        }
+                    }
+
+                    Band { }
+                    Tile {
+                        title: "关于空降助手";
+                        subtitle: "https://github.com/hanydd/BilibiliSponsorBlock";
+                        clicked => {
+                            SponsorSetting.about-tap();
+                        }
+                    }
+
+                    Band { }
+                }
+            }
+        }
+    }
+
+    if SponsorSetting.picker-visible: PickerLayer {
+        width: 100%;
+        height: 100%;
+    }
+}

@@ -44,6 +44,7 @@ fn open_period() {
             hint: "",
             suffix: "min",
             on_ok: period_ok,
+            extra: None,
         };
     });
     render();

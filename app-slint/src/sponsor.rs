@@ -13,11 +13,18 @@
 //!   `bili_domain::sponsor_block::port_video`，查 / 绑定在 `bili_api::sponsor_block`
 //!   的 `fetch_port_video` / `post_port_video`
 //!
-//! 留在宿主的只有分类 / 动作名称、颜色与提示文案（AGENTS.md §2 允许的字面量）。
+//! 留在宿主的只有分类 / 动作名称、分类说明与提示文案（AGENTS.md §2 允许的字面量）。
 //!
 //! 开关默认关，与 Flutter `Pref.enableSponsorBlock` 一致——关着时不向第三方
-//! 服务器发任何请求。设置项（分类开关、跳过方式、颜色、最短时长、服务器）
-//! 在设置页（模块 10）之前一律取 Flutter 的默认值。
+//! 服务器发任何请求。开关在「其它设置」（#624），其余设置项在空降助手设置页
+//! （`settings::sponsor_set`，#625）：
+//!
+//! - 开关、各分类的跳过方式与最短时长（`Settings::sponsor_skip_rules`）、颜色
+//!   （`Settings::sponsor_colors`）：每次开视频时读（基线 `BlockConfigMixin` 随
+//!   播放控制器建一次）；
+//! - 跳过提示（`blockToast`）、跳过计数上报（`blockTrack`）：每次跳过时读（基线
+//!   `_skipToast` 直接读 `Pref`）；
+//! - 服务器地址（`blockServer`）：每次请求时读（基线 `RustSponsorBlock._context`）。
 //!
 //! 线程：状态只在 UI 线程上碰（thread_local）；取片段在 tokio 上。
 //!
@@ -49,8 +56,12 @@ use crate::{
 const KEY_ENABLED: &str = bili_domain::settings::keys::ENABLE_SPONSOR_BLOCK;
 /// 本地 SponsorBlock 用户 ID（基线 `Pref.blockUserID`），第一次用到时生成。
 const KEY_USER_ID: &str = bili_domain::settings::keys::BLOCK_USER_ID;
-/// 「跳过计数上报」开关（基线 `Pref.blockTrack`）。没有设置页之前只能改存储。
+/// 「跳过计数上报」开关（基线 `Pref.blockTrack`）。
 const KEY_TRACK: &str = bili_domain::settings::keys::BLOCK_TRACK;
+/// 「显示跳过Toast」开关（基线 `Pref.blockToast`）。
+const KEY_TOAST: &str = bili_domain::settings::keys::BLOCK_TOAST;
+/// 服务器地址（基线 `Pref.blockServer`）。
+const KEY_SERVER: &str = bili_domain::settings::keys::BLOCK_SERVER;
 
 /// 动作名称，下标与 `submit::ACTIONS` 一一对应（基线 `ActionType.title`）。
 const ACTION_TITLES: [&str; 4] = ["跳过", "静音", "整个视频", "精彩时刻"];
@@ -61,35 +72,115 @@ const PROMPT_TICK: Duration = Duration::from_secs(4);
 /// 请求超时，与基线 `RustSponsorBlock._timeoutMs` 一致。
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 分类表：key、名称、简称、默认颜色。顺序与 Flutter `SegmentType` 一致。
+/// 分类表：key、名称、简称、说明（设置页用）。顺序与 Flutter `SegmentType` 一致。
 ///
-/// 名称是界面文案、颜色是可由用户改的设置默认值，都属宿主（AGENTS.md §2）；
-/// 「哪些分类存在」本身随设置页（模块 10）再看要不要收进 Rust。
-const CATEGORIES: [(&str, &str, &str, u32); 12] = [
-    ("sponsor", "赞助/恰饭", "赞助", 0x00d400),
-    ("selfpromo", "无偿/自我推广", "推广", 0xffff00),
+/// 名称与说明是界面文案，属宿主（AGENTS.md §2）。「哪些分类、什么顺序」与默认
+/// 颜色在 Rust（`bili_domain::settings::{SPONSOR_CATEGORIES,
+/// SPONSOR_DEFAULT_COLORS}`，#625），这里的 key 顺序由单测对齐。
+pub(crate) const CATEGORIES: [(&str, &str, &str, &str); 12] = [
+    (
+        "sponsor",
+        "赞助/恰饭",
+        "赞助",
+        "付费推广、推荐和直接广告。不是自我推广或免费提及他们喜欢的商品/创作者/网站/产品。",
+    ),
+    (
+        "selfpromo",
+        "无偿/自我推广",
+        "推广",
+        "类似于 “赞助广告” ，但无报酬或是自我推广。包括有关商品、捐赠的部分或合作者的信息。",
+    ),
     (
         "exclusive_access",
         "独家访问/抢先体验",
         "品牌合作",
-        0x008a5c,
+        "仅用于对整个视频进行标记。适用于展示UP主免费或获得补贴后使用的产品、服务或场地的视频。",
     ),
-    ("interaction", "三连/互动提醒", "三连提醒", 0xcc00ff),
-    ("poi_highlight", "精彩时刻/重点", "精彩时刻", 0xff1684),
-    ("intro", "过场/开场动画", "开场动画", 0x00ffff),
-    ("outro", "鸣谢/结束画面", "片尾", 0x0202ed),
-    ("preview", "回顾/概要", "预览", 0x008fd6),
-    ("padding", "填充内容/前黑/后黑", "填充内容", 0x222222),
-    ("filler", "离题闲聊/玩笑", "离题", 0x7300ff),
-    ("music_offtopic", "音乐:非音乐部分", "非音乐", 0xff9900),
-    ("jumpscare", "惊吓片段", "惊吓", 0xe53935),
+    (
+        "interaction",
+        "三连/互动提醒",
+        "三连提醒",
+        "视频中间简短提醒观众来一键三连或关注。 如果片段较长，或是有具体内容，则应分类为自我推广。",
+    ),
+    (
+        "poi_highlight",
+        "精彩时刻/重点",
+        "精彩时刻",
+        "大部分人都在寻找的空降时间。类似于“封面在12:34”的评论。",
+    ),
+    (
+        "intro",
+        "过场/开场动画",
+        "开场动画",
+        "没有实际内容的间隔片段。可以是暂停、静态帧或重复动画。不适用于包含内容的过场。",
+    ),
+    (
+        "outro",
+        "鸣谢/结束画面",
+        "片尾",
+        "致谢画面或片尾画面。不包含内容的结尾。",
+    ),
+    (
+        "preview",
+        "回顾/概要",
+        "预览",
+        "展示此视频或同系列视频将出现的画面集锦，片段中所有内容都将在之后的正片中再次出现。",
+    ),
+    (
+        "padding",
+        "填充内容/前黑/后黑",
+        "填充内容",
+        "搬运视频片头片尾的纯粹填充内容，如黑屏或无关画面，与视频主体内容无实际意义和关联。",
+    ),
+    (
+        "filler",
+        "离题闲聊/玩笑",
+        "离题",
+        "仅作为填充内容或增添趣味而添加的离题片段，这些内容对理解视频的主要内容并非必需。这不包括提供背景信息或上下文的片段。这是一个非常激进的分类，适用于当你不想看'娱乐性'内容的时候。",
+    ),
+    (
+        "music_offtopic",
+        "音乐:非音乐部分",
+        "非音乐",
+        "仅用于音乐视频。此分类只能用于音乐视频中未包括于其他分类的部分。",
+    ),
+    (
+        "jumpscare",
+        "惊吓片段",
+        "惊吓",
+        "突发大音量、跳脸、恐怖音效及意外惊吓。",
+    ),
 ];
 
+thread_local! {
+    /// 各分类的颜色（ARGB），开视频时按设置读（基线 `BlockConfigMixin.blockColor`）。
+    static COLORS: std::cell::Cell<[u32; 12]> =
+        const { std::cell::Cell::new(bili_domain::settings::SPONSOR_DEFAULT_COLORS) };
+}
+
 fn category(key: &str) -> (&'static str, &'static str, Color) {
-    CATEGORIES.iter().find(|c| c.0 == key).map_or(
-        ("未知", "未知", Color::from_rgb_u8(0x88, 0x88, 0x88)),
-        |c| (c.1, c.2, Color::from_argb_encoded(0xff00_0000 | c.3)),
-    )
+    let colors = COLORS.get();
+    CATEGORIES
+        .iter()
+        .zip(colors)
+        .find(|(c, _)| c.0 == key)
+        .map_or(
+            ("未知", "未知", Color::from_rgb_u8(0x88, 0x88, 0x88)),
+            |(c, argb)| (c.1, c.2, Color::from_argb_encoded(argb)),
+        )
+}
+
+/// 当前的服务器地址（基线 `Pref.blockServer`，每次请求时读）。任何线程都能调。
+pub(crate) fn base_url() -> String {
+    crate::store::current_settings().string(KEY_SERVER)
+}
+
+/// 分类的名称（离线缓存「空降片段」框，#651）；不认识的写「未知」。
+pub(crate) fn category_title(key: &str) -> &'static str {
+    CATEGORIES
+        .iter()
+        .find(|c| c.0 == key)
+        .map_or("未知", |c| c.1)
 }
 
 fn mode_label(mode: SkipMode) -> &'static str {
@@ -101,26 +192,14 @@ fn mode_label(mode: SkipMode) -> &'static str {
     }
 }
 
-/// Flutter 的默认设置：所有分类「跳过一次」，最短时长 0（`Pref.blockSettings`
-/// / `Pref.blockLimit` 的默认值）。只做 UGC，`uniform_mode` 不设。
-fn default_rules() -> SkipRules {
-    SkipRules {
-        categories: CATEGORIES
-            .iter()
-            .map(|c| (c.0.to_owned(), SkipMode::SkipOnce))
-            .collect(),
-        min_length_ms: 0,
-        uniform_mode: None,
-    }
-}
-
 struct State {
     app: slint::Weak<AppWindow>,
     rt: tokio::runtime::Handle,
     store: Rc<Store>,
     enabled: bool,
-    /// 跳过后上报（基线默认 `!kDebugMode`：release 开、debug 关）。
-    track: bool,
+    /// 跳过规则（各分类的跳过方式、最短时长），开视频时按设置读。只做 UGC，
+    /// `uniform_mode` 不设。
+    rules: SkipRules,
     /// 开一次视频加一；在途的片段响应据此认出自己是不是过期的。
     generation: u64,
     /// 当前视频：bvid、cid、取流给的时长。
@@ -143,6 +222,9 @@ struct State {
     prompt_timer: slint::Timer,
     /// 搬运视频同步（#531）：查绑定中或确认框开着时的那条链接。
     port: Option<PendingPort>,
+    /// 离线播放（#652）：条目里缓存的片段，不去服务器取（基线
+    /// `_initLocalSkipIfNeeded`）。
+    local: Option<Vec<SkipSegment>>,
 }
 
 /// 一次「搬运视频同步」：点的链接、要绑定的稿件与 YouTube 视频。
@@ -172,7 +254,8 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
     let settings = store.settings();
     let enabled = settings.bool(KEY_ENABLED);
-    let track = settings.bool(KEY_TRACK);
+    let rules = settings.sponsor_skip_rules();
+    COLORS.set(settings.sponsor_colors());
     app.global::<Sponsor>().set_enabled(enabled);
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(State {
@@ -180,7 +263,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
             rt,
             store,
             enabled,
-            track,
+            rules,
             generation: 0,
             target: None,
             raw: Vec::new(),
@@ -195,11 +278,11 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
             next_prompt: 0,
             prompt_timer: slint::Timer::default(),
             port: None,
+            local: None,
         });
     });
 
     let s = app.global::<Sponsor>();
-    s.on_toggle(toggle);
     s.on_jump(|i| jump(usize::try_from(i).unwrap_or(usize::MAX)));
     s.on_prompt_skip(prompt_skip);
     s.on_vote(|i, up| vote(usize::try_from(i).unwrap_or(usize::MAX), up));
@@ -274,6 +357,13 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
     s.on_submit(submit_drafts);
     s.on_port_answer(port_answer);
 
+    publish_categories(&s);
+    let actions: Vec<SharedString> = ACTION_TITLES.iter().map(|&t| t.into()).collect();
+    s.set_actions(ModelRc::from(Rc::new(VecModel::from(actions))));
+}
+
+/// 提交面板与改分类菜单里的分类表（颜色随设置）。
+fn publish_categories(g: &Sponsor<'_>) {
     let categories: Vec<SponsorCategory> = CATEGORIES
         .iter()
         .map(|c| SponsorCategory {
@@ -281,9 +371,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
             color: category(c.0).2,
         })
         .collect();
-    s.set_categories(ModelRc::from(Rc::new(VecModel::from(categories))));
-    let actions: Vec<SharedString> = ACTION_TITLES.iter().map(|&t| t.into()).collect();
-    s.set_actions(ModelRc::from(Rc::new(VecModel::from(actions))));
+    g.set_categories(ModelRc::from(Rc::new(VecModel::from(categories))));
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -310,14 +398,25 @@ pub(crate) fn request_context() -> RequestContext {
 
 /// 本地用户 ID，没有就生成一个存起来（基线 `Pref.blockUserID` 的 getter）。
 fn user_id(s: &State) -> String {
-    if let Some(id) = s
-        .store
+    user_id_or_create(&s.store)
+}
+
+/// 同 [`user_id`]，给设置页用（#625）。
+pub(crate) fn user_id_or_create(store: &Store) -> String {
+    if let Some(id) = store
         .settings()
         .opt_string(KEY_USER_ID)
         .filter(|id| !id.is_empty())
     {
         return id;
     }
+    let id = random_user_id();
+    store.set_setting(KEY_USER_ID, id.as_str());
+    id
+}
+
+/// 新生成一个用户 ID（基线 `Digest(16 个随机字节)`，设置页的「随机」也用它）。
+pub(crate) fn random_user_id() -> String {
     let mut bytes = [0u8; 16];
     if getrandom::fill(&mut bytes).is_err() {
         // 拿不到系统熵源时退回时间戳：ID 只用来让服务端认出「同一个人」，
@@ -327,16 +426,28 @@ fn user_id(s: &State) -> String {
             .map_or(0, |d| d.as_nanos());
         bytes = nanos.to_le_bytes();
     }
-    let id = submit::user_id_from_bytes(bytes);
-    s.store.set_setting(KEY_USER_ID, id.as_str());
-    id
+    submit::user_id_from_bytes(bytes)
 }
 
 /// 播放器拿到了这条视频的流（取流成功）。切 P、换视频都走这里。
 pub fn open(bvid: &str, cid: i64, duration_ms: Option<i64>) {
     with_state(|s| {
         reset(s);
+        s.local = None;
         s.target = Some((bvid.to_owned(), cid, duration_ms));
+        if s.enabled {
+            fetch(s);
+        }
+    });
+}
+
+/// 离线播放开了一条（#652，基线 `_initLocalSkipIfNeeded`）：片段用条目里
+/// 缓存的，开关打开时直接装上。
+pub fn open_local(bvid: &str, cid: i64, duration_ms: Option<i64>, segments: Vec<SkipSegment>) {
+    with_state(|s| {
+        reset(s);
+        s.target = Some((bvid.to_owned(), cid, duration_ms));
+        s.local = Some(segments);
         if s.enabled {
             fetch(s);
         }
@@ -348,10 +459,12 @@ pub fn close() {
     with_state(|s| {
         reset(s);
         s.target = None;
+        s.local = None;
     });
 }
 
 fn reset(s: &mut State) {
+    load_config(s);
     s.generation += 1;
     // 换了视频：在查的、开着的「搬运视频同步」都作废（#531）。
     s.port = None;
@@ -370,21 +483,30 @@ fn reset(s: &mut State) {
     }
 }
 
-fn toggle() {
-    with_state(|s| {
-        s.enabled = !s.enabled;
-        s.store.set_setting(KEY_ENABLED, s.enabled);
-        if let Some(app) = s.app.upgrade() {
-            app.global::<Sponsor>().set_enabled(s.enabled);
+/// 按设置重读开关、跳过规则与颜色（开视频、停播时；基线 `BlockConfigMixin`
+/// 随播放控制器建一次）。
+fn load_config(s: &mut State) {
+    let settings = s.store.settings();
+    s.enabled = settings.bool(KEY_ENABLED);
+    s.rules = settings.sponsor_skip_rules();
+    let colors = settings.sponsor_colors();
+    let recolor = colors != COLORS.get();
+    COLORS.set(colors);
+    if let Some(app) = s.app.upgrade() {
+        let g = app.global::<Sponsor>();
+        g.set_enabled(s.enabled);
+        if recolor {
+            publish_categories(&g);
         }
-        reset(s);
-        if s.enabled && s.target.is_some() {
-            fetch(s);
-        }
-    });
+    }
 }
 
 fn fetch(s: &mut State) {
+    if let Some(local) = s.local.clone() {
+        let generation = s.generation;
+        apply(s, generation, &local);
+        return;
+    }
     let Some((bvid, cid, _)) = s.target.clone() else {
         return;
     };
@@ -392,14 +514,9 @@ fn fetch(s: &mut State) {
     s.rt.spawn(async move {
         let transport = ReqwestTransport::new(TransportConfig::default());
         let ctx = request_context();
-        let result = bili_api::sponsor_block::fetch_skip_segments(
-            &transport,
-            &ctx,
-            bili_api::sponsor_block::DEFAULT_BASE_URL,
-            &bvid,
-            cid,
-        )
-        .await;
+        let result =
+            bili_api::sponsor_block::fetch_skip_segments(&transport, &ctx, &base_url(), &bvid, cid)
+                .await;
         let _ = slint::invoke_from_event_loop(move || match result {
             Ok(raw) => with_state(|s| apply(s, generation, &raw)).unwrap_or(()),
             // 404 是「这个视频没有片段」，不是故障；其余失败基线也只在 debug
@@ -421,7 +538,7 @@ fn apply(s: &mut State, generation: u64, raw: &[SkipSegment]) {
 /// 把一批片段**并入**当前列表（基线 `handleSBData`：提交片段后服务端回传的
 /// 片段追加在已有片段之后）。
 fn append(s: &mut State, raw: &[SkipSegment]) {
-    let added = skip::plan_segments(raw, &default_rules());
+    let added = skip::plan_segments(raw, &s.rules);
     s.raw.extend_from_slice(raw);
     s.tracker
         .handled
@@ -519,19 +636,22 @@ fn toast(s: &State, text: &str) {
     }
 }
 
-/// 基线 `_skipToast`：「跳过提示」开关默认开；「跳过计数上报」开着时顺带
-/// 上报一次（#388，失败静默，基线同）。
+/// 基线 `_skipToast`：「显示跳过Toast」开着时提示；「跳过计数上报」开着时顺带
+/// 上报一次（#388，失败静默，基线同）。两个开关都是跳过时现读（基线读 `Pref`）。
 fn skipped_toast(s: &State, i: usize) {
     if let Some(seg) = s.segments.get(i) {
-        toast(s, &format!("已跳过{}片段", category(&seg.category).1));
-        if s.track {
+        let settings = s.store.settings();
+        if settings.bool(KEY_TOAST) {
+            toast(s, &format!("已跳过{}片段", category(&seg.category).1));
+        }
+        if settings.bool(KEY_TRACK) {
             let uuid = seg.uuid.clone();
             s.rt.spawn(async move {
                 let transport = ReqwestTransport::new(TransportConfig::default());
                 let r = bili_api::sponsor_block::report_viewed(
                     &transport,
                     &request_context(),
-                    bili_api::sponsor_block::DEFAULT_BASE_URL,
+                    &base_url(),
                     &uuid,
                 )
                 .await;
@@ -656,7 +776,7 @@ fn send_vote(index: usize, vote: Vote, ok_text: &'static str, err_text: &'static
             let r = bili_api::sponsor_block::vote_on_segment(
                 &transport,
                 &request_context(),
-                bili_api::sponsor_block::DEFAULT_BASE_URL,
+                &base_url(),
                 &uuid,
                 &user,
                 &vote,
@@ -758,7 +878,7 @@ fn submit_drafts() {
             let r = bili_api::sponsor_block::post_segments(
                 &transport,
                 &request_context(),
-                bili_api::sponsor_block::DEFAULT_BASE_URL,
+                &base_url(),
                 &submission,
             )
             .await;
@@ -828,7 +948,7 @@ pub fn desc_link(url: &str) -> bool {
             let r = bili_api::sponsor_block::fetch_port_video(
                 &transport,
                 &request_context(),
-                bili_api::sponsor_block::DEFAULT_BASE_URL,
+                &base_url(),
                 &bvid,
                 cid,
             )
@@ -888,7 +1008,7 @@ fn port_answer(ok: bool) {
             let r = bili_api::sponsor_block::post_port_video(
                 &transport,
                 &request_context(),
-                bili_api::sponsor_block::DEFAULT_BASE_URL,
+                &base_url(),
                 &body,
             )
             .await;
@@ -908,8 +1028,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_category_has_a_name_and_the_defaults_cover_them_all() {
-        assert_eq!(default_rules().categories.len(), CATEGORIES.len());
+    fn categories_follow_the_rust_table() {
+        let keys: Vec<&str> = CATEGORIES.iter().map(|c| c.0).collect();
+        assert_eq!(keys, bili_domain::settings::SPONSOR_CATEGORIES);
         assert_eq!(category("sponsor").1, "赞助");
         assert_eq!(category("brand_new").0, "未知");
     }

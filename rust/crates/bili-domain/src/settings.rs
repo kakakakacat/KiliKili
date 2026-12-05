@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 
 pub use table::{
     AUDIO_QUALITY_CODES, CDN_NAMES, CODEC_NAMES, LIVE_QUALITY_CODES, SPONSOR_CATEGORIES,
-    VIDEO_QUALITY_CODES,
+    SPONSOR_DEFAULT_COLORS, VIDEO_QUALITY_CODES,
 };
 
 use crate::dyn_card::DynFilterSettings;
@@ -61,6 +61,12 @@ pub mod keys {
     pub const ENABLE_SPONSOR_BLOCK: &str = "enableSponsorBlock";
     pub const BLOCK_USER_ID: &str = "blockUserID";
     pub const BLOCK_TRACK: &str = "blockTrack";
+    // 空降助手设置页（#625）。
+    pub const BLOCK_TOAST: &str = "blockToast";
+    pub const BLOCK_SERVER: &str = "blockServer";
+    pub const BLOCK_LIMIT: &str = "blockLimit";
+    pub const BLOCK_SETTINGS: &str = "blockSettings";
+    pub const BLOCK_COLOR: &str = "blockColor";
     pub const THEME_MODE: &str = "themeMode";
     pub const LIVE_STREAM: &str = "liveStream";
     pub const FOLLOW_ORDER_TYPE: &str = "followOrderType";
@@ -739,30 +745,75 @@ impl Settings {
     /// 一次」（基线 `values[i]` 会抛），「禁用」(4) 的分类不进表。
     #[must_use]
     pub fn sponsor_skip_rules(&self) -> SkipRules {
-        let list = self
-            .int_list("blockSettings")
-            .filter(|l| l.len() <= SPONSOR_CATEGORIES.len())
-            .unwrap_or_default();
         let categories = SPONSOR_CATEGORIES
             .iter()
-            .enumerate()
-            .filter_map(|(i, key)| {
-                let code = list.get(i).copied().unwrap_or(1);
-                let mode = match u8::try_from(code) {
-                    Ok(4) => return None,
-                    Ok(c) => SkipMode::from_code(c).unwrap_or(SkipMode::SkipOnce),
-                    Err(_) => SkipMode::SkipOnce,
-                };
+            .zip(self.sponsor_skip_codes())
+            .filter_map(|(key, code)| {
+                if code == SPONSOR_SKIP_DISABLED {
+                    return None;
+                }
+                let mode = SkipMode::from_code(code).unwrap_or(SkipMode::SkipOnce);
                 Some(((*key).to_owned(), mode))
             })
             .collect();
         #[allow(clippy::cast_possible_truncation)] // 秒数的设置值，远在 i64 内
-        let min_length_ms = (self.double("blockLimit") * 1000.0).round() as i64;
+        let min_length_ms = (self.double(keys::BLOCK_LIMIT) * 1000.0).round() as i64;
         SkipRules {
             categories,
             min_length_ms,
             uniform_mode: None,
         }
+    }
+}
+
+/// 「禁用」在 `blockSettings` 里的下标（基线 `SkipType.disable.index`）。
+pub const SPONSOR_SKIP_DISABLED: u8 = 4;
+
+impl Settings {
+    /// 各分类的跳过方式下标（基线 `Pref.blockSettings`：0 总是跳过、1 跳过一次、
+    /// 2 手动跳过、3 仅显示、[`SPONSOR_SKIP_DISABLED`] 禁用），下标同
+    /// [`SPONSOR_CATEGORIES`]。
+    ///
+    /// 没存过、或比分类表还长（基线判为坏数据）时全部「跳过一次」；短了的话缺的
+    /// 分类也是「跳过一次」；认不出的下标按「跳过一次」（基线 `values[i]` 会抛）。
+    #[must_use]
+    pub fn sponsor_skip_codes(&self) -> [u8; 12] {
+        let list = self
+            .int_list(keys::BLOCK_SETTINGS)
+            .filter(|l| l.len() <= SPONSOR_CATEGORIES.len())
+            .unwrap_or_default();
+        std::array::from_fn(|i| {
+            list.get(i)
+                .and_then(|&c| u8::try_from(c).ok())
+                .filter(|&c| c <= SPONSOR_SKIP_DISABLED)
+                .unwrap_or(1)
+        })
+    }
+
+    /// 各分类的颜色（ARGB，基线 `Pref.blockColor`），下标同 [`SPONSOR_CATEGORIES`]。
+    ///
+    /// `blockColor` 没存过或长度不是分类数时全用默认色；某一项是空串或不是
+    /// 十六进制时那一项用默认色。存的是 `RRGGBB`，前面补 `FF` 当不透明度（基线
+    /// `int.tryParse('FF$e', radix: 16)`，结果取低 32 位）。
+    #[must_use]
+    pub fn sponsor_colors(&self) -> [u32; 12] {
+        let list = self
+            .str_list(keys::BLOCK_COLOR)
+            .filter(|l| l.len() == SPONSOR_CATEGORIES.len());
+        let Some(list) = list else {
+            return SPONSOR_DEFAULT_COLORS;
+        };
+        std::array::from_fn(|i| {
+            let e = list[i].as_str();
+            if e.is_empty() {
+                return SPONSOR_DEFAULT_COLORS[i];
+            }
+            // 基线的 `int` 是 64 位，`Color(int)` 只留低 32 位。
+            #[allow(clippy::cast_possible_truncation)]
+            u64::from_str_radix(&format!("FF{e}"), 16)
+                .ok()
+                .map_or(SPONSOR_DEFAULT_COLORS[i], |v| v as u32)
+        })
     }
 }
 
@@ -832,6 +883,11 @@ mod tests {
             keys::ENABLE_SPONSOR_BLOCK,
             keys::BLOCK_USER_ID,
             keys::BLOCK_TRACK,
+            keys::BLOCK_TOAST,
+            keys::BLOCK_SERVER,
+            keys::BLOCK_LIMIT,
+            keys::BLOCK_SETTINGS,
+            keys::BLOCK_COLOR,
             keys::THEME_MODE,
             keys::LIVE_STREAM,
             keys::FOLLOW_ORDER_TYPE,

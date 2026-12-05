@@ -9,8 +9,8 @@
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
 //! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）、
 //! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）、
-//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、51 直播弹幕屏蔽（#571）、52 消息、53 二级会话列表（#553）、54 回复我的、55 @我（#554）、56 收到的赞、57 点赞详情、58 系统通知（#555）、61 私信详情（#556）、62 私信会话设置（#558）、63 消息设置、65 消息屏蔽词（#559）、64 直播全部标签（#572）、67 通讯录（#560）、80 设置首页、81 设置分类二级页（#615）、
-//! 92 比赛详情、93 部落（#656）。
+//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、51 直播弹幕屏蔽（#571）、52 消息、53 二级会话列表（#553）、54 回复我的、55 @我（#554）、56 收到的赞、57 点赞详情、58 系统通知（#555）、61 私信详情（#556）、62 私信会话设置（#558）、63 消息设置、65 消息屏蔽词（#559）、64 直播全部标签（#572）、67 通讯录（#560）、80 设置首页、81 设置分类二级页（#615）、90 离线缓存、91 正在缓存、92 离线缓存搜索（#650）、96 离线缓存合集分 P、97 离线缓存条目页（#651）、100 音频页（#653）、
+//! 102 比赛详情、103 部落（#656）。
 //! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
@@ -54,6 +54,8 @@ enum Entry {
     ChatSetting(i64),
     /// 消息设置（#559），记 `ImSettingType`（子设置页同一个组件）。
     MsgSetting(i32),
+    /// 离线播放（#652），记条目目录。用的是详情页。
+    Offline(std::path::PathBuf),
     /// 比赛详情（#656），记比赛 id。
     Match(i64),
     /// 部落（#656），记部落 id。
@@ -64,7 +66,7 @@ impl Entry {
     fn page(&self) -> i32 {
         match self {
             Self::Page(p) => *p,
-            Self::Video(_) => VIDEO_PAGE,
+            Self::Video(_) | Self::Offline(_) => VIDEO_PAGE,
             Self::Space(_) => crate::space::SPACE_PAGE,
             Self::Dyn(_) => crate::dyn_detail::DYN_DETAIL_PAGE,
             Self::Article(..) => crate::article::ARTICLE_PAGE,
@@ -145,6 +147,8 @@ fn set_page(p: i32) {
     crate::whisper::page_shown(p);
     // 回到设置首页重看有没有账号（#615）。
     crate::settings::page_shown(p);
+    // 音频页（#653）：开视频 / 直播间时暂停它，回到音频页时重查空降片段。
+    crate::audio::page_shown(p);
     STATE.with_borrow(|s| {
         if let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) {
             app.set_page(p);
@@ -286,6 +290,14 @@ pub fn replace_with_article(kind: bili_domain::article::ArticleKind, id: &str) {
     open_article(kind, id);
 }
 
+/// 离线播放一条缓存（#652）：用详情页，播条目目录里的本地文件。
+pub fn open_offline(entry_dir: &std::path::Path) {
+    leave_play_all_unless_on_detail();
+    push(Entry::Offline(entry_dir.to_owned()));
+    set_page(VIDEO_PAGE);
+    crate::download::play::open(entry_dir);
+}
+
 /// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，
 /// 返回时直接回到进详情页之前的那一页。对齐 Flutter：合集是在播放页里切换。
 pub fn replace_video(bvid: &str) {
@@ -423,6 +435,10 @@ pub fn back() {
     if crate::profile_edit::close_top() {
         return;
     }
+    // 音频页的播放列表、播放设置与排序菜单（#653）。
+    if crate::audio::close_top() {
+        return;
+    }
     // 编辑收藏夹的封面框（#425）。
     if crate::fav_edit::cover_menu_open() {
         crate::fav_edit::close_cover_menu();
@@ -452,6 +468,10 @@ pub fn back() {
         crate::download::panel::close();
         return;
     }
+    // 离线缓存各页的选项框、确认框与多选（#650）。
+    if crate::download::pages::close_top(page) {
+        return;
+    }
     if crate::fav_detail::selecting(page) {
         crate::fav_detail::leave_select(page);
         return;
@@ -463,9 +483,14 @@ pub fn back() {
     });
     // 栈本来就空：已经在首页。
     let Some(top) = top else { return };
+    // 从音频页返回：停播、销毁播放器（基线 `onClose`，#653）。
+    if page == crate::audio::AUDIO_PAGE {
+        crate::audio::close();
+    }
     set_page(top.as_ref().map_or(0, Entry::page));
     match top {
         Some(Entry::Video(bvid)) => crate::detail::open(&bvid),
+        Some(Entry::Offline(dir)) => crate::download::play::open(&dir),
         Some(Entry::Space(mid)) => crate::space::restore(mid),
         Some(Entry::Dyn(id)) => crate::dyn_detail::restore(&id),
         Some(Entry::Article(kind, id)) => crate::article::restore(kind, &id),
@@ -483,6 +508,7 @@ pub fn back() {
 /// 清空返回栈、回到首页（#615：设置页登出主账号后，基线 `Get.until(isFirst)`
 /// ——设置页之上可能还叠着二级页，逐级返回会把登出前的页面再露一遍）。
 pub fn go_home() {
+    crate::audio::close();
     STATE.with_borrow_mut(|s| {
         if let Some(s) = s.as_mut() {
             s.stack.clear();

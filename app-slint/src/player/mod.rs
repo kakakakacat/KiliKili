@@ -16,6 +16,7 @@
 //! **一个窗口只能装一个渲染回调**（`set_rendering_notifier` 第二次调用返回
 //! `AlreadySet`）。播放器在启动时就装上，别的模块以后要用 GL 回调得与这里合并。
 
+pub mod audio_out;
 mod fetch;
 mod gesture;
 mod gl;
@@ -120,6 +121,26 @@ struct Core {
     upscale_applied: Option<UpscalePlan>,
     /// 着色器目录：第一次要用时才写文件；外层 `None` 是还没试过。
     shader_dir: Option<Option<std::path::PathBuf>>,
+    /// 离线播放（#652）在播的本地文件；网络视频、直播时为 `None`。
+    local: Option<LocalSource>,
+    /// 上一次打开时设过音量均衡滤镜（`lavfi-complex` 是全局属性，下一次打开
+    /// 不要时得清掉）。
+    filter_set: bool,
+}
+
+/// 离线播放（#652，基线 `FileSource`）要开的本地文件。没有取流这一步：
+/// 播放器按它直接开播，清晰度菜单为空（基线离线不能切清晰度）。
+#[derive(Debug, Clone)]
+pub struct LocalSource {
+    pub title: String,
+    pub cid: i64,
+    pub media: MediaSource,
+    /// 缓存时的清晰度（基线 `preferedVideoQuality`）。
+    pub quality: i64,
+    pub start_ms: Option<u64>,
+    /// 音量均衡（`bili_core::playback::audio_normalization_filter`），交给
+    /// mpv 的 `lavfi-complex`；不均衡为 `None`。
+    pub audio_filter: Option<String>,
 }
 
 thread_local! {
@@ -189,6 +210,8 @@ pub fn install(
             upscale,
             upscale_applied: None,
             shader_dir: None,
+            local: None,
+            filter_set: false,
         });
     });
 
@@ -198,6 +221,9 @@ pub fn install(
         // 直播的「重试」是重新取流（基线底栏的刷新同 `queryLiveUrl`）。
         if with_core(|c| c.live) == Some(true) {
             crate::live_room::refresh();
+        } else if with_core(|c| c.local.is_some()) == Some(true) {
+            // 离线播放：按当前这条重开（#652）。
+            crate::download::play::reopen();
         } else if let Some(Some((bvid, cid))) = with_core(|c| c.target.clone()) {
             open(bvid, cid, None);
         }
@@ -212,6 +238,7 @@ pub fn install(
         }
     });
     p.on_close(close);
+    p.on_select_subtitle(crate::download::play::select_subtitle);
     p.on_toggle_pause(toggle_pause);
     p.on_seek(seek);
     p.on_step_seek(step_seek);
@@ -327,6 +354,98 @@ pub fn play_at(bvid: &str, cid: i64, start_ms: Option<u64>) {
     open(bvid.to_owned(), cid, start_ms);
 }
 
+/// 离线播放（#652）：直接播本地文件，不取流。弹幕、空降助手由调用方在这之后
+/// 按本地数据打开（这里先停掉上一条的）。
+pub fn play_local(src: LocalSource) {
+    with_core(|c| {
+        c.request += 1;
+        c.target = None;
+        c.start_ms = None;
+        stop_playback(c);
+        c.live = false;
+        apply_speed(c);
+        if let Some(app) = ui(c) {
+            let p = app.global::<Player>();
+            p.set_live(false);
+            p.set_phase(PlayerPhase::Loading);
+            p.set_error(SharedString::new());
+            p.set_title(src.title.clone().into());
+            p.set_qualities(ModelRc::default());
+            p.set_quality_index(-1);
+            p.set_frame(slint::Image::default());
+        }
+        c.playing_cid = src.cid;
+        // 本地文件没有选流这一步；拿一个只有来源的选流结果占位，拖动、长按
+        // 倍速等「已开播」的判断照常成立。
+        c.plan = Some(PlayPlan {
+            source: src.media.clone(),
+            quality: src.quality,
+            codec: VideoCodec::Avc,
+            audio_quality: None,
+            options: Vec::new(),
+        });
+        let (media, start_ms) = (src.media.clone(), src.start_ms);
+        c.local = Some(src);
+        start(c, media, start_ms);
+    });
+}
+
+/// 离线播放的进度（#652，基线 `cacheLocalProgress` 要的）：播到的位置与是否
+/// 已播完。没在离线播放时为 `None`。
+pub fn local_progress() -> Option<(u64, bool)> {
+    with_core(|c| {
+        c.local.as_ref()?;
+        let ended = ui(c).is_some_and(|app| app.global::<Player>().get_ended());
+        Some((c.position_ms, ended))
+    })
+    .flatten()
+}
+
+/// 接着播（离线列表循环只有一条时，先跳到开头再播，基线
+/// `seekTo(Duration.zero).whenComplete(play)`）。
+pub fn resume() {
+    with_core(|c| {
+        if c.plan.is_some() {
+            dispatch(c, PlayerCommand::Play);
+        }
+    });
+}
+
+/// 离线播放的字幕菜单（#652，基线 `subtitles`）：`titles` 是各条的名字，
+/// 菜单第 0 项是「关闭」。换条时先清空。
+pub fn set_subtitles(titles: &[String]) {
+    with_core(|c| {
+        if let Some(app) = ui(c) {
+            let p = app.global::<Player>();
+            let items: Vec<SharedString> = titles.iter().map(|t| t.as_str().into()).collect();
+            p.set_subtitles(ModelRc::new(VecModel::from(items)));
+            p.set_subtitle_index(0);
+        }
+    });
+}
+
+/// 换字幕（基线 `setSubtitle`）：`vtt` 为 `None` 时关掉；否则把这份 WebVTT
+/// 作为外挂字幕加上并选中，菜单停在 `index`（1 起）。
+pub fn show_subtitle(index: i32, title: &str, vtt: Option<&str>) {
+    with_core(|c| {
+        let Some(player) = c.player.as_ref() else {
+            return;
+        };
+        let result = match vtt {
+            None => player.subtitle_off(),
+            Some(text) => player.add_subtitle(&format!("memory://{text}"), title),
+        };
+        if let Err(e) = result {
+            eprintln!("[player] 换字幕失败：{e}");
+            return;
+        }
+        if let Some(app) = ui(c) {
+            app.global::<Player>()
+                .set_subtitle_index(if vtt.is_some() { index } else { 0 });
+        }
+    });
+}
+
 /// 别的页面要求停播（离开详情页、换片前）。
 pub fn stop() {
     close();
@@ -359,6 +478,9 @@ pub fn cast_target() -> Option<CastTarget> {
 /// 暂停本机播放（进投屏页时，基线 `didPushNext` 同样暂停）。已暂停或没在
 /// 播时什么也不做。
 pub fn pause() {
+    // 音频页在播时一并暂停（定时关闭到点，#653；基线音频页把自己的
+    // `onPause` 交给定时关闭）。
+    crate::audio::pause();
     with_core(|c| {
         let Some(app) = ui(c) else { return };
         let p = app.global::<Player>();
@@ -370,6 +492,9 @@ pub fn pause() {
 
 /// 此刻是否在播（定时关闭到点时问，#648；基线 `playerStatus.isPlaying`）。
 pub fn is_playing() -> bool {
+    if crate::audio::is_playing() {
+        return true;
+    }
     with_core(|c| {
         ui(c).is_some_and(|app| {
             let p = app.global::<Player>();
@@ -559,6 +684,11 @@ fn library(c: &mut Core) -> Result<Arc<MpvLib>, String> {
         .clone()
 }
 
+/// 音频页的播放器（[`audio_out`]）与视频播放器共用同一份已加载的 libmpv。
+fn shared_library() -> Result<Arc<MpvLib>, String> {
+    with_core(library).unwrap_or_else(|| MpvLib::load().map(Arc::new))
+}
+
 fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
     let lib = match library(c) {
         Ok(lib) => lib,
@@ -586,8 +716,19 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
             Err(e) => return fail(c, format!("mpv 初始化失败：{e}")),
         }
     }
-    // 缓冲（#617，基线 `Pref.initBuffer` / `initLiveBuffer`）。
-    let buffer = bili_core::prefs::buffer_options(&settings, c.live, effective_speed(c));
+    // 缓冲（#617，基线 `Pref.initBuffer` / `initLiveBuffer`）；本地文件不缓冲
+    // （基线 `FileSource` 时 `cache: no`）。
+    let mut buffer = if c.local.is_some() {
+        vec![("cache", "no".to_owned())]
+    } else {
+        bili_core::prefs::buffer_options(&settings, c.live, effective_speed(c))
+    };
+    // 音量均衡（#652，目前只有离线播放带）：上一次设过、这次不要时清掉。
+    let filter = c.local.as_ref().and_then(|l| l.audio_filter.clone());
+    if filter.is_some() || c.filter_set {
+        c.filter_set = filter.is_some();
+        buffer.push(("lavfi-complex", filter.unwrap_or_default()));
+    }
     if let Some(player) = c.player.as_mut() {
         player.set_next_start(start_ms);
         player.set_next_options(buffer);
@@ -642,8 +783,14 @@ fn stop_playback(c: &mut Core) {
     }
     c.play = None;
     c.plan = None;
+    c.local = None;
     c.position_ms = 0;
     c.duration_ms = 0;
+    if let Some(app) = ui(c) {
+        let p = app.global::<Player>();
+        p.set_subtitles(ModelRc::default());
+        p.set_subtitle_index(0);
+    }
     crate::danmaku::close();
     crate::sponsor::close();
     if c.player.is_some() {
@@ -757,6 +904,10 @@ pub fn position_ms(bvid: &str) -> Option<u64> {
 
 /// 跳到某个位置（评论里的时间戳，#382）。
 pub fn seek_to_ms(position_ms: u64) {
+    // 音频页在前台时，空降助手的跳过落到音频播放器上（#653）。
+    if crate::audio::seek_to_ms(position_ms) {
+        return;
+    }
     with_core(|c| {
         if c.plan.is_none() {
             return;

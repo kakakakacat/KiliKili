@@ -1,0 +1,856 @@
+// 音频页（#653，EPIC #357 模块 11）。照 Flutter `lib/pages/audio/view.dart`：
+// 封面、标题、UP 主、播放量 / 发布时间 / 编号、简介；进度条（桌面右边带音量按钮，
+// `volume_button.dart`）、时长；一排控制：播放顺序、上一首、播放 / 暂停、下一首、
+// 播放列表。竖屏上下排、横屏左右排。顶栏：排序菜单、定时关闭。
+//
+// 列表、切换、播完怎么办都在 Rust（src/audio.rs → bili_domain::audio_queue），
+// 这里只摆放、把点击交回去。点赞一排与各处入口属 #654。
+
+import { Slider, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { IconButton } from "popular_page.slint";
+import { TopBar } from "follow_page.slint";
+import { Shutdown, ShutdownLayer } from "shutdown.slint";
+import { SponsorMarks } from "sponsor.slint";
+
+// 播放列表的一行：条目（`part == -1`）或展开的多 P 条目下的一个分 P。
+export struct AudioRow {
+    title: string,
+    // 条目在列表里的下标。
+    index: int,
+    // 分 P 下标；条目行为 -1。
+    part: int,
+    current: bool,
+    // 多 P 条目的标题行（点它展开 / 收起）。
+    multi: bool,
+    expanded: bool,
+}
+
+export global Audio {
+    // ---- Rust 写入 ----
+    in property <bool> has-item;
+    in property <string> title;
+    in property <image> cover;
+    in property <bool> has-owner;
+    in property <string> owner-name;
+    in property <bool> has-avatar;
+    in property <image> owner-avatar;
+    // 「 播放量   发布时间   」。
+    in property <string> stats-text;
+    // 稿件编号（点了复制）。
+    in property <string> displayed-oid;
+    in property <bool> has-desc;
+    in property <string> desc;
+    // 播放器建好了（基线 `player != null` 时才显示时长）。
+    in property <bool> has-player;
+    in property <bool> playing;
+    in property <float> progress;
+    in property <string> position-text;
+    in property <string> duration-text;
+    // 视频音频：进度条上叠空降片段色块。
+    in property <bool> sponsor;
+    // 桌面：进度条右边有音量按钮（基线 `kDebugMode || isDesktop`）。
+    in property <bool> desktop;
+    // 0–1。
+    in property <float> volume: 1;
+    // 播放顺序在 `repeat-labels` 里的下标。
+    in property <int> repeat: 1;
+    in property <float> speed: 1;
+    in property <float> speed-min: 0.5;
+    in property <float> speed-max: 2;
+    // 排序在 `order-labels` 里的下标。
+    in property <int> order: 1;
+    in-out property <bool> order-menu-open;
+    in-out property <bool> settings-open;
+    in property <bool> list-open;
+    in property <[AudioRow]> rows;
+    in property <bool> reach-start: true;
+    in property <bool> reach-end: true;
+    // 打开播放列表时滚到第几项。
+    in property <int> list-scroll;
+
+    out property <[string]> order-labels: ["无序", "正序", "倒序", "随机"];
+    out property <[string]> repeat-labels: ["播完暂停", "顺序播放", "单个循环", "列表循环"];
+    out property <[image]> repeat-icons: [
+        @image-url("icons/player_pause.svg"),
+        @image-url("icons/forward.svg"),
+        @image-url("icons/play_circle.svg"),
+        @image-url("icons/refresh.svg"),
+    ];
+
+    // ---- 意图 ----
+    callback toggle-play();
+    callback prev();
+    callback next();
+    // 拖动中（比例）；松手时 `seek`。
+    callback drag(float);
+    callback seek(float);
+    callback open-list();
+    callback close-list();
+    // 点了播放列表第 n 行 / 第 n 行的「×」。
+    callback pick(int);
+    callback remove(int);
+    callback load-prev();
+    callback load-next();
+    callback set-order(int);
+    callback set-repeat(int);
+    // 倍速滑块：拖动中 / 松手。
+    callback speed-changed(float);
+    callback speed-done(float);
+    callback set-volume(float);
+    callback volume-done();
+    callback toggle-mute();
+    callback open-owner();
+    callback copy-oid();
+}
+
+// 进度条（基线 `ProgressBar`：轨道 0x33 灰、主色进度、半径 6 的拇指），拖动时先
+// 显示手指位置，松手才 seek。
+component AudioProgress inherits Rectangle {
+    property <bool> dragging: touch.pressed;
+    property <float> drag-value: clamp(touch.mouse-x / max(1px, root.width), 0, 1);
+    property <float> shown: dragging ? drag-value : Audio.progress;
+    height: 24px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 5px;
+        border-radius: 2.5px;
+        background: Theme.dark ? #ffffff33 : #99999933;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            background: Theme.primary;
+        }
+
+        if Audio.sponsor: SponsorMarks {
+            width: 100%;
+            height: 100%;
+        }
+    }
+
+    Rectangle {
+        x: root.width * root.shown - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: Theme.primary;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        moved => {
+            if self.pressed {
+                Audio.drag(root.drag-value);
+            }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                Audio.drag(root.drag-value);
+            }
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                Audio.seek(root.drag-value);
+            }
+        }
+    }
+}
+
+// 音量按钮（基线 `VolumeButton`）：鼠标悬停弹出竖向滑块，点一下静音 / 恢复。
+component VolumeButton inherits Rectangle {
+    width: 42px;
+    height: 42px;
+    property <bool> popup: hover.has-hover || slider-touch.has-hover || slider-touch.pressed;
+    hover := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Audio.toggle-mute();
+        }
+    }
+
+    Image {
+        width: 22px;
+        height: 22px;
+        source: Audio.volume == 0 ? @image-url("icons/volume_off.svg") : @image-url("icons/volume.svg");
+        colorize: Theme.on-surface-variant;
+    }
+
+    // 滑块在按钮正上方（基线 40×170 的卡片）。
+    Rectangle {
+        visible: root.popup;
+        x: (root.width - self.width) / 2;
+        y: -self.height - 6px;
+        width: 40px;
+        height: 170px;
+        border-radius: 6px;
+        background: Theme.surface-container-low;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: #00000033;
+        Text {
+            y: 8px;
+            text: round(Audio.volume * 100);
+            font-size: 13px;
+            color: Theme.on-surface;
+            horizontal-alignment: center;
+            width: parent.width;
+        }
+
+        track := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 30px;
+            width: 4px;
+            height: parent.height - 30px - 14px;
+            border-radius: 2px;
+            background: Theme.outline-variant;
+            Rectangle {
+                y: parent.height * (1 - Audio.volume);
+                height: parent.height * Audio.volume;
+                border-radius: 2px;
+                background: Theme.primary;
+            }
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height * (1 - Audio.volume) - self.height / 2;
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: Theme.primary;
+            }
+        }
+
+        slider-touch := TouchArea {
+            y: track.y - 6px;
+            height: track.height + 12px;
+            property <float> value: clamp(1 - (self.mouse-y - 6px) / max(1px, track.height), 0, 1);
+            moved => {
+                if self.pressed {
+                    Audio.set-volume(self.value);
+                }
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    Audio.set-volume(self.value);
+                }
+                if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                    Audio.volume-done();
+                }
+            }
+        }
+    }
+}
+
+// 控制一排的图标按钮。
+component ControlButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 40px;
+    callback clicked();
+    width: self.size + 16px;
+    height: self.size + 16px;
+    border-radius: self.height / 2;
+    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Theme.hover-fill : transparent;
+    Image {
+        source: root.icon;
+        width: root.size;
+        height: root.size;
+        colorize: Theme.on-surface;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 进度条 + 时长 + 控制一排（竖屏、横屏共用）。
+component AudioControls inherits VerticalLayout {
+    HorizontalLayout {
+        spacing: 10px;
+        AudioProgress {
+            horizontal-stretch: 1;
+        }
+
+        if Audio.desktop: VolumeButton { }
+    }
+
+    Rectangle {
+        height: 30px;
+        Text {
+            x: 0;
+            visible: Audio.has-player;
+            text: Audio.position-text;
+            font-size: 13px;
+            color: Theme.outline;
+            vertical-alignment: center;
+        }
+
+        Text {
+            x: parent.width - self.width;
+            visible: Audio.has-player;
+            text: Audio.duration-text;
+            font-size: 13px;
+            color: Theme.outline;
+            vertical-alignment: center;
+        }
+    }
+
+    HorizontalLayout {
+        alignment: space-around;
+        ControlButton {
+            y: (parent.height - self.height) / 2;
+            size: 26px;
+            icon: Audio.repeat-icons[Audio.repeat];
+            clicked => {
+                Audio.settings-open = true;
+            }
+        }
+
+        ControlButton {
+            icon: @image-url("icons/episode_prev.svg");
+            clicked => {
+                Audio.prev();
+            }
+        }
+
+        ControlButton {
+            icon: Audio.playing ? @image-url("icons/player_pause.svg") : @image-url("icons/player_play.svg");
+            clicked => {
+                Audio.toggle-play();
+            }
+        }
+
+        ControlButton {
+            icon: @image-url("icons/episode_next.svg");
+            clicked => {
+                Audio.next();
+            }
+        }
+
+        ControlButton {
+            y: (parent.height - self.height) / 2;
+            size: 26px;
+            icon: @image-url("icons/menu.svg");
+            clicked => {
+                Audio.open-list();
+            }
+        }
+    }
+}
+
+// 封面、标题、UP 主、统计、简介（基线 `_buildInfo`），内容超高时可滚。
+component Info inherits Rectangle {
+    sv := ScrollView {
+        content-height: max(self.visible-height, body.preferred-height);
+        body := VerticalLayout {
+            y: max(0px, (sv.visible-height - self.preferred-height) / 2);
+            width: sv.visible-width;
+            height: self.preferred-height;
+            spacing: 12px;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: 170px;
+                    height: 170px;
+                    source: Audio.cover;
+                    image-fit: ImageFit.cover;
+                }
+            }
+
+            Text {
+                text: Audio.title;
+                font-size: 16px;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+
+            if Audio.has-owner: HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: owner-row.preferred-width;
+                    height: 24px;
+                    owner-row := HorizontalLayout {
+                        spacing: 6px;
+                        if Audio.has-avatar: Rectangle {
+                            y: 1px;
+                            width: 22px;
+                            height: 22px;
+                            border-radius: 11px;
+                            clip: true;
+                            background: Theme.surface-container-highest;
+                            Image {
+                                width: 100%;
+                                height: 100%;
+                                source: Audio.owner-avatar;
+                                image-fit: ImageFit.cover;
+                            }
+                        }
+                        Text {
+                            text: Audio.owner-name;
+                            font-size: 14px;
+                            color: Theme.on-surface;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Audio.open-owner();
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 14px;
+                    height: 14px;
+                    source: @image-url("icons/volume.svg");
+                    colorize: Theme.outline;
+                }
+
+                Text {
+                    text: Audio.stats-text;
+                    font-size: 13px;
+                    color: Theme.outline;
+                }
+
+                Text {
+                    text: Audio.displayed-oid;
+                    font-size: 13px;
+                    color: Theme.primary;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Audio.copy-oid();
+                        }
+                    }
+                }
+            }
+
+            if Audio.has-desc: Text {
+                text: Audio.desc;
+                font-size: 14px;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// 底部弹层的外壳：半透明底、点空白关；卡片最宽 640（基线 `maxWidth: min(640, 短边)`）。
+component Sheet inherits Rectangle {
+    in property <length> card-height;
+    callback dismiss();
+    out property <length> body-x: card.x;
+    out property <length> body-y: card.y + 35px;
+    out property <length> body-width: card.width;
+    out property <length> body-height: card.height - 35px;
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
+
+    card := Rectangle {
+        width: min(640px, root.width);
+        height: min(root.card-height, root.height);
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        border-radius: 16px;
+        background: Theme.surface-container-low;
+        clip: true;
+        TouchArea { }
+
+        // 顶部的拖动条（点了关，基线 `InkWell(onTap: Get.back)`）。
+        Rectangle {
+            y: 0;
+            height: 35px;
+            Rectangle {
+                width: 32px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.outline;
+            }
+
+            TouchArea {
+                clicked => {
+                    root.dismiss();
+                }
+            }
+        }
+
+    }
+
+    // 内容叠在卡片上（拖动条以下），由使用处按 `body-*` 摆放。
+    @children
+}
+
+// 播放列表的一行（基线 `ListTile(dense, minTileHeight: 45)`）。
+component ListRow inherits Rectangle {
+    in property <AudioRow> entry;
+    callback clicked();
+    callback remove();
+    height: 45px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        // 分 P 缩进（基线 `contentPadding.start: 56`）。
+        padding-left: root.entry.part >= 0 ? 56px : 16px;
+        padding-right: root.entry.part >= 0 ? 24px : 8px;
+        spacing: 4px;
+        if root.entry.current: Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: @image-url("icons/equalizer.svg");
+            colorize: Theme.primary;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.entry.title;
+            font-size: 14px;
+            font-weight: root.entry.current ? 700 : 400;
+            color: root.entry.current ? Theme.primary : root.entry.part >= 0 ? Theme.on-surface-variant : Theme.on-surface;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+
+        // 多 P 条目的展开箭头（当前项）或「×」（其余条目）。
+        if root.entry.part < 0 && root.entry.current && root.entry.multi: Image {
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            source: root.entry.expanded ? @image-url("icons/arrow_up.svg") : @image-url("icons/arrow_down.svg");
+            colorize: Theme.primary;
+        }
+        if root.entry.part < 0 && !root.entry.current: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: x-touch.has-hover ? Theme.hover-fill : transparent;
+            Image {
+                width: 18px;
+                height: 18px;
+                source: @image-url("icons/close.svg");
+                colorize: Theme.outline;
+            }
+
+            x-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.remove();
+                }
+            }
+        }
+    }
+}
+
+// 播放列表面板（基线 `_showPlaylist`，高度占 70%）。
+component PlaylistSheet inherits Sheet {
+    card-height: root.height * 0.7;
+    dismiss => {
+        Audio.close-list();
+    }
+    // Flickable 放进布局时最高只到内容高度，这里一律显式摆放。
+    Rectangle {
+        x: root.body-x;
+        y: root.body-y;
+        width: root.body-width;
+        height: root.body-height;
+        list := Flickable {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height - 46px;
+            content-height: column.preferred-height;
+            property <bool> near-end: self.height - self.content-y >= column.preferred-height - 145px;
+            changed near-end => {
+                if self.near-end && !Audio.reach-end {
+                    Audio.load-next();
+                }
+            }
+            init => {
+                self.content-y = -min(
+                    max(0px, column.preferred-height - self.height),
+                    Audio.list-scroll * 45px + (Audio.reach-start ? 0px : 45px));
+            }
+            column := VerticalLayout {
+                width: list.width;
+                // 前面还有：基线下拉刷新，这里给一行按钮。
+                if !Audio.reach-start: Rectangle {
+                    height: 45px;
+                    background: prev-touch.has-hover ? Theme.hover-fill : transparent;
+                    Text {
+                        text: "加载前面的";
+                        font-size: 14px;
+                        color: Theme.outline;
+                    }
+
+                    prev-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Audio.load-prev();
+                        }
+                    }
+                }
+                for r[i] in Audio.rows: ListRow {
+                    entry: r;
+                    clicked => {
+                        Audio.pick(i);
+                    }
+                    remove => {
+                        Audio.remove(i);
+                    }
+                }
+                // 底下留白（基线 `bottom: padding + 100`）。
+                Rectangle {
+                    height: 100px;
+                }
+            }
+        }
+
+        Rectangle {
+            y: parent.height - 46px;
+            height: 1px;
+            background: Theme.outline.with-alpha(0.1);
+        }
+
+        Rectangle {
+            y: parent.height - 45px;
+            height: 45px;
+            Text {
+                text: "关闭";
+                font-size: 14px;
+                color: Theme.outline;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Audio.close-list();
+                }
+            }
+        }
+    }
+}
+
+// 播放设置（基线 `_showPlaySettings`）：倍速滑块与四种播放顺序。
+component SettingsSheet inherits Sheet {
+    card-height: body.preferred-height + 35px;
+    dismiss => {
+        Audio.settings-open = false;
+    }
+    body := VerticalLayout {
+        x: root.body-x;
+        y: root.body-y;
+        width: root.body-width;
+        height: root.body-height;
+        padding-top: 12px;
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-bottom: 20px;
+        spacing: 12px;
+        Text {
+            text: "播放倍速(" + Audio.speed.to-fixed(1) + ")";
+            font-size: 14px;
+            color: Theme.on-surface;
+        }
+
+        Slider {
+            minimum: Audio.speed-min;
+            maximum: Audio.speed-max;
+            step: 0.1;
+            value: Audio.speed;
+            changed(v) => {
+                Audio.speed-changed(v);
+            }
+            released(v) => {
+                Audio.speed-done(v);
+            }
+        }
+
+        Text {
+            text: "播放模式";
+            font-size: 14px;
+            color: Theme.on-surface;
+        }
+
+        HorizontalLayout {
+            alignment: space-around;
+            for label[i] in Audio.repeat-labels: VerticalLayout {
+                spacing: 6px;
+                property <bool> current: i == Audio.repeat;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 20px;
+                        background: current ? Theme.primary.with-alpha(0.15) : Theme.on-inverse-surface.with-alpha(0.8);
+                        Image {
+                            width: 26px;
+                            height: 26px;
+                            source: Audio.repeat-icons[i];
+                            colorize: current ? Theme.primary : Theme.outline;
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                Audio.set-repeat(i);
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: label;
+                    font-size: 13px;
+                    color: current ? Theme.primary : Theme.outline;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// 排序菜单（基线 `PopupMenuButton`），挂在顶栏右边。
+component OrderMenu inherits Rectangle {
+    TouchArea {
+        clicked => {
+            Audio.order-menu-open = false;
+        }
+    }
+
+    Rectangle {
+        x: root.width - self.width - 56px;
+        y: 48px;
+        width: 120px;
+        height: menu.preferred-height;
+        border-radius: 4px;
+        background: Theme.surface-container-low;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #00000044;
+        TouchArea { }
+
+        menu := VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+            for label[i] in Audio.order-labels: Rectangle {
+                height: 40px;
+                background: i == Audio.order ? Theme.hover-fill : item-touch.has-hover ? Theme.hover-fill : transparent;
+                Text {
+                    x: 16px;
+                    text: label;
+                    font-size: 14px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                }
+
+                item-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Audio.order-menu-open = false;
+                        Audio.set-order(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AudioPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    property <bool> portrait: root.height > root.width;
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        TopBar {
+            title: "";
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/sort.svg");
+                clicked => {
+                    Audio.order-menu-open = true;
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/timer.svg");
+                clicked => {
+                    Shutdown.open();
+                }
+            }
+        }
+
+        // 基线 `Padding(left/right: 20, bottom: 30)`。
+        HorizontalLayout {
+            vertical-stretch: 1;
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-bottom: 30px;
+            spacing: 12px;
+            if root.portrait: VerticalLayout {
+                Info {
+                    vertical-stretch: 1;
+                    visible: Audio.has-item;
+                }
+
+                Rectangle {
+                    height: 25px;
+                }
+
+                AudioControls { }
+            }
+            if !root.portrait: Info {
+                horizontal-stretch: 1;
+                visible: Audio.has-item;
+            }
+            if !root.portrait: VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                AudioControls { }
+            }
+        }
+    }
+
+    if Audio.order-menu-open: OrderMenu {
+        width: 100%;
+        height: 100%;
+    }
+
+    if Audio.list-open: PlaylistSheet {
+        width: 100%;
+        height: 100%;
+    }
+
+    if Audio.settings-open: SettingsSheet {
+        width: 100%;
+        height: 100%;
+    }
+
+    if Shutdown.panel-open: ShutdownLayer {
+        width: 100%;
+        height: 100%;
+    }
+}

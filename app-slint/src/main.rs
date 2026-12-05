@@ -122,6 +122,8 @@
 //!   `space-search-open=n`、`space-search-more`。
 //!   收藏 / 追番 / 课堂 / 小店（#465，见
 //!   `space_tabs`）`space-tabs-open=g-i|-toggle=g|-group-more=g|-click=n|-more|-shop-more`。
+//!   音频页（#653）：`audio=<oid>[-<itemType>[-<cid>[-<来源>]]]` 打开，`audio-list|-pick=n|-order=n|-settings|
+//!   -repeat=n|-speed=x|-volume=x|-next|-prev|-toggle|-seek=比例|-end`，见 `audio::debug_run`。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -171,6 +173,7 @@
 mod accounts;
 mod antifraud;
 mod article;
+mod audio;
 mod blacklist;
 mod cast;
 mod covers;
@@ -424,6 +427,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store.clone(),
     );
+    audio::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store.clone(),
+    );
     upkeep::install(rt.handle().clone(), session.clone(), &store, &covers);
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);
@@ -543,6 +553,8 @@ fn schedule_nav(app: &AppWindow) {
                 if let Ok(id) = id.parse() {
                     live_room::open_live_room(id);
                 }
+            } else if audio::debug_run(&action) {
+                // 音频页（#653），见 `audio::debug_run`。
             } else if action.starts_with("error-log-") {
                 // 错误日志（#614，见 `error_log.rs`）。
                 error_log::debug_run(&action);

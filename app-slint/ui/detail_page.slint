@@ -16,9 +16,9 @@
 
 import { ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Design, Type } from "design.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { SubPageBar } from "popular_page.slint";
 import { Nav } from "nav.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
@@ -65,6 +65,12 @@ export global DetailFeed {
     in property <string> up-stat;
     // 点 UP 主那一行进空间（#459）。
     callback up-clicked();
+    // 关注按钮（#700）：不是自己的稿件才显示；字由 Rust 按关系给（同空间页），
+    // `follow-active` 为真时是未关注的强调色实心按钮。
+    in property <bool> follow-shown;
+    in property <string> follow-text: "关注";
+    in property <bool> follow-active: true;
+    callback follow();
     in property <string> view;
     in property <string> danmaku;
     in property <string> date;
@@ -147,7 +153,7 @@ component Stat inherits HorizontalLayout {
     alignment: start;
     Image {
         source: icon;
-        colorize: Theme.outline;
+        colorize: Design.text-secondary;
         width: 14px;
         height: 14px;
         y: (parent.height - self.height) / 2;
@@ -155,8 +161,8 @@ component Stat inherits HorizontalLayout {
 
     Text {
         text: text;
-        color: Theme.outline;
-        font-size: 12px;
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
         vertical-alignment: center;
     }
 }
@@ -174,18 +180,19 @@ component ActionItem inherits Rectangle {
     callback clicked();
     callback long-pressed();
     property <bool> long-fired;
-    // 四个等分一行（Flutter 的 actionGrid 也是等宽四格）。
+    // 四个等分一行（设计规格 v1.0：手机项宽 89.5，桌面固定 74、靠右）。
     horizontal-stretch: 1;
     min-width: 64px;
-    min-height: col.preferred-height + 8px;
-    border-radius: 8px;
-    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Theme.hover-fill : transparent;
+    // 手机交互区至少 48（规格）。
+    min-height: max(48px, col.preferred-height + 8px);
+    border-radius: 10px;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
     col := VerticalLayout {
-        spacing: 4px;
+        spacing: 2px;
         alignment: center;
         Image {
             source: icon;
-            colorize: root.selected ? Theme.primary : Theme.on-surface-variant;
+            colorize: root.selected ? Design.accent : Design.text-primary;
             width: 22px;
             height: 22px;
             x: (parent.width - self.width) / 2;
@@ -193,8 +200,8 @@ component ActionItem inherits Rectangle {
 
         Text {
             text: text;
-            color: root.selected ? Theme.primary : Theme.on-surface-variant;
-            font-size: 12px;
+            color: root.selected ? Design.accent : Design.text-secondary;
+            font-size: Type.meta.size;
             horizontal-alignment: center;
         }
     }
@@ -359,8 +366,8 @@ component Chip inherits Rectangle {
     height: 56px;
     border-radius: 8px;
     border-width: 1px;
-    border-color: selected ? Theme.primary : transparent;
-    background: touch.has-hover ? Theme.hover-fill : Theme.surface-container-low;
+    border-color: selected ? Design.accent : Design.border-subtle;
+    background: touch.has-hover ? Design.hover : Design.panel;
     VerticalLayout {
         padding-left: 10px;
         padding-right: 10px;
@@ -368,14 +375,14 @@ component Chip inherits Rectangle {
         spacing: 2px;
         Text {
             text: title;
-            color: selected ? Theme.primary : Theme.on-surface;
+            color: selected ? Design.accent : Design.text-primary;
             font-size: 13px;
             overflow: elide;
         }
 
         Text {
             text: sub;
-            color: Theme.outline;
+            color: Design.text-secondary;
             font-size: 11px;
         }
     }
@@ -404,7 +411,7 @@ component ChipStrip inherits VerticalLayout {
         spacing: 8px;
         Text {
             text: heading;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             font-size: 14px;
             font-weight: 600;
             overflow: elide;
@@ -413,7 +420,7 @@ component ChipStrip inherits VerticalLayout {
 
         if position != "": Text {
             text: position;
-            color: Theme.on-surface-variant;
+            color: Design.text-secondary;
             font-size: 13px;
             vertical-alignment: center;
         }
@@ -455,11 +462,14 @@ component ChipStrip inherits VerticalLayout {
     }
 }
 
-// 播放区占位：封面 + 右下角时长，竖屏视频留 9:16 的高。
+// 播放区占位：封面 + 右下角时长，竖屏视频留 9:16 的高。桌面圆角 12（设计
+// 规格 v1.0），手机通栏、不圆角。
 component PlayerSlot inherits Rectangle {
     in property <length> limit: 9999px;
+    in property <length> radius: 0px;
     height: min(limit, DetailFeed.vertical ? self.width * 16 / 9 : self.width * 9 / 16);
-    background: #000;
+    background: Design.matte;
+    border-radius: radius;
     clip: true;
     Image {
         source: DetailFeed.cover;
@@ -472,90 +482,113 @@ component PlayerSlot inherits Rectangle {
         // 封面上的标签一律靠角、离边 6px（#378），与卡片一致。
         x: parent.width - self.width - 6px;
         y: parent.height - self.height - 6px;
-        width: dur.preferred-width + 12px;
-        height: 22px;
+        width: max(38px, dur.preferred-width + 10px);
+        height: 18px;
         border-radius: 4px;
-        background: #000000a0;
+        background: Design.scrim;
         dur := Text {
             text: DetailFeed.duration;
-            color: white;
-            font-size: 12px;
+            color: Design.on-image;
+            font-family: Design.latin-family;
+            font-size: Type.timecode.size;
+            font-weight: Type.timecode.weight;
         }
     }
 }
 
-// 简介面板：UP 主、标题、计数、编号、简介、操作计数、分 P、合集。
-component Intro inherits VerticalLayout {
-    property <bool> expand: false;
-    padding-left: 12px;
-    padding-right: 12px;
-    padding-top: 10px;
-    padding-bottom: 12px;
-    spacing: 8px;
-    alignment: start;
+// 顶栏的圆形图标按钮：手机 48 × 48 的点按区（规格的移动端最小交互区），
+// 桌面 40 × 40。
+component BarButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> compact;
+    callback clicked();
+    width: compact ? 48px : 40px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    Image {
+        source: root.icon;
+        colorize: Design.text-primary;
+        width: 22px;
+        height: 22px;
+    }
 
-    // UP 主：头像 35 + 名字，下面一行粉丝数与视频数（用户卡片，基线
-    // `_buildAvatar`）。点这一行进 UP 主空间（#459）。
-    Rectangle {
-        height: up-row.preferred-height;
-        up-row := HorizontalLayout {
-            spacing: 10px;
-            alignment: start;
-            Rectangle {
-                width: 35px;
-                height: 35px;
-                border-radius: 17.5px;
-                clip: true;
-                background: Theme.secondary-container;
-                Image {
-                    source: DetailFeed.up-face;
-                    image-fit: cover;
-                    width: parent.width;
-                    height: parent.height;
-                }
-            }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
 
-            VerticalLayout {
-                alignment: center;
-                Text {
-                    text: DetailFeed.up-name;
-                    color: Theme.on-surface;
-                    font-size: 13px;
-                    overflow: elide;
-                }
-
-                if DetailFeed.up-stat != "": Text {
-                    text: DetailFeed.up-stat;
-                    color: Theme.outline;
-                    font-size: 12px;
-                    overflow: elide;
-                }
+// 详情页顶栏（设计规格 v1.0）：手机高 48、桌面高 64。左返回；右边缓存
+// （#649，规格的快捷操作只留四项，缓存挪到这里）与刷新。
+component DetailTopBar inherits Rectangle {
+    in property <bool> compact;
+    callback back();
+    callback refresh();
+    height: compact ? 48px : 64px;
+    HorizontalLayout {
+        padding-left: root.compact ? 4px : 24px;
+        padding-right: root.compact ? 4px : 24px;
+        spacing: 4px;
+        alignment: space-between;
+        BarButton {
+            y: (parent.height - self.height) / 2;
+            compact: root.compact;
+            icon: @image-url("icons/back.svg");
+            clicked => {
+                root.back();
             }
         }
 
-        TouchArea {
-            x: 0;
-            width: up-row.preferred-width;
-            mouse-cursor: pointer;
-            clicked => {
-                DetailFeed.up-clicked();
+        HorizontalLayout {
+            spacing: 4px;
+            BarButton {
+                y: (parent.height - self.height) / 2;
+                compact: root.compact;
+                icon: @image-url("icons/download.svg");
+                clicked => {
+                    DetailFeed.download();
+                }
+            }
+
+            BarButton {
+                y: (parent.height - self.height) / 2;
+                compact: root.compact;
+                icon: @image-url("icons/refresh.svg");
+                clicked => {
+                    DetailFeed.refresh();
+                }
             }
         }
     }
+}
 
+// 标题区：主标题（手机 20 / 28、桌面 24 / 32，收起时两行）+ 播放、弹幕、日期。
+// 点标题展开 / 收起（同时展开下面的简介，基线 ExpandablePanel 点整块）。
+component TitleBlock inherits VerticalLayout {
+    in property <bool> compact;
+    in-out property <bool> expand;
+    spacing: 4px;
     Text {
         text: DetailFeed.title;
-        color: Theme.on-surface;
-        font-size: 16px;
-        font-weight: 600;
+        color: Design.text-primary;
+        font-size: Type.detail-title(root.compact).size;
+        font-weight: Type.detail-title(root.compact).weight;
         wrap: word-wrap;
-        // 收起时两行，与 Flutter 的 ExpandablePanel 一致；点简介区展开。
-        max-height: expand ? 9999px : 2 * 16px * 1.4;
+        max-height: root.expand ? 9999px : 2 * Type.detail-title(root.compact).line;
         overflow: elide;
+        TouchArea {
+            clicked => {
+                root.expand = !root.expand;
+            }
+        }
     }
 
     HorizontalLayout {
-        spacing: 10px;
+        height: Type.meta.line;
+        spacing: 12px;
         alignment: start;
         Stat {
             icon: @image-url("icons/play.svg");
@@ -569,91 +602,180 @@ component Intro inherits VerticalLayout {
 
         Text {
             text: DetailFeed.date;
-            color: Theme.outline;
-            font-size: 12px;
+            color: Design.text-secondary;
+            font-size: Type.meta.size;
             vertical-alignment: center;
         }
     }
 
     if DetailFeed.argue != "": Text {
         text: "⚠ " + DetailFeed.argue;
-        color: Theme.outline;
-        font-size: 12px;
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
         wrap: word-wrap;
     }
+}
 
-    if expand: HorizontalLayout {
+// UP 主：头像 36 / 40 + 名字与「n粉丝    n视频」，点这一块进空间（#459）；
+// 右边关注按钮 64 / 72 × 32（#700）。
+component UpInfo inherits Rectangle {
+    in property <bool> compact;
+    property <length> face: compact ? 36px : 40px;
+    height: max(48px, self.face);
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: root.face;
+            height: root.face;
+            border-radius: self.width / 2;
+            clip: true;
+            background: Design.pressed;
+            Image {
+                source: DetailFeed.up-face;
+                image-fit: cover;
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: DetailFeed.up-name;
+                color: Design.text-primary;
+                font-size: 14px;
+                font-weight: 500;
+                overflow: elide;
+            }
+
+            if DetailFeed.up-stat != "": Text {
+                text: DetailFeed.up-stat;
+                color: Design.text-secondary;
+                font-size: Type.meta.size;
+                overflow: elide;
+            }
+        }
+
+        if DetailFeed.follow-shown: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: max(root.compact ? 64px : 72px, follow-text.preferred-width + 20px);
+            height: 32px;
+            border-radius: 16px;
+            background: DetailFeed.follow-active
+                ? (follow-touch.pressed ? Design.accent.darker(0.15) : Design.accent)
+                : (follow-touch.pressed ? Design.border-subtle : Design.pressed);
+            follow-text := Text {
+                text: DetailFeed.follow-text;
+                color: DetailFeed.follow-active ? Design.on-accent : Design.text-secondary;
+                font-size: 13px;
+                font-weight: 500;
+            }
+
+            // 点按区垫到 48 高（规格的移动端最小交互区）。
+            follow-touch := TouchArea {
+                y: (parent.height - self.height) / 2;
+                height: 48px;
+                mouse-cursor: pointer;
+                clicked => {
+                    DetailFeed.follow();
+                }
+            }
+        }
+    }
+
+    // 盖在头像与名字上（关注按钮在它后面写，点它不会进空间）。
+    TouchArea {
+        x: 0;
+        width: root.width - (DetailFeed.follow-shown ? 96px : 0px);
+        mouse-cursor: pointer;
+        clicked => {
+            DetailFeed.up-clicked();
+        }
+    }
+}
+
+// 点赞 / 投币 / 收藏 / 分享四项（设计规格 v1.0），等分一行。手机项宽
+// 89.5（358 / 4）；桌面由使用处把整排定成 4 × 74、靠右。
+component QuickActions inherits HorizontalLayout {
+    ActionItem {
+        icon: @image-url("icons/thumb_up.svg");
+        text: DetailFeed.like;
+    }
+
+    ActionItem {
+        icon: @image-url("icons/coin.svg");
+        text: DetailFeed.coin;
+    }
+
+    ActionItem {
+        icon: DetailFeed.faved ? @image-url("icons/star.svg") : @image-url("icons/star_border.svg");
+        text: DetailFeed.favorite;
+        selected: DetailFeed.faved;
+        enabled: true;
+        long-press: true;
+        clicked => {
+            DetailFeed.fav-tap();
+        }
+        long-pressed => {
+            DetailFeed.fav-long();
+        }
+    }
+
+    ShareButton { }
+}
+
+// 简介面板（「简介」标签下）：编号、简介正文、播放列表、合集、分 P。
+component Intro inherits VerticalLayout {
+    in-out property <bool> expand;
+    spacing: 10px;
+    alignment: start;
+
+    if root.expand: HorizontalLayout {
         spacing: 12px;
         alignment: start;
         Text {
             text: DetailFeed.bvid;
-            color: Theme.primary;
+            color: Design.accent;
+            font-size: Type.meta.size;
         }
 
         Text {
             text: DetailFeed.avid;
-            color: Theme.primary;
+            color: Design.accent;
+            font-size: Type.meta.size;
         }
     }
 
-    if expand && DetailFeed.desc != "": ReplyText {
-        spans: DetailFeed.desc-spans;
-        link(url) => {
-            DetailFeed.desc-link(url);
+    if DetailFeed.desc != "": Rectangle {
+        // 收起时露三行正文（14 / 22），展开显示全部。
+        height: root.expand ? desc.preferred-height : min(desc.preferred-height, 3 * Type.body.line);
+        clip: true;
+        desc := ReplyText {
+            width: parent.width;
+            y: 0;
+            spans: DetailFeed.desc-spans;
+            link(url) => {
+                DetailFeed.desc-link(url);
+            }
         }
     }
 
-    // 收起 / 展开的入口：Flutter 是点整块简介区，Slint 的 TouchArea 会盖住
+    // 收起 / 展开的入口：Slint 的 TouchArea 盖住整块会挡住正文里的链接和
     // 下面的分 P 条目，这里单独给一行。
     Text {
-        text: expand ? "收起" : "展开简介";
-        color: Theme.outline;
-        font-size: 12px;
+        text: root.expand ? "收起" : "展开简介";
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
         TouchArea {
             mouse-cursor: pointer;
             clicked => {
-                expand = !expand;
+                root.expand = !root.expand;
             }
         }
-    }
-
-    HorizontalLayout {
-        padding-top: 4px;
-        padding-bottom: 4px;
-        ActionItem {
-            icon: @image-url("icons/thumb_up.svg");
-            text: DetailFeed.like;
-        }
-
-        ActionItem {
-            icon: @image-url("icons/coin.svg");
-            text: DetailFeed.coin;
-        }
-
-        ActionItem {
-            icon: DetailFeed.faved ? @image-url("icons/star.svg") : @image-url("icons/star_border.svg");
-            text: DetailFeed.favorite;
-            selected: DetailFeed.faved;
-            enabled: true;
-            long-press: true;
-            clicked => {
-                DetailFeed.fav-tap();
-            }
-            long-pressed => {
-                DetailFeed.fav-long();
-            }
-        }
-
-        ActionItem {
-            icon: @image-url("icons/download.svg");
-            text: "缓存";
-            enabled: true;
-            clicked => {
-                DetailFeed.download();
-            }
-        }
-
-        ShareButton { }
     }
 
     // 从稍后再看 / 收藏夹「播放全部」进来（#433）：播放列表在合集之上。
@@ -790,74 +912,80 @@ component OfflineList inherits VerticalLayout {
     }
 }
 
-// 相关推荐的一行：左封面右文字，对应 Flutter 的 `VideoCardH`。
+// 相关推荐的一行（设计规格 v1.0）：左封面（手机 120 × 68、桌面 128 × 72，
+// 右下时长 32 × 15），右边两行标题（14 / 20）+ UP 主与播放数。
 component RelatedRow inherits Rectangle {
     in property <VideoCard> item;
-    height: 96px;
-    border-radius: 8px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
-    HorizontalLayout {
-        padding: 6px;
-        spacing: 10px;
-        Rectangle {
-            width: (parent.height - 12px) * 16 / 10;
-            border-radius: 6px;
-            clip: true;
-            background: Theme.surface-container-highest;
-            Image {
-                source: item.cover;
-                image-fit: cover;
-                width: parent.width;
-                height: parent.height;
-            }
+    in property <bool> compact: true;
+    property <length> cover-w: compact ? 120px : 128px;
+    property <length> cover-h: compact ? 68px : 72px;
+    height: self.cover-h;
 
-            if item.duration != "": Rectangle {
-                x: parent.width - self.width - 4px;
-                y: parent.height - self.height - 4px;
-                width: d.preferred-width + 8px;
-                height: 18px;
-                border-radius: 3px;
-                background: #00000099;
-                d := Text {
-                    text: item.duration;
-                    color: white;
-                    font-size: 11px;
-                }
-            }
+    // 悬停 / 按下：整行外扩 6 的浅底。
+    Rectangle {
+        x: -6px;
+        y: -6px;
+        width: parent.width + 12px;
+        height: parent.height + 12px;
+        border-radius: 10px;
+        background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    }
+
+    Rectangle {
+        x: 0;
+        width: root.cover-w;
+        height: root.cover-h;
+        border-radius: 6px;
+        clip: true;
+        background: Design.pressed;
+        Image {
+            source: item.cover;
+            image-fit: cover;
+            width: parent.width;
+            height: parent.height;
         }
 
-        VerticalLayout {
-            spacing: 4px;
-            Text {
-                text: item.title;
-                color: Theme.on-surface;
-                font-size: 13px;
-                wrap: word-wrap;
-                overflow: elide;
-                vertical-stretch: 1;
-            }
-
-            Text {
-                text: item.up-name;
-                color: Theme.outline;
-                font-size: 12px;
-                overflow: elide;
-            }
-
-            HorizontalLayout {
-                spacing: 10px;
-                alignment: start;
-                Stat {
-                    icon: @image-url("icons/play.svg");
-                    text: item.view;
-                }
-
-                Stat {
-                    icon: @image-url("icons/danmaku.svg");
-                    text: item.danmaku;
-                }
+        if item.duration != "": Rectangle {
+            x: parent.width - self.width - 6px;
+            y: parent.height - self.height - 5px;
+            width: max(32px, d.preferred-width + 8px);
+            height: 15px;
+            border-radius: 3px;
+            background: Design.scrim;
+            d := Text {
+                text: item.duration;
+                color: Design.on-image;
+                font-family: Design.latin-family;
+                font-size: 10px;
+                font-weight: Type.timecode.weight;
             }
         }
+    }
+
+    Text {
+        x: root.cover-w + 10px;
+        y: 0;
+        width: parent.width - root.cover-w - 10px;
+        height: 2 * Type.related-title.line;
+        text: item.title;
+        color: Design.text-primary;
+        font-size: Type.related-title.size;
+        font-weight: Type.related-title.weight;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+
+    Text {
+        x: root.cover-w + 10px;
+        y: parent.height - self.height;
+        width: parent.width - root.cover-w - 10px;
+        height: Type.meta.line;
+        text: item.up-name + (item.up-name != "" && item.view != "" ? " · " : "") + (item.view != "" ? item.view + "播放" : "");
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
+        vertical-alignment: center;
+        overflow: elide;
     }
 
     touch := TouchArea {
@@ -870,17 +998,18 @@ component RelatedRow inherits Rectangle {
     }
 }
 
+// 「相关推荐」：标题 16 / 22，下面每行间隔 12（手机标题到首行 34，桌面同）。
 component RelatedList inherits VerticalLayout {
-    padding-left: 6px;
-    padding-right: 6px;
-    padding-bottom: 16px;
+    in property <bool> compact: true;
+    spacing: 12px;
+    padding-bottom: 24px;
     alignment: start;
     Text {
         text: "相关推荐";
-        color: Theme.on-surface;
-        font-size: 14px;
-        font-weight: 600;
-        height: 36px;
+        color: Design.text-primary;
+        font-size: Type.section.size;
+        font-weight: Type.section.weight;
+        height: Type.section.line;
         vertical-alignment: center;
     }
 
@@ -897,7 +1026,7 @@ component RelatedList inherits VerticalLayout {
 
     if DetailFeed.related-phase == FeedPhase.error: Text {
         text: "相关推荐加载失败";
-        color: Theme.outline;
+        color: Design.text-secondary;
         horizontal-alignment: center;
         height: 60px;
         vertical-alignment: center;
@@ -905,10 +1034,11 @@ component RelatedList inherits VerticalLayout {
 
     for item in DetailFeed.related: RelatedRow {
         item: item;
+        compact: root.compact;
     }
 }
 
-// 「简介 / 评论」的内容区（基线 `TabBarView`）：拖动时整块跟手平移，松手后
+// 「简介」「评论」的内容区（基线 `TabBarView`）：拖动时整块跟手平移，松手后
 // 滑入新标签或弹回。宽度不变、只改 x，被自己裁掉，不影响上下滚动的布局。
 component TabPane inherits Rectangle {
     in property <length> offset;
@@ -923,33 +1053,48 @@ component TabPane inherits Rectangle {
     }
 }
 
-// 「简介 / 评论 N」两个标签（基线 `VideoDetailPageV` 的 TabBar）。
-component Tabs inherits HorizontalLayout {
+// 「简介 / 评论 N」两个标签（设计规格 v1.0：Tab 14 / 20，选中下面 18 × 2 的
+// 强调色短条，底边一条细分隔线）。
+component Tabs inherits Rectangle {
     in-out property <int> current;
-    height: 42px;
-    padding-left: 4px;
-    alignment: start;
-    for label[i] in DetailFeed.offline ? ["离线视频"] : DetailFeed.show-reply ? ["简介", "评论 " + ReplyFeed.count] : ["简介"]: Rectangle {
-        width: tab-text.preferred-width + 28px;
-        tab-text := Text {
-            text: label;
-            color: i == root.current ? Theme.primary : Theme.on-surface-variant;
-            font-size: 14px;
-            font-weight: i == root.current ? 600 : 400;
-        }
+    in property <bool> compact: true;
+    height: 45px;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Design.border-subtle;
+    }
 
-        Rectangle {
-            y: parent.height - self.height;
+    HorizontalLayout {
+        spacing: 20px;
+        alignment: start;
+        for label[i] in DetailFeed.offline ? ["离线视频"] : DetailFeed.show-reply ? ["简介", "评论 " + ReplyFeed.count] : ["简介"]: Rectangle {
             width: tab-text.preferred-width;
-            height: 3px;
-            border-radius: 1.5px;
-            background: Theme.primary;
-            visible: i == root.current;
-        }
+            tab-text := Text {
+                text: label;
+                color: i == root.current ? Design.text-primary : Design.text-secondary;
+                font-size: Type.tab.size;
+                font-weight: i == root.current ? 600 : Type.tab.weight;
+                animate color { duration: 100ms; }
+            }
 
-        TouchArea {
-            clicked => {
-                root.current = i;
+            Rectangle {
+                y: parent.height - self.height - 1px;
+                width: root.compact ? 18px : 20px;
+                height: 2px;
+                border-radius: 1px;
+                background: Design.accent;
+                opacity: i == root.current ? 1 : 0;
+                animate opacity { duration: 120ms; }
+            }
+
+            TouchArea {
+                // 左右各垫 10，凑够点按宽度。
+                x: -10px;
+                width: parent.width + 20px;
+                clicked => {
+                    root.current = i;
+                }
             }
         }
     }
@@ -957,8 +1102,12 @@ component Tabs inherits HorizontalLayout {
 
 export component DetailPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
+    // 宽窗口（≥ 960）用规格的桌面稿：左栏播放器 + 标题区，右栏 336 宽的相关
+    // 推荐；窄窗口用手机稿，一栏到底。
     property <bool> wide: root.width >= 960px;
+    // 标题与简介一起展开 / 收起（基线 ExpandablePanel）。
+    property <bool> expand;
     // 0 简介、1 评论。评论第一次显示时才取（`ReplyFeed.activate`）。
     property <int> tab <=> DetailFeed.tab;
     init => {
@@ -1045,10 +1194,10 @@ export component DetailPage inherits Rectangle {
     }
 
     VerticalLayout {
-        SubPageBar {
+        DetailTopBar {
             visible: !Player.fullscreen;
-            height: Player.fullscreen ? 0px : 52px;
-            title: DetailFeed.phase == FeedPhase.ready ? DetailFeed.title : "";
+            height: Player.fullscreen ? 0px : root.wide ? 64px : 48px;
+            compact: !root.wide;
             back => {
                 root.back();
             }
@@ -1076,7 +1225,7 @@ export component DetailPage inherits Rectangle {
                 spacing: 12px;
                 Text {
                     text: DetailFeed.error;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
@@ -1094,10 +1243,15 @@ export component DetailPage inherits Rectangle {
 
             // 滚动区都常驻、只切 visible：`if` 里起的名字在外面调不到，换
             // 视频时没法把它们滚回顶部。
+            //
+            // 桌面稿：左右留边 32、两栏间距 24，播放器离顶栏 16、圆角 12。
             HorizontalLayout {
                 visible: DetailFeed.phase == FeedPhase.ready && wide;
                 width: body.width;
                 height: body.height;
+                padding-left: 32px;
+                padding-right: 32px;
+                spacing: 24px;
                 wide-swipe := SwipeGestureHandler {
                     horizontal-stretch: 1;
                     enabled: root.can-swipe;
@@ -1112,19 +1266,44 @@ export component DetailPage inherits Rectangle {
                         content-height: main-content.preferred-height;
                         main-content := VerticalLayout {
                             width: main-col.width;
+                            padding-top: 16px;
+                            padding-bottom: 32px;
+                            spacing: 12px;
                             alignment: start;
                             wide-slot := PlayerSlot {
                                 limit: main-col.height * 0.75;
+                                radius: 12px;
+                            }
+
+                            TitleBlock {
+                                compact: false;
+                                expand <=> root.expand;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 16px;
+                                UpInfo {
+                                    compact: false;
+                                    horizontal-stretch: 1;
+                                }
+
+                                QuickActions {
+                                    width: 4 * 74px;
+                                }
                             }
 
                             Tabs {
+                                compact: false;
                                 current <=> root.tab;
                             }
 
                             if DetailFeed.offline: OfflineList { }
                             if !DetailFeed.offline: TabPane {
                                 offset: root.pane-offset;
-                                if root.tab == 0: Intro { }
+                                if root.tab == 0: Intro {
+                                    padding-top: 4px;
+                                    expand <=> root.expand;
+                                }
                                 if root.tab == 1: ReplyList { }
                             }
                         }
@@ -1140,14 +1319,17 @@ export component DetailPage inherits Rectangle {
 
                 side-col := ScrollView {
                     visible: DetailFeed.show-related;
-                    width: DetailFeed.show-related ? 380px : 0px;
+                    width: DetailFeed.show-related ? 336px : 0px;
                     content-height: side-content.preferred-height;
                     side-content := RelatedList {
                         width: side-col.width;
+                        padding-top: 16px;
+                        compact: false;
                     }
                 }
             }
 
+            // 手机稿：播放器通栏，下面左右留边 16。
             narrow-swipe := SwipeGestureHandler {
                 visible: DetailFeed.phase == FeedPhase.ready && !wide;
                 width: body.width;
@@ -1167,16 +1349,40 @@ export component DetailPage inherits Rectangle {
                         alignment: start;
                         narrow-slot := PlayerSlot { }
 
-                        Tabs {
-                            current <=> root.tab;
-                        }
+                        VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 12px;
+                            spacing: 12px;
+                            TitleBlock {
+                                compact: true;
+                                expand <=> root.expand;
+                            }
 
-                        if DetailFeed.offline: OfflineList { }
-                        if !DetailFeed.offline: TabPane {
-                            offset: root.pane-offset;
-                            if root.tab == 0: Intro { }
-                            if root.tab == 0 && DetailFeed.show-related: RelatedList { }
-                            if root.tab == 1: ReplyList { }
+                            UpInfo {
+                                compact: true;
+                            }
+
+                            QuickActions { }
+
+                            Tabs {
+                                compact: true;
+                                current <=> root.tab;
+                            }
+
+                            if DetailFeed.offline: OfflineList { }
+                            if !DetailFeed.offline: TabPane {
+                                offset: root.pane-offset;
+                                if root.tab == 0: Intro {
+                                    padding-bottom: 20px;
+                                    expand <=> root.expand;
+                                }
+                                if root.tab == 0 && DetailFeed.show-related: RelatedList {
+                                    compact: true;
+                                    padding-bottom: 32px;
+                                }
+                                if root.tab == 1: ReplyList { }
+                            }
                         }
                     }
 
@@ -1201,6 +1407,9 @@ export component DetailPage inherits Rectangle {
                 y: Player.fullscreen ? 0px : slot-y - body.absolute-position.y;
                 width: Player.fullscreen ? body.width : (wide ? wide-slot.width : narrow-slot.width);
                 height: Player.fullscreen ? body.height : (wide ? wide-slot.height : narrow-slot.height);
+                // 桌面稿的播放器圆角 12（与占位一致）。
+                border-radius: Player.fullscreen || !wide ? 0px : 12px;
+                clip: true;
                 audio-entry: true;
                 listen-audio => {
                     DetailFeed.listen-audio();

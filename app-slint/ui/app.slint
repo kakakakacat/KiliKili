@@ -7,6 +7,7 @@
 
 import { Palette } from "std-widgets.slint";
 import { Theme, ThemeMode, ThemeColors } from "theme.slint";
+import { Design, Type } from "design.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
@@ -113,7 +114,7 @@ export { LiveFeedbackGroup } from "live_page.slint";
 // 直播搜索（#574）。
 import { LiveSearchPage } from "live_search.slint";
 export { LiveSearch, LiveSearchUser } from "live_search.slint";
-import { MsgEntry, WhisperPage, WhisperSecPage, WhisperLayer, Whisper } from "whisper_page.slint";
+import { WhisperPage, WhisperSecPage, WhisperLayer, Whisper } from "whisper_page.slint";
 import { MsgFeedPage, MsgFeedLayer, MsgFeed } from "msg_feed_page.slint";
 export { MsgFeed, MsgFeedRow } from "msg_feed_page.slint";
 import { LikeMePage, LikeDetailPage, SysMsgPage, MsgLikeLayer, MsgLike } from "msg_like_page.slint";
@@ -159,7 +160,7 @@ import { GlassNavBar } from "glass_nav.slint";
 import { CoverZoom, CoverZoomLayer } from "cover_zoom.slint";
 export { SponsorSetting, SponsorSettingRow } from "sponsor_settings.slint";
 
-export { Theme, ThemeMode, ThemeColors, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, OfflineRow, ShareAction, Nav }
+export { Theme, Design, ThemeMode, ThemeColors, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, OfflineRow, ShareAction, Nav }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
@@ -187,172 +188,110 @@ export global RcmdFeed {
     callback report-capacity(int);
 }
 
-component SearchBar inherits Rectangle {
-    callback clicked();
-    height: 44px;
-    border-radius: 22px;
-    background: Theme.on-secondary-container.with-alpha(0.05);
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 5px;
-        spacing: 10px;
+// 首页顶栏（设计规格 v1.0，#700）：左边 KiliKili 字标，右边搜索。手机是
+// 40 × 40 的图标按钮（图标 20），桌面是 360 × 36 的搜索框（圆角 18、图标
+// 18，里面显示默认搜索词）。动态、消息、我的都在底栏（glass_nav.slint）。
+component HomeTopBar inherits Rectangle {
+    in property <bool> compact;
+    callback search();
+    height: compact ? 48px : 64px;
+
+    Text {
+        x: compact ? 16px : 32px;
+        text: "KiliKili";
+        color: Design.accent;
+        font-family: Design.latin-family;
+        font-size: Type.wordmark(root.compact).size;
+        font-weight: Type.wordmark(root.compact).weight;
+        vertical-alignment: center;
+    }
+
+    if root.compact: Rectangle {
+        x: parent.width - 16px - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: phone-touch.pressed ? Design.pressed : Design.panel;
         Image {
             source: @image-url("icons/search.svg");
-            colorize: Theme.on-secondary-container;
-            width: 24px;
-            height: 24px;
-            y: (parent.height - self.height) / 2;
+            colorize: Design.text-primary;
+            width: 20px;
+            height: 20px;
         }
 
-        Text {
-            // 默认搜索词由 Rust 取（#361 / #362），取不到时显示「搜索」。
-            text: SearchFeed.default-word != "" ? SearchFeed.default-word : "搜索";
-            color: Theme.outline;
-            vertical-alignment: center;
-            overflow: elide;
+        phone-touch := TouchArea {
+            clicked => {
+                root.search();
+            }
         }
     }
 
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
+    if !root.compact: Rectangle {
+        x: parent.width - 32px - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 360px;
+        height: 36px;
+        border-radius: 18px;
+        background: desk-touch.pressed ? Design.pressed : Design.panel;
+        border-width: 1px;
+        border-color: desk-touch.has-hover ? Design.text-secondary.with-alpha(0.4) : Design.border-subtle;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 8px;
+            Image {
+                source: @image-url("icons/search.svg");
+                colorize: Design.text-secondary;
+                width: 18px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+            }
+
+            Text {
+                // 默认搜索词由 Rust 取（#361 / #362），取不到时显示「搜索」。
+                text: SearchFeed.default-word != "" ? SearchFeed.default-word : "搜索";
+                color: Design.text-secondary;
+                font-size: Type.body.size;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        desk-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.search();
+            }
         }
     }
 }
 
-// 顶栏的「我的」入口（#408 / #421）：未登录显示「登录」，登录后显示头像，
-// 点它进「我的」（同 Flutter 首页顶栏的头像）。无痕模式时右下角带标记。
-// 登录设备与三种日志（#412）在自己空间页的右上角菜单里（#460，同 Flutter）。
-component Avatar inherits Rectangle {
-    callback mine();
-    width: Login.logged-in ? 34px : login-label.preferred-width + 24px;
-    height: 34px;
-    Rectangle {
-        border-radius: 17px;
-        clip: true;
-        background: Login.logged-in ? Theme.secondary-container
-            : touch.has-hover ? Theme.primary.darker(0.1) : Theme.primary;
-        if Login.logged-in && !Login.has-face: Image {
-            source: @image-url("icons/person.svg");
-            colorize: Theme.on-secondary-container;
-            width: 22px;
-            height: 22px;
-        }
-        if Login.logged-in && Login.has-face: Image {
-            source: Login.face;
-            width: parent.width;
-            height: parent.height;
-            image-fit: cover;
-        }
-        login-label := Text {
-            visible: !Login.logged-in;
-            text: "登录";
-            color: Theme.on-primary;
-            font-size: 14px;
-        }
-    }
-
-    if Login.logged-in && Mine.incognito: Rectangle {
-        x: parent.width - 14px;
-        y: parent.height - 14px;
-        width: 18px;
-        height: 18px;
-        border-radius: 9px;
-        background: Theme.secondary-container;
-        Image {
-            source: @image-url("icons/incognito.svg");
-            colorize: Theme.on-secondary-container;
-            width: 14px;
-            height: 14px;
-        }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.mine();
-        }
-    }
-}
-
-// 顶栏的「动态」入口（#490）：Slint 没有底栏，先放在搜索框右边（同 Flutter
-// 平板 / 桌面布局里侧栏的「动态」）。右上角是动态未读数（基线 `dynCount`）。
-component DynEntry inherits Rectangle {
-    callback clicked();
-    width: 40px;
-    height: 40px;
-    border-radius: 20px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
-    Image {
-        source: @image-url("icons/motion_photos_on.svg");
-        colorize: Theme.on-surface;
-        width: 24px;
-        height: 24px;
-    }
-
-    // 红点模式（设置「动态未读标记」，#622）只画一个点。
-    if DynFeed.unread > 0 && DynFeed.badge-mode == 1: Rectangle {
-        x: parent.width - self.width - 4px;
-        y: 6px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: Theme.error;
-    }
-    if DynFeed.unread > 0 && DynFeed.badge-mode == 2: Rectangle {
-        x: parent.width - self.width + 2px;
-        y: 2px;
-        width: max(16px, badge.preferred-width + 8px);
-        height: 16px;
-        border-radius: 8px;
-        background: Theme.error;
-        badge := Text {
-            text: DynFeed.unread;
-            color: Theme.on-error;
-            font-size: 10px;
-        }
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-// 首页标签（基线 `HomePage` 的 TabBar）：胶囊里图标 18、间距 6、文字，左右内边距 12。
-component TabChip inherits Rectangle {
+// 频道栏的一项（设计规格 v1.0）：文字标签，选中时下面一条 18 × 2 / 20 × 2 的
+// 强调色短条。
+component ChannelTab inherits Rectangle {
     in property <string> label;
-    in property <image> icon;
     in property <bool> selected;
+    in property <bool> compact;
     callback clicked();
-    property <color> foreground: selected ? Theme.on-primary : Theme.on-surface-variant;
-    height: 32px;
-    width: row.preferred-width;
-    border-radius: self.height / 2;
-    background: selected ? Theme.primary : Theme.surface-container-highest;
-    animate background { duration: 150ms; }
-    row := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 6px;
-        alignment: center;
-        Image {
-            source: root.icon;
-            width: 18px;
-            height: 18px;
-            y: (parent.height - self.height) / 2;
-            colorize: root.foreground;
-        }
+    width: label-text.preferred-width + 20px;
+    label-text := Text {
+        text: root.label;
+        color: root.selected ? Design.text-primary : Design.text-secondary;
+        font-size: Type.tab.size;
+        font-weight: root.selected ? 600 : Type.tab.weight;
+        vertical-alignment: center;
+        animate color { duration: 100ms; }
+    }
 
-        Text {
-            text: root.label;
-            color: root.foreground;
-            font-size: 14px;
-            font-weight: root.selected ? 600 : 400;
-            vertical-alignment: center;
-        }
+    Rectangle {
+        y: parent.height - self.height - 4px;
+        width: root.compact ? 18px : 20px;
+        height: 2px;
+        border-radius: 1px;
+        background: Design.accent;
+        opacity: root.selected ? 1 : 0;
+        animate opacity { duration: 120ms; }
     }
 
     TouchArea {
@@ -369,7 +308,8 @@ export component AppWindow inherits Window {
     preferred-height: 760px;
     min-width: 360px;
     min-height: 480px;
-    background: Theme.surface;
+    // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），其余页面照旧。
+    background: page == 0 || page == 5 ? Design.canvas : Theme.surface;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
     // 字号的文字（Slint 的默认字体）；写了 font-size 的文字不跟字号倍数走。
     in property <string> app-font-family;
@@ -415,9 +355,16 @@ export component AppWindow inherits Window {
         }
     }
 
-    // 底栏（#448）切「首页 / 动态 / 我的」：三者是并列的根页，不叠栈。
+    // 底栏（#448）切「首页 / 动态 / 消息 / 我的」：四者是并列的根页，不叠栈。
     public function switch-root(p: int) {
         if p == page {
+            return;
+        }
+        if p == 52 {
+            // 消息页每次进都要重置列表、查未读（src/whisper.rs `open`），它自己
+            // 压栈：先回到首页清空返回栈，再由它打开。
+            Nav.switch-root(0);
+            Whisper.open();
             return;
         }
         Nav.switch-root(p);
@@ -425,8 +372,14 @@ export component AppWindow inherits Window {
             DynFeed.opened();
         }
     }
-    // 手机竖屏（窄于 600）显示底栏（基线横屏 / 宽屏改用侧栏）。
-    property <bool> show-bottom-nav: (page == 0 || page == 39 || page == 10) && root.width < 600px && !Player.fullscreen;
+    // 手机 / 桌面两档（设计规格 v1.0，#700）：窄于 600 用手机参数。
+    property <bool> compact: Design.compact(root.width);
+    // 底栏在根页上显示，手机与桌面都有（规格的桌面稿也是底部胶囊）。
+    property <bool> show-bottom-nav: (page == 0 || page == 39 || page == 52 || page == 10) && !Player.fullscreen;
+    // 底栏离屏幕底边 24（规格）；手机上安全区已经让出来的部分不再重复留。
+    property <length> nav-margin: max(0px, 24px - root.safe-area-insets.bottom);
+    // 首页列表末尾要让出的高度：底栏高 + 底边距 + 12 的间隙。
+    property <length> nav-reserve: (root.compact ? 60px : 56px) + root.nav-margin + 12px;
 
     public function open-page(p: int) {
         Nav.open-page(p);
@@ -779,15 +732,6 @@ export component AppWindow inherits Window {
         }
     }
 
-    // 与 `tabs` 一一对应（基线 `HomeTabType` 的 Material 图标，outlined 版）。
-    property <[image]> tab-icons: [
-        @image-url("icons/home_tab_live.svg"),
-        @image-url("icons/home_tab_rcmd.svg"),
-        @image-url("icons/home_tab_hot.svg"),
-        @image-url("icons/home_tab_rank.svg"),
-        @image-url("icons/home_tab_bangumi.svg"),
-        @image-url("icons/home_tab_cinema.svg"),
-    ];
 
     forward-focus: keys;
 
@@ -850,59 +794,30 @@ export component AppWindow inherits Window {
 
             VerticalLayout {
                 visible: page == 0;
-                // 顶栏：Style.topBarHeight = 52，内边距 (14, 6, 14, 0)。
-                HorizontalLayout {
-                    height: 52px;
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    padding-top: 6px;
-                    spacing: 8px;
-                    SearchBar {
-                        clicked => {
-                            open-page(3);
-                        }
-                    }
-
-                    DynEntry {
-                        y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                        clicked => {
-                            open-page(39);
-                        }
-                    }
-
-                    // 消息入口（#553，基线 `msgBadge`）：登录才显示。
-                    if Whisper.logged-in: MsgEntry {
-                        y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                        clicked => {
-                            Whisper.open();
-                        }
-                    }
-
-                    Avatar {
-                        y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
-                        mine => {
-                            open-page(10);
-                        }
+                // 顶栏与频道栏（设计规格 v1.0，#700）：手机高 48 + 40、左右 16；
+                // 桌面高 64 + 44、左右 32。
+                HomeTopBar {
+                    compact: root.compact;
+                    search => {
+                        open-page(3);
                     }
                 }
 
-                // 标签栏：高 42，上边距 4。带图标后手机上一行放不下，与基线
-                //（可滚动的 TabBar）一样能左右拖。
+                // 频道栏放不下时能左右拖（同基线可滚动的 TabBar）。
                 tab-strip := Flickable {
-                    height: 46px;
+                    height: root.compact ? 40px : 44px;
                     viewport-width: max(self.width, tab-row.preferred-width);
                     viewport-height: self.height;
                     tab-row := HorizontalLayout {
                         height: tab-strip.height;
-                        padding-top: 4px;
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        spacing: 8px;
+                        // 每项左右各有 10 的点按余量，让文字左缘落在 16 / 32。
+                        padding-left: (root.compact ? 16px : 32px) - 10px;
+                        padding-right: (root.compact ? 16px : 32px) - 10px;
+                        spacing: 4px;
                         alignment: start;
-                        for label[i] in tabs: TabChip {
-                            y: (parent.height - parent.padding-top - self.height) / 2 + parent.padding-top;
+                        for label[i] in tabs: ChannelTab {
                             label: label;
-                            icon: root.tab-icons[i];
+                            compact: root.compact;
                             selected: i == current-tab;
                             clicked => {
                                 if current-tab == i {
@@ -943,6 +858,8 @@ export component AppWindow inherits Window {
                         }
 
                         rcmd-grid := FeedGrid {
+                            v1: true;
+                            bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                             x: root.home-page-x(1, parent.width);
                             visible: root.home-page-shown(1, parent.width);
                             width: parent.width;
@@ -984,6 +901,8 @@ export component AppWindow inherits Window {
                             }
 
                             hot-grid := FeedGrid {
+                                v1: true;
+                                bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                                 items: HotFeed.items;
                                 phase: HotFeed.phase;
                                 error: HotFeed.error;
@@ -1775,13 +1694,28 @@ export component AppWindow inherits Window {
             to-h: detail-page.slot-h;
         }
 
-        // 首页底栏（#448）：悬浮在页面上，底下的内容透过玻璃看得见。
+        // 根页底栏（#448，#700 按规格重做）：悬浮在页面上，底下的内容透过
+        // 玻璃看得见。未读角标沿用原顶栏入口的规则：动态按「动态未读标记」
+        // 设置（1 红点、2 数字，#622），消息按 `Whisper.badge-*`（#553）。
         if root.show-bottom-nav: GlassNavBar {
+            compact: root.compact;
             x: (parent.width - self.width) / 2;
-            y: parent.height - self.height - 12px;
-            selected: page == 39 ? 1 : page == 10 ? 2 : 0;
+            y: parent.height - self.height - root.nav-margin;
+            selected: page == 39 ? 1 : page == 52 ? 2 : page == 10 ? 3 : 0;
+            badges: [
+                "",
+                DynFeed.unread > 0 && DynFeed.badge-mode == 2 ? "\{DynFeed.unread}" : "",
+                Whisper.logged-in && Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "",
+                "",
+            ];
+            dots: [
+                false,
+                DynFeed.unread > 0 && DynFeed.badge-mode == 1,
+                Whisper.logged-in && Whisper.badge-shown && !Whisper.badge-number,
+                false,
+            ];
             select(i) => {
-                root.switch-root(i == 1 ? 39 : i == 2 ? 10 : 0);
+                root.switch-root(i == 1 ? 39 : i == 2 ? 52 : i == 3 ? 10 : 0);
             }
         }
 

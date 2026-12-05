@@ -13,6 +13,7 @@ import { Sponsor, SponsorMarks, SponsorPrompts, SponsorList, SponsorPost } from 
 import { Episodes, EpisodePanel } from "episodes.slint";
 import { Shutdown, ShutdownLayer } from "shutdown.slint";
 import { Theme } from "theme.slint";
+import { Design } from "design.slint";
 
 export enum PlayerPhase { idle, loading, ready, error }
 
@@ -111,15 +112,60 @@ component IconButton inherits Rectangle {
     width: 36px;
     height: 36px;
     border-radius: 18px;
-    background: touch.has-hover ? #ffffff22 : transparent;
+    background: touch.pressed ? #ffffff33 : touch.has-hover ? #ffffff22 : transparent;
     Image {
         source: root.icon;
-        colorize: white;
-        width: 24px;
-        height: 24px;
+        colorize: Design.on-image;
+        width: 22px;
+        height: 22px;
+    }
+
+    // 触屏上点按区纵向垫到 48（设计规格 v1.0 的移动端最小交互区）。
+    touch := TouchArea {
+        y: (parent.height - self.height) / 2;
+        height: Theme.touch ? 48px : parent.height;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 播放器底栏的一组控件（设计规格 v1.0 的控件玻璃）：#140F19 64%、1px 白
+// 18% 描边、背景模糊 12、高 36、圆角 18。
+component ControlGroup inherits Rectangle {
+    horizontal-stretch: 0;
+    height: 36px;
+    border-radius: 18px;
+    background: #140F19A3;
+    border-width: 1px;
+    border-color: #FFFFFF2E;
+    backdrop-blur: 12px;
+    HorizontalLayout {
+        padding-left: 2px;
+        padding-right: 8px;
+        spacing: 0px;
+        @children
+    }
+}
+
+// 底栏的文字按钮（倍速、画质、超分、字幕）。`on` 时字用强调色。
+component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    width: label.preferred-width + 16px;
+    height: 36px;
+    border-radius: 18px;
+    background: touch.pressed ? #ffffff33 : touch.has-hover ? #ffffff22 : transparent;
+    label := Text {
+        text: root.text;
+        color: root.on ? #FF8BAC : Design.on-image;
+        font-size: 13px;
     }
 
     touch := TouchArea {
+        y: (parent.height - self.height) / 2;
+        height: Theme.touch ? 48px : parent.height;
         clicked => {
             root.clicked();
         }
@@ -133,18 +179,20 @@ component ProgressBar inherits Rectangle {
     property <bool> dragging: touch.pressed;
     property <float> drag-value: clamp(touch.mouse-x / max(1px, root.width), 0, 1);
     property <float> shown: dragging ? drag-value : progress;
-    height: 16px;
+    // 轨道高 3、圆角 1.5，滑块直径 12（设计规格 v1.0）。触屏的拖动区更高。
+    height: Theme.touch ? 24px : 16px;
     Rectangle {
         y: (parent.height - self.height) / 2;
-        height: touch.has-hover || dragging ? 5px : 3px;
-        border-radius: self.height / 2;
-        background: #ffffff44;
+        height: 3px;
+        border-radius: 1.5px;
+        background: #ffffff47;
         clip: true;
         Rectangle {
             x: 0;
             width: parent.width * root.shown;
             border-radius: parent.border-radius;
-            background: #fb7299;
+            // 播放器总在深色画面上，取深色档的强调色。
+            background: #FF8BAC;
         }
 
         // 空降助手的片段色块（#387）盖在已播放部分之上，播过了也看得见
@@ -161,8 +209,8 @@ component ProgressBar inherits Rectangle {
         width: 12px;
         height: 12px;
         border-radius: 6px;
-        background: #fb7299;
-        visible: touch.has-hover || dragging;
+        background: #FF8BAC;
+        visible: Theme.touch || touch.has-hover || dragging;
     }
 
     touch := TouchArea {
@@ -216,18 +264,32 @@ export component VideoPlayer inherits Rectangle {
 
     // 触屏档没有悬停：单击显隐控制层（基线移动端同），播放中 3 秒后自动收起。
     property <bool> touch-controls;
-    property <bool> show-controls: ((Theme.touch ? root.touch-controls : area.has-hover) && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready;
+    // 桌面：鼠标在播放区里、且最近 2.5 秒动过（设计规格 v1.0：播放态闲置
+    // 2.5 秒收起，暂停、拖动时保持显示）。
+    property <bool> mouse-idle;
+    property <bool> show-controls: ((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready;
+    // 控制层显隐各 120 ms（规格）；淡完才真正藏起来、不再吃点击。
+    property <float> controls-opacity: show-controls ? 1 : 0;
+    animate controls-opacity { duration: 120ms; }
     // 这次按下已经算长按：松开时恢复倍速，且不再当点按（不切暂停）。
     property <bool> long-fired;
     // 这次按下已经算滑动（触屏手势）：不再当点按。
     property <bool> panned;
 
     hide-timer := Timer {
-        // Flutter `showControlDuration` 的默认值。
-        interval: 3s;
+        // 设计规格 v1.0：闲置 2.5 秒（Flutter `showControlDuration` 默认 3 秒）。
+        interval: 2500ms;
         running: Theme.touch && root.touch-controls && !Player.paused && Player.phase == PlayerPhase.ready;
         triggered => {
             root.touch-controls = false;
+        }
+    }
+
+    idle-timer := Timer {
+        interval: 2500ms;
+        running: !Theme.touch && area.has-hover && !root.mouse-idle && !area.pressed && !Player.paused && Player.phase == PlayerPhase.ready;
+        triggered => {
+            root.mouse-idle = true;
         }
     }
 
@@ -243,6 +305,15 @@ export component VideoPlayer inherits Rectangle {
     }
 
     area := TouchArea {
+        // 鼠标一动就把控制层叫回来、重新计时。
+        changed mouse-x => {
+            root.mouse-idle = false;
+            idle-timer.restart();
+        }
+        changed mouse-y => {
+            root.mouse-idle = false;
+            idle-timer.restart();
+        }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 root.long-fired = false;
@@ -431,7 +502,9 @@ export component VideoPlayer inherits Rectangle {
     }
 
     // ---- 顶栏 ----
-    if show-controls: Rectangle {
+    Rectangle {
+        opacity: root.controls-opacity;
+        visible: self.opacity > 0;
         y: 0;
         height: 56px;
         background: @linear-gradient(180deg, #000000aa 0%, #00000000 100%);
@@ -513,15 +586,22 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
-    // ---- 底栏 ----
-    if show-controls && Player.phase == PlayerPhase.ready: Rectangle {
+    // ---- 底栏（设计规格 v1.0）----
+    // 渐变高 84 / 112（透明黑到 #000000 72%）；控件分左右两组玻璃胶囊（高 36、
+    // 圆角 18），离两边 12 / 16、离视频底 8 / 12。窄的播放区（手机）收起
+    // 上一集 / 下一集与音量，免得一排放不下（选集面板、系统音量键照样能用）。
+    if Player.phase == PlayerPhase.ready: Rectangle {
+        property <bool> compact: root.width < 600px;
+        opacity: root.controls-opacity;
+        visible: self.opacity > 0;
         y: parent.height - self.height;
-        height: 72px;
-        background: @linear-gradient(0deg, #000000bb 0%, #00000000 100%);
+        height: compact ? 84px : 112px;
+        background: @linear-gradient(0deg, #000000b8 0%, #00000000 100%);
         VerticalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-bottom: 6px;
+            padding-left: compact ? 12px : 16px;
+            padding-right: compact ? 12px : 16px;
+            padding-bottom: compact ? 8px : 12px;
+            spacing: 4px;
             alignment: end;
             if !Player.live: ProgressBar {
                 progress: Player.progress;
@@ -531,190 +611,140 @@ export component VideoPlayer inherits Rectangle {
             }
 
             HorizontalLayout {
-                height: 40px;
-                spacing: 4px;
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: Player.paused || Player.ended ? @image-url("icons/player_play.svg") : @image-url("icons/player_pause.svg");
-                    clicked => {
-                        Player.toggle-pause();
+                height: 36px;
+                spacing: 8px;
+                ControlGroup {
+                    IconButton {
+                        icon: Player.paused || Player.ended ? @image-url("icons/player_play.svg") : @image-url("icons/player_pause.svg");
+                        clicked => {
+                            Player.toggle-pause();
+                        }
                     }
-                }
 
-                // 直播：刷新（基线 `BottomControl` 的「刷新」= 重新取流）。
-                if Player.live: IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/refresh.svg");
-                    clicked => {
-                        Player.live-refresh();
+                    // 直播：刷新（基线 `BottomControl` 的「刷新」= 重新取流）。
+                    if Player.live: IconButton {
+                        icon: @image-url("icons/refresh.svg");
+                        clicked => {
+                            Player.live-refresh();
+                        }
                     }
-                }
 
-                // 上一集 / 下一集（#400）：到头时变暗，点了提示（基线同样可点、提示）。
-                if Episodes.shown && !Player.live: IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/episode_prev.svg");
-                    opacity: Episodes.has-prev ? 1 : 0.45;
-                    clicked => {
-                        Episodes.prev();
+                    // 上一集 / 下一集（#400）：到头时变暗，点了提示（基线同样可点、提示）。
+                    if Episodes.shown && !Player.live && !compact: IconButton {
+                        icon: @image-url("icons/episode_prev.svg");
+                        opacity: Episodes.has-prev ? 1 : 0.45;
+                        clicked => {
+                            Episodes.prev();
+                        }
                     }
-                }
 
-                if Episodes.shown && !Player.live: IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/episode_next.svg");
-                    opacity: Episodes.has-next ? 1 : 0.45;
-                    clicked => {
-                        Episodes.next();
+                    if Episodes.shown && !Player.live && !compact: IconButton {
+                        icon: @image-url("icons/episode_next.svg");
+                        opacity: Episodes.has-next ? 1 : 0.45;
+                        clicked => {
+                            Episodes.next();
+                        }
                     }
-                }
 
-                if !Player.live: Text {
-                    text: Player.position-text + " / " + Player.duration-text;
-                    color: white;
-                    font-size: 13px;
-                    vertical-alignment: center;
+                    if !Player.live: Text {
+                        text: Player.position-text + " / " + Player.duration-text;
+                        color: Design.on-image;
+                        font-family: Design.latin-family;
+                        font-size: 11px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
                 }
 
                 Rectangle {
                     horizontal-stretch: 1;
                 }
 
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: Player.volume <= 0 ? @image-url("icons/volume_off.svg") : @image-url("icons/volume.svg");
-                    clicked => {
-                        Player.toggle-mute();
+                ControlGroup {
+                    if !Theme.touch: IconButton {
+                        icon: Player.volume <= 0 ? @image-url("icons/volume_off.svg") : @image-url("icons/volume.svg");
+                        clicked => {
+                            Player.toggle-mute();
+                        }
                     }
-                }
 
-                // 播放区窄时（详情页非全屏）底栏放不下，先收起音量条：静音键与
-                // ↑ / ↓ 照样能调（#400 加了上一集 / 下一集 / 选集三个按钮）。
-                if root.width >= 720px: Slider {
-                    width: 96px;
-                    minimum: 0;
-                    maximum: 100;
-                    value: Player.volume;
-                    changed(v) => {
-                        Player.set-volume(v);
+                    // 播放区窄时（详情页非全屏）放不下音量条：静音键与 ↑ / ↓
+                    // 照样能调（#400 加了上一集 / 下一集 / 选集三个按钮）。
+                    if root.width >= 720px && !Theme.touch: Slider {
+                        width: 96px;
+                        minimum: 0;
+                        maximum: 100;
+                        value: Player.volume;
+                        changed(v) => {
+                            Player.set-volume(v);
+                        }
                     }
-                }
 
-                // 屏蔽：直播进直播弹幕屏蔽页（#571，基线 `BottomControl` 的「屏蔽」，
-                // 挨着弹幕开关）；视频进弹幕屏蔽页（#620，基线在顶栏菜单的
-                // 「弹幕屏蔽」，Slint 视频顶栏还没有那个菜单）。
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/block.svg");
-                    clicked => {
-                        Player.live-block();
+                    // 屏蔽：直播进直播弹幕屏蔽页（#571，基线 `BottomControl` 的「屏蔽」，
+                    // 挨着弹幕开关）；视频进弹幕屏蔽页（#620，基线在顶栏菜单的
+                    // 「弹幕屏蔽」，Slint 视频顶栏还没有那个菜单）。
+                    if !compact || !Episodes.shown: IconButton {
+                        icon: @image-url("icons/block.svg");
+                        clicked => {
+                            Player.live-block();
+                        }
                     }
-                }
 
-                // 直播也有弹幕开关（#567）。基线直播另有一个持久化的开关
-                // （`enableShowLiveDanmaku`），设置随模块 10，这里与视频共用。
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/danmaku.svg");
-                    opacity: Danmaku.enabled ? 1 : 0.45;
-                    clicked => {
-                        Danmaku.toggle();
+                    // 直播也有弹幕开关（#567）。基线直播另有一个持久化的开关
+                    // （`enableShowLiveDanmaku`），设置随模块 10，这里与视频共用。
+                    IconButton {
+                        icon: @image-url("icons/danmaku.svg");
+                        opacity: Danmaku.enabled ? 1 : 0.45;
+                        clicked => {
+                            Danmaku.toggle();
+                        }
                     }
-                }
 
-                // 选集（#400）：打开右侧的分 P / 合集 / 播放列表面板。
-                if Episodes.shown && !Player.live && !Episodes.offline: IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/episode_list.svg");
-                    clicked => {
-                        Episodes.open-panel();
+                    // 选集（#400）：打开右侧的分 P / 合集 / 播放列表面板。
+                    if Episodes.shown && !Player.live && !Episodes.offline: IconButton {
+                        icon: @image-url("icons/episode_list.svg");
+                        clicked => {
+                            Episodes.open-panel();
+                        }
                     }
-                }
 
-                // 倍速按钮（基线底栏的「1.0X」）。直播没有。
-                if !Player.live: Rectangle {
-                    width: speed-label.preferred-width + 20px;
-                    height: 32px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 6px;
-                    background: speed-touch.has-hover ? #ffffff22 : transparent;
-                    speed-label := Text {
+                    // 倍速按钮（基线底栏的「1.0X」）。直播没有。
+                    if !Player.live: TextButton {
                         text: Player.speed-text + "X";
-                        color: white;
-                        font-size: 13px;
-                    }
-
-                    speed-touch := TouchArea {
                         clicked => {
                             speed-popup.show();
                         }
                     }
-                }
 
-                // 超分按钮（#633）。直播没有。关闭时写「超分」，否则写当前档位。
-                if !Player.live && Player.upscale-labels.length > 0: Rectangle {
-                    width: upscale-text.preferred-width + 20px;
-                    height: 32px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 6px;
-                    background: upscale-touch.has-hover ? #ffffff22 : transparent;
-                    upscale-text := Text {
+                    // 超分按钮（#633）。直播没有。关闭时写「超分」，否则写当前档位。
+                    if !Player.live && Player.upscale-labels.length > 0: TextButton {
                         text: Player.upscale-index > 0 && Player.upscale-index < Player.upscale-labels.length ? "超分·" + Player.upscale-labels[Player.upscale-index] : "超分";
-                        color: white;
-                        font-size: 13px;
-                    }
-
-                    upscale-touch := TouchArea {
                         clicked => {
                             upscale-popup.show();
                         }
                     }
-                }
 
-                // 字幕（#652，离线播放的本地字幕）。
-                if Player.subtitles.length > 0 && !Player.live: Rectangle {
-                    width: subtitle-text.preferred-width + 20px;
-                    height: 32px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 6px;
-                    background: subtitle-touch.has-hover ? #ffffff22 : transparent;
-                    subtitle-text := Text {
+                    // 字幕（#652，离线播放的本地字幕）。
+                    if Player.subtitles.length > 0 && !Player.live: TextButton {
                         text: "字幕";
-                        color: Player.subtitle-index > 0 ? #fb7299 : white;
-                        font-size: 13px;
-                    }
-
-                    subtitle-touch := TouchArea {
+                        on: Player.subtitle-index > 0;
                         clicked => {
                             subtitle-popup.show();
                         }
                     }
-                }
 
-                if Player.qualities.length > 0: Rectangle {
-                    width: quality-text.preferred-width + 20px;
-                    height: 32px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 6px;
-                    background: quality-touch.has-hover ? #ffffff22 : transparent;
-                    quality-text := Text {
+                    if Player.qualities.length > 0: TextButton {
                         text: Player.live && Player.live-quality != "" ? Player.live-quality : Player.quality-index >= 0 && Player.quality-index < Player.qualities.length ? Player.qualities[Player.quality-index].label : "画质";
-                        color: white;
-                        font-size: 13px;
-                    }
-
-                    quality-touch := TouchArea {
                         clicked => {
                             quality-popup.show();
                         }
                     }
-                }
 
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: Player.fullscreen ? @image-url("icons/fullscreen_exit.svg") : @image-url("icons/fullscreen.svg");
-                    clicked => {
-                        Player.toggle-fullscreen();
+                    IconButton {
+                        icon: Player.fullscreen ? @image-url("icons/fullscreen_exit.svg") : @image-url("icons/fullscreen.svg");
+                        clicked => {
+                            Player.toggle-fullscreen();
+                        }
                     }
                 }
             }

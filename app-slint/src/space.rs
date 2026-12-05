@@ -601,7 +601,7 @@ fn thumb(url: Option<&str>) -> String {
 }
 
 /// 关注按钮的字与图标（基线 `_buildRight`）。
-fn follow_button(owner: bool, relation: i64) -> (&'static str, i32) {
+pub(crate) fn follow_button(owner: bool, relation: i64) -> (&'static str, i32) {
     if owner {
         return ("编辑资料", 0);
     }

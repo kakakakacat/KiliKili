@@ -1,0 +1,71 @@
+// 设计规格 v1.0（#700，`docs/design/KiliKili-Figma-Spec-v1.0.md`）的令牌：
+// 语义色浅深两套、字号表、首页与详情页用到的尺寸。
+//
+// 只给按规格重做过的页面用（首页推荐、视频详情 / 播放、底栏）；其余页面
+// 仍走 `Theme` 的 Material 配色，换令牌另开单。深浅跟 `Theme.dark`（系统 /
+// 「我的」页的切换），不跟「应用主题」的种子色——规格把强调色定死了。
+//
+// 尺寸与断点是纯布局，留在宿主（AGENTS.md §2）。
+
+import { Theme } from "theme.slint";
+
+export global Design {
+    out property <bool> dark: Theme.dark;
+
+    // ---- 语义色 ----
+    out property <color> canvas: dark ? #111114 : #F7F7F9;
+    out property <color> panel: dark ? #1B1B20 : #FFFFFF;
+    out property <color> pressed: dark ? #26262D : #EEEEF2;
+    out property <color> text-primary: dark ? #F4F4F6 : #19191D;
+    out property <color> text-secondary: dark ? #AAAAB6 : #60606C;
+    out property <color> border-subtle: dark ? #34343C : #E2E2E8;
+    out property <color> accent: dark ? #FF8BAC : #A82050;
+    out property <color> on-accent: dark ? #32101D : #FFFFFF;
+    out property <color> matte: #08080A;
+    out property <color> on-image: #FFFFFF;
+    // 封面上的时长底：#000000 72%。
+    out property <color> scrim: #000000b8;
+    // 悬停（桌面）：规格没给，取 Pressed 的一半力度。
+    out property <color> hover: dark ? #ffffff0d : #19191d0a;
+
+    // ---- 字体 ----
+    // 字标与时间码用 Inter（系统没装时回退到默认字体）；中文跟系统。
+    out property <string> latin-family: "Inter";
+
+    // 「减少动态效果」：系统没有统一接口拿到，先恒为假，留着开关（规格：直接
+    // 定位、颜色过渡 100 ms）。
+    in property <bool> reduce-motion: false;
+
+    // 手机 / 桌面两档的分界：窄于 600 用手机参数（同底栏原来的断点）。
+    public pure function compact(width: length) -> bool {
+        return width < 600px;
+    }
+}
+
+// 字号 / 行高（规格「色彩与文字」表），两档各一份。
+export struct TypeStyle {
+    size: length,
+    line: length,
+    weight: int,
+}
+
+export global Type {
+    public pure function wordmark(compact: bool) -> TypeStyle {
+        return compact ? { size: 20px, line: 24px, weight: 700 } : { size: 22px, line: 28px, weight: 700 };
+    }
+    public pure function detail-title(compact: bool) -> TypeStyle {
+        return compact ? { size: 20px, line: 28px, weight: 700 } : { size: 24px, line: 32px, weight: 700 };
+    }
+    public pure function card-title(compact: bool) -> TypeStyle {
+        return compact ? { size: 14px, line: 20px, weight: 500 } : { size: 15px, line: 22px, weight: 500 };
+    }
+    public pure function nav-label(compact: bool) -> TypeStyle {
+        return compact ? { size: 11px, line: 14px, weight: 500 } : { size: 13px, line: 18px, weight: 500 };
+    }
+    out property <TypeStyle> section: { size: 16px, line: 22px, weight: 500 };
+    out property <TypeStyle> related-title: { size: 14px, line: 20px, weight: 500 };
+    out property <TypeStyle> tab: { size: 14px, line: 20px, weight: 500 };
+    out property <TypeStyle> body: { size: 14px, line: 22px, weight: 400 };
+    out property <TypeStyle> meta: { size: 12px, line: 16px, weight: 400 };
+    out property <TypeStyle> timecode: { size: 11px, line: 14px, weight: 600 };
+}

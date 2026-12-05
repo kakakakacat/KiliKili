@@ -108,6 +108,16 @@ export global SettingsUi {
     in property <string> dialog-remove-label;
     callback dialog-remove();
     callback slider-moved(int, float);
+
+    // WebDAV 设置（第 9 类，#626）：四个输入框的字（双向绑定，打开时由 Rust
+    // 按设置填好）与三个按钮。逻辑在 src/settings/webdav.rs。
+    in-out property <string> webdav-uri;
+    in-out property <string> webdav-username;
+    in-out property <string> webdav-password;
+    in-out property <string> webdav-directory;
+    callback webdav-save();
+    callback webdav-backup();
+    callback webdav-restore();
 }
 
 // 分隔线以下的一行（基线 `ListTile`：leading 图标、标题 titleMedium、副标题
@@ -316,6 +326,176 @@ component ItemRow inherits VerticalLayout {
     }
 }
 
+// WebDAV 设置页的输入框（基线 `TextField` + `OutlineInputBorder`，标签有字或
+// 聚焦时浮到边框上）。`secret` 时右边是显隐按钮（基线 suffixIcon），默认隐藏。
+component WebDavField inherits Rectangle {
+    in property <string> label;
+    in-out property <string> value;
+    in property <bool> secret;
+    property <bool> obscure: true;
+    property <bool> floated: input.has-focus || root.value != "";
+    height: 56px;
+    border-radius: 4px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.primary : Theme.outline;
+    input := TextInput {
+        x: 16px;
+        width: parent.width - 32px - (root.secret ? 40px : 0px);
+        height: parent.height;
+        text <=> root.value;
+        input-type: root.secret && root.obscure ? InputType.password : InputType.text;
+        font-size: 16px;
+        color: Theme.on-surface;
+        selection-background-color: Theme.primary-container;
+        vertical-alignment: center;
+        single-line: true;
+    }
+
+    Rectangle {
+        x: 12px;
+        y: root.floated ? -self.height / 2 : (root.height - self.height) / 2;
+        width: lbl.preferred-width + 8px;
+        height: lbl.preferred-height;
+        background: root.floated ? Theme.surface : transparent;
+        lbl := Text {
+            x: 4px;
+            text: root.label;
+            font-size: root.floated ? 12px : 16px;
+            color: input.has-focus ? Theme.primary : Theme.on-surface-variant;
+        }
+    }
+
+    if root.secret: Rectangle {
+        x: root.width - 48px;
+        y: (root.height - self.height) / 2;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: eye.has-hover ? Theme.hover-fill : transparent;
+        Image {
+            width: 24px;
+            height: 24px;
+            source: root.obscure ? @image-url("icons/visibility.svg") : @image-url("icons/visibility_off.svg");
+            colorize: Theme.on-surface-variant;
+        }
+
+        eye := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.obscure = !root.obscure;
+            }
+        }
+    }
+}
+
+// 基线 `FilledButton.tonal`（圆角 `Style.mdRadius` = 10）。
+component WebDavButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 40px;
+    border-radius: 10px;
+    background: touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container;
+    Text {
+        text: root.text;
+        font-size: 14px;
+        color: Theme.on-secondary-container;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// WebDAV 设置（基线 `WebDavSettingPage`，lib/pages/webdav/view.dart）：地址、
+// 用户、密码、路径，「备份设置」「恢复设置」，右下角保存（存下并测试连接）。
+component WebDavPane inherits Rectangle {
+    Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        // 基线 ListView padding：四周 20，底下 100（给 FAB 让位）。
+        content-height: form.preferred-height + 120px;
+        form := VerticalLayout {
+            x: 20px;
+            y: 20px;
+            width: root.width - 40px;
+            height: self.preferred-height;
+            alignment: start;
+            spacing: 20px;
+            WebDavField {
+                label: "地址";
+                value <=> SettingsUi.webdav-uri;
+            }
+
+            WebDavField {
+                label: "用户";
+                value <=> SettingsUi.webdav-username;
+            }
+
+            WebDavField {
+                label: "密码";
+                secret: true;
+                value <=> SettingsUi.webdav-password;
+            }
+
+            WebDavField {
+                label: "路径";
+                value <=> SettingsUi.webdav-directory;
+            }
+
+            HorizontalLayout {
+                spacing: 20px;
+                WebDavButton {
+                    horizontal-stretch: 1;
+                    text: "备份设置";
+                    clicked => {
+                        SettingsUi.webdav-backup();
+                    }
+                }
+
+                WebDavButton {
+                    horizontal-stretch: 1;
+                    text: "恢复设置";
+                    clicked => {
+                        SettingsUi.webdav-restore();
+                    }
+                }
+            }
+        }
+    }
+
+    // 保存（基线 FloatingActionButton + Icons.save）：存下并测试连接。
+    Rectangle {
+        x: root.width - self.width - 16px;
+        y: root.height - self.height - 16px;
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: fab.has-hover ? Theme.primary-container.darker(0.05) : Theme.primary-container;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000040;
+        Image {
+            source: @image-url("icons/save.svg");
+            colorize: Theme.primary;
+            width: 24px;
+            height: 24px;
+        }
+
+        fab := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                SettingsUi.webdav-save();
+            }
+        }
+    }
+}
+
 // 一个分类的设置项列表（基线 `CommonSetting`），或还没迁移时的提示。
 export component SettingPane inherits Rectangle {
     // 下面的 Flickable 不在布局里，几何显式给。
@@ -331,7 +511,14 @@ export component SettingPane inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if SettingsUi.placeholder == "": Flickable {
+    // WebDAV 不是设置项列表，单独一块（#626）。
+    if SettingsUi.current == 9: WebDavPane {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
+    if SettingsUi.placeholder == "" && SettingsUi.current != 9: Flickable {
         x: 0;
         y: 0;
         width: parent.width;

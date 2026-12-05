@@ -110,6 +110,34 @@ pub fn audio_quality_label(code: i64) -> Option<&'static str> {
     AUDIO_CAPS.iter().find(|q| q.code == code).map(|q| q.label)
 }
 
+/// 存着的画质代码在设置页「最高画质」里算哪一项（#617）：不超过它的最高档；
+/// 比最低档还低时取最低档。
+///
+/// 设置项 `defaultVideoQa` 沿用基线的键，旧值可能是 HDR 类档位或智能修复
+/// （基线的下拉是全量档位）：129 → 8K、126 / 125 → 4K、100 → 1080P。选流照旧
+/// 按「不超过存的代码」（[`pick_video_quality`]），这里只决定设置页勾哪一项，
+/// 不改存储——用户在设置页重新选了才写成新档位。
+#[must_use]
+pub fn video_quality_cap(code: i64) -> i64 {
+    VIDEO_CAPS
+        .iter()
+        .map(|q| q.code)
+        .find(|c| *c <= code)
+        .unwrap_or_else(|| VIDEO_CAPS.last().map_or(code, |q| q.code))
+}
+
+/// 存着的音质代码在设置页「最高音质」里算哪一项：按音质 rank（30255 与 30250
+/// 同 rank，合成 30250）取不超过它的最高档；认不出的代码取最低档。
+#[must_use]
+pub fn audio_quality_cap(code: i64) -> i64 {
+    let rank = audio_rank(code);
+    AUDIO_CAPS
+        .iter()
+        .map(|q| q.code)
+        .find(|c| rank > 0 && audio_rank(*c) <= rank)
+        .unwrap_or_else(|| AUDIO_CAPS.last().map_or(code, |q| q.code))
+}
+
 /// 是不是 HDR 类档位（HDR Vivid / 杜比视界 / HDR 真彩）。
 #[must_use]
 pub const fn is_hdr(code: i64) -> bool {
@@ -321,6 +349,23 @@ mod tests {
 
         let labels: Vec<&str> = audio_quality_caps().iter().map(|q| q.label).collect();
         assert_eq!(labels, ["Hi-Res无损", "杜比全景声", "192K", "132K", "64K"]);
+    }
+
+    #[test]
+    fn stored_codes_map_onto_setting_caps() {
+        assert_eq!(video_quality_cap(129), 127);
+        assert_eq!(video_quality_cap(127), 127);
+        assert_eq!(video_quality_cap(126), 120);
+        assert_eq!(video_quality_cap(125), 120);
+        assert_eq!(video_quality_cap(100), 80);
+        assert_eq!(video_quality_cap(80), 80);
+        assert_eq!(video_quality_cap(1), 6);
+
+        assert_eq!(audio_quality_cap(30251), 30251);
+        assert_eq!(audio_quality_cap(30255), 30250);
+        assert_eq!(audio_quality_cap(30280), 30280);
+        assert_eq!(audio_quality_cap(30216), 30216);
+        assert_eq!(audio_quality_cap(1), 30216);
     }
 
     #[test]

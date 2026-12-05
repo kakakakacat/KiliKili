@@ -2,9 +2,12 @@
 //!
 //! 本 crate 不得依赖 Flutter Widget 或 Slint 具体类型。
 
+pub mod cache_rules;
 pub mod cdn;
+pub mod cdn_speed;
 pub mod cover_scrim;
 pub mod display_format;
+pub mod download_plan;
 pub mod glass_droplet;
 pub mod image_url;
 pub mod live_message;
@@ -14,6 +17,7 @@ pub mod media_select;
 pub mod play_plan;
 pub mod playback;
 pub mod player_session;
+pub mod prefs;
 pub mod quality;
 pub mod share_link;
 pub mod subtitle_format;

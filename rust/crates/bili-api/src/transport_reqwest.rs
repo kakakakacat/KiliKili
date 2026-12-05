@@ -357,7 +357,7 @@ fn failure_shape(e: &reqwest::Error) -> FailureShape {
 ///
 /// 所以描述由固定文案给出，URL 只保留主机名——定位问题够用，且主机名是
 /// 一组 `&'static str` 常量，不含任何用户数据。
-fn map_reqwest_error(e: &reqwest::Error) -> DomainError {
+pub(crate) fn map_reqwest_error(e: &reqwest::Error) -> DomainError {
     let kind = if e.is_decode() {
         ErrorKind::Protocol
     } else {

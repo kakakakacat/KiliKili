@@ -16,14 +16,14 @@
 //!   （#555），回来刷新。
 //! - **长按 / 右键菜单**：置顶 / 移除置顶、标为已读、开启 / 关闭免打扰、删除
 //!   （先确认）。「⋮」菜单与顶栏的 outside 按钮：一键已读、清空列表（都先确认），
-//!   UP 主小助手进私信详情（#556），消息设置进 [`msg_setting`]（#559），通讯录的去处
-//!   随后续单，点了只提示。
+//!   UP 主小助手进私信详情（#556），消息设置进 [`msg_setting`]（#559），通讯录进
+//!   [`crate::follow::open_contact`]（#560，非选人模式）。
 //! - **点会话**：私聊进私信详情（[`detail`]，#556）；折叠类进二级列表；
 //!   系统消息进系统通知（#555）。从二级列表与系统通知回来刷新主列表
 //!   （基线 `onReturn`）。点头像进个人空间。
 //! - **顶栏红点**：登录后启动时查一次；回到首页时五分钟内只查一次；从消息页
-//!   回到首页时立即查（基线 `msgBadge` 的 `onPressed`）。红点模式与勾选项按
-//!   基线默认值（数字、全勾、不关「收到的赞」），设置页随模块 10。
+//!   回到首页时立即查（基线 `msgBadge` 的 `onPressed`）。红点模式与勾选项取
+//!   外观设置（#622），「消息页禁用收到的赞」先按基线默认（不关，随 #624）。
 //!
 //! 调试：`KK_NAV=…:whisper` 打开，`whisper-entry=n` 点第 n 个入口，
 //! `whisper-open=n` 点当前列表第 n 条，`whisper-face=n` 点头像，
@@ -35,6 +35,7 @@
 pub mod detail;
 pub mod keyword_block;
 pub mod msg_setting;
+pub mod pm_share;
 pub mod setting;
 
 use std::cell::RefCell;
@@ -70,16 +71,26 @@ pub const SEC_PAGE: i32 = 53;
 /// 顶栏红点的查询间隔（基线 `MainController._period`）。
 const BADGE_PERIOD: Duration = Duration::from_secs(5 * 60);
 
-/// 红点设置：基线默认值（设置页随模块 10）。
-const BADGE_MODE: MsgBadgeMode = MsgBadgeMode::Number;
+/// 红点模式（设置「消息未读标记」，#622）。
+fn badge_mode() -> MsgBadgeMode {
+    crate::store::current_settings().msg_badge_mode()
+}
+
 /// 「收到的赞」开关（基线 `Pref.disableLikeMsg` 默认关）。
 const DISABLE_LIKE: bool = false;
 
 /// 「新增粉丝」网页（基线在应用内 webview 打开，这里交给浏览器）。
 const NEW_FANS_URL: &str = "https://www.bilibili.com/h5/follow/newFans?navhide=1";
 
+/// 红点算哪几项（设置「消息未读类型」，#622）。
 fn badge_types() -> MsgUnreadTypes {
-    MsgUnreadTypes::default()
+    crate::store::current_settings().msg_unread_types()
+}
+
+/// 设置「消息未读标记」「消息未读类型」改了（#622）：立刻按新设置重查；隐藏时
+/// 清掉（基线 `_setMsgBadge` / `_showMsgUnReadDialog`）。
+pub fn badge_settings_changed() {
+    check_badge(true);
 }
 
 // ------------------------------------------------------------------ 状态
@@ -210,6 +221,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     setting::install(app, rt.clone(), covers.clone(), session.clone());
     msg_setting::install(app, rt.clone(), session.clone());
     keyword_block::install(app, rt.clone(), session.clone());
+    pm_share::install(app, rt.clone(), covers.clone(), session.clone());
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -283,8 +295,9 @@ fn publish_badge(s: &State) {
     };
     let ui = app.global::<Whisper>();
     // 基线：模式不是「隐藏」且有数字才显示；数字模式画数字，否则画点。
-    ui.set_badge_shown(BADGE_MODE != MsgBadgeMode::Hidden && s.badge.is_some());
-    ui.set_badge_number(BADGE_MODE == MsgBadgeMode::Number);
+    let mode = badge_mode();
+    ui.set_badge_shown(mode != MsgBadgeMode::Hidden && s.badge.is_some());
+    ui.set_badge_number(mode == MsgBadgeMode::Number);
     ui.set_badge_text(s.badge.clone().unwrap_or_default().into());
 }
 
@@ -307,7 +320,7 @@ fn vc_context(session: &Session) -> Result<RequestContext, DomainError> {
 pub fn check_badge(force: bool) {
     let job = with_state(|s| {
         let plan = if logged_in(s) {
-            im_list::msg_badge_plan(badge_types(), BADGE_MODE, DISABLE_LIKE)
+            im_list::msg_badge_plan(badge_types(), badge_mode(), DISABLE_LIKE)
         } else {
             None
         };
@@ -1050,8 +1063,8 @@ fn dot(l: usize, outside: bool, i: i32) {
                 });
             }
         }
-        // 通讯录随 #560 迁移。
-        ThreeDotKind::Contacts => toast("「通讯录」还没迁移到这个版本"),
+        // 通讯录（#560，基线 `ContactPage(isFromSelect: false)`）：点人进空间。
+        ThreeDotKind::Contacts => crate::follow::open_contact(false),
         ThreeDotKind::FansGroupHelper => toast(&format!(
             "TODO: {}",
             d.title.as_deref().unwrap_or("fansGroupHelper")
@@ -1319,6 +1332,11 @@ pub fn debug_run(action: &str) -> bool {
     }
     if let Some(r) = rest.strip_prefix("-keyword") {
         keyword_block::debug_run(r);
+        return true;
+    }
+    // 「分享至消息」面板（#560），见 `pm_share::debug_run`。
+    if let Some(r) = rest.strip_prefix("-share") {
+        pm_share::debug_run(r);
         return true;
     }
     let current = || window().map_or(0, |app| usize::from(app.get_page() == SEC_PAGE));

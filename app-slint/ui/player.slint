@@ -11,6 +11,7 @@ import { Danmaku, DanmakuLayer } from "danmaku.slint";
 import { Cast } from "cast.slint";
 import { Sponsor, SponsorMarks, SponsorPrompts, SponsorList, SponsorPost } from "sponsor.slint";
 import { Episodes, EpisodePanel } from "episodes.slint";
+import { Shutdown, ShutdownLayer } from "shutdown.slint";
 import { Theme } from "theme.slint";
 
 export enum PlayerPhase { idle, loading, ready, error }
@@ -25,6 +26,8 @@ export global Player {
     in property <image> frame;
     in property <PlayerPhase> phase: PlayerPhase.idle;
     in property <string> error;
+    // 设置页「启用键盘控制」（#618，src/player/mod.rs `apply_settings`）。
+    in property <bool> keyboard-control: true;
     in property <string> title;
     in property <bool> paused;
     in property <bool> buffering;
@@ -54,7 +57,7 @@ export global Player {
     in property <string> live-quality;
     callback live-refresh();
     callback live-routes();
-    // 直播：底栏「屏蔽」打开直播弹幕屏蔽页（#571）。
+    // 底栏「屏蔽」：直播打开直播弹幕屏蔽页（#571），视频打开弹幕屏蔽页（#620）。
     callback live-block();
 
     // ---- 意图 ----
@@ -285,6 +288,10 @@ export component VideoPlayer inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
+            // 「启用键盘控制」关着时播放器不认任何按键（基线不包 `PlayerFocus`）。
+            if !Player.keyboard-control {
+                return reject;
+            }
             if event.text == " " {
                 Player.toggle-pause();
                 return accept;
@@ -476,8 +483,18 @@ export component VideoPlayer inherits Rectangle {
                 }
             }
 
+            // 定时关闭（#648）：直播间同基线是顶栏按钮；视频的基线在「⋮」菜单
+            // 里，Slint 视频顶栏还没有那个菜单，先放成按钮。
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/timer.svg");
+                clicked => {
+                    Shutdown.open();
+                }
+            }
+
             // 直播顶栏的「⋮」（基线 `LiveHeaderControl`）：切换路线。播放信息、
-            // 定时关闭、置顶、后台播放、仅播音频随后迁移；音量在底栏。
+            // 置顶、后台播放、仅播音频随后迁移；音量在底栏。
             if Player.live: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/more_vert.svg");
@@ -575,8 +592,10 @@ export component VideoPlayer inherits Rectangle {
                     }
                 }
 
-                // 直播：屏蔽（#571，基线 `BottomControl` 的「屏蔽」，挨着弹幕开关）。
-                if Player.live: IconButton {
+                // 屏蔽：直播进直播弹幕屏蔽页（#571，基线 `BottomControl` 的「屏蔽」，
+                // 挨着弹幕开关）；视频进弹幕屏蔽页（#620，基线在顶栏菜单的
+                // 「弹幕屏蔽」，Slint 视频顶栏还没有那个菜单）。
+                IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/block.svg");
                     clicked => {
@@ -703,6 +722,9 @@ export component VideoPlayer inherits Rectangle {
             avail-height: root.height;
         }
     }
+
+    // 定时关闭面板（#648），视频与直播间共用。
+    if Shutdown.panel-open: ShutdownLayer { }
 
     // 直播顶栏「⋮」的菜单。
     live-menu := PopupWindow {

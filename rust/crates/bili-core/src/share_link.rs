@@ -52,6 +52,28 @@ pub fn live(room_id: i64) -> String {
     format!("{LIVE_URL}/{room_id}")
 }
 
+/// 音频页的分享链接（#646，基线 `AudioController.actionShareVideo`）：视频的
+/// 音频是 `https://www.bilibili.com/video/<bvid>`（**不带**末尾斜杠，与稿件页
+/// 不同），音频区稿件是 `https://www.bilibili.com/audio/au<oid>`。
+///
+/// `bvid` 由宿主用 `bili_protocol::bvid::av_to_bv(oid)` 换好传进来（本 crate
+/// 不依赖协议层）；视频音频却换不出 BV 号（oid 越界）时退回 `av<oid>`，站点
+/// 同样认。`is_ugc` 用 `AudioQueue::is_ugc`。
+pub fn audio(is_ugc: bool, oid: i64, bvid: Option<&str>) -> String {
+    if !is_ugc {
+        return format!("{BASE_URL}/audio/au{oid}");
+    }
+    match bvid {
+        Some(bvid) => format!("{BASE_URL}/video/{bvid}"),
+        None => format!("{BASE_URL}/video/av{oid}"),
+    }
+}
+
+/// 音频页「分享」到系统分享面板的文案：`<标题> UP主: <UP 主名> - <链接>`。
+pub fn audio_share_text(title: &str, owner_name: &str, url: &str) -> String {
+    format!("{title} UP主: {owner_name} - {url}")
+}
+
 /// 播放位置参数：`?t=12.345`（地址里已有参数时用 `&`）。位置缺失或不大于 0
 /// 时为 `None`。
 ///
@@ -69,6 +91,26 @@ pub fn time_param(played_ms: Option<i64>, has_params: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_links_and_text() {
+        assert_eq!(
+            audio(true, 170_001, Some("BV17x411w7KC")),
+            "https://www.bilibili.com/video/BV17x411w7KC"
+        );
+        assert_eq!(
+            audio(true, 170_001, None),
+            "https://www.bilibili.com/video/av170001"
+        );
+        assert_eq!(
+            audio(false, 12_345, Some("ignored")),
+            "https://www.bilibili.com/audio/au12345"
+        );
+        assert_eq!(
+            audio_share_text("标题", "某 UP", "https://x.invalid"),
+            "标题 UP主: 某 UP - https://x.invalid"
+        );
+    }
 
     #[test]
     fn live_room_link_is_the_bare_room_id() {

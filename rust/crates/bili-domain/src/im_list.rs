@@ -58,6 +58,18 @@ impl Default for MsgUnreadTypes {
 }
 
 impl MsgUnreadTypes {
+    /// 勾着的几项的 `MsgUnReadType` 下标（升序，设置「消息未读类型」多选框的
+    /// 初值）。
+    #[must_use]
+    pub fn indices(self) -> Vec<usize> {
+        [self.pm, self.reply, self.at, self.like, self.sys_msg]
+            .iter()
+            .enumerate()
+            .filter(|(_, on)| **on)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
     fn is_empty(self) -> bool {
         !(self.pm || self.reply || self.at || self.like || self.sys_msg)
     }
@@ -343,6 +355,17 @@ pub fn up_helper_target(url: Option<&str>, icon: Option<&str>) -> Option<UpHelpe
 mod tests {
     use super::*;
     use crate::im::SessionTarget;
+
+    #[test]
+    fn unread_type_indices() {
+        assert_eq!(MsgUnreadTypes::default().indices(), vec![0, 1, 2, 3, 4]);
+        let t = MsgUnreadTypes {
+            pm: false,
+            like: false,
+            ..MsgUnreadTypes::default()
+        };
+        assert_eq!(t.indices(), vec![1, 2, 4]);
+    }
 
     fn private(talker: i64, unread: UnreadStyle) -> ImSession {
         ImSession {

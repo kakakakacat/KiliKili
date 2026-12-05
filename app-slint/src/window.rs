@@ -25,6 +25,7 @@ use slint::{ComponentHandle, LogicalSize, PhysicalPosition, Weak};
 use crate::store::Store;
 use crate::{AppWindow, Player};
 
+/// 窗口几何是宿主自己的状态（基线的 `windowSize` 等也不进设置项表，#610）。
 const KEY: &str = "window";
 
 /// 窗口至少要有这么大一块（物理像素，宽高各）落在某块屏幕上，才算「看得见」：

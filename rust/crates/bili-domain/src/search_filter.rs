@@ -360,7 +360,7 @@ pub const fn pub_time_custom_default(now: i64, utc_offset_secs: i32) -> PubTimeR
 // Howard Hinnant 的 days_from_civil / civil_from_days（公历，任意年份）。
 // 只为上面「本月 1 日」与「2009-06-26」两处要用，不值得引入日期库。
 
-const fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub(crate) const fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;

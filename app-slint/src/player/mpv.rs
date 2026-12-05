@@ -65,6 +65,8 @@ pub struct MpvPlayer {
     pump: Option<std::thread::JoinHandle<()>>,
     /// 下一次 `Open` 从哪里开始播（毫秒）。切清晰度续播用，见 [`Self::set_next_start`]。
     next_start: Option<u64>,
+    /// 下一次 `Open` 前要设的属性（缓冲），见 [`Self::set_next_options`]。
+    next_options: Vec<(&'static str, String)>,
     /// 视频显示尺寸（`dwidth` 高 32 位、`dheight` 低 32 位），事件线程写、渲染线程读。
     video_size: Arc<AtomicU64>,
     /// 初始化后 mpv 的 `scale` / `cscale` 原值：超分关掉时还原成它们，
@@ -73,11 +75,13 @@ pub struct MpvPlayer {
 }
 
 impl MpvPlayer {
-    /// `hwdec` 沿用 Flutter 桌面默认（`HwDecType.kHwdec` 在非 Android 上是 `auto`）。
+    /// `options` 是按设置算好的初始化选项（`hwdec` 等，见
+    /// `bili_core::prefs::mpv_init_options`），排在固定选项之后、可覆盖它们。
     pub fn new(
         lib: Arc<MpvLib>,
         gate: GenerationGate,
         volume: f32,
+        options: &[(&'static str, String)],
         sink: Box<dyn PlayerEventSink>,
     ) -> Result<Self, String> {
         // SAFETY: 无参数；返回空指针时下面就报错返回。
@@ -86,7 +90,7 @@ impl MpvPlayer {
             return Err("mpv_create 返回空指针".to_owned());
         }
         // init 失败时 Self 没建成、Drop 不会跑，handle 由 init 自己销毁。
-        Self::init(lib, HandlePtr(handle), gate, volume, sink)
+        Self::init(lib, HandlePtr(handle), gate, volume, options, sink)
     }
 
     fn init(
@@ -94,6 +98,7 @@ impl MpvPlayer {
         handle: HandlePtr,
         gate: GenerationGate,
         volume: f32,
+        extra: &[(&'static str, String)],
         sink: Box<dyn PlayerEventSink>,
     ) -> Result<Self, String> {
         let destroy = |lib: &MpvLib, err: String| {
@@ -102,7 +107,9 @@ impl MpvPlayer {
             err
         };
         // 必须在 initialize 之前设：render API 要求 vo=libmpv。
-        let options: [(&str, String); 7] = [
+        // `hwdec` 默认沿用 Flutter 桌面默认（`HwDecType.kHwdec` 在非 Android 上是
+        // `auto`），设置里的值在 `extra` 里覆盖它。
+        let fixed: [(&str, String); 7] = [
             ("vo", "libmpv".to_owned()),
             ("hwdec", "auto".to_owned()),
             ("terminal", "no".to_owned()),
@@ -112,7 +119,7 @@ impl MpvPlayer {
             ("osd-level", "0".to_owned()),
             ("volume", format!("{volume:.0}")),
         ];
-        for (key, value) in &options {
+        for (key, value) in fixed.iter().chain(extra) {
             let set = || -> Result<(), String> {
                 let k = cstr(key)?;
                 let v = cstr(value)?;
@@ -181,6 +188,7 @@ impl MpvPlayer {
             stop,
             pump: Some(pump),
             next_start: None,
+            next_options: Vec::new(),
             video_size,
             default_scalers,
         })
@@ -206,6 +214,12 @@ impl MpvPlayer {
     /// 这么做）。
     pub fn set_next_start(&mut self, ms: Option<u64>) {
         self.next_start = ms;
+    }
+
+    /// 下一次 `Open` 之前设这些属性（缓冲大小 / 时长，基线作为 `loadfile` 的
+    /// 附加选项传）。同 [`Self::set_next_start`]，是适配器自己的方法。
+    pub fn set_next_options(&mut self, options: Vec<(&'static str, String)>) {
+        self.next_options = options;
     }
 
     /// 音量 0–100。ADR-003 的命令集没有音量：它不是 Rust 编排需要知道的播放
@@ -326,6 +340,9 @@ impl PlayerPort for MpvPlayer {
                     |ms| format!("{:.3}", ms as f64 / 1000.0),
                 );
                 self.set_property_string("start", &start)?;
+                for (key, value) in std::mem::take(&mut self.next_options) {
+                    self.set_property_string(key, &value)?;
+                }
                 self.mark(|s| s.awaiting_load = true);
                 let url = bili_core::media_kit_port::media_uri(&source);
                 self.command(&["loadfile", &url, "replace"])

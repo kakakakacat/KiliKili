@@ -9,11 +9,22 @@
 //   服务端不下发，随账号模块（4）再做，到时再改成随列表滚动的头部。
 // - 标签行用 Flickable 横向拖动；鼠标滚轮在 Slint 的 Flickable 上是竖直
 //   方向，所以桌面上要拖动或用触控板横滑。
-// - 「游戏赛事」按钮没做（webview，不在 #342 的范围）；「全部标签」#572 起有了。
+// - 「游戏赛事」（#576）：基线是应用内网页（模块 11 的 webview），这里交给
+//   系统浏览器打开同一个地址。「全部标签」#572 起有了。
+// - 卡片「不感兴趣」（#576）：基线是 SimpleDialog，这里是叠在本页上的对话框。
 
 import { Theme } from "theme.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { TonalButton } from "dyn_cards.slint";
+
+// 「不感兴趣」对话框里的一组反馈（#576，基线 `LiveFeedback`）：标题、副标题、
+// 一排理由。
+export struct LiveFeedbackGroup {
+    title: string,
+    subtitle: string,
+    reasons: [string],
+}
 
 // 由 Rust（src/feeds.rs）写入。
 export global LiveFeed {
@@ -33,6 +44,8 @@ export global LiveFeed {
     in property <bool> first-frame;
     // 换了分区或排序、新列表回来时自增，网格回到顶部。
     in property <int> scroll-top-token;
+    // 点第 i 张卡进直播间（#577）。
+    callback open-room(int);
     // 标签页第一次露面时调；之后再调什么也不做。
     callback activate();
     callback select-area(int);
@@ -40,6 +53,15 @@ export global LiveFeed {
     callback toggle-first-frame();
     // 「全部标签」（#572）。
     callback open-areas();
+    // 「游戏赛事」（#576）。
+    callback open-match();
+    // 卡片「不感兴趣」（#576）：点第 i 张卡的 ⋮ 打开对话框，点第 g 组第 r 个
+    // 理由提交，「取消」或点对话框外关掉。
+    in property <bool> feedback-shown;
+    in property <[LiveFeedbackGroup]> feedback-groups;
+    callback open-feedback(int);
+    callback pick-feedback(int, int);
+    callback close-feedback();
     callback load-more();
     callback retry();
     callback refresh();
@@ -89,6 +111,95 @@ export component ChipRow inherits Flickable {
             selected: i == current;
             clicked => {
                 picked(i);
+            }
+        }
+    }
+}
+
+// 「不感兴趣」对话框（基线 `SimpleDialog`，内边距 (24, 16, 24, 19)）：每组
+// 「标题 \n 副标题」，下面理由按 SearchText 的样子换行排；分隔线下居中「取消」。
+component LiveFeedbackDialog inherits Rectangle {
+    background: #00000066;
+
+    TouchArea {
+        clicked => {
+            LiveFeed.close-feedback();
+        }
+    }
+
+    Rectangle {
+        width: min(400px, root.width - 48px);
+        height: min(body.preferred-height, root.height - 48px);
+        border-radius: 28px;
+        background: Theme.surface-container-low;
+        clip: true;
+        // 吞掉对话框里的点击，免得落到背后关掉它。
+        TouchArea { }
+
+        body := VerticalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 16px;
+            padding-bottom: 19px;
+            for g[gi] in LiveFeed.feedback-groups: VerticalLayout {
+                padding-top: 5px;
+                spacing: 5px;
+                Text {
+                    text: g.title;
+                    font-size: 16px;
+                    font-weight: 500;
+                    color: Theme.on-surface;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: g.subtitle;
+                    font-size: 14px;
+                    color: Theme.outline;
+                    wrap: word-wrap;
+                }
+
+                // 空的 FlexboxLayout 会把最大宽度报成 ≈ 0（#378），放开上限。
+                FlexboxLayout {
+                    spacing: 8px;
+                    max-width: 100000px;
+                    for r[ri] in g.reasons: Rectangle {
+                        width: reason.preferred-width + 16px;
+                        height: 24px;
+                        border-radius: 6px;
+                        background: reason-touch.has-hover ? Theme.hover-fill : Theme.secondary-container;
+                        reason := Text {
+                            text: r;
+                            font-size: 14px;
+                            color: Theme.on-secondary-container;
+                        }
+
+                        reason-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                LiveFeed.pick-feedback(gi, ri);
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 17px;
+                Rectangle {
+                    height: 1px;
+                    background: Theme.outline-variant;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                TonalButton {
+                    text: "取消";
+                    clicked => {
+                        LiveFeed.close-feedback();
+                    }
+                }
             }
         }
     }
@@ -145,6 +256,15 @@ export component LivePage inherits Rectangle {
                 }
             }
 
+            // 「游戏赛事」（基线 Icons.gamepad，#576）。
+            IconToggle {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/gamepad.svg");
+                clicked => {
+                    LiveFeed.open-match();
+                }
+            }
+
             // 「全部标签」（基线 Icons.widgets，#572）。
             IconToggle {
                 y: (parent.height - self.height) / 2;
@@ -175,6 +295,10 @@ export component LivePage inherits Rectangle {
             // Style.cardSpace，主轴与交叉轴都是 8（LivePage 的 gridDelegate）。
             main-spacing: 8px;
             cross-spacing: 8px;
+            tappable: true;
+            tapped(i) => {
+                LiveFeed.open-room(i);
+            }
             items: LiveFeed.items;
             phase: LiveFeed.phase;
             error: LiveFeed.error;
@@ -187,6 +311,11 @@ export component LivePage inherits Rectangle {
             retry => {
                 LiveFeed.retry();
             }
+            more(i) => {
+                LiveFeed.open-feedback(i);
+            }
         }
     }
+
+    if LiveFeed.feedback-shown: LiveFeedbackDialog { }
 }

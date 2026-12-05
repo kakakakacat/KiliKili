@@ -14,7 +14,7 @@
 //!   没有进度条、不能拖动、不变速、不续播、不报观看记录。
 //! - **画质 / 切换路线**：换画质重新取流（基线 `changeQn`）；切线路不重新取流，
 //!   直接按新下标拼地址，并记下协议 / 封装 / 编码名作为以后选流的偏好（基线写
-//!   `SettingBoxKey.liveStream`，这里存在本地存储 [`KEY_STREAM`]）。
+//!   `SettingBoxKey.liveStream`，这里写进同名设置项 [`KEY_STREAM`]）。
 //! - **开播时长**：`bili_core::live_message::live_duration_label`，五分钟刷新一次。
 //! - **进房上报**：「记录观看」槽位已登录且没暂停观看历史时发一次
 //!   `roomEntryAction`（基线 `onInit`），结果不看。
@@ -44,15 +44,19 @@
 //!   聊天区与醒目留言两页切换（基线 `PageView`）；全屏时左下角浮层（基线 `fsSC`）。
 //!   卡片菜单：访问发送者空间、复制 SC 信息、保存为图片（还没迁移，先提示）、
 //!   举报（与举报弹幕共用理由表与对话框，接口 `super_chat_report_request`）。
-//!   显示方式 / 浮层开关 / 宽度 / 缩放 / 透明度的设置随模块 10，现按基线默认值
-//!   （[`SC_MODE`]、[`FS_SC_ENABLED`]、宽 255、缩放与透明度 1）。
+//!   显示方式进房时按设置读（[`SC_MODE_KEY`]，#618）；浮层开关 / 宽度 / 缩放 /
+//!   不透明度也是进房时读（[`FsScPrefs`]，设置页「全屏 SuperChat 设置」#619）。
 //!
 //! - **发弹幕、直播表情与点赞（#569）**：在 [`send`]。
 //! - **贡献榜（#570）**：点顶栏「高能观众(n)」打开，在 [`rank`]。
 //! - **弹幕屏蔽页（#571）**：播放器底栏「屏蔽」打开（页号 51），在 [`dm_block`]。
 //!
-//! 没做的（随后几单或模块 10）：播放信息、定时关闭、置顶、后台播放、仅播音频；
-//! 起播画质与 CDN 覆盖的设置（模块 10，现在用基线默认值、桌面恒按 Wi-Fi）；
+//! - **起播画质与 CDN 覆盖**按设置（#617，`bili_core::prefs::live_quality` /
+//!   `live_cdn_url`，桌面恒按 Wi-Fi）。
+//!
+//! - **定时关闭（#648）**：播放器顶栏按钮，与视频共用，见 `player::shutdown`。
+//!
+//! 没做的（随后几单或模块 10）：播放信息、置顶、后台播放、仅播音频；
 //! 按视频实际宽高判竖屏（基线订阅播放器的 `size`，这里只看取流响应的
 //! `is_portrait`）。
 //!
@@ -83,13 +87,14 @@ use bili_core::live_message::{
     SuperChatCountdown, SuperChatMode,
 };
 use bili_core::live_play::{
-    self, LivePlayPlan, LiveQualityOption, LiveStreamIndex, LiveStreamPref, LiveUnplayable,
+    self, LivePlayPlan, LiveQualityOption, LiveStreamIndex, LiveUnplayable,
 };
 use bili_core::{image_url, live_message, share_link};
 use bili_domain::error::DomainError;
 use bili_domain::live::{LiveMedal, LiveRoomH5, LiveRoomPlayInfo, LiveShieldInfo, LiveStream};
 use bili_domain::live_danmaku::{
     LiveBlockRules, LiveDanmakuMessage, LiveDanmakuToken, LiveEvent, LiveSuperChat,
+    LiveSuperChatUser,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
@@ -105,11 +110,11 @@ use crate::{
 /// 页号（`app.slint` 的 `page`）。与在途的其他单错开，留在 50。
 pub const LIVE_ROOM_PAGE: i32 = 50;
 
-/// 选流偏好的存储键（基线 `SettingBoxKey.liveStream`：协议 / 封装 / 编码名）。
-const KEY_STREAM: &str = "live.stream";
+/// 选流偏好的设置项（基线 `SettingBoxKey.liveStream`：协议 / 封装 / 编码名）。
+const KEY_STREAM: &str = bili_domain::settings::keys::LIVE_STREAM;
 
-/// 观看历史暂停的存储键（同 `history.rs`）。
-const HISTORY_PAUSE_KEY: &str = "history.pause";
+/// 观看历史暂停的设置项（同 `history.rs`）。
+const HISTORY_PAUSE_KEY: &str = bili_domain::settings::keys::HISTORY_PAUSE;
 
 /// 长连接取批的间隔（基线 `LiveMessageSession` 的 `Timer.periodic(100ms)`）。
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -118,8 +123,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// 后续请求直接丢掉，不补发）。
 const SCROLL_THROTTLE: Duration = Duration::from_millis(500);
 
-/// 「显示粉丝勋章」（基线 `Pref.showMedal`，默认开）。设置随模块 10。
-const SHOW_MEDAL: bool = true;
+/// 外观设置「显示粉丝勋章」（#622，基线 `GlobalData().showMedal`，默认开）。
+/// 每次进房间时读（[`show`]）：每条弹幕都要看，不在那里逐条读设置。
+static SHOW_MEDAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// 「@xx」的颜色（基线深色背景下的 primary / inversePrimary，与本页其他强调色
 /// 同一个粉色）。
@@ -131,12 +137,37 @@ const UEMOTE_PX: f32 = 162.0;
 /// 移动端才有「分享直播间」（基线 `PlatformUtils.isMobile`）。
 const SYSTEM_SHARE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
-/// 醒目留言显示方式（基线 `Pref.superChatType`，默认「有效时间内显示」）。
-/// 设置界面随模块 10。
-const SC_MODE: SuperChatMode = SuperChatMode::Valid;
+/// 醒目留言显示方式的设置项（基线 `Pref.superChatType`，默认「有效时间内
+/// 显示」；设置页「播放器设置」#618）。进房时读一次（基线
+/// `LiveRoomController` 创建时读），存在 `State::sc_mode`。
+const SC_MODE_KEY: &str = "superChatType";
 
-/// 「全屏时显示醒目留言浮层」（基线 `Pref.enableFullScreenSC`，默认开）。设置随模块 10。
-const FS_SC_ENABLED: bool = true;
+/// 全屏醒目留言浮层的设置（基线 `Pref.enableFullScreenSC` / `fullScreenSCWidth` /
+/// `fullScreenSCScale` / `fullScreenSCOpacity`；设置页「全屏 SuperChat 设置」
+/// #619，`settings/fs_sc.rs`）。基线在直播间控制器 / 页面创建时读一次。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FsScPrefs {
+    pub enabled: bool,
+    pub width: f64,
+    pub scale: f64,
+    pub opacity: f64,
+}
+
+impl FsScPrefs {
+    pub const ENABLED_KEY: &str = "enableFullScreenSC";
+    pub const WIDTH_KEY: &str = "fullScreenSCWidth";
+    pub const SCALE_KEY: &str = "fullScreenSCScale";
+    pub const OPACITY_KEY: &str = "fullScreenSCOpacity";
+
+    pub fn read(s: &bili_domain::settings::Settings) -> Self {
+        Self {
+            enabled: s.bool(Self::ENABLED_KEY),
+            width: s.double(Self::WIDTH_KEY),
+            scale: s.double(Self::SCALE_KEY),
+            opacity: s.double(Self::OPACITY_KEY),
+        }
+    }
+}
 
 /// 醒目留言倒计时的步长（基线 `SuperChatCard` 的 `Timer.periodic(1s)`）。
 const SC_TICK: Duration = Duration::from_secs(1);
@@ -171,6 +202,10 @@ struct State {
     covers: Arc<Covers>,
     session: Arc<Session>,
     store: std::rc::Rc<Store>,
+    /// 醒目留言显示方式（进房时读设置，见 [`SC_MODE_KEY`]）。
+    sc_mode: SuperChatMode,
+    /// 全屏醒目留言浮层开关（进房时读，见 [`FsScPrefs`]）。
+    fs_sc_enabled: bool,
 
     /// 打开时用的房间号（返回栈按它认）；0 = 没打开。
     opened: i64,
@@ -295,7 +330,6 @@ pub fn install(
     ui.on_sc_menu_pick(sc_menu_pick);
     ui.on_sc_menu_close(close_sc_menu);
     ui.on_sc_close_overlay(close_fs_sc);
-    ui.set_show_sc(SC_MODE.shows());
     let chat = Rc::new(VecModel::<LiveChatRow>::default());
     ui.set_chat(ModelRc::from(chat.clone()));
     let sc_model = Rc::new(VecModel::<LiveScCard>::default());
@@ -314,6 +348,8 @@ pub fn install(
         covers,
         session,
         store,
+        sc_mode: SuperChatMode::default(),
+        fs_sc_enabled: true,
         opened: 0,
         room_id: 0,
         generation: 0,
@@ -425,6 +461,23 @@ fn show(room_id: i64) {
     let job = with_state(|s| {
         s.opened = room_id;
         s.room_id = room_id;
+        let settings = s.store.settings();
+        s.sc_mode = SuperChatMode::from_index(settings.int(SC_MODE_KEY));
+        let fs = FsScPrefs::read(&settings);
+        s.fs_sc_enabled = fs.enabled;
+        SHOW_MEDAL.store(
+            settings.bool("showMedal"),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<LiveRoom>();
+            #[allow(clippy::cast_possible_truncation)] // 界面尺寸与比例
+            {
+                ui.set_fs_sc_width(fs.width as f32);
+                ui.set_fs_sc_scale(fs.scale as f32);
+                ui.set_fs_sc_opacity(fs.opacity as f32);
+            }
+        }
         s.generation += 1;
         s.active = true;
         s.h5 = None;
@@ -457,6 +510,7 @@ fn show(room_id: i64) {
         start_sc_timer(s);
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<LiveRoom>();
+            ui.set_show_sc(s.sc_mode.shows());
             ui.set_sc_page(false);
             ui.set_sc_menu_open(false);
             ui.set_fs_sc_open(false);
@@ -475,7 +529,7 @@ fn show(room_id: i64) {
             ui.set_routes_open(false);
             app.global::<Player>().set_title(SharedString::new());
         }
-        let paused = s.store.get::<bool>(HISTORY_PAUSE_KEY).unwrap_or(false);
+        let paused = s.store.settings().bool(HISTORY_PAUSE_KEY);
         (s.generation, s.rt.clone(), s.session.clone(), paused)
     });
     let Some((generation, rt, session, paused)) = job else {
@@ -502,12 +556,13 @@ fn query_url() {
         }
         s.play_request += 1;
         // 桌面端基线在构造时就用 `Pref.liveQuality` 填好当前画质，等于恒按
-        // Wi-Fi；起播画质的设置随模块 10。
+        // Wi-Fi（#617 起按设置）。
+        let settings = s.store.settings();
         let qn = live_play::request_quality(
             s.current_qn,
             true,
-            live_play::DEFAULT_LIVE_QUALITY,
-            live_play::DEFAULT_LIVE_QUALITY_CELLULAR,
+            bili_core::prefs::live_quality(&settings, false),
+            bili_core::prefs::live_quality(&settings, true),
         );
         Some((
             s.generation,
@@ -565,12 +620,11 @@ fn on_play_info(generation: u64, request: u64, result: Result<LiveRoomPlayInfo, 
             Ok(info) => info,
             Err(e) => return Some(Err(e)),
         };
-        let pref = s
-            .store
-            .get::<Vec<String>>(KEY_STREAM)
-            .and_then(|parts| LiveStreamPref::from_parts(&parts));
-        // CDN 覆盖（基线 `Pref.liveCdnUrl`）的设置随模块 10，默认不覆盖。
-        let plan = match live_play::plan_live_play(&info, pref.as_ref(), s.index, None) {
+        let settings = s.store.settings();
+        let pref = bili_core::prefs::live_stream_pref(&settings);
+        // CDN 覆盖（基线 `Pref.liveCdnUrl`，#617 起按设置）。
+        let cdn = bili_core::prefs::live_cdn_url(&settings);
+        let plan = match live_play::plan_live_play(&info, pref.as_ref(), s.index, cdn.as_deref()) {
             Ok(plan) => plan,
             Err(e) => return Some(Err(unplayable_text(e).to_owned())),
         };
@@ -734,7 +788,7 @@ fn pick_route(row: usize) {
             return None;
         }
         if let Some(pref) = live_play::route_pref(&s.streams, at) {
-            s.store.set(KEY_STREAM, &pref.to_parts());
+            s.store.set_setting(KEY_STREAM, pref.to_parts().to_vec());
         }
         let plan = live_play::live_play_plan(&s.streams, at, None)?;
         if let Some(app) = s.window.upgrade() {
@@ -927,10 +981,11 @@ fn start_msg() {
             s.session.clone(),
             s.room_id,
             empty,
+            s.sc_mode.shows(),
         ))
     })
     .flatten();
-    let Some((generation, rt, session, room_id, empty)) = job else {
+    let Some((generation, rt, session, room_id, empty, show_sc)) = job else {
         return;
     };
     let token_session = session.clone();
@@ -938,7 +993,7 @@ fn start_msg() {
         let result = fetch_token(&token_session, room_id).await;
         let _ = slint::invoke_from_event_loop(move || on_token(generation, room_id, result));
     });
-    if empty && SC_MODE.shows() {
+    if empty && show_sc {
         // 基线 `getSuperChatMsg`：与历史弹幕一起，只在聊天区为空时取。
         let session = session.clone();
         rt.spawn(async move {
@@ -1072,7 +1127,8 @@ fn on_sc_list(generation: u64, result: Result<Vec<LiveSuperChat>, DomainError>) 
         let now = chrono::Local::now().timestamp();
         let offset = utc_offset();
         for sc in list {
-            let card = sc_card(s, &sc, super_chat_countdown(sc.end_time, now), offset);
+            let countdown = super_chat_countdown(s.sc_mode, sc.end_time, now);
+            let card = sc_card(s, &sc, countdown, offset);
             s.sc_model.push(card);
             s.sc_list.push(ScEntry {
                 data: sc,
@@ -1118,8 +1174,8 @@ fn poll_msg() {
 
 fn on_event(s: &mut State, event: &LiveEvent, now_secs: i64) {
     let entry = DanmakuEntryOptions {
-        // 「屏蔽彩色弹幕」的设置随模块 10，默认关。
-        block_colorful: false,
+        // 「屏蔽彩色弹幕」（#620，`danmakuBlockType` 含 6）。
+        block_colorful: crate::danmaku::block_colorful(),
         self_mid: s.self_mid,
     };
     let fullscreen = fs_sc_context(s);
@@ -1164,8 +1220,8 @@ fn fs_sc_context(s: &State) -> FullscreenSuperChatContext {
         )
     });
     FullscreenSuperChatContext {
-        mode: SC_MODE,
-        enabled: FS_SC_ENABLED,
+        mode: s.sc_mode,
+        enabled: s.fs_sc_enabled,
         in_system_pip: false,
         show_danmaku,
         is_fullscreen,
@@ -1370,7 +1426,7 @@ fn danmaku_row(s: &mut State, msg: &LiveDanmakuMessage, scale: f32) -> LiveChatR
 /// 粉丝勋章（基线 `MedalWidget.fromMedalInfo`：名字、等级、两种颜色缺一个就抛，
 /// 外面 catch 住不显示）。
 fn medal(m: Option<&LiveMedal>) -> (String, String, slint::Color, slint::Color) {
-    if !SHOW_MEDAL {
+    if !SHOW_MEDAL.load(std::sync::atomic::Ordering::Relaxed) {
         return medal_parts(None);
     }
     medal_parts(m)
@@ -1810,9 +1866,47 @@ fn utc_offset() -> i64 {
     i64::from(chrono::Local::now().offset().local_minus_utc())
 }
 
-/// 醒目留言页的卡片此刻的倒计时（显示方式按 [`SC_MODE`]）。
-fn super_chat_countdown(display_end: i64, now: i64) -> SuperChatCountdown {
-    live_message::super_chat_countdown(SC_MODE, display_end, now)
+/// 醒目留言页的卡片此刻的倒计时（显示方式按 `State::sc_mode`）。
+fn super_chat_countdown(mode: SuperChatMode, display_end: i64, now: i64) -> SuperChatCountdown {
+    live_message::super_chat_countdown(mode, display_end, now)
+}
+
+/// 设置页「全屏 SuperChat 设置」的预览卡（#619，基线 `LiveSuperChatState.random`
+/// 摆成常驻样式的 `SuperChatCard`）：固定的颜色与文案，勋章等级随机。没有头像。
+pub fn preview_sc_card() -> LiveScCard {
+    let now = chrono::Utc::now().timestamp();
+    let nanos = i64::from(chrono::Utc::now().timestamp_subsec_nanos());
+    let sc = LiveSuperChat {
+        id: nanos,
+        uid: 0,
+        price: 66,
+        background_image: None,
+        background_color: "#EDF5FF".to_owned(),
+        background_bottom_color: "#2A60B2".to_owned(),
+        background_price_color: "#7497CD".to_owned(),
+        message_font_color: "#FFFFFF".to_owned(),
+        start_time: now,
+        end_time: now + 5,
+        message: "这是一条用于预览的醒目留言。".to_owned(),
+        token: String::new(),
+        ts: now,
+        user_info: LiveSuperChatUser {
+            face: String::new(),
+            face_frame: None,
+            uname: "UNAME".to_owned(),
+            name_color: "#000000".to_owned(),
+        },
+        medal: Some(LiveMedal {
+            name: Some("Medal".to_owned()),
+            level: Some(nanos % 40),
+            id: Some(123),
+            ruid: Some(456),
+            color_start: Some("#4C7DFF99".to_owned()),
+            color_text: Some("#FFFFFF".to_owned()),
+        }),
+        room_id: nanos,
+    };
+    superchat::card(&sc, SuperChatCountdown::Persistent, utc_offset(), |_| None)
 }
 
 /// 摆一张卡，顺手把要用的图排上加载。
@@ -1835,7 +1929,8 @@ fn sc_card(
 /// 列表最前、进聊天区；`fullscreen_end` 有值时上全屏浮层（替换掉原来那条）。
 fn add_super_chat(s: &mut State, sc: LiveSuperChat, fullscreen_end: Option<i64>, now: i64) {
     let offset = utc_offset();
-    let card = sc_card(s, &sc, super_chat_countdown(sc.end_time, now), offset);
+    let countdown = super_chat_countdown(s.sc_mode, sc.end_time, now);
+    let card = sc_card(s, &sc, countdown, offset);
     s.sc_model.insert(0, card);
     s.sc_list.insert(
         0,
@@ -1860,7 +1955,7 @@ fn add_super_chat(s: &mut State, sc: LiveSuperChat, fullscreen_end: Option<i64>,
 }
 
 fn start_sc_timer(s: &mut State) {
-    if !SC_MODE.shows() {
+    if !s.sc_mode.shows() {
         return;
     }
     let timer = slint::Timer::default();
@@ -1876,12 +1971,13 @@ fn sc_tick() {
         let now = chrono::Local::now().timestamp();
         let offset = utc_offset();
         let menu_id = s.sc_menu.as_ref().map(|m| m.id);
+        let mode = s.sc_mode;
         let mut any_expired = false;
         for (i, entry) in s.sc_list.iter_mut().enumerate() {
             if entry.expired || Some(entry.data.id) == menu_id {
                 continue;
             }
-            let countdown = super_chat_countdown(entry.data.end_time, now);
+            let countdown = super_chat_countdown(mode, entry.data.end_time, now);
             if countdown == SuperChatCountdown::Expired {
                 entry.expired = true;
                 any_expired = true;
@@ -2097,6 +2193,8 @@ pub fn debug_run(app: &AppWindow, action: &str) {
         || dm_block::debug_run(action)
         || crate::feeds::live_area::debug_run(action)
         || crate::feeds::live_area_detail::debug_run(action)
+        || crate::feeds::live_feedback::debug_run(action)
+        || crate::feeds::live_search::debug_run(action)
     {
         return;
     }

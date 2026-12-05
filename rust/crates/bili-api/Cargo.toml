@@ -20,7 +20,11 @@ prost.workspace = true
 bili-domain = { path = "../bili-domain" }
 bili-core = { path = "../bili-core" }
 bili-protocol = { path = "../bili-protocol" }
+# 离线缓存任务引擎（#644）：条目与 index.json 的读写。
+bili-store = { path = "../bili-store" }
 percent-encoding = "2.3"
+# WebDAV 的 Digest 认证（#613）。bili-protocol 的 App 签名已经在用同一版本。
+md-5 = "0.10"
 reqwest = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true

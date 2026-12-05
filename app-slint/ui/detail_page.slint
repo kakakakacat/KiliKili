@@ -35,8 +35,8 @@ export struct PartRow {
     bvid: string,
 }
 
-// 分享菜单的四个动作（#389）。
-export enum ShareAction { copy, copy-precise, open-external, system, dynamic }
+// 分享菜单的动作（#389；分享至动态 #499、分享至消息 #560）。
+export enum ShareAction { copy, copy-precise, open-external, system, dynamic, message }
 
 // 由 Rust（src/detail.rs）写入。
 export global DetailFeed {
@@ -91,6 +91,10 @@ export global DetailFeed {
     // 0 简介、1 评论（#382）。放在全局里是为了调试入口 `KK_DETAIL_TAB` 能设。
     in-out property <int> tab: 0;
     in property <FeedPhase> related-phase: FeedPhase.loading;
+    // 设置「视频页显示相关视频」（#618，基线 `showRelatedVideo`）：关了不取、不摆。
+    in property <bool> show-related: true;
+    // 设置「显示视频评论」（#621，基线 `showVideoReply`）：关了只有「简介」标签。
+    in property <bool> show-reply: true;
 
     callback retry();
     callback refresh();
@@ -246,7 +250,7 @@ component ShareButton inherits ActionItem {
 
     menu := PopupWindow {
         width: 200px;
-        height: (2 + (DetailFeed.share-system ? 1 : 0) + (DetailFeed.share-login ? 1 : 0)) * 40px + 16px;
+        height: (2 + (DetailFeed.share-system ? 1 : 0) + (DetailFeed.share-login ? 2 : 0)) * 40px + 16px;
         x: root.width - self.width;
         y: root.height;
         Rectangle {
@@ -306,6 +310,13 @@ component ShareButton inherits ActionItem {
                     text: "分享至动态";
                     clicked => {
                         DetailFeed.share-run(ShareAction.dynamic);
+                    }
+                }
+
+                if DetailFeed.share-login: ShareRow {
+                    text: "分享至消息";
+                    clicked => {
+                        DetailFeed.share-run(ShareAction.message);
                     }
                 }
             }
@@ -760,7 +771,7 @@ component Tabs inherits HorizontalLayout {
     height: 42px;
     padding-left: 4px;
     alignment: start;
-    for label[i] in ["简介", "评论 " + ReplyFeed.count]: Rectangle {
+    for label[i] in DetailFeed.show-reply ? ["简介", "评论 " + ReplyFeed.count] : ["简介"]: Rectangle {
         width: tab-text.preferred-width + 28px;
         tab-text := Text {
             text: label;
@@ -917,7 +928,8 @@ export component DetailPage inherits Rectangle {
                 }
 
                 side-col := ScrollView {
-                    width: 380px;
+                    visible: DetailFeed.show-related;
+                    width: DetailFeed.show-related ? 380px : 0px;
                     content-height: side-content.preferred-height;
                     side-content := RelatedList {
                         width: side-col.width;
@@ -940,7 +952,7 @@ export component DetailPage inherits Rectangle {
                     }
 
                     if root.tab == 0: Intro { }
-                    if root.tab == 0: RelatedList { }
+                    if root.tab == 0 && DetailFeed.show-related: RelatedList { }
                     if root.tab == 1: ReplyList { }
                 }
 

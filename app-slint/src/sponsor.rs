@@ -45,11 +45,12 @@ use crate::{
     SponsorPrompt,
 };
 
-const KEY_ENABLED: &str = "sponsor_block.enabled";
+/// 空降助手开关（基线 `Pref.enableSponsorBlock`）。
+const KEY_ENABLED: &str = bili_domain::settings::keys::ENABLE_SPONSOR_BLOCK;
 /// 本地 SponsorBlock 用户 ID（基线 `Pref.blockUserID`），第一次用到时生成。
-const KEY_USER_ID: &str = "sponsor_block.user_id";
+const KEY_USER_ID: &str = bili_domain::settings::keys::BLOCK_USER_ID;
 /// 「跳过计数上报」开关（基线 `Pref.blockTrack`）。没有设置页之前只能改存储。
-const KEY_TRACK: &str = "sponsor_block.track";
+const KEY_TRACK: &str = bili_domain::settings::keys::BLOCK_TRACK;
 
 /// 动作名称，下标与 `submit::ACTIONS` 一一对应（基线 `ActionType.title`）。
 const ACTION_TITLES: [&str; 4] = ["跳过", "静音", "整个视频", "精彩时刻"];
@@ -169,8 +170,9 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 }
 
 pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
-    let enabled = store.get(KEY_ENABLED).unwrap_or(false);
-    let track = store.get(KEY_TRACK).unwrap_or(!cfg!(debug_assertions));
+    let settings = store.settings();
+    let enabled = settings.bool(KEY_ENABLED);
+    let track = settings.bool(KEY_TRACK);
     app.global::<Sponsor>().set_enabled(enabled);
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(State {
@@ -290,7 +292,7 @@ fn sec(ms: i64) -> f64 {
 }
 
 /// 上游 wiki 要求的公用头（基线 `RustSponsorBlock._context`）。
-fn request_context() -> RequestContext {
+pub(crate) fn request_context() -> RequestContext {
     RequestContext {
         base_url: String::new(),
         cookie: None,
@@ -310,7 +312,8 @@ fn request_context() -> RequestContext {
 fn user_id(s: &State) -> String {
     if let Some(id) = s
         .store
-        .get::<String>(KEY_USER_ID)
+        .settings()
+        .opt_string(KEY_USER_ID)
         .filter(|id| !id.is_empty())
     {
         return id;
@@ -325,7 +328,7 @@ fn user_id(s: &State) -> String {
         bytes = nanos.to_le_bytes();
     }
     let id = submit::user_id_from_bytes(bytes);
-    s.store.set(KEY_USER_ID, &id);
+    s.store.set_setting(KEY_USER_ID, id.as_str());
     id
 }
 
@@ -370,7 +373,7 @@ fn reset(s: &mut State) {
 fn toggle() {
     with_state(|s| {
         s.enabled = !s.enabled;
-        s.store.set(KEY_ENABLED, &s.enabled);
+        s.store.set_setting(KEY_ENABLED, s.enabled);
         if let Some(app) = s.app.upgrade() {
             app.global::<Sponsor>().set_enabled(s.enabled);
         }

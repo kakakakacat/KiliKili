@@ -253,6 +253,7 @@ ios, macos, windows, linux]`，再逐个核对 `needs.*.result`。`app-slint`
 指针事件，覆盖评论正文宽窄重排、链接命中和两行预览裁剪、字宽与 Slint Text 的对比及 RTL 链接命中，无需显示器或联网。
 `KK_TEXT_SNAPSHOT=<PNG路径> cargo test --test reply_text real_text_metrics` 可在
 同一夹具上用软件渲染器出图；出图仍需人工检查观感，不把它算成跨平台验收。
+2026-12-04（#663）起这条作业只编行号表（`CARGO_PROFILE_DEV_DEBUG` / `CARGO_PROFILE_TEST_DEBUG=line-tables-only`），完整调试信息会把托管 runner 撑到收 shutdown 信号。
 和 rust / flutter / proto / android 一样是必需项，不在放宽范围内。真正的回归在被聚合的工作流
 里，在门里重跑一遍只会让同一份测试跑两次。`rust.yml` 与 `flutter-test.yml`
 为此改成纯 `workflow_call`，只由 ci.yml 调用，不再自己监听事件。

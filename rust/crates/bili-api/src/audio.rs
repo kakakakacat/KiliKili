@@ -13,6 +13,7 @@ use bili_domain::{
         AudioArchive, AudioDetail, AudioOwner, AudioPart, AudioPlayItem, AudioPlayback,
         AudioPlaylist, AudioStat, AudioVolume, AudioWriteReply,
     },
+    audio_queue::{AudioPlaylistQuery, AudioPlaylistSource},
     error::{DomainError, ErrorKind},
 };
 use bili_grpc::bilibili::{
@@ -40,6 +41,30 @@ pub struct AudioPlaylistRequest {
     pub extra_id: Option<i64>,
     pub next: Option<String>,
     pub order: i32,
+}
+
+impl From<AudioPlayItem> for AudioRequestItem {
+    fn from(item: AudioPlayItem) -> Self {
+        Self {
+            oid: item.oid,
+            sub_id: item.sub_id,
+            item_type: item.item_type,
+        }
+    }
+}
+
+/// 音频页状态机（`bili_domain::audio_queue`）给出的列表请求。
+impl From<AudioPlaylistQuery> for AudioPlaylistRequest {
+    fn from(q: AudioPlaylistQuery) -> Self {
+        Self {
+            id: q.id,
+            anchor: q.anchor.map(Into::into),
+            source: q.source.map(AudioPlaylistSource::code),
+            extra_id: q.extra_id,
+            next: q.next,
+            order: q.order.code(),
+        }
+    }
 }
 
 impl From<AudioRequestItem> for pb::PlayItem {

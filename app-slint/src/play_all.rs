@@ -40,18 +40,19 @@ use crate::session::{Session, api};
 use crate::store::Store;
 use crate::{AppWindow, PlayAll, PlayAllRow};
 
-/// 本地存储里「播放顺序」的键（值是基线 `PlayRepeat` 的下标）。
-const REPEAT_KEY: &str = "play_repeat";
+/// 「播放顺序」的设置项（值是基线 `PlayRepeat` 的下标）。
+const REPEAT_KEY: &str = bili_domain::settings::keys::PLAY_REPEAT;
 
-/// 「播放顺序」各档的文案（文案留在宿主，顺序同 `PlayRepeat::ALL`）。
+/// 「播放顺序」各档的文案（文案留在宿主，顺序同 `PlayRepeat::ALL`；设置页
+/// 「播放器设置」的弹出选择也用它）。
+pub const REPEAT_LABELS: [&str; 5] = ["播完暂停", "顺序播放", "单个循环", "列表循环", "自动连播"];
+
 fn repeat_text(r: PlayRepeat) -> &'static str {
-    match r {
-        PlayRepeat::Pause => "播完暂停",
-        PlayRepeat::ListOrder => "顺序播放",
-        PlayRepeat::SingleCycle => "单个循环",
-        PlayRepeat::ListCycle => "列表循环",
-        PlayRepeat::AutoPlayRelated => "自动连播",
-    }
+    usize::try_from(r.index())
+        .ok()
+        .and_then(|i| REPEAT_LABELS.get(i))
+        .copied()
+        .unwrap_or_default()
 }
 
 /// 列表来源（基线 `extraArguments` 里那几项）。
@@ -117,10 +118,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     ui.on_previous(|| load(MediaListLoad::Previous));
     ui.on_reverse(reverse);
     ui.on_cycle_repeat(cycle_repeat);
-    let repeat = store
-        .get::<i64>(REPEAT_KEY)
-        .map(PlayRepeat::from_index)
-        .unwrap_or_default();
+    let repeat = store.settings().play_repeat();
     ui.set_repeat_text(repeat_text(repeat).into());
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -559,7 +557,7 @@ fn cycle_repeat() {
     with_state(|s| {
         let i = (s.repeat.index() + 1) % i64::try_from(PlayRepeat::ALL.len()).unwrap_or(1);
         s.repeat = PlayRepeat::from_index(i);
-        s.store.set(REPEAT_KEY, &s.repeat.index());
+        s.store.set_setting(REPEAT_KEY, s.repeat.index());
         if let Some(app) = s.window.upgrade() {
             let text = repeat_text(s.repeat);
             app.global::<PlayAll>().set_repeat_text(text.into());
@@ -600,6 +598,18 @@ pub fn list_view(bvid: &str) -> Option<ListView> {
     .flatten()
 }
 
+/// 设置页（「播放器设置」#618）改了「播放顺序」：按存的值重摆。
+pub fn reload_repeat() {
+    with_state(|s| {
+        s.repeat = s.store.settings().play_repeat();
+        if let Some(app) = s.window.upgrade() {
+            app.global::<PlayAll>()
+                .set_repeat_text(repeat_text(s.repeat).into());
+        }
+    });
+    crate::episodes::schedule();
+}
+
 /// 当前的「播放顺序」。
 pub fn repeat() -> PlayRepeat {
     with_state(|s| s.repeat).unwrap_or_default()
@@ -613,6 +623,10 @@ pub fn load_more() {
 /// 播完了一次（播放器通知）：按「播放顺序」决定接着做什么（基线
 /// `VideoDetailPage` 的 `onComplete` + `nextPlay`）。
 pub fn on_ended() {
+    // 定时关闭在等「播完再停」（#648，基线 `isWaiting` 优先于播放顺序）。
+    if crate::player::shutdown::on_ended() {
+        return;
+    }
     let repeat = repeat();
     if repeat == PlayRepeat::SingleCycle {
         crate::detail::replay();

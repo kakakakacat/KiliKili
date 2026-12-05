@@ -24,6 +24,8 @@
 //! - `KK_SEARCH=词`：配合 `KK_PAGE=3` 填搜索框（验联想词），配合
 //!   `KK_PAGE=4` 直接打开结果页（验标签与筛选）。
 //! - `KK_STORE=路径`：本地存储用这个文件，出图时别碰真实的搜索历史（`store.rs`）。
+//!   错误日志（#614）也跟着放到同目录；`KK_NAV=…:error-log-demo|error-log-read|error-log-clear`
+//!   记一条 / 读出 / 清空（`error_log.rs`）。
 //! - `KK_PLAY=<bvid>`：启动后直接打开全窗口播放页（#370），`KK_PLAY_CID`
 //!   指定分 P；`KK_PLAYER_LOG=1` 每秒打印一行后端报告的播放位置；
 //!   `KK_PLAY_PAUSE_MS=n` 播到 n 毫秒暂停一次（出图时露出控制层）；
@@ -52,6 +54,7 @@
 //!   `accounts` 打开账号管理页（#409），`account=动作` 操作它（见
 //!   `accounts::debug_run`，`assign=槽位:第几个` 的冒号与 `KK_NAV` 的分隔不冲突，
 //!   只按第一个冒号切）。
+//!   `settings` 打开设置首页，`settings-…` 见 `settings::debug_run`（#615）。
 //!   `devices` 打开登录设备页，`log=n` 打开
 //!   第 n 种日志（0 登录记录、1 硬币记录、2 经验记录，#412）。
 //!   `mine` 打开「我的」页，`incognito` 点一下它的无痕按钮（#421；横条用
@@ -128,6 +131,8 @@
 //!   `KK_CREDENTIALS=文件` 换一份凭据文件（见 `credentials.rs`）。
 //! - `KK_CACHE_DIR=目录`：封面磁盘缓存放这里（`disk_cache.rs`），验冷启动或别碰
 //!   真实缓存时用。
+//!   `KK_NAV=…:upkeep-cache|upkeep-clear|upkeep-update|upkeep-cdn` 跑缓存大小 /
+//!   清除、检查更新与 CDN 测速（#611，`upkeep.rs`）。
 //! - `KK_DYN_FIXTURE=文件`：动态页（#490）不发请求、当作已登录，摆这份
 //!   `feed/all` 响应（出图用），配合 `KK_NAV=…:dyn`、`dyn-tab=n`。
 //! - `KK_VOTE_FIXTURE=文件`：投票面板（#491）不发请求，摆这份 `vote_info` 响应，
@@ -145,6 +150,8 @@
 //! - 空间动态 / 我的动态 / 空间搜索的动态（#499）：`space=<mid>,space-tab=n` 切到
 //!   「动态」标签、`space-dyn-more`、`my-dyn`、`space-search=词,space-search-tab=1`；
 //!   `KK_SPACE_DYN_FIXTURE=文件` 让这三处不发请求，摆这份 `feed/space` 响应。
+//! - 离线缓存（#643，`download.rs`）：`download-scan` 扫下载目录并打印分组、
+//!   `download-path=<目录>` 设缓存路径后重扫、`download-path-reset` 回默认后重扫。
 //! - 话题（#496）：`topic=<话题 id>`、`topic-sort=k`、`topic-unfold`、
 //!   `topic-action=k`（0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人）；
 //!   话题推荐 `topic-rcmd`、`topic-rcmd-open=n`；`dyn-topic=n` 点第 n 条卡片的
@@ -162,6 +169,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+mod antifraud;
 mod article;
 mod blacklist;
 mod cast;
@@ -170,6 +178,7 @@ mod credentials;
 mod danmaku;
 mod detail;
 mod disk_cache;
+mod download;
 mod dyn_detail;
 mod dyn_feed;
 mod dyn_menu;
@@ -178,6 +187,7 @@ mod dyn_publish;
 mod dyn_up;
 mod dyn_vote;
 mod episodes;
+mod error_log;
 mod fav;
 mod fav_detail;
 mod fav_edit;
@@ -216,6 +226,7 @@ mod retry;
 mod search;
 mod search_result;
 mod session;
+mod settings;
 mod share;
 mod space;
 mod space_action;
@@ -234,6 +245,7 @@ mod sub;
 mod theme;
 mod toast;
 mod topic;
+mod upkeep;
 mod user_logs;
 mod whisper;
 mod window;
@@ -292,10 +304,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         feeds::debug_select_live_area(n);
     }
     let store = std::rc::Rc::new(store::Store::open());
+    // 错误日志（#614）：开关重启生效，越早装 panic hook 越好。
+    error_log::install(&store);
     theme::install(&app, store.clone());
     window::install(&app, store.clone());
+    download::install(store.clone());
     let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
     let session = std::sync::Arc::new(session::Session::new(credentials));
+    // 离线缓存任务引擎（#644）。
+    download::install_engine(rt.handle().clone(), session.clone());
     // 本地屏蔽集合要在首页取数之前读出来（#431）。
     blacklist::install(
         &app,
@@ -322,8 +339,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
+    antifraud::install(&app, rt.handle().clone(), session.clone(), store.clone());
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());
+    settings::install(&app, rt.handle().clone(), session.clone(), store.clone());
     user_logs::install(&app, rt.handle().clone(), session.clone());
     // 「我的」页要知道评论记录开没开（入口按钮），先装（#432）。
     my_reply::install(
@@ -405,6 +424,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store.clone(),
     );
+    upkeep::install(rt.handle().clone(), session.clone(), &store, &covers);
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
@@ -515,25 +535,44 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     debug_keys(&app, k);
                 }
+            } else if action.starts_with("download-") {
+                // 离线缓存目录（#643）。
+                download::debug_run(&action);
             } else if let Some(id) = action.strip_prefix("live=") {
                 // 直播间（#566）。
                 if let Ok(id) = id.parse() {
                     live_room::open_live_room(id);
                 }
+            } else if action.starts_with("error-log-") {
+                // 错误日志（#614，见 `error_log.rs`）。
+                error_log::debug_run(&action);
             } else if action.starts_with("live-") {
                 if let Some(app) = weak.upgrade() {
                     live_room::debug_run(&app, &action);
+                }
+            } else if action.starts_with("upkeep-") {
+                // 缓存大小 / 清除、检查更新、CDN 测速（#611，见 `upkeep.rs`）。
+                if let Some(app) = weak.upgrade() {
+                    upkeep::debug_run(&app, &action);
                 }
             } else if let Some(a) = action.strip_prefix("share=") {
                 // 分享菜单（#389）：`menu` 弹出菜单出图，其余直接执行并读回剪贴板。
                 if let Some(app) = weak.upgrade() {
                     share::debug_run(&app, a);
                 }
+            } else if let Some(a) = action.strip_prefix("antifraud=") {
+                // 反诈检查结论框（#612）：`reply` / `ban` / `dyn`，不发请求。
+                antifraud::debug_run(a);
             } else if let Some(a) = action.strip_prefix("reply=") {
                 // 评论写操作的面板（#386）：`compose` / `emote` / `menu=n` /
                 // `report=n` / `delete=n`，只开面板、不发请求。
                 if let Some(app) = weak.upgrade() {
                     reply_write::debug_run(&app, a);
+                }
+            } else if action.starts_with("shutdown") {
+                // 定时关闭（#648），见 `player::shutdown::debug_run`。
+                if let Some(app) = weak.upgrade() {
+                    player::shutdown::debug_run(&app, &action);
                 }
             } else if action == "sponsor-post" {
                 // 打开空降助手的提交面板（#388 出图用）。
@@ -695,6 +734,8 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 黑名单（#431），见 `blacklist::debug_run`。
                 blacklist::debug_run(rest);
+            } else if settings::debug_run(&action) {
+                // 设置首页与通用控件（#615），见 `settings::debug_run`。
             } else if whisper::debug_run(&action) {
                 // 消息页（#553），见 `whisper::debug_run`。
             } else if msg_feed::debug_run(&action) {

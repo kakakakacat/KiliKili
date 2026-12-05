@@ -5,13 +5,18 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "凭据与设备标识的本地持久化（ADR-005）：格式、原子落盘、坏文件留底、从 Flutter 导出导入。两个宿主共用。"
+description = "凭据与设备标识的本地持久化（ADR-005）：格式、原子落盘、坏文件留底、从 Flutter 导出导入；设置的 JSON 形状与导出导入（#610）。两个宿主共用。"
 
 [dependencies]
 bili-domain = { path = "../bili-domain" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# 全部数据归档（#613）是 zip：只开 deflate（flate2 已在依赖树里，经 reqwest
+# 的 gzip），不带 bzip2 / zstd / aes 等基线归档用不到的编解码。
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# 只为给 zip 的 deflate 选纯 Rust 后端（miniz_oxide，与 reqwest 那份同一个）。
+flate2 = "1"
 
 [lints]
 workspace = true

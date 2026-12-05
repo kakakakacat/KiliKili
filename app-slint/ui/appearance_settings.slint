@@ -1,0 +1,829 @@
+// 外观设置的三个子页（#623，EPIC #356 模块 10）：
+//
+// - 「选择应用主题」（页号 93，对照 Flutter `ColorSelectPage`，
+//   lib/pages/setting/pages/color_select.dart）：主题模式、调色板风格、动态取色、
+//   色板（「自定义」+ 19 个预设）与取色器（`SlideColorPicker`）。
+// - 「App字体设置」（页号 94，`FontSettingPage`）：预览、字体列表与导入、字重、字号。
+// - 「屏幕帧率设置」（页号 95，`SetDisplayMode`，只 Android）。
+//
+// 配色怎么算、选了什么、存什么都在 Rust（src/settings/theme_pick.rs、
+// font_pick.rs、display_mode.rs），这里只摆。
+import { Theme } from "theme.slint";
+import { TopBar } from "follow_page.slint";
+import { IconButton } from "popular_page.slint";
+import { Slider, ListView } from "std-widgets.slint";
+
+// 色板的一格：配色由 Rust 按当前风格与深浅色算好。
+export struct ThemeSwatch {
+    label: string,
+    primary: color,
+    tertiary: color,
+    container: color,
+    // 外圈底色（基线该格配色的 onInverseSurface）与勾的底色（surfaceContainer）。
+    background: color,
+    check-background: color,
+    selected: bool,
+}
+
+export global ThemeSetting {
+    in property <string> mode-subtitle;
+    in property <string> variant-label;
+    in property <bool> show-dynamic;
+    in property <bool> dynamic;
+    in property <[ThemeSwatch]> swatches;
+    // 单选框（主题模式 / 调色板风格）。
+    in property <bool> choice-open;
+    in property <string> choice-title;
+    in property <[string]> choice-options;
+    in property <int> choice-selected: -1;
+    // 取色器。
+    in property <bool> picker-open;
+    in property <color> picker-color;
+    in property <int> picker-r;
+    in property <int> picker-g;
+    in property <int> picker-b;
+    in-out property <string> picker-hex;
+
+    callback tap-mode();
+    callback tap-variant();
+    callback toggle-dynamic();
+    callback pick-swatch(int);
+    callback choice-pick(int);
+    callback choice-cancel();
+    // which：0 R、1 G、2 B。
+    callback picker-channel(int, int);
+    callback picker-hex-edited(string);
+    callback picker-ok();
+    callback picker-cancel();
+}
+
+export struct FontRow {
+    label: string,
+    // 用来画这一行的字体族（空 = 默认）。
+    family: string,
+    removable: bool,
+    selected: bool,
+}
+
+export global FontSetting {
+    in property <[FontRow]> rows;
+    in property <string> current-label;
+    in property <string> preview-family;
+    in property <int> weight-index: 3;
+    in property <int> preview-weight: 400;
+    in property <string> weight-label;
+    in property <float> scale: 1;
+    in property <string> scale-label;
+    in property <string> sample;
+
+    callback pick(int);
+    callback remove(int);
+    callback import();
+    callback weight-moved(float);
+    callback scale-moved(float);
+    callback reset();
+    callback save();
+}
+
+export global DisplayModeSetting {
+    in property <[string]> modes;
+    in property <int> selected: -1;
+    callback pick(int);
+}
+
+component TextAction inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 40px;
+    width: t.preferred-width + 24px;
+    border-radius: 20px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    t := Text {
+        text: root.text;
+        font-size: 14px;
+        color: Theme.primary;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 设置页风格的一行：标题、副标题、右边的值。
+component ListRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> value;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: max(56px, texts.preferred-height + 16px);
+    background: touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
+    opacity: root.enabled ? 1 : 0.38;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 24px;
+        spacing: 16px;
+        texts := VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.title;
+                font-size: 16px;
+                color: Theme.on-surface;
+            }
+
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: 13px;
+                color: Theme.outline;
+            }
+        }
+
+        if root.value != "": Text {
+            text: root.value;
+            font-size: 14px;
+            color: Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component CheckMark inherits Rectangle {
+    in property <bool> on;
+    width: 18px;
+    height: 18px;
+    border-radius: 2px;
+    border-width: root.on ? 0px : 2px;
+    border-color: Theme.on-surface-variant;
+    background: root.on ? Theme.primary : transparent;
+    if root.on: Image {
+        width: 16px;
+        height: 16px;
+        source: @image-url("icons/check.svg");
+        colorize: Theme.on-primary;
+    }
+}
+
+component RadioMark inherits Rectangle {
+    in property <bool> on;
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    border-width: 2px;
+    border-color: root.on ? Theme.primary : Theme.on-surface-variant;
+    if root.on: Rectangle {
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: Theme.primary;
+    }
+}
+
+// 基线 `ColorPalette`：圆里上半 primary、左下 tertiary、右下 primaryContainer。
+component Swatch inherits Rectangle {
+    in property <ThemeSwatch> s;
+    callback clicked();
+    width: 50px;
+    height: 50px + 3px + 16px;
+    VerticalLayout {
+        spacing: 3px;
+        Rectangle {
+            width: 50px;
+            height: 50px;
+            border-radius: 12px;
+            background: root.s.background;
+            Rectangle {
+                x: 6px;
+                y: 6px;
+                width: 38px;
+                height: 38px;
+                border-radius: 19px;
+                clip: true;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height / 2;
+                    background: root.s.primary;
+                }
+
+                Rectangle {
+                    x: 0;
+                    y: parent.height / 2;
+                    width: parent.width / 2;
+                    height: parent.height / 2;
+                    background: root.s.tertiary;
+                }
+
+                Rectangle {
+                    x: parent.width / 2;
+                    y: parent.height / 2;
+                    width: parent.width / 2;
+                    height: parent.height / 2;
+                    background: root.s.container;
+                }
+            }
+
+            if root.s.selected: Rectangle {
+                width: 23px;
+                height: 23px;
+                border-radius: 11.5px;
+                background: root.s.check-background;
+                Image {
+                    width: 12px;
+                    height: 12px;
+                    source: @image-url("icons/check.svg");
+                    colorize: root.s.primary;
+                }
+            }
+        }
+
+        Text {
+            text: root.s.label;
+            font-size: 12px;
+            color: root.s.selected ? Theme.on-surface : Theme.outline;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 对话框外壳：半透明底、点外面取消。
+component DialogShell inherits Rectangle {
+    in property <string> title;
+    in property <length> box-width: 340px;
+    callback cancel();
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            root.cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, root.box-width);
+        height: min(box.preferred-height, root.height - 48px);
+        border-radius: 24px;
+        clip: true;
+        background: Theme.surface-container-highest;
+        TouchArea { }
+
+        box := VerticalLayout {
+            padding-top: 24px;
+            padding-bottom: 16px;
+            spacing: 12px;
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                Text {
+                    text: root.title;
+                    font-size: 22px;
+                    color: Theme.on-surface;
+                }
+            }
+
+            @children
+        }
+    }
+}
+
+export component ThemeSettingPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    // Flickable 不放进布局（放进 VerticalLayout 时内容宽度会跟着首选宽度走）。
+    TopBar {
+        x: 0;
+        y: 0;
+        width: root.width;
+        title: "选择应用主题";
+        back => {
+            root.back();
+        }
+    }
+
+    Flickable {
+        x: 0;
+        y: 52px;
+        width: root.width;
+        height: root.height - 52px;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: parent.width;
+            padding-bottom: 100px;
+            ListRow {
+                title: "主题模式";
+                subtitle: ThemeSetting.mode-subtitle;
+                clicked => {
+                    ThemeSetting.tap-mode();
+                }
+            }
+
+            ListRow {
+                title: "调色板风格";
+                value: ThemeSetting.variant-label;
+                enabled: !ThemeSetting.dynamic;
+                clicked => {
+                    ThemeSetting.tap-variant();
+                }
+            }
+
+            if ThemeSetting.show-dynamic: Rectangle {
+                height: 56px;
+                background: dyn-touch.has-hover ? Theme.hover-fill : transparent;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        alignment: center;
+                        CheckMark {
+                            on: ThemeSetting.dynamic;
+                        }
+                    }
+
+                    Text {
+                        text: "动态取色";
+                        font-size: 16px;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                dyn-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        ThemeSetting.toggle-dynamic();
+                    }
+                }
+            }
+
+            if !ThemeSetting.dynamic: grid := Rectangle {
+                // 基线 `Wrap(spacing: 22, runSpacing: 18, alignment: center)`，外边距 12。
+                property <length> cell-w: 50px;
+                property <length> cell-h: 69px;
+                property <int> cols: max(1, floor((self.width - 24px + 22px) / (cell-w + 22px)));
+                property <int> rows: ceil(ThemeSetting.swatches.length / cols);
+                property <length> used: cols * (cell-w + 22px) - 22px;
+                height: 24px + rows * (cell-h + 18px) - 18px;
+                for sw[i] in ThemeSetting.swatches: Swatch {
+                    x: (grid.width - grid.used) / 2 + mod(i, grid.cols) * (grid.cell-w + 22px);
+                    y: 12px + floor(i / grid.cols) * (grid.cell-h + 18px);
+                    s: sw;
+                    clicked => {
+                        ThemeSetting.pick-swatch(i);
+                    }
+                }
+            }
+        }
+    }
+
+    if ThemeSetting.choice-open: DialogShell {
+        title: ThemeSetting.choice-title;
+        cancel => {
+            ThemeSetting.choice-cancel();
+        }
+        Flickable {
+            height: min(opts.preferred-height, 420px);
+            content-height: opts.preferred-height;
+            opts := VerticalLayout {
+                width: parent.width;
+                for o[k] in ThemeSetting.choice-options: Rectangle {
+                    height: 48px;
+                    background: opt-touch.has-hover ? Theme.hover-fill : transparent;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 24px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            alignment: center;
+                            RadioMark {
+                                on: k == ThemeSetting.choice-selected;
+                            }
+                        }
+
+                        Text {
+                            text: o;
+                            font-size: 16px;
+                            color: Theme.on-surface;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    opt-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            ThemeSetting.choice-pick(k);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if ThemeSetting.picker-open: DialogShell {
+        title: "Color Picker";
+        cancel => {
+            ThemeSetting.picker-cancel();
+        }
+        Rectangle {
+            height: 100px;
+            background: ThemeSetting.picker-color;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                text: "#";
+                font-size: 16px;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                width: 80px;
+                height: 32px;
+                hex := TextInput {
+                    text <=> ThemeSetting.picker-hex;
+                    font-size: 16px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                    single-line: true;
+                    edited => {
+                        ThemeSetting.picker-hex-edited(self.text);
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.on-surface-variant;
+                }
+            }
+        }
+
+        for ch[w] in ["R", "G", "B"]: HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 12px;
+            Text {
+                width: 16px;
+                text: ch;
+                font-size: 14px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+            }
+
+            Slider {
+                horizontal-stretch: 1;
+                minimum: 0;
+                maximum: 255;
+                step: 1;
+                value: w == 0 ? ThemeSetting.picker-r : w == 1 ? ThemeSetting.picker-g : ThemeSetting.picker-b;
+                changed(v) => {
+                    ThemeSetting.picker-channel(w, round(v));
+                }
+            }
+
+            Text {
+                width: 41px;
+                text: w == 0 ? ThemeSetting.picker-r : w == 1 ? ThemeSetting.picker-g : ThemeSetting.picker-b;
+                font-size: 14px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            padding-right: 16px;
+            alignment: end;
+            Rectangle {
+                width: cancel-t.preferred-width + 24px;
+                height: 40px;
+                cancel-t := Text {
+                    text: "取消";
+                    font-size: 14px;
+                    color: Theme.outline;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        ThemeSetting.picker-cancel();
+                    }
+                }
+            }
+
+            Rectangle {
+                width: ok-t.preferred-width + 24px;
+                height: 40px;
+                ok-t := Text {
+                    text: "确定";
+                    font-size: 14px;
+                    color: Theme.primary;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        ThemeSetting.picker-ok();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 字体设置的一栏（字重 / 字号）：上面一条分隔线。
+component SliderBar inherits Rectangle {
+    in property <string> title;
+    in property <string> low;
+    in property <string> high;
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> step;
+    in property <float> value;
+    in property <string> label;
+    callback moved(float);
+    height: 48px;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.primary.with-alpha(0.3);
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        Text {
+            text: root.title;
+            font-size: 14px;
+            font-weight: 700;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+
+        Text {
+            width: 40px;
+            text: root.low;
+            font-size: 14px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+
+        Slider {
+            horizontal-stretch: 1;
+            minimum: root.minimum;
+            maximum: root.maximum;
+            step: root.step;
+            value: root.value;
+            changed(v) => {
+                root.moved(v);
+            }
+        }
+
+        Text {
+            width: 50px;
+            text: root.label;
+            font-size: 13px;
+            color: Theme.primary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.high;
+            font-size: 14px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component FontSettingPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    VerticalLayout {
+        TopBar {
+            title: "App字体设置";
+            back => {
+                root.back();
+            }
+            TextAction {
+                y: (parent.height - self.height) / 2;
+                text: "重置";
+                clicked => {
+                    FontSetting.reset();
+                }
+            }
+
+            TextAction {
+                y: (parent.height - self.height) / 2;
+                text: "确定";
+                clicked => {
+                    FontSetting.save();
+                }
+            }
+        }
+
+        // 预览（基线竖屏上下各占一半）。
+        Rectangle {
+            vertical-stretch: 1;
+            Text {
+                text: FontSetting.sample;
+                font-family: FontSetting.preview-family;
+                font-weight: FontSetting.preview-weight;
+                font-size: 14px * FontSetting.scale;
+                color: Theme.on-surface;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.primary.with-alpha(0.3);
+        }
+
+        VerticalLayout {
+            vertical-stretch: 1;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                height: 42px;
+                spacing: 8px;
+                Text {
+                    text: "字体：";
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: FontSetting.current-label;
+                    font-family: FontSetting.preview-family;
+                    font-size: 15px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    width: 32px;
+                    height: 32px;
+                    icon: @image-url("icons/add.svg");
+                    clicked => {
+                        FontSetting.import();
+                    }
+                }
+            }
+
+            ListView {
+                vertical-stretch: 1;
+                for f[i] in FontSetting.rows: Rectangle {
+                    height: 45px;
+                    background: f.selected ? Theme.on-inverse-surface : font-touch.has-hover ? Theme.hover-fill : transparent;
+                    font-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            FontSetting.pick(i);
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 12px;
+                        Text {
+                            text: f.label;
+                            font-family: f.family;
+                            font-size: 16px;
+                            color: Theme.on-surface;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+
+                        if f.removable: IconButton {
+                            y: (parent.height - self.height) / 2;
+                            width: 38px;
+                            height: 38px;
+                            icon: @image-url("icons/close.svg");
+                            clicked => {
+                                FontSetting.remove(i);
+                            }
+                        }
+                    }
+                }
+            }
+
+            SliderBar {
+                title: "字重：";
+                low: "w100";
+                high: "w900";
+                minimum: 0;
+                maximum: 8;
+                step: 1;
+                value: FontSetting.weight-index;
+                label: FontSetting.weight-label;
+                moved(v) => {
+                    FontSetting.weight-moved(v);
+                }
+            }
+
+            SliderBar {
+                title: "字号：";
+                low: "小";
+                high: "大";
+                minimum: 0.85;
+                maximum: 1.6;
+                step: 0.05;
+                value: FontSetting.scale;
+                label: FontSetting.scale-label;
+                moved(v) => {
+                    FontSetting.scale-moved(v);
+                }
+            }
+        }
+    }
+}
+
+export component DisplayModePage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    VerticalLayout {
+        TopBar {
+            title: "屏幕帧率设置";
+            back => {
+                root.back();
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 25px;
+            height: 36px;
+            Text {
+                text: "没有生效？重启app试试";
+                font-size: 14px;
+                color: Theme.outline;
+                vertical-alignment: center;
+            }
+        }
+
+        ListView {
+            vertical-stretch: 1;
+            for m[i] in DisplayModeSetting.modes: Rectangle {
+                height: 56px;
+                background: mode-touch.has-hover ? Theme.hover-fill : transparent;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 24px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        alignment: center;
+                        RadioMark {
+                            on: i == DisplayModeSetting.selected;
+                        }
+                    }
+
+                    Text {
+                        text: m;
+                        font-size: 16px;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                mode-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        DisplayModeSetting.pick(i);
+                    }
+                }
+            }
+        }
+    }
+}

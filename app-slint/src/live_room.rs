@@ -123,8 +123,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// 后续请求直接丢掉，不补发）。
 const SCROLL_THROTTLE: Duration = Duration::from_millis(500);
 
-/// 「显示粉丝勋章」（基线 `Pref.showMedal`，默认开）。设置随模块 10。
-const SHOW_MEDAL: bool = true;
+/// 外观设置「显示粉丝勋章」（#622，基线 `GlobalData().showMedal`，默认开）。
+/// 每次进房间时读（[`show`]）：每条弹幕都要看，不在那里逐条读设置。
+static SHOW_MEDAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// 「@xx」的颜色（基线深色背景下的 primary / inversePrimary，与本页其他强调色
 /// 同一个粉色）。
@@ -464,6 +465,10 @@ fn show(room_id: i64) {
         s.sc_mode = SuperChatMode::from_index(settings.int(SC_MODE_KEY));
         let fs = FsScPrefs::read(&settings);
         s.fs_sc_enabled = fs.enabled;
+        SHOW_MEDAL.store(
+            settings.bool("showMedal"),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<LiveRoom>();
             #[allow(clippy::cast_possible_truncation)] // 界面尺寸与比例
@@ -1421,7 +1426,7 @@ fn danmaku_row(s: &mut State, msg: &LiveDanmakuMessage, scale: f32) -> LiveChatR
 /// 粉丝勋章（基线 `MedalWidget.fromMedalInfo`：名字、等级、两种颜色缺一个就抛，
 /// 外面 catch 住不显示）。
 fn medal(m: Option<&LiveMedal>) -> (String, String, slint::Color, slint::Color) {
-    if !SHOW_MEDAL {
+    if !SHOW_MEDAL.load(std::sync::atomic::Ordering::Relaxed) {
         return medal_parts(None);
     }
     medal_parts(m)
@@ -2186,6 +2191,7 @@ pub fn debug_run(app: &AppWindow, action: &str) {
     if send::debug_run(app, action)
         || rank::debug_run(action)
         || dm_block::debug_run(action)
+        || crate::feeds::live_follow::debug_run(action)
         || crate::feeds::live_area::debug_run(action)
         || crate::feeds::live_area_detail::debug_run(action)
         || crate::feeds::live_feedback::debug_run(action)

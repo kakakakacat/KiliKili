@@ -479,7 +479,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> TransportConfig {
-        TransportConfig::default()
+        TransportConfig::baseline()
     }
 
     /// 当前缓存里有几个客户端。只在测试中使用。

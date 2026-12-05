@@ -1,6 +1,6 @@
 // 动态页③（#492，EPIC #353 模块 7）：UP 主横条。
 // 对照 Flutter `lib/pages/dynamics/widgets/up_panel.dart` 与 `view.dart` 的
-// `upPanelPart`。位置按基线默认「左侧常驻」（宽 64 的竖条；设置随模块 10）。
+// `upPanelPart`。宽 64 的竖条，左侧或右侧常驻（外观设置，#622）。
 //
 // 翻页 / 到底 / 去重、点了切哪个标签、哪几项半透明都在 Rust
 // （src/dyn_up.rs → bili_domain::dyn_up），这里只摆。
@@ -31,13 +31,15 @@ export global DynUp {
     in property <[DynUpItem]> ups;
     // 直播中的 UP 展开（基线 `expandDynLivePanel`，默认收起）。
     in property <bool> show-live;
+    // 摆在右侧（外观设置「动态页UP主显示位置」为右侧常驻，#622）。
+    in property <bool> right;
     // 「全部动态」「我」两项。
     in property <DynUpItem> all;
     in property <DynUpItem> me;
 
     // ---- 意图 ----
     callback toggle-live();
-    // 长按 / 右键「Live(N)」：直播关注页（模块 9）。
+    // 长按 / 右键「Live(N)」：关注的直播页（#575）。
     callback live-follow();
     // (组, 下标)：0 直播中、1 UP 列表、2 全部动态、3 我。
     callback pick(int, int);

@@ -94,6 +94,11 @@ impl Store {
         }
     }
 
+    /// 存储文件所在的目录（导入的字体等跟着放，#623）。
+    pub fn dir(&self) -> Option<&Path> {
+        self.path.as_deref().and_then(Path::parent)
+    }
+
     /// 当前设置的一份快照。
     pub fn settings(&self) -> Settings {
         self.lock_settings().clone()
@@ -122,6 +127,17 @@ impl Store {
             if !s.remove(key) {
                 return;
             }
+            bili_store::settings::to_map(&s)
+        };
+        self.set(SETTINGS_KEY, &Value::Object(map));
+    }
+
+    /// 整份换掉设置并落盘（WebDAV「恢复设置」，#626）。`next` 由
+    /// `bili_store::backup::import_settings` 校验过。
+    pub fn replace_settings(&self, next: Settings) {
+        let map = {
+            let mut s = self.lock_settings();
+            *s = next;
             bili_store::settings::to_map(&s)
         };
         self.set(SETTINGS_KEY, &Value::Object(map));

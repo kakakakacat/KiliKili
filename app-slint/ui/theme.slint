@@ -1,11 +1,9 @@
 // 主题（RFC §7.2 模块 0：主题与设计系统、深色模式）。
 //
-// 配色是 Flutter 版默认主题「经典粉」（种子色 #FB7299，Material 3
-// `ColorScheme.fromSeed` 的 tonal spot）的近似值，按需要的那几个角色抄过来。
-// **不是逐位算出来的**：Flutter 用 material_color_utilities 在运行时从种子色
-// 推一整套色调，Slint 这边没有那套算法。对照截图发现偏差时直接改这里的值；
-// 等「设置」模块（10）要支持换主题色时，再把调色算法放进 Rust、这里改成由
-// Rust 注入。
+// 配色由 Rust 按「应用主题」设置算好写进来（#623：种子色 + 调色板风格 →
+// `bili_domain::color_scheme`，纯黑主题也在那边改），这里只按深浅色挑一套。
+// 下面 `light-colors` / `dark-colors` 的初值是「经典粉」在 tonal spot 下的近似
+// 值，只在 Rust 写入之前（以及 slint-viewer 预览）用到。
 //
 // 深色 / 浅色（#347）：默认跟随系统，可以在「我的」页右上角手动切（#421）。选的是哪一档、
 // 按哪个顺序切、存在哪，都在 Rust（src/theme.rs）；它把结果写进
@@ -13,6 +11,28 @@
 // 一起变。
 
 import { Palette } from "std-widgets.slint";
+
+// 一套配色（名字同 Flutter `ColorScheme` 的角色）。
+export struct ThemeColors {
+    primary: color,
+    on-primary: color,
+    primary-container: color,
+    secondary-container: color,
+    on-secondary-container: color,
+    tertiary: color,
+    surface: color,
+    on-surface: color,
+    on-surface-variant: color,
+    outline: color,
+    surface-container-low: color,
+    surface-container: color,
+    surface-container-lowest: color,
+    outline-variant: color,
+    surface-container-highest: color,
+    on-inverse-surface: color,
+    error: color,
+    on-error: color,
+}
 
 // 顺序与 Flutter 的 `ThemeType` 无关：存储里记的是名字（见 src/theme.rs）。
 export enum ThemeMode { system, light, dark }
@@ -24,25 +44,45 @@ export global Theme {
     // 切到下一档。
     callback cycle-mode();
 
-    out property <color> primary: dark ? #ffb1c6 : #8b4a60;
-    out property <color> on-primary: dark ? #551d32 : #ffffff;
-    out property <color> primary-container: dark ? #6f3348 : #ffd9e2;
-    out property <color> secondary-container: dark ? #5a3f47 : #ffd9e2;
-    out property <color> on-secondary-container: dark ? #ffd9e2 : #2b151c;
-    out property <color> surface: dark ? #191113 : #fff8f8;
-    out property <color> on-surface: dark ? #efdfe1 : #22191c;
-    out property <color> on-surface-variant: dark ? #d5c2c6 : #514347;
-    out property <color> outline: dark ? #9e8c90 : #837377;
-    out property <color> surface-container-low: dark ? #22191c : #fff0f2;
+    in property <ThemeColors> light-colors: {
+        primary: #8b4a60, on-primary: #ffffff, primary-container: #ffd9e2,
+        secondary-container: #ffd9e2, on-secondary-container: #2b151c, tertiary: #7c5635,
+        surface: #fff8f8, on-surface: #22191c, on-surface-variant: #514347, outline: #837377,
+        surface-container-low: #fff0f2, surface-container: #faeaed, surface-container-lowest: #ffffff,
+        outline-variant: #d5c2c6, surface-container-highest: #f0dee1, on-inverse-surface: #fdedef,
+        error: #ba1a1a, on-error: #ffffff,
+    };
+    in property <ThemeColors> dark-colors: {
+        primary: #ffb1c6, on-primary: #551d32, primary-container: #6f3348,
+        secondary-container: #5a3f47, on-secondary-container: #ffd9e2, tertiary: #efbd94,
+        surface: #191113, on-surface: #efdfe1, on-surface-variant: #d5c2c6, outline: #9e8c90,
+        surface-container-low: #22191c, surface-container: #261d20, surface-container-lowest: #140c0e,
+        outline-variant: #514347, surface-container-highest: #3c3235, on-inverse-surface: #372e30,
+        error: #ffb4ab, on-error: #690005,
+    };
+    private property <ThemeColors> c: dark ? dark-colors : light-colors;
+
+    out property <color> primary: c.primary;
+    out property <color> on-primary: c.on-primary;
+    out property <color> primary-container: c.primary-container;
+    out property <color> secondary-container: c.secondary-container;
+    out property <color> on-secondary-container: c.on-secondary-container;
+    out property <color> tertiary: c.tertiary;
+    out property <color> surface: c.surface;
+    out property <color> on-surface: c.on-surface;
+    out property <color> on-surface-variant: c.on-surface-variant;
+    out property <color> outline: c.outline;
+    out property <color> surface-container-low: c.surface-container-low;
+    out property <color> surface-container: c.surface-container;
     // 「我的」页的卡片底与描边（#421）：M3 的 surfaceContainerLowest / outlineVariant。
-    out property <color> surface-container-lowest: dark ? #140c0e : #ffffff;
-    out property <color> outline-variant: dark ? #514347 : #d5c2c6;
-    out property <color> surface-container-highest: dark ? #3c3235 : #f0dee1;
+    out property <color> surface-container-lowest: c.surface-container-lowest;
+    out property <color> outline-variant: c.outline-variant;
+    out property <color> surface-container-highest: c.surface-container-highest;
     // 表头底色（日志表格，#412）：M3 的 onInverseSurface（中性色 95 / 20）。
-    out property <color> on-inverse-surface: dark ? #372e30 : #fdedef;
+    out property <color> on-inverse-surface: c.on-inverse-surface;
     out property <color> shadow: #000000;
-    out property <color> error: dark ? #ffb4ab : #ba1a1a;
-    out property <color> on-error: dark ? #690005 : #ffffff;
+    out property <color> error: c.error;
+    out property <color> on-error: c.on-error;
 
     // 卡片尺寸，与 Flutter 的 `Grid.coverCardDelegate` / `CoverScrimCard`
     // 一一对应。改其中一个要同时改另一边，否则两个宿主对照回归时网格列数

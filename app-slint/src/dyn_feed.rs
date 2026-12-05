@@ -263,8 +263,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         _ => crate::dyn_menu::like(t, i),
     });
     ui.on_more(crate::dyn_menu::open);
-    // 桌面右栏「快捷入口」的话题（#702）。
+    // 桌面右栏「快捷入口」（#702）：「我参与的」进话题推荐，「动态设置」进
+    // 设置的动态分类。
     ui.on_topics(crate::topic::open_rcmd);
+    ui.on_dyn_settings(|| crate::settings::open_category(crate::settings::DYNAMICS_CATEGORY));
     ui.on_login(|| {
         if let Some(app) = window() {
             app.invoke_open_page(crate::login::LOGIN_PAGE);

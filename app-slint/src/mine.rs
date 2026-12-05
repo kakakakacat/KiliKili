@@ -175,6 +175,8 @@ pub fn install(
     });
     ui.set_reply_record(crate::my_reply::enabled());
     ui.on_my_reply(crate::my_reply::open);
+    // 「主题与外观」（#702）：直接进外观设置。
+    ui.on_appearance(|| crate::settings::open_category(crate::settings::STYLE_CATEGORY));
     ui.on_settings(|| {
         if let Some(app) = window() {
             app.invoke_open_page(crate::settings::HOME_PAGE);
@@ -749,6 +751,11 @@ fn card_view(e: &Entry) -> MineCard {
             {
                 c.ratio = p.ratio as f32;
             }
+            // 设计稿（#702）：封面右下总时长，下面「已观看 n%」+ 进度轨道。
+            if p.has_duration {
+                c.duration = display_format::duration(h.duration.unwrap_or(0)).into();
+            }
+            c.meta = progress_text(p.finished, p.show_bar, p.ratio).into();
         }
         Entry::Later(l) => {
             c.title = l.title.clone().unwrap_or_default().into();
@@ -787,6 +794,16 @@ fn card_view(e: &Entry) -> MineCard {
             } else if p.show_duration {
                 c.corner = display_format::duration(l.duration.unwrap_or(0)).into();
             }
+            if p.show_duration || p.has_progress {
+                c.duration = display_format::duration(l.duration.unwrap_or(0)).into();
+            }
+            // 稍后再看没有加入时间，有进度时写进度，否则写 UP 主。
+            c.meta = if p.has_progress {
+                progress_text(p.finished, true, p.ratio)
+            } else {
+                l.owner_name.clone().unwrap_or_default()
+            }
+            .into();
         }
         Entry::Sub(s) => {
             c.title = s.title.clone().unwrap_or_default().into();
@@ -794,6 +811,20 @@ fn card_view(e: &Entry) -> MineCard {
         }
     }
     c
+}
+
+/// 卡片下的进度文案（设计稿「已观看 62%」）：看完写「已看完」，没有进度条时
+/// 为空。
+fn progress_text(finished: bool, has_bar: bool, ratio: f64) -> String {
+    if finished {
+        "已看完".to_owned()
+    } else if has_bar {
+        #[allow(clippy::cast_possible_truncation)]
+        let pct = (ratio.clamp(0.0, 1.0) * 100.0).round() as i64;
+        format!("已观看 {pct}%")
+    } else {
+        String::new()
+    }
 }
 
 fn load_covers(s: &State, strip: usize, from: usize) {
@@ -1083,5 +1114,13 @@ mod tests {
         assert!(c.badge_low);
         assert_eq!(c.corner.as_str(), "已看完");
         assert!(c.show_bar);
+        assert_eq!(c.meta.as_str(), "已看完");
+    }
+
+    #[test]
+    fn progress_text_rounds_percent() {
+        assert_eq!(progress_text(false, true, 0.624), "已观看 62%");
+        assert_eq!(progress_text(true, true, 0.3), "已看完");
+        assert_eq!(progress_text(false, false, 0.3), "");
     }
 }

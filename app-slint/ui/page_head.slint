@@ -1,10 +1,12 @@
-// 动态与「我的」两页共用的零件（设计规格「动态与我的 v1.0」，#702）：根页顶栏、
-// 页面标题、40 × 40 圆形图标按钮、强调色胶囊按钮、面板底、观看进度轨道。
+// 动态、「我的」与登录面板共用的零件（#702，照离线设计稿
+// `docs/design/offline/` 的 `kili-dm-build.js` / `kili-guest-build.js`）：根页顶栏、
+// 方形工具按钮、搜索框、头像、页面标题、分组标题、按钮、面板、观看进度轨道。
 //
 // 只摆，不判：数值都来自 `Design` / `Type`（ui/design.slint）。
 import { Design, Type } from "design.slint";
+import { Login } from "login_page.slint";
 
-// 面板底：Panel 色、细描边、可设圆角。
+// 面板底：Panel 色、1 宽细描边、可设圆角（稿里 12 / 14 / 16）。
 export component Panel inherits Rectangle {
     in property <length> radius: 16px;
     border-radius: radius;
@@ -13,22 +15,46 @@ export component Panel inherits Rectangle {
     border-color: Design.border-subtle;
 }
 
-// 顶栏右侧的圆形图标按钮（同首页手机搜索按钮：40 × 40、图标 20）。
-export component RoundIconButton inherits Rectangle {
+// 顶栏的方形工具按钮：40 × 40、圆角 12、Pressed 底、图标 20。可带数字角标或红点。
+export component ToolSquare inherits Rectangle {
     in property <image> icon;
     in property <bool> selected;
+    in property <string> badge;
+    in property <bool> dot;
     callback clicked();
     width: 40px;
     height: 40px;
-    border-radius: 20px;
-    background: touch.pressed ? Design.pressed
-        : root.selected ? Design.level-badge
-        : touch.has-hover ? Design.hover : Design.panel;
+    border-radius: 12px;
+    background: root.selected ? Design.level-badge
+        : touch.pressed ? Design.pressed.darker(0.06)
+        : touch.has-hover ? Design.pressed.darker(0.03) : Design.pressed;
     Image {
         source: root.icon;
         colorize: root.selected ? Design.accent : Design.text-primary;
         width: 20px;
         height: 20px;
+    }
+
+    if root.badge != "": Rectangle {
+        x: parent.width - self.width + 4px;
+        y: -4px;
+        width: max(16px, badge-text.preferred-width + 8px);
+        height: 16px;
+        border-radius: 8px;
+        background: #E5484D;
+        badge-text := Text {
+            text: root.badge;
+            color: white;
+            font-size: 10px;
+        }
+    }
+    if root.badge == "" && root.dot: Rectangle {
+        x: parent.width - 10px;
+        y: 2px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #E5484D;
     }
 
     touch := TouchArea {
@@ -39,28 +65,189 @@ export component RoundIconButton inherits Rectangle {
     }
 }
 
-// 根页顶栏：手机高 48、左右 16，桌面高 64、左右 32（同首页）。左边 KiliKili
-// 字标，右边放各页自己的按钮（`@children`，从右往左排在一行里）。
+// 无底的图标按钮（铃铛、卡片里的切换账号 / 设置）：点按区 40，图标默认 20。
+export component GhostIcon inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 20px;
+    in property <color> tint: Design.text-primary;
+    in property <string> badge;
+    in property <bool> dot;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    Image {
+        source: root.icon;
+        colorize: root.tint;
+        width: root.size;
+        height: root.size;
+    }
+
+    if root.badge != "": Rectangle {
+        x: parent.width - self.width;
+        y: 2px;
+        width: max(16px, badge-text.preferred-width + 8px);
+        height: 16px;
+        border-radius: 8px;
+        background: #E5484D;
+        badge-text := Text {
+            text: root.badge;
+            color: white;
+            font-size: 10px;
+        }
+    }
+    if root.badge == "" && root.dot: Rectangle {
+        x: parent.width - 12px;
+        y: 8px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #E5484D;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 桌面搜索框：高 36、圆角 18、Pressed 底，图标 18，提示 13 / 20。
+export component SearchField inherits Rectangle {
+    callback clicked();
+    height: 36px;
+    border-radius: 18px;
+    background: touch.has-hover ? Design.pressed.darker(0.03) : Design.pressed;
+    HorizontalLayout {
+        padding-left: 15px;
+        padding-right: 15px;
+        spacing: 9px;
+        Image {
+            source: @image-url("icons/dm_search.svg");
+            colorize: Design.text-secondary;
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: "搜索视频、番剧、UP 主或话题";
+            color: Design.text-secondary;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 顶栏右上的头像（36）：取当前账号头像，没有时画人形。
+export component TopAvatar inherits Rectangle {
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    clip: true;
+    background: Design.pressed;
+    if Login.has-face: Image {
+        source: Login.face;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+    if !Login.has-face: Image {
+        source: @image-url("icons/dm_user.svg");
+        colorize: Design.text-secondary;
+        width: 20px;
+        height: 20px;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 桌面顶栏的「观看历史」：图标 20 + 13 / 20 文字。
+export component HistoryLink inherits Rectangle {
+    callback clicked();
+    width: row.preferred-width + 16px;
+    height: 36px;
+    border-radius: 8px;
+    background: touch.has-hover ? Design.hover : transparent;
+    row := HorizontalLayout {
+        x: 8px;
+        width: self.preferred-width;
+        spacing: 8px;
+        Image {
+            source: @image-url("icons/dm_history.svg");
+            colorize: Design.text-primary;
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: "观看历史";
+            color: Design.text-primary;
+            font-size: 13px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 根页顶栏（稿：手机字标 x16、按钮在 y28 + 4 起的 40 高一行；桌面高 64、字标
+// x32，`search-width` 宽的搜索框水平居中）。右侧按钮放 `@children`，从左往右排。
 export component RootTopBar inherits Rectangle {
     in property <bool> compact;
+    // 桌面搜索框宽（动态 / 我的 420，0 不摆）。
+    in property <length> search-width: 420px;
+    callback search();
     height: compact ? 48px : 64px;
 
     Text {
         x: root.compact ? 16px : 32px;
         text: "KiliKili";
-        color: Design.accent;
+        color: Design.text-primary;
         font-family: Design.latin-family;
         font-size: Type.wordmark(root.compact).size;
         font-weight: Type.wordmark(root.compact).weight;
         vertical-alignment: center;
     }
 
+    if !root.compact && root.search-width > 0: SearchField {
+        // 窗口窄时让开左右两侧（字标与右侧按钮），最窄 200。
+        width: max(200px, min(root.search-width, root.width - 2 * 300px));
+        x: (root.width - self.width) / 2;
+        y: 14px;
+        clicked => {
+            root.search();
+        }
+    }
+
     HorizontalLayout {
-        x: parent.width - (root.compact ? 16px : 32px) - self.width;
+        x: parent.width - (root.compact ? 14px : 32px) - self.width;
         width: self.preferred-width;
         y: (parent.height - self.height) / 2;
         height: 40px;
-        spacing: 8px;
+        spacing: root.compact ? 6px : 16px;
         alignment: end;
         @children
     }
@@ -76,7 +263,7 @@ export component PageTitle inherits Text {
     vertical-alignment: center;
 }
 
-// 分组标题行：左边 18 / 24 Bold 标题，右边可选「全部 ›」。
+// 分组标题行：左边 18 / 24 Bold，右边可选「全部 ›」（12 / 20、箭头 14，次文字色）。
 export component GroupHeader inherits Rectangle {
     in property <string> title;
     in property <string> more;
@@ -95,7 +282,7 @@ export component GroupHeader inherits Rectangle {
         x: parent.width - self.width;
         width: more-row.preferred-width;
         more-row := HorizontalLayout {
-            spacing: 2px;
+            spacing: 6px;
             Text {
                 text: root.more;
                 color: more-touch.has-hover ? Design.accent : Design.text-secondary;
@@ -104,7 +291,7 @@ export component GroupHeader inherits Rectangle {
             }
 
             Image {
-                source: @image-url("icons/chevron_right.svg");
+                source: @image-url("icons/dm_chevron.svg");
                 colorize: Design.text-secondary;
                 width: 14px;
                 height: 14px;
@@ -121,35 +308,108 @@ export component GroupHeader inherits Rectangle {
     }
 }
 
-// 强调色胶囊按钮（「发布」：64 × 32）。
-export component AccentPill inherits Rectangle {
+// 强调色按钮：「发布」（64 × 32、圆角 12）、登录（高 48 / 44、全圆角）。
+export component AccentButton inherits Rectangle {
     in property <string> text;
-    in property <image> icon;
-    in property <bool> has-icon;
+    in property <bool> enabled: true;
+    in property <length> radius: self.height / 2;
     callback clicked();
-    width: 64px;
-    height: 32px;
-    border-radius: 16px;
-    background: touch.pressed ? Design.accent.darker(0.15) : Design.accent;
-    HorizontalLayout {
-        alignment: center;
-        spacing: 4px;
-        if root.has-icon: Image {
-            source: root.icon;
-            colorize: Design.on-accent;
-            width: 16px;
-            height: 16px;
-            y: (parent.height - self.height) / 2;
-        }
-        Text {
-            text: root.text;
-            color: Design.on-accent;
-            font-size: Type.tab.size;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
+    border-radius: root.radius;
+    opacity: root.enabled ? 1 : 0.5;
+    background: touch.pressed ? Design.accent.darker(0.15)
+        : touch.has-hover ? Design.accent.darker(0.07) : Design.accent;
+    Text {
+        text: root.text;
+        color: Design.on-accent;
+        font-size: Type.tab.size;
+        font-weight: 700;
     }
 
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 浅强调色按钮（「刷新二维码」「获取验证码」）：#F1E8EC 底、强调色粗体字。
+export component SoftButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+    border-radius: self.height / 2;
+    opacity: root.enabled ? 1 : 0.5;
+    background: touch.pressed ? Design.soft-accent.darker(0.06) : Design.soft-accent;
+    Text {
+        text: root.text;
+        color: Design.accent;
+        font-size: Type.tab.size;
+        font-weight: 700;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 列表行（设置区、快捷入口）：图标、文字、右箭头，下面可选分隔线（从文字左缘起）。
+export component ListRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> value;
+    in property <bool> divider;
+    in property <length> icon-x: 16px;
+    in property <length> text-x: 50px;
+    in property <length> icon-size: 21px;
+    callback clicked();
+    height: 49px;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    Image {
+        x: root.icon-x;
+        source: root.icon;
+        colorize: Design.text-primary;
+        width: root.icon-size;
+        height: root.icon-size;
+    }
+
+    Text {
+        x: root.text-x;
+        width: parent.width - root.text-x - 50px;
+        text: root.label;
+        color: Design.text-primary;
+        font-size: Type.body.size;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+
+    if root.value != "": Text {
+        x: parent.width - 42px - self.width;
+        text: root.value;
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
+        vertical-alignment: center;
+    }
+    Image {
+        x: parent.width - 34px;
+        source: @image-url("icons/dm_chevron.svg");
+        colorize: Design.text-secondary;
+        width: 17px;
+        height: 17px;
+    }
+
+    if root.divider: Rectangle {
+        x: root.text-x;
+        y: parent.height - 1px;
+        width: parent.width - root.text-x - 18px;
+        height: 1px;
+        background: Design.border-subtle;
+    }
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -170,5 +430,21 @@ export component ProgressTrack inherits Rectangle {
         height: parent.height;
         border-radius: 2px;
         background: Design.accent;
+    }
+}
+
+// 封面右下的时长（38 × 17 / 18，#000 72%，Inter 11 Semi Bold）。
+export component DurationTag inherits Rectangle {
+    in property <string> text;
+    width: max(38px, t.preferred-width + 10px);
+    height: 18px;
+    border-radius: 4px;
+    background: Design.scrim;
+    t := Text {
+        text: root.text;
+        color: Design.on-image;
+        font-family: Design.latin-family;
+        font-size: Type.timecode.size;
+        font-weight: Type.timecode.weight;
     }
 }

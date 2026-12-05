@@ -16,6 +16,13 @@
 // 圆角面板）、UP 主（手机横排，桌面右栏）与桌面右栏的快捷入口。流里的卡片是
 // `DynCard`；`DynItem` 保留原样给动态详情、空间动态、话题页用。
 //
+// 之后按离线设计稿（`docs/design/offline/`，渲染图 dynamics-*.png、
+// guest-dynamics-*.png）对齐：手机顶栏是搜索与观看历史两个方块，标题行右侧是
+// 消息铃铛与「发布」；桌面顶栏居中搜索框，右侧铃铛、「发布」、头像。筛选标签
+// 左对齐，选中项主色加 34 × 2 下划线，下面一条通栏分隔线。桌面右栏是固定高
+// 356 的「关注的 UP 主」与「我的动态 / 我参与的 / 动态设置」。没登录时整页换成
+// 访客说明（插画、「登录」打开登录面板、「返回首页」）。
+//
 // 点赞与右上角菜单（#493）：菜单层在 dyn_menu.slint，宿主 src/dyn_menu.rs。
 //
 // 还没做的（各自的子任务）：动态详情 / 评论（#494）。
@@ -29,7 +36,8 @@ import { EmptyState, Footer } from "fav_page.slint";
 import { ScrollView } from "std-widgets.slint";
 import { DynUpStrip, DynUpSide, DynUp } from "dyn_up.slint";
 import { Design, Type } from "design.slint";
-import { Panel, RoundIconButton, RootTopBar, PageTitle, AccentPill } from "page_head.slint";
+import { Panel, ToolSquare, GhostIcon, TopAvatar, RootTopBar, PageTitle, AccentButton } from "page_head.slint";
+import { Login } from "login_page.slint";
 import { Mine } from "mine_page.slint";
 export { DynUp, DynUpItem } from "dyn_up.slint";
 import { DynAdd, DynGoods, LiveBlock, RowBlock, MiniBlock, BlockedBlock, AddBlock, VoteOverlay, DynVote } from "dyn_cards.slint";
@@ -181,6 +189,8 @@ export global DynFeed {
     callback login();
     // 桌面右栏快捷入口的「话题」（#702）：话题推荐页。
     callback topics();
+    // 桌面右栏「动态设置」（#702）：设置里的动态分类。
+    callback dyn-settings();
 }
 
 component Avatar inherits Rectangle {
@@ -296,7 +306,7 @@ component VideoBlock inherits Rectangle {
 component VideoCover inherits VerticalLayout {
     in property <DynPost> post;
     in property <bool> compact;
-    spacing: 8px;
+    spacing: 7px;
     Rectangle {
         height: root.compact ? self.width * 174 / 358 : self.width * 262 / 852;
         border-radius: 10px;
@@ -309,29 +319,28 @@ component VideoCover inherits VerticalLayout {
             image-fit: ImageFit.cover;
         }
 
+        // 稿：中点 36 的圆（#08080A 60%），播放图标 19。
         Rectangle {
-            width: 48px;
-            height: 48px;
-            border-radius: 24px;
-            background: #00000066;
-            border-width: 1px;
-            border-color: #FFFFFF59;
+            width: 36px;
+            height: 36px;
+            border-radius: 18px;
+            background: #08080A99;
             Image {
-                x: (parent.width - self.width) / 2 + 2px;
-                source: @image-url("icons/player_play.svg");
-                colorize: Design.on-image;
-                width: 22px;
-                height: 22px;
+                x: (parent.width - self.width) / 2 + 1px;
+                source: @image-url("icons/dm_play.svg");
+                colorize: #FFFFFF;
+                width: 19px;
+                height: 19px;
             }
         }
 
         if root.post.video-duration != "": Rectangle {
             x: parent.width - self.width - 6px;
             y: parent.height - self.height - 6px;
-            width: max(38px, dur.preferred-width + 10px);
+            width: max(40px, dur.preferred-width + 10px);
             height: 18px;
             border-radius: 4px;
-            background: Design.scrim;
+            background: #000000B8;
             dur := Text {
                 text: root.post.video-duration;
                 color: Design.on-image;
@@ -355,20 +364,15 @@ component VideoCover inherits VerticalLayout {
         }
     }
 
+    // 稿：封面下 7 是标题 15 / 22 Bold；不再摆播放弹幕一行。
     if root.post.video-title != "": Text {
         text: root.post.video-title;
         color: Design.text-primary;
-        font-size: Type.card-title(root.compact).size;
-        font-weight: Type.card-title(root.compact).weight;
+        font-size: 15px;
+        font-weight: 700;
         wrap: word-wrap;
         overflow: elide;
-        max-height: 2 * Type.card-title(root.compact).line;
-    }
-    if root.post.video-stat != "": Text {
-        text: root.post.video-stat;
-        color: Design.text-secondary;
-        font-size: Type.meta.size;
-        overflow: elide;
+        max-height: 44px;
     }
 }
 
@@ -947,10 +951,12 @@ export component DynItem inherits Rectangle {
 
 // ───────────── 设计规格「动态与我的 v1.0」的卡片（#702） ─────────────
 
-// 互动按钮：转发 / 评论 / 点赞三等分，图标 17。
+// 互动按钮：转发 / 评论 / 点赞三等分，图标 17，文字「转发 16」12 号。
+// `count` 是 Rust 给的计数，没有计数时就是 `label` 本身。
 component ActionCell inherits Rectangle {
     in property <image> icon;
-    in property <string> text;
+    in property <string> label;
+    in property <string> count;
     in property <bool> active;
     callback clicked();
     height: 40px;
@@ -968,7 +974,7 @@ component ActionCell inherits Rectangle {
         }
 
         Text {
-            text: root.text;
+            text: root.count == root.label ? root.label : root.label + " " + root.count;
             color: root.active ? Design.accent : Design.text-secondary;
             font-size: Type.meta.size;
             vertical-alignment: center;
@@ -1081,7 +1087,7 @@ export component DynCard inherits Rectangle {
                     border-radius: 16px;
                     background: more-touch.has-hover ? Design.hover : transparent;
                     Image {
-                        source: @image-url("icons/more_vert.svg");
+                        source: @image-url("icons/dm_more.svg");
                         colorize: Design.text-secondary;
                         width: 18px;
                         height: 18px;
@@ -1211,8 +1217,9 @@ export component DynCard inherits Rectangle {
             HorizontalLayout {
                 ActionCell {
                     horizontal-stretch: 1;
-                    icon: @image-url("icons/forward.svg");
-                    text: root.item.forward;
+                    icon: @image-url("icons/dm_share.svg");
+                    label: "转发";
+                    count: root.item.forward;
                     clicked => {
                         DynFeed.action(root.tab, root.index, 0);
                     }
@@ -1220,8 +1227,9 @@ export component DynCard inherits Rectangle {
 
                 ActionCell {
                     horizontal-stretch: 1;
-                    icon: @image-url("icons/comment.svg");
-                    text: root.item.comment;
+                    icon: @image-url("icons/dm_chat.svg");
+                    label: "评论";
+                    count: root.item.comment;
                     clicked => {
                         DynFeed.action(root.tab, root.index, 1);
                     }
@@ -1229,8 +1237,9 @@ export component DynCard inherits Rectangle {
 
                 ActionCell {
                     horizontal-stretch: 1;
-                    icon: @image-url("icons/thumb_up.svg");
-                    text: root.item.like;
+                    icon: root.item.liked ? @image-url("icons/dm_like_fill.svg") : @image-url("icons/dm_like.svg");
+                    label: "点赞";
+                    count: root.item.like;
                     active: root.item.liked;
                     clicked => {
                         DynFeed.action(root.tab, root.index, 2);
@@ -1410,27 +1419,7 @@ component DynList inherits Rectangle {
         }
     }
 
-    // 没登录 / 出错 / 空（基线 `_emptyState`：没登录时「去登录」）。
-    if !DynFeed.logged-in: VerticalLayout {
-        alignment: center;
-        spacing: 12px;
-        Text {
-            horizontal-alignment: center;
-            text: "登录后查看关注动态";
-            color: Design.text-secondary;
-        }
-
-        HorizontalLayout {
-            alignment: center;
-            AccentPill {
-                width: 96px;
-                text: "去登录";
-                clicked => {
-                    DynFeed.login();
-                }
-            }
-        }
-    }
+    // 出错 / 空。没登录时整页换成访客说明（`DynGuest`），列表不露面。
     if DynFeed.logged-in && view.phase != FeedPhase.loading && !show-list: EmptyState {
         text: view.phase == FeedPhase.error ? view.error : "没有数据";
         retry => {
@@ -1439,24 +1428,30 @@ component DynList inherits Rectangle {
     }
 }
 
-// 内容筛选标签（规格：文字标签，选中线 34 × 2）。
+
+// 内容筛选标签（稿：文字 14 / 20，选中主色 Bold，文字下 27 处 34 × 2 的
+// 下划线，左对齐）。点按区比文字高一些。
 component DynTab inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
     callback clicked();
-    width: label.preferred-width + 20px;
-    height: 40px;
+    width: label.preferred-width;
+    height: 32px;
     label := Text {
+        x: 0;
+        y: 0;
+        height: 20px;
         text: root.text;
-        font-size: Type.tab.size;
-        font-weight: root.selected ? 700 : Type.tab.weight;
-        color: root.selected ? Design.text-primary : Design.text-secondary;
+        font-size: 14px;
+        font-weight: root.selected ? 700 : 500;
+        color: root.selected ? Design.accent : Design.text-primary;
+        vertical-alignment: center;
         animate color { duration: 100ms; }
     }
 
     Rectangle {
-        y: parent.height - self.height - 4px;
-        x: (parent.width - self.width) / 2;
+        x: 0;
+        y: 27px;
         width: 34px;
         height: 2px;
         border-radius: 1px;
@@ -1465,7 +1460,11 @@ component DynTab inherits Rectangle {
         animate opacity { duration: 120ms; }
     }
 
-    touch := TouchArea {
+    TouchArea {
+        x: -10px;
+        y: -8px;
+        width: parent.width + 20px;
+        height: parent.height + 8px;
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
@@ -1473,40 +1472,50 @@ component DynTab inherits Rectangle {
     }
 }
 
-// 桌面右栏的快捷入口（规格：宽 460、行高 46）。
-component QuickRow inherits Rectangle {
+// 桌面右栏下方的一行（稿：行高 46，图标 19 在 x20，文字 x54 14 / 22，箭头 16
+// 在 x420；行间分隔线从 x54 起）。
+component UtilityRow inherits Rectangle {
     in property <image> icon;
     in property <string> label;
+    in property <bool> divider;
     callback clicked();
     height: 46px;
     background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
-    HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 16px;
-        spacing: 12px;
-        Image {
-            source: root.icon;
-            colorize: Design.accent;
-            width: 20px;
-            height: 20px;
-            y: (parent.height - self.height) / 2;
-        }
+    Image {
+        x: 20px;
+        y: 12px;
+        width: 19px;
+        height: 19px;
+        source: root.icon;
+        colorize: Design.text-primary;
+    }
 
-        Text {
-            horizontal-stretch: 1;
-            text: root.label;
-            color: Design.text-primary;
-            font-size: Type.body.size;
-            vertical-alignment: center;
-        }
+    Text {
+        x: 54px;
+        y: 11px;
+        width: parent.width - 54px - 48px;
+        height: 22px;
+        text: root.label;
+        color: Design.text-primary;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
 
-        Image {
-            source: @image-url("icons/chevron_right.svg");
-            colorize: Design.text-secondary;
-            width: 16px;
-            height: 16px;
-            y: (parent.height - self.height) / 2;
-        }
+    Image {
+        x: parent.width - 40px;
+        y: 13px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("icons/dm_chevron.svg");
+        colorize: Design.text-secondary;
+    }
+
+    if root.divider: Rectangle {
+        x: 54px;
+        y: 43px;
+        width: parent.width - 76px;
+        height: 1px;
+        background: Design.border-subtle;
     }
 
     touch := TouchArea {
@@ -1517,67 +1526,146 @@ component QuickRow inherits Rectangle {
     }
 }
 
-component QuickPanel inherits Panel {
+// 桌面右栏下方的入口面板（稿 x948 y547、460 × 156）。「我参与的」稿里没说去哪，
+// 接话题推荐；「动态设置」开设置里的动态分类。
+component UtilityPanel inherits Panel {
+    height: 156px;
     clip: true;
-    height: lay.preferred-height;
-    lay := VerticalLayout {
-        padding-bottom: 6px;
-        Rectangle {
-            height: 52px;
-            Text {
-                x: 20px;
-                text: "快捷入口";
-                color: Design.text-primary;
-                font-size: Type.group.size;
-                font-weight: Type.group.weight;
-                vertical-alignment: center;
-            }
-        }
-
-        QuickRow {
-            icon: @image-url("icons/nav_dyn.svg");
+    VerticalLayout {
+        padding-top: 9px;
+        alignment: start;
+        UtilityRow {
+            icon: @image-url("icons/dm_history.svg");
             label: "我的动态";
+            divider: true;
             clicked => {
                 Mine.stat(0);
             }
         }
 
-        QuickRow {
-            icon: @image-url("icons/group.svg");
-            label: "我的关注";
-            clicked => {
-                Mine.stat(1);
-            }
-        }
-
-        QuickRow {
-            icon: @image-url("icons/widgets.svg");
-            label: "话题";
+        UtilityRow {
+            icon: @image-url("icons/dm_bookmark.svg");
+            label: "我参与的";
+            divider: true;
             clicked => {
                 DynFeed.topics();
             }
         }
 
-        QuickRow {
-            icon: @image-url("icons/watch_later.svg");
-            label: "稍后再看";
+        UtilityRow {
+            icon: @image-url("icons/dm_gear.svg");
+            label: "动态设置";
             clicked => {
-                Mine.action(3);
+                DynFeed.dyn-settings();
             }
         }
     }
 }
 
-// 动态页（#702 版式）。手机：顶栏、标题 +「发布」、筛选标签、UP 主横排、动态流。
-// 桌面：顶栏（「发布」在右）、标题、筛选标签，下面左边动态流、右栏 460（UP 主
-// 面板 + 快捷入口）。窗口不够宽（< 1024）时右栏收起，UP 主改回横排。
+// 没登录时的整页说明（访客稿）。手机：插画 228 × 193、标题 25 / 36、说明
+// 15 / 22、「登录」208 × 48、「返回首页」，从顶栏下 107 起。桌面：一块
+// 1376 × 650 的面板（圆角 16），插画 324 × 274、标题 28 / 40、按钮 232 × 48，
+// 都在面板里横向居中。
+component DynGuest inherits Rectangle {
+    in property <bool> compact;
+    callback home();
+    property <length> art-w: root.compact ? 228px : 324px;
+    property <length> art-h: root.compact ? 193px : 274px;
+    property <length> btn-w: root.compact ? 208px : 232px;
+    // 各块的纵向位置（稿里相对说明区顶）。
+    property <length> art-y: root.compact ? 0px : 51px;
+    property <length> title-y: root.compact ? 226px : 349px;
+    property <length> sub-y: root.compact ? 271px : 397px;
+    property <length> btn-y: root.compact ? 329px : 459px;
+    property <length> back-y: root.compact ? 394px : 520px;
+    border-radius: root.compact ? 0px : 16px;
+    background: root.compact ? transparent : Design.panel;
+    border-width: root.compact ? 0px : 1px;
+    border-color: Design.border-subtle;
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: root.art-y;
+        width: root.art-w;
+        height: root.art-h;
+        source: @image-url("icons/guest_artwork.jpg");
+        image-fit: ImageFit.cover;
+    }
+
+    Text {
+        x: 0;
+        y: root.title-y;
+        width: parent.width;
+        height: root.compact ? 36px : 40px;
+        text: "登录后查看动态";
+        color: Design.text-primary;
+        font-size: root.compact ? 25px : 28px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 0;
+        y: root.sub-y;
+        width: parent.width;
+        height: 22px;
+        text: "关注的 UP 主更新会出现在这里";
+        color: Design.text-secondary;
+        font-size: 15px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    AccentButton {
+        x: (parent.width - self.width) / 2;
+        y: root.btn-y;
+        width: root.btn-w;
+        height: 48px;
+        text: "登录";
+        clicked => {
+            Login.open-panel(root.compact);
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.back-y - 8px;
+        width: 150px;
+        height: 38px;
+        Text {
+            text: "返回首页";
+            color: back-touch.has-hover ? Design.accent : Design.text-secondary;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        back-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.home();
+            }
+        }
+    }
+}
+
+// 动态页。手机：顶栏（搜索、观看历史）、标题行（铃铛、「发布」）、筛选标签、
+// UP 主横排、动态流。桌面：顶栏（居中搜索框，右侧铃铛、「发布」、头像）、标题、
+// 筛选标签，下面左边动态流、右栏 460（UP 主面板 + 入口面板）。窗口不够宽
+// （< 1024）时右栏收起，UP 主改回横排。没登录时标签以下换成 `DynGuest`。
 export component DynPage inherits Rectangle {
     in property <bool> compact: true;
     // 末尾给底栏让出的高度（app.slint 的 `nav-reserve`）。
     in property <length> bottom-reserve;
+    // 铃铛上的消息未读（app.slint 按 `Whisper.badge-*` 给）。
+    in property <string> msg-badge;
+    in property <bool> msg-dot;
     callback search();
+    callback messages();
+    callback avatar();
+    callback home();
     property <length> margin: root.compact ? 16px : 32px;
     property <bool> wide: !root.compact && root.width >= 1024px;
+    property <bool> guest: !DynFeed.logged-in;
     property <bool> ups: DynFeed.logged-in && DynUp.shown;
     background: Design.canvas;
 
@@ -1596,26 +1684,54 @@ export component DynPage inherits Rectangle {
     }
 
     VerticalLayout {
-        RootTopBar {
+        bar := RootTopBar {
             compact: root.compact;
-            // 发布动态（#497）：桌面在顶栏右侧（规格 x1264 y16、64 × 32）。
-            if !root.compact && DynFeed.logged-in: AccentPill {
+            search => {
+                root.search();
+            }
+            if root.compact: ToolSquare {
+                icon: @image-url("icons/dm_search.svg");
+                clicked => {
+                    root.search();
+                }
+            }
+            if root.compact && !root.guest: ToolSquare {
+                icon: @image-url("icons/dm_history.svg");
+                clicked => {
+                    Mine.action(1);
+                }
+            }
+            if !root.compact && !root.guest: GhostIcon {
+                icon: @image-url("icons/dm_bell.svg");
+                size: 19px;
+                badge: root.msg-badge;
+                dot: root.msg-dot;
+                clicked => {
+                    root.messages();
+                }
+            }
+            // 发布动态（#497）：桌面在顶栏右侧（稿 x1264 y16、64 × 32、圆角 12）。
+            if !root.compact && !root.guest: AccentButton {
+                y: (parent.height - self.height) / 2;
+                width: 64px;
+                height: 32px;
+                radius: 12px;
                 text: "发布";
                 clicked => {
                     DynPublish.create();
                 }
             }
-            RoundIconButton {
-                icon: @image-url("icons/search.svg");
+            if !root.compact && !root.guest: TopAvatar {
                 clicked => {
-                    root.search();
+                    root.avatar();
                 }
             }
         }
 
-        // 标题（手机 y84、桌面 y77）；手机的「发布」在标题右侧（x310 y84）。
-        Rectangle {
-            height: root.compact ? 8px + 30px : 13px + 32px;
+        // 标题（手机 y84、桌面 y77）；手机标题行右侧是铃铛（x271）与「发布」
+        // （x310 y84、64 × 32、圆角 12）。
+        title-row := Rectangle {
+            height: root.compact ? 8px + 30px + 8px : 13px + 32px + 8px;
             PageTitle {
                 x: root.margin;
                 y: root.compact ? 8px : 13px;
@@ -1623,9 +1739,23 @@ export component DynPage inherits Rectangle {
                 text: "动态";
             }
 
-            if root.compact && DynFeed.logged-in: AccentPill {
+            if root.compact && !root.guest: GhostIcon {
+                x: parent.width - root.margin - 64px - 49.5px;
+                y: 4px;
+                icon: @image-url("icons/dm_bell.svg");
+                size: 19px;
+                badge: root.msg-badge;
+                dot: root.msg-dot;
+                clicked => {
+                    root.messages();
+                }
+            }
+            if root.compact && !root.guest: AccentButton {
                 x: parent.width - root.margin - self.width;
-                y: 7px;
+                y: 8px;
+                width: 64px;
+                height: 32px;
+                radius: 12px;
                 text: "发布";
                 clicked => {
                     DynPublish.create();
@@ -1633,20 +1763,19 @@ export component DynPage inherits Rectangle {
             }
         }
 
-        // 筛选标签（手机 y122、桌面 y117）。放不下时能左右拖。
-        Rectangle {
-            height: 8px + 40px;
+        // 筛选标签（手机 y122、桌面 y117），下面 y+31 一条通栏分隔线。放不下时
+        // 能左右拖。
+        if !root.guest: Rectangle {
+            height: 32px;
             tab-strip := Flickable {
-                y: 8px;
-                height: 40px;
+                x: root.margin;
+                width: parent.width - 2 * root.margin;
+                height: 32px;
                 viewport-width: max(self.width, tab-row.preferred-width);
                 viewport-height: self.height;
                 tab-row := HorizontalLayout {
                     height: tab-strip.height;
-                    // 每项左右各有 10 的点按余量，让文字左缘落在 16 / 32。
-                    padding-left: root.margin - 10px;
-                    padding-right: root.margin - 10px;
-                    spacing: 4px;
+                    spacing: 40px;
                     alignment: start;
                     for t[i] in DynFeed.tabs: DynTab {
                         text: t.label;
@@ -1657,20 +1786,41 @@ export component DynPage inherits Rectangle {
                     }
                 }
             }
+
+            Rectangle {
+                x: root.margin;
+                y: 31px;
+                width: parent.width - 2 * root.margin;
+                height: 1px;
+                background: Design.border-subtle;
+            }
         }
 
-        // 手机（和窄桌面）：UP 主横排（规格 y171，下面离动态流 16）。
-        if !root.wide && root.ups: VerticalLayout {
-            padding-top: 9px;
-            padding-bottom: 16px;
-            padding-left: root.margin;
-            DynUpStrip { }
+        // 手机（和窄桌面）：UP 主横排（稿 y171），下面 y248 一条分隔线，再 15
+        // 到动态流。
+        if !root.guest && !root.wide && root.ups: Rectangle {
+            height: 17px + 76px + 1px + 15px;
+            DynUpStrip {
+                x: root.margin;
+                y: 17px;
+                width: parent.width - root.margin;
+            }
+
+            Rectangle {
+                x: root.margin;
+                y: 17px + 76px + 1px;
+                width: parent.width - 2 * root.margin;
+                height: 1px;
+                background: Design.border-subtle;
+            }
         }
-        Rectangle {
-            height: root.wide ? 18px : root.ups ? 0px : 8px;
+        if !root.guest: Rectangle {
+            height: root.wide ? 26px : root.ups ? 0px : 16px;
         }
 
+        // 没登录时不露面（列表的 id 要给 `scroll-pages` 用，不能放进 `if`）。
         HorizontalLayout {
+            visible: !root.guest;
             padding-left: root.wide ? root.margin : 0px;
             padding-right: root.wide ? root.margin : 0px;
             spacing: 24px;
@@ -1724,18 +1874,38 @@ export component DynPage inherits Rectangle {
                 }
             }
 
-            // 桌面右栏：UP 主面板（占满余下高度）+ 快捷入口（规格 y547，行高 46）。
+            // 桌面右栏：「关注的 UP 主」固定高 356（列表在里面滚），下面 16 是
+            // 入口面板（稿 x948 y547、高 156）。
             if root.wide: VerticalLayout {
                 width: 460px;
                 spacing: 16px;
-                padding-bottom: root.bottom-reserve;
+                alignment: start;
                 if root.ups: DynUpSide {
-                    vertical-stretch: 1;
+                    height: 356px;
                 }
-                if !root.ups: Rectangle {
-                    vertical-stretch: 1;
+                UtilityPanel { }
+            }
+        }
+    }
+
+    // 没登录：访客说明，盖在标题下面。手机从顶栏下 107 起（稿 y183），能上下拖；
+    // 桌面是标题下 15 的一块面板（稿 x32 y132、高 650，窗口矮时缩）。
+    if root.guest: Rectangle {
+        y: bar.height + title-row.height;
+        height: root.height - self.y;
+        background: Design.canvas;
+        guest-scroll := Flickable {
+            viewport-width: self.width;
+            viewport-height: max(self.height, root.compact ? 61px + 430px + root.bottom-reserve + 12px : 15px + 560px + root.bottom-reserve + 16px);
+            DynGuest {
+                compact: root.compact;
+                x: root.margin;
+                y: root.compact ? 61px : 15px;
+                width: guest-scroll.width - 2 * root.margin;
+                height: root.compact ? 430px : max(560px, min(650px, guest-scroll.height - 15px - root.bottom-reserve - 16px));
+                home => {
+                    root.home();
                 }
-                if DynFeed.logged-in: QuickPanel { }
             }
         }
     }

@@ -1,0 +1,562 @@
+// 共用登录面板（#702，规格 `docs/design/KiliKili-Guest-Login-Spec-v1.0.md`，
+// 离线稿 `docs/design/offline/data/authoring/kili-guest-build.js` 的 `panel`）。
+//
+// 手机：底部面板 390 × 418、圆角 24，带拖动条；桌面：居中对话框 480 × 460。
+// 遮罩 #14141C 37%，点遮罩或右上 × 关闭。分段胶囊依次是扫码、短信、密码、
+// Cookie；默认方式由 Rust 按档位选（手机短信、桌面扫码）。
+//
+// 表单接现有登录流程（`Login` 全局，src/login.rs / src/login_forms.rs）：
+// 二维码、轮询、短信冷却、风控与人机验证都在 Rust，这里只摆。人机验证与
+// 手机号风控仍是 app.slint 里叠在面板上面的那两层。
+import { Spinner } from "std-widgets.slint";
+import { Design, Type } from "design.slint";
+import { Login, LoginPhase } from "login_page.slint";
+import { AccentButton, SoftButton } from "page_head.slint";
+
+// 胶囊输入框：高 46、全圆角、Pressed 底，提示 14 / 22。聚焦时 1.5 强调色描边。
+component PillInput inherits Rectangle {
+    in property <string> placeholder;
+    in property <InputType> input-type: InputType.text;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+    public function focus() {
+        input.focus();
+    }
+    height: 46px;
+    border-radius: self.height / 2;
+    background: Design.pressed;
+    border-width: input.has-focus ? 1.5px : 0px;
+    border-color: Design.accent;
+    if input.text == "": Text {
+        x: 16px;
+        width: parent.width - 32px;
+        text: root.placeholder;
+        color: Design.text-secondary;
+        font-size: Type.body.size;
+        vertical-alignment: center;
+    }
+    input := TextInput {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        vertical-alignment: center;
+        font-size: Type.body.size;
+        color: Design.text-primary;
+        selection-background-color: Design.level-badge;
+        input-type: root.input-type;
+        enabled: root.enabled;
+        accepted => {
+            root.accepted();
+        }
+    }
+}
+
+// 多行输入（Cookie）：高 93、圆角 16，超出在框里滚动。
+component PillArea inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> input.text;
+    height: 93px;
+    border-radius: 16px;
+    background: Design.pressed;
+    border-width: input.has-focus ? 1.5px : 0px;
+    border-color: Design.accent;
+    clip: true;
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+        }
+    }
+
+    if input.text == "": Text {
+        x: 16px;
+        y: 11px;
+        width: parent.width - 32px;
+        text: root.placeholder;
+        color: Design.text-secondary;
+        font-size: Type.body.size;
+    }
+    flick := Flickable {
+        x: 16px;
+        y: 11px;
+        width: parent.width - 32px;
+        height: parent.height - 22px;
+        viewport-width: self.width;
+        viewport-height: max(self.height, input.preferred-height);
+        input := TextInput {
+            width: flick.width;
+            single-line: false;
+            wrap: char-wrap;
+            font-size: Type.body.size;
+            color: Design.text-primary;
+            selection-background-color: Design.level-badge;
+            enabled: root.enabled;
+        }
+    }
+}
+
+// 区号胶囊（75 × 46）：显示「+86 ▾」，点开列表选。
+component DialPicker inherits Rectangle {
+    in property <bool> enabled: true;
+    height: 46px;
+    border-radius: 23px;
+    background: touch.pressed ? Design.pressed.darker(0.06) : Design.pressed;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        spacing: 4px;
+        Text {
+            text: Login.dial-codes.length > Login.dial-index ? Login.dial-codes[Login.dial-index] : "+86";
+            color: Design.text-secondary;
+            font-size: Type.body.size;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            text: "▾";
+            color: Design.text-secondary;
+            font-size: 10px;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            popup.show();
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: 220px;
+        height: 260px;
+        Rectangle {
+            border-radius: 12px;
+            background: Design.panel;
+            border-width: 1px;
+            border-color: Design.border-subtle;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #20132226;
+            clip: true;
+            Flickable {
+                viewport-height: Login.dial-prefixes.length * 36px + 8px;
+                for p[i] in Login.dial-prefixes: Rectangle {
+                    y: 4px + i * 36px;
+                    height: 36px;
+                    background: i == Login.dial-index ? Design.pressed : row-touch.has-hover ? Design.hover : transparent;
+                    Text {
+                        x: 14px;
+                        width: parent.width - 28px;
+                        text: p;
+                        color: i == Login.dial-index ? Design.accent : Design.text-primary;
+                        font-size: Type.body.size;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    row-touch := TouchArea {
+                        clicked => {
+                            Login.dial-index = i;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 扫码：156 × 156 白底码框（码 130）、说明、状态与剩余时间、「刷新二维码」。
+component QrForm inherits Rectangle {
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        width: 156px;
+        height: 156px;
+        border-radius: 14px;
+        // 深浅色下都是白底黑码。
+        background: #FFFFFF;
+        border-width: 1px;
+        border-color: Design.border-subtle;
+        clip: true;
+        if Login.phase == LoginPhase.ready || Login.phase == LoginPhase.expired: Image {
+            width: 130px;
+            height: 130px;
+            source: Login.qr;
+            image-rendering: pixelated;
+        }
+        if Login.phase == LoginPhase.loading: Spinner {
+            width: 36px;
+            height: 36px;
+            indeterminate: true;
+        }
+        if Login.phase == LoginPhase.expired || Login.phase == LoginPhase.failed: Rectangle {
+            background: #FFFFFFD9;
+            Text {
+                text: Login.phase == LoginPhase.expired ? "二维码已过期\n点击刷新" : "二维码获取失败\n点击重试";
+                color: #19191D;
+                font-size: Type.meta.size;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Login.refresh();
+                }
+            }
+        }
+    }
+
+    Text {
+        x: 0;
+        y: 169px;
+        width: parent.width;
+        height: 22px;
+        text: "使用哔哩哔哩 App 扫码登录";
+        color: Design.text-primary;
+        font-size: Type.body.size;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 0;
+        y: 194px;
+        width: parent.width;
+        height: 17px;
+        text: Login.phase == LoginPhase.ready
+            ? (Login.status != "" ? Login.status + " · " : "") + "剩余 \{Login.left} 秒"
+            : Login.phase == LoginPhase.loading ? "正在获取二维码…" : "";
+        color: Design.text-secondary;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    SoftButton {
+        x: (parent.width - self.width) / 2;
+        y: 220px;
+        width: 144px;
+        height: 38px;
+        text: "刷新二维码";
+        clicked => {
+            Login.refresh();
+        }
+    }
+}
+
+// 短信：区号 + 手机号，验证码 +「获取验证码」，整行「登录」。
+component SmsForm inherits Rectangle {
+    property <int> focus-token: Login.sms-focus-token;
+    changed focus-token => {
+        code.focus();
+    }
+    DialPicker {
+        x: 0;
+        y: 0;
+        width: 75px;
+        enabled: !Login.form-busy;
+    }
+
+    PillInput {
+        x: 83px;
+        y: 0;
+        width: parent.width - 83px;
+        placeholder: "手机号";
+        input-type: InputType.number;
+        enabled: !Login.form-busy;
+        text <=> Login.tel;
+    }
+
+    code := PillInput {
+        x: 0;
+        y: 57px;
+        width: parent.width - 116px;
+        placeholder: "验证码";
+        input-type: InputType.number;
+        enabled: !Login.form-busy;
+        text <=> Login.sms-code;
+        accepted => {
+            Login.sms-login(Login.dial-index, Login.tel, Login.sms-code);
+        }
+    }
+
+    SoftButton {
+        x: parent.width - 108px;
+        y: 57px;
+        width: 108px;
+        height: 46px;
+        text: Login.sms-cooldown > 0 ? "\{Login.sms-cooldown} 秒" : "获取验证码";
+        enabled: !Login.form-busy && Login.sms-cooldown == 0;
+        clicked => {
+            Login.sms-send(Login.dial-index, Login.tel);
+        }
+    }
+
+    AccentButton {
+        x: 0;
+        y: 131px;
+        width: parent.width;
+        height: 48px;
+        text: Login.form-busy ? "正在处理…" : "登录";
+        enabled: !Login.form-busy;
+        clicked => {
+            Login.sms-login(Login.dial-index, Login.tel, Login.sms-code);
+        }
+    }
+}
+
+// 密码：账号、密码、「忘记密码？」、整行「登录」。
+component PasswordForm inherits Rectangle {
+    PillInput {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        placeholder: "邮箱 / 手机号";
+        enabled: !Login.form-busy;
+        text <=> Login.username;
+    }
+
+    PillInput {
+        x: 0;
+        y: 57px;
+        width: parent.width;
+        placeholder: "密码";
+        input-type: InputType.password;
+        enabled: !Login.form-busy;
+        text <=> Login.password;
+        accepted => {
+            Login.password-login(Login.username, Login.password);
+        }
+    }
+
+    Text {
+        x: parent.width - self.width;
+        y: 115px;
+        height: 20px;
+        text: "忘记密码？";
+        color: Design.accent;
+        font-size: 13px;
+        font-weight: 500;
+        vertical-alignment: center;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Login.forgot-password();
+            }
+        }
+    }
+
+    AccentButton {
+        x: 0;
+        y: 155px;
+        width: parent.width;
+        height: 48px;
+        text: Login.form-busy ? "正在登录…" : "登录";
+        enabled: !Login.form-busy;
+        clicked => {
+            Login.password-login(Login.username, Login.password);
+        }
+    }
+}
+
+// Cookie：多行输入、提示、整行「登录」。
+component CookieForm inherits Rectangle {
+    area := PillArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        placeholder: "粘贴 Cookie";
+        enabled: !Login.cookie-busy;
+    }
+
+    Text {
+        x: 0;
+        y: 105px;
+        width: parent.width;
+        text: "使用 Cookie 登录后，部分 App 端功能不可用。";
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
+        wrap: word-wrap;
+    }
+
+    AccentButton {
+        x: 0;
+        y: 151px;
+        width: parent.width;
+        height: 48px;
+        text: Login.cookie-busy ? "正在验证…" : "登录";
+        enabled: !Login.cookie-busy;
+        clicked => {
+            Login.cookie-login(area.text);
+        }
+    }
+}
+
+// 面板本体（不含遮罩）。
+component LoginSheet inherits Rectangle {
+    in property <bool> compact;
+    property <length> inset: root.compact ? 20px : 26px;
+    property <length> seg-y: root.compact ? 75px : 84px;
+    property <length> form-y: root.compact ? 143px : 157px;
+    property <length> seg-w: root.width - 2 * root.inset;
+    property <length> item-w: (root.seg-w - 8px) / 4;
+    // 分段顺序：扫码、短信、密码、Cookie → `Login.tab` 的 0、3、2、1。
+    property <[int]> tabs: [0, 3, 2, 1];
+    property <[string]> labels: ["扫码", "短信", "密码", "Cookie"];
+    property <int> seg: Login.tab == 3 ? 1 : Login.tab == 2 ? 2 : Login.tab == 1 ? 3 : 0;
+    background: Design.panel;
+    border-radius: 24px;
+    clip: true;
+    // 吞掉面板上的点击，免得落到遮罩上关掉面板。
+    TouchArea { }
+
+    if root.compact: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 13px;
+        width: 46px;
+        height: 5px;
+        border-radius: 2.5px;
+        background: Design.dark ? #4A4A54 : #C9C9CF;
+    }
+    Text {
+        x: 44px;
+        y: root.compact ? 27px : 26px;
+        width: parent.width - 88px;
+        height: 34px;
+        text: "登录 KiliKili";
+        color: Design.text-primary;
+        font-size: 24px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: parent.width - 52px;
+        y: root.compact ? 8px : 9px;
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        background: close-touch.pressed ? Design.pressed : close-touch.has-hover ? Design.hover : transparent;
+        Image {
+            source: @image-url("icons/dm_close.svg");
+            colorize: Design.text-primary;
+            width: 20px;
+            height: 20px;
+        }
+
+        close-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Login.close-panel();
+            }
+        }
+    }
+
+    // 分段胶囊：轨道 Pressed 底、内边距 4；选中块 36 高、强调色，随选中项滑动。
+    Rectangle {
+        x: root.inset;
+        y: root.seg-y;
+        width: root.seg-w;
+        height: 44px;
+        border-radius: 22px;
+        background: Design.pressed;
+        Rectangle {
+            x: 4px + root.seg * root.item-w;
+            y: 4px;
+            width: root.item-w;
+            height: 36px;
+            border-radius: 18px;
+            background: Design.accent;
+            animate x {
+                duration: Design.reduce-motion ? 0ms : 180ms;
+                easing: ease-out;
+            }
+        }
+
+        for label[i] in root.labels: Rectangle {
+            x: 4px + i * root.item-w;
+            width: root.item-w;
+            height: 44px;
+            Text {
+                text: label;
+                color: i == root.seg ? Design.on-accent : Design.text-primary;
+                font-size: Type.body.size;
+                font-weight: i == root.seg ? 700 : 500;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    if i != root.seg {
+                        Login.select-tab(root.tabs[i]);
+                    }
+                }
+            }
+        }
+    }
+
+    // 表单：放在可滚动区里，软键盘顶起时仍能滚到当前字段与主按钮。
+    Flickable {
+        x: root.inset;
+        y: root.form-y;
+        width: root.seg-w;
+        height: root.height - root.form-y;
+        viewport-width: self.width;
+        viewport-height: 270px;
+        if Login.tab == 0: QrForm {
+            width: parent.width;
+            height: 270px;
+        }
+        if Login.tab == 3: SmsForm {
+            width: parent.width;
+            height: 270px;
+        }
+        if Login.tab == 2: PasswordForm {
+            width: parent.width;
+            height: 270px;
+        }
+        if Login.tab == 1: CookieForm {
+            width: parent.width;
+            height: 270px;
+        }
+    }
+}
+
+// 遮罩 + 面板。`bottom-inset`：手机底部安全区，面板向下延伸盖住它。
+export component LoginPanelLayer inherits Rectangle {
+    in property <bool> compact;
+    in property <length> bottom-inset;
+    background: Design.modal-scrim;
+    TouchArea {
+        clicked => {
+            Login.close-panel();
+        }
+    }
+
+    if root.compact: LoginSheet {
+        compact: true;
+        x: 0;
+        width: root.width;
+        // 下面两个圆角落在屏幕外（安全区以下再多 24）。
+        height: 418px + root.bottom-inset + 24px;
+        y: root.height - 418px;
+    }
+    if !root.compact: LoginSheet {
+        compact: false;
+        width: 480px;
+        height: min(460px, root.height - 32px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+    }
+}

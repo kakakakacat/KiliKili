@@ -112,7 +112,7 @@ component UpChip inherits Rectangle {
     VerticalLayout {
         opacity: root.item.dimmed ? 0.6 : 1;
         alignment: start;
-        spacing: 6px;
+        spacing: 4px;
         HorizontalLayout {
             alignment: center;
             Rectangle {
@@ -152,25 +152,25 @@ component UpChip inherits Rectangle {
                         color: Design.on-accent;
                     }
                 }
+                // 未读点 12，稿里在项内 (46, 0)。
                 if !root.item.live && root.item.dot: Rectangle {
-                    x: parent.width - self.width + 1px;
-                    y: -1px;
+                    x: 37px;
+                    y: 0px;
                     width: 12px;
                     height: 12px;
                     border-radius: 6px;
-                    border-width: 2px;
-                    border-color: Design.canvas;
                     background: Design.accent;
                 }
             }
         }
 
+        // 名字 11 / 16。
         Text {
             text: root.item.name;
             horizontal-alignment: center;
             overflow: elide;
-            font-size: Type.meta.size;
-            color: root.item.selected ? Design.accent : Design.text-secondary;
+            font-size: 11px;
+            color: root.item.selected ? Design.accent : Design.text-primary;
         }
     }
 }
@@ -211,7 +211,7 @@ export component DynUpStrip inherits Rectangle {
 
                 VerticalLayout {
                     alignment: start;
-                    spacing: 6px;
+                    spacing: 4px;
                     HorizontalLayout {
                         alignment: center;
                         Rectangle {
@@ -231,7 +231,7 @@ export component DynUpStrip inherits Rectangle {
                     Text {
                         text: DynUp.show-live ? "收起直播" : "直播中";
                         horizontal-alignment: center;
-                        font-size: Type.meta.size;
+                        font-size: 11px;
                         color: Design.accent;
                     }
                 }
@@ -286,7 +286,9 @@ export component DynUpStrip inherits Rectangle {
     }
 }
 
-// 右栏列表的一行：行高 68，头像 44，名字 15 / 20 Bold，下面一行状态。
+// 右栏列表的一行（稿「Creator row」）：行高 68，头像 44（y11）、未读点 11 在
+// (34, 9)；名字 x58 14 / 20 Bold，下面一行状态 12 / 16；右端箭头 17；底部
+// 分隔线从 x58 起。稿里行宽 332、比面板窄一截，这里铺满面板内宽。
 component UpRow inherits Rectangle {
     in property <DynUpItem> item;
     in property <bool> is-all;
@@ -295,7 +297,6 @@ component UpRow inherits Rectangle {
     callback tapped();
     callback held();
     height: 68px;
-    background: root.item.selected ? Design.pressed : press.has-hover ? Design.hover : transparent;
     press := Press {
         tapped => {
             root.tapped();
@@ -305,65 +306,81 @@ component UpRow inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    Rectangle {
         opacity: root.item.dimmed ? 0.6 : 1;
-        padding-left: 20px;
-        padding-right: 20px;
-        spacing: 12px;
         Rectangle {
+            x: 0;
+            y: 11px;
             width: 44px;
             height: 44px;
-            y: (parent.height - self.height) / 2;
-            Rectangle {
-                border-radius: 22px;
-                clip: true;
-                background: root.is-all ? Design.accent : Design.pressed;
-                if root.is-all: Image {
-                    source: @image-url("icons/logo_2.png");
-                    colorize: Design.on-accent;
-                    width: 24px;
-                    height: 24px;
-                }
-                if !root.is-all: Image {
-                    source: root.face;
-                    width: parent.width;
-                    height: parent.height;
-                    image-fit: ImageFit.cover;
-                }
+            border-radius: 22px;
+            clip: true;
+            background: root.is-all ? Design.accent : Design.pressed;
+            if root.is-all: Image {
+                source: @image-url("icons/logo_2.png");
+                colorize: Design.on-accent;
+                width: 24px;
+                height: 24px;
             }
-
-            if !root.item.live && root.item.dot: Rectangle {
-                x: parent.width - self.width + 1px;
-                y: -1px;
-                width: 12px;
-                height: 12px;
-                border-radius: 6px;
-                border-width: 2px;
-                border-color: Design.panel;
-                background: Design.accent;
+            if !root.is-all: Image {
+                source: root.face;
+                width: parent.width;
+                height: parent.height;
+                image-fit: ImageFit.cover;
             }
         }
 
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: root.item.name;
-                color: root.item.selected ? Design.accent : Design.text-primary;
-                font-size: Type.author.size;
-                font-weight: Type.author.weight;
-                overflow: elide;
-            }
+        if !root.item.live && root.item.dot: Rectangle {
+            x: 34px;
+            y: 9px;
+            width: 11px;
+            height: 11px;
+            border-radius: 5.5px;
+            background: Design.accent;
+        }
 
-            Text {
-                text: root.note != "" ? root.note
-                    : root.item.live ? "直播中"
-                    : root.item.dot ? "有新动态" : "";
-                color: root.item.live ? Design.accent : Design.text-secondary;
-                font-size: Type.meta.size;
-                overflow: elide;
-                visible: self.text != "";
-            }
+        Text {
+            x: 58px;
+            y: 11px;
+            width: parent.width - 58px - 32px;
+            height: 20px;
+            text: root.item.name;
+            color: root.item.selected || press.has-hover ? Design.accent : Design.text-primary;
+            font-size: 14px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: 58px;
+            y: 34px;
+            width: parent.width - 58px - 32px;
+            height: 16px;
+            text: root.note != "" ? root.note
+                : root.item.live ? "直播中"
+                : root.item.dot ? "有新动态" : "";
+            color: root.item.live ? Design.accent : Design.text-secondary;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Image {
+            x: parent.width - 21px;
+            y: 25px;
+            width: 17px;
+            height: 17px;
+            source: @image-url("icons/dm_chevron.svg");
+            colorize: Design.text-primary;
+        }
+
+        Rectangle {
+            x: 58px;
+            y: 67px;
+            width: parent.width - 58px;
+            height: 1px;
+            background: Design.border-subtle;
         }
     }
 }
@@ -382,11 +399,22 @@ export component DynUpSide inherits Rectangle {
         }
     }
 
+    // 稿：标题 y16 18 / 24 Bold，y52 一条分隔线，列表从 y61 起。
     head := Rectangle {
         y: 0;
-        height: 56px;
+        height: 61px;
+        Rectangle {
+            x: 20px;
+            y: 52px;
+            width: parent.width - 40px;
+            height: 1px;
+            background: Design.border-subtle;
+        }
+
         Text {
             x: 20px;
+            y: 16px;
+            height: 24px;
             text: "关注的 UP 主";
             color: Design.text-primary;
             font-size: Type.group.size;
@@ -396,6 +424,8 @@ export component DynUpSide inherits Rectangle {
 
         if DynUp.live-count > 0: Rectangle {
             x: parent.width - 20px - self.width;
+            y: 16px;
+            height: 24px;
             width: live-row.preferred-width;
             live-row := HorizontalLayout {
                 spacing: 2px;
@@ -433,7 +463,8 @@ export component DynUpSide inherits Rectangle {
         viewport-width: self.width;
         viewport-height: col.preferred-height;
         col := VerticalLayout {
-            width: root.width;
+            x: 20px;
+            width: root.width - 40px;
             height: self.preferred-height;
             padding-bottom: 8px;
             if DynUp.show-live: VerticalLayout {

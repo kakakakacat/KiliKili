@@ -34,6 +34,7 @@ export { Antifraud } from "antifraud.slint";
 import { CastPage, Cast } from "cast.slint";
 export { Cast, CastDevice } from "cast.slint";
 import { LoginPage, Login, LoginCaptchaOverlay, LoginRiskOverlay } from "login_page.slint";
+import { LoginPanelLayer } from "login_panel.slint";
 import { AccountsPage, Accounts } from "accounts_page.slint";
 export { Accounts, AccountEntry } from "accounts_page.slint";
 export { Login, LoginPhase } from "login_page.slint";
@@ -348,8 +349,10 @@ export component AppWindow inherits Window {
         Palette.color-scheme = scheme;
     }
     public function back() {
-        // 投屏页叠在最上面、不进返回栈（#391）：返回先关它。
-        if Cast.shown {
+        // 投屏页叠在最上面、不进返回栈（#391）：返回先关它。登录面板（#702）同理。
+        if Login.panel-open {
+            Login.close-panel();
+        } else if Cast.shown {
             Cast.close();
         } else {
             Nav.back();
@@ -1018,6 +1021,9 @@ export component AppWindow inherits Window {
                 visible: page == 10;
                 compact: root.compact;
                 bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
+                search => {
+                    open-page(3);
+                }
             }
 
             // 观看记录与它的搜索页常驻（visible 切换）：从详情页返回时列表、
@@ -1237,8 +1243,20 @@ export component AppWindow inherits Window {
                 visible: page == 39;
                 compact: root.compact;
                 bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
+                // 铃铛（#702）：消息入口，角标同底栏原来的消息项（#553）。
+                msg-badge: Whisper.logged-in && Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "";
+                msg-dot: Whisper.logged-in && Whisper.badge-shown && !Whisper.badge-number;
                 search => {
                     open-page(3);
+                }
+                messages => {
+                    root.switch-root(52);
+                }
+                avatar => {
+                    root.switch-root(10);
+                }
+                home => {
+                    root.switch-root(0);
                 }
             }
 
@@ -1723,6 +1741,14 @@ export component AppWindow inherits Window {
 
         // 「分享至消息」面板（src/whisper/pm_share.rs，#560），叠在所有页面上面。
         if PmShare.shown: PmShareLayer {
+            width: 100%;
+            height: 100%;
+        }
+
+        // 登录面板（#702，访客页的「登录」打开）：手机是底部面板，桌面是居中对话框。
+        if Login.panel-open: LoginPanelLayer {
+            compact: root.compact;
+            bottom-inset: root.safe-area-insets.bottom;
             width: 100%;
             height: 100%;
         }

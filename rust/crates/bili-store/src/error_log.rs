@@ -835,8 +835,10 @@ mod tests {
         );
         assert_eq!(s[2].1[2], ("MPV Api Version".to_owned(), "2.5".to_owned()));
 
-        let mut sparse = AppInfo::default();
-        sparse.application = vec![("a".to_owned(), Value::Null), ("b".to_owned(), json!(3))];
+        let sparse = AppInfo {
+            application: vec![("a".to_owned(), Value::Null), ("b".to_owned(), json!(3))],
+            ..AppInfo::default()
+        };
         let s = sparse.sections();
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].0, InfoGroup::Application);

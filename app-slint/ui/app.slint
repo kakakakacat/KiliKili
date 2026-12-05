@@ -8,6 +8,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, ThemeMode, ThemeColors } from "theme.slint";
 import { Design, Type } from "design.slint";
+import { SquareButton, SearchPill, TopAvatar } from "kk_bar.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
@@ -188,87 +189,165 @@ export global RcmdFeed {
     callback report-capacity(int);
 }
 
-// 首页顶栏（设计规格 v1.0，#700）：左边 KiliKili 字标，右边搜索。手机是
-// 40 × 40 的图标按钮（图标 20），桌面是 360 × 36 的搜索框（圆角 18、图标
-// 18，里面显示默认搜索词）。动态、消息、我的都在底栏（glass_nav.slint）。
+// 消息入口（#553）：设计稿的底栏第四项是「收藏」，消息没有位置，为了不丢
+// 功能放在首页顶栏、登录后才显示（手机是方按钮，桌面是透明底圆按钮）。
+// 角标规则同原顶栏入口（`Whisper.badge-*`）。
+component MsgButton inherits Rectangle {
+    in property <bool> compact;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: compact ? 12px : 20px;
+    background: compact ? (touch.pressed ? Design.border-subtle : Design.pressed)
+        : touch.has-hover ? Design.hover : transparent;
+    Image {
+        source: @image-url("icons/notifications.svg");
+        colorize: Design.text-primary;
+        width: 20px;
+        height: 20px;
+    }
+
+    if Whisper.badge-shown && Whisper.badge-number: Rectangle {
+        x: parent.width - self.width + 4px;
+        y: -4px;
+        width: max(16px, badge.preferred-width + 8px);
+        height: 16px;
+        border-radius: 8px;
+        background: #E5484D;
+        badge := Text {
+            text: Whisper.badge-text;
+            color: white;
+            font-size: 10px;
+        }
+    }
+    if Whisper.badge-shown && !Whisper.badge-number: Rectangle {
+        x: parent.width - 10px;
+        y: 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #E5484D;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 首页顶栏（设计稿 Home）：左边 KiliKili 字标。手机右边是搜索与观看历史两个
+// 方按钮；桌面正中搜索框，右边「观看历史」与头像。动态、收藏、我的在底栏。
 component HomeTopBar inherits Rectangle {
     in property <bool> compact;
     callback search();
+    callback history();
+    callback mine();
+    callback message();
     height: compact ? 48px : 64px;
 
     Text {
-        x: compact ? 16px : 32px;
+        x: root.compact ? 16px : 32px;
         text: "KiliKili";
-        color: Design.accent;
+        color: Design.text-primary;
         font-family: Design.latin-family;
         font-size: Type.wordmark(root.compact).size;
         font-weight: Type.wordmark(root.compact).weight;
         vertical-alignment: center;
     }
 
-    if root.compact: Rectangle {
-        x: parent.width - 16px - self.width;
-        y: (parent.height - self.height) / 2;
-        width: 40px;
+    if root.compact: HorizontalLayout {
+        x: parent.width - 14px - self.width;
+        y: (parent.height - 40px) / 2;
+        width: Whisper.logged-in ? 132px : 86px;
         height: 40px;
-        border-radius: 20px;
-        background: phone-touch.pressed ? Design.pressed : Design.panel;
-        Image {
-            source: @image-url("icons/search.svg");
-            colorize: Design.text-primary;
-            width: 20px;
-            height: 20px;
+        spacing: 6px;
+        if Whisper.logged-in: MsgButton {
+            compact: true;
+            clicked => {
+                root.message();
+            }
         }
 
-        phone-touch := TouchArea {
+        SquareButton {
+            icon: @image-url("icons/kk_search.svg");
             clicked => {
                 root.search();
+            }
+        }
+
+        SquareButton {
+            icon: @image-url("icons/kk_history.svg");
+            clicked => {
+                root.history();
             }
         }
     }
 
-    if !root.compact: Rectangle {
-        x: parent.width - 32px - self.width;
+    if !root.compact: SearchPill {
+        x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: 360px;
+        clicked => {
+            root.search();
+        }
+    }
+
+    if !root.compact && Whisper.logged-in: MsgButton {
+        compact: false;
+        x: parent.width - 32px - 36px - 25px - history-box.width - 8px - self.width;
+        y: (parent.height - self.height) / 2;
+        clicked => {
+            root.message();
+        }
+    }
+
+    history-box := Rectangle {
+        visible: !root.compact;
+        x: parent.width - 32px - 36px - 25px - self.width;
+        y: (parent.height - self.height) / 2;
+        width: history-row.preferred-width + 16px;
         height: 36px;
         border-radius: 18px;
-        background: desk-touch.pressed ? Design.pressed : Design.panel;
-        border-width: 1px;
-        border-color: desk-touch.has-hover ? Design.text-secondary.with-alpha(0.4) : Design.border-subtle;
-        HorizontalLayout {
-            padding-left: 14px;
-            padding-right: 14px;
+        background: history-touch.has-hover ? Design.hover : transparent;
+        history-row := HorizontalLayout {
+            alignment: center;
             spacing: 8px;
             Image {
-                source: @image-url("icons/search.svg");
-                colorize: Design.text-secondary;
-                width: 18px;
-                height: 18px;
                 y: (parent.height - self.height) / 2;
+                source: @image-url("icons/kk_history.svg");
+                colorize: Design.text-primary;
+                width: 20px;
+                height: 20px;
             }
 
             Text {
-                // 默认搜索词由 Rust 取（#361 / #362），取不到时显示「搜索」。
-                text: SearchFeed.default-word != "" ? SearchFeed.default-word : "搜索";
-                color: Design.text-secondary;
-                font-size: Type.body.size;
+                text: "观看历史";
+                color: Design.text-primary;
+                font-size: 13px;
+                font-weight: 500;
                 vertical-alignment: center;
-                overflow: elide;
             }
         }
 
-        desk-touch := TouchArea {
+        history-touch := TouchArea {
             mouse-cursor: pointer;
             clicked => {
-                root.search();
+                root.history();
             }
+        }
+    }
+
+    if !root.compact: TopAvatar {
+        x: parent.width - 32px - self.width;
+        y: (parent.height - self.height) / 2;
+        clicked => {
+            root.mine();
         }
     }
 }
 
-// 频道栏的一项（设计规格 v1.0）：文字标签，选中时下面一条 18 × 2 / 20 × 2 的
-// 强调色短条。
+// 频道栏的一项（设计稿：Tab 14 / 20 Medium，选中用强调色，下面 18 × 2 /
+// 20 × 2 的短条）。左右各带 10 的点按余量。
 component ChannelTab inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
@@ -276,16 +355,18 @@ component ChannelTab inherits Rectangle {
     callback clicked();
     width: label-text.preferred-width + 20px;
     label-text := Text {
+        y: root.compact ? 10px : 12px;
+        height: Type.tab.line;
         text: root.label;
-        color: root.selected ? Design.text-primary : Design.text-secondary;
+        color: root.selected ? Design.accent : Design.text-primary;
         font-size: Type.tab.size;
-        font-weight: root.selected ? 600 : Type.tab.weight;
+        font-weight: Type.tab.weight;
         vertical-alignment: center;
         animate color { duration: 100ms; }
     }
 
     Rectangle {
-        y: parent.height - self.height - 4px;
+        y: root.compact ? 35px : 38px;
         width: root.compact ? 18px : 20px;
         height: 2px;
         border-radius: 1px;
@@ -355,27 +436,23 @@ export component AppWindow inherits Window {
         }
     }
 
-    // 底栏（#448）切「首页 / 动态 / 消息 / 我的」：四者是并列的根页，不叠栈。
+    // 底栏（#448）切「首页 / 动态 / 收藏 / 我的」（设计稿的四项）：四者是并列的
+    // 根页，不叠栈。
     public function switch-root(p: int) {
         if p == page {
-            return;
-        }
-        if p == 52 {
-            // 消息页每次进都要重置列表、查未读（src/whisper.rs `open`），它自己
-            // 压栈：先回到首页清空返回栈，再由它打开。
-            Nav.switch-root(0);
-            Whisper.open();
             return;
         }
         Nav.switch-root(p);
         if p == 39 {
             DynFeed.opened();
+        } else if p == 15 {
+            Fav.open();
         }
     }
     // 手机 / 桌面两档（设计规格 v1.0，#700）：窄于 600 用手机参数。
     property <bool> compact: Design.compact(root.width);
     // 底栏在根页上显示，手机与桌面都有（规格的桌面稿也是底部胶囊）。
-    property <bool> show-bottom-nav: (page == 0 || page == 39 || page == 52 || page == 10) && !Player.fullscreen;
+    property <bool> show-bottom-nav: (page == 0 || page == 39 || page == 15 || page == 10) && !Player.fullscreen;
     // 底栏离屏幕底边 24（规格）；手机上安全区已经让出来的部分不再重复留。
     property <length> nav-margin: max(0px, 24px - root.safe-area-insets.bottom);
     // 首页列表末尾要让出的高度：底栏高 + 底边距 + 12 的间隙。
@@ -801,6 +878,15 @@ export component AppWindow inherits Window {
                     search => {
                         open-page(3);
                     }
+                    history => {
+                        open-page(11);
+                    }
+                    mine => {
+                        root.switch-root(10);
+                    }
+                    message => {
+                        Whisper.open();
+                    }
                 }
 
                 // 频道栏放不下时能左右拖（同基线可滚动的 TabBar）。
@@ -813,7 +899,8 @@ export component AppWindow inherits Window {
                         // 每项左右各有 10 的点按余量，让文字左缘落在 16 / 32。
                         padding-left: (root.compact ? 16px : 32px) - 10px;
                         padding-right: (root.compact ? 16px : 32px) - 10px;
-                        spacing: 4px;
+                        // 设计稿的频道间距：手机 52、桌面 56 一格（两字标签）。
+                        spacing: root.compact ? 4px : 8px;
                         alignment: start;
                         for label[i] in tabs: ChannelTab {
                             label: label;
@@ -987,6 +1074,12 @@ export component AppWindow inherits Window {
                 scroll-token: detail-scroll-token;
                 back => {
                     root.back();
+                }
+                search => {
+                    open-page(3);
+                }
+                mine => {
+                    root.switch-root(10);
                 }
             }
 
@@ -1694,28 +1787,18 @@ export component AppWindow inherits Window {
             to-h: detail-page.slot-h;
         }
 
-        // 根页底栏（#448，#700 按规格重做）：悬浮在页面上，底下的内容透过
-        // 玻璃看得见。未读角标沿用原顶栏入口的规则：动态按「动态未读标记」
-        // 设置（1 红点、2 数字，#622），消息按 `Whisper.badge-*`（#553）。
+        // 根页底栏（#448，#700 按设计稿重做）：悬浮在页面上，底下的内容透过
+        // 玻璃看得见。动态的未读角标沿用原顶栏入口的规则（「动态未读标记」
+        // 设置：1 红点、2 数字，#622）。
         if root.show-bottom-nav: GlassNavBar {
             compact: root.compact;
             x: (parent.width - self.width) / 2;
             y: parent.height - self.height - root.nav-margin;
-            selected: page == 39 ? 1 : page == 52 ? 2 : page == 10 ? 3 : 0;
-            badges: [
-                "",
-                DynFeed.unread > 0 && DynFeed.badge-mode == 2 ? "\{DynFeed.unread}" : "",
-                Whisper.logged-in && Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "",
-                "",
-            ];
-            dots: [
-                false,
-                DynFeed.unread > 0 && DynFeed.badge-mode == 1,
-                Whisper.logged-in && Whisper.badge-shown && !Whisper.badge-number,
-                false,
-            ];
+            selected: page == 39 ? 1 : page == 15 ? 2 : page == 10 ? 3 : 0;
+            badges: ["", DynFeed.unread > 0 && DynFeed.badge-mode == 2 ? "\{DynFeed.unread}" : "", "", ""];
+            dots: [false, DynFeed.unread > 0 && DynFeed.badge-mode == 1, false, false];
             select(i) => {
-                root.switch-root(i == 1 ? 39 : i == 2 ? 52 : i == 3 ? 10 : 0);
+                root.switch-root(i == 1 ? 39 : i == 2 ? 15 : i == 3 ? 10 : 0);
             }
         }
 

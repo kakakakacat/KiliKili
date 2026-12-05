@@ -317,7 +317,7 @@ export component ShelfCard inherits Rectangle {
     property <length> title-gap: compact ? 6px : 8px;
     property <length> title-h: 2 * Type.card-title(compact).line;
     property <length> meta-h: Type.meta.line;
-    // 规格的元信息：UP 主 · 播放数（字面量留在宿主）。
+    // 设计稿的元信息：「UP 主 · n播放」（字面量留在宿主；日期设计稿没有）。
     property <string> meta: item.up-name + (item.up-name != "" && item.view != "" ? " · " : "")
         + (item.view != "" ? item.view + "播放" : "");
 
@@ -430,24 +430,13 @@ export component ShelfCard inherits Rectangle {
     if !skeleton: Text {
         x: 0;
         y: cover-area.height + root.title-gap + root.title-h + 4px;
-        width: parent.width - (item.menu ? 24px : 0px) - (item.date != "" ? date-text.preferred-width + 8px : 0px);
+        width: parent.width - (item.menu ? 24px : 0px);
         height: root.meta-h;
         text: root.meta;
         color: Design.text-secondary;
         font-size: Type.meta.size;
         vertical-alignment: center;
         overflow: elide;
-    }
-
-    date-text := Text {
-        visible: !skeleton && item.date != "";
-        x: parent.width - self.preferred-width - (item.menu ? 24px : 0px);
-        y: cover-area.height + root.title-gap + root.title-h + 4px;
-        height: root.meta-h;
-        text: item.date;
-        color: Design.text-secondary;
-        font-size: Type.meta.size;
-        vertical-alignment: center;
     }
 
     touch := TouchArea {

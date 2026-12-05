@@ -1,0 +1,96 @@
+// 设计规格 v1.0（#700）首页与播放页顶栏共用的小件：方按钮、搜索框、头像。
+
+import { Design } from "design.slint";
+import { SearchFeed } from "search_page.slint";
+import { Login } from "login_page.slint";
+
+// 顶栏的圆角方按钮（设计稿 Home / Phone：40 × 40、圆角 12、Pressed 底、
+// 图标 20）。
+export component SquareButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: touch.pressed ? Design.border-subtle : Design.pressed;
+    Image {
+        source: root.icon;
+        colorize: Design.text-primary;
+        width: 20px;
+        height: 20px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 桌面顶栏正中的搜索框（设计稿：360 × 36、圆角 18、图标 18、提示字 13）。
+// 浅色页是 Pressed 底；深色页（播放页）是 Panel 底加 1px 描边。有默认搜索词
+// （#361 / #362）就显示它，没有显示设计稿的提示字。
+export component SearchPill inherits Rectangle {
+    in property <bool> outlined;
+    callback clicked();
+    width: 360px;
+    height: 36px;
+    border-radius: 18px;
+    background: outlined ? Design.panel : Design.pressed;
+    border-width: outlined ? 1px : 0px;
+    border-color: touch.has-hover ? Design.text-secondary.with-alpha(0.5) : Design.border-subtle;
+    Image {
+        x: 14px;
+        source: @image-url("icons/kk_search.svg");
+        colorize: Design.text-secondary;
+        width: 18px;
+        height: 18px;
+    }
+
+    Text {
+        x: 41px;
+        width: parent.width - 41px - 14px;
+        text: SearchFeed.default-word != "" ? SearchFeed.default-word : "搜索视频、番剧、UP 主或话题";
+        color: Design.text-secondary;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 桌面顶栏右上角的头像（设计稿 36 × 36）：点了进「我的」。未登录是人形图标。
+export component TopAvatar inherits Rectangle {
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    clip: true;
+    background: Design.pressed;
+    if !Login.logged-in || !Login.has-face: Image {
+        source: @image-url("icons/kk_user.svg");
+        colorize: Design.text-secondary;
+        width: 20px;
+        height: 20px;
+    }
+    if Login.logged-in && Login.has-face: Image {
+        source: Login.face;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+

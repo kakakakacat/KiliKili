@@ -38,6 +38,7 @@ use crate::store::Store;
 
 pub mod pages;
 pub mod panel;
+pub mod play;
 pub mod update;
 
 /// 下载时顺带缓存字幕与看点（基线 `Pref.cachePlayInfo`，默认开；开关在
@@ -249,7 +250,8 @@ pub fn install_engine(
     covers: Arc<crate::covers::Covers>,
 ) {
     panel::install(app, rt.clone(), covers.clone());
-    pages::install(app, rt.clone(), covers);
+    pages::install(app, rt.clone(), covers.clone());
+    play::install(app, rt.clone(), covers);
     let env = Arc::new(HostEnv {
         session: session.clone(),
         sponsor_block: AtomicBool::new(false),

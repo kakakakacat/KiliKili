@@ -7,7 +7,9 @@
 //! - 详情页的缓存面板列哪些行、点了建哪些任务：[`panel`]（#649）；
 //! - 排队、取弹幕、取流、Range 下载、进度、取消与删除：[`engine`]（要网络栈，
 //!   随 `reqwest-transport` 特性）；
-//! - 附属资源（字幕、看点）与各项「更新」：[`update`]（#645）。
+//! - 附属资源（字幕、看点）与各项「更新」：[`update`]（#645）；
+//! - 离线播放（媒体路径、续播、本地片段 / 字幕 / 音量均衡、离线列表）：
+//!   [`offline`]（#652）。
 //!
 //! 状态与各步之后的去向是纯规则，在 `bili_domain::download_task`；条目与
 //! 目录的读写在 `bili_store::download`。宿主只收快照与事件（[`engine::Event`]）
@@ -18,6 +20,7 @@
 
 #[cfg(feature = "reqwest-transport")]
 pub mod engine;
+pub mod offline;
 pub mod panel;
 #[cfg(feature = "reqwest-transport")]
 pub mod update;

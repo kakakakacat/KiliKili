@@ -29,6 +29,20 @@ import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 
 // 分 P / 合集里的一行。
+// 离线视频列表的一行（#652，基线 `LocalIntroPanel._buildItem`）。
+export struct OfflineRow {
+    title: string,
+    // 第二行：分 P 名（与标题不同时）或番剧的单集标题；空串不画。
+    part: string,
+    // 番剧条目标题只占一行（基线 `maxLines: ep != null ? 1 : 2`）。
+    single-line: bool,
+    owner: string,
+    duration: string,
+    // 封面右上的画质角标；空串不画。
+    badge: string,
+    cover: image,
+}
+
 export struct PartRow {
     title: string,
     duration: string,
@@ -103,6 +117,13 @@ export global DetailFeed {
     callback refresh();
     // 选分 P：用那一 P 的 cid 重新取流（#373）。
     callback select-part(int);
+
+    // 离线播放（#652）：详情页只有「离线视频」一个标签，列出全部已下完的
+    // 条目，点一条原地换播；没有评论与相关视频。
+    in property <bool> offline;
+    in property <[OfflineRow]> offline-rows;
+    in property <int> offline-current: -1;
+    callback offline-pick(int);
 
     // 分享菜单（#389，基线 `actionShareVideo`）。打开菜单前先调
     // `share-prepare`，Rust 按当前播放位置定 `share-precise`（有位置才显示
@@ -661,6 +682,114 @@ component Intro inherits VerticalLayout {
     }
 }
 
+// 离线视频的一行（#652）：左封面（时长、画质角标）右文字，当前这条标题高亮。
+component OfflineItem inherits Rectangle {
+    in property <OfflineRow> item;
+    in property <bool> current;
+    callback clicked();
+    height: 112px;
+    background: touch.has-hover && !current ? Theme.surface-container-low : transparent;
+    touch := TouchArea {
+        mouse-cursor: current ? default : pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 5px;
+        padding-bottom: 7px;
+        spacing: 10px;
+        Rectangle {
+            width: 160px;
+            height: 100px;
+            border-radius: 6px;
+            clip: true;
+            background: Theme.surface-container-highest;
+            Image {
+                source: item.cover;
+                image-fit: cover;
+                width: parent.width;
+                height: parent.height;
+            }
+
+            if item.duration != "": Rectangle {
+                x: parent.width - self.width - 6px;
+                y: parent.height - self.height - 6px;
+                width: dur.preferred-width + 8px;
+                height: 18px;
+                border-radius: 4px;
+                background: #00000099;
+                dur := Text {
+                    text: item.duration;
+                    color: white;
+                    font-size: 11px;
+                }
+            }
+
+            if item.badge != "": Rectangle {
+                x: parent.width - self.width - 6px;
+                y: 6px;
+                width: badge.preferred-width + 8px;
+                height: 18px;
+                border-radius: 4px;
+                background: #00000099;
+                badge := Text {
+                    text: item.badge;
+                    color: white;
+                    font-size: 11px;
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 5px;
+                Text {
+                    text: item.title;
+                    color: current ? Theme.primary : Theme.on-surface;
+                    font-weight: current ? 700 : 400;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                    max-height: item.single-line ? 20px : 40px;
+                    overflow: elide;
+                }
+
+                if item.part != "": Text {
+                    text: item.part;
+                    color: Theme.on-surface-variant;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+
+            if item.owner != "": Text {
+                y: parent.height - self.height;
+                text: item.owner;
+                color: Theme.outline;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component OfflineList inherits VerticalLayout {
+    padding-top: 7px;
+    padding-bottom: 100px;
+    for row[i] in DetailFeed.offline-rows: OfflineItem {
+        item: row;
+        current: i == DetailFeed.offline-current;
+        clicked => {
+            DetailFeed.offline-pick(i);
+        }
+    }
+}
+
 // 相关推荐的一行：左封面右文字，对应 Flutter 的 `VideoCardH`。
 component RelatedRow inherits Rectangle {
     in property <VideoCard> item;
@@ -785,7 +914,7 @@ component Tabs inherits HorizontalLayout {
     height: 42px;
     padding-left: 4px;
     alignment: start;
-    for label[i] in DetailFeed.show-reply ? ["简介", "评论 " + ReplyFeed.count] : ["简介"]: Rectangle {
+    for label[i] in DetailFeed.offline ? ["离线视频"] : DetailFeed.show-reply ? ["简介", "评论 " + ReplyFeed.count] : ["简介"]: Rectangle {
         width: tab-text.preferred-width + 28px;
         tab-text := Text {
             text: label;
@@ -929,8 +1058,9 @@ export component DetailPage inherits Rectangle {
                             current <=> root.tab;
                         }
 
-                        if root.tab == 0: Intro { }
-                        if root.tab == 1: ReplyList { }
+                        if root.tab == 0 && !DetailFeed.offline: Intro { }
+                        if DetailFeed.offline: OfflineList { }
+                        if root.tab == 1 && !DetailFeed.offline: ReplyList { }
                     }
 
                     changed content-y => {
@@ -965,9 +1095,10 @@ export component DetailPage inherits Rectangle {
                         current <=> root.tab;
                     }
 
-                    if root.tab == 0: Intro { }
-                    if root.tab == 0 && DetailFeed.show-related: RelatedList { }
-                    if root.tab == 1: ReplyList { }
+                    if root.tab == 0 && !DetailFeed.offline: Intro { }
+                    if DetailFeed.offline: OfflineList { }
+                    if root.tab == 0 && DetailFeed.show-related && !DetailFeed.offline: RelatedList { }
+                    if root.tab == 1 && !DetailFeed.offline: ReplyList { }
                 }
 
                 changed content-y => {

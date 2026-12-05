@@ -129,6 +129,75 @@ pub fn has_volume_measurement(volume: &Volume) -> bool {
         || volume.measured_threshold != 0.0
 }
 
+/// 「音量均衡」设置值 → 滤镜参数串（基线 `AudioNormalization.getParamFromConfig`）：
+/// `0` 禁用（空串）、`1` 预设 dynaudnorm、`2` 预设 loudnorm，其余是自定义参数
+/// 原样。
+#[must_use]
+pub fn audio_normalization_param(config: &str) -> &str {
+    match config {
+        "0" => "",
+        "1" => "dynaudnorm=g=5:f=250:r=0.9:p=0.5",
+        "2" => "loudnorm=I=-16:LRA=11:TP=-1.5",
+        other => other,
+    }
+}
+
+/// 音量均衡的音频滤镜（基线 `AudioNormalization.parse` 加
+/// `audioFilterExtras` 的 `[aid1] … [ao]` 包装，交给 mpv 的
+/// `lavfi-complex`）。
+///
+/// - 有测量值：参数里第一段 `loudnorm=…` 的配置（`键=值`，键不分大小写）
+///   连同测量值拼成完整的 loudnorm 参数（[`loudnorm_params`]）；
+/// - 没有：第一段 `loudnorm=…` 换成「服务器无 loudnorm 配置时使用」那一项。
+///
+/// 设置是禁用、或替换后为空时返回 `None`。`loudnorm=` 里的值不是数字时基线会
+/// 抛异常、这次起播带不上滤镜，这里同样不给滤镜。
+#[must_use]
+pub fn audio_normalization_filter(
+    config: &str,
+    fallback: &str,
+    volume: Option<&Volume>,
+) -> Option<String> {
+    const KEY: &str = "loudnorm=";
+    let param = audio_normalization_param(config);
+    // 基线正则 `loudnorm=([^,]+)`：第一处后面至少跟一个非逗号字符的。
+    let found = param.match_indices(KEY).find_map(|(i, _)| {
+        let rest = &param[i + KEY.len()..];
+        let len = rest.find(',').unwrap_or(rest.len());
+        (len > 0).then_some((i, i + KEY.len() + len))
+    });
+    let filter = match (found, volume.filter(|v| has_volume_measurement(v))) {
+        (None, _) => param.to_owned(),
+        (Some((start, end)), Some(v)) => {
+            let mut c = LoudnormConfig::default();
+            for item in param[start + KEY.len()..end].split(':') {
+                let (k, val) = item.split_once('=')?;
+                let n: f64 = val.trim().parse().ok()?;
+                match k.to_lowercase().as_str() {
+                    "lra" => c.lra = Some(n),
+                    "i" => c.i = Some(n),
+                    "tp" => c.tp = Some(n),
+                    "offset" => c.offset = Some(n),
+                    _ => {}
+                }
+            }
+            format!(
+                "{}{KEY}{}{}",
+                &param[..start],
+                loudnorm_params(v, &c),
+                &param[end..]
+            )
+        }
+        (Some((start, end)), None) => format!(
+            "{}{}{}",
+            &param[..start],
+            audio_normalization_param(fallback),
+            &param[end..]
+        ),
+    };
+    (!filter.is_empty()).then(|| format!("[aid1] {filter} [ao]"))
+}
+
 /// PGC 的片头片尾 → 可跳过片段。
 ///
 /// 番剧的片头片尾与 SponsorBlock 的片段在播放器里走同一条跳过逻辑，
@@ -236,6 +305,41 @@ mod tests {
             target_i: -16.0,
             target_tp: -1.5,
         }
+    }
+
+    #[test]
+    fn audio_normalization_follows_parse() {
+        let v = volume(-14.5, 7.0, -1.0, -25.0);
+        assert_eq!(audio_normalization_filter("0", "1", Some(&v)), None);
+        assert_eq!(
+            audio_normalization_filter("1", "0", Some(&v)).as_deref(),
+            Some("[aid1] dynaudnorm=g=5:f=250:r=0.9:p=0.5 [ao]")
+        );
+        // 预设 loudnorm + 测量值：拼成完整参数。
+        let with = audio_normalization_filter("2", "0", Some(&v)).unwrap_or_default();
+        assert!(
+            with.starts_with("[aid1] loudnorm=LRA=11:I=-16:TP=-1.5:offset=0:"),
+            "{with}"
+        );
+        assert!(with.ends_with("measured_thresh=-25 [ao]"), "{with}");
+        // 没有测量值：loudnorm 段换成兜底那一项；兜底禁用就整个不要。
+        assert_eq!(
+            audio_normalization_filter("2", "1", None).as_deref(),
+            Some("[aid1] dynaudnorm=g=5:f=250:r=0.9:p=0.5 [ao]")
+        );
+        assert_eq!(audio_normalization_filter("2", "0", None), None);
+        let empty = volume(0.0, 0.0, 0.0, 0.0);
+        assert_eq!(audio_normalization_filter("2", "0", Some(&empty)), None);
+        // 自定义参数里只换第一段 loudnorm，前后原样保留。
+        assert_eq!(
+            audio_normalization_filter("x=1,loudnorm=I=-14,y", "1", None).as_deref(),
+            Some("[aid1] x=1,dynaudnorm=g=5:f=250:r=0.9:p=0.5,y [ao]")
+        );
+        // 值不是数字：不带滤镜。
+        assert_eq!(
+            audio_normalization_filter("loudnorm=I=abc", "0", Some(&v)),
+            None
+        );
     }
 
     #[test]

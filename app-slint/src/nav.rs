@@ -53,13 +53,15 @@ enum Entry {
     ChatSetting(i64),
     /// 消息设置（#559），记 `ImSettingType`（子设置页同一个组件）。
     MsgSetting(i32),
+    /// 离线播放（#652），记条目目录。用的是详情页。
+    Offline(std::path::PathBuf),
 }
 
 impl Entry {
     fn page(&self) -> i32 {
         match self {
             Self::Page(p) => *p,
-            Self::Video(_) => VIDEO_PAGE,
+            Self::Video(_) | Self::Offline(_) => VIDEO_PAGE,
             Self::Space(_) => crate::space::SPACE_PAGE,
             Self::Dyn(_) => crate::dyn_detail::DYN_DETAIL_PAGE,
             Self::Article(..) => crate::article::ARTICLE_PAGE,
@@ -269,6 +271,14 @@ pub fn replace_with_article(kind: bili_domain::article::ArticleKind, id: &str) {
     open_article(kind, id);
 }
 
+/// 离线播放一条缓存（#652）：用详情页，播条目目录里的本地文件。
+pub fn open_offline(entry_dir: &std::path::Path) {
+    leave_play_all_unless_on_detail();
+    push(Entry::Offline(entry_dir.to_owned()));
+    set_page(VIDEO_PAGE);
+    crate::download::play::open(entry_dir);
+}
+
 /// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，
 /// 返回时直接回到进详情页之前的那一页。对齐 Flutter：合集是在播放页里切换。
 pub fn replace_video(bvid: &str) {
@@ -457,6 +467,7 @@ pub fn back() {
     set_page(top.as_ref().map_or(0, Entry::page));
     match top {
         Some(Entry::Video(bvid)) => crate::detail::open(&bvid),
+        Some(Entry::Offline(dir)) => crate::download::play::open(&dir),
         Some(Entry::Space(mid)) => crate::space::restore(mid),
         Some(Entry::Dyn(id)) => crate::dyn_detail::restore(&id),
         Some(Entry::Article(kind, id)) => crate::article::restore(kind, &id),

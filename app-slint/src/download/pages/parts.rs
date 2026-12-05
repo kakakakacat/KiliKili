@@ -14,8 +14,8 @@
 //! `bili_api::download::update`。列表一变（删除、下完一条、合集信息更新）父
 //! 模块重建分组后调 [`rebuild`]，同基线两页听 `flag` 重读。
 //!
-//! 与基线的差别：点条目（离线播放，#652）先提示；卡片底部的本地观看进度条与
-//! 删除时清进度没做（Slint 还没有本地观看进度）；加载框多一个「取消」按钮
+//! 点条目是离线播放（`super::super::play`，#652）。与基线的差别：卡片底部的
+//! 本地观看进度条与删除时清进度没做；加载框多一个「取消」按钮
 //! （基线只能按返回键关）；「更新」菜单是居中的选项框（基线贴着按钮弹出）。
 //!
 //! 调试（接在 `KK_NAV=…:offline` 之后，对着当前页）：`offline-sub-tap=n` /
@@ -47,9 +47,6 @@ use super::{
     window, with_state,
 };
 use crate::{AppWindow, CacheCard, OfflineEntries, OfflineSeason, OfflineUpdate};
-
-/// 点条目（离线播放）的提示，离线播放（#652）合入后去掉。
-pub(super) const OFFLINE_PLAY_TODO: &str = "离线播放还没迁移到这个版本";
 
 /// 合集分 P 页（基线 `DownloadPagePage`）。
 pub(super) struct SeasonView {
@@ -432,7 +429,9 @@ fn season_clicked(i: i32) {
     if selecting {
         publish(SEASON_PAGE);
     } else if count == 1 {
-        toast(OFFLINE_PLAY_TODO);
+        if let Some((_, _, path)) = season_page_at(i) {
+            crate::nav::open_offline(&path);
+        }
     } else {
         // 基线 `PageInfoItem`：进条目页，标题是这一格的标题。
         let title = with_state(|s| {
@@ -543,8 +542,8 @@ fn entries_clicked(i: i32) {
     .unwrap_or(false);
     if selecting {
         publish(ENTRIES_PAGE);
-    } else {
-        toast(OFFLINE_PLAY_TODO);
+    } else if let Some(path) = entry_at(i, false) {
+        crate::nav::open_offline(&path);
     }
 }
 

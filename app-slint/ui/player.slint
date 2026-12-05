@@ -55,6 +55,11 @@ export global Player {
     // （服务端实际给的档位不一定在可选表里）。
     in property <bool> live;
     in property <string> live-quality;
+    // 离线播放的本地字幕（#652）：各条的名字；菜单第 0 项是「关闭」，
+    // `subtitle-index` 0 是关、i 是第 i 条（1 起）。没有字幕时不出按钮。
+    in property <[string]> subtitles;
+    in property <int> subtitle-index: 0;
+    callback select-subtitle(int);
     callback live-refresh();
     callback live-routes();
     // 底栏「屏蔽」：直播打开直播弹幕屏蔽页（#571），视频打开弹幕屏蔽页（#620）。
@@ -616,7 +621,7 @@ export component VideoPlayer inherits Rectangle {
                 }
 
                 // 选集（#400）：打开右侧的分 P / 合集 / 播放列表面板。
-                if Episodes.shown && !Player.live: IconButton {
+                if Episodes.shown && !Player.live && !Episodes.offline: IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/episode_list.svg");
                     clicked => {
@@ -660,6 +665,26 @@ export component VideoPlayer inherits Rectangle {
                     upscale-touch := TouchArea {
                         clicked => {
                             upscale-popup.show();
+                        }
+                    }
+                }
+
+                // 字幕（#652，离线播放的本地字幕）。
+                if Player.subtitles.length > 0 && !Player.live: Rectangle {
+                    width: subtitle-text.preferred-width + 20px;
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 6px;
+                    background: subtitle-touch.has-hover ? #ffffff22 : transparent;
+                    subtitle-text := Text {
+                        text: "字幕";
+                        color: Player.subtitle-index > 0 ? #fb7299 : white;
+                        font-size: 13px;
+                    }
+
+                    subtitle-touch := TouchArea {
+                        clicked => {
+                            subtitle-popup.show();
                         }
                     }
                 }
@@ -835,6 +860,58 @@ export component VideoPlayer inherits Rectangle {
                     wrap: word-wrap;
                     color: #ffffffaa;
                     vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // 字幕菜单（#652）：第 0 项「关闭」，其余是本地字幕。
+    subtitle-popup := PopupWindow {
+        x: root.width - self.width - 16px;
+        y: root.height - self.height - 80px;
+        width: 180px;
+        height: (Player.subtitles.length + 1) * 36px + 16px;
+        Rectangle {
+            border-radius: 10px;
+            background: #000000dd;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                Rectangle {
+                    height: 36px;
+                    background: off-row.has-hover ? #ffffff22 : transparent;
+                    Text {
+                        x: 16px;
+                        text: "关闭";
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        color: Player.subtitle-index == 0 ? #fb7299 : white;
+                    }
+
+                    off-row := TouchArea {
+                        clicked => {
+                            Player.select-subtitle(0);
+                        }
+                    }
+                }
+                for title[i] in Player.subtitles: Rectangle {
+                    height: 36px;
+                    background: sub-row.has-hover ? #ffffff22 : transparent;
+                    Text {
+                        x: 16px;
+                        width: parent.width - 32px;
+                        text: title;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        color: i + 1 == Player.subtitle-index ? #fb7299 : white;
+                    }
+
+                    sub-row := TouchArea {
+                        clicked => {
+                            Player.select-subtitle(i + 1);
+                        }
+                    }
                 }
             }
         }

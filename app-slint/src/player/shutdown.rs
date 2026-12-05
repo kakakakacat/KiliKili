@@ -139,6 +139,16 @@ pub fn close() {
     });
 }
 
+/// 停掉计时（音频页关闭时，基线 `shutdownTimerService.reset()`，#653）。
+/// 动作与「额外等待」开关保留，不弹提示。
+pub fn reset() {
+    with_state(|s| {
+        s.deadline.stop();
+        s.timer.cancel();
+        refresh(s);
+    });
+}
+
 fn start(minutes: u32) {
     let started = with_state(|s| {
         s.deadline.stop();

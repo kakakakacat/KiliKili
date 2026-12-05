@@ -16,7 +16,7 @@
 //!   `leave_incognito`）。打开时先按「仅本次」生效，底部面板里选「保存为永久」
 //!   才落盘；面板两秒后自己收起（基线 SmartDialog 的 `displayTime`）。
 //! - 点头像 / 昵称：登录了进自己的空间（#459）。
-//! - **还没迁移的去处**（离线缓存）：点了提示「还没迁移过来」，随对应的单接上。
+//! - **离线缓存**：不看登录态，进离线缓存页（#650）。
 //!   设置进设置首页（#615）。
 //!
 //! 调试：`KK_NAV=…:mine` 打开本页，`…:incognito` 点一下无痕按钮。
@@ -892,11 +892,13 @@ fn stat(i: i32) {
     }
 }
 
-/// 入口行。离线缓存不看登录态（模块 11 占位）；其余未登录时什么也不做，
+/// 入口行。离线缓存不看登录态（#650）；其余未登录时什么也不做，
 /// 同基线。
 fn action(i: i32) {
     if i == 0 {
-        not_migrated("离线缓存");
+        if let Some(app) = window() {
+            app.invoke_open_page(crate::download::pages::OFFLINE_PAGE);
+        }
         return;
     }
     if !logged_in() {

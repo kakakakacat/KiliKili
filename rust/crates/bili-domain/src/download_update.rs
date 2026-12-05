@@ -120,6 +120,73 @@ pub fn pgc_video_type(ep_from: &str) -> VideoType {
     }
 }
 
+/// 单个条目长按 / 右键菜单的一项（基线 `DetailItem` 的 `onLongPress`，#651）。
+/// 文案在宿主。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryMenuItem {
+    /// 删除（先确认「确定删除该视频？」）。
+    Delete,
+    /// 更新弹幕。
+    Danmaku,
+    /// 查看空降片段（条目有 `segments` 才有）。
+    ShowSegments,
+    /// 番剧 / 课程：更新空降、音量均衡（基线 `updatePgcSegmentsAndVolume`）。
+    PgcSegmentsAndVolume,
+    /// 稿件：更新合集信息（成功后重新分组）。
+    SeasonInfo,
+    /// 稿件：更新空降片段。
+    UgcSegments,
+    /// 稿件：更新音量均衡。
+    UgcVolume,
+    /// 更新字幕、分段信息。
+    PlayInfo,
+}
+
+impl EntryMenuItem {
+    /// 这一项走哪种更新；删除与查看片段不是更新。
+    ///
+    /// 番剧那一项基线直接调 `updatePgcSegmentsAndVolume`，这里交给
+    /// [`UpdateKind::Segments`]：它对没有 `page_data` 的条目正是走取流写片头
+    /// 片尾与音量均衡（[`UpdateKind::route`]），结果一样。
+    #[must_use]
+    pub const fn update_kind(self) -> Option<UpdateKind> {
+        match self {
+            Self::Delete | Self::ShowSegments => None,
+            Self::Danmaku => Some(UpdateKind::Danmaku),
+            Self::PgcSegmentsAndVolume | Self::UgcSegments => Some(UpdateKind::Segments),
+            Self::SeasonInfo => Some(UpdateKind::SeasonInfo),
+            Self::UgcVolume => Some(UpdateKind::Volume),
+            Self::PlayInfo => Some(UpdateKind::PlayInfo),
+        }
+    }
+}
+
+/// 条目菜单有哪几项、什么顺序（基线 `DetailItem.onLongPress`）：删除、更新
+/// 弹幕总在；有片段才有「空降片段」；下完的条目再按番剧 / 稿件分两套。
+///
+/// `has_segments` 是条目有没有 `segments`（空数组也算有），`completed` 是
+/// `is_completed`，`is_pgc` 是条目有没有 `ep`。
+#[must_use]
+pub fn entry_menu(has_segments: bool, completed: bool, is_pgc: bool) -> Vec<EntryMenuItem> {
+    let mut items = vec![EntryMenuItem::Delete, EntryMenuItem::Danmaku];
+    if has_segments {
+        items.push(EntryMenuItem::ShowSegments);
+    }
+    if completed {
+        if is_pgc {
+            items.push(EntryMenuItem::PgcSegmentsAndVolume);
+        } else {
+            items.extend([
+                EntryMenuItem::SeasonInfo,
+                EntryMenuItem::UgcSegments,
+                EntryMenuItem::UgcVolume,
+            ]);
+        }
+        items.push(EntryMenuItem::PlayInfo);
+    }
+    items
+}
+
 /// 批量更新前的数量检查（基线 `checkUpdateCount`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CountCheck {
@@ -279,6 +346,35 @@ pub const fn subtitle_source(play_info_has_list: bool, main_logged_in: bool) -> 
 mod tests {
     use super::*;
     use crate::video::{SeasonEpisode, SeasonSection};
+
+    #[test]
+    fn entry_menu_follows_detail_item() {
+        use EntryMenuItem as M;
+        assert_eq!(
+            entry_menu(true, true, false),
+            [
+                M::Delete,
+                M::Danmaku,
+                M::ShowSegments,
+                M::SeasonInfo,
+                M::UgcSegments,
+                M::UgcVolume,
+                M::PlayInfo
+            ]
+        );
+        assert_eq!(
+            entry_menu(false, true, true),
+            [M::Delete, M::Danmaku, M::PgcSegmentsAndVolume, M::PlayInfo]
+        );
+        assert_eq!(entry_menu(false, false, false), [M::Delete, M::Danmaku]);
+        assert_eq!(
+            M::PgcSegmentsAndVolume
+                .update_kind()
+                .map(|k| k.route(false, Some("pgc"))),
+            Some(UpdateRoute::PgcPlayUrl(VideoType::Pgc))
+        );
+        assert_eq!(M::ShowSegments.update_kind(), None);
+    }
 
     #[test]
     fn routes_follow_page_data() {

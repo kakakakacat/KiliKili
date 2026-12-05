@@ -197,11 +197,34 @@ pub struct SeasonGroup {
     pub pages: Vec<PageGroup>,
 }
 
+/// 离线缓存页的一项画成哪种卡片（基线 `DownloadPage` 网格的 itemBuilder）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardKind {
+    /// 合集卡（`SeasonInfoItem`）：有合集信息且不止一格，点开进合集分 P 页。
+    Season,
+    /// 单条视频（`DetailItem`）：只有一格、格里只有一条，点开直接播放。
+    Entry,
+    /// 一个稿件 / 番剧的多条（`PageInfoItem`），画第一格，点开进分 P 页。
+    Page,
+}
+
 impl SeasonGroup {
     /// 这一项一共几个条目（合集卡片上的「N个视频」）。
     #[must_use]
     pub fn entry_count(&self) -> usize {
         self.pages.iter().map(|p| p.entries.len()).sum()
+    }
+
+    /// 这一项画成哪种卡片（判断顺序同基线：先看合集，再看是不是只有一条）。
+    #[must_use]
+    pub fn card_kind(&self) -> CardKind {
+        if self.season_id.is_some() && self.pages.len() > 1 {
+            CardKind::Season
+        } else if self.pages.len() == 1 && self.pages[0].entries.len() == 1 {
+            CardKind::Entry
+        } else {
+            CardKind::Page
+        }
     }
 }
 
@@ -468,6 +491,25 @@ mod tests {
         let mut idx = vec![0, 1, 2];
         sort_entries(&mut idx, &list);
         assert_eq!(idx, vec![1, 2, 0]);
+    }
+
+    #[test]
+    fn card_kind_follows_the_item_builder() {
+        // 单条稿件：单条卡。
+        let single = [ugc(1, 11, 1, 10)];
+        assert_eq!(group(&single)[0].card_kind(), CardKind::Entry);
+        // 同一稿件两 P：分 P 卡。
+        let parts = [ugc(1, 11, 1, 10), ugc(1, 12, 2, 9)];
+        assert_eq!(group(&parts)[0].card_kind(), CardKind::Page);
+        // 合集里两个稿件：合集卡。
+        let season = SeasonFacts { id: 7, index: 0 };
+        let mut a = ugc(1, 11, 1, 10);
+        a.season = Some(season);
+        let mut b = ugc(2, 21, 1, 9);
+        b.season = Some(SeasonFacts { id: 7, index: 1 });
+        assert_eq!(group(&[a, b])[0].card_kind(), CardKind::Season);
+        // 有合集信息但只下了一个稿件的一条：仍是单条卡（基线先看格数）。
+        assert_eq!(group(&[a])[0].card_kind(), CardKind::Entry);
     }
 
     #[test]

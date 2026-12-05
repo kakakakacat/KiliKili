@@ -429,6 +429,7 @@ fn norm_picked(k: usize) {
                 } else {
                     norm_custom_main
                 },
+                extra: None,
             };
         });
         render();

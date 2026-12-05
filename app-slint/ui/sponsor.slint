@@ -55,7 +55,7 @@ export struct SponsorDraft {
 export global Sponsor {
     // ---- Rust 写入 ----
     // 开关。默认关，与 Flutter 的 `Pref.enableSponsorBlock` 一致（仓库所有者
-    // 2026-11-30 选定）；设置页在模块 10，在那之前开关放在播放器上。
+    // 2026-11-30 选定）；在「其它设置」里切（#624），开视频时 Rust 按设置写入。
     in property <bool> enabled;
     in property <[SponsorMark]> marks;
     in property <[SponsorItem]> items;
@@ -63,7 +63,6 @@ export global Sponsor {
     in property <[SponsorPrompt]> prompts;
 
     // ---- 意图 ----
-    callback toggle();
     // 片段列表第 i 项的跳过 / 跳至按钮。
     callback jump(int);
     // 点了某条手动跳过提示。

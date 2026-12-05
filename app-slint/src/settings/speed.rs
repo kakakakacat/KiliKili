@@ -183,6 +183,7 @@ fn open_add_dialog() {
             hint: "自定义倍速",
             suffix: "",
             on_ok: add_ok,
+            extra: None,
         };
     });
     render();

@@ -94,6 +94,11 @@ impl Store {
         }
     }
 
+    /// 存储文件所在的目录（导入的字体等跟着放，#623）。
+    pub fn dir(&self) -> Option<&Path> {
+        self.path.as_deref().and_then(Path::parent)
+    }
+
     /// 当前设置的一份快照。
     pub fn settings(&self) -> Settings {
         self.lock_settings().clone()

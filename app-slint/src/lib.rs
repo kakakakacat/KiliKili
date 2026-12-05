@@ -122,6 +122,8 @@
 //!   `space-search-open=n`、`space-search-more`。
 //!   收藏 / 追番 / 课堂 / 小店（#465，见
 //!   `space_tabs`）`space-tabs-open=g-i|-toggle=g|-group-more=g|-click=n|-more|-shop-more`。
+//!   音频页（#653）：`audio=<oid>[-<itemType>[-<cid>[-<来源>]]]` 打开，`audio-list|-pick=n|-order=n|-settings|
+//!   -repeat=n|-speed=x|-volume=x|-next|-prev|-toggle|-seek=比例|-end`，见 `audio::debug_run`。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -153,7 +155,8 @@
 //! - 离线缓存（#643，`download.rs`）：`download-scan` 扫下载目录并打印分组、
 //!   `download-path=<目录>` 设缓存路径后重扫、`download-path-reset` 回默认后重扫。
 //!   详情页缓存面板（#649）：`download-panel`、`download-panel-tap=n` 等，见
-//!   `download/panel.rs`。
+//!   `download/panel.rs`。离线缓存页（#650）：`offline`、`offline-tap=n`、
+//!   `downloading`、`offline-search=关键字` 等，见 `download/pages.rs`。
 //! - 话题（#496）：`topic=<话题 id>`、`topic-sort=k`、`topic-unfold`、
 //!   `topic-action=k`（0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人）；
 //!   话题推荐 `topic-rcmd`、`topic-rcmd-open=n`；`dyn-topic=n` 点第 n 条卡片的
@@ -171,6 +174,7 @@
 mod accounts;
 mod antifraud;
 mod article;
+mod audio;
 mod blacklist;
 mod cast;
 mod covers;
@@ -457,6 +461,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         session.clone(),
         store.clone(),
     );
+    audio::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store.clone(),
+    );
     upkeep::install(rt.handle().clone(), session.clone(), &store, &covers);
     detail::install(&app, rt.handle().clone(), covers, session);
     nav::install(&app);
@@ -573,11 +584,16 @@ fn schedule_nav(app: &AppWindow) {
             } else if action.starts_with("download-") {
                 // 离线缓存目录（#643）。
                 download::debug_run(&action);
+            } else if action.starts_with("offline") || action == "downloading" {
+                // 离线缓存页、正在缓存页与搜索页（#650）。
+                download::pages::debug_run(&action);
             } else if let Some(id) = action.strip_prefix("live=") {
                 // 直播间（#566）。
                 if let Ok(id) = id.parse() {
                     live_room::open_live_room(id);
                 }
+            } else if audio::debug_run(&action) {
+                // 音频页（#653），见 `audio::debug_run`。
             } else if action.starts_with("error-log-") {
                 // 错误日志（#614，见 `error_log.rs`）。
                 error_log::debug_run(&action);
@@ -615,9 +631,10 @@ fn schedule_nav(app: &AppWindow) {
                     app.global::<Sponsor>().invoke_post_open();
                 }
             } else if action == "sponsor-toggle" {
-                if let Some(app) = weak.upgrade() {
-                    app.global::<Sponsor>().invoke_toggle();
-                }
+                // 切空降助手开关（设置项，#625 起不在播放器上），下一条视频生效。
+                let on = store::current_settings()
+                    .bool(bili_domain::settings::keys::ENABLE_SPONSOR_BLOCK);
+                settings::set_setting(bili_domain::settings::keys::ENABLE_SPONSOR_BLOCK, !on);
             } else if let Some(url) = action.strip_prefix("desc-link=") {
                 // 当作点了简介里的这条链接（#531「搬运视频同步」出图用）。
                 if let Some(app) = weak.upgrade() {

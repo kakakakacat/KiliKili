@@ -4,7 +4,7 @@
 //! rfd 没有 Android 后端，那边要走 SAF（`ACTION_OPEN_DOCUMENT` /
 //! `ACTION_CREATE_DOCUMENT`）经 JNI 回调，还没接：Android 上一律当作用户取消，
 //! 调用方照旧提示「取消保存」之类。随 #448 的系统胶水一起补，补上后删掉这段说明。
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// 常用的图片扩展名（各页基线一致）。
 pub const IMAGES: (&str, &[&str]) = ("图片", &["jpg", "jpeg", "png", "webp", "gif", "bmp"]);
@@ -34,6 +34,23 @@ fn pick(title: &str, filter: (&str, &[&str]), multiple: bool) -> Option<Vec<Path
     #[cfg(target_os = "android")]
     {
         let _ = (title, filter, multiple);
+        None
+    }
+}
+
+/// 选一个文件夹，`start` 是起始目录（不存在就不设）。
+pub fn pick_folder(title: &str, start: Option<&Path>) -> Option<PathBuf> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        if let Some(dir) = start.filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.pick_folder()
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (title, start);
         None
     }
 }

@@ -146,6 +146,22 @@ pub const SPONSOR_CATEGORIES: [&str; 12] = [
     "music_offtopic",
     "jumpscare",
 ];
+/// 各分类的默认颜色（ARGB，基线 `SegmentType.color`），下标同
+/// [`SPONSOR_CATEGORIES`]。`blockColor` 没存、或某一项是空串 / 认不出时用它。
+pub const SPONSOR_DEFAULT_COLORS: [u32; 12] = [
+    0xff00_d400,
+    0xffff_ff00,
+    0xff00_8a5c,
+    0xffcc_00ff,
+    0xffff_1684,
+    0xff00_ffff,
+    0xff02_02ed,
+    0xff00_8fd6,
+    0xff22_2222,
+    0xff73_00ff,
+    0xffff_9900,
+    0xffe5_3935,
+];
 
 use SettingType::{Bool, Double, DoubleList, Int, IntList, Str, StrList};
 

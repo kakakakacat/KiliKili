@@ -47,6 +47,23 @@ impl AudioPlaylistSource {
     pub fn code(self) -> i32 {
         self as i32
     }
+
+    /// 协议枚举值 → 来源；认不出为 `None`。
+    #[must_use]
+    pub fn from_code(code: i32) -> Option<Self> {
+        Some(match code {
+            0 => Self::Default,
+            1 => Self::MemSpace,
+            2 => Self::AudioCollection,
+            3 => Self::AudioCard,
+            4 => Self::UserFavourite,
+            5 => Self::UpArchive,
+            6 => Self::AudioCache,
+            7 => Self::PickCard,
+            8 => Self::MediaList,
+            _ => return None,
+        })
+    }
 }
 
 /// 列表排序（`bilibili.app.listener.v1.ListOrder`，值即协议枚举值）。
@@ -61,10 +78,55 @@ pub enum AudioListOrder {
 }
 
 impl AudioListOrder {
+    /// 排序菜单里的顺序（基线 `AudioListOrder.values`）。
+    pub const ALL: [Self; 4] = [
+        Self::NoOrder,
+        Self::OrderNormal,
+        Self::OrderReverse,
+        Self::OrderRandom,
+    ];
+
     #[must_use]
     pub fn code(self) -> i32 {
         self as i32
     }
+
+    /// 菜单下标 → 排序；越界为 `None`。
+    #[must_use]
+    pub fn from_index(i: usize) -> Option<Self> {
+        Self::ALL.get(i).copied()
+    }
+
+    /// 在 [`Self::ALL`] 里的下标。
+    #[must_use]
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|o| *o == self).unwrap_or(0)
+    }
+}
+
+/// 音频页「播放设置」里可选的播放顺序（基线 `PlayRepeat.values.take(4)`，
+/// 没有「自动连播」）。
+pub const AUDIO_REPEAT_MODES: [PlayRepeat; 4] = [
+    PlayRepeat::Pause,
+    PlayRepeat::ListOrder,
+    PlayRepeat::SingleCycle,
+    PlayRepeat::ListCycle,
+];
+
+/// 倍速滑块的范围与步长（基线 `Slider(min: 0.5, max: 2.0, divisions: 15)`）。
+pub const AUDIO_SPEED_MIN: f64 = 0.5;
+pub const AUDIO_SPEED_MAX: f64 = 2.0;
+pub const AUDIO_SPEED_STEP: f64 = 0.1;
+
+/// 拖倍速滑块时的取值：落在范围内、按步长取整到一位小数（基线
+/// `value.toPrecision(1)`）。每次打开音频页从 1 倍开始，不记住。
+#[must_use]
+pub fn snap_audio_speed(value: f64) -> f64 {
+    if !value.is_finite() {
+        return 1.0;
+    }
+    let v = value.clamp(AUDIO_SPEED_MIN, AUDIO_SPEED_MAX);
+    (v / AUDIO_SPEED_STEP).round() * AUDIO_SPEED_STEP
 }
 
 /// 打开音频页时带的参数（基线 `Get.arguments`）。
@@ -412,6 +474,23 @@ impl AudioQueue {
         }
     }
 
+    /// 播放列表里点了第 `index` 项的「×」：从已加载的列表里拿掉（只改本地，
+    /// 不发请求）。当前项没有「×」，返回 `false`；拿掉的在当前项前面时当前
+    /// 下标跟着前移（基线 `_showPlaylist` 的 `playlist.removeAt`）。
+    pub fn remove(&mut self, index: usize) -> bool {
+        let Some(current) = self.index else {
+            return false;
+        };
+        if index == current || index >= self.items.len() {
+            return false;
+        }
+        self.items.remove(index);
+        if index < current {
+            self.index = Some(current - 1);
+        }
+        true
+    }
+
     /// 收藏用的 `(rid, type)`：视频音频 2，音频区稿件 12。
     #[must_use]
     pub fn fav_rid_type(&self) -> (i64, i32) {
@@ -749,6 +828,46 @@ mod tests {
         assert_eq!(s.item.item_type, 3);
         assert!(q.is_ugc());
         assert_eq!(q.fav_rid_type(), (30, 2));
+    }
+
+    #[test]
+    fn remove_shifts_the_current_index() {
+        let mut q = loaded();
+        assert!(!q.remove(1), "当前项不能删");
+        assert!(!q.remove(9));
+        assert!(q.remove(0));
+        assert_eq!(q.index(), Some(0));
+        assert_eq!(q.items().len(), 2);
+        assert!(q.remove(1));
+        assert_eq!(q.index(), Some(0));
+        assert_eq!(q.items()[0].item.oid, 20);
+        assert!(!open(5).remove(0), "没定位到当前项时没有列表");
+    }
+
+    #[test]
+    fn order_menu_and_speed_follow_the_baseline() {
+        assert_eq!(AudioListOrder::ALL.len(), 4);
+        assert_eq!(
+            AudioListOrder::from_index(2),
+            Some(AudioListOrder::OrderReverse)
+        );
+        assert_eq!(AudioListOrder::from_index(4), None);
+        assert_eq!(AudioListOrder::default().index(), 1);
+        assert_eq!(AUDIO_REPEAT_MODES.len(), 4);
+        assert!(!AUDIO_REPEAT_MODES.contains(&PlayRepeat::AutoPlayRelated));
+        assert!((snap_audio_speed(1.26) - 1.3).abs() < 1e-9);
+        assert!((snap_audio_speed(0.1) - 0.5).abs() < 1e-9);
+        assert!((snap_audio_speed(9.0) - 2.0).abs() < 1e-9);
+        assert!((snap_audio_speed(f64::NAN) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn source_codes_round_trip() {
+        for code in 0..=8 {
+            let source = AudioPlaylistSource::from_code(code).expect("认得");
+            assert_eq!(source.code(), code);
+        }
+        assert_eq!(AudioPlaylistSource::from_code(9), None);
     }
 
     #[test]

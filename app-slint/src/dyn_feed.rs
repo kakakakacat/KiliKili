@@ -982,7 +982,7 @@ fn post(
                 p.mini_desc = c.desc.clone().unwrap_or_default().into();
             }
         }
-        // 音频（基线 `DYNAMIC_TYPE_MUSIC`）：点了进音频页（模块 11，先提示）。
+        // 音频（基线 `DYNAMIC_TYPE_MUSIC`）：点了进音频页（#654）。
         DynType::Music => {
             if let Some(m) = major.and_then(|m| m.music.as_ref()) {
                 p.mini = true;
@@ -1501,9 +1501,13 @@ fn part(t: i32, i: i32, orig: bool, which: i32) {
     let major = content.and_then(|c| c.major.as_ref());
     let add = content.and_then(|c| c.additional.as_ref());
     match which {
-        // 小方卡：活动开链接，音频进音频页（模块 11）。
+        // 小方卡：活动开链接，音频进音频页（#654，基线 `itemType: 3`、来源 `audioCard`）。
         0 => match card.kind {
-            DynType::Music => toast("「音频播放」还没迁移到这个版本"),
+            DynType::Music => {
+                crate::audio::open_audio_card(
+                    major.and_then(|m| m.music.as_ref()).and_then(|m| m.id),
+                );
+            }
             _ => {
                 let url = major
                     .and_then(|m| m.common.as_ref().or(m.upower_common.as_ref()))

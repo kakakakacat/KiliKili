@@ -16,7 +16,8 @@
 //! - 空页一律到底（基线 `endIfNullOrEmpty`）；首屏空或失败按 `crate::retry` 自动重试。
 //!
 //! **点开去哪**：专栏按 `uri` 进专栏页、图文按 id 进动态详情（评论区类型 12 转
-//! 图文页）、文集进文集页（#495）；音频播放属模块 11，先提示「还没迁移」；漫画
+//! 图文页）、文集进文集页（#495）；音频进音频页（#654，点一条或「播放全部」点
+//! 第一条，列表 id 是上传者 mid、来源 `memSpace`）；漫画
 //! 基线开内置网页，这里用系统浏览器打开。长按存封面没有做。
 //!
 //! 调试：`KK_NAV=…:space-posts-open=n|-collection|-collection-open=n|-filter|
@@ -194,8 +195,16 @@ fn toast(text: &str) {
     }
 }
 
-fn not_migrated(what: &str) {
-    toast(&format!("「{what}」还没迁移到这个版本"));
+/// 音频「播放全部」：按第一条打开（基线 `MemberAudioController.toViewPlayAll`）。
+fn play_all() {
+    let first = with_state(|s| {
+        let list = current_ref(s)?;
+        list.audios.first().map(|a| (a.uid, a.id))
+    })
+    .flatten();
+    if let Some((uid, id)) = first {
+        crate::audio::open_member_audio(uid, id);
+    }
 }
 
 /// 接到窗口上。必须在 UI 线程调。
@@ -214,7 +223,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_open_filter(|| set_filter_open(true));
     ui.on_close_filter(|| set_filter_open(false));
     ui.on_pick_filter(pick_filter);
-    ui.on_play_all(|| not_migrated("音频播放"));
+    ui.on_play_all(play_all);
     ui.on_load_more(load_more);
     ui.on_retry(retry);
     STATE.set(Some(State {
@@ -1072,7 +1081,16 @@ fn clicked(i: i32) {
                 crate::dyn_detail::open_id(&id);
             }
         }
-        Kind::Audio => not_migrated("音频播放"),
+        Kind::Audio => {
+            let item = with_state(|s| {
+                let list = current_ref(s)?;
+                list.audios.get(i).map(|a| (a.uid, a.id))
+            })
+            .flatten();
+            if let Some((uid, id)) = item {
+                crate::audio::open_member_audio(uid, id);
+            }
+        }
         Kind::Comic => {
             // 基线开内置网页；Slint 还没有网页页，交给系统浏览器。
             if let Some(url) = url
@@ -1162,7 +1180,7 @@ pub fn debug_run(rest: &str) -> bool {
         match rest {
             "-collection" => toggle_collection(),
             "-filter" => set_filter_open(true),
-            "-play" => not_migrated("音频播放"),
+            "-play" => play_all(),
             "-more" => load_more(),
             _ => return false,
         }

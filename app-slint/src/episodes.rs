@@ -143,6 +143,17 @@ fn refresh() {
         return;
     };
     let ui = app.global::<Episodes>();
+    // 离线播放（#652）：上一集 / 下一集按离线列表（基线 file 源总出这两个
+    // 按钮），选集面板不出（基线点了什么也不做）。
+    let offline = crate::download::play::neighbors();
+    ui.set_offline(offline.is_some());
+    if let Some((has_prev, has_next)) = offline {
+        ui.set_shown(true);
+        ui.set_has_prev(has_prev);
+        ui.set_has_next(has_next);
+        ui.set_panel_open(false);
+        return;
+    }
     let ctx = context().filter(Context::any);
     ui.set_shown(ctx.is_some());
     ui.set_has_prev(
@@ -171,6 +182,10 @@ fn toast(text: &str) {
 
 /// 上一集（基线 `prevPlay`）。`manual`：点按钮时换不了要提示。
 pub fn prev(manual: bool) {
+    if crate::download::play::active() {
+        crate::download::play::prev(manual);
+        return;
+    }
     let Some(ctx) = context() else { return };
     let action = ctx.prev_action();
     eprintln!("[episodes] 上一集 → {action:?}");
@@ -181,6 +196,10 @@ pub fn prev(manual: bool) {
 
 /// 下一集（基线 `nextPlay`）。播完自动连播也走这里（`manual` 为假）。
 pub fn next(manual: bool) {
+    if crate::download::play::active() {
+        crate::download::play::next(manual);
+        return;
+    }
     let Some(ctx) = context() else { return };
     let step = ctx.next_step();
     eprintln!("[episodes] 下一集 → {step:?}");

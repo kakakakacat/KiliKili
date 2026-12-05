@@ -3,8 +3,8 @@
 //! 线程；分流、数量上限、并发与结论在 `bili_domain::download_update`，请求与
 //! 落盘在 `bili_api::download::update`。
 //!
-//! 更新菜单与加载框（离线缓存页、合集分 P 页、条目详情）随 #651 接上，用
-//! [`run`] 起一次批量、置位返回的标志即取消；现在只有调试入口
+//! 更新菜单、条目菜单与加载框在 `pages.rs` / `pages/parts.rs`（#651），用
+//! [`run`] 起一次批量、置位返回的标志即取消；调试入口
 //! `KK_NAV=…:download-update=<项>[:<cid>]`（见 `download.rs` 文件头）。
 
 use std::cell::RefCell;
@@ -13,7 +13,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use bili_api::download::update::BatchOutcome;
-use bili_domain::download_update::{CountCheck, UpdateKind, UpdateSummary, check_count};
+use bili_domain::download_update::{
+    CountCheck, EntryMenuItem, UpdateKind, UpdateSummary, check_count,
+};
 use bili_store::download::{self as disk, LocalEntry};
 
 /// 等结果的回调（界面线程上的闭包不能跨线程，按编号存在这里）。
@@ -33,6 +35,21 @@ pub fn label(kind: UpdateKind) -> &'static str {
         UpdateKind::SeasonInfo => "更新合集信息",
         UpdateKind::Volume => "更新音量均衡",
         UpdateKind::PlayInfo => "更新字幕、分段信息",
+    }
+}
+
+/// 条目长按菜单一项的文案（基线 `DetailItem` 的 `onLongPress`）。
+#[must_use]
+pub fn entry_label(item: EntryMenuItem) -> &'static str {
+    match item {
+        EntryMenuItem::Delete => "删除",
+        EntryMenuItem::Danmaku => "更新弹幕",
+        EntryMenuItem::ShowSegments => "空降片段",
+        EntryMenuItem::PgcSegmentsAndVolume => "更新空降、音量均衡",
+        EntryMenuItem::SeasonInfo => "更新合集信息",
+        EntryMenuItem::UgcSegments => "更新空降片段",
+        EntryMenuItem::UgcVolume => "更新音量均衡",
+        EntryMenuItem::PlayInfo => "更新字幕、分段信息",
     }
 }
 
@@ -61,14 +78,18 @@ pub enum NotStarted {
 /// 线程上调 `done`。合集信息更新成功后离线缓存页要重新扫描分组
 /// （[`UpdateKind::regroups`]），由 `done` 决定。
 ///
+/// `count` 是数量检查用的数：基线多选时数的是选中了几项（一项可能是整个
+/// 合集），长按菜单数的是条目数，所以由调用方给。
+///
 /// # Errors
 /// 见 [`NotStarted`]。
 pub fn run(
     kind: UpdateKind,
+    count: usize,
     entries: Vec<LocalEntry>,
     done: impl FnOnce(UpdateKind, BatchOutcome) + 'static,
 ) -> Result<Arc<AtomicBool>, NotStarted> {
-    match check_count(entries.len()) {
+    match check_count(count) {
         CountCheck::Ok => {}
         CountCheck::Empty => return Err(NotStarted::Empty),
         CountCheck::TooMany => return Err(NotStarted::TooMany(too_many_text())),
@@ -124,7 +145,7 @@ pub(super) fn debug_run(arg: &str) {
         }
     };
     eprintln!("[download] {}：{} 条", label(kind), entries.len());
-    let result = run(kind, entries, |kind, outcome| {
+    let result = run(kind, entries.len(), entries, |kind, outcome| {
         eprintln!(
             "[download] {}：{}",
             label(kind),

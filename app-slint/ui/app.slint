@@ -155,6 +155,7 @@ export { Toast } from "toast.slint";
 import { PlayAll } from "play_all.slint";
 export { PlayAll, PlayAllRow } from "play_all.slint";
 import { SponsorSettingPage } from "sponsor_settings.slint";
+import { GlassNavBar } from "glass_nav.slint";
 export { SponsorSetting, SponsorSettingRow } from "sponsor_settings.slint";
 
 export { Theme, ThemeMode, ThemeColors, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, OfflineRow, ShareAction, Nav }
@@ -412,6 +413,19 @@ export component AppWindow inherits Window {
             Nav.back();
         }
     }
+
+    // 底栏（#448）切「首页 / 动态 / 我的」：三者是并列的根页，不叠栈。
+    public function switch-root(p: int) {
+        if p == page {
+            return;
+        }
+        Nav.switch-root(p);
+        if p == 39 {
+            DynFeed.opened();
+        }
+    }
+    // 手机竖屏（窄于 600）显示底栏（基线横屏 / 宽屏改用侧栏）。
+    property <bool> show-bottom-nav: (page == 0 || page == 39 || page == 10) && root.width < 600px && !Player.fullscreen;
 
     public function open-page(p: int) {
         Nav.open-page(p);
@@ -1618,6 +1632,16 @@ export component AppWindow inherits Window {
         if (page == 80 || page == 81 || page == 82 || page == 86) && SettingsUi.dialog != 0: SettingsDialogLayer {
             width: 100%;
             height: 100%;
+        }
+
+        // 首页底栏（#448）：悬浮在页面上，底下的内容透过玻璃看得见。
+        if root.show-bottom-nav: GlassNavBar {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - 12px;
+            selected: page == 39 ? 1 : page == 10 ? 2 : 0;
+            select(i) => {
+                root.switch-root(i == 1 ? 39 : i == 2 ? 10 : 0);
+            }
         }
 
         // 「分享至消息」面板（src/whisper/pm_share.rs，#560），叠在所有页面上面。

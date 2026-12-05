@@ -45,7 +45,8 @@
 //! 「屏幕帧率」（#623）进 [`theme_pick`]（页号 93）、[`font_pick`]（94）、
 //! [`display_mode`]（95），调试入口 `settings-theme…`、`settings-font…`、
 //! `settings-display…`。其它设置是第 8 类（[`extra`]，#624；桌面端第 0 行是
-//! 「退出时最小化」），`settings-field=k:文本` 填「设置代理」对话框的第 k 个输入框。
+//! 「退出时最小化」），`settings-field=k:文本` 填「设置代理」对话框的第 k 个输入框；
+//! 它的「空降助手」整行进 [`sponsor_set`]（#625，页号 86），调试入口 `settings-sponsor…`。
 
 mod bar_set;
 mod display_mode;
@@ -61,6 +62,7 @@ mod privacy;
 mod recommend;
 mod reply;
 mod speed;
+mod sponsor_set;
 mod style;
 mod theme_pick;
 mod video;
@@ -199,6 +201,9 @@ enum Dialog {
         /// 输入框右边的单位（动态设置「检查周期」的 `min`，[`dynamics`]）。
         suffix: &'static str,
         on_ok: fn(String),
+        /// 「取消」左边多一个按钮：（按钮上的字，点了关框后调的函数）。空降助手
+        /// 设置页「用户ID」的「随机」、「服务器地址」的「重置」（[`sponsor_set`]）。
+        extra: Option<(&'static str, fn())>,
     },
     /// buvid 设置（[`privacy`]）：每行一个输入框，行的内容在 `model` 里由界面
     /// 双向绑定改写。
@@ -313,6 +318,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     speed::install(app);
     fs_sc::install(app);
     dm_block::install(app, &store);
+    sponsor_set::install(app);
     bar_set::install(app);
     theme_pick::install(app);
     font_pick::install(app);
@@ -682,9 +688,13 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
             text: x,
             hint,
             suffix,
+            extra,
             ..
         } => {
             kind = 6;
+            if let Some((label, _)) = extra {
+                remove_label = label;
+            }
             t.clone_into(&mut title);
             x.clone_into(&mut text);
             ui.set_input_suffix((*suffix).into());
@@ -1205,6 +1215,22 @@ fn input_ok(row: usize) {
 
 /// 单行输入框左边的「禁用」：删掉这一项、关框（基线 `onChanged()` 写 null）。
 fn dialog_remove() {
+    let extra = with_state(|s| match s.dialog {
+        Dialog::Prompt {
+            extra: Some((_, f)),
+            ..
+        } => {
+            s.dialog = Dialog::None;
+            Some(f)
+        }
+        _ => None,
+    })
+    .flatten();
+    if let Some(f) = extra {
+        f();
+        render();
+        return;
+    }
     let Some((store, it)) = with_state(|s| {
         let Dialog::Input { row } = s.dialog else {
             return None;
@@ -1253,6 +1279,10 @@ pub fn close_top() -> bool {
     }
     // 倍速设置的底部菜单（#619）。
     if speed::close_menu() {
+        return true;
+    }
+    // 空降助手设置页的取色框（#625）。
+    if sponsor_set::close_picker() {
         return true;
     }
     let closed = with_state(|s| {
@@ -1337,6 +1367,9 @@ pub fn debug_run(action: &str) -> bool {
     }
     if let Some(r) = arg("-dm-block") {
         return dm_block::debug_run(r);
+    }
+    if let Some(r) = arg("-sponsor") {
+        return sponsor_set::debug_run(r);
     }
     if let Some(r) = arg("-bar") {
         return bar_set::debug_run(r);
@@ -1440,7 +1473,7 @@ fn demo_items() -> Vec<Item> {
             "空降助手",
             Kind::Switch {
                 key: "enableSponsorBlock",
-                split: Some(|| toast("空降助手设置页随 #625")),
+                split: Some(sponsor_set::open),
             },
         )
         .subtitle("点击配置"),

@@ -25,9 +25,8 @@ use serde::Deserialize;
 use crate::http::{HttpGet, HttpPost, HttpTransport, Idempotency, PostBody, RequestContext};
 use crate::request::PreparedRequest;
 
-/// 默认服务器，与基线 `HttpString.sponsorBlockBaseUrl` 同值。Flutter 的设置
-/// 默认值仍是 Dart 那份常量（`Pref.blockServer`）；Slint 在设置页（模块 10）
-/// 做出来之前直接用这里的值。
+/// 默认服务器，与基线 `HttpString.sponsorBlockBaseUrl` 同值。用户可在空降助手
+/// 设置页改（设置项 `blockServer`，默认值同此）；设置页的「重置」写回这个值。
 pub const DEFAULT_BASE_URL: &str = "https://www.bsbsb.top";
 
 /// 接口路径。与基线 `lib/http/sponsor_block_api.dart` 保持一致。

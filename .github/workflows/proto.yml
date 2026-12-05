@@ -9,7 +9,7 @@ jobs:
   check:
     runs-on: >-
       ${{ github.repository == 'kakakakacat/KiliKili' &&
-        github.ref == 'refs/heads/ci/self-hosted-linux-690' &&
+        github.ref == 'refs/heads/main' &&
         (github.event_name == 'push' || github.event_name == 'schedule' ||
          github.event_name == 'workflow_dispatch') &&
         fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-latest' }}

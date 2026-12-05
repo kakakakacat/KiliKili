@@ -85,6 +85,8 @@ struct Loaded {
     intro: Option<String>,
     /// 稿件默认的 cid：分 P 到头跳到外层列表时按它定位（基线 `seasonCid`，#433）。
     cid: Option<i64>,
+    /// 合集 id（「听音频」按合集列出，#654，基线 `ugcSeason?.id`）。
+    season_id: Option<i64>,
     /// 原始详情：缓存面板（#649）按它列行、建任务。
     raw: Option<Arc<VideoDetail>>,
 }
@@ -467,6 +469,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
         reply_count: count(stat.and_then(|s| s.reply)),
         intro: d.desc.as_deref().map(|t| t.trim().to_owned()),
         cid: d.cid,
+        season_id: d.ugc_season.as_ref().and_then(|s| s.id),
         raw: Some(Arc::new(d.clone())),
     }
 }
@@ -820,6 +823,16 @@ fn load_images(s: &State, cover: &str, face: &str) {
 /// 当前详情页的 BV 号（播放全部 #433 据此标出当前项）。
 pub fn current_bvid() -> String {
     with_state(|s| s.current.clone()).unwrap_or_default()
+}
+
+/// 当前视频所在合集的 id（「听音频」，#654）；没有合集或详情还没回来时为
+/// `None`。
+pub fn season_id() -> Option<i64> {
+    with_state(|s| {
+        let entry = s.cache.iter().find(|e| e.bvid == s.current)?;
+        entry.detail.season_id
+    })
+    .flatten()
 }
 
 /// 换集要的：当前视频的分 P、合集与正在播的 cid（#433）。详情还没回来时为

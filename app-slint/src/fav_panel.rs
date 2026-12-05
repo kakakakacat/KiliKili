@@ -21,6 +21,11 @@
 //!   （同一条 `list-all?rid=` 接口，有一个 `fav_state == 1` 就算已收藏）。基线
 //!   用的是 `archive/relation`，那条接口还没迁到 Rust，这里不为它单开一刀。
 //!
+//! - **音频页（#654）**：同一个面板，按（oid，2 视频音频 / 12 音频区稿件，基线
+//!   `getFavRidType`）收藏；高亮与计数直接取列表条目里的 `hasFav` / 收藏数（基线
+//!   `_updateCurrItem`，不另查），也不做「已收藏时计数至少为 1」。详情页与音频页
+//!   各占一个槽（[`Host`]），从音频页看 MV、再返回时各自的状态都还在。
+//!
 //! 调试：`KK_NAV=…:favpanel`（点按）、`favpanel-long`（长按）、
 //! `favpanel-toggle=n`、`favpanel-done`、`favpanel-cancel`、
 //! `favpanel-quick=0|1`（改快速收藏开关）。
@@ -39,7 +44,7 @@ use tokio::runtime::Handle;
 
 use crate::session::{Session, api};
 use crate::store::Store;
-use crate::{AppWindow, DetailFeed, FavPanel, FavPanelItem, FeedPhase};
+use crate::{AppWindow, Audio, DetailFeed, FavPanel, FavPanelItem, FeedPhase};
 
 /// 快速收藏开关（基线 `SettingBoxKey.enableQuickFav`，默认关）。
 const KEY_QUICK_ENABLED: &str = settings::keys::ENABLE_QUICK_FAV;
@@ -48,13 +53,20 @@ const KEY_QUICK_ID: &str = settings::keys::QUICK_FAV_ID;
 /// 稿件在收藏接口里的类型（基线 ugc `getFavRidType => (aid, 2)`）。
 const UGC_TYPE: i64 = 2;
 
-struct State {
-    window: Weak<AppWindow>,
-    rt: Handle,
-    session: Arc<Session>,
-    store: Rc<Store>,
-    /// 详情页当前这条稿件。
+/// 收藏按钮在哪一页（#654）：两页各记各的。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    Detail = 0,
+    Audio = 1,
+}
+
+/// 一页的收藏按钮。
+#[derive(Debug, Clone, Default)]
+struct Slot {
+    /// 当前这条稿件（音频页是 oid）。
     aid: i64,
+    /// 收藏接口里的类型（稿件 2，音频区稿件 12）。
+    kind: i64,
     /// 详情接口给的收藏数。
     base: i64,
     /// 本页里收藏 / 取消带来的增减（基线 `updateFavCount`）。
@@ -65,6 +77,16 @@ struct State {
     /// 快速收藏落到哪个夹子：查一次之后缓存（基线 `FavMixin.quickFavId`），
     /// 换稿件清掉。
     quick_id: Option<i64>,
+}
+
+struct State {
+    window: Weak<AppWindow>,
+    rt: Handle,
+    session: Arc<Session>,
+    store: Rc<Store>,
+    /// 眼下按哪一页的按钮操作（面板、快速收藏都对它）。
+    host: Host,
+    slots: [Slot; 2],
     /// 面板上的收藏夹，与界面一一对应。
     folders: Vec<FavFolder>,
     /// 服务端说本视频已在的夹子；`None` 是还没查到。
@@ -111,12 +133,8 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         rt,
         session,
         store,
-        aid: 0,
-        base: 0,
-        delta: 0,
-        has_fav: false,
-        status_for: None,
-        quick_id: None,
+        host: Host::Detail,
+        slots: [Slot::default(), Slot::default()],
         folders: Vec::new(),
         faved: None,
         selected: Vec::new(),
@@ -124,6 +142,16 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         submitting: false,
         generation: 0,
     }));
+}
+
+impl State {
+    fn cur(&self) -> &Slot {
+        &self.slots[self.host as usize]
+    }
+
+    fn cur_mut(&mut self) -> &mut Slot {
+        &mut self.slots[self.host as usize]
+    }
 }
 
 fn main_mid(s: &State) -> Option<i64> {
@@ -147,19 +175,24 @@ fn write_context(
 /// 保留本页里收藏的增减与开着的面板（从新建收藏夹页回来）。
 pub fn bind(aid: i64, favorite: i64) {
     let query = with_state(|s| {
-        if s.aid != aid {
-            s.aid = aid;
-            s.delta = 0;
-            s.has_fav = false;
-            s.status_for = None;
-            s.quick_id = None;
+        if s.host != Host::Detail {
+            s.host = Host::Detail;
             s.generation += 1;
             hide(s);
         }
-        s.base = favorite;
-        publish_button(s);
+        if s.cur().aid != aid {
+            *s.cur_mut() = Slot {
+                aid,
+                kind: UGC_TYPE,
+                ..Slot::default()
+            };
+            s.generation += 1;
+            hide(s);
+        }
+        s.cur_mut().base = favorite;
+        publish_button(s, Host::Detail);
         let mid = main_mid(s)?;
-        (aid > 0 && s.status_for != Some((aid, mid))).then_some((aid, mid))
+        (aid > 0 && s.cur().status_for != Some((aid, mid))).then_some((aid, mid))
     })
     .flatten();
     if let Some((aid, mid)) = query {
@@ -167,18 +200,76 @@ pub fn bind(aid: i64, favorite: i64) {
     }
 }
 
-fn publish_button(s: &State) {
+/// 音频页摆出一条（#654，基线 `_updateCurrItem`）：按条目里的收藏数与
+/// `hasFav` 重摆，本页之前的增减作废（基线同）。`kind` 见
+/// `AudioQueue::fav_rid_type`。
+pub fn bind_audio(oid: i64, kind: i64, favorite: i64, has_fav: bool) {
+    with_state(|s| {
+        if s.host != Host::Audio || s.cur().aid != oid {
+            s.generation += 1;
+            hide(s);
+        }
+        s.host = Host::Audio;
+        *s.cur_mut() = Slot {
+            aid: oid,
+            kind,
+            base: favorite,
+            has_fav,
+            ..Slot::default()
+        };
+        publish_button(s, Host::Audio);
+    });
+}
+
+/// 回到某一页（音频页从视频详情返回时）：之后的点按对那一页的稿件。
+pub fn activate(host: Host) {
+    with_state(|s| {
+        if s.host != host {
+            s.host = host;
+            s.generation += 1;
+            hide(s);
+        }
+    });
+}
+
+/// 当前那一页的稿件已收藏（音频页判「已三连」用）。
+pub fn faved(host: Host) -> bool {
+    with_state(|s| s.slots[host as usize].has_fav).unwrap_or(false)
+}
+
+/// 三连成功后收藏也亮（基线 `actionTriple` 里 `hasFav = true`，计数不动）。
+pub fn mark_faved(host: Host, aid: i64) {
+    with_state(|s| {
+        let slot = &mut s.slots[host as usize];
+        if slot.aid == aid {
+            slot.has_fav = true;
+            publish_button(s, host);
+        }
+    });
+}
+
+fn publish_button(s: &State, host: Host) {
     let Some(app) = s.window.upgrade() else {
         return;
     };
-    let ui = app.global::<DetailFeed>();
-    // 基线 `queryAllStatus`：已收藏时计数至少为 1。
-    let mut n = s.base + s.delta;
-    if s.has_fav {
-        n = n.max(1);
+    let slot = &s.slots[host as usize];
+    let mut n = slot.base + slot.delta;
+    match host {
+        Host::Detail => {
+            // 基线 `queryAllStatus`：已收藏时计数至少为 1。
+            if slot.has_fav {
+                n = n.max(1);
+            }
+            let ui = app.global::<DetailFeed>();
+            ui.set_favorite(bili_core::display_format::count(n.max(0)).into());
+            ui.set_faved(slot.has_fav);
+        }
+        Host::Audio => {
+            let ui = app.global::<Audio>();
+            ui.set_fav_text(bili_core::display_format::count(n.max(0)).into());
+            ui.set_faved(slot.has_fav);
+        }
     }
-    ui.set_favorite(bili_core::display_format::count(n.max(0)).into());
-    ui.set_faved(s.has_fav);
 }
 
 /// 进详情页时查一次本视频在不在自己的收藏夹里。
@@ -187,17 +278,18 @@ fn query_status(aid: i64, mid: i64) {
         return;
     };
     rt.spawn(async move {
-        let result = fetch_folders(&session, mid, aid).await;
+        let result = fetch_folders(&session, mid, aid, UGC_TYPE).await;
         let _ = slint::invoke_from_event_loop(move || {
             // 查不到不提示（基线 `queryAllStatus` 失败时也不吭声）。
             let Ok(folders) = result else { return };
             with_state(|s| {
-                if s.aid != aid {
+                let slot = &mut s.slots[Host::Detail as usize];
+                if slot.aid != aid {
                     return;
                 }
-                s.status_for = Some((aid, mid));
-                s.has_fav = !faved_ids(&folders).is_empty();
-                publish_button(s);
+                slot.status_for = Some((aid, mid));
+                slot.has_fav = !faved_ids(&folders).is_empty();
+                publish_button(s, Host::Detail);
             });
         });
     });
@@ -207,6 +299,7 @@ async fn fetch_folders(
     session: &Session,
     mid: i64,
     aid: i64,
+    kind: i64,
 ) -> Result<Vec<FavFolder>, DomainError> {
     let transport = ReqwestTransport::new(TransportConfig::default());
     let anon = session.get().await;
@@ -214,7 +307,7 @@ async fn fetch_folders(
     bili_api::fav::fetch(
         &transport,
         &ctx,
-        &bili_api::fav::video_in_folder_request(mid, aid, Some(UGC_TYPE)),
+        &bili_api::fav::video_in_folder_request(mid, aid, Some(kind)),
         bili_api::fav::parse_fav_folder_list,
     )
     .await
@@ -226,13 +319,14 @@ fn faved_ids(folders: &[FavFolder]) -> Vec<i64> {
     mine::fav_faved_ids(&pairs)
 }
 
-/// 点 / 长按「收藏」（基线 `FavMixin.showFavBottomSheet`）。
-fn fav_pressed(long: bool) {
+/// 点 / 长按「收藏」（基线 `FavMixin.showFavBottomSheet`）。音频页的按钮也走
+/// 这里（#654，基线 `AudioController.showFavBottomSheet` 同一套）。
+pub fn fav_pressed(long: bool) {
     let Some((logged_in, quick, aid)) = with_state(|s| {
         (
             main_mid(s).is_some(),
             s.store.settings().bool(KEY_QUICK_ENABLED),
-            s.aid,
+            s.cur().aid,
         )
     }) else {
         return;
@@ -274,7 +368,7 @@ fn open_panel() {
 
 /// 取收藏夹与本视频在哪些夹子里（基线 `queryVideoInFolder`，每次开面板都取）。
 fn load_panel() {
-    let Some((generation, rt, session, mid, aid)) = with_state(|s| {
+    let Some((generation, rt, session, mid, aid, kind)) = with_state(|s| {
         s.generation += 1;
         s.faved = None;
         if let Some(app) = s.window.upgrade() {
@@ -285,14 +379,15 @@ fn load_panel() {
             s.rt.clone(),
             s.session.clone(),
             main_mid(s)?,
-            s.aid,
+            s.cur().aid,
+            s.cur().kind,
         ))
     })
     .flatten() else {
         return;
     };
     rt.spawn(async move {
-        let result = fetch_folders(&session, mid, aid).await;
+        let result = fetch_folders(&session, mid, aid, kind).await;
         let _ = slint::invoke_from_event_loop(move || panel_loaded(generation, result));
     });
 }
@@ -369,7 +464,7 @@ fn toggle(i: i32) {
 
 /// 「完成」（基线 `actionFavVideo` 的面板分支）。
 fn submit() {
-    let Some((rt, session, aid, plan)) = with_state(|s| {
+    let Some((rt, session, host, aid, kind, plan)) = with_state(|s| {
         // 还没取到（加载中 / 失败）时不提交。
         if s.submitting || s.faved.is_none() {
             return None;
@@ -380,14 +475,21 @@ fn submit() {
         if let Some(app) = s.window.upgrade() {
             app.global::<FavPanel>().set_submitting(true);
         }
-        Some((s.rt.clone(), s.session.clone(), s.aid, plan))
+        Some((
+            s.rt.clone(),
+            s.session.clone(),
+            s.host,
+            s.cur().aid,
+            s.cur().kind,
+            plan,
+        ))
     })
     .flatten() else {
         return;
     };
     let join = |v: &[i64]| v.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
     let prepared = bili_api::fav::fav_video_request(
-        &format!("{aid}:{UGC_TYPE}"),
+        &format!("{aid}:{kind}"),
         &join(&plan.add),
         &join(&plan.del),
     );
@@ -405,10 +507,11 @@ fn submit() {
                 Ok(()) => {
                     close();
                     with_state(|s| {
-                        if s.aid == aid && s.has_fav != faved_after {
-                            s.delta += if faved_after { 1 } else { -1 };
-                            s.has_fav = faved_after;
-                            publish_button(s);
+                        let slot = &mut s.slots[host as usize];
+                        if slot.aid == aid && slot.has_fav != faved_after {
+                            slot.delta += if faved_after { 1 } else { -1 };
+                            slot.has_fav = faved_after;
+                            publish_button(s, host);
                         }
                     });
                     toast(if faved_after {
@@ -470,14 +573,16 @@ pub fn folder_created(f: &FavFolder) {
 /// 快速收藏（基线 `actionFavVideo(isQuick: true)`）：先查一次本视频在哪些
 /// 夹子里；已收藏就全部移出，否则收进快速收藏夹。
 fn quick_fav() {
-    let Some((generation, rt, session, mid, aid)) = with_state(|s| {
+    let Some((generation, rt, session, mid, host, aid, kind)) = with_state(|s| {
         s.generation += 1;
         Some((
             s.generation,
             s.rt.clone(),
             s.session.clone(),
             main_mid(s)?,
-            s.aid,
+            s.host,
+            s.cur().aid,
+            s.cur().kind,
         ))
     })
     .flatten() else {
@@ -485,12 +590,20 @@ fn quick_fav() {
     };
     toast("请求中");
     rt.spawn(async move {
-        let result = fetch_folders(&session, mid, aid).await;
-        let _ = slint::invoke_from_event_loop(move || quick_loaded(generation, aid, result));
+        let result = fetch_folders(&session, mid, aid, kind).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            quick_loaded(generation, host, aid, kind, result);
+        });
     });
 }
 
-fn quick_loaded(generation: u64, aid: i64, result: Result<Vec<FavFolder>, DomainError>) {
+fn quick_loaded(
+    generation: u64,
+    host: Host,
+    aid: i64,
+    kind: i64,
+    result: Result<Vec<FavFolder>, DomainError>,
+) {
     let folders = match result {
         Ok(f) => f,
         Err(e) => {
@@ -500,21 +613,21 @@ fn quick_loaded(generation: u64, aid: i64, result: Result<Vec<FavFolder>, Domain
     };
     // 外层 None：结果已过时；内层 None：没有可用的收藏夹。
     let Some(job) = with_state(|s| {
-        if s.generation != generation || s.aid != aid {
+        if s.generation != generation || s.host != host || s.cur().aid != aid {
             return None;
         }
         // 基线这里按 `hasFav` 判（面板外的状态），不是按刚查到的结果。
-        let has_fav = s.has_fav;
+        let has_fav = s.cur().has_fav;
         if has_fav {
             return Some(Some((s.rt.clone(), s.session.clone(), true, None)));
         }
-        let id = s.quick_id.or_else(|| {
+        let id = s.cur().quick_id.or_else(|| {
             let ids: Vec<i64> = folders.iter().map(|f| f.id).collect();
             let pick = mine::quick_fav_folder(&ids, s.store.settings().opt_int(KEY_QUICK_ID));
             if pick.forget_remembered {
                 s.store.remove_setting(KEY_QUICK_ID);
             }
-            s.quick_id = pick.folder;
+            s.cur_mut().quick_id = pick.folder;
             pick.folder
         });
         Some(id.map(|id| (s.rt.clone(), s.session.clone(), false, Some(id))))
@@ -528,13 +641,10 @@ fn quick_loaded(generation: u64, aid: i64, result: Result<Vec<FavFolder>, Domain
         return;
     };
     let (path, prepared) = match folder {
-        None => (
-            api::UNFAV_ALL,
-            bili_api::fav::unfav_all_request(aid, UGC_TYPE),
-        ),
+        None => (api::UNFAV_ALL, bili_api::fav::unfav_all_request(aid, kind)),
         Some(id) => (
             api::FAV_VIDEO,
-            bili_api::fav::fav_video_request(&format!("{aid}:{UGC_TYPE}"), &id.to_string(), ""),
+            bili_api::fav::fav_video_request(&format!("{aid}:{kind}"), &id.to_string(), ""),
         ),
     };
     rt.spawn(async move {
@@ -542,10 +652,11 @@ fn quick_loaded(generation: u64, aid: i64, result: Result<Vec<FavFolder>, Domain
         let _ = slint::invoke_from_event_loop(move || match result {
             Ok(()) => {
                 with_state(|s| {
-                    if s.aid == aid {
-                        s.delta += if has_fav { -1 } else { 1 };
-                        s.has_fav = !has_fav;
-                        publish_button(s);
+                    let slot = &mut s.slots[host as usize];
+                    if slot.aid == aid {
+                        slot.delta += if has_fav { -1 } else { 1 };
+                        slot.has_fav = !has_fav;
+                        publish_button(s, host);
                     }
                 });
                 toast(if has_fav {

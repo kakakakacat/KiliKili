@@ -17,7 +17,7 @@
 //!   最后一页往前翻，每页内部也倒过来；内容数为 0 时不让切）。
 //! - **到底**：空页，或 `mine::fav_detail_reached_end`。搜索只看空页与
 //!   `has_more == false`（基线搜索控制器）。
-//! - **点开**：稿件进详情页、失效进 UP 主空间（#459）；音频、番剧还没迁移，提示。
+//! - **点开**：稿件进详情页、失效进 UP 主空间（#459）；音频进音频页（#654）；番剧还没迁移，提示。
 //!   详情页与搜索页都带播放列表（#433 / #542），「播放全部」见 `play_all.rs`（#433），
 //!   「分享至动态」开转发面板（#499，
 //!   `dyn_publish::open_share_fav`）；「排序 / 编辑信息」在
@@ -1025,7 +1025,8 @@ fn open_item(m: &FavMedia) {
             Some(mid) => crate::nav::open_space(mid),
             None => not_migrated("个人空间"),
         },
-        FavMediaOpenKind::Audio => not_migrated("音频"),
+        // 音频条目进音频页（#654，基线 `itemType: 3`、来源 `audioCard`）。
+        FavMediaOpenKind::Audio => crate::audio::open_audio_card(m.id),
         FavMediaOpenKind::Pgc => not_migrated("番剧播放"),
     }
 }

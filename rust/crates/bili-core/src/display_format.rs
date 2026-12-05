@@ -149,6 +149,20 @@ pub fn relative_date_compact(time: i64, now: i64, utc_offset_secs: i64) -> Strin
     relative_date_styled(time, now, utc_offset_secs, true)
 }
 
+/// 同 [`relative_date`]，但不是今年的写完整日期时间 `yyyy-MM-dd HH:mm`（基线
+/// `dateFormat(…, long: longFormatD)`，音频页的发布时间用，#653）。
+#[must_use]
+pub fn relative_date_long(time: i64, now: i64, utc_offset_secs: i64) -> String {
+    let text = relative_date(time, now, utc_offset_secs);
+    // 只有「不是今年」那一档带四位年份（`yyyy-MM-dd`，第 5 个字符是 `-`），
+    // 换成带时分的完整写法；其余几档原样。
+    if text.len() == 10 && text.as_bytes().get(4) == Some(&b'-') {
+        full_date(time, utc_offset_secs)
+    } else {
+        text
+    }
+}
+
 fn relative_date_styled(time: i64, now: i64, utc_offset_secs: i64, compact: bool) -> String {
     if time == 0 {
         return String::new();
@@ -391,6 +405,17 @@ mod tests {
         assert_eq!(relative_date(NOW - 4 * 86_400, NOW, CST), "11-24");
         // 2025-12-31 23:00 +08:00
         assert_eq!(relative_date(1_767_193_200, NOW, CST), "2025-12-31");
+    }
+
+    #[test]
+    fn long_dates_add_the_time_for_other_years() {
+        assert_eq!(relative_date_long(NOW - 4 * 86_400, NOW, CST), "11-24");
+        assert_eq!(relative_date_long(NOW - 60, NOW, CST), "1分钟前");
+        assert_eq!(
+            relative_date_long(1_767_193_200, NOW, CST),
+            "2025-12-31 23:00"
+        );
+        assert_eq!(relative_date_long(0, NOW, CST), "");
     }
 
     #[test]

@@ -54,6 +54,7 @@ pub mod play_queue;
 pub mod playback_speed;
 pub mod player;
 pub mod player_gesture;
+pub mod player_upscale;
 pub mod playurl;
 pub mod profile;
 pub mod rank_zone;

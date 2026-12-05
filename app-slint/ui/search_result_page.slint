@@ -21,6 +21,8 @@ export struct ResultItem {
     // 直播间房间号（#577）：直播结果、视频结果里的直播间、综合页里的直播
     // 活动卡点击进直播间；其余类型为空串。
     room: string,
+    // 比赛 id（#656）：综合页的赛事卡点击进比赛详情；其余类型为空串。
+    contest: string,
 }
 
 export struct FilterOption {
@@ -50,6 +52,8 @@ export global SearchResults {
     callback open(string);
     // 点了带房间号的结果（#577）。
     callback open-live(string);
+    // 点了赛事卡（#656）。
+    callback open-match(string);
     callback select(int);
     callback choose(int, int);
     callback custom-dates(string, string);
@@ -110,9 +114,11 @@ component ResultCard inherits Rectangle {
     background: touch.has-hover ? Theme.hover-fill : transparent;
     border-radius: 10px;
     touch := TouchArea {
-        mouse-cursor: root.item.bvid != "" || root.item.mid != "" || root.item.room != "" ? pointer : default;
+        mouse-cursor: root.item.bvid != "" || root.item.mid != "" || root.item.room != "" || root.item.contest != "" ? pointer : default;
         clicked => {
-            if root.item.room != "" {
+            if root.item.contest != "" {
+                SearchResults.open-match(root.item.contest);
+            } else if root.item.room != "" {
                 SearchResults.open-live(root.item.room);
             } else if root.item.bvid != "" {
                 Nav.open-video(root.item.bvid);

@@ -1,7 +1,7 @@
 //! 离线缓存的宿主一侧（#643、#644）：只做最薄的接线——按平台给出默认下载目录、
 //! 读写「缓存路径」设置、调 `bili_store::download` 扫描，给任务引擎
 //! （`bili_api::download::engine`）提供账号与开关、把它的事件转回界面线程。
-//! 离线缓存页、正在缓存页与设置页里的「缓存路径」一项随 #650 接上。
+//! 离线缓存页、正在缓存页、搜索页与「缓存路径」在 [`pages`]（#650）。
 //!
 //! 规则都不在这里：目录命名、分组、排序、搜索与缓存路径的取舍在
 //! `bili_domain::download`，`entry.json` 的格式与目录读写在
@@ -36,6 +36,7 @@ use bili_store::download::{self as disk, ResolvedRoot};
 use crate::session::{Session, api};
 use crate::store::Store;
 
+pub mod pages;
 pub mod panel;
 pub mod update;
 
@@ -186,18 +187,45 @@ pub fn ensure_loaded(done: impl FnOnce() + 'static) {
             match scan {
                 Ok(Ok(scan)) => {
                     if let Some(engine) = engine() {
-                        let completed: Vec<i64> = scan
-                            .completed
-                            .iter()
-                            .filter_map(|e| bili_api::download::entry_cid(&e.info))
-                            .collect();
-                        engine.load(scan.pending, completed);
+                        engine.load(scan.pending, completed_cids(&scan.completed));
                     }
+                    // 离线缓存页的列表（基线 `downloadList`）。
+                    pages::set_completed(scan.completed);
                 }
                 Ok(Err(e)) => eprintln!("[download] 扫描失败：{e}"),
                 Err(e) => eprintln!("[download] 扫描中断：{e}"),
             }
             finish_load();
+        });
+    });
+}
+
+fn completed_cids(completed: &[disk::LocalEntry]) -> Vec<i64> {
+    completed
+        .iter()
+        .filter_map(|e| bili_api::download::entry_cid(&e.info))
+        .collect()
+}
+
+/// 换了缓存路径之后重读已完成列表（基线 `initDownloadList`：只重读
+/// `downloadList`，不动等待队列）。读完换掉引擎去重用的 cid、刷新离线缓存页。
+fn reload_completed() {
+    let rt = ENGINE.with(|e| e.borrow().as_ref().map(|h| h.rt.clone()));
+    let (Some(rt), Some(root)) = (rt, root()) else {
+        return;
+    };
+    rt.spawn(async move {
+        let path = root.path;
+        let scan = tokio::task::spawn_blocking(move || disk::scan(&path)).await;
+        let _ = slint::invoke_from_event_loop(move || match scan {
+            Ok(Ok(scan)) => {
+                if let Some(engine) = engine() {
+                    engine.reset_completed(completed_cids(&scan.completed));
+                }
+                pages::set_completed(scan.completed);
+            }
+            Ok(Err(e)) => eprintln!("[download] 扫描失败：{e}"),
+            Err(e) => eprintln!("[download] 扫描中断：{e}"),
         });
     });
 }
@@ -213,14 +241,15 @@ fn finish_load() {
 }
 
 /// 建任务引擎（会话建好之后调）。事件切回界面线程再分发（[`dispatch`]），
-/// 并接上详情页的缓存面板（#649）。
+/// 并接上详情页的缓存面板（#649）与离线缓存各页（#650）。
 pub fn install_engine(
     app: &crate::AppWindow,
     rt: tokio::runtime::Handle,
     session: Arc<Session>,
     covers: Arc<crate::covers::Covers>,
 ) {
-    panel::install(app, rt.clone(), covers);
+    panel::install(app, rt.clone(), covers.clone());
+    pages::install(app, rt.clone(), covers);
     let env = Arc::new(HostEnv {
         session: session.clone(),
         sponsor_block: AtomicBool::new(false),
@@ -292,8 +321,12 @@ fn dispatch(event: &Event) {
             }
         }
     }
-    // 缓存面板的下载标记（#649）；正在缓存页（#650）也在这里按快照刷新。
+    // 缓存面板的下载标记（#649）；离线缓存页与正在缓存页（#650）按快照刷新。
     panel::engine_changed();
+    match event {
+        Event::Completed(local) => pages::completed((**local).clone()),
+        Event::Changed => pages::engine_changed(),
+    }
 }
 
 pub fn install(store: Rc<Store>) {
@@ -311,7 +344,7 @@ fn store() -> Option<Rc<Store>> {
 /// - Windows：`%APPDATA%\<CompanyName>\<ProductName>`（`windows/runner/Runner.rc`）；
 /// - Linux：`$XDG_DATA_HOME/<APPLICATION_ID>`；
 /// - Android / iOS：目录随移动端适配再定（同 `store.rs`），先不给。
-fn default_root() -> Option<PathBuf> {
+pub(crate) fn default_root() -> Option<PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)
             .filter(|v| !v.is_empty())
@@ -414,12 +447,8 @@ fn load_engine() -> Option<PathBuf> {
     let engine = engine()?;
     match disk::scan(&root.path) {
         Ok(scan) => {
-            let completed: Vec<i64> = scan
-                .completed
-                .iter()
-                .filter_map(|e| bili_api::download::entry_cid(&e.info))
-                .collect();
-            engine.load(scan.pending, completed);
+            engine.load(scan.pending, completed_cids(&scan.completed));
+            pages::set_completed(scan.completed);
             LOAD.with_borrow_mut(|l| {
                 if matches!(l, Load::Idle) {
                     *l = Load::Done;

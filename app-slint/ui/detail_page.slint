@@ -82,6 +82,10 @@ export global DetailFeed {
     // 链接先问「搬运视频同步」，其余链接照常打开）。
     in property <[ReplyTextSpan]> desc-spans;
     callback desc-link(string);
+    // 简介下方的标签行（#655，基线 `_buildTags`）：字已排好（BGM 写成
+    // 「♫ BGM：…」、话题加 #），点了喊 `tag-clicked(下标)`，去哪由 Rust 判。
+    in property <[string]> tags;
+    callback tag-clicked(int);
     // 争议提示（argue_info）。
     in property <string> argue;
     in property <string> like;
@@ -822,6 +826,23 @@ component Intro inherits VerticalLayout {
             spans: DetailFeed.desc-spans;
             link(url) => {
                 DetailFeed.desc-link(url);
+            }
+        }
+    }
+
+    // 标签行（#655）：同基线在展开的简介里、正文之后。
+    if root.expand && DetailFeed.tags.length > 0: FlexboxLayout {
+        spacing: 8px;
+        max-width: 100000px;
+        for t[i] in DetailFeed.tags: Text {
+            text: t;
+            color: Design.accent;
+            font-size: 13px;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    DetailFeed.tag-clicked(i);
+                }
             }
         }
     }

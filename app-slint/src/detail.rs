@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_api::video_feed;
+use bili_core::video_tag::{self, TagChip, TagTap};
 use bili_core::{display_format, image_url};
 use bili_domain::space_rules;
 use bili_domain::video::VideoDetail;
@@ -90,6 +91,9 @@ struct Loaded {
     season_id: Option<i64>,
     /// 原始详情：缓存面板（#649）按它列行、建任务。
     raw: Option<Arc<VideoDetail>>,
+    /// 简介下方的标签行（#655，基线 `_buildTags`）：写什么、点了去哪在
+    /// `bili_core::video_tag`。取失败为空（基线 `dataOrNull`）。
+    tags: Vec<TagChip>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -181,6 +185,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             crate::nav::open_space_from(mid, aid);
         }
     });
+    ui.on_tag_clicked(tag_clicked);
     // 关注按钮（#700）：流程与空间页同一套（src/space_action.rs）。
     ui.on_follow(|| {
         if let Some((mid, status)) = with_state(|s| s.relation).flatten() {
@@ -346,9 +351,20 @@ async fn fetch(session: &Session, bvid: &str) -> Result<Entry, LoadError> {
         },
     );
     let detail = detail?;
+    // 标签行（#655，基线 `queryVideoTags`）：带上稿件的 cid；失败只是不画。
+    let tags_ctx = session.context(&anon, api::VIDEO_TAGS);
+    let tags = bili_api::user::fetch_video_tags(&transport, &tags_ctx, bvid, detail.cid)
+        .await
+        .map(|t| video_tag::chips(&t))
+        .unwrap_or_else(|e| {
+            eprintln!("[detail] 标签：{}", e.detail());
+            Vec::new()
+        });
+    let mut detail = loaded(&detail, clock.1);
+    detail.tags = tags;
     Ok(Entry {
         bvid: bvid.to_owned(),
-        detail: loaded(&detail, clock.1),
+        detail,
         related: related
             .map(|items| items.iter().map(|i| hot_card(i, clock)).collect())
             .map_err(LoadError::from),
@@ -483,6 +499,36 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
         cid: d.cid,
         season_id: d.ugc_season.as_ref().and_then(|s| s.id),
         raw: Some(Arc::new(d.clone())),
+        tags: Vec::new(),
+    }
+}
+
+/// 点了简介下方的第 `index` 枚标签（#655，基线 `_buildTags` 的 `onTap`）：
+/// BGM 进音乐详情、话题进话题页、其余按标签名搜索。
+fn tag_clicked(index: i32) {
+    let tap = with_state(|s| {
+        let entry = s.cache.iter().find(|e| e.bvid == s.current)?;
+        entry
+            .detail
+            .tags
+            .get(usize::try_from(index).ok()?)?
+            .tap
+            .clone()
+    })
+    .flatten();
+    match tap {
+        Some(TagTap::Music(id)) => crate::music::open(&id),
+        Some(TagTap::Topic(id)) => crate::topic::open(&id.to_string(), ""),
+        Some(TagTap::Search(word)) => {
+            if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
+                app.global::<crate::SearchFeed>()
+                    .set_result_keyword(word.clone().into());
+                crate::nav::open_page(4);
+                app.global::<crate::SearchResults>()
+                    .invoke_open(word.into());
+            }
+        }
+        None => {}
     }
 }
 
@@ -559,6 +605,12 @@ fn show(entry: &Entry) {
         ui.set_avid(d.avid.clone().into());
         ui.set_desc(d.desc.clone().into());
         ui.set_desc_spans(desc_spans(&d.desc));
+        ui.set_tags(ModelRc::new(VecModel::from(
+            d.tags
+                .iter()
+                .map(|t| SharedString::from(t.label.as_str()))
+                .collect::<Vec<_>>(),
+        )));
         // 设置「显示视频警告/争议信息」与「视频页显示相关视频」（#618）。
         let settings = crate::store::current_settings();
         ui.set_argue(if settings.bool(KEY_SHOW_ARGUE) {

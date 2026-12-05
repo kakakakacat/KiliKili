@@ -56,7 +56,7 @@ pub struct HotSongHeat {
 /// 曲线上的一个点。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SongHeat {
-    /// 形如 20240131 的日期数字，不是时间戳。
+    /// 秒级时间戳（基线画横轴时按 `date * 1000` 当毫秒，格式化成 `MM-dd`，#655）。
     pub date: i64,
     pub heat: i64,
 }

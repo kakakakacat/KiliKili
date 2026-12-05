@@ -957,6 +957,12 @@ export component DetailPage inherits Rectangle {
             ReplyFeed.activate();
         }
     }
+    // 正文左右滑动切「简介 / 评论」（基线 `TabBarView`）。没有评论标签
+    //（离线、关了评论）时不接手势。
+    property <bool> can-swipe: DetailFeed.show-reply && !DetailFeed.offline;
+    function on-swiped(pressed-x: length, current-x: length) {
+        tab = current-x < pressed-x ? 1 : 0;
+    }
     // 评论滚到底附近就取下一页（楼中楼同理）。
     function maybe-more(view-y: length, view-h: length, content-h: length) {
         if tab != 1 || -view-y + view-h + 240px < content-h {
@@ -1044,30 +1050,40 @@ export component DetailPage inherits Rectangle {
                 visible: DetailFeed.phase == FeedPhase.ready && wide;
                 width: body.width;
                 height: body.height;
-                main-col := ScrollView {
+                wide-swipe := SwipeGestureHandler {
                     horizontal-stretch: 1;
-                    content-height: main-content.preferred-height;
-                    main-content := VerticalLayout {
-                        width: main-col.width;
-                        alignment: start;
-                        wide-slot := PlayerSlot {
-                            limit: main-col.height * 0.75;
+                    enabled: root.can-swipe;
+                    handle-swipe-left: root.tab == 0;
+                    handle-swipe-right: root.tab == 1;
+                    swiped => {
+                        root.on-swiped(self.pressed-position.x, self.current-position.x);
+                    }
+                    main-col := ScrollView {
+                        width: wide-swipe.width;
+                        height: wide-swipe.height;
+                        content-height: main-content.preferred-height;
+                        main-content := VerticalLayout {
+                            width: main-col.width;
+                            alignment: start;
+                            wide-slot := PlayerSlot {
+                                limit: main-col.height * 0.75;
+                            }
+
+                            Tabs {
+                                current <=> root.tab;
+                            }
+
+                            if root.tab == 0 && !DetailFeed.offline: Intro { }
+                            if DetailFeed.offline: OfflineList { }
+                            if root.tab == 1 && !DetailFeed.offline: ReplyList { }
                         }
 
-                        Tabs {
-                            current <=> root.tab;
+                        changed content-y => {
+                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
                         }
-
-                        if root.tab == 0 && !DetailFeed.offline: Intro { }
-                        if DetailFeed.offline: OfflineList { }
-                        if root.tab == 1 && !DetailFeed.offline: ReplyList { }
-                    }
-
-                    changed content-y => {
-                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                    }
-                    changed content-height => {
-                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        changed content-height => {
+                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        }
                     }
                 }
 
@@ -1081,31 +1097,41 @@ export component DetailPage inherits Rectangle {
                 }
             }
 
-            single := ScrollView {
+            narrow-swipe := SwipeGestureHandler {
                 visible: DetailFeed.phase == FeedPhase.ready && !wide;
                 width: body.width;
                 height: body.height;
-                content-height: single-content.preferred-height;
-                single-content := VerticalLayout {
-                    width: single.width;
-                    alignment: start;
-                    narrow-slot := PlayerSlot { }
+                enabled: root.can-swipe && !wide;
+                handle-swipe-left: root.tab == 0;
+                handle-swipe-right: root.tab == 1;
+                swiped => {
+                    root.on-swiped(self.pressed-position.x, self.current-position.x);
+                }
+                single := ScrollView {
+                    width: narrow-swipe.width;
+                    height: narrow-swipe.height;
+                    content-height: single-content.preferred-height;
+                    single-content := VerticalLayout {
+                        width: single.width;
+                        alignment: start;
+                        narrow-slot := PlayerSlot { }
 
-                    Tabs {
-                        current <=> root.tab;
+                        Tabs {
+                            current <=> root.tab;
+                        }
+
+                        if root.tab == 0 && !DetailFeed.offline: Intro { }
+                        if DetailFeed.offline: OfflineList { }
+                        if root.tab == 0 && DetailFeed.show-related && !DetailFeed.offline: RelatedList { }
+                        if root.tab == 1 && !DetailFeed.offline: ReplyList { }
                     }
 
-                    if root.tab == 0 && !DetailFeed.offline: Intro { }
-                    if DetailFeed.offline: OfflineList { }
-                    if root.tab == 0 && DetailFeed.show-related && !DetailFeed.offline: RelatedList { }
-                    if root.tab == 1 && !DetailFeed.offline: ReplyList { }
-                }
-
-                changed content-y => {
-                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                }
-                changed content-height => {
-                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    changed content-y => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    }
+                    changed content-height => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    }
                 }
             }
 

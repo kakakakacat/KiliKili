@@ -164,6 +164,7 @@
 //!   话题标签；话题页上 `dyn-open=n`、`dyn-like=n`、`dyn-menu=n` 作用于话题页的卡片。
 //! - 比赛详情与部落（#656）：`match=<比赛 id>`、`match-button=k`；`bubble=<部落 id>`、
 //!   `bubble-tab=k`、`bubble-sort=k`、`bubble-open=n`。
+//! - 音乐详情（#655）：`music=<MA…>`、`music-videos`、`music-wish`、`music-artist=n`。
 //! - 番剧 / 影视索引（#657）：`pgc-index=0|1`、`pgc-index-tab=k`、
 //!   `pgc-index-pick=r-k`、`pgc-index-expand`。
 //! - 直播间（#566）：`live=<房间号>`、`live-menu`、`live-menu-pick=k`（0 复制链接、
@@ -226,6 +227,7 @@ mod medal_wall;
 mod mine;
 mod msg_feed;
 mod msg_like;
+mod music;
 mod my_reply;
 mod nav;
 mod pager;
@@ -460,6 +462,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     dyn_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     topic::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     match_info::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    music::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     bubble::install(&app, rt.handle().clone(), session.clone());
     pgc_index::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_dyn::install(&app, rt.handle().clone(), session.clone());
@@ -881,6 +884,12 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 部落（#656），见 `bubble::debug_run`。
                 bubble::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("music")
+                .filter(|r| r.starts_with(['-', '=']))
+            {
+                // 音乐详情（#655），见 `music::debug_run`。
+                music::debug_run(rest);
             } else if let Some(rest) = action
                 .strip_prefix("pgc-index")
                 .filter(|r| r.starts_with(['-', '=']))

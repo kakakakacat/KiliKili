@@ -89,6 +89,8 @@ import { TopicPage, TopicRcmdPage, TopicFeed, TopicRcmd } from "topic_page.slint
 export { TopicFeed, TopicRcmd, TopicRcmdRow } from "topic_page.slint";
 import { MatchInfoPage, BubblePage, MatchFeed, BubbleFeed } from "match_bubble.slint";
 export { MatchFeed, BubbleFeed, BubbleRow } from "match_bubble.slint";
+import { MusicDetailPage, MusicVideosPage, MusicFeed, MusicVideos } from "music_page.slint";
+export { MusicFeed, MusicVideos, MusicArtist, MusicTick } from "music_page.slint";
 // 番剧 / 影视索引（#657）。
 import { PgcIndexPage, PgcIndex } from "pgc_index.slint";
 export { PgcIndex, PgcIndexView, PgcIndexRow, PgcIndexChip } from "pgc_index.slint";
@@ -654,6 +656,10 @@ export component AppWindow inherits Window {
             MatchFeed.refresh();
         } else if page == 103 {
             BubbleFeed.refresh();
+        } else if page == 110 {
+            MusicFeed.refresh();
+        } else if page == 111 {
+            MusicVideos.retry();
         } else if page == 120 {
             PgcIndex.refresh(PgcIndex.current);
         } else if page == 45 {
@@ -1324,6 +1330,22 @@ export component AppWindow inherits Window {
             // 部落（#656）：常驻，点进帖子再返回时列表与滚动位置还在。
             BubblePage {
                 visible: page == 103;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 音乐详情（#655）：常驻，从评论 / 艺人点进空间再返回时评论区与滚动位置还在。
+            MusicDetailPage {
+                visible: page == 110;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 使用该 BGM 的视频（#655）：常驻，点进视频再返回时列表与滚动位置还在。
+            MusicVideosPage {
+                visible: page == 111;
                 back => {
                     root.back();
                 }

@@ -1565,3 +1565,15 @@ Slint 表单与桌面 WebView 模块。
 
 按 §6 只记增量：新增 **+5**（两个 Rust 模块、`im_content_golden.rs` 与两份 fixture）；
 四个宿主文件此前已有实质改动，分类不变。
+
+### 「保存为图片」卡片的链接与文案（#659，2026-12-06）
+
+`lib/pages/save_panel/view.dart` 里二维码链接的拼法（`_reply2Uri`、按所在页面分支的
+`_parseReply`、`_parseDyn`）、「识别二维码，观看视频」提示语与保存文件名搬到
+`bili_core::save_card`，供 Slint 用；Flutter 已冻结，原样不动。与基线的一处有意差异：
+音乐详情页里基线拼出 `enterUri=enterUri=…`（双前缀，官方客户端解析不了），这里只加一次。
+卡片排版、离屏出图、保存与系统分享尚未接（出图方式待仓库所有者在 #659 选定）。
+
+按 §6 只记增量：新增 **+1**（`bili-core/src/save_card.rs`）；Dart 侧不动。
+
+**同步上游时**：上游若改保存面板的链接或提示语，改 `save_card.rs`（及单测）。

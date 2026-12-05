@@ -1,0 +1,774 @@
+// 番剧点评页（#658，EPIC #357 模块 11），对应 Flutter `lib/pages/pgc_review/*`。
+//
+// 上面是「长评 / 短评」两个标签，标签下一行左边「N条点评」、右边排序按钮；
+// 列表一条一行（头像、昵称与等级、时间与星星、标题、正文、赞 / 踩），右下角
+// 悬浮按钮出「写短评 / 写长评」。短评长按（桌面右键）出菜单（编辑、删除、
+// 举报），长评点了进专栏。写短评是底部面板（星星、档位名、正文、分享到动态）。
+//
+// 标签顺序、排序、表头总数、菜单项、星星换算与档位名都在 Rust
+// （src/pgc_review.rs → bili_core::pgc_review_view），这里只摆。
+import { ScrollView, Spinner, TextEdit, Button, CheckBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { TopBar } from "follow_page.slint";
+import { EmptyState, Footer } from "fav_page.slint";
+import { Tab } from "history_page.slint";
+import { IconButton } from "popular_page.slint";
+
+export struct PgcReviewRow {
+    face: image,
+    face-url: string,
+    name: string,
+    // 年度大会员：昵称用粉色（基线 `vipColor`）。
+    vip: bool,
+    level: int,
+    // 发布时间；空串不画。
+    time: string,
+    // 点亮几颗星（0–5）。
+    stars: int,
+    // 长评才有；空串不画。
+    title: string,
+    content: string,
+    liked: bool,
+    disliked: bool,
+    likes: string,
+}
+
+export global PgcReview {
+    // 番剧名（写短评面板的标题）。
+    in property <string> name;
+    in property <[string]> tabs;
+    in property <int> current-tab;
+    // 当前标签是长评：不画点踩、赞不能点、点整条进专栏、没有长按菜单。
+    in property <bool> long;
+    // 「N条点评」；空串不画。
+    in property <string> count-label;
+    in property <string> sort-label;
+    in property <[PgcReviewRow]> rows;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+
+    // 长按菜单：`menu-own` 时有「编辑」「删除」。
+    in-out property <bool> menu-open;
+    in property <bool> menu-own;
+    // 删除确认框。
+    in-out property <bool> confirm-open;
+    // 悬浮按钮弹出的「写短评 / 写长评」。
+    in-out property <bool> write-open;
+
+    // 写短评面板。
+    in-out property <bool> post-open;
+    in property <bool> post-modify;
+    in property <int> post-stars;
+    in property <string> post-label;
+    in-out property <string> post-text;
+    in property <string> post-counter;
+    in-out property <bool> post-share;
+    in property <bool> post-enabled;
+    in property <bool> post-sending;
+
+    callback select-tab(int);
+    callback toggle-sort();
+    callback open(int);
+    callback space(int);
+    callback like(int);
+    callback dislike(int);
+    callback menu(int);
+    // 0 编辑、1 删除、2 举报。
+    callback menu-pick(int);
+    callback confirm-delete();
+    callback write-short();
+    callback write-long();
+    // 点 / 拖星星：（在那一排里的横向位置 px，一颗星宽 px）。
+    callback post-score(float, float);
+    callback post-edited(string);
+    callback post-send();
+    callback more();
+    callback retry();
+    callback refresh();
+}
+
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.outline;
+    width: label.preferred-width + 8px;
+    height: 14px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: root.tint;
+    label := Text {
+        text: root.text;
+        color: root.tint;
+        font-size: 9px;
+        font-weight: 600;
+    }
+}
+
+// 赞 / 踩按钮：图标 + 可选的数字。
+component ActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    property <color> tint: root.active ? Theme.primary : Theme.outline;
+    width: row.preferred-width + 16px;
+    height: 32px;
+    border-radius: 16px;
+    background: root.enabled && touch.has-hover ? Theme.hover-fill : transparent;
+    row := HorizontalLayout {
+        x: 8px;
+        width: self.preferred-width;
+        spacing: 4px;
+        Image {
+            source: root.icon;
+            colorize: root.tint;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        if root.text != "": Text {
+            text: root.text;
+            color: root.tint;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 一条点评（基线 `_itemWidget`）。按住 500ms 算长按（松开不再算点按），右键同长按。
+component ReviewItem inherits Rectangle {
+    in property <PgcReviewRow> item;
+    in property <int> index;
+    in property <bool> long;
+    property <bool> armed;
+    property <bool> swallow-click;
+
+    height: box.preferred-height;
+    background: touch.has-hover && root.long ? Theme.hover-fill : transparent;
+    touch := TouchArea {
+        mouse-cursor: root.long ? MouseCursor.pointer : MouseCursor.default;
+        pointer-event(e) => {
+            if root.long {
+                return;
+            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                PgcReview.menu(root.index);
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                PgcReview.open(root.index);
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            PgcReview.menu(root.index);
+        }
+    }
+
+    box := VerticalLayout {
+        padding: 12px;
+        spacing: 5px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 17px;
+                clip: true;
+                background: Theme.secondary-container;
+                Image {
+                    source: root.item.face;
+                    image-fit: cover;
+                    width: parent.width;
+                    height: parent.height;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        PgcReview.space(root.index);
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text {
+                        text: root.item.name;
+                        color: root.item.vip ? #fb7299 : Theme.outline;
+                        font-size: 13px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                PgcReview.space(root.index);
+                            }
+                        }
+                    }
+
+                    Badge {
+                        y: (parent.height - self.height) / 2;
+                        text: "LV" + root.item.level;
+                        tint: root.item.level >= 6 ? #ff6c00 : Theme.outline;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 0px;
+                    alignment: start;
+                    if root.item.time != "": Text {
+                        text: root.item.time;
+                        color: Theme.outline;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    if root.item.time != "": Rectangle {
+                        width: 10px;
+                    }
+                    for i in 5: Image {
+                        source: i < root.item.stars ? @image-url("icons/star.svg") : @image-url("icons/star_border.svg");
+                        colorize: i < root.item.stars ? #ffad35 : #9e9e9e;
+                        width: 14px;
+                        height: 14px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+            }
+        }
+
+        if root.item.title != "": Text {
+            text: root.item.title;
+            color: Theme.on-surface;
+            font-size: 15px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: root.item.content;
+            color: Theme.on-surface;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            if !root.long: ActionButton {
+                icon: @image-url("icons/thumb_down.svg");
+                active: root.item.disliked;
+                clicked => {
+                    PgcReview.dislike(root.index);
+                }
+            }
+            ActionButton {
+                icon: @image-url("icons/thumb_up.svg");
+                text: root.item.likes;
+                active: root.item.liked;
+                // 长评的赞只看不点（基线 `onPressed: null`）。
+                enabled: !root.long;
+                clicked => {
+                    PgcReview.like(root.index);
+                }
+            }
+        }
+    }
+}
+
+component Scrim inherits Rectangle {
+    callback dismiss();
+    background: #00000066;
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
+}
+
+component DialogOption inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 44px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    Text {
+        x: 24px;
+        text: root.text;
+        color: Theme.on-surface;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 小对话框（基线 `SimpleDialog`）：一列选项。
+component OptionDialog inherits Rectangle {
+    height: col.preferred-height;
+    border-radius: 16px;
+    background: Theme.surface-container-low;
+    clip: true;
+    TouchArea { }
+    col := VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        @children
+    }
+}
+
+// 写短评面板（基线 `PgcReviewPostPanel`）。
+component PostSheet inherits Rectangle {
+    // 基线 50 号星星。
+    property <length> star: 50px;
+    height: col.preferred-height;
+    background: Theme.surface-container-low;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000066;
+    TouchArea { }
+
+    col := VerticalLayout {
+        HorizontalLayout {
+            height: 45px;
+            padding-left: 16px;
+            padding-right: 4px;
+            Text {
+                text: PgcReview.name;
+                color: Theme.on-surface;
+                font-size: 16px;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/close.svg");
+                clicked => {
+                    PgcReview.post-open = false;
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.outline.with-alpha(0.1);
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 10px;
+            padding-bottom: 8px;
+            Rectangle {
+                width: 5 * root.star;
+                height: root.star;
+                for i in 5: Image {
+                    x: i * root.star;
+                    width: root.star;
+                    height: root.star;
+                    source: i < PgcReview.post-stars ? @image-url("icons/star.svg") : @image-url("icons/star_border.svg");
+                    colorize: i < PgcReview.post-stars ? #ffad35 : #9e9e9e;
+                }
+                stars-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down {
+                            PgcReview.post-score(self.mouse-x / 1px, root.star / 1px);
+                        }
+                    }
+                    moved => {
+                        if self.pressed {
+                            PgcReview.post-score(self.mouse-x / 1px, root.star / 1px);
+                        }
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: PgcReview.post-label;
+            color: PgcReview.post-stars == 0 ? Theme.outline : #ffad35;
+            font-size: 16px;
+            horizontal-alignment: center;
+        }
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 4px;
+            TextEdit {
+                height: 120px;
+                text <=> PgcReview.post-text;
+                wrap: word-wrap;
+                font-size: 14px;
+                edited(t) => {
+                    PgcReview.post-edited(t);
+                }
+            }
+
+            Text {
+                text: PgcReview.post-counter;
+                color: Theme.outline;
+                font-size: 12px;
+                horizontal-alignment: right;
+            }
+        }
+
+        if !PgcReview.post-modify: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 12px;
+            alignment: start;
+            CheckBox {
+                text: "分享到动态";
+                checked <=> PgcReview.post-share;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.outline.with-alpha(0.1);
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 6px;
+            padding-bottom: 12px;
+            Button {
+                horizontal-stretch: 1;
+                text: PgcReview.post-sending ? "发送中…" : PgcReview.post-modify ? "编辑" : "发布";
+                primary: true;
+                enabled: PgcReview.post-enabled;
+                clicked => {
+                    PgcReview.post-send();
+                }
+            }
+        }
+    }
+}
+
+// 番剧点评（基线 `PgcReviewPage`）。
+export component PgcReviewPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    // 单栏，宽屏时居中。
+    property <length> col-w: min(root.width, 720px);
+    property <bool> show-list: PgcReview.phase == FeedPhase.ready && PgcReview.rows.length > 0;
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+    property <int> scroll-token: PgcReview.scroll-token;
+
+    function maybe-more() {
+        if !root.visible || !show-list || PgcReview.footer != FooterPhase.idle {
+            return;
+        }
+        if -list.content-y + list.visible-height + 240px >= list.content-height {
+            PgcReview.more();
+        }
+    }
+
+    VerticalLayout {
+        TopBar {
+            title: "点评";
+            back => {
+                root.back();
+            }
+        }
+
+        HorizontalLayout {
+            height: 46px;
+            alignment: start;
+            for t[i] in PgcReview.tabs: Tab {
+                text: t;
+                selected: i == PgcReview.current-tab;
+                clicked => {
+                    PgcReview.select-tab(i);
+                }
+            }
+        }
+
+        // 表头（基线 `_buildHeader`）：总数、排序。
+        HorizontalLayout {
+            height: 36px;
+            padding-left: 12px;
+            padding-right: 6px;
+            Text {
+                text: PgcReview.count-label;
+                color: Theme.on-surface;
+                font-size: 13px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Rectangle {
+                width: sort-row.preferred-width + 16px;
+                border-radius: 4px;
+                background: sort-touch.has-hover ? Theme.hover-fill : transparent;
+                sort-row := HorizontalLayout {
+                    x: 8px;
+                    width: self.preferred-width;
+                    spacing: 4px;
+                    Image {
+                        source: @image-url("icons/sort.svg");
+                        colorize: Theme.on-surface-variant;
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    Text {
+                        text: PgcReview.sort-label;
+                        color: Theme.on-surface-variant;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                sort-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        PgcReview.toggle-sort();
+                    }
+                }
+            }
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            list := ScrollView {
+                visible: show-list;
+                width: body.width;
+                height: body.height;
+                content-height: col.preferred-height;
+                col := VerticalLayout {
+                    x: (body.width - root.col-w) / 2;
+                    width: root.col-w;
+                    alignment: start;
+                    for r[i] in PgcReview.rows: VerticalLayout {
+                        ReviewItem {
+                            item: r;
+                            index: i;
+                            long: PgcReview.long;
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.outline.with-alpha(0.1);
+                        }
+                    }
+                    Footer {
+                        height: 64px;
+                        footer: PgcReview.footer;
+                        footer-error: PgcReview.footer-error;
+                        retry => {
+                            PgcReview.retry();
+                        }
+                    }
+
+                    // 给悬浮按钮留位置（基线底部 +100）。
+                    Rectangle {
+                        height: 100px;
+                    }
+                }
+
+                changed content-y => {
+                    root.maybe-more();
+                }
+                changed content-height => {
+                    root.maybe-more();
+                }
+                changed visible-height => {
+                    root.maybe-more();
+                }
+            }
+
+            if PgcReview.phase == FeedPhase.loading: Spinner {
+                indeterminate: true;
+                width: 40px;
+                height: 40px;
+            }
+
+            // 出错 / 空（基线 `HttpError`）。
+            if PgcReview.phase != FeedPhase.loading && !show-list: EmptyState {
+                width: body.width;
+                height: body.height;
+                text: PgcReview.phase == FeedPhase.error ? PgcReview.error : "没有数据";
+                retry => {
+                    PgcReview.retry();
+                }
+            }
+
+            // 悬浮按钮（基线 `FloatingActionButton`，图标 edit）。
+            Rectangle {
+                x: body.width - self.width - 16px;
+                y: body.height - self.height - 16px;
+                width: 56px;
+                height: 56px;
+                border-radius: 16px;
+                background: fab-touch.has-hover ? Theme.primary-container.darker(0.05) : Theme.primary-container;
+                drop-shadow-blur: 6px;
+                drop-shadow-offset-y: 2px;
+                drop-shadow-color: #00000030;
+                Image {
+                    source: @image-url("icons/edit.svg");
+                    colorize: Theme.on-surface;
+                    width: 24px;
+                    height: 24px;
+                }
+
+                fab-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        PgcReview.write-open = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // 「写短评 / 写长评」。
+    if PgcReview.write-open: Scrim {
+        dismiss => {
+            PgcReview.write-open = false;
+        }
+        OptionDialog {
+            width: min(root.width - 48px, 280px);
+            DialogOption {
+                text: "写短评";
+                clicked => {
+                    PgcReview.write-short();
+                }
+            }
+
+            DialogOption {
+                text: "写长评";
+                clicked => {
+                    PgcReview.write-long();
+                }
+            }
+        }
+    }
+
+    // 长按菜单（基线 `showMore`）。
+    if PgcReview.menu-open: Scrim {
+        dismiss => {
+            PgcReview.menu-open = false;
+        }
+        OptionDialog {
+            width: min(root.width - 48px, 280px);
+            if PgcReview.menu-own: DialogOption {
+                text: "编辑";
+                clicked => {
+                    PgcReview.menu-pick(0);
+                }
+            }
+            if PgcReview.menu-own: DialogOption {
+                text: "删除";
+                clicked => {
+                    PgcReview.menu-pick(1);
+                }
+            }
+            DialogOption {
+                text: "举报";
+                clicked => {
+                    PgcReview.menu-pick(2);
+                }
+            }
+        }
+    }
+
+    // 删除确认（基线 `showConfirmDialog`）。
+    if PgcReview.confirm-open: Scrim {
+        dismiss => {
+            PgcReview.confirm-open = false;
+        }
+        Rectangle {
+            width: min(root.width - 48px, 320px);
+            height: confirm-col.preferred-height;
+            border-radius: 16px;
+            background: Theme.surface;
+            TouchArea { }
+            confirm-col := VerticalLayout {
+                padding: 20px;
+                spacing: 16px;
+                Text {
+                    text: "删除短评，同时删除评分？";
+                    color: Theme.on-surface;
+                    font-size: 16px;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Button {
+                        text: "取消";
+                        clicked => {
+                            PgcReview.confirm-open = false;
+                        }
+                    }
+
+                    Button {
+                        text: "确定";
+                        primary: true;
+                        clicked => {
+                            PgcReview.confirm-delete();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 写短评面板。
+    if PgcReview.post-open: Scrim {
+        dismiss => {
+            PgcReview.post-open = false;
+        }
+        PostSheet {
+            x: (root.width - self.width) / 2;
+            y: root.height - self.height;
+            width: min(root.width, 640px);
+        }
+    }
+}

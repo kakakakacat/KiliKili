@@ -506,6 +506,8 @@ pub fn pause() {
 ///   暂停，回来再接着播；用户自己暂停的不动（基线 `didChangeAppLifecycleState`）。
 /// - 不管开没开，进后台都要先关视频轨、回前台再开（`SetLifecycle`）：这一步
 ///   必须赶在表面销毁之前，否则 VO 一死 mpv 会把整条播放卸掉（ADR-004）。
+// 目前只有 Android 宿主报前后台；桌面最小化不算进后台（基线也只看移动端）。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn set_background(background: bool) {
     with_core(|c| {
         if c.player.is_none() {

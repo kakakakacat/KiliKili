@@ -29,6 +29,7 @@
 //! - `KK_PLAY=<bvid>`：启动后直接打开全窗口播放页（#370），`KK_PLAY_CID`
 //!   指定分 P；`KK_PLAYER_LOG=1` 每秒打印一行后端报告的播放位置；
 //!   `KK_PLAY_PAUSE_MS=n` 播到 n 毫秒暂停一次（出图时露出控制层）；
+//!   `KK_MPV_LOG=路径` 把 mpv 自己的日志写进这个文件（着色器编译错误等）；
 //!   `KK_PLAY_SWITCH=n` 播到 4 秒时切到清晰度菜单第 n 项一次；
 //!   `KK_PLAYER_PROBE=路径`（配 `KK_PLAYER_PROBE_MS`，默认 8000）把**窗口
 //!   framebuffer 里真正呈现的那一帧**读回存图——`take_snapshot` 可能走另一条

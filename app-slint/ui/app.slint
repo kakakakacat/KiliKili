@@ -6,7 +6,7 @@
 // 分区（#340）、番剧与影视（#343）。
 
 import { Palette } from "std-widgets.slint";
-import { Theme, ThemeMode } from "theme.slint";
+import { Theme, ThemeMode, ThemeColors } from "theme.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
@@ -125,6 +125,8 @@ import { SpeedSettingPage, FsScSettingPage, SpeedSetting, FsScSetting } from "pl
 export { SpeedSetting, FsScSetting } from "play_sub_settings.slint";
 import { BarSettingPage, BarSetting } from "bar_set.slint";
 export { BarSetting, BarRow } from "bar_set.slint";
+import { ThemeSettingPage, FontSettingPage, DisplayModePage } from "appearance_settings.slint";
+export { ThemeSetting, ThemeSwatch, FontSetting, FontRow, DisplayModeSetting } from "appearance_settings.slint";
 export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
 import { ContactPage } from "contact.slint";
 import { PmShareLayer, PmShare } from "pm_share.slint";
@@ -148,7 +150,7 @@ export { Toast } from "toast.slint";
 import { PlayAll } from "play_all.slint";
 export { PlayAll, PlayAllRow } from "play_all.slint";
 
-export { Theme, ThemeMode, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, ShareAction, Nav }
+export { Theme, ThemeMode, ThemeColors, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, ShareAction, Nav }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
@@ -340,7 +342,14 @@ export component AppWindow inherits Window {
     min-width: 360px;
     min-height: 480px;
     background: Theme.surface;
-    default-font-size: 14px;
+    // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
+    // 字号的文字（Slint 的默认字体）；写了 font-size 的文字不跟字号倍数走。
+    in property <string> app-font-family;
+    in property <int> app-font-weight;
+    in property <float> app-text-scale: 1;
+    default-font-family: app-font-family;
+    default-font-weight: app-font-weight;
+    default-font-size: 14px * app-text-scale;
 
     // 默认打开「推荐」，与 Flutter 一致。
     in-out property <int> current-tab: 1;
@@ -1317,6 +1326,22 @@ export component AppWindow inherits Window {
         }
         // 外观设置的「首页标签页」「Navbar编辑」（#622）。
         if page == 88: BarSettingPage {
+            back => {
+                root.back();
+            }
+        }
+        // 外观设置的「应用主题」「App字体设置」「屏幕帧率」（#623）。
+        if page == 93: ThemeSettingPage {
+            back => {
+                root.back();
+            }
+        }
+        if page == 94: FontSettingPage {
+            back => {
+                root.back();
+            }
+        }
+        if page == 95: DisplayModePage {
             back => {
                 root.back();
             }

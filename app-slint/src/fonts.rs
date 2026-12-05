@@ -14,6 +14,11 @@
 //! 字体集合是 Slint 的共享集合，改一次全局生效，须在平台初始化之后调用。
 //!
 //! iOS 另有一步：注册自带的简体中文字体作为汉字回退（#206，见 `fonts_ios.rs`）。
+//!
+//! Android 另有一步（#448）：fontique 读 `/system/etc/fonts.xml` 时，为绕开
+//! 「歧义汉字找不到字体」把不带语言的汉字（`Hani`）回退写死成了 `zh-Hant`
+//! 那一档（Noto Sans CJK TC），于是界面上的中文全按繁体字形画，「骨」「直」
+//! 「说」这类字看着像繁体或日文。改成系统给 `zh-Hans` 的那一档（SC）。
 
 use slint::fontique_012::fontique::{self, GenericFamily};
 
@@ -27,7 +32,38 @@ pub fn install() {
     let mut collection = slint::fontique_012::shared_collection();
     #[cfg(target_os = "ios")]
     ios::install_han_fallback(&mut collection);
+    #[cfg(target_os = "android")]
+    prefer_simplified_han(&mut collection);
     append_emoji_to_sans_serif(&mut collection);
+}
+
+#[cfg(target_os = "android")]
+fn prefer_simplified_han(collection: &mut fontique::Collection) {
+    use fontique::{FallbackKey, Script};
+    let simplified: Vec<_> = ["zh-Hans", "zh-CN"]
+        .into_iter()
+        .flat_map(|locale| {
+            collection
+                .fallback_families(FallbackKey::from((Script::from_bytes(*b"Hani"), locale)))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let Some(&family) = simplified.first() else {
+        eprintln!("[fonts] 系统里没找到 zh-Hans 的汉字字体，中文按 fontique 默认回退");
+        return;
+    };
+    eprintln!(
+        "[fonts] 汉字回退改用 {}",
+        collection.family_name(family).unwrap_or("?")
+    );
+    // 繁体语境（zh-Hant / zh-TW / zh-HK）与日文的回退不动。
+    for script in [*b"Hani", *b"Bopo"] {
+        let script = Script::from_bytes(script);
+        collection.set_fallbacks(FallbackKey::new(script, None), std::iter::once(family));
+        for locale in ["zh", "zh-Hans", "zh-CN"] {
+            collection.set_fallbacks(FallbackKey::from((script, locale)), std::iter::once(family));
+        }
+    }
 }
 
 pub fn append_emoji_to_sans_serif(collection: &mut fontique::Collection) {

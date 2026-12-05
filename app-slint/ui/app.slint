@@ -536,6 +536,14 @@ export component AppWindow inherits Window {
     }
 
     changed page => {
+        // 换页先把焦点交回全局快捷键（#448）。播放器建好、被点时会抢焦点；
+        // 退出详情页后它被隐藏，Slint 会清掉焦点且不还给 `keys`，之后的
+        // Android 返回键没人接，后端就直接 finish() 退到桌面（「动态」「我的」
+        // 上按返回会退出 app）。详情页、直播间留给播放器自己抢；搜索类页面
+        // 下面会再把焦点给输入框。
+        if page != 5 && page != 50 {
+            keys.focus();
+        }
         if page == 5 && CoverZoom.armed {
             CoverZoom.armed = false;
             zoom-src-page = prev-page;

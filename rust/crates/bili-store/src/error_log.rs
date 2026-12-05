@@ -292,6 +292,38 @@ impl AppInfo {
     pub fn copy_text(&self) -> String {
         format!("```\n{}```", format_info(self))
     }
+
+    /// 「相关信息」卡片展开后的三段（基线 `_InfoCard._buildMapSection`）：
+    /// 依次是设备、应用、编译信息（[`InfoGroup`]），空的一组整段不显示；每项是
+    /// （键, 值的文本），值照基线 `toString()`，null 显示成 `null`、不跳过
+    /// （与复制文本 [`Self::copy_text`] 跳过 null / 空串不同，基线就是这样）。
+    #[must_use]
+    pub fn sections(&self) -> Vec<(InfoGroup, Vec<(String, String)>)> {
+        [
+            (InfoGroup::Device, &self.device),
+            (InfoGroup::Application, &self.application),
+            (InfoGroup::Custom, &self.custom),
+        ]
+        .into_iter()
+        .filter(|(_, params)| !params.is_empty())
+        .map(|(group, params)| {
+            let rows = params
+                .iter()
+                .map(|(k, v)| (k.clone(), value_text(v)))
+                .collect();
+            (group, rows)
+        })
+        .collect()
+    }
+}
+
+/// 「相关信息」卡片的三段。标题文案由宿主给（基线「设备信息」「应用信息」
+/// 「编译信息」）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InfoGroup {
+    Device,
+    Application,
+    Custom,
 }
 
 /// 一条错误报告（基线 catcher_2 `Report`）。
@@ -390,6 +422,26 @@ impl Report {
         })
     }
 
+    /// 栈的各行，每行带「是不是本应用自己的帧」（日志页上加粗高亮那些行，基线
+    /// 是含 `(package:<appName>` 的行，见 [`is_app_frame`]）。没有栈或栈全是空行
+    /// 时为 `None`（基线这时不显示「堆栈跟踪」一节）。
+    #[must_use]
+    pub fn stack_rows(&self) -> Option<Vec<(String, bool)>> {
+        let lines = self.stack_lines()?;
+        if lines.is_empty() {
+            return None;
+        }
+        Some(
+            lines
+                .into_iter()
+                .map(|l| {
+                    let own = is_app_frame(&l);
+                    (l, own)
+                })
+                .collect(),
+        )
+    }
+
     /// 报告全文（基线 `Report.toString`）。
     #[must_use]
     pub fn to_text(&self) -> String {
@@ -410,6 +462,37 @@ impl Report {
     pub fn copy_text(&self) -> String {
         format!("```\n{}```", self.to_text())
     }
+}
+
+/// 本应用自己的 crate（Rust backtrace 里的符号前缀）。宿主 crate 是
+/// `kilikili_slint`，业务层是 `rust/crates/` 下的各个 crate。
+const APP_CRATES: [&str; 10] = [
+    "kilikili_slint::",
+    "bili_api::",
+    "bili_core::",
+    "bili_danmaku::",
+    "bili_domain::",
+    "bili_grpc::",
+    "bili_protocol::",
+    "bili_store::",
+    "cast_dlna::",
+    "player_interp::",
+];
+
+/// 栈里的这一行是不是本应用自己的帧（基线 `i.contains('(package:${Constants.appName}')`）。
+/// Rust 的 backtrace 一帧是「序号: 符号」加一行「at 文件:行:列」，这里只认符号行
+/// 里的本应用 crate 路径（含 `<kilikili_slint::X as Trait>::f` 这种写法）。
+#[must_use]
+pub fn is_app_frame(line: &str) -> bool {
+    APP_CRATES.iter().any(|c| {
+        line.match_indices(c).any(|(i, _)| {
+            // 前一个字符不能是标识符的一部分（`foo_bili_api::` 不算）。
+            line[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|ch| !(ch.is_alphanumeric() || ch == '_'))
+        })
+    })
 }
 
 /// 「复制日志」的文本：各条全文空一行连起来，包进 ```（基线
@@ -733,6 +816,78 @@ mod tests {
             utc_offset_secs: 8 * 3600,
             mpv_api_version: Some((2 << 16) | 5),
         })
+    }
+
+    #[test]
+    fn info_sections_skip_empty_groups_and_keep_null() {
+        let s = info().sections();
+        let groups: Vec<InfoGroup> = s.iter().map(|(g, _)| *g).collect();
+        assert_eq!(
+            groups,
+            [InfoGroup::Device, InfoGroup::Application, InfoGroup::Custom]
+        );
+        assert_eq!(
+            s[0].1,
+            [
+                ("platform".to_owned(), "macos".to_owned()),
+                ("arch".to_owned(), "aarch64".to_owned())
+            ]
+        );
+        assert_eq!(s[2].1[2], ("MPV Api Version".to_owned(), "2.5".to_owned()));
+
+        let mut sparse = AppInfo::default();
+        sparse.application = vec![("a".to_owned(), Value::Null), ("b".to_owned(), json!(3))];
+        let s = sparse.sections();
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].0, InfoGroup::Application);
+        assert_eq!(
+            s[0].1,
+            [
+                ("a".to_owned(), "null".to_owned()),
+                ("b".to_owned(), "3".to_owned())
+            ]
+        );
+        assert!(AppInfo::default().sections().is_empty());
+    }
+
+    #[test]
+    fn app_frames_are_recognised() {
+        assert!(is_app_frame(
+            "   3: kilikili_slint::error_log::install::{{closure}}"
+        ));
+        assert!(is_app_frame("  12: bili_api::video::fetch"));
+        assert!(is_app_frame(
+            "   4: <bili_store::Foo as core::fmt::Debug>::fmt"
+        ));
+        assert!(!is_app_frame("   0: std::backtrace::Backtrace::create"));
+        assert!(!is_app_frame("             at ./src/error_log.rs:42:21"));
+        assert!(!is_app_frame("   5: foo_bili_api::x"));
+    }
+
+    #[test]
+    fn stack_rows_mark_own_frames() {
+        let r = Report::new(
+            "boom",
+            Some("   0: std::panicking::begin\n\n   1: kilikili_slint::run\n"),
+            t(2026, 12, 5, 0, 0, 0, 0),
+            AppInfo::default(),
+        );
+        assert_eq!(
+            r.stack_rows(),
+            Some(vec![
+                ("   0: std::panicking::begin".to_owned(), false),
+                ("   1: kilikili_slint::run".to_owned(), true),
+            ])
+        );
+        let blank = Report::new(
+            "x",
+            Some(" \n\n"),
+            t(2026, 1, 1, 0, 0, 0, 0),
+            AppInfo::default(),
+        );
+        assert_eq!(blank.stack_rows(), None);
+        let none = Report::new("x", None, t(2026, 1, 1, 0, 0, 0, 0), AppInfo::default());
+        assert_eq!(none.stack_rows(), None);
     }
 
     #[test]

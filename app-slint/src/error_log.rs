@@ -8,10 +8,10 @@
 //!   关着时不装 hook、不记业务错误，但读与清空照常（基线日志页也是这样）。
 //! - **记什么**：panic（消息 + backtrace）与 [`report_domain`] 判为未处理的业务
 //!   错误（`retry::LoadError` 从 `DomainError` 转换时调）。
-//! - 读、清空、复制文本由错误日志页（#628）接；在那之前经 `KK_NAV` 调试动作用：
-//!   `error-log-demo`（记一条 Manual，同基线调试菜单「引发错误」）、
-//!   `error-log-read`（把条数与复制文本打到 stderr）、`error-log-clear`。
-//!   跑这几个时加 `KK_STORE=<临时文件>`，别写进真实的数据目录。
+//! - 读、清空、复制文本由错误日志页（#628，[`crate::settings::logs`]）接。
+//!   不开页面时也可经 `KK_NAV` 调试动作用：`error-log-demo`（记一条 Manual，同
+//!   基线调试菜单「引发错误」）、`error-log-read`（把条数与复制文本打到 stderr）、
+//!   `error-log-clear`。跑这几个时加 `KK_STORE=<临时文件>`，别写进真实的数据目录。
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};

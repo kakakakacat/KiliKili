@@ -134,6 +134,8 @@ import { BarSettingPage, BarSetting } from "bar_set.slint";
 export { BarSetting, BarRow } from "bar_set.slint";
 import { ThemeSettingPage, FontSettingPage, DisplayModePage } from "appearance_settings.slint";
 export { ThemeSetting, ThemeSwatch, FontSetting, FontRow, DisplayModeSetting } from "appearance_settings.slint";
+import { ErrorLogPage } from "error_log_page.slint";
+export { ErrorLogUi, ErrorLogEntry, ErrorLogLine, ErrorLogSection, ErrorLogKv } from "error_log_page.slint";
 export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
 import { ContactPage } from "contact.slint";
 import { PmShareLayer, PmShare } from "pm_share.slint";
@@ -1521,6 +1523,12 @@ export component AppWindow inherits Window {
                 }
             }
             if page == 95: DisplayModePage {
+                back => {
+                    root.back();
+                }
+            }
+            // 错误日志页（#628）：关于页「错误日志」进来。
+            if page == 85: ErrorLogPage {
                 back => {
                     root.back();
                 }

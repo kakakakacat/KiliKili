@@ -16,9 +16,11 @@ on:
 permissions:
   contents: read
 
+# 只在 PR 上取消旧运行（#697）。main 上连续合并时若取消前一次，被取消的那次
+# 不存 rust-cache，下一个 PR 就读不到 main 的缓存、整套冷编译。
 concurrency:
   group: regression-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # 可复用工作流均运行；按路径过滤会让 fixture/工作流改动缺少必需状态。

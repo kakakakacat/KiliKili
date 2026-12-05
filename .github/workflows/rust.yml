@@ -18,7 +18,8 @@ on:
 
 concurrency:
   group: rust-${{ github.ref }}
-  cancel-in-progress: true
+  # 与 ci.yml 一致：main 上不取消，否则被取消的那次不存缓存（#697）。
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -59,8 +60,10 @@ jobs:
 
   # 交叉编译仅验证能否产出目标平台产物，不代表运行时正确。
   #
-  # 每个 PR 只跑 x86_64 的 Linux 与 Windows：两者一分钟内结束、不排队，
-  # 已足以答出「代码里有没有写死某个平台」这个交叉编译唯一能答的问题。
+  # 每个 PR 只跑 x86_64 的 Windows：几分钟内结束、不排队，已足以答出「代码里
+  # 有没有写死某个平台」这个交叉编译唯一能答的问题。x86_64 Linux 原先也在这里，
+  # 2026-12-05 去掉（#697）：它和上面的 check 同一平台，只多编一遍 release，
+  # 答不出新问题，却多占一台 runner 和约 260 MB 缓存配额。
   #
   # Apple 与 Android 三个 target 移到手动触发（下面的 cross-build-dispatch），
   # 原因是收益与代价不成比例：
@@ -77,18 +80,11 @@ jobs:
   # rust-toolchain.toml 仍钉着七个 target，手动跑或本地跑的覆盖面不变。
   cross-build:
     name: cross-build ${{ matrix.target }}
-    runs-on: >-
-      ${{ matrix.os == 'ubuntu-latest' &&
-        github.repository == 'kakakakacat/KiliKili' &&
-        github.ref == 'refs/heads/main' &&
-        (github.event_name == 'push' || github.event_name == 'schedule' ||
-         github.event_name == 'workflow_dispatch') &&
-        fromJSON('["self-hosted","Linux","X64"]') || matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v5

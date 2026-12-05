@@ -15,7 +15,8 @@ on:
 
 concurrency:
   group: app-slint-${{ github.ref }}
-  cancel-in-progress: true
+  # 与 ci.yml 一致：main 上不取消，否则被取消的那次不存缓存（#697）。
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -24,25 +25,25 @@ defaults:
 jobs:
   check:
     name: fmt / clippy / test
-    runs-on: >-
-      ${{ github.repository == 'kakakakacat/KiliKili' &&
-        github.ref == 'refs/heads/main' &&
-        (github.event_name == 'push' || github.event_name == 'schedule' ||
-         github.event_name == 'workflow_dispatch') &&
-        fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-latest' }}
+    # 始终用托管 runner，main 也不例外（#697，部分撤回 #692）。rust-cache 的 key
+    # 含「已装 rustc 版本 + CARGO_* 环境变量」的哈希：main 在自托管机器上存的
+    # 缓存哈希与托管 runner 上的 PR 对不上，而 PR 只能读自己 ref 与 main 的缓存，
+    # 结果每个 PR 首次运行都冷编译 48–92 分钟（命中时约 10 分钟）。自托管那台
+    # 14 GiB 机器只能逐个编译，冷编译要 92 分钟，放它上面也不划算。
+    runs-on: ubuntu-latest
     # 只留行号表：完整调试信息下 clippy（dev）+ test 两套产物会把托管 runner
     # 撑爆，`cargo test` 编到一半 runner 收到 shutdown 信号退出（2026-12-04，
     # main 与 #663 连续三次，日志里没有编译错误）。行号表仍够 panic 回溯定位。
     # 只编行号表仍不够：12-04 之后 main 与多个 PR 的 test 仍在编译中途被杀（exit 143）。
-    # 托管 runner 先腾出预装工具链占用的磁盘。两路 rustc 曾在 14 GiB 自托管
-    # runner 上触发 OOM，因此逐个编译 Slint 目标，避免链接阶段同时占用内存。
+    # 托管 runner 先腾出预装工具链占用的磁盘，再加 16G swap，并行限 2 路。
+    # 1 路是给 14 GiB 自托管机器设的（两路 rustc 在那里 OOM 过）；托管 runner
+    # 有 swap 兜底，1 路只会让冷编译 600 多个 crate 全部串行（#697）。
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
-      CARGO_BUILD_JOBS: 1
+      CARGO_BUILD_JOBS: 2
     steps:
       - name: Free runner disk
-        if: runner.environment == 'github-hosted'
         working-directory: /
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
@@ -53,7 +54,6 @@ jobs:
       # rustc 峰值 10–11 GB，runner 只有 16 GB 内存。腾出来的磁盘给 16G swap，
       # 让峰值落到 swap 上慢一点，而不是整台 runner 被关。
       - name: Add swap
-        if: runner.environment == 'github-hosted'
         working-directory: /
         run: |
           sudo swapoff -a || true
@@ -69,7 +69,6 @@ jobs:
       # winit / Slint 在 Linux 上编译期要的系统库。缺了的话 build script
       # 报的是 pkg-config 找不到某个 .pc，看起来不像依赖问题。
       - name: Install system libraries
-        if: runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -80,9 +79,12 @@ jobs:
           rustc --version
           cargo --version
 
+      # 只在 main 上存缓存，PR 只读（#697）。一份约 1 GB，仓库上限 10 GB：
+      # 每个 PR 各存一份会把 main 的挤掉，下一个 PR 又冷编译。
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app-slint
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Format
         run: cargo fmt --check

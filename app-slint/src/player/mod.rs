@@ -707,6 +707,7 @@ fn show_plan(c: &Core, plan: &PlayPlan) {
         .map(|o| QualityItem {
             label: o.label.clone().into(),
             available: o.available,
+            vip: o.need_vip,
         })
         .collect();
     let index = plan

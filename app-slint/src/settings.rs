@@ -49,6 +49,7 @@
 //! 它的「空降助手」整行进 [`sponsor_set`]（#625，页号 86），调试入口 `settings-sponsor…`。
 //! WebDAV 是第 9 类（[`webdav`]，#626），关于是第 10 类（[`about`]，#627），两者
 //! 都不是设置项列表，各自一块界面，调试入口 `settings-webdav…`、`settings-about…`。
+//! 错误日志页是 [`logs`]（#628，页号 85），从关于页（#627）进，调试入口 `settings-logs…`。
 
 mod about;
 mod bar_set;
@@ -60,6 +61,7 @@ mod extra;
 pub mod font_pick;
 mod fs_sc;
 pub mod item;
+pub mod logs;
 mod play;
 mod privacy;
 mod recommend;
@@ -354,6 +356,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     theme_pick::install(app);
     font_pick::install(app);
     display_mode::install(app);
+    logs::install(app);
     STATE.set(Some(State {
         window: app.as_weak(),
         store,
@@ -1469,6 +1472,9 @@ pub fn debug_run(action: &str) -> bool {
     }
     if let Some(r) = arg("-display") {
         return display_mode::debug_run(r);
+    }
+    if let Some(r) = arg("-logs") {
+        return logs::debug_run(r);
     }
     if rest.is_empty() {
         if let Some(app) = window() {

@@ -10,6 +10,7 @@ pub mod app_update;
 pub mod appearance;
 pub mod article;
 pub mod audio;
+pub mod audio_action;
 pub mod audio_queue;
 pub mod color_scheme;
 pub mod danmaku;

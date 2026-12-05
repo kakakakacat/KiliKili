@@ -21,6 +21,7 @@ export { Episodes, EpisodeRow } from "episodes.slint";
 export { Danmaku, DanmakuItem } from "danmaku.slint";
 export { Sponsor, SponsorCategory, SponsorDraft, SponsorItem, SponsorMark, SponsorPrompt } from "sponsor.slint";
 export { Shutdown } from "shutdown.slint";
+export { Audio, AudioRow } from "audio_page.slint";
 export { ReplyTextSpan, ReplyTextRun, ReplyTextLayout, ReplyTextEngine } from "reply_text.slint";
 export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slint";
 export { ReplyWrite, EmotePack, EmoteCell, ReportRow } from "reply_write.slint";
@@ -87,6 +88,8 @@ export { TopicFeed, TopicRcmd, TopicRcmdRow } from "topic_page.slint";
 import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
+// 音频页（#653）。
+import { AudioPage, AudioReplyPage } from "audio_page.slint";
 import { LiveDmBlockPage } from "live_dm_block.slint";
 import { DanmakuBlockPage } from "danmaku_block.slint";
 export { DanmakuBlock } from "danmaku_block.slint";
@@ -1172,6 +1175,21 @@ export component AppWindow inherits Window {
         }
 
         if page == 50: LiveRoomPage {
+            back => {
+                root.back();
+            }
+        }
+
+        // 音频页（#653）：常驻，进 UP 主空间再返回时还在。
+        AudioPage {
+            visible: page == 100;
+            back => {
+                root.back();
+            }
+        }
+
+        // 音频的「查看评论」（#654）。
+        if page == 101: AudioReplyPage {
             back => {
                 root.back();
             }

@@ -696,7 +696,7 @@ pub struct MpvRender {
 // 传给 mpv 的 get_proc_address 蹦床。Slint 只在渲染回调期间借出 loader，而 mpv
 // 可能在 create 之后继续解析函数，所以用线程局部存当前有效的 loader，回调结束
 // 时清掉——宁可返回 null 让 mpv 报错，也不留悬垂指针。
-thread_local! {
+crate::ui_local::ui_local! {
     static LOADER: std::cell::Cell<*const c_void> =
         const { std::cell::Cell::new(std::ptr::null()) };
 }

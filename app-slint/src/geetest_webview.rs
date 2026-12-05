@@ -1,4 +1,8 @@
 //! #410：极验网页留在宿主，注册有效性和登录分支仍由 bili-api 决定。
+//!
+//! 桌面（Windows / macOS）把 WebView 作为子窗口叠在登录页的遮罩弹层上；
+//! Android 另开一个 Activity 全屏显示（#448，原因见 `android_host::webview`）。
+//! 对话框状态、超时与消息处理两边共用这一份。
 
 use std::cell::RefCell;
 use std::time::Duration;
@@ -6,14 +10,27 @@ use std::time::Duration;
 use bili_domain::login::{CaptchaRegistration, CaptchaSolution};
 use serde::Deserialize;
 use slint::{ComponentHandle, Weak};
+#[cfg(not(target_os = "android"))]
 use wry::dpi::{LogicalPosition, LogicalSize};
+#[cfg(not(target_os = "android"))]
 use wry::{Rect, WebView, WebViewBuilder};
 
 use crate::{AppWindow, Login};
 
-const MOBILE_UA: &str = "Mozilla/5.0 (Linux; Android 10; SM-G975F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.101 Mobile Safari/537.36";
+pub const MOBILE_UA: &str = "Mozilla/5.0 (Linux; Android 10; SM-G975F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.101 Mobile Safari/537.36";
 
 type Completion = Box<dyn FnOnce(Option<CaptchaSolution>)>;
+
+/// Android 上的网页在另一个 Activity 里；这里只留个凭据，丢掉时关页。
+#[cfg(target_os = "android")]
+struct WebView(u64);
+
+#[cfg(target_os = "android")]
+impl Drop for WebView {
+    fn drop(&mut self) {
+        crate::android_host::webview::close(self.0);
+    }
+}
 
 struct Dialog {
     _view: WebView,
@@ -22,11 +39,13 @@ struct Dialog {
     done: Option<Completion>,
     id: u64,
     _resize: slint::Timer,
+    // Android 的网页全屏，不跟窗口尺寸。
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     size: (u32, u32, u32),
     ready: bool,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     // Wry 的窗口与回调都必须留在 Slint UI 线程。
     static DIALOG: RefCell<Option<Dialog>> = const { RefCell::new(None) };
 }
@@ -57,6 +76,37 @@ pub fn open(
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let html = crate::geetest_page::html(&registration);
+    let (view, resize) = create(app, id, html)?;
+    DIALOG.set(Some(Dialog {
+        _view: view,
+        id,
+        _resize: resize,
+        size: size_key(app),
+        window: app.as_weak(),
+        registration,
+        done: Some(Box::new(done)),
+        ready: false,
+    }));
+    app.global::<Login>().set_captcha_open(true);
+    slint::Timer::single_shot(Duration::from_secs(30), move || {
+        let timed_out =
+            DIALOG.with_borrow(|dialog| dialog.as_ref().is_some_and(|d| d.id == id && !d.ready));
+        if timed_out {
+            fail("验证码加载超时，请重试");
+        }
+    });
+    Ok(())
+}
+
+/// Android：全屏 Activity，不跟随窗口尺寸，所以没有调整大小的定时器。
+#[cfg(target_os = "android")]
+fn create(_app: &AppWindow, id: u64, html: String) -> Result<(WebView, slint::Timer), String> {
+    crate::android_host::webview::open(id, html).map_err(|e| format!("加载验证码失败：{e}"))?;
+    Ok((WebView(id), slint::Timer::default()))
+}
+
+#[cfg(not(target_os = "android"))]
+fn create(app: &AppWindow, id: u64, html: String) -> Result<(WebView, slint::Timer), String> {
     let handle = app.window().window_handle();
     let view = WebViewBuilder::new()
         .with_html(html)
@@ -86,25 +136,7 @@ pub fn open(
             });
         },
     );
-    DIALOG.set(Some(Dialog {
-        _view: view,
-        id,
-        _resize: resize,
-        size: size_key(app),
-        window: app.as_weak(),
-        registration,
-        done: Some(Box::new(done)),
-        ready: false,
-    }));
-    app.global::<Login>().set_captcha_open(true);
-    slint::Timer::single_shot(Duration::from_secs(30), move || {
-        let timed_out =
-            DIALOG.with_borrow(|dialog| dialog.as_ref().is_some_and(|d| d.id == id && !d.ready));
-        if timed_out {
-            fail("验证码加载超时，请重试");
-        }
-    });
-    Ok(())
+    Ok((view, resize))
 }
 
 fn size_key(app: &AppWindow) -> (u32, u32, u32) {
@@ -116,6 +148,7 @@ fn size_key(app: &AppWindow) -> (u32, u32, u32) {
     )
 }
 
+#[cfg(not(target_os = "android"))]
 fn bounds(app: &AppWindow) -> Rect {
     let scale = f64::from(app.window().scale_factor());
     let size = app.window().size();
@@ -151,7 +184,15 @@ fn fail(text: &str) {
         crate::toast::show(&app, text, false);
     }
 }
-fn receive(id: u64, raw: &str) {
+/// 网页被系统关掉（Android 返回键、Activity 被回收）。只认当前这张。
+#[cfg(target_os = "android")]
+pub fn dismissed(id: u64) {
+    if DIALOG.with_borrow(|d| d.as_ref().is_some_and(|d| d.id == id)) {
+        cancel();
+    }
+}
+
+pub fn receive(id: u64, raw: &str) {
     if !DIALOG.with_borrow(|d| d.as_ref().is_some_and(|d| d.id == id)) {
         return;
     }

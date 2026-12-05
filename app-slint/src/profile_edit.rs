@@ -82,7 +82,7 @@ struct State {
     privacy: Privacy,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
@@ -497,10 +497,8 @@ fn pick_face() {
     if with_state(|s| s.profile.uploading).unwrap_or(true) {
         return;
     }
-    let picked = rfd::FileDialog::new()
-        .set_title("选择头像")
-        .add_filter("图片", &["jpg", "jpeg", "png", "webp", "bmp"])
-        .pick_file();
+    let picked =
+        crate::file_dialog::pick_file("选择头像", ("图片", &["jpg", "jpeg", "png", "webp", "bmp"]));
     if let Some(path) = picked {
         upload_face(&path.to_string_lossy());
     }

@@ -53,7 +53,7 @@ struct Local {
     hex: String,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static LOCAL: RefCell<Local> = const {
         RefCell::new(Local {
             choice: Choice::None,

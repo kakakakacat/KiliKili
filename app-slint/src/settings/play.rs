@@ -367,7 +367,7 @@ fn norm_subtitle(s: &Settings) -> String {
     format!("当前:「{}」{tail}", norm_title(&main))
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     /// 开着的音量均衡对话框：是不是兜底那一问、各选项的值。
     static NORM: RefCell<(bool, Vec<String>)> = const { RefCell::new((false, Vec::new())) };
 }

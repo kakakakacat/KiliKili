@@ -94,7 +94,7 @@ struct BlockState {
     pending: Option<(usize, i64)>,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static BLOCK: RefCell<BlockState> = RefCell::new(BlockState::default());
 }
 

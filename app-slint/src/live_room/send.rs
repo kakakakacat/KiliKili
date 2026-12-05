@@ -91,7 +91,7 @@ struct SendState {
     like_timer: Option<slint::Timer>,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static SEND: RefCell<SendState> = RefCell::new(SendState::default());
 }
 

@@ -53,7 +53,7 @@ struct Send {
     reporting: bool,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static SEND: RefCell<Send> = RefCell::new(Send::default());
 }
 
@@ -293,10 +293,7 @@ fn mark_revoked(key: i64) {
 // ------------------------------------------------------------------ 图片
 
 fn pick_image() {
-    let picked = rfd::FileDialog::new()
-        .set_title("选择图片")
-        .add_filter("图片", &["jpg", "jpeg", "png", "webp", "gif", "bmp"])
-        .pick_file();
+    let picked = crate::file_dialog::pick_file("选择图片", crate::file_dialog::IMAGES);
     if let Some(path) = picked {
         send_image(path);
     }

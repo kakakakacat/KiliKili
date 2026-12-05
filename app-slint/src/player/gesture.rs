@@ -31,7 +31,7 @@ struct Pan {
     prefs: GesturePrefs,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static PAN: RefCell<Option<Pan>> = const { RefCell::new(None) };
 }
 

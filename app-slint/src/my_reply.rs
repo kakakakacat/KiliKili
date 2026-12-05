@@ -100,7 +100,7 @@ struct State {
     images_loading: HashSet<String>,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     /// `None` = 记录开关关着（[`install`] 不放状态）。
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
@@ -662,13 +662,8 @@ fn export_file(path: Option<PathBuf>) {
         "kilikili_reply_{}.json",
         chrono::Local::now().format("%Y%m%d%H%M%S")
     );
-    let path = path.or_else(|| {
-        rfd::FileDialog::new()
-            .set_title("导出评论记录")
-            .set_file_name(&name)
-            .add_filter("JSON", &["json"])
-            .save_file()
-    });
+    let path =
+        path.or_else(|| crate::file_dialog::save_file("导出评论记录", &name, ("JSON", "json")));
     let Some(path) = path else {
         return toast("取消保存");
     };
@@ -688,12 +683,8 @@ fn import_clipboard() {
 
 /// 从本地文件导入。`path` 给了就不弹对话框（调试用）。
 fn import_file(path: Option<PathBuf>) {
-    let path = path.or_else(|| {
-        rfd::FileDialog::new()
-            .set_title("导入评论记录")
-            .add_filter("JSON", &["json", "txt"])
-            .pick_file()
-    });
+    let path =
+        path.or_else(|| crate::file_dialog::pick_file("导入评论记录", ("JSON", &["json", "txt"])));
     let Some(path) = path else { return };
     match std::fs::read_to_string(&path) {
         Ok(text) => finish_import(&text),

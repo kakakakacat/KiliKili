@@ -8,7 +8,7 @@ use wry::{Rect, WebView, WebViewBuilder};
 
 use crate::AppWindow;
 
-thread_local! {
+crate::ui_local::ui_local! {
     // WebView 只能在创建它的 UI 线程持有和释放。
     static WEBVIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
 }

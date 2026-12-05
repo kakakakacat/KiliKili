@@ -34,7 +34,7 @@ pub(super) fn entry(card: &LiveRoomCard) -> Entry {
     (card.roomid, card.feedback.clone())
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     /// 对话框开着时，它对应的房间号与反馈组。
     static OPEN: RefCell<Option<(i64, Vec<LiveFeedback>)>> = const { RefCell::new(None) };
 }

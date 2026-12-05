@@ -145,8 +145,9 @@ WebView 的 IPC 和超时回调不会串到新窗口。原生内容随窗口尺�
 冷却与五分钟失效判断也由共享 Rust 函数给出，Flutter 不再硬编码阈值。
 
 这次交付按迁移规则验证代码与编译，没有再次发送真实短信或提交真实账号。
-Android / iOS 仍是本目录的独立接入探针，完整宿主尚无移动端构建入口；本次
-没有把桌面播放器依赖直接移进移动工程。Linux 尚未接入 GTK WebView，遇到
+iOS 仍是本目录的独立接入探针。Android 已由 #448 接进正式宿主：
+`app-slint/android/` 照本探针的独立 Wry Activity 接法（`app-slint/src/android_host.rs`），
+打包见 `app-slint/android-build.sh`；本目录的 Android 工程只留作对照。Linux 尚未接入 GTK WebView，遇到
 服务端要求人机验证时明确提示使用其它登录方式；普通密码 / 短信请求仍可发出。
 以上差异随正式移动宿主与 Linux 平台集成统一补齐，不能把探针结果当成完整
 移动登录链已通过。Windows 发布目录仍须附上匹配的 WebView2Loader.dll，

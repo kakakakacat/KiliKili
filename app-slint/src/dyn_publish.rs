@@ -141,7 +141,7 @@ struct State {
     generation: u64,
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
@@ -688,10 +688,7 @@ fn emote_pick(pack: i32, index: i32) {
 
 /// 选图（桌面：系统文件对话框，可多选；模态，返回前事件循环停着）。
 fn pick_pics() {
-    let picked = rfd::FileDialog::new()
-        .set_title("选择图片")
-        .add_filter("图片", &["jpg", "jpeg", "png", "webp", "gif", "bmp"])
-        .pick_files();
+    let picked = crate::file_dialog::pick_files("选择图片", crate::file_dialog::IMAGES);
     if let Some(paths) = picked {
         add_pics(paths);
     }
@@ -805,7 +802,7 @@ fn load_image(url: String, put: impl FnOnce(DynPublish<'_>, Image) + 'static) {
 
 type ImagePut = Box<dyn FnOnce(DynPublish<'_>, Image)>;
 
-thread_local! {
+crate::ui_local::ui_local! {
     static PENDING: RefCell<Vec<(String, ImagePut)>> = const { RefCell::new(Vec::new()) };
 }
 

@@ -188,7 +188,7 @@ struct State {
     generations: [u64; 6],
 }
 
-thread_local! {
+crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
@@ -1181,11 +1181,8 @@ fn cache_path_action(k: i32) {
             super::reload_completed();
         }
         3 => {
-            let mut dialog = rfd::FileDialog::new().set_title("选择缓存路径");
-            if current.is_dir() {
-                dialog = dialog.set_directory(&current);
-            }
-            let Some(picked) = dialog.pick_folder() else {
+            let Some(picked) = crate::file_dialog::pick_folder("选择缓存路径", Some(&current))
+            else {
                 return;
             };
             if picked == current {

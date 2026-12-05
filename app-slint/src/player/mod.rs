@@ -396,7 +396,7 @@ pub fn play_local(src: LocalSource) {
         });
         let (media, start_ms) = (src.media.clone(), src.start_ms);
         c.local = Some(src);
-        start(c, media, start_ms);
+        start_new(c, media, start_ms);
     });
 }
 
@@ -600,7 +600,7 @@ pub fn play_live(url: String) {
             p.set_error(SharedString::new());
             p.set_frame(slint::Image::default());
         }
-        start(c, MediaSource::Segments(vec![url.into()]), None);
+        start_new(c, MediaSource::Segments(vec![url.into()]), None);
         // 上面 stop_playback 清掉了弹幕；直播弹幕层按墙钟重新开始（#567）。
         crate::danmaku::live_open();
     });
@@ -691,7 +691,7 @@ fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
                 let source = plan.source.clone();
                 c.plan = Some(plan);
                 let start_ms = c.start_ms.take();
-                start(c, source, start_ms);
+                start_new(c, source, start_ms);
             }
             Err(e) => fail(c, format!("选流失败：{e}")),
         }
@@ -753,6 +753,16 @@ fn library(c: &mut Core) -> Result<Arc<MpvLib>, String> {
 /// 音频页的播放器（[`audio_out`]）与视频播放器共用同一份已加载的 libmpv。
 fn shared_library() -> Result<Arc<MpvLib>, String> {
     with_core(library).unwrap_or_else(|| MpvLib::load().map(Arc::new))
+}
+
+/// 打开一条新的视频 / 直播 / 离线文件：开了就播。mpv 的 `pause` 是全局属性，
+/// `loadfile` 不会复位——上一条被暂停过、或者播完停在末尾（`keep-open`）的话，
+/// 下一条会停在第一帧等人点。切清晰度、表面重建后重开走 [`start`]，保持原来
+/// 的播放 / 暂停状态。
+fn start_new(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
+    c.paused_for_background = false;
+    start(c, source, start_ms);
+    dispatch(c, PlayerCommand::Play);
 }
 
 fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {

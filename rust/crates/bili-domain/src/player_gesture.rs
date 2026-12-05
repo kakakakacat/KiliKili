@@ -23,8 +23,8 @@ const FULLSCREEN_SWIPE_THRESHOLD: f64 = 2.5;
 /// 横滑一整个播放区宽度对应的秒数（`Pref.sliderDuration` 的默认值）。
 pub const DEFAULT_SLIDER_DURATION: i64 = 90;
 
-/// 手势的偏好设置。设置页做出来之前宿主用 [`GesturePrefs::default`]，与
-/// Flutter 的默认值一致。
+/// 手势的偏好设置。[`GesturePrefs::default`] 与 Flutter 的默认值一致；宿主按
+/// 设置页（「播放器设置」#618）存的值用 [`GesturePrefs::from_settings`]。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GesturePrefs {
     /// 双击左 / 右四分之一快退 / 快进，中间暂停（`Pref.enableQuickDouble`）。
@@ -53,6 +53,22 @@ impl Default for GesturePrefs {
             fullscreen_reverse: false,
             relative_slide: false,
             slider_duration: DEFAULT_SLIDER_DURATION,
+        }
+    }
+}
+
+impl GesturePrefs {
+    /// 按设置项表读（键名同基线 `SettingBoxKey`；`sliderDuration` 的键名是
+    /// `sliderOffset`）。
+    #[must_use]
+    pub fn from_settings(s: &crate::settings::Settings) -> Self {
+        Self {
+            quick_double: s.bool("enableQuickDouble"),
+            slide_volume_brightness: s.bool("enableSlideVolumeBrightness"),
+            slide_fullscreen: s.bool("enableSlideFS"),
+            fullscreen_reverse: s.bool("fullScreenGestureReverse"),
+            relative_slide: s.bool("useRelativeSlide"),
+            slider_duration: s.int("sliderOffset"),
         }
     }
 }
@@ -245,6 +261,20 @@ mod tests {
 
     fn prefs() -> GesturePrefs {
         GesturePrefs::default()
+    }
+
+    #[test]
+    fn prefs_from_default_settings_match_default() {
+        use crate::settings::{HostPlatform, Settings};
+        let mut s = Settings::new(HostPlatform::current());
+        assert_eq!(GesturePrefs::from_settings(&s), GesturePrefs::default());
+        s.set("enableQuickDouble", false).ok();
+        s.set("fullScreenGestureReverse", true).ok();
+        s.set("useRelativeSlide", true).ok();
+        s.set("sliderOffset", 50_i64).ok();
+        let p = GesturePrefs::from_settings(&s);
+        assert!(!p.quick_double && p.fullscreen_reverse && p.relative_slide);
+        assert_eq!(p.slider_duration, 50);
     }
 
     #[test]

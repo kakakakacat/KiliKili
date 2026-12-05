@@ -677,7 +677,7 @@ pub(crate) fn login_env(session: &Session) -> bili_api::login::LoginEnv {
             now.offset().local_minus_utc(),
         )
     });
-    bili_api::defaults::login_env(session.device_buvid(), device_id, now.timestamp_millis())
+    bili_api::defaults::login_env(&session.device_buvid(), device_id, now.timestamp_millis())
 }
 
 /// 把链接编成二维码位图：每个模块一个像素，深色照 Flutter 的 `black87`

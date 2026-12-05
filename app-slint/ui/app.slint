@@ -20,12 +20,15 @@ export { Player, PlayerPhase, QualityItem } from "player.slint";
 export { Episodes, EpisodeRow } from "episodes.slint";
 export { Danmaku, DanmakuItem } from "danmaku.slint";
 export { Sponsor, SponsorCategory, SponsorDraft, SponsorItem, SponsorMark, SponsorPrompt } from "sponsor.slint";
+export { Shutdown } from "shutdown.slint";
 export { ReplyTextSpan, ReplyTextRun, ReplyTextLayout, ReplyTextEngine } from "reply_text.slint";
 export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slint";
 export { ReplyWrite, EmotePack, EmoteCell, ReportRow } from "reply_write.slint";
 import { DetailPage, DetailFeed, PartRow, ShareAction } from "detail_page.slint";
 import { Nav } from "nav.slint";
 import { ToastLayer } from "toast.slint";
+import { AntifraudLayer } from "antifraud.slint";
+export { Antifraud } from "antifraud.slint";
 import { CastPage, Cast } from "cast.slint";
 export { Cast, CastDevice } from "cast.slint";
 import { LoginPage, Login, LoginCaptchaOverlay, LoginRiskOverlay } from "login_page.slint";
@@ -85,15 +88,26 @@ import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
 import { LiveDmBlockPage } from "live_dm_block.slint";
+import { DanmakuBlockPage } from "danmaku_block.slint";
+export { DanmakuBlock } from "danmaku_block.slint";
 export { LiveDmBlock } from "live_dm_block.slint";
 export { LiveRoom, LiveRouteRow } from "live_room.slint";
 export { LiveSend, LiveEmotePack, LiveEmoteCell } from "live_send.slint";
 export { LiveRank, LiveRankRow } from "live_rank.slint";
+// 关注的直播（#575）。
+import { LiveFollowPage } from "live_follow.slint";
+export { LiveFollow } from "live_follow.slint";
+export { LiveFollowUp } from "live_page.slint";
 // 直播「全部标签」（#572）。
 import { LiveAreaPage } from "live_area.slint";
 export { LiveTags, LiveTagItem } from "live_area.slint";
 import { LiveAreaDetailPage } from "live_area_detail.slint";
 export { LiveAreaDetail, LiveAreaCell } from "live_area_detail.slint";
+// 首页直播卡片「不感兴趣」（#576）。
+export { LiveFeedbackGroup } from "live_page.slint";
+// 直播搜索（#574）。
+import { LiveSearchPage } from "live_search.slint";
+export { LiveSearch, LiveSearchUser } from "live_search.slint";
 import { MsgEntry, WhisperPage, WhisperSecPage, WhisperLayer, Whisper } from "whisper_page.slint";
 import { MsgFeedPage, MsgFeedLayer, MsgFeed } from "msg_feed_page.slint";
 export { MsgFeed, MsgFeedRow } from "msg_feed_page.slint";
@@ -105,7 +119,17 @@ export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detai
 import { WhisperSettingPage, WhisperSetting } from "whisper_setting.slint";
 export { WhisperSetting } from "whisper_setting.slint";
 import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
+import { SettingsPage, SettingCategoryPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
+export { SettingsUi, SettingCategory, SettingItem, SettingBuvidRow } from "settings_page.slint";
+import { SpeedSettingPage, FsScSettingPage, SpeedSetting, FsScSetting } from "play_sub_settings.slint";
+export { SpeedSetting, FsScSetting } from "play_sub_settings.slint";
+import { BarSettingPage, BarSetting } from "bar_set.slint";
+export { BarSetting, BarRow } from "bar_set.slint";
 export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
+import { ContactPage } from "contact.slint";
+import { PmShareLayer, PmShare } from "pm_share.slint";
+export { Contact } from "contact.slint";
+export { PmShare, ShareUser } from "pm_share.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
@@ -113,6 +137,7 @@ export { FollowType } from "follow_type.slint";
 export { FavTabs, FavTabCard } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
+export { DownloadPanel, DownloadRow, DownloadQuality } from "download_panel.slint";
 import { FavEditPage, FavFolderSortPage, FavItemSortPage } from "fav_edit.slint";
 import { Sponsor } from "sponsor.slint";
 export { FavEdit, FavFolderSort, FavItemSort } from "fav_edit.slint";
@@ -253,7 +278,16 @@ component DynEntry inherits Rectangle {
         height: 24px;
     }
 
-    if DynFeed.unread > 0: Rectangle {
+    // 红点模式（设置「动态未读标记」，#622）只画一个点。
+    if DynFeed.unread > 0 && DynFeed.badge-mode == 1: Rectangle {
+        x: parent.width - self.width - 4px;
+        y: 6px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.error;
+    }
+    if DynFeed.unread > 0 && DynFeed.badge-mode == 2: Rectangle {
         x: parent.width - self.width + 2px;
         y: 2px;
         width: max(16px, badge.preferred-width + 8px);
@@ -364,6 +398,8 @@ export component AppWindow inherits Window {
             Fav.open();
         } else if p == 39 {
             DynFeed.opened();
+        } else if p == 80 {
+            SettingsUi.open();
         }
     }
 
@@ -438,6 +474,8 @@ export component AppWindow inherits Window {
             follow-search-page.focus-input();
         } else if page == 33 {
             space-search-page.focus-input();
+        } else if page == 72 {
+            live-search-page.focus-input();
         }
     }
 
@@ -745,7 +783,7 @@ export component AppWindow inherits Window {
 
                     VerticalLayout {
                         visible: current-tab == 2;
-                        HotEntrances {
+                        if PopularFeed.show-entrances: HotEntrances {
                             rank => {
                                 // Flutter：首页有分区标签就切过去。
                                 current-tab = 3;
@@ -1226,8 +1264,24 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // 通讯录（#560）：分享面板选人、消息页「⋮」菜单的「通讯录」。
+            ContactPage {
+                visible: page == 67;
+                back => {
+                    root.back();
+                }
+            }
+
             // 直播「全部标签」（#572）。
             if page == 64: LiveAreaPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            // 关注的直播（#575）。
+            LiveFollowPage {
+                visible: page == 74;
                 back => {
                     root.back();
                 }
@@ -1236,6 +1290,49 @@ export component AppWindow inherits Window {
             // 直播分区详情（#573）。
             LiveAreaDetailPage {
                 visible: page == 70;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 设置首页与分类二级页（#615）。
+            if page == 80: SettingsPage {
+                back => {
+                    root.back();
+                }
+            }
+            if page == 81: SettingCategoryPage {
+                back => {
+                    root.back();
+                }
+            }
+            // 播放器设置的两个子页：倍速设置、全屏 SuperChat 设置（#619）。
+            if page == 82: SpeedSettingPage {
+                back => {
+                    root.back();
+                }
+            }
+            if page == 83: FsScSettingPage {
+                back => {
+                    root.back();
+                }
+            }
+            // 弹幕屏蔽页（#620）：弹幕设置与播放器底栏进来。
+            if page == 84: DanmakuBlockPage {
+                back => {
+                    root.back();
+                }
+            }
+            // 外观设置的「首页标签页」「Navbar编辑」（#622）。
+            if page == 88: BarSettingPage {
+                back => {
+                    root.back();
+                }
+            }
+
+            // 直播搜索（#574）：常驻，从直播间返回时输入与结果都还在。
+            live-search-page := LiveSearchPage {
+                visible: page == 72;
                 back => {
                     root.back();
                 }
@@ -1369,8 +1466,26 @@ export component AppWindow inherits Window {
             height: 100%;
         }
 
+        // 设置页的对话框（src/settings.rs，#615）。
+        if (page == 80 || page == 81 || page == 82) && SettingsUi.dialog != 0: SettingsDialogLayer {
+            width: 100%;
+            height: 100%;
+        }
+
+        // 「分享至消息」面板（src/whisper/pm_share.rs，#560），叠在所有页面上面。
+        if PmShare.shown: PmShareLayer {
+            width: 100%;
+            height: 100%;
+        }
+
         if Login.risk-open: LoginRiskOverlay { width: 100%; height: 100%; }
         if Login.captcha-open: LoginCaptchaOverlay { width: 100%; height: 100%; }
+
+        // 发评 / 发动态反诈的检查结果（#612，src/antifraud.rs）。
+        AntifraudLayer {
+            width: 100%;
+            height: 100%;
+        }
 
         // 轻提示在最上层（src/toast.rs）。
         ToastLayer {

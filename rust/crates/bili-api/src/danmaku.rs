@@ -152,11 +152,48 @@ const fn is_known_elem_field(field: u32) -> bool {
     matches!(field, 1..=13 | 15 | 22..=27)
 }
 
+/// 把几个分段拼成一份弹幕文件（离线缓存的 `danmaku.pb`，#644）：第一个
+/// 分段原样保留，后面各段只取弹幕（字段 1）接在后面。
+///
+/// 基线 `downloadDanmaku` 是解出第 1 段的 `DmSegMobileReply`，把其余各段的
+/// `elems` 加进去再整份序列化；protobuf 的 repeated 字段拼接即追加，所以
+/// 「原样字节 + 其余各段的弹幕记录」与之等价，不必为此生成整棵响应消息树。
+///
+/// # Errors
+/// 某一段不是合法 protobuf 时返回 `Protocol`。
+pub fn merge_segments(first: &[u8], rest: &[Vec<u8>]) -> Result<Vec<u8>, DomainError> {
+    let mut out = first.to_vec();
+    for seg in rest {
+        let mut reader = Reader::new(seg);
+        while !reader.is_empty() {
+            let tag = reader.read_tag()?;
+            if tag.field == reply_field::ELEMS && tag.wire == WireType::LengthDelimited {
+                let elem = reader.read_bytes()?;
+                // 字段 1、wire type 2 的字段头就是 0x0A。
+                out.push(0x0A);
+                push_varint(&mut out, elem.len() as u64);
+                out.extend_from_slice(elem);
+            } else {
+                reader.skip(tag.wire)?;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn push_varint(out: &mut Vec<u8>, mut value: u64) {
+    while value >= 0x80 {
+        out.push((value as u8) | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
 #[cfg(test)]
 // 测试里 expect 是正确做法：前提不成立时就该崩掉并指出原因。
 #[allow(clippy::expect_used)]
 mod tests {
-    use super::{parse_segment, reply_field};
+    use super::{merge_segments, parse_segment, reply_field};
     use bili_domain::danmaku::{DanmakuColorful, DanmakuFrom};
 
     fn varint(mut value: u64) -> Vec<u8> {
@@ -315,5 +352,18 @@ mod tests {
         let seg = parse_segment(&buf).expect("合法分段");
         let contents: Vec<_> = seg.elems.iter().map(|e| e.content.as_str()).collect();
         assert_eq!(contents, ["一", "二", "三"]);
+    }
+
+    #[test]
+    fn merge_appends_elems_of_later_segments() {
+        let a: &[u8] = include_bytes!("../tests/fixtures/danmaku_seg/typical.raw.pb");
+        let b: &[u8] = include_bytes!("../tests/fixtures/danmaku_seg/rich.raw.pb");
+        let pa = parse_segment(a).expect("a");
+        let pb = parse_segment(b).expect("b");
+        let merged = merge_segments(a, &[b.to_vec()]).expect("合并");
+        let pm = parse_segment(&merged).expect("合并结果");
+        assert_eq!(pm.elems.len(), pa.elems.len() + pb.elems.len());
+        assert_eq!(pm.state, pa.state);
+        assert_eq!(merge_segments(a, &[]).expect("只有一段"), a);
     }
 }

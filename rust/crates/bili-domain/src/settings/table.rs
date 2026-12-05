@@ -18,6 +18,15 @@ use crate::playback_speed::{DEFAULT_LONG_PRESS_SPEED, DEFAULT_PLAY_SPEED, DEFAUL
 
 use Constraint::{DoubleRange, Index, IndexSet, IntChoices, IntRange, StrChoices, StrSubset};
 
+/// 设置页「选一个或自定义」的整数项（基线 `getVideoFilterSelectModel`：预设
+/// 几档之外还能「自定义」输入，输入框只收数字，所以是非负整数）。预设档位是
+/// 界面上的选项，不是取值约束——写成 `IntChoices` 会把自定义的值挡在外面
+/// （#615）。
+const CUSTOM_INT: Constraint = IntRange {
+    min: 0,
+    max: i64::MAX,
+};
+
 const fn spec(key: &'static str, ty: SettingType, default: DefaultValue) -> SettingSpec {
     SettingSpec {
         key,
@@ -148,6 +157,10 @@ pub(super) const TABLE: &[SettingSpec] = &[
     i("defaultVideoQaCellular", 80).with(IntChoices(VIDEO_QUALITY_CODES)),
     i("defaultAudioQa", 30251).with(IntChoices(AUDIO_QUALITY_CODES)),
     i("defaultAudioQaCellular", 30280).with(IntChoices(AUDIO_QUALITY_CODES)),
+    // 本端新增（#586 / #617）：「有 HDR/杜比视界时优先」，Wi-Fi 与蜂窝网络共用。
+    // 基线没有这一项，画质下拉里直接列 HDR 档位；默认开，与默认上限 8K 一起
+    // 对应 `VideoQualityPref::default`。
+    b("preferHdr", true),
     b("autoPlayEnable", true),
     // 基线第一次读时按「横屏布局且是平板」写入 none(1)，否则 auto(0)。
     by(
@@ -224,7 +237,7 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("enableAutoLongPressSpeed", false),
     b("useRelativeSlide", false),
     // 键名就是 sliderOffset（基线 `SettingBoxKey.sliderDuration`）。
-    i("sliderOffset", 90).with(IntChoices(&[25, 50, 90, 100])),
+    i("sliderOffset", 90).with(CUSTOM_INT),
     b("enableQuickDouble", true),
     b("fullScreenGestureReverse", false),
     b("enableBackgroundPlay", true),
@@ -234,9 +247,9 @@ pub(super) const TABLE: &[SettingSpec] = &[
     // -1 = 没选过，按 appRcmd 映射（见 `Settings::rcmd_source`）。
     i("rcmdSource", -1).with(IntRange { min: -1, max: 2 }),
     b("enableSaveLastData", true),
-    i("minDurationForRcmd", 0).with(IntChoices(&[0, 30, 60, 90, 120])),
-    i("minPlayForRcmd", 0).with(IntChoices(&[0, 50, 100, 500, 1000])),
-    i("minLikeRatioForRecommend", 0).with(IntChoices(&[0, 1, 2, 3, 4])),
+    i("minDurationForRcmd", 0).with(CUSTOM_INT),
+    i("minPlayForRcmd", 0).with(CUSTOM_INT),
+    i("minLikeRatioForRecommend", 0).with(CUSTOM_INT),
     b("exemptFilterForFollowed", true),
     s("banWordForRecommend", ""),
     b("applyFilterToRelatedVideos", true),
@@ -339,7 +352,7 @@ pub(super) const TABLE: &[SettingSpec] = &[
     i("retryDelay", 500).with(IntRange { min: 0, max: 1000 }),
     i("liveQuality", 10000).with(IntChoices(LIVE_QUALITY_CODES)),
     i("liveQualityCellular", 250).with(IntChoices(LIVE_QUALITY_CODES)),
-    i("fastForBackwardDuration", 10).with(IntChoices(&[5, 10, 15])),
+    i("fastForBackwardDuration", 10).with(CUSTOM_INT),
     b("recordSearchHistory", true),
     b("showPgcTimeline", true).reboot(),
     // GetX `Transition.native`。

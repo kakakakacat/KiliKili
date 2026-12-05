@@ -24,6 +24,7 @@ import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 import { FavPanelLayer, FavPanel } from "fav_panel.slint";
+import { DownloadPanelLayer, DownloadPanel } from "download_panel.slint";
 import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 
@@ -35,8 +36,8 @@ export struct PartRow {
     bvid: string,
 }
 
-// 分享菜单的四个动作（#389）。
-export enum ShareAction { copy, copy-precise, open-external, system, dynamic }
+// 分享菜单的动作（#389；分享至动态 #499、分享至消息 #560）。
+export enum ShareAction { copy, copy-precise, open-external, system, dynamic, message }
 
 // 由 Rust（src/detail.rs）写入。
 export global DetailFeed {
@@ -70,6 +71,8 @@ export global DetailFeed {
     in property <bool> faved;
     callback fav-tap();
     callback fav-long();
+    // 「缓存」按钮（#649）：打开缓存面板（src/download/panel.rs）。
+    callback download();
 
     // 播放区占位用的封面与时长。
     in property <image> cover;
@@ -91,6 +94,10 @@ export global DetailFeed {
     // 0 简介、1 评论（#382）。放在全局里是为了调试入口 `KK_DETAIL_TAB` 能设。
     in-out property <int> tab: 0;
     in property <FeedPhase> related-phase: FeedPhase.loading;
+    // 设置「视频页显示相关视频」（#618，基线 `showRelatedVideo`）：关了不取、不摆。
+    in property <bool> show-related: true;
+    // 设置「显示视频评论」（#621，基线 `showVideoReply`）：关了只有「简介」标签。
+    in property <bool> show-reply: true;
 
     callback retry();
     callback refresh();
@@ -131,8 +138,8 @@ component Stat inherits HorizontalLayout {
     }
 }
 
-// 点赞 / 投币 / 收藏 / 分享：图标在上，计数在下。点赞 / 投币只读；收藏
-// 可点、可长按（#427）；分享可点（#389）。
+// 点赞 / 投币 / 收藏 / 缓存 / 分享：图标在上，计数在下。点赞 / 投币只读；收藏
+// 可点、可长按（#427）；缓存（#649）、分享（#389）可点。
 component ActionItem inherits Rectangle {
     in property <image> icon;
     in property <string> text;
@@ -246,7 +253,7 @@ component ShareButton inherits ActionItem {
 
     menu := PopupWindow {
         width: 200px;
-        height: (2 + (DetailFeed.share-system ? 1 : 0) + (DetailFeed.share-login ? 1 : 0)) * 40px + 16px;
+        height: (2 + (DetailFeed.share-system ? 1 : 0) + (DetailFeed.share-login ? 2 : 0)) * 40px + 16px;
         x: root.width - self.width;
         y: root.height;
         Rectangle {
@@ -306,6 +313,13 @@ component ShareButton inherits ActionItem {
                     text: "分享至动态";
                     clicked => {
                         DetailFeed.share-run(ShareAction.dynamic);
+                    }
+                }
+
+                if DetailFeed.share-login: ShareRow {
+                    text: "分享至消息";
+                    clicked => {
+                        DetailFeed.share-run(ShareAction.message);
                     }
                 }
             }
@@ -607,6 +621,15 @@ component Intro inherits VerticalLayout {
             }
         }
 
+        ActionItem {
+            icon: @image-url("icons/download.svg");
+            text: "缓存";
+            enabled: true;
+            clicked => {
+                DetailFeed.download();
+            }
+        }
+
         ShareButton { }
     }
 
@@ -760,7 +783,7 @@ component Tabs inherits HorizontalLayout {
     height: 42px;
     padding-left: 4px;
     alignment: start;
-    for label[i] in ["简介", "评论 " + ReplyFeed.count]: Rectangle {
+    for label[i] in DetailFeed.show-reply ? ["简介", "评论 " + ReplyFeed.count] : ["简介"]: Rectangle {
         width: tab-text.preferred-width + 28px;
         tab-text := Text {
             text: label;
@@ -917,7 +940,8 @@ export component DetailPage inherits Rectangle {
                 }
 
                 side-col := ScrollView {
-                    width: 380px;
+                    visible: DetailFeed.show-related;
+                    width: DetailFeed.show-related ? 380px : 0px;
                     content-height: side-content.preferred-height;
                     side-content := RelatedList {
                         width: side-col.width;
@@ -940,7 +964,7 @@ export component DetailPage inherits Rectangle {
                     }
 
                     if root.tab == 0: Intro { }
-                    if root.tab == 0: RelatedList { }
+                    if root.tab == 0 && DetailFeed.show-related: RelatedList { }
                     if root.tab == 1: ReplyList { }
                 }
 
@@ -974,6 +998,12 @@ export component DetailPage inherits Rectangle {
 
             // 收藏面板（#427）。
             if FavPanel.shown && !Player.fullscreen: FavPanelLayer {
+                width: body.width;
+                height: body.height;
+            }
+
+            // 缓存面板（#649）。
+            if DownloadPanel.shown && !Player.fullscreen: DownloadPanelLayer {
                 width: body.width;
                 height: body.height;
             }

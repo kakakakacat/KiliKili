@@ -14,6 +14,13 @@
 //! 暂停时不推进，弹幕停住；seek 由播放器宣告（[`seeked`]），清屏重排。
 //!
 //! 线程：状态只在 UI 线程上碰（thread_local）；取段和解码在 tokio 上。
+//!
+//! 弹幕设置（#620）：开视频（[`open`]）与进直播（[`live_open`]）时读一次——
+//! 开关（视频 `enableShowDanmaku` / 直播 `enableShowLiveDanmaku`，播放器上切换
+//! 时写回对应的键，基线 `player_focus.dart`）、合并弹幕（`mergeDanmaku`）、行高
+//! 与屏蔽彩色（`LayoutOptions::with_settings`）、云端屏蔽规则（[`set_rules`]，
+//! 弹幕屏蔽页离开时交过来）。基线同样是建播放器时读（`late final`），设置页
+//! 改了之后下一个视频生效。
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -25,6 +32,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_danmaku::cursor::{self, CursorState, ProgressStep};
 use bili_danmaku::engine::{EngineOptions, ProcessedElem};
 use bili_danmaku::layout::{self, Layout, LayoutOptions};
+use bili_danmaku::rule::FilterRules;
 use bili_danmaku::session::DanmakuSession;
 use bili_domain::danmaku::{DanmakuSegment, segment_index};
 use bili_domain::session::SessionId;
@@ -41,6 +49,13 @@ const RESYNC_MS: f64 = 150.0;
 const FRAME: Duration = Duration::from_millis(16);
 
 const MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+/// 视频弹幕开关（基线 `SettingBoxKey.enableShowDanmaku`）。
+const KEY_SHOW: &str = "enableShowDanmaku";
+/// 直播弹幕开关（基线 `SettingBoxKey.enableShowLiveDanmaku`）。
+const KEY_SHOW_LIVE: &str = "enableShowLiveDanmaku";
+/// 合并弹幕（基线 `SettingBoxKey.mergeDanmaku`）。
+const KEY_MERGE: &str = "mergeDanmaku";
 
 struct State {
     app: slint::Weak<AppWindow>,
@@ -75,6 +90,14 @@ struct State {
 
 crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    /// 云端屏蔽规则（基线 `PlPlayerController.filters`），开视频时交给引擎。
+    static RULES: RefCell<FilterRules> = RefCell::new(FilterRules::default());
+}
+
+/// 换一份屏蔽规则（弹幕屏蔽页离开时、启动读缓存时）。下一次开视频生效：
+/// 已入桶的分段不重算（基线同，`filters` 只在 `handleDanmaku` 入桶时用）。
+pub fn set_rules(rules: FilterRules) {
+    RULES.set(rules);
 }
 
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
@@ -85,7 +108,18 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 }
 
 fn options(fullscreen: bool) -> LayoutOptions {
-    LayoutOptions::baseline(MOBILE, fullscreen)
+    LayoutOptions::baseline(MOBILE, fullscreen).with_settings(&crate::store::current_settings())
+}
+
+/// 开视频 / 进直播时按设置重来一遍：开关、行高与屏蔽彩色。
+fn load_settings(s: &mut State, show_key: &str) {
+    s.enabled = crate::store::current_settings().bool(show_key);
+    let o = options(s.fullscreen);
+    if let Some(app) = s.app.upgrade() {
+        apply_style(&app, &o);
+        app.global::<Danmaku>().set_enabled(s.enabled);
+    }
+    s.layout.set_options(o);
 }
 
 pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session>) {
@@ -122,6 +156,9 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
     d.on_toggle(|| {
         with_state(|s| {
             s.enabled = !s.enabled;
+            // 基线切了就存（`player_focus.dart`：直播存直播那个键）。
+            let key = if s.live { KEY_SHOW_LIVE } else { KEY_SHOW };
+            crate::settings::set_setting(key, s.enabled);
             if let Some(app) = s.app.upgrade() {
                 app.global::<Danmaku>().set_enabled(s.enabled);
             }
@@ -151,11 +188,14 @@ pub fn open(cid: i64) {
         }
         reset(s);
         s.cid = Some(cid);
-        // 未登录：不做「自己发的」标记，屏蔽词随模块 10 设置接入（#380 范围外）。
-        s.engine = Some(DanmakuSession::new(
-            SessionId(s.generation),
-            EngineOptions::default(),
-        ));
+        load_settings(s, KEY_SHOW);
+        // 弹幕按未登录身份取，不做「自己发的」标记（#380）。
+        let engine = EngineOptions {
+            merge: crate::store::current_settings().bool(KEY_MERGE),
+            rules: RULES.with_borrow(Clone::clone),
+            ..EngineOptions::default()
+        };
+        s.engine = Some(DanmakuSession::new(SessionId(s.generation), engine));
     });
 }
 
@@ -189,10 +229,17 @@ pub fn live_open() {
     with_state(|s| {
         reset(s);
         s.live = true;
+        load_settings(s, KEY_SHOW_LIVE);
         s.base_ms = 0.0;
         s.base_at = Instant::now();
         s.rate = 1.0;
     });
+}
+
+/// 「屏蔽彩色」开没开（直播间按它决定弹幕颜色，基线
+/// `DanmakuOptions.blockColorful`）。进直播时随设置读好（[`live_open`]）。
+pub fn block_colorful() -> bool {
+    with_state(|s| s.layout.options().block_colorful).unwrap_or(false)
 }
 
 /// 直播播放 / 暂停（基线 `playerListener`：`danmakuController.resume / pause`）。

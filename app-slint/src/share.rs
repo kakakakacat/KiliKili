@@ -4,7 +4,8 @@
 //! 共用。这里只有宿主的活：剪贴板、浏览器 / 其它 app、系统分享、轻提示。
 //!
 //! 「分享至动态」（#499，登录了才有）开 #497 的转发面板带上这条稿件；「分享至
-//! 消息」随私信迁移。
+//! 消息」（#560，登录了才有）开 [`crate::whisper::pm_share`] 的分享面板，卡片是
+//! `bili_domain::im_share::ShareCard::Video`。
 
 #[cfg(not(target_os = "android"))]
 use std::cell::RefCell;
@@ -75,6 +76,20 @@ fn share(app: &AppWindow, action: ShareAction) {
             &target.title,
             Some(target.up_name),
         ),
+        ShareAction::Message => {
+            // 基线字面量里封面是 `pic!`：没有就抛错、弹提示。
+            let Some(cover) = target.pic else {
+                crate::toast::show(app, "这条稿件缺少封面，无法分享", false);
+                return;
+            };
+            crate::whisper::pm_share::open(bili_domain::im_share::ShareCard::Video {
+                aid: target.aid,
+                title: target.title,
+                cover,
+                author_name: target.up_name,
+                author_mid: target.up_mid,
+            });
+        }
         ShareAction::System => {
             // 文案与基线一致：「标题 UP主: 名字 - 链接」。
             let text = format!("{} UP主: {} - {}", target.title, target.up_name, link.url);
@@ -151,6 +166,7 @@ pub fn debug_run(app: &AppWindow, action: &str) {
         "copy-precise" => ShareAction::CopyPrecise,
         "open-external" => ShareAction::OpenExternal,
         "system" => ShareAction::System,
+        "message" => ShareAction::Message,
         "menu" => {
             let ui = app.global::<DetailFeed>();
             ui.invoke_share_prepare();

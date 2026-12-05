@@ -16,7 +16,8 @@
 //! - 主账号登出后基线退回首页（设置页之上可能叠着二级页）；这里停在本页，
 //!   顶栏回到「登录」。
 //!
-//! 入口：「我的」页的切换账号按钮（#421）。
+//! 入口：「我的」页的切换账号按钮（#421）、设置首页的「切换账号」（#615）。设置
+//! 首页的「退出登录」走同一个 [`logout_mids`]，主账号因此登出时回首页。
 //!
 //! 调试：`KK_NAV=…:accounts` 打开本页。
 
@@ -86,7 +87,7 @@ fn window() -> Option<AppWindow> {
 }
 
 /// 槽位的名字（基线 `AccountType.title`）。
-fn slot_title(t: AccountType) -> &'static str {
+pub(crate) fn slot_title(t: AccountType) -> &'static str {
     match t {
         AccountType::Main => "主账号",
         AccountType::Heartbeat => "记录观看",
@@ -235,12 +236,41 @@ fn logout(remote: bool) {
     .flatten() else {
         return;
     };
+    if remote {
+        with_state(|s| s.busy = true);
+        reload();
+    }
+    logout_mids(rt, session, mids, remote, |_| {
+        with_state(|s| s.busy = false);
+        reload();
+    });
+}
+
+/// 一次登出的结果。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LogoutOutcome {
+    /// 至少删掉了一个账号（全部失败时为假，基线这时不关确认框）。
+    pub removed_any: bool,
+    /// 主账号因此变成了未登录。
+    pub main_logged_out: bool,
+}
+
+/// 登出这些账号（账号管理页与设置页的「退出登录」共用，基线
+/// `_logoutDialog` / `_logoutWrapper` / `_removeAccounts`）。`remote` 为真时一起
+/// 调登出接口（基线 `Future.wait`），成功的删掉、失败的保留并提示；否则只在
+/// 本机删掉。`done` 在 UI 线程上调，删完之后。
+pub fn logout_mids<F>(rt: Handle, session: Arc<Session>, mids: Vec<i64>, remote: bool, done: F)
+where
+    F: FnOnce(LogoutOutcome) + Send + 'static,
+{
     if !remote {
-        remove(&session, &mids);
+        let main_logged_out = remove(&session, &mids);
+        done(LogoutOutcome {
+            removed_any: !mids.is_empty(),
+            main_logged_out,
+        });
         return;
     }
-    with_state(|s| s.busy = true);
-    reload();
     let accounts: Vec<_> = mids
         .iter()
         .filter_map(|m| session.credentials().account(*m).map(|a| (*m, a)))
@@ -271,7 +301,6 @@ fn logout(remote: bool) {
             }
         }
         let _ = slint::invoke_from_event_loop(move || {
-            with_state(|s| s.busy = false);
             let ok: Vec<i64> = results.iter().filter(|r| r.1).map(|r| r.0).collect();
             let failed: Vec<String> = mids
                 .iter()
@@ -279,13 +308,13 @@ fn logout(remote: bool) {
                 .map(i64::to_string)
                 .collect();
             if ok.is_empty() {
-                reload();
                 if let Some(app) = window() {
                     crate::toast::show(&app, "所选账号均退出登录失败", false);
                 }
+                done(LogoutOutcome::default());
                 return;
             }
-            remove(&session, &ok);
+            let main_logged_out = remove(&session, &ok);
             if !failed.is_empty()
                 && let Some(app) = window()
             {
@@ -295,13 +324,17 @@ fn logout(remote: bool) {
                     false,
                 );
             }
+            done(LogoutOutcome {
+                removed_any: true,
+                main_logged_out,
+            });
         });
     });
 }
 
 /// 本机删掉账号（基线 `Accounts.deleteAll`），主账号因此变成未登录时重摆顶栏
-/// （基线 `LoginUtils.onLogoutMain`）。
-fn remove(session: &Session, mids: &[i64]) {
+/// （基线 `LoginUtils.onLogoutMain`）。返回主账号是不是因此登出了。
+fn remove(session: &Session, mids: &[i64]) -> bool {
     let change = session.credentials().remove_all(mids);
     eprintln!(
         "[accounts] 已删除 {} 个账号，主账号{}",
@@ -316,6 +349,7 @@ fn remove(session: &Session, mids: &[i64]) {
     crate::login::refresh_user(false);
     crate::mine::account_changed();
     reload();
+    change.main_logged_out
 }
 
 /// 调试（`KK_NAV` 的 `account=动作`）：`assign=槽位:第几个`（槽位 -1 = 全部，

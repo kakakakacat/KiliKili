@@ -59,17 +59,21 @@ impl Covers {
             .user_agent(bili_api::defaults::USER_AGENT)
             .timeout(bili_api::defaults::TIMEOUT)
             .build()?;
+        // 启动时的扫目录与超限清理在 `upkeep::install`：上限要先从设置里读出来，
+        // 而设置在这之后才打开（#611）。
         let disk = DiskCache::open().map(Arc::new);
-        if let Some(disk) = disk.clone() {
-            // 扫目录得出已用量、超上限就淘汰。缓存满时有上万个文件，不挡启动。
-            std::thread::spawn(move || disk.trim());
-        }
         Ok(Arc::new(Self {
             client,
             cache: Mutex::new(Lru::default()),
             disk,
             permits: Semaphore::new(CONCURRENCY),
         }))
+    }
+
+    /// 封面的磁盘缓存（移动端没有）。设置里的上限、「缓存大小」与「清除缓存」
+    /// 都作用在它上面（`upkeep.rs`）。
+    pub fn disk(&self) -> Option<Arc<DiskCache>> {
+        self.disk.clone()
     }
 
     /// 已经在内存里的直接返回，不发请求。

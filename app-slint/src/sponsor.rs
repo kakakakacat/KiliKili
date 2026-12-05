@@ -292,7 +292,7 @@ fn sec(ms: i64) -> f64 {
 }
 
 /// 上游 wiki 要求的公用头（基线 `RustSponsorBlock._context`）。
-fn request_context() -> RequestContext {
+pub(crate) fn request_context() -> RequestContext {
     RequestContext {
         base_url: String::new(),
         cookie: None,

@@ -97,6 +97,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let precious = Rc::new(VecModel::<VideoCard>::default());
     ui.set_series_items(series.clone().into());
     ui.set_precious_items(precious.clone().into());
+    // 基线 `HotPage` 建出来时读 `Pref.showHotRcmd`（重启生效，#624）。
+    ui.set_show_entrances(crate::store::current_settings().bool("showHotRcmd"));
     ui.set_entrance_icons(ModelRc::new(VecModel::from(vec![
         Image::default();
         ENTRANCE_ICONS.len()

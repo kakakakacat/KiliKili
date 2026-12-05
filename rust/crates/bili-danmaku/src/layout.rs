@@ -106,6 +106,18 @@ impl LayoutOptions {
         }
     }
 
+    /// 叠上弹幕设置页（#620）管的两项：行高（`danmakuLineHeight`）与「屏蔽
+    /// 彩色」（`danmakuBlockType` 含 6，基线 `DanmakuOptions.blockColorful`）。
+    /// 其余项（字号、区域、时长……）在播放器的弹幕面板里改，那块还没迁，
+    /// 这里刻意不碰，免得半套设置生效。
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)] // 行高是 1.0 起的小数
+    pub fn with_settings(mut self, s: &bili_domain::settings::Settings) -> Self {
+        self.line_height = s.double("danmakuLineHeight") as f32;
+        self.block_colorful = block_colorful(s);
+        self
+    }
+
     /// 基线字重档位（`FontWeight.values` 的下标，0 = w100）。
     #[must_use]
     pub const fn baseline_font_weight(mobile: bool) -> i32 {
@@ -448,10 +460,36 @@ impl Layout {
     }
 }
 
+/// 「屏蔽彩色」开没开（基线 `blockTypes.contains(6)`）。直播间的弹幕
+/// （`bili_core::live_message::DanmakuEntryOptions::block_colorful`）也看它。
+#[must_use]
+pub fn block_colorful(s: &bili_domain::settings::Settings) -> bool {
+    s.int_list("danmakuBlockType")
+        .is_some_and(|types| types.contains(&6))
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn settings_override_line_height_and_colorful() {
+        use bili_domain::settings::{HostPlatform, SettingValue, Settings};
+        let mut s = Settings::new(HostPlatform::current());
+        let o = LayoutOptions::baseline(false, false).with_settings(&s);
+        assert_eq!(o, LayoutOptions::baseline(false, false));
+        assert!(s.set("danmakuLineHeight", 2.0).is_ok());
+        assert!(
+            s.set("danmakuBlockType", SettingValue::IntList(vec![2, 6]))
+                .is_ok()
+        );
+        let o = LayoutOptions::baseline(false, false).with_settings(&s);
+        assert_eq!(o.line_height, 2.0);
+        assert!(o.block_colorful);
+        assert!(block_colorful(&s));
+    }
 
     fn options() -> LayoutOptions {
         LayoutOptions {

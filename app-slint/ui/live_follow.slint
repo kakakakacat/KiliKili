@@ -1,0 +1,64 @@
+// 关注的直播页（#575，EPIC #355 模块 9）。照 Flutter `LiveFollowPage`：
+//
+// - 顶栏标题是「N人正在直播」，接口还没回来（或没给 `live_count`）时是
+//   「关注直播」；
+// - 下面是直播卡片网格（沿用首页直播卡：封面、标题、主播，左上「xx围观」，
+//   右下分区名），点卡片进直播间；滚到底取下一页。
+//
+// 取数、分页、到底判断都在 Rust（src/feeds/live_follow.rs），这里只摆放、
+// 把点击交回去。
+import { Theme } from "theme.slint";
+import { TopBar } from "follow_page.slint";
+import { VideoCard } from "cover_card.slint";
+import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+
+export global LiveFollow {
+    in property <string> title: "关注直播";
+    in property <[VideoCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    // 重新打开时自增，网格回到顶部。
+    in property <int> scroll-top-token;
+
+    callback tap-card(int);
+    callback load-more();
+    callback retry();
+}
+
+export component LiveFollowPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: LiveFollow.title;
+            back => {
+                root.back();
+            }
+        }
+
+        FeedGrid {
+            // 基线 gridDelegate：主轴与交叉轴都是 Style.cardSpace（8）。
+            main-spacing: 8px;
+            cross-spacing: 8px;
+            items: LiveFollow.items;
+            phase: LiveFollow.phase;
+            error: LiveFollow.error;
+            footer: LiveFollow.footer;
+            footer-error: LiveFollow.footer-error;
+            scroll-top-token: LiveFollow.scroll-top-token;
+            tappable: true;
+            tapped(i) => {
+                LiveFollow.tap-card(i);
+            }
+            load-more => {
+                LiveFollow.load-more();
+            }
+            retry => {
+                LiveFollow.retry();
+            }
+        }
+    }
+}

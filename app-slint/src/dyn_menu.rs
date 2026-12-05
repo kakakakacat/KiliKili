@@ -20,8 +20,10 @@
 //! - **屏蔽**（未登录）：加进本地黑名单（#431 的集合）。
 //! - **举报**：基线是应用内举报框；这里先用系统浏览器打开这条动态的网页，在网页
 //!   里举报。
-//! - **检查动态**：基线弹结果框；这里用提示。
-//! - **保存动态**（截图分享）、**分享至消息**（模块 8）还没迁，点了提示。
+//! - **检查动态**：结论弹窗与申诉在 [`crate::antifraud`]（#612）。
+//! - **分享至消息**（#560）：卡片由 `bili_domain::im_share::ShareCard::from_dyn_card`
+//!   构造，开 [`crate::whisper::pm_share`] 的分享面板；构造不出来（基线抛错）就提示。
+//! - **保存动态**（截图分享）还没迁，点了提示。
 //! - **编辑动态**：打开发布页的编辑模式（#497，`dyn_publish::open_edit`）。
 //!
 //! 调试（`KK_NAV`，都以 `dyn` 开头）：`dyn-like=n` 点第 n 行的赞，`dyn-menu=n`
@@ -341,7 +343,10 @@ fn choose(k: i32) {
                 crate::share::system_share(&app, &dyn_menu::share_url(&t.id));
             }
         }
-        DynMenuItem::ShareMsg => not_migrated("分享至消息"),
+        DynMenuItem::ShareMsg => match bili_domain::im_share::ShareCard::from_dyn_card(&t.card) {
+            Some(card) => crate::whisper::pm_share::open(card),
+            None => toast("这条动态缺少分享需要的内容"),
+        },
         DynMenuItem::TempBlock => {
             let Some(mid) = mid else { return };
             crate::dyn_feed::temp_block(t.tab, &t.id, mid);
@@ -353,7 +358,9 @@ fn choose(k: i32) {
                 .unwrap_or_default();
             toast(&format!("已临时屏蔽{name}({mid})，重启恢复"));
         }
-        DynMenuItem::Check => check(&t.id),
+        // 检查动态（基线 `checkCreatedDyn(isManual: true)`，#612 起与发布后的
+        // 自动检查同一套，结论弹窗）。
+        DynMenuItem::Check => crate::antifraud::check_dyn(&t.id),
         DynMenuItem::SetTop => set_top(&t),
         DynMenuItem::ReplySetting => reply_setting(t),
         DynMenuItem::PubSetting => pub_setting(t),
@@ -396,26 +403,6 @@ fn watch_later(card: &DynCard) {
         |result| match result {
             Ok(()) => toast("已添加到稍后再看"),
             Err(e) => toast(e.detail()),
-        },
-    );
-}
-
-/// 检查动态（基线 `RequestUtils.checkCreatedDyn(isManual: true)`）：不带账号取
-/// 一次详情，取得到就是正常。
-fn check(id: &str) {
-    let key = bili_api::dyn_read::DynDetailKey::Id(id.to_owned());
-    spawn(
-        move |session, transport| async move {
-            let anon = session.get().await;
-            let ctx = Session::anonymous_context(&anon);
-            bili_api::dyn_read::fetch_detail(&transport, &ctx, &key, None).await
-        },
-        |result| {
-            toast(if result.is_ok() {
-                "动态检查结果：无账号状态下找到了你的动态，动态正常！"
-            } else {
-                "动态检查结果：你的动态被shadow ban（仅自己可见）！"
-            });
         },
     );
 }

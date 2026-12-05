@@ -70,6 +70,38 @@ pub fn long_press_target(current: f64, automatic: bool, configured: f64) -> f64 
     (desired.clamp(MIN_SPEED, MAX_SPEED) * 100.0).round() / 100.0
 }
 
+/// 倍速设置页「添加倍速」不收的原因（Flutter `PlaySpeedPage.onAddSpeed`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddSpeedError {
+    /// 不是数字（基线 `double.parse` 抛异常）。
+    NotNumber,
+    /// 不在 [`MIN_SPEED`]–[`MAX_SPEED`] 之间。
+    OutOfRange,
+    /// 档位表里已经有了。
+    Exists,
+}
+
+/// 倍速设置页「添加倍速」：解析输入、校验范围与重复，返回加进去并升序排好的
+/// 档位表（基线 `speedList..add(val)..sort()`）。存的是两位小数取整后的值
+/// （[`normalize`]）；基线存原始输入，`1.234` 这类输入两边会差在第三位小数。
+pub fn add_to_list(speeds: &[f64], input: &str) -> Result<Vec<f64>, AddSpeedError> {
+    let raw: f64 = input.trim().parse().map_err(|_| AddSpeedError::NotNumber)?;
+    let speed = normalize(raw).ok_or(AddSpeedError::OutOfRange)?;
+    if speeds.contains(&speed) {
+        return Err(AddSpeedError::Exists);
+    }
+    let mut out = speeds.to_vec();
+    out.push(speed);
+    out.sort_by(f64::total_cmp);
+    Ok(out)
+}
+
+/// 倍速设置页「删除该项」：1.0、默认倍速与默认长按倍速不能删（基线
+/// `[1.0, playSpeedDefault, longPressSpeedDefault].contains(speed)`）。
+pub fn can_remove(speed: f64, play_default: f64, long_press_default: f64) -> bool {
+    ![1.0, play_default, long_press_default].contains(&speed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,5 +152,25 @@ mod tests {
     fn long_press_respects_audio_range() {
         assert_eq!(long_press_target(4.5, true, 3.0), 8.0);
         assert_eq!(long_press_target(2.3, false, 3.0), 3.0);
+    }
+
+    #[test]
+    fn add_to_list_validates_and_sorts() {
+        let speeds = [0.5, 1.0, 2.0];
+        assert_eq!(add_to_list(&speeds, " 1.5 "), Ok(vec![0.5, 1.0, 1.5, 2.0]));
+        assert_eq!(add_to_list(&speeds, "1.234"), Ok(vec![0.5, 1.0, 1.23, 2.0]));
+        assert_eq!(add_to_list(&speeds, ""), Err(AddSpeedError::NotNumber));
+        assert_eq!(add_to_list(&speeds, "abc"), Err(AddSpeedError::NotNumber));
+        assert_eq!(add_to_list(&speeds, "9"), Err(AddSpeedError::OutOfRange));
+        assert_eq!(add_to_list(&speeds, "0.2"), Err(AddSpeedError::OutOfRange));
+        assert_eq!(add_to_list(&speeds, "2"), Err(AddSpeedError::Exists));
+    }
+
+    #[test]
+    fn defaults_cannot_be_removed() {
+        assert!(!can_remove(1.0, 1.5, 3.0));
+        assert!(!can_remove(1.5, 1.5, 3.0));
+        assert!(!can_remove(3.0, 1.5, 3.0));
+        assert!(can_remove(2.0, 1.5, 3.0));
     }
 }

@@ -218,6 +218,16 @@ pub fn space_tab_known(param: &str, show_shop: bool) -> bool {
     KNOWN_TABS.contains(&param)
 }
 
+/// 设置「用户页默认展示TAB」存的下标（基线 `MemberTabType` 的 `index`）对应
+/// 的标签参数，交给 [`space_tab_layout`] 的 `preferred_tab`。两张表同序。
+#[must_use]
+pub fn member_tab_param(index: i64) -> Option<&'static str> {
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| KNOWN_TABS.get(i))
+        .copied()
+}
+
 /// 过滤后的标签与初始下标。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SpaceTabLayout {
@@ -1046,6 +1056,15 @@ pub fn space_archive_badge(item: &SpaceArchiveItem) -> Option<SpaceArchiveBadge>
 mod tests {
     use super::*;
     use crate::space::{SpaceCard, SpaceRelation};
+
+    #[test]
+    fn member_tab_param_follows_enum() {
+        assert_eq!(member_tab_param(0), Some("def"));
+        assert_eq!(member_tab_param(3), Some("contribute"));
+        assert_eq!(member_tab_param(7), Some("shop"));
+        assert_eq!(member_tab_param(8), None);
+        assert_eq!(member_tab_param(-1), None);
+    }
 
     fn page(
         relation: Option<i64>,

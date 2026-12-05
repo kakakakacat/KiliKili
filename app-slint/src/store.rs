@@ -11,7 +11,8 @@
 //! 留在顶层、不进设置项表的是宿主自己的状态或用户数据，不是「设置」：
 //! 窗口几何（`window`，`window.rs`）、搜索历史（`search.history`）、本地黑名单
 //! （`black_mids`，随黑名单页的导入导出走）、「我的」页的用户信息缓存
-//! （`mine.user_info`）。
+//! （`mine.user_info`）、云端弹幕屏蔽规则的本地副本（`danmaku_filter_rules`，
+//! `settings::dm_block`）。
 //!
 //! 刻意做得很小：
 //!
@@ -29,7 +30,7 @@
 //! 适配再定，在那之前取不到就只存在内存里。
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bili_domain::settings::{HostPlatform, SettingValue, Settings};
 use serde::Serialize;
@@ -42,7 +43,20 @@ const SETTINGS_KEY: &str = "settings";
 pub struct Store {
     path: Option<PathBuf>,
     data: Mutex<Map<String, Value>>,
-    settings: Mutex<Settings>,
+    settings: Arc<Mutex<Settings>>,
+}
+
+/// [`Store::open`] 打开的那份设置，给取数线程读（`Store` 放在 UI 线程的 `Rc`
+/// 里，tokio 线程拿不到）。与 `Store` 共用同一把锁，设置页一写就生效。
+static SHARED: OnceLock<Arc<Mutex<Settings>>> = OnceLock::new();
+
+/// 当前设置的一份快照，哪个线程都能调（首页推荐来源与过滤 #616）。还没打开
+/// 存储时（单元测试）是全默认。
+pub fn current_settings() -> Settings {
+    SHARED.get().map_or_else(
+        || Settings::new(HostPlatform::current()),
+        |m| m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+    )
 }
 
 impl Store {
@@ -58,7 +72,9 @@ impl Store {
         {
             eprintln!("本地存储写入失败（{}）：{e}", path.display());
         }
-        Self::with_data(path, data)
+        let store = Self::with_data(path, data);
+        let _ = SHARED.set(store.settings.clone());
+        store
     }
 
     fn with_data(path: Option<PathBuf>, data: Map<String, Value>) -> Self {
@@ -74,7 +90,7 @@ impl Store {
         Self {
             path,
             data: Mutex::new(data),
-            settings: Mutex::new(settings),
+            settings: Arc::new(Mutex::new(settings)),
         }
     }
 
@@ -83,18 +99,20 @@ impl Store {
         self.lock_settings().clone()
     }
 
-    /// 校验后写一项设置并落盘。不合法的值（键不认识、类型不对、超出范围）只
-    /// 打日志，不写——调用方给的都是界面上选出来的值，走到这里是代码错误。
-    pub fn set_setting(&self, key: &str, value: impl Into<SettingValue>) {
+    /// 校验后写一项设置并落盘，返回写没写进去。不合法的值（键不认识、类型
+    /// 不对、超出范围）只打日志，不写——调用方给的都是界面上选出来的值，走到
+    /// 这里多半是代码错误；设置页的自定义输入据此决定提示什么（#615）。
+    pub fn set_setting(&self, key: &str, value: impl Into<SettingValue>) -> bool {
         let map = {
             let mut s = self.lock_settings();
             if let Err(e) = s.set(key, value) {
                 eprintln!("设置没写进去：{e}");
-                return;
+                return false;
             }
             bili_store::settings::to_map(&s)
         };
         self.set(SETTINGS_KEY, &Value::Object(map));
+        true
     }
 
     /// 删掉一项设置（回到默认值）并落盘。
@@ -104,6 +122,17 @@ impl Store {
             if !s.remove(key) {
                 return;
             }
+            bili_store::settings::to_map(&s)
+        };
+        self.set(SETTINGS_KEY, &Value::Object(map));
+    }
+
+    /// 整份换掉设置并落盘（WebDAV「恢复设置」，#626）。`next` 由
+    /// `bili_store::backup::import_settings` 校验过。
+    pub fn replace_settings(&self, next: Settings) {
+        let map = {
+            let mut s = self.lock_settings();
+            *s = next;
             bili_store::settings::to_map(&s)
         };
         self.set(SETTINGS_KEY, &Value::Object(map));
@@ -353,9 +382,9 @@ mod tests {
     fn settings_are_validated_and_persisted() {
         let path = temp("settings.json");
         let store = Store::with_data(Some(path.clone()), Map::new());
-        store.set_setting("retryCount", 3_i64);
-        store.set_setting("retryCount", 99_i64); // 超出范围，不写
-        store.set_setting("nope", true);
+        assert!(store.set_setting("retryCount", 3_i64));
+        assert!(!store.set_setting("retryCount", 99_i64)); // 超出范围，不写
+        assert!(!store.set_setting("nope", true));
         assert_eq!(store.settings().int("retryCount"), 3);
         let reopened = load(&path);
         assert_eq!(

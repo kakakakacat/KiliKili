@@ -46,6 +46,8 @@ export struct DynRepostRow {
 }
 
 export global DynDetail {
+    // 设置「动态/专栏详情页展示底部操作栏」（#621，基线 `showDynActionBar`）。
+    in property <bool> show-action-bar: true;
     // 卡片本身（按 id 打开时要先取详情）。
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
@@ -606,7 +608,7 @@ export component DynDetailPage inherits Rectangle {
 
             // 底栏（基线 `_buildBottom`）：转发、分享、评论、点赞。数字跟着那张卡走。
             for row in DynDetail.card: Rectangle {
-                visible: DynDetail.phase == FeedPhase.ready;
+                visible: DynDetail.phase == FeedPhase.ready && DynDetail.show-action-bar;
                 y: body.height - self.height;
                 width: body.width;
                 height: 48px;

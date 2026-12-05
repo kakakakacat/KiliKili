@@ -15,6 +15,9 @@
 
 pub mod live_area;
 pub mod live_area_detail;
+pub mod live_feedback;
+pub mod live_follow;
+pub mod live_search;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -25,7 +28,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_api::video_rcmd::{AppSigning, RcmdRequest};
 use bili_api::{live, pgc, video_feed, video_rcmd};
 use bili_core::{display_format, image_url};
-use bili_domain::live::{LiveFeedEndHint, LiveRoomCard, live_feed_reached_end};
+use bili_domain::live::{LiveFeedEndHint, LiveFollowSection, LiveRoomCard, live_feed_reached_end};
 use bili_domain::pgc::PgcRankItem;
 use bili_domain::rank_zone::{self, RankSource};
 use bili_domain::video_feed::{FeedFilter, FeedVideoItem};
@@ -38,19 +41,18 @@ use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
 use crate::{
-    AppWindow, FeedPhase, FooterPhase, HotFeed, LiveFeed, RankFeed, RankZoneView, RcmdFeed,
-    VideoCard,
+    AppWindow, FeedPhase, FooterPhase, HotFeed, LiveFeed, LiveFollowUp, RankFeed, RankZoneView,
+    RcmdFeed, VideoCard,
 };
 
 /// 热门每页条数。与 Flutter 的 `HotController`（`ps: 20`）一致。
 const HOT_PAGE_SIZE: i64 = 20;
 
-/// 推荐来源。Flutter 的默认值是 App 端（`Pref.appRcmd` 默认 true）；设置页
-/// 迁过来（模块 10）之前固定用它。
-const RCMD_SOURCE: RcmdSource = RcmdSource::App;
-
-/// 「已关注的 UP 主不受过滤」的默认值（`Pref.exemptFilterForFollowed`）。
-const EXEMPT_FOLLOWED: bool = true;
+/// 「已关注的 UP 主不受过滤」（基线 `Pref.exemptFilterForFollowed`）。推荐来源、
+/// 过滤阈值与「保留上次内容」也都按设置走（推荐流设置 #616），每次请求时读。
+const KEY_EXEMPT_FOLLOWED: &str = "exemptFilterForFollowed";
+/// 下拉刷新时保留上次内容（基线 `Pref.enableSaveLastData`）。
+const KEY_SAVE_LAST_DATA: &str = "enableSaveLastData";
 
 /// 首屏等页面上报「一屏放几张」最多等多久，超时就按单次请求处理。与
 /// Flutter `RcmdController._capacityWait` 一致。
@@ -90,7 +92,12 @@ struct LiveSel {
     rooms: Vec<Option<i64>>,
     /// 每张卡的 `(封面, 首帧)` 地址，与列表模型同序；切换时据此换图。
     covers: Vec<(String, String)>,
+    /// 每张卡的「不感兴趣」反馈（#576），与列表模型同序。
+    feedback: Vec<live_feedback::Entry>,
     scroll_token: i32,
+    /// 「我的关注」横条里每个人的 `(房间号, mid)`，与 `LiveFeed.follow-ups` 同序。
+    follow: Vec<(Option<i64>, Option<i64>)>,
+    follow_token: i32,
 }
 
 impl LiveSel {
@@ -198,11 +205,43 @@ struct LiveExtra {
     rooms: Vec<Option<i64>>,
     /// 每张卡的 `(封面, 首帧)`，与 `cards` 同序。
     covers: Vec<(String, String)>,
+    /// 每张卡的「不感兴趣」反馈，与 `cards` 同序。
+    feedback: Vec<live_feedback::Entry>,
     /// 新的顶部分区入口：`(名字, area_v2_id, area_v2_parent_id)`。只有刷新
     /// 时才有（首页推荐的首屏，或分区模式下顺带重取的顶部）。
     entrances: Option<Vec<(String, AreaIds)>>,
     /// 新的排序标签 `(名字, sort_type)`。只有分区列表的首屏才有。
     tags: Option<Vec<(String, Option<String>)>>,
+    /// 新的「我的关注」区块（#575）：与 `entrances` 同时更新（基线
+    /// `topState` 是两者一起换的）；内层 `None` 表示服务端这次没下发，区块隐藏。
+    follow: Option<Option<FollowStrip>>,
+}
+
+/// 「我的关注」区块（`LiveFollowSection`）里宿主要的东西。
+struct FollowStrip {
+    total: i64,
+    /// 每个人的 `(昵称, 头像地址, 房间号, mid)`。
+    ups: Vec<(String, String, Option<i64>, Option<i64>)>,
+}
+
+impl From<LiveFollowSection> for FollowStrip {
+    fn from(f: LiveFollowSection) -> Self {
+        Self {
+            total: f.total_count,
+            ups: f
+                .items
+                .into_iter()
+                .map(|c| {
+                    (
+                        c.uname.unwrap_or_default(),
+                        face_url(c.face.as_deref()),
+                        c.roomid,
+                        c.uid,
+                    )
+                })
+                .collect(),
+        }
+    }
 }
 
 // ---- 两个标签各有一个 Slint global，形状相同。用一个 trait 抹平。
@@ -291,8 +330,10 @@ fn with_ui(app: &AppWindow, kind: Kind, f: impl FnOnce(&dyn FeedUi)) {
 /// 把两个标签接到窗口上，并发出热门的首屏请求；推荐的首屏等页面上报容量。
 /// 必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
+    live_follow::install(app, rt.clone(), covers.clone(), session.clone());
     live_area::install(app, rt.clone(), covers.clone(), session.clone());
     live_area_detail::install(app, rt.clone(), covers.clone(), session.clone());
+    live_search::install(app, rt.clone(), covers.clone(), session.clone());
     let new_feed = |pager| Feed {
         pager,
         model: Rc::new(VecModel::<VideoCard>::default()),
@@ -319,6 +360,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     live_ui.on_select_tag(select_live_tag);
     live_ui.on_toggle_first_frame(toggle_first_frame);
     live_ui.on_open_areas(live_area::open);
+    live_ui.on_follow_room(|i| follow_room(usize::try_from(i).unwrap_or(usize::MAX)));
+    live_ui.on_follow_space(|i| follow_space(usize::try_from(i).unwrap_or(usize::MAX)));
+    live_ui.on_open_follow(live_follow::open);
+    live_ui.on_open_match(open_match);
+    live_feedback::install(&live_ui);
     let hot_ui = app.global::<HotFeed>();
     hot_ui.on_refresh(|| refresh(Kind::Hot));
     hot_ui.on_load_more(|| load_more(Kind::Hot));
@@ -413,6 +459,29 @@ fn select_zone(i: i32) {
 /// F5 / 再点一次标签。直播在分区模式下顺带重取顶部入口。
 fn refresh(kind: Kind) {
     refresh_with(kind, false);
+}
+
+/// 设置页换了推荐来源：清掉旧来源的列表重新取（基线 `_switchRcmdSource` 调
+/// `onReload` 而不是 `onRefresh`：「保留上次内容」只在同一来源内生效）。首屏
+/// 还没发出时什么也不做，等它按新来源取。
+pub fn reload_rcmd() {
+    let Some((started, window)) = with_state(|s| {
+        if s.rcmd.started {
+            s.rcmd.model.set_vec(Vec::new());
+        }
+        (s.rcmd.started, s.window.clone())
+    }) else {
+        return;
+    };
+    if !started {
+        return;
+    }
+    if let Some(app) = window.upgrade() {
+        let ui = app.global::<RcmdFeed>();
+        ui.set_phase(FeedPhase::Loading);
+        ui.set_footer(FooterPhase::Idle);
+    }
+    refresh(Kind::Rcmd);
 }
 
 fn refresh_with(kind: Kind, to_top: bool) {
@@ -526,6 +595,22 @@ fn live_query(s: &State, kind: Kind) -> Option<LiveQuery> {
 fn activate_live() {
     if with_state(|s| !s.live.started).unwrap_or(false) {
         refresh(Kind::Live);
+    }
+}
+
+/// 「游戏赛事」（#576）。基线是应用内网页（`/webview`，移动端 UA）；Slint
+/// 宿主没有内嵌浏览器（模块 11），交给系统浏览器打开同一个地址。
+fn open_match() {
+    let Some(app) = window() else { return };
+    let dark = app.global::<crate::Theme>().get_dark();
+    let url = format!(
+        "https://www.bilibili.com/h5/match/data/home?navhide=1&native.theme={}&night={}",
+        if dark { 2 } else { 1 },
+        i32::from(dark)
+    );
+    if let Err(e) = webbrowser::open(&url) {
+        eprintln!("[live] 打开 {url} 失败：{e}");
+        crate::toast::show(&app, "打开失败", false);
     }
 }
 
@@ -681,8 +766,7 @@ fn start(job: Job) {
 }
 
 async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
-    // 过滤设置：黑名单取本地屏蔽集合（#431），其余用默认值（全部关闭，
-    // 设置随模块 10；Flutter 那边的默认值也是全关）。
+    // 过滤设置：黑名单取本地屏蔽集合（#431），其余取推荐流设置（#616）。
     let filter = FeedFilter::compile(&crate::blacklist::feed_filter_settings())?;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     let anon = session.get().await;
@@ -707,8 +791,11 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
             })
         }
         Kind::Rcmd => {
+            // 推荐来源换了之后立即生效（基线 `RcmdController.rcmdSource`）。
+            let settings = crate::store::current_settings();
+            let source = settings.rcmd_source();
             let mixin_key = anon.mixin_key.clone().unwrap_or_default();
-            if RCMD_SOURCE != RcmdSource::App && mixin_key.is_empty() {
+            if source != RcmdSource::App && mixin_key.is_empty() {
                 return Err("WBI 签名密钥获取失败".into());
             }
             // App 来源：不带 Web cookie，凭 `access_key` 认人（基线
@@ -728,15 +815,15 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
                 ts: clock.0,
             };
             let req = RcmdRequest {
-                source: RCMD_SOURCE,
+                source,
                 fresh_idx: job.ticket.page,
                 min_count: job.min_count,
                 mixin_key: &mixin_key,
                 wts: clock.0,
                 app: Some(&signing),
-                exempt_followed: EXEMPT_FOLLOWED,
+                exempt_followed: settings.bool(KEY_EXEMPT_FOLLOWED),
             };
-            let rctx = if RCMD_SOURCE == RcmdSource::App {
+            let rctx = if source == RcmdSource::App {
                 &app_ctx
             } else {
                 &ctx
@@ -813,16 +900,18 @@ async fn fetch_live(
             })
             .collect::<Vec<_>>()
     };
-    let (cards, hint, entrances, tags) = match q.area {
+    let (cards, hint, entrances, tags, follow) = match q.area {
         None => {
             let page = live::fetch_index(transport, &lctx, &id, job.ticket.page, false).await?;
             // 首屏顺带带回顶部入口（Flutter `customHandleResponse` 的
             // `isRefresh` 分支）；服务端没给时 Rust 已回落到内置表。
             let entrances = job.ticket.first.then(|| entrances_of(&page.area_entrance));
+            // 「我的关注」同在首屏换（基线 `topState = Pair(res.follow, …)`）。
+            let follow = job.ticket.first.then(|| page.follow.map(FollowStrip::from));
             let hint = LiveFeedEndHint::Index {
                 has_more: page.has_more,
             };
-            (page.cards, hint, entrances, None)
+            (page.cards, hint, entrances, None, follow)
         }
         Some((area_id, parent_area_id)) => {
             let page = live::fetch_second_list(
@@ -843,16 +932,16 @@ async fn fetch_live(
             });
             // 分区模式下刷新：顶部入口另取一次（Flutter `queryTop`）。在列表
             // 之后串行取，失败了就保持旧入口——Flutter 也只在成功时更新。
-            let entrances = if q.refresh_top {
-                live::fetch_index(transport, &lctx, &id, 1, true)
-                    .await
-                    .ok()
-                    .map(|top| entrances_of(&top.area_entrance))
+            let top = if q.refresh_top {
+                live::fetch_index(transport, &lctx, &id, 1, true).await.ok()
             } else {
                 None
             };
+            let entrances = top.as_ref().map(|top| entrances_of(&top.area_entrance));
+            // `queryTop` 成功时「我的关注」随入口一起换。
+            let follow = top.map(|top| top.follow.map(FollowStrip::from));
             let hint = LiveFeedEndHint::Second { count: page.count };
-            (page.cards, hint, entrances, tags)
+            (page.cards, hint, entrances, tags, follow)
         }
     };
     Ok(Fetched {
@@ -870,8 +959,10 @@ async fn fetch_live(
                     )
                 })
                 .collect(),
+            feedback: cards.iter().map(live_feedback::entry).collect(),
             entrances,
             tags,
+            follow,
         }),
     })
 }
@@ -928,15 +1019,19 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
         if switched && outcome == Outcome::FirstFailed {
             s.live_sel.rooms.clear();
             s.live_sel.covers.clear();
+            s.live_sel.feedback.clear();
         }
         with_ui(&app, job.kind, |ui| match (outcome, result) {
             (Outcome::Stale, _) => {}
             (Outcome::Replace, Ok(f)) if !job.top_up => {
                 let mut cards = f.cards.into_iter().map(to_card).collect::<Vec<_>>();
                 // 推荐刷新「保留上次数据」（Flutter `enableSaveLastData` 默认开，
-                // #378）：新卡在前，旧卡接在后面；留多少由 Rust 定
-                // （`video_rcmd::keep_last_count`）。旧卡带着已解码的封面，不重下。
-                if job.kind == Kind::Rcmd {
+                // #378；设置页可关，#616）：新卡在前，旧卡接在后面；留多少由
+                // Rust 定（`video_rcmd::keep_last_count`）。旧卡带着已解码的
+                // 封面，不重下。
+                if job.kind == Kind::Rcmd
+                    && crate::store::current_settings().bool(KEY_SAVE_LAST_DATA)
+                {
                     let old = model.row_count();
                     cards.extend((0..keep_last_count(old)).filter_map(|r| model.row_data(r)));
                 }
@@ -980,7 +1075,9 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
         if let Some(x) = live_extra
             && landed
         {
-            apply_live_extra(&mut s.live_sel, &app, x, replacing, switched);
+            let res = (&covers, &rt);
+            apply_live_extra(&mut s.live_sel, &app, x, replacing, switched, res);
+            live_feedback::mark(&s.live.model, &s.live_sel.feedback);
         }
     });
 }
@@ -993,6 +1090,7 @@ fn apply_live_extra(
     x: LiveExtra,
     replacing: bool,
     to_top: bool,
+    (covers, rt): (&Arc<Covers>, &Handle),
 ) {
     let ui = app.global::<LiveFeed>();
     if replacing {
@@ -1001,8 +1099,10 @@ fn apply_live_extra(
     sel.rooms.extend(x.rooms);
     if replacing {
         sel.covers = x.covers;
+        sel.feedback = x.feedback;
     } else {
         sel.covers.extend(x.covers);
+        sel.feedback.extend(x.feedback);
     }
 
     if let Some(list) = x.entrances {
@@ -1046,6 +1146,116 @@ fn apply_live_extra(
         sel.scroll_token = sel.scroll_token.wrapping_add(1).max(1);
         ui.set_scroll_top_token(sel.scroll_token);
     }
+
+    if let Some(follow) = x.follow {
+        apply_follow(sel, &ui, follow, covers, rt, &app.as_weak());
+    }
+}
+
+/// 摆「我的关注」区块（基线 `_buildFollowList`），横条回到最左（基线刷新后
+/// `followController.jumpToTop`）。头像异步取回后按地址贴上。
+fn apply_follow(
+    sel: &mut LiveSel,
+    ui: &LiveFeed<'_>,
+    follow: Option<FollowStrip>,
+    covers: &Arc<Covers>,
+    rt: &Handle,
+    window: &Weak<AppWindow>,
+) {
+    sel.follow_token = sel.follow_token.wrapping_add(1).max(1);
+    ui.set_follow_token(sel.follow_token);
+    let Some(f) = follow else {
+        sel.follow.clear();
+        ui.set_follow_shown(false);
+        ui.set_follow_ups(ModelRc::default());
+        return;
+    };
+    sel.follow = f
+        .ups
+        .iter()
+        .map(|(_, _, room, mid)| (*room, *mid))
+        .collect();
+    let ups: Vec<LiveFollowUp> = f
+        .ups
+        .into_iter()
+        .map(|(name, url, _, _)| LiveFollowUp {
+            name: name.into(),
+            face: covers
+                .cached(&url)
+                .map(Image::from_rgba8)
+                .unwrap_or_default(),
+            face_url: url.into(),
+        })
+        .collect();
+    let pending: Vec<String> = ups
+        .iter()
+        .map(|u| u.face_url.to_string())
+        .filter(|u| !u.is_empty() && covers.cached(u).is_none())
+        .collect();
+    ui.set_follow_total(i32::try_from(f.total).unwrap_or(i32::MAX));
+    ui.set_follow_ups(ModelRc::new(VecModel::from(ups)));
+    ui.set_follow_shown(true);
+    for url in pending {
+        let covers = covers.clone();
+        let window = window.clone();
+        rt.spawn(async move {
+            let Some(px) = covers.load(&url).await else {
+                return;
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = window.upgrade() else { return };
+                let model = app.global::<LiveFeed>().get_follow_ups();
+                let image = Image::from_rgba8(px);
+                for row in 0..model.row_count() {
+                    if let Some(mut u) = model.row_data(row)
+                        && u.face_url.as_str() == url
+                    {
+                        u.face = image.clone();
+                        model.set_row_data(row, u);
+                    }
+                }
+            });
+        });
+    }
+}
+
+/// 点横条里第 `i` 个人进直播间（基线 `PageUtils.toLiveRoom(item.roomid)`）。
+fn follow_room(i: usize) {
+    let room = with_state(|s| s.live_sel.follow.get(i).and_then(|f| f.0)).flatten();
+    if let Some(room) = room {
+        crate::live_room::open_live_room(room);
+    }
+}
+
+/// 长按 / 右键横条里第 `i` 个人进空间（基线 `/member?mid=${item.uid}`）。
+fn follow_space(i: usize) {
+    let mid = with_state(|s| s.live_sel.follow.get(i).and_then(|f| f.1)).flatten();
+    if let Some(mid) = mid {
+        crate::nav::open_space(mid);
+    }
+}
+
+/// 调试（`KK_NAV`）：`live-follow-up=n` 点首页横条第 n 个人，
+/// `live-follow-space=n` 长按第 n 个人，`live-follow-header` 点「查看更多」。
+/// `rest` 是去掉 `live-follow` 之后的部分。
+fn debug_follow_strip(rest: &str) -> bool {
+    let num = |p: &str| rest.strip_prefix(p).and_then(|n| n.parse::<usize>().ok());
+    if let Some(n) = num("-up=") {
+        follow_room(n);
+    } else if let Some(n) = num("-space=") {
+        follow_space(n);
+    } else if rest == "-header" {
+        live_follow::open();
+    } else {
+        return false;
+    }
+    true
+}
+
+fn face_url(face: Option<&str>) -> String {
+    face.filter(|f| !f.is_empty())
+        .map(|f| image_url::thumbnail(f, image_url::DEFAULT_QUALITY))
+        .unwrap_or_default()
 }
 
 // ---- 条目 → 卡片。显示什么由这里决定（宿主的事），每个字段怎么写成字由
@@ -1201,6 +1411,7 @@ pub(crate) fn to_card(c: CardData) -> VideoCard {
         cover: Image::default(),
         cover_url: c.cover_url.into(),
         bvid: c.bvid.into(),
+        menu: false,
     }
 }
 

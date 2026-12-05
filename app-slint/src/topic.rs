@@ -26,7 +26,7 @@
 //!   只有调试入口能进。
 //!
 //! 入口：卡片上的话题标签（`dyn_feed::open_topic`）、正文 / 附加卡里的话题链接
-//! （`dyn_feed::open_link` → `bili_domain::dyn_list::topic_link`）。正文里的
+//! （`dyn_feed::open_link` → `bili_domain::link_route`）。正文里的
 //! `#话题#` 节点基线是搜索，不进这里。
 //!
 //! 调试（`KK_NAV`）：`topic=<id>` 打开话题页，`topic-sort=k` 选第 k 个排序，

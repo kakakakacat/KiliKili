@@ -10,9 +10,10 @@
 //! 写操作都要登录：未登录时点了提示「账号未登录」（基线同）。账号按接口表选
 //! （这几条都落主账号），请求带它的 Cookie 与 csrf（`Session::context`）。
 //!
+//! 发送成功后按设置做反诈检查、菜单「检查评论」（#612，`crate::antifraud`）。
+//!
 //! 与基线不同、先不做的：未登录时菜单里的「屏蔽」（Slint 还没有本地黑名单，
-//! 随设置页迁移）、自由复制 / 保存评论 / 检查评论、@ 人与配图（发评论只有
-//! 文字与表情）。
+//! 随设置页迁移）、自由复制 / 保存评论、@ 人与配图（发评论只有文字与表情）。
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -83,6 +84,7 @@ pub fn install(app: &AppWindow) {
     ui.on_report_select(report_select);
     ui.on_report_send(report_send);
     ui.on_toggle_top(toggle_top);
+    ui.on_check(check);
     let rows: Vec<ReportRow> = reply_action::comment_report_groups()
         .into_iter()
         .flat_map(|g| {
@@ -312,6 +314,8 @@ fn send() {
                     if let Some(reply) = reply {
                         // 记进「我的评论」（#432，基线 `GStorage.reply.put`）。
                         crate::my_reply::record(&reply);
+                        // 反诈：过一会儿换无账号看看这条在不在（#612）。
+                        crate::antifraud::reply_sent(&reply);
                         let target = match target_pos {
                             None => None,
                             Some((list, rpid)) => match reply::locate(list, rpid) {
@@ -576,6 +580,7 @@ fn menu(list: i32, index: i32) {
         ui.set_menu_delete(m.delete);
         ui.set_menu_report(m.report);
         ui.set_menu_top(m.top);
+        ui.set_menu_check(m.check);
         ui.set_menu_is_top(is_top);
         ui.set_delete_preview(preview.into());
         ui.set_confirm_delete(false);
@@ -598,6 +603,13 @@ fn copy() {
     let Some((_, e)) = menu_target() else { return };
     close_menu();
     with_ui(|app, _| crate::share::copy_text(app, &e.content.message, "已复制"));
+}
+
+/// 「检查评论」（#612，基线 `onCheckReply(isManual: true)`）。
+fn check() {
+    let Some((_, e)) = menu_target() else { return };
+    close_menu();
+    crate::antifraud::check_reply(&e);
 }
 
 fn delete() {

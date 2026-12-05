@@ -19,8 +19,8 @@
 //! - **本地**：点 mid 去个人空间（#459）；长按 / 右键弹
 //!   「确定移除该用户？」；右下角「添加」输入 UID。基线的「导入 / 导出」没做，
 //!   随设置页的导入导出（模块 10）一起做。
-//! - **入口**：关注页右上角「黑名单管理」（#429）；隐私设置、私信设置属于
-//!   模块 10，届时再挂 [`open`]。
+//! - **入口**：关注页右上角「黑名单管理」（#429）、隐私设置（#616）；私信设置
+//!   属于模块 10，届时再挂 [`open`]。
 //!
 //! 调试：`KK_NAV=…:blacklist` 打开，`blacklist-tab=n` 切标签，
 //! `blacklist-remove=n` 点在线第 n 行的「移除」，`blacklist-local-remove=n`
@@ -75,20 +75,16 @@ pub fn blocked_mids() -> Vec<i64> {
     blocked().clone()
 }
 
-/// 首页列表与相关推荐的过滤设置：除黑名单外都是默认值（全关，设置随模块 10）。
+/// 首页列表与相关推荐的过滤设置：黑名单取本地屏蔽集合，其余取推荐流设置
+/// （#616，`Settings::feed_filter`）。取数线程上调。
 pub fn feed_filter_settings() -> FeedFilterSettings {
-    FeedFilterSettings {
-        blocked_mids: blocked_mids(),
-        ..FeedFilterSettings::default()
-    }
+    crate::store::current_settings().feed_filter(blocked_mids())
 }
 
-/// 评论区的过滤设置：同上。
-pub fn reply_filter_settings() -> ReplyFilterSettings {
-    ReplyFilterSettings {
-        blocked_mids: blocked_mids(),
-        ..ReplyFilterSettings::default()
-    }
+/// 评论区的过滤设置：黑名单同上，其余取评论设置（#621，
+/// `Settings::reply_filter`）。`intro` 是稿件简介（「屏蔽复制简介评论」）。
+pub fn reply_filter_settings(intro: Option<String>) -> ReplyFilterSettings {
+    crate::store::current_settings().reply_filter(blocked_mids(), intro)
 }
 
 /// 把 `mids` 并进集合（去重、保持加入顺序），返回有没有变。

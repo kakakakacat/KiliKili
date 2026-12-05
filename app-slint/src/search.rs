@@ -35,6 +35,11 @@ const TRENDING_LIMIT: i64 = 10;
 const KEY_HISTORY: &str = "search.history";
 /// 「记录搜索」开关，默认开（Flutter `Pref.recordSearchHistory` 默认 true）。
 const KEY_RECORD: &str = bili_domain::settings::keys::RECORD_SEARCH_HISTORY;
+/// 其它设置里的搜索开关（#624）：联想词、大家都在搜、搜索发现、首页搜索框默认词。
+const KEY_SUGGEST: &str = "searchSuggestion";
+const KEY_TRENDING: &str = "enableHotKey";
+const KEY_DISCOVER: &str = "enableSearchRcmd";
+const KEY_DEFAULT_WORD: &str = "enableSearchWord";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Board {
@@ -55,6 +60,9 @@ struct State {
     discover_busy: bool,
     /// 输入框里最新的字。联想词回来时对不上就丢掉。
     typed: String,
+    /// 取不取联想词（设置「搜索建议」，打开搜索页时读，同基线
+    /// `SSearchController` 建出来时读一次）。
+    suggest: bool,
     debounce: slint::Timer,
 }
 
@@ -113,9 +121,27 @@ pub fn install(
         trending_busy: false,
         discover_busy: false,
         typed: String::new(),
+        suggest: true,
         debounce: slint::Timer::default(),
     }));
-    load_default_word();
+    // 基线首页只在开了「搜索默认词」时取（`HomeController.enableSearchWord`）。
+    if store_bool(KEY_DEFAULT_WORD) {
+        load_default_word();
+    }
+}
+
+fn store_bool(key: &str) -> bool {
+    with_state(|s| s.store.settings().bool(key)).unwrap_or(false)
+}
+
+/// 设置里切了「搜索默认词」（#624，基线 `onChanged`）：开了就取，关了就清。
+pub fn search_word_changed() {
+    if store_bool(KEY_DEFAULT_WORD) {
+        load_default_word();
+    } else if let Some(app) = window() {
+        app.global::<SearchFeed>()
+            .set_default_word(SharedString::new());
+    }
 }
 
 fn strings(list: &[String]) -> ModelRc<SharedString> {
@@ -154,9 +180,28 @@ fn load_default_word() {
     });
 }
 
-/// 打开搜索页：两块榜单没有数据、也没有请求在飞时才取。
+/// 打开搜索页：先按设置定哪几块显示（#624），显示的榜单没有数据、也没有请求
+/// 在飞时才取。
 fn open() {
-    for b in [Board::Trending, Board::Discover] {
+    let Some(shown) = with_state(|s| {
+        let settings = s.store.settings();
+        s.suggest = settings.bool(KEY_SUGGEST);
+        let trending = settings.bool(KEY_TRENDING);
+        let discover = settings.bool(KEY_DISCOVER);
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<SearchFeed>();
+            ui.set_record_history(settings.bool(KEY_RECORD));
+            ui.set_show_trending(trending);
+            ui.set_show_discover(discover);
+            if !s.suggest {
+                ui.set_suggestions(ModelRc::new(VecModel::<SuggestRow>::default()));
+            }
+        }
+        [(Board::Trending, trending), (Board::Discover, discover)]
+    }) else {
+        return;
+    };
+    for b in shown.into_iter().filter(|(_, on)| *on).map(|(b, _)| b) {
         let need = with_state(|s| {
             let app = s.window.upgrade()?;
             let ui = app.global::<SearchFeed>();
@@ -315,7 +360,7 @@ fn edited(text: &str) {
     let empty = text.is_empty();
     with_state(|s| {
         text.clone_into(&mut s.typed);
-        if empty {
+        if empty || !s.suggest {
             s.debounce.stop();
         } else {
             s.debounce.start(

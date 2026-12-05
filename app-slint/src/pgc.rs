@@ -46,6 +46,9 @@ struct Tab {
     timeline_gen: u64,
     /// 时间表数据被整体替换的次数，界面据此把选中的日期复位到今天。
     timeline_token: i32,
+    /// 有没有时间表：只有番剧有，且设置「展示追番时间表」开着（`showPgcTimeline`，
+    /// 基线重启生效，启动时读，#624）。
+    timeline: bool,
 }
 
 struct State {
@@ -89,6 +92,7 @@ enum Target {
 }
 
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
+    let show_timeline = crate::store::current_settings().bool("showPgcTimeline");
     let tabs: Vec<Tab> = TABS
         .iter()
         .map(|&tab| Tab {
@@ -99,13 +103,14 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             days: Vec::new(),
             timeline_gen: 0,
             timeline_token: 0,
+            timeline: show_timeline && tab.has_timeline(),
         })
         .collect();
     let views: Vec<PgcTabView> = tabs
         .iter()
         .map(|t| PgcTabView {
             visited: false,
-            has_timeline: t.tab.has_timeline(),
+            has_timeline: t.timeline,
             phase: FeedPhase::Loading,
             error: SharedString::default(),
             footer: FooterPhase::Idle,
@@ -295,7 +300,7 @@ fn finish_index(i: usize, ticket: Ticket, result: Result<Vec<CardData>, LoadErro
 fn refresh_timeline(i: usize) {
     let Some((rt, session, generation)) = with_state(|s| {
         let tab = s.tabs.get_mut(i)?;
-        if !tab.tab.has_timeline() {
+        if !tab.timeline {
             return None;
         }
         tab.timeline_gen += 1;

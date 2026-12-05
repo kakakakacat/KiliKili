@@ -19,7 +19,7 @@
 //! - **封面 / 首帧**：整页一个开关，所有子分区一起换（基线 `showFirstFrame`）。
 //! - **显示菜单**：全屏宫格，点一格关菜单并切到那个子分区。
 //! - **点卡片**进直播间（`live_room::open_live_room`），房间号缺失不响应；
-//!   **搜索**进直播搜索（下一单，还没迁移，先提示）。
+//!   **搜索**进直播搜索（`live_search`，#574）。
 //!
 //! 与基线的差别：子分区之间不能左右滑，只能点标签；切换后各子分区不留滚动
 //! 位置（回到顶部）；下一页失败时页脚显示原因、可点重试（基线静默）；没有
@@ -127,12 +127,6 @@ crate::ui_local::ui_local! {
 
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.with_borrow_mut(|s| s.as_mut().map(f))
-}
-
-fn toast(text: &str) {
-    if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
-        crate::toast::show(&app, text, false);
-    }
 }
 
 /// 接到窗口上。必须在 UI 线程调。
@@ -768,9 +762,9 @@ pub fn close_menu() -> bool {
     .unwrap_or(false)
 }
 
-/// 右上角搜索（基线 `Get.to(LiveSearchPage())`，直播搜索还没迁移）。
+/// 右上角搜索（基线 `Get.to(LiveSearchPage())`，#574）。
 fn search() {
-    toast("「直播搜索」还没迁移到这个版本");
+    super::live_search::open();
 }
 
 /// 点第 `i` 张卡（基线 `PageUtils.toLiveRoom(item.roomid)`）。

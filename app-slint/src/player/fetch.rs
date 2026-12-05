@@ -20,7 +20,13 @@ pub struct Fetched {
 }
 
 /// `cid <= 0` 表示没给分 P，取详情拿第一 P 的 cid（详情页汇合后由详情页给）。
-pub async fn fetch(session: &Session, bvid: &str, cid: i64) -> Result<Fetched, String> {
+/// `p1080`：设置「免登录1080P」（基线 `Pref.p1080`）。
+pub async fn fetch(
+    session: &Session,
+    bvid: &str,
+    cid: i64,
+    p1080: bool,
+) -> Result<Fetched, String> {
     let anon = session.get().await;
     let Some(key) = &anon.mixin_key else {
         return Err("WBI 签名密钥获取失败".to_owned());
@@ -59,9 +65,9 @@ pub async fn fetch(session: &Session, bvid: &str, cid: i64) -> Result<Fetched, S
         cid,
         qn: bili_core::play_plan::REQUEST_QUALITY,
         video_type: VideoType::Ugc,
-        // 基线 `tryLook = !登录 && Pref.p1080`，p1080 默认开。「登录」看的是
-        // 取流账号（`Accounts.get(AccountType.video).isLogin`）。
-        try_look: !play_logged_in,
+        // 基线 `tryLook = !登录 && Pref.p1080`。「登录」看的是取流账号
+        // （`Accounts.get(AccountType.video).isLogin`）。
+        try_look: !play_logged_in && p1080,
         // 基线 `Pref.audioNormalization` 默认 '0'（关）。
         voice_balance: false,
         language: None,

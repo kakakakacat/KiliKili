@@ -8,9 +8,12 @@
 //!
 //! - **位置**：系统的缓存目录下 `KiliKili/covers`（Flutter 桌面端是临时目录下
 //!   `KiliKili`）。系统清缓存时可以整个删掉，丢的只是封面。
-//! - **上限 1 GiB**：`Pref.maxCacheSize` 的默认值。超了按「最近访问时间」淘汰
-//!   最旧的，删到上限的 [`TRIM_TO_PERCENT`]%，免得每写一张就扫一次目录。
-//!   上限暂时写死，设置模块（10）再做成可调。
+//! - **上限**：设置里的「最大缓存大小」（`maxCacheSize`，默认 1 GiB），启动时由
+//!   [`crate::upkeep`] 读设置后 [`DiskCache::set_limit`]。超了按「最近访问时间」
+//!   淘汰最旧的，删到上限的一半以下；删多少、上限为 0 时整个清空，规则在
+//!   `bili_core::cache_rules::plan_eviction`（#611，同基线 `_cleanupOldFiles`）。
+//!   基线只在启动时清一次，这里写入超限时也清——会话里一直刷首页时磁盘不至于
+//!   涨过上限太多。
 //!
 //! ## 刻意没做的
 //!
@@ -25,20 +28,16 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
+use bili_core::cache_rules::{CacheEntry, DEFAULT_MAX_CACHE_SIZE, plan_eviction};
 use md5::{Digest, Md5};
-
-/// 默认上限：1 GiB，同 Flutter 的 `Pref.maxCacheSize` 默认值。
-pub const DEFAULT_LIMIT: u64 = 1 << 30;
-
-/// 超上限后删到上限的这个百分比。
-const TRIM_TO_PERCENT: u64 = 90;
 
 #[derive(Debug)]
 pub struct DiskCache {
     dir: PathBuf,
-    limit: u64,
+    limit: AtomicU64,
     /// 目录里文件的总字节数。启动时扫一遍得出，之后每写一张累加；淘汰时
     /// 重新扫、以实际值为准。扫完之前是 `None`，不触发淘汰。
     used: Mutex<Option<u64>>,
@@ -53,15 +52,40 @@ impl DiskCache {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| cache_dir().map(|d| d.join("KiliKili").join("covers")))?;
-        Some(Self::with_dir(dir, DEFAULT_LIMIT))
+        Some(Self::with_dir(dir, DEFAULT_MAX_CACHE_SIZE))
     }
 
     fn with_dir(dir: PathBuf, limit: u64) -> Self {
         Self {
             dir,
-            limit,
+            limit: AtomicU64::new(limit),
             used: Mutex::new(None),
         }
+    }
+
+    /// 改上限（字节）。不立即清理，下一次 [`Self::trim`] 或写入时按新值算。
+    pub fn set_limit(&self, limit: u64) {
+        self.limit.store(limit, Ordering::Relaxed);
+    }
+
+    fn limit(&self) -> u64 {
+        self.limit.load(Ordering::Relaxed)
+    }
+
+    /// 缓存目录现在多大（字节）。扫一遍目录，阻塞 IO。
+    pub fn size(&self) -> u64 {
+        let size = bili_store::cache_files::dir_size(&self.dir);
+        *self.lock() = Some(size);
+        size
+    }
+
+    /// 清空（基线「清除缓存」的 `manager.emptyCache()`）。阻塞 IO。
+    pub fn clear(&self) -> std::io::Result<()> {
+        let result = bili_store::cache_files::clear_dir(&self.dir, None);
+        // 删不掉的照样占地方：以清完之后的实际大小为准。
+        let left = bili_store::cache_files::dir_size(&self.dir);
+        *self.lock() = Some(left);
+        result
     }
 
     /// 读一张。命中时刷新它的修改时间，算作「最近访问」。阻塞 IO，在
@@ -94,7 +118,7 @@ impl DiskCache {
             match used.as_mut() {
                 Some(n) => {
                     *n += bytes.len() as u64;
-                    *n > self.limit
+                    *n > self.limit()
                 }
                 None => false,
             }
@@ -119,21 +143,28 @@ impl DiskCache {
                 continue;
             }
             let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-            entries.push(Entry {
-                path: entry.path(),
+            let last_used = modified
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX));
+            entries.push(CacheEntry {
+                key: entry.path(),
                 size: meta.len(),
-                modified,
+                last_used,
             });
         }
-        let target = self.limit * TRIM_TO_PERCENT / 100;
-        let (evict, mut remaining) = plan_eviction(entries, self.limit, target);
+        let (evict, mut remaining) = plan_eviction(entries, self.limit());
         for e in evict {
-            if std::fs::remove_file(&e.path).is_err() {
+            if std::fs::remove_file(&e.key).is_err() {
                 // 删不掉的照样占地方，算回去。
                 remaining += e.size;
             }
         }
         *self.lock() = Some(remaining);
+    }
+
+    /// 缓存目录。清应用临时目录时要跳过它（它由 [`Self::clear`] 自己清）。
+    pub fn dir_path(&self) -> PathBuf {
+        self.dir.clone()
     }
 
     /// 文件名取 URL 的 MD5：URL 里有 `/`、`@`、`?`，长度也不定，不能直接当文件名。
@@ -151,32 +182,6 @@ impl DiskCache {
     fn dir(&self) -> &std::path::Path {
         &self.dir
     }
-}
-
-#[derive(Debug)]
-struct Entry {
-    path: PathBuf,
-    size: u64,
-    modified: SystemTime,
-}
-
-/// 决定删哪些：总量不超过 `limit` 就一个不删；超了从最旧的删起，删到不超过
-/// `target`。返回要删的与删完剩下的总字节数。
-fn plan_eviction(mut entries: Vec<Entry>, limit: u64, target: u64) -> (Vec<Entry>, u64) {
-    let mut total: u64 = entries.iter().map(|e| e.size).sum();
-    if total <= limit {
-        return (Vec::new(), total);
-    }
-    entries.sort_by_key(|e| e.modified);
-    let mut evict = Vec::new();
-    for e in entries {
-        if total <= target {
-            break;
-        }
-        total -= e.size;
-        evict.push(e);
-    }
-    (evict, total)
 }
 
 /// 各平台的缓存目录。只用环境变量，不为它引一个 crate（同 `store.rs`）。
@@ -214,48 +219,16 @@ mod tests {
 
     use super::*;
 
-    fn entry(name: &str, size: u64, age_secs: u64) -> Entry {
-        Entry {
-            path: PathBuf::from(name),
-            size,
-            modified: SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 - age_secs),
-        }
-    }
-
     fn temp_dir(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("kk-disk-cache-{}-{name}", std::process::id()))
     }
 
     #[test]
-    fn nothing_is_evicted_under_the_limit() {
-        let (evict, total) = plan_eviction(vec![entry("a", 40, 1), entry("b", 60, 2)], 100, 90);
-        assert!(evict.is_empty());
-        assert_eq!(total, 100);
-    }
-
-    #[test]
-    fn the_oldest_go_first_until_under_the_target() {
-        let entries = vec![
-            entry("new", 30, 1),
-            entry("oldest", 30, 30),
-            entry("old", 30, 20),
-            entry("mid", 30, 10),
-        ];
-        let (evict, total) = plan_eviction(entries, 100, 60);
-        let names: Vec<_> = evict
-            .iter()
-            .map(|e| e.path.to_str().unwrap_or(""))
-            .collect();
-        assert_eq!(names, ["oldest", "old"]);
-        assert_eq!(total, 60);
-    }
-
-    #[test]
     fn a_written_cover_reads_back_after_reopen() {
         let dir = temp_dir("roundtrip");
-        let cache = DiskCache::with_dir(dir.clone(), DEFAULT_LIMIT);
+        let cache = DiskCache::with_dir(dir.clone(), DEFAULT_MAX_CACHE_SIZE);
         cache.write("https://i0.hdslb.com/bfs/a.jpg@.webp", b"bytes");
-        let reopened = DiskCache::with_dir(dir.clone(), DEFAULT_LIMIT);
+        let reopened = DiskCache::with_dir(dir.clone(), DEFAULT_MAX_CACHE_SIZE);
         assert_eq!(
             reopened
                 .read("https://i0.hdslb.com/bfs/a.jpg@.webp")
@@ -271,8 +244,9 @@ mod tests {
         let dir = temp_dir("evict");
         let cache = DiskCache::with_dir(dir.clone(), 25);
         cache.trim();
-        cache.write("a", &[0; 10]);
-        cache.write("b", &[0; 10]);
+        // 超限后删到上限的一半（12）以下：删掉最旧的 b（20）就够了。
+        cache.write("a", &[0; 4]);
+        cache.write("b", &[0; 20]);
         // 让 a 的访问时间晚于 b：读命中会刷新修改时间。
         let old = SystemTime::now() - Duration::from_secs(60);
         let set = |key: &str, t: SystemTime| {
@@ -286,7 +260,7 @@ mod tests {
         set("a", old);
         set("b", old);
         assert!(cache.read("a").is_some());
-        cache.write("c", &[0; 10]);
+        cache.write("c", &[0; 4]);
         assert!(cache.read("a").is_some(), "刚读过的留着");
         assert!(cache.read("b").is_none(), "最久没读的被删");
         assert!(cache.read("c").is_some());

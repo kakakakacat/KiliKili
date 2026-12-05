@@ -11,6 +11,7 @@ import { Danmaku, DanmakuLayer } from "danmaku.slint";
 import { Cast } from "cast.slint";
 import { Sponsor, SponsorMarks, SponsorPrompts, SponsorList, SponsorPost } from "sponsor.slint";
 import { Episodes, EpisodePanel } from "episodes.slint";
+import { Shutdown, ShutdownLayer } from "shutdown.slint";
 import { Theme } from "theme.slint";
 
 export enum PlayerPhase { idle, loading, ready, error }
@@ -25,6 +26,8 @@ export global Player {
     in property <image> frame;
     in property <PlayerPhase> phase: PlayerPhase.idle;
     in property <string> error;
+    // 设置页「启用键盘控制」（#618，src/player/mod.rs `apply_settings`）。
+    in property <bool> keyboard-control: true;
     in property <string> title;
     in property <bool> paused;
     in property <bool> buffering;
@@ -44,6 +47,9 @@ export global Player {
     in property <string> speed-text: "1.0";
     // 长按临时倍速中：画面上方显示「x倍速中」。
     in property <bool> long-pressing;
+    // 实时超分（#633）：档位名由 Rust 给，生效条件在 `bili_domain::player_upscale`。
+    in property <[string]> upscale-labels;
+    in property <int> upscale-index: -1;
     // 直播模式（#566）：没有进度条、时间、倍速、选集、空降助手、投屏；底栏多
     // 一个刷新，顶栏「⋮」里是切换路线。画质菜单的当前项文字由直播间给
     // （服务端实际给的档位不一定在可选表里）。
@@ -51,7 +57,7 @@ export global Player {
     in property <string> live-quality;
     callback live-refresh();
     callback live-routes();
-    // 直播：底栏「屏蔽」打开直播弹幕屏蔽页（#571）。
+    // 底栏「屏蔽」：直播打开直播弹幕屏蔽页（#571），视频打开弹幕屏蔽页（#620）。
     callback live-block();
 
     // ---- 意图 ----
@@ -71,12 +77,13 @@ export global Player {
     callback select-quality(int);
     callback toggle-fullscreen();
     callback select-speed(int);
+    callback select-upscale(int);
     // `,` / `.` 换到相邻档位（基线 player_focus.dart）：负数减速。
     callback step-speed(int);
     // 长按画面开始 / 松开（基线 `setLongPressStatus`）；只在播放中生效，Rust 判。
     callback long-press(bool);
-    // 播放区的物理像素尺寸；纹理按它分配。
-    callback surface-resized(int, int);
+    // 播放区的逻辑尺寸；Rust 按窗口当前缩放换成物理像素再分配纹理（#633）。
+    callback surface-resized(float, float);
 
     // ---- 触屏手势（#401），只在触屏档发 ----
     // 手势进行中的提示（横滑的目标时间、音量）；空串不显示。Rust 写入。
@@ -170,7 +177,7 @@ export component VideoPlayer inherits Rectangle {
     forward-focus: keys;
 
     function report-size() {
-        Player.surface-resized(self.width / 1phx, self.height / 1phx);
+        Player.surface-resized(self.width / 1px, self.height / 1px);
     }
     init => {
         report-size();
@@ -281,6 +288,10 @@ export component VideoPlayer inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
+            // 「启用键盘控制」关着时播放器不认任何按键（基线不包 `PlayerFocus`）。
+            if !Player.keyboard-control {
+                return reject;
+            }
             if event.text == " " {
                 Player.toggle-pause();
                 return accept;
@@ -472,8 +483,18 @@ export component VideoPlayer inherits Rectangle {
                 }
             }
 
+            // 定时关闭（#648）：直播间同基线是顶栏按钮；视频的基线在「⋮」菜单
+            // 里，Slint 视频顶栏还没有那个菜单，先放成按钮。
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/timer.svg");
+                clicked => {
+                    Shutdown.open();
+                }
+            }
+
             // 直播顶栏的「⋮」（基线 `LiveHeaderControl`）：切换路线。播放信息、
-            // 定时关闭、置顶、后台播放、仅播音频随后迁移；音量在底栏。
+            // 置顶、后台播放、仅播音频随后迁移；音量在底栏。
             if Player.live: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/more_vert.svg");
@@ -571,8 +592,10 @@ export component VideoPlayer inherits Rectangle {
                     }
                 }
 
-                // 直播：屏蔽（#571，基线 `BottomControl` 的「屏蔽」，挨着弹幕开关）。
-                if Player.live: IconButton {
+                // 屏蔽：直播进直播弹幕屏蔽页（#571，基线 `BottomControl` 的「屏蔽」，
+                // 挨着弹幕开关）；视频进弹幕屏蔽页（#620，基线在顶栏菜单的
+                // 「弹幕屏蔽」，Slint 视频顶栏还没有那个菜单）。
+                IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/block.svg");
                     clicked => {
@@ -616,6 +639,26 @@ export component VideoPlayer inherits Rectangle {
                     speed-touch := TouchArea {
                         clicked => {
                             speed-popup.show();
+                        }
+                    }
+                }
+
+                // 超分按钮（#633）。直播没有。关闭时写「超分」，否则写当前档位。
+                if !Player.live && Player.upscale-labels.length > 0: Rectangle {
+                    width: upscale-text.preferred-width + 20px;
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 6px;
+                    background: upscale-touch.has-hover ? #ffffff22 : transparent;
+                    upscale-text := Text {
+                        text: Player.upscale-index > 0 && Player.upscale-index < Player.upscale-labels.length ? "超分·" + Player.upscale-labels[Player.upscale-index] : "超分";
+                        color: white;
+                        font-size: 13px;
+                    }
+
+                    upscale-touch := TouchArea {
+                        clicked => {
+                            upscale-popup.show();
                         }
                     }
                 }
@@ -680,6 +723,9 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
+    // 定时关闭面板（#648），视频与直播间共用。
+    if Shutdown.panel-open: ShutdownLayer { }
+
     // 直播顶栏「⋮」的菜单。
     live-menu := PopupWindow {
         x: root.width - self.width - 16px;
@@ -743,6 +789,51 @@ export component VideoPlayer inherits Rectangle {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // 超分菜单（#633）：四档一列，当前档高亮；底下一行说明代价（档位由用户
+    // 自己选，不按机型限制，#219 §6.3）。
+    upscale-popup := PopupWindow {
+        x: root.width - self.width - 80px;
+        y: max(8px, root.height - self.height - 80px);
+        width: 220px;
+        height: min(Player.upscale-labels.length * 32px + 72px, root.height - 16px);
+        Rectangle {
+            border-radius: 10px;
+            background: #000000dd;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                for label[i] in Player.upscale-labels: Rectangle {
+                    height: 32px;
+                    background: upscale-row.has-hover ? #ffffff22 : transparent;
+                    Text {
+                        x: 16px;
+                        text: label;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        color: i == Player.upscale-index ? #fb7299 : white;
+                    }
+
+                    upscale-row := TouchArea {
+                        clicked => {
+                            Player.select-upscale(i);
+                        }
+                    }
+                }
+                Text {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    height: 56px;
+                    text: "画面需要放大时才生效。标准、增强很吃显卡，低端设备可能掉帧、发热。";
+                    font-size: 11px;
+                    wrap: word-wrap;
+                    color: #ffffffaa;
+                    vertical-alignment: center;
                 }
             }
         }

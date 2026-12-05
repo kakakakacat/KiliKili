@@ -23,7 +23,7 @@
 #![allow(unsafe_code)]
 
 use std::ffi::{CString, c_char, c_int, c_void};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -31,6 +31,7 @@ use bili_domain::player::{
     Lifecycle, PlaybackEvent, PlaybackState, PlayerCommand, PlayerEventSink, PlayerFailureKind,
     PlayerPort, PlayerSnapshot, TrackId,
 };
+use bili_domain::player_upscale::UpscalePlan;
 use bili_domain::session::{Generation, GenerationGate, SessionId, Stamped};
 
 use super::sys::{
@@ -64,14 +65,23 @@ pub struct MpvPlayer {
     pump: Option<std::thread::JoinHandle<()>>,
     /// 下一次 `Open` 从哪里开始播（毫秒）。切清晰度续播用，见 [`Self::set_next_start`]。
     next_start: Option<u64>,
+    /// 下一次 `Open` 前要设的属性（缓冲），见 [`Self::set_next_options`]。
+    next_options: Vec<(&'static str, String)>,
+    /// 视频显示尺寸（`dwidth` 高 32 位、`dheight` 低 32 位），事件线程写、渲染线程读。
+    video_size: Arc<AtomicU64>,
+    /// 初始化后 mpv 的 `scale` / `cscale` 原值：超分关掉时还原成它们，
+    /// 不在这里写死某个 mpv 版本的默认值。
+    default_scalers: (String, String),
 }
 
 impl MpvPlayer {
-    /// `hwdec` 沿用 Flutter 桌面默认（`HwDecType.kHwdec` 在非 Android 上是 `auto`）。
+    /// `options` 是按设置算好的初始化选项（`hwdec` 等，见
+    /// `bili_core::prefs::mpv_init_options`），排在固定选项之后、可覆盖它们。
     pub fn new(
         lib: Arc<MpvLib>,
         gate: GenerationGate,
         volume: f32,
+        options: &[(&'static str, String)],
         sink: Box<dyn PlayerEventSink>,
     ) -> Result<Self, String> {
         // SAFETY: 无参数；返回空指针时下面就报错返回。
@@ -80,7 +90,7 @@ impl MpvPlayer {
             return Err("mpv_create 返回空指针".to_owned());
         }
         // init 失败时 Self 没建成、Drop 不会跑，handle 由 init 自己销毁。
-        Self::init(lib, HandlePtr(handle), gate, volume, sink)
+        Self::init(lib, HandlePtr(handle), gate, volume, options, sink)
     }
 
     fn init(
@@ -88,6 +98,7 @@ impl MpvPlayer {
         handle: HandlePtr,
         gate: GenerationGate,
         volume: f32,
+        extra: &[(&'static str, String)],
         sink: Box<dyn PlayerEventSink>,
     ) -> Result<Self, String> {
         let destroy = |lib: &MpvLib, err: String| {
@@ -96,7 +107,9 @@ impl MpvPlayer {
             err
         };
         // 必须在 initialize 之前设：render API 要求 vo=libmpv。
-        let options: [(&str, String); 7] = [
+        // `hwdec` 默认沿用 Flutter 桌面默认（`HwDecType.kHwdec` 在非 Android 上是
+        // `auto`），设置里的值在 `extra` 里覆盖它。
+        let fixed: [(&str, String); 7] = [
             ("vo", "libmpv".to_owned()),
             ("hwdec", "auto".to_owned()),
             ("terminal", "no".to_owned()),
@@ -106,7 +119,7 @@ impl MpvPlayer {
             ("osd-level", "0".to_owned()),
             ("volume", format!("{volume:.0}")),
         ];
-        for (key, value) in &options {
+        for (key, value) in fixed.iter().chain(extra) {
             let set = || -> Result<(), String> {
                 let k = cstr(key)?;
                 let v = cstr(value)?;
@@ -138,17 +151,31 @@ impl MpvPlayer {
             awaiting_restart: false,
             awaiting_load: false,
         }));
+        let default_scalers = (
+            get_property_text(&lib, handle, "scale").unwrap_or_else(|| "lanczos".to_owned()),
+            get_property_text(&lib, handle, "cscale").unwrap_or_else(|| "lanczos".to_owned()),
+        );
         let stop = Arc::new(AtomicBool::new(false));
+        let video_size = Arc::new(AtomicU64::new(0));
         let pump = {
             let pump_lib = Arc::clone(&lib);
             let gen_state = Arc::clone(&gen_state);
             let stop = Arc::clone(&stop);
+            let video_size = Arc::clone(&video_size);
             let session = gate.session();
             std::thread::Builder::new()
                 .name("mpv-events".to_owned())
                 .spawn(move || {
                     let mut sink = sink;
-                    pump_events(&pump_lib, handle, session, &gen_state, &stop, sink.as_mut());
+                    pump_events(
+                        &pump_lib,
+                        handle,
+                        session,
+                        &gen_state,
+                        &stop,
+                        &video_size,
+                        sink.as_mut(),
+                    );
                 })
                 .map_err(|e| destroy(&lib, format!("起不来 mpv 事件线程：{e}")))?
         };
@@ -161,6 +188,9 @@ impl MpvPlayer {
             stop,
             pump: Some(pump),
             next_start: None,
+            next_options: Vec::new(),
+            video_size,
+            default_scalers,
         })
     }
 
@@ -186,6 +216,12 @@ impl MpvPlayer {
         self.next_start = ms;
     }
 
+    /// 下一次 `Open` 之前设这些属性（缓冲大小 / 时长，基线作为 `loadfile` 的
+    /// 附加选项传）。同 [`Self::set_next_start`]，是适配器自己的方法。
+    pub fn set_next_options(&mut self, options: Vec<(&'static str, String)>) {
+        self.next_options = options;
+    }
+
     /// 音量 0–100。ADR-003 的命令集没有音量：它不是 Rust 编排需要知道的播放
     /// 状态，只是平台播放器的一个旋钮，所以不进契约。
     pub fn set_volume(&self, volume: f32) -> Result<(), String> {
@@ -206,6 +242,46 @@ impl MpvPlayer {
         let code = unsafe { (self.lib.command_async)(self.handle.0, 0, ptrs.as_mut_ptr()) };
         self.lib
             .check(code, &format!("mpv 命令 {}", args.first().unwrap_or(&"")))
+    }
+
+    /// 视频的显示尺寸（含画面比例与旋转）；还没拿到时为 `None`。
+    pub fn video_size(&self) -> Option<(u32, u32)> {
+        let packed = self.video_size.load(Ordering::Acquire);
+        let (w, h) = ((packed >> 32) as u32, packed as u32);
+        (w > 0 && h > 0).then_some((w, h))
+    }
+
+    /// 超分（#633）：按 [`UpscalePlan`] 改缩放算法与着色器链。`shader_dir` 是
+    /// 着色器文件所在目录；`None`（写不出文件）时只换缩放算法。
+    ///
+    /// 和音量一样是后端旋钮，不进 ADR-003 的命令集。mpv 收到后自己重编着色器、
+    /// 请求重画。
+    pub fn apply_upscale(
+        &self,
+        plan: UpscalePlan,
+        shader_dir: Option<&std::path::Path>,
+    ) -> Result<(), String> {
+        let (scale, cscale) = if plan.hq_scaler {
+            (HQ_SCALER, HQ_SCALER)
+        } else {
+            (
+                self.default_scalers.0.as_str(),
+                self.default_scalers.1.as_str(),
+            )
+        };
+        self.set_property_string("scale", scale)?;
+        self.set_property_string("cscale", cscale)?;
+        let shaders = match shader_dir {
+            Some(dir) => plan
+                .shaders
+                .iter()
+                .map(|f| dir.join(f).to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+            None => Vec::new(),
+        };
+        // mpv 的路径列表在 Windows 上用 `;` 分隔，其余平台用 `:`。
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        self.set_property_string("glsl-shaders", &shaders.join(separator))
     }
 
     /// 写属性，同样走异步版本。
@@ -264,6 +340,9 @@ impl PlayerPort for MpvPlayer {
                     |ms| format!("{:.3}", ms as f64 / 1000.0),
                 );
                 self.set_property_string("start", &start)?;
+                for (key, value) in std::mem::take(&mut self.next_options) {
+                    self.set_property_string(key, &value)?;
+                }
                 self.mark(|s| s.awaiting_load = true);
                 let url = bili_core::media_kit_port::media_uri(&source);
                 self.command(&["loadfile", &url, "replace"])
@@ -313,6 +392,9 @@ const OBSERVED: &[(u64, &str, c_int)] = &[
     // 只为诊断日志（`KK_PLAYER_LOG=1`）：实际用上的硬解与 VO 是否已配置。
     (10, "hwdec-current", format::STRING),
     (11, "vo-configured", format::FLAG),
+    // 超分（#633）按视频显示尺寸判断要不要放大。
+    (12, "dwidth", format::INT64),
+    (13, "dheight", format::INT64),
 ];
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -327,9 +409,21 @@ struct Observed {
     loaded: bool,
     vid: Option<i64>,
     aid: Option<i64>,
+    dwidth: i64,
+    dheight: i64,
 }
 
 impl Observed {
+    fn packed_video_size(self) -> u64 {
+        let w = u64::try_from(self.dwidth)
+            .unwrap_or(0)
+            .min(u64::from(u32::MAX));
+        let h = u64::try_from(self.dheight)
+            .unwrap_or(0)
+            .min(u64::from(u32::MAX));
+        (w << 32) | h
+    }
+
     fn snapshot(self) -> PlayerSnapshot {
         let state = if !self.loaded {
             PlaybackState::Opening
@@ -354,6 +448,25 @@ impl Observed {
     }
 }
 
+/// 超分档位用的高质量缩放算法（mpv `profile=high-quality` 的 `scale`）。
+const HQ_SCALER: &str = "ewa_lanczossharp";
+
+/// 同步读一个字符串属性。**只在初始化阶段用**（还没有 render context，不会
+/// 与渲染线程互等）；之后一律异步。
+fn get_property_text(lib: &MpvLib, handle: HandlePtr, name: &str) -> Option<String> {
+    let n = cstr(name).ok()?;
+    // SAFETY: handle 已初始化，n 在调用期间存活；返回值由 mpv 分配、用 mpv_free 释放。
+    unsafe {
+        let raw = (lib.get_property_string)(handle.0, n.as_ptr());
+        if raw.is_null() {
+            return None;
+        }
+        let text = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
+        (lib.free)(raw.cast::<c_void>());
+        Some(text)
+    }
+}
+
 /// 事件泵。高频的 time-pos 在这里**合并**成最多每 40 ms 一个快照，
 /// 不逐帧过桥（ADR-003「适配器不得每帧一次调用」）。
 fn pump_events(
@@ -362,6 +475,7 @@ fn pump_events(
     session: SessionId,
     gen_state: &Mutex<GenState>,
     stop: &AtomicBool,
+    video_size: &AtomicU64,
     sink: &mut dyn PlayerEventSink,
 ) {
     let mut observed = Observed::default();
@@ -450,6 +564,7 @@ fn pump_events(
             }
             event::PROPERTY_CHANGE => {
                 apply_property(&mut observed, event.reply_userdata, event.data);
+                video_size.store(observed.packed_video_size(), Ordering::Release);
                 dirty = true;
             }
             _ => {}
@@ -517,6 +632,8 @@ fn apply_property(observed: &mut Observed, id: u64, data: *mut c_void) {
             (7, format::DOUBLE) => observed.speed = *property.data.cast::<f64>() as f32,
             (8, format::INT64) => observed.vid = Some(*property.data.cast::<i64>()),
             (9, format::INT64) => observed.aid = Some(*property.data.cast::<i64>()),
+            (12, format::INT64) => observed.dwidth = *property.data.cast::<i64>(),
+            (13, format::INT64) => observed.dheight = *property.data.cast::<i64>(),
             (10, format::STRING) => {
                 let text = *property.data.cast::<*const c_char>();
                 if !text.is_null() && super::log_enabled() {

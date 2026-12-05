@@ -9,7 +9,7 @@
 //! 10 我的（#421）、11 观看记录、12 搜索观看记录（#422）、13 稍后再看、
 //! 14 搜索稍后再看（#423）、15 收藏、16 收藏夹详情、17 收藏夹内搜索（#424）、
 //! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）、
-//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、51 直播弹幕屏蔽（#571）、52 消息、53 二级会话列表（#553）、54 回复我的、55 @我（#554）、56 收到的赞、57 点赞详情、58 系统通知（#555）、61 私信详情（#556）、62 私信会话设置（#558）、63 消息设置、65 消息屏蔽词（#559）、64 直播全部标签（#572）。
+//! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、51 直播弹幕屏蔽（#571）、52 消息、53 二级会话列表（#553）、54 回复我的、55 @我（#554）、56 收到的赞、57 点赞详情、58 系统通知（#555）、61 私信详情（#556）、62 私信会话设置（#558）、63 消息设置、65 消息屏蔽词（#559）、64 直播全部标签（#572）、67 通讯录（#560）、80 设置首页、81 设置分类二级页（#615）。
 //! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
@@ -136,6 +136,8 @@ fn set_page(p: i32) {
     }
     // 回到首页查消息红点、回到消息列表按需刷新（#553）。
     crate::whisper::page_shown(p);
+    // 回到设置首页重看有没有账号（#615）。
+    crate::settings::page_shown(p);
     STATE.with_borrow(|s| {
         if let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) {
             app.set_page(p);
@@ -292,6 +294,10 @@ pub fn back() {
     if crate::live_room::dm_block::close_top() {
         return;
     }
+    // 「分享至消息」面板（#560），叠在所有页面上面。
+    if crate::whisper::pm_share::close_top() {
+        return;
+    }
     // 直播分区详情的「显示菜单」（#573）。
     if crate::feeds::live_area_detail::close_menu() {
         return;
@@ -303,6 +309,10 @@ pub fn back() {
     // 叠在页面上的框先关（#423：选收藏夹、稍后再看的确认框）。
     if crate::fav_pick::is_open() {
         crate::fav_pick::close();
+        return;
+    }
+    // 设置页的对话框（#615）。
+    if crate::settings::close_top() {
         return;
     }
     // 消息设置的弹窗选择、消息屏蔽词的确认框与输入面板（#559）。
@@ -400,6 +410,10 @@ pub fn back() {
             .and_then(|s| s.window.upgrade())
             .map_or(0, |app| app.get_page())
     });
+    // 从选人模式的通讯录返回：告诉分享面板什么都没选（#560）。
+    if page == crate::follow::CONTACT_PAGE {
+        crate::follow::contact_left();
+    }
     // 离开编辑页：上传还在跑就取消（#425）。
     if page == crate::fav_edit::EDIT_PAGE {
         crate::fav_edit::leave_edit();
@@ -408,6 +422,11 @@ pub fn back() {
     // 返回时不该先关它。
     if page == VIDEO_PAGE && crate::fav_panel::is_open() {
         crate::fav_panel::close();
+        return;
+    }
+    // 详情页的缓存面板（#649）。
+    if page == VIDEO_PAGE && crate::download::panel::is_open() {
+        crate::download::panel::close();
         return;
     }
     if crate::fav_detail::selecting(page) {
@@ -434,6 +453,17 @@ pub fn back() {
         Some(Entry::MsgSetting(t)) => crate::whisper::msg_setting::restore(t),
         _ => {}
     }
+}
+
+/// 清空返回栈、回到首页（#615：设置页登出主账号后，基线 `Get.until(isFirst)`
+/// ——设置页之上可能还叠着二级页，逐级返回会把登出前的页面再露一遍）。
+pub fn go_home() {
+    STATE.with_borrow_mut(|s| {
+        if let Some(s) = s.as_mut() {
+            s.stack.clear();
+        }
+    });
+    set_page(0);
 }
 
 /// 当前栈顶是不是首页（鼠标侧键据此决定吃不吃这次按键）。

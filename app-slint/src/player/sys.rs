@@ -112,6 +112,8 @@ type FnWaitEvent = unsafe extern "C" fn(*mut MpvHandle, c_double) -> *mut MpvEve
 type FnWakeup = unsafe extern "C" fn(*mut MpvHandle);
 type FnErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
 type FnClientApiVersion = unsafe extern "C" fn() -> u64;
+type FnGetPropertyString = unsafe extern "C" fn(*mut MpvHandle, *const c_char) -> *mut c_char;
+type FnFree = unsafe extern "C" fn(*mut c_void);
 type FnRenderContextCreate =
     unsafe extern "C" fn(*mut *mut MpvRenderContext, *mut MpvHandle, *mut MpvRenderParam) -> c_int;
 type FnRenderContextRender =
@@ -134,6 +136,8 @@ pub struct MpvLib {
     pub wakeup: FnWakeup,
     pub error_string: FnErrorString,
     pub client_api_version: FnClientApiVersion,
+    pub get_property_string: FnGetPropertyString,
+    pub free: FnFree,
     pub render_context_create: FnRenderContextCreate,
     pub render_context_render: FnRenderContextRender,
     pub render_context_update: FnRenderContextUpdate,
@@ -219,6 +223,8 @@ impl MpvLib {
             wakeup: sym!("mpv_wakeup"),
             error_string: sym!("mpv_error_string"),
             client_api_version: sym!("mpv_client_api_version"),
+            get_property_string: sym!("mpv_get_property_string"),
+            free: sym!("mpv_free"),
             render_context_create: sym!("mpv_render_context_create"),
             render_context_render: sym!("mpv_render_context_render"),
             render_context_update: sym!("mpv_render_context_update"),

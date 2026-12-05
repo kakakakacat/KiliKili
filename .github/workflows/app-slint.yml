@@ -25,7 +25,24 @@ jobs:
   check:
     name: fmt / clippy / test
     runs-on: ubuntu-latest
+    # 只留行号表：完整调试信息下 clippy（dev）+ test 两套产物会把托管 runner
+    # 撑爆，`cargo test` 编到一半 runner 收到 shutdown 信号退出（2026-12-04，
+    # main 与 #663 连续三次，日志里没有编译错误）。行号表仍够 panic 回溯定位。
+    # 只编行号表仍不够：12-04 之后 main 与多个 PR 的 test 仍在编译中途被杀（exit 143）。
+    # 再腾出 runner 预装的大件工具链（约 30G 磁盘），并把并行编译数压到 2 以降低
+    # 链接时的内存峰值；Show resources 一步打出磁盘与内存，再被杀时能看出缺哪样。
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      CARGO_BUILD_JOBS: 2
     steps:
+      - name: Free runner disk
+        working-directory: /
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - uses: actions/checkout@v5
 
       # winit / Slint 在 Linux 上编译期要的系统库。缺了的话 build script
@@ -51,5 +68,18 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
 
+      - name: Show resources
+        if: always()
+        run: |
+          df -h /
+          free -m
+          du -sh target 2>/dev/null || true
+
       - name: Test
         run: cargo test
+
+      - name: Show resources after test
+        if: always()
+        run: |
+          df -h /
+          free -m

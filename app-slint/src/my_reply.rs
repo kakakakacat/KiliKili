@@ -363,8 +363,8 @@ fn message_spans(r: &ReplyEntity) -> Vec<Span> {
         is_note_v2: r.control.is_note_v2,
     };
     let settings = ReplyRichTextSettings {
-        // 基线 `Pref.enableWordRe` 默认关；不知道视频时长，时间戳不可点。
-        enable_word_re: false,
+        // 评论设置「评论区搜索关键词」（#621）；不知道视频时长，时间戳不可点。
+        enable_word_re: crate::store::current_settings().bool("enableWordRe"),
         video_duration_ms: None,
     };
     let mut out = Vec::new();

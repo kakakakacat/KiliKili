@@ -94,6 +94,13 @@ impl<T: 'static> UiLocal<Cell<T>> {
     {
         self.with(Cell::take)
     }
+
+    pub fn get(&'static self) -> T
+    where
+        T: Copy,
+    {
+        self.with(Cell::get)
+    }
 }
 
 /// 写法同 `thread_local!`：`ui_local! { static X: T = 表达式; }`，
@@ -129,6 +136,7 @@ mod tests {
     #[test]
     fn behaves_like_thread_local() {
         assert_eq!(COUNT.with(Cell::get), 1);
+        assert_eq!(COUNT.get(), 1);
         COUNT.set(6);
         NAMES.with_borrow_mut(|v| v.push("b"));
         assert_eq!(NAMES.with_borrow(Vec::len), 2);

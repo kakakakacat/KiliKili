@@ -123,9 +123,17 @@ pub mod api {
         "https://api.live.bilibili.com/xlive/app-interface/v2/second/get_fav_tag";
     pub const LIVE_SET_FAV_TAG: &str =
         "https://api.live.bilibili.com/xlive/app-interface/v2/second/set_fav_tag";
+    // 关注的直播（#575，主账号），基线 `Api.liveFollow`。
+    pub const LIVE_FOLLOW: &str = "https://api.live.bilibili.com/xlive/web-ucenter/user/following";
     // 直播分区详情（#573）：同一父分区下的子分区（「推荐」槽位），基线
     // `Api.liveRoomAreaList`。
     pub const LIVE_ROOM_AREA_LIST: &str = "https://api.live.bilibili.com/room/v1/Area/getList";
+    // 首页直播卡片「不感兴趣」（#576，「推荐」槽位），基线 `Api.liveFeedback`。
+    pub const LIVE_FEEDBACK: &str =
+        "https://api.live.bilibili.com/xlive/app-interface/v2/index/feedback";
+    // 直播搜索（#574，「推荐」槽位），基线 `Api.liveSearch`。
+    pub const LIVE_SEARCH: &str =
+        "https://api.live.bilibili.com/xlive/app-interface/v2/search_live";
     // 取流槽位
     pub const PLAY_URL: &str = "/x/player/wbi/playurl";
     // 空间头部的充电排行、大航海与勋章墙（#467），基线 `Api.upowerRank` /
@@ -268,8 +276,8 @@ pub struct Session {
     /// 首次取数的闸门，见 [`Self::get`]。
     fetching: tokio::sync::Mutex<()>,
     credentials: Arc<CredentialStore>,
-    /// 设备 buvid：启动时从凭据存储取，没有就生成并存下。
-    device_buvid: String,
+    /// 设备 buvid：启动时从凭据存储取，没有就生成并存下；设置页可改（#616）。
+    device_buvid: Mutex<String>,
 }
 
 impl Session {
@@ -296,7 +304,7 @@ impl Session {
             cached: Mutex::new(None),
             fetching: tokio::sync::Mutex::new(()),
             credentials,
-            device_buvid,
+            device_buvid: Mutex::new(device_buvid),
         }
     }
 
@@ -389,8 +397,23 @@ impl Session {
 
     /// 设备 buvid（登录接口的 `buvid` / `local_id` 用它，基线
     /// `AnonymousAccount().buvid`）。
-    pub fn device_buvid(&self) -> &str {
-        &self.device_buvid
+    pub fn device_buvid(&self) -> String {
+        self.device_buvid
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// 改设备 buvid（设置页「buvid设置」，基线 `AnonymousAccount().buvid = …`）：
+    /// 存进凭据，已取到的会话一并换上，之后的请求立即用新值。
+    pub fn set_device_buvid(&self, buvid: String) {
+        self.credentials.update(|c| {
+            c.anonymous.device_buvid = Some(Redacted::new(buvid.clone()));
+        });
+        if let Some(anon) = self.lock().as_mut() {
+            anon.buvid.clone_from(&buvid);
+        }
+        *self.device_buvid.lock().unwrap_or_else(|e| e.into_inner()) = buvid;
     }
 
     pub fn credentials(&self) -> &Arc<CredentialStore> {
@@ -462,7 +485,7 @@ impl Session {
         let mixin_key = bili_api::nav::fetch_mixin_key(&transport, &ctx).await.ok();
         Anonymous {
             cookie,
-            buvid: self.device_buvid.clone(),
+            buvid: self.device_buvid(),
             mixin_key,
         }
     }
@@ -475,7 +498,7 @@ fn log_account() -> bool {
 
 /// 生成设备 buvid。系统随机源不可用时退回全零字节——那只会让所有这样的
 /// 设备共用一个 buvid（更容易被风控），不影响请求能否发出。
-fn generate_device_buvid() -> String {
+pub fn generate_device_buvid() -> String {
     let mut bytes = [0u8; 16];
     if let Err(e) = getrandom::fill(&mut bytes) {
         eprintln!("取随机数失败，设备 buvid 用全零：{e}");
@@ -539,9 +562,12 @@ mod tests {
         assert_eq!(slot(api::LIVE_LIKE_REPORT), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_CONTRIBUTION_RANK), AccountType::Main);
         assert_eq!(slot(api::LIVE_AREA_LIST), AccountType::Recommend);
+        assert_eq!(slot(api::LIVE_FOLLOW), AccountType::Main);
         assert_eq!(slot(api::LIVE_FAV_TAG), AccountType::Main);
         assert_eq!(slot(api::LIVE_SET_FAV_TAG), AccountType::Main);
         assert_eq!(slot(api::LIVE_ROOM_AREA_LIST), AccountType::Recommend);
+        assert_eq!(slot(api::LIVE_FEEDBACK), AccountType::Recommend);
+        assert_eq!(slot(api::LIVE_SEARCH), AccountType::Recommend);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);

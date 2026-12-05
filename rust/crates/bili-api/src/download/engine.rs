@@ -21,6 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bili_core::download_plan;
 use bili_core::play_plan::PlayPrefs;
+use bili_core::quality::{self, DownloadOptions};
 use bili_domain::download as rules;
 use bili_domain::download_task::{
     self as task, AfterTrack, DownloadQueue, DownloadStatus, ProgressThrottle, TrackStatus,
@@ -378,6 +379,59 @@ impl Engine {
     /// 接着下队首（基线 `nextDownload`）。
     pub fn next(&self) {
         next_download(&self.0);
+    }
+
+    /// 缓存面板打开时取一次流（#649）：列出这个视频实际有的档位，按设置里的
+    /// 默认画质 / 音质预选。取流参数同建任务后的取流（试看、视频类型按
+    /// 取流账号是否登录）。
+    ///
+    /// # Errors
+    /// 账号、签名或取流失败；宿主退回
+    /// [`bili_core::quality::fallback_download_options`]（[`Self::fallback_options`]）。
+    pub async fn panel_options(
+        &self,
+        avid: i64,
+        bvid: String,
+        cid: i64,
+    ) -> Result<DownloadOptions, String> {
+        let config = lock(&self.0.config).clone();
+        let auth = self.0.env.play_auth().await?;
+        let params = PlayUrlParams {
+            avid: Some(avid),
+            bvid: Some(bvid),
+            ep_id: None,
+            season_id: None,
+            cid,
+            qn: config.prefs.video_quality.max,
+            video_type: task::play_video_type(None, auth.logged_in),
+            try_look: task::play_try_look(auth.logged_in, config.p1080),
+            voice_balance: true,
+            language: None,
+            fallback: false,
+        };
+        let transport = ReqwestTransport::new(config.transport.clone());
+        let play = crate::client::fetch_play_url_supplemented(
+            &transport,
+            &auth.ctx,
+            &params,
+            &mut SystemEntropy,
+            &auth.mixin_key,
+            now_ms() / 1000,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(quality::download_options(
+            &play,
+            config.prefs.video_quality,
+            config.prefs.audio_quality,
+        ))
+    }
+
+    /// 取流失败时面板的选项：设置页的两张「偏好上限」表。
+    #[must_use]
+    pub fn fallback_options(&self) -> DownloadOptions {
+        let prefs = lock(&self.0.config).prefs.clone();
+        quality::fallback_download_options(prefs.video_quality, prefs.audio_quality)
     }
 
     /// 更新已完成的条目（#645，见 [`super::update::update_batch`]）：在运行时
@@ -1064,12 +1118,17 @@ mod tests {
 
         // 删掉当前那条：目录一并删掉；稿件目录里还有别的条目时只删条目目录。
         engine.delete(2, false);
-        // 任务先从列表里拿掉、目录随后才删（在运行时上），两样都等到。
-        let snap = settle(&engine, |s| {
-            s.tasks.len() == 1 && !root.join("7/c_2").exists()
-        })
-        .await;
+        // 出队先于删目录（同一个任务里），两样都等到。
+        let gone = root.join("7/c_2");
+        let snap = settle(&engine, |s| s.tasks.len() == 1 && !gone.exists()).await;
         assert_eq!(snap.tasks.len(), 1);
+        // 目录在后台任务里删，快照先变、目录后删：等目录真的没了再断言。
+        for _ in 0..200 {
+            if !root.join("7/c_2").exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         assert!(!root.join("7/c_2").exists());
         assert!(root.join("7/c_1/entry.json").is_file());
         assert!(events.load(Ordering::SeqCst) > 0);

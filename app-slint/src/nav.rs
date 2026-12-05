@@ -424,6 +424,11 @@ pub fn back() {
         crate::fav_panel::close();
         return;
     }
+    // 详情页的缓存面板（#649）。
+    if page == VIDEO_PAGE && crate::download::panel::is_open() {
+        crate::download::panel::close();
+        return;
+    }
     if crate::fav_detail::selecting(page) {
         crate::fav_detail::leave_select(page);
         return;

@@ -1,4 +1,4 @@
-// 根页底栏（#448 起，#700 按设计规格 v1.0 重做）：「首页 / 动态 / 消息 / 我的」，
+// 根页底栏（#448 起，#700 按设计规格 v1.0 重做）：「首页 / 动态 / 收藏 / 我的」，
 // 悬浮的 Liquid Glass 胶囊，手机与桌面都显示。
 //
 // 尺寸照规格「Liquid Glass 底栏」：手机 342 × 60、圆角 30，项 79.5 × 48、图标
@@ -21,7 +21,7 @@ struct GlassNavItem {
 }
 
 export component GlassNavBar inherits Rectangle {
-    // 0 首页、1 动态、2 消息、3 我的。
+    // 0 首页、1 动态、2 收藏、3 我的。
     in property <int> selected;
     // 手机档（窄于 600）：图标在上、文字在下。
     in property <bool> compact: true;
@@ -34,10 +34,12 @@ export component GlassNavBar inherits Rectangle {
     callback select(int);
 
     property <[GlassNavItem]> items: [
-        { label: "首页", icon: @image-url("icons/nav_home.svg"), selected-icon: @image-url("icons/nav_home_fill.svg") },
-        { label: "动态", icon: @image-url("icons/nav_dyn.svg"), selected-icon: @image-url("icons/nav_dyn_fill.svg") },
-        { label: "消息", icon: @image-url("icons/nav_msg.svg"), selected-icon: @image-url("icons/nav_msg_fill.svg") },
-        { label: "我的", icon: @image-url("icons/nav_mine.svg"), selected-icon: @image-url("icons/nav_mine_fill.svg") },
+        // 图标是设计稿的线性图标（离线包 kili-fig-build.js 的 paths，描边 1.75），
+        // 选中与否只换颜色。
+        { label: "首页", icon: @image-url("icons/kk_home.svg"), selected-icon: @image-url("icons/kk_home.svg") },
+        { label: "动态", icon: @image-url("icons/kk_activity.svg"), selected-icon: @image-url("icons/kk_activity.svg") },
+        { label: "收藏", icon: @image-url("icons/kk_star.svg"), selected-icon: @image-url("icons/kk_star.svg") },
+        { label: "我的", icon: @image-url("icons/kk_user.svg"), selected-icon: @image-url("icons/kk_user.svg") },
     ];
     property <length> pad: 6px;
     property <length> gap: 4px;
@@ -63,8 +65,10 @@ export component GlassNavBar inherits Rectangle {
 
     // 表面高光：上缘白 24% 渐隐。
     Rectangle {
+        y: 0;
+        height: root.height / 2;
         border-radius: root.border-radius;
-        background: @linear-gradient(180deg, #FFFFFF3D 0%, #FFFFFF00 60%);
+        background: @linear-gradient(180deg, #FFFFFF3D 0%, #FFFFFF00 100%);
     }
 
     // 水滴。`pos` 带 260 ms 缓动；`stretch` 在换项时先拉到 1.18、110 ms 后
@@ -117,50 +121,46 @@ export component GlassNavBar inherits Rectangle {
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         animate transform-scale-x, transform-scale-y { duration: 120ms; easing: ease-out; }
 
-        if root.compact: VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-            HorizontalLayout {
-                alignment: center;
-                Image {
-                    source: on ? item.selected-icon : item.icon;
-                    width: root.icon-size;
-                    height: root.icon-size;
-                    colorize: fg;
-                }
-            }
-
-            Text {
-                text: item.label;
-                height: Type.nav-label(true).line;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                font-size: Type.nav-label(true).size;
-                font-weight: Type.nav-label(true).weight;
-                color: fg;
-                animate color { duration: 100ms; }
-            }
+        // 手机：图标在胶囊 y 12、文字在 y 34（设计稿；项本身从 y 6 起）。
+        if root.compact: Image {
+            y: 6px;
+            source: on ? item.selected-icon : item.icon;
+            width: root.icon-size;
+            height: root.icon-size;
+            colorize: fg;
+        }
+        if root.compact: Text {
+            y: 28px;
+            width: parent.width;
+            height: Type.nav-label(true).line;
+            text: item.label;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: Type.nav-label(true).size;
+            font-weight: Type.nav-label(true).weight;
+            color: fg;
+            animate color { duration: 100ms; }
         }
 
-        if !root.compact: HorizontalLayout {
-            alignment: center;
-            spacing: 6px;
-            Image {
-                y: (parent.height - self.height) / 2;
-                source: on ? item.selected-icon : item.icon;
-                width: root.icon-size;
-                height: root.icon-size;
-                colorize: fg;
-            }
-
-            Text {
-                text: item.label;
-                vertical-alignment: center;
-                font-size: Type.nav-label(false).size;
-                font-weight: Type.nav-label(false).weight;
-                color: fg;
-                animate color { duration: 100ms; }
-            }
+        // 桌面：图标在项内 x 22、文字在 x 46（设计稿）。
+        if !root.compact: Image {
+            x: 22px;
+            y: (parent.height - self.height) / 2;
+            source: on ? item.selected-icon : item.icon;
+            width: root.icon-size;
+            height: root.icon-size;
+            colorize: fg;
+        }
+        if !root.compact: Text {
+            x: 46px;
+            height: Type.nav-label(false).line;
+            y: (parent.height - self.height) / 2;
+            text: item.label;
+            vertical-alignment: center;
+            font-size: Type.nav-label(false).size;
+            font-weight: Type.nav-label(false).weight;
+            color: fg;
+            animate color { duration: 100ms; }
         }
 
         // 角标贴在图标右上角。

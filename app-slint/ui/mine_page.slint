@@ -19,6 +19,7 @@
 import { Design, Type } from "design.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { Login } from "login_page.slint";
+import { Whisper } from "whisper_page.slint";
 import { Panel, ToolSquare, GhostIcon, RootTopBar, PageTitle, GroupHeader, ProgressTrack, DurationTag, AccentButton, ListRow, HistoryLink, TopAvatar } from "page_head.slint";
 
 // 横条里的一张卡片。四种横条共用：收藏夹只用标题、副标题与封面。
@@ -943,6 +944,16 @@ export component MinePage inherits Rectangle {
         search => {
             root.search();
         }
+        // 消息（#553）：底栏没有消息，入口放在「我的」顶栏（#700），登录才有；
+        // 角标规则同原入口（`Whisper.badge-*`）。稿里没有这个按钮。
+        if root.compact && Whisper.logged-in: ToolSquare {
+            icon: @image-url("icons/dm_bell.svg");
+            badge: Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "";
+            dot: Whisper.badge-shown && !Whisper.badge-number;
+            clicked => {
+                Whisper.open();
+            }
+        }
         if root.compact: ToolSquare {
             icon: @image-url("icons/dm_search.svg");
             clicked => {
@@ -953,6 +964,15 @@ export component MinePage inherits Rectangle {
             icon: @image-url("icons/dm_history.svg");
             clicked => {
                 Mine.action(1);
+            }
+        }
+        if !root.compact && Whisper.logged-in: GhostIcon {
+            icon: @image-url("icons/dm_bell.svg");
+            size: 19px;
+            badge: Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "";
+            dot: Whisper.badge-shown && !Whisper.badge-number;
+            clicked => {
+                Whisper.open();
             }
         }
         if !root.compact && !root.guest: HistoryLink {

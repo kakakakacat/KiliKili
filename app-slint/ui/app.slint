@@ -91,6 +91,8 @@ import { MatchInfoPage, BubblePage, MatchFeed, BubbleFeed } from "match_bubble.s
 export { MatchFeed, BubbleFeed, BubbleRow } from "match_bubble.slint";
 import { MusicDetailPage, MusicVideosPage, MusicFeed, MusicVideos } from "music_page.slint";
 export { MusicFeed, MusicVideos, MusicArtist, MusicTick } from "music_page.slint";
+import { PgcReviewPage, PgcReview } from "pgc_review.slint";
+export { PgcReview, PgcReviewRow } from "pgc_review.slint";
 import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
@@ -659,6 +661,8 @@ export component AppWindow inherits Window {
             MusicFeed.refresh();
         } else if page == 111 {
             MusicVideos.retry();
+        } else if page == 116 {
+            PgcReview.refresh();
         } else if page == 45 {
             SpaceDyn.refresh(1);
         } else if page == 50 {
@@ -1343,6 +1347,14 @@ export component AppWindow inherits Window {
             // 使用该 BGM 的视频（#655）：常驻，点进视频再返回时列表与滚动位置还在。
             MusicVideosPage {
                 visible: page == 111;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 番剧点评（#658）：常驻，从点评点进空间 / 专栏再返回时列表与滚动位置还在。
+            PgcReviewPage {
+                visible: page == 116;
                 back => {
                     root.back();
                 }

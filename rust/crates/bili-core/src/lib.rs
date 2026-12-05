@@ -16,6 +16,7 @@ pub mod match_view;
 pub mod media_kit_port;
 pub mod media_select;
 pub mod music_view;
+pub mod pgc_review_view;
 pub mod play_plan;
 pub mod playback;
 pub mod player_session;

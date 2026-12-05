@@ -1,8 +1,9 @@
 //! 外观设置（#622，对应 Flutter `lib/pages/setting/models/style_settings.dart`）。
 //!
-//! 项的有无、顺序、默认值与平台显隐照基线。主题模式、纯黑主题、应用主题、
-//! App 字体设置与屏幕帧率（只 Android）是 #623 的范围，这里先占着位置，点了
-//! 提示随 #623。「首页标签页」「Navbar编辑」进 [`super::bar_set`]（页号 88）。
+//! 项的有无、顺序、默认值与平台显隐照基线。「首页标签页」「Navbar编辑」进
+//! [`super::bar_set`]（页号 88）；「应用主题」「App字体设置」「屏幕帧率」（只
+//! Android）是 #623 的三个子页（[`super::theme_pick`]、[`super::font_pick`]、
+//! [`super::display_mode`]）。
 //!
 //! 改了之后在哪生效（Slint 已有对应能力的）：
 //!
@@ -13,7 +14,9 @@
 //!   标记与消息未读类型：立刻重查（[`crate::whisper::badge_settings_changed`]）；
 //! - 用户页默认展示 TAB、显示 UP 主页小店 TAB：下次打开空间（[`crate::space`]）；
 //! - 气泡提示不透明度：下一条提示（[`crate::toast`]）；
-//! - 我的页卡片：「我的」页下次刷新（[`crate::mine`]）。
+//! - 我的页卡片：「我的」页下次刷新（[`crate::mine`]）；
+//! - 主题模式、纯黑主题、应用主题：立刻（[`crate::theme`]）；App 字体：点「确定」
+//!   后立刻（[`crate::fonts::apply_app_font`]）。
 //!
 //! 其余项 Slint 还没有对应的界面或能力（窗口标题栏、托盘、横屏适配、侧栏、
 //! 界面缩放、首页切换动画 / 刷新按钮、页面过渡动画、平板导航栏、MD3 / 悬浮
@@ -85,11 +88,6 @@ fn switch(key: &'static str) -> Kind {
 
 fn normal(tap: fn()) -> Kind {
     Kind::Normal { tap: Some(tap) }
-}
-
-/// #623 的项：先占位。
-fn pending() {
-    super::toast("主题、字体与帧率设置随 #623 迁移");
 }
 
 fn label_of(table: &[(i64, &'static str)], v: i64) -> &'static str {
@@ -174,7 +172,7 @@ pub fn items() -> Vec<Item> {
             .subtitle("开启后底栏与顶栏被替换，且相关设置失效"),
         Item::new("隐藏侧边栏文字", switch("hideSideBarLabel"))
             .subtitle("仅显示图标，减少侧边栏占用宽度"),
-        Item::new("App字体设置", normal(pending)).subtitle("点击设置"),
+        Item::new("App字体设置", normal(super::font_pick::open)).subtitle("点击设置"),
         Item::new(
             "界面缩放",
             Kind::Slider {
@@ -327,9 +325,18 @@ pub fn items() -> Vec<Item> {
         .subtitle("自定义气泡提示(Toast)不透明度")
         .trailing(|s| format!("{:.1}", s.double("defaultToastOp")))
         .toast("设置成功"),
-        Item::new("主题模式", normal(pending)),
-        Item::new("纯黑主题", normal(pending)),
-        Item::new("应用主题", normal(pending)),
+        Item::new(
+            "主题模式",
+            Kind::Popup {
+                key: "themeMode",
+                labels: &super::theme_pick::MODES,
+            },
+        )
+        .on_change(crate::theme::reload),
+        // 基线只在深色（或播放页深色）时重建主题；这里两套都在，直接重算。
+        Item::new("纯黑主题", switch("isPureBlackTheme")).on_change(crate::theme::colors_changed),
+        Item::new("应用主题", normal(super::theme_pick::open))
+            .subtitle_with(super::theme_pick::subtitle),
         Item::new(
             "我的页卡片",
             Kind::OrderedMultiSelect {
@@ -358,7 +365,7 @@ pub fn items() -> Vec<Item> {
             .subtitle("开启后在主页任意tab按返回键都直接退出，关闭则先回到Navbar的第一个tab"),
     ]);
     if ANDROID {
-        items.push(Item::new("屏幕帧率", normal(pending)));
+        items.push(Item::new("屏幕帧率", normal(super::display_mode::open)));
     }
     items
 }

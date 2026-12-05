@@ -13,7 +13,7 @@
 //!   提示「null cid」，基线同）；下载标记随引擎事件刷新。
 //! - **缓存全部**：确认后按列表顺序建，多 P 的那一集展开成各 P。
 //! - **缓存字幕/分段**：设置项 `cachePlayInfo`（默认开），改完同步给引擎。
-//! - **查看缓存**：离线缓存页随 #650，先提示。
+//! - **查看缓存**：进离线缓存页（#650）。
 //! - 番剧 / 课程：Slint 还没有番剧详情页，这一支随番剧详情页再接。
 //! - 蜂窝网络提示：基线只在移动端显示，桌面不显示；移动端随 #448。
 //!
@@ -101,7 +101,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
             app.global::<DownloadPanel>().set_confirming(false);
         }
     });
-    ui.on_view_cache(|| toast("「离线缓存」还没迁移到这个版本"));
+    ui.on_view_cache(|| {
+        // 基线 `Get.to(DownloadPage)`：面板留着，返回时还在。
+        if let Some(app) = window() {
+            app.invoke_open_page(super::pages::OFFLINE_PAGE);
+        }
+    });
     ui.on_close(close);
     STATE.set(Some(State {
         window: app.as_weak(),

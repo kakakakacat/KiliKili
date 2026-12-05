@@ -155,7 +155,8 @@
 //! - 离线缓存（#643，`download.rs`）：`download-scan` 扫下载目录并打印分组、
 //!   `download-path=<目录>` 设缓存路径后重扫、`download-path-reset` 回默认后重扫。
 //!   详情页缓存面板（#649）：`download-panel`、`download-panel-tap=n` 等，见
-//!   `download/panel.rs`。
+//!   `download/panel.rs`。离线缓存页（#650）：`offline`、`offline-tap=n`、
+//!   `downloading`、`offline-search=关键字` 等，见 `download/pages.rs`。
 //! - 话题（#496）：`topic=<话题 id>`、`topic-sort=k`、`topic-unfold`、
 //!   `topic-action=k`（0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人）；
 //!   话题推荐 `topic-rcmd`、`topic-rcmd-open=n`；`dyn-topic=n` 点第 n 条卡片的
@@ -554,6 +555,9 @@ fn schedule_nav(app: &AppWindow) {
             } else if action.starts_with("download-") {
                 // 离线缓存目录（#643）。
                 download::debug_run(&action);
+            } else if action.starts_with("offline") || action == "downloading" {
+                // 离线缓存页、正在缓存页与搜索页（#650）。
+                download::pages::debug_run(&action);
             } else if let Some(id) = action.strip_prefix("live=") {
                 // 直播间（#566）。
                 if let Ok(id) = id.parse() {

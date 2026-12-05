@@ -41,12 +41,15 @@
 //! 评论设置是第 5 类（[`reply`]，#621；第 6 行起在 Android 上多一行「哔哩发评反诈」），
 //! 动态设置是第 6 类（[`dynamics`]，#621；`settings-tap=0` 打开检查周期输入框）。
 //! 外观设置是第 7 类（[`style`]，#622），它的「首页标签页」「Navbar编辑」进
-//! [`bar_set`]（页号 88），调试入口 `settings-bar…`。
+//! [`bar_set`]（页号 88），调试入口 `settings-bar…`。其它设置是第 8 类
+//! （[`extra`]，#624；桌面端第 0 行是「退出时最小化」），`settings-field=k:文本`
+//! 填「设置代理」对话框的第 k 个输入框。
 
 mod bar_set;
 mod dm;
 pub mod dm_block;
 mod dynamics;
+mod extra;
 mod fs_sc;
 pub mod item;
 mod play;
@@ -56,13 +59,14 @@ mod reply;
 mod speed;
 mod style;
 mod video;
+mod webdav;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use bili_domain::settings::{SettingType, SettingValue, Settings, control, spec};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::session::Session;
@@ -197,6 +201,13 @@ enum Dialog {
         targets: Vec<privacy::BuvidTarget>,
         model: Rc<VecModel<SettingBuvidRow>>,
     },
+    /// 几个带标题的输入框（「设置代理」的 host / port，[`extra`]）：与 buvid 框
+    /// 同一套界面（没有「随机」），「确定」关框、按行把输入交给 `on_ok`。
+    Fields {
+        title: &'static str,
+        model: Rc<VecModel<SettingBuvidRow>>,
+        on_ok: fn(Vec<String>),
+    },
 }
 
 struct State {
@@ -250,6 +261,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         }
     });
     ui.on_search(|| toast("设置搜索还没迁移到这个版本"));
+    webdav::install(app);
     ui.on_switch_account(|| {
         if let Some(app) = window() {
             app.invoke_open_page(crate::accounts::ACCOUNTS_PAGE);
@@ -357,6 +369,7 @@ fn items_of(category: usize) -> Vec<Item> {
         5 => reply::items(),
         6 => dynamics::items(),
         7 => style::items(),
+        8 => extra::items(),
         DEMO => demo_items(),
         _ => Vec::new(),
     }
@@ -371,6 +384,9 @@ fn select(i: usize) {
         s.items = items_of(i);
         s.dialog = Dialog::None;
     });
+    if i == webdav::CATEGORY {
+        webdav::open();
+    }
     render();
 }
 
@@ -392,7 +408,7 @@ fn render() {
         let settings = s.store.settings();
         ui.set_current(i32::try_from(s.current).unwrap_or(0));
         ui.set_pane_title(category_title(s.current).into());
-        let placeholder = if s.items.is_empty() {
+        let placeholder = if s.items.is_empty() && s.current != webdav::CATEGORY {
             let issue = CATEGORIES.get(s.current).map_or("", |c| c.2);
             format!(
                 "「{}」还没迁移到这个版本（{issue}）",
@@ -669,6 +685,10 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
         Dialog::Buvid { .. } => {
             kind = 10;
             "buvid".clone_into(&mut title);
+        }
+        Dialog::Fields { title: t, .. } => {
+            kind = 11;
+            (*t).clone_into(&mut title);
         }
     }
     ui.set_dialog(kind);
@@ -1059,6 +1079,9 @@ fn dialog_ok() {
         Dialog::Prompt { on_ok, .. } => on_ok(input_text()),
         Dialog::Input { row } => input_ok(row),
         Dialog::Buvid { targets, model } => privacy::save(&targets, &model),
+        Dialog::Fields { model, on_ok, .. } => {
+            on_ok(model.iter().map(|r| r.text.to_string()).collect());
+        }
         Dialog::CustomInput { row } => {
             let Some(key) = row_key(row) else { return };
             // 基线 `int.parse` 失败时提示异常、框不关。
@@ -1295,6 +1318,9 @@ pub fn debug_run(action: &str) -> bool {
         return false;
     };
     let arg = |p: &str| rest.strip_prefix(p);
+    if let Some(r) = arg("-webdav") {
+        return webdav::debug_run(r);
+    }
     if let Some(r) = arg("-speed") {
         return speed::debug_run(r);
     }
@@ -1363,6 +1389,12 @@ pub fn debug_run(action: &str) -> bool {
             && let Ok(k) = k.parse()
         {
             privacy::set_row(k, t);
+        }
+    } else if let Some(v) = arg("-field=") {
+        if let Some((k, t)) = v.split_once(':')
+            && let Ok(k) = k.parse()
+        {
+            extra::set_field(k, t);
         }
     } else {
         return false;

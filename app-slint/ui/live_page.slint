@@ -5,8 +5,10 @@
 // 与 Flutter 版的差别：
 //
 // - 两行标签固定在网格上方，不随列表滚走。Flutter 是 SliverPinnedHeader，
-//   滚动后同样钉在顶部；只是「我的关注」区块会先滚走——那个区块未登录时
-//   服务端不下发，随账号模块（4）再做，到时再改成随列表滚动的头部。
+//   滚动后同样钉在顶部。
+// - 「我的关注」区块（#575）是网格的列表头、随列表滚走；Flutter 里它在分区
+//   入口**上方**、滚走后入口钉住，这里因为入口固定在网格上方，区块落在入口
+//   **下方**。列表首屏失败或为空（整页报错 / 空态）时区块不显示。
 // - 标签行用 Flickable 横向拖动；鼠标滚轮在 Slint 的 Flickable 上是竖直
 //   方向，所以桌面上要拖动或用触控板横滑。
 // - 「游戏赛事」（#576）：基线是应用内网页（模块 11 的 webview），这里交给
@@ -24,6 +26,14 @@ export struct LiveFeedbackGroup {
     title: string,
     subtitle: string,
     reasons: [string],
+}
+
+// 「我的关注」横条里的一个人（#575）。
+export struct LiveFollowUp {
+    name: string,
+    face: image,
+    // 头像地址；图回来时 Rust 按它对上这一格。
+    face-url: string,
 }
 
 // 由 Rust（src/feeds.rs）写入。
@@ -53,6 +63,18 @@ export global LiveFeed {
     callback toggle-first-frame();
     // 「全部标签」（#572）。
     callback open-areas();
+    // 「我的关注」区块（#575）：首页推荐首屏（或分区下刷新时另取的入口）带回
+    // `my_idol_v1` 才显示；未登录服务端不下发。
+    in property <bool> follow-shown;
+    // 正在直播的关注数（基线 `totalCount`）。
+    in property <int> follow-total;
+    in property <[LiveFollowUp]> follow-ups;
+    // 区块换了数据时自增，横条回到最左（基线 `followController.jumpToTop`）。
+    in property <int> follow-token;
+    // 点头像进直播间、长按 / 右键进空间、「查看更多」与末尾「>」进关注的直播页。
+    callback follow-room(int);
+    callback follow-space(int);
+    callback open-follow();
     // 「游戏赛事」（#576）。
     callback open-match();
     // 卡片「不感兴趣」（#576）：点第 i 张卡的 ⋮ 打开对话框，点第 g 组第 r 个
@@ -227,6 +249,213 @@ export component IconToggle inherits Rectangle {
     }
 }
 
+// 点一下与长按（右键直接算长按）分开报（基线 GestureDetector 的
+// onTap / onLongPress / onSecondaryTap）。
+component PressArea inherits TouchArea {
+    callback tapped();
+    callback held();
+    property <bool> armed;
+    property <bool> swallow;
+    mouse-cursor: pointer;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            self.armed = true;
+        } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+            self.held();
+        } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+            self.armed = false;
+        }
+    }
+    moved => {
+        self.armed = false;
+    }
+    clicked => {
+        if self.swallow {
+            self.swallow = false;
+        } else {
+            self.tapped();
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow = true;
+            root.held();
+        }
+    }
+}
+
+// 横条里的一个人：宽 65 + 右边 5，主题色细圈里 45 的头像，下面 12 号昵称
+// （基线 `_buildFollowBody`）。
+component FollowAvatar inherits Rectangle {
+    in property <LiveFollowUp> item;
+    callback tapped();
+    callback held();
+    width: 70px;
+    VerticalLayout {
+        width: 65px;
+        spacing: 6px;
+        alignment: start;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 52px;
+                height: 52px;
+                border-radius: 26px;
+                border-width: 1.5px;
+                border-color: Theme.primary;
+                Rectangle {
+                    x: 3.5px;
+                    y: 3.5px;
+                    width: 45px;
+                    height: 45px;
+                    border-radius: 22.5px;
+                    clip: true;
+                    background: Theme.secondary-container;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.item.face;
+                        image-fit: cover;
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: root.item.name;
+            font-size: 12px;
+            color: Theme.on-surface;
+            overflow: elide;
+            horizontal-alignment: center;
+        }
+    }
+
+    PressArea {
+        width: 65px;
+        x: 0;
+        tapped => {
+            root.tapped();
+        }
+        held => {
+            root.held();
+        }
+    }
+}
+
+// 首页直播的「我的关注」区块（基线 `_buildFollowList` / `_buildFollowBody`）：
+// 「我的关注  N人正在直播」+「查看更多」，有人时下面一条可横向拖动的头像条，
+// 总数比下发的多时末尾一个「>」圆钮。
+export component LiveFollowHeader inherits Rectangle {
+    property <bool> has: LiveFeed.follow-ups.length > 0;
+    property <bool> more: LiveFeed.follow-total > LiveFeed.follow-ups.length;
+    // 有人时标题行上下各 8，否则只有上 8（基线的 padding）；头像条高 60 + 12。
+    out property <length> needed: 8px + 20px + (has ? 8px + 72px : 0px);
+    // 不放进同一个 VerticalLayout：Flickable 的首选宽度会把整列收窄到内容宽。
+    HorizontalLayout {
+        x: 12px;
+        y: 8px;
+        width: root.width - 24px;
+        height: 20px;
+        Text {
+            text: "我的关注  ";
+            font-size: 14px;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: LiveFeed.follow-total;
+            font-size: 13px;
+            color: Theme.primary;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: "人正在直播";
+            font-size: 13px;
+            color: Theme.outline;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        // 基线 `moreTextButton`：「查看更多」+ 22 的右箭头。
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            Text {
+                text: "查看更多";
+                font-size: 14px;
+                color: Theme.outline;
+                vertical-alignment: center;
+            }
+
+            Image {
+                source: @image-url("icons/chevron_right.svg");
+                colorize: Theme.outline;
+                width: 22px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    LiveFeed.open-follow();
+                }
+            }
+        }
+    }
+
+    if has: Flickable {
+        x: 12px;
+        y: 36px;
+        width: root.width - 24px;
+        height: 72px;
+        property <int> token: LiveFeed.follow-token;
+        changed token => {
+            self.content-x = 0;
+        }
+        content-width: (LiveFeed.follow-ups.length + (more ? 1 : 0)) * 70px;
+        content-height: self.height;
+        for item[i] in LiveFeed.follow-ups: FollowAvatar {
+            x: i * 70px;
+            y: 0;
+            height: 72px;
+            item: item;
+            tapped => {
+                LiveFeed.follow-room(i);
+            }
+            held => {
+                LiveFeed.follow-space(i);
+            }
+        }
+        if more: Rectangle {
+            x: LiveFeed.follow-ups.length * 70px + 15px;
+            // 基线 `Alignment(0, -0.3)`：(72 - 40) × 0.35。
+            y: 11.2px;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: Theme.on-inverse-surface;
+            Image {
+                source: @image-url("icons/chevron_right.svg");
+                colorize: Theme.on-surface-variant;
+                width: 24px;
+                height: 24px;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    LiveFeed.open-follow();
+                }
+            }
+        }
+    }
+}
+
 export component LivePage inherits Rectangle {
     // 调试出图用（KK_SCROLL）。
     public function scroll-pages(n: int) {
@@ -305,6 +534,15 @@ export component LivePage inherits Rectangle {
             footer: LiveFeed.footer;
             footer-error: LiveFeed.footer-error;
             scroll-top-token: LiveFeed.scroll-top-token;
+            header-height: LiveFeed.follow-shown ? follow.needed : 0px;
+            follow := LiveFollowHeader {
+                x: 0;
+                y: 0;
+                width: grid.width;
+                visible: LiveFeed.follow-shown;
+                height: LiveFeed.follow-shown ? self.needed : 0px;
+            }
+
             load-more => {
                 LiveFeed.load-more();
             }

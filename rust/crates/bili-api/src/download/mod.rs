@@ -4,6 +4,7 @@
 //!   `downloadBangumi` 填条目字段；
 //! - 选档：`bili_core::download_plan`，结果经 [`apply_plan`] 写进条目、
 //!   变成 `index.json`；
+//! - 详情页的缓存面板列哪些行、点了建哪些任务：[`panel`]（#649）；
 //! - 排队、取弹幕、取流、Range 下载、进度、取消与删除：[`engine`]（要网络栈，
 //!   随 `reqwest-transport` 特性）；
 //! - 附属资源（字幕、看点）与各项「更新」：[`update`]（#645）。
@@ -17,6 +18,7 @@
 
 #[cfg(feature = "reqwest-transport")]
 pub mod engine;
+pub mod panel;
 #[cfg(feature = "reqwest-transport")]
 pub mod update;
 

@@ -199,6 +199,30 @@ pub fn bar_saved(rows: &[(usize, bool)]) -> Vec<i64> {
         .collect()
 }
 
+/// 系统的横向滑动阈值（基线 `deviceTouchSlop`：平台没给 `physicalTouchSlop`
+/// 时取 Flutter 的 `kTouchSlop`）。Slint 宿主取不到平台值，一律按它。
+pub const DEVICE_TOUCH_SLOP: f64 = 18.0;
+
+/// 「横向滑动阈值」的当前值（基线 `Pref.touchSlopH`，没存过是系统值 + 6）。
+#[must_use]
+pub fn touch_slop_h(s: &super::Settings) -> f64 {
+    s.opt_double("touchSlopH")
+        .unwrap_or(DEVICE_TOUCH_SLOP + 6.0)
+}
+
+/// 刷新滑动距离（基线 `refreshDragExtent = (displacement + kIndicatorSize) *
+/// _kDragSizeFactorLimit`，指示器 49、系数 1.5）。
+#[must_use]
+pub fn refresh_drag_extent(displacement: f64) -> f64 {
+    (displacement + 49.0) * 1.5
+}
+
+/// 代理端口输入框只收数字（基线 `FilteringTextInputFormatter.digitsOnly`）。
+#[must_use]
+pub fn digits_only(text: &str) -> String {
+    text.chars().filter(char::is_ascii_digit).collect()
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::float_cmp)]
 mod tests {
@@ -224,6 +248,8 @@ mod tests {
         assert_eq!(parse_decimal("1e3"), None);
         assert_eq!(decimal_text(4.0), "4.0");
         assert_eq!(decimal_text(16.5), "16.5");
+        assert_eq!(digits_only(" 8a8-88 "), "8888");
+        assert!((refresh_drag_extent(40.0) - 133.5).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -328,5 +354,13 @@ mod tests {
             vec![(2, true), (0, true), (1, false), (3, false)]
         );
         assert_eq!(bar_saved(&[(2, true), (0, false), (1, true)]), vec![2, 1]);
+    }
+
+    #[test]
+    fn touch_slop_defaults_to_device_plus_six() {
+        let mut s = super::super::Settings::new(super::super::HostPlatform::current());
+        assert!((touch_slop_h(&s) - 24.0).abs() < f64::EPSILON);
+        assert!(s.set("touchSlopH", 10.5).is_ok());
+        assert!((touch_slop_h(&s) - 10.5).abs() < f64::EPSILON);
     }
 }

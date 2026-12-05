@@ -76,8 +76,10 @@ fn badge_mode() -> MsgBadgeMode {
     crate::store::current_settings().msg_badge_mode()
 }
 
-/// 「收到的赞」开关（基线 `Pref.disableLikeMsg` 默认关）。
-const DISABLE_LIKE: bool = false;
+/// 消息页禁用「收到的赞」（基线 `Pref.disableLikeMsg` 默认关；其它设置，#624）。
+fn disable_like() -> bool {
+    crate::store::current_settings().bool("disableLikeMsg")
+}
 
 /// 「新增粉丝」网页（基线在应用内 webview 打开，这里交给浏览器）。
 const NEW_FANS_URL: &str = "https://www.bilibili.com/h5/follow/newFans?navhide=1";
@@ -320,7 +322,7 @@ fn vc_context(session: &Session) -> Result<RequestContext, DomainError> {
 pub fn check_badge(force: bool) {
     let job = with_state(|s| {
         let plan = if logged_in(s) {
-            im_list::msg_badge_plan(badge_types(), badge_mode(), DISABLE_LIKE)
+            im_list::msg_badge_plan(badge_types(), badge_mode(), disable_like())
         } else {
             None
         };
@@ -521,7 +523,8 @@ fn feed_loaded(generation: u64, result: Result<MsgFeedUnread, DomainError>) {
         }
         match result {
             Ok(u) => {
-                let counts = MSG_FEED_ENTRIES.map(|e| e.unread(&u, DISABLE_LIKE));
+                let disabled = disable_like();
+                let counts = MSG_FEED_ENTRIES.map(|e| e.unread(&u, disabled));
                 publish_feed(s, counts);
                 None
             }
@@ -542,7 +545,7 @@ fn entry(i: i32) {
     else {
         return;
     };
-    if !e.enabled(DISABLE_LIKE) {
+    if !e.enabled(disable_like()) {
         toast("已禁用");
         return;
     }

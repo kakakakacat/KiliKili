@@ -53,6 +53,11 @@ export component FeedGrid inherits Rectangle {
     // 打开后，没有 BV 号的卡片点了喊 `tapped(下标)`（直播卡，#573）。
     in property <bool> tappable;
     callback tapped(int);
+    // 列表头（#575 首页直播的「我的关注」）：子元素摆在第一行卡片之前、随列表
+    // 滚动，高度由使用处给；0 表示没有。只在列表有卡片时显示。ListView 只
+    // 认一个 `for`，所以列表里第一行多让出这段高度，子元素叠在列表上方、跟着
+    // `content-y` 移动；滚轮落在列表头上时转给列表。
+    in property <length> header-height: 0px;
     changed capacity => {
         capacity-changed(capacity);
     }
@@ -132,9 +137,10 @@ export component FeedGrid inherits Rectangle {
 
     list := ListView {
         visible: phase == FeedPhase.ready && items.length > 0;
-        // 页脚占最后一行。
+        // 页脚占最后一行；第一行顶上让出列表头。
         for r in rows + 1: Rectangle {
-            height: r < rows ? cell-h + gap-y : 64px;
+            property <length> head: r == 0 ? header-height : 0px;
+            height: head + (r < rows ? cell-h + gap-y : 64px);
 
             if r < rows: Rectangle {
                 for c in cols: CoverCard {
@@ -149,13 +155,15 @@ export component FeedGrid inherits Rectangle {
                         root.more(r * cols + c);
                     }
                     x: pad + c * (cell-w + gap-x) + margin;
-                    y: top;
+                    y: head + top;
                     width: cell-w - 2 * margin;
                     height: cell-h - 2 * margin;
                 }
             }
 
             if r == rows: Rectangle {
+                y: head;
+                height: 64px;
                 Text {
                     text: footer == FooterPhase.loading ? "加载中…"
                         : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
@@ -181,6 +189,26 @@ export component FeedGrid inherits Rectangle {
         }
         changed visible-height => {
             maybe-load-more();
+        }
+    }
+
+    // 列表头（见 `header-height`）：不吃点击的透明层里跟着列表滚。
+    Rectangle {
+        visible: header-height > 0 && list.visible;
+        clip: true;
+        header-box := Rectangle {
+            x: 0;
+            y: list.content-y;
+            width: root.width;
+            height: header-height;
+            TouchArea {
+                scroll-event(e) => {
+                    list.content-y = max(list.visible-height - list.content-height, min(0px, list.content-y + e.delta-y));
+                    accept
+                }
+            }
+
+            @children
         }
     }
 }

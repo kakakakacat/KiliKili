@@ -302,8 +302,9 @@ pub fn check_status(status: u16) -> Result<(), DomainError> {
 /// 由调用方按请求传入而非在 Rust 侧读配置：这些开关的真相源是 Dart 的
 /// `Pref`（用户在设置页改的就是它），Rust 再存一份就会出现「设置改了但
 /// Rust 路径还用旧值」的问题——与凭据不落 Rust 是同一个理由。
-/// Slint 宿主的设置已在 Rust（#610），由 [`TransportConfig::from_settings`]
-/// 从当前设置装配，同样每次按请求传入。
+/// Slint 宿主的设置已在 Rust（#610）：启动时由 [`TransportConfig::from_settings`]
+/// 从设置装配一次，经 [`TransportConfig::install_default`] 定为本进程的默认值
+/// （#624，同基线「重启生效」）。
 ///
 /// 默认值刻意与基线的默认值一致，见各字段注释。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -364,8 +365,25 @@ impl TransportConfig {
     }
 }
 
-impl Default for TransportConfig {
-    fn default() -> Self {
+/// 进程级的默认配置，见 [`TransportConfig::install_default`]。
+static PROCESS_DEFAULT: std::sync::OnceLock<TransportConfig> = std::sync::OnceLock::new();
+
+impl TransportConfig {
+    /// 宿主启动时按用户设置定下本进程的默认配置（#624），此后
+    /// [`TransportConfig::default`] 都返回它。只认第一次，之后的调用返回 `false`。
+    ///
+    /// 为什么是进程级的一次性默认值而不是逐个请求传：基线的 Dio 在启动时按
+    /// `Pref` 建一次（`Request()`），重试、代理、证书、HTTP/2 都是「重启生效」；
+    /// 宿主里有两百多处 `TransportConfig::default()`，逐处改成从设置装配既容易
+    /// 漏掉以后新加的调用点，也会让这些开关变成立即生效、与基线不一致。
+    /// 没装过（单测、别的宿主）时仍是基线默认值。
+    pub fn install_default(config: Self) -> bool {
+        PROCESS_DEFAULT.set(config).is_ok()
+    }
+
+    /// 基线默认值（不看 [`TransportConfig::install_default`]）。
+    #[must_use]
+    pub fn baseline() -> Self {
         Self {
             retry_count: 2,
             retry_delay_ms: 500,
@@ -374,6 +392,17 @@ impl Default for TransportConfig {
             // 与基线 `Pref.enableHttp2` 的默认值（false）对应。
             http1_only: true,
         }
+    }
+}
+
+impl Default for TransportConfig {
+    /// 进程装过默认配置（[`TransportConfig::install_default`]）就用它，否则是
+    /// [`TransportConfig::baseline`]。
+    fn default() -> Self {
+        PROCESS_DEFAULT
+            .get()
+            .cloned()
+            .unwrap_or_else(Self::baseline)
     }
 }
 
@@ -389,7 +418,7 @@ mod tests {
         let mut s = Settings::new(HostPlatform::current());
         assert_eq!(
             TransportConfig::from_settings(&s),
-            TransportConfig::default()
+            TransportConfig::baseline()
         );
         s.set("systemProxyHost", "127.0.0.1").unwrap();
         s.set("systemProxyPort", "8888").unwrap();

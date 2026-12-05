@@ -2191,6 +2191,7 @@ pub fn debug_run(app: &AppWindow, action: &str) {
     if send::debug_run(app, action)
         || rank::debug_run(action)
         || dm_block::debug_run(action)
+        || crate::feeds::live_follow::debug_run(action)
         || crate::feeds::live_area::debug_run(action)
         || crate::feeds::live_area_detail::debug_run(action)
         || crate::feeds::live_feedback::debug_run(action)

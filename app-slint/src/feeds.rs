@@ -598,8 +598,8 @@ fn activate_live() {
     }
 }
 
-/// 「游戏赛事」（#576）。基线是应用内网页（`/webview`，移动端 UA）；Slint
-/// 宿主没有内嵌浏览器（模块 11），交给系统浏览器打开同一个地址。
+/// 「游戏赛事」（#576）。基线是应用内网页（`/webview`，移动端 UA），走
+/// [`crate::link::webview`]。
 fn open_match() {
     let Some(app) = window() else { return };
     let dark = app.global::<crate::Theme>().get_dark();
@@ -608,10 +608,7 @@ fn open_match() {
         if dark { 2 } else { 1 },
         i32::from(dark)
     );
-    if let Err(e) = webbrowser::open(&url) {
-        eprintln!("[live] 打开 {url} 失败：{e}");
-        crate::toast::show(&app, "打开失败", false);
-    }
+    crate::link::webview(&url);
 }
 
 fn window() -> Option<AppWindow> {

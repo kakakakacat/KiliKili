@@ -44,7 +44,6 @@ use bili_domain::dyn_card::{DynBlocked, DynCount, DynStat};
 use bili_domain::dynamic::ArticleList;
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::im_share;
-use bili_domain::link_route::{self, LinkContext, LinkTarget, Route};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -217,7 +216,8 @@ pub fn install(
     list.on_browser(|| {
         let id = with_state(|s| s.list_id.clone()).unwrap_or_default();
         if !id.is_empty() {
-            open_browser(&article::article_list_url(&id));
+            // 基线 `PageUtils.inAppWebview`。
+            crate::link::in_app_webview(&article::article_list_url(&id));
         }
     });
     STATE.set(Some(State {
@@ -268,23 +268,6 @@ pub fn replace_dyn(id: &str) {
 /// 返回栈回到这一篇。
 pub fn restore(kind: ArticleKind, id: &str) {
     show_or_fetch(kind, id, false);
-}
-
-/// 链接里认得出专栏 / 图文 / 文集就在应用内打开，返回是否接手了。
-pub fn open_url(url: &str) -> bool {
-    // 判定在 `bili_domain::link_route`（#647）；这里只接专栏 / 文集 / 动态三类，
-    // 其余页面的统一接入见「链接路由②」（#660）。
-    match link_route::resolve(url, &LinkContext::default()) {
-        Route::Open(LinkTarget::Article { cvid }) => open(ArticleKind::Read, &cvid),
-        Route::Open(LinkTarget::ArticleList { id }) => open_list(&id),
-        Route::Open(LinkTarget::Dyn {
-            id: Some(id),
-            rid: None,
-            ..
-        }) => crate::dyn_detail::open_id(&id),
-        _ => return false,
-    }
-    true
 }
 
 fn show_or_fetch(kind: ArticleKind, id: &str, fresh: bool) {
@@ -1253,11 +1236,11 @@ fn paint(s: &State, url: &str, px: &Pixels) {
 fn run_tap(tap: Tap) {
     match tap {
         Tap::Picture => toast("「看大图」还没迁移到这个版本"),
-        Tap::Url(u) => crate::dyn_feed::open_link(Some(&u)),
+        Tap::Url(u) => crate::link::push_from_url(&u),
         Tap::Open(t) => match t.kind {
-            ArticleTapKind::Url => crate::dyn_feed::open_link(Some(&t.value)),
-            // 应用内网页还没迁，交给系统浏览器。
-            ArticleTapKind::Web => open_browser(&t.value),
+            ArticleTapKind::Url => crate::link::push_from_url(&t.value),
+            // 基线直接开内置网页。
+            ArticleTapKind::Web => crate::link::webview(&t.value),
             ArticleTapKind::Member => {
                 if let Ok(mid) = t.value.parse() {
                     crate::nav::open_space(mid);
@@ -1274,13 +1257,6 @@ fn run_tap(tap: Tap) {
                 None => toast("暂不支持打开这个链接"),
             },
         },
-    }
-}
-
-fn open_browser(url: &str) {
-    if let Err(e) = webbrowser::open(url) {
-        eprintln!("[article] 打开网页失败：{e}");
-        toast("打开网页失败");
     }
 }
 
@@ -1337,7 +1313,8 @@ fn menu(which: i32) {
         return;
     };
     match which {
-        0 => open_browser(&url),
+        // 基线 `PageUtils.inAppWebview`。
+        0 => crate::link::in_app_webview(&url),
         1 => {
             if let Some(app) = window() {
                 crate::share::system_share(&app, &url);

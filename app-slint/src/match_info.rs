@@ -10,7 +10,7 @@
 //!   队徽走 `covers.rs` 的图片缓存。
 //! - **按钮**：观看直播 / 直播间进直播间（#577 的入口，`nav::open_live_room`），
 //!   回放按链接路由打开（基线 `PiliScheme.routePushFromUrl`，这里同
-//!   `dyn_feed::open_link`）。
+//!   `link::push_from_url`）。
 //! - **评论区**：类型 27、`oid` 是比赛 id（基线 `replyType = 27`），复用
 //!   `reply.rs`（#494）。
 //!
@@ -18,7 +18,7 @@
 //! 错误与「重试」。
 //!
 //! 入口：综合搜索的赛事卡（`search_result`）、动态赛事附加卡与各处链接
-//! （`dyn_feed::open_link` → `bili_domain::link_route` 的 `Match`）。
+//! （`link::push_from_url` → `bili_domain::link_route` 的 `Match`）。
 //!
 //! 调试（`KK_NAV`）：`match=<id>` 打开比赛详情，`match-button=k` 点第 k 个按钮。
 
@@ -285,7 +285,7 @@ fn button(k: i32) {
         MatchButton::WatchLive { room } | MatchButton::LiveRoom { room } => {
             crate::live_room::open_live_room(room);
         }
-        MatchButton::Playback { url } => crate::dyn_feed::open_link(Some(&url)),
+        MatchButton::Playback { url } => crate::link::push_from_url(&url),
     }
 }
 

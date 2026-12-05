@@ -145,6 +145,8 @@ pub mod api {
         "https://api.live.bilibili.com/xlive/web-ucenter/user/MedalWall";
     // 主账号
     pub const PGC_TIMELINE: &str = "/pgc/web/timeline";
+    /// 索引筛选条件（#657）：不在基线的接口表里，落到主账号（同基线）。
+    pub const PGC_INDEX_CONDITION: &str = "/pgc/season/index/condition";
     #[allow(dead_code)] // 登录页直接用主账号取，这里只在测试里钉住它归主账号
     pub const USER_INFO: &str = "/x/web-interface/nav";
     // 「我的」页（#421）：计数、收藏夹、稍后再看、订阅。观看记录不走接口表，
@@ -575,6 +577,7 @@ mod tests {
         assert_eq!(slot(api::LIVE_SEARCH), AccountType::Recommend);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
+        assert_eq!(slot(api::PGC_INDEX_CONDITION), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);
         for p in [
             api::LOGIN_LOG,

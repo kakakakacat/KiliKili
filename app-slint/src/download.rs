@@ -36,6 +36,7 @@ use bili_store::download::{self as disk, ResolvedRoot};
 use crate::session::{Session, api};
 use crate::store::Store;
 
+pub mod panel;
 pub mod update;
 
 /// 下载时顺带缓存字幕与看点（基线 `Pref.cachePlayInfo`，默认开；开关在
@@ -50,6 +51,8 @@ thread_local! {
     static ENGINE: RefCell<Option<Host>> = const { RefCell::new(None) };
     /// 用过 `download-*` 调试动作后，把引擎的事件打到 stderr。
     static DEBUG_LOG: Cell<bool> = const { Cell::new(false) };
+    /// 引擎装没装过扫描结果（[`ensure_loaded`]）。
+    static LOAD: RefCell<Load> = const { RefCell::new(Load::Idle) };
 }
 
 /// 与 `futures_util::future::BoxFuture<T>` 同一个类型（宿主不为此
@@ -143,8 +146,81 @@ impl Env for HostEnv {
     }
 }
 
-/// 建任务引擎（会话建好之后调）。事件切回界面线程再分发（[`dispatch`]）。
-pub fn install_engine(rt: tokio::runtime::Handle, session: Arc<Session>) {
+enum Load {
+    Idle,
+    /// 扫描中，扫完依次调这些。
+    Loading(Vec<Box<dyn FnOnce()>>),
+    Done,
+}
+
+/// 引擎装好扫描结果之后再调 `done`（基线 `waitForInitialization`）：头一次
+/// 用到时在后台扫下载目录（没下完的进等待队列、下完的记 cid 去重）。
+pub fn ensure_loaded(done: impl FnOnce() + 'static) {
+    let (run_now, start) = LOAD.with_borrow_mut(|l| match l {
+        Load::Done => (Some(done), false),
+        Load::Loading(waiting) => {
+            waiting.push(Box::new(done));
+            (None, false)
+        }
+        Load::Idle => {
+            *l = Load::Loading(vec![Box::new(done)]);
+            (None, true)
+        }
+    });
+    if let Some(done) = run_now {
+        done();
+        return;
+    }
+    if !start {
+        return;
+    }
+    let rt = ENGINE.with(|e| e.borrow().as_ref().map(|h| h.rt.clone()));
+    let (Some(rt), Some(root)) = (rt, root()) else {
+        finish_load();
+        return;
+    };
+    rt.spawn(async move {
+        let path = root.path;
+        let scan = tokio::task::spawn_blocking(move || disk::scan(&path)).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            match scan {
+                Ok(Ok(scan)) => {
+                    if let Some(engine) = engine() {
+                        let completed: Vec<i64> = scan
+                            .completed
+                            .iter()
+                            .filter_map(|e| bili_api::download::entry_cid(&e.info))
+                            .collect();
+                        engine.load(scan.pending, completed);
+                    }
+                }
+                Ok(Err(e)) => eprintln!("[download] 扫描失败：{e}"),
+                Err(e) => eprintln!("[download] 扫描中断：{e}"),
+            }
+            finish_load();
+        });
+    });
+}
+
+fn finish_load() {
+    let waiting = LOAD.with_borrow_mut(|l| match std::mem::replace(l, Load::Done) {
+        Load::Loading(w) => w,
+        Load::Idle | Load::Done => Vec::new(),
+    });
+    for done in waiting {
+        done();
+    }
+}
+
+/// 建任务引擎（会话建好之后调）。事件切回界面线程再分发（[`dispatch`]），
+/// 并接上详情页的缓存面板（#649）。
+pub fn install_engine(
+    app: &crate::AppWindow,
+    rt: tokio::runtime::Handle,
+    session: Arc<Session>,
+    covers: Arc<crate::covers::Covers>,
+) {
+    panel::install(app, rt.clone(), covers);
     let env = Arc::new(HostEnv {
         session: session.clone(),
         sponsor_block: AtomicBool::new(false),
@@ -216,7 +292,8 @@ fn dispatch(event: &Event) {
             }
         }
     }
-    // 正在缓存页（#650）在这里按快照刷新。
+    // 缓存面板的下载标记（#649）；正在缓存页（#650）也在这里按快照刷新。
+    panel::engine_changed();
 }
 
 pub fn install(store: Rc<Store>) {
@@ -343,6 +420,11 @@ fn load_engine() -> Option<PathBuf> {
                 .filter_map(|e| bili_api::download::entry_cid(&e.info))
                 .collect();
             engine.load(scan.pending, completed);
+            LOAD.with_borrow_mut(|l| {
+                if matches!(l, Load::Idle) {
+                    *l = Load::Done;
+                }
+            });
         }
         Err(e) => eprintln!("[download] 扫描失败：{e}"),
     }
@@ -476,6 +558,10 @@ fn debug_engine(action: &str) -> bool {
 
 pub fn debug_run(action: &str) {
     DEBUG_LOG.with(|d| d.set(true));
+    if let Some(rest) = action.strip_prefix("download-panel") {
+        panel::debug_run(rest);
+        return;
+    }
     if debug_engine(action) {
         return;
     }

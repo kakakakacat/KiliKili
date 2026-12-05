@@ -87,6 +87,8 @@ struct Loaded {
     cid: Option<i64>,
     /// 合集 id（「听音频」按合集列出，#654，基线 `ugcSeason?.id`）。
     season_id: Option<i64>,
+    /// 原始详情：缓存面板（#649）按它列行、建任务。
+    raw: Option<Arc<VideoDetail>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -468,6 +470,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
         intro: d.desc.as_deref().map(|t| t.trim().to_owned()),
         cid: d.cid,
         season_id: d.ugc_season.as_ref().and_then(|s| s.id),
+        raw: Some(Arc::new(d.clone())),
     }
 }
 
@@ -619,6 +622,8 @@ fn show(entry: &Entry) {
     load_up_stat(d.up_mid);
     // 收藏按钮的高亮与计数（#427）：同一条再摆一次时保留本页的增减。
     crate::fav_panel::bind(d.aid, d.favorite_count);
+    // 换了稿件就关缓存面板（#649）。
+    crate::download::panel::bind(d.aid);
     let reply_tab = with_state(|s| {
         s.window
             .upgrade()
@@ -890,6 +895,24 @@ pub fn episode_context() -> Option<EpisodeContext> {
                 .map(|c| c.bvid.to_string())
                 .filter(|b| !b.is_empty()),
         })
+    })
+    .flatten()
+}
+
+/// 缓存面板（#649）要的：当前视频的原始详情、要定位的 cid（有合集时是
+/// 稿件的 cid，基线 `seasonCid`；否则是正在播的分 P）、正在播的 cid。
+/// 详情还没回来时为 `None`。
+pub fn download_target() -> Option<(Arc<VideoDetail>, Option<i64>, i64)> {
+    let ctx = episode_context()?;
+    with_state(|s| {
+        let entry = s.cache.iter().find(|e| e.bvid == s.current)?;
+        let raw = entry.detail.raw.clone()?;
+        let target = if raw.ugc_season.is_some() {
+            raw.cid.or(Some(ctx.current_cid))
+        } else {
+            Some(ctx.current_cid)
+        };
+        Some((raw, target, ctx.current_cid))
     })
     .flatten()
 }

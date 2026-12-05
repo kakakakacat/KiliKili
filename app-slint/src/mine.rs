@@ -10,8 +10,8 @@
 //!   时删掉主账号（[`crate::login::main_invalid`]），同基线 `_onLogoutMain`。
 //! - **预览横条**：显示哪几条由设置项 `mineTabs`（`MineTabType` 下标：收藏 /
 //!   历史 / 稍后再看 / 订阅）决定，默认只有「我的收藏」，同基线
-//!   `MineTabType.kDefault`。设置页（模块 10）做好之前只能改存储文件，或用
-//!   调试变量 `KK_MINE_TABS=favorite,history,later,sub`。
+//!   `MineTabType.kDefault`。在外观设置「我的页卡片」里改（#622），调试变量
+//!   `KK_MINE_TABS=favorite,history,later,sub` 优先。
 //! - **无痕模式**：开关在凭据存储（`CredentialStore::enter_incognito` /
 //!   `leave_incognito`）。打开时先按「仅本次」生效，底部面板里选「保存为永久」
 //!   才落盘；面板两秒后自己收起（基线 SmartDialog 的 `displayTime`）。

@@ -123,6 +123,8 @@ pub mod api {
         "https://api.live.bilibili.com/xlive/app-interface/v2/second/get_fav_tag";
     pub const LIVE_SET_FAV_TAG: &str =
         "https://api.live.bilibili.com/xlive/app-interface/v2/second/set_fav_tag";
+    // 关注的直播（#575，主账号），基线 `Api.liveFollow`。
+    pub const LIVE_FOLLOW: &str = "https://api.live.bilibili.com/xlive/web-ucenter/user/following";
     // 直播分区详情（#573）：同一父分区下的子分区（「推荐」槽位），基线
     // `Api.liveRoomAreaList`。
     pub const LIVE_ROOM_AREA_LIST: &str = "https://api.live.bilibili.com/room/v1/Area/getList";
@@ -560,6 +562,7 @@ mod tests {
         assert_eq!(slot(api::LIVE_LIKE_REPORT), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_CONTRIBUTION_RANK), AccountType::Main);
         assert_eq!(slot(api::LIVE_AREA_LIST), AccountType::Recommend);
+        assert_eq!(slot(api::LIVE_FOLLOW), AccountType::Main);
         assert_eq!(slot(api::LIVE_FAV_TAG), AccountType::Main);
         assert_eq!(slot(api::LIVE_SET_FAV_TAG), AccountType::Main);
         assert_eq!(slot(api::LIVE_ROOM_AREA_LIST), AccountType::Recommend);

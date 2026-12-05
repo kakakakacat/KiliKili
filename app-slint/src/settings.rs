@@ -40,10 +40,21 @@
 //! 「弹幕屏蔽」进弹幕屏蔽页（[`dm_block`]，页号 84），调试入口 `settings-dm-block…`。
 //! 评论设置是第 5 类（[`reply`]，#621；第 6 行起在 Android 上多一行「哔哩发评反诈」），
 //! 动态设置是第 6 类（[`dynamics`]，#621；`settings-tap=0` 打开检查周期输入框）。
+//! 外观设置是第 7 类（[`style`]，#622），它的「首页标签页」「Navbar编辑」进
+//! [`bar_set`]（页号 88），调试入口 `settings-bar…`；「应用主题」「App字体设置」
+//! 「屏幕帧率」（#623）进 [`theme_pick`]（页号 93）、[`font_pick`]（94）、
+//! [`display_mode`]（95），调试入口 `settings-theme…`、`settings-font…`、
+//! `settings-display…`。其它设置是第 8 类（[`extra`]，#624；桌面端第 0 行是
+//! 「退出时最小化」），`settings-field=k:文本` 填「设置代理」对话框的第 k 个输入框；
+//! 它的「空降助手」整行进 [`sponsor_set`]（#625，页号 86），调试入口 `settings-sponsor…`。
 
+mod bar_set;
+mod display_mode;
 mod dm;
 pub mod dm_block;
 mod dynamics;
+mod extra;
+pub mod font_pick;
 mod fs_sc;
 pub mod item;
 mod play;
@@ -51,14 +62,18 @@ mod privacy;
 mod recommend;
 mod reply;
 mod speed;
+mod sponsor_set;
+mod style;
+mod theme_pick;
 mod video;
+mod webdav;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use bili_domain::settings::{SettingType, SettingValue, Settings, control, spec};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::session::Session;
@@ -186,12 +201,22 @@ enum Dialog {
         /// 输入框右边的单位（动态设置「检查周期」的 `min`，[`dynamics`]）。
         suffix: &'static str,
         on_ok: fn(String),
+        /// 「取消」左边多一个按钮：（按钮上的字，点了关框后调的函数）。空降助手
+        /// 设置页「用户ID」的「随机」、「服务器地址」的「重置」（[`sponsor_set`]）。
+        extra: Option<(&'static str, fn())>,
     },
     /// buvid 设置（[`privacy`]）：每行一个输入框，行的内容在 `model` 里由界面
     /// 双向绑定改写。
     Buvid {
         targets: Vec<privacy::BuvidTarget>,
         model: Rc<VecModel<SettingBuvidRow>>,
+    },
+    /// 几个带标题的输入框（「设置代理」的 host / port，[`extra`]）：与 buvid 框
+    /// 同一套界面（没有「随机」），「确定」关框、按行把输入交给 `on_ok`。
+    Fields {
+        title: &'static str,
+        model: Rc<VecModel<SettingBuvidRow>>,
+        on_ok: fn(Vec<String>),
     },
 }
 
@@ -246,6 +271,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         }
     });
     ui.on_search(|| toast("设置搜索还没迁移到这个版本"));
+    webdav::install(app);
     ui.on_switch_account(|| {
         if let Some(app) = window() {
             app.invoke_open_page(crate::accounts::ACCOUNTS_PAGE);
@@ -292,6 +318,11 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     speed::install(app);
     fs_sc::install(app);
     dm_block::install(app, &store);
+    sponsor_set::install(app);
+    bar_set::install(app);
+    theme_pick::install(app);
+    font_pick::install(app);
+    display_mode::install(app);
     STATE.set(Some(State {
         window: app.as_weak(),
         store,
@@ -351,6 +382,8 @@ fn items_of(category: usize) -> Vec<Item> {
         4 => dm::items(),
         5 => reply::items(),
         6 => dynamics::items(),
+        7 => style::items(),
+        8 => extra::items(),
         DEMO => demo_items(),
         _ => Vec::new(),
     }
@@ -365,6 +398,9 @@ fn select(i: usize) {
         s.items = items_of(i);
         s.dialog = Dialog::None;
     });
+    if i == webdav::CATEGORY {
+        webdav::open();
+    }
     render();
 }
 
@@ -386,7 +422,7 @@ fn render() {
         let settings = s.store.settings();
         ui.set_current(i32::try_from(s.current).unwrap_or(0));
         ui.set_pane_title(category_title(s.current).into());
-        let placeholder = if s.items.is_empty() {
+        let placeholder = if s.items.is_empty() && s.current != webdav::CATEGORY {
             let issue = CATEGORIES.get(s.current).map_or("", |c| c.2);
             format!(
                 "「{}」还没迁移到这个版本（{issue}）",
@@ -652,9 +688,13 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
             text: x,
             hint,
             suffix,
+            extra,
             ..
         } => {
             kind = 6;
+            if let Some((label, _)) = extra {
+                remove_label = label;
+            }
             t.clone_into(&mut title);
             x.clone_into(&mut text);
             ui.set_input_suffix((*suffix).into());
@@ -663,6 +703,10 @@ fn render_dialog(s: &State, ui: &SettingsUi<'_>, settings: &Settings) {
         Dialog::Buvid { .. } => {
             kind = 10;
             "buvid".clone_into(&mut title);
+        }
+        Dialog::Fields { title: t, .. } => {
+            kind = 11;
+            (*t).clone_into(&mut title);
         }
     }
     ui.set_dialog(kind);
@@ -819,7 +863,10 @@ fn tap(row: usize) {
         }
         Kind::MultiSelect { key, labels } => Dialog::Multi {
             row,
-            selected: item::index_list(&settings, key, labels.len()),
+            selected: it.read_list.map_or_else(
+                || item::index_list(&settings, key, labels.len()),
+                |f| f(&settings),
+            ),
         },
         Kind::OrderedMultiSelect { key, labels } => Dialog::Ordered {
             row,
@@ -1050,6 +1097,9 @@ fn dialog_ok() {
         Dialog::Prompt { on_ok, .. } => on_ok(input_text()),
         Dialog::Input { row } => input_ok(row),
         Dialog::Buvid { targets, model } => privacy::save(&targets, &model),
+        Dialog::Fields { model, on_ok, .. } => {
+            on_ok(model.iter().map(|r| r.text.to_string()).collect());
+        }
         Dialog::CustomInput { row } => {
             let Some(key) = row_key(row) else { return };
             // 基线 `int.parse` 失败时提示异常、框不关。
@@ -1165,6 +1215,22 @@ fn input_ok(row: usize) {
 
 /// 单行输入框左边的「禁用」：删掉这一项、关框（基线 `onChanged()` 写 null）。
 fn dialog_remove() {
+    let extra = with_state(|s| match s.dialog {
+        Dialog::Prompt {
+            extra: Some((_, f)),
+            ..
+        } => {
+            s.dialog = Dialog::None;
+            Some(f)
+        }
+        _ => None,
+    })
+    .flatten();
+    if let Some(f) = extra {
+        f();
+        render();
+        return;
+    }
     let Some((store, it)) = with_state(|s| {
         let Dialog::Input { row } = s.dialog else {
             return None;
@@ -1213,6 +1279,10 @@ pub fn close_top() -> bool {
     }
     // 倍速设置的底部菜单（#619）。
     if speed::close_menu() {
+        return true;
+    }
+    // 空降助手设置页的取色框（#625）。
+    if sponsor_set::close_picker() {
         return true;
     }
     let closed = with_state(|s| {
@@ -1286,6 +1356,9 @@ pub fn debug_run(action: &str) -> bool {
         return false;
     };
     let arg = |p: &str| rest.strip_prefix(p);
+    if let Some(r) = arg("-webdav") {
+        return webdav::debug_run(r);
+    }
     if let Some(r) = arg("-speed") {
         return speed::debug_run(r);
     }
@@ -1294,6 +1367,21 @@ pub fn debug_run(action: &str) -> bool {
     }
     if let Some(r) = arg("-dm-block") {
         return dm_block::debug_run(r);
+    }
+    if let Some(r) = arg("-sponsor") {
+        return sponsor_set::debug_run(r);
+    }
+    if let Some(r) = arg("-bar") {
+        return bar_set::debug_run(r);
+    }
+    if let Some(r) = arg("-theme") {
+        return theme_pick::debug_run(r);
+    }
+    if let Some(r) = arg("-font") {
+        return font_pick::debug_run(r);
+    }
+    if let Some(r) = arg("-display") {
+        return display_mode::debug_run(r);
     }
     if rest.is_empty() {
         if let Some(app) = window() {
@@ -1352,6 +1440,12 @@ pub fn debug_run(action: &str) -> bool {
         {
             privacy::set_row(k, t);
         }
+    } else if let Some(v) = arg("-field=") {
+        if let Some((k, t)) = v.split_once(':')
+            && let Ok(k) = k.parse()
+        {
+            extra::set_field(k, t);
+        }
     } else {
         return false;
     }
@@ -1379,7 +1473,7 @@ fn demo_items() -> Vec<Item> {
             "空降助手",
             Kind::Switch {
                 key: "enableSponsorBlock",
-                split: Some(|| toast("空降助手设置页随 #625")),
+                split: Some(sponsor_set::open),
             },
         )
         .subtitle("点击配置"),

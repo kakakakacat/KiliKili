@@ -1166,6 +1166,13 @@ mod tests {
         let gone = root.join("7/c_2");
         let snap = settle(&engine, |s| s.tasks.len() == 1 && !gone.exists()).await;
         assert_eq!(snap.tasks.len(), 1);
+        // 目录在后台任务里删，快照先变、目录后删：等目录真的没了再断言。
+        for _ in 0..200 {
+            if !root.join("7/c_2").exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         assert!(!root.join("7/c_2").exists());
         assert!(root.join("7/c_1/entry.json").is_file());
         assert!(events.load(Ordering::SeqCst) > 0);

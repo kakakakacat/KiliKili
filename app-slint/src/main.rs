@@ -122,6 +122,8 @@
 //!   `space-search-open=n`、`space-search-more`。
 //!   收藏 / 追番 / 课堂 / 小店（#465，见
 //!   `space_tabs`）`space-tabs-open=g-i|-toggle=g|-group-more=g|-click=n|-more|-shop-more`。
+//!   音频页（#653）：`audio=<oid>[-<itemType>[-<cid>[-<来源>]]]` 打开，`audio-list|-pick=n|-order=n|-settings|
+//!   -repeat=n|-speed=x|-volume=x|-next|-prev|-toggle|-seek=比例|-end`，见 `audio::debug_run`。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -174,6 +176,7 @@
 mod accounts;
 mod antifraud;
 mod article;
+mod audio;
 mod blacklist;
 mod cast;
 mod covers;
@@ -307,6 +310,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         feeds::debug_select_live_area(n);
     }
     let store = std::rc::Rc::new(store::Store::open());
+    // 重试、代理、证书、HTTP/2 按设置定一次（#624，基线重启生效）。
+    bili_api::http::TransportConfig::install_default(
+        bili_api::http::TransportConfig::from_settings(&store.settings()),
+    );
     // 错误日志（#614）：开关重启生效，越早装 panic hook 越好。
     error_log::install(&store);
     theme::install(&app, store.clone());
@@ -421,6 +428,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         store.clone(),
     );
     live_room::install(
+        &app,
+        rt.handle().clone(),
+        covers.clone(),
+        session.clone(),
+        store.clone(),
+    );
+    audio::install(
         &app,
         rt.handle().clone(),
         covers.clone(),
@@ -549,6 +563,8 @@ fn schedule_nav(app: &AppWindow) {
                 if let Ok(id) = id.parse() {
                     live_room::open_live_room(id);
                 }
+            } else if audio::debug_run(&action) {
+                // 音频页（#653），见 `audio::debug_run`。
             } else if action.starts_with("error-log-") {
                 // 错误日志（#614，见 `error_log.rs`）。
                 error_log::debug_run(&action);
@@ -586,9 +602,10 @@ fn schedule_nav(app: &AppWindow) {
                     app.global::<Sponsor>().invoke_post_open();
                 }
             } else if action == "sponsor-toggle" {
-                if let Some(app) = weak.upgrade() {
-                    app.global::<Sponsor>().invoke_toggle();
-                }
+                // 切空降助手开关（设置项，#625 起不在播放器上），下一条视频生效。
+                let on = store::current_settings()
+                    .bool(bili_domain::settings::keys::ENABLE_SPONSOR_BLOCK);
+                settings::set_setting(bili_domain::settings::keys::ENABLE_SPONSOR_BLOCK, !on);
             } else if let Some(url) = action.strip_prefix("desc-link=") {
                 // 当作点了简介里的这条链接（#531「搬运视频同步」出图用）。
                 if let Some(app) = weak.upgrade() {

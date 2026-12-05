@@ -45,7 +45,12 @@ jobs:
     name: regression gate
     if: always()
     needs: [rust, proto, app-slint]
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.repository == 'kakakakacat/KiliKili' &&
+        github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || github.event_name == 'schedule' ||
+         github.event_name == 'workflow_dispatch') &&
+        fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-latest' }}
     env:
       RUST_RESULT: ${{ needs.rust.result }}
       PROTO_RESULT: ${{ needs.proto.result }}

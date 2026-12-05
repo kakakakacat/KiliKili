@@ -245,8 +245,7 @@ Android 的 Rust 交叉编译改为手动 dispatch（§2.1）；五个 app workf
 **job 的 `name:` 就是 ruleset 认的那个检查名**，改掉它 ruleset 就对不上，
 所有 PR 会永久停在 `BLOCKED`。这是本机制唯一会静默失效的方式。
 
-门本身**只聚合、不跑测试**：`needs: [rust, flutter, proto, app-slint, android,
-ios, macos, windows, linux]`，再逐个核对 `needs.*.result`。`app-slint`
+门本身**只聚合、不跑测试**：`needs: [rust, proto, app-slint]`，再逐个核对 `needs.*.result`。`app-slint`
 （2026-11-28，#335）是 Slint 宿主的 fmt / clippy / test，见 `app-slint.yml`：
 它是另一个 cargo workspace，所以单独一条工作流，只在 Linux 上跑，测试不开
 窗口；#384 增加 `app-slint/qa/reply_text.rs`：测试后端使用真实字体度量并注入
@@ -254,24 +253,29 @@ ios, macos, windows, linux]`，再逐个核对 `needs.*.result`。`app-slint`
 `KK_TEXT_SNAPSHOT=<PNG路径> cargo test --test reply_text real_text_metrics` 可在
 同一夹具上用软件渲染器出图；出图仍需人工检查观感，不把它算成跨平台验收。
 2026-12-04（#663）起这条作业只编行号表（`CARGO_PROFILE_DEV_DEBUG` / `CARGO_PROFILE_TEST_DEBUG=line-tables-only`），完整调试信息会把托管 runner 撑到收 shutdown 信号。
-和 rust / flutter / proto / android 一样是必需项，不在放宽范围内。真正的回归在被聚合的工作流
-里，在门里重跑一遍只会让同一份测试跑两次。`rust.yml` 与 `flutter-test.yml`
-为此改成纯 `workflow_call`，只由 ci.yml 调用，不再自己监听事件。
+这三项都是必需检查，门只汇总它们的结果。
 
-四处判断值得记住：
+本仓库 `main` 的 push、定时和手动运行使用已注册的 Linux x64 自托管 runner 跑
+Rust fmt / clippy / test、Rust 的 Linux 构建与手动 Android 交叉构建、Protobuf
+检查、Slint 宿主检查和回归门。PR、其他分支、fork、macOS 和 Windows 仍用托管 runner。
+面向发布的旧 Flutter 工作流保留原有环境。自托管机器在宿主机上以专用账户运行，
+预装仓库指定的 Rust 工具链、C/C++ 编译器、pkg-config 和 Slint 原生开发库。
+Slint 清理预装工具和用 apt 装库的步骤仅在 GitHub 托管环境执行。
+自托管 runner 离线时，匹配到它的任务会排队。
+
+回归门的判断规则：
 
 - **`if: always()` 不能去掉。** 默认语义下任一 `needs` 失败就会把 `gate`
   置为 skipped，必需检查于是永远不上报——失败的 PR 会卡在 pending，比通过的
   PR 更难看出原因。
-- **被聚合的两条可复用工作流刻意不加 `paths` 过滤。** 必需检查一旦在某些 PR
+- **被聚合的可复用工作流刻意不加 `paths` 过滤。** 必需检查一旦在某些 PR
   上缺席就是永久 pending，只改 fixture 或 workflow 的 PR 会卡死。ci.yml 里
   那条注释说的就是这件事。
-- **rust / flutter / proto / android 四项强制 `success`。** ios / macos /
-  windows / linux 带 `if: github.event_name == 'schedule' ||
-  inputs.full_platforms`，平时是 skipped；门只在 `full_platforms` 为真时才
-  核对这四项。
-- **平台打包那四项只把 `failure` 判红，`abandoned` / `cancelled` 不判红**
-  （2026-11-24，issue #181）。托管 macOS runner 容量紧张时，job 会在
+- **Rust、Protobuf 和 Slint 宿主检查都必须返回 `success`。**
+
+Flutter 冻结前的平台打包记录（2026-11-24，issue #181）：
+
+- **当时的四项平台打包仅将 `failure` 判为失败**，`abandoned` 和 `cancelled` 会记录警告。托管 macOS runner 容量紧张时，job 会在
   **15 分钟整**处结束：`steps` 为空、`gh run view --log-failed` 拉不到日志、
   运行注解写着 `The job was not acquired by Runner of type hosted even after
   multiple attempts`——这不是构建失败，是这个 job 根本没开始跑。原先一律要求

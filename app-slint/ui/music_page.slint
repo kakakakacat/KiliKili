@@ -1,0 +1,612 @@
+// 音乐（BGM）详情与「使用该 BGM 的视频」（#655，EPIC #357 模块 11），对应
+// Flutter `lib/pages/music/*`。
+//
+// 详情：一张信息卡（封面、标题、艺人、发行日期、成就标签、看 MV、原唱 / 专辑 /
+// 出处、热歌榜三个数），下面是近 N 日热度曲线，再下面是评论区（复用
+// reply_list.slint 的 `ReplyList`，状态在 `ReplyFeed`）；底栏是分享与想听
+// （设置「动态/专栏详情页展示底部操作栏」关着时不画，基线同）。标题栏在信息卡
+// 滚出去之后才显示标题（基线 `showTitle`）。
+//
+// 使用该 BGM 的视频：标题栏是封面 + 标题 + 「共 N 条视频」，下面是封面卡网格。
+//
+// 字、艺人点了去哪、曲线路径与刻度都在 Rust（src/music.rs →
+// bili_core::music_view），这里只摆。
+import { ScrollView, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { VideoCard } from "cover_card.slint";
+import { TopBar } from "follow_page.slint";
+import { EmptyState } from "fav_page.slint";
+import { IconButton } from "popular_page.slint";
+import { ReplyList, ReplyFeed } from "reply_list.slint";
+import { ReplyWriteLayer } from "reply_write.slint";
+
+export struct MusicArtist {
+    // 「身份: 名字」。
+    label: string,
+    face: image,
+    // 有头像地址才画头像位。
+    has-face: bool,
+}
+
+// 横轴上的一个日期：`at` 是在横轴上的位置（0–1）。
+export struct MusicTick {
+    at: float,
+    text: string,
+}
+
+export global MusicFeed {
+    // 详情这一块的加载状态（评论区另算，在 `ReplyFeed`）。
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <string> title;
+    in property <image> cover;
+    in property <[MusicArtist]> artists;
+    // 「发行日期：…」；空不画。
+    in property <string> publish;
+    in property <[string]> badges;
+    in property <bool> has-mv;
+    // 原唱 / 专辑 / 出处，`\n` 分行；空不画。
+    in property <string> info;
+    in property <string> heat;
+    in property <string> listen;
+    in property <string> relation;
+    // 热度曲线：路径在 1000×1000 的视框里（见 `music_view::VIEW_W`）。
+    in property <bool> has-chart;
+    in property <string> chart-heading;
+    in property <string> chart-line;
+    in property <string> chart-area;
+    // 纵轴：最大、中间、最小。
+    in property <[string]> chart-y;
+    in property <[MusicTick]> chart-x;
+    in property <bool> wished;
+    in property <string> wish-count;
+    // 设置「动态/专栏详情页展示底部操作栏」（基线 `showDynActionBar`）。
+    in property <bool> show-action-bar: true;
+    // 变化时滚回顶部（换了一首）。
+    in property <int> scroll-token;
+    callback artist(int);
+    // 点 / 长按标题：搜同名音乐（各平台都是复制标题，见 src/music.rs）。
+    callback title-clicked();
+    callback mv();
+    // 点「使用稿件量」。
+    callback videos();
+    callback share();
+    callback wish();
+    callback retry();
+    // F5 / ⌘R（基线下拉刷新：详情与评论一起重取）。
+    callback refresh();
+}
+
+export global MusicVideos {
+    in property <string> title;
+    in property <image> cover;
+    // 「共 N 条视频」；没取回来为空。
+    in property <string> count;
+    in property <[VideoCard]> items;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    in property <string> error;
+    in property <int> scroll-token;
+    // 重试，也是 F5 / ⌘R（一次取完，没有下一页）。
+    callback retry();
+}
+
+// 圆形小图（艺人头像、标题栏封面）。
+component Avatar inherits Rectangle {
+    in property <image> source;
+    border-radius: self.width / 2;
+    clip: true;
+    background: Theme.surface-container-highest;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+}
+
+// 成就标签（基线 `PBadge(type: secondary)`）。
+component Badge inherits Rectangle {
+    in property <string> text;
+    border-radius: 4px;
+    background: Theme.secondary-container;
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        padding-top: 2px;
+        padding-bottom: 2px;
+        Text {
+            text: root.text;
+            font-size: 11px;
+            color: Theme.on-secondary-container;
+        }
+    }
+}
+
+// 三个榜单数之一（基线 `_buildRank`）；可点的那个右边带箭头。
+component Rank inherits Rectangle {
+    in property <string> value;
+    in property <string> name;
+    in property <bool> tappable;
+    callback clicked();
+    border-radius: 6px;
+    background: tappable && touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.value;
+                font-size: 14px;
+                color: Theme.on-surface;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: root.name;
+                font-size: 12px;
+                color: Theme.outline;
+                horizontal-alignment: center;
+            }
+        }
+
+        if root.tappable: Image {
+            source: @image-url("icons/chevron_right.svg");
+            colorize: Theme.outline;
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.tappable;
+        mouse-cursor: root.tappable ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 信息卡（基线 `_buildCard`）。
+component InfoCard inherits Rectangle {
+    border-radius: 12px;
+    background: Theme.surface-container-low;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Rectangle {
+                width: 80px;
+                height: 80px;
+                border-radius: 6px;
+                clip: true;
+                background: Theme.surface-container-highest;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: MusicFeed.cover;
+                    image-fit: cover;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                alignment: start;
+                horizontal-stretch: 1;
+                Text {
+                    text: MusicFeed.title;
+                    font-size: 16px;
+                    color: Theme.on-surface;
+                    overflow: elide;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            MusicFeed.title-clicked();
+                        }
+                    }
+                }
+
+                FlexboxLayout {
+                    spacing: 8px;
+                    max-width: 100000px;
+                    for a[i] in MusicFeed.artists: HorizontalLayout {
+                        spacing: 2px;
+                        if a.has-face: Avatar {
+                            width: 15px;
+                            height: 15px;
+                            y: (parent.height - self.height) / 2;
+                            source: a.face;
+                        }
+                        Text {
+                            text: a.label;
+                            font-size: 12px;
+                            color: Theme.on-surface;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    MusicFeed.artist(i);
+                                }
+                            }
+                        }
+                    }
+                    if MusicFeed.publish != "": Text {
+                        text: MusicFeed.publish;
+                        font-size: 12px;
+                        color: Theme.outline;
+                    }
+                }
+
+                if MusicFeed.badges.length > 0 || MusicFeed.has-mv: FlexboxLayout {
+                    spacing: 16px;
+                    max-width: 100000px;
+                    padding-top: 3px;
+                    for b in MusicFeed.badges: Badge {
+                        text: b;
+                    }
+                    if MusicFeed.has-mv: Rectangle {
+                        border-radius: 4px;
+                        background: Theme.secondary-container.with-alpha(0.5);
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            padding-top: 3px;
+                            padding-bottom: 3px;
+                            spacing: 2px;
+                            Image {
+                                source: @image-url("icons/play_circle.svg");
+                                colorize: Theme.on-secondary-container;
+                                width: 11px;
+                                height: 11px;
+                                y: (parent.height - self.height) / 2;
+                            }
+
+                            Text {
+                                text: "看MV";
+                                font-size: 11px;
+                                font-weight: 700;
+                                color: Theme.on-secondary-container;
+                            }
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                MusicFeed.mv();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if MusicFeed.info != "": Text {
+            text: MusicFeed.info;
+            font-size: 14px;
+            color: Theme.on-surface;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.outline-variant;
+        }
+
+        HorizontalLayout {
+            alignment: space-between;
+            Text {
+                text: "热歌榜排名";
+                font-size: 14px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+            }
+
+            Rank {
+                value: MusicFeed.heat;
+                name: "热度";
+            }
+
+            Rank {
+                value: MusicFeed.listen;
+                name: "总播放量";
+            }
+
+            Rank {
+                value: MusicFeed.relation;
+                name: "使用稿件量";
+                tappable: true;
+                clicked => {
+                    MusicFeed.videos();
+                }
+            }
+        }
+    }
+}
+
+// 热度曲线（基线 `_buildChart`：fl_chart 折线 + 渐变填充，左侧刻度、底部日期）。
+component HeatChart inherits VerticalLayout {
+    // 左侧刻度栏宽（基线 `reservedSize: 55`）、右边留白（基线 `right: 22`）。
+    property <length> axis-w: 55px;
+    property <length> right-pad: 22px;
+    padding-top: 8px;
+    spacing: 8px;
+    Text {
+        text: MusicFeed.chart-heading;
+        font-size: 16px;
+        color: Theme.on-surface;
+        horizontal-alignment: center;
+    }
+
+    plot-row := Rectangle {
+        // 基线高度是宽度的一半。
+        height: self.width * 0.5;
+        property <length> plot-w: self.width - root.axis-w - root.right-pad;
+        property <length> plot-h: self.height - 24px;
+        // 纵轴三个刻度：上、中、下。
+        for l[i] in MusicFeed.chart-y: Text {
+            x: 0;
+            width: root.axis-w - 6px;
+            // 第 i 个（0 上、1 中、2 下）分别贴着边框的上沿、居中、贴着下沿。
+            y: 4px + i * (plot-row.plot-h - self.height) / 2;
+            text: l;
+            font-size: 11px;
+            color: Theme.outline;
+            horizontal-alignment: right;
+        }
+        frame := Rectangle {
+            x: root.axis-w;
+            y: 4px;
+            width: plot-row.plot-w;
+            height: plot-row.plot-h;
+            border-width: 1px;
+            border-color: Theme.on-surface;
+            Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 1000;
+                viewbox-height: 1000;
+                commands: MusicFeed.chart-area;
+                fill: @linear-gradient(180deg, Theme.primary.with-alpha(0.5) 0%, Theme.on-primary.with-alpha(0.5) 100%);
+            }
+
+            Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 1000;
+                viewbox-height: 1000;
+                commands: MusicFeed.chart-line;
+                stroke: Theme.primary;
+                stroke-width: 1px;
+            }
+        }
+
+        // 底部日期（基线斜 45° 每天一个；Slint 的字不能转，挑几个横着写）。
+        for t in MusicFeed.chart-x: Text {
+            x: root.axis-w + t.at * plot-row.plot-w - self.width / 2;
+            y: frame.y + frame.height + 4px;
+            text: t.text;
+            font-size: 11px;
+            color: Theme.outline;
+        }
+    }
+}
+
+// 底栏一个按钮：图标 16 + 文字或数字（基线 `textIconButton`）。
+component BarButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Image {
+            source: root.icon;
+            colorize: root.active ? Theme.primary : Theme.outline;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: root.text;
+            color: root.active ? Theme.primary : Theme.outline;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 音乐详情（基线 `MusicDetailPage`）。
+export component MusicDetailPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    // 基线 `Grid.smallCardWidth * 2` 左右的单栏。
+    property <length> col-w: min(root.width, 640px);
+
+    changed scroll-token => {
+        list.content-y = 0;
+    }
+    property <int> scroll-token: MusicFeed.scroll-token;
+
+    function maybe-more() {
+        // 评论区的状态是几个详情页共用的：这页藏着时它变了不该替别的页翻页。
+        if !root.visible || -list.content-y + list.visible-height + 240px < list.content-height {
+            return;
+        }
+        if ReplyFeed.thread-open {
+            if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-footer == FooterPhase.idle {
+                ReplyFeed.thread-more();
+            }
+        } else if ReplyFeed.phase == FeedPhase.ready && ReplyFeed.footer == FooterPhase.idle && ReplyFeed.items.length > 0 {
+            ReplyFeed.more();
+        }
+    }
+
+    VerticalLayout {
+        // 信息卡滚出去（基线 offset 45）才在标题栏显示标题。
+        TopBar {
+            title: MusicFeed.phase == FeedPhase.ready && -list.content-y > 45px ? MusicFeed.title : "";
+            back => {
+                root.back();
+            }
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            if MusicFeed.phase == FeedPhase.loading: Spinner {
+                indeterminate: true;
+                width: 40px;
+                height: 40px;
+            }
+
+            if MusicFeed.phase == FeedPhase.error: EmptyState {
+                width: body.width;
+                height: body.height;
+                text: MusicFeed.error;
+                retry => {
+                    MusicFeed.retry();
+                }
+            }
+
+            list := ScrollView {
+                visible: MusicFeed.phase == FeedPhase.ready;
+                width: body.width;
+                height: body.height - (bar.visible ? bar.height : 0px);
+                y: 0;
+                content-height: col.preferred-height;
+                col := VerticalLayout {
+                    x: (body.width - root.col-w) / 2;
+                    width: root.col-w;
+                    alignment: start;
+                    padding: 8px;
+                    spacing: 8px;
+                    InfoCard { }
+                    if MusicFeed.has-chart: HeatChart { }
+                    ReplyList { }
+                    Rectangle {
+                        height: 64px;
+                    }
+                }
+
+                changed content-y => {
+                    root.maybe-more();
+                }
+                changed content-height => {
+                    root.maybe-more();
+                }
+            }
+
+            // 底栏（基线 `_buildBottom`）：分享、想听。
+            bar := Rectangle {
+                visible: MusicFeed.phase == FeedPhase.ready && MusicFeed.show-action-bar;
+                y: body.height - self.height;
+                width: body.width;
+                height: 48px;
+                background: Theme.surface;
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.outline.with-alpha(0.08);
+                }
+
+                HorizontalLayout {
+                    BarButton {
+                        horizontal-stretch: 1;
+                        icon: @image-url("icons/share.svg");
+                        text: "分享";
+                        clicked => {
+                            MusicFeed.share();
+                        }
+                    }
+
+                    BarButton {
+                        horizontal-stretch: 1;
+                        icon: @image-url("icons/thumb_up.svg");
+                        text: MusicFeed.wish-count;
+                        active: MusicFeed.wished;
+                        clicked => {
+                            MusicFeed.wish();
+                        }
+                    }
+                }
+            }
+
+            // 评论写操作的面板（#386）。
+            ReplyWriteLayer {
+                width: body.width;
+                height: body.height;
+            }
+        }
+    }
+}
+
+// 使用该 BGM 的视频（基线 `MusicRecommendPage`）。
+export component MusicVideosPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 56px;
+            padding-left: 6px;
+            padding-right: 8px;
+            spacing: 12px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                clicked => {
+                    root.back();
+                }
+            }
+
+            Avatar {
+                width: 40px;
+                height: 40px;
+                y: (parent.height - self.height) / 2;
+                source: MusicVideos.cover;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: MusicVideos.title;
+                    font-size: 16px;
+                    color: Theme.on-surface;
+                    overflow: elide;
+                }
+
+                if MusicVideos.count != "": Text {
+                    text: MusicVideos.count;
+                    font-size: 12px;
+                    color: Theme.on-surface-variant;
+                }
+            }
+        }
+
+        FeedGrid {
+            vertical-stretch: 1;
+            items: MusicVideos.items;
+            phase: MusicVideos.phase;
+            error: MusicVideos.error;
+            footer: MusicVideos.phase == FeedPhase.ready ? FooterPhase.end : FooterPhase.idle;
+            scroll-top-token: MusicVideos.scroll-token;
+            retry => {
+                MusicVideos.retry();
+            }
+        }
+    }
+}

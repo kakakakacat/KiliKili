@@ -15,6 +15,7 @@ pub mod live_play;
 pub mod match_view;
 pub mod media_kit_port;
 pub mod media_select;
+pub mod music_view;
 pub mod play_plan;
 pub mod playback;
 pub mod player_session;
@@ -22,6 +23,7 @@ pub mod prefs;
 pub mod quality;
 pub mod share_link;
 pub mod subtitle_format;
+pub mod video_tag;
 
 #[cfg(test)]
 mod tests {

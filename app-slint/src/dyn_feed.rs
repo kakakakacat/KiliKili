@@ -1613,6 +1613,11 @@ pub fn open_link(url: Option<&str>) {
             crate::bubble::open(&id);
             return;
         }
+        // 音乐（BGM）详情链接进音乐页（#655，基线 `/musicDetail`）。
+        link_route::Route::Open(link_route::LinkTarget::MusicDetail { music_id }) => {
+            crate::music::open(&music_id);
+            return;
+        }
         _ => {}
     }
     let web = if url.starts_with("//") {

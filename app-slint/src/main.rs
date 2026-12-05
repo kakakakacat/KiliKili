@@ -161,6 +161,8 @@
 //!   `topic-action=k`（0 点赞、1 收藏、2 分享、3 举报、4 参与话题、5 发起人）；
 //!   话题推荐 `topic-rcmd`、`topic-rcmd-open=n`；`dyn-topic=n` 点第 n 条卡片的
 //!   话题标签；话题页上 `dyn-open=n`、`dyn-like=n`、`dyn-menu=n` 作用于话题页的卡片。
+//! - 比赛详情与部落（#656）：`match=<比赛 id>`、`match-button=k`；`bubble=<部落 id>`、
+//!   `bubble-tab=k`、`bubble-sort=k`、`bubble-open=n`。
 //! - 直播间（#566）：`live=<房间号>`、`live-menu`、`live-menu-pick=k`（0 复制链接、
 //!   1 分享、2 浏览器、3 分享至消息）、`live-routes`、`live-route=n`、`live-qn=n`。
 //! - 发布 / 编辑动态与转发（#497）：`dyn-publish`、`dyn-publish-edit`、
@@ -178,6 +180,7 @@ mod antifraud;
 mod article;
 mod audio;
 mod blacklist;
+mod bubble;
 mod cast;
 mod covers;
 mod credentials;
@@ -213,6 +216,7 @@ mod later;
 mod live_room;
 mod login;
 mod login_forms;
+mod match_info;
 mod medal_wall;
 mod mine;
 mod msg_feed;
@@ -415,6 +419,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     dyn_pub_extra::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     dyn_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     topic::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    match_info::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    bubble::install(&app, rt.handle().clone(), session.clone());
     space_dyn::install(&app, rt.handle().clone(), session.clone());
     share::install(&app, session.clone());
     whisper::install(&app, rt.handle().clone(), covers.clone(), session.clone());
@@ -815,6 +821,18 @@ fn schedule_nav(app: &AppWindow) {
             {
                 // 话题页与话题推荐（#496），见 `topic::debug_run`。
                 topic::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("match")
+                .filter(|r| r.starts_with(['-', '=']))
+            {
+                // 比赛详情（#656），见 `match_info::debug_run`。
+                match_info::debug_run(rest);
+            } else if let Some(rest) = action
+                .strip_prefix("bubble")
+                .filter(|r| r.starts_with(['-', '=']))
+            {
+                // 部落（#656），见 `bubble::debug_run`。
+                bubble::debug_run(rest);
             } else if let Some(rest) = action
                 .strip_prefix("dyn")
                 .filter(|r| r.is_empty() || r.starts_with('-'))

@@ -300,14 +300,10 @@ fn clicked(i: i32, avatar: bool) {
             close();
             crate::nav::open_space(mid);
         }
-        // 基线 `PiliScheme.routePushFromUrl(link)`：直播间链接进直播间，
-        // 别的链接按网页链接打开。
+        // 基线 `PiliScheme.routePushFromUrl(link)`。
         MedalWallOpen::Link(link) => {
             close();
-            match bili_domain::msg_nav::web_live_room(&link) {
-                Some(room) => crate::live_room::open_live_room(room),
-                None => crate::dyn_feed::open_link(Some(&link)),
-            }
+            crate::link::push_from_url(&link);
         }
         MedalWallOpen::None => {}
     }

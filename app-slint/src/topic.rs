@@ -26,7 +26,7 @@
 //!   只有调试入口能进。
 //!
 //! 入口：卡片上的话题标签（`dyn_feed::open_topic`）、正文 / 附加卡里的话题链接
-//! （`dyn_feed::open_link` → `bili_domain::link_route`）。正文里的
+//! （`link::push_from_url` → `bili_domain::link_route`）。正文里的
 //! `#话题#` 节点基线是搜索，不进这里。
 //!
 //! 调试（`KK_NAV`）：`topic=<id>` 打开话题页，`topic-sort=k` 选第 k 个排序，
@@ -654,10 +654,8 @@ fn action(which: i32) {
         3 if !logged_in => toast("账号未登录"),
         3 => {
             let url = format!("{REPORT_URL}?topic_id={id}&topic_name={name}");
-            if let Err(e) = webbrowser::open(&url) {
-                eprintln!("[topic] 打开举报页失败：{e}");
-                toast("打开网页失败");
-            }
+            // 基线 `PageUtils.inAppWebview`。
+            crate::link::in_app_webview(&url);
         }
         4 if !logged_in => toast("账号未登录"),
         4 => toast("「发动态」还没迁移到这个版本"),

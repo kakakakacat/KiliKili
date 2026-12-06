@@ -5,9 +5,9 @@
 //! `showAppBar: false` / `/about`）。各行：
 //!
 //! - **Logo**：连点 5 次、或桌面端右键，弹一个输入框，回车 / 「确定」后把输入的
-//!   链接交给站内链接路由（[`crate::dyn_feed::open_link`]，判定在
-//!   `bili_domain::link_route`）；没有协议的先补 `https://`（基线
-//!   `routePushFromUrl`）。认不出、还没迁移的页面照那边的提示。
+//!   链接交给站内链接路由（[`crate::link::push_from_url`]，判定在
+//!   `bili_domain::link_route`，没有协议的补 `https://` 也在那里）。认不出、
+//!   还没迁移的页面照那边的提示。
 //! - **当前版本**：点了手动检查更新（[`crate::update_dialog::check`]），长按 /
 //!   右键复制版本号。版本只有版本名，没有 Flutter 的 `+versionCode`。
 //! - **构建时间与 commit**：点了开 GitHub 上的这个提交，长按 / 右键复制 hash。
@@ -165,11 +165,9 @@ fn copy(text: &str) {
     }
 }
 
+/// 基线 `PageUtils.launchURL`：系统浏览器。
 fn open_url(url: &str) {
-    if let Err(e) = webbrowser::open(url) {
-        eprintln!("[about] 打开 {url} 失败：{e}");
-        toast("打开网页失败");
-    }
+    crate::link::launch(url);
 }
 
 // ------------------------------------------------------------------ Logo
@@ -210,15 +208,8 @@ fn route_link(text: String) {
     if text.is_empty() {
         return;
     }
-    // 基线 `routePushFromUrl`：`//` 开头补 `https:`，没有协议的补 `https://`。
-    let url = if text.starts_with("//") {
-        format!("https:{text}")
-    } else if text.contains("://") {
-        text.to_owned()
-    } else {
-        format!("https://{text}")
-    };
-    crate::dyn_feed::open_link(Some(&url));
+    // 基线 `routePushFromUrl`（补协议也在 `link_route` 里）。
+    crate::link::push_from_url(text);
 }
 
 // ------------------------------------------------------------------ 杂项

@@ -72,7 +72,6 @@ use bili_domain::dyn_card::{
 use bili_domain::dyn_rich::{DynRichAction, DynRichText};
 use bili_domain::dyn_up::DynUpSelect;
 use bili_domain::im_list::MsgBadgeMode;
-use bili_domain::link_route;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -1434,7 +1433,12 @@ fn open_detail(t: i32, i: i32, orig: bool, force_detail: bool) {
                 crate::live_room::open_live_room(room);
             }
         }
-        DynOpenKind::Web => toast("「网页」还没迁移到这个版本"),
+        // 基线 `handleWebview(url.http2https)`。
+        DynOpenKind::Web => {
+            if let Some(url) = target.url {
+                crate::link::handle_webview(&bili_core::image_url::http_to_https(&url), false);
+            }
+        }
         DynOpenKind::Unsupported => toast("暂不支持打开这类动态"),
         DynOpenKind::Nothing => {}
     }
@@ -1511,10 +1515,13 @@ fn part(t: i32, i: i32, orig: bool, which: i32) {
                 let url = major
                     .and_then(|m| m.common.as_ref().or(m.upower_common.as_ref()))
                     .and_then(|c| c.jump_url.clone());
-                open_link(url.as_deref());
+                // 基线 `handleWebview(url, inApp: true)`。
+                if let Some(url) = url {
+                    crate::link::handle_webview(&url, true);
+                }
             }
         },
-        1 => open_link(
+        1 => crate::link::push_opt(
             major
                 .and_then(|m| m.blocked.as_ref())
                 .and_then(|b| b.button_jump_url.as_deref()),
@@ -1523,10 +1530,13 @@ fn part(t: i32, i: i32, orig: bool, which: i32) {
             let Some(a) = add else { return };
             add_click(t, i, orig, &card, a, which);
         }
-        5 => open_link(card.dispute.as_ref().and_then(|d| d.jump_url.as_deref())),
+        // 争议小黄条：基线 `handleWebview`。
+        5 => crate::link::handle_webview_opt(
+            card.dispute.as_ref().and_then(|d| d.jump_url.as_deref()),
+        ),
         n if n >= 100 => {
             let k = usize::try_from(n - 100).unwrap_or(usize::MAX);
-            open_link(
+            crate::link::push_opt(
                 add.and_then(|a| a.goods.get(k))
                     .and_then(|g| g.jump_url.as_deref()),
             );
@@ -1548,17 +1558,22 @@ fn add_click(t: i32, i: i32, orig: bool, card: &DynCard, a: &DynAdditional, whic
             let Some(r) = &a.reserve else { return };
             match which {
                 3 => match r.button() {
-                    Some(b) if b.can_jump => open_link(r.jump_url.as_deref()),
+                    Some(b) if b.can_jump => crate::link::push_opt(r.jump_url.as_deref()),
                     Some(b) if b.enabled => reserve(t, i, orig, card, r),
                     _ => {}
                 },
-                4 => open_link(r.desc3_jump_url.as_deref()),
+                // 基线直接开内置网页。
+                4 => {
+                    if let Some(url) = &r.desc3_jump_url {
+                        crate::link::webview(url);
+                    }
+                }
                 // 基线预约卡本身点了什么也不做。
                 _ => {}
             }
         }
         AdditionalType::Match if which == 3 => {
-            open_link(
+            crate::link::push_opt(
                 a.match_card
                     .as_ref()
                     .and_then(|m| m.button_jump_url.as_deref()),
@@ -1575,61 +1590,8 @@ fn add_click(t: i32, i: i32, orig: bool, card: &DynCard, a: &DynAdditional, whic
                 AdditionalType::Match => a.match_card.as_ref().and_then(|m| m.jump_url.as_deref()),
                 _ => None,
             };
-            open_link(url);
+            crate::link::push_opt(url);
         }
-    }
-}
-
-/// 卡片里的链接（基线 `PiliScheme.routePushFromUrl`）：视频链接进视频页，网页交给
-/// 系统浏览器（Slint 还没有内置网页页），其余 `bilibili://` 之类先提示。
-pub fn open_link(url: Option<&str>) {
-    let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) else {
-        return;
-    };
-    if let Some(bvid) = bili_protocol::bvid::video_bvid_from_input(url) {
-        crate::nav::open_video(&bvid);
-        return;
-    }
-    // 专栏 / 图文 / 文集链接在应用内打开（#495）。
-    if crate::article::open_url(url) {
-        return;
-    }
-    match link_route::resolve(url, &link_route::LinkContext::default()) {
-        // 话题链接进话题页（#496）。
-        link_route::Route::Open(link_route::LinkTarget::Topic { id }) => {
-            crate::topic::open(&id, "");
-            return;
-        }
-        // 赛事链接进比赛详情、部落链接进部落（#656；动态的赛事附加卡就是这条路，
-        // 基线 `routePushFromUrl` → `/matchInfo`）。
-        link_route::Route::Open(link_route::LinkTarget::Match { cid }) => {
-            if let Ok(cid) = cid.parse() {
-                crate::match_info::open(cid);
-                return;
-            }
-        }
-        link_route::Route::Open(link_route::LinkTarget::Bubble { id }) => {
-            crate::bubble::open(&id);
-            return;
-        }
-        // 音乐（BGM）详情链接进音乐页（#655，基线 `/musicDetail`）。
-        link_route::Route::Open(link_route::LinkTarget::MusicDetail { music_id }) => {
-            crate::music::open(&music_id);
-            return;
-        }
-        _ => {}
-    }
-    let web = if url.starts_with("//") {
-        format!("https:{url}")
-    } else if url.starts_with("http://") || url.starts_with("https://") {
-        url.to_owned()
-    } else {
-        toast("暂不支持打开这个链接");
-        return;
-    };
-    if let Err(e) = webbrowser::open(&web) {
-        eprintln!("[dyn] 打开网页失败：{e}");
-        toast("打开网页失败");
     }
 }
 

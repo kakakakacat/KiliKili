@@ -150,11 +150,9 @@ fn main_context(session: &Session) -> Result<RequestContext, DomainError> {
         .ok_or_else(|| DomainError::new(ErrorKind::Auth, "账号未登录"))
 }
 
+/// 基线 `PageUtils.inAppWebview`（看「使用外部浏览器打开链接」设置）。
 fn open_url(url: &str) {
-    if let Err(e) = webbrowser::open(url) {
-        eprintln!("[profile] 打开 {url} 失败：{e}");
-        toast("打开失败");
-    }
+    crate::link::in_app_webview(url);
 }
 
 // ------------------------------------------------------------ 编辑资料

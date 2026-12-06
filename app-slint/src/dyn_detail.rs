@@ -890,7 +890,8 @@ fn repost_link(url: &str) {
         return;
     };
     match with_state(|s| s.links.get(index).cloned()).flatten() {
-        Some(Link::Url(u)) => crate::dyn_feed::open_link(Some(&u)),
+        // 转发列表正文里的链接：基线 `routePushFromUrl(e.url)`。
+        Some(Link::Url(u)) => crate::link::push_from_url(&u),
         Some(Link::Vote(id)) => crate::dyn_vote::open(id, None),
         None => {}
     }

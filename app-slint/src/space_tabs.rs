@@ -987,15 +987,12 @@ fn open_shop_more() {
     open_url(url);
 }
 
-/// 基线开内置网页；Slint 还没有网页页，交给系统浏览器。
+/// 基线开内置网页（`Get.toNamed('/webview')`）。
 fn open_url(url: Option<String>) {
     let Some(url) = url.filter(|u| !u.is_empty()) else {
         return;
     };
-    if let Err(e) = webbrowser::open(&url) {
-        eprintln!("[space-tabs] 打开网页失败：{e}");
-        toast("打开网页失败");
-    }
+    crate::link::webview(&url);
 }
 
 // ------------------------------------------------------------------ 调试

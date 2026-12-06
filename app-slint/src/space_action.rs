@@ -693,7 +693,7 @@ fn close_report() {
     }
 }
 
-/// 「网页举报」：系统浏览器打开（基线是应用内网页，Slint 宿主没有）。
+/// 「网页举报」：内置网页打开（[`crate::link::webview`]）。
 fn report_web() {
     let (Some(mid), Some(app)) = (
         with_state(|s| s.report.as_ref().map(|r| r.mid)).flatten(),
@@ -886,11 +886,9 @@ fn reserve_lottery(i: i32) {
     }
 }
 
+/// 基线这两处（网页举报、预约抽奖）都是 `Get.toNamed('/webview')`。
 fn open_url(url: &str) {
-    if let Err(e) = webbrowser::open(url) {
-        eprintln!("[space] 打开 {url} 失败：{e}");
-        toast("打开失败");
-    }
+    crate::link::webview(url);
 }
 
 // ------------------------------------------------------------------ 调试

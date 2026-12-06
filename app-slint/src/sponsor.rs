@@ -992,7 +992,8 @@ fn port_answer(ok: bool) {
         return;
     };
     if !ok || port.bound {
-        crate::dyn_feed::open_link(Some(&port.url));
+        // 基线：不提交搬运就照常 `handleWebview` 打开这条链接。
+        crate::link::handle_webview(&port.url, false);
         return;
     }
     with_state(|s| {

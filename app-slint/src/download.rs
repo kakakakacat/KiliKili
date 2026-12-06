@@ -345,7 +345,9 @@ fn store() -> Option<Rc<Store>> {
 /// - macOS：Flutter 版是沙盒应用，目录在它的容器里；
 /// - Windows：`%APPDATA%\<CompanyName>\<ProductName>`（`windows/runner/Runner.rc`）；
 /// - Linux：`$XDG_DATA_HOME/<APPLICATION_ID>`；
-/// - Android / iOS：目录随移动端适配再定（同 `store.rs`），先不给。
+/// - iOS：Slint 版的应用 ID 与 Flutter 版不同、沙盒也不同，接不上旧缓存；按
+///   `getApplicationSupportDirectory` 的同一位置放在自己的沙盒里（#449）；
+/// - Android：目录随移动端适配再定，先不给。
 pub(crate) fn default_root() -> Option<PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)
@@ -361,7 +363,9 @@ pub(crate) fn default_root() -> Option<PathBuf> {
                 .join("Data/Library/Application Support")
                 .join(FLUTTER_APP_ID)
         })
-    } else if cfg!(any(target_os = "android", target_os = "ios")) {
+    } else if cfg!(target_os = "ios") {
+        env("HOME").map(|h| h.join("Library/Application Support"))
+    } else if cfg!(target_os = "android") {
         None
     } else {
         env("XDG_DATA_HOME")

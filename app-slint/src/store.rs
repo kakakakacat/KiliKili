@@ -311,12 +311,11 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
     };
     if cfg!(target_os = "windows") {
         env("APPDATA")
-    } else if cfg!(target_os = "macos") {
+    } else if cfg!(any(target_os = "macos", target_os = "ios")) {
+        // iOS 的 `HOME` 是应用沙盒根，目录结构与 macOS 相同（#449）。
         env("HOME").map(|h| h.join("Library/Application Support"))
     } else if cfg!(target_os = "android") {
         android_data_dir()
-    } else if cfg!(target_os = "ios") {
-        None
     } else {
         env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))
     }

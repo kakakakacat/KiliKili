@@ -1,0 +1,9 @@
+# 由 ../ios-build.sh 生成或下载，不进仓库。
+/KiliKili.xcodeproj/
+/Info.plist
+# media_kit 的 libmpv xcframework（按固定哈希下载解包）与下载缓存。
+/Frameworks/
+/.libmpv/
+/build/
+/Payload/
+/*.ipa

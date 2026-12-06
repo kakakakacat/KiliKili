@@ -169,6 +169,13 @@ pub fn default_names() -> &'static [&'static str] {
         // APK 里只带这一个名字（`android-build.sh` 从 media_kit 的 jar 取），
         // 动态链接器在应用的 lib 目录里找得到它。
         &["libmpv.so"]
+    } else if cfg!(target_os = "ios") {
+        // App 里嵌着 media_kit 的 Mpv.framework（`ios/project.yml`，#449），
+        // 可执行文件的 rpath 含 `@executable_path/Frameworks`。
+        &[
+            "@rpath/Mpv.framework/Mpv",
+            "@executable_path/Frameworks/Mpv.framework/Mpv",
+        ]
     } else {
         &["libmpv.so.2", "libmpv.so.1", "libmpv.so"]
     }

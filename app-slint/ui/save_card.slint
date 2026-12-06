@@ -139,9 +139,9 @@ export component SaveCardLayer inherits Rectangle {
             flick := Flickable {
                 height: min(body.preferred-height, root.body-max);
                 viewport-height: body.preferred-height;
-                viewport-width: self.width;
+                viewport-width: root.card-width;
                 body := VerticalLayout {
-                    width: flick.width;
+                    width: root.card-width;
                     if SaveCard.kind == 0: VerticalLayout {
                         for r[i] in SaveCard.replies: VerticalLayout {
                             ReplyItem {
@@ -172,7 +172,7 @@ export component SaveCardLayer inherits Rectangle {
 
                 // 卡片里的东西不响应点击（基线 `IgnorePointer`）。
                 TouchArea {
-                    width: flick.width;
+                    width: root.card-width;
                     height: body.preferred-height;
                 }
             }

@@ -400,6 +400,23 @@ fn open() {
     refresh_account();
 }
 
+/// 外观设置的分类下标（`items_of` 的 7）。
+pub const STYLE_CATEGORY: usize = 7;
+/// 动态设置的分类下标（`items_of` 的 6）。
+pub const DYNAMICS_CATEGORY: usize = 6;
+
+/// 直接打开某个分类（#702：「我的」页的「主题与外观」、动态页的「动态设置」）。
+/// 先进设置首页，再选分类；竖屏时再压一层分类页（同 `KK_NAV` 的 `-select=`）。
+pub fn open_category(i: usize) {
+    let Some(app) = window() else { return };
+    app.invoke_open_page(HOME_PAGE);
+    select(i);
+    let size = app.window().size();
+    if size.width <= size.height {
+        crate::nav::open_page(CATEGORY_PAGE);
+    }
+}
+
 /// 露出了某一页（`nav.rs` 调）：回到首页时重看有没有账号（在账号管理页登出、
 /// 登录回来）。
 pub fn page_shown(p: i32) {

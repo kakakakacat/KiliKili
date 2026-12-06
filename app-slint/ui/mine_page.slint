@@ -1,15 +1,26 @@
-// 「我的」页（#421，EPIC #351 模块 5）。照 Flutter `MinePage`：账号卡片
-// （头像、昵称、等级、硬币、经验、右上角工具）、动态 / 关注 / 粉丝三个计数、
-// 入口行（离线缓存、观看记录、我的订阅、稍后再看）、按设置显示的预览横条
-// （我的收藏 / 观看记录 / 稍后再看 / 我的订阅），以及无痕模式的底部面板。
+// 「我的」页（#421，EPIC #351 模块 5；#702 照离线设计稿重做：
+// `docs/design/offline/`，规格 `docs/design/KiliKili-Dynamics-Mine-Spec-v1.0.md`、
+// `docs/design/KiliKili-Guest-Login-Spec-v1.0.md`）。
+//
+// 已登录：手机一栏——顶栏（搜索、观看历史）、标题、账户卡、快捷工具条（历史
+// 记录 / 稍后再看 / 离线缓存 / 我的收藏）、继续观看（两行）、设置区（主题与外观、
+// 设置）。桌面两栏——左栏账户卡与设置区（多切换账号），中间一条竖分隔线，右栏
+// 工具条、继续观看（三列）、分隔线、稍后再看（两项）；顶栏是居中搜索框、观看
+// 历史与头像。
+// 未登录：访客卡（登录按钮弹出登录面板，login_panel.slint）与应用设置。
+// 底栏上覆，末尾留出 `bottom-reserve`。
+//
+// 与 Flutter 基线不同处：预览横条不再按设置项 `mineTabs` 摆，固定取观看记录与
+// 稍后再看（稿的版式）；收藏由工具条进入；「我的订阅」与主题循环按钮不再出现在
+// 本页（主题在「主题与外观」里）；无痕与评论记录放在账户卡右上角（稿里没有）。
 //
 // 取数、账号、角标与进度的判定都在 Rust（src/mine.rs、`bili_domain::mine`），
 // 这里只摆放。
-import { Spinner } from "std-widgets.slint";
-import { Theme, ThemeMode } from "theme.slint";
+import { Design, Type } from "design.slint";
 import { FeedPhase } from "feed_grid.slint";
-import { IconButton } from "popular_page.slint";
+import { Login } from "login_page.slint";
 import { Whisper } from "whisper_page.slint";
+import { Panel, ToolSquare, GhostIcon, RootTopBar, PageTitle, GroupHeader, ProgressTrack, DurationTag, AccentButton, ListRow, HistoryLink, TopAvatar } from "page_head.slint";
 
 // 横条里的一张卡片。四种横条共用：收藏夹只用标题、副标题与封面。
 export struct MineCard {
@@ -30,6 +41,10 @@ export struct MineCard {
     corner-high: bool,
     show-bar: bool,
     ratio: float,
+    // 设计稿（#702）：封面右下的总时长，与卡片下的一行（「已观看 62%」「已看完」，
+    // 稍后再看没有进度时是 UP 主）。空串不画。
+    duration: string,
+    meta: string,
 }
 
 // 一条预览横条。`kind`：0 我的收藏、1 观看记录、2 稍后再看、3 我的订阅。
@@ -64,6 +79,9 @@ export global Mine {
     // 底部面板：0 不显示，1「已进入无痕模式」（带两个选项），2「已退出无痕模式」。
     in property <int> incognito-panel;
     in property <[MineStrip]> strips;
+    // 「继续观看」「稍后再看」用 `strips` 里的第几条（#702）；-1 不摆。
+    in property <int> history-strip: -1;
+    in property <int> later-strip: -1;
 
     // 页面露面 / 手动刷新。
     callback open();
@@ -74,7 +92,8 @@ export global Mine {
     callback profile-alt();
     // 三个计数：0 动态、1 关注、2 粉丝。
     callback stat(int);
-    // 入口行：0 离线缓存、1 观看记录、2 我的订阅、3 稍后再看。
+    // 工具条：0 离线缓存、1 观看记录、3 稍后再看、4 我的收藏（2 我的订阅本页
+    // 已不用，Rust 仍接着）。
     callback action(int);
     callback toggle-incognito();
     // 无痕面板里选「保存为永久」(true) 或「仅本次」(false)。
@@ -84,6 +103,8 @@ export global Mine {
     in property <bool> reply-record;
     callback my-reply();
     callback settings();
+    // 「主题与外观」（#702）：外观设置。
+    callback appearance();
     // 横条：点标题、点刷新、点第 i 张、拖到末尾。参数是横条在 `strips` 里的下标。
     callback strip-open(int);
     callback strip-refresh(int);
@@ -91,128 +112,6 @@ export global Mine {
     callback strip-end(int);
 }
 
-// 卡片底：基线 `MineSurface`（surfaceContainerLowest、淡描边、大圆角）。
-component Surface inherits Rectangle {
-    in property <length> radius: 26px;
-    border-radius: radius;
-    background: Theme.surface-container-lowest;
-    border-width: 1px;
-    border-color: Theme.outline-variant.with-alpha(0.35);
-    clip: true;
-}
-
-// 右上角的圆形工具按钮（基线 `MineToolButton`，44 点击区、21 图标）。
-// `badge` 非空画数字角标，`dot` 画红点（消息入口用）。
-component ToolButton inherits Rectangle {
-    in property <image> icon;
-    in property <bool> selected;
-    in property <string> badge;
-    in property <bool> dot;
-    callback clicked();
-    width: 44px;
-    height: 44px;
-    border-radius: 22px;
-    background: selected ? Theme.primary-container
-        : touch.has-hover ? Theme.hover-fill : transparent;
-    Image {
-        source: icon;
-        width: 21px;
-        height: 21px;
-        colorize: selected ? Theme.primary : Theme.on-surface-variant;
-    }
-
-    if root.badge != "": Rectangle {
-        x: parent.width - self.width + 2px;
-        y: 2px;
-        width: max(16px, badge-text.preferred-width + 8px);
-        height: 16px;
-        border-radius: 8px;
-        background: Theme.error;
-        badge-text := Text {
-            text: root.badge;
-            color: Theme.on-error;
-            font-size: 10px;
-        }
-    }
-    if root.badge == "" && root.dot: Rectangle {
-        x: parent.width - 14px;
-        y: 8px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: Theme.error;
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-// 工具胶囊（基线 `MineToolCapsule`）：四个按钮一排。
-component ToolCapsule inherits Rectangle {
-    border-radius: 28px;
-    background: Theme.surface-container-low;
-    property <int> n: (Mine.reply-record ? 5 : 4) + (Whisper.logged-in ? 1 : 0);
-    width: n * 44px + (n - 1) * 2px + 10px;
-    height: 44px + 10px;
-    HorizontalLayout {
-        padding: 5px;
-        spacing: 2px;
-        // 消息（#553）：设计稿的底栏没有消息，入口放在「我的」（#700）。登录才
-        // 显示；角标规则同原首页顶栏入口（`Whisper.badge-*`）。
-        if Whisper.logged-in: ToolButton {
-            icon: @image-url("icons/notifications.svg");
-            badge: Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "";
-            dot: Whisper.badge-shown && !Whisper.badge-number;
-            clicked => {
-                Whisper.open();
-            }
-        }
-
-        if Mine.reply-record: ToolButton {
-            icon: @image-url("icons/comment.svg");
-            clicked => {
-                Mine.my-reply();
-            }
-        }
-
-        ToolButton {
-            icon: @image-url("icons/incognito.svg");
-            selected: Mine.incognito;
-            clicked => {
-                Mine.toggle-incognito();
-            }
-        }
-
-        ToolButton {
-            icon: @image-url("icons/account_switch.svg");
-            clicked => {
-                Mine.switch-account();
-            }
-        }
-
-        ToolButton {
-            icon: Theme.mode == ThemeMode.light ? @image-url("icons/theme_light.svg")
-                : Theme.mode == ThemeMode.dark ? @image-url("icons/theme_dark.svg")
-                : @image-url("icons/theme_system.svg");
-            clicked => {
-                Theme.cycle-mode();
-            }
-        }
-
-        ToolButton {
-            icon: @image-url("icons/settings.svg");
-            clicked => {
-                Mine.settings();
-            }
-        }
-    }
-}
-
-// 等级标签。基线用等级图片；这里画同样大小的文字标签。
 export component LevelTag inherits Rectangle {
     in property <int> level;
     in property <bool> senior;
@@ -228,452 +127,350 @@ export component LevelTag inherits Rectangle {
     }
 }
 
-// 硬币 / 经验（基线 `MineInfoPill`）。
-component InfoPill inherits Rectangle {
-    in property <image> icon;
-    in property <string> text;
-    height: 32px;
-    width: row.preferred-width + 20px;
-    border-radius: 16px;
-    background: Theme.primary-container.with-alpha(0.4);
-    row := HorizontalLayout {
-        x: 10px;
-        width: self.preferred-width;
-        spacing: 6px;
-        Image {
-            source: icon;
-            width: 17px;
-            height: 17px;
-            y: (parent.height - self.height) / 2;
-            colorize: Theme.primary;
-        }
-
-        Text {
-            text: root.text;
-            font-size: 12px;
-            color: Theme.on-surface;
-            vertical-alignment: center;
-        }
+// 账户卡里的等级徽章（稿：42 × 18、圆角 9、#F0CDDA 底，Inter 11 Semi Bold 强调色）。
+component LevelBadge inherits Rectangle {
+    height: 18px;
+    width: max(42px, label.preferred-width + 12px);
+    border-radius: 9px;
+    background: Design.level-badge;
+    label := Text {
+        text: (Mine.senior ? "⚡" : "") + "Lv." + Mine.level;
+        font-family: Design.latin-family;
+        font-size: 11px;
+        font-weight: 600;
+        color: Design.accent;
     }
 }
 
-// 三个计数之一（基线 `MineStatButton`）。
-component StatButton inherits Rectangle {
+// 账户卡里的一个计数：数字 13 / 18 Inter Bold，下面标签 11 / 16。宽 54、间隔 60。
+component CountCell inherits Rectangle {
     in property <string> count;
     in property <string> label;
     callback clicked();
-    height: 52px;
-    border-radius: 22px;
-    background: touch.has-hover ? Theme.surface-container-low.darker(0.04) : Theme.surface-container-low;
-    HorizontalLayout {
-        alignment: center;
-        spacing: 7px;
-        Text {
-            text: count;
-            font-size: 16px;
-            font-weight: 600;
-            color: Theme.on-surface;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-
-        Text {
-            text: label;
-            font-size: 11px;
-            color: Theme.on-surface-variant;
-            vertical-alignment: center;
-        }
-
-        Image {
-            source: @image-url("icons/chevron_right.svg");
-            width: 12px;
-            height: 12px;
-            y: (parent.height - self.height) / 2;
-            colorize: Theme.on-surface-variant;
-        }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-// 账号卡片（基线 `MineAccountCard`）。
-component AccountCard inherits Surface {
-    // 名字够短、卡片够宽时工具胶囊和昵称同一排，否则胶囊放在昵称上面一排。
-    property <length> inner: self.width - 22px - 16px;
-    property <int> tools-n: Mine.reply-record ? 5 : 4;
-    property <length> tools-w: tools-n * 44px + (tools-n - 1) * 2px + 10px;
-    property <bool> inline-tools: inner >= 64px + 16px + measure.preferred-width + 38px + 12px + tools-w;
-    height: layout.preferred-height;
-
-    measure := Text {
-        visible: false;
-        text: Mine.name;
-        font-size: 22px;
-        font-weight: 600;
-    }
-
-    layout := VerticalLayout {
-        padding-left: 22px;
-        padding-right: 16px;
-        padding-top: 22px;
-        padding-bottom: 22px;
-        HorizontalLayout {
-            spacing: inline-tools ? 16px : 12px;
-            alignment: stretch;
-            // 头像 64，右下角大会员标记。
-            Rectangle {
-                width: 64px;
-                height: 64px;
-                y: 0;
-                Rectangle {
-                    border-radius: 32px;
-                    clip: true;
-                    background: Theme.secondary-container;
-                    if !Mine.has-face: Image {
-                        source: @image-url("icons/person.svg");
-                        colorize: Theme.on-secondary-container;
-                        width: 36px;
-                        height: 36px;
-                    }
-                    if Mine.has-face: Image {
-                        source: Mine.face;
-                        width: parent.width;
-                        height: parent.height;
-                        image-fit: cover;
-                    }
-                }
-
-                if Mine.vip: Rectangle {
-                    x: parent.width - 19px;
-                    y: parent.height - 18px;
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 10px;
-                    background: #fb7299;
-                    border-width: 2px;
-                    border-color: Theme.surface-container-lowest;
-                    Text {
-                        text: "大";
-                        font-size: 10px;
-                        font-weight: 700;
-                        color: white;
-                    }
-                }
-
-                TouchArea {
-                    mouse-cursor: pointer;
-                    pointer-event(e) => {
-                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
-                            Mine.profile-alt();
-                        }
-                    }
-                    clicked => {
-                        Mine.profile();
-                    }
-                }
-            }
-
-            VerticalLayout {
-                alignment: start;
-                spacing: 10px;
-                horizontal-stretch: 1;
-                if !inline-tools: HorizontalLayout {
-                    alignment: end;
-                    ToolCapsule { }
-                }
-                HorizontalLayout {
-                    spacing: 12px;
-                    height: inline-tools ? 54px : 30px;
-                    HorizontalLayout {
-                        horizontal-stretch: 1;
-                        alignment: start;
-                        spacing: 6px;
-                        Text {
-                            text: Mine.logged-in || Mine.name != "" ? Mine.name : "点击登录";
-                            font-size: 22px;
-                            font-weight: 600;
-                            color: Mine.annual-vip ? #fb7299 : Theme.on-surface;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    Mine.profile();
-                                }
-                            }
-                        }
-
-                        LevelTag {
-                            y: (parent.height - self.height) / 2;
-                            level: Mine.level;
-                            senior: Mine.senior;
-                        }
-                    }
-
-                    if inline-tools: ToolCapsule {
-                        y: (parent.height - self.height) / 2;
-                    }
-                }
-
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 8px;
-                    InfoPill {
-                        icon: @image-url("icons/coin.svg");
-                        text: "硬币 " + Mine.coins;
-                    }
-
-                    InfoPill {
-                        icon: @image-url("icons/star.svg");
-                        text: "经验 " + Mine.exp;
-                    }
-                }
-            }
-        }
-
-        Rectangle {
-            height: 35px;
-            Rectangle {
-                y: 20px;
-                height: 1px;
-                background: Theme.outline-variant.with-alpha(0.4);
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-            // 三个等宽（基线每个都是 Expanded）。
-            property <length> stat-w: (self.width - 16px) / 3;
-            StatButton {
-                width: parent.stat-w;
-                count: Mine.dynamic-count;
-                label: "动态";
-                clicked => {
-                    Mine.stat(0);
-                }
-            }
-
-            StatButton {
-                width: parent.stat-w;
-                count: Mine.following;
-                label: "关注";
-                clicked => {
-                    Mine.stat(1);
-                }
-            }
-
-            StatButton {
-                width: parent.stat-w;
-                count: Mine.follower;
-                label: "粉丝";
-                clicked => {
-                    Mine.stat(2);
-                }
-            }
-        }
-    }
-}
-
-// 入口行的一格（基线 `MineActionDock`）。
-component ActionCell inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
-    callback clicked();
-    height: 98px;
-    border-radius: 22px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
-    VerticalLayout {
-        padding-top: 15px;
-        padding-bottom: 15px;
-        spacing: 10px;
-        alignment: center;
-        HorizontalLayout {
-            alignment: center;
-            Rectangle {
-                width: 45px;
-                height: 45px;
-                border-radius: 22.5px;
-                background: Theme.primary-container.with-alpha(0.45);
-                Image {
-                    source: icon;
-                    width: 23px;
-                    height: 23px;
-                    colorize: Theme.primary;
-                }
-            }
-        }
-
-        Text {
-            text: label;
-            font-size: 14px;
-            font-weight: 500;
-            color: Theme.on-surface;
-            horizontal-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-component ActionDock inherits Surface {
-    property <[{icon: image, label: string}]> actions: [
-        { icon: @image-url("icons/folder_download.svg"), label: "离线缓存" },
-        { icon: @image-url("icons/history.svg"), label: "观看记录" },
-        { icon: @image-url("icons/subscriptions.svg"), label: "我的订阅" },
-        { icon: @image-url("icons/watch_later.svg"), label: "稍后再看" },
-    ];
-    // 基线：窄于 300 时两列，否则四列。
-    property <int> columns: self.width - 16px < 300px ? 2 : 4;
-    property <length> cell-w: (self.width - 16px) / columns;
-    height: 16px + 98px * (columns == 2 ? 2 : 1);
-    for a[i] in actions: ActionCell {
-        x: 8px + mod(i, columns) * cell-w;
-        y: 8px + floor(i / columns) * 98px;
-        width: cell-w;
-        icon: a.icon;
-        label: a.label;
-        clicked => {
-            Mine.action(i);
-        }
-    }
-}
-
-// 封面上的小角标（基线 PBadge）。
-component Badge inherits Rectangle {
-    in property <string> text;
-    in property <int> tone;
-    height: label.preferred-height + 4px;
-    width: label.preferred-width + 8px;
-    border-radius: 4px;
-    background: tone == 2 ? Theme.error : tone == 1 ? #00000073 : Theme.primary;
-    label := Text {
-        text: root.text;
-        font-size: 11px;
-        color: tone == 2 ? Theme.on-error : tone == 1 ? white : Theme.on-primary;
-    }
-}
-
-// 视频类横条的一张卡（基线 `MineHistoryItem` / `MineLaterItem` / `MineSubItem`）：
-// 180×110 的封面，下面两行标题。
-component VideoTile inherits Rectangle {
-    in property <MineCard> card;
-    callback clicked();
-    width: 180px;
-    height: 170px;
-    Rectangle {
+    width: 54px;
+    height: 34px;
+    Text {
+        x: 0;
         y: 0;
-        width: 180px;
-        height: 110px;
-        border-radius: 10px;
+        height: 18px;
+        text: root.count;
+        color: Design.text-primary;
+        font-family: Design.latin-family;
+        font-size: 13px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 0;
+        y: 21px;
+        height: 16px;
+        text: root.label;
+        color: touch.has-hover ? Design.accent : Design.text-secondary;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 账户卡（稿：手机 358 × 126、头像 76 在 x14；桌面 352 × 162、头像 92 在 x18；
+// 圆角 16、#F6E8ED）。昵称 20 / 28 Inter Bold + Lv 徽章；关注 / 粉丝 / 动态。
+// 手机右上角是切换账号与设置；无痕（与评论记录）也放在这一角。
+component AccountCard inherits Rectangle {
+    in property <bool> compact;
+    property <length> face: root.compact ? 76px : 92px;
+    property <length> tx: root.compact ? 104px : 125px;
+    height: root.compact ? 126px : 162px;
+    border-radius: 16px;
+    background: Design.account-card;
+
+    Rectangle {
+        x: root.compact ? 14px : 18px;
+        y: (parent.height - self.height) / 2;
+        width: root.face;
+        height: root.face;
+        border-radius: self.width / 2;
         clip: true;
-        background: Theme.surface-container-highest;
-        Image {
-            source: card.cover;
+        background: Design.level-badge;
+        if Mine.has-face: Image {
+            source: Mine.face;
             width: parent.width;
             height: parent.height;
             image-fit: cover;
         }
-
-        if card.show-bar: Rectangle {
-            y: parent.height - 3px;
-            height: 3px;
-            background: Theme.secondary-container;
-            Rectangle {
-                x: 0;
-                width: parent.width * max(0, min(1, card.ratio));
-                background: Theme.primary;
+        if !Mine.has-face: Image {
+            source: @image-url("icons/dm_user.svg");
+            colorize: Design.accent;
+            width: root.face * 0.45;
+            height: root.face * 0.45;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    Mine.profile-alt();
+                }
+            }
+            clicked => {
+                Mine.profile();
             }
         }
     }
 
-    if card.badge != "": Badge {
-        x: 180px - self.width - 6px;
-        y: card.badge-low ? 54px : 6px;
-        text: card.badge;
-        tone: card.badge-tone;
-    }
-    if card.corner != "": Badge {
-        x: 180px - self.width - 6px;
-        y: 110px - self.height - (card.corner-high ? 8px : 6px);
-        text: card.corner;
-        tone: 1;
-    }
-    Text {
-        x: 0;
-        y: 118px;
-        width: 180px;
-        text: " " + card.title;
-        wrap: word-wrap;
-        overflow: elide;
-        max-height: 2 * 14px * 1.42 + 1px;
-        font-size: 14px;
-        letter-spacing: 0.3px;
-        color: Theme.on-surface;
+    // 昵称 + 徽章（年度大会员昵称用强调色，基线 `vipType == 2` 染大会员粉）。
+    HorizontalLayout {
+        x: root.tx;
+        y: root.compact ? 24px : 38px;
+        width: min(self.preferred-width, root.width - root.tx - (root.compact ? 130px : 70px));
+        height: 28px;
+        spacing: 8px;
+        name := Text {
+            text: Mine.name;
+            color: Mine.annual-vip ? Design.accent : Design.text-primary;
+            font-family: Design.latin-family;
+            font-size: 20px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Mine.profile();
+                }
+            }
+        }
+
+        LevelBadge {
+            y: (parent.height - self.height) / 2;
+        }
     }
 
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
+    HorizontalLayout {
+        x: root.tx;
+        y: root.compact ? 69px : 87px;
+        width: self.preferred-width;
+        height: 34px;
+        spacing: 6px;
+        CountCell {
+            count: Mine.following;
+            label: "关注";
+            clicked => {
+                Mine.stat(1);
+            }
+        }
+
+        CountCell {
+            count: Mine.follower;
+            label: "粉丝";
+            clicked => {
+                Mine.stat(2);
+            }
+        }
+
+        CountCell {
+            count: Mine.dynamic-count;
+            label: "动态";
+            clicked => {
+                Mine.stat(0);
+            }
+        }
+    }
+
+    // 右上角：（评论记录）无痕，手机再加切换账号与设置（稿：图标 20，x w-70 / w-35）。
+    HorizontalLayout {
+        x: parent.width - self.width - 5px;
+        y: 10px;
+        width: self.preferred-width;
+        height: 40px;
+        spacing: 0px;
+        if Mine.reply-record: GhostIcon {
+            icon: @image-url("icons/comment.svg");
+            clicked => {
+                Mine.my-reply();
+            }
+        }
+        GhostIcon {
+            icon: @image-url("icons/incognito.svg");
+            tint: Mine.incognito ? Design.accent : Design.text-primary;
+            clicked => {
+                Mine.toggle-incognito();
+            }
+        }
+
+        if root.compact: GhostIcon {
+            icon: @image-url("icons/dm_switch.svg");
+            clicked => {
+                Mine.switch-account();
+            }
+        }
+        if root.compact: GhostIcon {
+            icon: @image-url("icons/dm_gear.svg");
+            clicked => {
+                Mine.settings();
+            }
         }
     }
 }
 
-// 收藏夹横条的一张卡（基线 `MineCollectionTile`）。
-component FolderTile inherits Surface {
+// 快捷工具条（稿：手机 358 × 78、图标 22 在 y14、文字 11 / 22 在 y44；桌面
+// 1000 × 62，图标与 14 / 22 文字一行，项间 1 × 28 分隔线；圆角 14）。
+// `Mine.action`：1 观看记录、3 稍后再看、0 离线缓存、4 我的收藏。
+component ToolStrip inherits Panel {
+    in property <bool> compact;
+    property <[{icon: image, label: string, action: int}]> tools: [
+        { icon: @image-url("icons/dm_history.svg"), label: "历史记录", action: 1 },
+        { icon: @image-url("icons/dm_bookmark.svg"), label: "稍后再看", action: 3 },
+        { icon: @image-url("icons/dm_download.svg"), label: "离线缓存", action: 0 },
+        { icon: @image-url("icons/dm_star.svg"), label: "我的收藏", action: 4 },
+    ];
+    property <length> cell-w: self.width / 4;
+    radius: 14px;
+    height: root.compact ? 78px : 62px;
+    clip: true;
+    for t[i] in root.tools: Rectangle {
+        x: i * root.cell-w;
+        width: root.cell-w;
+        background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+        if root.compact: Image {
+            x: (parent.width - self.width) / 2;
+            y: 14px;
+            source: t.icon;
+            colorize: Design.text-primary;
+            width: 22px;
+            height: 22px;
+        }
+        if root.compact: Text {
+            x: 0;
+            y: 44px;
+            width: parent.width;
+            height: 22px;
+            text: t.label;
+            color: Design.text-primary;
+            font-size: 11px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if !root.compact: HorizontalLayout {
+            alignment: center;
+            spacing: 11px;
+            Image {
+                y: (parent.height - self.height) / 2;
+                source: t.icon;
+                colorize: Design.text-primary;
+                width: 22px;
+                height: 22px;
+            }
+
+            Text {
+                text: t.label;
+                color: Design.text-primary;
+                font-size: Type.body.size;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+        }
+        if !root.compact && i > 0: Rectangle {
+            x: 0;
+            y: 17px;
+            width: 1px;
+            height: 28px;
+            background: Design.border-subtle;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Mine.action(t.action);
+            }
+        }
+    }
+}
+
+// 封面：圆角 8 / 9，右上角标、右下时长。
+component Cover inherits Rectangle {
+    in property <MineCard> card;
+    in property <length> radius: 8px;
+    border-radius: root.radius;
+    clip: true;
+    background: Design.pressed;
+    Image {
+        source: root.card.cover;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+
+    if root.card.badge != "": Rectangle {
+        x: parent.width - self.width - 6px;
+        y: 6px;
+        width: badge-text.preferred-width + 8px;
+        height: 18px;
+        border-radius: 4px;
+        background: root.card.badge-tone == 2 ? #B3261E : root.card.badge-tone == 1 ? Design.scrim : Design.accent;
+        badge-text := Text {
+            text: root.card.badge;
+            font-size: 11px;
+            color: root.card.badge-tone == 0 ? Design.on-accent : Design.on-image;
+        }
+    }
+    if root.card.duration != "": DurationTag {
+        x: parent.width - self.width - 6px;
+        y: parent.height - self.height - 6px;
+        text: root.card.duration;
+    }
+}
+
+// 继续观看（手机）的一行（稿：高 100；封面 148 × 83；右边 x162 起标题 14 / 20
+// Bold 两行、y48「已观看 n%」、y70 进度轨道）。
+component ResumeRow inherits Rectangle {
     in property <MineCard> card;
     callback clicked();
-    radius: 22px;
-    height: 114px;
-    background: touch.has-hover ? Theme.hover-fill : Theme.surface-container-lowest;
-    HorizontalLayout {
-        padding: 12px;
-        spacing: 14px;
-        Rectangle {
-            width: 112px;
-            height: 90px;
-            border-radius: 14px;
-            clip: true;
-            background: Theme.surface-container-highest;
-            Image {
-                source: card.cover;
-                width: parent.width;
-                height: parent.height;
-                image-fit: cover;
-            }
-        }
+    height: 100px;
+    Cover {
+        x: 0;
+        y: 0;
+        width: 148px;
+        height: 83px;
+        card: root.card;
+    }
 
-        VerticalLayout {
-            alignment: center;
-            spacing: 8px;
-            Text {
-                text: card.title;
-                font-size: 14px;
-                font-weight: 500;
-                wrap: word-wrap;
-                overflow: elide;
-                max-height: 2 * 20px;
-                color: Theme.on-surface;
-            }
+    Text {
+        x: 162px;
+        y: 2px;
+        width: parent.width - 162px;
+        height: 40px;
+        text: root.card.title;
+        color: touch.has-hover ? Design.accent : Design.text-primary;
+        font-size: 14px;
+        font-weight: 700;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: center;
+    }
 
-            Text {
-                text: card.subtitle;
-                font-size: 12px;
-                wrap: word-wrap;
-                overflow: elide;
-                color: Theme.on-surface-variant;
-            }
-        }
+    Text {
+        x: 162px;
+        y: 48px;
+        width: parent.width - 162px;
+        height: 16px;
+        text: root.card.meta;
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.card.show-bar: ProgressTrack {
+        x: 162px;
+        y: 70px;
+        width: parent.width - 162px;
+        ratio: root.card.ratio;
     }
 
     touch := TouchArea {
@@ -684,103 +481,370 @@ component FolderTile inherits Surface {
     }
 }
 
-// 一条横条（基线 `_buildTab`）：标题行（名字、总数、›，右边刷新）+ 横向列表。
-component StripView inherits Rectangle {
+// 继续观看（桌面）的一格（稿：322 宽；封面 322 × 181，y189 标题 15 / 20 Bold、
+// y215「已观看 n%」、y239 进度轨道）。随列宽等比。
+component ResumeTile inherits Rectangle {
+    in property <MineCard> card;
+    callback clicked();
+    property <length> ph: root.width * 181 / 322;
+    Cover {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.ph;
+        card: root.card;
+    }
+
+    Text {
+        x: 0;
+        y: root.ph + 8px;
+        width: root.width;
+        height: 20px;
+        text: root.card.title;
+        color: touch.has-hover ? Design.accent : Design.text-primary;
+        font-size: 15px;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        x: 0;
+        y: root.ph + 34px;
+        width: root.width;
+        height: 16px;
+        text: root.card.meta;
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.card.show-bar: ProgressTrack {
+        x: 0;
+        y: root.ph + 58px;
+        width: root.width;
+        ratio: root.card.ratio;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 稍后再看（桌面）的一项（稿：封面 180 × 102、圆角 9；+196 起标题 15 / 22 Bold
+// 两行，y52 元信息）。
+component LaterTile inherits Rectangle {
+    in property <MineCard> card;
+    callback clicked();
+    height: 102px;
+    Cover {
+        x: 0;
+        y: 0;
+        width: 180px;
+        height: 102px;
+        radius: 9px;
+        card: root.card;
+    }
+
+    Text {
+        x: 196px;
+        y: 2px;
+        width: min(288px, parent.width - 196px);
+        height: 44px;
+        text: root.card.title;
+        color: touch.has-hover ? Design.accent : Design.text-primary;
+        font-size: 15px;
+        font-weight: 700;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 196px;
+        y: 52px;
+        width: parent.width - 196px;
+        height: 16px;
+        text: root.card.meta;
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 横条没有可摆的卡片时的一行提示：取的中途、出错（可点重试）、空。
+component StripHint inherits Rectangle {
+    in property <MineStrip> strip;
+    in property <string> empty;
+    callback retry();
+    height: 56px;
+    Text {
+        text: root.strip.phase == FeedPhase.loading ? "加载中…"
+            : root.strip.phase == FeedPhase.error ? (root.strip.error != "" ? root.strip.error : "加载失败") + "，点此重试"
+            : "还没有" + root.empty;
+        color: Design.text-secondary;
+        font-size: Type.body.size;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    TouchArea {
+        enabled: root.strip.phase == FeedPhase.error;
+        mouse-cursor: root.strip.phase == FeedPhase.error ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            root.retry();
+        }
+    }
+}
+
+// 继续观看：观看记录横条的前几条。手机两行（行高 100、间距 8），桌面三列
+// （列距 17）。标题行下 10 / 16 起列表。
+component ResumeSection inherits VerticalLayout {
+    in property <bool> compact;
     in property <MineStrip> strip;
     in property <int> index;
-    property <bool> folder: strip.kind == 0;
-    // 收藏夹卡宽：min(视口宽 - 40, 360)。这里直接用横条宽。
-    property <length> item-w: folder ? min(self.width, 360px) : 180px;
-    property <length> list-h: folder ? 132px : 180px;
-    height: 8px + 44px + list-h + 16px;
+    property <int> n: min(root.strip.items.length, root.compact ? 2 : 3);
+    property <bool> has-items: root.strip.phase == FeedPhase.ready && root.n > 0;
+    spacing: root.compact ? 10px : 16px;
+    GroupHeader {
+        title: "继续观看";
+        more: "全部";
+        more-clicked => {
+            Mine.strip-open(root.index);
+        }
+    }
 
-    // 标题行。
+    if !root.has-items: StripHint {
+        strip: root.strip;
+        empty: "观看记录";
+        retry => {
+            Mine.strip-refresh(root.index);
+        }
+    }
+    // 只摆前 n 条：隐藏的项在布局里仍占间距，所以这里手摆坐标。
+    if root.has-items && root.compact: Rectangle {
+        height: root.n * 100px + (root.n - 1) * 8px;
+        for c[i] in root.strip.items: ResumeRow {
+            visible: i < root.n;
+            x: 0;
+            y: i * 108px;
+            width: parent.width;
+            card: c;
+            clicked => {
+                Mine.card(root.index, i);
+            }
+        }
+    }
+    if root.has-items && !root.compact: Rectangle {
+        property <length> col-w: (self.width - 2 * 17px) / 3;
+        height: self.col-w * 181 / 322 + 62px;
+        for c[i] in root.strip.items: ResumeTile {
+            visible: i < root.n;
+            x: i * (parent.col-w + 17px);
+            y: 0;
+            width: parent.col-w;
+            height: parent.height;
+            card: c;
+            clicked => {
+                Mine.card(root.index, i);
+            }
+        }
+    }
+}
+
+// 稍后再看（桌面）：两项并排，第二项从右栏中点起（稿：x 步长 508）。
+component LaterSection inherits VerticalLayout {
+    in property <MineStrip> strip;
+    in property <int> index;
+    property <int> n: min(root.strip.items.length, 2);
+    property <bool> has-items: root.strip.phase == FeedPhase.ready && root.n > 0;
+    spacing: 20px;
+    GroupHeader {
+        title: "稍后再看";
+        more: "全部";
+        more-clicked => {
+            Mine.strip-open(root.index);
+        }
+    }
+
+    if !root.has-items: StripHint {
+        strip: root.strip;
+        empty: "稍后再看的视频";
+        retry => {
+            Mine.strip-refresh(root.index);
+        }
+    }
+    if root.has-items: Rectangle {
+        property <length> col-w: (self.width - 8px) / 2;
+        height: 102px;
+        for c[i] in root.strip.items: LaterTile {
+            visible: i < root.n;
+            x: i * (parent.col-w + 8px);
+            y: 0;
+            width: parent.col-w;
+            card: c;
+            clicked => {
+                Mine.card(root.index, i);
+            }
+        }
+    }
+}
+
+// 设置区（稿：圆角 14 的面板，行高 49；手机：主题与外观、设置；桌面再加
+// 切换账号在最前）。
+component SettingsPanel inherits Panel {
+    in property <bool> compact;
+    radius: 14px;
+    clip: true;
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        if !root.compact: ListRow {
+            icon: @image-url("icons/dm_switch.svg");
+            label: "切换账号";
+            divider: true;
+            clicked => {
+                Mine.switch-account();
+            }
+        }
+        ListRow {
+            icon: @image-url("icons/dm_palette.svg");
+            label: "主题与外观";
+            divider: true;
+            clicked => {
+                Mine.appearance();
+            }
+        }
+
+        ListRow {
+            icon: @image-url("icons/dm_gear.svg");
+            label: "设置";
+            clicked => {
+                Mine.settings();
+            }
+        }
+    }
+}
+
+// ───────────── 未登录（规格「未登录状态与登录面板 v1.0」） ─────────────
+
+// 访客卡（稿：手机 358 × 248、桌面 654 × 230，圆角 18、#F6E8ED）。手机头像 86
+// 居中、文字居中；桌面头像 108 在左（x54 y58），文字从 x198 起。
+component GuestCard inherits Rectangle {
+    in property <bool> compact;
+    callback login();
+    property <length> sz: root.compact ? 86px : 108px;
+    property <length> tx: root.compact ? 0px : 198px;
+    property <length> tw: root.compact ? root.width : root.width - 198px - 24px;
+    height: root.compact ? 248px : 230px;
+    border-radius: 18px;
+    background: Design.account-card;
+
+    // 毛玻璃头像：白 64% 底、细描边，人形图标 42 #646470。
     Rectangle {
-        y: 8px;
+        x: root.compact ? (parent.width - root.sz) / 2 : 54px;
+        y: root.compact ? 24px : 58px;
+        width: root.sz;
+        height: root.sz;
+        border-radius: root.sz / 2;
+        background: Design.dark ? #FFFFFF1A : #FFFFFFA3;
+        border-width: 1px;
+        border-color: Design.border-subtle;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #2013220F;
+        Image {
+            source: @image-url("icons/dm_user.svg");
+            colorize: Design.dark ? Design.text-secondary : #646470;
+            width: 42px;
+            height: 42px;
+        }
+    }
+
+    Text {
+        x: root.tx;
+        y: root.compact ? 120px : 52px;
+        width: root.tw;
+        height: 30px;
+        text: "未登录";
+        color: Design.text-primary;
+        font-size: 22px;
+        font-weight: 700;
+        horizontal-alignment: root.compact ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: root.tx;
+        y: root.compact ? 157px : 88px;
+        width: root.tw;
+        height: 22px;
+        text: "登录后查看收藏和观看记录";
+        color: Design.text-secondary;
+        font-size: Type.body.size;
+        horizontal-alignment: root.compact ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+        vertical-alignment: center;
+    }
+
+    AccentButton {
+        x: root.compact ? (parent.width - self.width) / 2 : root.tx;
+        y: root.compact ? 190px : 128px;
+        width: 170px;
         height: 44px;
-        HorizontalLayout {
-            spacing: 4px;
-            Rectangle {
-                horizontal-stretch: 1;
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 0px;
-                    Text {
-                        text: strip.title + "  ";
-                        font-size: 16px;
-                        font-weight: 700;
-                        color: Theme.on-surface;
-                        vertical-alignment: center;
-                    }
-
-                    if strip.count != "": Text {
-                        text: strip.count + "  ";
-                        color: Theme.primary;
-                        vertical-alignment: center;
-                    }
-                    Image {
-                        source: @image-url("icons/chevron_right.svg");
-                        width: 20px;
-                        height: 20px;
-                        y: (parent.height - self.height) / 2;
-                        colorize: Theme.primary;
-                    }
-                }
-
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        Mine.strip-open(index);
-                    }
-                }
-            }
-
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/refresh.svg");
-                clicked => {
-                    Mine.strip-refresh(index);
-                }
-            }
+        text: "登录";
+        clicked => {
+            root.login();
         }
     }
+}
 
-    if strip.phase == FeedPhase.error: Rectangle {
-        y: 52px;
-        height: 160px;
-        Text {
-            text: strip.error;
-            color: Theme.on-surface;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
+// 应用设置（稿：标题 18 / 24 Bold，下面 37 起高 108 的面板：主题与外观、设置）。
+component GuestSettings inherits VerticalLayout {
+    spacing: 13px;
+    Text {
+        height: 24px;
+        text: "应用设置";
+        color: Design.text-primary;
+        font-size: Type.group.size;
+        font-weight: Type.group.weight;
+        vertical-alignment: center;
     }
-    if strip.phase == FeedPhase.ready: list := Flickable {
-        y: 52px;
-        height: list-h;
-        content-width: strip.items.length * (item-w + 14px) - 14px;
-        content-height: list-h;
-        changed content-x => {
-            if -self.content-x + self.width + 200px >= self.content-width {
-                Mine.strip-end(index);
-            }
-        }
-        for c[i] in strip.items: Rectangle {
-            x: i * (item-w + 14px);
-            y: 10px;
-            width: item-w;
-            height: list-h - 10px;
-            if folder: FolderTile {
-                width: parent.width;
-                card: c;
+
+    Panel {
+        radius: 14px;
+        height: 108px;
+        clip: true;
+        VerticalLayout {
+            ListRow {
+                height: 54px;
+                icon-x: 17px;
+                text-x: 53px;
+                icon: @image-url("icons/dm_palette.svg");
+                label: "主题与外观";
+                divider: true;
                 clicked => {
-                    Mine.card(index, i);
+                    Mine.appearance();
                 }
             }
-            if !folder: VideoTile {
-                card: c;
+
+            ListRow {
+                height: 54px;
+                icon-x: 17px;
+                text-x: 53px;
+                icon: @image-url("icons/dm_gear.svg");
+                label: "设置";
                 clicked => {
-                    Mine.card(index, i);
+                    Mine.settings();
                 }
             }
         }
@@ -793,10 +857,10 @@ component PanelButton inherits Rectangle {
     height: 40px;
     width: t.preferred-width + 24px;
     border-radius: 20px;
-    background: touch.has-hover ? Theme.on-secondary-container.with-alpha(0.08) : transparent;
+    background: touch.has-hover ? Design.text-primary.with-alpha(0.08) : transparent;
     t := Text {
         text: label;
-        color: Theme.on-secondary-container;
+        color: Design.text-primary;
     }
 
     touch := TouchArea {
@@ -810,7 +874,8 @@ component PanelButton inherits Rectangle {
 // 无痕模式的底部面板（基线 `onChangeAnonymity` 的 SmartDialog）。不挡下面的
 // 点击（基线 `usePenetrate`），由 Rust 定时收起。
 component IncognitoPanel inherits Rectangle {
-    background: Theme.secondary-container;
+    background: Design.account-card;
+    border-radius: 16px;
     height: layout.preferred-height;
     layout := VerticalLayout {
         padding-top: 15px;
@@ -826,21 +891,21 @@ component IncognitoPanel inherits Rectangle {
                 width: 20px;
                 height: 20px;
                 y: (parent.height - self.height) / 2;
-                colorize: Theme.on-secondary-container;
+                colorize: Design.text-primary;
             }
 
             Text {
                 text: Mine.incognito-panel == 1 ? "已进入无痕模式" : "已退出无痕模式";
                 font-size: 16px;
                 font-weight: 500;
-                color: Theme.on-secondary-container;
+                color: Design.text-primary;
             }
         }
 
         if Mine.incognito-panel == 1: Text {
             text: "搜索不携带身份信息\n不产生查询或播放记录\n点赞等其它操作不受影响\n播放进度信息跟随视频取流\n上次观看分p信息跟随主账号\n(前往隐私设置了解详情)";
             font-size: 12px;
-            color: Theme.on-secondary-container;
+            color: Design.text-primary;
         }
         if Mine.incognito-panel == 1: HorizontalLayout {
             alignment: space-around;
@@ -861,21 +926,63 @@ component IncognitoPanel inherits Rectangle {
     }
 }
 
-export component MinePage inherits Rectangle {
-    callback back();
-    // 背景：右上角一抹主色渐变到底色（基线 `MinePageBackground`）。
-    background: @linear-gradient(225deg, Theme.primary.with-alpha(0.055) 0%, Theme.surface 50%, Theme.surface 100%);
 
-    bar := HorizontalLayout {
+
+export component MinePage inherits Rectangle {
+    in property <bool> compact: true;
+    // 末尾给底栏让出的高度（app.slint 的 `nav-reserve`）。
+    in property <length> bottom-reserve;
+    callback search();
+    property <length> margin: root.compact ? 16px : 32px;
+    property <bool> guest: !Mine.logged-in;
+    background: Design.canvas;
+
+    bar := RootTopBar {
         y: 0;
-        height: 52px;
-        padding-left: 12px;
-        padding-top: 8px;
-        alignment: start;
-        IconButton {
-            icon: @image-url("icons/back.svg");
+        width: root.width;
+        compact: root.compact;
+        search => {
+            root.search();
+        }
+        // 消息（#553）：底栏没有消息，入口放在「我的」顶栏（#700），登录才有；
+        // 角标规则同原入口（`Whisper.badge-*`）。稿里没有这个按钮。
+        if root.compact && Whisper.logged-in: ToolSquare {
+            icon: @image-url("icons/dm_bell.svg");
+            badge: Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "";
+            dot: Whisper.badge-shown && !Whisper.badge-number;
             clicked => {
-                root.back();
+                Whisper.open();
+            }
+        }
+        if root.compact: ToolSquare {
+            icon: @image-url("icons/dm_search.svg");
+            clicked => {
+                root.search();
+            }
+        }
+        if root.compact && !root.guest: ToolSquare {
+            icon: @image-url("icons/dm_history.svg");
+            clicked => {
+                Mine.action(1);
+            }
+        }
+        if !root.compact && Whisper.logged-in: GhostIcon {
+            icon: @image-url("icons/dm_bell.svg");
+            size: 19px;
+            badge: Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "";
+            dot: Whisper.badge-shown && !Whisper.badge-number;
+            clicked => {
+                Whisper.open();
+            }
+        }
+        if !root.compact && !root.guest: HistoryLink {
+            clicked => {
+                Mine.action(1);
+            }
+        }
+        if !root.compact && !root.guest: TopAvatar {
+            clicked => {
+                Mine.profile();
             }
         }
     }
@@ -883,41 +990,220 @@ export component MinePage inherits Rectangle {
     sv := Flickable {
         x: 0;
         y: bar.height;
-        width: parent.width;
-        height: parent.height - bar.height;
-        content-height: content.preferred-height;
-        content-width: self.width;
-        content := VerticalLayout {
-            // 内容最宽 960，居中（基线 ConstrainedBox(maxWidth: 960)）。
-            x: (sv.width - self.width) / 2;
-            width: min(sv.width, 960px);
-            padding-left: 20px;
-            padding-right: 20px;
-            padding-top: 14px;
-            padding-bottom: 150px;
+        width: root.width;
+        height: root.height - bar.height;
+        viewport-width: self.width;
+        viewport-height: max(self.height, root.guest ? (root.compact ? guest-phone.preferred-height : guest-desk.preferred-height)
+            : (root.compact ? phone.preferred-height : desk.preferred-height));
+
+        // 已登录 · 手机（稿：标题 y84、账户卡 y130、工具条 y268、继续观看 y370 /
+        // 列表 y404、设置区 y632；顶栏底在 y76）。
+        phone := VerticalLayout {
+            visible: root.compact && !root.guest;
+            y: 0;
+            width: sv.width;
+            height: self.preferred-height;
+            padding-left: root.margin;
+            padding-right: root.margin;
+            padding-top: 8px;
+            padding-bottom: root.bottom-reserve + 12px;
             alignment: start;
-            AccountCard { }
-            Rectangle {
-                height: 18px;
+            PageTitle {
+                compact: true;
+                text: "我的";
             }
 
-            ActionDock { }
             Rectangle {
+                height: 16px;
+            }
+
+            AccountCard {
+                compact: true;
+            }
+
+            Rectangle {
+                height: 12px;
+            }
+
+            ToolStrip {
+                compact: true;
+            }
+
+            if Mine.history-strip >= 0: Rectangle {
                 height: 24px;
             }
+            if Mine.history-strip >= 0: ResumeSection {
+                compact: true;
+                strip: Mine.strips[Mine.history-strip];
+                index: Mine.history-strip;
+            }
+            Rectangle {
+                height: 20px;
+            }
 
-            for s[i] in Mine.strips: StripView {
-                strip: s;
-                index: i;
-                // 基线：加载中、空列表、没有错误文案的失败都不占位。
-                visible: (s.phase == FeedPhase.ready && s.items.length > 0) || (s.phase == FeedPhase.error && s.error != "");
-                height: self.visible ? 8px + 44px + (s.kind == 0 ? 132px : 180px) + 16px : 0px;
+            SettingsPanel {
+                compact: true;
+            }
+        }
+
+        // 已登录 · 桌面（稿：左栏 x32 宽 352——账户卡 y137、设置区 y319；竖分隔线
+        // x395；右栏 x408——工具条 y137、继续观看 y229 / 列表 y269、分隔线 y548、
+        // 稍后再看 y568 / 列表 y612；顶栏底在 y64）。
+        desk := VerticalLayout {
+            visible: !root.compact && !root.guest;
+            y: 0;
+            width: sv.width;
+            height: self.preferred-height;
+            padding-left: root.margin;
+            padding-right: root.margin;
+            padding-top: 13px;
+            padding-bottom: root.bottom-reserve + 12px;
+            alignment: start;
+            PageTitle {
+                compact: false;
+                text: "我的";
+            }
+
+            Rectangle {
+                height: 28px;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                VerticalLayout {
+                    width: 352px;
+                    alignment: start;
+                    spacing: 20px;
+                    AccountCard {
+                        compact: false;
+                    }
+
+                    SettingsPanel {
+                        compact: false;
+                    }
+                }
+
+                Rectangle {
+                    width: 24px;
+                    Rectangle {
+                        x: 11px;
+                        y: 89px;
+                        width: 1px;
+                        height: 540px;
+                        background: Design.border-subtle;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: start;
+                    ToolStrip {
+                        compact: false;
+                    }
+
+                    if Mine.history-strip >= 0: Rectangle {
+                        height: 30px;
+                    }
+                    if Mine.history-strip >= 0: ResumeSection {
+                        compact: false;
+                        strip: Mine.strips[Mine.history-strip];
+                        index: Mine.history-strip;
+                    }
+                    if Mine.later-strip >= 0: Rectangle {
+                        height: 36px;
+                        Rectangle {
+                            y: 18px;
+                            height: 1px;
+                            background: Design.border-subtle;
+                        }
+                    }
+                    if Mine.later-strip >= 0: LaterSection {
+                        strip: Mine.strips[Mine.later-strip];
+                        index: Mine.later-strip;
+                    }
+                }
+            }
+        }
+
+        // 未登录 · 手机（稿：标题 y84、访客卡 y136、应用设置 y414）。
+        guest-phone := VerticalLayout {
+            visible: root.compact && root.guest;
+            y: 0;
+            width: sv.width;
+            height: self.preferred-height;
+            padding-left: root.margin;
+            padding-right: root.margin;
+            padding-top: 8px;
+            padding-bottom: root.bottom-reserve + 12px;
+            alignment: start;
+            PageTitle {
+                compact: true;
+                text: "我的";
+            }
+
+            Rectangle {
+                height: 22px;
+            }
+
+            GuestCard {
+                compact: true;
+                login => {
+                    Login.open-panel(true);
+                }
+            }
+
+            Rectangle {
+                height: 30px;
+            }
+
+            GuestSettings { }
+        }
+
+        // 未登录 · 桌面（稿：访客卡 x32 y144 654 × 230；应用设置 x718 y149 宽 690）。
+        guest-desk := VerticalLayout {
+            visible: !root.compact && root.guest;
+            y: 0;
+            width: sv.width;
+            height: self.preferred-height;
+            padding-left: root.margin;
+            padding-right: root.margin;
+            padding-top: 13px;
+            padding-bottom: root.bottom-reserve + 12px;
+            alignment: start;
+            PageTitle {
+                compact: false;
+                text: "我的";
+            }
+
+            Rectangle {
+                height: 35px;
+            }
+
+            HorizontalLayout {
+                spacing: 32px;
+                alignment: start;
+                GuestCard {
+                    compact: false;
+                    width: min(654px, (sv.width - 2 * root.margin - 32px) / 2);
+                    login => {
+                        Login.open-panel(false);
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: start;
+                    padding-top: 5px;
+                    GuestSettings { }
+                }
             }
         }
     }
 
+    // 无痕面板摆在底栏上面。
     if Mine.incognito-panel != 0: IncognitoPanel {
-        y: parent.height - self.height;
-        width: parent.width;
+        x: root.margin;
+        y: root.height - self.height - root.bottom-reserve;
+        width: root.width - 2 * root.margin;
     }
 }

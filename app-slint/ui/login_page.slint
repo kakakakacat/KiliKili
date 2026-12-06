@@ -28,6 +28,8 @@ export global Login {
     // 编号按加入先后，显示顺序照 Flutter：密码、短信、扫码、Cookie。
     in property <int> tab;
     in property <[string]> dial-prefixes;
+    // 同 `dial-prefixes` 的顺序，只有「+86」部分（登录面板的区号胶囊，#702）。
+    in property <[string]> dial-codes;
     in-out property <int> dial-index;
     in-out property <string> username;
     in-out property <string> password;
@@ -59,6 +61,11 @@ export global Login {
     callback copy-url();
     // 「保存至相册」（#536）：存当前二维码为 PNG（桌面弹保存对话框）。
     callback save-qr();
+    // 登录面板（#702，login_panel.slint）：叠在发起页上的底部面板 / 对话框。
+    // 打开时传是不是手机档（定默认登录方式），Rust 写 `panel-open`。
+    in property <bool> panel-open;
+    callback open-panel(bool);
+    callback close-panel();
 }
 
 component PillButton inherits Rectangle {

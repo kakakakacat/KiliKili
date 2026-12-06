@@ -389,8 +389,9 @@ pub fn check_badge(force: bool) {
 /// 每次换页时由 `nav` 调：进「我的」页时查红点（打开过消息页就立即查，否则
 /// 五分钟内只查一次）；回到某个列表时按需刷新它。
 pub fn page_shown(p: i32) {
-    // 消息入口在「我的」页（#700 设计稿的底栏没有消息）：在那里查红点。
-    if p == crate::mine::MINE_PAGE {
+    // 消息入口是「我的」顶栏与动态页的铃铛（#700、#702，设计稿的底栏没有
+    // 消息）：进这两页时查红点。
+    if p == crate::mine::MINE_PAGE || p == crate::dyn_feed::DYN_PAGE {
         let force = with_state(|s| std::mem::take(&mut s.badge_after_return)).unwrap_or(false);
         check_badge(force);
         return;

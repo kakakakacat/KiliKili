@@ -11,7 +11,7 @@
 //! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）、
 //! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、51 直播弹幕屏蔽（#571）、52 消息、53 二级会话列表（#553）、54 回复我的、55 @我（#554）、56 收到的赞、57 点赞详情、58 系统通知（#555）、61 私信详情（#556）、62 私信会话设置（#558）、63 消息设置、65 消息屏蔽词（#559）、64 直播全部标签（#572）、67 通讯录（#560）、80 设置首页、81 设置分类二级页（#615）、85 错误日志（#628）、87 设置搜索（#629）、90 离线缓存、91 正在缓存、92 离线缓存搜索（#650）、96 离线缓存合集分 P、97 离线缓存条目页（#651）、100 音频页（#653）、
 //! 102 比赛详情、103 部落（#656）、110 音乐详情、111 使用该 BGM 的视频（#655）、116 番剧点评（#658）、
-//! 120 番剧 / 影视索引（#657）。
+//! 120 番剧 / 影视索引（#657）、130 内置网页（#661）。
 //! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
@@ -65,6 +65,13 @@ enum Entry {
     Music(String),
     /// 使用该 BGM 的视频（#655），记 `music_id`。
     MusicVideos(String),
+    /// 内置网页（#661），记 [`crate::web_page`] 给的实例号。
+    // 退回系统浏览器的平台不建网页页（`web_page.rs` 的兜底实现）。
+    #[cfg_attr(
+        not(all(any(windows, target_os = "macos"), feature = "webview")),
+        allow(dead_code)
+    )]
+    Web(u64),
 }
 
 impl Entry {
@@ -84,6 +91,7 @@ impl Entry {
             Self::Bubble(_) => crate::bubble::PAGE,
             Self::Music(_) => crate::music::PAGE,
             Self::MusicVideos(_) => crate::music::VIDEOS_PAGE,
+            Self::Web(_) => crate::web_page::PAGE,
         }
     }
 }
@@ -159,6 +167,8 @@ fn set_page(p: i32) {
     crate::audio::page_shown(p);
     // 视频详情页固定深色（#700 设计稿）。
     crate::theme::page_shown(p);
+    // 内置网页（#661）：原生 WebView 只在网页页露出来时显示。
+    crate::web_page::page_shown(p);
     STATE.with_borrow(|s| {
         if let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) {
             app.set_page(p);
@@ -293,6 +303,16 @@ pub fn open_bubble(id: &str) {
 pub fn open_music(music_id: &str) {
     push(Entry::Music(music_id.to_owned()));
     set_page(crate::music::PAGE);
+}
+
+/// 打开内置网页（#661）：压栈并露出那一页。WebView 由 [`crate::web_page`] 管。
+#[cfg_attr(
+    not(all(any(windows, target_os = "macos"), feature = "webview")),
+    allow(dead_code)
+)]
+pub fn open_web(id: u64) {
+    push(Entry::Web(id));
+    set_page(crate::web_page::PAGE);
 }
 
 /// 打开「使用该 BGM 的视频」（#655）。取数与摆放由 [`crate::music`] 管。
@@ -469,6 +489,10 @@ pub fn back() {
     if crate::audio::close_top() {
         return;
     }
+    // 内置网页的菜单与确认框（#661）。
+    if crate::web_page::close_top() {
+        return;
+    }
     // 编辑收藏夹的封面框（#425）。
     if crate::fav_edit::cover_menu_open() {
         crate::fav_edit::close_cover_menu();
@@ -517,6 +541,10 @@ pub fn back() {
     if page == crate::audio::AUDIO_PAGE {
         crate::audio::close();
     }
+    // 从内置网页返回：销毁这一页的 WebView（#661）。
+    if page == crate::web_page::PAGE {
+        crate::web_page::popped();
+    }
     set_page(top.as_ref().map_or(0, Entry::page));
     match top {
         Some(Entry::Video(bvid)) => crate::detail::open(&bvid),
@@ -533,6 +561,7 @@ pub fn back() {
         Some(Entry::Bubble(id)) => crate::bubble::restore(&id),
         Some(Entry::Music(id)) => crate::music::restore(&id),
         Some(Entry::MusicVideos(id)) => crate::music::restore_videos(&id),
+        Some(Entry::Web(id)) => crate::web_page::restore(id),
         _ => {}
     }
 }
@@ -541,6 +570,7 @@ pub fn back() {
 /// ——设置页之上可能还叠着二级页，逐级返回会把登出前的页面再露一遍）。
 pub fn go_home() {
     crate::audio::close();
+    crate::web_page::close_all();
     STATE.with_borrow_mut(|s| {
         if let Some(s) = s.as_mut() {
             s.stack.clear();
@@ -553,6 +583,7 @@ pub fn go_home() {
 /// 并列的根页，切换时清空返回栈；非首页单独压一层，返回键回到首页（基线
 /// 「返回时直接退出」关着时先回到第一个 tab）。
 pub fn switch_root(p: i32) {
+    crate::web_page::close_all();
     STATE.with_borrow_mut(|s| {
         if let Some(s) = s.as_mut() {
             s.stack.clear();
@@ -605,5 +636,6 @@ mod tests {
             crate::music::VIDEOS_PAGE
         );
         assert_eq!(Entry::Bubble("1".to_owned()).page(), crate::bubble::PAGE);
+        assert_eq!(Entry::Web(1).page(), crate::web_page::PAGE);
     }
 }

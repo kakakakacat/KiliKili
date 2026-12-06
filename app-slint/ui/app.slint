@@ -97,6 +97,9 @@ import { PgcIndexPage, PgcIndex } from "pgc_index.slint";
 export { PgcIndex, PgcIndexView, PgcIndexRow, PgcIndexChip } from "pgc_index.slint";
 import { PgcReviewPage, PgcReview } from "pgc_review.slint";
 export { PgcReview, PgcReviewRow } from "pgc_review.slint";
+// 内置网页（#661）。
+import { WebPage, WebFeed } from "web_page.slint";
+export { WebFeed } from "web_page.slint";
 import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
@@ -363,6 +366,11 @@ export component AppWindow inherits Window {
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
     in-out property <int> page: 0;
+    // 内置网页页（#661）正文占位的位置与大小，Rust 据此摆系统 WebView。
+    out property <length> web-body-x: web-page.body-x;
+    out property <length> web-body-y: web-page.body-y;
+    out property <length> web-body-width: web-page.body-width;
+    out property <length> web-body-height: web-page.body-height;
     // 详情页换视频时滚回顶部（src/detail.rs 写）。
     in property <int> detail-scroll-token;
 
@@ -1388,6 +1396,14 @@ export component AppWindow inherits Window {
             // 番剧点评（#658）：常驻，从点评点进空间 / 专栏再返回时列表与滚动位置还在。
             PgcReviewPage {
                 visible: page == 116;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 内置网页（#661）：正文是占位，系统 WebView 由 Rust 叠在上面（src/web_page.rs）。
+            web-page := WebPage {
+                visible: page == 130;
                 back => {
                     root.back();
                 }

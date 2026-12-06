@@ -1,0 +1,185 @@
+// 内置网页页（#661，EPIC #357 模块 11），对应 Flutter `lib/pages/webview/view.dart`。
+//
+// 顶栏：返回、标题（网页标题，没有时显示地址）、右上角菜单；顶栏下面一条加载
+// 进度。正文是一块占位：系统 WebView 是原生子窗口，Rust（src/web_page.rs）
+// 按 `body-*` 把它叠在这块上面。原生窗口总在 Slint 画面之上，所以菜单与确认框
+// 打开时 Rust 先把 WebView 藏起来（基线 Linux 版因同样原因改用 GTK 菜单）。
+//
+// 判定（导航拦截、Cookie 注入、UA、下载文件名）都在 Rust
+// （bili_domain::web_page），这里只摆。
+import { ProgressIndicator } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { TopBar } from "follow_page.slint";
+import { IconButton } from "popular_page.slint";
+import { ConfirmLayer } from "history_page.slint";
+
+export global WebFeed {
+    // 网页标题；空时显示地址（基线 `_title.isNotEmpty ? _title : _currentUrl`）。
+    in property <string> title;
+    in property <string> url;
+    // 正在加载（系统 WebView 不报百分比，只画不定进度）。
+    in property <bool> loading;
+    in-out property <bool> menu-open;
+    // 确认框：0 无、1 外部链接、2 下载。
+    in property <int> confirm-kind;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+    // 菜单项（基线 `WebviewMenuItem` 的顺序）：0 刷新、1 复制链接、2 浏览器中打开、
+    // 3 清除缓存、4 重新设置Cookie、5 返回。
+    callback menu(int);
+    callback toggle-menu();
+    callback confirm-accept();
+    callback confirm-cancel();
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> danger;
+    callback clicked();
+    height: 44px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    Text {
+        x: 16px;
+        text: root.text;
+        font-size: 14px;
+        color: root.danger ? Theme.error : Theme.on-surface;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component WebPage inherits Rectangle {
+    callback back();
+    // 正文占位在窗口里的位置与大小（逻辑像素），Rust 据此摆原生 WebView。
+    out property <length> body-x: body.absolute-position.x;
+    out property <length> body-y: body.absolute-position.y;
+    out property <length> body-width: body.width;
+    out property <length> body-height: body.height;
+    background: Theme.surface;
+    VerticalLayout {
+        TopBar {
+            title: WebFeed.title != "" ? WebFeed.title : WebFeed.url;
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    WebFeed.toggle-menu();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 3px;
+            if WebFeed.loading: ProgressIndicator {
+                width: parent.width;
+                height: parent.height;
+                indeterminate: true;
+            }
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+
+    if WebFeed.menu-open: Rectangle {
+        width: 100%;
+        height: 100%;
+        TouchArea {
+            clicked => {
+                // 经 Rust 关：关掉后要把 WebView 重新露出来。
+                WebFeed.toggle-menu();
+            }
+        }
+
+        Rectangle {
+            x: parent.width - self.width - 8px;
+            y: 48px;
+            width: 200px;
+            height: col.preferred-height;
+            border-radius: 8px;
+            background: Theme.surface-container;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000040;
+            TouchArea { }
+            col := VerticalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                MenuRow {
+                    text: "刷新";
+                    clicked => {
+                        WebFeed.menu(0);
+                    }
+                }
+
+                MenuRow {
+                    text: "复制链接";
+                    clicked => {
+                        WebFeed.menu(1);
+                    }
+                }
+
+                MenuRow {
+                    text: "浏览器中打开";
+                    clicked => {
+                        WebFeed.menu(2);
+                    }
+                }
+
+                MenuRow {
+                    text: "清除缓存";
+                    clicked => {
+                        WebFeed.menu(3);
+                    }
+                }
+
+                MenuRow {
+                    text: "重新设置Cookie";
+                    clicked => {
+                        WebFeed.menu(4);
+                    }
+                }
+
+                Rectangle {
+                    height: 9px;
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.outline-variant;
+                    }
+                }
+
+                MenuRow {
+                    text: "返回";
+                    danger: true;
+                    clicked => {
+                        WebFeed.menu(5);
+                    }
+                }
+            }
+        }
+    }
+
+    if WebFeed.confirm-kind != 0: ConfirmLayer {
+        width: 100%;
+        height: 100%;
+        title: WebFeed.confirm-title;
+        text: WebFeed.confirm-text;
+        ok: WebFeed.confirm-ok;
+        accept => {
+            WebFeed.confirm-accept();
+        }
+        cancel => {
+            WebFeed.confirm-cancel();
+        }
+    }
+}

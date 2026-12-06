@@ -62,17 +62,6 @@ enum Tab {
 }
 
 impl Tab {
-    /// 基线 `MineTabType` 的下标（设置项 `mineTabs` 存的就是它）。
-    fn from_index(i: i64) -> Option<Self> {
-        Some(match i {
-            0 => Self::Fav,
-            1 => Self::History,
-            2 => Self::Later,
-            3 => Self::Sub,
-            _ => return None,
-        })
-    }
-
     fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "favorite" => Self::Fav,
@@ -186,6 +175,8 @@ pub fn install(
     });
     ui.set_reply_record(crate::my_reply::enabled());
     ui.on_my_reply(crate::my_reply::open);
+    // 「主题与外观」（#702）：直接进外观设置。
+    ui.on_appearance(|| crate::settings::open_category(crate::settings::STYLE_CATEGORY));
     ui.on_settings(|| {
         if let Some(app) = window() {
             app.invoke_open_page(crate::settings::HOME_PAGE);
@@ -208,7 +199,7 @@ pub fn install(
         }
     });
 
-    let tabs = configured_tabs(&store);
+    let tabs = configured_tabs();
     let strips: Vec<Strip> = tabs
         .into_iter()
         .map(|tab| Strip {
@@ -227,6 +218,16 @@ pub fn install(
         .collect();
     let strip_model = Rc::new(VecModel::default());
     ui.set_strips(ModelRc::from(strip_model.clone()));
+    // 「继续观看」「稍后再看」两块各取哪条横条（#702）；没有时为 -1。
+    let index_of = |t: Tab| {
+        strips
+            .iter()
+            .position(|st| st.tab == t)
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(-1)
+    };
+    ui.set_history_strip(index_of(Tab::History));
+    ui.set_later_strip(index_of(Tab::Later));
     let mut state = State {
         window: app.as_weak(),
         rt,
@@ -245,20 +246,16 @@ pub fn install(
     STATE.set(Some(state));
 }
 
-/// 要显示的横条：设置项 `mineTabs`，调试变量 `KK_MINE_TABS` 优先；都没有时
-/// 只有「我的收藏」（基线 `MineTabType.kDefault`）。
-fn configured_tabs(store: &Store) -> Vec<Tab> {
+/// 要取的横条。设计规格「动态与我的 v1.0」（#702）把页面定成固定的「继续观看」
+/// （观看记录）与「稍后再看」（桌面）两块，收藏与订阅改走快捷工具条和设置区，
+/// 所以不再按设置项 `mineTabs` 摆横条。调试变量 `KK_MINE_TABS` 仍可改。
+fn configured_tabs() -> Vec<Tab> {
     let picked: Vec<Tab> = match std::env::var("KK_MINE_TABS") {
         Ok(v) => v
             .split(',')
             .filter_map(|n| Tab::from_name(n.trim()))
             .collect(),
-        Err(_) => store
-            .settings()
-            .mine_tabs()
-            .into_iter()
-            .filter_map(Tab::from_index)
-            .collect(),
+        Err(_) => vec![Tab::History, Tab::Later],
     };
     let mut tabs = Vec::new();
     for t in picked {
@@ -754,6 +751,11 @@ fn card_view(e: &Entry) -> MineCard {
             {
                 c.ratio = p.ratio as f32;
             }
+            // 设计稿（#702）：封面右下总时长，下面「已观看 n%」+ 进度轨道。
+            if p.has_duration {
+                c.duration = display_format::duration(h.duration.unwrap_or(0)).into();
+            }
+            c.meta = progress_text(p.finished, p.show_bar, p.ratio).into();
         }
         Entry::Later(l) => {
             c.title = l.title.clone().unwrap_or_default().into();
@@ -792,6 +794,16 @@ fn card_view(e: &Entry) -> MineCard {
             } else if p.show_duration {
                 c.corner = display_format::duration(l.duration.unwrap_or(0)).into();
             }
+            if p.show_duration || p.has_progress {
+                c.duration = display_format::duration(l.duration.unwrap_or(0)).into();
+            }
+            // 稍后再看没有加入时间，有进度时写进度，否则写 UP 主。
+            c.meta = if p.has_progress {
+                progress_text(p.finished, true, p.ratio)
+            } else {
+                l.owner_name.clone().unwrap_or_default()
+            }
+            .into();
         }
         Entry::Sub(s) => {
             c.title = s.title.clone().unwrap_or_default().into();
@@ -799,6 +811,20 @@ fn card_view(e: &Entry) -> MineCard {
         }
     }
     c
+}
+
+/// 卡片下的进度文案（设计稿「已观看 62%」）：看完写「已看完」，没有进度条时
+/// 为空。
+fn progress_text(finished: bool, has_bar: bool, ratio: f64) -> String {
+    if finished {
+        "已看完".to_owned()
+    } else if has_bar {
+        #[allow(clippy::cast_possible_truncation)]
+        let pct = (ratio.clamp(0.0, 1.0) * 100.0).round() as i64;
+        format!("已观看 {pct}%")
+    } else {
+        String::new()
+    }
 }
 
 fn load_covers(s: &State, strip: usize, from: usize) {
@@ -892,7 +918,8 @@ fn stat(i: i32) {
     }
 }
 
-/// 入口行。离线缓存不看登录态（#650）；其余未登录时什么也不做，
+/// 快捷工具条与设置区：0 离线缓存、1 观看记录、2 我的订阅、3 稍后再看、
+/// 4 我的收藏（#702）。离线缓存不看登录态（#650）；其余未登录时什么也不做，
 /// 同基线。
 fn action(i: i32) {
     if i == 0 {
@@ -907,7 +934,15 @@ fn action(i: i32) {
     match i {
         1 => open_history(),
         2 => crate::sub::open(),
+        4 => open_fav(),
         _ => open_later(),
+    }
+}
+
+/// 打开收藏页（#702 起快捷工具条的「我的收藏」）。
+fn open_fav() {
+    if let Some(app) = window() {
+        app.invoke_open_page(crate::fav::FAV_PAGE);
     }
 }
 
@@ -932,11 +967,7 @@ fn strip_open(i: i32) {
     match tab {
         Some(Tab::History) => open_history(),
         Some(Tab::Later) => open_later(),
-        Some(Tab::Fav) => {
-            if let Some(app) = window() {
-                app.invoke_open_page(crate::fav::FAV_PAGE);
-            }
-        }
+        Some(Tab::Fav) => open_fav(),
         Some(Tab::Sub) => crate::sub::open(),
         None => {}
     }
@@ -1083,5 +1114,13 @@ mod tests {
         assert!(c.badge_low);
         assert_eq!(c.corner.as_str(), "已看完");
         assert!(c.show_bar);
+        assert_eq!(c.meta.as_str(), "已看完");
+    }
+
+    #[test]
+    fn progress_text_rounds_percent() {
+        assert_eq!(progress_text(false, true, 0.624), "已观看 62%");
+        assert_eq!(progress_text(true, true, 0.3), "已看完");
+        assert_eq!(progress_text(false, false, 0.3), "");
     }
 }

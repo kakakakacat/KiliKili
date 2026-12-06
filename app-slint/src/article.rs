@@ -265,6 +265,12 @@ pub fn replace_dyn(id: &str) {
     show_or_fetch(ArticleKind::Opus, id, true);
 }
 
+/// 当前这篇打开时用的 id（基线 `Get.parameters['id']`；「保存评论」卡片的
+/// 来源，#659）。还没摆出来时为 `None`。
+pub fn current_id() -> Option<String> {
+    with_state(|s| s.current.as_ref().map(|c| c.key.1.clone())).flatten()
+}
+
 /// 返回栈回到这一篇。
 pub fn restore(kind: ArticleKind, id: &str) {
     show_or_fetch(kind, id, false);

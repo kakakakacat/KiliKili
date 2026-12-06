@@ -722,7 +722,7 @@ impl DynTab {
 
 // ======================================== 过滤
 
-/// 过滤设置。设置界面属模块 10，Slint 先用 [`Default`]（全关）。
+/// 过滤设置。由动态设置装配（`Settings::dyn_filter`，#621）；[`Default`] 是全关。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DynFilterSettings {
     /// 动态关键词过滤（用户正则，忽略大小写）；空串表示关闭。

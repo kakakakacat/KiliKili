@@ -14,14 +14,15 @@
 //! 短链在运行时里展开（`bili_api::short_link::expand`），回到 UI 线程再交给
 //! `link_route::resolve_expanded`。
 //!
-//! 内置网页还没迁（模块 11 的网页页）：要开内置网页的地方暂时都交给系统浏览器，
-//! 收口在 [`open_web`]，网页页合入后只改这一处。应用内还没迁的目标页按
+//! 内置网页交给 [`crate::web_page`]（#661）：Windows / macOS 是系统 WebView，
+//! 其余平台在那里退回系统浏览器。应用内还没迁的目标页按
 //! 「「…」还没迁移到这个版本」提示。
 
 use std::cell::RefCell;
 
 use bili_domain::article::ArticleKind;
 use bili_domain::link_route::{self, LinkContext, LinkTarget, Pending, RelationKind, Route};
+use bili_domain::web_page::UaType;
 use slint::{ComponentHandle, Weak};
 use tokio::runtime::Handle;
 
@@ -106,14 +107,35 @@ pub fn handle_webview_opt(url: Option<&str>) {
 }
 
 /// 基线 `PageUtils.inAppWebview(url)`：不认链接，按设置开内置网页或系统浏览器。
+/// 内置网页带 `inApp`：网页里点的链接不再走链接路由。
 pub fn in_app_webview(url: &str) {
-    go(link_route::in_app_webview(url, open_in_browser()));
+    match link_route::in_app_webview(url, open_in_browser()) {
+        Route::Web(url) => crate::web_page::open(
+            &url,
+            crate::web_page::Opts {
+                in_app: true,
+                ..crate::web_page::Opts::default()
+            },
+        ),
+        route => go(route),
+    }
 }
 
 /// 基线直接 `Get.toNamed('/webview', parameters: {'url': …})` 的地方：不看设置，
 /// 开内置网页。
 pub fn webview(url: &str) {
     go(Route::Web(url.to_owned()));
+}
+
+/// 同 [`webview`]，指定 UA 类型（基线路由参数 `uaType`）。
+pub fn webview_ua(url: &str, ua: UaType) {
+    crate::web_page::open(
+        url,
+        crate::web_page::Opts {
+            ua,
+            ..crate::web_page::Opts::default()
+        },
+    );
 }
 
 /// 基线 `PageUtils.launchURL`：交给系统浏览器（分享菜单的「浏览器打开」、
@@ -127,7 +149,8 @@ pub fn launch(url: &str) {
 
 // ─────────────────────────── 按去向开 ───────────────────────────
 
-fn go(route: Route) {
+/// 按去向开（网页页里拦下来的导航也走这里）。
+pub fn go(route: Route) {
     match route {
         Route::Open(target) => open(target),
         Route::Web(url) => open_web(&url),
@@ -138,9 +161,9 @@ fn go(route: Route) {
     }
 }
 
-/// 内置网页（基线 `_toWebview`）。Slint 还没有网页页，先交给系统浏览器。
+/// 内置网页（基线 `_toWebview`）。
 fn open_web(url: &str) {
-    launch(url);
+    crate::web_page::open(url, crate::web_page::Opts::default());
 }
 
 /// 短链展开后接着走（基线 `UrlUtils.parseRedirectUrl` 之后的 `_fullPathPush`）。

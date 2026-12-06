@@ -34,6 +34,7 @@
 //!   `KK_PLAYER_PROBE=路径`（配 `KK_PLAYER_PROBE_MS`，默认 8000）把**窗口
 //!   framebuffer 里真正呈现的那一帧**读回存图——`take_snapshot` 可能走另一条
 //!   渲染路径，不能证明窗口上看得到视频。
+//! - `KK_WEB=<url>`：启动后直接打开一页内置网页（#661）。
 //! - `KK_VIDEO=BV号`：启动后直接打开这条视频的详情页（#369）。
 //!   `KK_DETAIL_TAB=1` 进详情页直接停在评论标签；`KK_REPLY_THREAD=n` 评论
 //!   首屏回来后打开第 n 楼的楼中楼（#382）。
@@ -246,6 +247,7 @@ mod reply;
 mod reply_text;
 mod reply_write;
 mod retry;
+mod save_card;
 mod search;
 mod search_result;
 mod session;
@@ -272,6 +274,7 @@ mod ui_local;
 mod update_dialog;
 mod upkeep;
 mod user_logs;
+mod web_page;
 mod whisper;
 // 窗口位置与尺寸的记忆（#347）只对桌面有意义；Android 的窗口归系统管。
 #[cfg(not(target_os = "android"))]
@@ -341,6 +344,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     fonts::install();
     app.global::<CardText>().on_indent(feeds::indent);
     app.global::<Theme>().set_touch(is_touch());
+    // 播放器单击 / 双击的判定窗口（#723），手机档短一些。
+    let double_tap_ms = bili_domain::player_gesture::double_tap_timeout_ms(is_touch());
+    app.global::<Player>()
+        .set_double_tap_ms(i32::try_from(double_tap_ms).unwrap_or(i32::MAX));
     if let Some((w, h)) = std::env::var("KK_WINDOW_SIZE")
         .ok()
         .and_then(|v| parse_pair::<f32>(&v))
@@ -400,6 +407,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
+    save_card::install(&app);
     antifraud::install(&app, rt.handle().clone(), session.clone(), store.clone());
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());
@@ -500,11 +508,16 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     upkeep::install(rt.handle().clone(), session.clone(), &store, &covers);
     // 新版本弹框，并按设置在启动时自动检查更新（#627）。要在 upkeep 之后。
     update_dialog::install(&app, store.clone());
+    // 内置网页（#661）：注入 cookie 要读主账号。
+    web_page::install(&app, session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     link::install(&app, rt.handle().clone());
     nav::install(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
         app.invoke_open_page(p);
+    }
+    if let Ok(url) = std::env::var("KK_WEB") {
+        web_page::open(&url, web_page::Opts::default());
     }
     if let Ok(bvid) = std::env::var("KK_VIDEO") {
         nav::open_video(&bvid);

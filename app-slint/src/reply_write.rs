@@ -13,7 +13,9 @@
 //! 发送成功后按设置做反诈检查、菜单「检查评论」（#612，`crate::antifraud`）。
 //!
 //! 与基线不同、先不做的：未登录时菜单里的「屏蔽」（Slint 还没有本地黑名单，
-//! 随设置页迁移）、自由复制 / 保存评论、@ 人与配图（发评论只有文字与表情）。
+//! 随设置页迁移）、自由复制、@ 人与配图（发评论只有文字与表情）。
+//!
+//! 「保存评论」「保存评论链」（#659）把行交给 [`crate::save_card`] 出图。
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -85,6 +87,8 @@ pub fn install(app: &AppWindow) {
     ui.on_report_send(report_send);
     ui.on_toggle_top(toggle_top);
     ui.on_check(check);
+    ui.on_save(save);
+    ui.on_save_chain(save_chain);
     let rows: Vec<ReportRow> = reply_action::comment_report_groups()
         .into_iter()
         .flat_map(|g| {
@@ -581,6 +585,8 @@ fn menu(list: i32, index: i32) {
         ui.set_menu_report(m.report);
         ui.set_menu_top(m.top);
         ui.set_menu_check(m.check);
+        // 「保存评论链」只在楼中楼里（基线 `getReplyChain != null && id != root`）。
+        ui.set_menu_chain(list == 1);
         ui.set_menu_is_top(is_top);
         ui.set_delete_preview(preview.into());
         ui.set_confirm_delete(false);
@@ -603,6 +609,47 @@ fn copy() {
     let Some((_, e)) = menu_target() else { return };
     close_menu();
     with_ui(|app, _| crate::share::copy_text(app, &e.content.message, "已复制"));
+}
+
+/// 「保存评论」（#659）：把这一行摆进分享卡片。
+fn save() {
+    let Some((list, e)) = menu_target() else {
+        return;
+    };
+    close_menu();
+    let index = locate_menu_row(list, &e);
+    let Some(row) = index.and_then(|i| reply::shown_row(list, i)) else {
+        return;
+    };
+    crate::save_card::open_replies(vec![row], false, &e);
+}
+
+/// 「保存评论链」（#659）：楼中楼里这一条往上的回复链加楼主。
+fn save_chain() {
+    let Some((list, e)) = menu_target() else {
+        return;
+    };
+    close_menu();
+    if list != 1 {
+        return;
+    }
+    let Some(chain) = locate_menu_row(list, &e).and_then(reply::thread_chain) else {
+        return;
+    };
+    let split = chain
+        .first()
+        .is_some_and(|(_, first)| bili_core::save_card::chain_has_split(first.parent));
+    // 链接按链里第一条拼（基线 `_parseReply(i.first)`）。
+    let Some(first) = chain.first().map(|(_, e)| e.clone()) else {
+        return;
+    };
+    let rows = chain.into_iter().map(|(r, _)| r).collect();
+    crate::save_card::open_replies(rows, split, &first);
+}
+
+/// 菜单针对的那条现在在第几行（菜单开着时列表可能翻了页、删了行）。
+fn locate_menu_row(list: i32, e: &ReplyEntity) -> Option<i32> {
+    reply::locate(list, e.id)
 }
 
 /// 「检查评论」（#612，基线 `onCheckReply(isManual: true)`）。

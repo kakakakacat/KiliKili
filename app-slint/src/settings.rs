@@ -11,7 +11,12 @@
 //! - **各分类的设置项**逐页填进 [`items_of`]：隐私（[`privacy`]）与推荐流
 //!   （[`recommend`]）是 #616，音视频（[`video`]）是 #617，播放器（[`play`]）是
 //!   #618，其余随 #619–#628；没填之前右栏 / 二级页
-//!   提示「还没迁移过来」与对应的单号。设置搜索随 #629，现在点了只提示。
+//!   提示「还没迁移过来」与对应的单号。
+//! - **设置搜索**（#629，页号 [`SEARCH_PAGE`]，基线 `SettingsSearchPage`）：首页
+//!   搜索框进来，边输边搜九个分类的全部设置项（范围、顺序与匹配规则在
+//!   `bili_domain::settings::search`，标题 / 副标题按当前设置由各分类模块给）。
+//!   结果就是普通的设置项行，点了直接在结果页里操作（同一套 `tap` / 对话框），
+//!   改完不重新筛（基线也只在输入变化时筛）。回到首页时右栏换回进搜索前的分类。
 //! - **通用控件**（[`item`]）：普通项、开关、分栏开关、弹出选择、单选、选一个或
 //!   自定义、多选、有序多选、滑杆、双滑杆、文本输入。值按设置项表
 //!   （`bili_domain::settings`，#610）读写，写入时由 Rust 校验类型与范围
@@ -50,6 +55,8 @@
 //! WebDAV 是第 9 类（[`webdav`]，#626），关于是第 10 类（[`about`]，#627），两者
 //! 都不是设置项列表，各自一块界面，调试入口 `settings-webdav…`、`settings-about…`。
 //! 错误日志页是 [`logs`]（#628，页号 85），从关于页（#627）进，调试入口 `settings-logs…`。
+//! 设置搜索：`settings-search` 打开搜索页，`settings-search=关键词` 打开并搜（之后
+//! 用 `settings-tap=n` 等点结果的第 n 行）。
 
 mod about;
 mod bar_set;
@@ -77,7 +84,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use bili_domain::settings::{SettingType, SettingValue, Settings, control, spec};
+use bili_domain::settings::{SettingType, SettingValue, Settings, control, search, spec};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -90,9 +97,13 @@ use item::{Item, Kind};
 pub const HOME_PAGE: i32 = 80;
 /// 竖屏时分类的二级页。
 pub const CATEGORY_PAGE: i32 = 81;
+/// 设置搜索页（#629）。
+pub const SEARCH_PAGE: i32 = 87;
 
 /// 控件演示（只有调试入口能进）。
 const DEMO: usize = 11;
+/// 设置搜索页显示的「分类」：`items` 是搜索结果（不经 [`select`]）。
+const SEARCH: usize = 12;
 
 /// 基线 `SettingType` 的标题、首页的副标题，以及还没迁移时提示的单号。
 const CATEGORIES: [(&str, &str, &str); 11] = [
@@ -258,6 +269,8 @@ struct State {
     session: Arc<Session>,
     rt: Handle,
     current: usize,
+    /// 进设置搜索前显示的分类，回首页时换回来。
+    before_search: usize,
     items: Vec<Item>,
     dialog: Dialog,
     busy: bool,
@@ -302,7 +315,8 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
             select(i);
         }
     });
-    ui.on_search(|| toast("设置搜索还没迁移到这个版本"));
+    ui.on_search(open_search);
+    ui.on_search_edited(|q| run_search(&q));
     webdav::install(app);
     about::install(app);
     ui.on_switch_account(|| {
@@ -363,6 +377,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         session,
         rt,
         current: 0,
+        before_search: 0,
         items: Vec::new(),
         dialog: Dialog::None,
         busy: false,
@@ -385,6 +400,23 @@ fn open() {
     refresh_account();
 }
 
+/// 外观设置的分类下标（`items_of` 的 7）。
+pub const STYLE_CATEGORY: usize = 7;
+/// 动态设置的分类下标（`items_of` 的 6）。
+pub const DYNAMICS_CATEGORY: usize = 6;
+
+/// 直接打开某个分类（#702：「我的」页的「主题与外观」、动态页的「动态设置」）。
+/// 先进设置首页，再选分类；竖屏时再压一层分类页（同 `KK_NAV` 的 `-select=`）。
+pub fn open_category(i: usize) {
+    let Some(app) = window() else { return };
+    app.invoke_open_page(HOME_PAGE);
+    select(i);
+    let size = app.window().size();
+    if size.width <= size.height {
+        crate::nav::open_page(CATEGORY_PAGE);
+    }
+}
+
 /// 露出了某一页（`nav.rs` 调）：回到首页时重看有没有账号（在账号管理页登出、
 /// 登录回来）。
 pub fn page_shown(p: i32) {
@@ -393,8 +425,80 @@ pub fn page_shown(p: i32) {
         dm_block::leave();
     }
     if p == HOME_PAGE {
+        // 从搜索页回来：右栏换回进搜索前的分类（搜索结果占着 `items`）。
+        if let Some(prev) =
+            with_state(|s| (s.current == SEARCH).then_some(s.before_search)).flatten()
+        {
+            select(prev);
+        }
         refresh_account();
     }
+}
+
+/// 首页搜索框：清空关键词与结果，进搜索页（基线 `Get.toNamed('/settingsSearch')`，
+/// 每次进来都是空的）。
+fn open_search() {
+    with_state(|s| {
+        if s.current != SEARCH {
+            s.before_search = s.current;
+        }
+        s.current = SEARCH;
+        s.items = Vec::new();
+        s.dialog = Dialog::None;
+    });
+    if let Some(app) = window() {
+        app.global::<SettingsUi>()
+            .set_search_text(SharedString::new());
+    }
+    render();
+    if let Some(app) = window() {
+        app.invoke_open_page(SEARCH_PAGE);
+    }
+}
+
+/// 搜索框改了（基线 `onValueChanged`）：空关键词清空结果。
+fn run_search(query: &str) {
+    let Some(settings) =
+        with_state(|s| (s.current == SEARCH).then(|| s.store.settings())).flatten()
+    else {
+        return;
+    };
+    let items = search_items(query, &settings);
+    with_state(|s| {
+        s.items = items;
+        s.dialog = Dialog::None;
+    });
+    render();
+}
+
+/// 在九个分类的全部设置项里搜。标题、副标题按当前设置算（基线
+/// `effectiveTitle` / `effectiveSubtitle`）；弹出选择没有副标题（基线
+/// `PopupModel.effectiveSubtitle` 恒为 null，副标题位显示的是当前值）。
+fn search_items(query: &str, settings: &Settings) -> Vec<Item> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let all: Vec<Item> = search::SEARCH_CATEGORIES
+        .iter()
+        .flat_map(|&c| items_of(c))
+        .collect();
+    let texts: Vec<(String, Option<String>)> = all
+        .iter()
+        .map(|it| {
+            let sub = match it.kind {
+                Kind::Popup { .. } => None,
+                _ => Some(it.display_subtitle(settings)),
+            };
+            (it.display_title(), sub)
+        })
+        .collect();
+    search::search(
+        query,
+        texts.iter().map(|(t, sub)| (t.as_str(), sub.as_deref())),
+    )
+    .into_iter()
+    .filter_map(|i| all.get(i).copied())
+    .collect()
 }
 
 fn refresh_account() {
@@ -444,6 +548,8 @@ fn select(i: usize) {
 fn category_title(i: usize) -> &'static str {
     if i == DEMO {
         "控件演示（调试）"
+    } else if i == SEARCH {
+        "搜索"
     } else {
         CATEGORIES.get(i).map_or("", |c| c.0)
     }
@@ -459,7 +565,14 @@ fn render() {
         let settings = s.store.settings();
         ui.set_current(i32::try_from(s.current).unwrap_or(0));
         ui.set_pane_title(category_title(s.current).into());
-        let placeholder = if s.items.is_empty()
+        let placeholder = if s.current == SEARCH {
+            // 基线结果为空（含还没输入）时显示 `HttpError` 的「没有数据」。
+            if s.items.is_empty() {
+                "没有数据".to_owned()
+            } else {
+                String::new()
+            }
+        } else if s.items.is_empty()
             && s.current != webdav::CATEGORY
             && s.current != about::CATEGORY
         {
@@ -1480,6 +1593,14 @@ pub fn debug_run(action: &str) -> bool {
         if let Some(app) = window() {
             app.invoke_open_page(HOME_PAGE);
         }
+    } else if rest == "-search" {
+        open_search();
+    } else if let Some(q) = arg("-search=") {
+        open_search();
+        if let Some(app) = window() {
+            app.global::<SettingsUi>().set_search_text(q.into());
+        }
+        run_search(q);
     } else if let Some(n) = arg("-select=").and_then(|n| n.parse::<i32>().ok()) {
         if let Some(app) = window() {
             app.global::<SettingsUi>().invoke_select(n);
@@ -1676,6 +1797,42 @@ mod tests {
                 "关于",
             ]
         );
+    }
+
+    #[test]
+    fn search_covers_categories_in_baseline_order() {
+        let s = Settings::new(bili_domain::settings::HostPlatform::current());
+        assert!(search_items("", &s).is_empty());
+        // 「空降助手」在其它设置（基线搜索表的第一段）。
+        let hits = search_items("空降助手", &s);
+        assert!(hits.iter().any(|it| it.title == "空降助手"));
+        // 大小写不敏感，命中的每一项标题或副标题里都有关键词。
+        let hits = search_items("cdn", &s);
+        assert!(!hits.is_empty());
+        for it in &hits {
+            let sub = match it.kind {
+                Kind::Popup { .. } => String::new(),
+                _ => it.display_subtitle(&s),
+            };
+            let text = format!(
+                "{}
+{sub}",
+                it.display_title()
+            )
+            .to_lowercase();
+            assert!(text.contains("cdn"), "{}", it.title);
+        }
+        // 结果按分类顺序：其它设置的项排在外观设置之前。
+        let all = search_items("设置", &s);
+        let first_extra = all
+            .iter()
+            .position(|it| extra::items().iter().any(|x| x.title == it.title));
+        let first_style = all
+            .iter()
+            .position(|it| style::items().iter().any(|x| x.title == it.title));
+        if let (Some(e), Some(st)) = (first_extra, first_style) {
+            assert!(e < st);
+        }
     }
 
     #[test]

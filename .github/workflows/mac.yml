@@ -1,3 +1,19 @@
+# Slint 桌面版的 macOS 安装包（#450）：通用二进制（Apple Silicon + Intel）的
+# KiliKili.app，装在 dmg 里。
+#
+# 换掉了 Flutter 的 `flutter build macos` + create-dmg：main 上的 Flutter 已冻结、
+# 不保证能编（AGENTS.md §1）。v0.1.0 应急分支用的是 tag 里自己那份 workflow。
+#
+# 只手动触发（或被 build.yml 调用），不挂 PR。验证构建：
+#
+#   gh workflow run mac.yml --ref <分支>
+#
+# 直接 dispatch 时没有 tag 输入，永远不会建 Release；带 tag 的发布只经 build.yml。
+#
+# libmpv 用的是 Flutter 0.1.0 同一份 media_kit 构建（一组 .framework，FFmpeg
+# 等依赖拆成各自的框架、以 `@rpath/…` 互相引用），放进 Contents/Frameworks。
+# 宿主按 `@executable_path/../Frameworks/Mpv.framework/Mpv` 去 dlopen
+#（app-slint/src/player/sys.rs），rpath 由 app-slint/build.rs 加。
 name: Build for Mac
 
 on:
@@ -10,36 +26,50 @@ on:
         type: string
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+env:
+  # 与 Flutter 0.1.0 的 media_kit_libs_macos_video 1.1.4 同一份（它的 Makefile
+  # 里钉着版本与 SHA-256）。换版本时两项一起改。
+  LIBMPV_URL: https://github.com/media-kit/libmpv-darwin-build/releases/download/v0.6.0/libmpv-xcframeworks_v0.6.0_macos-universal-video-default.tar.gz
+  LIBMPV_SHA256: 84d2ad98e046e82c6dc34d8547d76c2afeaee89c0f53032773be8985c95536d6
+
 jobs:
   build-mac-app:
     name: Release Mac
     runs-on: macos-26
+    env:
+      # 两个架构都按 macOS 11 编：aarch64 的默认就是 11，x86_64 默认 10.12，
+      # 拉齐后 Info.plist 的 LSMinimumSystemVersion 才说得准。
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      # 托管 macOS runner 只有 7 GB 内存，kilikili-slint 单个 rustc 的峰值在
+      # 10 GB 量级（app-slint.yml 的记录），不让两个大 crate 同时编。
+      CARGO_BUILD_JOBS: 2
+      APP: build/KiliKili.app
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Setup flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version-file: pubspec.yaml
+      - name: 版本与构建信息
+        run: bash tool/slint-release-env.sh
 
-      - name: Set and Extract version
-        shell: pwsh
-        run: lib/scripts/build.ps1
-
-      - name: Apply Patch
-        shell: pwsh
-        run: lib/scripts/patch.ps1 macOS
+      # 不用 rust-cache，理由同 win_x64.yml（#697）。
+      - name: Rust 工具链
+        working-directory: app-slint
+        run: |
+          rustc --version
+          cargo --version
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       # macOS 的发布身份是 Developer ID Application 证书 + 公证（约定见
-      # docs/release/SIGNING.md）。没配 secret 时跳过，产物与以前一样未签名：
+      # docs/release/SIGNING.md）。没配 secret 时跳过，产物只做 ad-hoc 签名：
       # 用户双击会被 Gatekeeper 拦，要右键「打开」或 xattr -d 才能跑起来。
       # 这里把「没签名」显式打出来，不让它只躺在日志里（#146 的教训）。
       #
-      # 放在构建之前：证书有问题要在 10 分钟的构建之前就红。
+      # 放在构建之前：证书有问题要在几十分钟的构建之前就红。
       - name: 导入 Apple 签名身份
         id: signing
         env:
@@ -49,9 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${CERT_P12_BASE64:-}" ]; then
-            printf '未配置 MACOS_CERT_P12_BASE64：本次 macOS 产物不签名、不公证。\n'
-            printf '用户双击会被 Gatekeeper 拦下；这样的包不应作为正式发布分发。\n'
-            printf '配置步骤见 docs/release/SIGNING.md。\n'
+            printf '::warning title=macOS 产物未签名::未配置 MACOS_CERT_P12_BASE64，本次 macOS 产物只做 ad-hoc 签名、不公证；用户双击会被 Gatekeeper 拦下。配置步骤见 docs/release/SIGNING.md。\n'
             printf 'signing=false\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -60,7 +88,8 @@ jobs:
           KEYCHAIN="$RUNNER_TEMP/kilikili-signing.keychain-db"
           KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          # 构建要几十分钟，锁定时间放宽到 3 小时，免得签名时钥匙串已经锁上。
+          security set-keychain-settings -lut 10800 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
 
           printf '%s' "$CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
@@ -89,58 +118,125 @@ jobs:
           printf 'signing=true\n' >> "$GITHUB_OUTPUT"
           printf 'identity=%s\n' "$IDENTITY" >> "$GITHUB_OUTPUT"
 
-      - name: Build Mac
-        run: flutter build macos --release --dart-define-from-file=pili_release.json --no-pub
+      - name: 下载 libmpv
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/libmpv.tar.gz" "$LIBMPV_URL"
+          printf '%s  %s\n' "$LIBMPV_SHA256" "$RUNNER_TEMP/libmpv.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/libmpv"
+          tar -xzf "$RUNNER_TEMP/libmpv.tar.gz" --strip-components 1 -C "$RUNNER_TEMP/libmpv"
+          ls "$RUNNER_TEMP/libmpv"
+          test -e "$RUNNER_TEMP/libmpv/Mpv.xcframework/macos-arm64_x86_64/Mpv.framework/Mpv"
+
+      - name: Build
+        working-directory: app-slint
+        run: |
+          set -euo pipefail
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target "$t"
+          done
+
+      - name: 组装 KiliKili.app
+        run: |
+          set -euo pipefail
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
+
+          lipo -create -output "$APP/Contents/MacOS/kilikili" \
+            app-slint/target/aarch64-apple-darwin/release/kilikili-slint \
+            app-slint/target/x86_64-apple-darwin/release/kilikili-slint
+          lipo -info "$APP/Contents/MacOS/kilikili"
+
+          sed -e "s/@VERSION@/${file_version}/" -e "s/@BUILD@/${build_number}/" \
+            app-slint/packaging/macos/Info.plist > "$APP/Contents/Info.plist"
+          plutil -lint "$APP/Contents/Info.plist"
+          printf 'APPL????' > "$APP/Contents/PkgInfo"
+
+          # 图标：从 1024 的 png 生成整套尺寸再打成 icns。
+          ICONSET="$RUNNER_TEMP/AppIcon.iconset"
+          mkdir -p "$ICONSET"
+          SRC=app-slint/packaging/macos/icon_1024.png
+          for s in 16 32 128 256 512; do
+            sips -z "$s" "$s" "$SRC" --out "$ICONSET/icon_${s}x${s}.png" > /dev/null
+            d=$((s * 2))
+            sips -z "$d" "$d" "$SRC" --out "$ICONSET/icon_${s}x${s}@2x.png" > /dev/null
+          done
+          iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+
+          # ditto 保留框架里的符号链接（Versions/Current 等），cp 有时会展开。
+          for fw in "$RUNNER_TEMP"/libmpv/*.xcframework/macos-arm64_x86_64/*.framework; do
+            ditto "$fw" "$APP/Contents/Frameworks/$(basename "$fw")"
+          done
+          ls "$APP/Contents/Frameworks"
+
+          # 自检：rpath 在、Mpv 依赖的框架都随包带了。缺一个的话播放页才会
+          # 报「找不到 libmpv」，这里提前红。
+          otool -l "$APP/Contents/MacOS/kilikili" | grep -A2 LC_RPATH | grep -q '@executable_path/../Frameworks' \
+            || { printf '可执行文件里没有 @executable_path/../Frameworks 这条 rpath（app-slint/build.rs）\n'; exit 1; }
+          missing=0
+          for fw in "$APP"/Contents/Frameworks/*.framework; do
+            name="$(basename "$fw" .framework)"
+            while read -r dep; do
+              f="${dep#@rpath/}"
+              if [ ! -e "$APP/Contents/Frameworks/$f" ]; then
+                printf '%s 依赖 %s，包里没有\n' "$name" "$dep"
+                missing=1
+              fi
+            done < <(otool -L "$fw/$name" | awk 'NR > 1 && $1 ~ /^@rpath\// { print $1 }')
+          done
+          exit "$missing"
 
       - name: 签名 .app
-        if: ${{ steps.signing.outputs.signing == 'true' }}
         env:
+          SIGNING: ${{ steps.signing.outputs.signing }}
           IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           set -euo pipefail
-          APP="build/macos/Build/Products/Release/KiliKili.app"
+          if [ "$SIGNING" != "true" ]; then
+            # Apple Silicon 上不签名的代码根本加载不了；lipo 合出来的二进制与
+            # 第三方框架各自的签名也不一定完整。统一 ad-hoc 签一遍。
+            codesign --force --deep --sign - "$APP"
+            codesign --verify --deep --strict --verbose=2 "$APP"
+            exit 0
+          fi
 
           # 由内向外签：嵌套代码必须先签，外层才签得住。
-          # 不用 --deep——Apple 已不推荐，且它对 .dylib 的处理并不可靠。
-          while IFS= read -r -d '' f; do
-            printf '签名嵌套代码: %s\n' "$f"
-            codesign --force --timestamp --options runtime --sign "$IDENTITY" "$f"
-          done < <(find "$APP/Contents/Frameworks" -maxdepth 1 \
-            \( -name '*.dylib' -o -name '*.framework' \) -print0)
+          # 不用 --deep——Apple 已不推荐，且它对嵌套框架的处理并不可靠。
+          for fw in "$APP"/Contents/Frameworks/*.framework; do
+            printf '签名嵌套代码: %s\n' "$fw"
+            codesign --force --timestamp --options runtime --sign "$IDENTITY" "$fw"
+          done
 
-          codesign --force --timestamp --options runtime \
-            --entitlements macos/Runner/Release.entitlements \
-            --sign "$IDENTITY" "$APP"
+          # 不开 App Sandbox（数据在 ~/Library/Application Support/KiliKili），
+          # 不需要 entitlements。hardened runtime 是公证的硬要求。
+          codesign --force --timestamp --options runtime --sign "$IDENTITY" "$APP"
 
-          codesign --verify --strict --verbose=2 "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
           codesign --display --verbose=4 "$APP" 2>&1 | grep -E 'Authority|TeamIdentifier|flags'
-        shell: bash
 
-      - name: Prepare Upload
+      - name: 打 DMG
         run: |
-          npm install --global create-dmg
-          create-dmg build/macos/Build/Products/Release/KiliKili.app || true
-        continue-on-error: true
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/dmg"
+          mkdir -p "$STAGE"
+          ditto "$APP" "$STAGE/KiliKili.app"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname KiliKili -srcfolder "$STAGE" -ov -format UDZO \
+            "KiliKili_macos_${file_version}.dmg"
 
-      - name: Rename DMG
-        run: mv KiliKili*.dmg KiliKili_macos_${{ env.file_version }}.dmg
-
-      # 同 linux_x64.yml。这一步在 macOS 上尤其有意义：上面的 create-dmg
-      # 同时带了 `|| true` 和 continue-on-error，失败不会让构建变红。
+      # 下限只拦「明显不是应用」：通用二进制加 libmpv 框架，压缩后也远大于此。
       - name: 校验产物体积
         run: |
-          f="KiliKili_macos_${{ env.file_version }}.dmg"
+          f="KiliKili_macos_${file_version}.dmg"
           if [ ! -f "$f" ]; then
             printf "缺失: %s\n" "$f"
             exit 1
           fi
           size="$(stat -f%z "$f")"
           printf "%s = %s 字节\n" "$f" "$size"
-          if [ "$size" -lt 25000000 ]; then
+          if [ "$size" -lt 20000000 ]; then
             printf "体积过小，dmg 很可能不完整\n"
             exit 1
           fi
-        shell: bash
 
       # DMG 本身也要签：Gatekeeper 校验的是用户双击的那个文件。
       # 公证（notarize）与签名是两件事——只签名的包在 macOS 10.15+ 上仍会被
@@ -154,14 +250,13 @@ jobs:
           NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
         run: |
           set -euo pipefail
-          DMG="KiliKili_macos_${{ env.file_version }}.dmg"
+          DMG="KiliKili_macos_${file_version}.dmg"
 
           codesign --force --timestamp --sign "$IDENTITY" "$DMG"
           codesign --verify --strict --verbose=2 "$DMG"
 
           if [ -z "${NOTARY_KEY_BASE64:-}" ]; then
-            printf 'DMG 已签名，但未配置公证凭据（MACOS_NOTARY_KEY_BASE64）。\n'
-            printf '未公证的包在 macOS 10.15+ 上首次打开仍会被 Gatekeeper 拦下。\n'
+            printf '::warning title=macOS 产物未公证::DMG 已签名，但未配置公证凭据（MACOS_NOTARY_KEY_BASE64）；未公证的包在 macOS 10.15+ 上首次打开仍会被 Gatekeeper 拦下。\n'
             exit 0
           fi
 
@@ -197,15 +292,13 @@ jobs:
           xcrun stapler validate "$DMG"
           # 按 Gatekeeper 实际放行 DMG 的那条策略复核一次。
           spctl -a -t open --context context:primary-signature -vv "$DMG"
-        shell: bash
 
       - name: 未签名时的提示
         if: ${{ steps.signing.outputs.signing != 'true' }}
         run: |
-          printf '本次 macOS 产物没有签名也没有公证（未配置 MACOS_CERT_P12_BASE64）。\n'
+          printf '本次 macOS 产物没有签名也没有公证（未配置 MACOS_CERT_P12_BASE64），只做了 ad-hoc 签名。\n'
           printf '用户双击会被 Gatekeeper 拦下，需要右键「打开」或 xattr -dr com.apple.quarantine。\n'
           printf '配置步骤见 docs/release/SIGNING.md。\n'
-        shell: bash
 
       - name: Release
         if: ${{ inputs.tag != '' }}

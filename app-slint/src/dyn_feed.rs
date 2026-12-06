@@ -262,6 +262,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         _ => crate::dyn_menu::like(t, i),
     });
     ui.on_more(crate::dyn_menu::open);
+    // 桌面右栏「快捷入口」（#702）：「我参与的」进话题推荐，「动态设置」进
+    // 设置的动态分类。
+    ui.on_topics(crate::topic::open_rcmd);
+    ui.on_dyn_settings(|| crate::settings::open_category(crate::settings::DYNAMICS_CATEGORY));
     ui.on_login(|| {
         if let Some(app) = window() {
             app.invoke_open_page(crate::login::LOGIN_PAGE);
@@ -612,8 +616,7 @@ async fn fetch(
     fixture: Option<&str>,
     settings: &DynFilterSettings,
 ) -> Result<DynFeedPage, LoadError> {
-    // 过滤设置界面随模块 10；先用基线默认（屏蔽词空、不屏蔽带货），临时屏蔽
-    // 来自卡片菜单（#493）。
+    // 屏蔽词与带货取动态设置（#621，调用方现读），临时屏蔽来自卡片菜单（#493）。
     let filter = DynFeedFilter::compile(settings, tab)?;
     if let Some(body) = fixture {
         // 调试数据只有一页。
@@ -1794,6 +1797,12 @@ pub fn card_for_menu(t: i32, i: i32) -> Option<(usize, usize, DynCard)> {
         Some((ti, c, tab.cards.get(c)?.clone()))
     })
     .flatten()
+}
+
+/// 第 t 个标签第 i 行摆着的样子（「保存动态」照原样摆进分享卡片，#659）。
+pub fn row_for_menu(t: i32, i: i32) -> Option<DynRow> {
+    let (ti, ri) = (usize::try_from(t).ok()?, usize::try_from(i).ok()?);
+    with_state(|s| s.tabs.get(ti)?.rows.row_data(ri)).flatten()
 }
 
 /// 按动态 id 找卡片下标（请求回来时行号可能已因展开 / 删除 / 重取而变）。

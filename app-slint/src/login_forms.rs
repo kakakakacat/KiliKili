@@ -110,6 +110,12 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>) {
         .map(|row| format!("{} +{}", row.cname, row.country_id).into())
         .collect();
     ui.set_dial_prefixes(ModelRc::new(VecModel::from(prefixes)));
+    // 登录面板的区号胶囊只显示「+86」（#702）。
+    let codes: Vec<SharedString> = bili_domain::dial_prefix::dial_prefixes()
+        .into_iter()
+        .map(|row| format!("+{}", row.country_id).into())
+        .collect();
+    ui.set_dial_codes(ModelRc::new(VecModel::from(codes)));
     // 基线「忘记密码」进内置网页（`Get.toNamed('/webview')`）。
     ui.on_forgot_password(|| {
         crate::link::webview("https://passport.bilibili.com/passport/findPassword");

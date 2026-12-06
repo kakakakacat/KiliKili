@@ -35,6 +35,7 @@ export { Antifraud } from "antifraud.slint";
 import { CastPage, Cast } from "cast.slint";
 export { Cast, CastDevice } from "cast.slint";
 import { LoginPage, Login, LoginCaptchaOverlay, LoginRiskOverlay } from "login_page.slint";
+import { LoginPanelLayer } from "login_panel.slint";
 import { AccountsPage, Accounts } from "accounts_page.slint";
 export { Accounts, AccountEntry } from "accounts_page.slint";
 export { Login, LoginPhase } from "login_page.slint";
@@ -96,6 +97,9 @@ import { PgcIndexPage, PgcIndex } from "pgc_index.slint";
 export { PgcIndex, PgcIndexView, PgcIndexRow, PgcIndexChip } from "pgc_index.slint";
 import { PgcReviewPage, PgcReview } from "pgc_review.slint";
 export { PgcReview, PgcReviewRow } from "pgc_review.slint";
+// 内置网页（#661）。
+import { WebPage, WebFeed } from "web_page.slint";
+export { WebFeed } from "web_page.slint";
 import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
@@ -133,7 +137,7 @@ export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detai
 import { WhisperSettingPage, WhisperSetting } from "whisper_setting.slint";
 export { WhisperSetting } from "whisper_setting.slint";
 import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
-import { SettingsPage, SettingCategoryPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
+import { SettingsPage, SettingCategoryPage, SettingsSearchPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
 export { SettingsUi, SettingCategory, SettingItem, SettingBuvidRow } from "settings_page.slint";
 export { About } from "about_pane.slint";
 import { AppUpdateLayer, AppUpdate } from "app_update.slint";
@@ -151,6 +155,8 @@ import { ContactPage } from "contact.slint";
 import { PmShareLayer, PmShare } from "pm_share.slint";
 export { Contact } from "contact.slint";
 export { PmShare, ShareUser } from "pm_share.slint";
+import { SaveCardLayer, SaveCard } from "save_card.slint";
+export { SaveCard } from "save_card.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
@@ -337,8 +343,9 @@ export component AppWindow inherits Window {
     // 移动端横屏高度可能小于 480；强制窗口最小高度会把底栏推到屏幕外。
     min-width: Theme.touch ? 0px : 360px;
     min-height: Theme.touch ? 0px : 480px;
-    // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），其余页面照旧。
-    background: page == 0 || page == 5 ? Design.canvas : Theme.surface;
+    // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），动态与我的同样
+    // （#702），其余页面照旧。
+    background: page == 0 || page == 5 || page == 39 || page == 10 ? Design.canvas : Theme.surface;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
     // 字号的文字（Slint 的默认字体）；写了 font-size 的文字不跟字号倍数走。
     in property <string> app-font-family;
@@ -362,6 +369,11 @@ export component AppWindow inherits Window {
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
     in-out property <int> page: 0;
+    // 内置网页页（#661）正文占位的位置与大小，Rust 据此摆系统 WebView。
+    out property <length> web-body-x: web-page.body-x;
+    out property <length> web-body-y: web-page.body-y;
+    out property <length> web-body-width: web-page.body-width;
+    out property <length> web-body-height: web-page.body-height;
     // 详情页换视频时滚回顶部（src/detail.rs 写）。
     in property <int> detail-scroll-token;
 
@@ -376,8 +388,10 @@ export component AppWindow inherits Window {
         Palette.color-scheme = scheme;
     }
     public function back() {
-        // 投屏页叠在最上面、不进返回栈（#391）：返回先关它。
-        if Cast.shown {
+        // 投屏页叠在最上面、不进返回栈（#391）：返回先关它。登录面板（#702）同理。
+        if Login.panel-open {
+            Login.close-panel();
+        } else if Cast.shown {
             Cast.close();
         } else {
             Nav.back();
@@ -1061,8 +1075,10 @@ export component AppWindow inherits Window {
             // 「我的」常驻（visible 切换）：从详情页返回时横条的滚动位置还在。
             MinePage {
                 visible: page == 10;
-                back => {
-                    root.back();
+                compact: root.compact;
+                bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
+                search => {
+                    open-page(3);
                 }
             }
 
@@ -1281,8 +1297,22 @@ export component AppWindow inherits Window {
             // 动态（#490）：常驻，从详情页 / 空间返回时各标签的列表与滚动位置还在。
             dyn-page := DynPage {
                 visible: page == 39;
-                back => {
-                    root.back();
+                compact: root.compact;
+                bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
+                // 铃铛（#702）：消息入口，角标同底栏原来的消息项（#553）。
+                msg-badge: Whisper.logged-in && Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "";
+                msg-dot: Whisper.logged-in && Whisper.badge-shown && !Whisper.badge-number;
+                search => {
+                    open-page(3);
+                }
+                messages => {
+                    Whisper.open();
+                }
+                avatar => {
+                    root.switch-root(10);
+                }
+                home => {
+                    root.switch-root(0);
                 }
             }
 
@@ -1369,6 +1399,14 @@ export component AppWindow inherits Window {
             // 番剧点评（#658）：常驻，从点评点进空间 / 专栏再返回时列表与滚动位置还在。
             PgcReviewPage {
                 visible: page == 116;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 内置网页（#661）：正文是占位，系统 WebView 由 Rust 叠在上面（src/web_page.rs）。
+            web-page := WebPage {
+                visible: page == 130;
                 back => {
                     root.back();
                 }
@@ -1524,6 +1562,12 @@ export component AppWindow inherits Window {
 
             // 设置首页与分类二级页（#615）。
             if page == 80: SettingsPage {
+                back => {
+                    root.back();
+                }
+            }
+            // 设置搜索（#629）：首页搜索框进来。
+            if page == 87: SettingsSearchPage {
                 back => {
                     root.back();
                 }
@@ -1756,7 +1800,7 @@ export component AppWindow inherits Window {
         }
 
         // 设置页的对话框（src/settings.rs，#615）。
-        if (page == 80 || page == 81 || page == 82 || page == 86) && SettingsUi.dialog != 0: SettingsDialogLayer {
+        if (page == 80 || page == 81 || page == 82 || page == 86 || page == 87) && SettingsUi.dialog != 0: SettingsDialogLayer {
             width: 100%;
             height: 100%;
         }
@@ -1800,11 +1844,26 @@ export component AppWindow inherits Window {
             height: 100%;
         }
 
+        // 登录面板（#702，访客页的「登录」打开）：手机是底部面板，桌面是居中对话框。
+        if Login.panel-open: LoginPanelLayer {
+            compact: root.compact;
+            bottom-inset: root.safe-area-insets.bottom;
+            width: 100%;
+            height: 100%;
+        }
+
         if Login.risk-open: LoginRiskOverlay { width: 100%; height: 100%; }
         if Login.captcha-open: LoginCaptchaOverlay { width: 100%; height: 100%; }
 
         // 发评 / 发动态反诈的检查结果（#612，src/antifraud.rs）。
         AntifraudLayer {
+            width: 100%;
+            height: 100%;
+        }
+
+        // 「保存为图片」的分享卡片（#659，src/save_card.rs），叠在所有页面上面。
+        // 外层已经缩进安全区，这里不再加边距。
+        if SaveCard.shown: SaveCardLayer {
             width: 100%;
             height: 100%;
         }

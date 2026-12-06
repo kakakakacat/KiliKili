@@ -2,11 +2,15 @@
 // 对照 Flutter `lib/pages/dynamics/widgets/up_panel.dart` 与 `view.dart` 的
 // `upPanelPart`。宽 64 的竖条，左侧或右侧常驻（外观设置，#622）。
 //
+// #702 起按设计规格「动态与我的 v1.0」摆：手机是内容区顶部的横排
+// （`DynUpStrip`），桌面是右栏面板（`DynUpSide`）；原来的 64 宽竖条与「左侧 /
+// 右侧常驻」设置（`DynUp.right`）不再用。
+//
 // 翻页 / 到底 / 去重、点了切哪个标签、哪几项半透明都在 Rust
 // （src/dyn_up.rs → bili_domain::dyn_up），这里只摆。
 import { Theme } from "theme.slint";
+import { Design, Type } from "design.slint";
 import { Login } from "login_page.slint";
-import { ScrollView } from "std-widgets.slint";
 
 export struct DynUpItem {
     name: string,
@@ -82,15 +86,20 @@ component Press inherits TouchArea {
     }
 }
 
-// 一项（基线 `upItemBuild`，竖条：高 76，头像 38 + 两行内的昵称）。
-component UpCell inherits Rectangle {
+// ───────────── 设计规格「动态与我的 v1.0」（#702）的两种摆法 ─────────────
+// 手机：内容区顶部的横排，每项 64 × 76、间距 9，头像 46、未读点 12。
+// 桌面：右栏 460 宽的「关注的 UP 主」面板，行高 68、头像 44。
+// 数据与意图同竖条（`DynUp`），只是摆法不同。
+
+// 横排的一项。
+component UpChip inherits Rectangle {
     in property <DynUpItem> item;
-    // 「全部动态」：绿底圆里画白色标志。
     in property <bool> is-all;
+    in property <image> face;
     callback tapped();
     callback held();
+    width: 64px;
     height: 76px;
-    background: press.has-hover ? Theme.hover-fill : transparent;
     press := Press {
         tapped => {
             root.tapped();
@@ -101,101 +110,96 @@ component UpCell inherits Rectangle {
     }
 
     VerticalLayout {
-        opacity: item.dimmed ? 0.6 : 1;
-        alignment: center;
+        opacity: root.item.dimmed ? 0.6 : 1;
+        alignment: start;
         spacing: 4px;
         HorizontalLayout {
             alignment: center;
             Rectangle {
                 width: 46px;
-                height: 38px;
+                height: 46px;
                 Rectangle {
-                    x: 4px;
-                    width: 38px;
-                    height: 38px;
-                    border-radius: 19px;
+                    border-radius: 23px;
                     clip: true;
-                    background: root.is-all ? #5CB67B : Theme.secondary-container;
+                    border-width: root.item.selected ? 2px : 0px;
+                    border-color: Design.accent;
+                    background: root.is-all ? Design.accent : Design.pressed;
                     if root.is-all: Image {
                         source: @image-url("icons/logo_2.png");
-                        colorize: white;
-                        width: parent.width;
-                        height: parent.height;
+                        colorize: Design.on-accent;
+                        width: 26px;
+                        height: 26px;
                     }
                     if !root.is-all: Image {
-                        source: item.face;
+                        source: root.face;
                         width: parent.width;
                         height: parent.height;
                         image-fit: ImageFit.cover;
                     }
                 }
 
-                // 直播中：「 Live 」角标（基线 `Badge`，top -5 right -6）。
-                if item.live: Rectangle {
-                    x: parent.width - self.width + 6px;
-                    y: -5px;
-                    width: live-text.preferred-width + 8px;
-                    height: 16px;
-                    border-radius: 8px;
-                    background: Theme.secondary-container.with-alpha(0.75);
-                    live-text := Text {
-                        text: " Live ";
-                        font-size: 11px;
-                        color: Theme.on-secondary-container;
+                if root.item.live: Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - self.height + 4px;
+                    width: live-label.preferred-width + 8px;
+                    height: 14px;
+                    border-radius: 7px;
+                    background: Design.accent;
+                    live-label := Text {
+                        text: "直播";
+                        font-size: 9px;
+                        font-weight: 700;
+                        color: Design.on-accent;
                     }
                 }
-                // 有新动态：8px 主题色小点（top 0 right 4）。
-                if !item.live && item.dot: Rectangle {
-                    x: parent.width - self.width - 4px;
-                    y: 0;
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 4px;
-                    background: Theme.primary;
+                // 未读点 12，稿里在项内 (46, 0)。
+                if !root.item.live && root.item.dot: Rectangle {
+                    x: 37px;
+                    y: 0px;
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: Design.accent;
                 }
             }
         }
 
-        HorizontalLayout {
-            padding-left: 4px;
-            padding-right: 4px;
-            Text {
-                text: item.name;
-                horizontal-alignment: center;
-                wrap: word-wrap;
-                overflow: elide;
-                max-height: 2 * 14px;
-                font-size: 12.5px;
-                color: item.selected ? Theme.primary : Theme.outline;
-            }
+        // 名字 11 / 16。
+        Text {
+            text: root.item.name;
+            horizontal-alignment: center;
+            overflow: elide;
+            font-size: 11px;
+            color: root.item.selected ? Design.accent : Design.text-primary;
         }
     }
 }
 
-// 竖条（基线 `UpPanel`，左侧常驻宽 64）。到底前 300px 取下一页。
-export component DynUpPanel inherits Rectangle {
-    width: 64px;
+// 手机：横排（「直播 N」开关、直播中、全部、我、关注的 UP 主）。拖到末尾前
+// 300 取下一页。
+export component DynUpStrip inherits Rectangle {
+    height: 76px;
     function maybe-load-more() {
-        if -list.content-y + list.visible-height >= list.content-height - 300px {
+        if -list.viewport-x + list.width >= list.viewport-width - 300px {
             DynUp.load-more();
         }
     }
 
-    list := ScrollView {
+    list := Flickable {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
-        content-height: col.preferred-height;
-        col := VerticalLayout {
-            x: 0;
-            y: 0;
-            width: root.width;
-            height: self.preferred-height;
-            // 「Live(N)」+ 展开 / 收起（基线竖条时高 60，两行）。
-            Rectangle {
-                height: 60px;
-                background: live-press.has-hover ? Theme.hover-fill : transparent;
+        viewport-width: max(self.width, row.preferred-width);
+        viewport-height: self.height;
+        row := HorizontalLayout {
+            height: root.height;
+            spacing: 9px;
+            alignment: start;
+            if DynUp.live-count > 0: Rectangle {
+                width: 64px;
+                background: live-press.has-hover ? Design.hover : transparent;
+                border-radius: 12px;
                 live-press := Press {
                     tapped => {
                         DynUp.toggle-live();
@@ -206,29 +210,37 @@ export component DynUpPanel inherits Rectangle {
                 }
 
                 VerticalLayout {
-                    alignment: center;
-                    Text {
-                        horizontal-alignment: center;
-                        text: "Live(" + DynUp.live-count + ")";
-                        font-size: 13px;
-                        color: Theme.primary;
-                    }
-
+                    alignment: start;
+                    spacing: 4px;
                     HorizontalLayout {
                         alignment: center;
-                        Image {
-                            source: DynUp.show-live ? @image-url("icons/arrow_up.svg") : @image-url("icons/arrow_down.svg");
-                            colorize: Theme.primary;
-                            width: 12px;
-                            height: 12px;
+                        Rectangle {
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 23px;
+                            background: Design.level-badge;
+                            Text {
+                                text: DynUp.live-count;
+                                color: Design.accent;
+                                font-size: Type.author.size;
+                                font-weight: 700;
+                            }
                         }
+                    }
+
+                    Text {
+                        text: DynUp.show-live ? "收起直播" : "直播中";
+                        horizontal-alignment: center;
+                        font-size: 11px;
+                        color: Design.accent;
                     }
                 }
             }
-
-            if DynUp.show-live: VerticalLayout {
-                for u[i] in DynUp.live: UpCell {
+            if DynUp.show-live: HorizontalLayout {
+                spacing: 9px;
+                for u[i] in DynUp.live: UpChip {
                     item: u;
+                    face: u.face;
                     tapped => {
                         DynUp.pick(0, i);
                     }
@@ -237,7 +249,7 @@ export component DynUpPanel inherits Rectangle {
                     }
                 }
             }
-            UpCell {
+            UpChip {
                 item: DynUp.all;
                 is-all: true;
                 tapped => {
@@ -245,13 +257,9 @@ export component DynUpPanel inherits Rectangle {
                 }
             }
 
-            UpCell {
-                item: {
-                    name: DynUp.me.name,
-                    face: Login.face,
-                    dimmed: DynUp.me.dimmed,
-                    selected: DynUp.me.selected,
-                };
+            UpChip {
+                item: DynUp.me;
+                face: Login.face;
                 tapped => {
                     DynUp.pick(3, 0);
                 }
@@ -260,8 +268,9 @@ export component DynUpPanel inherits Rectangle {
                 }
             }
 
-            for u[i] in DynUp.ups: UpCell {
+            for u[i] in DynUp.ups: UpChip {
                 item: u;
+                face: u.face;
                 tapped => {
                     DynUp.pick(1, i);
                 }
@@ -269,13 +278,240 @@ export component DynUpPanel inherits Rectangle {
                     DynUp.space(1, i);
                 }
             }
-            Rectangle {
-                height: 200px;
+        }
+
+        changed viewport-x => {
+            maybe-load-more();
+        }
+    }
+}
+
+// 右栏列表的一行（稿「Creator row」）：行高 68，头像 44（y11）、未读点 11 在
+// (34, 9)；名字 x58 14 / 20 Bold，下面一行状态 12 / 16；右端箭头 17；底部
+// 分隔线从 x58 起。稿里行宽 332、比面板窄一截，这里铺满面板内宽。
+component UpRow inherits Rectangle {
+    in property <DynUpItem> item;
+    in property <bool> is-all;
+    in property <image> face;
+    in property <string> note;
+    callback tapped();
+    callback held();
+    height: 68px;
+    press := Press {
+        tapped => {
+            root.tapped();
+        }
+        held => {
+            root.held();
+        }
+    }
+
+    Rectangle {
+        opacity: root.item.dimmed ? 0.6 : 1;
+        Rectangle {
+            x: 0;
+            y: 11px;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            clip: true;
+            background: root.is-all ? Design.accent : Design.pressed;
+            if root.is-all: Image {
+                source: @image-url("icons/logo_2.png");
+                colorize: Design.on-accent;
+                width: 24px;
+                height: 24px;
+            }
+            if !root.is-all: Image {
+                source: root.face;
+                width: parent.width;
+                height: parent.height;
+                image-fit: ImageFit.cover;
             }
         }
 
-        // 只在滚动时判（基线 `ScrollEndNotification`），不因列表变长自己续取。
-        changed content-y => {
+        if !root.item.live && root.item.dot: Rectangle {
+            x: 34px;
+            y: 9px;
+            width: 11px;
+            height: 11px;
+            border-radius: 5.5px;
+            background: Design.accent;
+        }
+
+        Text {
+            x: 58px;
+            y: 11px;
+            width: parent.width - 58px - 32px;
+            height: 20px;
+            text: root.item.name;
+            color: root.item.selected || press.has-hover ? Design.accent : Design.text-primary;
+            font-size: 14px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: 58px;
+            y: 34px;
+            width: parent.width - 58px - 32px;
+            height: 16px;
+            text: root.note != "" ? root.note
+                : root.item.live ? "直播中"
+                : root.item.dot ? "有新动态" : "";
+            color: root.item.live ? Design.accent : Design.text-secondary;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Image {
+            x: parent.width - 21px;
+            y: 25px;
+            width: 17px;
+            height: 17px;
+            source: @image-url("icons/dm_chevron.svg");
+            colorize: Design.text-primary;
+        }
+
+        Rectangle {
+            x: 58px;
+            y: 67px;
+            width: parent.width - 58px;
+            height: 1px;
+            background: Design.border-subtle;
+        }
+    }
+}
+
+// 桌面：右栏「关注的 UP 主」面板（宽 460、圆角 16）。高度由右栏分配，列表在里面
+// 滚动，到底前 300 取下一页。
+export component DynUpSide inherits Rectangle {
+    border-radius: 16px;
+    background: Design.panel;
+    border-width: 1px;
+    border-color: Design.border-subtle;
+    clip: true;
+    function maybe-load-more() {
+        if -list.viewport-y + list.height >= list.viewport-height - 300px {
+            DynUp.load-more();
+        }
+    }
+
+    // 稿：标题 y16 18 / 24 Bold，y52 一条分隔线，列表从 y61 起。
+    head := Rectangle {
+        y: 0;
+        height: 61px;
+        Rectangle {
+            x: 20px;
+            y: 52px;
+            width: parent.width - 40px;
+            height: 1px;
+            background: Design.border-subtle;
+        }
+
+        Text {
+            x: 20px;
+            y: 16px;
+            height: 24px;
+            text: "关注的 UP 主";
+            color: Design.text-primary;
+            font-size: Type.group.size;
+            font-weight: Type.group.weight;
+            vertical-alignment: center;
+        }
+
+        if DynUp.live-count > 0: Rectangle {
+            x: parent.width - 20px - self.width;
+            y: 16px;
+            height: 24px;
+            width: live-row.preferred-width;
+            live-row := HorizontalLayout {
+                spacing: 2px;
+                Text {
+                    text: "直播中 " + DynUp.live-count;
+                    color: Design.accent;
+                    font-size: Type.meta.size;
+                    vertical-alignment: center;
+                }
+
+                Image {
+                    source: DynUp.show-live ? @image-url("icons/arrow_up.svg") : @image-url("icons/arrow_down.svg");
+                    colorize: Design.accent;
+                    width: 14px;
+                    height: 14px;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+
+            Press {
+                tapped => {
+                    DynUp.toggle-live();
+                }
+                held => {
+                    DynUp.live-follow();
+                }
+            }
+        }
+    }
+
+    list := Flickable {
+        y: head.height;
+        width: root.width;
+        height: root.height - head.height;
+        viewport-width: self.width;
+        viewport-height: col.preferred-height;
+        col := VerticalLayout {
+            x: 20px;
+            width: root.width - 40px;
+            height: self.preferred-height;
+            padding-bottom: 8px;
+            if DynUp.show-live: VerticalLayout {
+                for u[i] in DynUp.live: UpRow {
+                    item: u;
+                    face: u.face;
+                    tapped => {
+                        DynUp.pick(0, i);
+                    }
+                    held => {
+                        DynUp.space(0, i);
+                    }
+                }
+            }
+            UpRow {
+                item: DynUp.all;
+                is-all: true;
+                note: "关注的全部动态";
+                tapped => {
+                    DynUp.pick(2, 0);
+                }
+            }
+
+            UpRow {
+                item: DynUp.me;
+                face: Login.face;
+                tapped => {
+                    DynUp.pick(3, 0);
+                }
+                held => {
+                    DynUp.space(3, 0);
+                }
+            }
+
+            for u[i] in DynUp.ups: UpRow {
+                item: u;
+                face: u.face;
+                tapped => {
+                    DynUp.pick(1, i);
+                }
+                held => {
+                    DynUp.space(1, i);
+                }
+            }
+        }
+
+        changed viewport-y => {
             maybe-load-more();
         }
     }

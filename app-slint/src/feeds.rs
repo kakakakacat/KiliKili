@@ -598,8 +598,8 @@ fn activate_live() {
     }
 }
 
-/// 「游戏赛事」（#576）。基线是应用内网页（`/webview`，移动端 UA），走
-/// [`crate::link::webview`]。
+/// 「游戏赛事」（#576）。基线是应用内网页（`/webview`，`uaType: mob`），走
+/// [`crate::link::webview_ua`]。
 fn open_match() {
     let Some(app) = window() else { return };
     let dark = app.global::<crate::Theme>().get_dark();
@@ -608,7 +608,7 @@ fn open_match() {
         if dark { 2 } else { 1 },
         i32::from(dark)
     );
-    crate::link::webview(&url);
+    crate::link::webview_ua(&url, bili_domain::web_page::UaType::Mob);
 }
 
 fn window() -> Option<AppWindow> {

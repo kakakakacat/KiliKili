@@ -94,6 +94,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_open(open);
     ui.on_refresh(refresh);
     ui.on_select_tab(select_tab);
+    ui.on_open_panel(open_panel);
+    ui.on_close_panel(close_panel);
     ui.on_cookie_login(|text| cookie_login(text.as_str()));
     ui.on_captcha_close(crate::geetest::cancel);
     ui.on_save_qr(|| save_qr(None));
@@ -137,6 +139,22 @@ fn open() {
     if with_state(|s| s.timer.running()) != Some(true) {
         refresh();
     }
+}
+
+/// 打开登录面板（#702，动态 / 我的未登录页的「登录」）：手机默认短信、桌面
+/// 默认扫码（设计稿「默认打开的登录方式」）。面板叠在发起页上，不进返回栈。
+fn open_panel(compact: bool) {
+    let Some(app) = window() else { return };
+    app.global::<Login>().set_panel_open(true);
+    select_tab(if compact { 3 } else { 0 });
+}
+
+/// 关掉登录面板：同离开登录页，停表、丢掉在飞的结果。
+pub fn close_panel() {
+    if let Some(app) = window() {
+        app.global::<Login>().set_panel_open(false);
+    }
+    leave();
 }
 
 /// 切换登录方式标签：0 扫码、1 Cookie、2 密码、3 短信。离开扫码标签就停止轮询。
@@ -450,9 +468,14 @@ fn finish_account(account: Account) {
         crate::toast::show(&app, "登录成功", false);
     }
     // 基线 `Get.back()`：回到打开登录页之前的那一页（从账号管理进来的就回到
-    // 那里，先把新账号摆上去）。
+    // 那里，先把新账号摆上去）。从登录面板登录的（#702）只关面板，留在发起页。
     crate::accounts::reload();
-    crate::nav::back();
+    let in_panel = window().is_some_and(|app| app.global::<Login>().get_panel_open());
+    if in_panel {
+        close_panel();
+    } else {
+        crate::nav::back();
+    }
     activate_buvid(&session, mid);
     refresh_user(true);
     crate::mine::account_changed();
@@ -682,7 +705,8 @@ pub(crate) fn login_env(session: &Session) -> bili_api::login::LoginEnv {
 
 /// 把链接编成二维码位图：每个模块一个像素，深色照 Flutter 的 `black87`
 /// 叠在白底上的颜色，不带静区（界面四周留白）。编不出来（链接超长）时返回 `None`。
-fn qr_pixels(text: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+/// 「保存为图片」卡片的二维码（#659）也用它。
+pub(crate) fn qr_pixels(text: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let qr = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium).ok()?;
     let size = qr.size();
     let edge = u32::try_from(size).ok()?;

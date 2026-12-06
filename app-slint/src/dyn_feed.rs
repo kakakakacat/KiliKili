@@ -1799,6 +1799,12 @@ pub fn card_for_menu(t: i32, i: i32) -> Option<(usize, usize, DynCard)> {
     .flatten()
 }
 
+/// 第 t 个标签第 i 行摆着的样子（「保存动态」照原样摆进分享卡片，#659）。
+pub fn row_for_menu(t: i32, i: i32) -> Option<DynRow> {
+    let (ti, ri) = (usize::try_from(t).ok()?, usize::try_from(i).ok()?);
+    with_state(|s| s.tabs.get(ti)?.rows.row_data(ri)).flatten()
+}
+
 /// 按动态 id 找卡片下标（请求回来时行号可能已因展开 / 删除 / 重取而变）。
 fn find_card(tab: &Tab, id: &str) -> Option<usize> {
     tab.cards

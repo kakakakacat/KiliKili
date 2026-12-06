@@ -359,6 +359,10 @@ pub fn replace_video(bvid: &str) {
 
 /// 返回上一页。
 pub fn back() {
+    // 「保存为图片」的分享卡片（#659），叠在所有页面上面。
+    if crate::save_card::close_top() {
+        return;
+    }
     // 新版本弹框（#627），叠在所有页面上面。
     if crate::update_dialog::close_top() {
         return;

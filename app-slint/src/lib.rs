@@ -247,6 +247,7 @@ mod reply;
 mod reply_text;
 mod reply_write;
 mod retry;
+mod save_card;
 mod search;
 mod search_result;
 mod session;
@@ -402,6 +403,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
+    save_card::install(&app);
     antifraud::install(&app, rt.handle().clone(), session.clone(), store.clone());
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());

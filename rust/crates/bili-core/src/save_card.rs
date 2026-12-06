@@ -1,8 +1,9 @@
 //! 「保存为图片」分享卡片的链接与文案（#659，基线 `lib/pages/save_panel/view.dart`）。
 //!
-//! 卡片底部的二维码链接、「识别二维码，观看视频」这类提示语、保存的文件名
-//! 要两个宿主一致，放在这里（AGENTS.md §2）。卡片排版、离屏出图、保存到相册 /
-//! 系统分享是宿主的活；出图方式待仓库所有者在 #659 选定。
+//! 卡片底部的二维码链接、「识别二维码，观看视频」这类提示语、保存的文件名、
+//! 「保存评论链」挑哪几条、截图后裁哪一块，要各宿主一致，放在这里（AGENTS.md §2）。
+//! 卡片排版、出图、保存到相册 / 系统分享是宿主的活。出图方式按 #659 选定的
+//! A：宿主把卡片摆在窗口里、截整窗再按卡片几何裁出来（[`crop_rect`]）。
 //!
 //! 与基线的一处有意差异：基线在音乐详情页里把 `enterUri=<编码后的链接>` 整段
 //! 再交给 `_reply2Uri`，后者又加一次 `enterUri=`，拼出 `enterUri=enterUri=…`
@@ -245,6 +246,112 @@ pub fn file_stem(item_label: &str, stamp: &str) -> String {
     format!("KiliKili_{item_label}_{stamp}")
 }
 
+/// 直播醒目留言「保存为图片」的文件名（不含扩展名，基线
+/// `Bili_SuperChat_<房间号>_<昵称>_￥<价格>_<id>`）。昵称里不能进文件名的字符
+/// 换成 `_`（基线没处理，Windows 上会存失败）。
+pub fn superchat_file_stem(room_id: i64, uname: &str, price: i64, id: i64) -> String {
+    format!(
+        "Bili_SuperChat_{room_id}_{}_￥{price}_{id}",
+        sanitize_file_name(uname)
+    )
+}
+
+/// 把 Windows / Unix 文件名里不允许的字符（`\ / : * ? " < > |` 与控制字符）
+/// 换成 `_`。
+pub fn sanitize_file_name(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// 「保存评论链」里的一条：楼中楼列表的第几行，或楼主。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChainItem {
+    /// 楼中楼列表的第 n 行。
+    Row(usize),
+    /// 楼中楼页顶部的楼主。
+    FirstFloor,
+}
+
+/// 基线 `getParentChain`：从楼中楼第 `index` 条起往前找它回复的那条、再找那条
+/// 回复的……，最后补上楼主（已经在链里就不补），自上而下返回。`rows` 是楼中楼
+/// 列表每条的 `(id, parent)`；`first_floor` 是楼主的 id。`index` 越界时返回空。
+pub fn parent_chain(rows: &[(i64, i64)], index: usize, first_floor: Option<i64>) -> Vec<ChainItem> {
+    let Some(&(id, mut parent)) = rows.get(index) else {
+        return Vec::new();
+    };
+    let mut chain = vec![ChainItem::Row(index)];
+    let mut last = id;
+    for (i, &(rid, rparent)) in rows[..index].iter().enumerate().rev() {
+        if rid == parent {
+            chain.push(ChainItem::Row(i));
+            last = rid;
+            parent = rparent;
+        }
+    }
+    if first_floor.is_some_and(|f| f != last) {
+        chain.push(ChainItem::FirstFloor);
+    }
+    chain.reverse();
+    chain
+}
+
+/// 评论链的第一条是根评论（`parent == 0`）时，它下面隔一道粗分隔线（基线
+/// `first.parent == 0` 的分支）。
+pub fn chain_has_split(first_parent: i64) -> bool {
+    first_parent == 0
+}
+
+/// 截图里的一块（物理像素）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PixelRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// 卡片在窗口里的逻辑坐标 → 整窗截图里要裁的那一块：按缩放比换成物理像素、
+/// 四边各自取整、夹进截图范围。夹完是空的（卡片整个在窗口外、缩放比非法）
+/// 返回 `None`。
+pub fn crop_rect(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    scale: f32,
+    buf_width: u32,
+    buf_height: u32,
+) -> Option<PixelRect> {
+    if !(scale.is_finite() && scale > 0.0) {
+        return None;
+    }
+    let edge = |v: f32, max: u32| -> u32 {
+        let v = (v * scale).round();
+        if v.is_nan() || v <= 0.0 {
+            0
+        } else if v >= max as f32 {
+            max
+        } else {
+            v as u32
+        }
+    };
+    let (x0, x1) = (edge(x, buf_width), edge(x + width, buf_width));
+    let (y0, y1) = (edge(y, buf_height), edge(y + height, buf_height));
+    (x1 > x0 && y1 > y0).then_some(PixelRect {
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
+    })
+}
+
 /// 与 JavaScript / Dart 的 `encodeComponent` 相同：只保留
 /// `A-Z a-z 0-9 - _ . ! ~ * ' ( )`，其余按 UTF-8 字节 `%XX`（大写）。
 pub fn encode_component(s: &str) -> String {
@@ -430,6 +537,74 @@ mod tests {
             file_stem(&t.item_label, "20261206153000"),
             "KiliKili_评论_20261206153000"
         );
+    }
+
+    #[test]
+    fn parent_chain_walks_up_and_adds_first_floor() {
+        // 楼主 1；2 回 1，3 回 1，4 回 2，5 回 4。
+        let rows = [(2, 1), (3, 1), (4, 2), (5, 4)];
+        assert_eq!(
+            parent_chain(&rows, 3, Some(1)),
+            vec![
+                ChainItem::FirstFloor,
+                ChainItem::Row(0),
+                ChainItem::Row(2),
+                ChainItem::Row(3)
+            ]
+        );
+        // 直接回楼主的：楼主 + 自己。
+        assert_eq!(
+            parent_chain(&rows, 1, Some(1)),
+            vec![ChainItem::FirstFloor, ChainItem::Row(1)]
+        );
+        // 楼主还没取到。
+        assert_eq!(
+            parent_chain(&rows, 2, None),
+            vec![ChainItem::Row(0), ChainItem::Row(2)]
+        );
+        // 越界。
+        assert!(parent_chain(&rows, 9, Some(1)).is_empty());
+        // 楼主已经在链里（列表里也有楼主那一行）就不重复补。
+        let rows = [(1, 0), (2, 1)];
+        assert_eq!(
+            parent_chain(&rows, 1, Some(1)),
+            vec![ChainItem::Row(0), ChainItem::Row(1)]
+        );
+        assert!(chain_has_split(0));
+        assert!(!chain_has_split(7));
+    }
+
+    #[test]
+    fn superchat_stem_sanitizes_name() {
+        assert_eq!(
+            superchat_file_stem(1, "a/b:c", 30, 9),
+            "Bili_SuperChat_1_a_b_c_￥30_9"
+        );
+    }
+
+    #[test]
+    fn crop_rect_scales_and_clamps() {
+        assert_eq!(
+            crop_rect(10.0, 20.0, 100.0, 50.0, 2.0, 1000, 1000),
+            Some(PixelRect {
+                x: 20,
+                y: 40,
+                width: 200,
+                height: 100
+            })
+        );
+        // 超出左边与下边的部分夹掉。
+        assert_eq!(
+            crop_rect(-5.0, 90.0, 50.0, 50.0, 1.0, 40, 100),
+            Some(PixelRect {
+                x: 0,
+                y: 90,
+                width: 40,
+                height: 10
+            })
+        );
+        assert_eq!(crop_rect(0.0, 200.0, 10.0, 10.0, 1.0, 100, 100), None);
+        assert_eq!(crop_rect(0.0, 0.0, 10.0, 10.0, 0.0, 100, 100), None);
     }
 
     #[test]

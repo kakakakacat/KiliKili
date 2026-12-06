@@ -447,6 +447,13 @@ fn mv() {
     }
 }
 
+/// 当前这首的分享链接（「保存评论」卡片的来源，#659）；还没打开过为 `None`。
+pub fn current_share_url() -> Option<String> {
+    with_state(|s| s.id.clone())
+        .filter(|id| !id.is_empty())
+        .map(|id| music_view::share_url(&id))
+}
+
 /// 底栏「分享」（基线 `ShareUtils.shareText(shareUrl)`：桌面复制，移动端系统分享）。
 fn share() {
     let Some(id) = with_state(|s| s.id.clone()) else {

@@ -66,6 +66,11 @@ enum Entry {
     /// 使用该 BGM 的视频（#655），记 `music_id`。
     MusicVideos(String),
     /// 内置网页（#661），记 [`crate::web_page`] 给的实例号。
+    // 退回系统浏览器的平台不建网页页（`web_page.rs` 的兜底实现）。
+    #[cfg_attr(
+        not(all(any(windows, target_os = "macos"), feature = "webview")),
+        allow(dead_code)
+    )]
     Web(u64),
 }
 
@@ -301,6 +306,10 @@ pub fn open_music(music_id: &str) {
 }
 
 /// 打开内置网页（#661）：压栈并露出那一页。WebView 由 [`crate::web_page`] 管。
+#[cfg_attr(
+    not(all(any(windows, target_os = "macos"), feature = "webview")),
+    allow(dead_code)
+)]
 pub fn open_web(id: u64) {
     push(Entry::Web(id));
     set_page(crate::web_page::PAGE);

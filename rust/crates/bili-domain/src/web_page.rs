@@ -418,7 +418,12 @@ mod tests {
         assert!(!cookies[0].secure);
         assert!(!cookies[0].http_only);
         let js = cookie_injection_js(&cookies);
-        assert!(js.contains(r#""value":"a\"b</script>""#), "{js}");
+        // 值里的 `<` 要转义，免得 `</script>` 截断脚本。
+        let lt = ["\\", "u003c"].concat();
+        assert!(
+            js.contains(&format!(r#""value":"a\"b{lt}/script>""#)),
+            "{js}"
+        );
         assert!(js.contains(r#""domain":".bilibili.com""#));
         assert_eq!(cookie_injection_js(&[]), "");
     }

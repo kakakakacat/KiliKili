@@ -44,7 +44,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::session::Session;
-use crate::{AppWindow, DynChoiceRow, DynMenu, DynMenuRow, DynRow};
+use crate::{AppWindow, DynChoiceRow, DynMenu, DynMenuRow};
 
 /// 点赞接口要带动态页的 Referer（基线 `_writeContext(referer: true)`）。
 const DYN_REFERER: &str = "https://t.bilibili.com";
@@ -56,8 +56,8 @@ struct Target {
     id: String,
     card: DynCard,
     items: Vec<DynMenuItem>,
-    /// 打开菜单时那一行摆着的样子（「保存动态」用，#659）。
-    row: Option<DynRow>,
+    /// 打开菜单时那一行的（标签, 行）（「保存动态」时取那一行的样子，#659）。
+    at: (i32, i32),
 }
 
 /// 选择框开着时，选了第 k 行要做什么。
@@ -302,14 +302,13 @@ fn open_with(t: i32, i: i32, all: bool) {
     };
     let items = dyn_menu::menu_items(DynMenuInput::from_card(&card, ops, owner, logged_in));
     let rows: Vec<DynMenuRow> = items.iter().map(|&it| row_for(it, &card)).collect();
-    let row = crate::dyn_feed::row_for_menu(t, i);
     with_state(|s| {
         s.target = Some(Target {
             tab,
             id,
             card,
             items,
-            row,
+            at: (t, i),
         });
     });
     if let Some(app) = window() {
@@ -337,10 +336,16 @@ fn choose(k: i32) {
     let mid = t.card.author.as_ref().and_then(|a| a.mid);
     match item {
         DynMenuItem::WatchLater => watch_later(&t.card),
-        DynMenuItem::Save => match t.row {
-            Some(row) => crate::save_card::open_dyn(&t.card, row),
-            None => toast("这条动态已经不在列表里了"),
-        },
+        DynMenuItem::Save => {
+            // 那一行还是这张卡才取它的样子（菜单开着时列表可能刷新过）。
+            let (tab, row) = t.at;
+            let same = crate::dyn_feed::card_for_menu(tab, row)
+                .is_some_and(|(_, _, c)| c.id_str.as_deref() == Some(t.id.as_str()));
+            match crate::dyn_feed::row_for_menu(tab, row).filter(|_| same) {
+                Some(r) => crate::save_card::open_dyn(&t.card, r),
+                None => toast("这条动态已经不在列表里了"),
+            }
+        }
         DynMenuItem::Share => {
             if let Some(app) = window() {
                 crate::share::system_share(&app, &dyn_menu::share_url(&t.id));
@@ -647,7 +652,7 @@ pub fn debug_run(rest: &str, current: i32) -> bool {
                 id,
                 card,
                 items: Vec::new(),
-                row: None,
+                at: (-1, -1),
             });
         }
     } else if let Some(k) = num("-choice=") {

@@ -656,3 +656,13 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 Android / iOS 原生承载方式已在独立探针验证，完整移动宿主接入随移动端工程
 建设执行；Linux 尚无 GTK WebView 承载，遇到人机验证时提示其它登录方式。
 此处说明平台覆盖边界，不将未完成的平台集成视为与 Flutter 功能齐平。
+
+### 内置网页页的平台方案（#661，2026-12-06）
+
+内置网页页（基线 `/webview`）沿用上面的 Wry 方案：Windows / macOS 把系统
+WebView 作为子窗口叠在 Slint 页面正文上，判定（地址规整、UA、B 站域名与 cookie
+注入内容、导航拦截、页面脚本、下载文件名）在 `bili-domain::web_page`，宿主只管
+WebView 的生命周期与摆放。Linux（Wry 需要 WebKitGTK 与 GTK 窗口，Slint 用 winit）
+与 Android / iOS（Wry 只用于极验的独立 Activity，没有导航拦截与 cookie 接口）
+先退回系统浏览器；之后要补内置网页，只换 `app-slint/src/web_page.rs` 里的平台
+实现，判定不动。

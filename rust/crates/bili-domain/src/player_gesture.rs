@@ -224,6 +224,24 @@ pub fn fullscreen_swipe(cumulative_dy: f64, fullscreen: bool, reverse: bool) -> 
     }
 }
 
+/// 手机端单击 / 双击的判定窗口（毫秒）：第一次抬手后这么久内再按下算双击，
+/// 过了窗口才算单击。Flutter `_kMobileDoubleTapTimeout`，比框架默认的 300 ms
+/// 短，单击（显隐控制层）不至于迟钝。
+pub const MOBILE_DOUBLE_TAP_TIMEOUT_MS: u64 = 180;
+
+/// 桌面的判定窗口（毫秒），Flutter `kDoubleTapTimeout`。
+pub const DESKTOP_DOUBLE_TAP_TIMEOUT_MS: u64 = 300;
+
+/// 播放器单击 / 双击的判定窗口（毫秒，#723）。`mobile` 是手机 / 触屏档
+/// （基线按 `PlatformUtils.isMobile` 分）。宿主读它来定计时器。
+pub fn double_tap_timeout_ms(mobile: bool) -> u64 {
+    if mobile {
+        MOBILE_DOUBLE_TAP_TIMEOUT_MS
+    } else {
+        DESKTOP_DOUBLE_TAP_TIMEOUT_MS
+    }
+}
+
 /// 双击落在哪一块。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DoubleTapAction {
@@ -462,5 +480,11 @@ mod tests {
             double_tap_action(10.0, W, &off),
             DoubleTapAction::TogglePause
         );
+    }
+
+    #[test]
+    fn double_tap_timeout_by_platform() {
+        assert_eq!(double_tap_timeout_ms(true), 180);
+        assert_eq!(double_tap_timeout_ms(false), 300);
     }
 }

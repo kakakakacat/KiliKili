@@ -119,7 +119,7 @@ issue 里说的三档（原生支持 / 需自行实现 / 做不到）少了一�
 | 19 | `text_painter` | 暴露 `layoutCache`（A 类） | **做不到**（同 18） | 源码 |
 | 20 | `sliver` | 暴露两个私有 sliver 控件（A 类） | **需自行实现**（中） | 源码 |
 | 21 | `refresh_indicator` | `size == .zero` 时不画 | **需自行实现**（中，整个下拉刷新要自写） | 源码 |
-| 22 | `double_tap_gesture` | **可配置的双击超时** + 暴露 `checkUp`（#143） | **需自行实现**（中） | 源码 |
+| 22 | `double_tap_gesture` | **可配置的双击超时** + 暴露 `checkUp`（#143） | **需自行实现**（中）；Slint 播放器已自行实现（#723：`player.slint` 的 `tap-timer` 判单 / 双击，窗口常量在 `bili_domain::player_gesture`） | 源码 |
 
 ### 平台专属的 3 个
 

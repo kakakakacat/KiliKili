@@ -169,7 +169,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     // 简介里的链接（#531）：空降助手先看是不是要「搬运视频同步」，不接手就照常打开。
     ui.on_desc_link(|url| {
         if !crate::sponsor::desc_link(&url) {
-            crate::dyn_feed::open_link(Some(&url));
+            // 基线 `PageUtils.handleWebview(matchStr)`。
+            crate::link::handle_webview(&url, false);
         }
     });
     ui.on_up_clicked(|| {

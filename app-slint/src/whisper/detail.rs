@@ -139,7 +139,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_load_more(|| load(false));
     ui.on_retry(retry);
     ui.on_open(open_item);
-    ui.on_link(|_, url| crate::dyn_feed::open_link(Some(url.as_str())));
+    // 消息正文里的链接：基线 `routePushFromUrl(seg.text)`。
+    ui.on_link(|_, url| crate::link::push_from_url(url.as_str()));
     send::install(&ui);
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -825,10 +826,11 @@ fn open_target(t: &MsgTarget) {
                 crate::live_room::open_live_room(room);
             }
         }
-        MsgTargetKind::Scheme => crate::dyn_feed::open_link(t.url.as_deref()),
+        MsgTargetKind::Scheme => crate::link::push_opt(t.url.as_deref()),
+        // 基线 `handleWebview`。
         MsgTargetKind::Web => {
             toast("未匹配到 BV 号");
-            crate::dyn_feed::open_link(t.url.as_deref());
+            crate::link::handle_webview_opt(t.url.as_deref());
         }
         MsgTargetKind::Image => not_migrated("看大图"),
         MsgTargetKind::UnsupportedShare => toast(&format!(

@@ -222,6 +222,7 @@ mod geetest;
 mod geetest_page;
 mod history;
 mod later;
+mod link;
 mod live_room;
 mod login;
 mod login_forms;
@@ -500,6 +501,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // 新版本弹框，并按设置在启动时自动检查更新（#627）。要在 upkeep 之后。
     update_dialog::install(&app, store.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
+    link::install(&app, rt.handle().clone());
     nav::install(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
         app.invoke_open_page(p);

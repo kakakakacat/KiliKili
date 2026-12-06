@@ -110,11 +110,9 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>) {
         .map(|row| format!("{} +{}", row.cname, row.country_id).into())
         .collect();
     ui.set_dial_prefixes(ModelRc::new(VecModel::from(prefixes)));
+    // 基线「忘记密码」进内置网页（`Get.toNamed('/webview')`）。
     ui.on_forgot_password(|| {
-        if let Err(error) = webbrowser::open("https://passport.bilibili.com/passport/findPassword")
-        {
-            message(&format!("打开浏览器失败：{error}"));
-        }
+        crate::link::webview("https://passport.bilibili.com/passport/findPassword");
     });
     ui.on_password_login(|username, password| {
         if username.is_empty() || password.is_empty() {

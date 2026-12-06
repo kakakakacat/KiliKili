@@ -276,10 +276,8 @@ fn redirect(i: usize, target: RedirectTap) {
         RedirectTap::Blacklist => crate::blacklist::open(),
         RedirectTap::KeywordBlock => super::keyword_block::open(),
         RedirectTap::Web(url) => {
-            if let Err(e) = webbrowser::open(&url) {
-                eprintln!("[msg-setting] 打不开浏览器：{e}");
-                toast(&url);
-            }
+            // 基线 `Get.toNamed('/webview')`。
+            crate::link::webview(&url);
         }
         RedirectTap::Toast(url) => toast(&url),
         RedirectTap::None => {}

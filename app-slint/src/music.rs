@@ -23,7 +23,7 @@
 //! - 横屏不分左右两栏（基线可调比例的双栏），一律单栏居中。
 //!
 //! 入口：视频简介的标签行（`detail.rs`，BGM 标签）与各处链接
-//! （`dyn_feed::open_link` → `bili_domain::link_route` 的 `MusicDetail`）。
+//! （`link::push_from_url` → `bili_domain::link_route` 的 `MusicDetail`）。
 //!
 //! 调试（`KK_NAV`）：`music=<MA…>` 打开音乐详情，`music-videos` 打开使用该 BGM
 //! 的视频，`music-wish` 点想听，`music-artist=n` 点第 n 位艺人。

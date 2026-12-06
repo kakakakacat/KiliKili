@@ -174,11 +174,9 @@ fn toast(text: &str) {
     }
 }
 
+/// 基线两处（申诉、写长评）都是 `Get.toNamed('/webview')`。
 fn open_browser(url: &str) {
-    if let Err(e) = webbrowser::open(url) {
-        eprintln!("[pgc_review] 打开网页失败：{e}");
-        toast("打开网页失败");
-    }
+    crate::link::webview(url);
 }
 
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {

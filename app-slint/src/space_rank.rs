@@ -454,12 +454,8 @@ fn upower_charge() {
         return;
     };
     let url = format!("https://member.bilibili.com/mall/upower-pay?mid={mid}&oid={mid}");
-    if let Err(e) = webbrowser::open(&url) {
-        eprintln!("[space_rank] 打开 {url} 失败：{e}");
-        if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
-            crate::toast::show(&app, "打开失败", false);
-        }
-    }
+    // 基线 `Get.toNamed('/webview')`。
+    crate::link::webview(&url);
 }
 
 // ------------------------------------------------------------------ 大航海

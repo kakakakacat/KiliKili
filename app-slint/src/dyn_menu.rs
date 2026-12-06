@@ -23,7 +23,7 @@
 //! - **检查动态**：结论弹窗与申诉在 [`crate::antifraud`]（#612）。
 //! - **分享至消息**（#560）：卡片由 `bili_domain::im_share::ShareCard::from_dyn_card`
 //!   构造，开 [`crate::whisper::pm_share`] 的分享面板；构造不出来（基线抛错）就提示。
-//! - **保存动态**（截图分享）还没迁，点了提示。
+//! - **保存动态**（#659）：把那一行交给 [`crate::save_card`] 出图。
 //! - **编辑动态**：打开发布页的编辑模式（#497，`dyn_publish::open_edit`）。
 //!
 //! 调试（`KK_NAV`，都以 `dyn` 开头）：`dyn-like=n` 点第 n 行的赞，`dyn-menu=n`
@@ -44,7 +44,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::session::Session;
-use crate::{AppWindow, DynChoiceRow, DynMenu, DynMenuRow};
+use crate::{AppWindow, DynChoiceRow, DynMenu, DynMenuRow, DynRow};
 
 /// 点赞接口要带动态页的 Referer（基线 `_writeContext(referer: true)`）。
 const DYN_REFERER: &str = "https://t.bilibili.com";
@@ -56,6 +56,8 @@ struct Target {
     id: String,
     card: DynCard,
     items: Vec<DynMenuItem>,
+    /// 打开菜单时那一行摆着的样子（「保存动态」用，#659）。
+    row: Option<DynRow>,
 }
 
 /// 选择框开着时，选了第 k 行要做什么。
@@ -103,10 +105,6 @@ fn toast(text: &str) {
     if let Some(app) = window() {
         crate::toast::show(&app, text, false);
     }
-}
-
-fn not_migrated(what: &str) {
-    toast(&format!("「{what}」还没迁移到这个版本"));
 }
 
 /// 接到窗口上。必须在 UI 线程调。
@@ -304,12 +302,14 @@ fn open_with(t: i32, i: i32, all: bool) {
     };
     let items = dyn_menu::menu_items(DynMenuInput::from_card(&card, ops, owner, logged_in));
     let rows: Vec<DynMenuRow> = items.iter().map(|&it| row_for(it, &card)).collect();
+    let row = crate::dyn_feed::row_for_menu(t, i);
     with_state(|s| {
         s.target = Some(Target {
             tab,
             id,
             card,
             items,
+            row,
         });
     });
     if let Some(app) = window() {
@@ -337,7 +337,10 @@ fn choose(k: i32) {
     let mid = t.card.author.as_ref().and_then(|a| a.mid);
     match item {
         DynMenuItem::WatchLater => watch_later(&t.card),
-        DynMenuItem::Save => not_migrated("保存动态"),
+        DynMenuItem::Save => match t.row {
+            Some(row) => crate::save_card::open_dyn(&t.card, row),
+            None => toast("这条动态已经不在列表里了"),
+        },
         DynMenuItem::Share => {
             if let Some(app) = window() {
                 crate::share::system_share(&app, &dyn_menu::share_url(&t.id));
@@ -644,6 +647,7 @@ pub fn debug_run(rest: &str, current: i32) -> bool {
                 id,
                 card,
                 items: Vec::new(),
+                row: None,
             });
         }
     } else if let Some(k) = num("-choice=") {

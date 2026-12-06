@@ -42,7 +42,7 @@
 //!   寿命都在 `bili_core::live_message`（#565）：每秒按墙钟重算一次剩余秒数，
 //!   到期的标记后 300ms 统一移除（基线 `DebounceStreamState` → `clearSC`）。
 //!   聊天区与醒目留言两页切换（基线 `PageView`）；全屏时左下角浮层（基线 `fsSC`）。
-//!   卡片菜单：访问发送者空间、复制 SC 信息、保存为图片（还没迁移，先提示）、
+//!   卡片菜单：访问发送者空间、复制 SC 信息、保存为图片（#659，`crate::save_card`）、
 //!   举报（与举报弹幕共用理由表与对话框，接口 `super_chat_report_request`）。
 //!   显示方式进房时按设置读（[`SC_MODE_KEY`]，#618）；浮层开关 / 宽度 / 缩放 /
 //!   不透明度也是进房时读（[`FsScPrefs`]，设置页「全屏 SuperChat 设置」#619）。
@@ -2097,8 +2097,21 @@ fn sc_menu_pick(k: i32) {
                 crate::share::copy_text(&app, &superchat::info_json(&sc), "已复制");
             }
         }
-        // 基线把卡片离屏渲染成 PNG 存进相册；Slint 宿主还没有离屏截图与存相册。
-        2 => toast("「保存为图片」还没迁移到这个版本"),
+        // 基线把卡片离屏渲染成 PNG 存进相册；这里摆进 `save_card` 的浮层截图（#659）。
+        // 卡片是常驻样式（不倒计时，价格右边是开始时间），同基线 `_build(item: item)`。
+        2 => {
+            let card =
+                with_state(|s| sc_card(s, &sc, SuperChatCountdown::Persistent, utc_offset()));
+            if let Some(card) = card {
+                let stem = bili_core::save_card::superchat_file_stem(
+                    sc.room_id,
+                    &sc.user_info.uname,
+                    sc.price,
+                    sc.id,
+                );
+                crate::save_card::open_superchat(card, stem);
+            }
+        }
         3 => open_report(ReportTarget::SuperChat(sc)),
         _ => {}
     }

@@ -705,7 +705,8 @@ pub(crate) fn login_env(session: &Session) -> bili_api::login::LoginEnv {
 
 /// 把链接编成二维码位图：每个模块一个像素，深色照 Flutter 的 `black87`
 /// 叠在白底上的颜色，不带静区（界面四周留白）。编不出来（链接超长）时返回 `None`。
-fn qr_pixels(text: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+/// 「保存为图片」卡片的二维码（#659）也用它。
+pub(crate) fn qr_pixels(text: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let qr = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium).ok()?;
     let size = qr.size();
     let edge = u32::try_from(size).ok()?;

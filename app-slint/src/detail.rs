@@ -844,6 +844,8 @@ pub struct ShareTarget {
     /// 分享至动态要的（#499）。
     pub aid: i64,
     pub pic: Option<String>,
+    /// 发布时间（Unix 秒），「保存评论」卡片的来源条用（#659）。
+    pub pubdate: Option<i64>,
 }
 
 pub fn share_target() -> Option<ShareTarget> {
@@ -865,6 +867,7 @@ pub fn share_target() -> Option<ShareTarget> {
             up_mid: entry.detail.up_mid,
             aid: entry.detail.aid,
             pic: entry.detail.pic.clone(),
+            pubdate: entry.detail.raw.as_ref().and_then(|r| r.pubdate),
         })
     })
     .flatten()

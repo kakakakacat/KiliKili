@@ -1113,6 +1113,46 @@ pub(crate) fn entity(list: i32, index: i32) -> Option<ReplyEntity> {
     .flatten()
 }
 
+/// 界面上摆着的那一行（「保存评论」照原样摆进分享卡片，#659）。
+pub(crate) fn shown_row(list: i32, index: i32) -> Option<ReplyRow> {
+    with_state(|s| match list {
+        0 => s.items.row_data(usize::try_from(index).ok()?),
+        1 => s.thread_items.row_data(usize::try_from(index).ok()?),
+        2 => Some(s.window.upgrade()?.global::<ReplyFeed>().get_thread_root()),
+        _ => None,
+    })
+    .flatten()
+}
+
+/// 「保存评论链」（#659，基线 `getParentChain`）：楼中楼第 `index` 条往上的
+/// 回复链，补上楼主，自上而下的（行，实体）。挑哪几条在
+/// `bili_core::save_card::parent_chain`。
+pub(crate) fn thread_chain(index: i32) -> Option<Vec<(ReplyRow, ReplyEntity)>> {
+    let index = usize::try_from(index).ok()?;
+    with_state(|s| {
+        let ids: Vec<(i64, i64)> = s.thread_ents.iter().map(|e| (e.id, e.parent)).collect();
+        let first = s.thread_root.as_ref().map(|e| e.id);
+        let root_row = s
+            .window
+            .upgrade()
+            .map(|app| app.global::<ReplyFeed>().get_thread_root());
+        let chain = bili_core::save_card::parent_chain(&ids, index, first);
+        let mut out = Vec::with_capacity(chain.len());
+        for item in chain {
+            match item {
+                bili_core::save_card::ChainItem::Row(i) => {
+                    out.push((s.thread_items.row_data(i)?, s.thread_ents.get(i)?.clone()));
+                }
+                bili_core::save_card::ChainItem::FirstFloor => {
+                    out.push((root_row.clone()?, s.thread_root.clone()?));
+                }
+            }
+        }
+        (!out.is_empty()).then_some(out)
+    })
+    .flatten()
+}
+
 /// 有没有已置顶的根评论（新发的根评论插在它后面，基线 `hasUpTop`）。
 fn has_up_top(s: &State) -> bool {
     s.ents.first().is_some_and(|r| r.control.is_up_top)

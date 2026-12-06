@@ -10,7 +10,7 @@
 //! JNI 调用统一经 [`with_env`]：出了 Java 异常就清掉并转成 `Err`，不让异常
 //! 挂在线程上把下一次调用一起带崩。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use jni::objects::{GlobalRef, JObject, JValue};
@@ -119,6 +119,44 @@ pub fn set_clipboard(text: &str) -> Result<(), String> {
         )?;
         Ok(())
     })
+}
+
+/// 「保存为图片」（#659）：把已写好的图片文件插进系统相册
+/// （`MediaStore.Images.Media.insertImage`，`title` 作标题与描述）。Android 10
+/// 起不需要存储权限；更早的系统要 `WRITE_EXTERNAL_STORAGE`，没有时会失败。
+pub fn save_image_to_gallery(path: &Path, title: &str) -> Result<(), String> {
+    let path = path.to_str().ok_or("路径不是 UTF-8")?.to_owned();
+    let inserted = with_env(|env, activity| {
+        let resolver = env
+            .call_method(
+                activity,
+                "getContentResolver",
+                "()Landroid/content/ContentResolver;",
+                &[],
+            )?
+            .l()?;
+        let jpath = env.new_string(&path)?;
+        let jtitle = env.new_string(title)?;
+        let uri = env
+            .call_static_method(
+                "android/provider/MediaStore$Images$Media",
+                "insertImage",
+                "(Landroid/content/ContentResolver;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[
+                    JValue::Object(&resolver),
+                    JValue::Object(&jpath),
+                    JValue::Object(&jtitle),
+                    JValue::Object(&jtitle),
+                ],
+            )?
+            .l()?;
+        Ok(!uri.is_null())
+    })?;
+    if inserted {
+        Ok(())
+    } else {
+        Err("系统相册没有接收这张图".to_owned())
+    }
 }
 
 /// 没有文字时为空串（与桌面 `share::read_text` 一致）。

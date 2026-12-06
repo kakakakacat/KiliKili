@@ -1,0 +1,353 @@
+// 「保存为图片」的分享卡片（#659，基线 `lib/pages/save_panel/view.dart`）与直播
+// 醒目留言的「保存为图片」（基线 `superchat_card.dart` 的 `_screenShot`）。
+//
+// 出图方式是 #659 选定的 A：卡片照常摆在窗口里，点「保存」时把卡片在窗口里的
+// 几何交给 Rust（src/save_card.rs），Rust 截整窗再按几何裁出来。所以：
+// - 卡片之外的东西（底部按钮条、超长提示）都摆在卡片外面，截不进去；
+// - 卡片最高到底部按钮条上沿，正文超出时在卡片里滚动、只存露出来的那一段，
+//   按钮条上方给出提示（基线是整张长图，见 PR 的已知差异）。
+//
+// 卡片里的评论行 / 动态卡复用 `ReplyItem` / `DynItem`，上面盖一层 TouchArea
+// 吃掉点击（基线 `IgnorePointer`）。二维码链接、提示语、文件名在
+// `bili_core::save_card`。
+
+import { Theme } from "theme.slint";
+import { ReplyItem, ReplyRow } from "reply_list.slint";
+import { DynItem, DynRow } from "dyn_page.slint";
+import { ScCard, LiveScCard } from "live_room.slint";
+
+export global SaveCard {
+    // ---- Rust 写入 ----
+    in property <bool> shown;
+    // 0 评论 / 评论链、1 动态、2 醒目留言（只有卡片本身，摆好就自动出图）。
+    in property <int> kind;
+    in property <[ReplyRow]> replies;
+    // 评论链第一条是根评论：它下面隔一道粗分隔线（基线 `first.parent == 0`）。
+    in property <bool> split;
+    in property <DynRow> dyn;
+    in property <LiveScCard> sc;
+    // 来源条（视频评论区）：封面、标题、发布时间；标题为空不摆。
+    in property <image> cover;
+    in property <string> title;
+    in property <string> date;
+    // 底栏：@昵称（空不摆）、「识别二维码，查看评论」、当前时间、二维码。
+    in property <string> uname;
+    in property <string> caption;
+    in property <string> now;
+    in property <bool> has-qr;
+    in property <image> qr;
+    // 移动端才有「分享」（基线 `PlatformUtils.isMobile`）。
+    in property <bool> mobile;
+
+    // ---- 界面写入 ----
+    in-out property <bool> show-bottom: true;
+    // 出图前由界面写入：卡片在窗口里的逻辑坐标与尺寸。
+    in-out property <length> card-x;
+    in-out property <length> card-y;
+    in-out property <length> card-w;
+    in-out property <length> card-h;
+
+    // ---- 意图 ----
+    callback close();
+    // share 为真时走系统分享，否则存到本地。
+    callback save(bool);
+    // 点二维码：复制链接（基线 `Utils.copyText(uri)`）。
+    callback copy-link();
+}
+
+component RoundButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: 42px;
+    height: 42px;
+    border-radius: 21px;
+    background: touch.pressed ? Theme.surface-container-highest : Theme.on-inverse-surface;
+    Image {
+        width: 22px;
+        height: 22px;
+        source: root.icon;
+        colorize: Theme.on-surface-variant;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component SaveCardLayer inherits Rectangle {
+    in property <length> top-inset;
+    in property <length> bottom-inset;
+    // 基线卡片宽是屏幕短边（含左右 12 的留白）。
+    property <length> card-width: min(root.width, root.height) - 24px;
+    property <length> top-pad: 12px + root.top-inset;
+    // 底部按钮条（含渐变与超长提示）占的高度；卡片不进这一段，免得按钮被截进图里。
+    property <length> bar-h: 42px + 25px + 64px + root.bottom-inset;
+    property <length> card-max: max(120px, root.height - root.top-pad - root.bar-h);
+    property <length> body-max: max(60px, root.card-max - extras.preferred-height);
+    property <bool> overflow: SaveCard.kind != 2 && body.preferred-height > root.body-max;
+    property <length> sc-width: min(400px, root.width - 24px);
+
+    function report() {
+        if SaveCard.kind == 2 {
+            SaveCard.card-x = sc-card.absolute-position.x;
+            SaveCard.card-y = sc-card.absolute-position.y;
+            SaveCard.card-w = sc-card.width;
+            SaveCard.card-h = sc-card.height;
+        } else {
+            SaveCard.card-x = card.absolute-position.x;
+            SaveCard.card-y = card.absolute-position.y;
+            SaveCard.card-w = card.width;
+            SaveCard.card-h = card.height;
+        }
+    }
+
+    // 醒目留言没有预览（基线点了就存）：浮层一建出来就回报几何并出图，
+    // Rust 那边推迟到下一轮事件循环再截。
+    init => {
+        if SaveCard.kind == 2 {
+            root.report();
+            SaveCard.save(false);
+        }
+    }
+
+    background: #00000099;
+    TouchArea { }
+
+    // 醒目留言：基线按最宽 400 摆（`BoxConstraints(maxWidth: 400)`）。
+    sc-card := ScCard {
+        visible: SaveCard.kind == 2;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.sc-width;
+        card: SaveCard.sc;
+    }
+
+    card := Rectangle {
+        visible: SaveCard.kind != 2;
+        x: (root.width - self.width) / 2;
+        y: root.top-pad;
+        width: root.card-width;
+        height: col.preferred-height;
+        border-radius: 12px;
+        clip: true;
+        background: Theme.surface;
+
+        col := VerticalLayout {
+            flick := Flickable {
+                height: min(body.preferred-height, root.body-max);
+                viewport-height: body.preferred-height;
+                viewport-width: self.width;
+                body := VerticalLayout {
+                    width: flick.width;
+                    if SaveCard.kind == 0: VerticalLayout {
+                        for r[i] in SaveCard.replies: VerticalLayout {
+                            ReplyItem {
+                                item: r;
+                                // 不是任何一个列表：不折叠正文，写操作的回调也到不了。
+                                list: -1;
+                                index: i;
+                                show-previews: false;
+                            }
+
+                            if SaveCard.split && i == 0 && SaveCard.replies.length > 1: Rectangle {
+                                height: 20px;
+                                Rectangle {
+                                    height: 3.5px;
+                                    background: Theme.on-surface.with-alpha(0.1);
+                                }
+                            }
+                        }
+                    }
+                    if SaveCard.kind == 1: DynItem {
+                        item: SaveCard.dyn;
+                        tab: -1;
+                        index: -1;
+                        detail: true;
+                        separator: false;
+                    }
+                }
+
+                // 卡片里的东西不响应点击（基线 `IgnorePointer`）。
+                TouchArea {
+                    width: flick.width;
+                    height: body.preferred-height;
+                }
+            }
+
+            extras := VerticalLayout {
+                if SaveCard.title != "": Rectangle {
+                    height: 81px;
+                    VerticalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        Rectangle {
+                            border-radius: 8px;
+                            background: Theme.on-inverse-surface;
+                            HorizontalLayout {
+                                padding: 8px;
+                                spacing: 10px;
+                                Rectangle {
+                                    width: 65px * 16 / 9;
+                                    height: 65px;
+                                    border-radius: 6px;
+                                    clip: true;
+                                    background: Theme.surface-container-highest;
+                                    Image {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        source: SaveCard.cover;
+                                        image-fit: cover;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    Text {
+                                        vertical-stretch: 1;
+                                        text: SaveCard.title;
+                                        color: Theme.on-surface;
+                                        font-size: 14px;
+                                        wrap: word-wrap;
+                                        overflow: elide;
+                                    }
+
+                                    if SaveCard.date != "": Text {
+                                        text: SaveCard.date;
+                                        color: Theme.outline;
+                                        font-size: 14px;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if SaveCard.show-bottom: Rectangle {
+                    height: 112px;
+                    Image {
+                        x: 0;
+                        y: (parent.height - self.height) / 2;
+                        width: 100px;
+                        height: 100px;
+                        source: @image-url("icons/logo_2.png");
+                        colorize: Theme.on-surface-variant;
+                        image-fit: contain;
+                    }
+
+                    if SaveCard.has-qr: HorizontalLayout {
+                        padding-left: 104px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 4px;
+                            if SaveCard.uname != "": Text {
+                                text: "@" + SaveCard.uname;
+                                color: Theme.primary;
+                                font-size: 14px;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: SaveCard.caption;
+                                color: Theme.on-surface-variant;
+                                font-size: 14px;
+                                horizontal-alignment: right;
+                                wrap: word-wrap;
+                            }
+
+                            Text {
+                                text: SaveCard.now;
+                                color: Theme.outline;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 112px;
+                            Rectangle {
+                                x: 12px;
+                                y: 12px;
+                                width: 88px;
+                                height: 88px;
+                                background: Theme.dark ? white : Theme.surface;
+                                Image {
+                                    x: 3px;
+                                    y: 3px;
+                                    width: 82px;
+                                    height: 82px;
+                                    source: SaveCard.qr;
+                                    image-rendering: pixelated;
+                                }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        SaveCard.copy-link();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !SaveCard.show-bottom: Rectangle {
+                    height: 12px;
+                }
+            }
+        }
+    }
+
+    // 底部按钮条：关闭、隐藏 / 显示底栏、分享（移动端）、保存。
+    if SaveCard.kind != 2: Rectangle {
+        y: root.height - root.bar-h;
+        height: root.bar-h;
+        background: @linear-gradient(180deg, transparent 0%, #0000008a 100%);
+        VerticalLayout {
+            padding-bottom: 25px + root.bottom-inset;
+            alignment: end;
+            spacing: 8px;
+            if root.overflow: Text {
+                text: "内容过长：只保存卡片里露出的部分，可在卡片里滚动选择";
+                color: white;
+                font-size: 12px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 40px;
+                RoundButton {
+                    icon: @image-url("icons/close.svg");
+                    clicked => {
+                        SaveCard.close();
+                    }
+                }
+
+                RoundButton {
+                    icon: SaveCard.show-bottom ? @image-url("icons/visibility_off.svg") : @image-url("icons/visibility.svg");
+                    clicked => {
+                        SaveCard.show-bottom = !SaveCard.show-bottom;
+                    }
+                }
+
+                if SaveCard.mobile: RoundButton {
+                    icon: @image-url("icons/share.svg");
+                    clicked => {
+                        root.report();
+                        SaveCard.save(true);
+                    }
+                }
+                RoundButton {
+                    icon: @image-url("icons/save.svg");
+                    clicked => {
+                        root.report();
+                        SaveCard.save(false);
+                    }
+                }
+            }
+        }
+    }
+}

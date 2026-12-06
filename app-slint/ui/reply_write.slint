@@ -59,6 +59,8 @@ export global ReplyWrite {
     in property <bool> menu-top;
     // 检查评论（#612）：自己发的那条。
     in property <bool> menu-check;
+    // 「保存评论链」（#659）：只在楼中楼里有。
+    in property <bool> menu-chain;
     // 这条现在是置顶的（菜单项写「取消置顶」）。
     in property <bool> menu-is-top;
     in-out property <bool> confirm-delete;
@@ -91,6 +93,9 @@ export global ReplyWrite {
     callback report();
     callback toggle-top();
     callback check();
+    // 保存评论 / 保存评论链（#659）。
+    callback save();
+    callback save-chain();
     callback report-select(int /* code */);
     callback report-send();
 }
@@ -339,7 +344,7 @@ component ComposeSheet inherits Rectangle {
 }
 
 component MenuSheet inherits Rectangle {
-    property <int> rows: 1 + (ReplyWrite.menu-delete ? 1 : 0) + (ReplyWrite.menu-report ? 1 : 0) + (ReplyWrite.menu-top ? 1 : 0) + (ReplyWrite.menu-check ? 1 : 0);
+    property <int> rows: 2 + (ReplyWrite.menu-chain ? 1 : 0) + (ReplyWrite.menu-delete ? 1 : 0) + (ReplyWrite.menu-report ? 1 : 0) + (ReplyWrite.menu-top ? 1 : 0) + (ReplyWrite.menu-check ? 1 : 0);
     height: rows * 48px + 16px;
     background: Theme.surface-container-low;
     drop-shadow-blur: 12px;
@@ -375,6 +380,18 @@ component MenuSheet inherits Rectangle {
             text: "复制全部";
             clicked => {
                 ReplyWrite.copy();
+            }
+        }
+        MenuItem {
+            text: "保存评论";
+            clicked => {
+                ReplyWrite.save();
+            }
+        }
+        if ReplyWrite.menu-chain: MenuItem {
+            text: "保存评论链";
+            clicked => {
+                ReplyWrite.save-chain();
             }
         }
         if ReplyWrite.menu-check: MenuItem {

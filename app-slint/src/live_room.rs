@@ -2135,11 +2135,8 @@ fn menu(action: i32) {
         0 => crate::share::copy_text(&app, &url, "已复制"),
         1 => crate::share::system_share(&app, &url),
         2 => {
-            // 基线是应用内网页；Slint 宿主没有内嵌浏览器，交给系统浏览器（同其它分享）。
-            if let Err(e) = webbrowser::open(&url) {
-                eprintln!("[live] 打开 {url} 失败：{e}");
-                crate::toast::show(&app, "打开失败", false);
-            }
+            // 「浏览器打开」：基线 `PageUtils.inAppWebview`。
+            crate::link::in_app_webview(&url);
         }
         3 => crate::toast::show(&app, "「分享至消息」还没迁移到这个版本", false),
         _ => {}

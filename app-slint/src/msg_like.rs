@@ -6,9 +6,9 @@
 //! `bili_domain::msg`（`LikeFeed::reached_end`、`like_detail_reached_end`、
 //! `sys_msg_cursors`），本次新消息标记是 `FeedUnreadSnapshot`，点一条赞去哪
 //! 是 `bili_domain::msg_nav::like_tap`，系统通知正文切段是
-//! `bili_api::msg_text::sys_msg_segments`，链接去哪沿用 #554 的
-//! `msg_nav::uri_target` + [`crate::msg_feed::open_target`]。这里只管什么时候
-//! 取、把结果摆到界面上。
+//! `bili_api::msg_text::sys_msg_segments`，链接去哪走链接路由
+//! （[`crate::link::push_from_url`]，#660）。这里只管什么时候取、把结果摆到
+//! 界面上。
 //!
 //! 三个列表共用一个全局 `MsgLike`，下标 `l`：0 收到的赞（页号 [`LIKE_PAGE`]）、
 //! 1 点赞详情（[`DETAIL_PAGE`]）、2 系统通知（[`SYS_PAGE`]）。
@@ -1086,7 +1086,7 @@ fn clicked(l: usize, i: i32) {
         }
         LikeTapKind::Open => {
             if let Some(uri) = tap.uri {
-                crate::msg_feed::open_target(msg_nav::uri_target(&uri, None, None));
+                crate::link::push_from_url(&uri);
             }
         }
         LikeTapKind::None => {}
@@ -1118,7 +1118,7 @@ fn face_clicked(l: usize, i: i32) {
 fn card_clicked() {
     let uri = with_state(|s| s.detail.uri.clone()).flatten();
     if let Some(uri) = uri {
-        crate::msg_feed::open_target(msg_nav::uri_target(&uri, None, None));
+        crate::link::push_from_url(&uri);
     }
 }
 
@@ -1130,7 +1130,7 @@ fn sys_link(i: i32, link: &str) {
     let target = with_state(|s| s.sys.segments.get(i)?.get(k)?.link.clone()).flatten();
     match target {
         Some(SysMsgLink::Url(url)) => {
-            crate::msg_feed::open_target(msg_nav::uri_target(&url, None, None));
+            crate::link::push_from_url(&url);
         }
         Some(SysMsgLink::Video { bvid, .. }) => crate::nav::open_video(&bvid),
         Some(SysMsgLink::Dynamic(id)) => crate::dyn_detail::open_id(&id),

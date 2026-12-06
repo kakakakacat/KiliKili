@@ -710,3 +710,14 @@ fn handled() {
     assert!(!Route::Web(String::new()).handled());
     assert!(!Route::Ignored.handled());
 }
+
+#[test]
+fn fav_tab_by_baseline_name() {
+    assert_eq!(fav_tab_index(None), 0);
+    assert_eq!(fav_tab_index(Some("video")), 0);
+    assert_eq!(fav_tab_index(Some("cinema")), 2);
+    assert_eq!(fav_tab_index(Some("cheese")), 6);
+    // 基线 `byName` 区分大小写，认不出按第一个。
+    assert_eq!(fav_tab_index(Some("Topic")), 0);
+    assert_eq!(fav_tab_index(Some("x")), 0);
+}

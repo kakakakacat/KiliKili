@@ -8,7 +8,8 @@
 // 与 Flutter 版刻意不同的几处：
 //
 // - 「最近追番 / 追剧」要登录，#334 先做未登录，这里没有。
-// - 「查看更多」、点卡片进详情、长按菜单不在 #334 的范围。
+// - 点卡片进详情、长按菜单不在 #334 的范围。「查看更多」进索引页（#657，
+//   pgc_index.slint）。
 // - 封面底部的信息条用固定的深色渐变，不按封面取主色（同 cover_card.slint
 //   的角标，取色随遮罩一起做）。
 // - 卡片外观分两档（#346），同 cover_card.slint 头注释第 3 条。
@@ -68,11 +69,13 @@ export global PgcFeed {
     callback retry-timeline(int);
     // 选中时间表的某一天（标签, 第几天）：Rust 取那一天的封面。
     callback timeline-day(int, int);
+    // 「推荐」右边的「查看更多」：打开索引页（#657）。
+    callback open-index(int);
 }
 
 // 卡片尺寸，照 `PgcPage`：网格单列最宽 smallCardWidth × 0.6，封面 3:4，
 // 文字区是 CoverScrimCard.textExtent(1)；时间表卡片宽 smallCardWidth / 2。
-global PgcMetrics {
+export global PgcMetrics {
     out property <length> grid-max-width: Theme.card-max-width * 0.6;
     out property <float> cover-ratio: 0.75;
     out property <length> text-extent: 6px + 6px + Theme.title-font-size * Theme.title-line-height;
@@ -97,8 +100,10 @@ component Badge inherits Rectangle {
 }
 
 // 两档外观的做法与 CoverCard 相同（#346），见那边的注释。
-component PgcCoverCard inherits Rectangle {
+export component PgcCoverCard inherits Rectangle {
     in property <PgcCard> item;
+    // 点卡片（索引页用，#657）；首页的卡片不接。
+    callback clicked();
     in property <bool> skeleton;
     in property <bool> flat;
     property <length> inset: flat ? 0px : 8px;
@@ -190,6 +195,9 @@ component PgcCoverCard inherits Rectangle {
 
     touch := TouchArea {
         enabled: !skeleton;
+        clicked => {
+            root.clicked();
+        }
     }
 }
 
@@ -426,6 +434,39 @@ export component PgcPage inherits Rectangle {
             y: timeline-h;
             height: title-h;
             text: "推荐";
+        }
+
+        // 「查看更多」（基线 `moreTextButton`）：进索引页（#657）。
+        Rectangle {
+            x: root.width - self.width - 10px;
+            y: timeline-h;
+            width: more-row.preferred-width;
+            height: title-h;
+            more-row := HorizontalLayout {
+                alignment: center;
+                Text {
+                    text: "查看更多";
+                    color: Theme.primary;
+                    vertical-alignment: center;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    Image {
+                        width: 22px;
+                        height: 22px;
+                        source: @image-url("icons/chevron_right.svg");
+                        colorize: Theme.primary;
+                    }
+                }
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    PgcFeed.open-index(index);
+                }
+            }
         }
 
         for item[k] in tab.items: PgcCoverCard {

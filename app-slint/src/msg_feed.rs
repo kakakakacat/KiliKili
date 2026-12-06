@@ -3,8 +3,9 @@
 //! 对应 Flutter `ReplyMePage` / `ReplyMeController`、`AtMePage` /
 //! `AtMeController` 与 `FeedUnreadSnapshot`。接口在 `bili_api::msg`（取一页、
 //! 未读数、删除），规则在 Rust：本次新消息标记是
-//! `bili_domain::msg::FeedUnreadSnapshot`，点开去哪是
-//! `bili_domain::msg_nav::uri_target`。这里只管什么时候取、把结果摆到界面上。
+//! `bili_domain::msg::FeedUnreadSnapshot`，点开去哪是链接路由
+//! （[`crate::link::push_with`] → `bili_domain::link_route`，#660）。这里只管
+//! 什么时候取、把结果摆到界面上。
 //!
 //! - **两个列表**：0 回复我的（页号 [`REPLY_PAGE`]），1 @我（[`AT_PAGE`]），
 //!   同一个页面组件按 `list` 复用。游标（id + time）原样带回，`is_end` 即到底。
@@ -13,9 +14,9 @@
 //!   服务端已读），之后每页交给快照判；刷新时重置。
 //! - **删除**：长按 / 右键先确认「确定删除该通知?」，`tp` 回复 1、@ 2，成功后
 //!   从列表里拿掉这一条并提示「删除成功」，失败提示服务端的话。
-//! - **点条目**：`native_uri` 为空或以 `?` 开头不动；否则按 `uri_target` 跳。
-//!   视频 / 动态 / 专栏 / 空间 / 直播间 / 网页能开，评论定位（root / second）
-//!   Slint 还不支持，只打开所在页面；其他评论区的楼中楼与认不出的去处提示。
+//! - **点条目**：`native_uri` 为空或以 `?` 开头不动；否则走链接路由（回复我的
+//!   带上评论区类型与 oid，基线 `routePush`）。评论定位（root / second）Slint
+//!   还不支持，只打开所在页面；其他评论区的楼中楼与还没迁的去处提示。
 //!   点头像进个人空间。
 //! - **设置**：右上角进消息设置（[`crate::whisper::msg_setting`]，#559）。
 //!
@@ -31,8 +32,8 @@ use bili_api::http::{RequestContext, TransportConfig};
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
 use bili_domain::error::{DomainError, ErrorKind};
+use bili_domain::link_route::LinkContext;
 use bili_domain::msg::{AtFeedItem, FeedCursor, FeedUnreadSnapshot, ReplyFeedItem};
-use bili_domain::msg_nav::{self, UriTarget};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -583,41 +584,17 @@ fn clicked(l: usize, i: i32) {
     else {
         return;
     };
-    // @我 的基线不带评论区类型与 oid。
-    let target = if l == 0 {
-        msg_nav::uri_target(uri, e.business_id, e.subject_id)
+    // 基线回复我的 `routePush(uri, businessId:, oid:)`；@我 不带评论区类型与 oid。
+    let ctx = if l == 0 {
+        LinkContext {
+            business_id: e.business_id,
+            oid: e.subject_id,
+            ..LinkContext::default()
+        }
     } else {
-        msg_nav::uri_target(uri, None, None)
+        LinkContext::default()
     };
-    open_target(target);
-}
-
-/// 按 [`UriTarget`] 打开。评论定位 Slint 还不支持，只开所在页面。
-pub fn open_target(target: UriTarget) {
-    match target {
-        UriTarget::Video { aid, bvid, .. } => {
-            let bvid = bvid.or_else(|| aid.and_then(bili_protocol::bvid::av_to_bv));
-            if let Some(bvid) = bvid {
-                crate::nav::open_video(&bvid);
-            }
-        }
-        UriTarget::Dynamic { id, .. } => crate::dyn_detail::open_id(&id),
-        UriTarget::DynamicRid(rid) => {
-            if let Ok(rid) = rid.parse() {
-                crate::dyn_detail::open_rid(rid, 2);
-            }
-        }
-        UriTarget::Article(id) => {
-            crate::article::open(bili_domain::article::ArticleKind::Read, &id);
-        }
-        UriTarget::Space(mid) => crate::nav::open_space(mid),
-        UriTarget::Live(room) => crate::live_room::open_live_room(room),
-        UriTarget::Web(url) => crate::dyn_feed::open_link(Some(&url)),
-        // 楼中楼面板（基线 `VideoReplyReplyPanel.toReply`）还没有独立入口。
-        UriTarget::Comment { .. } => toast("「评论详情」还没迁移到这个版本"),
-        UriTarget::Unsupported(_) => toast("暂不支持打开这个链接"),
-        UriTarget::None => {}
-    }
+    crate::link::push_with(uri, &ctx);
 }
 
 fn face_clicked(l: usize, i: i32) {

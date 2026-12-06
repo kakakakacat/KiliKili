@@ -247,6 +247,15 @@ pub fn short_year_date_time(time: i64, utc_offset_secs: i64) -> String {
     )
 }
 
+/// 月-日 `MM-dd`（本地时区），音乐页热度曲线的横轴用（#655）。基线
+/// `DateFormatUtils.shortFormat`（`DateFormat('MM-dd')`），喂的是秒级时间戳
+/// （`date * 1000` 当毫秒）。不对 0 特判：曲线上的点不会是 0，基线也不判。
+#[must_use]
+pub fn month_day(time: i64, utc_offset_secs: i64) -> String {
+    let (_, m, d) = civil_from_days((time + utc_offset_secs).div_euclid(86_400));
+    format!("{m:02}-{d:02}")
+}
+
 /// 观看记录卡片上的观看时间（本地时区）。基线 `DateFormatUtils.chatFormat`
 /// 的 `isHistory: true` 分支：当天「今天 HH:mm」、前一天「昨天 HH:mm」，
 /// 今年内 `MM-dd HH:mm`，更早 `yyyy-MM-dd HH:mm`。按**日历日**判，未来的
@@ -359,6 +368,12 @@ mod tests {
         assert_eq!(short_year_date_time(NOW, CST), "26-11-28 12:00");
         // 2005-01-02 03:04 +08:00：年份补零。
         assert_eq!(short_year_date_time(1_104_606_240, CST), "05-01-02 03:04");
+    }
+
+    #[test]
+    fn month_day_is_local() {
+        assert_eq!(month_day(NOW, CST), "11-28");
+        assert_eq!(month_day(NOW - 12 * 3600 - 1, CST), "11-27");
     }
 
     #[test]

@@ -90,6 +90,13 @@ import { TopicPage, TopicRcmdPage, TopicFeed, TopicRcmd } from "topic_page.slint
 export { TopicFeed, TopicRcmd, TopicRcmdRow } from "topic_page.slint";
 import { MatchInfoPage, BubblePage, MatchFeed, BubbleFeed } from "match_bubble.slint";
 export { MatchFeed, BubbleFeed, BubbleRow } from "match_bubble.slint";
+import { MusicDetailPage, MusicVideosPage, MusicFeed, MusicVideos } from "music_page.slint";
+export { MusicFeed, MusicVideos, MusicArtist, MusicTick } from "music_page.slint";
+// 番剧 / 影视索引（#657）。
+import { PgcIndexPage, PgcIndex } from "pgc_index.slint";
+export { PgcIndex, PgcIndexView, PgcIndexRow, PgcIndexChip } from "pgc_index.slint";
+import { PgcReviewPage, PgcReview } from "pgc_review.slint";
+export { PgcReview, PgcReviewRow } from "pgc_review.slint";
 import { MyDynPage, SpaceDyn } from "space_dyn.slint";
 // 直播间（#566）。
 import { LiveRoomPage } from "live_room.slint";
@@ -138,6 +145,8 @@ import { BarSettingPage, BarSetting } from "bar_set.slint";
 export { BarSetting, BarRow } from "bar_set.slint";
 import { ThemeSettingPage, FontSettingPage, DisplayModePage } from "appearance_settings.slint";
 export { ThemeSetting, ThemeSwatch, FontSetting, FontRow, DisplayModeSetting } from "appearance_settings.slint";
+import { ErrorLogPage } from "error_log_page.slint";
+export { ErrorLogUi, ErrorLogEntry, ErrorLogLine, ErrorLogSection, ErrorLogKv } from "error_log_page.slint";
 export { MsgSetting, MsgSettingRow, KeywordBlock } from "msg_setting.slint";
 import { ContactPage } from "contact.slint";
 import { PmShareLayer, PmShare } from "pm_share.slint";
@@ -655,6 +664,14 @@ export component AppWindow inherits Window {
             MatchFeed.refresh();
         } else if page == 103 {
             BubbleFeed.refresh();
+        } else if page == 110 {
+            MusicFeed.refresh();
+        } else if page == 111 {
+            MusicVideos.retry();
+        } else if page == 120 {
+            PgcIndex.refresh(PgcIndex.current);
+        } else if page == 116 {
+            PgcReview.refresh();
         } else if page == 45 {
             SpaceDyn.refresh(1);
         } else if page == 50 {
@@ -1344,6 +1361,38 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // 音乐详情（#655）：常驻，从评论 / 艺人点进空间再返回时评论区与滚动位置还在。
+            MusicDetailPage {
+                visible: page == 110;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 使用该 BGM 的视频（#655）：常驻，点进视频再返回时列表与滚动位置还在。
+            MusicVideosPage {
+                visible: page == 111;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 番剧 / 影视索引（#657）：常驻，点进卡片再返回时筛选项与滚动位置还在。
+            PgcIndexPage {
+                visible: page == 120;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 番剧点评（#658）：常驻，从点评点进空间 / 专栏再返回时列表与滚动位置还在。
+            PgcReviewPage {
+                visible: page == 116;
+                back => {
+                    root.back();
+                }
+            }
+
             // 我的动态（#499）：常驻，从卡片点进详情 / 空间再返回时列表与滚动位置还在。
             my-dyn-page := MyDynPage {
                 visible: page == 45;
@@ -1544,6 +1593,12 @@ export component AppWindow inherits Window {
                 }
             }
             if page == 95: DisplayModePage {
+                back => {
+                    root.back();
+                }
+            }
+            // 错误日志页（#628）：关于页「错误日志」进来。
+            if page == 85: ErrorLogPage {
                 back => {
                     root.back();
                 }

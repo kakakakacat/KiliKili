@@ -569,10 +569,7 @@ fn new_fans(dark: bool) {
         "native.theme=1&night=0"
     };
     let url = format!("{NEW_FANS_URL}&{theme}");
-    if let Err(e) = webbrowser::open(&url) {
-        eprintln!("[whisper] 打开新增粉丝失败：{e}");
-        toast("打开浏览器失败");
-    }
+    crate::link::webview(&url);
 }
 
 // ------------------------------------------------------------------ 取数

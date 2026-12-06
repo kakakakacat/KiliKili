@@ -145,6 +145,8 @@ pub mod api {
         "https://api.live.bilibili.com/xlive/web-ucenter/user/MedalWall";
     // 主账号
     pub const PGC_TIMELINE: &str = "/pgc/web/timeline";
+    /// 索引筛选条件（#657）：不在基线的接口表里，落到主账号（同基线）。
+    pub const PGC_INDEX_CONDITION: &str = "/pgc/season/index/condition";
     #[allow(dead_code)] // 登录页直接用主账号取，这里只在测试里钉住它归主账号
     pub const USER_INFO: &str = "/x/web-interface/nav";
     // 「我的」页（#421）：计数、收藏夹、稍后再看、订阅。观看记录不走接口表，
@@ -211,6 +213,12 @@ pub mod api {
     // 比赛详情与部落（#656），基线 `Api.matchInfo` / `bubble`
     pub const MATCH_INFO: &str = "/x/esports/match/info";
     pub const BUBBLE: &str = "/x/tribee/v1/dyn/all";
+    // 音乐详情（#655），基线 `Api.bgmDetail` / `bgmRecommend` / `wishUpdate`；
+    // 视频简介的标签行（BGM 入口），基线 `Api.videoTags`
+    pub const BGM_DETAIL: &str = "/x/copyright-music-publicity/bgm/detail";
+    pub const BGM_RECOMMEND: &str = "/x/copyright-music-publicity/bgm/recommend_list";
+    pub const BGM_WISH: &str = "/x/copyright-music-publicity/bgm/wish/update";
+    pub const VIDEO_TAGS: &str = "/x/web-interface/view/detail/tag";
     pub const FAV_PUGV: &str = "/pugv/app/web/favorite/page";
     pub const DEL_FAV_PUGV: &str = "/pugv/app/web/favorite/del";
     // 关注 / 粉丝（#429），基线 `Api.followings` / `fans` / `followUpTag` /
@@ -544,6 +552,7 @@ mod tests {
             api::SEARCH_TYPE,
             api::SEARCH_ARCHIVE,
             api::SPACE_DYN_SEARCH,
+            api::BGM_RECOMMEND,
         ] {
             assert_eq!(slot(p), AccountType::Recommend, "{p}");
         }
@@ -559,6 +568,9 @@ mod tests {
         assert_eq!(slot(api::LIVE_SHIELD_USER), AccountType::Main);
         assert_eq!(slot(api::MATCH_INFO), AccountType::Main);
         assert_eq!(slot(api::BUBBLE), AccountType::Main);
+        assert_eq!(slot(api::BGM_DETAIL), AccountType::Main);
+        assert_eq!(slot(api::BGM_WISH), AccountType::Main);
+        assert_eq!(slot(api::VIDEO_TAGS), AccountType::Main);
         assert_eq!(slot(api::LIVE_DM_REPORT), AccountType::Main);
         assert_eq!(slot(api::LIVE_SC_LIST), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_SC_REPORT), AccountType::Main);
@@ -575,6 +587,7 @@ mod tests {
         assert_eq!(slot(api::LIVE_SEARCH), AccountType::Recommend);
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
+        assert_eq!(slot(api::PGC_INDEX_CONDITION), AccountType::Main);
         assert_eq!(slot(api::USER_INFO), AccountType::Main);
         for p in [
             api::LOGIN_LOG,

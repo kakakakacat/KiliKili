@@ -5,16 +5,16 @@
 //! `showAppBar: false` / `/about`）。各行：
 //!
 //! - **Logo**：连点 5 次、或桌面端右键，弹一个输入框，回车 / 「确定」后把输入的
-//!   链接交给站内链接路由（[`crate::dyn_feed::open_link`]，判定在
-//!   `bili_domain::link_route`）；没有协议的先补 `https://`（基线
-//!   `routePushFromUrl`）。认不出、还没迁移的页面照那边的提示。
+//!   链接交给站内链接路由（[`crate::link::push_from_url`]，判定在
+//!   `bili_domain::link_route`，没有协议的补 `https://` 也在那里）。认不出、
+//!   还没迁移的页面照那边的提示。
 //! - **当前版本**：点了手动检查更新（[`crate::update_dialog::check`]），长按 /
 //!   右键复制版本号。版本只有版本名，没有 Flutter 的 `+versionCode`。
 //! - **构建时间与 commit**：点了开 GitHub 上的这个提交，长按 / 右键复制 hash。
 //! - **Source Code / 基于 PiliPlus / 开源许可证 / 问题反馈**：用浏览器打开。
 //! - **打开受支持的链接**：只有 Android 有，进系统的「默认打开」设置
 //!   （`android_host::open_link_verify_settings`）。
-//! - **错误日志**：页面是 #628，还没迁过来，点了提示；长按 / 右键清空日志
+//! - **错误日志**：点了进错误日志页（[`super::logs`]，#628）；长按 / 右键清空日志
 //!   （[`crate::error_log::clear`]，同基线不提示）。
 //! - **清除缓存**：副标题是缓存大小（`upkeep::cache_size`，规则 #611）；大小还没
 //!   算出来时点了不动（同基线），否则确认后清除、提示、重算大小。
@@ -135,7 +135,7 @@ pub fn install(app: &AppWindow) {
         _ => {}
     });
     ui.on_link_verify(link_verify);
-    ui.on_open_logs(|| toast("错误日志页还没迁移到这个版本（#628）"));
+    ui.on_open_logs(super::logs::open);
     ui.on_clear_logs(clear_logs);
     ui.on_clear_cache(ask_clear_cache);
     ui.on_accounts(|| ask_io(Target::Accounts));
@@ -165,11 +165,9 @@ fn copy(text: &str) {
     }
 }
 
+/// 基线 `PageUtils.launchURL`：系统浏览器。
 fn open_url(url: &str) {
-    if let Err(e) = webbrowser::open(url) {
-        eprintln!("[about] 打开 {url} 失败：{e}");
-        toast("打开网页失败");
-    }
+    crate::link::launch(url);
 }
 
 // ------------------------------------------------------------------ Logo
@@ -210,15 +208,8 @@ fn route_link(text: String) {
     if text.is_empty() {
         return;
     }
-    // 基线 `routePushFromUrl`：`//` 开头补 `https:`，没有协议的补 `https://`。
-    let url = if text.starts_with("//") {
-        format!("https:{text}")
-    } else if text.contains("://") {
-        text.to_owned()
-    } else {
-        format!("https://{text}")
-    };
-    crate::dyn_feed::open_link(Some(&url));
+    // 基线 `routePushFromUrl`（补协议也在 `link_route` 里）。
+    crate::link::push_from_url(text);
 }
 
 // ------------------------------------------------------------------ 杂项

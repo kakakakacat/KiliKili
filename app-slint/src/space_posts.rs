@@ -189,12 +189,6 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.with_borrow_mut(|s| s.as_mut().map(f))
 }
 
-fn toast(text: &str) {
-    if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
-        crate::toast::show(&app, text, false);
-    }
-}
-
 /// 音频「播放全部」：按第一条打开（基线 `MemberAudioController.toViewPlayAll`）。
 fn play_all() {
     let first = with_state(|s| {
@@ -1070,11 +1064,7 @@ fn clicked(i: i32) {
     };
     match kind {
         // 专栏（#495）：基线 `PiliScheme.routePushFromUrl(uri)`。
-        Kind::Article => {
-            if !url.as_deref().is_some_and(crate::article::open_url) {
-                toast("暂不支持打开这个链接");
-            }
-        }
+        Kind::Article => crate::link::push_opt(url.as_deref()),
         // 图文（#495）：基线 `pushDynFromId`，评论区类型 12 再转图文页。
         Kind::Opus => {
             if let Some(id) = url {
@@ -1092,12 +1082,9 @@ fn clicked(i: i32) {
             }
         }
         Kind::Comic => {
-            // 基线开内置网页；Slint 还没有网页页，交给系统浏览器。
-            if let Some(url) = url
-                && let Err(e) = webbrowser::open(&url)
-            {
-                eprintln!("[space-posts] 打开网页失败：{e}");
-                toast("打开网页失败");
+            // 基线直接开内置网页（`Get.toNamed('/webview')`）。
+            if let Some(url) = url {
+                crate::link::webview(&url);
             }
         }
     }

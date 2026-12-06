@@ -16,7 +16,7 @@
 //! - **点帖子**：按动态 id 进图文页（基线 `ArticlePage.toArticlePage(type: opus)`）。
 //! - **标题**：「<部落名>小站」，拼字在 Slint 里。
 //!
-//! 入口：链接（`dyn_feed::open_link` → `bili_domain::link_route` 的 `Bubble`）。
+//! 入口：链接（`link::push_from_url` → `bili_domain::link_route` 的 `Bubble`）。
 //! 其余各处链接的统一接入随「链接路由②」（#660）。
 //!
 //! 调试（`KK_NAV`）：`bubble=<id>` 打开部落，`bubble-tab=k` 切到第 k 个标签，

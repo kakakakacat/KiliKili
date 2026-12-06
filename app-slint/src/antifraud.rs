@@ -84,9 +84,8 @@ fn appeal() {
         crate::share::copy_text(&app, &text, "已复制");
     }
     let url = rules::appeal_url(app.global::<crate::Theme>().get_dark());
-    if let Err(e) = webbrowser::open(&url) {
-        eprintln!("[antifraud] 打开申诉页失败：{e}");
-    }
+    // 基线 `Get.toNamed('/webview')`。
+    crate::link::webview(&url);
 }
 
 fn show(title: &str, text: &str, ban: bool, manual: bool, appeal_copy: Option<String>) {

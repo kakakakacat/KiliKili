@@ -246,6 +246,19 @@ pub fn in_app_webview(url: &str, open_in_browser: bool) -> Route {
     }
 }
 
+/// 基线 `FavTabType` 的名字，按收藏页标签的顺序。
+const FAV_TABS: [&str; 7] = [
+    "video", "bangumi", "cinema", "article", "note", "topic", "cheese",
+];
+
+/// [`LinkTarget::Favorite`] 的 `tab` 对应收藏页的第几个标签（基线
+/// `FavTabType.values.byName(tab).index`，认不出或没给按第一个）。
+#[must_use]
+pub fn fav_tab_index(tab: Option<&str>) -> usize {
+    tab.and_then(|t| FAV_TABS.iter().position(|n| *n == t))
+        .unwrap_or(0)
+}
+
 fn with_external(route: Route, external: Option<&str>) -> Route {
     let Some(ext) = external else {
         return route;

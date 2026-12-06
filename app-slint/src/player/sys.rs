@@ -155,11 +155,19 @@ pub const LIB_ENV: &str = "KILIKILI_MPV_LIB";
 #[must_use]
 pub fn default_names() -> &'static [&'static str] {
     if cfg!(windows) {
+        // 安装包把 libmpv-2.dll 放在 kilikili.exe 旁边（#450），LoadLibrary
+        // 先搜可执行文件所在目录，不用写绝对路径。
         &["libmpv-2.dll", "mpv-2.dll", "libmpv.dll", "mpv-1.dll"]
     } else if cfg!(target_os = "macos") {
+        // 第一项是安装包里随带的那份（#450，`mac.yml` 把 media_kit 的 libmpv
+        // 框架放进 KiliKili.app/Contents/Frameworks）。它依赖的 FFmpeg 等框架
+        // 写的是 `@rpath/…`，由 `build.rs` 给可执行文件加的 rpath 解析。
+        // 开发时跑的是 target/ 下的裸二进制，这一项找不到，往下落到 Homebrew。
+        //
         // Homebrew 的 mpv 装在 /opt/homebrew/lib（Apple Silicon）或
         // /usr/local/lib（Intel），dlopen 默认不翻这两个目录，所以列上绝对路径。
         &[
+            "@executable_path/../Frameworks/Mpv.framework/Mpv",
             "libmpv.2.dylib",
             "libmpv.dylib",
             "/opt/homebrew/lib/libmpv.2.dylib",
@@ -170,6 +178,9 @@ pub fn default_names() -> &'static [&'static str] {
         // 动态链接器在应用的 lib 目录里找得到它。
         &["libmpv.so"]
     } else {
+        // deb / rpm 靠包依赖装系统的 libmpv；AppImage 与 tar.gz 把它放进包里的
+        // usr/lib，可执行文件的 RUNPATH（linuxdeploy 写的 `$ORIGIN/../lib`）
+        // 对这里的 dlopen 同样生效（#450）。
         &["libmpv.so.2", "libmpv.so.1", "libmpv.so"]
     }
 }

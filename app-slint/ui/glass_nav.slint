@@ -25,6 +25,7 @@ export component GlassNavBar inherits Rectangle {
     in property <int> selected;
     // 手机档（窄于 600）：图标在上、文字在下。
     in property <bool> compact: true;
+    in property <length> available-width: 342px;
     // 不支持背景模糊的后端换实色。
     in property <bool> solid: false;
     // 未读：每项一个数字角标（空串不画）或一个红点。动态未读与消息未读由
@@ -43,13 +44,13 @@ export component GlassNavBar inherits Rectangle {
     ];
     property <length> pad: 6px;
     property <length> gap: 4px;
-    property <length> item-w: compact ? 79.5px : 95px;
+    property <length> item-w: (self.width - 2 * self.pad - (self.items.length - 1) * self.gap) / self.items.length;
     property <length> item-h: compact ? 48px : 44px;
     property <length> icon-size: compact ? 20px : 18px;
     property <color> on-color: Design.dark ? Design.accent : #A82050;
     property <color> off-color: Design.dark ? Design.text-secondary : #44444E;
 
-    width: self.items.length * self.item-w + (self.items.length - 1) * self.gap + 2 * self.pad;
+    width: min(compact ? 342px : 404px, max(0px, available-width - 16px));
     height: compact ? 60px : 56px;
     border-radius: self.height / 2;
     clip: false;
@@ -123,6 +124,7 @@ export component GlassNavBar inherits Rectangle {
 
         // 手机：图标在胶囊 y 12、文字在 y 34（设计稿；项本身从 y 6 起）。
         if root.compact: Image {
+            x: (parent.width - self.width) / 2;
             y: 6px;
             source: on ? item.selected-icon : item.icon;
             width: root.icon-size;

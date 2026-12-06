@@ -340,8 +340,9 @@ export component AppWindow inherits Window {
     title: "KiliKili";
     preferred-width: 1100px;
     preferred-height: 760px;
-    min-width: 360px;
-    min-height: 480px;
+    // 移动端横屏高度可能小于 480；强制窗口最小高度会把底栏推到屏幕外。
+    min-width: Theme.touch ? 0px : 360px;
+    min-height: Theme.touch ? 0px : 480px;
     // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），动态与我的同样
     // （#702），其余页面照旧。
     background: page == 0 || page == 5 || page == 39 || page == 10 ? Design.canvas : Theme.surface;
@@ -1826,6 +1827,7 @@ export component AppWindow inherits Window {
         // 设置：1 红点、2 数字，#622）。
         if root.show-bottom-nav: GlassNavBar {
             compact: root.compact;
+            available-width: parent.width;
             x: (parent.width - self.width) / 2;
             y: parent.height - self.height - root.nav-margin;
             selected: page == 39 ? 1 : page == 15 ? 2 : page == 10 ? 3 : 0;

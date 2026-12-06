@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+
+if [ "$1" = "remove" ] || [ "$1" = "deconfigure" ]; then
+    echo "Stopping KiliKili if running..."
+    pkill -x kilikili || true
+fi
+
+exit 0

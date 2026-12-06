@@ -833,9 +833,9 @@ ADR-011 决策四定下「迁一条路径就连同 Dart 原实现一起删」之
 | `lib/pages/video/introduction/local/controller.dart` | 本次（issue #89） | 单集列表循环播放改走 `PlPlayerController.seekTo`，不再直接调 `videoPlayerController.seek` |
 | `test/utils/accounts/deleted_account_test.dart` | `83244c723` | 适配 CI 上打补丁后的 Flutter |
 | `assets/linux/DEBIAN/control` | `5ecebd8f8` 及本次 | 依赖声明改由构建期生成（见 §5） |
-| `.github/workflows/linux_x64.yml` | `d9b23ba4e` `45cfe832c` `6d35ee6e9` 及本次 | RPM 选包修复、产物体积闸门、依赖自动生成、GPG 签名与校验（#121） |
-| `.github/workflows/mac.yml` | `6d35ee6e9` 及本次 | 产物体积闸门、Developer ID 签名与公证（#121） |
-| `.github/workflows/win_x64.yml` | `6d35ee6e9` 及本次 | 产物体积闸门、signtool 代码签名（#121） |
+| `.github/workflows/linux_x64.yml` | `d9b23ba4e` `45cfe832c` `6d35ee6e9`、#121、#450 | RPM 选包修复、产物体积闸门、依赖自动生成、GPG 签名与校验（#121）；#450 起整条构建换成 Slint 宿主（libmpv 随 AppImage / tar.gz，deb / rpm 声明系统依赖），只保留签名链路与产物命名。**上游若改这个文件，不要同步回 Flutter 的构建步骤** |
+| `.github/workflows/mac.yml` | `6d35ee6e9`、#121、#450 | 产物体积闸门、Developer ID 签名与公证（#121）；#450 起换成 Slint 宿主的通用二进制 .app，libmpv 框架随包，dmg 改用 hdiutil 打。同上，不同步回 Flutter 步骤 |
+| `.github/workflows/win_x64.yml` | `6d35ee6e9`、#121、#450 | 产物体积闸门、signtool 代码签名（#121）；#450 起换成 Slint 宿主，Inno Setup 脚本移到 `app-slint/packaging/windows/`，不再经 fastforge。同上，不同步回 Flutter 步骤 |
 | `.github/workflows/build.yml` | #121、#146 | 四个可复用工作流补 `secrets: inherit`；Android 验证包与正式包使用独立证书，缺密钥或指纹不符即失败，防止产出临时 debug 签名的 Release |
 | `android/app/build.gradle.kts` | #184、#146 | NDK 版本固定；无签名配置的正式 Android release 在 `preReleaseBuild` 失败，普通 debug 开发不受影响；`.dev` 验证包允许本地 debug 回退 |
 | `.github/workflows/ios.yml` | 本次（#121） | 注释写明侧载没有仓库侧发布身份；构建行为未变 |
@@ -864,6 +864,13 @@ ADR-011 决策四定下「迁一条路径就连同 Dart 原实现一起删」之
 「有实质改动」：修改 **854 → 855**、实质改动 **516 → 517**，仅重命名仍为 **338**；
 新增 **1078 → 1079**（`lib/scripts/pub-cache.ps1`），删除 **369** 不变。
 `tool/prepare-build.sh` 是我们自己的文件，不计进上游分叉面。
+
+修订：2026-12-06（#450 桌面三端打包换成 Slint）——`linux_x64.yml` / `mac.yml` /
+`win_x64.yml` 本来就在实质改动里，计数不变；`distribute_options.yaml`（fastforge
+的配置，此前与上游逐字相同）随 fastforge 一起不再使用而删除：**删除 +1**，
+其余不变。`windows/packaging/exe/` 与 `assets/linux/DEBIAN/` 这两处 Flutter 打包
+素材原样留着（v0.1.0 应急分支用 tag 里那份，不依赖 main），随 #454 一起删；
+Slint 用的副本在 `app-slint/packaging/`，是我们自己的文件。
 
 ### 4.4 封面卡片改版触及的上游文件
 

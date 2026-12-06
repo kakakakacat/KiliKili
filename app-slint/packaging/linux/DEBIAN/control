@@ -1,0 +1,11 @@
+Package: kilikili
+Version: @VERSION@
+Maintainer: gh-MzA4Nzk <githubaccount2333@proton.me>
+Original-Maintainer: bggRGjQaUbCoE <githubaccount56556@proton.me>
+Section: video
+Priority: optional
+Architecture: amd64
+Essential: no
+Installed-Size: @SIZE@
+Description: third-party Bilibili client
+Homepage: https://github.com/kakakakacat/KiliKili

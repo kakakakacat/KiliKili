@@ -14,7 +14,7 @@
 //! - **何时记**：同基线 `RustReplyWrite.replyAdd`——发评论成功、服务端回了那
 //!   一条时记下（键是 rpid）；删评论成功时删掉（基线 `RustVideoWrite.replyDel`）。
 //!   开关同基线 `Pref.saveReply`（store 键 `save_reply`，默认开）；关着时不记，
-//!   「我的」页也不出入口（基线盒子为 null 时同）。设置页随模块 10。
+//!   「我的」页也不出入口（基线盒子为 null 时同）。开关在评论设置（#621）。
 //! - **列表**：`reply_grpc_store::decode_stored_list`（解不开的跳过、按 ctime
 //!   倒序，#420）。正文复用评论区的 `reply_text` 排版；点条目去原处：视频
 //!   （type 1）打开详情，专栏（type 12，#495）打开专栏页，动态 / 图文（17、11，#499）

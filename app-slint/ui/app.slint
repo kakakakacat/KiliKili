@@ -133,7 +133,7 @@ export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detai
 import { WhisperSettingPage, WhisperSetting } from "whisper_setting.slint";
 export { WhisperSetting } from "whisper_setting.slint";
 import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
-import { SettingsPage, SettingCategoryPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
+import { SettingsPage, SettingCategoryPage, SettingsSearchPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
 export { SettingsUi, SettingCategory, SettingItem, SettingBuvidRow } from "settings_page.slint";
 export { About } from "about_pane.slint";
 import { AppUpdateLayer, AppUpdate } from "app_update.slint";
@@ -1527,6 +1527,12 @@ export component AppWindow inherits Window {
                     root.back();
                 }
             }
+            // 设置搜索（#629）：首页搜索框进来。
+            if page == 87: SettingsSearchPage {
+                back => {
+                    root.back();
+                }
+            }
             if page == 81: SettingCategoryPage {
                 back => {
                     root.back();
@@ -1755,7 +1761,7 @@ export component AppWindow inherits Window {
         }
 
         // 设置页的对话框（src/settings.rs，#615）。
-        if (page == 80 || page == 81 || page == 82 || page == 86) && SettingsUi.dialog != 0: SettingsDialogLayer {
+        if (page == 80 || page == 81 || page == 82 || page == 86 || page == 87) && SettingsUi.dialog != 0: SettingsDialogLayer {
             width: 100%;
             height: 100%;
         }

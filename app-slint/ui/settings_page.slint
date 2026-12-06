@@ -1,5 +1,5 @@
 // 设置首页（页号 80）、窄屏的分类二级页（页号 81）与设置页通用控件（#615，
-// EPIC #356 模块 10）。
+// EPIC #356 模块 10），以及设置搜索页（页号 87，#629）。
 //
 // 首页对应 Flutter `SettingPage`（lib/pages/setting/view.dart）：顶部搜索框、九个
 // 分类 + WebDAV、切换账号、退出登录（有账号时）、关于。竖屏（宽 ≤ 高）点分类进
@@ -16,6 +16,7 @@
 import { Theme } from "theme.slint";
 import { Nav } from "nav.slint";
 import { TopBar } from "follow_page.slint";
+import { IconButton } from "popular_page.slint";
 import { Slider, TextEdit } from "std-widgets.slint";
 import { AboutPane } from "about_pane.slint";
 
@@ -96,7 +97,12 @@ export global SettingsUi {
     callback open();
     // 点了第 i 个分类（10 = 关于）。是否进二级页由页面按宽窄决定。
     callback select(int);
+    // 首页搜索框：进设置搜索页（#629）。
     callback search();
+    // 设置搜索页的关键词（双向绑定，进页时由 Rust 清空）与改了之后。结果放在
+    // `items`，与分类页同一套行与对话框。
+    in-out property <string> search-text;
+    callback search-edited(string);
     callback switch-account();
     callback logout();
 
@@ -1129,6 +1135,79 @@ export component SettingsDialogLayer inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+}
+
+// 设置搜索页（#629，基线 `SettingsSearchPage`）：顶栏是返回、输入框（进页即
+// 聚焦）与清除（有字时清字，没字时返回）；下面是命中的设置项，点了直接在这里
+// 操作。没有结果（含还没输入）时显示「没有数据」。基线宽屏是按 2 倍小卡宽排的
+// 瀑布流，这里一列。
+export component SettingsSearchPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+    init => {
+        input.focus();
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 52px;
+            padding-left: 6px;
+            padding-right: 8px;
+            spacing: 4px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                clicked => {
+                    root.back();
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                Text {
+                    x: 0;
+                    width: parent.width;
+                    visible: input.text == "";
+                    text: "搜索";
+                    font-size: 16px;
+                    color: Theme.outline;
+                    vertical-alignment: center;
+                }
+
+                input := TextInput {
+                    x: 0;
+                    width: parent.width;
+                    text <=> SettingsUi.search-text;
+                    font-size: 16px;
+                    vertical-alignment: center;
+                    color: Theme.on-surface;
+                    selection-background-color: Theme.primary-container;
+                    single-line: true;
+                    edited => {
+                        SettingsUi.search-edited(self.text);
+                    }
+                }
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/close.svg");
+                clicked => {
+                    if SettingsUi.search-text == "" {
+                        root.back();
+                    } else {
+                        SettingsUi.search-text = "";
+                        SettingsUi.search-edited("");
+                        input.focus();
+                    }
+                }
+            }
+        }
+
+        SettingPane {
+            vertical-stretch: 1;
         }
     }
 }

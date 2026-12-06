@@ -10,7 +10,8 @@
 //! - **装配**：各模块的规则参数（推荐 / 评论 / 动态过滤、手势、红点、空降助手
 //!   等）由这里从设置拼出来，宿主不各自拼。`bili_core` 与 `bili_api` 的参数
 //!   结构在各自 crate 里按同样方式装配（`bili_core::prefs`、
-//!   `bili_api::http::TransportConfig::from_settings`）。
+//!   `bili_api::http::TransportConfig::from_settings`）；
+//! - **搜索**：设置搜索页搜哪几个分类、怎么算命中（[`search`]，#629）。
 //!
 //! 不在这里：文件格式与 JSON 导出 / 导入（`bili_store::settings`，本 crate 不
 //! 依赖 serde_json）；设置项的标题、副标题、选项名（界面文案，留在宿主，
@@ -24,6 +25,7 @@
 //! 一行。
 
 pub mod control;
+pub mod search;
 pub mod table;
 
 use std::collections::BTreeMap;

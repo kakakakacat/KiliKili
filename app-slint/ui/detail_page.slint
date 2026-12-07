@@ -1,3 +1,4 @@
+import { TabPager, TabStrip } from "tab_swipe.slint";
 // 视频详情页骨架（RFC §7.2 模块 3，#369），对照 Flutter 的
 // `lib/pages/video/introduction/ugc/`（简介面板）与 `related/`（相关推荐）。
 //
@@ -1145,10 +1146,8 @@ component TabPane inherits Rectangle {
 // 「评论 (n)」，桌面只写「评论」。
 component Tabs inherits Rectangle {
     in-out property <int> current;
+    in property <float> position: current;
     in property <bool> compact: true;
-    property <[string]> labels: DetailFeed.offline ? ["离线视频"]
-        : DetailFeed.show-reply ? ["简介", compact && ReplyFeed.count != "" ? "评论 (" + ReplyFeed.count + ")" : "评论"]
-        : ["简介"];
     height: 45px;
     Rectangle {
         y: 0;
@@ -1156,44 +1155,29 @@ component Tabs inherits Rectangle {
         background: Design.border-subtle;
     }
 
-    HorizontalLayout {
-        y: 9px;
-        height: Type.tab.line;
-        spacing: 26px;
-        alignment: start;
-        for label[i] in root.labels: Rectangle {
-            width: tab-text.preferred-width;
-            tab-text := Text {
-                text: label;
-                color: i == root.current ? Design.text-primary : Design.text-secondary;
-                font-size: Type.tab.size;
-                font-weight: Type.tab.weight;
-                vertical-alignment: center;
-                animate color { duration: 100ms; }
-            }
-
-            Rectangle {
-                x: 3px;
-                y: 26px;
-                width: root.compact ? 18px : 20px;
-                height: 2px;
-                border-radius: 1px;
-                background: Design.accent;
-                opacity: i == root.current ? 1 : 0;
-                animate opacity { duration: 120ms; }
-            }
-
-            TouchArea {
-                // 上下左右垫出点按余量。
-                x: -10px;
-                y: -9px;
-                width: parent.width + 20px;
-                height: 45px;
-                clicked => {
-                    root.current = i;
-                }
-            }
-        }
+    TabStrip {
+        y: 1px;
+        height: 44px;
+        labels: DetailFeed.offline ? ["离线视频"]
+            : DetailFeed.show-reply ? ["简介", root.compact && ReplyFeed.count != "" ? "评论 (" + ReplyFeed.count + ")" : "评论"]
+            : ["简介"];
+        current: root.current;
+        position: root.position;
+        side-padding: 0px;
+        spacing: 6px;
+        item-padding: 10px;
+        label-size: Type.tab.size;
+        selected-weight: Type.tab.weight;
+        unselected-weight: Type.tab.weight;
+        text-top: 8px;
+        text-height: Type.tab.line;
+        selected-color: Design.text-primary;
+        unselected-color: Design.text-secondary;
+        indicator-color: Design.accent;
+        indicator-height: 2px;
+        indicator-bottom: 8px;
+        hover-fill: transparent;
+        select(i) => { root.current = i; }
     }
 }
 
@@ -1224,36 +1208,6 @@ export component DetailPage inherits Rectangle {
     // 正文左右滑动切「简介 / 评论」（基线 `TabBarView`）。没有评论标签
     //（离线、关了评论）时不接手势。
     property <bool> can-swipe: DetailFeed.show-reply && !DetailFeed.offline;
-    // 内容区的水平偏移 = 手指的拖动量 + 松手后的过渡（`pane-jump - pane-glide`）。
-    // 过渡要「先瞬移到起点、再缓动到 0」，Slint 的 animate 做不到先跳后动，
-    // 所以拆成两个量：jump 不带动画、一步到起点；glide 带动画、同时把差值
-    // 慢慢补回来。glide 只增不归零，无所谓。
-    property <length> pane-jump;
-    property <length> pane-glide;
-    animate pane-glide {
-        duration: 260ms;
-        easing: cubic-bezier(0.2, 0.0, 0.0, 1.0);
-    }
-    property <length> pane-offset: pane-jump - pane-glide + (wide ? wide-drag : narrow-drag);
-    // 只允许朝能切的方向拖：简介页只能往左、评论页只能往右。
-    function drag-of(swiping: bool, pressed-x: length, current-x: length) -> length {
-        if !swiping {
-            return 0px;
-        }
-        return tab == 0 ? min(0px, current-x - pressed-x) : max(0px, current-x - pressed-x);
-    }
-    property <length> wide-drag: drag-of(wide-swipe.swiping, wide-swipe.pressed-position.x, wide-swipe.current-position.x);
-    property <length> narrow-drag: drag-of(narrow-swipe.swiping, narrow-swipe.pressed-position.x, narrow-swipe.current-position.x);
-    // 松手：拖过五分之一宽就切，新标签从手指停下的地方接着滑进来；不够就弹回。
-    function on-swiped(pressed-x: length, current-x: length, width: length) {
-        let dx = tab == 0 ? min(0px, current-x - pressed-x) : max(0px, current-x - pressed-x);
-        let start = (tab == 0 && dx < -width / 5) ? dx + width : (tab == 1 && dx > width / 5) ? dx - width : dx;
-        if start != dx {
-            tab = tab == 0 ? 1 : 0;
-        }
-        pane-jump = start + pane-glide;
-        pane-glide = pane-glide + start;
-    }
     // 评论滚到底附近就取下一页（楼中楼同理）。
     function maybe-more(view-y: length, view-h: length, content-h: length) {
         if tab != 1 || -view-y + view-h + 240px < content-h {
@@ -1358,14 +1312,12 @@ export component DetailPage inherits Rectangle {
                 padding-left: 32px;
                 padding-right: 32px;
                 spacing: 24px;
-                wide-swipe := SwipeGestureHandler {
+                wide-swipe := TabPager {
                     horizontal-stretch: 1;
-                    enabled: root.can-swipe;
-                    handle-swipe-left: root.tab == 0;
-                    handle-swipe-right: root.tab == 1;
-                    swiped => {
-                        root.on-swiped(self.pressed-position.x, self.current-position.x, self.width);
-                    }
+                    available: root.can-swipe && root.wide;
+                    current: root.tab;
+                    count: 2;
+                    select(i) => { root.tab = i; }
                     main-col := ScrollView {
                         width: wide-swipe.width;
                         height: wide-swipe.height;
@@ -1400,12 +1352,13 @@ export component DetailPage inherits Rectangle {
 
                             Tabs {
                                 compact: false;
+                                position: wide-swipe.position;
                                 current <=> root.tab;
                             }
 
                             if DetailFeed.offline: OfflineList { }
                             if !DetailFeed.offline: TabPane {
-                                offset: root.pane-offset;
+                                offset: wide-swipe.active-offset;
                                 if root.tab == 0: Intro {
                                     padding-top: 4px;
                                     expand <=> root.expand;
@@ -1436,16 +1389,14 @@ export component DetailPage inherits Rectangle {
             }
 
             // 手机稿：播放器通栏，下面左右留边 16。
-            narrow-swipe := SwipeGestureHandler {
+            narrow-swipe := TabPager {
                 visible: DetailFeed.phase == FeedPhase.ready && !wide;
                 width: body.width;
                 height: body.height;
-                enabled: root.can-swipe && !wide;
-                handle-swipe-left: root.tab == 0;
-                handle-swipe-right: root.tab == 1;
-                swiped => {
-                    root.on-swiped(self.pressed-position.x, self.current-position.x, self.width);
-                }
+                available: root.can-swipe && !root.wide;
+                current: root.tab;
+                count: 2;
+                select(i) => { root.tab = i; }
                 single := ScrollView {
                     width: narrow-swipe.width;
                     height: narrow-swipe.height;
@@ -1473,12 +1424,13 @@ export component DetailPage inherits Rectangle {
 
                             Tabs {
                                 compact: true;
+                                position: narrow-swipe.position;
                                 current <=> root.tab;
                             }
 
                             if DetailFeed.offline: OfflineList { }
                             if !DetailFeed.offline: TabPane {
-                                offset: root.pane-offset;
+                                offset: narrow-swipe.active-offset;
                                 if root.tab == 0: Intro {
                                     padding-bottom: 20px;
                                     expand <=> root.expand;

@@ -1,3 +1,4 @@
+import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 收藏页、收藏夹详情与收藏夹内搜索（#424，EPIC #351 模块 5）。照 Flutter
 // `FavPage`（标签栏：「视频」在这里，其余六个在 fav_tabs.slint，#426）+ `FavVideoPage`
 // （我创建的收藏夹网格）、`FavDetailPage`（头部：封面、标题、创建者、简介、
@@ -12,7 +13,7 @@ import { Theme } from "theme.slint";
 import { CardText, Stat } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
-import { Badge, MenuRow, SelectBar, ConfirmLayer, Tab } from "history_page.slint";
+import { Badge, MenuRow, SelectBar, ConfirmLayer } from "history_page.slint";
 import { FavTabsBody } from "fav_tabs.slint";
 import { PlayAllFab } from "play_all.slint";
 
@@ -924,16 +925,11 @@ export component FavPage inherits Rectangle {
 
         Rectangle {
             height: 47px;
-            HorizontalLayout {
-                padding-left: 8px;
-                alignment: start;
-                for t[i] in Fav.tabs: Tab {
-                    text: t;
-                    selected: i == Fav.tab;
-                    clicked => {
-                        Fav.select-tab(i);
-                    }
-                }
+            TabStrip {
+                labels: Fav.tabs;
+                current: Fav.tab;
+                position: fav-pager.position;
+                select(i) => { Fav.select-tab(i); }
             }
 
             Rectangle {
@@ -943,23 +939,31 @@ export component FavPage inherits Rectangle {
             }
         }
 
-        if Fav.tab != 0: FavTabsBody { }
+        fav-pager := TabPager {
+            current: Fav.tab;
+            count: Fav.tabs.length;
+            select(i) => { Fav.select-tab(i); }
+            ActiveTabPage {
+                offset: fav-pager.active-offset;
+                if Fav.tab != 0: FavTabsBody { }
 
-        if Fav.tab == 0: FolderGrid {
-            items: Fav.items;
-            phase: Fav.phase;
-            error: Fav.error;
-            footer: Fav.footer;
-            footer-error: Fav.footer-error;
-            scroll-token: Fav.scroll-token;
-            load-more => {
-                Fav.load-more();
-            }
-            retry => {
-                Fav.retry();
-            }
-            clicked(i) => {
-                Fav.clicked(i);
+                if Fav.tab == 0: FolderGrid {
+                    items: Fav.items;
+                    phase: Fav.phase;
+                    error: Fav.error;
+                    footer: Fav.footer;
+                    footer-error: Fav.footer-error;
+                    scroll-token: Fav.scroll-token;
+                    load-more => {
+                        Fav.load-more();
+                    }
+                    retry => {
+                        Fav.retry();
+                    }
+                    clicked(i) => {
+                        Fav.clicked(i);
+                    }
+                }
             }
         }
     }

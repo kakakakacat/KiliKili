@@ -1,3 +1,4 @@
+import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 搜索结果页（#364）：七类结果、Rust 筛选表、分页。点视频结果进详情页
 // （#369），其余类型的去处随各自的模块。
 import { ListView, ScrollView, Spinner, LineEdit } from "std-widgets.slint";
@@ -183,18 +184,19 @@ export component SearchResultPage inherits Rectangle {
             title: SearchFeed.result-keyword;
             back => { root.back(); }
         }
-        ScrollView {
+        TabStrip {
             height: 48px;
-            HorizontalLayout {
-                padding-left: 12px;
-                spacing: 6px;
-                alignment: start;
-                for tab[i] in SearchResults.tabs: Choice {
-                    y: 7px;
-                    option: { label: tab, selected: i == SearchResults.current };
-                    picked => { SearchResults.select(i); }
-                }
-            }
+            labels: SearchResults.tabs;
+            current: SearchResults.current;
+            position: pager.position;
+            side-padding: 12px;
+            spacing: 6px;
+            item-padding: 11px;
+            label-size: 13px;
+            selected-weight: 400;
+            chip: true;
+            unselected-color: Theme.on-surface-variant;
+            select(i) => { SearchResults.select(i); }
         }
         if SearchResults.orders.length > 0: FilterLine {
             title: "排序";
@@ -272,51 +274,60 @@ export component SearchResultPage inherits Rectangle {
                 }
             }
         }
-        if SearchResults.phase == FeedPhase.loading: Rectangle {
-            Spinner { width: 28px; height: 28px; indeterminate: true; }
-        }
-        if SearchResults.phase == FeedPhase.error || (SearchResults.phase == FeedPhase.ready && SearchResults.items.length == 0): Rectangle {
-            VerticalLayout {
-                alignment: center;
-                spacing: 10px;
-                Text {
-                    text: SearchResults.phase == FeedPhase.error ? SearchResults.error : "没有搜索结果";
-                    color: Theme.outline;
-                    horizontal-alignment: center;
+        pager := TabPager {
+            vertical-stretch: 1;
+            current: SearchResults.current;
+            count: SearchResults.tabs.length;
+            select(i) => { SearchResults.select(i); }
+            ActiveTabPage {
+                offset: pager.active-offset;
+                if SearchResults.phase == FeedPhase.loading: Rectangle {
+                    Spinner { width: 28px; height: 28px; indeterminate: true; }
                 }
-                Text {
-                    text: "点击重试";
-                    color: Theme.primary;
-                    horizontal-alignment: center;
-                    TouchArea { clicked => { SearchResults.retry(); } }
-                }
-            }
-        }
-        list := ListView {
-            visible: SearchResults.phase == FeedPhase.ready && SearchResults.items.length > 0;
-            for i in SearchResults.items.length + 1: Rectangle {
-                height: i < SearchResults.items.length ? 112px : 54px;
-                if i < SearchResults.items.length: ResultCard {
-                    item: SearchResults.items[i];
-                    width: parent.width;
-                }
-                if i == SearchResults.items.length: Rectangle {
-                    Text {
-                        text: SearchResults.footer == FooterPhase.loading ? "加载中…"
-                            : SearchResults.footer == FooterPhase.error ? "加载失败：" + SearchResults.footer-error + "，点击重试"
-                            : SearchResults.footer == FooterPhase.end ? "没有更多了" : "";
-                        color: SearchResults.footer == FooterPhase.error ? Theme.error : Theme.outline;
-                        horizontal-alignment: center;
-                    }
-                    TouchArea {
-                        enabled: SearchResults.footer == FooterPhase.error;
-                        clicked => { SearchResults.retry(); }
+                if SearchResults.phase == FeedPhase.error || (SearchResults.phase == FeedPhase.ready && SearchResults.items.length == 0): Rectangle {
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        Text {
+                            text: SearchResults.phase == FeedPhase.error ? SearchResults.error : "没有搜索结果";
+                            color: Theme.outline;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "点击重试";
+                            color: Theme.primary;
+                            horizontal-alignment: center;
+                            TouchArea { clicked => { SearchResults.retry(); } }
+                        }
                     }
                 }
+                list := ListView {
+                    visible: SearchResults.phase == FeedPhase.ready && SearchResults.items.length > 0;
+                    for i in SearchResults.items.length + 1: Rectangle {
+                        height: i < SearchResults.items.length ? 112px : 54px;
+                        if i < SearchResults.items.length: ResultCard {
+                            item: SearchResults.items[i];
+                            width: parent.width;
+                        }
+                        if i == SearchResults.items.length: Rectangle {
+                            Text {
+                                text: SearchResults.footer == FooterPhase.loading ? "加载中…"
+                                    : SearchResults.footer == FooterPhase.error ? "加载失败：" + SearchResults.footer-error + "，点击重试"
+                                    : SearchResults.footer == FooterPhase.end ? "没有更多了" : "";
+                                color: SearchResults.footer == FooterPhase.error ? Theme.error : Theme.outline;
+                                horizontal-alignment: center;
+                            }
+                            TouchArea {
+                                enabled: SearchResults.footer == FooterPhase.error;
+                                clicked => { SearchResults.retry(); }
+                            }
+                        }
+                    }
+                    changed content-y => { root.maybe-more(); }
+                    changed content-height => { root.maybe-more(); }
+                    changed visible-height => { root.maybe-more(); }
+                }
             }
-            changed content-y => { root.maybe-more(); }
-            changed content-height => { root.maybe-more(); }
-            changed visible-height => { root.maybe-more(); }
         }
     }
 }

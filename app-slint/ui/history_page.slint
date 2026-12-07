@@ -1,3 +1,4 @@
+import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 观看记录页与搜索观看记录页（#422，EPIC #351 模块 5）。照 Flutter
 // `HistoryPage`（顶部分类标签「全部」+ 服务端给的分类、卡片网格、长按 /
 // 右键多选删除、右上角菜单：暂停 / 恢复、清空、删除已看，暂停时的提示条）
@@ -848,24 +849,11 @@ export component HistoryPage inherits Rectangle {
 
         if History.tabs.length > 1: Rectangle {
             height: 47px;
-            Flickable {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: parent.height;
-                content-width: max(self.width, tabs-row.preferred-width);
-                tabs-row := HorizontalLayout {
-                    alignment: start;
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    for t[i] in History.tabs: Tab {
-                        text: t;
-                        selected: i == History.current-tab;
-                        clicked => {
-                            History.select-tab(i);
-                        }
-                    }
-                }
+            TabStrip {
+                labels: History.tabs;
+                current: History.current-tab;
+                position: pager.position;
+                select(i) => { History.select-tab(i); }
             }
 
             Rectangle {
@@ -875,27 +863,37 @@ export component HistoryPage inherits Rectangle {
             }
         }
 
-        HistoryGrid {
-            items: History.items;
-            phase: History.phase;
-            error: History.error;
-            footer: History.footer;
-            footer-error: History.footer-error;
-            scroll-token: History.scroll-token;
-            load-more => {
-                History.load-more();
-            }
-            retry => {
-                History.retry();
-            }
-            clicked(i) => {
-                History.clicked(i);
-            }
-            long-pressed(i) => {
-                History.long-pressed(i);
-            }
-            menu(i, a) => {
-                History.menu(i, a);
+        pager := TabPager {
+            vertical-stretch: 1;
+            count: History.tabs.length;
+            current: History.current-tab;
+            available: !History.selecting;
+            select(i) => { History.select-tab(i); }
+            ActiveTabPage {
+                offset: pager.active-offset;
+                HistoryGrid {
+                    items: History.items;
+                    phase: History.phase;
+                    error: History.error;
+                    footer: History.footer;
+                    footer-error: History.footer-error;
+                    scroll-token: History.scroll-token;
+                    load-more => {
+                        History.load-more();
+                    }
+                    retry => {
+                        History.retry();
+                    }
+                    clicked(i) => {
+                        History.clicked(i);
+                    }
+                    long-pressed(i) => {
+                        History.long-pressed(i);
+                    }
+                    menu(i, a) => {
+                        History.menu(i, a);
+                    }
+                }
             }
         }
     }

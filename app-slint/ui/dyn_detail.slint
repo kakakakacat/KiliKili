@@ -1,3 +1,4 @@
+import { TabStrip } from "tab_swipe.slint";
 // 动态详情页（#494，EPIC #353 模块 7），对应 Flutter `DynamicDetailPage` 与
 // `CommonDynPage` / `DynLikePage` / `DynRepostPage`。
 //
@@ -337,57 +338,24 @@ component LikeList inherits VerticalLayout {
 }
 
 // 一个标签：文字左右各留 12px，选中时字色变主色并在底部画 2px 下划线。
-component TabItem inherits Rectangle {
-    in property <int> index;
-    in property <string> label;
-    width: tab-text.preferred-width + 24px;
-    background: tab-touch.has-hover ? Theme.hover-fill : transparent;
-    tab-text := Text {
-        text: root.label;
-        color: root.index == DynDetail.tab ? Theme.primary : Theme.on-surface-variant;
-        font-size: 14px;
-        font-weight: root.index == DynDetail.tab ? 600 : 400;
-    }
-
-    Rectangle {
-        y: parent.height - self.height;
-        width: parent.width;
-        height: 2px;
-        background: Theme.primary;
-        visible: root.index == DynDetail.tab;
-    }
-
-    tab-touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            DynDetail.select(root.index);
-        }
-    }
-}
-
-// 「转发 N / 评论 N」靠左、「赞 N」单独靠右（基线 `DynTabBar`：`_TabLabelBar`
-// 撑满整行、最后一项前留空，指示条跟着它走），高 40、底部分隔线。
+// 基线在动态详情禁用横向翻页。点击标签时保留指示条平滑移动。
 component Tabs inherits Rectangle {
     height: 40px;
-    HorizontalLayout {
-        TabItem {
-            index: 0;
-            label: DynDetail.forward-count == "" ? "转发" : "转发 " + DynDetail.forward-count;
-        }
-
-        TabItem {
-            index: 1;
-            label: ReplyFeed.count == "" ? "评论" : "评论 " + ReplyFeed.count;
-        }
-
-        Rectangle {
-            horizontal-stretch: 1;
-        }
-
-        TabItem {
-            index: 2;
-            label: DynDetail.like-count == "" ? "赞" : "赞 " + DynDetail.like-count;
-        }
+    TabStrip {
+        labels: [
+            DynDetail.forward-count == "" ? "转发" : "转发 " + DynDetail.forward-count,
+            ReplyFeed.count == "" ? "评论" : "评论 " + ReplyFeed.count,
+            DynDetail.like-count == "" ? "赞" : "赞 " + DynDetail.like-count,
+        ];
+        current: DynDetail.tab;
+        private property <float> selected-page: self.current;
+        animate selected-page { duration: 300ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+        position: selected-page;
+        side-padding: 0px;
+        item-padding: 12px;
+        indicator-height: 2px;
+        last-at-end: true;
+        select(i) => { DynDetail.select(i); }
     }
 
     Rectangle {

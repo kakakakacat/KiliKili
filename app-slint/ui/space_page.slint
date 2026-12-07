@@ -1,3 +1,4 @@
+import { TabPager, TabStrip } from "tab_swipe.slint";
 // UP 主空间页骨架（#459，EPIC #352 模块 6）。照 Flutter `MemberPage` +
 // `UserInfoCard` + `HeaderLayoutWidget`：顶栏（返回、昵称、预约、搜索、更多），
 // 头部用户卡片（头图、头像 / 挂件、昵称、等级、大会员、直播勋章、认证、签名、
@@ -15,7 +16,6 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
-import { Tab } from "history_page.slint";
 import { TopBar } from "follow_page.slint";
 import { LevelTag } from "mine_page.slint";
 import { SpaceHomeBody } from "space_home.slint";
@@ -1025,112 +1025,113 @@ export component SpacePage inherits Rectangle {
         vertical-alignment: center;
     }
 
-    sv := ScrollView {
+    pager := TabPager {
         visible: Space.phase != FeedPhase.loading;
         x: 0;
         y: bar.height;
         width: parent.width;
         height: parent.height - bar.height;
-        content-height: max(content.preferred-height, self.visible-height);
-        content := VerticalLayout {
-            width: sv.width;
-            alignment: start;
-            if Space.has-card: Card {
-                portrait: root.portrait;
-            }
-            if Space.profile-error != "": ErrorBanner { }
+        current: Space.tab;
+        count: Space.tabs.length;
+        select(i) => { Space.select-tab(i); }
+        sv := ScrollView {
+            width: pager.width;
+            height: pager.height;
+            content-height: max(content.preferred-height, self.visible-height);
+            content := VerticalLayout {
+                width: sv.width;
+                alignment: start;
+                if Space.has-card: Card {
+                    portrait: root.portrait;
+                }
+                if Space.profile-error != "": ErrorBanner { }
 
-            // 标签栏：多于一个时才有（基线同）。
-            if Space.tabs.length > 1: Rectangle {
-                height: 46px;
-                Flickable {
-                    content-width: max(self.width, tabs-row.preferred-width);
-                    tabs-row := HorizontalLayout {
-                        alignment: start;
-                        for t[i] in Space.tabs: Tab {
-                            text: t;
-                            selected: i == Space.tab;
-                            clicked => {
-                                Space.select-tab(i);
-                            }
-                        }
+                // 标签栏：多于一个时才有（基线同）。
+                if Space.tabs.length > 1: Rectangle {
+                    height: 46px;
+                    TabStrip {
+                        labels: Space.tabs;
+                        current: Space.tab;
+                        position: pager.position;
+                        side-padding: 0px;
+                        select(i) => { Space.select-tab(i); }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.outline.with-alpha(0.2);
                     }
                 }
 
-                Rectangle {
-                    y: parent.height - 1px;
-                    height: 1px;
-                    background: Theme.outline.with-alpha(0.2);
-                }
-            }
-
-            // 主页标签（#461）。
-            if Space.tab-params[Space.tab] == "home": Rectangle {
-                height: max(240px, home.body-h);
-                home := SpaceHomeBody {
-                    x: 0;
-                    y: 0;
-                    w: sv.width;
-                    portrait: root.portrait;
-                    width: parent.width;
-                    height: parent.height;
-                }
-            }
-
-            // 投稿标签（#462）。
-            if Space.tab-params[Space.tab] == "contribute": Rectangle {
-                height: max(240px, video.body-h);
-                video := SpaceVideoBody {
-                    x: 0;
-                    y: 0;
-                    w: sv.width;
-                    width: parent.width;
-                    height: parent.height;
+                // 主页标签（#461）。
+                if Space.tab-params[Space.tab] == "home": Rectangle {
+                    height: max(240px, home.body-h);
+                    home := SpaceHomeBody {
+                        x: pager.active-offset;
+                        y: 0;
+                        w: sv.width;
+                        portrait: root.portrait;
+                        width: parent.width;
+                        height: parent.height;
+                    }
                 }
 
-                // 滚到第 n 张（定位、加载上一页后保持位置）。
-                property <int> jump: SpaceVideo.jump-token;
-                changed jump => {
-                    sv.content-y = max(min(0px, sv.visible-height - content.preferred-height), -(self.y + video.item-y(SpaceVideo.jump-index)));
-                }
-            }
+                // 投稿标签（#462）。
+                if Space.tab-params[Space.tab] == "contribute": Rectangle {
+                    height: max(240px, video.body-h);
+                    video := SpaceVideoBody {
+                        x: pager.active-offset;
+                        y: 0;
+                        w: sv.width;
+                        width: parent.width;
+                        height: parent.height;
+                    }
 
-            // 收藏 / 追番 / 课堂 / 小店（#465）。
-            if root.on-tabs: Rectangle {
-                height: max(240px, tabs-body.body-h);
-                tabs-body := SpaceTabsBody {
-                    x: 0;
-                    y: 0;
-                    w: sv.width;
-                    width: parent.width;
-                    height: parent.height;
+                    // 滚到第 n 张（定位、加载上一页后保持位置）。
+                    property <int> jump: SpaceVideo.jump-token;
+                    changed jump => {
+                        sv.content-y = max(min(0px, sv.visible-height - content.preferred-height), -(self.y + video.item-y(SpaceVideo.jump-index)));
+                    }
                 }
-            }
 
-            // 动态（#499）：列宽同动态页，居中。
-            if root.on-dyn: Rectangle {
-                height: max(240px, dyn-body.preferred-height);
-                dyn-body := SpaceDynBody {
-                    x: (parent.width - self.width) / 2;
-                    y: 0;
-                    width: min(parent.width, 480px);
-                    view: SpaceDyn.space;
-                    card-tab: SpaceDyn.space-tab;
-                    which: 0;
+                // 收藏 / 追番 / 课堂 / 小店（#465）。
+                if root.on-tabs: Rectangle {
+                    height: max(240px, tabs-body.body-h);
+                    tabs-body := SpaceTabsBody {
+                        x: pager.active-offset;
+                        y: 0;
+                        w: sv.width;
+                        width: parent.width;
+                        height: parent.height;
+                    }
                 }
-            }
 
-            // 其余标签：基线没认出来的标签居中写标题。
-            if Space.tab-params[Space.tab] != "home" && Space.tab-params[Space.tab] != "contribute" && !root.on-tabs && !root.on-dyn: Rectangle {
-                height: max(240px, sv.height - 46px);
-                Text {
-                    y: 0;
-                    height: 120px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    text: Space.tabs.length == 0 ? "没有可显示的内容" : Space.tabs[Space.tab] + "\n这个标签还没迁移到这个版本";
-                    font-size: 14px;
-                    color: Theme.outline;
+                // 动态（#499）：列宽同动态页，居中。
+                if root.on-dyn: Rectangle {
+                    height: max(240px, dyn-body.preferred-height);
+                    dyn-body := SpaceDynBody {
+                        x: (parent.width - self.width) / 2 + pager.active-offset;
+                        y: 0;
+                        width: min(parent.width, 480px);
+                        view: SpaceDyn.space;
+                        card-tab: SpaceDyn.space-tab;
+                        which: 0;
+                    }
+                }
+
+                // 其余标签：基线没认出来的标签居中写标题。
+                if Space.tab-params[Space.tab] != "home" && Space.tab-params[Space.tab] != "contribute" && !root.on-tabs && !root.on-dyn: Rectangle {
+                    height: max(240px, sv.height - 46px);
+                    Text {
+                        y: 0;
+                        height: 120px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        text: Space.tabs.length == 0 ? "没有可显示的内容" : Space.tabs[Space.tab] + "\n这个标签还没迁移到这个版本";
+                        font-size: 14px;
+                        color: Theme.outline;
+                    }
                 }
             }
         }

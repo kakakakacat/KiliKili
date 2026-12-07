@@ -235,6 +235,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ));
     let ui = app.global::<DynFeed>();
     ui.set_tabs(views.clone().into());
+    ui.set_tab_labels(
+        Rc::new(VecModel::from(
+            TABS.map(|(_, label)| SharedString::from(label)).to_vec(),
+        ))
+        .into(),
+    );
     ui.on_opened(opened);
     ui.on_select(|i| select(usize::try_from(i).unwrap_or(0)));
     ui.on_refresh(|i| refresh(usize::try_from(i).unwrap_or(0)));

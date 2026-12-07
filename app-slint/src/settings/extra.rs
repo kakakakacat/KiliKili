@@ -25,8 +25,7 @@
 //! 只存设置、Slint 里还没有对应功能的（已知差异，写在 PR 里）：退出时最小化
 //! （没有托盘，关窗即退出）、允许三方APP访问私有存储（要 JNI）、番剧片头 /
 //! 片尾跳过类型（Slint 的空降只做 UGC）、使用外部浏览器打开链接（Slint 本来就
-//! 交给外部浏览器）、横向滑动阈值、刷新指示器高度（没有自定义拖动识别与下拉
-//! 刷新）、预览 Live Photo、侧滑关闭二级页面、静默下载图片、图片菜单、震动
+//! 交给外部浏览器）、刷新指示器高度（没有下拉刷新）、预览 Live Photo、侧滑关闭二级页面、静默下载图片、图片菜单、震动
 //! 反馈、AI 总结（详情页还没有 AI 总结入口）。
 //!
 //! 调试：`KK_NAV=…:settings-select=8` 打开本页；「设置代理」整行
@@ -42,9 +41,9 @@ use bili_domain::settings::{SettingValue, Settings, control, keys};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::item::{Item, Kind};
-use super::{Dialog, render, toast, with_state};
+use super::{Dialog, render, toast, window, with_state};
 use crate::session::api;
-use crate::{SettingBuvidRow, SettingsUi};
+use crate::{AppWindow, SettingBuvidRow, SettingsUi, TabBounds, TabSwipeSettings};
 
 const DESKTOP: bool = !cfg!(any(target_os = "android", target_os = "ios"));
 const ANDROID: bool = cfg!(target_os = "android");
@@ -109,7 +108,8 @@ pub fn items() -> Vec<Item> {
                 control::decimal_text(control::touch_slop_h(s)),
                 control::decimal_text(control::DEVICE_TOUCH_SLOP)
             )
-        }),
+        })
+        .on_change(tab_swipe_changed),
         Item::new(
             "刷新指示器高度",
             Kind::Slider {
@@ -208,6 +208,35 @@ pub fn items() -> Vec<Item> {
             .on_change(auto_update_changed),
     ]);
     items
+}
+
+pub(super) fn install_tab_swipe(app: &AppWindow, settings: &Settings) {
+    let swipe = app.global::<TabSwipeSettings>();
+    swipe.on_create_bounds(|count| {
+        ModelRc::new(VecModel::from(vec![
+            TabBounds::default();
+            count.max(0) as usize
+        ]))
+    });
+    apply_tab_swipe(app, settings);
+}
+
+fn apply_tab_swipe(app: &AppWindow, settings: &Settings) {
+    let threshold = control::touch_slop_h(settings);
+    let threshold = if threshold.is_finite() && threshold >= 0.0 && threshold <= f64::from(f32::MAX)
+    {
+        threshold
+    } else {
+        control::DEVICE_TOUCH_SLOP
+    };
+    app.global::<TabSwipeSettings>()
+        .set_threshold(threshold as f32);
+}
+
+fn tab_swipe_changed() {
+    if let (Some(app), Some(store)) = (window(), with_state(|s| s.store.clone())) {
+        apply_tab_swipe(&app, &store.settings());
+    }
 }
 
 /// 「横向滑动阈值」：基线 `double.parse`，失败时提示、框不关。

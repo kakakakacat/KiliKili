@@ -1285,6 +1285,7 @@ fn publish(s: &State, which: Which) {
     match which {
         Which::Tab => {
             let ui = app.global::<Follow>();
+            ui.set_refreshing(list.loading && list.footer != FooterPhase::Loading);
             ui.set_items(items);
             // 分组还在取：摆骨架。
             ui.set_phase(if s.tags_loading {
@@ -1307,6 +1308,7 @@ fn publish(s: &State, which: Which) {
         }
         Which::Fans => {
             let ui = app.global::<Fans>();
+            ui.set_refreshing(list.loading && list.footer != FooterPhase::Loading);
             ui.set_items(items);
             ui.set_phase(list.phase);
             ui.set_error(list.error.as_str().into());

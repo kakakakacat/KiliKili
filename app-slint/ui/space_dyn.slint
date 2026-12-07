@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // UP 主空间的「动态」标签、「我的动态」页与空间搜索的动态结果（#499，EPIC #353
 // 模块 7），对应 Flutter `lib/pages/member_dynamics/view.dart` 与
 // `member_search/child/view.dart` 的动态那一半。
@@ -102,8 +103,11 @@ export component SpaceDynBody inherits VerticalLayout {
 }
 
 // 自己滚动的一处列表（我的动态、空间搜索）：列宽同动态页，到底加载。
-export component SpaceDynScroll inherits Rectangle {
+export component SpaceDynScroll inherits PullToRefresh {
     in property <bool> page-active;
+    at-top: list.content-y >= -0.5px;
+    refreshing: view.phase == FeedPhase.loading;
+    refresh => { SpaceDyn.refresh(which); }
     in property <DynTabView> view;
     in property <int> card-tab;
     in property <int> which;

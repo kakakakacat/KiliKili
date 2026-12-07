@@ -119,13 +119,20 @@ tokio = { version = "1", features = ["rt", "time", "test-util"] }
 [build-dependencies]
 slint-build = "~1.19"
 
-[[test]]
-name = "reply_text"
-path = "qa/reply_text.rs"
+# 测试全在库的单元测试里（含原 `qa/` 下的 Slint 控件测试，见 `src/qa.rs`）。
+# 入口与文档注释里没有测试，关掉这两个目标，`cargo test` 少编、少链两个产物
+#（#739）。
+[lib]
+doctest = false
+
+[[bin]]
+name = "kilikili-slint"
+path = "src/main.rs"
+test = false
 
 [[test]]
-name = "bottom_sheet"
-path = "qa/bottom_sheet.rs"
+name = "pull_to_refresh"
+path = "qa/pull_to_refresh.rs"
 
 [[test]]
 name = "media_image"

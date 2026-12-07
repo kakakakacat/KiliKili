@@ -1,3 +1,4 @@
+export { PullRefreshSettings } from "pull_to_refresh.slint";
 import { TabPager, TabStrip } from "tab_swipe.slint";
 export { TabSwipeSettings, TabBounds } from "tab_swipe.slint";
 // KiliKili 的 Slint 宿主入口：首页（RFC §7.2 模块 1，#334）、搜索
@@ -189,6 +190,7 @@ export { Theme, Design, ThemeMode, ThemeColors, CardText, VideoCard, FeedPhase, 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {
     in property <[VideoCard]> items;
+    in property <bool> refreshing;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -202,6 +204,7 @@ export global HotFeed {
 // 容量的回调（刷新时据此攒够一屏）。
 export global RcmdFeed {
     in property <[VideoCard]> items;
+    in property <bool> refreshing;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -850,6 +853,9 @@ export component AppWindow inherits Window {
                         }
 
                         rcmd-grid := FeedGrid {
+                            pull-enabled: true;
+                            refreshing: RcmdFeed.refreshing;
+                            refresh => { RcmdFeed.refresh(); }
                             v1: true;
                             bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                             x: home-swipe.page-x(1);
@@ -893,6 +899,9 @@ export component AppWindow inherits Window {
                             }
 
                             hot-grid := FeedGrid {
+                                pull-enabled: true;
+                                refreshing: HotFeed.refreshing;
+                                refresh => { HotFeed.refresh(); }
                                 v1: true;
                                 bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                                 items: HotFeed.items;

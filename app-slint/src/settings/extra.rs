@@ -25,7 +25,7 @@
 //! 只存设置、Slint 里还没有对应功能的（已知差异，写在 PR 里）：退出时最小化
 //! （没有托盘，关窗即退出）、允许三方APP访问私有存储（要 JNI）、番剧片头 /
 //! 片尾跳过类型（Slint 的空降只做 UGC）、使用外部浏览器打开链接（Slint 本来就
-//! 交给外部浏览器）、刷新指示器高度（没有下拉刷新）、预览 Live Photo、侧滑关闭二级页面、静默下载图片、图片菜单、震动
+//! 交给外部浏览器）、预览 Live Photo、侧滑关闭二级页面、静默下载图片、图片菜单、震动
 //! 反馈、AI 总结（详情页还没有 AI 总结入口）。
 //!
 //! 调试：`KK_NAV=…:settings-select=8` 打开本页；「设置代理」整行
@@ -43,7 +43,9 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use super::item::{Item, Kind};
 use super::{Dialog, render, toast, window, with_state};
 use crate::session::api;
-use crate::{AppWindow, SettingBuvidRow, SettingsUi, TabBounds, TabSwipeSettings};
+use crate::{
+    AppWindow, PullRefreshSettings, SettingBuvidRow, SettingsUi, TabBounds, TabSwipeSettings,
+};
 
 const DESKTOP: bool = !cfg!(any(target_os = "android", target_os = "ios"));
 const ANDROID: bool = cfg!(target_os = "android");
@@ -126,7 +128,8 @@ pub fn items() -> Vec<Item> {
                 control::decimal_text(v),
                 control::decimal_text(control::refresh_drag_extent(v))
             )
-        }),
+        })
+        .on_change(pull_refresh_changed),
         Item::new("显示热门推荐", switch("showHotRcmd"))
             .subtitle("热门页面显示每周必看等推荐内容入口"),
         Item::new("搜索建议", switch("searchSuggestion")),
@@ -208,6 +211,19 @@ pub fn items() -> Vec<Item> {
             .on_change(auto_update_changed),
     ]);
     items
+}
+
+pub(super) fn install_pull_refresh(app: &AppWindow, settings: &Settings) {
+    let displacement = settings.double("refreshDisplacement");
+    let ui = app.global::<PullRefreshSettings>();
+    ui.set_displacement(displacement as f32);
+    ui.set_drag_extent(control::refresh_drag_extent(displacement) as f32);
+}
+
+fn pull_refresh_changed() {
+    if let (Some(app), Some(store)) = (window(), with_state(|s| s.store.clone())) {
+        install_pull_refresh(&app, &store.settings());
+    }
 }
 
 pub(super) fn install_tab_swipe(app: &AppWindow, settings: &Settings) {

@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 我的评论（#432，EPIC #351 模块 5）。照 Flutter `MyReply`：本地记录的、自己
 // 发过的评论，按时间倒序；顶栏「导出」「导入」（剪贴板 / 本地文件），每条可
 // 删除，点条目去原视频。
@@ -220,22 +221,26 @@ export component MyReplyPage inherits Rectangle {
         body := Rectangle {
             // 读宽时一栏最宽 760（基线是瀑布流多栏；这里先一栏居中）。
             property <length> col-w: min(body.width, 760px);
-            list := ScrollView {
-                x: 0;
-                y: 0;
-                width: body.width;
-                height: body.height;
-                visible: MyReply.items.length > 0;
-                content-height: col.preferred-height + 24px;
-                col := VerticalLayout {
-                    x: (body.width - body.col-w) / 2;
+            PullToRefresh {
+                at-top: list.content-y >= -0.5px;
+                refresh => { MyReply.refresh(); }
+                list := ScrollView {
+                    x: 0;
                     y: 0;
-                    width: body.col-w;
-                    height: self.preferred-height;
-                    for item[i] in MyReply.items: MyReplyItem {
-                    media-viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
-                        item: item;
-                        index: i;
+                    width: body.width;
+                    height: body.height;
+                    visible: MyReply.items.length > 0;
+                    content-height: col.preferred-height + 24px;
+                    col := VerticalLayout {
+                        x: (body.width - body.col-w) / 2;
+                        y: 0;
+                        width: body.col-w;
+                        height: self.preferred-height;
+                        for item[i] in MyReply.items: MyReplyItem {
+                        media-viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+                            item: item;
+                            index: i;
+                        }
                     }
                 }
             }

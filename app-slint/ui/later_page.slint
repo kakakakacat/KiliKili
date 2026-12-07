@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 稍后再看页与稍后再看搜索页（#423，EPIC #351 模块 5）。照 Flutter
 // `LaterPage`（「全部 / 未看完」两个标签带计数、排序「最近添加 / 最早添加」、
@@ -41,6 +42,7 @@ export struct LaterCard {
 }
 
 export global Later {
+    in property <bool> refreshing;
     // 两个标签，文案带计数（「全部(12)」），由 Rust 写好。
     in property <[string]> tabs: ["全部", "未看完"];
     in property <int> current-tab;
@@ -341,7 +343,9 @@ component LaterTile inherits Rectangle {
 }
 
 // 卡片网格：骨架、错误 / 空态、到底加载、页脚，同观看记录的网格。
-component LaterGrid inherits Rectangle {
+component LaterGrid inherits PullToRefresh {
+    available: false;
+    at-top: !list.visible || list.content-y >= -1px;
     in property <[LaterCard]> items;
     in property <FeedPhase> phase;
     in property <string> error;
@@ -612,6 +616,9 @@ export component LaterPage inherits Rectangle {
             ActiveTabPage {
                 offset: pager.active-offset;
                 LaterGrid {
+                    available: !Later.selecting && Later.phase != FeedPhase.loading;
+                    refreshing: Later.refreshing;
+                    refresh => { Later.refresh(); }
                     items: Later.items;
                     phase: Later.phase;
                     error: Later.error;

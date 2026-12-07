@@ -254,9 +254,9 @@ Android 的 Rust 交叉编译改为手动 dispatch（§2.1）；五个 app workf
 门本身**只聚合、不跑测试**：`needs: [rust, proto, app-slint]`，再逐个核对 `needs.*.result`。`app-slint`
 （2026-11-28，#335）是 Slint 宿主的 fmt / clippy / test，见 `app-slint.yml`：
 它是另一个 cargo workspace，所以单独一条工作流，只在 Linux 上跑，测试不开
-窗口；#384 增加 `app-slint/qa/reply_text.rs`：测试后端使用真实字体度量并注入
+窗口；#384 增加 `app-slint/qa/reply_text.rs`（#739 起移到 `app-slint/src/qa/reply_text.rs`，作库的单元测试）：测试后端使用真实字体度量并注入
 指针事件，覆盖评论正文宽窄重排、链接命中和两行预览裁剪、字宽与 Slint Text 的对比及 RTL 链接命中，无需显示器或联网。
-`KK_TEXT_SNAPSHOT=<PNG路径> cargo test --test reply_text real_text_metrics` 可在
+`KK_TEXT_SNAPSHOT=<PNG路径> cargo test --lib qa::reply_text::real_text_metrics` 可在
 同一夹具上用软件渲染器出图；出图仍需人工检查观感，不把它算成跨平台验收。
 2026-12-04（#663）起这条作业只编行号表（`CARGO_PROFILE_DEV_DEBUG` / `CARGO_PROFILE_TEST_DEBUG=line-tables-only`），完整调试信息会把托管 runner 撑到收 shutdown 信号。
 这三项都是必需检查，门只汇总它们的结果。

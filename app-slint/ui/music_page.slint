@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 音乐（BGM）详情与「使用该 BGM 的视频」（#655，EPIC #357 模块 11），对应
 // Flutter `lib/pages/music/*`。
 //
@@ -482,31 +483,36 @@ export component MusicDetailPage inherits Rectangle {
                 }
             }
 
-            list := ScrollView {
+            PullToRefresh {
                 visible: MusicFeed.phase == FeedPhase.ready;
                 width: body.width;
                 height: body.height - (bar.visible ? bar.height : 0px);
                 y: 0;
-                content-height: col.preferred-height;
-                col := VerticalLayout {
-                    x: (body.width - root.col-w) / 2;
-                    width: root.col-w;
-                    alignment: start;
-                    padding: 8px;
-                    spacing: 8px;
-                    InfoCard { }
-                    if MusicFeed.has-chart: HeatChart { }
-                    ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height); }
-                    Rectangle {
-                        height: 64px;
+                at-top: list.content-y >= -0.5px;
+                refreshing: MusicFeed.phase == FeedPhase.loading;
+                refresh => { MusicFeed.refresh(); }
+                list := ScrollView {
+                    content-height: col.preferred-height;
+                    col := VerticalLayout {
+                        x: (body.width - root.col-w) / 2;
+                        width: root.col-w;
+                        alignment: start;
+                        padding: 8px;
+                        spacing: 8px;
+                        InfoCard { }
+                        if MusicFeed.has-chart: HeatChart { }
+                        ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height); }
+                        Rectangle {
+                            height: 64px;
+                        }
                     }
-                }
 
-                changed content-y => {
-                    root.maybe-more();
-                }
-                changed content-height => {
-                    root.maybe-more();
+                    changed content-y => {
+                        root.maybe-more();
+                    }
+                    changed content-height => {
+                        root.maybe-more();
+                    }
                 }
             }
 
@@ -600,6 +606,9 @@ export component MusicVideosPage inherits Rectangle {
         }
 
         FeedGrid {
+            pull-enabled: true;
+            refreshing: MusicVideos.phase == FeedPhase.loading;
+            refresh => { MusicVideos.retry(); }
             vertical-stretch: 1;
             items: MusicVideos.items;
             phase: MusicVideos.phase;

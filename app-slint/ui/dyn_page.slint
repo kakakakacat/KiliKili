@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip } from "tab_swipe.slint";
 // 动态页①（#490，EPIC #353 模块 7）：骨架、类型标签与关注动态流的基础卡片。
 // 对照 Flutter `lib/pages/dynamics/view.dart`、`dynamics_tab/view.dart` 与
@@ -150,6 +151,7 @@ export struct DynTabView {
     items: [DynRow],
     // 变化时滚回顶部（换账号、再点一次当前标签）。
     scroll-token: int,
+    refreshing: bool,
 }
 
 export global DynFeed {
@@ -1332,8 +1334,13 @@ export component DynCard inherits Rectangle {
 
 // 一个标签的列表（#702）：手机左右各让 16、卡片通栏；桌面卡片是面板、间距 16。
 // 末尾给底栏让出 `bottom-reserve`。
-component DynList inherits Rectangle {
+component DynList inherits PullToRefresh {
     in property <bool> page-active;
+    available: DynFeed.logged-in && root.view.phase != FeedPhase.loading;
+    at-top: !list.visible || list.content-y >= -1px;
+    refreshing: root.view.refreshing;
+    refresh => { DynFeed.refresh(root.tab); }
+
     in property <DynTabView> view;
     in property <int> tab;
     in property <bool> compact;

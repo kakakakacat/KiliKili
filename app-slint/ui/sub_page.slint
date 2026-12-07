@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 我的订阅与订阅的合集详情（#428，EPIC #351 模块 5）。照 Flutter `SubPage`
 // （订阅的收藏夹 / 合集网格：封面右上角类型角标、封面底部「n个视频」、
 // UP 主 + 标题、右下角取消订阅）与 `SubDetailPage`（头部：封面、标题、UP 主、
@@ -31,6 +32,8 @@ export struct SubCard {
 export global Sub {
     in property <[SubCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
+    in property <bool> refreshing;
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
@@ -61,6 +64,8 @@ export global SubDetail {
 
     in property <[FavItemCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
+    in property <bool> refreshing;
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
@@ -288,7 +293,11 @@ component SubHeader inherits Rectangle {
 
 // 通用网格：`header` 为真时第一行是可折叠合集头部。行高不一，
 // 用 ScrollView 自算 content-height（ListView 虚拟化时高度估不准，见 #343）。
-export component SubGrid inherits Rectangle {
+export component SubGrid inherits PullToRefresh {
+    in property <bool> pull-enabled;
+    available: pull-enabled;
+    at-top: list.content-y >= -0.5px;
+    refreshing: phase == FeedPhase.loading;
     in property <bool> header;
     out property <float> header-progress: header ? collapse.progress : 0;
     in property <int> count;
@@ -445,6 +454,9 @@ export component SubPage inherits Rectangle {
         }
 
         grid := SubGrid {
+            pull-enabled: true;
+            refreshing: Sub.refreshing;
+            refresh => { Sub.refresh(); }
             header: false;
             count: Sub.items.length;
             phase: Sub.phase;
@@ -518,6 +530,9 @@ export component SubDetailPage inherits Rectangle {
         }
 
         grid := SubGrid {
+            pull-enabled: true;
+            refreshing: SubDetail.refreshing;
+            refresh => { SubDetail.refresh(); }
             header: true;
             count: SubDetail.items.length;
             phase: SubDetail.phase;

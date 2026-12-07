@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 番剧点评页（#658，EPIC #357 模块 11），对应 Flutter `lib/pages/pgc_review/*`。
 //
 // 上面是「长评 / 短评」两个标签，标签下一行左边「N条点评」、右边排序按钮；
@@ -575,50 +576,55 @@ export component PgcReviewPage inherits Rectangle {
         body := Rectangle {
             vertical-stretch: 1;
             clip: true;
-            list := ScrollView {
-                visible: show-list;
+            PullToRefresh {
                 width: body.width;
                 height: body.height;
-                content-height: col.preferred-height;
-                col := VerticalLayout {
-                    x: (body.width - root.col-w) / 2;
-                    width: root.col-w;
-                    alignment: start;
-                    for r[i] in PgcReview.rows: VerticalLayout {
-                        ReviewItem {
-                            item: r;
-                            index: i;
-                            long: PgcReview.long;
+                at-top: list.content-y >= -0.5px;
+                refreshing: PgcReview.phase == FeedPhase.loading;
+                refresh => { PgcReview.refresh(); }
+                list := ScrollView {
+                    visible: show-list;
+                    content-height: col.preferred-height;
+                    col := VerticalLayout {
+                        x: (body.width - root.col-w) / 2;
+                        width: root.col-w;
+                        alignment: start;
+                        for r[i] in PgcReview.rows: VerticalLayout {
+                            ReviewItem {
+                                item: r;
+                                index: i;
+                                long: PgcReview.long;
+                            }
+
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.outline.with-alpha(0.1);
+                            }
+                        }
+                        Footer {
+                            height: 64px;
+                            footer: PgcReview.footer;
+                            footer-error: PgcReview.footer-error;
+                            retry => {
+                                PgcReview.retry();
+                            }
                         }
 
+                        // 给悬浮按钮留位置（基线底部 +100）。
                         Rectangle {
-                            height: 1px;
-                            background: Theme.outline.with-alpha(0.1);
-                        }
-                    }
-                    Footer {
-                        height: 64px;
-                        footer: PgcReview.footer;
-                        footer-error: PgcReview.footer-error;
-                        retry => {
-                            PgcReview.retry();
+                            height: 100px;
                         }
                     }
 
-                    // 给悬浮按钮留位置（基线底部 +100）。
-                    Rectangle {
-                        height: 100px;
+                    changed content-y => {
+                        root.maybe-more();
                     }
-                }
-
-                changed content-y => {
-                    root.maybe-more();
-                }
-                changed content-height => {
-                    root.maybe-more();
-                }
-                changed visible-height => {
-                    root.maybe-more();
+                    changed content-height => {
+                        root.maybe-more();
+                    }
+                    changed visible-height => {
+                        root.maybe-more();
+                    }
                 }
             }
 

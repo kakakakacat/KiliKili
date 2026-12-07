@@ -30,6 +30,7 @@ export struct LiveAreaCell {
 }
 
 export global LiveAreaDetail {
+    callback refresh();
     // 父分区名（基线 `parentName`）。
     in property <string> title;
     // 子分区列表还在取（基线 Loading 时整页空白）。
@@ -183,6 +184,9 @@ export component LiveAreaDetailPage inherits Rectangle {
             }
 
             FeedGrid {
+                pull-enabled: true;
+                refreshing: LiveAreaDetail.phase == FeedPhase.loading;
+                refresh => { LiveAreaDetail.refresh(); }
                 main-spacing: 8px;
                 cross-spacing: 8px;
                 items: LiveAreaDetail.items;

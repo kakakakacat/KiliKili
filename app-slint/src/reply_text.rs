@@ -4,13 +4,15 @@
 //! 允许它前后折行），宽高都是表情边长；所在行按最高的表情加高，文字与表情在
 //! 行内竖直居中（同基线 `PlaceholderAlignment.middle`）。
 
-use crate::{AppWindow, ReplyTextEngine, ReplyTextLayout, ReplyTextRun, ReplyTextSpan};
+// 用 `super::` 而不是 `crate::`：`src/qa/reply_text.rs` 用 `#[path]` 把本文件
+// 再编一份，挂在它自己用 `slint!` 声明的测试窗口下面，那份的 `super` 是测试模块。
+use super::{AppWindow, ReplyTextEngine, ReplyTextLayout, ReplyTextRun, ReplyTextSpan};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
 /// 表情片段的占位文字。
 pub const EMOTE_TEXT: &str = "\u{fffc}";
 
-/// 没有表情的片段（详情页简介 #531、`qa/reply_text.rs`）。
+/// 没有表情的片段（详情页简介 #531、`src/qa/reply_text.rs`）。
 pub fn model(spans: Vec<Span>) -> ModelRc<ReplyTextSpan> {
     model_with_images(spans, |_| None)
 }

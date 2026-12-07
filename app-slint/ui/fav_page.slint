@@ -1,4 +1,5 @@
 import { HeaderCollapse, CollapsingToolbar } from "scroll_header.slint";
+import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 收藏页、收藏夹详情与收藏夹内搜索（#424，EPIC #351 模块 5）。照 Flutter
 // `FavPage`（标签栏：「视频」在这里，其余六个在 fav_tabs.slint，#426）+ `FavVideoPage`
@@ -48,6 +49,7 @@ export struct FavItemCard {
 }
 
 export global Fav {
+    in property <bool> refreshing;
     // 标签（基线 `FavTabType`）。「视频」以外的六个在 fav_tabs.slint（#426）。
     in property <[string]> tabs: ["视频", "追番", "追剧", "专栏", "笔记", "话题", "课堂"];
     // 当前标签，Rust 在 `select-tab` 里改。
@@ -72,6 +74,7 @@ export global Fav {
 }
 
 export global FavDetail {
+    in property <bool> refreshing;
     // 头部（基线 `_flexibleSpace` 与标题）。
     in property <string> title;
     in property <string> up-name;
@@ -536,7 +539,9 @@ export component Footer inherits Rectangle {
 }
 
 // 收藏夹网格。
-component FolderGrid inherits Rectangle {
+component FolderGrid inherits PullToRefresh {
+    available: false;
+    at-top: !list.visible || list.content-y >= -1px;
     in property <[FavFolderCard]> items;
     in property <FeedPhase> phase;
     in property <string> error;
@@ -727,7 +732,9 @@ component FavHeader inherits Rectangle {
 }
 
 // 收藏项网格：详情页的展开头部随列表折叠，搜索页从第一行卡片开始。
-component FavGrid inherits Rectangle {
+component FavGrid inherits PullToRefresh {
+    available: false;
+    at-top: !list.visible || list.content-y >= -1px;
     in property <bool> header;
     out property <float> header-progress: header ? collapse.progress : 0;
     in property <bool> owner;
@@ -953,6 +960,9 @@ export component FavPage inherits Rectangle {
                 if Fav.tab != 0: FavTabsBody { }
 
                 if Fav.tab == 0: FolderGrid {
+                                     available: Fav.phase != FeedPhase.loading;
+                                     refreshing: Fav.refreshing;
+                                     refresh => { Fav.refresh(); }
                     items: Fav.items;
                     phase: Fav.phase;
                     error: Fav.error;
@@ -1090,6 +1100,9 @@ export component FavDetailPage inherits Rectangle {
         }
 
         grid := FavGrid {
+            available: !FavDetail.selecting && FavDetail.phase != FeedPhase.loading;
+            refreshing: FavDetail.refreshing;
+            refresh => { FavDetail.refresh(); }
             header: true;
             owner: FavDetail.is-owner;
             items: FavDetail.items;

@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 话题页与话题推荐（#496，EPIC #353 模块 7），对应 Flutter
 // `lib/pages/dynamics_topic/view.dart` 与 `lib/pages/dynamics_topic_rcmd/view.dart`。
 //
@@ -319,136 +320,141 @@ export component TopicPage inherits Rectangle {
         body := Rectangle {
             vertical-stretch: 1;
             clip: true;
-            list := ScrollView {
-                x: 0;
-                y: 0;
-                width: body.width;
-                height: body.height;
-                content-height: col.preferred-height + 64px + 72px;
-                col := VerticalLayout {
-                    x: (body.width - root.col-w) / 2;
+            PullToRefresh {
+                at-top: list.content-y >= -0.5px;
+                refreshing: TopicFeed.phase == FeedPhase.loading;
+                refresh => { TopicFeed.refresh(); }
+                list := ScrollView {
+                    x: 0;
                     y: 0;
-                    width: root.col-w;
-                    height: self.preferred-height;
-                    head := VerticalLayout {
-                        if TopicFeed.has-top: Header { }
-                        sort-anchor := Rectangle {
-                            height: TopicFeed.sorts.length > 0 ? 36px : 0px;
-                        }
-                    }
-
-                    if show-list: VerticalLayout {
-                        for row[i] in TopicFeed.rows: DynItem {
-                            media-viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
-                            item: row;
-                            tab: TopicFeed.card-tab;
-                            index: i;
-                        }
-                    }
-                    // 「查看折叠内容」（基线 `_buildFoldItem`）。
-                    if show-list && TopicFeed.fold != "": VerticalLayout {
-                        padding-top: 12px;
-                        Rectangle {
-                            height: 42px;
-                            background: fold-touch.has-hover ? Theme.on-surface.with-alpha(0.08) : Theme.outline.with-alpha(0.05);
-                            fold-touch := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    TopicFeed.unfold();
-                                }
+                    width: body.width;
+                    height: body.height;
+                    content-height: col.preferred-height + 64px + 72px;
+                    col := VerticalLayout {
+                        x: (body.width - root.col-w) / 2;
+                        y: 0;
+                        width: root.col-w;
+                        height: self.preferred-height;
+                        head := VerticalLayout {
+                            if TopicFeed.has-top: Header { }
+                            sort-anchor := Rectangle {
+                                height: TopicFeed.sorts.length > 0 ? 36px : 0px;
                             }
+                        }
 
-                            HorizontalLayout {
-                                alignment: center;
-                                Text {
-                                    text: TopicFeed.fold;
-                                    color: Theme.on-surface;
-                                    vertical-alignment: center;
+                        if show-list: VerticalLayout {
+                            for row[i] in TopicFeed.rows: DynItem {
+                                media-viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+                                item: row;
+                                tab: TopicFeed.card-tab;
+                                index: i;
+                            }
+                        }
+                        // 「查看折叠内容」（基线 `_buildFoldItem`）。
+                        if show-list && TopicFeed.fold != "": VerticalLayout {
+                            padding-top: 12px;
+                            Rectangle {
+                                height: 42px;
+                                background: fold-touch.has-hover ? Theme.on-surface.with-alpha(0.08) : Theme.outline.with-alpha(0.05);
+                                fold-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        TopicFeed.unfold();
+                                    }
                                 }
 
-                                Image {
-                                    source: @image-url("icons/chevron_right.svg");
-                                    colorize: Theme.on-surface;
-                                    width: 22px;
-                                    height: 22px;
-                                    y: (parent.height - self.height) / 2;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: TopicFeed.fold;
+                                        color: Theme.on-surface;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Image {
+                                        source: @image-url("icons/chevron_right.svg");
+                                        colorize: Theme.on-surface;
+                                        width: 22px;
+                                        height: 22px;
+                                        y: (parent.height - self.height) / 2;
+                                    }
                                 }
                             }
                         }
-                    }
-                    // 首屏加载中（基线 `dynSkeleton`）。
-                    if TopicFeed.phase == FeedPhase.loading: VerticalLayout {
-                        padding: 12px;
-                        spacing: 12px;
-                        for k in 3: Rectangle {
-                            height: 128px;
-                            Rectangle {
-                                x: 0;
-                                y: 0;
-                                width: 40px;
-                                height: 40px;
-                                border-radius: 20px;
-                                background: Theme.surface-container-highest;
-                            }
+                        // 首屏加载中（基线 `dynSkeleton`）。
+                        if TopicFeed.phase == FeedPhase.loading: VerticalLayout {
+                            padding: 12px;
+                            spacing: 12px;
+                            for k in 3: Rectangle {
+                                height: 128px;
+                                Rectangle {
+                                    x: 0;
+                                    y: 0;
+                                    width: 40px;
+                                    height: 40px;
+                                    border-radius: 20px;
+                                    background: Theme.surface-container-highest;
+                                }
 
-                            Rectangle {
-                                x: 50px;
-                                y: 6px;
-                                width: 120px;
-                                height: 12px;
-                                border-radius: 4px;
-                                background: Theme.surface-container-highest;
-                            }
+                                Rectangle {
+                                    x: 50px;
+                                    y: 6px;
+                                    width: 120px;
+                                    height: 12px;
+                                    border-radius: 4px;
+                                    background: Theme.surface-container-highest;
+                                }
 
-                            Rectangle {
-                                x: 0;
-                                y: 54px;
-                                width: parent.width;
-                                height: 60px;
-                                border-radius: 6px;
-                                background: Theme.surface-container-highest;
+                                Rectangle {
+                                    x: 0;
+                                    y: 54px;
+                                    width: parent.width;
+                                    height: 60px;
+                                    border-radius: 6px;
+                                    background: Theme.surface-container-highest;
+                                }
+                            }
+                        }
+                        // 出错 / 空（基线 `HttpError`）。
+                        if TopicFeed.phase != FeedPhase.loading && !show-list: EmptyState {
+                            height: 240px;
+                            text: TopicFeed.phase == FeedPhase.error ? TopicFeed.error : "没有数据";
+                            retry => {
+                                TopicFeed.retry();
                             }
                         }
                     }
-                    // 出错 / 空（基线 `HttpError`）。
-                    if TopicFeed.phase != FeedPhase.loading && !show-list: EmptyState {
-                        height: 240px;
-                        text: TopicFeed.phase == FeedPhase.error ? TopicFeed.error : "没有数据";
+
+                    if show-list: Footer {
+                        x: 0;
+                        y: col.preferred-height;
+                        width: body.width;
+                        height: 64px;
+                        footer: TopicFeed.footer;
+                        footer-error: TopicFeed.footer-error;
                         retry => {
                             TopicFeed.retry();
                         }
                     }
-                }
 
-                if show-list: Footer {
-                    x: 0;
-                    y: col.preferred-height;
-                    width: body.width;
-                    height: 64px;
-                    footer: TopicFeed.footer;
-                    footer-error: TopicFeed.footer-error;
-                    retry => {
-                        TopicFeed.retry();
+                    if TopicFeed.sorts.length > 0: PinnedHeader {
+                        x: col.x;
+                        width: col.width;
+                        height: sort-anchor.height;
+                        anchor-y: head.y + sort-anchor.y;
+                        content-y: list.content-y;
+                        SortBar { }
                     }
-                }
 
-                if TopicFeed.sorts.length > 0: PinnedHeader {
-                    x: col.x;
-                    width: col.width;
-                    height: sort-anchor.height;
-                    anchor-y: head.y + sort-anchor.y;
-                    content-y: list.content-y;
-                    SortBar { }
-                }
-
-                changed content-y => {
-                    root.maybe-load-more();
-                }
-                changed content-height => {
-                    root.maybe-load-more();
-                }
-                changed visible-height => {
-                    root.maybe-load-more();
+                    changed content-y => {
+                        root.maybe-load-more();
+                    }
+                    changed content-height => {
+                        root.maybe-load-more();
+                    }
+                    changed visible-height => {
+                        root.maybe-load-more();
+                    }
                 }
             }
 
@@ -563,56 +569,62 @@ export component TopicRcmdPage inherits Rectangle {
                 height: 3px;
                 background: Theme.primary.with-alpha(0.4);
             }
-            if TopicRcmd.phase == FeedPhase.ready && TopicRcmd.items.length > 0: ScrollView {
-                width: body.width;
-                height: body.height;
-                content-height: rcmd-col.preferred-height;
-                rcmd-col := VerticalLayout {
-                    x: (body.width - root.col-w) / 2;
-                    width: root.col-w;
-                    padding-top: 4px;
-                    padding-bottom: 16px;
-                    for t[i] in TopicRcmd.items: Rectangle {
-                        height: 56px;
-                        background: row-touch.has-hover ? Theme.hover-fill : transparent;
-                        row-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                TopicRcmd.open(i);
-                            }
-                        }
-
-                        VerticalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            alignment: center;
-                            spacing: 2px;
-                            HorizontalLayout {
-                                spacing: 5px;
-                                Text {
-                                    text: "#";
-                                    font-size: 16px;
-                                    font-weight: 700;
-                                    color: Theme.on-surface;
-                                    vertical-alignment: center;
-                                }
-
-                                Text {
-                                    text: t.name;
-                                    font-size: 14px;
-                                    color: Theme.on-surface;
-                                    overflow: elide;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
+            PullToRefresh {
+                at-top: !rcmd-list.visible || rcmd-list.content-y >= -0.5px;
+                refreshing: TopicRcmd.phase == FeedPhase.loading;
+                refresh => { TopicRcmd.retry(); }
+                rcmd-list := ScrollView {
+                    visible: TopicRcmd.phase == FeedPhase.ready && TopicRcmd.items.length > 0;
+                    width: body.width;
+                    height: body.height;
+                    content-height: rcmd-col.preferred-height;
+                    rcmd-col := VerticalLayout {
+                        x: (body.width - root.col-w) / 2;
+                        width: root.col-w;
+                        padding-top: 4px;
+                        padding-bottom: 16px;
+                        for t[i] in TopicRcmd.items: Rectangle {
+                            height: 56px;
+                            background: row-touch.has-hover ? Theme.hover-fill : transparent;
+                            row-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    TopicRcmd.open(i);
                                 }
                             }
 
-                            HorizontalLayout {
-                                padding-left: 23px;
-                                Text {
-                                    text: t.stat;
-                                    font-size: 12px;
-                                    color: Theme.outline;
+                            VerticalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                alignment: center;
+                                spacing: 2px;
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    Text {
+                                        text: "#";
+                                        font-size: 16px;
+                                        font-weight: 700;
+                                        color: Theme.on-surface;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: t.name;
+                                        font-size: 14px;
+                                        color: Theme.on-surface;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 23px;
+                                    Text {
+                                        text: t.stat;
+                                        font-size: 12px;
+                                        color: Theme.outline;
+                                    }
                                 }
                             }
                         }

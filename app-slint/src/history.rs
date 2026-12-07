@@ -583,6 +583,7 @@ fn publish(s: &State, which: Which) {
             let ui = app.global::<History>();
             ui.set_items(ModelRc::from(l.cards.clone()));
             ui.set_phase(l.phase);
+            ui.set_refreshing(l.loading && l.footer != FooterPhase::Loading);
             ui.set_error(l.error.as_str().into());
             ui.set_footer(l.footer);
             ui.set_footer_error(l.footer_error.as_str().into());

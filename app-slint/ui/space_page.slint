@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 import { PinnedHeader } from "scroll_header.slint";
 import { TabPager, TabStrip } from "tab_swipe.slint";
 // UP 主空间页骨架（#459，EPIC #352 模块 6）。照 Flutter `MemberPage` +
@@ -1043,113 +1044,127 @@ export component SpacePage inherits Rectangle {
         current: Space.tab;
         count: Space.tabs.length;
         select(i) => { Space.select-tab(i); }
-        sv := ScrollView {
-            width: pager.width;
-            height: pager.height;
-            content-height: max(content.preferred-height, self.visible-height);
-            content := VerticalLayout {
-                width: sv.width;
-                alignment: start;
-                if Space.has-card: Card {
-                    media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
-                    portrait: root.portrait;
-                }
-                if Space.profile-error != "": ErrorBanner { }
-
-                // 标签栏保留原位占高，实际控件写在内容层之上。
-                tab-anchor := Rectangle {
-                    height: Space.tabs.length > 1 ? 46px : 0px;
-                }
-
-                // 主页标签（#461）。
-                if Space.tab-params[Space.tab] == "home": Rectangle {
-                    height: max(240px, home.body-h);
-                    home := SpaceHomeBody {
-                        x: pager.active-offset;
-                        y: 0;
-                        w: sv.width;
-                        portrait: root.portrait;
-                        width: parent.width;
-                        height: parent.height;
-                    }
-                }
-
-                // 投稿标签（#462）。
-                if Space.tab-params[Space.tab] == "contribute": Rectangle {
-                    height: max(240px, video.body-h);
-                    video := SpaceVideoBody {
-                        x: pager.active-offset;
-                        y: 0;
-                        w: sv.width;
-                        width: parent.width;
-                        height: parent.height;
-                    }
-
-                    // 滚到第 n 张（定位、加载上一页后保持位置）。
-                    property <int> jump: SpaceVideo.jump-token;
-                    changed jump => {
-                        sv.content-y = max(min(0px, sv.visible-height - content.preferred-height), -(self.y + video.item-y(SpaceVideo.jump-index)));
-                    }
-                }
-
-                // 收藏 / 追番 / 课堂 / 小店（#465）。
-                if root.on-tabs: Rectangle {
-                    height: max(240px, tabs-body.body-h);
-                    tabs-body := SpaceTabsBody {
-                        x: pager.active-offset;
-                        y: 0;
-                        w: sv.width;
-                        width: parent.width;
-                        height: parent.height;
-                    }
-                }
-
-                // 动态（#499）：列宽同动态页，居中。
-                if root.on-dyn: Rectangle {
-                    height: max(240px, dyn-body.preferred-height);
-                    dyn-body := SpaceDynBody {
-                        media-viewport: MediaAnimation.clip-area(root.visible && root.on-dyn, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
-                        x: (parent.width - self.width) / 2 + pager.active-offset;
-                        y: 0;
-                        width: min(parent.width, 480px);
-                        view: SpaceDyn.space;
-                        card-tab: SpaceDyn.space-tab;
-                        which: 0;
-                    }
-                }
-
-                // 其余标签：基线没认出来的标签居中写标题。
-                if Space.tab-params[Space.tab] != "home" && Space.tab-params[Space.tab] != "contribute" && !root.on-tabs && !root.on-dyn: Rectangle {
-                    height: max(240px, sv.height - 46px);
-                    Text {
-                        y: 0;
-                        height: 120px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        text: Space.tabs.length == 0 ? "没有可显示的内容" : Space.tabs[Space.tab] + "\n这个标签还没迁移到这个版本";
-                        font-size: 14px;
-                        color: Theme.outline;
-                    }
+        PullToRefresh {
+            available: root.on-contribute || root.on-tabs || root.on-dyn;
+            at-top: sv.content-y >= -0.5px;
+            refreshing: root.on-contribute ? (SpaceVideo.prev-shown ? SpaceVideo.prev-loading : SpacePosts.active ? SpacePosts.refreshing : SpaceVideo.refreshing) : root.on-dyn ? SpaceDyn.space.refreshing : SpaceTabs.refreshing;
+            refresh => {
+                if root.on-contribute {
+                    if SpaceVideo.prev-shown { SpaceVideo.load-prev(); } else { SpaceVideo.refresh(); }
+                } else if root.on-dyn {
+                    SpaceDyn.refresh(0);
+                } else if root.on-tabs {
+                    SpaceTabs.refresh();
                 }
             }
-            if Space.tabs.length > 1: PinnedHeader {
-                width: content.width;
-                height: tab-anchor.height;
-                anchor-y: tab-anchor.y;
-                content-y: sv.content-y;
-                background: Theme.surface;
-                TabStrip {
-                    labels: Space.tabs;
-                    current: Space.tab;
-                    position: pager.position;
-                    side-padding: 0px;
-                    select(i) => { Space.select-tab(i); }
-                }
+            sv := ScrollView {
+                width: pager.width;
+                height: pager.height;
+                content-height: max(content.preferred-height, self.visible-height);
+                content := VerticalLayout {
+                    width: sv.width;
+                    alignment: start;
+                    if Space.has-card: Card {
+                        media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+                        portrait: root.portrait;
+                    }
+                    if Space.profile-error != "": ErrorBanner { }
 
-                Rectangle {
-                    y: parent.height - 1px;
-                    height: 1px;
-                    background: Theme.outline.with-alpha(0.2);
+                    // 标签栏保留原位占高，实际控件写在内容层之上。
+                    tab-anchor := Rectangle {
+                        height: Space.tabs.length > 1 ? 46px : 0px;
+                    }
+
+                    // 主页标签（#461）。
+                    if Space.tab-params[Space.tab] == "home": Rectangle {
+                        height: max(240px, home.body-h);
+                        home := SpaceHomeBody {
+                            x: pager.active-offset;
+                            y: 0;
+                            w: sv.width;
+                            portrait: root.portrait;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                    }
+
+                    // 投稿标签（#462）。
+                    if Space.tab-params[Space.tab] == "contribute": Rectangle {
+                        height: max(240px, video.body-h);
+                        video := SpaceVideoBody {
+                            x: pager.active-offset;
+                            y: 0;
+                            w: sv.width;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+
+                        // 滚到第 n 张（定位、加载上一页后保持位置）。
+                        property <int> jump: SpaceVideo.jump-token;
+                        changed jump => {
+                            sv.content-y = max(min(0px, sv.visible-height - content.preferred-height), -(self.y + video.item-y(SpaceVideo.jump-index)));
+                        }
+                    }
+
+                    // 收藏 / 追番 / 课堂 / 小店（#465）。
+                    if root.on-tabs: Rectangle {
+                        height: max(240px, tabs-body.body-h);
+                        tabs-body := SpaceTabsBody {
+                            x: pager.active-offset;
+                            y: 0;
+                            w: sv.width;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                    }
+
+                    // 动态（#499）：列宽同动态页，居中。
+                    if root.on-dyn: Rectangle {
+                        height: max(240px, dyn-body.preferred-height);
+                        dyn-body := SpaceDynBody {
+                            media-viewport: MediaAnimation.clip-area(root.visible && root.on-dyn, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+                            x: (parent.width - self.width) / 2 + pager.active-offset;
+                            y: 0;
+                            width: min(parent.width, 480px);
+                            view: SpaceDyn.space;
+                            card-tab: SpaceDyn.space-tab;
+                            which: 0;
+                        }
+                    }
+
+                    // 其余标签：基线没认出来的标签居中写标题。
+                    if Space.tab-params[Space.tab] != "home" && Space.tab-params[Space.tab] != "contribute" && !root.on-tabs && !root.on-dyn: Rectangle {
+                        height: max(240px, sv.height - 46px);
+                        Text {
+                            y: 0;
+                            height: 120px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            text: Space.tabs.length == 0 ? "没有可显示的内容" : Space.tabs[Space.tab] + "\n这个标签还没迁移到这个版本";
+                            font-size: 14px;
+                            color: Theme.outline;
+                        }
+                    }
+                }
+                if Space.tabs.length > 1: PinnedHeader {
+                    width: content.width;
+                    height: tab-anchor.height;
+                    anchor-y: tab-anchor.y;
+                    content-y: sv.content-y;
+                    background: Theme.surface;
+                    TabStrip {
+                        labels: Space.tabs;
+                        current: Space.tab;
+                        position: pager.position;
+                        side-padding: 0px;
+                        select(i) => { Space.select-tab(i); }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.outline.with-alpha(0.2);
+                    }
                 }
             }
         }

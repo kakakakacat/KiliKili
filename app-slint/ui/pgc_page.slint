@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 首页「番剧」「影视」标签（#343），对应 Flutter 的 `PgcPage`：两个标签共用
 // 这一个页面，只靠 Rust 给的 `has-timeline` 区分（表在
 // bili_domain::pgc_home）。
@@ -45,6 +46,7 @@ export struct PgcTabView {
     // 第一次露面过没有。Rust 据此只在第一次露面时发请求。
     visited: bool,
     has-timeline: bool,
+    refreshing: bool,
     phase: FeedPhase,
     error: string,
     footer: FooterPhase,
@@ -360,7 +362,12 @@ component Timeline inherits Rectangle {
     }
 }
 
-export component PgcPage inherits Rectangle {
+export component PgcPage inherits PullToRefresh {
+    available: root.tab.phase != FeedPhase.loading;
+    at-top: list.content-y >= -1px;
+    refreshing: root.tab.refreshing || (root.tab.has-timeline && root.tab.timeline-phase == FeedPhase.loading);
+    refresh => { PgcFeed.refresh(root.index); }
+
     in property <PgcTabView> tab;
     // 0 = 番剧，1 = 影视；回调带着它回 Rust。
     in property <int> index;

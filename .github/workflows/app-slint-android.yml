@@ -11,11 +11,11 @@
 #
 # 经 build.yml 带 tag 调用时出正式包：不带 `.dev` 后缀，用 Android 发布密钥签
 # （与 Flutter 版同一套 secrets / variable，docs/release/SIGNING.md §6），核对证书
-# 指纹与应用 ID 后上传到那个 tag 的 Release。应用 ID 在 #454 下线 Flutter 前仍是
-# `io.github.kakacat.kilikili.slint`（与 Flutter 版并存），那时改回原 ID。
+# 指纹与应用 ID 后上传到那个 tag 的 Release。正式包沿用 Flutter 原应用 ID
+# `io.github.kakacat.kilikili`，才能在 #453 正式版回归时完成 #451 原地升级。
 #
 # versionCode 取提交数（tool/slint-release-env.sh），单调递增，且大于 Flutter
-# 0.1.0 的 versionCode（同样是提交数），#454 改回原 ID 后能覆盖升级。
+# 0.1.0 的 versionCode（同样是提交数），正式版可覆盖升级。
 name: app-slint-android
 
 on:
@@ -142,7 +142,7 @@ jobs:
       - name: 核对 Android APK 签名
         env:
           ANDROID_SIGNING_CERT_SHA256: ${{ env.RELEASE == 'true' && vars.ANDROID_RELEASE_CERT_SHA256 || vars.ANDROID_CI_CERT_SHA256 }}
-          ANDROID_EXPECTED_PACKAGE: ${{ env.RELEASE == 'true' && 'io.github.kakacat.kilikili.slint' || 'io.github.kakacat.kilikili.slint.dev' }}
+          ANDROID_EXPECTED_PACKAGE: ${{ env.RELEASE == 'true' && 'io.github.kakacat.kilikili' || 'io.github.kakacat.kilikili.slint.dev' }}
         run: python3 tool/android-signing.py verify app-slint/android/app/build/outputs/apk/release/app-release.apk
 
       # 验证包名里带 commit 方便对照；正式包按版本名，与桌面三端同一规则。

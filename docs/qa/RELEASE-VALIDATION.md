@@ -275,7 +275,8 @@ macOS 使用完整宿主，Android / iOS 使用独立探针；不可将探针安
 ### Slint Android 正式工程（#448）
 
 APK 由 `app-slint/android-build.sh` 打（本机或手动触发 `app-slint-android.yml`），
-应用 ID `io.github.kakacat.kilikili.slint.dev`，与 Flutter 版并存。第一段接了
+验证包的应用 ID 为 `io.github.kakacat.kilikili.slint.dev`，与 Flutter 版并存；
+正式签名包沿用 `io.github.kakacat.kilikili`，供 F11 原地升级。第一段接了
 打包、日志、私有目录、剪贴板、返回键和极验 WebView；第二段接了 libmpv（与
 Flutter 版同一份 media_kit 构建）与播放的前后台；第三段接了系统分享、文件选择、
 横竖屏与全屏、常亮、画中画、外部链接与正式签名（SL22）。

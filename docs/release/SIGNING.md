@@ -366,10 +366,9 @@ release 构建在 `preReleaseBuild` 阶段失败，不在 Gradle 配置阶段阻
 **Slint 版（#448）沿用同两套身份**，不另建密钥：`app-slint-android.yml` 直接
 dispatch 时用验证密钥签 `io.github.kakacat.kilikili.slint.dev`；经 `build.yml`
 勾 `build_android_slint` 并带 `tag` 时用发布密钥签
-`io.github.kakacat.kilikili.slint`，签前签后同样由 `tool/android-signing.py`
-核对指纹与应用 ID，再传进 Release。#454 下线 Flutter 时应用 ID 改回
-`io.github.kakacat.kilikili`，届时同一把发布密钥让 Flutter 0.1.0 的用户能原地
-升级（versionCode 都是提交数，Slint 版更大）。
+`io.github.kakacat.kilikili`，签前签后同样由 `tool/android-signing.py`
+核对指纹与应用 ID，再传进 Release。正式版须在 #453 回归时覆盖 Flutter
+0.1.0 并迁移 Hive（#451）；同一把发布密钥和更大的 versionCode 支持原地升级。
 
 ---
 

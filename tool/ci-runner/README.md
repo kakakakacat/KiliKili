@@ -1,0 +1,60 @@
+# cpu001 自托管 runner（#736）
+
+KiliKili 的自托管 GitHub Actions runner，跑在内网 cpu001（`kakacat@192.168.0.2`，
+96 核 / 125G）上。接替 #690 的笔记本 runner（2026-12-07 已从仓库注销）。
+
+## 哪些 job 跑在这里
+
+`runs-on` 里写了 `self-hosted, Linux, X64` 分支的 job，**只在本仓库触发时**才会派过来：
+
+| workflow | 什么时候用自托管 |
+|---|---|
+| `rust.yml`、`proto.yml`、`ci.yml` 的 gate | main 的 push / 定时 / 手动 |
+| `app-slint.yml` | 同上，**加上本仓库分支提的 PR** |
+| `linux_x64.yml`、`app-slint-android.yml` | 本仓库的手动触发 |
+
+fork 来的 PR 一律走托管 runner：仓库公开，不让未受信代码上内网机器。
+
+## 机器上的布局
+
+宿主是 Ubuntu 18.04，没有 sudo，用户 `kakacat` 自己起一套 rootless Docker。全部在
+`/mnt/disk1/kakacat`：
+
+```
+bin/start-docker.sh   起 rootless dockerd（crontab @reboot 调它）
+bin/slirp4netns       rootless 网络用（宿主没装，放的是官方静态二进制 v1.3.1）
+run/                  dockerd 的 XDG_RUNTIME_DIR：没开 linger，不能用 /run/user
+docker-data/          镜像与容器
+runner/               本目录的 Dockerfile、entrypoint.sh
+runner/data<N>/       第 N 个实例的 /runner（程序、凭据、工作区、常驻 target）
+runner/cache/         实例共用的 /cache（rustup、cargo、Android SDK）
+```
+
+用 docker 前先 `export DOCKER_HOST=unix:///mnt/disk1/kakacat/run/docker.sock`。
+
+## 资源
+
+宿主是 cgroup v1，rootless 下 `--cpus` / `--memory` 不生效。runner 以 `nice -n 19`
+运行，CPU 让给机器上的其他任务（每天 05:00 有 gigglepal 打包，峰值约 102G 内存）；
+不限核、不限内存是有意的取舍。如果出现内存不够或打包变慢，可以选择绑核（taskset）、
+限 `CARGO_BUILD_JOBS`，或在打包时段停掉 runner。
+
+## 重建镜像 / 加减实例
+
+```bash
+# 在 cpu001 上
+export DOCKER_HOST=unix:///mnt/disk1/kakacat/run/docker.sock
+cd /mnt/disk1/kakacat/runner && docker build -t kilikili-runner:latest .
+
+# 第 N 个实例（已注册过的实例重建容器不需要 token，凭据在 dataN 里）
+docker rm -f kilikili-runner-N
+docker run -d --name kilikili-runner-N --restart unless-stopped \
+  --env-file <(printf 'RUNNER_TOKEN=%s\nRUNNER_URL=https://github.com/kakakakacat/KiliKili\nRUNNER_NAME=cpu001-N\n' "$TOKEN") \
+  -v $PWD/dataN:/runner -v $PWD/cache:/cache kilikili-runner:latest
+```
+
+第 1 个实例当初注册名是 `cpu001`（不是 `cpu001-1`），其余是 `cpu001-2`、`cpu001-3`。
+
+`TOKEN` 只在首次注册时要：在本机 `gh api -X POST repos/kakakakacat/KiliKili/actions/runners/registration-token -q .token`。
+
+注销一个实例：GitHub 上删掉对应 runner，再 `docker rm -f` 并删掉 `dataN`。

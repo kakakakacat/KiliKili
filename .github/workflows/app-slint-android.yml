@@ -24,7 +24,14 @@ concurrency:
 jobs:
   apk:
     name: Slint Android APK
-    runs-on: ubuntu-latest
+    # 本仓库的运行跑 cpu001 自托管 runner（#736），同 app-slint.yml。那边的
+    # Android SDK（cmdline-tools + 下面这版 NDK）在 runner 共享缓存里，
+    # ANDROID_HOME 由镜像给出（tool/ci-runner/）。
+    runs-on: >-
+      ${{ github.repository == 'kakakakacat/KiliKili' &&
+        (github.event_name != 'pull_request' ||
+         github.event.pull_request.head.repo.full_name == github.repository) &&
+        fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-latest' }}
     env:
       # 与 app-slint/android/app/build.gradle.kts、android-build.sh 同一版。
       NDK_VERSION: 30.0.16248370
@@ -42,9 +49,10 @@ jobs:
 
       # runner 自带 SDK 与 cmdline-tools，但没有这一版 NDK。用 sdkmanager 装，
       # 版本号精确到 build，和本机 / Gradle 钉的那版逐字一致。
+      # 自托管 runner 上装过一次就留在共享缓存里，不再重装。
       - name: Install Android NDK
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+          [ -d "$ANDROID_HOME/ndk/$NDK_VERSION" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       # rust-toolchain.toml 钉了版本，目标要装在那一版上，所以在 app-slint 里装。
@@ -55,9 +63,13 @@ jobs:
           rustup target add aarch64-linux-android
 
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: app-slint
           key: android
+
+      - name: Persist target on self-hosted runner
+        run: bash tool/ci-persist-target.sh app-slint
 
       - name: 配置 Android 验证签名
         env:
@@ -87,3 +99,9 @@ jobs:
           name: Slint_Android_arm64-v8a
           path: KiliKili_slint_android_*_arm64-v8a.apk
           retention-days: 2
+
+      # 自托管 runner 不会在 job 之间整机重置：签名 keystore 用完即删，
+      # 不留给下一个 job（下次 checkout 的 git clean 也会删，但那要等到下一个 job）。
+      - name: 清理签名材料
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        run: rm -f app-slint/android/app/key.jks app-slint/android/key.properties

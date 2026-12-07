@@ -27,6 +27,7 @@ import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { LiveSend, LiveSendLayer } from "live_send.slint";
 import { LiveRank, LiveRankLayer } from "live_rank.slint";
+import { ScrollDirection, ScrollDirectionTracker } from "scroll_direction.slint";
 
 // 一张醒目留言卡片（#568，基线 `superchat_card.dart` 的 `_build`）。颜色、倒计时、
 // 开始时间都由 Rust 算好（src/live_room/superchat.rs）。
@@ -573,11 +574,10 @@ component ChatPanel inherits Rectangle {
     in property <bool> show-input: true;
     in property <bool> pp;
     property <length> input-height: show-input ? 54px : 0px;
-    property <length> last-y;
 
     function to-bottom() {
         list.content-y = min(0px, list.height - list.content-height);
-        root.last-y = list.content-y;
+        direction.reset();
     }
     property <int> scroll-request: LiveRoom.chat-scroll;
     changed scroll-request => {
@@ -585,6 +585,16 @@ component ChatPanel inherits Rectangle {
     }
     init => {
         root.to-bottom();
+    }
+
+    direction := ScrollDirectionTracker {
+        content-y: list.content-y;
+        scroll-range: max(0px, list.content-height - list.height);
+        moved(value) => {
+            // 基线往上翻暂停自动滚动，往下翻到离底部 100 以内再恢复。
+            LiveRoom.chat-scrolled(value == ScrollDirection.toward-start,
+                list.content-height - list.height + list.content-y <= 100px);
+        }
     }
 
     // 聊天页与醒目留言页（#568，基线 `PageView`）：左右滑动切换。
@@ -607,9 +617,7 @@ component ChatPanel inherits Rectangle {
                 visible: swipe.page-shown(0);
                 content-height: rows.preferred-height;
                 flicked => {
-                    // 基线 `listener`：往上翻就停住自动滚动；往下翻到离底部 100 以内再恢复。
-                    LiveRoom.chat-scrolled(self.content-y > root.last-y, self.content-height - self.height + self.content-y <= 100px);
-                    root.last-y = self.content-y;
+                    direction.user-scrolled();
                 }
                 rows := VerticalLayout {
                     width: list.width;

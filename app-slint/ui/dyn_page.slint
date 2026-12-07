@@ -1,3 +1,4 @@
+import { TabPager, TabStrip } from "tab_swipe.slint";
 // 动态页①（#490，EPIC #353 模块 7）：骨架、类型标签与关注动态流的基础卡片。
 // 对照 Flutter `lib/pages/dynamics/view.dart`、`dynamics_tab/view.dart` 与
 // `dynamics/widgets/{dynamic_panel,author_panel,content_panel,rich_node_panel,
@@ -153,6 +154,7 @@ export struct DynTabView {
 export global DynFeed {
     // ---- Rust 写入 ----
     in property <[DynTabView]> tabs;
+    in property <[string]> tab-labels;
     // 没登录：各标签显示「登录后查看关注动态」+「去登录」（基线 `_emptyState`）。
     in property <bool> logged-in;
     // 动态未读数（入口按钮上的数字，基线 `dynCount`）。
@@ -1431,47 +1433,6 @@ component DynList inherits Rectangle {
 
 // 内容筛选标签（稿：文字 14 / 20，选中主色 Bold，文字下 27 处 34 × 2 的
 // 下划线，左对齐）。点按区比文字高一些。
-component DynTab inherits Rectangle {
-    in property <string> text;
-    in property <bool> selected;
-    callback clicked();
-    width: label.preferred-width;
-    height: 32px;
-    label := Text {
-        x: 0;
-        y: 0;
-        height: 20px;
-        text: root.text;
-        font-size: 14px;
-        font-weight: root.selected ? 700 : 500;
-        color: root.selected ? Design.accent : Design.text-primary;
-        vertical-alignment: center;
-        animate color { duration: 100ms; }
-    }
-
-    Rectangle {
-        x: 0;
-        y: 27px;
-        width: 34px;
-        height: 2px;
-        border-radius: 1px;
-        background: Design.accent;
-        opacity: root.selected ? 1 : 0;
-        animate opacity { duration: 120ms; }
-    }
-
-    TouchArea {
-        x: -10px;
-        y: -8px;
-        width: parent.width + 20px;
-        height: parent.height + 8px;
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
 // 桌面右栏下方的一行（稿：行高 46，图标 19 在 x20，文字 x54 14 / 22，箭头 16
 // 在 x420；行间分隔线从 x54 起）。
 component UtilityRow inherits Rectangle {
@@ -1784,24 +1745,27 @@ export component DynPage inherits Rectangle {
         // 能左右拖。
         if !root.guest: Rectangle {
             height: 32px;
-            tab-strip := Flickable {
+            TabStrip {
                 x: root.margin;
                 width: parent.width - 2 * root.margin;
                 height: 32px;
-                viewport-width: max(self.width, tab-row.preferred-width);
-                viewport-height: self.height;
-                tab-row := HorizontalLayout {
-                    height: tab-strip.height;
-                    spacing: 40px;
-                    alignment: start;
-                    for t[i] in DynFeed.tabs: DynTab {
-                        text: t.label;
-                        selected: i == DynFeed.current;
-                        clicked => {
-                            DynFeed.select(i);
-                        }
-                    }
-                }
+                labels: DynFeed.tab-labels;
+                current: DynFeed.current;
+                position: pager.position;
+                side-padding: 0px;
+                spacing: 40px;
+                item-padding: 0px;
+                selected-color: Design.accent;
+                unselected-color: Design.text-primary;
+                selected-weight: 700;
+                unselected-weight: 500;
+                indicator-color: Design.accent;
+                indicator-width: 34px;
+                indicator-height: 2px;
+                indicator-bottom: 3px;
+                text-height: 20px;
+                hover-fill: transparent;
+                select(i) => { DynFeed.select(i); }
             }
 
             Rectangle {
@@ -1845,51 +1809,62 @@ export component DynPage inherits Rectangle {
             }
             // 五个标签都常驻（visible 切换）：切回来时列表与滚动位置还在
             // （基线 keepAlive）。
-            body := Rectangle {
+            pager := TabPager {
                 horizontal-stretch: 1;
-                l0 := DynList {
-                    visible: DynFeed.current == 0;
-                    view: DynFeed.tabs[0];
-                    tab: 0;
-                    compact: root.compact;
-                    side-pad: root.wide ? 0px : root.margin;
-                    bottom-reserve: root.bottom-reserve;
-                }
+                count: DynFeed.tabs.length;
+                current: DynFeed.current;
+                select(i) => { DynFeed.select(i); }
+                body := Rectangle {
+                    clip: true;
+                    l0 := DynList {
+                        x: pager.page-x(0);
+                        visible: pager.page-shown(0);
+                        view: DynFeed.tabs[0];
+                        tab: 0;
+                        compact: root.compact;
+                        side-pad: root.wide ? 0px : root.margin;
+                        bottom-reserve: root.bottom-reserve;
+                    }
 
-                l1 := DynList {
-                    visible: DynFeed.current == 1;
-                    view: DynFeed.tabs[1];
-                    tab: 1;
-                    compact: root.compact;
-                    side-pad: root.wide ? 0px : root.margin;
-                    bottom-reserve: root.bottom-reserve;
-                }
+                    l1 := DynList {
+                        x: pager.page-x(1);
+                        visible: pager.page-shown(1);
+                        view: DynFeed.tabs[1];
+                        tab: 1;
+                        compact: root.compact;
+                        side-pad: root.wide ? 0px : root.margin;
+                        bottom-reserve: root.bottom-reserve;
+                    }
 
-                l2 := DynList {
-                    visible: DynFeed.current == 2;
-                    view: DynFeed.tabs[2];
-                    tab: 2;
-                    compact: root.compact;
-                    side-pad: root.wide ? 0px : root.margin;
-                    bottom-reserve: root.bottom-reserve;
-                }
+                    l2 := DynList {
+                        x: pager.page-x(2);
+                        visible: pager.page-shown(2);
+                        view: DynFeed.tabs[2];
+                        tab: 2;
+                        compact: root.compact;
+                        side-pad: root.wide ? 0px : root.margin;
+                        bottom-reserve: root.bottom-reserve;
+                    }
 
-                l3 := DynList {
-                    visible: DynFeed.current == 3;
-                    view: DynFeed.tabs[3];
-                    tab: 3;
-                    compact: root.compact;
-                    side-pad: root.wide ? 0px : root.margin;
-                    bottom-reserve: root.bottom-reserve;
-                }
+                    l3 := DynList {
+                        x: pager.page-x(3);
+                        visible: pager.page-shown(3);
+                        view: DynFeed.tabs[3];
+                        tab: 3;
+                        compact: root.compact;
+                        side-pad: root.wide ? 0px : root.margin;
+                        bottom-reserve: root.bottom-reserve;
+                    }
 
-                l4 := DynList {
-                    visible: DynFeed.current == 4;
-                    view: DynFeed.tabs[4];
-                    tab: 4;
-                    compact: root.compact;
-                    side-pad: root.wide ? 0px : root.margin;
-                    bottom-reserve: root.bottom-reserve;
+                    l4 := DynList {
+                        x: pager.page-x(4);
+                        visible: pager.page-shown(4);
+                        view: DynFeed.tabs[4];
+                        tab: 4;
+                        compact: root.compact;
+                        side-pad: root.wide ? 0px : root.margin;
+                        bottom-reserve: root.bottom-reserve;
+                    }
                 }
             }
 

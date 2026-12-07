@@ -1,3 +1,4 @@
+import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 稍后再看页与稍后再看搜索页（#423，EPIC #351 模块 5）。照 Flutter
 // `LaterPage`（「全部 / 未看完」两个标签带计数、排序「最近添加 / 最早添加」、
 // 「清空」菜单：失效 / 看完 / 全部、卡片右下角的移除、长按 / 右键多选：
@@ -586,18 +587,13 @@ export component LaterPage inherits Rectangle {
 
         Rectangle {
             height: 47px;
-            HorizontalLayout {
-                for t[i] in Later.tabs: Rectangle {
-                    horizontal-stretch: 1;
-                    Tab {
-                        width: parent.width;
-                        text: t;
-                        selected: i == Later.current-tab;
-                        clicked => {
-                            Later.select-tab(i);
-                        }
-                    }
-                }
+            TabStrip {
+                labels: Later.tabs;
+                current: Later.current-tab;
+                position: pager.position;
+                fill: true;
+                side-padding: 0px;
+                select(i) => { Later.select-tab(i); }
             }
 
             Rectangle {
@@ -607,27 +603,37 @@ export component LaterPage inherits Rectangle {
             }
         }
 
-        LaterGrid {
-            items: Later.items;
-            phase: Later.phase;
-            error: Later.error;
-            footer: Later.footer;
-            footer-error: Later.footer-error;
-            scroll-token: Later.scroll-token;
-            load-more => {
-                Later.load-more();
-            }
-            retry => {
-                Later.retry();
-            }
-            clicked(i) => {
-                Later.clicked(i);
-            }
-            long-pressed(i) => {
-                Later.long-pressed(i);
-            }
-            remove(i) => {
-                Later.remove(i);
+        pager := TabPager {
+            vertical-stretch: 1;
+            count: Later.tabs.length;
+            current: Later.current-tab;
+            available: !Later.selecting;
+            select(i) => { Later.select-tab(i); }
+            ActiveTabPage {
+                offset: pager.active-offset;
+                LaterGrid {
+                    items: Later.items;
+                    phase: Later.phase;
+                    error: Later.error;
+                    footer: Later.footer;
+                    footer-error: Later.footer-error;
+                    scroll-token: Later.scroll-token;
+                    load-more => {
+                        Later.load-more();
+                    }
+                    retry => {
+                        Later.retry();
+                    }
+                    clicked(i) => {
+                        Later.clicked(i);
+                    }
+                    long-pressed(i) => {
+                        Later.long-pressed(i);
+                    }
+                    remove(i) => {
+                        Later.remove(i);
+                    }
+                }
             }
         }
     }

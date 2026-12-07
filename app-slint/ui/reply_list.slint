@@ -509,51 +509,54 @@ component SortChip inherits Rectangle {
     }
 }
 
+export component ReplySortBar inherits HorizontalLayout {
+    padding-left: 12px;
+    padding-right: 12px;
+    height: 44px;
+    spacing: 4px;
+    alignment: start;
+    Text {
+        text: ReplyFeed.hot ? "热门评论" : "最新评论";
+        color: Theme.on-surface;
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+
+    SortChip {
+        y: (parent.height - self.height) / 2;
+        text: "按热度";
+        selected: ReplyFeed.hot;
+        clicked => {
+            ReplyFeed.hot = true;
+            ReplyFeed.set-hot(true);
+        }
+    }
+
+    SortChip {
+        y: (parent.height - self.height) / 2;
+        text: "按时间";
+        selected: !ReplyFeed.hot;
+        clicked => {
+            ReplyFeed.hot = false;
+            ReplyFeed.set-hot(false);
+        }
+    }
+}
+
 // 根评论列表或一楼的楼中楼。放在外面的 ScrollView 里，自己不滚——详情页
 // 的播放区、标签与评论共用一条滚动（基线同）。翻页由外面按滚动位置调。
 export component ReplyList inherits VerticalLayout {
+    in property <bool> show-sort: true;
     alignment: start;
 
     if !ReplyFeed.thread-open: VerticalLayout {
         alignment: start;
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            height: 44px;
-            spacing: 4px;
-            alignment: start;
-            Text {
-                text: ReplyFeed.hot ? "热门评论" : "最新评论";
-                color: Theme.on-surface;
-                font-size: 14px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-
-            SortChip {
-                y: (parent.height - self.height) / 2;
-                text: "按热度";
-                selected: ReplyFeed.hot;
-                clicked => {
-                    ReplyFeed.hot = true;
-                    ReplyFeed.set-hot(true);
-                }
-            }
-
-            SortChip {
-                y: (parent.height - self.height) / 2;
-                text: "按时间";
-                selected: !ReplyFeed.hot;
-                clicked => {
-                    ReplyFeed.hot = false;
-                    ReplyFeed.set-hot(false);
-                }
-            }
-        }
+        if root.show-sort: ReplySortBar { }
 
         // 发评论入口（基线是右下角的悬浮按钮；这里跟着列表走，放在表头下）。
         Rectangle {

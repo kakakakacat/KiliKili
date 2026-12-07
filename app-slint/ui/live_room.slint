@@ -1,3 +1,4 @@
+import { TabPager } from "tab_swipe.slint";
 // 直播间（#566，EPIC #355 模块 9 的第一单）：页面骨架、房间信息与直播播放。
 // 对应 Flutter `lib/pages/live_room/view.dart`（`_buildAppBar`、`_buildBodyH`、
 // `_buildPH` / `_buildPP`）与 `widgets/header_control.dart` 的「切换路线」。
@@ -587,48 +588,50 @@ component ChatPanel inherits Rectangle {
     }
 
     // 聊天页与醒目留言页（#568，基线 `PageView`）：左右滑动切换。
-    swipe := SwipeGestureHandler {
+    swipe := TabPager {
         x: 0;
         y: 0;
         width: root.width;
         height: max(0px, root.height - root.input-height - 12px);
-        enabled: LiveRoom.show-sc;
-        handle-swipe-left: !LiveRoom.sc-page;
-        handle-swipe-right: LiveRoom.sc-page;
-        swiped => {
-            LiveRoom.sc-page = self.current-position.x < self.pressed-position.x;
-        }
-        list := Flickable {
-            x: 0;
-            y: 0;
-            width: swipe.width;
-            height: swipe.height;
-            visible: !LiveRoom.sc-page;
-            content-height: rows.preferred-height;
-            flicked => {
-                // 基线 `listener`：往上翻就停住自动滚动；往下翻到离底部 100 以内再恢复。
-                LiveRoom.chat-scrolled(self.content-y > root.last-y, self.content-height - self.height + self.content-y <= 100px);
-                root.last-y = self.content-y;
-            }
-            rows := VerticalLayout {
-                width: list.width;
-                alignment: start;
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 8px;
-                for row[i] in LiveRoom.chat: ChatEntry {
-                    item: row;
-                    index: i;
-                    pp: root.pp;
+        available: LiveRoom.show-sc;
+        current: LiveRoom.sc-page ? 1 : 0;
+        count: 2;
+        select(i) => { LiveRoom.sc-page = i == 1; }
+        Rectangle {
+            clip: true;
+            list := Flickable {
+                x: swipe.page-x(0);
+                y: 0;
+                width: swipe.width;
+                height: swipe.height;
+                visible: swipe.page-shown(0);
+                content-height: rows.preferred-height;
+                flicked => {
+                    // 基线 `listener`：往上翻就停住自动滚动；往下翻到离底部 100 以内再恢复。
+                    LiveRoom.chat-scrolled(self.content-y > root.last-y, self.content-height - self.height + self.content-y <= 100px);
+                    root.last-y = self.content-y;
+                }
+                rows := VerticalLayout {
+                    width: list.width;
+                    alignment: start;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    for row[i] in LiveRoom.chat: ChatEntry {
+                        item: row;
+                        index: i;
+                        pp: root.pp;
+                    }
                 }
             }
-        }
 
-        if LiveRoom.show-sc && LiveRoom.sc-page: ScPanel {
-            x: 0;
-            y: 0;
-            width: swipe.width;
-            height: swipe.height;
+            if LiveRoom.show-sc: ScPanel {
+                x: swipe.page-x(1);
+                visible: swipe.page-shown(1);
+                y: 0;
+                width: swipe.width;
+                height: swipe.height;
+            }
         }
     }
 

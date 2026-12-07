@@ -1,3 +1,5 @@
+import { TabPager, TabStrip } from "tab_swipe.slint";
+export { TabSwipeSettings, TabBounds } from "tab_swipe.slint";
 // KiliKili 的 Slint 宿主入口：首页（RFC §7.2 模块 1，#334）、搜索
 // （模块 2，#362 / #364）与视频详情（模块 3，#369）。
 //
@@ -297,43 +299,6 @@ component HomeTopBar inherits Rectangle {
         y: (parent.height - self.height) / 2;
         clicked => {
             root.mine();
-        }
-    }
-}
-
-// 频道栏的一项（设计稿：Tab 14 / 20 Medium，选中用强调色，下面 18 × 2 /
-// 20 × 2 的短条）。左右各带 10 的点按余量。
-component ChannelTab inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected;
-    in property <bool> compact;
-    callback clicked();
-    width: label-text.preferred-width + 20px;
-    label-text := Text {
-        y: root.compact ? 10px : 12px;
-        height: Type.tab.line;
-        text: root.label;
-        color: root.selected ? Design.accent : Design.text-primary;
-        font-size: Type.tab.size;
-        font-weight: Type.tab.weight;
-        vertical-alignment: center;
-        animate color { duration: 100ms; }
-    }
-
-    Rectangle {
-        y: root.compact ? 35px : 38px;
-        width: root.compact ? 18px : 20px;
-        height: 2px;
-        border-radius: 1px;
-        background: Design.accent;
-        opacity: root.selected ? 1 : 0;
-        animate opacity { duration: 120ms; }
-    }
-
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
         }
     }
 }
@@ -749,54 +714,9 @@ export component AppWindow inherits Window {
             // 番剧 / 影视同理：第一次露面才请求，Rust 侧对已露面的什么也不做。
             PgcFeed.select(current-tab - 4);
         }
-        // 标签栏放不下时跟着翻页滚：按标签序号在可滚范围里等比例取位置，
-        // 当前标签始终露在视口里。
-        if tab-strip.viewport-width > tab-strip.width {
-            tab-strip.viewport-x = -(tab-strip.viewport-width - tab-strip.width) * current-tab / (tabs.length - 1);
-        }
     }
 
     property <[string]> tabs: ["直播", "推荐", "热门", "分区", "番剧", "影视"];
-    // 首页翻页（见页面那里的说明）。`home-base` 是当前标签的位置（以页为
-    // 单位），带动画：点标签、翻页时整排滑过去。松手那一刻手指已经把整排拖
-    // 开了 dx，翻页动画得从那里接着走、不能先跳回去：`home-jump - home-glide`
-    // 先一步到 dx、再缓动回 0（Slint 的 animate 做不到先跳后动，拆成两个量；
-    // glide 只增不归零，无所谓）。
-    property <float> home-base: current-tab;
-    animate home-base {
-        duration: 300ms;
-        easing: cubic-bezier(0.2, 0.0, 0.0, 1.0);
-    }
-    property <length> home-jump;
-    property <length> home-glide;
-    animate home-glide {
-        duration: 300ms;
-        easing: cubic-bezier(0.2, 0.0, 0.0, 1.0);
-    }
-    // 手指拖动量；两头没有页可翻时不让拖出去。
-    property <length> home-drag: !home-swipe.swiping ? 0px
-        : current-tab == 0 ? min(0px, home-swipe.current-position.x - home-swipe.pressed-position.x)
-        : current-tab == tabs.length - 1 ? max(0px, home-swipe.current-position.x - home-swipe.pressed-position.x)
-        : home-swipe.current-position.x - home-swipe.pressed-position.x;
-    pure function home-page-x(i: int, w: length) -> length {
-        return (i - home-base) * w + home-drag + home-jump - home-glide;
-    }
-    pure function home-page-shown(i: int, w: length) -> bool {
-        return abs(home-page-x(i, w)) < w;
-    }
-    function home-swiped(raw-dx: length, w: length) {
-        let dx = current-tab == 0 ? min(0px, raw-dx) : current-tab == tabs.length - 1 ? max(0px, raw-dx) : raw-dx;
-        // 翻页时 current-tab 一变，home-base 从旧位置缓动到新位置；同时把松手
-        // 时的拖动量 dx 交给 jump / glide 慢慢补回，画面从手指停下处接着走。
-        home-jump = dx + home-glide;
-        home-glide = home-glide + dx;
-        if dx < -w / 5 && current-tab < tabs.length - 1 {
-            current-tab += 1;
-        } else if dx > w / 5 && current-tab > 0 {
-            current-tab -= 1;
-        }
-    }
-
 
     forward-focus: keys;
 
@@ -878,57 +798,47 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                // 频道栏放不下时能左右拖（同基线可滚动的 TabBar）。
-                tab-strip := Flickable {
+                TabStrip {
                     height: root.compact ? 40px : 44px;
-                    viewport-width: max(self.width, tab-row.preferred-width);
-                    viewport-height: self.height;
-                    tab-row := HorizontalLayout {
-                        height: tab-strip.height;
-                        // 每项左右各有 10 的点按余量，让文字左缘落在 16 / 32。
-                        padding-left: (root.compact ? 16px : 32px) - 10px;
-                        padding-right: (root.compact ? 16px : 32px) - 10px;
-                        // 设计稿的频道间距：手机 52、桌面 56 一格（两字标签）。
-                        spacing: root.compact ? 4px : 8px;
-                        alignment: start;
-                        for label[i] in tabs: ChannelTab {
-                            label: label;
-                            compact: root.compact;
-                            selected: i == current-tab;
-                            clicked => {
-                                if current-tab == i {
-                                    // 再点一次当前标签 = 刷新。与 Flutter 不同：Flutter 只回到
-                                    // 顶部、不刷新（`HomeController.animateToTop`），见
-                                    // docs/qa/slint-regression-m1-m2.md「可后补」。
-                                    refresh-current();
-                                }
-                                current-tab = i;
-                            }
+                    labels: root.tabs;
+                    current: root.current-tab;
+                    position: home-swipe.position;
+                    side-padding: root.compact ? 6px : 22px;
+                    spacing: root.compact ? 4px : 8px;
+                    item-padding: 10px;
+                    label-size: Type.tab.size;
+                    selected-weight: Type.tab.weight;
+                    unselected-weight: Type.tab.weight;
+                    selected-color: Design.accent;
+                    unselected-color: Design.text-primary;
+                    indicator-color: Design.accent;
+                    indicator-height: 2px;
+                    indicator-width: root.compact ? 18px : 20px;
+                    indicator-bottom: root.compact ? 3px : 4px;
+                    text-top: root.compact ? 10px : 12px;
+                    text-height: Type.tab.line;
+                    hover-fill: transparent;
+                    select(i) => {
+                        if root.current-tab == i {
+                            root.refresh-current();
                         }
+                        root.current-tab = i;
                     }
                 }
 
-                // 各标签的页面一直建着、不用 `if`：`if` 会销毁再重建，已加载的
-                // 列表和滚动位置都会丢（Flutter 那边是 keepAlive）。
-                //
-                // 左右滑动翻页（基线 `TabBarView`，#448）：六页横向并排，第 i 页
-                // 在 `home-page-x(i)`，只画落在视口里的（平时一页、拖动与翻页
-                // 动画中两页）。拖动时整排跟手，松手过五分之一宽翻到相邻页，
-                // 不够就弹回；点标签也是同一个滑动过渡。
-                home-swipe := SwipeGestureHandler {
+                // 首页各频道常驻，翻页时保留列表和滚动位置。
+                home-swipe := TabPager {
                     vertical-stretch: 1;
-                    handle-swipe-left: current-tab < root.tabs.length - 1;
-                    handle-swipe-right: current-tab > 0;
-                    swiped => {
-                        root.home-swiped(self.current-position.x - self.pressed-position.x, self.width);
-                    }
+                    count: root.tabs.length;
+                    current: root.current-tab;
+                    select(i) => { root.current-tab = i; }
                     Rectangle {
                         width: home-swipe.width;
                         height: home-swipe.height;
                         clip: true;
                         live-page := LivePage {
-                            x: root.home-page-x(0, parent.width);
-                            visible: root.home-page-shown(0, parent.width);
+                            x: home-swipe.page-x(0);
+                            visible: home-swipe.page-shown(0);
                             width: parent.width;
                             height: parent.height;
                         }
@@ -936,8 +846,8 @@ export component AppWindow inherits Window {
                         rcmd-grid := FeedGrid {
                             v1: true;
                             bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
-                            x: root.home-page-x(1, parent.width);
-                            visible: root.home-page-shown(1, parent.width);
+                            x: home-swipe.page-x(1);
+                            visible: home-swipe.page-shown(1);
                             width: parent.width;
                             height: parent.height;
                             main-spacing: 8px;
@@ -959,8 +869,8 @@ export component AppWindow inherits Window {
                         }
 
                         VerticalLayout {
-                            x: root.home-page-x(2, parent.width);
-                            visible: root.home-page-shown(2, parent.width);
+                            x: home-swipe.page-x(2);
+                            visible: home-swipe.page-shown(2);
                             width: parent.width;
                             height: parent.height;
                             if PopularFeed.show-entrances: HotEntrances {
@@ -994,8 +904,8 @@ export component AppWindow inherits Window {
                         }
 
                         rank-page := RankPage {
-                            x: root.home-page-x(3, parent.width);
-                            visible: root.home-page-shown(3, parent.width);
+                            x: home-swipe.page-x(3);
+                            visible: home-swipe.page-shown(3);
                             width: parent.width;
                             height: parent.height;
                         }
@@ -1003,8 +913,8 @@ export component AppWindow inherits Window {
                         // 两页一直建着（没露面时是空的，请求由 Rust 在第一次露面时
                         // 才发），这样才能起名字、从这里调它们的函数。
                         bangumi-page := PgcPage {
-                            x: root.home-page-x(4, parent.width);
-                            visible: root.home-page-shown(4, parent.width);
+                            x: home-swipe.page-x(4);
+                            visible: home-swipe.page-shown(4);
                             width: parent.width;
                             height: parent.height;
                             tab: PgcFeed.tabs[0];
@@ -1012,8 +922,8 @@ export component AppWindow inherits Window {
                         }
 
                         cinema-page := PgcPage {
-                            x: root.home-page-x(5, parent.width);
-                            visible: root.home-page-shown(5, parent.width);
+                            x: home-swipe.page-x(5);
+                            visible: home-swipe.page-shown(5);
                             width: parent.width;
                             height: parent.height;
                             tab: PgcFeed.tabs[1];

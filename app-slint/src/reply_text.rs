@@ -407,6 +407,7 @@ impl Tail {
 
 /// 每个输出都是单行 Text，命中宽度不包含尾随空白。
 /// `measure` 由宿主提供真实字体度量，单测可传确定性的度量函数。
+#[cfg(test)]
 pub fn layout(
     spans: Vec<Span>,
     width: f32,
@@ -416,7 +417,7 @@ pub fn layout(
     layout_with_tail(spans, width, max_lines, &Tail::default(), measure)
 }
 
-/// 同 [`layout`]，截断时按 [`Tail`] 的规则在最后一行末尾接尾巴（#718）。
+/// 截断时按 [`Tail`] 的规则在最后一行末尾接尾巴（#718）。
 pub fn layout_with_tail(
     spans: Vec<Span>,
     width: f32,

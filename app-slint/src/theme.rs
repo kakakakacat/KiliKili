@@ -89,7 +89,9 @@ pub fn install(app: &AppWindow, store: Rc<Store>) {
 
 /// 系统深浅色变了（窗口的 `ThemeChanged`）。只有「跟随系统」且调色板已经
 /// 被我们写过时才要管：没写过的话它自己会跟着变。
+/// 只有桌面的 `window.rs` 转发这个事件；iOS 也走 winit 但没装那个过滤器。
 #[cfg(not(target_os = "android"))]
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub fn system_changed(theme: WinitTheme) {
     STATE.with_borrow_mut(|s| {
         if let Some(s) = s.as_mut()

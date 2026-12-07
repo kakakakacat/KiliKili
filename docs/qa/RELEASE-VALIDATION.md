@@ -337,7 +337,7 @@ SC 列表和全屏 SC、标题/看过人数/在线数更新；修改屏蔽词与
 | 平台 | 发布候选需执行 | 当前能力边界 |
 |---|---|---|
 | Android | F01–F13；重点记录旋转、硬解、后台和断网；**每次执行都要从 logcat 记下渲染后端**（见下文 #230 一节） | 有 Android 实机；产物构建需手动触发；手上只有 Vulkan 旗舰机，Impeller 的 GLES 回退与低端设备**没有覆盖** |
-| iOS | F01–F13；重点记录全屏、后台、PiP（若本版本承诺） | 有 iOS 实机，但当前签名配置仍阻碍真机安装；未解除前记 `BLOCKED` |
+| iOS | F01–F13；重点记录全屏、后台、PiP、中文与输入法（#449） | `ios.yml` 只产出未签名 Slint IPA；真机须在 macOS 上用 `DEVELOPMENT_TEAM` 经 `app-slint/ios-build.sh` 签名安装。完整宿主的安装、登录、播放、PiP、后台音频、中文与 IME 尚未验收，执行前记 `NOT TESTED` |
 | macOS | F01–F13 中适用项；重点记录窗口生命周期与全屏 | 有本机 GUI 与硬解验证环境 |
 | Windows | F01–F13 中适用项；重点记录安装、窗口与硬解 | 有独立设备；不能以 Actions 构建替代 GUI 操作 |
 | Linux | 构建、解包、原生库与依赖检查；功能项记 `NOT TESTED` | 目前无可用 Linux GUI/硬解验收环境，按 best-effort 发布范围单独披露 |

@@ -709,7 +709,7 @@ fn reset(scope: ResetScope) {
     if plan.watch_progress {
         store.remove(crate::download::play::PROGRESS_KEY);
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if plan.window_geometry {
         crate::window::forget();
     }

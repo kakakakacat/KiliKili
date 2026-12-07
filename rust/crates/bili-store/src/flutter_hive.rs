@@ -204,18 +204,18 @@ const DISCARDED: &[(&str, &str)] = &[
 pub fn plan(data: &FlutterData) -> Migration {
     let mut m = Migration::default();
     for (name, e) in &data.read_errors {
-        m.discard(*name, "*", format!("读不了：{e}"));
+        m.discard(name, "*", format!("读不了：{e}"));
     }
     for (name, b) in &data.boxes {
         if b.truncated {
             m.discard(
-                *name,
+                name,
                 "*",
                 "文件有损坏的帧，之后的内容读不出（Hive 打开时同样会丢掉）",
             );
         }
         for (key, reason) in &b.unreadable {
-            m.discard(*name, &key.to_string(), format!("值解不开：{reason}"));
+            m.discard(name, &key.to_string(), format!("值解不开：{reason}"));
         }
     }
     plan_settings(data, &mut m);

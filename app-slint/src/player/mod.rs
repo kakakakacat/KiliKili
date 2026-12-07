@@ -124,7 +124,7 @@ struct Core {
     /// 已经交给 mpv 的超分处理；`None` 表示还没交过（新建的播放器、刚换档），
     /// 下一次渲染一定重设。
     upscale_applied: Option<UpscalePlan>,
-    /// 着色器目录：第一次要用时才写文件；外层 `None` 是还没试过。
+    /// 着色器目录：首次使用时释放文件（iOS 只定位 bundle）；外层 `None` 是还没试过。
     shader_dir: Option<Option<std::path::PathBuf>>,
     /// 离线播放（#652）在播的本地文件；网络视频、直播时为 `None`。
     local: Option<LocalSource>,
@@ -1587,6 +1587,8 @@ fn before_rendering(
                     println!("[player] render context 已建");
                 }
                 c.render = Some(render);
+                // #637：新渲染上下文不能沿用旧上下文的已应用缓存。
+                c.upscale_applied = None;
                 reopen_after_surface_lost(c);
             }
             Err(e) => {
@@ -1599,6 +1601,8 @@ fn before_rendering(
     flush_open(c);
     sync_upscale(c);
 
+    // iOS 的 IOSurface 也必须用播放区物理像素（#637），不能退回源尺寸：
+    // 否则 mpv 内 Anime4K 的 OUTPUT 放大条件永远不成立。
     let (w, h) = c.surface_size;
     if w == 0 || h == 0 || (c.plan.is_none() && !c.live) {
         return None;
@@ -1681,8 +1685,12 @@ fn pip_pump() {
         if !surface.make_current() {
             return None;
         }
+        // 后台 Slint 不进 BeforeRendering，换流后的源尺寸仍要重新判超分
+        // 条件。使用离开前的播放区尺寸，让小窗与前台共用同一渲染目标。
+        sync_upscale(c);
+        let surface = c.surface.as_mut()?;
         let render = c.render.as_ref()?;
-        if !render.has_new_frame() {
+        if !render.has_new_frame() && !std::mem::take(&mut c.force_render) {
             return None;
         }
         // 画完会顺手送进小窗的显示层（`gl_ios.rs`）。

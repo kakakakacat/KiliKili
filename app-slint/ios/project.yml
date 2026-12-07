@@ -32,6 +32,11 @@ targets:
       - path: main.c
       - path: bridge.m
       - path: Assets.xcassets
+      # #637：保留目录与上游文件名，运行时直接把 bundle 路径交给 mpv。
+      # MIT 许可证随整个目录一起打包。
+      - path: ../shaders/anime4k
+        type: folder
+        buildPhase: resources
     settings:
       base:
         # 与 Flutter 版（io.github.kakacat.kilikili）并存，同 Android 的 Slint 包。

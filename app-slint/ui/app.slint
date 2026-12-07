@@ -14,6 +14,8 @@ import { Design, Type } from "design.slint";
 import { SquareButton, SearchPill, TopAvatar } from "kk_bar.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { ScrollDirection, ScrollGesture } from "scroll_direction.slint";
+export { ScrollGesture } from "scroll_direction.slint";
 import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
 import { PgcPage, PgcFeed, PgcTabView, PgcCard, TimelineDayView } from "pgc_page.slint";
 import { LivePage, LiveFeed } from "live_page.slint";
@@ -405,6 +407,42 @@ export component AppWindow inherits Window {
     property <length> nav-margin: max(0px, 24px - root.safe-area-insets.bottom);
     // 首页列表末尾要让出的高度：底栏高 + 底边距 + 12 的间隙。
     property <length> nav-reserve: (root.compact ? 60px : 56px) + root.nav-margin + 12px;
+    // 「首页顶栏收起」「首页底栏收起」（#724，`hideSearchBar` / `hideTabBar`，
+    // 改了重启生效，同基线）。开着时首页列表往下翻收起、往回翻露出，即基线
+    // 「顶/底栏收起类型」的「instant」档；默认的「sync」档（栏跟着滚动距离
+    // 逐像素移动）没做，记在 settings/style.rs 与 RELEASE-VALIDATION SL24。
+    // 基线只收顶栏（搜索那一行），频道栏不动（`home/view.dart` 只包了
+    // `customAppBar`）。
+    in property <bool> hide-home-top-bar;
+    in property <bool> hide-home-bottom-bar;
+    private property <bool> home-bars-receded;
+    private property <bool> home-top-hidden: root.hide-home-top-bar && root.home-bars-receded;
+    private property <float> home-top-reveal: root.home-top-hidden ? 0 : 1;
+    private property <float> home-top-opacity: root.home-top-hidden ? 0 : 1;
+    private property <length> home-nav-shift: page == 0 && root.hide-home-bottom-bar && root.home-bars-receded
+        ? root.nav-reserve + 12px : 0px;
+    // 时长同基线：高度与底栏平移 500 ms（`AnimatedContainer` / `AnimatedSlide`，
+    // easeInOutCubicEmphasized，这里用 ease-in-out 近似），透明度 300 ms。
+    animate home-top-reveal, home-nav-shift {
+        duration: Design.reduce-motion ? 0ms : 500ms;
+        easing: ease-in-out;
+    }
+    animate home-top-opacity {
+        duration: Design.reduce-motion ? 0ms : 300ms;
+        easing: ease-in-out;
+    }
+    // 首页列表底部让给系统手势的高度（#724，基线补丁 24）：屏幕底边
+    // max(`ScrollGesture.bottom-guard`, 系统报告的底部 inset) 这么高的范围里不
+    // 启动竖向拖动。页面已整体缩进了底部 inset，列表底边就在 inset 之上，所以
+    // 落进列表的只剩两者之差——这是坐标换算，阈值本身在 Rust。
+    property <length> home-edge-guard: max(0px, max(ScrollGesture.bottom-guard, root.safe-area-insets.bottom) - root.safe-area-insets.bottom);
+
+    // 只认当前露面的那一页报上来的方向：其余页虽然一直建着，但不会有用户手势。
+    function home-scrolled(tab: int, direction: ScrollDirection) {
+        if page == 0 && tab == current-tab {
+            root.home-bars-receded = direction == ScrollDirection.toward-end;
+        }
+    }
 
     public function open-page(p: int) {
         Nav.open-page(p);
@@ -514,6 +552,7 @@ export component AppWindow inherits Window {
     }
 
     changed page => {
+        root.home-bars-receded = false;
         // 换页先把焦点交回全局快捷键（#448）。播放器建好、被点时会抢焦点；
         // 退出详情页后它被隐藏，Slint 会清掉焦点且不还给 `keys`，之后的
         // Android 返回键没人接，后端就直接 finish() 退到桌面（「动态」「我的」
@@ -709,6 +748,7 @@ export component AppWindow inherits Window {
     // init 会早于 Rust 接上回调。
     // 直播页同理，第一次露面时发首屏请求。
     changed current-tab => {
+        root.home-bars-receded = false;
         if current-tab == 0 {
             LiveFeed.activate();
         } else if current-tab == 3 {
@@ -793,8 +833,10 @@ export component AppWindow inherits Window {
                 // 桌面高 64 + 44、左右 32。
                 HomeTopBar {
                     visible: !root.show-side-nav;
-                    height: root.show-side-nav ? 0px : root.compact ? 48px : 64px;
+                    height: root.show-side-nav ? 0px : (root.compact ? 48px : 64px) * root.home-top-reveal;
                     compact: root.compact;
+                    opacity: root.home-top-opacity;
+                    clip: true;
                     search => {
                         open-page(3);
                     }
@@ -849,6 +891,8 @@ export component AppWindow inherits Window {
                             visible: home-swipe.page-shown(0);
                             width: parent.width;
                             height: parent.height;
+                            scrolled-vertically(value) => { root.home-scrolled(0, value); }
+                            edge-guard: root.home-edge-guard;
                         }
 
                         rcmd-grid := FeedGrid {
@@ -861,6 +905,8 @@ export component AppWindow inherits Window {
                             visible: home-swipe.page-shown(1);
                             width: parent.width;
                             height: parent.height;
+                            scrolled-vertically(value) => { root.home-scrolled(1, value); }
+                            edge-guard: root.home-edge-guard;
                             main-spacing: 8px;
                             cross-spacing: 8px;
                             items: RcmdFeed.items;
@@ -898,6 +944,8 @@ export component AppWindow inherits Window {
                             }
 
                             hot-grid := FeedGrid {
+                                scrolled-vertically(value) => { root.home-scrolled(2, value); }
+                                edge-guard: root.home-edge-guard;
                                 pull-enabled: true;
                                 refreshing: HotFeed.refreshing;
                                 refresh => { HotFeed.refresh(); }
@@ -922,6 +970,8 @@ export component AppWindow inherits Window {
                             visible: home-swipe.page-shown(3);
                             width: parent.width;
                             height: parent.height;
+                            scrolled-vertically(value) => { root.home-scrolled(3, value); }
+                            edge-guard: root.home-edge-guard;
                         }
 
                         // 两页一直建着（没露面时是空的，请求由 Rust 在第一次露面时
@@ -933,6 +983,8 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             tab: PgcFeed.tabs[0];
                             index: 0;
+                            scrolled-vertically(value) => { root.home-scrolled(4, value); }
+                            edge-guard: root.home-edge-guard;
                         }
 
                         cinema-page := PgcPage {
@@ -942,6 +994,8 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             tab: PgcFeed.tabs[1];
                             index: 1;
+                            scrolled-vertically(value) => { root.home-scrolled(5, value); }
+                            edge-guard: root.home-edge-guard;
                         }
                     }
                 }
@@ -1783,7 +1837,7 @@ export component AppWindow inherits Window {
             compact: root.compact;
             available-width: parent.width;
             x: (parent.width - self.width) / 2;
-            y: parent.height - self.height - root.nav-margin;
+            y: parent.height - self.height - root.nav-margin + root.home-nav-shift;
             selected: root.selected-root;
             badges: root.nav-badges;
             dots: root.nav-dots;

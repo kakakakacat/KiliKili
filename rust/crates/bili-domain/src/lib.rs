@@ -68,6 +68,7 @@ pub mod reply_filter;
 pub mod reply_grpc;
 pub mod reply_richtext;
 pub mod reply_thread;
+pub mod scroll_gesture;
 pub mod search;
 pub mod search_filter;
 pub mod session;

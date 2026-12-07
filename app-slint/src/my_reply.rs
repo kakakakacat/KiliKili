@@ -337,7 +337,7 @@ fn row(s: &State, r: &ReplyEntity, now: (i64, i64)) -> MyReplyRow {
         .pictures
         .iter()
         .map(|p| {
-            let url: SharedString = image_url::thumbnail(&p.img_src, IMAGE_QUALITY).into();
+            let url: SharedString = image_url::animated_thumbnail(&p.img_src, IMAGE_QUALITY).into();
             ReplyPicture {
                 image: s
                     .covers
@@ -399,7 +399,7 @@ fn message_spans(r: &ReplyEntity) -> Vec<Span> {
             && !emote.display_url.is_empty()
         {
             out.push(Span::emote(
-                image_url::thumbnail(&emote.display_url, IMAGE_QUALITY),
+                image_url::animated_thumbnail(&emote.display_url, IMAGE_QUALITY),
                 EMOTE_UNIT * emote.size.max(1) as f32,
             ));
             continue;

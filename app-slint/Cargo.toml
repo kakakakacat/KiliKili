@@ -90,13 +90,18 @@ wry-probe = ["webview"]
 arboard = { version = "3.7", default-features = false }
 # rfd 没有 Android 后端，那边见 `src/file_dialog.rs`（#448）。
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
-slint = { version = "~1.19", features = ["unstable-winit-030", "unstable-fontique-012"] }
+# `image-default-formats`（#725，Android 那份同）：Slint 内置的 GIF / 动态 WebP
+# 逐帧解码在 i-slint-core 里由这个 feature 的 cfg 守着，光给 `image` 加 `gif`
+# 打不开。代价是它顺带打开 `image/default-formats`（avif 编码器 rav1e、exr、
+# tiff 等），编译变慢、包体可能变大；Slint 1.19 没有更细的开关。
+slint ={ version = "~1.19", features = ["unstable-winit-030", "unstable-fontique-012", "image-default-formats"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "~1.19", default-features = false, features = [
     "std",
     "compat-1-2",
     "backend-android-activity-06",
+    "image-default-formats",
     "unstable-fontique-012",
 ] }
 # Android 胶水（`src/android_host.rs`）：JNI 与 Wry 同一版（0.21），Looper 与
@@ -121,6 +126,10 @@ path = "qa/reply_text.rs"
 [[test]]
 name = "bottom_sheet"
 path = "qa/bottom_sheet.rs"
+
+[[test]]
+name = "media_image"
+path = "qa/media_image.rs"
 
 [lints.rust]
 unsafe_code = "warn"

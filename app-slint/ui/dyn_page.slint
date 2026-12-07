@@ -28,6 +28,7 @@ import { TabPager, TabStrip } from "tab_swipe.slint";
 //
 // 还没做的（各自的子任务）：动态详情 / 评论（#494）。
 // 装扮卡粉丝编号的数字字体（基线 `Assets.digitalNum`，同一个字体文件）。
+import { MediaAnimation, MediaImage, MediaViewport } from "media_image.slint";
 import "fonts/digital_id_num.ttf";
 import { Theme } from "theme.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
@@ -214,8 +215,10 @@ component Avatar inherits Rectangle {
 // 带挂件的头像（基线 `PendantAvatar`，`size` 40、`pendentOffset` 6）：有挂件时
 // 头像缩到 34，挂件按 1.75 倍居中叠在上面、可伸出 40 的方框；挂件图没回来时不占位。
 component PendantAvatar inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <image> source;
     in property <image> pendant;
+    in property <string> pendant-url;
     in property <bool> has-pendant;
     width: 40px;
     height: 40px;
@@ -226,8 +229,10 @@ component PendantAvatar inherits Rectangle {
         source: root.source;
     }
 
-    if root.has-pendant: Image {
-        source: root.pendant;
+    if root.has-pendant: MediaImage {
+        viewport: root.media-viewport;
+        url: root.pendant-url;
+        still: root.pendant;
         width: 34px * 1.75;
         height: 34px * 1.75;
         x: (root.width - self.width) / 2;
@@ -381,6 +386,7 @@ component VideoCover inherits VerticalLayout {
 // 图文动态：两张预览并排（手机 175 × 102、桌面 422 × 128，间距 8）。一张时占
 // 整宽、高加倍；多于两张时第二张盖「+N」。
 component PicturePair inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <[ReplyPicture]> pics;
     in property <bool> compact;
     property <int> n: root.pics.length;
@@ -396,8 +402,11 @@ component PicturePair inherits Rectangle {
         border-radius: 10px;
         clip: true;
         background: Design.pressed;
-        Image {
-            source: p.image;
+        MediaImage {
+            viewport: root.media-viewport;
+            page-active: i < 2;
+            url: p.url;
+            still: p.image;
             width: parent.width;
             height: parent.height;
             image-fit: ImageFit.cover;
@@ -418,6 +427,7 @@ component PicturePair inherits Rectangle {
 
 // 一层的正文部分（基线 `dynContent`）：话题、正文、配图、稿件卡、占位。
 component PostBody inherits VerticalLayout {
+    in property <MediaViewport> media-viewport;
     in property <DynPost> post;
     in property <length> font-size: 15px;
     in property <int> tab;
@@ -445,6 +455,7 @@ component PostBody inherits VerticalLayout {
     }
 
     if post.has-text: ReplyText {
+                media-viewport: root.media-viewport;
         spans: post.text;
         font-size: root.font-size;
         // 基线 `TextMore` 列表里最多 6 行；详情页不限。
@@ -455,9 +466,11 @@ component PostBody inherits VerticalLayout {
     }
 
     if post.pictures.length > 0 && root.look == 0: PictureGrid {
+                media-viewport: root.media-viewport;
         pics: post.pictures;
     }
     if post.pictures.length > 0 && root.look != 0: PicturePair {
+                media-viewport: root.media-viewport;
         pics: post.pictures;
         compact: root.look == 1;
     }
@@ -591,6 +604,7 @@ component ActionButton inherits Rectangle {
 // `separator`：底部 8px 留白加 8px 分隔带；基线详情页横屏（`isDetailPortraitW`
 // 为 false）两样都不要。
 export component DynItem inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <DynRow> item;
     in property <int> tab;
     in property <int> index;
@@ -616,8 +630,10 @@ export component DynItem inherits Rectangle {
             spacing: 10px;
             height: 58px;
             PendantAvatar {
+                media-viewport: root.media-viewport;
                 source: item.main.face;
                 pendant: item.main.pendant;
+                pendant-url: item.main.pendant-url;
                 has-pendant: item.main.pendant-url != "";
                 TouchArea {
                     mouse-cursor: pointer;
@@ -682,10 +698,14 @@ export component DynItem inherits Rectangle {
             if item.main.has-deco && (item.main.tag == "" || root.detail): Rectangle {
                 // 70 + 布局间距 10 = 基线让出的 80。
                 width: 70px;
-                deco-img := Image {
-                    source: item.main.deco;
+                deco-img := MediaImage {
+                    viewport: root.media-viewport;
+                    url: item.main.deco-url;
+                    still: item.main.deco;
                     height: 32px;
-                    width: self.source.height > 0 ? self.height * self.source.width / self.source.height : 0px;
+                    // 宽按静帧算，不能读 `self.source`：`source` 取决于是否在视口里，
+                    // 视口判断又读自己的位置与宽，会成绑定环（#725）。动图与静帧同比例。
+                    width: item.main.deco.height > 0 ? self.height * item.main.deco.width / item.main.deco.height : 0px;
                     // 贴着「更多」：右缘越过布局间距 10。
                     x: parent.width + 10px - self.width;
                     y: (parent.height - self.height) / 2;
@@ -770,6 +790,7 @@ export component DynItem inherits Rectangle {
             padding-right: 12px;
             padding-bottom: 6px;
             PostBody {
+                media-viewport: root.media-viewport;
                 post: item.main;
                 tab: root.tab;
                 detail: root.detail;
@@ -823,6 +844,7 @@ export component DynItem inherits Rectangle {
                     }
                 }
                 PostBody {
+                media-viewport: root.media-viewport;
                     post: item.orig;
                     tab: root.tab;
                     floor: 2;
@@ -994,6 +1016,7 @@ component ActionCell inherits Rectangle {
 // 动态流里的一条。手机：通栏（无面板），条与条之间 11 + 分隔线；桌面：圆角 16
 // 的面板，左右内边距 20。作者区头像 42，昵称离左缘 54。点击与回调同 `DynItem`。
 export component DynCard inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <DynRow> item;
     in property <int> tab;
     in property <int> index;
@@ -1137,6 +1160,7 @@ export component DynCard inherits Rectangle {
             }
 
             PostBody {
+                media-viewport: root.media-viewport;
                 post: root.item.main;
                 tab: root.tab;
                 look: root.compact ? 1 : 2;
@@ -1189,6 +1213,7 @@ export component DynCard inherits Rectangle {
                         }
                     }
                     PostBody {
+                media-viewport: root.media-viewport;
                         post: root.item.orig;
                         tab: root.tab;
                         floor: 2;
@@ -1308,6 +1333,7 @@ export component DynCard inherits Rectangle {
 // 一个标签的列表（#702）：手机左右各让 16、卡片通栏；桌面卡片是面板、间距 16。
 // 末尾给底栏让出 `bottom-reserve`。
 component DynList inherits Rectangle {
+    in property <bool> page-active;
     in property <DynTabView> view;
     in property <int> tab;
     in property <bool> compact;
@@ -1352,6 +1378,7 @@ component DynList inherits Rectangle {
             height: self.preferred-height;
             spacing: root.compact ? 0px : 16px;
             for row[i] in view.items: DynCard {
+                media-viewport: MediaAnimation.clip-area(root.page-active && root.visible && root.show-list, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
                 item: row;
                 tab: root.tab;
                 index: i;
@@ -1819,6 +1846,7 @@ export component DynPage inherits Rectangle {
                     l0 := DynList {
                         x: pager.page-x(0);
                         visible: pager.page-shown(0);
+                        page-active: root.visible && !root.guest && pager.page-shown(0);
                         view: DynFeed.tabs[0];
                         tab: 0;
                         compact: root.compact;
@@ -1829,6 +1857,7 @@ export component DynPage inherits Rectangle {
                     l1 := DynList {
                         x: pager.page-x(1);
                         visible: pager.page-shown(1);
+                        page-active: root.visible && !root.guest && pager.page-shown(1);
                         view: DynFeed.tabs[1];
                         tab: 1;
                         compact: root.compact;
@@ -1839,6 +1868,7 @@ export component DynPage inherits Rectangle {
                     l2 := DynList {
                         x: pager.page-x(2);
                         visible: pager.page-shown(2);
+                        page-active: root.visible && !root.guest && pager.page-shown(2);
                         view: DynFeed.tabs[2];
                         tab: 2;
                         compact: root.compact;
@@ -1849,6 +1879,7 @@ export component DynPage inherits Rectangle {
                     l3 := DynList {
                         x: pager.page-x(3);
                         visible: pager.page-shown(3);
+                        page-active: root.visible && !root.guest && pager.page-shown(3);
                         view: DynFeed.tabs[3];
                         tab: 3;
                         compact: root.compact;
@@ -1859,6 +1890,7 @@ export component DynPage inherits Rectangle {
                     l4 := DynList {
                         x: pager.page-x(4);
                         visible: pager.page-shown(4);
+                        page-active: root.visible && !root.guest && pager.page-shown(4);
                         view: DynFeed.tabs[4];
                         tab: 4;
                         compact: root.compact;

@@ -814,6 +814,12 @@ fn thumb(url: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
+fn media_thumb(url: Option<&str>) -> String {
+    url.filter(|u| !u.is_empty())
+        .map(|u| image_url::animated_thumbnail(u, QUALITY))
+        .unwrap_or_default()
+}
+
 /// 作者行的挂件与装扮卡（#520，基线 `PendantAvatar` / `AuthorPanel`）。
 #[derive(Debug, Default, PartialEq)]
 struct Decor {
@@ -827,10 +833,10 @@ struct Decor {
 }
 
 fn decor(a: &DynAuthor) -> Decor {
-    let deco_url = thumb(a.decorate_card_url.as_deref());
+    let deco_url = media_thumb(a.decorate_card_url.as_deref());
     let fan_number = a.decorate_fan_number.clone().unwrap_or_default();
     Decor {
-        pendant_url: thumb(a.pendant_image.as_deref()),
+        pendant_url: media_thumb(a.pendant_image.as_deref()),
         has_deco: !deco_url.is_empty() || !fan_number.is_empty(),
         deco_url,
         fan_number,
@@ -1196,7 +1202,7 @@ fn video(covers: &Covers, p: &mut DynPost, arc: &DynArchive) {
 }
 
 fn picture(covers: &Covers, url: Option<&str>, w: Option<i64>, h: Option<i64>) -> ReplyPicture {
-    let url: SharedString = thumb(url).into();
+    let url: SharedString = media_thumb(url).into();
     // 图床给的宽高缺失或为 0 时按 1（同 Flutter `ImageModel`）。
     #[allow(clippy::cast_precision_loss)]
     let dim = |v: Option<i64>| v.filter(|&v| v > 0).map_or(1.0, |v| v as f32);
@@ -1231,7 +1237,10 @@ fn spans(t: &mut Tab, rich: &DynRichText) -> Vec<Span> {
         {
             #[allow(clippy::cast_possible_truncation)]
             let size = EMOTE_UNIT * e.size.max(0.0) as f32;
-            out.push(Span::emote(image_url::thumbnail(url, QUALITY), size));
+            out.push(Span::emote(
+                image_url::animated_thumbnail(url, QUALITY),
+                size,
+            ));
             continue;
         }
         let target = match &seg.action {

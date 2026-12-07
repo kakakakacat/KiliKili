@@ -13,6 +13,7 @@ import { TabPager, TabStrip } from "tab_swipe.slint";
 // `bili_domain::space_rules`），这里只摆放、把点击交回去。「主页」见
 // space_home.slint（#461），「投稿」见 space_video.slint（#462–#464），「收藏 /
 // 追番 / 课堂 / 小店」见 space_tabs.slint（#465），「动态」见 space_dyn.slint（#499）。
+import { MediaAnimation, MediaImage, MediaViewport } from "media_image.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
@@ -53,6 +54,7 @@ export global Space {
     // 角标换成「直播中」。
     in property <image> face;
     in property <image> pendant;
+    in property <string> pendant-url;
     in property <bool> has-pendant;
     in property <int> badge;
     in property <bool> living;
@@ -149,6 +151,7 @@ export global Space {
 
 // 头像：挂件、认证 / 大会员角标、直播中。`size` 是基线的 kAvatarSize（80）。
 component Avatar inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <length> size: 80px;
     // 有挂件时头像缩小 12（`pendentOffset`），挂件是头像的 1.75 倍；没有
     // 挂件时外面套 2 的底色描边再留 2（基线 DecoratedBox + Padding）。
@@ -183,10 +186,12 @@ component Avatar inherits Rectangle {
         }
     }
 
-    if Space.has-pendant: Image {
+    if Space.has-pendant: MediaImage {
+        viewport: root.media-viewport;
+        url: Space.pendant-url;
         width: face-size * 1.75;
         height: self.width;
-        source: Space.pendant;
+        still: Space.pendant;
         image-fit: ImageFit.contain;
     }
 
@@ -807,6 +812,7 @@ component PrInfo inherits Rectangle {
 // 计数与按钮从 y=140、x=160 起，右留 15；高度 = 135 + max(头像露出的 60,
 // 右侧高) + 5。
 component PortraitHeader inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     property <length> banner-h: 135px;
     property <length> actions-w: max(0px, root.width - 160px - 15px);
     height: banner-h + max(60px, actions.preferred-height) + 5px;
@@ -843,6 +849,7 @@ component PortraitHeader inherits Rectangle {
     }
 
     Avatar {
+        media-viewport: root.media-viewport;
         x: 20px - (Space.has-pendant ? 0px : 4px);
         y: 115px - (Space.has-pendant ? 0px : 4px);
     }
@@ -850,8 +857,9 @@ component PortraitHeader inherits Rectangle {
 
 // 用户卡片：竖版或横版。
 component Card inherits VerticalLayout {
+    in property <MediaViewport> media-viewport;
     in property <bool> portrait;
-    if portrait: PortraitHeader { }
+    if portrait: PortraitHeader { media-viewport: root.media-viewport; }
     if portrait: Rectangle {
         height: 5px;
     }
@@ -876,7 +884,7 @@ component Card inherits VerticalLayout {
             padding-top: 10px;
             padding-bottom: Space.pr-text == "" ? 10px : 0px;
             alignment: start;
-            Avatar { }
+            Avatar { media-viewport: root.media-viewport; }
         }
 
         VerticalLayout {
@@ -1043,6 +1051,7 @@ export component SpacePage inherits Rectangle {
                 width: sv.width;
                 alignment: start;
                 if Space.has-card: Card {
+                    media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
                     portrait: root.portrait;
                 }
                 if Space.profile-error != "": ErrorBanner { }
@@ -1099,6 +1108,7 @@ export component SpacePage inherits Rectangle {
                 if root.on-dyn: Rectangle {
                     height: max(240px, dyn-body.preferred-height);
                     dyn-body := SpaceDynBody {
+                        media-viewport: MediaAnimation.clip-area(root.visible && root.on-dyn, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
                         x: (parent.width - self.width) / 2 + pager.active-offset;
                         y: 0;
                         width: min(parent.width, 480px);

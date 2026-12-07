@@ -12,6 +12,7 @@
 // 字、艺人点了去哪、曲线路径与刻度都在 Rust（src/music.rs →
 // bili_core::music_view），这里只摆。
 import { ScrollView, Spinner } from "std-widgets.slint";
+import { MediaAnimation } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { VideoCard } from "cover_card.slint";
@@ -495,7 +496,7 @@ export component MusicDetailPage inherits Rectangle {
                     spacing: 8px;
                     InfoCard { }
                     if MusicFeed.has-chart: HeatChart { }
-                    ReplyList { }
+                    ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height); }
                     Rectangle {
                         height: 64px;
                     }

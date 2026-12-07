@@ -307,7 +307,9 @@ Slint 这边**白捡**的：动图解码本身（GIF/APNG/WebP，
 
 关于动图还有一条要记：Slint 支持解码，但**没有暂停/播放控制**，每个动图
 item 自带一个 Timer 按时间轴推进（`items/image/animation.rs`）。想在页面切走
-时省电，只能把 `source` 换成静帧自己管。
+时省电，只能把 `source` 换成静帧自己管。#725 就是这么做的：`app-slint/ui/media_image.slint` 的
+`MediaImage` 在滚出视口、页面切走、窗口最小化 / 失焦 / 退后台时把 `source`
+换回静帧并丢掉动图对象，回来再重新从原始字节建一份。
 
 ---
 

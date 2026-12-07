@@ -477,6 +477,7 @@ fn publish(s: &State) {
     let ui = app.global::<Blacklist>();
     ui.set_items(ModelRc::from(s.cards.clone()));
     ui.set_phase(s.phase);
+    ui.set_refreshing(s.loading && s.footer != FooterPhase::Loading);
     ui.set_error(s.error.as_str().into());
     ui.set_footer(s.footer);
     ui.set_footer_error(s.footer_error.as_str().into());

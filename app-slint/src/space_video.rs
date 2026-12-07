@@ -283,6 +283,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_retry(|| retry(Target::Tab));
     ui.on_locate(locate);
     ui.on_load_prev(|| load(Target::Tab, Load::Previous));
+    ui.on_refresh(tab_refresh);
     let detail = app.global::<SpaceSeason>();
     let detail_cards = Rc::new(VecModel::default());
     detail.set_items(ModelRc::from(detail_cards.clone()));
@@ -489,6 +490,18 @@ fn select_sub(i: i32) {
     })
     .flatten();
     begin(start);
+}
+
+/// 投稿标签下拉刷新：同到底加载按二级标签分给「全部合集/列表」、
+/// [`crate::space_posts`] 或普通投稿列表。
+fn tab_refresh() {
+    if with_state(|s| on_groups(s)).unwrap_or(false) {
+        groups_load(true);
+    } else if with_state(|s| on_posts(s)).unwrap_or(false) {
+        crate::space_posts::refresh();
+    } else {
+        load(Target::Tab, Load::Refresh);
+    }
 }
 
 /// 投稿标签到底：「全部合集/列表」翻下一页，专栏 / 图文 / 音频 / 漫画交给
@@ -998,6 +1011,8 @@ macro_rules! fill_list {
         let ui = $ui;
         let list: &List = $list;
         ui.set_phase(list.phase);
+        // 只算首屏 / 刷新（`loading == 1` 且不在翻下一页），「加载上一页」有自己的状态。
+        ui.set_refreshing(list.loading == 1 && list.footer != FooterPhase::Loading);
         ui.set_error(list.error.as_str().into());
         ui.set_footer(list.footer);
         ui.set_footer_error(list.footer_error.as_str().into());
@@ -1091,6 +1106,7 @@ fn publish_groups(s: &State, ui: &SpaceVideo<'_>) {
         return;
     };
     ui.set_phase(g.phase);
+    ui.set_refreshing(g.loading && g.footer != FooterPhase::Loading);
     ui.set_error(g.error.as_str().into());
     ui.set_footer(g.footer);
     ui.set_footer_error(g.footer_error.as_str().into());

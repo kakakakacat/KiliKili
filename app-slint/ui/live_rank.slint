@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 直播间⑤（#570）：贡献榜。
 // 对应 Flutter `lib/pages/live_room/contribution_rank/view.dart`（`ContributionRankPanel`）
@@ -163,7 +164,10 @@ component RankSheet inherits Rectangle {
             select(i) => { LiveRank.select-tab(i); }
             ActiveTabPage {
                 offset: pager.active-offset;
-                Rectangle {
+                PullToRefresh {
+                    at-top: !list.visible || list.content-y >= -0.5px;
+                    refreshing: LiveRank.phase == FeedPhase.loading;
+                    refresh => { LiveRank.retry(); }
                     if LiveRank.phase == FeedPhase.loading: Spinner {
                         y: 16px;
                         width: 28px;
@@ -206,7 +210,8 @@ component RankSheet inherits Rectangle {
                         }
                     }
 
-                    if LiveRank.phase == FeedPhase.ready && LiveRank.items.length > 0: list := Flickable {
+                    list := Flickable {
+                        visible: LiveRank.phase == FeedPhase.ready && LiveRank.items.length > 0;
                         content-height: LiveRank.items.length * 60px;
                         property <int> token: LiveRank.scroll-token;
                         changed token => {

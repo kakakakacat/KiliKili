@@ -169,11 +169,34 @@ impl Pager {
     pub const fn has_first(&self) -> bool {
         self.has_first
     }
+
+    /// 首屏请求在飞（刷新或首次加载）。下拉刷新的指示器转到它变回 `false`；
+    /// 页尾的「加载下一页」不算，免得上滑分页时顶上也冒出转圈。
+    pub const fn refreshing(&self) -> bool {
+        self.in_flight && !self.has_first
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refreshing_covers_only_the_first_page_in_flight() {
+        let mut p = Pager::default();
+        assert!(!p.refreshing());
+        let t = p.refresh();
+        assert!(p.refreshing());
+        assert_eq!(p.finish(t, Ok((20, 1))), Outcome::Replace);
+        assert!(!p.refreshing());
+        let t = p.more().unwrap_or_else(|| panic!("应能加载下一页"));
+        assert!(!p.refreshing());
+        assert_eq!(p.finish(t, Err(())), Outcome::MoreFailed);
+        let t = p.refresh();
+        assert!(p.refreshing());
+        assert_eq!(p.finish(t, Err(())), Outcome::FirstFailed);
+        assert!(!p.refreshing());
+    }
 
     #[test]
     fn pages_advance_only_on_non_empty_success() {

@@ -230,6 +230,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
                 footer_error: SharedString::default(),
                 items: t.rows.clone().into(),
                 scroll_token: 0,
+                refreshing: false,
             })
             .collect::<Vec<_>>(),
     ));
@@ -721,6 +722,7 @@ fn publish_tab(views: &VecModel<DynTabView>, i: usize, t: &Tab) {
     v.footer = t.footer;
     v.footer_error = t.footer_error.as_str().into();
     v.scroll_token = t.scroll_token;
+    v.refreshing = t.loading && t.footer != FooterPhase::Loading;
     views.set_row_data(i, v);
 }
 

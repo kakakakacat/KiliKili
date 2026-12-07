@@ -302,6 +302,7 @@ fn index(i: i32) -> Option<usize> {
 pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Store>) {
     let settings = store.settings();
     extra::install_tab_swipe(app, &settings);
+    extra::install_pull_refresh(app, &settings);
     // 首页顶 / 底栏随滚动收起（#724）：两项都标了「重启生效」，启动时读一次。
     app.set_hide_home_top_bar(settings.bool("hideSearchBar"));
     app.set_hide_home_bottom_bar(settings.bool("hideTabBar"));

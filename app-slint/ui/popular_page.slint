@@ -6,7 +6,7 @@
 //
 // - 入口行固定在网格上方，不随列表滚动：`FeedGrid` 是虚拟化列表，还没有
 //   表头行的位置。
-// - 下拉刷新换成顶栏的刷新按钮与 F5（桌面没有下拉手势）。
+// - 触屏可下拉刷新，桌面可用顶栏的刷新按钮与 F5。
 // - 点卡片进播放页（连带「按播放列表连播」）是模块 3 的事。
 
 import { ListView } from "std-widgets.slint";
@@ -19,6 +19,8 @@ export global PopularFeed {
     // 每周必看。
     in property <[VideoCard]> series-items;
     in property <FeedPhase> series-phase: FeedPhase.loading;
+    // 有请求在飞（含保留旧列表的刷新），下拉指示器据此收起。
+    in property <bool> series-refreshing;
     in property <string> series-error;
     // 本期的 `config.name`，没有时是「每周必看」。
     in property <string> series-title: "每周必看";
@@ -35,6 +37,7 @@ export global PopularFeed {
     // 入站必刷。
     in property <[VideoCard]> precious-items;
     in property <FeedPhase> precious-phase: FeedPhase.loading;
+    in property <bool> precious-refreshing;
     in property <string> precious-error;
     callback open-precious();
     callback refresh-precious();
@@ -241,6 +244,9 @@ export component SeriesPage inherits Rectangle {
         }
 
         FeedGrid {
+            pull-enabled: true;
+            refreshing: PopularFeed.series-refreshing;
+            refresh => { PopularFeed.refresh-series(); }
             items: PopularFeed.series-items;
             phase: PopularFeed.series-phase;
             error: PopularFeed.series-error;
@@ -318,6 +324,9 @@ export component PreciousPage inherits Rectangle {
         }
 
         FeedGrid {
+            pull-enabled: true;
+            refreshing: PopularFeed.precious-refreshing;
+            refresh => { PopularFeed.refresh-precious(); }
             items: PopularFeed.precious-items;
             phase: PopularFeed.precious-phase;
             error: PopularFeed.precious-error;

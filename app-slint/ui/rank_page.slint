@@ -15,6 +15,7 @@ export struct RankZoneView {
     label: string,
     // 选中过没有。没选中过的分区不建网格。
     visited: bool,
+    refreshing: bool,
     phase: FeedPhase,
     error: string,
     footer: FooterPhase,
@@ -100,6 +101,9 @@ export component RankPage inherits Rectangle {
         Rectangle {
             for zone[i] in RankFeed.zones: Rectangle {
                 if zone.visited: FeedGrid {
+                    pull-enabled: true;
+                    refreshing: zone.refreshing;
+                    refresh => { RankFeed.refresh(i); }
                     visible: i == RankFeed.current;
                     scrolled-vertically(value) => {
                         if i == RankFeed.current {

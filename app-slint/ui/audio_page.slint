@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 音频页（#653，EPIC #357 模块 11）。照 Flutter `lib/pages/audio/view.dart`：
 // 封面、标题、UP 主、播放量 / 发布时间 / 编号、简介；进度条（桌面右边带音量按钮，
 // `volume_button.dart`）、时长；一排控制：播放顺序、上一首、播放 / 暂停、下一首、
@@ -76,6 +77,8 @@ export global Audio {
     in property <bool> list-open;
     in property <[AudioRow]> rows;
     in property <bool> reach-start: true;
+    // 「加载前面的」在飞，下拉指示器据此收起。
+    in property <bool> loading-prev;
     in property <bool> reach-end: true;
     // 打开播放列表时滚到第几项。
     in property <int> list-scroll;
@@ -621,6 +624,10 @@ component PlaylistSheet inherits BottomSheet {
     scroll-content-height: list.content-height;
     scroll-y <=> list.content-y;
     remember-scroll: true;
+    // 前面还有时（基线在列表顶部下拉「加载前面的」，#720）列表自己接触屏拖动，
+    // 面板只从把手拖；面板接管时向下拖会先收面板，下拉刷新永远轮不到。
+    // 加载到头之后恢复 #727 的面板与列表连动。
+    scroll-gesture-enabled: Audio.reach-start;
     initial-scroll-y: -(Audio.list-scroll * 45px + (Audio.reach-start ? 0px : 45px));
     saved-scroll-y <=> Audio.saved-list-y;
     dismiss => {
@@ -628,50 +635,56 @@ component PlaylistSheet inherits BottomSheet {
     }
     // Flickable 放进布局时最高只到内容高度，这里一律显式摆放。
     Rectangle {
-        list := Flickable {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: max(0px, parent.height - 46px);
-            mouse-drag-pan-enabled: false;
-            content-height: column.preferred-height;
-            property <bool> near-end: self.height - self.content-y >= column.preferred-height - 145px;
-            changed near-end => {
-                if self.near-end && !Audio.reach-end {
-                    Audio.load-next();
-                }
-            }
-            column := VerticalLayout {
-                width: list.width;
-                // 前面还有：基线下拉刷新，这里给一行按钮。
-                if !Audio.reach-start: Rectangle {
-                    height: 45px;
-                    background: prev-touch.has-hover ? Theme.hover-fill : transparent;
-                    Text {
-                        text: "加载前面的";
-                        font-size: 14px;
-                        color: Theme.outline;
+        PullToRefresh {
+            available: !Audio.reach-start;
+            at-top: list.content-y >= -0.5px;
+            refreshing: Audio.loading-prev;
+            refresh => { Audio.load-prev(); }
+            list := Flickable {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: max(0px, parent.height - 46px);
+                mouse-drag-pan-enabled: !Audio.reach-start;
+                content-height: column.preferred-height;
+                property <bool> near-end: self.height - self.content-y >= column.preferred-height - 145px;
+                changed near-end => {
+                    if self.near-end && !Audio.reach-end {
+                        Audio.load-next();
                     }
+                }
+                column := VerticalLayout {
+                    width: list.width;
+                    // 前面还有：触屏可在顶部下拉，桌面没有下拉手势，留一行按钮。
+                    if !Audio.reach-start: Rectangle {
+                        height: 45px;
+                        background: prev-touch.has-hover ? Theme.hover-fill : transparent;
+                        Text {
+                            text: "加载前面的";
+                            font-size: 14px;
+                            color: Theme.outline;
+                        }
 
-                    prev-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            Audio.load-prev();
+                        prev-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                Audio.load-prev();
+                            }
                         }
                     }
-                }
-                for r[i] in Audio.rows: ListRow {
-                    entry: r;
-                    clicked => {
-                        Audio.pick(i);
+                    for r[i] in Audio.rows: ListRow {
+                        entry: r;
+                        clicked => {
+                            Audio.pick(i);
+                        }
+                        remove => {
+                            Audio.remove(i);
+                        }
                     }
-                    remove => {
-                        Audio.remove(i);
+                    // 底下留白（基线 `bottom: padding + 100`）。
+                    Rectangle {
+                        height: 100px;
                     }
-                }
-                // 底下留白（基线 `bottom: padding + 100`）。
-                Rectangle {
-                    height: 100px;
                 }
             }
         }
@@ -1262,25 +1275,30 @@ export component AudioReplyPage inherits Rectangle {
 
         body := Rectangle {
             vertical-stretch: 1;
-            sv := ScrollView {
-                x: 0;
-                y: 0;
-                width: body.width;
-                height: body.height;
-                content-height: list-col.preferred-height;
-                list-col := VerticalLayout {
-                    // 基线 `constraintWidth()`：内容最宽 640 居中。
-                    x: max(0px, (sv.visible-width - self.width) / 2);
-                    width: min(sv.visible-width, 640px);
-                    alignment: start;
-                    ReplyList { }
-                }
+            PullToRefresh {
+                at-top: sv.content-y >= -0.5px;
+                refreshing: ReplyFeed.thread-open ? ReplyFeed.thread-phase == FeedPhase.loading : ReplyFeed.phase == FeedPhase.loading;
+                refresh => { ReplyFeed.refresh(); }
+                sv := ScrollView {
+                    x: 0;
+                    y: 0;
+                    width: body.width;
+                    height: body.height;
+                    content-height: list-col.preferred-height;
+                    list-col := VerticalLayout {
+                        // 基线 `constraintWidth()`：内容最宽 640 居中。
+                        x: max(0px, (sv.visible-width - self.width) / 2);
+                        width: min(sv.visible-width, 640px);
+                        alignment: start;
+                        ReplyList { }
+                    }
 
-                changed content-y => {
-                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                }
-                changed content-height => {
-                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    changed content-y => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    }
+                    changed content-height => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    }
                 }
             }
 

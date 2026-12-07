@@ -11,8 +11,9 @@
 // 「全部合集/列表」（#463）：合集与列表卡片也用投稿卡摆在同一个网格里（`groups`
 // 为真时不画顶部那一行），点开进单个合集 / 列表的全量页 `SpaceSeasonPage`。
 //
-// 与基线不同：基线「加载上一页」是定位后在列表顶部下拉触发；这里整页只有一个
-// 滚动区（资料卡 + 标签 + 列表），列表顶部放一条可点的「加载上一页」。
+// 「加载上一页」同基线在定位后于顶部下拉触发（#720，空间页的下拉容器在出现
+// 这一条时改走它）；整页只有一个滚动区（资料卡 + 标签 + 列表），桌面没有下拉
+// 手势，所以列表顶部仍留一条可点的「加载上一页」。
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { GridMetrics, Shell, Footer, EmptyState } from "fav_page.slint";
@@ -44,6 +45,7 @@ export struct SpaceVideoCard {
 }
 
 export global SpaceVideo {
+    callback refresh();
     // 二级标签（基线 `tab2` 里 `contribute` 的 `items`），多于一个才画标签栏。
     in property <[string]> subs;
     in property <int> sub;
@@ -54,6 +56,8 @@ export global SpaceVideo {
     in property <bool> groups;
     in property <[SpaceVideoCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含刷新）；「加载上一页」看 `prev-loading`。
+    in property <bool> refreshing;
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
@@ -499,6 +503,8 @@ export global SpaceSeason {
     in property <string> title;
     in property <[SpaceVideoCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含已有卡片时的刷新），下拉指示器据此收起。
+    in property <bool> refreshing;
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
@@ -542,6 +548,9 @@ export component SpaceSeasonPage inherits Rectangle {
         }
 
         grid := SubGrid {
+            pull-enabled: true;
+            refreshing: SpaceSeason.refreshing;
+            refresh => { SpaceSeason.refresh(); }
             header: false;
             count: SpaceSeason.items.length;
             phase: SpaceSeason.phase;

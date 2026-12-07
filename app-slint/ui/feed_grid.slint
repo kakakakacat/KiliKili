@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 通用的封面卡片网格（RFC §7.2 模块 0「通用列表」）：首屏加载、错误、空态、
 // 到底自动加载下一页、页脚状态。数据与分页状态机在 Rust（src/feed.rs），
 // 这里只负责摆放和把「快到底了」告诉 Rust。
@@ -26,7 +27,11 @@ export enum FooterPhase {
     end,
 }
 
-export component FeedGrid inherits Rectangle {
+export component FeedGrid inherits PullToRefresh {
+    in property <bool> pull-enabled;
+    available: root.pull-enabled && root.phase != FeedPhase.loading;
+    at-top: !list.visible || list.content-y >= -1px;
+
     in property <[VideoCard]> items;
     in property <FeedPhase> phase;
     in property <string> error;

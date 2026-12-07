@@ -263,6 +263,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_open_shop_more(open_shop_more);
     ui.on_load_more(load_more);
     ui.on_retry(retry);
+    ui.on_refresh(|| load(true));
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -778,6 +779,7 @@ fn publish(s: &mut State, cards: bool) {
     ui.set_active(true);
     ui.set_kind(list.kind.index());
     ui.set_phase(list.phase);
+    ui.set_refreshing(list.loading && list.footer != FooterPhase::Loading);
     ui.set_error(list.error.as_str().into());
     ui.set_footer(list.footer);
     ui.set_footer_error(list.footer_error.as_str().into());

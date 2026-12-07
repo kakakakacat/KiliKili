@@ -7,8 +7,8 @@ use std::time::Duration;
 
 slint::slint! {
     #[edition = "1.19"]
-    import { BottomSheet } from "../ui/bottom_sheet.slint";
-    export { Theme } from "../ui/theme.slint";
+    import { BottomSheet } from "../../ui/bottom_sheet.slint";
+    export { Theme } from "../../ui/theme.slint";
 
     export component SheetTestWindow inherits Window {
         width: 320px;

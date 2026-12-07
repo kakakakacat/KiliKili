@@ -1,0 +1,102 @@
+import { Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export global PullRefreshSettings {
+    in property <length> displacement: 40px;
+    in property <length> drag-extent: 133.5px;
+}
+
+// 和列表共处一棵事件树：列表在顶部时才识别向下拖，滚轮、向上滚动和横滑照常
+// 传递。调用方用该列表的首屏请求状态结束刷新，页尾分页状态独立。
+export component PullToRefresh inherits Rectangle {
+    in property <bool> available: true;
+    in property <bool> at-top;
+    in property <bool> refreshing;
+    in property <length> edge-offset;
+    callback refresh();
+
+    private property <bool> requested;
+    private property <length> pull: gesture.swiping ? self.drag-distance() : 0px;
+    private property <float> progress: clamp(pull / max(1px, PullRefreshSettings.drag-extent), 0, 1);
+    private property <float> amount: requested ? 1 : progress;
+    // 直接绑定拖动量，松手才让容器回到不可见的位置。
+    private property <length> settle;
+    animate settle { duration: 180ms; easing: ease-out; }
+    private property <length> settle-start;
+    private property <length> span: 36px + PullRefreshSettings.displacement;
+    private property <length> distance: amount * span + settle-start - settle;
+
+    pure function drag-distance() -> length {
+        let dx = abs(gesture.current-position.x - gesture.pressed-position.x);
+        let dy = gesture.current-position.y - gesture.pressed-position.y;
+        return dy > dx ? dy : 0px;
+    }
+
+    function retract(from: length) {
+        settle-start = settle + from;
+        settle = settle + from;
+    }
+
+    changed refreshing => {
+        if requested && !refreshing {
+            requested = false;
+            root.retract(root.span);
+        }
+    }
+
+    gesture := SwipeGestureHandler {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        enabled: Theme.touch && root.available && root.at-top && !root.refreshing;
+        handle-swipe-down: true;
+
+        swiped => {
+            let distance = root.drag-distance();
+            if distance >= PullRefreshSettings.drag-extent {
+                root.requested = true;
+                root.refresh();
+                // 列表限制了请求（未登录、已切页等）时也要收起。
+                if !root.refreshing {
+                    root.requested = false;
+                    root.retract(root.span);
+                }
+            } else {
+                root.retract(clamp(distance / max(1px, PullRefreshSettings.drag-extent), 0, 1) * root.span);
+            }
+        }
+
+        cancelled => {
+            root.retract(clamp(root.drag-distance() / max(1px, PullRefreshSettings.drag-extent), 0, 1) * root.span);
+        }
+
+        Rectangle {
+            @children
+        }
+    }
+
+    if Theme.touch && PullRefreshSettings.displacement > 0px && root.distance > 0.5px: Rectangle {
+        x: 0;
+        y: root.edge-offset;
+        width: root.width;
+        height: root.height - self.y;
+        clip: true;
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: root.distance - self.height;
+            width: 36px;
+            height: 36px;
+            border-radius: 18px;
+            background: Theme.surface-container-highest;
+            border-width: 1px;
+            border-color: Theme.outline-variant;
+            Spinner {
+                width: 22px;
+                height: 22px;
+                indeterminate: root.requested;
+                progress: root.progress;
+            }
+        }
+    }
+}

@@ -40,6 +40,7 @@ export struct LiveFollowUp {
 // 由 Rust（src/feeds.rs）写入。
 export global LiveFeed {
     in property <[VideoCard]> items;
+    in property <bool> refreshing;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -527,6 +528,9 @@ export component LivePage inherits Rectangle {
         grid := FeedGrid {
             scrolled-vertically(value) => { root.scrolled-vertically(value); }
             edge-guard: root.edge-guard;
+            pull-enabled: true;
+            refreshing: LiveFeed.refreshing;
+            refresh => { LiveFeed.refresh(); }
             // Style.cardSpace，主轴与交叉轴都是 8（LivePage 的 gridDelegate）。
             main-spacing: 8px;
             cross-spacing: 8px;

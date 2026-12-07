@@ -9,14 +9,20 @@ mkdir -p /runner /cache
   if [ ! -x /cache/cargo/bin/rustup ]; then
     curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
   fi
-  if [ ! -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+  # cmdline-tools 要够新：旧版写出的 package.xml 是旧 schema，新版 AGP 读不出
+  # android-37.0 这类带次版本号的 platform（「Failed to find target with hash
+  # string 'android-37'」）。换版本时改这里，入口会自动重装；已用旧版装过的
+  # platform / build-tools 要删掉重装（见 README）。
+  tools_ver=17093898
+  if [ "$(cat "$ANDROID_HOME/cmdline-tools/latest/.kk-version" 2>/dev/null)" != "$tools_ver" ]; then
     tmp="$(mktemp -d)"
     curl -fsSL -o "$tmp/tools.zip" \
-      https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+      "https://dl.google.com/android/repository/commandlinetools-linux-${tools_ver}_latest.zip"
     unzip -q "$tmp/tools.zip" -d "$tmp"
     mkdir -p "$ANDROID_HOME/cmdline-tools"
     rm -rf "$ANDROID_HOME/cmdline-tools/latest"
     mv "$tmp/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+    echo "$tools_ver" > "$ANDROID_HOME/cmdline-tools/latest/.kk-version"
     rm -rf "$tmp"
   fi
 ) 9>/cache/.init.lock

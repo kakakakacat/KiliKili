@@ -58,3 +58,11 @@ docker run -d --name kilikili-runner-N --restart unless-stopped \
 `TOKEN` 只在首次注册时要：在本机 `gh api -X POST repos/kakakakacat/KiliKili/actions/runners/registration-token -q .token`。
 
 注销一个实例：GitHub 上删掉对应 runner，再 `docker rm -f` 并删掉 `dataN`。
+
+## Android SDK
+
+`/cache/android-sdk` 由入口脚本装 cmdline-tools（版本钉在 `entrypoint.sh` 的
+`tools_ver`），NDK / platform / build-tools 由 `app-slint-android.yml` 按需装。
+升级 cmdline-tools 后，要把用旧版装的 platform 与 build-tools 删掉让 workflow 重装：
+旧版写出的 `package.xml` 是旧 schema，新版 AGP 认不出 `android-37.0` 这种带次版本号
+的 platform，报「Failed to find target with hash string 'android-37'」。

@@ -300,7 +300,12 @@ fn index(i: i32) -> Option<usize> {
 
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Store>) {
-    extra::install_tab_swipe(app, &store.settings());
+    let settings = store.settings();
+    extra::install_tab_swipe(app, &settings);
+    // 首页顶 / 底栏随滚动收起（#724）：两项都标了「重启生效」，启动时读一次。
+    app.set_hide_home_top_bar(settings.bool("hideSearchBar"));
+    app.set_hide_home_bottom_bar(settings.bool("hideTabBar"));
+
     let ui = app.global::<SettingsUi>();
     let cats: Vec<SettingCategory> = CATEGORIES
         .iter()

@@ -6,6 +6,7 @@ import { ListView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CoverCard, ShelfCard, VideoCard } from "cover_card.slint";
 import { Design } from "design.slint";
+import { BottomEdgeGuard, ScrollDirection, ScrollDirectionTracker } from "scroll_direction.slint";
 
 export enum FeedPhase {
     // 首屏还没回来。
@@ -44,11 +45,17 @@ export component FeedGrid inherits Rectangle {
     changed scroll-top-token => {
         if scroll-top-token != 0 {
             list.content-y = 0;
+            direction.reset();
         }
     }
     callback load-more();
     callback retry();
     callback capacity-changed(int);
+    // 用户拖动 / 滚动使位置真的变了时报方向（#724），首页据此收起 / 露出顶栏与底栏。
+    callback scrolled-vertically(ScrollDirection);
+    // 列表底部不启动竖向拖动的高度（#724，屏幕底边手势让位），宿主按列表离屏幕
+    // 底边多远算好传进来；0 表示不让。
+    in property <length> edge-guard;
     // 带 ⋮ 的卡片（`VideoCard.menu`）点了 ⋮ 喊 `more(下标)`（#576）。
     callback more(int);
     // 打开后，没有 BV 号的卡片点了喊 `tapped(下标)`（直播卡，#573）。
@@ -101,6 +108,7 @@ export component FeedGrid inherits Rectangle {
     // 调试出图用（KK_SCROLL）：往下滚 n 屏，滚到底为止。
     public function scroll-pages(n: int) {
         list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
+        direction.reset();
     }
 
     function maybe-load-more() {
@@ -220,6 +228,7 @@ export component FeedGrid inherits Rectangle {
             }
         }
 
+        scrolled => { direction.user-scrolled(); }
         changed content-y => {
             maybe-load-more();
         }
@@ -229,6 +238,12 @@ export component FeedGrid inherits Rectangle {
         changed visible-height => {
             maybe-load-more();
         }
+    }
+
+    direction := ScrollDirectionTracker {
+        content-y: list.content-y;
+        scroll-range: max(0px, list.content-height - list.visible-height);
+        moved(value) => { root.scrolled-vertically(value); }
     }
 
     // 列表头（见 `header-height`）：不吃点击的透明层里跟着列表滚。
@@ -243,11 +258,18 @@ export component FeedGrid inherits Rectangle {
             TouchArea {
                 scroll-event(e) => {
                     list.content-y = max(list.visible-height - list.content-height, min(0px, list.content-y + e.delta-y));
+                    direction.user-scrolled();
                     accept
                 }
             }
 
             @children
         }
+    }
+
+    BottomEdgeGuard {
+        y: root.height - self.height;
+        width: root.width;
+        guard: root.edge-guard;
     }
 }

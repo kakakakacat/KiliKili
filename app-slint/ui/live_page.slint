@@ -18,6 +18,7 @@
 import { Theme } from "theme.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { ScrollDirection } from "scroll_direction.slint";
 import { TonalButton } from "dyn_cards.slint";
 
 // 「不感兴趣」对话框里的一组反馈（#576，基线 `LiveFeedback`）：标题、副标题、
@@ -457,6 +458,9 @@ export component LiveFollowHeader inherits Rectangle {
 }
 
 export component LivePage inherits Rectangle {
+    // 转给内层 `FeedGrid`（#724）。
+    callback scrolled-vertically(ScrollDirection);
+    in property <length> edge-guard;
     // 调试出图用（KK_SCROLL）。
     public function scroll-pages(n: int) {
         grid.scroll-pages(n);
@@ -521,6 +525,8 @@ export component LivePage inherits Rectangle {
         }
 
         grid := FeedGrid {
+            scrolled-vertically(value) => { root.scrolled-vertically(value); }
+            edge-guard: root.edge-guard;
             // Style.cardSpace，主轴与交叉轴都是 8（LivePage 的 gridDelegate）。
             main-spacing: 8px;
             cross-spacing: 8px;

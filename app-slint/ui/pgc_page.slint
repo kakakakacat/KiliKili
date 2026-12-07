@@ -19,6 +19,7 @@
 import { ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { BottomEdgeGuard, ScrollDirection, ScrollDirectionTracker } from "scroll_direction.slint";
 
 // 一张竖版卡片。推荐网格（PgcCardVPgcIndex）与时间表（PgcCardVTimeline）
 // 共用：两者都是「封面 + 右上角标 + 左上灰角标 + 底部一行信息 + 一行标题」，
@@ -361,12 +362,16 @@ component Timeline inherits Rectangle {
 }
 
 export component PgcPage inherits Rectangle {
+    // 同 `FeedGrid` 的 `scrolled-vertically` 与 `edge-guard`（#724）。
+    callback scrolled-vertically(ScrollDirection);
+    in property <length> edge-guard;
     in property <PgcTabView> tab;
     // 0 = 番剧，1 = 影视；回调带着它回 Rust。
     in property <int> index;
     // 调试出图用（KK_SCROLL）：往下滚 n 屏，滚到底为止。
     public function scroll-pages(n: int) {
         list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
+        direction.reset();
     }
 
     // 卡片外观的档位（#346），间距与留边的取法同 FeedGrid。
@@ -540,6 +545,7 @@ export component PgcPage inherits Rectangle {
             }
         }
 
+        scrolled => { direction.user-scrolled(); }
         changed content-y => {
             maybe-load-more();
         }
@@ -549,5 +555,17 @@ export component PgcPage inherits Rectangle {
         changed visible-height => {
             maybe-load-more();
         }
+    }
+
+    direction := ScrollDirectionTracker {
+        content-y: list.content-y;
+        scroll-range: max(0px, list.content-height - list.visible-height);
+        moved(value) => { root.scrolled-vertically(value); }
+    }
+
+    BottomEdgeGuard {
+        y: root.height - self.height;
+        width: root.width;
+        guard: root.edge-guard;
     }
 }

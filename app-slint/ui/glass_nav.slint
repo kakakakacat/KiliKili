@@ -13,11 +13,22 @@
 // 按下的项缩到 92%。`Design.reduce-motion` 时直接定位。
 
 import { Design, Type } from "design.slint";
+import { ToolSquare, TopAvatar } from "page_head.slint";
 
 struct GlassNavItem {
     label: string,
     icon: image,
     selected-icon: image,
+}
+
+global RootNav {
+    out property <[GlassNavItem]> items: [
+        // 源自设计稿的线性图标；选中与否只换颜色。
+        { label: "首页", icon: @image-url("icons/kk_home.svg"), selected-icon: @image-url("icons/kk_home.svg") },
+        { label: "动态", icon: @image-url("icons/kk_activity.svg"), selected-icon: @image-url("icons/kk_activity.svg") },
+        { label: "收藏", icon: @image-url("icons/kk_star.svg"), selected-icon: @image-url("icons/kk_star.svg") },
+        { label: "我的", icon: @image-url("icons/kk_user.svg"), selected-icon: @image-url("icons/kk_user.svg") },
+    ];
 }
 
 export component GlassNavBar inherits Rectangle {
@@ -34,14 +45,7 @@ export component GlassNavBar inherits Rectangle {
     in property <[bool]> dots: [false, false, false, false];
     callback select(int);
 
-    property <[GlassNavItem]> items: [
-        // 图标是设计稿的线性图标（离线包 kili-fig-build.js 的 paths，描边 1.75），
-        // 选中与否只换颜色。
-        { label: "首页", icon: @image-url("icons/kk_home.svg"), selected-icon: @image-url("icons/kk_home.svg") },
-        { label: "动态", icon: @image-url("icons/kk_activity.svg"), selected-icon: @image-url("icons/kk_activity.svg") },
-        { label: "收藏", icon: @image-url("icons/kk_star.svg"), selected-icon: @image-url("icons/kk_star.svg") },
-        { label: "我的", icon: @image-url("icons/kk_user.svg"), selected-icon: @image-url("icons/kk_user.svg") },
-    ];
+    property <[GlassNavItem]> items: RootNav.items;
     property <length> pad: 6px;
     property <length> gap: 4px;
     property <length> item-w: (self.width - 2 * self.pad - (self.items.length - 1) * self.gap) / self.items.length;
@@ -192,6 +196,140 @@ export component GlassNavBar inherits Rectangle {
             mouse-cursor: pointer;
             clicked => {
                 root.select(i);
+            }
+        }
+    }
+}
+
+// v1.0 规格只画了底栏。侧边栏按基线的 NavigationRail 摆，平板优化时按
+// NavigationDrawer 摆，工具入口移到侧边栏上方（#722）。
+export component SideNavBar inherits Rectangle {
+    in property <int> selected;
+    in property <bool> hide-labels;
+    in property <bool> tablet;
+    in property <[string]> badges;
+    in property <[bool]> dots;
+    in property <bool> show-messages;
+    in property <string> message-badge;
+    in property <bool> message-dot;
+    callback select(int);
+    callback account();
+    callback search();
+    callback history();
+    callback messages();
+
+    background: Design.panel;
+    Rectangle {
+        x: parent.width - self.width;
+        width: 1px;
+        height: parent.height;
+        background: Design.border-subtle;
+    }
+
+    Flickable {
+        content-width: self.width;
+        content-height: max(self.height, nav-content.preferred-height);
+        nav-content := VerticalLayout {
+            height: max(parent.height, self.preferred-height);
+            spacing: 4px;
+            padding-top: root.tablet ? 25px : 12px;
+            padding-bottom: 12px;
+            padding-left: 8px;
+            padding-right: 8px;
+            TopAvatar {
+                accessible-role: button;
+                accessible-label: "我的账号";
+                accessible-action-default => { root.account(); }
+                clicked => { root.account(); }
+            }
+            if root.show-messages: ToolSquare {
+                icon: @image-url("icons/dm_bell.svg");
+                badge: root.message-badge;
+                dot: root.message-dot;
+                accessible-role: button;
+                accessible-label: "消息";
+                accessible-action-default => { root.messages(); }
+                clicked => { root.messages(); }
+            }
+            ToolSquare {
+                icon: @image-url("icons/kk_search.svg");
+                accessible-role: button;
+                accessible-label: "搜索";
+                accessible-action-default => { root.search(); }
+                clicked => { root.search(); }
+            }
+            ToolSquare {
+                icon: @image-url("icons/kk_history.svg");
+                accessible-role: button;
+                accessible-label: "观看历史";
+                accessible-action-default => { root.history(); }
+                clicked => { root.history(); }
+            }
+            Rectangle {
+                min-height: 8px;
+                vertical-stretch: 4;
+            }
+
+            for item[i] in RootNav.items: Rectangle {
+                property <bool> on: i == root.selected;
+                property <bool> with-label: !root.hide-labels && (root.tablet || self.on);
+                property <color> fg: self.on ? Design.accent : Design.text-secondary;
+                height: root.tablet ? 52px : 46px;
+                border-radius: root.tablet && !root.hide-labels ? 16px : 12px;
+                background: self.on ? Design.level-badge
+                    : tap.has-hover ? Design.hover : transparent;
+                accessible-role: button;
+                accessible-label: item.label;
+                accessible-action-default => { root.select(i); }
+
+                Image {
+                    x: root.tablet && !root.hide-labels ? 12px : (parent.width - self.width) / 2;
+                    y: root.tablet || !parent.with-label ? (parent.height - self.height) / 2 : 5px;
+                    width: 20px;
+                    height: 20px;
+                    source: parent.on ? item.selected-icon : item.icon;
+                    colorize: parent.fg;
+                    if root.badges[i] != "": Rectangle {
+                        x: parent.width - 5px;
+                        y: -5px;
+                        width: max(16px, badge-text.preferred-width + 6px);
+                        height: 16px;
+                        border-radius: 8px;
+                        background: #E5484D;
+                        badge-text := Text {
+                            text: root.badges[i];
+                            color: white;
+                            font-size: 10px;
+                        }
+                    }
+                    if root.badges[i] == "" && root.dots[i]: Rectangle {
+                        x: parent.width - 4px;
+                        y: -3px;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: #E5484D;
+                    }
+                }
+                if self.with-label: Text {
+                    x: root.tablet ? 42px : 0px;
+                    y: root.tablet ? 0px : 25px;
+                    width: parent.width - self.x;
+                    height: root.tablet ? parent.height : 16px;
+                    text: item.label;
+                    font-size: root.tablet ? 14px : 11px;
+                    color: parent.fg;
+                    vertical-alignment: center;
+                    horizontal-alignment: root.tablet ? left : center;
+                }
+                tap := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.select(i); }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 5;
             }
         }
     }

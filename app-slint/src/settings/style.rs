@@ -200,7 +200,8 @@ pub fn items() -> Vec<Item> {
             },
         )
         .subtitle_with(transition_subtitle),
-        Item::new("优化平板导航栏", switch("optTabletNav")),
+        Item::new("优化平板导航栏", switch("optTabletNav"))
+            .subtitle("启用侧边栏时，平板使用抽屉式导航布局"),
         Item::new("MD3样式底栏", switch("enableMYBar"))
             .subtitle("Material You设计规范底栏，关闭可变窄"),
         Item::new("悬浮底栏", switch("floatingNavBar")),

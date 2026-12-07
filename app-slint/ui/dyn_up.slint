@@ -1,14 +1,6 @@
-// 动态页③（#492，EPIC #353 模块 7）：UP 主横条。
-// 对照 Flutter `lib/pages/dynamics/widgets/up_panel.dart` 与 `view.dart` 的
-// `upPanelPart`。宽 64 的竖条，左侧或右侧常驻（外观设置，#622）。
-//
-// #702 起按设计规格「动态与我的 v1.0」摆：手机是内容区顶部的横排
-// （`DynUpStrip`），桌面是右栏面板（`DynUpSide`）；原来的 64 宽竖条与「左侧 /
-// 右侧常驻」设置（`DynUp.right`）不再用。
-//
+// 动态页 UP 主面板（#492、#702、#722）：顶部横排、左右常驻或左右抽屉。
 // 翻页 / 到底 / 去重、点了切哪个标签、哪几项半透明都在 Rust
 // （src/dyn_up.rs → bili_domain::dyn_up），这里只摆。
-import { Theme } from "theme.slint";
 import { Design, Type } from "design.slint";
 import { Login } from "login_page.slint";
 
@@ -35,8 +27,11 @@ export global DynUp {
     in property <[DynUpItem]> ups;
     // 直播中的 UP 展开（基线 `expandDynLivePanel`，默认收起）。
     in property <bool> show-live;
-    // 摆在右侧（外观设置「动态页UP主显示位置」为右侧常驻，#622）。
-    in property <bool> right;
+    // 「动态页UP主显示位置」顺序与设置表一致。
+    in property <int> position: 1;
+    in-out property <bool> drawer-open;
+    out property <bool> in-drawer: self.position == 3 || self.position == 4;
+    out property <bool> drawer-right: self.position == 4;
     // 「全部动态」「我」两项。
     in property <DynUpItem> all;
     in property <DynUpItem> me;
@@ -89,7 +84,7 @@ component Press inherits TouchArea {
 // ───────────── 设计规格「动态与我的 v1.0」（#702）的两种摆法 ─────────────
 // 手机：内容区顶部的横排，每项 64 × 76、间距 9，头像 46、未读点 12。
 // 桌面：右栏 460 宽的「关注的 UP 主」面板，行高 68、头像 44。
-// 数据与意图同竖条（`DynUp`），只是摆法不同。
+// 这些视图共享数据与意图（`DynUp`）。
 
 // 横排的一项。
 component UpChip inherits Rectangle {
@@ -175,7 +170,49 @@ component UpChip inherits Rectangle {
     }
 }
 
-// 手机：横排（「直播 N」开关、直播中、全部、我、关注的 UP 主）。拖到末尾前
+component LiveToggle inherits Rectangle {
+    height: 76px;
+    width: 64px;
+    background: live-press.has-hover ? Design.hover : transparent;
+    border-radius: 12px;
+    live-press := Press {
+        tapped => {
+            DynUp.toggle-live();
+        }
+        held => {
+            DynUp.live-follow();
+        }
+    }
+
+    VerticalLayout {
+        alignment: start;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 46px;
+                height: 46px;
+                border-radius: 23px;
+                background: Design.level-badge;
+                Text {
+                    text: DynUp.live-count;
+                    color: Design.accent;
+                    font-size: Type.author.size;
+                    font-weight: 700;
+                }
+            }
+        }
+
+        Text {
+            text: DynUp.show-live ? "收起直播" : "直播中";
+            horizontal-alignment: center;
+            font-size: 11px;
+            color: Design.accent;
+        }
+    }
+}
+
+// 顶部横排（「直播 N」开关、直播中、全部、我、关注的 UP 主）。拖到末尾前
 // 300 取下一页。
 export component DynUpStrip inherits Rectangle {
     height: 76px;
@@ -196,46 +233,7 @@ export component DynUpStrip inherits Rectangle {
             height: root.height;
             spacing: 9px;
             alignment: start;
-            if DynUp.live-count > 0: Rectangle {
-                width: 64px;
-                background: live-press.has-hover ? Design.hover : transparent;
-                border-radius: 12px;
-                live-press := Press {
-                    tapped => {
-                        DynUp.toggle-live();
-                    }
-                    held => {
-                        DynUp.live-follow();
-                    }
-                }
-
-                VerticalLayout {
-                    alignment: start;
-                    spacing: 4px;
-                    HorizontalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 46px;
-                            height: 46px;
-                            border-radius: 23px;
-                            background: Design.level-badge;
-                            Text {
-                                text: DynUp.live-count;
-                                color: Design.accent;
-                                font-size: Type.author.size;
-                                font-weight: 700;
-                            }
-                        }
-                    }
-
-                    Text {
-                        text: DynUp.show-live ? "收起直播" : "直播中";
-                        horizontal-alignment: center;
-                        font-size: 11px;
-                        color: Design.accent;
-                    }
-                }
-            }
+            if DynUp.live-count > 0: LiveToggle { }
             if DynUp.show-live: HorizontalLayout {
                 spacing: 9px;
                 for u[i] in DynUp.live: UpChip {
@@ -282,6 +280,54 @@ export component DynUpStrip inherits Rectangle {
 
         changed viewport-x => {
             maybe-load-more();
+        }
+    }
+}
+
+// 基线的 64 宽竖条，同时供常驻与抽屉使用。
+export component DynUpRail inherits Rectangle {
+    in property <length> bottom-reserve;
+    width: 64px;
+    list := Flickable {
+        content-width: self.width;
+        content-height: max(self.height, col.preferred-height);
+        col := VerticalLayout {
+            width: parent.width;
+            height: self.preferred-height;
+            alignment: start;
+            padding-bottom: root.bottom-reserve;
+            if DynUp.live-count > 0: LiveToggle { }
+            if DynUp.show-live: VerticalLayout {
+                for u[i] in DynUp.live: UpChip {
+                    item: u;
+                    face: u.face;
+                    tapped => { DynUp.pick(0, i); }
+                    held => { DynUp.space(0, i); }
+                }
+            }
+            UpChip {
+                item: DynUp.all;
+                is-all: true;
+                tapped => { DynUp.pick(2, 0); }
+            }
+            UpChip {
+                item: DynUp.me;
+                face: Login.face;
+                tapped => { DynUp.pick(3, 0); }
+                held => { DynUp.space(3, 0); }
+            }
+            for u[i] in DynUp.ups: UpChip {
+                item: u;
+                face: u.face;
+                tapped => { DynUp.pick(1, i); }
+                held => { DynUp.space(1, i); }
+            }
+        }
+
+        changed content-y => {
+            if -self.content-y + self.height >= self.content-height - 300px {
+                DynUp.load-more();
+            }
         }
     }
 }

@@ -6,8 +6,8 @@
 //! - **取数**：`bili_api::dyn_read::fetch_up_panel`，游标 `DynUpCursor` 原样存着、
 //!   原样传回。首屏走 `portal`（带直播中的 UP），之后按模式翻页；「显示全部关注
 //!   的 UP」取外观设置（#622，默认关）。到底前 300px 取下一页。
-//! - **摆法**：竖条，左侧常驻（基线默认）或右侧常驻，取外观设置「动态页UP主
-//!   显示位置」（#622）；首屏没取到、失败、没登录都不摆。直播中的 UP 默认收起
+//! - **摆法**：取外观设置「动态页UP主显示位置」（#722）：顶部横排、左右常驻、
+//!   左右抽屉。首屏没取到、失败、没登录都不摆。直播中的 UP 默认收起
 //!   （外观设置「动态页展开正在直播UP列表」，默认关），点「Live(N)」展开。
 //! - **点一个人**：切哪个标签、重取什么由 `dyn_up::select_up` 定，交给
 //!   `dyn_feed::apply_select` 去做；点过的人不再显示小红点（刷新即复原，同基线）。
@@ -40,9 +40,8 @@ struct Prefs {
     show_all: bool,
     /// 「动态页展开正在直播UP列表」（`expandDynLivePanel`，默认关）。
     show_live: bool,
-    /// 「动态页UP主显示位置」是右侧常驻（`upPanelPosition` 2）。顶部与左右抽屉
-    /// Slint 还没有对应的摆法，按左侧常驻摆（PR #622 的已知差异）。
-    right: bool,
+    /// 「动态页UP主显示位置」的索引与设置表一致。
+    position: i32,
 }
 
 impl Prefs {
@@ -51,7 +50,7 @@ impl Prefs {
         Self {
             show_all: s.bool("dynamicsShowAllFollowedUp"),
             show_live: s.bool("expandDynLivePanel"),
-            right: s.int("upPanelPosition") == 2,
+            position: i32::try_from(s.int("upPanelPosition")).unwrap_or(1),
         }
     }
 }
@@ -108,7 +107,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.set_ups(ups_model.clone().into());
     let prefs = Prefs::read();
     ui.set_show_live(prefs.show_live);
-    ui.set_right(prefs.right);
+    ui.set_position(prefs.position);
     ui.on_toggle_live(toggle_live);
     ui.on_live_follow(crate::feeds::live_follow::open);
     ui.on_pick(pick);

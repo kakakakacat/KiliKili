@@ -930,6 +930,7 @@ component IncognitoPanel inherits Rectangle {
 
 export component MinePage inherits Rectangle {
     in property <bool> compact: true;
+    in property <bool> side-nav;
     // 末尾给底栏让出的高度（app.slint 的 `nav-reserve`）。
     in property <length> bottom-reserve;
     callback search();
@@ -940,6 +941,8 @@ export component MinePage inherits Rectangle {
     bar := RootTopBar {
         y: 0;
         width: root.width;
+        visible: !root.side-nav;
+        height: root.side-nav ? 0px : root.compact ? 48px : 64px;
         compact: root.compact;
         search => {
             root.search();

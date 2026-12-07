@@ -1,9 +1,11 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 我的评论（#432，EPIC #351 模块 5）。照 Flutter `MyReply`：本地记录的、自己
 // 发过的评论，按时间倒序；顶栏「导出」「导入」（剪贴板 / 本地文件），每条可
 // 删除，点条目去原视频。
 //
 // 记录的读写、格式（`bili_api::reply_grpc_store`）、排序与跳转都在 Rust
 // （src/my_reply.rs），这里只摆放、把点击交回去。正文复用评论区的 `ReplyText`。
+import { MediaAnimation, MediaViewport } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ReplyPicture, PictureGrid } from "reply_list.slint";
@@ -65,6 +67,7 @@ component LevelBadge inherits Rectangle {
 // 一条评论（基线 `ReplyItemGrpc`，replyLevel 0：头像、昵称、等级、时间与属地、
 // 正文、配图；这里只留「⋮」，赞 / 踩 / 回复要在原评论区里做）。
 component MyReplyItem inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <MyReplyRow> item;
     in property <int> index;
     background: touch.has-hover ? Theme.hover-fill : transparent;
@@ -146,6 +149,7 @@ component MyReplyItem inherits Rectangle {
             padding-right: 8px;
             spacing: 6px;
             ReplyText {
+                media-viewport: root.media-viewport;
                 spans: item.message;
                 font-size: 14px;
                 // 正文里的链接与点条目一样：去原处。
@@ -155,6 +159,7 @@ component MyReplyItem inherits Rectangle {
             }
 
             if item.pictures.length > 0: PictureGrid {
+                media-viewport: root.media-viewport;
                 pics: item.pictures;
             }
 
@@ -216,21 +221,26 @@ export component MyReplyPage inherits Rectangle {
         body := Rectangle {
             // 读宽时一栏最宽 760（基线是瀑布流多栏；这里先一栏居中）。
             property <length> col-w: min(body.width, 760px);
-            list := ScrollView {
-                x: 0;
-                y: 0;
-                width: body.width;
-                height: body.height;
-                visible: MyReply.items.length > 0;
-                content-height: col.preferred-height + 24px;
-                col := VerticalLayout {
-                    x: (body.width - body.col-w) / 2;
+            PullToRefresh {
+                at-top: list.content-y >= -0.5px;
+                refresh => { MyReply.refresh(); }
+                list := ScrollView {
+                    x: 0;
                     y: 0;
-                    width: body.col-w;
-                    height: self.preferred-height;
-                    for item[i] in MyReply.items: MyReplyItem {
-                        item: item;
-                        index: i;
+                    width: body.width;
+                    height: body.height;
+                    visible: MyReply.items.length > 0;
+                    content-height: col.preferred-height + 24px;
+                    col := VerticalLayout {
+                        x: (body.width - body.col-w) / 2;
+                        y: 0;
+                        width: body.col-w;
+                        height: self.preferred-height;
+                        for item[i] in MyReply.items: MyReplyItem {
+                        media-viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+                            item: item;
+                            index: i;
+                        }
                     }
                 }
             }

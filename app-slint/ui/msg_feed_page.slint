@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 回复我的 / @我（#554，EPIC #354 模块 8）。照 Flutter `ReplyMePage` /
 // `AtMePage`：头像、昵称与动作文案、「本次新消息」标签、正文（回复我的还有
 // 被回复的内容与原文摘要）、时间；@我 右边带图。长按 / 右键删除（先确认），
@@ -223,7 +224,10 @@ component FeedRow inherits Rectangle {
     }
 }
 
-component FeedList inherits Rectangle {
+component FeedList inherits PullToRefresh {
+    at-top: sv.content-y >= -0.5px;
+    refreshing: phase == FeedPhase.loading;
+    refresh => { MsgFeed.refresh(list); }
     in property <int> list;
     in property <[MsgFeedRow]> items;
     in property <FeedPhase> phase;

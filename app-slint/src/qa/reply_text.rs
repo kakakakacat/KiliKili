@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 slint::slint! {
     #[edition = "1.19"]
-    import { ReplyText, ReplyTextSpan } from "../ui/reply_text.slint";
-    export { ReplyTextEngine, ReplyTextLayout, ReplyTextRun, ReplyTextSpan } from "../ui/reply_text.slint";
+    import { ReplyText, ReplyTextSpan } from "../../ui/reply_text.slint";
+    export { ReplyTextEngine, ReplyTextLayout, ReplyTextRun, ReplyTextSpan } from "../../ui/reply_text.slint";
     export component Measure inherits Window {
         in property <string> value;
         in property <bool> bold;
@@ -43,11 +43,13 @@ slint::slint! {
     }
 }
 
-#[path = "../src/reply_text.rs"]
+// 把 `src/reply_text.rs` 再编一份挂在本模块下，让它的 `super::AppWindow` 等指向
+// 上面 `slint!` 的测试窗口，而不是整个应用的窗口。重复加载是有意的。
+#[path = "../reply_text.rs"]
+#[allow(clippy::duplicate_mod, clippy::module_inception)]
 mod reply_text;
 
-#[path = "../src/fonts.rs"]
-mod fonts;
+use crate::fonts;
 
 fn click(app: &AppWindow, x: f32, y: f32) {
     use slint::platform::PointerEventButton;

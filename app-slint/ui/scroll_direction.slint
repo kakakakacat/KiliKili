@@ -1,0 +1,79 @@
+// 列表的滚动方向上报与屏幕底边手势让位（#724，基线 Flutter 补丁 13
+// `scroll_position`、14 `scrollable`、24 `scroll_view`）。
+//
+// 方向判定刻意留在宿主：它没有可调的阈值，只是「位置真的变了才报、往哪边
+// 变就报哪边」，等价于 Flutter 框架层 `ScrollPosition.applyUserOffset` 的
+// 行为（补丁 13 只是把「位置没变也报方向」改成不报）。它依赖的是宿主自己的
+// 滚动事件模型（Slint 的 `scrolled` 回调与滚轮缓动），换宿主时本来就得按新
+// 框架的滚动事件重写一遍，拔到 Rust 也省不掉这一步。真正的阈值——底边让位
+// 的 30 px——在 Rust（`bili_domain::scroll_gesture`），启动时填进
+// `ScrollGesture.bottom-guard`。
+
+export enum ScrollDirection { toward-start, toward-end }
+
+export global ScrollGesture {
+    // 屏幕底边这么高的范围里按下的手指不启动竖向滚动，给全面屏手势让路。
+    // 桌面（非触屏）为 0。由 Rust 启动时按 `bili_domain::scroll_gesture::
+    // bottom_edge_guard` 填。
+    in property <length> bottom-guard: 0px;
+}
+
+// 盖在列表底部的一条透明触摸区：吞掉在这里按下的手指，列表就不会被拖动；
+// 外层的 `SwipeGestureHandler`（首页左右翻页）在拦截阶段先看事件，横滑照常。
+// 代价是这条里的卡片点不中——条带最多 30 px，首页又大半被底栏盖着，可以接受。
+// Slint 的 std `ListView` / `ScrollView` 没有暴露 `interactive`，没法只关
+// 拖动而保留点击，所以用盖一层的办法。
+export component BottomEdgeGuard inherits TouchArea {
+    in property <length> guard;
+    height: root.guard;
+    visible: root.guard > 0;
+}
+
+// 用可滚范围内的实际位置判断方向。触边回弹和内容尺寸变化不会反转方向。
+export component ScrollDirectionTracker inherits Rectangle {
+    in property <length> content-y;
+    in property <length> scroll-range;
+    callback moved(ScrollDirection);
+
+    private property <length> position: clamp(-root.content-y, 0px, root.scroll-range);
+    private property <length> previous;
+
+    init => {
+        root.reset();
+    }
+    changed position => {
+        root.sample();
+    }
+
+    // 程序改位置（回顶、滚到底、调试翻屏）后调：基线只认用户手势的方向。
+    public function reset() {
+        input-window.running = false;
+        root.previous = root.position;
+    }
+
+    public function user-scrolled() {
+        // 普通滚轮由 Slint 缓动，scrolled 触发时首个位置变化可能还没到。
+        input-window.running = true;
+        input-window.restart();
+        root.sample();
+    }
+
+    function sample() {
+        let old = root.previous;
+        root.previous = root.position;
+        if input-window.running && old != root.position && old <= root.scroll-range {
+            input-window.restart();
+            root.moved(root.position > old ? ScrollDirection.toward-end : ScrollDirection.toward-start);
+        }
+    }
+
+    // 用户手势之后这么久内的位置变化都算用户的（惯性、滚轮缓动）。这是贴着
+    // Slint 滚轮缓动时长取的宿主细节，不是业务阈值。
+    input-window := Timer {
+        interval: 240ms;
+        running: false;
+        triggered => {
+            self.running = false;
+        }
+    }
+}

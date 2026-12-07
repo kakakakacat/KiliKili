@@ -414,6 +414,7 @@ fn upower_publish(s: &State) {
         )
     });
     ui.set_phase(phase);
+    ui.set_refreshing(u.tabs.get(u.current).is_some_and(|t| t.loading));
     ui.set_error(error.into());
     ui.set_scroll_token(u.scroll_token);
 }
@@ -663,6 +664,7 @@ fn guard_publish(s: &State) {
     } else {
         g.phase
     });
+    ui.set_refreshing(g.loading && g.footer != FooterPhase::Loading);
     ui.set_error(g.error.as_str().into());
     ui.set_footer(g.footer);
     ui.set_footer_error(g.footer_error.as_str().into());

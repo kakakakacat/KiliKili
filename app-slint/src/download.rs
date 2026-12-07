@@ -345,7 +345,9 @@ fn store() -> Option<Rc<Store>> {
 /// - macOS：Flutter 版是沙盒应用，目录在它的容器里；
 /// - Windows：`%APPDATA%\<CompanyName>\<ProductName>`（`windows/runner/Runner.rc`）；
 /// - Linux：`$XDG_DATA_HOME/<APPLICATION_ID>`；
-/// - Android / iOS：目录随移动端适配再定（同 `store.rs`），先不给。
+/// - Android：同基线 `getExternalStorageDirectory()`，即应用专属的外部存储
+///   （`/storage/emulated/0/Android/data/<包名>/files`，#448）；
+/// - iOS：目录随移动端适配再定（同 `store.rs`），先不给。
 pub(crate) fn default_root() -> Option<PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)
@@ -361,7 +363,9 @@ pub(crate) fn default_root() -> Option<PathBuf> {
                 .join("Data/Library/Application Support")
                 .join(FLUTTER_APP_ID)
         })
-    } else if cfg!(any(target_os = "android", target_os = "ios")) {
+    } else if cfg!(target_os = "android") {
+        android_external_files_dir()
+    } else if cfg!(target_os = "ios") {
         None
     } else {
         env("XDG_DATA_HOME")
@@ -369,6 +373,13 @@ pub(crate) fn default_root() -> Option<PathBuf> {
             .map(|d| d.join(FLUTTER_APP_ID))
     };
     support.map(|d| d.join(rules::DOWNLOAD_DIR))
+}
+
+fn android_external_files_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    return crate::android_host::external_files_dir();
+    #[cfg(not(target_os = "android"))]
+    None
 }
 
 /// 当前的下载根目录。用户设的路径建不出来时退回默认并删掉这项设置（同基线）。

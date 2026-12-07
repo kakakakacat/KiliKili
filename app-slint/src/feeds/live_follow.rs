@@ -15,7 +15,7 @@
 //! - **卡片**：封面 `room_cover`、标题、主播，左上「`text_small`围观」，右下分区名；
 //!   点卡片进直播间（`live_room::open_live_room`），房间号缺失不响应。
 //!
-//! 与基线的差别：没有下拉刷新；卡片长按 / 右键「保存封面」没做；下一页失败时
+//! 与基线的差别：卡片长按 / 右键「保存封面」没做；下一页失败时
 //! 页脚显示原因、可点重试（基线静默）。
 //!
 //! 调试（`KK_NAV`）：`live-follow` 打开，`live-follow-more` 取下一页，
@@ -73,6 +73,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_tap_card(|i| tap_card(usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_load_more(load_more);
     ui.on_retry(retry);
+    ui.on_refresh(refresh);
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -119,6 +120,22 @@ fn load_more() {
         Some(fetch_job(s, ticket))
     })
     .flatten();
+    if let Some(job) = job {
+        start(job);
+    }
+}
+
+/// 下拉刷新（基线 `refreshIndicator(onRefresh)`）：页码回到起点重取首屏。
+fn refresh() {
+    let job = with_state(|s| {
+        let ticket = s.pager.refresh();
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<LiveFollow>();
+            ui.set_phase(FeedPhase::Loading);
+            ui.set_footer(FooterPhase::Idle);
+        }
+        fetch_job(s, ticket)
+    });
     if let Some(job) = job {
         start(job);
     }

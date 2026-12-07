@@ -107,7 +107,7 @@ issue 里说的三档（原生支持 / 需自行实现 / 做不到）少了一�
 | 7 | `popup_menu` | 菜单项图标颜色跟随文本颜色 | **需自行实现**（小） | 源码 |
 | 8 | `fab` | 去掉 FAB 的 `Hero` 转场 | **不适用** | 源码 |
 | 9 | `null_safety_for_selectable_region` | 上游 bug（flutter#124078），`TODO: remove` | **不适用** | — |
-| 10 | `selectable_region` | 七项选择能力，含**表情图参与选择与复制** | **做不到** | 源码＋实测 |
+| 10 | `selectable_region` | 七项选择能力，含**表情图参与选择与复制** | **做不到**；Slint 已上降级方案（#726：长按 / 右键「复制全部」「自由复制」，见 §2.1 末） | 源码＋实测 |
 | 11 | `editable_text` | 选区高亮按行合并、`BoxWidthStyle.tight`、拖选时不回滚到光标 | **做不到**（视觉细节） | 源码 |
 | 12 | `text_field` | `selectAllOnFocus` 默认 `false` | **原生支持** | 源码 |
 | 13 | `scroll_position` | 只在位置真的变了才上报 `userScrollDirection` | **需自行实现**（小） | 源码 |
@@ -119,7 +119,7 @@ issue 里说的三档（原生支持 / 需自行实现 / 做不到）少了一�
 | 19 | `text_painter` | 暴露 `layoutCache`（A 类） | **做不到**（同 18） | 源码 |
 | 20 | `sliver` | 暴露两个私有 sliver 控件（A 类） | **需自行实现**（中） | 源码 |
 | 21 | `refresh_indicator` | `size == .zero` 时不画 | **需自行实现**（中，整个下拉刷新要自写） | 源码 |
-| 22 | `double_tap_gesture` | **可配置的双击超时** + 暴露 `checkUp`（#143） | **需自行实现**（中） | 源码 |
+| 22 | `double_tap_gesture` | **可配置的双击超时** + 暴露 `checkUp`（#143） | **需自行实现**（中）；Slint 播放器已自行实现（#723：`player.slint` 的 `tap-timer` 判单 / 双击，窗口常量在 `bili_domain::player_gesture`） | 源码 |
 
 ### 平台专属的 3 个
 
@@ -179,6 +179,13 @@ Slint 这一侧：
 
 **降级的下限**：把「整条评论」做成一个只读 `TextInput`，放弃行内表情（退回
 `[doge]` 字面量）。那等于砍掉富文本。
+
+**2026-12-07 已按降级方案落地（#726）**：正文照常富文本显示，不替换；评论、
+动态正文、视频简介、专栏段落、私信消息的长按 / 右键菜单给「复制全部」（整段进
+剪贴板）与「自由复制」（同一段字放进单个只读 `TextEdit`，在里面自己选）。
+表情写成 `[名称]`、链接留显示的文字，拼法在 `bili_domain::copy_text`（有单测），
+宿主在 `app-slint/src/text_copy.rs` 与 `ui/text_copy.slint`。仍然**不做**：跨元素
+拖选、表情以图片参与选择、选区高亮按行合并。
 
 ### 2.2 嵌套滚动的手势消歧（#16、#24）
 
@@ -307,7 +314,9 @@ Slint 这边**白捡**的：动图解码本身（GIF/APNG/WebP，
 
 关于动图还有一条要记：Slint 支持解码，但**没有暂停/播放控制**，每个动图
 item 自带一个 Timer 按时间轴推进（`items/image/animation.rs`）。想在页面切走
-时省电，只能把 `source` 换成静帧自己管。
+时省电，只能把 `source` 换成静帧自己管。#725 就是这么做的：`app-slint/ui/media_image.slint` 的
+`MediaImage` 在滚出视口、页面切走、窗口最小化 / 失焦 / 退后台时把 `source`
+换回静帧并丢掉动图对象，回来再重新从原始字节建一份。
 
 ---
 

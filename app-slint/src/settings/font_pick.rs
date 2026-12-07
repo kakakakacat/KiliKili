@@ -251,12 +251,13 @@ fn set_scale(v: f64) {
     with_local(|l| l.scale = font::snap_scale(v));
 }
 
-/// 「导入」：系统文件对话框（桌面，模态）。
+/// 「导入」：系统文件对话框。
 fn import() {
-    let picked = crate::file_dialog::pick_files("选择字体", ("字体", &font::EXTENSIONS[..]));
-    for p in picked.unwrap_or_default() {
-        import_file(&p);
-    }
+    crate::file_dialog::pick_files("选择字体", ("字体", &font::EXTENSIONS[..]), |picked| {
+        for p in picked {
+            import_file(&p);
+        }
+    });
 }
 
 /// 读入一个字体文件：注册进字体集合（预览要用），选中它（基线选第一个导入的）。

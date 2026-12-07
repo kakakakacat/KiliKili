@@ -1,3 +1,5 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
+import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 直播间⑤（#570）：贡献榜。
 // 对应 Flutter `lib/pages/live_room/contribution_rank/view.dart`（`ContributionRankPanel`）
 // 与 `lib/pages/live_room/view.dart` 的 `_showRank`（底部弹层，宽 ≤ 450，高 0.7 屏；
@@ -45,34 +47,6 @@ export global LiveRank {
     callback select-tab(int);
     callback retry();
     callback clicked(int);
-}
-
-component RankTab inherits Rectangle {
-    in property <string> text;
-    in property <bool> selected;
-    callback clicked();
-    background: touch.has-hover ? #ffffff0d : transparent;
-    Text {
-        text: root.text;
-        color: root.selected ? #ffb1c6 : #ffffffb3;
-        font-size: 14px;
-        font-weight: root.selected ? 600 : 400;
-    }
-
-    if root.selected: Rectangle {
-        y: parent.height - self.height;
-        width: min(parent.width, 48px);
-        height: 3px;
-        border-top-left-radius: 3px;
-        border-top-right-radius: 3px;
-        background: #ffb1c6;
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
 }
 
 component RankItem inherits Rectangle {
@@ -163,16 +137,19 @@ component RankSheet inherits Rectangle {
     TouchArea { }
 
     VerticalLayout {
-        HorizontalLayout {
+        TabStrip {
             height: 45px;
-            for t[i] in LiveRank.tabs: RankTab {
-                horizontal-stretch: 1;
-                text: t;
-                selected: i == LiveRank.current;
-                clicked => {
-                    LiveRank.select-tab(i);
-                }
-            }
+            labels: LiveRank.tabs;
+            current: LiveRank.current;
+            position: pager.position;
+            side-padding: 0px;
+            fill: true;
+            indicator-width: 48px;
+            selected-color: #ffb1c6;
+            unselected-color: #ffffffb3;
+            indicator-color: #ffb1c6;
+            hover-fill: #ffffff0d;
+            select(i) => { LiveRank.select-tab(i); }
         }
 
         Rectangle {
@@ -180,62 +157,74 @@ component RankSheet inherits Rectangle {
             background: #938f994d;
         }
 
-        body := Rectangle {
+        pager := TabPager {
             vertical-stretch: 1;
-            if LiveRank.phase == FeedPhase.loading: Spinner {
-                y: 16px;
-                width: 28px;
-                height: 28px;
-                indeterminate: true;
-            }
+            current: LiveRank.current;
+            count: LiveRank.tabs.length;
+            select(i) => { LiveRank.select-tab(i); }
+            ActiveTabPage {
+                offset: pager.active-offset;
+                PullToRefresh {
+                    at-top: !list.visible || list.content-y >= -0.5px;
+                    refreshing: LiveRank.phase == FeedPhase.loading;
+                    refresh => { LiveRank.retry(); }
+                    if LiveRank.phase == FeedPhase.loading: Spinner {
+                        y: 16px;
+                        width: 28px;
+                        height: 28px;
+                        indeterminate: true;
+                    }
 
-            // 基线 `HttpError`：原因（为空时「没有数据」）+「点击重试」。
-            if LiveRank.phase == FeedPhase.error || (LiveRank.phase == FeedPhase.ready && LiveRank.items.length == 0): VerticalLayout {
-                alignment: center;
-                spacing: 12px;
-                Text {
-                    text: LiveRank.error != "" ? LiveRank.error : "没有数据";
-                    color: white;
-                    font-size: 14px;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-
-                HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: retry-text.preferred-width + 32px;
-                        height: 40px;
-                        border-radius: 20px;
-                        background: retry-touch.has-hover ? #ffb1c633 : #ffb1c614;
-                        retry-text := Text {
-                            text: "点击重试";
-                            color: #ffb1c6;
+                    // 基线 `HttpError`：原因（为空时「没有数据」）+「点击重试」。
+                    if LiveRank.phase == FeedPhase.error || (LiveRank.phase == FeedPhase.ready && LiveRank.items.length == 0): VerticalLayout {
+                        alignment: center;
+                        spacing: 12px;
+                        Text {
+                            text: LiveRank.error != "" ? LiveRank.error : "没有数据";
+                            color: white;
                             font-size: 14px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
                         }
 
-                        retry-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                LiveRank.retry();
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: retry-text.preferred-width + 32px;
+                                height: 40px;
+                                border-radius: 20px;
+                                background: retry-touch.has-hover ? #ffb1c633 : #ffb1c614;
+                                retry-text := Text {
+                                    text: "点击重试";
+                                    color: #ffb1c6;
+                                    font-size: 14px;
+                                }
+
+                                retry-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        LiveRank.retry();
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            if LiveRank.phase == FeedPhase.ready && LiveRank.items.length > 0: list := Flickable {
-                content-height: LiveRank.items.length * 60px;
-                property <int> token: LiveRank.scroll-token;
-                changed token => {
-                    self.content-y = 0;
-                }
-                for item[i] in LiveRank.items: RankItem {
-                    y: i * 60px;
-                    width: list.width;
-                    item: item;
-                    clicked => {
-                        LiveRank.clicked(i);
+                    list := Flickable {
+                        visible: LiveRank.phase == FeedPhase.ready && LiveRank.items.length > 0;
+                        content-height: LiveRank.items.length * 60px;
+                        property <int> token: LiveRank.scroll-token;
+                        changed token => {
+                            self.content-y = 0;
+                        }
+                        for item[i] in LiveRank.items: RankItem {
+                            y: i * 60px;
+                            width: list.width;
+                            item: item;
+                            clicked => {
+                                LiveRank.clicked(i);
+                            }
+                        }
                     }
                 }
             }

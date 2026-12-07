@@ -1,3 +1,20 @@
+# Slint 桌面版的 Linux x64 安装包（#450）：deb / rpm / AppImage / tar.gz。
+#
+# 换掉了 Flutter 的 `flutter build linux` 流程：main 上的 Flutter 已冻结、不保证
+# 能编（AGENTS.md §1）。v0.1.0 应急分支用的是 tag 里自己那份 workflow。
+#
+# 只手动触发（或被 build.yml 调用），不挂 PR。验证构建：
+#
+#   gh workflow run linux_x64.yml --ref <分支>
+#
+# 直接 dispatch 时没有 tag 输入，永远不会建 Release；带 tag 的发布只经 build.yml。
+#
+# libmpv 的分发方式按包型分两种：
+#   - deb / rpm 声明对系统 libmpv 的依赖（宿主运行期 dlopen，dpkg-shlibdeps 与
+#     rpmbuild 从 ELF 扫不到它，要手写）；
+#   - AppImage 与 tar.gz 用 linuxdeploy 把 libmpv.so.2 连同它依赖的库打进
+#     usr/lib，可执行文件的 RUNPATH 指过去，解压 / 双击即可播放。
+# 构建机是 ubuntu-latest（24.04），产物要求 glibc ≥ 2.39，与 Flutter 0.1.0 相同。
 name: Build for Linux x64
 
 on:
@@ -10,28 +27,70 @@ on:
         type: string
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+env:
+  # deb 手写的运行期依赖：宿主 dlopen 的库，dpkg-shlibdeps 看不见。
+  # libmpv：播放器；libegl1：Slint 的 OpenGL 渲染与播放器画面；
+  # libxkbcommon-x11-0：winit 在 X11 下的键盘布局（Wayland 用的 libxkbcommon0
+  # 由前者带上）。
+  DEB_EXTRA_DEPENDS: "libmpv2 | libmpv1, libegl1, libxkbcommon-x11-0"
+  # rpm 同一组库，按 soname 写，不绑某个发行版的包名（Fedora 的 libmpv 在
+  # RPM Fusion 的 mpv-libs 里，openSUSE 叫 libmpv2）。
+  RPM_EXTRA_REQUIRES: "libmpv.so.2()(64bit), libEGL.so.1()(64bit), libxkbcommon-x11.so.0()(64bit)"
+
 jobs:
   build-linux-app:
     name: Release Linux x64
-    runs-on: ubuntu-latest
+    # 本仓库的运行跑 cpu001 自托管 runner（#736），同 app-slint.yml；容器是
+    # Ubuntu 24.04，与 ubuntu-latest 同一 glibc，产物的 glibc 要求不变。
+    runs-on: >-
+      ${{ github.repository == 'kakakakacat/KiliKili' &&
+        (github.event_name != 'pull_request' ||
+         github.event.pull_request.head.repo.full_name == github.repository) &&
+        fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-latest' }}
     steps:
+      # 托管 runner 16 GB 内存，kilikili-slint 单个 rustc 的峰值在 10 GB 量级
+      #（app-slint.yml 的记录），不让两个大 crate 同时编。自托管不限。
+      - name: Limit build jobs on hosted runner
+        if: runner.environment == 'github-hosted'
+        run: echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV"
+
+      # 同 app-slint.yml（#689 / #693）：先腾磁盘，再加 16G swap，让 release
+      # 构建的内存峰值落到 swap 上，而不是整台 runner 被关。只在托管 runner 上做。
+      - name: Free runner disk
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Add swap
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo swapoff -a || true
+          sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -m
+
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
+      # 前三个是 Slint / winit 编译期要的（同 app-slint.yml）；libmpv-dev 带来
+      # 要打进 AppImage 的 libmpv.so.2；rpm 给 rpmbuild。
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev webkit2gtk-4.1 libasound2-dev libmpv-dev elfutils
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig1-dev libxkbcommon-dev libwayland-dev libmpv-dev rpm
         shell: bash
 
-      # Linux 侧的发布身份是一把 GPG 密钥（约定见 docs/release/SIGNING.md）。
-      # 没配 secret 时整条签名链路跳过，产物与以前逐字节同构，但每一步都会在
-      # 日志里写明「未签名」——#146 的教训是 `if [ ! -z "${{ secrets.X }}" ]`
-      # 这种写法失败时毫无动静，看日志根本看不出来签名没发生。
-      #
-      # 放在构建之前：密钥有问题要在十几分钟的打包之前就红，而不是在最后一步。
       - name: 导入发布签名密钥
         id: signing
         env:
@@ -39,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${GPG_PRIVATE_KEY:-}" ]; then
-            printf '未配置 LINUX_GPG_PRIVATE_KEY：本次 Linux 产物不签名。\n'
+            printf '::warning title=Linux 产物未签名::未配置 LINUX_GPG_PRIVATE_KEY，本次 Linux 产物不签名。\n'
             printf '包可以安装，但使用者无法校验来源，也无法确认与上一版同源。\n'
             printf 'signing=false\n' >> "$GITHUB_OUTPUT"
             exit 0
@@ -99,57 +158,105 @@ jobs:
           printf 'keyids=%s\n' "$KEYIDS" >> "$GITHUB_OUTPUT"
         shell: bash
 
-      - name: Setup flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version-file: pubspec.yaml
-          cache: true
+      - name: 版本与构建信息
+        run: bash tool/slint-release-env.sh
 
-      - name: Set and Extract version
-        shell: pwsh
-        run: lib/scripts/build.ps1
+      # 不用 rust-cache，理由同 win_x64.yml（#697）。自托管 runner 上 target
+      # 常驻本地，release 产物增量编译。
+      - name: Persist target on self-hosted runner
+        run: bash tool/ci-persist-target.sh app-slint
 
-      - name: Apply Patch
-        shell: pwsh
-        run: lib/scripts/patch.ps1 Linux
-
-        #TODO: deb and rpm packages need to be build
       - name: Build Linux
-        run: flutter build linux --release --dart-define-from-file=pili_release.json --no-pub
+        working-directory: app-slint
+        run: |
+          rustc --version
+          cargo build --release --locked
+
+      # AppImage 与 tar.gz 共用这个 AppDir。linuxdeploy 把可执行文件与 libmpv
+      # 依赖的库收进 usr/lib（glibc、libGL / libEGL、X11 / Wayland、fontconfig
+      # 这类按它的排除表留给系统），并把 RUNPATH 改成 `$ORIGIN/../lib`。
+      #
+      # 刻意不写设 LD_LIBRARY_PATH 的 AppRun：那个变量会传给子进程，宿主用
+      # xdg-open 打开浏览器时，浏览器会加载到包里的库。RUNPATH 只管自己。
+      - name: 组装 AppDir
+        run: |
+          set -euo pipefail
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage
+
+          APPDIR="KiliKili.AppDir"
+          install -Dm755 app-slint/target/release/kilikili-slint "$APPDIR/usr/bin/kilikili"
+          LIBMPV="$(find /usr/lib/x86_64-linux-gnu -maxdepth 1 -name 'libmpv.so.2*' -type f | head -n 1)"
+          if [ -z "$LIBMPV" ]; then
+            printf '构建机上没找到 libmpv.so.2\n'
+            exit 1
+          fi
+          printf 'libmpv: %s\n' "$LIBMPV"
+
+          # runner 上没有 FUSE，AppImage 形式的工具要解开再跑。
+          APPIMAGE_EXTRACT_AND_RUN=1 ./linuxdeploy-x86_64.AppImage \
+            --appdir "$APPDIR" \
+            --executable "$APPDIR/usr/bin/kilikili" \
+            --library "$LIBMPV" \
+            --desktop-file app-slint/packaging/linux/io.github.kakacat.kilikili.desktop \
+            --icon-file app-slint/packaging/linux/kilikili.png
+
+          # linuxdeploy 通常已经放好了 AppRun 链接，没有的话补一个。
+          if [ ! -e "$APPDIR/AppRun" ]; then
+            ln -s usr/bin/kilikili "$APPDIR/AppRun"
+          fi
+          # 宿主按 soname 去 dlopen（app-slint/src/player/sys.rs），包里要有这个名字。
+          # `--library` 显式给的库，linuxdeploy 按真实文件名拷（libmpv.so.2.2.0），
+          # 不建 soname 链接（作为依赖被拉进来的库才用 soname 命名）。按库里记录的
+          # SONAME 补一个，libmpv 升小版本也不用改这里。
+          MPV_FILE="$(basename "$LIBMPV")"
+          MPV_SONAME="$(readelf -d "$APPDIR/usr/lib/$MPV_FILE" | sed -n 's/.*Library soname: \[\(.*\)\].*/\1/p')"
+          if [ -n "$MPV_SONAME" ] && [ "$MPV_SONAME" != "$MPV_FILE" ]; then
+            ln -sfn "$MPV_FILE" "$APPDIR/usr/lib/$MPV_SONAME"
+            printf 'libmpv soname: %s -> %s\n' "$MPV_SONAME" "$MPV_FILE"
+          fi
+          if [ ! -e "$APPDIR/usr/lib/libmpv.so.2" ]; then
+            printf 'AppDir 里没有 usr/lib/libmpv.so.2：\n'
+            ls -la "$APPDIR/usr/lib" || true
+            exit 1
+          fi
+          readelf -d "$APPDIR/usr/bin/kilikili" | grep -E 'RUNPATH|RPATH'
+          printf 'AppDir 里的库：%s 个\n' "$(find "$APPDIR/usr/lib" -name '*.so*' | wc -l)"
+        shell: bash
 
       - name: Package .tar.gz
-        run: tar -zcvf KiliKili_linux_${{ env.file_version }}_amd64.tar.gz -C build/linux/x64/release/bundle .
+        run: tar -C KiliKili.AppDir -czf "KiliKili_linux_${{ env.file_version }}_amd64.tar.gz" .
 
       - name: Packege deb
         run: |
+          set -euo pipefail
           printf "建立构建目录...\n"
-          mkdir "KiliKili_linux_${{ env.file_version }}_amd64"
-          pushd "KiliKili_linux_${{ env.file_version }}_amd64"
+          ROOT="KiliKili_linux_${{ env.file_version }}_amd64"
+          mkdir "$ROOT"
+          pushd "$ROOT"
           mkdir -p opt/KiliKili
           mkdir -p usr/share/applications
           mkdir -p usr/share/icons/hicolor/512x512/apps
 
           printf "复制文件...\n"
-          cp -r ../build/linux/x64/release/bundle/* opt/KiliKili
-          cp -r ../assets/linux/DEBIAN .
-          cp ../assets/linux/io.github.kakacat.kilikili.desktop usr/share/applications
-          cp ../assets/images/logo/logo.png usr/share/icons/hicolor/512x512/apps/kilikili.png
+          # 安装位置与 Flutter 版相同（/opt/KiliKili/kilikili，postinst 链到
+          # /usr/bin），包名也相同：apt 把它当成同一个包的升级，Flutter 版的
+          # 文件由 dpkg 自己清掉。
+          install -m755 ../app-slint/target/release/kilikili-slint opt/KiliKili/kilikili
+          cp -r ../app-slint/packaging/linux/DEBIAN .
+          cp ../app-slint/packaging/linux/io.github.kakacat.kilikili.desktop usr/share/applications
+          cp ../app-slint/packaging/linux/kilikili.png usr/share/icons/hicolor/512x512/apps/kilikili.png
 
           printf "修改控制文件...\n"
-          # 替换版本号
-          sed -i  "2s/version_need_change/${{ env.version }}/g" DEBIAN/control
-          # 计算安装大小并替换
+          sed -i "s/@VERSION@/${{ env.version }}/" DEBIAN/control
           SIZE_KB=$(du -s -b --apparent-size . | awk '{print int($1)}')
           SIZE_KB=$(($SIZE_KB - $(du -s -b --apparent-size DEBIAN | awk '{print int($1)}')))
           SIZE_KB=$(echo $SIZE_KB | awk '{print int($1/1024 + 0.999)}')
           printf "\t安装大小: %s KB\n" "$SIZE_KB"
-          sed -i "9s/size_need_change/${SIZE_KB}/g" DEBIAN/control
+          sed -i "s/@SIZE@/${SIZE_KB}/" DEBIAN/control
 
           printf "生成并写入 md5sums ...\n"
-          md5sum opt/KiliKili/kilikili >> DEBIAN/md5sums
-          md5sum opt/KiliKili/lib/* >> DEBIAN/md5sums
-          md5sum opt/KiliKili/data/icudtl.dat >> DEBIAN/md5sums
+          find opt usr -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums
 
           printf "设置权限...\n"
           chmod 0644 DEBIAN/control
@@ -159,26 +266,12 @@ jobs:
           chmod 0755 DEBIAN/prerm
 
           printf "生成运行时依赖...\n"
-          # 依赖不再手写，由 dpkg-shlibdeps 从 ELF 扫描生成。
-          #
-          # 手写列表会漂：2026-11-10 发现 deb 少声明了 webkit2gtk 与 libsoup3，
-          # 缺了它们应用根本起不来（DT_NEEDED，加载期解析）。同一份 bundle 打出的
-          # rpm 没有这个问题，因为 rpmbuild 本来就从 ELF 自动生成 Requires。
-          # 见 issue #36 / PR #38。
-          #
-          # debian/control 是 dpkg-shlibdeps 的硬性要求；它必须在打包前删掉，
-          # 否则会被 dpkg-deb 当作普通内容一起打进去。
+          # 链接期依赖由 dpkg-shlibdeps 从 ELF 扫描生成，不手写（手写会漂，
+          # 见 issue #36 / PR #38）。debian/control 是它的硬性要求，打包前删掉，
+          # 免得被 dpkg-deb 当作普通内容打进去。
           mkdir -p debian
           printf "Source: kilikili\n\nPackage: kilikili\nArchitecture: amd64\n" > debian/control
-          #
-          # 预期告警：dpkg-shlibdeps 会就 libflutter_linux_gtk.so 的 $ORIGIN
-          # RPATH 报 6 次 warning。它按自己的规则找「包构建树根」，与这里的
-          # 目录布局对不上。不影响结果：下面的 -l 已把产物自带的 lib 目录加入
-          # 搜索路径，且生成的依赖经与独立的 DT_NEEDED 清单逐条核对，31 个
-          # 外部 SONAME 全部有对应包声明，无遗漏。
-          # libdartjni.so 需要 libjvm.so，桌面系统不提供它，扫描会让整步失败
-          SCAN_LIBS=$(find opt/KiliKili/lib -name '*.so' ! -name 'libdartjni.so' | sort)
-          SHLIBDEPS=$(dpkg-shlibdeps -O --ignore-missing-info -l"$PWD/opt/KiliKili/lib" opt/KiliKili/kilikili $SCAN_LIBS)
+          SHLIBDEPS=$(dpkg-shlibdeps -O --ignore-missing-info opt/KiliKili/kilikili)
           rm -rf debian
           DEPENDS=$(printf '%s\n' "$SHLIBDEPS" | sed -n 's/^shlibs:Depends=//p')
           if [ -z "$DEPENDS" ]; then
@@ -186,29 +279,20 @@ jobs:
             printf "原始输出: %s\n" "$SHLIBDEPS"
             exit 1
           fi
-          printf "生成的依赖: %s\n" "$DEPENDS"
-          # 关键库必须在内，否则说明扫描漏了。用子串而非包名全等匹配：
-          # Ubuntu 的 t64 过渡会把包名改成 libgtk-3-0t64 这类，写死全名
-          # 会在下一次这种过渡里变成假失败。
-          for token in gtk-3 mpv webkit2gtk soup; do
-            case "$DEPENDS" in
-              *"$token"*) ;;
-              *)
-                printf "生成的依赖里没有 %s，扫描可能不完整\n" "$token"
-                exit 1
-                ;;
-            esac
-          done
-          printf 'Depends: %s\n' "$DEPENDS" >> DEBIAN/control
+          printf "扫描出的依赖: %s\n" "$DEPENDS"
+          # 运行期 dlopen 的库扫不到，另外补上（见文件头 DEB_EXTRA_DEPENDS）。
+          printf 'Depends: %s, %s\n' "$DEPENDS" "$DEB_EXTRA_DEPENDS" >> DEBIAN/control
+          cat DEBIAN/control
 
           printf "打包 deb 文件...\n"
           popd
-          dpkg-deb --build --verbose --root-owner-group "KiliKili_linux_${{ env.file_version }}_amd64"
-          printf "完成: KiliKili_linux_%s_amd64.deb\n" "${{ env.file_version }}"
+          dpkg-deb --build --verbose --root-owner-group "$ROOT"
+          printf "完成: %s.deb\n" "$ROOT"
         shell: bash
 
       - name: Packege rpm
         run: |
+          set -euo pipefail
           printf "建立 RPM 构建目录...\n"
           RPM_BUILD_ROOT="$PWD/rpm_build"
           mkdir -p "$RPM_BUILD_ROOT/BUILD" "$RPM_BUILD_ROOT/RPMS" "$RPM_BUILD_ROOT/SOURCES" "$RPM_BUILD_ROOT/SPECS" "$RPM_BUILD_ROOT/SRPMS"
@@ -216,17 +300,17 @@ jobs:
           printf "准备源码归档（仅包含运行时与元数据）...\n"
           DATE="$(date '+%a %b %d %Y')"
           SRC_DIR="$PWD/kilikili-${{ env.version }}"
-          mkdir -p "$SRC_DIR/bundle" "$SRC_DIR/assets"
-          cp -r build/linux/x64/release/bundle/* "$SRC_DIR/bundle/"
-          cp assets/linux/io.github.kakacat.kilikili.desktop "$SRC_DIR/assets/io.github.kakacat.kilikili.desktop"
-          cp assets/images/logo/logo.png "$SRC_DIR/assets/kilikili.png"
+          mkdir -p "$SRC_DIR/assets"
+          install -m755 app-slint/target/release/kilikili-slint "$SRC_DIR/kilikili"
+          cp app-slint/packaging/linux/io.github.kakacat.kilikili.desktop "$SRC_DIR/assets/io.github.kakacat.kilikili.desktop"
+          cp app-slint/packaging/linux/kilikili.png "$SRC_DIR/assets/kilikili.png"
           tar -zcvf "$RPM_BUILD_ROOT/SOURCES/kilikili-${{ env.version }}.tar.gz" -C "$PWD" "kilikili-${{ env.version }}"
 
           printf "生成 spec 文件...\n"
           cat > "$RPM_BUILD_ROOT/SPECS/kilikili.spec" <<EOF
-          # 不产出 debuginfo 子包。Flutter 的 bundle 不经过 rpmbuild 的编译流程，
-          # 拆出来的符号没有使用场景，却会让 RPMS/ 下出现第二个 .rpm，而下面的
-          # 选包逻辑必须是确定的。deb / AppImage / tar.gz 同样不剥离符号。
+          # 不产出 debuginfo 子包：可执行文件不经过 rpmbuild 的编译流程，拆出来
+          # 的符号没有使用场景，却会让 RPMS/ 下出现第二个 .rpm，而下面的选包
+          # 逻辑必须是确定的。
           %global debug_package %{nil}
 
           Name:           kilikili
@@ -236,9 +320,11 @@ jobs:
           License:        GPL-3.0
           Source0:        kilikili-${{ env.version }}.tar.gz
           Requires:       desktop-file-utils, hicolor-icon-theme
+          # 运行期 dlopen 的库，rpmbuild 从 ELF 扫不到（见 workflow 文件头）。
+          Requires:       ${RPM_EXTRA_REQUIRES}
 
           %description
-          使用 Flutter 开发的 BiliBili 第三方客户端
+          BiliBili 第三方客户端
 
           %prep
           %setup -q -n kilikili-${{ env.version }}
@@ -247,10 +333,9 @@ jobs:
 
           %install
           mkdir -p %{buildroot}/opt/KiliKili
-          cp -r bundle/* %{buildroot}/opt/KiliKili/
+          install -m 755 kilikili %{buildroot}/opt/KiliKili/kilikili
 
-          # 二进制权限与命令行入口
-          chmod 755 %{buildroot}/opt/KiliKili/kilikili
+          # 命令行入口
           mkdir -p %{buildroot}/usr/bin
           ln -sf /opt/KiliKili/kilikili %{buildroot}/usr/bin/kilikili
 
@@ -277,7 +362,7 @@ jobs:
 
           %changelog
           * DATE - ${{ env.version }}-1
-          - Initial RPM release
+          - Slint release
           EOF
 
           sed -i "s/DATE/${DATE}/g" "$RPM_BUILD_ROOT/SPECS/kilikili.spec"
@@ -286,10 +371,8 @@ jobs:
           rpmbuild --define "_topdir $RPM_BUILD_ROOT" -bb "$RPM_BUILD_ROOT/SPECS/kilikili.spec"
 
           printf "选择主包...\n"
-          # 原先是 find ... -exec mv {} <固定文件名> \;，对每个匹配各执行一次 mv，
-          # 后找到的会静默覆盖先找到的。装了 elfutils 之后 rpmbuild 会额外产出
-          # kilikili-debuginfo-*.rpm，于是发布的 RPM 成了只含调试符号的 11KB
-          # 空壳，而构建依旧是绿的。显式选包 + 数量校验，不再依赖 find 的顺序。
+          # 显式选包 + 数量校验：rpmbuild 有时会额外产出 debuginfo 子包，
+          # 用 find -exec mv 选包时后找到的会静默覆盖先找到的（PR #34）。
           TARGET="KiliKili_linux_${{ env.file_version }}_amd64.rpm"
           mapfile -t RPM_FILES < <(find "$RPM_BUILD_ROOT/RPMS" -type f -name 'kilikili-*.rpm' \
             ! -name '*-debuginfo-*' ! -name '*-debugsource-*' | sort)
@@ -300,72 +383,30 @@ jobs:
             exit 1
           fi
           mv "${RPM_FILES[0]}" "$TARGET"
-
-          # 体积闸门：主包应与 deb 同量级（约 18MB）。只含元数据或符号的包会
-          # 远小于此。这一条正是上述 bug 当初能溜过 CI 的原因。
-          RPM_SIZE="$(stat -c%s "$TARGET")"
-          printf "RPM 体积: %s 字节\n" "$RPM_SIZE"
-          if [ "$RPM_SIZE" -lt 10000000 ]; then
-            printf "RPM 体积异常偏小，包内容很可能不完整。内含文件：\n"
-            rpm -qlp "$TARGET" || true
-            exit 1
-          fi
-
+          printf "Requires:\n"
+          rpm -qp --requires "$TARGET"
           printf "完成: %s\n" "$TARGET"
         shell: bash
 
       - name: Package AppImage
         run: |
+          set -euo pipefail
           printf "下载 appimagetool...\n"
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool-x86_64.AppImage
-
-          printf "建立 AppDir 目录结构...\n"
-          APPDIR="KiliKili.AppDir"
-          mkdir -p "$APPDIR/usr/bin"
-          mkdir -p "$APPDIR/usr/lib"
-          mkdir -p "$APPDIR/usr/share/applications"
-          mkdir -p "$APPDIR/usr/share/icons/hicolor/512x512/apps"
-
-          printf "复制应用文件...\n"
-          cp -r build/linux/x64/release/bundle/* "$APPDIR/usr/bin/"
-
-          printf "复制桌面文件和图标...\n"
-          cp assets/linux/io.github.kakacat.kilikili.desktop "$APPDIR/io.github.kakacat.kilikili.desktop"
-          cp assets/linux/io.github.kakacat.kilikili.desktop "$APPDIR/usr/share/applications/io.github.kakacat.kilikili.desktop"
-          cp assets/images/logo/logo.png "$APPDIR/kilikili.png"
-          cp assets/images/logo/logo.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/kilikili.png"
-
-          printf "创建 AppRun 启动脚本...\n"
-          cat > "$APPDIR/AppRun" <<'APPRUN_EOF'
-          #!/bin/bash
-          SELF=$(readlink -f "$0")
-          HERE=${SELF%/*}
-          export PATH="${HERE}/usr/bin:${PATH}"
-          export LD_LIBRARY_PATH="${HERE}/usr/lib:${LD_LIBRARY_PATH}"
-          exec "${HERE}/usr/bin/kilikili" "$@"
-          APPRUN_EOF
-          chmod +x "$APPDIR/AppRun"
-
-          printf "修改桌面文件中的 Exec 路径...\n"
-          sed -i 's|Exec=kilikili|Exec=kilikili|g' "$APPDIR/io.github.kakacat.kilikili.desktop"
-          sed -i 's|Icon=kilikili|Icon=kilikili|g' "$APPDIR/io.github.kakacat.kilikili.desktop"
 
           # 刻意**不**用 appimagetool 的 --sign：它会把包弄坏。
           #
           # 2026-11-21 在 run 44875708097 上实测（appimagetool continuous
           # build 370 / git 11d54c9）：签名本身成功（日志里 `[sign] Success`，
           # 连公钥都嵌进去了），但产出的 AppImage 只剩 944632 字节——正好等于
-          # 它下载的 runtime 大小，22.6MB 的 squashfs 被整段截掉。它往 ELF 段里
-          # 写签名时重写了整个 ELF，追加在后面的 squashfs 没有被带上。
-          # 同一份 AppDir 不签名时是 21–24MB。体积闸门拦下了这一次（正是
-          # PR #34 当初加它的理由）。
-          #
+          # 它下载的 runtime 大小，22.6MB 的 squashfs 被整段截掉。
           # AppImage 的来源校验因此只靠分离签名 .asc 与 SHA256SUMS。要恢复包内
           # 签名，得钉一个确定能用的 appimagetool 版本，并重新实测产物体积——
           # 别只看 `[sign] Success`。
           printf "打包 AppImage...\n"
-          ARCH=x86_64 ./appimagetool-x86_64.AppImage "$APPDIR" "KiliKili_linux_${{ env.file_version }}_amd64.AppImage"
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool-x86_64.AppImage \
+            KiliKili.AppDir "KiliKili_linux_${{ env.file_version }}_amd64.AppImage"
 
           printf "完成: KiliKili_linux_%s_amd64.AppImage\n" "${{ env.file_version }}"
         shell: bash
@@ -493,8 +534,8 @@ jobs:
 
       # 上传前统一核对产物体积。CI 的 status check 覆盖不到产物内容：
       # 打包步骤成功 ≠ 包里有应用。2026-11-10 发布的 RPM 是个 11KB 的
-      # 调试符号包，构建全程是绿的（见 PR #34）。下限取实测值的一半左右，
-      # 只拦「明显不是应用」的情况，不做精确断言。
+      # 调试符号包，构建全程是绿的（见 PR #34）。下限只拦「明显不是应用」
+      # 的情况，不做精确断言；Slint 版（#450）首次实跑后按实测值的一半左右再收紧。
       - name: 校验产物体积
         run: |
           fail=0
@@ -512,10 +553,11 @@ jobs:
               printf "OK:   %s = %s 字节\n" "$1" "$size"
             fi
           }
-          check "KiliKili_linux_${{ env.file_version }}_amd64.tar.gz"   10000000
-          check "KiliKili_linux_${{ env.file_version }}_amd64.deb"       8000000
-          check "KiliKili_linux_${{ env.file_version }}_amd64.rpm"      10000000
-          check "KiliKili_linux_${{ env.file_version }}_amd64.AppImage" 10000000
+          # deb / rpm 只有一个可执行文件；tar.gz / AppImage 另带 libmpv 及其依赖。
+          check "KiliKili_linux_${{ env.file_version }}_amd64.tar.gz"   20000000
+          check "KiliKili_linux_${{ env.file_version }}_amd64.deb"       5000000
+          check "KiliKili_linux_${{ env.file_version }}_amd64.rpm"       5000000
+          check "KiliKili_linux_${{ env.file_version }}_amd64.AppImage" 20000000
           exit "$fail"
         shell: bash
 
@@ -592,3 +634,9 @@ jobs:
           name: Linux_AppImage_amd64_package
           path: KiliKili_linux_*.AppImage
           retention-days: 2
+
+      # 自托管 runner 不会在 job 之间整机重置：发布签名的私钥钥匙环与
+      # ~/.rpmmacros 用完即删，不留给下一个 job。
+      - name: 清理签名材料
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        run: rm -rf "$RUNNER_TEMP/gnupg" "$HOME/.rpmmacros"

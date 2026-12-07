@@ -490,16 +490,16 @@ fn updated(generation: u64, field: ProfileField, value: &str, result: Result<(),
     }
 }
 
-/// 点头像：系统文件对话框选图（模态，返回前事件循环停着）。
+/// 点头像：系统文件对话框选图。
 fn pick_face() {
     if with_state(|s| s.profile.uploading).unwrap_or(true) {
         return;
     }
-    let picked =
-        crate::file_dialog::pick_file("选择头像", ("图片", &["jpg", "jpeg", "png", "webp", "bmp"]));
-    if let Some(path) = picked {
-        upload_face(&path.to_string_lossy());
-    }
+    crate::file_dialog::pick_file(
+        "选择头像",
+        ("图片", &["jpg", "jpeg", "png", "webp", "bmp"]),
+        |path| upload_face(&path.to_string_lossy()),
+    );
 }
 
 /// 上传一张本地图片当头像。调试入口 `profile-face=<路径>` 也走这里。

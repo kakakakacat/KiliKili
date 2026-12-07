@@ -178,6 +178,7 @@ fn load_series(switch_to: Option<i64>) {
         }
         let app = s.window.upgrade()?;
         let ui = app.global::<PopularFeed>();
+        ui.set_series_refreshing(true);
         // 换期号时旧列表是别的一期，清掉显示骨架；刷新时留着旧列表直到新
         // 数据回来（与首页各标签一致）。
         if switch_to.is_some() {
@@ -286,6 +287,7 @@ fn finish_series(generation: u64, result: Result<SeriesFetched, LoadError>) {
             return;
         };
         let ui = app.global::<PopularFeed>();
+        ui.set_series_refreshing(false);
         match result {
             Ok(f) => {
                 if let Some(list) = f.list {
@@ -326,6 +328,7 @@ fn load_precious() {
         s.precious_gen += 1;
         s.precious_busy = true;
         let app = s.window.upgrade()?;
+        app.global::<PopularFeed>().set_precious_refreshing(true);
         if s.precious.row_count() == 0 {
             app.global::<PopularFeed>()
                 .set_precious_phase(FeedPhase::Loading);
@@ -381,6 +384,7 @@ fn finish_precious(generation: u64, result: Result<Vec<CardData>, LoadError>) {
             return;
         };
         let ui = app.global::<PopularFeed>();
+        ui.set_precious_refreshing(false);
         match result {
             Ok(cards) => {
                 s.precious

@@ -1,0 +1,260 @@
+import { Theme } from "theme.slint";
+
+export struct TabBounds { left: length, right: length, line-left: length, line-width: length }
+
+export global TabSwipeSettings {
+    // 基线触屏拖动距离（逻辑像素）。由设置宿主在启动、修改设置时写入。
+    in property <length> threshold: 24px;
+    pure callback create-bounds(int) -> [TabBounds];
+}
+
+// 位移以页为单位，让标签和正文共用同一个插值进度。保留调用方对列表的
+// 生命周期与网络加载的控制，常驻的页可以按 page-x 并排放置。
+export component TabPager inherits SwipeGestureHandler {
+    in property <int> current;
+    in property <int> count;
+    in property <bool> available: true;
+    callback select(int);
+
+    enabled: available && count > 1;
+    handle-swipe-left: current + 1 < count;
+    handle-swipe-right: current > 0;
+
+    private property <float> base: current;
+    animate base { duration: 300ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+
+    // Slint 的控件负责与子列表协调指针；在应用层再按基线的方向与死区判定，
+    // 避免斜向滚动变成翻页。默认保留首页五分之一屏的松手翻页距离。
+    private property <bool> accepted;
+    private property <float> jump;
+    private property <float> glide;
+    animate glide { duration: 300ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+
+    pure function bounded(dx: length) -> length {
+        return clamp(dx, current + 1 < count ? -self.width : 0px, current > 0 ? self.width : 0px);
+    }
+
+    private property <float> drag: self.swiping && accepted && self.width > 0px
+        ? bounded(self.current-position.x - self.pressed-position.x) / self.width : 0;
+    out property <float> position: base - jump + glide - drag;
+
+    // 只摆当前数据的页面在点标签时原地换内容。拖动松手时，新内容按相邻
+    // 页所在的位置滑入，不经过中间的空白标签。
+    private property <float> active-jump;
+    private property <float> active-glide;
+    animate active-glide { duration: 300ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+    out property <length> active-offset: (drag + active-jump - active-glide) * self.width;
+
+    public pure function page-x(i: int) -> length {
+        return (i - position) * self.width;
+    }
+
+    public pure function page-shown(i: int) -> bool {
+        return abs(i - position) < 1;
+    }
+
+    moved => {
+        let dx = self.current-position.x - self.pressed-position.x;
+        let dy = self.current-position.y - self.pressed-position.y;
+        if !accepted && self.swiping && abs(dx) >= TabSwipeSettings.threshold && abs(dx) > 3 * abs(dy) {
+            accepted = true;
+        }
+    }
+
+    swiped => {
+        if accepted && self.width > 0px {
+            let dx = bounded(self.current-position.x - self.pressed-position.x) / self.width;
+            let threshold = max(0.2, TabSwipeSettings.threshold / self.width);
+            let step = dx < -threshold ? 1 : dx > threshold ? -1 : 0;
+            root.settle(dx, step);
+            if step != 0 {
+                root.select(current + step);
+            }
+        }
+        accepted = false;
+    }
+
+    cancelled => {
+        if accepted && self.width > 0px {
+            root.settle(bounded(self.current-position.x - self.pressed-position.x) / self.width, 0);
+        }
+        accepted = false;
+    }
+
+    function settle(delta: float, step: int) {
+        // 手指松开时从当前拖动位置开始过渡。jump 立即变，glide 逐渐追上。
+        jump = glide + delta;
+        glide = glide + delta;
+        active-jump = active-glide + delta + step;
+        active-glide = active-glide + delta + step;
+    }
+}
+
+// 只有当前标签有数据的页面仍可复用位移。保留列表实例、焦点、滚动回调。
+export component ActiveTabPage inherits Rectangle {
+    in property <length> offset;
+    clip: true;
+    Rectangle {
+        x: root.offset;
+        width: root.width;
+        height: root.height;
+        @children
+    }
+}
+
+// 两个相邻标签的坐标可以不同宽。指示条独立于标签项，插值时不会被项目裁切。
+export component TabStrip inherits Flickable {
+    in property <[string]> labels;
+    in property <int> current;
+    in property <float> position: current;
+    in property <length> side-padding: 8px;
+    in property <length> spacing;
+    in property <length> item-padding: 16px;
+    in property <length> label-size: 14px;
+    in property <int> selected-weight: 600;
+    in property <int> unselected-weight: 400;
+    in property <color> selected-color: Theme.primary;
+    in property <color> unselected-color: Theme.on-surface-variant;
+    in property <color> indicator-color: Theme.primary;
+    in property <color> hover-fill: Theme.hover-fill;
+    in property <length> indicator-width: -1px;
+    in property <length> indicator-height: 3px;
+    in property <length> indicator-bottom;
+    in property <length> text-top;
+    in property <length> text-height: self.height;
+    in property <bool> fill;
+    in property <bool> last-at-end;
+    in property <bool> chip;
+    in property <[bool]> managed;
+    callback manage(int);
+    callback select(int);
+
+    // 动态文字宽度交给 Slint 布局，重复子项把实际几何写回；不另算字体宽度。
+    private property <[TabBounds]> bounds: TabSwipeSettings.create-bounds(labels.length);
+    private property <float> page: clamp(position, 0, max(0, labels.length - 1));
+    private property <int> a: floor(page);
+    private property <int> b: ceil(page);
+    private property <float> t: page - a;
+    private property <length> indicator-x: bounds[a].line-left + (bounds[b].line-left - bounds[a].line-left) * t;
+    private property <length> line-width: bounds[a].line-width + (bounds[b].line-width - bounds[a].line-width) * t;
+    private property <length> visible-left: bounds[a].left + (bounds[b].left - bounds[a].left) * t;
+    private property <length> visible-right: bounds[a].right + (bounds[b].right - bounds[a].right) * t;
+
+    content-width: max(self.width, row.preferred-width);
+    content-height: self.height;
+
+    changed visible-left => { root.reveal(); }
+    changed visible-right => { root.reveal(); }
+    changed width => { root.reveal(); }
+    changed content-width => { root.reveal(); }
+
+    function reveal() {
+        // 手动仍可横拖标签栏。选中项或拖动目标移出时才拉回视口。
+        let left = max(0px, visible-left - side-padding);
+        let right = min(self.content-width, visible-right + side-padding);
+        self.content-x = clamp(min(-left, max(self.content-x, self.width - right)), min(0px, self.width - self.content-width), 0px);
+    }
+
+    row := HorizontalLayout {
+        width: root.content-width;
+        height: root.height;
+        padding-left: root.side-padding;
+        padding-right: root.side-padding;
+        spacing: root.spacing;
+        alignment: root.last-at-end || root.fill ? stretch : start;
+
+        for label[i] in root.labels: HorizontalLayout {
+            property <bool> at-end: root.last-at-end && i == root.labels.length - 1;
+            horizontal-stretch: at-end || root.fill ? 1 : 0;
+            if at-end: Rectangle { horizontal-stretch: 1; }
+            item := Rectangle {
+                property <bool> custom: i < root.managed.length && root.managed[i];
+                property <bool> armed;
+                property <bool> swallow-click;
+                property <length> natural-width: label-row.preferred-width + 2 * root.item-padding;
+                min-width: natural-width;
+                preferred-width: natural-width;
+                horizontal-stretch: root.fill ? 1 : 0;
+
+                Rectangle {
+                    y: root.chip ? 7px : 0px;
+                    height: root.chip ? 34px : parent.height;
+                    border-radius: root.chip ? 17px : 0px;
+                    background: root.chip ? (i == root.current ? Theme.primary-container : Theme.surface-container-low)
+                        : touch.has-hover ? root.hover-fill : transparent;
+                }
+                property <length> left: parent.x + self.x;
+                property <length> line-width: root.indicator-width < 0px ? label-text.preferred-width : root.indicator-width;
+                function report() {
+                    root.bounds[i] = { left: left, right: left + self.width, line-left: left + (self.width - line-width) / 2, line-width: line-width };
+                }
+                init => { self.report(); }
+                changed left => { self.report(); }
+                changed width => { self.report(); }
+                changed line-width => { self.report(); }
+
+                label-row := HorizontalLayout {
+                    y: root.text-top;
+                    height: root.text-height;
+                    width: self.preferred-width;
+                    spacing: 2px;
+                    label-text := Text {
+                        text: label;
+                        color: i == root.current ? root.selected-color : root.unselected-color;
+                        font-size: root.label-size;
+                        font-weight: i == root.current ? root.selected-weight : root.unselected-weight;
+                        vertical-alignment: center;
+                        animate color { duration: 100ms; }
+                    }
+                    if item.custom: Text {
+                        text: "≡";
+                        font-size: 16px;
+                        color: label-text.color;
+                        vertical-alignment: center;
+                    }
+                }
+
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    pointer-event(e) => {
+                        if item.custom {
+                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                item.swallow-click = false;
+                                item.armed = true;
+                            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                                root.manage(i);
+                            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                                item.armed = false;
+                            }
+                        }
+                    }
+                    clicked => {
+                        if !item.swallow-click {
+                            root.select(i);
+                        }
+                    }
+                }
+
+                Timer {
+                    interval: 500ms;
+                    running: item.armed;
+                    triggered => {
+                        item.armed = false;
+                        item.swallow-click = true;
+                        root.manage(i);
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.indicator-x;
+        y: root.height - root.indicator-height - root.indicator-bottom;
+        width: root.line-width;
+        height: root.indicator-height;
+        visible: root.labels.length > 0;
+        border-radius: root.indicator-height / 2;
+        background: root.indicator-color;
+    }
+}

@@ -337,7 +337,7 @@ fn row(s: &State, r: &ReplyEntity, now: (i64, i64)) -> MyReplyRow {
         .pictures
         .iter()
         .map(|p| {
-            let url: SharedString = image_url::thumbnail(&p.img_src, IMAGE_QUALITY).into();
+            let url: SharedString = image_url::animated_thumbnail(&p.img_src, IMAGE_QUALITY).into();
             ReplyPicture {
                 image: s
                     .covers
@@ -399,7 +399,7 @@ fn message_spans(r: &ReplyEntity) -> Vec<Span> {
             && !emote.display_url.is_empty()
         {
             out.push(Span::emote(
-                image_url::thumbnail(&emote.display_url, IMAGE_QUALITY),
+                image_url::animated_thumbnail(&emote.display_url, IMAGE_QUALITY),
                 EMOTE_UNIT * emote.size.max(1) as f32,
             ));
             continue;
@@ -687,10 +687,21 @@ fn export_file(path: Option<PathBuf>) {
         "kilikili_reply_{}.json",
         chrono::Local::now().format("%Y%m%d%H%M%S")
     );
-    let path =
-        path.or_else(|| crate::file_dialog::save_file("导出评论记录", &name, ("JSON", "json")));
     let Some(path) = path else {
-        return toast("取消保存");
+        use crate::file_dialog::Saved;
+        let bytes = json.into_bytes();
+        crate::file_dialog::save_bytes(
+            "导出评论记录",
+            &name,
+            ("JSON", "json"),
+            bytes,
+            |saved| match saved {
+                Saved::Done => toast("已保存"),
+                Saved::Cancelled => toast("取消保存"),
+                Saved::Failed(e) => toast(&format!("保存失败: {e}")),
+            },
+        );
+        return;
     };
     match std::fs::write(&path, json) {
         Ok(()) => toast("已保存"),
@@ -708,9 +719,12 @@ fn import_clipboard() {
 
 /// 从本地文件导入。`path` 给了就不弹对话框（调试用）。
 fn import_file(path: Option<PathBuf>) {
-    let path =
-        path.or_else(|| crate::file_dialog::pick_file("导入评论记录", ("JSON", &["json", "txt"])));
-    let Some(path) = path else { return };
+    let Some(path) = path else {
+        crate::file_dialog::pick_file("导入评论记录", ("JSON", &["json", "txt"]), |p| {
+            import_file(Some(p));
+        });
+        return;
+    };
     match std::fs::read_to_string(&path) {
         Ok(text) => finish_import(&text),
         Err(e) => toast(&format!("导入失败：{e}")),

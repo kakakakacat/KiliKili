@@ -11,6 +11,7 @@
 //
 // 取数、分页、到底判断、每个子分区各自的排序与列表都在 Rust
 // （src/feeds/live_area_detail.rs），这里只摆放、把点击交回去。
+import { BottomSheet } from "bottom_sheet.slint";
 import { Theme } from "theme.slint";
 import { Tab } from "history_page.slint";
 import { TopBar } from "follow_page.slint";
@@ -29,6 +30,7 @@ export struct LiveAreaCell {
 }
 
 export global LiveAreaDetail {
+    callback refresh();
     // 父分区名（基线 `parentName`）。
     in property <string> title;
     // 子分区列表还在取（基线 Loading 时整页空白）。
@@ -39,6 +41,7 @@ export global LiveAreaDetail {
     in property <int> current-tab;
     in property <[LiveAreaCell]> cells;
     in-out property <bool> menu-open;
+    in-out property <length> menu-scroll-y;
     in property <bool> first-frame;
 
     // 当前子分区的列表。
@@ -181,6 +184,9 @@ export component LiveAreaDetailPage inherits Rectangle {
             }
 
             FeedGrid {
+                pull-enabled: true;
+                refreshing: LiveAreaDetail.phase == FeedPhase.loading;
+                refresh => { LiveAreaDetail.refresh(); }
                 main-spacing: 8px;
                 cross-spacing: 8px;
                 items: LiveAreaDetail.items;
@@ -205,11 +211,21 @@ export component LiveAreaDetailPage inherits Rectangle {
         if LiveAreaDetail.top-loading: Rectangle { }
     }
 
-    // 「显示菜单」：铺满的面板，标题是父分区名，右上角关闭（基线
-    // DraggableScrollableSheet，初始即全屏）。
-    if LiveAreaDetail.menu-open: Rectangle {
-        background: Theme.surface;
-        TouchArea { }
+    // 基线分区菜单从全屏打开，下拉到列表顶部后可以关闭。
+    if LiveAreaDetail.menu-open: BottomSheet {
+        initial-height: self.height;
+        panel-width-limit: self.width;
+        handle-height: 0px;
+        drag-header-height: 52px;
+        corner-radius: 0px;
+        panel-background: Theme.surface;
+        scroll-start: 52px;
+        scroll-height: grid.visible-height;
+        scroll-content-height: grid.content-height;
+        scroll-y <=> grid.content-y;
+        remember-scroll: true;
+        saved-scroll-y <=> LiveAreaDetail.menu-scroll-y;
+        dismiss => { LiveAreaDetail.menu-open = false; }
 
         VerticalLayout {
             HorizontalLayout {

@@ -12,6 +12,7 @@
 // 配图（#385）：九宫格缩略图，尺寸规则照 Flutter `ImageGridBuilder._calcGridInfo`。
 // 看大图页还没迁，先不能点开。
 
+import { MediaImage, MediaViewport } from "media_image.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -91,6 +92,7 @@ export global ReplyFeed {
 
     // ---- 意图 ----
     callback activate();
+    callback refresh();
     callback set-hot(bool);
     // 根评论列表第 i 行点了「查看更多」。
     callback expand(int);
@@ -104,6 +106,7 @@ export global ReplyFeed {
 
 // 评论配图：九宫格缩略图。
 export component PictureGrid inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <[ReplyPicture]> pics;
     property <length> gap: 5px;
     property <length> max-w: min(525px, root.width);
@@ -138,10 +141,12 @@ export component PictureGrid inherits Rectangle {
         border-bottom-left-radius: n == 1 || (!has-down && row-start) ? radius : 0;
         border-bottom-right-radius: n == 1 || (!has-down && row-end) ? radius : 0;
         background: Theme.surface-container-highest;
-        Image {
+        MediaImage {
+            viewport: root.media-viewport;
+            url: p.url;
             width: parent.width;
             height: parent.height;
-            source: p.image;
+            still: p.image;
             image-fit: cover;
             vertical-alignment: long ? top : center;
         }
@@ -216,6 +221,7 @@ component ActionChip inherits Rectangle {
 }
 
 export component ReplyItem inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <ReplyRow> item;
     // 写操作用：0 根评论列表、1 楼中楼、2 楼中楼顶部的楼主；index 是行号（#386）。
     in property <int> list;
@@ -309,6 +315,7 @@ export component ReplyItem inherits Rectangle {
             }
 
             ReplyText {
+                media-viewport: root.media-viewport;
                 spans: item.message;
                 font-size: 14px;
                 // 只有根评论列表折叠（基线 `replyLevel == 1`）。
@@ -325,6 +332,7 @@ export component ReplyItem inherits Rectangle {
             }
 
             if item.pictures.length > 0: PictureGrid {
+                media-viewport: root.media-viewport;
                 pics: item.pictures;
             }
 
@@ -382,6 +390,7 @@ export component ReplyItem inherits Rectangle {
                     padding: 8px;
                     spacing: 4px;
                     for p in item.previews: ReplyText {
+                media-viewport: root.media-viewport;
                         spans: p.text;
                         font-size: 14px;
                         max-lines: 2;
@@ -504,51 +513,55 @@ component SortChip inherits Rectangle {
     }
 }
 
+export component ReplySortBar inherits HorizontalLayout {
+    padding-left: 12px;
+    padding-right: 12px;
+    height: 44px;
+    spacing: 4px;
+    alignment: start;
+    Text {
+        text: ReplyFeed.hot ? "热门评论" : "最新评论";
+        color: Theme.on-surface;
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+
+    SortChip {
+        y: (parent.height - self.height) / 2;
+        text: "按热度";
+        selected: ReplyFeed.hot;
+        clicked => {
+            ReplyFeed.hot = true;
+            ReplyFeed.set-hot(true);
+        }
+    }
+
+    SortChip {
+        y: (parent.height - self.height) / 2;
+        text: "按时间";
+        selected: !ReplyFeed.hot;
+        clicked => {
+            ReplyFeed.hot = false;
+            ReplyFeed.set-hot(false);
+        }
+    }
+}
+
 // 根评论列表或一楼的楼中楼。放在外面的 ScrollView 里，自己不滚——详情页
 // 的播放区、标签与评论共用一条滚动（基线同）。翻页由外面按滚动位置调。
 export component ReplyList inherits VerticalLayout {
+    in property <bool> show-sort: true;
+    in property <MediaViewport> media-viewport;
     alignment: start;
 
     if !ReplyFeed.thread-open: VerticalLayout {
         alignment: start;
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            height: 44px;
-            spacing: 4px;
-            alignment: start;
-            Text {
-                text: ReplyFeed.hot ? "热门评论" : "最新评论";
-                color: Theme.on-surface;
-                font-size: 14px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-
-            SortChip {
-                y: (parent.height - self.height) / 2;
-                text: "按热度";
-                selected: ReplyFeed.hot;
-                clicked => {
-                    ReplyFeed.hot = true;
-                    ReplyFeed.set-hot(true);
-                }
-            }
-
-            SortChip {
-                y: (parent.height - self.height) / 2;
-                text: "按时间";
-                selected: !ReplyFeed.hot;
-                clicked => {
-                    ReplyFeed.hot = false;
-                    ReplyFeed.set-hot(false);
-                }
-            }
-        }
+        if root.show-sort: ReplySortBar { }
 
         // 发评论入口（基线是右下角的悬浮按钮；这里跟着列表走，放在表头下）。
         Rectangle {
@@ -588,6 +601,7 @@ export component ReplyList inherits VerticalLayout {
         }
 
         for item[i] in ReplyFeed.items: ReplyItem {
+                media-viewport: root.media-viewport;
             item: item;
             list: 0;
             index: i;
@@ -643,6 +657,7 @@ export component ReplyList inherits VerticalLayout {
         }
 
         ReplyItem {
+                media-viewport: root.media-viewport;
             item: ReplyFeed.thread-root;
             list: 2;
             show-previews: false;
@@ -659,6 +674,7 @@ export component ReplyList inherits VerticalLayout {
         }
 
         for item[i] in ReplyFeed.thread-items: ReplyItem {
+                media-viewport: root.media-viewport;
             item: item;
             list: 1;
             index: i;

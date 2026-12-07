@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 登录设备页与日志表格页（#412）。照 Flutter `LoginDevicesPage`（设备名、
 // 「最近登录时间 地点」、本机标记）与 `LogPage`（标题、带竖线的三列表格、
 // 表头底色、最宽 680）。数据与表头、列宽都由 Rust（src/user_logs.rs）写入，
@@ -101,53 +102,59 @@ export component LoginDevicesPage inherits Rectangle {
                 }
             }
 
-            if UserLogs.device-phase == FeedPhase.ready && UserLogs.devices.length > 0: ScrollView {
+            PullToRefresh {
                 x: 0;
                 y: 0;
                 width: body.width;
                 height: body.height;
-                // 内容最宽 ~ 平板竖屏（Flutter `constraintWidth()` 的默认 625）。
-                property <length> w: min(self.visible-width, 625px);
-                content-height: list.preferred-height;
-                list := VerticalLayout {
-                    x: (parent.visible-width - parent.w) / 2;
-                    width: parent.w;
-                    for d[i] in UserLogs.devices: VerticalLayout {
-                        if i > 0: Rectangle {
-                            height: 1px;
-                            background: root.divider;
-                        }
-                        // dense ListTile：左右 16，上下 8。
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            padding-top: 8px;
-                            padding-bottom: 8px;
-                            spacing: 16px;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 2px;
-                                Text {
-                                    text: d.name;
-                                    font-size: 14px;
-                                    color: Theme.on-surface;
-                                    wrap: word-wrap;
+                at-top: !device-list.visible || device-list.content-y >= -0.5px;
+                refreshing: UserLogs.device-phase == FeedPhase.loading;
+                refresh => { UserLogs.open-devices(); }
+                device-list := ScrollView {
+                    visible: UserLogs.device-phase == FeedPhase.ready && UserLogs.devices.length > 0;
+                    // 内容最宽 ~ 平板竖屏（Flutter `constraintWidth()` 的默认 625）。
+                    property <length> w: min(self.visible-width, 625px);
+                    content-height: list.preferred-height;
+                    list := VerticalLayout {
+                        x: (parent.visible-width - parent.w) / 2;
+                        width: parent.w;
+                        for d[i] in UserLogs.devices: VerticalLayout {
+                            if i > 0: Rectangle {
+                                height: 1px;
+                                background: root.divider;
+                            }
+                            // dense ListTile：左右 16，上下 8。
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 16px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text {
+                                        text: d.name;
+                                        font-size: 14px;
+                                        color: Theme.on-surface;
+                                        wrap: word-wrap;
+                                    }
+
+                                    Text {
+                                        text: d.detail;
+                                        font-size: 13px;
+                                        color: Theme.outline;
+                                        wrap: word-wrap;
+                                    }
                                 }
 
-                                Text {
-                                    text: d.detail;
+                                if d.current: Text {
+                                    text: "(本机)";
                                     font-size: 13px;
                                     color: Theme.outline;
-                                    wrap: word-wrap;
+                                    vertical-alignment: center;
+                                    width: self.preferred-width;
                                 }
-                            }
-
-                            if d.current: Text {
-                                text: "(本机)";
-                                font-size: 13px;
-                                color: Theme.outline;
-                                vertical-alignment: center;
-                                width: self.preferred-width;
                             }
                         }
                     }

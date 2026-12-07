@@ -1,0 +1,42 @@
+// 以窗口坐标传递裁剪区域，滚动时不依赖列表采用虚拟化还是全量布局。
+export struct MediaViewport { x: length, y: length, width: length, height: length }
+
+export global MediaAnimation {
+    in property <bool> foreground: true;
+    in property <int> revision;
+    public pure function clip-area(on: bool, x: length, y: length, width: length, height: length) -> MediaViewport {
+        return { x: x, y: y, width: on ? width : 0px, height: on ? height : 0px };
+    }
+    callback lookup(string) -> image;
+}
+
+export component MediaImage inherits Image {
+    in property <image> still;
+    in property <string> url;
+    in property <MediaViewport> viewport;
+    in property <bool> page-active: true;
+
+    private property <image> motion;
+    private property <int> revision: MediaAnimation.revision;
+    private property <bool> playing: page-active && MediaAnimation.foreground && still.width > 0
+        && viewport.width > 0px && viewport.height > 0px
+        && self.absolute-position.x + self.width > viewport.x
+        && self.absolute-position.y + self.height > viewport.y
+        && self.absolute-position.x < viewport.x + viewport.width
+        && self.absolute-position.y < viewport.y + viewport.height;
+
+    source: playing && motion.width > 0 ? motion : still;
+
+    function update() {
+        motion = playing && url != "" ? MediaAnimation.lookup(url) : @image-url("");
+    }
+    init => { root.update(); }
+    changed playing => { root.update(); }
+    changed url => { root.update(); }
+    changed revision => {
+        // 取回任意一张图时只重试还没有动图的项目，以免其他图从头重播。
+        if playing && motion.width == 0 {
+            root.update();
+        }
+    }
+}

@@ -5,6 +5,7 @@
 // 行怎么写、点了建哪些任务在 Rust（bili_api::download::panel），档位来自打开
 // 面板时取的一次流（bili_core::quality::download_options），取流失败退回
 // 「偏好上限」两张表；接线在 src/download/panel.rs。
+import { BottomSheet } from "bottom_sheet.slint";
 import { Spinner, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { PillButton } from "fav_panel.slint";
@@ -46,6 +47,7 @@ export global DownloadPanel {
     in property <length> content-height;
     // 打开时把这一行滚到顶上（基线 `jumpToItem(alignment: 0)`）；-1 不动。
     in property <length> scroll-to: -1px;
+    in-out property <length> saved-scroll-y: 1px;
     // 正在取流定档位。
     in property <bool> loading;
     in property <[DownloadQuality]> video;
@@ -356,30 +358,26 @@ component FootButton inherits Rectangle {
 }
 
 // 叠层 + 吞点击（要点好几下，不用 PopupWindow）。挂在详情页正文上。
-export component DownloadPanelLayer inherits Rectangle {
-    background: #00000052;
+export component DownloadPanelLayer inherits BottomSheet {
+    initial-height: Theme.touch && root.width > root.height ? root.height : root.height * 0.7;
+    corner-radius: 28px;
+    scroll-start: root.handle-height + sheet.head-h;
+    drag-header-height: root.menu == 0 && !DownloadPanel.confirming ? root.handle-height : 0px;
+    scroll-height: list.visible-height;
+    scroll-gesture-enabled: root.menu == 0 && !DownloadPanel.confirming;
+    remember-scroll: true;
+    initial-scroll-y: -max(0px, DownloadPanel.scroll-to);
+    saved-scroll-y <=> DownloadPanel.saved-scroll-y;
+    scroll-content-height: list.content-height;
+    scroll-y <=> list.content-y;
+    dismiss => { DownloadPanel.close(); }
+
     // 打开的下拉：0 无、1 画质、2 音质。
     property <int> menu;
 
-    TouchArea {
-        clicked => {
-            DownloadPanel.close();
-        }
-    }
-
     sheet := Rectangle {
-        width: min(root.width, 640px);
-        height: root.height * 0.7;
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height;
-        border-top-left-radius: 28px;
-        border-top-right-radius: 28px;
-        background: Theme.surface-container-low;
-        clip: true;
         TouchArea {
-            clicked => {
-                menu = 0;
-            }
+            clicked => { root.menu = 0; }
         }
 
         property <length> head-h: 52px;
@@ -457,7 +455,7 @@ export component DownloadPanelLayer inherits Rectangle {
             x: 0;
             y: head-h;
             width: sheet.width;
-            height: sheet.height - head-h - foot-h;
+            height: max(0px, sheet.height - head-h - foot-h);
             content-height: DownloadPanel.content-height + 100px;
             for row[i] in DownloadPanel.rows: Rectangle {
                 y: row.y;
@@ -481,16 +479,6 @@ export component DownloadPanelLayer inherits Rectangle {
                         DownloadPanel.tap(i);
                     }
                 }
-            }
-        }
-
-        // 打开后排好版再滚到定位的那一行（`init` 时还没排版）。
-        Timer {
-            interval: 1ms;
-            running: DownloadPanel.scroll-to >= 0;
-            triggered => {
-                self.running = false;
-                list.content-y = max(-DownloadPanel.scroll-to, min(0px, list.visible-height - list.content-height));
             }
         }
 

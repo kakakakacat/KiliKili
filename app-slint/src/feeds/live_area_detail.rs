@@ -22,8 +22,7 @@
 //!   **搜索**进直播搜索（`live_search`，#574）。
 //!
 //! 与基线的差别：子分区之间不能左右滑，只能点标签；切换后各子分区不留滚动
-//! 位置（回到顶部）；下一页失败时页脚显示原因、可点重试（基线静默）；没有
-//! 下拉刷新。
+//! 位置（回到顶部）；下一页失败时页脚显示原因、可点重试（基线静默）。
 //!
 //! 调试（`KK_NAV`）：`live-area-detail=<子分区 id>-<父分区 id>[-父分区名]` 打开（`KK_NAV` 按逗号拆动作），
 //! `live-area-detail-tab=n` 点第 n 个子分区，`live-area-detail-tag=n` 点第 n 个
@@ -141,6 +140,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_tap_card(|i| tap_card(usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_load_more(load_more);
     ui.on_retry(retry);
+    ui.on_refresh(|| refresh(true));
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -177,6 +177,7 @@ pub fn open(area_id: i64, parent_id: i64, parent_name: &str) {
             ui.set_current_tab(0);
             ui.set_cells(ModelRc::default());
             ui.set_menu_open(false);
+            ui.set_menu_scroll_y(0.0);
             ui.set_first_frame(false);
             ui.set_items(ModelRc::default());
             ui.set_tags(ModelRc::default());

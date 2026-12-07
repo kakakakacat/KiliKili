@@ -293,10 +293,7 @@ fn mark_revoked(key: i64) {
 // ------------------------------------------------------------------ 图片
 
 fn pick_image() {
-    let picked = crate::file_dialog::pick_file("选择图片", crate::file_dialog::IMAGES);
-    if let Some(path) = picked {
-        send_image(path);
-    }
+    crate::file_dialog::pick_file("选择图片", crate::file_dialog::IMAGES, send_image);
 }
 
 /// 上传一张图再发出去（基线：`showLoading('正在上传图片')` → `awaitBfs` →
@@ -377,6 +374,7 @@ fn cancel_upload() {
 fn label(a: ChatAction) -> &'static str {
     match a {
         ChatAction::Copy => "复制",
+        ChatAction::FreeCopy => "自由复制",
         ChatAction::Revoke => "撤回",
         ChatAction::Report => "举报",
     }
@@ -418,7 +416,13 @@ fn menu_pick(k: i32) {
     match action {
         ChatAction::Copy => {
             if let (Some(text), Some(app)) = (rules::copy_text(&m), window()) {
-                crate::share::copy_text(&app, &text, "已复制");
+                crate::text_copy::copy(&app, &text);
+            }
+        }
+        // 自由复制（#726）：同一段字放进只读输入框。
+        ChatAction::FreeCopy => {
+            if let (Some(text), Some(app)) = (rules::copy_text(&m), window()) {
+                crate::text_copy::free(&app, &text);
             }
         }
         ChatAction::Revoke => revoke(&m),

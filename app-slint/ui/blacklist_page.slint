@@ -18,6 +18,8 @@ export global Blacklist {
 
     in property <[FollowCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
+    in property <bool> refreshing;
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
@@ -233,6 +235,9 @@ export component BlacklistPage inherits Rectangle {
             }
 
             grid := UserGrid {
+                available: true;
+                refreshing: Blacklist.refreshing;
+                refresh => { Blacklist.refresh(); }
                 x: 0;
                 y: 0;
                 width: body.width;

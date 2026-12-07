@@ -241,6 +241,7 @@ fn show(s: &State) {
     ui.set_scroll_token(s.scroll_token);
     ui.set_items(tab.rows.clone().into());
     ui.set_phase(tab.phase);
+    ui.set_refreshing(tab.pager.refreshing());
     ui.set_error(tab.error.clone().into());
     ui.set_footer(tab.footer);
     ui.set_footer_error(tab.footer_error.clone().into());

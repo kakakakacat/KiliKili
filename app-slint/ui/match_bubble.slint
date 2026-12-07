@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 比赛详情与部落（#656，EPIC #357 模块 11），对应 Flutter
 // `lib/pages/match_info/*` 与 `lib/pages/bubble/*`。
 //
@@ -240,27 +241,32 @@ export component MatchInfoPage inherits Rectangle {
                 }
             }
 
-            list := ScrollView {
+            PullToRefresh {
                 visible: MatchFeed.phase == FeedPhase.ready;
                 width: body.width;
                 height: body.height;
-                content-height: col.preferred-height;
-                col := VerticalLayout {
-                    x: (body.width - root.col-w) / 2;
-                    width: root.col-w;
-                    alignment: start;
-                    if MatchFeed.has-card: ContestCard { }
-                    ReplyList { }
-                    Rectangle {
-                        height: 64px;
+                at-top: list.content-y >= -0.5px;
+                refreshing: MatchFeed.phase == FeedPhase.loading;
+                refresh => { MatchFeed.refresh(); }
+                list := ScrollView {
+                    content-height: col.preferred-height;
+                    col := VerticalLayout {
+                        x: (body.width - root.col-w) / 2;
+                        width: root.col-w;
+                        alignment: start;
+                        if MatchFeed.has-card: ContestCard { }
+                        ReplyList { }
+                        Rectangle {
+                            height: 64px;
+                        }
                     }
-                }
 
-                changed content-y => {
-                    root.maybe-more();
-                }
-                changed content-height => {
-                    root.maybe-more();
+                    changed content-y => {
+                        root.maybe-more();
+                    }
+                    changed content-height => {
+                        root.maybe-more();
+                    }
                 }
             }
 
@@ -324,69 +330,74 @@ export component BubblePage inherits Rectangle {
         body := Rectangle {
             vertical-stretch: 1;
             clip: true;
-            list := ScrollView {
+            PullToRefresh {
                 width: body.width;
                 height: body.height;
-                content-height: show-list ? root.line-count * 56px + 64px + 100px : body.height;
-                if show-list: Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: body.width;
-                    height: root.line-count * 56px;
-                    for r[i] in BubbleFeed.rows: Rectangle {
-                        x: mod(i, root.cols) * root.cell-w;
-                        y: floor(i / root.cols) * 56px;
-                        width: root.cell-w;
-                        height: 56px;
-                        background: row-touch.has-hover ? Theme.hover-fill : transparent;
-                        row-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                BubbleFeed.open(i);
-                            }
-                        }
-
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            spacing: 12px;
-                            Text {
-                                text: r.title;
-                                font-size: 15px;
-                                color: Theme.on-surface;
-                                overflow: elide;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
+                at-top: list.content-y >= -0.5px;
+                refreshing: BubbleFeed.phase == FeedPhase.loading;
+                refresh => { BubbleFeed.refresh(); }
+                list := ScrollView {
+                    content-height: show-list ? root.line-count * 56px + 64px + 100px : body.height;
+                    if show-list: Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: body.width;
+                        height: root.line-count * 56px;
+                        for r[i] in BubbleFeed.rows: Rectangle {
+                            x: mod(i, root.cols) * root.cell-w;
+                            y: floor(i / root.cols) * 56px;
+                            width: root.cell-w;
+                            height: 56px;
+                            background: row-touch.has-hover ? Theme.hover-fill : transparent;
+                            row-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    BubbleFeed.open(i);
+                                }
                             }
 
-                            if r.time != "": Text {
-                                text: r.time;
-                                font-size: 13px;
-                                color: Theme.on-surface-variant;
-                                vertical-alignment: center;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 12px;
+                                Text {
+                                    text: r.title;
+                                    font-size: 15px;
+                                    color: Theme.on-surface;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+
+                                if r.time != "": Text {
+                                    text: r.time;
+                                    font-size: 13px;
+                                    color: Theme.on-surface-variant;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
                     }
-                }
-                if show-list: Footer {
-                    x: 0;
-                    y: root.line-count * 56px;
-                    width: body.width;
-                    height: 64px;
-                    footer: BubbleFeed.footer;
-                    footer-error: BubbleFeed.footer-error;
-                    retry => {
-                        BubbleFeed.retry();
+                    if show-list: Footer {
+                        x: 0;
+                        y: root.line-count * 56px;
+                        width: body.width;
+                        height: 64px;
+                        footer: BubbleFeed.footer;
+                        footer-error: BubbleFeed.footer-error;
+                        retry => {
+                            BubbleFeed.retry();
+                        }
                     }
-                }
-                changed content-y => {
-                    root.maybe-more();
-                }
-                changed content-height => {
-                    root.maybe-more();
-                }
-                changed visible-height => {
-                    root.maybe-more();
+                    changed content-y => {
+                        root.maybe-more();
+                    }
+                    changed content-height => {
+                        root.maybe-more();
+                    }
+                    changed visible-height => {
+                        root.maybe-more();
+                    }
                 }
             }
 

@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 收藏页的其余六个标签（#426，EPIC #351 模块 5）：追番 / 追剧（子标签「想看 /
 // 在看 / 看过」，卡片「⋮」改状态或取消，长按 / 右键多选后底栏批量改状态）、
 // 专栏（「×」取消收藏）、笔记（子标签「未发布 / 公开」，长按 / 右键多选后删除）、
@@ -30,6 +31,7 @@ export struct FavTabCard {
 }
 
 export global FavTabs {
+    in property <bool> refreshing;
     // 0 追番 / 追剧、1 课堂、2 专栏、3 笔记、4 话题；-1 是「视频」标签。
     in property <int> mode: -1;
     in property <[string]> subs;
@@ -54,6 +56,7 @@ export global FavTabs {
     in property <string> confirm-ok;
 
     callback select-sub(int);
+    callback refresh();
     callback load-more();
     callback retry();
     callback clicked(int);
@@ -417,7 +420,13 @@ component SubTab inherits Rectangle {
 }
 
 // 六个标签共用的身体：子标签、网格 / 列表、多选底栏、「⋮」菜单、确认框。
-export component FavTabsBody inherits Rectangle {
+export component FavTabsBody inherits PullToRefresh {
+    available: !FavTabs.selecting && FavTabs.phase != FeedPhase.loading;
+    at-top: !list.visible || list.content-y >= -1px;
+    refreshing: FavTabs.refreshing;
+    edge-offset: sub-bar.height;
+    refresh => { FavTabs.refresh(); }
+
     property <int> mode: FavTabs.mode;
     property <[FavTabCard]> items: FavTabs.items;
     property <length> pad: 12px;

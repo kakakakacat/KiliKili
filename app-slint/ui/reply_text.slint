@@ -1,6 +1,7 @@
 // 评论自己的行内排版（#384）。不用 Markdown 链接，避免 Slint 强制的下划线。
 // 表情（#385）是行内的一个方块：`emote-size` > 0 的片段，排版按边长占位，
 // 这里在它的位置摆 `Image`（图回来后 Rust 就地改 `emote`，不必重排）。
+import { MediaImage, MediaViewport } from "media_image.slint";
 import { Theme } from "theme.slint";
 
 export struct ReplyTextSpan {
@@ -16,16 +17,20 @@ export struct ReplyTextRun {
     x: float, y: float, width: float, height: float, hit-width: float, hit-x: float,
     // 表情所在的输入片段下标，文字为 -1。
     emote: int,
+    // 截断尾巴里可点的尾链（「查看更多」，#718）。
+    more: bool,
 }
 // content-width：最宽那一行的右端（#556 私信气泡按内容收窄）。
 export struct ReplyTextLayout { runs: [ReplyTextRun], height: float, line-height: float, content-width: float, truncated: bool }
 
 export global ReplyTextEngine {
-    // 最后一个参数是对齐：0 靠左、1 居中、2 靠右（#495）。
-    pure callback layout([ReplyTextSpan], float, int, string, float, int) -> ReplyTextLayout;
+    // 第六个参数是对齐：0 靠左、1 居中、2 靠右（#495）；最后两个是截断尾巴（#718）：
+    // 末尾画不画「…」、省略号后接的尾链文字（空串不接）。规则见 reply_text.rs 的 `Tail`。
+    pure callback layout([ReplyTextSpan], float, int, string, float, int, bool, string) -> ReplyTextLayout;
 }
 
 export component ReplyText inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <[ReplyTextSpan]> spans;
     in property <int> max-lines;
     in property <string> font-family;
@@ -38,14 +43,19 @@ export component ReplyText inherits Rectangle {
     // 为真时带颜色的链接片段用自己的颜色（#567 的「@xx」）；默认链接一律 link-color。
     in property <bool> link-own-color;
     callback link(string);
+    // 截断尾巴（#718）：被 `max-lines` 截掉时最后一行末尾画「…」（`ellipsis`），
+    // 再接可点的 `more-text`（如「查看更多」，点了回调 `more`）。不截断时都不出现。
+    in property <bool> ellipsis;
+    in property <string> more-text;
+    callback more();
     // 大于 0 时按这个宽度先排一次，首选宽度取内容实际宽度（#556 私信气泡）；
     // 默认 0：首选宽度 0，由使用处给宽。
     in property <length> measure-width;
-    private property <ReplyTextLayout> flow: ReplyTextEngine.layout(root.spans, root.width / 1px, root.max-lines, root.font-family, root.font-size / 1px, root.align);
-    // 超过 `max-lines` 被截掉了（评论折叠行数的「查看更多」，#621）。
+    private property <ReplyTextLayout> flow: ReplyTextEngine.layout(root.spans, root.width / 1px, root.max-lines, root.font-family, root.font-size / 1px, root.align, root.ellipsis, root.more-text);
+    // 超过 `max-lines` 被截掉了（#621）。
     out property <bool> truncated: flow.truncated;
     min-width: 0px;
-    preferred-width: root.measure-width > 0 ? ReplyTextEngine.layout(root.spans, root.measure-width / 1px, root.max-lines, root.font-family, root.font-size / 1px, 0).content-width * 1px : 0px;
+    preferred-width: root.measure-width > 0 ? ReplyTextEngine.layout(root.spans, root.measure-width / 1px, root.max-lines, root.font-family, root.font-size / 1px, 0, root.ellipsis, root.more-text).content-width * 1px : 0px;
     height: flow.height * 1px;
     clip: true;
     for run in flow.runs: Text {
@@ -55,7 +65,7 @@ export component ReplyText inherits Rectangle {
         height: run.height * 1px;
         text: run.text;
         property <color> own: Theme.dark ? run.dark-color : run.color;
-        color: run.link != "" ? (root.link-own-color && own.alpha > 0 ? own : root.link-color) : own.alpha > 0 ? own : root.text-color;
+        color: run.more ? root.link-color : run.link != "" ? (root.link-own-color && own.alpha > 0 ? own : root.link-color) : own.alpha > 0 ? own : root.text-color;
         font-family: root.font-family;
         font-size: root.font-size;
         font-weight: run.bold ? 700 : 400;
@@ -68,18 +78,26 @@ export component ReplyText inherits Rectangle {
         }
         wrap: no-wrap;
         vertical-alignment: center;
-        if run.emote >= 0: Image {
+        if run.emote >= 0: MediaImage {
+            viewport: root.media-viewport;
+            url: root.spans[run.emote].emote-url;
             width: parent.width;
             height: parent.height;
-            source: root.spans[run.emote].emote;
+            still: root.spans[run.emote].emote;
             image-fit: contain;
         }
         TouchArea {
             x: run.hit-x * 1px; y: 0px;
-            enabled: run.link != "";
+            enabled: run.link != "" || run.more;
             width: run.hit-width * 1px;
             mouse-cursor: pointer;
-            clicked => { root.link(run.link); }
+            clicked => {
+                if run.more {
+                    root.more();
+                } else {
+                    root.link(run.link);
+                }
+            }
         }
     }
 }

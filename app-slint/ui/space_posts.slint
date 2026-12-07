@@ -45,6 +45,8 @@ export global SpacePosts {
     // 0 专栏、1 图文、2 音频、3 漫画。
     in property <int> kind;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含刷新），空间页的下拉指示器据此收起。
+    in property <bool> refreshing;
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;

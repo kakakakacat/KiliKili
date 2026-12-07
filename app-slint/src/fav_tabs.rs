@@ -214,6 +214,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_select_sub(select_sub);
     ui.on_load_more(|| load(false));
     ui.on_retry(retry);
+    ui.on_refresh(refresh);
     ui.on_clicked(clicked);
     ui.on_long_pressed(long_pressed);
     ui.on_action(action);
@@ -698,6 +699,7 @@ fn publish(s: &State) {
     let Some(l) = s.lists.get(&k) else {
         ui.set_items(slint::ModelRc::default());
         ui.set_phase(FeedPhase::Loading);
+        ui.set_refreshing(false);
         ui.set_selecting(false);
         ui.set_menu_open(false);
         ui.set_confirming(false);
@@ -705,6 +707,7 @@ fn publish(s: &State) {
     };
     ui.set_items(slint::ModelRc::from(l.cards.clone()));
     ui.set_phase(l.phase);
+    ui.set_refreshing(l.loading && l.footer != FooterPhase::Loading);
     ui.set_error(l.error.as_str().into());
     ui.set_footer(l.footer);
     ui.set_footer_error(l.footer_error.as_str().into());

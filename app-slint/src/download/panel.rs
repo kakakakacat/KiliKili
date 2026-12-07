@@ -168,7 +168,9 @@ fn show() {
     let fetch = with_state(|s| {
         s.generation += 1;
         s.shown = true;
-        s.aid = detail.aid.unwrap_or(0);
+        let aid = detail.aid.unwrap_or(0);
+        let new_list = s.aid != aid;
+        s.aid = aid;
         s.rows = list.rows;
         s.current = list.current;
         s.playing_cid = playing;
@@ -194,6 +196,9 @@ fn show() {
             .and_then(|i| s.model.row_data(i))
             .map_or(-1.0, |r| r.y);
         ui.set_scroll_to(scroll);
+        if new_list {
+            ui.set_saved_scroll_y(1.0);
+        }
         ui.set_shown(true);
         Some((s.generation, s.rt.clone()))
     })

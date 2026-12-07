@@ -11,6 +11,8 @@ export global FollowType {
     in property <string> title;
     in property <[FollowCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
+    in property <bool> refreshing;
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
@@ -35,6 +37,9 @@ export component FollowTypePage inherits Rectangle {
         }
 
         grid := UserGrid {
+            available: true;
+            refreshing: FollowType.refreshing;
+            refresh => { FollowType.refresh(); }
             count: FollowType.items.length;
             max-cell-w: Theme.card-max-width * 2;
             phase: FollowType.phase;

@@ -1,3 +1,6 @@
+import { HeaderCollapse, CollapsingToolbar } from "scroll_header.slint";
+import { PullToRefresh } from "pull_to_refresh.slint";
+import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 收藏页、收藏夹详情与收藏夹内搜索（#424，EPIC #351 模块 5）。照 Flutter
 // `FavPage`（标签栏：「视频」在这里，其余六个在 fav_tabs.slint，#426）+ `FavVideoPage`
 // （我创建的收藏夹网格）、`FavDetailPage`（头部：封面、标题、创建者、简介、
@@ -12,7 +15,7 @@ import { Theme } from "theme.slint";
 import { CardText, Stat } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
-import { Badge, MenuRow, SelectBar, ConfirmLayer, Tab } from "history_page.slint";
+import { Badge, MenuRow, SelectBar, ConfirmLayer } from "history_page.slint";
 import { FavTabsBody } from "fav_tabs.slint";
 import { PlayAllFab } from "play_all.slint";
 
@@ -46,6 +49,7 @@ export struct FavItemCard {
 }
 
 export global Fav {
+    in property <bool> refreshing;
     // 标签（基线 `FavTabType`）。「视频」以外的六个在 fav_tabs.slint（#426）。
     in property <[string]> tabs: ["视频", "追番", "追剧", "专栏", "笔记", "话题", "课堂"];
     // 当前标签，Rust 在 `select-tab` 里改。
@@ -70,6 +74,7 @@ export global Fav {
 }
 
 export global FavDetail {
+    in property <bool> refreshing;
     // 头部（基线 `_flexibleSpace` 与标题）。
     in property <string> title;
     in property <string> up-name;
@@ -534,7 +539,9 @@ export component Footer inherits Rectangle {
 }
 
 // 收藏夹网格。
-component FolderGrid inherits Rectangle {
+component FolderGrid inherits PullToRefresh {
+    available: false;
+    at-top: !list.visible || list.content-y >= -1px;
     in property <[FavFolderCard]> items;
     in property <FeedPhase> phase;
     in property <string> error;
@@ -724,9 +731,12 @@ component FavHeader inherits Rectangle {
     }
 }
 
-// 收藏项网格：`header` 为真时第一行是收藏夹头部（详情页随列表一起滚走）。
-component FavGrid inherits Rectangle {
+// 收藏项网格：详情页的展开头部随列表折叠，搜索页从第一行卡片开始。
+component FavGrid inherits PullToRefresh {
+    available: false;
+    at-top: !list.visible || list.content-y >= -1px;
     in property <bool> header;
+    out property <float> header-progress: header ? collapse.progress : 0;
     in property <bool> owner;
     in property <[FavItemCard]> items;
     in property <FeedPhase> phase;
@@ -768,12 +778,7 @@ component FavGrid inherits Rectangle {
     list := ScrollView {
         width: root.width;
         height: root.height;
-        content-height: head-h + body-h;
-        if header: FavHeader {
-            x: 0;
-            y: 0;
-            width: root.width;
-        }
+        content-height: head-h + (root.header ? max(body-h, self.visible-height) : body-h);
         if !show-list && phase == FeedPhase.loading: Rectangle {
             x: 0;
             y: head-h;
@@ -833,6 +838,14 @@ component FavGrid inherits Rectangle {
                     root.retry();
                 }
             }
+        }
+
+        collapse := HeaderCollapse {
+            visible: root.header;
+            width: list.width;
+            expanded-height: root.head-h;
+            content-y: list.content-y;
+            FavHeader { }
         }
 
         changed content-y => {
@@ -924,16 +937,11 @@ export component FavPage inherits Rectangle {
 
         Rectangle {
             height: 47px;
-            HorizontalLayout {
-                padding-left: 8px;
-                alignment: start;
-                for t[i] in Fav.tabs: Tab {
-                    text: t;
-                    selected: i == Fav.tab;
-                    clicked => {
-                        Fav.select-tab(i);
-                    }
-                }
+            TabStrip {
+                labels: Fav.tabs;
+                current: Fav.tab;
+                position: fav-pager.position;
+                select(i) => { Fav.select-tab(i); }
             }
 
             Rectangle {
@@ -943,23 +951,34 @@ export component FavPage inherits Rectangle {
             }
         }
 
-        if Fav.tab != 0: FavTabsBody { }
+        fav-pager := TabPager {
+            current: Fav.tab;
+            count: Fav.tabs.length;
+            select(i) => { Fav.select-tab(i); }
+            ActiveTabPage {
+                offset: fav-pager.active-offset;
+                if Fav.tab != 0: FavTabsBody { }
 
-        if Fav.tab == 0: FolderGrid {
-            items: Fav.items;
-            phase: Fav.phase;
-            error: Fav.error;
-            footer: Fav.footer;
-            footer-error: Fav.footer-error;
-            scroll-token: Fav.scroll-token;
-            load-more => {
-                Fav.load-more();
-            }
-            retry => {
-                Fav.retry();
-            }
-            clicked(i) => {
-                Fav.clicked(i);
+                if Fav.tab == 0: FolderGrid {
+                                     available: Fav.phase != FeedPhase.loading;
+                                     refreshing: Fav.refreshing;
+                                     refresh => { Fav.refresh(); }
+                    items: Fav.items;
+                    phase: Fav.phase;
+                    error: Fav.error;
+                    footer: Fav.footer;
+                    footer-error: Fav.footer-error;
+                    scroll-token: Fav.scroll-token;
+                    load-more => {
+                        Fav.load-more();
+                    }
+                    retry => {
+                        Fav.retry();
+                    }
+                    clicked(i) => {
+                        Fav.clicked(i);
+                    }
+                }
             }
         }
     }
@@ -984,74 +1003,78 @@ export component FavDetailPage inherits Rectangle {
     property <int> more-rows: (FavDetail.is-owner ? (FavDetail.is-default ? 3 : 4) : 1) + (FavDetail.is-public ? 1 : 0);
 
     VerticalLayout {
-        if !FavDetail.selecting: HorizontalLayout {
+        if !FavDetail.selecting: CollapsingToolbar {
             height: 52px;
-            padding-left: 6px;
-            padding-right: 8px;
-            spacing: 2px;
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/back.svg");
-                clicked => {
-                    root.back();
-                }
-            }
-
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 1;
-                Text {
-                    text: FavDetail.title;
-                    font-size: 16px;
-                    color: Theme.on-surface;
-                    overflow: elide;
+            progress: grid.header-progress;
+            HorizontalLayout {
+                height: 52px;
+                padding-left: 6px;
+                padding-right: 8px;
+                spacing: 2px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/back.svg");
+                    clicked => {
+                        root.back();
+                    }
                 }
 
-                Text {
-                    text: FavDetail.count-text;
-                    font-size: 12px;
-                    color: Theme.on-surface-variant;
-                    overflow: elide;
-                }
-            }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: FavDetail.title;
+                        font-size: 16px;
+                        color: Theme.on-surface;
+                        overflow: elide;
+                    }
 
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/search.svg");
-                clicked => {
-                    FavDetail.search();
+                    Text {
+                        text: FavDetail.count-text;
+                        font-size: 12px;
+                        color: Theme.on-surface-variant;
+                        overflow: elide;
+                    }
                 }
-            }
 
-            if FavDetail.is-public: IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/share.svg");
-                clicked => {
-                    FavDetail.share();
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/search.svg");
+                    clicked => {
+                        FavDetail.search();
+                    }
                 }
-            }
 
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/sort_order.svg");
-                clicked => {
-                    page-menu.show();
+                if FavDetail.is-public: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/share.svg");
+                    clicked => {
+                        FavDetail.share();
+                    }
                 }
-            }
 
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/sort.svg");
-                clicked => {
-                    order-menu.show();
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/sort_order.svg");
+                    clicked => {
+                        page-menu.show();
+                    }
                 }
-            }
 
-            if FavDetail.logged-in: IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/more_vert.svg");
-                clicked => {
-                    more-menu.show();
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/sort.svg");
+                    clicked => {
+                        order-menu.show();
+                    }
+                }
+
+                if FavDetail.logged-in: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/more_vert.svg");
+                    clicked => {
+                        more-menu.show();
+                    }
                 }
             }
         }
@@ -1076,7 +1099,10 @@ export component FavDetailPage inherits Rectangle {
             }
         }
 
-        FavGrid {
+        grid := FavGrid {
+            available: !FavDetail.selecting && FavDetail.phase != FeedPhase.loading;
+            refreshing: FavDetail.refreshing;
+            refresh => { FavDetail.refresh(); }
             header: true;
             owner: FavDetail.is-owner;
             items: FavDetail.items;

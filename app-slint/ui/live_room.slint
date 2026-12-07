@@ -1,3 +1,4 @@
+import { TabPager } from "tab_swipe.slint";
 // 直播间（#566，EPIC #355 模块 9 的第一单）：页面骨架、房间信息与直播播放。
 // 对应 Flutter `lib/pages/live_room/view.dart`（`_buildAppBar`、`_buildBodyH`、
 // `_buildPH` / `_buildPP`）与 `widgets/header_control.dart` 的「切换路线」。
@@ -20,11 +21,13 @@
 // 倒计时与到期在 Rust（src/live_room/superchat.rs → bili_core::live_message）。
 //
 // 贡献榜（#570）：点顶栏「高能观众(n)」打开，面板在 live_rank.slint（src/live_room/rank.rs）。
+import { BottomSheet } from "bottom_sheet.slint";
 import { Theme } from "theme.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { LiveSend, LiveSendLayer } from "live_send.slint";
 import { LiveRank, LiveRankLayer } from "live_rank.slint";
+import { ScrollDirection, ScrollDirectionTracker } from "scroll_direction.slint";
 
 // 一张醒目留言卡片（#568，基线 `superchat_card.dart` 的 `_build`）。颜色、倒计时、
 // 开始时间都由 Rust 算好（src/live_room/superchat.rs）。
@@ -101,6 +104,7 @@ export global LiveRoom {
     in property <bool> share-system;
     in property <[LiveRouteRow]> routes;
     in property <bool> routes-open;
+    in-out property <length> routes-scroll-y;
 
     callback open-anchor();
     // 右上菜单：0 复制链接、1 分享直播间、2 浏览器打开、3 分享至消息。
@@ -570,11 +574,10 @@ component ChatPanel inherits Rectangle {
     in property <bool> show-input: true;
     in property <bool> pp;
     property <length> input-height: show-input ? 54px : 0px;
-    property <length> last-y;
 
     function to-bottom() {
         list.content-y = min(0px, list.height - list.content-height);
-        root.last-y = list.content-y;
+        direction.reset();
     }
     property <int> scroll-request: LiveRoom.chat-scroll;
     changed scroll-request => {
@@ -584,49 +587,59 @@ component ChatPanel inherits Rectangle {
         root.to-bottom();
     }
 
+    direction := ScrollDirectionTracker {
+        content-y: list.content-y;
+        scroll-range: max(0px, list.content-height - list.height);
+        moved(value) => {
+            // 基线往上翻暂停自动滚动，往下翻到离底部 100 以内再恢复。
+            LiveRoom.chat-scrolled(value == ScrollDirection.toward-start,
+                list.content-height - list.height + list.content-y <= 100px);
+        }
+    }
+
     // 聊天页与醒目留言页（#568，基线 `PageView`）：左右滑动切换。
-    swipe := SwipeGestureHandler {
+    swipe := TabPager {
         x: 0;
         y: 0;
         width: root.width;
         height: max(0px, root.height - root.input-height - 12px);
-        enabled: LiveRoom.show-sc;
-        handle-swipe-left: !LiveRoom.sc-page;
-        handle-swipe-right: LiveRoom.sc-page;
-        swiped => {
-            LiveRoom.sc-page = self.current-position.x < self.pressed-position.x;
-        }
-        list := Flickable {
-            x: 0;
-            y: 0;
-            width: swipe.width;
-            height: swipe.height;
-            visible: !LiveRoom.sc-page;
-            content-height: rows.preferred-height;
-            flicked => {
-                // 基线 `listener`：往上翻就停住自动滚动；往下翻到离底部 100 以内再恢复。
-                LiveRoom.chat-scrolled(self.content-y > root.last-y, self.content-height - self.height + self.content-y <= 100px);
-                root.last-y = self.content-y;
-            }
-            rows := VerticalLayout {
-                width: list.width;
-                alignment: start;
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 8px;
-                for row[i] in LiveRoom.chat: ChatEntry {
-                    item: row;
-                    index: i;
-                    pp: root.pp;
+        available: LiveRoom.show-sc;
+        current: LiveRoom.sc-page ? 1 : 0;
+        count: 2;
+        select(i) => { LiveRoom.sc-page = i == 1; }
+        Rectangle {
+            clip: true;
+            list := Flickable {
+                x: swipe.page-x(0);
+                y: 0;
+                width: swipe.width;
+                height: swipe.height;
+                visible: swipe.page-shown(0);
+                content-height: rows.preferred-height;
+                flicked => {
+                    direction.user-scrolled();
+                }
+                rows := VerticalLayout {
+                    width: list.width;
+                    alignment: start;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    for row[i] in LiveRoom.chat: ChatEntry {
+                        item: row;
+                        index: i;
+                        pp: root.pp;
+                    }
                 }
             }
-        }
 
-        if LiveRoom.show-sc && LiveRoom.sc-page: ScPanel {
-            x: 0;
-            y: 0;
-            width: swipe.width;
-            height: swipe.height;
+            if LiveRoom.show-sc: ScPanel {
+                x: swipe.page-x(1);
+                visible: swipe.page-shown(1);
+                y: 0;
+                width: swipe.width;
+                height: swipe.height;
+            }
         }
     }
 
@@ -975,67 +988,43 @@ export component LiveRoomPage inherits Rectangle {
     }
 
     // ---- 切换路线（基线 `_showLiveStreamDialog` 的底部面板） ----
-    if LiveRoom.routes-open: Rectangle {
-        background: #00000066;
-        TouchArea {
-            clicked => {
-                LiveRoom.close-routes();
-            }
-        }
+    if LiveRoom.routes-open: BottomSheet {
+        initial-height: Theme.touch && root.width > root.height ? root.height : root.height * 0.7;
+        panel-background: #1e1e1e;
+        handle-color: #ffffff66;
+        scrim: #00000066;
+        scroll-start: self.handle-height;
+        scroll-height: route-scroll.height;
+        scroll-content-height: route-scroll.content-height;
+        scroll-y <=> route-scroll.content-y;
+        remember-scroll: true;
+        saved-scroll-y <=> LiveRoom.routes-scroll-y;
+        dismiss => { LiveRoom.close-routes(); }
 
-        Rectangle {
-            width: min(root.width, 640px);
-            height: root.height * 0.7;
-            x: (root.width - self.width) / 2;
-            y: root.height - self.height;
-            border-top-left-radius: 18px;
-            border-top-right-radius: 18px;
-            background: #1e1e1e;
-            clip: true;
-            TouchArea { }
-            Rectangle {
-                y: 0;
-                height: 35px;
-                Rectangle {
-                    width: 32px;
-                    height: 3px;
-                    border-radius: 1.5px;
-                    background: #ffffff66;
-                }
-
-                TouchArea {
-                    clicked => {
-                        LiveRoom.close-routes();
+        route-scroll := Flickable {
+            mouse-drag-pan-enabled: false;
+            content-height: route-list.preferred-height;
+            route-list := VerticalLayout {
+                padding-bottom: 24px;
+                for row[i] in LiveRoom.routes: Rectangle {
+                    height: row.depth == 3 ? 40px : 44px;
+                    background: row.depth == 3 && !row.selected && route-touch.has-hover ? #ffffff14 : row.depth == 3 && row.selected ? #ffb1c61f : transparent;
+                    Text {
+                        x: 16px + row.depth * 20px;
+                        width: parent.width - self.x - 16px;
+                        text: row.label;
+                        font-size: 14px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        // 基线：当前那一层用 secondary 色，线路行选中的是正常色、
+                        // 其余线路是 onSurfaceVariant。
+                        color: row.depth == 3 ? (row.selected ? white : #ffffffaa) : (row.selected ? #ffb1c6 : white);
                     }
-                }
-            }
 
-            Flickable {
-                y: 35px;
-                height: parent.height - 35px;
-                content-height: route-list.preferred-height;
-                route-list := VerticalLayout {
-                    padding-bottom: 24px;
-                    for row[i] in LiveRoom.routes: Rectangle {
-                        height: row.depth == 3 ? 40px : 44px;
-                        background: row.depth == 3 && !row.selected && route-touch.has-hover ? #ffffff14 : row.depth == 3 && row.selected ? #ffb1c61f : transparent;
-                        Text {
-                            x: 16px + row.depth * 20px;
-                            width: parent.width - self.x - 16px;
-                            text: row.label;
-                            font-size: 14px;
-                            overflow: elide;
-                            vertical-alignment: center;
-                            // 基线：当前那一层用 secondary 色，线路行选中的是正常色、
-                            // 其余线路是 onSurfaceVariant。
-                            color: row.depth == 3 ? (row.selected ? white : #ffffffaa) : (row.selected ? #ffb1c6 : white);
-                        }
-
-                        route-touch := TouchArea {
-                            enabled: row.depth == 3 && !row.selected;
-                            clicked => {
-                                LiveRoom.pick-route(i);
-                            }
+                    route-touch := TouchArea {
+                        enabled: row.depth == 3 && !row.selected;
+                        clicked => {
+                            LiveRoom.pick-route(i);
                         }
                     }
                 }

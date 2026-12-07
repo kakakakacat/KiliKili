@@ -153,9 +153,15 @@ pub fn read_text() -> Result<String, String> {
     })
 }
 
-/// 移动端系统分享面板。Slint 宿主还没有移动端的平台桥（JNI / UIKit），
-/// 先退回复制文案；接上移动端构建时在这里换成系统分享面板。
+/// 移动端系统分享面板（基线 `Utils.shareText`）。Android 走 `ACTION_SEND`
+/// （#448）；iOS 还没有 UIKit 那半，先退回复制文案。
 pub fn system_share(app: &AppWindow, text: &str) {
+    #[cfg(target_os = "android")]
+    if let Err(e) = crate::android_host::share_text(text) {
+        eprintln!("[share] 系统分享失败，改为复制：{e}");
+    } else {
+        return;
+    }
     copy(app, text);
 }
 

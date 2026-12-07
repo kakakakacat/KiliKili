@@ -21,7 +21,7 @@
 //!
 //! 与基线的差别：翻页用提交时的关键词（基线用输入框里的当前文字，改了字没
 //! 提交再翻页会混着搜）；纯数字超出 `i64` 时当普通关键词搜（基线
-//! `int.parse` 抛异常）；卡片没有长按 / 右键「保存封面」；没有下拉刷新；
+//! `int.parse` 抛异常）；卡片没有长按 / 右键「保存封面」；
 //! 标签之间不能左右滑；下一页失败时页脚显示原因、可点重试（基线静默）。
 //!
 //! 调试（`KK_NAV`）：`live-search` 打开，`live-search-submit=关键词` 填字并
@@ -130,6 +130,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_tap_user(|i| tap(USER, usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_load_more(|k| load_more(usize::try_from(k).unwrap_or(usize::MAX)));
     ui.on_retry(|k| retry(usize::try_from(k).unwrap_or(usize::MAX)));
+    ui.on_refresh(|k| refresh(usize::try_from(k).unwrap_or(usize::MAX), true));
     let tabs = [Tab::new(), Tab::new()];
     ui.set_rooms(ModelRc::from(tabs[ROOM].rooms_model.clone()));
     ui.set_users(ModelRc::from(tabs[USER].users_model.clone()));

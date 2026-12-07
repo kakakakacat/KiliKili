@@ -19,6 +19,9 @@ main 上不再取消运行，PR 上去掉 x86_64 Linux 交叉编译（#697，理
 cargo workspace。下文写 Flutter CI、Flutter 打包能验到什么的段落是冻结前的历史
 记录；Flutter 侧的对照基准改为 Release `v0.1.0` 安装包。五端 Slint 安装包进 CI
 见 #450
+修订：2026-12-06 — 桌面三端打包换成 Slint（#450）：`win_x64.yml` / `mac.yml` /
+`linux_x64.yml` 改为编 `app-slint` 并随包分发 libmpv，仍只手动触发；§2 的表格
+随之更新。CI 只证明「出得了包、包里东西齐」，干净机器上安装与首次播放仍要人工
 修订：2026-11-28 — **PR 上的回归检查恢复**（issue #114）：`pull_request:` 触发
 2026-11-27 恢复，ruleset「main regression gate」2026-11-28 改回 `active`；
 §2.2 按此重写，下文凡写「每个 PR」的地方重新成立
@@ -80,9 +83,9 @@ Windows 上实跑一轮：**`backdrop-blur` 在 FemtoVG 上生效**（官方文�
 |---|---|---|---|
 | `build.yml` (android) | `ubuntu-latest` | 手动 | APK，`--split-per-abi`；并按输入调用下面四个 |
 | `ios.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | `--release --no-codesign` |
-| `mac.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | .app |
-| `win_x64.yml` | `windows-latest` | 手动 / 被 `build.yml` 调用 | innosetup 安装包 |
-| `linux_x64.yml` | `ubuntu-latest` | 手动 / 被 `build.yml` 调用 | 需 `libmpv-dev` `libgtk-3-dev` `webkit2gtk-4.1` |
+| `mac.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：通用二进制 .app + dmg，libmpv 框架随包 |
+| `win_x64.yml` | `windows-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：Inno Setup 安装包 + 便携 zip，`libmpv-2.dll` 随包 |
+| `linux_x64.yml` | `ubuntu-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：deb / rpm 依赖系统 libmpv，AppImage / tar.gz 随包带 libmpv |
 
 ### 2.1 五端构建不在 push / PR 上自动运行
 
@@ -251,9 +254,9 @@ Android 的 Rust 交叉编译改为手动 dispatch（§2.1）；五个 app workf
 门本身**只聚合、不跑测试**：`needs: [rust, proto, app-slint]`，再逐个核对 `needs.*.result`。`app-slint`
 （2026-11-28，#335）是 Slint 宿主的 fmt / clippy / test，见 `app-slint.yml`：
 它是另一个 cargo workspace，所以单独一条工作流，只在 Linux 上跑，测试不开
-窗口；#384 增加 `app-slint/qa/reply_text.rs`：测试后端使用真实字体度量并注入
+窗口；#384 增加 `app-slint/qa/reply_text.rs`（#739 起移到 `app-slint/src/qa/reply_text.rs`，作库的单元测试）：测试后端使用真实字体度量并注入
 指针事件，覆盖评论正文宽窄重排、链接命中和两行预览裁剪、字宽与 Slint Text 的对比及 RTL 链接命中，无需显示器或联网。
-`KK_TEXT_SNAPSHOT=<PNG路径> cargo test --test reply_text real_text_metrics` 可在
+`KK_TEXT_SNAPSHOT=<PNG路径> cargo test --lib qa::reply_text::real_text_metrics` 可在
 同一夹具上用软件渲染器出图；出图仍需人工检查观感，不把它算成跨平台验收。
 2026-12-04（#663）起这条作业只编行号表（`CARGO_PROFILE_DEV_DEBUG` / `CARGO_PROFILE_TEST_DEBUG=line-tables-only`），完整调试信息会把托管 runner 撑到收 shutdown 信号。
 这三项都是必需检查，门只汇总它们的结果。
@@ -541,6 +544,15 @@ CI 的 `app-slint.yml` 仍只查 Linux 桌面。人工验证入口为 SL11。
 `media_kit_libs_android_video` 里写的 URL 下载 jar、校验 sha256 再取出，
 与 Flutter 版是同一份构建；jar 缓存在 `app-slint/android/.libmpv/`（不进仓库）。
 播放与前后台的人工验证入口为 SL12。
+
+2026-12-07 第三段：`app-slint-android.yml` 改成可被 `build.yml` 调用
+（`build_android_slint`，默认不勾）。带 `tag` 时不加 `-Pdev`、用 Android 发布
+密钥签（与 Flutter 版同一套 secrets / variable），核对指纹与应用
+`io.github.kakacat.kilikili.slint` 后传进 Release；不带 `tag` 仍是验证包。
+versionCode / versionName 改由 `tool/slint-release-env.sh` 给（提交数、Cargo
+版本名），checkout 因此要 `fetch-depth: 0`。系统分享、文件选择（SAF）、横竖屏
+与全屏、常亮、画中画、外部链接只有 `android-build.sh --check` 与本机打包证明
+能编译，`MainActivity.kt` 没有自动化测试；人工验证入口为 SL22。
 
 ### 用户与空间切片的离线验证（#56、#57）
 

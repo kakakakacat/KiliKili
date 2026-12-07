@@ -1,0 +1,204 @@
+// 以窗口坐标识别拖动，面板移动时不影响手势坐标。同一条触屏手势先在
+// 面板、列表间分配距离，再按位置和松手速度停靠。
+import { Theme } from "theme.slint";
+
+export component BottomSheet inherits Rectangle {
+    in property <length> initial-height: root.height * 0.7;
+    in property <length> panel-height-limit: root.height;
+    in property <length> panel-width-limit: 640px;
+    in property <length> handle-height: 35px;
+    in property <length> drag-header-height: root.handle-height;
+    in property <length> corner-radius: 18px;
+    in property <color> panel-background: Theme.surface-container-low;
+    in property <color> handle-color: Theme.outline;
+    in property <color> scrim: #00000052;
+
+    // 从卡片顶部量起的滚动区和它的原生滚动位置。滚轮仍由列表处理。
+    in property <length> scroll-start;
+    in property <length> scroll-height;
+    in property <length> scroll-content-height;
+    in-out property <length> scroll-y;
+    in property <bool> scroll-gesture-enabled: true;
+    in property <bool> remember-scroll;
+    in property <bool> scroll-ready: true;
+    in property <length> initial-scroll-y;
+    // 正值表示还没有保存过偏移。这时沿用打开面板时的定位（例如当前播放项）。
+    in-out property <length> saved-scroll-y: 1px;
+    callback dismiss();
+
+    property <bool> scroll-restored;
+    Timer {
+        interval: 1ms;
+        running: root.remember-scroll && root.scroll-ready && root.scroll-height > 0px && !root.scroll-restored;
+        triggered => {
+            let offset = root.saved-scroll-y <= 0px ? root.saved-scroll-y : root.initial-scroll-y;
+            root.scroll-y = clamp(offset, min(0px, root.scroll-height - root.scroll-content-height), 0px);
+            root.saved-scroll-y = root.scroll-y;
+            root.scroll-restored = true;
+        }
+    }
+    changed scroll-y => {
+        if root.remember-scroll && root.scroll-ready && root.scroll-restored {
+            root.saved-scroll-y = root.scroll-y;
+        }
+    }
+
+    property <length> full: clamp(root.panel-height-limit, 0px, root.height);
+    property <length> initial: clamp(root.initial-height, 0px, root.full);
+    property <int> stop: 1;
+    property <length> settled-height: root.stop == 0 ? 0px : root.stop == 1 ? root.initial : root.full;
+    property <bool> tracking;
+    property <bool> tracking-list;
+    property <length> live-height;
+    property <length> previous-y;
+    property <duration> previous-time;
+    property <duration> last-move-time;
+    // 以每 100ms 的移动量记速度，投影到松手后的短距离。
+    property <length> projected-delta;
+    property <length> displayed-height: root.tracking ? root.live-height : root.settled-height;
+    animate displayed-height { duration: root.tracking ? 0ms : 180ms; easing: ease-out; }
+
+    function press-in-header(y: length) -> bool {
+        return y >= card.y && y < card.y + root.drag-header-height;
+    }
+
+    function press-in-list(y: length) -> bool {
+        return Theme.touch && root.scroll-gesture-enabled && y >= card.y + root.scroll-start
+            && y < card.y + root.scroll-start + root.scroll-height;
+    }
+
+    function start-drag() {
+        root.tracking-list = root.press-in-list(gesture.pressed-position.y);
+        root.live-height = root.displayed-height;
+        root.previous-y = gesture.pressed-position.y;
+        root.previous-time = animation-tick();
+        root.projected-delta = 0px;
+        root.tracking = true;
+    }
+
+    function move-drag(y: length) {
+        let dy = y - root.previous-y;
+        if dy == 0px {
+            return;
+        }
+        let time = animation-tick();
+        let elapsed = max(16ms, time - root.previous-time);
+        let old-height = root.live-height;
+        let old-scroll-height = root.scroll-height;
+        let available-scroll = max(0px, root.scroll-content-height - old-scroll-height);
+        let offset = clamp(-root.scroll-y, 0px, available-scroll);
+
+        // 下拉时先把已有滚动量归零，多出的部分交给面板。
+        let to-top = root.tracking-list && dy > 0px ? min(offset, dy) : 0px;
+        root.live-height = clamp(old-height - dy + to-top, 0px, root.full);
+
+        if root.tracking-list {
+            // 上推时先拉到最大高度，多出的部分才滚列表。
+            let remaining = dy - to-top + root.live-height - old-height;
+            let new-scroll-height = max(0px, old-scroll-height + root.live-height - old-height);
+            root.scroll-y = -clamp(offset - to-top - remaining, 0px,
+                max(0px, root.scroll-content-height - new-scroll-height));
+        }
+
+        root.previous-y = y;
+        root.previous-time = time;
+        root.last-move-time = time;
+        root.projected-delta = clamp((root.live-height - old-height) * (100ms / elapsed), -root.initial, root.initial);
+    }
+
+    function finish-drag() {
+        let projected = root.live-height
+            + (animation-tick() - root.last-move-time < 90ms ? root.projected-delta : 0px);
+        if projected < root.initial / 2 {
+            root.stop = 0;
+        } else if root.full > root.initial && projected > (root.initial + root.full) / 2 {
+            root.stop = 2;
+        } else {
+            root.stop = 1;
+        }
+        root.tracking = false;
+    }
+
+    Timer {
+        interval: 180ms;
+        running: root.stop == 0;
+        triggered => {
+            self.running = false;
+            root.dismiss();
+        }
+    }
+
+    Rectangle {
+        background: root.scrim.with-alpha(root.scrim.alpha * clamp(root.displayed-height / max(1px, root.initial), 0, 1));
+        TouchArea {
+            clicked => {
+                if root.stop != 0 {
+                    root.dismiss();
+                }
+            }
+        }
+    }
+
+    gesture := SwipeGestureHandler {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        handle-swipe-left: false;
+        handle-swipe-right: false;
+        handle-swipe-up: self.handle-swipe-down;
+        handle-swipe-down: root.stop != 0
+            && self.pressed-position.x >= card.x && self.pressed-position.x < card.x + card.width
+            && (root.press-in-header(self.pressed-position.y) || root.press-in-list(self.pressed-position.y));
+        moved => {
+            if self.swiping {
+                if !root.tracking {
+                    root.start-drag();
+                }
+                root.move-drag(self.current-position.y);
+            }
+        }
+        swiped => {
+            if root.tracking {
+                root.move-drag(self.current-position.y);
+                root.finish-drag();
+            }
+        }
+        cancelled => {
+            root.tracking = false;
+        }
+
+        card := Rectangle {
+            width: min(root.panel-width-limit, root.width);
+            height: root.displayed-height;
+            x: (root.width - self.width) / 2;
+            y: root.height - self.height;
+            border-top-left-radius: root.corner-radius;
+            border-top-right-radius: root.corner-radius;
+            background: root.panel-background;
+            clip: true;
+            TouchArea { }
+
+            if root.handle-height > 0px: Rectangle {
+                y: 0;
+                height: root.handle-height;
+                Rectangle {
+                    width: 32px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: root.handle-color;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.dismiss(); }
+                }
+            }
+
+            content := Rectangle {
+                y: root.handle-height;
+                height: max(0px, parent.height - self.y);
+                @children
+            }
+        }
+    }
+}

@@ -31,8 +31,26 @@ const CAPACITY: usize = 200;
 /// 同时下载的数量。一次翻页 20 张全并发会把连接池挤满，接口请求反而排队。
 const CONCURRENCY: usize = 6;
 
+// 动图的后台缓存只留文件和静态缩略图。限制原尺寸，避免 Slint 对可见动图
+// 合成整幅画布时分配与显示尺寸无关的大缓冲区（#715）。
+const MAX_ANIMATION_BYTES: usize = 2 * 1024 * 1024;
+const ANIMATION_CACHE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_ANIMATION_PIXELS: u64 = 1024 * 1024;
+
 /// 解码好的一张图。
 pub type Pixels = SharedPixelBuffer<Rgba8Pixel>;
+
+#[derive(Clone, Debug)]
+struct Cover {
+    pixels: Pixels,
+    animation: Option<Arc<[u8]>>,
+}
+
+impl Cover {
+    fn animation_bytes(&self) -> usize {
+        self.animation.as_ref().map_or(0, |bytes| bytes.len())
+    }
+}
 
 #[derive(Debug)]
 pub struct Covers {
@@ -78,7 +96,12 @@ impl Covers {
 
     /// 已经在内存里的直接返回，不发请求。
     pub fn cached(&self, url: &str) -> Option<Pixels> {
-        self.lock().get(url)
+        self.lock().get(url).map(|cover| cover.pixels)
+    }
+
+    /// 未命中表示需要在可见时重取，命中但无动图表示继续显示静帧。
+    pub fn cached_animation(&self, url: &str) -> Option<Option<Arc<[u8]>>> {
+        self.lock().get(url).map(|cover| cover.animation)
     }
 
     /// 取一张图：命中缓存直接返回，否则下载并解码。失败返回 `None`——封面
@@ -90,13 +113,14 @@ impl Covers {
         // 磁盘命中不占下载名额：读盘和解码都很快，不该排在网络请求后面。
         if let Some(disk) = self.disk.clone() {
             let key = url.to_owned();
-            let hit = tokio::task::spawn_blocking(move || disk.read(&key).and_then(|b| decode(&b)))
-                .await
-                .ok()
-                .flatten();
-            if let Some(pixels) = hit {
-                self.lock().put(url.to_owned(), pixels.clone());
-                return Some(pixels);
+            let hit =
+                tokio::task::spawn_blocking(move || disk.read(&key).and_then(|b| decode(&key, &b)))
+                    .await
+                    .ok()
+                    .flatten();
+            if let Some(cover) = hit {
+                self.lock().put(url.to_owned(), cover.clone());
+                return Some(cover.pixels);
             }
         }
         let _permit = self.permits.acquire().await.ok()?;
@@ -118,17 +142,17 @@ impl Covers {
         // 解码与缩放是 CPU 活，写盘是阻塞 IO，都挪出 tokio 的工作线程。
         let disk = self.disk.clone();
         let key = url.to_owned();
-        let pixels = tokio::task::spawn_blocking(move || {
-            let pixels = decode(&bytes)?;
+        let cover = tokio::task::spawn_blocking(move || {
+            let cover = decode(&key, &bytes)?;
             if let Some(disk) = disk {
                 disk.write(&key, &bytes);
             }
-            Some(pixels)
+            Some(cover)
         })
         .await
         .ok()??;
-        self.lock().put(url.to_owned(), pixels.clone());
-        Some(pixels)
+        self.lock().put(url.to_owned(), cover.clone());
+        Some(cover.pixels)
     }
 
     /// 读本地图片（离线缓存条目目录里的 `cover.jpg`，#650）。只进内存缓存，
@@ -138,11 +162,11 @@ impl Covers {
         if let Some(hit) = self.cached(&key) {
             return Some(hit);
         }
-        let pixels = tokio::task::spawn_blocking(move || decode(&std::fs::read(path).ok()?))
+        let cover = tokio::task::spawn_blocking(move || decode("", &std::fs::read(path).ok()?))
             .await
             .ok()??;
-        self.lock().put(key, pixels.clone());
-        Some(pixels)
+        self.lock().put(key, cover.clone());
+        Some(cover.pixels)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Lru> {
@@ -151,44 +175,62 @@ impl Covers {
     }
 }
 
-fn decode(bytes: &[u8]) -> Option<Pixels> {
+fn decode(url: &str, bytes: &[u8]) -> Option<Cover> {
     let img = image::load_from_memory(bytes).ok()?;
+    let animation = (bytes.len() <= MAX_ANIMATION_BYTES
+        && u64::from(img.width()) * u64::from(img.height()) <= MAX_ANIMATION_PIXELS
+        && bili_core::image_url::may_animate(url)
+        && animation_format(bytes))
+    .then(|| Arc::from(bytes));
     let img = if img.width() > MAX_EDGE || img.height() > MAX_EDGE {
         img.thumbnail(MAX_EDGE, MAX_EDGE)
     } else {
         img
     };
     let rgba = img.into_rgba8();
-    Some(SharedPixelBuffer::clone_from_slice(
-        rgba.as_raw(),
-        rgba.width(),
-        rgba.height(),
-    ))
+    Some(Cover {
+        pixels: SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()),
+        animation,
+    })
+}
+
+fn animation_format(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"GIF87a")
+        || bytes.starts_with(b"GIF89a")
+        || bytes.starts_with(b"RIFF")
+            && bytes.get(8..16) == Some(b"WEBPVP8X")
+            && bytes.get(20).is_some_and(|flags| flags & 2 != 0)
 }
 
 /// 按条数淘汰的 LRU。条数很小（[`CAPACITY`]），线性挪位置足够，不为它引依赖。
 #[derive(Debug, Default)]
 struct Lru {
-    map: HashMap<String, Pixels>,
+    map: HashMap<String, Cover>,
     order: VecDeque<String>,
+    animation_bytes: usize,
 }
 
 impl Lru {
-    fn get(&mut self, key: &str) -> Option<Pixels> {
+    fn get(&mut self, key: &str) -> Option<Cover> {
         let hit = self.map.get(key)?.clone();
         self.touch(key);
         Some(hit)
     }
 
-    fn put(&mut self, key: String, value: Pixels) {
-        if self.map.insert(key.clone(), value).is_some() {
+    fn put(&mut self, key: String, value: Cover) {
+        self.animation_bytes += value.animation_bytes();
+        if let Some(old) = self.map.insert(key.clone(), value) {
+            self.animation_bytes -= old.animation_bytes();
             self.touch(&key);
-            return;
+        } else {
+            self.order.push_back(key);
         }
-        self.order.push_back(key);
-        while self.order.len() > CAPACITY {
-            if let Some(old) = self.order.pop_front() {
-                self.map.remove(&old);
+        while self.order.len() > CAPACITY || self.animation_bytes > ANIMATION_CACHE_BYTES {
+            let Some(old) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(cover) = self.map.remove(&old) {
+                self.animation_bytes -= cover.animation_bytes();
             }
         }
     }
@@ -206,8 +248,11 @@ impl Lru {
 mod tests {
     use super::*;
 
-    fn px() -> Pixels {
-        SharedPixelBuffer::new(1, 1)
+    fn px() -> Cover {
+        Cover {
+            pixels: SharedPixelBuffer::new(1, 1),
+            animation: None,
+        }
     }
 
     #[test]
@@ -224,11 +269,32 @@ mod tests {
     }
 
     #[test]
+    fn animation_budget_counts_replacements_and_evictions() {
+        let mut lru = Lru::default();
+        let animation = Arc::from(vec![0u8; MAX_ANIMATION_BYTES]);
+        let cover = Cover {
+            animation: Some(animation),
+            ..px()
+        };
+        let count = ANIMATION_CACHE_BYTES / MAX_ANIMATION_BYTES;
+        for i in 0..=count {
+            lru.put(i.to_string(), cover.clone());
+        }
+        assert_eq!(lru.animation_bytes, ANIMATION_CACHE_BYTES);
+        assert!(lru.get("0").is_none());
+        lru.put("1".into(), px());
+        assert_eq!(
+            lru.animation_bytes,
+            ANIMATION_CACHE_BYTES - MAX_ANIMATION_BYTES
+        );
+    }
+
+    #[test]
     fn decode_shrinks_large_images() {
         let big = image::RgbaImage::new(1920, 1080);
         let mut buf = std::io::Cursor::new(Vec::new());
         assert!(big.write_to(&mut buf, image::ImageFormat::Png).is_ok());
-        let out = decode(buf.get_ref());
-        assert!(out.is_some_and(|p| p.width() == MAX_EDGE && p.height() == 360));
+        let out = decode("", buf.get_ref());
+        assert!(out.is_some_and(|p| p.pixels.width() == MAX_EDGE && p.pixels.height() == 360));
     }
 }

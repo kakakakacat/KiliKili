@@ -25,7 +25,7 @@ use std::cell::RefCell;
 
 use slint::{ComponentHandle, Weak};
 
-use crate::{AppWindow, Nav};
+use crate::{AppWindow, DynUp, Nav};
 
 /// 详情页的页号。
 pub const VIDEO_PAGE: i32 = 5;
@@ -107,6 +107,10 @@ crate::ui_local::ui_local! {
 
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow) {
+    let settings = crate::store::current_settings();
+    app.set_use_side_nav(settings.bool("useSideBar"));
+    app.set_hide_side_nav_labels(settings.bool("hideSideBarLabel"));
+    app.set_optimize_tablet_nav(settings.bool("optTabletNav"));
     let ui = app.global::<Nav>();
     ui.on_open_video(|bvid| open_video(bvid.as_str()));
     ui.on_open_page(open_page);
@@ -502,6 +506,20 @@ pub fn back() {
         crate::fav_edit::close_cover_menu();
         return;
     }
+    // 动态 UP 主抽屉叠在根页导航之上；返回先合拢抽屉再换页。
+    if STATE.with_borrow(|s| {
+        let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) else {
+            return false;
+        };
+        let up = app.global::<DynUp>();
+        if !up.get_drawer_open() {
+            return false;
+        }
+        up.set_drawer_open(false);
+        true
+    }) {
+        return;
+    }
     let page = STATE.with_borrow(|s| {
         s.as_ref()
             .and_then(|s| s.window.upgrade())
@@ -524,6 +542,9 @@ pub fn back() {
     // 详情页的缓存面板（#649）。
     if page == VIDEO_PAGE && crate::download::panel::is_open() {
         crate::download::panel::close();
+        return;
+    }
+    if page == VIDEO_PAGE && crate::episodes::close_panel() {
         return;
     }
     // 离线缓存各页的选项框、确认框与多选（#650）。

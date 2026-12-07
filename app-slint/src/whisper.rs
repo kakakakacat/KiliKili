@@ -705,7 +705,13 @@ fn card(s: &ImSession, now: i64, utc_offset: i64) -> SessionCard {
         name: s.name.as_str().into(),
         name_vip: im_list::name_vip_colored(s),
         face_url: thumb(s.avatar_url.as_deref()).into(),
-        pendant_url: thumb(s.pendant_url.as_deref()).into(),
+        pendant_url: s
+            .pendant_url
+            .as_deref()
+            .filter(|url| !url.is_empty())
+            .map(|url| image_url::animated_thumbnail(url, image_url::DEFAULT_QUALITY))
+            .unwrap_or_default()
+            .into(),
         badge: match im_list::avatar_badge(s.official_type, s.vip_status) {
             AvatarBadge::None => 0,
             AvatarBadge::Person => 1,

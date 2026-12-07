@@ -17,6 +17,12 @@ on:
                 default: true
                 type: boolean
 
+            build_android_slint:
+                description: "Build Android (Slint)"
+                required: false
+                default: false
+                type: boolean
+
             build_ios:
                 description: "Build iOS"
                 required: false
@@ -179,6 +185,17 @@ jobs:
                   path: KiliKili_android_*_x86_64.apk
                   retention-days: 2
 
+    # Slint 的 Android 包（#448）。上面的 android 仍是 Flutter（冻结，#454 删）；
+    # 默认不勾，发 Slint 版时显式打开。带 tag 时用发布密钥签、传进 Release。
+    android_slint:
+        if: ${{ github.event.inputs.build_android_slint == 'true' }}
+        uses: ./.github/workflows/app-slint-android.yml
+        permissions: write-all
+        # 签名的 secret 要显式传进去，理由同下面几个可复用工作流。
+        secrets: inherit
+        with:
+            tag: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
+
     ios:
         if: ${{ (github.event_name == 'pull_request' && github.repository == 'kakakakacat/KiliKili') || github.event.inputs.build_ios == 'true' }}
         uses: ./.github/workflows/ios.yml
@@ -189,6 +206,9 @@ jobs:
         with:
             tag: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
 
+    # 下面 mac / win_x64 / linux_x64 三个可复用工作流自 #450 起打的是 Slint
+    # 桌面安装包；上面的 android 与 ios 仍是 Flutter（冻结，只在 v0.1.0 应急
+    # 分支上用，那边用的是 tag 里自己那份 workflow）。
     mac:
         if: ${{ github.event.inputs.build_mac == 'true' }}
         uses: ./.github/workflows/mac.yml

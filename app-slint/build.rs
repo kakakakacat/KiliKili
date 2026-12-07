@@ -8,6 +8,13 @@ fn main() {
             panic!("iOS 构建缺中文字体：先运行 tool/fetch-cjk-font.sh（#206）");
         }
     }
+    // macOS 安装包（#450）把 libmpv 及其依赖的 FFmpeg 等框架放进
+    // KiliKili.app/Contents/Frameworks，框架之间用 `@rpath/…` 互相引用。
+    // 运行期 dlopen 的那份 Mpv 解析这些依赖时会用到主程序的 rpath，所以给
+    // 可执行文件加上这一条；开发时这个目录不存在，dyld 直接跳过。
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path/../Frameworks");
+    }
     build_info();
     // 失败时让构建直接停下：`slint-build` 的报错带行列号，比运行时找不到
     // 组件好查得多。

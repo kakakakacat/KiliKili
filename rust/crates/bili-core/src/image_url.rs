@@ -36,6 +36,32 @@ pub fn thumbnail(src: &str, quality: u32) -> String {
     http_to_https(&rewritten)
 }
 
+/// 有可能是动图的路径。图床处理参数会把原始动图转成静帧，
+/// 所以需要和原始文件扩展名分开判断。
+#[must_use]
+pub fn may_animate(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let file = path.rsplit('/').next().unwrap_or_default();
+    let name = file.split('@').next().unwrap_or_default();
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("gif") || ext.eq_ignore_ascii_case("webp"))
+}
+
+/// 表情、配图和装扮保留 GIF / WebP 原始帧。普通静态格式照常用缩略图。
+#[must_use]
+pub fn animated_thumbnail(src: &str, quality: u32) -> String {
+    if may_animate(src) {
+        let query = src.find(['?', '#']).unwrap_or(src.len());
+        let (path, suffix) = src.split_at(query);
+        let file = path.rfind('/').map_or(0, |slash| slash + 1);
+        if let Some(params) = path[file..].find('@') {
+            return http_to_https(&format!("{}{suffix}", &path[..file + params]));
+        }
+        return http_to_https(src);
+    }
+    thumbnail(src, quality)
+}
+
 /// 返回参数串结束的位置：最左边一个合格的 `@` 后面那串参数的末尾。
 /// 那个位置之后要么是串尾，要么是 `.`。
 fn find_params(src: &str) -> Option<usize> {
@@ -85,6 +111,20 @@ mod tests {
     use super::*;
 
     const COVER: &str = "http://i0.hdslb.com/bfs/archive/abc.jpg";
+
+    #[test]
+    fn animated_thumbnail_preserves_the_original_animation() {
+        assert_eq!(
+            animated_thumbnail("//i0.hdslb.com/a.GIF@40w.webp", 10),
+            "https://i0.hdslb.com/a.GIF"
+        );
+        assert_eq!(
+            animated_thumbnail("https://i0.hdslb.com/a.webp?x=1", 10),
+            "https://i0.hdslb.com/a.webp?x=1"
+        );
+        assert_eq!(animated_thumbnail(COVER, 10), thumbnail(COVER, 10));
+        assert!(!may_animate("https://i0.hdslb.com/a.jpg@10q.webp"));
+    }
 
     #[test]
     fn a_plain_url_gets_quality_and_webp_appended() {

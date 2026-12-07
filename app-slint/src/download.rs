@@ -339,21 +339,25 @@ fn store() -> Option<Rc<Store>> {
     STORE.with(|s| s.borrow().clone())
 }
 
-/// 默认下载目录：Flutter 0.1.0 的 `<应用支持目录>/download`（`path_provider`
-/// 的 `getApplicationSupportDirectory`），升级后旧缓存还在原处。
+/// 默认下载目录：桌面与 iOS 在应用支持目录；Android 在应用专属的外部文件
+/// 目录（基线 `getExternalStorageDirectory()`，#448）。
 pub(crate) fn default_root() -> Option<PathBuf> {
-    flutter_support_dir().map(|d| d.join(rules::DOWNLOAD_DIR))
+    if cfg!(target_os = "android") {
+        android_external_files_dir().map(|d| d.join(rules::DOWNLOAD_DIR))
+    } else {
+        flutter_support_dir().map(|d| d.join(rules::DOWNLOAD_DIR))
+    }
 }
 
 /// Flutter 0.1.0 的应用支持目录（`path_provider` 的
-/// `getApplicationSupportDirectory`）。默认下载目录与 Hive 数据（#451，
-/// `legacy_import.rs`）都在它下面。
+/// `getApplicationSupportDirectory`）。Hive 数据（#451，`legacy_import.rs`）
+/// 在它下面；Android 的下载目录另在应用专属外部存储。
 ///
 /// - macOS：Flutter 版是沙盒应用，目录在它的容器里；
 /// - Windows：`%APPDATA%\<CompanyName>\<ProductName>`（`windows/runner/Runner.rc`）；
 /// - Linux：`$XDG_DATA_HOME/<APPLICATION_ID>`；
 /// - Android / iOS：只读当前应用的私有目录。正式包沿用 Flutter 的应用 ID /
-///   bundle ID 后，这就是原目录；`.slint` 测试包读不到旧包目录，也不会误读它。
+///   bundle ID 后，这就是原目录；`.slint` 测试包读不到旧包目录。
 pub(crate) fn flutter_support_dir() -> Option<PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)
@@ -378,6 +382,13 @@ pub(crate) fn flutter_support_dir() -> Option<PathBuf> {
             .or_else(|| env("HOME").map(|h| h.join(".local/share")))
             .map(|d| d.join(FLUTTER_APP_ID))
     }
+}
+
+fn android_external_files_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    return crate::android_host::external_files_dir();
+    #[cfg(not(target_os = "android"))]
+    None
 }
 
 /// 当前的下载根目录。用户设的路径建不出来时退回默认并删掉这项设置（同基线）。

@@ -230,6 +230,7 @@ mod login;
 mod login_forms;
 mod match_info;
 mod medal_wall;
+mod media_animation;
 mod mine;
 mod msg_feed;
 mod msg_like;
@@ -244,6 +245,10 @@ mod play_all;
 mod player;
 mod popular;
 mod profile_edit;
+// 用 Slint 测试后端跑真实控件的测试（原 `qa/` 下的两个集成测试，#739）。放进
+// 库的单元测试，`cargo test` 就不必为集成测试另编一遍不带 `cfg(test)` 的整个库。
+#[cfg(test)]
+mod qa;
 mod reply;
 mod reply_text;
 mod reply_write;
@@ -268,6 +273,8 @@ mod space_web;
 mod sponsor;
 mod store;
 mod sub;
+mod system_ui;
+mod text_copy;
 mod theme;
 mod toast;
 mod topic;
@@ -306,14 +313,14 @@ pub(crate) use ui::*;
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 fn android_main(android: slint::android::AndroidApp) {
-    use slint::android::android_activity::{MainEvent, PollEvent};
+    use slint::android::android_activity::PollEvent;
     android_host::init(&android);
-    // 前后台（#448）：`Pause` 比销毁表面的 `TerminateWindow` 先到，播放器要在
-    // 那之前关掉视频轨（ADR-004）。监听器在 UI 线程上、事件交给 Slint 之前调。
-    let on_event = |event: &PollEvent<'_>| match event {
-        PollEvent::Main(MainEvent::Pause) => player::set_background(true),
-        PollEvent::Main(MainEvent::Resume { .. }) => player::set_background(false),
-        _ => {}
+    // 前后台与画中画（#448）：`Pause` 比销毁表面的 `TerminateWindow` 先到，播放器
+    // 要在那之前关掉视频轨（ADR-004）。监听器在 UI 线程上、事件交给 Slint 之前调。
+    let on_event = |event: &PollEvent<'_>| {
+        if let PollEvent::Main(event) = event {
+            android_host::on_lifecycle(event);
+        }
     };
     if let Err(e) = slint::android::init_with_event_listener(android, on_event) {
         eprintln!("Slint Android 后端初始化失败：{e}");
@@ -341,10 +348,19 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let covers = covers::Covers::new()?;
 
     let app = AppWindow::new()?;
+    media_animation::install(&app, rt.handle().clone(), covers.clone());
     // 平台已初始化，可以改 Slint 的共享字体集合了（#532）。
     fonts::install();
     app.global::<CardText>().on_indent(feeds::indent);
     app.global::<Theme>().set_touch(is_touch());
+    // 播放器单击 / 双击的判定窗口（#723），手机档短一些。
+    let double_tap_ms = bili_domain::player_gesture::double_tap_timeout_ms(is_touch());
+    app.global::<Player>()
+        .set_double_tap_ms(i32::try_from(double_tap_ms).unwrap_or(i32::MAX));
+    // 列表底边让给系统手势的高度（#724），桌面为 0。
+    #[allow(clippy::cast_possible_truncation)] // 30 或 0
+    let edge_guard = bili_domain::scroll_gesture::bottom_edge_guard(is_touch()) as f32;
+    app.global::<ScrollGesture>().set_bottom_guard(edge_guard);
     if let Some((w, h)) = std::env::var("KK_WINDOW_SIZE")
         .ok()
         .and_then(|v| parse_pair::<f32>(&v))
@@ -409,6 +425,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
     save_card::install(&app);
+    text_copy::install(&app);
     antifraud::install(&app, rt.handle().clone(), session.clone(), store.clone());
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());
@@ -534,6 +551,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     player::debug_open_from_env(&app);
+    system_ui::started();
     schedule_nav(&app);
     schedule_snapshot(&app);
     #[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]

@@ -1,3 +1,20 @@
+# Slint 桌面版的 Windows x64 安装包与便携版（#450）。
+#
+# 换掉了 Flutter 的 fastforge + Inno Setup 流程：main 上的 Flutter 已冻结、不保证
+# 能编（AGENTS.md §1）。v0.1.0 应急分支用的是 tag 里自己那份 workflow，不受影响。
+#
+# 只手动触发（或被 build.yml 调用），不挂 PR：一次 Rust release 构建要几十分钟，
+# 代码对不对由 app-slint.yml 管，这里只管「能不能出包」。验证构建：
+#
+#   gh workflow run win_x64.yml --ref <分支>
+#
+# 直接 dispatch 时没有 tag 输入，永远不会建 Release；带 tag 的发布只经 build.yml。
+#
+# 产物：
+#   KiliKili_windows_<版本>_x64_setup.exe     Inno Setup 安装包，与 Flutter 版同一个
+#                                            AppId，覆盖安装即升级
+#   KiliKili_windows_<版本>_x64_portable.zip  解压即用
+# 两者都带 libmpv-2.dll（与 Flutter 0.1.0 用的是同一份 media_kit 构建）。
 name: Build for Windows x64
 
 on:
@@ -10,133 +27,164 @@ on:
         type: string
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+env:
+  # 与 Flutter 0.1.0 的 media_kit_libs_windows_video 同一份（它的 CMakeLists.txt
+  # 里钉着这个 URL 与 MD5）。换版本时两项一起改，并回到 ADR-004 复测 DV 等路径。
+  LIBMPV_URL: https://github.com/bggRGjQaUbCoE/mpv-winbuild-cmake/releases/download/20260607/mpv-dev-x86_64-20260607-git-43b14a4.7z
+  LIBMPV_MD5: b84900bbc6fcb995ca6a24f62bee671f
+  # 给 exe 写图标与版本资源。钉版本，避免 continuous 构建悄悄换行为。
+  RCEDIT_URL: https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe
+
 jobs:
   build-windows-app:
     name: Release Windows x64
     runs-on: windows-latest
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      # 静态链接 MSVC 运行库：干净的 Windows 上不一定装了 VC++ 运行库，
+      # 缺了的话双击 kilikili.exe 只弹一个「找不到 VCRUNTIME140.dll」。
+      # 只对 --target 指定的目标生效，build script 与过程宏不受影响。
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      # 单个 rustc（kilikili-slint 本身）峰值就有 10 GB 量级（app-slint.yml 的
+      # 记录），runner 16 GB，不让两个大 crate 同时编。
+      CARGO_BUILD_JOBS: 2
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Setup flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version-file: pubspec.yaml
+      - name: 版本与构建信息
+        shell: bash
+        run: bash tool/slint-release-env.sh
 
-      - name: Add fastforge and Inno Setup
+      # rust-toolchain.toml 钉了版本，在 app-slint 里调一次 rustc 让 rustup 装上。
+      # 不用 rust-cache：这里只在手动 dispatch 时跑，一份 release 缓存 1 GB 以上，
+      # 存进仓库 10 GB 的缓存池会把 app-slint.yml 在 main 上的那份挤掉（#697）。
+      - name: Rust 工具链
+        working-directory: app-slint
+        shell: bash
         run: |
-          dart pub global activate fastforge
-          choco install innosetup
+          rustc --version
+          cargo --version
+          rustup target add "$TARGET"
 
-      - name: Add Chinese language file for Inno Setup
-        run: |
-          Copy-Item "windows/packaging/exe/ChineseSimplified.isl" "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseSimplified.isl"
+      - name: 下载 libmpv
         shell: pwsh
-
-      - name: Set and Extract version
-        shell: pwsh
-        run: lib/scripts/build.ps1
-
-      - name: Apply Patch
-        shell: pwsh
-        run: lib/scripts/patch.ps1 windows
-
-      - name: Build Windows
         run: |
-          fastforge package --platform windows --targets exe --flutter-build-args="dart-define-from-file=pili_release.json,no-pub" --skip-clean
+          $ErrorActionPreference = "Stop"
+          $archive = Join-Path $env:RUNNER_TEMP "libmpv.7z"
+          Invoke-WebRequest -Uri $env:LIBMPV_URL -OutFile $archive
+          $md5 = (Get-FileHash $archive -Algorithm MD5).Hash.ToLowerInvariant()
+          if ($md5 -ne $env:LIBMPV_MD5) { throw "libmpv 压缩包 MD5 不符：实际 $md5，期望 $env:LIBMPV_MD5" }
+          $dir = Join-Path $env:RUNNER_TEMP "libmpv"
+          7z x $archive "-o$dir" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "解压 libmpv 失败" }
+          $dll = Join-Path $dir "libmpv-2.dll"
+          if (-not (Test-Path $dll)) {
+            Get-ChildItem -Recurse $dir | Select-Object FullName
+            throw "压缩包里没有 libmpv-2.dll"
+          }
+          "LIBMPV_DLL=$dll" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "libmpv-2.dll: $((Get-Item $dll).Length) 字节"
 
-      - name: Prepare Upload
+      - name: Build
+        working-directory: app-slint
+        shell: bash
+        run: cargo build --release --locked --target "$TARGET"
+
+      # 安装包与便携版共用这一个目录。只放三样：程序、libmpv、许可证。
+      # WebView2（极验窗口）在 MSVC 目标上是静态链接的加载器，不需要随带 dll；
+      # 运行时本身 Windows 10/11 由 Edge 带着。
+      - name: 组装程序目录
+        shell: pwsh
         run: |
-          mkdir -p Release/KiliKili-Win
-          mkdir -p KiliKili-Win-Setup
-          mv build/windows/x64/runner/Release/* Release/KiliKili-Win/
-          mv dist/**/*.exe KiliKili-Win-Setup/KiliKili_windows_${{env.file_version}}_x64_setup.exe
+          $ErrorActionPreference = "Stop"
+          $out = "Release/KiliKili-Win"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item "app-slint/target/$env:TARGET/release/kilikili-slint.exe" "$out/kilikili.exe"
+          Copy-Item $env:LIBMPV_DLL "$out/libmpv-2.dll"
+          Copy-Item LICENSE "$out/LICENSE.txt"
+
+          $rcedit = Join-Path $env:RUNNER_TEMP "rcedit.exe"
+          Invoke-WebRequest -Uri $env:RCEDIT_URL -OutFile $rcedit
+          # 文件版本要四段数字，把提交数放第四段。
+          $fileVer = "$env:file_version.$env:build_number"
+          & $rcedit "$out/kilikili.exe" `
+            --set-icon app-slint/packaging/windows/kilikili.ico `
+            --set-file-version $fileVer `
+            --set-product-version $env:version `
+            --set-version-string ProductName KiliKili `
+            --set-version-string FileDescription KiliKili `
+            --set-version-string CompanyName dom `
+            --set-version-string OriginalFilename kilikili.exe
+          if ($LASTEXITCODE -ne 0) { throw "rcedit 失败" }
+          Get-ChildItem $out | Format-Table Name, Length
 
       # Windows 的发布身份是一张代码签名证书（约定见 docs/release/SIGNING.md）。
-      # 没配 secret 时跳过，产物与以前一样未签名——SmartScreen 会拦一道，
+      # 没配 secret 时整条签名链路跳过，产物未签名——SmartScreen 会拦一道，
       # 用户要点「更多信息 → 仍要运行」。这一步只负责把该说的话说清楚，
       # 不要让「没签名」这件事只存在于没人看的日志里（#146 的教训）。
-      #
-      # 这里走的是 .pfx 那条路。2023-06-01 起 CA/B Forum 要求代码签名证书的
-      # 私钥存在硬件或云端 HSM 里，新签发的 OV/EV 证书**不会**是一个能下载的
-      # .pfx——选定云签名供应商（Azure Trusted Signing 等）后，这一步要加一个
-      # 走 `signtool /dlib` 的分支。详见 docs/release/SIGNING.md §3.2。
-      #
-      # 刻意只签这两个最终产物：便携版里的 kilikili.exe 和安装包本身。
-      # 安装包内部那一份 exe 签不到——fastforge 一条命令同时做 flutter build
-      # 和 Inno Setup 打包，等它跑完时 exe 已经被压进安装包了。要连那一份
-      # 一起签，得把 fastforge 拆成「先 build、签、再 package」，而 package
-      # 会重跑一次 flutter build、很可能覆盖掉刚签好的 exe。没有证书在手时
-      # 这个改法验证不了，留到真拿到证书、能在 CI 里跑通一次时再动（#121）。
-      - name: 签名 Windows 产物
+      - name: 检查 Windows 签名材料
         id: signing
+        shell: pwsh
+        env:
+          CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:CERT_PFX_BASE64)) {
+            Write-Host "::warning title=Windows 产物未签名::未配置 WINDOWS_CERT_PFX_BASE64，本次 kilikili.exe 与安装包都不签名；用户首次运行会看到 SmartScreen 警告。配置步骤见 docs/release/SIGNING.md。"
+            "signing=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "signing=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      # 先签程序本身再打安装包：装到用户机器上的那份 exe 也是签过名的。
+      # （Flutter 版做不到——fastforge 一条命令同时编译和打包，见 #121。）
+      - name: 签名 kilikili.exe
+        if: ${{ steps.signing.outputs.signing == 'true' }}
         shell: pwsh
         env:
           CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
           CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
           CERT_SHA1: ${{ secrets.WINDOWS_CERT_SHA1 }}
           TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: pwsh tool/windows-sign.ps1 Release/KiliKili-Win/kilikili.exe
+
+      - name: 打安装包
+        shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          if ([string]::IsNullOrEmpty($env:CERT_PFX_BASE64)) {
-            Write-Host "未配置 WINDOWS_CERT_PFX_BASE64：本次 Windows 产物不签名。"
-            Write-Host "用户首次运行会看到 SmartScreen 警告；这些包不应作为正式发布分发。"
-            Write-Host "配置步骤见 docs/release/SIGNING.md。"
-            "signing=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-            exit 0
-          }
+          choco install innosetup --no-progress -y | Out-Null
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "找不到 ISCC.exe" }
+          New-Item -ItemType Directory -Force KiliKili-Win-Setup | Out-Null
+          $src = (Resolve-Path Release/KiliKili-Win).Path
+          $dst = (Resolve-Path KiliKili-Win-Setup).Path
+          & $iscc "/DAppVersion=$env:file_version" "/DSourceDir=$src" "/DOutputDir=$dst" `
+            "/DOutputName=KiliKili_windows_$($env:file_version)_x64_setup" `
+            app-slint/packaging/windows/kilikili.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC 失败" }
 
-          # signtool 随 Windows SDK 安装，路径带版本号，runner 镜像换版本时会变。
-          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
-            Sort-Object FullName | Select-Object -Last 1
-          if (-not $signtool) { throw "找不到 signtool.exe" }
-          Write-Host "signtool: $($signtool.FullName)"
-
-          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX_BASE64))
-
-          # 时间戳必须打：证书过期后，已签名的包仍然可信，否则一到期全部失效。
-          $ts = $env:TIMESTAMP_URL
-          if ([string]::IsNullOrEmpty($ts)) { $ts = "http://timestamp.digicert.com" }
-
-          $targets = @(
-            "Release/KiliKili-Win/kilikili.exe",
-            "KiliKili-Win-Setup/KiliKili_windows_${{env.file_version}}_x64_setup.exe"
-          )
-          foreach ($t in $targets) {
-            if (-not (Test-Path $t)) { throw "待签名文件不存在: $t" }
-            & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD `
-              /fd sha256 /tr $ts /td sha256 /v $t
-            if ($LASTEXITCODE -ne 0) { throw "签名失败: $t" }
-          }
-          Remove-Item $pfx -Force
-
-          # 签完当场验。/pa 用「授权代码签名」策略，与系统实际校验的一致。
-          foreach ($t in $targets) {
-            & $signtool.FullName verify /pa /v $t
-            if ($LASTEXITCODE -ne 0) { throw "签名校验失败: $t" }
-          }
-
-          # 指纹钉：证书换了而仓库里记的指纹没换，说明发布身份被悄悄替换了。
-          if (-not [string]::IsNullOrEmpty($env:CERT_SHA1)) {
-            $actual = (Get-AuthenticodeSignature $targets[0]).SignerCertificate.Thumbprint
-            $expected = $env:CERT_SHA1.Replace(" ", "").ToUpperInvariant()
-            if ($actual -ne $expected) {
-              throw "签名证书指纹与 WINDOWS_CERT_SHA1 不一致：实际 $actual，期望 $expected"
-            }
-            Write-Host "证书指纹匹配: $actual"
-          }
-          "signing=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: 签名安装包
+        if: ${{ steps.signing.outputs.signing == 'true' }}
+        shell: pwsh
+        env:
+          CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          CERT_SHA1: ${{ secrets.WINDOWS_CERT_SHA1 }}
+          TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: pwsh tool/windows-sign.ps1 "KiliKili-Win-Setup/KiliKili_windows_$($env:file_version)_x64_setup.exe"
 
       - name: Compress
-        run: |
-          Compress-Archive -Path "Release/KiliKili-Win" -DestinationPath "KiliKili_windows_${{env.file_version}}_x64_portable.zip"
         shell: pwsh
+        run: |
+          Compress-Archive -Path "Release/KiliKili-Win" -DestinationPath "KiliKili_windows_$($env:file_version)_x64_portable.zip"
 
-      # 同 linux_x64.yml：上传前核对体积，防止产物成功上传但内容是错的。
+      # 上传前核对体积，防止产物成功上传但内容是错的（同 linux_x64.yml）。
+      # 下限只拦「明显不是应用」：libmpv-2.dll 本身就有几十 MB。
       - name: 校验产物体积
         shell: pwsh
         run: |
@@ -155,9 +203,18 @@ jobs:
               Write-Host "OK:   $path = $size 字节"
             }
           }
-          Check "KiliKili_windows_${{env.file_version}}_x64_portable.zip" 20000000
-          Check "KiliKili-Win-Setup/KiliKili_windows_${{env.file_version}}_x64_setup.exe" 15000000
+          Check "Release/KiliKili-Win/kilikili.exe" 10000000
+          Check "KiliKili_windows_$($env:file_version)_x64_portable.zip" 20000000
+          Check "KiliKili-Win-Setup/KiliKili_windows_$($env:file_version)_x64_setup.exe" 15000000
           if ($fail) { exit 1 }
+
+      - name: 未签名时的提示
+        if: ${{ steps.signing.outputs.signing != 'true' }}
+        shell: pwsh
+        run: |
+          Write-Host "本次 Windows 产物没有签名（未配置 WINDOWS_CERT_PFX_BASE64）。"
+          Write-Host "用户首次运行会看到 SmartScreen 警告；这些包不应作为正式发布分发。"
+          Write-Host "配置步骤见 docs/release/SIGNING.md。"
 
       - name: Release
         if: ${{ inputs.tag != '' }}

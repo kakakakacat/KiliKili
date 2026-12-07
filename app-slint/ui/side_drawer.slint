@@ -1,0 +1,138 @@
+// 左右抽屉。关着时只从屏幕边缘接横拖，开着时把竖拖继续交给面板内的列表。
+import { Design } from "design.slint";
+import { Theme } from "theme.slint";
+
+// 起拖位置在窄边上，手指很快就会离开命中区域，按下时要抓住指针。
+component DrawerDrag inherits TouchArea {
+    in property <bool> rightwards;
+    out property <length> dx: self.mouse-x - self.pressed-x;
+    out property <bool> dragging;
+    property <bool> vertical;
+    callback slid(length);
+    callback tapped();
+
+    pure function horizontal-drag() -> bool {
+        let direction = root.rightwards ? root.dx : -root.dx;
+        return !root.vertical && direction > max(8px, abs(root.mouse-y - root.pressed-y));
+    }
+
+    moved => {
+        if root.pressed && !root.dragging {
+            if abs(root.mouse-y - root.pressed-y) > max(8px, abs(root.dx)) {
+                root.vertical = true;
+            }
+            root.dragging = root.horizontal-drag();
+        }
+    }
+
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            root.vertical = false;
+            root.dragging = false;
+        } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+            if root.dragging || root.horizontal-drag() {
+                root.slid(root.dx);
+            } else if root.has-hover && abs(root.dx) <= 8px && abs(root.mouse-y - root.pressed-y) <= 8px {
+                root.tapped();
+            }
+            root.dragging = false;
+        } else if e.kind == PointerEventKind.cancel {
+            root.dragging = false;
+        }
+    }
+}
+
+export component SideDrawer inherits Rectangle {
+    in property <bool> available;
+    in property <bool> right;
+    in property <length> panel-width;
+    in-out property <bool> opened;
+    visible: root.available;
+    clip: true;
+
+    changed available => {
+        if !root.available {
+            root.opened = false;
+        }
+    }
+
+    property <float> rest: root.opened ? 1 : 0;
+    property <float> jump;
+    property <float> glide;
+    animate rest, glide {
+        duration: Design.reduce-motion ? 0ms : 220ms;
+        easing: ease-out;
+    }
+
+    // 松手前面板跟手，松手后从当前位置继续过渡到展开或收起。
+    pure function displacement(dx: length) -> float {
+        return (root.right ? -dx : dx) / max(1px, root.panel-width);
+    }
+
+    function settle(at: float, open: bool) {
+        let next = root.glide + clamp(at, 0, 1) - root.rest;
+        root.jump = next;
+        root.glide = next;
+        root.opened = open;
+    }
+
+    property <float> progress: clamp(
+        edge.dragging ? displacement(edge.dx)
+        : panel-swipe.dragging ? 1 + displacement(panel-swipe.dx)
+        : root.rest + root.jump - root.glide, 0, 1);
+    property <length> handle-width: 12px;
+
+    edge := DrawerDrag {
+        x: root.right ? root.width - self.width : 0px;
+        width: 20px;
+        height: root.height;
+        enabled: root.available && Theme.touch && !root.opened;
+        rightwards: !root.right;
+        slid(dx) => {
+            let at = displacement(dx);
+            root.settle(at, at >= 0.35);
+        }
+    }
+
+    Rectangle {
+        visible: root.opened || root.progress > 0;
+        background: #000000.with-alpha(0.42 * root.progress);
+        TouchArea {
+            clicked => { root.opened = false; }
+        }
+
+        Rectangle {
+            x: root.right ? root.width - root.progress * self.width
+                : (root.progress - 1) * self.width;
+            width: root.panel-width;
+            height: parent.height;
+            background: Design.panel;
+            clip: true;
+            // 抽屉内的空白处不把点击传给遮罩。
+            TouchArea { }
+            @children
+            if Theme.touch: Rectangle {
+                x: root.right ? 4px : parent.width - self.width - 4px;
+                width: 3px;
+                height: 32px;
+                border-radius: 1.5px;
+                background: Design.border-subtle;
+            }
+        }
+    }
+
+    // 遮罩和抽屉内沿可横拖。手势识别器不套在列表外面，否则它与
+    // Flickable 会先后延迟传递按下事件，快速竖拖无法启动列表滚动。
+    panel-swipe := DrawerDrag {
+        x: root.right ? 0px : root.panel-width - root.handle-width;
+        width: root.width - root.panel-width + root.handle-width;
+        height: root.height;
+        enabled: root.available && root.opened && Theme.touch;
+        rightwards: root.right;
+        tapped => { root.opened = false; }
+        slid(dx) => {
+            let at = 1 + displacement(dx);
+            root.settle(at, at > 0.65);
+        }
+    }
+}

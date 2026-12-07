@@ -208,21 +208,22 @@ secret 也换成供应商的凭据——签名位置与校验方式不变，改�
 
 ### 3.3 CI 做了什么
 
-`win_x64.yml` 的「签名 Windows 产物」步骤，在打包 zip 之前：
+`win_x64.yml`（Slint 版，#450）分两次调 `tool/windows-sign.ps1`：先签
+`kilikili.exe`，再把它打进 Inno Setup 安装包，最后签安装包本身。脚本做的事：
 
 - 找到 runner 上的 `signtool.exe`（路径带 SDK 版本号，镜像升级时会变）；
-- 对便携版的 `kilikili.exe` 和 `setup.exe` 各签一次，**必须带时间戳**
-  （`/tr` + `/td sha256`）——否则证书一到期，已经发出去的包全部失效；
+- 逐个签名，**必须带时间戳**（`/tr` + `/td sha256`）——否则证书一到期，
+  已经发出去的包全部失效；
 - `signtool verify /pa` 当场复核；
 - 配了 `WINDOWS_CERT_SHA1` 时比对证书指纹，防止身份被悄悄换掉。
 
-**已知缺口：安装包内部的那一份 exe 签不到。** `fastforge package` 一条命令
-同时做 `flutter build` 和 Inno Setup 打包，等它跑完，exe 已经被压进安装包了。
-要连那一份一起签，得把它拆成「先 build、签、再 package」，而 package 会重跑
-一次 `flutter build`，很可能覆盖掉刚签好的 exe。没有证书在手时这个改法无法
-验证，留到真拿到证书、能在 CI 里跑通一次时再动（#121）。于是现在的效果是：
-便携版的 exe 已签名，**通过安装包装上去的那一份仍未签名**——安装包本身的
-签名在安装那一刻起作用，装完之后的文件不受保护。
+没配 `WINDOWS_CERT_PFX_BASE64` 时两次签名都跳过，构建照常出包，并在运行页
+留一条「Windows 产物未签名」的警告注解。
+
+Flutter 时代的已知缺口——**安装包内部那一份 exe 签不到**（`fastforge package`
+一条命令同时编译和打包，见 #121）——随 Slint 版的「先编译、签名、再打包」
+流程消失：便携版与安装包装上去的是同一份签过名的 exe。`libmpv-2.dll` 是
+第三方构建，不签。v0.1.0 应急分支仍是 tag 里那份 Flutter 流程，缺口照旧。
 
 ### 3.4 身份记录
 
@@ -271,10 +272,13 @@ Secrets：
 1. 证书导入一个**临时钥匙串**（不碰 `login.keychain`，随 runner 一起消失），
    并设 partition list——不设的话 codesign 会弹 UI 授权框，在无人值守的 runner
    上表现为卡住直到超时；
-2. 构建后**由内向外**签：先签 `Contents/Frameworks` 下的 `.framework` /
-   `.dylib`，再签 app 本体。不用 `--deep`（Apple 已不推荐，且对 .dylib 的处理
-   不可靠）。签名带 `--options runtime`（hardened runtime，公证的硬性要求）
-   和 `--timestamp`，entitlements 用仓库里的 `macos/Runner/Release.entitlements`；
+2. 构建后**由内向外**签：先签 `Contents/Frameworks` 下随包带的 libmpv 与
+   FFmpeg 等 `.framework`，再签 app 本体。不用 `--deep`（Apple 已不推荐，且对
+   嵌套代码的处理不可靠）。签名带 `--options runtime`（hardened runtime，公证的
+   硬性要求）和 `--timestamp`。Slint 版（#450）不开 App Sandbox，不带
+   entitlements；框架都由同一身份重签，hardened runtime 的库校验能过。
+   没配证书时整个 app 只做 ad-hoc 签名（Apple Silicon 上不签名的代码加载
+   不了），并在运行页留一条「macOS 产物未签名」的警告注解；
 3. dmg 本身也签——Gatekeeper 校验的是用户双击的那个文件；
 4. `notarytool submit --wait` 公证，失败时**把公证日志打出来**（被拒的真正
    原因只在那份日志里，通常是某个嵌套二进制没签、没开 hardened runtime 或
@@ -358,6 +362,14 @@ release 构建在 `preReleaseBuild` 阶段失败，不在 Gradle 配置阶段阻
 | 证书 SHA-256 | `9f4982e33fd0640f4b189bc0b98711e37defbb19493b2e0b0290c545f4763e44` | `a8b1ac2fda2f60ec01d29a8e4acbbff46e48a0b58fc50adc08ec12638b619e97` |
 | 首次使用版本 / run | `2.2.1-10567a7fd+5914`；[run 45318556187](https://github.com/kakakakacat/KiliKili/actions/runs/45318556187)、[run 45318560355](https://github.com/kakakakacat/KiliKili/actions/runs/45318560355)，DN_ENG41 覆盖安装通过 | *首次正式发布后填入* |
 | 备份状态 | 本机加密包已做解密回读校验，待两份离线转存 | 本机加密包已做解密回读校验，待两份离线转存 |
+
+**Slint 版（#448）沿用同两套身份**，不另建密钥：`app-slint-android.yml` 直接
+dispatch 时用验证密钥签 `io.github.kakacat.kilikili.slint.dev`；经 `build.yml`
+勾 `build_android_slint` 并带 `tag` 时用发布密钥签
+`io.github.kakacat.kilikili.slint`，签前签后同样由 `tool/android-signing.py`
+核对指纹与应用 ID，再传进 Release。#454 下线 Flutter 时应用 ID 改回
+`io.github.kakacat.kilikili`，届时同一把发布密钥让 Flutter 0.1.0 的用户能原地
+升级（versionCode 都是提交数，Slint 版更大）。
 
 ---
 

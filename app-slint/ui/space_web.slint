@@ -202,6 +202,8 @@ export component SpaceWebPage inherits Rectangle {
         }
 
         grid := SubGrid {
+            pull-enabled: true;
+            refresh => { SpaceWeb.refresh(); }
             header: false;
             count: SpaceWeb.items.length;
             phase: SpaceWeb.phase;

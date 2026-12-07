@@ -336,6 +336,7 @@ fn search_now() {
     };
     with_ui(|ui| {
         ui.set_phase(0);
+        ui.set_topic_has_more(false);
         ui.set_mention_any_checked(false);
         ui.set_scroll_token(ui.get_scroll_token().wrapping_add(1));
     });
@@ -550,9 +551,10 @@ fn topics_loaded(
     match result {
         Ok(found) => {
             let empty = found.items.is_empty();
+            // 基线：`has_more == false` 或这一页是空的就到底了。
+            let has_more = found.has_more != Some(false) && !empty;
             with_state(|s| {
-                // 基线：`has_more == false` 或这一页是空的就到底了。
-                s.topic_end = found.has_more == Some(false) || empty;
+                s.topic_end = !has_more;
                 s.topic_page = page;
                 if page <= 1 {
                     s.topics.clear();
@@ -563,12 +565,13 @@ fn topics_loaded(
                 }
                 s.topics.extend(found.items);
             });
-            if page <= 1 {
-                with_ui(|ui| {
+            with_ui(|ui| {
+                ui.set_topic_has_more(has_more);
+                if page <= 1 {
                     ui.set_error_text("".into());
                     ui.set_phase(if empty { 2 } else { 1 });
-                });
-            }
+                }
+            });
         }
         Err(e) => {
             if page <= 1 {
@@ -578,6 +581,7 @@ fn topics_loaded(
                     ui.set_phase(2);
                 });
             } else {
+                with_ui(|ui| ui.set_topic_has_more(false));
                 toast(&error_text(&e, "加载失败"));
             }
         }
@@ -937,10 +941,9 @@ fn vote_choice_picked(n: i32) {
 /// 点选项右边的图：选一张本地图并上传（基线 `_onPickImg` + `onUpload`）。
 fn vote_option_pick(i: i32) {
     let Ok(i) = usize::try_from(i) else { return };
-    let picked = crate::file_dialog::pick_file("选择图片", crate::file_dialog::IMAGES);
-    if let Some(path) = picked {
+    crate::file_dialog::pick_file("选择图片", crate::file_dialog::IMAGES, move |path| {
         upload_option_image(i, path);
-    }
+    });
 }
 
 fn upload_option_image(i: usize, path: PathBuf) {

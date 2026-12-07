@@ -15,13 +15,17 @@
 //! - 用户页默认展示 TAB、显示 UP 主页小店 TAB：下次打开空间（[`crate::space`]）；
 //! - 气泡提示不透明度：下一条提示（[`crate::toast`]）；
 //! - 我的页卡片：「我的」页下次刷新（[`crate::mine`]）；
+//! - 首页顶栏、底栏收起：重启后（`settings::install` 读一次，同基线「重启
+//!   生效」），按首页列表的滚动方向收起 / 露出（#724）。只做了「顶/底栏收起
+//!   类型」的 instant 档；基线默认的 sync 档（栏跟着滚动距离逐像素移动）没做，
+//!   「顶/底栏收起类型」目前只存值；
 //! - 主题模式、纯黑主题、应用主题：立刻（[`crate::theme`]）；App 字体：点「确定」
 //!   后立刻（[`crate::fonts::apply_app_font`]）。
 //!
 //! 其余项 Slint 还没有对应的界面或能力（窗口标题栏、托盘、横屏适配、侧栏、
 //! 界面缩放、首页切换动画 / 刷新按钮、页面过渡动画、平板导航栏、MD3 / 悬浮
-//! 底栏、装扮、表情 Tooltip、列宽、播放页安全边距 / 深色、动态瀑布流、顶 / 底栏
-//! 收起、图片质量、默认启动页、首页标签与 Navbar 的顺序、返回时直接退出），
+//! 底栏、装扮、表情 Tooltip、列宽、播放页安全边距 / 深色、动态瀑布流、
+//! 图片质量、默认启动页、首页标签与 Navbar 的顺序、返回时直接退出），
 //! 只存值，写进 PR 与 RELEASE-VALIDATION 的已知差异，留给所有者定。「深色下
 //! 图片颜色叠加」（基线取色器）与「滑动动画弹簧参数」（Slint 的滚动没有弹簧
 //! 物理）没有可用的对话框，点了只提示。基线 Linux 上的「使用SSD」是 Flutter
@@ -165,9 +169,12 @@ pub fn items() -> Vec<Item> {
         ]);
     }
     items.extend([
-        Item::new("横屏适配", switch("horizontalScreen")).subtitle(
-            "启用横屏布局与逻辑，平板、折叠屏等可开启；建议全屏方向设为【不改变当前方向】",
-        ),
+        Item::new("横屏适配", switch("horizontalScreen"))
+            .subtitle(
+                "启用横屏布局与逻辑，平板、折叠屏等可开启；建议全屏方向设为【不改变当前方向】",
+            )
+            // 基线开关时立刻改允许的屏幕方向（`fullMode` / `portraitUpMode`）。
+            .on_change(crate::system_ui::apply_idle_orientation),
         Item::new("改用侧边栏", switch("useSideBar"))
             .subtitle("开启后底栏与顶栏被替换，且相关设置失效"),
         Item::new("隐藏侧边栏文字", switch("hideSideBarLabel"))
@@ -200,7 +207,8 @@ pub fn items() -> Vec<Item> {
             },
         )
         .subtitle_with(transition_subtitle),
-        Item::new("优化平板导航栏", switch("optTabletNav")),
+        Item::new("优化平板导航栏", switch("optTabletNav"))
+            .subtitle("启用侧边栏时，平板使用抽屉式导航布局"),
         Item::new("MD3样式底栏", switch("enableMYBar"))
             .subtitle("Material You设计规范底栏，关闭可变窄"),
         Item::new("悬浮底栏", switch("floatingNavBar")),

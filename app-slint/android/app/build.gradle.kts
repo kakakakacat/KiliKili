@@ -60,6 +60,8 @@ dependencies {
     // Wry 生成的 Kotlin 文件要用（与 #410 探针同一版）。
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.activity:activity-ktx:1.10.1")
+    // 分享图片的 FileProvider（#448）；activity-ktx 已间接带上同一版。
+    implementation("androidx.core:core:1.13.1")
 }
 
 val hasReleaseSigning = android.signingConfigs.findByName("release") != null

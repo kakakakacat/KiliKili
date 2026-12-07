@@ -269,7 +269,7 @@
 | `account` | 动态键：账号 `mid` | 迁移到 `credentials.json`；同 mid 保留 Slint 账号，按 Hive 插入顺序分配空闲槽位（后一个账号优先） |
 | `userInfoJson` | `userInfoCache` | 迁移到 `mine.user_info`，已有缓存优先 |
 
-`setting`、`video`、`localCache` 的未知键及其余盒子的未知键均丢弃并记录原因；损坏或类型不符的值逐项跳过。已删除的旧 `userInfo` 盒子不是 0.1.0 正在使用的盒子。下载记录是 `download/` 目录下的 `entry.json`，并非 Hive box；Slint 的离线缓存扫描读取旧目录。
+`setting`、`video`、`localCache` 的未知键及其余盒子的未知键均丢弃并记录原因；损坏或类型不符的值逐项跳过。已删除的旧 `userInfo` 盒子不是 0.1.0 正在使用的盒子。下载记录是 `download/` 目录下的 `entry.json`，并非 Hive box；Slint 的离线缓存扫描读取旧目录。Android 的下载目录是应用专属外部文件目录，与内部的 Hive 目录不同。
 
 ## 平台与验收
 

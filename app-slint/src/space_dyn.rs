@@ -554,6 +554,7 @@ fn publish(s: &State, w: usize) {
         footer_error: l.footer_error.as_str().into(),
         items: crate::dyn_feed::tab_rows(card_tab(w)).unwrap_or_default(),
         scroll_token: l.scroll_token,
+        refreshing: l.loading && l.footer != FooterPhase::Loading,
     };
     let ui = app.global::<SpaceDyn>();
     match w {

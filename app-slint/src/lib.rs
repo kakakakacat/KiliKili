@@ -355,6 +355,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let double_tap_ms = bili_domain::player_gesture::double_tap_timeout_ms(is_touch());
     app.global::<Player>()
         .set_double_tap_ms(i32::try_from(double_tap_ms).unwrap_or(i32::MAX));
+    // 列表底边让给系统手势的高度（#724），桌面为 0。
+    #[allow(clippy::cast_possible_truncation)] // 30 或 0
+    let edge_guard = bili_domain::scroll_gesture::bottom_edge_guard(is_touch()) as f32;
+    app.global::<ScrollGesture>().set_bottom_guard(edge_guard);
     if let Some((w, h)) = std::env::var("KK_WINDOW_SIZE")
         .ok()
         .and_then(|v| parse_pair::<f32>(&v))

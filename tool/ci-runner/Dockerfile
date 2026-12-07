@@ -21,7 +21,10 @@ RUN mkdir -p /opt/runner-dist && curl -fsSL \
       -o /opt/runner-dist/runner.tar.gz
 # /runner：每个实例一份（runner 程序、注册凭据、工作区、常驻 target）。
 # /cache：实例共用（rustup、cargo、Android SDK）。
-ENV RUNNER_ALLOW_RUNASROOT=1 \
+# CARGO_INCREMENTAL=1：Cargo 见到 CI 环境变量（runner 每个 job 都设）默认关增量
+# 编译。托管 runner 每次全新机器无所谓，这里 target 常驻，关掉等于白存：改一行
+# app-slint 后 clippy + test 编译从 174s + 246s 降到 87s + 83s（#739）。
+ENV RUNNER_ALLOW_RUNASROOT=1 CARGO_INCREMENTAL=1 \
     RUSTUP_HOME=/cache/rustup CARGO_HOME=/cache/cargo PATH=/cache/cargo/bin:$PATH \
     ANDROID_HOME=/cache/android-sdk ANDROID_SDK_ROOT=/cache/android-sdk \
     KK_PERSIST_DIR=/runner/persist TZ=Asia/Shanghai

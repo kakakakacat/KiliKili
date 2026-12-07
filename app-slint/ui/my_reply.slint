@@ -5,6 +5,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 //
 // 记录的读写、格式（`bili_api::reply_grpc_store`）、排序与跳转都在 Rust
 // （src/my_reply.rs），这里只摆放、把点击交回去。正文复用评论区的 `ReplyText`。
+import { MediaAnimation, MediaViewport } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ReplyPicture, PictureGrid } from "reply_list.slint";
@@ -66,6 +67,7 @@ component LevelBadge inherits Rectangle {
 // 一条评论（基线 `ReplyItemGrpc`，replyLevel 0：头像、昵称、等级、时间与属地、
 // 正文、配图；这里只留「⋮」，赞 / 踩 / 回复要在原评论区里做）。
 component MyReplyItem inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <MyReplyRow> item;
     in property <int> index;
     background: touch.has-hover ? Theme.hover-fill : transparent;
@@ -147,6 +149,7 @@ component MyReplyItem inherits Rectangle {
             padding-right: 8px;
             spacing: 6px;
             ReplyText {
+                media-viewport: root.media-viewport;
                 spans: item.message;
                 font-size: 14px;
                 // 正文里的链接与点条目一样：去原处。
@@ -156,6 +159,7 @@ component MyReplyItem inherits Rectangle {
             }
 
             if item.pictures.length > 0: PictureGrid {
+                media-viewport: root.media-viewport;
                 pics: item.pictures;
             }
 
@@ -233,6 +237,7 @@ export component MyReplyPage inherits Rectangle {
                         width: body.col-w;
                         height: self.preferred-height;
                         for item[i] in MyReply.items: MyReplyItem {
+                        media-viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
                             item: item;
                             index: i;
                         }

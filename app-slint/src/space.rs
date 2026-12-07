@@ -724,8 +724,14 @@ fn publish(s: &mut State) {
     }
 
     images.push((thumb(card.face.as_deref()), Slot::Face));
-    let pendant = thumb(card.pendant_image.as_deref());
+    let pendant = card
+        .pendant_image
+        .as_deref()
+        .filter(|url| !url.is_empty())
+        .map(|url| image_url::animated_thumbnail(url, image_url::DEFAULT_QUALITY))
+        .unwrap_or_default();
     ui.set_has_pendant(!pendant.is_empty());
+    ui.set_pendant_url(pendant.as_str().into());
     images.push((pendant, Slot::Pendant));
     // 角标（基线 `PendantAvatar`）：认证优先，其次大会员。
     let badge = match card.official_type {

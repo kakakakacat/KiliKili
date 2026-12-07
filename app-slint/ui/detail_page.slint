@@ -17,6 +17,7 @@ import { TabPager, TabStrip } from "tab_swipe.slint";
 // 字怎么写（计数、日期、时长、简介拼接）都在 Rust（bili_core::display_format），
 // 这里只摆。
 
+import { MediaAnimation } from "media_image.slint";
 import { ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Design, Type } from "design.slint";
@@ -1387,7 +1388,7 @@ export component DetailPage inherits Rectangle {
                                         padding-top: 4px;
                                         expand <=> root.expand;
                                     }
-                                    if root.tab == 1: ReplyList { }
+                                    if root.tab == 1: ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); }
                                 }
                             }
 
@@ -1484,7 +1485,7 @@ export component DetailPage inherits Rectangle {
                                         compact: true;
                                         padding-bottom: 32px;
                                     }
-                                    if root.tab == 1: ReplyList { }
+                                    if root.tab == 1: ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
                                 }
                             }
                         }

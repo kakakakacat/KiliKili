@@ -13,7 +13,7 @@
 //! 调试出图（`KK_WINDOW_POS` / `KK_WINDOW_SIZE` / `KK_SNAPSHOT`）时既不读也不写，
 //! 免得出图窗口的尺寸覆盖了平时用的。
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -23,7 +23,7 @@ use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, LogicalSize, PhysicalPosition, Weak};
 
 use crate::store::Store;
-use crate::{AppWindow, Player};
+use crate::{AppWindow, MediaAnimation, Player};
 
 /// 窗口几何是宿主自己的状态（基线的 `windowSize` 等也不进设置项表，#610）。
 const KEY: &str = "window";
@@ -126,8 +126,25 @@ pub fn forget() {
 
 fn install_events(app: &AppWindow) {
     let weak = app.as_weak();
+    let focused = Cell::new(true);
+    let occluded = Cell::new(false);
     app.window()
         .on_winit_window_event(move |window, event| match event {
+            // 动图暂停（#725）：失焦也算「后台」。Wayland 上 winit 既报不了
+            // `Occluded` 也查不到最小化，失焦是三端都有的唯一信号；代价是并排
+            // 看着另一个窗口时动图停在静帧，刻意接受（省电优先，点回来就继续）。
+            WindowEvent::Focused(_) | WindowEvent::Occluded(_) => {
+                match event {
+                    WindowEvent::Focused(on) => focused.set(*on),
+                    WindowEvent::Occluded(on) => occluded.set(*on),
+                    _ => unreachable!(),
+                }
+                if let Some(app) = weak.upgrade() {
+                    app.global::<MediaAnimation>()
+                        .set_foreground(focused.get() && !occluded.get() && !window.is_minimized());
+                }
+                EventResult::Propagate
+            }
             // 鼠标侧键「后退」= 返回栈退一层（#359 / #369）。在 winit 层截：
             // Slint 的 `TouchArea` 会把各个键的按下都吃掉，侧键按在卡片上就
             // 传不到外层，在 `.slint` 里接不全。

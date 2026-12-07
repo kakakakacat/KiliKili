@@ -2,6 +2,8 @@
 
 状态：**已实测**（硬件探测结果，非推断）
 日期：2026-11-10
+修订：2026-12-06 — #449 把 iOS 打包工作流改为 Slint 宿主的 Rust staticlib +
+Xcode 工程，输出未签名 IPA；CI 仅覆盖编译与打包，不代表完整宿主已通过真机验收。
 修订：2026-11-10 — §2 / §3.1 原先把「每个 PR 自动编译」与 Docker 多发行版矩阵
 写成既有保障，与仓库里的 workflow 配置不符，已按实际配置更正；§2.1 补入五端产物核查的
 实测结论（Android 与 macOS 为首次构建）；§5 勾掉四条已完成项
@@ -82,7 +84,7 @@ Windows 上实跑一轮：**`backdrop-blur` 在 FemtoVG 上生效**（官方文�
 | workflow | runner | 触发 | 产物 |
 |---|---|---|---|
 | `build.yml` (android) | `ubuntu-latest` | 手动 | APK，`--split-per-abi`；并按输入调用下面四个 |
-| `ios.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | `--release --no-codesign` |
+| `ios.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | Slint Rust staticlib + Xcode；未签名 IPA（#449，真机验收待执行） |
 | `mac.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：通用二进制 .app + dmg，libmpv 框架随包 |
 | `win_x64.yml` | `windows-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：Inno Setup 安装包 + 便携 zip，`libmpv-2.dll` 随包 |
 | `linux_x64.yml` | `ubuntu-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：deb / rpm 依赖系统 libmpv，AppImage / tar.gz 随包带 libmpv |

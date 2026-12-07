@@ -397,7 +397,17 @@ fn save_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
         result.map_err(|e| format!("保存失败，{e}"))?;
         Ok(Some("已保存到相册"))
     }
-    #[cfg(not(target_os = "android"))]
+    // iOS（#449）：写进应用私有的临时目录（iOS 的 `TMPDIR` 在沙盒里），交给
+    // 系统相册。图片在调用里整份读进内存，写完就能删。
+    #[cfg(target_os = "ios")]
+    {
+        let path = ios_temp_png(png, stem)?;
+        let result = crate::ios_host::save_image_to_gallery(&path);
+        let _ = std::fs::remove_file(&path);
+        result.map_err(|e| format!("保存失败，{e}"))?;
+        Ok(Some("已保存到相册"))
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let name = format!("{stem}.png");
         let Some(path) = crate::file_dialog::save_file("保存图片", &name, ("PNG", "png"))
@@ -412,7 +422,8 @@ fn save_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
 /// 系统分享图片（基线 `SharePlus.share` 带图）。成功不提示（返回空串）。
 ///
 /// Android：写进 `share/`（只留这一张，上一次的删掉）再交给分享面板（#448）。
-/// iOS 要 UIActivityViewController，还没接，先提示改用保存。
+/// iOS 走下面单独的 `UIActivityViewController` 实现（#449）。
+#[cfg(not(target_os = "ios"))]
 fn share_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
     #[cfg(target_os = "android")]
     {
@@ -424,9 +435,27 @@ fn share_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
         crate::android_host::share_image(&path).map_err(|e| format!("分享失败，{e}"))?;
         Ok(Some(""))
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let _ = (png, stem);
         Err("系统分享图片还没接上，请先保存".to_owned())
     }
+}
+
+/// 分享面板异步读文件，这里不删；放在系统会清理的临时目录里，同名覆盖。
+#[cfg(target_os = "ios")]
+fn share_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
+    let path = ios_temp_png(png, stem)?;
+    crate::ios_host::share_file(&path).map_err(|e| format!("分享失败，{e}"))?;
+    // `Ok(None)` 在调用方是「取消保存」，这里给一句实话并收起浮层。
+    Ok(Some("已打开系统分享"))
+}
+
+#[cfg(target_os = "ios")]
+fn ios_temp_png(png: &[u8], stem: &str) -> Result<std::path::PathBuf, String> {
+    let dir = std::env::temp_dir().join("save_card");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("写临时文件失败，{e}"))?;
+    let path = dir.join(format!("{stem}.png"));
+    std::fs::write(&path, png).map_err(|e| format!("写临时文件失败，{e}"))?;
+    Ok(path)
 }

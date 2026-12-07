@@ -284,8 +284,8 @@ mod upkeep;
 mod user_logs;
 mod web_page;
 mod whisper;
-// 窗口位置与尺寸的记忆（#347）只对桌面有意义；Android 的窗口归系统管。
-#[cfg(not(target_os = "android"))]
+// 窗口位置与尺寸的记忆（#347）只对桌面有意义；Android / iOS 的窗口归系统管。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod window;
 #[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]
 mod wry_probe;
@@ -333,6 +333,21 @@ fn android_main(android: slint::android::AndroidApp) {
 
 #[cfg(target_os = "android")]
 mod android_host;
+
+/// iOS 入口：`ios/main.c` 的 `main()` 调这里（#449）。Slint 的 winit 后端在
+/// `run()` 里调 `UIApplicationMain`，不会返回；返回了就是没起来。
+#[cfg(target_os = "ios")]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn kilikili_ios_main() {
+    ios_host::init();
+    if let Err(e) = run() {
+        eprintln!("KiliKili 退出：{e}");
+    }
+}
+
+#[cfg(target_os = "ios")]
+mod ios_host;
 
 /// 桌面与移动共用的启动流程；桌面由 `src/main.rs` 调用。
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -392,7 +407,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // 错误日志（#614）：开关重启生效，越早装 panic hook 越好。
     error_log::install(&store);
     theme::install(&app, store.clone());
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     window::install(&app, store.clone());
     download::install(store.clone());
     let session = std::sync::Arc::new(session::Session::new(credentials));
@@ -568,7 +583,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     app.run()?;
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     window::save();
     // 运行时里可能还有在飞的封面下载；不等它们，直接丢。
     rt.shutdown_background();

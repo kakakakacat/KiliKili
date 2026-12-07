@@ -1,0 +1,169 @@
+# KiliKili iOS（Slint 宿主，#449）的 xcodegen 工程描述，由 spikes/slint-ios 收编。
+# `xcodegen generate` 生成 KiliKili.xcodeproj（生成物不进仓库）。构建、签名、
+# 打 IPA 都走 ../ios-build.sh，本机与 CI 共用；别直接在 Xcode 里点构建——
+# Rust 静态库要先由脚本编好（见下面 LIBRARY_SEARCH_PATHS 的注释）。
+#
+# 签名团队、描述文件**不写在这里**：Personal Team 的 ID 属于跑构建的人，CI 的
+# 签名材料在 Actions secrets 里。都由 ios-build.sh 以命令行参数传给 xcodebuild；
+# 什么都没给时产出未签名的 IPA（docs/release/SIGNING.md §5）。
+name: KiliKili
+options:
+  bundleIdPrefix: io.github.kakacat
+  deploymentTarget:
+    # 画中画的 AVPictureInPictureControllerContentSource 要 iOS 15；实验台在
+    # 16.0 上验过，跟它走。改这里要同步改 ios-build.sh 的 IPHONEOS_DEPLOYMENT_TARGET。
+    iOS: "16.0"
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    # Rust 那边的静态库没有 bitcode，也没有 Swift。
+    ENABLE_BITCODE: NO
+    # 嵌入 framework 时别跑 bitcode_strip：media_kit 这批二进制它处理不了
+    # （"link edit information does not fill the __LINKEDIT segment"）。
+    STRIP_BITCODE_FROM_COPIED_FILES: NO
+    # 版本号由 ios-build.sh 从 Cargo.toml 与构建序号传入；这里只是兜底。
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  KiliKili:
+    type: application
+    platform: iOS
+    sources:
+      - path: main.c
+      - path: bridge.m
+      - path: Assets.xcassets
+      # #637：保留目录与上游文件名，运行时直接把 bundle 路径交给 mpv。
+      # MIT 许可证随整个目录一起打包。
+      - path: ../shaders/anime4k
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        # 正式包须覆盖 Flutter 0.1.0 才能读原容器里的 Hive（#451）。
+        # 验证包由 ios-build.sh 的 KK_IOS_DEV 改成 `.slint`，与旧版并存。
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.kakacat.kilikili
+        PRODUCT_NAME: KiliKili
+        # 静态库由 ios-build.sh 先编好放在这里。不在 Xcode 的 Run Script 里调
+        # cargo：Xcode 给脚本的 SDKROOT 等环境变量指向 iphoneos，会让依赖里
+        # 给宿主机编的构建脚本（build.rs）链错 SDK。
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/../target/aarch64-apple-ios/release
+        # Slint 1.19 在 iOS 上强制带 Skia（C++），要 libc++。其余系统库由
+        # ios-build.sh 从 rustc 的 `--print native-static-libs` 取，经
+        # KK_RUST_LDFLAGS 传进来；下面列的是兜底（rustc 走缓存时不重复打印）。
+        # 正式宿主的启动函数栈帧超过 1 MiB，iOS 默认主线程栈会在进入
+        # run() 前撞保护页（#637 真机定位）。给主线程 8 MiB；UIKit 的
+        # 初始化必须仍在主线程，不能用另开大栈线程绕过。
+        OTHER_LDFLAGS: >-
+          $(inherited) -lkilikili_slint -lc++ -lobjc
+          -Wl,-stack_size,0x800000
+          -framework Foundation -framework CoreFoundation -framework Security
+          -framework SystemConfiguration -framework UIKit -framework Metal
+          -framework QuartzCore -framework CoreGraphics -framework CoreText
+          $(KK_RUST_LDFLAGS)
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # OpenGL ES 自 iOS 12 起废弃，但 mpv 0.39 在 iOS 上只有 GLES 渲染接口。
+        GCC_PREPROCESSOR_DEFINITIONS: GLES_SILENCE_DEPRECATION=1
+        CLANG_ENABLE_OBJC_ARC: YES
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: KiliKili
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        # ProMotion。不开的话 iPhone 上 Core Animation 被限在 60 Hz（#219）。
+        CADisableMinimumFrameDurationOnPhone: true
+        UIApplicationSupportsIndirectInputEvents: true
+        # 后台音频：没有这一项，App 一退到后台进程就被挂起，mpv 跟着停；画中画
+        # 也要它。
+        UIBackgroundModes:
+          - audio
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # iOS 27 SDK 构建的 App 必须采用 UIScene 生命周期，否则一连上 scene
+        # 就被 UIKit 断言掉（EXC_BREAKPOINT，栈顶
+        # _UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption）。
+        # UIKit **只看清单**判断是否采用，运行时再装 delegate 来不及。
+        # SlintWindowSceneDelegate 是 Slint 1.19 的 winit 后端自带的类。
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: SlintWindowSceneDelegate
+        # 「保存图片」写相册（`save_card.rs`）。只要写入权限，不读用户相册。
+        NSPhotoLibraryAddUsageDescription: 保存图片到相册
+        # 投屏（#391）在局域网里用 SSDP 搜 DLNA 设备，与 Flutter 版同一组声明。
+        NSLocalNetworkUsageDescription: 需要访问本地网络以发现和连接 DLNA 投屏设备
+        NSBonjourServices:
+          - _ssdp._udp
+          - _upnp._tcp
+          - _http._tcp
+        LSApplicationQueriesSchemes:
+          - https
+          - http
+        ITSAppUsesNonExemptEncryption: false
+    dependencies:
+      # media_kit 的 iOS libmpv（mpv 0.39 + ffmpeg 等 19 个 xcframework），由
+      # ios-build.sh 按固定哈希下载解到 Frameworks/。全部是动态 framework，要嵌进
+      # App（embed），否则启动时 dyld 找不到 @rpath/…。播放器运行期再 dlopen
+      # 同一份 Mpv（`src/player/sys.rs`）。
+      - framework: Frameworks/Ass.xcframework
+        embed: true
+      - framework: Frameworks/Avcodec.xcframework
+        embed: true
+      - framework: Frameworks/Avfilter.xcframework
+        embed: true
+      - framework: Frameworks/Avformat.xcframework
+        embed: true
+      - framework: Frameworks/Avutil.xcframework
+        embed: true
+      - framework: Frameworks/Dav1d.xcframework
+        embed: true
+      - framework: Frameworks/Freetype.xcframework
+        embed: true
+      - framework: Frameworks/Fribidi.xcframework
+        embed: true
+      - framework: Frameworks/Harfbuzz.xcframework
+        embed: true
+      - framework: Frameworks/Mbedcrypto.xcframework
+        embed: true
+      - framework: Frameworks/Mbedtls.xcframework
+        embed: true
+      - framework: Frameworks/Mbedx509.xcframework
+        embed: true
+      - framework: Frameworks/Mpv.xcframework
+        embed: true
+      - framework: Frameworks/Placebo.xcframework
+        embed: true
+      - framework: Frameworks/Png16.xcframework
+        embed: true
+      - framework: Frameworks/Swresample.xcframework
+        embed: true
+      - framework: Frameworks/Swscale.xcframework
+        embed: true
+      - framework: Frameworks/Uchardet.xcframework
+        embed: true
+      - framework: Frameworks/Xml2.xcframework
+        embed: true
+      - sdk: UIKit.framework
+      - sdk: AVFoundation.framework
+      - sdk: AVKit.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+      - sdk: OpenGLES.framework
+      - sdk: IOSurface.framework
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreText.framework
+      - sdk: Foundation.framework

@@ -4,6 +4,8 @@
 //! 模态、当场回调。Android 走 SAF（`ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`，
 //! Java 那半在 `MainActivity.kt`）：结果要等别的 Activity 回来，Slint 线程又不能
 //! 停下来等（会和 android-activity 的生命周期互等卡死），所以接口一律是回调。
+//! iOS 的 `UIDocumentPickerViewController` 尚未接入（#449），选文件视为取消，
+//! 保存文件返回错误。
 //!
 //! - 选文件：Android 把选中的文件拷进缓存目录（保留原文件名），回调拿到的是
 //!   那份拷贝的路径；取消时不回调。
@@ -36,7 +38,7 @@ fn pick(
     multiple: bool,
     done: impl FnOnce(Vec<PathBuf>) + 'static,
 ) {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let dialog = rfd::FileDialog::new()
             .set_title(title)
@@ -60,11 +62,15 @@ fn pick(
             }
         });
     }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (title, filter, multiple, done);
+    }
 }
 
 /// 选一个文件夹，`start` 是起始目录（不存在就不设）。只在桌面有。
 pub fn pick_folder(title: &str, start: Option<&Path>) -> Option<PathBuf> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let mut dialog = rfd::FileDialog::new().set_title(title);
         if let Some(dir) = start.filter(|d| d.is_dir()) {
@@ -72,7 +78,7 @@ pub fn pick_folder(title: &str, start: Option<&Path>) -> Option<PathBuf> {
         }
         dialog.pick_folder()
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = (title, start);
         None
@@ -80,7 +86,7 @@ pub fn pick_folder(title: &str, start: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// 选保存位置（桌面）。`filter` 是（显示名，扩展名）。Android 用 [`save_bytes`]。
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn save_file(title: &str, file_name: &str, filter: (&str, &str)) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title(title)
@@ -104,7 +110,7 @@ pub fn save_bytes(
     bytes: Vec<u8>,
     done: impl FnOnce(Saved) + 'static,
 ) {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let Some(path) = save_file(title, file_name, filter) else {
             return done(Saved::Cancelled);
@@ -135,6 +141,11 @@ pub fn save_bytes(
                 SaveStatus::Failed(e) => Saved::Failed(e),
             });
         });
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (title, file_name, filter, bytes);
+        done(Saved::Failed("iOS 文件保存尚未接入".to_owned()));
     }
 }
 

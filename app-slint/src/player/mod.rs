@@ -4,7 +4,8 @@
 //!
 //! - `sys` / `mpv`：libmpv 的 dlopen 与 ADR-003 `PlayerPort` 适配器（由
 //!   `spikes/slint-mpv` 收来）；
-//! - `gl`：把 mpv 画进一张纹理，交给 Slint 当 `Image`；
+//! - `gl`：把 mpv 画进一张纹理，交给 Slint 当 `Image`（iOS 是 `gl_ios.rs`：
+//!   mpv 画进 IOSurface、零拷贝交给 Slint 的 wgpu，#449）；
 //! - `fetch`：取详情 / 取流（`bili_api`）；
 //! - 本文件：把 `ui/player.slint` 的 `Player` 全局接到上面几样上。选流规则
 //!   全在 `bili_core::play_plan`，这里不做任何「挑哪一条」的决定。
@@ -19,6 +20,10 @@
 pub mod audio_out;
 mod fetch;
 mod gesture;
+#[cfg(not(target_os = "ios"))]
+mod gl;
+#[cfg(target_os = "ios")]
+#[path = "gl_ios.rs"]
 mod gl;
 mod mpv;
 pub mod shutdown;
@@ -119,7 +124,7 @@ struct Core {
     /// 已经交给 mpv 的超分处理；`None` 表示还没交过（新建的播放器、刚换档），
     /// 下一次渲染一定重设。
     upscale_applied: Option<UpscalePlan>,
-    /// 着色器目录：第一次要用时才写文件；外层 `None` 是还没试过。
+    /// 着色器目录：首次使用时释放文件（iOS 只定位 bundle）；外层 `None` 是还没试过。
     shader_dir: Option<Option<std::path::PathBuf>>,
     /// 离线播放（#652）在播的本地文件；网络视频、直播时为 `None`。
     local: Option<LocalSource>,
@@ -513,8 +518,9 @@ pub fn pause() {
 ///   暂停，回来再接着播；用户自己暂停的不动（基线 `didChangeAppLifecycleState`）。
 /// - 不管开没开，进后台都要先关视频轨、回前台再开（`SetLifecycle`）：这一步
 ///   必须赶在表面销毁之前，否则 VO 一死 mpv 会把整条播放卸掉（ADR-004）。
-// 目前只有 Android 宿主报前后台；桌面最小化不算进后台（基线也只看移动端）。
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+// 只有移动端宿主报前后台（Android #448、iOS #449）；桌面最小化不算进后台
+// （基线也只看移动端）。
+#[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 pub fn set_background(background: bool) {
     with_core(|c| {
         if c.player.is_none() {
@@ -798,6 +804,12 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
         if let Ok(path) = std::env::var("KK_MPV_LOG") {
             options.push(("log-file", path));
         }
+        // iOS（#449）：VideoToolbox 默认吐 nv12，mpv 的 iOS 零拷贝 interop 采样第二个
+        // 平面时 U、V 读反（肤色发绿，SPIKE-004 真机对照 AVPlayer 确认）。让它直接
+        // 出 BGRA：单平面、仍是零拷贝。属后端选项的平台差异，留在宿主。
+        if cfg!(target_os = "ios") {
+            options.push(("hwdec-image-format", "bgra".to_owned()));
+        }
         match MpvPlayer::new(lib, c.gate.clone(), c.volume, &options, sink) {
             Ok(player) => {
                 c.player = Some(player);
@@ -919,6 +931,9 @@ fn close() {
     });
     // 定时关闭面板随播放器收起；计时本身不停（基线是全局单例）。
     shutdown::close();
+    // 停播后别让上滑回桌面自动弹出一个黑的小窗（#449）。
+    #[cfg(target_os = "ios")]
+    crate::ios_host::pip_clear();
 }
 
 fn toggle_pause() {
@@ -1451,6 +1466,7 @@ fn clock(ms: u64) -> String {
     bili_core::display_format::duration(i64::try_from(ms / 1000).unwrap_or(i64::MAX))
 }
 
+#[cfg(not(target_os = "ios"))]
 fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
     let weak = app.as_weak();
     app.window()
@@ -1493,8 +1509,50 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// iOS（#449）：Slint 跑在 Metal 上，渲染回调给的是 wgpu 设备；mpv 画在自己的
+/// EAGLContext 里（`gl_ios.rs`），所以这里不借 Slint 的 GL 上下文。
+#[cfg(target_os = "ios")]
+fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
+    let weak = app.as_weak();
+    app.window()
+        .set_rendering_notifier(move |state, api| match state {
+            slint::RenderingState::RenderingSetup => {
+                let slint::GraphicsAPI::WGPU30 { device, .. } = api else {
+                    eprintln!("[player] 渲染回调不是 wgpu，iOS 上放不了视频");
+                    return;
+                };
+                with_core(|c| match gl::VideoSurface::new(device.clone()) {
+                    Ok(s) => c.surface = Some(s),
+                    Err(e) => eprintln!("[player] 建不了视频目标：{e}"),
+                });
+            }
+            slint::RenderingState::BeforeRendering => {
+                let frame = with_core(|c| before_rendering(c, &gl::loader, &weak)).flatten();
+                if let (Some(frame), Some(app)) = (frame, weak.upgrade()) {
+                    app.global::<Player>().set_frame(frame);
+                }
+            }
+            slint::RenderingState::RenderingTeardown => {
+                // mpv 的 render context 属于自己的 EAGLContext，释放前要设为当前；
+                // 纹理挂在 Slint 的 wgpu 设备上，设备没了就得重建，视频跟着重开。
+                with_core(|c| {
+                    if let Some(s) = c.surface.as_ref() {
+                        s.make_current();
+                    }
+                    c.reopen = c.render.is_some();
+                    c.render = None;
+                    c.surface = None;
+                });
+            }
+            _ => {}
+        })
+        .map_err(|e| e.to_string())
+}
+
 /// `KK_PLAYER_PROBE=路径`：开播 `KK_PLAYER_PROBE_MS`（默认 8000）毫秒后，在
-/// AfterRendering 读回窗口 framebuffer 一次（见 `gl::probe_window`）。
+/// AfterRendering 读回窗口 framebuffer 一次（见 `gl::probe_window`）。iOS 没有
+/// GL 的窗口 framebuffer 可读，不支持。
+#[cfg(not(target_os = "ios"))]
 fn probe_after_rendering(
     loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
     weak: &slint::Weak<AppWindow>,
@@ -1532,6 +1590,7 @@ fn probe_after_rendering(
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 #[allow(unsafe_code)]
 fn new_glow(loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void) -> glow::Context {
     // SAFETY: 只在 Slint 渲染回调里调用，`loader` 解析当前 GL 上下文的函数。
@@ -1564,6 +1623,15 @@ fn before_rendering(
         }
     }
     let player = c.player.as_ref()?;
+    // iOS（#449）：mpv 画在自己的 EAGLContext 里，建 render context、出帧前都要
+    // 先设为当前；后台没进小窗时不许碰 GLES（`ios_host::may_draw`）。
+    #[cfg(target_os = "ios")]
+    {
+        if !crate::ios_host::may_draw() || !c.surface.as_ref()?.make_current() {
+            return None;
+        }
+        pip_timeline(c);
+    }
     if c.render.is_none() {
         let weak = weak.clone();
         let on_update = Box::new(move || {
@@ -1577,6 +1645,8 @@ fn before_rendering(
                     println!("[player] render context 已建");
                 }
                 c.render = Some(render);
+                // #637：新渲染上下文不能沿用旧上下文的已应用缓存。
+                c.upscale_applied = None;
                 reopen_after_surface_lost(c);
             }
             Err(e) => {
@@ -1589,6 +1659,8 @@ fn before_rendering(
     flush_open(c);
     sync_upscale(c);
 
+    // iOS 的 IOSurface 也必须用播放区物理像素（#637），不能退回源尺寸：
+    // 否则 mpv 内 Anime4K 的 OUTPUT 放大条件永远不成立。
     let (w, h) = c.surface_size;
     if w == 0 || h == 0 || (c.plan.is_none() && !c.live) {
         return None;
@@ -1606,6 +1678,109 @@ fn before_rendering(
             None
         }
     }
+}
+
+// ------------------------------------------------------------------ iOS 画中画（#449）
+
+#[cfg(target_os = "ios")]
+crate::ui_local::ui_local! {
+    /// 小窗期间的出帧定时器：App 在后台时 Slint 不重画，`BeforeRendering` 不来，
+    /// 得自己按 mpv 的新帧出（SPIKE-004 §3）。
+    static PIP_PUMP: slint::Timer = slint::Timer::default();
+}
+
+/// 现在在放视频（失去焦点时可能自动进小窗）：前后台切换要等进了后台再判断。
+#[cfg(target_os = "ios")]
+pub fn wants_pip() -> bool {
+    with_core(|c| {
+        c.render.is_some()
+            && ui(c).is_some_and(|app| {
+                let p = app.global::<Player>();
+                p.get_phase() == PlayerPhase::Ready && !p.get_paused() && !p.get_ended()
+            })
+    })
+    .unwrap_or(false)
+}
+
+/// 小窗上的播放 / 暂停按钮。
+#[cfg(target_os = "ios")]
+pub fn pip_set_playing(playing: bool) {
+    with_core(|c| {
+        let command = if playing {
+            PlayerCommand::Play
+        } else {
+            PlayerCommand::Pause
+        };
+        dispatch(c, command);
+    });
+}
+
+/// 小窗开了 / 关了：开着时由定时器出帧。
+#[cfg(target_os = "ios")]
+pub fn pip_changed(active: bool) {
+    PIP_PUMP.with(|t| {
+        if active {
+            t.start(
+                slint::TimerMode::Repeated,
+                std::time::Duration::from_millis(16),
+                pip_pump,
+            );
+        } else {
+            t.stop();
+        }
+    });
+}
+
+#[cfg(target_os = "ios")]
+fn pip_pump() {
+    let frame = with_core(|c| {
+        pip_timeline(c);
+        let (w, h) = c.surface_size;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let surface = c.surface.as_mut()?;
+        if !surface.make_current() {
+            return None;
+        }
+        // 后台 Slint 不进 BeforeRendering，换流后的源尺寸仍要重新判超分
+        // 条件。使用离开前的播放区尺寸，让小窗与前台共用同一渲染目标。
+        sync_upscale(c);
+        let surface = c.surface.as_mut()?;
+        let render = c.render.as_ref()?;
+        if !render.has_new_frame() && !std::mem::take(&mut c.force_render) {
+            return None;
+        }
+        // 画完会顺手送进小窗的显示层（`gl_ios.rs`）。
+        match surface.render(render, w, h, &gl::loader) {
+            Ok(image) => Some((image, c.app.clone())),
+            Err(e) => {
+                eprintln!("[player] {e}");
+                None
+            }
+        }
+    })
+    .flatten();
+    if let Some((image, app)) = frame
+        && let Some(app) = app.upgrade()
+    {
+        app.global::<Player>().set_frame(image);
+    }
+}
+
+/// 小窗的进度条与暂停状态跟着播放器走。
+#[cfg(target_os = "ios")]
+fn pip_timeline(c: &Core) {
+    let paused = ui(c).is_none_or(|app| {
+        let p = app.global::<Player>();
+        p.get_paused() || p.get_ended()
+    });
+    let duration = if c.live {
+        0.0
+    } else {
+        c.duration_ms as f64 / 1000.0
+    };
+    crate::ios_host::pip_timeline(c.position_ms as f64 / 1000.0, duration, paused);
 }
 
 #[cfg(test)]

@@ -392,7 +392,7 @@ export component AppWindow inherits Window {
     in property <bool> use-side-nav;
     in property <bool> hide-side-nav-labels;
     in property <bool> optimize-tablet-nav;
-    property <bool> root-nav-shown: (page == 0 || page == 39 || page == 15 || page == 10) && !Player.fullscreen;
+    property <bool> root-nav-shown: (page == 0 || page == 39 || page == 15 || page == 10) && !Player.fullscreen && !root.player-open;
     property <bool> show-side-nav: root.root-nav-shown && root.use-side-nav;
     property <bool> tablet-nav: root.optimize-tablet-nav && Theme.touch && min(root.width, root.height) >= 600px;
     property <length> side-nav-width: !root.show-side-nav ? 0px

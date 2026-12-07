@@ -5,11 +5,12 @@
 # 要求因此不变。部署与运维见同目录 README.md。
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
-# 第一组是托管 runner 上默认就有、workflow 直接调用的工具；第二组是 app-slint /
+# 第一组是托管 runner 上默认就有、workflow 直接调用的工具（gnupg2 给 rpmsign：
+# Ubuntu 的 rpm 把 %__gpg 设成 /usr/bin/gpg2）；第二组是 app-slint /
 # linux_x64.yml 编译与打包要的库（workflow 在托管 runner 上自己 apt 装）。
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl wget git git-lfs jq unzip zip xz-utils zstd rsync file \
-      gnupg sudo tzdata python3 util-linux \
+      gnupg gnupg2 sudo tzdata python3 util-linux \
       build-essential pkg-config clang lld cmake ninja-build libssl-dev \
       libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev \
       libmpv-dev rpm debsigs \

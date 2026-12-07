@@ -43,7 +43,10 @@ slint::slint! {
     }
 }
 
+// 把 `src/reply_text.rs` 再编一份挂在本模块下，让它的 `super::AppWindow` 等指向
+// 上面 `slint!` 的测试窗口，而不是整个应用的窗口。重复加载是有意的。
 #[path = "../reply_text.rs"]
+#[allow(clippy::duplicate_mod, clippy::module_inception)]
 mod reply_text;
 
 use crate::fonts;

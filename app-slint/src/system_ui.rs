@@ -1,0 +1,79 @@
+//! 移动端的系统界面胶水（#448）：屏幕方向、播放器全屏时的系统栏、播放时常亮、
+//! 画中画来源、启动时带进来的链接。
+//!
+//! 「什么情况锁什么方向」是规则，在 `bili_core::screen_orientation`；这里只把
+//! 结果交给系统。桌面上全是空操作（桌面的全屏是窗口全屏，在 `player` 里）。
+
+use bili_core::screen_orientation::{self, FullScreenMode, Orientation};
+
+/// 启动收尾时调一次（事件循环跑起来之前）：按「横屏适配」设好允许的方向，
+/// 再打开启动时带进来的链接（基线 `main.dart` 与 `PiliScheme.init`）。
+pub fn started() {
+    apply_idle_orientation();
+    #[cfg(target_os = "android")]
+    if let Some(url) = crate::android_host::take_launch_url() {
+        // 页面都装好了再开：推到事件循环的第一轮。
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            crate::link::push_from_url(&url);
+        });
+    }
+}
+
+/// 不在全屏时允许的方向（基线 `resetScreenRotation`）。设置页切「横屏适配」时也调。
+pub fn apply_idle_orientation() {
+    let settings = crate::store::current_settings();
+    apply(screen_orientation::idle(settings.bool("horizontalScreen")));
+}
+
+/// 播放器进出全屏（基线 `triggerFullScreen` 的移动端分支）：进时藏系统栏、
+/// 按「默认全屏方向」锁方向；出时反过来。
+///
+/// `vertical_video` 是视频高大于宽；`screen_ratio` 是屏幕长边比短边。
+pub fn player_fullscreen(on: bool, vertical_video: bool, screen_ratio: f64) {
+    if !cfg!(target_os = "android") {
+        return;
+    }
+    let settings = crate::store::current_settings();
+    let mode = FullScreenMode::from_index(settings.int("fullScreenMode"));
+    set_system_bars_hidden(on);
+    apply(if on {
+        screen_orientation::enter_fullscreen(mode, vertical_video, screen_ratio)
+    } else {
+        screen_orientation::exit_fullscreen(mode, settings.bool("horizontalScreen"))
+    });
+}
+
+/// 播放状态变了：在播时屏幕常亮；开了「后台画中画」时把在播视频的尺寸交给
+/// 系统，按 Home 时进画中画（`None` 表示不该进）。
+pub fn playing_changed(playing: bool, video_size: Option<(u32, u32)>) {
+    #[cfg(target_os = "android")]
+    {
+        crate::android_host::set_keep_screen_on(playing);
+        let auto_pip = crate::store::current_settings().bool("autoPiP");
+        crate::android_host::set_pip_source(video_size.filter(|_| playing && auto_pip));
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (playing, video_size);
+}
+
+fn apply(o: Orientation) {
+    #[cfg(target_os = "android")]
+    {
+        use crate::android_host::{self, Orientation as A};
+        match o {
+            Orientation::Unchanged => {}
+            Orientation::Portrait => android_host::set_orientation(A::Portrait),
+            Orientation::Landscape => android_host::set_orientation(A::SensorLandscape),
+            Orientation::Any => android_host::set_orientation(A::FullUser),
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = o;
+}
+
+fn set_system_bars_hidden(hidden: bool) {
+    #[cfg(target_os = "android")]
+    crate::android_host::set_system_bars_hidden(hidden);
+    #[cfg(not(target_os = "android"))]
+    let _ = hidden;
+}

@@ -50,11 +50,23 @@ pub struct Store {
 /// 里，tokio 线程拿不到）。与 `Store` 共用同一把锁，设置页一写就生效。
 static SHARED: OnceLock<Arc<Mutex<Settings>>> = OnceLock::new();
 
+/// 本机平台。Android 上按屏幕最短边 ≥ 600dp 算平板（基线 `DeviceUtils.isTablet`，
+/// #448）：「横屏适配」「默认全屏方向」等几项的默认值跟着它。
+fn host_platform() -> HostPlatform {
+    #[allow(unused_mut)]
+    let mut p = HostPlatform::current();
+    #[cfg(target_os = "android")]
+    if let Some(dp) = crate::android_host::smallest_width_dp() {
+        p.tablet = dp >= 600;
+    }
+    p
+}
+
 /// 当前设置的一份快照，哪个线程都能调（首页推荐来源与过滤 #616）。还没打开
 /// 存储时（单元测试）是全默认。
 pub fn current_settings() -> Settings {
     SHARED.get().map_or_else(
-        || Settings::new(HostPlatform::current()),
+        || Settings::new(host_platform()),
         |m| m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
     )
 }
@@ -83,7 +95,7 @@ impl Store {
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
-        let (settings, dropped) = bili_store::settings::load(HostPlatform::current(), &raw);
+        let (settings, dropped) = bili_store::settings::load(host_platform(), &raw);
         if !dropped.is_empty() {
             eprintln!("设置里这些项读不出来，按默认值：{}", dropped.join("、"));
         }

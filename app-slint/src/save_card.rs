@@ -11,8 +11,8 @@
 //!   超出时只存露出来的那一段（界面上有提示）。
 //! - **存**：桌面弹系统保存对话框（`file_dialog::save_file`）；Android 写进缓存目录
 //!   再插进系统相册（`android_host::save_image_to_gallery`）。
-//! - **分享**（只在移动端摆按钮，基线同）：系统分享图片要 FileProvider，Slint 宿主
-//!   还没有，先提示改用保存。
+//! - **分享**（只在移动端摆按钮，基线同）：Android 写进缓存目录的 `share/`，经
+//!   FileProvider 交给系统分享面板（#448）；iOS 还没有那半，先提示改用保存。
 //!
 //! 与基线不同：来源条只在视频详情页的评论里有（基线音乐页也有方形封面那一种，
 //! 没做）；番剧评论按普通视频拼链接（Slint 详情页没有 ep 信息）。
@@ -341,7 +341,9 @@ fn shoot(share: bool) {
     with_state(|s| s.busy = false);
     match result {
         Ok(Some(done)) => {
-            toast(done);
+            if !done.is_empty() {
+                toast(done);
+            }
             // 存好了就关（基线 `Get.back()`）；醒目留言本来就没有预览。
             close();
         }
@@ -407,9 +409,24 @@ fn save_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
     }
 }
 
-/// 系统分享图片：要 FileProvider（Android）/ UIActivityViewController（iOS），
-/// Slint 宿主还没有这层平台胶水（`share::system_share` 也只能分享文字）。
-/// 先提示改用保存；接上后在这里换成真正的分享。
-fn share_png(_png: &[u8], _stem: &str) -> Result<Option<&'static str>, String> {
-    Err("系统分享图片还没接上，请先保存".to_owned())
+/// 系统分享图片（基线 `SharePlus.share` 带图）。成功不提示（返回空串）。
+///
+/// Android：写进 `share/`（只留这一张，上一次的删掉）再交给分享面板（#448）。
+/// iOS 要 UIActivityViewController，还没接，先提示改用保存。
+fn share_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let dir = crate::android_host::share_dir().ok_or("找不到缓存目录")?;
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("分享失败，{e}"))?;
+        let path = dir.join(format!("{stem}.png"));
+        std::fs::write(&path, png).map_err(|e| format!("分享失败，{e}"))?;
+        crate::android_host::share_image(&path).map_err(|e| format!("分享失败，{e}"))?;
+        Ok(Some(""))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (png, stem);
+        Err("系统分享图片还没接上，请先保存".to_owned())
+    }
 }

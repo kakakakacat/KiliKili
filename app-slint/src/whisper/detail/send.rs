@@ -293,10 +293,7 @@ fn mark_revoked(key: i64) {
 // ------------------------------------------------------------------ 图片
 
 fn pick_image() {
-    let picked = crate::file_dialog::pick_file("选择图片", crate::file_dialog::IMAGES);
-    if let Some(path) = picked {
-        send_image(path);
-    }
+    crate::file_dialog::pick_file("选择图片", crate::file_dialog::IMAGES, send_image);
 }
 
 /// 上传一张图再发出去（基线：`showLoading('正在上传图片')` → `awaitBfs` →

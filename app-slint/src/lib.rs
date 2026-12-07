@@ -267,6 +267,7 @@ mod space_web;
 mod sponsor;
 mod store;
 mod sub;
+mod system_ui;
 mod theme;
 mod toast;
 mod topic;
@@ -305,14 +306,14 @@ pub(crate) use ui::*;
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 fn android_main(android: slint::android::AndroidApp) {
-    use slint::android::android_activity::{MainEvent, PollEvent};
+    use slint::android::android_activity::PollEvent;
     android_host::init(&android);
-    // 前后台（#448）：`Pause` 比销毁表面的 `TerminateWindow` 先到，播放器要在
-    // 那之前关掉视频轨（ADR-004）。监听器在 UI 线程上、事件交给 Slint 之前调。
-    let on_event = |event: &PollEvent<'_>| match event {
-        PollEvent::Main(MainEvent::Pause) => player::set_background(true),
-        PollEvent::Main(MainEvent::Resume { .. }) => player::set_background(false),
-        _ => {}
+    // 前后台与画中画（#448）：`Pause` 比销毁表面的 `TerminateWindow` 先到，播放器
+    // 要在那之前关掉视频轨（ADR-004）。监听器在 UI 线程上、事件交给 Slint 之前调。
+    let on_event = |event: &PollEvent<'_>| {
+        if let PollEvent::Main(event) = event {
+            android_host::on_lifecycle(event);
+        }
     };
     if let Err(e) = slint::android::init_with_event_listener(android, on_event) {
         eprintln!("Slint Android 后端初始化失败：{e}");
@@ -533,6 +534,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     player::debug_open_from_env(&app);
+    system_ui::started();
     schedule_nav(&app);
     schedule_snapshot(&app);
     #[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]

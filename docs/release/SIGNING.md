@@ -363,6 +363,14 @@ release 构建在 `preReleaseBuild` 阶段失败，不在 Gradle 配置阶段阻
 | 首次使用版本 / run | `2.2.1-10567a7fd+5914`；[run 45318556187](https://github.com/kakakakacat/KiliKili/actions/runs/45318556187)、[run 45318560355](https://github.com/kakakakacat/KiliKili/actions/runs/45318560355)，DN_ENG41 覆盖安装通过 | *首次正式发布后填入* |
 | 备份状态 | 本机加密包已做解密回读校验，待两份离线转存 | 本机加密包已做解密回读校验，待两份离线转存 |
 
+**Slint 版（#448）沿用同两套身份**，不另建密钥：`app-slint-android.yml` 直接
+dispatch 时用验证密钥签 `io.github.kakacat.kilikili.slint.dev`；经 `build.yml`
+勾 `build_android_slint` 并带 `tag` 时用发布密钥签
+`io.github.kakacat.kilikili.slint`，签前签后同样由 `tool/android-signing.py`
+核对指纹与应用 ID，再传进 Release。#454 下线 Flutter 时应用 ID 改回
+`io.github.kakacat.kilikili`，届时同一把发布密钥让 Flutter 0.1.0 的用户能原地
+升级（versionCode 都是提交数，Slint 版更大）。
+
 ---
 
 ## 7. 使用者怎么验

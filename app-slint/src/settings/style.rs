@@ -165,9 +165,12 @@ pub fn items() -> Vec<Item> {
         ]);
     }
     items.extend([
-        Item::new("横屏适配", switch("horizontalScreen")).subtitle(
-            "启用横屏布局与逻辑，平板、折叠屏等可开启；建议全屏方向设为【不改变当前方向】",
-        ),
+        Item::new("横屏适配", switch("horizontalScreen"))
+            .subtitle(
+                "启用横屏布局与逻辑，平板、折叠屏等可开启；建议全屏方向设为【不改变当前方向】",
+            )
+            // 基线开关时立刻改允许的屏幕方向（`fullMode` / `portraitUpMode`）。
+            .on_change(crate::system_ui::apply_idle_orientation),
         Item::new("改用侧边栏", switch("useSideBar"))
             .subtitle("开启后底栏与顶栏被替换，且相关设置失效"),
         Item::new("隐藏侧边栏文字", switch("hideSideBarLabel"))

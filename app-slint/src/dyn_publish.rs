@@ -686,12 +686,9 @@ fn emote_pick(pack: i32, index: i32) {
 
 // ─────────────────────────── 配图 ───────────────────────────
 
-/// 选图（桌面：系统文件对话框，可多选；模态，返回前事件循环停着）。
+/// 选图（系统文件对话框，可多选）。
 fn pick_pics() {
-    let picked = crate::file_dialog::pick_files("选择图片", crate::file_dialog::IMAGES);
-    if let Some(paths) = picked {
-        add_pics(paths);
-    }
+    crate::file_dialog::pick_files("选择图片", crate::file_dialog::IMAGES, add_pics);
 }
 
 /// 加几张本地图（超过上限的丢掉并提示，基线同）。调试入口 `dyn-publish-pic=` 也走这里。

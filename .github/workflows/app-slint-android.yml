@@ -1,24 +1,38 @@
-# Slint 宿主的 Android 验证包（#448）。
+# Slint 宿主的 Android 包（#448）。
 #
-# 和五端 Flutter 打包一样只手动触发（不挂 PR）：一次完整的 Rust release 交叉
-# 编译要十几分钟，代码对不对由 app-slint.yml 管，这里只管「能不能出包」。
+# 和桌面三端一样只手动触发（或被 build.yml 调用），不挂 PR：一次完整的 Rust
+# release 交叉编译要十几分钟，代码对不对由 app-slint.yml 管，这里只管「能不能出包」。
 #
 #   gh workflow run app-slint-android.yml --ref <分支>
 #
-# 产物是用 CI 验证密钥签的 APK（应用 ID `io.github.kakacat.kilikili.slint.dev`，
-# 与 Flutter 版并存），只留两天（AGENTS.md §7、#279）。正式发布签名与替换
-# Flutter 的 Android 打包流程随 #448 后续步骤再接。
+# 直接 dispatch 没有 tag 输入：出的是验证包，用 CI 验证密钥签（应用 ID
+# `io.github.kakacat.kilikili.slint.dev`），产物只留两天（AGENTS.md §7、#279），
+# 永远不建 Release。
+#
+# 经 build.yml 带 tag 调用时出正式包：不带 `.dev` 后缀，用 Android 发布密钥签
+# （与 Flutter 版同一套 secrets / variable，docs/release/SIGNING.md §6），核对证书
+# 指纹与应用 ID 后上传到那个 tag 的 Release。应用 ID 在 #454 下线 Flutter 前仍是
+# `io.github.kakacat.kilikili.slint`（与 Flutter 版并存），那时改回原 ID。
+#
+# versionCode 取提交数（tool/slint-release-env.sh），单调递增，且大于 Flutter
+# 0.1.0 的 versionCode（同样是提交数），#454 改回原 ID 后能覆盖升级。
 name: app-slint-android
 
 on:
   workflow_call:
+    inputs:
+      tag:
+        description: "tag"
+        required: false
+        default: ""
+        type: string
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: app-slint-android-${{ github.ref }}
+  group: app-slint-android-${{ github.ref }}-${{ inputs.tag }}
   cancel-in-progress: true
 
 jobs:
@@ -35,8 +49,15 @@ jobs:
     env:
       # 与 app-slint/android/app/build.gradle.kts、android-build.sh 同一版。
       NDK_VERSION: 30.0.16248370
+      RELEASE: ${{ (inputs.tag || '') != '' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # slint-release-env.sh 按提交数算 versionCode，浅克隆数不准。
+          fetch-depth: 0
+
+      - name: 版本与构建信息
+        run: bash tool/slint-release-env.sh
 
       - uses: actions/setup-java@v5
         with:
@@ -85,7 +106,12 @@ jobs:
       - name: Persist target on self-hosted runner
         run: bash tool/ci-persist-target.sh app-slint
 
+      - name: 验证签名脚本
+        run: python3 -m unittest discover -s tool -p test_android_signing.py
+
+      # 验证包固定用 CI 身份；带 tag 的正式包只能用单独的发布身份。
       - name: 配置 Android 验证签名
+        if: env.RELEASE != 'true'
         env:
           ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_CI_KEYSTORE_BASE64 }}
           ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_CI_STORE_PASSWORD }}
@@ -94,20 +120,53 @@ jobs:
           ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_CI_CERT_SHA256 }}
         run: python3 tool/android-signing.py configure --project app-slint/android
 
+      - name: 配置 Android 发布签名
+        if: env.RELEASE == 'true'
+        env:
+          ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGN_KEYSTORE_BASE64 }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        run: python3 tool/android-signing.py configure --project app-slint/android
+
+      # 正式包不带 -Pdev：build.gradle.kts 在缺签名配置时直接失败，不会退回 debug 签名。
       - name: Build APK
         working-directory: app-slint
-        run: ./android-build.sh :app:assembleRelease -Pdev -PkkVersionCode=${{ github.run_number }}
+        run: |
+          dev=-Pdev
+          [ "$RELEASE" = true ] && dev=
+          ./android-build.sh :app:assembleRelease $dev \
+            "-PkkVersionCode=$build_number" "-PkkVersionName=$file_version"
 
       - name: 核对 Android APK 签名
         env:
-          ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_CI_CERT_SHA256 }}
-          ANDROID_EXPECTED_PACKAGE: io.github.kakacat.kilikili.slint.dev
+          ANDROID_SIGNING_CERT_SHA256: ${{ env.RELEASE == 'true' && vars.ANDROID_RELEASE_CERT_SHA256 || vars.ANDROID_CI_CERT_SHA256 }}
+          ANDROID_EXPECTED_PACKAGE: ${{ env.RELEASE == 'true' && 'io.github.kakacat.kilikili.slint' || 'io.github.kakacat.kilikili.slint.dev' }}
         run: python3 tool/android-signing.py verify app-slint/android/app/build/outputs/apk/release/app-release.apk
 
+      # 验证包名里带 commit 方便对照；正式包按版本名，与桌面三端同一规则。
       - name: Rename
-        run: mv app-slint/android/app/build/outputs/apk/release/app-release.apk "KiliKili_slint_android_${GITHUB_SHA::8}_arm64-v8a.apk"
+        run: |
+          if [ "$RELEASE" = true ]; then
+            name="KiliKili_slint_android_${file_version}_arm64-v8a.apk"
+          else
+            name="KiliKili_slint_android_${GITHUB_SHA::8}_arm64-v8a.apk"
+          fi
+          mv app-slint/android/app/build/outputs/apk/release/app-release.apk "$name"
 
+      - name: Release
+        if: env.RELEASE == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: ${{ inputs.tag }}
+          files: KiliKili_slint_android_*_arm64-v8a.apk
+          fail_on_unmatched_files: true
+
+      # 带 tag 的正式包已经进了 Release；产物那份计费、且只在验证时有用（#279）。
       - uses: actions/upload-artifact@v7
+        if: env.RELEASE != 'true'
         with:
           archive: false
           name: Slint_Android_arm64-v8a

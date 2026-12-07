@@ -757,6 +757,11 @@ export component AppWindow inherits Window {
                 // 返回：Esc、Alt+←（Windows / Linux 浏览器习惯）、⌘[（macOS 习惯）、
                 // Android 系统返回键（#448；首页不接，交回系统退到桌面）。
                 // 输入框有焦点时 Alt+← 是按词左移，被它吃掉、到不了这里——刻意不抢。
+                // Android 返回键在播放器全屏时先退出全屏（基线同），不退页面（#448）。
+                if event.text == Key.Back && Player.fullscreen {
+                    Player.toggle-fullscreen();
+                    return accept;
+                }
                 if page != 0 && (event.text == Key.Escape || event.text == Key.Back
                         || (event.modifiers.alt && event.text == Key.LeftArrow)
                         || (event.modifiers.control && event.text == "[")) {

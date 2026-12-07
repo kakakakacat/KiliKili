@@ -81,6 +81,7 @@ pub fn install(app: &AppWindow) {
     ui.on_emote_pick(emote_pick);
     ui.on_menu(menu);
     ui.on_copy(copy);
+    ui.on_free_copy(free_copy);
     ui.on_delete(delete);
     ui.on_report(report_open);
     ui.on_report_select(report_select);
@@ -605,10 +606,21 @@ fn close_menu() {
     });
 }
 
+/// 「复制全部」（基线 `Utils.copyText(message)`）。字由 Rust 拼（#726）：表情
+/// 是 `[名称]`，链接留显示的文字；分词拿不到时（评论区状态已清）退回原文。
 fn copy() {
     let Some((_, e)) = menu_target() else { return };
     close_menu();
-    with_ui(|app, _| crate::share::copy_text(app, &e.content.message, "已复制"));
+    let text = crate::reply::copy_text(&e).unwrap_or_else(|| e.content.message.clone());
+    with_ui(|app, _| crate::text_copy::copy(app, &text));
+}
+
+/// 「自由复制」（基线 `showReplyCopyDialog`，#726）：同一段字放进只读输入框。
+fn free_copy() {
+    let Some((_, e)) = menu_target() else { return };
+    close_menu();
+    let text = crate::reply::copy_text(&e).unwrap_or_else(|| e.content.message.clone());
+    with_ui(|app, _| crate::text_copy::free(app, &text));
 }
 
 /// 「保存评论」（#659）：把这一行摆进分享卡片。

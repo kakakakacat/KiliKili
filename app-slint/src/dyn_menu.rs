@@ -25,6 +25,7 @@
 //!   构造，开 [`crate::whisper::pm_share`] 的分享面板；构造不出来（基线抛错）就提示。
 //! - **保存动态**（#659）：把那一行交给 [`crate::save_card`] 出图。
 //! - **编辑动态**：打开发布页的编辑模式（#497，`dyn_publish::open_edit`）。
+//! - **复制 / 自由复制**（#726）：卡片自己的正文，交给 [`crate::text_copy`]。
 //!
 //! 调试（`KK_NAV`，都以 `dyn` 开头）：`dyn-like=n` 点第 n 行的赞，`dyn-menu=n`
 //! 打开第 n 行的菜单，`dyn-menu-all=n` 同上但当作自己的动态、所有写操作都提供
@@ -250,6 +251,8 @@ fn row_for(item: DynMenuItem, card: &DynCard) -> DynMenuRow {
         DynMenuItem::Remove => "删除".to_owned(),
         DynMenuItem::Block => "屏蔽".to_owned(),
         DynMenuItem::Report => "举报".to_owned(),
+        DynMenuItem::CopyText => "复制".to_owned(),
+        DynMenuItem::FreeCopy => "自由复制".to_owned(),
     };
     DynMenuRow {
         text: text.into(),
@@ -384,6 +387,18 @@ fn choose(k: i32) {
             if let Some(mid) = mid {
                 crate::blacklist::block_local(mid);
                 toast("屏蔽成功");
+            }
+        }
+        // 复制正文（#726）：字由 `bili_domain::copy_text::dyn_card` 拼。
+        DynMenuItem::CopyText | DynMenuItem::FreeCopy => {
+            let (Some(text), Some(app)) = (bili_domain::copy_text::dyn_card(&t.card), window())
+            else {
+                return;
+            };
+            if item == DynMenuItem::CopyText {
+                crate::text_copy::copy(&app, &text);
+            } else {
+                crate::text_copy::free(&app, &text);
             }
         }
         DynMenuItem::Report => {

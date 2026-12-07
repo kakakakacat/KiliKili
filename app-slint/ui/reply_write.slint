@@ -1,4 +1,4 @@
-// 评论区写操作（#386）：发评论 / 回复（含表情面板）、长按菜单（复制、删除、
+// 评论区写操作（#386）：发评论 / 回复（含表情面板）、长按菜单（复制、自由复制、删除、
 // 举报、置顶）与举报面板。对照 Flutter 的 `reply_new/view.dart`、
 // `reply_item_grpc.dart` 的 `_morePanel` 与 `dialog/report.dart`。
 //
@@ -89,6 +89,8 @@ export global ReplyWrite {
     callback emote-select(int);
     callback emote-pick(int /* pack */, int /* index */);
     callback copy();
+    // 自由复制（#726）：正文放进只读输入框（text_copy.slint）。
+    callback free-copy();
     callback delete();
     callback report();
     callback toggle-top();
@@ -344,7 +346,7 @@ component ComposeSheet inherits Rectangle {
 }
 
 component MenuSheet inherits Rectangle {
-    property <int> rows: 2 + (ReplyWrite.menu-chain ? 1 : 0) + (ReplyWrite.menu-delete ? 1 : 0) + (ReplyWrite.menu-report ? 1 : 0) + (ReplyWrite.menu-top ? 1 : 0) + (ReplyWrite.menu-check ? 1 : 0);
+    property <int> rows: 3 + (ReplyWrite.menu-chain ? 1 : 0) + (ReplyWrite.menu-delete ? 1 : 0) + (ReplyWrite.menu-report ? 1 : 0) + (ReplyWrite.menu-top ? 1 : 0) + (ReplyWrite.menu-check ? 1 : 0);
     height: rows * 48px + 16px;
     background: Theme.surface-container-low;
     drop-shadow-blur: 12px;
@@ -380,6 +382,12 @@ component MenuSheet inherits Rectangle {
             text: "复制全部";
             clicked => {
                 ReplyWrite.copy();
+            }
+        }
+        MenuItem {
+            text: "自由复制";
+            clicked => {
+                ReplyWrite.free-copy();
             }
         }
         MenuItem {

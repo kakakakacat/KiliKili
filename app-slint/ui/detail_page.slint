@@ -33,6 +33,7 @@ import { DownloadPanelLayer, DownloadPanel } from "download_panel.slint";
 import { Episodes, EpisodeBottomSheet } from "episodes.slint";
 import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { CopyPress, TextCopy } from "text_copy.slint";
 
 // 分 P / 合集里的一行。
 // 离线视频列表的一行（#652，基线 `LocalIntroPanel._buildItem`）。
@@ -831,6 +832,14 @@ component Intro inherits VerticalLayout {
             spans: DetailFeed.desc-spans;
             link(url) => {
                 DetailFeed.desc-link(url);
+            }
+            // 长按 / 右键：复制全部 / 自由复制（#726，基线简介可直接选中）。
+            // 垫在片段下面，链接照样先吃到点击。
+            CopyPress {
+                z: -1;
+                held => {
+                    TextCopy.offer(DetailFeed.desc);
+                }
             }
         }
     }

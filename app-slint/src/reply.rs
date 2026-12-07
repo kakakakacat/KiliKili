@@ -804,6 +804,12 @@ fn segments(s: &State, r: &ReplyEntity) -> Vec<ReplySegment> {
     reply_richtext::segment(&input, &settings)
 }
 
+/// 长按菜单「复制全部 / 自由复制」的那段字（#726）：与界面同一份分词，
+/// 拼法在 `bili_domain::copy_text::reply`。评论区还没装好时为 `None`。
+pub fn copy_text(r: &ReplyEntity) -> Option<String> {
+    with_state(|s| bili_domain::copy_text::reply(&segments(s, r))).flatten()
+}
+
 fn message_spans(s: &mut State, r: &ReplyEntity) -> Vec<Span> {
     let segments = segments(s, r);
     let mut out = Vec::new();

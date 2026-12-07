@@ -273,6 +273,7 @@ mod sponsor;
 mod store;
 mod sub;
 mod system_ui;
+mod text_copy;
 mod theme;
 mod toast;
 mod topic;
@@ -419,6 +420,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
     save_card::install(&app);
+    text_copy::install(&app);
     antifraud::install(&app, rt.handle().clone(), session.clone(), store.clone());
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());

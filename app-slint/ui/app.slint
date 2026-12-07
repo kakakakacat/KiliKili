@@ -414,7 +414,8 @@ export component AppWindow inherits Window {
     // 手机 / 桌面两档（设计规格 v1.0，#700）：窄于 600 用手机参数。
     property <bool> compact: Design.compact(root.width);
     // 底栏在根页上显示，手机与桌面都有（规格的桌面稿也是底部胶囊）。
-    property <bool> show-bottom-nav: (page == 0 || page == 39 || page == 15 || page == 10) && !Player.fullscreen;
+    // 全窗口播放器覆盖根页时，底栏不能盖住它的进度条和控制区。
+    property <bool> show-bottom-nav: (page == 0 || page == 39 || page == 15 || page == 10) && !Player.fullscreen && !root.player-open;
     // 底栏离屏幕底边 24（规格）；手机上安全区已经让出来的部分不再重复留。
     property <length> nav-margin: max(0px, 24px - root.safe-area-insets.bottom);
     // 首页列表末尾要让出的高度：底栏高 + 底边距 + 12 的间隙。

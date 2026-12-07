@@ -42,6 +42,10 @@ export global Player {
     in property <[QualityItem]> qualities;
     in property <int> quality-index: -1;
     in property <bool> fullscreen;
+    // 画中画（#448，Android）：小窗里只留画面，控制层不出；`pip-hide-danmaku`
+    // 是「画中画不加载弹幕」。
+    in property <bool> pip;
+    in property <bool> pip-hide-danmaku;
     in property <float> volume: 100;
     // 倍速（#399）：档位表与显示数字都由 Rust 给（`bili_domain::playback_speed`）。
     in property <[string]> speed-labels;
@@ -267,7 +271,7 @@ export component VideoPlayer inherits Rectangle {
     }
 
     // 弹幕在画面之上、控制层之下；不吃点击（DanmakuLayer 里没有 TouchArea）。
-    if Player.phase == PlayerPhase.ready: DanmakuLayer {
+    if Player.phase == PlayerPhase.ready && !Player.pip-hide-danmaku: DanmakuLayer {
         width: 100%;
         height: 100%;
     }
@@ -279,7 +283,7 @@ export component VideoPlayer inherits Rectangle {
     property <bool> mouse-idle;
     // 窄播放区（手机竖屏的详情页）：底栏只留设计稿的几个按钮，其余挪到顶栏。
     property <bool> narrow: root.width < 600px;
-    property <bool> show-controls: ((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready;
+    property <bool> show-controls: !Player.pip && (((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready);
     // 控制层显隐各 120 ms（规格）；淡完才真正藏起来、不再吃点击。
     property <float> controls-opacity: show-controls ? 1 : 0;
     animate controls-opacity { duration: 120ms; }

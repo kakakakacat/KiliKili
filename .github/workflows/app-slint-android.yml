@@ -52,10 +52,10 @@ jobs:
       # 自托管 runner 的 SDK 只有 cmdline-tools，platform 也要装：Slint 的
       # android-activity 后端在 build script 里就找 platforms/（「No Android
       # platforms found」），等不到 Gradle 去自动下载。版本与 build.gradle.kts 的
-      # compileSdk 一致。装过一次就留在共享缓存里，不再重装。
+      # compileSdk 一致（37 起包名带次版本号：android-37.0）。装过一次就留在共享缓存里。
       - name: Install Android NDK
         env:
-          ANDROID_PLATFORM_PKG: platforms;android-37
+          ANDROID_PLATFORM_PKG: platforms;android-37.0
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           [ -d "$ANDROID_HOME/ndk/$NDK_VERSION" ] || yes | "$SDKMANAGER" "ndk;$NDK_VERSION" > /dev/null

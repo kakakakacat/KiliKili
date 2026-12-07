@@ -11,6 +11,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // 取数、排序回落、到底判定、计数格式都在 Rust（src/topic.rs →
 // bili_api::dyn_list / dynamic、bili_domain::dyn_list），这里只摆。
 import { PinnedHeader } from "scroll_header.slint";
+import { MediaAnimation } from "media_image.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -343,6 +344,7 @@ export component TopicPage inherits Rectangle {
 
                         if show-list: VerticalLayout {
                             for row[i] in TopicFeed.rows: DynItem {
+                                media-viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
                                 item: row;
                                 tab: TopicFeed.card-tab;
                                 index: i;

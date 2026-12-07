@@ -764,7 +764,7 @@ fn pictures(s: &State, r: &ReplyEntity) -> Vec<ReplyPicture> {
         .pictures
         .iter()
         .map(|p| {
-            let url: SharedString = image_url::thumbnail(&p.img_src, FACE_QUALITY).into();
+            let url: SharedString = image_url::animated_thumbnail(&p.img_src, FACE_QUALITY).into();
             ReplyPicture {
                 image: s
                     .covers
@@ -847,7 +847,7 @@ fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut Vec<Span>
             && !emote.display_url.is_empty()
         {
             out.push(Span::emote(
-                image_url::thumbnail(&emote.display_url, FACE_QUALITY),
+                image_url::animated_thumbnail(&emote.display_url, FACE_QUALITY),
                 EMOTE_UNIT * emote.size.max(1) as f32,
             ));
             continue;
@@ -940,12 +940,12 @@ fn load_images<'a>(s: &mut State, replies: impl Iterator<Item = &'a ReplyEntity>
                 c.emotes
                     .values()
                     .filter(|e| !e.display_url.is_empty())
-                    .map(|e| image_url::thumbnail(&e.display_url, FACE_QUALITY)),
+                    .map(|e| image_url::animated_thumbnail(&e.display_url, FACE_QUALITY)),
             );
             urls.extend(
                 c.pictures
                     .iter()
-                    .map(|p| image_url::thumbnail(&p.img_src, FACE_QUALITY)),
+                    .map(|p| image_url::animated_thumbnail(&p.img_src, FACE_QUALITY)),
             );
         }
     }

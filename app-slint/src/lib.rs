@@ -229,6 +229,7 @@ mod login;
 mod login_forms;
 mod match_info;
 mod medal_wall;
+mod media_animation;
 mod mine;
 mod msg_feed;
 mod msg_like;
@@ -345,6 +346,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let covers = covers::Covers::new()?;
 
     let app = AppWindow::new()?;
+    media_animation::install(&app, rt.handle().clone(), covers.clone());
     // 平台已初始化，可以改 Slint 的共享字体集合了（#532）。
     fonts::install();
     app.global::<CardText>().on_indent(feeds::indent);

@@ -10,6 +10,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // 正文 60% / 评论 40%；底栏转发 / 收藏 / 评论 / 点赞（基线 `showDynActionBar`
 // 默认开）。
 import { HeaderCollapse, CollapsingToolbar } from "scroll_header.slint";
+import { MediaAnimation } from "media_image.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -723,7 +724,7 @@ export component ArticlePage inherits Rectangle {
                             }
                         }
 
-                        ReplyList { }
+                        ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
 
                         Rectangle {
                             height: 64px;
@@ -774,7 +775,7 @@ export component ArticlePage inherits Rectangle {
                     side-content := VerticalLayout {
                         width: side.width;
                         alignment: start;
-                        ReplyList { }
+                        ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && wide, side.absolute-position.x, side.absolute-position.y, side.visible-width, side.visible-height); }
 
                         Rectangle {
                             height: 64px;

@@ -14,6 +14,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 
 import { BottomSheet } from "bottom_sheet.slint";
 import { Slider, ScrollView } from "std-widgets.slint";
+import { MediaAnimation } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { IconButton } from "popular_page.slint";
 import { TopBar } from "follow_page.slint";
@@ -1290,7 +1291,7 @@ export component AudioReplyPage inherits Rectangle {
                         x: max(0px, (sv.visible-width - self.width) / 2);
                         width: min(sv.visible-width, 640px);
                         alignment: start;
-                        ReplyList { }
+                        ReplyList { media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height); }
                     }
 
                     changed content-y => {

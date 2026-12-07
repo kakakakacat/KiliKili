@@ -323,8 +323,9 @@ PR**，不要只留在代码和 Issues 里：
     签名材料缺失时照样出未签名的包，并在运行页留警告注解。
   - `build.yml` 的 android 与 `ios.yml` 仍是 **Flutter** 包，Flutter 冻结后只在
     `v0.1.0` 应急分支上用（main 上的 Flutter 不保证能编；应急分支用的是 tag
-    里自己那份 workflow），#454 时删除。Slint 的 Android 验证包见
-    `app-slint-android.yml`。
+    里自己那份 workflow），#454 时删除。Slint 的 Android 包是
+    `app-slint-android.yml`：直接 dispatch 出验证包；经 `build.yml` 勾
+    `build_android_slint`（默认不勾）并填 `tag` 时用发布密钥签、进 Release。
   - 经 `build.yml` dispatch 时把不需要的平台显式置 false，`tag` 留空——填了
     `tag` 会直接建一个 GitHub Release：
 

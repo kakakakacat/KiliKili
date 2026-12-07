@@ -545,6 +545,15 @@ CI 的 `app-slint.yml` 仍只查 Linux 桌面。人工验证入口为 SL11。
 与 Flutter 版是同一份构建；jar 缓存在 `app-slint/android/.libmpv/`（不进仓库）。
 播放与前后台的人工验证入口为 SL12。
 
+2026-12-07 第三段：`app-slint-android.yml` 改成可被 `build.yml` 调用
+（`build_android_slint`，默认不勾）。带 `tag` 时不加 `-Pdev`、用 Android 发布
+密钥签（与 Flutter 版同一套 secrets / variable），核对指纹与应用
+`io.github.kakacat.kilikili.slint` 后传进 Release；不带 `tag` 仍是验证包。
+versionCode / versionName 改由 `tool/slint-release-env.sh` 给（提交数、Cargo
+版本名），checkout 因此要 `fetch-depth: 0`。系统分享、文件选择（SAF）、横竖屏
+与全屏、常亮、画中画、外部链接只有 `android-build.sh --check` 与本机打包证明
+能编译，`MainActivity.kt` 没有自动化测试；人工验证入口为 SL22。
+
 ### 用户与空间切片的离线验证（#56、#57）
 
 `relation_golden`、`user_golden`、`history_golden`、`space_golden` 与

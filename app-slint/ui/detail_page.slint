@@ -1,3 +1,4 @@
+import { HeaderCollapse, PinnedHeader } from "scroll_header.slint";
 import { TabPager, TabStrip } from "tab_swipe.slint";
 // 视频详情页骨架（RFC §7.2 模块 3，#369），对照 Flutter 的
 // `lib/pages/video/introduction/ugc/`（简介面板）与 `related/`（相关推荐）。
@@ -1190,6 +1191,16 @@ export component DetailPage inherits Rectangle {
     // 宽窗口（≥ 960）用规格的桌面稿：左栏播放器 + 标题区，右栏 336 宽的相关
     // 推荐；窄窗口用手机稿，一栏到底。
     property <bool> wide: root.width >= 960px;
+    // 窄桌面窗口沿用 Watch 稿，只有触屏竖屏用基线的可折叠播放区。
+    property <bool> portrait-layout: Theme.touch && !root.wide && root.height >= root.width && !DetailFeed.offline;
+    property <bool> has-player: Player.phase != PlayerPhase.idle && !Player.live && DetailFeed.phase == FeedPhase.ready;
+    property <bool> portrait-player: root.portrait-layout && root.has-player;
+    property <length> compact-player-height: 56px;
+    property <length> landscape-player-height: min(narrow-slot.height, narrow-slot.width * 9 / 16);
+    property <bool> can-compact-player: Player.phase == PlayerPhase.ready && (Player.paused || Player.ended);
+    property <length> player-floor: min(narrow-slot.height, root.can-compact-player
+        ? root.compact-player-height : root.landscape-player-height);
+    animate player-floor { duration: 160ms; easing: ease-out; }
     // 标题与简介一起展开 / 收起（基线 ExpandablePanel）。
     property <bool> expand;
     // 0 简介、1 评论。评论第一次显示时才取（`ReplyFeed.activate`）。
@@ -1350,11 +1361,7 @@ export component DetailPage inherits Rectangle {
                                 }
                             }
 
-                            Tabs {
-                                compact: false;
-                                position: wide-swipe.position;
-                                current <=> root.tab;
-                            }
+                            wide-tab-anchor := Rectangle { height: 45px; }
 
                             if DetailFeed.offline: OfflineList { }
                             if !DetailFeed.offline: TabPane {
@@ -1364,6 +1371,20 @@ export component DetailPage inherits Rectangle {
                                     expand <=> root.expand;
                                 }
                                 if root.tab == 1: ReplyList { }
+                            }
+                        }
+
+                        PinnedHeader {
+                            x: main-content.x + wide-tab-anchor.x;
+                            width: wide-tab-anchor.width;
+                            height: wide-tab-anchor.height;
+                            anchor-y: main-content.y + wide-tab-anchor.y;
+                            content-y: main-col.content-y;
+                            background: Design.canvas;
+                            Tabs {
+                                compact: false;
+                                position: wide-swipe.position;
+                                current <=> root.tab;
                             }
                         }
 
@@ -1404,9 +1425,13 @@ export component DetailPage inherits Rectangle {
                     single-content := VerticalLayout {
                         width: single.width;
                         alignment: start;
-                        narrow-slot := PlayerSlot { }
+                        narrow-slot := PlayerSlot {
+                            // 竖屏视频也给下方正文留出拖动入口，比例沿用基线。
+                            limit: root.portrait-layout ? min(max(root.width, root.height * 0.65),
+                                max(narrow-swipe.height - root.compact-player-height, self.width * 9 / 16)) : 9999px;
+                        }
 
-                        VerticalLayout {
+                        intro-col := VerticalLayout {
                             padding-left: 16px;
                             padding-right: 16px;
                             padding-top: 12px;
@@ -1422,11 +1447,7 @@ export component DetailPage inherits Rectangle {
 
                             QuickActions { }
 
-                            Tabs {
-                                compact: true;
-                                position: narrow-swipe.position;
-                                current <=> root.tab;
-                            }
+                            narrow-tab-anchor := Rectangle { height: 45px; }
 
                             if DetailFeed.offline: OfflineList { }
                             if !DetailFeed.offline: TabPane {
@@ -1444,6 +1465,22 @@ export component DetailPage inherits Rectangle {
                         }
                     }
 
+                    PinnedHeader {
+                        width: single-content.width;
+                        height: narrow-tab-anchor.height;
+                        anchor-y: intro-col.y + narrow-tab-anchor.y;
+                        top-inset: root.portrait-player ? narrow-fold.current-height : 0px;
+                        content-y: single.content-y;
+                        background: Design.canvas;
+                        Tabs {
+                            x: intro-col.x + narrow-tab-anchor.x;
+                            width: narrow-tab-anchor.width;
+                            compact: true;
+                            position: narrow-swipe.position;
+                            current <=> root.tab;
+                        }
+                    }
+
                     changed content-y => {
                         root.maybe-more(self.content-y, self.visible-height, self.content-height);
                     }
@@ -1453,24 +1490,64 @@ export component DetailPage inherits Rectangle {
                 }
             }
 
-            // 播放器叠在当前占位上（坐标换算到 body 里），滚动时跟着走、被 body
-            // 裁掉；全屏时铺满。`if` 让每次开播都新建一次，进来时上报一次尺寸
-            // （关播时播放器把尺寸清零）。
+            narrow-fold := HeaderCollapse {
+                visible: false;
+                content-y: single.content-y;
+                expanded-height: narrow-slot.height;
+                collapsed-height: root.player-floor;
+            }
+
+            // 播放器叠在当前占位上。触屏竖屏固定在正文顶部、随滚动裁剪，
+            // 其他窗口跟着占位滚动，全屏时铺满。`if` 让每次开播重新上报尺寸。
             // 直播间（#566）也用这个全局播放器：直播模式时详情页不建自己的播放区，
             // 免得两个播放区抢着报尺寸。
-            if Player.phase != PlayerPhase.idle && !Player.live && DetailFeed.phase == FeedPhase.ready: VideoPlayer {
+            if root.has-player: VideoPlayer {
                 property <length> slot-x: wide ? wide-slot.absolute-position.x : narrow-slot.absolute-position.x;
                 property <length> slot-y: wide ? wide-slot.absolute-position.y : narrow-slot.absolute-position.y;
                 x: Player.fullscreen ? 0px : slot-x - body.absolute-position.x;
-                y: Player.fullscreen ? 0px : slot-y - body.absolute-position.y;
+                y: Player.fullscreen || root.portrait-player ? 0px : slot-y - body.absolute-position.y;
                 width: Player.fullscreen ? body.width : (wide ? wide-slot.width : narrow-slot.width);
-                height: Player.fullscreen ? body.height : (wide ? wide-slot.height : narrow-slot.height);
+                height: Player.fullscreen ? body.height : root.portrait-player ? narrow-fold.current-height
+                    : (wide ? wide-slot.height : narrow-slot.height);
+                surface-height: root.portrait-player && !Player.fullscreen ? narrow-slot.height : self.height;
                 // 桌面稿的播放器圆角 12（与占位一致）。
                 border-radius: Player.fullscreen || !wide ? 0px : 12px;
                 clip: true;
                 audio-entry: true;
                 listen-audio => {
                     DetailFeed.listen-audio();
+                }
+            }
+
+            // 暂停后继续往上滚，到 56px 时保留标题和继续播放入口。
+            if root.portrait-player && !Player.fullscreen && root.can-compact-player
+                && narrow-fold.current-height < root.landscape-player-height: Rectangle {
+                x: 0;
+                y: 0;
+                width: narrow-slot.width;
+                height: min(root.compact-player-height, narrow-fold.current-height);
+                background: Design.canvas;
+                opacity: clamp((root.landscape-player-height - narrow-fold.current-height)
+                    / max(1px, root.landscape-player-height - root.compact-player-height), 0, 1);
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 4px;
+                    Text {
+                        text: DetailFeed.title;
+                        color: Design.text-primary;
+                        font-size: Type.tab.size;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    BarButton {
+                        compact: true;
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/player_play.svg");
+                        clicked => { Player.toggle-pause(); }
+                    }
                 }
             }
 

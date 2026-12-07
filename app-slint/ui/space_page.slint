@@ -1,3 +1,4 @@
+import { PinnedHeader } from "scroll_header.slint";
 import { TabPager, TabStrip } from "tab_swipe.slint";
 // UP 主空间页骨架（#459，EPIC #352 模块 6）。照 Flutter `MemberPage` +
 // `UserInfoCard` + `HeaderLayoutWidget`：顶栏（返回、昵称、预约、搜索、更多），
@@ -1046,22 +1047,9 @@ export component SpacePage inherits Rectangle {
                 }
                 if Space.profile-error != "": ErrorBanner { }
 
-                // 标签栏：多于一个时才有（基线同）。
-                if Space.tabs.length > 1: Rectangle {
-                    height: 46px;
-                    TabStrip {
-                        labels: Space.tabs;
-                        current: Space.tab;
-                        position: pager.position;
-                        side-padding: 0px;
-                        select(i) => { Space.select-tab(i); }
-                    }
-
-                    Rectangle {
-                        y: parent.height - 1px;
-                        height: 1px;
-                        background: Theme.outline.with-alpha(0.2);
-                    }
+                // 标签栏保留原位占高，实际控件写在内容层之上。
+                tab-anchor := Rectangle {
+                    height: Space.tabs.length > 1 ? 46px : 0px;
                 }
 
                 // 主页标签（#461）。
@@ -1132,6 +1120,26 @@ export component SpacePage inherits Rectangle {
                         font-size: 14px;
                         color: Theme.outline;
                     }
+                }
+            }
+            if Space.tabs.length > 1: PinnedHeader {
+                width: content.width;
+                height: tab-anchor.height;
+                anchor-y: tab-anchor.y;
+                content-y: sv.content-y;
+                background: Theme.surface;
+                TabStrip {
+                    labels: Space.tabs;
+                    current: Space.tab;
+                    position: pager.position;
+                    side-padding: 0px;
+                    select(i) => { Space.select-tab(i); }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.outline.with-alpha(0.2);
                 }
             }
         }

@@ -9,6 +9,7 @@
 //
 // 取数、排序回落、到底判定、计数格式都在 Rust（src/topic.rs →
 // bili_api::dyn_list / dynamic、bili_domain::dyn_list），这里只摆。
+import { PinnedHeader } from "scroll_header.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -330,7 +331,9 @@ export component TopicPage inherits Rectangle {
                     height: self.preferred-height;
                     head := VerticalLayout {
                         if TopicFeed.has-top: Header { }
-                        if TopicFeed.sorts.length > 0: SortBar { }
+                        sort-anchor := Rectangle {
+                            height: TopicFeed.sorts.length > 0 ? 36px : 0px;
+                        }
                     }
 
                     if show-list: VerticalLayout {
@@ -427,6 +430,15 @@ export component TopicPage inherits Rectangle {
                     }
                 }
 
+                if TopicFeed.sorts.length > 0: PinnedHeader {
+                    x: col.x;
+                    width: col.width;
+                    height: sort-anchor.height;
+                    anchor-y: head.y + sort-anchor.y;
+                    content-y: list.content-y;
+                    SortBar { }
+                }
+
                 changed content-y => {
                     root.maybe-load-more();
                 }
@@ -436,13 +448,6 @@ export component TopicPage inherits Rectangle {
                 changed visible-height => {
                     root.maybe-load-more();
                 }
-            }
-
-            // 排序条吸顶：头部滚出去之后在顶上再摆一份（基线 `SliverPinnedHeader`）。
-            if TopicFeed.sorts.length > 0 && TopicFeed.has-top && -list.content-y > head.height - 36px: SortBar {
-                x: (body.width - root.col-w) / 2;
-                y: 0;
-                width: root.col-w;
             }
 
             // 「参与话题」（基线 FAB）。

@@ -49,11 +49,14 @@ jobs:
 
       # runner 自带 SDK 与 cmdline-tools，但没有这一版 NDK。用 sdkmanager 装，
       # 版本号精确到 build，和本机 / Gradle 钉的那版逐字一致。
-      # 自托管 runner 的 SDK 只有 cmdline-tools，platform 与 build-tools 也要装：
+      # 自托管 runner 的 SDK 只有 cmdline-tools，platform、build-tools、
+      # platform-tools 也要装：
       # Slint 的 android-activity 后端在 build script 里就要 platforms/ 的
       # android.jar（「No Android platforms found」）和 build-tools 的 d8.jar，
       # 等不到 Gradle 去自动下载。platform 与 build.gradle.kts 的 compileSdk 一致
-      #（37 起包名带次版本号：android-37.0）。装过一次就留在共享缓存里。
+      #（37 起包名带次版本号：android-37.0）。缺 platform-tools 时 AGP 9.1 的
+      # SDK 加载认不出任何 platform，报的却是「Failed to find target with hash
+      # string 'android-37'」，看起来像 platform 版本不对。装过一次就留在共享缓存里。
       - name: Install Android NDK
         env:
           ANDROID_PLATFORM_PKG: platforms;android-37.0
@@ -61,7 +64,7 @@ jobs:
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           [ -d "$ANDROID_HOME/ndk/$NDK_VERSION" ] || yes | "$SDKMANAGER" "ndk;$NDK_VERSION" > /dev/null
-          for pkg in "$ANDROID_PLATFORM_PKG" "$ANDROID_BUILD_TOOLS_PKG"; do
+          for pkg in "$ANDROID_PLATFORM_PKG" "$ANDROID_BUILD_TOOLS_PKG" platform-tools; do
             [ -d "$ANDROID_HOME/${pkg/;//}" ] || yes | "$SDKMANAGER" "$pkg" > /dev/null
           done
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"

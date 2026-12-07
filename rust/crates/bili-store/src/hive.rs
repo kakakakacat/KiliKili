@@ -239,8 +239,8 @@ pub fn parse_box(bytes: &[u8]) -> HiveBox {
             }
             Err(e) => {
                 out.entries.remove(&key);
-                out.unreadable.insert(key, e);
                 out.order.retain(|k| k != &key);
+                out.unreadable.insert(key, e);
             }
         }
     }

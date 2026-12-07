@@ -486,6 +486,11 @@ pub fn open_panel(mid: i64, tags: Option<Vec<i64>>, on_saved: impl FnOnce(Vec<i6
     let on_saved: OnSaved = Box::new(on_saved);
     with_state(|s| {
         s.panel_generation += 1;
+        if s.panel_mid != mid
+            && let Some(app) = s.window.upgrade()
+        {
+            app.global::<FollowTags>().set_panel_scroll_y(0.0);
+        }
         s.panel_mid = mid;
         s.panel_selected = tags.unwrap_or_default();
         s.panel_rows.clear();

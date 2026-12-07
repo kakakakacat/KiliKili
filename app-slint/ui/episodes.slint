@@ -3,6 +3,8 @@
 // 下一集 / 上一集是谁、按钮亮不亮、面板摆哪一层都由 Rust（src/episodes.rs，规则在
 // `bili_domain::play_queue`）算好写进来；这里只摆。
 
+import { BottomSheet } from "bottom_sheet.slint";
+
 export struct EpisodeRow {
     title: string,
     // 时长，或「UP 主 · 时长」（播放列表）。
@@ -23,11 +25,73 @@ export global Episodes {
     in property <string> panel-title;
     in property <[EpisodeRow]> rows;
     in property <int> current: -1;
+    in-out property <length> saved-scroll-y: 1px;
 
     callback prev();
     callback next();
     callback open-panel();
     callback pick(int);
+}
+
+component EpisodeList inherits Flickable {
+    content-height: Episodes.rows.length * 52px;
+    property <bool> restored;
+    Timer {
+        interval: 1ms;
+        running: !root.restored;
+        triggered => {
+            let offset = Episodes.saved-scroll-y <= 0px ? -Episodes.saved-scroll-y
+                : Episodes.current * 52px - root.height / 3;
+            root.content-y = -clamp(offset, 0px, max(0px, root.content-height - root.height));
+            Episodes.saved-scroll-y = root.content-y;
+            root.restored = true;
+        }
+    }
+    changed content-y => {
+        if self.restored {
+            Episodes.saved-scroll-y = self.content-y;
+        }
+    }
+    for item[i] in Episodes.rows: Rectangle {
+        y: i * 52px;
+        width: root.width;
+        height: 52px;
+        background: row.has-hover ? #ffffff1a : transparent;
+        Rectangle {
+            x: 0;
+            width: 3px;
+            height: 24px;
+            border-radius: 1.5px;
+            background: #fb7299;
+            visible: i == Episodes.current;
+        }
+
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: item.title;
+                color: i == Episodes.current ? #fb7299 : white;
+                font-size: 13px;
+                overflow: elide;
+            }
+
+            if item.sub != "": Text {
+                text: item.sub;
+                color: #ffffff88;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        row := TouchArea {
+            clicked => {
+                Episodes.pick(i);
+            }
+        }
+    }
 }
 
 // 右侧的选集列表（基线全屏时从右边滑出的选集面板），点外面关。
@@ -62,56 +126,41 @@ export component EpisodePanel inherits Rectangle {
             }
         }
 
-        // 不放进布局：放在布局里的 Flickable 内容宽度会跟着首选宽度走。
-        list := Flickable {
+        EpisodeList {
             y: 48px;
             width: parent.width;
-            height: parent.height - 48px;
-            content-height: Episodes.rows.length * 52px;
-            // 打开时滚到当前项（放在中间偏上）。
-            init => {
-                self.content-y = -clamp(Episodes.current * 52px - self.height / 3, 0px, max(0px, self.content-height - self.height));
-            }
-            for item[i] in Episodes.rows: Rectangle {
-                y: i * 52px;
-                width: list.width;
-                height: 52px;
-                background: row.has-hover ? #ffffff1a : transparent;
-                Rectangle {
-                    x: 0;
-                    width: 3px;
-                    height: 24px;
-                    border-radius: 1.5px;
-                    background: #fb7299;
-                    visible: i == Episodes.current;
-                }
-
-                VerticalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    alignment: center;
-                    spacing: 2px;
-                    Text {
-                        text: item.title;
-                        color: i == Episodes.current ? #fb7299 : white;
-                        font-size: 13px;
-                        overflow: elide;
-                    }
-
-                    if item.sub != "": Text {
-                        text: item.sub;
-                        color: #ffffff88;
-                        font-size: 11px;
-                        overflow: elide;
-                    }
-                }
-
-                row := TouchArea {
-                    clicked => {
-                        Episodes.pick(i);
-                    }
-                }
-            }
+            height: max(0px, parent.height - 48px);
         }
+    }
+}
+
+// 触屏竖屏详情页：弹窗用整页高度，避免只在播放器小窗内展开。
+export component EpisodeBottomSheet inherits BottomSheet {
+    panel-background: #242126;
+    handle-color: #ffffff88;
+    scroll-start: root.handle-height + 48px;
+    scroll-height: list.height;
+    scroll-content-height: list.content-height;
+    scroll-y <=> list.content-y;
+    dismiss => { Episodes.panel-open = false; }
+
+    Text {
+        x: 16px;
+        y: 0;
+        width: parent.width - 32px;
+        height: 48px;
+        text: Episodes.panel-title;
+        color: white;
+        font-size: 15px;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    list := EpisodeList {
+        y: 48px;
+        width: parent.width;
+        height: max(0px, parent.height - 48px);
+        mouse-drag-pan-enabled: false;
     }
 }

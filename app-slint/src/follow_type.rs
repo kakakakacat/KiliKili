@@ -335,6 +335,7 @@ fn publish(s: &State) {
     let ui = app.global::<FollowType>();
     ui.set_title(title(s.kind, s.name.as_deref(), s.total).into());
     ui.set_phase(s.phase);
+    ui.set_refreshing(s.loading && s.footer != FooterPhase::Loading);
     ui.set_error(s.error.as_str().into());
     ui.set_footer(s.footer);
     ui.set_footer_error(s.footer_error.as_str().into());

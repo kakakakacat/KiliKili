@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 搜索页（#362，模块 2），对应 Flutter 的 `SearchPage`。
 //
 // 自上而下：顶栏（返回、输入框、清空、搜索）、联想词、大家都在搜、搜索历史、
@@ -468,126 +469,136 @@ export component SearchPage inherits Rectangle {
             }
         }
 
-        ScrollView {
-            content := VerticalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                padding-bottom: 24px;
-                spacing: 0px;
-                alignment: start;
+        PullToRefresh {
+            vertical-stretch: 1;
+            available: !root.show-suggest && (SearchFeed.show-trending || SearchFeed.show-discover);
+            at-top: scroll.content-y >= -0.5px;
+            refreshing: (SearchFeed.show-trending && SearchFeed.trending-phase == FeedPhase.loading) || (SearchFeed.show-discover && SearchFeed.discover-phase == FeedPhase.loading);
+            refresh => {
+                if SearchFeed.show-trending { SearchFeed.refresh-trending(); }
+                if SearchFeed.show-discover { SearchFeed.refresh-discover(); }
+            }
+            scroll := ScrollView {
+                content := VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-bottom: 24px;
+                    spacing: 0px;
+                    alignment: start;
 
-                // 联想词：内边距 (20, 9, 0, 9)，命中部分加粗、主色。
-                if show-suggest: VerticalLayout {
-                    padding-bottom: 12px;
-                    for row in SearchFeed.suggestions: Rectangle {
-                        height: 38px;
-                        border-radius: 4px;
-                        background: s-touch.has-hover ? Theme.hover-fill : transparent;
-                        HorizontalLayout {
-                            padding-left: 20px;
-                            alignment: start;
-                            for span in row.spans: Text {
-                                text: span.text;
-                                font-weight: span.em ? 700 : 400;
-                                color: span.em ? Theme.primary : Theme.on-surface;
-                                vertical-alignment: center;
+                    // 联想词：内边距 (20, 9, 0, 9)，命中部分加粗、主色。
+                    if show-suggest: VerticalLayout {
+                        padding-bottom: 12px;
+                        for row in SearchFeed.suggestions: Rectangle {
+                            height: 38px;
+                            border-radius: 4px;
+                            background: s-touch.has-hover ? Theme.hover-fill : transparent;
+                            HorizontalLayout {
+                                padding-left: 20px;
+                                alignment: start;
+                                for span in row.spans: Text {
+                                    text: span.text;
+                                    font-weight: span.em ? 700 : 400;
+                                    color: span.em ? Theme.primary : Theme.on-surface;
+                                    vertical-alignment: center;
+                                }
                             }
-                        }
 
-                        s-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.do-submit(row.term);
+                            s-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.do-submit(row.term);
+                                }
                             }
                         }
                     }
-                }
 
-                HorizontalLayout {
-                    spacing: 16px;
-                    alignment: stretch;
-                    // 左栏（窄屏时是唯一的一栏）：大家都在搜；窄屏下历史排在它
-                    // 后面、搜索发现前面，与 Flutter 竖屏一致。
-                    VerticalLayout {
-                        alignment: start;
-                        spacing: 6px;
-                        if SearchFeed.show-trending: VerticalLayout {
+                    HorizontalLayout {
+                        spacing: 16px;
+                        alignment: stretch;
+                        // 左栏（窄屏时是唯一的一栏）：大家都在搜；窄屏下历史排在它
+                        // 后面、搜索发现前面，与 Flutter 竖屏一致。
+                        VerticalLayout {
+                            alignment: start;
                             spacing: 6px;
-                            SectionHeader {
-                                title: "大家都在搜";
-                                Rectangle { }
+                            if SearchFeed.show-trending: VerticalLayout {
+                                spacing: 6px;
+                                SectionHeader {
+                                    title: "大家都在搜";
+                                    Rectangle { }
 
-                                TextLink {
-                                    y: (parent.height - self.height) / 2;
-                                    text: "刷新";
-                                    icon: @image-url("icons/refresh.svg");
-                                    tint: Theme.on-surface-variant;
-                                    clicked => {
+                                    TextLink {
+                                        y: (parent.height - self.height) / 2;
+                                        text: "刷新";
+                                        icon: @image-url("icons/refresh.svg");
+                                        tint: Theme.on-surface-variant;
+                                        clicked => {
+                                            SearchFeed.refresh-trending();
+                                        }
+                                    }
+                                }
+
+                                HotBoard {
+                                    words: SearchFeed.trending;
+                                    phase: SearchFeed.trending-phase;
+                                    error: SearchFeed.trending-error;
+                                    picked(k) => {
+                                        root.do-submit(k);
+                                    }
+                                    retry => {
                                         SearchFeed.refresh-trending();
                                     }
                                 }
                             }
 
-                            HotBoard {
-                                words: SearchFeed.trending;
-                                phase: SearchFeed.trending-phase;
-                                error: SearchFeed.trending-error;
-                                picked(k) => {
-                                    root.do-submit(k);
-                                }
-                                retry => {
-                                    SearchFeed.refresh-trending();
+                            if !wide: HistorySection {
+                                picked(w) => {
+                                    root.do-submit(w);
                                 }
                             }
-                        }
 
-                        if !wide: HistorySection {
-                            picked(w) => {
-                                root.do-submit(w);
-                            }
-                        }
+                            if SearchFeed.show-discover: VerticalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    height: 18px;
+                                }
 
-                        if SearchFeed.show-discover: VerticalLayout {
-                            spacing: 6px;
-                            Rectangle {
-                                height: 18px;
-                            }
+                                SectionHeader {
+                                    title: "搜索发现";
+                                    Rectangle { }
 
-                            SectionHeader {
-                                title: "搜索发现";
-                                Rectangle { }
+                                    TextLink {
+                                        y: (parent.height - self.height) / 2;
+                                        text: "刷新";
+                                        icon: @image-url("icons/refresh.svg");
+                                        tint: Theme.on-surface-variant;
+                                        clicked => {
+                                            SearchFeed.refresh-discover();
+                                        }
+                                    }
+                                }
 
-                                TextLink {
-                                    y: (parent.height - self.height) / 2;
-                                    text: "刷新";
-                                    icon: @image-url("icons/refresh.svg");
-                                    tint: Theme.on-surface-variant;
-                                    clicked => {
+                                HotBoard {
+                                    words: SearchFeed.discover;
+                                    phase: SearchFeed.discover-phase;
+                                    error: SearchFeed.discover-error;
+                                    picked(k) => {
+                                        root.do-submit(k);
+                                    }
+                                    retry => {
                                         SearchFeed.refresh-discover();
                                     }
                                 }
                             }
-
-                            HotBoard {
-                                words: SearchFeed.discover;
-                                phase: SearchFeed.discover-phase;
-                                error: SearchFeed.discover-error;
-                                picked(k) => {
-                                    root.do-submit(k);
-                                }
-                                retry => {
-                                    SearchFeed.refresh-discover();
-                                }
-                            }
                         }
-                    }
 
-                    if wide: VerticalLayout {
-                        alignment: start;
-                        HistorySection {
-                            gap-above: false;
-                            picked(w) => {
-                                root.do-submit(w);
+                        if wide: VerticalLayout {
+                            alignment: start;
+                            HistorySection {
+                                gap-above: false;
+                                picked(w) => {
+                                    root.do-submit(w);
+                                }
                             }
                         }
                     }

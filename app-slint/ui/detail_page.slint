@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 import { HeaderCollapse, PinnedHeader } from "scroll_header.slint";
 import { TabPager, TabStrip } from "tab_swipe.slint";
 // 视频详情页骨架（RFC §7.2 模块 3，#369），对照 Flutter 的
@@ -1330,70 +1331,77 @@ export component DetailPage inherits Rectangle {
                     current: root.tab;
                     count: 2;
                     select(i) => { root.tab = i; }
-                    main-col := ScrollView {
-                        width: wide-swipe.width;
-                        height: wide-swipe.height;
-                        content-height: main-content.preferred-height;
-                        main-content := VerticalLayout {
-                            width: main-col.width;
-                            padding-top: 16px;
-                            padding-bottom: 32px;
-                            spacing: 12px;
-                            alignment: start;
-                            wide-slot := PlayerSlot {
-                                limit: main-col.height * 0.75;
-                                radius: 12px;
-                            }
+                    PullToRefresh {
+                        available: root.tab == 1;
+                        edge-offset: wide-slot.height;
+                        at-top: main-col.content-y >= -0.5px;
+                        refreshing: ReplyFeed.thread-open ? ReplyFeed.thread-phase == FeedPhase.loading : ReplyFeed.phase == FeedPhase.loading;
+                        refresh => { ReplyFeed.refresh(); }
+                        main-col := ScrollView {
+                            width: wide-swipe.width;
+                            height: wide-swipe.height;
+                            content-height: main-content.preferred-height;
+                            main-content := VerticalLayout {
+                                width: main-col.width;
+                                padding-top: 16px;
+                                padding-bottom: 32px;
+                                spacing: 12px;
+                                alignment: start;
+                                wide-slot := PlayerSlot {
+                                    limit: main-col.height * 0.75;
+                                    radius: 12px;
+                                }
 
-                            TitleBlock {
-                                compact: false;
-                                expand <=> root.expand;
-                            }
-
-                            HorizontalLayout {
-                                spacing: 16px;
-                                UpInfo {
+                                TitleBlock {
                                     compact: false;
-                                    horizontal-stretch: 1;
-                                }
-
-                                QuickActions {
-                                    width: 4 * 74px;
-                                }
-                            }
-
-                            wide-tab-anchor := Rectangle { height: 45px; }
-
-                            if DetailFeed.offline: OfflineList { }
-                            if !DetailFeed.offline: TabPane {
-                                offset: wide-swipe.active-offset;
-                                if root.tab == 0: Intro {
-                                    padding-top: 4px;
                                     expand <=> root.expand;
                                 }
-                                if root.tab == 1: ReplyList { }
-                            }
-                        }
 
-                        PinnedHeader {
-                            x: main-content.x + wide-tab-anchor.x;
-                            width: wide-tab-anchor.width;
-                            height: wide-tab-anchor.height;
-                            anchor-y: main-content.y + wide-tab-anchor.y;
-                            content-y: main-col.content-y;
-                            background: Design.canvas;
-                            Tabs {
-                                compact: false;
-                                position: wide-swipe.position;
-                                current <=> root.tab;
-                            }
-                        }
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    UpInfo {
+                                        compact: false;
+                                        horizontal-stretch: 1;
+                                    }
 
-                        changed content-y => {
-                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                        }
-                        changed content-height => {
-                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                                    QuickActions {
+                                        width: 4 * 74px;
+                                    }
+                                }
+
+                                wide-tab-anchor := Rectangle { height: 45px; }
+
+                                if DetailFeed.offline: OfflineList { }
+                                if !DetailFeed.offline: TabPane {
+                                    offset: wide-swipe.active-offset;
+                                    if root.tab == 0: Intro {
+                                        padding-top: 4px;
+                                        expand <=> root.expand;
+                                    }
+                                    if root.tab == 1: ReplyList { }
+                                }
+                            }
+
+                            PinnedHeader {
+                                x: main-content.x + wide-tab-anchor.x;
+                                width: wide-tab-anchor.width;
+                                height: wide-tab-anchor.height;
+                                anchor-y: main-content.y + wide-tab-anchor.y;
+                                content-y: main-col.content-y;
+                                background: Design.canvas;
+                                Tabs {
+                                    compact: false;
+                                    position: wide-swipe.position;
+                                    current <=> root.tab;
+                                }
+                            }
+
+                            changed content-y => {
+                                root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                            }
+                            changed content-height => {
+                                root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                            }
                         }
                     }
                 }
@@ -1419,74 +1427,81 @@ export component DetailPage inherits Rectangle {
                 current: root.tab;
                 count: 2;
                 select(i) => { root.tab = i; }
-                single := ScrollView {
-                    width: narrow-swipe.width;
-                    height: narrow-swipe.height;
-                    content-height: single-content.preferred-height;
-                    single-content := VerticalLayout {
-                        width: single.width;
-                        alignment: start;
-                        narrow-slot := PlayerSlot {
-                            // 竖屏视频也给下方正文留出拖动入口，比例沿用基线。
-                            limit: root.portrait-layout ? min(max(root.width, root.height * 0.65),
-                                max(narrow-swipe.height - root.compact-player-height, self.width * 9 / 16)) : 9999px;
-                        }
-
-                        intro-col := VerticalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            padding-top: 12px;
-                            spacing: 12px;
-                            TitleBlock {
-                                compact: true;
-                                expand <=> root.expand;
+                PullToRefresh {
+                    available: root.tab == 1;
+                    edge-offset: narrow-slot.height;
+                    at-top: single.content-y >= -0.5px;
+                    refreshing: ReplyFeed.thread-open ? ReplyFeed.thread-phase == FeedPhase.loading : ReplyFeed.phase == FeedPhase.loading;
+                    refresh => { ReplyFeed.refresh(); }
+                    single := ScrollView {
+                        width: narrow-swipe.width;
+                        height: narrow-swipe.height;
+                        content-height: single-content.preferred-height;
+                        single-content := VerticalLayout {
+                            width: single.width;
+                            alignment: start;
+                            narrow-slot := PlayerSlot {
+                                // 竖屏视频也给下方正文留出拖动入口，比例沿用基线。
+                                limit: root.portrait-layout ? min(max(root.width, root.height * 0.65),
+                                    max(narrow-swipe.height - root.compact-player-height, self.width * 9 / 16)) : 9999px;
                             }
 
-                            UpInfo {
-                                compact: true;
-                            }
-
-                            QuickActions { }
-
-                            narrow-tab-anchor := Rectangle { height: 45px; }
-
-                            if DetailFeed.offline: OfflineList { }
-                            if !DetailFeed.offline: TabPane {
-                                offset: narrow-swipe.active-offset;
-                                if root.tab == 0: Intro {
-                                    padding-bottom: 20px;
+                            intro-col := VerticalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 12px;
+                                spacing: 12px;
+                                TitleBlock {
+                                    compact: true;
                                     expand <=> root.expand;
                                 }
-                                if root.tab == 0 && DetailFeed.show-related: RelatedList {
+
+                                UpInfo {
                                     compact: true;
-                                    padding-bottom: 32px;
                                 }
-                                if root.tab == 1: ReplyList { }
+
+                                QuickActions { }
+
+                                narrow-tab-anchor := Rectangle { height: 45px; }
+
+                                if DetailFeed.offline: OfflineList { }
+                                if !DetailFeed.offline: TabPane {
+                                    offset: narrow-swipe.active-offset;
+                                    if root.tab == 0: Intro {
+                                        padding-bottom: 20px;
+                                        expand <=> root.expand;
+                                    }
+                                    if root.tab == 0 && DetailFeed.show-related: RelatedList {
+                                        compact: true;
+                                        padding-bottom: 32px;
+                                    }
+                                    if root.tab == 1: ReplyList { }
+                                }
                             }
                         }
-                    }
 
-                    PinnedHeader {
-                        width: single-content.width;
-                        height: narrow-tab-anchor.height;
-                        anchor-y: intro-col.y + narrow-tab-anchor.y;
-                        top-inset: root.portrait-player ? narrow-fold.current-height : 0px;
-                        content-y: single.content-y;
-                        background: Design.canvas;
-                        Tabs {
-                            x: intro-col.x + narrow-tab-anchor.x;
-                            width: narrow-tab-anchor.width;
-                            compact: true;
-                            position: narrow-swipe.position;
-                            current <=> root.tab;
+                        PinnedHeader {
+                            width: single-content.width;
+                            height: narrow-tab-anchor.height;
+                            anchor-y: intro-col.y + narrow-tab-anchor.y;
+                            top-inset: root.portrait-player ? narrow-fold.current-height : 0px;
+                            content-y: single.content-y;
+                            background: Design.canvas;
+                            Tabs {
+                                x: intro-col.x + narrow-tab-anchor.x;
+                                width: narrow-tab-anchor.width;
+                                compact: true;
+                                position: narrow-swipe.position;
+                                current <=> root.tab;
+                            }
                         }
-                    }
 
-                    changed content-y => {
-                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                    }
-                    changed content-height => {
-                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        changed content-y => {
+                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        }
+                        changed content-height => {
+                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        }
                     }
                 }
             }

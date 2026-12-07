@@ -125,6 +125,10 @@ name = "kilikili-slint"
 path = "src/main.rs"
 test = false
 
+[[test]]
+name = "pull_to_refresh"
+path = "qa/pull_to_refresh.rs"
+
 [lints.rust]
 unsafe_code = "warn"
 

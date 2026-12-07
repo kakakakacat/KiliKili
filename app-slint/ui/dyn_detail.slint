@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 import { PinnedHeader } from "scroll_header.slint";
 import { TabStrip } from "tab_swipe.slint";
 // 动态详情页（#494，EPIC #353 模块 7），对应 Flutter `DynamicDetailPage` 与
@@ -498,45 +499,50 @@ export component DynDetailPage inherits Rectangle {
             }
 
             // 竖屏：一栏。滚动区常驻、只切 visible（`if` 里的名字外面调不到）。
-            single := ScrollView {
-                visible: DynDetail.phase == FeedPhase.ready && !wide;
-                width: body.width;
-                height: body.height;
-                content-height: single-content.preferred-height;
-                single-content := VerticalLayout {
-                    x: root.pad;
-                    width: single.width - 2 * root.pad;
-                    alignment: start;
-                    single-card := VerticalLayout {
-                        for r[i] in DynDetail.card: DynItem {
-                            item: r;
-                            tab: DynDetail.card-tab;
-                            index: i;
-                            // 卡片自带底部那条 8px 分隔带（基线竖屏 `isDetailPortraitW`）。
-                            detail: true;
+            PullToRefresh {
+                at-top: single.content-y >= -0.5px;
+                refreshing: DynDetail.tab == 0 ? DynDetail.repost-phase == FeedPhase.loading : DynDetail.tab == 2 ? DynDetail.like-phase == FeedPhase.loading : ReplyFeed.thread-open ? ReplyFeed.thread-phase == FeedPhase.loading : ReplyFeed.phase == FeedPhase.loading;
+                refresh => { if DynDetail.tab == 1 { ReplyFeed.refresh(); } else { DynDetail.retry-list(DynDetail.tab); } }
+                single := ScrollView {
+                    visible: DynDetail.phase == FeedPhase.ready && !wide;
+                    width: body.width;
+                    height: body.height;
+                    content-height: single-content.preferred-height;
+                    single-content := VerticalLayout {
+                        x: root.pad;
+                        width: single.width - 2 * root.pad;
+                        alignment: start;
+                        single-card := VerticalLayout {
+                            for r[i] in DynDetail.card: DynItem {
+                                item: r;
+                                tab: DynDetail.card-tab;
+                                index: i;
+                                // 卡片自带底部那条 8px 分隔带（基线竖屏 `isDetailPortraitW`）。
+                                detail: true;
+                            }
                         }
+
+                        Rectangle { height: navigation.preferred-height; }
+
+                        TabBody { }
                     }
 
-                    Rectangle { height: navigation.preferred-height; }
+                    PinnedHeader {
+                        x: single-content.x;
+                        width: single-content.width;
+                        height: navigation.preferred-height;
+                        anchor-y: single-card.height;
+                        content-y: single.content-y;
+                        background: Theme.surface;
+                        navigation := CommentNavigation { }
+                    }
 
-                    TabBody { }
-                }
-
-                PinnedHeader {
-                    x: single-content.x;
-                    width: single-content.width;
-                    height: navigation.preferred-height;
-                    anchor-y: single-card.height;
-                    content-y: single.content-y;
-                    background: Theme.surface;
-                    navigation := CommentNavigation { }
-                }
-
-                changed content-y => {
-                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                }
-                changed content-height => {
-                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    changed content-y => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    }
+                    changed content-height => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    }
                 }
             }
 
@@ -574,18 +580,23 @@ export component DynDetailPage inherits Rectangle {
                     horizontal-stretch: 40;
                     CommentNavigation { }
 
-                    side := ScrollView {
-                        vertical-stretch: 1;
-                        content-height: side-content.preferred-height;
-                        side-content := TabBody {
-                            width: side.width;
-                        }
+                    PullToRefresh {
+                        at-top: side.content-y >= -0.5px;
+                        refreshing: DynDetail.tab == 0 ? DynDetail.repost-phase == FeedPhase.loading : DynDetail.tab == 2 ? DynDetail.like-phase == FeedPhase.loading : ReplyFeed.thread-open ? ReplyFeed.thread-phase == FeedPhase.loading : ReplyFeed.phase == FeedPhase.loading;
+                        refresh => { if DynDetail.tab == 1 { ReplyFeed.refresh(); } else { DynDetail.retry-list(DynDetail.tab); } }
+                        side := ScrollView {
+                            vertical-stretch: 1;
+                            content-height: side-content.preferred-height;
+                            side-content := TabBody {
+                                width: side.width;
+                            }
 
-                        changed content-y => {
-                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                        }
-                        changed content-height => {
-                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                            changed content-y => {
+                                root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                            }
+                            changed content-height => {
+                                root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                            }
                         }
                     }
                 }

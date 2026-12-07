@@ -155,6 +155,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_expand(expand);
     ui.on_more(more);
     ui.on_retry(retry);
+    ui.on_refresh(refresh);
     ui.on_open_thread(open_thread);
     ui.on_close_thread(close_thread);
     ui.on_thread_more(thread_more);
@@ -349,6 +350,15 @@ pub fn main_error_code(oid: i64) -> Option<i64> {
         }
     })
     .flatten()
+}
+
+fn refresh() {
+    let thread = with_state(|s| s.thread.is_some()).unwrap_or(false);
+    if thread {
+        load_thread(true);
+    } else {
+        reload();
+    }
 }
 
 pub fn reload() {
@@ -623,6 +633,9 @@ fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, S
         s.thread_paging.end = page.is_end || s.thread_paging.next.is_empty();
         let now = clock();
         if first {
+            // 刷新成功后替换旧页；首屏失败仍可沿用原内容。
+            s.thread_items.set_vec(Vec::new());
+            s.thread_ents.clear();
             // 楼主那条用服务端这次给的（计数、内容可能比列表里的新）。
             let mut root = row(s, &page.root, now, true);
             root.face = ui.get_thread_root().face;

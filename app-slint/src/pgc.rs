@@ -114,6 +114,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         .map(|t| PgcTabView {
             visited: false,
             has_timeline: t.timeline,
+            refreshing: false,
             phase: FeedPhase::Loading,
             error: SharedString::default(),
             footer: FooterPhase::Idle,
@@ -214,6 +215,7 @@ fn start_index(i: usize, ticket: Ticket) {
         let tab = s.tabs.get(i)?.tab;
         update_view(s, i, |v| {
             if ticket.first {
+                v.refreshing = true;
                 // 已经有数据时刷新不清空列表，同 feeds.rs。
                 if v.phase != FeedPhase::Ready {
                     v.phase = FeedPhase::Loading;
@@ -265,6 +267,9 @@ fn finish_index(i: usize, ticket: Ticket, result: Result<Vec<CardData>, LoadErro
         };
         let model = tab.items.clone();
         let mut from = None;
+        if ticket.first && outcome != Outcome::Stale {
+            update_view(s, i, |v| v.refreshing = false);
+        }
         update_view(s, i, |v| match (outcome, result) {
             (Outcome::Replace, Ok(cards)) => {
                 model.set_vec(cards.into_iter().map(to_card).collect::<Vec<_>>());

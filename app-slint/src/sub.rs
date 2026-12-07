@@ -344,6 +344,7 @@ fn publish_subs(s: &State) {
     let ui = app.global::<Sub>();
     ui.set_items(ModelRc::from(s.subs.cards.clone()));
     ui.set_phase(s.subs.phase);
+    ui.set_refreshing(s.subs.loading && s.subs.footer != FooterPhase::Loading);
     ui.set_error(s.subs.error.as_str().into());
     ui.set_footer(s.subs.footer);
     ui.set_footer_error(s.subs.footer_error.as_str().into());
@@ -739,6 +740,7 @@ fn publish_videos(s: &State) {
     let ui = app.global::<SubDetail>();
     ui.set_items(ModelRc::from(s.videos.cards.clone()));
     ui.set_phase(s.videos.phase);
+    ui.set_refreshing(s.videos.loading && s.videos.footer != FooterPhase::Loading);
     ui.set_error(s.videos.error.as_str().into());
     ui.set_footer(s.videos.footer);
     ui.set_footer_error(s.videos.footer_error.as_str().into());

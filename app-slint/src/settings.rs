@@ -301,6 +301,7 @@ fn index(i: i32) -> Option<usize> {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Store>) {
     extra::install_tab_swipe(app, &store.settings());
+    extra::install_pull_refresh(app, &store.settings());
     let ui = app.global::<SettingsUi>();
     let cats: Vec<SettingCategory> = CATEGORIES
         .iter()

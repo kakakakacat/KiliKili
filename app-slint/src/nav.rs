@@ -526,6 +526,9 @@ pub fn back() {
         crate::download::panel::close();
         return;
     }
+    if page == VIDEO_PAGE && crate::episodes::close_panel() {
+        return;
+    }
     // 离线缓存各页的选项框、确认框与多选（#650）。
     if crate::download::pages::close_top(page) {
         return;

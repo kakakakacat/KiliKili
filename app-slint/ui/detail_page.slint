@@ -26,6 +26,7 @@ import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 import { FavPanelLayer, FavPanel } from "fav_panel.slint";
 import { DownloadPanelLayer, DownloadPanel } from "download_panel.slint";
+import { Episodes, EpisodeBottomSheet } from "episodes.slint";
 import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 
@@ -1517,6 +1518,7 @@ export component DetailPage inherits Rectangle {
                 border-radius: Player.fullscreen || !wide ? 0px : 12px;
                 clip: true;
                 audio-entry: true;
+                episode-bottom-sheet: Theme.touch && !wide && !Player.fullscreen;
                 listen-audio => {
                     DetailFeed.listen-audio();
                 }
@@ -1530,6 +1532,11 @@ export component DetailPage inherits Rectangle {
 
             // 收藏面板（#427）。
             if FavPanel.shown && !Player.fullscreen: FavPanelLayer {
+                width: body.width;
+                height: body.height;
+            }
+
+            if Episodes.panel-open && Theme.touch && !wide && !Player.fullscreen: EpisodeBottomSheet {
                 width: body.width;
                 height: body.height;
             }

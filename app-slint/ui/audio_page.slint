@@ -11,6 +11,7 @@
 // 复用 fav_panel.slint；「查看评论」是单独一页（`AudioReplyPage`，页号 101，
 // 基线 `MainReplyPage`），评论区复用 reply_list.slint。
 
+import { BottomSheet } from "bottom_sheet.slint";
 import { Slider, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { IconButton } from "popular_page.slint";
@@ -78,6 +79,7 @@ export global Audio {
     in property <bool> reach-end: true;
     // 打开播放列表时滚到第几项。
     in property <int> list-scroll;
+    in-out property <length> saved-list-y: 1px;
 
     out property <[string]> order-labels: ["无序", "正序", "倒序", "随机"];
     out property <[string]> repeat-labels: ["播完暂停", "顺序播放", "单个循环", "列表循环"];
@@ -613,33 +615,31 @@ component ListRow inherits Rectangle {
 }
 
 // 播放列表面板（基线 `_showPlaylist`，高度占 70%）。
-component PlaylistSheet inherits Sheet {
-    card-height: root.height * 0.7;
+component PlaylistSheet inherits BottomSheet {
+    scroll-start: root.handle-height;
+    scroll-height: list.height;
+    scroll-content-height: list.content-height;
+    scroll-y <=> list.content-y;
+    remember-scroll: true;
+    initial-scroll-y: -(Audio.list-scroll * 45px + (Audio.reach-start ? 0px : 45px));
+    saved-scroll-y <=> Audio.saved-list-y;
     dismiss => {
         Audio.close-list();
     }
     // Flickable 放进布局时最高只到内容高度，这里一律显式摆放。
     Rectangle {
-        x: root.body-x;
-        y: root.body-y;
-        width: root.body-width;
-        height: root.body-height;
         list := Flickable {
             x: 0;
             y: 0;
             width: parent.width;
-            height: parent.height - 46px;
+            height: max(0px, parent.height - 46px);
+            mouse-drag-pan-enabled: false;
             content-height: column.preferred-height;
             property <bool> near-end: self.height - self.content-y >= column.preferred-height - 145px;
             changed near-end => {
                 if self.near-end && !Audio.reach-end {
                     Audio.load-next();
                 }
-            }
-            init => {
-                self.content-y = -min(
-                    max(0px, column.preferred-height - self.height),
-                    Audio.list-scroll * 45px + (Audio.reach-start ? 0px : 45px));
             }
             column := VerticalLayout {
                 width: list.width;

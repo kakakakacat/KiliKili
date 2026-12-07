@@ -7,9 +7,10 @@
 // @ 与投票插进正文的样子都在 Rust（src/dyn_pub_extra.rs、
 // `bili_domain::dyn_pub_extra`），这里只摆放。
 //
-// 与基线的差别：两个底部面板固定高度（基线可拖到整屏）；投票选项的字超过
+// 与基线的差别：投票选项的字超过
 // 20 个时整行重建（Slint 的输入框没有限长，Rust 截断后重摆那一行）。
 
+import { BottomSheet } from "bottom_sheet.slint";
 import { LineEdit, ScrollView, Spinner, CheckBox, DatePickerPopup, TimePickerPopup } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { RoundIcon, PillButton, OptionMenu } from "dyn_publish.slint";
@@ -54,6 +55,9 @@ export global DynPubExtra {
     in property <[DynTopicRow]> topic-rows;
     // 盯着它变：搜索换了词，列表回到顶上。
     in property <int> scroll-token;
+    in property <bool> topic-has-more;
+    in-out property <length> mention-scroll-y;
+    in-out property <length> topic-scroll-y;
 
     callback keyword-edited(string);
     callback reload();
@@ -204,41 +208,26 @@ component SheetState inherits Rectangle {
 
 // @ 提及 / 选择话题的底部面板（基线 `DynMentionPanel` / `SelectTopicPanel`，
 // `showModalBottomSheet` 初始 65% 高）。
-export component DynPubSheet inherits Rectangle {
-    background: #00000052;
-    TouchArea {
-        clicked => {
-            DynPubExtra.sheet-close();
-        }
-    }
+export component DynPubSheet inherits BottomSheet {
+    initial-height: max(320px, root.height * 0.65);
+    panel-width-limit: 600px;
+    scroll-start: root.handle-height + body.y;
+    scroll-height: DynPubExtra.phase == 1 ? list.visible-height : 0px;
+    scroll-content-height: list.content-height;
+    scroll-y <=> list.content-y;
+    dismiss => { DynPubExtra.sheet-close(); }
+
+    property <bool> restoring: true;
+    property <length> reopen-y: DynPubExtra.sheet == 1 ? DynPubExtra.mention-scroll-y
+        : DynPubExtra.topic-scroll-y;
 
     property <int> scroll-token: DynPubExtra.scroll-token;
     changed scroll-token => {
-        list.content-y = 0;
+        list.content-y = 0px;
     }
 
-    sheet := Rectangle {
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height;
-        width: min(root.width, 600px);
-        height: max(320px, root.height * 0.65);
-        border-top-left-radius: 18px;
-        border-top-right-radius: 18px;
-        background: Theme.surface-container-low;
-        clip: true;
-        TouchArea { }
+    Rectangle {
         VerticalLayout {
-            // 拖动条（只是样子）。
-            Rectangle {
-                height: 35px;
-                Rectangle {
-                    width: 32px;
-                    height: 3px;
-                    border-radius: 2px;
-                    background: Theme.outline;
-                }
-            }
-
             HorizontalLayout {
                 padding-left: 16px;
                 padding-right: 16px;
@@ -248,10 +237,61 @@ export component DynPubSheet inherits Rectangle {
                 }
             }
 
-            Rectangle {
+            body := Rectangle {
                 vertical-stretch: 1;
                 list := ScrollView {
                     visible: DynPubExtra.phase == 1;
+                    property <bool> near-end: -self.content-y + self.visible-height + 220px >= self.content-height;
+                    function load-next-if-needed() {
+                        if self.near-end && DynPubExtra.sheet == 2 && DynPubExtra.phase == 1
+                            && DynPubExtra.topic-has-more {
+                            DynPubExtra.topic-more();
+                        }
+                    }
+                    changed near-end => { self.load-next-if-needed(); }
+                    changed content-y => {
+                        if !root.restoring && DynPubExtra.phase == 1 && DynPubExtra.keyword == "" {
+                            if DynPubExtra.sheet == 1 {
+                                DynPubExtra.mention-scroll-y = self.content-y;
+                            } else if DynPubExtra.sheet == 2 {
+                                DynPubExtra.topic-scroll-y = self.content-y;
+                            }
+                        }
+                    }
+                    Timer {
+                        interval: 1ms;
+                        running: DynPubExtra.phase == 1 && root.restoring;
+                        triggered => {
+                            self.running = false;
+                            list.restore-scroll();
+                        }
+                    }
+                    changed content-height => {
+                        if DynPubExtra.phase == 1 && root.restoring {
+                            self.restore-scroll();
+                        } else {
+                            self.load-next-if-needed();
+                        }
+                    }
+                    function restore-scroll() {
+                        let distance = max(0px, self.content-height - self.visible-height);
+                        if DynPubExtra.keyword == "" && -root.reopen-y > distance
+                            && DynPubExtra.sheet == 2 && DynPubExtra.topic-has-more {
+                            DynPubExtra.topic-more();
+                        } else {
+                            self.content-y = DynPubExtra.keyword == "" ? clamp(root.reopen-y, -distance, 0px) : 0px;
+                            root.restoring = false;
+                            self.load-next-if-needed();
+                        }
+                    }
+                    property <bool> topic-has-more: DynPubExtra.topic-has-more;
+                    changed topic-has-more => {
+                        if DynPubExtra.phase == 1 && root.restoring {
+                            self.restore-scroll();
+                        } else {
+                            self.load-next-if-needed();
+                        }
+                    }
                     if DynPubExtra.sheet == 1: VerticalLayout {
                         width: list.visible-width;
                         for r[i] in DynPubExtra.mention-rows: Rectangle {
@@ -315,11 +355,6 @@ export component DynPubSheet inherits Rectangle {
                         for t[i] in DynPubExtra.topic-rows: Rectangle {
                             height: 58px;
                             background: topic-touch.has-hover ? Theme.hover-fill : transparent;
-                            init => {
-                                if i == DynPubExtra.topic-rows.length - 1 {
-                                    DynPubExtra.topic-more();
-                                }
-                            }
                             topic-touch := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => {

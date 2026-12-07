@@ -9,6 +9,7 @@
 // 和 Flutter 的差别：分组排序是拖动，这里每行「上移 / 下移」（同 #425 收藏夹
 // 排序）。取数、提交、人数增减、按钮文案都在 Rust（src/follow_tags.rs、
 // `bili_domain::mine`），这里只摆放、把点击交回去。
+import { BottomSheet } from "bottom_sheet.slint";
 import { Spinner, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
@@ -60,6 +61,7 @@ export global FollowTags {
 
     // 设置关注分组面板。
     in property <bool> panel-shown;
+    in-out property <length> panel-scroll-y;
     in property <FeedPhase> panel-phase: FeedPhase.loading;
     in property <string> panel-error;
     in property <[GroupRow]> panel-rows;
@@ -240,25 +242,19 @@ component TagRow inherits Rectangle {
 
 // 「设置关注分组」底部面板（基线 `GroupPanel`，从「已关注」菜单的「设置分组」
 // 打开）。叠层 + 吞点击，挂在窗口最上层，详情页与个人空间也能用。
-export component GroupPanelLayer inherits Rectangle {
-    background: #00000052;
-    TouchArea {
-        clicked => {
-            FollowTags.panel-close();
-        }
-    }
+export component GroupPanelLayer inherits BottomSheet {
+    corner-radius: 28px;
+    scroll-start: root.handle-height + sheet.body-y;
+    scroll-height: list.visible-height;
+    scroll-ready: FollowTags.panel-phase == FeedPhase.ready;
+    scroll-gesture-enabled: root.scroll-ready;
+    remember-scroll: true;
+    saved-scroll-y <=> FollowTags.panel-scroll-y;
+    scroll-content-height: list.content-height;
+    scroll-y <=> list.content-y;
+    dismiss => { FollowTags.panel-close(); }
 
     sheet := Rectangle {
-        width: min(root.width, 640px);
-        height: root.height * 0.7;
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height;
-        border-top-left-radius: 28px;
-        border-top-right-radius: 28px;
-        background: Theme.surface-container-low;
-        clip: true;
-        TouchArea { }
-
         // 顶栏
         Rectangle {
             x: 4px;
@@ -330,7 +326,7 @@ export component GroupPanelLayer inherits Rectangle {
 
         property <length> body-y: 56px;
         property <length> foot-h: 61px;
-        property <length> body-h: sheet.height - body-y - foot-h;
+        property <length> body-h: max(0px, sheet.height - body-y - foot-h);
         property <length> row-h: 56px;
 
         if FollowTags.panel-phase == FeedPhase.loading: Rectangle {
@@ -366,7 +362,8 @@ export component GroupPanelLayer inherits Rectangle {
             }
         }
 
-        if FollowTags.panel-phase == FeedPhase.ready: ScrollView {
+        list := ScrollView {
+            visible: FollowTags.panel-phase == FeedPhase.ready;
             x: 0;
             y: body-y;
             width: sheet.width;

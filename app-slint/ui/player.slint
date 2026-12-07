@@ -235,6 +235,7 @@ export component VideoPlayer inherits Rectangle {
     callback back();
     // 「听音频」（#654，基线视频顶栏的耳机按钮：稿件、非全屏才有）。由详情页给。
     in property <bool> audio-entry: false;
+    in property <bool> episode-bottom-sheet;
     callback listen-audio();
 
     background: black;
@@ -410,6 +411,10 @@ export component VideoPlayer inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
+            if Episodes.panel-open && (event.text == Key.Escape || event.text == Key.Back) {
+                Episodes.panel-open = false;
+                return accept;
+            }
             // 「启用键盘控制」关着时播放器不认任何按键（基线不包 `PlayerFocus`）。
             if !Player.keyboard-control {
                 return reject;
@@ -848,7 +853,7 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
-    if Episodes.panel-open: EpisodePanel { }
+    if Episodes.panel-open && !root.episode-bottom-sheet: EpisodePanel { }
 
     // 点里面的投票按钮不能关弹窗（要切到投票菜单），关由列表自己调 close。
     sponsor-popup := PopupWindow {

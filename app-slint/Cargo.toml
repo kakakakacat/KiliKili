@@ -118,6 +118,10 @@ slint-build = "~1.19"
 name = "reply_text"
 path = "qa/reply_text.rs"
 
+[[test]]
+name = "bottom_sheet"
+path = "qa/bottom_sheet.rs"
+
 [lints.rust]
 unsafe_code = "warn"
 

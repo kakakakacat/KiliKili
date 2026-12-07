@@ -290,6 +290,7 @@ fn reset_ui(s: &mut State, app: &AppWindow) {
     g.set_duration_text(SharedString::new());
     g.set_cover(Image::default());
     g.set_owner_avatar(Image::default());
+    g.set_saved_list_y(1.0);
     g.set_list_open(false);
     g.set_settings_open(false);
     g.set_order(i32::try_from(AudioListOrder::default().index()).unwrap_or(1));

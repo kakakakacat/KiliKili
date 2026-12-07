@@ -28,6 +28,7 @@ struct State {
     window: Weak<AppWindow>,
     /// 面板正摆着哪一层（点选时按它换集）。
     panel: Option<EpisodeLevel>,
+    panel_identity: Option<String>,
     /// 已经排了一次刷新、还没跑。
     scheduled: bool,
 }
@@ -50,6 +51,7 @@ pub fn install(app: &AppWindow) {
     STATE.set(Some(State {
         window: app.as_weak(),
         panel: None,
+        panel_identity: None,
         scheduled: false,
     }));
 }
@@ -310,7 +312,22 @@ fn fill_panel(app: &AppWindow, ctx: &Context) {
     ui.set_panel_title(format!("{title}（{count}）").into());
     ui.set_rows(ModelRc::new(VecModel::from(rows)));
     ui.set_current(current.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
-    with_state(|s| s.panel = level);
+    let identity = match level {
+        Some(EpisodeLevel::PlayAll) => ctx.list.as_ref().and_then(|l| l.items.first()),
+        Some(EpisodeLevel::Season) => ctx.detail.season.as_ref().and_then(|l| l.first()),
+        _ => None,
+    }
+    .map_or_else(|| ctx.detail.bvid.clone(), |(_, bvid)| bvid.clone());
+    let changed = with_state(|s| {
+        let changed = s.panel != level || s.panel_identity.as_ref() != Some(&identity);
+        s.panel = level;
+        s.panel_identity = Some(identity);
+        changed
+    })
+    .unwrap_or(false);
+    if changed {
+        ui.set_saved_scroll_y(1.0);
+    }
 }
 
 fn open_panel() {
@@ -324,6 +341,20 @@ fn open_panel() {
     fill_panel(&app, &ctx);
     let ui = app.global::<Episodes>();
     ui.set_panel_open(true);
+}
+
+/// 返回键先关选集，保留其列表位置。
+pub fn close_panel() -> bool {
+    let window = with_state(|s| s.window.clone());
+    let Some(app) = window.and_then(|w| w.upgrade()) else {
+        return false;
+    };
+    let ui = app.global::<Episodes>();
+    if !ui.get_panel_open() {
+        return false;
+    }
+    ui.set_panel_open(false);
+    true
 }
 
 /// 面板里点了第 `i` 条：原地换过去（基线 `onChangeEpisode`），关掉面板。

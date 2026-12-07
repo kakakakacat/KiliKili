@@ -177,6 +177,7 @@ pub fn open(area_id: i64, parent_id: i64, parent_name: &str) {
             ui.set_current_tab(0);
             ui.set_cells(ModelRc::default());
             ui.set_menu_open(false);
+            ui.set_menu_scroll_y(0.0);
             ui.set_first_frame(false);
             ui.set_items(ModelRc::default());
             ui.set_tags(ModelRc::default());

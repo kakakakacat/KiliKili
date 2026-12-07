@@ -99,6 +99,8 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
                     "sans-serif".into(),
                     size,
                     0,
+                    false,
+                    "".into(),
                 );
                 // Slint preferred-width 向上取整；排字仍保留浮点推进宽度。
                 let actual: f32 = flow.runs.iter().map(|r| r.width).sum();
@@ -157,6 +159,8 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
         "sans-serif".into(),
         14.,
         0,
+        false,
+        "".into(),
     );
     for run in wide
         .runs
@@ -210,7 +214,7 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
     let _ = app.get_text_height();
     let flow =
         app.global::<ReplyTextEngine>()
-            .invoke_layout(rtl, 320., 0, "sans-serif".into(), 14., 0);
+            .invoke_layout(rtl, 320., 0, "sans-serif".into(), 14., 0, false, "".into());
     for run in flow.runs.iter() {
         hits.borrow_mut().clear();
         click(
@@ -253,6 +257,8 @@ fn real_text_metrics_and_clicks_survive_reflow_and_preview_clipping() {
         "sans-serif".into(),
         14.,
         0,
+        false,
+        "".into(),
     );
     let pic = flow
         .runs

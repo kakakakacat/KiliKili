@@ -173,6 +173,8 @@ component FeedRow inherits Rectangle {
         if item.has-content: ReplyText {
             spans: item.content;
             max-lines: root.content-lines;
+            // 基线 `maxLines: 3, overflow: ellipsis`（#718）。
+            ellipsis: true;
             font-size: 14px;
             text-color: root.content-lines > 0 ? Theme.outline : Theme.on-surface;
         }

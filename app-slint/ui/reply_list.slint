@@ -308,26 +308,19 @@ export component ReplyItem inherits Rectangle {
                 wrap: word-wrap;
             }
 
-            msg := ReplyText {
+            ReplyText {
                 spans: item.message;
                 font-size: 14px;
                 // 只有根评论列表折叠（基线 `replyLevel == 1`）。
                 max-lines: root.list == 0 && !item.expanded ? ReplyFeed.max-lines : 0;
+                // 截断时最后一行以「…查看更多」收尾（#718）。
+                ellipsis: true;
+                more-text: "查看更多";
                 link(url) => {
                     ReplyFeed.link(url);
                 }
-            }
-
-            // 基线 `TextMore` 把「查看更多」接在最后一行末尾，这里单独一行。
-            if msg.truncated: Text {
-                text: "查看更多";
-                color: Theme.primary;
-                font-size: 14px;
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        ReplyFeed.expand(root.index);
-                    }
+                more => {
+                    ReplyFeed.expand(root.index);
                 }
             }
 
@@ -392,6 +385,8 @@ export component ReplyItem inherits Rectangle {
                         spans: p.text;
                         font-size: 14px;
                         max-lines: 2;
+                        // 基线楼中楼预览 `TextEllipsis.rich`（#718）。
+                        ellipsis: true;
                         link(url) => {
                             ReplyFeed.link(url);
                         }

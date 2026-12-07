@@ -83,7 +83,7 @@ pub fn install(app: &AppWindow) {
     };
     let mut shaping = parley::LayoutContext::<()>::new();
     app.global::<ReplyTextEngine>().on_layout(
-        move |spans, width, max_lines, family, size, align| {
+        move |spans, width, max_lines, family, size, align, ellipsis, more| {
             let spans = spans
                 .iter()
                 .enumerate()
@@ -112,10 +112,15 @@ pub fn install(app: &AppWindow) {
                 })
                 .collect();
             let mut cache = std::collections::HashMap::new();
-            let mut flow = layout(
+            let tail = Tail {
+                ellipsis,
+                more: more.into(),
+            };
+            let mut flow = layout_with_tail(
                 spans,
                 width,
                 usize::try_from(max_lines).unwrap_or(0),
+                &tail,
                 |text, bold| {
                     *cache.entry((text.to_owned(), bold)).or_insert_with(|| {
                         use parley::style::{FontFamily, FontFamilyName, GenericFamily};
@@ -168,6 +173,7 @@ pub fn install(app: &AppWindow) {
                             height: r.height,
                             hit_width: r.hit_width,
                             hit_x: r.hit_x,
+                            more: r.more,
                             emote: r
                                 .span
                                 .emote
@@ -356,6 +362,8 @@ pub struct Run {
     pub hit_x: f32,
     pub rtl: bool,
     pub source_start: usize,
+    /// 截断尾巴里可点的尾链（「查看更多」，#718）。
+    pub more: bool,
 }
 
 #[derive(Debug, Default)]
@@ -367,12 +375,51 @@ pub struct Flow {
     pub truncated: bool,
 }
 
+/// 省略号（基线 `paragraph_ellipsis.dart` 的 `_kEllipsis`）。
+pub const ELLIPSIS: &str = "\u{2026}";
+
+/// 截断尾巴（#718）：被 `max_lines` 截掉时接在最后一行末尾，不截断时不出现。
+///
+/// 规则：
+/// - 尾巴 = 「…」（`ellipsis`）+ 可点的尾链（`more`，如「查看更多」），两者都用
+///   默认字重，宽度与正文走同一个 `measure`；
+/// - 最后一行放不下尾巴时，按断点从行尾往回退：每次去掉最后一个断行单元（与
+///   常规折行同一套 Unicode 断点；超宽单元已按字素拆开，就按字素退），直到
+///   「行尾可见宽度 + 尾巴」不超过行宽，或这一行退空；
+/// - 尾巴接在行尾可见内容之后（不算行尾的折行空白），行退空时从行首开始；
+///   尾巴本身比行宽还宽时从行首开始、超出部分裁掉；
+/// - 退掉表情后这一行按剩下的内容重算行高。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tail {
+    /// 末尾画「…」（基线 `TextEllipsis` / `maxLines + ellipsis`）。
+    pub ellipsis: bool,
+    /// 省略号之后的尾链文字（基线 `TextMore` 的「查看更多」），空串不接。
+    pub more: String,
+}
+
+impl Tail {
+    fn is_empty(&self) -> bool {
+        !self.ellipsis && self.more.is_empty()
+    }
+}
+
 /// 每个输出都是单行 Text，命中宽度不包含尾随空白。
 /// `measure` 由宿主提供真实字体度量，单测可传确定性的度量函数。
 pub fn layout(
     spans: Vec<Span>,
     width: f32,
     max_lines: usize,
+    measure: impl FnMut(&str, bool) -> (f32, f32),
+) -> Flow {
+    layout_with_tail(spans, width, max_lines, &Tail::default(), measure)
+}
+
+/// 同 [`layout`]，截断时按 [`Tail`] 的规则在最后一行末尾接尾巴（#718）。
+pub fn layout_with_tail(
+    spans: Vec<Span>,
+    width: f32,
+    max_lines: usize,
+    tail: &Tail,
     mut measure: impl FnMut(&str, bool) -> (f32, f32),
 ) -> Flow {
     use unicode_segmentation::UnicodeSegmentation;
@@ -394,6 +441,11 @@ pub fn layout(
     };
     let mut x = 0.;
     let mut line = 0;
+    // 每个片段所属的断行单元（与 `flow.runs` 一一对应），尾巴按它回退断点。
+    let mut unit_of: Vec<usize> = Vec::new();
+    let mut unit_id = 0;
+    // 各段的起始片段下标与全文：视觉顺序等截断尾巴回退完再排。
+    let mut paragraph_texts: Vec<(usize, String)> = Vec::new();
     for (paragraph_index, spans) in paragraphs.into_iter().enumerate() {
         if paragraph_index > 0 {
             x = 0.;
@@ -414,6 +466,7 @@ pub fn layout(
                 vec![unit]
             };
             for unit in units {
+                unit_id += 1;
                 let mut piece_offset = source_offset;
                 source_offset += unit.iter().map(|s| s.text.len()).sum::<usize>();
                 let w = visible_width(&unit, &mut measure);
@@ -443,14 +496,84 @@ pub fn layout(
                         hit_x: 0.,
                         rtl: false,
                         source_start,
+                        more: false,
                     });
+                    unit_of.push(unit_id);
                     x += w;
                 }
             }
         }
-        let paragraph_runs = flow.runs.split_off(run_start);
-        flow.runs
-            .extend(visual_order(paragraph_runs, &text, width, &mut measure));
+        paragraph_texts.push((run_start, text));
+    }
+    let tail = if flow.truncated && max_lines > 0 && !tail.is_empty() {
+        Some(tail)
+    } else {
+        None
+    };
+    let last_line = max_lines.saturating_sub(1) as f32;
+    let ellipsis_width = match tail {
+        Some(t) if t.ellipsis => measure(ELLIPSIS, false).0,
+        _ => 0.,
+    };
+    let more_width = match tail {
+        Some(t) if !t.more.is_empty() => measure(&t.more, false).0,
+        _ => 0.,
+    };
+    if tail.is_some() {
+        // 截断后不再排任何片段，最后一行一定在 `flow.runs` 末尾。
+        while let Some(end) = flow.runs.last().filter(|r| r.y == last_line) {
+            if end.x + end.hit_width + ellipsis_width + more_width <= width + 0.01 {
+                break;
+            }
+            let unit = unit_of.last().copied();
+            while flow.runs.last().is_some_and(|r| r.y == last_line)
+                && unit_of.last().copied() == unit
+            {
+                flow.runs.pop();
+                unit_of.pop();
+            }
+        }
+    }
+    let mut logical = std::mem::take(&mut flow.runs);
+    let mut ordered = Vec::with_capacity(paragraph_texts.len());
+    for (start, text) in paragraph_texts.into_iter().rev() {
+        let part = logical.split_off(start.min(logical.len()));
+        ordered.push(visual_order(part, &text, width, &mut measure));
+    }
+    flow.runs = ordered.into_iter().rev().flatten().collect();
+    if let Some(tail) = tail {
+        let end = flow
+            .runs
+            .iter()
+            .filter(|r| r.y == last_line)
+            .map(|r| r.x + r.hit_x + r.hit_width)
+            .fold(0., f32::max);
+        let mut x = end.min((width - ellipsis_width - more_width).max(0.));
+        for (text, w, more) in [
+            (ELLIPSIS, ellipsis_width, false),
+            (tail.more.as_str(), more_width, true),
+        ] {
+            if text.is_empty() || w <= 0. {
+                continue;
+            }
+            let w = w.min((width - x).max(0.));
+            flow.runs.push(Run {
+                span: Span {
+                    text: text.into(),
+                    ..Span::default()
+                },
+                x,
+                y: last_line,
+                width: w,
+                height: line_height,
+                hit_width: w,
+                hit_x: 0.,
+                rtl: false,
+                source_start: 0,
+                more,
+            });
+            x += w;
+        }
     }
     let lines = if max_lines > 0 {
         (line + 1).min(max_lines)
@@ -565,6 +688,7 @@ fn visual_order(
                     hit_x: if rtl { w - hit_width } else { 0. },
                     rtl,
                     source_start: range.start,
+                    more: false,
                 });
                 x += w;
             }
@@ -661,6 +785,161 @@ mod tests {
         assert!(layout(three(), 100., 2, measure).truncated);
         assert!(!layout(three(), 100., 3, measure).truncated);
         assert!(!layout(three(), 100., 0, measure).truncated);
+    }
+
+    fn more_tail() -> Tail {
+        Tail {
+            ellipsis: true,
+            more: "查看更多".into(),
+        }
+    }
+
+    fn line_texts(flow: &Flow, y: f32) -> Vec<&str> {
+        flow.runs
+            .iter()
+            .filter(|r| r.y == y)
+            .map(|r| r.span.text.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn tail_follows_the_last_line_only_when_truncated() {
+        let flow = layout_with_tail(
+            vec![plain(
+                "a
+b
+c",
+            )],
+            100.,
+            2,
+            &more_tail(),
+            measured,
+        );
+        assert!(flow.truncated);
+        assert_eq!(line_texts(&flow, 20.), ["b", ELLIPSIS, "查看更多"]);
+        let dots = &flow.runs[flow.runs.len() - 2];
+        let more = flow.runs.last().expect("应有尾链");
+        assert_eq!((dots.x, dots.more), (10., false));
+        assert_eq!((more.x, more.width, more.hit_width), (20., 40., 40.));
+        assert!(more.more && more.span.link.is_empty());
+        assert_eq!(flow.height, 40.);
+
+        let full = layout_with_tail(
+            vec![plain(
+                "a
+b",
+            )],
+            100.,
+            2,
+            &more_tail(),
+            measured,
+        );
+        assert!(!full.truncated);
+        assert!(full.runs.iter().all(|r| !r.more && r.span.text != ELLIPSIS));
+        let unlimited = layout_with_tail(
+            vec![plain(
+                "a
+b
+c",
+            )],
+            100.,
+            0,
+            &more_tail(),
+            measured,
+        );
+        assert!(unlimited.runs.iter().all(|r| !r.more));
+    }
+
+    #[test]
+    fn tail_falls_back_to_the_previous_break_when_it_does_not_fit() {
+        // 宽 80：首行「ab cd ef 」，「gh」折到第二行被截掉；尾巴「…更多」宽 30，
+        // 「ef」后放不下，退到「cd 」之后。
+        let tail = Tail {
+            ellipsis: true,
+            more: "更多".into(),
+        };
+        let flow = layout_with_tail(vec![plain("ab cd ef gh")], 80., 1, &tail, measured);
+        assert!(flow.truncated);
+        assert_eq!(line_texts(&flow, 0.), ["ab ", "cd ", ELLIPSIS, "更多"]);
+        let dots = &flow.runs[2];
+        assert_eq!(dots.x, 50., "尾巴接在可见内容之后，不算行尾空白");
+        assert!(flow.runs.iter().all(|r| r.x + r.width <= 80.01));
+    }
+
+    #[test]
+    fn tail_falls_back_by_grapheme_inside_an_overwide_link() {
+        let flow = layout_with_tail(
+            vec![Span {
+                text: "abcdefghij".into(),
+                link: "kk:7".into(),
+                ..Span::default()
+            }],
+            60.,
+            1,
+            &more_tail(),
+            measured,
+        );
+        // 尾巴宽 50，只剩一个字素的位置。
+        assert_eq!(line_texts(&flow, 0.), ["a", ELLIPSIS, "查看更多"]);
+        assert_eq!(flow.runs[0].span.link, "kk:7");
+        assert!(flow.runs.iter().all(|r| r.x + r.width <= 60.01));
+    }
+
+    #[test]
+    fn tail_drops_an_emote_that_leaves_no_room_and_shrinks_the_line() {
+        let tail = Tail {
+            ellipsis: true,
+            more: String::new(),
+        };
+        let flow = layout_with_tail(
+            vec![
+                plain("ab"),
+                Span::emote("u".into(), 30.),
+                plain(
+                    "
+c",
+                ),
+            ],
+            50.,
+            1,
+            &tail,
+            measured,
+        );
+        assert!(flow.runs.iter().all(|r| r.span.emote.is_none()));
+        assert_eq!(line_texts(&flow, 0.), ["ab", ELLIPSIS]);
+        assert_eq!(flow.runs[1].x, 20.);
+        assert_eq!(flow.height, 20., "表情退掉后行高回到文字行高");
+    }
+
+    #[test]
+    fn tail_starts_an_empty_last_line_and_is_clipped_when_too_wide() {
+        // 最后一行是空行（基线 `RenderParagraphEllipsis` 专门补画的情形）。
+        let flow = layout_with_tail(
+            vec![plain(
+                "a
+
+b",
+            )],
+            100.,
+            2,
+            &more_tail(),
+            measured,
+        );
+        assert_eq!(line_texts(&flow, 20.), [ELLIPSIS, "查看更多"]);
+        assert_eq!(flow.runs[1].x, 0.);
+        // 尾巴比行宽还宽：从行首开始，超出部分裁掉。
+        let narrow = layout_with_tail(
+            vec![plain(
+                "a
+b",
+            )],
+            30.,
+            1,
+            &more_tail(),
+            measured,
+        );
+        assert_eq!(line_texts(&narrow, 0.), [ELLIPSIS, "查看更多"]);
+        assert!(narrow.runs.iter().all(|r| r.x + r.width <= 30.01));
     }
 
     fn plain(text: &str) -> Span {

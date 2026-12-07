@@ -44,11 +44,14 @@ export struct SpaceShopCard {
 }
 
 export global SpaceTabs {
+    callback refresh();
     // 当前标签是这四个之一。
     in property <bool> active;
     // 0 收藏、1 追番、2 课堂、3 小店。
     in property <int> kind;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
+    in property <bool> refreshing;
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;

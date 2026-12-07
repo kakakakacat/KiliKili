@@ -13,6 +13,7 @@ import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 
 export global LiveFollow {
+    callback refresh();
     in property <string> title: "关注直播";
     in property <[VideoCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
@@ -40,6 +41,9 @@ export component LiveFollowPage inherits Rectangle {
         }
 
         FeedGrid {
+            pull-enabled: true;
+            refreshing: LiveFollow.phase == FeedPhase.loading;
+            refresh => { LiveFollow.refresh(); }
             // 基线 gridDelegate：主轴与交叉轴都是 Style.cardSpace（8）。
             main-spacing: 8px;
             cross-spacing: 8px;

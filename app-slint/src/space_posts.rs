@@ -296,6 +296,11 @@ pub fn load_more() {
     load(false);
 }
 
+/// 下拉刷新（空间页经 `SpaceVideo.refresh` 调来）：从头取，已有卡片留到新数据回来。
+pub fn refresh() {
+    load(true);
+}
+
 fn retry() {
     let fresh = with_state(|s| {
         let list = current(s)?;
@@ -701,6 +706,7 @@ fn publish(s: &mut State, cards: bool) {
     ui.set_active(true);
     ui.set_kind(list.kind.index());
     ui.set_phase(list.phase);
+    ui.set_refreshing(list.loading && list.footer != FooterPhase::Loading);
     ui.set_error(list.error.as_str().into());
     ui.set_footer(list.footer);
     ui.set_footer_error(list.footer_error.as_str().into());

@@ -249,6 +249,7 @@ impl From<LiveFollowSection> for FollowStrip {
 trait FeedUi {
     fn phase(&self) -> FeedPhase;
     fn set_phase(&self, p: FeedPhase);
+    fn set_refreshing(&self, active: bool);
     fn set_error(&self, e: SharedString);
     fn set_footer(&self, f: FooterPhase);
     fn set_footer_error(&self, e: SharedString);
@@ -262,6 +263,9 @@ macro_rules! feed_ui {
             }
             fn set_phase(&self, p: FeedPhase) {
                 $t::set_phase(self, p);
+            }
+            fn set_refreshing(&self, active: bool) {
+                $t::set_refreshing(self, active);
             }
             fn set_error(&self, e: SharedString) {
                 $t::set_error(self, e);
@@ -303,6 +307,9 @@ impl FeedUi for RankZoneUi {
     }
     fn set_phase(&self, p: FeedPhase) {
         self.update(|z| z.phase = p);
+    }
+    fn set_refreshing(&self, active: bool) {
+        self.update(|z| z.refreshing = active);
     }
     fn set_error(&self, e: SharedString) {
         self.update(|z| z.error = e);
@@ -385,6 +392,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         .map(|(z, feed)| RankZoneView {
             label: z.label.into(),
             visited: false,
+            refreshing: false,
             phase: FeedPhase::Loading,
             error: SharedString::default(),
             footer: FooterPhase::Idle,
@@ -729,6 +737,7 @@ fn start(job: Job) {
     if let Some(app) = window.upgrade() {
         with_ui(&app, job.kind, |ui| {
             if job.ticket.first {
+                ui.set_refreshing(true);
                 // 已经有数据时刷新不清空列表：保持原样直到新数据回来，与下拉
                 // 刷新的观感一致；只有从没成功过（或上次失败）才显示骨架。
                 if ui.phase() != FeedPhase::Ready {
@@ -1017,6 +1026,9 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
             s.live_sel.rooms.clear();
             s.live_sel.covers.clear();
             s.live_sel.feedback.clear();
+        }
+        if job.ticket.first && outcome != Outcome::Stale {
+            with_ui(&app, job.kind, |ui| ui.set_refreshing(false));
         }
         with_ui(&app, job.kind, |ui| match (outcome, result) {
             (Outcome::Stale, _) => {}

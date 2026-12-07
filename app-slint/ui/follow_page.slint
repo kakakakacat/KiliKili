@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 关注列表、关注搜索与粉丝列表（#429，EPIC #351 模块 5）。照 Flutter
 // `FollowPage`（顶部按分组分标签、每组一列用户、右下角「最近关注 / 最常访问」
@@ -29,6 +30,7 @@ export struct FollowCard {
 }
 
 export global Follow {
+    in property <bool> refreshing;
     in property <string> title;
     in property <bool> owner;
     // 分组标签（含人数）；只有看自己的关注、分组取到了才有。
@@ -91,6 +93,7 @@ export global FollowSearch {
 }
 
 export global Fans {
+    in property <bool> refreshing;
     in property <string> title;
     in property <bool> owner;
     in property <[FollowCard]> items;
@@ -233,7 +236,9 @@ export component UserRow inherits Rectangle {
 // 用户列表：骨架、错误 / 空态、到底加载、页脚。`max-cell-w` 是每格的最大宽度
 // （基线粉丝页 `SliverGridDelegateWithMaxCrossAxisExtent(smallCardWidth * 2)`；
 // 关注页是单列，给一个够大的值）。行高固定 66，不用 ListView 也能自算高度。
-export component UserGrid inherits Rectangle {
+export component UserGrid inherits PullToRefresh {
+    available: false;
+    at-top: !list.visible || list.content-y >= -1px;
     in property <int> count;
     in property <length> max-cell-w: 100000px;
     in property <FeedPhase> phase;
@@ -453,6 +458,9 @@ export component FollowPage inherits Rectangle {
             ActiveTabPage {
                 offset: pager.active-offset;
                 grid := UserGrid {
+                    available: Follow.phase != FeedPhase.loading;
+                    refreshing: Follow.refreshing;
+                    refresh => { Follow.refresh(); }
                     count: Follow.items.length;
                     top-pad: root.same-h;
                     phase: Follow.phase;
@@ -800,6 +808,9 @@ export component FansPage inherits Rectangle {
         }
 
         grid := UserGrid {
+            available: Fans.phase != FeedPhase.loading;
+            refreshing: Fans.refreshing;
+            refresh => { Fans.refresh(); }
             count: Fans.items.length;
             max-cell-w: Theme.card-max-width * 2;
             phase: Fans.phase;

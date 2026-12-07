@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 直播搜索（#574，EPIC #355 模块 9）。照 Flutter `LiveSearchPage` /
 // `LiveSearchChildPage`：
 //
@@ -33,6 +34,7 @@ export struct LiveSearchUser {
 }
 
 export global LiveSearch {
+    callback refresh(int);
     in-out property <string> keyword;
     // 搜过且输入框不空时显示结果（基线 `hasData`）。
     in property <bool> has-data;
@@ -141,7 +143,10 @@ component UserRow inherits Rectangle {
 
 // 主播列表（基线 `SliverGridDelegateWithMaxCrossAxisExtent`：每格最宽
 // 2 × smallCardWidth、高 60；上下左右不留白，底部 100）。
-component UserGrid inherits Rectangle {
+component UserGrid inherits PullToRefresh {
+    at-top: list.content-y >= -0.5px;
+    refreshing: phase == FeedPhase.loading;
+    refresh => { LiveSearch.refresh(1); }
     in property <[LiveSearchUser]> items;
     in property <FeedPhase> phase;
     in property <string> error;
@@ -359,6 +364,9 @@ export component LiveSearchPage inherits Rectangle {
 
             // 正在直播（基线四周留 12）。
             FeedGrid {
+                pull-enabled: true;
+                refreshing: LiveSearch.room-phase == FeedPhase.loading;
+                refresh => { LiveSearch.refresh(0); }
                 x: 12px;
                 y: tab-bar.height + 12px;
                 width: parent.width - 24px;

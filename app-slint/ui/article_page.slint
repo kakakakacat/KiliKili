@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 图文 / 专栏详情页与文集页（#495，EPIC #353 模块 7），对应 Flutter
 // `ArticlePage`（`lib/pages/article/view.dart`、`widgets/opus_content.dart`）与
 // `ArticleListPage`（`lib/pages/article_list/*`）。
@@ -720,38 +721,43 @@ export component ArticlePage inherits Rectangle {
                 }
             }
 
-            single := ScrollView {
-                visible: ArticleFeed.phase == FeedPhase.ready && !wide;
-                width: body.width;
-                height: body.height;
-                content-height: single-content.preferred-height;
-                single-content := VerticalLayout {
-                    x: root.pad;
-                    width: single.width - 2 * root.pad;
-                    alignment: start;
-                    single-body := VerticalLayout {
-                        Content {
-                            max-h: body.height * 0.55;
+            PullToRefresh {
+                at-top: single.content-y >= -0.5px;
+                refreshing: ArticleFeed.phase == FeedPhase.loading;
+                refresh => { ArticleFeed.retry(); }
+                single := ScrollView {
+                    visible: ArticleFeed.phase == FeedPhase.ready && !wide;
+                    width: body.width;
+                    height: body.height;
+                    content-height: single-content.preferred-height;
+                    single-content := VerticalLayout {
+                        x: root.pad;
+                        width: single.width - 2 * root.pad;
+                        alignment: start;
+                        single-body := VerticalLayout {
+                            Content {
+                                max-h: body.height * 0.55;
+                            }
+
+                            Rectangle {
+                                height: 8px;
+                                background: Theme.on-surface.with-alpha(0.03);
+                            }
                         }
+
+                        ReplyList { }
 
                         Rectangle {
-                            height: 8px;
-                            background: Theme.on-surface.with-alpha(0.03);
+                            height: 64px;
                         }
                     }
 
-                    ReplyList { }
-
-                    Rectangle {
-                        height: 64px;
+                    changed content-y => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
                     }
-                }
-
-                changed content-y => {
-                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                }
-                changed content-height => {
-                    root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    changed content-height => {
+                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                    }
                 }
             }
 
@@ -956,93 +962,98 @@ export component ArticleListPage inherits Rectangle {
                     ArticleListFeed.retry();
                 }
             }
-            sv := ScrollView {
-                visible: ArticleListFeed.phase == FeedPhase.ready && ArticleListFeed.items.length > 0;
-                width: body.width;
-                height: body.height;
-                content-height: max(col.preferred-height, self.visible-height + header-content.preferred-height);
-                col := VerticalLayout {
-                    x: root.pad;
-                    width: sv.width - 2 * root.pad;
-                    alignment: start;
-                    Rectangle { height: header-content.preferred-height; }
-
-                    for item[i] in ArticleListFeed.items: RowTile {
-                        height: 90px;
-                        item: item;
-                        ratio: 1.6;
-                        clicked => {
-                            ArticleListFeed.open(i);
-                        }
-                    }
-                    Rectangle {
-                        height: 40px;
-                    }
-                }
-
-                heading := HeaderCollapse {
-                    x: col.x;
-                    width: col.width;
-                    expanded-height: header-content.preferred-height;
-                    content-y: sv.content-y;
-                    // 头部（基线 `FlexibleSpaceBar` 里那块：封面 91×120）。
-                    header-content := HorizontalLayout {
-                        padding: 12px;
-                        spacing: 10px;
+            PullToRefresh {
+                at-top: sv.content-y >= -0.5px;
+                refreshing: ArticleListFeed.phase == FeedPhase.loading;
+                refresh => { ArticleListFeed.retry(); }
+                sv := ScrollView {
+                    visible: ArticleListFeed.phase == FeedPhase.ready && ArticleListFeed.items.length > 0;
+                    width: body.width;
+                    height: body.height;
+                    content-height: max(col.preferred-height, self.visible-height + header-content.preferred-height);
+                    col := VerticalLayout {
+                        x: root.pad;
+                        width: sv.width - 2 * root.pad;
                         alignment: start;
-                        if ArticleListFeed.has-cover: Rectangle {
-                            width: 91px;
-                            height: 120px;
-                            border-radius: 6px;
-                            clip: true;
-                            background: Theme.surface-container-highest;
-                            Image {
-                                width: parent.width;
-                                height: parent.height;
-                                source: ArticleListFeed.cover;
-                                image-fit: ImageFit.cover;
+                        Rectangle { height: header-content.preferred-height; }
+
+                        for item[i] in ArticleListFeed.items: RowTile {
+                            height: 90px;
+                            item: item;
+                            ratio: 1.6;
+                            clicked => {
+                                ArticleListFeed.open(i);
                             }
                         }
-                        VerticalLayout {
-                            alignment: start;
-                            spacing: 6px;
-                            Text {
-                                text: ArticleListFeed.name;
-                                font-size: 16px;
-                                font-weight: 700;
-                                color: Theme.on-surface;
-                                overflow: elide;
-                            }
+                        Rectangle {
+                            height: 40px;
+                        }
+                    }
 
-                            if ArticleListFeed.has-author: HorizontalLayout {
-                                spacing: 10px;
+                    heading := HeaderCollapse {
+                        x: col.x;
+                        width: col.width;
+                        expanded-height: header-content.preferred-height;
+                        content-y: sv.content-y;
+                        // 头部（基线 `FlexibleSpaceBar` 里那块：封面 91×120）。
+                        header-content := HorizontalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+                            alignment: start;
+                            if ArticleListFeed.has-cover: Rectangle {
+                                width: 91px;
+                                height: 120px;
+                                border-radius: 6px;
+                                clip: true;
+                                background: Theme.surface-container-highest;
+                                Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: ArticleListFeed.cover;
+                                    image-fit: ImageFit.cover;
+                                }
+                            }
+                            VerticalLayout {
                                 alignment: start;
-                                Avatar {
-                                    size: 30px;
-                                    source: ArticleListFeed.author-face;
+                                spacing: 6px;
+                                Text {
+                                    text: ArticleListFeed.name;
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                    color: Theme.on-surface;
+                                    overflow: elide;
+                                }
+
+                                if ArticleListFeed.has-author: HorizontalLayout {
+                                    spacing: 10px;
+                                    alignment: start;
+                                    Avatar {
+                                        size: 30px;
+                                        source: ArticleListFeed.author-face;
+                                    }
+
+                                    Text {
+                                        text: ArticleListFeed.author-name;
+                                        color: Theme.on-surface;
+                                        vertical-alignment: center;
+                                    }
+
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            ArticleListFeed.open-author();
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: ArticleListFeed.line1;
+                                    color: Theme.on-surface-variant;
                                 }
 
                                 Text {
-                                    text: ArticleListFeed.author-name;
-                                    color: Theme.on-surface;
-                                    vertical-alignment: center;
+                                    text: ArticleListFeed.line2;
+                                    color: Theme.on-surface-variant;
                                 }
-
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        ArticleListFeed.open-author();
-                                    }
-                                }
-                            }
-                            Text {
-                                text: ArticleListFeed.line1;
-                                color: Theme.on-surface-variant;
-                            }
-
-                            Text {
-                                text: ArticleListFeed.line2;
-                                color: Theme.on-surface-variant;
                             }
                         }
                     }

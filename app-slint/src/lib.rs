@@ -243,6 +243,10 @@ mod play_all;
 mod player;
 mod popular;
 mod profile_edit;
+// 用 Slint 测试后端跑真实控件的测试（原 `qa/` 下的两个集成测试，#739）。放进
+// 库的单元测试，`cargo test` 就不必为集成测试另编一遍不带 `cfg(test)` 的整个库。
+#[cfg(test)]
+mod qa;
 mod reply;
 mod reply_text;
 mod reply_write;

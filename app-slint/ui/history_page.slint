@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 观看记录页与搜索观看记录页（#422，EPIC #351 模块 5）。照 Flutter
 // `HistoryPage`（顶部分类标签「全部」+ 服务端给的分类、卡片网格、长按 /
@@ -40,6 +41,7 @@ export struct HistoryCard {
 
 // 卡片菜单的动作：0 访问 UP 主、1 稍后再看、2 删除记录。
 export global History {
+    in property <bool> refreshing;
     // 分类标签：第一个是「全部」，其余是服务端给的；只有「全部」时不显示标签行。
     in property <[string]> tabs;
     in property <int> current-tab;
@@ -373,7 +375,9 @@ export component MenuRow inherits Rectangle {
 }
 
 // 卡片网格：骨架、错误 / 空态、到底加载、页脚，同 FeedGrid；多了卡片菜单。
-component HistoryGrid inherits Rectangle {
+component HistoryGrid inherits PullToRefresh {
+    available: false;
+    at-top: !list.visible || list.content-y >= -1px;
     in property <[HistoryCard]> items;
     in property <FeedPhase> phase;
     in property <string> error;
@@ -872,6 +876,9 @@ export component HistoryPage inherits Rectangle {
             ActiveTabPage {
                 offset: pager.active-offset;
                 HistoryGrid {
+                    available: !History.selecting && History.phase != FeedPhase.loading;
+                    refreshing: History.refreshing;
+                    refresh => { History.refresh(); }
                     items: History.items;
                     phase: History.phase;
                     error: History.error;

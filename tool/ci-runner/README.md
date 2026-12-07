@@ -62,7 +62,15 @@ docker run -d --name kilikili-runner-N --restart unless-stopped \
 ## Android SDK
 
 `/cache/android-sdk` 由入口脚本装 cmdline-tools（版本钉在 `entrypoint.sh` 的
-`tools_ver`），NDK / platform / build-tools 由 `app-slint-android.yml` 按需装。
-升级 cmdline-tools 后，要把用旧版装的 platform 与 build-tools 删掉让 workflow 重装：
-旧版写出的 `package.xml` 是旧 schema，新版 AGP 认不出 `android-37.0` 这种带次版本号
-的 platform，报「Failed to find target with hash string 'android-37'」。
+`tools_ver`，改了会自动重装），NDK / platform / build-tools / platform-tools 由
+`app-slint-android.yml` 按需装，装过就留在共享缓存里。
+
+排查记录：Gradle 报「Failed to find target with hash string 'android-37'」时，先看
+`platform-tools` 在不在——缺它时 AGP 9.1 认不出任何 platform，报错却像是 platform
+版本不对。在容器里一分钟就能复现，不用等完整构建：
+
+```bash
+docker exec kilikili-runner-1 bash -c 'cd /runner/_work/KiliKili/KiliKili/app-slint/android &&
+  JAVA_HOME=$(ls -d /runner/_work/_tool/Java_Zulu_jdk/*/x64 | head -1) \
+  ./gradlew -q --no-daemon :app:compileReleaseJavaWithJavac --dry-run -Pdev'
+```

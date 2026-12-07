@@ -8,6 +8,7 @@
 // `ReplyFeed`）。布局同动态详情：竖屏一栏（正文、8 px 分隔带、评论），横屏
 // 正文 60% / 评论 40%；底栏转发 / 收藏 / 评论 / 点赞（基线 `showDynActionBar`
 // 默认开）。
+import { HeaderCollapse, CollapsingToolbar } from "scroll_header.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -900,16 +901,20 @@ export component ArticleListPage inherits Rectangle {
     background: Theme.surface;
     property <length> pad: max(root.width / 2 - 360px, 0px);
     VerticalLayout {
-        TopBar {
-            title: ArticleListFeed.name;
-            back => {
-                root.back();
-            }
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/open_in_browser.svg");
-                clicked => {
-                    ArticleListFeed.browser();
+        CollapsingToolbar {
+            height: 52px;
+            progress: sv.visible ? heading.progress : 0;
+            TopBar {
+                title: ArticleListFeed.name;
+                back => {
+                    root.back();
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/open_in_browser.svg");
+                    clicked => {
+                        ArticleListFeed.browser();
+                    }
                 }
             }
         }
@@ -933,13 +938,33 @@ export component ArticleListPage inherits Rectangle {
                 visible: ArticleListFeed.phase == FeedPhase.ready && ArticleListFeed.items.length > 0;
                 width: body.width;
                 height: body.height;
-                content-height: col.preferred-height;
+                content-height: max(col.preferred-height, self.visible-height + header-content.preferred-height);
                 col := VerticalLayout {
                     x: root.pad;
                     width: sv.width - 2 * root.pad;
                     alignment: start;
+                    Rectangle { height: header-content.preferred-height; }
+
+                    for item[i] in ArticleListFeed.items: RowTile {
+                        height: 90px;
+                        item: item;
+                        ratio: 1.6;
+                        clicked => {
+                            ArticleListFeed.open(i);
+                        }
+                    }
+                    Rectangle {
+                        height: 40px;
+                    }
+                }
+
+                heading := HeaderCollapse {
+                    x: col.x;
+                    width: col.width;
+                    expanded-height: header-content.preferred-height;
+                    content-y: sv.content-y;
                     // 头部（基线 `FlexibleSpaceBar` 里那块：封面 91×120）。
-                    HorizontalLayout {
+                    header-content := HorizontalLayout {
                         padding: 12px;
                         spacing: 10px;
                         alignment: start;
@@ -998,18 +1023,6 @@ export component ArticleListPage inherits Rectangle {
                                 color: Theme.on-surface-variant;
                             }
                         }
-                    }
-
-                    for item[i] in ArticleListFeed.items: RowTile {
-                        height: 90px;
-                        item: item;
-                        ratio: 1.6;
-                        clicked => {
-                            ArticleListFeed.open(i);
-                        }
-                    }
-                    Rectangle {
-                        height: 40px;
                     }
                 }
             }

@@ -1,0 +1,47 @@
+import { Theme } from "theme.slint";
+
+// 头部保留原高的占位，实际控件放在同一滚动内容之上。吸顶时仍由该 ScrollView
+// 分发手势，也只有一份可点的控件。
+export component PinnedHeader inherits Rectangle {
+    in property <length> content-y;
+    in property <length> anchor-y;
+    in property <length> top-inset;
+
+    y: max(root.anchor-y, root.top-inset - root.content-y);
+}
+
+// 头部的占位保持展开时的高度，绘制区随滚动变化。固定标题栏可以用折叠进度
+// 渐变，视频也可以只读高度来裁剪画面，不改变解码纹理尺寸。
+export component HeaderCollapse inherits Rectangle {
+    in property <length> content-y;
+    in property <length> expanded-height;
+    in property <length> collapsed-height;
+    out property <length> current-height: max(root.collapsed-height, root.expanded-height + min(root.content-y, 0px));
+    out property <length> hidden-height: max(0px, root.expanded-height - root.current-height);
+    out property <float> progress: clamp(root.hidden-height / max(1px, root.expanded-height - root.collapsed-height), 0, 1);
+
+    y: max(0px, -root.content-y);
+    height: root.current-height;
+    clip: true;
+
+    Rectangle {
+        y: -root.hidden-height;
+        width: parent.width;
+        height: root.expanded-height;
+        @children
+    }
+}
+
+// 固定工具栏保留操作区；折叠时逐渐露出与列表的分界。
+export component CollapsingToolbar inherits Rectangle {
+    in property <float> progress;
+    background: Theme.surface;
+
+    @children
+
+    Rectangle {
+        y: parent.height - self.height;
+        height: 1px;
+        background: Theme.outline.with-alpha(root.progress * 0.20);
+    }
+}

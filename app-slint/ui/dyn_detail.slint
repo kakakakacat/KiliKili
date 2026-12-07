@@ -1,3 +1,4 @@
+import { PinnedHeader } from "scroll_header.slint";
 import { TabStrip } from "tab_swipe.slint";
 // 动态详情页（#494，EPIC #353 模块 7），对应 Flutter `DynamicDetailPage` 与
 // `CommonDynPage` / `DynLikePage` / `DynRepostPage`。
@@ -17,7 +18,7 @@ import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
-import { ReplyList, ReplyFeed, ReplyPicture, PictureGrid } from "reply_list.slint";
+import { ReplyList, ReplyFeed, ReplyPicture, PictureGrid, ReplySortBar } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 import { DynItem, DynRow, DynFeed } from "dyn_page.slint";
 import { VoteOverlay, DynVote } from "dyn_cards.slint";
@@ -365,11 +366,17 @@ component Tabs inherits Rectangle {
     }
 }
 
+// 排序和标签放在同一吸顶层，楼中楼只显示标签。
+component CommentNavigation inherits VerticalLayout {
+    Tabs { }
+    if DynDetail.tab == 1 && !ReplyFeed.thread-open: ReplySortBar { }
+}
+
 // 当前标签的内容。
 component TabBody inherits VerticalLayout {
     alignment: start;
     if DynDetail.tab == 0: RepostList { }
-    if DynDetail.tab == 1: ReplyList { }
+    if DynDetail.tab == 1: ReplyList { show-sort: false; }
     if DynDetail.tab == 2: LikeList { }
     // 给底栏留出位置（基线列表底部 `padding.bottom + 100`）。
     Rectangle {
@@ -510,9 +517,19 @@ export component DynDetailPage inherits Rectangle {
                         }
                     }
 
-                    Tabs { }
+                    Rectangle { height: navigation.preferred-height; }
 
                     TabBody { }
+                }
+
+                PinnedHeader {
+                    x: single-content.x;
+                    width: single-content.width;
+                    height: navigation.preferred-height;
+                    anchor-y: single-card.height;
+                    content-y: single.content-y;
+                    background: Theme.surface;
+                    navigation := CommentNavigation { }
                 }
 
                 changed content-y => {
@@ -555,7 +572,7 @@ export component DynDetailPage inherits Rectangle {
 
                 VerticalLayout {
                     horizontal-stretch: 40;
-                    Tabs { }
+                    CommentNavigation { }
 
                     side := ScrollView {
                         vertical-stretch: 1;

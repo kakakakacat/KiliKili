@@ -236,12 +236,14 @@ export component VideoPlayer inherits Rectangle {
     // 「听音频」（#654，基线视频顶栏的耳机按钮：稿件、非全屏才有）。由详情页给。
     in property <bool> audio-entry: false;
     callback listen-audio();
+    // 竖屏详情的滚动头部裁剪画面；播放器纹理保留展开尺寸。
+    in property <length> surface-height: root.height;
 
     background: black;
     forward-focus: keys;
 
     function report-size() {
-        Player.surface-resized(self.width / 1px, self.height / 1px);
+        Player.surface-resized(self.width / 1px, self.surface-height / 1px);
     }
     init => {
         report-size();
@@ -250,14 +252,15 @@ export component VideoPlayer inherits Rectangle {
     changed width => {
         report-size();
     }
-    changed height => {
+    changed surface-height => {
         report-size();
     }
 
     // 纹理的尺寸就是播放区的物理像素，mpv 自己按比例加黑边，所以这里 fill。
     Image {
         width: 100%;
-        height: 100%;
+        height: root.surface-height;
+        y: (root.height - self.height) / 2;
         source: Player.frame;
         image-fit: fill;
     }

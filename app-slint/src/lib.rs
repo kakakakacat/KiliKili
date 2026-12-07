@@ -359,6 +359,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     fonts::install();
     app.global::<CardText>().on_indent(feeds::indent);
     app.global::<Theme>().set_touch(is_touch());
+    // 播放器单击 / 双击的判定窗口（#723），手机档短一些。
+    let double_tap_ms = bili_domain::player_gesture::double_tap_timeout_ms(is_touch());
+    app.global::<Player>()
+        .set_double_tap_ms(i32::try_from(double_tap_ms).unwrap_or(i32::MAX));
     if let Some((w, h)) = std::env::var("KK_WINDOW_SIZE")
         .ok()
         .and_then(|v| parse_pair::<f32>(&v))

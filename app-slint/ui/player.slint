@@ -104,6 +104,9 @@ export global Player {
     callback pan-end();
     // 双击：x, 宽。哪一块做什么由 Rust 判（左右快退快进、中间暂停）。
     callback double-tap(float, float);
+    // 单击 / 双击的判定窗口（毫秒，#723）：手机 180、桌面 300，常量在
+    // `bili_domain::player_gesture`，启动时 Rust 写入。
+    in property <int> double-tap-ms: 300;
 }
 
 component IconButton inherits Rectangle {
@@ -134,13 +137,15 @@ component IconButton inherits Rectangle {
 // 18% 描边、背景模糊 12、高 36、圆角 18。
 component ControlGroup inherits Rectangle {
     horizontal-stretch: 0;
+    // Rectangle 不从内部布局推导命中区域；显式包住按钮，首个暂停键才可点击。
+    width: controls.preferred-width;
     height: 36px;
     border-radius: 18px;
     background: #140F19A3;
     border-width: 1px;
     border-color: #FFFFFF2E;
     backdrop-blur: 12px;
-    HorizontalLayout {
+    controls := HorizontalLayout {
         padding-left: 0px;
         padding-right: 0px;
         spacing: 0px;
@@ -278,6 +283,37 @@ export component VideoPlayer inherits Rectangle {
     property <bool> long-fired;
     // 这次按下已经算滑动（触屏手势）：不再当点按。
     property <bool> panned;
+    // 这次按下是双击的第二下（#723）：双击动作已在按下时做了，抬手不再当点按。
+    property <bool> double-fired;
+
+    // 单击 / 双击互斥（#723）：Slint 的 `double-clicked` 之前两次 `clicked` 照样
+    // 触发，所以自己判——第一次点按后启动这个计时器，窗口内再按下算双击并取消
+    // 单击，窗口过去才发单击（同 Flutter `DoubleTapGestureRecognizer`）。
+    tap-timer := Timer {
+        interval: Player.double-tap-ms * 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.single-tap();
+        }
+    }
+
+    function single-tap() {
+        if Theme.touch {
+            root.touch-controls = !root.touch-controls;
+            return;
+        }
+        Player.toggle-pause();
+    }
+
+    // 桌面双击切全屏；触屏双击暂停 / 快退快进（基线 `_onDoubleTapDown`）。
+    function double-tap(x: length) {
+        if Theme.touch {
+            Player.double-tap(x / 1px, area.width / 1px);
+            return;
+        }
+        Player.toggle-fullscreen();
+    }
 
     hide-timer := Timer {
         // 设计规格 v1.0：闲置 2.5 秒（Flutter `showControlDuration` 默认 3 秒）。
@@ -321,6 +357,14 @@ export component VideoPlayer inherits Rectangle {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 root.long-fired = false;
                 root.panned = false;
+                root.double-fired = false;
+                // 窗口内第二次按下：算双击，取消待发的单击；这次按下不再判长按 / 滑动。
+                if tap-timer.running {
+                    tap-timer.running = false;
+                    root.double-fired = true;
+                    root.double-tap(self.pressed-x);
+                    return;
+                }
                 long-timer.running = Player.phase == PlayerPhase.ready;
                 if Theme.touch && Player.phase == PlayerPhase.ready {
                     Player.pan-start(self.pressed-x / 1px, self.pressed-y / 1px, self.width / 1px, self.height / 1px);
@@ -354,19 +398,13 @@ export component VideoPlayer inherits Rectangle {
                 root.panned = false;
                 return;
             }
-            if Theme.touch {
-                root.touch-controls = !root.touch-controls;
+            if root.double-fired {
+                root.double-fired = false;
                 return;
             }
-            Player.toggle-pause();
-        }
-        // 桌面双击切全屏；触屏双击暂停 / 快退快进（基线 `_onDoubleTapDown`）。
-        double-clicked => {
-            if Theme.touch {
-                Player.double-tap(self.mouse-x / 1px, self.width / 1px);
-                return;
-            }
-            Player.toggle-fullscreen();
+            // 先不发单击，等判定窗口过去（见 `tap-timer`）。
+            tap-timer.running = true;
+            tap-timer.restart();
         }
     }
 

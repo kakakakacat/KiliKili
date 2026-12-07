@@ -21,6 +21,9 @@ main 上不再取消运行，PR 上去掉 x86_64 Linux 交叉编译（#697，理
 cargo workspace。下文写 Flutter CI、Flutter 打包能验到什么的段落是冻结前的历史
 记录；Flutter 侧的对照基准改为 Release `v0.1.0` 安装包。五端 Slint 安装包进 CI
 见 #450
+修订：2026-12-06 — 桌面三端打包换成 Slint（#450）：`win_x64.yml` / `mac.yml` /
+`linux_x64.yml` 改为编 `app-slint` 并随包分发 libmpv，仍只手动触发；§2 的表格
+随之更新。CI 只证明「出得了包、包里东西齐」，干净机器上安装与首次播放仍要人工
 修订：2026-11-28 — **PR 上的回归检查恢复**（issue #114）：`pull_request:` 触发
 2026-11-27 恢复，ruleset「main regression gate」2026-11-28 改回 `active`；
 §2.2 按此重写，下文凡写「每个 PR」的地方重新成立
@@ -82,9 +85,9 @@ Windows 上实跑一轮：**`backdrop-blur` 在 FemtoVG 上生效**（官方文�
 |---|---|---|---|
 | `build.yml` (android) | `ubuntu-latest` | 手动 | APK，`--split-per-abi`；并按输入调用下面四个 |
 | `ios.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | Slint Rust staticlib + Xcode；未签名 IPA（#449，真机验收待执行） |
-| `mac.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | .app |
-| `win_x64.yml` | `windows-latest` | 手动 / 被 `build.yml` 调用 | innosetup 安装包 |
-| `linux_x64.yml` | `ubuntu-latest` | 手动 / 被 `build.yml` 调用 | 需 `libmpv-dev` `libgtk-3-dev` `webkit2gtk-4.1` |
+| `mac.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：通用二进制 .app + dmg，libmpv 框架随包 |
+| `win_x64.yml` | `windows-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：Inno Setup 安装包 + 便携 zip，`libmpv-2.dll` 随包 |
+| `linux_x64.yml` | `ubuntu-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：deb / rpm 依赖系统 libmpv，AppImage / tar.gz 随包带 libmpv |
 
 ### 2.1 五端构建不在 push / PR 上自动运行
 

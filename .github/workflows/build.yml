@@ -189,6 +189,9 @@ jobs:
         with:
             tag: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
 
+    # 下面 mac / win_x64 / linux_x64 三个可复用工作流自 #450 起打的是 Slint
+    # 桌面安装包；上面的 android 与 ios 仍是 Flutter（冻结，只在 v0.1.0 应急
+    # 分支上用，那边用的是 tag 里自己那份 workflow）。
     mac:
         if: ${{ github.event.inputs.build_mac == 'true' }}
         uses: ./.github/workflows/mac.yml

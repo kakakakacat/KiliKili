@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=KiliKili
+Comment=A third-party Bilibili client
+Comment[zh_CN]=BiliBili 第三方客户端
+Exec=kilikili
+Icon=kilikili
+Terminal=false
+StartupWMClass=kilikili
+Categories=Video;AudioVideo;Player;

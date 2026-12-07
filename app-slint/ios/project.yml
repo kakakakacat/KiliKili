@@ -32,6 +32,11 @@ targets:
       - path: main.c
       - path: bridge.m
       - path: Assets.xcassets
+      # #637：保留目录与上游文件名，运行时直接把 bundle 路径交给 mpv。
+      # MIT 许可证随整个目录一起打包。
+      - path: ../shaders/anime4k
+        type: folder
+        buildPhase: resources
     settings:
       base:
         # 与 Flutter 版（io.github.kakacat.kilikili）并存，同 Android 的 Slint 包。
@@ -44,8 +49,12 @@ targets:
         # Slint 1.19 在 iOS 上强制带 Skia（C++），要 libc++。其余系统库由
         # ios-build.sh 从 rustc 的 `--print native-static-libs` 取，经
         # KK_RUST_LDFLAGS 传进来；下面列的是兜底（rustc 走缓存时不重复打印）。
+        # 正式宿主的启动函数栈帧超过 1 MiB，iOS 默认主线程栈会在进入
+        # run() 前撞保护页（#637 真机定位）。给主线程 8 MiB；UIKit 的
+        # 初始化必须仍在主线程，不能用另开大栈线程绕过。
         OTHER_LDFLAGS: >-
           $(inherited) -lkilikili_slint -lc++ -lobjc
+          -Wl,-stack_size,0x800000
           -framework Foundation -framework CoreFoundation -framework Security
           -framework SystemConfiguration -framework UIKit -framework Metal
           -framework QuartzCore -framework CoreGraphics -framework CoreText

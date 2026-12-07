@@ -16,18 +16,19 @@
 //!
 //! 刻意做得很小：
 //!
-//! - **不和 Flutter 的 Hive 共用、也不迁它的数据。** 两个宿主不会装在同一台
-//!   机器上同时用。**凭据不放这里**：账号与 buvid 在 `bili_store`（#407，
-//!   ADR-005 决策一），宿主一侧见 `credentials.rs`。设置要不要也并进两个宿主
-//!   共用的 crate，随 Flutter 设置迁移再定（ADR-005 选项 E）。
+//! - **不和 Flutter 的 Hive 共用。** 两个宿主不会装在同一台机器上同时用；老
+//!   用户升级时，首次启动由 `legacy_import.rs` 把 Hive 里的数据一次性迁进这里
+//!   和凭据文件（#451，规则在 `bili_store::flutter_hive`），之后不再读 Hive。
+//!   **凭据不放这里**：账号与 buvid 在 `bili_store`（#407，ADR-005 决策一），
+//!   宿主一侧见 `credentials.rs`。
 //! - **每次写都整份落盘**（先写临时文件再改名，断电不会写出半个文件）。量是
 //!   几十条搜索词，不值得做增量或防抖。
 //! - **读坏了就当空的**：文件被手改坏或版本不对时，丢掉的只是历史，不该让
 //!   程序起不来。坏文件改名留底，便于事后看是怎么坏的。
 //!
 //! 位置：`KK_STORE` 指定的文件（调试出图用，免得碰到真实数据）；否则是各平台
-//! 的应用数据目录下 `KiliKili/slint-store.json`。移动端的目录随模块 3 的移动端
-//! 适配再定，在那之前取不到就只存在内存里。
+//! 的应用数据目录下 `KiliKili/slint-store.json`。Android 用 `Context.getFilesDir()`，
+//! iOS 用应用容器的 `Library/Application Support`，与旧版路径同源（#451）。
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -135,12 +136,17 @@ impl Store {
     /// 整份换掉设置并落盘（WebDAV「恢复设置」，#626）。`next` 由
     /// `bili_store::backup::import_settings` 校验过。
     pub fn replace_settings(&self, next: Settings) {
+        self.replace_settings_checked(next);
+    }
+
+    /// 同上，但把落盘结果返回给首次迁移流程；失败时不能写完成标记。
+    pub(crate) fn replace_settings_checked(&self, next: Settings) -> bool {
         let map = {
             let mut s = self.lock_settings();
             *s = next;
             bili_store::settings::to_map(&s)
         };
-        self.set(SETTINGS_KEY, &Value::Object(map));
+        self.set_checked(SETTINGS_KEY, &Value::Object(map))
     }
 
     fn lock_settings(&self) -> std::sync::MutexGuard<'_, Settings> {
@@ -155,19 +161,25 @@ impl Store {
     /// 写一个键并落盘。落盘失败只打日志：内存里的值照样生效，本次运行内
     /// 不受影响。
     pub fn set<T: Serialize>(&self, key: &str, value: &T) {
+        self.set_checked(key, value);
+    }
+
+    /// 首次迁移用：只有数据确实写入文件才算成功。
+    pub(crate) fn set_checked<T: Serialize>(&self, key: &str, value: &T) -> bool {
         let Ok(value) = serde_json::to_value(value) else {
-            return;
+            return false;
         };
         let snapshot = {
             let mut data = self.lock();
             data.insert(key.to_owned(), value);
             data.clone()
         };
-        if let Some(path) = &self.path
-            && let Err(e) = save(path, &snapshot)
-        {
+        let Some(path) = &self.path else { return false };
+        if let Err(e) = save(path, &snapshot) {
             eprintln!("本地存储写入失败（{}）：{e}", path.display());
+            return false;
         }
+        true
     }
 
     /// 删掉一个键并落盘（关于页「重置所有数据」清用户信息缓存、观看进度、
@@ -316,7 +328,7 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
     } else if cfg!(target_os = "android") {
         android_data_dir()
     } else if cfg!(target_os = "ios") {
-        None
+        env("HOME").map(|h| h.join("Library/Application Support"))
     } else {
         env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))
     }

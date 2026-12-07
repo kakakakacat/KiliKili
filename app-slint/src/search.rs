@@ -32,7 +32,7 @@ const SUGGEST_DEBOUNCE: Duration = Duration::from_millis(200);
 const TRENDING_LIMIT: i64 = 10;
 
 /// 搜索历史是用户数据，不进设置项表，留在宿主存储的顶层键（见 `store.rs`）。
-const KEY_HISTORY: &str = "search.history";
+pub(crate) const KEY_HISTORY: &str = "search.history";
 /// 「记录搜索」开关，默认开（Flutter `Pref.recordSearchHistory` 默认 true）。
 const KEY_RECORD: &str = bili_domain::settings::keys::RECORD_SEARCH_HISTORY;
 /// 其它设置里的搜索开关（#624）：联想词、大家都在搜、搜索发现、首页搜索框默认词。

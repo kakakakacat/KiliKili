@@ -206,6 +206,15 @@ jobs:
             ln -s usr/bin/kilikili "$APPDIR/AppRun"
           fi
           # 宿主按 soname 去 dlopen（app-slint/src/player/sys.rs），包里要有这个名字。
+          # `--library` 显式给的库，linuxdeploy 按真实文件名拷（libmpv.so.2.2.0），
+          # 不建 soname 链接（作为依赖被拉进来的库才用 soname 命名）。按库里记录的
+          # SONAME 补一个，libmpv 升小版本也不用改这里。
+          MPV_FILE="$(basename "$LIBMPV")"
+          MPV_SONAME="$(readelf -d "$APPDIR/usr/lib/$MPV_FILE" | sed -n 's/.*Library soname: \[\(.*\)\].*/\1/p')"
+          if [ -n "$MPV_SONAME" ] && [ "$MPV_SONAME" != "$MPV_FILE" ]; then
+            ln -sfn "$MPV_FILE" "$APPDIR/usr/lib/$MPV_SONAME"
+            printf 'libmpv soname: %s -> %s\n' "$MPV_SONAME" "$MPV_FILE"
+          fi
           if [ ! -e "$APPDIR/usr/lib/libmpv.so.2" ]; then
             printf 'AppDir 里没有 usr/lib/libmpv.so.2：\n'
             ls -la "$APPDIR/usr/lib" || true

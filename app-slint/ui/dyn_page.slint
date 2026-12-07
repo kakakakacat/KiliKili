@@ -441,6 +441,8 @@ component PostBody inherits VerticalLayout {
     in property <int> look: 0;
     callback topic();
     callback part(int);
+    // 正文被截断时点行尾「查看更多」（基线 `onShowMore` 进动态详情，#718）。
+    callback open-more();
     spacing: 6px;
 
     if post.topic != "": Text {
@@ -460,8 +462,13 @@ component PostBody inherits VerticalLayout {
                 media-viewport: root.media-viewport;
         spans: post.text;
         font-size: root.font-size;
-        // 基线 `TextMore` 列表里最多 6 行；详情页不限。
+        // 基线 `TextMore` 列表里最多 6 行；详情页不限。截断时行尾「…查看更多」（#718）。
         max-lines: root.detail ? 0 : 6;
+        ellipsis: true;
+        more-text: "查看更多";
+        more => {
+            root.open-more();
+        }
         link(url) => {
             DynFeed.link(root.tab, url);
         }
@@ -803,6 +810,9 @@ export component DynItem inherits Rectangle {
                 part(p) => {
                     DynFeed.part(root.tab, root.index, false, p);
                 }
+                open-more => {
+                    DynFeed.open(root.tab, root.index, false);
+                }
             }
         }
 
@@ -856,6 +866,9 @@ export component DynItem inherits Rectangle {
                     }
                     part(p) => {
                         DynFeed.part(root.tab, root.index, true, p);
+                    }
+                    open-more => {
+                        DynFeed.open(root.tab, root.index, true);
                     }
                 }
             }
@@ -1173,6 +1186,9 @@ export component DynCard inherits Rectangle {
                 part(p) => {
                     DynFeed.part(root.tab, root.index, false, p);
                 }
+                open-more => {
+                    DynFeed.open(root.tab, root.index, false);
+                }
             }
 
             // 转发：原动态放在 Canvas 底的圆角块里。
@@ -1226,6 +1242,9 @@ export component DynCard inherits Rectangle {
                         }
                         part(p) => {
                             DynFeed.part(root.tab, root.index, true, p);
+                        }
+                        open-more => {
+                            DynFeed.open(root.tab, root.index, true);
                         }
                     }
                 }

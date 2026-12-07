@@ -830,6 +830,9 @@ component Intro inherits VerticalLayout {
             width: parent.width;
             y: 0;
             spans: DetailFeed.desc-spans;
+            // 收起时排到第三行为止，截断处末尾画「…」（同基线 `maxLines + ellipsis`，#718）。
+            max-lines: root.expand ? 0 : 3;
+            ellipsis: true;
             link(url) => {
                 DetailFeed.desc-link(url);
             }

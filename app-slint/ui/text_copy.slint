@@ -1,0 +1,191 @@
+// 正文的「复制全部 / 自由复制」（#726，RFC-0001 风险 R9 的降级方案）。
+//
+// Slint 没有跨多个 `Text` 的选择区，而评论、动态、专栏的正文都是一段段
+// 片段拼出来的（表情是图），没法像基线 `SelectionArea` 那样直接拖选。于是：
+// - 「复制全部」：整段写进剪贴板；
+// - 「自由复制」：同一段字放进**单个**只读 `TextEdit`（Slint 原生支持在
+//   单个输入框里选择），用户自己选一部分复制。
+// 两者的字由 Rust 拼（`bili_domain::copy_text`：表情写成 `[名称]`，链接留
+// 显示的文字），这里只摆。
+//
+// 已有长按菜单的地方（评论、动态、私信）在自己的菜单里加两项，选了交给
+// Rust（src/text_copy.rs）；没有菜单的地方（视频简介、专栏段落）长按 / 右键
+// 打开这里的小菜单（`TextCopy.menu-open`）。刻意不做：跨多个元素拖选、
+// 表情以图片参与选择、选区高亮按行合并（#726 范围外）。
+
+import { TextEdit, Button } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export global TextCopy {
+    // ---- Rust 写入 ----
+    // 小菜单 / 自由复制框里的那段字。
+    in property <string> text;
+    in-out property <bool> menu-open;
+    in-out property <bool> dialog-open;
+
+    // ---- 意图 ----
+    // 视频简介长按：把简介原文交给 Rust 收尾后开小菜单。
+    callback offer(string);
+    // 小菜单「复制全部」：写剪贴板并提示。
+    callback copy-all();
+    // 小菜单「自由复制」。
+    callback free-copy();
+}
+
+// 长按 / 右键（基线 `onLongPress` / `onSecondaryTap`）。只认这两种：单击
+// 留给正文里的链接与外层，所以摆在正文下面（`z: -1`），不吃单击。
+export component CopyPress inherits TouchArea {
+    callback held();
+    property <bool> armed;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            self.armed = true;
+        } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+            self.held();
+        } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+            self.armed = false;
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.held();
+        }
+    }
+}
+
+component Scrim inherits Rectangle {
+    callback dismiss();
+    background: #00000066;
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
+}
+
+component MenuItem inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 48px;
+    background: touch.has-hover ? Theme.hover-fill : transparent;
+    Text {
+        x: 20px;
+        text: root.text;
+        color: Theme.on-surface;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 自由复制框（基线 `showReplyCopyDialog`：宽 380 的对话框，里面是可选择的正文）。
+component FreeCopyDialog inherits Rectangle {
+    in property <length> max-h;
+    height: col.preferred-height;
+    border-radius: 16px;
+    background: Theme.surface;
+    TouchArea { }
+
+    col := VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        Text {
+            text: "自由复制";
+            color: Theme.on-surface;
+            font-size: 18px;
+        }
+
+        edit := TextEdit {
+            text: TextCopy.text;
+            read-only: true;
+            wrap: word-wrap;
+            font-size: 15px;
+            height: min(max(120px, self.preferred-height), root.max-h - 140px);
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            Button {
+                text: "全选";
+                clicked => {
+                    edit.select-all();
+                }
+            }
+
+            Button {
+                text: "复制所选";
+                clicked => {
+                    edit.copy();
+                }
+            }
+
+            Button {
+                text: "关闭";
+                primary: true;
+                clicked => {
+                    TextCopy.dialog-open = false;
+                }
+            }
+        }
+    }
+}
+
+// 叠在所有页面上面（app.slint 放置）。
+export component TextCopyLayer inherits Rectangle {
+    if TextCopy.menu-open: Scrim {
+        dismiss => {
+            TextCopy.menu-open = false;
+        }
+    }
+    if TextCopy.menu-open: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+        width: min(root.width, 560px);
+        height: 2 * 48px + 16px;
+        background: Theme.surface-container-low;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000066;
+        border-top-left-radius: 12px;
+        border-top-right-radius: 12px;
+        TouchArea { }
+
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+            MenuItem {
+                text: "复制全部";
+                clicked => {
+                    TextCopy.copy-all();
+                }
+            }
+
+            MenuItem {
+                text: "自由复制";
+                clicked => {
+                    TextCopy.free-copy();
+                }
+            }
+        }
+    }
+
+    if TextCopy.dialog-open: Scrim {
+        dismiss => {
+            TextCopy.dialog-open = false;
+        }
+    }
+    if TextCopy.dialog-open: FreeCopyDialog {
+        width: min(380px, root.width - 32px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        max-h: root.height;
+    }
+}

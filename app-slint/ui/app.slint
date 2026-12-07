@@ -159,6 +159,8 @@ export { Contact } from "contact.slint";
 export { PmShare, ShareUser } from "pm_share.slint";
 import { SaveCardLayer, SaveCard } from "save_card.slint";
 export { SaveCard } from "save_card.slint";
+import { TextCopyLayer, TextCopy } from "text_copy.slint";
+export { TextCopy } from "text_copy.slint";
 export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
@@ -1845,6 +1847,12 @@ export component AppWindow inherits Window {
         // 「保存为图片」的分享卡片（#659，src/save_card.rs），叠在所有页面上面。
         // 外层已经缩进安全区，这里不再加边距。
         if SaveCard.shown: SaveCardLayer {
+            width: 100%;
+            height: 100%;
+        }
+
+        // 正文的「复制全部 / 自由复制」（#726，src/text_copy.rs），叠在所有页面上面。
+        if TextCopy.menu-open || TextCopy.dialog-open: TextCopyLayer {
             width: 100%;
             height: 100%;
         }

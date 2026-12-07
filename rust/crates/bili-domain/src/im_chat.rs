@@ -31,6 +31,8 @@ pub fn can_send_text(text: &str) -> bool {
 pub enum ChatAction {
     /// 复制正文（只有文字消息有）。
     Copy,
+    /// 自由复制：正文放进只读输入框里自己选（#726，跟着「复制」出现）。
+    FreeCopy,
     /// 撤回（自己发的）。
     Revoke,
     /// 举报（对方发的）。
@@ -41,13 +43,13 @@ pub enum ChatAction {
 ///
 /// 基线自己发的只有「撤回」、对方发的只有「举报」（`isOwner` 二选一，已
 /// 撤回的也照样给「撤回」）；#557 的范围另加「复制」，只给能解出正文的
-/// 文字消息，放在最前。`me` 是当前登录账号的 mid，未登录时为 `None`，
+/// 文字消息，放在最前；#726 在它后面跟一项「自由复制」。`me` 是当前登录账号的 mid，未登录时为 `None`，
 /// 这时谁发的都算对方。
 #[must_use]
 pub fn chat_actions(m: &ImMessage, me: Option<i64>) -> Vec<ChatAction> {
-    let mut out = Vec::with_capacity(2);
+    let mut out = Vec::with_capacity(3);
     if copy_text(m).is_some() {
-        out.push(ChatAction::Copy);
+        out.extend([ChatAction::Copy, ChatAction::FreeCopy]);
     }
     if me == Some(m.sender_uid) {
         out.push(ChatAction::Revoke);
@@ -206,15 +208,15 @@ mod tests {
         let m = text_msg(7, vec![seg(TextSegmentKind::Plain, "hi")]);
         assert_eq!(
             chat_actions(&m, Some(7)),
-            [ChatAction::Copy, ChatAction::Revoke]
+            [ChatAction::Copy, ChatAction::FreeCopy, ChatAction::Revoke]
         );
         assert_eq!(
             chat_actions(&m, Some(8)),
-            [ChatAction::Copy, ChatAction::Report]
+            [ChatAction::Copy, ChatAction::FreeCopy, ChatAction::Report]
         );
         assert_eq!(
             chat_actions(&m, None),
-            [ChatAction::Copy, ChatAction::Report]
+            [ChatAction::Copy, ChatAction::FreeCopy, ChatAction::Report]
         );
         let pic = ImMessage {
             sender_uid: 7,

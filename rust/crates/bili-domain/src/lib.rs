@@ -13,6 +13,7 @@ pub mod audio;
 pub mod audio_action;
 pub mod audio_queue;
 pub mod color_scheme;
+pub mod copy_text;
 pub mod danmaku;
 pub mod danmaku_filter;
 pub mod dial_prefix;

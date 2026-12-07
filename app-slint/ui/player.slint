@@ -137,13 +137,15 @@ component IconButton inherits Rectangle {
 // 18% 描边、背景模糊 12、高 36、圆角 18。
 component ControlGroup inherits Rectangle {
     horizontal-stretch: 0;
+    // Rectangle 不从内部布局推导命中区域；显式包住按钮，首个暂停键才可点击。
+    width: controls.preferred-width;
     height: 36px;
     border-radius: 18px;
     background: #140F19A3;
     border-width: 1px;
     border-color: #FFFFFF2E;
     backdrop-blur: 12px;
-    HorizontalLayout {
+    controls := HorizontalLayout {
         padding-left: 0px;
         padding-right: 0px;
         spacing: 0px;

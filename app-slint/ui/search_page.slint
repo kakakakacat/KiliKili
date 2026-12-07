@@ -355,7 +355,18 @@ export component SearchPage inherits Rectangle {
     background: Theme.surface;
 
     public function focus-input() {
-        input.focus();
+        // 切页时 visible 绑定尚未完成，延后一轮再聚焦，首个输入字符才不会落到旧页。
+        focus-timer.restart();
+    }
+    focus-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.visible {
+                input.focus();
+            }
+        }
     }
 
     // 调试出图用（main.rs 的 KK_SEARCH）：往输入框里填字，像用户打的一样。

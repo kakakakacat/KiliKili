@@ -185,14 +185,24 @@ component TextButton inherits Rectangle {
 }
 
 // 进度条：拖动期间显示手指位置，松手才 seek（基线同样只在松手时 seek）。
+// 进度条。指示器兼做播放 / 暂停键（#757 第 30 项）：圆钮里画播放或暂停图标，
+// 在圆钮上点一下（没拖动）切换暂停；在圆钮上拖、或在轨道别处按下拖动都是
+// 拖进度，松手跳转。
 component ProgressBar inherits Rectangle {
     in property <float> progress;
+    in property <bool> paused;
     callback seek(float);
-    property <bool> dragging: touch.pressed;
+    callback toggle();
+    property <bool> dragging: touch.pressed && (root.moved || !root.on-knob);
     property <float> drag-value: clamp(touch.mouse-x / max(1px, root.width), 0, 1);
     property <float> shown: dragging ? drag-value : progress;
-    // 轨道高 3、圆角 1.5，滑块直径 12（设计规格 v1.0）。触屏的拖动区更高。
-    height: Theme.touch ? 24px : 16px;
+    // 这次按下落在圆钮上（含 4 px 余量）、之后有没有拖过。
+    property <bool> on-knob;
+    property <bool> moved;
+    property <length> knob: Theme.touch ? 28px : 24px;
+    property <length> knob-x: clamp(root.width * root.shown - root.knob / 2, 0px, max(0px, root.width - root.knob));
+    // 轨道高 3、圆角 1.5（设计规格 v1.0）；圆钮放得下播放 / 暂停图标。
+    height: root.knob + 8px;
     Rectangle {
         y: (parent.height - self.height) / 2;
         height: 3px;
@@ -216,19 +226,42 @@ component ProgressBar inherits Rectangle {
     }
 
     Rectangle {
-        x: root.width * root.shown - self.width / 2;
+        x: root.knob-x;
         y: (parent.height - self.height) / 2;
-        width: 12px;
-        height: 12px;
-        border-radius: 6px;
+        width: root.knob;
+        height: root.knob;
+        border-radius: self.width / 2;
         background: #FF8BAC;
-        visible: Theme.touch || touch.has-hover || dragging;
+        drop-shadow-color: #00000059;
+        drop-shadow-blur: 6px;
+        Image {
+            width: root.knob * 0.5;
+            height: self.width;
+            source: root.paused ? @image-url("icons/player_play.svg") : @image-url("icons/kk_pause.svg");
+            colorize: white;
+        }
     }
 
     touch := TouchArea {
+        mouse-cursor: pointer;
         pointer-event(e) => {
-            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                root.seek(root.drag-value);
+            if e.button != PointerEventButton.left {
+                return;
+            }
+            if e.kind == PointerEventKind.down {
+                root.on-knob = abs(self.mouse-x - (root.knob-x + root.knob / 2)) <= root.knob / 2 + 4px;
+                root.moved = false;
+            } else if e.kind == PointerEventKind.up {
+                if root.on-knob && !root.moved {
+                    root.toggle();
+                } else {
+                    root.seek(root.drag-value);
+                }
+            }
+        }
+        moved => {
+            if abs(self.mouse-x - self.pressed-x) > 4px {
+                root.moved = true;
             }
         }
     }
@@ -694,7 +727,8 @@ export component VideoPlayer inherits Rectangle {
 
     // ---- 底栏（设计稿 Watch）----
     // 渐变高 84 / 112（透明黑到 #000000 72%）；进度轨在控件上方 8。左边一组
-    // 玻璃胶囊放暂停与音量，时间码在胶囊外；右边一组放弹幕、倍速、画质、全屏
+    // 玻璃胶囊放上一集 / 下一集与音量条（暂停在进度条圆钮上，静音键去掉，
+    // #757 第 30 项），时间码在胶囊外；右边一组放弹幕、倍速、画质、全屏
     // （设计稿手机只有弹幕与全屏，倍速、画质按 #757 第 11 项也留在底栏）。玻璃：#140F19 64%、1px 白 18%、模糊 12、高 36、
     // 圆角 18；离两边 12 / 16、离视频底 8 / 12。设计稿没画的按钮（上一集 /
     // 下一集、音量条、超分、字幕、选集、屏蔽）桌面接在两组里，手机挪到顶栏或不放。
@@ -712,8 +746,12 @@ export component VideoPlayer inherits Rectangle {
             alignment: end;
             if !Player.live: ProgressBar {
                 progress: Player.progress;
+                paused: Player.paused || Player.ended;
                 seek(v) => {
                     Player.seek(v);
+                }
+                toggle => {
+                    Player.toggle-pause();
                 }
             }
 
@@ -721,8 +759,11 @@ export component VideoPlayer inherits Rectangle {
                 height: 36px;
                 // 手机底栏多了倍速、画质两个字按钮，间距收窄，390 宽也放得下。
                 spacing: root.narrow ? 6px : 11px;
-                ControlGroup {
-                    IconButton {
+                // 播放 / 暂停并进了进度条的圆钮（#757 第 30 项），这里只有直播（没有
+                // 进度条）还放；静音键去掉了（音量用音量条、手势、↑ / ↓ 与 M 键）。
+                // 手机视频这一组是空的，整组不画。
+                if Player.live || (Episodes.shown && !root.narrow) || (root.width >= 720px && !Theme.touch): ControlGroup {
+                    if Player.live: IconButton {
                         icon: Player.paused || Player.ended ? @image-url("icons/player_play.svg") : @image-url("icons/kk_pause.svg");
                         clicked => {
                             Player.toggle-pause();
@@ -751,13 +792,6 @@ export component VideoPlayer inherits Rectangle {
                         opacity: Episodes.has-next ? 1 : 0.45;
                         clicked => {
                             Episodes.next();
-                        }
-                    }
-
-                    IconButton {
-                        icon: Player.volume <= 0 ? @image-url("icons/volume_off.svg") : @image-url("icons/kk_speaker.svg");
-                        clicked => {
-                            Player.toggle-mute();
                         }
                     }
 

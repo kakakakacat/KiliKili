@@ -16,6 +16,7 @@ import { BottomSheet } from "bottom_sheet.slint";
 import { Slider, ScrollView } from "std-widgets.slint";
 import { MediaAnimation } from "media_image.slint";
 import { Theme } from "theme.slint";
+import { CoinDialog, DialogShell } from "coin_dialog.slint";
 import { IconButton } from "popular_page.slint";
 import { TopBar } from "follow_page.slint";
 import { Shutdown, ShutdownLayer } from "shutdown.slint";
@@ -1026,151 +1027,6 @@ component AudioActionRow inherits HorizontalLayout {
     }
 }
 
-// 居中对话框的外壳：半透明底、点空白关（基线 `showDialog`）。
-component DialogShell inherits Rectangle {
-    in property <length> card-width: 280px;
-    callback dismiss();
-    out property <length> card-x: card.x;
-    out property <length> card-y: card.y;
-    out property <length> card-w: card.width;
-    in property <length> card-height;
-    background: #00000052;
-    TouchArea {
-        clicked => {
-            root.dismiss();
-        }
-    }
-
-    card := Rectangle {
-        width: min(root.card-width, root.width - 32px);
-        height: min(root.card-height, root.height - 32px);
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        border-radius: 16px;
-        background: Theme.surface-container-highest;
-        clip: true;
-        TouchArea { }
-    }
-
-    @children
-}
-
-// 投币框里的一枚 / 两枚（基线左右翻页选、点了就投；这里两个并排，点了就投）。
-component CoinChoice inherits Rectangle {
-    in property <int> coins;
-    in property <bool> enabled: true;
-    width: 96px;
-    height: 96px;
-    border-radius: 12px;
-    opacity: root.enabled ? 1 : 0.4;
-    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Theme.hover-fill : Theme.surface-container-low;
-    VerticalLayout {
-        alignment: center;
-        spacing: 6px;
-        Image {
-            x: (parent.width - self.width) / 2;
-            width: 36px;
-            height: 36px;
-            source: @image-url("icons/coin.svg");
-            colorize: Theme.primary;
-        }
-
-        Text {
-            text: root.coins + " 枚";
-            font-size: 14px;
-            color: Theme.on-surface;
-            horizontal-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => {
-            Audio.coin-pay(root.coins);
-        }
-    }
-}
-
-component CoinDialog inherits DialogShell {
-    card-height: body.preferred-height;
-    dismiss => {
-        Audio.coin-open = false;
-    }
-    body := VerticalLayout {
-        x: root.card-x;
-        y: root.card-y;
-        width: root.card-w;
-        padding: 20px;
-        spacing: 16px;
-        Text {
-            text: "投币";
-            font-size: 16px;
-            color: Theme.on-surface;
-        }
-
-        HorizontalLayout {
-            alignment: center;
-            spacing: 16px;
-            CoinChoice {
-                coins: 1;
-            }
-
-            if !Audio.coin-single-only: CoinChoice {
-                coins: 2;
-                enabled: !Audio.coin-paid-one;
-            }
-        }
-
-        if Audio.coin-paid-one: Text {
-            text: "已投1枚硬币";
-            font-size: 13px;
-            color: Theme.outline;
-            horizontal-alignment: center;
-        }
-
-        HorizontalLayout {
-            alignment: start;
-            Rectangle {
-                width: like-row.preferred-width;
-                height: 24px;
-                like-row := HorizontalLayout {
-                    spacing: 6px;
-                    Rectangle {
-                        y: 3px;
-                        width: 18px;
-                        height: 18px;
-                        border-radius: 3px;
-                        border-width: Audio.coin-with-like ? 0 : 2px;
-                        border-color: Theme.on-surface-variant;
-                        background: Audio.coin-with-like ? Theme.primary : transparent;
-                        if Audio.coin-with-like: Image {
-                            width: 16px;
-                            height: 16px;
-                            source: @image-url("icons/check.svg");
-                            colorize: Theme.on-primary;
-                        }
-                    }
-
-                    Text {
-                        text: "同时点赞";
-                        font-size: 14px;
-                        color: Theme.on-surface;
-                        vertical-alignment: center;
-                    }
-                }
-
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        Audio.coin-toggle-like();
-                    }
-                }
-            }
-        }
-    }
-}
-
 // 分享菜单的一行（基线 `DialogOption`）。
 component ShareOption inherits Rectangle {
     in property <string> text;
@@ -1411,6 +1267,18 @@ export component AudioPage inherits Rectangle {
     if Audio.coin-open: CoinDialog {
         width: 100%;
         height: 100%;
+        single-only: Audio.coin-single-only;
+        paid-one: Audio.coin-paid-one;
+        with-like: Audio.coin-with-like;
+        dismiss => {
+            Audio.coin-open = false;
+        }
+        pay(n) => {
+            Audio.coin-pay(n);
+        }
+        toggle-like => {
+            Audio.coin-toggle-like();
+        }
     }
 
     if Audio.share-open: ShareDialog {

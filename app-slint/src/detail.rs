@@ -688,6 +688,8 @@ fn show(entry: &Entry) {
     load_relation(d.up_mid);
     // 收藏按钮的高亮与计数（#427）：同一条再摆一次时保留本页的增减。
     crate::fav_panel::bind(d.aid, d.favorite_count);
+    // 点赞 / 投币 / 三连（#757）：同上，同一条保留本页点过的状态。
+    crate::video_actions::bind(&entry.bvid, d.aid, d.raw.as_deref());
     // 换了稿件就关缓存面板（#649）。
     crate::download::panel::bind(d.aid);
     let reply_tab = with_state(|s| {

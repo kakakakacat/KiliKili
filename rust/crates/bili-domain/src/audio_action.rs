@@ -5,8 +5,8 @@
 //! `lib/pages/video/introduction/ugc/widgets/triple_mixin.dart`（投币上限、
 //! 长按三连）与各处 `AudioPage.toAudioPage` 的调用点：
 //!
-//! - **点赞 / 投币 / 三连**：成功后按钮的亮灭与计数怎么变（[`AudioActions`]），
-//!   投币前能不能投、能投几枚（[`AudioActions::coin_gate`]）。收藏的亮灭与计数
+//! - **点赞 / 投币 / 三连**：与视频详情页共用 [`crate::triple_action`]；这里只有
+//!   音频页自己的初值（[`audio_actions`]）与三连回执（[`audio_tripled`]）。收藏的亮灭与计数
 //!   由收藏面板管（两个宿主都复用各自的收藏面板），三连只告诉它「已收藏」。
 //! - **分享菜单**：有哪几项（[`share_menu`]）；链接与文案在
 //!   `bili_core::share_link::audio` / `audio_share_text`。
@@ -20,6 +20,9 @@
 use crate::audio::{AudioDetail, AudioStat};
 use crate::audio_queue::{AudioOpenArgs, AudioPlaylistSource, ITEM_TYPE_UGC};
 use crate::play_queue::media_type;
+pub use crate::triple_action::{
+    CoinGate, TRIPLE_ANIMATION_MS, TripleActions, TripleOutcome, can_pay, triple_hold_ms,
+};
 
 /// 音频区稿件（基线动态音频卡、空间音频、收藏夹音频条目都传 `itemType: 3`）。
 pub const ITEM_TYPE_AUDIO: i32 = 3;
@@ -27,129 +30,33 @@ pub const ITEM_TYPE_AUDIO: i32 = 3;
 /// 视频合集进音频页时的 `extraId`（基线 `toAudioPage` 里写死的 8）。
 const UGC_SEASON_EXTRA_ID: i64 = 8;
 
-/// 长按点赞多久开始三连（基线 `TripleMixin._duration`：移动端 200ms、桌面 255ms）。
+/// 点赞、投币的状态与计数：与视频详情页同一套（[`crate::triple_action`]），
+/// 音频页按列表条目的统计建初值（[`audio_actions`]），切到另一条时重建（基线
+/// `_updateCurrItem`）。
+pub type AudioActions = TripleActions;
+
+/// 按条目统计建点赞 / 投币的初值：已投过币记 2 枚（基线进页面时
+/// `hasCoin ? 2 : 0`）。
 #[must_use]
-pub fn triple_hold_ms(mobile: bool) -> u64 {
-    if mobile { 200 } else { 255 }
-}
-
-/// 三连的进度动画时长（基线 `tripleAnimCtr` 的 1200ms），走完才发请求。
-pub const TRIPLE_ANIMATION_MS: u64 = 1200;
-
-/// 点赞、投币的状态与计数（基线 `TripleMixin` 的 `hasLike` / `coinNum` 与
-/// `AudioController` 的 `likeCount` / `coinCount`）。切到列表里另一条时按那一条
-/// 的统计重建（基线 `_updateCurrItem`）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct AudioActions {
-    pub has_like: bool,
-    /// 已投的币数（基线进页面时 `hasCoin ? 2 : 0`）。
-    pub coin_num: i64,
-    pub like: i64,
-    pub coin: i64,
-}
-
-/// 点「投币」时怎么办（基线 `TripleMixin.actionCoinVideo`）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CoinGate {
-    /// 提示「达到投币上限啦~」。
-    LimitReached,
-    /// 开投币框。
-    Open {
-        /// 只能投 1 枚（非自制，基线没有版权时只给 1 枚那一页）。
-        single_only: bool,
-        /// 已经投过 1 枚：「2 枚」不可选，框里写「已投1枚硬币」。
-        paid_one: bool,
-    },
-}
-
-/// 三连回来之后（基线 `actionTriple` 的成功分支）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TripleOutcome {
-    /// 提示「三连成功」或「投币失败」。
-    pub toast: &'static str,
-}
-
-impl AudioActions {
-    #[must_use]
-    pub fn from_stat(stat: &AudioStat) -> Self {
-        Self {
-            has_like: stat.has_like,
-            coin_num: if stat.has_coin { 2 } else { 0 },
-            like: i64::from(stat.like),
-            coin: i64::from(stat.coin),
-        }
-    }
-
-    #[must_use]
-    pub fn has_coin(&self) -> bool {
-        self.coin_num != 0
-    }
-
-    /// 已三连（长按点赞时只提示「已完成三连」，不再发请求）。
-    #[must_use]
-    pub fn has_triple(&self, has_fav: bool) -> bool {
-        self.has_like && self.has_coin() && has_fav
-    }
-
-    /// 点赞 / 取消点赞成功（基线 `actionLikeVideo`）。`like` 是这次发出去的值。
-    pub fn liked(&mut self, like: bool) {
-        self.has_like = like;
-        self.like += if like { 1 } else { -1 };
-    }
-
-    /// 三连成功（基线 `actionTriple`）：点赞亮、收藏亮（宿主转告收藏面板）；
-    /// 服务端说币投上了、而之前没投过时币数记 2、计数加 2。点赞计数基线不加，
-    /// 照搬。
-    pub fn tripled(&mut self, coin_ok: bool) -> TripleOutcome {
-        self.has_like = true;
-        if coin_ok && !self.has_coin() {
-            self.coin_num = 2;
-            self.coin += 2;
-        }
-        TripleOutcome {
-            toast: if self.has_coin() {
-                "三连成功"
-            } else {
-                "投币失败"
-            },
-        }
-    }
-
-    /// 投币成功（基线 `onPayCoin`）：勾了「同时点赞」且之前没赞时点赞也亮、
-    /// 点赞计数加 1。
-    pub fn coined(&mut self, coins: i64, with_like: bool) {
-        let update_like = !self.has_like && with_like;
-        if update_like {
-            self.has_like = true;
-            self.like += 1;
-        }
-        self.coin_num += coins;
-        self.coin += coins;
-    }
-
-    /// 点「投币」（基线 `actionCoinVideo`；没登录的提示由宿主先判）。
-    /// `copyright` 是稿件的版权类型（2 是转载）。
-    ///
-    /// 基线这里还按硬币余额提示「硬币不足」（只提示、照样开框），并在框里按
-    /// 余额置灰；余额来自登录后的用户信息，宿主拿不到时不判。
-    #[must_use]
-    pub fn coin_gate(&self, copyright: i32) -> CoinGate {
-        let has_copyright = copyright != 2;
-        let limit = (!has_copyright && self.coin_num >= 1) || self.coin_num >= 2;
-        if limit {
-            return CoinGate::LimitReached;
-        }
-        CoinGate::Open {
-            single_only: !has_copyright,
-            paid_one: self.coin_num == 1,
-        }
+pub fn audio_actions(stat: &AudioStat) -> AudioActions {
+    TripleActions {
+        has_like: stat.has_like,
+        coin_num: if stat.has_coin { 2 } else { 0 },
+        like: i64::from(stat.like),
+        coin: i64::from(stat.coin),
     }
 }
 
-/// 投币框里第 `coins` 枚那一项能不能点（基线 `_canPay`，不含余额判断）。
-#[must_use]
-pub fn can_pay(coins: i64, paid_one: bool) -> bool {
-    !(coins == 2 && paid_one)
+/// 三连成功（基线 `AudioController.actionTriple`）：点赞亮、收藏亮（宿主转告
+/// 收藏面板）；服务端说币投上了、而之前没投过时币数记 2、计数加 2。点赞计数
+/// 基线不加，照搬。
+pub fn audio_tripled(a: &mut AudioActions, coin_ok: bool) -> TripleOutcome {
+    a.has_like = true;
+    if coin_ok && !a.has_coin() {
+        a.coin_num = 2;
+        a.coin += 2;
+    }
+    a.triple_outcome()
 }
 
 /// 分享菜单除「复制链接」「其它app打开」外的几项（基线 `actionShareVideo`）。
@@ -275,94 +182,27 @@ mod tests {
 
     #[test]
     fn from_stat_counts_a_paid_coin_as_two() {
-        let a = AudioActions::from_stat(&stat(true, true));
+        let a = audio_actions(&stat(true, true));
         assert_eq!(a.coin_num, 2);
         assert!(a.has_like && a.has_coin());
         assert_eq!((a.like, a.coin), (10, 5));
-        assert_eq!(AudioActions::from_stat(&stat(false, false)).coin_num, 0);
-    }
-
-    #[test]
-    fn like_toggles_the_count() {
-        let mut a = AudioActions::from_stat(&stat(false, false));
-        a.liked(true);
-        assert!(a.has_like);
-        assert_eq!(a.like, 11);
-        a.liked(false);
-        assert!(!a.has_like);
-        assert_eq!(a.like, 10);
+        assert_eq!(audio_actions(&stat(false, false)).coin_num, 0);
     }
 
     #[test]
     fn triple_adds_two_coins_only_when_none_were_paid() {
-        let mut a = AudioActions::from_stat(&stat(false, false));
-        assert_eq!(a.tripled(true).toast, "三连成功");
+        let mut a = audio_actions(&stat(false, false));
+        assert_eq!(audio_tripled(&mut a, true).toast, "三连成功");
         assert_eq!((a.coin_num, a.coin, a.like), (2, 7, 10));
         assert!(a.has_like);
 
-        let mut a = AudioActions::from_stat(&stat(false, false));
-        assert_eq!(a.tripled(false).toast, "投币失败");
+        let mut a = audio_actions(&stat(false, false));
+        assert_eq!(audio_tripled(&mut a, false).toast, "投币失败");
         assert_eq!((a.coin_num, a.coin), (0, 5));
 
-        let mut a = AudioActions::from_stat(&stat(false, true));
-        assert_eq!(a.tripled(true).toast, "三连成功");
+        let mut a = audio_actions(&stat(false, true));
+        assert_eq!(audio_tripled(&mut a, true).toast, "三连成功");
         assert_eq!(a.coin, 5);
-    }
-
-    #[test]
-    fn coin_with_like_lights_like_once() {
-        let mut a = AudioActions::from_stat(&stat(false, false));
-        a.coined(1, true);
-        assert_eq!((a.coin_num, a.coin, a.like), (1, 6, 11));
-        assert!(a.has_like);
-        a.coined(1, true);
-        assert_eq!((a.coin_num, a.coin, a.like), (2, 7, 11));
-
-        let mut a = AudioActions::from_stat(&stat(false, false));
-        a.coined(2, false);
-        assert!(!a.has_like);
-        assert_eq!(a.like, 10);
-    }
-
-    #[test]
-    fn coin_gate_follows_copyright_and_paid_count() {
-        let mut a = AudioActions::default();
-        assert_eq!(
-            a.coin_gate(1),
-            CoinGate::Open {
-                single_only: false,
-                paid_one: false
-            }
-        );
-        assert_eq!(
-            a.coin_gate(2),
-            CoinGate::Open {
-                single_only: true,
-                paid_one: false
-            }
-        );
-        a.coin_num = 1;
-        assert_eq!(
-            a.coin_gate(1),
-            CoinGate::Open {
-                single_only: false,
-                paid_one: true
-            }
-        );
-        assert_eq!(a.coin_gate(2), CoinGate::LimitReached);
-        a.coin_num = 2;
-        assert_eq!(a.coin_gate(1), CoinGate::LimitReached);
-        assert!(!can_pay(2, true));
-        assert!(can_pay(1, true));
-        assert!(can_pay(2, false));
-    }
-
-    #[test]
-    fn has_triple_needs_all_three() {
-        let a = AudioActions::from_stat(&stat(true, true));
-        assert!(a.has_triple(true));
-        assert!(!a.has_triple(false));
-        assert!(!AudioActions::from_stat(&stat(true, false)).has_triple(true));
     }
 
     #[test]
@@ -462,11 +302,5 @@ mod tests {
             (a.oid, a.id, a.extra_id, a.source),
             (1, None, None, AudioPlaylistSource::UpArchive)
         );
-    }
-
-    #[test]
-    fn triple_hold_is_shorter_on_mobile() {
-        assert_eq!(triple_hold_ms(true), 200);
-        assert_eq!(triple_hold_ms(false), 255);
     }
 }

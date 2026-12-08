@@ -7,6 +7,7 @@ import { ListView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CoverCard, ShelfCard, VideoCard } from "cover_card.slint";
 import { Design } from "design.slint";
+import { VerticalScroll } from "tab_swipe.slint";
 import { BottomEdgeGuard, ScrollDirection, ScrollDirectionTracker } from "scroll_direction.slint";
 
 export enum FeedPhase {
@@ -233,7 +234,10 @@ export component FeedGrid inherits PullToRefresh {
             }
         }
 
-        scrolled => { direction.user-scrolled(); }
+        scrolled => {
+            direction.user-scrolled();
+            VerticalScroll.tick += 1;
+        }
         changed content-y => {
             maybe-load-more();
         }

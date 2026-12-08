@@ -68,12 +68,16 @@ export component GlassNavBar inherits Rectangle {
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 8px;
 
-    // 表面高光：上缘白 24% 渐隐。
+    // 表面高光：上缘白 24%，到半高渐隐为透明。
+    //
+    // 必须与胶囊同高同圆角（#757 第 2 项）：原先只画上半截（高 30、圆角写
+    // 30），圆角被夹到半高 15，比胶囊的 30 小，两端的高光就伸出胶囊轮廓，
+    // 深色背景下看得到半透明的白色边角。
     Rectangle {
         y: 0;
-        height: root.height / 2;
+        height: root.height;
         border-radius: root.border-radius;
-        background: @linear-gradient(180deg, #FFFFFF3D 0%, #FFFFFF00 100%);
+        background: @linear-gradient(180deg, #FFFFFF3D 0%, #FFFFFF00 50%);
     }
 
     // 水滴。`pos` 带 260 ms 缓动；`stretch` 在换项时先拉到 1.18、110 ms 后

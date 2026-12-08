@@ -889,14 +889,16 @@ component Intro inherits VerticalLayout {
             }
         }
     }
+}
 
-    if DetailFeed.parts.length > 1: ChipStrip {
-        heading: "选集（\{DetailFeed.parts.length}）";
-        rows: DetailFeed.parts;
-        current: DetailFeed.current-part;
-        picked(i) => {
-            DetailFeed.select-part(i);
-        }
+// 分 P 横条（「选集（n）」）：放在快捷操作下面、「简介 / 评论」标签之上，
+// 不在简介里（#757 第 23 项，所有者要求）。
+component PartsStrip inherits ChipStrip {
+    heading: "选集（\{DetailFeed.parts.length}）";
+    rows: DetailFeed.parts;
+    current: DetailFeed.current-part;
+    picked(i) => {
+        DetailFeed.select-part(i);
     }
 }
 
@@ -1386,6 +1388,8 @@ export component DetailPage inherits Rectangle {
                                     }
                                 }
 
+                                if DetailFeed.parts.length > 1: PartsStrip { }
+
                                 wide-tab-anchor := Rectangle { height: 45px; }
 
                                 if DetailFeed.offline: OfflineList { }
@@ -1479,6 +1483,8 @@ export component DetailPage inherits Rectangle {
                                 }
 
                                 QuickActions { }
+
+                                if DetailFeed.parts.length > 1: PartsStrip { }
 
                                 narrow-tab-anchor := Rectangle { height: 45px; }
 

@@ -715,7 +715,10 @@ component UpInfo inherits Rectangle {
     height: max(48px, self.face);
     HorizontalLayout {
         spacing: 10px;
-        alignment: start;
+        // 手机要 stretch：`start` 时名字一栏的 horizontal-stretch 不起作用，关注
+        // 按钮紧跟在名字后面（#757 第 15 项）。stretch 后它贴到正文右边缘，
+        // 与屏幕边仍隔着正文的 16 内边距。
+        alignment: root.compact ? LayoutAlignment.stretch : LayoutAlignment.start;
         Rectangle {
             y: (parent.height - self.height) / 2;
             width: root.face;

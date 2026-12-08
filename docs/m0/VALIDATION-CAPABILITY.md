@@ -371,6 +371,23 @@ proto 生成器（`tool/proto-generator`）原先从 `lib/grpc/bilibili/**/*.pbj
 未裁剪全集，生成产物逐字节不变）；`proto.yml` 的检查不变。以后加新消息要用
 `protoc --descriptor_set_out` 从 `.proto` 产出描述符再合进去。
 
+### 2.3 Rust 与 Slint 宿主测试覆盖率
+
+[`Rust Coverage`](../../.github/workflows/rust-coverage.yml) 每日 03:43 UTC（北京时间
+11:43）运行，也可在 Actions 页手动触发。它在 Linux 上启用全部 feature
+执行 `rust/` workspace 测试并采集行覆盖率。Summary 显示各 crate 的覆盖率
+与已覆盖行数，总覆盖率按行数汇总。某个 crate 没有可统计的行时显示 `—`。
+逐文件和逐行报告可在同一次运行的 Artifacts 下载 `rust-coverage-html`，
+解压后打开 `index.html`，报告保留 7 天。该工作流独立于 `regression gate`，
+覆盖率没有合并阈值。
+
+[`Slint Coverage`](../../.github/workflows/slint-coverage.yml) 每日 04:43 UTC（北京时间
+12:43）在 Linux 自托管 runner 上运行，也可手动触发。它运行 `app-slint/` 的
+宿主和组件测试，Summary 只统计 `app-slint/src` 的 Rust 行覆盖率。产物
+`slint-coverage-html` 可下载，保留 7 天。覆盖率独立于回归门。
+登录面板与搜索页的组件测试用无窗口后端注入点击和按键，断言切换登录方式、
+关闭面板、搜索输入及提交后的跳转。这些行为断言由宿主测试运行。
+
 ## 3. Linux：明确降级为 best-effort
 
 ### 3.1 保留的保障
@@ -582,6 +599,17 @@ versionCode / versionName 改由 `tool/slint-release-env.sh` 给（提交数、C
 Flutter 的 Android 打包与 `build_android_slint` 输入删掉；Release 里的 APK 名回到
 `KiliKili_android_<版本>_arm64-v8a.apk`。只出 arm64-v8a，不再有 armeabi-v7a 与
 x86_64 包。
+
+2026-12-08 第五段（#759）：不带 `tag` 的验证包改用 cargo profile
+`fast-release`（`app-slint/Cargo.toml`：继承 release，`lto = false`、
+`codegen-units = 16`、增量编译），带 `tag` 的正式包仍用 `release`
+（thin LTO、`codegen-units = 1`）。五端一致：`app-slint-android.yml`、
+`linux_x64.yml`、`mac.yml`、`win_x64.yml` 按 `inputs.tag` 设 `KK_RUST_PROFILE`，
+`ios.yml` 同理；`android-build.sh` 与 `ios-build.sh` 读这个变量，不给时仍是
+release。原因：打包时间几乎全花在 `kilikili-slint` 这一个 crate（.slint 生成的
+巨型模块）上，`codegen-units = 1` 加 LTO 让它的后端只能单线程，自托管 runner
+的多核用不上，一次 Android 验证包 30–60 分钟。代价是验证包运行速度略低于
+正式包：**性能相关的人工验证以带 tag 的正式包为准**。
 
 ### 用户与空间切片的离线验证（#56、#57）
 

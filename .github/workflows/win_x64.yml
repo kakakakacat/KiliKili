@@ -28,6 +28,9 @@ permissions:
   contents: write
 
 env:
+  # Rust 的 cargo profile（#759）：不带 tag 的验证包用 fast-release（并行后端、
+  # 不做 LTO，编得快得多），带 tag 的正式包仍用 release。
+  KK_RUST_PROFILE: ${{ (inputs.tag || '') != '' && 'release' || 'fast-release' }}
   # 与 media_kit_libs_windows_video 同一份（它的 CMakeLists.txt
   # 里钉着这个 URL 与 MD5）。换版本时两项一起改，并回到 ADR-004 复测 DV 等路径。
   LIBMPV_URL: https://github.com/bggRGjQaUbCoE/mpv-winbuild-cmake/releases/download/20260607/mpv-dev-x86_64-20260607-git-43b14a4.7z
@@ -91,7 +94,7 @@ jobs:
       - name: Build
         working-directory: app-slint
         shell: bash
-        run: cargo build --release --locked --target "$TARGET"
+        run: cargo build --profile "$KK_RUST_PROFILE" --locked --target "$TARGET"
 
       # 安装包与便携版共用这一个目录。只放三样：程序、libmpv、许可证。
       # WebView2（极验窗口）在 MSVC 目标上是静态链接的加载器，不需要随带 dll；
@@ -102,7 +105,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $out = "Release/KiliKili-Win"
           New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item "app-slint/target/$env:TARGET/release/kilikili-slint.exe" "$out/kilikili.exe"
+          Copy-Item "app-slint/target/$env:TARGET/$env:KK_RUST_PROFILE/kilikili-slint.exe" "$out/kilikili.exe"
           Copy-Item $env:LIBMPV_DLL "$out/libmpv-2.dll"
           Copy-Item LICENSE "$out/LICENSE.txt"
 

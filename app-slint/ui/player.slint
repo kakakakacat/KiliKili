@@ -339,6 +339,28 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
+    // 播放器菜单（倍速、画质、超分、字幕、片段、直播路线）开着时 5 秒无操作
+    // 自动收起（#757 第 28 项）；打开、在列表里拖动都重新计时，点选项时菜单
+    // 自己关。
+    menu-idle := Timer {
+        interval: 5000ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            speed-popup.close();
+            quality-popup.close();
+            upscale-popup.close();
+            subtitle-popup.close();
+            sponsor-popup.close();
+            live-menu.close();
+        }
+    }
+
+    function menu-opened() {
+        menu-idle.running = true;
+        menu-idle.restart();
+    }
+
     long-timer := Timer {
         // Flutter `LongPressGestureRecognizer` 的默认时长。
         interval: 500ms;
@@ -617,6 +639,7 @@ export component VideoPlayer inherits Rectangle {
                 icon: @image-url("icons/ad.svg");
                 clicked => {
                     sponsor-popup.show();
+                    root.menu-opened();
                 }
             }
 
@@ -655,6 +678,7 @@ export component VideoPlayer inherits Rectangle {
                 icon: @image-url("icons/more_vert.svg");
                 clicked => {
                     live-menu.show();
+                    root.menu-opened();
                 }
             }
 
@@ -803,6 +827,7 @@ export component VideoPlayer inherits Rectangle {
                         text: Player.speed-text == "1.0" || Player.speed-text == "1" ? "倍速" : Player.speed-text + "X";
                         clicked => {
                             speed-popup.show();
+                            root.menu-opened();
                         }
                     }
 
@@ -810,6 +835,7 @@ export component VideoPlayer inherits Rectangle {
                         text: Player.live && Player.live-quality != "" ? Player.live-quality : Player.quality-index >= 0 && Player.quality-index < Player.qualities.length ? Player.qualities[Player.quality-index].label : "画质";
                         clicked => {
                             quality-popup.show();
+                            root.menu-opened();
                         }
                     }
 
@@ -818,6 +844,7 @@ export component VideoPlayer inherits Rectangle {
                         text: Player.upscale-index > 0 && Player.upscale-index < Player.upscale-labels.length ? "超分·" + Player.upscale-labels[Player.upscale-index] : "超分";
                         clicked => {
                             upscale-popup.show();
+                            root.menu-opened();
                         }
                     }
 
@@ -827,6 +854,7 @@ export component VideoPlayer inherits Rectangle {
                         on: Player.subtitle-index > 0;
                         clicked => {
                             subtitle-popup.show();
+                            root.menu-opened();
                         }
                     }
 
@@ -922,6 +950,9 @@ export component VideoPlayer inherits Rectangle {
 
     // 倍速菜单：档位从小到大一列（基线 PopupMenu 同序），当前档高亮。
     speed-popup := PopupWindow {
+        // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
+        // 后的松手也当点击，一拖就关；选中一项时自己关。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 120px;
         y: max(8px, root.height - self.height - 80px);
         width: 120px;
@@ -933,6 +964,9 @@ export component VideoPlayer inherits Rectangle {
             clip: true;
             Flickable {
                 content-height: speed-list.preferred-height;
+                flicked => {
+                    menu-idle.restart();
+                }
                 speed-list := VerticalLayout {
                     padding-top: 8px;
                     padding-bottom: 8px;
@@ -950,6 +984,7 @@ export component VideoPlayer inherits Rectangle {
                         speed-row := TouchArea {
                             clicked => {
                                 Player.select-speed(i);
+                                speed-popup.close();
                             }
                         }
                     }
@@ -1005,6 +1040,9 @@ export component VideoPlayer inherits Rectangle {
 
     // 字幕菜单（#652）：第 0 项「关闭」，其余是本地字幕。
     subtitle-popup := PopupWindow {
+        // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
+        // 后的松手也当点击，一拖就关；选中一项时自己关。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 16px;
         // 竖屏详情页的播放区只有两三百像素高：封顶、放不下时上下拖（#757 第 26 项）。
         y: max(8px, root.height - self.height - 80px);
@@ -1016,6 +1054,9 @@ export component VideoPlayer inherits Rectangle {
             clip: true;
             Flickable {
                 content-height: subtitle-list.preferred-height;
+                flicked => {
+                    menu-idle.restart();
+                }
                 subtitle-list := VerticalLayout {
                     padding-top: 8px;
                     padding-bottom: 8px;
@@ -1033,6 +1074,7 @@ export component VideoPlayer inherits Rectangle {
                         off-row := TouchArea {
                             clicked => {
                                 Player.select-subtitle(0);
+                                subtitle-popup.close();
                             }
                         }
                     }
@@ -1052,6 +1094,7 @@ export component VideoPlayer inherits Rectangle {
                         sub-row := TouchArea {
                             clicked => {
                                 Player.select-subtitle(i + 1);
+                                subtitle-popup.close();
                             }
                         }
                     }
@@ -1062,6 +1105,9 @@ export component VideoPlayer inherits Rectangle {
 
     // 清晰度菜单。标灰的档位 DASH 里没有流（要登录或大会员），不可点（基线同）。
     quality-popup := PopupWindow {
+        // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
+        // 后的松手也当点击，一拖就关；选中一项时自己关。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 16px;
         // 竖屏详情页的播放区只有两三百像素高，八九档放不下：封顶、上下拖，
         // 打开时把当前档滚到中间（#757 第 26 项；原先整块顶出播放器上沿）。
@@ -1074,6 +1120,9 @@ export component VideoPlayer inherits Rectangle {
             clip: true;
             Flickable {
                 content-height: quality-list.preferred-height;
+                flicked => {
+                    menu-idle.restart();
+                }
                 init => {
                     self.content-y = -clamp(Player.quality-index * 36px + 26px - self.height / 2, 0px, max(0px, quality-list.preferred-height - self.height));
                 }
@@ -1104,6 +1153,7 @@ export component VideoPlayer inherits Rectangle {
                             enabled: item.available && i != Player.quality-index;
                             clicked => {
                                 Player.select-quality(i);
+                                quality-popup.close();
                             }
                         }
                     }

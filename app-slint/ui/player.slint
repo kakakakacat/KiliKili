@@ -1006,48 +1006,53 @@ export component VideoPlayer inherits Rectangle {
     // 字幕菜单（#652）：第 0 项「关闭」，其余是本地字幕。
     subtitle-popup := PopupWindow {
         x: root.width - self.width - 16px;
-        y: root.height - self.height - 80px;
+        // 竖屏详情页的播放区只有两三百像素高：封顶、放不下时上下拖（#757 第 26 项）。
+        y: max(8px, root.height - self.height - 80px);
         width: 180px;
-        height: (Player.subtitles.length + 1) * 36px + 16px;
+        height: min((Player.subtitles.length + 1) * 36px + 16px, root.height - 16px);
         PopIn {
             border-radius: 10px;
             background: #000000dd;
-            VerticalLayout {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                Rectangle {
-                    height: 36px;
-                    background: off-row.has-hover ? #ffffff22 : transparent;
-                    Text {
-                        x: 16px;
-                        text: "关闭";
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        color: Player.subtitle-index == 0 ? #fb7299 : white;
-                    }
+            clip: true;
+            Flickable {
+                content-height: subtitle-list.preferred-height;
+                subtitle-list := VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    Rectangle {
+                        height: 36px;
+                        background: off-row.has-hover ? #ffffff22 : transparent;
+                        Text {
+                            x: 16px;
+                            text: "关闭";
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            color: Player.subtitle-index == 0 ? #fb7299 : white;
+                        }
 
-                    off-row := TouchArea {
-                        clicked => {
-                            Player.select-subtitle(0);
+                        off-row := TouchArea {
+                            clicked => {
+                                Player.select-subtitle(0);
+                            }
                         }
                     }
-                }
-                for title[i] in Player.subtitles: Rectangle {
-                    height: 36px;
-                    background: sub-row.has-hover ? #ffffff22 : transparent;
-                    Text {
-                        x: 16px;
-                        width: parent.width - 32px;
-                        text: title;
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        color: i + 1 == Player.subtitle-index ? #fb7299 : white;
-                    }
+                    for title[i] in Player.subtitles: Rectangle {
+                        height: 36px;
+                        background: sub-row.has-hover ? #ffffff22 : transparent;
+                        Text {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            text: title;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            color: i + 1 == Player.subtitle-index ? #fb7299 : white;
+                        }
 
-                    sub-row := TouchArea {
-                        clicked => {
-                            Player.select-subtitle(i + 1);
+                        sub-row := TouchArea {
+                            clicked => {
+                                Player.select-subtitle(i + 1);
+                            }
                         }
                     }
                 }
@@ -1058,39 +1063,48 @@ export component VideoPlayer inherits Rectangle {
     // 清晰度菜单。标灰的档位 DASH 里没有流（要登录或大会员），不可点（基线同）。
     quality-popup := PopupWindow {
         x: root.width - self.width - 16px;
-        y: root.height - self.height - 80px;
+        // 竖屏详情页的播放区只有两三百像素高，八九档放不下：封顶、上下拖，
+        // 打开时把当前档滚到中间（#757 第 26 项；原先整块顶出播放器上沿）。
+        y: max(8px, root.height - self.height - 80px);
         width: 200px;
-        height: Player.qualities.length * 36px + 16px;
+        height: min(Player.qualities.length * 36px + 16px, root.height - 16px);
         PopIn {
             border-radius: 10px;
             background: #000000dd;
-            VerticalLayout {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                for item[i] in Player.qualities: Rectangle {
-                    height: 36px;
-                    background: item.available && row.has-hover ? #ffffff22 : transparent;
-                    quality-label := Text {
-                        x: 16px;
-                        text: item.label;
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        color: i == Player.quality-index ? #fb7299 : item.available ? white : #ffffff55;
-                    }
+            clip: true;
+            Flickable {
+                content-height: quality-list.preferred-height;
+                init => {
+                    self.content-y = -clamp(Player.quality-index * 36px + 26px - self.height / 2, 0px, max(0px, quality-list.preferred-height - self.height));
+                }
+                quality-list := VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    for item[i] in Player.qualities: Rectangle {
+                        height: 36px;
+                        background: item.available && row.has-hover ? #ffffff22 : transparent;
+                        quality-label := Text {
+                            x: 16px;
+                            text: item.label;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            color: i == Player.quality-index ? #fb7299 : item.available ? white : #ffffff55;
+                        }
 
-                    // 标灰的会员档后面注明「（大会员）」，用 B 站粉，与只要登录的档位区分。
-                    if !item.available && item.vip: Text {
-                        x: quality-label.x + quality-label.preferred-width + 2px;
-                        text: "（大会员）";
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        color: #fb7299;
-                    }
+                        // 标灰的会员档后面注明「（大会员）」，用 B 站粉，与只要登录的档位区分。
+                        if !item.available && item.vip: Text {
+                            x: quality-label.x + quality-label.preferred-width + 2px;
+                            text: "（大会员）";
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            color: #fb7299;
+                        }
 
-                    row := TouchArea {
-                        enabled: item.available && i != Player.quality-index;
-                        clicked => {
-                            Player.select-quality(i);
+                        row := TouchArea {
+                            enabled: item.available && i != Player.quality-index;
+                            clicked => {
+                                Player.select-quality(i);
+                            }
                         }
                     }
                 }

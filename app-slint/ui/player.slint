@@ -615,23 +615,8 @@ export component VideoPlayer inherits Rectangle {
                 }
             }
 
-            // 窄播放区：设计稿底栏只有弹幕与全屏，倍速、画质、选集、屏蔽挪到这里。
-            if root.narrow && !Player.live: TextButton {
-                y: (parent.height - self.height) / 2;
-                text: Player.speed-text + "X";
-                clicked => {
-                    speed-popup.show();
-                }
-            }
-
-            if root.narrow && Player.qualities.length > 0: TextButton {
-                y: (parent.height - self.height) / 2;
-                text: Player.live && Player.live-quality != "" ? Player.live-quality : Player.quality-index >= 0 && Player.quality-index < Player.qualities.length ? Player.qualities[Player.quality-index].label : "画质";
-                clicked => {
-                    quality-popup.show();
-                }
-            }
-
+            // 窄播放区：设计稿底栏只有弹幕与全屏，选集、屏蔽挪到这里。倍速、画质
+            // 所有者要求留在底栏（#757 第 11 项）。
             if root.narrow && Episodes.shown && !Player.live && !Episodes.offline: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/episode_list.svg");
@@ -681,9 +666,9 @@ export component VideoPlayer inherits Rectangle {
     // ---- 底栏（设计稿 Watch）----
     // 渐变高 84 / 112（透明黑到 #000000 72%）；进度轨在控件上方 8。左边一组
     // 玻璃胶囊放暂停与音量，时间码在胶囊外；右边一组放弹幕、倍速、画质、全屏
-    // （手机只有弹幕与全屏）。玻璃：#140F19 64%、1px 白 18%、模糊 12、高 36、
+    // （设计稿手机只有弹幕与全屏，倍速、画质按 #757 第 11 项也留在底栏）。玻璃：#140F19 64%、1px 白 18%、模糊 12、高 36、
     // 圆角 18；离两边 12 / 16、离视频底 8 / 12。设计稿没画的按钮（上一集 /
-    // 下一集、音量条、超分、字幕、选集、屏蔽）桌面接在两组里，手机挪到顶栏。
+    // 下一集、音量条、超分、字幕、选集、屏蔽）桌面接在两组里，手机挪到顶栏或不放。
     if Player.phase == PlayerPhase.ready: Rectangle {
         opacity: root.controls-opacity;
         visible: self.opacity > 0;
@@ -705,7 +690,8 @@ export component VideoPlayer inherits Rectangle {
 
             HorizontalLayout {
                 height: 36px;
-                spacing: 11px;
+                // 手机底栏多了倍速、画质两个字按钮，间距收窄，390 宽也放得下。
+                spacing: root.narrow ? 6px : 11px;
                 ControlGroup {
                     IconButton {
                         icon: Player.paused || Player.ended ? @image-url("icons/player_play.svg") : @image-url("icons/kk_pause.svg");
@@ -808,14 +794,14 @@ export component VideoPlayer inherits Rectangle {
                     }
 
                     // 倍速（基线底栏的「1.0X」）：1.0 时写「倍速」（设计稿），否则写档位。
-                    if !Player.live && !root.narrow: TextButton {
+                    if !Player.live: TextButton {
                         text: Player.speed-text == "1.0" || Player.speed-text == "1" ? "倍速" : Player.speed-text + "X";
                         clicked => {
                             speed-popup.show();
                         }
                     }
 
-                    if Player.qualities.length > 0 && !root.narrow: TextButton {
+                    if Player.qualities.length > 0: TextButton {
                         text: Player.live && Player.live-quality != "" ? Player.live-quality : Player.quality-index >= 0 && Player.quality-index < Player.qualities.length ? Player.qualities[Player.quality-index].label : "画质";
                         clicked => {
                             quality-popup.show();

@@ -12,6 +12,7 @@ import { Spinner } from "std-widgets.slint";
 import { Design, Type } from "design.slint";
 import { Login, LoginPhase } from "login_page.slint";
 import { AccentButton, SoftButton } from "page_head.slint";
+import { PopIn } from "pop_in.slint";
 
 // 胶囊输入框：高 46、全圆角、Pressed 底，提示 14 / 22。聚焦时 1.5 强调色描边。
 component PillInput inherits Rectangle {
@@ -97,7 +98,7 @@ component PillArea inherits Rectangle {
     }
 }
 
-// 区号胶囊（75 × 46）：显示「+86 ▾」，点开列表选。
+// 区号胶囊（75 × 46）：显示「+86」加下拉箭头，点开列表选。
 component DialPicker inherits Rectangle {
     in property <bool> enabled: true;
     height: 46px;
@@ -115,11 +116,14 @@ component DialPicker inherits Rectangle {
             overflow: elide;
         }
 
-        Text {
-            text: "▾";
-            color: Design.text-secondary;
-            font-size: 10px;
-            vertical-alignment: center;
+        // 下拉箭头用图标：原先的「▾」（U+25BE）在 Android 上没有字体能画，
+        // 显示成方块（#757 第 24 项）。
+        Image {
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/arrow_down.svg");
+            colorize: Design.text-secondary;
+            width: 16px;
+            height: 16px;
         }
     }
 
@@ -136,7 +140,7 @@ component DialPicker inherits Rectangle {
         y: root.height + 4px;
         width: 220px;
         height: 260px;
-        Rectangle {
+        PopIn {
             border-radius: 12px;
             background: Design.panel;
             border-width: 1px;
@@ -405,6 +409,8 @@ component CookieForm inherits Rectangle {
 // 面板本体（不含遮罩）。
 component LoginSheet inherits Rectangle {
     in property <bool> compact;
+    // 右上角关闭：交给外层先播收起动画再关（#757 第 25 项）。
+    callback request-close();
     property <length> inset: root.compact ? 20px : 26px;
     property <length> seg-y: root.compact ? 75px : 84px;
     property <length> form-y: root.compact ? 143px : 157px;
@@ -458,7 +464,7 @@ component LoginSheet inherits Rectangle {
         close-touch := TouchArea {
             mouse-cursor: pointer;
             clicked => {
-                Login.close-panel();
+                root.request-close();
             }
         }
     }
@@ -534,23 +540,121 @@ component LoginSheet inherits Rectangle {
 }
 
 // 遮罩 + 面板。`bottom-inset`：手机底部安全区，面板向下延伸盖住它。
+//
+// 动效（#757 第 25 项）：手机面板从底边滑上来、收起时滑下去，遮罩随之淡入淡出；
+// 面板上向下拖跟手，拖过 96 px 或松手前那一下够快就收起，否则弹回。桌面对话框
+// 只淡入淡出。点遮罩、点 ×、下滑都先播收起动画再 `Login.close-panel()`；Rust
+// 侧直接关（登录成功、返回键）时不播。
 export component LoginPanelLayer inherits Rectangle {
     in property <bool> compact;
     in property <length> bottom-inset;
-    background: Design.modal-scrim;
-    TouchArea {
-        clicked => {
+
+    property <length> sheet-h: 418px + root.bottom-inset + 24px;
+    property <bool> entered;
+    property <bool> closing;
+    Timer {
+        interval: 1ms;
+        running: !root.entered;
+        triggered => {
+            root.entered = true;
+        }
+    }
+    property <bool> shown: root.entered && !root.closing;
+    property <duration> motion: Design.reduce-motion ? 0ms : 260ms;
+
+    // 面板相对停靠位置往下的偏移：进出场（带缓动）+ 跟手拖动 + 松手回弹。
+    property <length> slide: root.shown ? 0px : root.sheet-h;
+    animate slide {
+        duration: root.motion;
+        easing: ease-out;
+    }
+    property <length> drag: gesture.swiping ? max(0px, gesture.current-position.y - gesture.pressed-position.y) : 0px;
+    // 松手时从拖到的位置缓回：`release-to` 立即跳、`release-from` 缓动追上，
+    // 两者之差就是还没收回的那段（同 pull_to_refresh.slint 的 retract）。
+    property <length> release-to;
+    property <length> release-from;
+    animate release-from {
+        duration: root.motion;
+        easing: ease-out;
+    }
+    property <length> offset: root.slide + root.drag + root.release-to - root.release-from;
+
+    property <duration> last-move-time;
+    property <length> last-y;
+    property <length> fling;
+
+    function dismiss() {
+        if !root.closing {
+            root.closing = true;
+            finish.running = true;
+        }
+    }
+    finish := Timer {
+        interval: root.motion + 20ms;
+        running: false;
+        triggered => {
+            self.running = false;
             Login.close-panel();
         }
     }
 
-    if root.compact: LoginSheet {
-        compact: true;
+    scrim := Rectangle {
+        background: Design.modal-scrim;
+        opacity: root.shown ? 1 : 0;
+        animate opacity {
+            duration: root.motion;
+            easing: ease-out;
+        }
+    }
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
+
+    // 常驻（`if` 里的元素外面引用不到），桌面档不启用、也不放面板。
+    gesture := SwipeGestureHandler {
         x: 0;
-        width: root.width;
-        // 下面两个圆角落在屏幕外（安全区以下再多 24）。
-        height: 418px + root.bottom-inset + 24px;
         y: root.height - 418px;
+        width: root.width;
+        height: root.compact ? root.sheet-h : 0px;
+        enabled: root.compact;
+        handle-swipe-down: !root.closing;
+        moved => {
+            // 记最后一段的速度：松手前 100 ms 内往下走了多少。
+            let t = animation-tick();
+            if t - root.last-move-time > 100ms {
+                root.fling = 0px;
+            }
+            root.fling = self.current-position.y - root.last-y;
+            root.last-y = self.current-position.y;
+            root.last-move-time = t;
+        }
+        swiped => {
+            let d = max(0px, self.current-position.y - self.pressed-position.y);
+            root.release-to += d;
+            root.release-from += d;
+            if d >= 96px || (root.fling >= 12px && animation-tick() - root.last-move-time < 100ms) {
+                root.dismiss();
+            }
+        }
+        cancelled => {
+            let d = max(0px, self.current-position.y - self.pressed-position.y);
+            root.release-to += d;
+            root.release-from += d;
+        }
+
+        if root.compact: LoginSheet {
+            compact: true;
+            x: 0;
+            y: root.offset;
+            width: parent.width;
+            // 下面两个圆角落在屏幕外（安全区以下再多 24）。
+            height: root.sheet-h;
+            request-close => {
+                root.dismiss();
+            }
+        }
     }
     if !root.compact: LoginSheet {
         compact: false;
@@ -558,5 +662,13 @@ export component LoginPanelLayer inherits Rectangle {
         height: min(460px, root.height - 32px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
+        opacity: root.shown ? 1 : 0;
+        animate opacity {
+            duration: root.motion;
+            easing: ease-out;
+        }
+        request-close => {
+            root.dismiss();
+        }
     }
 }

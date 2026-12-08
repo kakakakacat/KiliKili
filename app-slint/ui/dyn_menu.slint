@@ -6,6 +6,7 @@
 // （`bili_domain::dyn_menu`，宿主 src/dyn_menu.rs），这里只摆、把点击交回去。
 import { Theme } from "theme.slint";
 import { ConfirmLayer } from "history_page.slint";
+import { FadeIn } from "pop_in.slint";
 
 // 菜单的一行：文字、图标（`DynMenuLayer.icons` 的下标，顺序同
 // `bili_domain::dyn_menu::DynMenuItem`）、是否错误色（删除 / 屏蔽 / 举报）。
@@ -97,7 +98,7 @@ export component DynMenuLayer inherits Rectangle {
     ];
 
     // 底部菜单（基线 `showModalBottomSheet`，最宽 640）。
-    if DynMenu.shown: Rectangle {
+    if DynMenu.shown: FadeIn {
         background: #00000052;
         TouchArea {
             clicked => {
@@ -168,7 +169,7 @@ export component DynMenuLayer inherits Rectangle {
     }
 
     // 选择框（基线 `SimpleDialog`：可见范围两项、互动设置两项）。
-    if DynMenu.choices.length > 0: Rectangle {
+    if DynMenu.choices.length > 0: FadeIn {
         background: #00000052;
         TouchArea {
             clicked => {

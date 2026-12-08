@@ -169,8 +169,6 @@ fn set_page(p: i32) {
     crate::settings::page_shown(p);
     // 音频页（#653）：开视频 / 直播间时暂停它，回到音频页时重查空降片段。
     crate::audio::page_shown(p);
-    // 视频详情页固定深色（#700 设计稿）。
-    crate::theme::page_shown(p);
     // 内置网页（#661）：原生 WebView 只在网页页露出来时显示。
     crate::web_page::page_shown(p);
     STATE.with_borrow(|s| {

@@ -12,6 +12,7 @@
 import { TextEdit, CheckBox, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
+import { FadeIn } from "pop_in.slint";
 
 export struct EmoteCell {
     image: image,
@@ -126,7 +127,7 @@ component IconButton inherits Rectangle {
 }
 
 // 半透明遮罩 + 吞点击；点空白处调 dismiss。
-component Scrim inherits Rectangle {
+component Scrim inherits FadeIn {
     callback dismiss();
     background: #00000066;
     TouchArea {
@@ -253,7 +254,7 @@ export component EmotePanel inherits Rectangle {
 }
 
 // 发评论面板：贴在底部，标题 + 输入框 + 表情 / 发送，表情面板在下面展开。
-component ComposeSheet inherits Rectangle {
+component ComposeSheet inherits FadeIn {
     in property <length> avail-height;
     property <length> emote-height: ReplyWrite.emote-open ? min(260px, avail-height * 0.45) : 0;
     height: 48px + 120px + 48px + emote-height;
@@ -345,7 +346,7 @@ component ComposeSheet inherits Rectangle {
     }
 }
 
-component MenuSheet inherits Rectangle {
+component MenuSheet inherits FadeIn {
     property <int> rows: 3 + (ReplyWrite.menu-chain ? 1 : 0) + (ReplyWrite.menu-delete ? 1 : 0) + (ReplyWrite.menu-report ? 1 : 0) + (ReplyWrite.menu-top ? 1 : 0) + (ReplyWrite.menu-check ? 1 : 0);
     height: rows * 48px + 16px;
     background: Theme.surface-container-low;
@@ -411,7 +412,7 @@ component MenuSheet inherits Rectangle {
     }
 }
 
-component ConfirmDelete inherits Rectangle {
+component ConfirmDelete inherits FadeIn {
     height: col.preferred-height;
     border-radius: 16px;
     background: Theme.surface;
@@ -454,7 +455,7 @@ component ConfirmDelete inherits Rectangle {
     }
 }
 
-component ReportDialog inherits Rectangle {
+component ReportDialog inherits FadeIn {
     in property <length> avail-height;
     property <length> list-height: ReplyWrite.report-rows.length * 36px + (ReplyWrite.report-with-content ? 96px : 0);
     height: min(avail-height - 48px, 56px + 28px + list-height + 44px + 56px);

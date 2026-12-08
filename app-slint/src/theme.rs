@@ -56,11 +56,6 @@ struct State {
     mode: ThemeMode,
     /// 写过 `Palette.color-scheme`，它已经不再自动跟随系统。
     overridden: bool,
-    /// 视频详情页按设计稿固定用深色（#700）：在那一页时盖过档位。
-    force_dark: bool,
-    /// 进入强制深色之前界面是不是深色。「跟随系统」又查不到系统值时（Android、
-    /// Linux）离开详情页按它还原，否则调色板一旦被写过就回不到系统那一档。
-    dark_before: bool,
 }
 
 crate::ui_local::ui_local! {
@@ -80,8 +75,6 @@ pub fn install(app: &AppWindow, store: Rc<Store>) {
         store,
         mode,
         overridden: false,
-        force_dark: false,
-        dark_before: false,
     };
     apply(&mut state, None);
     STATE.set(Some(state));
@@ -100,26 +93,6 @@ pub fn system_changed(theme: WinitTheme) {
         {
             apply(s, Some(theme));
         }
-    });
-}
-
-/// 换页了（src/nav.rs 调）：视频详情页按设计规格 v1.0 固定深色（#700，设计稿
-/// 的 Watch 画板显式用 Dark 模式），离开时回到原来的档位。
-pub fn page_shown(p: i32) {
-    STATE.with_borrow_mut(|s| {
-        let Some(s) = s.as_mut() else { return };
-        let force = p == crate::nav::VIDEO_PAGE;
-        if force == s.force_dark {
-            return;
-        }
-        if force {
-            s.dark_before = s
-                .window
-                .upgrade()
-                .is_some_and(|app| app.global::<Theme>().get_dark());
-        }
-        s.force_dark = force;
-        apply(s, None);
     });
 }
 
@@ -215,11 +188,6 @@ fn apply(s: &mut State, system: Option<WinitTheme>) {
     let Some(app) = s.window.upgrade() else {
         return;
     };
-    if s.force_dark {
-        s.overridden = true;
-        app.invoke_set_color_scheme(ColorScheme::Dark);
-        return;
-    }
     let scheme = match s.mode {
         ThemeMode::Light => ColorScheme::Light,
         ThemeMode::Dark => ColorScheme::Dark,
@@ -233,10 +201,7 @@ fn apply(s: &mut State, system: Option<WinitTheme>) {
             match system {
                 Some(WinitTheme::Dark) => ColorScheme::Dark,
                 Some(WinitTheme::Light) => ColorScheme::Light,
-                // 查不到（Android、Linux）而刚离开强制深色的详情页：回到进去之前
-                // 的样子（之后系统再切要等下次启动才跟上）。
-                None if s.dark_before => ColorScheme::Dark,
-                // 其余查不到的（Linux）：交给 std-widgets 自己判，我们的配色按浅色。
+                // 查不到的（Android、Linux）：交给 std-widgets 自己判，我们的配色按浅色。
                 None => ColorScheme::Unknown,
             }
         }

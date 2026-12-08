@@ -46,7 +46,17 @@ export component BottomSheet inherits Rectangle {
     property <length> full: clamp(root.panel-height-limit, 0px, root.height);
     property <length> initial: clamp(root.initial-height, 0px, root.full);
     property <int> stop: 1;
-    property <length> settled-height: root.stop == 0 ? 0px : root.stop == 1 ? root.initial : root.full;
+    // 出现动画（#757 第 4 项）：建出来时先按 0 高画一帧，1 ms 后再落到初始高度，
+    // 走下面 `displayed-height` 那 180 ms 的缓动；遮罩透明度随高度一起起来。
+    property <bool> entered;
+    Timer {
+        interval: 1ms;
+        running: !root.entered;
+        triggered => {
+            root.entered = true;
+        }
+    }
+    property <length> settled-height: !root.entered || root.stop == 0 ? 0px : root.stop == 1 ? root.initial : root.full;
     property <bool> tracking;
     property <bool> tracking-list;
     property <length> live-height;

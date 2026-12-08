@@ -13,6 +13,7 @@
 //      （给 mpv 画）和 Metal 纹理（给 Slint 的 wgpu 采样）。SPIKE-004 §2。
 //   3. 画中画：AVSampleBufferDisplayLayer + AVPictureInPictureController。SPIKE-004 §3。
 //   4. 剪贴板、系统分享面板、存相册。
+//   （另有 5 常亮与屏幕方向、6 文件选择 / 导出、末尾的系统音量。）
 //
 // 实验台里的 AVPlayer 对照组与 #219 插帧的 CADisplayLink 没有收进来：产品走
 // mpv（ADR-004），插帧在 iOS 上还没进产品。
@@ -20,6 +21,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <AVKit/AVKit.h>
 #import <CoreVideo/CoreVideo.h>
+#import <MediaPlayer/MediaPlayer.h>
 #import <Metal/Metal.h>
 #import <OpenGLES/EAGL.h>
 #import <OpenGLES/ES3/gl.h>
@@ -594,4 +596,75 @@ int kk_ios_export(const char *path, KkExportedFn fn) {
     picker.delegate = g_picker;
     [vc presentViewController:picker animated:YES completion:nil];
     return 0;
+}
+
+// ---------------------------------------------------------------------------
+// 系统音量（#757 第 8 项）
+// ---------------------------------------------------------------------------
+//
+// iOS 没有设系统音量的公开接口，通行做法（Flutter 版用的 flutter_volume_controller
+// 同此）是放一个看不见的 MPVolumeView、改它里面那根 UISlider。MPVolumeView 在
+// 窗口里时系统也不弹音量 HUD（基线 `showSystemUI(false)`）。读数与变化监听走
+// AVAudioSession 的 outputVolume（KVO）。
+
+typedef void (*KkVolumeFn)(float);
+
+@interface KkVolumeObserver : NSObject
+@property(nonatomic) KkVolumeFn fn;
+@end
+
+@implementation KkVolumeObserver
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary *)change
+                       context:(void *)context {
+    if (self.fn) self.fn(AVAudioSession.sharedInstance.outputVolume);
+}
+@end
+
+static MPVolumeView *g_volume_view;
+static KkVolumeObserver *g_volume_observer;
+
+static UISlider *kk_volume_slider(void) {
+    if (!g_volume_view) {
+        g_volume_view = [[MPVolumeView alloc] initWithFrame:CGRectMake(-2000, -2000, 1, 1)];
+        g_volume_view.alpha = 0.01;
+    }
+    if (!g_volume_view.superview) {
+        UIViewController *vc = kk_root_controller();
+        if (vc) [vc.view addSubview:g_volume_view];
+    }
+    for (UIView *v in g_volume_view.subviews) {
+        if ([v isKindOfClass:UISlider.class]) return (UISlider *)v;
+    }
+    return nil;
+}
+
+/// 0..1。
+float kk_ios_system_volume(void) { return AVAudioSession.sharedInstance.outputVolume; }
+
+void kk_ios_set_system_volume(float volume) {
+    float v = volume < 0 ? 0 : volume > 1 ? 1 : volume;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UISlider *slider = kk_volume_slider();
+        if (!slider) {
+            kk_log(@"设系统音量失败：没找到 MPVolumeView 的滑块");
+            return;
+        }
+        [slider setValue:v animated:NO];
+        [slider sendActionsForControlEvents:UIControlEventValueChanged];
+    });
+}
+
+/// 只注册一次；`fn` 在主线程上被调。
+void kk_ios_observe_system_volume(KkVolumeFn fn) {
+    if (g_volume_observer) return;
+    g_volume_observer = [KkVolumeObserver new];
+    g_volume_observer.fn = fn;
+    [AVAudioSession.sharedInstance addObserver:g_volume_observer
+                                    forKeyPath:@"outputVolume"
+                                       options:NSKeyValueObservingOptionNew
+                                       context:NULL];
+    // 先把 MPVolumeView 挂进窗口：不在窗口里时按音量键会弹系统 HUD。
+    kk_volume_slider();
 }

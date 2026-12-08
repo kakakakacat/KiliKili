@@ -18,6 +18,7 @@ import { IconButton } from "popular_page.slint";
 import { Badge, MenuRow, SelectBar, ConfirmLayer } from "history_page.slint";
 import { FavTabsBody } from "fav_tabs.slint";
 import { PlayAllFab } from "play_all.slint";
+import { PopIn } from "pop_in.slint";
 
 // 一个收藏夹（收藏页网格的一张卡）。
 export struct FavFolderCard {
@@ -861,7 +862,7 @@ component FavGrid inherits PullToRefresh {
 }
 
 // 排序菜单（基线 `FavOrderType`）：当前项前打勾。
-component OrderMenu inherits Rectangle {
+component OrderMenu inherits PopIn {
     in property <int> current;
     callback chosen(int);
     border-radius: 10px;
@@ -1143,7 +1144,7 @@ export component FavDetailPage inherits Rectangle {
         height: 2 * 38px + 16px;
         x: root.width - self.width - 96px;
         y: 48px;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: Theme.surface-container-highest;
             drop-shadow-blur: 8px;
@@ -1191,7 +1192,7 @@ export component FavDetailPage inherits Rectangle {
         height: more-rows * 38px + 16px;
         x: root.width - self.width - 8px;
         y: 48px;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: Theme.surface-container-highest;
             drop-shadow-blur: 8px;

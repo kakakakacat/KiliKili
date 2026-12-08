@@ -4,6 +4,7 @@
 // （src/update_dialog.rs 与 `bili_domain::app_update`），这里只摆放。
 
 import { Theme } from "theme.slint";
+import { FadeIn } from "pop_in.slint";
 
 export global AppUpdate {
     in property <bool> shown;
@@ -42,7 +43,7 @@ component UpdateButton inherits Rectangle {
     }
 }
 
-export component AppUpdateLayer inherits Rectangle {
+export component AppUpdateLayer inherits FadeIn {
     background: #00000052;
     // 基线 SmartDialog 默认点遮罩关闭。
     TouchArea {

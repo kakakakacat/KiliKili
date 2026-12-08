@@ -5,12 +5,16 @@
 // 20 在上文字在下；桌面 404 × 56、圆角 28，项 95 × 44、图标 18 与文字横排。
 // 内边距 6、项间距 4，水滴圆角 24 / 22。
 //
-// 玻璃：外壳 #FFFFFF 74%（深色用 Panel 74%）、1px 白描边 72%、表面高光（白
-// 24% 到透明）、`backdrop-blur` 24、投影 Y8 Blur24 #201322 18%。规格要求在
-// 目标渲染后端验证模糊；不支持时可换成 #FFFFFF 96% 的实色（`solid`）。
+// 玻璃：外壳 #FFFFFF 18%（深色用 Panel 18%；规格是 74%，所有者嫌不够透、
+// 背景糊成一片，#757 第 21 项）、1px 白描边 72%、表面高光（白 12% 到透明）、
+// `backdrop-blur` 4（规格 24）、投影 Y8 Blur24 #201322 18%。规格要求在目标渲染后端验证模糊；不支持时
+// 换成 #FFFFFF 96% 的实色（`solid`）。
 //
-// 动效：水滴 260 ms ease-out 移到新项；前 110 ms 横向拉到 118%，随后回弹。
-// 按下的项缩到 92%。`Design.reduce-motion` 时直接定位。
+// 动效（#757 第 21 项）：按下时水滴跳到手指下那一项并鼓起（横 115%、竖
+// 106%），按住左右拖时水滴跟着手指走、经过的项随之缩小；松手选中手指下的项，
+// 水滴带回弹（ease-out-back）落位、恢复原大。别处改了 `selected`（代码切页）
+// 时水滴同样回弹着移过去，并先横向拉到 118%。按下的项缩到 92%。
+// `Design.reduce-motion` 时直接定位。
 
 import { Design, Type } from "design.slint";
 import { ToolSquare, TopAvatar } from "page_head.slint";
@@ -59,38 +63,72 @@ export component GlassNavBar inherits Rectangle {
     border-radius: self.height / 2;
     clip: false;
 
-    backdrop-blur: solid ? 0px : 24px;
+    backdrop-blur: solid ? 0px : 4px;
     background: solid ? (Design.dark ? Design.panel.with-alpha(0.96) : #FFFFFFF5)
-        : (Design.dark ? Design.panel.with-alpha(0.74) : #FFFFFFBD);
+        : (Design.dark ? Design.panel.with-alpha(0.18) : #FFFFFF2E);
     border-width: 1px;
     border-color: Design.dark ? #FFFFFF24 : #FFFFFFB8;
     drop-shadow-color: #2013222E;
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 8px;
 
-    // 表面高光：上缘白 24% 渐隐。
+    // 表面高光：上缘白 12%，到半高渐隐为透明。
+    //
+    // 必须与胶囊同高同圆角（#757 第 2 项）：原先只画上半截（高 30、圆角写
+    // 30），圆角被夹到半高 15，比胶囊的 30 小，两端的高光就伸出胶囊轮廓，
+    // 深色背景下看得到半透明的白色边角。
     Rectangle {
         y: 0;
-        height: root.height / 2;
+        height: root.height;
         border-radius: root.border-radius;
-        background: @linear-gradient(180deg, #FFFFFF3D 0%, #FFFFFF00 100%);
+        background: @linear-gradient(180deg, #FFFFFF1F 0%, #FFFFFF00 50%);
     }
 
-    // 水滴。`pos` 带 260 ms 缓动；`stretch` 在换项时先拉到 1.18、110 ms 后
-    // 由计时器放回 1（两段各自缓动，合起来就是「拉伸后回弹」）。
-    property <length> pos: root.pad + root.selected * (root.item-w + root.gap);
-    animate pos {
-        duration: Design.reduce-motion ? 0ms : 260ms;
-        easing: ease-out;
+    // 整条底栏一块触摸区（在各项下面先声明，图标文字不挡它，因为它们没有
+    // 触摸区）：按下、拖动、松手都在这里处理，水滴才能跟着手指走。
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.pending = -1;
+            }
+        }
+        clicked => {
+            root.pending = root.finger-index;
+            root.select(root.finger-index);
+        }
     }
-    property <float> stretch: 1;
-    animate stretch {
-        duration: 110ms;
-        easing: ease-out;
+
+    // 松手选中的项：`selected` 要等 Rust 切完页才回写，这期间水滴先落到这里，
+    // 免得往旧项弹一下再折回来。`selected` 变了就清掉。
+    property <int> pending: -1;
+    property <int> landing: root.pending >= 0 ? root.pending : root.selected;
+
+    // 手指下是第几项（按下或拖动中）。
+    property <int> finger-index: clamp(floor((touch.mouse-x - root.pad + root.gap / 2) / (root.item-w + root.gap)), 0, root.items.length - 1);
+    property <bool> holding: touch.pressed;
+
+    // 水滴左缘。按住时跟手（夹在两端项之间），否则停在选中项上。
+    property <length> pos: root.holding
+        ? clamp(touch.mouse-x - root.item-w / 2, root.pad, root.width - root.pad - root.item-w)
+        : root.pad + root.landing * (root.item-w + root.gap);
+    animate pos {
+        // 按住时 60 ms 几乎贴手；松手 / 切页时 320 ms 带过冲回弹。
+        duration: Design.reduce-motion ? 0ms : root.holding ? 60ms : 320ms;
+        easing: ease-out-back;
+    }
+    // 鼓起比例：按住时横 1.15 / 竖 1.06；切页时 `kick` 先横向拉到 1.18。
+    property <bool> kick;
+    property <float> stretch-x: root.holding ? 1.15 : root.kick ? 1.18 : 1;
+    property <float> stretch-y: root.holding ? 1.06 : 1;
+    animate stretch-x, stretch-y {
+        duration: Design.reduce-motion ? 0ms : 220ms;
+        easing: ease-out-back;
     }
     changed selected => {
-        if !Design.reduce-motion {
-            root.stretch = 1.18;
+        root.pending = -1;
+        if !Design.reduce-motion && !root.holding {
+            root.kick = true;
             settle.running = true;
         }
     }
@@ -99,16 +137,16 @@ export component GlassNavBar inherits Rectangle {
         running: false;
         triggered => {
             self.running = false;
-            root.stretch = 1;
+            root.kick = false;
         }
     }
 
     Rectangle {
-        width: root.item-w * root.stretch;
+        width: root.item-w * root.stretch-x;
+        height: root.item-h * root.stretch-y;
         x: root.pos + (root.item-w - self.width) / 2;
-        y: (root.height - root.item-h) / 2;
-        height: root.item-h;
-        border-radius: compact ? 24px : 22px;
+        y: (root.height - self.height) / 2;
+        border-radius: self.height / 2;
         background: Design.dark ? Design.accent.with-alpha(0.22) : #F5D7E3EB;
         border-width: 1px;
         border-color: Design.dark ? #FFFFFF1F : #FFFFFFA8;
@@ -121,8 +159,9 @@ export component GlassNavBar inherits Rectangle {
         y: (root.height - root.item-h) / 2;
         width: root.item-w;
         height: root.item-h;
-        transform-scale-x: touch.pressed ? 0.92 : 1;
-        transform-scale-y: touch.pressed ? 0.92 : 1;
+        property <bool> squeezed: root.holding && i == root.finger-index;
+        transform-scale-x: self.squeezed ? 0.92 : 1;
+        transform-scale-y: self.squeezed ? 0.92 : 1;
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         animate transform-scale-x, transform-scale-y { duration: 120ms; easing: ease-out; }
 
@@ -190,13 +229,6 @@ export component GlassNavBar inherits Rectangle {
             height: 8px;
             border-radius: 4px;
             background: #E5484D;
-        }
-
-        touch := TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                root.select(i);
-            }
         }
     }
 }

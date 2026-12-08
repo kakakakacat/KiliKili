@@ -16,6 +16,7 @@ import { MediaImage, MediaViewport } from "media_image.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { LevelTag } from "level_tag.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ReplyWrite } from "reply_write.slint";
 
@@ -281,10 +282,9 @@ export component ReplyItem inherits Rectangle {
                         }
                     }
 
-                    Badge {
+                    LevelTag {
                         y: (parent.height - self.height) / 2;
-                        text: "LV" + item.level;
-                        tint: item.level >= 6 ? #ff6c00 : Theme.outline;
+                        level: item.level;
                     }
 
                     if item.up: Badge {

@@ -6,9 +6,15 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.database.ContentObserver
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.Log
 import android.util.Rational
 import android.view.View
@@ -42,6 +48,48 @@ class MainActivity : NativeActivity() {
     private external fun nativePipEntering()
     private external fun nativePipChanged(inPip: Boolean)
     private external fun nativeOpenUrl(url: String)
+    private external fun nativeSystemVolumeChanged(volume: Float)
+
+    // ---------------------------------------------------------------- 系统音量（#757 第 8 项）
+    //
+    // 播放器的音量条与手势调的是媒体音量（STREAM_MUSIC），同 Flutter 版的
+    // FlutterVolumeController；不弹系统音量条（flags 0，基线 `showSystemUI(false)`）。
+    // 用户按音量键或在别处改了，经 ContentObserver 回给 Rust 刷新音量条。
+
+    private val audio by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+
+    private val volumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            nativeSystemVolumeChanged(systemVolume())
+        }
+    }
+
+    /// 0..1。
+    fun systemVolume(): Float {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        return if (max > 0) audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max else 0f
+    }
+
+    fun setSystemVolume(volume: Float) {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val index = Math.round(volume.coerceIn(0f, 1f) * max)
+        try {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
+        } catch (e: SecurityException) {
+            // 勿扰模式下调到 0 / 从 0 调起来可能被拒。
+            Log.w(TAG, "设系统音量失败：$e")
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
+    }
+
+    override fun onDestroy() {
+        contentResolver.unregisterContentObserver(volumeObserver)
+        super.onDestroy()
+    }
 
     // 极验（#410）：Rust 在 Slint 线程调，Activity 切换必须回到 Java UI 线程。
     fun openWebView() {

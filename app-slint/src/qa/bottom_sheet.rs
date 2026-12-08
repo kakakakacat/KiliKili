@@ -75,6 +75,9 @@ fn drag_crosses_both_scroll_boundaries_without_losing_the_gesture() {
     i_slint_backend_testing::init_no_event_loop();
     let app = SheetTestWindow::new().expect("创建底部弹窗测试窗口");
     app.global::<Theme>().set_touch(true);
+    // 出现动画（#757 第 4 项）：先让 1 ms 的进场计时器触发，再等 180 ms 的
+    // 升起动画走完。
+    advance(1);
     advance(200);
     assert_eq!(app.get_list_top(), 335.);
 
@@ -102,6 +105,7 @@ fn drag_crosses_both_scroll_boundaries_without_losing_the_gesture() {
 
     // 桌面拖手柄扩大弹窗，滚轮只改变列表。
     let desktop = SheetTestWindow::new().expect("创建桌面模式测试窗口");
+    advance(1);
     advance(200);
     press(&desktop, 320.);
     move_to(&desktop, 90.);
@@ -121,6 +125,10 @@ fn drag_crosses_both_scroll_boundaries_without_losing_the_gesture() {
 
     let reopened = SheetTestWindow::new().expect("重开测试窗口");
     reopened.set_saved_position(desktop.get_saved_position());
+    advance(1);
     advance(200);
+    // 恢复滚动位置的 1 ms 计时器要等列表有了高度（升起动画中途）才启动，
+    // 再推一下它才触发。
+    advance(1);
     assert_eq!(reopened.get_list_position(), desktop.get_saved_position());
 }

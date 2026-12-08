@@ -24,7 +24,7 @@ use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::share_link;
 use bili_domain::audio::{AudioDetail, AudioWriteReply};
-use bili_domain::audio_action::{self, AudioActions, CoinGate};
+use bili_domain::audio_action::{self, CoinGate};
 use bili_domain::error::DomainError;
 use slint::ComponentHandle;
 
@@ -62,7 +62,7 @@ pub(super) fn install(app: &AppWindow) {
 
 /// 摆出一条（基线 `_updateCurrItem`）：按它的统计重建按钮。
 pub(super) fn show(s: &mut State, detail: &AudioDetail) {
-    s.actions = AudioActions::from_stat(&detail.stat);
+    s.actions = audio_action::audio_actions(&detail.stat);
     let (oid, kind) = s
         .queue
         .as_ref()
@@ -208,9 +208,9 @@ fn triple() {
     write(
         |t, ctx, item| Box::pin(async move { bili_api::audio::triple_like(&t, &ctx, item).await }),
         |s, reply| {
-            let outcome = s.actions.tripled(reply.coin_ok);
+            let outcome = audio_action::audio_tripled(&mut s.actions, reply.coin_ok);
             if let Some(oid) = s.queue.as_ref().map(|q| q.current().oid) {
-                fav_panel::mark_faved(Host::Audio, oid);
+                fav_panel::mark_faved(Host::Audio, oid, false);
             }
             publish(s);
             toast(outcome.toast);

@@ -105,6 +105,7 @@ fn drag_crosses_both_scroll_boundaries_without_losing_the_gesture() {
 
     // 桌面拖手柄扩大弹窗，滚轮只改变列表。
     let desktop = SheetTestWindow::new().expect("创建桌面模式测试窗口");
+    advance(1);
     advance(200);
     press(&desktop, 320.);
     move_to(&desktop, 90.);
@@ -124,6 +125,7 @@ fn drag_crosses_both_scroll_boundaries_without_losing_the_gesture() {
 
     let reopened = SheetTestWindow::new().expect("重开测试窗口");
     reopened.set_saved_position(desktop.get_saved_position());
+    advance(1);
     advance(200);
     assert_eq!(reopened.get_list_position(), desktop.get_saved_position());
 }

@@ -922,6 +922,9 @@ export component VideoPlayer inherits Rectangle {
 
     // 倍速菜单：档位从小到大一列（基线 PopupMenu 同序），当前档高亮。
     speed-popup := PopupWindow {
+        // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
+        // 后的松手也当点击，一拖就关；选中一项时自己关。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 120px;
         y: max(8px, root.height - self.height - 80px);
         width: 120px;
@@ -950,6 +953,7 @@ export component VideoPlayer inherits Rectangle {
                         speed-row := TouchArea {
                             clicked => {
                                 Player.select-speed(i);
+                                speed-popup.close();
                             }
                         }
                     }
@@ -1005,6 +1009,9 @@ export component VideoPlayer inherits Rectangle {
 
     // 字幕菜单（#652）：第 0 项「关闭」，其余是本地字幕。
     subtitle-popup := PopupWindow {
+        // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
+        // 后的松手也当点击，一拖就关；选中一项时自己关。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 16px;
         // 竖屏详情页的播放区只有两三百像素高：封顶、放不下时上下拖（#757 第 26 项）。
         y: max(8px, root.height - self.height - 80px);
@@ -1033,6 +1040,7 @@ export component VideoPlayer inherits Rectangle {
                         off-row := TouchArea {
                             clicked => {
                                 Player.select-subtitle(0);
+                                subtitle-popup.close();
                             }
                         }
                     }
@@ -1052,6 +1060,7 @@ export component VideoPlayer inherits Rectangle {
                         sub-row := TouchArea {
                             clicked => {
                                 Player.select-subtitle(i + 1);
+                                subtitle-popup.close();
                             }
                         }
                     }
@@ -1062,6 +1071,9 @@ export component VideoPlayer inherits Rectangle {
 
     // 清晰度菜单。标灰的档位 DASH 里没有流（要登录或大会员），不可点（基线同）。
     quality-popup := PopupWindow {
+        // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
+        // 后的松手也当点击，一拖就关；选中一项时自己关。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 16px;
         // 竖屏详情页的播放区只有两三百像素高，八九档放不下：封顶、上下拖，
         // 打开时把当前档滚到中间（#757 第 26 项；原先整块顶出播放器上沿）。
@@ -1104,6 +1116,7 @@ export component VideoPlayer inherits Rectangle {
                             enabled: item.available && i != Player.quality-index;
                             clicked => {
                                 Player.select-quality(i);
+                                quality-popup.close();
                             }
                         }
                     }

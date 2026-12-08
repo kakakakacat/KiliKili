@@ -50,6 +50,9 @@ jobs:
       # 与 app-slint/android/app/build.gradle.kts、android-build.sh 同一版。
       NDK_VERSION: 30.0.16248370
       RELEASE: ${{ (inputs.tag || '') != '' }}
+      # Rust 的 cargo profile（#759）：不带 tag 的验证包用 fast-release（并行后端、
+      # 不做 LTO，编得快得多），带 tag 的正式包仍用 release。
+      KK_RUST_PROFILE: ${{ (inputs.tag || '') != '' && 'release' || 'fast-release' }}
     steps:
       - uses: actions/checkout@v5
         with:

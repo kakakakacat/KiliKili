@@ -21,8 +21,8 @@
 //!   与内容一一对应（换封面就换 URL），过期重下只是白费流量，所以只按容量淘汰。
 //! - **索引文件**。最近访问时间就记在文件的修改时间上（读命中时刷新），
 //!   淘汰时扫一遍目录。缓存目录被人删了、改了也不会和索引对不上。
-//! - **移动端**。Android / iOS 的缓存目录要从平台 API 取，随移动端适配再接，
-//!   在那之前只有内存缓存（同 `store.rs` 的做法）。
+//! - **移动端的平台 API**。Android 的缓存目录经 JNI 取 `getCacheDir()`（#448）；
+//!   iOS 的 `HOME` 就是沙盒根，直接拼 `Library/Caches`（#449），不调 UIKit。
 //!
 //! 这个模块不依赖 Slint，换宿主时可以原样搬走。
 
@@ -193,12 +193,11 @@ fn cache_dir() -> Option<PathBuf> {
     };
     if cfg!(target_os = "windows") {
         env("LOCALAPPDATA")
-    } else if cfg!(target_os = "macos") {
+    } else if cfg!(any(target_os = "macos", target_os = "ios")) {
+        // iOS 的 `HOME` 是应用沙盒根（#449）；`Library/Caches` 系统空间紧张时会清。
         env("HOME").map(|h| h.join("Library/Caches"))
     } else if cfg!(target_os = "android") {
         android_cache_dir()
-    } else if cfg!(target_os = "ios") {
-        None
     } else {
         env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")))
     }

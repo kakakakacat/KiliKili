@@ -323,7 +323,7 @@ PiliPlus-Rust/
 
 - macOS：Slint 与 libmpv 视频输出如何同窗合成、是否支持硬解、弹幕层级与 HiDPI。
 - Android：优先 Slint + libmpv 视频表面/触摸分发；Media3 SurfaceView/TextureView 作为备选，避免每帧 CPU RGBA 拷贝。
-- iOS：优先验证 Slint + libmpv 合成、旋转、安全区、后台音频/画中画；AVPlayerLayer 为备选。（合成、后台音频、画中画已由 SPIKE-004 验证；旋转、安全区未做。AVPlayer 备选实测时用的不是 AVPlayerLayer，而是 `AVPlayerItemVideoOutput` → 与 mpv 同一条零拷贝导入，以便叠加弹幕。）
+- iOS：优先验证 Slint + libmpv 合成、旋转、安全区、后台音频/画中画；AVPlayerLayer 为备选。（合成、后台音频、画中画已由 SPIKE-004 验证；旋转与安全区 SPIKE-004 未做，#449 已在正式宿主里接上（winit 视图控制器 + iOS 16 转屏请求），真机待验，见 RELEASE-VALIDATION SL26 / SL27。AVPlayer 备选实测时用的不是 AVPlayerLayer，而是 `AVPlayerItemVideoOutput` → 与 mpv 同一条零拷贝导入，以便叠加弹幕。）
 - Windows/Linux：窗口句柄、GPU 后端、视频表面、打包依赖；不能因为 macOS 通过就视为完成。
 
 **决策门槛**：若硬解、弹幕覆盖、全屏/输入、富文本、IME 或长列表不达标，则 Phase 2 No-Go；Phase 1 Flutter + Rust Core 保持独立可发布，并评估替代方案。

@@ -2,6 +2,10 @@
 
 状态：**已实测**（硬件探测结果，非推断）
 日期：2026-11-10
+修订：2026-12-06 — #449 把 iOS 打包工作流改为 Slint 宿主的 Rust staticlib +
+Xcode 工程，输出未签名 IPA；CI 仅覆盖编译与打包，不代表完整宿主已通过真机验收。
+2026-12-08 起正式包沿用 Flutter 的 bundle ID（#451 原地升级），不带 `tag` 的
+验证包用 `.slint`；§4「iOS 签名」随之更正。
 修订：2026-11-10 — §2 / §3.1 原先把「每个 PR 自动编译」与 Docker 多发行版矩阵
 写成既有保障，与仓库里的 workflow 配置不符，已按实际配置更正；§2.1 补入五端产物核查的
 实测结论（Android 与 macOS 为首次构建）；§5 勾掉四条已完成项
@@ -82,7 +86,7 @@ Windows 上实跑一轮：**`backdrop-blur` 在 FemtoVG 上生效**（官方文�
 | workflow | runner | 触发 | 产物 |
 |---|---|---|---|
 | `build.yml` (android) | `ubuntu-latest` | 手动 | APK，`--split-per-abi`；并按输入调用下面四个 |
-| `ios.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | `--release --no-codesign` |
+| `ios.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | Slint Rust staticlib + Xcode；未签名 IPA（#449，真机验收待执行） |
 | `mac.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：通用二进制 .app + dmg，libmpv 框架随包 |
 | `win_x64.yml` | `windows-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：Inno Setup 安装包 + 便携 zip，`libmpv-2.dll` 随包 |
 | `linux_x64.yml` | `ubuntu-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：deb / rpm 依赖系统 libmpv，AppImage / tar.gz 随包带 libmpv |
@@ -404,7 +408,7 @@ Docker 27.3.1，已承载 6 个生产容器
 
 ## 4. 遗留缺口
 
-- **iOS 签名**：`ios/Runner.xcodeproj` 中 `DEVELOPMENT_TEAM = ""`，bundle id 仍为占位 `com.example.piliplus`。CI 与本机均只能 `--no-codesign` 构建；真机安装需配置 Apple Developer Team。（spike 不受此限：`spikes/slint-ios` 用免费 Personal Team 签名装上了真机，团队 ID 由构建命令传入、不进仓库；代价是**一台设备最多 3 个**这样签名的 App、7 天过期。见下面「iOS 真机的 Slint/libmpv 实测能力」。）（macOS 为 `CODE_SIGN_IDENTITY = "-"` ad-hoc 签名，不受影响。）这说的是**开发期真机安装**；对外分发的发布签名是另一件事，结论见[发布签名](../release/SIGNING.md) §5：iOS 侧载的签名身份属于使用者，仓库侧没有、也不该有可复用的发布身份。
+- **iOS 签名**：仓库里不存团队 ID。#449 起 iOS 包由 `app-slint/ios-build.sh` 打，bundle ID 为 `io.github.kakacat.kilikili`（与 Flutter 0.1.0 相同，`KK_IOS_DEV=1` 的验证包加 `.slint`）；CI 只出未签名 IPA，真机安装要在 macOS 上设 `DEVELOPMENT_TEAM` 由 Xcode 自动签名（可用免费 Personal Team）。（spike 同理：`spikes/slint-ios` 用免费 Personal Team 签名装上了真机，团队 ID 由构建命令传入、不进仓库；代价是**一台设备最多 3 个**这样签名的 App、7 天过期。见下面「iOS 真机的 Slint/libmpv 实测能力」。）（macOS 为 `CODE_SIGN_IDENTITY = "-"` ad-hoc 签名，不受影响。）这说的是**开发期真机安装**；对外分发的发布签名是另一件事，结论见[发布签名](../release/SIGNING.md) §5：iOS 侧载的签名身份属于使用者，仓库侧没有、也不该有可复用的发布身份。
 - **iOS 模拟器 runtime**：本机 `simctl list runtimes` 为空，模拟器冒烟测试需额外下载 runtime。
 - **Linux GPU/合成**：如后续确有必要，比 Docker 可靠得多的路径是在 Windows 设备上安装双系统，或使用支持 GPU 分区直通的 VM。当前判断为投入产出比不足，暂不投入。
 - **CI 本身可能整个停掉，而仓库里没有任何提示**（#279，2026-11-26）。那次 `gh workflow run` 返回 `HTTP 422: Actions has been disabled for this repository.`，而仓库设置页与 `actions/permissions` 都显示 `enabled: true`、十个工作流全 `active`；成因只在网页端可见，**至今未查明**（已排除存储额度与账单：同账号其余仓库当天均正常运行，private 仓库的产物合计只有 4.5 MB）。表现就是回归安静地不再运行——连着三次合并进 main 都没触发，是合完去看那次运行才发现的。

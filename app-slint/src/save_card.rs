@@ -10,9 +10,11 @@
 //!   卡片几何裁出来、编 PNG。分辨率等于屏幕缩放（基线是 3 倍）；卡片最高到按钮条，
 //!   超出时只存露出来的那一段（界面上有提示）。
 //! - **存**：桌面弹系统保存对话框（`file_dialog::save_file`）；Android 写进缓存目录
-//!   再插进系统相册（`android_host::save_image_to_gallery`）。
+//!   再插进系统相册（`android_host::save_image_to_gallery`），iOS 同理走
+//!   `ios_host::save_image_to_gallery`（#449）。
 //! - **分享**（只在移动端摆按钮，基线同）：Android 写进缓存目录的 `share/`，经
-//!   FileProvider 交给系统分享面板（#448）；iOS 还没有那半，先提示改用保存。
+//!   FileProvider 交给系统分享面板（#448）；iOS 写进临时目录交给
+//!   `UIActivityViewController`（#449）。
 //!
 //! 与基线不同：来源条只在视频详情页的评论里有（基线音乐页也有方形封面那一种，
 //! 没做）；番剧评论按普通视频拼链接（Slint 详情页没有 ep 信息）。
@@ -397,7 +399,17 @@ fn save_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
         result.map_err(|e| format!("保存失败，{e}"))?;
         Ok(Some("已保存到相册"))
     }
-    #[cfg(not(target_os = "android"))]
+    // iOS（#449）：写进应用私有的临时目录（iOS 的 `TMPDIR` 在沙盒里），交给
+    // 系统相册。图片在调用里整份读进内存，写完就能删。
+    #[cfg(target_os = "ios")]
+    {
+        let path = ios_temp_png(png, stem)?;
+        let result = crate::ios_host::save_image_to_gallery(&path);
+        let _ = std::fs::remove_file(&path);
+        result.map_err(|e| format!("保存失败，{e}"))?;
+        Ok(Some("已保存到相册"))
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let name = format!("{stem}.png");
         let Some(path) = crate::file_dialog::save_file("保存图片", &name, ("PNG", "png"))
@@ -412,7 +424,8 @@ fn save_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
 /// 系统分享图片（基线 `SharePlus.share` 带图）。成功不提示（返回空串）。
 ///
 /// Android：写进 `share/`（只留这一张，上一次的删掉）再交给分享面板（#448）。
-/// iOS 要 UIActivityViewController，还没接，先提示改用保存。
+/// iOS：弹 `UIActivityViewController`（#449），分享面板异步读文件，这里不删；
+/// 放在系统会清理的临时目录里，同名覆盖。
 fn share_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
     #[cfg(target_os = "android")]
     {
@@ -424,9 +437,24 @@ fn share_png(png: &[u8], stem: &str) -> Result<Option<&'static str>, String> {
         crate::android_host::share_image(&path).map_err(|e| format!("分享失败，{e}"))?;
         Ok(Some(""))
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    {
+        let path = ios_temp_png(png, stem)?;
+        crate::ios_host::share_file(&path).map_err(|e| format!("分享失败，{e}"))?;
+        Ok(Some(""))
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let _ = (png, stem);
         Err("系统分享图片还没接上，请先保存".to_owned())
     }
+}
+
+#[cfg(target_os = "ios")]
+fn ios_temp_png(png: &[u8], stem: &str) -> Result<std::path::PathBuf, String> {
+    let dir = std::env::temp_dir().join("save_card");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("写临时文件失败，{e}"))?;
+    let path = dir.join(format!("{stem}.png"));
+    std::fs::write(&path, png).map_err(|e| format!("写临时文件失败，{e}"))?;
+    Ok(path)
 }

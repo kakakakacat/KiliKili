@@ -313,12 +313,19 @@ Secrets：
   条款，而且被吊销时所有已安装的包会一起失效；
 - **App Store**：第三方 B 站客户端上不了架。
 
-所以 `ios.yml` 产出的是**故意未签名**的 IPA。里面那行
-`codesign --force --sign -` 是 ad-hoc 占位签名，只为让侧载工具重签时不出错，
+所以 `ios.yml` 通过 `app-slint/ios-build.sh` 产出的是**故意未签名**的 Slint IPA。
+脚本里的 `codesign --force --sign -` 是 ad-hoc 占位签名，只为让侧载工具重签时不出错，
 不是发布签名。
 
 **后果要在发布说明里写清楚**：iOS 用户的安装有效期取决于他自己用的账号
 （免费 Apple ID 签出来的 7 天一过期），这不是本项目能改变的事。
+
+**bundle ID 是仓库唯一能定下的身份**（#449）：带 `tag` 的发布包用
+`io.github.kakacat.kilikili`，与 Flutter 0.1.0 相同，使用者用同一个 Apple ID
+重签后原地覆盖，Slint 版才读得到原容器里的 Hive（#451）；不带 `tag` 的验证包
+由 `KK_IOS_DEV=1` 改成 `io.github.kakacat.kilikili.slint`，与正式版并存。
+侧载工具若自作主张改写 bundle ID（部分工具对免费账号会这样做），就接不上
+旧数据，发布说明里要提醒。
 
 ---
 

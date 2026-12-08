@@ -273,4 +273,4 @@
 
 ## 平台与验收
 
-Windows、Linux 和 macOS 可从 Flutter 的应用支持目录读取旧 Hive 文件。Android、iOS 的正式包须沿用 Flutter 版的应用 ID / bundle ID 和升级签名，才能原地覆盖并读到原私有目录；在 #448、#449 完成前，`.slint` 测试包不能读取旧包私有数据。移动端验收以相同身份的正式候选包为准，并按 `docs/qa/RELEASE-VALIDATION.md` 的 F11 执行。没有旧目录时不写完成标记，下次启动再检查。
+Windows、Linux 和 macOS 可从 Flutter 的应用支持目录读取旧 Hive 文件。Android、iOS 的正式包须沿用 Flutter 版的应用 ID / bundle ID 和升级签名，才能原地覆盖并读到原私有目录；#448、#449 的正式包已沿用 `io.github.kakacat.kilikili`；`.slint` 验证包身份不同，读不到旧包私有数据。移动端验收以相同身份的正式候选包为准，并按 `docs/qa/RELEASE-VALIDATION.md` 的 F11 执行。没有旧目录时不写完成标记，下次启动再检查。

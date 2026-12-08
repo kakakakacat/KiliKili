@@ -7,7 +7,7 @@
 //! 消息」（#560，登录了才有）开 [`crate::whisper::pm_share`] 的分享面板，卡片是
 //! `bili_domain::im_share::ShareCard::Video`。
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::cell::RefCell;
 
 use bili_core::share_link;
@@ -19,7 +19,7 @@ use crate::{AppWindow, DetailFeed, ShareAction};
 /// 移动端才有系统分享（桌面不显示，基线 `PlatformUtils.isMobile` 同）。
 const SYSTEM_SHARE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 crate::ui_local::ui_local! {
     /// 剪贴板实例常驻：Linux 上剪贴板内容由持有者进程提供，实例一丢内容就
     /// 跟着没了（arboard 文档的要求）。
@@ -117,11 +117,14 @@ pub fn copy_text(app: &AppWindow, text: &str, toast: &str) {
     }
 }
 
-/// 写剪贴板。Android 没有 arboard 后端，走 `ClipboardManager`（#448）。
+/// 写剪贴板。Android / iOS 没有 arboard 后端，走 `ClipboardManager`（#448）/
+/// `UIPasteboard`（#449）。
 fn write_text(text: &str) -> Result<(), String> {
     #[cfg(target_os = "android")]
     return crate::android_host::set_clipboard(text);
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    return crate::ios_host::set_clipboard(text);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     CLIPBOARD.with_borrow_mut(|slot| {
         if slot.is_none() {
             *slot = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
@@ -137,7 +140,9 @@ fn write_text(text: &str) -> Result<(), String> {
 pub fn read_text() -> Result<String, String> {
     #[cfg(target_os = "android")]
     return crate::android_host::clipboard_text();
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    return crate::ios_host::clipboard_text();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     CLIPBOARD.with_borrow_mut(|slot| {
         if slot.is_none() {
             *slot = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
@@ -154,13 +159,18 @@ pub fn read_text() -> Result<String, String> {
 }
 
 /// 移动端系统分享面板（基线 `Utils.shareText`）。Android 走 `ACTION_SEND`
-/// （#448）；iOS 还没有 UIKit 那半，先退回复制文案。
+/// （#448），iOS 弹 `UIActivityViewController`（#449）；失败时退回复制文案。
 pub fn system_share(app: &AppWindow, text: &str) {
     #[cfg(target_os = "android")]
     if let Err(e) = crate::android_host::share_text(text) {
         eprintln!("[share] 系统分享失败，改为复制：{e}");
     } else {
         return;
+    }
+    #[cfg(target_os = "ios")]
+    match crate::ios_host::share_text(text) {
+        Ok(()) => return,
+        Err(e) => eprintln!("[share] 系统分享失败，改为复制：{e}"),
     }
     copy(app, text);
 }

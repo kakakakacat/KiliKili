@@ -10,6 +10,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // （src/pgc_review.rs → bili_core::pgc_review_view），这里只摆。
 import { ScrollView, Spinner, TextEdit, Button, CheckBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { LevelTag } from "level_tag.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
@@ -91,22 +92,6 @@ export global PgcReview {
     callback more();
     callback retry();
     callback refresh();
-}
-
-component Badge inherits Rectangle {
-    in property <string> text;
-    in property <color> tint: Theme.outline;
-    width: label.preferred-width + 8px;
-    height: 14px;
-    border-radius: 3px;
-    border-width: 1px;
-    border-color: root.tint;
-    label := Text {
-        text: root.text;
-        color: root.tint;
-        font-size: 9px;
-        font-weight: 600;
-    }
 }
 
 // 赞 / 踩按钮：图标 + 可选的数字。
@@ -241,10 +226,9 @@ component ReviewItem inherits Rectangle {
                         }
                     }
 
-                    Badge {
+                    LevelTag {
                         y: (parent.height - self.height) / 2;
-                        text: "LV" + root.item.level;
-                        tint: root.item.level >= 6 ? #ff6c00 : Theme.outline;
+                        level: root.item.level;
                     }
                 }
 

@@ -1,0 +1,26 @@
+// 用户等级标识（#757 第 19 项）：底色按等级、白字，同基线 `UserLevel`
+// （`lib/common/widgets/svg/level_icon.dart` 的 `lookupBackgroundColor`）。
+// 原先评论区、动态详情、我的评论、番剧点评各画一份灰框、只有 6 级橙色，
+// 空间页又是另一套颜色，所有者看着不对，统一到这里。
+//
+// 颜色表留在宿主：它是纯外观（同设计令牌），换宿主时照抄基线这几个色值即可，
+// 不涉及规则；没有对应的 Rust 切片可随之删除。
+
+export component LevelTag inherits Rectangle {
+    in property <int> level;
+    // 硬核会员：前面加「⚡」（基线画闪电）。
+    in property <bool> senior;
+    // 空间页头部用大一号（高 16、字 11）；其余列表行里高 14、字 9。
+    in property <bool> large;
+    width: label.preferred-width + 8px;
+    height: large ? 16px : 14px;
+    border-radius: 3px;
+    background: level <= 1 ? #C0C0C0 : level == 2 ? #8BD29B : level == 3 ? #7BCDEF
+        : level == 4 ? #FEBB8B : level == 5 ? #EE672A : #F04C49;
+    label := Text {
+        text: (root.senior ? "⚡" : "") + "LV" + root.level;
+        color: white;
+        font-size: root.large ? 11px : 9px;
+        font-weight: 700;
+    }
+}

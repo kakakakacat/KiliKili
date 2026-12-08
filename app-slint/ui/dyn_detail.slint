@@ -16,6 +16,7 @@ import { TabStrip } from "tab_swipe.slint";
 import { MediaAnimation, MediaViewport } from "media_image.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { LevelTag } from "level_tag.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
@@ -109,21 +110,6 @@ component Avatar inherits Rectangle {
     }
 }
 
-component Level inherits Rectangle {
-    in property <int> level;
-    width: label.preferred-width + 8px;
-    height: 14px;
-    border-radius: 3px;
-    border-width: 1px;
-    border-color: level >= 6 ? #ff6c00 : Theme.outline;
-    label := Text {
-        text: "LV" + root.level;
-        color: root.level >= 6 ? #ff6c00 : Theme.outline;
-        font-size: 9px;
-        font-weight: 600;
-    }
-}
-
 component Divider inherits Rectangle {
     height: 1px;
     Rectangle {
@@ -170,7 +156,7 @@ component LikeItem inherits Rectangle {
                         overflow: elide;
                     }
 
-                    Level {
+                    LevelTag {
                         y: (parent.height - self.height) / 2;
                         level: item.level;
                     }
@@ -240,7 +226,7 @@ component RepostItem inherits Rectangle {
                         }
                     }
 
-                    Level {
+                    LevelTag {
                         y: (parent.height - self.height) / 2;
                         level: item.level;
                     }

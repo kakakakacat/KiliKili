@@ -276,14 +276,16 @@ export component VideoPlayer inherits Rectangle {
         height: 100%;
     }
 
-    // 触屏档没有悬停：单击显隐控制层（基线移动端同），播放中 3 秒后自动收起。
+    // 触屏档没有悬停：点一下出现、再点一下消失（#757 第 6 项）。不再自动
+    // 收起，暂停时也不强制常显——原先这两条让「再点一下」时常不灵：暂停时
+    // 点了收不起来，播放中刚出来 2.5 秒又自己没了。
     property <bool> touch-controls;
     // 桌面：鼠标在播放区里、且最近 2.5 秒动过（设计规格 v1.0：播放态闲置
     // 2.5 秒收起，暂停、拖动时保持显示）。
     property <bool> mouse-idle;
     // 窄播放区（手机竖屏的详情页）：底栏只留设计稿的几个按钮，其余挪到顶栏。
     property <bool> narrow: root.width < 600px;
-    property <bool> show-controls: !Player.pip && (((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready);
+    property <bool> show-controls: !Player.pip && (((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || (Player.paused && !Theme.touch) || Player.phase != PlayerPhase.ready);
     // 控制层显隐各 120 ms（规格）；淡完才真正藏起来、不再吃点击。
     property <float> controls-opacity: show-controls ? 1 : 0;
     animate controls-opacity { duration: 120ms; }
@@ -321,15 +323,6 @@ export component VideoPlayer inherits Rectangle {
             return;
         }
         Player.toggle-fullscreen();
-    }
-
-    hide-timer := Timer {
-        // 设计规格 v1.0：闲置 2.5 秒（Flutter `showControlDuration` 默认 3 秒）。
-        interval: 2500ms;
-        running: Theme.touch && root.touch-controls && !Player.paused && Player.phase == PlayerPhase.ready;
-        triggered => {
-            root.touch-controls = false;
-        }
     }
 
     idle-timer := Timer {

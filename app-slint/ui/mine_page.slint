@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 「我的」页（#421，EPIC #351 模块 5；#702 照离线设计稿重做：
 // `docs/design/offline/`，规格 `docs/design/KiliKili-Dynamics-Mine-Spec-v1.0.md`、
 // `docs/design/KiliKili-Guest-Login-Spec-v1.0.md`）。
@@ -930,6 +931,7 @@ component IncognitoPanel inherits Rectangle {
 
 export component MinePage inherits Rectangle {
     in property <bool> compact: true;
+    in property <bool> side-nav;
     // 末尾给底栏让出的高度（app.slint 的 `nav-reserve`）。
     in property <length> bottom-reserve;
     callback search();
@@ -940,6 +942,8 @@ export component MinePage inherits Rectangle {
     bar := RootTopBar {
         y: 0;
         width: root.width;
+        visible: !root.side-nav;
+        height: root.side-nav ? 0px : root.compact ? 48px : 64px;
         compact: root.compact;
         search => {
             root.search();
@@ -987,214 +991,220 @@ export component MinePage inherits Rectangle {
         }
     }
 
-    sv := Flickable {
+    PullToRefresh {
         x: 0;
         y: bar.height;
         width: root.width;
         height: root.height - bar.height;
-        viewport-width: self.width;
-        viewport-height: max(self.height, root.guest ? (root.compact ? guest-phone.preferred-height : guest-desk.preferred-height)
-            : (root.compact ? phone.preferred-height : desk.preferred-height));
+        available: Mine.logged-in;
+        at-top: sv.content-y >= -0.5px;
+        refreshing: (Mine.history-strip >= 0 && Mine.strips[Mine.history-strip].phase == FeedPhase.loading) || (Mine.later-strip >= 0 && Mine.strips[Mine.later-strip].phase == FeedPhase.loading);
+        refresh => { Mine.refresh(); }
+        sv := Flickable {
+            viewport-width: self.width;
+            viewport-height: max(self.height, root.guest ? (root.compact ? guest-phone.preferred-height : guest-desk.preferred-height)
+                : (root.compact ? phone.preferred-height : desk.preferred-height));
 
-        // 已登录 · 手机（稿：标题 y84、账户卡 y130、工具条 y268、继续观看 y370 /
-        // 列表 y404、设置区 y632；顶栏底在 y76）。
-        phone := VerticalLayout {
-            visible: root.compact && !root.guest;
-            y: 0;
-            width: sv.width;
-            height: self.preferred-height;
-            padding-left: root.margin;
-            padding-right: root.margin;
-            padding-top: 8px;
-            padding-bottom: root.bottom-reserve + 12px;
-            alignment: start;
-            PageTitle {
-                compact: true;
-                text: "我的";
-            }
-
-            Rectangle {
-                height: 16px;
-            }
-
-            AccountCard {
-                compact: true;
-            }
-
-            Rectangle {
-                height: 12px;
-            }
-
-            ToolStrip {
-                compact: true;
-            }
-
-            if Mine.history-strip >= 0: Rectangle {
-                height: 24px;
-            }
-            if Mine.history-strip >= 0: ResumeSection {
-                compact: true;
-                strip: Mine.strips[Mine.history-strip];
-                index: Mine.history-strip;
-            }
-            Rectangle {
-                height: 20px;
-            }
-
-            SettingsPanel {
-                compact: true;
-            }
-        }
-
-        // 已登录 · 桌面（稿：左栏 x32 宽 352——账户卡 y137、设置区 y319；竖分隔线
-        // x395；右栏 x408——工具条 y137、继续观看 y229 / 列表 y269、分隔线 y548、
-        // 稍后再看 y568 / 列表 y612；顶栏底在 y64）。
-        desk := VerticalLayout {
-            visible: !root.compact && !root.guest;
-            y: 0;
-            width: sv.width;
-            height: self.preferred-height;
-            padding-left: root.margin;
-            padding-right: root.margin;
-            padding-top: 13px;
-            padding-bottom: root.bottom-reserve + 12px;
-            alignment: start;
-            PageTitle {
-                compact: false;
-                text: "我的";
-            }
-
-            Rectangle {
-                height: 28px;
-            }
-
-            HorizontalLayout {
+            // 已登录 · 手机（稿：标题 y84、账户卡 y130、工具条 y268、继续观看 y370 /
+            // 列表 y404、设置区 y632；顶栏底在 y76）。
+            phone := VerticalLayout {
+                visible: root.compact && !root.guest;
+                y: 0;
+                width: sv.width;
+                height: self.preferred-height;
+                padding-left: root.margin;
+                padding-right: root.margin;
+                padding-top: 8px;
+                padding-bottom: root.bottom-reserve + 12px;
                 alignment: start;
-                VerticalLayout {
-                    width: 352px;
+                PageTitle {
+                    compact: true;
+                    text: "我的";
+                }
+
+                Rectangle {
+                    height: 16px;
+                }
+
+                AccountCard {
+                    compact: true;
+                }
+
+                Rectangle {
+                    height: 12px;
+                }
+
+                ToolStrip {
+                    compact: true;
+                }
+
+                if Mine.history-strip >= 0: Rectangle {
+                    height: 24px;
+                }
+                if Mine.history-strip >= 0: ResumeSection {
+                    compact: true;
+                    strip: Mine.strips[Mine.history-strip];
+                    index: Mine.history-strip;
+                }
+                Rectangle {
+                    height: 20px;
+                }
+
+                SettingsPanel {
+                    compact: true;
+                }
+            }
+
+            // 已登录 · 桌面（稿：左栏 x32 宽 352——账户卡 y137、设置区 y319；竖分隔线
+            // x395；右栏 x408——工具条 y137、继续观看 y229 / 列表 y269、分隔线 y548、
+            // 稍后再看 y568 / 列表 y612；顶栏底在 y64）。
+            desk := VerticalLayout {
+                visible: !root.compact && !root.guest;
+                y: 0;
+                width: sv.width;
+                height: self.preferred-height;
+                padding-left: root.margin;
+                padding-right: root.margin;
+                padding-top: 13px;
+                padding-bottom: root.bottom-reserve + 12px;
+                alignment: start;
+                PageTitle {
+                    compact: false;
+                    text: "我的";
+                }
+
+                Rectangle {
+                    height: 28px;
+                }
+
+                HorizontalLayout {
                     alignment: start;
-                    spacing: 20px;
-                    AccountCard {
-                        compact: false;
+                    VerticalLayout {
+                        width: 352px;
+                        alignment: start;
+                        spacing: 20px;
+                        AccountCard {
+                            compact: false;
+                        }
+
+                        SettingsPanel {
+                            compact: false;
+                        }
                     }
 
-                    SettingsPanel {
-                        compact: false;
+                    Rectangle {
+                        width: 24px;
+                        Rectangle {
+                            x: 11px;
+                            y: 89px;
+                            width: 1px;
+                            height: 540px;
+                            background: Design.border-subtle;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: start;
+                        ToolStrip {
+                            compact: false;
+                        }
+
+                        if Mine.history-strip >= 0: Rectangle {
+                            height: 30px;
+                        }
+                        if Mine.history-strip >= 0: ResumeSection {
+                            compact: false;
+                            strip: Mine.strips[Mine.history-strip];
+                            index: Mine.history-strip;
+                        }
+                        if Mine.later-strip >= 0: Rectangle {
+                            height: 36px;
+                            Rectangle {
+                                y: 18px;
+                                height: 1px;
+                                background: Design.border-subtle;
+                            }
+                        }
+                        if Mine.later-strip >= 0: LaterSection {
+                            strip: Mine.strips[Mine.later-strip];
+                            index: Mine.later-strip;
+                        }
+                    }
+                }
+            }
+
+            // 未登录 · 手机（稿：标题 y84、访客卡 y136、应用设置 y414）。
+            guest-phone := VerticalLayout {
+                visible: root.compact && root.guest;
+                y: 0;
+                width: sv.width;
+                height: self.preferred-height;
+                padding-left: root.margin;
+                padding-right: root.margin;
+                padding-top: 8px;
+                padding-bottom: root.bottom-reserve + 12px;
+                alignment: start;
+                PageTitle {
+                    compact: true;
+                    text: "我的";
+                }
+
+                Rectangle {
+                    height: 22px;
+                }
+
+                GuestCard {
+                    compact: true;
+                    login => {
+                        Login.open-panel(true);
                     }
                 }
 
                 Rectangle {
-                    width: 24px;
-                    Rectangle {
-                        x: 11px;
-                        y: 89px;
-                        width: 1px;
-                        height: 540px;
-                        background: Design.border-subtle;
-                    }
+                    height: 30px;
                 }
 
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: start;
-                    ToolStrip {
-                        compact: false;
-                    }
+                GuestSettings { }
+            }
 
-                    if Mine.history-strip >= 0: Rectangle {
-                        height: 30px;
-                    }
-                    if Mine.history-strip >= 0: ResumeSection {
+            // 未登录 · 桌面（稿：访客卡 x32 y144 654 × 230；应用设置 x718 y149 宽 690）。
+            guest-desk := VerticalLayout {
+                visible: !root.compact && root.guest;
+                y: 0;
+                width: sv.width;
+                height: self.preferred-height;
+                padding-left: root.margin;
+                padding-right: root.margin;
+                padding-top: 13px;
+                padding-bottom: root.bottom-reserve + 12px;
+                alignment: start;
+                PageTitle {
+                    compact: false;
+                    text: "我的";
+                }
+
+                Rectangle {
+                    height: 35px;
+                }
+
+                HorizontalLayout {
+                    spacing: 32px;
+                    alignment: start;
+                    GuestCard {
                         compact: false;
-                        strip: Mine.strips[Mine.history-strip];
-                        index: Mine.history-strip;
-                    }
-                    if Mine.later-strip >= 0: Rectangle {
-                        height: 36px;
-                        Rectangle {
-                            y: 18px;
-                            height: 1px;
-                            background: Design.border-subtle;
+                        width: min(654px, (sv.width - 2 * root.margin - 32px) / 2);
+                        login => {
+                            Login.open-panel(false);
                         }
                     }
-                    if Mine.later-strip >= 0: LaterSection {
-                        strip: Mine.strips[Mine.later-strip];
-                        index: Mine.later-strip;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: start;
+                        padding-top: 5px;
+                        GuestSettings { }
                     }
-                }
-            }
-        }
-
-        // 未登录 · 手机（稿：标题 y84、访客卡 y136、应用设置 y414）。
-        guest-phone := VerticalLayout {
-            visible: root.compact && root.guest;
-            y: 0;
-            width: sv.width;
-            height: self.preferred-height;
-            padding-left: root.margin;
-            padding-right: root.margin;
-            padding-top: 8px;
-            padding-bottom: root.bottom-reserve + 12px;
-            alignment: start;
-            PageTitle {
-                compact: true;
-                text: "我的";
-            }
-
-            Rectangle {
-                height: 22px;
-            }
-
-            GuestCard {
-                compact: true;
-                login => {
-                    Login.open-panel(true);
-                }
-            }
-
-            Rectangle {
-                height: 30px;
-            }
-
-            GuestSettings { }
-        }
-
-        // 未登录 · 桌面（稿：访客卡 x32 y144 654 × 230；应用设置 x718 y149 宽 690）。
-        guest-desk := VerticalLayout {
-            visible: !root.compact && root.guest;
-            y: 0;
-            width: sv.width;
-            height: self.preferred-height;
-            padding-left: root.margin;
-            padding-right: root.margin;
-            padding-top: 13px;
-            padding-bottom: root.bottom-reserve + 12px;
-            alignment: start;
-            PageTitle {
-                compact: false;
-                text: "我的";
-            }
-
-            Rectangle {
-                height: 35px;
-            }
-
-            HorizontalLayout {
-                spacing: 32px;
-                alignment: start;
-                GuestCard {
-                    compact: false;
-                    width: min(654px, (sv.width - 2 * root.margin - 32px) / 2);
-                    login => {
-                        Login.open-panel(false);
-                    }
-                }
-
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: start;
-                    padding-top: 5px;
-                    GuestSettings { }
                 }
             }
         }

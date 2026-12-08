@@ -103,7 +103,7 @@ pub fn import_flutter_device_buvid(
 
 /// 设备 buvid 只做形状上的粗查：非空、不长于 64、只有可见 ASCII。基线历史
 /// 版本生成过不止一种格式，不按 `app_buvid` 的 37 位卡死。
-fn is_plausible_buvid(b: &str) -> bool {
+pub(crate) fn is_plausible_buvid(b: &str) -> bool {
     !b.is_empty() && b.len() <= 64 && b.bytes().all(|c| c.is_ascii_graphic())
 }
 

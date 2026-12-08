@@ -353,12 +353,11 @@ fn cover_clicked() {
     }
 }
 
-/// 选图（桌面：系统文件对话框，模态，返回前事件循环停着）。
+/// 选图（系统文件对话框）。
 fn pick_cover() {
-    let picked = crate::file_dialog::pick_file("选择封面", crate::file_dialog::IMAGES);
-    if let Some(path) = picked {
+    crate::file_dialog::pick_file("选择封面", crate::file_dialog::IMAGES, |path| {
         upload_cover(&path.to_string_lossy());
-    }
+    });
 }
 
 /// 开始上传一张本地图片当封面。调试入口 `fav-cover=<路径>` 也走这里。

@@ -146,6 +146,8 @@ struct State {
     links: Vec<Tap>,
     /// 第 n 行整行点开去哪。
     row_taps: Vec<Option<Tap>>,
+    /// 第 n 行长按「复制全部 / 自由复制」的字（#726，`bili_domain::copy_text::article_block`）。
+    row_copy: Vec<Option<String>>,
     images_loading: HashSet<String>,
     busy: bool,
 
@@ -199,6 +201,7 @@ pub fn install(
     ui.on_tap_top(|_| toast("「看大图」还没迁移到这个版本"));
     ui.on_action(action);
     ui.on_menu(menu);
+    ui.on_copy_row(copy_row);
     let list = app.global::<ArticleListFeed>();
     list.set_items(ModelRc::from(list_items.clone()));
     list.on_retry(|| {
@@ -235,6 +238,7 @@ pub fn install(
         top_pics,
         links: Vec::new(),
         row_taps: Vec::new(),
+        row_copy: Vec::new(),
         images_loading: HashSet::new(),
         busy: false,
         list_id: String::new(),
@@ -785,11 +789,15 @@ fn build_rows(s: &mut State, l: &Loaded) {
     s.row_taps.clear();
     let mut rows: Vec<ArticleRow> = Vec::new();
     let mut taps: Vec<Option<Tap>> = Vec::new();
+    let mut copies: Vec<Option<String>> = Vec::new();
     match &l.blocks {
         Some(blocks) => {
             for b in blocks {
                 let gap = if rows.is_empty() { 0.0 } else { GAP };
                 block_rows(s, b, gap, &mut rows, &mut taps);
+                // 一段可能摆成好几行（链接卡）：可复制的段落都只占一行，其余为 `None`。
+                let text = bili_domain::copy_text::article_block(b);
+                copies.resize(rows.len(), text);
             }
         }
         None => {
@@ -813,6 +821,8 @@ fn build_rows(s: &mut State, l: &Loaded) {
         }
     }
     s.row_taps = taps;
+    copies.resize(rows.len(), None);
+    s.row_copy = copies;
     s.rows.set_vec(rows);
 }
 
@@ -1282,6 +1292,15 @@ fn tap_row(i: i32) {
     let tap = with_state(|s| s.row_taps.get(usize::try_from(i).ok()?).cloned().flatten()).flatten();
     if let Some(tap) = tap {
         run_tap(tap);
+    }
+}
+
+/// 长按 / 右键正文的第 i 行（#726）。
+fn copy_row(i: i32) {
+    let text =
+        with_state(|s| s.row_copy.get(usize::try_from(i).ok()?).cloned().flatten()).flatten();
+    if let (Some(text), Some(app)) = (text, window()) {
+        crate::text_copy::offer(&app, &text);
     }
 }
 

@@ -17,6 +17,12 @@ on:
                 default: true
                 type: boolean
 
+            build_android_slint:
+                description: "Build Android (Slint)"
+                required: false
+                default: false
+                type: boolean
+
             build_ios:
                 description: "Build iOS"
                 required: false
@@ -178,6 +184,17 @@ jobs:
                   name: Android_x86_64
                   path: KiliKili_android_*_x86_64.apk
                   retention-days: 2
+
+    # Slint 的 Android 包（#448）。上面的 android 仍是 Flutter（冻结，#454 删）；
+    # 默认不勾，发 Slint 版时显式打开。带 tag 时用发布密钥签、传进 Release。
+    android_slint:
+        if: ${{ github.event.inputs.build_android_slint == 'true' }}
+        uses: ./.github/workflows/app-slint-android.yml
+        permissions: write-all
+        # 签名的 secret 要显式传进去，理由同下面几个可复用工作流。
+        secrets: inherit
+        with:
+            tag: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
 
     ios:
         if: ${{ (github.event_name == 'pull_request' && github.repository == 'kakakakacat/KiliKili') || github.event.inputs.build_ios == 'true' }}

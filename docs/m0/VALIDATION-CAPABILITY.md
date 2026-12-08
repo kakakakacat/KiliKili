@@ -4,6 +4,8 @@
 日期：2026-11-10
 修订：2026-12-06 — #449 把 iOS 打包工作流改为 Slint 宿主的 Rust staticlib +
 Xcode 工程，输出未签名 IPA；CI 仅覆盖编译与打包，不代表完整宿主已通过真机验收。
+2026-12-08 起正式包沿用 Flutter 的 bundle ID（#451 原地升级），不带 `tag` 的
+验证包用 `.slint`；§4「iOS 签名」随之更正。
 修订：2026-11-10 — §2 / §3.1 原先把「每个 PR 自动编译」与 Docker 多发行版矩阵
 写成既有保障，与仓库里的 workflow 配置不符，已按实际配置更正；§2.1 补入五端产物核查的
 实测结论（Android 与 macOS 为首次构建）；§5 勾掉四条已完成项
@@ -256,9 +258,9 @@ Android 的 Rust 交叉编译改为手动 dispatch（§2.1）；五个 app workf
 门本身**只聚合、不跑测试**：`needs: [rust, proto, app-slint]`，再逐个核对 `needs.*.result`。`app-slint`
 （2026-11-28，#335）是 Slint 宿主的 fmt / clippy / test，见 `app-slint.yml`：
 它是另一个 cargo workspace，所以单独一条工作流，只在 Linux 上跑，测试不开
-窗口；#384 增加 `app-slint/qa/reply_text.rs`：测试后端使用真实字体度量并注入
+窗口；#384 增加 `app-slint/qa/reply_text.rs`（#739 起移到 `app-slint/src/qa/reply_text.rs`，作库的单元测试）：测试后端使用真实字体度量并注入
 指针事件，覆盖评论正文宽窄重排、链接命中和两行预览裁剪、字宽与 Slint Text 的对比及 RTL 链接命中，无需显示器或联网。
-`KK_TEXT_SNAPSHOT=<PNG路径> cargo test --test reply_text real_text_metrics` 可在
+`KK_TEXT_SNAPSHOT=<PNG路径> cargo test --lib qa::reply_text::real_text_metrics` 可在
 同一夹具上用软件渲染器出图；出图仍需人工检查观感，不把它算成跨平台验收。
 2026-12-04（#663）起这条作业只编行号表（`CARGO_PROFILE_DEV_DEBUG` / `CARGO_PROFILE_TEST_DEBUG=line-tables-only`），完整调试信息会把托管 runner 撑到收 shutdown 信号。
 这三项都是必需检查，门只汇总它们的结果。
@@ -406,7 +408,7 @@ Docker 27.3.1，已承载 6 个生产容器
 
 ## 4. 遗留缺口
 
-- **iOS 签名**：`ios/Runner.xcodeproj` 中 `DEVELOPMENT_TEAM = ""`，bundle id 仍为占位 `com.example.piliplus`。CI 与本机均只能 `--no-codesign` 构建；真机安装需配置 Apple Developer Team。（spike 不受此限：`spikes/slint-ios` 用免费 Personal Team 签名装上了真机，团队 ID 由构建命令传入、不进仓库；代价是**一台设备最多 3 个**这样签名的 App、7 天过期。见下面「iOS 真机的 Slint/libmpv 实测能力」。）（macOS 为 `CODE_SIGN_IDENTITY = "-"` ad-hoc 签名，不受影响。）这说的是**开发期真机安装**；对外分发的发布签名是另一件事，结论见[发布签名](../release/SIGNING.md) §5：iOS 侧载的签名身份属于使用者，仓库侧没有、也不该有可复用的发布身份。
+- **iOS 签名**：仓库里不存团队 ID。#449 起 iOS 包由 `app-slint/ios-build.sh` 打，bundle ID 为 `io.github.kakacat.kilikili`（与 Flutter 0.1.0 相同，`KK_IOS_DEV=1` 的验证包加 `.slint`）；CI 只出未签名 IPA，真机安装要在 macOS 上设 `DEVELOPMENT_TEAM` 由 Xcode 自动签名（可用免费 Personal Team）。（spike 同理：`spikes/slint-ios` 用免费 Personal Team 签名装上了真机，团队 ID 由构建命令传入、不进仓库；代价是**一台设备最多 3 个**这样签名的 App、7 天过期。见下面「iOS 真机的 Slint/libmpv 实测能力」。）（macOS 为 `CODE_SIGN_IDENTITY = "-"` ad-hoc 签名，不受影响。）这说的是**开发期真机安装**；对外分发的发布签名是另一件事，结论见[发布签名](../release/SIGNING.md) §5：iOS 侧载的签名身份属于使用者，仓库侧没有、也不该有可复用的发布身份。
 - **iOS 模拟器 runtime**：本机 `simctl list runtimes` 为空，模拟器冒烟测试需额外下载 runtime。
 - **Linux GPU/合成**：如后续确有必要，比 Docker 可靠得多的路径是在 Windows 设备上安装双系统，或使用支持 GPU 分区直通的 VM。当前判断为投入产出比不足，暂不投入。
 - **CI 本身可能整个停掉，而仓库里没有任何提示**（#279，2026-11-26）。那次 `gh workflow run` 返回 `HTTP 422: Actions has been disabled for this repository.`，而仓库设置页与 `actions/permissions` 都显示 `enabled: true`、十个工作流全 `active`；成因只在网页端可见，**至今未查明**（已排除存储额度与账单：同账号其余仓库当天均正常运行，private 仓库的产物合计只有 4.5 MB）。表现就是回归安静地不再运行——连着三次合并进 main 都没触发，是合完去看那次运行才发现的。
@@ -546,6 +548,17 @@ CI 的 `app-slint.yml` 仍只查 Linux 桌面。人工验证入口为 SL11。
 `media_kit_libs_android_video` 里写的 URL 下载 jar、校验 sha256 再取出，
 与 Flutter 版是同一份构建；jar 缓存在 `app-slint/android/.libmpv/`（不进仓库）。
 播放与前后台的人工验证入口为 SL12。
+
+2026-12-07 第三段：`app-slint-android.yml` 改成可被 `build.yml` 调用
+（`build_android_slint`，默认不勾）。带 `tag` 时不加 `-Pdev`、用 Android 发布
+密钥签（与 Flutter 版同一套 secrets / variable），核对指纹与应用
+`io.github.kakacat.kilikili` 后传进 Release；不带 `tag` 仍是验证包
+`io.github.kakacat.kilikili.slint.dev`。此身份调整由 #451 提前完成，供
+Slint 正式版发布前的 Flutter 0.1.0 原地升级回归。
+versionCode / versionName 改由 `tool/slint-release-env.sh` 给（提交数、Cargo
+版本名），checkout 因此要 `fetch-depth: 0`。系统分享、文件选择（SAF）、横竖屏
+与全屏、常亮、画中画、外部链接只有 `android-build.sh --check` 与本机打包证明
+能编译，`MainActivity.kt` 没有自动化测试；人工验证入口为 SL22。
 
 ### 用户与空间切片的离线验证（#56、#57）
 

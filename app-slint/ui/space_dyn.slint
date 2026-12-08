@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // UP 主空间的「动态」标签、「我的动态」页与空间搜索的动态结果（#499，EPIC #353
 // 模块 7），对应 Flutter `lib/pages/member_dynamics/view.dart` 与
 // `member_search/child/view.dart` 的动态那一半。
@@ -7,6 +8,7 @@
 //
 // `SpaceDynBody` 本身不滚动：空间页把它嵌在整页的 ScrollView 里（到底加载由
 // 空间页判），「我的动态」与空间搜索各包一层 ScrollView（`SpaceDynScroll`）。
+import { MediaAnimation, MediaViewport } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { TopBar } from "follow_page.slint";
@@ -33,6 +35,7 @@ export global SpaceDyn {
 
 // 一处列表的内容：卡片、首屏骨架、出错 / 空、页脚。
 export component SpaceDynBody inherits VerticalLayout {
+    in property <MediaViewport> media-viewport;
     in property <DynTabView> view;
     in property <int> card-tab;
     in property <int> which;
@@ -41,6 +44,7 @@ export component SpaceDynBody inherits VerticalLayout {
 
     if show-list: VerticalLayout {
         for row[i] in view.items: DynItem {
+            media-viewport: root.media-viewport;
             item: row;
             tab: root.card-tab;
             index: i;
@@ -99,7 +103,11 @@ export component SpaceDynBody inherits VerticalLayout {
 }
 
 // 自己滚动的一处列表（我的动态、空间搜索）：列宽同动态页，到底加载。
-export component SpaceDynScroll inherits Rectangle {
+export component SpaceDynScroll inherits PullToRefresh {
+    in property <bool> page-active;
+    at-top: list.content-y >= -0.5px;
+    refreshing: view.phase == FeedPhase.loading;
+    refresh => { SpaceDyn.refresh(which); }
     in property <DynTabView> view;
     in property <int> card-tab;
     in property <int> which;
@@ -130,6 +138,7 @@ export component SpaceDynScroll inherits Rectangle {
         height: root.height;
         content-height: body.preferred-height;
         body := SpaceDynBody {
+            media-viewport: MediaAnimation.clip-area(root.page-active && root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
             x: (root.width - root.col-w) / 2;
             y: 0;
             width: root.col-w;
@@ -170,6 +179,7 @@ export component MyDynPage inherits Rectangle {
         }
 
         scroll := SpaceDynScroll {
+            page-active: root.visible;
             vertical-stretch: 1;
             view: SpaceDyn.mine;
             card-tab: SpaceDyn.mine-tab;

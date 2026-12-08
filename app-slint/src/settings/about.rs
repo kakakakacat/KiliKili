@@ -57,6 +57,7 @@ use serde_json::Value;
 use slint::ComponentHandle;
 
 use super::{CATEGORY_PAGE, Dialog, render, toast, window, with_state};
+use crate::file_dialog::Saved;
 use crate::upkeep::{COMMIT_HASH, VERSION, VERSION_CODE, build_time};
 use crate::{About, AppWindow};
 
@@ -342,13 +343,18 @@ fn export_file(t: Target) {
     };
     let name = backup::local_file_name(&stem, &stamp(), "json");
     let title = format!("导出{}", t.title());
-    let Some(path) = crate::file_dialog::save_file(&title, &name, ("JSON", "json")) else {
-        return toast("取消保存");
-    };
-    match std::fs::write(&path, text) {
-        Ok(()) => toast("已保存"),
-        Err(e) => toast(&format!("保存失败: {e}")),
-    }
+    let bytes = text.into_bytes();
+    crate::file_dialog::save_bytes(
+        &title,
+        &name,
+        ("JSON", "json"),
+        bytes,
+        |saved| match saved {
+            Saved::Done => toast("已保存"),
+            Saved::Cancelled => toast("取消保存"),
+            Saved::Failed(e) => toast(&format!("保存失败: {e}")),
+        },
+    );
 }
 
 fn parse(text: &str) -> Result<Value, String> {
@@ -434,10 +440,13 @@ fn clipboard_confirmed() {
 /// 基线 `importFromLocalFile`（json / txt）。
 fn import_file(t: Target) {
     let title = format!("导入{}", t.title());
-    let Some(path) = crate::file_dialog::pick_file(&title, ("JSON", &["json", "txt"])) else {
-        return;
-    };
-    let text = match std::fs::read_to_string(&path) {
+    crate::file_dialog::pick_file(&title, ("JSON", &["json", "txt"]), move |path| {
+        import_picked(t, &path);
+    });
+}
+
+fn import_picked(t: Target, path: &Path) {
+    let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => return toast(&format!("导入失败：{e}")),
     };
@@ -476,11 +485,6 @@ fn build_info() -> BuildInfo {
 /// 导出到压缩包（基线 `_exportAllDataToArchive`）。`path` 给了就不弹对话框（调试）。
 fn export_archive(path: Option<PathBuf>) {
     let name = backup::local_file_name(backup::ARCHIVE_FILE_STEM, &stamp(), "zip");
-    let path =
-        path.or_else(|| crate::file_dialog::save_file("导出所有数据", &name, ("ZIP", "zip")));
-    let Some(path) = path else {
-        return toast("取消保存");
-    };
     let Some(data) = with_state(|s| {
         let creds = s.session.credentials().snapshot();
         let settings = s.store.settings();
@@ -499,11 +503,26 @@ fn export_archive(path: Option<PathBuf>) {
     let now = chrono::Local::now()
         .format("%Y-%m-%dT%H:%M:%S%.3f")
         .to_string();
-    let result = archive::export(&data, &build_info(), &now)
-        .map_err(|e| e.to_string())
-        .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
+    let bytes = match archive::export(&data, &build_info(), &now) {
+        Ok(bytes) => bytes,
+        Err(e) => return toast(&format!("导出失败：{e}")),
+    };
     // 基线导出成功不提示。
-    if let Err(e) = result {
+    let Some(path) = path else {
+        crate::file_dialog::save_bytes(
+            "导出所有数据",
+            &name,
+            ("ZIP", "zip"),
+            bytes,
+            |saved| match saved {
+                Saved::Done => {}
+                Saved::Cancelled => toast("取消保存"),
+                Saved::Failed(e) => toast(&format!("导出失败：{e}")),
+            },
+        );
+        return;
+    };
+    if let Err(e) = std::fs::write(&path, bytes) {
         toast(&format!("导出失败：{e}"));
         let _ = std::fs::remove_file(&path);
     }
@@ -512,8 +531,12 @@ fn export_archive(path: Option<PathBuf>) {
 /// 从压缩包导入（基线 `_importAllDataFromArchive`）：选文件、读出来、先确认。
 /// `path` 给了就不弹对话框（调试）。
 fn pick_archive(path: Option<PathBuf>) {
-    let path = path.or_else(|| crate::file_dialog::pick_file("从压缩包导入", ("ZIP", &["zip"])));
-    let Some(path) = path else { return };
+    let Some(path) = path else {
+        crate::file_dialog::pick_file("从压缩包导入", ("ZIP", &["zip"]), |p| {
+            pick_archive(Some(p));
+        });
+        return;
+    };
     let bytes = match read_limited(&path) {
         Ok(b) => b,
         Err(e) => return toast(&format!("导入失败：{e}")),

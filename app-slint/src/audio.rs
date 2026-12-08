@@ -17,7 +17,7 @@
 //!
 //! - 音量最高 100%（基线可到「最高音量」设置的 300%，>100% 走 af 增益加限幅；
 //!   Slint 的视频播放器同样还没有），也没有响度均衡；
-//! - 播放列表顶部「加载前面的」是一行按钮（基线是下拉刷新）；
+//! - 播放列表顶部「加载前面的」支持下拉，桌面也可用按钮；
 //! - 顶栏没有「片段信息」与「更多」（举报要内置网页 #661，播放信息另做）；
 //! - 系统媒体控制、后台播放随 #448 / #449。
 //!
@@ -290,6 +290,7 @@ fn reset_ui(s: &mut State, app: &AppWindow) {
     g.set_duration_text(SharedString::new());
     g.set_cover(Image::default());
     g.set_owner_avatar(Image::default());
+    g.set_saved_list_y(1.0);
     g.set_list_open(false);
     g.set_settings_open(false);
     g.set_order(i32::try_from(AudioListOrder::default().index()).unwrap_or(1));
@@ -378,7 +379,10 @@ fn load_page(load: AudioPageLoad) {
         let query = s.queue.as_ref()?.query(load)?;
         match load {
             AudioPageLoad::Prev if s.loading_prev => return None,
-            AudioPageLoad::Prev => s.loading_prev = true,
+            AudioPageLoad::Prev => {
+                s.loading_prev = true;
+                s.app.upgrade()?.global::<Audio>().set_loading_prev(true);
+            }
             AudioPageLoad::Next if s.loading_next => return None,
             AudioPageLoad::Next => s.loading_next = true,
             AudioPageLoad::Init => {}
@@ -406,7 +410,12 @@ fn list_loaded(generation: u64, load: AudioPageLoad, result: Result<AudioPlaylis
             return None;
         }
         match load {
-            AudioPageLoad::Prev => s.loading_prev = false,
+            AudioPageLoad::Prev => {
+                s.loading_prev = false;
+                if let Some(app) = s.app.upgrade() {
+                    app.global::<Audio>().set_loading_prev(false);
+                }
+            }
             AudioPageLoad::Next => s.loading_next = false,
             AudioPageLoad::Init => {}
         }
@@ -546,6 +555,7 @@ fn show_rows(s: &State) {
     let g = app.global::<Audio>();
     g.set_rows(ModelRc::new(VecModel::from(rows(s))));
     g.set_reach_start(s.queue.as_ref().is_none_or(AudioQueue::reach_start));
+    g.set_loading_prev(s.loading_prev);
     g.set_reach_end(s.queue.as_ref().is_none_or(AudioQueue::reach_end));
 }
 

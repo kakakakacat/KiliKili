@@ -13,6 +13,8 @@
 #   DEVELOPMENT_TEAM + KK_IOS_PROFILE=<描述文件 UUID>
 #                                     CI：手动签名，证书已导入钥匙串（ios.yml）。
 #   KK_IOS_DEVICE=<iPhone UDID>        签好后顺手装到这台设备上（本机调试用）。
+#   KK_IOS_DEV=1                       验证包用 `.slint` bundle ID，与 Flutter 0.1.0 并存；
+#                                     不设时是正式包的 bundle ID，原地覆盖旧版（#451）。
 # 版本：MARKETING_VERSION 取 Cargo.toml 的 version，构建序号取 KK_BUILD_NUMBER（默认 1）。
 #
 # 需要：Xcode、xcodegen（brew install xcodegen）、Rust 的 aarch64-apple-ios 目标。
@@ -100,6 +102,11 @@ build_number=${KK_BUILD_NUMBER:-1}
 cd ios
 xcodegen generate --quiet
 
+bundle_id=io.github.kakacat.kilikili
+if [ "${KK_IOS_DEV:-}" = 1 ]; then
+    bundle_id=io.github.kakacat.kilikili.slint
+fi
+
 signed=
 if [ -n "${DEVELOPMENT_TEAM:-}" ] && [ -n "${KK_IOS_PROFILE:-}" ]; then
     set -- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" \
@@ -121,6 +128,7 @@ fi
 xcodebuild -project KiliKili.xcodeproj -scheme KiliKili -configuration Release \
     -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build \
     MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build_number" \
+    PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" \
     KK_RUST_LDFLAGS="$rust_ldflags" \
     "$@" build
 
@@ -136,7 +144,7 @@ if [ -z "$signed" ]; then
 fi
 zip -qry KiliKili.ipa Payload
 rm -rf Payload
-echo "已打包：$(pwd)/KiliKili.ipa（版本 $version ($build_number)，$([ -n "$signed" ] && echo 已签名 || echo 未签名)）"
+echo "已打包：$(pwd)/KiliKili.ipa（$bundle_id，版本 $version ($build_number)，$([ -n "$signed" ] && echo 已签名 || echo 未签名)）"
 
 if [ -n "${KK_IOS_DEVICE:-}" ]; then
     if [ -z "$signed" ]; then

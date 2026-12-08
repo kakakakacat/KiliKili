@@ -14,9 +14,13 @@
 // FFI 本身就是 unsafe 的；这里只做声明与包装。
 #![allow(unsafe_code)]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use slint::{ComponentHandle, Weak};
+
+use crate::AppWindow;
 
 unsafe extern "C" {
     fn kk_ios_app_state() -> c_int;
@@ -47,6 +51,16 @@ unsafe extern "C" {
     fn kk_ios_clipboard_get() -> *mut c_char;
     fn kk_ios_share(text: *const c_char, file: *const c_char) -> c_int;
     fn kk_ios_save_image(path: *const c_char) -> c_int;
+
+    fn kk_ios_set_idle_timer_disabled(disabled: c_int);
+    fn kk_ios_request_orientation(mask: std::ffi::c_ulong);
+
+    fn kk_ios_pick(
+        images: c_int,
+        multiple: c_int,
+        done: extern "C" fn(*const *const c_char, c_int),
+    ) -> c_int;
+    fn kk_ios_export(path: *const c_char, done: extern "C" fn(c_int)) -> c_int;
 }
 
 /// 主线程上的小状态。iOS 的 Slint 事件循环就在主线程上，回调也都在主线程。
@@ -235,4 +249,138 @@ pub fn save_image_to_gallery(path: &Path) -> Result<(), String> {
         0 => Ok(()),
         _ => Err("读不出要保存的图片".to_owned()),
     }
+}
+
+// ------------------------------------------------------------------ 常亮、系统栏、方向
+
+crate::ui_local::ui_local! {
+    static APP: RefCell<Option<Weak<AppWindow>>> = const { RefCell::new(None) };
+}
+
+/// 窗口建好后调一次：状态栏与方向要经 winit 的视图控制器改，得拿到窗口。
+pub fn install(app: &AppWindow) {
+    APP.set(Some(app.as_weak()));
+}
+
+fn with_winit_window(f: impl FnOnce(&slint::winit_030::winit::window::Window)) {
+    use slint::winit_030::WinitWindowAccessor;
+    let Some(app) = APP.with_borrow(|w| w.as_ref().and_then(Weak::upgrade)) else {
+        return;
+    };
+    app.window().with_winit_window(f);
+}
+
+/// 播放时屏幕常亮。
+pub fn set_keep_screen_on(on: bool) {
+    // SAFETY: 只改 UIApplication 的一个属性，主线程上调用。
+    unsafe { kk_ios_set_idle_timer_disabled(c_int::from(on)) };
+}
+
+/// 播放器全屏时藏状态栏与 Home 指示条（Android 是藏系统栏）。
+pub fn set_system_bars_hidden(hidden: bool) {
+    use slint::winit_030::winit::platform::ios::WindowExtIOS;
+    with_winit_window(|w| {
+        w.set_prefers_status_bar_hidden(hidden);
+        w.set_prefers_home_indicator_hidden(hidden);
+    });
+}
+
+/// 允许的屏幕方向。iPhone 不给倒置竖屏（同 Info.plist）。
+#[derive(Clone, Copy)]
+pub enum Orientation {
+    Portrait,
+    Landscape,
+    Any,
+}
+
+pub fn set_orientation(o: Orientation) {
+    use slint::winit_030::winit::platform::ios::{ValidOrientations, WindowExtIOS};
+    // UIInterfaceOrientationMask：Portrait = 1 << 1，LandscapeLeft = 1 << 4，
+    // LandscapeRight = 1 << 3。
+    let (valid, mask) = match o {
+        Orientation::Portrait => (ValidOrientations::Portrait, 1 << 1),
+        Orientation::Landscape => (ValidOrientations::Landscape, (1 << 3) | (1 << 4)),
+        Orientation::Any => (
+            ValidOrientations::LandscapeAndPortrait,
+            (1 << 1) | (1 << 3) | (1 << 4),
+        ),
+    };
+    with_winit_window(|w| w.set_valid_orientations(valid));
+    // SAFETY: 主线程上调用；winit 在主线程上是同步改的，此时控制器已是新值。
+    unsafe { kk_ios_request_orientation(mask) };
+}
+
+// ------------------------------------------------------------------ 选文件、存文件
+
+type PickDone = Box<dyn FnOnce(Option<Vec<PathBuf>>)>;
+type ExportDone = Box<dyn FnOnce(SaveStatus)>;
+
+// 同一时间只有一个选择器（bridge.m 也只留一个），一个回调槽就够，同 Android。
+crate::ui_local::ui_local! {
+    static PICK_DONE: RefCell<Option<PickDone>> = const { RefCell::new(None) };
+    static EXPORT_DONE: RefCell<Option<ExportDone>> = const { RefCell::new(None) };
+}
+
+/// 选文件：`images` 时从相册选，否则从文件 App 选。取消时回 `None`。
+pub fn pick(images: bool, multiple: bool, done: impl FnOnce(Option<Vec<PathBuf>>) + 'static) {
+    PICK_DONE.set(Some(Box::new(done)));
+    // SAFETY: 回调是 'static 的 extern "C" fn；主线程上调用。
+    let r = unsafe { kk_ios_pick(c_int::from(images), c_int::from(multiple), on_picked) };
+    if r != 0 {
+        eprintln!("[ios] 弹不出选择器（{r}）");
+        if let Some(done) = PICK_DONE.take() {
+            done(None);
+        }
+    }
+}
+
+extern "C" fn on_picked(paths: *const *const c_char, count: c_int) {
+    let picked = usize::try_from(count).ok().map(|n| {
+        (0..n)
+            .map(|i| {
+                // SAFETY: bridge.m 保证 `paths` 有 `count` 个有效的 C 字符串，
+                // 在这次回调期间有效；这里当场拷走。
+                let p = unsafe { CStr::from_ptr(*paths.add(i)) };
+                PathBuf::from(p.to_string_lossy().into_owned())
+            })
+            .collect::<Vec<_>>()
+    });
+    let Some(done) = PICK_DONE.take() else { return };
+    // UIKit 的代理回调不在 Slint 的事件处理里，推到事件循环的下一轮再改界面。
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || done(picked));
+}
+
+/// [`export`] 的结果。
+pub enum SaveStatus {
+    Saved,
+    Cancelled,
+    Failed(String),
+}
+
+/// 「存储到文件」：把写好的 `path` 交给文件 App，用户选位置。
+pub fn export(path: &Path, done: impl FnOnce(SaveStatus) + 'static) {
+    let c = match c_string(&path.to_string_lossy()) {
+        Ok(c) => c,
+        Err(e) => return done(SaveStatus::Failed(e)),
+    };
+    EXPORT_DONE.set(Some(Box::new(done)));
+    // SAFETY: 参数在调用期间有效；回调是 'static 的 extern "C" fn。
+    let r = unsafe { kk_ios_export(c.as_ptr(), on_exported) };
+    if r != 0
+        && let Some(done) = EXPORT_DONE.take()
+    {
+        done(SaveStatus::Failed(format!("弹不出存储面板（{r}）")));
+    }
+}
+
+extern "C" fn on_exported(status: c_int) {
+    let Some(done) = EXPORT_DONE.take() else {
+        return;
+    };
+    let status = match status {
+        0 => SaveStatus::Saved,
+        1 => SaveStatus::Cancelled,
+        _ => SaveStatus::Failed("存储失败".to_owned()),
+    };
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || done(status));
 }

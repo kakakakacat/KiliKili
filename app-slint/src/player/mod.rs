@@ -138,6 +138,11 @@ struct Core {
     /// 上一次打开时设过音量均衡滤镜（`lavfi-complex` 是全局属性，下一次打开
     /// 不要时得清掉）。
     filter_set: bool,
+    /// 上一次报给系统的「在播 + 视频尺寸」（常亮与画中画来源，#448），只在
+    /// 变化时再报。
+    reported_playing: (bool, Option<(u32, u32)>),
+    /// 进画中画时是替用户切进全屏布局的，出来要切回去（#448）。
+    pip_fullscreen: bool,
 }
 
 /// 离线播放（#652，基线 `FileSource`）要开的本地文件。没有取流这一步：
@@ -227,6 +232,8 @@ pub fn install(
             opened: None,
             reopen: false,
             paused_for_background: false,
+            reported_playing: (false, None),
+            pip_fullscreen: false,
         });
     });
 
@@ -915,8 +922,12 @@ fn close() {
                 p.set_fullscreen(false);
                 app.window().set_fullscreen(app.get_window_fullscreen());
                 crate::danmaku::set_fullscreen(false);
+                if !std::mem::take(&mut c.pip_fullscreen) {
+                    crate::system_ui::player_fullscreen(false, false, 0.0);
+                }
             }
         }
+        report_playing(c, false);
     });
     // 定时关闭面板随播放器收起；计时本身不停（基线是全局单例）。
     shutdown::close();
@@ -1281,7 +1292,50 @@ fn toggle_fullscreen() {
         app.window()
             .set_fullscreen(on || app.get_window_fullscreen());
         crate::danmaku::set_fullscreen(on);
+        // 移动端：系统栏与屏幕方向（#448）。画中画里的全屏只是布局，不碰系统。
+        c.pip_fullscreen = false;
+        let video = c.player.as_ref().and_then(MpvPlayer::video_size);
+        let vertical = video.is_some_and(|(w, h)| h > w);
+        let size = app.window().size();
+        let (long, short) = (
+            size.width.max(size.height),
+            size.width.min(size.height).max(1),
+        );
+        crate::system_ui::player_fullscreen(on, vertical, f64::from(long) / f64::from(short));
     });
+}
+
+/// 进出画中画（#448，Android）：小窗里只该有画面——切到全屏布局、收起控制层，
+/// 开了「画中画不加载弹幕」时藏弹幕；出来时把替用户切的全屏切回去。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn set_pip(on: bool) {
+    with_core(|c| {
+        let Some(app) = ui(c) else { return };
+        let p = app.global::<Player>();
+        if p.get_pip() == on {
+            return;
+        }
+        p.set_pip(on);
+        p.set_pip_hide_danmaku(on && c.store.settings().bool("pipNoDanmaku"));
+        if on && !p.get_fullscreen() {
+            c.pip_fullscreen = true;
+            p.set_fullscreen(true);
+            crate::danmaku::set_fullscreen(true);
+        } else if !on && std::mem::take(&mut c.pip_fullscreen) {
+            p.set_fullscreen(false);
+            crate::danmaku::set_fullscreen(false);
+        }
+    });
+}
+
+/// 在播与否、视频尺寸变了才报给系统（常亮、画中画来源，#448）。
+fn report_playing(c: &mut Core, playing: bool) {
+    let size = c.player.as_ref().and_then(MpvPlayer::video_size);
+    let now = (playing, size.filter(|_| playing));
+    if c.reported_playing != now {
+        c.reported_playing = now;
+        crate::system_ui::playing_changed(now.0, now.1);
+    }
 }
 
 /// 事件从 mpv 的线程转回 UI 线程。
@@ -1323,6 +1377,10 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             p.set_paused(s.state == PlaybackState::Paused);
             p.set_buffering(s.state == PlaybackState::Buffering);
             p.set_ended(s.state == PlaybackState::Ended);
+            report_playing(
+                c,
+                matches!(s.state, PlaybackState::Playing | PlaybackState::Buffering),
+            );
             // 播完一次只通知一次（#433）：怎么接着播由 `play_all::on_ended` 按
             // 「播放顺序」判。在 with_core 里面，推到下一轮事件循环。
             if c.live {

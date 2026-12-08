@@ -6,14 +6,19 @@
 //!   变量，Android 没有那些变量，改由这里给出 `Context.getFilesDir()` 一族。
 //! - 剪贴板：arboard 没有 Android 后端，走 `ClipboardManager`。
 //! - 极验（#410）：见 [`webview`]。
+//! - 分享、文件选择（SAF）、屏幕方向 / 全屏 / 常亮、画中画、外部链接：Java 那半
+//!   在 `MainActivity.kt`，这里是调它的方法和它回调的 `native*`（#448）。
 //!
 //! JNI 调用统一经 [`with_env`]：出了 Java 异常就清掉并转成 `Err`，不让异常
 //! 挂在线程上把下一次调用一起带崩。
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use jni::objects::{GlobalRef, JObject, JValue};
+use jni::objects::{GlobalRef, JObject, JObjectArray, JString, JValue};
+use jni::sys::jboolean;
 use jni::{JNIEnv, JavaVM};
 use slint::android::AndroidApp;
 
@@ -68,6 +73,31 @@ pub fn cache_dir() -> Option<PathBuf> {
         .get()
         .and_then(|d| d.parent())
         .map(|d| d.join("cache"))
+}
+
+/// 应用专属的外部存储（`Context.getExternalFilesDir(null)`）；外部存储不可用时为 `None`。
+pub fn external_files_dir() -> Option<PathBuf> {
+    with_env(|env, activity| {
+        let dir = env
+            .call_method(
+                activity,
+                "getExternalFilesDir",
+                "(Ljava/lang/String;)Ljava/io/File;",
+                &[JValue::Object(&JObject::null())],
+            )?
+            .l()?;
+        if dir.is_null() {
+            return Ok(None);
+        }
+        let path = env
+            .call_method(&dir, "getAbsolutePath", "()Ljava/lang/String;", &[])?
+            .l()?;
+        Ok(Some(PathBuf::from(String::from(
+            env.get_string(&JString::from(path))?,
+        ))))
+    })
+    .ok()
+    .flatten()
 }
 
 fn with_env<T>(
@@ -298,6 +328,344 @@ fn start_activity(
         &[JValue::Object(intent)],
     )?;
     Ok(())
+}
+
+// ------------------------------------------------------------------ 平台动作（#448）
+
+/// 调 `MainActivity` 上一个无返回值的方法。
+fn call_activity(name: &str, sig: &str, args: &[JValue]) -> Result<(), String> {
+    with_env(|env, activity| {
+        env.call_method(activity, name, sig, args)?;
+        Ok(())
+    })
+}
+
+/// 系统分享面板分享一段文字。
+pub fn share_text(text: &str) -> Result<(), String> {
+    with_env(|env, activity| {
+        let text = env.new_string(text)?;
+        env.call_method(
+            activity,
+            "shareText",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&text)],
+        )?;
+        Ok(())
+    })
+}
+
+/// 分享图片用的目录：`res/xml/file_paths.xml` 只把缓存目录的 `share/` 交给
+/// FileProvider。
+pub fn share_dir() -> Option<PathBuf> {
+    cache_dir().map(|d| d.join("share"))
+}
+
+/// 系统分享面板分享一张图；`path` 必须在 [`share_dir`] 下。
+pub fn share_image(path: &Path) -> Result<(), String> {
+    let path = path.to_str().ok_or("路径不是 UTF-8")?.to_owned();
+    with_env(|env, activity| {
+        let path = env.new_string(&path)?;
+        env.call_method(
+            activity,
+            "shareImage",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&path)],
+        )?;
+        Ok(())
+    })
+}
+
+/// SAF 的结果回来之前存着的回调。一次只有一个：新的一次替掉旧的（旧的
+/// 结果回来时找不到回调，就丢了）。
+type PickDone = Box<dyn FnOnce(Option<Vec<PathBuf>>)>;
+type SaveDone = Box<dyn FnOnce(SaveStatus)>;
+
+crate::ui_local::ui_local! {
+    static PICK_DONE: RefCell<Option<PickDone>> = const { RefCell::new(None) };
+    static SAVE_DONE: RefCell<Option<SaveDone>> = const { RefCell::new(None) };
+}
+
+/// 「另存为」的结果。
+pub enum SaveStatus {
+    Saved,
+    Cancelled,
+    Failed(String),
+}
+
+/// 弹系统文件选择器（`ACTION_OPEN_DOCUMENT`）。选中的文件已拷进缓存目录，
+/// 回调拿到的是那份拷贝的路径（保留原文件名）；取消为 `None`。回调在 Slint
+/// 线程上跑。
+pub fn pick_documents(
+    mime_types: &[&str],
+    multiple: bool,
+    done: impl FnOnce(Option<Vec<PathBuf>>) + 'static,
+) {
+    PICK_DONE.set(Some(Box::new(done)));
+    let result = with_env(|env, activity| {
+        let array = env.new_object_array(
+            i32::try_from(mime_types.len()).unwrap_or(0),
+            "java/lang/String",
+            JObject::null(),
+        )?;
+        for (i, mime) in mime_types.iter().enumerate() {
+            let s = env.new_string(mime)?;
+            env.set_object_array_element(&array, i32::try_from(i).unwrap_or(0), s)?;
+        }
+        env.call_method(
+            activity,
+            "pickDocuments",
+            "([Ljava/lang/String;Z)V",
+            &[
+                JValue::Object(&array),
+                JValue::Bool(jboolean::from(multiple)),
+            ],
+        )?;
+        Ok(())
+    });
+    if let Err(e) = result {
+        eprintln!("[file_dialog] 打开文件选择器失败：{e}");
+        if let Some(done) = PICK_DONE.take() {
+            done(None);
+        }
+    }
+}
+
+/// 「另存为」（`ACTION_CREATE_DOCUMENT`）：`src` 是已经写好的临时文件，用户选好
+/// 位置后由 Java 那边拷过去并删掉它（取消也删）。回调在 Slint 线程上跑。
+pub fn create_document(
+    src: &Path,
+    name: &str,
+    mime_type: &str,
+    done: impl FnOnce(SaveStatus) + 'static,
+) {
+    let Some(src) = src.to_str() else {
+        done(SaveStatus::Failed("路径不是 UTF-8".to_owned()));
+        return;
+    };
+    SAVE_DONE.set(Some(Box::new(done)));
+    let result = with_env(|env, activity| {
+        let src = env.new_string(src)?;
+        let name = env.new_string(name)?;
+        let mime = env.new_string(mime_type)?;
+        env.call_method(
+            activity,
+            "createDocument",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            &[
+                JValue::Object(&src),
+                JValue::Object(&name),
+                JValue::Object(&mime),
+            ],
+        )?;
+        Ok(())
+    });
+    if let Err(e) = result
+        && let Some(done) = SAVE_DONE.take()
+    {
+        done(SaveStatus::Failed(e));
+    }
+}
+
+/// `MainActivity.nativePicked`：Java UI 线程或拷贝线程上调。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativePicked(
+    mut env: JNIEnv,
+    _activity: JObject,
+    paths: JObjectArray,
+) {
+    let paths = (!paths.is_null()).then(|| string_array(&mut env, &paths));
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(done) = PICK_DONE.take() {
+            done(paths.filter(|p| !p.is_empty()));
+        }
+    });
+}
+
+fn string_array(env: &mut JNIEnv, array: &JObjectArray) -> Vec<PathBuf> {
+    let len = env.get_array_length(array).unwrap_or(0);
+    (0..len)
+        .filter_map(|i| {
+            let item = env.get_object_array_element(array, i).ok()?;
+            let s = JString::from(item);
+            let s: String = env.get_string(&s).ok()?.into();
+            Some(PathBuf::from(s))
+        })
+        .collect()
+}
+
+/// `MainActivity.nativeSaved`：`status` 0 存好、1 取消、2 失败（`error` 是原因）。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativeSaved(
+    mut env: JNIEnv,
+    _activity: JObject,
+    status: i32,
+    error: JString,
+) {
+    let status = match status {
+        0 => SaveStatus::Saved,
+        1 => SaveStatus::Cancelled,
+        _ => {
+            let error = if error.is_null() {
+                String::new()
+            } else {
+                env.get_string(&error).map(Into::into).unwrap_or_default()
+            };
+            SaveStatus::Failed(error)
+        }
+    };
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(done) = SAVE_DONE.take() {
+            done(status);
+        }
+    });
+}
+
+/// `ActivityInfo.SCREEN_ORIENTATION_*` 里用得到的几个。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Orientation {
+    Portrait = 1,
+    SensorLandscape = 6,
+    FullUser = 13,
+}
+
+pub fn set_orientation(o: Orientation) {
+    if let Err(e) = call_activity("setOrientation", "(I)V", &[JValue::Int(o as i32)]) {
+        eprintln!("设屏幕方向失败：{e}");
+    }
+}
+
+pub fn set_system_bars_hidden(hidden: bool) {
+    if let Err(e) = call_activity(
+        "setSystemBarsHidden",
+        "(Z)V",
+        &[JValue::Bool(jboolean::from(hidden))],
+    ) {
+        eprintln!("切换系统栏失败：{e}");
+    }
+}
+
+pub fn set_keep_screen_on(on: bool) {
+    if let Err(e) = call_activity(
+        "setKeepScreenOn",
+        "(Z)V",
+        &[JValue::Bool(jboolean::from(on))],
+    ) {
+        eprintln!("设屏幕常亮失败：{e}");
+    }
+}
+
+/// 屏幕最短边（dp）。
+pub fn smallest_width_dp() -> Option<i32> {
+    with_env(|env, activity| {
+        env.call_method(activity, "smallestWidthDp", "()I", &[])?
+            .i()
+    })
+    .ok()
+}
+
+/// 告诉 Java 现在能不能进画中画：`Some((宽, 高))` 是在播视频的尺寸。
+pub fn set_pip_source(size: Option<(u32, u32)>) {
+    let (w, h) = size.unwrap_or((0, 0));
+    let int = |v: u32| JValue::Int(i32::try_from(v).unwrap_or(0));
+    if let Err(e) = call_activity("setPipSource", "(II)V", &[int(w), int(h)]) {
+        eprintln!("设画中画来源失败：{e}");
+    }
+}
+
+/// 启动时带进来的链接（只给一次）。
+pub fn take_launch_url() -> Option<String> {
+    with_env(|env, activity| {
+        let url = env
+            .call_method(activity, "takeLaunchUrl", "()Ljava/lang/String;", &[])?
+            .l()?;
+        if url.is_null() {
+            return Ok(None);
+        }
+        Ok(Some(env.get_string(&JString::from(url))?.into()))
+    })
+    .ok()
+    .flatten()
+}
+
+/// `MainActivity.nativeOpenUrl`：应用已在跑时从别处点进来的链接。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativeOpenUrl(
+    mut env: JNIEnv,
+    _activity: JObject,
+    url: JString,
+) {
+    let Ok(url) = env.get_string(&url).map(String::from) else {
+        return;
+    };
+    let _ = slint::invoke_from_event_loop(move || crate::link::push_from_url(&url));
+}
+
+// ---------------------------------------------------------- 前后台与画中画
+
+/// 接下来那次 `Pause` 是进画中画（`onUserLeaveHint` 里先报过来）。
+static PIP_ENTERING: AtomicBool = AtomicBool::new(false);
+/// 进画中画时那次 `Pause` 没让播放器进后台，等 `Stop`（小窗被关掉）再补。
+static BACKGROUND_DEFERRED: AtomicBool = AtomicBool::new(false);
+
+/// 生命周期事件（UI 线程上、交给 Slint 之前调）。
+///
+/// - `Pause`：平常就是进后台，播放器要赶在表面销毁前关掉视频轨（ADR-004）；
+///   进画中画时画面还在，不能关。
+/// - `Stop`：画中画小窗被关掉时走到这里，补上那次进后台。
+/// - `Resume`：回前台（含从画中画放大回来）。
+pub fn on_lifecycle(event: &slint::android::android_activity::MainEvent<'_>) {
+    use slint::android::android_activity::MainEvent;
+    match event {
+        MainEvent::Pause => {
+            // 动图（#725）不随画中画推迟：画中画里只剩视频画面，界面上的动图看不见。
+            crate::media_animation::set_foreground(false);
+            if PIP_ENTERING.swap(false, Ordering::AcqRel) {
+                BACKGROUND_DEFERRED.store(true, Ordering::Release);
+            } else {
+                crate::player::set_background(true);
+            }
+        }
+        MainEvent::Stop => {
+            if BACKGROUND_DEFERRED.swap(false, Ordering::AcqRel) {
+                crate::player::set_background(true);
+            }
+        }
+        MainEvent::Resume { .. } => {
+            BACKGROUND_DEFERRED.store(false, Ordering::Release);
+            crate::player::set_background(false);
+            crate::media_animation::set_foreground(true);
+        }
+        _ => {}
+    }
+}
+
+/// `MainActivity.nativePipEntering`：Java UI 线程上、`enterPictureInPictureMode` 之前。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativePipEntering(
+    _env: JNIEnv,
+    _activity: JObject,
+) {
+    PIP_ENTERING.store(true, Ordering::Release);
+    let _ = slint::invoke_from_event_loop(|| crate::player::set_pip(true));
+}
+
+/// `MainActivity.nativePipChanged`：进出画中画（含进入失败）。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativePipChanged(
+    _env: JNIEnv,
+    _activity: JObject,
+    in_pip: jboolean,
+) {
+    let in_pip = in_pip != 0;
+    if !in_pip {
+        PIP_ENTERING.store(false, Ordering::Release);
+    }
+    let _ = slint::invoke_from_event_loop(move || crate::player::set_pip(in_pip));
 }
 
 /// 把 fd 1 / 2 接到一根管道上，另起线程按行写进 logcat。

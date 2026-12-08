@@ -527,6 +527,7 @@ fn show(room_id: i64) {
             ui.set_room_portrait(false);
             ui.set_dialog(SharedString::new());
             ui.set_routes_open(false);
+            ui.set_routes_scroll_y(0.0);
             app.global::<Player>().set_title(SharedString::new());
         }
         let paused = s.store.settings().bool(HISTORY_PAUSE_KEY);

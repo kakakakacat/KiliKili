@@ -15,6 +15,8 @@
 //! - [`backup`]：关于页的设置 / 登录信息单项导入导出、两档重置、WebDAV 备份
 //!   用的设置 JSON（#613）。
 //! - [`archive`]：全部数据归档（zip）的导出与导入（#613）。
+//! - [`hive`] / [`flutter_hive`]：读 Flutter 0.1.0 的 Hive 盒子文件，首次启动把
+//!   登录态、设置与本地数据迁进 Rust 存储（#451）。
 //! - [`download`]：离线缓存的 `entry.json` / `index.json` 格式与目录读写（#643；
 //!   分组、排序、搜索等规则在 `bili_domain::download`）。
 //!
@@ -27,6 +29,8 @@ pub mod credentials;
 pub mod download;
 pub mod error_log;
 pub mod file;
+pub mod flutter_hive;
+pub mod hive;
 pub mod import;
 pub mod settings;
 

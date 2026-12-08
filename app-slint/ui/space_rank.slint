@@ -53,6 +53,8 @@ export global SpaceUpower {
     in property <int> current-tab;
     in property <[UpowerRow]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
+    in property <bool> refreshing;
     in property <string> error;
     in property <int> scroll-token;
     callback refresh();
@@ -69,6 +71,8 @@ export global SpaceGuard {
     in property <[GuardRow]> tops;
     in property <[GuardRow]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
+    in property <bool> refreshing;
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
@@ -248,6 +252,9 @@ export component UpowerRankPage inherits Rectangle {
         }
 
         grid := UserGrid {
+            available: true;
+            refreshing: SpaceUpower.refreshing;
+            refresh => { SpaceUpower.refresh(); }
             count: SpaceUpower.items.length;
             phase: SpaceUpower.phase;
             error: SpaceUpower.error;
@@ -352,6 +359,9 @@ export component GuardPage inherits Rectangle {
         }
 
         grid := UserGrid {
+            available: true;
+            refreshing: SpaceGuard.refreshing;
+            refresh => { SpaceGuard.refresh(); }
             count: SpaceGuard.items.length;
             phase: SpaceGuard.phase;
             error: SpaceGuard.error;

@@ -42,6 +42,10 @@ export global Player {
     in property <[QualityItem]> qualities;
     in property <int> quality-index: -1;
     in property <bool> fullscreen;
+    // 画中画（#448，Android）：小窗里只留画面，控制层不出；`pip-hide-danmaku`
+    // 是「画中画不加载弹幕」。
+    in property <bool> pip;
+    in property <bool> pip-hide-danmaku;
     in property <float> volume: 100;
     // 倍速（#399）：档位表与显示数字都由 Rust 给（`bili_domain::playback_speed`）。
     in property <[string]> speed-labels;
@@ -235,13 +239,16 @@ export component VideoPlayer inherits Rectangle {
     callback back();
     // 「听音频」（#654，基线视频顶栏的耳机按钮：稿件、非全屏才有）。由详情页给。
     in property <bool> audio-entry: false;
+    in property <bool> episode-bottom-sheet;
     callback listen-audio();
+    // 竖屏详情的滚动头部裁剪画面；播放器纹理保留展开尺寸。
+    in property <length> surface-height: root.height;
 
     background: black;
     forward-focus: keys;
 
     function report-size() {
-        Player.surface-resized(self.width / 1px, self.height / 1px);
+        Player.surface-resized(self.width / 1px, self.surface-height / 1px);
     }
     init => {
         report-size();
@@ -250,20 +257,21 @@ export component VideoPlayer inherits Rectangle {
     changed width => {
         report-size();
     }
-    changed height => {
+    changed surface-height => {
         report-size();
     }
 
     // 纹理的尺寸就是播放区的物理像素，mpv 自己按比例加黑边，所以这里 fill。
     Image {
         width: 100%;
-        height: 100%;
+        height: root.surface-height;
+        y: (root.height - self.height) / 2;
         source: Player.frame;
         image-fit: fill;
     }
 
     // 弹幕在画面之上、控制层之下；不吃点击（DanmakuLayer 里没有 TouchArea）。
-    if Player.phase == PlayerPhase.ready: DanmakuLayer {
+    if Player.phase == PlayerPhase.ready && !Player.pip-hide-danmaku: DanmakuLayer {
         width: 100%;
         height: 100%;
     }
@@ -275,7 +283,7 @@ export component VideoPlayer inherits Rectangle {
     property <bool> mouse-idle;
     // 窄播放区（手机竖屏的详情页）：底栏只留设计稿的几个按钮，其余挪到顶栏。
     property <bool> narrow: root.width < 600px;
-    property <bool> show-controls: ((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready;
+    property <bool> show-controls: !Player.pip && (((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready);
     // 控制层显隐各 120 ms（规格）；淡完才真正藏起来、不再吃点击。
     property <float> controls-opacity: show-controls ? 1 : 0;
     animate controls-opacity { duration: 120ms; }
@@ -410,6 +418,10 @@ export component VideoPlayer inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
+            if Episodes.panel-open && (event.text == Key.Escape || event.text == Key.Back) {
+                Episodes.panel-open = false;
+                return accept;
+            }
             // 「启用键盘控制」关着时播放器不认任何按键（基线不包 `PlayerFocus`）。
             if !Player.keyboard-control {
                 return reject;
@@ -848,7 +860,7 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
-    if Episodes.panel-open: EpisodePanel { }
+    if Episodes.panel-open && !root.episode-bottom-sheet: EpisodePanel { }
 
     // 点里面的投票按钮不能关弹窗（要切到投票菜单），关由列表自己调 close。
     sponsor-popup := PopupWindow {

@@ -1,3 +1,6 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
+import { HeaderCollapse, PinnedHeader } from "scroll_header.slint";
+import { TabPager, TabStrip } from "tab_swipe.slint";
 // 视频详情页骨架（RFC §7.2 模块 3，#369），对照 Flutter 的
 // `lib/pages/video/introduction/ugc/`（简介面板）与 `related/`（相关推荐）。
 //
@@ -14,6 +17,7 @@
 // 字怎么写（计数、日期、时长、简介拼接）都在 Rust（bili_core::display_format），
 // 这里只摆。
 
+import { MediaAnimation } from "media_image.slint";
 import { ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Design, Type } from "design.slint";
@@ -26,8 +30,10 @@ import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 import { FavPanelLayer, FavPanel } from "fav_panel.slint";
 import { DownloadPanelLayer, DownloadPanel } from "download_panel.slint";
+import { Episodes, EpisodeBottomSheet } from "episodes.slint";
 import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { CopyPress, TextCopy } from "text_copy.slint";
 
 // 分 P / 合集里的一行。
 // 离线视频列表的一行（#652，基线 `LocalIntroPanel._buildItem`）。
@@ -824,8 +830,19 @@ component Intro inherits VerticalLayout {
             width: parent.width;
             y: 0;
             spans: DetailFeed.desc-spans;
+            // 收起时排到第三行为止，截断处末尾画「…」（同基线 `maxLines + ellipsis`，#718）。
+            max-lines: root.expand ? 0 : 3;
+            ellipsis: true;
             link(url) => {
                 DetailFeed.desc-link(url);
+            }
+            // 长按 / 右键：复制全部 / 自由复制（#726，基线简介可直接选中）。
+            // 垫在片段下面，链接照样先吃到点击。
+            CopyPress {
+                z: -1;
+                held => {
+                    TextCopy.offer(DetailFeed.desc);
+                }
             }
         }
     }
@@ -1145,10 +1162,8 @@ component TabPane inherits Rectangle {
 // 「评论 (n)」，桌面只写「评论」。
 component Tabs inherits Rectangle {
     in-out property <int> current;
+    in property <float> position: current;
     in property <bool> compact: true;
-    property <[string]> labels: DetailFeed.offline ? ["离线视频"]
-        : DetailFeed.show-reply ? ["简介", compact && ReplyFeed.count != "" ? "评论 (" + ReplyFeed.count + ")" : "评论"]
-        : ["简介"];
     height: 45px;
     Rectangle {
         y: 0;
@@ -1156,44 +1171,29 @@ component Tabs inherits Rectangle {
         background: Design.border-subtle;
     }
 
-    HorizontalLayout {
-        y: 9px;
-        height: Type.tab.line;
-        spacing: 26px;
-        alignment: start;
-        for label[i] in root.labels: Rectangle {
-            width: tab-text.preferred-width;
-            tab-text := Text {
-                text: label;
-                color: i == root.current ? Design.text-primary : Design.text-secondary;
-                font-size: Type.tab.size;
-                font-weight: Type.tab.weight;
-                vertical-alignment: center;
-                animate color { duration: 100ms; }
-            }
-
-            Rectangle {
-                x: 3px;
-                y: 26px;
-                width: root.compact ? 18px : 20px;
-                height: 2px;
-                border-radius: 1px;
-                background: Design.accent;
-                opacity: i == root.current ? 1 : 0;
-                animate opacity { duration: 120ms; }
-            }
-
-            TouchArea {
-                // 上下左右垫出点按余量。
-                x: -10px;
-                y: -9px;
-                width: parent.width + 20px;
-                height: 45px;
-                clicked => {
-                    root.current = i;
-                }
-            }
-        }
+    TabStrip {
+        y: 1px;
+        height: 44px;
+        labels: DetailFeed.offline ? ["离线视频"]
+            : DetailFeed.show-reply ? ["简介", root.compact && ReplyFeed.count != "" ? "评论 (" + ReplyFeed.count + ")" : "评论"]
+            : ["简介"];
+        current: root.current;
+        position: root.position;
+        side-padding: 0px;
+        spacing: 6px;
+        item-padding: 10px;
+        label-size: Type.tab.size;
+        selected-weight: Type.tab.weight;
+        unselected-weight: Type.tab.weight;
+        text-top: 8px;
+        text-height: Type.tab.line;
+        selected-color: Design.text-primary;
+        unselected-color: Design.text-secondary;
+        indicator-color: Design.accent;
+        indicator-height: 2px;
+        indicator-bottom: 8px;
+        hover-fill: transparent;
+        select(i) => { root.current = i; }
     }
 }
 
@@ -1206,6 +1206,16 @@ export component DetailPage inherits Rectangle {
     // 宽窗口（≥ 960）用规格的桌面稿：左栏播放器 + 标题区，右栏 336 宽的相关
     // 推荐；窄窗口用手机稿，一栏到底。
     property <bool> wide: root.width >= 960px;
+    // 窄桌面窗口沿用 Watch 稿，只有触屏竖屏用基线的可折叠播放区。
+    property <bool> portrait-layout: Theme.touch && !root.wide && root.height >= root.width && !DetailFeed.offline;
+    property <bool> has-player: Player.phase != PlayerPhase.idle && !Player.live && DetailFeed.phase == FeedPhase.ready;
+    property <bool> portrait-player: root.portrait-layout && root.has-player;
+    property <length> compact-player-height: 56px;
+    property <length> landscape-player-height: min(narrow-slot.height, narrow-slot.width * 9 / 16);
+    property <bool> can-compact-player: Player.phase == PlayerPhase.ready && (Player.paused || Player.ended);
+    property <length> player-floor: min(narrow-slot.height, root.can-compact-player
+        ? root.compact-player-height : root.landscape-player-height);
+    animate player-floor { duration: 160ms; easing: ease-out; }
     // 标题与简介一起展开 / 收起（基线 ExpandablePanel）。
     property <bool> expand;
     // 0 简介、1 评论。评论第一次显示时才取（`ReplyFeed.activate`）。
@@ -1224,36 +1234,6 @@ export component DetailPage inherits Rectangle {
     // 正文左右滑动切「简介 / 评论」（基线 `TabBarView`）。没有评论标签
     //（离线、关了评论）时不接手势。
     property <bool> can-swipe: DetailFeed.show-reply && !DetailFeed.offline;
-    // 内容区的水平偏移 = 手指的拖动量 + 松手后的过渡（`pane-jump - pane-glide`）。
-    // 过渡要「先瞬移到起点、再缓动到 0」，Slint 的 animate 做不到先跳后动，
-    // 所以拆成两个量：jump 不带动画、一步到起点；glide 带动画、同时把差值
-    // 慢慢补回来。glide 只增不归零，无所谓。
-    property <length> pane-jump;
-    property <length> pane-glide;
-    animate pane-glide {
-        duration: 260ms;
-        easing: cubic-bezier(0.2, 0.0, 0.0, 1.0);
-    }
-    property <length> pane-offset: pane-jump - pane-glide + (wide ? wide-drag : narrow-drag);
-    // 只允许朝能切的方向拖：简介页只能往左、评论页只能往右。
-    function drag-of(swiping: bool, pressed-x: length, current-x: length) -> length {
-        if !swiping {
-            return 0px;
-        }
-        return tab == 0 ? min(0px, current-x - pressed-x) : max(0px, current-x - pressed-x);
-    }
-    property <length> wide-drag: drag-of(wide-swipe.swiping, wide-swipe.pressed-position.x, wide-swipe.current-position.x);
-    property <length> narrow-drag: drag-of(narrow-swipe.swiping, narrow-swipe.pressed-position.x, narrow-swipe.current-position.x);
-    // 松手：拖过五分之一宽就切，新标签从手指停下的地方接着滑进来；不够就弹回。
-    function on-swiped(pressed-x: length, current-x: length, width: length) {
-        let dx = tab == 0 ? min(0px, current-x - pressed-x) : max(0px, current-x - pressed-x);
-        let start = (tab == 0 && dx < -width / 5) ? dx + width : (tab == 1 && dx > width / 5) ? dx - width : dx;
-        if start != dx {
-            tab = tab == 0 ? 1 : 0;
-        }
-        pane-jump = start + pane-glide;
-        pane-glide = pane-glide + start;
-    }
     // 评论滚到底附近就取下一页（楼中楼同理）。
     function maybe-more(view-y: length, view-h: length, content-h: length) {
         if tab != 1 || -view-y + view-h + 240px < content-h {
@@ -1358,67 +1338,83 @@ export component DetailPage inherits Rectangle {
                 padding-left: 32px;
                 padding-right: 32px;
                 spacing: 24px;
-                wide-swipe := SwipeGestureHandler {
+                wide-swipe := TabPager {
                     horizontal-stretch: 1;
-                    enabled: root.can-swipe;
-                    handle-swipe-left: root.tab == 0;
-                    handle-swipe-right: root.tab == 1;
-                    swiped => {
-                        root.on-swiped(self.pressed-position.x, self.current-position.x, self.width);
-                    }
-                    main-col := ScrollView {
-                        width: wide-swipe.width;
-                        height: wide-swipe.height;
-                        content-height: main-content.preferred-height;
-                        main-content := VerticalLayout {
-                            width: main-col.width;
-                            padding-top: 16px;
-                            padding-bottom: 32px;
-                            spacing: 12px;
-                            alignment: start;
-                            wide-slot := PlayerSlot {
-                                limit: main-col.height * 0.75;
-                                radius: 12px;
-                            }
+                    available: root.can-swipe && root.wide;
+                    current: root.tab;
+                    count: 2;
+                    select(i) => { root.tab = i; }
+                    PullToRefresh {
+                        available: root.tab == 1;
+                        edge-offset: wide-slot.height;
+                        at-top: main-col.content-y >= -0.5px;
+                        refreshing: ReplyFeed.thread-open ? ReplyFeed.thread-phase == FeedPhase.loading : ReplyFeed.phase == FeedPhase.loading;
+                        refresh => { ReplyFeed.refresh(); }
+                        main-col := ScrollView {
+                            width: wide-swipe.width;
+                            height: wide-swipe.height;
+                            content-height: main-content.preferred-height;
+                            main-content := VerticalLayout {
+                                width: main-col.width;
+                                padding-top: 16px;
+                                padding-bottom: 32px;
+                                spacing: 12px;
+                                alignment: start;
+                                wide-slot := PlayerSlot {
+                                    limit: main-col.height * 0.75;
+                                    radius: 12px;
+                                }
 
-                            TitleBlock {
-                                compact: false;
-                                expand <=> root.expand;
-                            }
-
-                            HorizontalLayout {
-                                spacing: 16px;
-                                UpInfo {
+                                TitleBlock {
                                     compact: false;
-                                    horizontal-stretch: 1;
-                                }
-
-                                QuickActions {
-                                    width: 4 * 74px;
-                                }
-                            }
-
-                            Tabs {
-                                compact: false;
-                                current <=> root.tab;
-                            }
-
-                            if DetailFeed.offline: OfflineList { }
-                            if !DetailFeed.offline: TabPane {
-                                offset: root.pane-offset;
-                                if root.tab == 0: Intro {
-                                    padding-top: 4px;
                                     expand <=> root.expand;
                                 }
-                                if root.tab == 1: ReplyList { }
-                            }
-                        }
 
-                        changed content-y => {
-                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                        }
-                        changed content-height => {
-                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    UpInfo {
+                                        compact: false;
+                                        horizontal-stretch: 1;
+                                    }
+
+                                    QuickActions {
+                                        width: 4 * 74px;
+                                    }
+                                }
+
+                                wide-tab-anchor := Rectangle { height: 45px; }
+
+                                if DetailFeed.offline: OfflineList { }
+                                if !DetailFeed.offline: TabPane {
+                                    offset: wide-swipe.active-offset;
+                                    if root.tab == 0: Intro {
+                                        padding-top: 4px;
+                                        expand <=> root.expand;
+                                    }
+                                    if root.tab == 1: ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); }
+                                }
+                            }
+
+                            PinnedHeader {
+                                x: main-content.x + wide-tab-anchor.x;
+                                width: wide-tab-anchor.width;
+                                height: wide-tab-anchor.height;
+                                anchor-y: main-content.y + wide-tab-anchor.y;
+                                content-y: main-col.content-y;
+                                background: Design.canvas;
+                                Tabs {
+                                    compact: false;
+                                    position: wide-swipe.position;
+                                    current <=> root.tab;
+                                }
+                            }
+
+                            changed content-y => {
+                                root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                            }
+                            changed content-height => {
+                                root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                            }
                         }
                     }
                 }
@@ -1436,89 +1432,152 @@ export component DetailPage inherits Rectangle {
             }
 
             // 手机稿：播放器通栏，下面左右留边 16。
-            narrow-swipe := SwipeGestureHandler {
+            narrow-swipe := TabPager {
                 visible: DetailFeed.phase == FeedPhase.ready && !wide;
                 width: body.width;
                 height: body.height;
-                enabled: root.can-swipe && !wide;
-                handle-swipe-left: root.tab == 0;
-                handle-swipe-right: root.tab == 1;
-                swiped => {
-                    root.on-swiped(self.pressed-position.x, self.current-position.x, self.width);
-                }
-                single := ScrollView {
-                    width: narrow-swipe.width;
-                    height: narrow-swipe.height;
-                    content-height: single-content.preferred-height;
-                    single-content := VerticalLayout {
-                        width: single.width;
-                        alignment: start;
-                        narrow-slot := PlayerSlot { }
-
-                        VerticalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            padding-top: 12px;
-                            spacing: 12px;
-                            TitleBlock {
-                                compact: true;
-                                expand <=> root.expand;
+                available: root.can-swipe && !root.wide;
+                current: root.tab;
+                count: 2;
+                select(i) => { root.tab = i; }
+                PullToRefresh {
+                    available: root.tab == 1;
+                    edge-offset: narrow-slot.height;
+                    at-top: single.content-y >= -0.5px;
+                    refreshing: ReplyFeed.thread-open ? ReplyFeed.thread-phase == FeedPhase.loading : ReplyFeed.phase == FeedPhase.loading;
+                    refresh => { ReplyFeed.refresh(); }
+                    single := ScrollView {
+                        width: narrow-swipe.width;
+                        height: narrow-swipe.height;
+                        content-height: single-content.preferred-height;
+                        single-content := VerticalLayout {
+                            width: single.width;
+                            alignment: start;
+                            narrow-slot := PlayerSlot {
+                                // 竖屏视频也给下方正文留出拖动入口，比例沿用基线。
+                                limit: root.portrait-layout ? min(max(root.width, root.height * 0.65),
+                                    max(narrow-swipe.height - root.compact-player-height, self.width * 9 / 16)) : 9999px;
                             }
 
-                            UpInfo {
-                                compact: true;
-                            }
-
-                            QuickActions { }
-
-                            Tabs {
-                                compact: true;
-                                current <=> root.tab;
-                            }
-
-                            if DetailFeed.offline: OfflineList { }
-                            if !DetailFeed.offline: TabPane {
-                                offset: root.pane-offset;
-                                if root.tab == 0: Intro {
-                                    padding-bottom: 20px;
+                            intro-col := VerticalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 12px;
+                                spacing: 12px;
+                                TitleBlock {
+                                    compact: true;
                                     expand <=> root.expand;
                                 }
-                                if root.tab == 0 && DetailFeed.show-related: RelatedList {
+
+                                UpInfo {
                                     compact: true;
-                                    padding-bottom: 32px;
                                 }
-                                if root.tab == 1: ReplyList { }
+
+                                QuickActions { }
+
+                                narrow-tab-anchor := Rectangle { height: 45px; }
+
+                                if DetailFeed.offline: OfflineList { }
+                                if !DetailFeed.offline: TabPane {
+                                    offset: narrow-swipe.active-offset;
+                                    if root.tab == 0: Intro {
+                                        padding-bottom: 20px;
+                                        expand <=> root.expand;
+                                    }
+                                    if root.tab == 0 && DetailFeed.show-related: RelatedList {
+                                        compact: true;
+                                        padding-bottom: 32px;
+                                    }
+                                    if root.tab == 1: ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
+                                }
                             }
                         }
-                    }
 
-                    changed content-y => {
-                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                    }
-                    changed content-height => {
-                        root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        PinnedHeader {
+                            width: single-content.width;
+                            height: narrow-tab-anchor.height;
+                            anchor-y: intro-col.y + narrow-tab-anchor.y;
+                            top-inset: root.portrait-player ? narrow-fold.current-height : 0px;
+                            content-y: single.content-y;
+                            background: Design.canvas;
+                            Tabs {
+                                x: intro-col.x + narrow-tab-anchor.x;
+                                width: narrow-tab-anchor.width;
+                                compact: true;
+                                position: narrow-swipe.position;
+                                current <=> root.tab;
+                            }
+                        }
+
+                        changed content-y => {
+                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        }
+                        changed content-height => {
+                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                        }
                     }
                 }
             }
 
-            // 播放器叠在当前占位上（坐标换算到 body 里），滚动时跟着走、被 body
-            // 裁掉；全屏时铺满。`if` 让每次开播都新建一次，进来时上报一次尺寸
-            // （关播时播放器把尺寸清零）。
+            narrow-fold := HeaderCollapse {
+                visible: false;
+                content-y: single.content-y;
+                expanded-height: narrow-slot.height;
+                collapsed-height: root.player-floor;
+            }
+
+            // 播放器叠在当前占位上。触屏竖屏固定在正文顶部、随滚动裁剪，
+            // 其他窗口跟着占位滚动，全屏时铺满。`if` 让每次开播重新上报尺寸。
             // 直播间（#566）也用这个全局播放器：直播模式时详情页不建自己的播放区，
             // 免得两个播放区抢着报尺寸。
-            if Player.phase != PlayerPhase.idle && !Player.live && DetailFeed.phase == FeedPhase.ready: VideoPlayer {
+            if root.has-player: VideoPlayer {
                 property <length> slot-x: wide ? wide-slot.absolute-position.x : narrow-slot.absolute-position.x;
                 property <length> slot-y: wide ? wide-slot.absolute-position.y : narrow-slot.absolute-position.y;
                 x: Player.fullscreen ? 0px : slot-x - body.absolute-position.x;
-                y: Player.fullscreen ? 0px : slot-y - body.absolute-position.y;
+                y: Player.fullscreen || root.portrait-player ? 0px : slot-y - body.absolute-position.y;
                 width: Player.fullscreen ? body.width : (wide ? wide-slot.width : narrow-slot.width);
-                height: Player.fullscreen ? body.height : (wide ? wide-slot.height : narrow-slot.height);
+                height: Player.fullscreen ? body.height : root.portrait-player ? narrow-fold.current-height
+                    : (wide ? wide-slot.height : narrow-slot.height);
+                surface-height: root.portrait-player && !Player.fullscreen ? narrow-slot.height : self.height;
                 // 桌面稿的播放器圆角 12（与占位一致）。
                 border-radius: Player.fullscreen || !wide ? 0px : 12px;
                 clip: true;
                 audio-entry: true;
+                episode-bottom-sheet: Theme.touch && !wide && !Player.fullscreen;
                 listen-audio => {
                     DetailFeed.listen-audio();
+                }
+            }
+
+            // 暂停后继续往上滚，到 56px 时保留标题和继续播放入口。
+            if root.portrait-player && !Player.fullscreen && root.can-compact-player
+                && narrow-fold.current-height < root.landscape-player-height: Rectangle {
+                x: 0;
+                y: 0;
+                width: narrow-slot.width;
+                height: min(root.compact-player-height, narrow-fold.current-height);
+                background: Design.canvas;
+                opacity: clamp((root.landscape-player-height - narrow-fold.current-height)
+                    / max(1px, root.landscape-player-height - root.compact-player-height), 0, 1);
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 4px;
+                    Text {
+                        text: DetailFeed.title;
+                        color: Design.text-primary;
+                        font-size: Type.tab.size;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    BarButton {
+                        compact: true;
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/player_play.svg");
+                        clicked => { Player.toggle-pause(); }
+                    }
                 }
             }
 
@@ -1530,6 +1589,11 @@ export component DetailPage inherits Rectangle {
 
             // 收藏面板（#427）。
             if FavPanel.shown && !Player.fullscreen: FavPanelLayer {
+                width: body.width;
+                height: body.height;
+            }
+
+            if Episodes.panel-open && Theme.touch && !wide && !Player.fullscreen: EpisodeBottomSheet {
                 width: body.width;
                 height: body.height;
             }

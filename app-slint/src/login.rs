@@ -635,9 +635,24 @@ pub fn save_qr(path: Option<std::path::PathBuf>) {
         return;
     };
     let name = qr_file_name(&code);
-    let path = path.or_else(|| crate::file_dialog::save_file("保存二维码", &name, ("PNG", "png")));
     let Some(path) = path else {
-        crate::toast::show(&app, "取消保存", false);
+        let weak = app.as_weak();
+        crate::file_dialog::save_bytes(
+            "保存二维码",
+            &name,
+            ("PNG", "png"),
+            png,
+            move |saved| {
+                use crate::file_dialog::Saved;
+                let Some(app) = weak.upgrade() else { return };
+                let text = match saved {
+                    Saved::Done => "已保存".to_owned(),
+                    Saved::Cancelled => "取消保存".to_owned(),
+                    Saved::Failed(e) => format!("保存失败，{e}"),
+                };
+                crate::toast::show(&app, &text, false);
+            },
+        );
         return;
     };
     match std::fs::write(&path, png) {

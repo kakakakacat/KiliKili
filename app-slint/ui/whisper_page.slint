@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 消息页（#553，EPIC #354 模块 8）。照 Flutter `WhisperPage` / `WhisperSecPage`：
 // 顶部四个消息入口（回复我的 / @我 / 收到的赞 / 系统通知，各带未读数），
 // 下面是私信会话列表；右上角「新增粉丝」、服务端下发的 outside 按钮与「⋮」菜单。
@@ -6,6 +7,7 @@
 //
 // 取数、菜单项、点开去哪、写操作后怎么改列表都在 Rust（src/whisper.rs 与
 // bili_domain::im_list），这里只摆放、把点击交回去。
+import { MediaAnimation, MediaImage, MediaViewport } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
@@ -178,6 +180,7 @@ component RedBadge inherits Rectangle {
 }
 
 component SessionRow inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <SessionCard> item;
     callback clicked();
     callback face-clicked();
@@ -243,10 +246,12 @@ component SessionRow inherits Rectangle {
             }
         }
 
-        if avatar.has-pendant: Image {
+        if avatar.has-pendant: MediaImage {
+            viewport: root.media-viewport;
+            url: item.pendant-url;
             width: avatar.face-size * 1.75;
             height: self.width;
-            source: item.pendant;
+            still: item.pendant;
             image-fit: ImageFit.contain;
         }
         if item.badge > 0: Rectangle {
@@ -427,7 +432,11 @@ component FeedEntries inherits Rectangle {
 
 // 会话列表：骨架、错误 / 空态、到底加载、页脚。`top-pad` 是列表上方留给
 // 页面自己摆的头部（主列表的四个入口）。
-component SessionList inherits Rectangle {
+component SessionList inherits PullToRefresh {
+    in property <bool> page-active;
+    at-top: sv.content-y >= -0.5px;
+    refreshing: phase == FeedPhase.loading;
+    refresh => { Whisper.refresh(list); }
     in property <int> list;
     in property <[SessionCard]> items;
     in property <FeedPhase> phase;
@@ -519,6 +528,7 @@ component SessionList inherits Rectangle {
             }
         }
         for item[i] in (show-list ? items : []): SessionRow {
+            media-viewport: MediaAnimation.clip-area(root.page-active, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
             x: 0;
             y: top-pad + i * cell-h;
             width: root.width;
@@ -699,6 +709,7 @@ export component WhisperPage inherits Rectangle {
 
         body := Rectangle {
             if Whisper.logged-in: SessionList {
+                page-active: root.visible;
                 x: 0;
                 y: 0;
                 width: body.width;
@@ -780,6 +791,7 @@ export component WhisperSecPage inherits Rectangle {
 
         body := Rectangle {
             SessionList {
+                page-active: root.visible;
                 x: 0;
                 y: 0;
                 width: body.width;

@@ -24,7 +24,9 @@
 #import <OpenGLES/EAGL.h>
 #import <OpenGLES/ES3/gl.h>
 #import <OpenGLES/ES3/glext.h>
+#import <PhotosUI/PhotosUI.h>
 #import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
@@ -402,5 +404,194 @@ int kk_ios_save_image(const char *path) {
     UIImage *image = data ? [UIImage imageWithData:data] : nil;
     if (!image) return -1;
     UIImageWriteToSavedPhotosAlbum(image, target, @selector(image:didFinishSavingWithError:contextInfo:), NULL);
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// 5. 常亮、屏幕方向（#448 的系统界面规则在 iOS 上的落点）
+// ---------------------------------------------------------------------------
+
+/// 播放时屏幕常亮（Android 的 FLAG_KEEP_SCREEN_ON）。
+void kk_ios_set_idle_timer_disabled(int disabled) {
+    UIApplication.sharedApplication.idleTimerDisabled = disabled != 0;
+}
+
+/// 请系统按新的允许方向转屏。`mask` 是 UIInterfaceOrientationMask。
+///
+/// 允许方向本身由 winit 的视图控制器给（Rust 侧先调 `set_valid_orientations`）；
+/// winit 改完只调 `attemptRotationToDeviceOrientation`，那在 iOS 16 起不再转屏，
+/// 所以这里再补 iOS 16 的两步：让控制器重读允许方向，再请场景转到其中之一。
+/// 允许的方向里已含当前方向时系统不转，正合「Any 不强制」的语义。
+void kk_ios_request_orientation(unsigned long mask) {
+    UIViewController *vc = kk_root_controller();
+    if (!vc) return;
+    [vc setNeedsUpdateOfSupportedInterfaceOrientations];
+    UIWindowScene *scene = vc.view.window.windowScene;
+    if (!scene) return;
+    UIWindowSceneGeometryPreferencesIOS *prefs =
+        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
+    [scene requestGeometryUpdateWithPreferences:prefs
+                                   errorHandler:^(NSError *error) {
+                                       kk_log([NSString stringWithFormat:@"转屏失败：%@", error]);
+                                   }];
+}
+
+// ---------------------------------------------------------------------------
+// 6. 选文件、存文件（Android 的 SAF 在 iOS 上的对应）
+// ---------------------------------------------------------------------------
+//
+// 都是异步的：弹出控制器就返回，结果经回调交回 Rust（主线程）。同一时间只有
+// 一个选择器（Rust 那边也只留一个回调槽），代理对象挂在静态变量上保活。
+
+/// 选好的文件路径（`count` 个）；取消时 `count` 为 -1。路径在回调期间有效。
+typedef void (*KkPickedFn)(const char *const *paths, int count);
+/// 0 已存、1 取消、2 失败。
+typedef void (*KkExportedFn)(int status);
+
+static UIViewController *kk_top_controller(void) {
+    UIViewController *vc = kk_root_controller();
+    while (vc.presentedViewController) vc = vc.presentedViewController;
+    return vc;
+}
+
+static void kk_deliver_paths(KkPickedFn fn, NSArray<NSString *> *paths) {
+    if (!paths) {
+        fn(NULL, -1);
+        return;
+    }
+    const char **c = calloc(paths.count ? paths.count : 1, sizeof(char *));
+    for (NSUInteger i = 0; i < paths.count; i++) c[i] = paths[i].UTF8String;
+    fn(c, (int)paths.count);
+    free(c);
+}
+
+@interface KkPicker : NSObject <UIDocumentPickerDelegate, PHPickerViewControllerDelegate>
+@property(nonatomic) KkPickedFn picked;
+@property(nonatomic) KkExportedFn exported;
+@end
+
+static KkPicker *g_picker;
+
+@implementation KkPicker
+// 文件 App（UIDocumentPicker）：`asCopy:YES` 时系统已把文件拷进本应用的
+// 临时目录，路径直接可读。
+- (void)documentPicker:(UIDocumentPickerViewController *)c didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (self.exported) {
+        self.exported(0);
+    } else if (self.picked) {
+        NSMutableArray *paths = [NSMutableArray array];
+        for (NSURL *u in urls) [paths addObject:u.path];
+        kk_deliver_paths(self.picked, paths.count ? paths : nil);
+    }
+    g_picker = nil;
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)c {
+    if (self.exported) self.exported(1);
+    else if (self.picked) kk_deliver_paths(self.picked, nil);
+    g_picker = nil;
+}
+
+// 相册（PHPicker）：结果只是 item provider，要逐个导出成文件。系统给的临时
+// 文件只在完成回调里有效，所以拷进自己的临时目录；下滑关掉时 results 为空。
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    KkPickedFn fn = self.picked;
+    g_picker = nil;
+    if (results.count == 0) {
+        kk_deliver_paths(fn, nil);
+        return;
+    }
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                                                [@"picked/" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSMutableArray *slots = [NSMutableArray array];
+    for (NSUInteger i = 0; i < results.count; i++) [slots addObject:NSNull.null];
+    dispatch_group_t group = dispatch_group_create();
+    for (NSUInteger i = 0; i < results.count; i++) {
+        NSItemProvider *provider = results[i].itemProvider;
+        NSString *type = nil;
+        for (NSString *t in provider.registeredTypeIdentifiers) {
+            UTType *ut = [UTType typeWithIdentifier:t];
+            if (ut && [ut conformsToType:UTTypeImage]) {
+                type = t;
+                break;
+            }
+        }
+        if (!type) continue;
+        dispatch_group_enter(group);
+        [provider loadFileRepresentationForTypeIdentifier:type
+                                        completionHandler:^(NSURL *url, NSError *error) {
+                                            if (url) {
+                                                // 序号打头：多选时同名（IMG_0001.jpg）不互相覆盖。
+                                                NSString *name = [NSString stringWithFormat:@"%lu-%@",
+                                                                                            (unsigned long)i,
+                                                                                            url.lastPathComponent];
+                                                NSString *dst = [dir stringByAppendingPathComponent:name];
+                                                NSError *e = nil;
+                                                if ([NSFileManager.defaultManager copyItemAtPath:url.path
+                                                                                          toPath:dst
+                                                                                           error:&e]) {
+                                                    @synchronized(slots) {
+                                                        slots[i] = dst;
+                                                    }
+                                                } else {
+                                                    kk_log([NSString stringWithFormat:@"拷贝选中的图片失败：%@", e]);
+                                                }
+                                            } else {
+                                                kk_log([NSString stringWithFormat:@"读取选中的图片失败：%@", error]);
+                                            }
+                                            dispatch_group_leave(group);
+                                        }];
+    }
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        NSMutableArray *paths = [NSMutableArray array];
+        for (id p in slots)
+            if (p != NSNull.null) [paths addObject:p];
+        kk_deliver_paths(fn, paths.count ? paths : nil);
+    });
+}
+@end
+
+/// 选文件。`images` 非 0 时从相册选（HEIC 由系统转成 JPEG），否则从文件 App
+/// 选任意文件（同 Android：扩展名过滤在 iOS 上同样认不准，内容对不对由调用方判）。
+/// 返回 0 表示已弹出；非 0 时不会回调。
+int kk_ios_pick(int images, int multiple, KkPickedFn fn) {
+    UIViewController *vc = kk_top_controller();
+    if (!vc) return -1;
+    if (g_picker) return -2;
+    g_picker = [KkPicker new];
+    g_picker.picked = fn;
+    if (images) {
+        PHPickerConfiguration *config = [PHPickerConfiguration new];
+        config.filter = PHPickerFilter.imagesFilter;
+        config.selectionLimit = multiple ? 0 : 1;
+        config.preferredAssetRepresentationMode = PHPickerConfigurationAssetRepresentationModeCompatible;
+        PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
+        picker.delegate = g_picker;
+        [vc presentViewController:picker animated:YES completion:nil];
+    } else {
+        UIDocumentPickerViewController *picker =
+            [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeItem ] asCopy:YES];
+        picker.allowsMultipleSelection = multiple != 0;
+        picker.delegate = g_picker;
+        [vc presentViewController:picker animated:YES completion:nil];
+    }
+    return 0;
+}
+
+/// 「存储到文件」：把已写好的本地文件 `path` 交给文件 App，由用户选位置。
+/// 系统拷走一份，调用方在回调之后可以删 `path`。返回 0 表示已弹出。
+int kk_ios_export(const char *path, KkExportedFn fn) {
+    UIViewController *vc = kk_top_controller();
+    if (!vc) return -1;
+    if (g_picker) return -2;
+    g_picker = [KkPicker new];
+    g_picker.exported = fn;
+    NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[ url ]
+                                                                                                  asCopy:YES];
+    picker.delegate = g_picker;
+    [vc presentViewController:picker animated:YES completion:nil];
     return 0;
 }

@@ -48,6 +48,11 @@ pub enum DynMenuItem {
     Block,
     /// 举报（已登录）。
     Report,
+    /// 复制正文（#726，基线没有：基线正文可直接拖选，Slint 做不到，见
+    /// [`crate::copy_text`]）。追加在末尾，是因为宿主的图标表按枚举顺序取。
+    CopyText,
+    /// 自由复制：正文放进只读输入框里自己选（#726）。
+    FreeCopy,
 }
 
 /// 卡片所在页面提供了哪些写操作（基线各页传给 `AuthorPanel` 的回调：传了
@@ -108,6 +113,8 @@ pub struct DynMenuInput {
     pub comment_type: Option<i64>,
     /// 主体是被屏蔽的内容（`major.blocked` 非空）。
     pub blocked: bool,
+    /// 有可复制的正文（[`crate::copy_text::dyn_card`] 有结果，#726）。
+    pub has_text: bool,
 }
 
 impl DynMenuInput {
@@ -122,6 +129,7 @@ impl DynMenuInput {
             has_bvid: watch_later_bvid(card).is_some(),
             comment_type: card.basic.as_ref().and_then(|b| b.comment_type),
             blocked: major.is_some_and(|m| m.blocked.is_some()),
+            has_text: crate::copy_text::dyn_card(card).is_some(),
         }
     }
 }
@@ -144,6 +152,10 @@ pub fn menu_items(input: DynMenuInput) -> Vec<DynMenuItem> {
     items.extend([M::Save, M::Share]);
     if is_dyn_or_article(input.comment_type) && !input.blocked {
         items.push(M::ShareMsg);
+    }
+    // 复制两项挨着分享（#726）；没有正文的卡片（纯转发、纯视频）不给。
+    if input.has_text {
+        items.extend([M::CopyText, M::FreeCopy]);
     }
     items.push(M::TempBlock);
     if input.owner {
@@ -401,6 +413,22 @@ mod tests {
             ..other
         };
         assert!(!menu_items(blocked).contains(&M::ShareMsg));
+        // 有正文才有两项复制，挨在分享后面（#726）。
+        let text = DynMenuInput {
+            has_text: true,
+            ..guest
+        };
+        assert_eq!(
+            menu_items(text),
+            [
+                M::Save,
+                M::Share,
+                M::CopyText,
+                M::FreeCopy,
+                M::TempBlock,
+                M::Block
+            ]
+        );
     }
 
     #[test]
@@ -450,6 +478,15 @@ mod tests {
             m.blocked = Some(DynBlocked::default());
         }
         assert!(DynMenuInput::from_card(&card, DynMenuOps::FEED, false, true).blocked);
+        // 纯视频动态没有正文，不给复制；带一句话就有。
+        assert!(!input.has_text);
+        if let Some(c) = card.content.as_mut() {
+            c.desc = Some(crate::dyn_card::DynText {
+                text: Some("一句话".to_owned()),
+                nodes: Vec::new(),
+            });
+        }
+        assert!(DynMenuInput::from_card(&card, DynMenuOps::FEED, false, true).has_text);
     }
 
     #[test]

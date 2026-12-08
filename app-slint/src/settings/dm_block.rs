@@ -47,7 +47,7 @@ use crate::{AppWindow, DanmakuBlock};
 pub const PAGE: i32 = 84;
 
 /// 本地存储里的键（基线 `LocalCacheKey.danmakuFilterRules`）。
-const STORE_KEY: &str = "danmaku_filter_rules";
+pub(crate) const STORE_KEY: &str = "danmaku_filter_rules";
 
 /// 三个标签的名字，下标就是服务端的 `type`（基线 `DmBlockType`）。
 const LABELS: [&str; 3] = ["关键词", "正则", "用户"];

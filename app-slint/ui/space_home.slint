@@ -60,6 +60,8 @@ export global SpaceArc {
     in property <string> title;
     in property <[FavItemCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
+    in property <bool> refreshing;
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
@@ -406,6 +408,9 @@ export component SpaceArcPage inherits Rectangle {
         }
 
         grid := SubGrid {
+            pull-enabled: true;
+            refreshing: SpaceArc.refreshing;
+            refresh => { SpaceArc.refresh(); }
             header: false;
             count: SpaceArc.items.length;
             phase: SpaceArc.phase;

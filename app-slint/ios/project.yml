@@ -39,8 +39,9 @@ targets:
         buildPhase: resources
     settings:
       base:
-        # 与 Flutter 版（io.github.kakacat.kilikili）并存，同 Android 的 Slint 包。
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.kakacat.kilikili.slint
+        # 正式包须覆盖 Flutter 0.1.0 才能读原容器里的 Hive（#451）。
+        # 验证包由 ios-build.sh 的 KK_IOS_DEV 改成 `.slint`，与旧版并存。
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.kakacat.kilikili
         PRODUCT_NAME: KiliKili
         # 静态库由 ios-build.sh 先编好放在这里。不在 Xcode 的 Run Script 里调
         # cargo：Xcode 给脚本的 SDKROOT 等环境变量指向 iphoneos，会让依赖里
@@ -166,3 +167,6 @@ targets:
       - sdk: CoreGraphics.framework
       - sdk: CoreText.framework
       - sdk: Foundation.framework
+      # 选图（PHPicker）与选 / 存文件（UIDocumentPicker 的 UTType），见 bridge.m §6。
+      - sdk: PhotosUI.framework
+      - sdk: UniformTypeIdentifiers.framework

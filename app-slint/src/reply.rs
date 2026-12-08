@@ -155,6 +155,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_expand(expand);
     ui.on_more(more);
     ui.on_retry(retry);
+    ui.on_refresh(refresh);
     ui.on_open_thread(open_thread);
     ui.on_close_thread(close_thread);
     ui.on_thread_more(thread_more);
@@ -349,6 +350,15 @@ pub fn main_error_code(oid: i64) -> Option<i64> {
         }
     })
     .flatten()
+}
+
+fn refresh() {
+    let thread = with_state(|s| s.thread.is_some()).unwrap_or(false);
+    if thread {
+        load_thread(true);
+    } else {
+        reload();
+    }
 }
 
 pub fn reload() {
@@ -623,6 +633,9 @@ fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, S
         s.thread_paging.end = page.is_end || s.thread_paging.next.is_empty();
         let now = clock();
         if first {
+            // 刷新成功后替换旧页；首屏失败仍可沿用原内容。
+            s.thread_items.set_vec(Vec::new());
+            s.thread_ents.clear();
             // 楼主那条用服务端这次给的（计数、内容可能比列表里的新）。
             let mut root = row(s, &page.root, now, true);
             root.face = ui.get_thread_root().face;
@@ -751,7 +764,7 @@ fn pictures(s: &State, r: &ReplyEntity) -> Vec<ReplyPicture> {
         .pictures
         .iter()
         .map(|p| {
-            let url: SharedString = image_url::thumbnail(&p.img_src, FACE_QUALITY).into();
+            let url: SharedString = image_url::animated_thumbnail(&p.img_src, FACE_QUALITY).into();
             ReplyPicture {
                 image: s
                     .covers
@@ -789,6 +802,12 @@ fn segments(s: &State, r: &ReplyEntity) -> Vec<ReplySegment> {
         video_duration_ms: s.duration_ms,
     };
     reply_richtext::segment(&input, &settings)
+}
+
+/// 长按菜单「复制全部 / 自由复制」的那段字（#726）：与界面同一份分词，
+/// 拼法在 `bili_domain::copy_text::reply`。评论区还没装好时为 `None`。
+pub fn copy_text(r: &ReplyEntity) -> Option<String> {
+    with_state(|s| bili_domain::copy_text::reply(&segments(s, r))).flatten()
 }
 
 fn message_spans(s: &mut State, r: &ReplyEntity) -> Vec<Span> {
@@ -834,7 +853,7 @@ fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut Vec<Span>
             && !emote.display_url.is_empty()
         {
             out.push(Span::emote(
-                image_url::thumbnail(&emote.display_url, FACE_QUALITY),
+                image_url::animated_thumbnail(&emote.display_url, FACE_QUALITY),
                 EMOTE_UNIT * emote.size.max(1) as f32,
             ));
             continue;
@@ -927,12 +946,12 @@ fn load_images<'a>(s: &mut State, replies: impl Iterator<Item = &'a ReplyEntity>
                 c.emotes
                     .values()
                     .filter(|e| !e.display_url.is_empty())
-                    .map(|e| image_url::thumbnail(&e.display_url, FACE_QUALITY)),
+                    .map(|e| image_url::animated_thumbnail(&e.display_url, FACE_QUALITY)),
             );
             urls.extend(
                 c.pictures
                     .iter()
-                    .map(|p| image_url::thumbnail(&p.img_src, FACE_QUALITY)),
+                    .map(|p| image_url::animated_thumbnail(&p.img_src, FACE_QUALITY)),
             );
         }
     }

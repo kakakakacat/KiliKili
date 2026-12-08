@@ -60,7 +60,7 @@ pub const PAGE: i32 = 28;
 /// 记录开关的设置项（基线 `SettingBoxKey.saveReply`，默认开）。
 const SAVE_KEY: &str = bili_domain::settings::keys::SAVE_REPLY;
 /// 记录文件名（与 `slint-store.json` 同目录）。
-const FILE_NAME: &str = "slint-replies.json";
+pub(crate) const FILE_NAME: &str = "slint-replies.json";
 /// 删除评论的接口串（按它查账号，落主账号）。
 const API_DEL: &str = "/x/v2/reply/del";
 /// 视频稿件的评论区类型（基线 `ReplyType.video`）。
@@ -193,7 +193,7 @@ pub fn open() {
 
 /// 读记录文件。文件就是导出格式，按导入的规则读；读不出来时把坏文件改名
 /// 留底、从空开始（同 `store.rs`：丢的只是记录，不该让程序起不来）。
-fn load(path: &Path) -> BTreeMap<String, Vec<u8>> {
+pub(crate) fn load(path: &Path) -> BTreeMap<String, Vec<u8>> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return BTreeMap::new();
     };
@@ -214,13 +214,20 @@ fn load(path: &Path) -> BTreeMap<String, Vec<u8>> {
 /// 整份写回（先写临时文件再改名）。失败只打日志：本次运行内照样可用。
 fn save(s: &State) {
     let Some(path) = &s.path else { return };
-    let values: Vec<Vec<u8>> = s.records.values().cloned().collect();
-    let result = reply_grpc_store::export_json(&values)
-        .map_err(|e| e.to_string())
-        .and_then(|json| write_atomic(path, json.as_bytes()).map_err(|e| e.to_string()));
-    if let Err(e) = result {
+    if let Err(e) = write_records(path, &s.records) {
         eprintln!("[my_reply] 评论记录写入失败（{}）：{e}", path.display());
     }
+}
+
+/// 把记录整份写进文件（导出格式）。首次启动迁 Flutter 数据（#451）时也用它。
+pub(crate) fn write_records(
+    path: &Path,
+    records: &BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    let values: Vec<Vec<u8>> = records.values().cloned().collect();
+    reply_grpc_store::export_json(&values)
+        .map_err(|e| e.to_string())
+        .and_then(|json| write_atomic(path, json.as_bytes()).map_err(|e| e.to_string()))
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -337,7 +344,7 @@ fn row(s: &State, r: &ReplyEntity, now: (i64, i64)) -> MyReplyRow {
         .pictures
         .iter()
         .map(|p| {
-            let url: SharedString = image_url::thumbnail(&p.img_src, IMAGE_QUALITY).into();
+            let url: SharedString = image_url::animated_thumbnail(&p.img_src, IMAGE_QUALITY).into();
             ReplyPicture {
                 image: s
                     .covers
@@ -399,7 +406,7 @@ fn message_spans(r: &ReplyEntity) -> Vec<Span> {
             && !emote.display_url.is_empty()
         {
             out.push(Span::emote(
-                image_url::thumbnail(&emote.display_url, IMAGE_QUALITY),
+                image_url::animated_thumbnail(&emote.display_url, IMAGE_QUALITY),
                 EMOTE_UNIT * emote.size.max(1) as f32,
             ));
             continue;
@@ -687,10 +694,21 @@ fn export_file(path: Option<PathBuf>) {
         "kilikili_reply_{}.json",
         chrono::Local::now().format("%Y%m%d%H%M%S")
     );
-    let path =
-        path.or_else(|| crate::file_dialog::save_file("导出评论记录", &name, ("JSON", "json")));
     let Some(path) = path else {
-        return toast("取消保存");
+        use crate::file_dialog::Saved;
+        let bytes = json.into_bytes();
+        crate::file_dialog::save_bytes(
+            "导出评论记录",
+            &name,
+            ("JSON", "json"),
+            bytes,
+            |saved| match saved {
+                Saved::Done => toast("已保存"),
+                Saved::Cancelled => toast("取消保存"),
+                Saved::Failed(e) => toast(&format!("保存失败: {e}")),
+            },
+        );
+        return;
     };
     match std::fs::write(&path, json) {
         Ok(()) => toast("已保存"),
@@ -708,9 +726,12 @@ fn import_clipboard() {
 
 /// 从本地文件导入。`path` 给了就不弹对话框（调试用）。
 fn import_file(path: Option<PathBuf>) {
-    let path =
-        path.or_else(|| crate::file_dialog::pick_file("导入评论记录", ("JSON", &["json", "txt"])));
-    let Some(path) = path else { return };
+    let Some(path) = path else {
+        crate::file_dialog::pick_file("导入评论记录", ("JSON", &["json", "txt"]), |p| {
+            import_file(Some(p));
+        });
+        return;
+    };
     match std::fs::read_to_string(&path) {
         Ok(text) => finish_import(&text),
         Err(e) => toast(&format!("导入失败：{e}")),

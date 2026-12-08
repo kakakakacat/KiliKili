@@ -158,9 +158,15 @@ pub fn read_text() -> Result<String, String> {
     })
 }
 
-/// 移动端系统分享面板。iOS 弹 `UIActivityViewController`（#449）；Android 的
-/// JNI 分享还没接，先退回复制文案，接上时在这里换掉。
+/// 移动端系统分享面板（基线 `Utils.shareText`）。Android 走 `ACTION_SEND`
+/// （#448），iOS 弹 `UIActivityViewController`（#449）；失败时退回复制文案。
 pub fn system_share(app: &AppWindow, text: &str) {
+    #[cfg(target_os = "android")]
+    if let Err(e) = crate::android_host::share_text(text) {
+        eprintln!("[share] 系统分享失败，改为复制：{e}");
+    } else {
+        return;
+    }
     #[cfg(target_os = "ios")]
     match crate::ios_host::share_text(text) {
         Ok(()) => return,

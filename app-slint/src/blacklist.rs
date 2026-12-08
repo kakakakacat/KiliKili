@@ -53,7 +53,7 @@ pub const PAGE: i32 = 27;
 
 /// 本地屏蔽集合在 store 里的键。是用户数据不是设置（基线存在 localCache
 /// 箱、设置导出不带它），所以不进设置项表（#610）。
-const KEY: &str = "black_mids";
+pub(crate) const KEY: &str = "black_mids";
 /// 每页条数（基线 `RustMisc.blackListPageSize`）。
 const PAGE_SIZE: i64 = 50;
 /// 移出黑名单：`relation/modify` 的 `act=6`、`re_src=11`（基线
@@ -477,6 +477,7 @@ fn publish(s: &State) {
     let ui = app.global::<Blacklist>();
     ui.set_items(ModelRc::from(s.cards.clone()));
     ui.set_phase(s.phase);
+    ui.set_refreshing(s.loading && s.footer != FooterPhase::Loading);
     ui.set_error(s.error.as_str().into());
     ui.set_footer(s.footer);
     ui.set_footer_error(s.footer_error.as_str().into());

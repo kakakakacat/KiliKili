@@ -1,3 +1,4 @@
+import { PullToRefresh } from "pull_to_refresh.slint";
 // 收到的赞、点赞详情与系统通知（#555，EPIC #354 模块 8）。照 Flutter
 // `LikeMePage` / `LikeDetailPage` / `SysMsgPage`：
 //
@@ -276,6 +277,8 @@ component LikeItem inherits Rectangle {
             ReplyText {
                 spans: item.title;
                 max-lines: 2;
+                // 基线 `maxLines: 2, overflow: ellipsis`（#718）。
+                ellipsis: true;
                 font-size: 14px;
                 text-color: Theme.on-surface-variant;
                 link => {
@@ -442,7 +445,10 @@ component SysMsgItem inherits Rectangle {
 }
 
 // 列表外壳：加载骨架、空态 / 错误、到底加载与页脚。行放在 @children。
-component ListShell inherits Rectangle {
+component ListShell inherits PullToRefresh {
+    at-top: sv.content-y >= -0.5px;
+    refreshing: phase == FeedPhase.loading;
+    refresh => { MsgLike.refresh(list); }
     in property <int> list;
     in property <bool> has-items;
     in property <FeedPhase> phase;

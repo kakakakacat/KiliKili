@@ -739,7 +739,10 @@ fn repost_row(s: &mut State, item: &RepostItem, a: &DynamicAuthor) -> DynRepostR
             RepostNodeKind::Emote => {
                 #[allow(clippy::cast_possible_truncation)]
                 let size = (EMOTE_UNIT * n.emote_scale.max(0.0)) as f32;
-                spans.push(Span::emote(thumb(&n.url), size));
+                spans.push(Span::emote(
+                    image_url::animated_thumbnail(&n.url, QUALITY),
+                    size,
+                ));
             }
             RepostNodeKind::Link => {
                 s.links.push(Link::Url(n.url.clone()));
@@ -759,7 +762,7 @@ fn repost_row(s: &mut State, item: &RepostItem, a: &DynamicAuthor) -> DynRepostR
             }
             RepostNodeKind::Pics => {
                 for p in &n.pics {
-                    let url: SharedString = thumb(&p.src).into();
+                    let url: SharedString = image_url::animated_thumbnail(&p.src, QUALITY).into();
                     #[allow(clippy::cast_precision_loss)]
                     let dim = |v: i64| if v > 0 { v as f32 } else { 1.0 };
                     pics.push(ReplyPicture {

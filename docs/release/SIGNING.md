@@ -320,6 +320,13 @@ Secrets：
 **后果要在发布说明里写清楚**：iOS 用户的安装有效期取决于他自己用的账号
 （免费 Apple ID 签出来的 7 天一过期），这不是本项目能改变的事。
 
+**bundle ID 是仓库唯一能定下的身份**（#449）：带 `tag` 的发布包用
+`io.github.kakacat.kilikili`，与 Flutter 0.1.0 相同，使用者用同一个 Apple ID
+重签后原地覆盖，Slint 版才读得到原容器里的 Hive（#451）；不带 `tag` 的验证包
+由 `KK_IOS_DEV=1` 改成 `io.github.kakacat.kilikili.slint`，与正式版并存。
+侧载工具若自作主张改写 bundle ID（部分工具对免费账号会这样做），就接不上
+旧数据，发布说明里要提醒。
+
 ---
 
 ## 6. Android：验证身份与发布身份
@@ -362,6 +369,13 @@ release 构建在 `preReleaseBuild` 阶段失败，不在 Gradle 配置阶段阻
 | 证书 SHA-256 | `9f4982e33fd0640f4b189bc0b98711e37defbb19493b2e0b0290c545f4763e44` | `a8b1ac2fda2f60ec01d29a8e4acbbff46e48a0b58fc50adc08ec12638b619e97` |
 | 首次使用版本 / run | `2.2.1-10567a7fd+5914`；[run 45318556187](https://github.com/kakakakacat/KiliKili/actions/runs/45318556187)、[run 45318560355](https://github.com/kakakakacat/KiliKili/actions/runs/45318560355)，DN_ENG41 覆盖安装通过 | *首次正式发布后填入* |
 | 备份状态 | 本机加密包已做解密回读校验，待两份离线转存 | 本机加密包已做解密回读校验，待两份离线转存 |
+
+**Slint 版（#448）沿用同两套身份**，不另建密钥：`app-slint-android.yml` 直接
+dispatch 时用验证密钥签 `io.github.kakacat.kilikili.slint.dev`；经 `build.yml`
+勾 `build_android_slint` 并带 `tag` 时用发布密钥签
+`io.github.kakacat.kilikili`，签前签后同样由 `tool/android-signing.py`
+核对指纹与应用 ID，再传进 Release。正式版须在 #453 回归时覆盖 Flutter
+0.1.0 并迁移 Hive（#451）；同一把发布密钥和更大的 versionCode 支持原地升级。
 
 ---
 

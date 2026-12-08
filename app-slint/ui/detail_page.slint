@@ -940,16 +940,27 @@ component Intro inherits VerticalLayout {
         }
     }
 
-    // 标签行（#655）：同基线在展开的简介里、正文之后。
+    // 标签行（#655）：同基线在展开的简介里、正文之后。每个标签一枚胶囊，
+    // 胶囊间横竖都隔 8（#757 第 31 项）；点了去搜索结果（BGM、话题照基线
+    // 去音乐页、话题页）。
     if DetailFeed.tags.length > 0: FlexboxLayout {
         spacing: 8px;
         max-width: 100000px;
-        for t[i] in DetailFeed.tags: Text {
-            text: t;
-            // 默认文字色，不用强调色（所有者要求，#757 第 16 项）。
-            color: Design.text-primary;
-            font-size: 13px;
-            TouchArea {
+        for t[i] in DetailFeed.tags: Rectangle {
+            width: tag-text.preferred-width + 24px;
+            height: 28px;
+            border-radius: self.height / 2;
+            background: tag-touch.pressed ? Design.border-subtle : Design.pressed;
+            tag-text := Text {
+                text: t;
+                // 默认文字色，不用强调色（所有者要求，#757 第 16 项）。
+                color: Design.text-primary;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            tag-touch := TouchArea {
                 mouse-cursor: pointer;
                 clicked => {
                     DetailFeed.tag-clicked(i);

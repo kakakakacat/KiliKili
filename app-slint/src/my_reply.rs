@@ -219,10 +219,7 @@ fn save(s: &State) {
 }
 
 /// 把记录整份写进文件（导出格式）。
-fn write_records(
-    path: &Path,
-    records: &BTreeMap<String, Vec<u8>>,
-) -> Result<(), String> {
+fn write_records(path: &Path, records: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
     let values: Vec<Vec<u8>> = records.values().cloned().collect();
     reply_grpc_store::export_json(&values)
         .map_err(|e| e.to_string())

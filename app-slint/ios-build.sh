@@ -4,7 +4,8 @@
 # 本机（macOS）与 CI（.github/workflows/ios.yml）共用这一个脚本。
 #
 # 用法：./ios-build.sh [--check]
-#   默认：编 Rust（release）、生成工程、xcodebuild、打出 ios/KiliKili.ipa。
+#   默认：编 Rust（release，`KK_RUST_PROFILE` 可换，#759）、生成工程、
+#   xcodebuild、打出 ios/KiliKili.ipa。
 #   `--check` 只在同样的环境变量下跑 `cargo clippy`，不打包。
 #
 # 签名（都不给时产出**未签名**的 IPA，侧载工具用使用者自己的 Apple ID 重签，
@@ -73,12 +74,15 @@ fetch_libmpv() {
 }
 fetch_libmpv
 
+# cargo profile：默认 release；CI 验证包给 `KK_RUST_PROFILE=fast-release`（#759）。
+rust_profile=${KK_RUST_PROFILE:-release}
+
 # Rust 静态库。`--print native-static-libs` 列出它要链的系统库，交给 Xcode；
 # rustc 走缓存时不会再打印，那时用 project.yml 里的兜底列表。
 rust_log=$(mktemp)
 # 管道里 cargo 的退出码会被 tee 吞掉，单独记下来。
 {
-    cargo rustc --lib --crate-type staticlib --target "$TARGET" --release \
+    cargo rustc --lib --crate-type staticlib --target "$TARGET" --profile "$rust_profile" \
         -- --print native-static-libs 2>&1
     echo $? >"$rust_log.status"
 } | tee "$rust_log"
@@ -90,7 +94,7 @@ fi
 rm -f "$rust_log.status"
 rust_ldflags=$(sed -n 's/.*native-static-libs: //p' "$rust_log" | tail -n 1)
 rm -f "$rust_log"
-if [ ! -f "target/$TARGET/release/libkilikili_slint.a" ]; then
+if [ ! -f "target/$TARGET/$rust_profile/libkilikili_slint.a" ]; then
     echo "没编出 libkilikili_slint.a" >&2
     exit 1
 fi
@@ -130,6 +134,7 @@ xcodebuild -project KiliKili.xcodeproj -scheme KiliKili -configuration Release \
     MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build_number" \
     PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" \
     KK_RUST_LDFLAGS="$rust_ldflags" \
+    LIBRARY_SEARCH_PATHS="\$(PROJECT_DIR)/../target/$TARGET/$rust_profile" \
     "$@" build
 
 app=build/Build/Products/Release-iphoneos/KiliKili.app

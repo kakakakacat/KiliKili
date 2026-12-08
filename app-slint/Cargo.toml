@@ -182,3 +182,14 @@ opt-level = 2
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+# CI 验证包用（#759）：不带 tag 的打包只装到测试机上看功能，不需要正式包那档
+# 优化。时间几乎全花在 kilikili-slint 这一个 crate（.slint 生成的巨型模块）上，
+# release 的 codegen-units = 1 + LTO 让它的后端只能单线程，自托管 runner 的
+# 96 核用不上；这里放开并行、关 LTO、开增量（runner 的 target 常驻）。
+# 带 tag 的正式包仍走上面的 release。产物在 target/<目标>/fast-release/。
+[profile.fast-release]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

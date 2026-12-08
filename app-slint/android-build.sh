@@ -7,6 +7,8 @@
 #   默认 Gradle 参数是 `:app:assembleRelease -Pdev`（验证包：应用 ID 带 `.dev`，
 #   有 android/key.properties 就用它签，没有就退回 debug 签名）。
 #   `--debug-rust` 用 dev profile 编 Rust（本机调试快得多；包大、跑得慢）。
+#   环境变量 `KK_RUST_PROFILE` 指定别的 cargo profile（CI 验证包用
+#   `fast-release`，#759）；不给就是 release。
 #   `--check` 只在同样的环境变量下跑 `cargo clippy`，不打包。
 #
 # 需要：Rust 的 aarch64-linux-android 目标、Android SDK（ANDROID_HOME）、
@@ -18,7 +20,7 @@ NDK_VERSION=30.0.16248370
 TARGET=aarch64-linux-android
 API=24
 
-profile=release
+profile=${KK_RUST_PROFILE:-release}
 mode=build
 case "${1:-}" in
 --debug-rust) profile=debug; shift ;;
@@ -93,8 +95,11 @@ if [ "$mode" = check ]; then
     exit
 fi
 
-cargo_profile=
-[ "$profile" = release ] && cargo_profile=--release
+# dev profile 的产物目录叫 debug，其余与 profile 同名。
+case "$profile" in
+debug) cargo_profile= ;;
+*) cargo_profile="--profile $profile" ;;
+esac
 cargo rustc --lib --crate-type cdylib --target "$TARGET" $cargo_profile
 
 # 生成的 WryActivity 带一套 Tao 事件循环；我们用手写的那份（见 WryActivity.kt）。

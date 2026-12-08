@@ -46,6 +46,7 @@ targets:
         # 静态库由 ios-build.sh 先编好放在这里。不在 Xcode 的 Run Script 里调
         # cargo：Xcode 给脚本的 SDKROOT 等环境变量指向 iphoneos，会让依赖里
         # 给宿主机编的构建脚本（build.rs）链错 SDK。
+        # ios-build.sh 会按 KK_RUST_PROFILE 在命令行上覆盖这一项（#759）。
         LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/../target/aarch64-apple-ios/release
         # Slint 1.19 在 iOS 上强制带 Skia（C++），要 libc++。其余系统库由
         # ios-build.sh 从 rustc 的 `--print native-static-libs` 取，经

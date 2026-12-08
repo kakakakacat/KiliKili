@@ -582,6 +582,17 @@ Flutter 的 Android 打包与 `build_android_slint` 输入删掉；Release 里�
 `KiliKili_android_<版本>_arm64-v8a.apk`。只出 arm64-v8a，不再有 armeabi-v7a 与
 x86_64 包。
 
+2026-12-08 第五段（#759）：不带 `tag` 的验证包改用 cargo profile
+`fast-release`（`app-slint/Cargo.toml`：继承 release，`lto = false`、
+`codegen-units = 16`、增量编译），带 `tag` 的正式包仍用 `release`
+（thin LTO、`codegen-units = 1`）。五端一致：`app-slint-android.yml`、
+`linux_x64.yml`、`mac.yml`、`win_x64.yml` 按 `inputs.tag` 设 `KK_RUST_PROFILE`，
+`ios.yml` 同理；`android-build.sh` 与 `ios-build.sh` 读这个变量，不给时仍是
+release。原因：打包时间几乎全花在 `kilikili-slint` 这一个 crate（.slint 生成的
+巨型模块）上，`codegen-units = 1` 加 LTO 让它的后端只能单线程，自托管 runner
+的多核用不上，一次 Android 验证包 30–60 分钟。代价是验证包运行速度略低于
+正式包：**性能相关的人工验证以带 tag 的正式包为准**。
+
 ### 用户与空间切片的离线验证（#56、#57）
 
 `relation_golden`、`user_golden`、`history_golden`、`space_golden` 与

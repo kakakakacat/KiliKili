@@ -54,6 +54,9 @@ unsafe extern "C" {
 
     fn kk_ios_set_idle_timer_disabled(disabled: c_int);
     fn kk_ios_request_orientation(mask: std::ffi::c_ulong);
+    fn kk_ios_system_volume() -> f32;
+    fn kk_ios_set_system_volume(volume: f32);
+    fn kk_ios_observe_system_volume(f: extern "C" fn(f32));
 
     fn kk_ios_pick(
         images: c_int,
@@ -84,6 +87,28 @@ crate::ui_local::ui_local! {
 pub fn init() {
     // SAFETY: 回调是 'static 的 extern "C" fn；只在主线程上被调用。
     unsafe { kk_ios_observe_lifecycle(on_lifecycle) };
+}
+
+/// 系统音量，0..1（#757 第 8 项）。
+pub fn system_volume() -> f32 {
+    // SAFETY: 无参数，只读 AVAudioSession。
+    unsafe { kk_ios_system_volume() }
+}
+
+pub fn set_system_volume(volume: f32) {
+    // SAFETY: 按值传 f32；ObjC 那边转到主线程去改滑块。
+    unsafe { kk_ios_set_system_volume(volume) };
+}
+
+/// 开始听系统音量变化（音量键等）。要在窗口建好之后调：ObjC 那边要把
+/// MPVolumeView 挂进窗口。重复调只注册一次。
+pub fn observe_system_volume() {
+    // SAFETY: 回调是 'static 的 extern "C" fn，在主线程上被调。
+    unsafe { kk_ios_observe_system_volume(on_system_volume) };
+}
+
+extern "C" fn on_system_volume(volume: f32) {
+    let _ = slint::invoke_from_event_loop(move || crate::player::system_volume_changed(volume));
 }
 
 extern "C" fn on_lifecycle(event: c_int) {

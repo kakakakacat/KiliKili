@@ -75,6 +75,9 @@ fn drag_crosses_both_scroll_boundaries_without_losing_the_gesture() {
     i_slint_backend_testing::init_no_event_loop();
     let app = SheetTestWindow::new().expect("创建底部弹窗测试窗口");
     app.global::<Theme>().set_touch(true);
+    // 出现动画（#757 第 4 项）：先让 1 ms 的进场计时器触发，再等 180 ms 的
+    // 升起动画走完。
+    advance(1);
     advance(200);
     assert_eq!(app.get_list_top(), 335.);
 

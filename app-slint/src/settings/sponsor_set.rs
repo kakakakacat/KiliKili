@@ -1,5 +1,5 @@
-//! 空降助手设置页（#625，页号 [`PAGE`]；对应 Flutter `SponsorBlockPage`，
-//! `lib/pages/sponsor_block/view.dart`）。从其它设置的「空降助手」整行进来。
+//! 空降助手设置页（#625，页号 [`PAGE`]；对应基线 `SponsorBlockPage`，
+//! `v0.1.0:lib/pages/sponsor_block/view.dart`）。从其它设置的「空降助手」整行进来。
 //!
 //! 项与顺序照基线：服务器状态 ｜ 最短片段时长、显示跳过Toast、跳过次数统计跟踪、
 //! 您的信息 ｜ 12 个分类（颜色点 + 名称 + 跳过方式，副标题是分类说明）｜ 用户ID、

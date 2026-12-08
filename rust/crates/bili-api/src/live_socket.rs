@@ -2,7 +2,7 @@
 //!
 //! 通过现有 reqwest 的 HTTP Upgrade 复用代理、证书和 TLS 根配置；
 //! 升级完成后不设整个连接的 HTTP 超时，只对握手、写入和鉴权限时。
-//! 断线即终止，与 Dart 基线一致，不悄悄增加自动重连。
+//! 断线即终止，与基线一致，不悄悄增加自动重连。
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

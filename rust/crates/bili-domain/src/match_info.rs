@@ -1,6 +1,6 @@
 //! 电竞赛事的领域实体（S15 / issue #66）。
 //!
-//! 对应基线 `lib/models_new/match/match_info/`。
+//! 对应基线 `v0.1.0:lib/models_new/match/match_info/`。
 //!
 //! ## 一个实体，两套字段名
 //!

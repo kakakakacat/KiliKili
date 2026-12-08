@@ -1,7 +1,7 @@
 //! 番剧点评页（#658，EPIC #357 模块 11）：短评 / 长评两个标签、排序、分页，
 //! 短评的点赞 / 点踩 / 编辑 / 删除 / 举报，写短评面板与写长评入口。
 //!
-//! 对应 Flutter `lib/pages/pgc_review/*`（`PgcReviewPage`、`PgcReviewChildPage`、
+//! 对应基线 `v0.1.0:lib/pages/pgc_review/*`（`PgcReviewPage`、`PgcReviewChildPage`、
 //! `PgcReviewController`、`PgcReviewPostPanel`）。规则都在 Rust 业务 crate 里，
 //! 这里只管什么时候取、怎么摆：
 //!

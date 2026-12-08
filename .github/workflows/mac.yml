@@ -1,16 +1,13 @@
 # Slint 桌面版的 macOS 安装包（#450）：通用二进制（Apple Silicon + Intel）的
 # KiliKili.app，装在 dmg 里。
 #
-# 换掉了 Flutter 的 `flutter build macos` + create-dmg：main 上的 Flutter 已冻结、
-# 不保证能编（AGENTS.md §1）。v0.1.0 应急分支用的是 tag 里自己那份 workflow。
-#
 # 只手动触发（或被 build.yml 调用），不挂 PR。验证构建：
 #
 #   gh workflow run mac.yml --ref <分支>
 #
 # 直接 dispatch 时没有 tag 输入，永远不会建 Release；带 tag 的发布只经 build.yml。
 #
-# libmpv 用的是 Flutter 0.1.0 同一份 media_kit 构建（一组 .framework，FFmpeg
+# libmpv 用的是 media_kit 的 libmpv-darwin-build 构建（一组 .framework，FFmpeg
 # 等依赖拆成各自的框架、以 `@rpath/…` 互相引用），放进 Contents/Frameworks。
 # 宿主按 `@executable_path/../Frameworks/Mpv.framework/Mpv` 去 dlopen
 #（app-slint/src/player/sys.rs），rpath 由 app-slint/build.rs 加。
@@ -33,7 +30,7 @@ env:
   # Rust 的 cargo profile（#759）：不带 tag 的验证包用 fast-release（并行后端、
   # 不做 LTO，编得快得多），带 tag 的正式包仍用 release。
   KK_RUST_PROFILE: ${{ (inputs.tag || '') != '' && 'release' || 'fast-release' }}
-  # 与 Flutter 0.1.0 的 media_kit_libs_macos_video 1.1.4 同一份（它的 Makefile
+  # 与 media_kit_libs_macos_video 1.1.4 同一份（它的 Makefile
   # 里钉着版本与 SHA-256）。换版本时两项一起改。
   LIBMPV_URL: https://github.com/media-kit/libmpv-darwin-build/releases/download/v0.6.0/libmpv-xcframeworks_v0.6.0_macos-universal-video-default.tar.gz
   LIBMPV_SHA256: 84d2ad98e046e82c6dc34d8547d76c2afeaee89c0f53032773be8985c95536d6

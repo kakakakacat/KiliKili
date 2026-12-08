@@ -2,7 +2,7 @@
 //!
 //! 对应基线 `VideoHttp` 的 `hotVideoList`、`getRankVideoList`、
 //! `relatedVideoList`、`popularSeriesList` / `popularSeriesOne`、
-//! `popularPrecious`（`lib/http/video.dart`）。
+//! `popularPrecious`（`v0.1.0:lib/http/video.dart`）。
 //!
 //! 五条接口在基线里共用 `HotVideoItemModel`，这里同样共用
 //! [`bili_domain::video_feed::FeedVideoItem`]，DTO 也只有一份。
@@ -17,10 +17,10 @@
 //! ## 请求头
 //!
 //! 每周必看与入站必刷在基线里额外带了桌面端 UA、`origin` 与 `referer`
-//! （不带会被风控拦），由调用方放进 [`RequestContext`] 传入。Flutter 宿主
-//! 从 Dart 传（`RustVideoFeed._webHeaders`）；Slint 宿主没有 Dart 可问，用
+//! （不带会被风控拦），由调用方放进 [`RequestContext`] 传入。基线
+//! 由 `RustVideoFeed._webHeaders` 补上；现在用
 //! [`crate::defaults::with_web_page_headers`] 与这里的 [`series_referer`] /
-//! [`PRECIOUS_REFERER`]（#359）。两份并存的理由与期限同 [`crate::defaults`]。
+//! [`PRECIOUS_REFERER`]（#359）。
 
 use bili_domain::error::DomainError;
 use bili_domain::video_feed::{
@@ -33,7 +33,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, RequestContext};
 use crate::request::PreparedRequest;
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     pub const HOT: &str = "/x/web-interface/popular";
     pub const RELATED: &str = "/x/web-interface/archive/related";

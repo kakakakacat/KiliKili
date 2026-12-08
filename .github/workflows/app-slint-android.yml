@@ -10,12 +10,11 @@
 # 永远不建 Release。
 #
 # 经 build.yml 带 tag 调用时出正式包：不带 `.dev` 后缀，用 Android 发布密钥签
-# （与 Flutter 版同一套 secrets / variable，docs/release/SIGNING.md §6），核对证书
-# 指纹与应用 ID 后上传到那个 tag 的 Release。正式包沿用 Flutter 原应用 ID
-# `io.github.kakacat.kilikili`，才能在 #453 正式版回归时完成 #451 原地升级。
+# （secrets / variable 见 docs/release/SIGNING.md §6），核对证书指纹与应用 ID 后
+# 上传到那个 tag 的 Release。正式包应用 ID 为 `io.github.kakacat.kilikili`，固定
+# 不变，后续版本靠它原地升级。
 #
-# versionCode 取提交数（tool/slint-release-env.sh），单调递增，且大于 Flutter
-# 0.1.0 的 versionCode（同样是提交数），正式版可覆盖升级。
+# versionCode 取提交数（tool/slint-release-env.sh），单调递增，正式版可覆盖升级。
 name: app-slint-android
 
 on:
@@ -148,7 +147,7 @@ jobs:
           ANDROID_EXPECTED_PACKAGE: ${{ env.RELEASE == 'true' && 'io.github.kakacat.kilikili' || 'io.github.kakacat.kilikili.slint.dev' }}
         run: python3 tool/android-signing.py verify app-slint/android/app/build/outputs/apk/release/app-release.apk
 
-      # 验证包名里带 commit 方便对照；正式包按版本名，与桌面三端、Flutter 0.1.0 同一规则。
+      # 验证包名里带 commit 方便对照；正式包按版本名，与桌面三端同一规则。
       - name: Rename
         run: |
           if [ "$RELEASE" = true ]; then

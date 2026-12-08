@@ -1,8 +1,5 @@
 # Slint 桌面版的 Linux x64 安装包（#450）：deb / rpm / AppImage / tar.gz。
 #
-# 换掉了 Flutter 的 `flutter build linux` 流程：main 上的 Flutter 已冻结、不保证
-# 能编（AGENTS.md §1）。v0.1.0 应急分支用的是 tag 里自己那份 workflow。
-#
 # 只手动触发（或被 build.yml 调用），不挂 PR。验证构建：
 #
 #   gh workflow run linux_x64.yml --ref <分支>
@@ -14,7 +11,7 @@
 #     rpmbuild 从 ELF 扫不到它，要手写）；
 #   - AppImage 与 tar.gz 用 linuxdeploy 把 libmpv.so.2 连同它依赖的库打进
 #     usr/lib，可执行文件的 RUNPATH 指过去，解压 / 双击即可播放。
-# 构建机是 ubuntu-latest（24.04），产物要求 glibc ≥ 2.39，与 Flutter 0.1.0 相同。
+# 构建机是 ubuntu-latest（24.04），产物要求 glibc ≥ 2.39。
 name: Build for Linux x64
 
 on:
@@ -132,7 +129,7 @@ jobs:
 
           # 身份复用的硬约束：仓库里钉着一份公钥，secret 换了而文件没换，
           # 说明有人在不知情的情况下换了发布身份——老用户的校验会从此失败。
-          PINNED="assets/linux/signing-key.asc"
+          PINNED="app-slint/packaging/linux/signing-key.asc"
           if [ -f "$PINNED" ]; then
             PINNED_FPR="$(gpg --batch --with-colons --import-options show-only --import < "$PINNED" \
               | awk -F: '/^fpr:/ { print $10; exit }')"
@@ -242,9 +239,8 @@ jobs:
           mkdir -p usr/share/icons/hicolor/512x512/apps
 
           printf "复制文件...\n"
-          # 安装位置与 Flutter 版相同（/opt/KiliKili/kilikili，postinst 链到
-          # /usr/bin），包名也相同：apt 把它当成同一个包的升级，Flutter 版的
-          # 文件由 dpkg 自己清掉。
+          # 安装位置 /opt/KiliKili/kilikili（postinst 链到 /usr/bin）与包名固定不变，
+          # 后续版本靠它们原地升级：apt 当成同一个包的升级，旧文件由 dpkg 自己清掉。
           install -m755 ../app-slint/target/$KK_RUST_PROFILE/kilikili-slint opt/KiliKili/kilikili
           cp -r ../app-slint/packaging/linux/DEBIAN .
           cp ../app-slint/packaging/linux/io.github.kakacat.kilikili.desktop usr/share/applications

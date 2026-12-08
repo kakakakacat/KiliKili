@@ -1,6 +1,6 @@
 //! UP 主空间「投稿」标签：二级标签与视频 / 充电视频列表（#462，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `MemberContribute`（二级标签）与 `MemberVideo` /
+//! 对应基线 `MemberContribute`（二级标签）与 `MemberVideo` /
 //! `MemberVideoCtr`（列表）。规则都在 `bili_domain::space_rules`：二级标签要不要补
 //! 「全部合集/列表」（`space_contribute_items`）、翻一页发哪些参数
 //! （`space_archive_query`）、收到一页后的前翻 / 到底 / 条数

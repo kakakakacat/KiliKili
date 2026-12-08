@@ -1,9 +1,9 @@
 //! 合集分 P 页与条目页（#651），以及各页的「更新」：长按菜单里的单条 / 整组
 //! 更新、多选时顶栏的「更新」与加载框。
 //!
-//! 对应 Flutter `lib/pages/download/page/view.dart`（`DownloadPagePage`：一个
+//! 对应基线 `v0.1.0:lib/pages/download/page/view.dart`（`DownloadPagePage`：一个
 //! 合集里的各稿件，只有一条的画条目卡、多条的画分 P 卡）、
-//! `lib/pages/download/detail/view.dart`（`DownloadDetailPage`：一个稿件 / 番剧
+//! `v0.1.0:lib/pages/download/detail/view.dart`（`DownloadDetailPage`：一个稿件 / 番剧
 //! 的各条，标题用 `showTitle`）、`detail/widgets/item.dart`（`DetailItem` 的
 //! 长按菜单与「空降片段」框）和 `download_action_mixin.dart`（更新菜单、
 //! 数量检查、分块并发、结论提示）。

@@ -1,6 +1,6 @@
 //! 收藏夹相关的领域实体（S8 / issue #58）。
 //!
-//! 对应基线 `lib/http/fav.dart` 的全部只读接口，以及 `lib/models_new/fav/`
+//! 对应基线 `v0.1.0:lib/http/fav.dart` 的全部只读接口，以及 `v0.1.0:lib/models_new/fav/`
 //! 下那一批模型（本片迁完已删）。
 //!
 //! ## 「收藏夹」在这条协议里是五件不同的事
@@ -250,8 +250,8 @@ pub struct SpaceFavGroup {
     /// 的是 id、type、media_count、attr、upper、view_count、state）。
     ///
     /// 复用还有一个实际好处：组里的合集点开就是合集详情页，那一页要的正是
-    /// `SubItem`。另造一个类型的话，这里就得在 Dart 侧拼一个 `SubItem` 去
-    /// 冒充取数结果——那正是 `sub_compat.dart` 当初写明不做的方向。
+    /// `SubItem`。另造一个类型的话，宿主就得自己拼一个 `SubItem` 去
+    /// 冒充取数结果——那正是迁移期 `sub_compat.dart` 写明不做的方向。
     pub list: Vec<crate::user::SubItem>,
 }
 
@@ -259,7 +259,6 @@ pub struct SpaceFavGroup {
 ///
 /// `info` 复用 [`crate::user::SubItem`]：订阅列表页点进来就是这一页，
 /// 两处喂的是同一个头部（基线 `SubDetailController.subInfo` 两处都赋值）。
-/// 这也正是 `lib/services/rust/sub_compat.dart` 等着被删的那条依赖。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct FavSeasonDetail {
     pub info: Option<crate::user::SubItem>,

@@ -42,7 +42,7 @@ export component FeedGrid inherits PullToRefresh {
     // （RcmdPage 的 gridDelegate，Style.cardSpace）。
     in property <length> main-spacing: Theme.grid-main-spacing;
     in property <length> cross-spacing: Theme.grid-cross-spacing;
-    // 一屏能放几张：列数 × 可见行数（最后一行露出一部分也算），与 Flutter
+    // 一屏能放几张：列数 × 可见行数（最后一行露出一部分也算），与基线
     // `RcmdPage._screenCapacity` 同一算法。推荐刷新时据此攒够一屏。
     out property <int> capacity: cols * ceil(self.height / (cell-h + gap-y));
     // 非 0 且变化时滚回顶部（分区页「再点一次当前分区」）。0 表示没有请求，
@@ -83,7 +83,7 @@ export component FeedGrid inherits PullToRefresh {
 
     // 卡片外观的档位（#346）。无卡片档换一套更大的间距、左右留边，卡片
     // 不再缩进 Material Card 的外边距；`main-spacing` / `cross-spacing`
-    // 这两个照 Flutter 抄的值只用于卡片档。v1 另有一套（见 `v1`）。
+    // 这两个照基线抄的值只用于卡片档。v1 另有一套（见 `v1`）。
     property <bool> compact: Design.compact(self.width);
     property <bool> flat: Theme.flat(self.width);
     property <length> pad: v1 ? (compact ? 16px : 32px) : flat ? Theme.flat-grid-padding : 0px;
@@ -94,7 +94,7 @@ export component FeedGrid inherits PullToRefresh {
     // 外扩会被 ListView 的视口裁掉。v1 的首行离频道栏 12。
     property <length> top: v1 ? 12px : flat ? Theme.hover-bleed : Theme.card-margin;
 
-    // 列数与卡片尺寸，公式照 Flutter 的 `SliverGridDelegateWithExtentAndRatio`：
+    // 列数与卡片尺寸，公式照基线的 `SliverGridDelegateWithExtentAndRatio`：
     // 列数 = ceil(宽 / (最大宽 + 列间距))，至少 1。v1 反过来：按规格的列宽
     // 能放几列放几列（向下取整），再把余量均分给各列。
     property <length> avail: self.width - 2 * pad;
@@ -107,7 +107,7 @@ export component FeedGrid inherits PullToRefresh {
     property <length> cell-h: v1 ? cell-w * Design.cover-aspect + v1-text : cell-w / Theme.cover-ratio + Theme.card-text-extent;
     property <int> rows: ceil(items.length / cols);
 
-    // 离底部还剩多少就开始取下一页。Flutter 是「最后一张卡片被构建时」，
+    // 离底部还剩多少就开始取下一页。基线是「最后一张卡片被构建时」，
     // 等价于提前大约一屏；这里取一行卡片的高度再加一屏的一半。
     property <length> prefetch: cell-h + self.height / 2;
 
@@ -126,7 +126,7 @@ export component FeedGrid inherits PullToRefresh {
     }
 
     if phase == FeedPhase.loading: ListView {
-        // 骨架：十张灰卡片，与 Flutter 的 coverGridSkeleton 同数。
+        // 骨架：十张灰卡片，与基线的 coverGridSkeleton 同数。
         for r in ceil(10 / cols): Rectangle {
             height: cell-h + gap-y;
             for c in v1 ? 0 : cols: CoverCard {

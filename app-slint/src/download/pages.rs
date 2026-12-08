@@ -2,9 +2,9 @@
 //! [`OFFLINE_PAGE`] / [`DOWNLOADING_PAGE`] / [`SEARCH_PAGE`]；合集分 P 页与
 //! 条目页（#651）在 [`parts`]，页号 [`SEASON_PAGE`] / [`ENTRIES_PAGE`]。
 //!
-//! 对应 Flutter `lib/pages/download/download/*`（`DownloadPage` /
+//! 对应基线 `v0.1.0:lib/pages/download/download/*`（`DownloadPage` /
 //! `DownloadController`、`SeasonInfoItem`、`PageInfoItem`）、
-//! `lib/pages/download/downloading/view.dart`、`lib/pages/download/search/*` 与
+//! `v0.1.0:lib/pages/download/downloading/view.dart`、`v0.1.0:lib/pages/download/search/*` 与
 //! 「其它设置」里的「缓存路径」（`_showDownPathDialog`）。分组、卡片种类、组内
 //! 排序与搜索在 `bili_domain::download`，画质角标与大小的写法在 `bili_core`，
 //! 顶上那一格画哪条、多选删除的接续规则在任务引擎（`bili_api::download::engine`）；

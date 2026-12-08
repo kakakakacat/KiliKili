@@ -2,10 +2,10 @@
 //!
 //! ## 这些实体为什么比基线模型瘦
 //!
-//! 基线 `lib/models_new/reply/` 有 20 个文件，把服务端下发的每一棵装饰
+//! 基线 `v0.1.0:lib/models_new/reply/` 有 20 个文件，把服务端下发的每一棵装饰
 //! 子树都照抄了一遍（勋章、头像挂件、大会员标签、等级、认证……）。但
 //! 评论区 UI 走的是 gRPC（它自己的实体在 [`crate::reply_grpc`]）；REST
-//! 这条路径在迁移前**只有一个消费者**：`lib/utils/reply_utils.dart` 的
+//! 这条路径在迁移前**只有一个消费者**：`v0.1.0:lib/utils/reply_utils.dart` 的
 //! 「评论是否被 shadow ban」自检，它只读 `replies[].rpid`。
 //!
 //! 所以这里带的是**能认出一条评论**所需的东西：身份（rpid/oid/mid/root/
@@ -55,7 +55,7 @@ pub struct ReplyItem {
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
 pub struct ReplyMember {
     /// 服务端在这里给的是**字符串**形式的 mid（`"2"`），这里解析成整数。
-    /// 字符串形式的存在是为了绕开 JS 的 53 位精度，Rust/Dart 的 i64 没有
+    /// 字符串形式的存在是为了绕开 JS 的 53 位精度，Rust 的 i64 没有
     /// 这个问题；解析失败时为 `None`，不会把整条评论作废。
     pub mid: Option<i64>,
     pub uname: Option<String>,

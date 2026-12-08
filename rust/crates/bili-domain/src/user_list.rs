@@ -1,12 +1,12 @@
 //! 「一页用户」的领域实体（S15 / issue #66）：黑名单、关注列表、粉丝列表。
 //!
-//! 对应基线 `lib/models_new/blacklist/` 与 `lib/models_new/follow/`。
+//! 对应基线 `v0.1.0:lib/models_new/blacklist/` 与 `v0.1.0:lib/models_new/follow/`。
 //!
 //! 模块叫 `user_list` 而不是 `blacklist`，就是为了等关注、粉丝、同好这几个
 //! 同形状的列表搬进来。黑名单先到（#66 第一批），关注与粉丝随后（#66 收尾）。
 //!
 //! 同好列表（`/x/relation/same/followings`）、已关注的 up（`followed_upper`）
-//! 与关注分组（`/x/relation/tag`）还在 Dart（S6 #56 / S7 #57）。它们的响应
+//! 与关注分组（`/x/relation/tag`）还没搬进来（S6 #56 / S7 #57）。它们的响应
 //! 形状也是 [`FollowList`]，迁的时候直接复用，不要再造一个。
 
 use serde::Serialize;
@@ -31,7 +31,7 @@ pub struct BlackListItem {
 /// 一页关注或粉丝。
 ///
 /// 关注列表与粉丝列表是**同一个响应形状**，服务端只换了路径；基线也用
-/// 同一个 `FollowData` 承载两边（`lib/http/follow.dart`、`lib/http/fan.dart`）。
+/// 同一个 `FollowData` 承载两边（`v0.1.0:lib/http/follow.dart`、`v0.1.0:lib/http/fan.dart`）。
 /// 这里不按路径拆两个实体，拆了只会得到两个字段完全相同的结构。
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct FollowList {
@@ -68,7 +68,7 @@ pub struct OfficialVerify {
 
 /// 一个关注分组。
 ///
-/// 对应基线 `MemberTagItemModel`（`lib/models/member/tags.dart`）。基线那个
+/// 对应基线 `MemberTagItemModel`（`v0.1.0:lib/models/member/tags.dart`）。基线那个
 /// 类同时被「关注分组」与「up 主置顶稿件」两处复用，字段是两边的并集；
 /// 这里只保留分组这一侧，置顶稿件迁过来时自己起一个实体——两条接口共用
 /// 一个「字段各取一半」的结构，正是基线里最容易看错的地方。
@@ -84,7 +84,7 @@ pub struct FollowTag {
 
 /// 当前登录账号与某个人的关系。
 ///
-/// 对应基线 `RelationData`（`lib/models_new/relation/data.dart`）。
+/// 对应基线 `RelationData`（`v0.1.0:lib/models_new/relation/data.dart`）。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct Relation {
     /// 关系位掩码。基线用它判是否已关注、是否互关。
@@ -103,8 +103,8 @@ pub struct Relation {
 
 // ------------------------------------------------------ 关注 / 粉丝页的判定（#429）
 //
-// 两个宿主（Flutter `lib/pages/follow/`、`lib/pages/fan/` 与 Slint
-// `app-slint/src/follow.rs`）共用。
+// 基线在 `v0.1.0:lib/pages/follow/`、`v0.1.0:lib/pages/fan/`；调用方是
+// Slint 的 `app-slint/src/follow.rs`。
 
 /// 是不是用户自建的关注分组（能改名、删除、排序）。基线
 /// `BiliUtils.isCustomFollowTag`：「全部关注」（无 id）、默认分组（`0`）、

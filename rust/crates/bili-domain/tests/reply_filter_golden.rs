@@ -5,14 +5,14 @@
 //! ## 期望值的来历
 //!
 //! 与 `bili-core` 的 `media_select_golden` 同一条链：期望值是**人写的**，
-//! 判据在 Dart 那一侧——`test/services/rust/reply_filter_parity_test.dart`
-//! 逐行转写了迁移前 `lib/grpc/reply.dart` 的 `ReplyGrpc.needRemoveGrpc`，
-//! 用真正的 Dart `String` / `RegExp` 跑同一份文件。期望值与基线不符时
+//! 判据在基线那一侧——`v0.1.0:test/services/rust/reply_filter_parity_test.dart`
+//! 逐行转写了迁移前 `v0.1.0:lib/grpc/reply.dart` 的 `ReplyGrpc.needRemoveGrpc`，
+//! 用基线真正的 `String` / `RegExp` 跑同一份文件。当时期望值与基线不符
 //! 它在 CI 里会红。
 //!
 //! 单看本测试只是「Rust 跟一份 Rust 也在用的文件自洽」，两侧合起来才构成
-//! 对照。Dart 那一侧是**一次性**的（ADR-011 决策五）：行为在 Phase 2 真机
-//! 回归里确认过之后可以删，本文件与 fixture 长期留下。
+//! 对照。基线那一侧是**一次性**的（ADR-011 决策五），已随旧实现一起
+//! 删除（#454）；本文件与 fixture 长期留下。
 //!
 //! 为什么不是「取一份 raw 响应、基线解析、冻结快照」那条链：这条路径的
 //! 输入不是报文而是一组字段，而真实响应里恰恰难得见到边界形状（光一个

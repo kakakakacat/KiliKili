@@ -1,13 +1,13 @@
 //! 直播只读接口的 golden 快照（S11a 第一批 / issue #61）。
 //!
 //! 对照机制同 ADR-011 决策五：本测试冻结 Rust 的解析结果，
-//! `test/services/rust/live_parity_test.dart` 用迁移前那些 `fromJson`
+//! `v0.1.0:test/services/rust/live_parity_test.dart` 用迁移前那些 `fromJson`
 //! 的逐行转写解析同一份 raw，与快照逐字段比对，通过后随旧模型一并删除。
 //!
 //! ## fixture 的来源
 //!
 //! 七份 raw **全部是手工构造**的脱敏样本，不是真实抓取。字段名、嵌套
-//! 层级与 JSON 类型按基线 `lib/models_new/live/**` 的 `fromJson` 写成，
+//! 层级与 JSON 类型按基线 `v0.1.0:lib/models_new/live/**` 的 `fromJson` 写成，
 //! 房间 id、mid、昵称与 CDN 地址一律是占位值。
 //!
 //! 这一点必须说清楚：这些快照证明的是「我们对协议的理解自洽」，**不能**
@@ -139,7 +139,7 @@ fn room_play_info_offline_matches_the_frozen_snapshot() {
 /// 被「顺手规整」成 `444` 或少写一项，`w_rid` 跟着变，服务端回的是业务
 /// 错误码而不是解析失败，从现象完全反推不出是签名参数错了。
 ///
-/// 期望值由 `test/services/rust/live_playurl_parity_test.dart` 用基线
+/// 期望值由 `v0.1.0:test/services/rust/live_playurl_parity_test.dart` 用基线
 /// `WbiSign.encWbi` 的逐字拷贝独立算一遍核对（ADR-008 决策三）。
 #[test]
 fn room_play_info_request_matches_the_frozen_snapshot() {

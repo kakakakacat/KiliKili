@@ -14,8 +14,8 @@
 #   DEVELOPMENT_TEAM + KK_IOS_PROFILE=<描述文件 UUID>
 #                                     CI：手动签名，证书已导入钥匙串（ios.yml）。
 #   KK_IOS_DEVICE=<iPhone UDID>        签好后顺手装到这台设备上（本机调试用）。
-#   KK_IOS_DEV=1                       验证包用 `.slint` bundle ID，与 Flutter 0.1.0 并存；
-#                                     不设时是正式包的 bundle ID，原地覆盖旧版（#451）。
+#   KK_IOS_DEV=1                       验证包用 `.slint` bundle ID，与正式包并存；
+#                                     不设时是正式包的 bundle ID，原地覆盖旧版。
 # 版本：MARKETING_VERSION 取 Cargo.toml 的 version，构建序号取 KK_BUILD_NUMBER（默认 1）。
 #
 # 需要：Xcode、xcodegen（brew install xcodegen）、Rust 的 aarch64-apple-ios 目标。
@@ -44,10 +44,9 @@ if [ "$mode" = check ]; then
     exit
 fi
 
-# 播放器的 libmpv（ADR-004）：与 Flutter 版同一份 media_kit 构建（mpv 0.39 +
+# 播放器的 libmpv（ADR-004）：media_kit 的 libmpv-darwin-build 构建（mpv 0.39 +
 # ffmpeg 等 19 个 xcframework）。URL 与 sha256 抄自 media_kit 的
-# `libs/ios/media_kit_libs_ios_video/ios/Makefile`（pubspec.lock 钉的那个提交），
-# 换版本时跟着改。下载的包留在 ios/.libmpv/ 里，校验通过就不再下。
+# `libs/ios/media_kit_libs_ios_video/ios/Makefile`，换版本时跟着改。下载的包留在 ios/.libmpv/ 里，校验通过就不再下。
 LIBMPV_VERSION=v0.39.0
 LIBMPV_URL=https://github.com/gungun974/melodink-libmpv-darwin-build/releases/download/$LIBMPV_VERSION/libmpv-xcframeworks_${LIBMPV_VERSION}_ios-universal-video-default.tar.gz
 LIBMPV_SHA256=d7a996b2afad622e9bafb53f1f988235938af33fe162840c9c74a1894bde4bfc
@@ -143,7 +142,7 @@ mkdir Payload
 cp -R "$app" Payload/
 if [ -z "$signed" ]; then
     # 只给框架写一个 ad-hoc 占位签名，让侧载工具重签时不出错；不是发布签名
-    # （与原 Flutter 版 ios.yml 同一做法）。
+    # （与基线 v0.1.0:.github/workflows/ios.yml 同一做法）。
     find Payload/KiliKili.app/Frameworks -type d -name '*.framework' \
         -exec codesign --force --sign - --preserve-metadata=identifier,entitlements {} \;
 fi

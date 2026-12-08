@@ -9,7 +9,7 @@
 //! 时必须重新找 `protoc` 才能更新的大文件。
 //!
 //! 弹幕分段只用到 wire format 的三种 wire type、十几个标量字段。手写
-//! 读取器约一百行，且能在这里写清楚**与基线 protobuf.dart 的语义对齐**
+//! 读取器约一百行，且能在这里写清楚**与基线 protobuf 库的语义对齐**
 //! ——那才是 shadow mode 比对的关键，生成代码反而会把它藏起来。
 //!
 //! 等需要解码的消息多到手写不划算（如 viewunite、dynamic 那几棵树），
@@ -21,7 +21,7 @@
 //! 不回头改**：弹幕这两条消息是仅有的把解码语义写下来、并被 parity 钉
 //! 过的实现，重写成生成代码换不到任何东西（ADR-012 决策四）。
 //!
-//! ## 与 protobuf.dart 的语义对齐
+//! ## 与基线 protobuf 库的语义对齐
 //!
 //! - **proto3 标量**：未出现的字段取零值；同一字段重复出现时**后者覆盖
 //!   前者**（`mergeFromBuffer` 的行为）。
@@ -73,8 +73,8 @@ pub(crate) struct Reader<'a> {
 
 /// 构造协议错误。
 ///
-/// 诊断信息只含**位置与字段号**，不含字段内容：解析失败的详情会经桥接
-/// 回到 Dart 并写进日志，而弹幕内容是用户数据。
+/// 诊断信息只含**位置与字段号**，不含字段内容：解析失败的详情会写进
+/// 日志，而弹幕内容是用户数据。
 fn protocol(detail: impl Into<String>) -> DomainError {
     DomainError::new(ErrorKind::Protocol, detail)
 }
@@ -155,7 +155,7 @@ impl<'a> Reader<'a> {
     /// 读 `int32`。
     ///
     /// 负数在 wire 上是按 64 位符号扩展编码的（10 字节），截断到低 32 位
-    /// 再按补码解释即可还原——与 protobuf.dart 的 `aI` 一致。
+    /// 再按补码解释即可还原——与基线 protobuf 库的 `aI` 一致。
     pub(crate) fn read_int32(&mut self) -> Result<i32, DomainError> {
         let raw = self.read_varint()?;
         Ok(raw as u32 as i32)

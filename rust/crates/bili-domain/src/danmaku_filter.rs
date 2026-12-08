@@ -1,6 +1,6 @@
 //! 弹幕屏蔽规则（云端同步的那一份）的领域实体（S15 / issue #66）。
 //!
-//! 对应基线 `lib/models/user/danmaku_block.dart`。
+//! 对应基线 `v0.1.0:lib/models/user/danmaku_block.dart`。
 //!
 //! ## 分类在这一层完成
 //!
@@ -74,7 +74,7 @@ mod tests {
     fn user_filter_is_unpadded_lowercase_crc32() {
         // CRC-32/ISO-HDLC 的标准校验值。
         assert_eq!(user_filter("123456789"), "cbf43926");
-        // 高位为 0 时不补零（Dart `toRadixString(16)`）。
+        // 高位为 0 时不补零（基线 `toRadixString(16)`）。
         assert!(!user_filter("1").starts_with('0'));
         assert_eq!(user_filter("1"), "83dcefb7");
     }

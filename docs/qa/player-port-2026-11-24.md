@@ -4,6 +4,8 @@
 Flutter 3.47.9、Rust 1.100.0、锁定 media-kit
 `73771ec38176be2d984a3049c28177bce23b54a0`、桌面 libmpv 0.42.0。
 
+> 2026-12-08 注：本文的 `tool/player-port-*.sh` 与 `tool/player_port_probe/` 测的是 Flutter 适配器，已随 #454 删除，文中复跑步骤不再适用；原文见 `git show v0.1.0:tool/player_port_probe/` 等。
+
 ## 真实后端与缓冲
 
 `tool/player-port-runtime-test.sh` 通过真实 FRB、media-kit 与 libmpv 运行。
@@ -31,7 +33,7 @@ H.264 + AAC；HTTP 资源支持 Range，请求头与独立音视频轨实际验�
 
 `tool/player_port_probe/prepare.py` 生成独立包名的最小宿主，直接引用生产适配器、
 FRB、`SimpleVideo` 与 canvas_danmaku；弹幕来自真实脱敏 `typical.raw.pb`，经 Rust
-引擎与进度游标取桶。复跑方式见 [探针说明](../../tool/player_port_probe/README.md)。
+引擎与进度游标取桶。复跑方式见探针说明（`v0.1.0:tool/player_port_probe/README.md`）。
 
 macOS 窗口脚本通过：看到视频上覆盖「前方高能」「顶部弹幕」；暂停 1.4 秒
 时位置与弹幕冻结；前跳 10 秒清屏，检查渲染器滚动/静态列表无旧弹幕；回跳、

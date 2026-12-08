@@ -1,14 +1,14 @@
 {
   "_comment": [
     "评论正文分词的对照用例（S2 续单 / issue #179）。",
-    "两侧共用：`reply_richtext_golden.rs` 是被验的那一侧，",
-    "`test/services/rust/reply_richtext_parity_test.dart` 是判据——它逐行转写了",
-    "迁移前 `reply_item_grpc.dart` 的 `_buildMessage`，用真正的 Dart RegExp 跑同一份文件。",
+    "两侧曾共用：`reply_richtext_golden.rs` 是被验的那一侧，",
+    "`v0.1.0:test/services/rust/reply_richtext_parity_test.dart` 是判据——它逐行转写了",
+    "迁移前 `reply_item_grpc.dart` 的 `_buildMessage`，用基线真正的 RegExp 跑同一份文件。",
     "",
     "比较的是每一段的 kind/text/action/target/mid/topic/seek：那些是判定的产物。",
     "表情图的 url、链接的小图标这些是透传字段，不是决定，不参与比较。",
     "",
-    "带 `baseline_order_dependent: true` 的用例 Dart 侧会跳过，理由见那边的文档：",
+    "带 `baseline_order_dependent: true` 的用例基线那一侧曾跳过，理由见那边的文档：",
     "基线的备选词顺序来自哈希迭代，本来就不确定，Rust 把它定死了。"
   ],
   "cases": [

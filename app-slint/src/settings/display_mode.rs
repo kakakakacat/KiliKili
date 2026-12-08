@@ -1,5 +1,5 @@
-//! 「屏幕帧率设置」页（#623，页号 [`PAGE`]；对应 Flutter `SetDisplayMode`，
-//! `lib/pages/setting/pages/display_mode.dart`）。外观设置里只在 Android 显示。
+//! 「屏幕帧率设置」页（#623，页号 [`PAGE`]；对应基线 `SetDisplayMode`，
+//! `v0.1.0:lib/pages/setting/pages/display_mode.dart`）。外观设置里只在 Android 显示。
 //!
 //! 列出系统支持的显示模式（第一项「自动」，系统当前用的标「  [系统]」），点了
 //! 存 `displayMode`（基线 `DisplayMode.toString()`）。模式的名字、存的值与
@@ -34,7 +34,7 @@ pub fn install(app: &AppWindow) {
     });
 }
 
-/// 系统支持的模式与当前用的（基线 `FlutterDisplayMode.supported` / `active`）。
+/// 系统支持的模式与当前用的（基线显示模式插件的 `supported` / `active`）。
 /// Android 胶水随 #448，现在各平台都返回空。
 fn supported() -> (Vec<DisplayMode>, Option<DisplayMode>) {
     (Vec::new(), None)

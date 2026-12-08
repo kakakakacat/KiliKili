@@ -3,8 +3,8 @@
 //! 对照机制同 SponsorBlock 样板（ADR-011 决策五）：
 //!
 //! 1. **本测试**把 Rust 的解析结果冻结成 `*.rust.json`；
-//! 2. **`test/services/rust/video_feed_parity_test.dart`** 用还活着的
-//!    Dart 基线模型（`HotVideoItemModel` 等）解析同一份 `*.raw.json`，
+//! 2. **`v0.1.0:test/services/rust/video_feed_parity_test.dart`** 用当时还活着的
+//!    基线模型（`HotVideoItemModel` 等）解析同一份 `*.raw.json`，
 //!    与快照逐字段比对。
 //!
 //! 单看任一侧都只是「自己跟自己一致」，合起来才构成对照。parity 测试随
@@ -17,7 +17,9 @@
 //! ```sh
 //! UPDATE_GOLDEN=1 cargo test -p bili-api --test video_feed_golden
 //! ```
-//! 生成后**必须**再跑一遍 Dart 侧的 parity 测试。
+//! 基线侧的 parity 测试已删除（#454，只在 `v0.1.0` 里）。重新
+//! 生成后要逐项对照基线说明差异的来由，否则等于把 Rust 的改动直接盖进
+//! 「期望值」。
 
 // fixture 缺失或损坏时就该崩掉并指出原因。
 #![allow(clippy::expect_used)]
@@ -44,7 +46,7 @@ fn check(raw_name: &str, snapshot_name: &str, parse: impl Fn(&str) -> serde_json
 
     let expected: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(&snapshot_path)
-            .expect("缺少快照，用 UPDATE_GOLDEN=1 重新生成后再跑 Dart parity 测试"),
+            .expect("缺少快照，用 UPDATE_GOLDEN=1 重新生成后对照基线核对差异"),
     )
     .expect("快照必须是合法 JSON");
 

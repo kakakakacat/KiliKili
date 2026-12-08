@@ -1,6 +1,6 @@
 //! 充电排行页与大航海舰队页（#467，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `UpowerRankPage` / `UpowerRankController` 与 `MemberGuard` /
+//! 对应基线 `UpowerRankPage` / `UpowerRankController` 与 `MemberGuard` /
 //! `MemberGuardController`，入口是空间页头部的充电 / 大航海横条。接口
 //! `bili_api::space::{fetch_upower_rank, fetch_member_guard}`，显示哪些档位、
 //! 什么时候到底、前三名、头像框在 `bili_domain::space_rank`；这里只管什么时候

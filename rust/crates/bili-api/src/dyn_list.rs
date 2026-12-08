@@ -10,7 +10,7 @@
 //! 的十几个字段，生成器那条路要为此写二十来条裁剪规则并背上几个大枚举。
 //! 这里只声明用得上的字段号，prost 对其余字段按未知字段跳过。
 //!
-//! 字段号取自基线 `lib/grpc/bilibili/app/dynamic/v2.pbjson.dart`，fixture
+//! 字段号取自基线 `v0.1.0:lib/grpc/bilibili/app/dynamic/v2.pbjson.dart`，fixture
 //! 由基线编码器写出（`tool/fixture-gen/dyn_repost_fixture.dart`），两端
 //! 对同一串字节的理解由 golden 测试钉住。
 
@@ -33,7 +33,7 @@ use crate::http::{HttpTransport, RequestContext, RetryPolicy};
 use crate::request::PreparedRequest;
 
 pub mod path {
-    /// 照抄基线 `lib/grpc/url.dart` 的 `GrpcUrl.repostList`。
+    /// 照抄基线 `v0.1.0:lib/grpc/url.dart` 的 `GrpcUrl.repostList`。
     pub const REPOST_LIST: &str = "/bilibili.app.dynamic.v2.Dynamic/RepostList";
     pub const TOPIC_FEED: &str = "/x/polymer/web-dynamic/v1/feed/topic";
     pub const TOPIC_FOLD: &str = "/x/topic/web/details/fold";
@@ -313,7 +313,7 @@ pub fn parse_repost_list(bytes: &[u8]) -> Result<RepostListPage, DomainError> {
 ///
 /// - 摘要先看 `extend.opus_summary`，没有再取**第一个** opus 摘要模块；
 ///   作者与描述取**最后一个**（基线是循环里直接赋值）；
-/// - 按模块的 `module_type` 认，不看 oneof 实际是哪一支——protobuf.dart
+/// - 按模块的 `module_type` 认，不看 oneof 实际是哪一支——基线 protobuf 库
 ///   对没设的子消息返回空实例，所以「类型对、内容缺」的模块在基线里是一个
 ///   空作者 / 空描述，这里同样当成空的；
 /// - 有摘要就只画摘要（哪怕摘要是空的），否则画描述。
@@ -516,8 +516,8 @@ pub fn topic_fold_request(topic_id: &str, sort_by: i32) -> PreparedRequest {
 }
 
 /// 话题 feed 一页，外加每张动态卡的原始 JSON（与 `page.cards` 一一对应，
-/// 不是动态卡的位置为 `None`）。原始 JSON 的用途同
-/// [`crate::dyn_feed::DynFeedRaw`]：Flutter 卡片组件还在吃 Dart 模型。
+/// 不是动态卡的位置为 `None`）。原始 JSON 的来历同
+/// [`crate::dyn_feed::DynFeedRaw`]：迁移期的过渡适配，现在没有读者。
 #[derive(Debug, Clone, Default)]
 pub struct TopicFeedRaw {
     pub page: Option<TopicFeedPage>,

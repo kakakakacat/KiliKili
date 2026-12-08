@@ -16,7 +16,7 @@
 //! - 命令一律走 `*_async`，不从渲染线程发同步命令；
 //! - render context 先于 `loadfile` 建好——由调用方保证（见 `player/mod.rs`
 //!   的 `pending_open`），这里只提供两步；
-//! - 分轨用 `edl://`（`bili_core::media_kit_port::media_uri`，与 Flutter 基线
+//! - 分轨用 `edl://`（`bili_core::media_kit_port::media_uri`，与 v0.1.0 基线
 //!   同一种拼法），不碰 `audio-files` 的 `:` 拆分问题。
 
 // libmpv 的 C API 只能经 unsafe 调；每一处都写了 SAFETY 说明。
@@ -107,7 +107,7 @@ impl MpvPlayer {
             err
         };
         // 必须在 initialize 之前设：render API 要求 vo=libmpv。
-        // `hwdec` 默认沿用 Flutter 桌面默认（`HwDecType.kHwdec` 在非 Android 上是
+        // `hwdec` 默认沿用基线桌面默认（`HwDecType.kHwdec` 在非 Android 上是
         // `auto`），设置里的值在 `extra` 里覆盖它。
         let fixed: [(&str, String); 7] = [
             ("vo", "libmpv".to_owned()),

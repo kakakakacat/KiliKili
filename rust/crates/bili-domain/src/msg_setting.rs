@@ -1,6 +1,6 @@
 //! 消息设置页与私信关键词屏蔽的规则（#559，EPIC #354 模块 8）。
 //!
-//! 对应 Flutter `WhisperSettingsPage` / `ImSettingsItem` 与
+//! 对应基线 `WhisperSettingsPage` / `ImSettingsItem` 与
 //! `WhisperBlockPage` / `WhisperBlockController`。设置表的取数、写回（只把
 //! 改的那一项发回去，#276）与 trailing 文字在 `bili_api::grpc_im`；这里是
 //! 界面上的分支：一行长成什么样、跳转项点下去去哪、屏蔽词输入框怎么截断、

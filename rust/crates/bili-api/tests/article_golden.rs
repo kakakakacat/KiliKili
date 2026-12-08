@@ -2,7 +2,7 @@
 //! 登录态、匿名抓取会被拦），不声称它是真实响应；覆盖了基线
 //! `article_content_model.dart` 的每种段落、节点与链接卡，以及老专栏
 //! HTML / `ops` 两种正文。`test/services/rust/article_parity_test.dart`
-//! 用旧 Dart 解析规则对同一份样本做一次性对照。
+//! 用基线解析规则对同一份样本做一次性对照。
 
 #![allow(clippy::expect_used)]
 

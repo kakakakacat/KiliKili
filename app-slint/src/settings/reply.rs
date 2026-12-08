@@ -1,4 +1,4 @@
-//! 评论设置（#621，对应 Flutter `lib/pages/setting/models/reply_settings.dart`）。
+//! 评论设置（#621，对应基线 `v0.1.0:lib/pages/setting/models/reply_settings.dart`）。
 //!
 //! 项的有无、顺序、默认值照基线；「使用『哔哩发评反诈』检查评论」只在 Android 上有。
 //!

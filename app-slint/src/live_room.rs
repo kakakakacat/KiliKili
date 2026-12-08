@@ -1,6 +1,6 @@
 //! 直播间（#566，EPIC #355 模块 9 的第一单）：页面骨架、房间信息与直播播放。
 //!
-//! 对应 Flutter `LiveRoomController`（`onInit` / `queryLiveUrl` / `initLiveUrl` /
+//! 对应基线 `LiveRoomController`（`onInit` / `queryLiveUrl` / `initLiveUrl` /
 //! `queryLiveInfoH5` / `changeQn` / 开播计时）与 `LiveRoomPage` 的顶栏菜单。
 //! 规则都在 Rust 业务 crate 里，这里只管什么时候取、怎么摆：
 //!
@@ -1368,7 +1368,7 @@ fn danmaku_row(s: &mut State, msg: &LiveDanmakuMessage, scale: f32) -> LiveChatR
     if let Some(reply) = &msg.reply {
         let color = Some(REPLY_ARGB);
         spans.push(Span {
-            // 基线 `'@${reply.name} '`：名字缺失时 Dart 插值写出 "null"。
+            // 基线 `'@${reply.name} '`：名字缺失时插值写出 "null"。
             text: format!("@{} ", reply.name.as_deref().unwrap_or("null")),
             link: format!("r{}", reply.mid),
             style: SpanStyle {

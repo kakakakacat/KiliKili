@@ -1,4 +1,4 @@
-//! 登录区号表：保留 Flutter 基线的顺序与编号，两端共用（#410）。
+//! 登录区号表：保留基线的顺序与编号（#410）。
 //! 数据来自基线已收录的 passport country/list；不在宿主各维护一份。
 
 #[derive(Debug, Clone, PartialEq, Eq)]

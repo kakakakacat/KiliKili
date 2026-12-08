@@ -1,4 +1,4 @@
-// 账号管理页（#409，EPIC #350 模块 4）。合并了 Flutter 的三处入口：
+// 账号管理页（#409，EPIC #350 模块 4）。合并了基线的三处入口：
 // 「账号切换」对话框（`LoginPageController.switchAccountDialog`，四个槽位各选
 // 一个账号或未登录，「快速」= 四个一起选）、设置页的「退出登录」（多选、
 // `_logoutDialog`）与「添加账号」（进登录页）。分配立即生效并落盘，规则与
@@ -24,15 +24,15 @@ export global Accounts {
     in property <bool> any-selected;
     // 正在调登出接口。
     in property <bool> busy;
-    // 登出确认框（Flutter 的「确认要退出以下账号登录吗」）。
+    // 登出确认框（基线的「确认要退出以下账号登录吗」）。
     in-out property <bool> confirming;
     in property <string> confirm-text;
     callback open();
-    // 把槽位 slot（-1 = 四个一起，Flutter 的「快速」）指向第 index 个账号（-1 = 未登录）。
+    // 把槽位 slot（-1 = 四个一起，基线的「快速」）指向第 index 个账号（-1 = 未登录）。
     callback assign(int, int);
     callback toggle(int);
     callback ask-logout();
-    // remote = 调登出接口（Flutter「确认」）；否则只在本机删掉（「仅登出」）。
+    // remote = 调登出接口（基线「确认」）；否则只在本机删掉（「仅登出」）。
     callback logout(bool);
     callback add-account();
 }
@@ -296,7 +296,7 @@ export component AccountsPage inherits Rectangle {
         }
     }
 
-    // 登出确认（Flutter：点错了 / 仅登出 / 确认）。吞掉底下的点击。
+    // 登出确认（基线：点错了 / 仅登出 / 确认）。吞掉底下的点击。
     if Accounts.confirming: Rectangle {
         background: #00000066;
         TouchArea {

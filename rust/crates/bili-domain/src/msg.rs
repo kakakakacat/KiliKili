@@ -1,7 +1,7 @@
 //! 消息中心与私信的领域实体（S12 / issue #63）。
 //!
-//! 对应基线 `lib/http/msg.dart` 与 `lib/models_new/msg/**`、
-//! `lib/models_new/{msgfeed_unread,single_unread}/`。
+//! 对应基线 `v0.1.0:lib/http/msg.dart` 与 `v0.1.0:lib/models_new/msg/**`、
+//! `v0.1.0:lib/models_new/{msgfeed_unread,single_unread}/`。
 //!
 //! ## 三条 feed 为什么不合并成一个类型
 //!
@@ -19,7 +19,7 @@
 //!
 //! ## 没有「私信消息」实体
 //!
-//! 私信的收发在 gRPC 那一侧（`lib/grpc/im.dart`），实体见
+//! 私信的收发在 gRPC 那一侧（`v0.1.0:lib/grpc/im.dart`），实体见
 //! [`crate::reply_grpc`] 同级的 IM 模块。本模块只覆盖 REST 的那半边：
 //! 消息中心的三条 feed、系统通知、未读数与会话设置。
 
@@ -229,8 +229,8 @@ pub struct SingleUnread {
 impl SingleUnread {
     /// 私信这一项算进红点的总数。
     ///
-    /// 基线把这个加法写在 `lib/pages/main/controller.dart` 的 `_msgUnread`
-    /// 里。**哪几个桶算进红点是产品决定**，不是展示细节：换掉 Flutter 这层
+    /// 基线把这个加法写在 `v0.1.0:lib/pages/main/controller.dart` 的 `_msgUnread`
+    /// 里。**哪几个桶算进红点是产品决定**，不是展示细节：换掉宿主框架
     /// 时它得原样存在，所以按 AGENTS.md §2 的判据下沉到这里。
     ///
     /// 算六项，**刻意漏掉两个 `dustbin_*`**——垃圾桶里的消息不提醒。这是
@@ -306,7 +306,7 @@ impl MsgFeedUnread {
 /// `vip`/`pendant`/`official` 三棵子树在基线里复用了 `model_avatar.dart`
 /// 的公共类型，而那几个类型还有别的切片在用——这里只取**这张卡片实际
 /// 显示的那几个字段**，不把整棵公共子树搬过来：搬了就得和 S6/S7 抢同一
-/// 组导出类型的所有权，而这张卡片只画了头像、会员色和认证标。
+/// 组共享类型的所有权，而这张卡片只画了头像、会员色和认证标。
 ///
 /// 字段名跟的是**基线实际读的那几个**（`BaseOfficialVerify` 读 `type` 与
 /// `desc`，不是 `role`/`title`）。`desc` 没取：`PendantAvatar` 只要

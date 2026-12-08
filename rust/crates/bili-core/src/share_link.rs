@@ -77,7 +77,7 @@ pub fn audio_share_text(title: &str, owner_name: &str, url: &str) -> String {
 /// 播放位置参数：`?t=12.345`（地址里已有参数时用 `&`）。位置缺失或不大于 0
 /// 时为 `None`。
 ///
-/// 秒数的写法与基线 Dart 的 `ms / 1000` 转字符串一致：整秒写成 `12.0`，
+/// 秒数的写法与基线的 `ms / 1000` 转字符串一致：整秒写成 `12.0`，
 /// 否则去掉小数末尾的 0（`12.5`、`12.345`）。
 pub fn time_param(played_ms: Option<i64>, has_params: bool) -> Option<String> {
     let ms = played_ms.filter(|ms| *ms > 0)?;
@@ -145,8 +145,8 @@ mod tests {
     }
 
     #[test]
-    fn seconds_match_dart_double_to_string() {
-        // Dart：`1 / 1000` → 0.001，`12345 / 1000` → 12.345，`100 / 1000` → 0.1。
+    fn seconds_match_baseline_double_to_string() {
+        // 基线：`1 / 1000` → 0.001，`12345 / 1000` → 12.345，`100 / 1000` → 0.1。
         assert_eq!(time_param(Some(1), false).as_deref(), Some("?t=0.001"));
         assert_eq!(
             time_param(Some(12_345), false).as_deref(),

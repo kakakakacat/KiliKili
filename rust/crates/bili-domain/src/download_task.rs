@@ -1,10 +1,10 @@
 //! 离线缓存任务引擎的规则（#644，EPIC #357 模块 11）：状态、排队、取流参数、
 //! 断点续传与「一轨下完之后条目进到什么状态」。
 //!
-//! 照抄的基线：`lib/services/download/download_service.dart`（排队、开始 /
-//! 完成 / 取消 / 删除）、`lib/services/download/download_manager.dart`（单个
-//! 文件的 Range 下载）、`lib/http/download.dart`（取流参数、请求头）、
-//! `lib/models_new/download/bili_download_entry_info.dart` 的
+//! 照抄的基线：`v0.1.0:lib/services/download/download_service.dart`（排队、开始 /
+//! 完成 / 取消 / 删除）、`v0.1.0:lib/services/download/download_manager.dart`（单个
+//! 文件的 Range 下载）、`v0.1.0:lib/http/download.dart`（取流参数、请求头）、
+//! `v0.1.0:lib/models_new/download/bili_download_entry_info.dart` 的
 //! `DownloadStatus`。
 //!
 //! 本模块不做 I/O：网络与落盘在 `bili_api::download`，条目格式在

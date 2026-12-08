@@ -1,6 +1,6 @@
 //! UP 主空间右上角菜单的「网页投稿」（#463，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `MemberVideoWeb`（`/videoWeb`，网页端投稿搜索）与 `MemberSSWeb`
+//! 对应基线 `MemberVideoWeb`（`/videoWeb`，网页端投稿搜索）与 `MemberSSWeb`
 //! （`/ssWeb`，网页端的某个合集 / 列表），两者共用 `BaseVideoWebCtr`。去哪一个由
 //! 菜单打开时投稿标签停在哪个二级标签决定（基线 `_toWebArchive`，见
 //! [`crate::space_action`]）。接口 `bili_api::space::fetch_space_archive_search` /

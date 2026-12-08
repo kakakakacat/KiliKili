@@ -1,9 +1,9 @@
 //! 设备发现：发 M-SEARCH、听应答与 NOTIFY、拉描述、维护设备表。
 //!
 //! 一次发现是一个后台任务，到时自动停（默认 20 秒，与基线投屏页一致），
-//! 设备表停下后仍可读。宿主按需轮询 [`Discovery::snapshot`]：Flutter 经桥接
-//! 每几百毫秒取一次，Slint 在自己的定时器里取。不推流是因为两端的事件循环
-//! 不同，轮询一个快照对谁都一样简单，也不用操心背压。
+//! 设备表停下后仍可读。宿主按需轮询 [`Discovery::snapshot`]：Slint 在自己
+//! 的定时器里取。不推流是因为各宿主的事件循环不同（当初两个宿主
+//! 并存），轮询一个快照对谁都一样简单，也不用操心背压。
 //!
 //! ## 与基线（`dlna_dart` 0.1.2 `DLNAManager` / `DeviceManager`）的差别
 //!
@@ -13,7 +13,7 @@
 //! - **组播只在默认网卡上加入。** 基线逐网卡 `joinMulticast`。逐网卡要先
 //!   枚举网卡，标准库与 tokio 都没有这个口子，为它新增依赖不划算：受影响的
 //!   只是「多网卡时从非默认网卡收 NOTIFY」，M-SEARCH 的发送端口两边一样，
-//!   都由系统按路由选网卡。基线为 iOS 绕 Dart SDK bug 的那段 `setRawOption`
+//!   都由系统按路由选网卡。基线为 iOS 绕 SDK bug 的那段 `setRawOption`
 //!   在这里不需要——我们直接调 `setsockopt`。
 //! - 没有 5 秒节流的推送：宿主轮询快照，节流无从谈起。
 
@@ -32,7 +32,7 @@ use crate::error::DlnaError;
 use crate::ssdp;
 
 /// 一次发现默认持续多久。基线投屏页 20 秒后停，用户可手动刷新再搜一轮；
-/// 两个宿主都用这个值，不各自写死。
+/// 宿主用这个值，不自己写死。
 pub const DEFAULT_SEARCH_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// 首轮之后每隔多久再发一轮 M-SEARCH（基线 2 秒）。
@@ -48,7 +48,7 @@ const RECV_BUF: usize = 8192;
 /// 某一时刻的发现结果。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DiscoverySnapshot {
-    /// 按首次发现的先后排列，与基线（Dart `Map` 保序）一致：列表不会因为
+    /// 按首次发现的先后排列，与基线（`Map` 保序）一致：列表不会因为
     /// 某台设备又应答了一次而跳位置。
     pub devices: Vec<DlnaDevice>,
     /// 还在搜。为 `false` 后设备表不再变化。
@@ -138,7 +138,7 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 /// 绑 1900 并加入组播组，用来收设备主动发的 NOTIFY（上线 / 下线）。
 ///
 /// 先设 `SO_REUSEADDR` 再 bind：系统里常有别的 SSDP 监听者（投屏 SDK、
-/// 媒体服务），不设就是 `EADDRINUSE`。基线的 Dart `RawDatagramSocket.bind`
+/// 媒体服务），不设就是 `EADDRINUSE`。基线的 `RawDatagramSocket.bind`
 /// 默认也设了它。
 fn bind_listener() -> std::io::Result<UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};

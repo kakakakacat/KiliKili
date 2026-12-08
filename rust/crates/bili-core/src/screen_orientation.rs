@@ -1,8 +1,8 @@
 //! 移动端播放器进出全屏时把屏幕锁到哪个方向（#448）。
 //!
 //! 基线 `PlPlayerController.changeOrientation` / `resetScreenRotation`
-//! （`lib/plugin/pl_player/controller.dart`）。「哪种全屏方向设置、竖屏视频、
-//! 屏幕长宽比」到「锁竖屏 / 锁横屏 / 不动」的查表是两端必须一致的规则，
+//! （`v0.1.0:lib/plugin/pl_player/controller.dart`）。「哪种全屏方向设置、竖屏视频、
+//! 屏幕长宽比」到「锁竖屏 / 锁横屏 / 不动」的查表是换宿主也不该变的规则，
 //! 放在这里（AGENTS.md §2）；宿主只负责把结果交给系统（Android 的
 //! `setRequestedOrientation`）。
 //!

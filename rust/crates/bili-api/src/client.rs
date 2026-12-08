@@ -44,7 +44,7 @@ pub async fn fetch_video_detail<T: HttpTransport>(
 
 /// 取流地址。
 ///
-/// 把基线 `VideoHttp.videoUrl`（`lib/http/video.dart`）的**三条重试分支**
+/// 把基线 `VideoHttp.videoUrl`（`v0.1.0:lib/http/video.dart`）的**三条重试分支**
 /// 一并搬了过来——少一条，Rust 路径就会在基线能播的内容上失败：
 ///
 /// 1. 主接口（playview）返回 DRM 内容 → 改走降级接口，一次；

@@ -1,6 +1,6 @@
 //! 消息设置页（#559，EPIC #354 模块 8），页号 [`PAGE`]。
 //!
-//! 对应 Flutter `WhisperSettingsPage` / `WhisperSettingsController` /
+//! 对应基线 `WhisperSettingsPage` / `WhisperSettingsController` /
 //! `ImSettingsItem`。取数与写回在 `bili_api::grpc_im`（`get_settings` 带回整条
 //! 响应字节，`set_settings` 只把改的那一项发回去，#276；trailing 文字也在那里
 //! 算好），一行画成哪种、跳转项点下去去哪在 `bili_domain::msg_setting`。

@@ -1,6 +1,6 @@
 //! 动态页③（#492，EPIC #353 模块 7）：UP 主横条与单个 UP 的动态。
 //!
-//! 对应 Flutter `UpPanel` 与 `DynamicsController` 里横条那一段。规则都在
+//! 对应基线 `UpPanel` 与 `DynamicsController` 里横条那一段。规则都在
 //! `bili_domain::dyn_up`，这里只管什么时候取、怎么摆：
 //!
 //! - **取数**：`bili_api::dyn_read::fetch_up_panel`，游标 `DynUpCursor` 原样存着、

@@ -26,7 +26,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::{PreparedRequest, PreparedWrite};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     pub const DANMAKU_FILTER: &str = "/x/dm/filter/user";
     pub const DANMAKU_FILTER_ADD: &str = "/x/dm/filter/user/add";
@@ -137,7 +137,7 @@ pub async fn del_danmaku_filter<T: HttpTransport>(
 ///
 /// `type` 与 `filter` 缺失时**回落到请求里的那两个值**：它们本来就是我们
 /// 发过去的，服务端回显只是确认。基线在这里直接取 `data['filter']`，服务端
-/// 哪天不回显就会在 Dart 侧拿到 null 再炸；这是一处刻意的分叉。
+/// 哪天不回显就会拿到 null 再炸；这是一处刻意的分叉。
 ///
 /// # Errors
 /// 信封失败沿用统一分类；缺 `id` 为 [`ErrorKind::Protocol`]。
@@ -326,7 +326,7 @@ mod write_tests {
     #[test]
     fn falls_back_to_what_we_sent_when_the_server_does_not_echo() {
         // 基线在这里直接取 data['filter']，服务端哪天不回显就会拿到 null
-        // 再在 Dart 侧炸。回显只是确认，值我们本来就有。
+        // 再炸。回显只是确认，值我们本来就有。
         let body = r#"{"code":0,"message":"0","data":{"id":88}}"#;
         let rule = parse_added_rule(body, "剧透", kind::KEYWORD).expect("缺回显不该失败");
         assert_eq!(rule.id, 88);

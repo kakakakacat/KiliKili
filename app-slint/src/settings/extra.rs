@@ -1,4 +1,4 @@
-//! 其它设置（#624，对应 Flutter `lib/pages/setting/models/extra_settings.dart`）。
+//! 其它设置（#624，对应基线 `v0.1.0:lib/pages/setting/models/extra_settings.dart`）。
 //!
 //! 项的有无、顺序、默认值、取值范围照基线，平台限定项按基线的平台分支显隐：
 //! 桌面多「退出时最小化」，Android 多「允许三方APP访问私有存储」。基线桌面端的

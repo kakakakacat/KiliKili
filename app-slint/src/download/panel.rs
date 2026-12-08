@@ -1,6 +1,6 @@
 //! 详情页的「缓存」按钮与缓存面板（#649，EPIC #357 模块 11）。
 //!
-//! 对应 Flutter `lib/pages/video/download_panel/view.dart` 与
+//! 对应基线 `v0.1.0:lib/pages/video/download_panel/view.dart` 与
 //! `VideoDetailController.onDownload`。列哪些行、每行的字、点一行或「缓存
 //! 全部」建哪些任务在 `bili_api::download::panel`；档位在打开面板时取一次
 //! 流（`Engine::panel_options`），失败退回「偏好上限」两张表；建任务交给

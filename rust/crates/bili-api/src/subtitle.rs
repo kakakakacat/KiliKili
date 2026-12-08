@@ -4,7 +4,7 @@
 //! 基线只看 `body`（`VideoHttp.getSubtitles` 的 `res.data?['body'] case List`），
 //! 其余字段（字号、背景色、位置）没有消费方。
 //!
-//! 入参是**响应正文**，不是已解出的对象：这条路径的意义就在于 Dart 不
+//! 入参是**响应正文**，不是已解出的对象：这条路径的意义就在于界面不
 //! 必解这份 JSON——一个长视频的字幕有几千条，基线为此把转换放进了
 //! `compute`（isolate）。
 
@@ -20,7 +20,7 @@ use serde_json::Value;
 /// # Errors
 /// 不是合法 JSON，或某一条缺 `from`/`to`/`content`、类型不对时返回
 /// `Protocol`。基线在这些情况下会抛（`null.trim()`、`null ~/ 3600`），
-/// 调用方降级回 Dart 即可得到同样的结果。
+/// 结果同样是没有字幕。
 pub fn parse_cues(body: &str) -> Result<Option<Vec<SubtitleCue>>, DomainError> {
     let root: Value = serde_json::from_str(body)
         .map_err(|e| DomainError::new(ErrorKind::Protocol, format!("字幕不是合法 JSON: {e}")))?;

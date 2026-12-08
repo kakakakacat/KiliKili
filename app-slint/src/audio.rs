@@ -1,6 +1,6 @@
 //! 音频页（#653，EPIC #357 模块 11）：播放页、播放控制、播放列表与排序。
 //!
-//! 照基线 `lib/pages/audio/{view,controller,volume_button}.dart`。分工：
+//! 照基线 `v0.1.0:lib/pages/audio/{view,controller,volume_button}.dart`。分工：
 //!
 //! - 列表翻页、排序、上一首 / 下一首 / 下一分 P、点选、删除、播完怎么办：
 //!   `bili_domain::audio_queue::AudioQueue`（#646）；

@@ -3,14 +3,14 @@
 //! Rust 解出的字幕轨必须与基线 `DmGrpc.dmViewToSubtitle` 逐字段相同，
 //! **顺序也相同**（基线排过序，顺序决定播放器默认选哪条）。
 //!
-//! fixture 链同弹幕分段（`tool/fixture-gen/dm_view_fixture.dart`）：
+//! fixture 链同弹幕分段（`v0.1.0:tool/fixture-gen/dm_view_fixture.dart`）：
 //! 基线编码器写字节，基线解码器 + 规范化产出期望值，中间换成 Rust。
 
 use std::fs;
 use std::path::Path;
 
 #[test]
-fn dm_view_subtitles_match_the_dart_baseline() {
+fn dm_view_subtitles_match_the_baseline() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dm_view");
     let mut raws: Vec<_> = fs::read_dir(dir)
         .expect("fixture directory exists")
@@ -26,7 +26,7 @@ fn dm_view_subtitles_match_the_dart_baseline() {
         let expected_path = raw.to_string_lossy().replace(".raw.pb", ".normalized.json");
         let bytes = fs::read(&raw).expect("raw fixture readable");
         let expected: serde_json::Value = serde_json::from_str(
-            &fs::read_to_string(&expected_path).expect("Dart-generated golden exists"),
+            &fs::read_to_string(&expected_path).expect("baseline-generated golden exists"),
         )
         .expect("golden is JSON");
 

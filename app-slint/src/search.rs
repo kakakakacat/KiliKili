@@ -1,7 +1,7 @@
 //! 搜索页（#362，模块 2）：首页搜索框的默认词、热搜、搜索发现、联想词、
-//! 搜索历史。对应 Flutter 的 `SSearchController` / `BaseSearchController`。
+//! 搜索历史。对应基线的 `SSearchController` / `BaseSearchController`。
 //!
-//! 接口与规则都是现成的 Rust（Flutter 也在用）：`bili_api::search` 的
+//! 接口与规则都是现成的 Rust：`bili_api::search` 的
 //! `fetch_default_word` / `fetch_trending` / `fetch_recommend` / `fetch_suggest`，
 //! 历史的去重与置顶在 `bili_domain::search`（#361）。这里只有宿主的活：何时发
 //! 请求、停顿多久再取联想词、历史存到哪（[`crate::store`]）。
@@ -25,15 +25,15 @@ use crate::session::{Session, api};
 use crate::store::Store;
 use crate::{AppWindow, FeedPhase, HotWord, SearchFeed, Span, SuggestRow};
 
-/// 停顿多久再取联想词。与 Flutter `DebounceStreamMixin` 的 200 ms 一致。
+/// 停顿多久再取联想词。与基线 `DebounceStreamMixin` 的 200 ms 一致。
 const SUGGEST_DEBOUNCE: Duration = Duration::from_millis(200);
 
-/// 大家都在搜取几条。与 Flutter `queryTrendingList` 的 `limit: 10` 一致。
+/// 大家都在搜取几条。与基线 `queryTrendingList` 的 `limit: 10` 一致。
 const TRENDING_LIMIT: i64 = 10;
 
 /// 搜索历史是用户数据，不进设置项表，留在宿主存储的顶层键（见 `store.rs`）。
 pub(crate) const KEY_HISTORY: &str = "search.history";
-/// 「记录搜索」开关，默认开（Flutter `Pref.recordSearchHistory` 默认 true）。
+/// 「记录搜索」开关，默认开（基线 `Pref.recordSearchHistory` 默认 true）。
 const KEY_RECORD: &str = bili_domain::settings::keys::RECORD_SEARCH_HISTORY;
 /// 其它设置里的搜索开关（#624）：联想词、大家都在搜、搜索发现、首页搜索框默认词。
 const KEY_SUGGEST: &str = "searchSuggestion";
@@ -169,7 +169,7 @@ fn load_default_word() {
         };
         let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
         let ctx = session.context(&anon, api::SEARCH_DEFAULT);
-        // 取不到就算了，搜索框照旧显示「搜索」——Flutter 对这条也是吞掉失败。
+        // 取不到就算了，搜索框照旧显示「搜索」——基线对这条也是吞掉失败。
         if let Ok(Some(word)) = search::fetch_default_word(&transport, &ctx, &key, clock()).await {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(app) = window() {
@@ -256,7 +256,7 @@ async fn fetch_board(session: &Session, board: Board) -> Result<Vec<SearchTrendi
         }
         Board::Discover => {
             // 搜索发现走 App 主机与 App 签名，不带 Web cookie、凭 access_key
-            // 认人（与 Flutter `RustSearch.searchRecommend` 一致）。
+            // 认人（与基线 `RustSearch.searchRecommend` 一致）。
             let mut ctx = session.context(&anon, api::SEARCH_RECOMMEND);
             ctx.cookie = None;
             ctx.csrf = None;
@@ -414,8 +414,8 @@ fn fetch_suggest() {
 fn apply_suggest(term: &str, rows: Vec<(String, Vec<(String, bool)>)>) {
     let current = with_state(|s| s.typed.clone()).unwrap_or_default();
     // 回来晚了（又打了字或清空了），或这次没有联想词：保留上一组，与
-    // Flutter 一致（`tag` 为空时不替换），打字途中列表不至于闪空。
-    // Flutter 遇到第一条没有 `term` 时整组不显示，这里同样丢掉。
+    // 基线一致（`tag` 为空时不替换），打字途中列表不至于闪空。
+    // 基线遇到第一条没有 `term` 时整组不显示，这里同样丢掉。
     if current != term || rows.first().is_none_or(|(t, _)| t.is_empty()) {
         return;
     }
@@ -440,7 +440,7 @@ fn apply_suggest(term: &str, rows: Vec<(String, Vec<(String, bool)>)>) {
 }
 
 /// 提交搜索，返回真正要搜的词；空串表示没有可搜的（或已经直接打开了视频）。输入为空时搜默认词
-/// （Flutter `submit` 用 `hintText` 补）。开着「记录搜索」时记进历史。
+/// （基线 `submit` 用 `hintText` 补）。开着「记录搜索」时记进历史。
 fn submit(text: &str) -> String {
     let word = if text.is_empty() {
         window()
@@ -453,7 +453,7 @@ fn submit(text: &str) -> String {
         return word;
     }
     // 输入的是视频链接或 BV / av 号：直接进详情页，不搜、不记历史（#378；
-    // Flutter `submit` 里 `routePushFromUrl` 命中时也是直接 return）。
+    // 基线 `submit` 里 `routePushFromUrl` 命中时也是直接 return）。
     if let Some(bvid) = bili_protocol::bvid::video_bvid_from_input(&word) {
         crate::nav::open_video(&bvid);
         return String::new();

@@ -1,6 +1,6 @@
 //! BV 号与 av 号的互转。
 //!
-//! 移植自基线 `lib/utils/id_utils.dart` 的 `bv2av` / `av2bv`。
+//! 移植自基线 `v0.1.0:lib/utils/id_utils.dart` 的 `bv2av` / `av2bv`。
 //!
 //! ## 为什么它属于协议层而不是工具函数
 //!
@@ -9,13 +9,12 @@
 //! 稿件**的请求——点赞点到别人头上。这正是 RFC-0001 §16.7 说的「易变
 //! 协议」：正确性不取决于它合不合理，只取决于与服务端是否逐字节一致。
 //!
-//! ## 基线里还有一份
+//! ## 基线里曾有一份
 //!
-//! `IdUtils.bv2av` 仍被几十处尚未迁移的 Dart 调用点使用，本切片
-//! （S4 / issue #54）只把**写操作**这条路径换成了下面这一份。两份实现
-//! 并存期间由 `test/bridge/video_write_bridge_test.dart` 对照同一组
-//! 样本钉住；Dart 那份随最后一个调用点（预计 S3 之后的 Phase 2 清理）
-//! 删除。
+//! 迁移期 `IdUtils.bv2av` 仍被几十处基线调用点使用，S4 / issue #54 只把
+//! **写操作**这条路径换成了下面这一份；两份实现并存期间由
+//! `v0.1.0:test/bridge/video_write_bridge_test.dart` 对照同一组样本钉住。
+//! 基线那份已删除（#454），现在只剩下面的 golden 钉着它。
 
 /// 异或掩码。与基线 `IdUtils.XOR_CODE` 同值。
 const XOR_CODE: u64 = 23_442_827_791_579;
@@ -107,7 +106,7 @@ pub fn av_to_bv(aid: i64) -> Option<String> {
 /// - 单独的 BV 号（`BV1` 前缀不分大小写，后九位区分大小写）；
 /// - 单独的 av 号（`av` 不分大小写）。
 ///
-/// 与 Flutter 搜索框的差别：Flutter（`PiliScheme.routePushFromUrl`）只认
+/// 与基线搜索框的差别：基线（`PiliScheme.routePushFromUrl`）只认
 /// bilibili.com 链接，单独的 BV / av 号照样去搜；这里按仓库所有者的要求
 /// 直接跳。`b23.tv` 短链要联网解析跳转，不在这里。
 #[must_use]
@@ -142,7 +141,7 @@ mod tests {
     /// 几个样本，只当冒烟用。
     ///
     /// 真正的对照在 `tests/bvid_golden.rs`：期望值由
-    /// `tool/fixture-gen/bvid_fixture.dart`（逐字复制基线 `IdUtils`）产出，
+    /// `v0.1.0:tool/fixture-gen/bvid_fixture.dart`（逐字复制基线 `IdUtils`）产出，
     /// 覆盖面与字母表的每一位都在那里钉死（ADR-008 决策三）。这里留三格，
     /// 是为了 `cargo test --lib` 改完算法就能立刻看出错没错。
     ///

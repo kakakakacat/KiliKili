@@ -1,10 +1,10 @@
 //! 离线缓存的「更新」操作与附属资源的规则（#645，EPIC #357 模块 11）：
 //! 更新弹幕 / 片段 / 合集信息 / 音量均衡 / 字幕与分段信息，单条与批量。
 //!
-//! 照抄的基线：`lib/services/download/download_service.dart` 的
+//! 照抄的基线：`v0.1.0:lib/services/download/download_service.dart` 的
 //! `downloadDanmaku(isUpdate: true)`、`update*`、`_downloadSubtitle`，
-//! `lib/pages/download/download_action_mixin.dart` 的分块并发与结果汇总，
-//! `lib/models_new/video/video_play_info/subtitle.dart` 的本地字幕模型。
+//! `v0.1.0:lib/pages/download/download_action_mixin.dart` 的分块并发与结果汇总，
+//! `v0.1.0:lib/models_new/video/video_play_info/subtitle.dart` 的本地字幕模型。
 //!
 //! 本模块不做 I/O：请求与落盘在 `bili_api::download::update`。
 
@@ -267,8 +267,7 @@ impl LocalSubtitle {
     /// 播放信息那一路（基线 `VideoPageCompat._subtitle`）：`type == 1` 是
     /// AI，语言名后补「（AI）」。
     ///
-    /// 服务端没给 `lan_doc` 时基线的字符串插值会写出 `"null"`，这里照抄：
-    /// 它会写进用户的 `entry.json`，与 Flutter 0.1.0 留下的数据保持一致。
+    /// 服务端没给 `lan_doc` 时基线的字符串插值会写出 `"null"`，这里照抄。
     #[must_use]
     pub fn from_play_info(
         id: Option<i64>,

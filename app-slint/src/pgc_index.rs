@@ -1,6 +1,6 @@
 //! 番剧 / 影视索引页（#657，EPIC #357 模块 11）。
 //!
-//! 对应 Flutter `PgcIndexPage` / `PgcIndexController` 与 `PgcPage` 里「查看
+//! 对应基线 `PgcIndexPage` / `PgcIndexController` 与 `PgcPage` 里「查看
 //! 更多」的入口。规则都在 `bili_domain::pgc_index`，这里只管什么时候取、
 //! 怎么摆：
 //!

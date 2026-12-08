@@ -1,6 +1,6 @@
 //! 音乐（BGM）详情页与「使用该 BGM 的视频」（#655，EPIC #357 模块 11）。
 //!
-//! 对应 Flutter `MusicDetailPage` / `MusicDetailController` 与
+//! 对应基线 `MusicDetailPage` / `MusicDetailController` 与
 //! `MusicRecommendPage`。规则都在 Rust 业务 crate 里，这里只管什么时候取、
 //! 怎么摆：
 //!

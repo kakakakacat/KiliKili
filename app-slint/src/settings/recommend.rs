@@ -1,4 +1,4 @@
-//! 推荐流设置（#616，对应 Flutter `lib/pages/setting/models/recommend_settings.dart`）。
+//! 推荐流设置（#616，对应基线 `v0.1.0:lib/pages/setting/models/recommend_settings.dart`）。
 //!
 //! 改了之后在哪里生效：首页推荐的来源、「已关注 UP 豁免」与「保留上次内容」
 //! 在 `feeds.rs` 每次请求 / 刷新时读；过滤阈值与关键词经

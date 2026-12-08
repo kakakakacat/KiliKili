@@ -1,4 +1,4 @@
-//! 设置页的一行是什么（#615，对应 Flutter `lib/pages/setting/models/model.dart`
+//! 设置页的一行是什么（#615，对应基线 `v0.1.0:lib/pages/setting/models/model.dart`
 //! 的 `SettingsModel` 与 `getVideoFilterSelectModel` / `getBanWordModel`）。
 //!
 //! 每个分类的设置项列表随 #616–#628 逐页填进来（[`super::items_of`]）。这里只

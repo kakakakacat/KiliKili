@@ -1,12 +1,11 @@
-//! APP 签名对照 Dart 基线（ADR-008 决策三）。
+//! APP 签名对照基线（ADR-008 决策三）。
 //!
-//! 期望值由 `tool/fixture-gen/app_sign_fixture.dart` 产出，该脚本逐字
-//! 复制 `lib/utils/app_sign.dart`。本测试只负责复现，不负责定义正确。
+//! 期望值由 `v0.1.0:tool/fixture-gen/app_sign_fixture.dart` 产出，该脚本逐字
+//! 复制 `v0.1.0:lib/utils/app_sign.dart`。本测试只负责复现，不负责定义正确。
 //!
-//! 重新生成：
-//! ```sh
-//! dart tool/fixture-gen/app_sign_fixture.dart > rust/crates/bili-protocol/tests/fixtures/app_sign.json
-//! ```
+//! 生成脚本已删除（#454），重新生成需检出 `v0.1.0`，在那里把
+//! `tool/fixture-gen/app_sign_fixture.dart` 的输出写进
+//! `rust/crates/bili-protocol/tests/fixtures/app_sign.json`。
 
 // 测试里 expect 是正确做法：前提不成立时就该崩掉并指出原因。
 #![allow(clippy::expect_used)]
@@ -64,7 +63,7 @@ fn fixture_matches_the_current_protocol_version() {
 }
 
 #[test]
-fn signatures_match_the_dart_baseline() {
+fn signatures_match_the_baseline() {
     let fixture = load();
 
     for case in &fixture.cases {

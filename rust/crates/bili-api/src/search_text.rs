@@ -7,7 +7,7 @@
 //! ## 为什么手写扫描而不是用 `regex`
 //!
 //! 基线的三个正则（`Em._exp`、`Em._htmlRegExp`、`DurationUtils._splitRegex`）
-//! 都极简单，手写扫描可以**逐字符对齐 Dart 的语义**，包括它那些不显眼的
+//! 都极简单，手写扫描可以**逐字符对齐基线的语义**，包括它那些不显眼的
 //! 边界行为（见下）。引入 `regex` 反而要先说服自己两边的正则方言一致。
 //!
 //! ## 刻意保留的基线行为
@@ -40,8 +40,8 @@ pub fn parse_title_spans(origin: &str) -> Vec<TitleSpan> {
                 // 命中段**即使为空也要产出**。基线的空串守卫
                 // （`if (str != '')`）只写在 `onNonMatch` 里，`onMatch`
                 // 没有——所以 `a<em></em>b` 在基线下是三段，中间那段是
-                // 空的命中段。看着像疏漏，但它是现行行为，Dart 侧的
-                // parity 测试会钉住这一条。
+                // 空的命中段。看着像疏漏，但它是基线行为，迁移时基线侧的
+                // parity 测试钉住过这一条。
                 out.push(TitleSpan {
                     is_em: true,
                     text: decode_entities(inner),
@@ -221,7 +221,7 @@ fn decode_one(s: &str, at: usize) -> Option<(String, usize)> {
                 return None;
             }
             let code = u32::from_str_radix(digits, 16).ok()?;
-            // Dart 的 String 是 UTF-16，`fromCharCode` 接受孤立代理项；
+            // 基线的 String 是 UTF-16，`fromCharCode` 接受孤立代理项；
             // Rust 的 char 不能表示它们。这种输入原样保留，不是静默换成
             // 替换字符——那会让 parity 测试看起来通过而实际已经不同。
             char::from_u32(code)?.to_string()
@@ -291,8 +291,8 @@ mod tests {
     #[test]
     fn empty_em_span_is_emitted_but_empty_plain_span_is_not() {
         // 基线的空串守卫只在 `onNonMatch` 里，`onMatch` 没有——所以空的
-        // **命中**段会产出，空的非命中段不会。看着像疏漏，但这是现行
-        // 行为，Dart 侧 parity 测试钉住了它。
+        // **命中**段会产出，空的非命中段不会。看着像疏漏，但这是基线
+        // 行为，迁移时基线侧 parity 测试钉住过它。
         let spans = parse_title_spans("a<em></em>b");
         let got: Vec<(bool, &str)> = spans.iter().map(|s| (s.is_em, s.text.as_str())).collect();
         assert_eq!(got, [(false, "a"), (true, ""), (false, "b")]);
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn lone_surrogate_is_kept_verbatim() {
-        // Dart 能产出孤立代理项，Rust 的 char 不能。原样保留比静默换成
+        // 基线能产出孤立代理项，Rust 的 char 不能。原样保留比静默换成
         // U+FFFD 诚实：parity 测试会看见差异而不是被瞒过去。
         assert_eq!(decode_entities("&#xD800;"), "&#xD800;");
     }

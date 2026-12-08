@@ -4,9 +4,9 @@
 //! 存的是**下载下来的原始字节**（webp / jpg，几十 KB 一张），读出来再解码；
 //! 存解码后的 RGBA 会大十几倍。
 //!
-//! 对齐 Flutter 的 `CacheManager`（`lib/utils/cache_manager.dart`）：
+//! 对齐基线的 `CacheManager`（`v0.1.0:lib/utils/cache_manager.dart`）：
 //!
-//! - **位置**：系统的缓存目录下 `KiliKili/covers`（Flutter 桌面端是临时目录下
+//! - **位置**：系统的缓存目录下 `KiliKili/covers`（基线桌面端是临时目录下
 //!   `KiliKili`）。系统清缓存时可以整个删掉，丢的只是封面。
 //! - **上限**：设置里的「最大缓存大小」（`maxCacheSize`，默认 1 GiB），启动时由
 //!   [`crate::upkeep`] 读设置后 [`DiskCache::set_limit`]。超了按「最近访问时间」

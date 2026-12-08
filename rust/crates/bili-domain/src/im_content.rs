@@ -1,6 +1,6 @@
 //! 私信消息内容的 typed 模型与「点开去哪」（issue #550，EPIC #354 模块 8）。
 //!
-//! 基线 `lib/pages/whisper_detail/widget/chat_item.dart` 把
+//! 基线 `v0.1.0:lib/pages/whisper_detail/widget/chat_item.dart` 把
 //! `ImMessage.content` 这段 JSON 在 Widget 里 `jsonDecode`，再按消息种类
 //! 逐类取字段、判失效、拼「作者 · 类型」、决定点开去哪。这些都是换宿主
 //! 就要重写一遍的规则（AGENTS.md §2），所以下沉到这里：宿主只按
@@ -31,8 +31,8 @@ use crate::reply_richtext::URL_PATTERN;
 
 /// 点开一条消息（或其中一张子卡）去哪。
 ///
-/// 平铺成「枚举 + 几个 `Option`」而不是带载荷的枚举，理由同
-/// [`crate::im::SessionTarget`]：导出面保持语言中立。
+/// 平铺成「枚举 + 几个 `Option`」而不是带载荷的枚举，做法同
+/// [`crate::im::SessionTarget`]。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub enum MsgTargetKind {
     /// 点了没反应。
@@ -325,7 +325,7 @@ impl TextSegmenter {
     /// 用一页的表情表建切段器。
     ///
     /// 正则是「链接 | 各表情原文」的并集，与基线同序：链接在前。Rust
-    /// `regex` 的并集是最左优先、同位置按书写顺序，与 Dart `RegExp` 一致。
+    /// `regex` 的并集是最左优先、同位置按书写顺序，与基线 `RegExp` 一致。
     /// 表情多到撞上正则体积上限时退化成只认链接——宁可少画几个表情，也不
     /// 把整条消息变成错误（同 [`crate::reply_richtext`] 的取舍）。
     #[must_use]

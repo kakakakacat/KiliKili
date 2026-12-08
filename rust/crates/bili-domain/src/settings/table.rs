@@ -1,10 +1,10 @@
 //! 设置项表本体：每一项的键、类型、默认值、取值约束与「重启生效」。
 //!
-//! 键名、默认值照抄 Flutter 基线（`lib/utils/storage_key.dart`、
-//! `lib/utils/storage_pref.dart`），取值约束照抄设置页（`lib/pages/setting/
+//! 键名、默认值照抄基线（`v0.1.0:lib/utils/storage_key.dart`、
+//! `v0.1.0:lib/utils/storage_pref.dart`），取值约束照抄设置页（`v0.1.0:lib/pages/setting/
 //! models/*.dart` 里的滑块范围、下拉选项、枚举个数），`need_reboot` 照抄各项
-//! 的 `needReboot: true`。键名沿用 Hive 里的拼写（含 `alwaysExapndIntroPanel`、
-//! `subtitleBgOpaticy` 这类错拼）：导出的 JSON 要能和 Flutter 的备份互认。
+//! 的 `needReboot: true`。键名沿用基线的拼写（含 `alwaysExapndIntroPanel`、
+//! `subtitleBgOpaticy` 这类错拼）：它们就是现行的存储键，别顺手改正。
 //!
 //! 刻意没收进来的键：
 //! - `windowSize` / `windowPosition` / `isWindowMaximized`：窗口几何是宿主自己的

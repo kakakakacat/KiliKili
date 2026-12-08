@@ -1,8 +1,8 @@
 //! 请求构造：路径 + 已签名的查询参数。
 //!
-//! 产出是一个**纯数据**的 [`PreparedRequest`]，由调用方（Stage 1 是
-//! Dart 的 Dio）去发。这样请求的形状可以被 fixture 锁死，而不需要起
-//! 网络或 mock 一整个 HTTP 客户端。
+//! 产出是一个**纯数据**的 [`PreparedRequest`]，由调用方经
+//! [`crate::http::HttpTransport`] 去发（Stage 1 是基线的 Dio）。这样请求
+//! 的形状可以被 fixture 锁死，而不需要起网络或 mock 一整个 HTTP 客户端。
 
 use bili_domain::video::VideoType;
 
@@ -10,7 +10,7 @@ use crate::http::Idempotency;
 use bili_protocol::risk::{self, RiskTokens};
 use bili_protocol::wbi;
 
-/// 接口路径常量。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径常量。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     /// 视频详情（WBI 签名版）。
     pub const VIDEO_DETAIL: &str = "/x/web-interface/wbi/view";
@@ -90,7 +90,7 @@ pub struct PlayUrlParams {
     /// 走降级接口。
     ///
     /// 基线只在 PGC 返回 `arc.is_drm == true` 时重试一次（见
-    /// `lib/http/video.dart`）：DRM 内容在主接口拿不到可播放流，降级接口
+    /// `v0.1.0:lib/http/video.dart`）：DRM 内容在主接口拿不到可播放流，降级接口
     /// 能给出非 DRM 的那一份。降级时整组 `biz_type`/`scene`/`from_client`
     /// /`drm_tech_type`/`app_id` 都要去掉——它们是主接口（playview）的
     /// 入参，降级接口不认。
@@ -201,7 +201,7 @@ pub fn play_url(
     put("fnver", "0".to_owned());
     put("voice_balance", i32::from(params.voice_balance).to_string());
     put("gaia_source", risk::GAIA_SOURCE.to_owned());
-    // Dart 的 `true.toString()` 是 "true"，签名覆盖的也是这个字面量，
+    // 基线的 `true.toString()` 是 "true"，签名覆盖的也是这个字面量，
     // 不能写成 1。
     put("isGaiaAvoided", "true".to_owned());
     put("web_location", risk::WEB_LOCATION.to_string());
@@ -274,7 +274,7 @@ pub struct PreparedWrite {
 /// 两种都是真实存在的形态，**不能统一**（ADR-013 决策一）：调用点显式写
 /// `Headers.formUrlEncodedContentType` 的是表单，没写的那些吃的是 dio
 /// 的默认值——`BaseOptions` 里没设 `contentType`，于是默认 JSON
-/// （`lib/http/init.dart`）。`roomEntryAction` 正是后者。
+/// （`v0.1.0:lib/http/init.dart`）。`roomEntryAction` 正是后者。
 #[derive(Debug, Clone, PartialEq)]
 pub enum WriteBody {
     /// `application/x-www-form-urlencoded`。
@@ -329,7 +329,7 @@ pub enum CsrfIn {
     Query,
     /// 同时补入表单体的 `csrf` 与 `csrf_token`，不动查询串。
     ///
-    /// 这是**消息中心一整片接口的形态**（`lib/http/msg.dart` 里的
+    /// 这是**消息中心一整片接口的形态**（`v0.1.0:lib/http/msg.dart` 里的
     /// `delMsgfeed`、`msgSetNotice`、`setMsgDnd`、`setPushSs`……）：同一个
     /// token 在体里出现两次，字段名不同。看起来像冗余，但两个都得给——
     /// 少了 `csrf_token` 服务端回 `-111`，与完全不带时的表现一样。

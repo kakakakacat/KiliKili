@@ -1,9 +1,9 @@
 //! 评论区写操作的规则（#386）：点赞 / 点踩后的本地状态、长按菜单里哪几项
 //! 出现、举报理由表、回复楼中楼时正文的前缀。
 //!
-//! 这些原来散在 Flutter 的评论组件里（`zan_grpc.dart`、`reply_item_grpc.dart`
+//! 这些原来散在基线的评论组件里（`zan_grpc.dart`、`reply_item_grpc.dart`
 //! 的 `_morePanel`、`report.dart` 的 `ReportOptions.commentReport`、
-//! `reply_new/view.dart`）。两个宿主（Flutter、Slint）都要同一套，所以下沉到
+//! `reply_new/view.dart`）。换宿主也要同一套，所以下沉到
 //! 这里；文案（「点赞成功」之类）仍在宿主。
 //!
 //! 请求本身在 `bili_api::reply_write`。

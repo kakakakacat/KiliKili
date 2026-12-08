@@ -1,6 +1,6 @@
 //! 未登录会话：匿名设备标识（`buvid3` / `buvid4`）与 WBI 的 mixin key。
 //!
-//! Flutter 那边对应 `AnonymousAccount._getBuvid` 与 `WbiSign.getWbiKeys`。
+//! 基线那边对应 `AnonymousAccount._getBuvid` 与 `WbiSign.getWbiKeys`。
 //!
 //! - **buvid3 / buvid4** 持久化在凭据存储里（#407，`crate::credentials`）：
 //!   第一次运行时向 spi 取一次并存下，之后每次启动直接用存下的，服务端看到的
@@ -37,7 +37,7 @@ use bili_domain::account::Account;
 
 use crate::credentials::{CredentialStore, fp};
 
-/// 调用点用到的接口串：Dart `Api.*` 的**原值**（`bili_domain::account` 的
+/// 调用点用到的接口串：基线 `Api.*` 的**原值**（`bili_domain::account` 的
 /// 接口表按原值整串比对，有的带主机）。按它们查出该用哪个账号；与基线同一
 /// 张表，测试里钉住每一条落在哪个槽位。标了 `allow(dead_code)` 的那几条，
 /// 调用点与同槽位的另一条共用一个上下文（例如推荐页六种列表共用 [`HOT`]），

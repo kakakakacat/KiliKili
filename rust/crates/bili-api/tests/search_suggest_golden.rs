@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 #[test]
-fn search_suggestions_match_dart_model() {
+fn search_suggestions_match_baseline_model() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/search_suggest");
     let mut raws: Vec<_> = fs::read_dir(dir)
         .expect("fixture directory exists")
@@ -24,7 +24,7 @@ fn search_suggestions_match_dart_model() {
             .replace(".raw.json", ".normalized.json");
         let body = fs::read_to_string(&raw).expect("raw fixture readable");
         let expected: serde_json::Value = serde_json::from_str(
-            &fs::read_to_string(expected).expect("Dart-generated golden exists"),
+            &fs::read_to_string(expected).expect("baseline-generated golden exists"),
         )
         .expect("golden is JSON");
         let actual = bili_api::search_suggest::parse(&body).expect("valid fixture parses");

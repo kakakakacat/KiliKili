@@ -4,14 +4,14 @@
 //!
 //! ## 期望值的来历
 //!
-//! 与 `reply_filter_golden` 同一条链：期望值是**人写的**，判据在 Dart
-//! 那一侧——`test/services/rust/reply_richtext_parity_test.dart` 逐行转写
-//! 了迁移前 `reply_item_grpc.dart` 的 `_buildMessage`，用真正的 Dart
-//! `RegExp` 与 `splitMapJoin` 跑同一份文件。期望值与基线不符时它会红。
+//! 与 `reply_filter_golden` 同一条链：期望值是**人写的**，判据在基线
+//! 那一侧——`v0.1.0:test/services/rust/reply_richtext_parity_test.dart` 逐行转写
+//! 了迁移前 `reply_item_grpc.dart` 的 `_buildMessage`，用基线真正的
+//! `RegExp` 与 `splitMapJoin` 跑同一份文件。当时期望值与基线不符它会红。
 //!
 //! 单看本测试只是「Rust 跟一份 Rust 也在用的文件自洽」，两侧合起来才构成
-//! 对照。Dart 那一侧是**一次性**的（ADR-011 决策五）：行为在 Phase 2 真机
-//! 回归里确认过之后可以删，本文件与 fixture 长期留下。
+//! 对照。基线那一侧是**一次性**的（ADR-011 决策五），已随旧实现一起
+//! 删除（#454）；本文件与 fixture 长期留下。
 //!
 //! ## 比较哪些字段
 //!
@@ -164,7 +164,7 @@ fn segments_match_the_fixture() {
     }
 }
 
-/// fixture 里标了 `baseline_order_dependent` 的用例在 Dart 侧会被跳过。
+/// fixture 里标了 `baseline_order_dependent` 的用例在基线那一侧曾被跳过。
 /// 这条测试守住「别把它们标得到处都是」：它们是**已知的行为变更**，不是
 /// 对不上就加一个标记的后门。
 #[test]

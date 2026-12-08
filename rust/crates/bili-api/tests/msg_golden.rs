@@ -1,7 +1,7 @@
 //! 消息中心与私信设置的 golden 快照（S12 / issue #63）。
 //!
 //! 对照机制同 ADR-011 决策五：本测试冻结 Rust 的解析结果，
-//! `test/services/rust/msg_parity_test.dart` 用迁移前那批 `fromJson` 的
+//! `v0.1.0:test/services/rust/msg_parity_test.dart` 用迁移前那批 `fromJson` 的
 //! 逐行转写解析同一份 raw，与快照逐字段比对。
 //!
 //! ## fixture 全部是手工构造的
@@ -101,9 +101,9 @@ fn sys_notify_matches_the_frozen_snapshot() {
 /// 快照里多一个 `badge`。
 ///
 /// 它不是解析出来的字段，是红点的求和规则（基线写在
-/// `lib/pages/main/controller.dart`，按 AGENTS.md §2 下沉到
+/// `v0.1.0:lib/pages/main/controller.dart`，按 AGENTS.md §2 下沉到
 /// [`bili_domain::msg::SingleUnread::badge_count`]）。放进快照是为了让
-/// Dart 侧的 parity 能直接对着基线那段加法比——否则那条规则在跨语言这
+/// 基线侧的 parity 能直接对着基线那段加法比——否则那条规则在迁移这
 /// 一层就没有任何东西守着。
 #[test]
 fn single_unread_matches_the_frozen_snapshot() {

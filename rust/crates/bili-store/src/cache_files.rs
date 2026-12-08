@@ -1,4 +1,4 @@
-//! 缓存目录的大小统计与清除（#611，基线 `lib/utils/cache_manager.dart`）。
+//! 缓存目录的大小统计与清除（#611，基线 `v0.1.0:lib/utils/cache_manager.dart`）。
 //!
 //! 只做文件系统这一层；统计哪些目录、清哪些在 `bili_core::cache_rules`
 //! （`bili_core` 不碰 IO，宿主又不该自己写遍历），宿主只给出目录在哪。

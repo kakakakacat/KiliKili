@@ -1,5 +1,5 @@
-//! WebDAV 设置（#626，设置首页第 [`CATEGORY`] 类；对应 Flutter
-//! `WebDavSettingPage` 与 `WebDav`，lib/pages/webdav/）。
+//! WebDAV 设置（#626，设置首页第 [`CATEGORY`] 类；对应基线
+//! `WebDavSettingPage` 与 `WebDav`，v0.1.0:lib/pages/webdav/）。
 //!
 //! - **输入框**：地址、用户、密码（默认隐藏，右边按钮显隐）、路径，打开时按
 //!   设置填（`webdavUri` / `webdavUsername` / `webdavPassword` /

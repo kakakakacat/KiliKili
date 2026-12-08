@@ -5,7 +5,7 @@
 //! `bili_domain::player_gesture`，这里只记这次滑动的起点、调播放器、写提示。
 //!
 //! 亮度要调屏幕亮度的平台接口，桌面没有，Android / iOS 宿主还没做，所以
-//! 现在 `has_brightness` 恒为假：左侧竖滑和 Flutter 桌面一样调音量。
+//! 现在 `has_brightness` 恒为假：左侧竖滑和基线桌面一样调音量。
 
 use std::cell::RefCell;
 
@@ -41,7 +41,7 @@ fn prefs() -> GesturePrefs {
     GesturePrefs::from_settings(&crate::store::current_settings())
 }
 
-/// 手指按下。贴边按下的不算滑动（让给系统手势），同 Flutter 移动端。
+/// 手指按下。贴边按下的不算滑动（让给系统手势），同基线移动端。
 pub(super) fn pan_start(x: f32, y: f32, width: f32, height: f32) {
     let (x, y, w, h) = (
         f64::from(x),
@@ -82,7 +82,7 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
         if pan.kind == Some(PanKind::Seek) {
             pan.seek_ms = with_core(|c| i64::try_from(c.position_ms).unwrap_or(0));
         }
-        // 判定这一下只定类别，不动（同 Flutter：判出来的那次 update 直接 return）。
+        // 判定这一下只定类别，不动（同基线：判出来的那次 update 直接 return）。
         return pan.kind.is_some();
     };
     match kind {
@@ -136,7 +136,7 @@ fn seek_move(pan: &mut Pan, x: f64, y: f64, dx: f64) {
     if duration_ms <= 0 {
         return;
     }
-    // 离开取消区后从当前播放位置接着算（同 Flutter：`seekToPos ?? 当前位置`）。
+    // 离开取消区后从当前播放位置接着算（同基线：`seekToPos ?? 当前位置`）。
     let current = pan.seek_ms.unwrap_or(position_ms);
     let scale = player_gesture::slide_scale_ms(&pan.prefs, duration_ms);
     let target = player_gesture::seek_target_ms(current, dx, w, scale, duration_ms);

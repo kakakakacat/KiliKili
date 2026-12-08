@@ -1,4 +1,4 @@
-//! 内置网页页（#661，EPIC #357 模块 11），对应 Flutter `lib/pages/webview/view.dart`。
+//! 内置网页页（#661，EPIC #357 模块 11），对应基线 `v0.1.0:lib/pages/webview/view.dart`。
 //!
 //! 平台方案（仓库所有者授权自选，PR 与 issue 里留了复核说明）：
 //!

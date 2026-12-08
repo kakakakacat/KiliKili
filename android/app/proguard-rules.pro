@@ -1,2 +1,0 @@
--keep class io.github.kakacat.kilikili.AndroidHelper { public *; }
--keep class io.github.kakacat.kilikili.AndroidHelper$ToDart { public *; }

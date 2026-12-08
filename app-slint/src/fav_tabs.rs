@@ -1,7 +1,7 @@
 //! 收藏页的其余六个标签：追番、追剧、专栏、笔记、话题、课堂（#426，EPIC #351
 //! 模块 5）。
 //!
-//! 对应 Flutter `lib/pages/fav/{pgc,article,note,topic,cheese}/`。接口都在
+//! 对应基线 `v0.1.0:lib/pages/fav/{pgc,article,note,topic,cheese}/`。接口都在
 //! Rust（`bili_api::fav` 的列表与写操作、`bili_api::video_write` 的追番状态），
 //! 卡片说明行与笔记删除用的 id 在 `bili_domain::mine`；这里只管什么时候取、
 //! 把结果摆到界面上。
@@ -44,7 +44,7 @@ use crate::{AppWindow, FavTabCard, FavTabs, FeedPhase, FooterPhase};
 /// 追番状态「想看 1 / 在看 2 / 看过 3」的文案，按状态值减一取。
 ///
 /// 留在宿主：这是三条文案加上基线对话框的摆放顺序（见 [`FOLLOW_MENU`]），
-/// 不是判定；Flutter 那份在 `showPgcFollowDialog` 与追番列表底栏，同为界面
+/// 不是判定；基线那份在 `showPgcFollowDialog` 与追番列表底栏，同为界面
 /// 字面量。
 const FOLLOW_NAMES: [&str; 3] = ["想看", "在看", "看过"];
 
@@ -790,7 +790,7 @@ fn clicked(i: i32) {
         Some((kind, entry))
     })
     .flatten();
-    // 话题用话题 id，收藏专栏用 opus_id；沿用 Flutter 各自的入口类型。
+    // 话题用话题 id，收藏专栏用 opus_id；沿用基线各自的入口类型。
     if let Some((_, Some(Entry::Topic(t)))) = &open {
         if let Some(id) = t.id {
             crate::topic::open(&id.to_string(), t.name.as_deref().unwrap_or_default());

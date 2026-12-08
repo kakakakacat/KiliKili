@@ -6,9 +6,15 @@
 每次因上游协议变化而改动协议实现，都在此记一行，并重新生成全部
 fixture（它们带有同一个版本号，对不上时 golden 测试会失败）。
 
+> **2026-12-08（#454）**：Flutter 已从仓库删除。下文提到的 Dart 基线、
+> `tool/fixture-gen/*.dart` 生成器与 `test/**/*_test.dart` 对照测试都已不在工作树里，
+> 是当时的记录；要看原文件用 `git show v0.1.0:<路径>`（v0.1.0 之后才加的，用删除前的
+> 提交 `030ec0ca1:<路径>`）。Rust 侧冻结的 fixture 与 golden 测试全部保留、继续生效。
+> 「上游的 `lib/...`」指上游 PiliPlus 仓库，不受影响。
+
 | 版本 | 日期 | 变更 | 来源 |
 | --- | --- | --- | --- |
-| 1 | 2026-11-10 | 初始快照：WBI 签名（`w_rid`/`wts`、`mixinKeyEncTab` 重排表）、nav 取 key 与按日缓存、playurl 请求面（`fnval=4048`、`fourk`、`fnver`、`voice_balance`、`gaia_source=pre-load`、`isGaiaAvoided=true`、`web_location=1315873`、`dm_img_list`/`dm_img_str`/`dm_cover_img_str`/`dm_img_inter`、PGC/PUGV 的 `biz_type`/`scene`/`from_client`/`drm_tech_type`/`app_id` 及其降级分支） | 基线 `lib/utils/wbi_sign.dart`、`lib/http/video.dart`（issue #7） |
+| 1 | 2026-11-10 | 初始快照：WBI 签名（`w_rid`/`wts`、`mixinKeyEncTab` 重排表）、nav 取 key 与按日缓存、playurl 请求面（`fnval=4048`、`fourk`、`fnver`、`voice_balance`、`gaia_source=pre-load`、`isGaiaAvoided=true`、`web_location=1315873`、`dm_img_list`/`dm_img_str`/`dm_cover_img_str`/`dm_img_inter`、PGC/PUGV 的 `biz_type`/`scene`/`from_client`/`drm_tech_type`/`app_id` 及其降级分支） | 基线 `v0.1.0:lib/utils/wbi_sign.dart`、`v0.1.0:lib/http/video.dart`（issue #7） |
 
 ## 新增覆盖面不计入版本号
 
@@ -21,20 +27,21 @@ fixture（它们带有同一个版本号，对不上时 golden 测试会失败�
 有协议变更时，反而更难从历史里看出哪一次是真的。
 
 新增的协议面各自带 fixture 与 golden 测试，按 ADR-008 决策三由 Dart 基线
-产出期望值：
+产出期望值（#454 之后本仓库没有 Dart 基线，新增协议面的期望值要由另一份独立实现——
+例如独立脚本或对照上游 PiliPlus 源码手算——产出，表里「生成器」一栏照填）：
 
 | 协议面 | 加入于 | 生成器 | 测试 |
 | --- | --- | --- | --- |
 | gRPC metadata（设备/locale/network/fawkes）与弹幕/字幕 unary 请求面 | 2026-11-13，issue #133 | 迁移前 `2705b39d6` 的 protobuf.dart 编码（占位凭据） | `bili-api/tests/grpc_metadata.rs`、`grpc_fetch.rs` |
-| APP 签名（`appkey`/`ts`/`sign`） | 2026-11-11，S11a 第一批 / issue #61 | `tool/fixture-gen/app_sign_fixture.dart` | `bili-protocol/tests/app_sign_golden.rs` |
-| BV 号 ↔ av 号编码（58 进制字母表、两次换位、异或掩码） | 2026-11-13，S4 / issue #54 | `tool/fixture-gen/bvid_fixture.dart` | `bili-protocol/tests/bvid_golden.rs` |
+| APP 签名（`appkey`/`ts`/`sign`） | 2026-11-11，S11a 第一批 / issue #61 | `v0.1.0:tool/fixture-gen/app_sign_fixture.dart` | `bili-protocol/tests/app_sign_golden.rs` |
+| BV 号 ↔ av 号编码（58 进制字母表、两次换位、异或掩码） | 2026-11-13，S4 / issue #54 | `v0.1.0:tool/fixture-gen/bvid_fixture.dart` | `bili-protocol/tests/bvid_golden.rs` |
 | 直播取流请求面（`protocol`/`format`/`codec`/`ptype`/`dolby`/`panorama`/`web_location`） | 2026-11-11，S11a 第二批 / issue #61 | 无独立生成器，核对方向相反，见下 | `bili-api/tests/live_golden.rs::room_play_info_request_matches_the_frozen_snapshot` |
 | 直播剩余三条签名接口的请求面（搜索的 APP 参数集；屏蔽设置与贡献榜的 WBI 参数集，各带一个 `web_location=444.8`） | 2026-11-11，S11a 第三批 / issue #61 | 同上 | `bili-api/tests/live_golden.rs::signed_requests_match_the_frozen_snapshot` |
 | 图片上传的 multipart 请求面（两条接口的文件字段名不同：`file` / `file_up`；`category`/`biz` 可省时整条不发；csrf 进表单字段） | 2026-11-23，ADR-015 / issue #193 | 无独立生成器，核对方向相反，见下 | `bili-api/src/upload.rs` 的六条单测 |
 | 专栏计数的 WBI 参数集（`mobi_app=pc`、`from=web`、`gaia_source=main_web` 三个固定参数一并进签名） | 2026-11-23，S5 续单第一批 / issue #150 | 无独立生成器，核对方向相反，见下 | `bili-api/src/dynamic.rs` 的 `article_info_request_signs_the_three_fixed_params` |
-| 登录请求面：设备号（16 随机字节 + 7 字节 BCD 本地时间 + 8 随机字节 + 和校验）、`login_session_id`（md5(buvid+毫秒)）、密码与 `dt` 的 RSA PKCS#1 v1.5 加密及 `dt` 多出的一层百分号编码 | 2026-11-16，S14 / issue #65 | 无独立生成器，核对方向相反，见下 | `bili-protocol/src/login_ids.rs`、`login_crypto.rs` 的单测，`bili-api/tests/login_golden.rs`，`test/services/rust/login_parity_test.dart` |
+| 登录请求面：设备号（16 随机字节 + 7 字节 BCD 本地时间 + 8 随机字节 + 和校验）、`login_session_id`（md5(buvid+毫秒)）、密码与 `dt` 的 RSA PKCS#1 v1.5 加密及 `dt` 多出的一层百分号编码 | 2026-11-16，S14 / issue #65 | 无独立生成器，核对方向相反，见下 | `bili-protocol/src/login_ids.rs`、`login_crypto.rs` 的单测，`bili-api/tests/login_golden.rs`，`v0.1.0:test/services/rust/login_parity_test.dart` |
 | Slint 搜索结果请求头（搜索域名 origin / referer、浏览器 UA，覆盖默认匿名头） | 2026-11-29，issue #364 | 对照 Flutter `RustSearch._searchHeaders`；搜索词用脱敏样例 | `bili-api/src/search.rs::result_headers_replace_default_identity` |
-| 投屏取流 `/x/tv/playurl` 的 APP 参数集（`access_key` 与 `mobile_access_key` 同值成对出现、`is_proj=1`、`fourk=1`、`protocol=0`、`qn` 缺省 80、UGC/PGC 的 `object_id`/`playurl_type` 二选一） | 2026-11-30，issue #390 | 独立 Python 算签名期望（`tests/fixtures/tv_play_url/request.json`） | `bili-api/tests/tv_play_url_golden.rs`、`test/services/rust/tv_play_url_parity_test.dart` |
+| 投屏取流 `/x/tv/playurl` 的 APP 参数集（`access_key` 与 `mobile_access_key` 同值成对出现、`is_proj=1`、`fourk=1`、`protocol=0`、`qn` 缺省 80、UGC/PGC 的 `object_id`/`playurl_type` 二选一） | 2026-11-30，issue #390 | 独立 Python 算签名期望（`tests/fixtures/tv_play_url/request.json`） | `bili-api/tests/tv_play_url_golden.rs`、`030ec0ca1:test/services/rust/tv_play_url_parity_test.dart`（已随 #454 删除） |
 
 APP 签名与 WBI 是两套，差异（盐、时间字段、签名字段、值的编码口径）列在
 `bili-protocol/src/app_sign.rs` 的模块文档里。两者在当前参数集上碰巧同
@@ -63,7 +70,7 @@ APP 签名与 WBI 是两套，差异（盐、时间字段、签名字段、值�
 **冻结的基线快照**，不再跟着上游走。
 
 **同步上游时要手动比对取流参数**：上游若增删了 `fnval` / `fourk` /
-`gaia_source` 之类，CI 不会红，只有服务端的风控画像会变。比对位置是上游的
+`gaia_source` 之类，CI 不会红，只有服务端的风控画像会变。比对位置是上游 PiliPlus 的
 `lib/http/video.dart::videoUrl` 与 `rust/crates/bili-api/src/request.rs` 的
 `play_url`。
 

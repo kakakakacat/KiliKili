@@ -1,8 +1,8 @@
 //! 空间头部三个榜的判定（#467，EPIC #352 模块 6）：充电排行、大航海舰队与
 //! 粉丝勋章墙。
 //!
-//! 两个宿主（Flutter `UpowerRankPage` / `MemberGuard` / `MedalWall` 与 Slint
-//! `space_rank`）共用；接口在 `bili_api::space::{fetch_upower_rank,
+//! 基线是 `UpowerRankPage` / `MemberGuard` / `MedalWall`，调用方是
+//! Slint 的 `space_rank`；接口在 `bili_api::space::{fetch_upower_rank,
 //! fetch_member_guard}` 与 `bili_api::live::fetch_medal_wall`。这里只放「显示
 //! 哪些档位、什么时候到底、前三名怎么拆、头像框用哪张、点了去哪」这类判定，
 //! 颜色与排版留给宿主。

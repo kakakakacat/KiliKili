@@ -1,5 +1,5 @@
-# 独立于上游的五个 Flutter workflow，避免同步上游时产生冲突。
-# Rust 接入 Flutter 构建后再考虑是否合并（见 issue #5 / RUST-004）。
+# rust/ 这个 cargo workspace 的检查与交叉编译。Slint 宿主 app-slint/ 是另一个
+# workspace，由 app-slint.yml 管。
 name: Rust
 
 on:
@@ -101,7 +101,7 @@ jobs:
         run: cargo build --target ${{ matrix.target }} --release
 
   # Apple 与 Android：只在手动 dispatch 时跑，理由见上。
-  # 建议的使用时机：改动触及 FFI/桥接层、升级 FRB 或工具链、发版前。
+  # 建议的使用时机：改动触及平台相关代码、升级依赖或工具链、发版前。
   cross-build-dispatch:
     name: cross-build ${{ matrix.target }} (manual)
     if: inputs.cross_build == true
@@ -126,14 +126,15 @@ jobs:
         run: rustup target add ${{ matrix.target }}
 
       # rustup target 只提供标准库，不提供链接器与 C 编译器。
-      # FRB 依赖链含 C 代码（cc-rs），交叉编译到 Android 必须用 NDK 的
+      # 依赖链含 C 代码（cc-rs），交叉编译到 Android 必须用 NDK 的
       # clang，否则报 `failed to find tool "aarch64-linux-android-clang"`。
       - name: Set up Android NDK
         if: endsWith(matrix.target, '-linux-android')
         id: ndk
         uses: nttld/setup-ndk@v1
         with:
-          # 与项目 android/app/build.gradle.kts 使用的 NDK 保持一致
+          # 这里只验 rust/ 能交叉编过；出包用的 NDK 钉在
+          # app-slint/android-build.sh（30.0.16248370），两者不必一致。
           ndk-version: r29
           # 不缓存：local-cache 恢复出的 NDK 是残缺的——包装脚本
           # aarch64-linux-android24-clang 还在，它要调用的 bin/clang 本体却

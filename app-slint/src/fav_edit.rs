@@ -1,6 +1,6 @@
 //! 新建 / 编辑收藏夹、收藏夹排序、收藏夹内容排序（#425，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `CreateFavPage`、`FavFolderSortPage`、`FavSortPage`。接口都在
+//! 对应基线 `CreateFavPage`、`FavFolderSortPage`、`FavSortPage`。接口都在
 //! Rust（`bili_api::fav` 的 `fav_folder_info_request` / `add_folder_request` /
 //! `edit_folder_request` / `sort_fav_folder_request` / `sort_fav_request`，
 //! 封面 `bili_api::upload::send_upload_image`），字段规则、长度上限、排序串在

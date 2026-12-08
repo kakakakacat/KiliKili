@@ -1,5 +1,5 @@
-//! 全屏 SuperChat 设置（#619，页号 [`PAGE`]；对应 Flutter `FullScreenSc`，
-//! `lib/pages/setting/pages/fullscreen_sc.dart`）。从「播放器设置」的「全屏
+//! 全屏 SuperChat 设置（#619，页号 [`PAGE`]；对应基线 `FullScreenSc`，
+//! `v0.1.0:lib/pages/setting/pages/fullscreen_sc.dart`）。从「播放器设置」的「全屏
 //! SuperChat 设置」进来。
 //!
 //! 顶栏开关（`enableFullScreenSC`）、不透明度与缩放（0.1–1，松手时按两位小数存，

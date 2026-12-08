@@ -3,7 +3,7 @@
 //! 来源有两处，形态不同：`DmView` 的 protobuf（本实体的直接来源）与
 //! 视频详情 JSON 里的 `subtitle.subtitles`。基线的 `Subtitle` 类同时
 //! 承载两者，于是每个字段都是可空的——而从 protobuf 来的那条路径上，
-//! proto3 的零值保证了它们**不会**是 null（`lib/grpc/dm.dart` 的
+//! proto3 的零值保证了它们**不会**是 null（`v0.1.0:lib/grpc/dm.dart` 的
 //! `dmViewToSubtitle` 逐字段取值，取不到就是空串 / 0）。
 //!
 //! 因此这里是非空字段：可空性应当描述数据的真实形态，而不是沿用一个
@@ -42,12 +42,12 @@ pub struct SubtitleCue {
 
 /// 按基线 `Subtitle.compareTo` 的顺序排序。
 ///
-/// 规则（`lib/models_new/video/video_play_info/subtitle.dart`）：
+/// 规则（`v0.1.0:lib/models_new/video/video_play_info/subtitle.dart`）：
 /// 1. `lan` 含 `zh` 的排前面
 /// 2. 其次非 AI 排前面
 /// 3. 否则视为相等，**保持原有相对顺序**
 ///
-/// 第 3 条要求排序稳定。Rust 的 `sort_by` 稳定；Dart 的 `List.sort` 只在
+/// 第 3 条要求排序稳定。Rust 的 `sort_by` 稳定；基线的 `List.sort` 只在
 /// 元素少于 32 个时稳定（底层走插入排序），超过则是双轴快排。一个视频
 /// 的字幕轨是个位数，不会触到那条边界——但如果哪天触到了，差异会表现为
 /// 「同语言的两条字幕顺序偶尔不同」，记在这里省得重新查一遍。

@@ -1,6 +1,6 @@
 //! UP 主空间「投稿」里的专栏、图文、音频、漫画（#464，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `MemberArticle` / `MemberOpus` / `MemberAudio` / `MemberComic`。
+//! 对应基线 `MemberArticle` / `MemberOpus` / `MemberAudio` / `MemberComic`。
 //! 由 [`crate::space_video`] 在二级标签切到这四个之一时经 [`show`] 交过来；列表按
 //! （mid, 标签）缓存最近几份（同投稿视频，基线 keep-alive）。
 //!

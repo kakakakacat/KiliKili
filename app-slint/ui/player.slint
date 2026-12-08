@@ -337,7 +337,7 @@ export component VideoPlayer inherits Rectangle {
 
     // 单击 / 双击互斥（#723）：Slint 的 `double-clicked` 之前两次 `clicked` 照样
     // 触发，所以自己判——第一次点按后启动这个计时器，窗口内再按下算双击并取消
-    // 单击，窗口过去才发单击（同 Flutter `DoubleTapGestureRecognizer`）。
+    // 单击，窗口过去才发单击（同基线 `DoubleTapGestureRecognizer`）。
     tap-timer := Timer {
         interval: Player.double-tap-ms * 1ms;
         running: false;
@@ -395,7 +395,7 @@ export component VideoPlayer inherits Rectangle {
     }
 
     long-timer := Timer {
-        // Flutter `LongPressGestureRecognizer` 的默认时长。
+        // 基线 `LongPressGestureRecognizer` 的默认时长。
         interval: 500ms;
         running: false;
         triggered => {
@@ -486,7 +486,7 @@ export component VideoPlayer inherits Rectangle {
             }
             // 带修饰键的留给全局（Alt+← 是返回）。
             if !event.modifiers.alt && !event.modifiers.control && !event.modifiers.meta {
-                // 对齐 Flutter 桌面版（player_focus.dart）的单击行为；它长按 ← / →
+                // 对齐基线桌面版（player_focus.dart）的单击行为；它长按 ← / →
                 // 连续快退 / 倍速播放，这里刻意没做：要按住计时、松开恢复，
                 // 等有人要再补。
                 if event.text == Key.LeftArrow || event.text == Key.RightArrow {
@@ -657,7 +657,7 @@ export component VideoPlayer inherits Rectangle {
                 }
             }
 
-            // 投屏（#391）：拿到流之后才出现（Flutter 的顶栏按钮同样要先有
+            // 投屏（#391）：拿到流之后才出现（基线的顶栏按钮同样要先有
             // 视频信息）。
             if Player.phase == PlayerPhase.ready && !Player.live: IconButton {
                 y: (parent.height - self.height) / 2;

@@ -2,7 +2,7 @@
 //!
 //! 规则照搬基线 `dlna_dart` 0.1.2 的 `DeviceInfoParser` 与
 //! `DLNADevice.controlURL`，外加 KiliKili 自己的乐播兼容（原
-//! `lib/utils/dlna_utils.dart`）。与基线的差别只有两处，都是放宽：
+//! `v0.1.0:lib/utils/dlna_utils.dart`）。与基线的差别只有两处，都是放宽：
 //!
 //! - 文本一律去首尾空白（基线只对 `URLBase` 去）。有的盒子把 `controlURL`
 //!   换行缩进着写，不去的话拼出来的地址带换行，请求必然失败。
@@ -126,10 +126,10 @@ const LEBO_PREFIX: &str = "_urn:schemas-upnp-org:service:";
 
 /// 把 `controlURL` 相对 `URLBase` 解析成绝对地址。
 ///
-/// **乐播兼容**（原 `lib/utils/dlna_utils.dart`，上游 #3507）：乐播的旧固件
+/// **乐播兼容**（原 `v0.1.0:lib/utils/dlna_utils.dart`，上游 #3507）：乐播的旧固件
 /// 把 `controlURL` 写成 `_urn:schemas-upnp-org:service:AVTransport_control`
 /// 这种没有斜杠的形状。按 RFC 3986 它会被当成一个 scheme 为 `_urn` 的绝对
-/// URI（Dart 直接抛 FormatException），而设备的本意是相对路径，所以补成
+/// URI（基线直接抛 FormatException），而设备的本意是相对路径，所以补成
 /// `./_urn:...` 再解析。端口取设备自己报的 `URLBase`，不猜。
 #[must_use]
 pub fn resolve_control_url(url_base: &str, control_url: &str) -> Option<String> {
@@ -257,7 +257,7 @@ mod tests {
         );
     }
 
-    /// 原 `test/utils/dlna_utils_test.dart` 的三组用例，随兼容逻辑一起搬来。
+    /// 原 `v0.1.0:test/utils/dlna_utils_test.dart` 的三组用例，随兼容逻辑一起搬来。
     #[test]
     fn lebo_control_url_is_treated_as_relative_path() {
         for service in ["AVTransport", "RenderingControl"] {

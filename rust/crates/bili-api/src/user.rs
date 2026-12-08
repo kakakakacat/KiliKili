@@ -24,7 +24,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::{CsrfIn, PreparedRequest, PreparedWrite, WriteBody};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     pub const USER_INFO: &str = "/x/web-interface/nav";
     pub const USER_STAT_OWNER: &str = "/x/web-interface/nav/stat";
@@ -84,7 +84,7 @@ pub fn user_stat_owner_request() -> PreparedRequest {
 /// - 等级那四个在 [`LevelInfoDto`] 里，全部放宽，理由见那里。
 ///
 /// 基线 `UserInfoData.fromJson` 读 25 个字段，这里只映射九个；其余 17 个
-/// 全 `lib/` 没有消费者（见 #57 的迁移说明）。「基线读过、Rust 没映射」
+/// 全 `v0.1.0:lib/` 没有消费者（见 #57 的迁移说明）。「基线读过、Rust 没映射」
 /// 不构成类型风险——没映射的字段 serde 根本不碰。
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -212,7 +212,7 @@ pub async fn fetch_user_stat<T: HttpTransport>(
 
 /// 把登录用户信息序列化成一段 JSON，供宿主存盘。
 ///
-/// 基线用 Hive 适配器把 `UserInfoData` 整个对象存进去；迁移之后导出结构是
+/// 基线用存储适配器把 `UserInfoData` 整个对象存进去；迁移之后导出结构是
 /// 不可变的 typed 值，适配器无从生成，缓存改存 JSON（S7 #57）。序列化在
 /// 这一侧，是为了让**存盘格式只有 Rust 知道**——两边各自拼键名的话，
 /// 加一个字段就会出现一方写、另一方读不到的静默不一致。
@@ -225,9 +225,7 @@ pub fn serialize_user_info_cache(info: &UserInfo) -> Option<String> {
 
 /// 把存盘的 JSON 解回登录用户信息。
 ///
-/// 解不出来返回 `None`，调用方当作「没有缓存」。旧版本留下的是 Hive 的
-/// 二进制帧而不是 JSON，走到这里同样是 `None`——那正是要的降级行为：
-/// 首屏空一下，等 nav 回来。
+/// 解不出来返回 `None`，调用方当作「没有缓存」：首屏空一下，等 nav 回来。
 #[must_use]
 pub fn parse_user_info_cache(json: &str) -> Option<UserInfo> {
     serde_json::from_str(json).ok()
@@ -408,7 +406,7 @@ pub async fn fetch_login_log<T: HttpTransport>(
 
 /// 实名信息的请求。**APP 签名**，不带 csrf。
 ///
-/// `access_key` 由 Dart 的账号体系传入；`appkey`/`ts`/`sign` 由
+/// `access_key` 由调用方按账号传入；`appkey`/`ts`/`sign` 由
 /// [`bili_protocol::app_sign`] 按协议补齐。appkey/appsec 同样由调用方给
 /// ——它们是「这次冒充哪个客户端」的一部分，不该在这里写死一份副本
 /// （与 `crate::search` / `crate::live` 的做法一致）。

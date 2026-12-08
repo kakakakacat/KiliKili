@@ -1,8 +1,8 @@
 //! SponsorBlock API：请求构造、状态码语义与到领域实体的映射。
 //!
 //! 这是第一条按 **typed 直连**迁移的路径（issue #64，样板），与之前七条
-//! 「Rust 解析 → JSON 字符串 → Dart 还原成模型」的路径形态不同：实体直接
-//! 以 typed 结构跨 FFI，Dart 侧的模型随之删除。
+//! 「Rust 解析 → JSON 字符串 → 基线还原成模型」的路径形态不同：实体直接
+//! 以 typed 结构跨 FFI，基线侧的模型随之删除（迁移期的记录）。
 //!
 //! ## 与 bilibili 接口的三点不同
 //!
@@ -15,7 +15,7 @@
 //! 3. **错误文案是协议的一部分**。上游 wiki 对每个状态码都给了确切含义
 //!    （400 参数错误、403 被自动审核拒绝、409 重复提交…），基线把这张表
 //!    写在 `SponsorBlock.getErrMsg` 里。表留在 Rust：它是对协议的理解，
-//!    不是界面措辞；`error_code` 仍带回 HTTP 状态码，Dart 要分支照样能分。
+//!    不是界面措辞；`error_code` 仍带回 HTTP 状态码，调用方要分支照样能分。
 
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::sponsor_block::submit::NewSegment;
@@ -29,7 +29,7 @@ use crate::request::PreparedRequest;
 /// 设置页改（设置项 `blockServer`，默认值同此）；设置页的「重置」写回这个值。
 pub const DEFAULT_BASE_URL: &str = "https://www.bsbsb.top";
 
-/// 接口路径。与基线 `lib/http/sponsor_block_api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/sponsor_block_api.dart` 保持一致。
 pub mod path {
     pub const SKIP_SEGMENTS: &str = "skipSegments";
     pub const USER_INFO: &str = "userInfo";

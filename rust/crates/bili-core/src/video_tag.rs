@@ -1,6 +1,6 @@
 //! 视频简介下方的标签行（#655）：标签上写什么、点了去哪。
 //!
-//! 对应基线 `lib/pages/video/introduction/ugc/view.dart` 的 `_buildTags`：
+//! 对应基线 `v0.1.0:lib/pages/video/introduction/ugc/view.dart` 的 `_buildTags`：
 //!
 //! - `bgm`：标签名里的第一个「发现」换成「♫ BGM：」，点了进音乐详情；
 //! - `topic`：前面加 `#`，点了进话题页；

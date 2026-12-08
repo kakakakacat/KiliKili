@@ -4,7 +4,7 @@
 //!
 //! 搜索接口把命中的关键词用 `<em class="keyword">…</em>` 包起来。拆成
 //! [`TitleSpan`] 是**对协议的理解**（ADR-011 决策二），放 Rust；而「命中
-//! 部分用什么颜色画」是界面，留 Dart。
+//! 部分用什么颜色画」是界面，留给宿主。
 //!
 //! 每个带富文本的实体同时给 `title_spans` 与 `title`：后者是前者拼接出
 //! 的纯文本。基线在几处各自拼过一遍（`SearchVideoItemModel.title`、
@@ -21,7 +21,7 @@
 //!
 //! 基线按 `type` 给出角标文案（课堂 / 直播 / 合作）并置 `isPugv` /
 //! `isLive`。那是界面措辞，本层只带回 `item_type` 与 `is_union_video`
-//! 这两个协议字段，由 Dart 决定画成什么。
+//! 这两个协议字段，由宿主决定画成什么。
 
 use serde::Serialize;
 
@@ -59,7 +59,7 @@ pub struct SearchSuggestion {
 ///
 /// 返回列表变没变——没变时宿主不必写存储（基线同样只在 `index != 0` 时写）。
 ///
-/// 存储本身留在宿主（Flutter 是 Hive，Slint 是自己的本地存储）：平台存储
+/// 存储本身留在宿主：平台存储
 /// 属于宿主的活（AGENTS.md §2），这里只放规则（#361）。
 pub fn record_search_history(history: &mut Vec<String>, word: &str) -> bool {
     match history.iter().position(|w| w == word) {
@@ -246,7 +246,7 @@ pub struct SearchPgcItem {
     ///
     /// 基线把它原样存成 `Map` 交给 UI（`item.mediaScore?['score']`）。
     /// 这里解成结构：形状是稳定的两个字段，而留成 JSON 串就等于把解析
-    /// 推回 Dart，正是本次迁移要去掉的东西。
+    /// 推回宿主。
     pub media_score: Option<MediaScore>,
     pub index_show: Option<String>,
 }
@@ -309,13 +309,13 @@ pub struct SearchAllResult {
     /// 赛事卡片。
     ///
     /// S9 迁搜索时这里是一个原始 JSON 串：`MatchContest` 当时还有一个
-    /// 未迁的生产者（`lib/http/match.dart`）。S15（#66）把那个生产者也
-    /// 迁了，于是按 ADR-011 决策六在这里展开成实体，Dart 侧那层绕路
-    /// （`lib/models/search/search_esports.dart`）随之删除。
+    /// 未迁的生产者（`v0.1.0:lib/http/match.dart`）。S15（#66）把那个生产者也
+    /// 迁了，于是按 ADR-011 决策六在这里展开成实体，原先那层绕路
+    /// （`v0.1.0:lib/models/search/search_esports.dart`）随之删除。
     pub esports: Vec<crate::match_info::MatchContest>,
 }
 
-/// 综合结果的展示顺序。Flutter 的 `SearchAllPanel.buildList` 先赛事、活动、
+/// 综合结果的展示顺序。基线 `SearchAllPanel.buildList` 先赛事、活动、
 /// 用户与代表作、番剧，最后视频；换宿主时这条顺序不能再写一遍。
 #[derive(Debug)]
 pub enum SearchAllEntry<'a> {
@@ -393,7 +393,7 @@ pub struct SearchTrendingItem {
     pub show_name: String,
     pub icon: Option<String>,
     pub show_live_icon: Option<bool>,
-    /// 基线把首个中点换成空格再展示。那是**排版**，留在 Dart，本层给原值。
+    /// 基线把首个中点换成空格再展示。那是**排版**，留在宿主，本层给原值。
     pub recommend_reason: Option<String>,
 }
 

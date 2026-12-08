@@ -1,8 +1,8 @@
 //! 缓存的统计、清除与超限清理规则（#611）。
 //!
-//! 基线在 `lib/utils/cache_manager.dart`（统计与清除）、
+//! 基线在 `v0.1.0:lib/utils/cache_manager.dart`（统计与清除）、
 //! `cached_network_image_ce` 的 `DefaultCacheManager._cleanupOldFiles`（超限
-//! 清理）和 `lib/utils/extension/num_ext.dart` 的 `formatSize`（大小的写法）。
+//! 清理）和 `v0.1.0:lib/utils/extension/num_ext.dart` 的 `formatSize`（大小的写法）。
 //! 目录遍历与删文件是 IO，在 `bili_store::cache_files`；这里只放规则。
 
 /// 「最大缓存大小」的默认值：1 GiB（基线 `Pref.maxCacheSize` 的 `1 << 30`）。
@@ -36,7 +36,7 @@ pub fn max_cache_size_from_mb(input: &str) -> Option<f64> {
 /// 大小的写法：逐级除以 1024，单位 `B K M G T P`，保留两位小数。
 ///
 /// 与基线 `formatSize` 一致：`0` 写作 `0.00B`，`1536` 写作 `1.50K`；两位小数
-/// 恰好落在 .5 上时进位（Dart `toStringAsFixed` 的行为，Rust 的 `{:.2}` 是
+/// 恰好落在 .5 上时进位（基线 `toStringAsFixed` 的行为，Rust 的 `{:.2}` 是
 /// 银行家舍入，`1152` 字节会差出 `1.12K` / `1.13K`）。
 #[must_use]
 pub fn format_size(bytes: f64) -> String {
@@ -143,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn format_size_matches_dart() {
+    fn format_size_matches_baseline() {
         assert_eq!(format_size(0.0), "0.00B");
         assert_eq!(format_size(1023.0), "1023.00B");
         assert_eq!(format_size(1024.0), "1.00K");

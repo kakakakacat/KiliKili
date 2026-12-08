@@ -1,7 +1,7 @@
 //! 离线缓存的选档（#644）：从一次取流结果定下「这一条下哪一档、哪条流、
 //! 哪个地址」。
 //!
-//! 基线在 `lib/http/download.dart` 的 `DownloadHttp.getVideoUrl`：有 DASH 就
+//! 基线在 `v0.1.0:lib/http/download.dart` 的 `DownloadHttp.getVideoUrl`：有 DASH 就
 //! 按条目的偏好画质 / 音质 `findTargetVideo` / `findTargetAudio`，再
 //! `getCdnUrl` 挑地址；没有 DASH 就取 `durl` 第一段。
 //!

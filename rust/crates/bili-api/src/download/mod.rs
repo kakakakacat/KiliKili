@@ -15,8 +15,8 @@
 //! 目录的读写在 `bili_store::download`。宿主只收快照与事件（[`engine::Event`]）
 //! 做绑定。
 //!
-//! 基线：`lib/services/download/download_service.dart`、
-//! `lib/services/download/download_manager.dart`、`lib/http/download.dart`。
+//! 基线：`v0.1.0:lib/services/download/download_service.dart`、
+//! `v0.1.0:lib/services/download/download_manager.dart`、`v0.1.0:lib/http/download.dart`。
 
 #[cfg(feature = "reqwest-transport")]
 pub mod engine;

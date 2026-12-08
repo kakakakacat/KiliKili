@@ -1,5 +1,6 @@
-//! 关于（#627，设置首页第 [`CATEGORY`] 类；对应 Flutter `AboutPage`，
-//! lib/pages/about/view.dart，与导入 / 导出对话框 lib/common/widgets/dialog/export_import.dart）。
+//! 关于（#627，设置首页第 [`CATEGORY`] 类；对应基线 `AboutPage`，
+//! v0.1.0:lib/pages/about/view.dart，与导入 / 导出对话框
+//! v0.1.0:lib/common/widgets/dialog/export_import.dart）。
 //!
 //! 界面是 ui/about_pane.slint，横屏在设置首页右栏、竖屏进分类二级页（同基线
 //! `showAppBar: false` / `/about`）。各行：
@@ -9,7 +10,7 @@
 //!   `bili_domain::link_route`，没有协议的补 `https://` 也在那里）。认不出、
 //!   还没迁移的页面照那边的提示。
 //! - **当前版本**：点了手动检查更新（[`crate::update_dialog::check`]），长按 /
-//!   右键复制版本号。版本只有版本名，没有 Flutter 的 `+versionCode`。
+//!   右键复制版本号。版本只有版本名，没有基线的 `+versionCode`。
 //! - **构建时间与 commit**：点了开 GitHub 上的这个提交，长按 / 右键复制 hash。
 //! - **Source Code / 基于 PiliPlus / 开源许可证 / 问题反馈**：用浏览器打开。
 //! - **打开受支持的链接**：只有 Android 有，进系统的「默认打开」设置
@@ -21,7 +22,7 @@
 //! - **导入 / 导出登录信息、设置**：选项框「导出至剪贴板 / 导出文件至本地 /
 //!   输入 / 从剪贴板导入 / 从本地文件导入」。JSON 形状、校验与改哪些数据全在
 //!   `bili_store::backup`（#613）：登录信息按 mid 并进凭据
-//!   （`import_flutter_accounts`），设置整份替换（与 WebDAV 恢复共用
+//!   （`import_accounts`），设置整份替换（与 WebDAV 恢复共用
 //!   `webdav::apply_json`）。剪贴板导入先预览格式化后的 JSON 再确认；「输入」
 //!   解析或导入失败时提示、框不关。
 //! - **导入 / 导出所有数据**：zip 数据包（`bili_store::archive`）。导出时选保存
@@ -373,7 +374,7 @@ fn import(t: Target, json: &Value) -> Result<(), String> {
 fn import_accounts(json: &Value) -> Result<(), String> {
     let session = with_state(|s| s.session.clone()).ok_or("设置页还没装好")?;
     let mut creds = session.credentials().snapshot();
-    let report = bili_store::import::import_flutter_accounts(&mut creds, &json.to_string())
+    let report = bili_store::import::import_accounts(&mut creds, &json.to_string())
         .map_err(|e| e.to_string())?;
     eprintln!(
         "[about] 导入登录信息：新增 {:?}、替换 {:?}",

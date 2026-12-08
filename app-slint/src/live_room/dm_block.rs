@@ -1,8 +1,8 @@
 //! 直播间⑥（#571）：直播弹幕屏蔽页（关键词 / 用户）。
 //!
-//! 对应 Flutter `lib/pages/live_dm_block/`（`LiveDmBlockPage` 与
+//! 对应基线 `v0.1.0:lib/pages/live_dm_block/`（`LiveDmBlockPage` 与
 //! `LiveDmBlockController`）和直播间底栏的「屏蔽」按钮
-//! （`lib/pages/live_room/widgets/bottom_control.dart`）。
+//! （`v0.1.0:lib/pages/live_room/widgets/bottom_control.dart`）。
 //!
 //! - **入口**：播放器底栏（直播模式）的「屏蔽」。调试构建不拦未登录，发布构建
 //!   未登录提示「账号未登录」（基线 `kDebugMode || isLogin`）。

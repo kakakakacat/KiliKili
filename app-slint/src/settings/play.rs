@@ -1,4 +1,4 @@
-//! 播放器设置（#618，对应 Flutter `lib/pages/setting/models/play_settings.dart`）。
+//! 播放器设置（#618，对应基线 `v0.1.0:lib/pages/setting/models/play_settings.dart`）。
 //!
 //! 设置项的有无、顺序、默认值、取值范围与平台显隐同基线。「倍速设置」与「全屏
 //! SuperChat 设置」两个子页（#619）在 [`super::speed`] 与 [`super::fs_sc`]。

@@ -5,7 +5,8 @@
 > **日期**：2026-11-10  
 > **原始项目**：https://github.com/bggRGjQaUbCoE/PiliPlus  
 > **目标平台**：iOS、Android、macOS、Windows、Linux；**不支持 Web**；只支持 64 位（2026-12-08 所有者决定，32 位各平台都不出包、不测试）  
-> **核心原则**：先 Rust 化可复用业务核心，再 Slint 替换 UI，最后集中做性能与稳定性；每个阶段保持可运行、可回退。
+> **核心原则**：先 Rust 化可复用业务核心，再 Slint 替换 UI，最后集中做性能与稳定性；每个阶段保持可运行、可回退。  
+> **现状（2026-12-08）**：阶段 2 已完成——五端打包全是 Slint（#448 / #449 / #450），Flutter 已随 #454 从仓库删除（见 §7.3b）。下文凡写 Flutter / Dart / FRB 的段落都是迁移期的记录；Flutter 原实现只能在 tag `v0.1.0` 查看。迁移 Flutter 用户数据（Hive）的功能也已随 #454 删除，不考虑从 0.1.0 升级（见 §7.3b、§16.3）。
 
 ---
 
@@ -14,14 +15,14 @@
 本项目不是将 Dart 代码机械翻译成 Rust，而是基于 PiliPlus 功能基线重构跨平台客户端。
 
 - **阶段 1：Flutter + Rust Core**。保持 Flutter UI 和现有播放器，逐模块迁移业务逻辑至独立 Rust Workspace，通过 `flutter_rust_bridge` 通信。
-- **阶段 2：Slint + Rust Core**。另建 Slint 客户端，复用既有 Core，按页面和平台迁移，最终移除 Flutter 运行时。视频播放采用平台适配层，不能假设 Slint 能直接嵌入所有视频表面。
+- **阶段 2：Slint + Rust Core**。另建 Slint 客户端，复用既有 Core，按页面和平台迁移，最终移除 Flutter 运行时。**已完成**：Flutter 于 #454 删除。视频播放采用平台适配层，不能假设 Slint 能直接嵌入所有视频表面。
 - **阶段 3：性能优化 + Bug 修复**。在阶段 1/2 持续保证质量的基础上，集中优化视频、弹幕、图片、滚动、启动时间、CPU、内存和耗电。
 
 **M0 阻断门槛**：阶段 1 启动时限时验证 Slint 视频合成、弹幕覆盖、长列表、富文本和 IME（无障碍已按 §1.2 移出范围）。未通过仅阻断 Phase 2 Slint 完整替换；Phase 1 Flutter + Rust Core 仍可独立发布。
 
 ## 1. 背景和现状
 
-PiliPlus 是 Flutter 第三方 Bilibili 客户端。当前 `pubspec.yaml` 包含 `media_kit`、`dio`、`protobuf`、`hive_ce`、`get` 等依赖，且对 `media_kit` 等采用 Git override；因此播放器路径不能仅依据上游标准插件行为推断。首个交付应锁定 upstream commit 和依赖版本，并绘制真实依赖图。
+PiliPlus 是 Flutter 第三方 Bilibili 客户端。立项时的 `pubspec.yaml`（本仓库已随 #454 删除，见 `v0.1.0:pubspec.yaml`）包含 `media_kit`、`dio`、`protobuf`、`hive_ce`、`get` 等依赖，且对 `media_kit` 等采用 Git override；因此播放器路径不能仅依据上游标准插件行为推断。首个交付应锁定 upstream commit 和依赖版本，并绘制真实依赖图。
 
 ### 1.1 目标
 
@@ -83,9 +84,10 @@ Stage 1                               Stage 2/3
 | `domain` | 业务实体、规则、错误、UseCase、Repository Trait | Flutter/Slint、特定平台 SDK |
 | `data` | HTTP、序列化、API DTO、会话、数据库、缓存 | UI 组件 |
 | `application` | 页面所需聚合查询、任务取消、并发和事件流 | Flutter Widget/Slint 具体类型 |
-| `bridge_flutter` | Rust API 转 Dart、事件订阅、生命周期管理 | 具体 Bilibili 协议细节 |
 | `ui_slint` | Slint 页面、主题、输入事件、可访问性 | API 底层细节 |
 | `platform-*` | 视频、Keychain/Keystore、文件、分享、通知、窗口 | 业务页面结构 |
+
+（阶段 1 另有一层 `bridge_flutter`：Rust API 转 Dart、事件订阅、生命周期管理。已随 #454 删除。）
 
 ### 2.2 设计约束
 
@@ -114,7 +116,7 @@ Rust 维护可取消会话、有界消息队列和 typed 事件，宿主每约 1
 
 ### 2.3 宿主可替换：逻辑归属的判据
 
-Stage 2 会把 Flutter 换成 Slint（也可能是别的跨平台框架）；**Rust 这一层
+Stage 2 把 Flutter 换成了 Slint（以后也可能是别的跨平台框架）；**Rust 这一层
 不换**。因此迁移时判断一段逻辑该放哪边，标准不是「它算不算展示规则」，
 而是：
 
@@ -127,8 +129,9 @@ Stage 2 会把 Flutter 换成 Slint（也可能是别的跨平台框架）；**R
   没规定、但两端必须一致」的决定。
 - **留在宿主**：字符串字面量与 i18n 文案、Widget/布局/手势、平台 API
   （本地存储、权限、通知、播放后端 SDK）。
-- **FRB 导出面保持语言中立**：纯数据结构 + 明确的函数，不把宿主语言的习惯
-  （sealed 层级、extension、可变模型）泄进 Rust 的导出签名。
+- **导出面保持语言中立**：纯数据结构 + 明确的函数，不把宿主语言的习惯
+  （sealed 层级、extension、可变模型）泄进 Rust 的导出签名。这条最早是对 FRB
+  导出面说的，FRB 随 #454 删除后照样约束 Slint 宿主调用的 Rust 接口。
 
 这条约束是 §2.1 表中「`application` 禁止依赖 Flutter Widget/Slint 具体
 类型」的推论，但实践中更常见的违反方式不是依赖了 UI 类型，而是**把算法
@@ -160,7 +163,6 @@ Stage 2 会把 Flutter 换成 Slint（也可能是别的跨平台框架）；**R
 ```text
 PiliPlus-Rust/
 ├── upstream/                  # 可选：固定基线或 Git submodule
-├── app-flutter/               # 阶段1壳，保持可发布
 ├── app-slint/                 # 阶段2独立壳，不在Stage1过早全量开发
 ├── rust/
 │   ├── Cargo.toml
@@ -174,7 +176,6 @@ PiliPlus-Rust/
 │       ├── bili-download/     # 下载任务、续传和资源管理
 │       ├── bili-player/       # 播放控制抽象和事件
 │       ├── bili-platform/     # 文件、安全存储、系统能力traits
-│       ├── bridge-flutter/    # FRB 对外接口
 │       ├── player-interp/     # GPU 插帧层（#211），不依赖 mpv 与 UI 框架，已建立
 │       ├── cast-dlna/         # 投屏 DLNA 客户端（#390），不认识 bilibili，已建立
 │       ├── player-mpv/        # 桌面适配
@@ -186,12 +187,13 @@ PiliPlus-Rust/
 └── .github/workflows/
 ```
 
-注：阶段 1 无需一次性创建所有 crates；按功能边界逐个加入。拆分的原则是**可独立测试和可替换**，而不是目录越多越好。
+注：阶段 1 无需一次性创建所有 crates；按功能边界逐个加入。拆分的原则是**可独立测试和可替换**，而不是目录越多越好。上图原有阶段 1 的 `app-flutter/` 壳与 `bridge-flutter/`（FRB 对外接口），已随 #454 删除，图中不再列出。
 
 实际落地与上表的偏离（更新于 2026-11-13）：
 
-- 当前存在的 crate 是 `bili-domain` / `bili-api` / `bili-protocol` / `bili-core` /
-  `bili-danmaku` / `bili-grpc` / `bridge_flutter` 七个。`bili-protocol` 不在上表里，是 Review
+- 2026-11-13 时存在的 crate 是 `bili-domain` / `bili-api` / `bili-protocol` / `bili-core` /
+  `bili-danmaku` / `bili-grpc` / `bridge_flutter` 七个；此后加了 `cast-dlna`、`player-interp`、
+  `bili-store`，`bridge_flutter` 则随 #454 删除（2026-12-08 现存九个）。`bili-protocol` 不在上表里，是 Review
   后按 §16.7 从 `bili-api` 里拆出来的——易变协议与稳定数据层的改动频率差一个
   量级。
 - **弹幕解码没有放进 `bili-danmaku`**：`DmSegMobileReply` 的解码落在 `bili-api`
@@ -200,11 +202,11 @@ PiliPlus-Rust/
 - `bili-danmaku`（issue #42，2026-11-11 落地）只装**引擎**：标记自己、合并、
   过滤、分桶，以及按会话缓存分桶结果。分界线是「换一种弹幕协议，本 crate
   不用改」——这才是上表所说「解码、索引、过滤、调度」里真正独立于协议的
-  部分。跨 FFI 的形状（Rust 持有分桶结果，Dart 每 100ms 取一桶）与正则不
+  部分。跨 FFI 的形状（Rust 持有分桶结果，宿主每 100ms 取一桶；当时的宿主是 Dart）与正则不
   等价时的处理见 [ADR-010](adr/ADR-010-danmaku-engine-ffi-and-regex.md)。
   #380（2026-11-30）补上**调度**：`bili_danmaku::layout` 按 canvas_danmaku
-  的规则做轨道排布（进哪一轨、速度、何时移除），供 Slint 宿主使用；Flutter
-  宿主仍用 canvas_danmaku 渲染。时钟用视频进度而非墙钟，文字宽度在排版前
+  的规则做轨道排布（进哪一轨、速度、何时移除），供 Slint 宿主使用；当时的 Flutter
+  宿主仍用 canvas_danmaku 渲染（已随 #454 删除）。时钟用视频进度而非墙钟，文字宽度在排版前
   按字符估算（Slint 无法在建元素前量字），两处差异写在模块文档里。
 - **`cast-dlna`（2026-11-30，#390）** 是投屏的 DLNA 客户端：SSDP 发现（20 秒
   一轮、宿主轮询快照）、设备描述解析（含乐播 `controlURL` 兼容）、AVTransport
@@ -212,11 +214,11 @@ PiliPlus-Rust/
   层的局域网适配器，**刻意不依赖 bili-***：投送的地址由调用方取好再交进来
   （TV 取流在 `bili_api::tv_play_url`）。不并进 `bili-api`，是因为那边是
   「B 站接口的数据层」，DLNA 换一个站点也不用动；不并进 `bili-core`，是因为
-  它要套接字与 HTTP，而 bili-core 是纯逻辑。Flutter 经 `bridge_flutter::api::cast`
-  调用，Slint 直接 path 依赖。Android 的本地网络权限仍由宿主申请。
+  它要套接字与 HTTP，而 bili-core 是纯逻辑。Slint 直接 path 依赖（Flutter 曾经
+  `bridge_flutter::api::cast` 调用，已随 #454 删除）。Android 的本地网络权限仍由宿主申请。
 - **`bili-store`（2026-12-01，#407）** 承担上表 `bili-storage` 里「凭据」那一块：
-  账号与 buvid 的磁盘格式、原子落盘、坏文件留底、从 Flutter 导出文件导入，
-  两个宿主共用；账号模型与槽位规则仍在 `bili_domain::account`（#406）。存储
+  账号与 buvid 的磁盘格式、原子落盘、坏文件留底、从 Flutter 导出文件导入（Flutter 删除后仍保留，现在是关于页的账号 / 设置备份格式；读 Hive 数据的迁移已随 #454 删除），
+  当时两个宿主共用；账号模型与槽位规则仍在 `bili_domain::account`（#406）。存储
   方式（明文 JSON / 系统安全存储）与 Flutter 是否改接见
   [ADR-005](adr/ADR-005-credential-storage.md)（待所有者选定）；在那之前是
   0600 权限的明文 JSON，只有 Slint 宿主在用。上表的 `bili-auth` 没有单独建。
@@ -224,9 +226,9 @@ PiliPlus-Rust/
 - **`app-slint/`（2026-11-28，#335）已建立**，在仓库根、**不进 `rust/`
   workspace**：那边的 CI 要交叉编译 Android / iOS，带上 Slint 的窗口与渲染
   依赖会拖慢所有作业。它以 path 依赖调 `bili-api` / `bili-core` /
-  `bili-domain`，与 `bridge_flutter` 平级；CI 是单独的 `app-slint.yml`
-  （fmt / clippy / test，Linux），已并入回归门。首页六个标签都已迁移：直播（#342）、推荐（#336）、热门（#335）、分区（#340）与番剧 / 影视（#343）。热门顶部的「每周必看」「入站必刷」两个二级页见 #359：这两条接口要「装成网页」的请求头在 `bili_api::defaults::with_web_page_headers`，默认期号在 `bili_domain::video_feed::latest_series_number`；二级页先用一层简单的叠页，返回栈随模块 0（#347）。模块 2 的搜索页见 #362；宿主的本地存储（RFC §7.2 模块 0「设置的存储」）随它落地为 `app-slint/src/store.rs`：一个 JSON 文件，保存宿主状态和设置；不与 Flutter 的 Hive 共用。#451 在 Slint 首次启动时只读旧 Hive，将设置与本地数据并入它、将账号并入 `bili_store` 的凭据文件，逐键清单见 `docs/architecture/flutter-hive-migration.md`。模块 3 的详情页骨架见 #369：卡片带 BV 号（哪些卡能进视频页由 `FeedVideoItem::video_bvid` / `RcmdItem::video_bvid` 判），完整日期与简介拼接在 `bili_core::display_format`；模块 0 欠的返回栈随它落地为 `app-slint/src/nav.rs`（栈在 Rust，二级页记页号、详情页记 BV 号），取代原先写死在 `app.slint` 的「结果页回搜索页、其余回首页」。两者在详情页汇合见 #373：播放器全窗口唯一，不放进滚动区，而是叠在当前播放区占位上跟着走、全屏时铺满；开播 / 换片 / 停播由 `detail.rs` 按 `(bvid, cid)` 决定，离开详情页由返回栈通知停播。列表加载失败或首屏为空时的自动重试见 #376：次数、间隔和哪些错误不重试在 `bili_domain::list_retry`，Flutter 由 `CommonListController` 统一接入，Slint 由 `app-slint/src/retry.rs` 包住各页取数。首页 / 搜索回归（#375）找出的差异见 #378：搜索框里的视频链接与 BV / av 号由 `bili_protocol::bvid::video_bvid_from_input` 识别后直接进详情页（Flutter 只认 bilibili.com 链接），推荐刷新保留旧卡沿用 `bili_domain::video_rcmd::keep_last_count`。模块 3 的播放器见 #370：`app-slint/src/player/` 是 ADR-003 `PlayerPort` 的 libmpv 适配器（`NativeMpvAdapter`，由 `spikes/slint-mpv` 收来，运行期 dlopen，查找顺序 `KILIKILI_MPV_LIB` → 平台默认名），桌面上把 mpv 画进一张自有 GL 纹理再作为 `Image` 交给 Slint（不再像 spike 那样画进整个窗口的 framebuffer），所以能嵌进页面的任意一块区域；取流与补档在 `bili_api::client::fetch_play_url_supplemented`，选清晰度 / 编码 / 音轨 / CDN 与清晰度菜单在 `bili_core::play_plan`（默认偏好与 Flutter 桌面一致），拉流请求头在 `bili_api::defaults::media_headers`。先做未登录；移动端胶水、弹幕层、续播与历史上报不在这一单。
-  - 两个宿主都要的查表一律放 Rust，由宿主各自读：分区页的分区表（名称、`rid` /
+  `bili-domain`，当时与 `bridge_flutter` 平级（后者已随 #454 删除）；CI 是单独的 `app-slint.yml`
+  （fmt / clippy / test，Linux），已并入回归门。首页六个标签都已迁移：直播（#342）、推荐（#336）、热门（#335）、分区（#340）与番剧 / 影视（#343）。热门顶部的「每周必看」「入站必刷」两个二级页见 #359：这两条接口要「装成网页」的请求头在 `bili_api::defaults::with_web_page_headers`，默认期号在 `bili_domain::video_feed::latest_series_number`；二级页先用一层简单的叠页，返回栈随模块 0（#347）。模块 2 的搜索页见 #362；宿主的本地存储（RFC §7.2 模块 0「设置的存储」）随它落地为 `app-slint/src/store.rs`：一个 JSON 文件，保存宿主状态和设置；不与 Flutter 的 Hive 共用。#451 曾在 Slint 首次启动时只读旧 Hive，将设置与本地数据并入它、将账号并入 `bili_store` 的凭据文件；这项迁移已随 #454 删除，不考虑从 0.1.0 升级。模块 3 的详情页骨架见 #369：卡片带 BV 号（哪些卡能进视频页由 `FeedVideoItem::video_bvid` / `RcmdItem::video_bvid` 判），完整日期与简介拼接在 `bili_core::display_format`；模块 0 欠的返回栈随它落地为 `app-slint/src/nav.rs`（栈在 Rust，二级页记页号、详情页记 BV 号），取代原先写死在 `app.slint` 的「结果页回搜索页、其余回首页」。两者在详情页汇合见 #373：播放器全窗口唯一，不放进滚动区，而是叠在当前播放区占位上跟着走、全屏时铺满；开播 / 换片 / 停播由 `detail.rs` 按 `(bvid, cid)` 决定，离开详情页由返回栈通知停播。列表加载失败或首屏为空时的自动重试见 #376：次数、间隔和哪些错误不重试在 `bili_domain::list_retry`，Flutter 当时由 `CommonListController` 统一接入，Slint 由 `app-slint/src/retry.rs` 包住各页取数。首页 / 搜索回归（#375）找出的差异见 #378：搜索框里的视频链接与 BV / av 号由 `bili_protocol::bvid::video_bvid_from_input` 识别后直接进详情页（Flutter 只认 bilibili.com 链接），推荐刷新保留旧卡沿用 `bili_domain::video_rcmd::keep_last_count`。模块 3 的播放器见 #370：`app-slint/src/player/` 是 ADR-003 `PlayerPort` 的 libmpv 适配器（`NativeMpvAdapter`，由 `spikes/slint-mpv` 收来，运行期 dlopen，查找顺序 `KILIKILI_MPV_LIB` → 平台默认名），桌面上把 mpv 画进一张自有 GL 纹理再作为 `Image` 交给 Slint（不再像 spike 那样画进整个窗口的 framebuffer），所以能嵌进页面的任意一块区域；取流与补档在 `bili_api::client::fetch_play_url_supplemented`，选清晰度 / 编码 / 音轨 / CDN 与清晰度菜单在 `bili_core::play_plan`（默认偏好与 Flutter 桌面一致），拉流请求头在 `bili_api::defaults::media_headers`。先做未登录；移动端胶水、弹幕层、续播与历史上报不在这一单。
+  - 宿主要的查表一律放 Rust，由宿主各自读（下面写的 Flutter / FRB 读法是迁移期的，已随 #454 删除）：分区页的分区表（名称、`rid` /
     `season_type`、PGC 排行榜走哪条接口）在 `bili_domain::rank_zone`，Flutter
     经 FRB 同步函数 `rank_zones()` 读，原先的 `RankType` 枚举已删。番剧 / 影视两个标签按标签分的
     取值（`index_type`、追番列表的 `type`、有没有时间表）与番剧、国创两条时间表的
@@ -239,15 +241,16 @@ PiliPlus-Rust/
     `app_buvid`）；不放 `bili-protocol`，因为那边
     改常量要升 `PROTOCOL_VERSION`（ADR-008），而这些是「请求怎么发」的默认值。
   - 列表卡片的文字规则放 `bili_core::display_format`（计数「万/亿」、时长、
-    相对日期）与 `bili_core::image_url`（缩略图后缀、http→https）。Flutter
-    仍用 Dart 那几份，随各页面迁到 Slint 时删。
+    相对日期）与 `bili_core::image_url`（缩略图后缀、http→https）。迁移期
+    Flutter 仍用 Dart 那几份，已随 #454 删除。
   - App 端接口的 `buvid` 头用本地生成的设备 buvid（同基线
     `LoginUtils.generateBuvid`），**不借**网页端 spi 给的 `buvid3`：后者在
     直播分区二级列表上会被风控 `-352`，而首页推荐不会（#342 实测）。
   - 列表「到底」的判断凡是由接口字段决定的（直播的 `has_more` / `count`），
     放 `bili_domain::live::live_feed_reached_end`，宿主的分页状态机只认空页。
-- `bili-grpc`（#133 / ADR-012）仅放按消息依赖闭包生成的 prost 类型，不导出给
-  FRB。生成器是独立开发工具，普通构建不运行它、不需要 protoc。首批只覆盖
+- `bili-grpc`（#133 / ADR-012）仅放按消息依赖闭包生成的 prost 类型，不直接导出给
+  宿主。生成器是独立开发工具，普通构建不运行它、不需要 protoc；描述符输入自 #454 起是冻结的
+  `tool/proto-generator/inputs/bilibili.fds.pb`（原先从 `lib/grpc/bilibili/**/*.pbjson.dart` 读）。首批只覆盖
   metadata 和弹幕/字幕请求；已有两个手写响应解码器继续保留。gRPC 帧、状态头
   与二进制 POST 在 `bili-api`，协议设备常量在 `bili-protocol`。
 
@@ -302,6 +305,11 @@ PiliPlus-Rust/
 > **留下来的是 `video_detail_normalize.dart`**：它仍是 fixture 生成器
 > （`tool/fixture-gen/video_detail_fixture.dart`）与 parity 测试的 oracle。
 > 删掉的只是「运行时拿两份实现对一遍」这一层，不是对照本身。
+>
+> **2026-12-08 补记（#454）**：这两个 Dart 文件随 Flutter 一起删了（见
+> `v0.1.0:lib/services/rust/video_detail_normalize.dart`、`v0.1.0:tool/fixture-gen/video_detail_fixture.dart`）。
+> 留下的对照物是 Rust 侧冻结的 golden 快照（`rust/crates/bili-api/tests/video_detail_golden.rs`），
+> 不再重新生成。
 
 ### 5.4 阶段 1 定义完成（DoD）
 
@@ -340,7 +348,7 @@ PiliPlus-Rust/
 ### 7.2 迁移顺序：按模块，一个模块做完再做下一个
 
 2026-11-28 仓库所有者决定：不再等 Phase 1 全部做完，**直接按页面模块迁到 Slint**。
-整个 app 分成 12 个模块（行数是 `lib/pages/` 下对应目录的 Dart 行数，量级参考）：
+整个 app 分成 12 个模块（行数是 `v0.1.0:lib/pages/` 下对应目录的 Dart 行数，量级参考）：
 
 | # | 模块 | 对应的 Flutter 页面 | 规模 | 依赖 |
 |---|---|---|---|---|
@@ -365,9 +373,9 @@ PiliPlus-Rust/
 
 每个模块内部的做法相同：
 
-1. 该模块还在 Dart 里的逻辑先下沉到 Rust（AGENTS.md §2）。~~Flutter 同时改接~~：2026-12-04 起 Flutter 冻结（#582），只下沉、只接 Slint，`lib/` 不再改动。
+1. 该模块还在 Dart 里的逻辑先下沉到 Rust（AGENTS.md §2）。~~Flutter 同时改接~~：2026-12-04 起 Flutter 冻结（#582），只下沉、只接 Slint，`lib/` 不再改动；`lib/` 已随 #454 删除。
 2. 写 Slint 页面。宿主只做展示与平台调用；排序、过滤、阈值、格式化一律在 Rust。
-3. 迁移时对照 Flutter 原实现检查代码逻辑，并确认编译通过；不按每个 issue 做人工功能验证，也不以模块人工回归通过作为开始下一个模块的前置条件。已知差异与未验证路径记入对应 issue / PR，仓库所有者后续统一做人工回归；发版前做全量回归。
+3. 迁移时对照 Flutter 原实现（`git show v0.1.0:lib/...`）检查代码逻辑，并确认编译通过；不按每个 issue 做人工功能验证，也不以模块人工回归通过作为开始下一个模块的前置条件。已知差异与未验证路径记入对应 issue / PR，仓库所有者后续统一做人工回归；发版前做全量回归。
 
 模块与 issue 的对应见各模块的 EPIC（标题以「模块 N：」开头）。下面这些横切项不单列模块，
 随首个需要它的模块做：Android / iOS 的触控、IME、安全区域、系统返回键、后台恢复（模块 0 先做桌面，
@@ -387,18 +395,28 @@ PiliPlus-Rust/
 
 ### 7.3a Flutter 冻结（2026-12-04，#582）
 
-仓库所有者决定：Slint 迁移基本完成后，**Flutter 立即冻结，不再写任何 Dart 代码**；删除仍按模块 12（#455）放在 Slint 正式版发布之后（#454）。
+仓库所有者决定：Slint 迁移基本完成后，**Flutter 立即冻结，不再写任何 Dart 代码**；删除仍按模块 12（#455）放在 Slint 正式版发布之后（#454）。（删除时点后来改了，见 §7.3b。）
 
 - 理由：冻结前每个下沉单都要多改一份 Dart、重跑 FRB 生成，这份双端成本在 Flutter 被删前没有收益。
 - 做法：`bridge_flutter` 移出 cargo workspace；`ci.yml` 去掉 Flutter 测试、Flutter APK 与四个 Flutter 打包 job；对照基准改用 GitHub Release `v0.1.0` 安装包。
 - 代价：main 上的 Flutter 不保证能编；Slint 移动端正式包（#448 / #449）出来之前，移动端只有 0.1.0。0.1.0 的紧急修复从 tag `v0.1.0` 拉分支做。
 
+### 7.3b Flutter 删除（2026-12-08，#454）
+
+仓库所有者改为**先删 Flutter、再做 #453 的 Slint 全量回归与正式版发布**，不再等正式版发布后才删。
+
+- 前提：五端打包已全部是 Slint（#448 Android、#449 iOS、#450 桌面三端），Flutter 在 main 上冻结后已没有任何产物依赖它。
+- 删了什么：`lib/`、`test/`、`pubspec.yaml`、FRB 配置与 `rust/crates/bridge_flutter/`、`rust_builder/`、根目录 Flutter 外壳 `android/ ios/ macos/ windows/ linux/`、根目录 `assets/` 与 `shaders/`、`flutter-test.yml`，以及 `tool/` 下只为 Flutter 服务的脚本（`prepare-build.sh`、`frb-generate.sh`、`ci-apt-install.sh`、`fixture-gen/`、`navigation_profile/`、`player_port_probe/` 等）。
+- 挪动：Linux 签名公钥移到 `app-slint/packaging/linux/signing-key.asc`，图标源图移到 `app-slint/packaging/icon-source.png`；proto 生成器改读冻结的描述符集 `tool/proto-generator/inputs/bilibili.fds.pb`。
+- 对照：Flutter 原实现只能在 tag `v0.1.0` 看（`git show v0.1.0:lib/...`），行为对照用 Release `v0.1.0` 的安装包。首次启动迁入 Flutter 0.1.0 Hive 数据的功能（#451）一并删除：不考虑从 0.1.0 升级，0.1.0 的账号、设置与缓存不会自动带到 Slint 版；Slint 版也不再读 Flutter 版的数据目录，桌面 / iOS 的默认下载目录改为应用数据目录下的 `KiliKili/download`。
+- CI：必需检查 `regression gate` 聚合 rust / proto / app-slint 三组。
+
 ### 7.4 Slint 阶段完成标准
 
 - 五端能够启动并运行核心路径；每个平台完成实际设备/系统测试。
-- 与第一阶段相比，用户数据可以升级迁移；不要求完全共用旧 Flutter 运行时存储目录。
+- 与第一阶段相比，用户数据可以升级迁移；不要求完全共用旧 Flutter 运行时存储目录。（#454 起改为不迁移 0.1.0 的数据，见 §7.3b；此条只约束 Slint 版本之间的升级。）
 - 视频播放、弹幕覆盖、触摸/鼠标操作、音频焦点和前后台恢复通过专项验收。
-- 安装包及版本信息齐全；正式 Slint 客户端不再依赖 Flutter 运行时。
+- 安装包及版本信息齐全；正式 Slint 客户端不再依赖 Flutter 运行时（已达成：仓库里已无 Flutter，#454）。
 - 无重大可访问性、输入法或多 DPI 回归。
 
 ## 8. 第三阶段：性能优化与 Bug 修复（P2）
@@ -435,6 +453,7 @@ PiliPlus-Rust/
 - 每个 PR：`cargo fmt --check`、`cargo clippy`、`cargo test`、协议 fixture、基础静态检查。
 - 阶段 1：Flutter 单测、Widget 测试、至少 macOS/Android/iOS 构建检查。
 - 阶段 2：macOS、Windows、Linux 构建；iOS/Android 构建与模拟器冒烟（能力允许时）。
+- 现状（#454 后）：Flutter 相关作业已全部删除；PR 的必需检查是 `regression gate`，聚合 rust / proto / app-slint 三组。
 - 每夜：跨平台集成测试、性能基准样本、依赖许可证报告。
 - 发布前：真机播放与后台行为、安装包签名、断网恢复、升级路径和用户数据回归。
 
@@ -490,13 +509,13 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 | ADR-002 | Flutter/Slint/Tokio 线程与生命周期 | M1 |
 | ADR-003 | Player Port、状态归属、弹幕时钟 | P1-04/P1-05 前 |
 | ADR-004 | libmpv 与 AVPlayer/Media3 比较、视频合成 | [已批准](adr/ADR-004-player-backend.md)（2026-11-24）；§6 补测已做完（#210，Windows 2026-11-28） |
-| ADR-005 | Hive Dart 导出 → Rust 导入与回滚；凭据存储方式 | [Proposed](adr/ADR-005-credential-storage.md)（#407，待所有者选定存储方式） |
+| ADR-005 | Hive Dart 导出 → Rust 导入与回滚（Hive 迁移已随 #454 作废）；凭据存储方式 | [Proposed](adr/ADR-005-credential-storage.md)（#407，待所有者选定存储方式） |
 | ADR-006 | DASH 分轨 mux、URLSession/WorkManager 后台下载 | P1-07 前 |
 | ADR-007 | Slint 视频/列表/富文本/IME 及失败回退（无障碍已出范围，见 §1.2） | M0/M4 |
 | ADR-008 | WBI、协议版本化与上游同步 | M1 |
 | ADR-009 | GPL、播放器依赖和分发合规 | 发布前 |
 | ADR-010 | 弹幕引擎的跨 FFI 形状；正则不等价时整条降级 | P1-05（已批准） |
-| ADR-011 | typed 直连的跨 FFI 约定；旧模型删掉后拿什么做对照 | 业务层迁移期（已批准） |
+| ADR-011 | typed 直连的跨 FFI 约定；旧模型删掉后拿什么做对照 | 业务层迁移期（已完成 / 被取代：FRB 桥随 #454 删除，typed 结果约定仍约束 Rust 与 Slint 宿主） |
 | ADR-012 | gRPC 传输：不用 tonic，帧 + 元数据 + prost 生成 | 业务层迁移期（已提出，待批准）；挡着 S2/S5/S6/S12 |
 | ADR-013 | 写操作的幂等、CSRF 与重试策略 | 写操作迁移前（已批准，决策一已实现） |
 
@@ -520,8 +539,8 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 | R7 | 五平台发布/签名/依赖问题 | 中/高 | 早期 CI、逐平台验收 | 是（发布） |
 | R8 | GPL/平台分发条款不满足 | 中/高 | 发布前许可证与合规 Review | 是（发布） |
 | R9 | ~~Slint 列表虚拟化、富文本、IME、无障碍及移动端成熟度~~ → 收敛为三条：**跨元素文本选择**（含表情参与复制）、**嵌套滚动的手势消歧**、**文本测量/自排版**。虚拟化与触控惯性在 Windows + Android 真机上都已验过，不是风险 | 高/高 | SPIKE-003 已跑 Windows、Android 真机与 macOS，三条见 `2026-11-22-flutter-patches-slint-eval.md` §2。**2026-11-28：原第四条「Android 上的无障碍」作废**——无障碍已按 §1.2 移出项目范围，它曾是四条里唯一「应用层绕不过去、只能等上游」的一条，随之 macOS 那条「`ListView` 虚拟化对无障碍不透明」也不再是风险。Flutter + Rust Core 为回退 | **是（Phase 2）** |
-| R11 | ~~基线给 Flutter 框架打 34–37 个补丁，Slint 需全部重新实现~~ → 逐项评估完毕：去重后是 **26 个独立问题**（9 个 material 补丁里 8 个是框架补丁的同形复制），其中 4 个不适用、3 个 Slint 原生、12 个需自写、7 个做不到。**真正的工作量不在补丁，在它们服务的 `lib/common/widgets/flutter/` 那 2.9 万行自写控件** | 高/高 | 评估见 `docs/m0/spikes/2026-11-22-flutter-patches-slint-eval.md`；要排期的清单在该文 §4 | **是（Phase 2）** |
-| R12 | media-kit 系插件未适配 Swift Package Manager，Flutter 将来版本会报错；该 fork 上游不会适配 | 中/中 | 跟踪 Flutter SPM 强制时间点，必要时自行适配 | 否 |
+| R11 | ~~基线给 Flutter 框架打 34–37 个补丁，Slint 需全部重新实现~~ → 逐项评估完毕：去重后是 **26 个独立问题**（9 个 material 补丁里 8 个是框架补丁的同形复制），其中 4 个不适用、3 个 Slint 原生、12 个需自写、7 个做不到。**真正的工作量不在补丁，在它们服务的 `v0.1.0:lib/common/widgets/flutter/` 那 2.9 万行自写控件** | 高/高 | 评估见 `docs/m0/spikes/2026-11-22-flutter-patches-slint-eval.md`；要排期的清单在该文 §4 | **是（Phase 2）** |
+| R12 | ~~media-kit 系插件未适配 Swift Package Manager，Flutter 将来版本会报错；该 fork 上游不会适配~~ 随 #454 删除 Flutter 作废 | 中/中 | 跟踪 Flutter SPM 强制时间点，必要时自行适配 | 否 |
 | R10 | 过早追求纯 Rust 导致过度重写 | 高/中 | 以可验证价值为前提，硬解保留原生 | 否 |
 
 ## 12. 里程碑与交付物
@@ -587,7 +606,8 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
   改调它、失败回退。跨 FFI 传的是下标而非对象——Stage 1 的取流响应仍由
   Dart 持有。对照用例两边共用一份
   （`rust/crates/bili-core/tests/fixtures/media_select/cases.json`），判据是
-  跑真正 `VideoUtils` 的 `test/utils/media_select_golden_test.dart`。
+  跑真正 `VideoUtils` 的 `test/utils/media_select_golden_test.dart`（这份 Dart 测试已于 #79 删除；`cases.json` 仍在，由
+  `rust/crates/bili-core/tests/media_select_golden.rs` 读）。
 
 ### 16.2 ADR-004：播放器后端选择（P0）
 > 已据下列要求写成 [ADR-004](adr/ADR-004-player-backend.md)（2026-11-24 批准）：五端统一 libmpv，原生播放器只留退路；批准时仍缺的测量见该文 §6，补测已做完（#210）。
@@ -598,6 +618,8 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 - 使用相同合法样本测量 DASH 分轨、Seek、倍速、请求头、清晰度、HDR/硬解、音画同步、弹幕叠加、CPU/GPU/内存、PiP、后台音频、包体与构建复杂度。记录设备、系统、版本与日志；据此决定。
 
 ### 16.3 Hive 数据兼容和回滚（P0）
+> **已作废（#454）**：Hive 数据迁移（#451 曾在 Slint 首次启动时直接读 Hive 迁入）已随 Flutter 一并删除，不考虑从 0.1.0 升级。下列要求是当时的方案；其中「迁移前备份、幂等、坏数据不阻塞」仍适用于 Slint 版本之间的数据格式升级，凭据部分的现行做法见 [ADR-005](adr/ADR-005-credential-storage.md)。
+
 - 不要求 Rust 直接读取 hive_ce 二进制。先由 Dart Exporter 导出版本化 JSON/SQLite 中间格式，带 schema_version、记录数量和校验信息；Rust Importer 用 SQLite 事务导入。
 - 迁移前备份，迁移成功验收前不删除旧数据；必须验证重复执行幂等、失败中断、用户收藏/历史完整性和账号安全。敏感凭据优先走系统安全存储，不导出明文。
 - ADR-005 必须在 P1-06 前批准。凭据部分已写成 [ADR-005](adr/ADR-005-credential-storage.md)（#407，待选定）；收藏/历史等其余数据随各自模块补进同一份 ADR。
@@ -623,11 +645,11 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
   碰像素解码，输入是宿主给的一小块 RGBA。
 - data：bili-api、bili-auth、bili-protocol、bili-storage 的 HTTP/认证/协议/DB Adapters。
 - infrastructure：player-mpv、platform-download、secure-storage 等平台 Adapters。
-- presentation：bridge-flutter 与 app-slint；不得直接依赖具体协议实现。
+- presentation：app-slint（阶段 1 还有 bridge-flutter，已随 #454 删除）；不得直接依赖具体协议实现。
 
 ### 16.7 协议变更、上游同步和平台分级（P1）
 - WBI 签名、必要请求头、设备信息格式等易变协议放在单独 bili-protocol crate，使用版本化 fixtures、变更记录和独立回归测试；遵守第三方服务规则。
-- 固定 UPSTREAM_COMMIT，按同步窗口审计上游 API/签名/播放器修复。先改 Rust Protocol/Adapter 与 fixture，再验证 Flutter 旧实现差异；避免只同步 Dart 修复遗漏 Rust。
+- 固定 UPSTREAM_COMMIT，按同步窗口审计上游 API/签名/播放器修复。先改 Rust Protocol/Adapter 与 fixture，再验证 Flutter 旧实现差异；避免只同步 Dart 修复遗漏 Rust。（#454 后本仓库已无 Dart；上游 PiliPlus 仍是 Dart，同步时读它的修复、改到 Rust。）
 - Slint 首批验收目标为 **macOS + Android + Windows**（三端均具备真机与硬解验证条件），iOS 紧随其后，Linux 单独降级为 best-effort。编译成功不代表视频/IME/硬解等真实功能可用。依据见 §9.3 与 [VALIDATION-CAPABILITY.md](../m0/VALIDATION-CAPABILITY.md)。
 
 ### 16.8 Review 逐项处理结果
@@ -636,7 +658,7 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 | Spike 阻断与 M4 排期冲突 | M0 限时 Spike，M4 审批/复核 |
 | 播放器所有权断层 | 真实时间归播放器，意图与快照归 Rust |
 | 移动端 AVPlayer/Media3 候选 | libmpv 优先实测，ADR-004 裁决 → 已实测，ADR-004 定为五端统一 libmpv |
-| Hive 隐含迁移成本 | Dart 导出 + Rust 导入，保留回滚 |
+| Hive 隐含迁移成本 | Dart 导出 + Rust 导入，保留回滚（#454 起不迁移，见 §16.3） |
 | DASH 下载/后台任务 | mux + URLSession/WorkManager |
 | Slint 长列表/富文本/IME | Phase 2 阻断风险，M3 可发布回退 |
 | 线程与运行时生命周期 | Slint 事件循环单线程，Tokio 后台 |
@@ -650,7 +672,7 @@ ADR 路径：docs/architecture/adr/。每篇记录候选、测试证据、决策
 
 密码 / 短信和风控判定复用 `bili-api::login`，区号数据移至
 `bili-domain::dial_prefix`；短信冷却与失效边界由 Rust 纯函数决定，
-宿主只提供时钟和计时器。Flutter 按 #582 冻结。Slint 桌面宿主
+宿主只提供时钟和计时器。Flutter 按 #582 冻结，后随 #454 删除。Slint 桌面宿主
 默认使用 Wry 承载极验（Windows WebView2、macOS WKWebView），宿主只处理
 网页 IPC、窗口生命周期与表单交互，不复制登录协议或注册回退规则。
 Android / iOS 原生承载方式已在独立探针验证，完整移动宿主接入随移动端工程

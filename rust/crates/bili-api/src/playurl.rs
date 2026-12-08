@@ -1,7 +1,7 @@
 //! playurl 四条接口路径的 DTO 与到领域实体的映射。
 //!
 //! 「四条」指基线 `VideoHttp.videoUrl` 里那个 switch 的四个分支
-//! （`lib/http/video.dart`）：
+//! （`v0.1.0:lib/http/video.dart`）：
 //!
 //! | 分支 | 接口 | 流数据在哪 | 进度在哪 |
 //! |---|---|---|---|
@@ -554,7 +554,7 @@ impl LanguageDto {
                 let mut items: Vec<LanguageItem> =
                     v.into_iter().map(LanguageItemDto::into_domain).collect();
                 // 中文在前，AI 配音在后。`sort_by` 是稳定排序，同级条目
-                // 保持协议顺序——基线用的 Dart `List.sort` 不保证这点，
+                // 保持协议顺序——基线用的 `List.sort` 不保证这点，
                 // 稳定是更强的保证，不是行为差异。
                 items.sort_by(|a, b| {
                     let a_zh = a.lang.as_deref().is_some_and(|l| l.contains("zh"));

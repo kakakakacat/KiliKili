@@ -300,7 +300,7 @@ fn bilibili_misc_hosts() {
             url: "https://www.bilibili.com/".into()
         }
     );
-    // host 大小写不敏感（Dart `Uri` 会转小写）。
+    // host 大小写不敏感（基线 `Uri` 会转小写）。
     assert_eq!(t("bilibili://Live/1"), LinkTarget::Live { room_id: 1 });
 }
 

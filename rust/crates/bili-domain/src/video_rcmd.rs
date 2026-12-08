@@ -1,7 +1,7 @@
 //! 首页推荐（#336）：三种来源归一后的条目，以及保留判定。
 //!
 //! 基线 `VideoHttp.rcmdVideoList`（Web 端 / 桌面端）与 `rcmdVideoListApp`
-//! （App 端）各有一个 Dart 模型（`RcmdVideoItemModel` / `RcmdVideoItemAppModel`），
+//! （App 端）各有一个模型（`RcmdVideoItemModel` / `RcmdVideoItemAppModel`），
 //! 共享基类 `BaseRcmdVideoItemModel`。这里只有一个 [`RcmdItem`]，字段取两者的
 //! 并集；某个来源没有的字段为 `None`。
 //!
@@ -145,7 +145,7 @@ pub fn parse_count_text(text: &str) -> i64 {
         .iter()
         .position(|b| !(b.is_ascii_digit() || *b == b'.'))
         .map_or(bytes.len(), |n| start + n);
-    // Dart 的 double.parse 认不了「1.2.3」或单独的「.」，那时基线进 catch 返回 0。
+    // 基线的 double.parse 认不了「1.2.3」或单独的「.」，那时基线进 catch 返回 0。
     let Ok(number) = text[start..end].parse::<f64>() else {
         return 0;
     };
@@ -155,7 +155,7 @@ pub fn parse_count_text(text: &str) -> i64 {
         Some('亿') => 100_000_000.0,
         _ => 1.0,
     };
-    #[allow(clippy::cast_possible_truncation)] // 与 Dart 的 toInt() 一样向零截断
+    #[allow(clippy::cast_possible_truncation)] // 与基线的 toInt() 一样向零截断
     let n = (number * unit) as i64;
     n
 }

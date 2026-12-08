@@ -1,6 +1,6 @@
 //! playurl 的风控参数。
 //!
-//! 移植自基线 `lib/http/video.dart::videoUrl` 与 `lib/utils/utils.dart`
+//! 移植自基线 `v0.1.0:lib/http/video.dart::videoUrl` 与 `v0.1.0:lib/utils/utils.dart`
 //! 的 `base64EncodeRandomString`。
 //!
 //! 这些参数对播放地址本身毫无影响：服务端用它们识别「这是不是一个真的
@@ -120,7 +120,7 @@ pub fn random_token<E: Entropy + ?Sized>(
         .collect();
 
     let mut encoded = base64_standard(&bytes);
-    // 基线用 substring 截断，对 Dart 的 UTF-16 码元操作；base64 输出全是
+    // 基线用 substring 截断，对 UTF-16 码元操作；base64 输出全是
     // ASCII，故按字节截断等价。
     encoded.truncate(encoded.len().saturating_sub(2));
     encoded

@@ -1,11 +1,11 @@
 //! 首页「分区」标签的分区表（issue #340）。
 //!
-//! 基线是 Dart 的 `RankType` 枚举（`lib/models/common/rank_type.dart`）：
+//! 基线是 `RankType` 枚举（`v0.1.0:lib/models/common/rank_type.dart`）：
 //! 21 个分区，每个要么是视频排行榜的 `rid`，要么是 PGC 排行榜的
-//! `season_type`。它是「协议没规定、但两个宿主必须一致」的查表（AGENTS.md
-//! §2），所以放在这里，Flutter 与 Slint 都读这一份。
+//! `season_type`。它是「协议没规定、但两端必须一致」的查表（AGENTS.md
+//! §2），所以放在这里，宿主只读这一份。
 //!
-//! 名称随表一起放：它们和 id 一一对应，拆开就得在两个宿主里各维护一份
+//! 名称随表一起放：它们和 id 一一对应，拆开就得在宿主里另维护一份
 //! 「第 n 个分区叫什么」，那正是这张表要消掉的东西。
 
 /// 一个分区从哪个排行榜取数。
@@ -82,7 +82,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn table_matches_the_dart_baseline() {
+    fn table_matches_the_baseline() {
         // 逐行对照 `RankType`（基线，迁移前的 rank_type.dart）。
         let got: Vec<(&str, RankSource)> = ZONES.iter().map(|z| (z.label, z.source)).collect();
         let v = |rid| RankSource::Video { rid };
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn zones_are_unique() {
-        // Flutter 用 `rid` + `seasonType` 拼成 GetX 的 tag，重了两个分区会
+        // 基线用 `rid` + `seasonType` 拼成 GetX 的 tag，重了两个分区会
         // 共用一个控制器。
         for (i, a) in ZONES.iter().enumerate() {
             for b in &ZONES[i + 1..] {

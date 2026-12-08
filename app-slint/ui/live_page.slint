@@ -1,12 +1,12 @@
-// 首页「直播」标签（#342），对应 Flutter 的 `LivePage`：顶部一行分区入口
+// 首页「直播」标签（#342），对应基线的 `LivePage`：顶部一行分区入口
 // （「推荐」+ 服务端下发的入口），选了分区后多一行排序标签，下面是封面卡片
 // 网格。取数、分页、到底判断都在 Rust（src/feeds.rs、bili_domain::live）。
 //
-// 与 Flutter 版的差别：
+// 与基线的差别：
 //
-// - 两行标签固定在网格上方，不随列表滚走。Flutter 是 SliverPinnedHeader，
+// - 两行标签固定在网格上方，不随列表滚走。基线是 SliverPinnedHeader，
 //   滚动后同样钉在顶部。
-// - 「我的关注」区块（#575）是网格的列表头、随列表滚走；Flutter 里它在分区
+// - 「我的关注」区块（#575）是网格的列表头、随列表滚走；基线里它在分区
 //   入口**上方**、滚走后入口钉住，这里因为入口固定在网格上方，区块落在入口
 //   **下方**。列表首屏失败或为空（整页报错 / 空态）时区块不显示。
 // - 标签行用 Flickable 横向拖动；鼠标滚轮在 Slint 的 Flickable 上是竖直
@@ -45,14 +45,14 @@ export global LiveFeed {
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
-    // 分区入口的名字，第 0 项是「推荐」（同 Flutter 的 areaIndex：0 是推荐，
+    // 分区入口的名字，第 0 项是「推荐」（同基线的 areaIndex：0 是推荐，
     // i 是服务端下发的第 i - 1 个入口）。
     in property <[string]> areas;
     in property <int> current-area;
     // 当前分区的排序标签；「推荐」下为空。
     in property <[string]> tags;
     in property <int> current-tag;
-    // 卡片显示首帧而不是封面（Flutter 的 showFirstFrame）。
+    // 卡片显示首帧而不是封面（基线的 showFirstFrame）。
     in property <bool> first-frame;
     // 换了分区或排序、新列表回来时自增，网格回到顶部。
     in property <int> scroll-top-token;
@@ -91,7 +91,7 @@ export global LiveFeed {
     callback refresh();
 }
 
-// Flutter 的 `SearchText`：圆角 6，内边距 (8, 5)，行高 1；选中时
+// 基线的 `SearchText`：圆角 6，内边距 (8, 5)，行高 1；选中时
 // secondaryContainer 底，否则透明。
 export component Chip inherits Rectangle {
     in property <string> label;

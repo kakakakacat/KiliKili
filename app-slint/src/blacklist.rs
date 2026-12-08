@@ -1,6 +1,6 @@
 //! 黑名单管理与本地屏蔽集合（#431，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `BlackListPage` / `BlackListController` 与
+//! 对应基线 `BlackListPage` / `BlackListController` 与
 //! `GlobalData().blackMids` / `Pref.blackMids`。接口在 Rust
 //! （`bili_api::user_list::fetch_black_list`、`relation_mod_request` 的
 //! `act=6`），到底判定是 `mine::reached_total`，过滤本身在

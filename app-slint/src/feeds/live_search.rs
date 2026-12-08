@@ -1,6 +1,6 @@
 //! 直播搜索（#574，EPIC #355 模块 9）。
 //!
-//! 对应 Flutter `lib/pages/live_search/`（`LiveSearchPage` /
+//! 对应基线 `v0.1.0:lib/pages/live_search/`（`LiveSearchPage` /
 //! `LiveSearchController`，子页 `LiveSearchChildPage` /
 //! `LiveSearchChildController`，卡片 `LiveCardVSearch` / `LiveSearchUserItem`），
 //! 入口是直播分区详情页（#573）右上角的搜索。

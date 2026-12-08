@@ -1,6 +1,6 @@
 //! 应用层：UseCase、播放器意图编排、事件与状态快照（RFC-0001 §16.6）。
 //!
-//! 本 crate 不得依赖 Flutter Widget 或 Slint 具体类型。
+//! 本 crate 不得依赖 Slint 等 UI 框架的具体类型。
 
 pub mod cache_rules;
 pub mod cdn;

@@ -1,7 +1,7 @@
 //! 统一错误模型。
 //!
 //! RFC-0001 §2.2 要求错误映射为**机器可识别的错误码**、用户提示与
-//! 诊断字段。基线（Dart + media-kit）的错误恢复依赖匹配 mpv/ffmpeg
+//! 诊断字段。基线（media-kit）的错误恢复依赖匹配 mpv/ffmpeg
 //! 的日志字符串（见 BASELINE.md §5），没有稳定错误码可供映射——
 //! 因此错误分类必须在此处自行定义，而非从下层透传。
 //!
@@ -30,10 +30,10 @@ pub enum ErrorKind {
     /// 输入合法，但 Rust 这条实现**不保证**与基线等价，因此拒绝处理。
     ///
     /// 与 [`Self::Protocol`] 的区别是责任方：那边是对面变了，这边是
-    /// 我们自己做不到。调用方唯一正确的反应是**整条路径降级回 Dart**，
-    /// 而不是跳过这一项继续——典型例子是弹幕屏蔽正则，Dart `RegExp`
-    /// 支持而 Rust `regex` 不支持（或语义不同）的那些，少过滤一条弹幕
-    /// 在界面上没有任何提示（见 `bili-danmaku::rule`、ADR-010）。
+    /// 我们自己做不到。调用方必须让整条路径报错，而不是跳过这一项继续——
+    /// 典型例子是弹幕屏蔽正则，基线 `RegExp` 支持而 Rust `regex` 不支持
+    /// （或语义不同）的那些，少过滤一条弹幕在界面上没有任何提示（见
+    /// `bili-danmaku::rule`、ADR-010）。
     Unsupported,
 }
 
@@ -91,7 +91,7 @@ impl DomainError {
     ///
     /// [`ErrorKind`] 是给程序做决策用的粗分类，而有些**分支**要的恰是
     /// 原始码：基线在 playurl 上会因为「UGC 请求返回了非 0 码且带 epid」
-    /// 改走 PGC 接口（`lib/http/video.dart`），这类分支无法从大类推出。
+    /// 改走 PGC 接口（`v0.1.0:lib/http/video.dart`），这类分支无法从大类推出。
     /// 码同时也是用户可见文案的依据（`_parseVideoErr`）。
     pub fn with_code(kind: ErrorKind, detail: impl Into<String>, code: i64) -> Self {
         Self {

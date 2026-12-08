@@ -1,6 +1,6 @@
-//! 音频页的播放列表与切换规则（#646），两个宿主共用。
+//! 音频页的播放列表与切换规则（#646）。
 //!
-//! 移植自基线 `lib/pages/audio/controller.dart`（`AudioController`）：
+//! 移植自基线 `v0.1.0:lib/pages/audio/controller.dart`（`AudioController`）：
 //!
 //! - **播放列表**：按锚点（oid / subId / itemType / 来源 / extraId）拉第一页，
 //!   前后翻页用服务端给的游标，`reachStart` / `reachEnd` 时游标作废；往前插入

@@ -1,6 +1,6 @@
 //! 赛事卡的展示规则（#656）：比赛详情页与综合搜索的赛事卡共用。
 //!
-//! 对应基线 `lib/pages/match_info/widgets/match_info_item.dart` 的
+//! 对应基线 `v0.1.0:lib/pages/match_info/widgets/match_info_item.dart` 的
 //! `buildContestItem` / `buildMatchBtn` / `buildTeamInfo`。那几个函数里混着
 //! 几条宿主换掉也得照做的规则，收在这里：
 //!

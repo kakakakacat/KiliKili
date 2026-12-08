@@ -48,9 +48,8 @@ on:
                 type: string
 
 jobs:
-    # Slint 的 Android 包（#448）。Flutter 的 Android 打包已撤（Flutter 冻结，
-    # #582）；0.1.0 应急分支用的是 tag 里自己那份 workflow，不受影响。
-    # 带 tag 时用发布密钥签、应用 ID 为原来的 io.github.kakacat.kilikili，传进 Release。
+    # Slint 的 Android 包（#448）。
+    # 带 tag 时用发布密钥签、应用 ID 为 io.github.kakacat.kilikili，传进 Release。
     android:
         if: ${{ github.event.inputs.build_android == 'true' }}
         uses: ./.github/workflows/app-slint-android.yml

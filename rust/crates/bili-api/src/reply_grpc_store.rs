@@ -2,7 +2,7 @@
 //!
 //! ## 这为什么不是界面的事
 //!
-//! 基线把这件事交给 protobuf 生成类：本地 Hive 盒子里存
+//! 基线把这件事交给 protobuf 生成类：本地存储里存
 //! `ReplyInfo.writeToBuffer()` 的字节，导出 / 配置归档用
 //! `toProto3Json()`，导入用 `mergeFromProto3Json()`。pb 子树随本切片删掉
 //! 之后这三处就没人实现了——而它们是**用户数据**，不能跟着一起消失。
@@ -10,15 +10,13 @@
 //! 按 AGENTS.md §2 的判据，这是「协议没规定、但两端必须一致」的决定：
 //! 换掉宿主框架时，存档格式不该重新发明一次。所以它跟着规则一起下沉。
 //!
-//! ## 格式：读两种，写一种
+//! ## 格式
 //!
 //! [`StoredReply`] 的字段名刻意与 **proto3 JSON** 一致（lowerCamelCase、
 //! int64 写成字符串、map 写成对象）。于是：
 //!
 //! - **老的导出文件**（`ReplyInfo.toProto3Json()` 的数组）能原样读进来；
-//! - **老的 Hive 盒子**里是 protobuf 字节，[`decode_stored`] 认不出 JSON
-//!   时按 protobuf 再试一次（见那里的说明）；
-//! - 新写出去的一律是 [`StoredReply`] 的 JSON。
+//! - 写出去的一律是 [`StoredReply`] 的 JSON。
 //!
 //! 新格式是老格式的**超集**：有几个字段在 pb 里是隐含的（例如「这个链接
 //! 是不是笔记」靠 `clickReport` 的前缀认），领域实体里已经算成了布尔，
@@ -38,8 +36,6 @@ use bili_domain::reply_grpc::{
     ReplyCard, ReplyContent, ReplyControlInfo, ReplyEmote, ReplyEntity, ReplyMedal, ReplyMember,
     ReplyNote, ReplyParentMember, ReplyPicture, ReplyUrl, ReplyVote, ReplyVoteOption,
 };
-use bili_grpc::bilibili::main::community::reply::v1 as pb;
-use prost::Message;
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// proto3 JSON 把 int64 写成字符串（绕开 JS 的 53 位精度），但
@@ -702,25 +698,14 @@ fn format_error(detail: impl Into<String>) -> DomainError {
     DomainError::new(ErrorKind::Protocol, detail)
 }
 
-/// 读一条本地保存的评论。
-///
-/// **两种格式都认**：先按新格式（[`StoredReply`] 的 JSON）解；解不开再按
-/// 老格式（`ReplyInfo` 的 protobuf 字节）解一次。两者不会互相误判——JSON
-/// 必须以 `{` 开头，而 protobuf 的第一个字节是 tag（`0x0a` 起步）。
-///
-/// 这条退路是**一次性迁移**：盒子里的老字节会在用户下次保存时被新格式
-/// 覆盖。等到可以认定没有老数据了再删——在那之前删掉它等于清空用户的
-/// 「我的评论」。
+/// 读一条本地保存的评论（[`StoredReply`] 的 JSON）。
 ///
 /// # Errors
-/// 两种格式都解不开时返回协议错误。
+/// 解不开时返回协议错误。
 pub fn decode_stored(bytes: &[u8]) -> Result<ReplyEntity, DomainError> {
-    if let Ok(stored) = serde_json::from_slice::<StoredReply>(bytes) {
-        return Ok(stored.into_entity());
-    }
-    let reply = pb::ReplyInfo::decode(bytes)
-        .map_err(|_| format_error("本地保存的评论既不是 JSON 也不是 protobuf"))?;
-    Ok(crate::grpc_reply::project_reply(&reply))
+    serde_json::from_slice::<StoredReply>(bytes)
+        .map(StoredReply::into_entity)
+        .map_err(|e| format_error(format!("本地保存的评论不是合法的 JSON：{e}")))
 }
 
 /// 读整盒本地评论，给「我的评论」页用（#420）：解不开的条目**跳过**（一条
@@ -949,8 +934,6 @@ mod tests {
         StoredReply, decode_stored, decode_stored_list, encode_stored, export_json,
         from_rest_reply, import_json,
     };
-    use bili_grpc::bilibili::main::community::reply::v1 as pb;
-    use prost::Message;
 
     #[test]
     fn a_round_trip_keeps_what_the_ui_shows() {
@@ -979,25 +962,6 @@ mod tests {
         let again =
             decode_stored(&encode_stored(&original).expect("应能写出去")).expect("应能再读回来");
         assert_eq!(again, original);
-    }
-
-    /// 老盒子里是 protobuf 字节，不能因为换格式就读不出来。
-    #[test]
-    fn the_old_protobuf_bytes_are_still_readable() {
-        let bytes = pb::ReplyInfo {
-            id: Some(7),
-            mid: Some(3),
-            content: Some(pb::Content {
-                message: Some("旧数据".into()),
-                ..pb::Content::default()
-            }),
-            ..pb::ReplyInfo::default()
-        }
-        .encode_to_vec();
-
-        let entity = decode_stored(&bytes).expect("老格式要能读");
-        assert_eq!(entity.id, 7);
-        assert_eq!(entity.content.message, "旧数据");
     }
 
     /// 老导出文件里 int64 是字符串；手工编辑过的可能是数字。两种都收。

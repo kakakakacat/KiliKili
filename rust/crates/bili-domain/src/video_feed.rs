@@ -1,7 +1,7 @@
 //! 视频流条目：热门、排行、相关推荐、每周必看、入站必刷。
 //!
 //! 这五条接口在基线里共用一个 `HotVideoItemModel`
-//! （`lib/models/model_hot_video_item.dart`），响应形状确实同构，所以
+//! （`v0.1.0:lib/models/model_hot_video_item.dart`），响应形状确实同构，所以
 //! 这里也只有一个 [`FeedVideoItem`]。
 //!
 //! ## 过滤规则为什么在这一层
@@ -12,7 +12,7 @@
 //! 协议解析，也不是界面逻辑——换一套 UI 仍然成立，所以放领域层。
 //!
 //! 规则的**取值**来自用户设置，按请求传入（[`FeedFilterSettings`]），
-//! Rust 不存：与 Cookie 同理，真相源留在 Dart。
+//! 本模块不存：与 Cookie 同理，真相源在宿主。
 //!
 //! ## 哪几条接口过滤、哪几条不过滤
 //!
@@ -66,7 +66,7 @@ pub struct FeedVideoItem {
     pub redirect_url: Option<String>,
     pub progress: Option<f64>,
     /// 角标的**来源**，不是角标文案：`charging`（充电专属）/
-    /// `cooperation`（合作）。文案属界面，留在 Dart（ADR-011 决策二）。
+    /// `cooperation`（合作）。文案属界面，留在宿主（ADR-011 决策二）。
     pub badge_kind: Option<String>,
     /// 服务端直接给的角标文案（`pgc_label`）。仅在 `badge_kind` 为空时
     /// 有意义——基线的三级优先级是 充电 > 合作 > pgc_label。
@@ -153,8 +153,7 @@ pub struct PopularSeriesListItem {
 /// 列表为空、或第一项没有期号时为 `None`，界面按「没有数据」处理——基线
 /// 在后一种情况下直接 `number!` 崩掉。
 ///
-/// 两个宿主共用这一条（#359）。Flutter 那份 `first.number` 还留着：每周必看
-/// 页整页迁到 Slint 后随 Flutter 页面一起删，不值得为一行代码单独过一遍 FRB。
+/// 见 #359。
 #[must_use]
 pub fn latest_series_number(list: &[PopularSeriesListItem]) -> Option<i64> {
     list.first().and_then(|i| i.number)

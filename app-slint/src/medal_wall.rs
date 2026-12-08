@@ -1,6 +1,6 @@
 //! 粉丝勋章墙弹框（#467，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `MedalWall` 与 `MemberPage._showLiveMedalWall`：点空间页头部的
+//! 对应基线 `MedalWall` 与 `MemberPage._showLiveMedalWall`：点空间页头部的
 //! 直播勋章弹出。接口 `bili_api::live::fetch_medal_wall`，直播中 / 佩戴中 /
 //! 认证角标 / 点了去哪在 `bili_domain::space_rank`；这里只管取、缓存与摆放。
 //!

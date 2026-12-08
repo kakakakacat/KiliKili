@@ -3,12 +3,12 @@
 
 中文 | [English](README.en.md)
 
-<p>使用 Rust 重写核心的 BiliBili 第三方客户端</p>
+<p>Rust 核心 + Slint 界面的 BiliBili 第三方客户端</p>
 
-<img src="assets/screenshots/kilikili-android-home.png" width="24%" alt="Android 首页" />
-<img src="assets/screenshots/kilikili-android-video.png" width="24%" alt="Android 播放页" />
-<img src="assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS 首页" />
-<img src="assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS 播放页" />
+<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-android-home.png" width="24%" alt="Android 首页" />
+<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-android-video.png" width="24%" alt="Android 播放页" />
+<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS 首页" />
+<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS 播放页" />
 
 </div>
 
@@ -54,6 +54,20 @@
 ## 下载
 
 [最新版本](https://github.com/kakakakacat/KiliKili/releases/latest) · [全部版本](https://github.com/kakakakacat/KiliKili/releases) · [反馈](https://github.com/kakakakacat/KiliKili/issues)
+
+## 从源码构建
+
+界面是 [Slint](https://slint.dev)，宿主工程在 [`app-slint/`](app-slint)，业务核心在
+[`rust/`](rust) workspace。0.1.0 及以前的 Flutter 版本已从仓库删除（#454），源码只在
+tag [`v0.1.0`](https://github.com/kakakakacat/KiliKili/tree/v0.1.0)。
+
+- 桌面（macOS / Windows / Linux）：`cd app-slint && cargo run --release`。播放需要
+  libmpv，运行期按 `KILIKILI_MPV_LIB` → 平台默认库名查找。
+- Android：`app-slint/android-build.sh`（需 Android SDK、NDK、JDK 17+，见脚本头注释）。
+- iOS：只能在 macOS 上用 `app-slint/ios-build.sh` 打。
+
+各平台的正式安装包由 GitHub Actions 打出，签名约定见
+[docs/release/SIGNING.md](docs/release/SIGNING.md)。
 
 ## 致谢
 

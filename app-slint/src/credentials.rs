@@ -1,14 +1,14 @@
 //! 凭据存储的宿主一侧（#407）：决定文件放哪、什么时候读写、打什么日志。
 //!
-//! 格式、校验、原子落盘、坏文件留底与从 Flutter 导入都在 `bili_store`
-//! （ADR-005），两个宿主共用；这里不再有任何规则。
+//! 格式、校验、原子落盘、坏文件留底与账号导入都在 `bili_store`
+//! （ADR-005）；这里不再有任何规则。
 //!
 //! 位置：`KK_CREDENTIALS` 指定的文件（调试用，免得碰到真实数据）；否则是应用
 //! 数据目录下 `KiliKili/credentials.json`（与 `store.rs` 的设置文件同目录、
 //! 分开存：设置可以随手删，凭据不行）。取不到目录时只存在内存里，
 //! 行为与 #407 之前一样：每次启动重新取。
 //!
-//! 从 Flutter 导入：启动时设 `KK_IMPORT_ACCOUNTS=<account.json>`（Flutter
+//! 导入账号：启动时设 `KK_IMPORT_ACCOUNTS=<account.json>`（关于页
 //! 「导出数据」zip 里的那一份），可再加 `KK_IMPORT_SETTINGS=<setting.json>`
 //! 一并带上设备 buvid。导入前自动备份，失败不改动任何东西。界面入口在关于页的
 //! 「导入/导出登录信息」与「导入/导出所有数据」（#627，`settings/about.rs`）。
@@ -89,7 +89,7 @@ impl CredentialStore {
         self.lock().clone()
     }
 
-    /// 接口 `api`（Dart `Api.*` 原值）该用的账号；槽位指向未登录身份、或
+    /// 接口 `api`（基线 `Api.*` 原值）该用的账号；槽位指向未登录身份、或
     /// 是登录接口时为 `None`。
     pub fn account_for(&self, api: &str) -> Option<Account> {
         let data = self.lock();
@@ -262,8 +262,8 @@ impl CredentialStore {
         self.update_checked(f);
     }
 
-    /// 首次迁移用：没有持久化位置或写入失败时返回 `false`。
-    pub(crate) fn update_checked(&self, f: impl FnOnce(&mut Credentials)) -> bool {
+    /// 同 [`Self::update`]，但返回是否落盘：没有持久化位置或写入失败时返回 `false`。
+    fn update_checked(&self, f: impl FnOnce(&mut Credentials)) -> bool {
         self.update_if_checked(|c| {
             f(c);
             Some(())
@@ -315,7 +315,7 @@ impl CredentialStore {
             return;
         };
         let mut data = self.lock();
-        match file.import_flutter(&data, &accounts, settings.as_deref()) {
+        match file.import_accounts(&data, &accounts, settings.as_deref()) {
             Ok((next, report, backup)) => {
                 *data = next;
                 eprintln!(

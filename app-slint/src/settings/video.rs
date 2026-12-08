@@ -1,5 +1,5 @@
-//! 音视频设置（#617，对应 Flutter `lib/pages/setting/models/video_settings.dart`
-//! 与 `lib/pages/setting/widgets/select_dialog.dart` 的 `CdnSelectDialog`）。
+//! 音视频设置（#617，对应基线 `v0.1.0:lib/pages/setting/models/video_settings.dart`
+//! 与 `v0.1.0:lib/pages/setting/widgets/select_dialog.dart` 的 `CdnSelectDialog`）。
 //!
 //! 设置项的有无、顺序、默认值同基线；画质 / 音质按 #586 只列分辨率档（「最高
 //! xxx」，视频没有该档时自动降级），另加「有 HDR/杜比视界时优先」开关

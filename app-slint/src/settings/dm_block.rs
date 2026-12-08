@@ -1,4 +1,4 @@
-//! 弹幕屏蔽页（#620，页号 [`PAGE`]；对应 Flutter `lib/pages/danmaku_block/`）。
+//! 弹幕屏蔽页（#620，页号 [`PAGE`]；对应基线 `v0.1.0:lib/pages/danmaku_block/`）。
 //!
 //! - **入口**：弹幕设置的「弹幕屏蔽」、播放器底栏的「屏蔽」（视频；基线在视频页
 //!   头部菜单的 `/danmakuBlock`，Slint 视频页还没有那个菜单，挨着弹幕开关放）。

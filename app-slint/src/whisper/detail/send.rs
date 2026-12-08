@@ -1,6 +1,6 @@
 //! 私信详情②：发送文字 / 表情 / 图片、撤回与举报（#557，EPIC #354 模块 8）。
 //!
-//! 对应 Flutter `WhisperDetailPage` 的输入区、菜单与选图上传，
+//! 对应基线 `WhisperDetailPage` 的输入区、菜单与选图上传，
 //! `WhisperDetailController.sendMsg` / `onReport`。规则在
 //! `bili_domain::im_chat`（能否发送、菜单项、复制什么、举报理由表与说明、
 //! `dev_id`、`imageType`），请求在 `bili_api::grpc_im::send_msg`（`content` 由

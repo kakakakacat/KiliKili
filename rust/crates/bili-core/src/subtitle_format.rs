@@ -1,9 +1,8 @@
 //! 字幕转换：`SubtitleCue` → WebVTT / SRT。
 //!
-//! 基线是 `lib/utils/subtitle_format.dart`（从 `SubtitleUtils` 里原样搬出
-//! 来的纯 dart 版本）。基线把这段放在 `compute` 里跑——一个长视频的字幕
-//! 有几千条，它重到必须躲开 UI 线程。迁到 Rust 后由 FRB 的工作线程承担，
-//! 比 isolate 还少一次消息拷贝。
+//! 基线是 `v0.1.0:lib/utils/subtitle_format.dart`（从 `SubtitleUtils` 里原样搬出
+//! 来的不依赖 UI 的版本）。基线把这段放在 `compute` 里跑——一个长视频的字幕
+//! 有几千条，它重到必须躲开 UI 线程。迁到 Rust 后由调用方放在后台线程跑。
 //!
 //! ## 为什么要自己写定点格式化
 //!
@@ -15,7 +14,7 @@
 //! 差异是 1 毫秒——没人看得出来，但 golden 会红，而红的时候很难想到是
 //! 舍入模式。所以这里按位实现，见 [`to_fixed_3`]。
 //!
-//! SRT 的毫秒走的是 `((seconds - s) * 1000).round()`，Dart 的
+//! SRT 的毫秒走的是 `((seconds - s) * 1000).round()`，基线的
 //! `num.round()` 与 Rust 的 `f64::round` 都是四舍五入远离零，逐位的浮点
 //! 运算也相同，因此直接算即可。两种格式的舍入方式不一致是基线的既有
 //! 行为，不要「顺手统一」。
@@ -34,7 +33,7 @@ pub fn to_vtt(cues: &[SubtitleCue]) -> String {
         out.push_str(" --> ");
         out.push_str(&vtt_timecode(cue.to));
         out.push('\n');
-        out.push_str(trim_like_dart(&cue.content));
+        out.push_str(trim_like_baseline(&cue.content));
     }
     out
 }
@@ -53,7 +52,7 @@ pub fn to_srt(cues: &[SubtitleCue]) -> String {
         out.push_str(" --> ");
         out.push_str(&srt_timecode(cue.to));
         out.push('\n');
-        out.push_str(trim_like_dart(&cue.content));
+        out.push_str(trim_like_baseline(&cue.content));
     }
     out
 }
@@ -93,12 +92,12 @@ pub fn srt_timecode(seconds: f64) -> String {
     )
 }
 
-/// 按 Dart `String.trim` 的定义去掉首尾空白。
+/// 按基线 `String.trim` 的定义去掉首尾空白。
 ///
-/// Dart 的空白是 Unicode `White_Space` **加上** U+FEFF（BOM）；Rust 的
+/// 基线的空白是 Unicode `White_Space` **加上** U+FEFF（BOM）；Rust 的
 /// `char::is_whitespace` 只有前者。字幕文件以 BOM 开头并不稀奇，漏掉它
 /// 会让第一条字幕前面多一个不可见字符。
-fn trim_like_dart(value: &str) -> &str {
+fn trim_like_baseline(value: &str) -> &str {
     value.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}')
 }
 
@@ -107,7 +106,7 @@ fn int_string(value: f64) -> String {
     format!("{value:.0}")
 }
 
-/// 左侧补 `0` 到指定宽度；已够长则原样返回（同 Dart 的 `padLeft`）。
+/// 左侧补 `0` 到指定宽度；已够长则原样返回（同基线的 `padLeft`）。
 fn pad_left(value: &str, width: usize) -> String {
     if value.chars().count() >= width {
         return value.to_owned();
@@ -117,7 +116,7 @@ fn pad_left(value: &str, width: usize) -> String {
     out
 }
 
-/// Dart `num.toStringAsFixed(3)` 的等价实现：按**精确值**取三位小数，
+/// 基线 `num.toStringAsFixed(3)` 的等价实现：按**精确值**取三位小数，
 /// 平局向上（绝对值变大）。
 ///
 /// 做法是先拿到精确的十进制展开再按位进位。f64 的精确值一定是有限小数
@@ -190,8 +189,8 @@ mod tests {
     }
 
     #[test]
-    fn fixed_three_rounds_half_up_like_dart() {
-        // 0.0625 是精确平局：Dart 的 toStringAsFixed 进位成 0.063，
+    fn fixed_three_rounds_half_up_like_baseline() {
+        // 0.0625 是精确平局：基线的 toStringAsFixed 进位成 0.063，
         // Rust 的 {:.3} 取偶会得到 0.062。
         assert_eq!(to_fixed_3(0.0625), "0.063");
         assert_eq!(
@@ -215,7 +214,7 @@ mod tests {
     fn fixed_three_does_not_round_up_below_half() {
         // 看的是**精确值**，不是写出来的那串十进制。1.0005 的 f64 精确值
         // 是 1.00049999...，该舍去；0.0015 的是 0.00150000...003，该进位。
-        // 下面每一行都用 Dart 的 toStringAsFixed(3) 核对过。
+        // 下面每一行都用基线的 toStringAsFixed(3) 核对过。
         assert_eq!(to_fixed_3(1.0005), "1.000");
         assert_eq!(to_fixed_3(9.9995), "9.999");
         assert_eq!(to_fixed_3(7.0005), "7.000");

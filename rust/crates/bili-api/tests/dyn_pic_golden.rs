@@ -1,6 +1,6 @@
 //! #150 的一次性字段对照用手工样本，不声称它是真实响应。
 //! 真正的脱敏登录态样本仍由 #150 跟踪；本样本只检查 Rust 投影与
-//! `test/services/rust/dyn_pic_parity_test.dart` 中旧 Dart 解析规则一致。
+//! `test/services/rust/dyn_pic_parity_test.dart` 中的基线解析规则一致。
 
 #![allow(clippy::expect_used)]
 

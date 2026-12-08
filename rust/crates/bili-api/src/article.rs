@@ -4,7 +4,7 @@
 //! - 专栏详情 `/x/article/view`（WBI）。
 //!
 //! 段落 JSON 按 `serde_json::Value` 手工取字段，口径照抄基线
-//! `lib/models/dynamics/article_content_model.dart`：类型不符当没有，不让一个
+//! `v0.1.0:lib/models/dynamics/article_content_model.dart`：类型不符当没有，不让一个
 //! 界面用不上的字段把整篇判成协议错误。模型与规则在 `bili_domain::article`。
 
 use bili_domain::{
@@ -107,9 +107,9 @@ pub fn parse_opus_detail(body: &str, opus_id: &str) -> Result<OpusDetail, Domain
 
 /// 图文详情，外加 `data` 的原始 JSON。
 ///
-/// 原始 JSON 只给 Flutter 的过渡适配用：作者 / 计数 / 头图 / 部落 / 文集 /
-/// 屏蔽这几个模块和转发面板还在吃 Dart 的 `DynamicItemModel`（动态卡片树，
-/// 随 #486 / #488 迁完删）。正文、标题、评论区 id、`fallback` 已在这里解完。
+/// 原始 JSON 是迁移期的过渡适配留下的：当时作者 / 计数 / 头图 / 部落 /
+/// 文集 / 屏蔽这几个模块和转发面板还在吃基线的 `DynamicItemModel`（#486 /
+/// #488）。正文、标题、评论区 id、`fallback` 已在这里解完，Slint 只用这些。
 ///
 /// # Errors
 /// 同 [`parse_opus_detail`]。

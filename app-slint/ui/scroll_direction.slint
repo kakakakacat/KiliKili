@@ -1,8 +1,8 @@
-// 列表的滚动方向上报与屏幕底边手势让位（#724，基线 Flutter 补丁 13
+// 列表的滚动方向上报与屏幕底边手势让位（#724，基线补丁 13
 // `scroll_position`、14 `scrollable`、24 `scroll_view`）。
 //
 // 方向判定刻意留在宿主：它没有可调的阈值，只是「位置真的变了才报、往哪边
-// 变就报哪边」，等价于 Flutter 框架层 `ScrollPosition.applyUserOffset` 的
+// 变就报哪边」，等价于基线框架层 `ScrollPosition.applyUserOffset` 的
 // 行为（补丁 13 只是把「位置没变也报方向」改成不报）。它依赖的是宿主自己的
 // 滚动事件模型（Slint 的 `scrolled` 回调与滚轮缓动），换宿主时本来就得按新
 // 框架的滚动事件重写一遍，拔到 Rust 也省不掉这一步。真正的阈值——底边让位

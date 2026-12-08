@@ -1,8 +1,8 @@
 // 热门顶部的三个入口，与它们打开的「每周必看」「入站必刷」两个二级页
-// （#359）。对应 Flutter 的 `HotPage` 顶部那一行、`PopularSeriesPage`、
+// （#359）。对应基线的 `HotPage` 顶部那一行、`PopularSeriesPage`、
 // `PopularPreciousPage`。
 //
-// 与 Flutter 版刻意不同的几处：
+// 与基线刻意不同的几处：
 //
 // - 入口行固定在网格上方，不随列表滚动：`FeedGrid` 是虚拟化列表，还没有
 //   表头行的位置。
@@ -180,7 +180,7 @@ export component SeriesPage inherits Rectangle {
     callback back();
     background: Theme.surface;
 
-    // 期号弹窗的边长，照 Flutter：min(宽 - 80, 高 - 48, 525)。
+    // 期号弹窗的边长，照基线：min(宽 - 80, 高 - 48, 525)。
     property <length> picker-size: min(min(self.width - 80px, self.height - 48px), 525px);
     property <length> row-h: 44px;
     property <bool> debug-picker: PopularFeed.debug-picker;
@@ -271,7 +271,7 @@ export component SeriesPage inherits Rectangle {
             drop-shadow-blur: 12px;
             drop-shadow-color: #00000055;
             ListView {
-                // 打开时让当前期落在中间（Flutter 的 initialScrollOffset）。
+                // 打开时让当前期落在中间（基线的 initialScrollOffset）。
                 content-y: -clamp(PopularFeed.series-current * root.row-h + root.row-h / 2 - root.picker-size / 2, 0px, max(0px, PopularFeed.series-names.length * root.row-h - root.picker-size));
                 for name[i] in PopularFeed.series-names: Rectangle {
                     height: root.row-h;
@@ -331,7 +331,7 @@ export component PreciousPage inherits Rectangle {
             items: PopularFeed.precious-items;
             phase: PopularFeed.precious-phase;
             error: PopularFeed.precious-error;
-            // Flutter 也只取第一页（PopularPreciousPage 不调 onLoadMore）。
+            // 基线也只取第一页（PopularPreciousPage 不调 onLoadMore）。
             footer: FooterPhase.idle;
             retry => {
                 PopularFeed.refresh-precious();

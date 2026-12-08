@@ -10,29 +10,25 @@
 
 ## 1. 这个仓库在做什么
 
-KiliKili 是 PiliPlus（Flutter/Dart）的分支，正在把业务层逐步迁到 Rust。
+KiliKili 源自 PiliPlus（Flutter/Dart）的分支，已整体迁到 Rust + Slint。
 总方案见 `docs/architecture/RFC-0001-rust-slint-migration.md`，迁移形态见
 `docs/architecture/adr/ADR-011-typed-ffi-direct.md`。
 
-当前阶段：宿主已换成 Slint（`app-slint/`），业务逻辑在 `rust/`。
+当前形态：宿主是 Slint（`app-slint/`），业务逻辑在 `rust/`。
 
-### Flutter 已冻结（2026-12-04，#582）
+### Flutter 已删除（#454）
 
-**从现在起不写任何 Dart / Flutter 代码。** `lib/`、`test/`、Flutter 平台外壳
-（`android/` `ios/` `macos/` `windows/` `linux/`）、`rust_builder/`、
-`rust/crates/bridge_flutter` 原样留着，等 Slint 正式版发布后由 #454 一次删掉，
-在那之前**不修、不改接、不为它们调整 Rust**。
+2026-12-04 冻结（#582），2026-12-08 起从 main 上删除：`lib/`、`test/`、
+Flutter 平台外壳、`rust_builder/`、`rust/crates/bridge_flutter`（FRB 桥）及其
+CI 与脚本都已不在仓库里。
 
-- 下沉 Rust 时**不再**「Flutter 同 PR 改接」；不重跑 `tool/frb-generate.sh`，
-  不写 Dart parity 测试。下文凡是要求动 Dart / FRB 的条目都已作废，只保留
-  作历史说明。
-- `bridge_flutter` 已移出 cargo workspace，CI 也不再跑 Flutter 测试与 Flutter
-  打包；main 上的 Flutter 代码**不保证能编译**。
+- **旧实现只在 tag `v0.1.0` 里**：读源码用 `git show v0.1.0:lib/<路径>`，
+  代码注释里引用旧实现也一律写成 `v0.1.0:lib/<路径>`。
 - **对照基准一律用 GitHub Release `v0.1.0` 的安装包**（Android 装 APK 到测试机，
   桌面装对应安装包），不在本机编 Flutter。
-- 0.1.0 出现非修不可的线上问题时，从 tag `v0.1.0` 拉分支修、在那个分支上
-  发补丁版，**不在 main 上动 Flutter**；那条分支按 tag 里那份 AGENTS.md 的
-  Flutter 约定构建。
+- **不考虑从 0.1.0（Flutter 版）升级**：Hive 数据迁移等兼容代码已删，新代码
+  也不为它留分支。应用 ID、AppId 等标识照旧固定，那是为了 Slint 版本之间能
+  原地升级。
 
 ---
 
@@ -65,7 +61,7 @@ KiliKili 是 PiliPlus（Flutter/Dart）的分支，正在把业务层逐步迁�
   宿主框架的类型或习惯泄进 Rust 的签名。
 - **不要把逻辑搬进 Slint 宿主的 Rust 胶水里。** `app-slint/src/*.rs` 只做
   状态绑定与平台调用；规则写进 `rust/crates/` 里对应的 crate。
-- `bili-core` 的 crate 文档写着「不得依赖 Flutter Widget 或 Slint 具体
+- `bili-core` 的 crate 文档写着「不得依赖 Slint 等 UI 框架的具体
   类型」——这条铁律就是它的来源，不是随口一句。
 
 ### 例外要写下来
@@ -81,22 +77,19 @@ KiliKili 是 PiliPlus（Flutter/Dart）的分支，正在把业务层逐步迁�
 
 - **typed 结果**：Rust 侧 `XxxResult { data, error_kind, error_detail,
   error_code }`，失败一律**返回值而非异常**。
-- **不留旧实现、不设降级开关**（ADR-011 决策四）。Flutter 冻结后，这条只约束
-  Rust 与 Slint 宿主内部；冻结的 `lib/` 不再跟着删改。
-- **不再写 Dart parity 测试**（Flutter 冻结）。要对照旧行为，读 `lib/` 里的
-  原实现，或拿 `v0.1.0` 安装包实测。
+- **不留旧实现、不设降级开关**（ADR-011 决策四）。
+- 要对照旧行为，读 `v0.1.0:lib/` 里的原实现，或拿 `v0.1.0` 安装包实测。
 - **golden fixture** 取自真实响应并**脱敏**：CDN 地址、稿件 id、昵称、mid
   一律替换。
-- 账号选择必须与 `bili_domain::account` 的接口表（原 Dart `ApiType.apiTypeSet`，
+- 账号选择必须与 `bili_domain::account` 的接口表（基线 `ApiType.apiTypeSet`，
   #406 下沉）一致（取流 `Accounts.video`、详情 `heartbeat`），迁移时最容易丢。
 - 真机验证与回归统一留到 Phase 2，切片内不做。
 
 ### Slint 页面迁移的验证边界
 
-- 迁移任务以代码逻辑尽量与原 Flutter 实现一致、编译通过为交付标准；
+- 迁移任务以代码逻辑尽量与基线（v0.1.0）实现一致、编译通过为交付标准；
   不按每个 issue 做人工功能验证或对照回归。
-- 需要拿 Flutter 做对照时，用 GitHub Release `v0.1.0` 的安装包，不在本机
-  编 Flutter（会改全局 SDK，而且 main 上的 Flutter 代码已冻结、不保证能编）。
+- 需要对照基线时，用 GitHub Release `v0.1.0` 的安装包。
 - Slint 的人工回归由仓库所有者后续统一执行。开发时记录明确知道的差异与
   未验证路径，不把逐项手测作为关闭迁移 issue 或进入下一模块的前置条件。
 - 自动化格式检查、静态检查、测试与 CI 仍按 §5、§7 执行；这里省去的是
@@ -104,14 +97,14 @@ KiliKili 是 PiliPlus（Flutter/Dart）的分支，正在把业务层逐步迁�
 
 ---
 
-## 4. 共享模块清单与 FRB（已冻结）
+## 4. 共享模块清单
 
 - 共享的手写模块清单（`bili-domain/src/lib.rs`、`bili-api/src/lib.rs`）
   **只追加自己的行**，冲突时取并集、按字母序排回去。
-- FRB 生成产物（`lib/rust/frb_generated*.dart`、
-  `rust/crates/bridge_flutter/src/frb_generated.rs`）随 Flutter 冻结：**不再
-  重跑 `tool/frb-generate.sh`**，改 Rust 签名也不用照顾 `bridge_flutter`
-  （它已移出 workspace）。合并 main 时这几个文件起冲突，直接取 main 那一侧。
+- protobuf 描述符来自冻结的 `tool/proto-generator/inputs/bilibili.fds.pb`
+  （原先从 Dart 的 `*.pbjson.dart` 解出，#454 冻结成二进制）。加新消息要用
+  `protoc --descriptor_set_out` 从 `.proto` 产出描述符合进去，再登记
+  `ROOTS` / `KEEP`，跑 `tool/proto-generate.sh`。
 
 ---
 
@@ -144,7 +137,6 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Dart / Flutter 已冻结（§1），不再跑 `dart analyze` 与 `flutter test`。
 
 ### 性能与功耗测试不属于「改完要跑什么」
 
@@ -174,7 +166,6 @@ PR**，不要只留在代码和 Issues 里：
 
 | 文件 | 什么时候要改 |
 |---|---|
-| `docs/architecture/upstream-divergence.md` | 碰了上游既有文件（它是实测值，不是估计） |
 | `docs/m0/VALIDATION-CAPABILITY.md` | 任何 CI / 验证能力的增减 |
 | `docs/architecture/RFC-0001-rust-slint-migration.md` | 架构、crate 结构、阶段范围变化 |
 | `docs/architecture/adr/ADR-*.md` | 迁移形态、决策及其例外 |
@@ -294,8 +285,7 @@ PR**，不要只留在代码和 Issues 里：
 
   缓存（`actions/cache/usage`）另算、不计费，GitHub 按 LRU 自动淘汰到 10 GB，
   不用管。
-- **`ci.yml` 已不再调 Flutter 的平台打包**（#582 冻结 Flutter 时去掉了
-  flutter、android 与 ios / macos / windows / linux 四个打包 job）。Slint 的
+- **`ci.yml` 不调平台打包**（五端打包保持手动 dispatch）。Slint 的
   安装包进 CI 时（#450）注意下面这条托管 runner 的坑：托管 macOS runner 容量
   紧张时 job 会在 15 分钟整处被取消——`steps` 为空、日志拉不到、运行注解写着
   `The job was not acquired by Runner of type hosted even after multiple
@@ -307,8 +297,8 @@ PR**，不要只留在代码和 Issues 里：
   **`abandoned`**——#223 的第一版就是照着页面写了 `cancelled`，合完照旧红。
   要看 `gate` 日志里那几个 `*_RESULT:` 的实际取值。
 - 必需检查叫 **`regression gate`**（`.github/workflows/ci.yml` 的 `gate` job
-  用 `needs:` 聚合 rust / proto / app-slint 三项；Flutter 冻结后去掉了
-  flutter 与 android）。它只在上面那几种触发下运行。
+  用 `needs:` 聚合 rust / proto / app-slint 三项）。它只在上面那几种触发下
+  运行。
 - （PR 检查恢复后适用）`mergeable=MERGEABLE` 且 `mergeStateStatus=CLEAN`
   才能合；`BLOCKED` 通常只是 gate 还没上报。
 - **不要 rebase 已开 PR 的分支**，用 `git merge origin/main` 跟上 main。
@@ -361,46 +351,17 @@ PR**，不要只留在代码和 Issues 里：
 
 ## 8. 本地工具链
 
-跨机器可复用的要求（具体安装路径因机器而异，不写在这里）。Flutter 冻结后，
-下面 Flutter SDK、FRB codegen、PowerShell、`prepare-build.sh`、pub cache 这几条
-只在 `v0.1.0` 应急分支上需要，main 上日常开发用不到：
+跨机器可复用的要求（具体安装路径因机器而异，不写在这里）：
 
-- Rust 工具链 + **MinGW-w64 的 MSVCRT 变体**（Windows）：rustup 的宿主工具链
-  是 `x86_64-pc-windows-gnu`，链的是 msvcrt，混用 UCRT 会出 CRT 不一致。
-- Flutter SDK（版本见 `pubspec.yaml`）。
-- `flutter_rust_bridge_codegen` CLI，版本必须与
-  `rust/crates/bridge_flutter/Cargo.toml` 和 `pubspec.yaml` 三者一致，
-  `tool/frb-generate.sh` 会先校验再生成。
-- PowerShell 7（`pwsh`）：`tool/prepare-build.sh` 第 4 步要用它跑
-  `lib/scripts/patch.ps1`。
-
-注意事项：
-
-- `tool/prepare-build.sh` 会 **reset 全局 Flutter SDK** 并删 pub cache 里的
-  cupertino_ui / material_ui，影响本机其他 Flutter 项目，别在无人值守时跑。
-- **pub cache 的位置由宿主系统决定，与要打给哪个平台无关**：Windows 上是
-  `%LOCALAPPDATA%\Pub\Cache`（**不是** `~/.pub-cache`），其余平台是
-  `~/.pub-cache`，`PUB_CACHE` 环境变量优先。`lib/scripts/pub-cache.ps1` 是
-  这条判断的唯一出处，`patch.ps1` 与 `prepare-build.sh` 都调它——别再在任何
-  一侧写死路径（#175）。
-- Windows 宿主打 Android 包时，先运行 `tool/prepare-build.sh android` 的前置
-  检查（#232）：在仓库外执行的 `git config --get core.longpaths` 必须为
-  `true`，否则 pub 的
-  git 依赖可能静默缺文件，最终报「找不到符号」；修复后须删掉受损的 git
-  依赖检出再 `flutter pub get`。项目与 pub cache 跨盘符时，Kotlin 增量编译
-  可能报 `Could not close incremental caches`；在本机
-  `~/.gradle/gradle.properties` 设置 `kotlin.incremental=false`，或把
-  `PUB_CACHE` 移到项目所在盘。检查只读，不修改全局配置。
+- Rust 工具链：`rust/` 与 `app-slint/` 各自的 `rust-toolchain.toml` 决定版本。
+  Windows 上 rustup 的宿主工具链是 `x86_64-pc-windows-gnu`，配
+  **MinGW-w64 的 MSVCRT 变体**——混用 UCRT 会出 CRT 不一致。
+- Android：NDK 版本钉在 `app-slint/android-build.sh`，JDK 17+；打包入口就是
+  这个脚本。iOS 只能在 macOS 上用 `app-slint/ios-build.sh` 打。
 - 手工解压安装 Android NDK 时，`source.properties` 之外还必须补与该版本匹配的
-  `package.xml`（#232）。Cargokit 以它判断 NDK 是否已安装；缺它时可能只在
-  日志打印 `SEVERE`，Gradle 仍成功产出缺少 `libbridge_flutter.so` 的 APK。
-  `tool/prepare-build.sh android` 会在构建前检查 Gradle 所钉的 NDK 版本。
-- `flutter pub get` **不要带 `PUB_HOSTED_URL` 镜像**：它会把 `pubspec.lock`
-  里每条 `url: https://pub.dev` 改写成镜像地址并顺带升级若干包。要用镜像就
-  只用在下载 SDK 上。
-- 本机没有 fvm 时，issue 模板里写的 `.fvm/flutter_sdk/bin/dart` 按全局
-  Flutter SDK 的 `dart` 来用。
-- Android 本地签名读 Git 忽略的 `android/key.properties` 与其中指定的 JKS。
+  `package.xml`（#232），否则 Gradle 认不出这版 NDK 已安装。
+- Android 本地签名读 Git 忽略的 `app-slint/android/key.properties` 与其中指定的
+  JKS（`tool/android-signing.py configure --project app-slint/android` 写入）。
   CI 的验证包使用固定的验证密钥，应用 ID 带 `.dev`；带 `tag` 的发布包使用
   **另一把**发布密钥，应用 ID 不带后缀。两种密钥各自的后续版本都须沿用
   原证书，否则不能原地升级。材料与配置见
@@ -413,7 +374,7 @@ PR**，不要只留在代码和 Issues 里：
   Apple 与 Windows 各按自己的证书流程来。跨会话不变的几条：
 
   - **私钥、证书、口令不进仓库**；进仓库的只有公钥与指纹
-    （`assets/linux/signing-key.asc`），CI 每次构建都拿它比对——这是
+    （`app-slint/packaging/linux/signing-key.asc`），CI 每次构建都拿它比对——这是
     「下一版还是同一个发布者」唯一的锚点，不一致就直接红。
   - **CI 的 GPG 子钥必须无口令。** rpmsign / debsigs / appimagetool 各自去调
     gpg，没有统一的口令传递口子，有口令时它们要么卡在 pinentry 上，要么
@@ -431,9 +392,9 @@ PR**，不要只留在代码和 Issues 里：
 - 注释与文档写**中文**，与现有代码保持一致。
 - 注释解释**为什么**，不解释代码在做什么；尤其要写下「刻意没做 X」及其
   理由——那是下一个人最容易白走一遍的地方。
-- 不要为了「更干净」顺手重构与本次改动无关的代码：上游（PiliPlus）还要
-  持续同步，无谓的改动会变成每次同步的冲突点。
-- **动手前先查已有的，再决定写不写。** 先看 `Cargo.lock` / `pubspec.lock`
+- 不要为了「更干净」顺手重构与本次改动无关的代码：无谓的改动会变成并行
+  分支之间的冲突点，也让 review 看不清真正的改动。
+- **动手前先查已有的，再决定写不写。** 先看两个 `Cargo.lock`
   里已经在用的依赖，和 `rust/crates/`、`app-slint/src/` 里已有的模块能不能
   直接用（例：剪贴板和开浏览器，Slint 的 winit 早就带了 `arboard`、
   `webbrowser`，#389 直接复用了它们）。没有现成的，优先选成熟、有人维护的库；

@@ -1,6 +1,6 @@
 //! 稍后再看页与稍后再看搜索页（#423，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `LaterPage` / `LaterController` / `LaterBaseController` /
+//! 对应基线 `LaterPage` / `LaterController` / `LaterBaseController` /
 //! `LaterViewChildPage` / `VideoCardHLater` 与 `LaterSearchPage` /
 //! `LaterSearchController`。接口都在 Rust（`bili_api::history` 的
 //! `fetch_see_you_later` / `to_view_del` / `to_view_clear`，复制 / 移动走

@@ -1,7 +1,7 @@
 //! PGC golden 快照（S10 第一批 / issue #60）。
 //!
 //! 对照机制见 ADR-011 决策五与 S9 的补充：本测试把 Rust 的解析结果冻结成
-//! `*.rust.json`，Dart 侧 `test/services/rust/pgc_parity_test.dart` 用迁移前
+//! `*.rust.json`，基线侧 `v0.1.0:test/services/rust/pgc_parity_test.dart` 用迁移前
 //! 的基线解析同一份 `*.raw.json` 与之逐字段比对。单看任何一侧都只是
 //! 「自己跟自己一致」。
 //!
@@ -9,7 +9,9 @@
 //! ```sh
 //! UPDATE_GOLDEN=1 cargo test -p bili-api --test pgc_golden
 //! ```
-//! 生成后**必须**再跑一遍 Dart 侧的 parity 测试。
+//! 基线侧的 parity 测试已删除（#454，只在 `v0.1.0` 里）。重新
+//! 生成后要逐项对照基线说明差异的来由，否则等于把 Rust 的改动直接盖进
+//! 「期望值」。
 //!
 //! fixture 取自真实响应的形状，mid、昵称、稿件 id、CDN 地址一律替换。
 //! 保留的是**结构**：缺字段的条目、空列表的那一天、没有 vip 的作者、
@@ -163,7 +165,7 @@ fn a_day_with_no_episodes_is_kept() {
 // ------------------------------------------------- 番剧详情（S10 第二批）
 
 /// fixture 来源与本文件其余部分一致：按基线
-/// `lib/models_new/pgc/pgc_info_model/**` 的 `fromJson` 写成的脱敏样本，
+/// `v0.1.0:lib/models_new/pgc/pgc_info_model/**` 的 `fromJson` 写成的脱敏样本，
 /// **不是真实抓取**。保留的是结构——两条接口各自的载荷键、`section`
 /// 的单数键名、`rotate==1` 的那一集、只有 `release_date` 没有 `pub_time`
 /// 的那一集、缺字段的条目、空的那一组。

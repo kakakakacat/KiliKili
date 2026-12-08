@@ -18,7 +18,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::{PreparedRequest, PreparedWrite};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     pub const BGM_DETAIL: &str = "/x/copyright-music-publicity/bgm/detail";
     pub const BGM_RECOMMEND: &str = "/x/copyright-music-publicity/bgm/recommend_list";

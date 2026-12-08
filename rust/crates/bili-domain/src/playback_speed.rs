@@ -5,12 +5,12 @@ pub const MIN_SPEED: f64 = 0.25;
 pub const MAX_SPEED: f64 = 8.0;
 const STEP: f64 = 0.1;
 
-/// 倍速菜单的默认档位（Flutter `Pref.speedList` 的默认值）。用户自定义的档位
+/// 倍速菜单的默认档位（基线 `Pref.speedList` 的默认值）。用户自定义的档位
 /// 由宿主存储，没有存过时用这一张。
 pub const DEFAULT_SPEEDS: [f64; 8] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
-/// 默认倍速（Flutter `Pref.playSpeedDefault` 的默认值）。
+/// 默认倍速（基线 `Pref.playSpeedDefault` 的默认值）。
 pub const DEFAULT_PLAY_SPEED: f64 = 1.0;
-/// 长按临时倍速（Flutter `Pref.longPressSpeedDefault` 的默认值）。
+/// 长按临时倍速（基线 `Pref.longPressSpeedDefault` 的默认值）。
 pub const DEFAULT_LONG_PRESS_SPEED: f64 = 3.0;
 
 /// 用户输入只保留两位小数，避免浮点误差传到播放器和持久化存储。
@@ -38,7 +38,7 @@ pub fn step_in_list(current: f64, speeds: &[f64], increase: bool) -> Option<f64>
     }
 }
 
-/// 倍速的显示数字，与 Flutter 的 `double.toString()` 一致：整数也带一位小数
+/// 倍速的显示数字，与基线 `double.toString()` 一致：整数也带一位小数
 /// （`1.0`、`3.0`），其余按最短表示（`0.75`、`1.25`）。宿主自己拼「X」「倍速中」。
 pub fn label(speed: f64) -> String {
     if speed.fract() == 0.0 {
@@ -70,7 +70,7 @@ pub fn long_press_target(current: f64, automatic: bool, configured: f64) -> f64 
     (desired.clamp(MIN_SPEED, MAX_SPEED) * 100.0).round() / 100.0
 }
 
-/// 倍速设置页「添加倍速」不收的原因（Flutter `PlaySpeedPage.onAddSpeed`）。
+/// 倍速设置页「添加倍速」不收的原因（基线 `PlaySpeedPage.onAddSpeed`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AddSpeedError {
     /// 不是数字（基线 `double.parse` 抛异常）。
@@ -132,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn label_matches_dart_double_to_string() {
+    fn label_matches_baseline_double_to_string() {
         let labels: Vec<_> = DEFAULT_SPEEDS.iter().map(|s| label(*s)).collect();
         assert_eq!(
             labels,

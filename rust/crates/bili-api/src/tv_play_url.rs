@@ -9,7 +9,7 @@
 //!
 //! ## 请求面
 //!
-//! 参数逐个照抄基线 `VideoHttp.tvPlayUrl`（`lib/http/video.dart`）。几处容易
+//! 参数逐个照抄基线 `VideoHttp.tvPlayUrl`（`v0.1.0:lib/http/video.dart`）。几处容易
 //! 丢的：
 //!
 //! - `access_key` 与 `mobile_access_key` **两个都要带**，值相同；未登录时
@@ -44,7 +44,7 @@ pub struct TvPlayUrlRequest {
     /// `playurl_type = 2`），否则按 UGC（`object_id = aid`、`playurl_type = 1`）。
     ///
     /// 这个二选一原本在 `VideoDetailController.onCast` 里；它决定请求面、
-    /// 两个宿主必须一致，所以收进这里。
+    /// 换宿主也不该变，所以收进这里。
     pub ep_id: Option<i64>,
     /// 当前清晰度。`None` 用 [`DEFAULT_QN`]。
     pub qn: Option<i64>,

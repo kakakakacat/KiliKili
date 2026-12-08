@@ -1,11 +1,11 @@
 //! 消息中心与私信设置的请求构造与解析（S12 / issue #63）。
 //!
-//! 对应基线 `lib/http/msg.dart` 里属于**消息域**的那 19 条。
+//! 对应基线 `v0.1.0:lib/http/msg.dart` 里属于**消息域**的那 19 条。
 //!
 //! 那个文件一共 24 条（另有一段早被注释掉的 `sendMsg`），账算得清：
 //! **19 条迁到这里**（十条只读 + 九条写），**2 条直接删**（`createTextDynamic`
 //! 与 `setTop`，全仓库无调用点；会话置顶早已改走 gRPC 的 `pinSession`），
-//! **3 条留在 Dart**（见下面「刻意没迁的」）。私信的收发在 gRPC 那一侧，
+//! **3 条留在基线**（见下面「刻意没迁的」）。私信的收发在 gRPC 那一侧，
 //! 不在本模块。
 //!
 //! ## 幂等定级表
@@ -42,10 +42,10 @@
 //!   `CancelToken`。ADR-013 决策一只给传输层定了 `Form` 与 `Json` 两种体，
 //!   multipart 与上传取消是一项**新的传输能力**，该有自己的决策而不是
 //!   夹带在本片里。
-//! - `removeDynamic` 属于动态域，归 S5 续单（#150）的 `lib/http/dynamics.dart`。
+//! - `removeDynamic` 属于动态域，归 S5 续单（#150）的 `v0.1.0:lib/http/dynamics.dart`。
 //! - `createTextDynamic` 全仓库无调用点，随本片直接删除。
 //!
-//! 前两条留在 Dart，去向见 issue #193（multipart 与取消要先有决策）；
+//! 前两条留在基线，去向见 issue #193（multipart 与取消要先有决策）；
 //! `removeDynamic` 归 S5 续单 #150。
 
 use bili_domain::error::DomainError;
@@ -68,7 +68,7 @@ pub const VC_BASE_URL: &str = "https://api.vc.bilibili.com";
 /// 通知的列表、已读游标与删除走这个域名。
 pub const MESSAGE_BASE_URL: &str = "https://message.bilibili.com";
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 ///
 /// **这些是路径不是整条 URL**：这一片横跨三个域名（`api.bilibili.com`、
 /// `api.vc.bilibili.com`、`message.bilibili.com`），基线把域名拼进了常量，

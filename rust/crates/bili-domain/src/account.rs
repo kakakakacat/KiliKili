@@ -1,20 +1,20 @@
 //! 账号模型与「哪个请求用哪个账号」（#406，EPIC #350 模块 4 第一步）。
 //!
-//! 基线把这件事拆在五个 Dart 文件里：账号与 mid / csrf / 账号头的推导
-//! （`lib/utils/accounts/account.dart`）、四个账号槽位与 `history` 回退
-//! （`lib/utils/accounts.dart`）、按接口路径选槽位的 `ApiType.apiTypeSet`
+//! 基线把这件事拆在五个文件里：账号与 mid / csrf / 账号头的推导
+//! （`v0.1.0:lib/utils/accounts/account.dart`）、四个账号槽位与 `history` 回退
+//! （`v0.1.0:lib/utils/accounts.dart`）、按接口路径选槽位的 `ApiType.apiTypeSet`
 //! （`api_type.dart`）、Cookie 串拼装与未登录拒发心跳（`account_mgr.dart`）、
 //! Cookie 登录的片段过滤（`pages/login/controller.dart` 的 `validateCookie`）。
-//! 这些都是「协议没规定、但两个宿主必须一致」的决定，所以整体搬到这里；
+//! 这些都是「协议没规定、但换宿主也不该重写」的决定，所以整体搬到这里；
 //! 宿主只负责把凭据存下来、把选出来的账号挂到请求上。
 //!
 //! **本模块不碰存储**：凭据怎么落盘在 `bili-store`（#407，ADR-005）。这里的 [`Account`] 只是
 //! 内存里的值，[`AccountSlots`] 只记每个槽位指向哪个 mid。
 //!
-//! 「接口 → 槽位」表 [`request_account`] 用的是 Dart `Api.*` 常量的**原值**
-//! （有的是相对路径、有的带 host、有一条还带查询串），因为 Dart 拦截器拿来
-//! 比对的就是这个原值。Rust 自己发的请求不经过那个拦截器，由调用方按同一张
-//! 表选好账号再把凭据传进来。
+//! 「接口 → 槽位」表 [`request_account`] 用的是基线 `Api.*` 常量的**原值**
+//! （有的是相对路径、有的带 host、有一条还带查询串），因为基线的
+//! 拦截器拿来比对的就是这个原值。现在没有那个拦截器，由调用方按这张表
+//! 选好账号再把凭据传进来。
 
 use std::collections::BTreeSet;
 
@@ -170,7 +170,7 @@ pub const VIDEO_PATHS: &[&str] = &[
     "/x/player/videoshot",
 ];
 
-/// 给定接口（Dart `Api.*` 原值）该用哪个账号。
+/// 给定接口（基线 `Api.*` 原值）该用哪个账号。
 ///
 /// 判定顺序与基线 `AccountManager._findAccount` 相同：登录接口优先，再按
 /// [`AccountType::ALL`] 的顺序取第一个命中的槽位，都不中就是主账号。
@@ -261,7 +261,7 @@ pub fn login_headers(mid_str: &str, mid: i64) -> Vec<(String, String)> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountIdentity {
     pub mid: i64,
-    /// `DedeUserID` 原串，也是基线 Hive 里账号的主键。
+    /// `DedeUserID` 原串，也是基线本地存储里账号的主键。
     pub mid_str: String,
     /// `bili_jct`。缺它时基线在**用到 csrf 时**才抛，所以这里单独可空。
     pub csrf: Option<Redacted<String>>,
@@ -271,8 +271,8 @@ pub struct AccountIdentity {
 /// 从 cookie 推导身份；没有 `DedeUserID` 或它不是整数时返回 `None`
 /// （基线在第一次访问 `mid` 时抛异常）。
 ///
-/// `DedeUserID` 按 Dart `int.parse` 的常见形态解析（允许首尾空白与正负号）；
-/// Dart 还认 `0x` 前缀的十六进制，cookie 里不会出现，刻意没跟。
+/// `DedeUserID` 按基线 `int.parse` 的常见形态解析（允许首尾空白与正负号）；
+/// 基线还认 `0x` 前缀的十六进制，cookie 里不会出现，刻意没跟。
 #[must_use]
 pub fn identity_from_cookies<'a, I>(cookies: I) -> Option<AccountIdentity>
 where
@@ -428,7 +428,7 @@ pub struct SlotChange {
 
 impl AccountSlots {
     /// 按账号身上记的槽位还原（基线 `Accounts.refresh`）。同一槽位被多个
-    /// 账号认领时后者胜，与基线遍历 Hive 的顺序一致。
+    /// 账号认领时后者胜，与基线遍历存储的顺序一致。
     #[must_use]
     pub fn from_accounts(accounts: &[Account]) -> Self {
         let mut slots = Self::default();
@@ -527,7 +527,7 @@ impl AccountSlots {
     /// 被替换，原本指向它的槽位继续指向它。
     ///
     /// 与基线有一处刻意不同：新账号**继承**旧账号的 `types`。基线新建的
-    /// `LoginAccount` 槽位集合为空，内存里的槽位虽然还指着它，存进 Hive 的
+    /// `LoginAccount` 槽位集合为空，内存里的槽位虽然还指着它，落盘的
     /// 却丢了槽位，下次启动 `refresh` 后那几个槽位就变回未登录。这里按「槽位
     /// 不变」把它补齐，否则持久化（#407）后会复现同样的丢失。
     ///
@@ -576,7 +576,7 @@ pub struct CookiePart<'a> {
 /// 拼 `Cookie` 请求头：无 Path 的排最前，其余按 Path 长度降序，长度相同保持
 /// 原顺序；`name=value` 以 `"; "` 连接。基线 `AccountManager.getCookies`。
 ///
-/// Path 长度按 UTF-16 码元数算，与 Dart `String.length` 一致。基线用的
+/// Path 长度按 UTF-16 码元数算，与基线 `String.length` 一致。基线用的
 /// `List.sort` 在 32 条以内是稳定的插入排序，这里用稳定排序对齐。
 #[must_use]
 pub fn cookie_header(cookies: &[CookiePart<'_>]) -> String {
@@ -590,13 +590,13 @@ pub fn cookie_header(cookies: &[CookiePart<'_>]) -> String {
 }
 
 /// Cookie 登录：按 `;` 切开，丢掉解析不了的片段，其余**原样**（不去空白）
-/// 用 `;` 接回。基线 `LoginPageController.validateCookie`，判据是 Dart
+/// 用 `;` 接回。基线 `LoginPageController.validateCookie`，判据是
 /// `Cookie.fromSetCookieValue(片段.trim())` 会不会抛。
 #[must_use]
 pub fn validate_cookie(cookie: &str) -> String {
     cookie
         .split(';')
-        .filter(|segment| is_valid_cookie_pair(trim_dart(segment)))
+        .filter(|segment| is_valid_cookie_pair(trim_like_baseline(segment)))
         .collect::<Vec<_>>()
         .join(";")
 }
@@ -607,14 +607,14 @@ pub fn validate_cookie(cookie: &str) -> String {
 /// 第一个 `=` 之后整段保留。同名的后者覆盖前者、位置不变（基线是 Map）。
 ///
 /// 与基线 `LoginPageController.loginByCookie` 有两处刻意不同：基线拿**未过滤**
-/// 的原文按 `;`、`=` 切开（输入框禁止输入空白），解析不了的片段会让 Dart
+/// 的原文按 `;`、`=` 切开（输入框禁止输入空白），解析不了的片段会让
 /// `Cookie(name, value)` 抛异常、整次登录失败；值里的 `=` 被 `skip(1).join()`
 /// 吞掉。这里跳过解析不了的片段、去首尾空白，值原样保留。
 #[must_use]
 pub fn cookie_login_pairs(cookie: &str) -> Vec<(String, String)> {
     let mut pairs: Vec<(String, String)> = Vec::new();
     for segment in cookie.split(';') {
-        let segment = trim_dart(segment);
+        let segment = trim_like_baseline(segment);
         if !is_valid_cookie_pair(segment) {
             continue;
         }
@@ -631,14 +631,14 @@ pub fn cookie_login_pairs(cookie: &str) -> Vec<(String, String)> {
     pairs
 }
 
-/// Dart `String.trim` 去掉的空白：Unicode White_Space 再加 U+FEFF。
-fn trim_dart(s: &str) -> &str {
+/// 基线 `String.trim` 去掉的空白：Unicode White_Space 再加 U+FEFF。
+fn trim_like_baseline(s: &str) -> &str {
     s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
 }
 
-/// 一个不含 `;` 的片段能否被 Dart `Cookie.fromSetCookieValue` 解析。
+/// 一个不含 `;` 的片段能否被基线 `Cookie.fromSetCookieValue` 解析。
 ///
-/// Dart 的规则（`_Cookie._parseSetCookieValue`）：跳过前导空格 / 制表符；
+/// 基线的规则（`_Cookie._parseSetCookieValue`）：跳过前导空格 / 制表符；
 /// 名字到第一个 `=` 为止、去掉尾部空格 / 制表符、不能为空；`=` 之后必须
 /// 还有字符（`a=` 会抛）；名字是 RFC 2616 token，值是 RFC 6265
 /// cookie-octet（首尾一对双引号算值的一部分）。

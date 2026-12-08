@@ -8,7 +8,7 @@ fn request_bytes_keep_explicit_zero_presence() {
     assert_eq!(view_request(1, 2), vec![8, 1, 0x10, 2, 0x18, 1]);
 }
 #[test]
-fn real_sanitized_frame_matches_dart_decoding() {
+fn real_sanitized_frame_matches_baseline_decoding() {
     assert_eq!(
         bili_api::grpc::decode_frame(include_bytes!("fixtures/grpc/dm_segment.frame.bin")).unwrap(),
         include_bytes!("fixtures/grpc/dm_segment.payload.pb")

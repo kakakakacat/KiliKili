@@ -1,6 +1,6 @@
 //! 关注分组管理与「设置关注分组」面板（#430，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `FollowPage._onHandleTag` / `FollowController.onUpdateTag` /
+//! 对应基线 `FollowPage._onHandleTag` / `FollowController.onUpdateTag` /
 //! `onDelTag` / `onCreateFavTag`、`RequestUtils.createFavTag`、
 //! `FollowTagSortPage` 与 `GroupPanel`。接口都在 Rust（`bili_api::relation` 的
 //! `create_follow_tag` / `update_follow_tag` / `del_follow_tag` / `add_users`，

@@ -1,6 +1,8 @@
 # ADR-014：直播消息长连接、取消与批量跨桥
 
-状态：已实施（#62），五端运行时回归留 Phase 2。
+状态：已实施（#62），五端运行时回归留 Phase 2。FRB 导出面与其中的桥接注册表
+（`v0.1.0:rust/crates/bridge_flutter/src/api/live_danmaku.rs`）已随 #454 删除；现行 Slint 宿主
+直接持有 `bili_api::live_socket::SocketSession`、每约 100ms 取一批（见 `app-slint/src/live_room.rs`）。
 日期：2026-11-16
 关联：RFC-0001 §2.2、ADR-010、ADR-011、ADR-012
 

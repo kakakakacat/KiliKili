@@ -14,7 +14,7 @@
 //! ```
 //!
 //! - cookie 存成 `[name, value]` 数组而不是对象，写入顺序原样保留。
-//! - `types` 是 `AccountType` 的存储下标（与 Hive 的 `AccountTypeAdapter` 一致）。
+//! - `types` 是 `AccountType` 的存储下标（与基线 `AccountTypeAdapter` 一致）。
 //! - 读的时候**严格**：下标越界、cookie 推不出 mid、同一 mid 出现两次都算坏
 //!   文件。这些只可能来自手改或写坏，正常写出的文件不会有；宽松地跳过会让
 //!   下一次保存把剩下的那部分悄悄丢掉。

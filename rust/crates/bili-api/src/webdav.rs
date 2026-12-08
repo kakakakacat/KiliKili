@@ -1,6 +1,6 @@
 //! WebDAV 设置备份与恢复（#613）。
 //!
-//! 照 Flutter `lib/pages/webdav/webdav.dart` 与它用的 `webdav_client` 包：
+//! 照基线 `v0.1.0:lib/pages/webdav/webdav.dart` 与它用的 `webdav_client` 包：
 //!
 //! - **目录**：设置里的 `webdavDirectory` 补上结尾 `/` 再接应用名
 //!   （`/` → `/KiliKili`），连接时逐级 `MKCOL` 建好：先整条建，服务端回 409

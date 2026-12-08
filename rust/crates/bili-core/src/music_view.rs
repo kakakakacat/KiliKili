@@ -1,6 +1,6 @@
 //! 音乐（BGM）详情页与「使用该 BGM 的视频」列表的展示规则（#655）。
 //!
-//! 对应基线 `lib/pages/music/view.dart`（`_buildCard` / `_buildChart` /
+//! 对应基线 `v0.1.0:lib/pages/music/view.dart`（`_buildCard` / `_buildChart` /
 //! `_buildBottom`）、`controller.dart` 与 `widget/music_video_card_h.dart`。
 //! 那几处界面代码里混着宿主换掉也得照做的规则，收在这里：
 //!

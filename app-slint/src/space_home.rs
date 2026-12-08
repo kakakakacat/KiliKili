@@ -1,6 +1,6 @@
 //! UP 主空间的「主页」标签（#461，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `MemberHome`。数据就是空间主页那一份（[`crate::space`] 取的
+//! 对应基线 `MemberHome`。数据就是空间主页那一份（[`crate::space`] 取的
 //! `SpacePage`），摆哪几块、顺序、数量、眼睛、「查看更多」去哪、点卡片去哪都在
 //! `bili_domain::space_rules`（`space_home_sections` / `space_archive_open` /
 //! `space_home_live_hint`）；这里把每块写成卡片、取封面、把点击分派出去。

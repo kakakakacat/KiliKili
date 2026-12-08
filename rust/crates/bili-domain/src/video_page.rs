@@ -1,6 +1,6 @@
 //! 播放页的附属只读接口：AI 总结、在线人数、预览缩略图、播放信息、笔记列表。
 //!
-//! 这五条在基线里都散在 `lib/http/video.dart`，彼此没有共享模型，唯一的
+//! 这五条在基线里都散在 `v0.1.0:lib/http/video.dart`，彼此没有共享模型，唯一的
 //! 共同点是「同一个播放页用得到」。放一个模块是为了让切片边界与文件边界
 //! 重合（S3 第二批，issue #53），不是因为它们在领域上是一回事。
 //!
@@ -51,7 +51,7 @@ pub struct VideoShot {
 pub struct PlayInfo {
     pub last_play_cid: Option<i64>,
     /// 原样顺序。基线在构造模型时就按「中文优先、AI 字幕靠后」排了序，
-    /// 那是界面偏好而非协议，留给 Dart（ADR-011 决策二）。
+    /// 那是界面偏好而非协议，留给宿主（ADR-011 决策二）。
     pub subtitles: Option<Vec<PlaySubtitle>>,
     pub view_points: Option<Vec<ViewPoint>>,
     pub interaction: Option<Interaction>,
@@ -133,7 +133,7 @@ pub struct NoteAuthor {
 
 /// 把协议里混用的 `http://` 与协议相对地址统一成 https。
 ///
-/// 对应基线 `lib/utils/extension/string_ext.dart` 的 `http2https`：
+/// 对应基线 `v0.1.0:lib/utils/extension/string_ext.dart` 的 `http2https`：
 /// 正则 `^(http:)?//` 替换成 `https://`，大小写不敏感，只替换一次。
 ///
 /// 放领域层而不是各处自己拼：缩略图、封面、头像都走这一条规则，散开写迟早

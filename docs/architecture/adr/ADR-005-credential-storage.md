@@ -1,6 +1,6 @@
 # ADR-005: 凭据与设备标识的持久化、Hive 数据导入与回滚
 
-Status: **Proposed（待仓库所有者确认：决策一的存储方式、决策五的 Flutter 是否改接）**
+Status: **Proposed（待仓库所有者确认：决策一的存储方式、决策五的 Flutter 是否改接）**；Flutter 侧已随 #454 删除，决策五随之了结（实际按 E1 收尾）。首次启动迁入 Flutter 0.1.0 Hive 数据的功能（#451）也已随 #454 删除，不考虑从 0.1.0 升级；决策四的导入格式保留，作为关于页的账号 / 设置备份格式
 Date: 2026-12-01
 Related: RFC-0001 §16.3、§7.2 模块 4、EPIC #350、issue #406（账号模型）、#407（本单）、
 #408 / #409（登录与账号管理，会用到这里的存储）
@@ -19,7 +19,7 @@ RFC §16.3 要求：不让 Rust 直接读 hive_ce 二进制，由 Dart 导出带
 | 槽位（主账号/记录观看/推荐/取流） | 记在每个账号的 `type` 字段里，`Accounts.refresh` 还原 | 没有 |
 | 匿名 `buvid3` / `buvid4` | 只在内存 cookie jar，**每次启动重取** | 每次启动重取 |
 | 设备 buvid（App 端 `buvid` 头） | `Pref.buvid`（Hive `setting` box） | 进程内生成，每次启动换一个 |
-| 导出 / 导入 | `config_archive.dart`：zip 里的 `account.json`（`{mid: LoginAccount.toJson()}`）与 `setting.json` | 没有 |
+| 导出 / 导入 | `config_archive.dart`（`v0.1.0:lib/utils/config_archive.dart`）：zip 里的 `account.json`（`{mid: LoginAccount.toJson()}`）与 `setting.json` | 没有 |
 
 账号模型与槽位规则已由 #406 下沉到 `bili_domain::account`，缺的是「存在哪、
 怎么存、怎么从 Flutter 搬过来」。
@@ -82,6 +82,13 @@ RFC §16.3 要求：不让 Rust 直接读 hive_ce 二进制，由 Dart 导出带
 Slint 的导入入口暂为启动环境变量 `KK_IMPORT_ACCOUNTS` / `KK_IMPORT_SETTINGS`，
 界面入口随账号管理页 #409。
 
+**更新（#454）**：「从 Flutter 导入」已不再是迁移手段——Flutter 0.1.0 的数据不迁移，
+也不读 Hive。这套格式与规则原样保留，作为关于页导出 / 导入的账号与设备 buvid 备份
+（`bili_store::import::import_accounts` / `import_device_buvid`，
+`CredentialFile::import_accounts`；fixture 测试在
+`rust/crates/bili-store/tests/accounts_import.rs`）。启动环境变量
+`KK_IMPORT_ACCOUNTS` / `KK_IMPORT_SETTINGS` 仍在，关于页的导入见 #627。
+
 ### 五、Flutter 是否同时改到这份存储：先不改（选项交所有者定）
 
 | 选项 | 做法 | 风险 |
@@ -89,7 +96,7 @@ Slint 的导入入口暂为启动环境变量 `KK_IMPORT_ACCOUNTS` / `KK_IMPORT_
 | **E1. 先不改**（当前实现） | Flutter 继续用 Hive；两个宿主之间靠「导出 → 导入」搬账号 | 两个宿主各有一份存储实现（Hive 与 `bili-store`），在 Flutter 退役前并存；AGENTS.md「不留两份」在这里以「两个宿主各自的平台存储」为由例外，写在此处 |
 | E2. 同改 | Flutter 账号经 FRB 读写 `bili-store`；首次启动把 Hive `account` box 导出后导入，成功后保留 Hive box 一个版本作回滚，再删 `LoginAccountAdapter` 等三个 adapter | `LoginAccount` 是可变模型、`onChange` 即时落盘、请求拦截器同步取 cookie，改接面大；不带原生库的 Dart 测试取不到同步 FRB（见 #406 的坑）；回滚要保留 Hive 读路径一个版本 |
 
-E1 不改变 Flutter 任何现行行为，所以本单按 E1 做。
+E1 不改变 Flutter 任何现行行为，所以本单按 E1 做。（Flutter 侧连同 Hive 存储已随 #454 删除，E1 / E2 之争不再存在。）
 
 ### 六、匿名 buvid3 / buvid4 在 Slint 持久化（与 Flutter 刻意不同）
 
@@ -121,4 +128,4 @@ buvid 原值不出现在 `Debug` 里。
   `bili_api::account_request`）。
 - 换成 B / C 时：在 `bili_store::file` 加一层「敏感字段加解密 / 外置」，
   `schema_version` 升到 2，读 1 的路径保留（自动升级）。
-- Flutter 与 Slint 的账号暂不共享存储，同一台机器上两个宿主各登各的。
+- Flutter 与 Slint 的账号暂不共享存储，同一台机器上两个宿主各登各的。（Flutter 侧已随 #454 删除，现在只剩 Slint 一个宿主。）

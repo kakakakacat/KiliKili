@@ -1,6 +1,6 @@
 //! 我的订阅与订阅的合集详情（#428，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `SubPage` / `SubController` / `SubFolderCard` 与
+//! 对应基线 `SubPage` / `SubController` / `SubFolderCard` 与
 //! `SubDetailPage` / `SubDetailController` / `SubVideoCardH`。接口都在 Rust
 //! （`bili_api::user::fetch_sub_list`、`bili_api::fav::fav_season_list_request`
 //! 与 `parse_fav_season_detail`、`fav_folder_request` / `fav_season_request`），

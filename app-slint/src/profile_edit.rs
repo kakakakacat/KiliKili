@@ -1,6 +1,6 @@
 //! 编辑资料页与空间隐私设置页（#469，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `EditProfilePage`（`/editProfile`）与 `SpaceSettingPage` /
+//! 对应基线 `EditProfilePage`（`/editProfile`）与 `SpaceSettingPage` /
 //! `SpaceSettingController`（`/spaceSetting`）。两页都只在自己的空间出现：
 //! 关注按钮在看自己时是「编辑资料」，右上角菜单的「空间设置」（#460）。
 //!
@@ -8,9 +8,9 @@
 //! 隐私设置是 `bili_api::user::{fetch_space_setting, space_setting_mod}`；
 //! 改名要几个币、长度上限、改完后的本地资料在 `bili_domain::profile`，隐私
 //! 开关的开 / 关判据（反相项）在 `bili_domain::user::privacy_is_on /
-//! privacy_value`（Flutter 同改）。这里只管什么时候发、弹什么框、把结果摆上去。
+//! privacy_value`。这里只管什么时候发、弹什么框、把结果摆上去。
 //!
-//! 与 Flutter 的差别：
+//! 与基线的差别：
 //! - **头像不裁剪**：基线只在移动端用 `image_cropper` 裁成圆形 1:1，桌面本来
 //!   就不裁；Slint 目前只有桌面，选图（系统文件对话框）后直接上传。
 //! - **生日**用 Slint 自带的日期选择框（`DatePickerPopup`）。
@@ -590,7 +590,7 @@ fn copy_uid() {
 
 // ------------------------------------------------------------ 隐私设置
 
-/// 隐私开关的标题（文案，留在宿主；与 Flutter `RustUser.privacyLabels` 同表）。
+/// 隐私开关的标题（文案，留在宿主；与基线 `RustUser.privacyLabels` 同表）。
 fn privacy_label(key: &str) -> &str {
     match key {
         "fav_video" => "公开我的收藏",

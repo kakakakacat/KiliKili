@@ -1,6 +1,6 @@
 //! UP 主空间里的搜索：搜 TA 的投稿（#466，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `MemberSearchPage` / `MemberSearchController` 与视频标签的
+//! 对应基线 `MemberSearchPage` / `MemberSearchController` 与视频标签的
 //! `MemberSearchChildController`、`SearchArchiveGrpc`。接口是 gRPC 的
 //! `bili_api::grpc_space::fetch_search_archive`；到没到底
 //! `space_rules::space_search_is_end`、点开去哪 `space_rules::space_search_open`。

@@ -1,4 +1,4 @@
-//! 检查更新：取 GitHub release 列表（#611，基线 `lib/utils/update.dart`）。
+//! 检查更新：取 GitHub release 列表（#611，基线 `v0.1.0:lib/utils/update.dart`）。
 //!
 //! 规则（算不算新版本、挑哪个包）在 `bili_domain::app_update`，这里只管请求
 //! 长什么样与响应变成什么。

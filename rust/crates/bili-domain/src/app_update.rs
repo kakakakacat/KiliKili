@@ -1,6 +1,6 @@
 //! 检查更新的规则（#611）。
 //!
-//! 基线在 `lib/utils/update.dart`：取 GitHub 的 release 列表，拿第一条的
+//! 基线在 `v0.1.0:lib/utils/update.dart`：取 GitHub 的 release 列表，拿第一条的
 //! `created_at` 与本包的构建时间比，新了就弹框，按平台给几个下载按钮，点了
 //! 按平台 / ABI 从附件里挑安装包。请求与解析在 `bili_api::app_update`；
 //! 这里是「算不算新版本」「给哪些按钮」「挑哪个包」三条规则。
@@ -73,7 +73,7 @@ pub struct DownloadChoice {
     pub ext: Option<&'static str>,
 }
 
-/// 按宿主平台给下载按钮（`os` 取 Dart `Platform.operatingSystem` 的写法，与
+/// 按宿主平台给下载按钮（`os` 取基线 `Platform.operatingSystem` 的写法，与
 /// Rust `std::env::consts::OS` 一致：`windows` / `linux` / `macos` / `android` / `ios`）。
 #[must_use]
 pub fn download_choices(os: &str) -> &'static [DownloadChoice] {
@@ -135,7 +135,7 @@ pub fn download_target(assets: &[ReleaseAsset], token: &str, ext: Option<&str>) 
 /// 解析 GitHub 的时间（RFC 3339，如 `2026-12-01T08:30:00Z`）成 Unix 秒。
 ///
 /// 基线用 `DateTime.parse`；GitHub 一律给 UTC 的 `Z`，这里也接受 `±hh:mm`
-/// 偏移与小数秒（截掉），不带时区的按 UTC 算（Dart 会按本地时间，GitHub
+/// 偏移与小数秒（截掉），不带时区的按 UTC 算（基线会按本地时间，GitHub
 /// 不会这么给）。认不出返回 `None`。
 #[must_use]
 pub fn parse_github_time(s: &str) -> Option<i64> {

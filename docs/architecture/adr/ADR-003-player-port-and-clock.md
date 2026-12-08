@@ -1,6 +1,6 @@
 # ADR-003: Player Port, Ownership, and Danmaku Clock
 
-Status: **契约与 Flutter 适配器已实现；桌面无窗口运行时验证通过，完整真机行为对照待补（2026-11-24）**
+Status: **契约与 Flutter 适配器已实现；桌面无窗口运行时验证通过，完整真机行为对照待补（2026-11-24）**；Flutter 适配器已随 #454 删除，现行实现为 `app-slint/src/player/mpv.rs` 的 libmpv 原生适配器
 Date: 2026-11-10  
 Related: RFC-0001 v0.2, ADR-004
 
@@ -60,7 +60,7 @@ and `rust/crates/bili-core/tests/player_session.rs` cover resource/header
 representation, redaction, stale event filtering and backend clock ownership.
 They do not satisfy the five runtime requirements above. The Flutter adapter
 and native prototype must be measured on devices before this ADR is accepted
-or the player backend is changed.
+or the player backend is changed. (The Flutter adapter was removed in #454; only the native adapter remains.)
 
 ## Consequences
 
@@ -68,7 +68,7 @@ The Rust Core receives a unified player state model but must accommodate platfor
 
 ## Fallback
 
-Continue shipping Flutter + Rust Core with the current media-kit backend if native playback or Slint compositor tests fail.
+Continue shipping Flutter + Rust Core with the current media-kit backend if native playback or Slint compositor tests fail. (No longer available: Flutter was removed in #454; the last Flutter build is Release `v0.1.0`.)
 
 ## 原生适配器的首批实测（2026-11-21）
 
@@ -129,12 +129,18 @@ SPIKE-002 第二轮在小米 13 Ultra / Android 14 上把这条验完了，记�
 
 ## Flutter media-kit 适配与自动化证据（2026-11-24，#4）
 
-`lib/plugin/pl_player/player_port/` 已接入 `PlPlayerController`，Open、刷新、
+> Flutter 侧（适配器、探针宿主、复跑脚本）已随 #454 删除，下文这些路径只能在 tag `v0.1.0` 查看；本节保留为历史证据。
+
+`v0.1.0:lib/plugin/pl_player/player_port/` 已接入 `PlPlayerController`，Open、刷新、
 Seek、播放/暂停、倍速以及主状态订阅统一经过 Player Port。暂停按钮、
 自动跳过与片段预览也使用权威快照流，播放器重建不会使 UI 订阅失效。
 `bili-core::media_kit_port` 复用 `PlayerSession`，拥有后端确认闸门、资源选择与
 EDL 编码、错误分类和网络重试决策。桥接只转换 typed DTO、管理会话表。
 Dart 只执行 media-kit 和平台 API，不再另存 `_seekEpoch` 或分类错误日志。
+
+> #454 删除 Flutter 时，`media_kit_port` 里只为 media-kit 适配器服务的后端确认
+> 状态机（`MediaKitPort` 等）随之删除；现存的只有 Slint 播放器在用的 EDL 编码
+> （`media_uri` / `media_source`）与错误分类（`failure_code`）。
 
 media-kit 的公开流不提供完整的原生确认点，所以适配器为同一 mpv 核心创建
 独立 weak client；绝不在 media-kit 自己的 handle 上 `wait_event`。40ms 非阻塞
@@ -164,7 +170,7 @@ UI 永远停在最后一张「播放中」快照上——断网 Seek 时画面�
 Slint 的 `vid=no` 恢复配方。
 
 复跑：配置 Flutter/Rust 工具链、ffmpeg、C++ 编译器和带客户端头文件的 libmpv，
-执行 `tool/player-port-runtime-test.sh`（macOS 已实跑；Linux 脚本分支未实跑）。
+执行 `v0.1.0:tool/player-port-runtime-test.sh`（macOS 已实跑；Linux 脚本分支未实跑）。
 脚本编译 pub cache 中**已锁定版本**的事件循环辅助库到 `build/`，不修改缓存或 SDK；
 生成 15 秒媒体、分轨音视频和不同分辨率的 30 秒媒体，通过真实 FRB、media-kit、
 libmpv 验证；受控 Range 服务停发数据，让实际后端报告缓冲/恢复，不依赖账号或 CDN。
@@ -178,10 +184,10 @@ libmpv 验证；受控 Range 服务停发数据，让实际后端报告缓冲/�
 | 4 事件流量 | 同素材各三轮独立进程；两路均约 25 回调/s，Port 平均 RSS 增约 6.13MiB，wall time 含约 71ms 确认成本 | 长时、重负载生产性能 |
 | 5 适配器一致 | 两侧同素材暂停 1.4s、前后 Seek、0.5×/2×、不同分辨率、受控缓冲/恢复与销毁通过；Slint 真实窗口另验弹幕/全屏/缩放 | 跨宿主移动表面/PiP 完整矩阵 |
 
-独立图形宿主由 `tool/player_port_probe/prepare.py` 生成，直接引用生产适配器、
+独立图形宿主由 `v0.1.0:tool/player_port_probe/prepare.py` 生成，直接引用生产适配器、
 `SimpleVideo`、canvas_danmaku、Rust 弹幕引擎和游标。Android 调用系统 PiP API，
 iOS 复制产品当前 `PipPlugin.swift`；不另写播放器算法。基线与原生对照脚本分别为
-`tool/player-port-benchmark.sh`、`tool/player-port-native-runtime-test.sh`。
+`v0.1.0:tool/player-port-benchmark.sh`、`v0.1.0:tool/player-port-native-runtime-test.sh`。
 未知 error 级日志不再直接判失败：Seek 可出现可恢复缺参考帧；真正终止以
 END_FILE 的错误码为准，已知错误仍由 Rust 分类，日志仍由宿主记录。
 

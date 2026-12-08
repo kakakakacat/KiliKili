@@ -1,6 +1,6 @@
 //! 私信会话列表（消息页）的规则（issue #553）。
 //!
-//! 基线把这些决定写在 Flutter 的页面与控制器里：
+//! 基线把这些决定写在页面与控制器里：
 //!
 //! - 顶部四个消息入口的顺序、各自的未读数从哪一项取、「收到的赞」关掉时
 //!   怎么办（`whisper/controller.dart` 的 `msgFeedTopItems` 与
@@ -11,8 +11,8 @@
 //! - 置顶 / 免打扰 / 标为已读成功后列表怎么改（`common_whisper_controller.dart`）；
 //! - 「…」菜单里「UP 主小助手」打开谁、用哪张头像（`three_dot_ext.dart`）。
 //!
-//! 换掉宿主时这些都得原样存在，按 AGENTS.md §2 下沉到这里。Flutter 已冻结
-//! （#582），冻结的 `lib/` 不改接；调用方是 Slint 的消息页。
+//! 换掉宿主时这些都得原样存在，按 AGENTS.md §2 下沉到这里。调用方是
+//! Slint 的消息页。
 
 use serde::Serialize;
 

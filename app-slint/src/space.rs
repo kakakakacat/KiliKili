@@ -1,6 +1,6 @@
 //! UP 主空间页骨架（#459，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `MemberPage` / `MemberController` / `UserInfoCard`。取数在
+//! 对应基线 `MemberPage` / `MemberController` / `UserInfoCard`。取数在
 //! `bili_api::space::fetch_space_page`；关系状态、哪些标签留下、初始落在哪个
 //! 标签、取不到资料时的兜底标签都在 `bili_domain::space_rules`（#457）。这里
 //! 只管什么时候取、把结果摆到界面上。
@@ -941,9 +941,8 @@ fn publish_buttons(s: &State) {
 
 /// 签名：去掉首尾空白，连续空行并成一个换行（基线 `_buildSign`）。
 ///
-/// 留在宿主的例外（AGENTS.md §2）：Flutter 那边是 `user_info_card.dart` 里的
-/// 一行正则，与资料卡一起随 #470（模块 6 回归、删 Flutter 空间页）下沉或删除；
-/// 为这一行单独改一轮 FRB 不划算。
+/// 暂留宿主（AGENTS.md §2）：基线是 `user_info_card.dart` 里的一行正则。待下沉
+/// Rust（`bili_domain::space_rules`）。
 fn collapse_blank_lines(sign: &str) -> String {
     let mut out = String::new();
     let mut newlines = 0;

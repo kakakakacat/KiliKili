@@ -2,8 +2,8 @@
 //! 无账号的视角再找一遍，判断它是正常可见、仅自己可见（shadow ban）还是
 //! 已经不可见。
 //!
-//! 原实现在 Flutter `lib/utils/reply_utils.dart`（`ReplyUtils._checkReply`，
-//! 参考 freedom-introvert/biliSendCommAntifraud）与 `lib/utils/request_utils.dart`
+//! 原实现在 `v0.1.0:lib/utils/reply_utils.dart`（`ReplyUtils._checkReply`，
+//! 参考 freedom-introvert/biliSendCommAntifraud）与 `v0.1.0:lib/utils/request_utils.dart`
 //! （`RequestUtils.checkCreatedDyn`）。这里放与宿主无关的部分：
 //!
 //! - 什么时候查（设置开关、发布方式）与查之前等多久；

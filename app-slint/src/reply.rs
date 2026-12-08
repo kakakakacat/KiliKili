@@ -779,7 +779,7 @@ fn pictures(s: &State, r: &ReplyEntity) -> Vec<ReplyPicture> {
         .collect()
 }
 
-/// 图床给的宽高缺失或为 0 时按 1（同 Flutter `ImageModel`）。
+/// 图床给的宽高缺失或为 0 时按 1（同基线 `ImageModel`）。
 fn positive(v: f64) -> f32 {
     if v > 0.0 { v as f32 } else { 1.0 }
 }

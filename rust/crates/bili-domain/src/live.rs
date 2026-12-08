@@ -7,7 +7,7 @@
 //! **不在本模块**：
 //! - 弹幕长连接（S11b / issue #62）——见 `live_danmaku` 与 ADR-014；
 //! - 发弹幕、屏蔽词、点赞上报等写操作的请求——在 `bili_api::live_write`
-//!   （#563）；它们用到的举报理由表放在本模块末尾（两个宿主共用）。
+//!   （#563）；它们用到的举报理由表放在本模块末尾。
 //!
 //! ## 为什么卡片只有一个类型
 //!
@@ -52,8 +52,8 @@ pub struct LiveRoomCard {
     pub face: Option<String>,
     pub cover: Option<String>,
     /// 基线是个 getter：`_systemCover ?? cover`，且 `system_cover` 为空串
-    /// 时按缺失处理。FRB 的结构没有 getter，所以回落在解析时就做掉——
-    /// 留给 Dart 会变成「每个调用点自己记得回落」，迟早漏一处。
+    /// 时按缺失处理。回落在解析时就做掉——留给宿主会变成
+    /// 「每个调用点自己记得回落」，迟早漏一处。
     pub system_cover: Option<String>,
     pub title: Option<String>,
     pub area_name: Option<String>,
@@ -179,8 +179,6 @@ pub struct LiveRoomH5 {
 /// 那张静态表（原画 10000、蓝光 400、超清 250……）不是协议数据，所以不放
 /// 在这里：#564 起它和三级回退一起在 `bili_core::live_play`
 /// （`LIVE_QUALITIES` / `live_qn_label`），这里只如实报告响应里有没有说。
-/// 冻结的 Flutter 仍用 `lib/services/rust/live_playurl_compat.dart` 补齐——这是
-/// ADR-011 决策六所说的单向适配。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LiveQn {
     pub code: i64,
@@ -249,9 +247,7 @@ pub struct LiveRoomPlayInfo {
 ///
 /// **这是跨切片共享的实体**：本模块的贡献榜与勋章墙产出它，而
 /// `SUPER_CHAT_MESSAGE` 与弹幕长连接里的每条消息也带同一结构（S11b /
-/// issue #62，阻塞在 ADR-012）。Dart 侧的 `UinfoMedal` 因此删不掉，
-/// 由 `lib/services/rust/live_rest_compat.dart` 做单向适配，**随 S11b
-/// 迁完一并删**。
+/// issue #62）。
 ///
 /// 字段名去掉了协议里的 `v2_` 前缀：那是上游的字段版本号，不是语义。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -518,6 +514,9 @@ pub fn live_feed_reached_end(hint: LiveFeedEndHint, first_page: bool, loaded: us
 /// 两条举报接口都要的是**文案**（`reason`），弹幕举报另带码；醒目留言举报
 /// 把文案同时填进 `reason` 与 `reason_id`（基线如此，照抄）。文案由
 /// [`live_report_reason_label`] 按码查，宿主不必各自留一份表。
+///
+/// 选了哪条理由都不显示补充说明框（基线 `liveDanmakuReportCheck` 恒为
+/// `false`）。
 #[must_use]
 pub fn live_report_reasons() -> Vec<ReportReason> {
     vec![
@@ -542,13 +541,6 @@ pub fn live_report_reason_label(code: i64) -> Option<&'static str> {
         .into_iter()
         .find(|x| x.code == code)
         .map(|x| x.label)
-}
-
-/// 选了理由之后是否显示补充说明框。直播举报恒不显示（基线
-/// `liveDanmakuReportCheck` 恒为 `false`，也就谈不上必填）。
-#[must_use]
-pub const fn live_report_with_content(_reason: Option<i64>) -> bool {
-    false
 }
 
 #[cfg(test)]
@@ -608,8 +600,6 @@ mod tests {
         assert_eq!(live_report_reason_label(0), Some("其他"));
         assert_eq!(live_report_reason_label(6), Some("青少年不良信息"));
         assert_eq!(live_report_reason_label(7), None);
-        assert!(!live_report_with_content(Some(0)));
-        assert!(!live_report_with_content(None));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! 话题页与话题推荐（#496，EPIC #353 模块 7）。
 //!
-//! 对应 Flutter `DynTopicPage` / `DynTopicController` 与 `DynTopicRcmdPage` /
+//! 对应基线 `DynTopicPage` / `DynTopicController` 与 `DynTopicRcmdPage` /
 //! `DynTopicRcmdController`。规则都在 Rust 业务 crate 里，这里只管什么时候取、
 //! 怎么摆：
 //!
@@ -21,7 +21,7 @@
 //! - **分享**：同其它分享（#389），文字同基线 `'$name https://m.bilibili.com/…'`。
 //!   **举报**：基线是应用内网页，这里交给系统浏览器。**参与话题**：发动态随
 //!   #497，先提示。
-//! - **话题推荐**：`fetch_topic_rcmd`（25 条，基线默认），点一行进话题页。Flutter
+//! - **话题推荐**：`fetch_topic_rcmd`（25 条，基线默认），点一行进话题页。基线
 //!   现行版本里没有入口（上游已删掉搜索页的「话题」按钮），这里同样不加入口，
 //!   只有调试入口能进。
 //!

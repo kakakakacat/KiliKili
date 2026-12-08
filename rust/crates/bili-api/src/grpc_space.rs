@@ -10,7 +10,7 @@
 //! 类型，还要跟着上游一起漂。请求消息只有四个标量，走 prost；响应用
 //! [`crate::protobuf::Reader`] 按字段号挑着读。
 //!
-//! 字段号的出处是基线 `lib/grpc/bilibili/app/{interfaces,archive}/v1.pb.dart`
+//! 字段号的出处是基线 `v0.1.0:lib/grpc/bilibili/app/{interfaces,archive}/v1.pb.dart`
 //! 的 `BuilderInfo`，不是猜的。
 
 use bili_domain::error::DomainError;
@@ -24,10 +24,10 @@ use prost::Message;
 use crate::http::{HttpTransport, RequestContext, RetryPolicy};
 use crate::protobuf::{Reader, WireType};
 
-/// gRPC 方法路径。照抄基线 `lib/grpc/url.dart`。
+/// gRPC 方法路径。照抄基线 `v0.1.0:lib/grpc/url.dart`。
 ///
 /// **注意是 `interface` 而不是 `interfaces`**：消息的 proto 包名是
-/// `bilibili.app.interfaces.v1`（见 `lib/grpc/bilibili/app/interfaces/`），
+/// `bilibili.app.interfaces.v1`（见 `v0.1.0:lib/grpc/bilibili/app/interfaces/`），
 /// 而服务挂在少一个 s 的那个名字下。两者不一致是服务端的事实，不是笔误；
 /// 按着 proto 包名拼会得到 404。
 pub const SEARCH_ARCHIVE: &str = "/bilibili.app.interface.v1.Space/SearchArchive";
@@ -239,7 +239,7 @@ pub async fn fetch_search_archive<T: HttpTransport>(
 
 // ------------------------------------------------------------ 空间图文流
 
-/// gRPC 方法路径。照抄基线 `lib/grpc/url.dart`。
+/// gRPC 方法路径。照抄基线 `v0.1.0:lib/grpc/url.dart`。
 ///
 /// 服务名是 `Opus` 而不是 `Dynamic`：图文流与动态流在同一个 proto 包
 /// （`bilibili.app.dynamic.v2`）下，但挂在两个服务上。
@@ -314,7 +314,7 @@ fn parse_cover(bytes: &[u8]) -> Result<SpaceOpusCover, DomainError> {
             _ => reader.skip(tag.wire)?,
         }
     }
-    // Dart clampDouble 把 NaN 与正无穷夹到上限；零宽也保留相同语义。
+    // 基线 clampDouble 把 NaN 与正无穷夹到上限；零宽也保留相同语义。
     #[allow(clippy::cast_precision_loss)]
     let ratio = match (width, height) {
         (Some(w), Some(h)) => {

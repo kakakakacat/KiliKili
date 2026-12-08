@@ -52,7 +52,7 @@ class MainActivity : NativeActivity() {
 
     // ---------------------------------------------------------------- 系统音量（#757 第 8 项）
     //
-    // 播放器的音量条与手势调的是媒体音量（STREAM_MUSIC），同 Flutter 版的
+    // 播放器的音量条与手势调的是媒体音量（STREAM_MUSIC），同基线（v0.1.0）的
     // FlutterVolumeController；不弹系统音量条（flags 0，基线 `showSystemUI(false)`）。
     // 用户按音量键或在别处改了，经 ContentObserver 回给 Rust 刷新音量条。
 

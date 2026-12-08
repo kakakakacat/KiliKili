@@ -14,8 +14,8 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# 默认是 Flutter 外壳；Slint 的 Android 外壳传 `--project app-slint/android`（#448）。
-DEFAULT_PROJECT = "android"
+# Slint 的 Android 外壳（#448）。
+DEFAULT_PROJECT = "app-slint/android"
 
 
 def required(name: str) -> str:

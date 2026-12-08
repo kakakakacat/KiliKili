@@ -602,7 +602,7 @@ int kk_ios_export(const char *path, KkExportedFn fn) {
 // 系统音量（#757 第 8 项）
 // ---------------------------------------------------------------------------
 //
-// iOS 没有设系统音量的公开接口，通行做法（Flutter 版用的 flutter_volume_controller
+// iOS 没有设系统音量的公开接口，通行做法（基线 v0.1.0 用的音量插件
 // 同此）是放一个看不见的 MPVolumeView、改它里面那根 UISlider。MPVolumeView 在
 // 窗口里时系统也不弹音量 HUD（基线 `showSystemUI(false)`）。读数与变化监听走
 // AVAudioSession 的 outputVolume（KVO）。

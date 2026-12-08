@@ -1,5 +1,5 @@
-//! 「首页标签页」「Navbar编辑」页（#622，页号 [`PAGE`]；对应 Flutter `BarSetPage`，
-//! `lib/pages/setting/pages/bar_set.dart`）。从外观设置的两行进来，两项共用一页。
+//! 「首页标签页」「Navbar编辑」页（#622，页号 [`PAGE`]；对应基线 `BarSetPage`，
+//! `v0.1.0:lib/pages/setting/pages/bar_set.dart`）。从外观设置的两行进来，两项共用一页。
 //!
 //! 每行一个勾选框，拖左边的把手排序；顶栏「重置」删掉这一项并返回，「保存」存
 //! 勾了的、按当前顺序（都提示下次启动时生效）。初始列表与存的值由

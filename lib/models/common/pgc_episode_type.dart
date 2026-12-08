@@ -1,1 +1,0 @@
-enum PgcEpisodeType { episode, section }

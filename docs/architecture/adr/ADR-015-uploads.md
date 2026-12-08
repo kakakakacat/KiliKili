@@ -1,6 +1,8 @@
 # ADR-015：上传——multipart、取消与进度
 
-状态：已接受（#193 的前置）。实现随 #193 落地，真机验证留 Phase 2。
+状态：已接受（#193 的前置）。实现随 #193 落地，真机验证留 Phase 2。FRB 导出面与上传注册表
+（`v0.1.0:rust/crates/bridge_flutter/src/api/upload.rs`）已随 #454 删除；现行 Slint 宿主直接调
+`bili_api::upload`，取消由宿主中止任务并推进代际（见 `app-slint/src/dyn_publish.rs`）。
 日期：2026-11-23
 关联：RFC-0001 §2.2/§2.3、ADR-011、ADR-013、ADR-014
 

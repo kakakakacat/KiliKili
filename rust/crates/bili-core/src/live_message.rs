@@ -1,10 +1,10 @@
 //! 直播间消息流的规则：弹幕条目、聊天列表裁剪、在线人数与开播时长文案、
 //! 醒目留言的展示寿命、发弹幕前的拼装（#565）。
 //!
-//! 基线把这些写在 `lib/pages/live_room/controller.dart`（`_danmakuListener` /
-//! `_trimDm` / `timeWidget`）、`lib/pages/live_room/superchat/`
+//! 基线把这些写在 `v0.1.0:lib/pages/live_room/controller.dart`（`_danmakuListener` /
+//! `_trimDm` / `timeWidget`）、`v0.1.0:lib/pages/live_room/superchat/`
 //! （`LiveSuperChatState` 的 `displayEndTime`、`SuperChatCard` 的倒计时与到期移除）
-//! 和 `lib/pages/live_room/send_danmaku/view.dart`（`onCustomPublish`）里。
+//! 和 `v0.1.0:lib/pages/live_room/send_danmaku/view.dart`（`onCustomPublish`）里。
 //! 长连接、事件解析与屏蔽掩码早已在 Rust（`bili_api::live_socket`），本模块不做
 //! I/O，只把收到的 [`LiveEvent`] 及宿主状态变成宿主能直接用的结果。
 //!
@@ -48,7 +48,7 @@ pub struct DanmakuEntryOptions {
 pub const WHITE_ARGB: u32 = 0xFFFF_FFFF;
 
 /// 十进制颜色 → 不透明 ARGB（基线 `DmUtils.decimalToColor`：`Color(c | 0xFF000000)`，
-/// Dart 的 `Color` 只取低 32 位）。
+/// 基线的 `Color` 只取低 32 位）。
 #[must_use]
 pub const fn decimal_to_argb(color: i64) -> u32 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 与基线一样只取低 32 位
@@ -158,7 +158,7 @@ pub fn live_duration_label(live_time: Option<i64>, now_ms: i64) -> Option<String
 
 /// 基线 `DurationUtils.formatTimeDuration`：年按 365 天、月按 30 天，各段为 0 不写。
 ///
-/// 逐位照搬 Dart 的整数语义：`inDays` / `inHours` / `inMinutes` 向零截断，
+/// 逐位照搬基线的整数语义：`inDays` / `inHours` / `inMinutes` 向零截断，
 /// `%` 结果恒非负。所以本机时钟比开播时刻早（负时长）时也和基线写出同样的字。
 fn time_duration(ms: i64) -> String {
     let in_days = ms / 86_400_000;
@@ -491,7 +491,7 @@ mod tests {
             live_duration_label(Some(0), (400 * 24 + 1) * h).as_deref(),
             Some("开播1年1月5天1小时")
         );
-        // 负时长与 Dart 同样写成 55 分钟
+        // 负时长与基线同样写成 55 分钟
         assert_eq!(
             live_duration_label(Some(300), 0).as_deref(),
             Some("开播55分钟")

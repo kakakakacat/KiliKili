@@ -3,7 +3,7 @@
 //! 对应基线 `MatchHttp.matchInfo`（`lib/http/match.dart`），外加综合搜索
 //! 里赛事卡片的解析——同一个实体两套键名，见
 //! [`bili_domain::match_info`]。S9 迁搜索时把赛事块原样当 JSON 串带回
-//! Dart，正是因为那时 `MatchContest` 还有本接口这个未迁的生产者；两边
+//! 基线，正是因为那时 `MatchContest` 还有本接口这个未迁的生产者；两边
 //! 一起迁完，那个绕路（`lib/models/search/search_esports.dart`）才能去掉。
 
 use bili_domain::error::DomainError;
@@ -13,7 +13,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, RequestContext};
 use crate::request::PreparedRequest;
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     pub const MATCH_INFO: &str = "/x/esports/match/info";
 }

@@ -1,15 +1,12 @@
 //! 动态卡片正文：富文本节点 → 可直接摆的片段（#490）。
 //!
-//! 对应基线 `lib/pages/dynamics/widgets/rich_node_panel.dart` 的 `richNode`：
+//! 对应基线 `v0.1.0:lib/pages/dynamics/widgets/rich_node_panel.dart` 的 `richNode`：
 //! 哪段文字取 `orig_text` 还是 `text`、@ 前面补不补空格、话题点了搜什么、
 //! 抽奖链接怎么拼、哪种节点算「正文链接被折叠」——这些是「换宿主不该
 //! 重写一遍」的决定（AGENTS.md §2），放这里；宿主只按 [`DynRichAction`]
 //! 导航、按 [`DynRichIcon`] 摆图标。
 //!
-//! Flutter 的卡片组件仍吃 Dart 的 `DynamicItemModel`（它另有详情、话题、
-//! 空间动态等生产者，见 `dyn_feed_compat.dart`），拿不到 [`DynCard`]；
-//! `richNode` 随那几个生产者迁完、卡片改吃 typed 模型时改接这里并删除
-//! （#491 起的卡片切片）。在那之前两端各一份，本模块的测试按基线逐条钉住。
+//! 本模块的测试按基线（卡片组件的 `richNode`）逐条钉住。
 
 use serde::Serialize;
 

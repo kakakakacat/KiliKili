@@ -235,7 +235,7 @@ pub fn clipboard_text() -> Result<String, String> {
     })
 }
 
-/// 关于页「打开受支持的链接」（#627，同 Flutter `AndroidHelper.openLinkVerifySettings`）：
+/// 关于页「打开受支持的链接」（#627，同基线 `AndroidHelper.openLinkVerifySettings`）：
 /// Android 12 起进本应用的「默认打开」设置页，更早的系统进设置里同一页的旧入口，
 /// 打不开时退到应用详情页。
 pub fn open_link_verify_settings() -> Result<(), String> {

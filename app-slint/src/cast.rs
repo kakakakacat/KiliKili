@@ -1,13 +1,13 @@
 //! 投屏页（#391）：把 `ui/cast.slint` 的 `Cast` 全局接到 `cast-dlna` 与
 //! `bili_api::tv_play_url` 上。
 //!
-//! 对齐 Flutter：`VideoDetailController.onCast`（取 TV 整段流、CDN 选路、
+//! 对齐基线：`VideoDetailController.onCast`（取 TV 整段流、CDN 选路、
 //! 稿件标题）+ `DLNAPage`（开始搜索、轮询快照、点设备投送、换设备时由
 //! `cast-dlna` 顺手暂停上一台）。发现节奏、设备挑选、控制报文全在
 //! `cast-dlna`，这里只管：什么时候开始 / 停止、把快照摆上去、把点击变成
 //! 控制动作。
 //!
-//! Flutter 页没有遥控；issue 要求的播放 / 暂停 / 停止 / 进度在这里加，
+//! 基线页没有遥控；issue 要求的播放 / 暂停 / 停止 / 进度在这里加，
 //! 状态每秒查一次（`GetPositionInfo` + `GetTransportInfo`），只在页面开着且
 //! 有在投的设备时查。关页面不停电视（基线离开投屏页也不停）。
 //!
@@ -31,7 +31,7 @@ use tokio::runtime::Handle;
 use crate::session::Session;
 use crate::{AppWindow, Cast, CastDevice, Player};
 
-/// 轮询发现快照的间隔（同 Flutter `_pollInterval`）。只影响设备出现在列表
+/// 轮询发现快照的间隔（同基线 `_pollInterval`）。只影响设备出现在列表
 /// 里的延迟；发 M-SEARCH 的节奏与 20 秒后停止由 `cast-dlna` 定。
 const POLL: Duration = Duration::from_millis(300);
 /// 遥控查设备状态的间隔。
@@ -159,7 +159,7 @@ fn open() {
     rt.spawn(async move {
         let anon = session.get().await;
         let transport = bili_api::transport_reqwest::ReqwestTransport::new(Default::default());
-        // 模块 4 已接入账号：同 Flutter 投屏取流，凭据必须来自同一个 video 槽位。
+        // 模块 4 已接入账号：同基线投屏取流，凭据必须来自同一个 video 槽位。
         let account = session.account_for(bili_api::tv_play_url::path::TV_PLAY_URL);
         let ctx = account
             .as_ref()
@@ -261,7 +261,7 @@ fn search_failed(s: &State) {
     if let Some(app) = ui(s) {
         let c = app.global::<Cast>();
         c.set_searching(false);
-        // 文案同 Flutter。
+        // 文案同基线。
         c.set_error("搜索设备失败，请检查网络后重试".into());
     }
 }

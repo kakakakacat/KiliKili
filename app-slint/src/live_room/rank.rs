@@ -1,7 +1,7 @@
 //! 直播间⑤（#570）：贡献榜。
 //!
-//! 对应 Flutter `lib/pages/live_room/contribution_rank/`（`ContributionRankPanel`
-//! 与它的控制器）和 `lib/pages/live_room/view.dart` 的 `_showRank`。
+//! 对应基线 `v0.1.0:lib/pages/live_room/contribution_rank/`（`ContributionRankPanel`
+//! 与它的控制器）和 `v0.1.0:lib/pages/live_room/view.dart` 的 `_showRank`。
 //!
 //! - **入口**：点顶栏「高能观众(n)」。主播 uid（取流响应的 `uid`）还没有时不响应
 //!   （基线 `if (ruid case final ruid?)`）。

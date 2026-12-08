@@ -1,7 +1,7 @@
 //! 图文 / 专栏详情页与文集页（#495，EPIC #353 模块 7）。
 //!
-//! 对应 Flutter `ArticlePage` / `ArticleController`（`lib/pages/article/*`）与
-//! `ArticleListPage`（`lib/pages/article_list/*`）。规则都在 `bili_domain::article`：
+//! 对应基线 `ArticlePage` / `ArticleController`（`v0.1.0:lib/pages/article/*`）与
+//! `ArticleListPage`（`v0.1.0:lib/pages/article_list/*`）。规则都在 `bili_domain::article`：
 //! 正文块、字号、颜色对比度、点开去哪、走哪条接口、收藏 / 点赞的写法、何时
 //! 上报历史；这里只管什么时候取、怎么摆。
 //!

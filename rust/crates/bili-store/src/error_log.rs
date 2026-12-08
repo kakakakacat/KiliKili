@@ -1,9 +1,9 @@
 //! 错误日志（#614，EPIC #356 模块 10）：记录、读取解析、清空与报告文本。
 //!
-//! 对应 Flutter 的 `lib/services/logger.dart`（日志文件与清空）、
-//! `lib/utils/json_file_handler.dart`（一行一条 JSON 追加写）、
-//! `lib/pages/setting/pages/logs.dart`（倒序读、解析失败的行、复制文本）与
-//! `lib/main.dart` 里 Catcher 的初始化（开关、设备 / 应用 / 编译信息），
+//! 对应基线的 `v0.1.0:lib/services/logger.dart`（日志文件与清空）、
+//! `v0.1.0:lib/utils/json_file_handler.dart`（一行一条 JSON 追加写）、
+//! `v0.1.0:lib/pages/setting/pages/logs.dart`（倒序读、解析失败的行、复制文本）与
+//! `v0.1.0:lib/main.dart` 里 Catcher 的初始化（开关、设备 / 应用 / 编译信息），
 //! 行格式即 catcher_2 `Report.toJson` / `Report.fromJson` / `Report.toString`。
 //!
 //! 宿主只决定文件放在哪（[`FILE_NAME`] 放进它的数据目录）、什么时候记一条
@@ -14,9 +14,9 @@
 //! - **大小上限**：基线不设上限。这里超过 [`MAX_BYTES`] 时只留最新的、合计不超过
 //!   [`KEEP_BYTES`] 的行，单条的错误与栈各截到 [`MAX_FIELD_BYTES`]——panic 循环
 //!   不该把磁盘写满。
-//! - **栈**：基线用 `PrettyLogPrinter.formatStackString` 解析 Dart 栈帧、折叠
-//!   `dart:async` 等帧；Rust 的 backtrace 格式不同，这里只去掉行尾空白与空行。
-//! - **解析失败条目**的栈：基线是 Dart 解析器自己的栈，这里没有（显示 `null`）。
+//! - **栈**：基线用 `PrettyLogPrinter.formatStackString` 解析栈帧、折叠
+//!   异步调度等帧；Rust 的 backtrace 格式不同，这里只去掉行尾空白与空行。
+//! - **解析失败条目**的栈：基线是解析器自己的栈，这里没有（显示 `null`）。
 
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
@@ -46,8 +46,8 @@ pub const MAX_FIELD_BYTES: usize = 64 * 1024;
 /// 应用名（基线 `PackageInfo.appName`）。
 pub const APP_NAME: &str = "KiliKili";
 
-/// 本地时间，精确到微秒。对应 Dart `DateTime`（日志里存的是本地时间、不带
-/// 时区；读到带 `Z` / 偏移的串时同 Dart 一样当成 UTC，显示时加 `Z`）。
+/// 本地时间，精确到微秒。对应基线 `DateTime`（日志里存的是本地时间、不带
+/// 时区；读到带 `Z` / 偏移的串时同基线一样当成 UTC，显示时加 `Z`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LogTime {
     pub year: i32,
@@ -94,14 +94,14 @@ impl LogTime {
         }
     }
 
-    /// 写进文件的形式（Dart `toIso8601String`）：`2026-12-05T10:00:00.000`，
+    /// 写进文件的形式（基线 `toIso8601String`）：`2026-12-05T10:00:00.000`，
     /// 微秒不为 0 时再接三位。
     #[must_use]
     pub fn to_iso(&self) -> String {
         self.format('T')
     }
 
-    /// 报告文本里的形式（Dart `DateTime.toString`）：`2026-12-05 10:00:00.000`。
+    /// 报告文本里的形式（基线 `DateTime.toString`）：`2026-12-05 10:00:00.000`。
     #[must_use]
     pub fn to_display(&self) -> String {
         self.format(' ')
@@ -136,7 +136,7 @@ impl LogTime {
         s
     }
 
-    /// 读文件里的时间（Dart `DateTime.tryParse` 的常见子集）：
+    /// 读文件里的时间（基线 `DateTime.tryParse` 的常见子集）：
     /// `YYYY-MM-DD[(T| )HH:MM[:SS[.ffffff]]][Z|±HH[:MM]]`。带时区的换算成 UTC。
     #[must_use]
     pub fn parse(s: &str) -> Option<Self> {
@@ -219,7 +219,7 @@ impl LogTime {
     }
 }
 
-/// 一组参数（设备 / 应用 / 编译信息），保持写入顺序（基线是 Dart 的有序 Map）。
+/// 一组参数（设备 / 应用 / 编译信息），保持写入顺序（基线是有序 Map）。
 pub type Params = Vec<(String, Value)>;
 
 /// 设备、应用、编译三组信息（基线 `Catcher2` 的 `deviceParameters` /
@@ -410,7 +410,7 @@ impl Report {
     }
 
     /// 栈的各行（基线 `PrettyLogPrinter.formatStackString`；没有栈为 `None`）。
-    /// 只去掉行尾空白与空行，Rust 的 backtrace 不做 Dart 那套帧折叠。
+    /// 只去掉行尾空白与空行，Rust 的 backtrace 不做基线那套帧折叠。
     #[must_use]
     pub fn stack_lines(&self) -> Option<Vec<String>> {
         self.stack_trace.as_ref().map(|st| {
@@ -517,7 +517,7 @@ pub fn parse_file(content: &str, now: LogTime) -> Vec<Report> {
 ///
 /// 基线只记 Catcher 兜到的未捕获异常：网络不通、服务端回错误码、未登录、
 /// 主动取消这些都在页面上处理掉了，不进日志；进日志的是响应结构对不上、
-/// 本地存储出错、做不到与基线等价这类本不该发生的情况（Dart 侧多半是解析时
+/// 本地存储出错、做不到与基线等价这类本不该发生的情况（基线多半是解析时
 /// 抛出的类型异常，没人接）。播放器错误在播放页上显示，同样不记。
 #[must_use]
 pub const fn should_log(kind: ErrorKind) -> bool {
@@ -664,7 +664,7 @@ fn clip(s: &str) -> String {
     format!("{}\n…（已截断，原长 {} 字节）", &s[..end], s.len())
 }
 
-/// Dart 里 `value.toString()` 的近似：字符串原样，其余按 JSON 文本。
+/// 基线 `value.toString()` 的近似：字符串原样，其余按 JSON 文本。
 fn value_text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -723,7 +723,7 @@ impl<'de> Deserialize<'de> for Ordered {
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Ordered, A::Error> {
                 let mut out: Params = Vec::new();
                 while let Some((k, v)) = map.next_entry::<String, Value>()? {
-                    // 重复键取后一个（同 Dart `jsonDecode`），位置留在第一次出现处。
+                    // 重复键取后一个（同基线 `jsonDecode`），位置留在第一次出现处。
                     if let Some(slot) = out.iter_mut().find(|(ek, _)| *ek == k) {
                         slot.1 = v;
                     } else {
@@ -893,7 +893,7 @@ mod tests {
     }
 
     #[test]
-    fn time_formats_like_dart() {
+    fn time_formats_like_baseline() {
         let x = t(2026, 12, 5, 9, 3, 7, 12_000);
         assert_eq!(x.to_iso(), "2026-12-05T09:03:07.012");
         assert_eq!(x.to_display(), "2026-12-05 09:03:07.012");
@@ -985,7 +985,7 @@ mod tests {
     }
 
     #[test]
-    fn from_line_tolerates_like_dart() {
+    fn from_line_tolerates_like_baseline() {
         // 缺 error → "null"；缺 / 坏时间 → 1970；非字符串的值按 JSON 文本。
         let r = Report::from_line(r#"{"dateTime":"nope","stackTrace":null}"#).unwrap();
         assert_eq!(r.error, "null");
@@ -993,7 +993,7 @@ mod tests {
         assert_eq!(r.stack_trace, None);
         let r = Report::from_line(r#"{"error":42}"#).unwrap();
         assert_eq!(r.error, "42");
-        // 类型不对的直接算解析失败（Dart 的类型转换异常）。
+        // 类型不对的直接算解析失败（基线的类型转换异常）。
         assert!(Report::from_line(r#"{"error":"x","dateTime":1}"#).is_err());
         assert!(Report::from_line(r#"{"error":"x","deviceParameters":[]}"#).is_err());
         assert!(Report::from_line("[1]").is_err());

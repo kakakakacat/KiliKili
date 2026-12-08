@@ -1,6 +1,6 @@
 # ADR-008: 易变协议的版本化、fixture 与上游同步
 
-Status: **Accepted（机制已随 issue #7 落地，待上游首次变更时复核）**
+Status: **Accepted（机制已随 issue #7 落地，待上游首次变更时复核）**；Dart 基线与 fixture 生成器已随 #454 删除，生成器只能在 tag `v0.1.0` 的 `tool/fixture-gen/` 下查看与运行
 Date: 2026-11-10
 Related: RFC-0001 §5.3 / §16.7 / §23（R6）、ADR-003、issue #7
 
@@ -34,14 +34,14 @@ fixture 停在旧版本时，逐项对照**可能仍然通过**——改动的�
 
 | fixture | 生成器 | 测试 |
 | --- | --- | --- |
-| `bili-protocol/tests/fixtures/wbi.json` | `tool/fixture-gen/wbi_fixture.dart` | `wbi_golden.rs` |
-| `bili-api/tests/fixtures/playurl.json` | `tool/fixture-gen/playurl_fixture.dart` | `playurl_golden.rs` |
+| `bili-protocol/tests/fixtures/wbi.json` | `v0.1.0:tool/fixture-gen/wbi_fixture.dart` | `wbi_golden.rs` |
+| `bili-api/tests/fixtures/playurl.json` | `v0.1.0:tool/fixture-gen/playurl_fixture.dart` | `playurl_golden.rs` |
 
 ### 3. 期望值由 Dart 基线产出，不由 Rust 自证
 
 每个生成器**逐字复制**基线的对应实现（而非 import）：复制的那份反映
 基线此刻的真实行为，上游一改，重新生成就会与旧 fixture 产生差异。
-Rust 测试只负责复现，不负责定义正确。
+Rust 测试只负责复现，不负责定义正确。（Dart 基线已随 #454 删除；重新生成要检出 `v0.1.0` 运行上表的生成器。）
 
 ### 4. 随机值锁形状，不锁值
 

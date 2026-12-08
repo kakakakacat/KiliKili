@@ -1,8 +1,8 @@
 //! 番剧点评页的展示与交互规则（#658）。
 //!
-//! 对应基线 `lib/pages/pgc_review/*`（`PgcReviewController`、
+//! 对应基线 `v0.1.0:lib/pages/pgc_review/*`（`PgcReviewController`、
 //! `PgcReviewChildPage`、`PgcReviewPostPanel`）与
-//! `lib/models/common/pgc_review_type.dart`。那几处混着宿主换掉也得照做的
+//! `v0.1.0:lib/models/common/pgc_review_type.dart`。那几处混着宿主换掉也得照做的
 //! 规则，收在这里：
 //!
 //! - 两个标签的顺序（长评在前）、排序的取值与切换；

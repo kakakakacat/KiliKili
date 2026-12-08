@@ -1,6 +1,6 @@
 //! 选一个自己的收藏夹（#423，#427 收藏面板可复用）。
 //!
-//! 对应 Flutter `RequestUtils.onCopyOrMoveLater` 里的那一段：先取「自己创建的
+//! 对应基线 `RequestUtils.onCopyOrMoveLater` 里的那一段：先取「自己创建的
 //! 收藏夹，一次给全」（`bili_api::fav::all_fav_folders_request`，主账号），
 //! 取失败只提示、取到空列表什么也不做（同基线）；取到了弹单选框，点「确认」
 //! 时没选就不动，选了就关掉框、把收藏夹 id 交给调用方。

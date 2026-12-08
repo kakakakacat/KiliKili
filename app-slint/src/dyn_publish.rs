@@ -1,6 +1,6 @@
 //! 发布 / 编辑动态页与转发面板（#497，EPIC #353 模块 7）。
 //!
-//! 对照 Flutter `dynamics_create/view.dart`（`CreateDynPanel`）、
+//! 对照基线 `dynamics_create/view.dart`（`CreateDynPanel`）、
 //! `dynamics_repost/view.dart`（`RepostPanel`）与 `common/publish/*`。
 //!
 //! - 请求：`bili_api::dyn_publish`（发布 / 转发 / 编辑，#489）、
@@ -12,7 +12,7 @@
 //!
 //! 输入框是纯文本：插表情就是插 `[xxx]`，同时记一个「记号」；编辑时原有的
 //! @ / 表情 / 投票 / BV 等也记成记号。发布时按记号把文本切回段落
-//! （`dyn_compose::segment`），与 Flutter 富文本编辑器交出的段落一致。
+//! （`dyn_compose::segment`），与基线富文本编辑器交出的段落一致。
 //!
 //! 配图：桌面用系统文件对话框（`rfd`）；发布时整批并发上传，一张失败就停掉
 //! 其余几张（基线 eagerError + cancelToken），上传中可取消、关掉页面也取消

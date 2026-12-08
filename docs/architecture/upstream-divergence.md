@@ -1,5 +1,11 @@
 # 本 fork 与上游的分叉面
 
+> **已冻结（2026-12-08，#454）**：本文统计的是本仓库 Flutter 代码树与上游 PiliPlus
+> Flutter 代码的分歧。#454 删除 Flutter 后，本仓库已没有可与上游逐文件比较的 Dart 树，
+> 这份统计随之失去意义，**不再更新**。数据截至 `v0.1.0` / 删除前；文中的 `lib/...`
+> 等路径要用 `git show v0.1.0:<路径>`（或删除前的提交 `030ec0ca1:<路径>`）查看。今后与上游同步只剩「读上游的修复、改到
+> Rust 与 Slint」这一种方式，见 RFC-0001 §16.7。
+
 状态：**已实测**（由 git 历史计算，非估计）
 日期：2026-11-10
 修订：2026-11-11 —— 按 §6 的方法重算。实质改动 15 → **16**（新增
@@ -1273,7 +1279,7 @@ Dart 拼接带回来；菜单项与文案照常同步到 Dart。
 Slint 用，随 Flutter 改接 `bili-store`（ADR-005 决策五 E2，#407 起待所有者定）时删 Dart 那份。
 
 **同步上游时**：上游若在 `apiTypeSet` / `loginApi` 增删接口，或改账号头、Cookie 规则，改
-`bili_domain::account`（及 `tests/fixtures/account/dart_baseline.json` 与单测），不要把 Dart 表带回来；
+`bili_domain::account`（及 `tests/fixtures/account/baseline.json` 与单测），不要把 Dart 表带回来；
 `AccountType` 的文案照常同步到 Dart。
 
 ### 投屏：DLNA 与 TV 取流迁到 Rust（#390，2026-11-30）

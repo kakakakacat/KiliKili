@@ -2,16 +2,16 @@
 //!
 //! 宿主只负责收触点、做平台调用（调音量、调亮度、进出全屏）；手势归哪一类、
 //! 像素换成多少秒 / 多少音量、何时算「取消进退」，都在这里定。规则取自
-//! Flutter 0.1.0 的 `pl_player/view/view.dart`（`_onPanUpdate`、
+//! 基线 `pl_player/view/view.dart`（`_onPanUpdate`、
 //! `onDoubleTapDownMobile`、`_isPositionAllowed`），默认值取自 `Pref`。
 //!
 //! 坐标一律是播放区内的逻辑像素，原点在左上角。
 
 /// 离播放区边缘这么近按下的手指不触发滑动手势（让给系统返回 / 下拉通知）。
-/// Flutter `_kOffsetThreshold`。
+/// 基线 `_kOffsetThreshold`。
 pub const EDGE_GUARD: f64 = 25.0;
 
-/// 累计位移的平方小于它时还不判定方向（Flutter `distanceSquared < 1`）。
+/// 累计位移的平方小于它时还不判定方向（基线 `distanceSquared < 1`）。
 const MIN_DISTANCE_SQUARED: f64 = 1.0;
 
 /// 一个方向的位移要超过另一个方向的这么多倍，才算横滑 / 竖滑。
@@ -23,7 +23,7 @@ const FULLSCREEN_SWIPE_THRESHOLD: f64 = 2.5;
 /// 横滑一整个播放区宽度对应的秒数（`Pref.sliderDuration` 的默认值）。
 pub const DEFAULT_SLIDER_DURATION: i64 = 90;
 
-/// 手势的偏好设置。[`GesturePrefs::default`] 与 Flutter 的默认值一致；宿主按
+/// 手势的偏好设置。[`GesturePrefs::default`] 与基线的默认值一致；宿主按
 /// 设置页（「播放器设置」#618）存的值用 [`GesturePrefs::from_settings`]。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GesturePrefs {
@@ -96,7 +96,7 @@ pub fn start_allowed(x: f64, y: f64, width: f64, height: f64) -> bool {
 /// 手势被关掉了），宿主下次移动时再问。
 ///
 /// 竖滑按横坐标三等分：左亮度、中全屏、右音量。`has_brightness` 为假（桌面
-/// 没有调屏幕亮度的接口）时左边也调音量，同 Flutter 桌面。
+/// 没有调屏幕亮度的接口）时左边也调音量，同基线的桌面端。
 pub fn classify(
     dx: f64,
     dy: f64,
@@ -132,7 +132,7 @@ pub fn classify(
     }
 }
 
-/// 触控板双指滑动的类别（Flutter `_onPointerPanZoomUpdate`）：横向拖进度，
+/// 触控板双指滑动的类别（基线 `_onPointerPanZoomUpdate`）：横向拖进度，
 /// 竖向一律调音量，不分区。
 pub fn classify_trackpad(dx: f64, dy: f64) -> Option<PanKind> {
     if dx * dx + dy * dy < MIN_DISTANCE_SQUARED {
@@ -148,7 +148,7 @@ pub fn classify_trackpad(dx: f64, dy: f64) -> Option<PanKind> {
     }
 }
 
-/// 横滑一个播放区宽度对应的毫秒数（Flutter `sliderScale`）。
+/// 横滑一个播放区宽度对应的毫秒数（基线 `sliderScale`）。
 pub fn slide_scale_ms(prefs: &GesturePrefs, duration_ms: i64) -> f64 {
     if prefs.relative_slide {
         duration_ms as f64 * prefs.slider_duration as f64 / 100.0
@@ -181,7 +181,7 @@ pub fn in_seek_cancel_zone(x: f64, y: f64, width: f64, height: f64) -> bool {
 }
 
 /// 竖滑 `dy` 像素（向下为正）后的音量。音量按 0..1 算，`max` 是上限
-/// （Flutter 允许放大到 1 以上）。滑过半个播放区高度调满一整格。
+/// （基线允许放大到 1 以上）。滑过半个播放区高度调满一整格。
 pub fn volume_after(volume: f64, dy: f64, height: f64, max: f64) -> f64 {
     if height <= 0.0 {
         return volume.clamp(0.0, max);
@@ -225,11 +225,11 @@ pub fn fullscreen_swipe(cumulative_dy: f64, fullscreen: bool, reverse: bool) -> 
 }
 
 /// 手机端单击 / 双击的判定窗口（毫秒）：第一次抬手后这么久内再按下算双击，
-/// 过了窗口才算单击。Flutter `_kMobileDoubleTapTimeout`，比框架默认的 300 ms
+/// 过了窗口才算单击。基线 `_kMobileDoubleTapTimeout`，比框架默认的 300 ms
 /// 短，单击（显隐控制层）不至于迟钝。
 pub const MOBILE_DOUBLE_TAP_TIMEOUT_MS: u64 = 180;
 
-/// 桌面的判定窗口（毫秒），Flutter `kDoubleTapTimeout`。
+/// 桌面的判定窗口（毫秒），基线 `kDoubleTapTimeout`。
 pub const DESKTOP_DOUBLE_TAP_TIMEOUT_MS: u64 = 300;
 
 /// 播放器单击 / 双击的判定窗口（毫秒，#723）。`mobile` 是手机 / 触屏档
@@ -253,7 +253,7 @@ pub enum DoubleTapAction {
     Forward,
 }
 
-/// 触屏双击（Flutter `onDoubleTapDownMobile` + `doubleTapFuc`）：开了
+/// 触屏双击（基线 `onDoubleTapDownMobile` + `doubleTapFuc`）：开了
 /// `quick_double` 时左四分之一快退、右四分之一快进，中间暂停 / 继续；关了
 /// 整块都是暂停 / 继续。
 pub fn double_tap_action(x: f64, width: f64, prefs: &GesturePrefs) -> DoubleTapAction {
@@ -309,7 +309,7 @@ mod tests {
     fn tiny_or_diagonal_moves_stay_undecided() {
         assert_eq!(classify(0.5, 0.5, 300.0, W, &prefs(), true), None);
         assert_eq!(classify(10.0, 10.0, 300.0, W, &prefs(), true), None);
-        // 正好 3 倍不算（Flutter 用严格大于）。
+        // 正好 3 倍不算（基线用严格大于）。
         assert_eq!(classify(30.0, 10.0, 300.0, W, &prefs(), true), None);
     }
 

@@ -1,10 +1,10 @@
 //! APP 签名：给移动端接口补 `appkey` / `ts` / `sign`。
 //!
-//! 移植自基线 `lib/utils/app_sign.dart`。算法：
+//! 移植自基线 `v0.1.0:lib/utils/app_sign.dart`。算法：
 //!
 //! 1. 参数里放入 `appkey` 与 `ts`（Unix 秒）
 //! 2. 按 key 升序排列
-//! 3. 拼成 `k=v&k=v`，k 与 v 均按 Dart `Uri.encodeComponent` 编码
+//! 3. 拼成 `k=v&k=v`，k 与 v 均按基线 `Uri.encodeComponent` 编码
 //! 4. `sign` = md5(查询串 + appsec)
 //!
 //! ## 与 WBI 不是同一套，别合并
@@ -33,7 +33,7 @@
 use md5::{Digest, Md5};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
-/// 百分号编码字符集：Dart `Uri.encodeComponent` 的保留集。
+/// 百分号编码字符集：基线 `Uri.encodeComponent` 的保留集。
 ///
 /// 不转义 `A-Za-z0-9` 与 `-_.!~*'()`。注意它比 RFC 3986 的 unreserved
 /// 多出 `!*'()`——这正是与 [`crate::wbi`] 的差异所在。
@@ -171,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn encode_matches_dart_uri_encode_component() {
+    fn encode_matches_baseline_uri_encode_component() {
         assert_eq!(encode("a b"), "a%20b");
         assert_eq!(encode("{\"k\":1}"), "%7B%22k%22%3A1%7D");
         assert_eq!(encode("中文"), "%E4%B8%AD%E6%96%87");

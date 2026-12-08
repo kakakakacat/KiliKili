@@ -4,10 +4,8 @@
   Slint 版 KiliKili.app 的 Info.plist（#450）。.github/workflows/mac.yml 把
   @VERSION@ / @BUILD@ 换成实际版本后放进 Contents/。
 
-  包 ID 与 Flutter 版（macos/Runner/Configs/AppInfo.xcconfig）相同：用户把新的
-  KiliKili.app 拖进「应用程序」覆盖旧的就是升级。Flutter 版开着 App Sandbox，
-  数据在容器里；Slint 版不开沙盒，数据在 ~/Library/Application Support/KiliKili，
-  两边互不覆盖。
+  包 ID 固定不变：用户把新的 KiliKili.app 拖进「应用程序」覆盖旧的就是升级。
+  不开沙盒，数据在 ~/Library/Application Support/KiliKili。
 -->
 <plist version="1.0">
 <dict>
@@ -41,7 +39,7 @@
 	<string>NSApplication</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2023 io.github.kakacat.kilikili. All rights reserved.</string>
-	<!-- 投屏（#391）的 DLNA 发现要走本地网络，同 Flutter 版。 -->
+	<!-- 投屏（#391）的 DLNA 发现要走本地网络，同基线。 -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>需要访问本地网络以发现和连接 DLNA 投屏设备</string>
 	<key>NSBonjourServices</key>

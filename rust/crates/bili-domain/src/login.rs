@@ -7,8 +7,8 @@
 //! 的提醒）：
 //!
 //! - Rust 仍然不持久化任何凭据：没有静态变量、没有缓存、没有磁盘写入。
-//!   登录结果沿调用栈返回给 Dart，由 `lib/utils/accounts/` 存起来——
-//!   真相源仍然只有一处。
+//!   登录结果沿调用栈返回给宿主，由宿主存起来（基线是
+//!   `v0.1.0:lib/utils/accounts/`）——真相源仍然只有一处。
 //! - 但登录结果**必然**经过 Rust：access_token、refresh_token 与
 //!   cookie 就是接口的响应体。因此这些字段一律用
 //!   [`Redacted`](crate::redact::Redacted) 包住，误把整个结构写进日志
@@ -21,12 +21,12 @@
 //!
 //! 「返回了 token 就是登录成功、status==2 是风控、-105 要验证码」这类
 //! 分支是协议语义，不是展示规则：换掉宿主框架时它们一行都不该重写
-//! （AGENTS §2）。基线把它们散在 `lib/pages/login/controller.dart` 的
+//! （AGENTS §2）。基线把它们散在 `v0.1.0:lib/pages/login/controller.dart` 的
 //! 若干个 `if (res['status'])` 里，判断依据是裸 Map 的键。
 
 use crate::redact::Redacted;
 
-/// 一条登录 cookie。只保留 Dart 侧 `BiliCookieJar.fromList` 真正用到的
+/// 一条登录 cookie。只保留基线 `BiliCookieJar.fromList` 真正用到的
 /// 两个字段——基线建 Cookie 时同样只读 `name` 与 `value`，其余（domain、
 /// expires）由本地按 bilibili 域补齐。
 #[derive(Clone, PartialEq, Eq)]
@@ -177,7 +177,7 @@ impl std::fmt::Debug for SmsReceipt {
     }
 }
 
-/// 冷却与失效边界两端共用，宿主只提供时钟并安排计时器（#410）。
+/// 冷却与失效边界在这里定，宿主只提供时钟并安排计时器（#410）。
 #[must_use]
 pub fn sms_cooldown_remaining(sent_at_ms: u64, now_ms: u64) -> u64 {
     60_000_u64

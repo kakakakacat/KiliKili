@@ -1,7 +1,7 @@
 //! 登录设备与三张日志表（#412，EPIC #350 模块 4）。
 //!
-//! 对应 Flutter `lib/pages/login_devices/`（已登录设备）与
-//! `lib/pages/log_table/` + `login_log` / `coin_log` / `exp_log` 三个
+//! 对应基线 `v0.1.0:lib/pages/login_devices/`（已登录设备）与
+//! `v0.1.0:lib/pages/log_table/` + `login_log` / `coin_log` / `exp_log` 三个
 //! controller。接口与解析都在 Rust（`bili_api::login::fetch_login_devices`、
 //! `bili_api::user::fetch_{login,coin,exp}_log`），返回的字段全是服务端排好版
 //! 的展示串，这里只把它们摆进界面。
@@ -13,8 +13,8 @@
 //! - **未登录**：选不到账号就不发请求，直接显示「账号未登录」——基线会照发、
 //!   等服务端回 `-101` 再显示同一句话，结果一样，少一次请求。登录失效（`-101`）
 //!   时除了页面上的错误文案，还经 [`crate::login::note_error_code`] 弹统一提示。
-//! - **表头与列宽**：照 Flutter 各 controller 的 `header` / `getFlexAndText`，
-//!   是展示，留在宿主。登录记录第二列 Flutter 写成了「变化」（上游笔误），这里
+//! - **表头与列宽**：照基线各 controller 的 `header` / `getFlexAndText`，
+//!   是展示，留在宿主。登录记录第二列基线写成了「变化」（上游笔误），这里
 //!   写「IP」。
 //!
 //! 调试：`KK_NAV=…:devices` 打开登录设备页，`KK_NAV=…:log=n`（0 登录记录、
@@ -47,7 +47,7 @@ enum LogKind {
     Exp,
 }
 
-/// 一张日志表的外观：标题、三列表头与列宽比例（Flutter `Expanded.flex`）。
+/// 一张日志表的外观：标题、三列表头与列宽比例（基线 `Expanded.flex`）。
 struct TableSpec {
     title: &'static str,
     headers: [&'static str; 3],
@@ -64,12 +64,12 @@ impl LogKind {
         }
     }
 
-    /// 照 Flutter 各 controller 的 `title` / `header` / `getFlexAndText`。
+    /// 照基线各 controller 的 `title` / `header` / `getFlexAndText`。
     fn spec(self) -> TableSpec {
         match self {
             Self::Login => TableSpec {
                 title: "登录记录",
-                // Flutter 写成「时间 / 变化 / 地理位置」，第二列其实是 IP。
+                // 基线写成「时间 / 变化 / 地理位置」，第二列其实是 IP。
                 headers: ["时间", "IP", "地理位置"],
                 flex: [3, 2, 3],
             },
@@ -212,8 +212,8 @@ async fn fetch_devices(session: &Session) -> Result<Vec<DeviceRow>, String> {
         .collect())
 }
 
-/// 设备行的副标题：最近登录时间与地点，空格隔开（Flutter
-/// `'${item.latestLoginAt} ${item.source}'`，缺的那一项不写——Dart 会写出
+/// 设备行的副标题：最近登录时间与地点，空格隔开（基线
+/// `'${item.latestLoginAt} ${item.source}'`，缺的那一项不写——基线会写出
 /// 字面的 `null`）。
 fn device_detail(latest_login_at: Option<&str>, source: Option<&str>) -> String {
     [latest_login_at, source]
@@ -313,13 +313,13 @@ mod tests {
     }
 
     #[test]
-    fn log_kinds_follow_the_flutter_controllers() {
+    fn log_kinds_follow_the_baseline_controllers() {
         assert_eq!(LogKind::from_index(0), Some(LogKind::Login));
         assert_eq!(LogKind::from_index(2), Some(LogKind::Exp));
         assert_eq!(LogKind::from_index(3), None);
         assert_eq!(LogKind::Coin.spec().flex, [3, 1, 4]);
         assert_eq!(LogKind::Exp.spec().flex, [2, 1, 2]);
-        // 登录记录第二列是 IP，不照抄 Flutter 的「变化」。
+        // 登录记录第二列是 IP，不照抄基线的「变化」。
         assert_eq!(LogKind::Login.spec().headers[1], "IP");
     }
 }

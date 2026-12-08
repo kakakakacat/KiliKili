@@ -1,7 +1,7 @@
 // 设置首页（页号 80）、窄屏的分类二级页（页号 81）与设置页通用控件（#615，
 // EPIC #356 模块 10），以及设置搜索页（页号 87，#629）。
 //
-// 首页对应 Flutter `SettingPage`（lib/pages/setting/view.dart）：顶部搜索框、九个
+// 首页对应基线 `SettingPage`（v0.1.0:lib/pages/setting/view.dart）：顶部搜索框、九个
 // 分类 + WebDAV、切换账号、退出登录（有账号时）、关于。竖屏（宽 ≤ 高）点分类进
 // 二级页；横屏左右 4:6 两栏，右栏显示选中的分类，左栏高亮它，顶栏标题换成分类名。
 //
@@ -425,7 +425,7 @@ component WebDavButton inherits Rectangle {
     }
 }
 
-// WebDAV 设置（基线 `WebDavSettingPage`，lib/pages/webdav/view.dart）：地址、
+// WebDAV 设置（基线 `WebDavSettingPage`，v0.1.0:lib/pages/webdav/view.dart）：地址、
 // 用户、密码、路径，「备份设置」「恢复设置」，右下角保存（存下并测试连接）。
 component WebDavPane inherits Rectangle {
     Flickable {

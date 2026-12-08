@@ -2,7 +2,7 @@
 
 //! Rust 引擎的分桶结果必须与基线 `handleDanmaku` 逐字段相同。
 //!
-//! fixture 链沿用 PR #41 的做法（`tool/fixture-gen/danmaku_engine_fixture.dart`）：
+//! fixture 链沿用 PR #41 的做法（`v0.1.0:tool/fixture-gen/danmaku_engine_fixture.dart`）：
 //!
 //! ```text
 //! <name>.case.json      人写的样本：引擎参数 + 一个分段的弹幕
@@ -13,7 +13,7 @@
 //! ```
 //!
 //! 两端都是基线，中间换成 Rust：差异只可能来自解码或引擎。`.case.json`
-//! 里的 `options` 由两边各自解读（Dart 构造 `RuleFilter`，Rust 构造
+//! 里的 `options` 由两边各自解读（基线构造 `RuleFilter`，Rust 构造
 //! `FilterRules`），这是**刻意**的——规则的解读本身就是要对齐的东西。
 
 use std::fs;
@@ -59,7 +59,7 @@ fn options_from(case: &Value) -> EngineOptions {
 }
 
 #[test]
-fn engine_output_matches_the_dart_baseline() {
+fn engine_output_matches_the_baseline() {
     let dir = fixture_dir();
     let mut cases: Vec<_> = fs::read_dir(&dir)
         .expect("fixture directory exists")

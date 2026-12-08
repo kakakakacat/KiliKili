@@ -2,24 +2,24 @@
 //!
 //! RFC-0001 §16.1 把**清晰度选择**明确划给 Rust Player Orchestrator：
 //! 它是业务规则（用户偏好 + 服务端给了什么 + 降级策略），不是播放后端
-//! 的事实。基线实现在 `lib/utils/video_utils.dart`
+//! 的事实。基线实现在 `v0.1.0:lib/utils/video_utils.dart`
 //! （`findTargetVideo` / `findTargetAudio` / `selectCodec`）与
-//! `lib/utils/extension/iterable_ext.dart` 的 `findTargetMedia`。
+//! `v0.1.0:lib/utils/extension/iterable_ext.dart` 的 `findTargetMedia`。
 //!
 //! ## 输入为什么不是 `bili_domain::playurl::MediaStream`
 //!
-//! 算法只用到 `id` 与 `codecs` 两个字段。Stage 1 的取流响应仍由 Dart
-//! 持有（`rust.fetch.playUrl` 默认关闭），跨 FFI 送整份 `MediaStream`
-//! 等于为了两个字段拷贝十几个没人看的字段。因此这里定义**最小输入**
-//! [`VideoCandidate`] / [`FormatCandidate`]，并提供从领域实体来的转换：
-//! Phase 2 由 Rust 持有取流结果时，一行 `map` 即可，算法不用改。
+//! 算法只用到 `id` 与 `codecs` 两个字段。这是迁移期定的：当时取流
+//! 响应由基线持有，跨 FFI 送整份 `MediaStream` 等于为了两个字段拷贝
+//! 十几个没人看的字段。因此这里定义**最小输入** [`VideoCandidate`] /
+//! [`FormatCandidate`]，并提供从领域实体来的转换；现在取流结果由 Rust
+//! 持有，调用方一行 `map` 即可，算法不用改。
 //!
 //! ## 与基线的等价性
 //!
 //! 逐行对着基线写，包括几处「基线会抛异常」的地方——那些位置本模块
-//! 返回 [`ErrorKind::Unsupported`]，调用方降级回 Dart，由基线原样抛出。
-//! 不在 Rust 侧替基线「修」掉它们：修了就不是同一个行为，而这条路径
-//! 的开关是可以随时关掉的，两边必须给出同一个结果。
+//! 返回 [`ErrorKind::Unsupported`]，由调用方当作取流失败处理。迁移期
+//! 调用方据此降级回基线、由基线原样抛出，所以当时不能替基线「修」掉
+//! 它们；现在保留这个形状，是为了不在没有基线对照的情况下改行为。
 
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::playurl::{MediaStream, PlayFormat};
@@ -46,7 +46,7 @@ impl VideoCodec {
         }
     }
 
-    /// 声明顺序，用于与 Dart 侧的枚举下标互转。
+    /// 声明顺序，即优先级顺序。
     #[must_use]
     pub const fn all() -> [Self; 4] {
         [Self::Dvh1, Self::Av1, Self::Hevc, Self::Avc]
@@ -106,8 +106,8 @@ impl From<&PlayFormat> for FormatCandidate {
 
 /// 一次视频选择的结果，全部以**下标**表示。
 ///
-/// 返回下标而非对象：Stage 1 的 `VideoItem` / `FormatItem` 在 Dart 侧，
-/// 把它们搬过来再搬回去没有意义，调用方用下标取回自己的对象即可。
+/// 返回下标而非对象：调用方手里已经有那份列表，用下标取回自己的对象
+/// 即可（这个形状始于迁移期，当时对象在基线侧）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VideoSelection {
     /// 最终选中的清晰度（等于选中视频流的 `id`）。
@@ -208,7 +208,7 @@ fn find_available_quality(
 ///
 /// # Errors
 /// 列表为空、`codecs` 缺席、编码认不出——基线在这些位置抛异常，这里
-/// 返回 `Unsupported` 让调用方降级回 Dart（见模块文档）。
+/// 返回 `Unsupported`（见模块文档）。
 pub fn find_target_video(
     videos: &[VideoCandidate],
     prefer_quality: i64,
@@ -274,7 +274,7 @@ pub fn find_target_video(
 }
 
 /// 音质优先级。数值越大音质越高，未知音质为 0。与基线 `AudioQuality.rank`
-/// 一致（`lib/models/common/video/audio_quality.dart`）。
+/// 一致（`v0.1.0:lib/models/common/video/audio_quality.dart`）。
 #[must_use]
 pub const fn audio_rank(code: i64) -> i32 {
     match code {

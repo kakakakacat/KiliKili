@@ -1,7 +1,7 @@
 //! 发布 / 编辑动态页与转发面板的判定（issue #497，EPIC #353 模块 7）。
 //!
-//! 请求体怎么拼在 [`crate::dyn_publish`]（#489）；这里是两个宿主的编辑页都要
-//! 做、又不属于协议的那几样决定：
+//! 请求体怎么拼在 [`crate::dyn_publish`]（#489）；这里是编辑页要做、
+//! 又不属于协议的那几样决定：
 //!
 //! - **编辑时还原编辑器**（基线 `dynamics_detail/view.dart` 的 `_onEdit`）：
 //!   原动态正文节点各还原成哪种段（[`edit_items`]）、取哪段正文、标题 / 配图 /
@@ -16,11 +16,6 @@
 //! - **纯文本编辑器的分段**（[`segment`]）：Slint 的输入框只有纯文本，宿主
 //!   记下插进去的表情 / 原有的 @ 与投票（「记号」），发布时按记号把文本切回
 //!   段落，交给 [`crate::dyn_publish::publish_contents`]。
-//!
-//! Flutter 的编辑页用 [`edit_items`]、[`edit_reply_closed`]、[`timer_pub_ok`]、
-//! [`timer_pub_default`]（经 FRB）；卡片还是 Dart 模型，[`edit_seed`] 与转发
-//! 面板那几样随 `DynamicItemModel` 删除时改接（见 `dynamics_repost/view.dart`
-//! 的注释）。
 
 use crate::dyn_card::{DynCard, DynImage, DynText, RichNodeType};
 use crate::dyn_publish::{EditItem, EditKind, PubPic, RepostSource, RepostSourceNode};

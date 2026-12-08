@@ -1,8 +1,8 @@
 //! 取流结果之上的播放决策：补档与音量均衡参数。
 //!
-//! 这些规则原本写在基线 Dart 的模型与控制器里（`PlayUrlModel
+//! 这些规则原本写在基线的模型与控制器里（`PlayUrlModel
 //! .missingVideoQualityBelowHighest`、`BaseItemExt.merge`、`Volume.format`）。
-//! 它们既不是协议解析，也不是某个 UI 框架的事：换掉 Flutter 这层之后，
+//! 它们既不是协议解析，也不是某个 UI 框架的事：换成 Slint 之后，
 //! 「补哪一档清晰度」「两次取流怎么并」「loudnorm 怎么填」一个字都不会变。
 //! 所以放在应用层，宿主只负责调用。
 
@@ -36,8 +36,8 @@ pub fn missing_video_quality_below_highest(
 /// 去重键是 `(id, codecid)`：同一档清晰度会有多种编码，只按档位去重会把
 /// AVC/HEVC/AV1 里的两种丢掉。
 ///
-/// 基线是**就地改**那个列表的；这里返回新列表——跨 FFI 的结构不可变，而
-/// 原地可变性本来也不是这条规则的一部分。
+/// 基线是**就地改**那个列表的；这里返回新列表——原地可变性本来也不是
+/// 这条规则的一部分。
 #[must_use]
 pub fn merge_video_streams(base: Vec<MediaStream>, extra: &[MediaStream]) -> Vec<MediaStream> {
     let mut merged = base;
@@ -72,7 +72,7 @@ pub struct LoudnormConfig {
 
 /// 拼出 `loudnorm` 的参数串。逐行对着基线 `Volume.format` 写。
 ///
-/// 这是 FFmpeg 的语法，不是 Flutter 的：换 UI 框架不会换掉它，换播放
+/// 这是 FFmpeg 的语法，不是 UI 框架的：换 UI 框架不会换掉它，换播放
 /// 后端才会。真换了后端，要改的也是这一个函数，而不是散在宿主各处。
 #[must_use]
 pub fn loudnorm_params(volume: &Volume, config: &LoudnormConfig) -> String {
@@ -107,9 +107,9 @@ pub fn loudnorm_params(volume: &Volume, config: &LoudnormConfig) -> String {
     )
 }
 
-/// 与 Dart 的数字字面量一致地格式化：整数不带小数点。
+/// 与基线的数字字面量一致地格式化：整数不带小数点。
 ///
-/// Dart 的 `num` 在这些位置上会保留 int/double 的区别（`11` 而不是
+/// 基线的 `num` 在这些位置上会保留 int/double 的区别（`11` 而不是
 /// `11.0`），而 Rust 的 `f64` 一律带小数。FFmpeg 两种都认，但参数串会
 /// 进日志、也被对照测试逐字比对，保持一致省掉一类假差异。
 fn fmt(value: f64) -> String {

@@ -1,6 +1,6 @@
 # ADR-012: Rust 侧 gRPC 传输：不要 tonic，要一个会解帧的 POST
 
-Status: **Accepted（2026-11-13 仓库所有者批准；本文的实测数字取自 `35da9eedb`）**
+Status: **Accepted（2026-11-13 仓库所有者批准；本文的实测数字取自 `35da9eedb`）**；Flutter 宿主与 FRB 已随 #454 删除，文中 `lib/...` / `test/...` 路径只能在 tag `v0.1.0`（或所注提交）查看；生成器的描述符输入已改为冻结的 `tool/proto-generator/inputs/bilibili.fds.pb`（见 4.3 末尾的更新）
 Date: 2026-11-12
 Related: RFC-0001 §2.2 / §5.3 / §16.6、ADR-008、ADR-010、ADR-011（决策四、
 决策六、补充四）、ADR-013（决策一、决策三、决策七）、issue #49、EPIC #67
@@ -29,7 +29,7 @@ Related: RFC-0001 §2.2 / §5.3 / §16.6、ADR-008、ADR-010、ADR-011（决策�
 
 还有一条已经跨在半路上的路径：`DmGrpc.dmSegMobileRaw` 与
 `dmViewSubtitles` 现在是**Dart 发请求、解帧、解压，Rust 解析**
-（`lib/grpc/grpc_req.dart` 的 `requestRaw`，ADR-010 落地时留下的）。
+（`35da9eedb:lib/grpc/grpc_req.dart` 的 `requestRaw`，ADR-010 落地时留下的）。
 `grpc_req.dart` 的注释自己写着「等 Rust 接管传输时，这一步一并过去」
 ——本 ADR 就是那件事。
 
@@ -40,7 +40,7 @@ issue #49 的约束里写着「gRPC 必须 HTTP/2，与 `http1_only` 默认真�
 三条证据：
 
 1. `Pref.enableHttp2` 的默认值是 `false`
-   （`lib/utils/storage_pref.dart:761`）。默认配置下 `Request().post`
+   （`35da9eedb:lib/utils/storage_pref.dart:761`）。默认配置下 `Request().post`
    用的是 `IOHttpClientAdapter`，即 **HTTP/1.1**；`GrpcReq` 走的就是
    这个 `Request()`。
 2. `GrpcReq._post` 从**响应头**读 `Grpc-Status` 与
@@ -152,8 +152,8 @@ fn post_bytes(&self, request: HttpPost)
 
 ## 决策三：帧、压缩与状态码照抄基线的具体数值
 
-照抄的清单（来源 `lib/grpc/grpc_req.dart` 与
-`lib/utils/accounts/grpc_headers.dart`）：
+照抄的清单（来源 `v0.1.0:lib/grpc/grpc_req.dart` 与
+`v0.1.0:lib/utils/accounts/grpc_headers.dart`）：
 
 - **帧头 5 字节**：第 0 字节是压缩标志，第 1–4 字节是大端 `int32` 的
   **压缩后**长度。
@@ -229,6 +229,11 @@ issue #49 的问题 2 问「复用同一批 `.proto`（需要找到或还原它�
    （`compile_fds`，这条路径不需要 `protoc`）。退路是先吐 `.proto`
    文本再用 `protoc`——**那也只发生在生成器里**，不影响 4.2 的结论。
 
+**更新（#454）**：`lib/grpc/bilibili/**` 随 Flutter 删除，生成器不再读
+`*.pbjson.dart`，改读从那批文件一次性导出的冻结描述符集
+`tool/proto-generator/inputs/bilibili.fds.pb`（未裁剪全集，生成产物逐字节不变）。
+以后要加新消息，用 `protoc --descriptor_set_out` 从 `.proto` 产出描述符再合进去。
+
 必须带的自检（生成器一发现就失败，不要容忍）：
 
 - 出现 `label = 2`（proto2 的 `required`）→ 失败。整批协议按 proto3
@@ -240,7 +245,7 @@ issue #49 的问题 2 问「复用同一批 `.proto`（需要找到或还原它�
 Rust，而我们一次只迁一条路径。
 
 **service 定义不在描述符里**（Dart 侧没有 `.pbgrpc.dart`），所以方法
-路径照抄 `lib/grpc/url.dart` 成一张常量表。它本来就是 37 个字符串。
+路径照抄 `v0.1.0:lib/grpc/url.dart` 成一张常量表。它本来就是 37 个字符串。
 
 ## 决策五：FRB 的导出面上不出现 protobuf 生成类型
 
@@ -338,7 +343,7 @@ issue #49 的问题 4。三条边界：
   判定）定 `Unsafe`，连 `NotSent` 都不重发。要改成「重试复用同一个
   dev_id」，先拿到服务端去重的证据，再单独改。
 - **`SessionUpdate` 名字像写，实际是读**。唯一调用点是
-  `lib/pages/whisper_link_setting/controller.dart:58` 的 `getIsPinned()`，
+  `35da9eedb:lib/pages/whisper_link_setting/controller.dart:58` 的 `getIsPinned()`，
   拿 `response.session.isPinned` 显示开关状态。这正是 ADR-013 补充五
   （定级前先看调用点）与 ADR-011 补充十一（先问这条接口是不是真的
   只读）说的那种情况，而且它就埋在本片里。
@@ -386,13 +391,13 @@ Phase 2。
   矩阵）。那次 PR 要同步改 `docs/m0/VALIDATION-CAPABILITY.md`。
 - Dart 侧是**净减**：8.8 MB 生成产物按切片删除。
 - 已迁的 REST 路径不受影响：`HttpResponse` 不动，`should_retry` 不动。
-- **S11b（#62）并不挡在本 ADR 上**。实测 `lib/tcp/live.dart`：直播弹幕
+- **S11b（#62）并不挡在本 ADR 上**。实测 `35da9eedb:lib/tcp/live.dart`：直播弹幕
   长连接是 WebSocket + 自定义 16 字节包头 + JSON 载荷 + zlib/brotli
   解压，**全程没有 protobuf，也没有 gRPC**。本 ADR 对它的帮助仅限于
   「消息生成工具链」，而它连 protobuf 都不用。#62 的真实依赖是长连接的
   生命周期与取消语义（RFC §2.2 的 `session_id`/`generation`），那需要
   它自己的决策。`rust/crates/bili-domain/src/live.rs:8`、
-  `lib/http/live.dart:29` 等处记的「阻塞在 ADR-012」是记错了，本 ADR
+  `35da9eedb:lib/http/live.dart:29` 等处记的「阻塞在 ADR-012」是记错了，本 ADR
   批准后应当在 #62 里更正，而不是默认它跟着解锁。
 
 ## 刻意没做的
@@ -420,6 +425,7 @@ Phase 2。
 `bili-grpc` 按根消息生成 metadata 与两个弹幕请求，不生成无消费者的响应树。
 `tool/proto-generate.sh --check` 用临时目录重生成并逐文件比较；开发工具从
 现有 pbjson 描述符及已删除 metadata 子树的机械快照取输入，正常构建无 protoc。
+（#454 起两者合并为冻结的 `tool/proto-generator/inputs/bilibili.fds.pb`。）
 Dart protobuf 的 setter 会保留显式零值/空串，prost 默认 proto3 标量会省略它；
 生成前给标量补 synthetic optional 来保留存在性，不改字段号、类型或 wire 格式。
 匿名、空 access_key 和占位非空 access_key 的五个 metadata 头均与 Dart 编码对照。
@@ -459,7 +465,7 @@ Dart protobuf 的 setter 会保留显式零值/空串，prost 默认 proto3 标�
 第四行是关键：**生成码本身只有 +76 KiB**，剩下的 +999 KiB 是投影代码与
 FRB 的导出面（22 个实体结构的 sse/dco 编解码）。决策四那条线防的是
 「生成码长成第二个 18 万行」，按这个判据现状是 +76 KiB，远在线下；而
-FRB 导出面的体积是决策五的代价，它随 Phase 2 去掉 FRB 一并消失，不是
+FRB 导出面的体积是决策五的代价，它随 Phase 2 去掉 FRB 一并消失（#454 已删 FRB），不是
 生成策略能动的。
 
 第一版与现状的差 374 KiB 来自三处把**整棵别的树**拖进来的字段，它们
@@ -508,7 +514,8 @@ protobuf 生成类做的（`writeToBuffer` / `toProto3Json`），pb 子树一删
 （`bili-api::reply_grpc_store`），读两种写一种：老的 proto3 JSON 导出文件
 与老盒子里的 protobuf 字节都照常读得进来。
 
-**线程化评论视图（`reply_reply/tree.dart`）仍在 Dart**，连同它合成占位
+**线程化评论视图（`reply_reply/tree.dart`）仍在 Dart**（Dart 侧已随 #454 删除，原文件见
+`v0.1.0:lib/pages/video/reply_reply/tree.dart`），连同它合成占位
 父评论的那段规则。理由与退出条件写在那个文件里：合成的触发时机与折叠
 状态是该视图自己的事，单独挪走只会让一个算法跨两边。它不在 #176 的范围
 （那里只有取数那一半），需要自己的切片。
@@ -529,13 +536,14 @@ protobuf 生成类做的（`writeToBuffer` / `toProto3Json`），pb 子树一删
 | `/bilibili.app.im.v1.im/…`（末段**小写** `im`） | `bilibili.app.im.v1` |
 
 决策四已经写了「service 定义不在描述符里，路径照抄
-`lib/grpc/url.dart`」。这一片是那条结论代价最高的一次：路径拼错的表现是
+`v0.1.0:lib/grpc/url.dart`」。这一片是那条结论代价最高的一次：路径拼错的表现是
 gRPC 状态 **12（UNIMPLEMENTED）**，读起来像「服务端下线了这个接口」，而
 不像「我们把 interfaces 写成了 interface」。
 
 落地形态：路径仍是 `bili-protocol::grpc` 的常量，外加
 `test/bridge/im_bridge_test.dart` 里一张**十七条全列**的表逐条钉住。那张
-表是那个文件最值钱的东西——它是唯一会在拼错时变红的东西。
+表是那个文件最值钱的东西——它是唯一会在拼错时变红的东西。（该测试已随 #454 删除，见
+`v0.1.0:test/bridge/im_bridge_test.dart`；截至 #454，Rust 侧没有等价的全列测试。）
 
 ### 补充二：裁剪不是省体积，是躲开别的树
 
@@ -574,11 +582,16 @@ Dart 子树从机械快照恢复」）。这次照做，但顺序值得写下来
 跑一次 `--check` 确认生成器自洽，再删子树。** 反过来做的话，快照只能从
 git 历史里捞，而那时你已经不确定该捞哪个版本了。
 
+**更新（#454）**：`inputs/` 下的 `*.pbjson.dart` 快照连同剩余 Dart 子树一起
+删除，全部描述符合并为冻结的 `tool/proto-generator/inputs/bilibili.fds.pb`
+（见 4.3 末尾）。
+
 ### 补充五：S16 音频的 listener 子树（#203）
 
 五条 listener 请求共用 `bilibili.app.listener.v1` 描述符。生成器按实际
 消费者保留列表项、取流、写操作所需字段，并在删除旧 Dart pb 前将
-`v1.pbjson.dart` 复制到 `tool/proto-generator/inputs/bilibili/app/listener/`。
+`v1.pbjson.dart` 复制到 `tool/proto-generator/inputs/bilibili/app/listener/`（#454 起并入
+`inputs/bilibili.fds.pb`）。
 `lib/grpc/bilibili/app/listener/` 的三个生成文件与 `lib/grpc/audio.dart`
 一起删除；`lib/grpc/view.dart` 无调用点，同片删除。其余 protobuf
 子树仍有独立消费者，本片不扩大删除面。

@@ -1,14 +1,13 @@
 //! 直播「全部标签」页的「我的常用标签」编辑规则（#572）。
 //!
-//! 对应 Flutter `lib/pages/live_area/`（`LiveAreaController.favInfo` /
+//! 对应 `v0.1.0:lib/pages/live_area/`（`LiveAreaController.favInfo` /
 //! `setFavTag` 与 `view.dart` 里两处点按的分支）。宿主只管摆放与发请求。
 //!
 //! - **是否已加入**：先看本页点过的记录（基线 `favInfo[id]`，按分区 id 记），
 //!   没点过时看常用列表里有没有「同一个分区」。
-//! - **同一个分区**：`id` 与 `parent_id` 都相等。这是迁 Rust 之前 Dart
-//!   `AreaItem.operator ==` 的定义；迁移后 FRB 生成的类改成了逐字段相等，
-//!   而常用接口不回 `pic`、分区列表回，逐字段比较恒为假，已加入的分区会显示
-//!   成「+」、再点就重复加入。这里按迁移前的定义。
+//! - **同一个分区**：`id` 与 `parent_id` 都相等。这是基线
+//!   `AreaItem.operator ==` 的定义。不能逐字段比：常用接口不回 `pic`、分区
+//!   列表回，逐字段比较恒为假，已加入的分区会显示成「+」、再点就重复加入。
 //! - **点宫格里的分区**（编辑中）：`id == 0` 的不理；已加入就记成未加入并从
 //!   常用里去掉第一个同一分区，否则（常用已取到时）记成已加入并加到末尾。
 //! - **点常用里的一项**（编辑中）：去掉这一项，并把它的 id 记成未加入。
@@ -18,7 +17,7 @@ use std::collections::HashMap;
 
 use crate::live::LiveArea;
 
-/// 两个分区是不是同一个（迁移前 Dart `AreaItem.==`：`id` 与 `parent_id`）。
+/// 两个分区是不是同一个（基线 `AreaItem.==`：`id` 与 `parent_id`）。
 #[must_use]
 pub fn same_area(a: &LiveArea, b: &LiveArea) -> bool {
     a.id == b.id && a.parent_id == b.parent_id

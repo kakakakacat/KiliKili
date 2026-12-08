@@ -1,12 +1,12 @@
 //! 扫码登录页与登录态（#408，EPIC #350 模块 4）。
 //!
-//! 对应 Flutter `LoginPageController.refreshQRCode` / `setAccount` 与
+//! 对应基线 `LoginPageController.refreshQRCode` / `setAccount` 与
 //! `LoginUtils.onLoginMain`。接口、三种轮询状态（含 86038 失效码）、账号模型、
 //! 槽位规则与凭据存储都在 Rust（`bili_api::login`、`bili_domain::account`、
 //! `bili-store`），这里只管计时、把结果摆到界面上、在合适的时候调它们。
 //!
 //! - **二维码**：Rust 申请到 `url` 后，在这里用 `qrcodegen` 编成每模块一像素
-//!   的位图，界面按最近邻放大显示（像 Flutter 的 `PrettyQrView`，只是位图）。
+//!   的位图，界面按最近邻放大显示（像基线的 `PrettyQrView`，只是位图）。
 //! - **计时与轮询**：与基线一致，180 秒倒计时、每秒轮询一次、上一次没回来
 //!   就跳过这一秒。离开登录页（返回栈换了页）立刻停表、丢掉在飞的结果——
 //!   切到其它登录标签时同样停止轮询。
@@ -28,7 +28,7 @@
 //!
 //! - **保存二维码**（#536）：照基线「保存至相册」，把白底二维码区域按 3 倍
 //!   像素（600×600，四周 24px 白边）编成 PNG，经系统保存对话框写盘。文件名
-//!   `KiliKili_loginQRCode_<十六进制>.png`：基线用 Dart 的 `String.hashCode`
+//!   `KiliKili_loginQRCode_<十六进制>.png`：基线用 `String.hashCode`
 //!   （各运行时不同，Rust 复刻不了），这里换成 auth_code 的 FNV-1a 32 位，
 //!   只为同一张码同名、换码不同名。「其他应用打开」基线只在移动端显示，
 //!   桌面端同样不显示，移动端随正式工程再接。
@@ -182,7 +182,7 @@ fn cookie_login(text: &str) {
         crate::toast::show(&app, "cookie不能为空", false);
         return;
     }
-    // Flutter 的输入框不许输入空白（`FilteringTextInputFormatter.deny(\s)`），
+    // 基线的输入框不许输入空白（`FilteringTextInputFormatter.deny(\s)`），
     // Slint 的输入框没有这一层，在这里去掉，结果与之相同。
     let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let account = Account::new(
@@ -663,7 +663,7 @@ pub fn save_qr(path: Option<std::path::PathBuf>) {
 
 /// 保存二维码的文件名（含 `.png`）。基线是
 /// `KiliKili_loginQRCode_${authCode.hashCode.toUnsigned(32).toRadixString(16)}`，
-/// Dart 的字符串哈希没法在 Rust 复刻，换成 FNV-1a 32 位，格式不变。
+/// 基线的字符串哈希没法在 Rust 复刻，换成 FNV-1a 32 位，格式不变。
 fn qr_file_name(auth_code: &str) -> String {
     let hash = auth_code.bytes().fold(0x811c_9dc5_u32, |h, b| {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
@@ -718,7 +718,7 @@ pub(crate) fn login_env(session: &Session) -> bili_api::login::LoginEnv {
     bili_api::defaults::login_env(&session.device_buvid(), device_id, now.timestamp_millis())
 }
 
-/// 把链接编成二维码位图：每个模块一个像素，深色照 Flutter 的 `black87`
+/// 把链接编成二维码位图：每个模块一个像素，深色照基线的 `black87`
 /// 叠在白底上的颜色，不带静区（界面四周留白）。编不出来（链接超长）时返回 `None`。
 /// 「保存为图片」卡片的二维码（#659）也用它。
 pub(crate) fn qr_pixels(text: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {

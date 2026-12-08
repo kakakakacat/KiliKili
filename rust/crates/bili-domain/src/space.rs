@@ -1,6 +1,6 @@
 //! 用户空间那一族的领域实体（S6 / issue #56）。
 //!
-//! 对应基线 `lib/http/member.dart`：别人的资料卡、关注/粉丝计数、
+//! 对应基线 `v0.1.0:lib/http/member.dart`：别人的资料卡、关注/粉丝计数、
 //! 播放与点赞总数、空间主页、投稿与合集列表、专栏/音频/课堂/图文/会员购、
 //! 大航海与充电排行。
 //!
@@ -14,8 +14,8 @@ use serde::Serialize;
 /// ## 只映射有人读的字段
 ///
 /// 基线 `MemberInfoModel` 有 12 个字段，其中 `sex` / `sign` / `top_photo` /
-/// `official` / `live_room` 在整个 `lib/` 里**没有任何消费者**——这条接口
-/// 只喂横屏播放页的 up 主抽屉（`lib/pages/video/member/view.dart`），那里
+/// `official` / `live_room` 在整个 `v0.1.0:lib/` 里**没有任何消费者**——这条接口
+/// 只喂横屏播放页的 up 主抽屉（`v0.1.0:lib/pages/video/member/view.dart`），那里
 /// 用到的就是下面这八个。理由同 [`crate::user::UserInfo`]：抄过来只会让
 /// 下一个人以为它们有用。
 ///
@@ -205,7 +205,7 @@ pub struct UpowerLevel {
 ///
 /// ## 只映射有消费者的字段
 ///
-/// 服务端给 31 个顶层键，基线 `SpaceData` 抄了 26 个，而整个 `lib/` 真正
+/// 服务端给 31 个顶层键，基线 `SpaceData` 抄了 26 个，而整个 `v0.1.0:lib/` 真正
 /// 读到的只有下面这些。两处差得最远的：
 ///
 /// - `tab`（23 个布尔开关）**一个消费者都没有**——界面用的是 `tab2`，
@@ -229,8 +229,8 @@ pub struct SpacePage {
     pub medal: Option<i64>,
     /// 默认落在哪个 tab 上，取值与 [`SpaceTab2::param`] 对齐。
     ///
-    /// 基线在控制器里把 `video` 就地改写成 `contribute` 再去找下标——
-    /// FRB 结构不可变，这个改写移到了控制器的局部变量上。
+    /// 基线在控制器里把 `video` 就地改写成 `contribute` 再去找下标；这里
+    /// 不改字段，这个改写放在宿主的局部变量上。
     pub default_tab: Option<String>,
     /// 八个内容块里还有没有东西。
     ///
@@ -337,7 +337,7 @@ pub struct SpaceRelation {
 /// 直播粉丝勋章（`card.live_fans_wearing.detail_v2`）。
 ///
 /// 只留界面画得出勋章所需的四个。颜色是 `#RRGGBB` 字符串，解析留在宿主
-/// ——那是 Flutter 的 `Color` 的事，换宿主要重写的只有解析那一行。
+/// ——那是界面框架颜色类型的事，换宿主要重写的只有解析那一行。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct SpaceLiveMedal {
     pub name: Option<String>,
@@ -506,7 +506,7 @@ pub struct SpaceAudioItem {
     /// 发布时间，**一律 Unix 秒**。
     ///
     /// 音频列表页那条接口给的是毫秒，主页那块给的是秒。基线靠「这一条有
-    /// 没有 `statistic` 块」来决定除不除 1000（`lib/pages/member_audio/
+    /// 没有 `statistic` 块」来决定除不除 1000（`v0.1.0:lib/pages/member_audio/
     /// view.dart`），判断散在界面里。现在两个生产者都在 Rust，换算与那条
     /// 约定一起放到解析处，界面只拿秒。
     pub ctime: Option<i64>,
@@ -803,7 +803,7 @@ pub struct SpaceSearchArchiveItem {
     pub danmaku: Option<i64>,
     pub author_name: Option<String>,
     /// 竖屏稿件。由 `dimension` 的宽高与旋转算出来——**这段判断下沉到
-    /// Rust**，基线写在 Dart 的一个 extension 里。
+    /// Rust**，基线写在一个 extension 里。
     pub is_vertical: bool,
     /// 有值时点进去是番剧页，不是普通视频页。
     pub redirect_url: Option<String>,
@@ -916,7 +916,7 @@ pub struct SpaceOpusCover {
     pub src: Option<String>,
     /// 高宽比，已按 `0.68..=2.7` 夹过。
     ///
-    /// 夹取范围照抄基线（`lib/models_new/space/space_opus/cover.dart` 与
+    /// 夹取范围照抄基线（`v0.1.0:lib/models_new/space/space_opus/cover.dart` 与
     /// 图文卡片组件里是同一组常数）：瀑布流里一张过长或过扁的图会把整列
     /// 撑坏。这是「协议没规定、但两端必须一致」的决定，所以在 Rust。
     /// 服务端没给宽高时为 `1.0`，同基线。
@@ -956,9 +956,8 @@ pub struct SpaceOpusCollectionSection {
     pub items: Vec<SpaceOpusCollectionItem>,
     /// 服务端建议的初始展开状态。
     ///
-    /// 之后的展开/收起是界面状态，**不回写到这里**：FRB 结构不可变，
-    /// 基线那种 `collection.expand = !collection.expand` 的写法要挪到
-    /// 控制器上。
+    /// 之后的展开/收起是界面状态，**不回写到这里**：基线那种
+    /// `collection.expand = !collection.expand` 的写法挪到了宿主的页面状态上。
     pub expand: bool,
 }
 

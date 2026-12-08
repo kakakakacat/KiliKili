@@ -1,11 +1,11 @@
 #![allow(clippy::unwrap_used)]
 
-//! 账号规则与 Dart 基线逐条对照（#406）。
+//! 账号规则与基线逐条对照（#406）。
 //!
-//! `fixtures/account/dart_baseline.json` 是删掉 Dart 原实现之前，用基线代码
+//! `fixtures/account/baseline.json` 是删掉原实现之前，用基线代码
 //! （`ApiType.apiTypeSet` / `loginApi`、`IdUtils.genAuroraEid`、
 //! `LoginPageController.validateCookie`、`AccountManager.getCookies`）跑出来的
-//! 输出，见同目录 README。Dart 那份已随本 PR 删除，这里是唯一的钉子。
+//! 输出，见同目录 README。原实现已随 #406 删除，这里是唯一的钉子。
 
 use bili_domain::account::{
     AccountType, CookiePart, LOGIN_PATHS, RequestAccount, aurora_eid, cookie_header,
@@ -14,7 +14,7 @@ use bili_domain::account::{
 use serde_json::Value;
 
 fn baseline() -> Value {
-    serde_json::from_str(include_str!("fixtures/account/dart_baseline.json")).unwrap()
+    serde_json::from_str(include_str!("fixtures/account/baseline.json")).unwrap()
 }
 
 fn slot_name(r: RequestAccount) -> &'static str {

@@ -1,6 +1,6 @@
 //! 编辑个人资料（issue #458，EPIC #352 模块 6）。
 //!
-//! 基线在 `lib/pages/member_profile/view.dart` 里直接发请求、就地改模型；
+//! 基线在 `v0.1.0:lib/pages/member_profile/view.dart` 里直接发请求、就地改模型；
 //! 这里收的是**两端必须一致**的那几条规则，接口本身在 `bili_api::profile`：
 //!
 //! - 改昵称要花 [`UNAME_COST_COINS`] 枚硬币，硬币不够不让改；改成功后本地

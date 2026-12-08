@@ -1,6 +1,6 @@
 //! 关注的直播页（#575，EPIC #355 模块 9）。
 //!
-//! 对应 Flutter `lib/pages/live_follow/`（`LiveFollowPage` /
+//! 对应基线 `v0.1.0:lib/pages/live_follow/`（`LiveFollowPage` /
 //! `LiveFollowController` / `LiveCardVFollow`）。入口：首页直播「我的关注」区块
 //! 的「查看更多」与末尾「>」、动态页 UP 横条的「直播关注」（长按 / 右键）。
 //!

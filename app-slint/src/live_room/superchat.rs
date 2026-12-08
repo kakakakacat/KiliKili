@@ -1,6 +1,6 @@
 //! 直播间③（#568）：醒目留言卡片的摆放与剪贴板文案。
 //!
-//! 对应 Flutter `lib/pages/live_room/superchat/superchat_card.dart` 的 `_build` /
+//! 对应基线 `v0.1.0:lib/pages/live_room/superchat/superchat_card.dart` 的 `_build` /
 //! `_showMenu`。显示方式、倒计时、到期与全屏浮层的寿命都在
 //! `bili_core::live_message`（#565）；这里只把一条 [`LiveSuperChat`] 摆成
 //! [`LiveScCard`]。状态（列表、浮层、计时）在上一级 `live_room.rs`。

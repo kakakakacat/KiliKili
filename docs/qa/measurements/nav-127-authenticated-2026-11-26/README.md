@@ -49,3 +49,5 @@
 ```sh
 python3 tool/navigation_profile/summarize.py docs/qa/measurements/nav-127-authenticated-2026-11-26
 ```
+
+（2026-12-08 注：`tool/navigation_profile/` 已随 #454 删除，上面的命令无法在当前工作树复跑；原文见 `git show v0.1.0:tool/navigation_profile/`。）

@@ -1,4 +1,4 @@
-//! protobuf 协议生成类型；只供 Rust 内部编码与投影，不进入 FRB 导出面。
+//! protobuf 协议生成类型；只供 Rust 内部编码与投影，宿主不直接使用。
 //! 通过 `tool/proto-generate.sh` 重生成，普通构建不需要 protoc。
 
 // 生成码按 proto 的形状来，不按 Rust 的审美来：`MixedCard.item` 这种

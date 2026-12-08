@@ -1,4 +1,4 @@
-//! 弹幕设置（#620，对应 Flutter `lib/pages/setting/models/dm_settings.dart`）。
+//! 弹幕设置（#620，对应基线 `v0.1.0:lib/pages/setting/models/dm_settings.dart`）。
 //!
 //! 项的有无、顺序、默认值照基线：弹幕开关、启用点击弹幕（只在手机上有）、弹幕
 //! 行高、显示会员彩色弹幕、合并弹幕。末尾多一行「弹幕屏蔽」进弹幕屏蔽页

@@ -204,8 +204,8 @@ pub struct TopicTop {
 
 /// 发布页的话题搜索结果。
 ///
-/// 基线套了一层 `PageInfo` 只为一个 `has_more`，这里摊平——跨 FFI 多一个
-/// 导出类型，而它里面只有一个布尔。
+/// 基线套了一层 `PageInfo` 只为一个 `has_more`，这里摊平——多一个类型，
+/// 而它里面只有一个布尔。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TopicPubSearch {
     pub items: Vec<TopicItem>,
@@ -233,8 +233,8 @@ pub struct Bubble {
 
 /// 部落本身与是否已加入。
 ///
-/// 基线的 `BaseInfo` 只套了一层 `TribeInfo`，这里**摊平**：多一层壳跨
-/// FFI 要多一个导出类型，而它除了包住 `TribeInfo` 没有别的内容。
+/// 基线的 `BaseInfo` 只套了一层 `TribeInfo`，这里**摊平**：多一层壳就多
+/// 一个类型，而它除了包住 `TribeInfo` 没有别的内容。
 /// 注意协议里的键是 `tribee_info`（两个 e），不是 `tribe_info`。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BubbleBaseInfo {

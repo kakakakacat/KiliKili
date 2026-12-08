@@ -1,6 +1,6 @@
 //! 登录流程里的设备标识与会话标识。
 //!
-//! 移植自基线 `lib/utils/login_utils.dart::genDeviceId` 与
+//! 移植自基线 `v0.1.0:lib/utils/login_utils.dart::genDeviceId` 与
 //! `lib/http/login.dart` 里就地算出的 `login_session_id`。
 //!
 //! 这些值服务端不解码，只做指纹：形状不对不会报参数错误，而是换来一个
@@ -49,7 +49,7 @@ pub fn device_id<E: Entropy + ?Sized>(
     bytes.push(dec_to_bcd(second));
     bytes.extend(random_bytes(entropy, 8));
 
-    // 基线是 `bytes.sum & 0xFF`：求和在 Dart 里不会溢出，这里先按 u32
+    // 基线是 `bytes.sum & 0xFF`：求和在基线里不会溢出，这里先按 u32
     // 累加再取低 8 位，等价且不依赖回绕语义。
     let check = bytes.iter().map(|b| u32::from(*b)).sum::<u32>() & 0xFF;
 

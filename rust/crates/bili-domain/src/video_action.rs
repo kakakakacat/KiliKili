@@ -36,7 +36,7 @@ pub fn video_actions(like: i64, coin: i64, relation: Option<&VideoRelation>) -> 
 }
 
 /// 点赞 / 取消点赞成功后的提示（基线 `newVal ? response : '取消赞'`）。服务端
-/// 没给文案时用 Flutter 宿主的兜底「操作成功」（`RustVideoWrite.likeVideo`）。
+/// 没给文案时用基线的兜底「操作成功」（`RustVideoWrite.likeVideo`）。
 #[must_use]
 pub fn like_toast(like: bool, server: Option<&str>) -> String {
     if !like {

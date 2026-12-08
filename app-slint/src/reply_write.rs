@@ -4,7 +4,7 @@
 //! - 请求：`bili_api::reply_write`（赞踩、置顶、举报、发评论）与
 //!   `bili_api::video_write::reply_del_request`（删除）
 //! - 规则：`bili_domain::reply_action`（赞踩后的计数、菜单项、举报理由表、
-//!   「回复 @xx :」前缀），Flutter 用的是同一套
+//!   「回复 @xx :」前缀）
 //! - 评论区的实体与行在 `reply.rs`，这里只经它的「写操作的接口」改
 //!
 //! 写操作都要登录：未登录时点了提示「账号未登录」（基线同）。账号按接口表选
@@ -34,7 +34,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use crate::reply::{self, Env};
 use crate::{AppWindow, EmoteCell, EmotePack, FeedPhase, ReplyWrite, ReportRow};
 
-/// 接口串（Dart `Api.*` 原值），按它查账号（都落主账号）。
+/// 接口串（基线 `Api.*` 原值），按它查账号（都落主账号）。
 mod api {
     pub const LIKE: &str = "/x/v2/reply/action";
     pub const HATE: &str = "/x/v2/reply/hate";

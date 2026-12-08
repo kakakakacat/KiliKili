@@ -29,7 +29,7 @@ use crate::envelope::kind_for_code;
 use crate::http::{HttpTransport, RequestContext};
 use crate::request::PreparedRequest;
 
-/// 接口路径。与基线 `lib/http/api.dart` 一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 一致。
 pub mod path {
     pub const PORTAL: &str = "/x/polymer/web-dynamic/v1/portal";
     pub const UPLIST: &str = "/x/polymer/web-dynamic/v1/uplist";
@@ -48,7 +48,7 @@ const WEB_LOCATION_SPACE: &str = "333.1387";
 /// 详情请求的 `features`，与基线 `Constants.dynDetailFeatures` 逐字相同。
 pub const DETAIL_FEATURES: &str = "itemOpusStyle,opusBigCover,onlyfansVote,endFooterHidden,decorationCard,onlyfansAssetsV2,ugcDelete,onlyfansQaCard,editable,opusPrivateVisible,avatarAutoTheme,sunflowerStyle,cardsEnhance,eva3CardOpus,eva3CardVideo,eva3CardComment,eva3CardVote,eva3CardUser";
 
-/// 风控校验失败的业务码与基线文案（`lib/http/error_msg.dart`，只有空间
+/// 风控校验失败的业务码与基线文案（`v0.1.0:lib/http/error_msg.dart`，只有空间
 /// 动态用它）。
 const RISK_CODE: i64 = -352;
 const RISK_MESSAGE: &str = "风控校验失败，请检查登录状态";
@@ -268,7 +268,7 @@ pub fn detail_request(key: &DynDetailKey, csrf: Option<&str>) -> PreparedRequest
     }
 }
 
-/// 一条动态详情：typed 卡片外加原始 JSON（过渡用，同 [`DynFeedRaw`]）。
+/// 一条动态详情：typed 卡片外加原始 JSON（迁移期过渡用，同 [`DynFeedRaw`]）。
 #[derive(Debug, Clone)]
 pub struct DynDetailRaw {
     pub card: DynCard,
@@ -543,7 +543,10 @@ mod tests {
             csrf: None,
             headers: vec![
                 ("referer".to_owned(), "https://www.bilibili.com".to_owned()),
-                ("user-agent".to_owned(), "Dart/3.6 (dart:io)".to_owned()),
+                (
+                    "user-agent".to_owned(),
+                    crate::defaults::USER_AGENT.to_owned(),
+                ),
             ],
             timeout: std::time::Duration::from_secs(1),
         }

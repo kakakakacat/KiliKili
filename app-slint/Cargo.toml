@@ -18,7 +18,7 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 bili-api = { path = "../rust/crates/bili-api" }
-# 投屏（#391）：DLNA 发现与控制，与 Flutter 共用（#390）。
+# 投屏（#391）：DLNA 发现与控制（#390）。
 cast-dlna = { path = "../rust/crates/cast-dlna" }
 bili-core = { path = "../rust/crates/bili-core" }
 # 弹幕分桶、进度游标与轨道排布（#380）。

@@ -1,7 +1,7 @@
 //! 详情页的「收藏」按钮与收藏面板（#427，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `FavMixin`（`lib/pages/common/common_intro_controller.dart`）
-//! 与 `lib/pages/fav_panel/view.dart`。接口都在 Rust（`bili_api::fav` 的
+//! 对应基线 `FavMixin`（`v0.1.0:lib/pages/common/common_intro_controller.dart`）
+//! 与 `v0.1.0:lib/pages/fav_panel/view.dart`。接口都在 Rust（`bili_api::fav` 的
 //! `video_in_folder_request` / `fav_video_request` / `unfav_all_request`），
 //! 面板一行的计数与已满、提交的差集、快速收藏夹回退在 `bili_domain::mine`
 //! （#420）；这里只管什么时候发、把结果摆到界面上。
@@ -640,7 +640,7 @@ fn quick_loaded(
     .flatten() else {
         return;
     };
-    // 基线这里是 `list.first` 抛异常；没有收藏夹时提示（同 Flutter）。
+    // 基线这里是 `list.first` 抛异常；没有收藏夹时提示（同基线）。
     let Some((rt, session, has_fav, folder)) = job else {
         toast("没有可用的收藏夹");
         return;

@@ -1,5 +1,5 @@
-//! 内置网页页的判定（基线 `lib/pages/webview/view.dart`、
-//! `lib/utils/linux_cookie_manager.dart`，#661）。
+//! 内置网页页的判定（基线 `v0.1.0:lib/pages/webview/view.dart`、
+//! `v0.1.0:lib/utils/linux_cookie_manager.dart`，#661）。
 //!
 //! 宿主（Slint）只管把系统 WebView 摆出来、把事件交过来；下面这些「协议没规定、
 //! 但换宿主也得一样」的决定都在这里：
@@ -342,7 +342,7 @@ pub fn download_file_name(url: &str, suggested: Option<&str>) -> String {
     percent_decode(&raw).unwrap_or(raw)
 }
 
-/// 严格的百分号解码（`%` 后必须跟两位十六进制，结果必须是 UTF-8），对齐 Dart
+/// 严格的百分号解码（`%` 后必须跟两位十六进制，结果必须是 UTF-8），对齐基线
 /// `Uri.decodeComponent` 抛异常的条件。
 fn percent_decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();

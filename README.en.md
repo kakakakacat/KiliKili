@@ -3,12 +3,12 @@
 
 [中文](README.md) | English
 
-<p>A third-party BiliBili client with its core rewritten in Rust</p>
+<p>A third-party BiliBili client with a Rust core and a Slint UI</p>
 
-<img src="assets/screenshots/kilikili-android-home.png" width="24%" alt="Android home" />
-<img src="assets/screenshots/kilikili-android-video.png" width="24%" alt="Android video" />
-<img src="assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS home" />
-<img src="assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS video" />
+<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-android-home.png" width="24%" alt="Android home" />
+<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-android-video.png" width="24%" alt="Android video" />
+<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS home" />
+<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS video" />
 
 </div>
 
@@ -52,6 +52,21 @@ the steps are on the [release page](https://github.com/kakakakacat/KiliKili/rele
 ## Download
 
 [Latest release](https://github.com/kakakakacat/KiliKili/releases/latest) · [All releases](https://github.com/kakakakacat/KiliKili/releases) · [Feedback](https://github.com/kakakakacat/KiliKili/issues)
+
+## Building from source
+
+The UI is [Slint](https://slint.dev); the host app lives in [`app-slint/`](app-slint) and the
+business core in the [`rust/`](rust) workspace. The Flutter app (0.1.0 and earlier) has been
+removed from the repository (#454); its source is only in tag
+[`v0.1.0`](https://github.com/kakakakacat/KiliKili/tree/v0.1.0).
+
+- Desktop (macOS / Windows / Linux): `cd app-slint && cargo run --release`. Playback needs
+  libmpv, looked up at runtime via `KILIKILI_MPV_LIB`, then the platform's default library name.
+- Android: `app-slint/android-build.sh` (Android SDK, NDK and JDK 17+; see the script header).
+- iOS: macOS only, with `app-slint/ios-build.sh`.
+
+Release packages for every platform are built by GitHub Actions; signing is described in
+[docs/release/SIGNING.md](docs/release/SIGNING.md).
 
 ## Thanks
 

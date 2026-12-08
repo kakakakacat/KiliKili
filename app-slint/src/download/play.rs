@@ -1,6 +1,6 @@
 //! 离线播放（#652，EPIC #357 模块 11）：在详情页播放本地缓存。
 //!
-//! 对应 Flutter `VideoDetailController` 的 `isFileSource` 各分支、
+//! 对应基线 `VideoDetailController` 的 `isFileSource` 各分支、
 //! `LocalIntroController` / `LocalIntroPanel`（「离线视频」标签页）、
 //! `PlDanmakuController` 读本地弹幕、`_initLocalSkipIfNeeded` 与本地字幕、
 //! 音量均衡。规则（媒体文件路径、离线列表顺序、续播位置、记哪个进度、换条

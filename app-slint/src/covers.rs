@@ -9,8 +9,8 @@
 //!
 //! ## 刻意没做的
 //!
-//! - **按显示尺寸请求小图**。图床支持 `@{w}w_{h}h` 让服务端缩放，但 Flutter 的
-//!   缩略图规则只插质量参数（`bili_core::image_url::thumbnail`），两边先保持
+//! - **按显示尺寸请求小图**。图床支持 `@{w}w_{h}h` 让服务端缩放，但缩略图规则
+//!   （`bili_core::image_url::thumbnail`）照基线只插质量参数，先与基线保持
 //!   同一个请求；缩小在本地解码后做。
 
 use std::collections::{HashMap, VecDeque};

@@ -1,12 +1,12 @@
 //! 首页「番剧」「影视」两个标签的参数与追番时间表的合并规则（issue #343）。
 //!
-//! 基线写在 Dart 的 `PgcController` 里：按标签写死的 `indexType`、追番列表
+//! 基线写在 `PgcController` 里：按标签写死的 `indexType`、追番列表
 //! 的 `type`、时间表查哪几类与前后几天，以及把番剧、国创两条时间表并成一条
-//! 的 `_mergeTimelines`。它们都是「协议没规定、但两个宿主必须一致」的决定
-//! （AGENTS.md §2），所以放在这里，Flutter 与 Slint 都读这一份。
+//! 的 `_mergeTimelines`。它们都是「协议没规定、但两端必须一致」的决定
+//! （AGENTS.md §2），所以放在这里，宿主只读这一份。
 //!
-//! 合并规则原先按 ADR-011 决策二当作「页面决策」留在 Dart；有了第二个宿主
-//! 之后那条例外不再成立（两边要同一份合并结果），已在 ADR-011 撤销。
+//! 合并规则原先按 ADR-011 决策二当作「页面决策」留在界面层；有了 Slint 宿主
+//! 之后那条例外不再成立，已在 ADR-011 撤销。
 
 use crate::error::DomainError;
 use crate::pgc::TimelineDay;
@@ -41,7 +41,7 @@ impl PgcHomeTab {
     }
 
     /// 有没有追番时间表。只有番剧有；用户能不能关掉它是宿主的设置项
-    /// （Flutter 的 `Pref.showPgcTimeline`），不在这里。
+    /// （基线 `Pref.showPgcTimeline`），不在这里。
     #[must_use]
     pub const fn has_timeline(self) -> bool {
         matches!(self, Self::Bangumi)

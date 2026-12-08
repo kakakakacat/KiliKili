@@ -5,27 +5,26 @@
 
 ```text
 <name>.source.json      人写的样本描述（唯一手工维护的文件）
-  ↓ 基线 protobuf.dart 的编码器
+  ↓ 基线 protobuf 库的编码器
 <name>.raw.pb           原始字节，Rust 解码器的输入
-  ↓ 基线的解码器 + lib/services/rust/danmaku_normalize.dart
+  ↓ 基线的解码器 + v0.1.0:lib/services/rust/danmaku_normalize.dart
 <name>.normalized.json  期望值
 ```
 
-`.raw.pb` 与 `.normalized.json` **不要手工编辑**。重新生成：
+`.raw.pb` 与 `.normalized.json` **不要手工编辑**。它们由 `v0.1.0` 的
+`tool/fixture-gen/danmaku_seg_fixture.dart` 生成；该脚本已删除
+（#454），重新生成需检出 `v0.1.0`。
 
-```sh
-dart tool/fixture-gen/danmaku_seg_fixture.dart
-```
-
-三条测试把这条链钉住：
+这条链由三条测试钉住，后两条是基线测试，只存在于 `v0.1.0`：
 
 | 测试 | 钉住什么 |
 |---|---|
 | `rust/crates/bili-api/tests/danmaku_seg_golden.rs` | Rust 解码结果 == golden |
-| `test/services/rust/danmaku_normalize_test.dart` 的「golden 与基线解码结果一致」 | golden == 基线解码结果 |
-| 同上的「raw.pb 是基线编码器写出的规范形式」 | 字节是 protobuf.dart 会写出的形式，而非某种线上不会出现的编码 |
+| `v0.1.0:test/services/rust/danmaku_normalize_test.dart` 的「golden 与基线解码结果一致」 | golden == 基线解码结果 |
+| 同上的「raw.pb 是基线编码器写出的规范形式」 | 字节是基线 protobuf 库会写出的形式，而非某种线上不会出现的编码 |
 
 中间那条是关键：少了它，Rust 全绿只能证明它与一份来历不明的文件一致。
+基线删除后它不再运行，因此 fixture 冻结在 `v0.1.0` 生成的那一份。
 
 ## 样本
 

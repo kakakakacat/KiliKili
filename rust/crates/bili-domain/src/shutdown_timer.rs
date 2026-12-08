@@ -1,4 +1,4 @@
-//! 定时关闭（基线 `lib/services/shutdown_timer_service.dart`，#648）。
+//! 定时关闭（基线 `v0.1.0:lib/services/shutdown_timer_service.dart`，#648）。
 //!
 //! 规则全在这里：可选时长与自定义（时 / 分）、「额外等待视频播放完毕」、到点
 //! 动作（暂停 / 退出应用）、提示与倒计时文案。宿主只管真正的计时器、问「现在

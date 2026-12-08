@@ -1,5 +1,5 @@
-// 投屏页（#391）：对齐 Flutter `DLNAPage`——搜索中 / 没有设备 / 搜索失败、
-// 设备列表、点设备投送当前视频（当前清晰度）。Flutter 页没有遥控，这里按
+// 投屏页（#391）：对齐基线 `DLNAPage`——搜索中 / 没有设备 / 搜索失败、
+// 设备列表、点设备投送当前视频（当前清晰度）。基线页没有遥控，这里按
 // issue 加了播放 / 暂停 / 停止 / 进度。
 //
 // 只画：发现、投送、查状态全在 Rust（src/cast.rs → cast-dlna crate），这里
@@ -10,7 +10,7 @@ import { Theme } from "theme.slint";
 
 export struct CastDevice {
     name: string,
-    // 副标题：设备身份（`URLBase`），与 Flutter 一致。
+    // 副标题：设备身份（`URLBase`），与基线一致。
     detail: string,
     // 没有 AVTransport 的设备照样列出（基线同），点了提示不支持。
     castable: bool,
@@ -19,7 +19,7 @@ export struct CastDevice {
 export global Cast {
     // ---- Rust 写入 ----
     in property <bool> shown;
-    // 正在取投屏地址（Flutter 在进页面前转圈，这里在页内转）。
+    // 正在取投屏地址（基线在进页面前转圈，这里在页内转）。
     in property <bool> preparing;
     in property <bool> searching;
     // 搜索失败的说明；空串 = 没失败。
@@ -70,7 +70,7 @@ component BarButton inherits Rectangle {
     }
 }
 
-// 顶栏下的不定进度条（Flutter `linearLoading`）。
+// 顶栏下的不定进度条（基线 `linearLoading`）。
 component LinearLoading inherits Rectangle {
     height: 3px;
     clip: true;

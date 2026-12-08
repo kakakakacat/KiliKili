@@ -1,8 +1,8 @@
 //! 首页推荐三种来源的 golden 快照（#336）。
 //!
 //! 对照机制同 `video_feed_golden.rs`：本测试把 Rust 的解析结果冻结成
-//! `*.rust.json`，`test/services/rust/video_rcmd_parity_test.dart` 用还活着的
-//! Dart 解析规则跑同一份 `*.raw.json` 逐字段比对。
+//! `*.rust.json`，`test/services/rust/video_rcmd_parity_test.dart` 用当时还活着的
+//! 基线解析规则跑同一份 `*.raw.json` 逐字段比对。
 //!
 //! 样本是 2026-11-29 **匿名**抓的真实响应，已脱敏（稿件 id、cid、mid、昵称、
 //! 标题、简介、封面与头像地址、uri 全部替换；推荐理由与分区名保留——前者

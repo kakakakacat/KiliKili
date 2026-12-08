@@ -5,7 +5,7 @@
 //! - `repost_list`：走 app 的 gRPC 网关，抓不到。字节由基线编码器写出、
 //!   期望值由基线 widget 分类逻辑的转写算出
 //!   （`tool/fixture-gen/dyn_repost_fixture.dart`），所以这里直接拿
-//!   `repost_list.dart.json` 比——它本身就是 parity 的裁判。
+//!   `repost_list.baseline.json` 比——它本身就是 parity 的裁判。
 //! - `topic_feed` / `topic_fold`：动态卡本体取自已脱敏的
 //!   `dyn_feed/feed_all.raw.json`，外层 `topic_card_list` 按基线
 //!   `TopicCardList.fromJson` 读的键构造；刻意放了缺 `sort_by` / `sort_name`
@@ -78,7 +78,7 @@ fn repost_list_matches_the_baseline_oracle() {
     let page = dyn_list::parse_repost_list(&raw).expect("样本应解析成功");
     let got = serde_json::to_value(&page).expect("可序列化");
     let expected: Value = serde_json::from_str(
-        &fs::read_to_string(fixture("repost_list.dart.json")).expect("基线裁判可读"),
+        &fs::read_to_string(fixture("repost_list.baseline.json")).expect("基线裁判可读"),
     )
     .expect("裁判必须是合法 JSON");
     assert_eq!(got, expected, "转发列表与基线分类不一致");

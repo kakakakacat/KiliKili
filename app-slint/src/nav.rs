@@ -31,7 +31,7 @@ use crate::{AppWindow, DynUp, Nav};
 pub const VIDEO_PAGE: i32 = 5;
 
 /// 栈的深度上限。一路点相关推荐可以无限深；最早的那些丢掉，返回到头就是
-/// 首页。Flutter 的 Navigator 不设上限，但每层都留着一整个播放器页面，
+/// 首页。基线的 Navigator 不设上限，但每层都留着一整个播放器页面，
 /// 这里只留一条 BV 号，深度只是个兜底。
 const MAX_DEPTH: usize = 64;
 
@@ -343,7 +343,7 @@ pub fn open_offline(entry_dir: &std::path::Path) {
 }
 
 /// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，
-/// 返回时直接回到进详情页之前的那一页。对齐 Flutter：合集是在播放页里切换。
+/// 返回时直接回到进详情页之前的那一页。对齐基线：合集是在播放页里切换。
 pub fn replace_video(bvid: &str) {
     if bvid.is_empty() {
         return;

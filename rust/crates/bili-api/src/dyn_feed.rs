@@ -1,7 +1,7 @@
 //! 关注动态流 `/x/polymer/web-dynamic/v1/feed/all` 与动态卡片解析（#485）。
 //!
 //! 卡片树按 `serde_json::Value` 手工取字段，口径照抄基线
-//! `lib/models/dynamics/result.dart`：数字字段收数字或数字串（`safeToInt`），
+//! `v0.1.0:lib/models/dynamics/result.dart`：数字字段收数字或数字串（`safeToInt`），
 //! 类型不符当没有，不让一个界面用不上的字段把整页判成协议错误
 //! （见 [`crate::lenient`] 的讨论）。模型与规则在 `bili_domain::dyn_card`。
 
@@ -49,9 +49,9 @@ pub fn parse_feed_all(body: &str) -> Result<DynFeedPage, DomainError> {
 
 /// 一页卡片，外加每张卡的原始 JSON（与 `page.items` 一一对应）。
 ///
-/// 原始 JSON 只给 Flutter 的过渡适配用：卡片组件还在吃 Dart 的
-/// `DynamicItemModel`，它另有详情 / 话题 / 空间动态等生产者没迁（#486、
-/// #488），随它们一起删。Slint 只用 `page`。
+/// 原始 JSON 是迁移期的过渡适配留下的：当时卡片组件还在吃基线的
+/// `DynamicItemModel`（#486、#488）。现在 Slint 只用
+/// `page`；`raw_items` 没有读者，留着只是因为它在几条公开签名里。
 #[derive(Debug, Clone, Default)]
 pub struct DynFeedRaw {
     pub page: DynFeedPage,

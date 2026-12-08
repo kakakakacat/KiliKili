@@ -3,7 +3,7 @@
 //! 对应 `bilibili.community.service.dm.v1.DmSegMobileReply`：一个分段
 //! （6 分钟）内的全部弹幕。与视频详情不同，这里的实体**贴着协议的形状**，
 //! 原因是协议本身就是弹幕的领域模型——`mode`、`pool`、`attr` 这些字段
-//! 没有「更业务」的表达方式，基线（`lib/pages/danmaku/view.dart`）也是
+//! 没有「更业务」的表达方式，基线（`v0.1.0:lib/pages/danmaku/view.dart`）也是
 //! 直接按数值分支的。强行翻译只会多一层需要同步的映射表。
 //!
 //! ## 字段取舍
@@ -14,7 +14,7 @@
 //! 只是几行映射。
 //!
 //! 字段号 100（`count`）与 101（`is_self`）**不在**此处：它们是上游手工
-//! 加进生成代码的客户端字段（`lib/grpc/bilibili/community/service/dm/v1.pb.dart`，
+//! 加进生成代码的客户端字段（`v0.1.0:lib/grpc/bilibili/community/service/dm/v1.pb.dart`，
 //! 上游提交 `47e94b33b`），服务端从不下发，由客户端在合并同内容弹幕、
 //! 标记自己发的弹幕时写入。那是弹幕引擎（P1-05 的下一步）的产物，不是
 //! 解码的产物。

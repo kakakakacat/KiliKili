@@ -1,7 +1,5 @@
-use base64::{Engine, engine::general_purpose::STANDARD};
 use prost::Message;
-use prost_types::{DescriptorProto, EnumDescriptorProto, FileDescriptorProto, FileDescriptorSet};
-use regex::Regex;
+use prost_types::{DescriptorProto, FileDescriptorProto, FileDescriptorSet};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -46,7 +44,7 @@ const ROOTS: &[&str] = &[
     // `/bilibili.im.interface.v1.ImInterface`（interface，单数），而描述符
     // 来自 `bilibili/im/interfaces/v1.proto`，package 是
     // `bilibili.im.interfaces.v1`（复数）。service 定义不在描述符里
-    // （ADR-012 决策四），路径照抄 `lib/grpc/url.dart`，别拿 package 去拼。
+    // （ADR-012 决策四），路径照抄 `v0.1.0:lib/grpc/url.dart`，别拿 package 去拼。
     ".bilibili.im.interfaces.v1.ReqSendMsg",
     ".bilibili.im.interfaces.v1.RspSendMsg",
     ".bilibili.im.interfaces.v1.ReqShareList",
@@ -100,7 +98,7 @@ const ROOTS: &[&str] = &[
 ///
 /// ADR-012 决策四说「按切片生成，不一次性生成整棵树」，并给了一条硬
 /// 线：单片体积超过 +1 MiB 就回到「只生成用到的那些」重新评估。评论这
-/// 一片第一次落地时实测 **+1.41 MiB**（`libbridge_flutter.dylib`，
+/// 一片第一次落地时实测 **+1.41 MiB**（当时的 FFI 动态库，
 /// macOS arm64 release），超了。超出的来源不是消息条数本身，而是几个
 /// 字段把**整棵别的树**拖了进来：
 ///
@@ -432,7 +430,7 @@ const KEEP: &[(&str, &[&str])] = &[
     // 主头像、挂件、认证标。它们全在
     // `fallback_layers.layers[i].resource` 这一条线上：
     // `layers[0]` 是主头像、`layers[1]` 是挂件、`last` 是认证标
-    // （基线 `lib/pages/whisper/widgets/item.dart` 就是这么取的）。
+    // （基线 `v0.1.0:lib/pages/whisper/widgets/item.dart` 就是这么取的）。
     //
     // 于是 `layers`（分组版，与 fallback 并列的那个）、各种 spec/mask/
     // config 全部不要——它们是给「按层渲染头像」用的，而我们只取 url。
@@ -623,72 +621,20 @@ fn validate(files: &[FileDescriptorProto]) -> Result<(), String> {
     Ok(())
 }
 
-fn parse(source: &str) -> Result<FileDescriptorProto, String> {
-    let header =
-        Regex::new(r"(?m)^// Generated from ([^\r\n]+\.proto)\.").map_err(|e| e.to_string())?;
-    let name = header
-        .captures(source)
-        .ok_or("missing Generated from header")?[1]
-        .to_owned();
-    let pattern = Regex::new(r"(?s)/// Descriptor for `([^`]+)`\. Decode as a `google\.protobuf\.(DescriptorProto|EnumDescriptorProto)`\.\s*final[^;]*?\$convert\s*\.\s*base64Decode\((.*?)\);").map_err(|e| e.to_string())?;
-    let literal = Regex::new(r"'([^']*)'").map_err(|e| e.to_string())?;
-    let mut file = FileDescriptorProto {
-        package: Some(expected_package(&name)?),
-        name: Some(name),
-        syntax: Some("proto3".into()),
-        ..Default::default()
-    };
-    for capture in pattern.captures_iter(source) {
-        let encoded: String = literal
-            .captures_iter(&capture[3])
-            .map(|c| c[1].to_owned())
-            .collect();
-        let bytes = STANDARD.decode(encoded).map_err(|e| e.to_string())?;
-        if &capture[2] == "DescriptorProto" {
-            let descriptor =
-                DescriptorProto::decode(bytes.as_slice()).map_err(|e| e.to_string())?;
-            if descriptor.name() != &capture[1] {
-                return Err(format!(
-                    "descriptor name mismatch: {} versus {}",
-                    descriptor.name(),
-                    &capture[1]
-                ));
-            }
-            file.message_type.push(descriptor);
-        } else {
-            let descriptor =
-                EnumDescriptorProto::decode(bytes.as_slice()).map_err(|e| e.to_string())?;
-            if descriptor.name() != &capture[1] {
-                return Err(format!(
-                    "descriptor name mismatch: {} versus {}",
-                    descriptor.name(),
-                    &capture[1]
-                ));
-            }
-            file.enum_type.push(descriptor);
-        }
-    }
-    if file.message_type.is_empty() && file.enum_type.is_empty() {
-        return Err("no descriptors found".into());
-    }
-    Ok(file)
-}
+/// 描述符的唯一来源：一份二进制 `FileDescriptorSet`（未裁剪的全集，按文件名排序）。
+///
+/// 它原本从基线的 `lib/grpc/bilibili/**/*.pbjson.dart` 里逐条 base64 解出来
+/// （外加 `inputs/bilibili/` 下已删子树的快照）。#454 把那次
+/// 解析的结果原样冻结成这份文件，生成产物逐字节不变。以后要加新的 proto 消息，
+/// 用 `protoc --include_imports --descriptor_set_out` 从 `.proto` 源产出描述符并
+/// 合进这份集合，再在 [`ROOTS`] / [`KEEP`] 里登记。
+const DESCRIPTORS: &str = "tool/proto-generator/inputs/bilibili.fds.pb";
 
-fn read_sources(
-    path: &Path,
-    files: &mut BTreeMap<String, FileDescriptorProto>,
-) -> Result<(), String> {
-    for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        if path.is_dir() {
-            read_sources(&path, files)?;
-        } else if path.to_string_lossy().ends_with(".pbjson.dart") {
-            let file = parse(&fs::read_to_string(&path).map_err(|e| e.to_string())?)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            files.insert(file.name().to_owned(), file);
-        }
-    }
-    Ok(())
+fn read_descriptors(repo: &Path) -> Result<Vec<FileDescriptorProto>, String> {
+    let path = repo.join(DESCRIPTORS);
+    let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let set = FileDescriptorSet::decode(bytes.as_slice()).map_err(|e| e.to_string())?;
+    Ok(set.file)
 }
 
 /// 按 [`KEEP`] 裁过之后，某条消息可能整条不可达了（例如 `MemberV2.basic`
@@ -778,14 +724,10 @@ fn select(
 }
 
 fn generate(repo: &Path, output: &Path) -> Result<(), String> {
-    let mut files = BTreeMap::new();
-    // 已删除 Dart 子树从机械快照恢复；仍存在的上游描述符优先，避免快照遮住更新。
-    read_sources(&repo.join("tool/proto-generator/inputs"), &mut files)?;
-    read_sources(&repo.join("lib/grpc/bilibili"), &mut files)?;
-    let mut sources: Vec<_> = files.into_values().collect();
+    let mut sources = read_descriptors(repo)?;
     keep_only(&mut sources)?;
     let mut file = select(sources, ROOTS)?;
-    // protobuf.dart 区分未设置与显式零值；prost 默认 proto3 标量会丢掉这一位。
+    // 基线 protobuf 库区分未设置与显式零值；prost 默认 proto3 标量会丢掉这一位。
     // synthetic optional 只恢复存在性，不改变字段号、类型或实际 wire 格式。
     fn preserve_presence(message: &mut DescriptorProto) {
         for field in &mut message.field {
@@ -882,20 +824,6 @@ mod tests {
         }
         let metadata = fs::read_to_string(first.path().join("bilibili.metadata.rs")).unwrap();
         assert!(metadata.contains("optional"), "显式空串必须保留存在性");
-    }
-
-    #[test]
-    fn parser_accepts_formatter_line_break_before_base64() {
-        let bytes = DescriptorProto {
-            name: Some("Empty".into()),
-            ..Default::default()
-        }
-        .encode_to_vec();
-        let source = format!(
-            "// Generated from example/v1.proto.\n/// Descriptor for `Empty`. Decode as a `google.protobuf.DescriptorProto`.\nfinal bytes = $convert\n .base64Decode('{}');",
-            STANDARD.encode(bytes)
-        );
-        assert_eq!(parse(&source).unwrap().message_type[0].name(), "Empty");
     }
 
     #[test]

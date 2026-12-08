@@ -1,6 +1,6 @@
 //! 动态卡片的点赞与右上角菜单（#493，EPIC #353 模块 7）。
 //!
-//! 对应 Flutter `AuthorPanel.morePanel`、`RequestUtils.onLikeDynamic`、
+//! 对应基线 `AuthorPanel.morePanel`、`RequestUtils.onLikeDynamic`、
 //! `DynamicsTabController.onRemove / onBlock`、`MemberDynamicsController.onSetTop`
 //! 与 `DynamicDetailController` 的可见范围、互动设置。
 //!

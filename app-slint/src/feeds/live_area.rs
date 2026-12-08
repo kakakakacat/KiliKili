@@ -1,6 +1,6 @@
 //! 直播「全部标签」页（#572，EPIC #355 模块 9）。
 //!
-//! 对应 Flutter `lib/pages/live_area/`（`LiveAreaPage` / `LiveAreaController`），
+//! 对应基线 `v0.1.0:lib/pages/live_area/`（`LiveAreaPage` / `LiveAreaController`），
 //! 入口是首页直播标签右上角的「全部标签」。
 //!
 //! - **取数**：分区列表 `bili_api::live::fetch_area_list`（「推荐」槽位，App 身份），

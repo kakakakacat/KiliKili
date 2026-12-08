@@ -1,12 +1,12 @@
 import { PullToRefresh } from "pull_to_refresh.slint";
-// 首页「番剧」「影视」标签（#343），对应 Flutter 的 `PgcPage`：两个标签共用
+// 首页「番剧」「影视」标签（#343），对应基线的 `PgcPage`：两个标签共用
 // 这一个页面，只靠 Rust 给的 `has-timeline` 区分（表在
 // bili_domain::pgc_home）。
 //
 // 自上而下：追番时间表（只有番剧有）、「推荐」标题、竖版封面网格。整页是
-// 一个滚动区，与 Flutter 的 CustomScrollView 一致。
+// 一个滚动区，与基线的 CustomScrollView 一致。
 //
-// 与 Flutter 版刻意不同的几处：
+// 与基线刻意不同的几处：
 //
 // - 「最近追番 / 追剧」要登录，#334 先做未登录，这里没有。
 // - 点卡片进详情、长按菜单不在 #334 的范围。「查看更多」进索引页（#657，
@@ -14,7 +14,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // - 封面底部的信息条用固定的深色渐变，不按封面取主色（同 cover_card.slint
 //   的角标，取色随遮罩一起做）。
 // - 卡片外观分两档（#346），同 cover_card.slint 头注释第 3 条。
-// - 时间表成功但一天都没有时整块收起；Flutter 那边外层是固定高度的
+// - 时间表成功但一天都没有时整块收起；基线那边外层是固定高度的
 //   SizedBox，会留下一块空白。
 
 import { ScrollView, Button, Spinner } from "std-widgets.slint";
@@ -292,7 +292,7 @@ component Timeline inherits Rectangle {
 
             chip-strip := Flickable {
                 content-width: chips.preferred-width + 10px;
-                // 把「今天」那颗胶囊滚到可见处（尽量居中），与 Flutter 打开时
+                // 把「今天」那颗胶囊滚到可见处（尽量居中），与基线打开时
                 // 停在今天一致（#378）。时间表这块是数据回来后才创建的，创建
                 // 时既收不到 token 的变化、也还没排版，`changed` 一次都不会
                 // 触发，所以用一个一次性的 Timer 等到排版完再滚；刷新后
@@ -333,7 +333,7 @@ component Timeline inherits Rectangle {
             }
         }
 
-        // 每天一条横向列表，只显示选中的那天（Flutter 的 TabBarView 禁了
+        // 每天一条横向列表，只显示选中的那天（基线的 TabBarView 禁了
         // 横向滑动，只能点胶囊切）。
         Rectangle {
             // ListView 只能竖排；横排用 Flickable，一天最多几十集，不必虚拟化。
@@ -350,7 +350,7 @@ component Timeline inherits Rectangle {
                 }
             }
             // 选中的那天没有更新时（接口确实会给空的一天，未登录时今天常常
-            // 是空的），给一句话，不留一大块空白（#378）。Flutter 这里什么
+            // 是空的），给一句话，不留一大块空白（#378）。基线这里什么
             // 都不显示。
             if tab.days[selected].episodes.length == 0: Text {
                 text: "这一天没有更新";
@@ -394,14 +394,14 @@ export component PgcPage inherits PullToRefresh {
     property <length> row-h: cell-h + gap-y;
     property <int> rows: ceil(tab.items.length / cols);
     property <length> prefetch: cell-h + self.height / 2;
-    // 时间表高度照 Flutter：封面高 + 一行标题 + 48 的胶囊行；成功但一天
+    // 时间表高度照基线：封面高 + 一行标题 + 48 的胶囊行；成功但一天
     // 都没有时收起。
     property <length> timeline-h: !tab.has-timeline || (tab.timeline-phase == FeedPhase.ready && tab.days.length == 0) ? 0
         : PgcMetrics.timeline-card-width / PgcMetrics.cover-ratio + PgcMetrics.text-extent + 48px + (flat ? 2 * Theme.hover-bleed : 0px);
     property <length> title-h: 44px;
     property <length> grid-top: timeline-h + title-h;
     property <bool> has-items: tab.phase == FeedPhase.ready && tab.items.length > 0;
-    // 网格下面：有数据时是页脚（Flutter 底部留 100），否则是骨架 / 错误态。
+    // 网格下面：有数据时是页脚（基线底部留 100），否则是骨架 / 错误态。
     property <length> tail-h: has-items ? 100px : 2 * row-h;
 
     // 条目数或阶段变了也要查一次：首屏刚好不满一屏时没有滚动事件可等。

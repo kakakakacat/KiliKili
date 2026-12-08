@@ -505,7 +505,7 @@ component PostBody inherits VerticalLayout {
         // 封面按内容区宽度缩放（#757 第 1 项）：参考宽度下仍是 180 × 110 /
         // 120 × 75（收藏夹参考桌面 1440、直播参考手机 390）。
         cover-w: post.row-kind == 2 ? Design.fluid(0.125, 150px, 240px) : Design.fluid(0.31, 100px, 180px);
-        cover-h: self.cover-w * (post.row-kind == 2 ? 110 / 180 : 75 / 120);
+        cover-h: self.cover-w * Design.cover-aspect;
         title: post.row-title;
         bold-title: post.row-kind == 2;
         desc: post.row-desc;

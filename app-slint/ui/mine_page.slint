@@ -28,12 +28,12 @@ import { Panel, ToolSquare, GhostIcon, RootTopBar, PageTitle, GroupHeader, Progr
 global MineSize {
     // 继续观看（手机）：封面 148 × 83，文字从封面右 14 起，行高随封面。
     out property <length> resume-cover-w: Design.fluid(0.38, 120px, 220px);
-    out property <length> resume-cover-h: self.resume-cover-w * 83 / 148;
+    out property <length> resume-cover-h: self.resume-cover-w * Design.cover-aspect;
     out property <length> resume-text-x: self.resume-cover-w + 14px;
     out property <length> resume-row-h: max(100px, self.resume-cover-h + 17px);
     // 稍后再看（桌面）：封面 180 × 102，文字从封面右 16 起。
     out property <length> later-cover-w: Design.fluid(0.125, 150px, 240px);
-    out property <length> later-cover-h: self.later-cover-w * 102 / 180;
+    out property <length> later-cover-h: self.later-cover-w * Design.cover-aspect;
     out property <length> later-text-x: self.later-cover-w + 16px;
     // 访客卡头像：手机 86、桌面 108。
     out property <length> guest-avatar-compact: Design.fluid(0.22, 72px, 112px);

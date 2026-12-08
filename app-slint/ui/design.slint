@@ -40,6 +40,10 @@ export global Design {
     out property <color> soft-accent: dark ? #3A2430 : #F1E8EC;
     out property <color> modal-scrim: #14141C5E;
 
+    // 视频封面的高宽比（#757 第 20 项）：规格 v1.0 画的是 16:9，所有者嫌矮，
+    // 改回基线 `Style.aspectRatio` 与其余列表（`Theme.cover-ratio`）的 16:10。
+    out property <float> cover-aspect: 10 / 16;
+
     // ---- 字体 ----
     // 字标与时间码用 Inter（系统没装时回退到默认字体）；中文跟系统。
     out property <string> latin-family: "Inter";

@@ -1015,9 +1015,9 @@ component RelatedRow inherits Rectangle {
     in property <bool> compact: true;
     // 封面随内容区宽度缩放（#757 第 1 项）：手机参考 390 时 156（稿是 120，
     // 所有者嫌一行太矮，#757 第 14 项加高到约 88），桌面跟右栏宽走（右栏 336
-    // 时 128）。高按稿的比例。
+    // 时 128）。高按 `Design.cover-aspect`（16:10，#757 第 20 项）。
     property <length> cover-w: compact ? Design.fluid(0.4, 132px, 220px) : DetailSize.related-col * 128 / 336;
-    property <length> cover-h: self.cover-w * (compact ? 68 / 120 : 72 / 128);
+    property <length> cover-h: self.cover-w * Design.cover-aspect;
     // 封面与文字的间距：手机 10、桌面 12（设计稿）。
     property <length> gap: compact ? 10px : 12px;
     height: self.cover-h;

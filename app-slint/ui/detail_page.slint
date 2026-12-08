@@ -519,6 +519,7 @@ component PlayerSlot inherits Rectangle {
 component BarButton inherits Rectangle {
     in property <image> icon;
     in property <bool> compact;
+    in property <length> icon-size: 20px;
     callback clicked();
     width: compact ? 48px : 40px;
     height: self.width;
@@ -527,8 +528,8 @@ component BarButton inherits Rectangle {
     Image {
         source: root.icon;
         colorize: Design.text-primary;
-        width: 20px;
-        height: 20px;
+        width: root.icon-size;
+        height: root.icon-size;
     }
 
     touch := TouchArea {
@@ -613,6 +614,9 @@ component DetailTopBar inherits Rectangle {
         x: root.compact ? 2px : 18px;
         y: (parent.height - self.height) / 2;
         compact: root.compact;
+        // 所有者嫌返回键小、不好点（#757 第 12 项），比「⋯」大一号。
+        width: root.compact ? 52px : 44px;
+        icon-size: 26px;
         icon: @image-url("icons/kk_back.svg");
         clicked => {
             root.back();

@@ -1,7 +1,7 @@
 //! 关注分组与关注关系的 golden 快照（S6 #56 / S7 #57）。
 //!
 //! 对照机制同 ADR-011 决策五：本测试冻结 Rust 的解析结果。
-//! 迁移时已用不 import lib/ 的一次性 Dart parity 逐字段比对同一份 raw；
+//! 迁移时已用不 import lib/ 的一次性基线 parity 逐字段比对同一份 raw；
 //! 对照通过后按 AGENTS.md 与被替换模型一起删除，长期保留本测试与快照。
 //!
 //! ## fixture 全部是手工构造的
@@ -13,7 +13,7 @@
 //!
 //! - `follow_tags`：`tip` 有值 / 为空串 / 为 null，以及 `tagid` 的两个特殊
 //!   值（`0` 默认分组、`-10` 特别关注）——界面要按 `tagid == 0` 把默认分组
-//!   从面板里摘掉（`lib/pages/group_panel/view.dart`）；
+//!   从面板里摘掉（`v0.1.0:lib/pages/group_panel/view.dart`）；
 //! - `follow_group`：**裸数组**形态（这条接口的 `data` 没有 `{list,total}`
 //!   那层包装），外加缺 `mid` 与空签名这两个基线分支；
 //! - `relation` / `relation_no_tag`：`tag` 有值与为 `null` 两种。这两种在

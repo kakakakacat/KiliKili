@@ -1,10 +1,10 @@
 //! 从一次取流结果算出「这次要播什么」：清晰度、编码、音轨、CDN 地址与
 //! 清晰度菜单。
 //!
-//! 基线把这一串决定写在播放页控制器里（`lib/pages/video/controller.dart`
+//! 基线把这一串决定写在播放页控制器里（`v0.1.0:lib/pages/video/controller.dart`
 //! 的 `_queryVideoUrl` / `updatePlayer` / `findVideoByQa`），每一步调的是已经
 //! 下沉到本 crate 的规则（[`crate::media_select`]、[`crate::cdn`]）。Slint 宿主
-//! （#370）没有 Dart 可问，又不该在宿主里把这串调用顺序抄一遍（AGENTS.md §2：
+//! （#370）不该在宿主里把这串调用顺序抄一遍（AGENTS.md §2：
 //! 选流/选码、候选 URL 顺序都属于必须下沉的规则），所以把**编排**也放到这里，
 //! 宿主只拿结果去开播放器、画菜单。
 //!
@@ -27,8 +27,8 @@ pub const REQUEST_QUALITY: i64 = 129;
 
 /// 用户的播放偏好。
 ///
-/// [`Default`] 是 Flutter 基线在**桌面**上的默认值（`Pref.defaultVideoQa`
-/// 等，`lib/utils/storage_pref.dart`）；移动端在蜂窝网络下另有一组默认值，
+/// [`Default`] 是基线在**桌面**上的默认值（`Pref.defaultVideoQa`
+/// 等，`v0.1.0:lib/utils/storage_pref.dart`）；移动端在蜂窝网络下另有一组默认值，
 /// 随移动端胶水另做。Slint 宿主按设置装配（`crate::prefs::play_prefs`，
 /// #617），这组值即设置项表的默认值。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,8 +237,7 @@ fn pick(stream: &MediaStream, prefs: &PlayPrefs, is_audio: bool) -> String {
     pick_cdn_url(&urls, prefs.cdn, is_audio, prefs.disable_audio_cdn)
 }
 
-/// 主地址在前、备用地址依次在后，空串剔除（与 `bridge_flutter` 的
-/// `stream_play_urls` 同一条规则）。
+/// 主地址在前、备用地址依次在后，空串剔除。
 pub(crate) fn candidate_urls(main: Option<&str>, backup: Option<&[String]>) -> Vec<String> {
     main.filter(|s| !s.is_empty())
         .map(str::to_owned)

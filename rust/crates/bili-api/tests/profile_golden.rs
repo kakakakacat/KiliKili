@@ -1,7 +1,7 @@
 //! 编辑资料「取资料」的 golden 快照（issue #458）。
 //!
 //! 对照机制同 ADR-011 决策五：本测试冻结 Rust 的解析结果。迁移时已用不
-//! import `lib/` 的一次性 Dart parity，拿基线 `AccountMyInfoData.fromJson`
+//! import `lib/` 的一次性基线 parity，拿基线 `AccountMyInfoData.fromJson`
 //! 逐字段比对同一份 raw；通过后随旧模型一并删除，长期保留本测试与快照。
 //!
 //! fixture 全部是**手工构造**的（取资料要登录态），并刻意留着一串没有消费者

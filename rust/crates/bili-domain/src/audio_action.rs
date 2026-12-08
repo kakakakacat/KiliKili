@@ -1,13 +1,13 @@
 //! 音频页的互动判定与各处进音频页的参数（#654，EPIC #357 模块 11）。
 //!
-//! 移植自基线 `lib/pages/audio/controller.dart`（`actionLikeVideo` /
+//! 移植自基线 `v0.1.0:lib/pages/audio/controller.dart`（`actionLikeVideo` /
 //! `actionTriple` / `onPayCoin` / `actionShareVideo`）、
-//! `lib/pages/video/introduction/ugc/widgets/triple_mixin.dart`（投币上限、
+//! `v0.1.0:lib/pages/video/introduction/ugc/widgets/triple_mixin.dart`（投币上限、
 //! 长按三连）与各处 `AudioPage.toAudioPage` 的调用点：
 //!
 //! - **点赞 / 投币 / 三连**：成功后按钮的亮灭与计数怎么变（[`AudioActions`]），
 //!   投币前能不能投、能投几枚（[`AudioActions::coin_gate`]）。收藏的亮灭与计数
-//!   由收藏面板管（两个宿主都复用各自的收藏面板），三连只告诉它「已收藏」。
+//!   由宿主的收藏面板管，三连只告诉它「已收藏」。
 //! - **分享菜单**：有哪几项（[`share_menu`]）；链接与文案在
 //!   `bili_core::share_link::audio` / `audio_share_text`。
 //! - **看 MV**：去哪个视频（[`mv_target`]）。

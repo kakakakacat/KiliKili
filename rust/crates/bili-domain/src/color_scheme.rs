@@ -1,4 +1,4 @@
-//! 由种子色生成整套配色（#623，对应 Flutter `Color.asColorSchemeSeed`，即
+//! 由种子色生成整套配色（#623，对应基线 `Color.asColorSchemeSeed`，即
 //! flex_seed_scheme 5.0.1 的 `SeedColorScheme.fromSeeds`，与「纯黑主题」的
 //! `ThemeUtils.darkenTheme`）。
 //!
@@ -8,7 +8,7 @@
 //!
 //! 两类调色板风格：
 //!
-//! - 前 9 种（`isFlutterScheme`）是 Material 的 DynamicScheme（spec 2021，标准
+//! - 前 9 种是 Material 的 DynamicScheme（spec 2021，标准
 //!   对比度），用 `material-colors` crate（MCU 的 Rust 移植）算。基线传了
 //!   `useExpressiveOnContainerColors: false`，浅色下 on*Container 取色调 10；
 //!   该 crate 的 spec 2021 固定取 30，这里按基线改回 10（见 [`dynamic`]）。
@@ -16,7 +16,7 @@
 //!   色板的彩度怎么定，照搬它的表（[`flex_tones`]），色板取色同样走 HCT。
 //!
 //! 刻意不自己写 HCT：色彩空间换算与 DynamicScheme 的对比度求解是成熟库的事，
-//! 手写一份很难与 Flutter 逐位一致。
+//! 手写一份很难与基线逐位一致。
 
 use material_colors::color::Rgb;
 use material_colors::dynamic_color::{DynamicScheme, Variant};
@@ -94,7 +94,7 @@ pub fn is_custom(custom_color: i64) -> bool {
     usize::try_from(custom_color).map_or(true, |i| i > PRESETS.len())
 }
 
-/// 界面用到的配色角色（RGB，`0xRRGGBB`），名字同 Flutter `ColorScheme`。
+/// 界面用到的配色角色（RGB，`0xRRGGBB`），名字同基线 `ColorScheme`。
 #[allow(missing_docs)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ColorScheme {
@@ -235,7 +235,7 @@ fn dynamic(seed: u32, variant: Variant, dark: bool) -> ColorScheme {
         inverse_surface: u(s.inverse_surface()),
         on_inverse_surface: u(s.inverse_on_surface()),
         inverse_primary: u(s.inverse_primary()),
-        // 基线（与 Flutter `ColorScheme.fromSeed` 一致）surfaceTint 取 primary。
+        // 基线（`ColorScheme.fromSeed`）surfaceTint 取 primary。
         surface_tint: u(s.primary()),
     };
     // 基线 `useExpressiveOnContainerColors: false`：浅色下 on*Container 取色调
@@ -388,7 +388,7 @@ const DARK: Tones = Tones {
 fn flex_tones(variant: usize, dark: bool) -> Tones {
     let base = if dark { DARK } else { LIGHT };
     match (variant, dark) {
-        // material：与 Flutter 3.22 之前 `ColorScheme.fromSeed` 的 Material 3 对齐。
+        // material：与旧版 `ColorScheme.fromSeed` 的 Material 3 对齐。
         (9, _) => Tones {
             primary_chroma: Some(36.0),
             primary_min_chroma: Some(36.0),

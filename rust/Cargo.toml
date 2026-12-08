@@ -1,9 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# Flutter 已冻结（#582）：FRB 桥不再跟着 Rust 签名改，移出 workspace，
-# 让它的编译错误不拦 CI。#454 删 Flutter 时连目录一起删。
-exclude = ["crates/bridge_flutter"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,7 +27,7 @@ reqwest = { version = "0.12", default-features = false, features = [
     "multipart",
     "stream",
 ] }
-# 弹幕过滤规则来自用户配置，必须按条编译、失败即降级回 Dart
+# 弹幕过滤规则来自用户配置，必须按条编译、坏的一条只丢这一条
 # （见 bili-danmaku::rule 与 ADR-010）。
 regex = "1"
 # CDN 选路要按 host/query 改写地址。reqwest 已经把它带进依赖树，

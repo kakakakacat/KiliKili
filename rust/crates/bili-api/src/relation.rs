@@ -1,6 +1,6 @@
 //! 关注分组与关注关系（S6 #56 / S7 #57）。
 //!
-//! 对应基线 `lib/http/member.dart` 与 `lib/http/user.dart` 里围绕
+//! 对应基线 `v0.1.0:lib/http/member.dart` 与 `lib/http/user.dart` 里围绕
 //! `/x/relation/*` 的那一族接口：
 //!
 //! - 只读：分组清单、某个分组下的人、关注搜索、「他关注的 up」、
@@ -13,7 +13,7 @@
 //! 的表）。S15（#66）已经迁走 `followings` / `fans` 两个，剩下四个全在
 //! 这里。基线的 `FollowData` / `FollowItemModel` 只有等这四个也迁完才能
 //! 删——中途每单独迁一个，都要多留一层只为别人而活的适配
-//! （`lib/services/rust/follow_compat.dart` 就是那一层）。
+//! （`v0.1.0:lib/services/rust/follow_compat.dart` 就是那一层）。
 //!
 //! ## 分组列表的响应形状是个例外
 //!
@@ -29,7 +29,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::{CsrfIn, PreparedRequest, PreparedWrite, WriteBody};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     pub const FOLLOW_UP_TAGS: &str = "/x/relation/tags";
     pub const FOLLOW_UP_GROUP: &str = "/x/relation/tag";
@@ -163,7 +163,7 @@ pub async fn fetch_follow_up_group<T: HttpTransport>(
 ///
 /// `order=desc` / `order_type=attention` / `gaia_source=main_web` /
 /// `web_location=333.999` 都是基线写死的固定值。`web_location` 在基线是个
-/// Dart `double`，序列化成 `333.999`；这里直接写成字符串，是为了让签名覆盖
+/// `double`，序列化成 `333.999`；这里直接写成字符串，是为了让签名覆盖
 /// 的字节与基线一致——换成 `333.999_f64` 再格式化，小数位数由格式化器决定，
 /// 签名随时可能对不上。
 #[must_use]
@@ -220,7 +220,7 @@ pub async fn fetch_follow_search<T: HttpTransport>(
 
 /// 「他关注的 up 主」一页。
 ///
-/// 只读却要 csrf，和黑名单一样是服务端的要求；凭据的真相源在 Dart 的
+/// 只读却要 csrf，和黑名单一样是服务端的要求；凭据的真相源在
 /// 账号体系，Rust 不存。
 #[must_use]
 pub fn followed_up_request(vmid: i64, page: i64, csrf: &str) -> PreparedRequest {

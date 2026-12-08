@@ -14,7 +14,7 @@
 //!
 //! `sortFav` / `sortFavFolder` 两条在基线里是
 //!
-//! ```dart
+//! ```text
 //! Map<String, dynamic> data = {'media_id': mediaId, 'sort': sort, 'csrf': ...};
 //! AppSign.appSign(data);   // ← csrf 已经在 map 里了
 //! ```
@@ -47,7 +47,7 @@ use serde_json::json;
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::{CsrfIn, PreparedRequest, PreparedWrite, WriteBody};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     // --- 视频收藏夹 ---
     /// 自己创建的收藏夹，分页。
@@ -700,7 +700,7 @@ fn folder_form(
     form
 }
 
-/// Dart `Uri.encodeFull` 的等价实现。
+/// 基线 `Uri.encodeFull` 的等价实现。
 ///
 /// 保留集：`A-Za-z0-9` 与 `-_.!~*'()` 以及 URL 结构字符
 /// `#$&+,/:;=?@`。也就是说它只把空格、中文、引号这类真正非法的字符

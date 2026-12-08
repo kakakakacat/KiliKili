@@ -2,7 +2,8 @@ import java.util.Properties
 
 plugins { id("com.android.application") }
 
-// 验证包与正式包的区分照 Flutter 外壳（docs/release/SIGNING.md §6）：
+// 验证包与正式包的区分沿用基线（v0.1.0:android/app/build.gradle.kts，
+// docs/release/SIGNING.md §6）：
 // 有 key.properties 就用它签；`-Pdev` 的验证包没有密钥时退回 debug 签名，
 // 正式包缺密钥直接失败。
 val keyProperties = Properties().also {
@@ -14,11 +15,11 @@ val isDevBuild = project.hasProperty("dev")
 android {
     namespace = "io.github.kakacat.kilikili"
     compileSdk = 37
-    // 与 Flutter 外壳同一版 NDK（#184）；libc++_shared.so 也从这一版拷。
+    // 与 android-build.sh 同一版 NDK（#184）；libc++_shared.so 也从这一版拷。
     ndkVersion = "30.0.16248370"
     defaultConfig {
-        // 正式包须覆盖 Flutter 0.1.0 才能读原私有目录并迁 Hive（#451）；
-        // 验证包用后缀与旧版并存，供正式发布前对照。
+        // 正式包的应用 ID 固定不变，后续版本靠它原地升级；
+        // 验证包用后缀与正式包并存，供正式发布前对照。
         applicationId = "io.github.kakacat.kilikili"
         minSdk = 24
         targetSdk = 37

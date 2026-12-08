@@ -1,6 +1,6 @@
 //! 收藏页：标签栏 + 我创建的收藏夹（#424，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `FavPage` 与 `FavVideoPage` / `FavController`。接口在 Rust
+//! 对应基线 `FavPage` 与 `FavVideoPage` / `FavController`。接口在 Rust
 //! （`bili_api::fav::fav_folder_list_request`，主账号），公开 / 私密判定在
 //! `bili_domain::mine`；这里只管什么时候取、把结果摆到界面上。
 //!

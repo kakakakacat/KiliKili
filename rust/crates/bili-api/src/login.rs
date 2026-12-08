@@ -10,7 +10,7 @@
 //! 所以在这里写死新的边界：
 //!
 //! 1. **不保存**：本模块没有任何静态变量、缓存或磁盘写入。登录结果沿
-//!    返回值交给 Dart 的账号体系存，真相源仍然只有一处。
+//!    返回值交给调用方存进账号表（`bili-store`），真相源仍然只有一处。
 //! 2. **不打印**：凭据字段一律由 [`bili_domain::login`] 用 `Redacted`
 //!    包住；错误里只有 code 与服务端文案，不含请求参数（见
 //!    [`crate::envelope`]）。
@@ -18,12 +18,12 @@
 //!    [`bili_protocol::login_crypto`] 加密，不被任何字段持有。
 //! 4. **web key 不出 Rust**：基线先让 UI 调一次 `getWebKey` 拿 RSA 公钥
 //!    和盐，再把它们传给登录接口。这里把取公钥并入登录函数内部——
-//!    Dart 从此拿不到也不需要这两个值，加密材料与明文密码在同一次调用
-//!    内生灭。少两条跨 FFI 的边，也少两处可能把盐记进日志的地方。
+//!    宿主从此拿不到也不需要这两个值，加密材料与明文密码在同一次调用
+//!    内生灭。少两处可能把盐记进日志的地方。
 //!
 //! ## 为什么没有降级开关
 //!
-//! ADR-011 决策四：迁一条路径就删掉 Dart 实现。登录尤其不能留两套——
+//! ADR-011 决策四：迁一条路径就删掉基线实现。登录尤其不能留两套——
 //! 两套各自生成 `device_id`、各自签名，出问题时无法判断用户是从哪条路
 //! 登进来的。代价是这片没有兜底，所以它单独走一次 `/security-review`
 //! 并单独合（issue #65）。
@@ -48,7 +48,7 @@ use crate::envelope::RemoteFailure;
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::{CsrfIn, PreparedRequest, PreparedWrite, WriteBody};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 ///
 /// 除最后一条外都挂在 `passport.bilibili.com`；base_url 由调用方给出
 /// （与本 crate 其余模块一致，不在两处各写一份主机名）。
@@ -296,7 +296,7 @@ struct CookieInfoDto {
 struct TokenInfoDto {
     access_token: Option<String>,
     refresh_token: Option<String>,
-    /// **放宽**（#166）。这个字段整个 `lib/` 没有任何消费者：它跨 FFI 传到
+    /// **放宽**（#166）。这个字段整个 `v0.1.0:lib/` 没有任何消费者：它传到
     /// `LoginTokens.expiresIn` 就没人再读了（续期靠 refresh_token，不靠它
     /// 算时间）。一个没人用的字段如果类型猜错，代价是**整条登录响应**判成
     /// 协议错误、用户登不进去——#161 的 `next_exp` 就是这个形状。
@@ -1811,7 +1811,7 @@ mod tests {
             base_url: "https://passport.bilibili.com".to_owned(),
             cookie: None,
             csrf: None,
-            headers: vec![("user-agent".to_owned(), "Dart/3.6".to_owned())],
+            headers: vec![("user-agent".to_owned(), "context-ua".to_owned())],
             timeout: std::time::Duration::from_secs(10),
         };
         let merged = with_app_headers(&ctx, &env());
@@ -1833,7 +1833,7 @@ mod tests {
         assert_eq!(envelope.code, 86_039);
     }
 
-    /// #166：`expires_in` 全 `lib/` 没有消费者，它的写法不该拦住登录。
+    /// #166：`expires_in` 全 `v0.1.0:lib/` 没有消费者，它的写法不该拦住登录。
     ///
     /// 收紧成只认数字的话，服务端哪天把它发成 `"2592000"`，用户就直接登不
     /// 进去——而那个值本来就没人读。

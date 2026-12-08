@@ -1,5 +1,5 @@
-//! 「选择应用主题」页（#623，页号 [`PAGE`]；对应 Flutter `ColorSelectPage`，
-//! `lib/pages/setting/pages/color_select.dart` 与取色器 `SlideColorPicker`）。从
+//! 「选择应用主题」页（#623，页号 [`PAGE`]；对应基线 `ColorSelectPage`，
+//! `v0.1.0:lib/pages/setting/pages/color_select.dart` 与取色器 `SlideColorPicker`）。从
 //! 外观设置的「应用主题」进来。
 //!
 //! 主题模式（单选框）、调色板风格（单选框，动态取色时不可点）、动态取色

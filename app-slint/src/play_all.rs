@@ -1,6 +1,6 @@
 //! 播放全部（#433）：从稍后再看 / 收藏夹 / UP 主空间投稿（#462）按列表连播。
 //!
-//! 基线（Flutter）：列表页的「播放全部」按钮或点开一条（`enablePlayAll` 默认开）
+//! 基线：列表页的「播放全部」按钮或点开一条（`enablePlayAll` 默认开）
 //! 时，视频页带上列表来源（`sourceType`），视频页取播放列表
 //! （`/x/v2/medialist/resource/list`）、在选集面板里摆出来，可正序 / 倒序，按
 //! 「播放顺序」设置决定播完是否接着播下一条。
@@ -536,7 +536,7 @@ fn report_history(s: &State, bvid: &str) {
             return;
         };
         let transport = ReqwestTransport::new(TransportConfig::default());
-        // 与 Flutter 一样静默、不重试，失败不打断换集。
+        // 与基线一样静默、不重试，失败不打断换集。
         let _ = bili_api::video_write::send_write(&transport, &ctx, &request).await;
     });
 }

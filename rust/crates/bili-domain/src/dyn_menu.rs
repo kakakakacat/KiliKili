@@ -1,9 +1,8 @@
 //! 动态卡片的点赞与右上角菜单规则（#493，EPIC #353 模块 7）。
 //!
-//! 对应基线 `lib/pages/dynamics/widgets/author_panel.dart` 的 `morePanel`、
+//! 对应基线 `v0.1.0:lib/pages/dynamics/widgets/author_panel.dart` 的 `morePanel`、
 //! `RequestUtils.onLikeDynamic`，以及 `dynamics_detail/controller.dart` 的
-//! 可见范围、互动设置。两端（Flutter 经 FRB `api/dyn_menu.rs`、Slint 动态页）
-//! 用同一份：
+//! 可见范围、互动设置。调用方是 Slint 动态页：
 //!
 //! - 菜单有哪几项、什么顺序（[`menu_items`]）：自己 / 别人、登录与否、有没有
 //!   评论区、卡片所在页面提供了哪些写操作（[`DynMenuOps`]，同基线各页传进
@@ -103,7 +102,7 @@ impl DynMenuOps {
 pub struct DynMenuInput {
     pub ops: DynMenuOps,
     /// 作者是主账号自己（未登录恒为否）。基线调试构建对所有动态都当自己，
-    /// 两个宿主都不照搬。
+    /// 这里不照搬。
     pub owner: bool,
     /// 主账号已登录。
     pub logged_in: bool,
@@ -311,11 +310,7 @@ pub const TOP_TAG: &str = "置顶";
 /// 空间动态置顶 / 取消置顶成功后，列表怎么变（基线
 /// `MemberDynamicsController.onSetTop`）：先把第一条的置顶标记清掉（基线认定
 /// 原来置顶的那条在第一条）；置顶时再给这条打上标记并挪到第一条。取消置顶
-/// 不挪位置。`was_top` 是操作前这条是不是置顶。
-///
-/// 现在只有 Slint 在用：Flutter 的空间动态列表还是 Dart `DynamicItemModel`，
-/// `MemberDynamicsController.onSetTop` 暂留同一套 Dart 实现，随动态卡片改接
-/// FRB（删 `DynamicItemModel`）时改调这里（#499）。
+/// 不挪位置。`was_top` 是操作前这条是不是置顶（#499）。
 pub fn apply_space_set_top(cards: &mut Vec<DynCard>, id: &str, was_top: bool) {
     fn mark(card: &mut DynCard, top: bool) {
         card.tag = top.then(|| TOP_TAG.to_owned());

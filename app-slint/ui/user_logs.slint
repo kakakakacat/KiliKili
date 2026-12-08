@@ -1,5 +1,5 @@
 import { PullToRefresh } from "pull_to_refresh.slint";
-// 登录设备页与日志表格页（#412）。照 Flutter `LoginDevicesPage`（设备名、
+// 登录设备页与日志表格页（#412）。照基线 `LoginDevicesPage`（设备名、
 // 「最近登录时间 地点」、本机标记）与 `LogPage`（标题、带竖线的三列表格、
 // 表头底色、最宽 680）。数据与表头、列宽都由 Rust（src/user_logs.rs）写入，
 // 这里只摆放。
@@ -29,7 +29,7 @@ export global UserLogs {
 
     in property <string> title;
     in property <LogRow> header;
-    // 三列的宽度比例（Flutter 的 Expanded.flex）。
+    // 三列的宽度比例（基线的 Expanded.flex）。
     in property <[int]> flex: [1, 1, 1];
     in property <[LogRow]> rows;
     in property <FeedPhase> log-phase: FeedPhase.loading;
@@ -112,7 +112,7 @@ export component LoginDevicesPage inherits Rectangle {
                 refresh => { UserLogs.open-devices(); }
                 device-list := ScrollView {
                     visible: UserLogs.device-phase == FeedPhase.ready && UserLogs.devices.length > 0;
-                    // 内容最宽 ~ 平板竖屏（Flutter `constraintWidth()` 的默认 625）。
+                    // 内容最宽 ~ 平板竖屏（基线 `constraintWidth()` 的默认 625）。
                     property <length> w: min(self.visible-width, 625px);
                     content-height: list.preferred-height;
                     list := VerticalLayout {
@@ -172,7 +172,7 @@ component LogLine inherits Rectangle {
     property <int> total: max(1, UserLogs.flex[0] + UserLogs.flex[1] + UserLogs.flex[2]);
     property <length> avail: self.width - 4px;
     property <length> pad: is-header ? 6px : 8px;
-    // 行高取三格里最高的那格（Flutter IntrinsicHeight），矮的格子竖直居中（Center）。
+    // 行高取三格里最高的那格（基线 IntrinsicHeight），矮的格子竖直居中（Center）。
     height: max(max(t0.preferred-height, t1.preferred-height), t2.preferred-height) + 2 * pad;
 
     Rectangle { x: 0; width: 1px; background: divider; }
@@ -249,7 +249,7 @@ export component LogTablePage inherits Rectangle {
                 y: 0;
                 width: body.width;
                 height: body.height;
-                // Flutter：最宽 680，左右各留 10，底部留 100。
+                // 基线：最宽 680，左右各留 10，底部留 100。
                 property <length> w: min(self.visible-width - 20px, 680px);
                 content-height: table.preferred-height + 100px;
                 table := VerticalLayout {

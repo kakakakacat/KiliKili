@@ -1,6 +1,6 @@
 //! 账号管理页（#409，EPIC #350 模块 4）：多账号分配、登出、添加账号。
 //!
-//! 对应 Flutter `LoginPageController.switchAccountDialog`（四个槽位各选一个
+//! 对应基线 `LoginPageController.switchAccountDialog`（四个槽位各选一个
 //! 账号或未登录；「快速」= 四个一起选）与设置页 `_logoutDialog` /
 //! `_logoutWrapper` / `_removeAccounts`。槽位规则（`AccountSlots::set` /
 //! `remove`）与落盘在 Rust（`bili_domain::account`、`bili-store`，经

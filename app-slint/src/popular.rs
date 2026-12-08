@@ -1,12 +1,12 @@
 //! 「每周必看」「入站必刷」两个二级页与热门顶部的入口图标（#359）。
 //!
 //! 接口、签名、解析都是现成的 Rust（`bili_api::video_feed::fetch_popular_*`，
-//! Flutter 走的也是它们）；这两条要「装成网页」的请求头在
+//! 基线走的也是它们）；这两条要「装成网页」的请求头在
 //! `bili_api::defaults::with_web_page_headers`，默认期号在
 //! `bili_domain::video_feed::latest_series_number`。这里只有宿主的活：
 //! 何时发请求、结果怎么变成卡片。
 //!
-//! 两页都只有一页数据（Flutter 也不翻页），所以不用 [`crate::pager::Pager`]，
+//! 两页都只有一页数据（基线也不翻页），所以不用 [`crate::pager::Pager`]，
 //! 用一个代号丢掉过期的结果就够了：刷新、换期号时旧请求可能还在飞。
 //!
 //! 线程模型同 `feeds.rs`：状态只在 UI 线程上动，跨线程只传 `Send` 的数据。
@@ -28,11 +28,11 @@ use crate::retry::LoadError;
 use crate::session::{Session, api};
 use crate::{AppWindow, FeedPhase, PopularFeed, VideoCard};
 
-/// 入站必刷只取第一页，与 Flutter 一致（`PopularPreciousPage` 不调
+/// 入站必刷只取第一页，与基线一致（`PopularPreciousPage` 不调
 /// `onLoadMore`）。每页 100 条（`popular_precious_request` 里写死）。
 const PRECIOUS_PAGE: i64 = 1;
 
-/// 三个入口的图标：排行榜、每周必看、入站必刷。照抄 Flutter `HotPage`
+/// 三个入口的图标：排行榜、每周必看、入站必刷。照抄基线 `HotPage`
 /// 的地址——这是界面素材，不是业务规则，跟着宿主走（AGENTS.md §2）。
 const ENTRANCE_ICONS: [&str; 3] = [
     "https://i0.hdslb.com/bfs/archive/a3f11218aaf4521b4967db2ae164ecd3052586b9.png",
@@ -130,7 +130,7 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.with_borrow_mut(|s| s.as_mut().map(f))
 }
 
-/// 打开页面：没有数据、也没有请求在飞时才取。已经取过的保留（Flutter 每次
+/// 打开页面：没有数据、也没有请求在飞时才取。已经取过的保留（基线每次
 /// 打开都重建控制器重新取；这里留着上次的结果，要新的就点刷新）。
 fn open(which: Which) {
     let Some((ready, busy)) = with_state(|s| {

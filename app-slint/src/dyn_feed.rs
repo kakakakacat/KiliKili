@@ -1,6 +1,6 @@
 //! 动态页①（#490，EPIC #353 模块 7）：页面骨架、类型标签与关注动态流的基础卡片。
 //!
-//! 对应 Flutter `DynamicsPage` / `DynamicsTabPage` 与 `DynamicPanel` 那一族卡片。
+//! 对应基线 `DynamicsPage` / `DynamicsTabPage` 与 `DynamicPanel` 那一族卡片。
 //! 规则都在 Rust 业务 crate 里，这里只管什么时候取、怎么摆：
 //!
 //! - 取数与过滤：`bili_api::dyn_feed::fetch_feed_all`（整页被滤光时自动续取），
@@ -1205,7 +1205,7 @@ fn video(covers: &Covers, p: &mut DynPost, arc: &DynArchive) {
 
 fn picture(covers: &Covers, url: Option<&str>, w: Option<i64>, h: Option<i64>) -> ReplyPicture {
     let url: SharedString = media_thumb(url).into();
-    // 图床给的宽高缺失或为 0 时按 1（同 Flutter `ImageModel`）。
+    // 图床给的宽高缺失或为 0 时按 1（同基线 `ImageModel`）。
     #[allow(clippy::cast_precision_loss)]
     let dim = |v: Option<i64>| v.filter(|&v| v > 0).map_or(1.0, |v| v as f32);
     ReplyPicture {

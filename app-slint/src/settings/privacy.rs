@@ -1,4 +1,4 @@
-//! 隐私设置（#616，对应 Flutter `lib/pages/setting/models/privacy_settings.dart`）。
+//! 隐私设置（#616，对应基线 `v0.1.0:lib/pages/setting/models/privacy_settings.dart`）。
 //!
 //! - **黑名单管理**：进黑名单页（[`crate::blacklist::open`]，#431）。
 //! - **buvid设置**：未登录身份（mid 0）与每个已登录账号各一个输入框，「随机」

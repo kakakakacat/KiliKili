@@ -4,9 +4,9 @@
 //! 而一个字段缺失不该让整个详情页打不开。真正的结构性变更由
 //! [`crate::envelope`] 的 Protocol 错误暴露。
 //!
-//! 映射中的每一处「怪异」都来自基线 Dart 模型
-//! （`lib/models_new/video/video_detail/`），不是设计选择；保留它们是为了
-//! 让 Rust 与 Dart 对同一份响应产出逐字段相同的结果，否则 shadow mode
+//! 映射中的每一处「怪异」都来自基线模型
+//! （`v0.1.0:lib/models_new/video/video_detail/`），不是设计选择；保留它们是为了
+//! 让 Rust 与基线对同一份响应产出逐字段相同的结果，否则 shadow mode
 //! 的比对会被我们自己的「改进」淹没。每处都在注释里标了出处与原因。
 
 use bili_domain::error::DomainError;
@@ -30,13 +30,13 @@ pub fn parse(body: &str) -> Result<VideoDetail, DomainError> {
 
 /// 宽松整数：服务端对 mid 之类的字段混用过数字与字符串。
 ///
-/// 对应基线 `safeToInt`（`lib/utils/parse_int.dart`）：数字取整、
+/// 对应基线 `safeToInt`（`v0.1.0:lib/utils/parse_int.dart`）：数字取整、
 /// 字符串尝试解析、其余为 null。**不可**简化成 `as i64`——一旦遇到
 /// 字符串形式，serde 会整条记录解析失败，而基线只会让该字段为 null。
 fn flexible_i64(v: Option<&serde_json::Value>) -> Option<i64> {
     match v? {
         serde_json::Value::Number(n) => n.as_i64().or_else(|| {
-            // Dart 的 num.toInt() 对浮点是截断而非四舍五入。
+            // 基线的 num.toInt() 对浮点是截断而非四舍五入。
             #[allow(clippy::cast_possible_truncation)]
             n.as_f64().map(|f| f.trunc() as i64)
         }),

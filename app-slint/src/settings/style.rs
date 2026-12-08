@@ -1,4 +1,4 @@
-//! 外观设置（#622，对应 Flutter `lib/pages/setting/models/style_settings.dart`）。
+//! 外观设置（#622，对应基线 `v0.1.0:lib/pages/setting/models/style_settings.dart`）。
 //!
 //! 项的有无、顺序、默认值与平台显隐照基线。「首页标签页」「Navbar编辑」进
 //! [`super::bar_set`]（页号 88）；「应用主题」「App字体设置」「屏幕帧率」（只
@@ -28,8 +28,8 @@
 //! 图片质量、默认启动页、首页标签与 Navbar 的顺序、返回时直接退出），
 //! 只存值，写进 PR 与 RELEASE-VALIDATION 的已知差异，留给所有者定。「深色下
 //! 图片颜色叠加」（基线取色器）与「滑动动画弹簧参数」（Slint 的滚动没有弹簧
-//! 物理）没有可用的对话框，点了只提示。基线 Linux 上的「使用SSD」是 Flutter
-//! 窗口外壳的开关文件，Slint 不读，不列。
+//! 物理）没有可用的对话框，点了只提示。基线 Linux 上的「使用SSD」是
+//! 旧窗口外壳的开关文件，Slint 不读，不列。
 
 use bili_domain::settings::Settings;
 

@@ -1,6 +1,6 @@
 //! 评论区的过滤规则（S2 / issue #52）。
 //!
-//! 对应基线 `lib/grpc/reply.dart` 里 `ReplyGrpc` 的四条规则：
+//! 对应基线 `v0.1.0:lib/grpc/reply.dart` 里 `ReplyGrpc` 的四条规则：
 //! `_needRemoveGoodGrpc`（带货）、`_blockAtOnlyReply`（纯 @ 评论）、
 //! `_blockReplyAtCount`（@ 数量）与 `banWordForReply` 正则，外加
 //! `GlobalData().blackMids` 的拉黑判定。
@@ -8,10 +8,10 @@
 //! ## 为什么在领域层
 //!
 //! 它们是「协议没规定、但两端必须一致」的决定：换一套 UI 之后这些判定
-//! 仍然成立，而把它们留在 Dart 就意味着换宿主时要重写一遍（AGENTS.md
+//! 仍然成立，而把它们留在宿主就意味着换宿主时要重写一遍（AGENTS.md
 //! §2 的判据）。规则的**取值**来自用户设置，按请求传入
-//! （[`ReplyFilterSettings`]），Rust 不存——与 Cookie 同理，真相源留在
-//! Dart。形状照 [`crate::video_feed::FeedFilter`]，那是同一类规则的先例。
+//! （[`ReplyFilterSettings`]），本模块不存——与 Cookie 同理，真相源在
+//! 宿主。形状照 [`crate::video_feed::FeedFilter`]，那是同一类规则的先例。
 //!
 //! ## 输入为什么不是 protobuf 消息
 //!

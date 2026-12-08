@@ -12,12 +12,9 @@ if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
     fi
 fi
 
-# 用户数据只在 purge 时清。前两行是 Flutter 版的目录，后两行是 Slint 版
-#（app-slint/src/store.rs 的 data_dir 下的 KiliKili）。
+# 用户数据只在 purge 时清（app-slint/src/store.rs 的 data_dir 下的 KiliKili）。
 if [ "$1" = "purge" ]; then
     echo "Removing user data..."
-    rm -rf /home/*/.local/share/io.github.kakacat.kilikili || true
-    rm -rf /root/.local/share/io.github.kakacat.kilikili || true
     rm -rf /home/*/.local/share/KiliKili || true
     rm -rf /root/.local/share/KiliKili || true
 fi

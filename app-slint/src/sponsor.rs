@@ -15,7 +15,7 @@
 //!
 //! 留在宿主的只有分类 / 动作名称、分类说明与提示文案（AGENTS.md §2 允许的字面量）。
 //!
-//! 开关默认关，与 Flutter `Pref.enableSponsorBlock` 一致——关着时不向第三方
+//! 开关默认关，与基线 `Pref.enableSponsorBlock` 一致——关着时不向第三方
 //! 服务器发任何请求。开关在「其它设置」（#624），其余设置项在空降助手设置页
 //! （`settings::sponsor_set`，#625）：
 //!
@@ -72,7 +72,7 @@ const PROMPT_TICK: Duration = Duration::from_secs(4);
 /// 请求超时，与基线 `RustSponsorBlock._timeoutMs` 一致。
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 分类表：key、名称、简称、说明（设置页用）。顺序与 Flutter `SegmentType` 一致。
+/// 分类表：key、名称、简称、说明（设置页用）。顺序与基线 `SegmentType` 一致。
 ///
 /// 名称与说明是界面文案，属宿主（AGENTS.md §2）。「哪些分类、什么顺序」与默认
 /// 颜色在 Rust（`bili_domain::settings::{SPONSOR_CATEGORIES,

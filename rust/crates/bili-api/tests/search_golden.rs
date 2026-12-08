@@ -5,7 +5,7 @@
 //! 按 ADR-011 决策五，typed 直连的对照分两半：
 //!
 //! 1. **本测试**把 Rust 的解析结果快照成 `*.rust.json`；
-//! 2. **`test/services/rust/search_parity_test.dart`** 用**还活着的** Dart
+//! 2. **`v0.1.0:test/services/rust/search_parity_test.dart`** 用当时**还活着的**
 //!    基线模型解析同一份 `*.raw.json`，与那份快照逐字段比对。
 //!
 //! 单看任何一侧都只是「自己跟自己一致」，合起来才构成对照。基线模型随本
@@ -16,8 +16,9 @@
 //! ```sh
 //! UPDATE_GOLDEN=1 cargo test -p bili-api --test search_golden
 //! ```
-//! 生成后**必须**再跑一遍 Dart 侧的 parity 测试，否则等于把 Rust 的改动
-//! 直接盖进「期望值」。
+//! 基线侧的 parity 测试已删除（#454，只在 `v0.1.0` 里）。重新
+//! 生成后要逐项对照基线说明差异的来由，否则等于把 Rust 的改动直接盖进
+//! 「期望值」。
 //!
 //! # fixture 的脱敏
 //!

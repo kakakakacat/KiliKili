@@ -1,14 +1,14 @@
 //! 离线缓存（下载）的条目规则（#643，EPIC #357 模块 11）。
 //!
-//! 照抄 Flutter 0.1.0：
-//! - 目录与文件名：`lib/utils/path_utils.dart`、`DownloadService._getDownloadEntryDir`；
+//! 照抄基线：
+//! - 目录与文件名：`v0.1.0:lib/utils/path_utils.dart`、`DownloadService._getDownloadEntryDir`；
 //! - 条目的派生值（`pageId`、`sortKey`、`showTitle`、`cid`）：
-//!   `lib/models_new/download/bili_download_entry_info.dart`；
-//! - 列表分组：`lib/pages/download/download/controller.dart` 的 `_loadList`；
-//! - 合集内分组排序：`lib/pages/download/page/view.dart` 的 `_sort`；
+//!   `v0.1.0:lib/models_new/download/bili_download_entry_info.dart`；
+//! - 列表分组：`v0.1.0:lib/pages/download/download/controller.dart` 的 `_loadList`；
+//! - 合集内分组排序：`v0.1.0:lib/pages/download/page/view.dart` 的 `_sort`；
 //! - 分 P 排序：`downloadEntrySort`；
-//! - 离线缓存搜索：`lib/pages/download/search/controller.dart`；
-//! - 缓存路径的取舍：`lib/main.dart` 的 `_initDownPath`。
+//! - 离线缓存搜索：`v0.1.0:lib/pages/download/search/controller.dart`；
+//! - 缓存路径的取舍：`v0.1.0:lib/main.dart` 的 `_initDownPath`。
 //!
 //! `entry.json` / `index.json` 的磁盘格式与读写在 `bili_store::download`；这里
 //! 只放不碰文件系统的规则，输入是从条目借出来的 [`EntryFacts`]，分组结果用

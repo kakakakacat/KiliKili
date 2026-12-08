@@ -1,12 +1,12 @@
 import { PullToRefresh } from "pull_to_refresh.slint";
-// 搜索页（#362，模块 2），对应 Flutter 的 `SearchPage`。
+// 搜索页（#362，模块 2），对应基线的 `SearchPage`。
 //
 // 自上而下：顶栏（返回、输入框、清空、搜索）、联想词、大家都在搜、搜索历史、
-// 搜索发现；宽屏（≥ 840）时榜单在左、历史在右，与 Flutter 横屏一致。
+// 搜索发现；宽屏（≥ 840）时榜单在左、历史在右，与基线横屏一致。
 //
-// 与 Flutter 版刻意不同的几处：
+// 与基线刻意不同的几处：
 //
-// - 删单条历史：Flutter 是长按。桌面没有长按，这里在胶囊上放一个 ×，鼠标
+// - 删单条历史：基线是长按。桌面没有长按，这里在胶囊上放一个 ×，鼠标
 //   悬停时出现；触屏上一直显示。
 // - 「完整榜单」页、UID 搜用户按钮、历史导入导出不在 #362。
 // - 搜索结果页在 #364 接入。
@@ -33,7 +33,7 @@ export struct HotWord {
     keyword: string,
     icon: image,
     icon-url: string,
-    // 没有图标、但在直播（Flutter 画一个「直播中」的小图）。
+    // 没有图标、但在直播（基线画一个「直播中」的小图）。
     live: bool,
 }
 
@@ -257,7 +257,7 @@ component HistorySection inherits VerticalLayout {
     callback picked(string);
     padding-top: gap-above ? 18px : 0px;
     spacing: 6px;
-    // Flutter 没有历史时整块不画（连标题和开关都没有），开关也就看不到了；
+    // 基线没有历史时整块不画（连标题和开关都没有），开关也就看不到了；
     // 这里保留标题行，让「记录搜索」开关在空历史时也能找到。
     SectionHeader {
         title: "搜索历史";
@@ -517,7 +517,7 @@ export component SearchPage inherits Rectangle {
                         spacing: 16px;
                         alignment: stretch;
                         // 左栏（窄屏时是唯一的一栏）：大家都在搜；窄屏下历史排在它
-                        // 后面、搜索发现前面，与 Flutter 竖屏一致。
+                        // 后面、搜索发现前面，与基线竖屏一致。
                         VerticalLayout {
                             alignment: start;
                             spacing: 6px;

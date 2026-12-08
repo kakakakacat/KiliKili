@@ -1,8 +1,8 @@
 //! 私信详情的发送与消息操作规则（#557，EPIC #354 模块 8）。
 //!
-//! 基线写在 `lib/pages/whisper_detail/view.dart`（输入区、长按 / 右键菜单、
+//! 基线写在 `v0.1.0:lib/pages/whisper_detail/view.dart`（输入区、长按 / 右键菜单、
 //! 选图上传）与 `controller.dart`（`sendMsg` / `onReport`）、
-//! `lib/common/widgets/dialog/report.dart`（`ReportOptions.imMsgReport` 与
+//! `v0.1.0:lib/common/widgets/dialog/report.dart`（`ReportOptions.imMsgReport` 与
 //! 默认的补充说明判定）里。换掉宿主都要重写一遍的那几条判断放这里：
 //!
 //! - 什么时候能发文字（[`can_send_text`]）；

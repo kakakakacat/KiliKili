@@ -1,19 +1,18 @@
 //! 搜索结果的筛选项（issue #363）。
 //!
-//! 基线是 Dart 的三份枚举（迁移前的 `lib/models/common/search/`
+//! 基线是三份枚举（迁移前的 `v0.1.0:lib/models/common/search/`
 //! `video_search_type.dart` / `user_search_type.dart` /
 //! `article_search_type.dart`）与 `SearchVideoController` 里的发布时间
 //! 区间计算。每个选项的名称与它要发给服务端的参数值一一对应，是「协议
-//! 没规定、但两个宿主必须一致」的查表（AGENTS.md §2），所以放在这里，
-//! Flutter 与 Slint 都读这一份。做法同 [`crate::rank_zone`]。
+//! 没规定、但两端必须一致」的查表（AGENTS.md §2），所以放在这里，
+//! 宿主只读这一份。做法同 [`crate::rank_zone`]。
 //!
-//! 名称随表一起放，理由与分区表相同：拆开就得在两个宿主里各维护一份
+//! 名称随表一起放，理由与分区表相同：拆开就得在宿主里另维护一份
 //! 「第 n 个选项叫什么」。
 //!
-//! ## 刻意没搬的
+//! ## 搜索标签
 //!
-//! Dart 端的 `SearchType` 仍供 Flutter 的 GetX tag 和 referer 使用；#364
-//! 将 Slint 七个标签的顺序与协议名定在本模块的 `SEARCH_TABS`。Flutter 原页
+//! #364 将 Slint 七个标签的顺序与协议名定在本模块的 `SEARCH_TABS`。基线
 //! 只有六个标签（视频通过综合筛选进入），Slint 按 #364 明确要求单列视频。
 
 /// 搜索结果页标签。下标、文案与服务端的 search_type 在这里成组维护。
@@ -329,7 +328,7 @@ const fn range_of_days(begin_day: i64, end_day: i64, utc_offset_secs: i32) -> Pu
 /// 预设档位的区间：`days_back` 天前的 00:00:00 到今天 23:59:59。
 ///
 /// 时区只取一个偏移量，所以在有夏令时的时区里，起始日若在另一侧，会与
-/// 基线（Dart 按日期各自换算）差一小时。主要用户所在的东八区没有夏令时；
+/// 基线（按日期各自换算）差一小时。主要用户所在的东八区没有夏令时；
 /// 而为这一小时把完整的时区库拉进领域层不划算。
 #[must_use]
 pub const fn pub_time_preset_range(days_back: i32, now: i64, utc_offset_secs: i32) -> PubTimeRange {
@@ -405,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn preset_ranges_match_the_dart_baseline() {
+    fn preset_ranges_match_the_baseline() {
         // 2026-11-29 23:59:59 +08:00
         let end = 1_795_967_999;
         let day = pub_time_preset_range(0, NOW, CST);
@@ -469,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn tables_match_the_dart_baseline() {
+    fn tables_match_the_baseline() {
         // 逐项对照迁移前的三份 `*_search_type.dart`。
         let orders = |t: &[OrderOption]| t.iter().map(|o| (o.label, o.order)).collect::<Vec<_>>();
         assert_eq!(

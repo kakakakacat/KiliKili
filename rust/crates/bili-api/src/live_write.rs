@@ -1,9 +1,9 @@
 //! 直播写操作的请求构造与解析（#563）。
 //!
-//! 对应基线 `LiveHttp`（`lib/http/live.dart`，本片迁完已删）剩下的写接口：
+//! 对应基线 `LiveHttp`（`v0.1.0:lib/http/live.dart`，本片迁完已删）剩下的写接口：
 //! 发弹幕、点赞上报、屏蔽关键词增删、屏蔽 / 解除屏蔽用户、举报弹幕、举报
 //! 醒目留言、首页卡片「不感兴趣」、保存「我的常用」分区。举报理由表在
-//! [`bili_domain::live::live_report_reasons`]，两个宿主共用。
+//! [`bili_domain::live::live_report_reasons`]。
 //!
 //! 基线里还有一条 `liveSetSilent`（`/liveact/user_silent`，禁言设置），全仓库
 //! 没有调用点，随本片删掉而不是迁过来。
@@ -42,7 +42,7 @@ use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::live::{AppIdentity, app_base};
 use crate::request::{CsrfIn, PreparedRequest, PreparedWrite, WriteBody};
 
-/// 接口路径，与基线 `lib/http/api.dart` 一致。主机是 `api.live.bilibili.com`。
+/// 接口路径，与基线 `v0.1.0:lib/http/api.dart` 一致。主机是 `api.live.bilibili.com`。
 pub mod path {
     pub const SEND_MSG: &str = "/msg/send";
     pub const LIKE_REPORT: &str = "/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3";

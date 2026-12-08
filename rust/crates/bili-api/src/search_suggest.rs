@@ -1,4 +1,4 @@
-//! `/x/web-interface/suggest` 响应解析；与 Dart `SearchSuggestModel` 对齐。
+//! `/x/web-interface/suggest` 响应解析；与基线 `SearchSuggestModel` 对齐。
 
 use bili_domain::error::DomainError;
 use bili_domain::search::{SearchSuggestion, SearchSuggestions};

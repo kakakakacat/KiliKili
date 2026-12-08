@@ -1,8 +1,5 @@
 # Slint 桌面版的 Windows x64 安装包与便携版（#450）。
 #
-# 换掉了 Flutter 的 fastforge + Inno Setup 流程：main 上的 Flutter 已冻结、不保证
-# 能编（AGENTS.md §1）。v0.1.0 应急分支用的是 tag 里自己那份 workflow，不受影响。
-#
 # 只手动触发（或被 build.yml 调用），不挂 PR：一次 Rust release 构建要几十分钟，
 # 代码对不对由 app-slint.yml 管，这里只管「能不能出包」。验证构建：
 #
@@ -11,10 +8,10 @@
 # 直接 dispatch 时没有 tag 输入，永远不会建 Release；带 tag 的发布只经 build.yml。
 #
 # 产物：
-#   KiliKili_windows_<版本>_x64_setup.exe     Inno Setup 安装包，与 Flutter 版同一个
-#                                            AppId，覆盖安装即升级
+#   KiliKili_windows_<版本>_x64_setup.exe     Inno Setup 安装包，AppId 固定不变，
+#                                            覆盖安装即升级
 #   KiliKili_windows_<版本>_x64_portable.zip  解压即用
-# 两者都带 libmpv-2.dll（与 Flutter 0.1.0 用的是同一份 media_kit 构建）。
+# 两者都带 libmpv-2.dll（media_kit 用的 mpv-winbuild-cmake 构建，见 LIBMPV_URL）。
 name: Build for Windows x64
 
 on:
@@ -31,7 +28,7 @@ permissions:
   contents: write
 
 env:
-  # 与 Flutter 0.1.0 的 media_kit_libs_windows_video 同一份（它的 CMakeLists.txt
+  # 与 media_kit_libs_windows_video 同一份（它的 CMakeLists.txt
   # 里钉着这个 URL 与 MD5）。换版本时两项一起改，并回到 ADR-004 复测 DV 等路径。
   LIBMPV_URL: https://github.com/bggRGjQaUbCoE/mpv-winbuild-cmake/releases/download/20260607/mpv-dev-x86_64-20260607-git-43b14a4.7z
   LIBMPV_MD5: b84900bbc6fcb995ca6a24f62bee671f
@@ -141,8 +138,7 @@ jobs:
             "signing=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           }
 
-      # 先签程序本身再打安装包：装到用户机器上的那份 exe 也是签过名的。
-      # （Flutter 版做不到——fastforge 一条命令同时编译和打包，见 #121。）
+      # 先签程序本身再打安装包：装到用户机器上的那份 exe 也是签过名的（#121）。
       - name: 签名 kilikili.exe
         if: ${{ steps.signing.outputs.signing == 'true' }}
         shell: pwsh

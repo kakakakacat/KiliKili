@@ -1,6 +1,6 @@
 //! 直播分区详情页（#573，EPIC #355 模块 9）。
 //!
-//! 对应 Flutter `lib/pages/live_area_detail/`（`LiveAreaDetailPage` /
+//! 对应基线 `v0.1.0:lib/pages/live_area_detail/`（`LiveAreaDetailPage` /
 //! `LiveAreaDetailController`，子页 `LiveAreaChildPage` /
 //! `LiveAreaChildController`），入口是「全部标签」页（#572）点宫格或常用。
 //!

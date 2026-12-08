@@ -2,8 +2,7 @@
 //!
 //! 不复用 `bili_domain::error::DomainError`：本 crate 刻意不依赖 bili-*（见
 //! Cargo.toml）。分类的名字与它对齐（`network` / `remote` / `protocol` /
-//! `unsupported`），这样桥接层可以原样转成 `error_kind` 字符串，宿主按同一套
-//! 词判断，不必为投屏另记一张表。
+//! `unsupported`），这样宿主按同一套词判断，不必为投屏另记一张表。
 
 use std::fmt;
 

@@ -1,6 +1,6 @@
 //! UP 主空间的「收藏」「追番」「课堂」「小店」四个一级标签（#465，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `MemberFavorite` / `MemberBangumi` / `MemberCheese` / `MemberShop`。
+//! 对应基线 `MemberFavorite` / `MemberBangumi` / `MemberCheese` / `MemberShop`。
 //! 由 [`crate::space`] 在摆标签、切标签时经 [`show`] 交过来；列表按（mid, 标签）
 //! 缓存最近几份（基线 keep-alive）。
 //!
@@ -21,7 +21,7 @@
 //! - 首屏空或失败按 `crate::retry` 自动重试；对方隐私关闭时服务端给空或报错，
 //!   分别显示「没有数据」与错误文案 + 重试。
 //!
-//! **点开去哪**（与 Flutter 的差异）：番剧与课程播放还没迁到 Slint，先提示；
+//! **点开去哪**（与基线的差异）：番剧与课程播放还没迁到 Slint，先提示；
 //! 小店商品与「查看更多」基线开内置网页，这里交给系统浏览器。长按存封面、折叠
 //! 收藏夹组时滚回顶部都没有做；小店各格等高（基线是瀑布流）。
 //!

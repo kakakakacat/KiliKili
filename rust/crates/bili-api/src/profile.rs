@@ -1,6 +1,6 @@
 //! 编辑个人资料的三条接口（issue #458，EPIC #352 模块 6）。
 //!
-//! 基线是 `lib/pages/member_profile/view.dart` 里三段裸 `Request()`：
+//! 基线是 `v0.1.0:lib/pages/member_profile/view.dart` 里三段裸 `Request()`：
 //!
 //! | 接口 | 域 | 鉴权 | 体 |
 //! | --- | --- | --- | --- |

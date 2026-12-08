@@ -109,7 +109,9 @@ The getter 'popGestureEnabled_' isn't defined for the type 'PageRoute<T>'.
 1. `~/.pub-cache` 是全局目录，该污染会**影响本机其他 Flutter 项目**。
 2. CI 不会出现此问题（每个 job 均为全新环境），因此 **CI 绿不代表本机可构建**，反之亦然。
 
-**切换目标平台必须使用 [`tool/prepare-build.sh`](../../tool/prepare-build.sh)**，它按正确顺序执行复位、清理 pub cache、重新拉取、打补丁四步。手工操作漏掉任一步都会产生难以定位的编译错误。
+> 2026-12-08 注：`tool/prepare-build.sh` 与整套 Flutter 构建已随 #454 删除，本节只是当时的记录，不再适用；脚本原文见 `git show v0.1.0:tool/prepare-build.sh`。现行构建入口见 `app-slint/`。
+
+**切换目标平台必须使用 `tool/prepare-build.sh`**，它按正确顺序执行复位、清理 pub cache、重新拉取、打补丁四步。手工操作漏掉任一步都会产生难以定位的编译错误。
 
 ### 3.2.2 Windows 宿主打 Android 包的三项前置条件（#232）
 

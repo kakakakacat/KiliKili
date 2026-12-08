@@ -9,7 +9,7 @@
 //! **照常存在**。按信封的通用规则，-101 会被判成 `Auth` 错误并丢掉
 //! data——匿名用户从此拿不到 key，所有 WBI 接口随之失效，而现象是一个
 //! 个业务错误码，与登录态看不出关联。基线也正是直接读 `data`、不看
-//! `code`（`lib/utils/wbi_sign.dart::_getWbiKeys`）。
+//! `code`（`v0.1.0:lib/utils/wbi_sign.dart::_getWbiKeys`）。
 //!
 //! 所以这里只认一件事：**`wbi_img` 在不在**。在就用，不在才报错。
 
@@ -61,7 +61,7 @@ pub fn parse_mixin_key(body: &str) -> Result<String, DomainError> {
 ///
 /// **调用方负责缓存**：服务端按天轮换 key，每次签名都请求一次 nav 既慢
 /// 又像机器人。缓存策略见 [`bili_protocol::keys::MixinKeyCache`]；放在
-/// 调用方是因为「存到哪里」（Hive / 文件 / 内存）是宿主的决定，而缓存
+/// 调用方是因为「存到哪里」（数据库 / 文件 / 内存）是宿主的决定，而缓存
 /// 的真相源必须只有一个。
 ///
 /// # Errors

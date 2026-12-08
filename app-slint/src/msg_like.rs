@@ -1,6 +1,6 @@
 //! 收到的赞、点赞详情与系统通知（#555，EPIC #354 模块 8）。
 //!
-//! 对应 Flutter `LikeMePage` / `LikeMeController`、`LikeDetailPage` /
+//! 对应基线 `LikeMePage` / `LikeMeController`、`LikeDetailPage` /
 //! `LikeDetailController`、`SysMsgPage` / `SysMsgController`。接口在
 //! `bili_api::msg`，规则在 Rust：到底判定与系统通知的两个游标在
 //! `bili_domain::msg`（`LikeFeed::reached_end`、`like_detail_reached_end`、

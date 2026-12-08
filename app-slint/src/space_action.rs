@@ -1,6 +1,6 @@
 //! UP 主空间页的写操作与右上角菜单（#460，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `MemberController` 的 `onFollow` / `blockUser` / `_onBlock` /
+//! 对应基线 `MemberController` 的 `onFollow` / `blockUser` / `_onBlock` /
 //! `onRemoveFan` / `shareUser` / `vipExpAdd`，`MemberPage` 的右上角菜单、预约
 //! 列表与「关注时间」，`RequestUtils.actionRelationMod`（「已关注」的操作菜单）
 //! 与 `showMemberReportDialog`。
@@ -20,7 +20,7 @@
 //! - **菜单**：分享在桌面是复制链接（基线 `ShareUtils.shareText` 桌面同）；
 //!   「添加至桌面」是 Android 平台胶水，随 #448；网页投稿见 [`crate::space_web`]；空间设置
 //!   见 [`crate::profile_edit`]（#469）。登录设备与三种日志（#412）
-//!   从顶栏头像的右键菜单挪到这里（与 Flutter 一致）。
+//!   从顶栏头像的右键菜单挪到这里（与基线一致）。
 //! - **举报**：「网页举报」与抽奖链接基线是应用内网页，这里用系统浏览器打开。
 //! - **预约**：基线不判登录，未登录时由服务端回错误，照搬。
 //!

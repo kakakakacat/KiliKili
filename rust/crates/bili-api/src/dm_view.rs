@@ -4,7 +4,7 @@
 //!
 //! `DmViewReply` 有 25 个字段：弹幕开关、蒙版、字幕、AI 过滤配置、
 //! 播放器配置、发送框样式、表情包、活动面板、QoE……基线里**只有一个
-//! 有消费方**——`lib/grpc/dm.dart` 的 `dmViewToSubtitle` 取 `subtitle`，
+//! 有消费方**——`v0.1.0:lib/grpc/dm.dart` 的 `dmViewToSubtitle` 取 `subtitle`，
 //! 用于视频详情页与下载时的字幕列表。其余子树在整个 app 里没有一处读取。
 //!
 //! 这与弹幕分段（`crate::danmaku`）解全部标量字段的取舍不矛盾，因为
@@ -55,7 +55,7 @@ const SUBTITLE_TYPE_AI: i32 = 1;
 /// # Errors
 /// 字节不是合法 protobuf、字符串不是合法 UTF-8、或已知字段的 wire type
 /// 与协议不符时返回 `Protocol`。**不做**部分成功：少一条字幕轨的表现是
-/// 「这个视频没有英文字幕」，没有任何提示，比整条降级回 Dart 难查得多。
+/// 「这个视频没有英文字幕」，没有任何提示，比整条报错难查得多。
 pub fn parse_subtitles(bytes: &[u8]) -> Result<Vec<Subtitle>, DomainError> {
     let mut reader = Reader::new(bytes);
     let mut subtitles = Vec::new();
@@ -64,7 +64,7 @@ pub fn parse_subtitles(bytes: &[u8]) -> Result<Vec<Subtitle>, DomainError> {
         let tag = reader.read_tag()?;
         match (tag.field, tag.wire) {
             // 单数的消息字段出现多次时，proto3 的语义是**合并**而非覆盖
-            // （protobuf.dart 的 mergeFromBuffer 同样如此），因此这里是
+            // （基线 protobuf 库的 mergeFromBuffer 同样如此），因此这里是
             // 继续往同一个 Vec 里追加，而不是清空重来。
             (reply_field::SUBTITLE, WireType::LengthDelimited) => {
                 parse_video_subtitle(reader.read_bytes()?, &mut subtitles)?;

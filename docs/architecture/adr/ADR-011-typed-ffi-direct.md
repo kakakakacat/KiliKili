@@ -1,14 +1,39 @@
 # ADR-011: typed 直连的跨 FFI 约定，以及旧模型删掉之后拿什么做对照
 
-Status: **Accepted（2026-11-11 仓库所有者确认，决策四选 A：迁移期不保留旧
-实现。本文以 S13/SponsorBlock 的实现为具体依据）**
+Status: **已完成 / 被取代（2026-12-08，#454）**。原为 Accepted（2026-11-11
+仓库所有者确认，决策四选 A：迁移期不保留旧实现。本文以 S13/SponsorBlock 的
+实现为具体依据）
 Date: 2026-11-11
 Update 2026-12-04：Flutter 冻结（#582，RFC-0001 §7.3a）。本文中关于 Dart 侧
 （FRB 导出、Dart parity 测试、同 PR 删 Dart 模型）的要求**停止执行**；Rust 侧的
-`XxxResult` 约定与「不留旧实现、不设降级开关」继续有效。FRB 桥随 #454 删除。
+`XxxResult` 约定与「不留旧实现、不设降级开关」继续有效。
+Update 2026-12-08：FRB 桥已随 #454 删除，见下方「现状」。
 Related: RFC-0001 §2.2 / §5.3、ADR-008、ADR-010、issue #48、issue #64、EPIC #67
 落地证据：S13 #64、S9 #59、S3 #53、S1 #51、S15 #66、S10 #73 #83、
 S11a #76 #86 及第三批（文末按切片追加补充）
+
+## 现状（2026-12-08，#454 之后）
+
+本文针对的是 Flutter ↔ Rust 之间的 FRB 桥（`rust/crates/bridge_flutter/`）。
+那座桥连同 `lib/`、`test/`、`tool/fixture-gen/` 已随 #454 删除，「跨 FFI 导出给
+Dart」这件事不再存在，本文在这个意义上**已完成 / 被取代**：
+
+- **仍然有效**：决策一的 typed 结果约定——`XxxResult` 这个结构本身是 FRB
+  导出的形状，随桥一起没了；它承载的三样东西（错误大类、可直接展示且不含凭据的
+  文案、协议自带的码）由 `bili_domain::error::DomainError`（`kind` / `detail` /
+  `code`）照旧承载，宿主按大类分支、不拿字符串匹配。还有决策二的文案归属判据、
+  决策三的开放取值与「单条残缺只丢这一条」、决策四的不留旧实现与不设降级开关、
+  以及各条补充里关于协议与领域层的判据。它们现在约束的是 **Rust 与 Slint 宿主**
+  之间的接口——Slint 宿主以 path 依赖直接调 `bili-api` / `bili-core`，不经 FFI，
+  但同样只认 typed 结果、不解析协议。
+- **已作废**：一切只关于 FRB / Dart 的约定——FRB codegen 的写法限制（补充一）、
+  Dart parity 测试的寿命规则、Dart 侧的适配层与三件套写法。
+- **对照物**：Rust 侧冻结的 golden 快照（`*.rust.json`）留在各 crate 的
+  `tests/` 里继续生效；一次性 parity 测试已不复存在。
+
+下文引用的 `lib/...`、`test/...`、`bridge_flutter/...`、`tool/fixture-gen/...`、
+`tool/prepare-build.sh` 等路径均已不在工作树中，保留原文作为当时的证据；要看
+原文件用 `git show v0.1.0:<路径>`（v0.1.0 之前已被切片删掉的，到对应 PR 里看）。
 
 ## 背景
 
@@ -122,7 +147,8 @@ SponsorBlock 对每个状态码都有确切含义（400 参数错误、403 被�
 ## 影响
 
 - 新切片照 `bili-api/src/sponsor_block.rs` + `bridge_flutter/src/api/sponsor_block.rs`
-  + `lib/services/rust/rust_sponsor_block.dart` 这三件套写。
+  + `lib/services/rust/rust_sponsor_block.dart` 这三件套写。（迁移期的做法；
+  后两件已随 #454 删除，现在只有 Rust 那一件，Slint 宿主直接调用。）
 - 决策四已定为 A，十五个切片一律不加降级开关；旧 Dart 实现随切片删除。
 - 已迁的七条 JSON 往返路径**暂不改造**，留到 Phase 2 统一评估（EPIC #67）。
 
@@ -735,7 +761,9 @@ release 用户身上的差异没有任何回流）。**没有建，而是把 sha
 **留下来的是 `video_detail_normalize.dart`**：它仍是 fixture 生成器
 （`tool/fixture-gen/video_detail_fixture.dart`）与 parity 测试的 oracle。
 删掉的只是「运行时拿两份实现对一遍」这一层，不是对照本身——这两件事同名
-而不同义，容易一起误删。
+而不同义，容易一起误删。（2026-12-08 补记：这两个文件随 #454 删除，见
+`v0.1.0:lib/services/rust/video_detail_normalize.dart`；留下的对照物是
+`rust/crates/bili-api/tests/video_detail_golden.rs` 的冻结快照。）
 
 ### 一般化：临时设施要在它被取代的那一刻删掉
 

@@ -1,12 +1,12 @@
 //! 直播取流之后的决定：能不能播、选哪条流、起播画质、画质菜单、拼地址与
 //! 「切换路线」的线路表。
 //!
-//! 基线把这些写在 `lib/pages/live_room/controller.dart`（`queryLiveUrl` /
+//! 基线把这些写在 `v0.1.0:lib/pages/live_room/controller.dart`（`queryLiveUrl` /
 //! `_initStreamIndex` / `initLiveUrl` / `changeQn`）、
-//! `lib/models/common/video/live_quality.dart`（画质静态表）、
-//! `lib/services/rust/live_playurl_compat.dart`（名称回退链）、
-//! `lib/utils/video_utils.dart`（`getLiveCdnUrl`）和
-//! `lib/pages/live_room/widgets/header_control.dart`（切换路线）里。
+//! `v0.1.0:lib/models/common/video/live_quality.dart`（画质静态表）、
+//! `v0.1.0:lib/services/rust/live_playurl_compat.dart`（名称回退链）、
+//! `v0.1.0:lib/utils/video_utils.dart`（`getLiveCdnUrl`）和
+//! `v0.1.0:lib/pages/live_room/widgets/header_control.dart`（切换路线）里。
 //! 取流本身（`bili_api` 的 `room_play_info`）早已在 Rust，本模块不做 I/O，
 //! 只把取回来的 [`LiveRoomPlayInfo`] 变成宿主能直接用的结果（#564）。
 //!

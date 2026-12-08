@@ -54,7 +54,7 @@ export WRY_ANDROID_LIBRARY=kilikili_slint
 export WRY_ANDROID_KOTLIN_FILES_OUT_DIR="$PWD/$package_dir/generated"
 mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
 
-# 播放器的 libmpv.so（ADR-004）：与 Flutter 版同一份 media_kit 构建，运行期
+# 播放器的 libmpv.so（ADR-004）：media_kit 的 libmpv-android-video-build 构建，运行期
 # dlopen（`src/player/sys.rs`）。URL 与 sha256 抄自 media_kit 的
 # `libs/android/media_kit_libs_android_video/android/build.gradle`，换版本时跟着改。
 # 下载的 jar 留在 android/.libmpv/ 里，校验通过就不再下。

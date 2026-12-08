@@ -39,7 +39,7 @@ use crate::envelope::{unwrap_envelope, unwrap_result_envelope};
 use crate::http::{HttpGet, HttpTransport, Idempotency, RequestContext, check_status};
 use crate::request::{PreparedRequest, PreparedWrite};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     /// 短评点赞。
     pub const REVIEW_LIKE: &str = "/pgc/review/action/like";

@@ -3,10 +3,8 @@
 //! ## 输入是什么
 //!
 //! 入参是**解帧并解压之后**的 protobuf 字节，不是 HTTP 响应体。gRPC-over-
-//! HTTP 的 5 字节前缀与 gzip 仍由 Dart 的 `GrpcReq.decompressProtobuf`
-//! 处理，理由与「Dart 发请求、Rust 解析」一致（见本 crate 文档）：传输
-//! 外壳属于那条还没迁移的链路，把它拆到两边会让同一段字节在两个实现里
-//! 各走一半。等 Rust 接管传输时，解帧与解压一并过来，本函数的入参不变。
+//! HTTP 的 5 字节前缀与 gzip 由 [`crate::grpc`] 处理（基线在
+//! `GrpcReq.decompressProtobuf`）；Rust 接管传输后入参没变。
 //!
 //! ## 为什么值得迁移
 //!
@@ -56,7 +54,7 @@ mod elem_field {
 /// # Errors
 /// 字节不是合法 protobuf、字符串不是合法 UTF-8、或字段的 wire type 与
 /// 协议不符时返回 `Protocol`。**不做**部分成功：半个分段的弹幕比没有
-/// 弹幕更难排查，调用方降级回 Dart 解析即可拿到完整结果。
+/// 弹幕更难排查。
 pub fn parse_segment(bytes: &[u8]) -> Result<DanmakuSegment, DomainError> {
     let mut reader = Reader::new(bytes);
     let mut elems = Vec::new();
@@ -294,7 +292,7 @@ mod tests {
 
     #[test]
     fn unknown_enum_value_falls_back_to_default_like_the_baseline() {
-        // protobuf.dart 认不出的枚举值会进 unknownFields，getter 返回默认值。
+        // 基线 protobuf 库认不出的枚举值会进 unknownFields，getter 返回默认值。
         let body = {
             let mut b = varint_field(24, 12_345);
             b.extend(varint_field(27, 99));

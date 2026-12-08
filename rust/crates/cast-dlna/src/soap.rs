@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn didl_metadata_is_escaped_inside_the_soap_text() {
-        // 原 `test/utils/dlna_utils_test.dart` 的最后一条，随实现一起搬来。
+        // 原 `v0.1.0:test/utils/dlna_utils_test.dart` 的最后一条，随实现一起搬来。
         let soap = set_av_transport_uri("https://example.com/video.mp4?a=1&b=2", "Test & TV", 0);
         assert!(soap.contains("<CurrentURIMetaData>&lt;DIDL-Lite"));
         assert!(!soap.contains("<CurrentURIMetaData><DIDL-Lite"));

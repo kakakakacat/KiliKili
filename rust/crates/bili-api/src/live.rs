@@ -22,16 +22,13 @@
 //!
 //! ## 身份值从调用方传入，结构由本模块决定
 //!
-//! `appkey`/`appsec`/`statistics`/`User-Agent`/`buvid`/`access_key` 的
-//! 真相源在 Dart（`lib/common/constants.dart` 与账号体系），且还有
-//! `lib/http/login.dart`、`member.dart`、`fav.dart` 等未迁接口在用，
-//! 复制一份到 Rust 就会出现两个真相源——与 [`crate::http::RequestContext`]
-//! 不写死 `base_url` 是同一个理由。
-//!
-//! 例外是 Slint 宿主（#342）：它没有 Dart 可问，未登录用的那一套放在
-//! [`crate::defaults::anonymous_live_identity`]。两份并存是暂时的，规则同
-//! [`crate::defaults`] 的模块文档。本模块的函数仍然只收 [`AppIdentity`]，
-//! 不自己去读那些默认值。
+//! `appkey`/`appsec`/`statistics`/`User-Agent`/`buvid`/`access_key` 不在
+//! 本模块写死，由调用方组成 [`AppIdentity`] 传入——与
+//! [`crate::http::RequestContext`] 不写死 `base_url` 是同一个理由。基线
+//! 里它们的真相源在 `v0.1.0:lib/common/constants.dart` 与账号体系；
+//! 现在未登录用的那一套在 [`crate::defaults::anonymous_live_identity`]，
+//! 登录后的在 [`crate::account_request`]。本模块的函数仍然只收
+//! [`AppIdentity`]，不自己去读那些默认值。
 //!
 //! 反过来，**哪些参数要带、哪条接口要带 app 请求头**是协议形状，属于
 //! 本切片，跟着接口一起迁过来。调用方不该有机会漏掉其中一项。
@@ -50,7 +47,7 @@ use crate::envelope::unwrap_envelope;
 use crate::http::{HttpGet, HttpTransport, RequestContext, check_status};
 use crate::request::PreparedRequest;
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 ///
 /// 都挂在 `HttpString.liveBaseUrl`（`api.live.bilibili.com`）下，不是
 /// 其余接口用的 `api.bilibili.com`——base_url 由调用方给出，别在这里
@@ -250,7 +247,7 @@ pub fn build_follow_request(page: i64) -> PreparedRequest {
             ("page".to_owned(), page.to_string()),
             ("page_size".to_owned(), "9".to_owned()),
             ("ignoreRecord".to_owned(), "1".to_owned()),
-            // 基线传的是 Dart 的 `true`，序列化成字面量 "true"，不是 1。
+            // 基线传的是布尔 `true`，序列化成字面量 "true"，不是 1。
             ("hit_ab".to_owned(), "true".to_owned()),
         ],
     }
@@ -339,8 +336,8 @@ pub fn build_emoticons_request(room_id: i64) -> PreparedRequest {
 /// 直播搜索。**APP 签名**，与分区三条同一套。
 ///
 /// `kind` 是基线 `LiveSearchType` 的 `name`，只有 `room` 与 `user` 两个
-/// 取值；由调用方传字符串而不是在这里定义枚举，是因为它同时还是 Dart
-/// 侧 Tab 的标识，两边各定义一份就会漂移。
+/// 取值；由调用方传字符串而不是在这里定义枚举，是因为它同时还是宿主
+/// 那边 Tab 的标识，两边各定义一份就会漂移。
 #[must_use]
 pub fn build_search_request(
     id: &AppIdentity,
@@ -434,7 +431,7 @@ pub fn build_master_info_request(uid: i64) -> PreparedRequest {
 
 /// 两条 feed 接口额外需要的请求头。
 ///
-/// 基线只给首页推荐与分区二级列表加这一组（`lib/http/live.dart` 的
+/// 基线只给首页推荐与分区二级列表加这一组（`v0.1.0:lib/http/live.dart` 的
 /// `Options.headers`），分区三条不加。值里有三个占位串
 /// （`fp_local`/`fp_remote`/`session_id`），基线写死成全 1，照搬——
 /// 它们是设备指纹字段，填真值等于主动多交一份可追踪信息。
@@ -461,7 +458,7 @@ pub fn feed_headers(id: &AppIdentity) -> Vec<(String, String)> {
 /// 分区 id 在不同接口里 JSON 类型不一致。
 ///
 /// 基线把 `AreaItem.id` / `parentId` 声明成 `dynamic` 并直接透传，于是
-/// `lib/pages/live_area_detail/view.dart` 里出现了
+/// `v0.1.0:lib/pages/live_area_detail/view.dart` 里出现了
 /// `LiveAreaDetailController(widget.areaId?.toString(), ...)`——一边转成
 /// 字符串，另一边 `e.id == areaId` 拿原值比。两边类型只要不同，这个
 /// 比较恒为假，表现是「从分区页进来，选中的 Tab 总是第一个」，不报错。
@@ -1024,7 +1021,7 @@ struct UrlInfoDto {
 ///
 /// 复刻基线 `LiveQuality.fromJson`：`qn` 缺失时 code 取 `-1`，`desc`
 /// 缺失时退到 `qn` 的十进制串。`qn` 与 `desc` 同时缺失时基线算的是
-/// Dart 的 `null.toString()`，结果是字面量 `"null"`——照搬，因为这张表
+/// `null.toString()`，结果是字面量 `"null"`——照搬，因为这张表
 /// 会被下面按 code 查，而 `-1` 这一档存在与否要和基线一致。
 fn qn_from_desc_entry(dto: GQnDescDto) -> LiveQn {
     let code = dto.qn.unwrap_or(-1);
@@ -1043,7 +1040,7 @@ fn qn_from_desc_entry(dto: GQnDescDto) -> LiveQn {
 /// 复刻基线 `LiveQuality.fromFormat` 的前半段：表非空且命中就用表里那
 /// 一项。未命中时基线回退到客户端静态表，那张表没迁（见
 /// [`bili_domain::live::LiveQn`]），所以这里产出 `desc: None` 交给
-/// Dart 侧补——这是两边的分工点，不是信息丢失。
+/// 调用方补——这是分工点，不是信息丢失。
 fn resolve_qn(code: i64, table: &[LiveQn]) -> LiveQn {
     table
         .iter()
@@ -1857,7 +1854,7 @@ mod tests {
         let k = keys(&req);
         assert!(!k.contains(&"appkey"), "关注列表走 web 接口，不加 APP 签名");
         assert!(!k.contains(&"sign"));
-        // Dart 的 true 序列化成字面量，不是 1。
+        // 基线的 true 序列化成字面量，不是 1。
         assert_eq!(value(&req, "hit_ab"), Some("true"));
         assert_eq!(value(&req, "page_size"), Some("9"));
     }

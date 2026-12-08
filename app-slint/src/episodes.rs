@@ -1,6 +1,6 @@
 //! 播放器底栏的上一集 / 下一集与选集面板（#400）。
 //!
-//! 基线（Flutter `PLVideoPlayer.buildBottomControl`）：有分 P、合集或播放全部
+//! 基线（`PLVideoPlayer.buildBottomControl`）：有分 P、合集或播放全部
 //! 时，底栏播放键旁有上一集 / 下一集，右边有选集按钮；按钮调
 //! `UgcIntroController.prevPlay/nextPlay`，换不了时提示「已经是第一集了」/
 //! 「已经是最后一集了」。选集按钮打开的列表：播放全部且不是分 P 时是播放列表，

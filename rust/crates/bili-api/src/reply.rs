@@ -1,7 +1,7 @@
 //! 评论 REST 只读接口的请求构造与解析（S1 / issue #51）。
 //!
 //! 对应基线 `ReplyHttp` 的 `replyList`、`replyReplyList`、`replyInteraction`、
-//! `getEmoteList`（`lib/http/reply.dart`）。写操作（点赞/点踩/置顶/举报/
+//! `getEmoteList`（`v0.1.0:lib/http/reply.dart`）。写操作（点赞/点踩/置顶/举报/
 //! 开关评论区）不在本模块，等 ADR-013（issue #50）。
 //!
 //! ## 三处与别的接口不同的地方
@@ -15,7 +15,7 @@
 //!    分支下才有用」。
 //! 2. **未登录形态是「刻意不带账号」**，不是「碰巧没登录」。shadow ban
 //!    自检要的正是匿名视角：同一条评论，登录能看到而匿名看不到，才说明
-//!    被限制了。所以 Dart 侧传进来的 `RequestContext` 必须不含 Cookie，
+//!    被限制了。所以调用方传进来的 `RequestContext` 必须不含 Cookie，
 //!    本模块不碰凭据，也无从替它补。
 //! 3. **楼中楼的失败码要带回调用点**。`12022` 表示「评论区已关闭/评论
 //!    不可见」，自检据此区分 shadow ban 与普通失败。信封解包已经把业务码
@@ -31,7 +31,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, RequestContext};
 use crate::request::PreparedRequest;
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     /// 根评论列表（登录形态）。
     pub const REPLY_LIST: &str = "/x/v2/reply";
@@ -103,7 +103,7 @@ pub fn reply_list_paged_request(oid: i64, kind: i64, sort: i64, page: i64) -> Pr
 /// 楼中楼的请求。
 ///
 /// `csrf` 只在登录时带（基线如此）。它是只读接口却要 csrf，属于服务端的
-/// 要求；真相源在 Dart 的账号体系，Rust 不存凭据。
+/// 要求；真相源在账号体系，Rust 不存凭据。
 #[must_use]
 pub fn reply_reply_list_request(
     oid: i64,

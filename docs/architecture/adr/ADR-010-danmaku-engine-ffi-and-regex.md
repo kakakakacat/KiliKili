@@ -1,6 +1,6 @@
 # ADR-010: 弹幕引擎的跨 FFI 形状，以及正则不等价时怎么办
 
-Status: **Accepted（接口已落地，等真机验证分桶时延与内存）**
+Status: **Accepted（接口已落地，等真机验证分桶时延与内存）**；FRB 接口与 Dart 降级路径已随 #454 删除，现行宿主 `app-slint/src/danmaku.rs` 直接调 `bili_danmaku::session`，没有 Dart 可降级：用户正则里 Rust 编不过或语义不同的那几条逐条不生效、离开屏蔽页时提示条数（`FilterRules::from_user_rules`，见 `app-slint/src/settings/dm_block.rs`）
 Date: 2026-11-11
 Related: RFC-0001 §2.2 / §4 / §5.2（P1-05）、ADR-003、issue #41、issue #42
 
@@ -47,7 +47,7 @@ PR #41 把弹幕分段的 protobuf 解码迁到了 Rust（`bili-api`），但没
 ### 只带渲染要用的字段
 
 `DanmakuBucketItem` 不是 `DanmakuElem` 的全量镜像，只有基线
-`lib/pages/danmaku/view.dart` 真正读的字段（`id`/`progress`/`mode`/
+`v0.1.0:lib/pages/danmaku/view.dart` 真正读的字段（`id`/`progress`/`mode`/
 `fontsize`/`color`/`mid_hash`/`content`/`weight`/`like_count`/`colorful`
 + 引擎产物 `count`/`is_self`）。`action`、`extra`、`id_str`、`oid` 没有
 消费方，拷过去只是在每 100ms 的热路径上多拷几个字符串。需要时再加，并在
@@ -113,7 +113,7 @@ Dart。** 不接受「跳过这一条规则继续」——少过滤一条弹幕�
 解读（Dart 构造 `RuleFilter`，Rust 构造 `FilterRules`）——规则的解读本身
 就是要对齐的东西。
 
-为此把基线的 `handleDanmaku` 原样搬进 `lib/pages/danmaku/engine.dart` 的
+为此把基线的 `handleDanmaku` 原样搬进 `v0.1.0:lib/pages/danmaku/engine.dart` 的
 `bucketDanmaku`：fixture 生成器是纯 dart 脚本，构造不了
 `PlPlayerController`，逻辑留在控制器里就只能手写期望值，而手写的期望值
 证明不了任何事。
@@ -123,7 +123,7 @@ Dart。** 不接受「跳过这一条规则继续」——少过滤一条弹幕�
 - `rust/crates/bili-danmaku/src/*` 的单测：为什么是这个行为（顺序、
   isSelf 豁免、桶边界、正则拒绝）
 - `rust/crates/bili-danmaku/tests/engine_golden.rs`：Rust 确实是这个行为
-- `test/services/rust/danmaku_engine_test.dart`：golden 确实是基线的行为
+- `v0.1.0:test/services/rust/danmaku_engine_test.dart`：golden 确实是基线的行为（随 #454 删除）
 
 ## 后果
 
@@ -139,12 +139,12 @@ Dart。** 不接受「跳过这一条规则继续」——少过滤一条弹幕�
 ## 回退
 
 关掉 `rust.engine.danmaku`（默认即关）。会话建不起来或运行中失败时，
-代码自己回退，不需要发版。
+代码自己回退，不需要发版。（这是 Flutter 版的回退，已随 #454 删除；Slint 只有 Rust 这一条路径。）
 
 ## 待验证（真机）
 
 四个开关都没有设置页入口（见 `RustFlags` 的类文档：不往上游的设置页里加
-东西），真机验证靠构建期指定初始值：
+东西），真机验证靠构建期指定初始值（Flutter 版的做法，已随 #454 失效）：
 
 ```bash
 flutter run --release   --dart-define=rust.engine.danmaku=true   --dart-define=rust.parse.dmViewSubtitle=true   --dart-define=rust.convert.subtitle=true
@@ -159,7 +159,7 @@ flutter run --release   --dart-define=rust.engine.danmaku=true   --dart-define=r
    （一个视频的全部弹幕常驻 Rust 侧，需与基线的 `_dmSegMap` 对比）。
 2. 切 P / 切视频 / 退出页面后 `danmaku_open_session_count()` 归零——
    泄漏一个会话等于泄漏一个视频的全部弹幕，界面上没有任何症状。
-   （`test/bridge/danmaku_bridge_test.dart` 已经在 CI 里验了「`close()`
+   （`v0.1.0:test/bridge/danmaku_bridge_test.dart` 当时在 CI 里验了「`close()`
    之后计数归零」这一半；真机要验的是另一半：页面与控制器的生命周期
    确实会把 `close()` 调到。）
 3. 弹幕密集的视频上，与基线逐秒对照显示条数与合并角标。

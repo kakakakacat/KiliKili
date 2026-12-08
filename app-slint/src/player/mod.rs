@@ -1016,7 +1016,7 @@ fn seek(fraction: f32) {
 /// 「播放器设置」#618 的「双击快进/快退时长」）。基线在播放器创建时读，这里每步都读。
 const KEY_SEEK_STEP: &str = "fastForBackwardDuration";
 
-/// 方向键调音量一步：Flutter 是 0..1 上的 0.1，这里音量是 0..100。
+/// 方向键调音量一步：基线是 0..1 上的 0.1，这里音量是 0..100。
 const VOLUME_STEP: f32 = 10.0;
 
 /// 快退 / 快进 `steps` 步（负数后退），落在 [0, 时长] 内。

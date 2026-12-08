@@ -1,7 +1,7 @@
 //! 接口响应信封：`{"code":0,"message":"0","ttl":1,"data":{...}}`。
 //!
 //! 基线对失败的处理是 `Error(res.data['message'])`——把一个字符串丢给
-//! UI（见 `lib/http/video.dart`）。调用方因此无从判断该重试、该去登录
+//! UI（见 `v0.1.0:lib/http/video.dart`）。调用方因此无从判断该重试、该去登录
 //! 还是该提示用户，只能拿字符串去匹配，匹配又会随文案变化而失效。
 //!
 //! 这里把 `code` 映射成 [`ErrorKind`]，同时**保留原始 code 与 message**：
@@ -79,7 +79,7 @@ struct BareEnvelope {
 /// 变更的信号，对只读接口是对的（成功却没有数据只可能是我们的理解过时），
 /// 对写操作则恰好相反——**没有载荷才是正常**，`code == 0` 就是全部结论。
 ///
-/// 这个区别是 `test/bridge/danmaku_filter_bridge_test.dart` 抓出来的：
+/// 这个区别是 `v0.1.0:test/bridge/danmaku_filter_bridge_test.dart` 抓出来的：
 /// 第一版的删除走了 `unwrap_envelope::<IgnoredAny>`，桩服务端回
 /// `{"code":0}` 就判了协议错误。单测没抓到，因为单测测的是解析函数本身，
 /// 而这条接口压根没有要解析的东西。

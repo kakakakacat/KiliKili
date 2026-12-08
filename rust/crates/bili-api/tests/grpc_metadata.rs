@@ -5,9 +5,9 @@ use bili_api::grpc_metadata::{GrpcIdentity, headers};
 use bili_domain::redact::Redacted;
 
 #[test]
-fn metadata_matches_dart_including_explicit_empty_access_key() {
+fn metadata_matches_baseline_including_explicit_empty_access_key() {
     let cases: serde_json::Value =
-        serde_json::from_str(include_str!("fixtures/grpc/metadata.dart.json")).unwrap();
+        serde_json::from_str(include_str!("fixtures/grpc/metadata.baseline.json")).unwrap();
     for case in cases.as_array().unwrap() {
         let identity = GrpcIdentity {
             access_key: case["access_key"]

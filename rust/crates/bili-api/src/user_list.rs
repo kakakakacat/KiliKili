@@ -3,7 +3,7 @@
 //! 对应基线 `BlackHttp.blackList`（`lib/http/black.dart`）。
 //!
 //! 这是个**只读却要 csrf** 的接口（和笔记列表一样，是服务端的要求）。
-//! csrf 由 Dart 的账号体系按请求传入，Rust 不存凭据。
+//! csrf 由调用方按请求传入，本模块不存凭据。
 
 use bili_domain::error::DomainError;
 use bili_domain::user_list::{BlackList, BlackListItem};
@@ -12,7 +12,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, RequestContext};
 use crate::request::PreparedRequest;
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     pub const BLACK_LIST: &str = "/x/relation/blacks";
 }

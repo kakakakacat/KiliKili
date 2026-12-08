@@ -6,8 +6,9 @@
 //!
 //! ## 凭据处理
 //!
-//! Rust 侧**不保存任何凭据**：Cookie、buvid、access_key 的真相源仍在
-//! Dart（`lib/utils/accounts/`）。调用方每次把当次请求所需的头传进来，
+//! 传输层**不保存任何凭据**：Cookie、buvid、access_key 的真相源在
+//! `bili-store` 的账号表（基线在 `v0.1.0:lib/utils/accounts/`）。
+//! 调用方每次把当次请求所需的头传进来（拼法见 [`crate::account_request`]），
 //! 用完即弃。这样不会出现「同一账号状态两份」的问题——账号切换、Cookie
 //! 刷新、登出全部只发生在一个地方。
 //!
@@ -19,12 +20,12 @@ use std::time::Duration;
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::redact::{Redacted, is_credential_key};
 
-/// 一次请求所需的上下文。由调用方（Stage 1 是 Dart）按请求提供。
+/// 一次请求所需的上下文。由调用方按请求提供。
 #[derive(Debug, Clone)]
 pub struct RequestContext {
     /// 接口基地址，如 `https://api.bilibili.com`。
     ///
-    /// 由调用方给出而非写死：基线把它放在 `lib/http/constants.dart`，
+    /// 由调用方给出而非写死：基线把它放在 `v0.1.0:lib/http/constants.dart`，
     /// 两处各写一份迟早会漂移。
     pub base_url: String,
     /// `Cookie` 头的完整值。未登录时为 `None`。
@@ -42,8 +43,8 @@ pub struct RequestContext {
     ///    等于 126 次漏掉的机会，而漏掉的表现是服务端返回 `-111`，看起来
     ///    像协议问题。这里由 `client::send_write` 统一补上。
     pub csrf: Option<Redacted<String>>,
-    /// 其余请求头（User-Agent、Referer、x-bili-* 等），由 Dart 侧的账号
-    /// 体系产出，这里原样透传。
+    /// 其余请求头（User-Agent、Referer、x-bili-* 等），由调用方按账号拼好
+    /// （见 [`crate::account_request`]、[`crate::defaults`]），这里原样透传。
     pub headers: Vec<(String, String)>,
     pub timeout: Duration,
 }
@@ -297,12 +298,11 @@ pub fn check_status(status: u16) -> Result<(), DomainError> {
 }
 
 /// 传输层配置。对应基线 Dio 里那组影响「请求怎么发」的开关
-/// （`lib/http/init.dart`、`lib/http/retry_interceptor.dart`）。
+/// （`v0.1.0:lib/http/init.dart`、`v0.1.0:lib/http/retry_interceptor.dart`）。
 ///
-/// 由调用方按请求传入而非在 Rust 侧读配置：这些开关的真相源是 Dart 的
-/// `Pref`（用户在设置页改的就是它），Rust 再存一份就会出现「设置改了但
-/// Rust 路径还用旧值」的问题——与凭据不落 Rust 是同一个理由。
-/// Slint 宿主的设置已在 Rust（#610）：启动时由 [`TransportConfig::from_settings`]
+/// 由调用方按请求传入而非让传输层自己读配置：迁移期这些开关的真相源
+/// 是基线的 `Pref`，Rust 再存一份就会出现「设置改了但 Rust 路径还用旧值」
+/// 的问题。现在设置已在 Rust（#610）：启动时由 [`TransportConfig::from_settings`]
 /// 从设置装配一次，经 [`TransportConfig::install_default`] 定为本进程的默认值
 /// （#624，同基线「重启生效」）。
 ///
@@ -339,7 +339,7 @@ pub struct ProxyConfig {
 }
 
 impl TransportConfig {
-    /// 从设置装配（#610），与 Dart `RustTransport.current()` 同一套折算：
+    /// 从设置装配（#610），与基线 `RustTransport.current()` 同一套折算：
     ///
     /// - 开了系统代理且 host 非空、port 是 1–65535 的整数时才走代理，半截配置
     ///   按直连（基线 `_createPool`）；

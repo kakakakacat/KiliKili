@@ -1,6 +1,6 @@
 //! 「我的」那一族的领域实体（S7 / issue #57）。
 //!
-//! 对应基线 `lib/http/user.dart` 里围绕账号本身的接口：登录用户信息、
+//! 对应基线 `v0.1.0:lib/http/user.dart` 里围绕账号本身的接口：登录用户信息、
 //! 三个计数、硬币数与三份流水、实名、空间隐私设置、订阅的收藏夹/合集、
 //! 视频标签。
 //!
@@ -14,16 +14,16 @@ use serde::{Deserialize, Serialize};
 ///
 /// ## 只映射有人读的字段
 ///
-/// 基线 `UserInfoData` 有 25 个字段，其中 **17 个在整个 `lib/` 里没有任何
+/// 基线 `UserInfoData` 有 25 个字段，其中 **17 个在整个 `v0.1.0:lib/` 里没有任何
 /// 消费者**（`official` / `officialVerify` / `pendant` / `wallet` 这几个在
 /// 基线里干脆是裸 `Map`，连类型都没给）。这里只留下真正被读的八个，理由同
 /// `crate::match_info`：把没人读的字段抄过来，只会让下一个人以为它们有用，
 /// 并在接口改形状时产生一次假的「解析失败」。
 ///
-/// 需要其中某个字段时**在这里加**，别在 Dart 侧另解一遍原始 JSON。
+/// 需要其中某个字段时**在这里加**，别在宿主侧另解一遍原始 JSON。
 /// 本类型还兼作**本地缓存的存盘格式**：`crate::user` 的
 /// `serialize_user_info_cache` / `parse_user_info_cache` 直接用它的 serde
-/// 表示（S7 #57，缓存由 Hive 对象改存 JSON）。因此加字段时必须保证
+/// 表示（S7 #57）。因此加字段时必须保证
 /// `#[serde(default)]` 仍在——老缓存里没有新字段，少了它整份缓存会解不出来。
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -129,8 +129,8 @@ pub struct PrivacySetting {
 /// 隐私开关在值 `value` 下是不是「开」（界面上说的那个意思，#469）。
 ///
 /// 反相的那几项（`disable_*` 一族）`0` 才是开。服务端没下发（`None`）时按
-/// 「关」显示——与基线 `SpaceSettingController.isOn` 一致；两个宿主读同一份
-/// 判据，不会一端显示反。
+/// 「关」显示——与基线 `SpaceSettingController.isOn` 一致；判据只在这里
+/// 一份，换宿主也不会显示反。
 #[must_use]
 pub fn privacy_is_on(reversed: bool, value: Option<i64>) -> bool {
     match value {
@@ -348,7 +348,7 @@ pub struct LaterItem {
     /// **已按 `rotate` 摆正**的宽高：服务端对竖屏稿件给的是原始分辨率加一个
     /// `rotate == 1`，基线 `Dimension.fromJson` 在解析时就把两者对调了。
     /// 这是「协议没规定、但两端必须一致」的那一类——谁忘了换，封面就按错
-    /// 的方向占位。所以换在这里，导出面不再带 `rotate`。
+    /// 的方向占位。所以换在这里，实体上不再带 `rotate`。
     pub width: Option<i64>,
     pub height: Option<i64>,
 }

@@ -1,11 +1,11 @@
 //! 投票面板（#491，EPIC #353 模块 7）：动态附加卡 / 正文投票链接点开的叠层。
 //!
-//! 对应 Flutter `lib/pages/dynamics/widgets/vote.dart` 的 `showVoteDialog` /
+//! 对应基线 `v0.1.0:lib/pages/dynamics/widgets/vote.dart` 的 `showVoteDialog` /
 //! `VotePanel`。能不能投、标题行的字、最多选几项、选满后换掉最早选的那项、
 //! 各项占比与百分比文字都在 `bili_domain::dyn_attach`；请求在
 //! `bili_api::dynamic`（`fetch_vote_info` / `send_do_vote` / `fetch_followee_votes`）。
 //!
-//! 与 Flutter 的差别：图片投票（`type == 1`）也按文字选项摆（图不画）；关注的人的
+//! 与基线的差别：图片投票（`type == 1`）也按文字选项摆（图不画）；关注的人的
 //! 投票直接列在标题下（基线是头像，点开弹列表）。
 //!
 //! 调试：`KK_NAV=…:dyn-vote=<vote_id>`；`KK_VOTE_FIXTURE=<vote/vote_info 响应 JSON>`

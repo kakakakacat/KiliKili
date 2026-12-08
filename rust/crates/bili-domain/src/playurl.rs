@@ -7,7 +7,7 @@
 //!
 //! ## 为什么字段这么碎
 //!
-//! 基线 `PlayUrlModel`（`lib/models/video/play/url.dart`）消费的就是这些
+//! 基线 `PlayUrlModel`（`v0.1.0:lib/models/video/play/url.dart`）消费的就是这些
 //! 字段，播放器、清晰度切换、音量均衡、跳过片头片尾各取一部分。收窄成
 //! 「播放器需要的三五个字段」要先确定播放器后端（RFC §13 问题 4 未决，
 //! 见 issue #12），现在收窄等于提前替那个决策下注。

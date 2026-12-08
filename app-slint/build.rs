@@ -24,7 +24,7 @@ fn main() {
 }
 
 /// 关于页与检查更新要的构建信息（#611，基线 `BuildConfig` 的 `pili.time` /
-/// `pili.hash`，Flutter 由打包脚本经 `--dart-define` 传入）。
+/// `pili.hash`，由打包脚本传入）。
 ///
 /// 发布构建（#450）在环境变量里给 `KK_BUILD_TIME`（Unix 秒）与 `KK_COMMIT_HASH`；
 /// 没给时取 `SOURCE_DATE_EPOCH` / 当前时间与 `git rev-parse HEAD`。本机开发构建

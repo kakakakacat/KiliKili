@@ -1,7 +1,7 @@
 //! 用户空间那一族的 golden 快照（S6 / issue #56）。
 //!
 //! 对照机制同 ADR-011 决策五：本测试冻结 Rust 的解析结果。
-//! 迁移时已用不 import lib/ 的一次性 Dart parity 逐字段比对同一份 raw；
+//! 迁移时已用不 import lib/ 的一次性基线 parity 逐字段比对同一份 raw；
 //! 对照通过后按 AGENTS.md 与被替换模型一起删除，长期保留本测试与快照。
 //!
 //! ## fixture 全部是手工构造的
@@ -701,7 +701,7 @@ fn seasons_and_series_send_different_param_names() {
 
 /// gRPC 投稿搜索的解析结果。
 ///
-/// 字节由基线的编码器写出（`tool/fixture-gen/space_search_archive_fixture.dart`），
+/// 字节由基线的编码器写出（`v0.1.0:tool/fixture-gen/space_search_archive_fixture.dart`），
 /// 所以这条 golden 证明的是「两端对同一串字节的理解一致」。
 #[test]
 fn the_grpc_search_archive_matches_the_frozen_snapshot() {
@@ -740,7 +740,7 @@ fn a_rotated_archive_counts_as_vertical() {
     assert!(page.items[2].is_vertical, "1920x1080 转过一次 → 竖屏");
 }
 
-/// 标题的 `<em>` 高亮在 Rust 拆好，实体也解掉，Dart 不再跑一遍正则。
+/// 标题的 `<em>` 高亮在 Rust 拆好，实体也解掉，界面不再跑一遍正则。
 #[test]
 fn the_grpc_title_is_split_and_decoded_in_rust() {
     let raw = fs::read(

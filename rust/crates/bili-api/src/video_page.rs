@@ -1,7 +1,7 @@
 //! 播放页附属只读接口的请求构造与解析（S3 第二批，issue #53）。
 //!
 //! 对应基线 `VideoHttp` 的 `onlineTotal`、`aiConclusion`、`playInfo`、
-//! `videoshot`、`getVideoNoteList`（`lib/http/video.dart`）。
+//! `videoshot`、`getVideoNoteList`（`v0.1.0:lib/http/video.dart`）。
 //!
 //! ## 三处与别的接口不同的地方
 //!
@@ -13,7 +13,7 @@
 //!    `Error(null)`，播放器据此不显示预览；若按成功返回空列表，进度条
 //!    预览会去索引空数组。见 [`parse_video_shot`]。
 //! 3. **笔记列表要 csrf**。它是只读接口却要带 csrf（服务端的要求），
-//!    由 Dart 的账号体系按请求传入，Rust 不存。
+//!    由调用方按请求传入，本模块不存。
 
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::video_page::{
@@ -26,7 +26,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, RequestContext};
 use crate::request::PreparedRequest;
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     pub const ONLINE_TOTAL: &str = "/x/player/online/total";
     pub const AI_CONCLUSION: &str = "/x/web-interface/view/conclusion/get";

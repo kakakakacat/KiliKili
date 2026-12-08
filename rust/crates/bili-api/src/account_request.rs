@@ -1,9 +1,9 @@
 //! 已登录账号的请求上下文与登录后的收尾请求（#408，EPIC #350 模块 4）。
 //!
-//! Flutter 宿主由 Dart 拦截器把账号挂到请求上（`RustRequest.headersFor` /
-//! `cookieFor`、`RustLive._identity`、`RustGrpc.context`），凭据的真相源仍是
-//! Hive（ADR-005 决策五 E1）。Slint 宿主没有 Dart 可问，凭据在 `bili-store`
-//! 里，于是「账号 → 请求上下文」的拼法放在这里，两个宿主将来共用：
+//! 基线由拦截器把账号挂到请求上（`RustRequest.headersFor` /
+//! `cookieFor`、`RustLive._identity`、`RustGrpc.context`），凭据的真相源是
+//! 基线的本地存储（ADR-005 决策五 E1）。现在凭据在 `bili-store`
+//! 里，于是「账号 → 请求上下文」的拼法放在这里，换宿主也不用重写：
 //!
 //! - Web 接口：账号头（`bili_domain::account::login_headers`）+ 与匿名请求相同
 //!   的 referer / UA / accept-encoding，Cookie 是账号的整组 cookie，csrf 是
@@ -17,7 +17,7 @@
 //! 由宿主拿槽位表决定（#406）。
 //!
 //! 「buvid 激活」（基线 `Request.buvidActive`）的载荷也在这里：随机串的拼法
-//! 两个宿主必须一致，Flutter 经 FRB 取同一份。
+//! 是协议细节，不该留在宿主。
 
 use bili_domain::account::Account;
 use bili_domain::redact::Redacted;

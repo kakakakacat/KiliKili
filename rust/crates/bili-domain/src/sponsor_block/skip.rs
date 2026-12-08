@@ -1,6 +1,6 @@
 //! 片段跳过的判定（#387）：哪些片段生效、每条怎么跳、播放到哪一刻做什么。
 //!
-//! 原先在 Flutter 的 `BlockMixin`（`lib/pages/sponsor_block/block_mixin.dart`），
+//! 原先在基线的 `BlockMixin`（`v0.1.0:lib/pages/sponsor_block/block_mixin.dart`），
 //! 视频页与音频页共用。换宿主要整段重写，按 AGENTS.md §2 下沉到这里；两个
 //! 宿主只做三件事：把设置读出来传进 [`SkipRules`]、按 [`SkipTracker::on_position`]
 //! 的结果去 seek / 弹提示、把片段画到进度条上。
@@ -13,8 +13,8 @@ use super::SkipSegment;
 /// 一条片段的跳过方式。
 ///
 /// 这是**本地设置**的取值，封闭，所以收成枚举（与模块文档里「协议里开放的
-/// 字段不收枚举」不冲突）。[`Self::code`] 与 Flutter `SkipType` 的序号一致——
-/// Hive 里存的就是序号，宿主读出来原样传进来。
+/// 字段不收枚举」不冲突）。[`Self::code`] 与基线 `SkipType` 的序号一致——
+/// 设置里存的就是序号，宿主读出来原样传进来。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipMode {
     /// 每次进入片段都跳。
@@ -173,8 +173,7 @@ pub enum PositionAction {
 
 /// 播放过程中的跳过状态：哪些片段这次已经跳过 / 提示过，上次看的是第几秒。
 ///
-/// 宿主每收到一次播放位置就调 [`Self::on_position`]。Flutter 这边状态跨 FFI
-/// 存在 Dart（见 `bridge_flutter::api::sponsor_block`），Slint 直接持有本结构。
+/// 宿主直接持有本结构，每收到一次播放位置就调 [`Self::on_position`]。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SkipTracker {
     /// 与片段列表一一对应。
@@ -314,7 +313,7 @@ mod tests {
     }
 
     #[test]
-    fn mode_code_matches_flutter_skip_type_index() {
+    fn mode_code_matches_baseline_skip_type_index() {
         for code in 0..4 {
             assert_eq!(SkipMode::from_code(code).map(SkipMode::code), Some(code));
         }

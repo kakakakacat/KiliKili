@@ -1,7 +1,7 @@
 //! UP 主空间页的判定（#457，EPIC #352 模块 6 的第一步）。
 //!
 //! 取数在 [`crate::space`] 与 `bili_api::space`；这里放的是基线夹在
-//! `lib/pages/member*/controller.dart` 里、协议没规定但两端必须一致的
+//! `v0.1.0:lib/pages/member*/controller.dart` 里、协议没规定但两端必须一致的
 //! 决定：关系状态怎么拼、哪些标签留下、初始落在哪个标签、投稿列表怎么
 //! 翻页与到底、「播放全部」带哪些参数、收藏两组的到底判定、图文筛选的
 //! 兜底与选中态、网页投稿的总页数。
@@ -560,7 +560,7 @@ pub fn space_play_all(
     })
 }
 
-/// 取查询串里某个键的值（解码后）。同名键取最后一个，与 Dart 的
+/// 取查询串里某个键的值（解码后）。同名键取最后一个，与基线
 /// `Uri.queryParameters` 一致。
 fn query_param(uri: &str, key: &str) -> Option<String> {
     let query = uri.split_once('?')?.1;

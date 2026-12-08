@@ -106,7 +106,7 @@ pub struct TimelineDay {
 ///
 /// `vip_type` / `vip_status` 刻意**摊平**，没有包成共享的 `Vip` 实体：
 /// 这个界面只用它判一句「是不是年度大会员」（`status > 0 && type == 2`），
-/// 而 `Vip` 在 Dart 侧还有五个未迁的生产者（ADR-011 决策六）。为两个
+/// 当初 `Vip` 还有五个未迁的生产者（ADR-011 决策六），为两个
 /// 整数去动那个共享模型不划算。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PgcReviewAuthor {
@@ -160,7 +160,7 @@ pub struct PgcReviewPage {
 /// 追番/追剧状态。
 ///
 /// 基线把整个 `result` 当 `Map` 丢给 UI，而调用点只读两个字段
-/// （`lib/pages/video/introduction/pgc/controller.dart`）。收成结构更诚实：
+/// （`v0.1.0:lib/pages/video/introduction/pgc/controller.dart`）。收成结构更诚实：
 /// 哪天接口改了形状，解析会先红，而不是悄悄变成 `null`。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SeasonStatus {
@@ -194,7 +194,7 @@ pub struct PgcRankItem {
 /// 基线有五个只装着一个字段的壳：`Area{name}`、`NewEp{desc,title}`、
 /// `Publish{pub_time_show}`、`Rating{score}`、`Brief{img}`。它们在协议上
 /// 没有各自的含义，摊平后调用点少一层 `?.`，也少五个只为穿透而存在的
-/// Dart 模型。
+/// 模型。
 ///
 /// ## 没有摊平的那几个
 ///

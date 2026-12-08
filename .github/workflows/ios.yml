@@ -43,7 +43,7 @@ jobs:
         run: sh app-slint/ios-build.sh
         env:
           KK_BUILD_NUMBER: ${{ github.run_number }}
-          # 不带 tag 的验证包用 `.slint` bundle ID，与已装的正式版并存（#451）。
+          # 不带 tag 的验证包用 `.slint` bundle ID，与已装的正式版并存。
           KK_IOS_DEV: ${{ inputs.tag == '' && '1' || '' }}
 
       - name: Release

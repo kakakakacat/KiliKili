@@ -1,7 +1,7 @@
-// 扫码登录页（#408）。照 Flutter `LoginPage` 的扫码标签：说明、剩余有效时间、
+// 扫码登录页（#408）。照基线 `LoginPage` 的扫码标签：说明、剩余有效时间、
 // 刷新按钮、二维码、状态文案、可复制的链接。计时、轮询、存账号全在 Rust
 // （src/login.rs），这里只显示。
-// 第二个标签是 Cookie 登录（#409，Flutter 登录页的 Cookie 标签）。
+// 第二个标签是 Cookie 登录（#409，基线登录页的 Cookie 标签）。
 // 密码 / 短信及风控手机号验证（#410）共用 Rust 登录接口与区号表。
 import { Spinner, LineEdit, ComboBox, CheckBox, Button, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -25,7 +25,7 @@ export global Login {
     // 存着账号（顶栏点头像 / 「登录」去账号管理还是登录页，#409）。
     in property <bool> has-accounts;
     // 当前标签：0 扫码、1 Cookie、2 密码、3 短信（Rust 写，切换经 select-tab）。
-    // 编号按加入先后，显示顺序照 Flutter：密码、短信、扫码、Cookie。
+    // 编号按加入先后，显示顺序照基线：密码、短信、扫码、Cookie。
     in property <int> tab;
     in property <[string]> dial-prefixes;
     // 同 `dial-prefixes` 的顺序，只有「+86」部分（登录面板的区号胶囊，#702）。
@@ -127,7 +127,7 @@ component TabChip inherits Rectangle {
     }
 }
 
-// 主操作（Flutter `_primaryAction`，#162、#236）：整行填充胶囊，高 56，一屏只有
+// 主操作（基线 `_primaryAction`，#162、#236）：整行填充胶囊，高 56，一屏只有
 // 这一个。左右边距由外层给（和输入框同为 20），宽度本身就是层级。
 component PrimaryAction inherits Rectangle {
     in property <bool> enabled: true;
@@ -170,7 +170,7 @@ component PrimaryAction inherits Rectangle {
     }
 }
 
-// 多行胶囊输入框（Flutter `_pillInput(multiline: true)`）：填充色、圆角 24、平时
+// 多行胶囊输入框（基线 `_pillInput(multiline: true)`）：填充色、圆角 24、平时
 // 不描边、聚焦时 2px 主色描边；前面一个图标，尾部 × 清空。随内容长高，最多
 // 10 行，再多就在框里滚动。
 component PillTextArea inherits Rectangle {
@@ -259,8 +259,8 @@ component PillTextArea inherits Rectangle {
     }
 }
 
-// Cookie 登录（Flutter `loginByCookie`）：说明、输入框（前面 cookie 图标、尾部
-// × 清空）、整行「登录」主按钮。内容列最宽 625 居中（Flutter `constraintWidth`）。
+// Cookie 登录（基线 `loginByCookie`）：说明、输入框（前面 cookie 图标、尾部
+// × 清空）、整行「登录」主按钮。内容列最宽 625 居中（基线 `constraintWidth`）。
 component CookieTab inherits Rectangle {
     VerticalLayout {
         width: min(root.width, 625px);
@@ -295,7 +295,7 @@ component CookieTab inherits Rectangle {
             }
         }
 
-        // Flutter：输入框下 10 + 按钮上 20。
+        // 基线：输入框下 10 + 按钮上 20。
         VerticalLayout {
             padding-top: 20px;
             padding-left: 20px;
@@ -393,7 +393,7 @@ export component LoginPage inherits Rectangle {
             }
         }
 
-        // 登录方式（Flutter 是分段控件，顺序同 Flutter）。
+        // 登录方式（基线是分段控件，顺序同基线）。
         HorizontalLayout {
             alignment: center;
             padding-top: 4px;
@@ -488,7 +488,7 @@ export component LoginPage inherits Rectangle {
 
                 HorizontalLayout {
                     alignment: center;
-                    // 与 Flutter 一样 200×200 的白底、8px 内边距，深浅色主题下都是白底黑码。
+                    // 与基线一样 200×200 的白底、8px 内边距，深浅色主题下都是白底黑码。
                     Rectangle {
                         width: 200px;
                         height: 200px;
@@ -552,7 +552,7 @@ export component LoginPage inherits Rectangle {
                     wrap: word-wrap;
                 }
 
-                // 点链接复制：可以发到已登录的手机 App 私信里点开（Flutter 同）。
+                // 点链接复制：可以发到已登录的手机 App 私信里点开（基线同）。
                 Rectangle {
                     height: url-text.preferred-height + 40px;
                     url-text := Text {

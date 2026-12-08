@@ -1,6 +1,6 @@
 //! 首页直播卡片「不感兴趣」（#576，EPIC #355 模块 9）。
 //!
-//! 对应 Flutter `lib/pages/live/widgets/live_item_app.dart` 的
+//! 对应基线 `v0.1.0:lib/pages/live/widgets/live_item_app.dart` 的
 //! `_feedbackButton`：卡片带服务端下发的 `feedback` 时右下角有 ⋮，点开是
 //! 一个对话框，每组反馈先列标题 + 副标题，下面一排理由；点理由关掉对话框，
 //! 发 `bili_api::live_write::feedback_request`（「推荐」槽位、App 签名，

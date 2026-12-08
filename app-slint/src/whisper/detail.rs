@@ -1,6 +1,6 @@
 //! 私信详情①：消息列表、各类消息卡片、翻页与已读（#556，EPIC #354 模块 8）。
 //!
-//! 对应 Flutter `WhisperDetailPage`（列表部分）、`WhisperDetailController`、
+//! 对应基线 `WhisperDetailPage`（列表部分）、`WhisperDetailController`、
 //! `ChatItem`。取数在 `bili_api::grpc_im::fetch_session_msgs`，已读在
 //! `bili_api::msg::ack_session`；消息内容解析与点开去哪在 `bili_domain::im_content`
 //! （#550），已读位点、翻页游标、撤回过滤、已撤回 / 自动回复判定在

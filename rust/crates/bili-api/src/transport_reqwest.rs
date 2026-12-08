@@ -7,9 +7,9 @@
 //! ## 与基线 Dio 的对齐（issue #25）
 //!
 //! 基线里影响「请求怎么发」的四项开关——重试、系统代理、证书豁免、
-//! HTTP/1.1——在这里都由 [`TransportConfig`] 承载，值仍由 Dart 的 `Pref`
-//! 给出。未对齐之前，开了这些开关的用户永远跑不到 Rust 路径（取数失败
-//! → 降级回 Dart），等于这条路径对他们不存在。
+//! HTTP/1.1——在这里都由 [`TransportConfig`] 承载，值来自用户设置（见
+//! [`TransportConfig::from_settings`]）。迁移期没对齐之前，开了这些
+//! 开关的用户永远跑不到 Rust 路径（取数失败 → 降级回基线）。
 //!
 //! 仍未覆盖的差异，均属「Rust 接管传输」的后续工作，不在只读接口里顺手
 //! 引入：
@@ -89,7 +89,7 @@ pub(crate) fn client(config: &TransportConfig) -> Result<reqwest::Client, Domain
 
 fn build_client(config: &TransportConfig) -> Result<reqwest::Client, reqwest::Error> {
     let mut builder = reqwest::Client::builder()
-        // 连接池空闲超时与基线 (`lib/http/init.dart`) 保持一致。
+        // 连接池空闲超时与基线 (`v0.1.0:lib/http/init.dart`) 保持一致。
         .pool_idle_timeout(Duration::from_secs(15))
         .connect_timeout(CONNECT_TIMEOUT);
 
@@ -347,8 +347,8 @@ fn failure_shape(e: &reqwest::Error) -> FailureShape {
 ///
 /// **不要用 `e.to_string()`**（issue #156）。reqwest 的 `Display` 在末尾
 /// 无条件追加 ` for url (<完整 URL>)`，而这条字符串会一路走到
-/// `DomainError::detail` → FFI 的 `error_detail` → Dart 的 `Error(errMsg)`
-/// → `SmartDialog.showToast`，也就是**直接显示在屏幕上**。
+/// `DomainError::detail` → 宿主的错误提示，也就是**直接显示在屏幕上**
+/// （基线是 FFI 的 `error_detail` → `SmartDialog.showToast`）。
 ///
 /// 这里原先写着「URL 里有 `w_rid`/`wts` 但没有凭据（凭据在头里）」——那
 /// 句话在 `CsrfIn::Query` 和 `access_key` 上查询串之后就不成立了：

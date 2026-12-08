@@ -25,10 +25,8 @@ concurrency:
 jobs:
   # 可复用工作流均运行；按路径过滤会让 fixture/工作流改动缺少必需状态。
   #
-  # 2026-12-04 Flutter 冻结（#582）：去掉了 flutter（Dart 测试与真实 FFI）、
-  # android（Flutter APK）以及 ios / macos / windows / linux 四个 Flutter 打包
-  # job。那几个 workflow 文件留到 #454 删 Flutter 时一起删；Slint 的安装包
-  # 由 #450 另行接入。
+  # 五端安装包不在这里跑（构建慢、要签名材料），保持手动 dispatch，
+  # 见 build.yml 与各平台 workflow。
   rust:
     name: Rust checks and golden fixtures
     uses: ./.github/workflows/rust.yml

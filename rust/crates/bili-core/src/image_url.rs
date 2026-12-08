@@ -3,9 +3,6 @@
 //! 移植自基线 `ImageUtils.thumbnailUrl` 与 `http2https`。B 站图床认 `@` 后面
 //! 那串处理参数，基线在里面插一个质量参数 `_{q}q` 并默认转 webp。「插在哪、
 //! 缺省补什么」是对图床协议的理解，换宿主不该重写（AGENTS.md §2）。
-//!
-//! Flutter 那边仍用 Dart 那份：`NetworkImgLayer` 被几百处界面引用，随页面迁到
-//! Slint 时一起删。
 
 /// 基线 `GlobalData().imgQuality` 的默认值（设置项 `defaultPicQa`）。
 ///

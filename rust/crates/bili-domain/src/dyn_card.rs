@@ -1,6 +1,6 @@
 //! 动态卡片的 typed 模型与关注动态流的规则（#485）。
 //!
-//! 对应基线 `lib/models/dynamics/result.dart` 里 `DynamicItemModel` 那棵
+//! 对应基线 `v0.1.0:lib/models/dynamics/result.dart` 里 `DynamicItemModel` 那棵
 //! 卡片树的「列表卡片」部分，以及原本夹在模型与请求里的几条「两端必须
 //! 一致」的决定：
 //!

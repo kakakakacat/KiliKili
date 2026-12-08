@@ -2,13 +2,13 @@
 //!
 //! 对应基线：
 //!
-//! - `lib/models/dynamics/article_content_model.dart`（图文段落树，492 行）与
+//! - `v0.1.0:lib/models/dynamics/article_content_model.dart`（图文段落树，492 行）与
 //!   `eva3_*.dart`（链接卡）——这里压成一套**块**：每段一个 [`ArticleBlock`]，
 //!   段内文字一律是 [`ArticleNode`]，引用 / 列表的嵌套展平到块上；
-//! - `lib/pages/article/widgets/html_render.dart`（老专栏 HTML 在界面层边解析
+//! - `v0.1.0:lib/pages/article/widgets/html_render.dart`（老专栏 HTML 在界面层边解析
 //!   边画）——改成 [`html_to_blocks`]，宿主只按块排版，不再碰 HTML；
-//! - `lib/pages/article/widgets/opus_content.dart` 里的字号 / 颜色对比度 /
-//!   「点开去哪」/ 代码高亮语言，和 `lib/pages/article/controller.dart` 里按
+//! - `v0.1.0:lib/pages/article/widgets/opus_content.dart` 里的字号 / 颜色对比度 /
+//!   「点开去哪」/ 代码高亮语言，和 `v0.1.0:lib/pages/article/controller.dart` 里按
 //!   id 类型走哪条接口、收藏 / 点赞走哪条写接口、何时上报历史。
 //!
 //! JSON 解析在 `bili_api::article`（领域层不派生 `Deserialize`）。

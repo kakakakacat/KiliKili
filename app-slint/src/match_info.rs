@@ -1,6 +1,6 @@
 //! 比赛详情（#656，EPIC #357 模块 11）。
 //!
-//! 对应 Flutter `MatchInfoPage` / `MatchInfoController`。规则都在 Rust 业务
+//! 对应基线 `MatchInfoPage` / `MatchInfoController`。规则都在 Rust 业务
 //! crate 里，这里只管什么时候取、怎么摆：
 //!
 //! - **赛事**：`bili_api::match_info::fetch_match_info`（主账号），成功后才开

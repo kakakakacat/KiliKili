@@ -1,6 +1,6 @@
 //! 音频页的点赞 / 投币 / 收藏 / 三连、评论、分享与看 MV（#654）。
 //!
-//! 照基线 `lib/pages/audio/controller.dart` 的 `actionLikeVideo` /
+//! 照基线 `v0.1.0:lib/pages/audio/controller.dart` 的 `actionLikeVideo` /
 //! `actionTriple` / `onPayCoin` / `showFavBottomSheet` / `showReply` /
 //! `actionShareVideo` 与 `view.dart` 的 `_buildActions`。成功后按钮怎么变、
 //! 能不能投、分享菜单有哪几项、看 MV 去哪都在

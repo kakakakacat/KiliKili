@@ -24,7 +24,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- 外部链接（#448）：网址的主机名同 Flutter 版；落地后交给
+            <!-- 外部链接（#448）：网址的主机名同基线；落地后交给
                  `link::push_from_url`，认不出的由它退回网页。 -->
             <intent-filter android:label="KiliKili">
                 <action android:name="android.intent.action.VIEW" />
@@ -40,7 +40,7 @@
                 <data android:host="bilibili.tv" />
                 <data android:host="b23.tv" />
             </intent-filter>
-            <!-- `bilibili://`：Flutter 版逐个列了主机名，这里整个 scheme 都收，
+            <!-- `bilibili://`：基线逐个列了主机名，这里整个 scheme 都收，
                  认不认得由 `bili_domain::link_route` 判。 -->
             <intent-filter android:label="KiliKili">
                 <action android:name="android.intent.action.VIEW" />

@@ -1,6 +1,6 @@
 # ADR-016: Liquid Glass 的渲染路径、材质单一来源与质量分档
 
-Status: **Proposed（待仓库所有者确认）**
+Status: **Proposed（待仓库所有者确认）**；Flutter 侧 shader 已随 #454 删除，`FLUTTER_BASELINE` 档的对照物只剩 `v0.1.0:shaders/liquid_glass.frag` 与 Release `v0.1.0` 的安装包
 Date: 2026-11-25（2026-11-26 更新：决策四已验，决策五改写，新增决策七与八）
 Related: issue #130（Phase 1 + Phase 2）、#224（组件库）、#225（五平台适配）、
 #226（基准）、RFC-0001 Stage 2、AGENTS.md §2（宿主可替换）
@@ -73,7 +73,7 @@ Phase 2 之后 #130 参数表里的每一项都有实现了；`thickness` 的语
 帧率在 60 和 120 之间变时转速不该跟着变）。
 
 这条直接来自 AGENTS.md §2：换掉宿主框架时这张表不该重写。它也堵掉
-#130 评论 §4 记的那个分歧风险——参数同时存在于 `shaders/liquid_glass.frag`
+#130 评论 §4 记的那个分歧风险——参数同时存在于 `shaders/liquid_glass.frag`（Flutter 侧，现见 `v0.1.0:shaders/liquid_glass.frag`）
 和 Rust 两处必然漂移。
 
 **三档必须同时保留**：

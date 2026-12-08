@@ -1,6 +1,6 @@
 //! 「我的」页（#421，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `MineController` 与 `MinePage`：账号卡片、三个计数、入口行、
+//! 对应基线 `MineController` 与 `MinePage`：账号卡片、三个计数、入口行、
 //! 预览横条与无痕模式。接口都在 Rust（`bili_api::{user, fav, history}`），
 //! 角标、进度与「点开去哪」的判定在 `bili_domain::mine`（#420 / #421），账号
 //! 槽位与无痕在 `bili_domain::account`；这里只管什么时候取、把结果摆到界面上。
@@ -373,7 +373,7 @@ fn show_user(app: &AppWindow, info: &UserInfo) {
     let vip = info.vip_status.is_some_and(|v| v > 0);
     ui.set_vip(vip);
     ui.set_annual_vip(vip && info.vip_type == Some(2));
-    // 基线 `money?.toString()`：Dart 的 double 整数也带「.0」。
+    // 基线 `money?.toString()`：double 整数也带「.0」。
     ui.set_coins(
         info.money
             .map_or_else(|| "-".to_owned(), |m| format!("{m:?}"))

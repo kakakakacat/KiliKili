@@ -5,10 +5,10 @@
 //! `settings` 键下）。
 //!
 //! - **存储形状**：扁平的 `{键: 值}`，各箱混在一起（键本身不重）。
-//! - **导出形状**：`{"setting": {…}, "video": {…}}`，与 Flutter
+//! - **导出形状**：`{"setting": {…}, "video": {…}}`，与基线
 //!   `GStorage.exportAllSettings` 同形，只带存过的项；本地缓存箱不导出。
-//! - **导入**：与 Flutter `importAllJsonSettings` 一样先清空两个箱再整份写入；
-//!   认不出的键、类型不对的值跳过并列在报告里（基线会原样写进 Hive，读的时候
+//! - **导入**：与基线 `importAllJsonSettings` 一样先清空两个箱再整份写入；
+//!   认不出的键、类型不对的值跳过并列在报告里（基线会原样写进本地存储，读的时候
 //!   再抛错或回退）。
 
 use bili_domain::settings::{HostPlatform, SettingBox, SettingValue, Settings};
@@ -87,7 +87,7 @@ pub fn to_map(s: &Settings) -> Map<String, Value> {
         .collect()
 }
 
-/// 导出形状（与 Flutter 备份同形）。
+/// 导出形状（与基线备份同形）。
 #[must_use]
 pub fn export(s: &Settings) -> Value {
     let mut setting = Map::new();
@@ -212,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn export_matches_flutter_shape() {
+    fn export_matches_baseline_shape() {
         let mut s = Settings::new(platform());
         s.set("retryCount", 3_i64).unwrap();
         s.set("playRepeat", 2_i64).unwrap();

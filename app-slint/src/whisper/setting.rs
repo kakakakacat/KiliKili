@@ -1,6 +1,6 @@
 //! 私信会话设置页「聊天设置」（#558，EPIC #354 模块 8），页号 [`PAGE`]。
 //!
-//! 对应 Flutter `WhisperLinkSettingPage` / `WhisperLinkSettingController`。
+//! 对应基线 `WhisperLinkSettingPage` / `WhisperLinkSettingController`。
 //! 接口都在 Rust：对方资料、会话设置、免打扰的读写在 `bili_api::msg`
 //! （`api.vc`、主账号、带 csrf），置顶状态与置顶在 `bili_api::grpc_im`
 //! （`session_update` / `pin_session` / `unpin_session`），拉黑沿用空间页的

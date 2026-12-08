@@ -1,14 +1,9 @@
 //! 未登录请求的默认上下文（#335）。
 //!
-//! Flutter 宿主每次请求都把这些值从 Dart 传进来（真相源在
-//! `lib/http/init.dart` 的 `BaseOptions`、`Constants.baseHeaders` 与
-//! `RustRequest.headersFor`），Rust 不另存一份——见 [`crate::http`] 的模块文档。
-//! Slint 宿主没有 Dart 可问，又不该在宿主里再抄一遍（AGENTS.md §2），所以
-//! 放到这里。
-//!
-//! **两份并存是暂时的**：Flutter 那边的 Dart 常量随各页面迁到 Slint 时删除，
-//! 届时这里成为唯一出处。改这里的任何一个值，都要同步改上面那几处 Dart，
-//! 否则两个宿主发出去的请求不一样，出了风控也分不清是哪边的问题。
+//! 取值来自基线 `v0.1.0:lib/http/init.dart` 的 `BaseOptions`、
+//! `Constants.baseHeaders` 与 `RustRequest.headersFor`。不该在宿主里再抄
+//! 一遍（AGENTS.md §2），所以放到这里；这里是唯一出处，上面那几处基线
+//! 只作为取值的来历。
 //!
 //! 放 `bili-api` 而不放 `bili-protocol`：后者改常量要升 `PROTOCOL_VERSION`
 //! （ADR-008），而这些是「请求怎么发」的默认值，不是协议本身。
@@ -83,7 +78,7 @@ pub fn app_buvid(random: [u8; 16]) -> String {
 
 /// 未登录时直播 App 接口的身份（#342）。
 ///
-/// 与 Flutter 宿主对匿名账号递进来的 `LiveAppIdentity` 逐项一致
+/// 与基线对匿名账号递进来的 `LiveAppIdentity` 逐项一致
 /// （`RustLive._identity(AnonymousAccount)`）：没有 `access_key`、
 /// `logged_in` 为假。`buvid` 是匿名会话的设备标识，取法由宿主决定；
 /// `ts` 为 Unix 秒，由宿主注入以保持请求构造是纯函数。
@@ -132,7 +127,7 @@ pub fn login_context() -> RequestContext {
     ctx
 }
 
-/// 登录请求的客户端标识（基线 `RustLogin._build` 递给 FRB 的那一半）。
+/// 登录请求的客户端标识（基线 `RustLogin._build` 由调用方递进来的那一半）。
 ///
 /// `buvid` 是设备 buvid（基线 `AnonymousAccount().buvid`，即 `Pref.buvid`），
 /// `device_id` 由宿主每进程生成一次（`bili_protocol::login_ids::device_id`，
@@ -156,7 +151,7 @@ pub fn login_env(buvid: &str, device_id: &str, now_millis: i64) -> crate::login:
 /// 开播放器时写死的 `userAgent: BrowserUa.pc`、`referer: HttpString.baseUrl`。
 ///
 /// 不带 `referer` 时 B 站 CDN 一律 403。这组头只给播放后端用，与 API 请求的
-/// [`anonymous_context`] 不是一套（那边是 Dart 的 UA）。
+/// [`anonymous_context`] 不是一套（那边是基线 `BaseOptions` 的 UA）。
 #[must_use]
 pub fn media_headers() -> bili_domain::player::MediaHeaders {
     bili_domain::player::MediaHeaders {
@@ -191,7 +186,7 @@ pub fn parse_spi(body: &str) -> Result<(String, String), bili_domain::error::Dom
     }
 }
 
-/// 未登录、只读请求的上下文：与 Flutter 宿主对匿名账号传进来的头逐条一致
+/// 未登录、只读请求的上下文：与基线对匿名账号传进来的头逐条一致
 /// （`RustRequest.headersFor(AnonymousAccount)`）。
 ///
 /// 不带 cookie：匿名会话的 `buvid3` / `buvid4` 由宿主用 [`parse_spi`] 取到后

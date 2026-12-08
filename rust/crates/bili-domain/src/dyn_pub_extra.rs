@@ -3,8 +3,8 @@
 //!
 //! 请求在 `bili_api::dyn_list::fetch_mention`（#488）、
 //! `bili_api::dynamic::{fetch_topic_pub_search, fetch_vote_info, send_save_vote,
-//! fetch_reserve_info, send_create_reserve, send_update_reserve}`；这里是两个
-//! 宿主都要做、又不属于协议的那几样决定：
+//! fetch_reserve_info, send_create_reserve, send_update_reserve}`；这里是宿主要做、
+//! 又不属于协议的那几样决定：
 //!
 //! - **@ 提及**：插进正文的样子（`@昵称 `，[`at_token`]）；纯文本输入框里
 //!   刚敲了一个 `@` 就弹出选人、选好替换掉那个 `@`（[`typed_at`]、
@@ -21,10 +21,6 @@
 //!
 //! 选话题只是搜索 + 点选，没有要下沉的判定（一行的「浏览 · 讨论」用
 //! `bili_core::display_format::count`）。
-//!
-//! Flutter 的投票页 / 预约页经 FRB 用 [`vote_can_create`]、
-//! [`vote_choice_after_remove`]、[`pick_time_ok`]、[`reserve_can_create`]、
-//! [`limits`]；@ 与投票插进正文由它自己的富文本编辑器做，规则同这里。
 
 use crate::dyn_compose::{Token, segment};
 use crate::dyn_publish::{EditItem, EditKind};
@@ -52,29 +48,6 @@ pub const RESERVE_DEFAULT_HOUR: u32 = 20;
 pub const VOTE_DEFAULT_DAYS: i64 = 1;
 /// 新插一个投票时先插的一段字（基线 `onInsertText('我发起了一个投票')`）。
 pub const VOTE_LEAD_TEXT: &str = "我发起了一个投票";
-
-/// 宿主输入框要的几个上限（FRB 导出给 Flutter 的输入框限长）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Limits {
-    pub vote_title: usize,
-    pub vote_desc: usize,
-    pub vote_option: usize,
-    pub vote_options_max: usize,
-    pub reserve_title: usize,
-    pub pick_max_days: i64,
-}
-
-#[must_use]
-pub fn limits() -> Limits {
-    Limits {
-        vote_title: VOTE_TITLE_MAX,
-        vote_desc: VOTE_DESC_MAX,
-        vote_option: VOTE_OPTION_MAX_CHARS,
-        vote_options_max: VOTE_OPTIONS_MAX,
-        reserve_title: RESERVE_TITLE_MAX,
-        pick_max_days: PICK_MAX_DAYS,
-    }
-}
 
 /// 按字符截到 `max`（输入框的限长；Slint 的 LineEdit 没有 maxLength）。
 #[must_use]
@@ -497,6 +470,5 @@ mod tests {
         assert!(!pick_date_ok(91));
         assert!(!pick_date_ok(-1));
         assert_eq!(clamp_chars("一二三四五", 3), "一二三");
-        assert_eq!(limits().vote_options_max, 20);
     }
 }

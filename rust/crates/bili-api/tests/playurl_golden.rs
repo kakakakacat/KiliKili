@@ -1,16 +1,13 @@
 //! playurl 请求构造的 golden 对照测试。
 //!
-//! fixture 由 Dart 基线产出（`tool/fixture-gen/playurl_fixture.dart`），
+//! fixture 由基线产出（`v0.1.0:tool/fixture-gen/playurl_fixture.dart`），
 //! 逐项对照**完整查询串**与签名，而不只是签名：风控参数的作用正是让请求
 //! 看起来像网页播放器，少一个参数不会报错，只会换来降级的清晰度或一个
 //! 普通业务错误码。
 //!
-//! 重新生成 fixture：
-//! ```sh
-//! dart tool/fixture-gen/playurl_fixture.dart \
-//!   > rust/crates/bili-api/tests/fixtures/playurl.json
-//! ```
-//! 上游改了参数组装，重新生成后本测试会红，差异即暴露（ADR-008）。
+//! 生成脚本已删除（#454），重新生成需检出 `v0.1.0`，在那里把
+//! `tool/fixture-gen/playurl_fixture.dart` 的输出写进
+//! `rust/crates/bili-api/tests/fixtures/playurl.json`。
 
 // 测试中 expect 是正确做法：fixture 损坏时就该崩掉并指出原因。
 #![allow(clippy::expect_used)]
@@ -133,7 +130,7 @@ fn requests_match_baseline() {
 
         assert_eq!(
             prepared.query, expected,
-            "用例 `{}` 的查询参数与 Dart 基线不一致",
+            "用例 `{}` 的查询参数与基线不一致",
             case.name
         );
     }

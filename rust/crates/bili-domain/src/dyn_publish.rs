@@ -1,6 +1,6 @@
 //! 发布 / 转发 / 编辑动态的请求体组装（issue #489，EPIC #353 模块 7）。
 //!
-//! 基线在 `lib/http/dynamics.dart` 的 `createDynamic` / `editDyn` 里就地拼
+//! 基线在 `v0.1.0:lib/http/dynamics.dart` 的 `createDynamic` / `editDyn` 里就地拼
 //! `dyn_req`，正文节点在 `common_rich_text_pub_page.dart` 的
 //! `getRichContent` 与转发页的 `getRepostContent` 里拼。这几样都是
 //! 「协议没写死、两端必须一致」的决定，收在这里：

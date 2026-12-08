@@ -1,4 +1,5 @@
-//! 从 Flutter 导出文件导入（`lib/utils/config_archive.dart`）。
+//! 登录信息文件导入（格式沿用基线 `v0.1.0:lib/utils/config_archive.dart`，关于页
+//! 导出的就是这份，见 [`crate::backup`]）。
 //!
 //! - `account.json`：`jsonEncode(Accounts.account.toMap())`，即
 //!   `{ "<DedeUserID>": LoginAccount.toJson() }`，每个值形如
@@ -15,7 +16,7 @@
 //!    （基线 `putAll` 按主键覆盖）。
 //! 3. **导入的槽位优先**：导入账号占了的槽位，从其余账号身上摘掉；导入的
 //!    几个账号之间争同一槽位时，排在后面的胜（与基线 `refresh` 遍历时后者
-//!    覆盖前者一致）。基线不摘，于是 Hive 里可能有两个账号都记着「主账号」、
+//!    覆盖前者一致）。基线不摘，于是基线存储里可能有两个账号都记着「主账号」、
 //!    谁胜取决于遍历顺序；这里落盘前就规整掉。
 //! 4. **幂等**：同一份文件导入两次，结果与导入一次相同（测试钉住）。
 
@@ -52,11 +53,8 @@ pub struct ImportReport {
 }
 
 /// 把 `account.json` 并进 `creds`。失败时 `creds` 不变。
-pub fn import_flutter_accounts(
-    creds: &mut Credentials,
-    json: &str,
-) -> Result<ImportReport, ImportError> {
-    let incoming = parse_flutter_accounts(json)?;
+pub fn import_accounts(creds: &mut Credentials, json: &str) -> Result<ImportReport, ImportError> {
+    let incoming = parse_accounts(json)?;
     let mut report = ImportReport::default();
     let mut claimed: BTreeSet<AccountType> = BTreeSet::new();
     // 后面的胜：倒着走，先到者占住槽位，前面的再遇到就摘掉。
@@ -83,10 +81,7 @@ pub fn import_flutter_accounts(
 
 /// 从 `setting.json` 取设备 buvid 写进 `creds`。文件里没有这一项时返回
 /// `Ok(false)`、不改动；有但不合法时报错。
-pub fn import_flutter_device_buvid(
-    creds: &mut Credentials,
-    json: &str,
-) -> Result<bool, ImportError> {
+pub fn import_device_buvid(creds: &mut Credentials, json: &str) -> Result<bool, ImportError> {
     let value: Value = serde_json::from_str(json).map_err(|e| ImportError::Json(e.to_string()))?;
     let Value::Object(map) = value else {
         return Err(ImportError::NotAnObject);
@@ -108,7 +103,7 @@ pub(crate) fn is_plausible_buvid(b: &str) -> bool {
 }
 
 /// 解析并校验整份 `account.json`，按文件里的顺序返回。
-fn parse_flutter_accounts(json: &str) -> Result<Vec<Account>, ImportError> {
+fn parse_accounts(json: &str) -> Result<Vec<Account>, ImportError> {
     let value: Value = serde_json::from_str(json).map_err(|e| ImportError::Json(e.to_string()))?;
     let Value::Object(map) = value else {
         return Err(ImportError::NotAnObject);
@@ -179,7 +174,7 @@ fn parse_one(obj: &Map<String, Value>) -> Result<Account, String> {
 mod tests {
     use super::*;
 
-    fn flutter_account(mid: &str, types: &str) -> String {
+    fn account_entry(mid: &str, types: &str) -> String {
         format!(
             r#""{mid}": {{"cookies": {{"DedeUserID": "{mid}", "SESSDATA": "s{mid}",
             "bili_jct": "j{mid}", "buvid3": "b{mid}infoc"}}, "accessKey": "a{mid}",
@@ -190,11 +185,11 @@ mod tests {
     #[test]
     fn bad_entries_reject_the_whole_import() {
         let mut creds = Credentials::default();
-        let good = flutter_account("1", "0");
+        let good = account_entry("1", "0");
         let cases = [
             format!("{{{good}, \"2\": 3}}"),
-            format!("{{{good}, {}}}", flutter_account("2", "4")),
-            format!("{{{good}, \"3\": {}}}", &flutter_account("2", "")[5..]),
+            format!("{{{good}, {}}}", account_entry("2", "4")),
+            format!("{{{good}, \"3\": {}}}", &account_entry("2", "")[5..]),
             format!(r#"{{{good}, "2": {{"cookies": {{"DedeUserID": 2}}}}}}"#),
             format!(r#"{{{good}, "2": {{"cookies": {{"SESSDATA": "x"}}}}}}"#),
             format!(r#"{{{good}, "2": {{"cookies": {{"DedeUserID": "2"}}, "type": "0"}}}}"#),
@@ -203,7 +198,7 @@ mod tests {
         ];
         for case in cases {
             assert!(
-                import_flutter_accounts(&mut creds, &case).is_err(),
+                import_accounts(&mut creds, &case).is_err(),
                 "应报错：{case}"
             );
             assert_eq!(creds, Credentials::default(), "失败后不该有改动：{case}");
@@ -213,22 +208,22 @@ mod tests {
     #[test]
     fn imported_slots_win_and_are_taken_from_others() {
         let mut creds = Credentials::default();
-        import_flutter_accounts(
+        import_accounts(
             &mut creds,
             &format!(
                 "{{{}, {}}}",
-                flutter_account("1", "0, 1"),
-                flutter_account("2", "2")
+                account_entry("1", "0, 1"),
+                account_entry("2", "2")
             ),
         )
         .unwrap();
         // 再导一份：账号 3 抢主账号，账号 2 被替换且换成取流。
-        let report = import_flutter_accounts(
+        let report = import_accounts(
             &mut creds,
             &format!(
                 "{{{}, {}}}",
-                flutter_account("2", "3"),
-                flutter_account("3", "0")
+                account_entry("2", "3"),
+                account_entry("3", "0")
             ),
         )
         .unwrap();
@@ -249,12 +244,12 @@ mod tests {
     #[test]
     fn later_entry_wins_inside_one_file() {
         let mut creds = Credentials::default();
-        import_flutter_accounts(
+        import_accounts(
             &mut creds,
             &format!(
                 "{{{}, {}}}",
-                flutter_account("1", "0"),
-                flutter_account("2", "0")
+                account_entry("1", "0"),
+                account_entry("2", "0")
             ),
         )
         .unwrap();
@@ -265,8 +260,8 @@ mod tests {
     #[test]
     fn device_buvid_from_settings() {
         let mut creds = Credentials::default();
-        assert!(!import_flutter_device_buvid(&mut creds, r#"{"other": 1}"#).unwrap());
-        assert!(import_flutter_device_buvid(&mut creds, r#"{"buvid": "XYABC"}"#).unwrap());
+        assert!(!import_device_buvid(&mut creds, r#"{"other": 1}"#).unwrap());
+        assert!(import_device_buvid(&mut creds, r#"{"buvid": "XYABC"}"#).unwrap());
         assert_eq!(
             creds
                 .anonymous
@@ -277,7 +272,7 @@ mod tests {
         );
         for bad in [r#"{"buvid": ""}"#, r#"{"buvid": 1}"#, r#"{"buvid": "a b"}"#] {
             assert_eq!(
-                import_flutter_device_buvid(&mut creds, bad),
+                import_device_buvid(&mut creds, bad),
                 Err(ImportError::BadDeviceBuvid)
             );
         }

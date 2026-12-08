@@ -1,8 +1,8 @@
 import { PullToRefresh } from "pull_to_refresh.slint";
 import { HeaderCollapse, PinnedHeader } from "scroll_header.slint";
 import { TabPager, TabStrip } from "tab_swipe.slint";
-// 视频详情页骨架（RFC §7.2 模块 3，#369），对照 Flutter 的
-// `lib/pages/video/introduction/ugc/`（简介面板）与 `related/`（相关推荐）。
+// 视频详情页骨架（RFC §7.2 模块 3，#369），对照基线的
+// `v0.1.0:lib/pages/video/introduction/ugc/`（简介面板）与 `related/`（相关推荐）。
 //
 // 本单只到「看得见」：播放区先放封面占位，播放器另一单（#370）接进来后在
 // 这里汇合；点赞 / 投币只显示计数（写操作另开单）；收藏可点（#427，
@@ -11,7 +11,7 @@ import { TabPager, TabStrip } from "tab_swipe.slint";
 // 评论在「评论」标签里，见 reply_list.slint）。
 //
 // 布局：宽窗口（≥ 960）左右两栏——左边播放区 + 简介，右边相关推荐，与
-// Flutter 桌面横屏一致；窄窗口一栏，相关推荐排在简介下面。960 是纯布局
+// 基线桌面横屏一致；窄窗口一栏，相关推荐排在简介下面。960 是纯布局
 // 断点，留在宿主。
 //
 // 字怎么写（计数、日期、时长、简介拼接）都在 Rust（bili_core::display_format），

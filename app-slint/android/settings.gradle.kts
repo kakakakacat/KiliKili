@@ -3,7 +3,7 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 plugins {
-    // 与 Flutter 外壳（android/settings.gradle.kts）同一版 AGP。
+    // AGP 版本按需单独升级。
     id("com.android.application") version "9.1.0" apply false
 }
 rootProject.name = "kilikili-slint"

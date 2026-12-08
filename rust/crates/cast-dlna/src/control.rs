@@ -12,7 +12,7 @@ use crate::soap::{self, PositionInfo, TransportInfo};
 /// 与基线 `DLNAHttp._timeout` 一致。
 const TIMEOUT: Duration = Duration::from_secs(15);
 
-/// 基线是 Dart `HttpClient` 发的，带它的默认 UA。各家电视按 UA 分支的不多，
+/// 基线是 `HttpClient` 发的，带它的默认 UA。各家电视按 UA 分支的不多，
 /// 但没有设备可测，宁可让请求面与跑过实测的基线一致。
 const USER_AGENT: &str = "Dart/3.6 (dart:io)";
 
@@ -156,7 +156,7 @@ impl DlnaClient {
     ///
     /// 暂停上一台**不等结果、不报错**，与基线（`_lastDevice?.pause()` 不
     /// await）一致：上一台可能已经关机或离开局域网，不该因此投不出去。
-    /// 换设备时停不停旧的是两端都要一致的决定，所以放在这里而不是宿主。
+    /// 换设备时停不停旧的是换宿主也不该变的决定，所以放在这里而不是宿主。
     ///
     /// # Errors
     /// 只报目标设备的失败。

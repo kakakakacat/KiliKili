@@ -1,18 +1,17 @@
-// 视频封面卡片，对应 Flutter 的 `CoverScrimCard`（经 `VideoCardH` 用在热门）。
+// 视频封面卡片，对应基线的 `CoverScrimCard`（经 `VideoCardH` 用在热门）。
 //
-// 与 Flutter 版**刻意不同**的两处，都是 Slint 的 Text 做不到同样的排版：
+// 与基线**刻意不同**的两处，都是 Slint 的 Text 做不到同样的排版：
 //
-// 1. UP 主名胶囊与标题「连成一段文字」：Flutter 用 TextSpan 把胶囊当成行内
+// 1. UP 主名胶囊与标题「连成一段文字」：基线用 TextSpan 把胶囊当成行内
 //    元素；Slint 的 Text 没有行内元素，这里把胶囊叠在左上角，再用全角空格把
 //    标题首行顶开（空格串由 Rust 按胶囊宽度给，见 `CardText.indent`）。
-// 2. 右下角日期：Flutter 只让最后一行变窄；这里把日期放在第二行右端，
+// 2. 右下角日期：基线只让最后一行变窄；这里把日期放在第二行右端，
 //    标题两行都让出日期的宽度。
 //
 // 3. 外观分两档（#346，见 Theme.flat）：无卡片档去掉卡片底与投影，封面自带
-//    圆角、文字与封面左缘对齐、悬停时外扩一圈浅色底。Flutter 的
+//    圆角、文字与封面左缘对齐、悬停时外扩一圈浅色底。基线的
 //    `CoverScrimCard` 全平台都是卡片；这是有意的差异（RFC-0001：保留功能
-//    优先于界面一致，差异记录在案、回归时验收），Flutter 那边不跟着改——它
-//    随 Slint 迁移整体换掉，改它只会多一处与上游同步的冲突。
+//    优先于界面一致，差异记录在案、回归时验收）。
 //
 // 长按菜单、观看进度不在 #334 的范围（见 #334「不在本 EPIC」）。点击进
 // 详情页（#369）：卡片带着 BV 号，空串表示这张卡暂时没有去处（直播、番剧）。
@@ -34,7 +33,7 @@ export struct VideoCard {
     follow-stat: bool,
     // 封面左下角的角标：推荐理由或番剧标签（VideoCardV 的 `_meta`）。
     badge: string,
-    // 封面右下角的标签（「合作」「充电专属」，Flutter `VideoCardH` 的
+    // 封面右下角的标签（「合作」「充电专属」，基线 `VideoCardH` 的
     // PBadge）；充电专属用警示色。
     corner: string,
     corner-error: bool,
@@ -87,7 +86,7 @@ export component CoverCard inherits Rectangle {
     callback tapped();
     // `item.menu` 时右下角 ⋮ 被点（#576）。
     callback more();
-    // ⋮ 按钮占的宽度（日期挨在它左边，同 Flutter 的 trailing）。
+    // ⋮ 按钮占的宽度（日期挨在它左边，同基线的 trailing）。
     property <length> more-w: item.menu ? 24px : 0px;
     // 文字离卡片左右缘的距离：无卡片档与封面左缘对齐。
     property <length> inset: flat ? 0px : 8px;
@@ -126,7 +125,7 @@ export component CoverCard inherits Rectangle {
             image-fit: cover;
         }
 
-        // 角标。Flutter 是压在一条取封面主色的遮罩上（`cover_scrim`）；这里先
+        // 角标。基线是压在一条取封面主色的遮罩上（`cover_scrim`）；这里先
         // 用半透明深色底，取色随遮罩一起做。
         if !skeleton && item.badge != "": Rectangle {
             x: 6px;

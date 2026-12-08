@@ -112,7 +112,7 @@ pub enum PlaybackEvent {
     Closed,
 }
 
-/// 后端事件接收端。具体传输可以是 Dart Stream、Rust channel 或平台回调。
+/// 后端事件接收端。具体传输可以是 Rust channel 或平台回调。
 /// 适配器应先合并高频 position，再通过此接口发送权威快照。
 pub trait PlayerEventSink: Send {
     fn emit(&mut self, event: Stamped<PlaybackEvent>);

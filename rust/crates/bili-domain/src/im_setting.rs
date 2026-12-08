@@ -1,6 +1,6 @@
 //! 私信会话设置页（「聊天设置」）的规则（#558，EPIC #354 模块 8）。
 //!
-//! 对应 Flutter `WhisperLinkSettingController` / `WhisperLinkSettingPage`：
+//! 对应基线 `WhisperLinkSettingController` / `WhisperLinkSettingPage`：
 //! 三个开关（接收消息推送、置顶聊天、消息免打扰）与「加入黑名单」各自
 //! 显示成什么、点了发什么、要不要先确认、成功后状态怎么改。宿主只管发请求
 //! 与摆界面。

@@ -1,5 +1,5 @@
-//! 设置搜索（#629，对应 Flutter `SettingsSearchPage`，
-//! lib/pages/settings_search/view.dart）的匹配规则与搜索范围。
+//! 设置搜索（#629，对应基线 `SettingsSearchPage`，
+//! v0.1.0:lib/pages/settings_search/view.dart）的匹配规则与搜索范围。
 //!
 //! 标题、副标题是界面文案，由宿主按当前设置算好传进来（AGENTS.md §2）；这里只
 //! 定「搜哪几个分类、按什么顺序、怎么算命中」：

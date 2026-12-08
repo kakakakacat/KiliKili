@@ -11,29 +11,29 @@
 //! 因此本 crate **不依赖 `bili-api`**（dev-dependency 除外，golden 测试
 //! 需要用它解 fixture 字节），入参是 `bili_domain::danmaku` 的实体。
 //!
-//! ## 跨 FFI 的形状（issue #42 的主要决策，见 ADR-010）
+//! ## 宿主取弹幕的形状（issue #42 的主要决策，见 ADR-010）
 //!
-//! 不把整段弹幕序列化后交给 Dart。一个热门视频的单个分段有数千条，
-//! 序列化加 Dart 侧反序列化比基线直接用 protobuf.dart 解还慢——基线
-//! 已经为此在 256 KiB 以上切 isolate。正确的形状是：
+//! 不把整段弹幕交给宿主。这个形状是迁移期定的：一个热门视频的
+//! 单个分段有数千条，序列化后跨 FFI 交给基线再反序列化，比基线直接用
+//! protobuf 库解还慢。Slint 宿主没有 FFI 了，形状照旧，因为宿主每帧
+//! 只该碰几条：
 //!
 //! - Rust 持有已解码、已过滤、已分桶的分段（[`session::DanmakuSession`]）
-//! - Dart 按播放进度取**一桶**（100ms），每次只过几条
+//! - 宿主按播放进度取**一桶**（100ms），每次只过几条
 //!
-//! 这正是 RFC §2.2 的「粗粒度接口与批处理，避免每帧 / 每条弹幕跨 FFI」。
+//! 这正是 RFC §2.2 的「粗粒度接口与批处理」。
 //!
 //! ## 与基线的等价性
 //!
-//! 拿到桶之后放哪一轨、怎么动见 [`layout`]（issue #380，Slint 宿主用）。
+//! 拿到桶之后放哪一轨、怎么动见 [`layout`]（issue #380）。
 //!
-//! 引擎的每一步都对着 `lib/pages/danmaku/controller.dart` 的
+//! 引擎的每一步都对着 `v0.1.0:lib/pages/danmaku/controller.dart` 的
 //! `handleDanmaku` 写，顺序见 [`engine`] 的模块文档。等价性由两层测试
 //! 钉住：各模块的单测说明「为什么是这个行为」，`tests/engine_golden.rs`
 //! 用基线自己跑出来的 golden 说明「确实是这个行为」。
 //!
-//! 唯一**不**等价的地方是正则：Dart `RegExp` 与 Rust `regex` 的语法和
-//! 语义不是一个集合。处理办法是只接受两端相同的子集，其余拒绝并让整条
-//! 路径降级回 Dart，见 [`rule`]。
+//! 唯一**不**等价的地方是正则：基线 `RegExp` 与 Rust `regex` 的语法和
+//! 语义不是一个集合。处理办法是只接受两端相同的子集，其余拒绝，见 [`rule`]。
 
 pub mod cursor;
 pub mod engine;

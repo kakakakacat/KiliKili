@@ -1,7 +1,7 @@
 //! UP 主空间的「动态」标签、「我的动态」页与空间搜索的动态结果（#499，EPIC #353
 //! 模块 7）。
 //!
-//! 对应 Flutter `MemberDynamicsPage` / `MemberDynamicsController`（空间标签与
+//! 对应基线 `MemberDynamicsPage` / `MemberDynamicsController`（空间标签与
 //! 「我的」页进去的「我的动态」是同一个页面，后者带标题栏）和
 //! `MemberSearchChildController` 的动态那一半。取数、过滤、整页被滤光时续取都在
 //! `bili_api::dyn_read::{fetch_space, fetch_space_search}`（#486）；卡片借
@@ -16,8 +16,7 @@
 //! - **我的动态**：每次进来都重取（基线每次 `Get.toNamed` 新建控制器）。
 //! - **翻页**：`offset` 续取。到底：`has_more == false`、服务端没给 `offset`（基线
 //!   记成 `-1`），或翻到空页。首屏失败或为空先自动重试（#376）。到底的判定与
-//!   关注动态流（`dyn_feed.rs`）同在宿主：Flutter 这几处还吃 Dart 的
-//!   `DynamicItemModel`，随卡片改接 FRB 时一起下沉。
+//!   关注动态流（`dyn_feed.rs`）同在宿主，待下沉 Rust。
 //! - **空间搜索**：搜索框提交时视频与动态一起重取（基线 `submit` 两个控制器都
 //!   `onReload`）。页号从 1 起每页加一，`offset` 原样传回；到底另看
 //!   `space_rules::space_search_is_end(总数, 已有条数)`。标签上的数是这一页的

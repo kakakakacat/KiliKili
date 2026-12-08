@@ -1,16 +1,15 @@
-//! BV 号 ↔ av 号对照 Dart 基线（ADR-008 决策三）。
+//! BV 号 ↔ av 号对照基线（ADR-008 决策三）。
 //!
-//! 期望值由 `tool/fixture-gen/bvid_fixture.dart` 产出，该脚本逐字复制
-//! `lib/utils/id_utils.dart`。本测试只负责复现，不负责定义正确。
+//! 期望值由 `v0.1.0:tool/fixture-gen/bvid_fixture.dart` 产出，该脚本逐字复制
+//! `v0.1.0:lib/utils/id_utils.dart`。本测试只负责复现，不负责定义正确。
 //!
 //! 为什么这一面值得一份 golden：BV 号是服务端定义的一种 av 号编码，算错
 //! 一位不会报错，只会让请求指向**另一个稿件**——写操作上那意味着点赞、
 //! 投币落到别人头上。
 //!
-//! 重新生成：
-//! ```sh
-//! dart tool/fixture-gen/bvid_fixture.dart > rust/crates/bili-protocol/tests/fixtures/bvid.json
-//! ```
+//! 生成脚本已删除（#454），重新生成需检出 `v0.1.0`，在那里把
+//! `tool/fixture-gen/bvid_fixture.dart` 的输出写进
+//! `rust/crates/bili-protocol/tests/fixtures/bvid.json`。
 
 // 测试里 expect 是正确做法：前提不成立时就该崩掉并指出原因。
 #![allow(clippy::expect_used)]
@@ -50,7 +49,7 @@ fn fixture_matches_the_protocol_version() {
 }
 
 #[test]
-fn bv_to_av_matches_the_dart_baseline() {
+fn bv_to_av_matches_the_baseline() {
     for case in load().cases {
         assert_eq!(
             bili_protocol::bvid::bv_to_av(&case.bvid),
@@ -63,7 +62,7 @@ fn bv_to_av_matches_the_dart_baseline() {
 }
 
 #[test]
-fn av_to_bv_matches_the_dart_baseline() {
+fn av_to_bv_matches_the_baseline() {
     for case in load().cases {
         assert_eq!(
             bili_protocol::bvid::av_to_bv(case.aid).as_deref(),

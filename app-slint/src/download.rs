@@ -45,9 +45,6 @@ pub mod update;
 /// 正在缓存页，随 #650）。
 const CACHE_PLAY_INFO_KEY: &str = "cachePlayInfo";
 
-/// Flutter 0.1.0 的应用标识：它的应用支持目录按这个取名。
-const FLUTTER_APP_ID: &str = "io.github.kakacat.kilikili";
-
 crate::ui_local::ui_local! {
     static STORE: RefCell<Option<Rc<Store>>> = const { RefCell::new(None) };
     static ENGINE: RefCell<Option<Host>> = const { RefCell::new(None) };
@@ -339,48 +336,14 @@ fn store() -> Option<Rc<Store>> {
     STORE.with(|s| s.borrow().clone())
 }
 
-/// 默认下载目录：桌面与 iOS 在应用支持目录；Android 在应用专属的外部文件
-/// 目录（基线 `getExternalStorageDirectory()`，#448）。
+/// 默认下载目录：桌面与 iOS 在应用数据目录的 `KiliKili/` 下（与设置、凭据
+/// 同处）；Android 在应用专属的外部文件目录（基线 `getExternalStorageDirectory()`，
+/// #448）。
 pub(crate) fn default_root() -> Option<PathBuf> {
     if cfg!(target_os = "android") {
         android_external_files_dir().map(|d| d.join(rules::DOWNLOAD_DIR))
     } else {
-        flutter_support_dir().map(|d| d.join(rules::DOWNLOAD_DIR))
-    }
-}
-
-/// Flutter 0.1.0 的应用支持目录（`path_provider` 的
-/// `getApplicationSupportDirectory`）。Hive 数据（#451，`legacy_import.rs`）
-/// 在它下面；Android 的下载目录另在应用专属外部存储。
-///
-/// - macOS：Flutter 版是沙盒应用，目录在它的容器里；
-/// - Windows：`%APPDATA%\<CompanyName>\<ProductName>`（`windows/runner/Runner.rc`）；
-/// - Linux：`$XDG_DATA_HOME/<APPLICATION_ID>`；
-/// - Android / iOS：只读当前应用的私有目录。正式包沿用 Flutter 的应用 ID /
-///   bundle ID 后，这就是原目录；`.slint` 测试包读不到旧包目录。
-pub(crate) fn flutter_support_dir() -> Option<PathBuf> {
-    let env = |k: &str| {
-        std::env::var_os(k)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    if cfg!(target_os = "windows") {
-        env("APPDATA").map(|d| d.join(FLUTTER_APP_ID).join("kilikili"))
-    } else if cfg!(target_os = "macos") {
-        env("HOME").map(|h| {
-            h.join("Library/Containers")
-                .join(FLUTTER_APP_ID)
-                .join("Data/Library/Application Support")
-                .join(FLUTTER_APP_ID)
-        })
-    } else if cfg!(target_os = "android") {
-        crate::store::data_dir()
-    } else if cfg!(target_os = "ios") {
-        env("HOME").map(|h| h.join("Library/Application Support"))
-    } else {
-        env("XDG_DATA_HOME")
-            .or_else(|| env("HOME").map(|h| h.join(".local/share")))
-            .map(|d| d.join(FLUTTER_APP_ID))
+        crate::store::data_dir().map(|d| d.join("KiliKili").join(rules::DOWNLOAD_DIR))
     }
 }
 

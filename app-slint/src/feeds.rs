@@ -1,7 +1,7 @@
 //! 首页的列表标签：直播（#342）、热门（#335）、推荐（#336）、分区（#340）。取数、分页、
 //! 把结果搬上 UI 线程。
 //!
-//! 接口、解析、过滤都是现成的 Rust（Flutter 走的也是它们）：
+//! 接口、解析、过滤都是现成的 Rust（基线走的也是它们）：
 //! 热门是 `bili_api::video_feed::fetch_hot`，推荐是
 //! `bili_api::video_rcmd::fetch`（含「攒够一屏」），分区是
 //! `video_feed::fetch_rank` / `pgc::fetch_rank`，分区表是
@@ -45,7 +45,7 @@ use crate::{
     RcmdFeed, VideoCard,
 };
 
-/// 热门每页条数。与 Flutter 的 `HotController`（`ps: 20`）一致。
+/// 热门每页条数。与基线的 `HotController`（`ps: 20`）一致。
 const HOT_PAGE_SIZE: i64 = 20;
 
 /// 「已关注的 UP 主不受过滤」（基线 `Pref.exemptFilterForFollowed`）。推荐来源、
@@ -55,7 +55,7 @@ const KEY_EXEMPT_FOLLOWED: &str = "exemptFilterForFollowed";
 const KEY_SAVE_LAST_DATA: &str = "enableSaveLastData";
 
 /// 首屏等页面上报「一屏放几张」最多等多久，超时就按单次请求处理。与
-/// Flutter `RcmdController._capacityWait` 一致。
+/// 基线 `RcmdController._capacityWait` 一致。
 const CAPACITY_WAIT: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +77,7 @@ struct Feed {
 }
 
 /// 直播页除列表之外的状态：选了哪个分区、哪个排序，封面还是首帧。
-/// 对应 Flutter `LiveController` 的 areaIndex / areaId / sortType 那几个字段。
+/// 对应基线 `LiveController` 的 areaIndex / areaId / sortType 那几个字段。
 #[derive(Default)]
 struct LiveSel {
     /// 顶部分区入口（不含打头的「推荐」）。
@@ -151,9 +151,9 @@ struct LiveQuery {
     /// `None` 是「推荐」（首页推荐接口），否则是分区二级列表。
     area: Option<AreaIds>,
     sort_type: Option<String>,
-    /// 分区模式下刷新时顺带重取顶部入口（Flutter `onRefresh` → `queryTop`）。
+    /// 分区模式下刷新时顺带重取顶部入口（基线 `onRefresh` → `queryTop`）。
     refresh_top: bool,
-    /// 换了分区或排序：新列表回来后回到顶部（Flutter `_jumpToListTop`）。
+    /// 换了分区或排序：新列表回来后回到顶部（基线 `_jumpToListTop`）。
     to_top: bool,
 }
 
@@ -552,7 +552,7 @@ fn retry(kind: Kind) {
     }
 }
 
-/// 页面上报新的一屏容量（Flutter `RcmdController.updateScreenCapacity`）：
+/// 页面上报新的一屏容量（基线 `RcmdController.updateScreenCapacity`）：
 /// 首次上报时发出首屏；之后变大且列表不够一屏时补满，结果追加在末尾。
 fn report_capacity(capacity: usize) {
     enum Next {
@@ -623,10 +623,10 @@ fn window() -> Option<AppWindow> {
     with_state(|s| s.window.clone()).and_then(|w| w.upgrade())
 }
 
-/// 选中顶部第 i 个分区入口（0 是「推荐」）。对应 Flutter `onSelectArea`：
+/// 选中顶部第 i 个分区入口（0 是「推荐」）。对应基线 `onSelectArea`：
 /// 排序回到默认、清掉旧的排序标签，重取，回来后回到顶部。
 ///
-/// Flutter 在加载中会直接忽略这次点击（`if (isLoading) return`，怕
+/// 基线在加载中会直接忽略这次点击（`if (isLoading) return`，怕
 /// areaIndex 与在飞的请求对不上）；这边的刷新会作废在飞的请求（见
 /// `Pager` 的模块文档），所以不需要忽略。
 fn select_live_area(i: i32) {
@@ -654,7 +654,7 @@ fn select_live_area(i: i32) {
     refresh_with(Kind::Live, true);
 }
 
-/// 选中第 i 个排序标签（Flutter `onSelectTag`）。
+/// 选中第 i 个排序标签（基线 `onSelectTag`）。
 fn select_live_tag(i: i32) {
     let Ok(row) = usize::try_from(i) else { return };
     let ok = with_state(|s| {
@@ -675,7 +675,7 @@ fn select_live_tag(i: i32) {
     refresh_with(Kind::Live, true);
 }
 
-/// 封面 / 首帧切换（Flutter `showFirstFrame`）：换掉每张卡的封面地址，重新
+/// 封面 / 首帧切换（基线 `showFirstFrame`）：换掉每张卡的封面地址，重新
 /// 取图。旧图留着直到新图回来，免得整页闪一下灰。
 fn toggle_first_frame() {
     let Some((first_frame, urls, model, rt, covers)) = with_state(|s| {
@@ -844,7 +844,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
         Kind::Rank(i) => {
             let zone = rank_zone::ZONES.get(i).ok_or("没有这个分区")?;
             let mixin_key = anon.mixin_key.as_deref().unwrap_or_default();
-            // 两种排行榜都要 WBI 签名；拿不到 key 就别发（同 Flutter 的
+            // 两种排行榜都要 WBI 签名；拿不到 key 就别发（同基线的
             // `RustVideoFeed.rank` / `RustPgc.rank`）。
             if mixin_key.is_empty() {
                 return Err("WBI 签名密钥获取失败".into());
@@ -909,7 +909,7 @@ async fn fetch_live(
     let (cards, hint, entrances, tags, follow) = match q.area {
         None => {
             let page = live::fetch_index(transport, &lctx, &id, job.ticket.page, false).await?;
-            // 首屏顺带带回顶部入口（Flutter `customHandleResponse` 的
+            // 首屏顺带带回顶部入口（基线 `customHandleResponse` 的
             // `isRefresh` 分支）；服务端没给时 Rust 已回落到内置表。
             let entrances = job.ticket.first.then(|| entrances_of(&page.area_entrance));
             // 「我的关注」同在首屏换（基线 `topState = Pair(res.follow, …)`）。
@@ -936,8 +936,8 @@ async fn fetch_live(
                     .map(|t| (t.name.clone().unwrap_or_default(), t.sort_type.clone()))
                     .collect()
             });
-            // 分区模式下刷新：顶部入口另取一次（Flutter `queryTop`）。在列表
-            // 之后串行取，失败了就保持旧入口——Flutter 也只在成功时更新。
+            // 分区模式下刷新：顶部入口另取一次（基线 `queryTop`）。在列表
+            // 之后串行取，失败了就保持旧入口——基线也只在成功时更新。
             let top = if q.refresh_top {
                 live::fetch_index(transport, &lctx, &id, 1, true).await.ok()
             } else {
@@ -1034,7 +1034,7 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
             (Outcome::Stale, _) => {}
             (Outcome::Replace, Ok(f)) if !job.top_up => {
                 let mut cards = f.cards.into_iter().map(to_card).collect::<Vec<_>>();
-                // 推荐刷新「保留上次数据」（Flutter `enableSaveLastData` 默认开，
+                // 推荐刷新「保留上次数据」（基线 `enableSaveLastData` 默认开，
                 // #378；设置页可关，#616）：新卡在前，旧卡接在后面；留多少由
                 // Rust 定（`video_rcmd::keep_last_count`）。旧卡带着已解码的
                 // 封面，不重下。
@@ -1059,9 +1059,9 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
             }
             (Outcome::FirstFailed, Err(e)) => {
                 // 已经有旧数据时（刷新失败）不把整页换成错误态，留着旧列表，
-                // 错误放到页脚——与 Flutter 下拉刷新失败只弹提示的观感一致。
+                // 错误放到页脚——与基线下拉刷新失败只弹提示的观感一致。
                 // 直播换了分区或排序时例外：旧列表是别的分区的，留着会让人
-                // 以为新分区就是这些，所以清掉、整页报错（Flutter 此时也是
+                // 以为新分区就是这些，所以清掉、整页报错（基线此时也是
                 // 整页 HttpError）。
                 if switched {
                     model.set_vec(Vec::new());
@@ -1116,8 +1116,8 @@ fn apply_live_extra(
 
     if let Some(list) = x.entrances {
         let ids: Vec<_> = list.iter().map(|(_, ids)| *ids).collect();
-        // 选着分区时按 id 在新入口里找回它（Flutter `queryTop` 的
-        // `indexWhere(...) + 1`）。找不到时 Flutter 会退回「推荐」高亮，而
+        // 选着分区时按 id 在新入口里找回它（基线 `queryTop` 的
+        // `indexWhere(...) + 1`）。找不到时基线会退回「推荐」高亮，而
         // 列表仍是分区的、下一页却去取推荐——这里改成**不换入口**，保持
         // 当前选择，免得出现那种对不上的状态。
         let area = match sel.area_ids() {
@@ -1139,7 +1139,7 @@ fn apply_live_extra(
 
     if let Some(tags) = x.tags {
         // 选过排序时把高亮落到它上面；服务端这次没给这个排序就都不高亮
-        // （Flutter 的 `indexWhere` 回 -1）。
+        // （基线的 `indexWhere` 回 -1）。
         let current = sel.sort_type.as_ref().map_or(0, |cur| {
             tags.iter()
                 .position(|(_, t)| t.as_ref() == Some(cur))
@@ -1291,7 +1291,7 @@ fn duration(d: Option<i64>) -> String {
 pub(crate) fn hot_card(item: &FeedVideoItem, (now, offset): (i64, i64)) -> CardData {
     // 角标：充电 > 合作 > 服务端给的 pgc_label。哪一类由 Rust 判
     // （`FeedVideoItem::badge_kind`），文案属界面（ADR-011 决策二），与
-    // Flutter 的 `HotVideoItemModel` 同一张表。
+    // 基线的 `HotVideoItemModel` 同一张表。
     let kind = item.badge_kind.as_deref();
     let corner = match kind {
         Some("charging") => "充电专属".to_owned(),
@@ -1301,7 +1301,7 @@ pub(crate) fn hot_card(item: &FeedVideoItem, (now, offset): (i64, i64)) -> CardD
     CardData {
         title: item.title.clone().unwrap_or_default(),
         up_name: item.owner.name.clone().unwrap_or_default(),
-        // 不公开的计数（服务端给字符串）不显示，与 Flutter 的 CoverTopInfoBar
+        // 不公开的计数（服务端给字符串）不显示，与基线的 CoverTopInfoBar
         // 跳过 null 一致。
         view: count(item.stat.view),
         danmaku: count(item.stat.danmaku),
@@ -1319,14 +1319,14 @@ pub(crate) fn hot_card(item: &FeedVideoItem, (now, offset): (i64, i64)) -> CardD
     }
 }
 
-/// PGC 排行榜卡片，对应 Flutter 的 `PgcRankCard`：封面上是播放数与追番数，
-/// 没有 UP 主；「更新到第几集」放在日期的位置（Flutter 的 `metaBuilder`
+/// PGC 排行榜卡片，对应基线的 `PgcRankCard`：封面上是播放数与追番数，
+/// 没有 UP 主；「更新到第几集」放在日期的位置（基线的 `metaBuilder`
 /// 也是占那一行的右侧）。
 fn pgc_rank_card(item: &PgcRankItem) -> CardData {
     CardData {
         title: item.title.clone().unwrap_or_default(),
         up_name: String::new(),
-        // 两个计数缺失时都是 0（基线 `?? 0`），照样显示，与 Flutter 一致。
+        // 两个计数缺失时都是 0（基线 `?? 0`），照样显示，与基线一致。
         view: display_format::count(item.view),
         danmaku: display_format::count(item.follow),
         duration: String::new(),
@@ -1341,7 +1341,7 @@ fn pgc_rank_card(item: &PgcRankItem) -> CardData {
     }
 }
 
-/// 推荐卡片，对应 Flutter 的 `VideoCardV`：日期只有 Web / 桌面端有，且用
+/// 推荐卡片，对应基线的 `VideoCardV`：日期只有 Web / 桌面端有，且用
 /// 紧凑格式；封面底部的角标是番剧标签或推荐理由。
 fn rcmd_card(item: &RcmdItem, (now, offset): (i64, i64)) -> CardData {
     let badge = if item.goto.as_deref() == Some("bangumi") {
@@ -1373,7 +1373,7 @@ fn rcmd_card(item: &RcmdItem, (now, offset): (i64, i64)) -> CardData {
     }
 }
 
-/// 直播卡片，对应 Flutter 的 `LiveCardVApp`：封面左上角是围观数（与
+/// 直播卡片，对应基线的 `LiveCardVApp`：封面左上角是围观数（与
 /// 播放数同一个图标，`CoverWatchedPill`），主播名胶囊 + 标题，信息行右侧是
 /// 分区名（`liveMeta`，占日期那一格）。封面地址在 `finish` 里按封面 / 首帧
 /// 填。
@@ -1472,7 +1472,7 @@ pub(crate) fn set_cover(model: &VecModel<VideoCard>, row: usize, url: &str, px: 
 /// 给 `CardText.indent` 用：返回能顶开 `width`（逻辑像素）的全角空格。
 ///
 /// 全角空格的宽度等于字号（14 px），个数取 `round(width / 14)`：向上取整时
-/// 胶囊后面会空出将近一个字，比 Flutter 版松得多。
+/// 胶囊后面会空出将近一个字，比基线松得多。
 pub fn indent(width: f32) -> SharedString {
     const EM: f32 = 14.0;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 胶囊宽度为正且很小

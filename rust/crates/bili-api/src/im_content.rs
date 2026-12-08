@@ -84,7 +84,7 @@ pub fn encode_picture(
         height.map_or(Value::Null, Value::from),
         width.map_or(Value::Null, Value::from),
         Value::from(image_type),
-        size.map_or(Value::Null, dart_double),
+        size.map_or(Value::Null, baseline_double),
     )
 }
 
@@ -195,9 +195,9 @@ pub fn encode_draw_back(msg_key: i64) -> String {
     msg_key.to_string()
 }
 
-/// Dart 的 `jsonEncode(double)` 总带小数点（`12.0`）；`serde_json` 对
-/// `f64` 也是这样写的，直接用即可。非有限值 Dart 会抛，这里写 `null`。
-fn dart_double(v: f64) -> Value {
+/// 基线的 `jsonEncode(double)` 总带小数点（`12.0`）；`serde_json` 对
+/// `f64` 也是这样写的，直接用即可。非有限值基线会抛，这里写 `null`。
+fn baseline_double(v: f64) -> Value {
     serde_json::Number::from_f64(v).map_or(Value::Null, Value::Number)
 }
 
@@ -217,7 +217,7 @@ fn non_empty(obj: &Obj, key: &str) -> Option<String> {
     opt_str(obj, key).filter(|s| !s.is_empty())
 }
 
-/// Dart 字符串插值的样子：`null` 印成 `null`，数字按原样。
+/// 基线字符串插值的样子：`null` 印成 `null`，数字按原样。
 fn interp(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => "null".to_owned(),

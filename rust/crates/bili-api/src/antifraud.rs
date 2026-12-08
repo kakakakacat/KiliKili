@@ -1,8 +1,8 @@
 //! 发评论 / 发动态后的「反诈」自检的请求（#612）。判定顺序与结论在
 //! [`bili_domain::antifraud`]，这里按它要的一步步发请求。
 //!
-//! 基线：`lib/utils/reply_utils.dart`（`ReplyUtils._checkReply`）、
-//! `lib/utils/request_utils.dart`（`RequestUtils.checkCreatedDyn`）、
+//! 基线：`v0.1.0:lib/utils/reply_utils.dart`（`ReplyUtils._checkReply`）、
+//! `v0.1.0:lib/utils/request_utils.dart`（`RequestUtils.checkCreatedDyn`）、
 //! `RustReply._anonymousContext` / `RustDynamic.detail(clearCookie: true)`。
 
 use bili_domain::antifraud::{

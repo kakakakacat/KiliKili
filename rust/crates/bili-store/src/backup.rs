@@ -1,8 +1,8 @@
 //! 设置 / 登录信息的单项导入导出与「重置」（#613）。
 //!
-//! 对应 Flutter 关于页的三项：「导入 / 导出登录信息」「导入 / 导出设置」「重置
-//! 所有设置」（`lib/pages/about/view.dart`），以及 WebDAV 备份恢复用的那份设置
-//! JSON（`lib/pages/webdav/webdav.dart`）。剪贴板、文件选择、确认框是宿主的
+//! 对应基线关于页的三项：「导入 / 导出登录信息」「导入 / 导出设置」「重置
+//! 所有设置」（`v0.1.0:lib/pages/about/view.dart`），以及 WebDAV 备份恢复用的那份设置
+//! JSON（`v0.1.0:lib/pages/webdav/webdav.dart`）。剪贴板、文件选择、确认框是宿主的
 //! 事；这里管 JSON 形状、校验与「改哪些数据」。
 //!
 //! 与基线的差异（都是更保守的方向）：
@@ -19,7 +19,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::credentials::Credentials;
-use crate::import::{ImportError, import_flutter_device_buvid};
+use crate::import::{ImportError, import_device_buvid};
 use crate::settings::{SettingsImportError, SettingsImportReport};
 
 /// 设置箱里设备 buvid 的键（基线 `SettingBoxKey.buvid`）。
@@ -131,7 +131,7 @@ pub fn import_settings(
             DEVICE_BUVID_KEY.to_owned(),
             buvid.clone(),
         )]));
-        import_flutter_device_buvid(&mut next_creds, &one.to_string())?;
+        import_device_buvid(&mut next_creds, &one.to_string())?;
         if let Some(Value::Object(s)) = backup.get_mut(setting_box) {
             s.remove(DEVICE_BUVID_KEY);
         }
@@ -143,7 +143,7 @@ pub fn import_settings(
 
 /// 登录信息导出（基线 `Accounts.account.toMap()` 经 `jsonEncode`）：
 /// `{"<mid>": {"cookies": {名: 值}, "accessKey", "refresh", "buvid", "type": [槽位下标]}}`，
-/// 能被 [`crate::import::import_flutter_accounts`] 与 Flutter 0.1.0 读回。
+/// 能被 [`crate::import::import_accounts`] 读回。
 ///
 /// **输出里是明文凭据**，只该交给用户选的去处（剪贴板、文件、归档）。
 #[must_use]
@@ -179,7 +179,7 @@ pub fn export_accounts(creds: &Credentials) -> Value {
 /// 黑名单页导出文件名里的「名字」（基线就是驼峰的 `blackMids`）。
 pub const BLACKLIST_FILE_STEM: &str = "blackMids";
 
-/// 黑名单页「导入」（基线 `lib/pages/blacklist/view.dart`）：元素都得是整数
+/// 黑名单页「导入」（基线 `v0.1.0:lib/pages/blacklist/view.dart`）：元素都得是整数
 /// （基线 `Set<int>.from`），**并入**现有名单、保序去重——与数据归档里的整份
 /// 替换不同。返回新加的个数。
 ///
@@ -363,7 +363,7 @@ mod tests {
     #[test]
     fn accounts_round_trip() {
         let mut creds = Credentials::default();
-        crate::import::import_flutter_accounts(
+        crate::import::import_accounts(
             &mut creds,
             r#"{"5": {"cookies": {"DedeUserID": "5", "SESSDATA": "s"},
                 "accessKey": "a", "refresh": null, "buvid": "XY", "type": [0, 2]}}"#,
@@ -376,7 +376,7 @@ mod tests {
                 "accessKey": "a", "refresh": null, "buvid": "XY", "type": [0, 2]}})
         );
         let mut again = Credentials::default();
-        crate::import::import_flutter_accounts(&mut again, &v.to_string()).unwrap();
+        crate::import::import_accounts(&mut again, &v.to_string()).unwrap();
         assert_eq!(again, creds);
     }
 

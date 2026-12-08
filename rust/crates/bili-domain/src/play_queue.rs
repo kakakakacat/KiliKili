@@ -1,7 +1,7 @@
-//! 「播放全部」与上一集 / 下一集的判定（#433），两个宿主共用。
+//! 「播放全部」与上一集 / 下一集的判定（#433）。
 //!
-//! 基线（Flutter `UgcIntroController.nextPlay/prevPlay` 与
-//! `VideoDetailController.getMediaList`）里这几段都是 Dart：
+//! 基线（`UgcIntroController.nextPlay/prevPlay` 与
+//! `VideoDetailController.getMediaList`）里的这几段规则：
 //!
 //! - **播放列表翻页**：第一页从哪条开始（「继续播放」从点的那条起、带上它），
 //!   往后 / 往前翻用列表两端那条的 `aid` 与 `type` 当游标，倒序时从头重取，
@@ -374,7 +374,7 @@ pub struct SeasonPosition {
 /// 的 cid）在合集里定位当前视频。`sections` 是每个小节各集的 cid。
 ///
 /// 照搬基线 `UgcIntroController` 的查找：每个小节取第一个命中的，后面小节
-/// 再命中会覆盖前面的（Dart 只 `break` 了内层循环）。找不到返回 `None`。
+/// 再命中会覆盖前面的（基线只 `break` 了内层循环）。找不到返回 `None`。
 #[must_use]
 pub fn season_position(
     sections: &[Vec<Option<i64>>],

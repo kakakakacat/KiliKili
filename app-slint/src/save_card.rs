@@ -1,4 +1,4 @@
-//! 「保存为图片」（#659，基线 `lib/pages/save_panel/view.dart` 与醒目留言的
+//! 「保存为图片」（#659，基线 `v0.1.0:lib/pages/save_panel/view.dart` 与醒目留言的
 //! `_screenShot`）：评论 / 评论链、动态的分享卡片，直播醒目留言的卡片图。
 //!
 //! 规则在 `bili_core::save_card`：二维码链接（按打开时所在的页面分支）、提示语、

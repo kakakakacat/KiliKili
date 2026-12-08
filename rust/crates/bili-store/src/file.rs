@@ -7,7 +7,7 @@
 //! - **读不了就不写**：文件存在却读不出来（权限、I/O 错误）时，本次运行只在
 //!   内存里用，[`CredentialFile::save`] 什么也不做——否则一次写入就会把读不到
 //!   但可能完好的凭据盖掉。
-//! - **导入前备份**：[`CredentialFile::import_flutter`] 先把现有文件复制成
+//! - **导入前备份**：[`CredentialFile::import_accounts`] 先把现有文件复制成
 //!   `<文件名>.bak-<Unix 秒>`，再在副本上导入、落盘，成功后才交回新值。
 //!   落盘失败时内存与磁盘都还是旧的；导入内容本身不对时，用备份文件替换回去
 //!   即可回滚（ADR-005「回滚」）。
@@ -115,11 +115,11 @@ impl CredentialFile {
         write_atomic(&self.path, credentials::to_json(creds).as_bytes())
     }
 
-    /// 从 Flutter 导出的 `account.json`（和可选的 `setting.json`）导入：
+    /// 从导出的 `account.json`（和可选的 `setting.json`）导入：
     /// 备份 → 在副本上导入 → 落盘 → 交回新值。任何一步失败，`current` 与
     /// 磁盘都不变。返回导入后的凭据、报告，以及备份文件（原来没有文件时为
     /// `None`）。
-    pub fn import_flutter(
+    pub fn import_accounts(
         &self,
         current: &Credentials,
         accounts_json: &str,
@@ -129,10 +129,9 @@ impl CredentialFile {
             return Err(ImportFileError::ReadOnly);
         }
         let mut next = current.clone();
-        let mut report = import::import_flutter_accounts(&mut next, accounts_json)?;
+        let mut report = import::import_accounts(&mut next, accounts_json)?;
         if let Some(settings) = settings_json {
-            report.device_buvid_imported =
-                import::import_flutter_device_buvid(&mut next, settings)?;
+            report.device_buvid_imported = import::import_device_buvid(&mut next, settings)?;
         }
         let backup = self.backup().map_err(ImportFileError::Backup)?;
         self.save(&next).map_err(ImportFileError::Save)?;
@@ -290,7 +289,7 @@ mod tests {
         let before = std::fs::read_to_string(&path).unwrap();
 
         let err = file
-            .import_flutter(&creds, r#"{"1": 2}"#, None)
+            .import_accounts(&creds, r#"{"1": 2}"#, None)
             .unwrap_err();
         assert!(matches!(err, ImportFileError::Content(_)));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
@@ -298,7 +297,7 @@ mod tests {
 
         let accounts = r#"{"7": {"cookies": {"DedeUserID": "7"}, "type": [0]}}"#;
         let (next, report, backup) = file
-            .import_flutter(&creds, accounts, Some(r#"{"buvid": "XYNEW"}"#))
+            .import_accounts(&creds, accounts, Some(r#"{"buvid": "XYNEW"}"#))
             .unwrap();
         assert_eq!(report.added, [7]);
         assert!(report.device_buvid_imported);

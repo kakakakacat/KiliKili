@@ -1,6 +1,6 @@
-//! 投屏的 DLNA（UPnP AV）客户端，Flutter 与 Slint 两个宿主共用（#390）。
+//! 投屏的 DLNA（UPnP AV）客户端（#390）。
 //!
-//! 取代 Dart 包 `dlna_dart` 与 `lib/utils/dlna_utils.dart`。按 AGENTS.md §2，
+//! 取代基线的 `dlna_dart` 包与 `v0.1.0:lib/utils/dlna_utils.dart`。按 AGENTS.md §2，
 //! 发现节奏、设备挑选、控制地址的兼容处理、换设备时停不停旧的，都是「换宿主
 //! 要重写」的逻辑，所以整套放在这里；宿主只管权限申请与界面。
 //!

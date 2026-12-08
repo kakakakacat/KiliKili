@@ -1,4 +1,4 @@
-//! 动态设置（#621，对应 Flutter `lib/pages/setting/models/dyn_settings.dart`）。
+//! 动态设置（#621，对应基线 `v0.1.0:lib/pages/setting/models/dyn_settings.dart`）。
 //!
 //! 项的有无、顺序、默认值照基线。改了之后在哪里生效：
 //!

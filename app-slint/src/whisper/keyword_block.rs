@@ -1,6 +1,6 @@
 //! 私信关键词屏蔽页「消息屏蔽词」（#559，EPIC #354 模块 8），页号 [`PAGE`]。
 //!
-//! 对应 Flutter `WhisperBlockPage` / `WhisperBlockController`。列表、加、删在
+//! 对应基线 `WhisperBlockPage` / `WhisperBlockController`。列表、加、删在
 //! `bili_api::grpc_im`（`keyword_blocking_list` / `_add` / `_delete`；加失败不自动
 //! 重试，ADR-013），输入框截断、计数、成功后列表怎么改在
 //! `bili_domain::msg_setting`。

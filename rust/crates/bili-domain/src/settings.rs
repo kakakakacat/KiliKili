@@ -1,9 +1,9 @@
 //! 设置项表与读写规则（#610，EPIC #356 模块 10）。
 //!
-//! 两个宿主共用的「设置是什么」：每一项的键、类型、默认值、取值约束、是否
+//! 宿主共用的「设置是什么」：每一项的键、类型、默认值、取值约束、是否
 //! 重启生效（见 [`table`]），以及
 //!
-//! - **读**：[`Settings::load`] 按 Flutter 的读取行为把存储里的原始值收成
+//! - **读**：[`Settings::load`] 按基线的读取行为把存储里的原始值收成
 //!   有效值——类型不对、枚举下标越界（基线 `values[i]` 会抛）时回退默认值；
 //!   数值超出设置页范围但类型对的照样用（基线读的时候不校验）；
 //! - **写**：[`Settings::set`] 先校验类型与取值约束，不合法的不落盘；
@@ -77,7 +77,7 @@ pub mod keys {
     pub const CDN_SPEED_TEST: &str = "cdnSpeedTest";
 }
 
-/// 设置存在基线的哪个 Hive 箱里。导出 JSON 按箱分组（与 Flutter 的
+/// 设置存在基线本地存储的哪个箱里。导出 JSON 按箱分组（与基线
 /// `exportAllSettings` 同形），[`SettingBox::LocalCache`] 不导出、恢复默认也
 /// 不清（基线的导入只清 `setting` 与 `video` 两个箱）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -333,7 +333,7 @@ fn no_dup<T: PartialEq>(l: &[T]) -> bool {
 /// 一项设置的定义。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SettingSpec {
-    /// 存储键，与 Flutter 的 Hive 键一字不差。
+    /// 存储键，沿用基线的键名，一字不差。
     pub key: &'static str,
     pub store: SettingBox,
     pub ty: SettingType,

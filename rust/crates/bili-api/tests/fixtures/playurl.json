@@ -1,6 +1,6 @@
 {
   "protocol_version": 1,
-  "generated_from": "lib/http/video.dart::videoUrl + lib/utils/wbi_sign.dart",
+  "generated_from": "v0.1.0:lib/http/video.dart::videoUrl + v0.1.0:lib/utils/wbi_sign.dart",
   "img_key": "7cd084941338484aae1ad9425b84077c",
   "sub_key": "4932caff0ff746eab6f01bf08b70ac45",
   "mixin_key": "ea1db124af3c7062474693fa704f4ff8",

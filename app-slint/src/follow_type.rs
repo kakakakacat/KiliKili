@@ -1,6 +1,6 @@
 //! 共同关注与「我关注的人也关注了 TA」（#468，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `lib/pages/follow_type/`：`FollowSamePage`（`/sameFollowing`，
+//! 对应基线 `v0.1.0:lib/pages/follow_type/`：`FollowSamePage`（`/sameFollowing`，
 //! 接口 `/x/relation/same/followings`）与 `FollowedPage`（`/followed`，接口
 //! `/x/relation/followings/followed_upper`）。两页共用一套列表（基线
 //! `FollowTypeController` / `FollowTypePageState`）：网格、每格最宽两张小卡、

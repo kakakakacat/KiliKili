@@ -201,7 +201,7 @@ fn layer_local_value(layer: Option<&avatar::Layer>) -> Option<i32> {
 ///
 /// **位置就是语义**，这是整段投影里最脆的一处：服务端给的是一组可渲染的
 /// 图层，哪一层是什么没有字段标注，基线按下标认（
-/// `lib/pages/whisper/widgets/item.dart`）：
+/// `v0.1.0:lib/pages/whisper/widgets/item.dart`）：
 ///
 /// - `layers[0]` —— 主头像；
 /// - `layers[1]` —— 挂件（可能没有）；
@@ -1006,7 +1006,7 @@ fn project_redirect(r: &pb::SettingRedirect) -> ImSettingRedirect {
 
 /// 子设置里拿哪一条当这一行的 trailing 文字。
 ///
-/// 照抄基线 `lib/pages/whisper_settings/widgets/item.dart` 的那段循环，
+/// 照抄基线 `v0.1.0:lib/pages/whisper_settings/widgets/item.dart` 的那段循环，
 /// **包括它的两处不对称**：
 ///
 /// - 选择型取**第一个选中的选项**，找到之后 `break` 的是内层循环，外层
@@ -1053,7 +1053,7 @@ fn sub_setting_trailing(subs: &std::collections::BTreeMap<i32, pb::Setting>) -> 
 /// 服务端多半也收，但凡是我们没投影的字段（跳转里的子设置树、文案、
 /// url……）都会在这一次写回里被悄悄抹掉。
 ///
-/// 代价是 Dart 侧要拿着一段不透明的字节。这比「可能悄悄删掉用户的别的
+/// 代价是调用方要拿着一段不透明的字节。这比「可能悄悄删掉用户的别的
 /// 设置」便宜得多，而且它逼着改动集中在一处（[`set_settings`]）。
 #[derive(Debug, Clone)]
 pub struct ImSettingsSnapshot {

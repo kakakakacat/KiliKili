@@ -1,6 +1,6 @@
 //! 动态详情页（#494，EPIC #353 模块 7）。
 //!
-//! 对应 Flutter `DynamicDetailPage` / `DynamicDetailController`、`CommonDynPage`
+//! 对应基线 `DynamicDetailPage` / `DynamicDetailController`、`CommonDynPage`
 //! 与 `DynLikePage` / `DynRepostPage`。规则都在 Rust 业务 crate 里，这里只管
 //! 什么时候取、怎么摆：
 //!

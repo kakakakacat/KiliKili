@@ -1,7 +1,7 @@
 //! 发布页的辅助页：@ 提及、选择话题、发起投票、直播预约（#498，EPIC #353
 //! 模块 7）。
 //!
-//! 对照 Flutter `dynamics_mention/*`、`dynamics_select_topic/*`、
+//! 对照基线 `dynamics_mention/*`、`dynamics_select_topic/*`、
 //! `dynamics_create_vote/*`、`dynamics_create_reserve/*`。
 //!
 //! - 请求：`bili_api::dyn_list::fetch_mention`（#488）、

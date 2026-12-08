@@ -1,14 +1,14 @@
 //! 提交片段时的编辑规则（#388）。
 //!
-//! 原先在 Flutter 的提交面板（`lib/pages/video/post_panel/view.dart` 的
+//! 原先在基线的提交面板（`v0.1.0:lib/pages/video/post_panel/view.dart` 的
 //! `updateSegment` 与两个下拉框的 `onSelected`）以及 `SegmentType.toActionType`
-//! 那张表里。它们是「分类 × 动作 × 起止」三者的约束，两个宿主必须一致，按
+//! 那张表里。它们是「分类 × 动作 × 起止」三者的约束，换宿主也不该重写，按
 //! AGENTS.md §2 下沉到这里；宿主只负责把用户点的东西传进来、把结果画出来。
 //!
 //! 行为逐条照搬基线。单位沿用基线的**秒（浮点）**：提交接口要的就是秒，
 //! 编辑过程中不取整，避免「设为当前」之后再提交出现毫秒级偏差。
 
-/// 动作类型，顺序与 Flutter `ActionType` 一致（skip / mute / full / poi）。
+/// 动作类型，顺序与基线 `ActionType` 一致（skip / mute / full / poi）。
 pub const ACTIONS: [&str; 4] = ["skip", "mute", "full", "poi"];
 
 /// 分类 → 允许的动作。来自上游扩展的分类表，与基线 `SegmentType` 构造参数

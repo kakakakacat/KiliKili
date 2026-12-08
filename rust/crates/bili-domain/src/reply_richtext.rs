@@ -1,6 +1,6 @@
 //! 评论正文的分词（S2 续单 / issue #179）。
 //!
-//! 对应基线 `lib/pages/video/reply/widgets/reply_item_grpc.dart` 里的
+//! 对应基线 `v0.1.0:lib/pages/video/reply/widgets/reply_item_grpc.dart` 里的
 //! `_buildMessage`：把表情占位符、`@昵称`、`#话题#`、链接字面量、
 //! `{vote:N}`、`(h:)mm:ss` 拼成一条正则，`splitMapJoin` 之后逐段判定
 //! 「这一段是什么」。
@@ -19,7 +19,7 @@
 //! ## 顺手修掉的一处不确定性
 //!
 //! 基线的备选词顺序取自 `content.emotes.keys` 等的迭代序。#176 把这些
-//! 字段投影成 `HashMap` 之后，Dart 侧拿到的顺序**已经不稳定**了：前缀
+//! 字段投影成 `HashMap` 之后，迭代顺序**已经不稳定**了：前缀
 //! 互相遮蔽的两个 `@` 名（`@张三` 与 `@张三丰`）哪个先匹配，取决于一次
 //! 哈希迭代。本模块按 [`candidate_order`] 定死：**同组内长度降序，同长按
 //! 字典序**。长的在前，短的就不会把长的遮掉。
@@ -29,7 +29,7 @@
 //!
 //! ## `\d` 不能照抄
 //!
-//! 基线的时间戳与投票用的是 Dart `RegExp` 的 `\d`，**只认 ASCII**；Rust
+//! 基线的时间戳与投票用的是 `RegExp` 的 `\d`，**只认 ASCII**；Rust
 //! `regex` 的 `\d` 认 Unicode 全集，全角数字 `１` 会命中。两端语义不同的
 //! 构造正是 [`crate::regex_compat`] 要拒绝的那一类，这里是我们自己写的
 //! 正则、改得了，所以直接写成 `[0-9]`。
@@ -106,8 +106,7 @@ fn compile(pattern: &str) -> Regex {
 /// 分词要读的那几个字段，从 `ReplyContent` + `ReplyControlInfo` 投影而来。
 ///
 /// 形状照 [`crate::reply_filter::ReplyFilterItem`]：只带真正要读的字段。
-/// 这不只是洁癖——分词在**每次 widget build** 上跑，配图与成员表跟着过
-/// 一趟 FFI 是白付的钱。
+/// 这不只是洁癖——分词在每次排版上都跑，多带的字段每次都是白付的钱。
 #[derive(Debug, Clone, Default)]
 pub struct ReplyRichTextInput {
     pub message: String,
@@ -140,8 +139,8 @@ pub struct ReplyRichTextSettings {
 
 /// 一段正文是什么。
 ///
-/// 为什么不是带字段的枚举：FRB 的导出面要保持语言中立（AGENTS.md §4），
-/// 本仓库导出的枚举一律是无字段的，载荷放在结构的字段上。
+/// 不是带字段的枚举：枚举本身无字段，载荷放在结构的字段上（同
+/// [`crate::im::SessionTarget`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ReplySegmentKind {
     /// 纯文本。
@@ -616,7 +615,7 @@ mod tests {
 
     #[test]
     fn full_width_digits_are_not_timestamps() {
-        // Rust `regex` 的 `\d` 会认全角数字，Dart 的不会。写成 `[0-9]`
+        // Rust `regex` 的 `\d` 会认全角数字，基线的不会。写成 `[0-9]`
         // 就是为了这一条。
         let segs = segment(&input("０１:３０"), &ReplyRichTextSettings::default());
         assert_eq!(kinds(&segs), vec![ReplySegmentKind::Text]);

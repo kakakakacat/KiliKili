@@ -1,6 +1,6 @@
 //! 关注列表（分组标签）、关注搜索与粉丝列表（#429，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `FollowPage` / `FollowController` / `FollowChildPage` /
+//! 对应基线 `FollowPage` / `FollowController` / `FollowChildPage` /
 //! `FollowChildController` / `FollowItem`、`FollowSearchPage` 与 `FansPage` /
 //! `FansController`。接口都在 Rust（`bili_api::follow`、`bili_api::relation`、
 //! `bili_api::video_write::relation_mod_request`），「哪些是自建分组、排序参数、

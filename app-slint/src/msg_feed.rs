@@ -1,6 +1,6 @@
 //! 回复我的 / @我（#554，EPIC #354 模块 8）。
 //!
-//! 对应 Flutter `ReplyMePage` / `ReplyMeController`、`AtMePage` /
+//! 对应基线 `ReplyMePage` / `ReplyMeController`、`AtMePage` /
 //! `AtMeController` 与 `FeedUnreadSnapshot`。接口在 `bili_api::msg`（取一页、
 //! 未读数、删除），规则在 Rust：本次新消息标记是
 //! `bili_domain::msg::FeedUnreadSnapshot`，点开去哪是链接路由

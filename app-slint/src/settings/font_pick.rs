@@ -1,5 +1,5 @@
-//! 「App字体设置」页（#623，页号 [`PAGE`]；对应 Flutter `FontSettingPage`，
-//! `lib/pages/setting/pages/font_setting.dart` 与 `lib/utils/font_utils.dart`）。
+//! 「App字体设置」页（#623，页号 [`PAGE`]；对应基线 `FontSettingPage`，
+//! `v0.1.0:lib/pages/setting/pages/font_setting.dart` 与 `v0.1.0:lib/utils/font_utils.dart`）。
 //! 从外观设置的「App字体设置」进来。
 //!
 //! 上半是预览，下半是「字体：当前」+ 导入按钮、字体列表（默认、已存的导入字体、
@@ -13,7 +13,7 @@
 //!
 //! 与基线的差异：
 //! - 字号倍数只作用于没写 font-size 的文字：Slint 的界面几乎处处写了字号，
-//!   没有 Flutter `textScaler` 那样的全局缩放（已写进 PR 的已知差异）。
+//!   没有基线 `textScaler` 那样的全局缩放（已写进 PR 的已知差异）。
 //! - 系统字体列表取自 Slint 的字体集合并按名字排序；基线按平台各自枚举。
 //! - 横屏时基线预览在左、列表在右，这里一律上下排。
 //! - 移动端还没有数据目录（随 #448），导入的字体存不下来，「确定」时提示。

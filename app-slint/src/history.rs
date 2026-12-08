@@ -1,6 +1,6 @@
 //! 观看记录页与搜索观看记录页（#422，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `HistoryPage` / `HistoryController` / `HistoryBaseController`
+//! 对应基线 `HistoryPage` / `HistoryController` / `HistoryBaseController`
 //! 与 `HistorySearchPage` / `HistorySearchController`。接口都在 Rust
 //! （`bili_api::history`），角标、进度、翻页游标、删除 id、「已看」筛选与点开
 //! 去哪在 `bili_domain::mine`（#420），观看时间的写法在
@@ -13,7 +13,7 @@
 //! - **分类**：「全部」第一次取回来时带着服务端的分类（视频 / 直播 / 专栏…），
 //!   之后每个分类各自一份列表与游标，切过去才取（基线 `TabBarView` 懒建）。
 //! - **暂停**：状态由服务端给（`history_status`），本地存一份（存储键
-//!   `history.pause`，与 Flutter 的 `historyPause` 同义），页面打开时先摆它。
+//!   `history.pause`，与基线的 `historyPause` 同义），页面打开时先摆它。
 //!   Slint 宿主还没有上报观看进度（心跳），所以这个开关目前只影响服务端。
 //! - **多选**：右键或长按一张卡进入，各分类共用一个开关（基线
 //!   `HistoryBaseController.enableMultiSelect`）；换分类时退出。搜索页自己一份。

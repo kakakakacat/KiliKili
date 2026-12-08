@@ -1,14 +1,15 @@
 //! 用户空间那一族的请求构造与解析（S6 / issue #56）。
 //!
-//! 对应基线 `lib/http/member.dart`。本模块按「看别人」这条线组织：
+//! 对应基线 `v0.1.0:lib/http/member.dart`。本模块按「看别人」这条线组织：
 //! 资料卡、计数、名片、举报。
 //!
 //! ## 请求头不在这里
 //!
 //! 这一族里好几条要显式带浏览器 UA 与 `space.bilibili.com` 的
 //! `origin`/`referer`（服务端据此判断是不是网页空间页）。[`PreparedRequest`]
-//! 只有 path 与 query，没有头——头由 `lib/services/rust/rust_space.dart`
-//! 按条补上，同 `rust_search.dart` / `rust_video_feed.dart` 的既有做法。
+//! 只有 path 与 query，没有头——头由调用方放进 `RequestContext`（基线
+//! 由 `v0.1.0:lib/services/rust/rust_space.dart` 按条补上，同 `rust_search.dart`
+//! / `rust_video_feed.dart` 的做法；现在见 [`crate::dyn_read::space_context`]）。
 //!
 //! 按 AGENTS.md「例外要写下来」：这是**宿主在拼协议**，本该在 Rust。
 //! 给 `PreparedRequest` 加 headers 会动到全部已迁切片的导出面，不在本
@@ -33,7 +34,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::{CsrfIn, PreparedRequest, PreparedWrite, WriteBody};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     pub const MEMBER_INFO: &str = "/x/space/wbi/acc/info";
     pub const MEMBER_RELATION_STAT: &str = "/x/relation/stat";
@@ -1999,7 +2000,7 @@ pub async fn fetch_space_season_web<T: HttpTransport>(
 /// 基础参数沿用 `MemberHttp.spaceArticle`，补回旧拦截器隐式添加的
 /// access_key 与 APP 签名。
 ///
-/// 这条还要 `bili-http-engine: cronet` 与 app 端 UA 两个头，由 Dart 补——
+/// 这条还要 `bili-http-engine: cronet` 与 app 端 UA 两个头，由调用方补——
 /// 理由见本模块开头那段「请求头不在这里」。
 #[must_use]
 pub fn space_article_request(
@@ -2134,7 +2135,7 @@ struct SpaceAudioStatisticDto {
 /// 信封失败沿用统一分类。
 ///
 /// `ctime` **按毫秒处理**：基线在界面里按「这一条有没有 `statistic` 块」
-/// 决定除不除 1000（`lib/pages/member_audio/view.dart`）。那个判断照抄到
+/// 决定除不除 1000（`v0.1.0:lib/pages/member_audio/view.dart`）。那个判断照抄到
 /// 这里——它是对服务端两条接口单位不一致的补救，不是排版；带 `statistic`
 /// 的是列表页这条，给的是毫秒。
 pub fn parse_space_audio(body: &str) -> Result<SpaceAudioPage, DomainError> {
@@ -2376,9 +2377,9 @@ struct SpaceShopBenefitDto {
 
 /// 把 `suffix` 这种「可能是任何标量」的值渲染成字符串。
 ///
-/// 基线是 Dart 的字符串插值 `'${e.suffix ?? ''}'`：字符串原样，数字按
+/// 基线是字符串插值 `'${e.suffix ?? ''}'`：字符串原样，数字按
 /// 它的字面量，`null` 按空串。这里复刻那三种，对象与数组按空串——基线
-/// 插值会得到 `{a: 1}` 这种 Dart 内部写法，复刻它没有意义。
+/// 插值会得到 `{a: 1}` 这种基线内部写法，复刻它没有意义。
 fn scalar_text(value: Option<&serde_json::Value>) -> String {
     match value {
         Some(serde_json::Value::String(s)) => s.clone(),

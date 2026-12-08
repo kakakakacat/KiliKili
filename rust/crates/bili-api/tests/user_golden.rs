@@ -1,7 +1,7 @@
 //! 「我的」那一族的 golden 快照（S7 / issue #57）。
 //!
 //! 对照机制同 ADR-011 决策五：本测试冻结 Rust 的解析结果。
-//! 迁移时已用不 import lib/ 的一次性 Dart parity 逐字段比对同一份 raw；
+//! 迁移时已用不 import lib/ 的一次性基线 parity 逐字段比对同一份 raw；
 //! 对照通过后按 AGENTS.md 与被替换模型一起删除，长期保留本测试与快照。
 //!
 //! ## fixture 全部是手工构造的
@@ -176,6 +176,6 @@ fn the_cache_round_trips() {
 
     assert!(
         bili_api::user::parse_user_info_cache("\u{1}\u{2}not json").is_none(),
-        "老版本留下的 Hive 二进制帧要当作「没有缓存」，不是崩"
+        "非 JSON 的内容要当作「没有缓存」，不是崩"
     );
 }

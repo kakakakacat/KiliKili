@@ -406,7 +406,7 @@ pub async fn send_update_reserve<T: HttpTransport>(
 }
 
 /// 更新预约成功时服务端不一定回 `data.sid`（真机见 #284，`data` 也可能为
-/// null）。基线 Dart 只看 `code == 0`；更新不会换 id，缺省时沿用请求的 `sid`。
+/// null）。基线只看 `code == 0`；更新不会换 id，缺省时沿用请求的 `sid`。
 fn parse_update_reserve(body: &str, sid: i64) -> Result<i64, DomainError> {
     let value: Option<serde_json::Value> = crate::envelope::unwrap_envelope_nullable(body)?;
     Ok(value
@@ -433,7 +433,7 @@ pub async fn send_dyn_reserve<T: HttpTransport>(
     unwrap_reserve(&body)
 }
 
-/// 与 Dart 的 `DynRedReq(tabOffset: [TabOffset(tab: 1)])` 字节一致。
+/// 与基线的 `DynRedReq(tabOffset: [TabOffset(tab: 1)])` 字节一致。
 /// 这里只需四个字段，保留局部消息定义，避免引入整棵动态协议树。
 #[derive(Clone, PartialEq, Message)]
 struct TabOffset {
@@ -704,7 +704,7 @@ pub fn dyn_red_request() -> Vec<u8> {
     .encode_to_vec()
 }
 
-/// protobuf.dart 对缺失的嵌套消息和 int64 标量均返回零值。
+/// 基线 protobuf 库对缺失的嵌套消息和 int64 标量均返回零值。
 /// 解码失败才是协议错误，不把它误当成没有新动态。
 pub fn parse_dyn_red(bytes: &[u8]) -> Result<UnreadCount, DomainError> {
     let reply = DynRedReply::decode(bytes)
@@ -745,7 +745,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn request_matches_dart_protobuf() {
+    fn request_matches_baseline_protobuf() {
         assert_eq!(dyn_red_request(), [0x0a, 0x02, 0x08, 0x01]);
     }
 
@@ -941,9 +941,9 @@ mod tests {
 
 // ============================================ S5 续单第一批（issue #150）
 //
-// 本批迁的是 `lib/http/dynamics.dart` 里**不依赖多态卡片树**的那几条。
+// 本批迁的是 `v0.1.0:lib/http/dynamics.dart` 里**不依赖多态卡片树**的那几条。
 //
-// 为什么这样切：`lib/models/dynamics/result.dart`（1426 行的
+// 为什么这样切：`v0.1.0:lib/models/dynamics/result.dart`（1426 行的
 // `DynamicsDataModel` / `DynamicItemModel`）是动态域的枢纽——主列表、详情、
 // 转发列表、话题 feed 全挂在它上面，必须整棵一起迁。而专栏、文集、话题
 // 顶部、部落气泡这几条的模型自成一体，先迁它们能在不动枢纽的前提下清掉
@@ -1293,8 +1293,9 @@ struct TopDetailsDto {
 /// 信封失败沿用统一分类。
 ///
 /// `top_details` 缺失时返回**两个字段都为空**的 [`TopicTop`]，而不是报错
-/// ——基线在这里给的是 `null`，界面据此不渲染顶部。FRB 不支持
-/// `Option<Option<T>>`，所以用「里面全空」表达「没有顶部」（AGENTS.md §4）。
+/// ——基线在这里给的是 `null`，界面据此不渲染顶部。用「里面全空」表达
+/// 「没有顶部」是迁移期的形状（当时跨语言桥不支持 `Option<Option<T>>`），
+/// 沿用至今。
 pub fn parse_topic_top(body: &str) -> Result<TopicTop, DomainError> {
     let dto: TopicTopDto = crate::envelope::unwrap_envelope(body)?;
     let details = dto.top_details.unwrap_or_default();
@@ -1564,8 +1565,8 @@ pub async fn fetch_bubble<T: HttpTransport>(
 
 /// 发布页的话题搜索。也挂在 **app** 网关上。
 ///
-/// 这一条本属搜索那一族（`lib/http/search.dart`），**刻意拉进本批**：
-/// 它是 `TopicItem` 的第二个生产者，留着它就得为话题多留一层 Dart 模型
+/// 这一条本属搜索那一族（`v0.1.0:lib/http/search.dart`），**刻意拉进本批**：
+/// 它是 `TopicItem` 的第二个生产者，留着它就得为话题多留一层基线模型
 /// 加一层单向适配（ADR-011 补充十二）。多迁这一条，`topic_item.dart`
 /// 就能整个删掉。
 ///

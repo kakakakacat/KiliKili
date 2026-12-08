@@ -1,6 +1,6 @@
 //! 消息页：会话列表、四个消息入口与顶栏消息红点（#553，EPIC #354 模块 8）。
 //!
-//! 对应 Flutter `WhisperPage` / `WhisperController`、`WhisperSecPage` /
+//! 对应基线 `WhisperPage` / `WhisperController`、`WhisperSecPage` /
 //! `WhisperSecController`、`CommonWhisperController`、`WhisperSessionItem`、
 //! `ImThreeDotKindExt`，以及首页顶栏的 `msgBadge` 与
 //! `MainController.queryUnreadMsg`。接口在 Rust（`bili_api::grpc_im`、

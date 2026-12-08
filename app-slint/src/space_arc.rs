@@ -1,6 +1,6 @@
 //! 最近投币 / 最近点赞的全量页（#461，EPIC #352 模块 6）。
 //!
-//! 对应 Flutter `MemberCoinLikeArcPage`（基线是 `MemberCoinArcPage` 与
+//! 对应基线 `MemberCoinLikeArcPage`（基线是 `MemberCoinArcPage` 与
 //! `MemberLikeArcPage` 两份一样的页面）。接口 `bili_api::space::fetch_coin_like_arc`，
 //! 点开去哪 `space_rules::space_coin_like_open`；这里只管什么时候取、怎么摆。
 //!

@@ -14,7 +14,7 @@
 //!
 //! 基线对这一族显式传 `Accounts.history`（`lib/http/user.dart` 的
 //! `options: Options(extra: {'account': account ?? Accounts.history})`），
-//! **不是** `bili_domain::account` 的接口表查出来的那个。Rust 侧不认账号，由 Dart
+//! **不是** `bili_domain::account` 的接口表查出来的那个。本模块不认账号，由调用方
 //! 在 `RequestContext` 里给对应的 Cookie 与 csrf——迁移时最容易丢的就是
 //! 这一条（AGENTS.md §3）。
 
@@ -28,7 +28,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::{PreparedRequest, PreparedWrite};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     pub const HISTORY_LIST: &str = "/x/web-interface/history/cursor";
     pub const SEARCH_HISTORY: &str = "/x/web-interface/history/search";

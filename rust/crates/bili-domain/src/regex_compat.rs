@@ -1,6 +1,6 @@
 //! 用户配置的正则：哪些能跨到 Rust，哪些必须拒绝。
 //!
-//! 基线用 Dart `RegExp`（ECMAScript 语法、UTF-16 码元语义），Rust 用
+//! 基线用 `RegExp`（ECMAScript 语法、UTF-16 码元语义），Rust 用
 //! `regex`（无回溯、Unicode 码点语义）。两者交集很大，差集里的行为却是
 //! **静默**的：同一条内容一边过滤了、一边没过滤，用户看到的是「我明明
 //! 屏蔽了，它还在」。
@@ -47,10 +47,10 @@ pub fn compile_user_pattern(pattern: &str, label: &str) -> Result<Regex, DomainE
 /// 编不过的构造（lookaround、反向引用等）不在此列——它们由 `regex`
 /// 自己报错，拒绝路径相同。这里要挡住的是**悄悄不同**的那些：
 ///
-/// - `\d` `\w` `\s` 及其大写：Dart 只认 ASCII，Rust 认 Unicode 全集
-///   （全角数字 `１` 命中 Rust 的 `\d`，不命中 Dart 的）。
+/// - `\d` `\w` `\s` 及其大写：基线只认 ASCII，Rust 认 Unicode 全集
+///   （全角数字 `１` 命中 Rust 的 `\d`，不命中基线的）。
 /// - `\b` `\B`：同理，单词边界的「单词」定义不同。
-/// - `{n,m}`：计数单位不同。Dart 数 UTF-16 码元，Rust 数码点；一个
+/// - `{n,m}`：计数单位不同。基线数 UTF-16 码元，Rust 数码点；一个
 ///   非 BMP 字符（emoji）在前者是 2、在后者是 1。
 ///
 /// 扫描时按转义配对前进，因此 `\\d`（字面反斜杠加 d）不会误判；字符类

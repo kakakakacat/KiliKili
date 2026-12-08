@@ -23,7 +23,7 @@ use rsa::pkcs8::DecodePublicKey as _;
 use rsa::traits::PublicKeyParts as _;
 use rsa::{Pkcs1v15Encrypt, RsaPublicKey};
 
-/// Dart `Uri.encodeComponent` 的保留集，与 [`crate::app_sign`] 同一套。
+/// 基线 `Uri.encodeComponent` 的保留集，与 [`crate::app_sign`] 同一套。
 const ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'_')

@@ -2,11 +2,11 @@
 //!
 //! `img_key` / `sub_key` 不是常量：它们是 nav 接口（`/x/web-interface/nav`）
 //! 返回的两个图片 URL 的**文件名**，服务端按天轮换。基线
-//! （`lib/utils/wbi_sign.dart`）取到后把推导出的 `mixin_key` 存进 Hive，
+//! （`v0.1.0:lib/utils/wbi_sign.dart`）取到后把推导出的 `mixin_key` 存进本地存储，
 //! 按日失效。
 //!
 //! 本模块只做纯逻辑：URL → key、key → 缓存是否还新鲜。取数（发 nav 请求）
-//! 在 `bili-api`，持久化在调用方——缓存写到哪里（Hive / 文件 / 内存）是
+//! 在 `bili-api`，持久化在调用方——缓存写到哪里（数据库 / 文件 / 内存）是
 //! 宿主的事，塞进协议层会把一个易变协议细节和存储实现绑死。
 
 use crate::wbi;

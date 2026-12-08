@@ -1,7 +1,7 @@
 //! 视频页写操作的请求构造与解析（S4 / issue #54）。
 //!
 //! 对应基线 `VideoHttp` 里除发评论以外的全部写操作
-//! （`lib/http/video.dart`，本片迁完已删）：点赞、点踩、投币、两种一键
+//! （`v0.1.0:lib/http/video.dart`，本片迁完已删）：点赞、点踩、投币、两种一键
 //! 三连、关注/拉黑、删评论、追番的加删改、四条上报，以及首页「不感兴趣」
 //! 的反馈与取消。
 //!
@@ -44,11 +44,11 @@ use serde_json::json;
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::{CsrfIn, PreparedRequest, PreparedWrite, WriteBody};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 ///
 /// 这里只放**路径**，主机由调用方放进 [`RequestContext::base_url`]：
 /// 基线的 `Api.likeVideo` 等常量是拼好主机的完整 URL，因为它要同时当
-/// 账号查表的键用（`bili_domain::account` 的接口表，键是 Dart 常量原值）；
+/// 账号查表的键用（`bili_domain::account` 的接口表，键是基线常量原值）；
 /// 这里不参与查表，拆成两段反而不会把主机写进签名。
 pub mod path {
     // --- api.bilibili.com ---
@@ -91,8 +91,8 @@ mod fixed {
 
 /// APP 端接口的鉴权材料。
 ///
-/// 对应基线拦截器 `isApp` 分支里用到的那几个值。它们的真相源在 Dart
-/// 的账号体系，按请求传入、用完即弃（RFC-0001 §2.2）——Rust 不保存。
+/// 对应基线拦截器 `isApp` 分支里用到的那几个值。它们的真相源在
+/// 账号体系，按请求传入、用完即弃（RFC-0001 §2.2）——Rust 不保存。
 ///
 /// `access_key` 未登录时为 `None`，此时整个参数不出现，与基线的
 /// `if (!account.accessKey.isNullOrEmpty)` 一致。
@@ -122,7 +122,7 @@ impl AppAuth {
 
 /// 把 BV 号换成写请求要的 `aid`。
 ///
-/// 这一片有四条接口的参数是 `aid` 而调用点只有 `bvid`（基线在 Dart 里用
+/// 这一片有四条接口的参数是 `aid` 而调用点只有 `bvid`（基线用
 /// `IdUtils.bv2av` 转）。换算本身是协议（[`bili_protocol::bvid`]），放在
 /// 这一层是因为**转错的后果是写操作落到另一个稿件上**——点赞点到别人
 /// 头上。让它在这里失败，比发一个指向错误稿件的请求要好。
@@ -457,7 +457,7 @@ pub struct HeartBeatParams {
 ///
 /// **未登录时不该调用**：基线的拦截器直接把这条请求 reject 掉
 /// （`account_mgr.dart` 里 `!account.isLogin && path == Api.heartBeat`），
-/// 这个判断留在宿主——它要的是账号状态，而账号体系在 Dart 那边。
+/// 这个判断留在调用方——它要的是账号状态，本模块不碰账号。
 #[must_use]
 pub fn heart_beat_request(params: &HeartBeatParams) -> PreparedWrite {
     let mut form = Vec::with_capacity(8);
@@ -520,7 +520,7 @@ pub fn room_entry_action_request(room_id: i64) -> PreparedWrite {
 
 // ------------------------------------------------------------------- 解析
 
-/// `num` 型字段。基线的模型声明成 `num?`（Dart 里 int 或 double 都收），
+/// `num` 型字段。基线的模型声明成 `num?`（int 或 double 都收），
 /// 实测服务端给的是整数。
 ///
 /// 用 [`serde_json::Value`] 收下再转，而不是直接声明 `Option<i64>`：后者

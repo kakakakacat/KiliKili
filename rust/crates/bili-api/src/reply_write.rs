@@ -1,7 +1,7 @@
 //! 评论区写操作的请求构造与解析（#386）。
 //!
 //! 对应基线 `ReplyHttp` 的点赞、点踩、置顶、举报与 `VideoHttp.replyAdd`
-//! （`lib/http/reply.dart`、`lib/http/video.dart`，本片迁完已删）。删除评论早在
+//! （`v0.1.0:lib/http/reply.dart`、`v0.1.0:lib/http/video.dart`，本片迁完已删）。删除评论早在
 //! S4（#54）就迁了，在 [`crate::video_write::reply_del_request`]。
 //!
 //! 全部挂在 `api.bilibili.com`，Cookie + 表单里的 `csrf`。
@@ -25,7 +25,7 @@ use serde::Deserialize;
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::PreparedWrite;
 
-/// 接口路径，与基线 `lib/http/api.dart` 一致。主机是 `api.bilibili.com`。
+/// 接口路径，与基线 `v0.1.0:lib/http/api.dart` 一致。主机是 `api.bilibili.com`。
 pub mod path {
     pub const LIKE: &str = "/x/v2/reply/action";
     pub const HATE: &str = "/x/v2/reply/hate";

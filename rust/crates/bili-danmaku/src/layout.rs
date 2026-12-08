@@ -2,9 +2,9 @@
 //!
 //! ## 这个模块为什么存在
 //!
-//! Flutter 宿主的轨道排布在第三方包 `canvas_danmaku`（`DanmakuScreen` 的
+//! 基线的轨道排布在第三方包 `canvas_danmaku`（`DanmakuScreen` 的
 //! `_handleNormalDanmaku` / `_scrollCanAddToTrack` / `_calcTracks`）里，
-//! 是 Dart。Slint 宿主没有它，而「放哪一轨、挤不下丢不丢」是**策略**
+//! 属于基线。Slint 宿主没有它，而「放哪一轨、挤不下丢不丢」是**策略**
 //! （RFC-0001 §2.3），按 AGENTS.md §2 归 Rust。宿主只剩两件事：量（这里
 //! 先估，见 [`estimate_width`]）和画（按 [`Placed`] 给的起点与速度做匀速
 //! 运动）。

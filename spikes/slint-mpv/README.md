@@ -30,10 +30,10 @@ fixture（真实响应脱敏而来），**密度**由 `--danmaku-rate` 合成—
 bindgen：
 
 - macOS：`brew install mpv`（会带上 `libmpv.2.dylib`）
-- Windows：取 media_kit 给 app 用的那一份就行。
-  `~/AppData/Local/Pub/Cache/git/media-kit-*/libs/windows/media_kit_libs_windows_video/windows/CMakeLists.txt`
-  里写着 URL 与 MD5；下下来用 `tar -xf`（Windows 自带的 bsdtar 认 7z）解开，
-  得到 `libmpv-2.dll`。
+- Windows：取 media_kit 给 app 用的那一份就行。当初的 URL 与 MD5 写在 pub 缓存
+  里 media_kit 的 `CMakeLists.txt`；Flutter 已删除（#454），现在照抄
+  `.github/workflows/win_x64.yml` 的 `LIBMPV_URL` / `LIBMPV_MD5`（同一份构建）。
+  下下来用 `tar -xf`（Windows 自带的 bsdtar 认 7z）解开，得到 `libmpv-2.dll`。
 - Linux：`libmpv.so.2`（发行版的 `libmpv2` / `mpv-libs` 包）。
 
 找不到时用 `--mpv-lib <路径>` 或 `KILIKILI_MPV_LIB` 指定。**加载失败不会中断
@@ -118,9 +118,9 @@ sha256sum /tmp/mpv.jar   # 98df6410375cc7a4be7e6eff56f9ccd88fa52678973cc23bcf7e9
 unzip -j /tmp/mpv.jar lib/arm64-v8a/libmpv.so -d android-libs/arm64-v8a/
 ```
 
-URL 与 sha256 的出处是
-`libs/android/media_kit_libs_android_video/android/build.gradle`，换 media_kit
-版本时跟着它改。`android-libs/` 已被 `.gitignore`——14MB 的二进制不该进仓库。
+URL 与 sha256 的出处是 media_kit 的
+`libs/android/media_kit_libs_android_video/android/build.gradle`；Flutter 删除
+（#454）后以 `app-slint/android-build.sh` 的 `LIBMPV_URL` 为准。`android-libs/` 已被 `.gitignore`——14MB 的二进制不该进仓库。
 
 ### 构建与运行
 

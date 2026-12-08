@@ -4,7 +4,7 @@ export { TabSwipeSettings, TabBounds } from "tab_swipe.slint";
 // KiliKili 的 Slint 宿主入口：首页（RFC §7.2 模块 1，#334）、搜索
 // （模块 2，#362 / #364）与视频详情（模块 3，#369）。
 //
-// 首页六个标签照 Flutter 的 `HomeTabType` 的顺序：直播 / 推荐 / 热门 / 分区 /
+// 首页六个标签照基线的 `HomeTabType` 的顺序：直播 / 推荐 / 热门 / 分区 /
 // 番剧 / 影视。六个都已迁移：直播（#342）、推荐（#336）、热门（#335）、
 // 分区（#340）、番剧与影视（#343）。
 
@@ -330,7 +330,7 @@ export component AppWindow inherits Window {
     default-font-weight: app-font-weight;
     default-font-size: 14px * app-text-scale;
 
-    // 默认打开「推荐」，与 Flutter 一致。
+    // 默认打开「推荐」，与基线一致。
     in-out property <int> current-tab: 1;
     // 叠在首页上的二级页：0 = 没有（首页），1 = 每周必看，2 = 入站必刷
     // （#359），3 = 搜索，4 = 搜索结果（#364），5 = 视频详情（#369），6 = 扫码
@@ -746,7 +746,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    // 分区页第一次露面时取当前分区（Flutter 的首页标签也是懒建的）。
+    // 分区页第一次露面时取当前分区（基线的首页标签也是懒建的）。
     // Rust 侧对已经取过的分区什么也不做，所以每次切过来都调一次无妨。
     // 启动时就落在分区页（KK_TAB=3）的情况由 Rust 的 install 处理：这里的
     // init 会早于 Rust 接上回调。
@@ -782,7 +782,7 @@ export component AppWindow inherits Window {
         keys := FocusScope {
             // 全局快捷键（#347）。输入框、播放器各自先处理，没吃掉的才到这里。
             // macOS 上 Slint 的 `control` 就是 ⌘，所以 Ctrl+F / Ctrl+R 在 Mac 上是
-            // ⌘F / ⌘R（Flutter 版的刷新就是 ⌘R）。
+            // ⌘F / ⌘R（基线的刷新就是 ⌘R）。
             key-pressed(event) => {
                 if event.text == Key.F5 || (event.modifiers.control && (event.text == "r" || event.text == "R")) {
                     refresh-current();
@@ -936,7 +936,7 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             if PopularFeed.show-entrances: HotEntrances {
                                 rank => {
-                                    // Flutter：首页有分区标签就切过去。
+                                    // 基线：首页有分区标签就切过去。
                                     current-tab = 3;
                                 }
                                 series => {

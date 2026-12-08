@@ -11,7 +11,7 @@
 # 签名材料（tool/android-signing.py configure --project app-slint/android 写入）。
 /key.properties
 /app/key.jks
-# 根目录 .gitignore 忽略了这几个，Gradle wrapper 要随仓库走。
+# Gradle wrapper 要随仓库走（全局 gitignore 常忽略这几个），显式放行。
 !gradlew
 !gradlew.bat
 !gradle/wrapper/gradle-wrapper.jar

@@ -1,7 +1,7 @@
 # ADR-013: 写操作的幂等、CSRF 与重试策略
 
 Status: **Accepted（2026-11-12 仓库所有者确认，八条决策全部批准。本文的实测
-清单取自 `b67330393`）**
+清单取自 `b67330393`）**；Flutter 宿主与 FRB 已随 #454 删除，文中「Dart 原实现 / 宿主」指 Flutter 版，`lib/...` / `test/...` 路径只能在 tag `v0.1.0`（或所注提交）查看；现行宿主是 `app-slint/`
 Date: 2026-11-12
 Related: RFC-0001 §2.2 / §2.3 / §5.3 / §16.6、ADR-008、ADR-011（决策四、决策五、补充九、
 补充十一）、issue #50、EPIC #67
@@ -135,16 +135,16 @@ pub enum Idempotency {
 3. **重发前查得到上一次生没生效吗？** 查得到 → `Verifiable`；
    查不到，或者重复的后果用户直接看得见 → `Unsafe`。
 
-`lib/http/video.dart` 的 15 条逐条过了一遍，作为样例：
+`b67330393:lib/http/video.dart` 的 15 条逐条过了一遍，作为样例：
 
 | 写操作 | 级别 | 依据 |
 | --- | --- | --- |
 | `likeVideo` / `dislikeVideo` | `Idempotent` | 参数是 `like: '0'/'1'`，置为语义不是 toggle |
-| `relationMod` | `Idempotent` | `act` 是目标关系而非增量（5 拉黑 / 6 取消拉黑，见 `lib/pages/blacklist/controller.dart`） |
+| `relationMod` | `Idempotent` | `act` 是目标关系而非增量（5 拉黑 / 6 取消拉黑，见 `v0.1.0:lib/pages/blacklist/controller.dart`） |
 | `pgcAdd` / `pgcDel` / `pgcUpdate` | `Idempotent` | 追番的加/删/改状态都是置为 |
 | `replyDel` | `Idempotent` | 删第二次返回「不存在」，最终状态一致 |
 | `historyReport` / `heartBeat` / `medialistHistory` / `roomEntryAction` | `Idempotent` | 进度上报是置为；但见下方「上报类的例外」 |
-| `coinVideo` | `Verifiable` | 投币会**多扣硬币**；协议上 `/x/web-interface/archive/coins` 查得到本稿已投几枚，但**本仓库没接**——`hasCoinVideo` 在 `lib/http/api.dart:89` 是注释掉的，真要重发得先把它接上 |
+| `coinVideo` | `Verifiable` | 投币会**多扣硬币**；协议上 `/x/web-interface/archive/coins` 查得到本稿已投几枚，但**本仓库没接**——`hasCoinVideo` 在 `b67330393:lib/http/api.dart:89` 是注释掉的，真要重发得先把它接上 |
 | `ugcTriple` / `pgcTriple` | `Verifiable` | 三连含投币，跟着投币走 |
 | `replyAdd` | `Unsafe` | 重发 = 用户看得见的两条相同评论 |
 
@@ -177,7 +177,7 @@ pub struct RequestContext {
 两条理由：
 
 1. **它是凭据。** csrf 就是 cookie 里的 `bili_jct`（见
-   `lib/utils/accounts/account.dart:95`），拿到它就能代用户发起写操作。
+   `b67330393:lib/utils/accounts/account.dart:95`），拿到它就能代用户发起写操作。
    散成普通 `String` 参数，它会跟着参数列表进日志、进 `error_detail`；
    包成 `Redacted` 则在类型上就打不出来（RFC §2.2）。
 2. **一个注入点。** 126 处各自注入 = 126 次漏掉的机会，而漏掉的表现是
@@ -235,9 +235,9 @@ ADR-011 决策五定的对照机制是「Rust 冻结响应快照 + Dart parity �
    要重写，请求与解析不用——所以边界划在这两者之间。
 
 **另外记一笔，免得下一个人白走一遍**：基线里这条通道**是死代码**。
-`RequestUtils.validate` 的唯一调用点是 `lib/http/search.dart` 里一句被注释
+`RequestUtils.validate` 的唯一调用点是 `v0.1.0:lib/http/search.dart` 里一句被注释
 掉的 `RequestUtils.validate(vVoucher, onSuccess)`；S9 迁移时原样保留了钩子
-（见 `lib/pages/search_panel/controller.dart` 的 `_onSuccess`，带
+（见 `v0.1.0:lib/pages/search_panel/controller.dart` 的 `_onSuccess`，带
 `ignore: unused_element`）。Rust 侧已经支持传 `gaia_vtoken`
 （`bili-api/src/search.rs`）。**把它接通是一条独立的 issue，不要在写操作
 切片里顺手做**——那会把「迁移是否等价」和「新功能是否正确」搅在一起。
@@ -270,7 +270,8 @@ if (res.data['code'] == 0) {
   新增与删除，#66 的尾巴）：`HttpTransport` 开出 `post`，`PreparedWrite`
   带 `Idempotency`，csrf 由 `client::send_write` 统一补，请求面由
   `danmaku_filter::write_tests` 与 `test/bridge/danmaku_filter_bridge_test.dart`
-  两头钉住——前者钉构造出来的形状，后者钉**真的发出去的**那一个。
+  两头钉住——前者钉构造出来的形状，后者钉**真的发出去的**那一个。（后者已随 #454 删除，见
+  `v0.1.0:test/bridge/danmaku_filter_bridge_test.dart`。）
 - **第二批（2026-11-12）**：短评五条（#60，`lib/http/pgc.dart` 整个删除）与
   想听 / 关注分组排序（#66，`lib/http/music.dart` 整个删除）。七条接口覆盖了
   三个幂等档位，并逼出两处在第一批没遇到的形状，见补充五、六。
@@ -319,7 +320,7 @@ if (res.data['code'] == 0) {
 
 这条值得记的不只是结论，还有**它是怎么被发现的**：Rust 单测没抓到，因为
 单测测的是解析函数，而这条接口压根没有要解析的东西；抓到它的是
-`test/bridge/danmaku_filter_bridge_test.dart` 里那个起桩服务端的用例。
+`v0.1.0:test/bridge/danmaku_filter_bridge_test.dart` 里那个起桩服务端的用例（随 #454 删除）。
 决策六说「对照物是请求面」，这次顺带证明了另一半——**那条端到端的路也得
 真的走一遍**，否则「没有载荷」这类情形在任何一层单测里都不会出现。
 
@@ -369,7 +370,8 @@ if (res.data['code'] == 0) {
 - `lib/services/rust/sponsor_block_compat.dart` 随 SponsorBlock 的写接口
   迁移删除（ADR-011 决策六已记）。**更正（#388，2026-11-30）**：写接口迁完后
   它仍删不掉——PGC 的 `clip_info_list` 与下载缓存还在产出 `SegmentItemModel`，
-  它跟着那两处走。三条写接口的定级：投票 / 改分类 `Idempotent`（服务端按
+  它跟着那两处走（最终随 #454 与 Flutter 一起删除，见
+  `v0.1.0:lib/services/rust/sponsor_block_compat.dart`）。三条写接口的定级：投票 / 改分类 `Idempotent`（服务端按
   UUID + userID 记一票，重投是置为），跳过上报与提交片段 `Unsafe`。
 - S14（登录）仍然单独对待：`login.dart` 那 11 条 + `init.dart` 的
   `buvidActive` 牵着凭据的产生而不只是使用，约定最后做、单独跑
@@ -490,7 +492,7 @@ S4 撞上两种例外：
 
 真实的例子：`VideoDetailController.updateMediaListHistory` 传的
 `args['mediaId']` 来自路由参数，有的入口放进去的是 `item.id`（int），
-有的是 `item.id.toString()`（String，见 `lib/pages/fav/video/view.dart`）。
+有的是 `item.id.toString()`（String，见 `v0.1.0:lib/pages/fav/video/view.dart`）。
 
 所以 `RustVideoWrite` 的上报类照收 `Object`，在 Dart 侧折算成数字，折不出
 就不发请求。跨 FFI 的那一侧仍然是 `i64`——宽容只在宿主这一层，协议那一层

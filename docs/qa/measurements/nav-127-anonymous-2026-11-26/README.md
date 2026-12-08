@@ -36,7 +36,7 @@
 
 同目录 10 个 JSONL 保存每轮事件与帧时间；`samples.json` 为 30 条关联结果，保留回调绝对时间、帧号与光栅结束绝对时间。来源不包含用户标识或响应正文。
 
-重现步骤见 `tool/navigation_profile/README.md`，汇总：
+重现步骤见 `tool/navigation_profile/README.md`，汇总（2026-12-08 注：`tool/navigation_profile/` 测的是 Flutter 页面，已随 #454 删除，下列命令无法在当前工作树复跑；原文见 `git show v0.1.0:tool/navigation_profile/`）：
 
 ```sh
 python3 tool/navigation_profile/summarize.py docs/qa/measurements/nav-127-anonymous-2026-11-26

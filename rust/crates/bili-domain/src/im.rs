@@ -1,13 +1,13 @@
 //! 私信（IM）的领域实体与投影规则（S12 续单 / issue #63）。
 //!
-//! 对应基线 `lib/grpc/im.dart` 的 17 个方法。REST 那一半（消息中心、
+//! 对应基线 `v0.1.0:lib/grpc/im.dart` 的 17 个方法。REST 那一半（消息中心、
 //! 未读数、会话设置）在 [`crate::msg`]。
 //!
 //! ## 这个模块里最值钱的东西不是实体，是三段「投影规则」
 //!
 //! protobuf 那棵树与界面要画的东西差得很远，中间隔着三段**协议没规定、
 //! 但两端必须一致**的决定。基线把它们写在
-//! `lib/pages/whisper/widgets/item.dart` 里，换掉 Flutter 这层就要原样
+//! `v0.1.0:lib/pages/whisper/widgets/item.dart` 里，换掉宿主框架就要原样
 //! 重写一遍，所以按 AGENTS.md §2 下沉到这里：
 //!
 //! 1. **头像三件套从哪一层取**（[`avatar_from_layers`]）。服务端给的是
@@ -22,8 +22,7 @@
 //! ## 为什么会话的指向做成「平铺 + 枚举」而不是带载荷的枚举
 //!
 //! 协议里 `SessionId` 是个 oneof（私聊 / 群 / 折叠 / 系统 / 客服）。
-//! 导出面保持语言中立（AGENTS.md §2 的推论），所以这里摊成
-//! [`SessionTarget`]：一个简单枚举加几个 `Option`。调用方按 `kind` 分支，
+//! 这里摊成 [`SessionTarget`]：一个简单枚举加几个 `Option`。调用方按 `kind` 分支，
 //! 取对应那个 `Option`——与基线的 `hasPrivateId()` / `hasFoldId()` 一一对应。
 
 use serde::Serialize;
@@ -195,11 +194,11 @@ pub struct ImMessage {
 /// 一条私信是哪一种，按界面的画法分。
 ///
 /// 协议的 `MsgType` 有三十来个取值，界面只对下面这些有分支（基线
-/// `lib/pages/whisper_detail/widget/chat_item.dart` 的那个 switch），
+/// `v0.1.0:lib/pages/whisper_detail/widget/chat_item.dart` 的那个 switch），
 /// 其余一律 [`Self::Unsupported`]——那一档画「暂不支持的消息类型」。
 ///
-/// 做成枚举而不是透传 i32：协议加一种新消息时，Dart 那边会变成一个
-/// 编译期的 switch 缺分支，而不是悄悄掉进兜底。
+/// 做成枚举而不是透传 i32：协议加一种新消息时，宿主那边会变成一个
+/// 编译期的 match 缺分支，而不是悄悄掉进兜底。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub enum MsgKind {
     /// 纯文字。
@@ -326,7 +325,7 @@ pub struct ImSetting {
 /// **没有把子设置树带过来。** 基线读 `sub_settings` 只为算一行 trailing
 /// 文字（第一个选中的选项，否则第一个打开着的开关的标题），那段计算在
 /// 投影时就做完了，结果是 [`Self::trailing_text`]。带整棵树过来要么让
-/// 导出面递归，要么让界面重新实现那段「算 trailing」的规则——后者正是
+/// 实体递归，要么让界面重新实现那段「算 trailing」的规则——后者正是
 /// AGENTS.md §2 要避免的。
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ImSettingRedirect {
@@ -407,7 +406,7 @@ pub fn official_type_from_local_res(local_value: i32) -> Option<i32> {
 
 /// 折叠入口的会话类型 → 二级会话列表的页面类型。
 ///
-/// 这张表照抄基线 `lib/pages/whisper/widgets/item.dart` 的那个 `switch`，
+/// 这张表照抄基线 `v0.1.0:lib/pages/whisper/widgets/item.dart` 的那个 `switch`，
 /// **包括它的不对称**：`GROUP` 与 `GROUP_FOLD` 都映射到 `GROUP`，
 /// `CUSTOMER_FOLD` 与 `CUSTOMER_ACCOUNT` 都映射到 `CUSTOMER`。两对各自
 /// 合并成一页是产品决定，不是手滑。

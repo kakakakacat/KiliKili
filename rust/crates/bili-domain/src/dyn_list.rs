@@ -2,11 +2,11 @@
 //!
 //! 对应基线：
 //!
-//! - 转发列表：`lib/grpc/dyn.dart` 的 `DynGrpc.repostList`（App gRPC
-//!   `RepostList`），条目怎么画在 `lib/pages/common/dyn/repost_list/widgets/item.dart`；
-//! - 话题 feed / 折叠：`lib/http/dynamics.dart` 的 `topicFeed` / `topicFold`，
-//!   排序与到底判定在 `lib/pages/dynamics_topic/controller.dart`；
-//! - @ 提及搜索：`lib/http/dynamics.dart` 的 `dynMention`。
+//! - 转发列表：`v0.1.0:lib/grpc/dyn.dart` 的 `DynGrpc.repostList`（App gRPC
+//!   `RepostList`），条目怎么画在 `v0.1.0:lib/pages/common/dyn/repost_list/widgets/item.dart`；
+//! - 话题 feed / 折叠：`v0.1.0:lib/http/dynamics.dart` 的 `topicFeed` / `topicFold`，
+//!   排序与到底判定在 `v0.1.0:lib/pages/dynamics_topic/controller.dart`；
+//! - @ 提及搜索：`v0.1.0:lib/http/dynamics.dart` 的 `dynMention`。
 //!
 //! 这里只放模型与「两端必须一致」的决定；请求与解析在
 //! `bili_api::dyn_list`。

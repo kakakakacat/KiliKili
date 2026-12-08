@@ -1,6 +1,6 @@
 //! S16 音频投影对照（#203）。
 //!
-//! 来源：按迁移前 `lib/grpc/audio.dart` 使用的字段手工构造 protobuf 响应。
+//! 来源：按迁移前 `v0.1.0:lib/grpc/audio.dart` 使用的字段手工构造 protobuf 响应。
 //! 匿名请求 listener PlayURL 返回 -101；没有可脱敏的真实响应，所以本
 //! fixture 只约束字段投影与音质/CDN 规则，线上形状留 Phase 2 真机确认。
 

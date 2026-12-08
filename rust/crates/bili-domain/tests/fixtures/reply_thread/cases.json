@@ -1,8 +1,8 @@
 {
   "_comment": [
     "线程化视图合成的对照用例（S2 续单 / issue #179）。",
-    "两侧共用：`reply_thread_golden.rs` 是被验的那一侧，",
-    "`test/services/rust/reply_thread_parity_test.dart` 是判据——它逐行转写了",
+    "两侧曾共用：`reply_thread_golden.rs` 是被验的那一侧，",
+    "`v0.1.0:test/services/rust/reply_thread_parity_test.dart` 是判据——它逐行转写了",
     "迁移前 `tree.dart` 的 `ReplyTree.build`。",
     "",
     "行的投影里，等于默认值的字段一律不写：parent 为空、reason 为 none、",

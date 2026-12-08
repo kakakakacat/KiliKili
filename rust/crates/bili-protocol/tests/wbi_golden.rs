@@ -1,15 +1,12 @@
 //! WBI golden 对照测试。
 //!
-//! fixture 由 Dart 基线实现产出（`tool/fixture-gen/wbi_fixture.dart`），
-//! 不是本实现的自我验证——Rust 必须复现 Dart 的逐字节输出，否则服务端
+//! fixture 由基线实现产出（`v0.1.0:tool/fixture-gen/wbi_fixture.dart`），
+//! 不是本实现的自我验证——Rust 必须复现基线的逐字节输出，否则服务端
 //! 会拒绝请求，而拒绝的形式是业务错误码而非签名错误，极难反推。
 //!
-//! 重新生成 fixture：
-//! ```sh
-//! dart tool/fixture-gen/wbi_fixture.dart \
-//!   > rust/crates/bili-protocol/tests/fixtures/wbi.json
-//! ```
-//! 若上游改了算法，重新生成后本测试会红，从而暴露差异。
+//! 生成脚本已删除（#454），重新生成需检出 `v0.1.0`，在那里把
+//! `tool/fixture-gen/wbi_fixture.dart` 的输出写进
+//! `rust/crates/bili-protocol/tests/fixtures/wbi.json`。
 
 // 测试中 expect 是正确做法：fixture 损坏或前提不成立时，测试就该崩掉并
 // 指出原因，而非走进分支做更多无意义断言。豁免只作用于本文件。
@@ -41,10 +38,10 @@ fn load() -> Fixture {
 
 /// JSON 值转为基线 `params[i].toString()` 的等价形式。
 ///
-/// Dart 的 `Object.toString()` 对 int 不带小数点，对 String 即其本身。
+/// 基线的 `Object.toString()` 对 int 不带小数点，对 String 即其本身。
 /// fixture 仅含这两种类型；出现其他类型说明 fixture 与此处假设脱节，
 /// 应当失败而非猜测。
-fn to_dart_string(v: &serde_json::Value) -> String {
+fn to_baseline_string(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(s) => s.clone(),
         serde_json::Value::Number(n) if n.is_i64() || n.is_u64() => n.to_string(),
@@ -67,7 +64,7 @@ fn fixture_matches_current_protocol_version() {
 fn mixin_key_matches_baseline() {
     let f = load();
     let got = wbi::mixin_key(&f.img_key, &f.sub_key).expect("长度足够时必须成功");
-    assert_eq!(got, f.mixin_key, "mixin_key 重排结果与 Dart 基线不一致");
+    assert_eq!(got, f.mixin_key, "mixin_key 重排结果与基线不一致");
 }
 
 #[test]
@@ -79,12 +76,12 @@ fn signatures_match_baseline() {
         let params: Vec<(String, String)> = case
             .params
             .iter()
-            .map(|(k, v)| (k.clone(), to_dart_string(v)))
+            .map(|(k, v)| (k.clone(), to_baseline_string(v)))
             .collect();
         let got = wbi::sign(&params, &f.mixin_key);
         assert_eq!(
             got, case.w_rid,
-            "用例 `{}` 的 w_rid 与 Dart 基线不一致",
+            "用例 `{}` 的 w_rid 与基线不一致",
             case.name
         );
     }

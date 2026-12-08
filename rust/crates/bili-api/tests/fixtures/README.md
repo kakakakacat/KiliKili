@@ -40,7 +40,7 @@ null——于是「番剧从来不跳片头」这个必现的线上故障，被�
 | `search_default/` | 2026-11-29 **匿名**抓的真实响应（首页默认搜索词，WBI 签名），脱敏：`seid`、`id` 换假值，词本身（是一位 UP 主的昵称）换成「某个搜索词」 | 只有一份；`data: null` 与空串由 `search` 模块的单测覆盖（#361） |
 | `video_rcmd/` | 三份都是 2026-11-29 **匿名**抓的真实响应（Web、桌面、App 三种推荐来源），脱敏：稿件 id、cid、mid、昵称、标题、简介、封面 / 头像 / 首帧地址、uri 全部替换，删掉 `track_id` / `report_flow_data` / `av_feature` 等追踪字段；推荐理由与分区名保留 | 匿名态下没有「已关注」样本，那条分支由 `video_rcmd` 的单测覆盖 |
 | `tv_play_url/` | `ugc.raw.json` 是 2026-11-30 **匿名**抓的 `/x/tv/playurl` 真实响应（#390），脱敏：CDN 地址整条换成文档地址段；裁掉 `qn_extras` / `support_formats` / `telecom_ext` | `backup`、`empty_url` 手工构造；`request.json` 是独立 Python 算的签名期望，非响应 |
-| `grpc/` | `dm_segment.frame.bin` / `.payload.pb` 是 2026-11-13 匿名请求 app 网关的真实响应，投影后重建单帧（详见该目录 README） | `metadata.dart.json` 是人工占位值 |
+| `grpc/` | `dm_segment.frame.bin` / `.payload.pb` 是 2026-11-13 匿名请求 app 网关的真实响应，投影后重建单帧（详见该目录 README） | `metadata.baseline.json` 是人工占位值 |
 
 明确记录为**全部手工构造**的：`fav/`、`history/`、`msg/`、`pgc/`、`user/`、`profile/`、
 `login/`、`grpc_im/`。其余目录没有留下来源说明，按默认假设处理。

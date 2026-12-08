@@ -5,10 +5,10 @@
 //! ## 期望值的来历
 //!
 //! 与 `reply_filter_golden` / `reply_richtext_golden` 同一条链：期望值是
-//! **人写的**，判据在 Dart 那一侧——
-//! `test/services/rust/reply_thread_parity_test.dart` 逐行转写了迁移前
-//! `tree.dart` 的 `ReplyTree.build`，跑同一份文件。期望值与基线不符时它
-//! 会红。
+//! **人写的**，判据在基线那一侧——
+//! `v0.1.0:test/services/rust/reply_thread_parity_test.dart` 逐行转写了迁移前
+//! `tree.dart` 的 `ReplyTree.build`，跑同一份文件。当时期望值与基线不符
+//! 它会红；基线那一侧已随旧实现一起删除（#454）。
 //!
 //! 这条路径的输入是一组字段而不是报文，而真实响应里恰恰难得见到边界形状
 //! （交叉 id、被屏蔽的祖先链、deferred 的 dialog）。手写用例能把它们钉住。

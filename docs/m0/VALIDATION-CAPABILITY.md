@@ -2,9 +2,15 @@
 
 状态：**已实测**（硬件探测结果，非推断）
 日期：2026-11-10
+修订：2026-12-08 — **删除 Flutter**（#454）：Flutter 客户端连同只为它存在的验证能力
+一并删除——`flutter-test.yml`（Dart 测试与真实 FFI）、FRB 桥与生成、`tool/prepare-build.sh`、
+`tool/ci-apt-install.sh` 等，逐项见 §2.3。CI 现在只有 Rust / Protobuf / Slint 宿主三项，
+五端安装包全部是 Slint。下文写 Dart 测试、bridge job、`flutter test` 的段落是删除前的
+历史记录，原文件用 `git show v0.1.0:<路径>` 查看。从 Flutter 0.1.0 升级的 Hive 数据迁移
+（#451）连同它的测试也一并删除，不再验证从 0.1.0 升级
 修订：2026-12-06 — #449 把 iOS 打包工作流改为 Slint 宿主的 Rust staticlib +
 Xcode 工程，输出未签名 IPA；CI 仅覆盖编译与打包，不代表完整宿主已通过真机验收。
-2026-12-08 起正式包沿用 Flutter 的 bundle ID（#451 原地升级），不带 `tag` 的
+2026-12-08 起正式包的 bundle ID 为 `io.github.kakacat.kilikili`，不带 `tag` 的
 验证包用 `.slint`；§4「iOS 签名」随之更正。
 修订：2026-11-10 — §2 / §3.1 原先把「每个 PR 自动编译」与 Docker 多发行版矩阵
 写成既有保障，与仓库里的 workflow 配置不符，已按实际配置更正；§2.1 补入五端产物核查的
@@ -85,7 +91,7 @@ Windows 上实跑一轮：**`backdrop-blur` 在 FemtoVG 上生效**（官方文�
 
 | workflow | runner | 触发 | 产物 |
 |---|---|---|---|
-| `build.yml` (android) | `ubuntu-latest` | 手动 | APK，`--split-per-abi`；并按输入调用下面四个 |
+| `app-slint-android.yml` | 自托管 / `ubuntu-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-04 起为 Slint 版（#448）：签名 APK；`build.yml` 按输入调用它与下面四个 |
 | `ios.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | Slint Rust staticlib + Xcode；未签名 IPA（#449，真机验收待执行） |
 | `mac.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：通用二进制 .app + dmg，libmpv 框架随包 |
 | `win_x64.yml` | `windows-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：Inno Setup 安装包 + 便携 zip，`libmpv-2.dll` 随包 |
@@ -103,15 +109,15 @@ push / PR 上自动运行的只有两个，都**不产出任何平台产物**：
 
 | workflow | 触发路径 | 内容 |
 |---|---|---|
-| `flutter-test.yml` | `lib/**` `test/**` `pubspec.*` `tool/prepare-build.sh` `rust/crates/bili-api/tests/fixtures/**` | `ubuntu-latest`；`tool/prepare-build.sh Linux` 打补丁后跑 `flutter test` |
+| `flutter-test.yml`（已随 #454 删除） | `lib/**` `test/**` `pubspec.*` `tool/prepare-build.sh` `rust/crates/bili-api/tests/fixtures/**` | `ubuntu-latest`；`tool/prepare-build.sh Linux` 打补丁后跑 `flutter test` |
 | `rust.yml` | `rust/**` | `cargo fmt` / `clippy` / `test`，外加 **x86_64 Windows** 的交叉编译（x86_64 Linux 2026-12-05 去掉，#697） |
 
 `flutter-test.yml` 把 fixture 目录也列为触发路径，是因为 Dart 侧有测试读 `rust/`
 下的 golden（核对它们确实出自基线）；只改 fixture 时若不触发，唯一检查它们的
 job 就跑不到。
 
-Windows 宿主打 Android 包的本地前置检查见
-[`tool/check-windows-android-env.ps1`](../../tool/check-windows-android-env.ps1)（#232）：
+Windows 宿主打 Flutter Android 包的本地前置检查原为
+`tool/check-windows-android-env.ps1`（#232，已随 #454 删除，见 `030ec0ca1:tool/check-windows-android-env.ps1`）：
 `prepare-build.sh` 在清理全局状态前检查 Git 长路径开关和 NDK 的
 `package.xml`，跨盘符 pub cache 则警告。此检查只在 Windows 宿主上运行，
 Linux 的 PR 回归不会验证这些 Windows 环境条件。
@@ -138,7 +144,9 @@ x86_64 的 Windows 已经能回答这个问题，且几分钟内结束（x86_64 
 Rust workflow 均从该文件选择版本。
 `rust/Cargo.toml` 的 `rust-version = "1.97"` 仍表示最低支持版本，
 不会仅因升级验证工具链就提高。七个 target 与检查项目保持不变。
-**建议 dispatch 的时机**：改动触及 FFI/桥接层、升级 FRB 或工具链、发版前。
+**建议 dispatch 的时机**：改动触及平台相关代码、升级工具链、发版前。
+
+以下一段是 Flutter 时期的情况（cargokit 与 `rust_builder/` 已随 #454 删除），留作历史：
 
 **含义：一个只改 Dart 的 PR，在合并前没有任何环节验证过它还能编译出 app。**
 需要这个保证时，必须在合并前手动 dispatch 对应 workflow 并把结论记进 PR。
@@ -226,7 +234,7 @@ Android 的 Rust 交叉编译改为手动 dispatch（§2.1）；五个 app workf
 `RUST-003`（issue #3，已关闭）落地了 `rust.yml`：工具链由 `rust-toolchain.toml`
 决定（不在 workflow 里重复指定，避免两处版本漂移）、`Swatinem/rust-cache` 缓存
 `~/.cargo` 与 `target/`、Android 侧配 NDK r29 的 clang 作为链接器（`rustup target`
-只给标准库，不给链接器与 C 编译器，而 FRB 依赖链含 C 代码）。NDK 刻意不用
+只给标准库，不给链接器与 C 编译器，而依赖链含 C 代码）。NDK 刻意不用
 `local-cache`，否则恢复出的 NDK 残缺、故障只在第二次之后出现。
 
 ### 2.2 回归门（`ci.yml` 的 `regression gate`）
@@ -267,8 +275,7 @@ Android 的 Rust 交叉编译改为手动 dispatch（§2.1）；五个 app workf
 
 本仓库 `main` 的 push、定时和手动运行使用已注册的 Linux x64 自托管 runner 跑
 Rust fmt / clippy / test、手动 Android 交叉构建、Protobuf 检查和回归门（#692）。
-PR、其他分支、fork、macOS 和 Windows 仍用托管 runner。
-面向发布的旧 Flutter 工作流保留原有环境。自托管机器在宿主机上以专用账户运行，
+PR、其他分支、fork、macOS 和 Windows 仍用托管 runner。自托管机器在宿主机上以专用账户运行，
 预装仓库指定的 Rust 工具链、C/C++ 编译器、pkg-config 和 Slint 原生开发库。
 自托管 runner 离线时，匹配到它的任务会排队。
 
@@ -329,30 +336,40 @@ Flutter 冻结前的平台打包记录（2026-11-24，issue #181）：
   整次跑仍然绿。所以**看定时回归不能只看红绿，要扫一眼有没有那条 warning**。
   rust / flutter / proto / android 不在放宽范围内，它们任何非 `success` 仍判红。
 
-**等 CI 的时间尺度**（恢复 PR 触发后适用）：每个 PR 都会打一次 Android APK（`Android package and
-native library`，`timeout-minutes: 60`），是全流程最慢的一项，实测约 15
-分钟。`gh pr checks <n> --watch` 会超过 600 秒，要放后台跑。判断一个 PR 能
+**等 CI 的时间尺度**：#582 之前每个 PR 都会打一次 Flutter Android APK（实测约 15
+分钟），是全流程最慢的一项；现在最慢的是 `app-slint`（命中缓存约 10 分钟，冷编译见上）。
+`gh pr checks <n> --watch` 仍可能超过 600 秒，要放后台跑。判断一个 PR 能
 不能合看 `mergeable=MERGEABLE` 且 `mergeStateStatus=CLEAN`；只要
-`regression gate` 还没上报就是 `BLOCKED`，那通常只代表 Android 那项还没跑完。
+`regression gate` 还没上报就是 `BLOCKED`，那通常只代表 `app-slint` 还没跑完。
 
-**依赖安装失败长什么样**（2026-11-24 加，issue #91）：`flutter-test.yml` 的两个
-job 都要先 `apt-get install libgtk-3-dev libx11-dev libxi-dev`。runner 侧 DNS
-抖动时这一步会以 `exit 100` 结束，日志里是
-`Temporary failure resolving 'security.ubuntu.com'`——但它在 PR 页面上的呈现是
-**`Dart baseline and real FFI / test` 失败**，看着像测试挂了。2026-11-11 就是
-这样：纯文档的 PR #88 也红，单个 job 挂到 56 分钟、1 小时 33 分。
+**依赖安装失败的重试与归因**（2026-11-24 加，issue #91）已随 #454 删除：那是
+`flutter-test.yml` 装 GTK 依赖时 DNS 抖动的对策（`tool/ci-apt-install.sh` 最多试 3 次，
+打 `Dependency install retried` / `Dependency install failed` 注解，并由
+`tool/test-ci-apt-install.sh` 用假的 `apt-get` 自测），两者随 Flutter 一起删掉，原文与脚本见
+`v0.1.0`。现存的 `app-slint.yml` 直接 `apt-get install`，没有这层重试；红在装依赖那一步时
+要自己翻日志看是不是 `Temporary failure resolving`。
 
-现在这一步走 `tool/ci-apt-install.sh`：`update` + `install` 为一次尝试，最多 3
-次、每次间隔 15 秒；重试时打一条 `Dependency install retried` warning，三次都
-不成打一条 **`Dependency install failed`** error，注解里直说这是装依赖的问题、
-不是测试失败。所以**判断一次红是不是依赖问题，看运行页上有没有这两条注解**，
-不必再去翻日志。另加了上限：步骤 10 分钟，`test` job 20 分钟（正常 3–4 分钟）、
-`bridge` job 30 分钟（正常 6–15 分钟，取决于 Rust 缓存是否命中）。
+### 2.3 已随 #454 删除的验证能力
 
-脚本刻意不加 `--fix-missing`——那会让 apt 跳过下不下来的包然后以 0 退出，依赖
-其实没装上，错误被推到后面的构建步骤。它的重试与失败归因由
-`tool/test-ci-apt-install.sh` 用假的 `apt-get` 验，`test` job 里每次跑一遍
-（约 1 秒），本机 `bash tool/test-ci-apt-install.sh` 也跑得过。
+下列能力只为 Flutter 客户端存在，2026-12-08 随 #454 删除；其中进过 CI 的，#582（2026-12-04）
+起就已不在 `regression gate` 里。原文件除注明者外都在 tag `v0.1.0`（`git show v0.1.0:<路径>`）。
+
+| 能力 | 原位置 | 去向 |
+|---|---|---|
+| Dart 单测、golden 的 Dart 裁判与一次性 Dart parity | `flutter-test.yml` 的 `test` job，`test/**` | 删除。Rust 侧冻结快照与单测仍在 `rust.yml` 的 `cargo test --workspace` 里 |
+| 真实 FFI（bridge job） | `flutter-test.yml` 的 `bridge` job，`test/bridge/**` | 删除；Slint 宿主直接调 Rust，没有 FFI 层 |
+| FRB 绑定生成与桥接 crate | `tool/frb-generate.sh`、`flutter_rust_bridge.yaml`、`rust/crates/bridge_flutter/`、`rust_builder/`（cargokit） | 删除 |
+| Flutter 构建准备（打 SDK 补丁等） | `tool/prepare-build.sh` | 删除 |
+| CI 依赖安装重试及其自测 | `tool/ci-apt-install.sh`、`tool/test-ci-apt-install.sh` | 删除，见 §2.2 |
+| Windows 打 Flutter Android 包的环境检查 | `tool/check-windows-android-env.ps1`（v0.1.0 之后加的，见 `030ec0ca1:<路径>`） | 删除 |
+| Player Port 的 Flutter 宿主探针与 media-kit 对照脚本 | `tool/player_port_probe/`、`tool/player-port-*.sh`、`test/player_port/` | 删除；见下文 #4 一节 |
+| 首页导航切换的 profile 采样包 | `tool/navigation_profile/` | 删除；已有采样只作 Flutter 版基线，见下文 #127 一节 |
+| 基线 fixture 生成器 | `tool/fixture-gen/` | 删除；它产出的 Rust golden 已冻结在 `rust/` 下，不再重新生成 |
+
+proto 生成器（`tool/proto-generator`）原先从 `lib/grpc/bilibili/**/*.pbjson.dart` 读描述符，
+现改读冻结的 `tool/proto-generator/inputs/bilibili.fds.pb`（从那批 Dart 文件一次性导出的
+未裁剪全集，生成产物逐字节不变）；`proto.yml` 的检查不变。以后加新消息要用
+`protoc --descriptor_set_out` 从 `.proto` 产出描述符再合进去。
 
 ## 3. Linux：明确降级为 best-effort
 
@@ -362,13 +379,14 @@ job 都要先 `apt-get install libgtk-3-dev libx11-dev libxi-dev`。runner 侧 D
 
 | 保障 | 状态 | 实际情况 |
 |---|---|---|
-| PR 上跑 Dart 单测 | ✅ 已落地 | `flutter-test.yml` 的 `test` job，`ubuntu-latest`，命中 `lib/**` / `test/**` / `rust/**` 等路径时触发。**只跑测试，不产出 Linux 产物**。该 job 不加载原生库，`RustCore.isReady` 恒为 false，因此它验的是**开关关闭**下的 Dart 原路径、纯算法单测，以及 golden 的裁判（「这份期望值确实是基线会得出的结果」） |
-| PR 上真正跨 FFI 跑一遍 | ✅ 已落地（2026-11-11） | 同一 workflow 的 `bridge` job：`cargo build -p bridge_flutter --release` 之后打开开关跑 `test/bridge`。在它之前，FRB 的类型映射、弹幕会话的生命周期、失败降级在 CI 里一次也没被执行过——Rust 单测证明引擎算得对，这个 job 证明那个结果能原样回到 Dart。原生库没加载起来时**直接失败而不是跳过**（理由见 `test/bridge/bridge_env.dart`：这组测试最可能的退化就是悄悄变成 0 个测试） |
+| PR 上跑 Dart 单测 | ❌ 已随 #454 删除（#582 起不在 CI） | `flutter-test.yml` 的 `test` job，`ubuntu-latest`，命中 `lib/**` / `test/**` / `rust/**` 等路径时触发。**只跑测试，不产出 Linux 产物**。该 job 不加载原生库，`RustCore.isReady` 恒为 false，因此它验的是**开关关闭**下的 Dart 原路径、纯算法单测，以及 golden 的裁判（「这份期望值确实是基线会得出的结果」） |
+| PR 上真正跨 FFI 跑一遍 | ❌ 已随 #454 删除（2026-11-11 落地，#582 起不在 CI） | 同一 workflow 的 `bridge` job：`cargo build -p bridge_flutter --release` 之后打开开关跑 `test/bridge`。在它之前，FRB 的类型映射、弹幕会话的生命周期、失败降级在 CI 里一次也没被执行过——Rust 单测证明引擎算得对，这个 job 证明那个结果能原样回到 Dart。原生库没加载起来时**直接失败而不是跳过**（理由见 `test/bridge/bridge_env.dart`：这组测试最可能的退化就是悄悄变成 0 个测试） |
 | PR 上跑 Rust 单测与交叉编译 | ✅ 已落地（交叉编译部分收窄） | `rust.yml`，命中 `rust/**` 时触发；`bili-domain` / `bili-api` / `bili-protocol` / `bili-core` 的单测与 fixture 对照在 `ubuntu-latest` 上直接运行（非容器内）。交叉编译在 PR 上只剩 x86_64 Windows（Linux 2026-12-05 去掉，#697），Apple 与 Android 改为手动，见 §2.1 |
+| PR 上跑 Slint 宿主检查 | ✅ 已落地（2026-11-28，#335） | `app-slint.yml` 的 fmt / clippy / test，只在 Linux 上跑、测试不开窗口，见 §2.2 |
 | Linux 产物构建 | ⚠️ 手动 | `linux_x64.yml` 只有 `workflow_dispatch` / `workflow_call`，见 §2.1 |
-| Docker 多发行版矩阵（`ubuntu:22.04` / `ubuntu:24.04` / `debian:12` / `fedora:41`）验证 **glibc 版本与动态库符号兼容性** | ❌ 计划，尚未落地 | 仓库中没有对应 workflow 或 compose 文件。这是 Flutter Linux 最常见的发布事故（构建机能跑、用户机 glibc 过旧起不来），在该矩阵建起来之前，Linux 的兼容性保障实际为零 |
+| Docker 多发行版矩阵（`ubuntu:22.04` / `ubuntu:24.04` / `debian:12` / `fedora:41`）验证 **glibc 版本与动态库符号兼容性** | ❌ 计划，尚未落地 | 仓库中没有对应 workflow 或 compose 文件。这是 Linux 桌面应用最常见的发布事故（构建机能跑、用户机 glibc 过旧起不来），在该矩阵建起来之前，Linux 的兼容性保障实际为零 |
 
-上表只列已存在的 crate。弹幕的**解码**落在 `bili-api`、实体在 `bili-domain`，`bili-danmaku`（2026-11-11 建立）只装引擎——标记自己、合并、过滤、分桶（RFC §4 的注里记了这条分界线）。它们的单测与 golden 对照包含在上面第二行里，跨 FFI 的那一半在 `bridge` 那行。`player-interp`（2026-11-24 建立，#219）在同一条 `cargo test --workspace` 里跑档位、回退、选帧与刷新率测量的单测；**它的 GPU 一半（GLSL、transform feedback 回读）CI 上不执行**——runner 没有 GL 上下文，只能在实验台与真机上验（`docs/m0/spikes/2026-11-24-interp-219.md`）。
+上表只列已存在的 crate。弹幕的**解码**落在 `bili-api`、实体在 `bili-domain`，`bili-danmaku`（2026-11-11 建立）只装引擎——标记自己、合并、过滤、分桶（RFC §4 的注里记了这条分界线）。它们的单测与 golden 对照包含在上面第二行里，跨 FFI 的那一半原在 `bridge` 那行（已删）。`player-interp`（2026-11-24 建立，#219）在同一条 `cargo test --workspace` 里跑档位、回退、选帧与刷新率测量的单测；**它的 GPU 一半（GLSL、transform feedback 回读）CI 上不执行**——runner 没有 GL 上下文，只能在实验台与真机上验（`docs/m0/spikes/2026-11-24-interp-219.md`）。
 
 ### 3.2 放弃的保障
 vaapi/vdpau 硬解、Wayland 与 X11 合成行为、渲染性能与帧耗时、音频（PulseAudio/PipeWire）、HiDPI 缩放。
@@ -402,13 +420,13 @@ Docker 27.3.1，已承载 6 个生产容器
 | AV1 `av01` | ❌ | **推进中** |
 | Dolby Vision `dvh1` | ❌ | 高码率内容 |
 
-对照 `lib/models/common/video/video_decode_type.dart` 枚举的四种格式，该硬件仅覆盖其中最不关键的一种。Intel HEVC 硬解自 Broadwell/Skylake 起，AV1 自 Gen12 起。驱动栈亦不同：Bay Trail 需老的 `i965-va-driver`，而现代 Linux 桌面使用 `intel-media-driver`（iHD），后者不支持 Bay Trail。
+对照 `v0.1.0:lib/models/common/video/video_decode_type.dart` 枚举的四种格式，该硬件仅覆盖其中最不关键的一种。Intel HEVC 硬解自 Broadwell/Skylake 起，AV1 自 Gen12 起。驱动栈亦不同：Bay Trail 需老的 `i965-va-driver`，而现代 Linux 桌面使用 `intel-media-driver`（iHD），后者不支持 Bay Trail。
 
 **排除理由**：在此机器上验出「vaapi 通路 OK」**不能**外推至真实 Linux 用户——他们的硬件走 HEVC/AV1 与完全不同的驱动路径。一个仅覆盖 25% 编码、驱动栈又不一致的验证，提供的信心高于其实际保障，属于有害验证。此外该设备承载家庭网络生产服务，不适合施加编译或长时间视频负载。
 
 ## 4. 遗留缺口
 
-- **iOS 签名**：仓库里不存团队 ID。#449 起 iOS 包由 `app-slint/ios-build.sh` 打，bundle ID 为 `io.github.kakacat.kilikili`（与 Flutter 0.1.0 相同，`KK_IOS_DEV=1` 的验证包加 `.slint`）；CI 只出未签名 IPA，真机安装要在 macOS 上设 `DEVELOPMENT_TEAM` 由 Xcode 自动签名（可用免费 Personal Team）。（spike 同理：`spikes/slint-ios` 用免费 Personal Team 签名装上了真机，团队 ID 由构建命令传入、不进仓库；代价是**一台设备最多 3 个**这样签名的 App、7 天过期。见下面「iOS 真机的 Slint/libmpv 实测能力」。）（macOS 为 `CODE_SIGN_IDENTITY = "-"` ad-hoc 签名，不受影响。）这说的是**开发期真机安装**；对外分发的发布签名是另一件事，结论见[发布签名](../release/SIGNING.md) §5：iOS 侧载的签名身份属于使用者，仓库侧没有、也不该有可复用的发布身份。
+- **iOS 签名**：仓库里不存团队 ID。#449 起 iOS 包由 `app-slint/ios-build.sh` 打，bundle ID 为 `io.github.kakacat.kilikili`（`KK_IOS_DEV=1` 的验证包加 `.slint`）；CI 只出未签名 IPA，真机安装要在 macOS 上设 `DEVELOPMENT_TEAM` 由 Xcode 自动签名（可用免费 Personal Team）。（spike 同理：`spikes/slint-ios` 用免费 Personal Team 签名装上了真机，团队 ID 由构建命令传入、不进仓库；代价是**一台设备最多 3 个**这样签名的 App、7 天过期。见下面「iOS 真机的 Slint/libmpv 实测能力」。）（macOS 为 `CODE_SIGN_IDENTITY = "-"` ad-hoc 签名，不受影响。）这说的是**开发期真机安装**；对外分发的发布签名是另一件事，结论见[发布签名](../release/SIGNING.md) §5：iOS 侧载的签名身份属于使用者，仓库侧没有、也不该有可复用的发布身份。
 - **iOS 模拟器 runtime**：本机 `simctl list runtimes` 为空，模拟器冒烟测试需额外下载 runtime。
 - **Linux GPU/合成**：如后续确有必要，比 Docker 可靠得多的路径是在 Windows 设备上安装双系统，或使用支持 GPU 分区直通的 VM。当前判断为投入产出比不足，暂不投入。
 - **CI 本身可能整个停掉，而仓库里没有任何提示**（#279，2026-11-26）。那次 `gh workflow run` 返回 `HTTP 422: Actions has been disabled for this repository.`，而仓库设置页与 `actions/permissions` 都显示 `enabled: true`、十个工作流全 `active`；成因只在网页端可见，**至今未查明**（已排除存储额度与账单：同账号其余仓库当天均正常运行，private 仓库的产物合计只有 4.5 MB）。表现就是回归安静地不再运行——连着三次合并进 main 都没触发，是合完去看那次运行才发现的。
@@ -419,9 +437,9 @@ Docker 27.3.1，已承载 6 个生产容器
 开发在两台机器间通过 git 同步，需提前规避：
 
 1. ~~**`.gitattributes` 需补全**~~ ✅ 已完成（`f113d9136`，现 49 行）。原问题：跨 macOS/Windows 换行符不统一会产生大量假 diff，并使 `cargo fmt --check` 与 `dart format` 在两端判定不一致导致 CI 红。
-2. ~~**工具链版本两端钉死**~~ ✅ 已完成。Flutter 由 `.fvmrc` 锁 3.47.9；`rust/rust-toolchain.toml` 钉 1.100.0 + rustfmt/clippy + 七个 target；`rust/Cargo.lock` 已提交。app 构建仍显式使用 stable，见 §2.1。
-3. **Windows 侧已知障碍**（本机开发用，CI 不受影响）：需开启开发者模式（Flutter symlink 支持）；Rust `target/` 嵌套深，易触发 260 字符路径限制，仓库应置于短路径并开启长路径支持。~~libmpv DLL 的安装包分发方式~~ ✅ 已确认随包分发，见 §2.1。
-4. ~~**`.gitignore` 补 Rust `target/`**~~ ✅ 已完成（`.gitignore:157` `/rust/target/`）。仍需遵守：**仅用 git 同步**，不要将仓库置于 iCloud/OneDrive/Dropbox；`build/`、`target/`、`.dart_tool/`、`Pods/` 等产物不得跨机同步。
+2. ~~**工具链版本两端钉死**~~ ✅ 已完成。Flutter 原由 `.fvmrc` 锁 3.47.9（已随 #454 删除）；`rust/rust-toolchain.toml` 钉 1.100.0 + rustfmt/clippy + 七个 target；`rust/Cargo.lock` 已提交。
+3. **Windows 侧已知障碍**（本机开发用，CI 不受影响）：需开启开发者模式（symlink 支持）；Rust `target/` 嵌套深，易触发 260 字符路径限制，仓库应置于短路径并开启长路径支持。~~libmpv DLL 的安装包分发方式~~ ✅ 已确认随包分发，见 §2.1。
+4. ~~**`.gitignore` 补 Rust `target/`**~~ ✅ 已完成（`.gitignore:157` `/rust/target/`）。仍需遵守：**仅用 git 同步**，不要将仓库置于 iCloud/OneDrive/Dropbox；`build/`、`target/`、`Pods/` 等产物不得跨机同步。
 
 
 ### gRPC 描述符与传输验证（#133，2026-11-13）
@@ -467,7 +485,8 @@ S4 的十四条写操作在 CI 上有两层保护，分工是 ADR-013 决策六�
 同一件事（写操作信封「没有载荷才是正常」也是桩服务端抓到的）。
 
 另有 `bili-protocol/tests/bvid_golden.rs` 对照 Dart 基线的 BV↔av 编码，
-期望值由 `tool/fixture-gen/bvid_fixture.dart` 产出（ADR-008 决策三）。
+期望值由 `tool/fixture-gen/bvid_fixture.dart` 产出（ADR-008 决策三；生成器已随 #454 删除，
+见 `v0.1.0:tool/fixture-gen/bvid_fixture.dart`，fixture 冻结不再重生成）。
 
 **这些都不替代真机验证**：登录态下的 csrf、风控（gaia）拦截、以及
 APP 端接口在真实 `access_key` 下的行为，按 EPIC #67 统一留到 Phase 2。
@@ -546,15 +565,14 @@ CI 的 `app-slint.yml` 仍只查 Linux 桌面。人工验证入口为 SL11。
 
 2026-12-05 第二段起 APK 带 `libmpv.so`：`android-build.sh` 按 media_kit
 `media_kit_libs_android_video` 里写的 URL 下载 jar、校验 sha256 再取出，
-与 Flutter 版是同一份构建；jar 缓存在 `app-slint/android/.libmpv/`（不进仓库）。
+与基线 v0.1.0 是同一份构建；jar 缓存在 `app-slint/android/.libmpv/`（不进仓库）。
 播放与前后台的人工验证入口为 SL12。
 
 2026-12-07 第三段：`app-slint-android.yml` 改成可被 `build.yml` 调用
 （`build_android_slint`，默认不勾）。带 `tag` 时不加 `-Pdev`、用 Android 发布
-密钥签（与 Flutter 版同一套 secrets / variable），核对指纹与应用
+密钥签（与基线 v0.1.0 同一套 secrets / variable），核对指纹与应用
 `io.github.kakacat.kilikili` 后传进 Release；不带 `tag` 仍是验证包
-`io.github.kakacat.kilikili.slint.dev`。此身份调整由 #451 提前完成，供
-Slint 正式版发布前的 Flutter 0.1.0 原地升级回归。
+`io.github.kakacat.kilikili.slint.dev`。
 versionCode / versionName 改由 `tool/slint-release-env.sh` 给（提交数、Cargo
 版本名），checkout 因此要 `fetch-depth: 0`。系统分享、文件选择（SAF）、横竖屏
 与全屏、常亮、画中画、外部链接只有 `android-build.sh --check` 与本机打包证明
@@ -572,10 +590,10 @@ x86_64 包。
 关注分组、账号资料、观看历史及用户空间的 Rust 解析结果；一次性 Dart
 parity 已用迁移前的解析规则逐字段核对，通过后随旧模型删除。私有账号分支使用构造样本，只能证明
 映射一致，不能代替真实账号与请求网关验证。资料缓存另有 Rust JSON
-序列化往返与损坏缓存测试，不证明 Hive 升级过程。
+序列化往返与损坏缓存测试，不证明跨版本升级过程。
 
 投稿搜索的 protobuf 样本由基线 Dart 编码器生成；基线解码结果另存
-`search_archive.dart.json`，同时记录原始字节的 SHA-256；图文流按同样方式保存 `opus.dart.json`。一次性 parity 未
+`search_archive.baseline.json`，同时记录原始字节的 SHA-256；图文流按同样方式保存 `opus.baseline.json`。一次性 parity 未
 导入 `lib/`，通过原始样本哈希与两端冻结结果完成对照，避免把 Widget 或本地
 存储依赖带入测试。测试已随模型删除；更新字节时仍须重跑 fixture 生成器
 并复核基线结果。
@@ -856,7 +874,7 @@ AppleScript 读回旁白**刚念的那句话**（`last phrase`），所以记下
 - Linux：分离签名逐个 `gpg --verify`、`sha256sum --check`、`rpm --checksig`；
   deb 的 `_gpgorigin` 确认签名写进去了，且 `gpg --list-packets` 认出签它的
   就是我们那把钥匙。导入密钥时还会**空签一次**确认子钥无口令，并与
-  `assets/linux/signing-key.asc` 比对指纹。AppImage 没有包内签名，理由见
+  `app-slint/packaging/linux/signing-key.asc`（#454 前在 `assets/linux/`）比对指纹。AppImage 没有包内签名，理由见
   [发布签名](../release/SIGNING.md) §2.1——`appimagetool --sign` 会把 squashfs
   截掉，只剩 runtime，而它自己报 `[sign] Success`；拦下这一次的是体积闸门。
 - Windows：`signtool verify /pa`，配了 `WINDOWS_CERT_SHA1` 时比对证书指纹。
@@ -888,7 +906,8 @@ AppleScript 读回旁白**刚念的那句话**（`last phrase`），所以记下
 
 **未配 secret 时的状态**：Android 的验证包与正式包直接构建失败，防止再产出
 一次性 debug 签名或把它挂到 Release。其余平台仍产出未签名的包，并在日志中
-显式提示。Android 密钥到位前，`regression gate` 的 Android job 会失败；
+显式提示。Android 密钥到位前，`regression gate` 的 Android job 会失败（#582 起 gate 里已没有
+Android job，现在聚合的是 rust / proto / app-slint；Android 签名失败只在打包工作流里出现）；
 这一步必须由仓库所有者先配置，不能把失败当作可忽略的红叉。
 
 ### Player Port 的真实桥与无窗口播放器验证（#4，2026-11-24）
@@ -915,7 +934,9 @@ MpvPlayer，含暂停、前后 Seek、倍速、分辨率和受控缓冲恢复。
 另有 `tool/player_port_probe/` 独立 Flutter 宿主及设备驱动，复用生产适配器、
 视频纹理与真实弹幕 fixture。macOS 可见画面/弹幕，Android 14 与 iOS 27.3
 真机缓冲、前后台、PiP 和销毁重建已执行；两端小窗视频画面已复核。
-它们是手动能力，没有新增 CI job/触发条件。
+它们是手动能力，没有新增 CI job/触发条件。本节的 bridge 测试、media-kit 脚本与
+`tool/player_port_probe/` 均已随 #454 删除（见 `v0.1.0`）；Player Port 的 Rust 契约测试
+`rust/crates/bili-domain/tests/player_port_contract.rs` 仍在。
 ### Liquid Glass 的实测能力（#130，2026-11-24 起，2026-11-25 更新）
 
 纸面评估见 [2026-11-24-glass-wgpu-eval.md](spikes/2026-11-24-glass-wgpu-eval.md)，
@@ -1044,6 +1065,9 @@ ADR 比没有更坏**，因为它看起来像证据。
 
 ### Flutter 侧 Android 渲染后端的实测能力（#230，2026-11-25）
 
+（本节随 #454 失效：Impeller 是 Flutter 引擎的渲染后端，`android/` 工程已删除，Slint Android
+不经过它。以下保留为历史记录。）
+
 #230 把 Android 的 `EnableImpeller` 由关改开。这是**整个 app 的渲染后端**，
 不是一块导航栏，所以验证能力边界要单独记一笔。
 
@@ -1126,6 +1150,7 @@ glint 0.18 / 不模糊）此前只代表 iOS，Android 线上跑的是 sigma=10 
 保留转场，以及连续切换后最终页面与选中态一致。
 
 测试使用临时 Hive 设置与无网络的页面占位，需使用已打补丁的 Flutter SDK。
+（本测试与下面的 `tool/navigation_profile/` 均已随 #454 删除，见 `v0.1.0`。）
 它覆盖开关与首帧行为，不测真实页面初始化、网络、图片解码或 GPU 开销；
 真机采样方法见 `docs/qa/RELEASE-VALIDATION.md` 的 P09。CI 触发方式未变。
 
@@ -1147,6 +1172,7 @@ CPU/GPU 调用栈分析。CI 触发方式未变，真实登录由用户在独立
 以及其他主页面仍保留原顶部留白。另覆盖账户工具在宽屏同行靠右、窄屏/两倍字体/
 七个工具时独立成行，右边距保持 16、点击工具不触发资料跳转。它证明组件约束与回调，不证明登录服务、主题持久化或
 网络图片；完整页面和真实账号路径仍按 QA 清单人工确认。未增加 CI 触发条件。
+（该 Widget 测试已随 #454 删除，见 `v0.1.0:test/pages/mine/mine_surfaces_test.dart`。）
 
 
 ### 消息新消息边界与已读位点（#107）
@@ -1155,7 +1181,8 @@ Rust workspace 单测覆盖 `feed_unread_flags` 的时间边界（相等为已�
 时的计数回退、跨页位置、未知 / 零 / 负计数、赞的未读段，以及私信已读取最新
 序号和独立提示的例外。`test/bridge/msg_bridge_test.dart` 增加真实 FFI 往返，
 验证宿主的 Int64 列表、可空计数与分页位置经过生成绑定后得到正确的标记。
-沿用现有 bridge job 和环境变量门槛，未增加 CI 触发条件。
+沿用现有 bridge job 和环境变量门槛，未增加 CI 触发条件。（这条 FFI 往返测试已随
+#454 删除；Rust 单测仍在。）
 
 这些测试不证明真实账号的服务端已读时机、计数与合并通知的逐条对应、深色模式
 观感或平板排版；这些路径列在 `docs/qa/RELEASE-VALIDATION.md` 的 #107 补充。

@@ -1,6 +1,6 @@
 //! 列表分页的状态机（RFC §7.2 模块 0「通用列表」）。
 //!
-//! 规则照 Flutter 的 `CommonListController.queryData`：
+//! 规则照基线的 `CommonListController.queryData`：
 //!
 //! - 页码从 1 开始，**成功且非空**才翻到下一页；
 //! - 某一页返回空，视为到底（`endIfNullOrEmpty` 默认 true），之后不再加载更多；
@@ -83,7 +83,7 @@ impl Pager {
         }
     }
 
-    /// 排行榜用：一次给全量，首屏成功即到底。Flutter 的 `ZonePage` 不接
+    /// 排行榜用：一次给全量，首屏成功即到底。基线的 `ZonePage` 不接
     /// `onLoadMore`，等价于只有一页。
     pub fn single_page() -> Self {
         Self {

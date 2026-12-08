@@ -1,6 +1,6 @@
 //! 线程化评论视图的合成（S2 续单 / issue #179）。
 //!
-//! 对应基线 `lib/pages/video/reply_reply/tree.dart` 里的 `ReplyTree.build`：
+//! 对应基线 `v0.1.0:lib/pages/video/reply_reply/tree.dart` 里的 `ReplyTree.build`：
 //! 把一页楼中楼接成一棵树，沿途**补出没有随页下发的父评论**，最后拍成
 //! DFS 前序。
 //!
@@ -24,10 +24,10 @@
 //!
 //! ## 为什么不把实体发回去
 //!
-//! 宿主删一条评论时用 `identical` 在原始列表里定位它
-//! （`ReplyList.reverseIdentityIndexOf`）——FRB 生成的 `==` 是逐字段比，
-//! 同一页里两条内容完全相同的评论会被当成同一个。所以行里带的是**来源**
-//! （`data` 的下标 / `removed` 的键），由宿主解引用回原来的那个对象。
+//! 基线删一条评论时用 `identical` 在原始列表里定位它
+//! （`ReplyList.reverseIdentityIndexOf`）；按值比较的 `==` 是
+//! 逐字段比，同一页里两条内容完全相同的评论会被当成同一个。所以行里带
+//! 的是**来源**（`data` 的下标 / `removed` 的键），由宿主解引用回原来的那个对象。
 //! 只有合成出来的占位是新造的，那种才整条发过去。
 //!
 //! ## 顺手定死的两处迭代序
@@ -504,7 +504,7 @@ fn placeholder_of(node: &SynthNode, root_id: i64) -> ReplyEntity {
 
 /// 按登记顺序迭代的 id 集合。
 ///
-/// 基线用的是 Dart `Set<int>`，也就是 LinkedHashSet——顺序会影响 anchor
+/// 基线用的是 `Set<int>`，也就是 LinkedHashSet——顺序会影响 anchor
 /// 落在哪一条子评论上，所以不能换成哈希序。
 #[derive(Debug, Default)]
 struct OrderedIdSet {

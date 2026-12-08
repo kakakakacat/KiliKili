@@ -1,4 +1,4 @@
-//! 「保存为图片」分享卡片的链接与文案（#659，基线 `lib/pages/save_panel/view.dart`）。
+//! 「保存为图片」分享卡片的链接与文案（#659，基线 `v0.1.0:lib/pages/save_panel/view.dart`）。
 //!
 //! 卡片底部的二维码链接、「识别二维码，观看视频」这类提示语、保存的文件名、
 //! 「保存评论链」挑哪几条、截图后裁哪一块，要各宿主一致，放在这里（AGENTS.md §2）。
@@ -352,7 +352,7 @@ pub fn crop_rect(
     })
 }
 
-/// 与 JavaScript / Dart 的 `encodeComponent` 相同：只保留
+/// 与 JavaScript / 基线的 `encodeComponent` 相同：只保留
 /// `A-Z a-z 0-9 - _ . ! ~ * ' ( )`，其余按 UTF-8 字节 `%XX`（大写）。
 pub fn encode_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -608,7 +608,7 @@ mod tests {
     }
 
     #[test]
-    fn encode_component_matches_dart() {
+    fn encode_component_matches_baseline() {
         assert_eq!(encode_component("aZ09-_.!~*'()"), "aZ09-_.!~*'()");
         assert_eq!(encode_component("中 /?"), "%E4%B8%AD%20%2F%3F");
     }

@@ -1,6 +1,6 @@
 //! 取流地址的 CDN 选路。
 //!
-//! 基线实现在 `lib/utils/video_utils.dart` 的 `getCdnUrl`：一组候选地址
+//! 基线实现在 `v0.1.0:lib/utils/video_utils.dart` 的 `getCdnUrl`：一组候选地址
 //! （主地址 + 备用地址）进去，一个真正要播的地址出来。中间那几条分支
 //! （镜像站改 host、mcdn 走 tf 代理、`szbdyd.com` 换回源站）都是**业务
 //! 规则**——换掉宿主框架一个字都不会变，所以搬到这一层。
@@ -15,7 +15,7 @@ use url::Url;
 
 /// 可选的 CDN。`host` 为 `None` 的两项不是真的 CDN，是「怎么挑」的指令。
 ///
-/// 取值与基线 `CDNService`（`lib/models/common/video/cdn_type.dart`）
+/// 取值与基线 `CDNService`（`v0.1.0:lib/models/common/video/cdn_type.dart`）
 /// 一一对应，**顺序即宿主下拉框的顺序**：宿主按序号传进来，不重复维护
 /// 一张表。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -511,11 +511,9 @@ mod tests {
     // ---------------------------------------------------------------
     // 以下九条从 `test/utils/cdn_url_test.dart` 搬来（issue #79）。
     //
-    // 那个 Dart 测试直接测 `VideoUtils.getCdnUrl`，而选路迁到本模块后
-    // 它要跨 FFI，跑在没有原生库的 `flutter test` job 里必然报
-    // 「flutter_rust_bridge has not been initialized」。算法的判据跟着
-    // 算法走，所以用例搬到这里；跨 FFI 那层由
-    // `test/bridge/playback_bridge_test.dart` 覆盖。
+    // 那个基线测试直接测 `VideoUtils.getCdnUrl`，选路迁到本模块后它
+    // 要跨 FFI，在没有原生库的基线单测里跑不起来。算法的判据跟着算法
+    // 走，所以用例搬到这里。
     //
     // 三个样本原样保留，**包括 akamai 那条的签名与 `%2b`**：它要钉的正是
     // 「一个字节都不改」，换成干净 URL 就验不出来了。

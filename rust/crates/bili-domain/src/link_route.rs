@@ -1,4 +1,4 @@
-//! 站内链接路由（基线 `lib/utils/app_scheme.dart` 的 `PiliScheme`，#647）。
+//! 站内链接路由（基线 `v0.1.0:lib/utils/app_scheme.dart` 的 `PiliScheme`，#647）。
 //!
 //! 一个入口 [`resolve`]：给一个链接（`bilibili://…`、`http(s)://…`、`//…`、
 //! 不带协议的 `www.bilibili.com/…`），返回该去哪儿（[`Route`]）。宿主只按
@@ -317,7 +317,7 @@ macro_rules! re {
     };
 }
 
-// `\d` 在 Rust regex 里是 Unicode 数字，基线（Dart）只认 ASCII，一律写 `[0-9]`。
+// `\d` 在 Rust regex 里是 Unicode 数字，基线只认 ASCII，一律写 `[0-9]`。
 re!(URI_DIGIT, r"/([0-9]+)");
 re!(BV, r"(?i)bv1[0-9a-zA-Z]{9}");
 re!(AV, r"(?i)av([0-9]+)");
@@ -487,7 +487,7 @@ fn route(uri: &Url, raw: &str, ctx: &LinkContext) -> Route {
 
 #[allow(clippy::too_many_lines)] // 照基线一个 host 一支，拆开反而不好对照
 fn bilibili(uri: &Url, raw: &str, ctx: &LinkContext) -> Route {
-    // 非特殊协议的 host 解析器不转小写，基线（Dart `Uri`）会。
+    // 非特殊协议的 host 解析器不转小写，基线（`Uri`）会。
     let host = uri.host_str().unwrap_or_default().to_ascii_lowercase();
     let path = uri.path();
     let q = query(uri);

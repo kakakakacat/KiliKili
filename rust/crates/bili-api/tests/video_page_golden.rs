@@ -1,7 +1,7 @@
 //! 播放页附属接口的 golden 快照（S3 第二批 / issue #53）。
 //!
 //! 对照机制同 ADR-011 决策五：本测试冻结 Rust 的解析结果，
-//! `test/services/rust/video_page_parity_test.dart` 用迁移前那几个
+//! `v0.1.0:test/services/rust/video_page_parity_test.dart` 用迁移前那几个
 //! `fromJson` 的逐行转写解析同一份 raw，与快照逐字段比对。
 //!
 //! ## fixture 的来源，分两类，不要混

@@ -1,6 +1,6 @@
 //! 离线缓存的磁盘格式与目录读写（#643，EPIC #357 模块 11）。
 //!
-//! 格式沿用 Flutter 0.1.0（其本身沿用官方客户端 / bilimiao）：
+//! 格式沿用基线（其本身沿用官方客户端 / bilimiao）：
 //!
 //! ```text
 //! <下载根目录>/
@@ -12,7 +12,7 @@
 //!     <type_tag>/video.m4s、audio.m4s（DASH）或 0.mp4
 //! ```
 //!
-//! 照抄的基线：`lib/models_new/download/*.dart`（字段、必填与可空、写出时哪些
+//! 照抄的基线：`v0.1.0:lib/models_new/download/*.dart`（字段、必填与可空、写出时哪些
 //! 键省略、哪些写 `null`），`DownloadService` 的 `_readDownloadList` /
 //! `_readDownloadDirectory` / `_createDownload` / `deleteDownload` /
 //! `deletePage`。规则（分组、排序、搜索、目录命名、缓存路径取舍）在
@@ -619,7 +619,7 @@ mod tests {
     }
 
     #[test]
-    fn flutter_entries_round_trip_byte_for_byte() {
+    fn entries_round_trip_byte_for_byte() {
         // 基线 `jsonEncode(entry.toJson())` 写出的样子：紧凑、键序同字段序。
         for name in ["entry_ugc.json", "entry_pgc.json"] {
             let text = fixture(name);
@@ -674,7 +674,7 @@ mod tests {
     }
 
     #[test]
-    fn scan_reads_a_flutter_layout() {
+    fn scan_reads_the_baseline_layout() {
         let dir = TempDir::new("scan");
         let root = dir.0.join("download");
         copy_entry(&root, "entry_ugc.json", "170001", "c_2790001");

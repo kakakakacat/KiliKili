@@ -1,12 +1,13 @@
 {
   "comment": [
-    "评论过滤规则的对照用例（S2 / issue #52）。两边各跑一遍同一份文件：",
+    "评论过滤规则的对照用例（S2 / issue #52）。两边曾各跑一遍同一份文件：",
     "  Rust  rust/crates/bili-domain/tests/reply_filter_golden.rs",
-    "  基线  test/services/rust/reply_filter_parity_test.dart",
+    "  基线  v0.1.0:test/services/rust/reply_filter_parity_test.dart",
     "",
-    "期望值 `removed` 的判据在 Dart 那一侧：它逐行转写了迁移前",
-    "`lib/grpc/reply.dart` 的 ReplyGrpc.needRemoveGrpc 及其三个私有方法，",
-    "用真正的 Dart String / RegExp 跑同一批输入。期望值与基线不符时它会红。",
+    "期望值 `removed` 的判据在基线那一侧：它逐行转写了迁移前",
+    "`v0.1.0:lib/grpc/reply.dart` 的 ReplyGrpc.needRemoveGrpc 及其三个私有方法，",
+    "用基线真正的 String / RegExp 跑同一批输入。当时期望值与基线不符它会红；",
+    "基线那一侧已随旧实现一起删除（#454）。",
     "",
     "为什么不是「基线生成快照、Rust 比对」那条链：这条路径没有响应报文，",
     "输入是一组字段而不是一份 raw JSON，手写用例能覆盖到真实响应里难得",
@@ -312,7 +313,7 @@
   "rejected_patterns": {
     "comment": [
       "两端语义不同、或 Rust 引擎编不过的正则：必须被拒（ErrorKind::Unsupported），",
-      "不能当作「没有这条规则」继续（ADR-010 决策二）。Dart 侧只断言它们",
+      "不能当作「没有这条规则」继续（ADR-010 决策二）。基线那一侧当时只断言它们",
       "在基线里能编过——正是「能编过但语义不同」才危险。"
     ],
     "patterns": ["\\d{3}", "\\w+", "\\bfoo\\b", "a{2,3}"]

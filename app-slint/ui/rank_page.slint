@@ -1,9 +1,9 @@
-// 首页「分区」标签（#340），对应 Flutter 的 `RankPage`：左侧竖排分区列表，
+// 首页「分区」标签（#340），对应基线的 `RankPage`：左侧竖排分区列表，
 // 右侧当前分区的封面卡片网格。分区表在 Rust（bili_domain::rank_zone）。
 //
-// 每个分区第一次被选中时才建网格并请求（Flutter 的 TabBarView 也是懒建）；
+// 每个分区第一次被选中时才建网格并请求（基线的 TabBarView 也是懒建）；
 // 建了就一直留着、只切 visible，于是切走再切回列表和滚动位置都在
-// （Flutter 的 keepAlive）。
+// （基线的 keepAlive）。
 
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -87,7 +87,7 @@ export component RankPage inherits Rectangle {
                 selected: i == RankFeed.current;
                 clicked => {
                     if i == RankFeed.current {
-                        // 再点一次当前分区 = 回到顶部（Flutter `animateToTop`）。
+                        // 再点一次当前分区 = 回到顶部（基线 `animateToTop`）。
                         top-zone = i;
                         top-token += 1;
                     } else {
@@ -117,7 +117,7 @@ export component RankPage inherits Rectangle {
                     footer: zone.footer;
                     footer-error: zone.footer-error;
                     scroll-top-token: top-zone == i ? top-token : 0;
-                    // 排行榜一次给全量，不翻页（Flutter 的 ZonePage 也不接
+                    // 排行榜一次给全量，不翻页（基线的 ZonePage 也不接
                     // onLoadMore），所以 load-more 不接。
                     retry => {
                         RankFeed.retry(i);

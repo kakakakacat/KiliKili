@@ -1,16 +1,15 @@
 //! 我的评论：本地评论记录、导出 / 导入（#432，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `MyReply`（`lib/pages/my_reply/view.dart`）与 `GStorage.reply`
+//! 对应基线 `MyReply`（`v0.1.0:lib/pages/my_reply/view.dart`）与 `GStorage.reply`
 //! 盒子。不是服务端接口：发评论成功后把那一条存到本地，这一页把存下的按
 //! 时间倒序列出来。
 //!
 //! - **存哪**：宿主本地，`slint-store.json` 同目录的 `slint-replies.json`
 //!   （[`Store::sibling`]），内容就是导出文件的格式——一个 proto3 JSON 形状的
 //!   评论数组，读写全走 `bili_api::reply_grpc_store`（`import_json` /
-//!   `export_json`），与 Flutter 导出的文件互通。不放 `bili-store`：那是两个
-//!   宿主共用的凭据库（ADR-005），而这份记录与 Flutter 的 Hive 盒子一样只属于
-//!   宿主；也不并进 `slint-store.json`：它每写一次整份落盘，记录多了会拖慢
-//!   所有设置的写入。
+//!   `export_json`），与基线导出的文件互通。不放 `bili-store`：那是与界面
+//!   无关的凭据库（ADR-005），而这份记录只属于宿主；也不并进 `slint-store.json`：
+//!   它每写一次整份落盘，记录多了会拖慢所有设置的写入。
 //! - **何时记**：同基线 `RustReplyWrite.replyAdd`——发评论成功、服务端回了那
 //!   一条时记下（键是 rpid）；删评论成功时删掉（基线 `RustVideoWrite.replyDel`）。
 //!   开关同基线 `Pref.saveReply`（store 键 `save_reply`，默认开）；关着时不记，
@@ -89,7 +88,7 @@ struct State {
     session: Arc<Session>,
     /// 记录文件；`None` = 只存在内存里（取不到数据目录时）。
     path: Option<PathBuf>,
-    /// rpid 的十进制串 → 存档字节（`encode_stored` 的输出）。同 Hive 盒子。
+    /// rpid 的十进制串 → 存档字节（`encode_stored` 的输出）。
     records: BTreeMap<String, Vec<u8>>,
     /// 页面上的那几条，与 `rows` 一一对应。
     ents: Vec<ReplyEntity>,
@@ -219,8 +218,8 @@ fn save(s: &State) {
     }
 }
 
-/// 把记录整份写进文件（导出格式）。首次启动迁 Flutter 数据（#451）时也用它。
-pub(crate) fn write_records(
+/// 把记录整份写进文件（导出格式）。
+fn write_records(
     path: &Path,
     records: &BTreeMap<String, Vec<u8>>,
 ) -> Result<(), String> {
@@ -374,7 +373,7 @@ fn row(s: &State, r: &ReplyEntity, now: (i64, i64)) -> MyReplyRow {
     }
 }
 
-/// 图床给的宽高缺失或为 0 时按 1（同 Flutter `ImageModel`）。
+/// 图床给的宽高缺失或为 0 时按 1（同基线 `ImageModel`）。
 fn positive(v: f64) -> f32 {
     if v > 0.0 { v as f32 } else { 1.0 }
 }

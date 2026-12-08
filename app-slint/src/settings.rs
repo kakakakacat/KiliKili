@@ -1,8 +1,8 @@
 //! 设置首页与设置页通用控件（#615，EPIC #356 模块 10），页号 [`HOME_PAGE`] /
 //! [`CATEGORY_PAGE`]。
 //!
-//! 对应 Flutter `SettingPage`（lib/pages/setting/view.dart）、`CommonSetting` 与
-//! `lib/pages/setting/widgets/*`：
+//! 对应基线 `SettingPage`（v0.1.0:lib/pages/setting/view.dart）、`CommonSetting` 与
+//! `v0.1.0:lib/pages/setting/widgets/*`：
 //!
 //! - **首页**：搜索框、九个分类 + WebDAV（带基线的副标题）、切换账号、退出登录
 //!   （有账号时）、关于。竖屏点分类进二级页（[`CATEGORY_PAGE`]），横屏左右两栏、

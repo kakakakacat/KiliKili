@@ -3,7 +3,7 @@
 //! Rust 转出来的 WebVTT / SRT 必须与基线**逐字节**相同。
 //!
 //! ```text
-//! <name>.source.json  字幕文件的正文（tool/fixture-gen/subtitle_fixture.dart）
+//! <name>.source.json  字幕文件的正文（v0.1.0:tool/fixture-gen/subtitle_fixture.dart）
 //!   ↓ 基线 json2Vtt / json2Srt
 //! <name>.vtt / <name>.srt   期望值
 //! ```
@@ -34,7 +34,7 @@ fn sources() -> Vec<PathBuf> {
 }
 
 #[test]
-fn subtitle_conversion_matches_the_dart_baseline() {
+fn subtitle_conversion_matches_the_baseline() {
     for source in sources() {
         let stem = source.to_string_lossy().replace(".source.json", "");
         let body = fs::read_to_string(&source).expect("source readable");

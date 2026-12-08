@@ -213,7 +213,7 @@ pub fn decode_play_url(
     cdn_service: &str,
     disable_audio_cdn: bool,
 ) -> Result<AudioPlayback, DomainError> {
-    // Dart 的 map 保留 wire 上首次插入的键顺序；prost 的 BTreeMap 按键排序。
+    // 基线的 map 保留 wire 上首次插入的键顺序；prost 的 BTreeMap 按键排序。
     // 响应若有多个 player_info，仍须取基线的第一个而非最小键。
     let mut entries: Vec<(i64, pb::PlayInfo)> = Vec::new();
     let mut reader = Reader::new(bytes);

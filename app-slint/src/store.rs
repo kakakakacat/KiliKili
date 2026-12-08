@@ -16,10 +16,7 @@
 //!
 //! 刻意做得很小：
 //!
-//! - **不和 Flutter 的 Hive 共用。** 两个宿主不会装在同一台机器上同时用；老
-//!   用户升级时，首次启动由 `legacy_import.rs` 把 Hive 里的数据一次性迁进这里
-//!   和凭据文件（#451，规则在 `bili_store::flutter_hive`），之后不再读 Hive。
-//!   **凭据不放这里**：账号与 buvid 在 `bili_store`（#407，ADR-005 决策一），
+//! - **凭据不放这里**：账号与 buvid 在 `bili_store`（#407，ADR-005 决策一），
 //!   宿主一侧见 `credentials.rs`。
 //! - **每次写都整份落盘**（先写临时文件再改名，断电不会写出半个文件）。量是
 //!   几十条搜索词，不值得做增量或防抖。
@@ -28,7 +25,7 @@
 //!
 //! 位置：`KK_STORE` 指定的文件（调试出图用，免得碰到真实数据）；否则是各平台
 //! 的应用数据目录下 `KiliKili/slint-store.json`。Android 用 `Context.getFilesDir()`，
-//! iOS 用应用容器的 `Library/Application Support`，与旧版路径同源（#451）。
+//! iOS 用应用容器的 `Library/Application Support`。
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -151,8 +148,8 @@ impl Store {
         self.replace_settings_checked(next);
     }
 
-    /// 同上，但把落盘结果返回给首次迁移流程；失败时不能写完成标记。
-    pub(crate) fn replace_settings_checked(&self, next: Settings) -> bool {
+    /// 同上，但返回是否落盘成功。
+    fn replace_settings_checked(&self, next: Settings) -> bool {
         let map = {
             let mut s = self.lock_settings();
             *s = next;
@@ -176,8 +173,8 @@ impl Store {
         self.set_checked(key, value);
     }
 
-    /// 首次迁移用：只有数据确实写入文件才算成功。
-    pub(crate) fn set_checked<T: Serialize>(&self, key: &str, value: &T) -> bool {
+    /// 同 [`Self::set`]，但返回是否落盘：只有数据确实写入文件才算成功。
+    fn set_checked<T: Serialize>(&self, key: &str, value: &T) -> bool {
         let Ok(value) = serde_json::to_value(value) else {
             return false;
         };

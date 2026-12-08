@@ -4,7 +4,7 @@
 //! 两个标签共用一套代码，按标签分的取值（`index_type`、有没有时间表）在
 //! `bili_domain::pgc_home`；推荐走 `bili_api::pgc::fetch_default_index`，
 //! 时间表走 `bili_api::pgc::fetch_home_timeline`（番剧、国创两条在那里合成
-//! 一条）。Flutter 的 `PgcController` 调的是同样几个函数。
+//! 一条）。基线的 `PgcController` 调的是同样几个函数。
 //!
 //! 线程模型同 `feeds.rs`：请求与封面解码在 tokio 上跑，状态只在 UI 线程上
 //! 动（thread_local），跨线程只传 `Send` 的数据。
@@ -189,7 +189,7 @@ fn select(i: usize) {
     }
 }
 
-/// 刷新推荐，有时间表的标签连同时间表一起（Flutter `PgcController.onRefresh`）。
+/// 刷新推荐，有时间表的标签连同时间表一起（基线 `PgcController.onRefresh`）。
 fn refresh(i: usize) {
     if let Some(ticket) = with_state(|s| s.tabs.get_mut(i).map(|t| t.pager.refresh())).flatten() {
         start_index(i, ticket);
@@ -351,7 +351,7 @@ fn finish_timeline(i: usize, generation: u64, result: Result<Vec<DayData>, LoadE
         }
         match result {
             Ok(days) => {
-                // 没有标成今天的那天时选第一天（Flutter `max(0, indexWhere)`）。
+                // 没有标成今天的那天时选第一天（基线 `max(0, indexWhere)`）。
                 let today = days.iter().position(|d| d.today).unwrap_or(0);
                 tab.days = days
                     .iter()
@@ -434,7 +434,7 @@ fn episode_card(ep: &TimelineEpisode) -> CardData {
     }
 }
 
-/// 胶囊文字照 Flutter：`日期 今天` 或 `日期 周几`。
+/// 胶囊文字照基线：`日期 今天` 或 `日期 周几`。
 fn day_data(day: &TimelineDay) -> DayData {
     let today = day.is_today == Some(1);
     let date = day.date.clone().unwrap_or_default();
@@ -532,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn day_labels_follow_the_flutter_format() {
+    fn day_labels_follow_the_baseline_format() {
         assert_eq!(day_data(&day("11-29", 7, true)).label, "11-29 今天");
         assert_eq!(day_data(&day("11-30", 1, false)).label, "11-30 周一");
         assert_eq!(day_data(&day("12-01", 9, false)).label, "12-01", "越界不猜");

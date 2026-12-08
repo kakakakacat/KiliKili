@@ -1,6 +1,6 @@
 //! CDN 测速的规则（#611）。
 //!
-//! 基线在 `lib/pages/setting/widgets/select_dialog.dart` 的 `CdnSelectDialog`：
+//! 基线在 `v0.1.0:lib/pages/setting/widgets/select_dialog.dart` 的 `CdnSelectDialog`：
 //! 取一条固定样片的 1080P 视频流，按下拉框顺序对每个 CDN 用
 //! [`crate::cdn::pick_cdn_url`] 拼出地址，逐个限时下载，按「已下载字节 / 用时」
 //! 给出速度。下载本身（字节收发）在 `bili_api::cdn_speed`，这里只放**判定**：
@@ -84,7 +84,7 @@ pub fn format_speed(downloaded: u64, elapsed: Duration) -> String {
     format!("{}MB/s", to_precision(speed, 3))
 }
 
-/// Dart `num.toStringAsPrecision` 的写法：`precision` 位有效数字；指数小于 -6
+/// 基线 `num.toStringAsPrecision` 的写法：`precision` 位有效数字；指数小于 -6
 /// 或不小于 `precision` 时写成 `1.23e+3` 这样的科学计数法。
 #[must_use]
 pub fn to_precision(value: f64, precision: usize) -> String {
@@ -130,7 +130,7 @@ impl Failure {
     /// 基线：4xx 说「此视频可能无法替换为该CDN」（换 host 后签名对不上，多是
     /// 403/404），其余照搬错误描述，描述为空时说「测速失败」。基线超时抛的是
     /// `TimeoutException('测速超时')`，`toString()` 写作 `TimeoutException: 测速超时`；
-    /// 这里只留后半句，前缀是 Dart 的类名，对用户没有意义。
+    /// 这里只留后半句，前缀是异常的类名，对用户没有意义。
     #[must_use]
     pub fn message(&self) -> String {
         let text = match self {
@@ -181,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn to_precision_matches_dart() {
+    fn to_precision_matches_baseline() {
         assert_eq!(to_precision(123.456, 3), "123");
         assert_eq!(to_precision(1234.5, 3), "1.23e+3");
         assert_eq!(to_precision(9.996, 3), "10.0");

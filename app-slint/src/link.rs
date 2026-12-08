@@ -1,6 +1,6 @@
 //! 链接路由的宿主一侧（「链接路由②」#660，判定在 `bili_domain::link_route`，#647）。
 //!
-//! 对应基线的四个入口，调用处按 Flutter 那一处用的是哪个来选：
+//! 对应基线的四个入口，调用处按基线那一处用的是哪个来选：
 //!
 //! - [`push_from_url`] / [`push_with`]：`PiliScheme.routePushFromUrl` /
 //!   `routePush`（评论区里的链接带上评论区类型与 oid）；

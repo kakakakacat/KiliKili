@@ -1,4 +1,4 @@
-//! 使用真实 Slint Text 度量和指针事件验证排版与命中，无需联网或 Flutter。
+//! 使用真实 Slint Text 度量和指针事件验证排版与命中，无需联网。
 #![allow(clippy::expect_used)]
 use slint::platform::WindowEvent;
 use slint::{ComponentHandle, LogicalPosition, Model};

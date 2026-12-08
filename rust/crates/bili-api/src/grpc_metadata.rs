@@ -22,7 +22,7 @@ fn encoded(message: impl Message) -> String {
     STANDARD.encode(message.encode_to_vec())
 }
 
-/// 返回与 Dart 基线相同的头。调用方不得把结果写入日志。
+/// 返回与基线相同的头。调用方不得把结果写入日志。
 pub fn headers(identity: &GrpcIdentity) -> Vec<(String, String)> {
     let locale = || LocaleIds {
         language: Some(protocol::LOCALE_LANGUAGE.into()),

@@ -1,4 +1,4 @@
-//! 设置页通用控件的取值规则（#615，对应 Flutter `lib/pages/setting/widgets/*`）。
+//! 设置页通用控件的取值规则（#615，对应 `v0.1.0:lib/pages/setting/widgets/*`）。
 //!
 //! 控件长什么样留在宿主；这里只放「两端必须一致」的那部分：滑杆的吸附与
 //! 精度、滑杆标签的格式、「选一个或自定义」的选项列表怎么拼、自定义数字怎么
@@ -88,7 +88,7 @@ pub fn danmaku_line_height(text: &str) -> Option<f64> {
     parse_decimal(text).map(|v| to_precision(v, 1).max(1.0))
 }
 
-/// 小数在输入框里的初值，照 Dart `double.toString`：整数也带 `.0`（`4.0`）。
+/// 小数在输入框里的初值，照基线 `double.toString`：整数也带 `.0`（`4.0`）。
 #[must_use]
 pub fn decimal_text(v: f64) -> String {
     if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e21 {
@@ -200,7 +200,7 @@ pub fn bar_saved(rows: &[(usize, bool)]) -> Vec<i64> {
 }
 
 /// 系统的横向滑动阈值（基线 `deviceTouchSlop`：平台没给 `physicalTouchSlop`
-/// 时取 Flutter 的 `kTouchSlop`）。Slint 宿主取不到平台值，一律按它。
+/// 时取框架默认的 `kTouchSlop`）。Slint 宿主取不到平台值，一律按它。
 pub const DEVICE_TOUCH_SLOP: f64 = 18.0;
 
 /// 「横向滑动阈值」的当前值（基线 `Pref.touchSlopH`，没存过是系统值 + 6）。

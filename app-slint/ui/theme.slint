@@ -12,7 +12,7 @@
 
 import { Palette } from "std-widgets.slint";
 
-// 一套配色（名字同 Flutter `ColorScheme` 的角色）。
+// 一套配色（名字同基线 `ColorScheme` 的角色）。
 export struct ThemeColors {
     primary: color,
     on-primary: color,
@@ -34,7 +34,7 @@ export struct ThemeColors {
     on-error: color,
 }
 
-// 顺序与 Flutter 的 `ThemeType` 无关：存储里记的是名字（见 src/theme.rs）。
+// 顺序与基线的 `ThemeType` 无关：存储里记的是名字（见 src/theme.rs）。
 export enum ThemeMode { system, light, dark }
 
 export global Theme {
@@ -84,9 +84,8 @@ export global Theme {
     out property <color> error: c.error;
     out property <color> on-error: c.on-error;
 
-    // 卡片尺寸，与 Flutter 的 `Grid.coverCardDelegate` / `CoverScrimCard`
-    // 一一对应。改其中一个要同时改另一边，否则两个宿主对照回归时网格列数
-    // 对不上。
+    // 卡片尺寸，取自基线的 `Grid.coverCardDelegate` / `CoverScrimCard`
+    // （右边注释是对应的基线名）。
     out property <length> card-max-width: 240px;     // Pref.smallCardWidth 默认值
     out property <float> cover-ratio: 16 / 10;       // Style.coverCardRatio
     out property <length> card-radius: 14px;         // Style.coverCardRadius

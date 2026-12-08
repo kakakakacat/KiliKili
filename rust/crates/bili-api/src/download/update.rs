@@ -5,9 +5,9 @@
 //! 分流、数量上限、并发、结论与字幕规则在 `bili_domain::download_update`；
 //! 这里只发请求、拼 `entry.json` 的形状、落盘。
 //!
-//! 基线：`lib/services/download/download_service.dart` 的
+//! 基线：`v0.1.0:lib/services/download/download_service.dart` 的
 //! `downloadDanmaku(isUpdate: true)`、`update*`、`_downloadSubtitle`，
-//! `lib/pages/download/download_action_mixin.dart`。
+//! `v0.1.0:lib/pages/download/download_action_mixin.dart`。
 //!
 //! 与基线的差异：
 //! - 批量更新的「取消」只在一块（10 条）做完之后生效，与基线一致；但基线

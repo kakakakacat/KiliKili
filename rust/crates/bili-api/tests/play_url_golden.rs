@@ -1,11 +1,11 @@
 //! 取流解析的 golden 快照（issue #79）。
 //!
-//! ## 它从「对照 Dart」变成了「冻结 Rust」
+//! ## 它从「对照基线」变成了「冻结 Rust」
 //!
-//! 迁移前期望值由 Dart 基线产出（`tool/fixture-gen/play_url_fixture.dart`），
+//! 迁移前期望值由基线产出（`tool/fixture-gen/play_url_fixture.dart`），
 //! 本测试逐字段比对两边。取流迁成 typed 直连后 `PlayUrlModel` 整棵树都
 //! 删了，那个期望值没有来源了——按 ADR-011 决策五，parity 是**一次性**
-//! 的：`test/services/rust/play_url_parity_test.dart` 用删除前那些
+//! 的：`v0.1.0:test/services/rust/play_url_parity_test.dart` 用删除前那些
 //! `fromJson` 的逐行转写对账一次，通过后随旧模型一并删除；此处留下的
 //! 快照继续钉住 Rust 自己的输出，防止后续改动悄悄改掉解析行为。
 //!

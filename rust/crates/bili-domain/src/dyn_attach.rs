@@ -1,6 +1,6 @@
 //! 动态卡片的附加卡与投票面板规则（#491）。
 //!
-//! 对应基线 `lib/pages/dynamics/widgets/additional_panel.dart` 的预约按钮与
+//! 对应基线 `v0.1.0:lib/pages/dynamics/widgets/additional_panel.dart` 的预约按钮与
 //! `vote.dart` 的 `VotePanel`。这里只收「换宿主不该重写一遍」的决定
 //! （AGENTS.md §2）：
 //!
@@ -11,8 +11,7 @@
 //!   选满后再点换掉最早选的那项、各项占比与百分比文字（[`VotePanel`]、
 //!   [`vote_toggle`]、[`vote_percent_text`]）。
 //!
-//! Flutter 的预约按钮与投票面板改调这里（FRB `api/dyn_attach.rs`）；Slint
-//! 动态页（`app-slint/src/dyn_feed.rs`）同样调这里。
+//! 调用方是 Slint 动态页（`app-slint/src/dyn_feed.rs`）。
 
 use serde::Serialize;
 
@@ -152,7 +151,7 @@ impl VotePanel {
     }
 
     /// 同 [`Self::new`]，按拆开的字段算（`counts` 是各选项票数，顺序同
-    /// `options`）。给手上拿的不是 [`VoteInfo`] 的调用方（FRB）。
+    /// `options`）。给手上拿的不是 [`VoteInfo`] 的调用方。
     #[must_use]
     pub fn from_parts(
         my_votes: &[i32],

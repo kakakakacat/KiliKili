@@ -1,8 +1,8 @@
 //! 直播间④（#569）：发弹幕、直播表情与点赞。
 //!
-//! 对应 Flutter `lib/pages/live_room/send_danmaku/view.dart`（`LiveSendDmPanel`）、
-//! `lib/pages/live_emote/`（`LiveEmotePanel` 与它的控制器）和
-//! `lib/pages/live_room/controller.dart` 的 `onSendDanmaku` / `onAtUser` /
+//! 对应基线 `v0.1.0:lib/pages/live_room/send_danmaku/view.dart`（`LiveSendDmPanel`）、
+//! `v0.1.0:lib/pages/live_emote/`（`LiveEmotePanel` 与它的控制器）和
+//! `v0.1.0:lib/pages/live_room/controller.dart` 的 `onSendDanmaku` / `onAtUser` /
 //! `onLikeTapDown` / `onLikeTapUp` / `onLike`。规则都在 Rust 业务 crate：
 //!
 //! - **拼装**：草稿（@ 段 + 正文）交给 `bili_core::live_message::assemble_send`

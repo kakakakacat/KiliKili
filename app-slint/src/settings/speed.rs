@@ -1,5 +1,5 @@
-//! 倍速设置（#619，页号 [`PAGE`]；对应 Flutter `PlaySpeedPage`，
-//! `lib/pages/setting/pages/play_speed_set.dart`）。从「播放器设置」第一行进来。
+//! 倍速设置（#619，页号 [`PAGE`]；对应基线 `PlaySpeedPage`，
+//! `v0.1.0:lib/pages/setting/pages/play_speed_set.dart`）。从「播放器设置」第一行进来。
 //!
 //! - 默认倍速（`playSpeedDefault`）、默认长按倍速（`longPressSpeedDefault`）只能
 //!   在档位菜单里设；「设置为默认倍速」同时改记住的倍速

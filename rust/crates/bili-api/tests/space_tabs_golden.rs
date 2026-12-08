@@ -159,9 +159,10 @@ fn opus_wire_matches_baseline_decoder_snapshot() {
     let expected: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(path).expect("快照可读")).expect("快照合法");
     assert_eq!(got, expected);
-    let baseline: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(dir.join("opus.dart.json")).expect("裁判可读"))
-            .expect("裁判合法");
+    let baseline: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(dir.join("opus.baseline.json")).expect("裁判可读"),
+    )
+    .expect("裁判合法");
     assert_eq!(got, baseline["data"]);
     assert!(bili_api::grpc_space::parse_opus_space_flow(&[0x0a, 0xff]).is_err());
     let empty =

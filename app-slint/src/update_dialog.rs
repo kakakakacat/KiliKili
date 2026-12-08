@@ -1,4 +1,4 @@
-//! 检查更新的提示与新版本弹框（#627；基线 `Update.checkUpdate`，lib/utils/update.dart）。
+//! 检查更新的提示与新版本弹框（#627；基线 `Update.checkUpdate`，v0.1.0:lib/utils/update.dart）。
 //!
 //! 三个入口共用：启动时按设置 `autoUpdate` 自动查一次（基线
 //! `MainController.onInit`）、关于页点「当前版本」、其它设置里打开「检查更新」

@@ -1,6 +1,6 @@
 //! 搜索接口：请求构造、响应 DTO 与到领域实体的映射。
 //!
-//! 覆盖基线 `lib/http/search.dart` 里属于**搜索**的那几个接口：综合搜索、
+//! 覆盖基线 `v0.1.0:lib/http/search.dart` 里属于**搜索**的那几个接口：综合搜索、
 //! 分类型搜索、热搜榜、搜索页默认词。同文件里的 `ab2c`、`pgcInfo`、
 //! `pugvInfo`、`topicPubSearch` 分别属于 S3 / S10 / S5，不在本模块。
 //!
@@ -19,7 +19,7 @@
 //! ## 风控
 //!
 //! `data.v_voucher` 存在即表示本次请求被风控拦下，`result` 不可信。基线
-//! 在这里直接判失败（`lib/http/search.dart` 里那句 `return const
+//! 在这里直接判失败（`v0.1.0:lib/http/search.dart` 里那句 `return const
 //! Error('触发风控')`，其后的验证流程是注释掉的）。本模块保持同样的判定，
 //! 归为 [`ErrorKind::Auth`]。
 //!
@@ -53,7 +53,7 @@ use crate::http::{HttpTransport, RequestContext, check_status};
 use crate::request::PreparedRequest;
 use crate::search_text::{parse_duration_secs, parse_title_spans, plain_title, strip_tags_first};
 
-/// 接口路径。与基线 `lib/http/api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/api.dart` 保持一致。
 pub mod path {
     /// 综合搜索。
     pub const SEARCH_ALL: &str = "/x/web-interface/wbi/search/all/v2";
@@ -72,8 +72,8 @@ pub mod path {
     pub const SEARCH_DEFAULT: &str = "/x/web-interface/wbi/search/default";
 }
 
-/// 搜索结果页的浏览器请求头。Flutter 的搜索路径显式覆盖了 `origin`、
-/// `referer` 与 UA；Slint 也必须用同一组，风控会看这些值。
+/// 搜索结果页的浏览器请求头。基线的搜索路径显式覆盖了 `origin`、
+/// `referer` 与 UA；这里用同一组，风控会看这些值。
 #[must_use]
 pub fn result_context(mut ctx: RequestContext, search_type: &str, keyword: &str) -> RequestContext {
     ctx.headers
@@ -1208,7 +1208,7 @@ mod tests {
 
     #[test]
     fn recommend_reason_is_not_reformatted_here() {
-        // 把中点换成空格是排版，留给 Dart。
+        // 把中点换成空格是排版，留给界面。
         let body = envelope(r#"{"list":[{"keyword":"k","recommend_reason":"热点·解读"}]}"#);
         let items = parse_recommend(&body).expect("应当解析成功");
         assert_eq!(items[0].recommend_reason.as_deref(), Some("热点·解读"));

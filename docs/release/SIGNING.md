@@ -116,7 +116,7 @@ rm -rf "$GNUPGHOME"; unset GNUPGHOME
 
 然后：
 
-- 把 `signing-key.asc` 提交到 **`assets/linux/signing-key.asc`**；
+- 把 `signing-key.asc` 提交到 **`app-slint/packaging/linux/signing-key.asc`**；
 - 把指纹写进本文 §2.5 的记录表；
 - 把 `kilikili-ci-subkey-PRIVATE.asc` 的**全文**存为 Actions secret
   `LINUX_GPG_PRIVATE_KEY`（`gh secret set LINUX_GPG_PRIVATE_KEY < kilikili-ci-subkey-PRIVATE.asc`）；
@@ -127,7 +127,7 @@ rm -rf "$GNUPGHOME"; unset GNUPGHOME
 `linux_x64.yml`，按执行顺序：
 
 1. **导入发布签名密钥**（构建之前，密钥有问题就不浪费十几分钟打包）：导入、
-   取指纹、**空签一次**确认无口令、与 `assets/linux/signing-key.asc` 比对指纹。
+   取指纹、**空签一次**确认无口令、与 `app-slint/packaging/linux/signing-key.asc` 比对指纹。
 2. **包内签名**：`rpmsign --addsign`、`debsigs --sign=origin`，并导出公钥为
    `KiliKili-linux-signing-key.asc` 一起发布。
 3. **生成 `SHA256SUMS`**（必须排在包内签名之后——rpmsign 与 debsigs 改写的是
@@ -148,11 +148,11 @@ rm -rf "$GNUPGHOME"; unset GNUPGHOME
 ### 2.4 轮换与吊销
 
 换身份是**破坏性**的：老用户配好的校验会从此失败。所以 CI 钉了指纹——secret
-换了而 `assets/linux/signing-key.asc` 没换，构建直接红。确实要换时：
+换了而 `app-slint/packaging/linux/signing-key.asc` 没换，构建直接红。确实要换时：
 
 1. 用主钥签发新子钥（**身份不变**，这种情况公钥文件也不用动，只换 secret）；
 2. 真要换主钥（泄露、算法迁移）：发布一次**过渡版本**，用老钥签一份新公钥
-   声明，并在 Release 说明里写明指纹变化；同时更新 `assets/linux/signing-key.asc`
+   声明，并在 Release 说明里写明指纹变化；同时更新 `app-slint/packaging/linux/signing-key.asc`
    与 §2.5 的记录表；
 3. 主钥泄露时先发吊销证书（`gpg --import kilikili-revocation.asc` 后上传到
    公钥服务器），再走第 2 步。
@@ -169,7 +169,7 @@ rm -rf "$GNUPGHOME"; unset GNUPGHOME
 | 主钥算法 | RSA 4096，仅签名，不过期 |
 | CI 子钥 ID | `DA915DBC409585B0`（RSA 4096，仅签名） |
 | 子钥到期 | 2028-11-20（到期前用主钥续签即可，**身份不变**） |
-| 公钥文件 | `assets/linux/signing-key.asc` |
+| 公钥文件 | `app-slint/packaging/linux/signing-key.asc` |
 | 生成日期 | 2026-11-21 |
 | 首次实跑验证 | [run 44876645273](https://github.com/kakakakacat/KiliKili/actions/runs/44876645273)：CI 侧签名与校验全绿；本机用仓库里这份公钥跑 `tool/verify-release-signatures.sh` 验下载到的真实产物，通过 |
 | 备份位置（不写具体路径/口令） | **待办**：主钥、自动生成的吊销证书与 CI 子钥导出目前只在生成它的那台开发机上，尚未转入加密介质 |
@@ -321,8 +321,8 @@ Secrets：
 （免费 Apple ID 签出来的 7 天一过期），这不是本项目能改变的事。
 
 **bundle ID 是仓库唯一能定下的身份**（#449）：带 `tag` 的发布包用
-`io.github.kakacat.kilikili`，与 Flutter 0.1.0 相同，使用者用同一个 Apple ID
-重签后原地覆盖，Slint 版才读得到原容器里的 Hive（#451）；不带 `tag` 的验证包
+`io.github.kakacat.kilikili`，后续版本沿用同一个 bundle ID，使用者用同一个
+Apple ID 重签后才能原地覆盖、保留应用容器里的数据；不带 `tag` 的验证包
 由 `KK_IOS_DEV=1` 改成 `io.github.kakacat.kilikili.slint`，与正式版并存。
 侧载工具若自作主张改写 bundle ID（部分工具对免费账号会这样做），就接不上
 旧数据，发布说明里要提醒。
@@ -375,8 +375,8 @@ dispatch 时用验证密钥签 `io.github.kakacat.kilikili.slint.dev`；经 `bui
 勾 `build_android`（自 #448 第四段起即 Slint 包，Flutter 的 Android 打包已撤）
 并带 `tag` 时用发布密钥签
 `io.github.kakacat.kilikili`，签前签后同样由 `tool/android-signing.py`
-核对指纹与应用 ID，再传进 Release。正式版须在 #453 回归时覆盖 Flutter
-0.1.0 并迁移 Hive（#451）；同一把发布密钥和更大的 versionCode 支持原地升级。
+核对指纹与应用 ID，再传进 Release。后续版本沿用同一把发布密钥和应用 ID、
+用更大的 versionCode，才能原地升级。
 
 ---
 
@@ -423,7 +423,7 @@ xcrun stapler validate KiliKili_macos_*.dmg
 
 按平台独立，哪一项做完哪一项生效：
 
-- [x] **Linux**：密钥已生成、公钥已钉在 `assets/linux/signing-key.asc`、
+- [x] **Linux**：密钥已生成、公钥已钉在 `app-slint/packaging/linux/signing-key.asc`、
       `LINUX_GPG_PRIVATE_KEY` 已配、实跑验证通过（§2.5）。
 - [ ] **Linux 的备份**：主钥、吊销证书与 CI 子钥导出仍在生成它的那台开发机上，
       要转入加密介质并补上 §2.5 的「备份位置」。主钥丢了只能换身份，

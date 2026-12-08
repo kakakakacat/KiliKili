@@ -349,14 +349,14 @@ struct Job {
 }
 
 fn params(tab: usize, keyword: &str, page: i64, sel: &Selection) -> SearchParams {
-    // 综合页动任一筛选后变成纯视频，沿用 Flutter SearchAllController 的行为。
+    // 综合页动任一筛选后变成纯视频，沿用基线 SearchAllController 的行为。
     let video_filter = sel.order != 0
         || sel.duration != 0
         || sel.zone != 0
         || sel.pub_time != 0
         || sel.custom_range.is_some();
     let mut p = SearchParams {
-        // 综合首屏返回混合卡片；后续页 Flutter 也切成纯视频。
+        // 综合首屏返回混合卡片；后续页基线也切成纯视频。
         search_type: if tab == 0 && (video_filter || page > 1) {
             "video"
         } else {

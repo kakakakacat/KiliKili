@@ -17,7 +17,7 @@ pub const USER_AGENT: &str = "Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) o
 pub const DM_SEG_MOBILE: &str = "/bilibili.community.service.dm.v1.DM/DmSegMobile";
 pub const DM_VIEW: &str = "/bilibili.community.service.dm.v1.DM/DmView";
 
-/// 评论的 gRPC 方法路径。照抄基线 `lib/grpc/url.dart` 的 `GrpcUrl.reply*`。
+/// 评论的 gRPC 方法路径。照抄基线 `v0.1.0:lib/grpc/url.dart` 的 `GrpcUrl.reply*`。
 ///
 /// 与 `grpc_space` 里那条 `interface` / `interfaces` 对不上的服务名不同，
 /// 评论这组的服务名与 proto 包名一致。
@@ -28,7 +28,7 @@ pub const REPLY_DIALOG_LIST: &str = "/bilibili.main.community.reply.v1.Reply/Dia
 pub const REPLY_SEARCH_ITEM: &str = "/bilibili.main.community.reply.v1.Reply/SearchItem";
 pub const REPLY_TRANSLATE: &str = "/bilibili.main.community.reply.v1.Reply/TranslateReply";
 
-/// 私信（IM）的 gRPC 方法路径。照抄基线 `lib/grpc/url.dart` 的 `GrpcUrl`
+/// 私信（IM）的 gRPC 方法路径。照抄基线 `v0.1.0:lib/grpc/url.dart` 的 `GrpcUrl`
 /// im 那一段（S12 续单 / issue #63）。
 ///
 /// **服务名与 proto 包名对不上，两个都要注意：**

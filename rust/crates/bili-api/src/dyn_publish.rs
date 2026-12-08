@@ -1,8 +1,8 @@
 //! 发布 / 转发 / 编辑 / 删除动态与评论区开关（issue #489）。
 //!
-//! 对应基线 `DynamicsHttp.createDynamic` / `editDyn`（`lib/http/dynamics.dart`）、
-//! `MsgHttp.removeDynamic`（`lib/http/msg.dart`）与
-//! `ReplyHttp.replySubjectModify`（`lib/http/reply.dart`），本片迁完已删。
+//! 对应基线 `DynamicsHttp.createDynamic` / `editDyn`（`v0.1.0:lib/http/dynamics.dart`）、
+//! `MsgHttp.removeDynamic`（`v0.1.0:lib/http/msg.dart`）与
+//! `ReplyHttp.replySubjectModify`（`v0.1.0:lib/http/reply.dart`），本片迁完已删。
 //! 请求体怎么拼在 `bili_domain::dyn_publish`，这里只管路径、查询串、csrf 的
 //! 位置与签名。全部挂在 `api.bilibili.com`，落主账号。
 //!
@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use crate::http::{HttpTransport, Idempotency, RequestContext};
 use crate::request::{CsrfIn, PreparedWrite, WriteBody};
 
-/// 接口路径，与基线 `lib/http/api.dart` 一致。
+/// 接口路径，与基线 `v0.1.0:lib/http/api.dart` 一致。
 pub mod path {
     pub const CREATE: &str = "/x/dynamic/feed/create/dyn";
     pub const EDIT: &str = "/x/dynamic/feed/edit/dyn";

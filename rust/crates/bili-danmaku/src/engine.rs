@@ -1,6 +1,6 @@
 //! 引擎：标记自己 → 合并 → 过滤 → 分桶。
 //!
-//! 基线是 `lib/pages/danmaku/controller.dart` 的 `handleDanmaku`，**顺序
+//! 基线是 `v0.1.0:lib/pages/danmaku/controller.dart` 的 `handleDanmaku`，**顺序
 //! 不能错**（issue #42）：
 //!
 //! 1. 登录态下先按 `midHash` 标记 `isSelf`
@@ -15,7 +15,7 @@
 //! `count` 会不同：那样第二条同内容弹幕会成为「首条」，计数从头开始。
 //!
 //! `weight` 阈值过滤**不在这里**：基线在渲染时按用户设置比较
-//! （`lib/pages/danmaku/view.dart`），同一份分桶在用户改阈值后要能立刻
+//! （`v0.1.0:lib/pages/danmaku/view.dart`），同一份分桶在用户改阈值后要能立刻
 //! 生效，不能在入桶时就把低权重的弹幕丢掉。
 //!
 //! 字段 `count` / `is_self` 是**引擎的产物**，不是解码的产物：服务端从
@@ -36,7 +36,7 @@ pub const BUCKET_LENGTH_MS: i32 = 100;
 
 /// 某个播放进度（毫秒）落在第几个桶。
 ///
-/// 截断方向与 Dart 的 `~/` 一致（向零取整）。负的 `progress` 不会从
+/// 截断方向与基线的 `~/` 一致（向零取整）。负的 `progress` 不会从
 /// 服务端来，但 fixture 和将来的本地弹幕可能造出来，截断方向一致就不会
 /// 在边界上分岔。
 #[must_use]
@@ -46,7 +46,7 @@ pub const fn bucket_index(progress_ms: i32) -> i32 {
 
 /// 引擎处理过的一条弹幕：服务端字段 + 客户端字段。
 ///
-/// 序列化成**扁平**对象，与基线规范化（`lib/services/rust/danmaku_normalize.dart`
+/// 序列化成**扁平**对象，与基线规范化（`v0.1.0:lib/services/rust/danmaku_normalize.dart`
 /// 的 `normalizeProcessedElem`）逐键对应，golden 才能直接比对。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProcessedElem {
@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(bucket_index(99), 0);
         assert_eq!(bucket_index(100), 1, "整百毫秒属于下一个桶");
         assert_eq!(bucket_index(61_050), 610);
-        // Dart 的 ~/ 向零取整，不是向下取整。
+        // 基线的 ~/ 向零取整，不是向下取整。
         assert_eq!(bucket_index(-150), -1);
     }
 

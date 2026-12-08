@@ -6,7 +6,7 @@
 #
 # 产物目录是从 GitHub Release 下载下来的那一堆文件所在的目录，至少要有
 # SHA256SUMS 与 SHA256SUMS.asc。公钥默认取仓库里钉住的
-# assets/linux/signing-key.asc，也可以指向自己另外拿到的一份。
+# app-slint/packaging/linux/signing-key.asc，也可以指向自己另外拿到的一份。
 #
 # 做了什么：
 #   1. 把公钥导进一个临时钥匙环（**不碰**使用者自己的 ~/.gnupg）；
@@ -34,7 +34,7 @@ if [ ! -d "$DIR" ]; then
 fi
 
 if [ -z "$KEY" ]; then
-  KEY="$(cd "$(dirname "$0")/.." && pwd)/assets/linux/signing-key.asc"
+  KEY="$(cd "$(dirname "$0")/.." && pwd)/app-slint/packaging/linux/signing-key.asc"
 fi
 
 if [ ! -f "$KEY" ]; then

@@ -1,6 +1,6 @@
 //! 收藏夹详情与收藏夹内搜索（#424，EPIC #351 模块 5）。
 //!
-//! 对应 Flutter `FavDetailPage` / `FavDetailController` / `BaseFavController`
+//! 对应基线 `FavDetailPage` / `FavDetailController` / `BaseFavController`
 //! / `FavVideoCardH` 与 `FavSearchPage` / `FavSearchController`。接口都在 Rust
 //! （`bili_api::fav`：`fav_detail_request` + `parse_fav_detail`、
 //! `fav_video_request`、`copy_or_move_fav_request`、`clean_fav_request`、

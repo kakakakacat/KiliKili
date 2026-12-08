@@ -1,13 +1,12 @@
 //! 全部数据归档（#613）：导出成 zip、从 zip 导入。
 //!
-//! 照 Flutter `lib/utils/config_archive.dart`：归档里是 `meta.json` 加几份
-//! 数据文件，格式与基线互认（0.1.0 导出的包能导进来，这里导出的包 0.1.0 也能
-//! 导回去）。
+//! 照基线 `v0.1.0:lib/utils/config_archive.dart`：归档里是 `meta.json` 加几份
+//! 数据文件。
 //!
 //! | 文件 | 内容 | 导入时 |
 //! |---|---|---|
 //! | `setting.json` | 设置导出形状（[`crate::backup::export_settings`]） | 两个箱都得在，先恢复默认再整份写入 |
-//! | `account.json` | Flutter 账号导出形状 | 按 mid 合并（[`crate::import`]） |
+//! | `account.json` | 账号导出形状 | 按 mid 合并（[`crate::import`]） |
 //! | `blacklist.json` | 本地黑名单 mid 数组 | 整份替换 |
 //! | `reply.json` | 历史评论（`bili_api::reply_grpc_store` 的导出形状） | 交给宿主并入 |
 //! | `search.json` | 搜索历史字符串数组 | 整份替换 |
@@ -37,7 +36,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::credentials::Credentials;
-use crate::import::{ImportReport, import_flutter_accounts};
+use crate::import::{ImportReport, import_accounts};
 use crate::settings::SettingsImportReport;
 
 pub const META_FILE: &str = "meta.json";
@@ -79,7 +78,7 @@ pub struct BuildInfo {
 pub struct ArchiveData {
     /// 设置导出形状（`{"setting": {…}, "video": {…}}`）。
     pub settings: Value,
-    /// Flutter 账号导出形状（[`crate::import::export_flutter_accounts`]）。
+    /// 账号导出形状（[`crate::backup::export_accounts`]）。
     pub accounts: Value,
     pub blacklist: Vec<i64>,
     /// 历史评论的导出 JSON；宿主没开评论记录或导不出来时为 `None`，整项不带
@@ -188,7 +187,7 @@ pub const fn format_version(major: u32, minor: u32) -> u32 {
 }
 
 fn split_format(v: i64) -> (u32, u32) {
-    // 基线 `_version >>> 16` 与 `& 0xFFFF`；Dart int 是 64 位，主版本取到 48 位。
+    // 基线 `_version >>> 16` 与 `& 0xFFFF`；基线 int 是 64 位，主版本取到 48 位。
     let major = u32::try_from((v as u64) >> 16).unwrap_or(u32::MAX);
     let minor = u32::try_from(v & 0xFFFF).unwrap_or(0);
     (major, minor)
@@ -277,7 +276,7 @@ pub fn open(bytes: &[u8], build: &BuildInfo) -> Result<OpenedArchive, ArchiveErr
         .as_object()
         .filter(|m| m.get("type").and_then(Value::as_str) == Some(ARCHIVE_TYPE))
         .ok_or(ArchiveError::BadMeta)?;
-    // 基线只认 Dart int：JSON 里的小数（哪怕是 65536.0）也不算。
+    // 基线只认整数：JSON 里的小数（哪怕是 65536.0）也不算。
     let format = meta
         .get("formatVersion")
         .and_then(Value::as_i64)
@@ -367,7 +366,7 @@ fn safe_to_int(v: &Value) -> Option<i64> {
     match v {
         Value::Number(n) => n.as_i64().or_else(|| {
             let f = n.as_f64()?;
-            // 截断（Dart `toInt`）；超出 i64 的大数当作认不出。
+            // 截断（基线 `toInt`）；超出 i64 的大数当作认不出。
             #[allow(clippy::cast_possible_truncation)]
             (f.is_finite() && f.abs() < 9.2e18).then(|| f.trunc() as i64)
         }),
@@ -405,7 +404,7 @@ impl OpenedArchive {
                     }
                     ACCOUNT_FILE => {
                         out.accounts = Some(
-                            import_flutter_accounts(t.credentials, &json.to_string())
+                            import_accounts(t.credentials, &json.to_string())
                                 .map_err(|e| e.to_string())?,
                         );
                     }

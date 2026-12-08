@@ -1,8 +1,8 @@
 //! 视频详情页的缓存面板（#649，EPIC #357 模块 11）：列哪些行、每行怎么写、
 //! 点一行或「缓存全部」建哪些任务。
 //!
-//! 基线：`lib/pages/video/download_panel/view.dart`（`_buildItem`、
-//! `_onDownload`）、`lib/pages/video/controller.dart` 的 `onDownload`（列表
+//! 基线：`v0.1.0:lib/pages/video/download_panel/view.dart`（`_buildItem`、
+//! `_onDownload`）、`v0.1.0:lib/pages/video/controller.dart` 的 `onDownload`（列表
 //! 从哪来、定位到哪一行）、`PagePanel` 的下载分支（合集里多 P 的那一条
 //! 下面列出各 P）。
 //!

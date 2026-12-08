@@ -225,7 +225,6 @@ mod geetest;
 mod geetest_page;
 mod history;
 mod later;
-mod legacy_import;
 mod link;
 mod live_room;
 mod login;
@@ -398,10 +397,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let store = std::rc::Rc::new(store::Store::open());
     let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
-    // 老用户从 Flutter 0.1.0 升级：首次启动把 Hive 里的数据迁过来（#451）。要在
-    // 按设置初始化（网络、主题、窗口）、`Session::new`（设备 buvid）与各页面读
-    // 存储之前；失败不挡启动。
-    legacy_import::run(&store, &credentials);
     // 重试、代理、证书、HTTP/2 按设置定一次（#624，基线重启生效）。
     bili_api::http::TransportConfig::install_default(
         bili_api::http::TransportConfig::from_settings(&store.settings()),

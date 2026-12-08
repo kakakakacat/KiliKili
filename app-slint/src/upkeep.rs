@@ -34,14 +34,13 @@ use crate::disk_cache::DiskCache;
 use crate::session::{Session, api};
 use crate::store::Store;
 
-/// 版本号（基线 `BuildConfig.versionName`）。Flutter 还有一个 `versionCode`
+/// 版本号（基线 `BuildConfig.versionName`）。基线还有一个 `versionCode`
 /// （`+N`），Slint 的打包（#450）还没定要不要，先只给版本名。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// 构建号（基线 `BuildConfig.versionCode`，0.1.0 是 `pubspec.yaml` 的 `+1`）。只用在
-/// 数据包的 `meta.versionCode` 与「来自更新的构建号」那条警告上（#627）：Slint
-/// 还没有自己的构建号，先与 0.1.0 取同一个值，免得导入 0.1.0 的数据包时误报
-/// 「来自更新版本」。随 #450 定打包的版本号时一起改。
+/// 构建号（基线 `BuildConfig.versionCode`）。只用在数据包的 `meta.versionCode` 与
+/// 「来自更新的构建号」那条警告上（#627）：Slint 还没有自己的构建号，先固定为
+/// 1。随 #450 定打包的版本号时一起改。
 pub const VERSION_CODE: i64 = 1;
 
 /// 构建时间，Unix 秒（`build.rs` 注入，基线 `BuildConfig.buildTime`）。

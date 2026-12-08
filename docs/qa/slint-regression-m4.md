@@ -53,7 +53,7 @@ RFC-0001 §7.2 每个模块的第 3 步，EPIC #350。日期 2026-12-03，对照
 
 | 项 | Flutter | Slint 现状 | 说明 |
 |---|---|---|---|
-| 从 Flutter 导出的账号导入 | 设置里导出 `config_archive`（`account.json` 等） | 只有启动环境变量 `KK_IMPORT_ACCOUNTS` / `KK_IMPORT_SETTINGS`（#407），界面上没有入口 | 导入逻辑（`bili_store::import_flutter`，备份、幂等、按 mid 合并）已做好并有 fixture 测试。界面入口这次**没有开单**：老用户升级迁移由 #451（Hive 数据迁移）统一做首次启动导入，届时一起定是否还要在账号管理页放「导入」按钮。如果要提前加，最保守的做法是账号管理页加一个「从文件导入」，选文件后走现有的 `import_flutter`，风险是和 #451 的自动导入重复 |
+| 从 Flutter 导出的账号导入 | 设置里导出 `config_archive`（`account.json` 等） | 只有启动环境变量 `KK_IMPORT_ACCOUNTS` / `KK_IMPORT_SETTINGS`（#407），界面上没有入口 | 导入逻辑（`bili_store::import_accounts`，备份、幂等、按 mid 合并）已做好并有 fixture 测试。界面入口这次**没有开单**：老用户升级迁移由 #451（Hive 数据迁移）统一做首次启动导入，届时一起定是否还要在账号管理页放「导入」按钮。如果要提前加，最保守的做法是账号管理页加一个「从文件导入」，选文件后走现有的 `import_accounts`，风险是和 #451 的自动导入重复 |
 | 密码 / 短信登录、风控手机验证 | 有，极验走 WebView | 两个标签只是占位，提示改用扫码或 Cookie | #410 在等所有者选 A / B / C，这一轮只记录现状 |
 
 各子任务 PR 里写过的「待所有者确认」没有在这一轮重复展开，仍以原 PR 为准：

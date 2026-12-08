@@ -1,4 +1,4 @@
-// 视频详情页的评论区（#382），对照 Flutter 的 `lib/pages/video/reply/`
+// 视频详情页的评论区（#382），对照基线的 `v0.1.0:lib/pages/video/reply/`
 // （根评论列表）与 `reply_reply/`（楼中楼）。
 //
 // 数据与规则全在 Rust（src/reply.rs → bili_api::grpc_reply、
@@ -9,7 +9,7 @@
 // 面板叠在详情页正文上。
 //
 // 表情（#385）：正文片段里的表情由 `ReplyText` 行内摆图（见 reply_text.slint）。
-// 配图（#385）：九宫格缩略图，尺寸规则照 Flutter `ImageGridBuilder._calcGridInfo`。
+// 配图（#385）：九宫格缩略图，尺寸规则照基线 `ImageGridBuilder._calcGridInfo`。
 // 看大图页还没迁，先不能点开。
 
 import { MediaImage, MediaViewport } from "media_image.slint";
@@ -22,7 +22,7 @@ import { ReplyWrite } from "reply_write.slint";
 export struct ReplyPicture {
     image: image,
     url: string,
-    // 原图像素尺寸，未知为 1（同 Flutter `ImageModel`）。
+    // 原图像素尺寸，未知为 1（同基线 `ImageModel`）。
     w: float,
     h: float,
 }

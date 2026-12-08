@@ -39,8 +39,8 @@ targets:
         buildPhase: resources
     settings:
       base:
-        # 正式包须覆盖 Flutter 0.1.0 才能读原容器里的 Hive（#451）。
-        # 验证包由 ios-build.sh 的 KK_IOS_DEV 改成 `.slint`，与旧版并存。
+        # 正式包的 bundle ID 固定不变，后续版本靠它原地升级。
+        # 验证包由 ios-build.sh 的 KK_IOS_DEV 改成 `.slint`，与正式包并存。
         PRODUCT_BUNDLE_IDENTIFIER: io.github.kakacat.kilikili
         PRODUCT_NAME: KiliKili
         # 静态库由 ios-build.sh 先编好放在这里。不在 Xcode 的 Run Script 里调
@@ -102,7 +102,7 @@ targets:
                 UISceneDelegateClassName: SlintWindowSceneDelegate
         # 「保存图片」写相册（`save_card.rs`）。只要写入权限，不读用户相册。
         NSPhotoLibraryAddUsageDescription: 保存图片到相册
-        # 投屏（#391）在局域网里用 SSDP 搜 DLNA 设备，与 Flutter 版同一组声明。
+        # 投屏（#391）在局域网里用 SSDP 搜 DLNA 设备，与基线同一组声明。
         NSLocalNetworkUsageDescription: 需要访问本地网络以发现和连接 DLNA 投屏设备
         NSBonjourServices:
           - _ssdp._udp

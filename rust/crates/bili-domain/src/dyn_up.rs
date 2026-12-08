@@ -1,6 +1,6 @@
 //! 动态页 UP 主横条的模型与翻页规则（#486）。
 //!
-//! 对应基线 `lib/models/dynamics/up.dart` 与 `lib/pages/dynamics/controller.dart`
+//! 对应基线 `v0.1.0:lib/models/dynamics/up.dart` 与 `v0.1.0:lib/pages/dynamics/controller.dart`
 //! 里横条那一段：
 //!
 //! - 首屏恒走 `portal`（带直播中的 UP 与第一页 UP 列表）；

@@ -6,16 +6,16 @@
 //! ## 期望值的来历
 //!
 //! 它是**人写的**（理由见 fixture 顶部的 comment），迁移期由
-//! `test/utils/media_select_golden_test.dart` 用真正的 Dart 基线
-//! `VideoUtils` 去验——判据在那一侧，期望值与基线不符时它在 CI 里会红。
+//! `test/utils/media_select_golden_test.dart` 用真正的基线
+//! `VideoUtils` 去验——判据在那一侧，期望值与基线不符时它在当时的 CI 里会红。
 //!
-//! 取流迁成 typed 直连时（issue #79）Dart 原实现删除，`VideoUtils` 改成
-//! 转发到本 crate，那个 Dart 测试就变成了「Rust 与一份 Rust 也在用的
+//! 取流迁成 typed 直连时（issue #79）基线原实现删除，`VideoUtils` 改成
+//! 转发到本 crate，那个基线测试就变成了「Rust 与一份 Rust 也在用的
 //! 文件自洽」，于是随原实现一并删除。**这份期望值在删除前与基线逐条
 //! 对过**，此后由本测试冻结。
 //!
-//! 跨 FFI 那一层另有判据：`test/bridge/media_select_bridge_test.dart`
-//! 经真正的动态库跑同一份用例，验的是下标映射与枚举序号的对齐。
+//! 迁移期跨 FFI 那一层另有判据（`v0.1.0:test/bridge/media_select_bridge_test.dart`
+//! 经真正的动态库跑同一份用例），已删除（#454）。
 
 use std::fs;
 use std::path::Path;

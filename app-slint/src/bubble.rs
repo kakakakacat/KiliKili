@@ -1,6 +1,6 @@
 //! 部落（#656，EPIC #357 模块 11）。
 //!
-//! 对应 Flutter `BubblePage` / `BubbleController`。规则都在 Rust 业务 crate
+//! 对应基线 `BubblePage` / `BubbleController`。规则都在 Rust 业务 crate
 //! 里，这里只管什么时候取、怎么摆：
 //!
 //! - **取数**：`bili_api::dynamic::fetch_bubble`（主账号），`page_num` 从 1 起

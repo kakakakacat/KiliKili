@@ -1,6 +1,6 @@
 //! WBI 签名：生成请求的 `w_rid` 与 `wts` 字段。
 //!
-//! 移植自基线 `lib/utils/wbi_sign.dart`。算法：
+//! 移植自基线 `v0.1.0:lib/utils/wbi_sign.dart`。算法：
 //!
 //! 1. `mixin_key` = 按固定重排表从 `img_key + sub_key` 取 32 个字符
 //! 2. `wts` = 当前 Unix 秒
@@ -9,7 +9,7 @@
 //! 5. `w_rid` = md5(查询串 + mixin_key)
 //!
 //! 正确性完全依赖那张重排表与编码细节，任何偏差都会导致服务端拒绝请求
-//! 而非报错，很难从现象反推。故以 Dart 基线产出的 fixture 锁死
+//! 而非报错，很难从现象反推。故以基线产出的 fixture 锁死
 //! （`tests/wbi_golden.rs`）。
 
 use md5::{Digest, Md5};
@@ -26,7 +26,7 @@ const STRIPPED: [char; 5] = ['!', '\'', '(', ')', '*'];
 
 /// 百分号编码字符集。
 ///
-/// 基线用 Dart 的 `Uri.encodeComponent`，其保留集为
+/// 基线用 `Uri.encodeComponent`，其保留集为
 /// `A-Za-z0-9 - _ . ! ~ * ' ( )`。由于 `!'()*` 已在上一步被剔除，
 /// 实际等价于 RFC 3986 的 unreserved 集合 `A-Za-z0-9 - . _ ~`。
 const ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC

@@ -1,6 +1,6 @@
-//! 字体设置与屏幕帧率的取值规则（#623，对应 Flutter
-//! `lib/pages/setting/pages/font_setting.dart`、`lib/utils/font_utils.dart` 与
-//! `lib/pages/setting/pages/display_mode.dart`）。配色在 [`crate::color_scheme`]。
+//! 字体设置与屏幕帧率的取值规则（#623，对应基线
+//! `v0.1.0:lib/pages/setting/pages/font_setting.dart`、`v0.1.0:lib/utils/font_utils.dart` 与
+//! `v0.1.0:lib/pages/setting/pages/display_mode.dart`）。配色在 [`crate::color_scheme`]。
 
 /// 字体设置。
 pub mod font {
@@ -88,7 +88,7 @@ pub mod font {
     }
 }
 
-/// 屏幕帧率（Android 的显示模式，基线 flutter_displaymode 的 `DisplayMode`）。
+/// 屏幕帧率（Android 的显示模式，基线显示模式插件的 `DisplayMode`）。
 pub mod display {
     /// 一个显示模式。`id == 0` 且其余为 0 是「自动」。
     #[derive(Debug, Clone, Copy, PartialEq)]

@@ -20,6 +20,7 @@ import { EmptyState, Footer } from "fav_page.slint";
 import { TopBar } from "follow_page.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ScrollView } from "std-widgets.slint";
+import { FadeIn } from "pop_in.slint";
 
 // 「收到的赞」的一条。
 export struct LikeRow {
@@ -749,7 +750,7 @@ export component SysMsgPage inherits Rectangle {
 
 // 长按菜单与确认框（基线 SimpleDialog / showConfirmDialog），挂在 app 根上。
 export component MsgLikeLayer inherits Rectangle {
-    if MsgLike.menu-items.length > 0: Rectangle {
+    if MsgLike.menu-items.length > 0: FadeIn {
         background: #00000052;
         TouchArea {
             clicked => {

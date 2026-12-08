@@ -7,6 +7,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // （src/my_reply.rs），这里只摆放、把点击交回去。正文复用评论区的 `ReplyText`。
 import { MediaAnimation, MediaViewport } from "media_image.slint";
 import { Theme } from "theme.slint";
+import { LevelTag } from "level_tag.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ReplyPicture, PictureGrid } from "reply_list.slint";
 import { TopBar } from "follow_page.slint";
@@ -46,22 +47,6 @@ export global MyReply {
     callback menu-close();
     callback confirm-accept();
     callback confirm-cancel();
-}
-
-component LevelBadge inherits Rectangle {
-    in property <int> level;
-    property <color> tint: level >= 6 ? #ff6c00 : Theme.outline;
-    width: label.preferred-width + 8px;
-    height: 14px;
-    border-radius: 3px;
-    border-width: 1px;
-    border-color: tint;
-    label := Text {
-        text: "LV" + root.level;
-        color: root.tint;
-        font-size: 9px;
-        font-weight: 600;
-    }
 }
 
 // 一条评论（基线 `ReplyItemGrpc`，replyLevel 0：头像、昵称、等级、时间与属地、
@@ -119,7 +104,7 @@ component MyReplyItem inherits Rectangle {
                         vertical-alignment: center;
                     }
 
-                    LevelBadge {
+                    LevelTag {
                         y: (parent.height - self.height) / 2;
                         level: item.level;
                     }

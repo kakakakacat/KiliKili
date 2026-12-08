@@ -15,6 +15,7 @@ import { MenuRow, ConfirmLayer } from "history_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { TopBar } from "follow_page.slint";
 import { ScrollView, Button } from "std-widgets.slint";
+import { FadeIn, PopIn } from "pop_in.slint";
 
 // 列表里的一条会话（基线 `WhisperSessionItem`）。
 export struct SessionCard {
@@ -563,7 +564,7 @@ component DotMenu inherits PopupWindow {
     in property <[DotItem]> items;
     width: 180px;
     height: items.length * 38px + 16px;
-    Rectangle {
+    PopIn {
         border-radius: 10px;
         background: Theme.surface-container-highest;
         drop-shadow-blur: 8px;
@@ -608,7 +609,7 @@ component DotMenu inherits PopupWindow {
 
 // 长按 / 右键菜单（基线 SimpleDialog）与确认框。两页共用，挂在 app 根上。
 export component WhisperLayer inherits Rectangle {
-    if Whisper.menu-items.length > 0: Rectangle {
+    if Whisper.menu-items.length > 0: FadeIn {
         background: #00000052;
         TouchArea {
             clicked => {

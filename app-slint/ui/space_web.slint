@@ -15,6 +15,7 @@ import { TopBar } from "follow_page.slint";
 import { IconButton } from "popular_page.slint";
 import { MenuRow, TextButton } from "history_page.slint";
 import { Scrim } from "follow_tags.slint";
+import { PopIn } from "pop_in.slint";
 
 export global SpaceWeb {
     // 标题栏：UP 主昵称。
@@ -237,7 +238,7 @@ export component SpaceWebPage inherits Rectangle {
         height: SpaceWeb.orders.length * 38px + 16px;
         x: root.width - self.width - 8px;
         y: 48px;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: Theme.surface-container-highest;
             drop-shadow-blur: 8px;

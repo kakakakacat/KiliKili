@@ -13,54 +13,91 @@
 //! 系统的回退（中文仍由苹方等负责，emoji 字体没有汉字）。
 //! 字体集合是 Slint 的共享集合，改一次全局生效，须在平台初始化之后调用。
 //!
-//! iOS 另有一步：注册自带的简体中文字体作为汉字回退（#206，见 `fonts_ios.rs`）。
+//! 汉字回退（#764）：Slint 不走平台原生的文字栈，由 fontique 自己读系统字体、
+//! 按书写系统挑回退。界面语言固定简体中文（同基线），所以各平台都要让汉字
+//! （`Hani`）与注音（`Bopo`）落到系统给简体中文的那个字体，否则同一个汉字可能
+//! 按日文 / 繁体字形画：
 //!
-//! Android 另有一步（#448）：fontique 读 `/system/etc/fonts.xml` 时，为绕开
-//! 「歧义汉字找不到字体」把不带语言的汉字（`Hani`）回退写死成了 `zh-Hant`
-//! 那一档（Noto Sans CJK TC），于是界面上的中文全按繁体字形画，「骨」「直」
-//! 「说」这类字看着像繁体或日文。改成系统给 `zh-Hans` 的那一档（SC）。
+//! - Windows / macOS / Linux：按 `zh-CN` 问 fontique 的系统后端（DirectWrite 的
+//!   系统回退、CoreText、fontconfig），把结果设为不带语言与中文语言的回退。
+//!   不带语言时它们按系统语言或默认顺序决定，非中文系统上常落到日文字体。
+//!   macOS 的苹方只有 hvgl 轮廓画不了，fontique 自己退到「Heiti SC」。
+//! - Android：fontique 解析 `fonts.xml` 只认 `postScriptName`、不看 ttc 的
+//!   `index`，而简繁日韩四档都写成 `NotoSansCJKjp-Regular`，`zh-Hans` 会落到
+//!   日文那一面（#757 第 17 项，小米 Android 14 实测）。所以直接问系统
+//!   （`fonts_android.rs`，NDK `AFontMatcher`），拿到的就是原生应用用的字体
+//!   （小米上是 MiSans）；API < 29 或问不到时按族名找 `Noto Sans CJK SC`。
+//! - iOS：苹方画不了、系统里能画的只有日文的冬青黑体，自带 Noto Sans SC
+//!   （#206，`fonts_ios.rs`）。
+//!
+//! 繁体与日文语境（`zh-Hant`、`ja` 等带语言的键）的回退不动。
 
 use slint::fontique_012::fontique::{self, GenericFamily};
+#[cfg(not(target_os = "ios"))]
+use slint::fontique_012::fontique::{FallbackKey, FamilyId, Script};
 
 #[cfg(target_os = "ios")]
 #[path = "fonts_ios.rs"]
 mod ios;
 
-/// 把 emoji 字体接到 `sans-serif` 末尾；重复调用不会重复追加。
-/// iOS 上先注册自带的中文字体。
+#[cfg(target_os = "android")]
+#[path = "fonts_android.rs"]
+mod android;
+
+/// 改写哪几个键：不带语言的，加上常见的简体与笼统中文标签。
+#[cfg(not(target_os = "ios"))]
+const HAN_SCRIPTS: [[u8; 4]; 2] = [*b"Hani", *b"Bopo"];
+#[cfg(not(target_os = "ios"))]
+const HAN_LOCALES: [&str; 3] = ["zh", "zh-Hans", "zh-CN"];
+
+/// 先定汉字回退，再把 emoji 字体接到 `sans-serif` 末尾；重复调用不会重复追加。
 pub fn install() {
     let mut collection = slint::fontique_012::shared_collection();
     #[cfg(target_os = "ios")]
     ios::install_han_fallback(&mut collection);
-    #[cfg(target_os = "android")]
-    prefer_simplified_han(&mut collection);
+    #[cfg(not(target_os = "ios"))]
+    install_han_fallback(&mut collection);
     append_emoji_to_sans_serif(&mut collection);
 }
 
-#[cfg(target_os = "android")]
-fn prefer_simplified_han(collection: &mut fontique::Collection) {
-    use fontique::{FallbackKey, Script};
-    let simplified: Vec<_> = ["zh-Hans", "zh-CN"]
-        .into_iter()
-        .flat_map(|locale| {
-            collection
-                .fallback_families(FallbackKey::from((Script::from_bytes(*b"Hani"), locale)))
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    let Some(&family) = simplified.first() else {
-        eprintln!("[fonts] 系统里没找到 zh-Hans 的汉字字体，中文按 fontique 默认回退");
+#[cfg(not(target_os = "ios"))]
+fn install_han_fallback(collection: &mut fontique::Collection) {
+    let Some(family) = simplified_han_family(collection) else {
+        eprintln!("[fonts] 没找到简体中文字体，汉字按 fontique 默认回退");
         return;
     };
     eprintln!(
         "[fonts] 汉字回退改用 {}",
         collection.family_name(family).unwrap_or("?")
     );
-    // 繁体语境（zh-Hant / zh-TW / zh-HK）与日文的回退不动。
-    for script in [*b"Hani", *b"Bopo"] {
+    set_han_fallback(collection, family);
+}
+
+/// 系统给简体中文的那个字体。
+#[cfg(target_os = "android")]
+fn simplified_han_family(collection: &mut fontique::Collection) -> Option<FamilyId> {
+    android::system_han_family(collection).or_else(|| {
+        // API < 29 没有 `AFontMatcher`：AOSP 的 ttc 里简体那一面按真实族名注册过；
+        // 个别 ROM 单独放思源 / Noto 简体。
+        ["Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC"]
+            .into_iter()
+            .find_map(|name| collection.family_id(name))
+    })
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn simplified_han_family(collection: &mut fontique::Collection) -> Option<FamilyId> {
+    collection
+        .fallback_families(FallbackKey::from((Script::from_bytes(*b"Hani"), "zh-CN")))
+        .next()
+}
+
+#[cfg(not(target_os = "ios"))]
+fn set_han_fallback(collection: &mut fontique::Collection, family: FamilyId) {
+    for script in HAN_SCRIPTS {
         let script = Script::from_bytes(script);
         collection.set_fallbacks(FallbackKey::new(script, None), std::iter::once(family));
-        for locale in ["zh", "zh-Hans", "zh-CN"] {
+        for locale in HAN_LOCALES {
             collection.set_fallbacks(FallbackKey::from((script, locale)), std::iter::once(family));
         }
     }

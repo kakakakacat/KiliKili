@@ -3,6 +3,7 @@
 
 import { Theme } from "theme.slint";
 import { IconButton } from "popular_page.slint";
+import { FadeIn } from "pop_in.slint";
 
 export struct ShareUser {
     name: string,
@@ -84,7 +85,7 @@ component UserCell inherits Rectangle {
     }
 }
 
-export component PmShareLayer inherits Rectangle {
+export component PmShareLayer inherits FadeIn {
     background: #00000052;
 
     // 点遮罩关面板（基线 modal bottom sheet）。

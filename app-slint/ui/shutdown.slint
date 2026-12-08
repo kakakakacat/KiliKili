@@ -4,6 +4,7 @@
 // 这里只画。叠在播放器上（视频与直播间共用），播放器全屏时同样可用。
 
 import { Switch, SpinBox } from "std-widgets.slint";
+import { FadeIn } from "pop_in.slint";
 
 export global Shutdown {
     // ---- Rust 写入 ----
@@ -86,7 +87,7 @@ component Chip inherits Rectangle {
     }
 }
 
-export component ShutdownLayer inherits Rectangle {
+export component ShutdownLayer inherits FadeIn {
     background: #00000066;
     // 点空白处关（基线底部弹层同）。
     TouchArea {

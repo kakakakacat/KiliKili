@@ -15,6 +15,7 @@ import { Theme } from "theme.slint";
 import { ReplyItem, ReplyRow } from "reply_list.slint";
 import { DynItem, DynRow } from "dyn_page.slint";
 import { ScCard, LiveScCard } from "live_room.slint";
+import { FadeIn } from "pop_in.slint";
 
 export global SaveCard {
     // ---- Rust 写入 ----
@@ -77,7 +78,7 @@ component RoundButton inherits Rectangle {
     }
 }
 
-export component SaveCardLayer inherits Rectangle {
+export component SaveCardLayer inherits FadeIn {
     in property <length> top-inset;
     in property <length> bottom-inset;
     // 基线卡片宽是屏幕短边（含左右 12 的留白）。

@@ -11,6 +11,7 @@ import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
+import { FadeIn } from "pop_in.slint";
 
 // 榜上的一行（基线 `_Item`）。
 export struct LiveRankRow {
@@ -232,7 +233,7 @@ component RankSheet inherits Rectangle {
     }
 }
 
-export component LiveRankLayer inherits Rectangle {
+export component LiveRankLayer inherits FadeIn {
     // 触屏设备横着时铺满高度，其余 0.7（基线 `isMobile && !isPortrait ? 1.0 : 0.7`）。
     property <bool> full: Theme.touch && root.width > root.height;
     TouchArea {

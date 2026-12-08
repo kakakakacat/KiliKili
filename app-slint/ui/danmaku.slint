@@ -29,6 +29,8 @@ export global Danmaku {
 
     // ---- 意图 ----
     callback toggle();
+    // 播放器顶栏「发弹幕」（#757 第 29 项）：未登录提示登录，已登录提示未迁移。
+    callback send();
     // 叠加层的逻辑尺寸（轨道数与滚动距离按它算）。
     callback view-resized(length, length);
 }

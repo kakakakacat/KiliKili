@@ -60,6 +60,7 @@ targets:
           -framework Foundation -framework CoreFoundation -framework Security
           -framework SystemConfiguration -framework UIKit -framework Metal
           -framework QuartzCore -framework CoreGraphics -framework CoreText
+          -framework AVFoundation -framework MediaPlayer
           $(KK_RUST_LDFLAGS)
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

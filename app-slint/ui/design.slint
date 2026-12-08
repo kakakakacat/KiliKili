@@ -5,8 +5,8 @@
 // 动态与「我的」，规格见 `docs/design/KiliKili-Dynamics-Mine-Spec-v1.0.md`）；其余页面
 // 仍走 `Theme` 的 Material 配色，换令牌另开单。深浅跟 `Theme.dark`（系统 /
 // 「我的」页的切换），不跟「应用主题」的种子色——规格把强调色定死了。
-// 视频详情页按设计稿固定深色：Rust 在进那一页时把调色板切到深色
-// （src/theme.rs `page_shown`），这里照旧读 `Theme.dark`。
+// 视频详情页原按设计稿固定深色，#757 第 10 项改为与首页一样跟随档位：
+// 从白底首页点进去整页变黑，所有者认为割裂。
 //
 // 尺寸与断点是纯布局，留在宿主（AGENTS.md §2）。
 
@@ -40,6 +40,10 @@ export global Design {
     out property <color> soft-accent: dark ? #3A2430 : #F1E8EC;
     out property <color> modal-scrim: #14141C5E;
 
+    // 视频封面的高宽比（#757 第 20 项）：规格 v1.0 画的是 16:9，所有者嫌矮，
+    // 改回基线 `Style.aspectRatio` 与其余列表（`Theme.cover-ratio`）的 16:10。
+    out property <float> cover-aspect: 10 / 16;
+
     // ---- 字体 ----
     // 字标与时间码用 Inter（系统没装时回退到默认字体）；中文跟系统。
     out property <string> latin-family: "Inter";
@@ -47,6 +51,16 @@ export global Design {
     // 「减少动态效果」：系统没有统一接口拿到，先恒为假，留着开关（规格：直接
     // 定位、颜色过渡 100 ms）。
     in property <bool> reduce-motion: false;
+
+    // 流式尺寸（#757 第 1 项，方案 A）：按窗口内容区宽度乘比例、夹在上下限之间，
+    // 取代各页写死的 px。比例按设计稿的参考宽度反推（手机 390、桌面 1440），
+    // 参考宽度下与原值一致。读的是窗口宽度而不是元素自己的宽度：子元素尺寸
+    // 若跟着自身所在布局的宽度走，会卷进布局求解成环。app.slint 在窗口尺寸、
+    // 侧边栏变化时写入。
+    in-out property <length> viewport-width: 390px;
+    public pure function fluid(ratio: float, lo: length, hi: length) -> length {
+        return clamp(self.viewport-width * ratio, lo, hi);
+    }
 
     // 手机 / 桌面两档的分界：窄于 600 用手机参数（同底栏原来的断点）。
     public pure function compact(width: length) -> bool {

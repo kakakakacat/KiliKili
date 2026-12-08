@@ -301,7 +301,7 @@ export component CoverCard inherits Rectangle {
     }
 }
 
-// 设计规格 v1.0 的首页卡片（#700）：封面单独一块（16:9，圆角 8 / 10，右下
+// 设计规格 v1.0 的首页卡片（#700）：封面单独一块（16:10，#757 第 20 项；稿是 16:9，圆角 8 / 10，右下
 // 时长 38 × 18），下面两行标题、一行元信息。没有卡片底；桌面悬停外扩一圈
 // 浅底。尺寸由网格按 `compact` 给（feed_grid.slint 的 `v1`）。
 export component ShelfCard inherits Rectangle {
@@ -337,7 +337,7 @@ export component ShelfCard inherits Rectangle {
         x: 0;
         y: 0;
         width: parent.width;
-        height: parent.width * 9 / 16;
+        height: parent.width * Design.cover-aspect;
         border-radius: root.radius;
         clip: true;
         background: Design.pressed;

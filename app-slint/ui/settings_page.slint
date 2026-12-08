@@ -19,6 +19,7 @@ import { TopBar } from "follow_page.slint";
 import { IconButton } from "popular_page.slint";
 import { Slider, TextEdit } from "std-widgets.slint";
 import { AboutPane } from "about_pane.slint";
+import { FadeIn, PopIn } from "pop_in.slint";
 
 export struct SettingCategory {
     title: string,
@@ -305,7 +306,7 @@ component ItemRow inherits VerticalLayout {
             x: parent.menu-x;
             y: parent.menu-y;
             width: 200px;
-            Rectangle {
+            PopIn {
                 border-radius: 4px;
                 background: Theme.surface-container-highest;
                 drop-shadow-blur: 8px;
@@ -888,7 +889,7 @@ component SliderBlock inherits VerticalLayout {
 }
 
 // 设置页的对话框层（基线 `AlertDialog` 系列）。叠在设置首页 / 二级页上面。
-export component SettingsDialogLayer inherits Rectangle {
+export component SettingsDialogLayer inherits FadeIn {
     background: #00000052;
     TouchArea {
         clicked => {

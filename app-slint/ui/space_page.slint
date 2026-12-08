@@ -20,7 +20,7 @@ import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
 import { TopBar } from "follow_page.slint";
-import { LevelTag } from "mine_page.slint";
+import { LevelTag } from "level_tag.slint";
 import { SpaceHomeBody } from "space_home.slint";
 import { SpaceVideoBody, SpaceVideo, LocateButton } from "space_video.slint";
 import { SpacePosts, PostsFilterButton, PostsFilterDialog } from "space_posts.slint";
@@ -526,6 +526,7 @@ component Info inherits VerticalLayout {
         }
 
         LevelTag {
+            large: true;
             level: Space.level;
             senior: Space.senior;
         }

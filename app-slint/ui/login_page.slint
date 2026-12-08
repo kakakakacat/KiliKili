@@ -6,6 +6,7 @@
 import { Spinner, LineEdit, ComboBox, CheckBox, Button, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { SubPageBar } from "popular_page.slint";
+import { FadeIn } from "pop_in.slint";
 
 export enum LoginPhase { loading, ready, expired, failed }
 
@@ -586,7 +587,7 @@ export component LoginPage inherits Rectangle {
 
 }
 
-export component LoginCaptchaOverlay inherits Rectangle {
+export component LoginCaptchaOverlay inherits FadeIn {
     if Login.captcha-open: Rectangle {
         background: #00000099;
         TouchArea {
@@ -628,7 +629,7 @@ export component LoginCaptchaOverlay inherits Rectangle {
     }
 }
 
-export component LoginRiskOverlay inherits Rectangle {
+export component LoginRiskOverlay inherits FadeIn {
     background: #00000099;
     TouchArea { }
     Rectangle {

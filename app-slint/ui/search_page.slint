@@ -16,6 +16,7 @@ import { ScrollView, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { IconButton, SubPageBar } from "popular_page.slint";
+import { PopIn } from "pop_in.slint";
 
 export struct Span {
     text: string,
@@ -315,7 +316,7 @@ component HistorySection inherits VerticalLayout {
     confirm := PopupWindow {
         x: (root.width - 280px) / 2;
         width: 280px;
-        Rectangle {
+        PopIn {
             border-radius: 20px;
             background: Theme.surface-container-low;
             drop-shadow-blur: 12px;

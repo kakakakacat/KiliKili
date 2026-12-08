@@ -653,6 +653,30 @@ extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativePipEnterin
     let _ = slint::invoke_from_event_loop(|| crate::player::set_pip(true));
 }
 
+/// 系统媒体音量，0..1（#757 第 8 项）。
+pub fn system_volume() -> Option<f32> {
+    with_env(|env, activity| env.call_method(activity, "systemVolume", "()F", &[])?.f())
+        .inspect_err(|e| eprintln!("取系统音量失败：{e}"))
+        .ok()
+}
+
+pub fn set_system_volume(volume: f32) {
+    if let Err(e) = call_activity("setSystemVolume", "(F)V", &[JValue::Float(volume)]) {
+        eprintln!("设系统音量失败：{e}");
+    }
+}
+
+/// `MainActivity.nativeSystemVolumeChanged`：音量键或别处改了媒体音量。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativeSystemVolumeChanged(
+    _env: JNIEnv,
+    _activity: JObject,
+    volume: jni::sys::jfloat,
+) {
+    let _ = slint::invoke_from_event_loop(move || crate::player::system_volume_changed(volume));
+}
+
 /// `MainActivity.nativePipChanged`：进出画中画（含进入失败）。
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

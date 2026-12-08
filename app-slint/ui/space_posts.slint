@@ -12,6 +12,7 @@ import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Footer, EmptyState } from "fav_page.slint";
 import { RowTile, SpaceHomeCard } from "space_home.slint";
+import { FadeIn } from "pop_in.slint";
 
 // 一张图文卡（基线 `SpaceOpusItemGrpc`）。位置与各段高度由 Rust 按宽度算好。
 export struct SpaceOpusCard {
@@ -536,7 +537,7 @@ export component PostsFilterButton inherits Rectangle {
 }
 
 // 选筛选项的对话框（基线 `SimpleDialog`，当前项底色加深）。挂在空间页上，铺满。
-export component PostsFilterDialog inherits Rectangle {
+export component PostsFilterDialog inherits FadeIn {
     background: #00000066;
 
     TouchArea {

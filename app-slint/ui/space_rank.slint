@@ -8,6 +8,7 @@ import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Tab, TextButton } from "history_page.slint";
 import { UserGrid, TopBar } from "follow_page.slint";
+import { FadeIn } from "pop_in.slint";
 
 // 充电排行的一行。
 export struct UpowerRow {
@@ -507,7 +508,7 @@ component MedalWallTile inherits Rectangle {
 }
 
 // 勋章墙弹框（基线 AlertDialog，宽 380）：叠在所有页面上面（app.slint）。
-export component MedalWallLayer inherits Rectangle {
+export component MedalWallLayer inherits FadeIn {
     property <length> head-h: 24px + 30px + 16px + 50px + 5px + 20px + 5px + 18px + 8px;
     property <length> rows-h: SpaceMedalWall.items.length * 60px;
     background: #00000052;

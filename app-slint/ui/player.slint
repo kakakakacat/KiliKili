@@ -14,6 +14,7 @@ import { Episodes, EpisodePanel } from "episodes.slint";
 import { Shutdown, ShutdownLayer } from "shutdown.slint";
 import { Theme } from "theme.slint";
 import { Design } from "design.slint";
+import { PopIn } from "pop_in.slint";
 
 export enum PlayerPhase { idle, loading, ready, error }
 
@@ -115,16 +116,17 @@ export global Player {
 
 component IconButton inherits Rectangle {
     in property <image> icon;
+    in property <length> icon-size: 18px;
     callback clicked();
     width: 36px;
-    height: 36px;
-    border-radius: 18px;
+    height: self.width;
+    border-radius: self.width / 2;
     background: touch.pressed ? #ffffff33 : touch.has-hover ? #ffffff22 : transparent;
     Image {
         source: root.icon;
         colorize: Design.on-image;
-        width: 18px;
-        height: 18px;
+        width: root.icon-size;
+        height: root.icon-size;
     }
 
     // 触屏上点按区纵向垫到 48（设计规格 v1.0 的移动端最小交互区）。
@@ -183,14 +185,24 @@ component TextButton inherits Rectangle {
 }
 
 // 进度条：拖动期间显示手指位置，松手才 seek（基线同样只在松手时 seek）。
+// 进度条。指示器兼做播放 / 暂停键（#757 第 30 项）：圆钮里画播放或暂停图标，
+// 在圆钮上点一下（没拖动）切换暂停；在圆钮上拖、或在轨道别处按下拖动都是
+// 拖进度，松手跳转。
 component ProgressBar inherits Rectangle {
     in property <float> progress;
+    in property <bool> paused;
     callback seek(float);
-    property <bool> dragging: touch.pressed;
+    callback toggle();
+    property <bool> dragging: touch.pressed && (root.moved || !root.on-knob);
     property <float> drag-value: clamp(touch.mouse-x / max(1px, root.width), 0, 1);
     property <float> shown: dragging ? drag-value : progress;
-    // 轨道高 3、圆角 1.5，滑块直径 12（设计规格 v1.0）。触屏的拖动区更高。
-    height: Theme.touch ? 24px : 16px;
+    // 这次按下落在圆钮上（含 4 px 余量）、之后有没有拖过。
+    property <bool> on-knob;
+    property <bool> moved;
+    property <length> knob: Theme.touch ? 28px : 24px;
+    property <length> knob-x: clamp(root.width * root.shown - root.knob / 2, 0px, max(0px, root.width - root.knob));
+    // 轨道高 3、圆角 1.5（设计规格 v1.0）；圆钮放得下播放 / 暂停图标。
+    height: root.knob + 8px;
     Rectangle {
         y: (parent.height - self.height) / 2;
         height: 3px;
@@ -214,19 +226,42 @@ component ProgressBar inherits Rectangle {
     }
 
     Rectangle {
-        x: root.width * root.shown - self.width / 2;
+        x: root.knob-x;
         y: (parent.height - self.height) / 2;
-        width: 12px;
-        height: 12px;
-        border-radius: 6px;
+        width: root.knob;
+        height: root.knob;
+        border-radius: self.width / 2;
         background: #FF8BAC;
-        visible: Theme.touch || touch.has-hover || dragging;
+        drop-shadow-color: #00000059;
+        drop-shadow-blur: 6px;
+        Image {
+            width: root.knob * 0.5;
+            height: self.width;
+            source: root.paused ? @image-url("icons/player_play.svg") : @image-url("icons/kk_pause.svg");
+            colorize: white;
+        }
     }
 
     touch := TouchArea {
+        mouse-cursor: pointer;
         pointer-event(e) => {
-            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                root.seek(root.drag-value);
+            if e.button != PointerEventButton.left {
+                return;
+            }
+            if e.kind == PointerEventKind.down {
+                root.on-knob = abs(self.mouse-x - (root.knob-x + root.knob / 2)) <= root.knob / 2 + 4px;
+                root.moved = false;
+            } else if e.kind == PointerEventKind.up {
+                if root.on-knob && !root.moved {
+                    root.toggle();
+                } else {
+                    root.seek(root.drag-value);
+                }
+            }
+        }
+        moved => {
+            if abs(self.mouse-x - self.pressed-x) > 4px {
+                root.moved = true;
             }
         }
     }
@@ -237,6 +272,10 @@ export component VideoPlayer inherits Rectangle {
     // 自己决定。
     in property <bool> show-back: false;
     callback back();
+    // 顶栏最右的「⋮」（#757 第 7 项）：详情页手机档没有自己的顶栏了，原先
+    // 收在顶栏「⋯」里的缓存、刷新改从这里进。菜单由详情页画。
+    in property <bool> show-more: false;
+    callback more();
     // 「听音频」（#654，基线视频顶栏的耳机按钮：稿件、非全屏才有）。由详情页给。
     in property <bool> audio-entry: false;
     in property <bool> episode-bottom-sheet;
@@ -276,14 +315,16 @@ export component VideoPlayer inherits Rectangle {
         height: 100%;
     }
 
-    // 触屏档没有悬停：单击显隐控制层（基线移动端同），播放中 3 秒后自动收起。
+    // 触屏档没有悬停：点一下出现、再点一下消失（#757 第 6 项）。不再自动
+    // 收起，暂停时也不强制常显——原先这两条让「再点一下」时常不灵：暂停时
+    // 点了收不起来，播放中刚出来 2.5 秒又自己没了。
     property <bool> touch-controls;
     // 桌面：鼠标在播放区里、且最近 2.5 秒动过（设计规格 v1.0：播放态闲置
     // 2.5 秒收起，暂停、拖动时保持显示）。
     property <bool> mouse-idle;
     // 窄播放区（手机竖屏的详情页）：底栏只留设计稿的几个按钮，其余挪到顶栏。
     property <bool> narrow: root.width < 600px;
-    property <bool> show-controls: !Player.pip && (((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || Player.paused || Player.phase != PlayerPhase.ready);
+    property <bool> show-controls: !Player.pip && (((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || (Player.paused && !Theme.touch) || Player.phase != PlayerPhase.ready);
     // 控制层显隐各 120 ms（规格）；淡完才真正藏起来、不再吃点击。
     property <float> controls-opacity: show-controls ? 1 : 0;
     animate controls-opacity { duration: 120ms; }
@@ -323,21 +364,34 @@ export component VideoPlayer inherits Rectangle {
         Player.toggle-fullscreen();
     }
 
-    hide-timer := Timer {
-        // 设计规格 v1.0：闲置 2.5 秒（基线 `showControlDuration` 默认 3 秒）。
-        interval: 2500ms;
-        running: Theme.touch && root.touch-controls && !Player.paused && Player.phase == PlayerPhase.ready;
-        triggered => {
-            root.touch-controls = false;
-        }
-    }
-
     idle-timer := Timer {
         interval: 2500ms;
         running: !Theme.touch && area.has-hover && !root.mouse-idle && !area.pressed && !Player.paused && Player.phase == PlayerPhase.ready;
         triggered => {
             root.mouse-idle = true;
         }
+    }
+
+    // 播放器菜单（倍速、画质、超分、字幕、片段、直播路线）开着时 5 秒无操作
+    // 自动收起（#757 第 28 项）；打开、在列表里拖动都重新计时，点选项时菜单
+    // 自己关。
+    menu-idle := Timer {
+        interval: 5000ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            speed-popup.close();
+            quality-popup.close();
+            upscale-popup.close();
+            subtitle-popup.close();
+            sponsor-popup.close();
+            live-menu.close();
+        }
+    }
+
+    function menu-opened() {
+        menu-idle.running = true;
+        menu-idle.restart();
     }
 
     long-timer := Timer {
@@ -567,6 +621,10 @@ export component VideoPlayer inherits Rectangle {
             spacing: 8px;
             if root.show-back: IconButton {
                 y: (parent.height - self.height) / 2;
+                // 详情页的返回键在这里（#757 第 7 项），所有者嫌小（第 12 项）：
+                // 比顶栏其余按钮大一号，顶栏高 56 放得下。
+                width: 48px;
+                icon-size: 26px;
                 icon: @image-url("icons/back.svg");
                 clicked => {
                     root.back();
@@ -579,6 +637,16 @@ export component VideoPlayer inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;
+            }
+
+            // 发弹幕（#757 第 29 项，基线顶栏「发弹幕」）：视频发弹幕还没迁移，
+            // 未登录提示「账号未登录」，已登录提示未迁移。
+            if Player.phase == PlayerPhase.ready && !Player.live: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/comment.svg");
+                clicked => {
+                    Danmaku.send();
+                }
             }
 
             if root.audio-entry && !Player.fullscreen && !Player.live: IconButton {
@@ -614,26 +682,12 @@ export component VideoPlayer inherits Rectangle {
                 icon: @image-url("icons/ad.svg");
                 clicked => {
                     sponsor-popup.show();
+                    root.menu-opened();
                 }
             }
 
-            // 窄播放区：设计稿底栏只有弹幕与全屏，倍速、画质、选集、屏蔽挪到这里。
-            if root.narrow && !Player.live: TextButton {
-                y: (parent.height - self.height) / 2;
-                text: Player.speed-text + "X";
-                clicked => {
-                    speed-popup.show();
-                }
-            }
-
-            if root.narrow && Player.qualities.length > 0: TextButton {
-                y: (parent.height - self.height) / 2;
-                text: Player.live && Player.live-quality != "" ? Player.live-quality : Player.quality-index >= 0 && Player.quality-index < Player.qualities.length ? Player.qualities[Player.quality-index].label : "画质";
-                clicked => {
-                    quality-popup.show();
-                }
-            }
-
+            // 窄播放区：设计稿底栏只有弹幕与全屏，选集、屏蔽挪到这里。倍速、画质
+            // 所有者要求留在底栏（#757 第 11 项）。
             if root.narrow && Episodes.shown && !Player.live && !Episodes.offline: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/episode_list.svg");
@@ -667,6 +721,15 @@ export component VideoPlayer inherits Rectangle {
                 icon: @image-url("icons/more_vert.svg");
                 clicked => {
                     live-menu.show();
+                    root.menu-opened();
+                }
+            }
+
+            if root.show-more && !Player.live: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    root.more();
                 }
             }
         }
@@ -674,10 +737,11 @@ export component VideoPlayer inherits Rectangle {
 
     // ---- 底栏（设计稿 Watch）----
     // 渐变高 84 / 112（透明黑到 #000000 72%）；进度轨在控件上方 8。左边一组
-    // 玻璃胶囊放暂停与音量，时间码在胶囊外；右边一组放弹幕、倍速、画质、全屏
-    // （手机只有弹幕与全屏）。玻璃：#140F19 64%、1px 白 18%、模糊 12、高 36、
+    // 玻璃胶囊放上一集 / 下一集与音量条（暂停在进度条圆钮上，静音键去掉，
+    // #757 第 30 项），时间码在胶囊外；右边一组放弹幕、倍速、画质、全屏
+    // （设计稿手机只有弹幕与全屏，倍速、画质按 #757 第 11 项也留在底栏）。玻璃：#140F19 64%、1px 白 18%、模糊 12、高 36、
     // 圆角 18；离两边 12 / 16、离视频底 8 / 12。设计稿没画的按钮（上一集 /
-    // 下一集、音量条、超分、字幕、选集、屏蔽）桌面接在两组里，手机挪到顶栏。
+    // 下一集、音量条、超分、字幕、选集、屏蔽）桌面接在两组里，手机挪到顶栏或不放。
     if Player.phase == PlayerPhase.ready: Rectangle {
         opacity: root.controls-opacity;
         visible: self.opacity > 0;
@@ -692,16 +756,24 @@ export component VideoPlayer inherits Rectangle {
             alignment: end;
             if !Player.live: ProgressBar {
                 progress: Player.progress;
+                paused: Player.paused || Player.ended;
                 seek(v) => {
                     Player.seek(v);
+                }
+                toggle => {
+                    Player.toggle-pause();
                 }
             }
 
             HorizontalLayout {
                 height: 36px;
-                spacing: 11px;
-                ControlGroup {
-                    IconButton {
+                // 手机底栏多了倍速、画质两个字按钮，间距收窄，390 宽也放得下。
+                spacing: root.narrow ? 6px : 11px;
+                // 播放 / 暂停并进了进度条的圆钮（#757 第 30 项），这里只有直播（没有
+                // 进度条）还放；静音键去掉了（音量用音量条、手势、↑ / ↓ 与 M 键）。
+                // 手机视频这一组是空的，整组不画。
+                if Player.live || (Episodes.shown && !root.narrow) || (root.width >= 720px && !Theme.touch): ControlGroup {
+                    if Player.live: IconButton {
                         icon: Player.paused || Player.ended ? @image-url("icons/player_play.svg") : @image-url("icons/kk_pause.svg");
                         clicked => {
                             Player.toggle-pause();
@@ -730,13 +802,6 @@ export component VideoPlayer inherits Rectangle {
                         opacity: Episodes.has-next ? 1 : 0.45;
                         clicked => {
                             Episodes.next();
-                        }
-                    }
-
-                    IconButton {
-                        icon: Player.volume <= 0 ? @image-url("icons/volume_off.svg") : @image-url("icons/kk_speaker.svg");
-                        clicked => {
-                            Player.toggle-mute();
                         }
                     }
 
@@ -802,17 +867,19 @@ export component VideoPlayer inherits Rectangle {
                     }
 
                     // 倍速（基线底栏的「1.0X」）：1.0 时写「倍速」（设计稿），否则写档位。
-                    if !Player.live && !root.narrow: TextButton {
+                    if !Player.live: TextButton {
                         text: Player.speed-text == "1.0" || Player.speed-text == "1" ? "倍速" : Player.speed-text + "X";
                         clicked => {
                             speed-popup.show();
+                            root.menu-opened();
                         }
                     }
 
-                    if Player.qualities.length > 0 && !root.narrow: TextButton {
+                    if Player.qualities.length > 0: TextButton {
                         text: Player.live && Player.live-quality != "" ? Player.live-quality : Player.quality-index >= 0 && Player.quality-index < Player.qualities.length ? Player.qualities[Player.quality-index].label : "画质";
                         clicked => {
                             quality-popup.show();
+                            root.menu-opened();
                         }
                     }
 
@@ -821,6 +888,7 @@ export component VideoPlayer inherits Rectangle {
                         text: Player.upscale-index > 0 && Player.upscale-index < Player.upscale-labels.length ? "超分·" + Player.upscale-labels[Player.upscale-index] : "超分";
                         clicked => {
                             upscale-popup.show();
+                            root.menu-opened();
                         }
                     }
 
@@ -830,6 +898,7 @@ export component VideoPlayer inherits Rectangle {
                         on: Player.subtitle-index > 0;
                         clicked => {
                             subtitle-popup.show();
+                            root.menu-opened();
                         }
                     }
 
@@ -899,7 +968,7 @@ export component VideoPlayer inherits Rectangle {
         y: 52px;
         width: 140px;
         height: 52px;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: #000000dd;
             Rectangle {
@@ -925,17 +994,23 @@ export component VideoPlayer inherits Rectangle {
 
     // 倍速菜单：档位从小到大一列（基线 PopupMenu 同序），当前档高亮。
     speed-popup := PopupWindow {
+        // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
+        // 后的松手也当点击，一拖就关；选中一项时自己关。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 120px;
         y: max(8px, root.height - self.height - 80px);
         width: 120px;
         // 小窗里放不下八档时可以上下拖（详情页里的播放区只有两三百像素高）。
         height: min(Player.speed-labels.length * 32px + 16px, root.height - 16px);
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: #000000dd;
             clip: true;
             Flickable {
                 content-height: speed-list.preferred-height;
+                flicked => {
+                    menu-idle.restart();
+                }
                 speed-list := VerticalLayout {
                     padding-top: 8px;
                     padding-bottom: 8px;
@@ -953,6 +1028,7 @@ export component VideoPlayer inherits Rectangle {
                         speed-row := TouchArea {
                             clicked => {
                                 Player.select-speed(i);
+                                speed-popup.close();
                             }
                         }
                     }
@@ -968,7 +1044,7 @@ export component VideoPlayer inherits Rectangle {
         y: max(8px, root.height - self.height - 80px);
         width: 220px;
         height: min(Player.upscale-labels.length * 32px + 72px, root.height - 16px);
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: #000000dd;
             clip: true;
@@ -1008,49 +1084,62 @@ export component VideoPlayer inherits Rectangle {
 
     // 字幕菜单（#652）：第 0 项「关闭」，其余是本地字幕。
     subtitle-popup := PopupWindow {
+        // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
+        // 后的松手也当点击，一拖就关；选中一项时自己关。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 16px;
-        y: root.height - self.height - 80px;
+        // 竖屏详情页的播放区只有两三百像素高：封顶、放不下时上下拖（#757 第 26 项）。
+        y: max(8px, root.height - self.height - 80px);
         width: 180px;
-        height: (Player.subtitles.length + 1) * 36px + 16px;
-        Rectangle {
+        height: min((Player.subtitles.length + 1) * 36px + 16px, root.height - 16px);
+        PopIn {
             border-radius: 10px;
             background: #000000dd;
-            VerticalLayout {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                Rectangle {
-                    height: 36px;
-                    background: off-row.has-hover ? #ffffff22 : transparent;
-                    Text {
-                        x: 16px;
-                        text: "关闭";
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        color: Player.subtitle-index == 0 ? #fb7299 : white;
-                    }
+            clip: true;
+            Flickable {
+                content-height: subtitle-list.preferred-height;
+                flicked => {
+                    menu-idle.restart();
+                }
+                subtitle-list := VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    Rectangle {
+                        height: 36px;
+                        background: off-row.has-hover ? #ffffff22 : transparent;
+                        Text {
+                            x: 16px;
+                            text: "关闭";
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            color: Player.subtitle-index == 0 ? #fb7299 : white;
+                        }
 
-                    off-row := TouchArea {
-                        clicked => {
-                            Player.select-subtitle(0);
+                        off-row := TouchArea {
+                            clicked => {
+                                Player.select-subtitle(0);
+                                subtitle-popup.close();
+                            }
                         }
                     }
-                }
-                for title[i] in Player.subtitles: Rectangle {
-                    height: 36px;
-                    background: sub-row.has-hover ? #ffffff22 : transparent;
-                    Text {
-                        x: 16px;
-                        width: parent.width - 32px;
-                        text: title;
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        color: i + 1 == Player.subtitle-index ? #fb7299 : white;
-                    }
+                    for title[i] in Player.subtitles: Rectangle {
+                        height: 36px;
+                        background: sub-row.has-hover ? #ffffff22 : transparent;
+                        Text {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            text: title;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            color: i + 1 == Player.subtitle-index ? #fb7299 : white;
+                        }
 
-                    sub-row := TouchArea {
-                        clicked => {
-                            Player.select-subtitle(i + 1);
+                        sub-row := TouchArea {
+                            clicked => {
+                                Player.select-subtitle(i + 1);
+                                subtitle-popup.close();
+                            }
                         }
                     }
                 }
@@ -1060,40 +1149,56 @@ export component VideoPlayer inherits Rectangle {
 
     // 清晰度菜单。标灰的档位 DASH 里没有流（要登录或大会员），不可点（基线同）。
     quality-popup := PopupWindow {
+        // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
+        // 后的松手也当点击，一拖就关；选中一项时自己关。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 16px;
-        y: root.height - self.height - 80px;
+        // 竖屏详情页的播放区只有两三百像素高，八九档放不下：封顶、上下拖，
+        // 打开时把当前档滚到中间（#757 第 26 项；原先整块顶出播放器上沿）。
+        y: max(8px, root.height - self.height - 80px);
         width: 200px;
-        height: Player.qualities.length * 36px + 16px;
-        Rectangle {
+        height: min(Player.qualities.length * 36px + 16px, root.height - 16px);
+        PopIn {
             border-radius: 10px;
             background: #000000dd;
-            VerticalLayout {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                for item[i] in Player.qualities: Rectangle {
-                    height: 36px;
-                    background: item.available && row.has-hover ? #ffffff22 : transparent;
-                    quality-label := Text {
-                        x: 16px;
-                        text: item.label;
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        color: i == Player.quality-index ? #fb7299 : item.available ? white : #ffffff55;
-                    }
+            clip: true;
+            Flickable {
+                content-height: quality-list.preferred-height;
+                flicked => {
+                    menu-idle.restart();
+                }
+                init => {
+                    self.content-y = -clamp(Player.quality-index * 36px + 26px - self.height / 2, 0px, max(0px, quality-list.preferred-height - self.height));
+                }
+                quality-list := VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    for item[i] in Player.qualities: Rectangle {
+                        height: 36px;
+                        background: item.available && row.has-hover ? #ffffff22 : transparent;
+                        quality-label := Text {
+                            x: 16px;
+                            text: item.label;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            color: i == Player.quality-index ? #fb7299 : item.available ? white : #ffffff55;
+                        }
 
-                    // 标灰的会员档后面注明「（大会员）」，用 B 站粉，与只要登录的档位区分。
-                    if !item.available && item.vip: Text {
-                        x: quality-label.x + quality-label.preferred-width + 2px;
-                        text: "（大会员）";
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        color: #fb7299;
-                    }
+                        // 标灰的会员档后面注明「（大会员）」，用 B 站粉，与只要登录的档位区分。
+                        if !item.available && item.vip: Text {
+                            x: quality-label.x + quality-label.preferred-width + 2px;
+                            text: "（大会员）";
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            color: #fb7299;
+                        }
 
-                    row := TouchArea {
-                        enabled: item.available && i != Player.quality-index;
-                        clicked => {
-                            Player.select-quality(i);
+                        row := TouchArea {
+                            enabled: item.available && i != Player.quality-index;
+                            clicked => {
+                                Player.select-quality(i);
+                                quality-popup.close();
+                            }
                         }
                     }
                 }

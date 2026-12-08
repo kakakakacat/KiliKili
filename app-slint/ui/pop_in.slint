@@ -1,0 +1,56 @@
+// 弹窗出现动画（#757 第 4 项）：各类弹窗原先一下子跳出来。
+//
+// 两种基底，都在**被创建时**播一次，所以只对「打开时才建、关了就拆」的元素
+// 有效——`if 条件: XxxLayer { }` 与 `PopupWindow` 里的内容正是这样。常驻、
+// 内部再用 `if` 切子弹窗的叠层，要把那个 `if` 下面的元素换成这里的基底。
+//
+// - `FadeIn`：整块淡入。给铺满窗口的叠层（遮罩 + 对话框 / 面板）用，缩放
+//   整块遮罩会很怪，只淡入。
+// - `PopIn`：淡入的同时从 94% 放大到 100%，原点在上缘正中。给菜单类小弹窗
+//  （`PopupWindow` 里的那张卡片）用。
+//
+// 关闭不做动画：`if` 与 `PopupWindow.close()` 都是直接拆掉，要做得先改成
+// 「淡完再拆」，各处关闭逻辑都得动，这一项只要求出现动画。
+//
+// 触发靠一个 1 ms 的计时器而不是 `init`：`init` 里改状态时第一帧可能还没
+// 按初值算过，动画就没有起点；计时器保证先按「未进场」画一帧。放在子元素
+// 上，也不会和派生组件自己的 `init` 冲突。`Design.reduce-motion` 时直接到位。
+
+import { Design } from "design.slint";
+
+export component FadeIn inherits Rectangle {
+    property <bool> entered;
+    opacity: root.entered ? 1 : 0;
+    animate opacity {
+        duration: Design.reduce-motion ? 0ms : 160ms;
+        easing: ease-out;
+    }
+
+    Timer {
+        interval: 1ms;
+        running: !root.entered;
+        triggered => {
+            root.entered = true;
+        }
+    }
+}
+
+export component PopIn inherits Rectangle {
+    property <bool> entered;
+    opacity: root.entered ? 1 : 0;
+    transform-scale-x: root.entered ? 1 : 0.94;
+    transform-scale-y: root.entered ? 1 : 0.94;
+    transform-origin: { x: self.width / 2, y: 0px };
+    animate opacity, transform-scale-x, transform-scale-y {
+        duration: Design.reduce-motion ? 0ms : 140ms;
+        easing: ease-out;
+    }
+
+    Timer {
+        interval: 1ms;
+        running: !root.entered;
+        triggered => {
+            root.entered = true;
+        }
+    }
+}

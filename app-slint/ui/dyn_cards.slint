@@ -7,6 +7,7 @@
 // 组件只往外抛回调，由 dyn_page.slint 接到 `DynFeed`。
 import { Theme } from "theme.slint";
 import { ScrollView, CheckBox, Spinner } from "std-widgets.slint";
+import { FadeIn } from "pop_in.slint";
 
 // 商品附加卡里的一件（基线 `ADDITIONAL_TYPE_GOODS` 的 items）。
 export struct DynGoods {
@@ -679,7 +680,7 @@ component VoteChip inherits Rectangle {
 }
 
 // 投票面板（叠层，基线 `Dialog(maxWidth: 625)` 里的 `VotePanel`，竖排）。
-export component VoteOverlay inherits Rectangle {
+export component VoteOverlay inherits FadeIn {
     background: #00000066;
     TouchArea {
         clicked => {

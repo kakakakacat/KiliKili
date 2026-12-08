@@ -13,6 +13,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { PopIn } from "pop_in.slint";
 
 // 由 Rust（src/popular.rs）写入。
 export global PopularFeed {
@@ -263,7 +264,7 @@ export component SeriesPage inherits Rectangle {
         y: (root.height - root.picker-size) / 2;
         width: root.picker-size;
         height: root.picker-size;
-        Rectangle {
+        PopIn {
             border-radius: 28px;
             clip: true;
             background: Theme.surface-container-low;

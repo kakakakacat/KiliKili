@@ -850,7 +850,20 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
         if cfg!(target_os = "ios") {
             options.push(("hwdec-image-format", "bgra".to_owned()));
         }
-        match MpvPlayer::new(lib, c.gate.clone(), c.volume, &options, sink) {
+        // 手机上 mpv 恒 100，音量交给系统（#757 第 8 项）；顺手把系统当前音量
+        // 读进来，音量条一开始就对。
+        let mpv_volume = if SYSTEM_VOLUME {
+            if let Some(v) = read_system_volume() {
+                c.volume = (v * 100.0).clamp(0.0, 100.0);
+                if let Some(app) = ui(c) {
+                    app.global::<Player>().set_volume(c.volume);
+                }
+            }
+            100.0
+        } else {
+            c.volume
+        };
+        match MpvPlayer::new(lib, c.gate.clone(), mpv_volume, &options, sink) {
             Ok(player) => {
                 c.player = Some(player);
                 c.upscale_applied = None;
@@ -1274,10 +1287,58 @@ fn long_press(on: bool) {
     });
 }
 
+/// 手机上音量条、音量手势、静音调的是系统媒体音量（#757 第 8 项，同基线的
+/// FlutterVolumeController），mpv 自己固定 100；桌面仍调 mpv 的音量（基线同）。
+/// 调系统音量是平台调用，留在宿主（AGENTS.md §2）。
+const SYSTEM_VOLUME: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+#[cfg(target_os = "android")]
+fn read_system_volume() -> Option<f32> {
+    crate::android_host::system_volume()
+}
+
+#[cfg(target_os = "ios")]
+fn read_system_volume() -> Option<f32> {
+    // 第一次开播时才开始听：要等窗口建好，MPVolumeView 才挂得上去。
+    crate::ios_host::observe_system_volume();
+    Some(crate::ios_host::system_volume())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn read_system_volume() -> Option<f32> {
+    None
+}
+
+#[cfg(target_os = "android")]
+fn write_system_volume(volume: f32) {
+    crate::android_host::set_system_volume(volume);
+}
+
+#[cfg(target_os = "ios")]
+fn write_system_volume(volume: f32) {
+    crate::ios_host::set_system_volume(volume);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn write_system_volume(_volume: f32) {}
+
+/// 系统音量在别处变了（音量键、控制中心），0..1：只刷新音量条，不再写回。
+#[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
+pub fn system_volume_changed(volume: f32) {
+    with_core(|c| {
+        c.volume = (volume * 100.0).clamp(0.0, 100.0);
+        if let Some(app) = ui(c) {
+            app.global::<Player>().set_volume(c.volume);
+        }
+    });
+}
+
 fn set_volume(volume: f32, update_ui: bool) {
     with_core(|c| {
         c.volume = volume.clamp(0.0, 100.0);
-        if let Some(player) = c.player.as_ref()
+        if SYSTEM_VOLUME {
+            write_system_volume(c.volume / 100.0);
+        } else if let Some(player) = c.player.as_ref()
             && let Err(e) = player.set_volume(c.volume)
         {
             eprintln!("[player] {e}");

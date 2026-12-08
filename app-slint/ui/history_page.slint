@@ -12,6 +12,7 @@ import { Theme } from "theme.slint";
 import { CardText } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
+import { FadeIn, PopIn } from "pop_in.slint";
 
 // 一张观看记录卡片。文案都由 Rust 写好。
 export struct HistoryCard {
@@ -519,7 +520,7 @@ component HistoryGrid inherits PullToRefresh {
         height: n * 38px + 16px;
         x: max(0px, root.menu-x - self.width);
         y: root.menu-y;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: Theme.surface-container-highest;
             drop-shadow-blur: 8px;
@@ -663,7 +664,7 @@ export component SelectBar inherits HorizontalLayout {
 }
 
 // 确认框（基线 AlertDialog / showConfirmDialog）：叠层 + 吞点击。
-export component ConfirmLayer inherits Rectangle {
+export component ConfirmLayer inherits FadeIn {
     in property <string> title: "提示";
     in property <string> text;
     in property <string> ok;
@@ -910,7 +911,7 @@ export component HistoryPage inherits Rectangle {
         height: 3 * 38px + 16px;
         x: root.width - self.width - 8px;
         y: 48px;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: Theme.surface-container-highest;
             drop-shadow-blur: 8px;

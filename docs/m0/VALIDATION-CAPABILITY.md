@@ -354,7 +354,7 @@ job 都要先 `apt-get install libgtk-3-dev libx11-dev libxi-dev`。runner 侧 D
 `tool/test-ci-apt-install.sh` 用假的 `apt-get` 验，`test` job 里每次跑一遍
 （约 1 秒），本机 `bash tool/test-ci-apt-install.sh` 也跑得过。
 
-### 2.3 Rust 测试覆盖率
+### 2.3 Rust 与 Slint 宿主测试覆盖率
 
 [`Rust Coverage`](../../.github/workflows/rust-coverage.yml) 每日 03:43 UTC（北京时间
 11:43）运行，也可在 Actions 页手动触发。它在 Linux 上启用全部 feature
@@ -363,6 +363,13 @@ job 都要先 `apt-get install libgtk-3-dev libx11-dev libxi-dev`。runner 侧 D
 逐文件和逐行报告可在同一次运行的 Artifacts 下载 `rust-coverage-html`，
 解压后打开 `index.html`，报告保留 7 天。该工作流独立于 `regression gate`，
 覆盖率没有合并阈值。
+
+[`Slint Coverage`](../../.github/workflows/slint-coverage.yml) 每日 04:43 UTC（北京时间
+12:43）在 Linux 自托管 runner 上运行，也可手动触发。它运行 `app-slint/` 的
+宿主和组件测试，Summary 只统计 `app-slint/src` 的 Rust 行覆盖率。产物
+`slint-coverage-html` 可下载，保留 7 天。覆盖率独立于回归门。
+登录面板与搜索页的组件测试用无窗口后端注入点击和按键，断言切换登录方式、
+关闭面板、搜索输入及提交后的跳转。这些行为断言由宿主测试运行。
 
 ## 3. Linux：明确降级为 best-effort
 

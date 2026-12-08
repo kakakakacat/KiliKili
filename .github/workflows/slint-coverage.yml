@@ -1,0 +1,83 @@
+name: Slint Coverage
+
+on:
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slint-coverage
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: app-slint
+
+jobs:
+  coverage:
+    name: Slint host line coverage
+    if: github.repository == 'kakakakacat/KiliKili'
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: 1
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # cargo-llvm-cov 使用独立的 target/llvm-cov-target，普通宿主测试可继续用原缓存。
+      - name: Persist coverage build artifacts
+        run: bash tool/ci-persist-target.sh app-slint
+        working-directory: .
+
+      - name: Install LLVM tools for the pinned Rust toolchain
+        run: rustup component add llvm-tools-preview
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.4
+
+      - name: Run host and component tests and generate coverage reports
+        run: |
+          coverage_dir="$RUNNER_TEMP/slint-coverage"
+          mkdir -p "$coverage_dir"
+          cargo llvm-cov --locked --no-report
+          # 默认规则已过滤 target 下的 Slint 生成代码。再排除业务 workspace 和测试夹具。
+          ignore='(^|/)(rust/crates|qa)/'
+          cargo llvm-cov report --ignore-filename-regex "$ignore" --json --summary-only \
+            --output-path "$coverage_dir/coverage.json"
+          cargo llvm-cov report --ignore-filename-regex "$ignore" --html --output-dir "$coverage_dir"
+
+      - name: Publish coverage summary
+        run: |
+          python3 - "$RUNNER_TEMP/slint-coverage/coverage.json" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          import sys
+          from pathlib import Path
+
+          data = json.loads(Path(sys.argv[1]).read_text())["data"][0]
+          sources = Path("src").resolve()
+          if any(not Path(file["filename"]).resolve().is_relative_to(sources) for file in data["files"]):
+              raise SystemExit("覆盖率报告包含 app-slint/src 之外的文件")
+          lines = data["totals"]["lines"]
+          if not lines["count"]:
+              raise SystemExit("LLVM 报告没有匹配到 Slint 宿主源文件")
+          print("## Slint Rust 宿主行覆盖率\n")
+          print(f'**{lines["percent"]:.2f}%**（{lines["covered"]:,} / {lines["count"]:,} 行）\n')
+          print("范围：Linux 测试执行到的 `app-slint/src` Rust 源码。")
+          print("从本次运行的 Artifacts 下载 `slint-coverage-html`，解压后打开 `index.html`。")
+          PY
+
+      - name: Upload HTML coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: slint-coverage-html
+          path: ${{ runner.temp }}/slint-coverage/html
+          if-no-files-found: error
+          retention-days: 7

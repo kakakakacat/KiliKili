@@ -98,7 +98,7 @@ component PillArea inherits Rectangle {
     }
 }
 
-// 区号胶囊（75 × 46）：显示「+86 ▾」，点开列表选。
+// 区号胶囊（75 × 46）：显示「+86」加下拉箭头，点开列表选。
 component DialPicker inherits Rectangle {
     in property <bool> enabled: true;
     height: 46px;
@@ -116,11 +116,14 @@ component DialPicker inherits Rectangle {
             overflow: elide;
         }
 
-        Text {
-            text: "▾";
-            color: Design.text-secondary;
-            font-size: 10px;
-            vertical-alignment: center;
+        // 下拉箭头用图标：原先的「▾」（U+25BE）在 Android 上没有字体能画，
+        // 显示成方块（#757 第 24 项）。
+        Image {
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/arrow_down.svg");
+            colorize: Design.text-secondary;
+            width: 16px;
+            height: 16px;
         }
     }
 

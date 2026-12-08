@@ -1,6 +1,8 @@
 name: Rust Coverage
 
 on:
+  push:
+    branches: [ci/753-rust-coverage-verify]
   schedule:
     - cron: '43 3 * * *'
   workflow_dispatch:

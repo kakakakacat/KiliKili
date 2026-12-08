@@ -1038,9 +1038,10 @@ component OfflineList inherits VerticalLayout {
 component RelatedRow inherits Rectangle {
     in property <VideoCard> item;
     in property <bool> compact: true;
-    // 封面随内容区宽度缩放（#757 第 1 项）：手机参考 390 时 120，桌面跟右栏
-    // 宽走（右栏 336 时 128）。高按稿的比例。
-    property <length> cover-w: compact ? Design.fluid(0.31, 104px, 180px) : DetailSize.related-col * 128 / 336;
+    // 封面随内容区宽度缩放（#757 第 1 项）：手机参考 390 时 156（稿是 120，
+    // 所有者嫌一行太矮，#757 第 14 项加高到约 88），桌面跟右栏宽走（右栏 336
+    // 时 128）。高按稿的比例。
+    property <length> cover-w: compact ? Design.fluid(0.4, 132px, 220px) : DetailSize.related-col * 128 / 336;
     property <length> cover-h: self.cover-w * (compact ? 68 / 120 : 72 / 128);
     // 封面与文字的间距：手机 10、桌面 12（设计稿）。
     property <length> gap: compact ? 10px : 12px;
@@ -1103,8 +1104,9 @@ component RelatedRow inherits Rectangle {
 
     Text {
         x: root.cover-w + root.gap;
-        // 设计稿：两行标题下 y 42。
-        y: 2 * Type.related-title.line + 2px;
+        // 设计稿：两行标题下 y 42。封面加高后（#757 第 14 项）贴到行底，
+        // 与封面底边齐。
+        y: max(2 * Type.related-title.line + 2px, root.cover-h - Type.meta.line);
         width: parent.width - root.cover-w - root.gap;
         height: Type.meta.line;
         text: item.up-name + (item.up-name != "" && item.view != "" ? " · " : "") + (item.view != "" ? item.view + "播放" : "");

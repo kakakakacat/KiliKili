@@ -17,9 +17,9 @@ android {
     // 与 Flutter 外壳同一版 NDK（#184）；libc++_shared.so 也从这一版拷。
     ndkVersion = "30.0.16248370"
     defaultConfig {
-        // Slint 版与 Flutter 版并存在测试机上（对照用），先用单独的应用 ID；
-        // #454 下线 Flutter 时改回 `io.github.kakacat.kilikili`，接上原有用户。
-        applicationId = "io.github.kakacat.kilikili.slint"
+        // 正式包须覆盖 Flutter 0.1.0 才能读原私有目录并迁 Hive（#451）；
+        // 验证包用后缀与旧版并存，供正式发布前对照。
+        applicationId = "io.github.kakacat.kilikili"
         minSdk = 24
         targetSdk = 37
         versionCode = (project.findProperty("kkVersionCode") as String?)?.toInt() ?: 1
@@ -39,12 +39,12 @@ android {
     buildTypes {
         release {
             signingConfig = release ?: if (isDevBuild) signingConfigs["debug"] else null
-            if (isDevBuild) applicationIdSuffix = ".dev"
+            if (isDevBuild) applicationIdSuffix = ".slint.dev"
             // Rust 的 so 由 android-build.sh 按 release 编好；Java 侧代码很少，不混淆。
             isMinifyEnabled = false
         }
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".slint.debug"
         }
     }
     // Wry 生成的 Logger.kt 要读 BuildConfig.DEBUG。

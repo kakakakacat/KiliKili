@@ -5,7 +5,7 @@
 // 20 在上文字在下；桌面 404 × 56、圆角 28，项 95 × 44、图标 18 与文字横排。
 // 内边距 6、项间距 4，水滴圆角 24 / 22。
 //
-// 玻璃：外壳 #FFFFFF 50%（深色用 Panel 50%；规格是 74%，所有者嫌不够透，
+// 玻璃：外壳 #FFFFFF 30%（深色用 Panel 30%；规格是 74%，所有者嫌不够透，
 // #757 第 21 项）、1px 白描边 72%、表面高光（白 24% 到透明）、`backdrop-blur`
 // 24、投影 Y8 Blur24 #201322 18%。规格要求在目标渲染后端验证模糊；不支持时
 // 换成 #FFFFFF 96% 的实色（`solid`）。
@@ -65,7 +65,7 @@ export component GlassNavBar inherits Rectangle {
 
     backdrop-blur: solid ? 0px : 24px;
     background: solid ? (Design.dark ? Design.panel.with-alpha(0.96) : #FFFFFFF5)
-        : (Design.dark ? Design.panel.with-alpha(0.5) : #FFFFFF80);
+        : (Design.dark ? Design.panel.with-alpha(0.3) : #FFFFFF4D);
     border-width: 1px;
     border-color: Design.dark ? #FFFFFF24 : #FFFFFFB8;
     drop-shadow-color: #2013222E;

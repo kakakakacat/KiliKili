@@ -28,8 +28,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
+      # rust-toolchain.toml 钉了版本，目标要装在那一版上，所以在 app-slint 里装；
+      # 在仓库根装会装到 runner 默认的 stable 上，编译时报找不到 `core`。
       - name: Install Rust iOS target
-        run: rustup target add aarch64-apple-ios
+        working-directory: app-slint
+        run: |
+          rustup show active-toolchain
+          rustup target add aarch64-apple-ios
 
       - name: Install xcodegen
         run: brew install xcodegen

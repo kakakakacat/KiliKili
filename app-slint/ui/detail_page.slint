@@ -862,7 +862,8 @@ component Intro inherits VerticalLayout {
         max-width: 100000px;
         for t[i] in DetailFeed.tags: Text {
             text: t;
-            color: Design.accent;
+            // 默认文字色，不用强调色（所有者要求，#757 第 16 项）。
+            color: Design.text-primary;
             font-size: 13px;
             TouchArea {
                 mouse-cursor: pointer;

@@ -76,7 +76,7 @@ pub struct LayoutOptions {
 impl LayoutOptions {
     /// 基线的默认设置（`Pref.danmaku*` 的 defaultValue）。
     ///
-    /// 字号缩放、描边、字重按平台分两档，`mobile` 选档；`fullscreen` 选
+    /// 字号缩放、字重按平台分两档（描边默认关，#757），`mobile` 选档；`fullscreen` 选
     /// 全屏那一档字号（基线 `notFullscreen` 的反面）。
     #[must_use]
     pub fn baseline(mobile: bool, fullscreen: bool) -> Self {
@@ -92,7 +92,8 @@ impl LayoutOptions {
             area: 0.5,
             duration_ms: 7_000.0,
             static_duration_ms: 4_000.0,
-            stroke_width: if mobile { 1.5 } else { 2.5 },
+            // 不描边（#757 验收：黑色描边看着脏）。字段留着，以后做成弹幕设置项。
+            stroke_width: 0.0,
             hide_scroll: false,
             hide_top: false,
             hide_bottom: false,

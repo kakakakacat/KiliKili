@@ -24,7 +24,8 @@ export global Danmaku {
     in property <bool> enabled: true;
     in property <length> font-size: 21px;
     in property <int> font-weight: 700;
-    in property <length> stroke-width: 2.5px;
+    // 默认不描边（#757）；宽度为 0 时描边色也置透明，免得渲染器画出细边。
+    in property <length> stroke-width: 0px;
 
     // ---- 意图 ----
     callback toggle();
@@ -61,7 +62,7 @@ export component DanmakuLayer inherits Rectangle {
                 color: item.color;
                 font-size: Danmaku.font-size * 0.6;
                 font-weight: Danmaku.font-weight;
-                stroke: black;
+                stroke: Danmaku.stroke-width > 0 ? black : transparent;
                 stroke-width: Danmaku.stroke-width;
                 stroke-style: outside;
                 vertical-alignment: bottom;
@@ -71,7 +72,7 @@ export component DanmakuLayer inherits Rectangle {
                 color: item.color;
                 font-size: Danmaku.font-size;
                 font-weight: Danmaku.font-weight;
-                stroke: black;
+                stroke: Danmaku.stroke-width > 0 ? black : transparent;
                 stroke-width: Danmaku.stroke-width;
                 stroke-style: outside;
                 vertical-alignment: center;

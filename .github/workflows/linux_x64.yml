@@ -31,6 +31,9 @@ permissions:
   contents: write
 
 env:
+  # Rust 的 cargo profile（#759）：不带 tag 的验证包用 fast-release（并行后端、
+  # 不做 LTO，编得快得多），带 tag 的正式包仍用 release。
+  KK_RUST_PROFILE: ${{ (inputs.tag || '') != '' && 'release' || 'fast-release' }}
   # deb 手写的运行期依赖：宿主 dlopen 的库，dpkg-shlibdeps 看不见。
   # libmpv：播放器；libegl1：Slint 的 OpenGL 渲染与播放器画面；
   # libxkbcommon-x11-0：winit 在 X11 下的键盘布局（Wayland 用的 libxkbcommon0
@@ -170,7 +173,7 @@ jobs:
         working-directory: app-slint
         run: |
           rustc --version
-          cargo build --release --locked
+          cargo build --profile "$KK_RUST_PROFILE" --locked
 
       # AppImage 与 tar.gz 共用这个 AppDir。linuxdeploy 把可执行文件与 libmpv
       # 依赖的库收进 usr/lib（glibc、libGL / libEGL、X11 / Wayland、fontconfig
@@ -185,7 +188,7 @@ jobs:
           chmod +x linuxdeploy-x86_64.AppImage
 
           APPDIR="KiliKili.AppDir"
-          install -Dm755 app-slint/target/release/kilikili-slint "$APPDIR/usr/bin/kilikili"
+          install -Dm755 app-slint/target/$KK_RUST_PROFILE/kilikili-slint "$APPDIR/usr/bin/kilikili"
           LIBMPV="$(find /usr/lib/x86_64-linux-gnu -maxdepth 1 -name 'libmpv.so.2*' -type f | head -n 1)"
           if [ -z "$LIBMPV" ]; then
             printf '构建机上没找到 libmpv.so.2\n'
@@ -242,7 +245,7 @@ jobs:
           # 安装位置与 Flutter 版相同（/opt/KiliKili/kilikili，postinst 链到
           # /usr/bin），包名也相同：apt 把它当成同一个包的升级，Flutter 版的
           # 文件由 dpkg 自己清掉。
-          install -m755 ../app-slint/target/release/kilikili-slint opt/KiliKili/kilikili
+          install -m755 ../app-slint/target/$KK_RUST_PROFILE/kilikili-slint opt/KiliKili/kilikili
           cp -r ../app-slint/packaging/linux/DEBIAN .
           cp ../app-slint/packaging/linux/io.github.kakacat.kilikili.desktop usr/share/applications
           cp ../app-slint/packaging/linux/kilikili.png usr/share/icons/hicolor/512x512/apps/kilikili.png
@@ -301,7 +304,7 @@ jobs:
           DATE="$(date '+%a %b %d %Y')"
           SRC_DIR="$PWD/kilikili-${{ env.version }}"
           mkdir -p "$SRC_DIR/assets"
-          install -m755 app-slint/target/release/kilikili-slint "$SRC_DIR/kilikili"
+          install -m755 app-slint/target/$KK_RUST_PROFILE/kilikili-slint "$SRC_DIR/kilikili"
           cp app-slint/packaging/linux/io.github.kakacat.kilikili.desktop "$SRC_DIR/assets/io.github.kakacat.kilikili.desktop"
           cp app-slint/packaging/linux/kilikili.png "$SRC_DIR/assets/kilikili.png"
           tar -zcvf "$RPM_BUILD_ROOT/SOURCES/kilikili-${{ env.version }}.tar.gz" -C "$PWD" "kilikili-${{ env.version }}"

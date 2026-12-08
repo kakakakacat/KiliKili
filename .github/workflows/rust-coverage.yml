@@ -1,0 +1,95 @@
+name: Rust Coverage
+
+on:
+  schedule:
+    - cron: '43 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  coverage:
+    name: Rust line coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install LLVM tools for the pinned Rust toolchain
+        run: |
+          rustup component add llvm-tools-preview
+          echo "COVERAGE_DIR=$RUNNER_TEMP/rust-coverage" >> "$GITHUB_ENV"
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.4
+
+      - name: Run tests and generate coverage reports
+        run: |
+          mkdir -p "$COVERAGE_DIR"
+          cargo llvm-cov --locked --workspace --all-features --no-report
+          cargo llvm-cov report --json --summary-only --output-path "$COVERAGE_DIR/coverage.json"
+          cargo llvm-cov report --html --output-dir "$COVERAGE_DIR"
+          cargo metadata --locked --no-deps --format-version 1 > "$COVERAGE_DIR/metadata.json"
+
+      - name: Publish coverage summary
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+          from pathlib import Path
+
+          output = Path(os.environ["COVERAGE_DIR"])
+          metadata = json.loads((output / "metadata.json").read_text())
+          report = json.loads((output / "coverage.json").read_text())
+          workspace_members = set(metadata["workspace_members"])
+          crates = {
+              Path(package["manifest_path"]).parent: package["name"]
+              for package in metadata["packages"]
+              if package["id"] in workspace_members
+          }
+          lines = {crate: {"covered": 0, "count": 0} for crate in crates.values()}
+
+          for file in report["data"][0]["files"]:
+              for directory in Path(file["filename"]).resolve().parents:
+                  if directory in crates:
+                      summary = file["summary"]["lines"]
+                      counts = lines[crates[directory]]
+                      counts["covered"] += summary["covered"]
+                      counts["count"] += summary["count"]
+                      break
+
+          total_covered = sum(counts["covered"] for counts in lines.values())
+          total_lines = sum(counts["count"] for counts in lines.values())
+          if not total_lines:
+              raise SystemExit("LLVM 报告没有匹配到 Rust workspace 源文件")
+
+          def row(name, covered, count):
+              percent = f"{covered / count:.2%}" if count else "—"
+              return f"| {name} | {percent} | {covered} / {count} |"
+
+          print("## Rust 行覆盖率\n")
+          print("| Crate | 行覆盖率 | 已覆盖 / 总行数 |")
+          print("| --- | ---: | ---: |")
+          print(row("**总计**", total_covered, total_lines))
+          for crate, counts in sorted(lines.items()):
+              print(row(f"`{crate}`", counts["covered"], counts["count"]))
+          print("\n从本次运行的 Artifacts 下载 `rust-coverage-html`，解压后打开 `index.html`。")
+          PY
+
+      - name: Upload HTML coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-coverage-html
+          path: ${{ env.COVERAGE_DIR }}/html
+          if-no-files-found: error
+          retention-days: 7

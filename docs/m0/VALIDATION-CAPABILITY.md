@@ -354,6 +354,16 @@ job 都要先 `apt-get install libgtk-3-dev libx11-dev libxi-dev`。runner 侧 D
 `tool/test-ci-apt-install.sh` 用假的 `apt-get` 验，`test` job 里每次跑一遍
 （约 1 秒），本机 `bash tool/test-ci-apt-install.sh` 也跑得过。
 
+### 2.3 Rust 测试覆盖率
+
+[`Rust Coverage`](../../.github/workflows/rust-coverage.yml) 每日 03:43 UTC（北京时间
+11:43）运行，也可在 Actions 页手动触发。它在 Linux 上启用全部 feature
+执行 `rust/` workspace 测试并采集行覆盖率。Summary 显示各 crate 的覆盖率
+与已覆盖行数，总覆盖率按行数汇总。某个 crate 没有可统计的行时显示 `—`。
+逐文件和逐行报告可在同一次运行的 Artifacts 下载 `rust-coverage-html`，
+解压后打开 `index.html`，报告保留 7 天。该工作流独立于 `regression gate`，
+覆盖率没有合并阈值。
+
 ## 3. Linux：明确降级为 best-effort
 
 ### 3.1 保留的保障

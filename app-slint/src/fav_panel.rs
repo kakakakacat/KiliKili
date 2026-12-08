@@ -237,11 +237,16 @@ pub fn faved(host: Host) -> bool {
     with_state(|s| s.slots[host as usize].has_fav).unwrap_or(false)
 }
 
-/// 三连成功后收藏也亮（基线 `actionTriple` 里 `hasFav = true`，计数不动）。
-pub fn mark_faved(host: Host, aid: i64) {
+/// 三连成功后收藏也亮（基线 `actionTriple` 里 `hasFav = true`）。`count`：之前
+/// 没收藏时计数加一（视频详情页的基线 `stat.favorite++`，#757）；音频页基线计数
+/// 不动。
+pub fn mark_faved(host: Host, aid: i64, count: bool) {
     with_state(|s| {
         let slot = &mut s.slots[host as usize];
         if slot.aid == aid {
+            if count && !slot.has_fav {
+                slot.delta += 1;
+            }
             slot.has_fav = true;
             publish_button(s, host);
         }

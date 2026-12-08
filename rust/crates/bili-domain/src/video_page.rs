@@ -202,3 +202,15 @@ mod tests {
         assert_eq!(to_https("ftp://a"), "ftp://a");
     }
 }
+
+/// 当前账号与这条稿件的关系（基线 `VideoRelation`，接口
+/// `/x/web-interface/archive/relation`）：进详情页时查一次，点赞 / 投币 / 收藏
+/// 按钮的初值（基线 `queryAllStatus`，#757）。缺字段按「没有」算。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct VideoRelation {
+    pub like: bool,
+    pub dislike: bool,
+    pub favorite: bool,
+    /// 已投的币数。
+    pub coin: i64,
+}

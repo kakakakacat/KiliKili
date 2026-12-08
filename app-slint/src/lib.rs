@@ -283,6 +283,7 @@ mod ui_local;
 mod update_dialog;
 mod upkeep;
 mod user_logs;
+mod video_actions;
 mod web_page;
 mod whisper;
 // 窗口位置与尺寸的记忆（#347）只对桌面有意义；Android / iOS 的窗口归系统管。
@@ -540,6 +541,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     update_dialog::install(&app, store.clone());
     // 内置网页（#661）：注入 cookie 要读主账号。
     web_page::install(&app, session.clone());
+    video_actions::install(&app, rt.handle().clone(), session.clone(), store.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     link::install(&app, rt.handle().clone());
     nav::install(&app);
@@ -670,6 +672,8 @@ fn schedule_nav(app: &AppWindow) {
                 if let Ok(id) = id.parse() {
                     live_room::open_live_room(id);
                 }
+            } else if video_actions::debug_run(&action) {
+                // 视频详情页的点赞 / 投币 / 三连（#757），见 `video_actions::debug_run`。
             } else if audio::debug_run(&action) {
                 // 音频页（#653），见 `audio::debug_run`。
             } else if action.starts_with("error-log-") {

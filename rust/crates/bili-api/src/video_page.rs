@@ -18,7 +18,7 @@
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::video_page::{
     AiConclusion, AiOutline, AiOutlinePart, HistoryNode, Interaction, NoteAuthor, NoteItem,
-    NoteList, PlayInfo, PlaySubtitle, VideoShot, ViewPoint, to_https,
+    NoteList, PlayInfo, PlaySubtitle, VideoRelation, VideoShot, ViewPoint, to_https,
 };
 use bili_protocol::wbi;
 use serde::Deserialize;
@@ -33,6 +33,7 @@ pub mod path {
     pub const PLAY_INFO: &str = "/x/player/wbi/v2";
     pub const VIDEO_SHOT: &str = "/x/player/videoshot";
     pub const NOTE_LIST: &str = "/x/note/publish/list/archive";
+    pub const RELATION: &str = "/x/web-interface/archive/relation";
 }
 
 /// 一个视频的标识。`aid` 与 `bvid` 至少要有一个，服务端两种都认。
@@ -128,6 +129,19 @@ pub fn video_shot_request(bvid: &str, cid: i64) -> PreparedRequest {
             ("cid".to_owned(), cid.to_string()),
             ("index".to_owned(), "1".to_owned()),
         ],
+    }
+}
+
+/// 当前账号与稿件的关系（点赞 / 投币 / 收藏的初值，#757）。不签名。
+///
+/// 基线 `VideoHttp.videoRelation` 同时带 `aid`（由 bvid 换算）与 `bvid`。
+#[must_use]
+pub fn relation_request(video: &VideoRef) -> PreparedRequest {
+    let mut query = Vec::with_capacity(2);
+    video.push_into(&mut query);
+    PreparedRequest {
+        path: path::RELATION,
+        query,
     }
 }
 
@@ -252,6 +266,42 @@ pub async fn fetch_note_list<T: HttpTransport>(
     let req = note_list_request(csrf, oid, page, uper_mid);
     let body = crate::client::send(transport, ctx, &req).await?;
     parse_note_list(&body)
+}
+
+/// 取当前账号与稿件的关系。要登录账号的 cookie，未登录服务端回 `-101`。
+///
+/// # Errors
+/// 传输、状态码、信封三类失败见各自的文档。
+pub async fn fetch_relation<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    video: &VideoRef,
+) -> Result<VideoRelation, DomainError> {
+    reject_empty_ref(video)?;
+    let body = crate::client::send(transport, ctx, &relation_request(video)).await?;
+    parse_relation(&body)
+}
+
+/// 解析稿件关系。缺字段按「没有」算（基线全是可空字段，用的时候 `!`）。
+///
+/// # Errors
+/// 信封失败沿用统一分类。
+pub fn parse_relation(body: &str) -> Result<VideoRelation, DomainError> {
+    #[derive(Debug, Default, Deserialize)]
+    #[serde(default)]
+    struct Dto {
+        like: Option<bool>,
+        dislike: Option<bool>,
+        favorite: Option<bool>,
+        coin: Option<i64>,
+    }
+    let dto: Dto = crate::envelope::unwrap_envelope(body)?;
+    Ok(VideoRelation {
+        like: dto.like.unwrap_or(false),
+        dislike: dto.dislike.unwrap_or(false),
+        favorite: dto.favorite.unwrap_or(false),
+        coin: dto.coin.unwrap_or(0),
+    })
 }
 
 fn reject_empty_ref(video: &VideoRef) -> Result<(), DomainError> {
@@ -604,7 +654,8 @@ impl AuthorDto {
 mod tests {
     use super::{
         VideoRef, ai_conclusion_request, note_list_request, online_total_request, parse_note_list,
-        parse_online_total, parse_video_shot, play_info_request, video_shot_request,
+        parse_online_total, parse_relation, parse_video_shot, play_info_request, relation_request,
+        video_shot_request,
     };
     use bili_domain::error::ErrorKind;
 
@@ -616,6 +667,28 @@ mod tests {
 
     fn keys(req: &super::PreparedRequest) -> Vec<&str> {
         req.query.iter().map(|(k, _)| k.as_str()).collect()
+    }
+
+    #[test]
+    fn relation_sends_both_identifiers_and_parses_the_status() {
+        let req = relation_request(&VideoRef {
+            aid: Some(170_001),
+            bvid: Some("BV17x411w7KC".to_owned()),
+        });
+        assert_eq!(req.path, "/x/web-interface/archive/relation");
+        assert_eq!(keys(&req), vec!["aid", "bvid"]);
+
+        let r = parse_relation(&envelope(
+            r#"{"attention":false,"favorite":true,"season_fav":false,"like":true,"dislike":false,"coin":1}"#,
+        ))
+        .expect("relation");
+        assert!(r.like && r.favorite && !r.dislike);
+        assert_eq!(r.coin, 1);
+
+        // 缺字段按「没有」算。
+        let r = parse_relation(&envelope("{}")).expect("empty relation");
+        assert!(!r.like && !r.favorite);
+        assert_eq!(r.coin, 0);
     }
 
     #[test]

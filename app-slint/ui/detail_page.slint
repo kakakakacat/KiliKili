@@ -5,8 +5,8 @@ import { TabPager, TabStrip } from "tab_swipe.slint";
 // `v0.1.0:lib/pages/video/introduction/ugc/`（简介面板）与 `related/`（相关推荐）。
 //
 // 本单只到「看得见」：播放区先放封面占位，播放器另一单（#370）接进来后在
-// 这里汇合；点赞 / 投币只显示计数（写操作另开单）；收藏可点（#427，
-// 面板见 fav_panel.slint）；分享菜单见 `ShareButton`（#389）。
+// 这里汇合；点赞 / 投币 / 长按三连见 src/video_actions.rs（#757）；收藏可点
+// （#427，面板见 fav_panel.slint）；分享菜单见 `ShareButton`（#389）。
 // 评论、弹幕、选集切换播放都不在本单（后来分别由 #382、#380、#373 接上；
 // 评论在「评论」标签里，见 reply_list.slint）。
 //
@@ -34,6 +34,7 @@ import { Episodes, EpisodeBottomSheet } from "episodes.slint";
 import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { CopyPress, TextCopy } from "text_copy.slint";
+import { CoinDialog } from "coin_dialog.slint";
 
 // 分 P / 合集里的一行。
 // 离线视频列表的一行（#652，基线 `LocalIntroPanel._buildItem`）。
@@ -96,6 +97,27 @@ export global DetailFeed {
     in property <string> argue;
     in property <string> like;
     in property <string> coin;
+    // 点赞 / 投币 / 三连（#757，基线 `TripleMixin`），逻辑在 src/video_actions.rs。
+    // 已赞 / 已投币：按钮高亮。
+    in property <bool> liked;
+    in property <bool> coined;
+    // 长按点赞多久开始三连（基线移动端 200ms、桌面 255ms）。
+    in property <duration> triple-delay: 255ms;
+    // 点按点赞（松手时还没到三连的时间）。没登录 Rust 提示「账号未登录」。
+    callback like-tap();
+    // 按住到时间了：返回 `true` 开始三连动画；已三连或没登录时 Rust 提示、
+    // 返回 `false`。
+    callback triple-start() -> bool;
+    // 三连动画走完（基线 1200ms）才发请求。
+    callback triple();
+    callback coin-tap();
+    // 投币框（基线 `PayCoinsPage`，与音频页同一个框）。
+    in-out property <bool> coin-open;
+    in property <bool> coin-single-only;
+    in property <bool> coin-paid-one;
+    in property <bool> coin-with-like;
+    callback coin-pay(int);
+    callback coin-toggle-like();
     in property <string> favorite;
     in property <string> share;
     // 已收藏（#427）：收藏按钮高亮。点按 / 长按交给 src/fav_panel.rs。
@@ -178,18 +200,24 @@ component Stat inherits HorizontalLayout {
     }
 }
 
-// 点赞 / 投币 / 收藏 / 缓存 / 分享：图标在上，计数在下。点赞 / 投币只读；收藏
-// 可点、可长按（#427）；缓存（#649）、分享（#389）可点。
+// 点赞 / 投币 / 收藏 / 缓存 / 分享：图标在上，计数在下。点赞按下 / 松开都报给
+// 使用处（长按三连，#757）；收藏可点、可长按（#427）；投币、缓存（#649）、
+// 分享（#389）可点。
 component ActionItem inherits Rectangle {
     in property <image> icon;
     in property <string> text;
     in property <bool> enabled;
-    // 高亮（已收藏）：图标与计数用主色（基线 `ActionItem.selectStatus`）。
+    // 高亮（已赞 / 已投币 / 已收藏）：图标与计数用主色（基线
+    // `ActionItem.selectStatus`）。三连动画进行中三个一起亮（`glowing`）。
     in property <bool> selected;
+    in property <bool> glowing;
     // 接长按：按住 500ms 算长按，松开不再算点按。
     in property <bool> long-press;
     callback clicked();
     callback long-pressed();
+    // 按下 / 松开（`true` 是在按钮上松手，`false` 是拖出去或被系统取消）。
+    callback down();
+    callback up(bool);
     property <bool> long-fired;
     // 四个等分一行（设计规格 v1.0：手机项宽 89.5，桌面固定 74、靠右）。
     horizontal-stretch: 1;
@@ -203,7 +231,7 @@ component ActionItem inherits Rectangle {
         alignment: center;
         Image {
             source: icon;
-            colorize: root.selected ? Design.accent : Design.text-primary;
+            colorize: root.selected || root.glowing ? Design.accent : Design.text-primary;
             width: 20px;
             height: 20px;
             x: (parent.width - self.width) / 2;
@@ -211,7 +239,7 @@ component ActionItem inherits Rectangle {
 
         Text {
             text: text;
-            color: root.selected ? Design.accent : Design.text-secondary;
+            color: root.selected || root.glowing ? Design.accent : Design.text-secondary;
             font-size: Type.meta.size;
             horizontal-alignment: center;
         }
@@ -231,14 +259,18 @@ component ActionItem inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         pointer-event(e) => {
-            if !root.long-press {
-                return;
-            }
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 root.long-fired = false;
-                long-timer.running = true;
-            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                if root.long-press {
+                    long-timer.running = true;
+                }
+                root.down();
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                 long-timer.running = false;
+                root.up(self.has-hover);
+            } else if e.kind == PointerEventKind.cancel {
+                long-timer.running = false;
+                root.up(false);
             }
         }
         moved => {
@@ -773,20 +805,50 @@ component UpInfo inherits Rectangle {
 // 点赞 / 投币 / 收藏 / 分享四项（设计规格 v1.0），等分一行。手机项宽
 // 89.5（358 / 4）；桌面由使用处把整排定成 4 × 74、靠右。
 component QuickActions inherits HorizontalLayout {
+    // 三连动画进行中（基线 `tripleAnimCtr.status == forward`）。
+    property <bool> tripling;
     ActionItem {
         icon: @image-url("icons/kk_like.svg");
         text: DetailFeed.like;
+        selected: DetailFeed.liked;
+        glowing: root.tripling;
+        enabled: true;
+        // 基线 `onStartTriple` / `onCancelTriple`：按下计时，没到时间就松手算
+        // 点赞；到时间开始三连动画，动画中松手撤回，走完才发三连。
+        down => {
+            if !root.tripling {
+                hold-timer.running = true;
+            }
+        }
+        up(released) => {
+            if hold-timer.running {
+                hold-timer.running = false;
+                if released {
+                    DetailFeed.like-tap();
+                }
+            } else if root.tripling {
+                anim-timer.running = false;
+                root.tripling = false;
+            }
+        }
     }
 
     ActionItem {
         icon: @image-url("icons/kk_coin.svg");
         text: DetailFeed.coin;
+        selected: DetailFeed.coined;
+        glowing: root.tripling;
+        enabled: true;
+        clicked => {
+            DetailFeed.coin-tap();
+        }
     }
 
     ActionItem {
         icon: DetailFeed.faved ? @image-url("icons/kk_star_fill.svg") : @image-url("icons/kk_star.svg");
         text: DetailFeed.favorite;
         selected: DetailFeed.faved;
+        glowing: root.tripling;
         enabled: true;
         long-press: true;
         clicked => {
@@ -798,6 +860,28 @@ component QuickActions inherits HorizontalLayout {
     }
 
     ShareButton { }
+
+    hold-timer := Timer {
+        interval: DetailFeed.triple-delay;
+        running: false;
+        triggered => {
+            self.running = false;
+            if DetailFeed.triple-start() {
+                root.tripling = true;
+                anim-timer.running = true;
+            }
+        }
+    }
+
+    anim-timer := Timer {
+        interval: 1200ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.tripling = false;
+            DetailFeed.triple();
+        }
+    }
 }
 
 // 简介面板（「简介」标签下）：编号、简介正文、播放列表、合集、分 P。
@@ -1591,6 +1675,24 @@ export component DetailPage inherits Rectangle {
             if FavPanel.shown && !Player.fullscreen: FavPanelLayer {
                 width: body.width;
                 height: body.height;
+            }
+
+            // 投币框（#757）。
+            if DetailFeed.coin-open && !Player.fullscreen: CoinDialog {
+                width: body.width;
+                height: body.height;
+                single-only: DetailFeed.coin-single-only;
+                paid-one: DetailFeed.coin-paid-one;
+                with-like: DetailFeed.coin-with-like;
+                dismiss => {
+                    DetailFeed.coin-open = false;
+                }
+                pay(n) => {
+                    DetailFeed.coin-pay(n);
+                }
+                toggle-like => {
+                    DetailFeed.coin-toggle-like();
+                }
             }
 
             if Episodes.panel-open && Theme.touch && !wide && !Player.fullscreen: EpisodeBottomSheet {

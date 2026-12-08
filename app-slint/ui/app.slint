@@ -408,6 +408,14 @@ export component AppWindow inherits Window {
     property <length> side-nav-width: !root.show-side-nav ? 0px
         : root.tablet-nav ? (root.hide-side-nav-labels ? 80px : 130px)
         : (root.hide-side-nav-labels ? 56px : 72px);
+    // 流式尺寸的基准（#757 第 1 项）：内容区宽度 = 窗口减安全区与侧边栏。
+    property <length> content-width: root.width - root.safe-area-insets.left - root.safe-area-insets.right - root.side-nav-width;
+    init => {
+        Design.viewport-width = root.content-width;
+    }
+    changed content-width => {
+        Design.viewport-width = root.content-width;
+    }
     // 默认沿用设计规格的底部胶囊，侧边栏启用后改在根页左侧占位。
     property <bool> show-bottom-nav: root.root-nav-shown && !root.show-side-nav;
     property <int> selected-root: page == 39 ? 1 : page == 15 ? 2 : page == 10 ? 3 : 0;

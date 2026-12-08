@@ -48,6 +48,16 @@ export global Design {
     // 定位、颜色过渡 100 ms）。
     in property <bool> reduce-motion: false;
 
+    // 流式尺寸（#757 第 1 项，方案 A）：按窗口内容区宽度乘比例、夹在上下限之间，
+    // 取代各页写死的 px。比例按设计稿的参考宽度反推（手机 390、桌面 1440），
+    // 参考宽度下与原值一致。读的是窗口宽度而不是元素自己的宽度：子元素尺寸
+    // 若跟着自身所在布局的宽度走，会卷进布局求解成环。app.slint 在窗口尺寸、
+    // 侧边栏变化时写入。
+    in-out property <length> viewport-width: 390px;
+    public pure function fluid(ratio: float, lo: length, hi: length) -> length {
+        return clamp(self.viewport-width * ratio, lo, hi);
+    }
+
     // 手机 / 桌面两档的分界：窄于 600 用手机参数（同底栏原来的断点）。
     public pure function compact(width: length) -> bool {
         return width < 600px;

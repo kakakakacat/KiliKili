@@ -502,8 +502,10 @@ component PostBody inherits VerticalLayout {
 
     if post.row-kind != 0: RowBlock {
         cover: post.row-cover;
-        cover-w: post.row-kind == 2 ? 180px : 120px;
-        cover-h: post.row-kind == 2 ? 110px : 75px;
+        // 封面按内容区宽度缩放（#757 第 1 项）：参考宽度下仍是 180 × 110 /
+        // 120 × 75（收藏夹参考桌面 1440、直播参考手机 390）。
+        cover-w: post.row-kind == 2 ? Design.fluid(0.125, 150px, 240px) : Design.fluid(0.31, 100px, 180px);
+        cover-h: self.cover-w * (post.row-kind == 2 ? 110 / 180 : 75 / 120);
         title: post.row-title;
         bold-title: post.row-kind == 2;
         desc: post.row-desc;
@@ -1583,15 +1585,19 @@ component UtilityPanel inherits Panel {
 component DynGuest inherits Rectangle {
     in property <bool> compact;
     callback home();
-    property <length> art-w: root.compact ? 228px : 324px;
-    property <length> art-h: root.compact ? 193px : 274px;
+    // 插画按内容区宽度缩放（#757 第 1 项），参考宽度下仍是 228 × 193 / 324 × 274；
+    // 下面各块不再按绝对 y 摆，而是接在插画底下，间距照稿。
+    property <length> art-w: root.compact ? Design.fluid(0.585, 180px, 320px) : Design.fluid(0.225, 260px, 420px);
+    property <length> art-h: root.art-w * 193 / 228;
     property <length> btn-w: root.compact ? 208px : 232px;
     // 各块的纵向位置（稿里相对说明区顶）。
     property <length> art-y: root.compact ? 0px : 51px;
-    property <length> title-y: root.compact ? 226px : 349px;
-    property <length> sub-y: root.compact ? 271px : 397px;
-    property <length> btn-y: root.compact ? 329px : 459px;
-    property <length> back-y: root.compact ? 394px : 520px;
+    property <length> title-y: root.art-y + root.art-h + (root.compact ? 33px : 24px);
+    property <length> sub-y: root.title-y + (root.compact ? 45px : 48px);
+    property <length> btn-y: root.sub-y + (root.compact ? 58px : 62px);
+    property <length> back-y: root.btn-y + (root.compact ? 65px : 61px);
+    // 内容到「返回首页」底下为止要多高（插画变大时外面跟着加高）。
+    out property <length> content-h: root.back-y + 30px;
     border-radius: root.compact ? 0px : 16px;
     background: root.compact ? transparent : Design.panel;
     border-width: root.compact ? 0px : 1px;
@@ -1932,8 +1938,9 @@ export component DynPage inherits Rectangle {
 
             // 桌面右栏：「关注的 UP 主」固定高 356（列表在里面滚），下面 16 是
             // 入口面板（稿 x948 y547、高 156）。
+            // 右栏宽随内容区（#757 第 1 项），1440 时仍是 460。
             if root.wide: VerticalLayout {
-                width: 460px;
+                width: Design.fluid(0.32, 360px, 560px);
                 spacing: 16px;
                 alignment: start;
                 if root.ups && DynUp.position == 2: DynUpSide {
@@ -1952,13 +1959,14 @@ export component DynPage inherits Rectangle {
         background: Design.canvas;
         guest-scroll := Flickable {
             viewport-width: self.width;
-            viewport-height: max(self.height, root.compact ? 61px + 430px + root.bottom-reserve + 12px : 15px + 560px + root.bottom-reserve + 16px);
-            DynGuest {
+            viewport-height: max(self.height, root.compact ? 61px + guest-card.height + root.bottom-reserve + 12px : 15px + guest-card.height + root.bottom-reserve + 16px);
+            guest-card := DynGuest {
                 compact: root.compact;
                 x: root.margin;
                 y: root.compact ? 61px : 15px;
                 width: guest-scroll.width - 2 * root.margin;
-                height: root.compact ? 430px : max(560px, min(650px, guest-scroll.height - 15px - root.bottom-reserve - 16px));
+                height: root.compact ? max(430px, self.content-h + 6px)
+                    : max(max(560px, self.content-h + 40px), min(650px, guest-scroll.height - 15px - root.bottom-reserve - 16px));
                 home => {
                     root.home();
                 }

@@ -23,6 +23,23 @@ import { Login } from "login_page.slint";
 import { Whisper } from "whisper_page.slint";
 import { Panel, ToolSquare, GhostIcon, RootTopBar, PageTitle, GroupHeader, ProgressTrack, DurationTag, AccentButton, ListRow, HistoryLink, TopAvatar } from "page_head.slint";
 
+// 流式尺寸（#757 第 1 项）：原先写死的封面与头像按内容区宽度缩放，参考宽度
+// （手机 390、桌面 1440）下等于设计稿原值，上下限防止过小 / 过大。
+global MineSize {
+    // 继续观看（手机）：封面 148 × 83，文字从封面右 14 起，行高随封面。
+    out property <length> resume-cover-w: Design.fluid(0.38, 120px, 220px);
+    out property <length> resume-cover-h: self.resume-cover-w * 83 / 148;
+    out property <length> resume-text-x: self.resume-cover-w + 14px;
+    out property <length> resume-row-h: max(100px, self.resume-cover-h + 17px);
+    // 稍后再看（桌面）：封面 180 × 102，文字从封面右 16 起。
+    out property <length> later-cover-w: Design.fluid(0.125, 150px, 240px);
+    out property <length> later-cover-h: self.later-cover-w * 102 / 180;
+    out property <length> later-text-x: self.later-cover-w + 16px;
+    // 访客卡头像：手机 86、桌面 108。
+    out property <length> guest-avatar-compact: Design.fluid(0.22, 72px, 112px);
+    out property <length> guest-avatar-wide: Design.fluid(0.075, 96px, 132px);
+}
+
 // 横条里的一张卡片。四种横条共用：收藏夹只用标题、副标题与封面。
 export struct MineCard {
     title: string,
@@ -432,19 +449,19 @@ component Cover inherits Rectangle {
 component ResumeRow inherits Rectangle {
     in property <MineCard> card;
     callback clicked();
-    height: 100px;
+    height: MineSize.resume-row-h;
     Cover {
         x: 0;
         y: 0;
-        width: 148px;
-        height: 83px;
+        width: MineSize.resume-cover-w;
+        height: MineSize.resume-cover-h;
         card: root.card;
     }
 
     Text {
-        x: 162px;
+        x: MineSize.resume-text-x;
         y: 2px;
-        width: parent.width - 162px;
+        width: parent.width - MineSize.resume-text-x;
         height: 40px;
         text: root.card.title;
         color: touch.has-hover ? Design.accent : Design.text-primary;
@@ -456,9 +473,9 @@ component ResumeRow inherits Rectangle {
     }
 
     Text {
-        x: 162px;
+        x: MineSize.resume-text-x;
         y: 48px;
-        width: parent.width - 162px;
+        width: parent.width - MineSize.resume-text-x;
         height: 16px;
         text: root.card.meta;
         color: Design.text-secondary;
@@ -468,9 +485,9 @@ component ResumeRow inherits Rectangle {
     }
 
     if root.card.show-bar: ProgressTrack {
-        x: 162px;
+        x: MineSize.resume-text-x;
         y: 70px;
-        width: parent.width - 162px;
+        width: parent.width - MineSize.resume-text-x;
         ratio: root.card.ratio;
     }
 
@@ -541,20 +558,20 @@ component ResumeTile inherits Rectangle {
 component LaterTile inherits Rectangle {
     in property <MineCard> card;
     callback clicked();
-    height: 102px;
+    height: MineSize.later-cover-h;
     Cover {
         x: 0;
         y: 0;
-        width: 180px;
-        height: 102px;
+        width: MineSize.later-cover-w;
+        height: MineSize.later-cover-h;
         radius: 9px;
         card: root.card;
     }
 
     Text {
-        x: 196px;
+        x: MineSize.later-text-x;
         y: 2px;
-        width: min(288px, parent.width - 196px);
+        width: min(288px, parent.width - MineSize.later-text-x);
         height: 44px;
         text: root.card.title;
         color: touch.has-hover ? Design.accent : Design.text-primary;
@@ -566,9 +583,9 @@ component LaterTile inherits Rectangle {
     }
 
     Text {
-        x: 196px;
+        x: MineSize.later-text-x;
         y: 52px;
-        width: parent.width - 196px;
+        width: parent.width - MineSize.later-text-x;
         height: 16px;
         text: root.card.meta;
         color: Design.text-secondary;
@@ -636,11 +653,11 @@ component ResumeSection inherits VerticalLayout {
     }
     // 只摆前 n 条：隐藏的项在布局里仍占间距，所以这里手摆坐标。
     if root.has-items && root.compact: Rectangle {
-        height: root.n * 100px + (root.n - 1) * 8px;
+        height: root.n * MineSize.resume-row-h + (root.n - 1) * 8px;
         for c[i] in root.strip.items: ResumeRow {
             visible: i < root.n;
             x: 0;
-            y: i * 108px;
+            y: i * (MineSize.resume-row-h + 8px);
             width: parent.width;
             card: c;
             clicked => {
@@ -745,17 +762,19 @@ component SettingsPanel inherits Panel {
 component GuestCard inherits Rectangle {
     in property <bool> compact;
     callback login();
-    property <length> sz: root.compact ? 86px : 108px;
-    property <length> tx: root.compact ? 0px : 198px;
-    property <length> tw: root.compact ? root.width : root.width - 198px - 24px;
-    height: root.compact ? 248px : 230px;
+    property <length> sz: root.compact ? MineSize.guest-avatar-compact : MineSize.guest-avatar-wide;
+    // 头像比稿大出的部分：手机把下面的文字与按钮整体下推，桌面把文字右移。
+    property <length> grow: root.sz - (root.compact ? 86px : 108px);
+    property <length> tx: root.compact ? 0px : 198px + root.grow;
+    property <length> tw: root.compact ? root.width : root.width - root.tx - 24px;
+    height: root.compact ? 248px + root.grow : 230px + max(0px, root.grow);
     border-radius: 18px;
     background: Design.account-card;
 
     // 毛玻璃头像：白 64% 底、细描边，人形图标 42 #646470。
     Rectangle {
         x: root.compact ? (parent.width - root.sz) / 2 : 54px;
-        y: root.compact ? 24px : 58px;
+        y: root.compact ? 24px : (parent.height - self.height) / 2;
         width: root.sz;
         height: root.sz;
         border-radius: root.sz / 2;
@@ -774,7 +793,7 @@ component GuestCard inherits Rectangle {
 
     Text {
         x: root.tx;
-        y: root.compact ? 120px : 52px;
+        y: root.compact ? 120px + root.grow : 52px + max(0px, root.grow) / 2;
         width: root.tw;
         height: 30px;
         text: "未登录";
@@ -787,7 +806,7 @@ component GuestCard inherits Rectangle {
 
     Text {
         x: root.tx;
-        y: root.compact ? 157px : 88px;
+        y: root.compact ? 157px + root.grow : 88px + max(0px, root.grow) / 2;
         width: root.tw;
         height: 22px;
         text: "登录后查看收藏和观看记录";
@@ -799,7 +818,7 @@ component GuestCard inherits Rectangle {
 
     AccentButton {
         x: root.compact ? (parent.width - self.width) / 2 : root.tx;
-        y: root.compact ? 190px : 128px;
+        y: root.compact ? 190px + root.grow : 128px + max(0px, root.grow) / 2;
         width: 170px;
         height: 44px;
         text: "登录";

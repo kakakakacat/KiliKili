@@ -36,6 +36,12 @@ import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { CopyPress, TextCopy } from "text_copy.slint";
 import { PopIn } from "pop_in.slint";
 
+// 流式尺寸（#757 第 1 项）：桌面右栏「接下来播放」原写死 336，现按内容区
+// 宽度走，1440 时仍是 336。
+global DetailSize {
+    out property <length> related-col: Design.fluid(0.233, 300px, 440px);
+}
+
 // 分 P / 合集里的一行。
 // 离线视频列表的一行（#652，基线 `LocalIntroPanel._buildItem`）。
 export struct OfflineRow {
@@ -1020,8 +1026,10 @@ component OfflineList inherits VerticalLayout {
 component RelatedRow inherits Rectangle {
     in property <VideoCard> item;
     in property <bool> compact: true;
-    property <length> cover-w: compact ? 120px : 128px;
-    property <length> cover-h: compact ? 68px : 72px;
+    // 封面随内容区宽度缩放（#757 第 1 项）：手机参考 390 时 120，桌面跟右栏
+    // 宽走（右栏 336 时 128）。高按稿的比例。
+    property <length> cover-w: compact ? Design.fluid(0.31, 104px, 180px) : DetailSize.related-col * 128 / 336;
+    property <length> cover-h: self.cover-w * (compact ? 68 / 120 : 72 / 128);
     // 封面与文字的间距：手机 10、桌面 12（设计稿）。
     property <length> gap: compact ? 10px : 12px;
     height: self.cover-h;
@@ -1206,7 +1214,7 @@ export component DetailPage inherits Rectangle {
     callback search();
     callback mine();
     background: Design.canvas;
-    // 宽窗口（≥ 960）用规格的桌面稿：左栏播放器 + 标题区，右栏 336 宽的相关
+    // 宽窗口（≥ 960）用规格的桌面稿：左栏播放器 + 标题区，右栏宽随窗口（1440 时 336）的相关
     // 推荐；窄窗口用手机稿，一栏到底。
     property <bool> wide: root.width >= 960px;
     // 窄桌面窗口沿用 Watch 稿，只有触屏竖屏用基线的可折叠播放区。
@@ -1428,7 +1436,7 @@ export component DetailPage inherits Rectangle {
 
                 side-col := ScrollView {
                     visible: DetailFeed.show-related;
-                    width: DetailFeed.show-related ? 336px : 0px;
+                    width: DetailFeed.show-related ? DetailSize.related-col : 0px;
                     content-height: side-content.preferred-height;
                     side-content := RelatedList {
                         width: side-col.width;

@@ -8,6 +8,15 @@ export global TabSwipeSettings {
     pure callback create-bounds(int) -> [TabBounds];
 }
 
+// 竖向列表被用户拖动时报一声（#757 第 22 项）。Slint 的 SwipeGestureHandler
+// 在子列表已经接管拖动后，每一帧仍按「横向超过 8 px 且大于竖向一半」重新判断，
+// 一成立就把事件抢走（子列表收到 Exit、当场停住）；而 TabPager 自己要横向是
+// 竖向 3 倍才翻页，抢走的这一下什么也不做，表现为上下滑「被吃掉、提前停」。
+// 所以列表一动就先锁住左右判定，停手 250 ms 后再放开。
+export global VerticalScroll {
+    in-out property <int> tick;
+}
+
 // 位移以页为单位，让标签和正文共用同一个插值进度。保留调用方对列表的
 // 生命周期与网络加载的控制，常驻的页可以按 page-x 并排放置。
 export component TabPager inherits SwipeGestureHandler {
@@ -17,8 +26,26 @@ export component TabPager inherits SwipeGestureHandler {
     callback select(int);
 
     enabled: available && count > 1;
-    handle-swipe-left: current + 1 < count;
-    handle-swipe-right: current > 0;
+    private property <bool> vertical-lock;
+    handle-swipe-left: current + 1 < count && !vertical-lock;
+    handle-swipe-right: current > 0 && !vertical-lock;
+    private property <int> scroll-tick: VerticalScroll.tick;
+    changed scroll-tick => {
+        // 已经在翻页了就不打断。
+        if !self.swiping {
+            vertical-lock = true;
+            unlock.running = true;
+            unlock.restart();
+        }
+    }
+    unlock := Timer {
+        interval: 250ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.vertical-lock = false;
+        }
+    }
 
     private property <float> base: current;
     animate base { duration: 300ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }

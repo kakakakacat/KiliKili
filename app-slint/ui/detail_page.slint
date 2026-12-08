@@ -208,6 +208,9 @@ component ActionItem inherits Rectangle {
     col := VerticalLayout {
         spacing: 2px;
         alignment: center;
+        // 默认 stretch 时定宽 20 的图标被排在格子最左（Image 的 x 被布局盖掉），
+        // 四项看着全靠左（#757 第 13 项）。横向居中。
+        cross-axis-alignment: center;
         Image {
             source: icon;
             colorize: root.selected ? Design.accent : Design.text-primary;
@@ -1488,13 +1491,15 @@ export component DetailPage inherits Rectangle {
                                 padding-right: 16px;
                                 padding-top: 12px;
                                 spacing: 12px;
+                                // 手机：UP 主一行在上、标题在下占满整行（#757 第 13 项，
+                                // 所有者要求，与设计稿的先标题后 UP 主相反）。
+                                UpInfo {
+                                    compact: true;
+                                }
+
                                 TitleBlock {
                                     compact: true;
                                     expand <=> root.expand;
-                                }
-
-                                UpInfo {
-                                    compact: true;
                                 }
 
                                 QuickActions { }

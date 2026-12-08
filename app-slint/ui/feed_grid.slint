@@ -101,9 +101,9 @@ export component FeedGrid inherits PullToRefresh {
     property <int> cols: v1 ? max(compact ? 2 : 1, floor((avail + gap-x) / (v1-col + gap-x)))
         : max(1, ceil(avail / (Theme.card-max-width + gap-x)));
     property <length> cell-w: (avail - gap-x * (cols - 1)) / cols;
-    // v1：封面 16:9 + 标题区（距封面 6 / 8、两行 40 / 44、元信息 4 + 16）。
+    // v1：封面 16:10（#757 第 20 项，稿是 16:9）+ 标题区（距封面 6 / 8、两行 40 / 44、元信息 4 + 16）。
     property <length> v1-text: compact ? 6px + 40px + 4px + 16px : 8px + 44px + 4px + 16px;
-    property <length> cell-h: v1 ? cell-w * 9 / 16 + v1-text : cell-w / Theme.cover-ratio + Theme.card-text-extent;
+    property <length> cell-h: v1 ? cell-w * Design.cover-aspect + v1-text : cell-w / Theme.cover-ratio + Theme.card-text-extent;
     property <int> rows: ceil(items.length / cols);
 
     // 离底部还剩多少就开始取下一页。Flutter 是「最后一张卡片被构建时」，

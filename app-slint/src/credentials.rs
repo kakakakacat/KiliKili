@@ -5,8 +5,8 @@
 //!
 //! 位置：`KK_CREDENTIALS` 指定的文件（调试用，免得碰到真实数据）；否则是应用
 //! 数据目录下 `KiliKili/credentials.json`（与 `store.rs` 的设置文件同目录、
-//! 分开存：设置可以随手删，凭据不行）。取不到目录（移动端，随移动端适配再定）
-//! 时只存在内存里，行为与 #407 之前一样：每次启动重新取。
+//! 分开存：设置可以随手删，凭据不行）。取不到目录时只存在内存里，
+//! 行为与 #407 之前一样：每次启动重新取。
 //!
 //! 从 Flutter 导入：启动时设 `KK_IMPORT_ACCOUNTS=<account.json>`（Flutter
 //! 「导出数据」zip 里的那一份），可再加 `KK_IMPORT_SETTINGS=<setting.json>`
@@ -259,26 +259,36 @@ impl CredentialStore {
 
     /// 改一处并整份落盘。落盘失败只打日志：内存里的值照样生效。
     pub fn update(&self, f: impl FnOnce(&mut Credentials)) {
-        self.update_if(|c| {
+        self.update_checked(f);
+    }
+
+    /// 首次迁移用：没有持久化位置或写入失败时返回 `false`。
+    pub(crate) fn update_checked(&self, f: impl FnOnce(&mut Credentials)) -> bool {
+        self.update_if_checked(|c| {
             f(c);
             Some(())
-        });
+        })
     }
 
     /// 同 [`Self::update`]，`f` 返回 `None` 时不落盘（什么也没改）。
     fn update_if(&self, f: impl FnOnce(&mut Credentials) -> Option<()>) {
+        self.update_if_checked(f);
+    }
+
+    fn update_if_checked(&self, f: impl FnOnce(&mut Credentials) -> Option<()>) -> bool {
         let snapshot = {
             let mut data = self.lock();
             if f(&mut data).is_none() {
-                return;
+                return true;
             }
             data.clone()
         };
-        if let Some(file) = &self.file
-            && let Err(e) = file.save(&snapshot)
-        {
+        let Some(file) = &self.file else { return false };
+        if let Err(e) = file.save(&snapshot) {
             eprintln!("凭据写入失败（{}）：{e}", file.path().display());
+            return false;
         }
+        true
     }
 
     fn import_from_env(&self) {

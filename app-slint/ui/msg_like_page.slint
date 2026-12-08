@@ -277,6 +277,8 @@ component LikeItem inherits Rectangle {
             ReplyText {
                 spans: item.title;
                 max-lines: 2;
+                // 基线 `maxLines: 2, overflow: ellipsis`（#718）。
+                ellipsis: true;
                 font-size: 14px;
                 text-color: Theme.on-surface-variant;
                 link => {

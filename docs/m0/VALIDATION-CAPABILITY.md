@@ -548,11 +548,18 @@ CI 的 `app-slint.yml` 仍只查 Linux 桌面。人工验证入口为 SL11。
 2026-12-07 第三段：`app-slint-android.yml` 改成可被 `build.yml` 调用
 （`build_android_slint`，默认不勾）。带 `tag` 时不加 `-Pdev`、用 Android 发布
 密钥签（与 Flutter 版同一套 secrets / variable），核对指纹与应用
-`io.github.kakacat.kilikili.slint` 后传进 Release；不带 `tag` 仍是验证包。
+`io.github.kakacat.kilikili` 后传进 Release；不带 `tag` 仍是验证包
+`io.github.kakacat.kilikili.slint.dev`。此身份调整由 #451 提前完成，供
+Slint 正式版发布前的 Flutter 0.1.0 原地升级回归。
 versionCode / versionName 改由 `tool/slint-release-env.sh` 给（提交数、Cargo
 版本名），checkout 因此要 `fetch-depth: 0`。系统分享、文件选择（SAF）、横竖屏
 与全屏、常亮、画中画、外部链接只有 `android-build.sh --check` 与本机打包证明
 能编译，`MainActivity.kt` 没有自动化测试；人工验证入口为 SL22。
+
+2026-12-08 第四段：`build.yml` 的 `build_android` 直接调 `app-slint-android.yml`，
+Flutter 的 Android 打包与 `build_android_slint` 输入删掉；Release 里的 APK 名回到
+`KiliKili_android_<版本>_arm64-v8a.apk`。只出 arm64-v8a，不再有 armeabi-v7a 与
+x86_64 包。
 
 ### 用户与空间切片的离线验证（#56、#57）
 

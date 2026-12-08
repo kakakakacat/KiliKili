@@ -10,6 +10,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // 正文 60% / 评论 40%；底栏转发 / 收藏 / 评论 / 点赞（基线 `showDynActionBar`
 // 默认开）。
 import { HeaderCollapse, CollapsingToolbar } from "scroll_header.slint";
+import { MediaAnimation } from "media_image.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -17,6 +18,7 @@ import { TopBar } from "follow_page.slint";
 import { IconButton } from "popular_page.slint";
 import { EmptyState } from "fav_page.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { CopyPress } from "text_copy.slint";
 import { ReplyList, ReplyFeed, ReplyPicture, PictureGrid } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 import { VoteOverlay, DynVote } from "dyn_cards.slint";
@@ -116,6 +118,8 @@ export global ArticleFeed {
     in property <bool> can-share-msg;
     // 右上角：0 浏览器打开、1 分享、2 复制链接、3 分享至消息。
     callback menu(int);
+    // 长按 / 右键第 n 行（正文、引用、小标题、列表、代码）：复制全部 / 自由复制（#726）。
+    callback copy-row(int);
 }
 
 export global ArticleListFeed {
@@ -291,6 +295,13 @@ component RowView inherits VerticalLayout {
         link(url) => {
             ArticleFeed.link(url);
         }
+        // 垫在片段下面（#726），链接照样先吃到点击。
+        CopyPress {
+            z: -1;
+            held => {
+                ArticleFeed.copy-row(root.index);
+            }
+        }
     }
     if item.kind == 1: Rectangle {
         border-radius: 6px;
@@ -303,6 +314,12 @@ component RowView inherits VerticalLayout {
             border-top-left-radius: 6px;
             border-bottom-left-radius: 6px;
             background: Theme.outline-variant;
+        }
+
+        CopyPress {
+            held => {
+                ArticleFeed.copy-row(root.index);
+            }
         }
 
         quote-text := ReplyText {
@@ -353,6 +370,12 @@ component RowView inherits VerticalLayout {
         border-radius: 8px;
         background: Theme.on-inverse-surface;
         height: code.preferred-height + 24px;
+        CopyPress {
+            held => {
+                ArticleFeed.copy-row(root.index);
+            }
+        }
+
         code := Text {
             x: 12px;
             y: 12px;
@@ -723,7 +746,7 @@ export component ArticlePage inherits Rectangle {
                             }
                         }
 
-                        ReplyList { }
+                        ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
 
                         Rectangle {
                             height: 64px;
@@ -774,7 +797,7 @@ export component ArticlePage inherits Rectangle {
                     side-content := VerticalLayout {
                         width: side.width;
                         alignment: start;
-                        ReplyList { }
+                        ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && wide, side.absolute-position.x, side.absolute-position.y, side.visible-width, side.visible-height); }
 
                         Rectangle {
                             height: 64px;

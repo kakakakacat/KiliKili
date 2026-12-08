@@ -339,22 +339,32 @@ fn store() -> Option<Rc<Store>> {
     STORE.with(|s| s.borrow().clone())
 }
 
-/// 默认下载目录：Flutter 0.1.0 的 `<应用支持目录>/download`（`path_provider`
-/// 的 `getApplicationSupportDirectory`），升级后旧缓存还在原处。
+/// 默认下载目录：桌面与 iOS 在应用支持目录；Android 在应用专属的外部文件
+/// 目录（基线 `getExternalStorageDirectory()`，#448）。
+pub(crate) fn default_root() -> Option<PathBuf> {
+    if cfg!(target_os = "android") {
+        android_external_files_dir().map(|d| d.join(rules::DOWNLOAD_DIR))
+    } else {
+        flutter_support_dir().map(|d| d.join(rules::DOWNLOAD_DIR))
+    }
+}
+
+/// Flutter 0.1.0 的应用支持目录（`path_provider` 的
+/// `getApplicationSupportDirectory`）。Hive 数据（#451，`legacy_import.rs`）
+/// 在它下面；Android 的下载目录另在应用专属外部存储。
 ///
 /// - macOS：Flutter 版是沙盒应用，目录在它的容器里；
 /// - Windows：`%APPDATA%\<CompanyName>\<ProductName>`（`windows/runner/Runner.rc`）；
 /// - Linux：`$XDG_DATA_HOME/<APPLICATION_ID>`；
-/// - Android：同基线 `getExternalStorageDirectory()`，即应用专属的外部存储
-///   （`/storage/emulated/0/Android/data/<包名>/files`，#448）；
-/// - iOS：目录随移动端适配再定（同 `store.rs`），先不给。
-pub(crate) fn default_root() -> Option<PathBuf> {
+/// - Android / iOS：只读当前应用的私有目录。正式包沿用 Flutter 的应用 ID /
+///   bundle ID 后，这就是原目录；`.slint` 测试包读不到旧包目录。
+pub(crate) fn flutter_support_dir() -> Option<PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    let support = if cfg!(target_os = "windows") {
+    if cfg!(target_os = "windows") {
         env("APPDATA").map(|d| d.join(FLUTTER_APP_ID).join("kilikili"))
     } else if cfg!(target_os = "macos") {
         env("HOME").map(|h| {
@@ -364,15 +374,14 @@ pub(crate) fn default_root() -> Option<PathBuf> {
                 .join(FLUTTER_APP_ID)
         })
     } else if cfg!(target_os = "android") {
-        android_external_files_dir()
+        crate::store::data_dir()
     } else if cfg!(target_os = "ios") {
-        None
+        env("HOME").map(|h| h.join("Library/Application Support"))
     } else {
         env("XDG_DATA_HOME")
             .or_else(|| env("HOME").map(|h| h.join(".local/share")))
             .map(|d| d.join(FLUTTER_APP_ID))
-    };
-    support.map(|d| d.join(rules::DOWNLOAD_DIR))
+    }
 }
 
 fn android_external_files_dir() -> Option<PathBuf> {

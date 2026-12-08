@@ -620,6 +620,8 @@ pub fn on_lifecycle(event: &slint::android::android_activity::MainEvent<'_>) {
     use slint::android::android_activity::MainEvent;
     match event {
         MainEvent::Pause => {
+            // 动图（#725）不随画中画推迟：画中画里只剩视频画面，界面上的动图看不见。
+            crate::media_animation::set_foreground(false);
             if PIP_ENTERING.swap(false, Ordering::AcqRel) {
                 BACKGROUND_DEFERRED.store(true, Ordering::Release);
             } else {
@@ -634,6 +636,7 @@ pub fn on_lifecycle(event: &slint::android::android_activity::MainEvent<'_>) {
         MainEvent::Resume { .. } => {
             BACKGROUND_DEFERRED.store(false, Ordering::Release);
             crate::player::set_background(false);
+            crate::media_animation::set_foreground(true);
         }
         _ => {}
     }

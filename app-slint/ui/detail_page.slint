@@ -17,6 +17,7 @@ import { TabPager, TabStrip } from "tab_swipe.slint";
 // 字怎么写（计数、日期、时长、简介拼接）都在 Rust（bili_core::display_format），
 // 这里只摆。
 
+import { MediaAnimation } from "media_image.slint";
 import { ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Design, Type } from "design.slint";
@@ -32,6 +33,7 @@ import { DownloadPanelLayer, DownloadPanel } from "download_panel.slint";
 import { Episodes, EpisodeBottomSheet } from "episodes.slint";
 import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
+import { CopyPress, TextCopy } from "text_copy.slint";
 
 // 分 P / 合集里的一行。
 // 离线视频列表的一行（#652，基线 `LocalIntroPanel._buildItem`）。
@@ -828,8 +830,19 @@ component Intro inherits VerticalLayout {
             width: parent.width;
             y: 0;
             spans: DetailFeed.desc-spans;
+            // 收起时排到第三行为止，截断处末尾画「…」（同基线 `maxLines + ellipsis`，#718）。
+            max-lines: root.expand ? 0 : 3;
+            ellipsis: true;
             link(url) => {
                 DetailFeed.desc-link(url);
+            }
+            // 长按 / 右键：复制全部 / 自由复制（#726，基线简介可直接选中）。
+            // 垫在片段下面，链接照样先吃到点击。
+            CopyPress {
+                z: -1;
+                held => {
+                    TextCopy.offer(DetailFeed.desc);
+                }
             }
         }
     }
@@ -1378,7 +1391,7 @@ export component DetailPage inherits Rectangle {
                                         padding-top: 4px;
                                         expand <=> root.expand;
                                     }
-                                    if root.tab == 1: ReplyList { }
+                                    if root.tab == 1: ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); }
                                 }
                             }
 
@@ -1475,7 +1488,7 @@ export component DetailPage inherits Rectangle {
                                         compact: true;
                                         padding-bottom: 32px;
                                     }
-                                    if root.tab == 1: ReplyList { }
+                                    if root.tab == 1: ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
                                 }
                             }
                         }

@@ -225,12 +225,14 @@ mod geetest;
 mod geetest_page;
 mod history;
 mod later;
+mod legacy_import;
 mod link;
 mod live_room;
 mod login;
 mod login_forms;
 mod match_info;
 mod medal_wall;
+mod media_animation;
 mod mine;
 mod msg_feed;
 mod msg_like;
@@ -274,6 +276,7 @@ mod sponsor;
 mod store;
 mod sub;
 mod system_ui;
+mod text_copy;
 mod theme;
 mod toast;
 mod topic;
@@ -347,6 +350,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let covers = covers::Covers::new()?;
 
     let app = AppWindow::new()?;
+    media_animation::install(&app, rt.handle().clone(), covers.clone());
     // 平台已初始化，可以改 Slint 的共享字体集合了（#532）。
     fonts::install();
     app.global::<CardText>().on_indent(feeds::indent);
@@ -355,6 +359,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let double_tap_ms = bili_domain::player_gesture::double_tap_timeout_ms(is_touch());
     app.global::<Player>()
         .set_double_tap_ms(i32::try_from(double_tap_ms).unwrap_or(i32::MAX));
+    // 列表底边让给系统手势的高度（#724），桌面为 0。
+    #[allow(clippy::cast_possible_truncation)] // 30 或 0
+    let edge_guard = bili_domain::scroll_gesture::bottom_edge_guard(is_touch()) as f32;
+    app.global::<ScrollGesture>().set_bottom_guard(edge_guard);
     if let Some((w, h)) = std::env::var("KK_WINDOW_SIZE")
         .ok()
         .and_then(|v| parse_pair::<f32>(&v))
@@ -374,6 +382,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         feeds::debug_select_live_area(n);
     }
     let store = std::rc::Rc::new(store::Store::open());
+    let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
+    // 老用户从 Flutter 0.1.0 升级：首次启动把 Hive 里的数据迁过来（#451）。要在
+    // 按设置初始化（网络、主题、窗口）、`Session::new`（设备 buvid）与各页面读
+    // 存储之前；失败不挡启动。
+    legacy_import::run(&store, &credentials);
     // 重试、代理、证书、HTTP/2 按设置定一次（#624，基线重启生效）。
     bili_api::http::TransportConfig::install_default(
         bili_api::http::TransportConfig::from_settings(&store.settings()),
@@ -384,7 +397,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(target_os = "android"))]
     window::install(&app, store.clone());
     download::install(store.clone());
-    let credentials = std::sync::Arc::new(credentials::CredentialStore::open());
     let session = std::sync::Arc::new(session::Session::new(credentials));
     // 离线缓存任务引擎（#644）。
     download::install_engine(&app, rt.handle().clone(), session.clone(), covers.clone());
@@ -415,6 +427,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
     save_card::install(&app);
+    text_copy::install(&app);
     antifraud::install(&app, rt.handle().clone(), session.clone(), store.clone());
     login::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     accounts::install(&app, rt.handle().clone(), session.clone());

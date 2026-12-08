@@ -38,6 +38,8 @@ gradlew    text eol=lf
 *.mp4  binary
 *.webm binary
 *.pdf  binary
+# Flutter Hive 盒子文件（#451 的迁移 fixture）
+*.hive binary
 
 # 锁文件与生成产物：合并冲突时不做行级合并，diff 折叠
 pubspec.lock  -diff merge=binary

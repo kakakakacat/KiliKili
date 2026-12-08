@@ -13,6 +13,7 @@ import { TabStrip } from "tab_swipe.slint";
 // `max(宽 / 2 - 240, 0)`；横屏两栏，卡片 60%、标签 40%（基线
 // `dynamicDetailRatio` 默认 [60, 40]），留白取四分之一。底栏转发 / 分享 / 评论 /
 // 点赞（基线 `showDynActionBar` 默认开）。宿主在 src/dyn_detail.rs。
+import { MediaAnimation, MediaViewport } from "media_image.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -190,6 +191,7 @@ component LikeItem inherits Rectangle {
 
 // 转发列表一行：头像、昵称 + 等级、时间、转发时写的话（表情、链接、投票、配图）。
 component RepostItem inherits Rectangle {
+    in property <MediaViewport> media-viewport;
     in property <DynRepostRow> item;
     in property <int> index;
     background: touch.has-hover ? Theme.hover-fill : transparent;
@@ -253,7 +255,7 @@ component RepostItem inherits Rectangle {
                 if item.has-text: Rectangle {
                     height: 6px;
                 }
-                if item.has-text: ReplyText {
+                if item.has-text: ReplyText { media-viewport: root.media-viewport;
                     spans: item.text;
                     font-size: 14px;
                     link(url) => {
@@ -261,7 +263,7 @@ component RepostItem inherits Rectangle {
                     }
                 }
 
-                if item.pictures.length > 0: PictureGrid {
+                if item.pictures.length > 0: PictureGrid { media-viewport: root.media-viewport;
                     pics: item.pictures;
                 }
             }
@@ -294,6 +296,7 @@ component ListState inherits Rectangle {
 }
 
 component RepostList inherits VerticalLayout {
+    in property <MediaViewport> media-viewport;
     alignment: start;
     if DynDetail.repost-phase != FeedPhase.ready || DynDetail.reposts.length == 0: ListState {
         phase: DynDetail.repost-phase;
@@ -302,7 +305,7 @@ component RepostList inherits VerticalLayout {
             DynDetail.retry-list(0);
         }
     }
-    for item[i] in DynDetail.reposts: RepostItem {
+    for item[i] in DynDetail.reposts: RepostItem { media-viewport: root.media-viewport;
         item: item;
         index: i;
     }
@@ -375,9 +378,10 @@ component CommentNavigation inherits VerticalLayout {
 
 // 当前标签的内容。
 component TabBody inherits VerticalLayout {
+    in property <MediaViewport> media-viewport;
     alignment: start;
-    if DynDetail.tab == 0: RepostList { }
-    if DynDetail.tab == 1: ReplyList { show-sort: false; }
+    if DynDetail.tab == 0: RepostList { media-viewport: root.media-viewport; }
+    if DynDetail.tab == 1: ReplyList { show-sort: false; media-viewport: root.media-viewport; }
     if DynDetail.tab == 2: LikeList { }
     // 给底栏留出位置（基线列表底部 `padding.bottom + 100`）。
     Rectangle {
@@ -514,6 +518,7 @@ export component DynDetailPage inherits Rectangle {
                         alignment: start;
                         single-card := VerticalLayout {
                             for r[i] in DynDetail.card: DynItem {
+                                media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height);
                                 item: r;
                                 tab: DynDetail.card-tab;
                                 index: i;
@@ -524,7 +529,7 @@ export component DynDetailPage inherits Rectangle {
 
                         Rectangle { height: navigation.preferred-height; }
 
-                        TabBody { }
+                        TabBody { media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
                     }
 
                     PinnedHeader {
@@ -563,6 +568,7 @@ export component DynDetailPage inherits Rectangle {
                         width: main-col.width;
                         alignment: start;
                         for r[i] in DynDetail.card: DynItem {
+                            media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height);
                             item: r;
                             tab: DynDetail.card-tab;
                             index: i;
@@ -588,6 +594,7 @@ export component DynDetailPage inherits Rectangle {
                             vertical-stretch: 1;
                             content-height: side-content.preferred-height;
                             side-content := TabBody {
+                                media-viewport: MediaAnimation.clip-area(root.visible && wide, side.absolute-position.x, side.absolute-position.y, side.visible-width, side.visible-height);
                                 width: side.width;
                             }
 

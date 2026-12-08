@@ -667,7 +667,12 @@ component TitleBlock inherits VerticalLayout {
         font-size: Type.detail-title(root.compact).size;
         font-weight: Type.detail-title(root.compact).weight;
         wrap: word-wrap;
-        max-height: root.expand ? 9999px : 2 * Type.detail-title(root.compact).line;
+        // 收起时两行（#757 第 9 项）：行高按字体实际度量取，不只用规格的
+        // 28 / 32。iPhone 16 Pro Max 上这块标题显示不全；推断是系统字体的
+        // 实际行高超过规格行高，框高 2 × 28 放不下第二行，Slint 只画一行加
+        // 省略号（未在真机上量过字体度量）。多留 2px 余量，不够第三行。
+        property <length> line-h: max(Type.detail-title(root.compact).line, self.font-metrics.ascent - self.font-metrics.descent);
+        max-height: root.expand ? 9999px : 2 * self.line-h + 2px;
         overflow: elide;
         TouchArea {
             clicked => {

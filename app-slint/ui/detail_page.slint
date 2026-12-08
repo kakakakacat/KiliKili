@@ -830,24 +830,11 @@ component Intro inherits VerticalLayout {
     spacing: 10px;
     alignment: start;
 
-    HorizontalLayout {
-        spacing: 12px;
-        alignment: start;
-        Text {
-            text: DetailFeed.bvid;
-            color: Design.accent;
-            font-size: Type.meta.size;
-        }
-
-        Text {
-            text: DetailFeed.avid;
-            color: Design.accent;
-            font-size: Type.meta.size;
-        }
-    }
-
+    // BV / av 号不显示（所有者要求，#757 第 16 项；基线展开后才显示）。
     if DetailFeed.desc != "": Rectangle {
-        height: desc.preferred-height;
+        // 取正文的实际高度：ReplyText 只设了 `height`，`preferred-height` 是 0，
+        // 外框按它排会塌成 0 高，下面的标签行压到正文上。
+        height: desc.height;
         desc := ReplyText {
             width: parent.width;
             y: 0;

@@ -154,7 +154,6 @@ jobs:
           API=24
           case "${{ matrix.target }}" in
             aarch64-linux-android)   TRIPLE=aarch64-linux-android ;;
-            armv7-linux-androideabi) TRIPLE=armv7a-linux-androideabi ;;
             x86_64-linux-android)    TRIPLE=x86_64-linux-android ;;
           esac
           VAR=$(echo "${{ matrix.target }}" | tr 'a-z-' 'A-Z_')

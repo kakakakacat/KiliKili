@@ -4,7 +4,7 @@
 > **版本**：v0.2  
 > **日期**：2026-11-10  
 > **原始项目**：https://github.com/bggRGjQaUbCoE/PiliPlus  
-> **目标平台**：iOS、Android、macOS、Windows、Linux；**不支持 Web**  
+> **目标平台**：iOS、Android、macOS、Windows、Linux；**不支持 Web**；只支持 64 位（2026-12-08 所有者决定，32 位各平台都不出包、不测试）  
 > **核心原则**：先 Rust 化可复用业务核心，再 Slint 替换 UI，最后集中做性能与稳定性；每个阶段保持可运行、可回退。
 
 ---

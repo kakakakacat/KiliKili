@@ -145,13 +145,13 @@ jobs:
           ANDROID_EXPECTED_PACKAGE: ${{ env.RELEASE == 'true' && 'io.github.kakacat.kilikili' || 'io.github.kakacat.kilikili.slint.dev' }}
         run: python3 tool/android-signing.py verify app-slint/android/app/build/outputs/apk/release/app-release.apk
 
-      # 验证包名里带 commit 方便对照；正式包按版本名，与桌面三端同一规则。
+      # 验证包名里带 commit 方便对照；正式包按版本名，与桌面三端、Flutter 0.1.0 同一规则。
       - name: Rename
         run: |
           if [ "$RELEASE" = true ]; then
-            name="KiliKili_slint_android_${file_version}_arm64-v8a.apk"
+            name="KiliKili_android_${file_version}_arm64-v8a.apk"
           else
-            name="KiliKili_slint_android_${GITHUB_SHA::8}_arm64-v8a.apk"
+            name="KiliKili_android_${GITHUB_SHA::8}_arm64-v8a.apk"
           fi
           mv app-slint/android/app/build/outputs/apk/release/app-release.apk "$name"
 
@@ -161,7 +161,7 @@ jobs:
         with:
           tag_name: ${{ inputs.tag }}
           name: ${{ inputs.tag }}
-          files: KiliKili_slint_android_*_arm64-v8a.apk
+          files: KiliKili_android_*_arm64-v8a.apk
           fail_on_unmatched_files: true
 
       # 带 tag 的正式包已经进了 Release；产物那份计费、且只在验证时有用（#279）。
@@ -170,7 +170,7 @@ jobs:
         with:
           archive: false
           name: Slint_Android_arm64-v8a
-          path: KiliKili_slint_android_*_arm64-v8a.apk
+          path: KiliKili_android_*_arm64-v8a.apk
           retention-days: 2
 
       # 自托管 runner 不会在 job 之间整机重置：签名 keystore 用完即删，

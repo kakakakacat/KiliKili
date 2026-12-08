@@ -27,6 +27,7 @@ mod gl;
 mod gl;
 mod mpv;
 pub mod shutdown;
+mod steps;
 mod sys;
 mod upscale;
 
@@ -354,6 +355,45 @@ pub fn debug_open_from_env(app: &AppWindow) {
     });
     app.set_player_open(true);
     app.global::<Player>().invoke_open(bvid.into(), cid);
+    steps::schedule_from_env();
+}
+
+/// 执行一步 `KK_PLAY_STEPS`（见 [`steps`]）。在定时器回调里调，不在 `with_core` 里。
+fn run_debug_step(step: steps::Step) {
+    match step {
+        steps::Step::Upscale(i) => match UpscaleLevel::ALL.get(i) {
+            Some(level) => set_upscale(*level),
+            None => eprintln!("[player] 没有第 {i} 档超分"),
+        },
+        steps::Step::Quality(i) => select_quality(i),
+        steps::Step::Cid(cid) => {
+            let bvid = with_core(|c| c.target.as_ref().map(|(b, _)| b.clone())).flatten();
+            match bvid {
+                Some(bvid) => play(&bvid, cid),
+                None => eprintln!("[player] 没有在播的稿件，换不了分 P"),
+            }
+        }
+        steps::Step::Fullscreen => toggle_fullscreen(),
+        steps::Step::Pause => toggle_pause(),
+        steps::Step::Probe(path) => {
+            with_core(|c| {
+                let video = c.player.as_ref().and_then(MpvPlayer::video_size);
+                println!(
+                    "[player] 探针时：档位 {:?}，视频 {video:?}，播放区 {:?}，已交给 mpv {:?}",
+                    c.upscale, c.surface_size, c.upscale_applied
+                );
+                // 暂停时没有新帧，得强制画一帧探针才有机会读。
+                c.force_render = true;
+                redraw(c);
+            });
+            PROBE_NOW.with(|p| *p.borrow_mut() = Some(path));
+        }
+    }
+}
+
+crate::ui_local::ui_local! {
+    /// `KK_PLAY_STEPS` 的 `probe=路径`：下一次 AfterRendering 读回窗口写到这里。
+    static PROBE_NOW: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 fn ui(c: &Core) -> Option<AppWindow> {
@@ -1561,6 +1601,10 @@ fn probe_after_rendering(
         static STARTED: std::time::Instant = std::time::Instant::now();
         static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
+    if let Some(path) = PROBE_NOW.with(|p| p.borrow_mut().take()) {
+        write_probe(loader, weak, &path);
+        return;
+    }
     let Ok(path) = std::env::var("KK_PLAYER_PROBE") else {
         return;
     };
@@ -1577,9 +1621,17 @@ fn probe_after_rendering(
         return;
     }
     DONE.with(|d| d.set(true));
+    write_probe(loader, weak, &path);
+}
+
+fn write_probe(
+    loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
+    weak: &slint::Weak<AppWindow>,
+    path: &str,
+) {
     let Some(app) = weak.upgrade() else { return };
     let size = app.window().size();
-    match gl::probe_window(loader, size.width, size.height, &path) {
+    match gl::probe_window(loader, size.width, size.height, path) {
         Ok(lit) => println!(
             "PROBE 窗口 framebuffer 已写 {path} ({}x{})，非黑像素 {:.1}%",
             size.width,

@@ -8,9 +8,9 @@ import { Login } from "login_page.slint";
 
 // 面板底：Panel 色、1 宽细描边、可设圆角（稿里 12 / 14 / 16）。
 export component Panel inherits Rectangle {
-    in property <length> radius: 16px;
+    in property <length> radius: Design.glass-radius;
     border-radius: radius;
-    background: Design.panel;
+    background: Design.glass-surface;
     border-width: 1px;
     border-color: Design.border-subtle;
 }
@@ -24,10 +24,12 @@ export component ToolSquare inherits Rectangle {
     callback clicked();
     width: 40px;
     height: 40px;
-    border-radius: 12px;
+    border-radius: Design.control-radius;
+    border-width: 1px;
+    border-color: Design.glass-edge;
     background: root.selected ? Design.level-badge
         : touch.pressed ? Design.pressed.darker(0.06)
-        : touch.has-hover ? Design.pressed.darker(0.03) : Design.pressed;
+        : touch.has-hover ? Design.pressed.darker(0.03) : Design.glass-surface;
     Image {
         source: root.icon;
         colorize: root.selected ? Design.accent : Design.text-primary;
@@ -118,7 +120,9 @@ export component GhostIcon inherits Rectangle {
 export component SearchField inherits Rectangle {
     callback clicked();
     height: 36px;
-    border-radius: 18px;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: Design.glass-edge;
     background: touch.has-hover ? Design.pressed.darker(0.03) : Design.pressed;
     HorizontalLayout {
         padding-left: 15px;

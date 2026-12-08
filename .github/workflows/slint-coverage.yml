@@ -1,4 +1,5 @@
 name: Slint Coverage
+run-name: Slint coverage validation
 
 on:
   push:

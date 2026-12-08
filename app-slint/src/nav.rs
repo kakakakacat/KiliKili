@@ -621,7 +621,7 @@ pub fn switch_root(p: i32) {
 }
 
 /// 当前栈顶是不是首页（鼠标侧键据此决定吃不吃这次按键）。
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn at_home() -> bool {
     STATE.with_borrow(|s| s.as_ref().is_none_or(|s| s.stack.is_empty()))
 }

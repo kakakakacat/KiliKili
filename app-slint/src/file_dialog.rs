@@ -11,6 +11,10 @@
 //!   用户选好位置后由 Java 拷过去。
 //! - 选文件夹（离线缓存路径）只在桌面有：基线移动端不给改（`resolve_root`
 //!   在移动端也不认自定义路径），Android 上 [`pick_folder`] 恒为 `None`。
+//!
+//! iOS 也没有 rfd 后端，走 UIKit（#449，ObjC 那半在 `ios/bridge.m` §6）：选图从
+//! 相册（PHPicker），选别的从文件 App（UIDocumentPicker），都拷进临时目录再回调；
+//! 存文件先写进临时目录，再「存储到文件」。选文件夹同 Android 不给。
 use std::path::{Path, PathBuf};
 
 /// 常用的图片扩展名（各页基线一致）。
@@ -36,7 +40,7 @@ fn pick(
     multiple: bool,
     done: impl FnOnce(Vec<PathBuf>) + 'static,
 ) {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let dialog = rfd::FileDialog::new()
             .set_title(title)
@@ -60,11 +64,23 @@ fn pick(
             }
         });
     }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = title;
+        let images = pick_mime_types(filter.1)
+            .iter()
+            .all(|m| m.starts_with("image/"));
+        crate::ios_host::pick(images, multiple, move |paths| {
+            if let Some(paths) = paths {
+                done(paths);
+            }
+        });
+    }
 }
 
 /// 选一个文件夹，`start` 是起始目录（不存在就不设）。只在桌面有。
 pub fn pick_folder(title: &str, start: Option<&Path>) -> Option<PathBuf> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let mut dialog = rfd::FileDialog::new().set_title(title);
         if let Some(dir) = start.filter(|d| d.is_dir()) {
@@ -72,7 +88,7 @@ pub fn pick_folder(title: &str, start: Option<&Path>) -> Option<PathBuf> {
         }
         dialog.pick_folder()
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = (title, start);
         None
@@ -80,7 +96,7 @@ pub fn pick_folder(title: &str, start: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// 选保存位置（桌面）。`filter` 是（显示名，扩展名）。Android 用 [`save_bytes`]。
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn save_file(title: &str, file_name: &str, filter: (&str, &str)) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title(title)
@@ -104,7 +120,7 @@ pub fn save_bytes(
     bytes: Vec<u8>,
     done: impl FnOnce(Saved) + 'static,
 ) {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let Some(path) = save_file(title, file_name, filter) else {
             return done(Saved::Cancelled);
@@ -136,12 +152,34 @@ pub fn save_bytes(
             });
         });
     }
+    #[cfg(target_os = "ios")]
+    {
+        use crate::ios_host::{self, SaveStatus};
+        let _ = (title, filter);
+        // 文件名就是用户在文件 App 里看到的名字，不能加前缀去重，所以每次清空
+        // 目录；同一时间只有一个存储面板（`ios_host::export`），不会删到别人的。
+        let dir = std::env::temp_dir().join("saving");
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = dir.join(file_name);
+        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&src, bytes)) {
+            return done(Saved::Failed(e.to_string()));
+        }
+        let written = src.clone();
+        ios_host::export(&src, move |status| {
+            let _ = std::fs::remove_file(&written);
+            done(match status {
+                SaveStatus::Saved => Saved::Done,
+                SaveStatus::Cancelled => Saved::Cancelled,
+                SaveStatus::Failed(e) => Saved::Failed(e),
+            });
+        });
+    }
 }
 
 /// 扩展名 → SAF 过滤用的 MIME。图片按扩展名逐个给；别的（JSON、字体、压缩包）
 /// 在不少文件管理器里 MIME 认不准，会被灰掉选不了，一律放开成 `*/*`，内容
 /// 对不对由调用方读的时候判（基线 `file_picker` 按扩展名过滤，SAF 没有这种过滤）。
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 fn pick_mime_types(extensions: &[&str]) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     for ext in extensions {

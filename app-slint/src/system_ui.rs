@@ -1,8 +1,12 @@
-//! 移动端的系统界面胶水（#448）：屏幕方向、播放器全屏时的系统栏、播放时常亮、
-//! 画中画来源、启动时带进来的链接。
+//! 移动端的系统界面胶水（#448、#449）：屏幕方向、播放器全屏时的系统栏、播放时
+//! 常亮、画中画来源、启动时带进来的链接。
 //!
 //! 「什么情况锁什么方向」是规则，在 `bili_core::screen_orientation`；这里只把
 //! 结果交给系统。桌面上全是空操作（桌面的全屏是窗口全屏，在 `player` 里）。
+//!
+//! iOS 刻意没接的两项：画中画来源（iOS 的小窗由 `ios_host` 按在播状态自己装，
+//! 不经这里）；启动链接（`bilibili://` 要 `application:openURL:`，winit 的
+//! App 代理不转发，补它要换掉代理，随深链一起做）。
 
 use bili_core::screen_orientation::{self, FullScreenMode, Orientation};
 
@@ -30,7 +34,7 @@ pub fn apply_idle_orientation() {
 ///
 /// `vertical_video` 是视频高大于宽；`screen_ratio` 是屏幕长边比短边。
 pub fn player_fullscreen(on: bool, vertical_video: bool, screen_ratio: f64) {
-    if !cfg!(target_os = "android") {
+    if !cfg!(any(target_os = "android", target_os = "ios")) {
         return;
     }
     let settings = crate::store::current_settings();
@@ -52,6 +56,8 @@ pub fn playing_changed(playing: bool, video_size: Option<(u32, u32)>) {
         let auto_pip = crate::store::current_settings().bool("autoPiP");
         crate::android_host::set_pip_source(video_size.filter(|_| playing && auto_pip));
     }
+    #[cfg(target_os = "ios")]
+    crate::ios_host::set_keep_screen_on(playing);
     #[cfg(not(target_os = "android"))]
     let _ = (playing, video_size);
 }
@@ -67,13 +73,25 @@ fn apply(o: Orientation) {
             Orientation::Any => android_host::set_orientation(A::FullUser),
         }
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    {
+        use crate::ios_host::{self, Orientation as I};
+        match o {
+            Orientation::Unchanged => {}
+            Orientation::Portrait => ios_host::set_orientation(I::Portrait),
+            Orientation::Landscape => ios_host::set_orientation(I::Landscape),
+            Orientation::Any => ios_host::set_orientation(I::Any),
+        }
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let _ = o;
 }
 
 fn set_system_bars_hidden(hidden: bool) {
     #[cfg(target_os = "android")]
     crate::android_host::set_system_bars_hidden(hidden);
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    crate::ios_host::set_system_bars_hidden(hidden);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let _ = hidden;
 }

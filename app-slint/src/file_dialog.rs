@@ -164,8 +164,9 @@ pub fn save_bytes(
         if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&src, bytes)) {
             return done(Saved::Failed(e.to_string()));
         }
+        let written = src.clone();
         ios_host::export(&src, move |status| {
-            let _ = std::fs::remove_file(&src);
+            let _ = std::fs::remove_file(&written);
             done(match status {
                 SaveStatus::Saved => Saved::Done,
                 SaveStatus::Cancelled => Saved::Cancelled,

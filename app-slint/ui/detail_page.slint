@@ -554,18 +554,55 @@ component BarMenuRow inherits Rectangle {
     }
 }
 
-// 详情页顶栏（设计稿 Watch）：返回 + KiliKili 字标；手机右边「⋯」，桌面正中
-// 搜索框、右边头像。设计稿四项快捷操作里没有「缓存」，它和「刷新」收在
-// 「⋯」里（桌面的「⋯」在头像左边）。
+// 详情页「⋯」菜单：缓存、刷新。桌面挂在顶栏，手机挂在播放器顶栏的「⋮」上
+//（#757 第 7 项）。
+component DetailMoreMenu inherits PopupWindow {
+    callback refresh();
+    width: 160px;
+    height: 2 * 40px + 16px;
+    Rectangle {
+        border-radius: 12px;
+        background: Design.panel;
+        border-width: 1px;
+        border-color: Design.border-subtle;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000040;
+        clip: true;
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+            BarMenuRow {
+                text: "缓存";
+                clicked => {
+                    DetailFeed.download();
+                }
+            }
+
+            BarMenuRow {
+                text: "刷新";
+                clicked => {
+                    root.refresh();
+                }
+            }
+        }
+    }
+}
+
+// 详情页顶栏（设计稿 Watch）：返回；手机右边「⋯」，桌面正中搜索框、右边
+// 「⋯」与头像。设计稿四项快捷操作里没有「缓存」，它和「刷新」收在「⋯」里。
+//
+// #757 第 7 项：去掉 KiliKili 字标；有播放器时返回键挪进播放器控制层
+//（`show-back` 为假），手机档整条顶栏都不显示，「⋯」也挪到播放器顶栏。
 component DetailTopBar inherits Rectangle {
     in property <bool> compact;
+    in property <bool> show-back: true;
     callback back();
     callback refresh();
     callback search();
     callback mine();
     height: compact ? 48px : 64px;
 
-    BarButton {
+    if root.show-back: BarButton {
         x: root.compact ? 2px : 18px;
         y: (parent.height - self.height) / 2;
         compact: root.compact;
@@ -573,16 +610,6 @@ component DetailTopBar inherits Rectangle {
         clicked => {
             root.back();
         }
-    }
-
-    Text {
-        x: root.compact ? 55px : 72px;
-        text: "KiliKili";
-        color: Design.text-primary;
-        font-family: Design.latin-family;
-        font-size: Type.wordmark(root.compact).size;
-        font-weight: Type.wordmark(root.compact).weight;
-        vertical-alignment: center;
     }
 
     if !root.compact: SearchPill {
@@ -612,36 +639,11 @@ component DetailTopBar inherits Rectangle {
         }
     }
 
-    menu := PopupWindow {
+    menu := DetailMoreMenu {
         x: more.x + more.width - self.width;
         y: more.y + more.height;
-        width: 160px;
-        height: 2 * 40px + 16px;
-        Rectangle {
-            border-radius: 12px;
-            background: Design.panel;
-            border-width: 1px;
-            border-color: Design.border-subtle;
-            drop-shadow-blur: 12px;
-            drop-shadow-color: #00000040;
-            clip: true;
-            VerticalLayout {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                BarMenuRow {
-                    text: "缓存";
-                    clicked => {
-                        DetailFeed.download();
-                    }
-                }
-
-                BarMenuRow {
-                    text: "刷新";
-                    clicked => {
-                        root.refresh();
-                    }
-                }
-            }
+        refresh => {
+            root.refresh();
         }
     }
 }
@@ -1210,6 +1212,9 @@ export component DetailPage inherits Rectangle {
     property <bool> portrait-layout: Theme.touch && !root.wide && root.height >= root.width && !DetailFeed.offline;
     property <bool> has-player: Player.phase != PlayerPhase.idle && !Player.live && DetailFeed.phase == FeedPhase.ready;
     property <bool> portrait-player: root.portrait-layout && root.has-player;
+    // 顶栏：全屏不显示；手机档有播放器时也不显示，返回与「⋯」在播放器控制层
+    // 里（#757 第 7 项）。加载中、出错、没有播放器时仍要靠它返回。
+    property <bool> top-bar-shown: !Player.fullscreen && (root.wide || !root.has-player);
     property <length> compact-player-height: 56px;
     property <length> landscape-player-height: min(narrow-slot.height, narrow-slot.width * 9 / 16);
     property <bool> can-compact-player: Player.phase == PlayerPhase.ready && (Player.paused || Player.ended);
@@ -1275,9 +1280,10 @@ export component DetailPage inherits Rectangle {
 
     VerticalLayout {
         DetailTopBar {
-            visible: !Player.fullscreen;
-            height: Player.fullscreen ? 0px : root.wide ? 64px : 48px;
+            visible: root.top-bar-shown;
+            height: !root.top-bar-shown ? 0px : root.wide ? 64px : 48px;
             compact: !root.wide;
+            show-back: !root.has-player;
             back => {
                 root.back();
             }
@@ -1544,6 +1550,19 @@ export component DetailPage inherits Rectangle {
                 clip: true;
                 audio-entry: true;
                 episode-bottom-sheet: Theme.touch && !wide && !Player.fullscreen;
+                // 返回键随控制层显隐（#757 第 7 项）；全屏时先退出全屏。
+                show-back: true;
+                back => {
+                    if Player.fullscreen {
+                        Player.toggle-fullscreen();
+                    } else {
+                        root.back();
+                    }
+                }
+                show-more: !root.top-bar-shown && !Player.fullscreen;
+                more => {
+                    player-menu.show();
+                }
                 listen-audio => {
                     DetailFeed.listen-audio();
                 }
@@ -1578,6 +1597,14 @@ export component DetailPage inherits Rectangle {
                         icon: @image-url("icons/player_play.svg");
                         clicked => { Player.toggle-pause(); }
                     }
+                }
+            }
+
+            player-menu := DetailMoreMenu {
+                x: body.width - self.width - 8px;
+                y: 48px;
+                refresh => {
+                    DetailFeed.refresh();
                 }
             }
 

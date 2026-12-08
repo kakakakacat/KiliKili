@@ -237,6 +237,10 @@ export component VideoPlayer inherits Rectangle {
     // 自己决定。
     in property <bool> show-back: false;
     callback back();
+    // 顶栏最右的「⋮」（#757 第 7 项）：详情页手机档没有自己的顶栏了，原先
+    // 收在顶栏「⋯」里的缓存、刷新改从这里进。菜单由详情页画。
+    in property <bool> show-more: false;
+    callback more();
     // 「听音频」（#654，基线视频顶栏的耳机按钮：稿件、非全屏才有）。由详情页给。
     in property <bool> audio-entry: false;
     in property <bool> episode-bottom-sheet;
@@ -660,6 +664,14 @@ export component VideoPlayer inherits Rectangle {
                 icon: @image-url("icons/more_vert.svg");
                 clicked => {
                     live-menu.show();
+                }
+            }
+
+            if root.show-more && !Player.live: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more_vert.svg");
+                clicked => {
+                    root.more();
                 }
             }
         }

@@ -173,6 +173,21 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             }
         });
     });
+    // 视频发弹幕还没迁移（直播间的在 `live_room::send`）：先给入口，
+    // 未登录同基线提示「账号未登录」（#757 第 29 项）。
+    d.on_send(|| {
+        let Some((Some(app), logged_in)) =
+            with_state(|s| (s.app.upgrade(), s.session.main_account().is_some()))
+        else {
+            return;
+        };
+        let text = if logged_in {
+            "「发弹幕」还没迁移到这个版本"
+        } else {
+            "账号未登录"
+        };
+        crate::toast::show(&app, text, false);
+    });
     d.on_view_resized(|w, h| {
         with_state(|s| s.layout.set_view(w, h));
     });

@@ -127,5 +127,8 @@ fn drag_crosses_both_scroll_boundaries_without_losing_the_gesture() {
     reopened.set_saved_position(desktop.get_saved_position());
     advance(1);
     advance(200);
+    // 恢复滚动位置的 1 ms 计时器要等列表有了高度（升起动画中途）才启动，
+    // 再推一下它才触发。
+    advance(1);
     assert_eq!(reopened.get_list_position(), desktop.get_saved_position());
 }

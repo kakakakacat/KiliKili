@@ -537,6 +537,10 @@ pub fn back() {
         crate::fav_panel::close();
         return;
     }
+    // 详情页的投币框（#757）。
+    if page == VIDEO_PAGE && crate::video_actions::close_top() {
+        return;
+    }
     // 详情页的缓存面板（#649）。
     if page == VIDEO_PAGE && crate::download::panel::is_open() {
         crate::download::panel::close();

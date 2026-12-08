@@ -1,0 +1,163 @@
+// 投币框（基线 `PayCoinsPage`）与居中对话框的外壳。音频页（#654）与视频详情页
+// （#757）共用：框里只摆、点了喊回调，能不能投、投几枚由 Rust
+// （`bili_domain::triple_action`）定。
+
+import { Theme } from "theme.slint";
+
+// 居中对话框的外壳：半透明底、点空白关（基线 `showDialog`）。
+export component DialogShell inherits Rectangle {
+    in property <length> card-width: 280px;
+    callback dismiss();
+    out property <length> card-x: card.x;
+    out property <length> card-y: card.y;
+    out property <length> card-w: card.width;
+    in property <length> card-height;
+    background: #00000052;
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
+
+    card := Rectangle {
+        width: min(root.card-width, root.width - 32px);
+        height: min(root.card-height, root.height - 32px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: 16px;
+        background: Theme.surface-container-highest;
+        clip: true;
+        TouchArea { }
+    }
+
+    @children
+}
+
+// 投币框里的一枚 / 两枚（基线左右翻页选、点了就投；这里两个并排，点了就投）。
+component CoinChoice inherits Rectangle {
+    in property <int> coins;
+    in property <bool> enabled: true;
+    callback pay(int);
+    width: 96px;
+    height: 96px;
+    border-radius: 12px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Theme.hover-fill : Theme.surface-container-low;
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        Image {
+            x: (parent.width - self.width) / 2;
+            width: 36px;
+            height: 36px;
+            source: @image-url("icons/coin.svg");
+            colorize: Theme.primary;
+        }
+
+        Text {
+            text: root.coins + " 枚";
+            font-size: 14px;
+            color: Theme.on-surface;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.pay(root.coins);
+        }
+    }
+}
+
+export component CoinDialog inherits DialogShell {
+    // 非自制只能投 1 枚。
+    in property <bool> single-only;
+    // 已投 1 枚：「2 枚」不可选。
+    in property <bool> paid-one;
+    // 「同时点赞」（设置 `coinWithLike`）。
+    in property <bool> with-like;
+    callback pay(int);
+    callback toggle-like();
+    card-height: body.preferred-height;
+    body := VerticalLayout {
+        x: root.card-x;
+        y: root.card-y;
+        width: root.card-w;
+        padding: 20px;
+        spacing: 16px;
+        Text {
+            text: "投币";
+            font-size: 16px;
+            color: Theme.on-surface;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 16px;
+            CoinChoice {
+                coins: 1;
+                pay(n) => {
+                    root.pay(n);
+                }
+            }
+
+            if !root.single-only: CoinChoice {
+                coins: 2;
+                enabled: !root.paid-one;
+                pay(n) => {
+                    root.pay(n);
+                }
+            }
+        }
+
+        if root.paid-one: Text {
+            text: "已投1枚硬币";
+            font-size: 13px;
+            color: Theme.outline;
+            horizontal-alignment: center;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: like-row.preferred-width;
+                height: 24px;
+                like-row := HorizontalLayout {
+                    spacing: 6px;
+                    Rectangle {
+                        y: 3px;
+                        width: 18px;
+                        height: 18px;
+                        border-radius: 3px;
+                        border-width: root.with-like ? 0 : 2px;
+                        border-color: Theme.on-surface-variant;
+                        background: root.with-like ? Theme.primary : transparent;
+                        if root.with-like: Image {
+                            width: 16px;
+                            height: 16px;
+                            source: @image-url("icons/check.svg");
+                            colorize: Theme.on-primary;
+                        }
+                    }
+
+                    Text {
+                        text: "同时点赞";
+                        font-size: 14px;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                    }
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.toggle-like();
+                    }
+                }
+            }
+        }
+    }
+}
+

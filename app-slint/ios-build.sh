@@ -144,7 +144,7 @@ if [ -z "$signed" ]; then
 fi
 zip -qry KiliKili.ipa Payload
 rm -rf Payload
-echo "已打包：$(pwd)/KiliKili.ipa（$bundle_id，版本 $version ($build_number)，$([ -n "$signed" ] && echo 已签名 || echo 未签名)）"
+echo "已打包：$(pwd)/KiliKili.ipa（${bundle_id}，版本 ${version} (${build_number})，$([ -n "$signed" ] && echo 已签名 || echo 未签名)）"
 
 if [ -n "${KK_IOS_DEVICE:-}" ]; then
     if [ -z "$signed" ]; then

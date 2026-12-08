@@ -17,12 +17,6 @@ on:
                 default: true
                 type: boolean
 
-            build_android_slint:
-                description: "Build Android (Slint)"
-                required: false
-                default: false
-                type: boolean
-
             build_ios:
                 description: "Build iOS"
                 required: false
@@ -54,141 +48,11 @@ on:
                 type: string
 
 jobs:
+    # Slint 的 Android 包（#448）。Flutter 的 Android 打包已撤（Flutter 冻结，
+    # #582）；0.1.0 应急分支用的是 tag 里自己那份 workflow，不受影响。
+    # 带 tag 时用发布密钥签、应用 ID 为原来的 io.github.kakacat.kilikili，传进 Release。
     android:
-        if: ${{ (github.event_name == 'pull_request' && github.repository == 'kakakakacat/KiliKili') || github.event.inputs.build_android == 'true' }}
-        name: Release Android
-        runs-on: ubuntu-latest
-        permissions: write-all
-
-        steps:
-            - name: 代码迁出
-              uses: actions/checkout@v7
-              with:
-                  fetch-depth: 0
-
-            - name: 构建Java环境
-              uses: actions/setup-java@v5
-              with:
-                  distribution: "zulu"
-                  java-version: "17"
-                  cache: "gradle"
-                  cache-dependency-path: |
-                      android/*.gradle*
-                      android/**/gradle-wrapper.properties
-
-            - name: 安装Flutter
-              uses: subosito/flutter-action@v2
-              id: flutter-action
-              with:
-                  channel: stable
-                  flutter-version-file: pubspec.yaml
-                  cache: true
-
-            - name: Apply Patch
-              shell: pwsh
-              run: lib/scripts/patch.ps1 android
-
-            - name: 验证 Android 签名校验脚本
-              run: python3 -m unittest discover -s tool -p test_android_signing.py
-
-            # 验证包固定用 CI 身份；带 tag 的正式包只能用单独的发布身份。
-            - name: 配置 Android 验证签名
-              if: github.event.inputs.tag == ''
-              env:
-                  ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_CI_KEYSTORE_BASE64 }}
-                  ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_CI_STORE_PASSWORD }}
-                  ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_CI_KEY_ALIAS }}
-                  ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_CI_KEY_PASSWORD }}
-                  ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_CI_CERT_SHA256 }}
-              run: python3 tool/android-signing.py configure
-
-            - name: 配置 Android 发布签名
-              if: github.event.inputs.tag != ''
-              env:
-                  ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGN_KEYSTORE_BASE64 }}
-                  ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-                  ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-                  ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-                  ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
-              run: python3 tool/android-signing.py configure
-
-            - name: Set and Extract version
-              if: ${{ github.event_name == 'workflow_dispatch' }}
-              shell: pwsh
-              run: lib/scripts/build.ps1 android
-
-            - name: Flutter Build Release Apk
-              if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' }}
-              run: flutter build apk --release --split-per-abi --dart-define-from-file=pili_release.json --no-pub
-
-            - name: Flutter Build Validation Apk
-              if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag == '' }}
-              run: flutter build apk --release --split-per-abi --android-project-arg dev=1 --dart-define-from-file=pili_release.json --no-pub
-
-            - name: Flutter Build Dev Apk
-              if: ${{ github.event_name == 'pull_request' }}
-              run: |
-                  flutter build apk --release --split-per-abi --android-project-arg dev=1 --no-pub
-
-            - name: 核对 Android APK 签名
-              env:
-                  ANDROID_SIGNING_CERT_SHA256: ${{ github.event.inputs.tag != '' && vars.ANDROID_RELEASE_CERT_SHA256 || vars.ANDROID_CI_CERT_SHA256 }}
-                  ANDROID_EXPECTED_PACKAGE: ${{ github.event.inputs.tag != '' && 'io.github.kakacat.kilikili' || 'io.github.kakacat.kilikili.dev' }}
-              run: python3 tool/android-signing.py verify build/app/outputs/flutter-apk/app-*-release.apk
-
-            - name: Rename
-              run: |
-                  for file in build/app/outputs/flutter-apk/app-*-release.apk; do
-                    abi=$(echo "$file" | sed -E 's|.*app-(.*)-release\.apk|\1|')
-                    mv "$file" "KiliKili_android_${{ env.file_version }}_${abi}.apk"
-                  done
-              shell: bash
-
-            - name: Release
-              if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' }}
-              uses: softprops/action-gh-release@v3
-              with:
-                  tag_name: ${{ github.event.inputs.tag }}
-                  name: ${{ github.event.inputs.tag }}
-                  files: KiliKili_android_*.apk
-
-            # 带 tag 的发布包已经进了上面的 Release。public 仓库的 Release 附件不计入
-            # Actions 存储，产物那份却是计费的——同一个包存两遍，#279 的 4.87 GB 就是
-            # 这么堆起来的，堆满之后 GitHub 会账号级停掉整个仓库的 Actions。
-            # retention-days 比仓库默认的 7 天更短：验证包看完即弃。
-            - name: 上传
-              if: ${{ github.event.inputs.tag == '' }}
-              uses: actions/upload-artifact@v7
-              with:
-                  archive: false
-                  name: Android_arm64-v8a
-                  path: KiliKili_android_*_arm64-v8a.apk
-                  retention-days: 2
-
-            # 同上，只在非发布构建里留一份短期产物（#279）。
-            - name: 上传
-              if: ${{ github.event.inputs.tag == '' }}
-              uses: actions/upload-artifact@v7
-              with:
-                  archive: false
-                  name: Android_armeabi-v7a
-                  path: KiliKili_android_*_armeabi-v7a.apk
-                  retention-days: 2
-
-            # 同上，只在非发布构建里留一份短期产物（#279）。
-            - name: 上传
-              if: ${{ github.event.inputs.tag == '' }}
-              uses: actions/upload-artifact@v7
-              with:
-                  archive: false
-                  name: Android_x86_64
-                  path: KiliKili_android_*_x86_64.apk
-                  retention-days: 2
-
-    # Slint 的 Android 包（#448）。上面的 android 仍是 Flutter（冻结，#454 删）；
-    # 默认不勾，发 Slint 版时显式打开。带 tag 时用发布密钥签、传进 Release。
-    android_slint:
-        if: ${{ github.event.inputs.build_android_slint == 'true' }}
+        if: ${{ github.event.inputs.build_android == 'true' }}
         uses: ./.github/workflows/app-slint-android.yml
         permissions: write-all
         # 签名的 secret 要显式传进去，理由同下面几个可复用工作流。
@@ -207,8 +71,8 @@ jobs:
             tag: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
 
     # 下面 mac / win_x64 / linux_x64 三个可复用工作流自 #450 起打的是 Slint
-    # 桌面安装包；上面的 android 与 ios 仍是 Flutter（冻结，只在 v0.1.0 应急
-    # 分支上用，那边用的是 tag 里自己那份 workflow）。
+    # 桌面安装包；上面的 ios 仍是 Flutter（冻结，只在 v0.1.0 应急分支上用，
+    # 那边用的是 tag 里自己那份 workflow）。
     mac:
         if: ${{ github.event.inputs.build_mac == 'true' }}
         uses: ./.github/workflows/mac.yml

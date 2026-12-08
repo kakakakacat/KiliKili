@@ -556,6 +556,11 @@ versionCode / versionName 改由 `tool/slint-release-env.sh` 给（提交数、C
 与全屏、常亮、画中画、外部链接只有 `android-build.sh --check` 与本机打包证明
 能编译，`MainActivity.kt` 没有自动化测试；人工验证入口为 SL22。
 
+2026-12-08 第四段：`build.yml` 的 `build_android` 直接调 `app-slint-android.yml`，
+Flutter 的 Android 打包与 `build_android_slint` 输入删掉；Release 里的 APK 名回到
+`KiliKili_android_<版本>_arm64-v8a.apk`。只出 arm64-v8a，不再有 armeabi-v7a 与
+x86_64 包。
+
 ### 用户与空间切片的离线验证（#56、#57）
 
 `relation_golden`、`user_golden`、`history_golden`、`space_golden` 与

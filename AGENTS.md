@@ -321,11 +321,13 @@ PR**，不要只留在代码和 Issues 里：
     **Slint** 安装包（libmpv 随包，见文件头注释）。直接 dispatch 它们没有
     `tag` 输入，不会建 Release：`gh workflow run win_x64.yml --ref <分支>`。
     签名材料缺失时照样出未签名的包，并在运行页留警告注解。
-  - `build.yml` 的 android 与 `ios.yml` 仍是 **Flutter** 包，Flutter 冻结后只在
-    `v0.1.0` 应急分支上用（main 上的 Flutter 不保证能编；应急分支用的是 tag
-    里自己那份 workflow），#454 时删除。Slint 的 Android 包是
-    `app-slint-android.yml`：直接 dispatch 出验证包；经 `build.yml` 勾
-    `build_android_slint`（默认不勾）并填 `tag` 时用发布密钥签、进 Release。
+  - Android 自 #448 起打的是 **Slint** 包（只有 arm64-v8a）：`build.yml` 的
+    `build_android` 调 `app-slint-android.yml`，填 `tag` 时用发布密钥签、
+    应用 ID `io.github.kakacat.kilikili`、进 Release；直接 dispatch
+    `app-slint-android.yml` 出验证包（`io.github.kakacat.kilikili.slint.dev`）。
+    `ios.yml` 仍是 **Flutter** 包，Flutter 冻结后只在 `v0.1.0` 应急分支上用
+    （main 上的 Flutter 不保证能编；应急分支用的是 tag 里自己那份 workflow），
+    #454 时删除。
   - 经 `build.yml` dispatch 时把不需要的平台显式置 false，`tag` 留空——填了
     `tag` 会直接建一个 GitHub Release：
 

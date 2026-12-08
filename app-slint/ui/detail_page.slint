@@ -663,7 +663,7 @@ component DetailTopBar inherits Rectangle {
 }
 
 // 标题区：主标题（手机 20 / 28、桌面 24 / 32，收起时两行）+ 播放、弹幕、日期。
-// 点标题展开 / 收起（同时展开下面的简介，基线 ExpandablePanel 点整块）。
+// 点标题展开 / 收起（简介一直展开，#757 第 16 项）。
 component TitleBlock inherits VerticalLayout {
     in property <bool> compact;
     in-out property <bool> expand;
@@ -825,12 +825,13 @@ component QuickActions inherits HorizontalLayout {
 }
 
 // 简介面板（「简介」标签下）：编号、简介正文、播放列表、合集、分 P。
+// 所有者要求简介一直展开、不给收起（#757 第 16 项；基线是三行收起的
+// ExpandablePanel），所以没有展开 / 收起入口，标题的展开另算。
 component Intro inherits VerticalLayout {
-    in-out property <bool> expand;
     spacing: 10px;
     alignment: start;
 
-    if root.expand: HorizontalLayout {
+    HorizontalLayout {
         spacing: 12px;
         alignment: start;
         Text {
@@ -847,16 +848,14 @@ component Intro inherits VerticalLayout {
     }
 
     if DetailFeed.desc != "": Rectangle {
-        // 收起时露三行正文（14 / 22），展开显示全部。
-        height: root.expand ? desc.preferred-height : min(desc.preferred-height, 3 * Type.body.line);
-        clip: true;
+        height: desc.preferred-height;
         desc := ReplyText {
             width: parent.width;
             y: 0;
             spans: DetailFeed.desc-spans;
-            // 收起时排到第三行为止，截断处末尾画「…」（同基线 `maxLines + ellipsis`，#718）。
-            max-lines: root.expand ? 0 : 3;
-            ellipsis: true;
+            // 正文用页面的主文字色（#757 第 16 项）：ReplyText 默认的
+            // `Theme.on-surface` 随应用主题的种子色偏色，与标题不一致。
+            text-color: Design.text-primary;
             link(url) => {
                 DetailFeed.desc-link(url);
             }
@@ -872,7 +871,7 @@ component Intro inherits VerticalLayout {
     }
 
     // 标签行（#655）：同基线在展开的简介里、正文之后。
-    if root.expand && DetailFeed.tags.length > 0: FlexboxLayout {
+    if DetailFeed.tags.length > 0: FlexboxLayout {
         spacing: 8px;
         max-width: 100000px;
         for t[i] in DetailFeed.tags: Text {
@@ -884,20 +883,6 @@ component Intro inherits VerticalLayout {
                 clicked => {
                     DetailFeed.tag-clicked(i);
                 }
-            }
-        }
-    }
-
-    // 收起 / 展开的入口：Slint 的 TouchArea 盖住整块会挡住正文里的链接和
-    // 下面的分 P 条目，这里单独给一行。
-    Text {
-        text: root.expand ? "收起" : "展开简介";
-        color: Design.text-secondary;
-        font-size: Type.meta.size;
-        TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                root.expand = !root.expand;
             }
         }
     }
@@ -1247,7 +1232,7 @@ export component DetailPage inherits Rectangle {
     property <length> player-floor: min(narrow-slot.height, root.can-compact-player
         ? root.compact-player-height : root.landscape-player-height);
     animate player-floor { duration: 160ms; easing: ease-out; }
-    // 标题与简介一起展开 / 收起（基线 ExpandablePanel）。
+    // 标题展开 / 收起（基线 ExpandablePanel；简介按 #757 第 16 项一直展开）。
     property <bool> expand;
     // 0 简介、1 评论。评论第一次显示时才取（`ReplyFeed.activate`）。
     property <int> tab <=> DetailFeed.tab;
@@ -1421,7 +1406,6 @@ export component DetailPage inherits Rectangle {
                                     offset: wide-swipe.active-offset;
                                     if root.tab == 0: Intro {
                                         padding-top: 4px;
-                                        expand <=> root.expand;
                                     }
                                     if root.tab == 1: ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); }
                                 }
@@ -1516,7 +1500,6 @@ export component DetailPage inherits Rectangle {
                                     offset: narrow-swipe.active-offset;
                                     if root.tab == 0: Intro {
                                         padding-bottom: 20px;
-                                        expand <=> root.expand;
                                     }
                                     if root.tab == 0 && DetailFeed.show-related: RelatedList {
                                         compact: true;

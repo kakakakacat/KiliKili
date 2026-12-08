@@ -15,6 +15,7 @@ import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { Tab } from "history_page.slint";
 import { IconButton } from "popular_page.slint";
+import { FadeIn } from "pop_in.slint";
 
 export struct PgcReviewRow {
     face: image,
@@ -308,7 +309,7 @@ component ReviewItem inherits Rectangle {
     }
 }
 
-component Scrim inherits Rectangle {
+component Scrim inherits FadeIn {
     callback dismiss();
     background: #00000066;
     TouchArea {

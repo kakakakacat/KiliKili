@@ -12,6 +12,7 @@ import { Spinner } from "std-widgets.slint";
 import { Design, Type } from "design.slint";
 import { Login, LoginPhase } from "login_page.slint";
 import { AccentButton, SoftButton } from "page_head.slint";
+import { FadeIn, PopIn } from "pop_in.slint";
 
 // 胶囊输入框：高 46、全圆角、Pressed 底，提示 14 / 22。聚焦时 1.5 强调色描边。
 component PillInput inherits Rectangle {
@@ -136,7 +137,7 @@ component DialPicker inherits Rectangle {
         y: root.height + 4px;
         width: 220px;
         height: 260px;
-        Rectangle {
+        PopIn {
             border-radius: 12px;
             background: Design.panel;
             border-width: 1px;
@@ -534,7 +535,7 @@ component LoginSheet inherits Rectangle {
 }
 
 // 遮罩 + 面板。`bottom-inset`：手机底部安全区，面板向下延伸盖住它。
-export component LoginPanelLayer inherits Rectangle {
+export component LoginPanelLayer inherits FadeIn {
     in property <bool> compact;
     in property <length> bottom-inset;
     background: Design.modal-scrim;

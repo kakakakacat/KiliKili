@@ -7,6 +7,7 @@
 import { Spinner, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
+import { FadeIn } from "pop_in.slint";
 
 export struct FavPanelItem {
     title: string,
@@ -131,7 +132,7 @@ export component PillButton inherits Rectangle {
 
 // 叠层 + 吞点击（要点好几下，不用 PopupWindow）。挂在详情页正文上，
 // 离开详情页（去新建收藏夹页）时跟着隐藏，回来还在。
-export component FavPanelLayer inherits Rectangle {
+export component FavPanelLayer inherits FadeIn {
     background: #00000052;
     TouchArea {
         clicked => {

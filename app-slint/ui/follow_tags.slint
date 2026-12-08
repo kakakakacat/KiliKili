@@ -16,6 +16,7 @@ import { FeedPhase } from "feed_grid.slint";
 import { MenuRow, TextButton } from "history_page.slint";
 import { DoneBar, MoveButtons } from "fav_edit.slint";
 import { Check, PillButton } from "fav_panel.slint";
+import { FadeIn } from "pop_in.slint";
 
 // 面板里的一个分组。`count` 已带本次勾选的增减。
 export struct GroupRow {
@@ -76,7 +77,7 @@ export global FollowTags {
 }
 
 // 半透明遮罩 + 居中的圆角框（基线 SimpleDialog / AlertDialog）。
-export component Scrim inherits Rectangle {
+export component Scrim inherits FadeIn {
     in property <length> box-w: 280px;
     in property <length> box-h;
     callback dismiss();

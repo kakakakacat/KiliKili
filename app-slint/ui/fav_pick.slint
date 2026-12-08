@@ -4,6 +4,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { TextButton } from "history_page.slint";
+import { FadeIn } from "pop_in.slint";
 
 export global FavPick {
     in property <bool> shown;
@@ -57,7 +58,7 @@ component RadioRow inherits Rectangle {
 }
 
 // 叠层 + 吞点击（不用 PopupWindow：要点好几下）。
-export component FavPickLayer inherits Rectangle {
+export component FavPickLayer inherits FadeIn {
     background: #00000052;
     TouchArea {
         clicked => {

@@ -25,6 +25,7 @@ import { FavPanelLayer, FavPanel } from "fav_panel.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
+import { FadeIn } from "pop_in.slint";
 
 // 播放列表的一行：条目（`part == -1`）或展开的多 P 条目下的一个分 P。
 export struct AudioRow {
@@ -796,7 +797,7 @@ component SettingsSheet inherits Sheet {
 }
 
 // 排序菜单（基线 `PopupMenuButton`），挂在顶栏右边。
-component OrderMenu inherits Rectangle {
+component OrderMenu inherits FadeIn {
     TouchArea {
         clicked => {
             Audio.order-menu-open = false;

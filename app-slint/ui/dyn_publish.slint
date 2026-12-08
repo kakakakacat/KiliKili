@@ -18,6 +18,7 @@ import { LineEdit, TextEdit, Button, Spinner, CheckBox, DatePickerPopup, TimePic
 import { Theme } from "theme.slint";
 import { EmotePanel } from "reply_write.slint";
 import { MenuRow, TextButton } from "history_page.slint";
+import { FadeIn } from "pop_in.slint";
 
 export struct DynPubPicRow {
     image: image,
@@ -740,7 +741,7 @@ export component DynPublishPage inherits Rectangle {
 }
 
 // 转发面板（基线 `RepostPanel`）：贴底的面板，输入框 + 被转那条的预览。
-export component DynRepostLayer inherits Rectangle {
+export component DynRepostLayer inherits FadeIn {
     property <length> emote-height: DynPublish.emote-open ? min(260px, root.height * 0.4) : 0px;
     BottomSheet {
         initial-height: col.preferred-height + self.handle-height;

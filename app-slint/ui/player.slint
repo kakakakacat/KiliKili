@@ -14,6 +14,7 @@ import { Episodes, EpisodePanel } from "episodes.slint";
 import { Shutdown, ShutdownLayer } from "shutdown.slint";
 import { Theme } from "theme.slint";
 import { Design } from "design.slint";
+import { PopIn } from "pop_in.slint";
 
 export enum PlayerPhase { idle, loading, ready, error }
 
@@ -904,7 +905,7 @@ export component VideoPlayer inherits Rectangle {
         y: 52px;
         width: 140px;
         height: 52px;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: #000000dd;
             Rectangle {
@@ -935,7 +936,7 @@ export component VideoPlayer inherits Rectangle {
         width: 120px;
         // 小窗里放不下八档时可以上下拖（详情页里的播放区只有两三百像素高）。
         height: min(Player.speed-labels.length * 32px + 16px, root.height - 16px);
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: #000000dd;
             clip: true;
@@ -973,7 +974,7 @@ export component VideoPlayer inherits Rectangle {
         y: max(8px, root.height - self.height - 80px);
         width: 220px;
         height: min(Player.upscale-labels.length * 32px + 72px, root.height - 16px);
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: #000000dd;
             clip: true;
@@ -1017,7 +1018,7 @@ export component VideoPlayer inherits Rectangle {
         y: root.height - self.height - 80px;
         width: 180px;
         height: (Player.subtitles.length + 1) * 36px + 16px;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: #000000dd;
             VerticalLayout {
@@ -1069,7 +1070,7 @@ export component VideoPlayer inherits Rectangle {
         y: root.height - self.height - 80px;
         width: 200px;
         height: Player.qualities.length * 36px + 16px;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: #000000dd;
             VerticalLayout {

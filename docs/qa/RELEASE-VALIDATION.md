@@ -326,6 +326,7 @@ iPhone 16 Pro Max / iOS 27.3 上用签名包装上、启动并播放（#637，�
 | SL15 | P0 | Windows 10 / 11 干净机器：安装包与便携版 | ① 双击 `KiliKili_windows_<版本>_x64_setup.exe`（未签名时 SmartScreen 拦一道，点「仍要运行」），装完从开始菜单打开，首页出封面；打开一条视频能出画面出声（不报「找不到 libmpv」），不要求另装 VC++ 运行库；② 在装过 Flutter 0.1.0 的机器上覆盖安装：「应用和功能」里只剩一条 KiliKili、版本是新的，安装目录里没有 `flutter_windows.dll` 与 `data\`，桌面 / 开始菜单快捷方式打开的是 Slint 版；③ 卸载干净；④ 便携 zip 解压到任意目录双击 `kilikili.exe` 同样能播放；⑤ exe 在资源管理器里显示应用图标 |
 | SL16 | P0 | macOS 11+ 干净机器（Apple Silicon 与 Intel 各一台）：dmg | 打开 dmg，把 KiliKili 拖进「应用程序」；未签名时首次打开要右键「打开」或 `xattr -dr com.apple.quarantine`，签名并公证后应直接打开。首页出封面，打开一条视频能出画面出声（不要求装 Homebrew 的 mpv）；Dock 图标正确；装过 Flutter 0.1.0 时覆盖后打开的是 Slint 版 |
 | SL17 | P0 | Linux（Ubuntu 24.04 或同代发行版）干净机器：deb / rpm / AppImage / tar.gz | ① `sudo apt install ./KiliKili_linux_<版本>_amd64.deb` 自动拉上 libmpv 等依赖，从应用菜单打开（图标正确），视频能播放；装过 Flutter 0.1.0 的 deb 时按升级处理，`/opt/KiliKili` 下不再有 Flutter 的 `lib/` 与 `data/`；② Fedora 等 rpm 系（libmpv 需 RPM Fusion）`dnf install` 本地包同上；③ 不装任何 mpv 包，`chmod +x` 后直接运行 AppImage，以及解压 tar.gz 后运行 `./AppRun`，都能播放；④ 在 AppImage 里用「分享 → 用浏览器打开」，浏览器正常起来（包里的库不漏给子进程） |
+| SL18 | P2 | 手机与桌面各一遍，`减少动态效果` 开 / 关各看一次 | 弹窗出现动画（#757 第 4 项）：菜单类小弹窗（详情页「⋯」、播放器画质 / 倍速 / 字幕、收藏夹排序、历史页菜单等）淡入并从略小放大到原尺寸；铺满的叠层（确认框、收藏面板、选收藏夹、登录面板、评论发表 / 菜单 / 举报、空间页菜单与对话框等）整块淡入；底部面板（选集、缓存、分组、动态发布附加项、播放列表）从底边升起、遮罩随之变深。开了减少动态效果时都直接出现。关闭仍是直接消失 |
 
 ### 「我的」卡片与工具胶囊（#262）
 

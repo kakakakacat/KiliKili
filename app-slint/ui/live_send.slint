@@ -6,6 +6,7 @@
 // bili_core::live_message::assemble_send、bili_api::live / live_write），这里只摆。
 // 面板贴在直播间底部（宽 ≤ 640，基线同），点面板外面关掉（草稿保留）。
 import { Spinner } from "std-widgets.slint";
+import { FadeIn } from "pop_in.slint";
 
 // 表情面板的一格。
 export struct LiveEmoteCell {
@@ -327,7 +328,7 @@ component SendSheet inherits Rectangle {
 }
 
 // 叠在直播间上的一层：透明遮罩（点了关面板）+ 底部面板。
-export component LiveSendLayer inherits Rectangle {
+export component LiveSendLayer inherits FadeIn {
     TouchArea {
         clicked => {
             LiveSend.close();

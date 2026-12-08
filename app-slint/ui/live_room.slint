@@ -28,6 +28,7 @@ import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { LiveSend, LiveSendLayer } from "live_send.slint";
 import { LiveRank, LiveRankLayer } from "live_rank.slint";
 import { ScrollDirection, ScrollDirectionTracker } from "scroll_direction.slint";
+import { PopIn } from "pop_in.slint";
 
 // 一张醒目留言卡片（#568，基线 `superchat_card.dart` 的 `_build`）。颜色、倒计时、
 // 开始时间都由 Rust 算好（src/live_room/superchat.rs）。
@@ -946,7 +947,7 @@ export component LiveRoomPage inherits Rectangle {
         y: 48px;
         width: 180px;
         height: menu-list.preferred-height;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: #2b2b2bf2;
             clip: true;

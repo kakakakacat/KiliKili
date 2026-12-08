@@ -4,6 +4,7 @@
 
 import { Theme } from "theme.slint";
 import { TextButton } from "history_page.slint";
+import { FadeIn } from "pop_in.slint";
 
 export global Antifraud {
     in property <bool> shown;
@@ -19,7 +20,7 @@ export global Antifraud {
 }
 
 export component AntifraudLayer inherits Rectangle {
-    if Antifraud.shown: Rectangle {
+    if Antifraud.shown: FadeIn {
         background: #00000052;
         TouchArea {
             clicked => {

@@ -34,6 +34,7 @@ import { Episodes, EpisodeBottomSheet } from "episodes.slint";
 import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { CopyPress, TextCopy } from "text_copy.slint";
+import { PopIn } from "pop_in.slint";
 
 // 分 P / 合集里的一行。
 // 离线视频列表的一行（#652，基线 `LocalIntroPanel._buildItem`）。
@@ -297,7 +298,7 @@ component ShareButton inherits ActionItem {
         height: (2 + (DetailFeed.share-system ? 1 : 0) + (DetailFeed.share-login ? 2 : 0)) * 40px + 16px;
         x: root.width - self.width;
         y: root.height;
-        Rectangle {
+        PopIn {
             border-radius: 10px;
             background: Theme.surface-container-highest;
             drop-shadow-blur: 8px;
@@ -560,7 +561,7 @@ component DetailMoreMenu inherits PopupWindow {
     callback refresh();
     width: 160px;
     height: 2 * 40px + 16px;
-    Rectangle {
+    PopIn {
         border-radius: 12px;
         background: Design.panel;
         border-width: 1px;

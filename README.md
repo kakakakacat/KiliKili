@@ -16,13 +16,15 @@
 
 ## 适配平台
 
-| 平台 | 最低系统版本 |
-| --- | --- |
-| Android | 7.0（API 24） |
-| iOS / iPadOS | 15.0 |
-| macOS | 12 Monterey |
-| Windows | 10（64 位） |
-| Linux | glibc 2.38+（实验性，未在真机上测试过） |
+| 平台 | 最低系统版本 | 架构 |
+| --- | --- | --- |
+| Android | 7.0（API 24） | arm64-v8a |
+| iOS / iPadOS | 15.0 | arm64 |
+| macOS | 12 Monterey | Apple Silicon / Intel |
+| Windows | 10（64 位） | x64 |
+| Linux | glibc 2.38+（实验性，未在真机上测试过） | x86_64 |
+
+只支持 64 位，32 位系统与 32 位 Android 机型（armeabi-v7a）不提供安装包。
 
 除 Android 外的安装包都没有开发者签名，装之前要绕过系统拦截，办法写在
 [Release 页](https://github.com/kakakakacat/KiliKili/releases/latest)上。

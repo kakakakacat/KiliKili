@@ -673,7 +673,7 @@ void kk_ios_observe_system_volume(KkVolumeFn fn) {
 // 插帧（#219）：显示刷新驱动、刷新率请求、温控
 // ---------------------------------------------------------------------------
 //
-// 插帧要按屏幕刷新出帧，而且要向系统要帧率（ProMotion 上 45 档要 90 Hz、
+// 插帧要按屏幕刷新出帧，而且要向系统要帧率（ProMotion 上
 // 60 档要 60 或 120 Hz）。iOS 上这只能经 CADisplayLink.preferredFrameRateRange，
 // 所以起一个 display link：每次刷新回调 Rust（催 Slint 画下一帧），顺带报系统
 // 实际给的帧间隔。由 `spikes/slint-ios` 的 SpikeTicker 收来（iPhone 16 Pro Max

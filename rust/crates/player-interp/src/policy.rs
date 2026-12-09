@@ -3,7 +3,7 @@
 //! 规则出自 #211「帧率与播放规则」那张表：
 //!
 //! - **关闭**：直通。
-//! - **45 / 60 FPS**：低于目标的片源重采样到目标；片源达到或超过目标时直通。
+//! - **60 FPS**：低于目标的片源重采样到目标；片源达到或超过目标时直通。
 //! - **跟随屏幕刷新率**：以实际刷新率为目标，实测通过前上限 60
 //!   （[`FOLLOW_CAP_UNVERIFIED`]）。
 //! - **只做能均匀呈现的帧率。** 输出帧率必须是屏幕刷新率的整数分之一（每 k 个
@@ -19,7 +19,6 @@
 pub enum Setting {
     #[default]
     Off,
-    Fps45,
     Fps60,
     /// 跟随屏幕刷新率。上限见 [`FOLLOW_CAP_UNVERIFIED`]。
     FollowDisplay,
@@ -42,14 +41,17 @@ const MAX_DIVISOR: u32 = 4;
 
 impl Setting {
     /// 菜单里的顺序。
-    pub const ALL: [Self; 4] = [Self::Off, Self::Fps45, Self::Fps60, Self::FollowDisplay];
+    ///
+    /// 原先还有 45 档，#219 真机验收后删掉（2026-12-09，仓库所有者）：iPhone
+    /// 的 ProMotion 给不出 45 Hz，系统在 40 / 48（实测也有 30）之间跳，45 / 40
+    /// 都不稳。存过 `"45"` 的按 [`Setting::from_key`] 读成关闭。
+    pub const ALL: [Self; 3] = [Self::Off, Self::Fps60, Self::FollowDisplay];
 
     /// 持久化用的键；改了就读不回旧值，别改。
     #[must_use]
     pub const fn key(self) -> &'static str {
         match self {
             Self::Off => "off",
-            Self::Fps45 => "45",
             Self::Fps60 => "60",
             Self::FollowDisplay => "follow",
         }
@@ -70,7 +72,6 @@ impl Setting {
     pub fn requested_fps(self, display_hz: f32, follow_cap: f32) -> Option<f32> {
         match self {
             Self::Off => None,
-            Self::Fps45 => Some(45.0),
             Self::Fps60 => Some(60.0),
             Self::FollowDisplay => Some(display_hz.min(follow_cap)),
         }
@@ -80,14 +81,13 @@ impl Setting {
     /// `CADisplayLink.preferredFrameRateRange.preferred`）。
     ///
     /// 请求的是**内容帧率**而不是刷新率：系统自己挑一个整数倍的显示模式
-    /// （45 → 90 Hz，60 → 60 或 120 Hz）。「跟随」不请求——它的意思就是
+    /// （60 → 60 或 120 Hz）。「跟随」不请求——它的意思就是
     /// 屏幕现在是多少就用多少，主动改模式反而违背设置的字面意思。系统最终
     /// 给了什么以实测为准（[`decide`] 吃的是实际刷新率）。
     #[must_use]
     pub fn preferred_display_rate(self) -> Option<f32> {
         match self {
             Self::Off | Self::FollowDisplay => None,
-            Self::Fps45 => Some(45.0),
             Self::Fps60 => Some(60.0),
         }
     }
@@ -97,7 +97,7 @@ impl Setting {
     /// 宿主**必须**给出一个速率时（iOS 的 `CADisplayLink.preferredFrameRateRange`：
     /// ProMotion 屏幕没有「系统默认刷新率」可跟，速率就是 App 自己要的）该要多少。
     ///
-    /// - 45 / 60：同 [`Setting::preferred_display_rate`]；
+    /// - 60：同 [`Setting::preferred_display_rate`]；
     /// - 跟随：屏幕最高刷新率与上限取小（实测通过前 120 Hz 屏幕要 60）；
     /// - 关闭：同样按上限要，直通时出帧节奏跟着 mpv 交帧走，速率只是轮询频率。
     #[must_use]
@@ -124,7 +124,7 @@ pub enum DirectReason {
     /// 片源已经达到或超过目标。
     SourceFastEnough,
     /// 目标高于片源，但当前刷新率的约数里没有一个既不超过目标、又高于片源
-    /// （例：60 Hz 屏幕、45 FPS 档、30 fps 片源）。
+    /// （例：30 Hz 屏幕、60 FPS 档、30 fps 片源）。
     DisplayCannotPresent,
     /// 持续掉帧或补帧超时，回退到了原帧率。
     Fallback,
@@ -195,8 +195,9 @@ pub fn decide(
 
 /// 常见显示刷新率。测出来的 vsync 间隔落在其中一个的 ±3% 内就取它，免得
 /// 59.7 / 60.3 这种抖动让档位来回跳。
-const COMMON_RATES: [f32; 12] = [
-    24.0, 30.0, 48.0, 50.0, 60.0, 72.0, 90.0, 96.0, 100.0, 120.0, 144.0, 165.0,
+/// 40 / 80 是 iPhone ProMotion 的档（120 的约数与 2/3）。
+const COMMON_RATES: [f32; 14] = [
+    24.0, 30.0, 40.0, 48.0, 50.0, 60.0, 72.0, 80.0, 90.0, 96.0, 100.0, 120.0, 144.0, 165.0,
 ];
 
 /// 把测得的刷新率吸附到最近的常见值。
@@ -271,6 +272,8 @@ mod tests {
             assert_eq!(Setting::from_key(s.key()), s);
         }
         assert_eq!(Setting::from_key("120"), Setting::Off);
+        // 删掉的 45 档。
+        assert_eq!(Setting::from_key("45"), Setting::Off);
         assert_eq!(Setting::from_key(""), Setting::Off);
     }
 
@@ -295,34 +298,25 @@ mod tests {
     }
 
     #[test]
-    fn forty_five_on_ninety_hz() {
-        let d = decide(Setting::Fps45, Some(30.0), Some(90.0), 60.0, 0);
-        assert_eq!(interp(d), Some((45.0, 2)));
-    }
-
-    #[test]
-    fn forty_five_on_sixty_hz_cannot_present_a_thirty_fps_source() {
-        // 60 的约数里不超过 45 的是 30、20、15，都不高于片源。
+    fn a_display_with_no_usable_divisor_cannot_present() {
+        // 30 Hz 的约数都不高于 30 fps 的片源。
         assert_eq!(
-            decide(Setting::Fps45, Some(30.0), Some(60.0), 60.0, 0),
+            decide(Setting::Fps60, Some(30.0), Some(30.0), 60.0, 0),
             Decision::Direct(DirectReason::DisplayCannotPresent)
         );
     }
 
     #[test]
-    fn forty_five_on_sixty_hz_still_lifts_a_24_fps_source_to_30() {
-        let d = decide(Setting::Fps45, Some(23.976), Some(60.0), 60.0, 0);
-        assert_eq!(interp(d), Some((30.0, 2)));
+    fn sixty_on_forty_hz_draws_every_vsync() {
+        // iPhone 偶尔给 40 Hz：按 40 出，不超过目标。
+        let d = decide(Setting::Fps60, Some(24.0), Some(40.0), 60.0, 0);
+        assert_eq!(interp(d), Some((40.0, 1)));
     }
 
     #[test]
     fn a_source_at_or_above_target_is_direct() {
         assert_eq!(
             decide(Setting::Fps60, Some(59.94), Some(60.0), 60.0, 0),
-            Decision::Direct(DirectReason::SourceFastEnough)
-        );
-        assert_eq!(
-            decide(Setting::Fps45, Some(50.0), Some(90.0), 60.0, 0),
             Decision::Direct(DirectReason::SourceFastEnough)
         );
     }
@@ -413,7 +407,6 @@ mod tests {
 
     #[test]
     fn preferred_rate_is_the_content_rate() {
-        assert_eq!(Setting::Fps45.preferred_display_rate(), Some(45.0));
         assert_eq!(Setting::Fps60.preferred_display_rate(), Some(60.0));
         assert_eq!(Setting::FollowDisplay.preferred_display_rate(), None);
         assert_eq!(Setting::Off.preferred_display_rate(), None);
@@ -421,7 +414,7 @@ mod tests {
 
     #[test]
     fn display_link_rate_always_names_a_rate() {
-        assert_eq!(Setting::Fps45.display_link_rate(120.0, 60.0), 45.0);
+        assert_eq!(Setting::Fps60.display_link_rate(120.0, 60.0), 60.0);
         assert_eq!(Setting::FollowDisplay.display_link_rate(120.0, 60.0), 60.0);
         assert_eq!(
             Setting::FollowDisplay.display_link_rate(120.0, 120.0),

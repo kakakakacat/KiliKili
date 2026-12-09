@@ -1256,14 +1256,27 @@ fn sync_interp_timer(c: &Core) {
 
 /// 平台读数喂给插帧、按档位请求刷新率、刷新播放信息里的帧率。
 fn interp_tick(c: &mut Core) {
-    c.interp.set_display_refresh(interp::platform_refresh_hz());
+    let platform_hz = interp::platform_refresh_hz();
+    c.interp.set_display_refresh(platform_hz);
     if let Some(thermal) = interp::platform_thermal() {
         c.interp.set_thermal(thermal);
     }
     sync_interp_platform(c);
+    let status = c.interp.status();
+    // `KK_INTERP_LOG=1`：每秒打一行插帧状态，真机排查节奏用（iOS 由
+    // `devicectl device process launch --console` 带环境变量启动后看）。
+    crate::ui_local::ui_local! {
+        static LOG: bool = std::env::var_os("KK_INTERP_LOG").is_some();
+    }
+    if LOG.with(|l| *l) && status.setting != player_interp::Setting::Off {
+        eprintln!(
+            "[interp] {} | 平台刷新率 {platform_hz:?} | {status:?}",
+            interp::status_text(&status)
+        );
+    }
     if let Some(app) = ui(c) {
         app.global::<Player>()
-            .set_interp_status(interp::status_text(&c.interp.status()).into());
+            .set_interp_status(interp::status_text(&status).into());
     }
 }
 
@@ -1282,6 +1295,10 @@ fn sync_interp_platform(c: &Core) {
 #[cfg(target_os = "ios")]
 pub fn display_tick() {
     with_core(|c| {
+        c.interp.on_display_tick();
+        // 每帧喂一次刷新率：crate 的去抖按次数算，每秒喂一次（`interp_tick`）
+        // 要半分钟才认得出新刷新率。
+        c.interp.set_display_refresh(interp::platform_refresh_hz());
         if c.interp.wants_vsync() {
             redraw(c);
         }
@@ -1730,7 +1747,11 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                 slint::RenderingState::AfterRendering => {
                     probe_after_rendering(&loader, &weak);
                     // 插帧（#219）的输出节奏跟屏幕刷新走：在播时每个 vsync 都画。
-                    if with_core(|c| c.interp.wants_vsync()) == Some(true)
+                    // iOS 除外：节奏交给 display link（`display_tick`）。这里再连续
+                    // 重画会按 ProMotion 的 120 Hz 出帧，而 crate 按 display link
+                    // 的 60 Hz 算节奏，60 档实测出到 90–110 张/秒。
+                    if cfg!(not(target_os = "ios"))
+                        && with_core(|c| c.interp.wants_vsync()) == Some(true)
                         && let Some(app) = weak.upgrade()
                     {
                         app.window().request_redraw();
@@ -1831,6 +1852,7 @@ fn probe_after_rendering(
     write_probe(loader, weak, &path);
 }
 
+#[cfg(not(target_os = "ios"))]
 fn write_probe(
     loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
     weak: &slint::Weak<AppWindow>,

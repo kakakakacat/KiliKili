@@ -57,6 +57,16 @@ pub(super) struct InterpHost {
     video: (i32, i32),
     /// 渲染出错只打一次日志，免得每个 vsync 刷屏。
     error_logged: bool,
+    /// iOS：上一帧之后 display link 来过（`on_display_tick`）。iOS 上 mpv 交帧、
+    /// 弹幕动画等也会催 Slint 重画，屏幕又是 120 Hz，所以画的次数比 display
+    /// link 多；只有 display link 之后的那一次算一个 vsync，其余是重复帧。
+    tick_pending: bool,
+    /// 上一个 vsync 的路线与合成时刻（mpv 时钟）。重复帧沿用它们：同一对、
+    /// 同一相位，不推进节奏，也不算进回退控制器的帧间隔与耗时。
+    last_plan: Option<Plan>,
+    vsync_now: i64,
+    /// 这一帧是重复帧。
+    repeat: bool,
 }
 
 impl InterpHost {
@@ -73,6 +83,10 @@ impl InterpHost {
             pip: false,
             video: (0, 0),
             error_logged: false,
+            tick_pending: false,
+            last_plan: None,
+            vsync_now: 0,
+            repeat: false,
         }
     }
 
@@ -187,8 +201,28 @@ impl InterpHost {
         self.gl = GlState::Detached;
     }
 
+    /// iOS 的 display link 刷新了一次：下一次重画算一个 vsync。
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    pub(super) fn on_display_tick(&mut self) {
+        self.tick_pending = true;
+    }
+
     /// 每个 vsync 开头：喂 mpv 读数、定这一帧走哪条路。
     pub(super) fn begin(&mut self, player: &MpvPlayer) -> Plan {
+        // iOS 由 display link 定节奏（见 `tick_pending`）；它停着（不在插帧）
+        // 时没有 tick，每次重画照常算。
+        let paced = cfg!(target_os = "ios") && self.wants_vsync();
+        if !paced {
+            self.last_plan = None;
+        }
+        self.repeat = false;
+        if paced
+            && !std::mem::take(&mut self.tick_pending)
+            && let Some(plan) = self.last_plan
+        {
+            self.repeat = true;
+            return plan;
+        }
         if let Some((w, h)) = player.video_size() {
             self.video = (
                 i32::try_from(w).unwrap_or(i32::MAX),
@@ -197,7 +231,11 @@ impl InterpHost {
         }
         self.engine.set_source_fps_hint(player.container_fps());
         let wall_us = i64::try_from(self.clock.elapsed().as_micros()).unwrap_or(i64::MAX);
-        self.engine.begin_vsync(wall_us)
+        let plan = self.engine.begin_vsync(wall_us);
+        if paced {
+            self.last_plan = Some(plan);
+        }
+        plan
     }
 
     /// 直通时 mpv 交了一张新帧：只记时间戳，用来估源帧率。
@@ -226,6 +264,9 @@ impl InterpHost {
         );
         let direct = || render.render(fbo.unsigned_abs(), size.0, size.1, loader);
         let now = render.time_us();
+        // 重复帧按上一个 vsync 的时刻合成，出的是同一张画面。
+        let present_now = if self.repeat { self.vsync_now } else { now };
+        self.vsync_now = present_now;
         for _ in 0..MAX_SOURCES_PER_VSYNC {
             if !render.has_new_frame() {
                 break;
@@ -252,7 +293,7 @@ impl InterpHost {
             )?;
             self.engine.commit_source(target, info.target_time, now);
         }
-        match self.engine.present(fbo, out, now) {
+        match self.engine.present(fbo, out, present_now) {
             Presented::Frame => Ok(()),
             // 环还空着（刚从直通切过来）：照直通画，不黑屏。
             Presented::Nothing => direct(),
@@ -261,8 +302,10 @@ impl InterpHost {
 
     /// 每个 vsync 结尾：把这一帧插帧段的耗时交给回退控制器，延迟变了就设给 mpv。
     pub(super) fn end(&mut self, cost: Duration, player: &MpvPlayer) {
-        self.engine
-            .end_vsync(i64::try_from(cost.as_micros()).unwrap_or(i64::MAX));
+        if !self.repeat {
+            self.engine
+                .end_vsync(i64::try_from(cost.as_micros()).unwrap_or(i64::MAX));
+        }
         if let Some(delay_us) = self.engine.take_av_delay_change() {
             if delay_us != self.applied_delay_us {
                 apply_delay(player, delay_us);
@@ -288,7 +331,6 @@ fn apply_delay(player: &MpvPlayer, delay_us: i64) {
 pub(super) fn label(setting: Setting) -> &'static str {
     match setting {
         Setting::Off => "关闭",
-        Setting::Fps45 => "45 FPS",
         Setting::Fps60 => "60 FPS",
         Setting::FollowDisplay => "跟随屏幕刷新率",
     }
@@ -298,7 +340,6 @@ pub(super) fn label(setting: Setting) -> &'static str {
 pub(super) fn short_label(setting: Setting) -> &'static str {
     match setting {
         Setting::Off => "",
-        Setting::Fps45 => "45",
         Setting::Fps60 => "60",
         Setting::FollowDisplay => "跟随",
     }

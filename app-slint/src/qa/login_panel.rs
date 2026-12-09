@@ -15,6 +15,8 @@ slint::slint! {
     export { Theme } from "../../ui/theme.slint";
 
     export component LoginTestWindow inherits Window {
+        public function clear-input-focus() { neutral.focus(); }
+        neutral := FocusScope { }
         width: 390px;
         height: 800px;
         in-out property <bool> dark;
@@ -137,15 +139,10 @@ fn short_viewport_keeps_focused_password_in_scroll_area() {
 
     app.set_available_height(225.);
     advance(20);
-    let fields: Vec<_> =
-        i_slint_backend_testing::ElementHandle::find_by_element_type_name(&app, "PillInput")
-            .collect();
-    assert_eq!(fields.len(), 2);
-    let password = &fields[1];
-    assert!(password.absolute_position().y >= 143.);
-    assert!(password.absolute_position().y + password.size().height <= 225.1);
-    // 可用高度仅 225，密码框会自动滚到 179..225 内。
-    super::click(app.window(), 140., 202.);
+    // 先移开焦点，再点击只有自动滚动后才属于密码框的位置；
+    // 没滚动时这里是两框之间的空隙，不能靠原有焦点让输入断言误过。
+    app.invoke_clear_input_focus();
+    super::click(app.window(), 140., 190.);
     type_text(&app, "x");
     assert!(app.global::<Login>().get_password().contains('x'));
     assert!(app.global::<Login>().get_username().is_empty());

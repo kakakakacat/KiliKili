@@ -562,6 +562,22 @@ pub fn cast_target() -> Option<CastTarget> {
     .flatten()
 }
 
+/// 发弹幕要的（#766）：在播的 cid、BV 号与此刻的进度（毫秒）。离线播放时
+/// BV 号为 `None`（由调用方从离线条目补）；直播或还没开播时整个为 `None`。
+pub fn shoot_target() -> Option<(i64, Option<String>, u64)> {
+    with_core(|c| {
+        if c.live || c.plan.is_none() {
+            return None;
+        }
+        Some((
+            c.playing_cid,
+            c.target.as_ref().map(|(b, _)| b.clone()),
+            c.position_ms,
+        ))
+    })
+    .flatten()
+}
+
 /// 暂停本机播放（进投屏页时，基线 `didPushNext` 同样暂停）。已暂停或没在
 /// 播时什么也不做。
 pub fn pause() {

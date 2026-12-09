@@ -26,6 +26,7 @@ import { VideoCard } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Nav } from "nav.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
+import { DanmakuSend, DanmakuSendLayer } from "danmaku_send.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 import { FavPanelLayer, FavPanel } from "fav_panel.slint";
@@ -1762,6 +1763,12 @@ export component DetailPage inherits Rectangle {
 
             // 评论写操作的面板（#386）：发评论、菜单、举报，叠在正文最上层。
             if !Player.fullscreen: ReplyWriteLayer {
+                width: body.width;
+                height: body.height;
+            }
+
+            // 发弹幕面板（#766）：全屏时也在（基线顶栏的「发弹幕」全屏照样能点）。
+            if DanmakuSend.open: DanmakuSendLayer {
                 width: body.width;
                 height: body.height;
             }

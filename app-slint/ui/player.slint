@@ -521,10 +521,14 @@ export component VideoPlayer inherits Rectangle {
                 Danmaku.toggle();
                 return accept;
             }
-            // 回车跳过最早的那条手动跳过提示（基线 `onSkipSegment`；基线没有
-            // 提示时回车是发弹幕，Slint 还没有发弹幕）。
+            // 回车跳过最早的那条手动跳过提示（基线 `onSkipSegment`）；没有提示时
+            // 是发弹幕（基线 `onSendDanmaku`，#766）。直播间的回车不在这一片。
             if event.text == Key.Return && Sponsor.prompts.length > 0 {
                 Sponsor.prompt-skip(Sponsor.prompts[Sponsor.prompts.length - 1].id);
+                return accept;
+            }
+            if event.text == Key.Return && !Player.live {
+                Danmaku.send();
                 return accept;
             }
             if event.text == "f" || event.text == "F" {
@@ -650,8 +654,7 @@ export component VideoPlayer inherits Rectangle {
                 horizontal-stretch: 1;
             }
 
-            // 发弹幕（#757 第 29 项，基线顶栏「发弹幕」）：视频发弹幕还没迁移，
-            // 未登录提示「账号未登录」，已登录提示未迁移。
+            // 发弹幕（#757 第 29 项放的入口，#766 接上面板，基线顶栏「发弹幕」）。
             if Player.phase == PlayerPhase.ready && !Player.live: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/comment.svg");

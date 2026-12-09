@@ -272,6 +272,19 @@ fn open() {
     reload();
 }
 
+/// 主账号是不是大会员（发弹幕的渐变彩色用，#766）。与基线 `Accounts.isMainVip`
+/// 一样读本地的用户信息缓存，判定在 `bili_domain::danmaku_send::is_vip`。
+pub fn main_vip() -> bool {
+    with_state(|s| {
+        s.session.main_account().is_some()
+            && s.store
+                .get::<String>(USER_CACHE_KEY)
+                .and_then(|j| bili_api::user::parse_user_info_cache(&j))
+                .is_some_and(|info| bili_domain::danmaku_send::is_vip(info.vip_status))
+    })
+    .unwrap_or(false)
+}
+
 /// 登录、登出、登录失效之后调：下次露面时按新账号取；正开着就立刻取。
 pub fn account_changed() {
     let showing = window().is_some_and(|app| app.get_page() == MINE_PAGE);

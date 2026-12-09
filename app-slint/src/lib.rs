@@ -128,6 +128,8 @@
 //!   `space_tabs`）`space-tabs-open=g-i|-toggle=g|-group-more=g|-click=n|-more|-shop-more`。
 //!   音频页（#653）：`audio=<oid>[-<itemType>[-<cid>[-<来源>]]]` 打开，`audio-list|-pick=n|-order=n|-settings|
 //!   -repeat=n|-speed=x|-volume=x|-next|-prev|-toggle|-seek=比例|-end`，见 `audio::debug_run`。
+//!   视频发弹幕（#766）：`dm-send`、`dm-send-show`、`dm-send-style`、`dm-send-text=文本`、
+//!   `dm-send-picker`、`dm-send-close`，见 `danmaku_send`。
 //!   另有 `key=组合键`：模拟按键，验快捷键（#347），例 `key=ctrl+f`、`key=f11`、
 //!   `key=alt+left`、`key=right`、`key=/`。
 //! - `KK_WINDOW_SIZE=w,h`：窗口的逻辑尺寸，验窄屏布局用（例：手机竖屏
@@ -193,6 +195,7 @@ mod cast;
 mod covers;
 mod credentials;
 mod danmaku;
+mod danmaku_send;
 mod detail;
 mod disk_cache;
 mod download;
@@ -433,6 +436,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     player::install(&app, rt.handle().clone(), session.clone(), store.clone());
     cast::install(&app, rt.handle().clone(), session.clone());
     danmaku::install(&app, rt.handle().clone(), session.clone());
+    danmaku_send::install(&app, rt.handle().clone(), session.clone());
     sponsor::install(&app, rt.handle().clone(), store.clone());
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
@@ -672,6 +676,8 @@ fn schedule_nav(app: &AppWindow) {
                 if let Ok(id) = id.parse() {
                     live_room::open_live_room(id);
                 }
+            } else if danmaku_send::debug_run(&action) {
+                // 视频发弹幕面板（#766），见 `danmaku_send::debug_run`。
             } else if video_actions::debug_run(&action) {
                 // 视频详情页的点赞 / 投币 / 三连（#757），见 `video_actions::debug_run`。
             } else if audio::debug_run(&action) {

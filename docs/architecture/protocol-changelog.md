@@ -335,3 +335,16 @@ csrf 在查询串。与基线不同的一处：multipart 的文件名是固定�
 表单里），不感兴趣落 `recommend`，其余落主账号。与基线不同的两处：发弹幕的
 体从 dio `FormData`（multipart）改成 urlencoded 表单，字段不变；无调用点的
 `/liveact/user_silent` 删掉没迁。都没有登录态真机验证。
+
+
+## 2026-12-09：视频发弹幕迁入 Rust（#766）
+
+`/x/v2/dm/post`（基线 `DanmakuHttp.shootDanmaku`）搬到
+`bili_api::danmaku_send`，urlencoded 表单、Cookie 鉴权、`csrf` 在表单末尾，
+落主账号（接口表里没有这条）。字段与顺序同基线：`type oid msg mode bvid
+progress color fontsize rnd colorful checkbox_type csrf`，值为空的键不出现；
+渐变彩色时 `color=16777215`、`colorful=60001` 等取值规则在
+`bili_domain::danmaku_send`。与基线不同的一处：UP 主在自己的视频里勾了「带
+UP 身份标识」时多带 `checkbox_type=4`（基线有参数、没有调用点），不勾时与
+基线逐字段一致；`data` 为 `null` 时按成功处理（基线会抛）。没有登录态真机
+验证。

@@ -145,6 +145,7 @@ fn push(entry: Entry) {
 fn set_page(p: i32) {
     // 离开详情页就停播，不留声音（#373）。
     if p != VIDEO_PAGE {
+        crate::danmaku_send::leave();
         crate::detail::leave();
     }
     // 离开直播间同样停播（#566）。
@@ -367,6 +368,10 @@ pub fn back() {
     }
     // 新版本弹框（#627），叠在所有页面上面。
     if crate::update_dialog::close_top() {
+        return;
+    }
+    // 视频发弹幕面板与它的取色框（#766）。
+    if crate::danmaku_send::close_top() {
         return;
     }
     // 直播间的切换路线面板与「未开播」框（#566）。

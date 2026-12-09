@@ -27,7 +27,9 @@ const STABLE_VSYNCS: u32 = 30;
 const FIRST_SAMPLES: usize = 10;
 
 /// 一个读数的去抖：第一个值直接采纳，之后的新值要连续 [`STABLE_VSYNCS`] 次
-/// 相同才采纳。
+/// 相同才采纳。读数先吸附到常见刷新率再比：iOS display link 的帧间隔在
+/// 59.9946 / 59.9952 Hz 之间抖，按原值比永远凑不够连续次数，新刷新率就一直
+/// 采纳不了（#219 真机日志：切到 60 档后仍按 40 Hz 算）。
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Debounced {
     accepted: Option<f32>,
@@ -42,6 +44,7 @@ impl Debounced {
             *self = Self::default();
             return;
         };
+        let value = policy::snap_refresh_rate(value);
         if self.accepted.is_none() || self.accepted == Some(value) {
             self.accepted = Some(value);
             self.candidate = None;
@@ -151,6 +154,22 @@ mod tests {
             *wall += dt;
             m.on_vsync(*wall);
         }
+    }
+
+    #[test]
+    fn jittery_platform_readings_still_switch() {
+        // iOS display link：40 Hz 采纳后切到 60，读数在 59.9946 / 59.9952 抖。
+        let mut d = Debounced::default();
+        d.feed(Some(39.9964));
+        assert_eq!(d.value(), Some(40.0));
+        for i in 0..STABLE_VSYNCS {
+            d.feed(Some(if i % 2 == 0 { 59.994_6 } else { 59.995_2 }));
+        }
+        assert_eq!(d.value(), Some(60.0));
+        // 零星的 30 Hz 帧不让它跳走。
+        d.feed(Some(29.997));
+        d.feed(Some(59.9946));
+        assert_eq!(d.value(), Some(60.0));
     }
 
     #[test]

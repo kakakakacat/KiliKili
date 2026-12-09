@@ -1330,6 +1330,55 @@ export component DetailPage inherits Rectangle {
         if tab == 1 {
             ReplyFeed.activate();
         }
+        root.switch-scroll();
+    }
+
+    // 简介、评论各记各的滚动深度（基线 `NestedScrollView` + `TabBarView`：头部
+    // 共用，标签栏吸顶之后每页有自己的滚动位置）。两页共用同一个 ScrollView，
+    // 不记的话切过去会停在上一页滚到的深度。只记「吸顶之后」多滚的那段：没吸顶
+    // 时头部还露着，两页都从头部这个位置接着看。
+    property <[length]> tab-depth: [0px, 0px];
+    // 上一次滚动位置属于哪一页（`changed tab` 拿不到旧值）。
+    property <int> scroll-tab: tab;
+    // 切页后要停到的深度。新页的内容（评论图片、折叠的简介）可能下一帧才长到
+    // 够高，这段时间里内容高度每变一次就再对一次，计时器到点后放手。
+    property <length> restore-depth: -1px;
+    function pin-depth() -> length {
+        return wide ? main-content.y + wide-tab-anchor.y
+            : intro-col.y + narrow-tab-anchor.y - (root.portrait-player ? narrow-fold.collapsed-height : 0px);
+    }
+    function apply-depth(depth: length) {
+        if wide {
+            main-col.content-y = -clamp(depth, 0px, max(0px, main-col.content-height - main-col.visible-height));
+        } else {
+            single.content-y = -clamp(depth, 0px, max(0px, single.content-height - single.visible-height));
+        }
+    }
+    function switch-scroll() {
+        if tab == scroll-tab {
+            return;
+        }
+        let depth = wide ? -main-col.content-y : -single.content-y;
+        let pin = root.pin-depth();
+        root.tab-depth[scroll-tab] = max(0px, depth - pin);
+        root.scroll-tab = tab;
+        root.restore-depth = depth < pin ? depth : pin + root.tab-depth[tab];
+        root.apply-depth(root.restore-depth);
+        restore-timer.running = false;
+        restore-timer.running = true;
+    }
+    function follow-restore() {
+        if restore-depth >= 0px {
+            root.apply-depth(restore-depth);
+        }
+    }
+    restore-timer := Timer {
+        interval: 400ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.restore-depth = -1px;
+        }
     }
     // 正文左右滑动切「简介 / 评论」（基线 `TabBarView`）。没有评论标签
     //（离线、关了评论）时不接手势。
@@ -1365,6 +1414,8 @@ export component DetailPage inherits Rectangle {
     // 换视频时回到顶部（Rust 每打开一条加一）。
     in property <int> scroll-token;
     changed scroll-token => {
+        root.tab-depth = [0px, 0px];
+        root.restore-depth = -1px;
         if wide {
             main-col.content-y = 0;
             side-col.content-y = 0;
@@ -1515,6 +1566,7 @@ export component DetailPage inherits Rectangle {
                                 root.maybe-more(self.content-y, self.visible-height, self.content-height);
                             }
                             changed content-height => {
+                                root.follow-restore();
                                 root.maybe-more(self.content-y, self.visible-height, self.content-height);
                             }
                         }
@@ -1618,6 +1670,7 @@ export component DetailPage inherits Rectangle {
                             root.maybe-more(self.content-y, self.visible-height, self.content-height);
                         }
                         changed content-height => {
+                            root.follow-restore();
                             root.maybe-more(self.content-y, self.visible-height, self.content-height);
                         }
                     }

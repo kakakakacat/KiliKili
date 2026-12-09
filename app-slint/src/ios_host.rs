@@ -58,6 +58,10 @@ unsafe extern "C" {
     fn kk_ios_set_system_volume(volume: f32);
     fn kk_ios_observe_system_volume(f: extern "C" fn(f32));
 
+    fn kk_ios_displaylink_set(rate: f32, tick: extern "C" fn(f64));
+    fn kk_ios_screen_max_fps() -> c_int;
+    fn kk_ios_thermal_state() -> c_int;
+
     fn kk_ios_pick(
         images: c_int,
         multiple: c_int,
@@ -217,6 +221,55 @@ extern "C" fn on_pip_active(active: c_int) {
             enter_background();
         }
     }
+}
+
+// ------------------------------------------------------------------ 插帧（#219）
+
+crate::ui_local::ui_local! {
+    /// display link 最近一次报的帧间隔（秒），0 = 还没有。只在主线程上碰。
+    static LINK_INTERVAL: Cell<f64> = const { Cell::new(0.0) };
+    /// 上一次设给 display link 的速率（`None` = 停着），没变就不再调。
+    static LINK_RATE: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
+/// 起停插帧用的 `CADisplayLink`：`Some(速率)` 起（或改速率），`None` 停。
+/// 速率由 `player_interp::Setting::display_link_rate` 算；ProMotion 还要
+/// Info.plist 的 `CADisableMinimumFrameDurationOnPhone`（`ios/project.yml`）。
+pub fn set_display_link(rate: Option<f32>) {
+    let key = rate.map(f32::to_bits);
+    if LINK_RATE.with(Cell::get) == key {
+        return;
+    }
+    LINK_RATE.with(|r| r.set(key));
+    if rate.is_none() {
+        LINK_INTERVAL.with(|i| i.set(0.0));
+    }
+    // SAFETY: 主线程上调用；回调是 'static 的 extern "C" fn。
+    unsafe { kk_ios_displaylink_set(rate.unwrap_or(0.0), on_display_tick) };
+}
+
+/// display link 的实际刷新率（系统最终给的，不一定是请求的）。停着时 `None`。
+pub fn display_link_hz() -> Option<f32> {
+    let interval = LINK_INTERVAL.with(Cell::get);
+    (interval > 0.0).then(|| (1.0 / interval) as f32)
+}
+
+/// 屏幕的最高刷新率（ProMotion 机型 120）。
+pub fn screen_max_fps() -> f32 {
+    // SAFETY: 只读 UIScreen。
+    unsafe { kk_ios_screen_max_fps() as f32 }
+}
+
+/// `ProcessInfo.thermalState` 的原始值（换算在
+/// `player_interp::Thermal::from_ios_state`）。
+pub fn thermal_state() -> i32 {
+    // SAFETY: 只读 NSProcessInfo。
+    unsafe { kk_ios_thermal_state() }
+}
+
+extern "C" fn on_display_tick(interval: f64) {
+    LINK_INTERVAL.with(|i| i.set(interval));
+    crate::player::display_tick();
 }
 
 // ------------------------------------------------------------------ 剪贴板、分享、相册

@@ -58,6 +58,12 @@ export global Player {
     // 实时超分（#633）：档位名由 Rust 给，生效条件在 `bili_domain::player_upscale`。
     in property <[string]> upscale-labels;
     in property <int> upscale-index: -1;
+    // 插帧（#219）：档位名、按钮上的短名、「目标 60 FPS · 当前 30 FPS」都由
+    // Rust 给，插不插、插到多少在 `player_interp`。状态为空串时不显示。
+    in property <[string]> interp-labels;
+    in property <int> interp-index: -1;
+    in property <string> interp-short;
+    in property <string> interp-status;
     // 直播模式（#566）：没有进度条、时间、倍速、选集、空降助手、投屏；底栏多
     // 一个刷新，顶栏「⋮」里是切换路线。画质菜单的当前项文字由直播间给
     // （服务端实际给的档位不一定在可选表里）。
@@ -91,6 +97,7 @@ export global Player {
     callback toggle-fullscreen();
     callback select-speed(int);
     callback select-upscale(int);
+    callback select-interp(int);
     // `,` / `.` 换到相邻档位（基线 player_focus.dart）：负数减速。
     callback step-speed(int);
     // 长按画面开始 / 松开（基线 `setLongPressStatus`）；只在播放中生效，Rust 判。
@@ -372,7 +379,7 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
-    // 播放器菜单（倍速、画质、超分、字幕、片段、直播路线）开着时 5 秒无操作
+    // 播放器菜单（倍速、画质、超分、插帧、字幕、片段、直播路线）开着时 5 秒无操作
     // 自动收起（#757 第 28 项）；打开、在列表里拖动都重新计时，点选项时菜单
     // 自己关。
     menu-idle := Timer {
@@ -383,6 +390,7 @@ export component VideoPlayer inherits Rectangle {
             speed-popup.close();
             quality-popup.close();
             upscale-popup.close();
+            interp-popup.close();
             subtitle-popup.close();
             sponsor-popup.close();
             live-menu.close();
@@ -892,6 +900,16 @@ export component VideoPlayer inherits Rectangle {
                         }
                     }
 
+                    // 插帧（#219）。关闭时写「插帧」，否则写当前档位。直播也能用：
+                    // 直播流多是 30 fps，正是要补的那一类。
+                    if Player.interp-labels.length > 0 && !root.narrow: TextButton {
+                        text: Player.interp-short != "" ? "插帧·" + Player.interp-short : "插帧";
+                        clicked => {
+                            interp-popup.show();
+                            root.menu-opened();
+                        }
+                    }
+
                     // 字幕（#652，离线播放的本地字幕）。
                     if Player.subtitles.length > 0 && !Player.live && !root.narrow: TextButton {
                         text: "字幕";
@@ -1073,6 +1091,61 @@ export component VideoPlayer inherits Rectangle {
                     width: parent.width - 32px;
                     height: 56px;
                     text: "画面需要放大时才生效。标准、增强很吃显卡，低端设备可能掉帧、发热。";
+                    font-size: 11px;
+                    wrap: word-wrap;
+                    color: #ffffffaa;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // 插帧菜单（#219）：四档一列，当前档高亮；开着时第一行是实际帧率，
+    // 底下一行说明代价（档位由用户自己选，不按机型限制，#219 产品决定）。
+    interp-popup := PopupWindow {
+        x: root.width - self.width - 80px;
+        y: max(8px, root.height - self.height - 80px);
+        width: 240px;
+        height: min(Player.interp-labels.length * 32px + (Player.interp-status != "" ? 32px : 0px) + 88px, root.height - 16px);
+        PopIn {
+            border-radius: 10px;
+            background: #000000dd;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                if Player.interp-status != "": Text {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    height: 32px;
+                    text: Player.interp-status;
+                    font-size: 12px;
+                    overflow: elide;
+                    color: #ffffffcc;
+                    vertical-alignment: center;
+                }
+                for label[i] in Player.interp-labels: Rectangle {
+                    height: 32px;
+                    background: interp-row.has-hover ? #ffffff22 : transparent;
+                    Text {
+                        x: 16px;
+                        text: label;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        color: i == Player.interp-index ? #fb7299 : white;
+                    }
+
+                    interp-row := TouchArea {
+                        clicked => {
+                            Player.select-interp(i);
+                        }
+                    }
+                }
+                Text {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    height: 72px;
+                    text: "把低帧率视频补到更高帧率，画面更顺滑。很吃显卡，会更耗电、发热；跑不动时自动回到原帧率。";
                     font-size: 11px;
                     wrap: word-wrap;
                     color: #ffffffaa;

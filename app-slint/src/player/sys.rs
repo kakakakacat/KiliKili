@@ -93,7 +93,26 @@ pub mod render_param {
     pub const OPENGL_INIT_PARAMS: c_int = 2;
     pub const OPENGL_FBO: c_int = 3;
     pub const FLIP_Y: c_int = 4;
+    pub const NEXT_FRAME_INFO: c_int = 11;
     pub const BLOCK_FOR_TARGET_TIME: c_int = 12;
+}
+
+/// `mpv_render_frame_info`（render.h）。`NEXT_FRAME_INFO` 经
+/// `mpv_render_context_get_info` 取回，说的是**下一张**要画的帧（插帧 #219
+/// 拿它的 `target_time` 排源帧）。
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MpvRenderFrameInfo {
+    pub flags: u64,
+    /// render.h 说与 `mpv_get_time_us` 同为微秒；mpv 0.37 起实测是纳秒。
+    /// 量级由 `player_interp::sched::normalize_target_time` 判，这里原样交。
+    pub target_time: i64,
+}
+
+/// `mpv_render_frame_info_flag`。
+pub mod frame_info {
+    /// 重画（暂停中改参数之类），不是新的一帧。
+    pub const REDRAW: u64 = 1 << 1;
 }
 
 /// `mpv_render_context_update` 的返回位：有新帧要画。
@@ -120,6 +139,8 @@ type FnRenderContextRender =
     unsafe extern "C" fn(*mut MpvRenderContext, *mut MpvRenderParam) -> c_int;
 type FnRenderContextUpdate = unsafe extern "C" fn(*mut MpvRenderContext) -> u64;
 type FnRenderContextFree = unsafe extern "C" fn(*mut MpvRenderContext);
+type FnRenderContextGetInfo = unsafe extern "C" fn(*mut MpvRenderContext, MpvRenderParam) -> c_int;
+type FnGetTimeUs = unsafe extern "C" fn(*mut MpvHandle) -> i64;
 pub type RenderUpdateFn = unsafe extern "C" fn(*mut c_void);
 type FnRenderContextSetUpdateCallback =
     unsafe extern "C" fn(*mut MpvRenderContext, Option<RenderUpdateFn>, *mut c_void);
@@ -143,6 +164,8 @@ pub struct MpvLib {
     pub render_context_update: FnRenderContextUpdate,
     pub render_context_free: FnRenderContextFree,
     pub render_context_set_update_callback: FnRenderContextSetUpdateCallback,
+    pub render_context_get_info: FnRenderContextGetInfo,
+    pub get_time_us: FnGetTimeUs,
     /// 必须活到最后一个函数指针不再被调用为止。
     _lib: libloading::Library,
     pub path: String,
@@ -252,6 +275,8 @@ impl MpvLib {
             render_context_update: sym!("mpv_render_context_update"),
             render_context_free: sym!("mpv_render_context_free"),
             render_context_set_update_callback: sym!("mpv_render_context_set_update_callback"),
+            render_context_get_info: sym!("mpv_render_context_get_info"),
+            get_time_us: sym!("mpv_get_time_us"),
             _lib: lib,
             path,
         })

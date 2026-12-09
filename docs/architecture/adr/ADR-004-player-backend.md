@@ -171,3 +171,9 @@ RSS、音画同步）。2026-11-24 在 macOS、iOS 与一台 Android 低端机�
   它额外要的平台胶水——Android `ANativeWindow_setFrameRate` 与刷新率回调、iOS 用
   CADisplayLink 驱动出帧并在 Info.plist 开 ProMotion、两端的温控读数——记在
   `docs/m0/spikes/2026-11-24-interp-219.md`，不改变上面决策三那张表。
+  产品里的接线（`app-slint/src/player/interp.rs`）：插帧的合成画进上一条说的那张
+  自有纹理（iOS 是 IOSurface 目标），所以 `flip_y = false` 不变；源帧槽建在 mpv 渲染用
+  的同一个 GL 上下文上（桌面 / Android 借 Slint 的，iOS 是 mpv 自己的 EAGLContext）。
+  设置为「关闭」时整层不参与出帧，仍是「mpv 报新帧才画」；开着且在播时桌面 / Android
+  在 `AfterRendering` 里连续请求重画，iOS 由 display link 的回调请求，节奏才是向系统要的
+  那个刷新率。

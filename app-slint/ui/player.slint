@@ -289,6 +289,8 @@ export component VideoPlayer inherits Rectangle {
     callback listen-audio();
     // 竖屏详情的滚动头部裁剪画面；播放器纹理保留展开尺寸。
     in property <length> surface-height: root.height;
+    // 取流 / 缓冲时的「加载中…」。详情页自己画（#757 第 32 项）时置 false。
+    in property <bool> loading-indicator: true;
 
     background: black;
     forward-focus: keys;
@@ -540,7 +542,8 @@ export component VideoPlayer inherits Rectangle {
     }
 
     // ---- 加载 / 错误态 ----
-    if Player.phase == PlayerPhase.loading || (Player.phase == PlayerPhase.ready && Player.buffering): Text {
+    // 详情页关掉这层、自己画一个从进页一直转到出首帧的圈（#757 第 32 项）。
+    if root.loading-indicator && (Player.phase == PlayerPhase.loading || (Player.phase == PlayerPhase.ready && Player.buffering)): Text {
         text: "加载中…";
         color: white;
         font-size: 16px;

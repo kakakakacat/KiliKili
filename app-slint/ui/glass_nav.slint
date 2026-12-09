@@ -55,7 +55,7 @@ export component GlassNavBar inherits Rectangle {
     property <length> item-w: (self.width - 2 * self.pad - (self.items.length - 1) * self.gap) / self.items.length;
     property <length> item-h: compact ? 48px : 44px;
     property <length> icon-size: compact ? 20px : 18px;
-    property <color> on-color: Design.dark ? Design.accent : #A82050;
+    property <color> on-color: Design.accent;
     property <color> off-color: Design.dark ? Design.text-secondary : #44444E;
 
     width: min(compact ? 342px : 404px, max(0px, available-width - 16px));
@@ -67,7 +67,7 @@ export component GlassNavBar inherits Rectangle {
     background: solid ? (Design.dark ? Design.panel.with-alpha(0.96) : #FFFFFFF5)
         : (Design.dark ? Design.panel.with-alpha(0.18) : #FFFFFF2E);
     border-width: 1px;
-    border-color: Design.dark ? #FFFFFF24 : #FFFFFFB8;
+    border-color: Design.glass-edge;
     drop-shadow-color: #2013222E;
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 8px;
@@ -250,7 +250,7 @@ export component SideNavBar inherits Rectangle {
     callback history();
     callback messages();
 
-    background: Design.panel;
+    background: Design.glass-surface;
     Rectangle {
         x: parent.width - self.width;
         width: 1px;

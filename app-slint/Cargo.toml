@@ -7,6 +7,9 @@
 # 这个 crate 只放「宿主」该放的东西：界面、平台调用、把 Rust 结果搬到 UI 线程。
 # 排序、过滤、阈值、格式化一律调 `bili-core` / `bili-api`（AGENTS.md §2）。
 [workspace]
+# 打了补丁的 Slint 源码（见文件末尾的 [patch.crates-io]）不算本 workspace 的成员，
+# fmt / clippy 不去管它。
+exclude = ["vendor"]
 
 [package]
 name = "kilikili-slint"
@@ -196,3 +199,11 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# Slint 1.19.1 的 Flickable 不给甩动速度封顶，用力一甩能滑出好几屏（Flutter 与
+# 原生 Android 都封在 8000 px/s）。上游没有属性可调，只能补源码：
+# vendor/i-slint-core 是 crates.io 上 1.19.1 的原样拷贝，只改了
+# items/flickable.rs 里标着「KiliKili 补丁」的两处。升级 Slint 时先看上游修了
+# 没有：修了就删掉这一段与 vendor/ 目录；没修就把新版拷进来重打这两处补丁。
+[patch.crates-io]
+i-slint-core = { path = "vendor/i-slint-core" }

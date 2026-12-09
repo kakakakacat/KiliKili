@@ -53,6 +53,12 @@ export component TabPager inherits SwipeGestureHandler {
     // Slint 的控件负责与子列表协调指针；在应用层再按基线的方向与死区判定，
     // 避免斜向滚动变成翻页。默认保留首页五分之一屏的松手翻页距离。
     private property <bool> accepted;
+    // 松手时的手指速度（px/ms，向右为正）：基线 `PageScrollPhysics` 只要甩动
+    // 速度过了 `kMinFlingVelocity`（50 px/s）就顺着甩的方向翻一页，不看拖了多远。
+    // 只靠距离判时，短促的一甩要拖满五分之一屏才翻，手感发钝。
+    private property <length> last-x;
+    private property <duration> last-time;
+    private property <float> velocity;
     private property <float> jump;
     private property <float> glide;
     animate glide { duration: 300ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
@@ -85,6 +91,17 @@ export component TabPager inherits SwipeGestureHandler {
         let dy = self.current-position.y - self.pressed-position.y;
         if !accepted && self.swiping && abs(dx) >= TabSwipeSettings.threshold && abs(dx) > 3 * abs(dy) {
             accepted = true;
+            last-x = self.current-position.x;
+            last-time = animation-tick();
+            velocity = 0;
+        } else if accepted {
+            let time = animation-tick();
+            // 同一帧里来的几次移动时间差为 0，攒到下一帧再算。
+            if time > last-time {
+                velocity = (self.current-position.x - last-x) / 1px / max(1, (time - last-time) / 1ms);
+                last-x = self.current-position.x;
+                last-time = time;
+            }
         }
     }
 
@@ -92,7 +109,12 @@ export component TabPager inherits SwipeGestureHandler {
         if accepted && self.width > 0px {
             let dx = bounded(self.current-position.x - self.pressed-position.x) / self.width;
             let threshold = max(0.2, TabSwipeSettings.threshold / self.width);
-            let step = dx < -threshold ? 1 : dx > threshold ? -1 : 0;
+            // 停住超过 90 ms 再松手不算甩（同 bottom_sheet.slint）。
+            let v = animation-tick() - last-time < 90ms ? velocity : 0;
+            // 甩动优先：顺着拖动方向甩就翻，反着甩就回原页；没甩才按距离。
+            let fling = abs(v) >= 0.05;
+            let step = fling ? (v < 0 && dx < 0 ? 1 : v > 0 && dx > 0 ? -1 : 0)
+                : (dx < -threshold ? 1 : dx > threshold ? -1 : 0);
             root.settle(dx, step);
             if step != 0 {
                 root.select(current + step);

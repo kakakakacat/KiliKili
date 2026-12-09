@@ -1065,10 +1065,33 @@ fn seek(fraction: f32) {
             return;
         }
         let position_ms = (f64::from(fraction.clamp(0.0, 1.0)) * c.duration_ms as f64) as u64;
-        c.gate.bump();
-        crate::danmaku::seeked();
-        dispatch(c, PlayerCommand::Seek { position_ms });
+        seek_now(c, position_ms);
     });
+}
+
+/// 跳到 `position_ms`：先把进度条和时间改到目标，再交给 mpv。
+///
+/// 界面不能等 mpv 回报：seek 一下发就 bump 了代际，mpv 在 `PLAYBACK_RESTART`
+/// 之前发来的快照都带旧代际、会被丢掉（见 `mpv.rs` 的事件泵），这段时间里
+/// 进度条若还显示旧值，拖进度条松手时就会先弹回原处、过一会儿再跳过去。
+/// 这里提前写的值会被 seek 完成后的第一个快照覆盖，不会和真实位置长期不一致。
+fn seek_now(c: &mut Core, position_ms: u64) {
+    let position_ms = if c.duration_ms > 0 {
+        position_ms.min(c.duration_ms)
+    } else {
+        position_ms
+    };
+    c.position_ms = position_ms;
+    if let Some(app) = ui(c) {
+        let p = app.global::<Player>();
+        if c.duration_ms > 0 {
+            p.set_progress((position_ms as f64 / c.duration_ms as f64) as f32);
+        }
+        p.set_position_text(clock(position_ms).into());
+    }
+    c.gate.bump();
+    crate::danmaku::seeked();
+    dispatch(c, PlayerCommand::Seek { position_ms });
 }
 
 /// 方向键 / 双击快退快进一步的秒数（基线 `Pref.fastForBackwardDuration`，设置页
@@ -1089,9 +1112,7 @@ fn step_seek(steps: i32) {
         else {
             return;
         };
-        c.gate.bump();
-        crate::danmaku::seeked();
-        dispatch(c, PlayerCommand::Seek { position_ms });
+        seek_now(c, position_ms);
     });
 }
 
@@ -1124,9 +1145,7 @@ pub fn seek_to_ms(position_ms: u64) {
         if c.plan.is_none() {
             return;
         }
-        c.gate.bump();
-        crate::danmaku::seeked();
-        dispatch(c, PlayerCommand::Seek { position_ms });
+        seek_now(c, position_ms);
     });
 }
 

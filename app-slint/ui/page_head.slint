@@ -12,7 +12,7 @@ export component Panel inherits Rectangle {
     border-radius: radius;
     background: Design.glass-surface;
     border-width: 1px;
-    border-color: Design.border-subtle;
+    border-color: Design.glass-edge;
 }
 
 // 顶栏的方形工具按钮：40 × 40、圆角 12、Pressed 底、图标 20。可带数字角标或红点。
@@ -123,7 +123,7 @@ export component SearchField inherits Rectangle {
     border-radius: self.height / 2;
     border-width: 1px;
     border-color: Design.glass-edge;
-    background: touch.has-hover ? Design.pressed.darker(0.03) : Design.pressed;
+    background: touch.has-hover ? Design.pressed.darker(0.03) : Design.glass-surface;
     HorizontalLayout {
         padding-left: 15px;
         padding-right: 15px;

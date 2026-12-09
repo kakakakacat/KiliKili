@@ -1,0 +1,18 @@
+{
+  "page": null,
+  "state": null,
+  "viewport": {"width": null, "height": null, "scale": null, "unit": "logical-px"},
+  "theme": "light|dark",
+  "concept": null,
+  "reference": {"path": null, "provenance": null, "approved": false},
+  "fixture": null,
+  "tokens": {},
+  "assets": [],
+  "components": [],
+  "responsiveRules": [],
+  "interactions": [],
+  "animations": [],
+  "accessibility": [],
+  "inferredValues": [],
+  "verification": {"status": "pending"}
+}

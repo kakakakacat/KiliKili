@@ -404,3 +404,10 @@ PR**，不要只留在代码和 Issues 里：
   `credentials.json`、缓存目录格式等）改名或改格式时，必须带读旧写新的迁移，
   并在 `docs/qa/RELEASE-VALIDATION.md` 加一条「从上个版本升级」的验证。
   升级后丢设置、丢登录，比留一段迁移代码代价大得多。
+
+
+---
+
+## UI design and visual verification
+
+For any visual change to KiliKili (Slint pages, dialogs, menus, navigation, icons, themes, skins, animations, responsive layouts and shared UI components), read `.agents/skills/kilikili-ui-design/SKILL.md` before editing and follow its design, handoff, implementation and verification workflow. The approved visual direction is documented in `design/ui/DESIGN.md`; do not reopen style selection unless the owner asks. Reuse shared tokens and components, preserve business behavior and existing platform constraints, and capture real screenshots where supported. Report visual deviations and unverified platforms honestly. Do not add mandatory coverage thresholds or permanent visual CI gates without explicit authorization. Pure business-logic changes without visible impact do not require this workflow. All existing issue, milestone, validation, CI, commit and merge authorization rules above remain in force.

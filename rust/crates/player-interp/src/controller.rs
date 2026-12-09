@@ -488,6 +488,14 @@ impl Controller {
         Some(media)
     }
 
+    /// 宿主那边的 `audio-delay` 不再是上次交出去的值了（新建了播放后端、
+    /// 或宿主在不走 [`Controller::begin_vsync`] 的时候自己清成了 0：退后台、
+    /// 进画中画）。下一次 [`Controller::take_av_delay_change`] 无论变没变都
+    /// 交出当前值。
+    pub fn resend_av_delay(&mut self) {
+        self.av_delay_taken = None;
+    }
+
     /// 直通模式下 mpv 交出了一张新帧（不含重画）：只记时间戳，用来估源帧率。
     pub fn observe_direct(&mut self, raw_target_time: i64, now_us: i64) {
         let t = sched::normalize_target_time(raw_target_time, now_us).unwrap_or(now_us);
@@ -723,6 +731,16 @@ mod tests {
         sim.c.on_event(Event::PipExit);
         sim.run(1);
         assert_eq!(sim.c.take_av_delay_change(), Some(SRC30 + DELAY_MARGIN_US));
+    }
+
+    #[test]
+    fn resend_hands_out_the_unchanged_delay_again() {
+        let mut sim = Sim::new(Setting::Fps60);
+        sim.run(60);
+        assert_eq!(sim.c.take_av_delay_change(), Some(SRC30 + DELAY_MARGIN_US));
+        sim.c.resend_av_delay();
+        assert_eq!(sim.c.take_av_delay_change(), Some(SRC30 + DELAY_MARGIN_US));
+        assert_eq!(sim.c.take_av_delay_change(), None);
     }
 
     #[test]

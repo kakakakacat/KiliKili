@@ -41,6 +41,30 @@ const RATE_TOLERANCE: f32 = 1.02;
 const MAX_DIVISOR: u32 = 4;
 
 impl Setting {
+    /// 菜单里的顺序。
+    pub const ALL: [Self; 4] = [Self::Off, Self::Fps45, Self::Fps60, Self::FollowDisplay];
+
+    /// 持久化用的键；改了就读不回旧值，别改。
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Fps45 => "45",
+            Self::Fps60 => "60",
+            Self::FollowDisplay => "follow",
+        }
+    }
+
+    /// 认不出的键（包括以后删掉的档位）当作关闭：插帧有代价，读不懂的
+    /// 旧值不该替用户打开它。
+    #[must_use]
+    pub fn from_key(key: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|s| s.key() == key)
+            .unwrap_or_default()
+    }
+
     /// 用户要的目标帧率（上限）。`None` = 关闭。
     #[must_use]
     pub fn requested_fps(self, display_hz: f32, follow_cap: f32) -> Option<f32> {
@@ -239,6 +263,15 @@ mod tests {
             Decision::Interp(c) => Some((c.fps, c.divisor)),
             Decision::Direct(_) => None,
         }
+    }
+
+    #[test]
+    fn keys_round_trip_and_unknown_is_off() {
+        for s in Setting::ALL {
+            assert_eq!(Setting::from_key(s.key()), s);
+        }
+        assert_eq!(Setting::from_key("120"), Setting::Off);
+        assert_eq!(Setting::from_key(""), Setting::Off);
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! `NativeMpvAdapter`：把 libmpv 包成 ADR-003 的 [`PlayerPort`]（#370）。
 //!
-//! 由 `spikes/slint-mpv/src/mpv/mod.rs` 收成产品代码：去掉了 spike 的统计线程、
-//! 插帧用的帧信息与属性直读，留下契约实现、代际状态机与 GL 渲染侧。
+//! 由 `spikes/slint-mpv/src/mpv/mod.rs` 收成产品代码：去掉了 spike 的统计线程
+//! 与属性直读，留下契约实现、代际状态机与 GL 渲染侧。插帧（#219）要的帧信息
+//! 与 mpv 时钟在 [`MpvRender`] 上，片源帧率由事件线程观察。
 //!
 //! ## 代际（照搬 spike，ADR-003「原生适配器的首批实测」）
 //!
@@ -23,7 +24,7 @@
 #![allow(unsafe_code)]
 
 use std::ffi::{CString, c_char, c_int, c_void};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -67,8 +68,8 @@ pub struct MpvPlayer {
     next_start: Option<u64>,
     /// 下一次 `Open` 前要设的属性（缓冲），见 [`Self::set_next_options`]。
     next_options: Vec<(&'static str, String)>,
-    /// 视频显示尺寸（`dwidth` 高 32 位、`dheight` 低 32 位），事件线程写、渲染线程读。
-    video_size: Arc<AtomicU64>,
+    /// 事件线程写、渲染线程读的视频属性。
+    video: Arc<VideoWatch>,
     /// 初始化后 mpv 的 `scale` / `cscale` 原值：超分关掉时还原成它们，
     /// 不在这里写死某个 mpv 版本的默认值。
     default_scalers: (String, String),
@@ -156,12 +157,12 @@ impl MpvPlayer {
             get_property_text(&lib, handle, "cscale").unwrap_or_else(|| "lanczos".to_owned()),
         );
         let stop = Arc::new(AtomicBool::new(false));
-        let video_size = Arc::new(AtomicU64::new(0));
+        let video = Arc::new(VideoWatch::default());
         let pump = {
             let pump_lib = Arc::clone(&lib);
             let gen_state = Arc::clone(&gen_state);
             let stop = Arc::clone(&stop);
-            let video_size = Arc::clone(&video_size);
+            let video = Arc::clone(&video);
             let session = gate.session();
             std::thread::Builder::new()
                 .name("mpv-events".to_owned())
@@ -173,7 +174,7 @@ impl MpvPlayer {
                         session,
                         &gen_state,
                         &stop,
-                        &video_size,
+                        &video,
                         sink.as_mut(),
                     );
                 })
@@ -189,7 +190,7 @@ impl MpvPlayer {
             pump: Some(pump),
             next_start: None,
             next_options: Vec::new(),
-            video_size,
+            video,
             default_scalers,
         })
     }
@@ -204,6 +205,18 @@ impl MpvPlayer {
         on_update: Box<dyn Fn() + Send + Sync>,
     ) -> Result<MpvRender, String> {
         MpvRender::new(Arc::clone(&self.lib), self.handle, loader, on_update)
+    }
+
+    /// 片源帧率（媒体时间，与倍速无关）；还没拿到或换片源后尚未更新时为 `None`。
+    pub fn container_fps(&self) -> Option<f32> {
+        let milli = self.video.fps.load(Ordering::Acquire);
+        (milli > 0).then(|| milli as f32 / 1000.0)
+    }
+
+    /// 插帧（#219）推迟了画面，声音跟着推迟同样多（微秒，媒体时间）。
+    /// 异步写，渲染回调里可以调。同 [`Self::set_volume`]，是后端旋钮，不进契约。
+    pub fn set_audio_delay(&self, delay_us: i64) -> Result<(), String> {
+        self.set_property_string("audio-delay", &format!("{:.6}", delay_us as f64 / 1e6))
     }
 
     /// 下一次 `Open` 从 `ms` 处开始（`None` 从头）。
@@ -258,7 +271,7 @@ impl MpvPlayer {
 
     /// 视频的显示尺寸（含画面比例与旋转）；还没拿到时为 `None`。
     pub fn video_size(&self) -> Option<(u32, u32)> {
-        let packed = self.video_size.load(Ordering::Acquire);
+        let packed = self.video.size.load(Ordering::Acquire);
         let (w, h) = ((packed >> 32) as u32, packed as u32);
         (w > 0 && h > 0).then_some((w, h))
     }
@@ -390,6 +403,16 @@ impl PlayerPort for MpvPlayer {
     }
 }
 
+/// 渲染线程要的视频属性。渲染线程上不同步取 mpv 属性（#218 §5 坑 1），
+/// 由事件线程观察后写进来。
+#[derive(Debug, Default)]
+struct VideoWatch {
+    /// 显示尺寸（`dwidth` 高 32 位、`dheight` 低 32 位），超分（#633）与插帧用。
+    size: AtomicU64,
+    /// 片源帧率 `container-fps`（千分之一 fps，0 = 不知道），插帧（#219）定档用。
+    fps: AtomicU32,
+}
+
 /// 观察的属性：(userdata, 名字, 格式)。
 const OBSERVED: &[(u64, &str, c_int)] = &[
     (1, "time-pos", format::DOUBLE),
@@ -407,6 +430,8 @@ const OBSERVED: &[(u64, &str, c_int)] = &[
     // 超分（#633）按视频显示尺寸判断要不要放大。
     (12, "dwidth", format::INT64),
     (13, "dheight", format::INT64),
+    // 插帧（#219）按片源帧率定档。
+    (14, "container-fps", format::DOUBLE),
 ];
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -423,6 +448,7 @@ struct Observed {
     aid: Option<i64>,
     dwidth: i64,
     dheight: i64,
+    container_fps: f64,
 }
 
 impl Observed {
@@ -434,6 +460,16 @@ impl Observed {
             .unwrap_or(0)
             .min(u64::from(u32::MAX));
         (w << 32) | h
+    }
+
+    fn milli_fps(self) -> u32 {
+        if self.container_fps.is_finite() && self.container_fps > 0.0 {
+            (self.container_fps * 1000.0)
+                .round()
+                .min(f64::from(u32::MAX)) as u32
+        } else {
+            0
+        }
     }
 
     fn snapshot(self) -> PlayerSnapshot {
@@ -493,7 +529,7 @@ fn pump_events(
     session: SessionId,
     gen_state: &Mutex<GenState>,
     stop: &AtomicBool,
-    video_size: &AtomicU64,
+    video: &VideoWatch,
     sink: &mut dyn PlayerEventSink,
 ) {
     let mut observed = Observed::default();
@@ -525,6 +561,10 @@ fn pump_events(
             }
             event::START_FILE => {
                 observed.loaded = false;
+                // 属性「不可用」时 apply_property 保留旧值，新文件的帧率没报上来
+                // 之前别让插帧拿上一个文件的帧率定档。
+                observed.container_fps = 0.0;
+                video.fps.store(0, Ordering::Release);
                 dirty = true;
             }
             event::FILE_LOADED => {
@@ -582,7 +622,10 @@ fn pump_events(
             }
             event::PROPERTY_CHANGE => {
                 apply_property(&mut observed, event.reply_userdata, event.data);
-                video_size.store(observed.packed_video_size(), Ordering::Release);
+                video
+                    .size
+                    .store(observed.packed_video_size(), Ordering::Release);
+                video.fps.store(observed.milli_fps(), Ordering::Release);
                 dirty = true;
             }
             _ => {}
@@ -652,6 +695,7 @@ fn apply_property(observed: &mut Observed, id: u64, data: *mut c_void) {
             (9, format::INT64) => observed.aid = Some(*property.data.cast::<i64>()),
             (12, format::INT64) => observed.dwidth = *property.data.cast::<i64>(),
             (13, format::INT64) => observed.dheight = *property.data.cast::<i64>(),
+            (14, format::DOUBLE) => observed.container_fps = *property.data.cast::<f64>(),
             (10, format::STRING) => {
                 let text = *property.data.cast::<*const c_char>();
                 // Android 上没法设环境变量，而硬解有没有静默退到 -copy 只有
@@ -698,6 +742,9 @@ fn failure_kind(code: c_int) -> PlayerFailureKind {
 pub struct MpvRender {
     lib: Arc<MpvLib>,
     ctx: *mut MpvRenderContext,
+    /// 只用来取 mpv 的时钟（`mpv_get_time_us`，插帧 #219）。render context
+    /// 先于 [`MpvPlayer`] 释放（见 mod.rs），handle 在它存活期间有效。
+    handle: HandlePtr,
     /// 交给 mpv 的回调上下文；必须活到回调被注销之后。
     _on_update: Box<Box<dyn Fn() + Send + Sync>>,
 }
@@ -791,6 +838,7 @@ impl MpvRender {
         Ok(Self {
             lib,
             ctx,
+            handle,
             _on_update: on_update,
         })
     }
@@ -800,6 +848,28 @@ impl MpvRender {
         // SAFETY: ctx 有效，只在渲染线程上调用。
         let flags = unsafe { (self.lib.render_context_update)(self.ctx) };
         flags & sys::RENDER_UPDATE_FRAME != 0
+    }
+
+    /// 下一张要画的帧的信息（[`Self::has_new_frame`] 之后、[`Self::render`]
+    /// 之前取）。取不到时给默认值：`target_time` 为 0，插帧按「现在」算。
+    pub fn next_frame_info(&self) -> sys::MpvRenderFrameInfo {
+        let mut info = sys::MpvRenderFrameInfo::default();
+        let param = sys::MpvRenderParam {
+            type_: sys::render_param::NEXT_FRAME_INFO,
+            data: (&raw mut info).cast::<c_void>(),
+        };
+        // SAFETY: ctx 有效，只在渲染线程上调用；info 在调用期间存活。
+        let code = unsafe { (self.lib.render_context_get_info)(self.ctx, param) };
+        if code < 0 {
+            return sys::MpvRenderFrameInfo::default();
+        }
+        info
+    }
+
+    /// mpv 的时钟（微秒），源帧的 `target_time` 在这条轴上。
+    pub fn time_us(&self) -> i64 {
+        // SAFETY: handle 在 render context 存活期间有效，见字段说明。
+        unsafe { (self.lib.get_time_us)(self.handle.0) }
     }
 
     /// 把当前帧画进给定的 FBO。调用方保证 GL 上下文 current、`fbo` 可用。

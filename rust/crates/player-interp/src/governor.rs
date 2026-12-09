@@ -42,6 +42,35 @@ pub enum Thermal {
     Critical,
 }
 
+impl Thermal {
+    /// Android `AThermal_getCurrentThermalStatus` 的返回值（`ATHERMAL_STATUS_*`：
+    /// 0 NONE … 6 SHUTDOWN）。负数是出错，当作没有读数。
+    #[must_use]
+    pub fn from_android_status(status: i32) -> Option<Self> {
+        Some(match status {
+            i32::MIN..=-1 => return None,
+            0 => Self::Nominal,
+            1 => Self::Light,
+            2 => Self::Moderate,
+            3 => Self::Severe,
+            _ => Self::Critical,
+        })
+    }
+
+    /// iOS `ProcessInfo.thermalState`（0 nominal、1 fair、2 serious、3 critical）。
+    /// 认不出的值（负数、以后新加的档）当作没有读数。
+    #[must_use]
+    pub fn from_ios_state(state: i32) -> Option<Self> {
+        Some(match state {
+            0 => Self::Nominal,
+            1 => Self::Light,
+            2 => Self::Severe,
+            3 => Self::Critical,
+            _ => return None,
+        })
+    }
+}
+
 const WINDOW_US: i64 = 1_000_000;
 const BAD_RATIO: f32 = 0.10;
 const BAD_WINDOWS_TO_STEP: u32 = 2;
@@ -241,6 +270,17 @@ mod tests {
     use super::*;
 
     const P: i64 = 16_667;
+
+    #[test]
+    fn platform_thermal_tables() {
+        assert_eq!(Thermal::from_android_status(-1), None);
+        assert_eq!(Thermal::from_android_status(0), Some(Thermal::Nominal));
+        assert_eq!(Thermal::from_android_status(2), Some(Thermal::Moderate));
+        assert_eq!(Thermal::from_android_status(6), Some(Thermal::Critical));
+        assert_eq!(Thermal::from_ios_state(1), Some(Thermal::Light));
+        assert_eq!(Thermal::from_ios_state(2), Some(Thermal::Severe));
+        assert_eq!(Thermal::from_ios_state(4), None);
+    }
 
     /// 以 60 Hz 跑 `secs` 秒，`bad` 为真时每 5 帧掉一次（20 %）。
     fn run(g: &mut Governor, t: &mut i64, secs: i64, bad: bool) {

@@ -57,6 +57,11 @@ pub const RING_CAPACITY: usize = 8;
 /// 代价：运动估计在 1/4 亮度上做，槽变大多少成本就跟着平方地涨；搜索半径
 /// 按槽像素算，放大 2 倍时能跟上的源像素位移减半。所以只放大、不缩小，
 /// 也不超过 `max_pixels`（宿主按机型给，例如低端机 1280×720）。
+/// [`slot_size`] 的默认像素上限：1920×1080。#219 实验台 Android / iOS 都用
+/// 这个值（`spikes/slint-mpv` 的 `--slot-max-pixels` 默认值）；再大的话运动
+/// 估计的成本按面积涨，而低端机连 1080p 的 Anime4K 本身都跑不动。
+pub const SLOT_MAX_PIXELS: i64 = 1920 * 1080;
+
 #[must_use]
 pub fn slot_size(
     video: (i32, i32),
@@ -187,6 +192,11 @@ impl Interpolator {
 
     pub fn take_av_delay_change(&mut self) -> Option<i64> {
         self.ctl.take_av_delay_change()
+    }
+
+    /// 见 [`Controller::resend_av_delay`]。
+    pub fn resend_av_delay(&mut self) {
+        self.ctl.resend_av_delay();
     }
 
     /// 渲染上下文建好时调用。失败时插帧整体退回直通，错误交给宿主记录。

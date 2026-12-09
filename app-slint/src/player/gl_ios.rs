@@ -87,19 +87,39 @@ impl VideoSurface {
         height: u32,
         _loader: &dyn Fn(&CStr) -> *const c_void,
     ) -> Result<slint::Image, String> {
+        // 画进自己的目标、不翻转：第 0 行就是画面顶边（同 `gl.rs`）。
+        self.draw(width, height, |fbo| {
+            render.render(fbo.unsigned_abs(), width, height, &loader)
+        })
+    }
+
+    /// 让 `paint` 往下一张目标的 FBO 里画（mpv 直接画，或插帧 #219 合成），
+    /// 返回包好的 `Image`。形状同 `gl.rs` 的 `VideoSurface::draw`。
+    pub fn draw(
+        &mut self,
+        width: u32,
+        height: u32,
+        paint: impl FnOnce(i32) -> Result<(), String>,
+    ) -> Result<slint::Image, String> {
         if !self.make_current() {
             return Err("mpv 的 EAGLContext 设不成当前".to_owned());
         }
         self.ensure_targets(width, height)?;
         let target = &self.targets[self.next % TARGETS];
-        // 画进自己的目标、不翻转：第 0 行就是画面顶边（同 `gl.rs`）。
-        render.render(target.fbo, width, height, &loader)?;
+        paint(i32::try_from(target.fbo).unwrap_or(0))?;
         // SAFETY: 上下文是当前的。
         unsafe { host::kk_ios_gl_flush() };
         host::pip_enqueue(target.pixbuf);
         let image = target.image.clone();
         self.next = self.next.wrapping_add(1);
         Ok(image)
+    }
+
+    /// 在 mpv 的 EAGLContext 上跑 `f`（插帧的 GPU 侧 #219 也建在这个上下文里）。
+    /// 与 `gl.rs` 不同，这个上下文只有 mpv 和插帧在用，Slint 画在 Metal 上，
+    /// 不用存还 GL 状态。上下文设不成当前时返回 `None`。
+    pub fn guarded<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
+        self.make_current().then(f)
     }
 
     fn ensure_targets(&mut self, width: u32, height: u32) -> Result<(), String> {

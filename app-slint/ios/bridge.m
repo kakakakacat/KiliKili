@@ -668,3 +668,54 @@ void kk_ios_observe_system_volume(KkVolumeFn fn) {
     // 先把 MPVolumeView 挂进窗口：不在窗口里时按音量键会弹系统 HUD。
     kk_volume_slider();
 }
+
+// ---------------------------------------------------------------------------
+// 插帧（#219）：显示刷新驱动、刷新率请求、温控
+// ---------------------------------------------------------------------------
+//
+// 插帧要按屏幕刷新出帧，而且要向系统要帧率（ProMotion 上 45 档要 90 Hz、
+// 60 档要 60 或 120 Hz）。iOS 上这只能经 CADisplayLink.preferredFrameRateRange，
+// 所以起一个 display link：每次刷新回调 Rust（催 Slint 画下一帧），顺带报系统
+// 实际给的帧间隔。由 `spikes/slint-ios` 的 SpikeTicker 收来（iPhone 16 Pro Max
+// 上验过）。ProMotion 还要 Info.plist 的 CADisableMinimumFrameDurationOnPhone。
+
+typedef void (*KkTickFn)(double interval);
+
+@interface KkTicker : NSObject
+@property(nonatomic) KkTickFn fn;
+@property(nonatomic, strong) CADisplayLink *link;
+@end
+
+@implementation KkTicker
+- (void)tick:(CADisplayLink *)link {
+    if (self.fn) self.fn(link.targetTimestamp - link.timestamp);
+}
+@end
+
+static KkTicker *g_ticker;
+
+/// `rate > 0`：起 display link（或改速率）并按它请求帧率；`rate <= 0`：停掉。
+/// 主线程上调用；`fn` 在主线程上被调。
+void kk_ios_displaylink_set(float rate, KkTickFn fn) {
+    if (rate <= 0) {
+        if (g_ticker) g_ticker.link.paused = YES;
+        return;
+    }
+    if (!g_ticker) {
+        g_ticker = [KkTicker new];
+        g_ticker.link = [CADisplayLink displayLinkWithTarget:g_ticker selector:@selector(tick:)];
+        [g_ticker.link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    }
+    g_ticker.fn = fn;
+    // 上下限都钉在 rate：给 (rate/2, rate) 时 iPhone 16 Pro Max 上系统时不时挑
+    // 40 Hz，刷新率在 40/60 之间来回跳，回退控制器把 40 Hz 的间隔当成掉帧
+    // （#219 spike 实测）。
+    g_ticker.link.preferredFrameRateRange = CAFrameRateRangeMake(rate, rate, rate);
+    g_ticker.link.paused = NO;
+}
+
+/// 屏幕的最高刷新率（ProMotion 机型 120）。
+int kk_ios_screen_max_fps(void) { return (int)UIScreen.mainScreen.maximumFramesPerSecond; }
+
+/// NSProcessInfo.thermalState：0 nominal、1 fair、2 serious、3 critical。
+int kk_ios_thermal_state(void) { return (int)NSProcessInfo.processInfo.thermalState; }

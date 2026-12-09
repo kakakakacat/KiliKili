@@ -1,0 +1,457 @@
+//! 插帧（#219）的宿主部分：把 `player_interp` 接到 mpv 与渲染回调上，平台
+//! 读数（刷新率、温控）喂进去，文案留在这里。
+//!
+//! 插不插、插到多少、什么时候回退、`audio-delay` 给多少，全在
+//! `player_interp`（AGENTS.md §2）。这里只做：
+//!
+//! - 渲染回调里按 `player_interp::engine` 模块文档的写法让 mpv 画进槽、合成；
+//! - 生命周期（拖动、换片源、前后台、画中画、上下文重建）与倍速转成事件；
+//! - 把 crate 要的 `audio-delay` 异步设给 mpv；
+//! - 向系统请求刷新率、读温控（Android NDK、iOS `CADisplayLink`，平台调用
+//!   本身在 `android_host` / `ios_host`）。
+//!
+//! 设置是「关闭」且 mpv 上没有残留的 `audio-delay` 时整个模块不参与出帧，
+//! 走原来的「有新帧才画」（[`InterpHost::engaged`]）：插帧要求每个 vsync 都
+//! 重画，关着的人不该为它多耗电。
+
+use std::ffi::{CStr, c_void};
+use std::time::{Duration, Instant};
+
+use player_interp::engine::{SLOT_MAX_PIXELS, slot_size};
+use player_interp::{
+    Decision, DirectReason, Event, Interpolator, Plan, Presented, Setting, Status,
+};
+
+use super::mpv::{MpvPlayer, MpvRender};
+use super::sys::frame_info;
+
+/// 本地存储里的键。取值是 `Setting::key`。
+pub(super) const KEY_SETTING: &str = "player.interp";
+
+/// 一个 vsync 里最多收几张源帧：mpv 落后时一次追上，但不无限循环
+/// （与 `spikes/slint-mpv` 的实验台相同）。
+const MAX_SOURCES_PER_VSYNC: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GlState {
+    /// 当前渲染上下文上还没建 GPU 侧（设置关着时不建：省掉着色器编译）。
+    Detached,
+    Attached,
+    /// 建过、失败了（缺扩展、着色器编不过）。这个上下文上不再重试，直到
+    /// 上下文重建。插帧整体退回直通，原因写在状态里。
+    Failed,
+}
+
+pub(super) struct InterpHost {
+    engine: Interpolator,
+    gl: GlState,
+    /// `begin_vsync` 的墙钟起点。
+    clock: Instant,
+    /// 最后一次设给 mpv 的 `audio-delay`（微秒）。
+    applied_delay_us: i64,
+    playing: bool,
+    background: bool,
+    /// 画中画里走原帧率，不用每个 vsync 都画。
+    pip: bool,
+    /// 视频显示尺寸（mpv 的 `dwidth` / `dheight`，事件线程观察）。
+    video: (i32, i32),
+    /// 渲染出错只打一次日志，免得每个 vsync 刷屏。
+    error_logged: bool,
+}
+
+impl InterpHost {
+    pub(super) fn new(setting: Setting) -> Self {
+        let mut engine = Interpolator::new();
+        engine.set_setting(setting);
+        Self {
+            engine,
+            gl: GlState::Detached,
+            clock: Instant::now(),
+            applied_delay_us: 0,
+            playing: false,
+            background: false,
+            pip: false,
+            video: (0, 0),
+            error_logged: false,
+        }
+    }
+
+    pub(super) fn setting(&self) -> Setting {
+        self.engine.controller().setting()
+    }
+
+    pub(super) fn set_setting(&mut self, setting: Setting) {
+        self.engine.set_setting(setting);
+    }
+
+    /// 要不要走插帧的出帧流程（包括「关闭」之后把 `audio-delay` 清回 0 的
+    /// 那几帧）。
+    pub(super) fn engaged(&self) -> bool {
+        self.setting() != Setting::Off || self.applied_delay_us != 0
+    }
+
+    /// 要不要每个 vsync 都重画。插帧的输出节奏跟屏幕刷新走，不跟 mpv 交帧走；
+    /// 直通时也要，刷新率在没有平台读数时靠 vsync 间隔测。暂停时不要：没有
+    /// 新源帧，补不出东西，白耗电。
+    pub(super) fn wants_vsync(&self) -> bool {
+        self.setting() != Setting::Off
+            && self.playing
+            && !self.background
+            && !self.pip
+            && self.gl != GlState::Failed
+    }
+
+    /// 播放状态变了；从不在播变成在播时返回 `true`（调用方要催一帧，
+    /// 连续重画才转得起来）。
+    pub(super) fn set_playing(&mut self, playing: bool) -> bool {
+        let started = playing && !self.playing;
+        self.playing = playing;
+        started
+    }
+
+    pub(super) fn on_event(&mut self, event: Event, player: Option<&MpvPlayer>) {
+        match event {
+            Event::Background => self.background = true,
+            Event::Foreground => self.background = false,
+            Event::PipEnter => self.pip = true,
+            Event::PipExit => self.pip = false,
+            _ => {}
+        }
+        self.engine.on_event(event);
+        // 后台与画中画期间不走 `begin_vsync`（Android 后台没有表面，iOS 小窗
+        // 走自己的出帧定时器），crate 来不及把延迟改回 0；这里直接清，回来
+        // 之后由 crate 重新下发。
+        if matches!(event, Event::Background | Event::PipEnter) {
+            if self.applied_delay_us != 0 {
+                if let Some(player) = player {
+                    apply_delay(player, 0);
+                }
+                self.applied_delay_us = 0;
+            }
+            self.engine.resend_av_delay();
+        }
+    }
+
+    /// 新建了 mpv：它的 `audio-delay` 是 0，不是 crate 以为的那个值。
+    pub(super) fn player_created(&mut self) {
+        self.applied_delay_us = 0;
+        self.engine.resend_av_delay();
+    }
+
+    pub(super) fn set_speed(&mut self, speed: f64) {
+        self.engine.set_speed(speed);
+    }
+
+    pub(super) fn set_display_refresh(&mut self, hz: Option<f32>) {
+        self.engine.set_display_refresh(hz);
+    }
+
+    pub(super) fn set_thermal(&mut self, thermal: player_interp::Thermal) {
+        self.engine.set_thermal(thermal);
+    }
+
+    pub(super) fn status(&self) -> Status {
+        self.engine.status()
+    }
+
+    /// 设置开着、当前上下文上还没建 GPU 侧时建一次。调用方保证上下文是
+    /// current 的，并且包在 `VideoSurface::guarded` 里（建的时候会改 GL 状态）。
+    #[allow(unsafe_code)]
+    pub(super) fn ensure_gl(&mut self, loader: &dyn Fn(&CStr) -> *const c_void) {
+        if self.setting() == Setting::Off || self.gl != GlState::Detached {
+            return;
+        }
+        // SAFETY: 见函数文档。
+        match unsafe { self.engine.attach_gl(loader) } {
+            Ok(()) => {
+                self.gl = GlState::Attached;
+                if let Some(gpu) = self.engine.gpu() {
+                    eprintln!("[player] 插帧 GPU 侧已建：{}", gpu.renderer());
+                }
+            }
+            Err(e) => {
+                self.gl = GlState::Failed;
+                eprintln!("[player] 插帧 GPU 侧建不起来，退回原帧率：{e}");
+            }
+        }
+    }
+
+    /// 渲染上下文要销毁了（上下文仍是 current 的）。环里的纹理随之释放，
+    /// 新上下文上重新建，失败过的也再试一次。
+    pub(super) fn detach_gl(&mut self) {
+        if self.gl == GlState::Attached {
+            self.engine.detach_gl();
+        } else {
+            self.engine.on_event(Event::ContextLost);
+        }
+        self.gl = GlState::Detached;
+    }
+
+    /// 每个 vsync 开头：喂 mpv 读数、定这一帧走哪条路。
+    pub(super) fn begin(&mut self, player: &MpvPlayer) -> Plan {
+        if let Some((w, h)) = player.video_size() {
+            self.video = (
+                i32::try_from(w).unwrap_or(i32::MAX),
+                i32::try_from(h).unwrap_or(i32::MAX),
+            );
+        }
+        self.engine.set_source_fps_hint(player.container_fps());
+        let wall_us = i64::try_from(self.clock.elapsed().as_micros()).unwrap_or(i64::MAX);
+        self.engine.begin_vsync(wall_us)
+    }
+
+    /// 直通时 mpv 交了一张新帧：只记时间戳，用来估源帧率。
+    pub(super) fn observe_direct(&mut self, render: &MpvRender) {
+        let info = render.next_frame_info();
+        if info.flags & frame_info::REDRAW == 0 {
+            self.engine
+                .observe_direct(info.target_time, render.time_us());
+        }
+    }
+
+    /// 插帧路径的一帧：新源帧画进环，合成输出画进 `fbo`（`size` 是它的像素
+    /// 尺寸）。`upscale_shaders`：mpv 上挂着放大类着色器（Anime4K），槽要按
+    /// 窗口放大，否则它们不生效（`player_interp::engine::slot_size`）。
+    pub(super) fn paint(
+        &mut self,
+        render: &MpvRender,
+        fbo: i32,
+        size: (u32, u32),
+        upscale_shaders: bool,
+        loader: &dyn Fn(&CStr) -> *const c_void,
+    ) -> Result<(), String> {
+        let out = (
+            i32::try_from(size.0).unwrap_or(i32::MAX),
+            i32::try_from(size.1).unwrap_or(i32::MAX),
+        );
+        let direct = || render.render(fbo.unsigned_abs(), size.0, size.1, loader);
+        let now = render.time_us();
+        for _ in 0..MAX_SOURCES_PER_VSYNC {
+            if !render.has_new_frame() {
+                break;
+            }
+            if self.video.0 <= 0 || self.video.1 <= 0 {
+                // 还不知道视频尺寸，槽没法分配：这一帧照直通画。
+                return direct();
+            }
+            let info = render.next_frame_info();
+            let redraw = info.flags & frame_info::REDRAW != 0;
+            let slot = slot_size(self.video, out, upscale_shaders, SLOT_MAX_PIXELS);
+            let target = match self.engine.source_target(slot, redraw) {
+                Ok(t) => t,
+                Err(e) => {
+                    self.log_once(&format!("插帧的源帧槽分配失败：{e}"));
+                    return direct();
+                }
+            };
+            render.render(
+                target.fbo.unsigned_abs(),
+                target.width.unsigned_abs(),
+                target.height.unsigned_abs(),
+                loader,
+            )?;
+            self.engine.commit_source(target, info.target_time, now);
+        }
+        match self.engine.present(fbo, out, now) {
+            Presented::Frame => Ok(()),
+            // 环还空着（刚从直通切过来）：照直通画，不黑屏。
+            Presented::Nothing => direct(),
+        }
+    }
+
+    /// 每个 vsync 结尾：把这一帧插帧段的耗时交给回退控制器，延迟变了就设给 mpv。
+    pub(super) fn end(&mut self, cost: Duration, player: &MpvPlayer) {
+        self.engine
+            .end_vsync(i64::try_from(cost.as_micros()).unwrap_or(i64::MAX));
+        if let Some(delay_us) = self.engine.take_av_delay_change() {
+            if delay_us != self.applied_delay_us {
+                apply_delay(player, delay_us);
+            }
+            self.applied_delay_us = delay_us;
+        }
+    }
+
+    fn log_once(&mut self, message: &str) {
+        if !std::mem::replace(&mut self.error_logged, true) {
+            eprintln!("[player] {message}");
+        }
+    }
+}
+
+fn apply_delay(player: &MpvPlayer, delay_us: i64) {
+    if let Err(e) = player.set_audio_delay(delay_us) {
+        eprintln!("[player] 设 audio-delay 失败：{e}");
+    }
+}
+
+/// 菜单里的显示名（文案留在宿主，AGENTS.md §2）。
+pub(super) fn label(setting: Setting) -> &'static str {
+    match setting {
+        Setting::Off => "关闭",
+        Setting::Fps45 => "45 FPS",
+        Setting::Fps60 => "60 FPS",
+        Setting::FollowDisplay => "跟随屏幕刷新率",
+    }
+}
+
+/// 底栏按钮上的短名。
+pub(super) fn short_label(setting: Setting) -> &'static str {
+    match setting {
+        Setting::Off => "",
+        Setting::Fps45 => "45",
+        Setting::Fps60 => "60",
+        Setting::FollowDisplay => "跟随",
+    }
+}
+
+/// 播放信息里的那一行：「目标 60 FPS · 当前 30 FPS」，没在插帧时补上原因。
+/// 关闭时为空串（界面不显示）。
+pub(super) fn status_text(st: &Status) -> String {
+    let Some(target) = st.requested_fps else {
+        return String::new();
+    };
+    let current = st
+        .output_fps
+        .or(st.source_fps)
+        .map_or_else(|| "当前 —".to_owned(), |v| format!("当前 {v:.0} FPS"));
+    let line = format!("目标 {target:.0} FPS · {current}");
+    match st.decision {
+        Decision::Interp(_) => line,
+        Decision::Direct(reason) => match reason_text(reason) {
+            Some(why) => format!("{line}（{why}）"),
+            None => line,
+        },
+    }
+}
+
+fn reason_text(reason: DirectReason) -> Option<&'static str> {
+    Some(match reason {
+        DirectReason::Off => return None,
+        DirectReason::Measuring => "正在测帧率",
+        DirectReason::SourceFastEnough => "片源已达到目标",
+        DirectReason::DisplayCannotPresent => "当前刷新率下无法均匀呈现",
+        DirectReason::Fallback => "掉帧，已回到原帧率",
+        DirectReason::Thermal => "设备发热，已回到原帧率",
+        DirectReason::Pip => "小窗中",
+        DirectReason::Background => "后台",
+        DirectReason::GpuUnavailable => "显卡不支持",
+    })
+}
+
+// ------------------------------------------------------------------ 平台读数
+
+/// 平台报告的屏幕刷新率（Android 刷新率回调、iOS display link 的帧间隔）。
+/// 桌面没有：crate 按 vsync 间隔测。
+pub(super) fn platform_refresh_hz() -> Option<f32> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android_host::display_refresh_hz()
+    }
+    #[cfg(target_os = "ios")]
+    {
+        crate::ios_host::display_link_hz()
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        None
+    }
+}
+
+/// 平台温控读数。桌面没有。
+pub(super) fn platform_thermal() -> Option<player_interp::Thermal> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android_host::thermal_status().and_then(player_interp::Thermal::from_android_status)
+    }
+    #[cfg(target_os = "ios")]
+    {
+        player_interp::Thermal::from_ios_state(crate::ios_host::thermal_state())
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        None
+    }
+}
+
+/// 按档位向系统请求刷新率。`active` 为假（没在播、关着、在后台）时撤销请求，
+/// 交还系统默认策略。桌面不请求。
+pub(super) fn platform_request_rate(setting: Setting, follow_cap: f32, active: bool) {
+    #[cfg(target_os = "android")]
+    {
+        let _ = follow_cap;
+        let rate = if active {
+            setting.preferred_display_rate()
+        } else {
+            None
+        };
+        crate::android_host::request_frame_rate(rate);
+    }
+    #[cfg(target_os = "ios")]
+    {
+        // ProMotion 屏幕没有「系统默认刷新率」可跟，display link 必须给出
+        // 一个速率（`Setting::display_link_rate`）；不在插帧时停掉它。
+        let rate = active
+            .then(|| setting.display_link_rate(crate::ios_host::screen_max_fps(), follow_cap));
+        crate::ios_host::set_display_link(rate);
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = (setting, follow_cap, active);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use player_interp::{Cadence, Thermal};
+
+    fn status(requested: Option<f32>, output: Option<f32>, decision: Decision) -> Status {
+        Status {
+            setting: Setting::Fps60,
+            requested_fps: requested,
+            display_hz: Some(60.0),
+            source_fps: Some(30.0),
+            output_fps: output,
+            decision,
+            thermal: Thermal::Nominal,
+            av_delay_us: 0,
+            pairs_measured: 0,
+            dup_pairs: 0,
+        }
+    }
+
+    #[test]
+    fn status_line_names_target_and_current() {
+        let st = status(
+            Some(60.0),
+            Some(60.0),
+            Decision::Interp(Cadence {
+                fps: 60.0,
+                divisor: 1,
+            }),
+        );
+        assert_eq!(status_text(&st), "目标 60 FPS · 当前 60 FPS");
+    }
+
+    #[test]
+    fn direct_says_why_and_falls_back_to_source_rate() {
+        let st = status(Some(60.0), None, Decision::Direct(DirectReason::Fallback));
+        assert_eq!(
+            status_text(&st),
+            "目标 60 FPS · 当前 30 FPS（掉帧，已回到原帧率）"
+        );
+    }
+
+    #[test]
+    fn off_shows_nothing() {
+        let st = status(None, None, Decision::Direct(DirectReason::Off));
+        assert_eq!(status_text(&st), "");
+    }
+
+    #[test]
+    fn every_setting_has_a_label() {
+        for s in Setting::ALL {
+            assert!(!label(s).is_empty());
+        }
+    }
+}

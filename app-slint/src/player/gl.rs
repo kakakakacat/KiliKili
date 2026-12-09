@@ -43,9 +43,6 @@ impl VideoSurface {
     }
 
     /// 把 mpv 当前帧画进下一张纹理，返回包好的 `Image`。
-    ///
-    /// 保存并恢复 Slint 依赖的 GL 状态（framebuffer、viewport、纹理绑定）：
-    /// mpv 画完不负责还原，femtovg 接着画 UI 时假定它们没被动过。
     pub fn render(
         &mut self,
         render: &MpvRender,
@@ -53,12 +50,90 @@ impl VideoSurface {
         height: u32,
         loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
     ) -> Result<slint::Image, String> {
-        let gl = &self.gl;
+        self.draw(width, height, |fbo| {
+            render.render(fbo.unsigned_abs(), width, height, loader)
+        })
+    }
+
+    /// 让 `paint` 往下一张纹理的 FBO 里画（mpv 直接画，或插帧 #219 合成），
+    /// 返回包好的 `Image`。`paint` 失败时这张纹理不交出去。
+    pub fn draw(
+        &mut self,
+        width: u32,
+        height: u32,
+        paint: impl FnOnce(i32) -> Result<(), String>,
+    ) -> Result<slint::Image, String> {
         let next = 1 - self.current;
         let texture = self.textures[next];
         let w = i32::try_from(width).map_err(|e| e.to_string())?;
         let h = i32::try_from(height).map_err(|e| e.to_string())?;
-        // SAFETY: 渲染回调期间上下文 current；所有对象都由本结构创建。
+        let (fbo, textures, resize) = (self.fbo, self.textures, self.size != (width, height));
+        self.with_saved_state(|gl| {
+            // SAFETY: 渲染回调期间上下文 current；所有对象都由本结构创建。
+            unsafe {
+                if resize {
+                    for tex in textures {
+                        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                        gl.tex_image_2d(
+                            glow::TEXTURE_2D,
+                            0,
+                            glow::RGBA8 as i32,
+                            w,
+                            h,
+                            0,
+                            glow::RGBA,
+                            glow::UNSIGNED_BYTE,
+                            glow::PixelUnpackData::Slice(None),
+                        );
+                        for (k, v) in [
+                            (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+                        ] {
+                            gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+                        }
+                    }
+                }
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+                gl.framebuffer_texture_2d(
+                    glow::FRAMEBUFFER,
+                    glow::COLOR_ATTACHMENT0,
+                    glow::TEXTURE_2D,
+                    Some(texture),
+                    0,
+                );
+                let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+                if status != glow::FRAMEBUFFER_COMPLETE {
+                    return Err(format!("视频纹理的 framebuffer 不完整：0x{status:x}"));
+                }
+            }
+            paint(i32::try_from(fbo.0.get()).unwrap_or(0))
+        })?;
+        self.size = (width, height);
+        self.current = next;
+        // SAFETY: 纹理由本结构创建、活到 RenderingTeardown，尺寸与上面分配的一致。
+        Ok(unsafe {
+            slint::BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(
+                texture.0,
+                (width, height).into(),
+            )
+        }
+        .build())
+    }
+
+    /// 在 Slint 的 GL 状态保护下跑 `f`（插帧 #219 建 GPU 侧时用）。形状同
+    /// `gl_ios.rs`：那边上下文可能设不成当前，所以返回 `Option`；这里总是 `Some`。
+    pub fn guarded<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
+        Some(self.with_saved_state(|_| f()))
+    }
+
+    /// mpv 与插帧的 GPU 侧都会改 framebuffer、viewport、纹理绑定，而且画完
+    /// 不还原；femtovg 接着画 UI 时假定它们没被动过。Android 的 Skia 还缓存着
+    /// 更多状态，见 [`SkiaState`]。
+    fn with_saved_state<R>(&self, f: impl FnOnce(&glow::Context) -> R) -> R {
+        let gl = &self.gl;
+        // SAFETY: 渲染回调期间上下文 current；只读写绑定点与视口。
         unsafe {
             #[cfg(target_os = "android")]
             let skia_state = SkiaState::save(gl);
@@ -68,46 +143,7 @@ impl VideoSurface {
             let mut saved_viewport = [0i32; 4];
             gl.get_parameter_i32_slice(glow::VIEWPORT, &mut saved_viewport);
 
-            if self.size != (width, height) {
-                for tex in self.textures {
-                    gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-                    gl.tex_image_2d(
-                        glow::TEXTURE_2D,
-                        0,
-                        glow::RGBA8 as i32,
-                        w,
-                        h,
-                        0,
-                        glow::RGBA,
-                        glow::UNSIGNED_BYTE,
-                        glow::PixelUnpackData::Slice(None),
-                    );
-                    for (k, v) in [
-                        (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
-                        (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
-                        (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-                        (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
-                    ] {
-                        gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
-                    }
-                }
-                self.size = (width, height);
-            }
-
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
-            gl.framebuffer_texture_2d(
-                glow::FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                Some(texture),
-                0,
-            );
-            let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-            let result = if status == glow::FRAMEBUFFER_COMPLETE {
-                render.render(self.fbo.0.get(), width, height, loader)
-            } else {
-                Err(format!("视频纹理的 framebuffer 不完整：0x{status:x}"))
-            };
+            let result = f(gl);
 
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, native_fbo(saved_draw));
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, native_fbo(saved_read));
@@ -120,14 +156,7 @@ impl VideoSurface {
             );
             #[cfg(target_os = "android")]
             skia_state.restore(gl);
-            result?;
-
-            self.current = next;
-            Ok(slint::BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(
-                texture.0,
-                (width, height).into(),
-            )
-            .build())
+            result
         }
     }
 }
@@ -148,7 +177,7 @@ impl Drop for VideoSurface {
 /// 重新设置，而 Slint 在渲染回调之后不让它重置（`GrDirectContext::resetContext`），
 /// mpv 画完又不还原。#448 真机实测：开播后界面上每个字都垫着黑块（混合被关、
 /// 或者纹理单元上换了纹理，Skia 都察觉不到）。所以把 Skia 依赖、mpv 会碰的
-/// 状态整组存下、画完还原。桌面的 femtovg 不需要，见 [`VideoSurface::render`]。
+/// 状态整组存下、画完还原。桌面的 femtovg 不需要，见 `VideoSurface::with_saved_state`。
 #[cfg(target_os = "android")]
 struct SkiaState {
     program: i32,

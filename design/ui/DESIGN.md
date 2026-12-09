@@ -37,4 +37,8 @@ Durations shown in concept demos are provisional until implemented and reviewed 
 Home, player, dynamic, favorites, profile, search, popular, settings, login, all dialogs/sheets/menus, loading/skeleton/empty/error/offline states, guest/authenticated states, mobile/tablet/desktop, light/dark and skins.
 
 ## Reference concepts
-The approved visual direction is represented by the generated concept boards discussed in the design task. Concept images are illustrative, not pixel-perfect golden screenshots. Deterministic reference captures and exact specs must be approved separately before visual-diff acceptance.
+
+- [Home and player concept board](references/concepts/home-player.jpg)
+- [Dynamic, favorites and profile concept board](references/concepts/dynamic-favorites-profile.jpg)
+
+These compressed repository previews preserve the selected art direction; consult the original high-resolution conversation attachments when inspecting fine details. Concept images are illustrative, not pixel-perfect golden screenshots. Deterministic reference captures and exact specs must be approved separately before visual-diff acceptance.

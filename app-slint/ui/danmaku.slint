@@ -14,6 +14,9 @@ export struct DanmakuItem {
     speed: float,
     // 出现时刻（视频毫秒）。
     start: float,
+    // 自己发的（#766）：画一圈绿框（基线 canvas_danmaku `selfSend` 的描边框，
+    // 色 #4CAF50，线宽跟弹幕描边，描边为 0 时是一像素细线；左右各让 2px）。
+    self-send: bool,
 }
 
 export global Danmaku {
@@ -29,7 +32,7 @@ export global Danmaku {
 
     // ---- 意图 ----
     callback toggle();
-    // 播放器顶栏「发弹幕」（#757 第 29 项）：未登录提示登录，已登录提示未迁移。
+    // 播放器顶栏「发弹幕」与回车（#766）：打开发弹幕面板（danmaku_send.slint）。
     callback send();
     // 叠加层的逻辑尺寸（轨道数与滚动距离按它算）。
     callback view-resized(length, length);
@@ -52,32 +55,42 @@ export component DanmakuLayer inherits Rectangle {
     }
 
     if Danmaku.enabled: Rectangle {
-        for item in Danmaku.items: HorizontalLayout {
+        // 外面一层只为自己发的那圈框（#766）：HorizontalLayout 自己画不了边框。
+        // 普通弹幕框宽为 0、不让位，与原来逐像素一致。
+        for item in Danmaku.items: Rectangle {
             x: item.x - (Danmaku.clock - item.start) * item.speed * 1px;
             y: item.y;
             // 不给尺寸就会撑满父级，文字再竖直居中，整排弹幕掉到中间。
-            width: self.preferred-width;
-            height: self.preferred-height;
-            spacing: 0;
-            if item.badge != "": Text {
-                text: item.badge;
-                color: item.color;
-                font-size: Danmaku.font-size * 0.6;
-                font-weight: Danmaku.font-weight;
-                stroke: Danmaku.stroke-width > 0 ? black : transparent;
-                stroke-width: Danmaku.stroke-width;
-                stroke-style: outside;
-                vertical-alignment: bottom;
-            }
-            Text {
-                text: item.text;
-                color: item.color;
-                font-size: Danmaku.font-size;
-                font-weight: Danmaku.font-weight;
-                stroke: Danmaku.stroke-width > 0 ? black : transparent;
-                stroke-width: Danmaku.stroke-width;
-                stroke-style: outside;
-                vertical-alignment: center;
+            width: row.preferred-width;
+            height: row.preferred-height;
+            border-width: item.self-send ? max(1px, Danmaku.stroke-width) : 0;
+            border-color: item.self-send ? #4CAF50 : transparent;
+            row := HorizontalLayout {
+                x: 0;
+                y: 0;
+                spacing: 0;
+                padding-left: item.self-send ? 2px : 0;
+                padding-right: item.self-send ? 2px : 0;
+                if item.badge != "": Text {
+                    text: item.badge;
+                    color: item.color;
+                    font-size: Danmaku.font-size * 0.6;
+                    font-weight: Danmaku.font-weight;
+                    stroke: Danmaku.stroke-width > 0 ? black : transparent;
+                    stroke-width: Danmaku.stroke-width;
+                    stroke-style: outside;
+                    vertical-alignment: bottom;
+                }
+                Text {
+                    text: item.text;
+                    color: item.color;
+                    font-size: Danmaku.font-size;
+                    font-weight: Danmaku.font-weight;
+                    stroke: Danmaku.stroke-width > 0 ? black : transparent;
+                    stroke-width: Danmaku.stroke-width;
+                    stroke-style: outside;
+                    vertical-alignment: center;
+                }
             }
         }
     }

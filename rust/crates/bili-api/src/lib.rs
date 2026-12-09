@@ -29,6 +29,7 @@ pub mod cdn_speed;
 pub mod client;
 pub mod danmaku;
 pub mod danmaku_filter;
+pub mod danmaku_send;
 pub mod defaults;
 pub mod dm_view;
 pub mod download;

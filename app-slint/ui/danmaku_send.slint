@@ -1,0 +1,589 @@
+// 视频发弹幕面板（#766）。对应基线 `v0.1.0:lib/pages/video/send_danmaku/view.dart`
+// （`SendDanmakuPanel`）与它的取色框 `v0.1.0:lib/pages/setting/slide_color_picker.dart`。
+//
+// 能选什么、选了发什么（模式与字号的取值、色板、会员渐变彩色、自定义色、UP 身份
+// 标识）都在 Rust（bili_domain::danmaku_send），草稿、请求与上屏在
+// src/danmaku_send.rs，这里只摆。
+//
+// 布局同基线：底部一张最宽 450 的面板，上面一行输入（左「弹幕样式」开关、正文、
+// 清空、发送），开关打开时下面是样式区（字号、样式、颜色）。UP 主自己的视频多一行
+// 「带 UP 身份标识」（基线面板没有这一行，见 Rust 侧说明）。
+//
+// 视觉按 design/ui/DESIGN.md：实心 panel 底 + 玻璃细边 + 柔影、
+// 强调色只用在选中项与发送键上；点面板外面关（草稿保留）。
+import { Slider } from "std-widgets.slint";
+import { Design } from "design.slint";
+import { FadeIn } from "pop_in.slint";
+
+// 颜色区的一格。
+export struct DanmakuSwatch {
+    color: color,
+    // 会员渐变彩色（基线画成 #DD94DA → #72B2EA 的渐变块，中间留白）。
+    colorful: bool,
+    selected: bool,
+}
+
+export global DanmakuSend {
+    in-out property <bool> open;
+    // 草稿正文。
+    in-out property <string> text;
+    // 能不能发（基线 `enablePublish`）。
+    in property <bool> can-send;
+    in property <bool> sending;
+    // 样式区展开着（基线 `PanelType.emoji`）。
+    in-out property <bool> style-open;
+    // 选中的样式 / 字号的下标，顺序同下面的文案（与 Rust 的 `ALL` 一致）。
+    in property <int> mode;
+    in property <int> font;
+    in property <[DanmakuSwatch]> swatches;
+    // 当前账号是这个视频的 UP 主：多一行「带 UP 身份标识」。
+    in property <bool> up;
+    in property <bool> badge;
+
+    // ---- 取色框（基线 `SlideColorPicker`）----
+    in property <bool> picker-open;
+    in property <color> picker-color;
+    in-out property <string> picker-hex;
+    in-out property <float> picker-r;
+    in-out property <float> picker-g;
+    in-out property <float> picker-b;
+
+    callback close();
+    callback edited(string);
+    callback send();
+    callback clear();
+    callback toggle-style();
+    callback pick-mode(int);
+    callback pick-font(int);
+    callback pick-swatch(int);
+    callback toggle-badge();
+    callback picker-show();
+    callback picker-channel(int /* 0 R / 1 G / 2 B */, int);
+    callback picker-hex-edited(string);
+    callback picker-ok();
+    callback picker-cancel();
+}
+
+component RoundIcon inherits Rectangle {
+    in property <image> icon;
+    in property <color> tint: Design.text-secondary;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: touch.pressed && root.enabled ? Design.pressed : touch.has-hover && root.enabled ? Design.hover : transparent;
+    Image {
+        source: root.icon;
+        colorize: root.tint;
+        width: 22px;
+        height: 22px;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 分段选项的一格（基线 `_buildPositionItem` / `_buildFontSizeItem`：平分宽度、圆角 8）。
+component Segment inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 32px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    background: root.selected ? Design.soft-accent : touch.has-hover ? Design.hover : Design.pressed;
+    animate background { duration: Design.reduce-motion ? 0ms : 100ms; }
+    Text {
+        text: root.text;
+        font-size: 14px;
+        color: root.selected ? Design.accent : Design.text-secondary;
+        font-weight: root.selected ? 600 : 400;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 样式区的一行：左边标题，右边内容。
+component OptionRow inherits HorizontalLayout {
+    in property <string> title;
+    spacing: 16px;
+    Text {
+        width: 64px;
+        text: root.title;
+        font-size: 15px;
+        color: Design.text-primary;
+        vertical-alignment: center;
+    }
+
+    @children
+}
+
+// 颜色格（基线 `GridView` + `maxCrossAxisExtent: 42`、间距 4；最后一格是取色器）。
+component SwatchGrid inherits Rectangle {
+    property <length> gap: 4px;
+    property <int> count: DanmakuSend.swatches.length + 1;
+    property <int> cols: max(1, ceil((root.width + gap) / (42px + gap)));
+    property <length> cell: (root.width - (cols - 1) * gap) / cols;
+    height: ceil(count / cols) * (cell + gap) - gap;
+
+    for s[i] in DanmakuSend.swatches: Rectangle {
+        x: mod(i, cols) * (cell + gap);
+        y: floor(i / cols) * (cell + gap);
+        width: cell;
+        height: cell;
+        border-radius: 8px;
+        border-width: s.selected ? 2px : 0;
+        border-color: Design.accent;
+        Rectangle {
+            x: 3px;
+            y: 3px;
+            width: parent.width - 6px;
+            height: parent.height - 6px;
+            border-radius: 6px;
+            // 浅色底上的白格看不见边，补一道细边。
+            border-width: 1px;
+            border-color: Design.border-subtle;
+            background: s.colorful ? @linear-gradient(90deg, #DD94DA 0%, #72B2EA 100%) : s.color;
+            if s.colorful: Rectangle {
+                x: 5px;
+                y: 5px;
+                width: parent.width - 10px;
+                height: parent.height - 10px;
+                border-radius: 4px;
+                background: white;
+            }
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                DanmakuSend.pick-swatch(i);
+            }
+        }
+    }
+
+    // 取色器（基线最后一格的铅笔）。
+    Rectangle {
+        property <int> i: DanmakuSend.swatches.length;
+        x: mod(i, cols) * (cell + gap) + 2px;
+        y: floor(i / cols) * (cell + gap) + 2px;
+        width: cell - 4px;
+        height: cell - 4px;
+        border-radius: 8px;
+        background: edit-touch.has-hover ? Design.hover : Design.pressed;
+        Image {
+            source: @image-url("icons/edit.svg");
+            colorize: Design.text-secondary;
+            width: 20px;
+            height: 20px;
+        }
+
+        edit-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                DanmakuSend.picker-show();
+            }
+        }
+    }
+}
+
+component Sheet inherits Rectangle {
+    in property <length> avail-height;
+    property <length> row-height: 56px;
+    height: min(root.avail-height, row-height + (DanmakuSend.style-open ? 1px + style.preferred-height : 0px));
+    // 实心底：面板下面是会滚动的正文或在播的视频，半透明的玻璃底会让输入框和
+    // 色板看不清（出图时简介文字透了上来），按 DESIGN.md 的「不透明兜底」用 panel。
+    background: Design.panel;
+    border-top-left-radius: Design.glass-radius;
+    border-top-right-radius: Design.glass-radius;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: #0000004d;
+    clip: true;
+    // 吞掉面板空白处的点击，免得点穿到遮罩上把面板关了。
+    TouchArea { }
+
+    HorizontalLayout {
+        y: 0;
+        height: root.row-height;
+        padding-left: 8px;
+        padding-right: 10px;
+        padding-top: 4px;
+        spacing: 6px;
+        // 「弹幕样式」开关（基线 `Icons.text_format`）。
+        RoundIcon {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/dm_palette.svg");
+            tint: DanmakuSend.style-open ? Design.accent : Design.text-secondary;
+            clicked => {
+                DanmakuSend.toggle-style();
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                vertical-alignment: center;
+                single-line: true;
+                text <=> DanmakuSend.text;
+                color: Design.text-primary;
+                font-size: 16px;
+                selection-background-color: Design.soft-accent;
+                edited => {
+                    DanmakuSend.edited(self.text);
+                }
+                accepted => {
+                    // 基线 `onSubmitted`：能发才发。
+                    if DanmakuSend.can-send && !DanmakuSend.sending {
+                        DanmakuSend.send();
+                    }
+                }
+            }
+
+            if DanmakuSend.text == "": Text {
+                x: 0;
+                text: "输入弹幕内容";
+                color: Design.text-secondary;
+                font-size: 15px;
+                vertical-alignment: center;
+            }
+            init => {
+                input.focus();
+            }
+        }
+
+        if DanmakuSend.can-send && !DanmakuSend.sending: RoundIcon {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/close.svg");
+            clicked => {
+                DanmakuSend.clear();
+            }
+        }
+
+        // 发送（基线是图标键 + 「发送中...」的加载框；这里合成一个胶囊键）。
+        send-btn := Rectangle {
+            property <bool> enabled: DanmakuSend.can-send && !DanmakuSend.sending;
+            y: (parent.height - self.height) / 2;
+            width: send-label.preferred-width + 28px;
+            height: 36px;
+            border-radius: 18px;
+            background: self.enabled ? (send-touch.pressed ? Design.accent.darker(0.1) : Design.accent) : Design.pressed;
+            send-label := Text {
+                text: DanmakuSend.sending ? "发送中…" : "发送";
+                font-size: 14px;
+                font-weight: 600;
+                color: send-btn.enabled ? Design.on-accent : Design.text-secondary;
+            }
+
+            send-touch := TouchArea {
+                enabled: send-btn.enabled;
+                mouse-cursor: send-btn.enabled ? pointer : default;
+                clicked => {
+                    DanmakuSend.send();
+                }
+            }
+        }
+    }
+
+    if DanmakuSend.style-open: Rectangle {
+        x: 0;
+        y: root.row-height;
+        width: root.width;
+        height: 1px;
+        background: Design.border-subtle;
+    }
+
+    // 样式区一直在，收起时落在面板下沿之外、被 `clip` 裁掉（也收不到点击）。
+    style := VerticalLayout {
+        x: 0;
+        y: root.row-height + 1px;
+        width: root.width;
+        height: self.preferred-height;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 16px;
+        spacing: 12px;
+        OptionRow {
+            title: "弹幕字号";
+            for t[i] in ["小", "标准"]: Segment {
+                text: t;
+                selected: DanmakuSend.font == i;
+                clicked => {
+                    DanmakuSend.pick-font(i);
+                }
+            }
+        }
+
+        OptionRow {
+            title: "弹幕样式";
+            for t[i] in ["滚动", "顶部", "底部"]: Segment {
+                text: t;
+                selected: DanmakuSend.mode == i;
+                clicked => {
+                    DanmakuSend.pick-mode(i);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 16px;
+            Text {
+                width: 64px;
+                text: "弹幕颜色";
+                font-size: 15px;
+                color: Design.text-primary;
+                vertical-alignment: top;
+            }
+
+            SwatchGrid {
+                horizontal-stretch: 1;
+            }
+        }
+
+        if DanmakuSend.up: Rectangle {
+            height: 32px;
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 5px;
+                    border-width: DanmakuSend.badge ? 0 : 2px;
+                    border-color: Design.text-secondary;
+                    background: DanmakuSend.badge ? Design.accent : transparent;
+                    if DanmakuSend.badge: Image {
+                        source: @image-url("icons/check.svg");
+                        colorize: Design.on-accent;
+                        width: 16px;
+                        height: 16px;
+                    }
+                }
+
+                Text {
+                    text: "带 UP 身份标识";
+                    font-size: 15px;
+                    color: Design.text-primary;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    DanmakuSend.toggle-badge();
+                }
+            }
+        }
+    }
+}
+
+// 取色框的一条滑杆（基线 `_slider`：标题、0–255、右边数值）。
+component Channel inherits HorizontalLayout {
+    in property <string> name;
+    in property <int> which;
+    in-out property <float> value;
+    padding-left: 20px;
+    padding-right: 20px;
+    spacing: 12px;
+    Text {
+        width: 16px;
+        text: root.name;
+        font-size: 14px;
+        color: Design.text-primary;
+        vertical-alignment: center;
+    }
+
+    Slider {
+        horizontal-stretch: 1;
+        minimum: 0;
+        maximum: 255;
+        step: 1;
+        value <=> root.value;
+        changed(v) => {
+            DanmakuSend.picker-channel(root.which, round(v));
+        }
+    }
+
+    Text {
+        width: 32px;
+        text: round(root.value);
+        font-size: 14px;
+        color: Design.text-primary;
+        vertical-alignment: center;
+    }
+}
+
+component TextAction inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Design.accent;
+    callback clicked();
+    width: label.preferred-width + 24px;
+    height: 36px;
+    border-radius: 18px;
+    background: touch.has-hover ? Design.hover : transparent;
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: 600;
+        color: root.tint;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Picker inherits Rectangle {
+    background: Design.modal-scrim;
+    TouchArea {
+        clicked => {
+            DanmakuSend.picker-cancel();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 48px, 340px);
+        height: min(box.preferred-height, root.height - 48px);
+        border-radius: Design.glass-radius;
+        clip: true;
+        background: Design.panel;
+        border-width: 1px;
+        border-color: Design.border-subtle;
+        TouchArea { }
+        box := VerticalLayout {
+            padding-top: 20px;
+            padding-bottom: 12px;
+            spacing: 10px;
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                Text {
+                    text: "Color Picker";
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Design.text-primary;
+                }
+            }
+
+            Rectangle {
+                height: 100px;
+                background: DanmakuSend.picker-color;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: "#";
+                    font-size: 14px;
+                    color: Design.text-secondary;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    width: 76px;
+                    height: 32px;
+                    border-width: 1px;
+                    border-radius: 6px;
+                    border-color: hex.has-focus ? Design.accent : Design.border-subtle;
+                    hex := TextInput {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        text <=> DanmakuSend.picker-hex;
+                        font-size: 14px;
+                        color: Design.text-primary;
+                        selection-background-color: Design.soft-accent;
+                        vertical-alignment: center;
+                        single-line: true;
+                        edited => {
+                            DanmakuSend.picker-hex-edited(self.text);
+                        }
+                    }
+                }
+            }
+
+            Channel {
+                name: "R";
+                which: 0;
+                value <=> DanmakuSend.picker-r;
+            }
+
+            Channel {
+                name: "G";
+                which: 1;
+                value <=> DanmakuSend.picker-g;
+            }
+
+            Channel {
+                name: "B";
+                which: 2;
+                value <=> DanmakuSend.picker-b;
+            }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 4px;
+                alignment: end;
+                TextAction {
+                    text: "取消";
+                    tint: Design.text-secondary;
+                    clicked => {
+                        DanmakuSend.picker-cancel();
+                    }
+                }
+
+                TextAction {
+                    text: "确定";
+                    clicked => {
+                        DanmakuSend.picker-ok();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 叠在详情页（含全屏播放器）上的一层：遮罩（点了关面板，草稿保留）+ 底部面板，
+// 取色框再叠在最上面。
+export component DanmakuSendLayer inherits FadeIn {
+    background: Design.modal-scrim;
+    TouchArea {
+        clicked => {
+            DanmakuSend.close();
+        }
+    }
+
+    Sheet {
+        avail-height: root.height;
+        width: min(root.width, 450px);
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height;
+    }
+
+    if DanmakuSend.picker-open: Picker {
+        width: root.width;
+        height: root.height;
+    }
+}

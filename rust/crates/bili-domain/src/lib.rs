@@ -16,6 +16,7 @@ pub mod color_scheme;
 pub mod copy_text;
 pub mod danmaku;
 pub mod danmaku_filter;
+pub mod danmaku_send;
 pub mod dial_prefix;
 pub mod download;
 pub mod download_task;

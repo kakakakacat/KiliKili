@@ -134,6 +134,13 @@ pub fn active() -> bool {
     with_state(|s| s.index.is_some()).unwrap_or(false)
 }
 
+/// 正在离线播放的那一条的 BV 号（发弹幕 #766 用：基线离线播放时顶栏照样能发）。
+pub fn current_bvid() -> Option<String> {
+    with_state(|s| Some(s.list.get(s.index?)?.info.bvid.clone()))
+        .flatten()
+        .filter(|b| !b.is_empty())
+}
+
 /// 离开详情页、改播网络视频：记进度、停播、退出离线模式。不在离线播放时
 /// 什么也不做。
 pub fn leave() {

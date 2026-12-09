@@ -90,6 +90,9 @@ struct State {
     local: Option<std::path::PathBuf>,
     /// 本地弹幕文件读过了（基线 `_fileDmLoaded`）。
     local_loaded: bool,
+    /// UP 主关了这条视频的弹幕（分段的 `state == 1`，基线 `dmState`）：发弹幕
+    /// 入口据此提示（#766）。
+    closed: bool,
 }
 
 crate::ui_local::ui_local! {
@@ -156,6 +159,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             live: false,
             local: None,
             local_loaded: false,
+            closed: false,
         });
     });
 
@@ -173,21 +177,8 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             }
         });
     });
-    // 视频发弹幕还没迁移（直播间的在 `live_room::send`）：先给入口，
-    // 未登录同基线提示「账号未登录」（#757 第 29 项）。
-    d.on_send(|| {
-        let Some((Some(app), logged_in)) =
-            with_state(|s| (s.app.upgrade(), s.session.main_account().is_some()))
-        else {
-            return;
-        };
-        let text = if logged_in {
-            "「发弹幕」还没迁移到这个版本"
-        } else {
-            "账号未登录"
-        };
-        crate::toast::show(&app, text, false);
-    });
+    // 播放器顶栏「发弹幕」与回车（#766）；直播间的在 `live_room::send`。
+    d.on_send(crate::danmaku_send::open);
     d.on_view_resized(|w, h| {
         with_state(|s| s.layout.set_view(w, h));
     });
@@ -245,6 +236,7 @@ fn reset(s: &mut State) {
     s.live = false;
     s.local = None;
     s.local_loaded = false;
+    s.closed = false;
     s.timer.stop();
     clear_screen(s);
 }
@@ -318,6 +310,41 @@ pub fn live_push(text: &str, argb: u32, mode: i32, self_send: bool) {
             y: placed.y,
             speed: placed.speed,
             start: placed.start_ms as f32,
+            self_send,
+        });
+        s.ends.push(placed.end_ms);
+    });
+}
+
+/// UP 主关了这条视频的弹幕（基线 `dmState.contains(cid)`）。要等第一个分段
+/// 回来才知道，之前一律当没关（基线同）。
+pub fn closed() -> bool {
+    with_state(|s| s.closed).unwrap_or(false)
+}
+
+/// 自己刚发出去的一条视频弹幕立刻上屏（基线发送成功后的 `addDanmaku`，
+/// `selfSend: true`）：挤不下也硬塞（`Layout::place` 的 `self_send`），带「自己
+/// 发的」边框。关着弹幕、没在播视频时不上屏。
+pub fn push_self(text: &str, rgb: u32, mode: i32) {
+    with_state(|s| {
+        if s.live || s.cid.is_none() || !s.enabled {
+            return;
+        }
+        let now = now_ms(s) as i64;
+        let opts = s.layout.options().clone();
+        let width = layout::estimate_width(text, 1, opts.font_size, opts.stroke_width);
+        let Some(placed) = s.layout.place(now, layout::kind_of(mode), width, true) else {
+            return;
+        };
+        s.items.push(DanmakuItem {
+            text: SharedString::from(text),
+            badge: SharedString::new(),
+            color: slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8),
+            x: placed.x,
+            y: placed.y,
+            speed: placed.speed,
+            start: placed.start_ms as f32,
+            self_send: true,
         });
         s.ends.push(placed.end_ms);
     });
@@ -506,6 +533,7 @@ fn emit(s: &mut State, bucket_ms: i32) {
             y: placed.y,
             speed: placed.speed,
             start: placed.start_ms as f32,
+            self_send: p.is_self,
         });
         s.ends.push(placed.end_ms);
     }
@@ -546,6 +574,9 @@ fn ingest(generation: u64, segment: i64, result: Result<DanmakuSegment, String>)
             Ok(seg) => {
                 if let Some(engine) = s.engine.as_mut() {
                     let outcome = engine.ingest_segment(segment, seg);
+                    if outcome.state == 1 {
+                        s.closed = true;
+                    }
                     if log_enabled() {
                         println!(
                             "[danmaku] 分段 {segment}：解出 {} 条，累计入桶 {} 条，state={}",

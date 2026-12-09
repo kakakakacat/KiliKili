@@ -108,6 +108,8 @@ pub mod api {
     // 发弹幕、直播表情（主账号）与点赞上报（「记录观看」槽位）（#569），基线
     // `Api.sendLiveMsg` / `getLiveEmoticons` / `liveLikeReport`。
     pub const LIVE_SEND_MSG: &str = "https://api.live.bilibili.com/msg/send";
+    // 视频发弹幕（#766），基线 `Api.shootDanmaku`（不在接口表里，落到主账号）
+    pub const SHOOT_DANMAKU: &str = "/x/v2/dm/post";
     pub const LIVE_EMOTICONS: &str =
         "https://api.live.bilibili.com/xlive/web-ucenter/v2/emoticon/GetEmoticons";
     pub const LIVE_LIKE_REPORT: &str =
@@ -575,6 +577,7 @@ mod tests {
         assert_eq!(slot(api::LIVE_SC_LIST), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_SC_REPORT), AccountType::Main);
         assert_eq!(slot(api::LIVE_SEND_MSG), AccountType::Main);
+        assert_eq!(slot(api::SHOOT_DANMAKU), AccountType::Main);
         assert_eq!(slot(api::LIVE_EMOTICONS), AccountType::Main);
         assert_eq!(slot(api::LIVE_LIKE_REPORT), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_CONTRIBUTION_RANK), AccountType::Main);

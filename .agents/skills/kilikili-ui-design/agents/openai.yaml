@@ -1,0 +1,4 @@
+interface:
+  display_name: "KiliKili UI Design"
+  short_description: "Design and verify KiliKili Slint UI"
+  default_prompt: "Use the KiliKili UI Design skill to implement the approved glass design."

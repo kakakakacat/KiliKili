@@ -312,7 +312,7 @@ export component ShelfCard inherits Rectangle {
     callback tapped();
     callback more();
 
-    property <length> radius: compact ? 8px : 10px;
+    property <length> radius: Design.cover-radius;
     property <length> title-gap: compact ? 6px : 8px;
     property <length> title-h: 2 * Type.card-title(compact).line;
     property <length> meta-h: Type.meta.line;

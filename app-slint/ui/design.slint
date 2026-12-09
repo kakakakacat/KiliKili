@@ -16,12 +16,12 @@ export global Design {
     out property <bool> dark: Theme.dark;
 
     // ---- 语义色 ----
-    out property <color> canvas: dark ? #111114 : #F7F7F9;
+    out property <color> canvas: dark ? #111114 : #F5F6FA;
     out property <color> panel: dark ? #1B1B20 : #FFFFFF;
-    out property <color> pressed: dark ? #26262D : #EEEEF2;
-    out property <color> text-primary: dark ? #F4F4F6 : #19191D;
+    out property <color> pressed: dark ? #26262D : #EDF0F5;
+    out property <color> text-primary: dark ? #F4F4F6 : #171923;
     out property <color> text-secondary: dark ? #AAAAB6 : #60606C;
-    out property <color> border-subtle: dark ? #34343C : #E2E2E8;
+    out property <color> border-subtle: dark ? #34343C : #E4E7EE;
     out property <color> accent: dark ? #FF8BAC : #A82050;
     out property <color> on-accent: dark ? #32101D : #FFFFFF;
     out property <color> matte: #08080A;
@@ -39,6 +39,14 @@ export global Design {
     // 登录面板的遮罩 #14141C 37%。
     out property <color> soft-accent: dark ? #3A2430 : #F1E8EC;
     out property <color> modal-scrim: #14141C5E;
+
+    // 苹果简约透明玻璃：普通控件使用轻量材质，避免列表内逐卡背景模糊。
+    out property <color> glass-surface: dark ? #24242DEB : #FFFFFFD9;
+    out property <color> glass-edge: dark ? #FFFFFF24 : #FFFFFFE6;
+    out property <length> glass-radius: 20px;
+    out property <length> cover-radius: 14px;
+    out property <length> control-radius: 20px;
+    out property <length> content-gap: 16px;
 
     // 视频封面的高宽比（#757 第 20 项）：规格 v1.0 画的是 16:9，所有者嫌矮，
     // 改回基线 `Style.aspectRatio` 与其余列表（`Theme.cover-ratio`）的 16:10。

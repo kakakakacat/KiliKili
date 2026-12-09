@@ -87,8 +87,8 @@ export component FeedGrid inherits PullToRefresh {
     property <bool> compact: Design.compact(self.width);
     property <bool> flat: Theme.flat(self.width);
     property <length> pad: v1 ? (compact ? 16px : 32px) : flat ? Theme.flat-grid-padding : 0px;
-    property <length> gap-x: v1 ? (compact ? 10px : 16px) : flat ? Theme.flat-cross-spacing : cross-spacing;
-    property <length> gap-y: v1 ? (compact ? 16px : 24px) : flat ? Theme.flat-main-spacing : main-spacing;
+    property <length> gap-x: v1 ? (compact ? 14px : 20px) : flat ? Theme.flat-cross-spacing : cross-spacing;
+    property <length> gap-y: v1 ? (compact ? Design.content-gap : 24px) : flat ? Theme.flat-main-spacing : main-spacing;
     property <length> margin: v1 || flat ? 0px : Theme.card-margin;
     // 卡片在行内的纵向偏移：无卡片档让出悬停底外扩的那圈，否则首行的
     // 外扩会被 ListView 的视口裁掉。v1 的首行离频道栏 12。

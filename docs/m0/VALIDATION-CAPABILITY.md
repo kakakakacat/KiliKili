@@ -375,6 +375,10 @@ proto 生成器（`tool/proto-generator`）原先从 `lib/grpc/bilibili/**/*.pbj
 
 登录面板与搜索页的组件测试用无窗口后端注入点击和按键，断言切换登录方式、
 关闭面板、搜索输入及提交后的跳转。这些行为断言由宿主测试运行。
+登录键盘避让（#775）额外模拟可用高度变化，检查抬升后的字段命中、输入、收起恢复与
+短窗口聚焦字段滚动；可用 `KK_LOGIN_SNAPSHOT_DIR=<已有目录> cargo test --lib
+qa::login_panel::captures_keyboard_layouts_when_requested` 输出 Slint 软件渲染截图。
+模拟占区不验证系统键盘通知、设备输入法或原生动画；这些仍按 SL32 在目标平台验收。
 
 ## 3. Linux：明确降级为 best-effort
 

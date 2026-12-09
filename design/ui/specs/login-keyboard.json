@@ -1,0 +1,17 @@
+{
+  "issue": 775,
+  "direction": "inherited: design/ui/DESIGN.md",
+  "assets": [],
+  "geometry": {
+    "compact_height": {"value": 418, "unit": "logical px", "source": "inherited"},
+    "available_bottom": {"value": "min(content bottom, virtual keyboard top)", "source": "inferred: Slint 1.19.1 window coordinates minus top safe area"},
+    "compact_top": {"value": "max(0, available bottom - 418)", "source": "inferred"},
+    "form_viewport": {"value": "visible sheet height minus existing form header", "source": "inferred"},
+    "focus": {"value": "ensure focused field and Cookie cursor visible in ancestor scroll areas", "source": "inferred"}
+  },
+  "motion": {
+    "keyboard": {"trigger": "backend keyboard rectangle change", "from_to": "previous to current available bottom", "duration": "platform controlled", "easing": "platform controlled", "interruption": "follow newest backend geometry", "reduced_motion": "no added app animation", "fallback": "full content height when keyboard rectangle is empty"},
+    "entry_exit_drag": "inherited: login_panel.slint; unchanged"
+  },
+  "platforms": {"ios": "Slint winit KeyboardCurveSampler", "android": "Slint WindowInsets IME; older APIs also use safe area", "desktop": "physical keyboard; resize-aware dialog, no native touch keyboard geometry guaranteed"}
+}

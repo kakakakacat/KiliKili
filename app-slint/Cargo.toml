@@ -31,6 +31,9 @@ bili-domain = { path = "../rust/crates/bili-domain" }
 bili-protocol = { path = "../rust/crates/bili-protocol" }
 # 凭据与 buvid 的持久化（#407，ADR-005）。
 bili-store = { path = "../rust/crates/bili-store" }
+# 播放器的 GPU 插帧（#219）：档位、回退、音画延迟与 GLSL 块匹配都在这里，
+# 宿主只喂平台读数、让 mpv 画进它给的槽。
+player-interp = { path = "../rust/crates/player-interp" }
 
 # 按 Unicode 断行机会拆分评论片段；字宽仍由 Slint 实测。
 unicode-linebreak = "0.1.5"

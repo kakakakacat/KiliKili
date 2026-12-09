@@ -8,6 +8,7 @@
 //! - 极验（#410）：见 [`webview`]。
 //! - 分享、文件选择（SAF）、屏幕方向 / 全屏 / 常亮、画中画、外部链接：Java 那半
 //!   在 `MainActivity.kt`，这里是调它的方法和它回调的 `native*`（#448）。
+//! - 插帧（#219）的平台读数：刷新率请求与回调、温控，见 [`frame_rate`] 一节。
 //!
 //! JNI 调用统一经 [`with_env`]：出了 Java 异常就清掉并转成 `Err`，不让异常
 //! 挂在线程上把下一次调用一起带崩。
@@ -29,6 +30,7 @@ static FILES_DIR: OnceLock<PathBuf> = OnceLock::new();
 /// 在 `slint::android::init` 之前调一次。
 pub fn init(app: &AndroidApp) {
     redirect_stdio();
+    APP.with_borrow_mut(|slot| *slot = Some(app.clone()));
     if let Some(dir) = app.internal_data_path() {
         let _ = FILES_DIR.set(dir);
     }
@@ -690,6 +692,159 @@ extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativePipChanged
         PIP_ENTERING.store(false, Ordering::Release);
     }
     let _ = slint::invoke_from_event_loop(move || crate::player::set_pip(in_pip));
+}
+
+// ---------------------------------------------------------- 插帧的平台读数（#219）
+
+crate::ui_local::ui_local! {
+    /// 取当前的 native window（向系统请求帧率要它）。窗口随表面重建而换，
+    /// 每次用时现取。
+    static APP: RefCell<Option<AndroidApp>> = const { RefCell::new(None) };
+    /// 上一次请求过的（窗口, 帧率），没变就不再调系统。
+    static REQUESTED: std::cell::Cell<Option<(usize, u32)>> = const { std::cell::Cell::new(None) };
+}
+
+pub use frame_rate::{display_refresh_hz, request_frame_rate, thermal_status};
+
+/// 刷新率请求、刷新率回调与温控。三组 NDK 函数都是 API 30 才有，而应用的
+/// minSdk 是 24，所以运行期从 `libandroid.so` 里找，缺了就当没有：插帧退回
+/// 按 vsync 间隔测刷新率、没有温控读数（由 `spikes/slint-mpv` 的
+/// `interp_android.rs` 收来，Adreno 610 上验过）。
+pub mod frame_rate {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+
+    type SetFrameRate = unsafe extern "C" fn(*mut c_void, f32, i8) -> i32;
+    type GetChoreographer = unsafe extern "C" fn() -> *mut c_void;
+    type RefreshCallback = unsafe extern "C" fn(i64, *mut c_void);
+    type RegisterRefresh = unsafe extern "C" fn(*mut c_void, RefreshCallback, *mut c_void);
+    type AcquireThermal = unsafe extern "C" fn() -> *mut c_void;
+    type ThermalStatus = unsafe extern "C" fn(*mut c_void) -> i32;
+
+    /// `ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE`：内容就是这个
+    /// 帧率，系统挑一个整数倍的模式（45 → 90 Hz）。视频该用它而不是 DEFAULT。
+    const FIXED_SOURCE: i8 = 1;
+
+    struct Ndk {
+        set_frame_rate: Option<SetFrameRate>,
+        get_choreographer: Option<GetChoreographer>,
+        register_refresh: Option<RegisterRefresh>,
+        thermal_status: Option<ThermalStatus>,
+        /// `AThermalManager*`，进程内一直用这一个。
+        thermal_mgr: usize,
+    }
+
+    /// 刷新率回调写进来的显示周期（纳秒），0 = 还没收到。
+    static PERIOD_NS: AtomicI64 = AtomicI64::new(0);
+    static REGISTERED: AtomicBool = AtomicBool::new(false);
+
+    #[allow(unsafe_code)]
+    fn ndk() -> Option<&'static Ndk> {
+        static NDK: OnceLock<Option<Ndk>> = OnceLock::new();
+        NDK.get_or_init(|| {
+            // SAFETY: libandroid.so 是系统库，进程里本来就加载着；Library 泄漏，
+            // 下面取出的函数指针在进程存活期间有效。
+            let lib = unsafe { libloading::Library::new("libandroid.so") }.ok()?;
+            let lib: &'static libloading::Library = Box::leak(Box::new(lib));
+            // SAFETY: 符号签名按 NDK 头文件（native_window.h、choreographer.h、
+            // thermal.h）声明。
+            unsafe {
+                macro_rules! sym {
+                    ($ty:ty, $name:literal) => {
+                        lib.get::<$ty>(concat!($name, "\0").as_bytes())
+                            .ok()
+                            .map(|s| *s)
+                    };
+                }
+                let thermal_mgr = sym!(AcquireThermal, "AThermal_acquireManager")
+                    .map_or(0, |acquire| acquire() as usize);
+                Some(Ndk {
+                    set_frame_rate: sym!(SetFrameRate, "ANativeWindow_setFrameRate"),
+                    get_choreographer: sym!(GetChoreographer, "AChoreographer_getInstance"),
+                    register_refresh: sym!(
+                        RegisterRefresh,
+                        "AChoreographer_registerRefreshRateCallback"
+                    ),
+                    thermal_status: sym!(ThermalStatus, "AThermal_getCurrentThermalStatus"),
+                    thermal_mgr,
+                })
+            }
+        })
+        .as_ref()
+    }
+
+    #[allow(unsafe_code)]
+    unsafe extern "C" fn on_refresh(period_ns: i64, _data: *mut c_void) {
+        PERIOD_NS.store(period_ns, Ordering::Release);
+    }
+
+    /// 刷新率回调要挂在有 looper 的线程上：Slint 的事件循环线程就是，
+    /// 插帧的定时器正跑在这条线程上，所以第一次被问到刷新率时再注册。
+    #[allow(unsafe_code)]
+    fn ensure_refresh_callback() {
+        if REGISTERED.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let Some(ndk) = ndk() else { return };
+        let (Some(get), Some(register)) = (ndk.get_choreographer, ndk.register_refresh) else {
+            eprintln!("[player] 没有 AChoreographer_registerRefreshRateCallback（API < 30）");
+            return;
+        };
+        // SAFETY: 在 looper 线程上调用；回调只写一个静态原子量，不需要数据指针。
+        unsafe {
+            let choreographer = get();
+            if choreographer.is_null() {
+                eprintln!("[player] AChoreographer_getInstance 为空（当前线程没有 looper）");
+                return;
+            }
+            register(choreographer, on_refresh, std::ptr::null_mut());
+        }
+    }
+
+    /// 系统报告的显示刷新率。API < 30 或回调还没来时为 `None`。
+    pub fn display_refresh_hz() -> Option<f32> {
+        ensure_refresh_callback();
+        let ns = PERIOD_NS.load(Ordering::Acquire);
+        (ns > 0).then(|| (1e9 / ns as f64) as f32)
+    }
+
+    /// `AThermal_getCurrentThermalStatus` 的原始返回值（换算在
+    /// `player_interp::Thermal::from_android_status`）。
+    #[allow(unsafe_code)]
+    pub fn thermal_status() -> Option<i32> {
+        let ndk = ndk()?;
+        let status = ndk.thermal_status?;
+        if ndk.thermal_mgr == 0 {
+            return None;
+        }
+        // SAFETY: thermal_mgr 由 AThermal_acquireManager 给出，进程内一直有效。
+        Some(unsafe { status(ndk.thermal_mgr as *mut c_void) })
+    }
+
+    /// 请求内容帧率；`None` 撤销请求（传 0），交还系统默认策略。窗口与帧率
+    /// 都没变时不再调系统；表面重建换了窗口时自动重发。
+    #[allow(unsafe_code)]
+    pub fn request_frame_rate(fps: Option<f32>) {
+        ensure_refresh_callback();
+        let Some(set) = ndk().and_then(|n| n.set_frame_rate) else {
+            return;
+        };
+        let Some(window) = super::APP.with_borrow(|app| app.as_ref()?.native_window()) else {
+            // 没有表面（后台）：下次有了再发。
+            super::REQUESTED.with(|r| r.set(None));
+            return;
+        };
+        let rate = fps.unwrap_or(0.0);
+        let key = (window.ptr().as_ptr() as usize, rate.to_bits());
+        if super::REQUESTED.with(std::cell::Cell::get) == Some(key) {
+            return;
+        }
+        super::REQUESTED.with(|r| r.set(Some(key)));
+        // SAFETY: window 在这次调用期间被 NativeWindow 持有引用。
+        let code = unsafe { set(window.ptr().as_ptr().cast(), rate, FIXED_SOURCE) };
+        eprintln!("[player] ANativeWindow_setFrameRate({rate}, FIXED_SOURCE) = {code}");
+    }
 }
 
 /// 把 fd 1 / 2 接到一根管道上，另起线程按行写进 logcat。

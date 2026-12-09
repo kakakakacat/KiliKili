@@ -21,6 +21,10 @@ component PillInput inherits Rectangle {
     in property <bool> enabled: true;
     in-out property <string> text <=> input.text;
     callback accepted();
+    in property <length> visible-height;
+    property <bool> focused: input.has-focus;
+    changed focused => { if self.focused { root.ensure-visible(ScrollBehavior.instant); } }
+    changed visible-height => { if self.focused { root.ensure-visible(ScrollBehavior.instant); } }
     public function grab-focus() {
         input.focus();
     }
@@ -55,6 +59,10 @@ component PillInput inherits Rectangle {
 
 // 多行输入（Cookie）：高 93、圆角 16，超出在框里滚动。
 component PillArea inherits Rectangle {
+    in property <length> visible-height;
+    property <bool> focused: input.has-focus;
+    changed focused => { if self.focused { cursor.ensure-visible(ScrollBehavior.instant); } }
+    changed visible-height => { if self.focused { cursor.ensure-visible(ScrollBehavior.instant); } }
     in property <string> placeholder;
     in property <bool> enabled: true;
     in-out property <string> text <=> input.text;
@@ -94,6 +102,14 @@ component PillArea inherits Rectangle {
             color: Design.text-primary;
             selection-background-color: Design.level-badge;
             enabled: root.enabled;
+            cursor-position-changed(position) => {
+                cursor.y = position.y;
+                cursor.ensure-visible(ScrollBehavior.instant);
+            }
+            cursor := Rectangle {
+                width: 1px;
+                height: Type.body.size * 1.5;
+            }
         }
     }
 }
@@ -260,6 +276,7 @@ component QrForm inherits Rectangle {
 
 // 短信：区号 + 手机号，验证码 +「获取验证码」，整行「登录」。
 component SmsForm inherits Rectangle {
+    in property <length> visible-height;
     property <int> focus-token: Login.sms-focus-token;
     changed focus-token => {
         code.grab-focus();
@@ -272,6 +289,7 @@ component SmsForm inherits Rectangle {
     }
 
     PillInput {
+        visible-height: root.visible-height;
         x: 83px;
         y: 0;
         width: parent.width - 83px;
@@ -282,6 +300,7 @@ component SmsForm inherits Rectangle {
     }
 
     code := PillInput {
+        visible-height: root.visible-height;
         x: 0;
         y: 57px;
         width: parent.width - 116px;
@@ -321,7 +340,9 @@ component SmsForm inherits Rectangle {
 
 // 密码：账号、密码、「忘记密码？」、整行「登录」。
 component PasswordForm inherits Rectangle {
+    in property <length> visible-height;
     PillInput {
+        visible-height: root.visible-height;
         x: 0;
         y: 0;
         width: parent.width;
@@ -331,6 +352,7 @@ component PasswordForm inherits Rectangle {
     }
 
     PillInput {
+        visible-height: root.visible-height;
         x: 0;
         y: 57px;
         width: parent.width;
@@ -375,7 +397,9 @@ component PasswordForm inherits Rectangle {
 
 // Cookie：多行输入、提示、整行「登录」。
 component CookieForm inherits Rectangle {
+    in property <length> visible-height;
     area := PillArea {
+        visible-height: root.visible-height;
         x: 0;
         y: 0;
         width: parent.width;
@@ -409,6 +433,7 @@ component CookieForm inherits Rectangle {
 // 面板本体（不含遮罩）。
 component LoginSheet inherits Rectangle {
     in property <bool> compact;
+    in property <length> bottom-padding;
     // 右上角关闭：交给外层先播收起动画再关（#757 第 25 项）。
     callback request-close();
     property <length> inset: root.compact ? 20px : 26px;
@@ -513,11 +538,11 @@ component LoginSheet inherits Rectangle {
     }
 
     // 表单：放在可滚动区里，软键盘顶起时仍能滚到当前字段与主按钮。
-    Flickable {
+    form-scroll := Flickable {
         x: root.inset;
         y: root.form-y;
         width: root.seg-w;
-        height: root.height - root.form-y;
+        height: max(0px, root.height - root.form-y - root.bottom-padding);
         viewport-width: self.width;
         viewport-height: 270px;
         if Login.tab == 0: QrForm {
@@ -525,14 +550,17 @@ component LoginSheet inherits Rectangle {
             height: 270px;
         }
         if Login.tab == 3: SmsForm {
+            visible-height: form-scroll.height;
             width: parent.width;
             height: 270px;
         }
         if Login.tab == 2: PasswordForm {
+            visible-height: form-scroll.height;
             width: parent.width;
             height: 270px;
         }
         if Login.tab == 1: CookieForm {
+            visible-height: form-scroll.height;
             width: parent.width;
             height: 270px;
         }
@@ -548,8 +576,11 @@ component LoginSheet inherits Rectangle {
 export component LoginPanelLayer inherits Rectangle {
     in property <bool> compact;
     in property <length> bottom-inset;
+    // iOS / Android 均由 Slint 后端提供键盘矩形；无键盘、桌面硬键盘时用整层高度。
+    in property <length> available-height: root.height;
+    property <length> visible-sheet-h: min(418px, max(0px, root.available-height));
 
-    property <length> sheet-h: 418px + root.bottom-inset + 24px;
+    property <length> sheet-h: root.visible-sheet-h + root.bottom-inset + 24px;
     property <bool> entered;
     property <bool> closing;
     Timer {
@@ -615,9 +646,9 @@ export component LoginPanelLayer inherits Rectangle {
     // 常驻（`if` 里的元素外面引用不到），桌面档不启用、也不放面板。
     gesture := SwipeGestureHandler {
         x: 0;
-        y: root.height - 418px;
+        y: max(0px, root.available-height - root.visible-sheet-h);
         width: root.width;
-        height: root.compact ? root.sheet-h : 0px;
+        height: root.compact ? root.visible-sheet-h : 0px;
         enabled: root.compact;
         handle-swipe-down: !root.closing;
         moved => {
@@ -646,6 +677,7 @@ export component LoginPanelLayer inherits Rectangle {
 
         if root.compact: LoginSheet {
             compact: true;
+            bottom-padding: root.bottom-inset + 24px;
             x: 0;
             y: root.offset;
             width: parent.width;
@@ -658,10 +690,10 @@ export component LoginPanelLayer inherits Rectangle {
     }
     if !root.compact: LoginSheet {
         compact: false;
-        width: 480px;
-        height: min(460px, root.height - 32px);
+        width: min(480px, max(0px, root.width - 32px));
+        height: min(460px, max(0px, root.available-height - 32px));
         x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
+        y: (root.available-height - self.height) / 2;
         opacity: root.shown ? 1 : 0;
         animate opacity {
             duration: root.motion;

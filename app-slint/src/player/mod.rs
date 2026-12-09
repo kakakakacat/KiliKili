@@ -7,6 +7,7 @@
 //! - `gl`：把 mpv 画进一张纹理，交给 Slint 当 `Image`（iOS 是 `gl_ios.rs`：
 //!   mpv 画进 IOSurface、零拷贝交给 Slint 的 wgpu，#449）；
 //! - `fetch`：取详情 / 取流（`bili_api`）；
+//! - `interp`：插帧（#219）的宿主部分，规则在 `player_interp`；
 //! - 本文件：把 `ui/player.slint` 的 `Player` 全局接到上面几样上。选流规则
 //!   全在 `bili_core::play_plan`，这里不做任何「挑哪一条」的决定。
 //!
@@ -25,6 +26,7 @@ mod gl;
 #[cfg(target_os = "ios")]
 #[path = "gl_ios.rs"]
 mod gl;
+mod interp;
 mod mpv;
 pub mod shutdown;
 mod steps;
@@ -45,6 +47,7 @@ use bili_domain::player::{
 use bili_domain::player_upscale::{self, UpscaleLevel, UpscalePlan};
 use bili_domain::playurl::PlayUrl;
 use bili_domain::session::{GenerationGate, SessionId, Stamped};
+use player_interp::{Event as InterpEvent, Plan as InterpPlan, Setting as InterpSetting};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::session::Session;
@@ -144,6 +147,10 @@ struct Core {
     reported_playing: (bool, Option<(u32, u32)>),
     /// 进画中画时是替用户切进全屏布局的，出来要切回去（#448）。
     pip_fullscreen: bool,
+    /// 插帧（#219）。设置记在本地存储里。
+    interp: interp::InterpHost,
+    /// 插帧开着时每秒一次：平台读数、刷新率请求、播放信息里的帧率。
+    interp_timer: slint::Timer,
 }
 
 /// 离线播放（#652，基线 `FileSource`）要开的本地文件。没有取流这一步：
@@ -186,6 +193,10 @@ pub fn install(
     let upscale = store
         .get::<String>(upscale::KEY_LEVEL)
         .map(|k| UpscaleLevel::from_key(&k))
+        .unwrap_or_default();
+    let interp_setting = store
+        .get::<String>(interp::KEY_SETTING)
+        .map(|k| InterpSetting::from_key(&k))
         .unwrap_or_default();
     CORE.with(|cell| {
         *cell.borrow_mut() = Some(Core {
@@ -235,6 +246,8 @@ pub fn install(
             paused_for_background: false,
             reported_playing: (false, None),
             pip_fullscreen: false,
+            interp: interp::InterpHost::new(interp_setting),
+            interp_timer: slint::Timer::default(),
         });
     });
 
@@ -316,6 +329,18 @@ pub fn install(
         }
     });
     with_core(|c| show_upscale(c, app));
+    p.on_select_interp(|i| {
+        if let Some(setting) = usize::try_from(i)
+            .ok()
+            .and_then(|i| InterpSetting::ALL.get(i).copied())
+        {
+            set_interp(setting);
+        }
+    });
+    with_core(|c| {
+        show_interp(c, app);
+        sync_interp_timer(c);
+    });
     p.on_surface_resized(|w, h| {
         with_core(|c| {
             if (w, h) != c.surface_logical {
@@ -572,6 +597,16 @@ pub fn set_background(background: bool) {
             Lifecycle::Foreground
         };
         dispatch(c, PlayerCommand::SetLifecycle(lifecycle));
+        let event = if background {
+            InterpEvent::Background
+        } else {
+            InterpEvent::Foreground
+        };
+        c.interp.on_event(event, c.player.as_ref());
+        sync_interp_platform(c);
+        if !background {
+            redraw(c);
+        }
         let Some(app) = ui(c) else { return };
         let p = app.global::<Player>();
         if background {
@@ -775,6 +810,7 @@ fn show_plan(c: &Core, plan: &PlayPlan) {
 
 fn fail(c: &mut Core, message: String) {
     eprintln!("[player] {message}");
+    c.interp.set_playing(false);
     if let Some(app) = ui(c) {
         let p = app.global::<Player>();
         p.set_phase(PlayerPhase::Error);
@@ -867,6 +903,7 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
             Ok(player) => {
                 c.player = Some(player);
                 c.upscale_applied = None;
+                c.interp.player_created();
             }
             Err(e) => return fail(c, format!("mpv 初始化失败：{e}")),
         }
@@ -916,11 +953,18 @@ fn flush_open(c: &mut Core) {
     if let Err(e) = player.dispatch(Stamped::new(c.gate.session(), generation, command)) {
         return fail(c, format!("打开视频失败：{e}"));
     }
+    // 切集、切清晰度、表面重建后重开：片源换了，帧率可能也换了。
+    c.interp
+        .on_event(InterpEvent::SourceChanged, c.player.as_ref());
     // 新建的 mpv 是 1 倍；已有的也再下发一次，免得和界面上显示的对不上。
     apply_speed(c);
 }
 
 fn dispatch(c: &mut Core, command: PlayerCommand) {
+    if matches!(command, PlayerCommand::Seek { .. }) {
+        // 拖动之后的源帧和环里的不连续，不能在它们之间插值。
+        c.interp.on_event(InterpEvent::Seek, c.player.as_ref());
+    }
     let stamp = Stamped::new(c.gate.session(), c.gate.current(), command);
     if let Some(player) = c.player.as_mut()
         && let Err(e) = player.dispatch(stamp)
@@ -930,6 +974,8 @@ fn dispatch(c: &mut Core, command: PlayerCommand) {
 }
 
 fn stop_playback(c: &mut Core) {
+    // 停播之后的快照会被丢掉（`plan` 已清），这里自己停掉连续重画。
+    c.interp.set_playing(false);
     c.pending_open = None;
     c.opened = None;
     c.reopen = false;
@@ -1185,6 +1231,82 @@ fn sync_upscale(c: &mut Core) {
 }
 
 /// 实际该给播放器的倍速：长按中是长按倍速，否则是用户选的。
+fn set_interp(setting: InterpSetting) {
+    with_core(|c| {
+        c.interp.set_setting(setting);
+        c.store.set(interp::KEY_SETTING, &setting.key());
+        if let Some(app) = ui(c) {
+            show_interp(c, &app);
+        }
+        sync_interp_timer(c);
+        sync_interp_platform(c);
+        redraw(c);
+    });
+}
+
+fn show_interp(c: &Core, app: &AppWindow) {
+    let p = app.global::<Player>();
+    let labels: Vec<SharedString> = InterpSetting::ALL
+        .iter()
+        .map(|s| interp::label(*s).into())
+        .collect();
+    p.set_interp_labels(ModelRc::new(VecModel::from(labels)));
+    let setting = c.interp.setting();
+    let index = InterpSetting::ALL.iter().position(|s| *s == setting);
+    p.set_interp_index(index.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
+    p.set_interp_short(interp::short_label(setting).into());
+    p.set_interp_status(interp::status_text(&c.interp.status()).into());
+}
+
+/// 插帧开着时每秒跑一次 [`interp_tick`]；关了就停（「关闭」的人不为它多一个定时器）。
+fn sync_interp_timer(c: &Core) {
+    if c.interp.setting() == InterpSetting::Off {
+        c.interp_timer.stop();
+    } else if !c.interp_timer.running() {
+        c.interp_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(1),
+            || {
+                with_core(interp_tick);
+            },
+        );
+    }
+}
+
+/// 平台读数喂给插帧、按档位请求刷新率、刷新播放信息里的帧率。
+fn interp_tick(c: &mut Core) {
+    c.interp.set_display_refresh(interp::platform_refresh_hz());
+    if let Some(thermal) = interp::platform_thermal() {
+        c.interp.set_thermal(thermal);
+    }
+    sync_interp_platform(c);
+    if let Some(app) = ui(c) {
+        app.global::<Player>()
+            .set_interp_status(interp::status_text(&c.interp.status()).into());
+    }
+}
+
+/// 向系统请求（或撤销）刷新率。平台层只在取值变了时才真正调系统 API。
+fn sync_interp_platform(c: &Core) {
+    interp::platform_request_rate(
+        c.interp.setting(),
+        player_interp::policy::FOLLOW_CAP_UNVERIFIED,
+        c.interp.wants_vsync(),
+    );
+}
+
+/// iOS 的 `CADisplayLink` 每次刷新调一次（`ios_host`）：在插帧就催 Slint 画
+/// 下一帧。iOS 不在 `AfterRendering` 里连续重画，出帧节奏交给 display link，
+/// 它的速率才是向系统请求的那个（#219「iOS 用 `preferredFrameRateRange`」）。
+#[cfg(target_os = "ios")]
+pub fn display_tick() {
+    with_core(|c| {
+        if c.interp.wants_vsync() {
+            redraw(c);
+        }
+    });
+}
+
 fn effective_speed(c: &Core) -> f64 {
     if c.live {
         // 直播恒为 1 倍（基线 `isLive ? 1.0 : _desiredPlaybackSpeed`）。
@@ -1199,6 +1321,7 @@ fn effective_speed(c: &Core) -> f64 {
 fn apply_speed(c: &mut Core) {
     let speed = effective_speed(c);
     crate::danmaku::set_rate(speed);
+    c.interp.set_speed(speed);
     if c.player.is_some() {
         dispatch(c, PlayerCommand::SetSpeed(speed as f32));
     }
@@ -1437,6 +1560,13 @@ pub fn set_pip(on: bool) {
         }
         p.set_pip(on);
         p.set_pip_hide_danmaku(on && c.store.settings().bool("pipNoDanmaku"));
+        // 画中画走原帧率（#219）：Android 小窗太小，不值得补帧。
+        let event = if on {
+            InterpEvent::PipEnter
+        } else {
+            InterpEvent::PipExit
+        };
+        c.interp.on_event(event, c.player.as_ref());
         if on && !p.get_fullscreen() {
             c.pip_fullscreen = true;
             p.set_fullscreen(true);
@@ -1497,6 +1627,10 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             p.set_paused(s.state == PlaybackState::Paused);
             p.set_buffering(s.state == PlaybackState::Buffering);
             p.set_ended(s.state == PlaybackState::Ended);
+            if c.interp.set_playing(s.state == PlaybackState::Playing) {
+                // 连续重画要有第一帧来带。
+                redraw(c);
+            }
             report_playing(
                 c,
                 matches!(s.state, PlaybackState::Playing | PlaybackState::Buffering),
@@ -1612,10 +1746,19 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                         app.global::<Player>().set_frame(frame);
                     }
                 }
-                slint::RenderingState::AfterRendering => probe_after_rendering(&loader, &weak),
+                slint::RenderingState::AfterRendering => {
+                    probe_after_rendering(&loader, &weak);
+                    // 插帧（#219）的输出节奏跟屏幕刷新走：在播时每个 vsync 都画。
+                    if with_core(|c| c.interp.wants_vsync()) == Some(true)
+                        && let Some(app) = weak.upgrade()
+                    {
+                        app.window().request_redraw();
+                    }
+                }
                 slint::RenderingState::RenderingTeardown => {
                     // render context 与纹理都必须在 GL 上下文还在时释放。
                     with_core(|c| {
+                        c.interp.detach_gl();
                         // Android 退后台时表面跟着销毁，回来要重开（#448）；
                         // 桌面只在关窗时走到这里，不用管。
                         c.reopen = cfg!(target_os = "android") && c.render.is_some();
@@ -1659,6 +1802,9 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     if let Some(s) = c.surface.as_ref() {
                         s.make_current();
                     }
+                    // 插帧的环建在 mpv 的 EAGLContext 上，这个上下文不随 Slint 的
+                    // wgpu 设备销毁；但纹理尺寸、槽都跟着视频重开走，一起清掉。
+                    c.interp.detach_gl();
                     c.reopen = c.render.is_some();
                     c.render = None;
                     c.surface = None;
@@ -1797,6 +1943,9 @@ fn before_rendering(
     if w == 0 || h == 0 || (c.plan.is_none() && !c.live) {
         return None;
     }
+    if c.interp.engaged() {
+        return interp_frame(c, loader);
+    }
     let render = c.render.as_ref()?;
     let new_frame = render.has_new_frame();
     if !new_frame && !std::mem::take(&mut c.force_render) {
@@ -1804,6 +1953,47 @@ fn before_rendering(
     }
     let surface = c.surface.as_mut()?;
     match surface.render(render, w, h, loader) {
+        Ok(image) => Some(image),
+        Err(e) => {
+            eprintln!("[player] {e}");
+            None
+        }
+    }
+}
+
+/// 插帧开着时的一帧（`player_interp::engine` 模块文档的写法）。调用方已确认
+/// render context、播放区尺寸都在。
+fn interp_frame(
+    c: &mut Core,
+    loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
+) -> Option<slint::Image> {
+    let started = std::time::Instant::now();
+    let size = c.surface_size;
+    // 放大类着色器（Anime4K）挂在 mpv 上时，槽按窗口放大才能让它们生效。
+    let upscale_shaders = c.upscale_applied.is_some_and(|p| !p.shaders.is_empty());
+    let (Some(player), Some(render), Some(surface)) =
+        (c.player.as_ref(), c.render.as_ref(), c.surface.as_mut())
+    else {
+        return None;
+    };
+    let interp = &mut c.interp;
+    surface.guarded(|| interp.ensure_gl(loader));
+    let plan = interp.begin(player);
+    let force = std::mem::take(&mut c.force_render);
+    let drawn = match plan {
+        InterpPlan::Direct => {
+            let new_frame = render.has_new_frame();
+            if new_frame {
+                interp.observe_direct(render);
+            }
+            (new_frame || force).then(|| surface.render(render, size.0, size.1, loader))
+        }
+        InterpPlan::Interp => Some(surface.draw(size.0, size.1, |fbo| {
+            interp.paint(render, fbo, size, upscale_shaders, loader)
+        })),
+    };
+    interp.end(started.elapsed(), player);
+    match drawn? {
         Ok(image) => Some(image),
         Err(e) => {
             eprintln!("[player] {e}");
@@ -1850,6 +2040,17 @@ pub fn pip_set_playing(playing: bool) {
 /// 小窗开了 / 关了：开着时由定时器出帧。
 #[cfg(target_os = "ios")]
 pub fn pip_changed(active: bool) {
+    // 小窗走原帧率（#219）：iOS PiP 用自己的图层，出帧走下面的定时器，
+    // 不经过插帧。
+    with_core(|c| {
+        let event = if active {
+            InterpEvent::PipEnter
+        } else {
+            InterpEvent::PipExit
+        };
+        c.interp.on_event(event, c.player.as_ref());
+        sync_interp_platform(c);
+    });
     PIP_PUMP.with(|t| {
         if active {
             t.start(

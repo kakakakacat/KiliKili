@@ -321,6 +321,12 @@ void kk_ios_pip_timeline(double position, double duration, int paused) {
 
 int kk_ios_pip_active(void) { return g_pip && g_pip.isPictureInPictureActive; }
 
+/// 回前台时收起小窗，回到 app 内接着播。只停 PiP、不清显示层：视频还在播，
+/// 下次退后台仍要能自动进小窗。
+void kk_ios_pip_stop(void) {
+    if (g_pip.isPictureInPictureActive) [g_pip stopPictureInPicture];
+}
+
 /// 没在播视频（离开播放页、停播）时清空显示层：层里没有帧，系统就不会在
 /// 上滑回桌面时自动开出一个黑的小窗。
 void kk_ios_pip_clear(void) {

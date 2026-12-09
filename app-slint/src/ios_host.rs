@@ -45,6 +45,7 @@ unsafe extern "C" {
     fn kk_ios_pip_timeline(position: f64, duration: f64, paused: c_int);
     fn kk_ios_pip_active() -> c_int;
     fn kk_ios_pip_clear();
+    fn kk_ios_pip_stop();
     fn kk_ios_pip_enqueue(pixbuf: *mut c_void);
 
     fn kk_ios_clipboard_set(text: *const c_char);
@@ -129,8 +130,15 @@ extern "C" fn on_lifecycle(event: c_int) {
                 enter_background();
             }
         }
-        // 回前台。
-        2 | 3 => leave_background(),
+        // 将回前台：系统不会自己收起小窗（#757 第 33 项），要我们关掉，
+        // 回到 app 内接着播。小窗只会由退后台自动开出（没有 app 内的手动入口），
+        // 所以回前台时开着的小窗一定是这一路来的。放在「将回前台」而不是
+        // 「已激活」：下拉控制中心再收起也会发「已激活」，那时不该碰小窗。
+        2 => {
+            pip_stop();
+            leave_background();
+        }
+        3 => leave_background(),
         _ => {}
     }
 }
@@ -203,6 +211,14 @@ pub fn pip_clear() {
     if STATE.with(|s| s.pip_ready.get()) {
         // SAFETY: 主线程上调用。
         unsafe { kk_ios_pip_clear() };
+    }
+}
+
+/// 收起小窗（不清显示层）。关掉后 `on_pip_active(0)` 会照常回调。
+fn pip_stop() {
+    if pip_active() {
+        // SAFETY: 主线程上调用（前后台通知在主队列上派发）。
+        unsafe { kk_ios_pip_stop() };
     }
 }
 

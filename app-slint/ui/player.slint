@@ -148,6 +148,29 @@ component IconButton inherits Rectangle {
 
 // 播放器底栏的一组控件（设计规格 v1.0 的控件玻璃）：#140F19 64%、1px 白
 // 18% 描边、背景模糊 12、高 36、圆角 18。
+// 「⋮」菜单的一行。
+component MenuRow inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 36px;
+    background: row.has-hover ? #ffffff22 : transparent;
+    Text {
+        x: 16px;
+        width: parent.width - 32px;
+        text: root.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        overflow: elide;
+        color: white;
+    }
+
+    row := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 component ControlGroup inherits Rectangle {
     horizontal-stretch: 0;
     // Rectangle 不从内部布局推导命中区域；显式包住按钮，首个暂停键才可点击。
@@ -279,10 +302,11 @@ export component VideoPlayer inherits Rectangle {
     // 自己决定。
     in property <bool> show-back: false;
     callback back();
-    // 顶栏最右的「⋮」（#757 第 7 项）：详情页手机档没有自己的顶栏了，原先
-    // 收在顶栏「⋯」里的缓存、刷新改从这里进。菜单由详情页画。
-    in property <bool> show-more: false;
-    callback more();
+    // 顶栏最右「⋮」菜单里由宿主给的条目（#757 第 7 项）：详情页手机档没有
+    // 自己的顶栏了，原先收在顶栏「⋯」里的缓存、刷新改从这里进。点了回调
+    // 条目序号。播放器自己的条目（窄播放区放不下的超分、插帧、字幕）排在前面。
+    in property <[string]> more-items;
+    callback more-item(int);
     // 「听音频」（#654，基线视频顶栏的耳机按钮：稿件、非全屏才有）。由详情页给。
     in property <bool> audio-entry: false;
     in property <bool> episode-bottom-sheet;
@@ -333,6 +357,20 @@ export component VideoPlayer inherits Rectangle {
     property <bool> mouse-idle;
     // 窄播放区（手机竖屏的详情页）：底栏只留设计稿的几个按钮，其余挪到顶栏。
     property <bool> narrow: root.width < 600px;
+    // 窄播放区底栏放不下超分、插帧、字幕（条件与底栏按钮相反），收进顶栏「⋮」。
+    // 顶栏也放不下全部图标（320 宽的竖屏连「⋮」都被挤出去）：视频的听音频、
+    // 投屏、片段、定时关闭同样收进去，顶栏只留发弹幕、选集、屏蔽和「⋮」。
+    property <bool> menu-audio: root.narrow && root.audio-entry && !Player.fullscreen && !Player.live;
+    property <bool> menu-cast: root.narrow && Player.phase == PlayerPhase.ready && !Player.live;
+    property <bool> menu-sponsor-post: root.narrow && Sponsor.enabled && !Player.live;
+    property <bool> menu-sponsor-info: root.narrow && Sponsor.items.length > 0 && !Player.live;
+    property <bool> menu-shutdown: root.narrow && !Player.live;
+    property <bool> menu-upscale: root.narrow && Player.phase == PlayerPhase.ready && !Player.live && Player.upscale-labels.length > 0;
+    property <bool> menu-interp: root.narrow && Player.phase == PlayerPhase.ready && Player.interp-labels.length > 0;
+    property <bool> menu-subtitle: root.narrow && Player.phase == PlayerPhase.ready && Player.subtitles.length > 0 && !Player.live;
+    property <int> video-menu-rows: (root.menu-upscale ? 1 : 0) + (root.menu-interp ? 1 : 0) + (root.menu-subtitle ? 1 : 0) + (root.menu-audio ? 1 : 0) + (root.menu-cast ? 1 : 0) + (root.menu-sponsor-post ? 1 : 0) + (root.menu-sponsor-info ? 1 : 0) + (root.menu-shutdown ? 1 : 0) + root.more-items.length;
+    property <string> upscale-text: Player.upscale-index > 0 && Player.upscale-index < Player.upscale-labels.length ? "超分·" + Player.upscale-labels[Player.upscale-index] : "超分";
+    property <string> interp-text: Player.interp-short != "" ? "插帧·" + Player.interp-short : "插帧";
     property <bool> show-controls: !Player.pip && (((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || (Player.paused && !Theme.touch) || Player.phase != PlayerPhase.ready);
     // 控制层显隐各 120 ms（规格）；淡完才真正藏起来、不再吃点击。
     property <float> controls-opacity: show-controls ? 1 : 0;
@@ -399,12 +437,40 @@ export component VideoPlayer inherits Rectangle {
             subtitle-popup.close();
             sponsor-popup.close();
             live-menu.close();
+            video-menu.close();
         }
     }
 
     function menu-opened() {
         menu-idle.running = true;
         menu-idle.restart();
+    }
+
+    // 从「⋮」里开档位菜单：同一次点击里关一个弹窗再开另一个，新开的会跟着
+    // 被关掉，所以等这次点击处理完再开。1 超分、2 插帧、3 字幕、4 片段信息。
+    property <int> pending-popup;
+    function open-later(which: int) {
+        root.pending-popup = which;
+        open-timer.running = true;
+    }
+
+    open-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.pending-popup == 1 {
+                upscale-popup.show();
+            } else if root.pending-popup == 2 {
+                interp-popup.show();
+            } else if root.pending-popup == 3 {
+                subtitle-popup.show();
+            } else if root.pending-popup == 4 {
+                sponsor-popup.show();
+            }
+            root.pending-popup = 0;
+            root.menu-opened();
+        }
     }
 
     long-timer := Timer {
@@ -666,7 +732,7 @@ export component VideoPlayer inherits Rectangle {
                 }
             }
 
-            if root.audio-entry && !Player.fullscreen && !Player.live: IconButton {
+            if !root.narrow && root.audio-entry && !Player.fullscreen && !Player.live: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/headphones.svg");
                 clicked => {
@@ -676,7 +742,7 @@ export component VideoPlayer inherits Rectangle {
 
             // 投屏（#391）：拿到流之后才出现（基线的顶栏按钮同样要先有
             // 视频信息）。
-            if Player.phase == PlayerPhase.ready && !Player.live: IconButton {
+            if !root.narrow && Player.phase == PlayerPhase.ready && !Player.live: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/cast.svg");
                 clicked => {
@@ -685,7 +751,7 @@ export component VideoPlayer inherits Rectangle {
             }
 
             // 提交片段（#388）：开关开着时才出现（基线 `enableSponsorBlock`）。
-            if Sponsor.enabled && !Player.live: IconButton {
+            if !root.narrow && Sponsor.enabled && !Player.live: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/upload.svg");
                 clicked => {
@@ -694,7 +760,7 @@ export component VideoPlayer inherits Rectangle {
             }
 
             // 片段信息：有生效片段时才出现（基线同）。
-            if Sponsor.items.length > 0 && !Player.live: IconButton {
+            if !root.narrow && Sponsor.items.length > 0 && !Player.live: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/ad.svg");
                 clicked => {
@@ -722,8 +788,8 @@ export component VideoPlayer inherits Rectangle {
             }
 
             // 定时关闭（#648）：直播间同基线是顶栏按钮；视频的基线在「⋮」菜单
-            // 里，Slint 视频顶栏还没有那个菜单，先放成按钮。
-            IconButton {
+            // 里，窄播放区收进「⋮」，宽的顶栏放得下，仍放成按钮。
+            if Player.live || !root.narrow: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/timer.svg");
                 clicked => {
@@ -742,11 +808,12 @@ export component VideoPlayer inherits Rectangle {
                 }
             }
 
-            if root.show-more && !Player.live: IconButton {
+            if !Player.live && root.video-menu-rows > 0: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/more_vert.svg");
                 clicked => {
-                    root.more();
+                    video-menu.show();
+                    root.menu-opened();
                 }
             }
         }
@@ -910,7 +977,7 @@ export component VideoPlayer inherits Rectangle {
 
                     // 超分（#633）。直播没有。关闭时写「超分」，否则写当前档位。
                     if !Player.live && Player.upscale-labels.length > 0 && !root.narrow: TextButton {
-                        text: Player.upscale-index > 0 && Player.upscale-index < Player.upscale-labels.length ? "超分·" + Player.upscale-labels[Player.upscale-index] : "超分";
+                        text: root.upscale-text;
                         clicked => {
                             upscale-popup.show();
                             root.menu-opened();
@@ -920,7 +987,7 @@ export component VideoPlayer inherits Rectangle {
                     // 插帧（#219）。关闭时写「插帧」，否则写当前档位。直播也能用：
                     // 直播流多是 30 fps，正是要补的那一类。
                     if Player.interp-labels.length > 0 && !root.narrow: TextButton {
-                        text: Player.interp-short != "" ? "插帧·" + Player.interp-short : "插帧";
+                        text: root.interp-text;
                         clicked => {
                             interp-popup.show();
                             root.menu-opened();
@@ -997,30 +1064,128 @@ export component VideoPlayer inherits Rectangle {
     // 定时关闭面板（#648），视频与直播间共用。
     if Shutdown.panel-open: ShutdownLayer { }
 
-    // 直播顶栏「⋮」的菜单。
+    // 直播顶栏「⋮」的菜单。窄播放区底栏没有插帧按钮，也放在这里。
     live-menu := PopupWindow {
         x: root.width - self.width - 16px;
         y: 52px;
-        width: 140px;
-        height: 52px;
+        width: 160px;
+        height: (root.menu-interp ? 2 : 1) * 36px + 16px;
         PopIn {
             border-radius: 10px;
             background: #000000dd;
-            Rectangle {
-                y: 8px;
-                height: 36px;
-                background: route-row.has-hover ? #ffffff22 : transparent;
-                Text {
-                    x: 16px;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                MenuRow {
                     text: "切换路线";
-                    font-size: 14px;
-                    vertical-alignment: center;
-                    color: white;
-                }
-
-                route-row := TouchArea {
                     clicked => {
                         Player.live-routes();
+                    }
+                }
+
+                if root.menu-interp: MenuRow {
+                    text: root.interp-text;
+                    clicked => {
+                        root.open-later(2);
+                        live-menu.close();
+                    }
+                }
+            }
+        }
+    }
+
+    // 视频顶栏「⋮」的菜单：窄播放区放不下的超分、插帧、字幕、听音频、投屏、
+    // 片段、定时关闭，再接宿主给的条目。点超分等先关这个菜单，再开对应的档位菜单。
+    video-menu := PopupWindow {
+        close-policy: close-on-click-outside;
+        x: root.width - self.width - 16px;
+        y: 52px;
+        width: 160px;
+        // 竖屏播放区只有一两百像素高：菜单越出播放区往下盖（弹窗不受播放区
+        // 裁剪）；全屏时以播放区为界，放不下就上下拖。
+        height: min(root.video-menu-rows * 36px + 16px, Player.fullscreen ? root.height - 60px : 420px);
+        PopIn {
+            border-radius: 10px;
+            background: #000000dd;
+            clip: true;
+            Flickable {
+                content-height: video-menu-list.preferred-height;
+                flicked => {
+                    menu-idle.restart();
+                }
+                video-menu-list := VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    if root.menu-upscale: MenuRow {
+                        text: root.upscale-text;
+                        clicked => {
+                            root.open-later(1);
+                            video-menu.close();
+                        }
+                    }
+
+                    if root.menu-interp: MenuRow {
+                        text: root.interp-text;
+                        clicked => {
+                            root.open-later(2);
+                            video-menu.close();
+                        }
+                    }
+
+                    if root.menu-subtitle: MenuRow {
+                        text: "字幕";
+                        clicked => {
+                            root.open-later(3);
+                            video-menu.close();
+                        }
+                    }
+
+                    if root.menu-audio: MenuRow {
+                        text: "听音频";
+                        clicked => {
+                            root.listen-audio();
+                            video-menu.close();
+                        }
+                    }
+
+                    if root.menu-cast: MenuRow {
+                        text: "投屏";
+                        clicked => {
+                            Cast.open();
+                            video-menu.close();
+                        }
+                    }
+
+                    if root.menu-sponsor-post: MenuRow {
+                        text: "提交片段";
+                        clicked => {
+                            Sponsor.post-open();
+                            video-menu.close();
+                        }
+                    }
+
+                    if root.menu-sponsor-info: MenuRow {
+                        text: "片段信息";
+                        clicked => {
+                            root.open-later(4);
+                            video-menu.close();
+                        }
+                    }
+
+                    if root.menu-shutdown: MenuRow {
+                        text: "定时关闭";
+                        clicked => {
+                            Shutdown.open();
+                            video-menu.close();
+                        }
+                    }
+
+                    for label[i] in root.more-items: MenuRow {
+                        text: label;
+                        clicked => {
+                            root.more-item(i);
+                            video-menu.close();
+                        }
                     }
                 }
             }
@@ -1075,6 +1240,9 @@ export component VideoPlayer inherits Rectangle {
     // 超分菜单（#633）：四档一列，当前档高亮；底下一行说明代价（档位由用户
     // 自己选，不按机型限制，#219 §6.3）。
     upscale-popup := PopupWindow {
+        // 竖屏小播放区放不下时上下拖：只在点到菜单外时关，选中一项时自己关
+        //（同倍速菜单，#757 第 27 项）。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 80px;
         y: max(8px, root.height - self.height - 80px);
         width: 220px;
@@ -1083,35 +1251,42 @@ export component VideoPlayer inherits Rectangle {
             border-radius: 10px;
             background: #000000dd;
             clip: true;
-            VerticalLayout {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                for label[i] in Player.upscale-labels: Rectangle {
-                    height: 32px;
-                    background: upscale-row.has-hover ? #ffffff22 : transparent;
-                    Text {
-                        x: 16px;
-                        text: label;
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        color: i == Player.upscale-index ? #fb7299 : white;
-                    }
+            Flickable {
+                content-height: upscale-list.preferred-height;
+                flicked => {
+                    menu-idle.restart();
+                }
+                upscale-list := VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    for label[i] in Player.upscale-labels: Rectangle {
+                        height: 32px;
+                        background: upscale-row.has-hover ? #ffffff22 : transparent;
+                        Text {
+                            x: 16px;
+                            text: label;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            color: i == Player.upscale-index ? #fb7299 : white;
+                        }
 
-                    upscale-row := TouchArea {
-                        clicked => {
-                            Player.select-upscale(i);
+                        upscale-row := TouchArea {
+                            clicked => {
+                                Player.select-upscale(i);
+                                upscale-popup.close();
+                            }
                         }
                     }
-                }
-                Text {
-                    x: 16px;
-                    width: parent.width - 32px;
-                    height: 56px;
-                    text: "画面需要放大时才生效。标准、增强很吃显卡，低端设备可能掉帧、发热。";
-                    font-size: 11px;
-                    wrap: word-wrap;
-                    color: #ffffffaa;
-                    vertical-alignment: center;
+                    Text {
+                        x: 16px;
+                        width: 188px;
+                        height: 56px;
+                        text: "画面需要放大时才生效。标准、增强很吃显卡，低端设备可能掉帧、发热。";
+                        font-size: 11px;
+                        wrap: word-wrap;
+                        color: #ffffffaa;
+                        vertical-alignment: center;
+                    }
                 }
             }
         }
@@ -1120,6 +1295,9 @@ export component VideoPlayer inherits Rectangle {
     // 插帧菜单（#219）：三档一列，当前档高亮；开着时第一行是实际帧率，
     // 底下一行说明代价（档位由用户自己选，不按机型限制，#219 产品决定）。
     interp-popup := PopupWindow {
+        // 竖屏小播放区放不下时上下拖：只在点到菜单外时关，选中一项时自己关
+        //（同倍速菜单，#757 第 27 项）。
+        close-policy: close-on-click-outside;
         x: root.width - self.width - 80px;
         y: max(8px, root.height - self.height - 80px);
         width: 240px;
@@ -1128,45 +1306,52 @@ export component VideoPlayer inherits Rectangle {
             border-radius: 10px;
             background: #000000dd;
             clip: true;
-            VerticalLayout {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                if Player.interp-status != "": Text {
-                    x: 16px;
-                    width: parent.width - 32px;
-                    height: 32px;
-                    text: Player.interp-status;
-                    font-size: 12px;
-                    overflow: elide;
-                    color: #ffffffcc;
-                    vertical-alignment: center;
+            Flickable {
+                content-height: interp-list.preferred-height;
+                flicked => {
+                    menu-idle.restart();
                 }
-                for label[i] in Player.interp-labels: Rectangle {
-                    height: 32px;
-                    background: interp-row.has-hover ? #ffffff22 : transparent;
-                    Text {
+                interp-list := VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    if Player.interp-status != "": Text {
                         x: 16px;
-                        text: label;
-                        font-size: 13px;
+                        width: 208px;
+                        height: 32px;
+                        text: Player.interp-status;
+                        font-size: 12px;
+                        overflow: elide;
+                        color: #ffffffcc;
                         vertical-alignment: center;
-                        color: i == Player.interp-index ? #fb7299 : white;
                     }
+                    for label[i] in Player.interp-labels: Rectangle {
+                        height: 32px;
+                        background: interp-row.has-hover ? #ffffff22 : transparent;
+                        Text {
+                            x: 16px;
+                            text: label;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            color: i == Player.interp-index ? #fb7299 : white;
+                        }
 
-                    interp-row := TouchArea {
-                        clicked => {
-                            Player.select-interp(i);
+                        interp-row := TouchArea {
+                            clicked => {
+                                Player.select-interp(i);
+                                interp-popup.close();
+                            }
                         }
                     }
-                }
-                Text {
-                    x: 16px;
-                    width: parent.width - 32px;
-                    height: 72px;
-                    text: "把低帧率视频补到更高帧率，画面更顺滑。很吃显卡，会更耗电、发热；跑不动时自动回到原帧率。";
-                    font-size: 11px;
-                    wrap: word-wrap;
-                    color: #ffffffaa;
-                    vertical-alignment: center;
+                    Text {
+                        x: 16px;
+                        width: 208px;
+                        height: 72px;
+                        text: "把低帧率视频补到更高帧率，画面更顺滑。很吃显卡，会更耗电、发热；跑不动时自动回到原帧率。";
+                        font-size: 11px;
+                        wrap: word-wrap;
+                        color: #ffffffaa;
+                        vertical-alignment: center;
+                    }
                 }
             }
         }

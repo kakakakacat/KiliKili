@@ -1,3 +1,4 @@
+import { Design } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 消息页（#553，EPIC #354 模块 8）。照基线 `WhisperPage` / `WhisperSecPage`：
 // 顶部四个消息入口（回复我的 / @我 / 收到的赞 / 系统通知，各带未读数），
@@ -565,10 +566,14 @@ component DotMenu inherits PopupWindow {
     width: 180px;
     height: items.length * 38px + 16px;
     PopIn {
-        border-radius: 10px;
-        background: Theme.surface-container-highest;
-        drop-shadow-blur: 8px;
-        drop-shadow-color: Theme.shadow;
+        // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
+        border-radius: 14px;
+        background: Design.glass-surface;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #2013222E;
         clip: true;
         VerticalLayout {
             padding-top: 8px;
@@ -621,7 +626,13 @@ export component WhisperLayer inherits Rectangle {
             width: min(root.width - 48px, 280px);
             height: box.preferred-height;
             border-radius: 24px;
-            background: Theme.surface-container-highest;
+            // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #20132240;
             clip: true;
             TouchArea { }
             box := VerticalLayout {

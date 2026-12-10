@@ -8,6 +8,7 @@
 //
 // 配色怎么算、选了什么、存什么都在 Rust（src/settings/theme_pick.rs、
 // font_pick.rs、display_mode.rs），这里只摆。
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { TopBar } from "follow_page.slint";
 import { IconButton } from "popular_page.slint";
@@ -284,7 +285,13 @@ component DialogShell inherits Rectangle {
         height: min(box.preferred-height, root.height - 48px);
         border-radius: 24px;
         clip: true;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         TouchArea { }
 
         box := VerticalLayout {

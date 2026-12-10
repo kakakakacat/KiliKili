@@ -10,6 +10,7 @@
 // 与基线的差别：投票选项的字超过
 // 20 个时整行重建（Slint 的输入框没有限长，Rust 截断后重摆那一行）。
 
+import { Design } from "design.slint";
 import { BottomSheet } from "bottom_sheet.slint";
 import { LineEdit, ScrollView, Spinner, CheckBox, DatePickerPopup, TimePickerPopup } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -571,7 +572,13 @@ component BusyBox inherits Rectangle {
         width: busy.preferred-width;
         height: busy.preferred-height;
         border-radius: 16px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         busy := VerticalLayout {
             padding: 20px;
             spacing: 12px;

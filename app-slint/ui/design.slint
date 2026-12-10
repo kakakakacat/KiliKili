@@ -43,7 +43,26 @@ export global Design {
     // 苹果简约透明玻璃：普通控件使用轻量材质，避免列表内逐卡背景模糊。
     out property <color> glass-surface: dark ? #24242DEB : #FFFFFFD9;
     out property <color> glass-edge: dark ? #FFFFFF24 : #FFFFFFE6;
+    // 对话框与底部面板的玻璃底（#769）：比 glass-surface 实，正文压在上面也读得清。
+    // 不加背景模糊——下面可能正在播视频，逐帧模糊太贵。
+    out property <color> glass-dialog: dark ? #1E1E24F2 : #FFFFFFF0;
     out property <length> glass-radius: 20px;
+    // 玻璃卡片的投影（#769 首页 / 播放页切片）：浅色是带紫调的淡影，深色不画——
+    // 深底上投影看不出来，只多一遍模糊。
+    out property <color> glass-shadow: dark ? transparent : #2013221A;
+    // 背景晕染（#769，概念稿 home-player.jpg 的粉 / 淡紫底）：两团静态径向渐变
+    // 压在 Canvas 上，不做实时模糊（DESIGN.md「Glass material tiers」）。
+    out property <color> wash-pink: dark ? #FF8BAC14 : #F7C6D8A6;
+    out property <color> wash-lilac: dark ? #9C8CFF12 : #D9D6F7A6;
+    // 「我的」账户卡 / 访客卡的底（#769 概念稿 dynamic-favorites-profile.jpg 的粉紫
+    // 头图）：原 account-card 的粉往淡紫过渡。没有用头图位图，免得新增资源。
+    out property <brush> account-wash: dark
+        ? @linear-gradient(135deg, #2A1D23 0%, #221F33 100%)
+        : @linear-gradient(135deg, #F9DDE8 0%, #E6E3FA 100%);
+    // 吸顶条的底：Canvas 略透，压在晕染上不至于切出一条硬边。
+    out property <color> canvas-bar: dark ? #111114F0 : #F7F5FAF0;
+    // 播放器占位与大卡的圆角（桌面播放器、首页首条大卡）。
+    out property <length> media-radius: 18px;
     out property <length> cover-radius: 14px;
     out property <length> control-radius: 20px;
     out property <length> content-gap: 16px;

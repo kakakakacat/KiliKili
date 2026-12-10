@@ -174,6 +174,10 @@ export component TabStrip inherits Flickable {
     in property <bool> fill;
     in property <bool> last-at-end;
     in property <bool> chip;
+    // 胶囊档的底色（选中 / 未选中）。默认是 Material 配色；玻璃页（#769 收藏页）
+    // 换成 Design 的浅强调底与玻璃底。
+    in property <brush> chip-on: Theme.primary-container;
+    in property <brush> chip-off: Theme.surface-container-low;
     in property <[bool]> managed;
     callback manage(int);
     callback select(int);
@@ -229,7 +233,7 @@ export component TabStrip inherits Flickable {
                     y: root.chip ? 7px : 0px;
                     height: root.chip ? 34px : parent.height;
                     border-radius: root.chip ? 17px : 0px;
-                    background: root.chip ? (i == root.current ? Theme.primary-container : Theme.surface-container-low)
+                    background: root.chip ? (i == root.current ? root.chip-on : root.chip-off)
                         : touch.has-hover ? root.hover-fill : transparent;
                 }
                 property <length> left: parent.x + self.x;

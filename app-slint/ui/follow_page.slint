@@ -1,3 +1,4 @@
+import { Design } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 关注列表、关注搜索与粉丝列表（#429，EPIC #351 模块 5）。照基线
@@ -603,10 +604,14 @@ export component FollowPage inherits Rectangle {
         x: root.width - self.width - 8px;
         y: 48px;
         PopIn {
-            border-radius: 10px;
-            background: Theme.surface-container-highest;
-            drop-shadow-blur: 8px;
-            drop-shadow-color: Theme.shadow;
+            // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
+            border-radius: 14px;
+            background: Design.glass-surface;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #2013222E;
             clip: true;
             VerticalLayout {
                 padding-top: 8px;
@@ -635,7 +640,13 @@ export component FollowPage inherits Rectangle {
             width: min(root.width - 48px, 280px);
             height: sheet-box.preferred-height;
             border-radius: 24px;
-            background: Theme.surface-container-highest;
+            // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #20132240;
             clip: true;
             TouchArea { }
             sheet-box := VerticalLayout {

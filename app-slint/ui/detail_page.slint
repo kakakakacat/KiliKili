@@ -21,7 +21,7 @@ import { MediaAnimation } from "media_image.slint";
 import { ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Design, Type } from "design.slint";
-import { SearchPill, TopAvatar } from "kk_bar.slint";
+import { SearchPill, TopAvatar, GlassCard } from "kk_bar.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Nav } from "nav.slint";
@@ -340,10 +340,14 @@ component ShareButton inherits ActionItem {
         x: root.width - self.width;
         y: root.height;
         PopIn {
-            border-radius: 10px;
-            background: Theme.surface-container-highest;
-            drop-shadow-blur: 8px;
-            drop-shadow-color: Theme.shadow;
+            // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
+            border-radius: 14px;
+            background: Design.glass-surface;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #2013222E;
             clip: true;
             VerticalLayout {
                 padding-top: 8px;
@@ -669,7 +673,6 @@ component DetailTopBar inherits Rectangle {
     }
 
     if !root.compact: SearchPill {
-        outlined: true;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         clicked => {
@@ -1342,7 +1345,8 @@ export component DetailPage inherits Rectangle {
     // 桌面顶栏的搜索框与头像（设计稿 Watch / Desktop）。
     callback search();
     callback mine();
-    background: Design.canvas;
+    // 底是窗口那层晕染（app.slint 的 `CanvasWash`，#769），这里不再铺 Canvas。
+    background: transparent;
     // 宽窗口（≥ 960）用规格的桌面稿：左栏播放器 + 标题区，右栏宽随窗口（1440 时 336）的相关
     // 推荐；窄窗口用手机稿，一栏到底。
     property <bool> wide: root.width >= 960px;
@@ -1566,23 +1570,27 @@ export component DetailPage inherits Rectangle {
                                 alignment: start;
                                 wide-slot := PlayerSlot {
                                     limit: main-col.height * 0.75;
-                                    radius: 12px;
+                                    radius: Design.media-radius;
                                 }
 
-                                TitleBlock {
-                                    compact: false;
-                                    expand <=> root.expand;
-                                }
-
-                                HorizontalLayout {
-                                    spacing: 16px;
-                                    UpInfo {
+                                // 标题、UP 主与快捷操作收进一张玻璃卡片（#769 概念稿）。
+                                GlassCard {
+                                    pad: 18px;
+                                    TitleBlock {
                                         compact: false;
-                                        horizontal-stretch: 1;
+                                        expand <=> root.expand;
                                     }
 
-                                    QuickActions {
-                                        width: 4 * 74px;
+                                    HorizontalLayout {
+                                        spacing: 16px;
+                                        UpInfo {
+                                            compact: false;
+                                            horizontal-stretch: 1;
+                                        }
+
+                                        QuickActions {
+                                            width: 4 * 74px;
+                                        }
                                     }
                                 }
 
@@ -1608,7 +1616,7 @@ export component DetailPage inherits Rectangle {
                                 height: wide-tab-anchor.height;
                                 anchor-y: main-content.y + wide-tab-anchor.y;
                                 content-y: main-col.content-y;
-                                background: Design.canvas;
+                                background: Design.canvas-bar;
                                 Tabs {
                                     compact: false;
                                     position: wide-swipe.position;
@@ -1631,10 +1639,20 @@ export component DetailPage inherits Rectangle {
                     visible: DetailFeed.show-related;
                     width: DetailFeed.show-related ? DetailSize.related-col : 0px;
                     content-height: side-content.preferred-height;
-                    side-content := RelatedList {
+                    // 右栏整列一张玻璃卡片（#769 概念稿）。底部多留一截，免得卡片的投影
+                    // 被滚动区裁掉。
+                    side-content := VerticalLayout {
                         width: side-col.width;
                         padding-top: 16px;
-                        compact: false;
+                        padding-bottom: 32px;
+                        alignment: start;
+                        GlassCard {
+                            pad: 16px;
+                            RelatedList {
+                                compact: false;
+                                padding-bottom: 0px;
+                            }
+                        }
                     }
                 }
             }
@@ -1673,17 +1691,27 @@ export component DetailPage inherits Rectangle {
                                 padding-top: 12px;
                                 spacing: 12px;
                                 // 手机：UP 主一行在上、标题在下占满整行（#757 第 13 项，
-                                // 所有者要求，与设计稿的先标题后 UP 主相反）。
-                                UpInfo {
-                                    compact: true;
+                                // 所有者要求，与设计稿的先标题后 UP 主相反）。两者合一张
+                                // 玻璃卡片，快捷操作另一张（#769 概念稿）。
+                                GlassCard {
+                                    UpInfo {
+                                        compact: true;
+                                    }
+
+                                    TitleBlock {
+                                        compact: true;
+                                        expand <=> root.expand;
+                                    }
                                 }
 
-                                TitleBlock {
-                                    compact: true;
-                                    expand <=> root.expand;
+                                GlassCard {
+                                    pad: 4px;
+                                    // 每项最宽 64（取自里面的竖排），放进卡片后不再被
+                                    // 拉开，改成均分留白。
+                                    QuickActions {
+                                        alignment: space-around;
+                                    }
                                 }
-
-                                QuickActions { }
 
                                 if DetailFeed.parts.length > 1: PartsStrip { }
 
@@ -1696,9 +1724,14 @@ export component DetailPage inherits Rectangle {
                                         padding-bottom: 20px;
                                         expand <=> root.expand;
                                     }
-                                    if root.tab == 0 && DetailFeed.show-related: RelatedList {
-                                        compact: true;
+                                    if root.tab == 0 && DetailFeed.show-related: VerticalLayout {
                                         padding-bottom: 32px;
+                                        GlassCard {
+                                            RelatedList {
+                                                compact: true;
+                                                padding-bottom: 0px;
+                                            }
+                                        }
                                     }
                                     if root.tab == 1 && !wide: ReplyList { host: "video"; media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
                                 }
@@ -1711,7 +1744,7 @@ export component DetailPage inherits Rectangle {
                             anchor-y: intro-col.y + narrow-tab-anchor.y;
                             top-inset: root.portrait-player ? narrow-fold.current-height : 0px;
                             content-y: single.content-y;
-                            background: Design.canvas;
+                            background: Design.canvas-bar;
                             Tabs {
                                 x: intro-col.x + narrow-tab-anchor.x;
                                 width: narrow-tab-anchor.width;
@@ -1752,8 +1785,8 @@ export component DetailPage inherits Rectangle {
                 height: Player.fullscreen ? body.height : root.portrait-player ? narrow-fold.current-height
                     : (wide ? wide-slot.height : narrow-slot.height);
                 surface-height: root.portrait-player && !Player.fullscreen ? narrow-slot.height : self.height;
-                // 桌面稿的播放器圆角 12（与占位一致）。
-                border-radius: Player.fullscreen || !wide ? 0px : 12px;
+                // 桌面播放器的圆角与占位一致（#769 起统一用 `Design.media-radius`）。
+                border-radius: Player.fullscreen || !wide ? 0px : Design.media-radius;
                 clip: true;
                 audio-entry: true;
                 episode-bottom-sheet: Theme.touch && !wide && !Player.fullscreen;

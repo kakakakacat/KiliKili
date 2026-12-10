@@ -4,6 +4,7 @@
 // `_logoutDialog`）与「添加账号」（进登录页）。分配立即生效并落盘，规则与
 // 存储在 Rust（src/accounts.rs → `bili_domain::account` / `bili-store`）。
 // 入口是顶栏头像，**随模块 5「我的」/ 设置页（#351）挪过去**。
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { SubPageBar } from "popular_page.slint";
 
@@ -309,7 +310,13 @@ export component AccountsPage inherits Rectangle {
             width: min(parent.width - 48px, 360px);
             height: dialog.preferred-height;
             border-radius: 16px;
-            background: Theme.surface-container-highest;
+            // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #20132240;
             TouchArea { }
 
             dialog := VerticalLayout {

@@ -1,6 +1,14 @@
 // 轻提示（#387 起：空降助手「已跳过 xx 片段」，之后分享的「已复制」也用它）。
 // 文字与显示时长由 Rust（src/toast.rs）管，这里只画。叠在整个窗口最上层，
 // 全屏播放时同样可见。
+//
+// 外观（#769，所有者要求）：Liquid Glass 胶囊——半透明底 + 背景模糊、上缘高光、
+// 1px 亮边、淡投影，与底栏（glass_nav.slint）同一套材质。原先是 #000000cc 的
+// 圆角 8 方块。提示面积小、只停几秒，按 DESIGN.md 的材质分档可以用真模糊；
+// 不支持 `backdrop-blur` 的后端只剩半透明底，字照样读得清（底色不透明度 62%）。
+// 多行时圆角封顶 22，不画成椭圆。
+
+import { Design } from "design.slint";
 
 export global Toast {
     in property <string> text;
@@ -8,7 +16,7 @@ export global Toast {
     // 全屏播放时往上挪，别压住底栏（基线全屏时 `Alignment(0, 0.7)`）。
     in property <bool> raised;
     // 外观设置「气泡提示不透明度」（#622，0–1）：底色的不透明度按它缩放（1 时
-    // 就是原来的 #000000cc）。
+    // 就是默认的玻璃底）。
     in property <float> opacity: 1;
 }
 
@@ -16,17 +24,32 @@ export component ToastLayer inherits Rectangle {
     if Toast.shown: Rectangle {
         x: (parent.width - self.width) / 2;
         y: Toast.raised ? parent.height * 0.85 - self.height / 2 : parent.height - self.height - 96px;
-        width: min(label.preferred-width + 32px, parent.width - 32px);
-        height: label.preferred-height + 16px;
-        border-radius: 8px;
-        background: #000000.with-alpha(0.8 * Toast.opacity);
+        width: min(label.preferred-width + 40px, parent.width - 32px);
+        height: max(40px, label.preferred-height + 20px);
+        border-radius: min(self.height / 2, 22px);
+        backdrop-blur: 12px;
+        background: (Design.dark ? Design.panel : #FFFFFF).with-alpha(0.62 * Toast.opacity);
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-color: #20132233;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+
+        // 上缘高光：白 16% 到半高渐隐（同底栏，须与胶囊同高同圆角，免得伸出轮廓）。
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: @linear-gradient(180deg, #FFFFFF29 0%, #FFFFFF00 50%);
+        }
+
         label := Text {
-            width: parent.width - 32px;
+            width: parent.width - 40px;
             text: Toast.text;
-            color: white;
+            color: Design.text-primary;
             font-size: 14px;
+            font-weight: 500;
             wrap: word-wrap;
             horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 }

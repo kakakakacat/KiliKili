@@ -13,6 +13,7 @@
 // 哪一项是什么、当前值、点下去弹什么、写回与校验都在 Rust（src/settings.rs、
 // src/settings/item.rs 与 `bili_domain::settings`），这里只摆放。
 
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { Nav } from "nav.slint";
 import { TopBar } from "follow_page.slint";
@@ -904,7 +905,13 @@ export component SettingsDialogLayer inherits FadeIn {
         height: min(box.preferred-height, root.height - 48px);
         border-radius: 24px;
         clip: true;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         TouchArea { }
         box := VerticalLayout {
             padding-top: 24px;

@@ -4,6 +4,7 @@
 //
 // 取数、到底判定、本地集合的读写在 Rust（src/blacklist.rs），这里只摆放、
 // 把点击交回去。
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ConfirmLayer, Tab, TextButton } from "history_page.slint";
@@ -109,7 +110,13 @@ component PromptBox inherits Rectangle {
         width: min(root.width - 48px, 340px);
         height: box.preferred-height;
         border-radius: 24px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         TouchArea { }
         box := VerticalLayout {
             padding: 24px;

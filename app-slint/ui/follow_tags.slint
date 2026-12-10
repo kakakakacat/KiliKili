@@ -9,6 +9,7 @@
 // 和基线的差别：分组排序是拖动，这里每行「上移 / 下移」（同 #425 收藏夹
 // 排序）。取数、提交、人数增减、按钮文案都在 Rust（src/follow_tags.rs、
 // `bili_domain::mine`），这里只摆放、把点击交回去。
+import { Design } from "design.slint";
 import { BottomSheet } from "bottom_sheet.slint";
 import { Spinner, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -92,7 +93,13 @@ export component Scrim inherits FadeIn {
         width: min(root.width - 48px, root.box-w);
         height: root.box-h;
         border-radius: 24px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         clip: true;
         TouchArea { }
         @children

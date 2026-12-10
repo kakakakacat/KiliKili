@@ -13,6 +13,7 @@
 // （基线只在移动端提供）。@、话题、投票、直播预约的页面在
 // dyn_pub_extra.slint（#498）。
 
+import { Design } from "design.slint";
 import { BottomSheet } from "bottom_sheet.slint";
 import { LineEdit, TextEdit, Button, Spinner, CheckBox, DatePickerPopup, TimePickerPopup } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -226,7 +227,13 @@ export component OptionMenu inherits Rectangle {
         width: min(parent.width - 48px, 240px);
         height: box.preferred-height;
         border-radius: 16px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         clip: true;
         TouchArea { }
         box := VerticalLayout {
@@ -276,7 +283,13 @@ component BusyLayer inherits Rectangle {
         width: busy-box.preferred-width;
         height: busy-box.preferred-height;
         border-radius: 16px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         busy-box := VerticalLayout {
             padding: 20px;
             spacing: 12px;

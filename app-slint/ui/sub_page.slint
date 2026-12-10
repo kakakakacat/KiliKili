@@ -1,3 +1,4 @@
+import { Design } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 我的订阅与订阅的合集详情（#428，EPIC #351 模块 5）。照基线 `SubPage`
 // （订阅的收藏夹 / 合集网格：封面右上角类型角标、封面底部「n个视频」、
@@ -569,10 +570,14 @@ export component SubDetailPage inherits Rectangle {
         x: root.width - self.width - 8px;
         y: 48px;
         PopIn {
-            border-radius: 10px;
-            background: Theme.surface-container-highest;
-            drop-shadow-blur: 8px;
-            drop-shadow-color: Theme.shadow;
+            // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
+            border-radius: 14px;
+            background: Design.glass-surface;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #2013222E;
             clip: true;
             VerticalLayout {
                 padding-top: 8px;

@@ -480,3 +480,168 @@ export component ShelfCard inherits Rectangle {
         }
     }
 }
+
+// 首页首条大卡（#769，概念稿 home-player.jpg）：推荐列表的第一条占满一整行，
+// 封面铺满整卡、底部压一层渐变，标题与「UP 主 · n播放」写在封面上。手机按
+// 16:10，桌面压成横幅（宽 : 高约 4 : 1、最高 320，封面按 cover 裁）。点按、⋮ 与
+// `ShelfCard` 同一套；只改摆法，不改去处。
+export component HeroCard inherits Rectangle {
+    in property <VideoCard> item;
+    in property <bool> skeleton;
+    in property <bool> compact: true;
+    in property <bool> tappable;
+    callback tapped();
+    callback more();
+
+    property <length> radius: Design.media-radius;
+    property <string> meta: item.up-name + (item.up-name != "" && item.view != "" ? " · " : "")
+        + (item.view != "" ? item.view + "播放" : "");
+    property <length> inset: compact ? 14px : 22px;
+
+    border-radius: root.radius;
+    background: Design.pressed;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+
+    cover-area := Rectangle {
+        border-radius: root.radius;
+        clip: true;
+
+        if !root.skeleton: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.item.cover;
+            image-fit: cover;
+        }
+
+        // 下半截压暗，白字才读得清；上半截保持原图。
+        if !root.skeleton: Rectangle {
+            y: parent.height * 0.4;
+            height: parent.height * 0.6;
+            background: @linear-gradient(180deg, #00000000 0%, #00000099 100%);
+        }
+
+        // 也压在 overlay 下面一层，按下 / 悬停时整卡轻微提亮。
+        Rectangle {
+            background: touch.pressed ? #00000022 : touch.has-hover ? #FFFFFF14 : transparent;
+            animate background { duration: 120ms; }
+        }
+    }
+
+    if !root.skeleton && root.item.badge != "": Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: badge-text.preferred-width + 16px;
+        height: 24px;
+        border-radius: 12px;
+        background: #FFFFFF33;
+        border-width: 1px;
+        border-color: #FFFFFF59;
+        badge-text := Text {
+            text: root.item.badge;
+            color: Design.on-image;
+            font-size: 12px;
+            font-weight: 500;
+        }
+    }
+
+    if !root.skeleton && root.item.corner != "": Rectangle {
+        x: parent.width - self.width - root.inset - (root.item.menu ? 36px : 0px);
+        y: root.inset;
+        width: corner-text.preferred-width + 16px;
+        height: 24px;
+        border-radius: 12px;
+        background: root.item.corner-error ? #E5484D : Design.accent;
+        corner-text := Text {
+            text: root.item.corner;
+            color: root.item.corner-error ? white : Design.on-accent;
+            font-size: 12px;
+        }
+    }
+
+    if !root.skeleton: VerticalLayout {
+        x: root.inset;
+        width: parent.width - 2 * root.inset - (root.item.duration != "" ? dur-chip.width + 12px : 0px);
+        y: parent.height - self.height - root.inset;
+        height: self.preferred-height;
+        spacing: 4px;
+        Text {
+            text: root.item.title;
+            color: Design.on-image;
+            font-size: root.compact ? 17px : 22px;
+            font-weight: 700;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: (root.compact ? 24px : 30px) * 2;
+        }
+
+        if root.meta != "": Text {
+            text: root.meta;
+            color: #FFFFFFCC;
+            font-size: Type.meta.size;
+            overflow: elide;
+        }
+    }
+
+    dur-chip := Rectangle {
+        visible: !root.skeleton && root.item.duration != "";
+        x: parent.width - self.width - root.inset;
+        y: parent.height - self.height - root.inset;
+        width: max(44px, dur.preferred-width + 14px);
+        height: 22px;
+        border-radius: 11px;
+        background: Design.scrim;
+        dur := Text {
+            text: root.item.duration;
+            color: Design.on-image;
+            font-family: Design.latin-family;
+            font-size: Type.timecode.size;
+            font-weight: Type.timecode.weight;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: !root.skeleton;
+        mouse-cursor: root.item.bvid != "" || root.tappable ? pointer : default;
+        clicked => {
+            if root.item.bvid != "" {
+                CoverZoom.cover = root.item.cover;
+                CoverZoom.from-x = cover-area.absolute-position.x;
+                CoverZoom.from-y = cover-area.absolute-position.y;
+                CoverZoom.from-w = cover-area.width;
+                CoverZoom.from-h = cover-area.height;
+                CoverZoom.from-radius = root.radius;
+                CoverZoom.armed = true;
+                Nav.open-video(root.item.bvid);
+            } else if root.tappable {
+                root.tapped();
+            }
+        }
+    }
+
+    // ⋮：右上角一枚圆形玻璃钮（封面上要看得见，用白字）。
+    if !root.skeleton && root.item.menu: Rectangle {
+        x: parent.width - self.width - root.inset + 4px;
+        y: root.inset - 4px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: more-touch.has-hover ? #FFFFFF4D : #FFFFFF33;
+        Image {
+            source: @image-url("icons/more_vert.svg");
+            colorize: Design.on-image;
+            width: 18px;
+            height: 18px;
+        }
+
+        more-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.more();
+            }
+        }
+    }
+}

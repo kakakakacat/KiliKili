@@ -1,5 +1,6 @@
 // 以窗口坐标识别拖动，面板移动时不影响手势坐标。同一条触屏手势先在
 // 面板、列表间分配距离，再按位置和松手速度停靠。
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 
 export component BottomSheet inherits Rectangle {
@@ -9,7 +10,8 @@ export component BottomSheet inherits Rectangle {
     in property <length> handle-height: 35px;
     in property <length> drag-header-height: root.handle-height;
     in property <length> corner-radius: 18px;
-    in property <color> panel-background: Theme.surface-container-low;
+    // 默认玻璃底（#769，与对话框同一档）；播放器里的深色面板照旧由使用处指定。
+    in property <color> panel-background: Design.glass-dialog;
     in property <color> handle-color: Theme.outline;
     in property <color> scrim: #00000052;
 

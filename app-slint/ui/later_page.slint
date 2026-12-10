@@ -1,3 +1,4 @@
+import { Design } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 稍后再看页与稍后再看搜索页（#423，EPIC #351 模块 5）。照基线
@@ -661,10 +662,14 @@ export component LaterPage inherits Rectangle {
         x: root.width - self.width - 70px;
         y: 48px;
         PopIn {
-            border-radius: 10px;
-            background: Theme.surface-container-highest;
-            drop-shadow-blur: 8px;
-            drop-shadow-color: Theme.shadow;
+            // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
+            border-radius: 14px;
+            background: Design.glass-surface;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #2013222E;
             clip: true;
             VerticalLayout {
                 padding-top: 8px;
@@ -695,10 +700,14 @@ export component LaterPage inherits Rectangle {
         x: root.width - self.width - 8px;
         y: 48px;
         PopIn {
-            border-radius: 10px;
-            background: Theme.surface-container-highest;
-            drop-shadow-blur: 8px;
-            drop-shadow-color: Theme.shadow;
+            // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
+            border-radius: 14px;
+            background: Design.glass-surface;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #2013222E;
             clip: true;
             VerticalLayout {
                 padding-top: 8px;

@@ -273,7 +273,7 @@ fn write<R: Send + 'static>(
         Box<dyn std::future::Future<Output = Result<R, DomainError>> + Send>,
     > + Send
     + 'static,
-    done: impl FnOnce(&mut State, R) + Send + 'static,
+    done: impl FnOnce(&mut State, R) -> String + Send + 'static,
 ) {
     let Some((rt, session, aid, bvid)) = ready() else {
         return;
@@ -281,12 +281,13 @@ fn write<R: Send + 'static>(
     rt.spawn(async move {
         let result = f(session, aid, bvid).await;
         let _ = slint::invoke_from_event_loop(move || match result {
+            // `done` 只改状态、交回提示文案：提示要等借用放开再弹，`toast` 自己
+            // 还要借一次 `STATE`，在 `with_state` 里调会重复借用而崩溃。
             Ok(r) => {
-                with_state(|s| {
-                    if s.aid == aid {
-                        done(s, r);
-                    }
-                });
+                let text = with_state(|s| (s.aid == aid).then(|| done(s, r))).flatten();
+                if let Some(text) = text {
+                    toast(&text);
+                }
             }
             Err(e) => toast(e.detail()),
         });
@@ -311,7 +312,7 @@ fn like() {
         move |s, server| {
             s.actions.liked(like);
             publish(s);
-            toast(&video_action::like_toast(like, server.as_deref()));
+            video_action::like_toast(like, server.as_deref())
         },
     );
 }
@@ -365,7 +366,7 @@ fn triple() {
                 fav_panel::mark_faved(Host::Detail, s.aid, true);
             }
             publish(s);
-            toast(outcome.toast);
+            outcome.toast.to_owned()
         },
     );
 }
@@ -445,7 +446,7 @@ fn coin_pay(coins: i64) {
         move |s, ()| {
             s.actions.coined(coins, with_like);
             publish(s);
-            toast("投币成功");
+            "投币成功".to_owned()
         },
     );
 }

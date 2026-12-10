@@ -146,7 +146,7 @@ fn write(
         Box<dyn std::future::Future<Output = Result<AudioWriteReply, DomainError>> + Send>,
     > + Send
     + 'static,
-    done: impl FnOnce(&mut State, AudioWriteReply) + Send + 'static,
+    done: impl FnOnce(&mut State, AudioWriteReply) -> Option<String> + Send + 'static,
 ) {
     let Some((rt, session, item)) = with_state(|s| {
         if !logged_in(s) {
@@ -165,12 +165,20 @@ fn write(
         let transport = ReqwestTransport::new(TransportConfig::default());
         let result = f(transport, ctx, item).await;
         let _ = slint::invoke_from_event_loop(move || match result {
+            // `done` 只改状态、交回提示文案：`toast` 自己还要借一次 `STATE`，
+            // 在 `with_state` 里调会借不到而把提示吞掉。
             Ok(reply) => {
-                with_state(|s| {
-                    if s.queue.as_ref().is_some_and(|q| q.current().oid == oid) {
-                        done(s, reply);
-                    }
-                });
+                let text = with_state(|s| {
+                    s.queue
+                        .as_ref()
+                        .is_some_and(|q| q.current().oid == oid)
+                        .then(|| done(s, reply))
+                })
+                .flatten()
+                .flatten();
+                if let Some(text) = text {
+                    toast(&text);
+                }
             }
             Err(e) => toast(e.detail()),
         });
@@ -189,7 +197,7 @@ fn like() {
         move |s, reply| {
             s.actions.liked(like);
             publish(s);
-            toast(&reply.message);
+            Some(reply.message)
         },
     );
 }
@@ -213,7 +221,7 @@ fn triple() {
                 fav_panel::mark_faved(Host::Audio, oid, false);
             }
             publish(s);
-            toast(outcome.toast);
+            Some(outcome.toast.to_owned())
         },
     );
 }
@@ -288,6 +296,7 @@ fn coin_pay(coins: i64) {
         move |s, _| {
             s.actions.coined(coins, with_like);
             publish(s);
+            None
         },
     );
 }

@@ -603,6 +603,16 @@ component DetailMoreMenu inherits PopupWindow {
     callback refresh();
     width: 160px;
     height: 2 * 40px + 16px;
+    // 手机上它挂在播放器顶栏的「⋮」上，与播放器菜单一样 5 秒无操作自动收起
+    //（#757 第 35 项；第 28 项只接了播放器自己画的菜单，漏了这一个）。弹窗
+    // 内容每次 show 才建，计时器随之从头算。
+    Timer {
+        interval: 5000ms;
+        triggered => {
+            root.close();
+        }
+    }
+
     PopIn {
         border-radius: 12px;
         background: Design.panel;

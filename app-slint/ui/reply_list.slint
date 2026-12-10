@@ -85,6 +85,11 @@ export global ReplyFeed {
     in property <string> thread-footer-error;
 
     // ---- 界面写入 ----
+    // 评论区眼下归哪个页面（#782）。`ReplyFeed` 全局只有一份，好几个常驻页面都摆了
+    // `ReplyList`；不认主的话每一份都把整条评论实例化一遍，藏起来的也每帧被走一遍。
+    // 页面露出时认领（`changed visible`），只有持有者的 `ReplyList` 建列表。别的页面
+    // （如点头像进的空间页）不认领，回来时列表与滚动位置还在。
+    in-out property <string> host;
     // 评论标签正显示着（Rust 换视频时据此决定要不要立刻取）。
     in-out property <bool> active;
     in-out property <bool> hot: true;
@@ -557,9 +562,12 @@ export component ReplySortBar inherits HorizontalLayout {
 export component ReplyList inherits VerticalLayout {
     in property <bool> show-sort: true;
     in property <MediaViewport> media-viewport;
+    // 摆它的页面，与 `ReplyFeed.host` 相同时才建列表（#782）。
+    in property <string> host;
+    property <bool> owned: ReplyFeed.host == root.host;
     alignment: start;
 
-    if !ReplyFeed.thread-open: VerticalLayout {
+    if owned && !ReplyFeed.thread-open: VerticalLayout {
         alignment: start;
         if root.show-sort: ReplySortBar { }
 
@@ -619,7 +627,7 @@ export component ReplyList inherits VerticalLayout {
         }
     }
 
-    if ReplyFeed.thread-open: VerticalLayout {
+    if owned && ReplyFeed.thread-open: VerticalLayout {
         alignment: start;
         HorizontalLayout {
             padding-left: 4px;

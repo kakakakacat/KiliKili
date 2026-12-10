@@ -1148,7 +1148,7 @@ export component AudioReplyPage inherits Rectangle {
                         x: max(0px, (sv.visible-width - self.width) / 2);
                         width: min(sv.visible-width, 640px);
                         alignment: start;
-                        ReplyList { media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height); }
+                        ReplyList { host: "audio"; media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height); }
                     }
 
                     changed content-y => {
@@ -1171,6 +1171,12 @@ export component AudioReplyPage inherits Rectangle {
 
 export component AudioPage inherits Rectangle {
     callback back();
+    // 露出时认领评论区（#782，见 `ReplyFeed.host`）。
+    changed visible => {
+        if self.visible {
+            ReplyFeed.host = "audio";
+        }
+    }
     background: Theme.surface;
     property <bool> portrait: root.height > root.width;
     VerticalLayout {

@@ -365,9 +365,11 @@ component CommentNavigation inherits VerticalLayout {
 // 当前标签的内容。
 component TabBody inherits VerticalLayout {
     in property <MediaViewport> media-viewport;
+    // 宽窄两套布局各摆一个 TabBody，评论只在当前那套里建（#782）。
+    in property <bool> replies;
     alignment: start;
     if DynDetail.tab == 0: RepostList { media-viewport: root.media-viewport; }
-    if DynDetail.tab == 1: ReplyList { show-sort: false; media-viewport: root.media-viewport; }
+    if DynDetail.tab == 1 && root.replies: ReplyList { host: "dyn"; show-sort: false; media-viewport: root.media-viewport; }
     if DynDetail.tab == 2: LikeList { }
     // 给底栏留出位置（基线列表底部 `padding.bottom + 100`）。
     Rectangle {
@@ -411,6 +413,12 @@ component BarButton inherits Rectangle {
 
 export component DynDetailPage inherits Rectangle {
     callback back();
+    // 露出时认领评论区（#782，见 `ReplyFeed.host`）。
+    changed visible => {
+        if self.visible {
+            ReplyFeed.host = "dyn";
+        }
+    }
     background: Theme.surface;
     // 基线 `size.isPortrait`：宽 < 600 或高 ≥ 宽。
     property <bool> wide: root.width >= 600px && root.width > root.height;
@@ -515,7 +523,7 @@ export component DynDetailPage inherits Rectangle {
 
                         Rectangle { height: navigation.preferred-height; }
 
-                        TabBody { media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
+                        TabBody { replies: !root.wide; media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
                     }
 
                     PinnedHeader {
@@ -580,6 +588,7 @@ export component DynDetailPage inherits Rectangle {
                             vertical-stretch: 1;
                             content-height: side-content.preferred-height;
                             side-content := TabBody {
+                                replies: root.wide;
                                 media-viewport: MediaAnimation.clip-area(root.visible && wide, side.absolute-position.x, side.absolute-position.y, side.visible-width, side.visible-height);
                                 width: side.width;
                             }

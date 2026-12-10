@@ -193,6 +193,12 @@ component ContestCard inherits VerticalLayout {
 // 比赛详情（基线 `MatchInfoPage`）。
 export component MatchInfoPage inherits Rectangle {
     callback back();
+    // 露出时认领评论区（#782，见 `ReplyFeed.host`）。
+    changed visible => {
+        if self.visible {
+            ReplyFeed.host = "match";
+        }
+    }
     background: Theme.surface;
     property <length> col-w: min(root.width, 640px);
 
@@ -255,7 +261,7 @@ export component MatchInfoPage inherits Rectangle {
                         width: root.col-w;
                         alignment: start;
                         if MatchFeed.has-card: ContestCard { }
-                        ReplyList { }
+                        ReplyList { host: "match"; }
                         Rectangle {
                             height: 64px;
                         }

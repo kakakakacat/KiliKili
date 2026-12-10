@@ -23,6 +23,23 @@ pub fn started() {
     }
 }
 
+/// 状态栏图标深浅（#757 第 34 项）：跟着 `AppWindow.status-bar-light-icons`
+/// 走——详情页沉浸时看状态栏那一条的底色，其余跟主题。`changed` 只在变化
+/// 时回调，启动时先按当前值设一次。
+///
+/// iOS 暂没接：这一项只在 Android 上报过，iOS 状态栏样式另行验证后再补。
+pub fn install_status_bar(app: &crate::AppWindow) {
+    set_status_bar_light_icons(app.get_status_bar_light_icons());
+    app.on_status_bar_icons(set_status_bar_light_icons);
+}
+
+fn set_status_bar_light_icons(light: bool) {
+    #[cfg(target_os = "android")]
+    crate::android_host::set_status_bar_light_icons(light);
+    #[cfg(not(target_os = "android"))]
+    let _ = light;
+}
+
 /// 不在全屏时允许的方向（基线 `resetScreenRotation`）。设置页切「横屏适配」时也调。
 pub fn apply_idle_orientation() {
     let settings = crate::store::current_settings();

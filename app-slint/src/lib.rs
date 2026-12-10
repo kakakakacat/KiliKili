@@ -572,6 +572,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "ios")]
     ios_host::install(&app);
     system_ui::started();
+    system_ui::install_status_bar(&app);
     schedule_nav(&app);
     schedule_snapshot(&app);
     #[cfg(all(any(windows, target_os = "macos"), feature = "wry-probe"))]

@@ -1352,6 +1352,15 @@ export component DetailPage inherits Rectangle {
             : intro-col.y + narrow-tab-anchor.y - (root.portrait-player ? narrow-fold.collapsed-height : 0px);
     }
     function apply-depth(depth: length) {
+    // 沉浸状态栏（#757 第 34 项，基线 `video/view.dart` 的 `SimpleAppBar`）：
+    // 手机档有播放器时，状态栏那一条由 AppWindow 画成黑色、接上播放器；竖屏
+    // 播放区往上折叠时按折叠比例渐变到页面底色（同下面 56px 条的淡入），
+    // 过半后图标改深色。宽窗口有自己的顶栏，不接。
+    out property <bool> immersive-top: root.has-player && !root.wide && !Player.fullscreen;
+    out property <float> immersive-fade: root.portrait-player && root.can-compact-player
+        ? clamp((root.landscape-player-height - narrow-fold.current-height)
+            / max(1px, root.landscape-player-height - root.compact-player-height), 0, 1)
+        : 0;
         if wide {
             main-col.content-y = -clamp(depth, 0px, max(0px, main-col.content-height - main-col.visible-height));
         } else {
@@ -1752,8 +1761,7 @@ export component DetailPage inherits Rectangle {
                 width: narrow-slot.width;
                 height: min(root.compact-player-height, narrow-fold.current-height);
                 background: Design.canvas;
-                opacity: clamp((root.landscape-player-height - narrow-fold.current-height)
-                    / max(1px, root.landscape-player-height - root.compact-player-height), 0, 1);
+                opacity: root.immersive-fade;
 
                 HorizontalLayout {
                     padding-left: 12px;

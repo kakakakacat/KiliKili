@@ -548,6 +548,16 @@ pub fn set_system_bars_hidden(hidden: bool) {
     }
 }
 
+pub fn set_status_bar_light_icons(light: bool) {
+    if let Err(e) = call_activity(
+        "setStatusBarLightIcons",
+        "(Z)V",
+        &[JValue::Bool(jboolean::from(light))],
+    ) {
+        eprintln!("设状态栏图标颜色失败：{e}");
+    }
+}
+
 pub fn set_keep_screen_on(on: bool) {
     if let Err(e) = call_activity(
         "setKeepScreenOn",

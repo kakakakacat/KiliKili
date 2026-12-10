@@ -118,36 +118,46 @@ pub fn install(app: &AppWindow) {
                 ellipsis,
                 more: more.into(),
             };
+            let mut measure = |text: &str, bold: bool| -> (f32, f32) {
+                *cache.entry((text.to_owned(), bold)).or_insert_with(|| {
+                    use parley::style::{FontFamily, FontFamilyName, GenericFamily};
+                    let mut families = Vec::new();
+                    if !family.is_empty() {
+                        families.push(FontFamilyName::named(family.as_str()));
+                    }
+                    families.extend([
+                        FontFamilyName::Generic(GenericFamily::SystemUi),
+                        FontFamilyName::Generic(GenericFamily::SansSerif),
+                    ]);
+                    let mut builder = shaping.ranged_builder(&mut fonts, text, 1., false);
+                    builder.push_default(parley::StyleProperty::FontFamily(FontFamily::List(
+                        families.into(),
+                    )));
+                    builder.push_default(parley::StyleProperty::FontSize(size));
+                    builder.push_default(parley::StyleProperty::FontWeight(
+                        parley::FontWeight::new(if bold { 700. } else { 400. }),
+                    ));
+                    let mut measured = builder.build(text);
+                    measured.break_all_lines(None);
+                    (measured.full_width(), measured.height())
+                })
+            };
             let mut flow = layout_with_tail(
                 spans,
                 width,
                 usize::try_from(max_lines).unwrap_or(0),
                 &tail,
-                |text, bold| {
-                    *cache.entry((text.to_owned(), bold)).or_insert_with(|| {
-                        use parley::style::{FontFamily, FontFamilyName, GenericFamily};
-                        let mut families = Vec::new();
-                        if !family.is_empty() {
-                            families.push(FontFamilyName::named(family.as_str()));
-                        }
-                        families.extend([
-                            FontFamilyName::Generic(GenericFamily::SystemUi),
-                            FontFamilyName::Generic(GenericFamily::SansSerif),
-                        ]);
-                        let mut builder = shaping.ranged_builder(&mut fonts, text, 1., false);
-                        builder.push_default(parley::StyleProperty::FontFamily(FontFamily::List(
-                            families.into(),
-                        )));
-                        builder.push_default(parley::StyleProperty::FontSize(size));
-                        builder.push_default(parley::StyleProperty::FontWeight(
-                            parley::FontWeight::new(if bold { 700. } else { 400. }),
-                        ));
-                        let mut measured = builder.build(text);
-                        measured.break_all_lines(None);
-                        (measured.full_width(), measured.height())
-                    })
-                },
+                &mut measure,
             );
+            flow.runs = merge_runs(std::mem::take(&mut flow.runs));
+            // 并起来的整串与逐段量的宽度之和可能差零点几像素（字距）：只放宽
+            // Text 的盒子，坐标与命中区不动，免得行尾一个字被盒子裁掉。
+            for r in &mut flow.runs {
+                if r.span.emote.is_none() && !r.span.text.is_empty() {
+                    let full = measure(&directional_text(&r.span.text, r.rtl), r.span.bold).0;
+                    r.width = r.width.max(full);
+                }
+            }
             align_lines(&mut flow, width, align);
             ReplyTextLayout {
                 truncated: flow.truncated,
@@ -187,6 +197,44 @@ pub fn install(app: &AppWindow) {
             }
         },
     );
+}
+
+/// 同一行里相邻、样式相同的文字片段并成一段（#782）。
+///
+/// 排版按断行单元出片段：中文每个字、英文每个词各成一段，宿主照着每段建一个
+/// 单行 `Text`（下面还挂着删除线、表情、点击区），一条评论就是几十上百个元素，
+/// Slint 每帧遍历、每次触摸命中测试都要走一遍。并起来之后坐标与可点区域不变。
+///
+/// 不并：表情、截断尾巴（「…查看更多」各自可点）、从右到左的片段（视觉顺序
+/// 那一步已经按方向并过）、不同行、链接或样式不同、中间有空隙的。
+pub fn merge_runs(runs: Vec<Run>) -> Vec<Run> {
+    let mut out: Vec<Run> = Vec::with_capacity(runs.len());
+    for run in runs {
+        if let Some(prev) = out.last_mut()
+            && mergeable(prev, &run)
+        {
+            // 可点区域到最后一个有可见字的片段为止（行尾的折行空白不算）。
+            if run.hit_width > 0. {
+                prev.hit_width = run.x + run.hit_x + run.hit_width - prev.x - prev.hit_x;
+            }
+            prev.width = run.x + run.width - prev.x;
+            prev.span.text.push_str(&run.span.text);
+            continue;
+        }
+        out.push(run);
+    }
+    out
+}
+
+fn mergeable(a: &Run, b: &Run) -> bool {
+    a.y == b.y
+        && a.height == b.height
+        && !a.rtl
+        && !b.rtl
+        && !a.more
+        && !b.more
+        && same_style(&a.span, &b.span)
+        && (a.x + a.width - b.x).abs() < 0.01
 }
 
 /// 按行对齐（#495 图文段落的 `align`）：1 居中、2 靠右，其余不动。
@@ -1213,5 +1261,66 @@ b",
         );
         assert_eq!(flow.runs.len(), 1, "第二个表情换行后被截掉");
         assert_eq!(flow.height, 40.);
+    }
+
+    #[test]
+    fn merge_joins_each_line_of_plain_cjk_into_one_run() {
+        let flow = layout(vec![plain("一二三四五六七")], 50., 0, measured);
+        assert_eq!(flow.runs.len(), 7, "排版按字出片段");
+        let runs = merge_runs(flow.runs);
+        let lines: Vec<(&str, f32, f32, f32)> = runs
+            .iter()
+            .map(|r| (r.span.text.as_str(), r.x, r.width, r.hit_width))
+            .collect();
+        assert_eq!(
+            lines,
+            [("一二三四五", 0., 50., 50.), ("六七", 0., 20., 20.)]
+        );
+        assert_ne!(runs[0].y, runs[1].y);
+    }
+
+    #[test]
+    fn merge_keeps_links_emotes_and_trailing_space_out_of_the_hit_area() {
+        let link = Span {
+            text: "ab".into(),
+            link: "kk:1".into(),
+            ..Span::default()
+        };
+        let flow = layout(
+            vec![
+                plain("x "),
+                link,
+                plain("y"),
+                Span::emote("e".into(), 10.),
+                plain("z "),
+            ],
+            200.,
+            0,
+            measured,
+        );
+        let runs = merge_runs(flow.runs);
+        let texts: Vec<&str> = runs.iter().map(|r| r.span.text.as_str()).collect();
+        assert_eq!(texts, ["x ", "ab", "y", EMOTE_TEXT, "z "]);
+        assert_eq!(runs[1].span.link, "kk:1");
+        let z = runs.last().expect("应有 z");
+        assert_eq!((z.width, z.hit_width), (20., 10.), "行尾空白不可点");
+    }
+
+    #[test]
+    fn merge_hit_width_stops_at_the_last_visible_piece() {
+        let flow = layout(vec![plain("ab cd ")], 200., 0, measured);
+        let runs = merge_runs(flow.runs);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].span.text, "ab cd ");
+        assert_eq!((runs[0].width, runs[0].hit_width), (60., 50.));
+    }
+
+    #[test]
+    fn merge_keeps_the_more_tail_separate() {
+        let tail = more_tail();
+        let flow = layout_with_tail(vec![plain("一二三四五六七八九十")], 50., 1, &tail, measured);
+        let runs = merge_runs(flow.runs);
+        assert!(runs.iter().any(|r| r.more), "查看更多仍单独可点");
+        assert_eq!(runs.iter().filter(|r| r.more).count(), 1);
     }
 }

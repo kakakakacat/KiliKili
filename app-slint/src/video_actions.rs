@@ -17,12 +17,13 @@
 //! 与基线的已知差异（写进 PR）：
 //!
 //! - 投币框没有硬币余额（「硬币不足」提示与按余额置灰）：用户信息里的余额
-//!   Slint 还没有接；也没有基线那套拖动 / 动画，两个选项并排、点了就投（同音频页）；
+//!   Slint 还没有接；基线是全屏一页，这里是按内容定高的弹窗（素材与动画照基线，
+//!   见 `ui/coin_dialog.slint`，同音频页）；
 //! - 三连进行中只把三个按钮一起点亮，没有转圈的进度；
 //! - 没有点踩（基线详情页的「不喜欢」按钮，设计稿这一排只有四项）。
 //!
 //! 调试：`KK_NAV=…:video-like`、`video-triple`、`video-coin`、`video-coin-pay=n`、
-//! `video-coin-like`。
+//! `video-coin-like`；`video-coin-show` 不查登录直接摆出投币框（出图用）。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -465,7 +466,7 @@ pub fn close_top() -> bool {
 }
 
 /// 调试（`KK_NAV`）：`video-like`、`video-triple`、`video-coin`、`video-coin-pay=n`、
-/// `video-coin-like`。认出了返回 `true`。
+/// `video-coin-like`；`video-coin-show` 不查登录直接摆出投币框（出图用）。认出了返回 `true`。
 pub fn debug_run(action: &str) -> bool {
     let (name, value) = action.split_once('=').unwrap_or((action, ""));
     match name {
@@ -478,6 +479,11 @@ pub fn debug_run(action: &str) -> bool {
         "video-coin" => coin_tap(),
         "video-coin-pay" => coin_pay(value.parse().unwrap_or(1)),
         "video-coin-like" => coin_toggle_like(),
+        "video-coin-show" => {
+            if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
+                app.global::<DetailFeed>().set_coin_open(true);
+            }
+        }
         _ => return false,
     }
     true

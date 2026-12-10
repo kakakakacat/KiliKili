@@ -20,6 +20,7 @@
 //! 底对齐；描边是外描边（`stroke-style: outside`，先画两倍宽的黑色描边、再在上面
 //! 填字）；自己发的画一圈 `#4CAF50` 的框（线宽 = max(1, 描边宽)，左右各让 2px）。
 
+use slint::fontique_012::fontique;
 use std::collections::HashSet;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -104,19 +105,16 @@ pub struct Rasterizer {
     shaping: parley::LayoutContext<()>,
 }
 
-impl Default for Rasterizer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Rasterizer {
-    /// 与界面共用 Slint 的字体集合（`fonts.rs` 在启动时改过它的回退）。
+    /// `collection`：与界面共用的 Slint 字体集合（`fonts.rs` 在启动时改过它的回退），
+    /// 必须由调用方在 **UI 线程**上用 `slint::fontique_012::shared_collection()` 取来再交过来。
+    /// 那个函数读的是**当前线程**的 Slint 全局上下文：在工作线程上调，macOS 会因 winit
+    /// 只能在主线程建事件循环而崩，其他平台会悄悄另起一个没有回退设置的上下文。
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(collection: fontique::Collection) -> Self {
         Self {
             fonts: parley::FontContext {
-                collection: slint::fontique_012::shared_collection(),
+                collection,
                 ..Default::default()
             },
             shaping: parley::LayoutContext::new(),
@@ -228,8 +226,10 @@ fn draw_layout(
             collect_run(&run, origin, &mut outlines, &mut colored);
         }
     }
-    let mut paint = Paint::default();
-    paint.anti_alias = true;
+    let mut paint = Paint {
+        anti_alias: true,
+        ..Paint::default()
+    };
     if stroke > 0.0 {
         paint.set_color(Color::BLACK);
         let s = Stroke {
@@ -395,7 +395,7 @@ impl ColorGlyph {
 fn bgra_pixmap(data: &[u8], width: u32, height: u32) -> Option<Pixmap> {
     let len = width as usize * height as usize * 4;
     let mut rgba = data.get(..len)?.to_vec();
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
     Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(width, height)?)
@@ -735,16 +735,20 @@ pub struct Worker {
     /// 请求过、还没取走的；画失败的一直留在这里。
     pending: HashSet<SpriteKey>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    /// UI 线程上取来的字体集合，交给工作线程（见 [`Rasterizer::new`]）。
+    collection: fontique::Collection,
 }
 
 impl Worker {
     /// `wake`：一批画完后在工作线程上调一次，让出帧那边重画。
+    /// 必须在 UI 线程上调（要取 Slint 的字体集合，见 [`Rasterizer::new`]）。
     pub fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Self {
         Self {
             tx: None,
             done: Arc::default(),
             pending: HashSet::new(),
             wake,
+            collection: slint::fontique_012::shared_collection(),
         }
     }
 
@@ -753,9 +757,13 @@ impl Worker {
         if self.pending.contains(key) {
             return;
         }
-        let tx = self
-            .tx
-            .get_or_insert_with(|| spawn(self.done.clone(), self.wake.clone()));
+        let tx = self.tx.get_or_insert_with(|| {
+            spawn(
+                self.done.clone(),
+                self.wake.clone(),
+                self.collection.clone(),
+            )
+        });
         if tx.send(key.clone()).is_ok() {
             self.pending.insert(key.clone());
         } else {
@@ -785,12 +793,16 @@ impl Worker {
     }
 }
 
-fn spawn(done: Done, wake: Arc<dyn Fn() + Send + Sync>) -> mpsc::Sender<SpriteKey> {
+fn spawn(
+    done: Done,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    collection: fontique::Collection,
+) -> mpsc::Sender<SpriteKey> {
     let (tx, rx) = mpsc::channel::<SpriteKey>();
     let spawned = std::thread::Builder::new()
         .name("danmaku-raster".into())
         .spawn(move || {
-            let mut raster = Rasterizer::new();
+            let mut raster = Rasterizer::new(collection);
             while let Ok(first) = rx.recv() {
                 // 一次收完排队的，画完只唤醒一次。
                 let mut batch = vec![first];
@@ -859,7 +871,11 @@ mod tests {
 
     #[test]
     fn rasterizes_text_with_system_fonts() {
-        let mut raster = Rasterizer::new();
+        // 测试线程上没有 Slint 平台（macOS 上也建不起来），直接用系统字体建集合。
+        let mut raster = Rasterizer::new(fontique::Collection::new(fontique::CollectionOptions {
+            shared: true,
+            system_fonts: true,
+        }));
         let item = Item {
             text: "Ab弹幕".into(),
             badge: "(3)".into(),
@@ -882,7 +898,7 @@ mod tests {
         let SpriteSize { width, height, .. } = bitmap.size;
         assert_eq!(bitmap.pixels.len(), width as usize * height as usize * 4);
         // 自己发的框总会画出来，不依赖机器上有没有字体。
-        assert!(bitmap.pixels.chunks_exact(4).any(|p| p[3] > 0));
+        assert!(bitmap.pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
         assert!(height >= 2 * bitmap.size.margin);
     }
 }

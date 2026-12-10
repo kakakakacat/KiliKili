@@ -354,6 +354,7 @@ fn bytes_of(size: SpriteSize) -> usize {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)] // 前提不成立时就该崩掉并指出原因
 mod tests {
     use super::*;
     use std::time::Duration;
@@ -398,7 +399,7 @@ mod tests {
     fn placement_scales_offsets_and_snaps_to_pixels() {
         let i = item(100.0, 0.1, 0, 10_000);
         // t=5ms：x = 100 - 0.5 = 99.5 → ×2 = 199 − 边 2 = 197；y = (10+5)×2 − 2 = 28。
-        let r = place(&i, 5.0, SPRITE, 2.0, 5.0, (1920, 1080)).unwrap();
+        let r = place(&i, 5.0, SPRITE, 2.0, 5.0, (1920, 1080)).expect("在纹理内");
         assert_eq!((r.x, r.y, r.width, r.height), (197, 28, 100, 40));
     }
 

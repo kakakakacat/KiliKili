@@ -91,4 +91,4 @@
 1. spike：**批准**。
 2. R1：**控件组放弃毛玻璃**。
 3. 步骤 2（弹幕 GL 渲染器）：**不等 spike，另开单并行做**。
-4. 待定：ADR-017 的 Status 何时从 Proposed 改为 Accepted（建议 spike 过线后）。
+4. ADR-017：**Accepted**；spike 通过线改为「相对空闲不劣化超过一个 vsync」。

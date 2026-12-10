@@ -726,7 +726,7 @@ fn card(s: &ImSession, now: i64, utc_offset: i64) -> SessionCard {
             .map(|us| display_format::relative_date(us / 1_000_000, now, utc_offset))
             .unwrap_or_default()
             .into(),
-        summary: s.summary.clone().unwrap_or_default().into(),
+        summary: one_line(s.summary.as_deref().unwrap_or_default()).into(),
         muted: s.is_muted,
         unread: match s.unread_style {
             UnreadStyle::None => 0,
@@ -1376,4 +1376,31 @@ pub fn debug_run(action: &str) -> bool {
         }
     }
     true
+}
+
+/// 会话摘要只显示第一行，后面还有就补「…」（#757 第 40 项）。
+///
+/// 基线是 `Text(maxLines: 1, overflow: ellipsis)`（`v0.1.0:lib/pages/whisper/widgets/item.dart`），
+/// 换行之后的内容不出来。Slint 的 `Text` 没有「最多几行」，`overflow: elide` 只管一行
+/// 太长，遇到换行符照样排成多行；行高又是固定的，多出来的行就叠到上下两条会话上。
+/// 这是在宿主里补控件缺的能力，不是业务规则，所以留在这里（AGENTS.md §2）。
+fn one_line(text: &str) -> String {
+    let mut lines = text.split('\n');
+    let first = lines.next().unwrap_or_default().trim_end_matches('\r');
+    if lines.next().is_some() {
+        format!("{first}…")
+    } else {
+        first.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn summary_keeps_only_the_first_line() {
+        assert_eq!(super::one_line("你好"), "你好");
+        assert_eq!(super::one_line("欢迎您来！\n希望您再来！"), "欢迎您来！…");
+        assert_eq!(super::one_line("第一行\r\n第二行"), "第一行…");
+        assert_eq!(super::one_line(""), "");
+    }
 }

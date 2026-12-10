@@ -1,18 +1,51 @@
 {
   "page": null,
   "state": null,
-  "viewport": {"width": null, "height": null, "scale": null, "unit": "logical-px"},
+  "viewport": {
+    "width": null,
+    "height": null,
+    "scale": null,
+    "unit": "logical-px"
+  },
   "theme": "light|dark",
   "concept": null,
-  "reference": {"path": null, "provenance": null, "approved": false},
+  "reference": {
+    "path": null,
+    "provenance": null,
+    "approved": false
+  },
   "fixture": null,
   "tokens": {},
   "assets": [],
   "components": [],
-  "responsiveRules": [],
+  "responsiveRules": [
+    {
+      "element": null,
+      "property": null,
+      "rule": "derived formula or token name",
+      "source": "derived|token|inherited|approved"
+    }
+  ],
   "interactions": [],
-  "animations": [],
+  "animations": [
+    {
+      "surface": null,
+      "trigger": null,
+      "from": null,
+      "to": null,
+      "durationMs": null,
+      "easing": null,
+      "interruption": null,
+      "gesture": "none|drag|edge-swipe|swipe",
+      "followsFinger": false,
+      "settle": "position+velocity",
+      "reducedMotion": null,
+      "fallback": null
+    }
+  ],
   "accessibility": [],
   "inferredValues": [],
-  "verification": {"status": "pending"}
+  "verification": {
+    "status": "pending"
+  }
 }

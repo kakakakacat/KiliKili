@@ -11,10 +11,10 @@ Use the approved KiliKili Apple-inspired minimal transparent-glass direction doc
 
 ## Workflow
 1. Inventory existing Slint routes, components, dialogs, states and Rust callbacks before editing. Run `python3 .agents/skills/kilikili-ui-design/scripts/inventory.py .` as a discovery aid.
-2. Reuse approved concept references; create per-page machine-readable specs and asset lists. Mark measured, approved, inferred and inherited values distinctly.
+2. Reuse approved concept references. Where no approved reference covers a page or state, build a mockup (phone portrait, landscape where it applies, desktop; light and dark) and get the owner's approval before writing Slint. Create per-page machine-readable specs and asset lists. Mark measured, approved, inferred, inherited, token and derived values distinctly.
 3. Implement shared semantic tokens and reusable Slint components before page-specific styling. Preserve business behavior, navigation, playback, accessibility, skins and platform safe areas.
 4. Generate or retrieve actual raster assets only when needed. Use SVG for scalable interface icons from a consistent licensed set; do not use generated bitmaps for functional icons.
-5. Specify animation trigger, start/end state, duration, easing, interruption, reduced-motion behavior and fallback. Prefer Slint native animations over GIFs in production UI.
+5. Design and specify motion for every popup, overlay and page change, both in and out: trigger, start/end state, duration, easing, interruption, driving gesture, reduced-motion behavior and fallback. Gesture-driven surfaces (sheets, back swipe, pagers) must follow the finger 1:1 and settle by position and velocity. Prefer Slint native animations over GIFs in production UI. See `references/motion-and-sizing.md`.
 6. Capture real Slint screenshots using the repository's available harness. Compare only deterministic references with identical viewport, renderer, fonts, theme, fixtures and animation state. Use the bundled compare script.
 7. Report actual commands/results, screenshots, diffs, unsupported effects, platform gaps and unverified states. Never claim visual fidelity or tests without evidence.
 
@@ -24,6 +24,8 @@ Use the approved KiliKili Apple-inspired minimal transparent-glass direction doc
 - Content: prioritize video artwork and readable metadata; retain the repository's 16:10 cover ratio unless a page-specific approved spec says otherwise.
 - Glass: default to translucent fill + fine edge + restrained shadow. Use real backdrop blur only where supported and measured; provide opaque/lightweight fallback. Never continuously blur large scrolling/video surfaces on weak GPUs.
 - Tokens: semantic colors, typography, spacing, radius, glass surfaces and motion must be centralized and skin-aware.
+- Motion: smooth, appropriate and follows the finger; no instant show/hide of popups, overlays or pages unless reduced motion is on. Motion durations and curves are shared tokens.
+- Sizing: never hard-code dimensions. Derive sizes from parent/window size, ratios, `clamp`, semantic tokens and content; mockup pixels are illustrations only. A literal needs a stated reason.
 - Accessibility: focus, keyboard, touch, contrast, labels and reduced-motion alternatives remain functional.
 
 ## References
@@ -31,5 +33,6 @@ Use the approved KiliKili Apple-inspired minimal transparent-glass direction doc
 - `references/design.md`: visual design workflow.
 - `references/handoff.md`: design-to-code specification.
 - `references/implementation.md`: Slint implementation rules.
+- `references/motion-and-sizing.md`: motion patterns, follow-finger rules and sizing derivation (owner requirements).
 - `references/verification.md`: screenshot verification.
 - `references/repository-integration.md`: AGENTS integration.

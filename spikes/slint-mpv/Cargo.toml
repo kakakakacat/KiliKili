@@ -50,6 +50,8 @@ sysinfo = "0.40"
 # Android 上换成 #218 插帧 spike 的入口（src/interp_android.rs）。桌面不需要
 # 这个 feature：桌面入口是 src/bin/interp.rs。
 interp = []
+# #784 / ADR-017 决策六：独立渲染线程 + 子 SurfaceControl 的 spike（src/layer_android.rs）。
+layer = []
 
 [build-dependencies]
 slint-build = "1.19"

@@ -305,3 +305,19 @@ Media3 的回退对照是另一个工程：`spikes/media3-probe`（Kotlin + Grad
 
 `cargo test` 跑的是其中的纯逻辑部分（25 条），不需要 libmpv，也不开窗口。
 另外 10 条随记录与分位数一起搬到了 `../spike-harness`，在那边跑。
+
+## #784：独立渲染线程 + 窗口下方图层（`--features layer`）
+
+ADR-017 决策六的 spike：mpv → Anime4K → 插帧在独立渲染线程上画进 SurfaceView（在 Slint 窗口之下），
+UI 线程人为空转时量视频出帧。结论与数据见
+[`docs/m0/spikes/2026-12-10-render-layer-spike.md`](../../docs/m0/spikes/2026-12-10-render-layer-spike.md)。
+
+```sh
+cargo apk build --release --lib --features layer
+LAYER=1 ./android-repack.sh       # 编 java/ 下的 LayerActivity 并塞进包里（窗口半透明 + SurfaceView）
+adb install -r target/release/apk/spike-pip.apk
+./layer-android.sh --sf -- video=bbb30.mp4 interp=on busy=200/500
+```
+
+`android-repack.sh` 里调的是 `python`，只有 `python3` 的机器先放一个同名链接。命令通道同上，
+`cmd.txt` 若是 adb 新建的，先 `chmod 666`，否则应用读不到。

@@ -1,0 +1,160 @@
+# ADR-017: 播放画面与弹幕移出 UI 线程——独立渲染线程 + 系统图层
+
+Status: **Accepted（2026-12-10 仓库所有者批准；依据是决策六的 spike 结果）**
+Date: 2026-12-10
+Related: issue #784、#782 / #783 / #785（评论区卡顿）、#219（插帧）、#633 / #637（超分）、
+#380（弹幕）、ADR-004（播放后端与合成路径）、ADR-016（玻璃的渲染路径）
+评估报告：[2026-12-10-render-layer-eval.md](../../m0/spikes/2026-12-10-render-layer-eval.md)
+spike 记录：[2026-12-10-render-layer-spike.md](../../m0/spikes/2026-12-10-render-layer-spike.md)
+
+## 背景
+
+#782 发现：评论区滑动把 UI 线程占满时，视频与弹幕一起掉帧。原因是整条出帧
+流水线都挂在 Slint 的 UI 线程上：
+
+| 环节 | 现在在哪 | 代码 |
+|---|---|---|
+| mpv 解码 | mpv 自己的线程 | `player/mpv.rs` |
+| mpv 出帧（含 Anime4K 着色器链） | Slint 渲染回调 `BeforeRendering`，UI 线程 | `player/mod.rs` `before_rendering`、`player/gl.rs` |
+| 插帧合成（`player_interp`） | 同上；开着时 `AfterRendering` 里每个 vsync `request_redraw`，**整窗重画** | `player/interp.rs`、`mod.rs` `interp_frame` |
+| 弹幕位置 | UI 线程上 16 ms 的 `slint::Timer` 推 `Danmaku.clock` | `src/danmaku.rs` |
+| 弹幕绘制 | Slint `Text` 元素，排版与绘制在 UI 线程 | `ui/danmaku.slint` |
+| iOS | mpv 用**自己的** EAGLContext 画进 IOSurface，但调用仍在主线程的渲染回调里 | `player/gl_ios.rs` |
+
+Slint 一个窗口只有一个 UI 线程，元素树不能分给别的线程画。只要 UI 线程忙一下
+（翻页、复杂页面、以后的新功能），视频与弹幕就跟着停。#783 / #785 去掉的是
+评论区这一个来源，不是这一类问题。
+
+范围约束（仓库所有者确认，见 #784 评论）：**超分（Anime4K）与插帧是核心功能，
+任何方案都必须保留。**
+
+## 选项
+
+| | 做法 | UI 卡住时视频 | 超分 / 插帧 | 代价 |
+|---|---|---|---|---|
+| **B 只给 UI 减负** | 继续画在 UI 线程，逐个消掉 UI 线程上的大头开销（#783 / #785 这类） | **仍会停** | 保留 | 每个新页面、新功能都可能再踩；无法给出保证 |
+| **A1 共享纹理** | 流水线搬到独立渲染线程，画进 AHardwareBuffer / IOSurface，Slint 只贴图 | **仍会停**（贴图还是 UI 线程画；插帧开着时 Slint 仍要每 vsync 重画） | 保留 | 只把 GPU 命令提交挪出 UI 线程，隔离不彻底 |
+| **A2 独立图层（本 ADR 选这个）** | 流水线在独立渲染线程上直接画进系统图层，由系统合成器叠到 Slint 窗口下面；Slint 播放区透明挖洞 | **照常出帧** | 保留 | 平台胶水多；图层位置与 Slint 布局不能原子同步；控件玻璃的背板模糊拿不到视频（决策五） |
+| A3 解码器直出 | mediacodec 输出到 Surface / `AVSampleBufferDisplayLayer` 直接显示 | 照常 | **丢失**（mpv 着色器与插帧都不经过） | 违反范围约束，只能当「两者都关」时的省电档（不在本 ADR 范围内） |
+
+A1 与 A2 的渲染线程是同一套代码；A1 的价值是作为 A2 不能用时的**输出方式之一**
+（决策三），不单独作为目标。
+
+## 决策一：出帧流水线抽成与线程无关的模块，顺序不变
+
+把 `before_rendering` / `interp_frame` 里「给我一个 GL 上下文和一个目标 FBO，
+我画出这一帧」的部分抽成一个不依赖 Slint 类型的模块（暂名 `player::pipeline`）：
+
+```
+每张源帧：mpv_render_context_render（Anime4K 在 mpv 着色器链里，跑一次）
+  → 每个 vsync：player_interp 合成（关着时直通）
+  → 每个 vsync：画弹幕（不参与插帧，用这一 vsync 的 mpv 时钟定位）
+  → 交给输出端（决策三）
+```
+
+- 抽取本身是纯重构，行为不变：桌面继续在 Slint 渲染回调
+  里调用它（输出方式「回调内」）。
+- 渲染线程上 mpv 的约束照 ADR-004 决策三：`BLOCK_FOR_TARGET_TIME = 0`、渲染线程不发
+  同步 `mpv_command`、render context 在 `loadfile` 之前建好。渲染线程独占时，这几条
+  比现在更容易守住。
+- 渲染线程与 UI 线程之间只传**值**：播放区矩形、可见性、模式、弹幕条目快照、设置；
+  反方向传插帧状态、`audio-delay`、出错信息。不共享 `Core`（它留在 UI 线程的
+  thread_local 里）。
+
+## 决策二：弹幕改由流水线用 GL 画，规则仍在 `bili_danmaku`
+
+- 放哪一轨、何时出现、速度、何时消失照旧由 `bili_danmaku::layout` 算；宿主按
+  「起点 − (时钟 − 出现时刻) × 速度」平移——这条公式从 `danmaku.slint` 挪进流水线。
+- 时钟改用渲染线程上这一 vsync 的 mpv 时钟（插帧模块已经在读），不再用 UI 线程
+  16 ms `Timer` 外推。这顺带去掉「播着弹幕时 Slint 每 16 ms 整窗重画一次」。
+- 文字：每条弹幕在工作线程上光栅化成一张小图（含描边、合并角标、自己发的绿框），
+  渲染线程只画带纹理的四边形。字体与界面共用 `fonts*.rs` 打包的那份；外观要与现在
+  逐像素接近，差异列进验收。光栅化用什么库按 AGENTS.md §9 先查已有的（2026-12-10
+  `cargo tree -e normal` 实查）：
+  - 三端运行时都有 `skrifa`（`i-slint-common`），能取字形轮廓，但不负责光栅化与排版；
+  - `swash` / `zeno` 在桌面、iOS 随 femtovg 进来，**Android 上只在构建期**
+    （`i-slint-compiler`），用它要新增一项运行时依赖；
+  - `skia-safe` 在 Android、iOS 运行时都有（`i-slint-renderer-skia`），桌面没有。
+  
+  硬要求是 CJK 与 emoji 的字体回退、描边。选型留给步骤 2 的实现 PR，在 PR 里写明理由。
+- 五端用同一个 GL 弹幕渲染器（桌面走「回调内」也一样），`DanmakuLayer` 删除，
+  不留两套实现（ADR-011 决策四的精神：不留旧实现）。
+
+## 决策三：输出端按平台与场景三选一
+
+| 输出方式 | 线程 | 用在哪 |
+|---|---|---|
+| **图层**（A2） | 渲染线程 | Android（API 24 起，SurfaceView，见下）、iOS；播放器位置稳定时（固定在顶部、全屏、横屏） |
+| **共享缓冲**（A1） | 渲染线程 | 同上平台，播放器在动的时候：跟详情页滚动、封面放大转场（`cover_zoom.slint`）、出图工具（`KK_SCROLL` / `KK_PLAYER_PROBE` / `take_snapshot`） |
+| **回调内**（现状） | UI 线程 | 桌面 |
+
+- **Android 图层**（2026-12-10 spike 改定，见 spike 记录）：`MainActivity` 往 DecorView 里加一个
+  **SurfaceView**（框架把它放在窗口缓冲层的相对下方），渲染线程拿它的 Surface 建 EGL 窗口表面，
+  用自己的 EGL 上下文与 `AChoreographer`（渲染线程自己的 looper）出帧；窗口在 `onCreate` 里改成
+  半透明格式（NativeActivity 默认 `RGB_565`）。草稿里的子 `SurfaceControl` 两条路都走不通：
+  NDK `ASurfaceControl_createFromWindow` 在主窗口上返回空，`buildReparentTransaction` 只能挂到窗口上方。
+  SurfaceView 从 API 1 就有，所以**不再需要 API 29 以下的回退**。`surfaceDestroyed` 要等渲染线程
+  放掉 EGL 表面再返回。
+- **iOS 图层**：在 Slint 的 `CAMetalLayer` 下面插一个兄弟图层。mpv 已经在自己的
+  EAGLContext 上画 IOSurface（`gl_ios.rs`），渲染线程把它连同插帧、弹幕一起搬走即可；
+  显示层用 `CAMetalLayer`（CADisplayLink 驱动）或现成的 `AVSampleBufferDisplayLayer`
+  （画中画已经在喂它），spike 里二选一。
+- **Android 共享缓冲**：AHardwareBuffer（API 26+；24–25 在动时退回「回调内」）池 + EGLImage，两个上下文之间用
+  `EGL_ANDROID_native_fence_sync` 同步；Slint 侧用 `BorrowedOpenGLTextureBuilder` 包。
+- **切换**：先让新输出出第一帧，再撤旧输出（图层的第一帧以 `ASurfaceTransaction_setOnComplete`
+  / `CATransaction` 完成回调为准），同一帧内容在同一位置，允许重叠一帧、不许黑一帧。
+- 位置稳定的判定是宿主规则（布局状态），但「哪些场景必须回退」写成一张表放在
+  `player::pipeline` 的模块文档里，便于核对。
+
+## 决策四：Slint 一侧挖洞
+
+- 图层模式下播放区的 `Image` 不画，换成透明；窗口背景改由「挖了一个洞的不透明底」
+  提供（四块矩形围住播放区），不靠整窗透明——否则所有没画背景的区域都会透出桌面。
+- 控制层、手势、字幕设置、发弹幕面板照旧在 Slint 里，位于图层之上，命中测试不变。
+- 窗口半透明的前提要验：Android 上 Skia 的 EGL 配置会优先选带 alpha 的
+  （`i-slint-renderer-skia` 1.19.1 `opengl_surface.rs` 的 reduce），但窗口格式要
+  `MainActivity` 改；iOS 的 wgpu 表面在 `set_transparent` 时用 `PostMultiplied`。
+
+## 决策五：播放器控件组放弃毛玻璃（所有者 2026-12-10 定）
+
+播放器底栏的控件组原是 `backdrop-blur: 12px` 的玻璃（`ui/player.slint` `ControlGroup`，
+设计规格 v1.0）。Slint 的背板模糊只能采到 Slint 自己的帧缓冲，**图层模式下那里没有
+视频**，模糊会失效。备选过三条：接受降级 / 控件显示期间切回共享缓冲 / 流水线自己模糊
+控件矩形。
+
+**所有者定：控件组放弃毛玻璃**，只留深色半透明底（`#140F19A3` 与 1px 描边不变）。
+三种输出方式下外观一致，不为模糊引入模式切换或额外的渲染线程工作。改动随 Android
+图层的实现 PR 一起做，届时同步改设计规格里那一句。ADR-016 的 GL 覆盖玻璃若以后要
+放到播放区上，同样采不到视频，到时另议。
+
+## 决策六：先 spike，按结果决定做不做——已做（2026-12-10，DN_ENG41 / Adreno 610）
+
+spike 在 `spikes/slint-mpv --features layer`，记录见
+[2026-12-10-render-layer-spike.md](../../m0/spikes/2026-12-10-render-layer-spike.md)。原定通过线：UI 线程被
+占满期间视频图层帧间隔 p95 ≤ 目标 × 1.5，且 PiP、旋转、退后台回前台、全屏切换都对。结果：
+
+- **生命周期全过**，且回前台不用重开视频（比现状好）。
+- **直通档过线**；**插帧 60 档在 UI 繁忙时 p95 33.4 ms，不过线**——UI 线程一次停 200–450 ms 时，
+  视频只偶尔丢一个 vsync（> 20 ms 的帧 4.8% → 11–13.5%），从不丢更多；现有路径下视频跟着停 200–450 ms。
+- 开 Anime4K 标准档时这台低端机空闲时就已是 p95 33 ms，瓶颈在 GPU，UI 负载基本不再叠加。
+
+**所有者 2026-12-10 定**：ADR 改为 Accepted；通过线改为「UI 线程被占满期间，视频图层的上屏间隔
+相对 UI 空闲时**不劣化超过一个 vsync**（p95 不超过空闲 p95 + 一个刷新周期），且生命周期四项全过」。
+原线「p95 ≤ 目标 × 1.5」把设备本身的 GPU 余量也算了进来（这台低端机开着 Anime4K 时空闲就不过），
+量不出本 ADR 关心的「UI 线程对视频的影响」。按新线：直通、插帧 60、Anime4K + 插帧三轮都过
+（繁忙 p95 33.4 ms ≤ 空闲 p95 17.6 / 16.9 / 33.5 ms + 16.7 ms）。
+
+## 不做的事
+
+- 不改播放后端（ADR-004 决策一维持 libmpv）。
+- 不做 A3 解码器直出（违反「保留超分与插帧」）。
+- 桌面不做图层：CPU 余量大，`winit` 子窗口的叠放与透明在三个桌面系统上各不相同，
+  收益不抵成本。若以后桌面也被 UI 线程拖累，再开单。
+- 不追求图层位置与 Slint 布局逐帧同步：做不到原子，所以在动的场景一律回退到共享缓冲。
+
+## 影响
+
+- `docs/qa/RELEASE-VALIDATION.md` 要加：图层 / 共享缓冲切换（滚动、转场、全屏、PiP、
+  回前台）、弹幕外观与位置、控件组玻璃、截图出图工具——随实现 PR 加，本 ADR 不加。
+- ADR-004 决策二「合成路径」将多出图层一类，接受本 ADR 时同步修订。
+- ADR-016：玻璃覆盖在图层模式下同样拿不到视频背板，见决策五。

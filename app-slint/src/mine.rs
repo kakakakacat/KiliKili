@@ -300,6 +300,8 @@ pub fn account_changed() {
     refresh_incognito();
     // 动态页（#490）同样按新账号重取。
     crate::dyn_feed::account_changed();
+    // 收藏页（#769）：在未登录态上登录后要换回列表。
+    crate::fav::account_changed();
     // 消息页与顶栏消息红点（#553）。
     crate::whisper::account_changed();
 }

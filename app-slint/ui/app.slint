@@ -1199,8 +1199,18 @@ export component AppWindow inherits Window {
                 visible: page == 15;
                 x: root.side-nav-width;
                 width: parent.width - self.x;
+                // 未登录态（#769）。用动态页那份登录状态：它在启动时就按账号会话
+                // 推，`Mine.logged-in` 要等用户信息取到（或有缓存）才变 true。
+                guest: !DynFeed.logged-in;
+                bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                 back => {
                     root.back();
+                }
+                home => {
+                    root.switch-root(0);
+                }
+                offline => {
+                    Mine.action(0);
                 }
             }
 

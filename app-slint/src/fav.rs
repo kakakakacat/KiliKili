@@ -135,6 +135,13 @@ fn open() {
     load(true);
 }
 
+/// 登录、登出、换主账号之后调（`mine::account_changed`）：按新账号重取。
+/// 未登录态（#769）就在收藏页上点「登录」，登录后列表不能停在原先那次
+/// 「账号未登录」；登出则回到未登录态，不留上个账号的收藏夹。
+pub fn account_changed() {
+    open();
+}
+
 fn scroll_top() {
     with_state(|s| {
         s.scroll_token = s.scroll_token.wrapping_add(1);

@@ -50,7 +50,7 @@
 
 | # | 风险 | 可能性 | 影响 | 怎么处理 |
 |---|---|---|---|---|
-| R1 | 控件组 `backdrop-blur: 12px`（`ui/player.slint` `ControlGroup`）在图层模式下采不到视频，玻璃变成纯深色底；ADR-016 的 GL 覆盖玻璃同理 | 确定 | 视觉降级（全屏最明显） | 所有者三选一（ADR-017 决策五）：接受降级 / 控件显示时切回共享缓冲 / 流水线自己模糊控件矩形 |
+| R1 | 控件组 `backdrop-blur: 12px`（`ui/player.slint` `ControlGroup`）在图层模式下采不到视频，玻璃变成纯深色底；ADR-016 的 GL 覆盖玻璃同理 | 确定 | 视觉降级（全屏最明显） | **已定（2026-12-10）**：控件组放弃毛玻璃，只留深色底（ADR-017 决策五） |
 | R2 | Android 窗口半透明：NativeActivity 默认窗口格式是 `RGB_565`，要改成半透明；Skia 的 EGL 配置是否真的拿到 alpha 未验 | 中 | 挖不了洞，A2 在 Android 不成立 | spike 第一项 |
 | R3 | 子 SurfaceControl / SurfaceView 在 NativeActivity 下的 PiP、旋转、退后台回前台行为 | 中 | 小窗没画面、回前台黑屏（SPIKE-002 坑 5/6 那一类） | spike 必过四项生命周期 |
 | R4 | 图层位置与 Slint 布局不能原子同步 | 确定 | 滚动 / 转场时错位 | 在动的场景回退共享缓冲（ADR-017 决策三）；切换处允许重叠一帧不许黑一帧 |
@@ -84,9 +84,9 @@
 
 合计约 17–27 个工作日（3–5 周）。步骤 2 不依赖图层是否成立，spike 不过线也值得做。
 
-## 7. 需要所有者决定的事
+## 7. 所有者的决定（2026-12-10）
 
-1. 是否批准做 spike（占用 DN-ENG81 / SM6225 与测量时间）。
-2. R1 控件组玻璃三选一（可以等 spike 之后再定，spike 期间按「接受降级」做）。
-3. 步骤 2（弹幕 GL 渲染器）是否不等 spike 结果先做。
-4. ADR-017 的 Status 何时从 Proposed 改为 Accepted（建议 spike 过线后）。
+1. spike：**批准**。
+2. R1：**控件组放弃毛玻璃**。
+3. 步骤 2（弹幕 GL 渲染器）：**不等 spike，另开单并行做**。
+4. 待定：ADR-017 的 Status 何时从 Proposed 改为 Accepted（建议 spike 过线后）。

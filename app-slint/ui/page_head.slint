@@ -225,8 +225,14 @@ export component RootTopBar inherits Rectangle {
     in property <length> search-width: 420px;
     callback search();
     height: compact ? 48px : 64px;
+    // 搜索框只占字标与右侧按钮之间的空隙（各留 24）：放得下就居中、最宽
+    // `search-width`；放不下居中就贴着空隙摆；空隙窄于 120 就不摆（#757 第 38 项：
+    // 原先最窄 200 且按两侧各 300 估，窄窗口里会压住右侧按钮）。
+    property <length> search-left: mark.x + mark.preferred-width + 24px;
+    property <length> search-right: buttons.x - 24px;
+    property <length> search-w: min(root.search-width, root.search-right - root.search-left);
 
-    Text {
+    mark := Text {
         x: root.compact ? 16px : 32px;
         text: "KiliKili";
         color: Design.text-primary;
@@ -236,17 +242,16 @@ export component RootTopBar inherits Rectangle {
         vertical-alignment: center;
     }
 
-    if !root.compact && root.search-width > 0: SearchField {
-        // 窗口窄时让开左右两侧（字标与右侧按钮），最窄 200。
-        width: max(200px, min(root.search-width, root.width - 2 * 300px));
-        x: (root.width - self.width) / 2;
+    if !root.compact && root.search-width > 0 && root.search-w >= 120px: SearchField {
+        width: root.search-w;
+        x: clamp((root.width - self.width) / 2, root.search-left, root.search-right - self.width);
         y: 14px;
         clicked => {
             root.search();
         }
     }
 
-    HorizontalLayout {
+    buttons := HorizontalLayout {
         x: parent.width - (root.compact ? 14px : 32px) - self.width;
         width: self.preferred-width;
         y: (parent.height - self.height) / 2;

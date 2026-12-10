@@ -228,8 +228,14 @@ component HomeTopBar inherits Rectangle {
     callback history();
     callback mine();
     height: compact ? 48px : 64px;
+    // 桌面搜索框只占字标与「观看历史」之间的空隙（各留 24）：放得下就居中、
+    // 最宽 360；放不下居中就贴着空隙摆；空隙窄于 120 就不摆（#757 第 38 项：
+    // 原先固定 360 居中，窗口窄于约 730 时压住「观看历史」）。
+    property <length> search-left: mark.x + mark.preferred-width + 24px;
+    property <length> search-right: hist.x - 24px;
+    property <length> search-w: min(360px, root.search-right - root.search-left);
 
-    Text {
+    mark := Text {
         x: root.compact ? 16px : 32px;
         text: "KiliKili";
         color: Design.text-primary;
@@ -260,15 +266,17 @@ component HomeTopBar inherits Rectangle {
         }
     }
 
-    if !root.compact: SearchPill {
-        x: (parent.width - self.width) / 2;
+    if !root.compact && root.search-w >= 120px: SearchPill {
+        width: root.search-w;
+        x: clamp((parent.width - self.width) / 2, root.search-left, root.search-right - self.width);
         y: (parent.height - self.height) / 2;
         clicked => {
             root.search();
         }
     }
 
-    if !root.compact: Rectangle {
+    hist := Rectangle {
+        visible: !root.compact;
         x: parent.width - 32px - 36px - 25px - self.width;
         y: (parent.height - self.height) / 2;
         width: history-row.preferred-width + 16px;

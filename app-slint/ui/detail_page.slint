@@ -705,7 +705,7 @@ component DetailTopBar inherits Rectangle {
 }
 
 // 标题区：主标题（手机 20 / 28、桌面 24 / 32，收起时两行）+ 播放、弹幕、日期。
-// 点标题展开 / 收起（简介一直展开，#757 第 16 项）。
+// 点标题展开 / 收起（同时展开下面的简介，基线 ExpandablePanel 点整块）。
 component TitleBlock inherits VerticalLayout {
     in property <bool> compact;
     in-out property <bool> expand;
@@ -919,9 +919,12 @@ component QuickActions inherits HorizontalLayout {
 }
 
 // 简介面板（「简介」标签下）：编号、简介正文、播放列表、合集、分 P。
-// 所有者要求简介一直展开、不给收起（#757 第 16 项；基线是三行收起的
-// ExpandablePanel），所以没有展开 / 收起入口，标题的展开另算。
+// 简介默认收起：正文露三行，标签收着，展开后全显（#757 第 36 项，所有者
+// 改回基线的 ExpandablePanel；第 16 项曾改成一直展开）。与标题共用展开状态。
 component Intro inherits VerticalLayout {
+    in-out property <bool> expand;
+    // 正文被三行截掉了：要给展开入口。
+    property <bool> desc-truncated;
     spacing: 10px;
     alignment: start;
 
@@ -934,6 +937,15 @@ component Intro inherits VerticalLayout {
             width: parent.width;
             y: 0;
             spans: DetailFeed.desc-spans;
+            // 收起时排到第三行为止，截断处末尾画「…」（同基线 `maxLines + ellipsis`，#718）。
+            max-lines: root.expand ? 0 : 3;
+            ellipsis: true;
+            init => {
+                root.desc-truncated = self.truncated;
+            }
+            changed truncated => {
+                root.desc-truncated = self.truncated;
+            }
             // 正文用页面的主文字色（#757 第 16 项）：ReplyText 默认的
             // `Theme.on-surface` 随应用主题的种子色偏色，与标题不一致。
             text-color: Design.text-primary;
@@ -954,7 +966,7 @@ component Intro inherits VerticalLayout {
     // 标签行（#655）：同基线在展开的简介里、正文之后。每个标签一枚胶囊，
     // 胶囊间横竖都隔 8（#757 第 31 项）；点了去搜索结果（BGM、话题照基线
     // 去音乐页、话题页）。
-    if DetailFeed.tags.length > 0: FlexboxLayout {
+    if root.expand && DetailFeed.tags.length > 0: FlexboxLayout {
         spacing: 8px;
         max-width: 100000px;
         for t[i] in DetailFeed.tags: Rectangle {
@@ -976,6 +988,20 @@ component Intro inherits VerticalLayout {
                 clicked => {
                     DetailFeed.tag-clicked(i);
                 }
+            }
+        }
+    }
+
+    // 收起 / 展开的入口：Slint 的 TouchArea 盖住整块会挡住正文里的链接和
+    // 标签，这里单独给一行。没有可展开的内容（正文不足三行、没有标签）时不给。
+    if root.expand || root.desc-truncated || DetailFeed.tags.length > 0: Text {
+        text: root.expand ? "收起" : "展开简介";
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.expand = !root.expand;
             }
         }
     }
@@ -1326,11 +1352,20 @@ export component DetailPage inherits Rectangle {
     property <bool> top-bar-shown: !Player.fullscreen && (root.wide || !root.has-player);
     property <length> compact-player-height: 56px;
     property <length> landscape-player-height: min(narrow-slot.height, narrow-slot.width * 9 / 16);
+    // 沉浸状态栏（#757 第 34 项，基线 `video/view.dart` 的 `SimpleAppBar`）：
+    // 手机档有播放器时，状态栏那一条由 AppWindow 画成黑色、接上播放器；竖屏
+    // 播放区往上折叠时按折叠比例渐变到页面底色（同下面 56px 条的淡入），
+    // 过半后图标改深色。宽窗口有自己的顶栏，不接。
+    out property <bool> immersive-top: root.has-player && !root.wide && !Player.fullscreen;
+    out property <float> immersive-fade: root.portrait-player && root.can-compact-player
+        ? clamp((root.landscape-player-height - narrow-fold.current-height)
+            / max(1px, root.landscape-player-height - root.compact-player-height), 0, 1)
+        : 0;
     property <bool> can-compact-player: Player.phase == PlayerPhase.ready && (Player.paused || Player.ended);
     property <length> player-floor: min(narrow-slot.height, root.can-compact-player
         ? root.compact-player-height : root.landscape-player-height);
     animate player-floor { duration: 160ms; easing: ease-out; }
-    // 标题展开 / 收起（基线 ExpandablePanel；简介按 #757 第 16 项一直展开）。
+    // 标题与简介一起展开 / 收起（基线 ExpandablePanel，#757 第 36 项）。
     property <bool> expand;
     // 0 简介、1 评论。评论第一次显示时才取（`ReplyFeed.activate`）。
     property <int> tab <=> DetailFeed.tab;
@@ -1362,15 +1397,6 @@ export component DetailPage inherits Rectangle {
             : intro-col.y + narrow-tab-anchor.y - (root.portrait-player ? narrow-fold.collapsed-height : 0px);
     }
     function apply-depth(depth: length) {
-    // 沉浸状态栏（#757 第 34 项，基线 `video/view.dart` 的 `SimpleAppBar`）：
-    // 手机档有播放器时，状态栏那一条由 AppWindow 画成黑色、接上播放器；竖屏
-    // 播放区往上折叠时按折叠比例渐变到页面底色（同下面 56px 条的淡入），
-    // 过半后图标改深色。宽窗口有自己的顶栏，不接。
-    out property <bool> immersive-top: root.has-player && !root.wide && !Player.fullscreen;
-    out property <float> immersive-fade: root.portrait-player && root.can-compact-player
-        ? clamp((root.landscape-player-height - narrow-fold.current-height)
-            / max(1px, root.landscape-player-height - root.compact-player-height), 0, 1)
-        : 0;
         if wide {
             main-col.content-y = -clamp(depth, 0px, max(0px, main-col.content-height - main-col.visible-height));
         } else {
@@ -1563,6 +1589,7 @@ export component DetailPage inherits Rectangle {
                                     offset: wide-swipe.active-offset;
                                     if root.tab == 0: Intro {
                                         padding-top: 4px;
+                                        expand <=> root.expand;
                                     }
                                     if root.tab == 1: ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); }
                                 }
@@ -1660,6 +1687,7 @@ export component DetailPage inherits Rectangle {
                                     offset: narrow-swipe.active-offset;
                                     if root.tab == 0: Intro {
                                         padding-bottom: 20px;
+                                        expand <=> root.expand;
                                     }
                                     if root.tab == 0 && DetailFeed.show-related: RelatedList {
                                         compact: true;

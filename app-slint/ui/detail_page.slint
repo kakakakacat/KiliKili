@@ -1,6 +1,6 @@
 import { PullToRefresh } from "pull_to_refresh.slint";
 import { HeaderCollapse, PinnedHeader } from "scroll_header.slint";
-import { TabPager, TabStrip } from "tab_swipe.slint";
+import { TabPager, TabStrip, SwipeZones } from "tab_swipe.slint";
 // 视频详情页骨架（RFC §7.2 模块 3，#369），对照基线的
 // `v0.1.0:lib/pages/video/introduction/ugc/`（简介面板）与 `related/`（相关推荐）。
 //
@@ -461,9 +461,19 @@ component ChipStrip inherits VerticalLayout {
     in property <string> position;
     in property <[PartRow]> rows;
     in property <int> current;
+    // 登记到 `SwipeZones` 的槽位（-1 不登记），让「简介 / 评论」翻页器在条子上
+    // 让出左右拖动。槽位见 `DetailPage.strip-zone`。
+    in property <int> zone: -1;
     callback picked(int);
     property <length> step: 176px;
     spacing: 6px;
+    property <length> zone-x: strip.absolute-position.x;
+    property <length> zone-y: strip.absolute-position.y;
+    changed zone-x => { root.put-zone(); }
+    changed zone-y => { root.put-zone(); }
+    function put-zone() {
+        SwipeZones.put(root.zone, root.zone-x, root.zone-y, strip.width, strip.height);
+    }
     HorizontalLayout {
         spacing: 8px;
         Text {
@@ -488,6 +498,7 @@ component ChipStrip inherits VerticalLayout {
         content-width: rows.length * root.step;
         changed width => {
             strip.reveal();
+            root.put-zone();
         }
         function reveal() {
             if root.current > 0 {
@@ -510,6 +521,7 @@ component ChipStrip inherits VerticalLayout {
     // 条子随 `if` 现建时 `current` / `width` 已是终值，不会再触发 changed。
     init => {
         strip.reveal();
+        root.put-zone();
     }
     changed current => {
         strip.reveal();
@@ -926,6 +938,8 @@ component QuickActions inherits HorizontalLayout {
 // 改回基线的 ExpandablePanel；第 16 项曾改成一直展开）。与标题共用展开状态。
 component Intro inherits VerticalLayout {
     in-out property <bool> expand;
+    // 横滑条在 `SwipeZones` 里的起始槽位：播放列表 +0、合集 +1（见 `DetailPage.strip-zone`）。
+    in property <int> zone-base: -1;
     // 正文被三行截掉了：要给展开入口。
     property <bool> desc-truncated;
     spacing: 10px;
@@ -1010,9 +1024,12 @@ component Intro inherits VerticalLayout {
     }
 
     // 从稍后再看 / 收藏夹「播放全部」进来（#433）：播放列表在合集之上。
-    if PlayAll.shown: PlayAllStrip { }
+    if PlayAll.shown: PlayAllStrip {
+        zone: root.zone-base < 0 ? -1 : root.zone-base;
+    }
 
     if DetailFeed.season.length > 0: ChipStrip {
+        zone: root.zone-base < 0 ? -1 : root.zone-base + 1;
         heading: "合集 · " + DetailFeed.season-title;
         position: DetailFeed.season-position;
         rows: DetailFeed.season;
@@ -1350,6 +1367,15 @@ export component DetailPage inherits Rectangle {
     // 宽窗口（≥ 960）用规格的桌面稿：左栏播放器 + 标题区，右栏宽随窗口（1440 时 336）的相关
     // 推荐；窄窗口用手机稿，一栏到底。
     property <bool> wide: root.width >= 960px;
+    // 按下点落在这套布局（桌面 base 0、手机 base 3）的横滑条上：+0 播放列表、
+    // +1 合集（都在「简介」标签里）、+2 分 P。只认此刻真显示着的条子——条子
+    // 没了，`SwipeZones` 里还留着它最后的矩形。
+    pure function strip-zone(base: int, x: length, y: length) -> bool {
+        let intro = root.tab == 0 && !DetailFeed.offline;
+        return (intro && PlayAll.shown && SwipeZones.hit(base, x, y))
+            || (intro && DetailFeed.season.length > 0 && SwipeZones.hit(base + 1, x, y))
+            || (DetailFeed.parts.length > 1 && SwipeZones.hit(base + 2, x, y));
+    }
     // 窄桌面窗口沿用 Watch 稿，只有触屏竖屏用基线的可折叠播放区。
     property <bool> portrait-layout: Theme.touch && !root.wide && root.height >= root.width && !DetailFeed.offline;
     property <bool> has-player: Player.phase != PlayerPhase.idle && !Player.live && DetailFeed.phase == FeedPhase.ready;
@@ -1548,6 +1574,9 @@ export component DetailPage inherits Rectangle {
                 spacing: 24px;
                 wide-swipe := TabPager {
                     horizontal-stretch: 1;
+                    yields(x, y) => {
+                        return root.strip-zone(0, x, y);
+                    }
                     available: root.can-swipe && root.wide;
                     current: root.tab;
                     count: 2;
@@ -1594,7 +1623,9 @@ export component DetailPage inherits Rectangle {
                                     }
                                 }
 
-                                if DetailFeed.parts.length > 1: PartsStrip { }
+                                if DetailFeed.parts.length > 1: PartsStrip {
+                                    zone: 2;
+                                }
 
                                 wide-tab-anchor := Rectangle { height: 45px; }
 
@@ -1603,6 +1634,7 @@ export component DetailPage inherits Rectangle {
                                     offset: wide-swipe.active-offset;
                                     if root.tab == 0: Intro {
                                         padding-top: 4px;
+                                        zone-base: 0;
                                         expand <=> root.expand;
                                     }
                                     // 宽窄两套布局都常驻，评论只建当前那套（#782）。
@@ -1660,6 +1692,9 @@ export component DetailPage inherits Rectangle {
             // 手机稿：播放器通栏，下面左右留边 16。
             narrow-swipe := TabPager {
                 visible: DetailFeed.phase == FeedPhase.ready && !wide;
+                yields(x, y) => {
+                    return root.strip-zone(3, x, y);
+                }
                 width: body.width;
                 height: body.height;
                 available: root.can-swipe && !root.wide;
@@ -1713,7 +1748,9 @@ export component DetailPage inherits Rectangle {
                                     }
                                 }
 
-                                if DetailFeed.parts.length > 1: PartsStrip { }
+                                if DetailFeed.parts.length > 1: PartsStrip {
+                                    zone: 5;
+                                }
 
                                 narrow-tab-anchor := Rectangle { height: 45px; }
 
@@ -1722,6 +1759,7 @@ export component DetailPage inherits Rectangle {
                                     offset: narrow-swipe.active-offset;
                                     if root.tab == 0: Intro {
                                         padding-bottom: 20px;
+                                        zone-base: 3;
                                         expand <=> root.expand;
                                     }
                                     if root.tab == 0 && DetailFeed.show-related: VerticalLayout {

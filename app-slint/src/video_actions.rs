@@ -17,12 +17,13 @@
 //! 与基线的已知差异（写进 PR）：
 //!
 //! - 投币框没有硬币余额（「硬币不足」提示与按余额置灰）：用户信息里的余额
-//!   Slint 还没有接；也没有基线那套拖动 / 动画，两个选项并排、点了就投（同音频页）；
+//!   Slint 还没有接；基线是全屏一页，这里是按内容定高的弹窗（素材与动画照基线，
+//!   见 `ui/coin_dialog.slint`，同音频页）；
 //! - 三连进行中只把三个按钮一起点亮，没有转圈的进度；
 //! - 没有点踩（基线详情页的「不喜欢」按钮，设计稿这一排只有四项）。
 //!
 //! 调试：`KK_NAV=…:video-like`、`video-triple`、`video-coin`、`video-coin-pay=n`、
-//! `video-coin-like`。
+//! `video-coin-like`；`video-coin-show` 不查登录直接摆出投币框（出图用）。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -273,7 +274,7 @@ fn write<R: Send + 'static>(
         Box<dyn std::future::Future<Output = Result<R, DomainError>> + Send>,
     > + Send
     + 'static,
-    done: impl FnOnce(&mut State, R) + Send + 'static,
+    done: impl FnOnce(&mut State, R) -> String + Send + 'static,
 ) {
     let Some((rt, session, aid, bvid)) = ready() else {
         return;
@@ -281,12 +282,13 @@ fn write<R: Send + 'static>(
     rt.spawn(async move {
         let result = f(session, aid, bvid).await;
         let _ = slint::invoke_from_event_loop(move || match result {
+            // `done` 只改状态、交回提示文案：提示要等借用放开再弹，`toast` 自己
+            // 还要借一次 `STATE`，在 `with_state` 里调会重复借用而崩溃。
             Ok(r) => {
-                with_state(|s| {
-                    if s.aid == aid {
-                        done(s, r);
-                    }
-                });
+                let text = with_state(|s| (s.aid == aid).then(|| done(s, r))).flatten();
+                if let Some(text) = text {
+                    toast(&text);
+                }
             }
             Err(e) => toast(e.detail()),
         });
@@ -311,7 +313,7 @@ fn like() {
         move |s, server| {
             s.actions.liked(like);
             publish(s);
-            toast(&video_action::like_toast(like, server.as_deref()));
+            video_action::like_toast(like, server.as_deref())
         },
     );
 }
@@ -365,7 +367,7 @@ fn triple() {
                 fav_panel::mark_faved(Host::Detail, s.aid, true);
             }
             publish(s);
-            toast(outcome.toast);
+            outcome.toast.to_owned()
         },
     );
 }
@@ -445,7 +447,7 @@ fn coin_pay(coins: i64) {
         move |s, ()| {
             s.actions.coined(coins, with_like);
             publish(s);
-            toast("投币成功");
+            "投币成功".to_owned()
         },
     );
 }
@@ -464,7 +466,7 @@ pub fn close_top() -> bool {
 }
 
 /// 调试（`KK_NAV`）：`video-like`、`video-triple`、`video-coin`、`video-coin-pay=n`、
-/// `video-coin-like`。认出了返回 `true`。
+/// `video-coin-like`；`video-coin-show` 不查登录直接摆出投币框（出图用）。认出了返回 `true`。
 pub fn debug_run(action: &str) -> bool {
     let (name, value) = action.split_once('=').unwrap_or((action, ""));
     match name {
@@ -477,6 +479,11 @@ pub fn debug_run(action: &str) -> bool {
         "video-coin" => coin_tap(),
         "video-coin-pay" => coin_pay(value.parse().unwrap_or(1)),
         "video-coin-like" => coin_toggle_like(),
+        "video-coin-show" => {
+            if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
+                app.global::<DetailFeed>().set_coin_open(true);
+            }
+        }
         _ => return false,
     }
     true

@@ -746,20 +746,23 @@ component SettingsPanel inherits Panel {
 // 居中、文字居中；桌面头像 108 在左（x54 y58），文字从 x198 起。
 component GuestCard inherits Rectangle {
     in property <bool> compact;
+    // 卡片窄到横排放不下文字和按钮（头像右侧约 186 + 文字约 192 + 右边距 24）就
+    // 改竖排，与手机同一套（#757 第 37 项：原先横排时文字被截、按钮伸出卡外）。
+    property <bool> stack: root.compact || root.width < 420px;
     callback login();
-    property <length> sz: root.compact ? MineSize.guest-avatar-compact : MineSize.guest-avatar-wide;
+    property <length> sz: root.stack ? MineSize.guest-avatar-compact : MineSize.guest-avatar-wide;
     // 头像比稿大出的部分：手机把下面的文字与按钮整体下推，桌面把文字右移。
-    property <length> grow: root.sz - (root.compact ? 86px : 108px);
-    property <length> tx: root.compact ? 0px : 198px + root.grow;
-    property <length> tw: root.compact ? root.width : root.width - root.tx - 24px;
-    height: root.compact ? 248px + root.grow : 230px + max(0px, root.grow);
+    property <length> grow: root.sz - (root.stack ? 86px : 108px);
+    property <length> tx: root.stack ? 0px : 198px + root.grow;
+    property <length> tw: root.stack ? root.width : root.width - root.tx - 24px;
+    height: root.stack ? 248px + root.grow : 230px + max(0px, root.grow);
     border-radius: 18px;
     background: Design.account-card;
 
     // 毛玻璃头像：白 64% 底、细描边，人形图标 42 #646470。
     Rectangle {
-        x: root.compact ? (parent.width - root.sz) / 2 : 54px;
-        y: root.compact ? 24px : (parent.height - self.height) / 2;
+        x: root.stack ? (parent.width - root.sz) / 2 : 54px;
+        y: root.stack ? 24px : (parent.height - self.height) / 2;
         width: root.sz;
         height: root.sz;
         border-radius: root.sz / 2;
@@ -778,33 +781,33 @@ component GuestCard inherits Rectangle {
 
     Text {
         x: root.tx;
-        y: root.compact ? 120px + root.grow : 52px + max(0px, root.grow) / 2;
+        y: root.stack ? 120px + root.grow : 52px + max(0px, root.grow) / 2;
         width: root.tw;
         height: 30px;
         text: "未登录";
         color: Design.text-primary;
         font-size: 22px;
         font-weight: 700;
-        horizontal-alignment: root.compact ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+        horizontal-alignment: root.stack ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
         vertical-alignment: center;
     }
 
     Text {
         x: root.tx;
-        y: root.compact ? 157px + root.grow : 88px + max(0px, root.grow) / 2;
+        y: root.stack ? 157px + root.grow : 88px + max(0px, root.grow) / 2;
         width: root.tw;
         height: 22px;
         text: "登录后查看收藏和观看记录";
         color: Design.text-secondary;
         font-size: Type.body.size;
-        horizontal-alignment: root.compact ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+        horizontal-alignment: root.stack ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
         vertical-alignment: center;
     }
 
     AccentButton {
-        x: root.compact ? (parent.width - self.width) / 2 : root.tx;
-        y: root.compact ? 190px + root.grow : 128px + max(0px, root.grow) / 2;
-        width: 170px;
+        x: root.stack ? (parent.width - self.width) / 2 : root.tx;
+        y: root.stack ? 190px + root.grow : 128px + max(0px, root.grow) / 2;
+        width: root.stack ? 170px : min(170px, root.tw);
         height: 44px;
         text: "登录";
         clicked => {
@@ -940,6 +943,10 @@ export component MinePage inherits Rectangle {
     in property <length> bottom-reserve;
     callback search();
     property <length> margin: root.compact ? 16px : 32px;
+    // 正文一栏还是两栏（#757 第 37 项）：两栏是照 1440 宽的稿排的，左栏 352 /
+    // 访客卡 654，平板竖屏（约 600–900）摆不下，所以比全局的手机 / 桌面断点
+    // （600，顶栏、边距仍跟它走）更晚才换两栏。
+    property <bool> one-col: root.compact || root.width < 900px;
     property <bool> guest: !Mine.logged-in;
     background: Design.canvas;
 
@@ -1006,13 +1013,13 @@ export component MinePage inherits Rectangle {
         refresh => { Mine.refresh(); }
         sv := Flickable {
             viewport-width: self.width;
-            viewport-height: max(self.height, root.guest ? (root.compact ? guest-phone.preferred-height : guest-desk.preferred-height)
-                : (root.compact ? phone.preferred-height : desk.preferred-height));
+            viewport-height: max(self.height, root.guest ? (root.one-col ? guest-phone.preferred-height : guest-desk.preferred-height)
+                : (root.one-col ? phone.preferred-height : desk.preferred-height));
 
             // 已登录 · 手机（稿：标题 y84、账户卡 y130、工具条 y268、继续观看 y370 /
             // 列表 y404、设置区 y632；顶栏底在 y76）。
             phone := VerticalLayout {
-                visible: root.compact && !root.guest;
+                visible: root.one-col && !root.guest;
                 y: 0;
                 width: sv.width;
                 height: self.preferred-height;
@@ -1063,7 +1070,7 @@ export component MinePage inherits Rectangle {
             // x395；右栏 x408——工具条 y137、继续观看 y229 / 列表 y269、分隔线 y548、
             // 稍后再看 y568 / 列表 y612；顶栏底在 y64）。
             desk := VerticalLayout {
-                visible: !root.compact && !root.guest;
+                visible: !root.one-col && !root.guest;
                 y: 0;
                 width: sv.width;
                 height: self.preferred-height;
@@ -1140,7 +1147,7 @@ export component MinePage inherits Rectangle {
 
             // 未登录 · 手机（稿：标题 y84、访客卡 y136、应用设置 y414）。
             guest-phone := VerticalLayout {
-                visible: root.compact && root.guest;
+                visible: root.one-col && root.guest;
                 y: 0;
                 width: sv.width;
                 height: self.preferred-height;
@@ -1174,7 +1181,7 @@ export component MinePage inherits Rectangle {
 
             // 未登录 · 桌面（稿：访客卡 x32 y144 654 × 230；应用设置 x718 y149 宽 690）。
             guest-desk := VerticalLayout {
-                visible: !root.compact && root.guest;
+                visible: !root.one-col && root.guest;
                 y: 0;
                 width: sv.width;
                 height: self.preferred-height;
@@ -1192,9 +1199,9 @@ export component MinePage inherits Rectangle {
                     height: 35px;
                 }
 
+                // 右栏「应用设置」占满余下的宽（稿：卡 654 + 间距 32 + 设置 690）。
                 HorizontalLayout {
                     spacing: 32px;
-                    alignment: start;
                     GuestCard {
                         compact: false;
                         width: min(654px, (sv.width - 2 * root.margin - 32px) / 2);

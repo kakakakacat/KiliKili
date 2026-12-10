@@ -2,6 +2,7 @@
 // 与 `RequestUtils.checkCreatedDyn` 的 AlertDialog）。结论与文案在
 // `bili_domain::antifraud`，什么时候弹由 src/antifraud.rs 管，这里只画。
 
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { TextButton } from "history_page.slint";
 import { FadeIn } from "pop_in.slint";
@@ -34,7 +35,13 @@ export component AntifraudLayer inherits Rectangle {
             width: min(root.width - 48px, 360px);
             height: min(box.preferred-height, root.height - 96px);
             border-radius: 24px;
-            background: Theme.surface-container-highest;
+            // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #20132240;
             TouchArea { }
             box := VerticalLayout {
                 padding: 24px;

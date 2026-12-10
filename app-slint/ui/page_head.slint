@@ -6,13 +6,17 @@
 import { Design, Type } from "design.slint";
 import { Login } from "login_page.slint";
 
-// 面板底：Panel 色、1 宽细描边、可设圆角（稿里 12 / 14 / 16）。
+// 面板底：玻璃 Standard 档（#769）——半透明底、1px 亮边、淡投影，可设圆角。
+// 与首页 / 播放页的 `GlassCard`（kk_bar.slint）同一套材质。
 export component Panel inherits Rectangle {
     in property <length> radius: Design.glass-radius;
     border-radius: radius;
     background: Design.glass-surface;
     border-width: 1px;
     border-color: Design.glass-edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 4px;
 }
 
 // 顶栏的方形工具按钮：40 × 40、圆角 12、Pressed 底、图标 20。可带数字角标或红点。

@@ -4,15 +4,68 @@ import { Design } from "design.slint";
 import { SearchFeed } from "search_page.slint";
 import { Login } from "login_page.slint";
 
-// 顶栏的圆角方按钮（设计稿 Home / Phone：40 × 40、圆角 12、Pressed 底、
-// 图标 20）。
+// 首页与播放页的背景（#769，概念稿 home-player.jpg）：Canvas 上左上一团粉、
+// 右上一团淡紫，都是静态径向渐变，往下淡出到 Canvas。铺在页面最底层，不吃点击。
+// Slint 的径向渐变只能以元素中心为圆心，所以把两团做成以角为中心的大方块。
+export component CanvasWash inherits Rectangle {
+    background: Design.canvas;
+    clip: true;
+    property <length> r: max(360px, min(self.width, 900px) * 0.9);
+    Rectangle {
+        x: -root.r * 0.55;
+        y: -root.r * 0.6;
+        width: 2 * root.r;
+        height: 2 * root.r;
+        background: @radial-gradient(circle, Design.wash-pink 0%, Design.wash-pink.transparentize(1) 50%);
+    }
+    Rectangle {
+        x: root.width - root.r * 1.4;
+        y: -root.r * 0.75;
+        width: 2 * root.r;
+        height: 2 * root.r;
+        background: @radial-gradient(circle, Design.wash-lilac 0%, Design.wash-lilac.transparentize(1) 50%);
+    }
+}
+
+// 玻璃卡片（#769）：Standard 档材质——半透明底、1px 亮边、淡投影，不做背景模糊
+// （放在滚动列表里，逐帧模糊太贵）。内容竖排，四周留 `pad`；高度取内容的
+// 首选高度，免得被外层布局拉伸或压扁。
+export component GlassCard inherits Rectangle {
+    in property <length> pad: 14px;
+    in property <length> spacing: 12px;
+    in property <length> radius: Design.glass-radius;
+    border-radius: root.radius;
+    background: Design.glass-surface;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 4px;
+    min-height: inner.min-height;
+    preferred-height: inner.preferred-height;
+    max-height: inner.preferred-height;
+    inner := VerticalLayout {
+        padding: root.pad;
+        spacing: root.spacing;
+        alignment: start;
+        @children
+    }
+}
+
+// 顶栏的圆形玻璃按钮（#769；原设计稿 Home / Phone 是 40 × 40、圆角 12、Pressed 底）：
+// 40 × 40、玻璃底与亮边、图标 20。
 export component SquareButton inherits Rectangle {
     in property <image> icon;
     callback clicked();
     width: 40px;
     height: 40px;
-    border-radius: 12px;
-    background: touch.pressed ? Design.border-subtle : Design.pressed;
+    border-radius: Design.control-radius;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.glass-surface.darker(0.03) : Design.glass-surface;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: 10px;
+    drop-shadow-offset-y: 2px;
     Image {
         source: root.icon;
         colorize: Design.text-primary;
@@ -28,18 +81,20 @@ export component SquareButton inherits Rectangle {
     }
 }
 
-// 桌面顶栏正中的搜索框（设计稿：360 × 36、圆角 18、图标 18、提示字 13）。
-// 浅色页是 Pressed 底；深色页（播放页）是 Panel 底加 1px 描边。有默认搜索词
+// 顶栏的搜索框（设计稿：桌面 360 × 36、圆角 18、图标 18、提示字 13；手机在顶栏
+// 下面单独一行、通栏，宽度由使用处给）。玻璃底加亮边（#769）。有默认搜索词
 // （#361 / #362）就显示它，没有显示设计稿的提示字。
 export component SearchPill inherits Rectangle {
-    in property <bool> outlined;
     callback clicked();
     width: 360px;
     height: 36px;
-    border-radius: 18px;
-    background: outlined ? Design.panel : Design.pressed;
-    border-width: outlined ? 1px : 0px;
-    border-color: touch.has-hover ? Design.text-secondary.with-alpha(0.5) : Design.border-subtle;
+    border-radius: self.height / 2;
+    background: touch.pressed ? Design.pressed : Design.glass-surface;
+    border-width: 1px;
+    border-color: touch.has-hover ? Design.text-secondary.with-alpha(0.35) : Design.glass-edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: 10px;
+    drop-shadow-offset-y: 2px;
     Image {
         x: 14px;
         source: @image-url("icons/kk_search.svg");

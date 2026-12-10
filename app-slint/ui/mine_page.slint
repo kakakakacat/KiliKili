@@ -195,8 +195,14 @@ component AccountCard inherits Rectangle {
     property <length> room: icons.x - root.tx - 4px;
     property <bool> drop: root.room < 96px;
     height: root.compact ? (root.drop ? 140px : 126px) : (root.drop ? 176px : 162px);
-    border-radius: 16px;
-    background: Design.account-card;
+    // 玻璃档的账户卡（#769）：粉紫渐变底、亮边、淡投影。
+    border-radius: Design.glass-radius;
+    background: Design.account-wash;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 4px;
 
     Rectangle {
         x: root.compact ? 14px : 18px;
@@ -761,8 +767,14 @@ component GuestCard inherits Rectangle {
     property <length> tx: root.stack ? 0px : 198px + root.grow;
     property <length> tw: root.stack ? root.width : root.width - root.tx - 24px;
     height: root.stack ? 248px + root.grow : 230px + max(0px, root.grow);
-    border-radius: 18px;
-    background: Design.account-card;
+    // 同账户卡（#769）。
+    border-radius: Design.glass-radius;
+    background: Design.account-wash;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 4px;
 
     // 毛玻璃头像：白 64% 底、细描边，人形图标 42 #646470。
     Rectangle {
@@ -953,7 +965,8 @@ export component MinePage inherits Rectangle {
     // （600，顶栏、边距仍跟它走）更晚才换两栏。
     property <bool> one-col: root.compact || root.width < 900px;
     property <bool> guest: !Mine.logged-in;
-    background: Design.canvas;
+    // 底是窗口那层晕染（app.slint 的 `CanvasWash`，#769）。
+    background: transparent;
 
     bar := RootTopBar {
         y: 0;

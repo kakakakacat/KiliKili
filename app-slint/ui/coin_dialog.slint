@@ -7,6 +7,7 @@
 // 余额，所以也没有按余额换「硬币不足」图）；文字与箭头、关闭按钮按主题着色
 // （基线是暗底白字）；闪电裁在卡片内。
 
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 
 // 居中对话框的外壳：半透明底、点空白关（基线 `showDialog`）。
@@ -33,7 +34,13 @@ export component DialogShell inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         border-radius: 16px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         clip: true;
         TouchArea { }
     }

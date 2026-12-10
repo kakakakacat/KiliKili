@@ -11,7 +11,7 @@ export { TabSwipeSettings, TabBounds } from "tab_swipe.slint";
 import { Palette } from "std-widgets.slint";
 import { Theme, ThemeMode, ThemeColors } from "theme.slint";
 import { Design, Type } from "design.slint";
-import { SquareButton, SearchPill, TopAvatar } from "kk_bar.slint";
+import { SquareButton, SearchPill, TopAvatar, CanvasWash } from "kk_bar.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ScrollDirection, ScrollGesture } from "scroll_direction.slint";
@@ -220,14 +220,18 @@ export global RcmdFeed {
     callback report-capacity(int);
 }
 
-// 首页顶栏（设计稿 Home）：左边 KiliKili 字标。手机右边是搜索与观看历史两个
-// 方按钮；桌面正中搜索框，右边「观看历史」与头像。动态、收藏、我的在底栏。
+// 首页顶栏（设计稿 Home）：左边 KiliKili 字标。手机右边是观看历史的圆形玻璃
+// 按钮，搜索框在字标下面单独一行、通栏（#769 概念稿 home-player.jpg；原来是
+// 搜索与观看历史两个方按钮）；桌面正中搜索框，右边「观看历史」与头像。动态、
+// 收藏、我的在底栏。
 component HomeTopBar inherits Rectangle {
     in property <bool> compact;
     callback search();
     callback history();
     callback mine();
-    height: compact ? 48px : 64px;
+    // 手机：字标一行 48 + 搜索一行 44；桌面 64。收起动画由使用处按比例压高度。
+    out property <length> full-height: compact ? 92px : 64px;
+    height: self.full-height;
     // 桌面搜索框只占字标与「观看历史」之间的空隙（各留 24）：放得下就居中、
     // 最宽 360；放不下居中就贴着空隙摆；空隙窄于 120 就不摆（#757 第 38 项：
     // 原先固定 360 居中，窗口窄于约 730 时压住「观看历史」）。
@@ -237,6 +241,8 @@ component HomeTopBar inherits Rectangle {
 
     mark := Text {
         x: root.compact ? 16px : 32px;
+        y: 0;
+        height: root.compact ? 48px : parent.height;
         text: "KiliKili";
         color: Design.text-primary;
         font-family: Design.latin-family;
@@ -245,24 +251,22 @@ component HomeTopBar inherits Rectangle {
         vertical-alignment: center;
     }
 
-    if root.compact: HorizontalLayout {
-        x: parent.width - 14px - self.width;
-        y: (parent.height - 40px) / 2;
-        width: 86px;
-        height: 40px;
-        spacing: 6px;
-        SquareButton {
-            icon: @image-url("icons/kk_search.svg");
-            clicked => {
-                root.search();
-            }
+    if root.compact: SquareButton {
+        x: parent.width - 16px - self.width;
+        y: (48px - self.height) / 2;
+        icon: @image-url("icons/kk_history.svg");
+        clicked => {
+            root.history();
         }
+    }
 
-        SquareButton {
-            icon: @image-url("icons/kk_history.svg");
-            clicked => {
-                root.history();
-            }
+    if root.compact: SearchPill {
+        x: 16px;
+        y: 48px + (44px - self.height) / 2;
+        width: parent.width - 32px;
+        height: 38px;
+        clicked => {
+            root.search();
         }
     }
 
@@ -329,7 +333,7 @@ export component AppWindow inherits Window {
     min-height: Theme.touch ? 0px : 480px;
     // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），动态与我的同样
     // （#702），其余页面照旧。
-    background: page == 0 || page == 5 || page == 39 || page == 10 ? Design.canvas : Theme.surface;
+    background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 ? Design.canvas : Theme.surface;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
     // 字号的文字（Slint 的默认字体）；写了 font-size 的文字不跟字号倍数走。
     in property <string> app-font-family;
@@ -807,16 +811,13 @@ export component AppWindow inherits Window {
     // 正常路径是详情页的播放区（#373）。
     in-out property <bool> player-open: false;
 
-    // 安全区（#448）：Android / iOS 的状态栏、导航条、刘海。界面元素都缩进
-    // 安全区里，底色（Window.background）照旧铺满整屏；桌面上四边都是 0。
-    // 属性与回调留在根上，Rust 侧照旧按 AppWindow 访问。
-    // 侧边返回手势（#757 第 3 项）：触屏从左缘 24 内向右滑返回，iOS 没有
-    // 系统级返回手势，全靠这里；Android 系统返回手势本来就会发返回键
-    //（下面 `Key.Back`），这里在三键导航下多一条路，手势导航时边缘被系统先拿走。
-    // 只在左缘按下才接（`handle-swipe-right` 按按下位置算），列表里的横滑、
-    // 标签翻页不受影响；没滑动的点按照常传给下面的按钮。
-    // 这一层原是只给尺寸的 Rectangle，直接换成手势层，免得整棵页面树再缩进一级。
-    //
+    // 首页、详情页与另三个根页（动态 / 收藏 / 我的）的晕染底（#769）：铺满整窗
+    // （含安全区），压在所有页面下面。其余页面照旧只用 Window.background。
+    if page == 0 || page == 5 || page == 39 || page == 15 || page == 10: CanvasWash {
+        width: root.width;
+        height: root.height;
+    }
+
     // 详情页的沉浸状态栏（#757 第 34 项）：页面树缩在安全区里，状态栏那一条
     // 露的是窗口底色；有播放器时在这里补一条黑的接上播放器，竖屏折叠播放区
     // 时渐变回页面底色。随封面放大转场一起淡入。
@@ -827,6 +828,15 @@ export component AppWindow inherits Window {
         opacity: detail-page.opacity;
     }
 
+    // 安全区（#448）：Android / iOS 的状态栏、导航条、刘海。界面元素都缩进
+    // 安全区里，底色（Window.background）照旧铺满整屏；桌面上四边都是 0。
+    // 属性与回调留在根上，Rust 侧照旧按 AppWindow 访问。
+    // 侧边返回手势（#757 第 3 项）：触屏从左缘 24 内向右滑返回，iOS 没有
+    // 系统级返回手势，全靠这里；Android 系统返回手势本来就会发返回键
+    //（下面 `Key.Back`），这里在三键导航下多一条路，手势导航时边缘被系统先拿走。
+    // 只在左缘按下才接（`handle-swipe-right` 按按下位置算），列表里的横滑、
+    // 标签翻页不受影响；没滑动的点按照常传给下面的按钮。
+    // 这一层原是只给尺寸的 Rectangle，直接换成手势层，免得整棵页面树再缩进一级。
     edge-back := SwipeGestureHandler {
         property <length> edge-dx: self.swiping ? max(0px, self.current-position.x - self.pressed-position.x) : 0px;
         // 开着时每次按下都会先压 100 ms 再交给下面（Slint 手势层的规矩，同
@@ -900,7 +910,7 @@ export component AppWindow inherits Window {
                 // 桌面高 64 + 44、左右 32。
                 HomeTopBar {
                     visible: !root.show-side-nav;
-                    height: root.show-side-nav ? 0px : (root.compact ? 48px : 64px) * root.home-top-reveal;
+                    height: root.show-side-nav ? 0px : self.full-height * root.home-top-reveal;
                     compact: root.compact;
                     opacity: root.home-top-opacity;
                     clip: true;
@@ -967,6 +977,7 @@ export component AppWindow inherits Window {
                             refreshing: RcmdFeed.refreshing;
                             refresh => { RcmdFeed.refresh(); }
                             v1: true;
+                            hero: true;
                             bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                             x: home-swipe.page-x(1);
                             visible: home-swipe.page-shown(1);

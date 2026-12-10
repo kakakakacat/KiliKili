@@ -4,6 +4,7 @@
 //
 // 取数、档位标签、到底判定、前三名、头像框、点了去哪都在 Rust
 // （src/space_rank.rs、src/medal_wall.rs、`bili_domain::space_rank`），这里只摆放。
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Tab, TextButton } from "history_page.slint";
@@ -522,7 +523,13 @@ export component MedalWallLayer inherits FadeIn {
         width: min(root.width - 48px, 380px);
         height: SpaceMedalWall.loading ? 120px : min(root.height - 48px, root.head-h + root.rows-h + 16px);
         border-radius: 24px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         clip: true;
         TouchArea { }
 

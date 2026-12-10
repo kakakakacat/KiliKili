@@ -1,6 +1,7 @@
 // 选一个收藏夹（#423 稍后再看的「复制 / 移动到」；#427 收藏面板可复用）。
 // 照基线 `RequestUtils.onCopyOrMoveLater` 的 AlertDialog：标题「复制到 /
 // 移动到」、单选列表、取消 / 确认。取数与提交在 Rust（src/fav_pick.rs）。
+import { Design } from "design.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { TextButton } from "history_page.slint";
@@ -72,7 +73,13 @@ export component FavPickLayer inherits FadeIn {
         width: min(root.width - 48px, 340px);
         height: 24px + 30px + 12px + list-h + 60px;
         border-radius: 24px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         clip: true;
         TouchArea { }
 

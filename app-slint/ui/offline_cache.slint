@@ -9,6 +9,7 @@
 //
 // 「缓存路径」（基线在「其它设置」里，#624 划给本模块）：设置页那一项没合入
 // 之前挂在本页右上角「⋮」里，只在桌面显示（同基线）。
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { CardText } from "cover_card.slint";
 import { IconButton } from "popular_page.slint";
@@ -54,7 +55,13 @@ component OptionsLayer inherits Rectangle {
         width: min(root.width - 48px, 300px);
         height: box.preferred-height;
         border-radius: 24px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         clip: true;
         TouchArea { }
         box := VerticalLayout {
@@ -121,7 +128,13 @@ component LoadingLayer inherits Rectangle {
         width: 168px;
         height: box.preferred-height;
         border-radius: 16px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         box := VerticalLayout {
             padding: 16px;
             spacing: 10px;

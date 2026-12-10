@@ -1,3 +1,4 @@
+import { Design } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 收藏页的其余六个标签（#426，EPIC #351 模块 5）：追番 / 追剧（子标签「想看 /
 // 在看 / 看过」，卡片「⋮」改状态或取消，长按 / 右键多选后底栏批量改状态）、
@@ -706,7 +707,13 @@ export component FavTabsBody inherits PullToRefresh {
             height: menu-box.preferred-height;
             border-radius: 24px;
             clip: true;
-            background: Theme.surface-container-highest;
+            // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #20132240;
             TouchArea { }
             menu-box := VerticalLayout {
                 padding-top: 12px;

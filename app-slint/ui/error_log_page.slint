@@ -7,6 +7,7 @@
 //
 // 读、解析、报告文本与哪一帧算本应用自己的都在 Rust（bili_store::error_log，
 // 宿主一侧 src/settings/logs.rs），这里只摆。
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { TopBar } from "follow_page.slint";
 import { IconButton } from "popular_page.slint";
@@ -302,10 +303,14 @@ export component ErrorLogPage inherits Rectangle {
         x: root.width - self.width - 8px;
         y: 48px;
         PopIn {
-            border-radius: 10px;
-            background: Theme.surface-container-highest;
-            drop-shadow-blur: 8px;
-            drop-shadow-color: Theme.shadow;
+            // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
+            border-radius: 14px;
+            background: Design.glass-surface;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #2013222E;
             clip: true;
             VerticalLayout {
                 padding-top: 8px;

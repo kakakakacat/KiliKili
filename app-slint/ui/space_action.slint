@@ -6,6 +6,7 @@
 // 都是叠在所有页面上面的层（`app.slint` 里挂 `SpaceActionLayer`），由 Rust
 // （src/space_action.rs）开关；菜单有哪几项由 `bili_domain::space_rules` 定，
 // 这里只摆放、把点击交回去。
+import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { MenuRow, TextButton } from "history_page.slint";
 import { FadeIn } from "pop_in.slint";
@@ -92,7 +93,13 @@ component Dialog inherits FadeIn {
         width: min(root.width - 48px, root.box-w);
         height: min(root.height - 48px, root.box-h);
         border-radius: 24px;
-        background: Theme.surface-container-highest;
+        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #20132240;
         clip: true;
         TouchArea { }
         @children

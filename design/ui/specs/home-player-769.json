@@ -1,0 +1,47 @@
+{
+  "issue": 769,
+  "concept": "design/ui/references/concepts/home-player.jpg (320x180 compressed preview; only layout structure is legible, no value below was measured from it)",
+  "direction": "inherited: design/ui/DESIGN.md",
+  "assets": [],
+  "tokens": {
+    "glass-shadow": {"value": "light #2013221A / dark none", "source": "inferred"},
+    "wash-pink": {"value": "light #F7C6D8A6 / dark #FF8BAC14", "source": "inferred from concept hue"},
+    "wash-lilac": {"value": "light #D9D6F7A6 / dark #9C8CFF12", "source": "inferred from concept hue"},
+    "canvas-bar": {"value": "light #F7F5FAF0 / dark #111114F0", "source": "inferred"},
+    "media-radius": {"value": 18, "unit": "logical px", "source": "inferred"},
+    "glass-surface / glass-edge / glass-radius / control-radius": {"source": "inherited: app-slint/ui/design.slint (#770)"}
+  },
+  "home": {
+    "background": {"value": "CanvasWash: Canvas + two static radial gradients (pink top-left, lilac top-right)", "source": "approved concept structure; values inferred"},
+    "top_bar_compact": {"value": "wordmark row 48 + full-width search pill row 44 (pill 38 high, 16 side margin); history as round glass button", "source": "approved concept structure; sizes inferred"},
+    "top_bar_desktop": {"source": "inherited (#700); search pill restyled to glass"},
+    "hero_card": {
+      "scope": "recommend tab only (FeedGrid.hero)",
+      "size": {"compact": "full content width x 16:10", "desktop": "full content width x clamp(width/3, 240, 420)", "source": "inferred"},
+      "radius": "media-radius",
+      "overlay": "bottom 60% gradient transparent -> #00000099; title 17/22 bold white, max 2 lines; meta 12 #FFFFFFCC; duration chip 22 high radius 11",
+      "behavior": "same as ShelfCard: tap opens video with cover zoom; menu ⋮ when item.menu",
+      "source": "inferred"
+    },
+    "grid": {"source": "inherited (#700, #770): compact 2 cols 174 min, desktop 332 min, 16:10 covers"}
+  },
+  "player": {
+    "background": "CanvasWash (detail page itself transparent)",
+    "compact": {
+      "player": "inherited: full-bleed, no radius (player overlay geometry unchanged)",
+      "cards": ["GlassCard(pad 14): UpInfo + TitleBlock", "GlassCard(pad 4): QuickActions", "GlassCard(pad 14): RelatedList"],
+      "source": "approved concept structure; paddings inferred"
+    },
+    "desktop": {
+      "player": "radius media-radius (slot and VideoPlayer overlay)",
+      "cards": ["GlassCard(pad 18): TitleBlock + UpInfo/QuickActions row", "right column GlassCard(pad 16): RelatedList"],
+      "source": "approved concept structure; paddings inferred"
+    },
+    "pinned_tabs": {"value": "background canvas-bar", "source": "inferred"}
+  },
+  "motion": {
+    "new_animations": "none; hero card hover/press tint 120 ms linear, same as existing cards",
+    "reduced_motion": "no added motion"
+  },
+  "glass_tier": "Standard (translucent fill + 1px edge + shadow); no backdrop blur on scrolling surfaces"
+}

@@ -20,15 +20,16 @@ import { TabPager, TabStrip, SwipeZones } from "tab_swipe.slint";
 import { MediaAnimation } from "media_image.slint";
 import { ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Design, Type } from "design.slint";
+import { Design, Motion, Type } from "design.slint";
 import { SearchPill, TopAvatar, GlassCard } from "kk_bar.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Nav } from "nav.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { DanmakuSend, DanmakuSendLayer } from "danmaku_send.slint";
-import { ReplyList, ReplyFeed } from "reply_list.slint";
-import { ReplyWriteLayer } from "reply_write.slint";
+import { ReplyList, ReplyFeed, ReplyThreadBody } from "reply_list.slint";
+import { BottomSheet } from "bottom_sheet.slint";
+import { ReplyWriteLayer, ReplyWrite } from "reply_write.slint";
 import { FavPanelLayer, FavPanel } from "fav_panel.slint";
 import { DownloadPanelLayer, DownloadPanel } from "download_panel.slint";
 import { Episodes, EpisodeBottomSheet } from "episodes.slint";
@@ -64,6 +65,10 @@ export struct PartRow {
     duration: string,
     // 合集条目点了要打开的视频；分 P 为空串。
     bvid: string,
+    // 合集条目的封面（#769 合集横条改封面卡）。Rust 取回后补上；分 P、
+    // 太远没取的集为空图，显示占位底色。
+    cover: image,
+    cover-url: string,
 }
 
 // 分享菜单的动作（#389；分享至动态 #499、分享至消息 #560）。
@@ -452,6 +457,74 @@ component Chip inherits Rectangle {
     }
 }
 
+// 合集横条的一张封面卡（#769 详情页设计稿）：封面在上（保持仓库的 16:10）、
+// 左上集序、右下时长，标题两行在下；当前集封面描强调色边、标题用强调色。
+// 宽度由 `ChipStrip` 按窗口宽度给（不写死）。
+component CoverChip inherits Rectangle {
+    in property <PartRow> entry;
+    in property <int> index;
+    in property <bool> selected;
+    callback clicked();
+    VerticalLayout {
+        spacing: 6px;
+        alignment: start;
+        Rectangle {
+            height: root.width * Design.cover-aspect;
+            border-radius: 12px;
+            background: Design.pressed;
+            border-width: root.selected ? 2px : 0px;
+            border-color: Design.accent;
+            clip: true;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.entry.cover;
+                image-fit: cover;
+            }
+
+            Rectangle {
+                x: 6px;
+                y: 6px;
+                width: no.preferred-width + 12px;
+                height: 18px;
+                border-radius: 9px;
+                background: #00000080;
+                no := Text {
+                    text: "P" + (root.index + 1);
+                    color: white;
+                    font-size: 11px;
+                }
+            }
+
+            if root.entry.duration != "": Text {
+                x: parent.width - self.width - 6px;
+                y: parent.height - self.height - 4px;
+                text: root.entry.duration;
+                color: white;
+                font-size: 11px;
+                font-weight: 500;
+            }
+        }
+
+        Text {
+            text: root.entry.title;
+            color: root.selected ? Design.accent : Design.text-primary;
+            font-size: 12px;
+            font-weight: root.selected ? 600 : 400;
+            wrap: word-wrap;
+            overflow: elide;
+            height: 2 * 16px;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 // 横向一排可拖动的条目（分 P、合集）。进页面、换集、列表变了都滚到当前项
 // （#398，基线 `_jumpToCurrent` / `calcPageItemOffset`：当前项左边留半格，
 // 到末尾不再往右滚）。下标由 Rust 给（`current`）。
@@ -464,8 +537,13 @@ component ChipStrip inherits VerticalLayout {
     // 登记到 `SwipeZones` 的槽位（-1 不登记），让「简介 / 评论」翻页器在条子上
     // 让出左右拖动。槽位见 `DetailPage.strip-zone`。
     in property <int> zone: -1;
+    // 合集用封面卡（`CoverChip`），分 P 仍是文字小卡。
+    in property <bool> covers;
     callback picked(int);
-    property <length> step: 176px;
+    // 封面卡宽按窗口宽推（手机 390 时约 132，露出两张半提示能滑；桌面封顶 176）。
+    // 用 `Design.fluid`（按窗口宽）而不是自身宽度，免得卷进布局求解。
+    property <length> card-w: Design.fluid(0.338, 120px, 176px);
+    property <length> step: root.covers ? root.card-w + 10px : 176px;
     spacing: 6px;
     property <length> zone-x: strip.absolute-position.x;
     property <length> zone-y: strip.absolute-position.y;
@@ -494,7 +572,7 @@ component ChipStrip inherits VerticalLayout {
     }
 
     strip := Flickable {
-        height: 56px;
+        height: root.covers ? root.card-w * Design.cover-aspect + 6px + 32px : 56px;
         content-width: rows.length * root.step;
         changed width => {
             strip.reveal();
@@ -507,7 +585,25 @@ component ChipStrip inherits VerticalLayout {
                 strip.content-x = 0;
             }
         }
+        if root.covers: Rectangle {
+            width: root.rows.length * root.step;
+            height: strip.height;
+            for row[i] in root.rows: CoverChip {
+                x: i * root.step;
+                y: 0;
+                width: root.card-w;
+                height: parent.height;
+                entry: row;
+                index: i;
+                selected: i == root.current;
+                clicked => {
+                    root.picked(i);
+                }
+            }
+        }
+
         for row[i] in rows: Chip {
+            visible: !root.covers;
             x: i * root.step;
             title: row.title;
             sub: row.duration;
@@ -1029,6 +1125,7 @@ component Intro inherits VerticalLayout {
     }
 
     if DetailFeed.season.length > 0: ChipStrip {
+        covers: true;
         zone: root.zone-base < 0 ? -1 : root.zone-base + 1;
         heading: "合集 · " + DetailFeed.season-title;
         position: DetailFeed.season-position;
@@ -1311,43 +1408,183 @@ component TabPane inherits Rectangle {
     }
 }
 
-// 「简介 / 评论」两个标签（设计稿 Watch）：上面一条细分隔线；Tab 14 / 20，
-// 选中用主文字色、其余次文字色，选中项下面 18 × 2 的强调色短条。手机写
-// 「评论 (n)」，桌面只写「评论」。
+// 楼中楼面板的标题行：「评论详情」与关闭。
+component ThreadHeader inherits Rectangle {
+    callback close();
+    height: 48px;
+    Text {
+        x: 16px;
+        text: "评论详情";
+        color: Design.text-primary;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: parent.width - self.width - 6px;
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        background: close-touch.pressed ? Design.pressed : close-touch.has-hover ? Design.hover : transparent;
+        Image {
+            source: @image-url("icons/close.svg");
+            colorize: Design.text-secondary;
+            width: 18px;
+            height: 18px;
+        }
+
+        close-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}
+
+// 楼中楼（#769 详情页设计稿）。手机：底部面板，初始 3/4 高、可拖到满高，
+// 拖动跟手、下拉关闭（`BottomSheet`）；宽屏：右侧侧栏从右滑入，点遮罩或关闭
+// 退出，退场走完再通知 Rust 关楼。根评论列表一直留在下面，关了回到原处。
+component ReplyThreadSheet inherits BottomSheet {
+    initial-height: root.height * 0.75;
+    scroll-start: root.handle-height + 48px;
+    scroll-height: body.height;
+    scroll-content-height: body.content-height;
+    scroll-y <=> body.content-y;
+    dismiss => { ReplyFeed.close-thread(); }
+    ThreadHeader {
+        y: 0;
+        width: parent.width;
+        close => { root.close(); }
+    }
+
+    body := ReplyThreadBody {
+        y: 48px;
+        width: parent.width;
+        height: max(0px, parent.height - 48px);
+        mouse-drag-pan-enabled: false;
+    }
+}
+
+component ReplyThreadSide inherits Rectangle {
+    // 侧栏宽随窗口（桌面约 40%，夹在 360–480）。
+    property <length> panel-w: min(root.width - 48px, Design.fluid(0.4, 360px, 480px));
+    property <bool> entered;
+    property <bool> leaving;
+    // 0 = 收起，1 = 展开；进出都按这一个进度画，打断时从当前位置接着走。
+    property <float> shown: root.entered && !root.leaving ? 1 : 0;
+    animate shown {
+        duration: root.leaving ? Motion.exit : Motion.enter;
+        easing: root.leaving ? Motion.exit-ease : Motion.enter-ease;
+    }
+    Timer {
+        interval: 1ms;
+        running: !root.entered;
+        triggered => { root.entered = true; }
+    }
+    Timer {
+        interval: max(1ms, Motion.exit);
+        running: root.leaving;
+        triggered => { ReplyFeed.close-thread(); }
+    }
+    function close() { root.leaving = true; }
+    Rectangle {
+        background: #00000040;
+        opacity: root.shown;
+        TouchArea {
+            clicked => { root.close(); }
+        }
+    }
+
+    Rectangle {
+        x: root.width - root.panel-w * root.shown;
+        width: root.panel-w;
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: Design.glass-shadow;
+        TouchArea { }
+        VerticalLayout {
+            ThreadHeader {
+                close => { root.close(); }
+            }
+
+            ReplyThreadBody { }
+        }
+    }
+}
+
+// 「简介 / 评论」分段胶囊（#769 详情页设计稿）：浅色轨道里一颗白色胶囊。
+// 胶囊的位置与宽度按翻页器的连续位置 `position` 插值，横向拖动时跟手，
+// 松手后随翻页器落位。高 45 不变：吸顶头（`wide-tab-anchor` 等）按这个高算。
+// 只有一两项（离线只有「离线视频」，关了评论只有「简介」），不用通用的 TabStrip。
 component Tabs inherits Rectangle {
     in-out property <int> current;
     in property <float> position: current;
     in property <bool> compact: true;
+    property <[string]> labels: DetailFeed.offline ? ["离线视频"]
+        : DetailFeed.show-reply ? ["简介", ReplyFeed.count != "" ? "评论 " + ReplyFeed.count : "评论"]
+        : ["简介"];
+    // 每段左右各留 18（设计稿），宽度随文字。
+    property <length> pad: 18px;
+    property <length> w0: t0.preferred-width + 2 * root.pad;
+    property <length> w1: root.labels.length > 1 ? t1.preferred-width + 2 * root.pad : 0px;
+    property <float> t: root.labels.length > 1 ? clamp(root.position, 0, 1) : 0;
     height: 45px;
-    Rectangle {
-        y: 0;
-        height: 1px;
-        background: Design.border-subtle;
-    }
+    track := Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: root.w0 + root.w1 + 6px;
+        height: 38px;
+        border-radius: self.height / 2;
+        background: Design.pressed;
+        Rectangle {
+            x: 3px + root.w0 * root.t;
+            y: 3px;
+            width: root.w0 + (root.w1 - root.w0) * root.t;
+            height: parent.height - 6px;
+            border-radius: self.height / 2;
+            background: Design.panel;
+            drop-shadow-color: Design.glass-shadow;
+            drop-shadow-blur: 6px;
+            drop-shadow-offset-y: 1px;
+        }
 
-    TabStrip {
-        y: 1px;
-        height: 44px;
-        labels: DetailFeed.offline ? ["离线视频"]
-            : DetailFeed.show-reply ? ["简介", root.compact && ReplyFeed.count != "" ? "评论 (" + ReplyFeed.count + ")" : "评论"]
-            : ["简介"];
-        current: root.current;
-        position: root.position;
-        side-padding: 0px;
-        spacing: 6px;
-        item-padding: 10px;
-        label-size: Type.tab.size;
-        selected-weight: Type.tab.weight;
-        unselected-weight: Type.tab.weight;
-        text-top: 8px;
-        text-height: Type.tab.line;
-        selected-color: Design.text-primary;
-        unselected-color: Design.text-secondary;
-        indicator-color: Design.accent;
-        indicator-height: 2px;
-        indicator-bottom: 8px;
-        hover-fill: transparent;
-        select(i) => { root.current = i; }
+        t0 := Text {
+            x: 3px;
+            width: root.w0;
+            height: parent.height;
+            text: root.labels[0];
+            font-size: Type.tab.size;
+            font-weight: root.current == 0 ? 600 : 400;
+            color: Design.text-secondary.mix(Design.text-primary, root.t);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        t1 := Text {
+            visible: root.labels.length > 1;
+            x: 3px + root.w0;
+            width: root.w1;
+            height: parent.height;
+            text: root.labels.length > 1 ? root.labels[1] : "";
+            font-size: Type.tab.size;
+            font-weight: root.current == 1 ? 600 : 400;
+            color: Design.text-primary.mix(Design.text-secondary, root.t);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                if root.labels.length > 1 {
+                    root.current = self.mouse-x < 3px + root.w0 ? 0 : 1;
+                }
+            }
+        }
     }
 }
 
@@ -1473,11 +1710,8 @@ export component DetailPage inherits Rectangle {
         if tab != 1 || -view-y + view-h + 240px < content-h {
             return;
         }
-        if ReplyFeed.thread-open {
-            if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-footer == FooterPhase.idle {
-                ReplyFeed.thread-more();
-            }
-        } else if ReplyFeed.phase == FeedPhase.ready && ReplyFeed.footer == FooterPhase.idle && ReplyFeed.items.length > 0 {
+        // 楼中楼在面板 / 侧栏里自己翻页（#769），这里只管根列表。
+        if ReplyFeed.phase == FeedPhase.ready && ReplyFeed.footer == FooterPhase.idle && ReplyFeed.items.length > 0 {
             ReplyFeed.more();
         }
     }
@@ -1585,7 +1819,7 @@ export component DetailPage inherits Rectangle {
                         available: root.tab == 1;
                         edge-offset: wide-slot.height;
                         at-top: main-col.content-y >= -0.5px;
-                        refreshing: ReplyFeed.thread-open ? ReplyFeed.thread-phase == FeedPhase.loading : ReplyFeed.phase == FeedPhase.loading;
+                        refreshing: ReplyFeed.phase == FeedPhase.loading;
                         refresh => { ReplyFeed.refresh(); }
                         main-col := ScrollView {
                             width: wide-swipe.width;
@@ -1638,7 +1872,7 @@ export component DetailPage inherits Rectangle {
                                         expand <=> root.expand;
                                     }
                                     // 宽窄两套布局都常驻，评论只建当前那套（#782）。
-                                    if root.tab == 1 && wide: ReplyList { host: "video"; media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); }
+                                    if root.tab == 1 && wide: ReplyList { host: "video"; thread-inline: false; media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); }
                                 }
                             }
 
@@ -1705,7 +1939,7 @@ export component DetailPage inherits Rectangle {
                     available: root.tab == 1;
                     edge-offset: narrow-slot.height;
                     at-top: single.content-y >= -0.5px;
-                    refreshing: ReplyFeed.thread-open ? ReplyFeed.thread-phase == FeedPhase.loading : ReplyFeed.phase == FeedPhase.loading;
+                    refreshing: ReplyFeed.phase == FeedPhase.loading;
                     refresh => { ReplyFeed.refresh(); }
                     single := ScrollView {
                         width: narrow-swipe.width;
@@ -1771,7 +2005,9 @@ export component DetailPage inherits Rectangle {
                                             }
                                         }
                                     }
-                                    if root.tab == 1 && !wide: ReplyList { host: "video"; media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
+                                    if root.tab == 1 && !wide: ReplyList { host: "video"; thread-inline: false; show-compose: !Theme.touch; media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
+                                    // 给底部浮动输入条让位（手机档，#769）。
+                                    if root.tab == 1 && !wide && Theme.touch: Rectangle { height: 72px; }
                                 }
                             }
                         }
@@ -1902,6 +2138,68 @@ export component DetailPage inherits Rectangle {
                         clicked => { Player.toggle-pause(); }
                     }
                 }
+            }
+
+            // 手机档评论页的底部浮动输入条（#769 设计稿）：玻璃胶囊，跟着
+            // 「评论」标签的翻页进度淡入、上移，回到「简介」时让开。
+            if Theme.touch && !wide && DetailFeed.show-reply && !Player.fullscreen: Rectangle {
+                property <float> t: clamp(narrow-swipe.position, 0, 1);
+                visible: self.t > 0.01;
+                opacity: self.t;
+                x: 12px;
+                width: body.width - 24px;
+                height: 48px;
+                y: body.height - self.height - 12px + (1 - self.t) * 24px;
+                border-radius: 24px;
+                background: Design.glass-dialog;
+                border-width: 1px;
+                border-color: Design.glass-edge;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: Design.glass-shadow;
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 6px;
+                    spacing: 8px;
+                    Text {
+                        text: "发一条友善的评论";
+                        color: Design.text-secondary;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    Rectangle {
+                        y: 6px;
+                        width: send-label.preferred-width + 28px;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: Design.accent;
+                        send-label := Text {
+                            text: "评论";
+                            color: Design.on-accent;
+                            font-size: 14px;
+                            font-weight: 600;
+                        }
+                    }
+                }
+
+                TouchArea {
+                    clicked => {
+                        ReplyWrite.reply-to(-1, 0);
+                    }
+                }
+            }
+
+            // 楼中楼（#769）：手机底部面板、宽屏侧栏。叠在写评论面板下面，
+            // 楼里点「回复」弹出的输入框压在它上面。
+            if ReplyFeed.thread-open && !wide && !Player.fullscreen: ReplyThreadSheet {
+                width: body.width;
+                height: body.height;
+            }
+            if ReplyFeed.thread-open && wide && !Player.fullscreen: ReplyThreadSide {
+                width: body.width;
+                height: body.height;
             }
 
             // 评论写操作的面板（#386）：发评论、菜单、举报，叠在正文最上层。

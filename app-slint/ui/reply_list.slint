@@ -19,6 +19,7 @@ import { Theme } from "theme.slint";
 import { LevelTag } from "level_tag.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ReplyWrite } from "reply_write.slint";
+import { Design, Motion } from "design.slint";
 
 export struct ReplyPicture {
     image: image,
@@ -173,47 +174,54 @@ export component PictureGrid inherits Rectangle {
     }
 }
 
+// 「UP」角标（#769 详情页设计稿）：强调色实底、圆角 5。
 component Badge inherits Rectangle {
     in property <string> text;
-    in property <color> tint: Theme.primary;
-    width: label.preferred-width + 8px;
-    height: 14px;
-    border-radius: 3px;
-    border-width: 1px;
-    border-color: root.tint;
+    width: label.preferred-width + 10px;
+    height: 16px;
+    border-radius: 5px;
+    background: Design.accent;
     label := Text {
         text: root.text;
-        color: root.tint;
-        font-size: 9px;
-        font-weight: 600;
+        color: Design.on-accent;
+        font-size: 10px;
+        font-weight: 700;
     }
 }
 
+// 评论的轻按钮（赞 / 踩 / 回复 / 更多，#769 设计稿）：高 32、图标 16，平时次文字色，
+// 点过的赞 / 踩用强调色；按下时图标轻轻放大（`Motion.press`，不循环）。只有
+// 图标时宽 36，带数字时按内容。
 component ActionChip inherits Rectangle {
     in property <image> icon;
     in property <string> text;
     in property <bool> active;
     callback clicked();
-    width: row.preferred-width;
-    height: 28px;
-    border-radius: 14px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    width: root.text != "" ? row.preferred-width : 36px;
+    height: 32px;
+    border-radius: 16px;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
     row := HorizontalLayout {
-        padding-left: 6px;
-        padding-right: 8px;
+        padding-left: root.text != "" ? 8px : 10px;
+        padding-right: 10px;
         spacing: 4px;
+        alignment: center;
         Image {
             source: root.icon;
-            colorize: root.active ? Theme.primary : Theme.outline;
-            width: 14px;
-            height: 14px;
+            colorize: root.active ? Design.accent : Design.text-secondary;
+            width: 16px;
+            height: 16px;
             y: (parent.height - self.height) / 2;
+            transform-scale-x: touch.pressed ? 1.18 : 1;
+            transform-scale-y: touch.pressed ? 1.18 : 1;
+            animate transform-scale-x, transform-scale-y { duration: Motion.press; easing: ease-out; }
         }
 
         if root.text != "": Text {
             text: root.text;
-            color: root.active ? Theme.primary : Theme.outline;
+            color: root.active ? Design.accent : Design.text-secondary;
             font-size: 12px;
+            font-weight: root.active ? 600 : 400;
             vertical-alignment: center;
         }
     }
@@ -234,7 +242,18 @@ export component ReplyItem inherits Rectangle {
     in property <int> index;
     // 楼主那一条（楼中楼页顶部）不显示预览与「共 N 条」。
     in property <bool> show-previews: true;
+    // 条目之间的细分隔线（#769 设计稿：一张面板里平铺，不再每条一张卡），
+    // 第一条不画。
+    in property <bool> divider;
     callback open-thread();
+
+    if root.divider: Rectangle {
+        x: 12px;
+        y: 0;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Design.border-subtle;
+    }
 
     VerticalLayout {
         padding-left: 12px;
@@ -247,9 +266,9 @@ export component ReplyItem inherits Rectangle {
             spacing: 10px;
             alignment: start;
             Rectangle {
-                width: 34px;
-                height: 34px;
-                border-radius: 17px;
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
                 clip: true;
                 background: Theme.secondary-container;
                 Image {
@@ -275,8 +294,9 @@ export component ReplyItem inherits Rectangle {
                     alignment: start;
                     Text {
                         text: item.name;
-                        color: item.vip ? #fb7299 : Theme.outline;
+                        color: item.vip ? Design.accent : Design.text-primary;
                         font-size: 13px;
+                        font-weight: 600;
                         overflow: elide;
                         vertical-alignment: center;
                         TouchArea {
@@ -300,8 +320,8 @@ export component ReplyItem inherits Rectangle {
 
                 Text {
                     text: item.meta;
-                    color: Theme.outline;
-                    font-size: 11px;
+                    color: Design.text-secondary;
+                    font-size: 12px;
                     overflow: elide;
                 }
             }
@@ -309,7 +329,7 @@ export component ReplyItem inherits Rectangle {
 
         // 正文与下面几行对齐头像右侧（基线 padding-left 44）。
         VerticalLayout {
-            padding-left: 44px;
+            padding-left: 46px;
             spacing: 6px;
 
             if item.vote != "": Text {
@@ -322,7 +342,7 @@ export component ReplyItem inherits Rectangle {
             ReplyText {
                 media-viewport: root.media-viewport;
                 spans: item.message;
-                font-size: 14px;
+                font-size: 15px;
                 // 只有根评论列表折叠（基线 `replyLevel == 1`）。
                 max-lines: root.list == 0 && !item.expanded ? ReplyFeed.max-lines : 0;
                 // 截断时最后一行以「…查看更多」收尾（#718）。
@@ -389,15 +409,20 @@ export component ReplyItem inherits Rectangle {
             }
 
             if show-previews && (item.previews.length > 0 || item.more != ""): Rectangle {
-                border-radius: 6px;
-                background: Theme.surface-container-low;
+                // 楼中楼预览（#769 设计稿）：一块浅底，名字用强调色由 Rust 的
+                // 片段样式给，末行「共 N 条回复 ›」。
+                border-radius: 12px;
+                background: Design.hover;
                 VerticalLayout {
-                    padding: 8px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
                     spacing: 4px;
                     for p in item.previews: ReplyText {
                 media-viewport: root.media-viewport;
                         spans: p.text;
-                        font-size: 14px;
+                        font-size: 13px;
                         max-lines: 2;
                         // 基线楼中楼预览 `TextEllipsis.rich`（#718）。
                         ellipsis: true;
@@ -406,9 +431,10 @@ export component ReplyItem inherits Rectangle {
                         }
                     }
                     if item.more != "": Text {
-                        text: item.more;
-                        color: Theme.primary;
-                        font-size: 12px;
+                        text: item.more + " ›";
+                        color: Design.accent;
+                        font-size: 13px;
+                        font-weight: 500;
                         more-touch := TouchArea {
                             mouse-cursor: pointer;
                             clicked => {
@@ -497,21 +523,27 @@ component State inherits Rectangle {
     }
 }
 
+// 排序分段的一格（#769 设计稿）：选中是轨道里的白色胶囊。
 component SortChip inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
     callback clicked();
-    width: label.preferred-width + 20px;
+    width: label.preferred-width + 24px;
     height: 28px;
     border-radius: 14px;
-    background: selected ? Theme.secondary-container : transparent;
+    background: root.selected ? Design.panel : transparent;
+    drop-shadow-color: root.selected ? Design.glass-shadow : transparent;
+    drop-shadow-blur: 4px;
+    animate background { duration: Motion.press; }
     label := Text {
         text: root.text;
-        color: selected ? Theme.on-secondary-container : Theme.outline;
+        color: root.selected ? Design.text-primary : Design.text-secondary;
         font-size: 13px;
+        font-weight: root.selected ? 600 : 400;
     }
 
     TouchArea {
+        mouse-cursor: pointer;
         clicked => {
             root.clicked();
         }
@@ -521,13 +553,13 @@ component SortChip inherits Rectangle {
 export component ReplySortBar inherits HorizontalLayout {
     padding-left: 12px;
     padding-right: 12px;
-    height: 44px;
+    height: 48px;
     spacing: 4px;
     alignment: start;
     Text {
         text: ReplyFeed.hot ? "热门评论" : "最新评论";
-        color: Theme.on-surface;
-        font-size: 14px;
+        color: Design.text-primary;
+        font-size: 15px;
         font-weight: 600;
         vertical-alignment: center;
     }
@@ -536,23 +568,33 @@ export component ReplySortBar inherits HorizontalLayout {
         horizontal-stretch: 1;
     }
 
-    SortChip {
+    // 排序：轨道 + 两格（#769 设计稿的分段胶囊）。
+    Rectangle {
         y: (parent.height - self.height) / 2;
-        text: "按热度";
-        selected: ReplyFeed.hot;
-        clicked => {
-            ReplyFeed.hot = true;
-            ReplyFeed.set-hot(true);
-        }
-    }
+        width: seg.preferred-width;
+        height: 34px;
+        border-radius: 17px;
+        background: Design.pressed;
+        seg := HorizontalLayout {
+            padding: 3px;
+            spacing: 0px;
+            SortChip {
+                text: "按热度";
+                selected: ReplyFeed.hot;
+                clicked => {
+                    ReplyFeed.hot = true;
+                    ReplyFeed.set-hot(true);
+                }
+            }
 
-    SortChip {
-        y: (parent.height - self.height) / 2;
-        text: "按时间";
-        selected: !ReplyFeed.hot;
-        clicked => {
-            ReplyFeed.hot = false;
-            ReplyFeed.set-hot(false);
+            SortChip {
+                text: "按时间";
+                selected: !ReplyFeed.hot;
+                clicked => {
+                    ReplyFeed.hot = false;
+                    ReplyFeed.set-hot(false);
+                }
+            }
         }
     }
 }
@@ -561,18 +603,24 @@ export component ReplySortBar inherits HorizontalLayout {
 // 的播放区、标签与评论共用一条滚动（基线同）。翻页由外面按滚动位置调。
 export component ReplyList inherits VerticalLayout {
     in property <bool> show-sort: true;
+    // 列表头的「发一条友善的评论」。详情页手机档改成底部浮动输入条（#769），
+    // 那里传 false。
+    in property <bool> show-compose: true;
+    // 楼中楼在列表里原地展开（动态详情等照旧）。详情页改成底部面板 / 侧栏
+    // （#769，见 `ReplyThreadBody`），那里传 false，根列表一直留着。
+    in property <bool> thread-inline: true;
     in property <MediaViewport> media-viewport;
     // 摆它的页面，与 `ReplyFeed.host` 相同时才建列表（#782）。
     in property <string> host;
     property <bool> owned: ReplyFeed.host == root.host;
     alignment: start;
 
-    if owned && !ReplyFeed.thread-open: VerticalLayout {
+    if owned && (!ReplyFeed.thread-open || !root.thread-inline): VerticalLayout {
         alignment: start;
         if root.show-sort: ReplySortBar { }
 
         // 发评论入口（基线是右下角的悬浮按钮；这里跟着列表走，放在表头下）。
-        Rectangle {
+        if root.show-compose: Rectangle {
             height: 48px;
             Rectangle {
                 x: 12px;
@@ -613,6 +661,7 @@ export component ReplyList inherits VerticalLayout {
             item: item;
             list: 0;
             index: i;
+            divider: i > 0;
             open-thread => {
                 ReplyFeed.open-thread(i);
             }
@@ -627,7 +676,7 @@ export component ReplyList inherits VerticalLayout {
         }
     }
 
-    if owned && ReplyFeed.thread-open: VerticalLayout {
+    if owned && ReplyFeed.thread-open && root.thread-inline: VerticalLayout {
         alignment: start;
         HorizontalLayout {
             padding-left: 4px;
@@ -686,7 +735,77 @@ export component ReplyList inherits VerticalLayout {
             item: item;
             list: 1;
             index: i;
+            divider: i > 0;
             show-previews: false;
+        }
+
+        if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-items.length > 0: Footer {
+            phase: ReplyFeed.thread-footer;
+            error: ReplyFeed.thread-footer-error;
+            retry => {
+                ReplyFeed.thread-more();
+            }
+        }
+    }
+}
+
+// 楼中楼正文（#769 详情页设计稿）：楼主一条（浅强调底）、「相关回复 N」、回复
+// 列表与页脚，自己滚、滚到底附近自己取下一页。详情页把它放进底部面板（手机，
+// 拖动跟手）或右侧侧栏（桌面），列表本身不管外壳。
+export component ReplyThreadBody inherits Flickable {
+    in property <MediaViewport> media-viewport;
+    content-height: col.preferred-height;
+    changed content-y => {
+        if -self.content-y + self.height + 240px >= self.content-height
+            && ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-footer == FooterPhase.idle {
+            ReplyFeed.thread-more();
+        }
+    }
+    col := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        Rectangle {
+            background: Design.accent.with-alpha(0.06);
+            VerticalLayout {
+                ReplyItem {
+                    media-viewport: root.media-viewport;
+                    item: ReplyFeed.thread-root;
+                    list: 2;
+                    show-previews: false;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            height: 44px;
+            Text {
+                text: ReplyFeed.thread-items.length > 0 ? "相关回复" : "";
+                color: Design.text-primary;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+
+        if ReplyFeed.thread-phase != FeedPhase.ready || ReplyFeed.thread-items.length == 0: State {
+            phase: ReplyFeed.thread-phase;
+            error: ReplyFeed.thread-error;
+            empty: ReplyFeed.thread-items.length == 0;
+            empty-text: "还没有回复";
+            retry => {
+                ReplyFeed.open-thread(-1);
+            }
+        }
+
+        for item[i] in ReplyFeed.thread-items: ReplyItem {
+            media-viewport: root.media-viewport;
+            item: item;
+            list: 1;
+            index: i;
+            show-previews: false;
+            divider: i > 0;
         }
 
         if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-items.length > 0: Footer {

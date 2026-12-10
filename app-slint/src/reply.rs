@@ -535,6 +535,19 @@ fn close_thread() {
     with_state(close_thread_in);
 }
 
+/// 返回键先关楼中楼（#769 详情页起楼中楼是叠在页面上的面板 / 侧栏，
+/// 返回应当关面板而不是退出整页）。关了返回 true。
+pub fn close_top() -> bool {
+    with_state(|s| {
+        if s.thread.is_none() {
+            return false;
+        }
+        close_thread_in(s);
+        true
+    })
+    .unwrap_or(false)
+}
+
 fn close_thread_in(s: &mut State) {
     s.thread = None;
     s.thread_generation += 1;

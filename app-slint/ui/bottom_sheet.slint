@@ -1,6 +1,6 @@
 // 以窗口坐标识别拖动，面板移动时不影响手势坐标。同一条触屏手势先在
 // 面板、列表间分配距离，再按位置和松手速度停靠。
-import { Design } from "design.slint";
+import { Design, Motion } from "design.slint";
 import { Theme } from "theme.slint";
 
 export component BottomSheet inherits Rectangle {
@@ -68,7 +68,21 @@ export component BottomSheet inherits Rectangle {
     // 以每 100ms 的移动量记速度，投影到松手后的短距离。
     property <length> projected-delta;
     property <length> displayed-height: root.tracking ? root.live-height : root.settled-height;
-    animate displayed-height { duration: root.tracking ? 0ms : 180ms; easing: ease-out; }
+    // 拖动中 0 ms（跟手）；松手后按剩余距离定时长（`settle-time`，见
+    // `finish-drag`）；点遮罩 / 把手关闭走退场时长。进场走 `Motion.enter`。
+    property <duration> settle-time: Motion.enter;
+    animate displayed-height {
+        duration: root.tracking ? 0ms : root.settle-time;
+        easing: root.stop == 0 ? Motion.exit-ease : Motion.enter-ease;
+    }
+    // 关闭都先落到 0 再拆（`stop == 0` 时下面的计时器到点才 `dismiss`），
+    // 原先点遮罩 / 把手是直接拆掉、没有退场。
+    public function close() {
+        if root.stop != 0 {
+            root.settle-time = Motion.exit;
+            root.stop = 0;
+        }
+    }
 
     function press-in-header(y: length) -> bool {
         return y >= card.y && y < card.y + root.drag-header-height;
@@ -128,12 +142,14 @@ export component BottomSheet inherits Rectangle {
         } else {
             root.stop = 1;
         }
+        let target = root.stop == 0 ? 0px : root.stop == 1 ? root.initial : root.full;
+        root.settle-time = Motion.settle(abs(target - root.live-height) / max(1px, root.full));
         root.tracking = false;
     }
 
     Timer {
-        interval: 180ms;
-        running: root.stop == 0;
+        interval: max(1ms, root.settle-time);
+        running: root.stop == 0 && !root.tracking;
         triggered => {
             self.running = false;
             root.dismiss();
@@ -144,9 +160,7 @@ export component BottomSheet inherits Rectangle {
         background: root.scrim.with-alpha(root.scrim.alpha * clamp(root.displayed-height / max(1px, root.initial), 0, 1));
         TouchArea {
             clicked => {
-                if root.stop != 0 {
-                    root.dismiss();
-                }
+                root.close();
             }
         }
     }
@@ -202,7 +216,7 @@ export component BottomSheet inherits Rectangle {
                 }
                 TouchArea {
                     mouse-cursor: pointer;
-                    clicked => { root.dismiss(); }
+                    clicked => { root.close(); }
                 }
             }
 

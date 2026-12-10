@@ -16,14 +16,14 @@
 // 按初值算过，动画就没有起点；计时器保证先按「未进场」画一帧。放在子元素
 // 上，也不会和派生组件自己的 `init` 冲突。`Design.reduce-motion` 时直接到位。
 
-import { Design } from "design.slint";
+import { Design, Motion } from "design.slint";
 
 export component FadeIn inherits Rectangle {
     property <bool> entered;
     opacity: root.entered ? 1 : 0;
     animate opacity {
-        duration: Design.reduce-motion ? 0ms : 160ms;
-        easing: ease-out;
+        duration: Motion.dialog-enter;
+        easing: Motion.enter-ease;
     }
 
     Timer {
@@ -38,12 +38,12 @@ export component FadeIn inherits Rectangle {
 export component PopIn inherits Rectangle {
     property <bool> entered;
     opacity: root.entered ? 1 : 0;
-    transform-scale-x: root.entered ? 1 : 0.94;
-    transform-scale-y: root.entered ? 1 : 0.94;
+    transform-scale-x: root.entered ? 1 : 0.92;
+    transform-scale-y: root.entered ? 1 : 0.92;
     transform-origin: { x: self.width / 2, y: 0px };
     animate opacity, transform-scale-x, transform-scale-y {
-        duration: Design.reduce-motion ? 0ms : 140ms;
-        easing: ease-out;
+        duration: Motion.pop-enter;
+        easing: Motion.enter-ease;
     }
 
     Timer {

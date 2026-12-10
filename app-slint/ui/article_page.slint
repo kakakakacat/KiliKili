@@ -640,6 +640,12 @@ component MenuItem inherits Rectangle {
 
 export component ArticlePage inherits Rectangle {
     callback back();
+    // 露出时认领评论区（#782，见 `ReplyFeed.host`）。
+    changed visible => {
+        if self.visible {
+            ReplyFeed.host = "article";
+        }
+    }
     background: Theme.surface;
     property <bool> wide: root.width >= 600px && root.width > root.height;
     property <length> pad: max(root.width / 2 - 240px, 0px);
@@ -746,7 +752,8 @@ export component ArticlePage inherits Rectangle {
                             }
                         }
 
-                        ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
+                        // 宽窄两套布局都常驻，评论只建当前那套（#782）。
+                        if !root.wide: ReplyList { host: "article"; media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
 
                         Rectangle {
                             height: 64px;
@@ -797,7 +804,7 @@ export component ArticlePage inherits Rectangle {
                     side-content := VerticalLayout {
                         width: side.width;
                         alignment: start;
-                        ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && wide, side.absolute-position.x, side.absolute-position.y, side.visible-width, side.visible-height); }
+                        if root.wide: ReplyList { host: "article"; media-viewport: MediaAnimation.clip-area(root.visible && wide, side.absolute-position.x, side.absolute-position.y, side.visible-width, side.visible-height); }
 
                         Rectangle {
                             height: 64px;

@@ -1297,6 +1297,12 @@ component Tabs inherits Rectangle {
 
 export component DetailPage inherits Rectangle {
     callback back();
+    // 露出时认领评论区（#782，见 `ReplyFeed.host`）。
+    changed visible => {
+        if self.visible {
+            ReplyFeed.host = "video";
+        }
+    }
     // 桌面顶栏的搜索框与头像（设计稿 Watch / Desktop）。
     callback search();
     callback mine();
@@ -1545,7 +1551,8 @@ export component DetailPage inherits Rectangle {
                                     if root.tab == 0: Intro {
                                         padding-top: 4px;
                                     }
-                                    if root.tab == 1: ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); }
+                                    // 宽窄两套布局都常驻，评论只建当前那套（#782）。
+                                    if root.tab == 1 && wide: ReplyList { host: "video"; media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); }
                                 }
                             }
 
@@ -1646,7 +1653,7 @@ export component DetailPage inherits Rectangle {
                                         compact: true;
                                         padding-bottom: 32px;
                                     }
-                                    if root.tab == 1: ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
+                                    if root.tab == 1 && !wide: ReplyList { host: "video"; media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
                                 }
                             }
                         }

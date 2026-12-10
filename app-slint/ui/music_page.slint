@@ -433,6 +433,12 @@ component BarButton inherits Rectangle {
 // 音乐详情（基线 `MusicDetailPage`）。
 export component MusicDetailPage inherits Rectangle {
     callback back();
+    // 露出时认领评论区（#782，见 `ReplyFeed.host`）。
+    changed visible => {
+        if self.visible {
+            ReplyFeed.host = "music";
+        }
+    }
     background: Theme.surface;
     // 基线 `Grid.smallCardWidth * 2` 左右的单栏。
     property <length> col-w: min(root.width, 640px);
@@ -501,7 +507,7 @@ export component MusicDetailPage inherits Rectangle {
                         spacing: 8px;
                         InfoCard { }
                         if MusicFeed.has-chart: HeatChart { }
-                        ReplyList { media-viewport: MediaAnimation.clip-area(root.visible && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height); }
+                        ReplyList { host: "music"; media-viewport: MediaAnimation.clip-area(root.visible && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height); }
                         Rectangle {
                             height: 64px;
                         }

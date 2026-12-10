@@ -189,7 +189,12 @@ component AccountCard inherits Rectangle {
     in property <bool> compact;
     property <length> face: root.compact ? 76px : 92px;
     property <length> tx: root.compact ? 104px : 125px;
-    height: root.compact ? 126px : 162px;
+    // 昵称行能占到右上图标左边为止；图标多（评论记录 + 无痕 + 切换 + 设置）、
+    // 卡又窄时（320 宽的小屏只剩约 20）昵称挪到图标下面一行，数字跟着下移
+    // （#757 第 39 项：原先按图标占 130 估，昵称被挤成「…」、等级徽章压到图标上）。
+    property <length> room: icons.x - root.tx - 4px;
+    property <bool> drop: root.room < 96px;
+    height: root.compact ? (root.drop ? 140px : 126px) : (root.drop ? 176px : 162px);
     border-radius: 16px;
     background: Design.account-card;
 
@@ -229,8 +234,8 @@ component AccountCard inherits Rectangle {
     // 昵称 + 徽章（年度大会员昵称用强调色，基线 `vipType == 2` 染大会员粉）。
     HorizontalLayout {
         x: root.tx;
-        y: root.compact ? 24px : 38px;
-        width: min(self.preferred-width, root.width - root.tx - (root.compact ? 130px : 70px));
+        y: root.drop ? 52px : root.compact ? 24px : 38px;
+        width: min(self.preferred-width, root.drop ? root.width - root.tx - 14px : root.room);
         height: 28px;
         spacing: 8px;
         name := Text {
@@ -256,7 +261,7 @@ component AccountCard inherits Rectangle {
 
     HorizontalLayout {
         x: root.tx;
-        y: root.compact ? 69px : 87px;
+        y: root.drop ? (root.compact ? 90px : 101px) : root.compact ? 69px : 87px;
         width: self.preferred-width;
         height: 34px;
         spacing: 6px;
@@ -286,7 +291,7 @@ component AccountCard inherits Rectangle {
     }
 
     // 右上角：（评论记录）无痕，手机再加切换账号与设置（稿：图标 20，x w-70 / w-35）。
-    HorizontalLayout {
+    icons := HorizontalLayout {
         x: parent.width - self.width - 5px;
         y: 10px;
         width: self.preferred-width;

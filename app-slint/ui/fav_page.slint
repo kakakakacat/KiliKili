@@ -938,11 +938,15 @@ component GuestTile inherits Rectangle {
         padding-bottom: root.compact ? 14px : 20px;
         spacing: 8px;
         alignment: start;
-        Image {
-            width: root.compact ? 22px : 24px;
-            height: self.width;
-            source: root.icon;
-            colorize: root.tint;
+        // 图标包一层：定宽的子元素会把 VerticalLayout 的最大宽锁死，卡片就拉不开。
+        HorizontalLayout {
+            alignment: start;
+            Image {
+                width: root.compact ? 22px : 24px;
+                height: self.width;
+                source: root.icon;
+                colorize: root.tint;
+            }
         }
 
         Text {
@@ -997,6 +1001,11 @@ component FavGuest inherits Flickable {
     callback home();
     callback offline();
     property <length> inner-w: min(self.width - 2 * root.margin, 1040px);
+    // 插画与按钮按可用宽度推（稿里的 168 / 300、208 / 200 是参考宽度下的值）。
+    // 手机：卡片内宽的一半左右，夹在 140–220；桌面：内容宽的 29%，夹在 220–320。
+    property <length> art-w: root.compact ? clamp((root.inner-w - 48px) * 0.55, 140px, 220px) : clamp(root.inner-w * 0.29, 220px, 320px);
+    property <length> art-h: root.art-w * 142 / 168;
+    property <length> btn-w: root.compact ? min(208px, root.inner-w - 48px) : 200px;
     content-height: body.preferred-height + root.bottom-reserve;
     body := VerticalLayout {
         x: (root.width - root.inner-w) / 2;
@@ -1019,8 +1028,8 @@ component FavGuest inherits Flickable {
                 HorizontalLayout {
                     alignment: center;
                     Rectangle {
-                        width: 168px;
-                        height: 142px;
+                        width: root.art-w;
+                        height: root.art-h;
                         border-radius: 12px;
                         clip: true;
                         Image {
@@ -1054,7 +1063,7 @@ component FavGuest inherits Flickable {
                 HorizontalLayout {
                     alignment: center;
                     AccentButton {
-                        width: 208px;
+                        width: root.btn-w;
                         height: 48px;
                         text: "登录";
                         clicked => {
@@ -1085,8 +1094,8 @@ component FavGuest inherits Flickable {
                 padding-right: 64px;
                 spacing: 56px;
                 Rectangle {
-                    width: 300px;
-                    height: 254px;
+                    width: root.art-w;
+                    height: root.art-h;
                     border-radius: 16px;
                     clip: true;
                     Image {
@@ -1120,7 +1129,7 @@ component FavGuest inherits Flickable {
                         alignment: start;
                         spacing: 12px;
                         AccentButton {
-                            width: 200px;
+                            width: root.btn-w;
                             height: 48px;
                             text: "登录";
                             clicked => {

@@ -4,26 +4,86 @@
   "concept": "none: dynamic-favorites-profile.jpg only shows the signed-in favorites page; this state follows the owner-approved canvas mockup (2026-12-10, \"KiliKili 收藏页 · 未登录态设计稿\")",
   "direction": "inherited: design/ui/DESIGN.md; pattern inherited from DynGuest (dyn_page.slint)",
   "assets": [
-    {"file": "app-slint/ui/icons/guest_artwork.jpg", "source": "inherited (DynGuest)"},
-    {"file": "app-slint/ui/icons/dm_folder.svg", "source": "new, original line icon in the dm_* family (24 grid, stroke 1.7)"},
-    {"file": "app-slint/ui/icons/dm_tv.svg", "source": "new, original line icon in the dm_* family (24 grid, stroke 1.7)"},
-    {"file": "app-slint/ui/icons/dm_bookmark.svg / dm_download.svg / dm_chevron.svg", "source": "inherited"}
+    {
+      "file": "app-slint/ui/icons/guest_artwork.jpg",
+      "source": "inherited (DynGuest)"
+    },
+    {
+      "file": "app-slint/ui/icons/dm_folder.svg",
+      "source": "new, original line icon in the dm_* family (24 grid, stroke 1.7)"
+    },
+    {
+      "file": "app-slint/ui/icons/dm_tv.svg",
+      "source": "new, original line icon in the dm_* family (24 grid, stroke 1.7)"
+    },
+    {
+      "file": "app-slint/ui/icons/dm_bookmark.svg / dm_download.svg / dm_chevron.svg",
+      "source": "inherited"
+    }
   ],
   "compact": {
-    "hero": {"padding": "24 / 24 / 16", "radius": "Design.glass-radius (20)", "art": "168x142 r12", "title": "22/700", "body": "14 secondary, 2 lines", "button": "AccentButton 208x48", "link": "44 high", "source": "approved mockup"},
-    "tiles": {"columns": 3, "gap": 10, "radius": 16, "padding": "14 / 12", "icon": 22, "source": "approved mockup"},
-    "offline_row": {"height": 56, "radius": 16, "source": "approved mockup"},
-    "gaps": {"section": 20, "source": "approved mockup"}
+    "hero": {
+      "padding": "24 / 24 / 16",
+      "radius": "Design.glass-radius (20)",
+      "art": "width clamp((inner-48)*0.55, 140, 220), height x142/168 (168x142 at the 390 reference), r12",
+      "title": "22/700",
+      "body": "14 secondary, 2 lines",
+      "button": "AccentButton min(208, inner-48) x 48",
+      "link": "44 high",
+      "source": "approved mockup"
+    },
+    "tiles": {
+      "columns": 3,
+      "gap": 10,
+      "radius": 16,
+      "padding": "14 / 12",
+      "icon": 22,
+      "source": "approved mockup"
+    },
+    "offline_row": {
+      "height": 56,
+      "radius": 16,
+      "source": "approved mockup"
+    },
+    "gaps": {
+      "section": 20,
+      "source": "approved mockup"
+    }
   },
   "desktop": {
-    "content_max_width": {"value": 1040, "source": "approved mockup"},
-    "hero": {"layout": "row", "padding": "48 / 64", "gap": 56, "art": "300x254 r16", "title": "30/700", "body": "16 secondary", "button": "200x48", "radius": 24, "source": "approved mockup"},
-    "tiles": {"columns": 4, "gap": 16, "radius": 18, "padding": 20, "fourth": "offline cache, tappable", "source": "approved mockup"}
+    "content_max_width": {
+      "value": 1040,
+      "source": "approved mockup"
+    },
+    "hero": {
+      "layout": "row",
+      "padding": "48 / 64",
+      "gap": 56,
+      "art": "width clamp(inner*0.29, 220, 320), height x142/168 (300x254 at the 1040 reference), r16",
+      "title": "30/700",
+      "body": "16 secondary",
+      "button": "200x48",
+      "radius": 24,
+      "source": "approved mockup"
+    },
+    "tiles": {
+      "columns": 4,
+      "gap": 16,
+      "radius": 18,
+      "padding": 20,
+      "fourth": "offline cache, tappable",
+      "source": "approved mockup"
+    }
   },
   "states": {
     "guest_source": "DynFeed.logged-in (pushed from the account session at startup); Mine.logged-in rejected because it waits for user info",
     "after_login": "fav::account_changed reloads folders (called from mine::account_changed)",
     "dark": "same tokens (glass-surface / glass-edge / text-*), mockup shows the mapping; not separately approved"
   },
-  "motion": "none added"
+  "motion": "none added",
+  "sizing": "derived from available width (owner 2026-12-10: no hard-coded sizes); inner = min(width - 2*margin, 1040)",
+  "known_gaps": [
+    "dark theme: artwork is a light JPEG (same as DynGuest), not dimmed",
+    "'、' renders as a middle dot with the CJK JP fallback font on Linux desktop (global font issue)"
+  ]
 }

@@ -1,97 +1,18 @@
-// 弹幕叠加层（#380）。放哪一轨、何时出现、速度多少、何时消失全由 Rust
-// （`bili_danmaku::layout`）算好，这里只按「起点 − (时钟 − 出现时刻) × 速度」
-// 做匀速运动。时钟是视频进度（毫秒），暂停时 Rust 不推进它，弹幕自然停住。
-
-export struct DanmakuItem {
-    text: string,
-    // 合并条数角标，如 "(3)"；没有合并时为空。
-    badge: string,
-    color: color,
-    // 出现时刻的左边位置与顶边（逻辑像素）。
-    x: length,
-    y: length,
-    // 向左的速度：像素 / 视频毫秒。静态弹幕为 0。
-    speed: float,
-    // 出现时刻（视频毫秒）。
-    start: float,
-    // 自己发的（#766）：画一圈绿框（基线 canvas_danmaku `selfSend` 的描边框，
-    // 色 #4CAF50，线宽跟弹幕描边，描边为 0 时是一像素细线；左右各让 2px）。
-    self-send: bool,
-}
+// 弹幕的 Slint 一侧（#380）：只剩开关、发弹幕入口与叠加层尺寸。
+//
+// 弹幕本身不再是 Slint 元素（#789，ADR-017 决策二）：放哪一轨、何时出现、
+// 速度、何时消失由 Rust（`bili_danmaku::layout`）算，画由播放出帧流水线
+// 在视频纹理里做（`src/player/danmaku_gl.rs`），这里没有元素，也没有时钟。
 
 export global Danmaku {
     // ---- Rust 写入 ----
-    in property <[DanmakuItem]> items;
-    // 视频进度（毫秒），播放时 Rust 按帧推进。
-    in property <float> clock;
     in property <bool> enabled: true;
-    in property <length> font-size: 21px;
-    in property <int> font-weight: 700;
-    // 默认不描边（#757）；宽度为 0 时描边色也置透明，免得渲染器画出细边。
-    in property <length> stroke-width: 0px;
 
     // ---- 意图 ----
     callback toggle();
     // 播放器顶栏「发弹幕」与回车（#766）：打开发弹幕面板（danmaku_send.slint）。
     callback send();
-    // 叠加层的逻辑尺寸（轨道数与滚动距离按它算）。
+    // 叠加层（播放器可见区域）的逻辑尺寸，轨道数与滚动距离按它算。由
+    // `player.slint` 报。
     callback view-resized(length, length);
-}
-
-export component DanmakuLayer inherits Rectangle {
-    clip: true;
-
-    function report() {
-        Danmaku.view-resized(self.width, self.height);
-    }
-    init => {
-        report();
-    }
-    changed width => {
-        report();
-    }
-    changed height => {
-        report();
-    }
-
-    if Danmaku.enabled: Rectangle {
-        // 外面一层只为自己发的那圈框（#766）：HorizontalLayout 自己画不了边框。
-        // 普通弹幕框宽为 0、不让位，与原来逐像素一致。
-        for item in Danmaku.items: Rectangle {
-            x: item.x - (Danmaku.clock - item.start) * item.speed * 1px;
-            y: item.y;
-            // 不给尺寸就会撑满父级，文字再竖直居中，整排弹幕掉到中间。
-            width: row.preferred-width;
-            height: row.preferred-height;
-            border-width: item.self-send ? max(1px, Danmaku.stroke-width) : 0;
-            border-color: item.self-send ? #4CAF50 : transparent;
-            row := HorizontalLayout {
-                x: 0;
-                y: 0;
-                spacing: 0;
-                padding-left: item.self-send ? 2px : 0;
-                padding-right: item.self-send ? 2px : 0;
-                if item.badge != "": Text {
-                    text: item.badge;
-                    color: item.color;
-                    font-size: Danmaku.font-size * 0.6;
-                    font-weight: Danmaku.font-weight;
-                    stroke: Danmaku.stroke-width > 0 ? black : transparent;
-                    stroke-width: Danmaku.stroke-width;
-                    stroke-style: outside;
-                    vertical-alignment: bottom;
-                }
-                Text {
-                    text: item.text;
-                    color: item.color;
-                    font-size: Danmaku.font-size;
-                    font-weight: Danmaku.font-weight;
-                    stroke: Danmaku.stroke-width > 0 ? black : transparent;
-                    stroke-width: Danmaku.stroke-width;
-                    stroke-style: outside;
-                    vertical-alignment: center;
-                }
-            }
-        }
-    }
 }

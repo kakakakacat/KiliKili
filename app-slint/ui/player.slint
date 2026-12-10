@@ -7,7 +7,7 @@
 // 即可，离开页面时调 `Player.close()`。
 
 import { Slider } from "std-widgets.slint";
-import { Danmaku, DanmakuLayer } from "danmaku.slint";
+import { Danmaku } from "danmaku.slint";
 import { Cast } from "cast.slint";
 import { Sponsor, SponsorMarks, SponsorPrompts, SponsorList, SponsorPost } from "sponsor.slint";
 import { Episodes, EpisodePanel } from "episodes.slint";
@@ -321,12 +321,17 @@ export component VideoPlayer inherits Rectangle {
 
     function report-size() {
         Player.surface-resized(self.width / 1px, self.surface-height / 1px);
+        // 弹幕叠加层就是播放器可见的这一块（#789 前是 `DanmakuLayer` 自己报）。
+        Danmaku.view-resized(self.width, self.height);
     }
     init => {
         report-size();
         keys.focus();
     }
     changed width => {
+        report-size();
+    }
+    changed height => {
         report-size();
     }
     changed surface-height => {
@@ -342,11 +347,8 @@ export component VideoPlayer inherits Rectangle {
         image-fit: fill;
     }
 
-    // 弹幕在画面之上、控制层之下；不吃点击（DanmakuLayer 里没有 TouchArea）。
-    if Player.phase == PlayerPhase.ready && !Player.pip-hide-danmaku: DanmakuLayer {
-        width: 100%;
-        height: 100%;
-    }
+    // 弹幕画在上面这张纹理里（#789，`src/player/danmaku_gl.rs`），在画面之上、
+    // 控制层之下，不吃点击；显示条件（就绪、画中画没要求藏弹幕）也在那边判。
 
     // 触屏档没有悬停：点一下出现、再点一下消失（#757 第 6 项）。不再自动
     // 收起，暂停时也不强制常显——原先这两条让「再点一下」时常不灵：暂停时

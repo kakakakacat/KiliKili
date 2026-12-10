@@ -195,6 +195,7 @@ mod cast;
 mod covers;
 mod credentials;
 mod danmaku;
+mod danmaku_overlay;
 mod danmaku_send;
 mod detail;
 mod disk_cache;

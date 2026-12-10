@@ -11,6 +11,9 @@
 //! - 三张常驻的零拷贝目标轮换：每帧换一张，`Image` 属性必然变化，Slint 不会
 //!   以为画面没变；也不会写进 GPU 可能还在采样的那一张。
 //! - 每一帧顺手送进画中画的显示层（SPIKE-004 §3）。
+//! - 弹幕显示时（#789）视频先画进一张普通 GL 纹理当底图（[`VideoSurface::draw_base`]），
+//!   再由 `danmaku_gl` 把底图连同弹幕合成进上面的目标。底图建在同一个
+//!   EAGLContext 上，用 glow 管。
 
 // Metal / CoreVideo 的对象只能经 FFI 拿；调用点全部在 UI（主）线程上。
 #![allow(unsafe_code)]
@@ -22,6 +25,7 @@ use objc2::runtime::ProtocolObject;
 use objc2_metal::{MTLDevice, MTLTexture, MTLTextureType};
 use slint::wgpu_30::wgpu;
 
+use super::danmaku_gl::Base;
 use super::mpv::MpvRender;
 use crate::ios_host as host;
 
@@ -40,6 +44,9 @@ pub struct VideoSurface {
     targets: Vec<Target>,
     size: (u32, u32),
     next: usize,
+    /// 底图用的 glow 函数表（同一个 EAGLContext），第一次要底图时建。
+    gl: Option<glow::Context>,
+    base: Option<Base>,
 }
 
 /// mpv 的 `get_proc_address`：OpenGLES.framework 已链进来，dlsym 找得到。
@@ -70,6 +77,8 @@ impl VideoSurface {
             targets: Vec::new(),
             size: (0, 0),
             next: 0,
+            gl: None,
+            base: None,
         })
     }
 
@@ -113,6 +122,49 @@ impl VideoSurface {
         let image = target.image.clone();
         self.next = self.next.wrapping_add(1);
         Ok(image)
+    }
+
+    /// 让 `paint` 往底图的 FBO 里画（#789）。形状同 `gl.rs`。
+    pub fn draw_base(
+        &mut self,
+        width: u32,
+        height: u32,
+        paint: impl FnOnce(i32) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !self.make_current() {
+            return Err("mpv 的 EAGLContext 设不成当前".to_owned());
+        }
+        let w = c_int::try_from(width).map_err(|e| e.to_string())?;
+        let h = c_int::try_from(height).map_err(|e| e.to_string())?;
+        // SAFETY: EAGLContext 是当前的；`loader` 解析的就是它的函数。
+        let gl = self.gl.get_or_insert_with(|| unsafe {
+            glow::Context::from_loader_function_cstr(|n| loader(n))
+        });
+        if self.base.as_ref().is_none_or(|b| b.size != (width, height)) {
+            // SAFETY: 同上。这个上下文只有 mpv、插帧与弹幕在用，不用存还绑定。
+            let fresh = unsafe { Base::new(gl, w, h) }?;
+            if let Some(old) = self.base.replace(fresh) {
+                // SAFETY: 同上；旧底图由本结构创建。
+                unsafe { old.delete(gl) };
+            }
+        }
+        let Some(fbo) = self.base.as_ref().map(|b| b.fbo) else {
+            return Err("底图没建起来".to_owned());
+        };
+        paint(i32::try_from(fbo.0.get()).unwrap_or(0))
+    }
+
+    /// 底图的纹理（还没画过时 `None`）。
+    pub fn base_texture(&self) -> Option<glow::NativeTexture> {
+        self.base.as_ref().map(|b| b.texture)
+    }
+
+    /// 弹幕不显示了：底图用不着，释放（上下文已由调用方设为当前）。
+    pub fn drop_base(&mut self) {
+        if let (Some(old), Some(gl)) = (self.base.take(), self.gl.as_ref()) {
+            // SAFETY: 见函数文档；底图由本结构创建。
+            unsafe { old.delete(gl) };
+        }
     }
 
     /// 在 mpv 的 EAGLContext 上跑 `f`（插帧的 GPU 侧 #219 也建在这个上下文里）。
@@ -237,6 +289,7 @@ impl Drop for VideoSurface {
     fn drop(&mut self) {
         if self.make_current() {
             self.free_targets();
+            self.drop_base();
         }
     }
 }

@@ -1719,9 +1719,13 @@ export component DetailPage inherits Rectangle {
                         root.back();
                     }
                 }
-                show-more: !root.top-bar-shown && !Player.fullscreen;
-                more => {
-                    player-menu.show();
+                more-items: !root.top-bar-shown && !Player.fullscreen ? ["缓存", "刷新"] : [];
+                more-item(i) => {
+                    if i == 0 {
+                        DetailFeed.download();
+                    } else {
+                        DetailFeed.refresh();
+                    }
                 }
                 listen-audio => {
                     DetailFeed.listen-audio();
@@ -1780,14 +1784,6 @@ export component DetailPage inherits Rectangle {
                         icon: @image-url("icons/player_play.svg");
                         clicked => { Player.toggle-pause(); }
                     }
-                }
-            }
-
-            player-menu := DetailMoreMenu {
-                x: body.width - self.width - 8px;
-                y: 48px;
-                refresh => {
-                    DetailFeed.refresh();
                 }
             }
 

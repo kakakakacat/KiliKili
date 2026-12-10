@@ -358,6 +358,16 @@ export component AppWindow inherits Window {
     in property <bool> window-fullscreen;
     callback toggle-window-fullscreen();
 
+    // 状态栏图标用浅色（底下是深色）还是深色（#757 第 34 项）：详情页沉浸时
+    // 看那一条的底色，其余跟主题，同基线 `statusBarIconBrightness`。Rust
+    //（src/system_ui.rs）启动时读一次、之后随 `status-bar-icons` 交给系统。
+    out property <bool> status-bar-light-icons: page == 5 && detail-page.immersive-top
+        ? detail-page.immersive-fade < 0.5 : Theme.dark;
+    callback status-bar-icons(bool);
+    changed status-bar-light-icons => {
+        root.status-bar-icons(self.status-bar-light-icons);
+    }
+
     // 主题档位落到 std-widgets 的调色板上（src/theme.rs 调）。`Palette` 只能
     // 在 .slint 里写，所以包一层。
     public function set-color-scheme(scheme: ColorScheme) {
@@ -798,6 +808,17 @@ export component AppWindow inherits Window {
     // 只在左缘按下才接（`handle-swipe-right` 按按下位置算），列表里的横滑、
     // 标签翻页不受影响；没滑动的点按照常传给下面的按钮。
     // 这一层原是只给尺寸的 Rectangle，直接换成手势层，免得整棵页面树再缩进一级。
+    //
+    // 详情页的沉浸状态栏（#757 第 34 项）：页面树缩在安全区里，状态栏那一条
+    // 露的是窗口底色；有播放器时在这里补一条黑的接上播放器，竖屏折叠播放区
+    // 时渐变回页面底色。随封面放大转场一起淡入。
+    if page == 5 && detail-page.immersive-top && root.safe-area-insets.top > 0: Rectangle {
+        y: 0;
+        height: root.safe-area-insets.top;
+        background: #000000.mix(Design.canvas, 1 - detail-page.immersive-fade);
+        opacity: detail-page.opacity;
+    }
+
     edge-back := SwipeGestureHandler {
         property <length> edge-dx: self.swiping ? max(0px, self.current-position.x - self.pressed-position.x) : 0px;
         // 开着时每次按下都会先压 100 ms 再交给下面（Slint 手势层的规矩，同

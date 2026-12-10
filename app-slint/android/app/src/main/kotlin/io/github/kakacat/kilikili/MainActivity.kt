@@ -252,6 +252,43 @@ class MainActivity : NativeActivity() {
         runOnUiThread { requestedOrientation = orientation }
     }
 
+    // 状态栏图标是否用深色（底下是浅色）。旧系统的 `systemUiVisibility` 是一整个
+    // 位掩码，全屏切换时要带上它，否则一进出全屏图标颜色就被冲掉。
+    private var lightStatusBar = false
+
+    /// 状态栏图标深浅（#757 第 34 项）：`light` 为真时用浅色图标（底下是深色，
+    /// 如详情页接着播放器的黑条），否则深色图标。Manifest 主题是深色 Material，
+    /// 不设时图标恒为白色，浅色主题下就看不见了。
+    fun setStatusBarLightIcons(light: Boolean) {
+        runOnUiThread {
+            lightStatusBar = !light
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val controller = window.insetsController ?: return@runOnUiThread
+                controller.setSystemBarsAppearance(
+                    if (lightStatusBar) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0,
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                @Suppress("DEPRECATION")
+                val flags = window.decorView.systemUiVisibility
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = if (lightStatusBar) {
+                    flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                } else {
+                    flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun lightStatusBarFlag(): Int =
+        if (lightStatusBar && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        } else {
+            0
+        }
+
     /// 播放器全屏时藏起状态栏与导航条（基线 `SystemUiMode.immersiveSticky`），
     /// 从屏幕边缘滑一下临时露出。
     fun setSystemBarsHidden(hidden: Boolean) {
@@ -275,7 +312,7 @@ class MainActivity : NativeActivity() {
                         View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
                         View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 } else {
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or lightStatusBarFlag()
                 }
             }
         }

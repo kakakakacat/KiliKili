@@ -6,6 +6,7 @@
 
 mod bottom_sheet;
 mod login_panel;
+mod player_menu;
 mod reply_text;
 mod search_page;
 

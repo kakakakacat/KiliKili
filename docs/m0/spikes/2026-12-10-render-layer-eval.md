@@ -3,6 +3,8 @@
 日期：2026-12-10　性质：**纸面评估**（读代码与依赖源码得出，没有上真机、没有测量）
 对应方案：[ADR-017](../../architecture/adr/ADR-017-player-render-thread-and-layer.md)
 
+> **2026-12-10 更新**：Android spike 已做，结果见 [spike 记录](2026-12-10-render-layer-spike.md)。与本报告不同的两处：图层改用 SurfaceView（R3 的子 SurfaceControl 两条都走不通），API 24 起可用，R9「API 24–28 没有收益」不再成立；R2 窗口半透明已验通过。
+
 ## 1. 结论先行
 
 - **只给 UI 减负（B）解决不了 #784 提的问题。** 视频之所以跟着 UI 卡，不是 UI 画得慢，
@@ -58,7 +60,7 @@
 | R6 | 三种输出方式并存，状态机复杂 | 中 | 边界 bug | 回退场景写成表（ADR-017 决策三），每种切换进 RELEASE-VALIDATION |
 | R7 | mpv render context 换线程 | 低 | 死锁 / 黑屏 | mpv 文档允许任意线程（上下文 current 即可）；ADR-004 决策三的几条约束不变 |
 | R8 | `player_interp` 的 GPU 侧换上下文 | 低 | 插帧建不起来 | 它只依赖 glow + loader，已经在「Slint 的 GL」与「iOS 自己的 EAGLContext」两种上下文上跑过 |
-| R9 | API 24–28 的 Android 设备没有收益 | 确定 | 这部分设备仍会卡 | 继续走「回调内」；与 minSdk 24 无冲突 |
+| R9 | ~~API 24–28 的 Android 设备没有收益~~ | — | — | spike 后不成立：SurfaceView 从 API 1 就有 |
 
 ## 5. spike 要回答的问题（按「一票否决」排序）
 
@@ -78,7 +80,7 @@
 | 0 | Android spike（§5） | 3–5 天 | spike 目录 | 决定做不做 |
 | 1 | 出帧流水线抽成线程无关模块（ADR-017 决策一），行为不变 | 2–3 天 | 是 | 否（铺路） |
 | 2 | 弹幕 GL 渲染器，五端替换 `DanmakuLayer`（决策二） | 4–6 天 | 是 | **是**：去掉弹幕 16 ms 整窗重画；弹幕时钟改用 mpv 时钟 |
-| 3 | Android 渲染线程 + 图层 + 共享缓冲 + 挖洞 + 模式切换 | 5–8 天 | 是 | 是：Android API 29+ 达成目标 |
+| 3 | Android 渲染线程 + 图层 + 共享缓冲 + 挖洞 + 模式切换 | 5–8 天 | 是 | 是：Android 达成目标（spike 后：API 24 起） |
 | 4 | iOS 同上（mpv 已在独立 EAGLContext，底子较好） | 3–5 天 | 是 | 是 |
 | 5 | RELEASE-VALIDATION 补条目，所有者真机回归 | 所有者时间 | — | — |
 

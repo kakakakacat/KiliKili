@@ -70,7 +70,9 @@ fn load_net_source(path: &std::path::Path) -> Option<NetSource> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut src = NetSource::default();
     for line in text.lines() {
-        let Some((k, v)) = line.split_once('=') else { continue };
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
         let v = v.trim().to_owned();
         match k.trim() {
             "video" => src.video = v,
@@ -392,7 +394,9 @@ impl Watch {
         let drops = player.property_i64("frame-drop-count").unwrap_or(-1);
         let avsync = player.property_f64("avsync").unwrap_or(f64::NAN);
         let speed = player.property_f64("speed").unwrap_or(f64::NAN);
-        let vfps = player.property_f64("estimated-display-fps").unwrap_or(f64::NAN);
+        let vfps = player
+            .property_f64("estimated-display-fps")
+            .unwrap_or(f64::NAN);
         let codec = player.property_string("video-codec").unwrap_or_default();
         let (w, h) = (
             player.property_i64("width").unwrap_or(0),
@@ -400,10 +404,17 @@ impl Watch {
         );
         let (cpu_now, rss) = proc_usage();
         let frames_now = UI_FRAMES.load(Ordering::Relaxed);
-        let (ui_fps, cpu) = match LAST_STATUS.lock().ok().and_then(|mut g| g.replace((Instant::now(), frames_now, cpu_now))) {
+        let (ui_fps, cpu) = match LAST_STATUS
+            .lock()
+            .ok()
+            .and_then(|mut g| g.replace((Instant::now(), frames_now, cpu_now)))
+        {
             Some((at, frames, cpu_then)) => {
                 let secs = at.elapsed().as_secs_f64().max(1e-3);
-                ((frames_now - frames) as f64 / secs, (cpu_now - cpu_then) / secs * 100.0)
+                (
+                    (frames_now - frames) as f64 / secs,
+                    (cpu_now - cpu_then) / secs * 100.0,
+                )
             }
             None => (0.0, 0.0),
         };
@@ -555,7 +566,12 @@ impl Watch {
             .map_err(|_| anyhow!("player 锁被毒化"))?
             .debug_set_property("start", &format!("{pos:.3}"))?;
         let audio = (!net.audio2.is_empty()).then(|| PathBuf::from(&net.audio2));
-        open(player, &self.gate, &PathBuf::from(&net.video2), audio.as_ref())?;
+        open(
+            player,
+            &self.gate,
+            &PathBuf::from(&net.video2),
+            audio.as_ref(),
+        )?;
         self.note(format!("switch 已下发，从 {pos:.3}s 续播"));
         Ok(())
     }
@@ -771,7 +787,12 @@ fn run_probe(app: slint::android::AndroidApp) -> Result<()> {
     let net = data_dir
         .as_ref()
         .and_then(|dir| load_net_source(&dir.join("source.txt")));
-    let net_media = net.as_ref().map(|n| (PathBuf::from(&n.video), (!n.audio.is_empty()).then(|| PathBuf::from(&n.audio))));
+    let net_media = net.as_ref().map(|n| {
+        (
+            PathBuf::from(&n.video),
+            (!n.audio.is_empty()).then(|| PathBuf::from(&n.audio)),
+        )
+    });
     if let Some(net) = net {
         let _ = NET.set(net);
     }

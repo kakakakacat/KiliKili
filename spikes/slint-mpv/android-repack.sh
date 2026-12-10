@@ -72,6 +72,12 @@ xml = open(src, encoding="utf-8").read()
 if "supportsPictureInPicture" not in xml:
     xml = xml.replace("<activity ", '<activity android:supportsPictureInPicture="true" ', 1)
 
+if __import__("os").environ.get("LAYER") == "1":
+    # #784：换成带 Java 子类的入口（java/.../LayerActivity.java），见 layer-android.sh。
+    xml = xml.replace('android:hasCode="false"', 'android:hasCode="true"')
+    xml = xml.replace('android:name="android.app.NativeActivity"',
+                      'android:name="io.github.kakacat.kilikili.spike.LayerActivity"')
+
 if recreate:
     # 对照包：把 configChanges 整条拿掉，让系统按默认行为重建 activity。
     xml = re.sub(r'\sandroid:configChanges="[^"]*"', "", xml, count=1)
@@ -79,6 +85,15 @@ if recreate:
 open(dst, "w", encoding="utf-8", newline="\n").write(xml)
 print("manifest 已改写 ->", dst)
 PY
+
+if [[ "${LAYER:-0}" == "1" ]]; then
+    # #784：编那一个 Java 类，d8 成 classes.dex（下面打包时塞进去）。
+    mkdir -p "$WORK/classes"
+    javac -source 17 -target 17 -cp "$PLATFORM_JAR" -d "$WORK/classes" \
+        java/io/github/kakacat/kilikili/spike/LayerActivity.java
+    "$BUILD_TOOLS/d8" --min-api 24 --lib "$PLATFORM_JAR" --output "$WORK" \
+        $(find "$WORK/classes" -name '*.class')
+fi
 
 "$BUILD_TOOLS/aapt2" link \
     -o "$WORK/manifest-only.apk" \
@@ -104,6 +119,10 @@ with zipfile.ZipFile(unaligned) as src, zipfile.ZipFile(out, "w") as dst:
         info.compress_type = item.compress_type
         info.external_attr = item.external_attr
         dst.writestr(info, data)
+    import os
+    dex = os.path.join(work, "classes.dex")
+    if os.path.exists(dex):
+        dst.write(dex, "classes.dex")
 print("已换入编译好的 manifest ->", out)
 PY
 

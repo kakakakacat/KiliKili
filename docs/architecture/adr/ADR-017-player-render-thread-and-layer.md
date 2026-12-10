@@ -1,10 +1,11 @@
 # ADR-017: 播放画面与弹幕移出 UI 线程——独立渲染线程 + 系统图层
 
-Status: **Proposed（草稿；决策五已由所有者定，2026-12-10 批准做决策六的 spike，整体是否接受以 spike 结果为准）**
+Status: **Proposed（决策五已由所有者定；决策六的 spike 已做完，结果见该节，待所有者据此定 Accepted / Rejected）**
 Date: 2026-12-10
 Related: issue #784、#782 / #783 / #785（评论区卡顿）、#219（插帧）、#633 / #637（超分）、
 #380（弹幕）、ADR-004（播放后端与合成路径）、ADR-016（玻璃的渲染路径）
 评估报告：[2026-12-10-render-layer-eval.md](../../m0/spikes/2026-12-10-render-layer-eval.md)
+spike 记录：[2026-12-10-render-layer-spike.md](../../m0/spikes/2026-12-10-render-layer-spike.md)
 
 ## 背景
 
@@ -51,7 +52,7 @@ A1 与 A2 的渲染线程是同一套代码；A1 的价值是作为 A2 不能用
   → 交给输出端（决策三）
 ```
 
-- 抽取本身是纯重构，行为不变：桌面与 API 29 以下的 Android 继续在 Slint 渲染回调
+- 抽取本身是纯重构，行为不变：桌面继续在 Slint 渲染回调
   里调用它（输出方式「回调内」）。
 - 渲染线程上 mpv 的约束照 ADR-004 决策三：`BLOCK_FOR_TARGET_TIME = 0`、渲染线程不发
   同步 `mpv_command`、render context 在 `loadfile` 之前建好。渲染线程独占时，这几条
@@ -83,20 +84,22 @@ A1 与 A2 的渲染线程是同一套代码；A1 的价值是作为 A2 不能用
 
 | 输出方式 | 线程 | 用在哪 |
 |---|---|---|
-| **图层**（A2） | 渲染线程 | Android API 29+、iOS；播放器位置稳定时（固定在顶部、全屏、横屏） |
+| **图层**（A2） | 渲染线程 | Android（API 24 起，SurfaceView，见下）、iOS；播放器位置稳定时（固定在顶部、全屏、横屏） |
 | **共享缓冲**（A1） | 渲染线程 | 同上平台，播放器在动的时候：跟详情页滚动、封面放大转场（`cover_zoom.slint`）、出图工具（`KK_SCROLL` / `KK_PLAYER_PROBE` / `take_snapshot`） |
-| **回调内**（现状） | UI 线程 | 桌面；Android API 24–28 |
+| **回调内**（现状） | UI 线程 | 桌面 |
 
-- **Android 图层**：子 `SurfaceControl`（`ASurfaceControl_createFromWindow`，API 29），
-  z 序在窗口缓冲之下；渲染线程用 EGL 画进它的 Surface，`AChoreographer`（渲染线程
-  自己的 looper）驱动。窗口要改成半透明格式（NativeActivity 默认 `RGB_565`）。
-  备选路径是往 `MainActivity` 的视图树里加 `SurfaceView`——两条都在 spike 里验，
-  取先跑通且 PiP / 旋转 / 回前台都对的那条。
+- **Android 图层**（2026-12-10 spike 改定，见 spike 记录）：`MainActivity` 往 DecorView 里加一个
+  **SurfaceView**（框架把它放在窗口缓冲层的相对下方），渲染线程拿它的 Surface 建 EGL 窗口表面，
+  用自己的 EGL 上下文与 `AChoreographer`（渲染线程自己的 looper）出帧；窗口在 `onCreate` 里改成
+  半透明格式（NativeActivity 默认 `RGB_565`）。草稿里的子 `SurfaceControl` 两条路都走不通：
+  NDK `ASurfaceControl_createFromWindow` 在主窗口上返回空，`buildReparentTransaction` 只能挂到窗口上方。
+  SurfaceView 从 API 1 就有，所以**不再需要 API 29 以下的回退**。`surfaceDestroyed` 要等渲染线程
+  放掉 EGL 表面再返回。
 - **iOS 图层**：在 Slint 的 `CAMetalLayer` 下面插一个兄弟图层。mpv 已经在自己的
   EAGLContext 上画 IOSurface（`gl_ios.rs`），渲染线程把它连同插帧、弹幕一起搬走即可；
   显示层用 `CAMetalLayer`（CADisplayLink 驱动）或现成的 `AVSampleBufferDisplayLayer`
   （画中画已经在喂它），spike 里二选一。
-- **Android 共享缓冲**：AHardwareBuffer（API 26+）池 + EGLImage，两个上下文之间用
+- **Android 共享缓冲**：AHardwareBuffer（API 26+；24–25 在动时退回「回调内」）池 + EGLImage，两个上下文之间用
   `EGL_ANDROID_native_fence_sync` 同步；Slint 侧用 `BorrowedOpenGLTextureBuilder` 包。
 - **切换**：先让新输出出第一帧，再撤旧输出（图层的第一帧以 `ASurfaceTransaction_setOnComplete`
   / `CATransaction` 完成回调为准），同一帧内容在同一位置，允许重叠一帧、不许黑一帧。
@@ -124,17 +127,18 @@ A1 与 A2 的渲染线程是同一套代码；A1 的价值是作为 A2 不能用
 图层的实现 PR 一起做，届时同步改设计规格里那一句。ADR-016 的 GL 覆盖玻璃若以后要
 放到播放区上，同样采不到视频，到时另议。
 
-## 决策六：先 spike，按结果决定做不做
+## 决策六：先 spike，按结果决定做不做——已做（2026-12-10，DN_ENG41 / Adreno 610）
 
-spike 在 `spikes/` 下做 Android（仓库已有 `slint-mpv` 实验台可借）：
+spike 在 `spikes/slint-mpv --features layer`，记录见
+[2026-12-10-render-layer-spike.md](../../m0/spikes/2026-12-10-render-layer-spike.md)。原定通过线：UI 线程被
+占满期间视频图层帧间隔 p95 ≤ 目标 × 1.5，且 PiP、旋转、退后台回前台、全屏切换都对。结果：
 
-- 渲染线程 + 子 SurfaceControl（或 SurfaceView）+ mpv + Anime4K + 60 fps 插帧 + 简单弹幕；
-- 在 UI 线程上人为占满（busy loop 若干百毫秒、周期性），用
-  `dumpsys SurfaceFlinger --latency <图层名>` 量视频图层的帧间隔，对照现有路径；
-- 机型：DN-ENG81 与低端 SM6225；还要过 PiP、旋转、退后台回前台、全屏切换。
+- **生命周期全过**，且回前台不用重开视频（比现状好）。
+- **直通档过线**；**插帧 60 档在 UI 繁忙时 p95 33.4 ms，不过线**——UI 线程一次停 200–450 ms 时，
+  视频只偶尔丢一个 vsync（> 20 ms 的帧 4.8% → 11–13.5%），从不丢更多；现有路径下视频跟着停 200–450 ms。
+- 开 Anime4K 标准档时这台低端机空闲时就已是 p95 33 ms，瓶颈在 GPU，UI 负载基本不再叠加。
 
-**通过线**：UI 线程被占满期间视频图层的帧间隔 p95 不超过「片源/插帧目标帧间隔 × 1.5」，
-且上面四项生命周期全过。不过线就退回 B，本 ADR 改为 Rejected 并写明原因。
+是否据此把 Status 改为 Accepted、通过线是否改成「相对空闲不劣化超过一个 vsync」，由所有者定。
 
 ## 不做的事
 

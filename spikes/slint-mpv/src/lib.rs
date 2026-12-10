@@ -22,7 +22,7 @@ mod mpv;
 
 // 默认打的是 SPIKE-002 探针；`--features interp` 换成 #218 插帧 spike 的入口。
 // 两者都导出 `android_main`，所以只能二选一。
-#[cfg(all(target_os = "android", not(feature = "interp")))]
+#[cfg(all(target_os = "android", not(feature = "interp"), not(feature = "layer")))]
 mod android_probe;
 
 #[cfg(all(target_os = "android", feature = "interp"))]
@@ -31,3 +31,7 @@ mod interp;
 
 #[cfg(all(target_os = "android", feature = "interp"))]
 mod interp_android;
+
+// #784：`--features layer` 换成独立渲染线程 + 系统图层的 spike 入口。
+#[cfg(all(target_os = "android", feature = "layer", not(feature = "interp")))]
+mod layer_android;

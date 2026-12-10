@@ -8,12 +8,17 @@
 //!
 //! 两张纹理轮换：每次出新帧都换一个纹理 id，`Image` 属性必然变化，Slint 不会
 //! 以为画面没变而跳过重画。
+//!
+//! 弹幕显示时（#789）视频先画进第三张「底图」（[`VideoSurface::draw_base`]），
+//! 每帧再由 `danmaku_gl` 把底图连同弹幕合成进上面那两张：弹幕在动而视频没
+//! 新帧时，不用让 mpv（和它的着色器链）重画。
 
 // GL 调用只能经 unsafe；调用点全部在 Slint 的渲染回调里（上下文 current）。
 #![allow(unsafe_code)]
 
 use glow::HasContext;
 
+use super::danmaku_gl::Base;
 use super::mpv::MpvRender;
 
 pub struct VideoSurface {
@@ -22,6 +27,8 @@ pub struct VideoSurface {
     textures: [glow::NativeTexture; 2],
     current: usize,
     size: (u32, u32),
+    /// 弹幕显示时视频先画进这张（#789），用到时才建。
+    base: Option<Base>,
 }
 
 impl VideoSurface {
@@ -38,6 +45,7 @@ impl VideoSurface {
                 textures: [a, b],
                 current: 0,
                 size: (0, 0),
+                base: None,
             })
         }
     }
@@ -122,6 +130,49 @@ impl VideoSurface {
         .build())
     }
 
+    /// 让 `paint` 往底图的 FBO 里画（#789：弹幕显示时视频先画这里）。尺寸变了
+    /// 就重新分配。
+    pub fn draw_base(
+        &mut self,
+        width: u32,
+        height: u32,
+        paint: impl FnOnce(i32) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let w = i32::try_from(width).map_err(|e| e.to_string())?;
+        let h = i32::try_from(height).map_err(|e| e.to_string())?;
+        if self.base.as_ref().is_none_or(|b| b.size != (width, height)) {
+            let fresh = self.with_saved_state(|gl| {
+                // SAFETY: 渲染回调期间上下文 current。
+                unsafe { Base::new(gl, w, h) }
+            })?;
+            if let Some(old) = self.base.replace(fresh) {
+                // SAFETY: 同上；旧底图由本结构创建。
+                unsafe { old.delete(&self.gl) };
+            }
+        }
+        let Some(fbo) = self.base.as_ref().map(|b| b.fbo) else {
+            return Err("底图没建起来".to_owned());
+        };
+        self.with_saved_state(|gl| {
+            // SAFETY: 渲染回调期间上下文 current；fbo 由本结构创建。
+            unsafe { gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo)) };
+            paint(i32::try_from(fbo.0.get()).unwrap_or(0))
+        })
+    }
+
+    /// 底图的纹理（还没画过时 `None`）。
+    pub fn base_texture(&self) -> Option<glow::NativeTexture> {
+        self.base.as_ref().map(|b| b.texture)
+    }
+
+    /// 弹幕不显示了：底图用不着，释放。
+    pub fn drop_base(&mut self) {
+        if let Some(old) = self.base.take() {
+            // SAFETY: 渲染回调期间上下文 current；底图由本结构创建。
+            unsafe { old.delete(&self.gl) };
+        }
+    }
+
     /// 在 Slint 的 GL 状态保护下跑 `f`（插帧 #219 建 GPU 侧时用）。形状同
     /// `gl_ios.rs`：那边上下文可能设不成当前，所以返回 `Option`；这里总是 `Some`。
     pub fn guarded<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
@@ -168,6 +219,9 @@ impl Drop for VideoSurface {
             self.gl.delete_framebuffer(self.fbo);
             for tex in self.textures {
                 self.gl.delete_texture(tex);
+            }
+            if let Some(base) = self.base.take() {
+                base.delete(&self.gl);
             }
         }
     }

@@ -41,6 +41,11 @@ unicode-bidi = "0.3"
 unicode-segmentation = "1.13"
 # 与 Slint 1.19 共用 Fontique 字体集合和 Parley 整形，避免创建额外原生窗口。
 parley = "=0.12.0"
+# 弹幕光栅化（#789）：取字形轮廓 / 彩色字形（skrifa，随 i-slint-common）、
+# 填充与描边（tiny-skia，随 resvg）。两者五端运行时本来就在，版本跟锁文件里
+# 那一份，不新增依赖；选型理由见 `src/danmaku_overlay/raster.rs`。
+skrifa = "0.44"
+tiny-skia = "0.12"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 # 封面下载。与 `rust/Cargo.toml` 的 reqwest 同一组 feature（rustls + webpki
 # 根证书），版本一致时 cargo 只编一份。

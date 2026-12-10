@@ -9,9 +9,15 @@
 //! - 放哪一轨、速度、何时消失：`bili_danmaku::layout`
 //!
 //! 时钟：播放器的快照最多 40ms 一个（`player::mpv` 的事件泵合并 time-pos），
-//! 直接拿来驱动位置会一顿一顿。所以播放时用一个逐帧的 `Timer` 按墙钟外推，
+//! 直接拿来驱动位置会一顿一顿。所以按单调时钟外推（`danmaku_overlay::Clock`），
 //! 快照只用来**校准**：偏差超过 [`RESYNC_MS`] 才跳过去，否则保持连续。
 //! 暂停时不推进，弹幕停住；seek 由播放器宣告（[`seeked`]），清屏重排。
+//!
+//! 画（#789）：弹幕不再是 Slint 元素，也不再有 16 ms 的定时器推时钟。这里只
+//! 维护「屏上有哪些条目」（`danmaku_overlay::Item`）与时钟，出帧流水线每帧取
+//! 一份快照（[`scene`]），在画的那一刻按时钟算位置、画进视频纹理
+//! （`player/danmaku_gl.rs`）。条目或时钟状态变了就请求重画一帧；弹幕在动时
+//! 由出帧那边每个 vsync 连续重画，暂停或屏上没弹幕时不连续重画。
 //!
 //! 线程：状态只在 UI 线程上碰（thread_local）；取段和解码在 tokio 上。
 //!
@@ -24,9 +30,8 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_danmaku::cursor::{self, CursorState, ProgressStep};
@@ -36,17 +41,15 @@ use bili_danmaku::rule::FilterRules;
 use bili_danmaku::session::DanmakuSession;
 use bili_domain::danmaku::{DanmakuSegment, segment_index};
 use bili_domain::session::SessionId;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::ComponentHandle;
 
+use crate::danmaku_overlay::{Clock, Item, Scene, Style};
 use crate::session::Session;
-use crate::{AppWindow, Danmaku, DanmakuItem};
+use crate::{AppWindow, Danmaku};
 
 /// 外推时钟与播放器报告的进度差多少才校准（毫秒）。快照本身就有最多
 /// 40ms 的合并延迟，阈值要比它大一截，否则每个快照都会把时钟往回拽。
 const RESYNC_MS: f64 = 150.0;
-
-/// 逐帧推进时钟的间隔。
-const FRAME: Duration = Duration::from_millis(16);
 
 const MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
@@ -73,16 +76,15 @@ struct State {
     layout: Layout,
     fullscreen: bool,
     enabled: bool,
-    items: Rc<VecModel<DanmakuItem>>,
-    /// 与 `items` 一一对应的移除时刻。
-    ends: Vec<i64>,
-    /// 时钟：最近一次校准时的进度与墙钟时刻。
-    base_ms: f64,
-    base_at: Instant,
-    /// 播放倍速（#399）：时钟按它外推，弹幕跟着画面一起快 / 慢。
-    rate: f64,
-    playing: bool,
-    timer: slint::Timer,
+    /// 屏上的条目（出帧流水线每帧取一份快照，`Arc` 共享、改时写时复制）。
+    items: Arc<Vec<Item>>,
+    /// 条目、样式、开关、时钟起停变一次加一：静止时出帧那边据此重画一帧。
+    revision: u64,
+    style: Style,
+    /// 视频时钟。倍速（#399）也在里面：弹幕跟着画面一起快 / 慢。
+    clock: Clock,
+    /// 叠加层（播放器可见区域）的逻辑尺寸，`view-resized` 报来。
+    view: (f32, f32),
     /// 直播模式（#567）：没有时间轴与分段，时钟是墙钟，弹幕到达即发射
     /// （[`live_open`] / [`live_push`]）。
     live: bool,
@@ -122,18 +124,17 @@ fn options(fullscreen: bool) -> LayoutOptions {
 fn load_settings(s: &mut State, show_key: &str) {
     s.enabled = crate::store::current_settings().bool(show_key);
     let o = options(s.fullscreen);
+    s.style = style_of(&o);
     if let Some(app) = s.app.upgrade() {
-        apply_style(&app, &o);
         app.global::<Danmaku>().set_enabled(s.enabled);
     }
     s.layout.set_options(o);
+    changed(s);
 }
 
 pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session>) {
-    let items = Rc::new(VecModel::<DanmakuItem>::default());
     let d = app.global::<Danmaku>();
-    d.set_items(ModelRc::from(items.clone()));
-    apply_style(app, &options(false));
+    let initial = options(false);
 
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(State {
@@ -146,16 +147,14 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             requested: BTreeSet::new(),
             cursor: CursorState::default(),
             epoch: 0,
-            layout: Layout::new(options(false)),
+            style: style_of(&initial),
+            layout: Layout::new(initial),
             fullscreen: false,
             enabled: true,
-            items,
-            ends: Vec::new(),
-            base_ms: 0.0,
-            base_at: Instant::now(),
-            rate: 1.0,
-            playing: false,
-            timer: slint::Timer::default(),
+            items: Arc::new(Vec::new()),
+            revision: 0,
+            clock: Clock::new(0.0),
+            view: (0.0, 0.0),
             live: false,
             local: None,
             local_loaded: false,
@@ -175,21 +174,75 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             if !s.enabled {
                 clear_screen(s);
             }
+            changed(s);
         });
     });
     // 播放器顶栏「发弹幕」与回车（#766）；直播间的在 `live_room::send`。
     d.on_send(crate::danmaku_send::open);
     d.on_view_resized(|w, h| {
-        with_state(|s| s.layout.set_view(w, h));
+        with_state(|s| {
+            if s.view != (w, h) {
+                s.view = (w, h);
+                s.layout.set_view(w, h);
+            }
+        });
     });
 }
 
-fn apply_style(app: &AppWindow, o: &LayoutOptions) {
-    let d = app.global::<Danmaku>();
-    d.set_font_size(o.font_size);
-    // 基线字重是 `FontWeight.values` 的下标（0 = w100）。
-    d.set_font_weight((LayoutOptions::baseline_font_weight(MOBILE) + 1) * 100);
-    d.set_stroke_width(o.stroke_width);
+fn style_of(o: &LayoutOptions) -> Style {
+    Style {
+        font_size: o.font_size,
+        // 基线字重是 `FontWeight.values` 的下标（0 = w100）。
+        font_weight: u16::try_from((LayoutOptions::baseline_font_weight(MOBILE) + 1) * 100)
+            .unwrap_or(700),
+        stroke_width: o.stroke_width,
+    }
+}
+
+/// 出帧流水线这一帧要画的弹幕（`now` 是画的那一刻）与叠加层的逻辑高度。
+/// 弹幕关着时 `None`：流水线回到「视频直接画进输出纹理」。
+pub fn scene(now: Instant) -> Option<(Scene, f32)> {
+    with_state(|s| {
+        s.enabled.then(|| {
+            (
+                Scene {
+                    items: s.items.clone(),
+                    style: s.style,
+                    now_ms: s.clock.at(now),
+                    playing: s.clock.playing,
+                    revision: s.revision,
+                },
+                s.view.1,
+            )
+        })
+    })
+    .flatten()
+}
+
+/// 屏上内容或时钟起停变了：版本号加一、请求重画一帧（弹幕在动时出帧那边
+/// 本来就每个 vsync 都画，这一下是给暂停、清屏、新条目这些静止时的变化）。
+fn changed(s: &mut State) {
+    s.revision = s.revision.wrapping_add(1);
+    if let Some(app) = s.app.upgrade() {
+        app.window().request_redraw();
+    }
+}
+
+/// 加一条到屏上。
+fn push_item(s: &mut State, item: Item) {
+    Arc::make_mut(&mut s.items).push(item);
+    changed(s);
+}
+
+/// 到点的移走（出帧那边按 `end_ms` 本来就不画它们，这里只为不让列表变长）。
+fn prune(s: &mut State) {
+    let now = s.clock.at(Instant::now());
+    if s.items
+        .iter()
+        .any(|i| !crate::danmaku_overlay::alive(i, now))
+    {
+        Arc::make_mut(&mut s.items).retain(|i| crate::danmaku_overlay::alive(i, now));
+    }
 }
 
 /// 播放器拿到了这条视频的 cid（取流成功）。切 P、换视频都走这里。
@@ -232,19 +285,20 @@ fn reset(s: &mut State) {
     s.engine = None;
     s.requested.clear();
     s.cursor = CursorState::default();
-    s.playing = false;
+    s.clock.playing = false;
     s.live = false;
     s.local = None;
     s.local_loaded = false;
     s.closed = false;
-    s.timer.stop();
     clear_screen(s);
 }
 
 fn clear_screen(s: &mut State) {
     s.layout.clear();
-    s.items.clear();
-    s.ends.clear();
+    if !s.items.is_empty() {
+        s.items = Arc::new(Vec::new());
+        changed(s);
+    }
 }
 
 /// 直播间开播（#567）：进直播模式，时钟从 0 起按墙钟走。直播没有时间轴，
@@ -255,9 +309,7 @@ pub fn live_open() {
         reset(s);
         s.live = true;
         load_settings(s, KEY_SHOW_LIVE);
-        s.base_ms = 0.0;
-        s.base_at = Instant::now();
-        s.rate = 1.0;
+        s.clock = Clock::new(0.0);
     });
 }
 
@@ -271,18 +323,13 @@ pub fn block_colorful() -> bool {
 /// 暂停时时钟停住，屏上的弹幕停在原地。
 pub fn live_set_playing(playing: bool) {
     with_state(|s| {
-        if !s.live || s.playing == playing {
+        if !s.live || s.clock.playing == playing {
             return;
         }
-        s.base_ms = now_ms(s);
-        s.base_at = Instant::now();
-        s.playing = playing;
-        if playing {
-            s.timer.start(slint::TimerMode::Repeated, FRAME, tick);
-        } else {
-            s.timer.stop();
-        }
-        push_clock(s);
+        s.clock.base_ms = now_ms(s);
+        s.clock.base_at = Instant::now();
+        s.clock.playing = playing;
+        changed(s);
     });
 }
 
@@ -291,9 +338,10 @@ pub fn live_set_playing(playing: bool) {
 /// 时 `addDanmaku`）。
 pub fn live_push(text: &str, argb: u32, mode: i32, self_send: bool) {
     with_state(|s| {
-        if !s.live || !s.playing || !s.enabled {
+        if !s.live || !s.clock.playing || !s.enabled {
             return;
         }
+        prune(s);
         let now = now_ms(s) as i64;
         let opts = s.layout.options().clone();
         let kind = layout::kind_of(mode);
@@ -301,18 +349,8 @@ pub fn live_push(text: &str, argb: u32, mode: i32, self_send: bool) {
         let Some(placed) = s.layout.place(now, kind, width, self_send) else {
             return;
         };
-        let [_, r, g, b] = argb.to_be_bytes();
-        s.items.push(DanmakuItem {
-            text: SharedString::from(text),
-            badge: SharedString::new(),
-            color: slint::Color::from_rgb_u8(r, g, b),
-            x: placed.x,
-            y: placed.y,
-            speed: placed.speed,
-            start: placed.start_ms as f32,
-            self_send,
-        });
-        s.ends.push(placed.end_ms);
+        let item = item(text, "", argb & 0xff_ff_ff, &placed, self_send);
+        push_item(s, item);
     });
 }
 
@@ -330,23 +368,15 @@ pub fn push_self(text: &str, rgb: u32, mode: i32) {
         if s.live || s.cid.is_none() || !s.enabled {
             return;
         }
+        prune(s);
         let now = now_ms(s) as i64;
         let opts = s.layout.options().clone();
         let width = layout::estimate_width(text, 1, opts.font_size, opts.stroke_width);
         let Some(placed) = s.layout.place(now, layout::kind_of(mode), width, true) else {
             return;
         };
-        s.items.push(DanmakuItem {
-            text: SharedString::from(text),
-            badge: SharedString::new(),
-            color: slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8),
-            x: placed.x,
-            y: placed.y,
-            speed: placed.speed,
-            start: placed.start_ms as f32,
-            self_send: true,
-        });
-        s.ends.push(placed.end_ms);
+        let item = item(text, "", rgb & 0xff_ff_ff, &placed, true);
+        push_item(s, item);
     });
 }
 
@@ -354,9 +384,9 @@ pub fn push_self(text: &str, rgb: u32, mode: i32) {
 /// 播放倍速变了（#399）：先按旧倍速把时钟结到现在，再换倍速。
 pub fn set_rate(rate: f64) {
     with_state(|s| {
-        s.base_ms = now_ms(s);
-        s.base_at = Instant::now();
-        s.rate = rate;
+        s.clock.base_ms = now_ms(s);
+        s.clock.base_at = Instant::now();
+        s.clock.rate = rate;
     });
 }
 
@@ -372,11 +402,10 @@ pub fn set_fullscreen(on: bool) {
         }
         s.fullscreen = on;
         let o = options(on);
-        if let Some(app) = s.app.upgrade() {
-            apply_style(&app, &o);
-        }
+        s.style = style_of(&o);
         s.layout.set_options(o);
         clear_screen(s);
+        changed(s);
     });
 }
 
@@ -386,6 +415,7 @@ pub fn on_progress(position_ms: u64, playing: bool) {
     let need = with_state(|s| {
         s.engine.as_ref()?;
         sync_clock(s, position_ms as f64, playing);
+        prune(s);
 
         let outcome = cursor::step(s.cursor, position, s.epoch);
         s.cursor = outcome.state;
@@ -451,50 +481,43 @@ fn load_file(file: std::path::PathBuf) {
 }
 
 fn sync_clock(s: &mut State, reported: f64, playing: bool) {
-    let predicted = now_ms(s);
-    if !playing || !s.playing || (predicted - reported).abs() > RESYNC_MS {
-        s.base_ms = reported;
-        s.base_at = Instant::now();
-    } else {
-        // 连续播放中：保留外推的时钟，只把基点挪到现在，免得误差累积。
-        s.base_ms = predicted;
-        s.base_at = Instant::now();
+    let now = Instant::now();
+    let predicted = s.clock.at(now);
+    let was_playing = s.clock.playing;
+    // 连续播放中：保留外推的时钟，只把基点挪到现在，免得误差累积；暂停、
+    // 起播、偏差过大时跳到报告的进度。
+    let resync = !playing || !was_playing || (predicted - reported).abs() > RESYNC_MS;
+    s.clock.base_ms = if resync { reported } else { predicted };
+    s.clock.base_at = now;
+    s.clock.playing = playing;
+    if playing != was_playing || (!playing && (predicted - reported).abs() > f64::EPSILON) {
+        // 起播要把连续重画带起来；暂停（或暂停中 seek）要按停住的位置画一帧。
+        changed(s);
     }
-    if playing != s.playing {
-        s.playing = playing;
-        if playing {
-            s.timer.start(slint::TimerMode::Repeated, FRAME, tick);
-        } else {
-            s.timer.stop();
-        }
-    }
-    push_clock(s);
 }
 
 fn now_ms(s: &State) -> f64 {
-    if s.playing {
-        s.base_ms + s.base_at.elapsed().as_secs_f64() * 1000.0 * s.rate
-    } else {
-        s.base_ms
-    }
+    s.clock.at(Instant::now())
 }
 
-fn tick() {
-    with_state(push_clock);
-}
-
-fn push_clock(s: &mut State) {
-    let now = now_ms(s);
-    // 到点的移走。从后往前删，下标不乱。
-    let now_i = now as i64;
-    for i in (0..s.ends.len()).rev() {
-        if s.ends[i] <= now_i {
-            s.ends.remove(i);
-            s.items.remove(i);
-        }
-    }
-    if let Some(app) = s.app.upgrade() {
-        app.global::<Danmaku>().set_clock(now as f32);
+/// 一条排好了的弹幕。
+fn item(
+    text: &str,
+    badge: &str,
+    rgb: u32,
+    placed: &bili_danmaku::layout::Placed,
+    self_send: bool,
+) -> Item {
+    Item {
+        text: text.into(),
+        badge: badge.into(),
+        rgb,
+        x: placed.x,
+        y: placed.y,
+        speed: placed.speed,
+        start_ms: placed.start_ms,
+        end_ms: placed.end_ms,
+        self_send,
     }
 }
 
@@ -521,21 +544,19 @@ fn emit(s: &mut State, bucket_ms: i32) {
             continue;
         };
         let rgb = opts.display_color(p.elem.color);
-        s.items.push(DanmakuItem {
-            text: SharedString::from(p.elem.content.as_str()),
-            badge: if p.count > 1 {
-                format!("({})", p.count).into()
-            } else {
-                SharedString::new()
-            },
-            color: slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8),
-            x: placed.x,
-            y: placed.y,
-            speed: placed.speed,
-            start: placed.start_ms as f32,
-            self_send: p.is_self,
-        });
-        s.ends.push(placed.end_ms);
+        let badge = if p.count > 1 {
+            format!("({})", p.count)
+        } else {
+            String::new()
+        };
+        let item = item(
+            &p.elem.content,
+            &badge,
+            rgb & 0xff_ff_ff,
+            &placed,
+            p.is_self,
+        );
+        push_item(s, item);
     }
 }
 

@@ -8,6 +8,7 @@
 //!   mpv 画进 IOSurface、零拷贝交给 Slint 的 wgpu，#449）；
 //! - `fetch`：取详情 / 取流（`bili_api`）；
 //! - `interp`：插帧（#219）的宿主部分，规则在 `player_interp`；
+//! - `danmaku_gl`：弹幕画进视频纹理（#789），条目与时钟在 `crate::danmaku`；
 //! - 本文件：把 `ui/player.slint` 的 `Player` 全局接到上面几样上。选流规则
 //!   全在 `bili_core::play_plan`，这里不做任何「挑哪一条」的决定。
 //!
@@ -19,6 +20,7 @@
 //! `AlreadySet`）。播放器在启动时就装上，别的模块以后要用 GL 回调得与这里合并。
 
 pub mod audio_out;
+mod danmaku_gl;
 mod fetch;
 mod gesture;
 #[cfg(not(target_os = "ios"))]
@@ -151,6 +153,11 @@ struct Core {
     interp: interp::InterpHost,
     /// 插帧开着时每秒一次：平台读数、刷新率请求、播放信息里的帧率。
     interp_timer: slint::Timer,
+    /// 弹幕的 GL 侧（#789）。
+    danmaku: danmaku_gl::DanmakuGl,
+    /// 上一帧视频走的是「先画底图、再与弹幕合成」（弹幕显示中）。变了要让
+    /// mpv 重画一次：底图或输出纹理里还是切换前的内容。
+    danmaku_layered: bool,
 }
 
 /// 离线播放（#652，基线 `FileSource`）要开的本地文件。没有取流这一步：
@@ -248,6 +255,13 @@ pub fn install(
             pip_fullscreen: false,
             interp: interp::InterpHost::new(interp_setting),
             interp_timer: slint::Timer::default(),
+            danmaku: danmaku_gl::DanmakuGl::new({
+                let weak = app.as_weak();
+                Arc::new(move || {
+                    let _ = weak.upgrade_in_event_loop(|app| app.window().request_redraw());
+                })
+            }),
+            danmaku_layered: false,
         });
     });
 
@@ -1790,12 +1804,16 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                         && let Some(app) = weak.upgrade()
                     {
                         app.window().request_redraw();
+                    } else {
+                        schedule_danmaku_redraw(&weak);
                     }
                 }
                 slint::RenderingState::RenderingTeardown => {
                     // render context 与纹理都必须在 GL 上下文还在时释放。
                     with_core(|c| {
                         c.interp.detach_gl();
+                        c.danmaku.detach_gl();
+                        c.danmaku_layered = false;
                         // Android 退后台时表面跟着销毁，回来要重开（#448）；
                         // 桌面只在关窗时走到这里，不用管。
                         c.reopen = cfg!(target_os = "android") && c.render.is_some();
@@ -1832,6 +1850,13 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     app.global::<Player>().set_frame(frame);
                 }
             }
+            slint::RenderingState::AfterRendering => {
+                // 插帧在跑时节奏归 display link（`display_tick`），弹幕跟着那一帧
+                // 合成，这里不再加，免得按 120 Hz 多出帧。
+                if with_core(|c| c.interp.wants_vsync()) == Some(false) {
+                    schedule_danmaku_redraw(&weak);
+                }
+            }
             slint::RenderingState::RenderingTeardown => {
                 // mpv 的 render context 属于自己的 EAGLContext，释放前要设为当前；
                 // 纹理挂在 Slint 的 wgpu 设备上，设备没了就得重建，视频跟着重开。
@@ -1842,6 +1867,8 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     // 插帧的环建在 mpv 的 EAGLContext 上，这个上下文不随 Slint 的
                     // wgpu 设备销毁；但纹理尺寸、槽都跟着视频重开走，一起清掉。
                     c.interp.detach_gl();
+                    c.danmaku.detach_gl();
+                    c.danmaku_layered = false;
                     c.reopen = c.render.is_some();
                     c.render = None;
                     c.surface = None;
@@ -1850,6 +1877,43 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
             _ => {}
         })
         .map_err(|e| e.to_string())
+}
+
+/// 弹幕在动时自己要的重画最多每秒 60 次（#789）。
+///
+/// 为什么封顶：90 / 120 Hz 的屏上按 vsync 连续重画，整窗（Slint 的界面连同
+/// 视频合成）每秒要画 120 次，比原来 16 ms 定时器的 60 次多一倍，耗电；弹幕
+/// 是匀速平移，60 次已经够顺。所有者 2026-12-10 定。插帧开着时不走这里：
+/// 节奏归插帧，弹幕只是跟着它那一帧合成。别的原因（界面动画、视频新帧）
+/// 引起的重画照常合成弹幕，不受这个上限约束。
+const DANMAKU_FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
+
+fn schedule_danmaku_redraw(weak: &slint::Weak<AppWindow>) {
+    crate::ui_local::ui_local! {
+        static TIMER: slint::Timer = slint::Timer::default();
+    }
+    let Some(since) =
+        with_core(|c| c.danmaku.animating().then(|| c.danmaku.since_compose())).flatten()
+    else {
+        return;
+    };
+    let weak = weak.clone();
+    let wait = DANMAKU_FRAME.saturating_sub(since);
+    if wait.is_zero() {
+        if let Some(app) = weak.upgrade() {
+            app.window().request_redraw();
+        }
+        return;
+    }
+    TIMER.with(|t| {
+        if !t.running() {
+            t.start(slint::TimerMode::SingleShot, wait, move || {
+                if let Some(app) = weak.upgrade() {
+                    app.window().request_redraw();
+                }
+            });
+        }
+    });
 }
 
 /// `KK_PLAYER_PROBE=路径`：开播 `KK_PLAYER_PROBE_MS`（默认 8000）毫秒后，在
@@ -1931,6 +1995,8 @@ fn before_rendering(
     loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
     weak: &slint::Weak<AppWindow>,
 ) -> Option<slint::Image> {
+    // 这一帧没合成弹幕（提前返回）时不再连续重画。
+    c.danmaku.begin_frame();
     if let Some(app) = weak.upgrade() {
         let size = physical_size(c.surface_logical, app.window().scale_factor());
         if size != c.surface_size {
@@ -1981,22 +2047,97 @@ fn before_rendering(
     if w == 0 || h == 0 || (c.plan.is_none() && !c.live) {
         return None;
     }
+    let overlay = danmaku_overlay(c, loader, weak);
     if c.interp.engaged() {
-        return interp_frame(c, loader);
+        return interp_frame(c, loader, overlay.as_ref());
     }
     let render = c.render.as_ref()?;
     let new_frame = render.has_new_frame();
-    if !new_frame && !std::mem::take(&mut c.force_render) {
+    let video = new_frame || std::mem::take(&mut c.force_render);
+    let surface = c.surface.as_mut()?;
+    let Some(overlay) = overlay else {
+        if !video {
+            return None;
+        }
+        return logged(surface.render(render, w, h, loader));
+    };
+    if video {
+        logged(surface.draw_base(w, h, |fbo| render.render(fbo.unsigned_abs(), w, h, loader)))?;
+    } else if !c.danmaku.needs_compose(&overlay.scene) {
         return None;
     }
+    compose(surface, &mut c.danmaku, &overlay, (w, h))
+}
+
+fn logged<T>(result: Result<T, String>) -> Option<T> {
+    result.map_err(|e| eprintln!("[player] {e}")).ok()
+}
+
+/// 这一帧要画的弹幕（#789）。
+struct Overlay {
+    scene: crate::danmaku_overlay::Scene,
+    /// 逻辑 → 物理像素。
+    scale: f32,
+    /// 叠加层顶边在纹理里的位置（逻辑像素，见 `danmaku_overlay::place`）。
+    offset_y: f32,
+}
+
+/// 弹幕显示中就给出这一帧的快照；显示与否变了时切换出帧方式（见
+/// [`Core::danmaku_layered`]）。与原 `DanmakuLayer` 的条件相同：播放器就绪、
+/// 画中画没要求藏弹幕、弹幕开着。
+fn danmaku_overlay(
+    c: &mut Core,
+    loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
+    weak: &slint::Weak<AppWindow>,
+) -> Option<Overlay> {
+    let app = weak.upgrade()?;
+    let p = app.global::<Player>();
+    let shown = p.get_phase() == PlayerPhase::Ready && !p.get_pip_hide_danmaku();
+    let scene = shown
+        .then(|| crate::danmaku::scene(std::time::Instant::now()))
+        .flatten();
     let surface = c.surface.as_mut()?;
-    match surface.render(render, w, h, loader) {
-        Ok(image) => Some(image),
-        Err(e) => {
-            eprintln!("[player] {e}");
-            None
+    let danmaku = &mut c.danmaku;
+    let layered = scene.is_some() && surface.guarded(|| danmaku.ensure_gl(loader)) == Some(true);
+    if layered != c.danmaku_layered {
+        c.danmaku_layered = layered;
+        c.force_render = true;
+        if !layered {
+            surface.guarded(|| danmaku.release());
+            surface.drop_base();
         }
     }
+    let (scene, view_height) = scene.filter(|_| layered)?;
+    let offset_y = if view_height > 0.0 {
+        (c.surface_logical.1 - view_height) / 2.0
+    } else {
+        0.0
+    };
+    Some(Overlay {
+        scene,
+        scale: app.window().scale_factor(),
+        offset_y,
+    })
+}
+
+/// 底图连同弹幕合成进下一张输出纹理。
+fn compose(
+    surface: &mut gl::VideoSurface,
+    danmaku: &mut danmaku_gl::DanmakuGl,
+    overlay: &Overlay,
+    size: (u32, u32),
+) -> Option<slint::Image> {
+    let base = surface.base_texture()?;
+    logged(surface.draw(size.0, size.1, |fbo| {
+        danmaku.compose(
+            fbo,
+            size,
+            base,
+            &overlay.scene,
+            overlay.scale,
+            overlay.offset_y,
+        )
+    }))
 }
 
 /// 插帧开着时的一帧（`player_interp::engine` 模块文档的写法）。调用方已确认
@@ -2004,6 +2145,7 @@ fn before_rendering(
 fn interp_frame(
     c: &mut Core,
     loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
+    overlay: Option<&Overlay>,
 ) -> Option<slint::Image> {
     let started = std::time::Instant::now();
     let size = c.surface_size;
@@ -2018,26 +2160,49 @@ fn interp_frame(
     surface.guarded(|| interp.ensure_gl(loader));
     let plan = interp.begin(player);
     let force = std::mem::take(&mut c.force_render);
+    // 弹幕显示中（#789）：视频（直通或合成）先画进底图，弹幕在插帧之后再贴，
+    // 不参与插帧。`Ok(None)` = 画进了底图，还没出图。
+    let layered = overlay.is_some();
+    let paint = |surface: &mut gl::VideoSurface,
+                 f: &mut dyn FnMut(i32) -> Result<(), String>|
+     -> Result<Option<slint::Image>, String> {
+        if layered {
+            surface.draw_base(size.0, size.1, f).map(|()| None)
+        } else {
+            surface.draw(size.0, size.1, f).map(Some)
+        }
+    };
     let drawn = match plan {
         InterpPlan::Direct => {
             let new_frame = render.has_new_frame();
             if new_frame {
                 interp.observe_direct(render);
             }
-            (new_frame || force).then(|| surface.render(render, size.0, size.1, loader))
+            (new_frame || force).then(|| {
+                paint(surface, &mut |fbo| {
+                    render.render(fbo.unsigned_abs(), size.0, size.1, loader)
+                })
+            })
         }
-        InterpPlan::Interp => Some(surface.draw(size.0, size.1, |fbo| {
+        InterpPlan::Interp => Some(paint(surface, &mut |fbo| {
             interp.paint(render, fbo, size, upscale_shaders, loader)
         })),
     };
     interp.end(started.elapsed(), player);
-    match drawn? {
-        Ok(image) => Some(image),
-        Err(e) => {
+    let video = match drawn {
+        Some(Err(e)) => {
             eprintln!("[player] {e}");
-            None
+            return None;
         }
+        Some(Ok(Some(image))) => return Some(image),
+        Some(Ok(None)) => true,
+        None => false,
+    };
+    let overlay = overlay?;
+    if !video && !c.danmaku.needs_compose(&overlay.scene) {
+        return None;
     }
+    compose(c.surface.as_mut()?, &mut c.danmaku, overlay, size)
 }
 
 // ------------------------------------------------------------------ iOS 画中画（#449）
@@ -2122,7 +2287,9 @@ fn pip_pump() {
         if !render.has_new_frame() && !std::mem::take(&mut c.force_render) {
             return None;
         }
-        // 画完会顺手送进小窗的显示层（`gl_ios.rs`）。
+        // 画完会顺手送进小窗的显示层（`gl_ios.rs`）。小窗里不画弹幕：直接
+        // 画进输出，回到前台时让出帧那边重新进「底图 + 弹幕」（#789）。
+        c.danmaku_layered = false;
         match surface.render(render, w, h, &gl::loader) {
             Ok(image) => Some((image, c.app.clone())),
             Err(e) => {

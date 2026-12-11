@@ -15,7 +15,7 @@
 //!   同一项。
 //!
 //! 其余各项 Slint 宿主还没有对应的能力（截图、电量、画中画、后台播放、系统
-//! 亮度、滚轮音量、超分辨率、音量均衡、高能进度条、缩略图预览、字幕偏好、
+//! 亮度、滚轮音量、超分辨率、音量均衡、高能进度条、缩略图预览、
 //! 横屏侧栏、自动进出全屏等），现在只存值，随对应功能接上；见 PR #618 的
 //! 已知差异。
 //!
@@ -35,14 +35,6 @@ use crate::play_all::REPEAT_LABELS;
 
 /// 基线 `SuperResolutionType` 的名字。
 const SUPER_RESOLUTION: [(i64, &str); 3] = [(0, "禁用"), (1, "效率"), (2, "画质")];
-
-/// 基线 `SubtitlePrefType` 的说明。
-const SUBTITLE_PREF: [(i64, &str); 4] = [
-    (0, "默认不显示字幕"),
-    (1, "优先选择非自动生成(ai)字幕"),
-    (2, "跳过自动生成(ai)字幕，选择第一个可用字幕"),
-    (3, "静音时等同第二项，非静音时等同第三项"),
-];
 
 /// 基线 `FullScreenMode` 的说明（`kScreenRatio = 1.2`）。
 const FULLSCREEN_MODE: [(i64, &str); 6] = [
@@ -207,21 +199,8 @@ pub fn items() -> Vec<Item> {
             ),
         )
         .subtitle("从播放器一端滑到另一端的快进/快退时长"),
-        Item::new(
-            "自动启用字幕",
-            Kind::Select {
-                key: "subtitlePreferenceV2",
-                dialog_title: "字幕选择偏好",
-                choices: &SUBTITLE_PREF,
-                read: None,
-            },
-        )
-        .subtitle_with(|s| {
-            format!(
-                "当前选择偏好：{}",
-                label_of(&SUBTITLE_PREF, s.int("subtitlePreferenceV2"))
-            )
-        }),
+        // 基线这里还有「自动启用字幕」（字幕偏好）：在线字幕改为默认显示，这一项
+        // 删了（#826，所有者要求）。
     ]);
     if desktop {
         out.push(switch("最小化时暂停/还原时播放", "pauseOnMinimize"));
@@ -513,7 +492,6 @@ mod tests {
             "双击快进/快退时长",
             "滑动快进/快退使用相对时长",
             "滑动快进/快退时长",
-            "自动启用字幕",
         ]);
         if !p.mobile {
             want.push("最小化时暂停/还原时播放");
@@ -608,7 +586,6 @@ mod tests {
     fn enum_labels_match_table_ranges() {
         for (key, n) in [
             ("superResolutionType", SUPER_RESOLUTION.len()),
-            ("subtitlePreferenceV2", SUBTITLE_PREF.len()),
             ("fullScreenMode", FULLSCREEN_MODE.len()),
             ("superChatType", SUPER_CHAT_TYPE.len()),
             ("btmProgressBehavior", BTM_PROGRESS.len()),

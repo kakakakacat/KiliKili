@@ -428,7 +428,8 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("showTrayIcon", true).reboot(),
     d("uiScale", 1.0).with(DoubleRange { min: 0.5, max: 2.0 }),
     // ---------------------------------------------------------------- 字幕
-    i("subtitlePreferenceV2", 0).with(Index(4)),
+    // 基线的 `subtitlePreferenceV2`（字幕偏好）已删：在线字幕默认显示（#826）。
+    // 已存的值加载时按不认识的键丢掉。
     b("enableDragSubtitle", false),
     i("subtitlePaddingH", 24),
     i("subtitlePaddingB", 24),

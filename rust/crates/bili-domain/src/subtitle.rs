@@ -73,45 +73,6 @@ pub fn sort_like_baseline(subtitles: &mut [Subtitle]) {
     });
 }
 
-/// 按「字幕偏好」（`subtitlePreferenceV2`）在线播放时默认挂哪条：`0` 不挂，
-/// `1` 挂排序后的第一条（#822，基线 `VideoDetailController._setSubtitle`）。
-///
-/// `pref` 是 `SubtitlePrefType` 的下标：0 默认不显示、1 优先非 AI（列表已把
-/// 非 AI 排前面，取第一条即可）、2 第一条是 AI 就不挂、3 第一条不是 AI 或
-/// 「移动端且静音」时挂。基线看的是 `lan` 的 `ai` 前缀，不是 `is_ai`，照抄。
-/// `muted_on_mobile`：基线只在移动端读系统音量，桌面恒为 `false`。
-#[must_use]
-pub fn default_track(pref: i64, first_lan: &str, muted_on_mobile: bool) -> usize {
-    let first_ai = first_lan.starts_with("ai");
-    match pref {
-        1 => 1,
-        2 => usize::from(!first_ai),
-        3 => usize::from(!first_ai || muted_on_mobile),
-        _ => 0,
-    }
-}
-
-#[cfg(test)]
-mod default_track_tests {
-    use super::default_track;
-
-    #[test]
-    fn follows_baseline_set_subtitle() {
-        // 0：默认不显示；越界的旧值同样当作不显示。
-        assert_eq!(default_track(0, "zh-CN", false), 0);
-        assert_eq!(default_track(9, "zh-CN", false), 0);
-        // 1：总是第一条。
-        assert_eq!(default_track(1, "ai-zh", false), 1);
-        // 2：第一条是 AI 就不挂。
-        assert_eq!(default_track(2, "ai-zh", false), 0);
-        assert_eq!(default_track(2, "zh-CN", false), 1);
-        // 3：非 AI 挂；AI 只在移动端静音时挂。
-        assert_eq!(default_track(3, "zh-CN", false), 1);
-        assert_eq!(default_track(3, "ai-zh", false), 0);
-        assert_eq!(default_track(3, "ai-zh", true), 1);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Subtitle, sort_like_baseline};

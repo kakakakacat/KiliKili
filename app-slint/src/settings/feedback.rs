@@ -214,7 +214,10 @@ fn reported_settings() -> Vec<(String, String)> {
 
 fn setting_text(v: &SettingValue) -> String {
     fn join<T: ToString>(v: &[T]) -> String {
-        v.iter().map(ToString::to_string).collect::<Vec<_>>().join(",")
+        v.iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
     }
     match v {
         SettingValue::Bool(b) => b.to_string(),
@@ -324,7 +327,9 @@ fn privacy_ok() {
         }
         Some(Source::Gallery) => {
             crate::file_dialog::pick_file("选择截图", crate::file_dialog::IMAGES, |path| {
-                process_image(move || image::open(&path).map_err(|e| format!("读不出这张图片，{e}")));
+                process_image(move || {
+                    image::open(&path).map_err(|e| format!("读不出这张图片，{e}"))
+                });
             });
         }
         None => {}
@@ -654,8 +659,7 @@ pub fn flush_queue() {
         let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
         for p in pending {
             let shot = p.screenshot.as_deref().and_then(Path::to_str);
-            match bili_api::feedback::submit_json(&transport, p.entry.payload.clone(), shot).await
-            {
+            match bili_api::feedback::submit_json(&transport, p.entry.payload.clone(), shot).await {
                 Ok(r) => {
                     eprintln!("[feedback] 补发成功：{}", r.id);
                     q.remove(&p.entry.client_id);

@@ -587,7 +587,9 @@ pub fn device_info() -> Result<(String, String), String> {
 }
 
 fn static_string(env: &mut JNIEnv, class: &str, name: &str) -> jni::errors::Result<String> {
-    let obj = env.get_static_field(class, name, "Ljava/lang/String;")?.l()?;
+    let obj = env
+        .get_static_field(class, name, "Ljava/lang/String;")?
+        .l()?;
     if obj.is_null() {
         return Ok(String::new());
     }

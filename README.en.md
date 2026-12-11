@@ -5,10 +5,11 @@
 
 <p>A third-party BiliBili client with a Rust core and a Slint UI</p>
 
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-android-home.png" width="24%" alt="Android home" />
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-android-video.png" width="24%" alt="Android video" />
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS home" />
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS video" />
+<img src="assets/screenshots/kilikili-macos-home.png" width="49%" alt="macOS home" />
+<img src="assets/screenshots/kilikili-macos-video.png" width="49%" alt="macOS player" />
+<br/>
+<img src="assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS home" />
+<img src="assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS player" />
 
 </div>
 
@@ -19,21 +20,23 @@
 | Platform | Minimum OS |
 | --- | --- |
 | Android | 7.0 (API 24) |
-| iOS / iPadOS | 15.0 |
-| macOS | 12 Monterey |
+| iOS / iPadOS | 16.0 |
+| macOS | 11 Big Sur |
 | Windows | 10 (64-bit) |
-| Linux | glibc 2.38+ (experimental, never run on real hardware) |
+| Linux | glibc 2.39+ (experimental, never run on real hardware) |
 
 Every build except Android is unsigned, so you have to get past the OS warning first;
-the steps are on the [release page](https://github.com/kakakakacat/KiliKili/releases/latest).
+see [Installing](#installing) below.
 
 ## Highlights
 
 | | |
 | --- | --- |
-| **Rust core** | Faster |
+| **Goodbye, Flutter** | Rebuilt on Slint + Rust, a modern cross-platform stack; faster and lighter on memory with every release |
+| **Refreshed UI** | Home and video playback pages are redesigned; other pages are being brought over step by step |
 | **GPU interpolation** | 24/30 fps up to 60, even on low-end devices ([measured](docs/m0/spikes/2026-11-24-interp-218.md)) |
 | **Liquid Glass droplet** | Bottom-bar indicator stretches and springs back |
+| **Flexible speed** | Custom playback speed presets |
 | **Rebuilt "Mine" page** | Account card + a single tool capsule |
 | **Nothing extra** | No ads, no splash, no shop, no push SDK |
 
@@ -41,17 +44,50 @@ the steps are on the [release page](https://github.com/kakakakacat/KiliKili/rele
 
 | | |
 | --- | --- |
-| GPU frame interpolation | [#211](https://github.com/kakakakacat/KiliKili/issues/211) |
 | Search inside a video | [#213](https://github.com/kakakakacat/KiliKili/issues/213) |
 | Smarter danmaku | [#214](https://github.com/kakakakacat/KiliKili/issues/214) |
 | Liquid Glass everywhere | [#224](https://github.com/kakakakacat/KiliKili/issues/224) |
-| Flexible playback speed | [#291](https://github.com/kakakakacat/KiliKili/issues/291) |
-| Animated avatars | [#292](https://github.com/kakakakacat/KiliKili/issues/292) |
+| Real-time upscaling | [#633](https://github.com/kakakakacat/KiliKili/issues/633) |
 | Fancy skins | [#316](https://github.com/kakakakacat/KiliKili/issues/316) |
 
 ## Download
 
 [Latest release](https://github.com/kakakakacat/KiliKili/releases/latest) · [All releases](https://github.com/kakakakacat/KiliKili/releases) · [Feedback](https://github.com/kakakakacat/KiliKili/issues)
+
+## Installing
+
+Packages are on the [release page](https://github.com/kakakakacat/KiliKili/releases/latest); download them only from there.
+Everything except Android is unsigned, so the OS will warn you. That is expected; the steps below get past it.
+Replace `<version>` in the file names with the actual version.
+
+**Android** — install `KiliKili_android_<version>_arm64-v8a.apk`. If installing unknown apps is blocked,
+allow the source when prompted; if Play Protect says "unknown developer", tap "More details → Install anyway".
+New versions install over the old one.
+
+**iOS / iPadOS** — the `.ipa` is unsigned. Sign and install it with your own Apple ID using
+[AltStore](https://altstore.io/), [SideStore](https://sidestore.io/) or [Sideloadly](https://sideloadly.io/).
+Then trust the developer under Settings → General → VPN & Device Management, and turn on
+Settings → Privacy & Security → Developer Mode. Apps signed with a free Apple ID expire after 7 days; re-sign with the same tool.
+
+**macOS** — open `KiliKili_macos_<version>.dmg` and drag KiliKili into Applications. If the first launch says the developer
+cannot be verified, click "Open Anyway" in System Settings → Privacy & Security; if it says the app is damaged, run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/KiliKili.app
+```
+
+**Windows** — run `KiliKili_windows_<version>_x64_setup.exe`; on the blue "Windows protected your PC" screen click
+"More info → Run anyway". For the portable build, unzip `KiliKili_windows_<version>_x64_portable.zip` and run it.
+
+**Linux (experimental, never tested on a real machine)** — pick one:
+
+```sh
+sudo apt install ./KiliKili_linux_<version>_amd64.deb   # Debian / Ubuntu
+sudo dnf install ./KiliKili_linux_<version>_amd64.rpm   # Fedora and friends
+chmod +x KiliKili_linux_<version>_amd64.AppImage && ./KiliKili_linux_<version>_amd64.AppImage
+```
+
+The `.tar.gz` is a ready-to-run directory.
 
 ## Building from source
 

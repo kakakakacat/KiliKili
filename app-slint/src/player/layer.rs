@@ -234,6 +234,15 @@ pub(super) fn before_rendering(c: &mut Core, app: &AppWindow) -> Option<slint::I
         if !t.hole {
             t.hole = true;
             importer.release_held();
+            if let Some(g) = t.target {
+                // 洞的位置给垫在整窗底下的 `CanvasWash` 绕开用（逻辑像素）。
+                let scale = app.window().scale_factor();
+                let [x, y, w, h] = g.hole.map(|v| v as f32 / scale);
+                p.set_hole_x(x);
+                p.set_hole_y(y);
+                p.set_hole_width(w);
+                p.set_hole_height(h);
+            }
             p.set_hole(true);
             p.set_frame(slint::Image::default());
         }

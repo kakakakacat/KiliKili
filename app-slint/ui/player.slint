@@ -118,6 +118,12 @@ export global Player {
     // 视频在窗口下方的图层上（Rust 在 BeforeRendering 里写）：播放区要透明，
     // 下面也不能有不透明的东西——宿主页面里垫在播放器下面的元素都要看它。
     in property <bool> hole;
+    // 洞在窗口里的位置（逻辑像素，与 `hole` 同时写）。铺满整窗、垫在所有页面下面
+    // 的底（`CanvasWash`）没法跟着播放器藏，靠它绕开这一块。
+    in property <length> hole-x;
+    in property <length> hole-y;
+    in property <length> hole-width;
+    in property <length> hole-height;
 
     // ---- 触屏手势（#401），只在触屏档发 ----
     // 手势进行中的提示（横滑的目标时间、音量）；空串不显示。Rust 写入。

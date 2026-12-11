@@ -1,0 +1,64 @@
+{
+  "issue": 808,
+  "concept": "Claude 画布「KiliKili 直播 / 分区 / 番剧 / 影视 / 热门 · 玻璃化设计稿」，所有者 2026-12-11 批准；决定：直播间跟随主题（稿里是沉浸深色，改为跟随）、分区手机端用带名次的行卡、名次按列表顺序、「不感兴趣」手机改底部面板",
+  "direction": "inherited: design/ui/DESIGN.md",
+  "assets": [
+    {"path": "app-slint/ui/icons/dm_calendar.svg", "source": "项目自绘，dm_* 细线族同规格（24 网格、1.7 描边、圆头圆角）"},
+    {"path": "app-slint/ui/icons/dm_gamepad.svg", "source": "同上"},
+    {"path": "app-slint/ui/icons/dm_grid.svg", "source": "同上"},
+    {"path": "app-slint/ui/icons/dm_frame.svg", "source": "同上"},
+    {"path": "app-slint/ui/icons/dm_image.svg", "source": "同上"},
+    {"path": "app-slint/ui/icons/dm_thumb.svg", "source": "同上"},
+    {"path": "app-slint/ui/icons/dm_smile.svg", "source": "同上"}
+  ],
+  "tokens": {
+    "colors": {"source": "inherited: Design.*（glass-surface / glass-edge / glass-dialog / glass-shadow / accent / on-accent / soft-accent / pressed / hover / modal-scrim / text-*）；没有新增色 token"},
+    "motion": {"source": "inherited: Motion.*（press / dialog-enter / dialog-exit / enter-ease / exit-ease / settle）"},
+    "radius": {"cover": "token: Design.cover-radius", "card": "token: Design.glass-radius", "capsule": "derived: height / 2"}
+  },
+  "components": {
+    "CapsuleChip": {"height": "32 常规 / 28 轻量（控件规格；点按区上下各外扩 8）", "padding": "14 / 12", "selected": "常规 accent 实底 + on-accent；轻量 soft-accent 底 + accent 字", "unselected": "常规 glass-surface + 1px glass-edge；轻量无底"},
+    "GlassCapsule": {"height": 36, "open-end": "手机贴右缘：右端多留 height/2 并推出屏幕外"},
+    "CapsuleIcon": {"icon": 18, "hit": "34 高、宽至少 34", "label": "桌面显示，手机只给读屏"},
+    "SegmentPair": {"height": 36, "thumb": "按 TabPager.position 插值位置与宽度（跟手）"},
+    "RankBadge": {"height": "20 / 桌面 24", "top3": "accent 实底", "others": "#140F198C 白字"},
+    "GlassState": {"width": "min(360, 容器宽 - 32)", "content": "「加载失败」/「这里还没有内容」+ 原因 + 主色「重试」"}
+  },
+  "pages": {
+    "live": {
+      "area-row": {"height": 48, "lead": "derived: v1 网格左右留白（手机 16 / 桌面 32）"},
+      "tag-row": {"height": 36, "chips": "轻量 CapsuleChip"},
+      "follow-card": {"avatar": "环 52 = 头像 44 + 2 间隙 + 2 描边，步长 68", "height": "derived: 4 + 12 + 28 + (有人 ? 8 + 72 : 0) + 12 + 4"},
+      "grid": {"source": "inherited: FeedGrid v1（#700 / #769），live 变体：封面下半渐变、左下分区签 20 高、右下「n人看过」"},
+      "feedback": {"compact": "BottomSheet，高 min(85% 高, 内容)", "wide": "居中卡 min(420, 宽 - 48)，圆角 24"}
+    },
+    "live-room": {
+      "theme": "跟随主题；非全屏铺 Design.canvas，主播背景图 opacity 深色 0.45 / 浅色 0.18；全屏黑底",
+      "top-bar": {"height": 56, "buttons": "40 圆形玻璃", "anchor-capsule": "高 44，最宽 440"},
+      "chat-head": {"height": 48, "shown": "有醒目留言页且非竖屏房间叠层"},
+      "bubble": {"themed": "glass-surface + glass-edge，正文 text-primary", "overlay(pp)": "#00000066 白字（叠在画面上，不跟主题）"},
+      "input": {"height": 54, "pill": "40 高玻璃胶囊", "buttons": "40 圆钮；点赞 accent 实底，按下 0.92"},
+      "panels": "菜单、切换路线、未开播、聊天 / 醒目留言菜单、举报、发弹幕、贡献榜：glass-dialog + glass-edge，文字 text-*，强调 accent"
+    },
+    "zone": {
+      "rail": {"width": "手机 64 / 桌面 96", "item": "40 高胶囊，选中 soft-accent + accent 600"},
+      "compact-rows": {"cover-width": "derived: clamp(可用宽 × 0.36, 104, 168)", "row-height": "derived: 封面宽 × 10/16 + 16"},
+      "wide-grid": "inherited: FeedGrid v1 + 名次角标"
+    },
+    "pgc": {
+      "grid": {"columns": "derived: max(手机 3 / 桌面 2, floor((可用宽 + 间距) / (最小列宽 + 间距)))，最小列宽手机 104 / 桌面 140", "cover": "3:4（inherited PgcMetrics.cover-ratio）", "text": "6 + 20"},
+      "timeline": {"card-width": "derived: Design.fluid(0.246, 88, 132)", "height": "derived: 12 + 26 + 10 + 32 + 12 + 卡高 + 6 + 14"}
+    },
+    "popular": {"entrances": "一张玻璃卡三等分，格高 76，图标 36（服务端下发）"}
+  },
+  "motion": {
+    "chip-select": {"trigger": "点选", "change": "背景与文字色", "duration": "Motion.press", "reduced-motion": "瞬切"},
+    "segment": {"trigger": "点选 / 横向拖动", "from-to": "胶囊位置与宽度随 TabPager.position", "gesture": "跟手，松手由 TabPager 落位", "reduced-motion": "由 TabPager 决定"},
+    "feedback-sheet": {"in": "BottomSheet 进场（Motion.enter）", "out": "点理由 / 取消 / 遮罩 / 下拉：退场（Motion.exit 或按剩余距离 settle）后再通知 Rust", "gesture": "下拉跟手，按位置与速度落位"},
+    "feedback-dialog": {"in": "遮罩淡入 + 卡片 0.96→1 淡入，Motion.dialog-enter / enter-ease", "out": "反向，Motion.dialog-exit / exit-ease，结束后通知 Rust", "interrupt": "退场中不再响应点击"},
+    "like": {"trigger": "按下", "from-to": "scale 1 → 0.92", "duration": "Motion.press"},
+    "reduced-motion": "所有时长取自 Motion，减弱动效时为 0"
+  },
+  "glass_tier": "Standard（半透明底 + 1px 亮边 + 淡投影）；不做背景模糊",
+  "verification": "本机 macOS 软件渲染出图：393×852 与 1440×900，浅 / 深；直播间测试房间未开播（画面区为空）；动效与真机未验证，见 RELEASE-VALIDATION SL54–SL58"
+}

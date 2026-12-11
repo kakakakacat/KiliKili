@@ -20,6 +20,7 @@ import { Theme } from "theme.slint";
 import { Nav } from "nav.slint";
 import { CoverZoom } from "cover_zoom.slint";
 import { Design, Type } from "design.slint";
+import { RankBadge } from "glass_chips.slint";
 
 export struct VideoCard {
     title: string,
@@ -309,6 +310,11 @@ export component ShelfCard inherits Rectangle {
     in property <bool> skeleton;
     in property <bool> compact: true;
     in property <bool> tappable;
+    // 直播卡（#808）：`date` 是分区名、`view` 是「n人看过」，压在封面左下 / 右下；
+    // 元信息只剩主播名。
+    in property <bool> live;
+    // 排行名次（#808 分区页）：大于 0 时封面左上角显示名次。
+    in property <int> rank;
     callback tapped();
     callback more();
 
@@ -317,7 +323,7 @@ export component ShelfCard inherits Rectangle {
     property <length> title-h: 2 * Type.card-title(compact).line;
     property <length> meta-h: Type.meta.line;
     // 设计稿的元信息：「UP 主 · n播放」（字面量留在宿主；日期设计稿没有）。
-    property <string> meta: item.up-name + (item.up-name != "" && item.view != "" ? " · " : "")
+    property <string> meta: root.live ? item.up-name : item.up-name + (item.up-name != "" && item.view != "" ? " · " : "")
         + (item.view != "" ? item.view + "播放" : "");
 
     // 卡片总高 = 封面 + 下面这一截；网格据此排行。
@@ -362,6 +368,43 @@ export component ShelfCard inherits Rectangle {
                 color: Design.on-image;
                 font-size: 11px;
             }
+        }
+
+        // 直播卡：底部压一层渐变，左下分区玻璃签、右下「n人看过」（设计稿 Main）。
+        if !skeleton && root.live: Rectangle {
+            y: parent.height * 0.5;
+            height: parent.height * 0.5;
+            background: @linear-gradient(180deg, #00000000 0%, #0000008C 100%);
+        }
+        if !skeleton && root.live && item.date != "": Rectangle {
+            x: 6px;
+            y: parent.height - self.height - 6px;
+            width: area-text.preferred-width + 16px;
+            height: 20px;
+            border-radius: self.height / 2;
+            background: #140F1980;
+            border-width: 1px;
+            border-color: #FFFFFF38;
+            area-text := Text {
+                text: item.date;
+                color: Design.on-image;
+                font-size: 11px;
+            }
+        }
+        if !skeleton && root.live && item.view != "": Text {
+            x: parent.width - self.width - 8px;
+            y: parent.height - self.height - 8px;
+            text: item.view;
+            color: Design.on-image;
+            font-size: 11px;
+            font-weight: 500;
+        }
+
+        if !skeleton && root.rank > 0: RankBadge {
+            x: 6px;
+            y: 6px;
+            rank: root.rank;
+            large: !root.compact;
         }
 
         if !skeleton && item.corner != "": Rectangle {
@@ -641,6 +684,126 @@ export component HeroCard inherits Rectangle {
             mouse-cursor: pointer;
             clicked => {
                 root.more();
+            }
+        }
+    }
+}
+
+// 排行行卡（#808 分区页手机端，设计稿 Zone）：玻璃底一行，左封面（16:10，左上名次、
+// 右下时长），右边两行标题、UP 主、「n播放 · n弹幕 / 追番」。封面宽由网格给
+// （按可用宽度夹在上下限之间），行高 = 封面高 + 上下内边距。点按与 `ShelfCard`
+// 同一套：有 BV 号进视频页（带封面放大），否则不响应。
+export component RankRow inherits Rectangle {
+    in property <VideoCard> item;
+    in property <bool> skeleton;
+    in property <int> rank;
+    in property <length> cover-width: 116px;
+    property <length> pad: 8px;
+    property <string> stat: item.view == "" ? "" : item.view + "播放"
+        + (item.danmaku != "" ? " · " + item.danmaku + (item.follow-stat ? "追番" : "弹幕") : "");
+
+    border-radius: 18px;
+    background: touch.pressed ? Design.pressed : Design.glass-surface;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 4px;
+    animate background { duration: 120ms; }
+
+    cover-area := Rectangle {
+        x: root.pad;
+        y: root.pad;
+        width: root.cover-width;
+        height: root.cover-width * Design.cover-aspect;
+        border-radius: 12px;
+        clip: true;
+        background: Design.pressed;
+        if !root.skeleton: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.item.cover;
+            image-fit: cover;
+        }
+        if !root.skeleton && root.rank > 0: RankBadge {
+            x: 5px;
+            y: 5px;
+            rank: root.rank;
+        }
+        if !root.skeleton && root.item.duration != "": Text {
+            x: parent.width - self.width - 6px;
+            y: parent.height - self.height - 5px;
+            text: root.item.duration;
+            color: Design.on-image;
+            font-family: Design.latin-family;
+            font-size: Type.timecode.size;
+            font-weight: Type.timecode.weight;
+        }
+    }
+
+    property <length> text-x: cover-area.x + cover-area.width + 10px;
+    property <length> text-w: root.width - self.text-x - root.pad - 2px;
+    if root.skeleton: Rectangle {
+        x: root.text-x;
+        y: root.pad + 4px;
+        width: root.text-w * 0.9;
+        height: 13px;
+        border-radius: 4px;
+        background: Design.pressed;
+    }
+    if root.skeleton: Rectangle {
+        x: root.text-x;
+        y: root.pad + 26px;
+        width: root.text-w * 0.5;
+        height: 11px;
+        border-radius: 4px;
+        background: Design.pressed;
+    }
+    if !root.skeleton: VerticalLayout {
+        x: root.text-x;
+        y: root.pad;
+        width: root.text-w;
+        height: cover-area.height;
+        Text {
+            height: 2 * Type.related-title.line;
+            text: root.item.title;
+            color: Design.text-primary;
+            font-size: 13px;
+            font-weight: 500;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        Text {
+            text: root.item.up-name;
+            color: Design.text-secondary;
+            font-size: 11px;
+            overflow: elide;
+        }
+        Text {
+            text: root.stat;
+            color: Design.text-secondary;
+            font-size: 11px;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: !root.skeleton;
+        mouse-cursor: root.item.bvid != "" ? pointer : default;
+        clicked => {
+            if root.item.bvid != "" {
+                CoverZoom.cover = root.item.cover;
+                CoverZoom.from-x = cover-area.absolute-position.x;
+                CoverZoom.from-y = cover-area.absolute-position.y;
+                CoverZoom.from-w = cover-area.width;
+                CoverZoom.from-h = cover-area.height;
+                CoverZoom.from-radius = 12px;
+                CoverZoom.armed = true;
+                Nav.open-video(root.item.bvid);
             }
         }
     }

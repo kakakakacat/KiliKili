@@ -19,7 +19,7 @@ import { ScrollDirection, ScrollGesture } from "scroll_direction.slint";
 export { ScrollGesture } from "scroll_direction.slint";
 import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
 import { PgcPage, PgcFeed, PgcTabView, PgcCard, TimelineDayView } from "pgc_page.slint";
-import { LivePage, LiveFeed } from "live_page.slint";
+import { LivePage, LiveFeed, LiveFeedbackDialog } from "live_page.slint";
 import { HotEntrances, SeriesPage, PreciousPage, PopularFeed } from "popular_page.slint";
 import { SearchPage, SearchFeed, HotWord, SuggestRow, Span } from "search_page.slint";
 import { SearchResultPage, SearchResults, ResultItem, FilterOption } from "search_result_page.slint";
@@ -1016,6 +1016,7 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             scrolled-vertically(value) => { root.home-scrolled(0, value); }
                             edge-guard: root.home-edge-guard;
+                            bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                         }
 
                         rcmd-grid := FeedGrid {
@@ -1096,6 +1097,7 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             scrolled-vertically(value) => { root.home-scrolled(3, value); }
                             edge-guard: root.home-edge-guard;
+                            bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                         }
 
                         // 两页一直建着（没露面时是空的，请求由 Rust 在第一次露面时
@@ -1109,6 +1111,7 @@ export component AppWindow inherits Window {
                             index: 0;
                             scrolled-vertically(value) => { root.home-scrolled(4, value); }
                             edge-guard: root.home-edge-guard;
+                            bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                         }
 
                         cinema-page := PgcPage {
@@ -1120,6 +1123,7 @@ export component AppWindow inherits Window {
                             index: 1;
                             scrolled-vertically(value) => { root.home-scrolled(5, value); }
                             edge-guard: root.home-edge-guard;
+                            bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                         }
                     }
                 }
@@ -2022,6 +2026,14 @@ export component AppWindow inherits Window {
             DynUpRail {
                 height: parent.height;
             }
+        }
+
+        // 直播卡「不感兴趣」（#576；#808 起手机是底部面板）：叠在悬浮底栏上面，
+        // 原先放在直播页里，面板会被底栏挡住。
+        if page == 0 && LiveFeed.feedback-shown: LiveFeedbackDialog {
+            width: 100%;
+            height: 100%;
+            compact: root.compact;
         }
 
         // 「分享至消息」面板（src/whisper/pm_share.rs，#560），叠在所有页面上面。

@@ -157,7 +157,9 @@ export component BottomSheet inherits Rectangle {
     }
 
     Rectangle {
-        background: root.scrim.with-alpha(root.scrim.alpha * clamp(root.displayed-height / max(1px, root.initial), 0, 1));
+        // `color.alpha` 是 0–255 的整数，`with-alpha` 要 0–1：先除 255（#808 修，原先
+        // 乘出来大于 1 被夹成不透明，遮罩成了一整块实色）。
+        background: root.scrim.with-alpha(root.scrim.alpha / 255 * clamp(root.displayed-height / max(1px, root.initial), 0, 1));
         TouchArea {
             clicked => {
                 root.close();

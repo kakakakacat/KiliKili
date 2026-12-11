@@ -1,3 +1,4 @@
+import { Design } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 直播间⑤（#570）：贡献榜。
@@ -54,7 +55,7 @@ component RankItem inherits Rectangle {
     in property <LiveRankRow> item;
     callback clicked();
     height: 60px;
-    background: touch.has-hover ? #ffffff0d : transparent;
+    background: touch.has-hover ? Design.hover : transparent;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -76,7 +77,7 @@ component RankItem inherits Rectangle {
             font-size: 16px;
             font-weight: 700;
             font-italic: true;
-            color: root.item.tone == 0 ? #fdad13 : root.item.tone == 1 ? #8aace1 : root.item.tone == 2 ? #dfa777 : #938f99;
+            color: root.item.tone == 0 ? #fdad13 : root.item.tone == 1 ? #8aace1 : root.item.tone == 2 ? #dfa777 : Design.text-secondary;
         }
 
         Rectangle {
@@ -85,7 +86,7 @@ component RankItem inherits Rectangle {
             height: 42px;
             border-radius: 21px;
             clip: true;
-            background: #ffffff22;
+            background: Design.pressed;
             Image {
                 width: 100%;
                 height: 100%;
@@ -100,7 +101,7 @@ component RankItem inherits Rectangle {
             spacing: 4px;
             Text {
                 text: root.item.name;
-                color: white;
+                color: Design.text-primary;
                 font-size: 14px;
                 overflow: elide;
             }
@@ -123,7 +124,7 @@ component RankItem inherits Rectangle {
 
         if root.item.score != "": Text {
             text: root.item.score;
-            color: #938f99;
+            color: Design.text-secondary;
             font-size: 14px;
             vertical-alignment: center;
         }
@@ -131,7 +132,7 @@ component RankItem inherits Rectangle {
 }
 
 component RankSheet inherits Rectangle {
-    background: #211f24;
+    background: Design.glass-dialog;
     border-top-left-radius: 12px;
     border-top-right-radius: 12px;
     clip: true;
@@ -146,16 +147,16 @@ component RankSheet inherits Rectangle {
             side-padding: 0px;
             fill: true;
             indicator-width: 48px;
-            selected-color: #ffb1c6;
-            unselected-color: #ffffffb3;
-            indicator-color: #ffb1c6;
-            hover-fill: #ffffff0d;
+            selected-color: Design.accent;
+            unselected-color: Design.text-secondary;
+            indicator-color: Design.accent;
+            hover-fill: Design.hover;
             select(i) => { LiveRank.select-tab(i); }
         }
 
         Rectangle {
             height: 1px;
-            background: #938f994d;
+            background: Design.border-subtle;
         }
 
         pager := TabPager {
@@ -182,7 +183,7 @@ component RankSheet inherits Rectangle {
                         spacing: 12px;
                         Text {
                             text: LiveRank.error != "" ? LiveRank.error : "没有数据";
-                            color: white;
+                            color: Design.text-primary;
                             font-size: 14px;
                             horizontal-alignment: center;
                             wrap: word-wrap;
@@ -194,10 +195,10 @@ component RankSheet inherits Rectangle {
                                 width: retry-text.preferred-width + 32px;
                                 height: 40px;
                                 border-radius: 20px;
-                                background: retry-touch.has-hover ? #ffb1c633 : #ffb1c614;
+                                background: retry-touch.has-hover ? Design.soft-accent.darker(0.05) : Design.soft-accent;
                                 retry-text := Text {
                                     text: "点击重试";
-                                    color: #ffb1c6;
+                                    color: Design.accent;
                                     font-size: 14px;
                                 }
 

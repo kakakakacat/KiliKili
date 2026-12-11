@@ -13,13 +13,18 @@
 //   方向，所以桌面上要拖动或用触控板横滑。
 // - 「游戏赛事」（#576）：基线是应用内网页（模块 11 的 webview），这里交给
 //   系统浏览器打开同一个地址。「全部标签」#572 起有了。
-// - 卡片「不感兴趣」（#576）：基线是 SimpleDialog，这里是叠在本页上的对话框。
+// - 卡片「不感兴趣」（#576）：基线是 SimpleDialog，这里是叠在本页上的对话框；
+//   #808 起手机改成底部面板，桌面仍是居中对话框。
+// - #808 按玻璃设计稿重做外观：分区入口是胶囊行 + 右侧工具胶囊，「我的关注」是
+//   玻璃卡，卡片换成首页推荐那套 v1 网格（直播变体）。取数与回调都没变。
 
 import { Theme } from "theme.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ScrollDirection } from "scroll_direction.slint";
-import { TonalButton } from "dyn_cards.slint";
+import { Design, Motion, Type } from "design.slint";
+import { BottomSheet } from "bottom_sheet.slint";
+import { CapsuleRow, CapsuleIcon, GlassCapsule } from "glass_chips.slint";
 
 // 「不感兴趣」对话框里的一组反馈（#576，基线 `LiveFeedback`）：标题、副标题、
 // 一排理由。
@@ -140,89 +145,177 @@ export component ChipRow inherits Flickable {
     }
 }
 
-// 「不感兴趣」对话框（基线 `SimpleDialog`，内边距 (24, 16, 24, 19)）：每组
-// 「标题 \n 副标题」，下面理由按 SearchText 的样子换行排；分隔线下居中「取消」。
-component LiveFeedbackDialog inherits Rectangle {
-    background: #00000066;
+// 「不感兴趣」（#576，基线 `SimpleDialog`；#808 改样式）：每组「标题 \n 副标题」，
+// 下面一排理由胶囊，最下面「取消」。手机是底部面板（跟手下拉关闭，`BottomSheet`），
+// 桌面是居中玻璃对话框（遮罩淡入、卡片 0.96→1 放大淡入）。两种都先走退场动画
+// 再通知 Rust：点了理由先记下，面板 / 对话框退完再 `pick-feedback`。
+component FeedbackBody inherits VerticalLayout {
+    callback pick(int, int);
+    callback cancel();
+    padding-left: 18px;
+    padding-right: 18px;
+    padding-bottom: 18px;
+    spacing: 14px;
+    for g[gi] in LiveFeed.feedback-groups: VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: g.title;
+            font-size: 15px;
+            font-weight: 600;
+            color: Design.text-primary;
+            wrap: word-wrap;
+        }
 
-    TouchArea {
-        clicked => {
-            LiveFeed.close-feedback();
+        if g.subtitle != "": Text {
+            text: g.subtitle;
+            font-size: Type.meta.size;
+            color: Design.text-secondary;
+            wrap: word-wrap;
+        }
+
+        // 空的 FlexboxLayout 会把最大宽度报成 ≈ 0（#378），放开上限。
+        FlexboxLayout {
+            spacing: 8px;
+            max-width: 100000px;
+            for r[ri] in g.reasons: Rectangle {
+                width: reason.preferred-width + 28px;
+                height: 34px;
+                border-radius: self.height / 2;
+                background: reason-touch.pressed ? Design.pressed : reason-touch.has-hover ? Design.hover.mix(Design.pressed, 0.5) : Design.pressed.with-alpha(0.6);
+                reason := Text {
+                    text: r;
+                    font-size: 13px;
+                    color: Design.text-primary;
+                }
+
+                reason-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.pick(gi, ri);
+                    }
+                }
+            }
         }
     }
 
     Rectangle {
-        width: min(400px, root.width - 48px);
-        height: min(body.preferred-height, root.height - 48px);
-        border-radius: 28px;
-        background: Theme.surface-container-low;
-        clip: true;
-        // 吞掉对话框里的点击，免得落到背后关掉它。
-        TouchArea { }
+        height: 44px;
+        border-radius: self.height / 2;
+        background: cancel-touch.pressed ? Design.pressed.darker(0.05) : Design.pressed;
+        Text {
+            text: "取消";
+            font-size: 14px;
+            font-weight: 600;
+            color: Design.text-primary;
+        }
 
-        body := VerticalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
-            padding-top: 16px;
-            padding-bottom: 19px;
-            for g[gi] in LiveFeed.feedback-groups: VerticalLayout {
-                padding-top: 5px;
-                spacing: 5px;
-                Text {
-                    text: g.title;
-                    font-size: 16px;
-                    font-weight: 500;
-                    color: Theme.on-surface;
-                    wrap: word-wrap;
-                }
-
-                Text {
-                    text: g.subtitle;
-                    font-size: 14px;
-                    color: Theme.outline;
-                    wrap: word-wrap;
-                }
-
-                // 空的 FlexboxLayout 会把最大宽度报成 ≈ 0（#378），放开上限。
-                FlexboxLayout {
-                    spacing: 8px;
-                    max-width: 100000px;
-                    for r[ri] in g.reasons: Rectangle {
-                        width: reason.preferred-width + 16px;
-                        height: 24px;
-                        border-radius: 6px;
-                        background: reason-touch.has-hover ? Theme.hover-fill : Theme.secondary-container;
-                        reason := Text {
-                            text: r;
-                            font-size: 14px;
-                            color: Theme.on-secondary-container;
-                        }
-
-                        reason-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                LiveFeed.pick-feedback(gi, ri);
-                            }
-                        }
-                    }
-                }
+        cancel-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.cancel();
             }
+        }
+    }
+}
 
-            Rectangle {
-                height: 17px;
-                Rectangle {
-                    height: 1px;
-                    background: Theme.outline-variant;
-                }
+export component LiveFeedbackDialog inherits Rectangle {
+    in property <bool> compact;
+    // 退场结束后要报给 Rust 的理由；-1 = 取消。
+    property <int> pick-g: -1;
+    property <int> pick-r: -1;
+    function finish() {
+        if root.pick-g >= 0 {
+            LiveFeed.pick-feedback(root.pick-g, root.pick-r);
+        } else {
+            LiveFeed.close-feedback();
+        }
+    }
+
+    if root.compact: sheet := BottomSheet {
+        initial-height: min(root.height * 0.85, sheet-body.preferred-height + self.handle-height);
+        panel-height-limit: self.initial-height;
+        corner-radius: 28px;
+        scrim: Design.modal-scrim;
+        handle-color: Design.text-secondary.with-alpha(0.4);
+        dismiss => {
+            root.finish();
+        }
+        sheet-body := FeedbackBody {
+            pick(g, r) => {
+                root.pick-g = g;
+                root.pick-r = r;
+                sheet.close();
             }
+            cancel => {
+                sheet.close();
+            }
+        }
+    }
 
-            HorizontalLayout {
-                alignment: center;
-                TonalButton {
-                    text: "取消";
-                    clicked => {
-                        LiveFeed.close-feedback();
-                    }
+    if !root.compact: dlg := Rectangle {
+        // 进场：建出来后下一帧把 `shown` 置真；退场：`shown` 回假，到点再通知 Rust。
+        property <bool> shown;
+        property <bool> leaving;
+        Timer {
+            interval: 1ms;
+            running: !dlg.shown && !dlg.leaving;
+            triggered => {
+                dlg.shown = true;
+            }
+        }
+        Timer {
+            interval: max(1ms, Motion.dialog-exit);
+            running: dlg.leaving;
+            triggered => {
+                self.running = false;
+                root.finish();
+            }
+        }
+        function leave() {
+            self.leaving = true;
+            self.shown = false;
+        }
+
+        background: self.shown ? Design.modal-scrim : Design.modal-scrim.transparentize(1);
+        animate background {
+            duration: self.leaving ? Motion.dialog-exit : Motion.dialog-enter;
+            easing: self.leaving ? Motion.exit-ease : Motion.enter-ease;
+        }
+        TouchArea {
+            clicked => {
+                dlg.leave();
+            }
+        }
+
+        Rectangle {
+            width: min(420px, root.width - 48px);
+            height: min(dialog-body.preferred-height, root.height - 48px);
+            border-radius: 24px;
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-color: Design.glass-shadow;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 12px;
+            clip: true;
+            opacity: dlg.shown ? 1 : 0;
+            transform-scale: dlg.shown ? 1 : 0.96;
+            animate opacity, transform-scale {
+                duration: dlg.leaving ? Motion.dialog-exit : Motion.dialog-enter;
+                easing: dlg.leaving ? Motion.exit-ease : Motion.enter-ease;
+            }
+            // 吞掉对话框里的点击，免得落到背后关掉它。
+            TouchArea { }
+
+            dialog-body := FeedbackBody {
+                padding-top: 20px;
+                pick(g, r) => {
+                    root.pick-g = g;
+                    root.pick-r = r;
+                    dlg.leave();
+                }
+                cancel => {
+                    dlg.leave();
                 }
             }
         }
@@ -289,15 +382,14 @@ component PressArea inherits TouchArea {
     }
 }
 
-// 横条里的一个人：宽 65 + 右边 5，主题色细圈里 45 的头像，下面 12 号昵称
-// （基线 `_buildFollowBody`）。
+// 横条里的一个人（#808 设计稿 Main）：主色细环里 44 的头像，下面 11 号昵称。
+// 环 52 = 头像 44 + 两圈 2 的间隙与描边。宽 56、间隔 12。
 component FollowAvatar inherits Rectangle {
     in property <LiveFollowUp> item;
     callback tapped();
     callback held();
-    width: 70px;
+    width: 56px;
     VerticalLayout {
-        width: 65px;
         spacing: 6px;
         alignment: start;
         HorizontalLayout {
@@ -305,17 +397,17 @@ component FollowAvatar inherits Rectangle {
             Rectangle {
                 width: 52px;
                 height: 52px;
-                border-radius: 26px;
-                border-width: 1.5px;
-                border-color: Theme.primary;
+                border-radius: self.width / 2;
+                border-width: 2px;
+                border-color: Design.accent;
                 Rectangle {
-                    x: 3.5px;
-                    y: 3.5px;
-                    width: 45px;
-                    height: 45px;
-                    border-radius: 22.5px;
+                    x: 4px;
+                    y: 4px;
+                    width: parent.width - 8px;
+                    height: parent.height - 8px;
+                    border-radius: self.width / 2;
                     clip: true;
-                    background: Theme.secondary-container;
+                    background: Design.pressed;
                     Image {
                         width: parent.width;
                         height: parent.height;
@@ -328,16 +420,14 @@ component FollowAvatar inherits Rectangle {
 
         Text {
             text: root.item.name;
-            font-size: 12px;
-            color: Theme.on-surface;
+            font-size: 11px;
+            color: Design.text-primary;
             overflow: elide;
             horizontal-alignment: center;
         }
     }
 
     PressArea {
-        width: 65px;
-        x: 0;
         tapped => {
             root.tapped();
         }
@@ -347,111 +437,130 @@ component FollowAvatar inherits Rectangle {
     }
 }
 
-// 首页直播的「我的关注」区块（基线 `_buildFollowList` / `_buildFollowBody`）：
-// 「我的关注  N人正在直播」+「查看更多」，有人时下面一条可横向拖动的头像条，
-// 总数比下发的多时末尾一个「>」圆钮。
+// 首页直播的「我的关注」（基线 `_buildFollowList` / `_buildFollowBody`；#808 改成玻璃卡）：
+// 「我的关注  N 人正在直播」+「查看更多 ›」，有人时下面一条可横向拖动的头像条，
+// 总数比下发的多时末尾一个「›」圆钮。作为网格的列表头随列表滚走，左右与卡片
+// 网格对齐（`side`）。
 export component LiveFollowHeader inherits Rectangle {
+    in property <length> side: 16px;
     property <bool> has: LiveFeed.follow-ups.length > 0;
     property <bool> more: LiveFeed.follow-total > LiveFeed.follow-ups.length;
-    // 有人时标题行上下各 8，否则只有上 8（基线的 padding）；头像条高 60 + 12。
-    out property <length> needed: 8px + 20px + (has ? 8px + 72px : 0px);
-    // 不放进同一个 VerticalLayout：Flickable 的首选宽度会把整列收窄到内容宽。
-    HorizontalLayout {
-        x: 12px;
-        y: 8px;
-        width: root.width - 24px;
-        height: 20px;
-        Text {
-            text: "我的关注  ";
-            font-size: 14px;
-            color: Theme.on-surface;
-            vertical-alignment: center;
-        }
+    property <length> step: 68px;
+    // 上下各让 4；卡片内：上 12 + 标题行 28 +（头像条 8 + 72）+ 下 12。
+    out property <length> needed: 4px + 12px + 28px + (has ? 8px + 72px : 0px) + 12px + 4px;
+    card := Rectangle {
+        x: root.side;
+        y: 4px;
+        width: root.width - 2 * root.side;
+        height: root.needed - 8px;
+        border-radius: Design.glass-radius;
+        background: Design.glass-surface;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-color: Design.glass-shadow;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 4px;
 
-        Text {
-            text: LiveFeed.follow-total;
-            font-size: 13px;
-            color: Theme.primary;
-            vertical-alignment: center;
-        }
-
-        Text {
-            text: "人正在直播";
-            font-size: 13px;
-            color: Theme.outline;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-        }
-
-        // 基线 `moreTextButton`：「查看更多」+ 22 的右箭头。
         HorizontalLayout {
-            horizontal-stretch: 0;
+            x: 14px;
+            y: 12px;
+            width: parent.width - 28px;
+            height: 28px;
+            spacing: 8px;
             Text {
-                text: "查看更多";
+                text: "我的关注";
                 font-size: 14px;
-                color: Theme.outline;
+                font-weight: 600;
+                color: Design.text-primary;
                 vertical-alignment: center;
             }
 
-            Image {
-                source: @image-url("icons/chevron_right.svg");
-                colorize: Theme.outline;
-                width: 22px;
-                height: 22px;
-                y: (parent.height - self.height) / 2;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 3px;
+                Text {
+                    text: LiveFeed.follow-total;
+                    font-size: Type.meta.size;
+                    font-weight: 600;
+                    color: Design.accent;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: "人正在直播";
+                    font-size: Type.meta.size;
+                    color: Design.text-secondary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
 
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    LiveFeed.open-follow();
+            Rectangle {
+                horizontal-stretch: 0;
+                width: more-text.preferred-width;
+                more-text := Text {
+                    text: "查看更多 ›";
+                    font-size: Type.meta.size;
+                    color: Design.text-secondary;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    // 上下各外扩 8，凑够触控高度。
+                    y: -8px;
+                    height: parent.height + 16px;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        LiveFeed.open-follow();
+                    }
                 }
             }
         }
-    }
 
-    if has: Flickable {
-        x: 12px;
-        y: 36px;
-        width: root.width - 24px;
-        height: 72px;
-        property <int> token: LiveFeed.follow-token;
-        changed token => {
-            self.content-x = 0;
-        }
-        content-width: (LiveFeed.follow-ups.length + (more ? 1 : 0)) * 70px;
-        content-height: self.height;
-        for item[i] in LiveFeed.follow-ups: FollowAvatar {
-            x: i * 70px;
-            y: 0;
+        if root.has: Flickable {
+            x: 14px;
+            y: 48px;
+            width: parent.width - 28px;
             height: 72px;
-            item: item;
-            tapped => {
-                LiveFeed.follow-room(i);
+            property <int> token: LiveFeed.follow-token;
+            changed token => {
+                self.content-x = 0;
             }
-            held => {
-                LiveFeed.follow-space(i);
+            content-width: LiveFeed.follow-ups.length * root.step + (root.more ? 52px : 0px);
+            content-height: self.height;
+            for item[i] in LiveFeed.follow-ups: FollowAvatar {
+                x: i * root.step;
+                y: 0;
+                height: 72px;
+                item: item;
+                tapped => {
+                    LiveFeed.follow-room(i);
+                }
+                held => {
+                    LiveFeed.follow-space(i);
+                }
             }
-        }
-        if more: Rectangle {
-            x: LiveFeed.follow-ups.length * 70px + 15px;
-            // 基线 `Alignment(0, -0.3)`：(72 - 40) × 0.35。
-            y: 11.2px;
-            width: 40px;
-            height: 40px;
-            border-radius: 20px;
-            background: Theme.on-inverse-surface;
-            Image {
-                source: @image-url("icons/chevron_right.svg");
-                colorize: Theme.on-surface-variant;
-                width: 24px;
-                height: 24px;
-            }
+            if root.more: Rectangle {
+                x: LiveFeed.follow-ups.length * root.step;
+                y: 4px;
+                width: 44px;
+                height: 44px;
+                border-radius: self.width / 2;
+                background: more-btn.pressed ? Design.pressed : Design.pressed.with-alpha(0.6);
+                accessible-role: button;
+                accessible-label: "查看更多关注的直播";
+                Image {
+                    source: @image-url("icons/chevron_right.svg");
+                    colorize: Design.text-secondary;
+                    width: 22px;
+                    height: 22px;
+                }
 
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    LiveFeed.open-follow();
+                more-btn := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        LiveFeed.open-follow();
+                    }
                 }
             }
         }
@@ -462,19 +571,28 @@ export component LivePage inherits Rectangle {
     // 转给内层 `FeedGrid`（#724）。
     callback scrolled-vertically(ScrollDirection);
     in property <length> edge-guard;
+    // 悬浮底栏的占高（#808：原先没让，最后一行会压在底栏下面）。
+    in property <length> bottom-reserve;
     // 调试出图用（KK_SCROLL）。
     public function scroll-pages(n: int) {
         grid.scroll-pages(n);
     }
 
+    property <bool> compact: Design.compact(self.width);
+    // 左右留白与 v1 网格一致（FeedGrid 的 `pad`）。
+    property <length> side: root.compact ? 16px : 32px;
+
     VerticalLayout {
-        // 分区入口：高 10 + 14（字号）+ 上下各 8 的内边距。
-        HorizontalLayout {
-            height: 40px;
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 8px;
-            ChipRow {
+        // 分区入口（设计稿 Main / DesktopLive）：左边可横拖的胶囊行，右边工具胶囊
+        // （首帧 / 游戏赛事 / 全部标签）。手机上工具胶囊贴右缘、右端开口；桌面
+        // 收圆、带文字。
+        Rectangle {
+            height: 48px;
+            CapsuleRow {
+                x: 0;
+                width: max(0px, tools.x - 6px);
+                height: parent.height;
+                lead: root.side;
                 labels: LiveFeed.areas;
                 current: LiveFeed.current-area;
                 picked(i) => {
@@ -482,43 +600,53 @@ export component LivePage inherits Rectangle {
                 }
             }
 
-            IconToggle {
+            tools := GlassCapsule {
+                open-end: root.compact;
+                x: root.compact ? parent.width - self.width + self.height / 2 : parent.width - self.width - root.side;
                 y: (parent.height - self.height) / 2;
-                icon: LiveFeed.first-frame ? @image-url("icons/first_frame.svg") : @image-url("icons/image.svg");
-                clicked => {
-                    LiveFeed.toggle-first-frame();
+                CapsuleIcon {
+                    icon: LiveFeed.first-frame ? @image-url("icons/dm_frame.svg") : @image-url("icons/dm_image.svg");
+                    name: LiveFeed.first-frame ? "封面改显示首帧：已开" : "封面改显示首帧：已关";
+                    label: "首帧";
+                    active: LiveFeed.first-frame;
+                    show-label: !root.compact;
+                    clicked => {
+                        LiveFeed.toggle-first-frame();
+                    }
                 }
-            }
 
-            // 「游戏赛事」（基线 Icons.gamepad，#576）。
-            IconToggle {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/gamepad.svg");
-                clicked => {
-                    LiveFeed.open-match();
+                // 「游戏赛事」（基线 Icons.gamepad，#576）。
+                CapsuleIcon {
+                    icon: @image-url("icons/dm_gamepad.svg");
+                    name: "游戏赛事";
+                    label: "游戏赛事";
+                    show-label: !root.compact;
+                    clicked => {
+                        LiveFeed.open-match();
+                    }
                 }
-            }
 
-            // 「全部标签」（基线 Icons.widgets，#572）。
-            IconToggle {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/widgets.svg");
-                clicked => {
-                    LiveFeed.open-areas();
+                // 「全部标签」（基线 Icons.widgets，#572）。
+                CapsuleIcon {
+                    icon: @image-url("icons/dm_grid.svg");
+                    name: "全部标签";
+                    label: "全部标签";
+                    show-label: !root.compact;
+                    clicked => {
+                        LiveFeed.open-areas();
+                    }
                 }
             }
         }
 
-        // 排序标签：高 8 + 10 + 13（字号），只在选了分区且服务端给了标签时出现。
-        if LiveFeed.tags.length > 0: HorizontalLayout {
-            height: 31px;
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-bottom: 8px;
-            ChipRow {
+        // 排序标签：只在选了分区且服务端给了标签时出现，轻量胶囊。
+        if LiveFeed.tags.length > 0: Rectangle {
+            height: 36px;
+            CapsuleRow {
+                small: true;
+                lead: root.side - 12px;
                 labels: LiveFeed.tags;
                 current: LiveFeed.current-tag;
-                font-size: 13px;
                 picked(i) => {
                     LiveFeed.select-tag(i);
                 }
@@ -531,9 +659,9 @@ export component LivePage inherits Rectangle {
             pull-enabled: true;
             refreshing: LiveFeed.refreshing;
             refresh => { LiveFeed.refresh(); }
-            // Style.cardSpace，主轴与交叉轴都是 8（LivePage 的 gridDelegate）。
-            main-spacing: 8px;
-            cross-spacing: 8px;
+            v1: true;
+            live: true;
+            bottom-reserve: root.bottom-reserve;
             tappable: true;
             tapped(i) => {
                 LiveFeed.open-room(i);
@@ -549,6 +677,7 @@ export component LivePage inherits Rectangle {
                 x: 0;
                 y: 0;
                 width: grid.width;
+                side: root.side;
                 visible: LiveFeed.follow-shown;
                 height: LiveFeed.follow-shown ? self.needed : 0px;
             }
@@ -565,5 +694,4 @@ export component LivePage inherits Rectangle {
         }
     }
 
-    if LiveFeed.feedback-shown: LiveFeedbackDialog { }
 }

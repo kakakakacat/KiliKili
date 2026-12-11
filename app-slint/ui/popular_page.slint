@@ -14,6 +14,7 @@ import { Theme } from "theme.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { PopIn } from "pop_in.slint";
+import { Design, Motion } from "design.slint";
 
 // 由 Rust（src/popular.rs）写入。
 export global PopularFeed {
@@ -53,69 +54,99 @@ export global PopularFeed {
     in property <bool> debug-picker;
 }
 
-component Entrance inherits VerticalLayout {
+// 一个入口（#808 设计稿 Popular）：玻璃卡里的三等分格，服务端下发的图标 36 在上、
+// 文字在下；整格可点，按下 / 悬停有浅底。
+component Entrance inherits Rectangle {
     in property <image> icon;
     in property <string> label;
     callback clicked();
-    spacing: 4px;
-    alignment: start;
-    Rectangle {
-        width: 35px;
-        height: 35px;
-        Image {
-            source: icon;
-            width: parent.width;
-            height: parent.height;
-            image-fit: contain;
+    height: 76px;
+    border-radius: 14px;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    animate background { duration: Motion.press; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 36px;
+                height: 36px;
+                image-fit: contain;
+            }
         }
 
-        TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                root.clicked();
-            }
+        Text {
+            text: root.label;
+            font-size: 13px;
+            font-weight: 500;
+            color: Design.text-primary;
+            horizontal-alignment: center;
         }
     }
 
-    Text {
-        text: label;
-        font-size: 12px;
-        color: Theme.on-surface;
-        horizontal-alignment: center;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
     }
 }
 
-// 热门顶部的入口行：内边距 (12, 12, 12, 0)，三项均匀分布（spaceEvenly）。
-export component HotEntrances inherits HorizontalLayout {
+// 热门顶部的入口（#808）：一张玻璃卡三等分，左右与 v1 网格对齐（手机 16、桌面 32）。
+// 原先是一行裸图标（内边距 12，spaceEvenly）。
+export component HotEntrances inherits Rectangle {
     callback rank();
     callback series();
     callback precious();
-    padding-left: 12px;
-    padding-right: 12px;
-    padding-top: 12px;
-    padding-bottom: 4px;
-    alignment: space-around;
-    Entrance {
-        icon: PopularFeed.entrance-icons[0];
-        label: "排行榜";
-        clicked => {
-            root.rank();
-        }
-    }
+    property <length> side: Design.compact(self.width) ? 16px : 32px;
+    height: 8px + 76px + 12px + 4px;
+    card := Rectangle {
+        x: root.side;
+        y: 8px;
+        width: root.width - 2 * root.side;
+        height: 76px + 12px;
+        border-radius: Design.glass-radius;
+        background: Design.glass-surface;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-color: Design.glass-shadow;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 4px;
+        HorizontalLayout {
+            padding: 6px;
+            Entrance {
+                horizontal-stretch: 1;
+                icon: PopularFeed.entrance-icons[0];
+                label: "排行榜";
+                clicked => {
+                    root.rank();
+                }
+            }
 
-    Entrance {
-        icon: PopularFeed.entrance-icons[1];
-        label: "每周必看";
-        clicked => {
-            root.series();
-        }
-    }
+            Entrance {
+                horizontal-stretch: 1;
+                icon: PopularFeed.entrance-icons[1];
+                label: "每周必看";
+                clicked => {
+                    root.series();
+                }
+            }
 
-    Entrance {
-        icon: PopularFeed.entrance-icons[2];
-        label: "入站必刷";
-        clicked => {
-            root.precious();
+            Entrance {
+                horizontal-stretch: 1;
+                icon: PopularFeed.entrance-icons[2];
+                label: "入站必刷";
+                clicked => {
+                    root.precious();
+                }
+            }
         }
     }
 }

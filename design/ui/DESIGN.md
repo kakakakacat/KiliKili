@@ -40,5 +40,6 @@ Home, player, dynamic, favorites, profile, search, popular, settings, login, all
 
 - [Home and player concept board](references/concepts/home-player.jpg)
 - [Dynamic, favorites and profile concept board](references/concepts/dynamic-favorites-profile.jpg)
+- 直播 / 直播间 / 分区 / 番剧 / 影视 / 热门（#808）：Claude 画布「KiliKili 直播 / 分区 / 番剧 / 影视 / 热门 · 玻璃化设计稿」，所有者 2026-12-11 批准，直播间改为跟随主题；规格 `specs/tabs-live-808.json`。
 
 These compressed repository previews preserve the selected art direction; consult the original high-resolution conversation attachments when inspecting fine details. Concept images are illustrative, not pixel-perfect golden screenshots. Deterministic reference captures and exact specs must be approved separately before visual-diff acceptance.

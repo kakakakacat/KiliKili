@@ -166,14 +166,17 @@ EGL / NDK 符号）、`layer.rs`（UI 线程这一侧：图层还是共享缓冲
   共享缓冲；连续 200 ms 不变、且宿主页面声明能挖洞（`VideoPlayer.layer-ok`）才请求图层。
 - **挖洞**：`BeforeRendering` 里剪裁 + `glClear` 成透明。垫在播放器下面的元素看 `Player.hole` 不画：
   `VideoPlayer` 的黑底、详情页的 `PlayerSlot`、详情页正文滚到播放器下面的那段（外面套一层裁切）、直播间
-  全屏时的页面底色。目前声明能挖洞的只有：全屏、竖屏详情页固定在顶部的播放器、直播间全屏。圆角播放区
-  不挖（洞是直角矩形）。
+  全屏时的页面底色。铺满整窗、压在所有页面下面的晕染底（`CanvasWash`，#769）不能整块藏，挖洞时按
+  `Player.hole-x/y/width/height` 拆成洞四周四条来画（填充面积比整块画还少）。目前声明能挖洞的只有：
+  全屏、竖屏详情页固定在顶部的播放器、直播间全屏。圆角播放区不挖（洞是直角矩形）。
 - **渲染线程**不再轮询：`ALooper` + `AChoreographer`，只在有活（mpv 新帧、插帧、弹幕在动、图层待就绪）
   时才挂下一次帧回调；`THREAD_PRIORITY_DISPLAY` 提优先级（spike 里 UI 繁忙时偶尔丢一帧的一条缓解）。
 - **mpv 实例的销毁顺序**：`MpvCore` 由 `MpvPlayer` 与 `MpvRender` 各持一份 `Arc`，最后一份放掉时才
   `mpv_terminate_destroy`，render context 一定先放——UI 线程丢掉播放器时不用等渲染线程。
 - **弹幕**：弹幕宿主每次改状态都把快照（条目、样式、时钟）交给渲染线程（`danmaku_overlay::Feed`），
-  渲染线程每个 vsync 自己外推时钟。
+  渲染线程每个 vsync 自己外推时钟。排版用的字体集合（`slint::fontique_012::shared_collection()`）读的是
+  **当前线程**的 Slint 上下文，渲染线程上调会 panic，所以由 `Handle::spawn` 在 UI 线程上取好交过去。
+- **渲染线程意外退出**：线程 panic 时经 `thread_render_failed` 报播放失败，不会让播放器无声地停在加载中。
 - **已知差异**：图层模式下 `Window::take_snapshot`（反馈截图）截不到视频；刷新率请求仍挂在 Slint 的
   窗口上，没给 SurfaceView 单独请求（未验证系统是否按它选刷新率）。
 

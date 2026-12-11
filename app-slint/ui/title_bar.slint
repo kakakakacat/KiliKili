@@ -1,0 +1,110 @@
+// 桌面自绘标题栏（#816，所有者 2026-12-11 选的方案 A）：窗口顶上一条与页面
+// 底色同色的窄条，Windows 在右端画「最小化 / 最大化（还原）/ 关闭」，macOS 的
+// 红黄绿是系统画的（透明标题栏 + 内容铺满，见 `src/window.rs`）。窄条本身不画
+// 底色，透出 `Window.background`，所以跟着各页的底色走。
+//
+// 拖动、双击最大化、改大小都交回系统（winit 的 `drag_window` /
+// `drag_resize_window`），这样 Windows 的贴边吸附、多屏拖动照旧。
+
+import { Design, Motion } from "design.slint";
+
+// 一个窗口按钮。尺寸取 Windows 11 系统标题栏按钮的比例（46 × 32），图形 10 px，
+// 让习惯了系统按钮的人点得准。
+component CaptionButton inherits Rectangle {
+    in property <string> kind; // "min" | "max" | "restore" | "close"
+    callback clicked();
+    width: 46px;
+    // 关闭键悬停为系统同款红底（#C42B1C）、白图形：这是 Windows 用户找「关」的
+    // 唯一视觉锚点，不跟强调色走。
+    property <bool> danger: kind == "close";
+    background: !touch.has-hover ? transparent
+        : danger ? (touch.pressed ? #c42b1ccc : #c42b1c)
+        : (touch.pressed ? Design.text-primary.with-alpha(0.1) : Design.hover);
+    animate background { duration: Motion.controls; }
+    property <color> glyph: danger && touch.has-hover ? white : Design.text-primary;
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    Path {
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.glyph;
+        stroke-width: 1px;
+        commands: root.kind == "min" ? "M 0 5 L 10 5"
+            : root.kind == "max" ? "M 0.5 0.5 L 9.5 0.5 L 9.5 9.5 L 0.5 9.5 Z"
+            : root.kind == "restore" ? "M 0.5 2.5 L 7.5 2.5 L 7.5 9.5 L 0.5 9.5 Z M 2.5 2.5 L 2.5 0.5 L 9.5 0.5 L 9.5 7.5 L 7.5 7.5"
+            : "M 0 0 L 10 10 M 10 0 L 0 10";
+    }
+}
+
+export component CaptionStrip inherits Rectangle {
+    // 只有 Windows 自己画按钮；macOS 是系统的红黄绿。
+    in property <bool> buttons;
+    in property <bool> maximized;
+    callback drag();
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+    property <length> button-width: 46px;
+
+    // 按钮以外的部分都能拖；双击切最大化（Windows 与 macOS 系统标题栏的习惯）。
+    TouchArea {
+        width: parent.width - (root.buttons ? 3 * root.button-width : 0px);
+        x: 0;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                root.drag();
+            }
+        }
+        double-clicked => { root.toggle-maximize(); }
+    }
+
+    if root.buttons: HorizontalLayout {
+        x: parent.width - 3 * root.button-width;
+        width: 3 * root.button-width;
+        height: parent.height;
+        CaptionButton {
+            kind: "min";
+            clicked => { root.minimize(); }
+        }
+        CaptionButton {
+            kind: root.maximized ? "restore" : "max";
+            clicked => { root.toggle-maximize(); }
+        }
+        CaptionButton {
+            kind: "close";
+            clicked => { root.close(); }
+        }
+    }
+}
+
+component Grip inherits TouchArea {
+    in property <int> dir;
+    callback start(int);
+    pointer-event(ev) => {
+        if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+            root.start(self.dir);
+        }
+    }
+}
+
+// 四边四角的改大小热区（只给 Windows：去掉系统边框后 winit 不再报边框热区）。
+// 方向编号与 `src/window.rs` 的 `resize_direction` 对应。
+export component ResizeFrame inherits Rectangle {
+    callback resize(int);
+    // 6 px：与系统边框可抓的宽度相近；再宽就会吃掉贴边控件（滚动条、侧栏）的点击。
+    property <length> edge: 6px;
+
+    Grip { dir: 1; x: edge; y: 0; width: parent.width - 2 * edge; height: edge; mouse-cursor: ns-resize; start(d) => { root.resize(d); } }
+    Grip { dir: 4; x: edge; y: parent.height - edge; width: parent.width - 2 * edge; height: edge; mouse-cursor: ns-resize; start(d) => { root.resize(d); } }
+    Grip { dir: 7; x: 0; y: edge; width: edge; height: parent.height - 2 * edge; mouse-cursor: ew-resize; start(d) => { root.resize(d); } }
+    Grip { dir: 0; x: parent.width - edge; y: edge; width: edge; height: parent.height - 2 * edge; mouse-cursor: ew-resize; start(d) => { root.resize(d); } }
+    Grip { dir: 3; x: 0; y: 0; width: edge; height: edge; mouse-cursor: nwse-resize; start(d) => { root.resize(d); } }
+    Grip { dir: 5; x: parent.width - edge; y: parent.height - edge; width: edge; height: edge; mouse-cursor: nwse-resize; start(d) => { root.resize(d); } }
+    Grip { dir: 2; x: parent.width - edge; y: 0; width: edge; height: edge; mouse-cursor: nesw-resize; start(d) => { root.resize(d); } }
+    Grip { dir: 6; x: 0; y: parent.height - edge; width: edge; height: edge; mouse-cursor: nesw-resize; start(d) => { root.resize(d); } }
+}

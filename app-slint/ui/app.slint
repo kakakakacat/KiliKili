@@ -11,6 +11,7 @@ export { TabSwipeSettings, TabBounds } from "tab_swipe.slint";
 import { Palette } from "std-widgets.slint";
 import { Theme, ThemeMode, ThemeColors } from "theme.slint";
 import { Design, Motion, Type } from "design.slint";
+import { CaptionStrip, ResizeFrame } from "title_bar.slint";
 import { SoftKeyboard } from "soft_keyboard.slint";
 import { SquareButton, SearchPill, TopAvatar, CanvasWash } from "kk_bar.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
@@ -376,6 +377,23 @@ export component AppWindow inherits Window {
     // 窗口全屏（F11，#347），与播放器全屏分开记：退出播放器全屏时窗口回到
     // 这个状态。Rust（src/window.rs）写。
     in property <bool> window-fullscreen;
+    // 桌面自绘标题栏（#816）：Rust 在窗口创建前按平台给（`src/window.rs`）。
+    // `custom-frame`：Windows 与 macOS 顶上留一条窄条；`caption-buttons`：只有
+    // Windows 去掉系统边框、自己画窗口按钮，macOS 是透明标题栏 + 系统红黄绿。
+    in property <bool> custom-frame;
+    in property <bool> caption-buttons;
+    in property <bool> window-maximized;
+    callback caption-drag();
+    callback caption-minimize();
+    callback caption-toggle-maximize();
+    callback caption-close();
+    callback caption-resize(int);
+    no-frame: caption-buttons;
+    // 32 px：Windows 11 系统标题栏按钮的高度，macOS 红黄绿也要至少 28 才不贴边。
+    // 窗口全屏、播放器全屏时收起。
+    property <length> caption-height: custom-frame && !window-fullscreen && !Player.fullscreen ? 32px : 0px;
+    // 页面树与整窗叠层的顶部缩进：移动端安全区 + 桌面标题栏窄条。
+    property <length> top-inset: root.inset-top + root.caption-height;
     callback toggle-window-fullscreen();
 
     // 状态栏图标用浅色（底下是深色）还是深色（#757 第 34 项）：详情页沉浸时
@@ -946,9 +964,9 @@ export component AppWindow inherits Window {
         // 画面与黑底要盖住状态栏、刘海那几条，控制层的缩进由播放器自己做。
         property <bool> full-bleed: Player.fullscreen;
         x: (self.full-bleed ? 0px : root.inset-left) + root.page-shift + root.edge-follow;
-        y: self.full-bleed ? 0px : root.inset-top;
+        y: self.full-bleed ? 0px : root.top-inset;
         width: root.width - (self.full-bleed ? 0px : root.inset-left + root.inset-right);
-        height: root.height - (self.full-bleed ? 0px : root.inset-top + root.inset-bottom);
+        height: root.height - (self.full-bleed ? 0px : root.top-inset + root.inset-bottom);
         keys := FocusScope {
             // 全局快捷键（#347）。输入框、播放器各自先处理，没吃掉的才到这里。
             // macOS 上 Slint 的 `control` 就是 ⌘，所以 Ctrl+F / Ctrl+R 在 Mac 上是
@@ -2099,7 +2117,7 @@ export component AppWindow inherits Window {
             bottom-inset: root.inset-bottom;
             // 键盘坐标相对窗口；叠层已扣掉顶部安全区，不能再减键盘高度一次。
             available-height: root.virtual-keyboard-size.height > 0px
-                ? max(0px, min(self.height, root.virtual-keyboard-position.y - root.inset-top))
+                ? max(0px, min(self.height, root.virtual-keyboard-position.y - root.top-inset))
                 : self.height;
             width: 100%;
             height: 100%;
@@ -2141,7 +2159,7 @@ export component AppWindow inherits Window {
             y: -edge-back.y;
             width: root.width;
             height: root.height;
-            inset-top: root.inset-top;
+            inset-top: root.top-inset;
             inset-bottom: root.inset-bottom;
             inset-left: root.inset-left;
             inset-right: root.inset-right;
@@ -2177,5 +2195,24 @@ export component AppWindow inherits Window {
                 colorize: parent.progress >= 1 ? white : Design.text-primary;
             }
         }
+    }
+
+    // 自绘标题栏（#816）放在最上层：看大图、弹框盖住整窗时窗口按钮也还点得到。
+    if root.caption-height > 0: CaptionStrip {
+        y: root.inset-top;
+        width: root.width;
+        height: root.caption-height;
+        buttons: root.caption-buttons;
+        maximized: root.window-maximized;
+        drag => { root.caption-drag(); }
+        minimize => { root.caption-minimize(); }
+        toggle-maximize => { root.caption-toggle-maximize(); }
+        close => { root.caption-close(); }
+    }
+    // 去掉系统边框后 Windows 不再有可抓的边，四边四角自己接；最大化、全屏时不能改大小。
+    if root.caption-buttons && root.caption-height > 0 && !root.window-maximized: ResizeFrame {
+        width: root.width;
+        height: root.height;
+        resize(d) => { root.caption-resize(d); }
     }
 }

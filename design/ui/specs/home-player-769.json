@@ -17,7 +17,7 @@
     "top_bar_desktop": {"source": "inherited (#700); search pill restyled to glass"},
     "hero_card": {
       "scope": "recommend tab only (FeedGrid.hero)",
-      "size": {"compact": "full content width x 16:10", "desktop": "full content width x clamp(width/3, 240, 420)", "source": "inferred"},
+      "size": {"compact": "full content width x 16:10", "desktop": "full content width x max(200, min(width * 9/21, viewport height / 2)) (21:9, owner-approved 2026-12-11, #820)", "source": "approved"},
       "radius": "media-radius",
       "overlay": "bottom 60% gradient transparent -> #00000099; title 17/22 bold white, max 2 lines; meta 12 #FFFFFFCC; duration chip 22 high radius 11",
       "behavior": "same as ShelfCard: tap opens video with cover zoom; menu ⋮ when item.menu",

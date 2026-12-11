@@ -358,8 +358,8 @@ mod ios_host;
 
 /// 桌面与移动共用的启动流程；桌面由 `src/main.rs` 调用。
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(not(target_os = "android"))]
-    place_window_without_stealing_focus()?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    select_backend()?;
 
     // 两个工作线程足够：首页同时在飞的只有两个列表请求和至多六个封面下载，
     // 都是等网络；解码另走 spawn_blocking。
@@ -617,21 +617,30 @@ fn parse_pair<T: std::str::FromStr>(spec: &str) -> Option<(T, T)> {
     Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
 }
 
-#[cfg(not(target_os = "android"))]
-fn place_window_without_stealing_focus() -> Result<(), slint::PlatformError> {
-    let Ok(spec) = std::env::var("KK_WINDOW_POS") else {
+/// 窗口创建前要定的属性：自绘标题栏（#816，Windows / macOS）与调试出图的
+/// `KK_WINDOW_POS`。两样都不要时不选后端，照旧走 Slint 默认的那条路。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn select_backend() -> Result<(), slint::PlatformError> {
+    let pos = std::env::var("KK_WINDOW_POS").ok().and_then(|spec| {
+        let pos = parse_pair::<i32>(&spec);
+        if pos.is_none() {
+            eprintln!("KK_WINDOW_POS 应为 `x,y`（物理像素），收到 {spec:?}，忽略");
+        }
+        pos
+    });
+    if pos.is_none() && !window::CUSTOM_FRAME {
         return Ok(());
-    };
-    let Some((x, y)) = parse_pair::<i32>(&spec) else {
-        eprintln!("KK_WINDOW_POS 应为 `x,y`（物理像素），收到 {spec:?}，忽略");
-        return Ok(());
-    };
+    }
     slint::BackendSelector::new()
         .with_winit_window_attributes_hook(move |attrs| {
-            attrs
-                .with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(x, y))
-                // 位置和「不激活」必须在创建之前定，事后再挪焦点已经被抢了。
-                .with_active(false)
+            let attrs = match pos {
+                Some((x, y)) => attrs
+                    .with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(x, y))
+                    // 位置和「不激活」必须在创建之前定，事后再挪焦点已经被抢了。
+                    .with_active(false),
+                None => attrs,
+            };
+            window::frame_attributes(attrs)
         })
         .select()
 }

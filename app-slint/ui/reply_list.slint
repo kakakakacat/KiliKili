@@ -242,14 +242,14 @@ export component ReplyItem inherits Rectangle {
     in property <int> index;
     // 楼主那一条（楼中楼页顶部）不显示预览与「共 N 条」。
     in property <bool> show-previews: true;
-    // 条目之间的细分隔线（#769 设计稿：一张面板里平铺，不再每条一张卡），
-    // 第一条不画。
+    // 条目之间的细分隔线（#769 设计稿：一张面板里平铺，不再每条一张卡）。
+    // 只画在每条下方，最后一条不画，与其他列表（ListRow）一致（#798）。
     in property <bool> divider;
     callback open-thread();
 
     if root.divider: Rectangle {
         x: 12px;
-        y: 0;
+        y: parent.height - 1px;
         width: parent.width - 24px;
         height: 1px;
         background: Design.border-subtle;
@@ -454,11 +454,6 @@ export component ReplyItem inherits Rectangle {
                 }
             }
         }
-
-        Rectangle {
-            height: 1px;
-            background: Theme.surface-container-highest;
-        }
     }
 }
 
@@ -661,7 +656,7 @@ export component ReplyList inherits VerticalLayout {
             item: item;
             list: 0;
             index: i;
-            divider: i > 0;
+            divider: i < ReplyFeed.items.length - 1;
             open-thread => {
                 ReplyFeed.open-thread(i);
             }
@@ -718,6 +713,7 @@ export component ReplyList inherits VerticalLayout {
             item: ReplyFeed.thread-root;
             list: 2;
             show-previews: false;
+            divider: true;
         }
 
         if ReplyFeed.thread-phase != FeedPhase.ready || ReplyFeed.thread-items.length == 0: State {
@@ -735,7 +731,7 @@ export component ReplyList inherits VerticalLayout {
             item: item;
             list: 1;
             index: i;
-            divider: i > 0;
+            divider: i < ReplyFeed.thread-items.length - 1;
             show-previews: false;
         }
 
@@ -805,7 +801,7 @@ export component ReplyThreadBody inherits Flickable {
             list: 1;
             index: i;
             show-previews: false;
-            divider: i > 0;
+            divider: i < ReplyFeed.thread-items.length - 1;
         }
 
         if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-items.length > 0: Footer {

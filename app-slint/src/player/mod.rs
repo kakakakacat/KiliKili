@@ -40,6 +40,7 @@ mod interp;
 #[cfg(target_os = "android")]
 mod layer;
 mod mpv;
+mod online_subtitle;
 mod pipeline;
 #[cfg(target_os = "android")]
 mod render_thread;
@@ -465,7 +466,14 @@ pub fn install(
         }
     });
     p.on_close(close);
-    p.on_select_subtitle(crate::download::play::select_subtitle);
+    // 底栏「字幕」菜单离线（#652）与在线（#822）共用，按这条视频是哪一种分派。
+    p.on_select_subtitle(|i| {
+        if online_subtitle::active() {
+            online_subtitle::select(i);
+        } else {
+            crate::download::play::select_subtitle(i);
+        }
+    });
     p.on_toggle_pause(toggle_pause);
     p.on_seek(seek);
     p.on_step_seek(step_seek);
@@ -730,7 +738,13 @@ pub fn resume() {
     });
 }
 
-/// 离线播放的字幕菜单（#652，基线 `subtitles`）：`titles` 是各条的名字，
+/// 播放器已就绪（在线字幕自动挂之前要等它，#822）。
+fn is_ready() -> bool {
+    with_core(|c| ui(c).is_some_and(|app| app.global::<Player>().get_phase() == PlayerPhase::Ready))
+        .unwrap_or(false)
+}
+
+/// 字幕菜单（离线 #652、在线 #822，基线 `subtitles`）：`titles` 是各条的名字，
 /// 菜单第 0 项是「关闭」。换条时先清空。
 pub fn set_subtitles(titles: &[String]) {
     with_core(|c| {
@@ -1022,6 +1036,8 @@ fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
                 crate::danmaku::open(fetched.cid);
                 if let Some((bvid, _)) = &c.target {
                     crate::sponsor::open(bvid, fetched.cid, fetched.play.time_length);
+                    // 在线 CC / AI 字幕（#822）。
+                    online_subtitle::open(&c.rt, c.session.clone(), bvid.clone(), fetched.cid);
                 }
                 c.playing_cid = fetched.cid;
                 c.play = Some(fetched.play);
@@ -1248,6 +1264,7 @@ fn stop_playback(c: &mut Core) {
     }
     crate::danmaku::close();
     crate::sponsor::close();
+    online_subtitle::close();
     if c.player.is_some() {
         c.gate.bump();
         dispatch(c, PlayerCommand::Close);
@@ -1902,6 +1919,8 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             c.duration_ms = s.duration_ms.unwrap_or(c.duration_ms);
             if s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
                 p.set_phase(PlayerPhase::Ready);
+                // 在线字幕按偏好自动挂的那条等到这时才挂（#822）。
+                online_subtitle::on_ready();
             }
             p.set_paused(s.state == PlaybackState::Paused);
             p.set_buffering(s.state == PlaybackState::Buffering);

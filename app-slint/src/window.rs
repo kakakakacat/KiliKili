@@ -10,6 +10,10 @@
 //! - **winit 事件**：Slint 一个窗口只能挂一个 winit 事件过滤器，所以鼠标侧键
 //!   返回（#359）、系统深浅色变化（`theme.rs`）、窗口挪动都从这里分发。
 //!
+//! - **自绘标题栏**（#816）：Windows 去掉系统边框，窗口按钮、拖动、改大小由
+//!   `ui/title_bar.slint` 画、交回系统做；macOS 透明标题栏、内容铺满，红黄绿
+//!   仍是系统的。Linux 各桌面环境的标题栏差异大，不动。
+//!
 //! 调试出图（`KK_WINDOW_POS` / `KK_WINDOW_SIZE` / `KK_SNAPSHOT`）时既不读也不写，
 //! 免得出图窗口的尺寸覆盖了平时用的。
 
@@ -19,11 +23,56 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
+use slint::winit_030::winit::window::{ResizeDirection, WindowAttributes};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, LogicalSize, PhysicalPosition, Weak};
 
 use crate::store::Store;
 use crate::{AppWindow, MediaAnimation, Player};
+
+/// 顶上要不要留自绘标题栏的窄条（#816）。
+pub const CUSTOM_FRAME: bool = cfg!(any(target_os = "windows", target_os = "macos"));
+
+/// 窗口创建前的标题栏属性（#816）。事后再改会先闪一下系统标题栏。
+pub fn frame_attributes(attrs: WindowAttributes) -> WindowAttributes {
+    #[cfg(target_os = "windows")]
+    {
+        use slint::winit_030::winit::platform::windows::{
+            CornerPreference, WindowAttributesExtWindows,
+        };
+        // 去掉边框后 winit 默认连阴影也去掉，窗口贴在桌面上像一张纸；圆角是
+        // Windows 11 给普通窗口的样子（Windows 10 忽略这一项）。
+        attrs
+            .with_decorations(false)
+            .with_undecorated_shadow(true)
+            .with_corner_preference(CornerPreference::Round)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use slint::winit_030::winit::platform::macos::WindowAttributesExtMacOS;
+        attrs
+            .with_titlebar_transparent(true)
+            .with_fullsize_content_view(true)
+            .with_title_hidden(true)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    attrs
+}
+
+/// `ui/title_bar.slint` 的 `ResizeFrame` 给的方向编号。
+fn resize_direction(dir: i32) -> Option<ResizeDirection> {
+    Some(match dir {
+        0 => ResizeDirection::East,
+        1 => ResizeDirection::North,
+        2 => ResizeDirection::NorthEast,
+        3 => ResizeDirection::NorthWest,
+        4 => ResizeDirection::South,
+        5 => ResizeDirection::SouthEast,
+        6 => ResizeDirection::SouthWest,
+        7 => ResizeDirection::West,
+        _ => return None,
+    })
+}
 
 /// 窗口几何是宿主自己的状态（基线的 `windowSize` 等也不进设置项表，#610）。
 const KEY: &str = "window";
@@ -96,7 +145,65 @@ pub fn install(app: &AppWindow, store: Rc<Store>) {
         app.window().set_fullscreen(on);
     });
 
+    install_caption(app);
     install_events(app);
+}
+
+/// 自绘标题栏的回调（#816）。拖动与改大小交给系统（Windows 上走的是系统
+/// 标题栏同一条路，贴边吸附照旧），只能在鼠标按下的那一下调。
+fn install_caption(app: &AppWindow) {
+    app.set_custom_frame(CUSTOM_FRAME);
+    app.set_caption_buttons(cfg!(target_os = "windows"));
+    app.on_caption_drag({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.window().with_winit_window(|w| {
+                let _ = w.drag_window();
+            });
+        }
+    });
+    app.on_caption_resize({
+        let weak = app.as_weak();
+        move |dir| {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(dir) = resize_direction(dir) else {
+                return;
+            };
+            app.window().with_winit_window(|w| {
+                let _ = w.drag_resize_window(dir);
+            });
+        }
+    });
+    app.on_caption_minimize({
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                app.window().set_minimized(true);
+            }
+        }
+    });
+    app.on_caption_toggle_maximize({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let w = app.window();
+            // 全屏时窄条收起、点不到；这里再挡一次，免得双击把全屏窗口「还原」。
+            if !w.is_fullscreen() {
+                w.set_maximized(!w.is_maximized());
+            }
+        }
+    });
+    app.on_caption_close({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            // 与点系统关闭键一样：先记下窗口的样子，再关窗；最后一个窗口关了
+            // 事件循环就结束，`run()` 收尾时落盘（见 `save`）。
+            track(app.window());
+            let _ = app.hide();
+        }
+    });
 }
 
 /// 把最后记下的样子落盘。事件循环结束后调：macOS 上 ⌘Q 退出不一定有
@@ -170,6 +277,9 @@ fn install_events(app: &AppWindow) {
                     && !app.global::<Player>().get_fullscreen()
                 {
                     app.set_window_fullscreen(window.is_fullscreen());
+                }
+                if let Some(app) = weak.upgrade() {
+                    app.set_window_maximized(window.is_maximized());
                 }
                 track(window);
                 EventResult::Propagate

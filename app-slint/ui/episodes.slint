@@ -96,6 +96,11 @@ component EpisodeList inherits Flickable {
 
 // 右侧的选集列表（基线全屏时从右边滑出的选集面板），点外面关。
 export component EpisodePanel inherits Rectangle {
+    // 全屏时要让开的安全区（#813）：面板贴右缘、铺满整高，底板照旧铺到边，
+    // 内容缩进来，别压在刘海 / Home 条下面。由播放器给。
+    in property <length> edge-top;
+    in property <length> edge-right;
+    in property <length> edge-bottom;
     background: #00000066;
     TouchArea {
         clicked => {
@@ -105,17 +110,17 @@ export component EpisodePanel inherits Rectangle {
 
     panel := Rectangle {
         x: root.width - self.width;
-        width: min(360px, root.width * 0.8);
+        width: min(360px, root.width * 0.8) + root.edge-right;
         height: root.height;
         background: #000000dd;
         // 吃掉面板里的空白点击，别穿透到外面关面板。
         TouchArea { }
 
         HorizontalLayout {
-            y: 0;
+            y: root.edge-top;
             height: 48px;
             padding-left: 16px;
-            padding-right: 16px;
+            padding-right: 16px + root.edge-right;
             Text {
                 text: Episodes.panel-title;
                 color: white;
@@ -127,9 +132,9 @@ export component EpisodePanel inherits Rectangle {
         }
 
         EpisodeList {
-            y: 48px;
-            width: parent.width;
-            height: max(0px, parent.height - 48px);
+            y: 48px + root.edge-top;
+            width: parent.width - root.edge-right;
+            height: max(0px, parent.height - 48px - root.edge-top - root.edge-bottom);
         }
     }
 }

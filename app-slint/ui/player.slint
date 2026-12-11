@@ -26,6 +26,13 @@ export struct QualityItem {
 }
 
 export global Player {
+    // 窗口的有效安全区（#813），`app.slint` 跟着写。全屏时画面铺满整窗，控制层
+    // 按它缩进（`VideoPlayer` 的 `edge-*`）；非全屏时播放器本就在安全区里，不用。
+    in-out property <length> safe-top;
+    in-out property <length> safe-left;
+    in-out property <length> safe-bottom;
+    in-out property <length> safe-right;
+
     // ---- Rust 写入 ----
     in property <image> frame;
     in property <PlayerPhase> phase: PlayerPhase.idle;
@@ -340,6 +347,13 @@ export component VideoPlayer inherits Rectangle {
     property <length> abs-y: self.absolute-position.y;
     property <bool> layer-allowed: root.layer-ok && root.border-radius == 0px;
 
+    // 控制层离四边要让开的距离（#813）：全屏时画面与黑底铺满整窗，返回键、
+    // 进度条、按钮和弹出菜单缩进安全区；非全屏时播放器已在安全区里，全是 0。
+    property <length> edge-top: Player.fullscreen ? Player.safe-top : 0px;
+    property <length> edge-left: Player.fullscreen ? Player.safe-left : 0px;
+    property <length> edge-bottom: Player.fullscreen ? Player.safe-bottom : 0px;
+    property <length> edge-right: Player.fullscreen ? Player.safe-right : 0px;
+
     function report-size() {
         Player.surface-resized(self.width / 1px, self.surface-height / 1px);
         // 弹幕叠加层就是播放器可见的这一块（#789 前是 `DanmakuLayer` 自己报）。
@@ -412,7 +426,10 @@ export component VideoPlayer inherits Rectangle {
     property <int> video-menu-rows: (root.menu-upscale ? 1 : 0) + (root.menu-interp ? 1 : 0) + (root.menu-subtitle ? 1 : 0) + (root.menu-audio ? 1 : 0) + (root.menu-cast ? 1 : 0) + (root.menu-sponsor-post ? 1 : 0) + (root.menu-sponsor-info ? 1 : 0) + (root.menu-shutdown ? 1 : 0) + root.more-items.length;
     property <string> upscale-text: Player.upscale-index > 0 && Player.upscale-index < Player.upscale-labels.length ? "超分·" + Player.upscale-labels[Player.upscale-index] : "超分";
     property <string> interp-text: Player.interp-short != "" ? "插帧·" + Player.interp-short : "插帧";
-    property <bool> show-controls: !Player.pip && (((Theme.touch ? root.touch-controls : (area.has-hover && !root.mouse-idle)) && !Player.long-pressing) || (Player.paused && !Theme.touch) || Player.phase != PlayerPhase.ready);
+    // 鼠标停在顶栏 / 底栏控件上（#818）：算在播放区里，且不计闲置。
+    property <bool> top-hover;
+    property <bool> bottom-hover;
+    property <bool> show-controls: !Player.pip && (((Theme.touch ? root.touch-controls : (root.top-hover || root.bottom-hover || (area.has-hover && !root.mouse-idle))) && !Player.long-pressing) || (Player.paused && !Theme.touch) || Player.phase != PlayerPhase.ready);
     // 控制层显隐各 120 ms（规格）；淡完才真正藏起来、不再吃点击。
     property <float> controls-opacity: show-controls ? 1 : 0;
     animate controls-opacity { duration: Motion.controls; easing: Motion.enter-ease; }
@@ -447,6 +464,29 @@ export component VideoPlayer inherits Rectangle {
             return;
         }
         Player.toggle-pause();
+    }
+
+    // 顶栏 / 底栏控件之间的空隙（#818）：与 `area` 同样判单击 / 双击，只是不接
+    // 长按倍速与触屏滑动手势（那些从画面上按才算）。
+    function gap-pointer(e: PointerEvent, x: length) {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            root.double-fired = false;
+            if tap-timer.running {
+                tap-timer.running = false;
+                root.double-fired = true;
+                root.double-tap(x);
+            }
+        }
+    }
+
+    function gap-clicked() {
+        keys.focus();
+        if root.double-fired {
+            root.double-fired = false;
+            return;
+        }
+        tap-timer.running = true;
+        tap-timer.restart();
     }
 
     // 桌面双击切全屏；触屏双击暂停 / 快退快进（基线 `_onDoubleTapDown`）。
@@ -700,16 +740,16 @@ export component VideoPlayer inherits Rectangle {
 
     // 手动跳过的提示（#387），左下角、底栏之上；不随控制层隐藏（基线同）。
     if Player.phase == PlayerPhase.ready: SponsorPrompts {
-        x: 12px;
-        y: 56px;
+        x: 12px + root.edge-left;
+        y: 56px + root.edge-top;
         width: parent.width / 2;
-        height: parent.height - 56px - 80px;
+        height: parent.height - 56px - 80px - root.edge-top - root.edge-bottom;
     }
 
     // 长按倍速提示（基线 view.dart 顶部居中的「x倍速中」）。
     if Player.long-pressing: Rectangle {
         x: (parent.width - self.width) / 2;
-        y: 24px;
+        y: 24px + root.edge-top;
         width: long-text.preferred-width + 24px;
         height: 30px;
         border-radius: 15px;
@@ -743,125 +783,141 @@ export component VideoPlayer inherits Rectangle {
         opacity: root.controls-opacity;
         visible: self.opacity > 0;
         y: -root.controls-shift;
-        height: 72px;
+        height: 72px + root.edge-top;
         background: @linear-gradient(180deg, #0000008c 0%, #00000052 45%, #00000000 100%);
-        HorizontalLayout {
-            height: 56px;
-            y: 0;
-            padding-left: 4px;
-            padding-right: 4px;
-            spacing: 0px;
-            if root.show-back: TopButton {
-                y: (parent.height - self.height) / 2;
-                // 详情页的返回键在这里（#757 第 7 项），所有者嫌小（第 12 项）：
-                // 比顶栏其余按钮大一号，顶栏高 56 放得下。
-                width: 48px;
-                icon-size: 26px;
-                icon: @image-url("icons/back.svg");
-                clicked => {
-                    root.back();
+        // 鼠标在控件上时，底下的 `area` 收不到悬停（#818）：靠这一层记着，
+        // 控件以外的空隙照旧单击暂停、双击全屏。
+        top-hover-area := TouchArea {
+            init => {
+                root.top-hover = false;
+            }
+            changed has-hover => {
+                root.top-hover = self.has-hover;
+            }
+            pointer-event(e) => {
+                root.gap-pointer(e, self.mouse-x);
+            }
+            clicked => {
+                root.gap-clicked();
+            }
+            HorizontalLayout {
+                height: 56px;
+                y: root.edge-top;
+                padding-left: 4px + root.edge-left;
+                padding-right: 4px + root.edge-right;
+                spacing: 0px;
+                if root.show-back: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    // 详情页的返回键在这里（#757 第 7 项），所有者嫌小（第 12 项）：
+                    // 比顶栏其余按钮大一号，顶栏高 56 放得下。
+                    width: 48px;
+                    icon-size: 26px;
+                    icon: @image-url("icons/back.svg");
+                    clicked => {
+                        root.back();
+                    }
                 }
-            }
-            Text {
-                text: Player.title;
-                color: white;
-                font-size: 15px;
-                vertical-alignment: center;
-                overflow: elide;
-                horizontal-stretch: 1;
-            }
-
-            // 发弹幕（#757 第 29 项放的入口，#766 接上面板，基线顶栏「发弹幕」）。
-            if Player.phase == PlayerPhase.ready && !Player.live: TopButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/comment.svg");
-                clicked => {
-                    Danmaku.send();
+                Text {
+                    text: Player.title;
+                    color: white;
+                    font-size: 15px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
                 }
-            }
 
-            if !root.narrow && root.audio-entry && !Player.fullscreen && !Player.live: TopButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/headphones.svg");
-                clicked => {
-                    root.listen-audio();
+                // 发弹幕（#757 第 29 项放的入口，#766 接上面板，基线顶栏「发弹幕」）。
+                if Player.phase == PlayerPhase.ready && !Player.live: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/comment.svg");
+                    clicked => {
+                        Danmaku.send();
+                    }
                 }
-            }
 
-            // 投屏（#391）：拿到流之后才出现（基线的顶栏按钮同样要先有
-            // 视频信息）。
-            if !root.narrow && Player.phase == PlayerPhase.ready && !Player.live: TopButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/cast.svg");
-                clicked => {
-                    Cast.open();
+                if !root.narrow && root.audio-entry && !Player.fullscreen && !Player.live: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/headphones.svg");
+                    clicked => {
+                        root.listen-audio();
+                    }
                 }
-            }
 
-            // 提交片段（#388）：开关开着时才出现（基线 `enableSponsorBlock`）。
-            if !root.narrow && Sponsor.enabled && !Player.live: TopButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/upload.svg");
-                clicked => {
-                    Sponsor.post-open();
+                // 投屏（#391）：拿到流之后才出现（基线的顶栏按钮同样要先有
+                // 视频信息）。
+                if !root.narrow && Player.phase == PlayerPhase.ready && !Player.live: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/cast.svg");
+                    clicked => {
+                        Cast.open();
+                    }
                 }
-            }
 
-            // 片段信息：有生效片段时才出现（基线同）。
-            if !root.narrow && Sponsor.items.length > 0 && !Player.live: TopButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/ad.svg");
-                clicked => {
-                    sponsor-popup.show();
-                    root.menu-opened();
+                // 提交片段（#388）：开关开着时才出现（基线 `enableSponsorBlock`）。
+                if !root.narrow && Sponsor.enabled && !Player.live: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/upload.svg");
+                    clicked => {
+                        Sponsor.post-open();
+                    }
                 }
-            }
 
-            // 窄播放区：设计稿底栏只有弹幕与全屏，选集、屏蔽挪到这里。倍速、画质
-            // 所有者要求留在底栏（#757 第 11 项）。
-            if root.narrow && Episodes.shown && !Player.live && !Episodes.offline: TopButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/episode_list.svg");
-                clicked => {
-                    Episodes.open-panel();
+                // 片段信息：有生效片段时才出现（基线同）。
+                if !root.narrow && Sponsor.items.length > 0 && !Player.live: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/ad.svg");
+                    clicked => {
+                        sponsor-popup.show();
+                        root.menu-opened();
+                    }
                 }
-            }
 
-            if root.narrow: TopButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/block.svg");
-                clicked => {
-                    Player.live-block();
+                // 窄播放区：设计稿底栏只有弹幕与全屏，选集、屏蔽挪到这里。倍速、画质
+                // 所有者要求留在底栏（#757 第 11 项）。
+                if root.narrow && Episodes.shown && !Player.live && !Episodes.offline: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/episode_list.svg");
+                    clicked => {
+                        Episodes.open-panel();
+                    }
                 }
-            }
 
-            // 定时关闭（#648）：直播间同基线是顶栏按钮；视频的基线在「⋮」菜单
-            // 里，窄播放区收进「⋮」，宽的顶栏放得下，仍放成按钮。
-            if Player.live || !root.narrow: TopButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/timer.svg");
-                clicked => {
-                    Shutdown.open();
+                if root.narrow: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/block.svg");
+                    clicked => {
+                        Player.live-block();
+                    }
                 }
-            }
 
-            // 直播顶栏的「⋮」（基线 `LiveHeaderControl`）：切换路线。播放信息、
-            // 置顶、后台播放、仅播音频随后迁移；音量在底栏。
-            if Player.live: TopButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/more_vert.svg");
-                clicked => {
-                    live-menu.show();
-                    root.menu-opened();
+                // 定时关闭（#648）：直播间同基线是顶栏按钮；视频的基线在「⋮」菜单
+                // 里，窄播放区收进「⋮」，宽的顶栏放得下，仍放成按钮。
+                if Player.live || !root.narrow: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/timer.svg");
+                    clicked => {
+                        Shutdown.open();
+                    }
                 }
-            }
 
-            if !Player.live && root.video-menu-rows > 0: TopButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/more_vert.svg");
-                clicked => {
-                    video-menu.show();
-                    root.menu-opened();
+                // 直播顶栏的「⋮」（基线 `LiveHeaderControl`）：切换路线。播放信息、
+                // 置顶、后台播放、仅播音频随后迁移；音量在底栏。
+                if Player.live: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/more_vert.svg");
+                    clicked => {
+                        live-menu.show();
+                        root.menu-opened();
+                    }
+                }
+
+                if !Player.live && root.video-menu-rows > 0: TopButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/more_vert.svg");
+                    clicked => {
+                        video-menu.show();
+                        root.menu-opened();
+                    }
                 }
             }
         }
@@ -878,200 +934,216 @@ export component VideoPlayer inherits Rectangle {
         opacity: root.controls-opacity;
         visible: self.opacity > 0;
         y: parent.height - self.height + root.controls-shift;
-        height: root.narrow ? 84px : 112px;
+        height: (root.narrow ? 84px : 112px) + root.edge-bottom;
         background: @linear-gradient(0deg, #000000b8 0%, #00000000 100%);
-        VerticalLayout {
-            padding-left: root.narrow ? 12px : 16px;
-            padding-right: root.narrow ? 12px : 16px;
-            padding-bottom: root.narrow ? 8px : 12px;
-            spacing: 0px;
-            alignment: end;
-            if !Player.live: ProgressBar {
-                progress: Player.progress;
-                paused: Player.paused || Player.ended;
-                // 进度条随 `if` 销毁时拖动可能还没结束（例如切到直播），新建的
-                // 一条从没拖动开始，`changed` 不会触发，这里补一次复位。
-                init => {
-                    root.bar-dragging = false;
-                }
-                changed dragging => {
-                    root.bar-dragging = self.dragging;
-                }
-                seek(v) => {
-                    Player.seek(v);
-                }
-                toggle => {
-                    Player.toggle-pause();
-                }
+        // 鼠标在控件上时，底下的 `area` 收不到悬停（#818）：靠这一层记着，
+        // 控件以外的空隙照旧单击暂停、双击全屏。
+        bottom-hover-area := TouchArea {
+            init => {
+                root.bottom-hover = false;
             }
-
-            HorizontalLayout {
-                height: 36px;
-                // 手机底栏多了倍速、画质两个字按钮，间距收窄，390 宽也放得下。
-                spacing: root.narrow ? 6px : 11px;
-                // 播放 / 暂停并进了进度条的圆钮（#757 第 30 项），这里只有直播（没有
-                // 进度条）还放；静音键去掉了（音量用音量条、手势、↑ / ↓ 与 M 键）。
-                // 手机视频这一组是空的，整组不画。
-                if Player.live || (Episodes.shown && !root.narrow) || (root.width >= 720px && !Theme.touch): ControlGroup {
-                    if Player.live: IconButton {
-                        icon: Player.paused || Player.ended ? @image-url("icons/player_play.svg") : @image-url("icons/kk_pause.svg");
-                        clicked => {
-                            Player.toggle-pause();
-                        }
+            changed has-hover => {
+                root.bottom-hover = self.has-hover;
+            }
+            pointer-event(e) => {
+                root.gap-pointer(e, self.mouse-x);
+            }
+            clicked => {
+                root.gap-clicked();
+            }
+            VerticalLayout {
+                padding-left: (root.narrow ? 12px : 16px) + root.edge-left;
+                padding-right: (root.narrow ? 12px : 16px) + root.edge-right;
+                padding-bottom: (root.narrow ? 8px : 12px) + root.edge-bottom;
+                spacing: 0px;
+                alignment: end;
+                if !Player.live: ProgressBar {
+                    progress: Player.progress;
+                    paused: Player.paused || Player.ended;
+                    // 进度条随 `if` 销毁时拖动可能还没结束（例如切到直播），新建的
+                    // 一条从没拖动开始，`changed` 不会触发，这里补一次复位。
+                    init => {
+                        root.bar-dragging = false;
                     }
-
-                    // 直播：刷新（基线 `BottomControl` 的「刷新」= 重新取流）。
-                    if Player.live: IconButton {
-                        icon: @image-url("icons/refresh.svg");
-                        clicked => {
-                            Player.live-refresh();
-                        }
+                    changed dragging => {
+                        root.bar-dragging = self.dragging;
                     }
-
-                    // 上一集 / 下一集（#400）：到头时变暗，点了提示（基线同样可点、提示）。
-                    if Episodes.shown && !Player.live && !root.narrow: IconButton {
-                        icon: @image-url("icons/episode_prev.svg");
-                        opacity: Episodes.has-prev ? 1 : 0.45;
-                        clicked => {
-                            Episodes.prev();
-                        }
+                    seek(v) => {
+                        Player.seek(v);
                     }
-
-                    if Episodes.shown && !Player.live && !root.narrow: IconButton {
-                        icon: @image-url("icons/episode_next.svg");
-                        opacity: Episodes.has-next ? 1 : 0.45;
-                        clicked => {
-                            Episodes.next();
-                        }
-                    }
-
-                    // 播放区宽、又有鼠标时才放音量条（↑ / ↓ 照样能调）。
-                    if root.width >= 720px && !Theme.touch: Slider {
-                        width: 96px;
-                        minimum: 0;
-                        maximum: 100;
-                        value: Player.volume;
-                        changed(v) => {
-                            Player.set-volume(v);
-                        }
+                    toggle => {
+                        Player.toggle-pause();
                     }
                 }
 
-                if !Player.live: Text {
-                    text: Player.position-text + " / " + Player.duration-text;
-                    color: Design.on-image;
-                    font-family: Design.latin-family;
-                    font-size: 11px;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
-
-                ControlGroup {
-                    // 弹幕开关；直播也有（#567）。桌面带「弹幕」二字。
-                    Rectangle {
-                        width: danmaku-row.preferred-width + 20px;
-                        opacity: Danmaku.enabled ? 1 : 0.45;
-                        border-radius: 18px;
-                        background: danmaku-touch.pressed ? #ffffff33 : danmaku-touch.has-hover ? #ffffff22 : transparent;
-                        danmaku-row := HorizontalLayout {
-                            alignment: center;
-                            spacing: 6px;
-                            Image {
-                                y: (parent.height - self.height) / 2;
-                                source: @image-url("icons/kk_chat.svg");
-                                colorize: Design.on-image;
-                                width: 18px;
-                                height: 18px;
-                            }
-
-                            if !root.narrow: Text {
-                                text: "弹幕";
-                                color: Design.on-image;
-                                font-size: 12px;
-                                font-weight: 500;
-                                vertical-alignment: center;
-                            }
-                        }
-
-                        danmaku-touch := TouchArea {
-                            y: (parent.height - self.height) / 2;
-                            height: Theme.touch ? 48px : parent.height;
+                HorizontalLayout {
+                    height: 36px;
+                    // 手机底栏多了倍速、画质两个字按钮，间距收窄，390 宽也放得下。
+                    spacing: root.narrow ? 6px : 11px;
+                    // 播放 / 暂停并进了进度条的圆钮（#757 第 30 项），这里只有直播（没有
+                    // 进度条）还放；静音键去掉了（音量用音量条、手势、↑ / ↓ 与 M 键）。
+                    // 手机视频这一组是空的，整组不画。
+                    if Player.live || (Episodes.shown && !root.narrow) || (root.width >= 720px && !Theme.touch): ControlGroup {
+                        if Player.live: IconButton {
+                            icon: Player.paused || Player.ended ? @image-url("icons/player_play.svg") : @image-url("icons/kk_pause.svg");
                             clicked => {
-                                Danmaku.toggle();
+                                Player.toggle-pause();
+                            }
+                        }
+
+                        // 直播：刷新（基线 `BottomControl` 的「刷新」= 重新取流）。
+                        if Player.live: IconButton {
+                            icon: @image-url("icons/refresh.svg");
+                            clicked => {
+                                Player.live-refresh();
+                            }
+                        }
+
+                        // 上一集 / 下一集（#400）：到头时变暗，点了提示（基线同样可点、提示）。
+                        if Episodes.shown && !Player.live && !root.narrow: IconButton {
+                            icon: @image-url("icons/episode_prev.svg");
+                            opacity: Episodes.has-prev ? 1 : 0.45;
+                            clicked => {
+                                Episodes.prev();
+                            }
+                        }
+
+                        if Episodes.shown && !Player.live && !root.narrow: IconButton {
+                            icon: @image-url("icons/episode_next.svg");
+                            opacity: Episodes.has-next ? 1 : 0.45;
+                            clicked => {
+                                Episodes.next();
+                            }
+                        }
+
+                        // 播放区宽、又有鼠标时才放音量条（↑ / ↓ 照样能调）。
+                        if root.width >= 720px && !Theme.touch: Slider {
+                            width: 96px;
+                            minimum: 0;
+                            maximum: 100;
+                            value: Player.volume;
+                            changed(v) => {
+                                Player.set-volume(v);
                             }
                         }
                     }
 
-                    // 倍速（基线底栏的「1.0X」）：1.0 时写「倍速」（设计稿），否则写档位。
-                    if !Player.live: TextButton {
-                        text: Player.speed-text == "1.0" || Player.speed-text == "1" ? "倍速" : Player.speed-text + "X";
-                        clicked => {
-                            speed-popup.show();
-                            root.menu-opened();
-                        }
+                    if !Player.live: Text {
+                        text: Player.position-text + " / " + Player.duration-text;
+                        color: Design.on-image;
+                        font-family: Design.latin-family;
+                        font-size: 11px;
+                        font-weight: 600;
+                        vertical-alignment: center;
                     }
 
-                    if Player.qualities.length > 0: TextButton {
-                        text: Player.live && Player.live-quality != "" ? Player.live-quality : Player.quality-index >= 0 && Player.quality-index < Player.qualities.length ? Player.qualities[Player.quality-index].label : "画质";
-                        clicked => {
-                            quality-popup.show();
-                            root.menu-opened();
-                        }
+                    Rectangle {
+                        horizontal-stretch: 1;
                     }
 
-                    // 超分（#633）。直播没有。关闭时写「超分」，否则写当前档位。
-                    if !Player.live && Player.upscale-labels.length > 0 && !root.narrow: TextButton {
-                        text: root.upscale-text;
-                        clicked => {
-                            upscale-popup.show();
-                            root.menu-opened();
-                        }
-                    }
+                    ControlGroup {
+                        // 弹幕开关；直播也有（#567）。桌面带「弹幕」二字。
+                        Rectangle {
+                            width: danmaku-row.preferred-width + 20px;
+                            opacity: Danmaku.enabled ? 1 : 0.45;
+                            border-radius: 18px;
+                            background: danmaku-touch.pressed ? #ffffff33 : danmaku-touch.has-hover ? #ffffff22 : transparent;
+                            danmaku-row := HorizontalLayout {
+                                alignment: center;
+                                spacing: 6px;
+                                Image {
+                                    y: (parent.height - self.height) / 2;
+                                    source: @image-url("icons/kk_chat.svg");
+                                    colorize: Design.on-image;
+                                    width: 18px;
+                                    height: 18px;
+                                }
 
-                    // 插帧（#219）。关闭时写「插帧」，否则写当前档位。直播也能用：
-                    // 直播流多是 30 fps，正是要补的那一类。
-                    if Player.interp-labels.length > 0 && !root.narrow: TextButton {
-                        text: root.interp-text;
-                        clicked => {
-                            interp-popup.show();
-                            root.menu-opened();
-                        }
-                    }
+                                if !root.narrow: Text {
+                                    text: "弹幕";
+                                    color: Design.on-image;
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                            }
 
-                    // 字幕（#652，离线播放的本地字幕）。
-                    if Player.subtitles.length > 0 && !Player.live && !root.narrow: TextButton {
-                        text: "字幕";
-                        on: Player.subtitle-index > 0;
-                        clicked => {
-                            subtitle-popup.show();
-                            root.menu-opened();
+                            danmaku-touch := TouchArea {
+                                y: (parent.height - self.height) / 2;
+                                height: Theme.touch ? 48px : parent.height;
+                                clicked => {
+                                    Danmaku.toggle();
+                                }
+                            }
                         }
-                    }
 
-                    // 选集（#400）：打开右侧的分 P / 合集 / 播放列表面板。
-                    if Episodes.shown && !Player.live && !Episodes.offline && !root.narrow: IconButton {
-                        icon: @image-url("icons/episode_list.svg");
-                        clicked => {
-                            Episodes.open-panel();
+                        // 倍速（基线底栏的「1.0X」）：1.0 时写「倍速」（设计稿），否则写档位。
+                        if !Player.live: TextButton {
+                            text: Player.speed-text == "1.0" || Player.speed-text == "1" ? "倍速" : Player.speed-text + "X";
+                            clicked => {
+                                speed-popup.show();
+                                root.menu-opened();
+                            }
                         }
-                    }
 
-                    // 屏蔽：直播进直播弹幕屏蔽页（#571），视频进弹幕屏蔽页（#620）。
-                    if !root.narrow: IconButton {
-                        icon: @image-url("icons/block.svg");
-                        clicked => {
-                            Player.live-block();
+                        if Player.qualities.length > 0: TextButton {
+                            text: Player.live && Player.live-quality != "" ? Player.live-quality : Player.quality-index >= 0 && Player.quality-index < Player.qualities.length ? Player.qualities[Player.quality-index].label : "画质";
+                            clicked => {
+                                quality-popup.show();
+                                root.menu-opened();
+                            }
                         }
-                    }
 
-                    IconButton {
-                        icon: Player.fullscreen ? @image-url("icons/fullscreen_exit.svg") : @image-url("icons/kk_expand.svg");
-                        clicked => {
-                            Player.toggle-fullscreen();
+                        // 超分（#633）。直播没有。关闭时写「超分」，否则写当前档位。
+                        if !Player.live && Player.upscale-labels.length > 0 && !root.narrow: TextButton {
+                            text: root.upscale-text;
+                            clicked => {
+                                upscale-popup.show();
+                                root.menu-opened();
+                            }
+                        }
+
+                        // 插帧（#219）。关闭时写「插帧」，否则写当前档位。直播也能用：
+                        // 直播流多是 30 fps，正是要补的那一类。
+                        if Player.interp-labels.length > 0 && !root.narrow: TextButton {
+                            text: root.interp-text;
+                            clicked => {
+                                interp-popup.show();
+                                root.menu-opened();
+                            }
+                        }
+
+                        // 字幕（#652，离线播放的本地字幕）。
+                        if Player.subtitles.length > 0 && !Player.live && !root.narrow: TextButton {
+                            text: "字幕";
+                            on: Player.subtitle-index > 0;
+                            clicked => {
+                                subtitle-popup.show();
+                                root.menu-opened();
+                            }
+                        }
+
+                        // 选集（#400）：打开右侧的分 P / 合集 / 播放列表面板。
+                        if Episodes.shown && !Player.live && !Episodes.offline && !root.narrow: IconButton {
+                            icon: @image-url("icons/episode_list.svg");
+                            clicked => {
+                                Episodes.open-panel();
+                            }
+                        }
+
+                        // 屏蔽：直播进直播弹幕屏蔽页（#571），视频进弹幕屏蔽页（#620）。
+                        if !root.narrow: IconButton {
+                            icon: @image-url("icons/block.svg");
+                            clicked => {
+                                Player.live-block();
+                            }
+                        }
+
+                        IconButton {
+                            icon: Player.fullscreen ? @image-url("icons/fullscreen_exit.svg") : @image-url("icons/kk_expand.svg");
+                            clicked => {
+                                Player.toggle-fullscreen();
+                            }
                         }
                     }
                 }
@@ -1079,7 +1151,11 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
-    if Episodes.panel-open && !root.episode-bottom-sheet: EpisodePanel { }
+    if Episodes.panel-open && !root.episode-bottom-sheet: EpisodePanel {
+        edge-top: root.edge-top;
+        edge-right: root.edge-right;
+        edge-bottom: root.edge-bottom;
+    }
 
     // 点里面的投票按钮不能关弹窗（要切到投票菜单），关由列表自己调 close。
     sponsor-popup := PopupWindow {
@@ -1114,8 +1190,8 @@ export component VideoPlayer inherits Rectangle {
 
     // 直播顶栏「⋮」的菜单。窄播放区底栏没有插帧按钮，也放在这里。
     live-menu := PopupWindow {
-        x: root.width - self.width - 16px;
-        y: 52px;
+        x: root.width - self.width - 16px - root.edge-right;
+        y: 52px + root.edge-top;
         width: 160px;
         height: (root.menu-interp ? 2 : 1) * 36px + 16px;
         PopIn {
@@ -1146,12 +1222,12 @@ export component VideoPlayer inherits Rectangle {
     // 片段、定时关闭，再接宿主给的条目。点超分等先关这个菜单，再开对应的档位菜单。
     video-menu := PopupWindow {
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 16px;
-        y: 52px;
+        x: root.width - self.width - 16px - root.edge-right;
+        y: 52px + root.edge-top;
         width: 160px;
         // 竖屏播放区只有一两百像素高：菜单越出播放区往下盖（弹窗不受播放区
         // 裁剪）；全屏时以播放区为界，放不下就上下拖。
-        height: min(root.video-menu-rows * 36px + 16px, Player.fullscreen ? root.height - 60px : 420px);
+        height: min(root.video-menu-rows * 36px + 16px, Player.fullscreen ? root.height - 60px - root.edge-top - root.edge-bottom : 420px);
         PopIn {
             border-radius: 10px;
             background: #000000dd;
@@ -1245,8 +1321,8 @@ export component VideoPlayer inherits Rectangle {
         // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
         // 后的松手也当点击，一拖就关；选中一项时自己关。
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 120px;
-        y: max(8px, root.height - self.height - 80px);
+        x: root.width - self.width - 120px - root.edge-right;
+        y: max(8px + root.edge-top, root.height - self.height - 80px - root.edge-bottom);
         width: 120px;
         // 小窗里放不下八档时可以上下拖（详情页里的播放区只有两三百像素高）。
         height: min(Player.speed-labels.length * 32px + 16px, root.height - 16px);
@@ -1291,8 +1367,8 @@ export component VideoPlayer inherits Rectangle {
         // 竖屏小播放区放不下时上下拖：只在点到菜单外时关，选中一项时自己关
         //（同倍速菜单，#757 第 27 项）。
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 80px;
-        y: max(8px, root.height - self.height - 80px);
+        x: root.width - self.width - 80px - root.edge-right;
+        y: max(8px + root.edge-top, root.height - self.height - 80px - root.edge-bottom);
         width: 220px;
         height: min(Player.upscale-labels.length * 32px + 72px, root.height - 16px);
         PopIn {
@@ -1346,8 +1422,8 @@ export component VideoPlayer inherits Rectangle {
         // 竖屏小播放区放不下时上下拖：只在点到菜单外时关，选中一项时自己关
         //（同倍速菜单，#757 第 27 项）。
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 80px;
-        y: max(8px, root.height - self.height - 80px);
+        x: root.width - self.width - 80px - root.edge-right;
+        y: max(8px + root.edge-top, root.height - self.height - 80px - root.edge-bottom);
         width: 240px;
         height: min(Player.interp-labels.length * 32px + (Player.interp-status != "" ? 32px : 0px) + 88px, root.height - 16px);
         PopIn {
@@ -1410,9 +1486,9 @@ export component VideoPlayer inherits Rectangle {
         // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
         // 后的松手也当点击，一拖就关；选中一项时自己关。
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 16px;
+        x: root.width - self.width - 16px - root.edge-right;
         // 竖屏详情页的播放区只有两三百像素高：封顶、放不下时上下拖（#757 第 26 项）。
-        y: max(8px, root.height - self.height - 80px);
+        y: max(8px + root.edge-top, root.height - self.height - 80px - root.edge-bottom);
         width: 180px;
         height: min((Player.subtitles.length + 1) * 36px + 16px, root.height - 16px);
         PopIn {
@@ -1475,10 +1551,10 @@ export component VideoPlayer inherits Rectangle {
         // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
         // 后的松手也当点击，一拖就关；选中一项时自己关。
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 16px;
+        x: root.width - self.width - 16px - root.edge-right;
         // 竖屏详情页的播放区只有两三百像素高，八九档放不下：封顶、上下拖，
         // 打开时把当前档滚到中间（#757 第 26 项；原先整块顶出播放器上沿）。
-        y: max(8px, root.height - self.height - 80px);
+        y: max(8px + root.edge-top, root.height - self.height - 80px - root.edge-bottom);
         width: 200px;
         height: min(Player.qualities.length * 36px + 16px, root.height - 16px);
         PopIn {

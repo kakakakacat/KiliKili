@@ -40,6 +40,7 @@ pub mod dyn_read;
 pub mod dynamic;
 pub mod envelope;
 pub mod fav;
+pub mod feedback;
 pub mod follow;
 pub mod grpc;
 pub mod grpc_danmaku;

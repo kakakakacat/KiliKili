@@ -568,6 +568,34 @@ pub fn set_keep_screen_on(on: bool) {
     }
 }
 
+/// 系统版本与机型（问题反馈附带，#794）：`("Android 14 (SDK 34)", "Xiaomi 23127PN0CC")`。
+pub fn device_info() -> Result<(String, String), String> {
+    with_env(|env, _activity| {
+        let release = static_string(env, "android/os/Build$VERSION", "RELEASE")?;
+        let maker = static_string(env, "android/os/Build", "MANUFACTURER")?;
+        let model = static_string(env, "android/os/Build", "MODEL")?;
+        let sdk = env
+            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+            .i()?;
+        let model = if model.to_lowercase().starts_with(&maker.to_lowercase()) {
+            model
+        } else {
+            format!("{maker} {model}")
+        };
+        Ok((format!("Android {release} (SDK {sdk})"), model))
+    })
+}
+
+fn static_string(env: &mut JNIEnv, class: &str, name: &str) -> jni::errors::Result<String> {
+    let obj = env
+        .get_static_field(class, name, "Ljava/lang/String;")?
+        .l()?;
+    if obj.is_null() {
+        return Ok(String::new());
+    }
+    Ok(env.get_string(&JString::from(obj))?.into())
+}
+
 /// 屏幕最短边（dp）。
 pub fn smallest_width_dp() -> Option<i32> {
     with_env(|env, activity| {

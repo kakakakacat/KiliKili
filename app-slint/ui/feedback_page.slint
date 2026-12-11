@@ -1,0 +1,616 @@
+// 应用内问题反馈（#794），页号 131。设计稿已批（所有者 2026-12-11，
+// claude.ai 画板「KiliKili 问题反馈页 mockup」：手机浅 / 深、日志面板、结果三态、桌面）。
+//
+// 从上到下：说明、问题 / 建议分段、描述（必填，计数）、联系方式（选填）、截图卡
+// （默认不附，加之前弹隐私提示，附上后显示缩略图、可预览、可删）、日志卡（默认附带，
+// 「查看将要上传的内容」开底部面板）、自动附带的设备信息一行、提交。
+// 结果用居中对话框：成功（编号、复制）、暂存待补发（现在重试）、被拒。
+//
+// 载荷、校验、脱敏、提交与离线补发都在 Rust（bili_domain / bili_api / bili_store 的
+// feedback，宿主一侧 src/settings/feedback.rs），这里只摆。
+import { TextEdit, LineEdit, Spinner } from "std-widgets.slint";
+import { Design, Motion, Type } from "design.slint";
+import { Theme } from "theme.slint";
+import { TopBar } from "follow_page.slint";
+import { AccentButton } from "page_head.slint";
+import { Toggle } from "settings_page.slint";
+import { BottomSheet } from "bottom_sheet.slint";
+import { FadeIn } from "pop_in.slint";
+
+export global FeedbackUi {
+    // 0 问题、1 建议。
+    in-out property <int> kind;
+    in-out property <string> description;
+    in-out property <string> contact;
+    in-out property <bool> attach-log: true;
+    in property <int> max-description: 5000;
+    in property <bool> has-screenshot;
+    in property <image> screenshot;
+    // 「还会自动附带：…」那一行（Rust 按设备信息拼好）。
+    in property <string> auto-info;
+    in property <bool> busy;
+    // 0 无、1 截图隐私提示、2 成功、3 暂存待补发、4 被拒、5 截图预览。
+    in property <int> dialog;
+    in property <string> result-id;
+    in property <string> result-text;
+    in property <bool> log-sheet;
+    in property <string> log-preview;
+    in property <string> log-summary;
+    callback snapshot();
+    callback gallery();
+    callback privacy-ok();
+    callback remove-screenshot();
+    callback preview-screenshot();
+    callback open-log-sheet();
+    callback close-log-sheet();
+    callback submit();
+    callback copy-id();
+    callback retry();
+    callback close-dialog();
+}
+
+// 问题 / 建议分段控件：选中块滑过去（设计稿 160 ms ease-out ≈ Motion.pop-enter）。
+component Segmented inherits Rectangle {
+    in-out property <int> current;
+    property <length> pad: 3px;
+    property <length> seg: (self.width - 2 * self.pad) / 2;
+    height: 40px;
+    border-radius: self.height / 2;
+    background: Design.pressed;
+    Rectangle {
+        x: root.pad + root.current * root.seg;
+        y: root.pad;
+        width: root.seg;
+        height: parent.height - 2 * root.pad;
+        border-radius: self.height / 2;
+        background: Design.panel;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: Design.glass-shadow;
+        animate x {
+            duration: Motion.pop-enter;
+            easing: Motion.enter-ease;
+        }
+    }
+
+    for label[i] in ["问题", "建议"]: Rectangle {
+        x: root.pad + i * root.seg;
+        width: root.seg;
+        Text {
+            text: label;
+            font-size: Type.tab.size;
+            font-weight: root.current == i ? 700 : 500;
+            color: root.current == i ? Design.text-primary : Design.text-secondary;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.current = i;
+            }
+        }
+    }
+}
+
+// 卡片：面板底、细边，内容自上而下。
+component Card inherits Rectangle {
+    border-radius: 16px;
+    background: Design.panel;
+    border-width: 1px;
+    border-color: Design.border-subtle;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        @children
+    }
+}
+
+component Label inherits Text {
+    font-size: Type.section.size;
+    font-weight: Type.section.weight;
+    color: Design.text-primary;
+}
+
+component Hint inherits Text {
+    font-size: Type.meta.size;
+    color: Design.text-secondary;
+    wrap: word-wrap;
+}
+
+component LinkText inherits Text {
+    callback clicked();
+    font-size: Type.tab.size;
+    color: Design.accent;
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 截图卡上的两个入口（描边按钮：图标 + 字）。
+component PickButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    callback clicked();
+    height: 44px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Design.border-subtle;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Image {
+            source: root.icon;
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            colorize: Design.text-primary;
+        }
+
+        Text {
+            text: root.text;
+            font-size: Type.tab.size;
+            color: Design.text-primary;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 居中对话框：遮罩淡入，卡片淡入并上移 12 px（设计稿；减少动效时只淡入，
+// FadeIn 与 Motion 都随 Design.reduce-motion 归 0）。点遮罩等于「关闭」。
+component Dialog inherits FadeIn {
+    in property <string> title;
+    in property <string> text;
+    in property <bool> dismissible: true;
+    callback dismiss();
+    background: Design.modal-scrim;
+    TouchArea {
+        clicked => {
+            if root.dismissible {
+                root.dismiss();
+            }
+        }
+    }
+
+    card := Rectangle {
+        property <bool> up;
+        width: min(root.width - 48px, 340px);
+        height: min(box.preferred-height, root.height - 48px);
+        y: (root.height - self.height) / 2 + (self.up ? 0px : 12px);
+        animate y {
+            duration: Motion.dialog-enter;
+            easing: Motion.enter-ease;
+        }
+        Timer {
+            interval: 1ms;
+            running: !card.up;
+            triggered => {
+                card.up = true;
+            }
+        }
+        border-radius: 24px;
+        clip: true;
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: Design.glass-shadow;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 24px;
+            padding-bottom: 16px;
+            spacing: 12px;
+            Text {
+                text: root.title;
+                font-size: Type.group.size;
+                font-weight: Type.group.weight;
+                color: Design.text-primary;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: root.text;
+                font-size: Type.body.size;
+                color: Design.text-secondary;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                padding-top: 4px;
+                @children
+            }
+        }
+    }
+}
+
+component DialogButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    callback clicked();
+    height: 40px;
+    width: max(72px, label.preferred-width + 32px);
+    border-radius: self.height / 2;
+    background: root.primary ? (touch.pressed ? Design.accent.darker(0.15) : Design.accent)
+        : (touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent);
+    label := Text {
+        text: root.text;
+        font-size: Type.tab.size;
+        font-weight: 600;
+        color: root.primary ? Design.on-accent : Design.accent;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 「将要上传的内容」底部面板。Flickable 放进布局时最高只到内容高度，这里显式摆放
+// （同 audio_page.slint 的 PlaylistSheet）。
+component LogSheet inherits BottomSheet {
+    initial-height: root.height * 0.75;
+    panel-height-limit: root.height * 0.92;
+    panel-width-limit: 720px;
+    scroll-start: root.handle-height + list.y;
+    scroll-height: list.height;
+    scroll-content-height: pre.preferred-height;
+    scroll-y <=> list.content-y;
+    dismiss => {
+        FeedbackUi.close-log-sheet();
+    }
+    Rectangle {
+        head := VerticalLayout {
+            x: 16px;
+            y: 0px;
+            width: parent.width - 32px;
+            height: self.preferred-height;
+            spacing: 6px;
+            Text {
+                text: "将要上传的内容";
+                font-size: Type.group.size;
+                font-weight: Type.group.weight;
+                color: Design.text-primary;
+            }
+
+            Hint {
+                text: FeedbackUi.log-summary;
+            }
+        }
+
+        list := Flickable {
+            x: 16px;
+            y: head.preferred-height + 12px;
+            width: parent.width - 32px;
+            height: max(0px, parent.height - self.y - 16px);
+            content-height: pre.preferred-height;
+            pre := Text {
+                width: list.width;
+                text: FeedbackUi.log-preview;
+                font-family: "monospace";
+                font-size: Type.meta.size;
+                color: Design.text-primary;
+                wrap: char-wrap;
+            }
+        }
+    }
+}
+
+export component FeedbackPage inherits Rectangle {
+    callback back();
+    background: Design.canvas;
+
+    property <length> side: Design.compact(root.width) ? 16px : 24px;
+    // 桌面内容最大宽 720 居中（设计稿）。
+    property <length> content-width: min(root.width - 2 * root.side, 720px);
+
+    VerticalLayout {
+        TopBar {
+            title: "问题反馈";
+            back => {
+                root.back();
+            }
+        }
+
+        Flickable {
+            content-height: form.preferred-height;
+            form := VerticalLayout {
+                x: (parent.width - root.content-width) / 2;
+                width: root.content-width;
+                padding-top: 8px;
+                padding-bottom: 32px;
+                spacing: 16px;
+                Hint {
+                    text: "反馈只发给开发者，不会公开。提交后会得到一个反馈编号，方便后续沟通。";
+                    font-size: Type.body.size;
+                }
+
+                Segmented {
+                    current <=> FeedbackUi.kind;
+                }
+
+                VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 2px;
+                        alignment: start;
+                        Label {
+                            text: "描述";
+                        }
+
+                        Label {
+                            text: "*";
+                            color: Design.accent;
+                        }
+                    }
+
+                    TextEdit {
+                        height: clamp(Design.viewport-width * 0.4, 140px, 220px);
+                        text <=> FeedbackUi.description;
+                        placeholder-text: "遇到了什么问题？怎么操作能复现？";
+                        wrap: word-wrap;
+                        font-size: Type.body.size;
+                    }
+
+                    Hint {
+                        property <int> count: FeedbackUi.description.character-count;
+                        text: "\{self.count} / \{FeedbackUi.max-description}";
+                        horizontal-alignment: right;
+                        color: self.count > FeedbackUi.max-description ? Design.accent : Design.text-secondary;
+                    }
+
+                    Label {
+                        text: "联系方式（选填）";
+                    }
+
+                    LineEdit {
+                        text <=> FeedbackUi.contact;
+                        placeholder-text: "邮箱 / QQ，只有开发者能看到";
+                        font-size: Type.body.size;
+                    }
+                }
+
+                Card {
+                    Label {
+                        text: "截图（选填）";
+                    }
+
+                    Hint {
+                        text: "默认不附。截图可能含头像、昵称、私信等个人信息，添加前会再提醒一次。";
+                    }
+
+                    if !FeedbackUi.has-screenshot: HorizontalLayout {
+                        spacing: 8px;
+                        padding-top: 4px;
+                        PickButton {
+                            text: "当前页面截图";
+                            icon: @image-url("icons/fullscreen.svg");
+                            clicked => {
+                                FeedbackUi.snapshot();
+                            }
+                        }
+
+                        PickButton {
+                            text: "从相册选";
+                            icon: @image-url("icons/image.svg");
+                            clicked => {
+                                FeedbackUi.gallery();
+                            }
+                        }
+                    }
+                    if FeedbackUi.has-screenshot: HorizontalLayout {
+                        alignment: start;
+                        padding-top: 4px;
+                        Rectangle {
+                            // 缩略图按原图比例，高 120（手机上不挤占表单）。
+                            height: 120px;
+                            width: self.height * FeedbackUi.screenshot.width / max(1, FeedbackUi.screenshot.height);
+                            border-radius: 10px;
+                            clip: true;
+                            border-width: 1px;
+                            border-color: Design.border-subtle;
+                            Image {
+                                source: FeedbackUi.screenshot;
+                                width: parent.width;
+                                height: parent.height;
+                                image-fit: cover;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    FeedbackUi.preview-screenshot();
+                                }
+                            }
+
+                            Rectangle {
+                                x: parent.width - self.width - 4px;
+                                y: 4px;
+                                width: 28px;
+                                height: 28px;
+                                border-radius: self.height / 2;
+                                background: #000000a0;
+                                Image {
+                                    source: @image-url("icons/close.svg");
+                                    width: 16px;
+                                    height: 16px;
+                                    colorize: Design.on-image;
+                                }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        FeedbackUi.remove-screenshot();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            spacing: 2px;
+                            horizontal-stretch: 1;
+                            Label {
+                                text: "附带日志";
+                            }
+
+                            Hint {
+                                text: "已去掉 Cookie、登录凭据、账号 id 与昵称";
+                            }
+                        }
+
+                        Toggle {
+                            y: (parent.height - self.height) / 2;
+                            on: FeedbackUi.attach-log;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    FeedbackUi.attach-log = !FeedbackUi.attach-log;
+                                }
+                            }
+                        }
+                    }
+
+                    LinkText {
+                        text: "查看将要上传的内容";
+                        clicked => {
+                            FeedbackUi.open-log-sheet();
+                        }
+                    }
+                }
+
+                Hint {
+                    text: FeedbackUi.auto-info;
+                }
+
+                Rectangle {
+                    height: 48px;
+                    AccentButton {
+                        width: parent.width;
+                        height: parent.height;
+                        radius: 14px;
+                        text: FeedbackUi.busy ? "" : "提交";
+                        enabled: !FeedbackUi.busy && FeedbackUi.description.character-count > 0;
+                        clicked => {
+                            FeedbackUi.submit();
+                        }
+                    }
+
+                    if FeedbackUi.busy: Spinner {
+                        width: 22px;
+                        height: 22px;
+                        indeterminate: true;
+                    }
+                }
+            }
+        }
+    }
+
+    // 将要上传的内容：脱敏后的原文，面板跟手下滑关闭（BottomSheet 自带）。
+    if FeedbackUi.log-sheet: LogSheet { }
+
+    if FeedbackUi.dialog == 1: Dialog {
+        title: "添加截图？";
+        text: "截图可能含头像、昵称、私信等个人信息，只有开发者能看到。确认后可预览，不想发可以随时删掉。";
+        dismiss => {
+            FeedbackUi.close-dialog();
+        }
+        DialogButton {
+            text: "取消";
+            clicked => {
+                FeedbackUi.close-dialog();
+            }
+        }
+
+        DialogButton {
+            text: "添加";
+            primary: true;
+            clicked => {
+                FeedbackUi.privacy-ok();
+            }
+        }
+    }
+    if FeedbackUi.dialog == 2: Dialog {
+        title: "已收到，谢谢";
+        text: "反馈编号 \{FeedbackUi.result-id}，联系开发者时报这个编号即可。";
+        dismissible: false;
+        DialogButton {
+            text: "复制编号";
+            clicked => {
+                FeedbackUi.copy-id();
+            }
+        }
+
+        DialogButton {
+            text: "完成";
+            primary: true;
+            clicked => {
+                FeedbackUi.close-dialog();
+                root.back();
+            }
+        }
+    }
+    if FeedbackUi.dialog == 3: Dialog {
+        title: "暂时发不出去";
+        text: FeedbackUi.result-text;
+        DialogButton {
+            text: "现在重试";
+            clicked => {
+                FeedbackUi.retry();
+            }
+        }
+
+        DialogButton {
+            text: "好的";
+            primary: true;
+            clicked => {
+                FeedbackUi.close-dialog();
+            }
+        }
+    }
+    if FeedbackUi.dialog == 4: Dialog {
+        title: "提交失败";
+        text: FeedbackUi.result-text;
+        DialogButton {
+            text: "知道了";
+            primary: true;
+            clicked => {
+                FeedbackUi.close-dialog();
+            }
+        }
+    }
+    // 截图预览：点哪儿都关。
+    if FeedbackUi.dialog == 5: FadeIn {
+        background: Design.scrim;
+        Image {
+            source: FeedbackUi.screenshot;
+            width: parent.width - 32px;
+            height: parent.height - 64px;
+            image-fit: contain;
+        }
+
+        TouchArea {
+            clicked => {
+                FeedbackUi.close-dialog();
+            }
+        }
+    }
+}

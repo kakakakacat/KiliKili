@@ -9,6 +9,7 @@
 //!   基线 `config_archive`），全部校验通过才生效、可重复执行。
 //! - [`file`]：文件读写——整份原子落盘、读坏不阻塞启动、导入前备份。
 //! - [`error_log`]：错误日志的行格式、读取解析、清空、大小上限与报告文本（#614）。
+//! - [`feedback_queue`]：应用内反馈的离线队列，提交失败先存本地、下次启动补发（#794）。
 //! - [`settings`]：设置的 JSON 形状、整份导出 / 导入与恢复默认（#610；设置项表
 //!   与校验规则在 `bili_domain::settings`，文件由宿主存）。
 //! - [`cache_files`]：缓存目录的大小统计与清除（#611，规则在 `bili_core::cache_rules`）。
@@ -26,6 +27,7 @@ pub mod cache_files;
 pub mod credentials;
 pub mod download;
 pub mod error_log;
+pub mod feedback_queue;
 pub mod file;
 pub mod import;
 pub mod settings;

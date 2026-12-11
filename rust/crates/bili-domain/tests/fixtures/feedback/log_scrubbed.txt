@@ -1,0 +1,62 @@
+```
+------- DEVICE INFO -------
+platform: android
+arch: aarch64
+------- APP INFO -------
+version: 0.2.0
+appName: KiliKili
+------- CUSTOM INFO -------
+Build Time: 2026-12-10 21:04
+Commit Hash: 5012bb66a
+------- TIME -------
+2026-12-11 10:21:33.412907
+------- ERROR -------
+network: error sending request for url (https://app.bilibili.com/x/v2/feed/index?access_key=<redacted>&appkey=1d8b6e7d45233436&build=8130300&mobi_app=android&ts=1765419693&sign=<redacted>)
+------- STACK TRACE -------
+   0: kilikili_slint::error_log::report_domain
+             at ./src/error_log.rs:63:17
+   1: kilikili_slint::retry::LoadError::from
+             at ./src/retry.rs:41:9
+   2: bili_api::video_rcmd::fetch_app
+             at /home/<user>/work/KiliKili/rust/crates/bili-api/src/video_rcmd.rs:88:5
+   3: std::rt::lang_start_internal
+
+------- DEVICE INFO -------
+platform: android
+arch: aarch64
+------- APP INFO -------
+version: 0.2.0
+appName: KiliKili
+------- CUSTOM INFO -------
+Build Time: 2026-12-10 21:04
+Commit Hash: 5012bb66a
+------- TIME -------
+2026-12-11 10:20:02.000118
+------- ERROR -------
+player: mpv 打开失败：https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/37/52/123456737/123456737-1-30080.m4s?<redacted>
+------- STACK TRACE -------
+   0: kilikili_slint::player::mpv::Player::load
+             at ./src/player/mpv.rs:212:13
+
+------- DEVICE INFO -------
+platform: macos
+arch: aarch64
+------- APP INFO -------
+version: 0.2.0
+appName: KiliKili
+------- CUSTOM INFO -------
+Build Time: 2026-12-10 21:04
+Commit Hash: 5012bb66a
+------- TIME -------
+2026-12-11 09:58:41.775031
+------- ERROR -------
+panicked at src/login.rs:301:9:
+请求失败：Request { url: "https://api.bilibili.com/x/web-interface/nav", headers: {"user-agent": "Mozilla/5.0", "cookie": "<redacted>"}, account: Account { mid: <redacted>, uname: "<redacted>", access_key: <redacted> } }
+响应：{"code":0,"data":{"isLogin":true,"mid":<redacted>,"uname":"<redacted>","face":"<redacted>","money":12.5,"vipStatus":1}}
+下载目录：/Users/<user>/Movies/KiliKili/BV1xx411c7mD
+联系：<phone> / <email>
+Authorization: <redacted>
+------- STACK TRACE -------
+   0: kilikili_slint::login::refresh
+             at ./src/login.rs:301:9
+```

@@ -1,9 +1,10 @@
 //! 在线播放的 CC / AI 字幕（#822，基线 `VideoDetailController._queryPlayInfo`
 //! / `_setSubtitle` / `setSubtitle`）。
 //!
-//! 取哪几条、怎么排、默认挂哪条都在 Rust 库里（`bili_api::subtitle::fetch_tracks`、
-//! `bili_domain::subtitle::default_track`）；这里只管什么时候取、把名字填进底栏
-//! 「字幕」菜单（与离线播放共用，#652）、选中后取 JSON 转 WebVTT 交给 mpv。
+//! 取哪几条、怎么排都在 Rust 库里（`bili_api::subtitle::fetch_tracks`）；这里只管
+//! 什么时候取、把名字填进底栏「字幕」菜单（与离线播放共用，#652）、选中后取
+//! JSON 转 WebVTT 交给 mpv。有字幕就默认挂排好序的第一条（#826，所有者要求；
+//! 基线默认不显示、按「字幕偏好」挂，这个偏好已删）。
 //!
 //! 线程：状态只在 UI 线程上碰；请求在 tokio 上，回来时按代号丢掉过期的。
 
@@ -16,15 +17,12 @@ use bili_domain::download_update::LocalSubtitle;
 
 use crate::session::Session;
 
-/// 设置项键（基线 `SettingBoxKey.subtitlePreferenceV2`，#618 设置页已有）。
-const KEY_PREF: &str = "subtitlePreferenceV2";
-
 struct State {
     /// 每开一个视频加一，过期的请求结果按它丢掉。
     generation: u64,
     rt: Option<tokio::runtime::Handle>,
     tracks: Vec<LocalSubtitle>,
-    /// 按偏好要自动挂的那条，等播放器就绪再挂：mpv 没载入文件时 `sub-add` 会失败。
+    /// 要自动挂的那条，等播放器就绪再挂：mpv 没载入文件时 `sub-add` 会失败。
     pending: Option<i32>,
 }
 
@@ -60,7 +58,7 @@ pub fn on_ready() {
     }
 }
 
-/// 开始播一条在线视频后取字幕列表，按「字幕偏好」自动挂上。
+/// 开始播一条在线视频后取字幕列表，默认挂上第一条。
 pub fn open(rt: &tokio::runtime::Handle, session: Arc<Session>, bvid: String, cid: i64) {
     let generation = STATE.with_borrow_mut(|s| {
         s.generation += 1;
@@ -116,28 +114,20 @@ fn loaded(generation: u64, result: Result<Vec<LocalSubtitle>, String>) {
             return;
         }
     };
-    let Some(first_lan) = STATE.with_borrow_mut(|s| {
+    let has_tracks = STATE.with_borrow_mut(|s| {
         if s.generation != generation || tracks.is_empty() {
-            return None;
+            return false;
         }
-        let first = tracks[0].lan.clone();
         s.tracks = tracks;
-        Some(first)
-    }) else {
-        return;
-    };
-    let titles: Vec<String> = STATE.with_borrow(|s| s.tracks.iter().map(title).collect());
-    super::set_subtitles(&titles);
-    // 「静音时」那一档基线只在移动端读系统音量；这边读不到系统音量，按桌面
-    // 处理（恒为未静音）。
-    let pref = crate::store::current_settings().int(KEY_PREF);
-    let index = bili_domain::subtitle::default_track(pref, &first_lan, false);
-    let Ok(index) = i32::try_from(index) else {
-        return;
-    };
-    if index == 0 {
+        true
+    });
+    if !has_tracks {
         return;
     }
+    let titles: Vec<String> = STATE.with_borrow(|s| s.tracks.iter().map(title).collect());
+    super::set_subtitles(&titles);
+    // 默认挂第一条：列表已按基线排好（中文在前、人工在 AI 前）。
+    let index = 1;
     if super::is_ready() {
         select(index);
     } else {

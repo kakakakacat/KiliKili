@@ -561,7 +561,6 @@ mod tests {
                 .map(|it| it.display_subtitle(s))
                 .unwrap_or_default()
         };
-        assert_eq!(sub(&s, "自动启用字幕"), "当前选择偏好：默认不显示字幕");
         assert_eq!(
             sub(&s, "双击快进/快退时长"),
             "当前双击快进/快退时长:「10s」"

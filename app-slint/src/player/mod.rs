@@ -309,6 +309,8 @@ impl Core {
 }
 
 /// 交给插帧的消息（两头共用的写法，渲染线程那头转成 `render_thread::InterpMsg`）。
+/// 只有 Android 的渲染线程读里面的值；别的平台只构造、不读。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 enum InterpMsgKind {
     Setting(InterpSetting),
     Event(InterpEvent),

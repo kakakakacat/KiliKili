@@ -152,7 +152,8 @@ impl std::ops::Deref for MpvPlayer {
 }
 
 impl MpvPlayer {
-    /// 跨线程共享的那一半（渲染线程、插帧读属性用）。
+    /// 跨线程共享的那一半（渲染线程、插帧读属性用；只有 Android 有渲染线程）。
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub fn core(&self) -> &Arc<MpvCore> {
         &self.core
     }

@@ -125,7 +125,8 @@ pub struct Feed {
 }
 
 impl Feed {
-    /// `now` 这一刻要画的场景。
+    /// `now` 这一刻要画的场景。只有 Android 渲染线程调。
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     #[must_use]
     pub fn scene(&self, now: Instant) -> Scene {
         Scene {
@@ -160,7 +161,8 @@ pub struct FeedSlot {
 
 static FEED: std::sync::OnceLock<FeedSlot> = std::sync::OnceLock::new();
 
-/// 渲染线程起来时装一次。
+/// 渲染线程起来时装一次（只有 Android 有渲染线程）。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn install_feed(wake: Box<dyn Fn() + Send + Sync>) {
     let _ = FEED.set(FeedSlot {
         feed: std::sync::Mutex::new(None),
@@ -187,7 +189,8 @@ pub fn publish_feed(feed: Option<Feed>) {
     (slot.wake)();
 }
 
-/// 渲染线程取当前的快照。
+/// 渲染线程取当前的快照（只有 Android 有渲染线程）。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 #[must_use]
 pub fn read_feed() -> Option<Feed> {
     FEED.get()?.feed.lock().ok()?.clone()

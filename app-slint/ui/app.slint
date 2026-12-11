@@ -10,7 +10,7 @@ export { TabSwipeSettings, TabBounds } from "tab_swipe.slint";
 
 import { Palette } from "std-widgets.slint";
 import { Theme, ThemeMode, ThemeColors } from "theme.slint";
-import { Design, Type } from "design.slint";
+import { Design, Motion, Type } from "design.slint";
 import { SquareButton, SearchPill, TopAvatar, CanvasWash } from "kk_bar.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -357,6 +357,9 @@ export component AppWindow inherits Window {
     //
     // 由 Rust 的返回栈（src/nav.rs）写：打开、返回都经过 `Nav`，这里不直接改。
     in-out property <int> page: 0;
+    // 这一次换页的方向（#769 页面转场）：Rust 在 `set_page` 前给——1 打开二级页、
+    // -1 返回、0 切根页 / 回首页（不滑）。
+    in-out property <int> nav-dir;
     // 内置网页页（#661）正文占位的位置与大小，Rust 据此摆系统 WebView。
     out property <length> web-body-x: web-page.body-x;
     out property <length> web-body-y: web-page.body-y;
@@ -595,8 +598,37 @@ export component AppWindow inherits Window {
         zoom-glide = zoom-glide + 1;
     }
 
+    // 页面转场（#769，所有者 2026-12-10：页面跳转要有合适、流畅的动画）。新页从
+    // 来的方向滑进一小段（打开从右、返回从左），上面盖一层底色淡出；旧页
+    // 随 `if` 已经拆掉，只画新页。同封面放大的 jump / glide：开始一步到 1、
+    // 再缓动回 0，连续换页时从当前位置接着走。不对整页做透明度，免得整页
+    // 走离屏层（详情页有视频）。封面放大时不叠这一层。
+    property <int> page-dir;
+    property <float> page-jump;
+    property <float> page-glide;
+    animate page-glide {
+        duration: Motion.enter;
+        easing: Motion.enter-ease;
+    }
+    property <float> page-d: root.page-jump - root.page-glide;
+    // 滑动距离按窗口宽推：宽的 8%，夹在 24–64。
+    property <length> page-shift: root.page-dir * root.page-d * clamp(root.width * 0.08, 24px, 64px);
+    // 侧滑返回时页面跟手右移（拖动距离的一半，封顶 120），松手没到阈值就
+    // 按剩下的距离落回去。
+    property <length> edge-follow: edge-back.swiping ? min(120px, edge-back.edge-dx / 2) : 0px;
+    animate edge-follow {
+        duration: edge-back.swiping ? 0ms : Motion.settle(0.4);
+        easing: Motion.enter-ease;
+    }
+
     changed page => {
         root.home-bars-receded = false;
+        if root.nav-dir != 0 && !CoverZoom.armed && !(zoom-on && !zoom-back && prev-page == 5) {
+            root.page-dir = root.nav-dir;
+            root.page-jump = root.page-glide + 1;
+            root.page-glide = root.page-glide + 1;
+        }
+        root.nav-dir = 0;
         // 换页先把焦点交回全局快捷键（#448）。播放器建好、被点时会抢焦点；
         // 退出详情页后它被隐藏，Slint 会清掉焦点且不还给 `keys`，之后的
         // Android 返回键没人接，后端就直接 finish() 退到桌面（「动态」「我的」
@@ -848,7 +880,7 @@ export component AppWindow inherits Window {
                 root.edge-back-action();
             }
         }
-        x: root.safe-area-insets.left;
+        x: root.safe-area-insets.left + root.page-shift + root.edge-follow;
         y: root.safe-area-insets.top;
         width: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
         height: root.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
@@ -1199,8 +1231,18 @@ export component AppWindow inherits Window {
                 visible: page == 15;
                 x: root.side-nav-width;
                 width: parent.width - self.x;
+                // 未登录态（#769）。用动态页那份登录状态：它在启动时就按账号会话
+                // 推，`Mine.logged-in` 要等用户信息取到（或有缓存）才变 true。
+                guest: !DynFeed.logged-in;
+                bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                 back => {
                     root.back();
+                }
+                home => {
+                    root.switch-root(0);
+                }
+                offline => {
+                    Mine.action(0);
                 }
             }
 
@@ -2010,6 +2052,12 @@ export component AppWindow inherits Window {
         ToastLayer {
             width: 100%;
             height: 100%;
+        }
+
+        // 转场时盖在新页上的底色，随进度淡出（不对整页做透明度）。
+        if root.page-d > 0.002: Rectangle {
+            background: Design.canvas;
+            opacity: root.page-d * 0.7;
         }
 
         // 跟手的返回箭头：拉到 72 变实色，松手即返回。

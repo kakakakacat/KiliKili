@@ -95,6 +95,33 @@ export global Design {
     }
 }
 
+// 动效 token（#769 详情页切片，所有者 2026-12-10：弹窗、浮层、页面跳转都要动，
+// 而且跟手，见 .agents/skills/kilikili-ui-design/references/motion-and-sizing.md）。
+// 进场稍长、减速收尾；退场更短、加速离开；拖动中一律 0 ms（跟手），松手后
+// 按剩余距离定时长（`settle`）。`Design.reduce-motion` 时全部归 0。
+// 不并进 `Design`：`easing` 类型不能出现在给 Rust 的公开接口里，`Motion`
+// 不从 app.slint 导出。
+export global Motion {
+    out property <duration> enter: Design.reduce-motion ? 0ms : 280ms;
+    out property <duration> exit: Design.reduce-motion ? 0ms : 180ms;
+    // 菜单类小弹窗（从按钮处放大出来）。
+    out property <duration> pop-enter: Design.reduce-motion ? 0ms : 160ms;
+    out property <duration> pop-exit: Design.reduce-motion ? 0ms : 110ms;
+    // 居中对话框。
+    out property <duration> dialog-enter: Design.reduce-motion ? 0ms : 220ms;
+    out property <duration> dialog-exit: Design.reduce-motion ? 0ms : 150ms;
+    // 控件组显隐、按下反馈。
+    out property <duration> controls: Design.reduce-motion ? 0ms : 120ms;
+    out property <duration> press: Design.reduce-motion ? 0ms : 110ms;
+    out property <easing> enter-ease: cubic-bezier(0.2, 0, 0, 1);
+    out property <easing> exit-ease: cubic-bezier(0.3, 0, 1, 1);
+    // 松手后落位：`remaining` 是还要走的比例（0..1），时长与之成正比，
+    // 下限 120 ms 免得最后一截闪过去，上限 300 ms。
+    public pure function settle(remaining: float) -> duration {
+        return Design.reduce-motion ? 0ms : max(120ms, clamp(remaining, 0, 1) * 300ms);
+    }
+}
+
 // 字号 / 行高（规格「色彩与文字」表），两档各一份。
 export struct TypeStyle {
     size: length,

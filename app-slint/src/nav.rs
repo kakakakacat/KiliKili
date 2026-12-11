@@ -103,6 +103,8 @@ struct State {
 
 crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    /// 下一次 `set_page` 的转场方向（#769）：1 打开、-1 返回、0 不滑。用过即复位成 1。
+    static NEXT_DIR: std::cell::Cell<i32> = const { std::cell::Cell::new(1) };
 }
 
 /// 接到窗口上。必须在 UI 线程调。
@@ -174,6 +176,7 @@ fn set_page(p: i32) {
     crate::web_page::page_shown(p);
     STATE.with_borrow(|s| {
         if let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) {
+            app.set_nav_dir(NEXT_DIR.with(|d| d.replace(1)));
             app.set_page(p);
         }
     });
@@ -453,6 +456,10 @@ pub fn back() {
     if crate::follow_tags::close_top() {
         return;
     }
+    // 楼中楼（#769）：详情页的楼中楼面板 / 侧栏，动态详情里原地展开的楼。
+    if crate::reply::close_top() {
+        return;
+    }
     // 关注页「已关注」的菜单、移除粉丝的确认框（#429）。
     if crate::follow::sheet_open() {
         crate::follow::close_sheet();
@@ -577,6 +584,7 @@ pub fn back() {
     if page == crate::web_page::PAGE {
         crate::web_page::popped();
     }
+    NEXT_DIR.set(-1);
     set_page(top.as_ref().map_or(0, Entry::page));
     match top {
         Some(Entry::Video(bvid)) => crate::detail::open(&bvid),
@@ -608,6 +616,7 @@ pub fn go_home() {
             s.stack.clear();
         }
     });
+    NEXT_DIR.set(0);
     set_page(0);
 }
 
@@ -624,6 +633,7 @@ pub fn switch_root(p: i32) {
     if p != 0 {
         push(Entry::Page(p));
     }
+    NEXT_DIR.set(0);
     set_page(p);
 }
 

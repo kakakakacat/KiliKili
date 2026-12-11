@@ -1,0 +1,70 @@
+{
+  "issue": 769,
+  "page": "video detail: intro, season strip, comments, reply thread, player controls, page transitions",
+  "concept": "owner-approved canvas mockup 2026-12-10 (\"KiliKili 视频详情页设计稿\", boards Main / PhoneComments / PhoneThread / PhoneSeason / PhoneSettings / Landscape / Desktop / DesktopMenus / TopBar / Motion); top bar option C chosen by owner",
+  "direction": "inherited: design/ui/DESIGN.md",
+  "cover_ratio": "inherited 16:10 (owner: keep as-is)",
+  "assets": [
+    { "file": "app-slint/ui/icons/close.svg", "source": "inherited" }
+  ],
+  "tabs": {
+    "kind": "segmented capsule",
+    "height": "45 (inherited, sticky header depends on it); track 38, r = h/2, Design.pressed",
+    "thumb": "Design.panel + Design.glass-shadow, x/width interpolated by pager position (follows finger)",
+    "segment_padding": "18 each side, width from text",
+    "source": "approved mockup"
+  },
+  "season_strip": {
+    "card_width": "derived: Design.fluid(0.338, 120, 176) (~132 at 390 wide)",
+    "cover": "width x Design.cover-aspect, r12, placeholder Design.pressed",
+    "badges": "index top-left #00000080 r9 h18 11px; duration bottom-right 11/500 white",
+    "title": "12px, 2 lines; current = accent 600 + 2px accent border on cover",
+    "gap": 10,
+    "cover_loading": "all when <= 60 episodes, else current-10 .. current+30 (Rust season_cover_rows)",
+    "source": "approved mockup; loading window inferred"
+  },
+  "comments": {
+    "layout": "flat rows with 1px Design.border-subtle divider inset 12, no per-item card",
+    "avatar": 36,
+    "name": "13/600 text-primary (VIP accent)",
+    "meta": "12 text-secondary",
+    "body": 15,
+    "up_badge": "accent fill, on-accent 10/700, r5, h16",
+    "actions": "h32 r16, icon 16, icon-only width 36; active = accent; press scales icon 1.18 over Motion.press",
+    "previews": "Design.hover block r12, padding 12/10, name in accent, last line \"共 N 条回复 ›\" 13/500 accent",
+    "sort": "segmented: track Design.pressed h34 r17, chip h28 r14 selected Design.panel",
+    "phone_composer": "floating glass capsule h48 r24 inset 12 from bottom; fades/slides in with pager position; send pill accent h36; list gets 72 bottom spacer",
+    "source": "approved mockup"
+  },
+  "thread": {
+    "phone": "BottomSheet initial 0.75 x height, drag to full, header 48 (\"评论详情\" 16/600 + close 44)",
+    "desktop": "side panel width derived min(w-48, Design.fluid(0.4, 360, 480)), glass-dialog + glass-edge, scrim #00000040",
+    "body": "root reply on accent 6% tint, \"相关回复\" 14/600 header 44, own scroll + paging",
+    "back_key": "closes thread first (reply::close_top)",
+    "other_hosts": "dyn detail etc. keep inline thread (ReplyList.thread-inline default true)",
+    "source": "approved mockup"
+  },
+  "player_top_bar": {
+    "option": "C (no plate)",
+    "buttons": "TopButton 44 hit, icon 21, hover/press white 13%/20% circle",
+    "gradient": "height 72: #0000008C -> #00000052 at 45% -> transparent",
+    "source": "approved mockup option C"
+  },
+  "motion": {
+    "tokens": "Motion global in design.slint: enter 280 / exit 180 / pop 160-110 / dialog 220-150 / controls 120 / press 110; enter-ease cubic-bezier(0.2,0,0,1), exit-ease cubic-bezier(0.3,0,1,1); settle(remaining) = max(120, remaining x 300); all 0 when Design.reduce-motion",
+    "bottom_sheet": "drag 1:1; release settles by position + velocity with duration from remaining distance; scrim/handle tap now animates out (close()) before dismiss",
+    "thread_side_panel": "single progress 0..1 drives slide + scrim; interrupt continues from current",
+    "controls": "opacity + 8px outward slide on top/bottom bars from one progress",
+    "page": "incoming page slides 8% of width (24..64) from the direction (open: right, back: left) with canvas scrim 0.7 fading; root switches and cover zoom do not slide; no whole-page opacity",
+    "edge_back": "page follows finger at 0.5x (max 120) while swiping, settles back if released under threshold",
+    "pop_in": "scale 0.92 -> 1 + fade, Motion.pop-enter",
+    "source": "approved Motion board"
+  },
+  "sizing": "widths from Design.fluid / parent width; fixed values above are design tokens (touch targets, radii, type sizes)",
+  "known_gaps": [
+    "phone-portrait player settings panels still PopupWindow menus (mockup PhoneSettings board shows a bottom sheet) — follow-up",
+    "edge back cannot reveal the previous page under the finger: pages are destroyed by `if`, so only the current page follows the finger",
+    "Android gesture navigation owns the screen edge; there the system back triggers the slide-in only",
+    "popover / menu exit animations not added (PopupWindow closes immediately)"
+  ]
+}

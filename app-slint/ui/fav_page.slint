@@ -20,7 +20,8 @@ import { FavTabsBody } from "fav_tabs.slint";
 import { PlayAllFab } from "play_all.slint";
 import { PopIn } from "pop_in.slint";
 import { Design, Type } from "design.slint";
-import { ToolSquare, GhostIcon, PageTitle } from "page_head.slint";
+import { ToolSquare, GhostIcon, PageTitle, AccentButton } from "page_head.slint";
+import { Login } from "login_page.slint";
 
 // 一个收藏夹（收藏页网格的一张卡）。
 export struct FavFolderCard {
@@ -893,8 +894,378 @@ component OrderMenu inherits PopIn {
     }
 }
 
+// 文字按钮（「返回首页」）：44 高的点按区，悬停变强调色。
+component GuestLink inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 44px;
+    width: label.preferred-width + 32px;
+    border-radius: self.height / 2;
+    background: touch.pressed ? Design.pressed : transparent;
+    label := Text {
+        text: root.text;
+        color: touch.has-hover ? Design.accent : Design.text-secondary;
+        font-size: 14px;
+        font-weight: 500;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 「登录后这里会有」的一张小卡：图标 + 名称 + 一行说明。只是告诉用户登录后
+// 能看到什么，不可点（离线缓存那张除外，见 `FavGuest`）。
+component GuestTile inherits Rectangle {
+    in property <bool> compact;
+    in property <image> icon;
+    in property <string> label;
+    in property <string> note;
+    in property <color> tint: Design.accent;
+    // 可点的那张（离线缓存）：悬停 / 按下给底色反馈。
+    in property <bool> tappable;
+    callback clicked();
+    border-radius: root.compact ? 16px : 18px;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.glass-surface.mix(Design.pressed, 0.5) : Design.glass-surface;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    VerticalLayout {
+        padding: root.compact ? 12px : 20px;
+        padding-top: root.compact ? 14px : 20px;
+        padding-bottom: root.compact ? 14px : 20px;
+        spacing: 8px;
+        alignment: start;
+        // 图标包一层：定宽的子元素会把 VerticalLayout 的最大宽锁死，卡片就拉不开。
+        HorizontalLayout {
+            alignment: start;
+            Image {
+                width: root.compact ? 22px : 24px;
+                height: self.width;
+                source: root.icon;
+                colorize: root.tint;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: Design.text-primary;
+            font-size: root.compact ? 14px : 15px;
+            font-weight: 600;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.note;
+            color: Design.text-secondary;
+            font-size: root.compact ? 12px : 13px;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.tappable;
+        mouse-cursor: root.tappable ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 未登录态的玻璃主卡外壳。
+component GuestCard inherits Rectangle {
+    in property <bool> compact;
+    border-radius: root.compact ? Design.glass-radius : 24px;
+    background: Design.glass-surface;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: root.compact ? 18px : 24px;
+    drop-shadow-offset-y: root.compact ? 4px : 6px;
+    @children
+}
+
+// 收藏页的未登录态（#769，所有者 2026-12-10 确认的设计稿「收藏页 · 未登录」）。
+// 原先没登录也照常摆七个标签和搜索 / 排序 / 新建，点进去只有「账号未登录 /
+// 重试」。现在标签以下整块换成这里：一张玻璃主卡（插画沿用动态页的
+// `guest_artwork.jpg`、标题、说明、登录、返回首页），下面「登录后这里会有」
+// 三张不可点的小卡，再加一个不用登录也能用的「离线缓存」入口。
+// 手机竖排；桌面（非 compact）主卡改横排、四张卡一行，内容最宽 1040 居中。
+component FavGuest inherits Flickable {
+    in property <bool> compact;
+    in property <length> margin;
+    // 末尾给悬浮底栏让出的高度。
+    in property <length> bottom-reserve;
+    callback home();
+    callback offline();
+    property <length> inner-w: min(self.width - 2 * root.margin, 1040px);
+    // 插画与按钮按可用宽度推（稿里的 168 / 300、208 / 200 是参考宽度下的值）。
+    // 手机：卡片内宽的一半左右，夹在 140–220；桌面：内容宽的 29%，夹在 220–320。
+    property <length> art-w: root.compact ? clamp((root.inner-w - 48px) * 0.55, 140px, 220px) : clamp(root.inner-w * 0.29, 220px, 320px);
+    property <length> art-h: root.art-w * 142 / 168;
+    property <length> btn-w: root.compact ? min(208px, root.inner-w - 48px) : 200px;
+    content-height: body.preferred-height + root.bottom-reserve;
+    body := VerticalLayout {
+        x: (root.width - root.inner-w) / 2;
+        y: 0;
+        width: root.inner-w;
+        height: self.preferred-height;
+        padding-top: root.compact ? 4px : 16px;
+        padding-bottom: 16px;
+        spacing: root.compact ? 20px : 28px;
+        alignment: start;
+
+        // 主卡（手机竖排、桌面横排）。卡片的尺寸要从里面的布局来，所以分成两个
+        // 条件元素，不能在一张卡里放 `if` 布局（条件子元素不给外层传尺寸）。
+        if root.compact: GuestCard {
+            compact: true;
+            VerticalLayout {
+                padding: 24px;
+                padding-bottom: 16px;
+                alignment: start;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: root.art-w;
+                        height: root.art-h;
+                        border-radius: 12px;
+                        clip: true;
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: @image-url("icons/guest_artwork.jpg");
+                            image-fit: ImageFit.cover;
+                        }
+                    }
+                }
+
+                Rectangle { height: 20px; }
+                Text {
+                    text: "登录后查看收藏";
+                    color: Design.text-primary;
+                    font-size: 22px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+
+                Rectangle { height: 8px; }
+                Text {
+                    text: "收藏夹、追番追剧和稍后再看\n会跟账号一起同步到这里";
+                    color: Design.text-secondary;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                Rectangle { height: 22px; }
+                HorizontalLayout {
+                    alignment: center;
+                    AccentButton {
+                        width: root.btn-w;
+                        height: 48px;
+                        text: "登录";
+                        clicked => {
+                            Login.open-panel(true);
+                        }
+                    }
+                }
+
+                Rectangle { height: 6px; }
+                HorizontalLayout {
+                    alignment: center;
+                    GuestLink {
+                        text: "返回首页";
+                        clicked => {
+                            root.home();
+                        }
+                    }
+                }
+            }
+        }
+
+        if !root.compact: GuestCard {
+            compact: false;
+            HorizontalLayout {
+                padding-top: 48px;
+                padding-bottom: 48px;
+                padding-left: 64px;
+                padding-right: 64px;
+                spacing: 56px;
+                Rectangle {
+                    width: root.art-w;
+                    height: root.art-h;
+                    border-radius: 16px;
+                    clip: true;
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: @image-url("icons/guest_artwork.jpg");
+                        image-fit: ImageFit.cover;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 0px;
+                    Text {
+                        text: "登录后查看收藏";
+                        color: Design.text-primary;
+                        font-size: 30px;
+                        font-weight: 700;
+                    }
+
+                    Rectangle { height: 10px; }
+                    Text {
+                        text: "收藏夹、追番追剧和稍后再看会跟账号一起同步到这里，\n换设备也能接着看。";
+                        color: Design.text-secondary;
+                        font-size: 16px;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle { height: 28px; }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 12px;
+                        AccentButton {
+                            width: root.btn-w;
+                            height: 48px;
+                            text: "登录";
+                            clicked => {
+                                Login.open-panel(false);
+                            }
+                        }
+
+                        GuestLink {
+                            text: "返回首页";
+                            height: 48px;
+                            clicked => {
+                                root.home();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 「登录后这里会有」。
+        VerticalLayout {
+            spacing: root.compact ? 10px : 12px;
+            HorizontalLayout {
+                padding-left: 4px;
+                Text {
+                    text: "登录后这里会有";
+                    color: Design.text-secondary;
+                    font-size: root.compact ? 13px : 14px;
+                    font-weight: 600;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: root.compact ? 10px : 16px;
+                GuestTile {
+                    compact: root.compact;
+                    horizontal-stretch: 1;
+                    icon: @image-url("icons/dm_folder.svg");
+                    label: "收藏夹";
+                    note: root.compact ? "自建与订阅" : "自建与订阅的收藏夹";
+                }
+
+                GuestTile {
+                    compact: root.compact;
+                    horizontal-stretch: 1;
+                    icon: @image-url("icons/dm_tv.svg");
+                    label: "追番追剧";
+                    note: root.compact ? "更新进度" : "追的番剧与影视更新";
+                }
+
+                GuestTile {
+                    compact: root.compact;
+                    horizontal-stretch: 1;
+                    icon: @image-url("icons/dm_bookmark.svg");
+                    label: "稍后再看";
+                    note: root.compact ? "待看清单" : "先存下、有空再看";
+                }
+
+                // 桌面：离线缓存作为第四张，可点。
+                if !root.compact: GuestTile {
+                    compact: false;
+                    horizontal-stretch: 1;
+                    icon: @image-url("icons/dm_download.svg");
+                    tint: Design.text-primary;
+                    label: "离线缓存 ›";
+                    note: "本机可用，不用登录";
+                    tappable: true;
+                    clicked => {
+                        root.offline();
+                    }
+                }
+            }
+        }
+
+        // 手机：离线缓存单独一行。
+        if root.compact: Rectangle {
+            height: 56px;
+            border-radius: 16px;
+            background: row-touch.pressed ? Design.pressed : Design.glass-surface;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 20px;
+                    height: 20px;
+                    source: @image-url("icons/dm_download.svg");
+                    colorize: Design.text-primary;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: "离线缓存";
+                    color: Design.text-primary;
+                    font-size: 15px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: "本机可用";
+                    color: Design.text-secondary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    source: @image-url("icons/dm_chevron.svg");
+                    colorize: Design.text-secondary;
+                }
+            }
+
+            row-touch := TouchArea {
+                clicked => {
+                    root.offline();
+                }
+            }
+        }
+    }
+}
+
 export component FavPage inherits Rectangle {
     callback back();
+    // 未登录（app.slint 按 `Mine.logged-in` 给）：标签以下换成 `FavGuest`，
+    // 顶栏右边的搜索 / 排序 / 新建也收起（都要账号）。
+    in property <bool> guest;
+    // 末尾给悬浮底栏让出的高度（只有未登录态用得上）。
+    in property <length> bottom-reserve;
+    callback home();
+    callback offline();
     // 收藏是根页之一（底栏），底是窗口那层晕染（app.slint 的 `CanvasWash`，#769）。
     background: transparent;
     property <bool> compact: Design.compact(self.width);
@@ -925,7 +1296,7 @@ export component FavPage inherits Rectangle {
             }
 
             // 只在「视频」标签显示（基线 `_showVideoFavMenu`）。
-            if Fav.tab == 0: ToolSquare {
+            if !root.guest && Fav.tab == 0: ToolSquare {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/search.svg");
                 clicked => {
@@ -933,7 +1304,7 @@ export component FavPage inherits Rectangle {
                 }
             }
 
-            if Fav.tab == 0: ToolSquare {
+            if !root.guest && Fav.tab == 0: ToolSquare {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/sort.svg");
                 clicked => {
@@ -941,7 +1312,7 @@ export component FavPage inherits Rectangle {
                 }
             }
 
-            if Fav.tab == 0: ToolSquare {
+            if !root.guest && Fav.tab == 0: ToolSquare {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/add.svg");
                 clicked => {
@@ -950,56 +1321,76 @@ export component FavPage inherits Rectangle {
             }
         }
 
-        // 分类标签：胶囊，选中是浅强调底 + 强调色字（概念稿）。
-        Rectangle {
-            height: 48px;
-            TabStrip {
-                labels: Fav.tabs;
-                current: Fav.tab;
-                position: fav-pager.position;
-                chip: true;
-                chip-on: Design.soft-accent;
-                chip-off: Design.glass-surface;
-                side-padding: root.margin - 4px;
-                spacing: 8px;
-                item-padding: 16px;
-                label-size: Type.tab.size;
-                selected-weight: 600;
-                unselected-weight: Type.tab.weight;
-                selected-color: Design.accent;
-                unselected-color: Design.text-secondary;
-                indicator-height: 0px;
-                hover-fill: transparent;
-                select(i) => { Fav.select-tab(i); }
+        // 套一层占满剩余空间的 Rectangle：Flickable 直接放进布局只拿到首选宽。
+        if root.guest: Rectangle {
+            vertical-stretch: 1;
+            FavGuest {
+                width: parent.width;
+                height: parent.height;
+                compact: root.compact;
+                margin: root.margin;
+                bottom-reserve: root.bottom-reserve;
+                home => {
+                    root.home();
+                }
+                offline => {
+                    root.offline();
+                }
             }
         }
 
-        fav-pager := TabPager {
-            current: Fav.tab;
-            count: Fav.tabs.length;
-            select(i) => { Fav.select-tab(i); }
-            ActiveTabPage {
-                offset: fav-pager.active-offset;
-                if Fav.tab != 0: FavTabsBody { }
+        if !root.guest: VerticalLayout {
+            // 分类标签：胶囊，选中是浅强调底 + 强调色字（概念稿）。
+            Rectangle {
+                height: 48px;
+                TabStrip {
+                    labels: Fav.tabs;
+                    current: Fav.tab;
+                    position: fav-pager.position;
+                    chip: true;
+                    chip-on: Design.soft-accent;
+                    chip-off: Design.glass-surface;
+                    side-padding: root.margin - 4px;
+                    spacing: 8px;
+                    item-padding: 16px;
+                    label-size: Type.tab.size;
+                    selected-weight: 600;
+                    unselected-weight: Type.tab.weight;
+                    selected-color: Design.accent;
+                    unselected-color: Design.text-secondary;
+                    indicator-height: 0px;
+                    hover-fill: transparent;
+                    select(i) => { Fav.select-tab(i); }
+                }
+            }
 
-                if Fav.tab == 0: FolderGrid {
-                                     available: Fav.phase != FeedPhase.loading;
-                                     refreshing: Fav.refreshing;
-                                     refresh => { Fav.refresh(); }
-                    items: Fav.items;
-                    phase: Fav.phase;
-                    error: Fav.error;
-                    footer: Fav.footer;
-                    footer-error: Fav.footer-error;
-                    scroll-token: Fav.scroll-token;
-                    load-more => {
-                        Fav.load-more();
-                    }
-                    retry => {
-                        Fav.retry();
-                    }
-                    clicked(i) => {
-                        Fav.clicked(i);
+            fav-pager := TabPager {
+                current: Fav.tab;
+                count: Fav.tabs.length;
+                select(i) => { Fav.select-tab(i); }
+                ActiveTabPage {
+                    offset: fav-pager.active-offset;
+                    if Fav.tab != 0: FavTabsBody { }
+
+                    if Fav.tab == 0: FolderGrid {
+                                         available: Fav.phase != FeedPhase.loading;
+                                         refreshing: Fav.refreshing;
+                                         refresh => { Fav.refresh(); }
+                        items: Fav.items;
+                        phase: Fav.phase;
+                        error: Fav.error;
+                        footer: Fav.footer;
+                        footer-error: Fav.footer-error;
+                        scroll-token: Fav.scroll-token;
+                        load-more => {
+                            Fav.load-more();
+                        }
+                        retry => {
+                            Fav.retry();
+                        }
+                        clicked(i) => {
+                            Fav.clicked(i);
+                        }
                     }
                 }
             }

@@ -8,6 +8,7 @@
 // 列表怎么翻、下一集是谁都在 Rust（`bili_domain::play_queue`），这里只摆。
 
 import { Theme } from "theme.slint";
+import { SwipeZones } from "tab_swipe.slint";
 
 export struct PlayAllRow {
     title: string,
@@ -168,10 +169,22 @@ component Item inherits Rectangle {
 }
 
 export component PlayAllStrip inherits VerticalLayout {
+    // 登记到 `SwipeZones` 的槽位（-1 不登记），同 detail_page.slint 的 `ChipStrip`。
+    in property <int> zone: -1;
     // 横排前面有没有「加载前面」那一格。
     property <int> lead: PlayAll.can-previous ? 1 : 0;
     property <length> step: 176px;
     spacing: 6px;
+    property <length> zone-x: strip.absolute-position.x;
+    property <length> zone-y: strip.absolute-position.y;
+    changed zone-x => { root.put-zone(); }
+    changed zone-y => { root.put-zone(); }
+    function put-zone() {
+        SwipeZones.put(root.zone, root.zone-x, root.zone-y, strip.width, strip.height);
+    }
+    init => {
+        root.put-zone();
+    }
     HorizontalLayout {
         spacing: 4px;
         Text {
@@ -204,6 +217,7 @@ export component PlayAllStrip inherits VerticalLayout {
         content-width: (root.lead + PlayAll.rows.length + (PlayAll.can-more ? 1 : 0)) * root.step;
         changed width => {
             strip.reveal();
+            root.put-zone();
         }
         function reveal() {
             if PlayAll.current >= 0 {

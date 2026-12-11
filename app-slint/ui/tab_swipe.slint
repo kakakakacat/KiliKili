@@ -17,6 +17,27 @@ export global VerticalScroll {
     in-out property <int> tick;
 }
 
+// 横滑条（详情页的合集、分 P、播放列表）在窗口里的矩形。SwipeGestureHandler
+// 在事件分发里比子 Flickable 先看到拖动，横向一过阈值就把手势抢走，所以放在
+// 「简介 / 评论」翻页器里的横条一拖就翻页、自己滑不动。横条把矩形登记在这里，
+// 翻页器（`TabPager.yields`）按下点落在上面就不接左右翻页。
+// 条子销毁后矩形不会清掉，所以只能由知道条子此刻在不在的使用处去查（详情页
+// 按数据核对），别的页面的 TabPager 不实现 `yields`、不受影响。
+export struct SwipeZone { left: length, top: length, right: length, bottom: length }
+
+export global SwipeZones {
+    // 槽位由使用处约定，详情页见 detail_page.slint 的 `strip-zone`。
+    in-out property <[SwipeZone]> zones: [{ }, { }, { }, { }, { }, { }];
+    public function put(slot: int, x: length, y: length, w: length, h: length) {
+        if slot >= 0 && slot < zones.length {
+            zones[slot] = { left: x, top: y, right: x + w, bottom: y + h };
+        }
+    }
+    public pure function hit(slot: int, x: length, y: length) -> bool {
+        return slot >= 0 && slot < zones.length && x >= zones[slot].left && x < zones[slot].right && y >= zones[slot].top && y < zones[slot].bottom;
+    }
+}
+
 // 位移以页为单位，让标签和正文共用同一个插值进度。保留调用方对列表的
 // 生命周期与网络加载的控制，常驻的页可以按 page-x 并排放置。
 export component TabPager inherits SwipeGestureHandler {
@@ -25,10 +46,16 @@ export component TabPager inherits SwipeGestureHandler {
     in property <bool> available: true;
     callback select(int);
 
+    // 按下点（窗口坐标）落在横滑条上就让给条子（见 `SwipeZones`）。不实现时
+    // 返回 false。SwipeGestureHandler 按下时记 `pressed-position`、过阈值时才读
+    // `handle-swipe-*`，所以按按下点判就够。
+    pure callback yields(length, length) -> bool;
+
     enabled: available && count > 1;
     private property <bool> vertical-lock;
-    handle-swipe-left: current + 1 < count && !vertical-lock;
-    handle-swipe-right: current > 0 && !vertical-lock;
+    private property <bool> on-strip: yields(self.absolute-position.x + self.pressed-position.x, self.absolute-position.y + self.pressed-position.y);
+    handle-swipe-left: current + 1 < count && !vertical-lock && !on-strip;
+    handle-swipe-right: current > 0 && !vertical-lock && !on-strip;
     private property <int> scroll-tick: VerticalScroll.tick;
     changed scroll-tick => {
         // 已经在翻页了就不打断。

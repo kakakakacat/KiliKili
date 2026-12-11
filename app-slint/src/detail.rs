@@ -104,6 +104,8 @@ struct Part {
     bvid: String,
     /// 分 P 的 cid，#370 接播放器时据此取流。
     cid: Option<i64>,
+    /// 合集条目的封面（缩过的地址，#769 合集横条改成封面卡）；分 P 为空。
+    cover: String,
 }
 
 /// 一条视频的全部结果：详情必须有，相关推荐可以失败。
@@ -120,6 +122,8 @@ struct State {
     covers: Arc<Covers>,
     session: Arc<Session>,
     related: Rc<VecModel<VideoCard>>,
+    /// 合集横条（#769 起带封面，封面取回后逐行补上，所以留着模型）。
+    season: Rc<VecModel<PartRow>>,
     /// 当前这一页的 BV 号。
     current: String,
     /// 每发一次请求加一；回来时对不上就丢掉（返回 / 再点别的视频时旧请求
@@ -163,6 +167,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let ui = app.global::<DetailFeed>();
     let related = Rc::new(VecModel::<VideoCard>::default());
     ui.set_related(related.clone().into());
+    let season = Rc::new(VecModel::<PartRow>::default());
+    ui.set_season(season.clone().into());
     ui.on_retry(|| reload(false));
     ui.on_refresh(|| reload(true));
     ui.on_select_part(select_part);
@@ -203,6 +209,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         covers,
         session,
         related,
+        season,
         current: String::new(),
         generation: 0,
         scroll_token: 0,
@@ -395,6 +402,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
             duration: duration(p.duration),
             bvid: String::new(),
             cid: p.cid,
+            cover: String::new(),
         })
         .collect();
     let sections = d
@@ -432,6 +440,13 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
                 ),
                 bvid: ep.bvid.clone().unwrap_or_default(),
                 cid: ep.cid,
+                cover: ep
+                    .arc
+                    .as_ref()
+                    .and_then(|a| a.pic.as_deref())
+                    .filter(|p| !p.is_empty())
+                    .map(|p| image_url::thumbnail(p, image_url::DEFAULT_QUALITY))
+                    .unwrap_or_default(),
             })
             .collect();
         (s.title.clone().unwrap_or_default(), rows)
@@ -566,16 +581,43 @@ fn finish(generation: u64, bvid: String, result: Result<Entry, LoadError>) {
 }
 
 fn rows(parts: &[Part]) -> ModelRc<PartRow> {
-    ModelRc::new(VecModel::from(
-        parts
-            .iter()
-            .map(|p| PartRow {
-                title: p.title.clone().into(),
-                duration: p.duration.clone().into(),
-                bvid: p.bvid.clone().into(),
-            })
-            .collect::<Vec<_>>(),
-    ))
+    ModelRc::new(VecModel::from(part_rows(parts)))
+}
+
+fn part_rows(parts: &[Part]) -> Vec<PartRow> {
+    parts
+        .iter()
+        .map(|p| PartRow {
+            title: p.title.clone().into(),
+            duration: p.duration.clone().into(),
+            bvid: p.bvid.clone().into(),
+            cover: Image::default(),
+            cover_url: p.cover.clone().into(),
+        })
+        .collect()
+}
+
+/// 合集横条要取封面的行（#769）。合集可能上百集，全取太费流量：不超过
+/// `ALL` 集时全取，否则取当前集往前 `BEFORE`、往后 `AFTER` 这一段——横条
+/// 打开时就滚在当前集附近，再往外翻的显示占位底色。
+fn season_cover_rows(len: usize, current: i32) -> std::ops::Range<usize> {
+    const ALL: usize = 60;
+    const BEFORE: usize = 10;
+    const AFTER: usize = 30;
+    if len <= ALL {
+        return 0..len;
+    }
+    let cur = usize::try_from(current).unwrap_or(0).min(len);
+    cur.saturating_sub(BEFORE)..(cur + AFTER).min(len)
+}
+
+fn set_part_cover(model: &VecModel<PartRow>, row: usize, url: &str, px: &crate::covers::Pixels) {
+    if let Some(mut r) = model.row_data(row)
+        && r.cover_url.as_str() == url
+    {
+        r.cover = Image::from_rgba8(px.clone());
+        model.set_row_data(row, r);
+    }
 }
 
 /// 把一条结果摆到页面上，并开始取它的图。
@@ -647,7 +689,7 @@ fn show(entry: &Entry) {
         });
         ui.set_current_part(i32::try_from(part).unwrap_or(0));
         ui.set_season_title(d.season_title.clone().into());
-        ui.set_season(rows(&d.season));
+        s.season.set_vec(part_rows(&d.season));
         ui.set_season_current(d.season_current);
         ui.set_season_position(d.season_position.clone().into());
         ui.set_cover(Image::default());
@@ -885,6 +927,7 @@ pub fn enter_offline() {
         s.resume = None;
         s.scroll_token = s.scroll_token.wrapping_add(1);
         s.related.set_vec(Vec::new());
+        s.season.set_vec(Vec::new());
         if let Some(app) = s.window.upgrade() {
             app.set_detail_scroll_token(s.scroll_token);
             let ui = app.global::<DetailFeed>();
@@ -894,7 +937,6 @@ pub fn enter_offline() {
             ui.set_show_related(false);
             ui.set_argue(SharedString::new());
             ui.set_parts(ModelRc::default());
-            ui.set_season(ModelRc::default());
             ui.set_season_current(-1);
             ui.set_phase(FeedPhase::Ready);
             ui.set_related_phase(FeedPhase::Ready);
@@ -975,6 +1017,31 @@ fn load_images(s: &State, cover: &str, face: &str) {
             if let Some(px) = covers.load(&url).await {
                 let _ = slint::invoke_from_event_loop(move || {
                     with_state(|s| set_cover(&s.related, row, &url, &px));
+                });
+            }
+        });
+    }
+    let current = s
+        .window
+        .upgrade()
+        .map_or(-1, |app| app.global::<DetailFeed>().get_season_current());
+    for row in season_cover_rows(s.season.row_count(), current) {
+        let Some(part) = s.season.row_data(row) else {
+            continue;
+        };
+        let url = part.cover_url.to_string();
+        if url.is_empty() {
+            continue;
+        }
+        if let Some(px) = s.covers.cached(&url) {
+            set_part_cover(&s.season, row, &url, &px);
+            continue;
+        }
+        let covers = s.covers.clone();
+        s.rt.spawn(async move {
+            if let Some(px) = covers.load(&url).await {
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_state(|s| set_part_cover(&s.season, row, &url, &px));
                 });
             }
         });

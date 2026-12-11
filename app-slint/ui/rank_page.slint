@@ -1,12 +1,14 @@
 // 首页「分区」标签（#340），对应基线的 `RankPage`：左侧竖排分区列表，
 // 右侧当前分区的封面卡片网格。分区表在 Rust（bili_domain::rank_zone）。
+// #808 按玻璃设计稿重做：分区列表是玻璃竖条，卡片标名次（列表顺序，不是新
+// 数据）；手机上是一列横向行卡，桌面是 v1 网格。
 //
 // 每个分区第一次被选中时才建网格并请求（基线的 TabBarView 也是懒建）；
 // 建了就一直留着、只切 visible，于是切走再切回列表和滚动位置都在
 // （基线的 keepAlive）。
 
 import { ListView } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { Design, Motion } from "design.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ScrollDirection } from "scroll_direction.slint";
@@ -34,31 +36,33 @@ export global RankFeed {
     callback retry(int);
 }
 
-// 竖排分区标签，尺寸照 `VerticalTab`：宽 51 + 左右各 5 的标签内边距，
-// 高 46；选中的那个左侧有一条 3×24 的主色短条（ShortTabIndicator.vertical）。
+// 竖排分区标签（#808 设计稿 Zone）：玻璃竖条里一列胶囊，选中的是浅主色底、
+// 主色加粗字。原先是左侧 3×24 的主色短条（基线 ShortTabIndicator.vertical）。
 component ZoneTab inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
+    in property <bool> compact: true;
     callback clicked();
-    width: 61px;
-    height: 46px;
-    Rectangle {
-        x: 2px;
-        width: 3px;
-        height: 24px;
-        border-radius: 2px;
-        background: Theme.primary;
-        opacity: selected ? 1 : 0;
-        animate opacity { duration: 150ms; }
+    height: 40px;
+    border-radius: 14px;
+    background: root.selected ? Design.soft-accent : touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    animate background { duration: Motion.press; }
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
     }
 
     Text {
-        text: label;
-        font-size: 14px;
-        color: selected ? Theme.primary : Theme.on-surface-variant;
+        text: root.label;
+        font-size: root.compact ? 13px : 14px;
+        font-weight: root.selected ? 600 : 400;
+        color: root.selected ? Design.accent : Design.text-secondary;
+        animate color { duration: Motion.press; }
     }
 
-    TouchArea {
+    touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
@@ -70,6 +74,8 @@ export component RankPage inherits Rectangle {
     // 转给当前分区的 `FeedGrid`（#724）。
     callback scrolled-vertically(ScrollDirection);
     in property <length> edge-guard;
+    // 悬浮底栏的占高（#808）：分区竖条与列表都让出这一截。
+    in property <length> bottom-reserve;
     // 回到顶部的请求：每次自增，`top-zone` 指明是哪个分区。用计数而不是
     // 布尔，同一个分区连点两次也能各触发一次。
     property <int> top-token;
@@ -79,20 +85,51 @@ export component RankPage inherits Rectangle {
         RankFeed.refresh(RankFeed.current);
     }
 
+    property <bool> compact: Design.compact(self.width);
+    // 竖条宽：两个汉字 + 胶囊左右留白；桌面放宽一些（设计稿 64 / 96）。
+    property <length> rail-w: root.compact ? 64px : 96px;
+
     HorizontalLayout {
-        ListView {
-            width: 61px;
-            for zone[i] in RankFeed.zones: ZoneTab {
-                label: zone.label;
-                selected: i == RankFeed.current;
-                clicked => {
-                    if i == RankFeed.current {
-                        // 再点一次当前分区 = 回到顶部（基线 `animateToTop`）。
-                        top-zone = i;
-                        top-token += 1;
-                    } else {
-                        RankFeed.current = i;
-                        RankFeed.select(i);
+        // 左边与网格的留白一致（手机 12、桌面 32，FeedGrid 的 `pad`）。
+        padding-left: root.compact ? 12px : 32px;
+        padding-top: 8px;
+        Rectangle {
+            width: root.rail-w;
+            rail := Rectangle {
+                y: 0;
+                height: max(0px, parent.height - root.bottom-reserve - 8px);
+                border-radius: Design.glass-radius;
+                background: Design.glass-surface;
+                border-width: 1px;
+                border-color: Design.glass-edge;
+                drop-shadow-color: Design.glass-shadow;
+                drop-shadow-blur: 18px;
+                drop-shadow-offset-y: 4px;
+                clip: true;
+                ListView {
+                    x: 6px;
+                    y: 6px;
+                    width: parent.width - 12px;
+                    height: parent.height - 12px;
+                    for zone[i] in RankFeed.zones: Rectangle {
+                        height: 42px;
+                        ZoneTab {
+                            y: 1px;
+                            height: 40px;
+                            label: zone.label;
+                            compact: root.compact;
+                            selected: i == RankFeed.current;
+                            clicked => {
+                                if i == RankFeed.current {
+                                    // 再点一次当前分区 = 回到顶部（基线 `animateToTop`）。
+                                    top-zone = i;
+                                    top-token += 1;
+                                } else {
+                                    RankFeed.current = i;
+                                    RankFeed.select(i);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -111,6 +148,11 @@ export component RankPage inherits Rectangle {
                         }
                     }
                     edge-guard: root.edge-guard;
+                    // #808：玻璃网格加名次；手机上改成一列横向行卡。
+                    v1: true;
+                    ranked: true;
+                    row-list: true;
+                    bottom-reserve: root.bottom-reserve;
                     items: zone.items;
                     phase: zone.phase;
                     error: zone.error;

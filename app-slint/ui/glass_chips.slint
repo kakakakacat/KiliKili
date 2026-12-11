@@ -1,0 +1,352 @@
+// 首页其余标签与直播间重设计（#808，设计稿：Claude 画布「KiliKili 直播 / 分区 /
+// 番剧 / 影视 / 热门 · 玻璃化设计稿」，规格 design/ui/specs/tabs-live-808.json）
+// 共用的小件：胶囊标签与标签行、工具胶囊、两段分段胶囊、分组标题、名次角标、
+// 首屏出错 / 空态卡片。
+//
+// 颜色全取 `Design` 的语义色，深浅跟主题。尺寸里的字面量都是控件自身的规格
+// （胶囊高、图标大小），不随窗口变；列宽一类随窗口变的尺寸由使用处算。
+
+import { Design, Motion, Type } from "design.slint";
+
+// 一颗胶囊标签。两档：
+// - 常规（分区入口、追番日期）：未选中是玻璃底加亮边，选中是主色实底；
+// - 轻量（排序标签）：未选中无底，选中是浅主色底加主色字。
+// 胶囊高 32 / 28 低于 44 的触控下限：它们排在 48 高的行里，行内上下的空白
+// 也算进点击区（见 `CapsuleRow` 里的 TouchArea 外扩）。
+export component CapsuleChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> small;
+    callback clicked();
+    property <length> pad: root.small ? 12px : 14px;
+    width: label-text.preferred-width + 2 * root.pad;
+    height: root.small ? 28px : 32px;
+    border-radius: self.height / 2;
+    background: root.selected ? (root.small ? Design.soft-accent : Design.accent)
+        : touch.pressed ? Design.pressed
+        : root.small ? (touch.has-hover ? Design.hover : transparent)
+        : touch.has-hover ? Design.glass-surface.darker(0.03) : Design.glass-surface;
+    border-width: root.small || root.selected ? 0px : 1px;
+    border-color: Design.glass-edge;
+    animate background { duration: Motion.press; }
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    label-text := Text {
+        text: root.label;
+        font-size: root.small ? 12px : 13px;
+        font-weight: root.selected ? 600 : 400;
+        color: root.selected ? (root.small ? Design.accent : Design.on-accent)
+            : root.small ? Design.text-secondary : Design.text-primary;
+        animate color { duration: Motion.press; }
+    }
+
+    touch := TouchArea {
+        // 上下各外扩 8，凑够触控高度；不外扩左右，免得相邻两颗抢点击。
+        y: -8px;
+        height: parent.height + 16px;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 一行可横向拖动的胶囊标签（取代原 live_page 的 ChipRow）。鼠标滚轮在 Slint 的
+// Flickable 上是竖直方向，桌面上拖动或用触控板横滑。
+export component CapsuleRow inherits Flickable {
+    in property <[string]> labels;
+    in property <int> current;
+    in property <bool> small;
+    // 两端留白：首颗胶囊不贴边，末颗滚到头时不被右侧工具胶囊盖住。
+    in property <length> lead: 0px;
+    in property <length> trail: 8px;
+    callback picked(int);
+    content-width: row.preferred-width;
+    content-height: self.height;
+    row := HorizontalLayout {
+        spacing: root.small ? 4px : 6px;
+        padding-left: root.lead;
+        padding-right: root.trail;
+        alignment: start;
+        for label[i] in root.labels: CapsuleChip {
+            y: (parent.height - self.height) / 2;
+            label: label;
+            small: root.small;
+            selected: i == root.current;
+            clicked => {
+                root.picked(i);
+            }
+        }
+    }
+}
+
+// 工具胶囊里的一个按钮：图标，桌面再带一段文字。图标 18，点按区高 36、宽至少 34。
+export component CapsuleIcon inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    // 只用于读屏：不显示文字时也要说清是什么。
+    in property <string> name;
+    in property <bool> show-label;
+    in property <bool> active;
+    callback clicked();
+    width: max(34px, root.show-label ? 10px + 18px + 6px + label-text.preferred-width + 10px : 34px);
+    height: 34px;
+    border-radius: self.height / 2;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    animate background { duration: Motion.press; }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => {
+        root.clicked();
+    }
+    HorizontalLayout {
+        padding-left: root.show-label ? 10px : 8px;
+        padding-right: root.show-label ? 10px : 8px;
+        spacing: 6px;
+        alignment: center;
+        Image {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            colorize: root.active ? Design.accent : Design.text-primary;
+            width: 18px;
+            height: 18px;
+        }
+
+        label-text := Text {
+            visible: root.show-label;
+            width: root.show-label ? self.preferred-width : 0px;
+            text: root.label;
+            font-size: 12px;
+            color: Design.text-primary;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 玻璃胶囊外壳：把几个 `CapsuleIcon` 收在一起。`open-end` 时右端多留半个高度，
+// 使用处把这一截推到屏幕外，看起来右端开口、贴着屏幕右缘（手机上的分区
+// 入口行，设计稿 Main）。
+export component GlassCapsule inherits Rectangle {
+    in property <bool> open-end;
+    height: 36px;
+    width: inner.preferred-width + 2px;
+    border-radius: self.height / 2;
+    background: Design.glass-surface;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: 10px;
+    drop-shadow-offset-y: 2px;
+    inner := HorizontalLayout {
+        x: 1px;
+        padding-left: 3px;
+        // 开口那端伸出屏幕半个高度，圆角和右边线都落在屏幕外。
+        padding-right: root.open-end ? 3px + root.height / 2 : 3px;
+        alignment: start;
+        @children
+    }
+}
+
+// 两段分段胶囊（直播间「聊天 / 醒目留言」）：浅轨道里一颗亮胶囊，位置与宽度按
+// 翻页器的连续位置 `position` 插值，横向拖动时跟手（同详情页「简介 / 评论」）。
+// 颜色由使用处给：竖屏房间叠在画面上时固定深色，其余跟主题。
+export component SegmentPair inherits Rectangle {
+    in property <string> first;
+    in property <string> second;
+    in property <float> position;
+    in property <bool> second-enabled: true;
+    in property <color> track: Design.pressed;
+    in property <color> thumb: Design.panel;
+    in property <color> ink: Design.text-primary;
+    in property <color> ink-dim: Design.text-secondary;
+    callback picked(int);
+    property <length> pad: 16px;
+    property <length> w0: t0.preferred-width + 2 * root.pad;
+    property <length> w1: t1.preferred-width + 2 * root.pad;
+    property <float> t: clamp(root.position, 0, 1);
+    width: root.w0 + root.w1 + 6px;
+    height: 36px;
+    border-radius: self.height / 2;
+    background: root.track;
+    Rectangle {
+        x: 3px + root.w0 * root.t;
+        y: 3px;
+        width: root.w0 + (root.w1 - root.w0) * root.t;
+        height: parent.height - 6px;
+        border-radius: self.height / 2;
+        background: root.thumb;
+        drop-shadow-color: Design.glass-shadow;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 1px;
+    }
+
+    t0 := Text {
+        x: 3px;
+        width: root.w0;
+        height: parent.height;
+        text: root.first;
+        font-size: 13px;
+        font-weight: root.t < 0.5 ? 600 : 400;
+        color: root.ink.mix(root.ink-dim, 1 - root.t);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    t1 := Text {
+        x: 3px + root.w0;
+        width: root.w1;
+        height: parent.height;
+        text: root.second;
+        font-size: 13px;
+        font-weight: root.t >= 0.5 ? 600 : 400;
+        color: root.ink.mix(root.ink-dim, root.t);
+        opacity: root.second-enabled ? 1 : 0.45;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if self.mouse-x < 3px + root.w0 {
+                root.picked(0);
+            } else if root.second-enabled {
+                root.picked(1);
+            }
+        }
+    }
+}
+
+// 分组标题行：左边标题，右边可选的「查看更多 ›」玻璃小胶囊。
+export component SectionHeader inherits Rectangle {
+    in property <string> title;
+    in property <bool> compact: true;
+    in property <string> more;
+    callback more-clicked();
+    height: 44px;
+    Text {
+        x: 0;
+        text: root.title;
+        color: Design.text-primary;
+        font-size: root.compact ? 17px : 18px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    if root.more != "": Rectangle {
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        width: more-text.preferred-width + 28px;
+        height: 32px;
+        border-radius: self.height / 2;
+        background: more-touch.pressed ? Design.pressed : Design.glass-surface;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        more-text := Text {
+            text: root.more + " ›";
+            color: Design.text-secondary;
+            font-size: 12px;
+        }
+
+        more-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.more-clicked();
+            }
+        }
+    }
+}
+
+// 名次角标（分区排行）：前三名主色实底，其余半透明深底白字。
+export component RankBadge inherits Rectangle {
+    in property <int> rank;
+    in property <bool> large;
+    property <bool> top: root.rank <= 3;
+    height: root.large ? 24px : 20px;
+    width: max(self.height, rank-text.preferred-width + (root.large ? 14px : 10px));
+    border-radius: self.height / 2;
+    background: root.top ? Design.accent : #140F198C;
+    rank-text := Text {
+        text: root.rank;
+        color: root.top ? Design.on-accent : Design.on-image;
+        font-size: root.large ? 13px : 12px;
+        font-weight: 700;
+    }
+}
+
+// 首屏出错 / 空态：居中一张玻璃卡，原因加「重试」（设计稿 States）。宽度随
+// 容器、最宽 360；高度取内容。
+export component GlassState inherits Rectangle {
+    in property <bool> error;
+    in property <string> message;
+    callback retry();
+    property <length> card-w: min(360px, root.width - 32px);
+    card := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.card-w;
+        height: body.preferred-height;
+        border-radius: Design.glass-radius;
+        background: Design.glass-surface;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-color: Design.glass-shadow;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 4px;
+        body := VerticalLayout {
+            padding: 22px;
+            spacing: 10px;
+            alignment: center;
+            Text {
+                text: root.error ? "加载失败" : "这里还没有内容";
+                color: Design.text-primary;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+
+            if root.message != "": Text {
+                text: root.message;
+                color: Design.text-secondary;
+                font-size: Type.meta.size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: retry-text.preferred-width + 44px;
+                    height: 36px;
+                    border-radius: self.height / 2;
+                    background: retry-touch.pressed ? Design.accent.darker(0.15) : Design.accent;
+                    retry-text := Text {
+                        text: "重试";
+                        color: Design.on-accent;
+                        font-size: 13px;
+                        font-weight: 600;
+                    }
+
+                    retry-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.retry();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

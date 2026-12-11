@@ -767,6 +767,7 @@ fn repost_row(s: &mut State, item: &RepostItem, a: &DynamicAuthor) -> DynRepostR
                     let dim = |v: i64| if v > 0 { v as f32 } else { 1.0 };
                     pics.push(ReplyPicture {
                         image: cached(&s.covers, &url),
+                        gif: image_url::is_gif(&url),
                         url,
                         w: dim(p.width),
                         h: dim(p.height),

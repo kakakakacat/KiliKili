@@ -3,7 +3,7 @@
 //! （`spikes/slint-ios/src/zerocopy.rs`）收来。
 //!
 //! 与桌面 / Android 的 `gl.rs` 对外形状相同（`VideoSurface::render` 交回一张
-//! `Image`），`player/mod.rs` 的出帧流程两边共用。不同之处：
+//! `Image`），`player/pipeline.rs` 的出帧流程两边共用。不同之处：
 //!
 //! - iOS 上 Slint 没有 OpenGL 渲染器（Metal 上的 femtovg-wgpu），渲染回调给的是
 //!   `GraphicsAPI::WGPU30`，没有 GL 上下文可借。mpv 0.39 在 iOS 上只有 GLES 的
@@ -27,6 +27,7 @@ use slint::wgpu_30::wgpu;
 
 use super::danmaku_gl::Base;
 use super::mpv::MpvRender;
+use super::pipeline::Output;
 use crate::ios_host as host;
 
 const TARGETS: usize = 3;
@@ -101,10 +102,14 @@ impl VideoSurface {
             render.render(fbo.unsigned_abs(), width, height, &loader)
         })
     }
+}
+
+impl Output for VideoSurface {
+    type Frame = slint::Image;
 
     /// 让 `paint` 往下一张目标的 FBO 里画（mpv 直接画，或插帧 #219 合成），
     /// 返回包好的 `Image`。形状同 `gl.rs` 的 `VideoSurface::draw`。
-    pub fn draw(
+    fn draw(
         &mut self,
         width: u32,
         height: u32,
@@ -125,7 +130,7 @@ impl VideoSurface {
     }
 
     /// 让 `paint` 往底图的 FBO 里画（#789）。形状同 `gl.rs`。
-    pub fn draw_base(
+    fn draw_base(
         &mut self,
         width: u32,
         height: u32,
@@ -155,12 +160,12 @@ impl VideoSurface {
     }
 
     /// 底图的纹理（还没画过时 `None`）。
-    pub fn base_texture(&self) -> Option<glow::NativeTexture> {
+    fn base_texture(&self) -> Option<glow::NativeTexture> {
         self.base.as_ref().map(|b| b.texture)
     }
 
     /// 弹幕不显示了：底图用不着，释放（上下文已由调用方设为当前）。
-    pub fn drop_base(&mut self) {
+    fn drop_base(&mut self) {
         if let (Some(old), Some(gl)) = (self.base.take(), self.gl.as_ref()) {
             // SAFETY: 见函数文档；底图由本结构创建。
             unsafe { old.delete(gl) };
@@ -170,10 +175,12 @@ impl VideoSurface {
     /// 在 mpv 的 EAGLContext 上跑 `f`（插帧的 GPU 侧 #219 也建在这个上下文里）。
     /// 与 `gl.rs` 不同，这个上下文只有 mpv 和插帧在用，Slint 画在 Metal 上，
     /// 不用存还 GL 状态。上下文设不成当前时返回 `None`。
-    pub fn guarded<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
+    fn guarded<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
         self.make_current().then(f)
     }
+}
 
+impl VideoSurface {
     fn ensure_targets(&mut self, width: u32, height: u32) -> Result<(), String> {
         if self.size == (width, height) && self.targets.len() == TARGETS {
             return Ok(());

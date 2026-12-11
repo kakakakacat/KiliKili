@@ -1,0 +1,1128 @@
+// 看大图（#799，设计稿：Claude 画布「KiliKili 评论图片大图查看设计稿」，
+// artifact `5a0abd63-f6b6-4ae4-83b2-4ee3b0c88130`，所有者 2026-12-11 通过）。
+// 基线 `v0.1.0:lib/common/widgets/image_viewer/gallery_viewer.dart`。
+//
+// 评论 / 动态配图的九宫格（`PictureGrid`）点下去时把那一组图交给 Rust
+// （`ImageViewer.show`），同时把格子的几何记到这里，进出场按它飞。Rust 建
+// `images`（缩略图先铺上，原图回来后填 `full`），这里只管摆和手势：
+//
+// - 进场：缩略图从格子的位置放大到适配窗口的位置，遮罩淡入；退场反过来，
+//   从当前所在的位置（放大、平移、下滑都算上）飞回它自己的格子。
+// - 1× 时：横向拖动翻页（跟手，松手按位置 + 速度选页），纵向拖动下滑关闭
+//  （跟手缩小，过 15% 屏高或甩得够快就关，否则弹回）。
+// - 放大后：单指平移（跟手、松手带惯性、越界回弹）；拖到左右边缘再往外拉，
+//   多出来的那一截交给翻页。双击 1× ⇄ 2.5×，双指捏合 / 滚轮 1×–8×，都以手指
+//   或指针处为中心。
+// - 单击：触屏显隐控件；桌面点图外关闭。长按（触屏）/ 右键（桌面）出操作。
+//
+// 手势的数值（阈值、速度投影、阻力）与 `tab_swipe.slint`、`bottom_sheet.slint`
+// 一样留在 Slint：它们是「跟手」本身，换宿主时这部分本来就要按新框架的手势
+// 系统重写，下沉到 Rust 反而要每帧过一趟 FFI。哪张是原图、文件名、存到哪
+// 这类规则在 Rust（`bili_core::image_url`、`src/image_viewer.rs`）。
+
+import { Design, Motion, Type } from "design.slint";
+import { Theme } from "theme.slint";
+import { MediaImage, MediaViewport } from "media_image.slint";
+import { BottomSheet } from "bottom_sheet.slint";
+import { Spinner } from "std-widgets.slint";
+
+// 评论 / 动态的一张配图（原在 `reply_list.slint`，搬到这里免得两边互相
+// import；`reply_list.slint` 照旧转出它）。
+export struct ReplyPicture {
+    image: image,
+    url: string,
+    // 原图像素尺寸，未知为 1（同基线 `ImageModel`）。
+    w: float,
+    h: float,
+    // 扩展名是 GIF：缩略图挂「GIF」角标（`bili_core::image_url::is_gif`）。
+    gif: bool,
+}
+
+export struct ViewerImage {
+    // 列表里那张已解码的缩略图：进场飞的就是它，原图回来前也先显示它。
+    still: image,
+    // 原图，回来前为空。
+    full: image,
+    // 动图取帧用的地址（同 `ReplyPicture.url`）。
+    url: string,
+    w: float,
+    h: float,
+    // 0 = 加载中，1 = 好了，2 = 失败。
+    phase: int,
+}
+
+export global ImageViewer {
+    in-out property <bool> open;
+    in property <[ViewerImage]> images;
+    in-out property <int> index;
+    // 打开时那一组缩略图的几何（窗口坐标）：第 i 张按九宫格排法推出来，
+    // 翻到别的图再关也能飞回它自己的格子。
+    in-out property <length> grid-x;
+    in-out property <length> grid-y;
+    in-out property <length> cell-w;
+    in-out property <length> cell-h;
+    in-out property <length> gap;
+    in-out property <length> radius;
+    in-out property <int> cols: 1;
+    // 外部要求关闭 / 翻页（返回键、Esc、方向键）：计数加一，看图层接住后播
+    // 退场或翻页动画。用计数而不是回调，是因为全局回调只能有一处实现。
+    in-out property <int> close-request;
+    in-out property <int> step-request;
+    in-out property <int> step-dir;
+
+    callback show(pics: [ReplyPicture], index: int);
+    // 翻到第 i 张：Rust 取它和前后各一张的原图，更远的放掉。
+    callback page(index: int);
+    callback retry(index: int);
+    // 退场播完、层已拆：Rust 放掉整组图。
+    callback closed();
+    callback save(index: int);
+    callback save-all();
+    callback share(index: int);
+    callback copy-link(index: int);
+    callback browser(index: int);
+
+    public function request-close() {
+        ImageViewer.close-request += 1;
+    }
+    public function request-step(dir: int) {
+        ImageViewer.step-dir = dir;
+        ImageViewer.step-request += 1;
+    }
+}
+
+// 盖在图上的玻璃胶囊按钮（设计稿：深色档 glass-surface，细亮边）。
+component GlassButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> accessible-name;
+    callback clicked();
+    // 44 = 最小触控目标；有文字时按文字加两侧留白。
+    height: 44px;
+    width: label == "" ? self.height : row.preferred-width + 36px;
+    border-radius: self.height / 2;
+    background: ta.pressed ? #3A3A46D0 : #24242DB0;
+    border-width: 1px;
+    border-color: #FFFFFF24;
+    accessible-role: button;
+    accessible-label: root.accessible-name != "" ? root.accessible-name : root.label;
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Image {
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            colorize: #F4F4F6;
+        }
+
+        if root.label != "": Text {
+            text: root.label;
+            color: #F4F4F6;
+            font-size: Type.body.size;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// 操作面板 / 右键菜单的一行。
+component ActionRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <color> fg: Design.text-primary;
+    callback clicked();
+    height: 52px;
+    background: ta.pressed ? Design.text-primary.with-alpha(0.08) : ta.has-hover ? Design.text-primary.with-alpha(0.05) : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 14px;
+        if root.icon.width > 0: Image {
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            colorize: root.fg;
+        }
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: Type.section.size;
+            vertical-alignment: center;
+            horizontal-alignment: root.icon.width > 0 ? left : center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// 长按 / 「···」的底部面板（触屏）。复用 #769 的底部面板：拖动跟手、点遮罩关。
+component ActionSheet inherits BottomSheet {
+    in property <int> target;
+    in property <int> count;
+    in property <length> inset-bottom;
+    callback done();
+    initial-height: col.preferred-height + root.handle-height;
+    panel-height-limit: col.preferred-height + root.handle-height;
+    dismiss => { root.done(); }
+    col := VerticalLayout {
+        alignment: start;
+        padding-bottom: root.inset-bottom + 8px;
+        ActionRow {
+            icon: @image-url("icons/download.svg");
+            text: "保存图片";
+            clicked => { ImageViewer.save(root.target); root.close(); }
+        }
+        if root.count > 1: ActionRow {
+            icon: @image-url("icons/folder_download.svg");
+            text: "保存全部图片（" + root.count + " 张）";
+            clicked => { ImageViewer.save-all(); root.close(); }
+        }
+        ActionRow {
+            icon: @image-url("icons/kk_share.svg");
+            text: "分享";
+            clicked => { ImageViewer.share(root.target); root.close(); }
+        }
+        ActionRow {
+            icon: @image-url("icons/link.svg");
+            text: "复制链接";
+            clicked => { ImageViewer.copy-link(root.target); root.close(); }
+        }
+        Rectangle {
+            height: 1px;
+            background: Design.text-primary.with-alpha(0.08);
+        }
+        ActionRow {
+            text: "取消";
+            fg: Design.text-secondary;
+            clicked => { root.close(); }
+        }
+    }
+}
+
+// 桌面右键菜单：从指针处放大出来（菜单类弹窗规格：0.92 → 1 + 淡入）。
+component ContextMenu inherits Rectangle {
+    in property <int> target;
+    in property <int> count;
+    in property <length> at-x;
+    in property <length> at-y;
+    callback done();
+    property <bool> entered;
+    Timer {
+        interval: 1ms;
+        running: !root.entered;
+        triggered => { root.entered = true; }
+    }
+    TouchArea {
+        clicked => { root.done(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.done();
+            }
+        }
+    }
+
+    card := Rectangle {
+        width: Design.fluid(0.2, 200px, 240px);
+        height: menu.preferred-height;
+        // 贴着指针，出窗口时往回收。
+        x: min(root.at-x, root.width - self.width - 8px);
+        y: min(root.at-y, root.height - self.height - 8px);
+        border-radius: 14px;
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: Design.glass-shadow;
+        clip: true;
+        opacity: root.entered ? 1 : 0;
+        transform-scale-x: root.entered ? 1 : 0.92;
+        transform-scale-y: root.entered ? 1 : 0.92;
+        transform-origin: { x: 0px, y: 0px };
+        animate opacity, transform-scale-x, transform-scale-y {
+            duration: Motion.pop-enter;
+            easing: Motion.enter-ease;
+        }
+        TouchArea { }
+        menu := VerticalLayout {
+            padding-top: 6px;
+            padding-bottom: 6px;
+            ActionRow {
+                height: 40px;
+                icon: @image-url("icons/download.svg");
+                text: "保存图片";
+                clicked => { ImageViewer.save(root.target); root.done(); }
+            }
+            if root.count > 1: ActionRow {
+                height: 40px;
+                icon: @image-url("icons/folder_download.svg");
+                text: "保存全部图片";
+                clicked => { ImageViewer.save-all(); root.done(); }
+            }
+            ActionRow {
+                height: 40px;
+                icon: @image-url("icons/link.svg");
+                text: "复制链接";
+                clicked => { ImageViewer.copy-link(root.target); root.done(); }
+            }
+            ActionRow {
+                height: 40px;
+                icon: @image-url("icons/open_in_browser.svg");
+                text: "浏览器打开";
+                clicked => { ImageViewer.browser(root.target); root.done(); }
+            }
+        }
+    }
+}
+
+// 桌面工具条上的按钮：图标或文字，40 高。
+component ToolButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> accessible-name;
+    callback clicked();
+    height: 40px;
+    width: label == "" ? 40px : t.preferred-width + 20px;
+    border-radius: 20px;
+    background: ta.pressed ? #FFFFFF26 : ta.has-hover ? #FFFFFF14 : transparent;
+    accessible-role: button;
+    accessible-label: root.accessible-name != "" ? root.accessible-name : root.label;
+    accessible-action-default => { root.clicked(); }
+    if root.label == "": Image {
+        width: 18px;
+        height: 18px;
+        source: root.icon;
+        colorize: #F4F4F6;
+    }
+    t := Text {
+        text: root.label;
+        color: #F4F4F6;
+        font-size: Type.meta.size;
+        visible: root.label != "";
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ImageViewerLayer inherits Rectangle {
+    // 安全区：控件避开状态栏、刘海与手势条；图与黑底照旧铺满整窗。
+    in property <length> inset-top;
+    in property <length> inset-bottom;
+    in property <length> inset-left;
+    in property <length> inset-right;
+
+    property <int> count: ImageViewer.images.length;
+    property <int> current: ImageViewer.index;
+    property <length> vw: root.width;
+    property <length> vh: root.height;
+    // 两张图之间的缝（设计稿 16）：翻页时露一条黑，看得出是两张。
+    property <length> page-gap: 16px;
+    property <length> page-w: root.vw + root.page-gap;
+    // 触屏点击容差：超过它才算拖动（与 Slint 自带的拖动判定同量级）。
+    property <length> slop: 8px;
+    // 越界后的阻力系数（橡皮筋）。
+    property <float> rubber: 0.35;
+    property <float> max-zoom: 8;
+    property <float> double-zoom: 2.5;
+
+    // ---------------------------------------------------------------- 尺寸
+    // 长图（比窗口还瘦长，且高宽比过了九宫格的 2.6）按宽铺满、从顶上开始看；
+    // 其余按窗口 contain。桌面不放大到超过原图 1:1（`phx` 即物理像素）。
+    pure function is-long(w: float, h: float) -> bool {
+        return w > 0 && h / w > max(2.6, root.vh / max(1px, root.vw));
+    }
+    pure function base-w(w: float, h: float) -> length {
+        let fit = root.is-long(w, h) ? root.vw : min(root.vw, root.vh * w / max(h, 1));
+        return !Theme.touch && w > 1 ? min(fit, w * 1phx) : fit;
+    }
+    pure function base-h(w: float, h: float) -> length {
+        return root.base-w(w, h) * h / max(w, 1);
+    }
+    // 1× 时的纵向偏移：长图顶对齐，其余居中。
+    pure function rest-ty(w: float, h: float) -> length {
+        return max(0px, (root.base-h(w, h) - root.vh) / 2);
+    }
+
+    property <float> cw: root.count > 0 ? ImageViewer.images[root.current].w : 1;
+    property <float> ch: root.count > 0 ? ImageViewer.images[root.current].h : 1;
+    property <length> bw: root.base-w(root.cw, root.ch);
+    property <length> bh: root.base-h(root.cw, root.ch);
+
+    // ---------------------------------------------------------------- 当前图的变换
+    // 只有当前这张能缩放平移；相邻两张总是 1×。
+    property <float> zoom: 1;
+    property <length> tx;
+    property <length> ty;
+    // 松手后的回弹 / 惯性 / 双击缩放才走动画，手指按着时一律 0 ms（跟手）。
+    property <bool> easing-on;
+    property <duration> ease-time: Motion.dialog-enter;
+    animate zoom, tx, ty {
+        duration: root.easing-on ? root.ease-time : 0ms;
+        easing: Motion.enter-ease;
+    }
+    pure function max-tx(z: float) -> length {
+        return max(0px, (root.bw * z - root.vw) / 2);
+    }
+    pure function max-ty(z: float) -> length {
+        return max(0px, (root.bh * z - root.vh) / 2);
+    }
+    property <bool> zoomed: root.zoom > 1.01;
+
+    // 下滑关闭的位移（1× 时）。
+    property <length> dd-x;
+    property <length> dd-y;
+    property <duration> dd-time: Motion.enter;
+    animate dd-x, dd-y {
+        duration: root.easing-on ? root.dd-time : 0ms;
+        easing: Motion.enter-ease;
+    }
+    property <float> dd-progress: clamp(abs(root.dd-y) / max(1px, root.vh * 0.5), 0, 1);
+    property <float> dd-scale: 1 - 0.4 * root.dd-progress;
+
+    // ---------------------------------------------------------------- 翻页器
+    // 第 i 张的横向位置 = (i - current) * page-w + offset。松手时 index 立即换，
+    // offset 从「换页后旧位置对应的值」滑到 0（同 `tab_swipe.slint` 的
+    // jump / glide：jump 立即变，glide 逐渐追上，差值就是剩下要走的）。
+    property <length> drag-dx;
+    property <length> jump;
+    property <length> glide;
+    property <duration> glide-time: Motion.enter;
+    animate glide {
+        duration: root.glide-time;
+        easing: Motion.enter-ease;
+    }
+    property <length> offset: root.drag-dx + root.jump - root.glide;
+
+    function go-page(step: int, from: length) {
+        let target = clamp(root.current + step, 0, max(0, root.count - 1));
+        let real = target - root.current;
+        let delta = from + real * root.page-w;
+        root.drag-dx = 0px;
+        root.glide-time = Motion.settle(abs(delta) / max(1px, root.page-w));
+        root.jump = root.glide + delta;
+        root.glide = root.glide + delta;
+        if real != 0 {
+            root.easing-on = false;
+            ImageViewer.index = target;
+            root.zoom = 1;
+            root.tx = 0px;
+            root.ty = root.rest-ty(ImageViewer.images[target].w, ImageViewer.images[target].h);
+            ImageViewer.page(target);
+        }
+    }
+
+    // ---------------------------------------------------------------- 进出场
+    // shown：0 = 在格子上，1 = 在适配位置。进场 0 → 1，退场 1 → 0；飞行图的
+    // 位置按 shown 在「格子」与「起飞位置」之间插值。
+    property <bool> entered;
+    property <bool> leaving;
+    property <float> shown: root.entered && !root.leaving ? 1 : 0;
+    animate shown {
+        duration: root.leaving ? Motion.exit : Motion.enter;
+        easing: root.leaving ? Motion.exit-ease : Motion.enter-ease;
+    }
+    property <bool> flying: root.leaving || root.shown < 0.999;
+    // 起飞位置（窗口内坐标）：进场是适配位置，退场是关闭那一刻图所在的位置。
+    property <length> fly-x;
+    property <length> fly-y;
+    property <length> fly-w;
+    property <length> fly-h;
+
+    pure function thumb-x(i: int) -> length {
+        return ImageViewer.grid-x + mod(i, max(1, ImageViewer.cols)) * (ImageViewer.cell-w + ImageViewer.gap) - root.absolute-position.x;
+    }
+    pure function thumb-y(i: int) -> length {
+        return ImageViewer.grid-y + floor(i / max(1, ImageViewer.cols)) * (ImageViewer.cell-h + ImageViewer.gap) - root.absolute-position.y;
+    }
+
+    // 当前图此刻在屏幕上的矩形（含缩放、平移、下滑）。
+    pure function now-w() -> length {
+        return root.bw * root.zoom * root.dd-scale;
+    }
+    pure function now-h() -> length {
+        return root.bh * root.zoom * root.dd-scale;
+    }
+    pure function now-x() -> length {
+        return root.vw / 2 + root.tx + root.dd-x - root.now-w() / 2;
+    }
+    pure function now-y() -> length {
+        return root.vh / 2 + root.ty + root.dd-y - root.now-h() / 2;
+    }
+
+    function close() {
+        if root.leaving {
+            return;
+        }
+        root.fly-x = root.now-x();
+        root.fly-y = root.now-y();
+        root.fly-w = root.now-w();
+        root.fly-h = root.now-h();
+        root.menu-open = false;
+        root.sheet-open = false;
+        root.leaving = true;
+    }
+
+    // 建出来时先按「在格子上」画一帧，1 ms 后再起飞（同 `pop_in.slint`）。
+    Timer {
+        interval: 1ms;
+        running: !root.entered;
+        triggered => {
+            root.easing-on = false;
+            root.zoom = 1;
+            root.tx = 0px;
+            root.ty = root.rest-ty(root.cw, root.ch);
+            root.fly-w = root.bw;
+            root.fly-h = root.bh;
+            root.fly-x = (root.vw - root.bw) / 2;
+            root.fly-y = root.vh / 2 + root.ty - root.bh / 2;
+            root.entered = true;
+            fs.focus();
+        }
+    }
+    Timer {
+        interval: max(1ms, Motion.exit);
+        running: root.leaving;
+        triggered => {
+            self.running = false;
+            ImageViewer.open = false;
+            ImageViewer.closed();
+        }
+    }
+
+    property <int> close-req: ImageViewer.close-request;
+    changed close-req => { root.close(); }
+    property <int> step-req: ImageViewer.step-request;
+    changed step-req => {
+        if !root.leaving {
+            root.go-page(ImageViewer.step-dir, 0);
+        }
+    }
+
+    // ---------------------------------------------------------------- 控件显隐
+    // 触屏：单击切换，放大时自动收起。桌面：指针动就出现，静止 2 秒淡出。
+    property <bool> controls-wanted: true;
+    property <bool> pointer-idle;
+    property <bool> controls-on: !root.flying && root.controls-wanted && !root.pointer-idle
+        && (!Theme.touch || !root.zoomed) && root.dd-progress < 0.05;
+    property <float> controls-t: root.controls-on ? 1 : 0;
+    // 显隐时上下错开 6 px（设计稿「控件显隐」）。
+    property <length> lift: 6px * (1 - root.controls-t);
+    property <bool> portrait: Theme.touch && root.vh > root.vw;
+    animate controls-t {
+        duration: root.controls-on ? Motion.pop-enter : Motion.pop-exit;
+        easing: Motion.enter-ease;
+    }
+    idle-timer := Timer {
+        interval: 2s;
+        running: !Theme.touch && !root.pointer-idle && !root.menu-open;
+        triggered => { root.pointer-idle = true; }
+    }
+    function poke-pointer() {
+        if Theme.touch {
+            return;
+        }
+        root.pointer-idle = false;
+        idle-timer.restart();
+    }
+
+    property <bool> sheet-open;
+    property <bool> menu-open;
+    property <length> menu-x;
+    property <length> menu-y;
+
+    // ---------------------------------------------------------------- 手势
+    // 0 = 未判定，1 = 平移，2 = 翻页，3 = 下滑关闭，4 = 双指缩放。
+    property <int> mode;
+    property <length> start-x;
+    property <length> start-y;
+    property <length> base-tx;
+    property <length> base-ty;
+    property <length> last-x;
+    property <length> last-y;
+    property <duration> last-time;
+    // 手指速度（px/ms）。
+    property <float> vx;
+    property <float> vy;
+    property <bool> long-fired;
+    property <length> tap-x;
+    property <length> tap-y;
+
+    function press(x: length, y: length) {
+        // 动画中按下：从当前位置接管，不等它放完。
+        root.easing-on = false;
+        root.zoom = root.zoom;
+        root.tx = root.tx;
+        root.ty = root.ty;
+        root.dd-x = root.dd-x;
+        root.dd-y = root.dd-y;
+        root.mode = 0;
+        root.start-x = x;
+        root.start-y = y;
+        root.last-x = x;
+        root.last-y = y;
+        root.last-time = animation-tick();
+        root.vx = 0;
+        root.vy = 0;
+        root.long-fired = false;
+        root.poke-pointer();
+    }
+
+    function decide(dx: length, dy: length) {
+        let horizontal = abs(dx) > abs(dy);
+        let pan-x = root.bw * root.zoom > root.vw + 0.5px;
+        let pan-y = root.bh * root.zoom > root.vh + 0.5px;
+        // 长图顶到头再往下拉、底到头再往上推，才算下滑关闭。
+        let at-top = root.ty >= root.max-ty(root.zoom) - 0.5px;
+        let at-bottom = root.ty <= -root.max-ty(root.zoom) + 0.5px;
+        if horizontal {
+            root.mode = pan-x ? 1 : 2;
+        } else if pan-y && !(!root.zoomed && ((dy > 0 && at-top) || (dy < 0 && at-bottom))) {
+            root.mode = 1;
+        } else {
+            root.mode = root.zoomed ? 1 : 3;
+        }
+        root.base-tx = root.tx;
+        root.base-ty = root.ty;
+    }
+
+    function drag(x: length, y: length) {
+        if root.mode == 4 || root.leaving {
+            return;
+        }
+        let dx = x - root.start-x;
+        let dy = y - root.start-y;
+        if root.mode == 0 {
+            if abs(dx) < root.slop && abs(dy) < root.slop {
+                return;
+            }
+            root.decide(dx, dy);
+            // 从过了容差那一点起算，免得一判定就跳一截。
+            root.start-x = x;
+            root.start-y = y;
+            return;
+        }
+        let time = animation-tick();
+        // 同一帧里来的几次移动时间差为 0，攒到下一帧再算（同 `tab_swipe.slint`）。
+        if time > root.last-time {
+            let ms = max(1, (time - root.last-time) / 1ms);
+            root.vx = (x - root.last-x) / 1px / ms;
+            root.vy = (y - root.last-y) / 1px / ms;
+            root.last-x = x;
+            root.last-y = y;
+            root.last-time = time;
+        }
+        if root.mode == 1 {
+            let mx = root.max-tx(root.zoom);
+            let my = root.max-ty(root.zoom);
+            let raw-x = root.base-tx + dx;
+            let raw-y = root.base-ty + dy;
+            let cx = clamp(raw-x, -mx, mx);
+            // 横向越过边缘的那一截：多图时交给翻页（跟手），单图时橡皮筋。
+            if root.count > 1 {
+                root.tx = cx;
+                root.drag-dx = root.page-drag(raw-x - cx);
+            } else {
+                root.tx = cx + (raw-x - cx) * root.rubber;
+            }
+            let cy = clamp(raw-y, -my, my);
+            root.ty = cy + (raw-y - cy) * root.rubber;
+        } else if root.mode == 2 {
+            root.drag-dx = root.page-drag(dx);
+        } else if root.mode == 3 {
+            root.dd-x = dx;
+            root.dd-y = dy;
+        }
+    }
+
+    // 翻页拖动：首张往右、末张往左有阻力。
+    pure function page-drag(dx: length) -> length {
+        return (root.current == 0 && dx > 0) || (root.current >= root.count - 1 && dx < 0) ? dx * root.rubber : dx;
+    }
+
+    function release() {
+        // 停住超过 90 ms 再松手不算甩（同 `bottom_sheet.slint`）。
+        let fresh = animation-tick() - root.last-time < 90ms;
+        let vx = fresh ? root.vx : 0;
+        let vy = fresh ? root.vy : 0;
+        if root.mode == 1 || root.mode == 2 {
+            let paged = root.drag-dx != 0px;
+            let before = root.current;
+            if paged {
+                root.settle-page(vx);
+            }
+            // 翻走了就不再管旧图（`go-page` 已把新图归位）。横向越界交给了翻页
+            // 时，横向速度也归它，不再给图加横向惯性。
+            if root.mode == 1 && root.current == before {
+                // 惯性：按松手速度投影 180 ms 的距离，再收进边界。
+                root.ease-time = Motion.enter;
+                root.easing-on = true;
+                root.tx = clamp(root.tx + (paged ? 0 : vx) * 180px, -root.max-tx(root.zoom), root.max-tx(root.zoom));
+                root.ty = clamp(root.ty + vy * 180px, -root.max-ty(root.zoom), root.max-ty(root.zoom));
+            }
+        } else if root.mode == 3 {
+            // 过 15% 屏高，或顺着拉的方向甩得够快（0.8 px/ms = 800 px/s）就关。
+            let fling = (root.dd-y > 0 && vy > 0.8) || (root.dd-y < 0 && vy < -0.8);
+            if abs(root.dd-y) > root.vh * 0.15 || fling {
+                root.close();
+            } else {
+                root.dd-time = Motion.settle(abs(root.dd-y) / max(1px, root.vh * 0.5));
+                root.easing-on = true;
+                root.dd-x = 0px;
+                root.dd-y = 0px;
+            }
+        }
+        root.mode = 0;
+    }
+
+    // 松手选页：甩动优先（顺着拖的方向甩就翻，反着甩就回），没甩才按拖过的
+    // 距离（过三分之一页）。
+    function settle-page(vx: float) {
+        let dx = root.drag-dx;
+        let fling = abs(vx) >= 0.3;
+        let step = fling ? (vx < 0 && dx < 0 ? 1 : vx > 0 && dx > 0 ? -1 : 0)
+            : (dx < -root.page-w / 3 ? 1 : dx > root.page-w / 3 ? -1 : 0);
+        root.go-page(step, dx);
+    }
+
+    function cancel-gesture() {
+        if root.mode == 1 || root.mode == 2 || root.mode == 3 {
+            root.vx = 0;
+            root.vy = 0;
+            root.last-time = 0ms;
+            root.release();
+        }
+        root.mode = 0;
+    }
+
+    // 以 (x, y) 为中心缩放到 z（图上那一点留在手指 / 指针下面），再收进边界。
+    function zoom-at(z: float, x: length, y: length, animated: bool) {
+        let ox = x - root.vw / 2;
+        let oy = y - root.vh / 2;
+        let k = z / max(0.01, root.zoom);
+        let nx = ox - (ox - root.tx) * k;
+        let ny = oy - (oy - root.ty) * k;
+        root.ease-time = Motion.dialog-enter;
+        root.easing-on = animated;
+        root.zoom = z;
+        root.tx = z <= 1.001 ? 0px : clamp(nx, -root.max-tx(z), root.max-tx(z));
+        root.ty = z <= 1.001 ? root.rest-ty(root.cw, root.ch) : clamp(ny, -root.max-ty(z), root.max-ty(z));
+    }
+
+    function toggle-zoom(x: length, y: length) {
+        root.zoom-at(root.zoomed ? 1 : root.double-zoom, x, y, true);
+    }
+
+    // 点在不在当前图上（桌面点图外关闭）。
+    pure function on-image(x: length, y: length) -> bool {
+        return x >= root.now-x() && x <= root.now-x() + root.now-w()
+            && y >= root.now-y() && y <= root.now-y() + root.now-h();
+    }
+
+    // 双指缩放的起点。
+    property <float> pinch-zoom;
+    property <length> pinch-tx;
+    property <length> pinch-ty;
+    property <length> pinch-ox;
+    property <length> pinch-oy;
+
+    fs := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.Back {
+                root.close();
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                root.go-page(-1, 0);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.go-page(1, 0);
+                return accept;
+            }
+            accept
+        }
+    }
+
+    // 黑底：深浅色主题都一样（看图不受主题干扰），随进出场与下滑进度变淡。
+    Rectangle {
+        background: #000000;
+        opacity: root.shown * (1 - 0.7 * root.dd-progress);
+    }
+
+    // 翻页器：只摆当前与相邻两张。
+    pinch := ScaleRotateGestureHandler {
+        enabled: !root.flying && root.count > 0;
+        started => {
+            root.mode = 4;
+            root.easing-on = false;
+            root.zoom = root.zoom;
+            root.tx = root.tx;
+            root.ty = root.ty;
+            root.pinch-zoom = root.zoom;
+            root.pinch-tx = root.tx;
+            root.pinch-ty = root.ty;
+            root.pinch-ox = self.center.x - root.vw / 2;
+            root.pinch-oy = self.center.y - root.vh / 2;
+        }
+        updated => {
+            let raw = root.pinch-zoom * self.scale;
+            // 低于 1×、高于上限时有阻力，松手回弹。
+            let z = raw < 1 ? 1 - (1 - raw) * 0.5 : raw > root.max-zoom ? root.max-zoom + (raw - root.max-zoom) * 0.3 : raw;
+            let k = z / max(0.01, root.pinch-zoom);
+            root.zoom = z;
+            root.tx = (self.center.x - root.vw / 2) - (root.pinch-ox - root.pinch-tx) * k;
+            root.ty = (self.center.y - root.vh / 2) - (root.pinch-oy - root.pinch-ty) * k;
+        }
+        ended => {
+            root.zoom-at(clamp(root.zoom, 1, root.max-zoom), self.center.x, self.center.y, true);
+            root.mode = 0;
+        }
+        cancelled => {
+            root.zoom-at(clamp(root.zoom, 1, root.max-zoom), root.vw / 2, root.vh / 2, true);
+            root.mode = 0;
+        }
+
+        for img[i] in ImageViewer.images: page := Rectangle {
+            property <bool> is-current: i == root.current;
+            property <length> w0: root.base-w(img.w, img.h);
+            property <length> h0: root.base-h(img.w, img.h);
+            property <float> k: self.is-current ? root.zoom * root.dd-scale : 1;
+            property <length> ox: self.is-current ? root.tx + root.dd-x : 0;
+            property <length> oy: self.is-current ? root.ty + root.dd-y : root.rest-ty(img.w, img.h);
+            visible: !root.flying && abs(i - root.current) <= 1;
+            x: (i - root.current) * root.page-w + root.offset + root.vw / 2 + self.ox - self.width / 2;
+            y: root.vh / 2 + self.oy - self.height / 2;
+            width: self.w0 * self.k;
+            height: self.h0 * self.k;
+            if page.visible: MediaImage {
+                width: page.width;
+                height: page.height;
+                still: img.full.width > 0 ? img.full : img.still;
+                url: img.url;
+                // 动图只在当前页播放，翻走就停（换回静帧）。
+                viewport: { x: 0px, y: 0px, width: page.is-current ? 100000px : 0px, height: page.is-current ? 100000px : 0px };
+                image-fit: fill;
+            }
+        }
+
+        TouchArea {
+            mouse-cursor: root.zoomed ? (self.pressed ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.default;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.press(self.mouse-x, self.mouse-y);
+                    if Theme.touch {
+                        long-timer.restart();
+                    }
+                } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && !Theme.touch {
+                    root.menu-x = self.mouse-x;
+                    root.menu-y = self.mouse-y;
+                    root.menu-open = true;
+                } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                    long-timer.stop();
+                    root.release();
+                } else if e.kind == PointerEventKind.cancel {
+                    long-timer.stop();
+                    root.cancel-gesture();
+                }
+            }
+            moved => {
+                root.poke-pointer();
+                if self.pressed {
+                    root.drag(self.mouse-x, self.mouse-y);
+                    if root.mode != 0 {
+                        long-timer.stop();
+                    }
+                }
+            }
+            changed mouse-x => { root.poke-pointer(); }
+            changed mouse-y => { root.poke-pointer(); }
+            clicked => {
+                if root.mode == 0 && !root.long-fired && !root.flying
+                        && abs(self.mouse-x - root.start-x) < root.slop && abs(self.mouse-y - root.start-y) < root.slop {
+                    // 等一下看是不是双击的第一下。
+                    root.tap-x = self.mouse-x;
+                    root.tap-y = self.mouse-y;
+                    tap-timer.restart();
+                }
+            }
+            double-clicked => {
+                tap-timer.stop();
+                if !root.flying {
+                    root.toggle-zoom(self.mouse-x, self.mouse-y);
+                }
+            }
+            scroll-event(e) => {
+                if root.flying || root.count == 0 {
+                    return accept;
+                }
+                // 滚轮 / 触控板双指滑动：以指针为中心连续缩放。
+                let z = clamp(root.zoom * pow(1.002, e.delta-y / 1px), 1, root.max-zoom);
+                root.zoom-at(z, self.mouse-x, self.mouse-y, false);
+                root.poke-pointer();
+                accept
+            }
+        }
+    }
+
+    tap-timer := Timer {
+        // 双击判定窗口（Slint 的双击间隔同量级）。
+        interval: 260ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if Theme.touch {
+                root.controls-wanted = !root.controls-wanted;
+            } else if !root.on-image(root.tap-x, root.tap-y) {
+                root.close();
+            }
+        }
+    }
+    long-timer := Timer {
+        // 长按（同 Android 系统长按时长量级）。
+        interval: 500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.mode == 0 && !root.flying {
+                root.long-fired = true;
+                root.sheet-open = true;
+            }
+        }
+    }
+
+    // 进出场的飞行图：在格子与起飞位置之间插值，格子那头的圆角跟着收放。
+    if root.flying && root.count > 0: flyer := Rectangle {
+        property <ViewerImage> img: ImageViewer.images[root.current];
+        property <float> t: root.shown;
+        x: root.thumb-x(root.current) + (root.fly-x - root.thumb-x(root.current)) * self.t;
+        y: root.thumb-y(root.current) + (root.fly-y - root.thumb-y(root.current)) * self.t;
+        width: ImageViewer.cell-w + (root.fly-w - ImageViewer.cell-w) * self.t;
+        height: ImageViewer.cell-h + (root.fly-h - ImageViewer.cell-h) * self.t;
+        border-radius: ImageViewer.radius * (1 - self.t);
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: flyer.img.full.width > 0 ? flyer.img.full : flyer.img.still;
+            image-fit: cover;
+            // 长图在格子里是截顶部显示的（`PictureGrid`），飞的时候对齐顶部。
+            vertical-alignment: root.is-long(flyer.img.w, flyer.img.h) || flyer.img.h / max(flyer.img.w, 1) > 2.6 ? top : center;
+        }
+    }
+
+    // 加载中 / 失败（当前页）。
+    if !root.flying && root.count > 0 && ImageViewer.images[root.current].phase == 0: Spinner {
+        x: root.width - self.width - root.inset-right - 20px;
+        y: root.height - self.height - root.inset-bottom - 20px;
+        width: 24px;
+        height: 24px;
+        indeterminate: true;
+    }
+    if !root.flying && root.count > 0 && ImageViewer.images[root.current].phase == 2: Rectangle {
+        width: fail-row.preferred-width + 32px;
+        height: 44px;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - root.inset-bottom - Design.fluid(0.12, 72px, 120px);
+        border-radius: self.height / 2;
+        background: #24242DB0;
+        border-width: 1px;
+        border-color: #FFFFFF24;
+        fail-row := Text {
+            text: "原图加载失败 · 点击重试";
+            color: #F4F4F6;
+            font-size: Type.body.size;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { ImageViewer.retry(root.current); }
+        }
+    }
+
+    // ---------------------------------------------------------------- 控件
+    // 顶栏：关闭 · 页码 · 更多（桌面：页码 · 关闭）。
+    if root.controls-t > 0.001: Rectangle {
+        opacity: root.controls-t;
+
+        HorizontalLayout {
+            x: root.inset-left + 16px;
+            y: root.inset-top + Design.fluid(0.02, 12px, 24px) - root.lift;
+            width: root.width - root.inset-left - root.inset-right - 32px;
+            height: 44px;
+            if Theme.touch: GlassButton {
+                icon: @image-url("icons/close.svg");
+                accessible-name: "关闭";
+                clicked => { root.close(); }
+            }
+            if !Theme.touch && root.count > 1: Rectangle {
+                width: page-label.preferred-width + 28px;
+                height: 32px;
+                y: 6px;
+                border-radius: 16px;
+                background: #24242DB0;
+                border-width: 1px;
+                border-color: #FFFFFF24;
+                page-label := Text {
+                    text: (root.current + 1) + " / " + root.count;
+                    color: #F4F4F6;
+                    font-size: Type.body.size;
+                    font-weight: 600;
+                }
+            }
+            Rectangle { }
+            if Theme.touch && root.count > 1: Rectangle {
+                width: page-label-touch.preferred-width + 28px;
+                height: 32px;
+                y: 6px;
+                border-radius: 16px;
+                background: #24242DB0;
+                border-width: 1px;
+                border-color: #FFFFFF24;
+                page-label-touch := Text {
+                    text: (root.current + 1) + " / " + root.count;
+                    color: #F4F4F6;
+                    font-size: Type.body.size;
+                    font-weight: 600;
+                }
+            }
+            Rectangle { }
+            if Theme.touch: GlassButton {
+                icon: @image-url("icons/kk_more.svg");
+                accessible-name: "更多操作";
+                clicked => { root.sheet-open = true; }
+            }
+            if !Theme.touch: GlassButton {
+                icon: @image-url("icons/close.svg");
+                accessible-name: "关闭（Esc）";
+                clicked => { root.close(); }
+            }
+        }
+
+        // 竖屏手机：页码圆点 + 保存按钮。横屏 / 平板只留顶栏（设计稿 ⑤）。
+        if root.portrait && root.count > 1: HorizontalLayout {
+            y: root.height - root.inset-bottom - 34px - 44px - 20px - 6px + root.lift;
+            height: 6px;
+            alignment: center;
+            spacing: 6px;
+            for d[k] in root.count: Rectangle {
+                width: k == root.current ? 18px : 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: k == root.current ? #F4F4F6 : #FFFFFF59;
+                animate width { duration: Motion.controls; }
+            }
+        }
+        if root.portrait: GlassButton {
+            x: (root.width - self.width) / 2;
+            y: root.height - root.inset-bottom - 34px - self.height + root.lift;
+            icon: @image-url("icons/download.svg");
+            label: "保存图片";
+            clicked => { ImageViewer.save(root.current); }
+        }
+
+        // 桌面：左右箭头 + 底部工具条。
+        if !Theme.touch && root.count > 1 && root.current > 0: GlassButton {
+            x: root.inset-left + 40px;
+            y: (root.height - self.height) / 2;
+            height: 56px;
+            icon: @image-url("icons/chevron_right.svg");
+            accessible-name: "上一张";
+            transform-rotation: 180deg;
+            clicked => { root.go-page(-1, 0); }
+        }
+        if !Theme.touch && root.count > 1 && root.current < root.count - 1: GlassButton {
+            x: root.width - root.inset-right - 40px - self.width;
+            y: (root.height - self.height) / 2;
+            height: 56px;
+            icon: @image-url("icons/chevron_right.svg");
+            accessible-name: "下一张";
+            clicked => { root.go-page(1, 0); }
+        }
+        if !Theme.touch: Rectangle {
+            width: tools.preferred-width + 16px;
+            height: 48px;
+            x: (root.width - self.width) / 2;
+            y: root.height - root.inset-bottom - 28px - self.height + root.lift;
+            border-radius: self.height / 2;
+            background: #24242DB0;
+            border-width: 1px;
+            border-color: #FFFFFF24;
+            TouchArea { }
+            tools := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 4px;
+                ToolButton {
+                    icon: @image-url("icons/remove.svg");
+                    accessible-name: "缩小";
+                    clicked => { root.zoom-at(max(1, root.zoom / 1.5), root.vw / 2, root.vh / 2, true); }
+                }
+                Text {
+                    width: 52px;
+                    text: round(root.zoom * 100) + "%";
+                    color: #F4F4F6;
+                    font-size: Type.meta.size;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                ToolButton {
+                    icon: @image-url("icons/add.svg");
+                    accessible-name: "放大";
+                    clicked => { root.zoom-at(min(root.max-zoom, root.zoom * 1.5), root.vw / 2, root.vh / 2, true); }
+                }
+                Rectangle {
+                    width: 1px;
+                    background: #FFFFFF24;
+                }
+                ToolButton {
+                    label: "适应窗口";
+                    clicked => { root.zoom-at(1, root.vw / 2, root.vh / 2, true); }
+                }
+                ToolButton {
+                    label: "保存";
+                    clicked => { ImageViewer.save(root.current); }
+                }
+                ToolButton {
+                    label: "复制链接";
+                    clicked => { ImageViewer.copy-link(root.current); }
+                }
+                ToolButton {
+                    label: "浏览器打开";
+                    clicked => { ImageViewer.browser(root.current); }
+                }
+            }
+        }
+    }
+
+    if root.sheet-open: ActionSheet {
+        width: root.width;
+        height: root.height;
+        target: root.current;
+        count: root.count;
+        inset-bottom: root.inset-bottom;
+        done => { root.sheet-open = false; }
+    }
+    if root.menu-open: ContextMenu {
+        width: root.width;
+        height: root.height;
+        target: root.current;
+        count: root.count;
+        at-x: root.menu-x;
+        at-y: root.menu-y;
+        done => { root.menu-open = false; }
+    }
+}

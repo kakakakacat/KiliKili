@@ -228,6 +228,7 @@ mod geetest;
 ))]
 mod geetest_page;
 mod history;
+mod image_viewer;
 mod later;
 mod link;
 mod live_room;
@@ -370,6 +371,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = AppWindow::new()?;
     media_animation::install(&app, rt.handle().clone(), covers.clone());
+    image_viewer::install(&app, rt.handle().clone(), covers.clone());
     // 平台已初始化，可以改 Slint 的共享字体集合了（#532）。
     fonts::install();
     app.global::<CardText>().on_indent(feeds::indent);

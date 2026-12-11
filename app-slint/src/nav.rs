@@ -365,6 +365,10 @@ pub fn replace_video(bvid: &str) {
 
 /// 返回上一页。
 pub fn back() {
+    // 看大图（#799），盖在所有页面和浮层上面（轻提示除外）。
+    if crate::image_viewer::close_top() {
+        return;
+    }
     // 「保存为图片」的分享卡片（#659），叠在所有页面上面。
     if crate::save_card::close_top() {
         return;

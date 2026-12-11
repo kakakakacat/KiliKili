@@ -11,6 +11,7 @@ export { TabSwipeSettings, TabBounds } from "tab_swipe.slint";
 import { Palette } from "std-widgets.slint";
 import { Theme, ThemeMode, ThemeColors } from "theme.slint";
 import { Design, Motion, Type } from "design.slint";
+import { SoftKeyboard } from "soft_keyboard.slint";
 import { SquareButton, SearchPill, TopAvatar, CanvasWash } from "kk_bar.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -619,6 +620,17 @@ export component AppWindow inherits Window {
     animate edge-follow {
         duration: edge-back.swiping ? 0ms : Motion.settle(0.4);
         easing: Motion.enter-ease;
+    }
+
+    // 软键盘位置同步给各页的底部输入面板（#757 第 41 项，见 soft_keyboard.slint）。
+    function sync-soft-keyboard() {
+        SoftKeyboard.top = root.virtual-keyboard-size.height > 0px ? root.virtual-keyboard-position.y : 100000px;
+    }
+    changed virtual-keyboard-position => {
+        root.sync-soft-keyboard();
+    }
+    changed virtual-keyboard-size => {
+        root.sync-soft-keyboard();
     }
 
     changed page => {

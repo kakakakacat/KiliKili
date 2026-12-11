@@ -660,6 +660,7 @@ export component DynDetailPage inherits Rectangle {
 
             // 评论写操作的面板（#386）。
             ReplyWriteLayer {
+                owned: ReplyFeed.host == "dyn";
                 width: body.width;
                 height: body.height;
             }

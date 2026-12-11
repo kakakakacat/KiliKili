@@ -13,6 +13,7 @@ import { TextEdit, CheckBox, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { FadeIn } from "pop_in.slint";
+import { SoftKeyboard } from "soft_keyboard.slint";
 
 export struct EmoteCell {
     image: image,
@@ -257,7 +258,10 @@ export component EmotePanel inherits Rectangle {
 component ComposeSheet inherits FadeIn {
     in property <length> avail-height;
     property <length> emote-height: ReplyWrite.emote-open ? min(260px, avail-height * 0.45) : 0;
-    height: 48px + 120px + 48px + emote-height;
+    // 输入框平时高 120；键盘顶上来、上方放不下（横屏手机）时压矮，最矮 48，
+    // 保证标题与「发送」那一行还在键盘上面（#757 第 41 项）。
+    property <length> input-height: clamp(avail-height - 96px - emote-height, 48px, 120px);
+    height: 48px + input-height + 48px + emote-height;
     background: Theme.surface-container-low;
     drop-shadow-blur: 12px;
     drop-shadow-color: #00000066;
@@ -293,7 +297,7 @@ component ComposeSheet inherits FadeIn {
         x: 12px;
         y: 48px;
         width: root.width - 24px;
-        height: 120px;
+        height: root.input-height;
         text <=> ReplyWrite.compose-text;
         placeholder-text: "输入评论内容";
         wrap: word-wrap;
@@ -301,7 +305,7 @@ component ComposeSheet inherits FadeIn {
     }
 
     HorizontalLayout {
-        y: 48px + 120px;
+        y: 48px + root.input-height;
         height: 48px;
         padding-left: 8px;
         padding-right: 12px;
@@ -336,7 +340,7 @@ component ComposeSheet inherits FadeIn {
             ReplyWrite.emote-pick(p, i);
         }
         x: 0;
-        y: 48px + 120px + 48px;
+        y: 48px + root.input-height + 48px;
         width: root.width;
         height: root.emote-height;
     }
@@ -584,50 +588,62 @@ component ReportDialog inherits FadeIn {
 }
 
 // 叠在详情页正文上（detail_page.slint）。
+//
+// `ReplyWrite` 全局只有一份，而视频详情、动态详情、专栏、音频、音乐、比赛这些
+// 常驻页面各摆了一层；不认主的话打开写评论时每一层都建一个面板、各自抢焦点，
+// 焦点在几个（大多看不见的）输入框之间来回换，Android 上每换一次就收一次
+// 键盘——「键盘闪几下后自己收起」（#757 第 41 项）。所以同 `ReplyList`（#782），
+// 只有 `ReplyFeed.host` 是自己页面的那一层才建面板：摆放处传
+// `owned: ReplyFeed.host == "<页面>"`（reply_list.slint 已引用本文件，这里不能
+// 反过来引用 `ReplyFeed`）。
 export component ReplyWriteLayer inherits Rectangle {
-    if ReplyWrite.compose-open: Scrim {
+    in property <bool> owned;
+    // 软键盘挡住本层下面多少：面板往上让这么多。
+    property <length> kb: SoftKeyboard.lift(root.absolute-position.y + root.height);
+
+    if root.owned && ReplyWrite.compose-open: Scrim {
         dismiss => {
             ReplyWrite.close-compose();
         }
     }
-    if ReplyWrite.compose-open: ComposeSheet {
+    if root.owned && ReplyWrite.compose-open: ComposeSheet {
         x: (root.width - self.width) / 2;
-        y: root.height - self.height;
+        y: max(0px, root.height - root.kb - self.height);
         width: min(root.width, 720px);
-        avail-height: root.height;
+        avail-height: root.height - root.kb;
     }
 
-    if ReplyWrite.menu-open && !ReplyWrite.confirm-delete: Scrim {
+    if root.owned && ReplyWrite.menu-open && !ReplyWrite.confirm-delete: Scrim {
         dismiss => {
             ReplyWrite.menu-open = false;
         }
     }
-    if ReplyWrite.menu-open && !ReplyWrite.confirm-delete: MenuSheet {
+    if root.owned && ReplyWrite.menu-open && !ReplyWrite.confirm-delete: MenuSheet {
         x: (root.width - self.width) / 2;
         y: root.height - self.height;
         width: min(root.width, 560px);
     }
 
-    if ReplyWrite.confirm-delete: Scrim {
+    if root.owned && ReplyWrite.confirm-delete: Scrim {
         dismiss => {
             ReplyWrite.confirm-delete = false;
         }
     }
-    if ReplyWrite.confirm-delete: ConfirmDelete {
+    if root.owned && ReplyWrite.confirm-delete: ConfirmDelete {
         width: min(360px, root.width - 48px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
     }
 
-    if ReplyWrite.report-open: Scrim {
+    if root.owned && ReplyWrite.report-open: Scrim {
         dismiss => {
             ReplyWrite.report-open = false;
         }
     }
-    if ReplyWrite.report-open: ReportDialog {
+    if root.owned && ReplyWrite.report-open: ReportDialog {
         width: min(420px, root.width - 32px);
         x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        avail-height: root.height;
+        y: max(0px, (root.height - root.kb - self.height) / 2);
+        avail-height: root.height - root.kb;
     }
 }

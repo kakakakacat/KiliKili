@@ -7,6 +7,7 @@
 // 面板贴在直播间底部（宽 ≤ 640，基线同），点面板外面关掉（草稿保留）。
 import { Spinner } from "std-widgets.slint";
 import { FadeIn } from "pop_in.slint";
+import { SoftKeyboard } from "soft_keyboard.slint";
 
 // 表情面板的一格。
 export struct LiveEmoteCell {
@@ -329,6 +330,8 @@ component SendSheet inherits Rectangle {
 
 // 叠在直播间上的一层：透明遮罩（点了关面板）+ 底部面板。
 export component LiveSendLayer inherits FadeIn {
+    // 软键盘挡住本层下面多少：面板贴着键盘上沿（#757 第 41 项）。
+    property <length> kb: SoftKeyboard.lift(root.absolute-position.y + root.height);
     TouchArea {
         clicked => {
             LiveSend.close();
@@ -336,9 +339,9 @@ export component LiveSendLayer inherits FadeIn {
     }
 
     sheet := SendSheet {
-        avail-height: root.height;
+        avail-height: root.height - root.kb;
         width: min(root.width, 640px);
         x: (root.width - self.width) / 2;
-        y: root.height - self.height;
+        y: max(0px, root.height - root.kb - self.height);
     }
 }

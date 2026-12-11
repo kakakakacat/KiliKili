@@ -14,6 +14,7 @@
 import { Slider } from "std-widgets.slint";
 import { Design } from "design.slint";
 import { FadeIn } from "pop_in.slint";
+import { SoftKeyboard } from "soft_keyboard.slint";
 
 // 颜色区的一格。
 export struct DanmakuSwatch {
@@ -568,6 +569,8 @@ component Picker inherits Rectangle {
 // 叠在详情页（含全屏播放器）上的一层：遮罩（点了关面板，草稿保留）+ 底部面板，
 // 取色框再叠在最上面。
 export component DanmakuSendLayer inherits FadeIn {
+    // 软键盘挡住本层下面多少：面板贴着键盘上沿（#757 第 41 项）。
+    property <length> kb: SoftKeyboard.lift(root.absolute-position.y + root.height);
     background: Design.modal-scrim;
     TouchArea {
         clicked => {
@@ -576,10 +579,10 @@ export component DanmakuSendLayer inherits FadeIn {
     }
 
     Sheet {
-        avail-height: root.height;
+        avail-height: root.height - root.kb;
         width: min(root.width, 450px);
         x: (root.width - self.width) / 2;
-        y: root.height - self.height;
+        y: max(0px, root.height - root.kb - self.height);
     }
 
     if DanmakuSend.picker-open: Picker {

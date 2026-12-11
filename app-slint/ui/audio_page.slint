@@ -1163,6 +1163,7 @@ export component AudioReplyPage inherits Rectangle {
 
             // 评论写操作的面板（#386）。
             ReplyWriteLayer {
+                owned: ReplyFeed.host == "audio";
                 width: body.width;
                 height: body.height;
             }

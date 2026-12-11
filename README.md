@@ -5,10 +5,11 @@
 
 <p>Rust 核心 + Slint 界面的 BiliBili 第三方客户端</p>
 
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-android-home.png" width="24%" alt="Android 首页" />
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-android-video.png" width="24%" alt="Android 播放页" />
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS 首页" />
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS 播放页" />
+<img src="assets/screenshots/kilikili-macos-home.png" width="49%" alt="macOS 首页" />
+<img src="assets/screenshots/kilikili-macos-video.png" width="49%" alt="macOS 播放页" />
+<br/>
+<img src="assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS 首页" />
+<img src="assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS 播放页" />
 
 </div>
 
@@ -22,7 +23,7 @@
 | iOS / iPadOS | 16.0 | arm64 |
 | macOS | 11 Big Sur | Apple Silicon / Intel |
 | Windows | 10（64 位） | x64 |
-| Linux | glibc 2.38+（实验性，未在真机上测试过） | x86_64 |
+| Linux | glibc 2.39+（实验性，未在真机上测试过） | x86_64 |
 
 只支持 64 位，32 位系统与 32 位 Android 机型（armeabi-v7a）不提供安装包。
 

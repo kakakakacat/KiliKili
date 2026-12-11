@@ -42,10 +42,10 @@
 
 ### 待填
 
-- [ ] Linux 的 glibc 下限：用候选 deb 的 `Depends: libc6 (>= …)` 填进 README 的「适配平台」表。
+- [x] Linux 的 glibc 下限：候选 deb（run 48732646091）`Depends: libc6 (>= 2.39)`，已填进 README。
   0.1 是 2.38；0.2 的 Linux 包在 self-hosted runner（cpu001）上打，下限可能不同。
 - [ ] 「已知问题」：回归跑完再填（#806）。
-- [ ] README 顶部截图换成 0.2 的手机与桌面实机截图（#806）。
+- [x] README 顶部截图换成 0.2 的手机与桌面实机截图（#806）：候选包在 macOS 与 iPhone 16 Pro Max 上实拍，匿名态。
 - [ ] **发版前把 release/0.2 的 README 合回 main**：Release 正文链接的是默认分支（main）的 README「安装」一节，main 上还没有这一节，不合回去链接就会落空。
 
 ### 最低系统版本
@@ -58,7 +58,7 @@
 | iOS | 16.0 | `app-slint/ios/project.yml` 的 `deploymentTarget`（与 `ios-build.sh` 同步） |
 | macOS | 11.0 | `app-slint/packaging/macos/Info.plist` 的 `LSMinimumSystemVersion`、`mac.yml` 的 `MACOSX_DEPLOYMENT_TARGET` |
 | Windows | 10 x64 | 只构建 x64 |
-| Linux | 待填 | 见上 |
+| Linux | glibc 2.39 | 候选 deb 的 `Depends: libc6 (>= 2.39)`（self-hosted runner 打包） |
 
 ### 版本号
 

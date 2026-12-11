@@ -5,10 +5,11 @@
 
 <p>A third-party BiliBili client with a Rust core and a Slint UI</p>
 
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-android-home.png" width="24%" alt="Android home" />
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-android-video.png" width="24%" alt="Android video" />
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS home" />
-<img src="https://raw.githubusercontent.com/kakakakacat/KiliKili/v0.1.0/assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS video" />
+<img src="assets/screenshots/kilikili-macos-home.png" width="49%" alt="macOS home" />
+<img src="assets/screenshots/kilikili-macos-video.png" width="49%" alt="macOS player" />
+<br/>
+<img src="assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS home" />
+<img src="assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS player" />
 
 </div>
 
@@ -22,7 +23,7 @@
 | iOS / iPadOS | 16.0 |
 | macOS | 11 Big Sur |
 | Windows | 10 (64-bit) |
-| Linux | glibc 2.38+ (experimental, never run on real hardware) |
+| Linux | glibc 2.39+ (experimental, never run on real hardware) |
 
 Every build except Android is unsigned, so you have to get past the OS warning first;
 see [Installing](#installing) below.

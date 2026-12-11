@@ -347,6 +347,7 @@ fn row(s: &State, r: &ReplyEntity, now: (i64, i64)) -> MyReplyRow {
                     .cached(&url)
                     .map(Image::from_rgba8)
                     .unwrap_or_default(),
+                gif: image_url::is_gif(&url),
                 url,
                 w: positive(p.img_width),
                 h: positive(p.img_height),

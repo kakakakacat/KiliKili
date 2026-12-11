@@ -867,6 +867,7 @@ fn block_rows(
                     };
                     ReplyPicture {
                         image: cached(&s.covers, &url),
+                        gif: bili_core::image_url::is_gif(&url),
                         url,
                         w: d(p.width),
                         h: d(p.height),

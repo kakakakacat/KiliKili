@@ -10,9 +10,9 @@
 //
 // 表情（#385）：正文片段里的表情由 `ReplyText` 行内摆图（见 reply_text.slint）。
 // 配图（#385）：九宫格缩略图，尺寸规则照基线 `ImageGridBuilder._calcGridInfo`。
-// 看大图页还没迁，先不能点开。
+// 点一张进看大图（#799，`image_viewer.slint`）。
 
-import { MediaImage, MediaViewport } from "media_image.slint";
+import { MediaAnimation, MediaImage, MediaViewport } from "media_image.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -21,13 +21,9 @@ import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ReplyWrite } from "reply_write.slint";
 import { Design, Motion } from "design.slint";
 
-export struct ReplyPicture {
-    image: image,
-    url: string,
-    // 原图像素尺寸，未知为 1（同基线 `ImageModel`）。
-    w: float,
-    h: float,
-}
+// 配图的结构搬到了看图层（#799），这里照旧转出，各页面的 import 不用改。
+import { ReplyPicture, ImageViewer } from "image_viewer.slint";
+export { ReplyPicture } from "image_viewer.slint";
 
 export struct ReplyPreview {
     text: [ReplyTextSpan],
@@ -115,6 +111,8 @@ export global ReplyFeed {
 export component PictureGrid inherits Rectangle {
     in property <MediaViewport> media-viewport;
     in property <[ReplyPicture]> pics;
+    // 点开看大图（#799）。留个口子给以后不该点开的场合。
+    in property <bool> viewable: true;
     property <length> gap: 5px;
     property <length> max-w: min(525px, root.width);
     property <int> n: pics.length;
@@ -148,6 +146,11 @@ export component PictureGrid inherits Rectangle {
         border-bottom-left-radius: n == 1 || (!has-down && row-start) ? radius : 0;
         border-bottom-right-radius: n == 1 || (!has-down && row-end) ? radius : 0;
         background: Theme.surface-container-highest;
+        // 按下反馈（设计稿 ②）：压暗 + 缩到 0.97，松手后从这一格放大进看图。
+        transform-scale-x: cell-touch.pressed ? 0.97 : 1;
+        transform-scale-y: cell-touch.pressed ? 0.97 : 1;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        animate transform-scale-x, transform-scale-y { duration: Motion.press; easing: ease-out; }
         MediaImage {
             viewport: root.media-viewport;
             url: p.url;
@@ -156,6 +159,40 @@ export component PictureGrid inherits Rectangle {
             still: p.image;
             image-fit: cover;
             vertical-alignment: long ? top : center;
+        }
+
+        if cell-touch.pressed: Rectangle {
+            background: #0000001F;
+        }
+
+        cell-touch := TouchArea {
+            enabled: root.viewable;
+            mouse-cursor: pointer;
+            clicked => {
+                ImageViewer.grid-x = root.absolute-position.x;
+                ImageViewer.grid-y = root.absolute-position.y;
+                ImageViewer.cell-w = root.cell-w;
+                ImageViewer.cell-h = root.cell-h;
+                ImageViewer.gap = root.gap;
+                ImageViewer.radius = root.radius;
+                ImageViewer.cols = root.n == 1 ? 1 : root.cols;
+                ImageViewer.show(root.pics, i);
+            }
+        }
+
+        // 「GIF」角标（#799 设计稿 ②）：提示点开能看完整动图。长图角标优先。
+        if p.gif && !long: Rectangle {
+            x: parent.width - self.width - 4px;
+            y: parent.height - self.height - 4px;
+            width: gif-label.preferred-width + 8px;
+            height: 16px;
+            border-radius: 3px;
+            background: #00000080;
+            gif-label := Text {
+                text: "GIF";
+                color: white;
+                font-size: 10px;
+            }
         }
 
         if long: Rectangle {
@@ -749,7 +786,10 @@ export component ReplyList inherits VerticalLayout {
 // 列表与页脚，自己滚、滚到底附近自己取下一页。详情页把它放进底部面板（手机，
 // 拖动跟手）或右侧侧栏（桌面），列表本身不管外壳。
 export component ReplyThreadBody inherits Flickable {
-    in property <MediaViewport> media-viewport;
+    // 动图只在视口内播放（#725）。它自己就是滚动容器，可见区就是自身；外壳
+    // （底部面板 / 侧栏）不必再传。以前留成 `in` 却没人给，宽高为 0，楼中楼
+    // 里的动图永远停在静帧（#799）。
+    property <MediaViewport> media-viewport: MediaAnimation.clip-area(root.visible, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
     content-height: col.preferred-height;
     changed content-y => {
         if -self.content-y + self.height + 240px >= self.content-height

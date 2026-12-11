@@ -60,5 +60,5 @@
     "reduced-motion": "所有时长取自 Motion，减弱动效时为 0"
   },
   "glass_tier": "Standard（半透明底 + 1px 亮边 + 淡投影）；不做背景模糊",
-  "verification": "本机 macOS 软件渲染出图：393×852 与 1440×900，浅 / 深；直播间测试房间未开播（画面区为空）；动效与真机未验证，见 RELEASE-VALIDATION SL51–SL55"
+  "verification": "本机 macOS 软件渲染出图：393×852 与 1440×900，浅 / 深；直播间测试房间未开播（画面区为空）；动效与真机未验证，见 RELEASE-VALIDATION SL54–SL58"
 }

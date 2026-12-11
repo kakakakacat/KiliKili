@@ -33,6 +33,8 @@ export { Audio, AudioRow } from "audio_page.slint";
 export { MediaAnimation } from "media_image.slint";
 export { ReplyTextSpan, ReplyTextRun, ReplyTextLayout, ReplyTextEngine } from "reply_text.slint";
 export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slint";
+import { ImageViewerLayer, ImageViewer } from "image_viewer.slint";
+export { ImageViewer, ViewerImage } from "image_viewer.slint";
 export { ReplyWrite, EmotePack, EmoteCell, ReportRow } from "reply_write.slint";
 import { DetailPage, DetailFeed, PartRow, OfflineRow, ShareAction } from "detail_page.slint";
 import { Nav } from "nav.slint";
@@ -635,6 +637,15 @@ export component AppWindow inherits Window {
         root.sync-soft-keyboard();
     }
 
+    // 看大图关掉后把焦点交回全局快捷键（#799）：看图层的 FocusScope 拆掉时
+    // Slint 不会把焦点还回来，之后的 Android 返回键没人接会直接退到桌面
+    //（同下面换页时的处理）。详情页上播放器的快捷键要再点一下播放器才回来。
+    property <bool> viewer-open: ImageViewer.open;
+    changed viewer-open => {
+        if !root.viewer-open {
+            keys.focus();
+        }
+    }
     changed page => {
         root.home-bars-receded = false;
         if root.nav-dir != 0 && !CoverZoom.armed && !(zoom-on && !zoom-back && prev-page == 5) {
@@ -887,7 +898,8 @@ export component AppWindow inherits Window {
         property <length> edge-dx: self.swiping ? max(0px, self.current-position.x - self.pressed-position.x) : 0px;
         // 开着时每次按下都会先压 100 ms 再交给下面（Slint 手势层的规矩，同
         // Flickable），所以桌面、首页这种退无可退的时候整层关掉。
-        enabled: Theme.touch && (page != 0 || Player.fullscreen);
+        // 看大图时整层关掉：左缘横滑归看图层翻页（#799）。
+        enabled: Theme.touch && (page != 0 || Player.fullscreen) && !ImageViewer.open;
         handle-swipe-right: self.pressed-position.x < 24px;
         swiped => {
             if self.current-position.x - self.pressed-position.x >= 72px {
@@ -2080,6 +2092,20 @@ export component AppWindow inherits Window {
         if AppUpdate.shown: AppUpdateLayer {
             width: 100%;
             height: 100%;
+        }
+
+        // 看大图（#799，src/image_viewer.rs）：盖住整窗，含安全区与侧滑时的
+        // 页面位移（这一层随页面树缩进 / 平移，这里反算回窗口原点）。轻提示
+        // （「已保存」）仍在它上面。
+        if ImageViewer.open: ImageViewerLayer {
+            x: -edge-back.x;
+            y: -edge-back.y;
+            width: root.width;
+            height: root.height;
+            inset-top: root.safe-area-insets.top;
+            inset-bottom: root.safe-area-insets.bottom;
+            inset-left: root.safe-area-insets.left;
+            inset-right: root.safe-area-insets.right;
         }
 
         // 轻提示在最上层（src/toast.rs）。

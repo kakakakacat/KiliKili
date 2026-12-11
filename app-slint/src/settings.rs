@@ -55,6 +55,8 @@
 //! WebDAV 是第 9 类（[`webdav`]，#626），关于是第 10 类（[`about`]，#627），两者
 //! 都不是设置项列表，各自一块界面，调试入口 `settings-webdav…`、`settings-about…`。
 //! 错误日志页是 [`logs`]（#628，页号 85），从关于页（#627）进，调试入口 `settings-logs…`。
+//! 问题反馈页是 [`feedback`]（#794，页号 131），从关于页与日志页进，调试入口
+//! `settings-feedback…`。
 //! 设置搜索：`settings-search` 打开搜索页，`settings-search=关键词` 打开并搜（之后
 //! 用 `settings-tap=n` 等点结果的第 n 行）。
 
@@ -65,6 +67,7 @@ mod dm;
 pub mod dm_block;
 mod dynamics;
 mod extra;
+pub mod feedback;
 pub mod font_pick;
 mod fs_sc;
 pub mod item;
@@ -378,6 +381,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     font_pick::install(app);
     display_mode::install(app);
     logs::install(app);
+    feedback::install(app);
     STATE.set(Some(State {
         window: app.as_weak(),
         store,
@@ -389,6 +393,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         dialog: Dialog::None,
         busy: false,
     }));
+    feedback::flush_queue();
 }
 
 /// 设置页以外的地方改一项设置（播放器上切弹幕开关，#620）。返回写没写进去。
@@ -1595,6 +1600,9 @@ pub fn debug_run(action: &str) -> bool {
     }
     if let Some(r) = arg("-logs") {
         return logs::debug_run(r);
+    }
+    if let Some(r) = arg("-feedback") {
+        return feedback::debug_run(r);
     }
     if rest.is_empty() {
         if let Some(app) = window() {

@@ -133,7 +133,8 @@ pub fn install(app: &AppWindow) {
         0 => open_url(SOURCE_CODE_URL),
         1 => open_url(UPSTREAM_URL),
         2 => open_url(&format!("{SOURCE_CODE_URL}/blob/main/LICENSE")),
-        3 => open_url(&format!("{SOURCE_CODE_URL}/issues")),
+        // 问题反馈（#794）：原先打开仓库的 issues 页，现在进应用内反馈页。
+        3 => super::feedback::open(),
         _ => {}
     });
     ui.on_link_verify(link_verify);

@@ -5,7 +5,7 @@
 //!   新的在前，可展开看错误详情与堆栈（本应用自己的帧加粗），可复制单条。
 //! - 右上角菜单：「引发错误」（只调试构建，同基线 kDebugMode：每 3.5 秒记一条
 //!   `Manual`，记满 4 条后刷新列表）、「开启 / 关闭日志」（写设置 `enableLog`，
-//!   提示重启生效）、「复制日志」、「错误反馈」（浏览器打开仓库的 issues 页）、
+//!   提示重启生效）、「复制日志」、「错误反馈」（进应用内反馈页，#794）、
 //!   「清空日志」（成功才提示「已清空」并清掉列表）。
 //! - 读、解析、报告文本、信息卡的分段与「哪一帧算本应用的」都在
 //!   `bili_store::error_log`；文件与开关在 [`crate::error_log`]。
@@ -224,13 +224,9 @@ fn toggle_log() {
     });
 }
 
-/// 「错误反馈」：浏览器打开仓库的 issues 页（基线 `${Constants.sourceCodeUrl}/issues`）。
+/// 「错误反馈」：进应用内反馈页（#794；原先浏览器打开仓库的 issues 页）。
 fn feedback() {
-    let url = format!("{}/issues", bili_domain::app_update::SOURCE_CODE_URL);
-    if let Err(e) = webbrowser::open(&url) {
-        eprintln!("[logs] 打开 {url} 失败：{e}");
-        toast("打开失败");
-    }
+    super::feedback::open();
 }
 
 fn clear() {

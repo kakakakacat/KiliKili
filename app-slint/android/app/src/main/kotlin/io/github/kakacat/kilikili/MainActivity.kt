@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.graphics.PixelFormat
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -17,10 +18,17 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Log
 import android.util.Rational
+import android.view.Choreographer
+import android.view.Gravity
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -49,6 +57,9 @@ class MainActivity : NativeActivity() {
     private external fun nativePipChanged(inPip: Boolean)
     private external fun nativeOpenUrl(url: String)
     private external fun nativeSystemVolumeChanged(volume: Float)
+    private external fun nativeVideoSurfaceCreated(surface: android.view.Surface)
+    private external fun nativeVideoSurfaceDestroyed()
+    private external fun nativeVideoLayerPlaced(seq: Long)
 
     // ---------------------------------------------------------------- 系统音量（#757 第 8 项）
     //
@@ -83,6 +94,13 @@ class MainActivity : NativeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 视频图层（ADR-017，#784）：视频画在窗口**下方**的 SurfaceView 上，Slint 在
+        // 播放区挖一个透明的洞。NativeActivity 默认把窗口设成 RGB_565，没有 alpha，
+        // 洞透不出东西。只在 API 26 起改：更早的机器没有 AHardwareBuffer，Rust 那边
+        // 整段走「回调内」（`player/egl_android.rs`），窗口保持不透明。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.setFormat(PixelFormat.TRANSLUCENT)
+        }
         contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
     }
 
@@ -376,6 +394,77 @@ class MainActivity : NativeActivity() {
     override fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(inPip, config)
         nativePipChanged(inPip)
+    }
+
+    // ------------------------------------------------------------ 视频图层（ADR-017，#784）
+    //
+    // 一个 SurfaceView 加在 DecorView 上（不用 addContentView：那的原点是内容区，
+    // spike 实测下移 160 px，与 Slint 报的窗口物理像素对不上）。框架把它的表面放在
+    // 窗口缓冲层的相对下方，Rust 的渲染线程拿它的 Surface 建 EGL 表面画视频。
+    // 走不通、别再试的两条挂法记在 `docs/m0/spikes/2026-12-10-render-layer-spike.md`。
+
+    private var videoView: SurfaceView? = null
+
+    private val videoCallback = object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) {
+            nativeVideoSurfaceCreated(holder.surface)
+        }
+
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+
+        // 返回之后就不许再往这个表面画：Rust 那边等渲染线程放手（最多 500 ms）才返回。
+        override fun surfaceDestroyed(holder: SurfaceHolder) {
+            nativeVideoSurfaceDestroyed()
+        }
+    }
+
+    /// Rust 在 Slint 线程上调：把视频 SurfaceView 挪到 (x, y, w, h)（窗口物理像素），
+    /// 缓冲尺寸也是 w × h。挪好之后回 `nativeVideoLayerPlaced(seq)`。
+    fun setVideoLayer(seq: Long, x: Int, y: Int, w: Int, h: Int) {
+        runOnUiThread {
+            val params = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.START).apply {
+                leftMargin = x
+                topMargin = y
+            }
+            val view = videoView ?: SurfaceView(this).also {
+                it.holder.setFormat(PixelFormat.OPAQUE)
+                it.holder.addCallback(videoCallback)
+                // 下标 0：排在 DecorView 其余子视图之前，不挡 NativeActivity 自己的视图。
+                (window.decorView as ViewGroup).addView(it, 0, params)
+                videoView = it
+            }
+            view.layoutParams = params
+            view.holder.setFixedSize(w, h)
+            view.visibility = View.VISIBLE
+            notifyPlaced(view, seq)
+        }
+    }
+
+    /// 播放器关了：收起来（表面随之销毁）。
+    fun hideVideoLayer() {
+        runOnUiThread { videoView?.visibility = View.GONE }
+    }
+
+    // SurfaceView 在下一次布局 / 预绘制时才把新位置交给系统合成器；等那之后再过
+    // 一帧才报「已就位」，Rust 再在上面出够帧才挖洞。预绘制可能不来（NativeActivity
+    // 接管了窗口表面，视图树不画），100 ms 兜底。
+    private fun notifyPlaced(view: View, seq: Long) {
+        var done = false
+        val report = {
+            if (!done) {
+                done = true
+                Choreographer.getInstance().postFrameCallback { nativeVideoLayerPlaced(seq) }
+            }
+        }
+        val observer = view.viewTreeObserver
+        observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (observer.isAlive) observer.removeOnPreDrawListener(this)
+                report()
+                return true
+            }
+        })
+        view.postDelayed({ report() }, 100)
     }
 
     // ------------------------------------------------------------ 外部链接

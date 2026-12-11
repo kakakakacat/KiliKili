@@ -22,7 +22,7 @@ use player_interp::{
     Decision, DirectReason, Event, Interpolator, Plan, Presented, Setting, Status,
 };
 
-use super::mpv::{MpvPlayer, MpvRender};
+use super::mpv::{MpvCore, MpvRender};
 use super::sys::frame_info;
 
 /// 本地存储里的键。取值是 `Setting::key`。
@@ -123,7 +123,7 @@ impl InterpHost {
         started
     }
 
-    pub(super) fn on_event(&mut self, event: Event, player: Option<&MpvPlayer>) {
+    pub(super) fn on_event(&mut self, event: Event, player: Option<&MpvCore>) {
         match event {
             Event::Background => self.background = true,
             Event::Foreground => self.background = false,
@@ -208,7 +208,7 @@ impl InterpHost {
     }
 
     /// 每个 vsync 开头：喂 mpv 读数、定这一帧走哪条路。
-    pub(super) fn begin(&mut self, player: &MpvPlayer) -> Plan {
+    pub(super) fn begin(&mut self, player: &MpvCore) -> Plan {
         // iOS 由 display link 定节奏（见 `tick_pending`）；它停着（不在插帧）
         // 时没有 tick，每次重画照常算。
         let paced = cfg!(target_os = "ios") && self.wants_vsync();
@@ -301,7 +301,7 @@ impl InterpHost {
     }
 
     /// 每个 vsync 结尾：把这一帧插帧段的耗时交给回退控制器，延迟变了就设给 mpv。
-    pub(super) fn end(&mut self, cost: Duration, player: &MpvPlayer) {
+    pub(super) fn end(&mut self, cost: Duration, player: &MpvCore) {
         if !self.repeat {
             self.engine
                 .end_vsync(i64::try_from(cost.as_micros()).unwrap_or(i64::MAX));
@@ -321,7 +321,7 @@ impl InterpHost {
     }
 }
 
-fn apply_delay(player: &MpvPlayer, delay_us: i64) {
+fn apply_delay(player: &MpvCore, delay_us: i64) {
     if let Err(e) = player.set_audio_delay(delay_us) {
         eprintln!("[player] 设 audio-delay 失败：{e}");
     }

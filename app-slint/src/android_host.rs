@@ -704,6 +704,67 @@ pub fn set_pip_source(size: Option<(u32, u32)>) {
     }
 }
 
+// ------------------------------------------------------ 视频图层（ADR-017，#784）
+
+/// 把视频 SurfaceView 挪到第 `seq` 次请求的位置（窗口物理像素 x, y, 宽, 高；
+/// 宽高也是它的缓冲尺寸）。Java 那边布局完成后回 `nativeVideoLayerPlaced`。
+pub fn set_video_layer(seq: u64, [x, y, w, h]: [i32; 4]) {
+    let args = [
+        JValue::Long(i64::try_from(seq).unwrap_or(i64::MAX)),
+        JValue::Int(x),
+        JValue::Int(y),
+        JValue::Int(w),
+        JValue::Int(h),
+    ];
+    if let Err(e) = call_activity("setVideoLayer", "(JIIII)V", &args) {
+        eprintln!("[player] 挪视频图层失败：{e}");
+    }
+}
+
+/// 播放器关了：收起视频 SurfaceView（表面随之销毁）。
+pub fn hide_video_layer() {
+    if let Err(e) = call_activity("hideVideoLayer", "()V", &[]) {
+        eprintln!("[player] 收视频图层失败：{e}");
+    }
+}
+
+/// `MainActivity` 视频 SurfaceView 的 `surfaceCreated`（Java UI 线程）。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativeVideoSurfaceCreated(
+    env: JNIEnv,
+    _activity: JObject,
+    surface: JObject,
+) {
+    // SAFETY: env 与 surface 是这次 JNI 调用传进来的；窗口的所有权随即交出。
+    unsafe {
+        let window =
+            crate::player::window_from_surface(env.get_raw().cast(), surface.as_raw().cast());
+        crate::player::surface_created(window);
+    }
+}
+
+/// `surfaceDestroyed`（Java UI 线程）：等渲染线程放掉表面才返回。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativeVideoSurfaceDestroyed(
+    _env: JNIEnv,
+    _activity: JObject,
+) {
+    crate::player::surface_destroyed();
+}
+
+/// SurfaceView 已挪到第 `seq` 次请求的位置（Java UI 线程）。
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_kakacat_kilikili_MainActivity_nativeVideoLayerPlaced(
+    _env: JNIEnv,
+    _activity: JObject,
+    seq: jni::sys::jlong,
+) {
+    crate::player::layer_placed(u64::try_from(seq).unwrap_or(0));
+}
+
 /// 启动时带进来的链接（只给一次）。
 pub fn take_launch_url() -> Option<String> {
     with_env(|env, activity| {

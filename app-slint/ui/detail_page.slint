@@ -633,17 +633,19 @@ component PlayerSlot inherits Rectangle {
     in property <length> limit: 9999px;
     in property <length> radius: 0px;
     height: min(limit, DetailFeed.vertical ? self.width * 16 / 9 : self.width * 9 / 16);
-    background: Design.matte;
+    // 视频图层挖洞时（ADR-017）占位垫在播放器正下方，不能画。
+    background: Player.hole ? transparent : Design.matte;
     border-radius: radius;
     clip: true;
     Image {
+        visible: !Player.hole;
         source: DetailFeed.cover;
         image-fit: DetailFeed.vertical ? contain : cover;
         width: parent.width;
         height: parent.height;
     }
 
-    if DetailFeed.duration != "": Rectangle {
+    if DetailFeed.duration != "" && !Player.hole: Rectangle {
         // 封面上的标签一律靠角、离边 6px（#378），与卡片一致。
         x: parent.width - self.width - 6px;
         y: parent.height - self.height - 6px;
@@ -1800,7 +1802,8 @@ export component DetailPage inherits Rectangle {
             //
             // 桌面稿：左右留边 32、两栏间距 24，播放器离顶栏 16、圆角 12。
             HorizontalLayout {
-                visible: DetailFeed.phase == FeedPhase.ready && wide;
+                // 全屏挖洞时（ADR-017）整页都在播放器下面。
+                visible: DetailFeed.phase == FeedPhase.ready && wide && !(Player.hole && Player.fullscreen);
                 width: body.width;
                 height: body.height;
                 padding-left: 32px;
@@ -1923,117 +1926,131 @@ export component DetailPage inherits Rectangle {
                 }
             }
 
-            // 手机稿：播放器通栏，下面左右留边 16。
-            narrow-swipe := TabPager {
-                visible: DetailFeed.phase == FeedPhase.ready && !wide;
-                yields(x, y) => {
-                    return root.strip-zone(3, x, y);
-                }
+            // 视频图层挖洞时（ADR-017）播放器下面不能有东西：正文滚到播放器底下的
+            // 那一段（竖屏固定在顶部的播放器、全屏）整段裁掉。正文自己的坐标不动
+            // （外层下移多少、里层上移多少），挖洞开关时不重新排版。
+            Rectangle {
+                property <length> cut: !Player.hole ? 0px : Player.fullscreen ? body.height
+                    : root.portrait-player ? narrow-fold.current-height : 0px;
+                x: 0px;
+                y: self.cut;
                 width: body.width;
-                height: body.height;
-                available: root.can-swipe && !root.wide;
-                current: root.tab;
-                count: 2;
-                select(i) => { root.tab = i; }
-                PullToRefresh {
-                    available: root.tab == 1;
-                    edge-offset: narrow-slot.height;
-                    at-top: single.content-y >= -0.5px;
-                    refreshing: ReplyFeed.phase == FeedPhase.loading;
-                    refresh => { ReplyFeed.refresh(); }
-                    single := ScrollView {
-                        width: narrow-swipe.width;
-                        height: narrow-swipe.height;
-                        content-height: single-content.preferred-height;
-                        single-content := VerticalLayout {
-                            width: single.width;
-                            alignment: start;
-                            narrow-slot := PlayerSlot {
-                                // 竖屏视频也给下方正文留出拖动入口，比例沿用基线。
-                                limit: root.portrait-layout ? min(max(root.width, root.height * 0.65),
-                                    max(narrow-swipe.height - root.compact-player-height, self.width * 9 / 16)) : 9999px;
-                            }
-
-                            intro-col := VerticalLayout {
-                                padding-left: 16px;
-                                padding-right: 16px;
-                                padding-top: 12px;
-                                spacing: 12px;
-                                // 手机：UP 主一行在上、标题在下占满整行（#757 第 13 项，
-                                // 所有者要求，与设计稿的先标题后 UP 主相反）。两者合一张
-                                // 玻璃卡片，快捷操作另一张（#769 概念稿）。
-                                GlassCard {
-                                    UpInfo {
-                                        compact: true;
-                                    }
-
-                                    TitleBlock {
-                                        compact: true;
-                                        expand <=> root.expand;
-                                    }
+                height: max(0px, body.height - self.cut);
+                clip: self.cut > 0px;
+                // 手机稿：播放器通栏，下面左右留边 16。
+                narrow-swipe := TabPager {
+                    visible: DetailFeed.phase == FeedPhase.ready && !wide;
+                    x: 0px;
+                    y: -parent.y;
+                    yields(x, y) => {
+                        return root.strip-zone(3, x, y);
+                    }
+                    width: body.width;
+                    height: body.height;
+                    available: root.can-swipe && !root.wide;
+                    current: root.tab;
+                    count: 2;
+                    select(i) => { root.tab = i; }
+                    PullToRefresh {
+                        available: root.tab == 1;
+                        edge-offset: narrow-slot.height;
+                        at-top: single.content-y >= -0.5px;
+                        refreshing: ReplyFeed.phase == FeedPhase.loading;
+                        refresh => { ReplyFeed.refresh(); }
+                        single := ScrollView {
+                            width: narrow-swipe.width;
+                            height: narrow-swipe.height;
+                            content-height: single-content.preferred-height;
+                            single-content := VerticalLayout {
+                                width: single.width;
+                                alignment: start;
+                                narrow-slot := PlayerSlot {
+                                    // 竖屏视频也给下方正文留出拖动入口，比例沿用基线。
+                                    limit: root.portrait-layout ? min(max(root.width, root.height * 0.65),
+                                        max(narrow-swipe.height - root.compact-player-height, self.width * 9 / 16)) : 9999px;
                                 }
 
-                                GlassCard {
-                                    pad: 4px;
-                                    // 每项最宽 64（取自里面的竖排），放进卡片后不再被
-                                    // 拉开，改成均分留白。
-                                    QuickActions {
-                                        alignment: space-around;
-                                    }
-                                }
+                                intro-col := VerticalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 12px;
+                                    spacing: 12px;
+                                    // 手机：UP 主一行在上、标题在下占满整行（#757 第 13 项，
+                                    // 所有者要求，与设计稿的先标题后 UP 主相反）。两者合一张
+                                    // 玻璃卡片，快捷操作另一张（#769 概念稿）。
+                                    GlassCard {
+                                        UpInfo {
+                                            compact: true;
+                                        }
 
-                                if DetailFeed.parts.length > 1: PartsStrip {
-                                    zone: 5;
-                                }
-
-                                narrow-tab-anchor := Rectangle { height: 45px; }
-
-                                if DetailFeed.offline: OfflineList { }
-                                if !DetailFeed.offline: TabPane {
-                                    offset: narrow-swipe.active-offset;
-                                    if root.tab == 0: Intro {
-                                        padding-bottom: 20px;
-                                        zone-base: 3;
-                                        expand <=> root.expand;
-                                    }
-                                    if root.tab == 0 && DetailFeed.show-related: VerticalLayout {
-                                        padding-bottom: 32px;
-                                        GlassCard {
-                                            RelatedList {
-                                                compact: true;
-                                                padding-bottom: 0px;
-                                            }
+                                        TitleBlock {
+                                            compact: true;
+                                            expand <=> root.expand;
                                         }
                                     }
-                                    if root.tab == 1 && !wide: ReplyList { host: "video"; thread-inline: false; show-compose: !Theme.touch; media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
-                                    // 给底部浮动输入条让位（手机档，#769）。
-                                    if root.tab == 1 && !wide && Theme.touch: Rectangle { height: 72px; }
+
+                                    GlassCard {
+                                        pad: 4px;
+                                        // 每项最宽 64（取自里面的竖排），放进卡片后不再被
+                                        // 拉开，改成均分留白。
+                                        QuickActions {
+                                            alignment: space-around;
+                                        }
+                                    }
+
+                                    if DetailFeed.parts.length > 1: PartsStrip {
+                                        zone: 5;
+                                    }
+
+                                    narrow-tab-anchor := Rectangle { height: 45px; }
+
+                                    if DetailFeed.offline: OfflineList { }
+                                    if !DetailFeed.offline: TabPane {
+                                        offset: narrow-swipe.active-offset;
+                                        if root.tab == 0: Intro {
+                                            padding-bottom: 20px;
+                                            zone-base: 3;
+                                            expand <=> root.expand;
+                                        }
+                                        if root.tab == 0 && DetailFeed.show-related: VerticalLayout {
+                                            padding-bottom: 32px;
+                                            GlassCard {
+                                                RelatedList {
+                                                    compact: true;
+                                                    padding-bottom: 0px;
+                                                }
+                                            }
+                                        }
+                                        if root.tab == 1 && !wide: ReplyList { host: "video"; thread-inline: false; show-compose: !Theme.touch; media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
+                                        // 给底部浮动输入条让位（手机档，#769）。
+                                        if root.tab == 1 && !wide && Theme.touch: Rectangle { height: 72px; }
+                                    }
                                 }
                             }
-                        }
 
-                        PinnedHeader {
-                            width: single-content.width;
-                            height: narrow-tab-anchor.height;
-                            anchor-y: intro-col.y + narrow-tab-anchor.y;
-                            top-inset: root.portrait-player ? narrow-fold.current-height : 0px;
-                            content-y: single.content-y;
-                            background: Design.canvas-bar;
-                            Tabs {
-                                x: intro-col.x + narrow-tab-anchor.x;
-                                width: narrow-tab-anchor.width;
-                                compact: true;
-                                position: narrow-swipe.position;
-                                current <=> root.tab;
+                            PinnedHeader {
+                                width: single-content.width;
+                                height: narrow-tab-anchor.height;
+                                anchor-y: intro-col.y + narrow-tab-anchor.y;
+                                top-inset: root.portrait-player ? narrow-fold.current-height : 0px;
+                                content-y: single.content-y;
+                                background: Design.canvas-bar;
+                                Tabs {
+                                    x: intro-col.x + narrow-tab-anchor.x;
+                                    width: narrow-tab-anchor.width;
+                                    compact: true;
+                                    position: narrow-swipe.position;
+                                    current <=> root.tab;
+                                }
                             }
-                        }
 
-                        changed content-y => {
-                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
-                        }
-                        changed content-height => {
-                            root.follow-restore();
-                            root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                            changed content-y => {
+                                root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                            }
+                            changed content-height => {
+                                root.follow-restore();
+                                root.maybe-more(self.content-y, self.visible-height, self.content-height);
+                            }
                         }
                     }
                 }
@@ -2059,6 +2076,10 @@ export component DetailPage inherits Rectangle {
                 height: Player.fullscreen ? body.height : root.portrait-player ? narrow-fold.current-height
                     : (wide ? wide-slot.height : narrow-slot.height);
                 surface-height: root.portrait-player && !Player.fullscreen ? narrow-slot.height : self.height;
+                // 视频图层（ADR-017）：全屏与竖屏固定在顶部时，播放器下面的东西（占位、
+                // 滚上去的正文）在挖洞时都不画（见上面正文外那层裁切、`PlayerSlot`）。
+                // 宽屏跟着占位滚动、带圆角，不挖。
+                layer-ok: Player.fullscreen || root.portrait-player;
                 // 桌面播放器的圆角与占位一致（#769 起统一用 `Design.media-radius`）。
                 border-radius: Player.fullscreen || !wide ? 0px : Design.media-radius;
                 clip: true;

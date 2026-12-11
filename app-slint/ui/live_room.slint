@@ -773,7 +773,8 @@ component ChatPanel inherits Rectangle {
 export component LiveRoomPage inherits Rectangle {
     callback back();
     // #808（所有者 2026-12-11：直播间跟随主题）：非全屏时铺 Canvas，全屏仍是黑底。
-    background: Player.fullscreen ? black : Design.canvas;
+    // 全屏挖洞时（ADR-017）播放器铺满整页，底色不能再垫在下面。
+    background: Player.hole ? transparent : Player.fullscreen ? black : Design.canvas;
 
     property <bool> fs: Player.fullscreen;
     // 基线判的是屏幕方向（`size.isPortrait`），不是房间方向。
@@ -809,7 +810,10 @@ export component LiveRoomPage inherits Rectangle {
         y: root.video-y;
         width: root.video-width;
         height: root.video-height;
-        background: landscape && !fs ? transparent : black;
+        background: Player.hole || (landscape && !fs) ? transparent : black;
+        // 视频图层（ADR-017）只在全屏时用：非全屏时页面底色与主播背景图垫在
+        // 播放区下面。
+        layer-ok: fs;
     }
 
     // ---- 全屏醒目留言浮层（#568，基线 `fsSC`：左下角距边 25、宽按设置（默认

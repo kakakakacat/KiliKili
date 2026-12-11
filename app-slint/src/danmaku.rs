@@ -112,7 +112,22 @@ pub fn set_rules(rules: FilterRules) {
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.with(|cell| {
         let mut guard = cell.try_borrow_mut().ok()?;
-        guard.as_mut().map(f)
+        let s = guard.as_mut()?;
+        let result = f(s);
+        // Android 渲染线程（ADR-017）每个 vsync 自己外推时钟，状态一变就把快照
+        // 交过去；没装交接处时是空操作。放在这一个入口，免得漏掉哪一处改动。
+        crate::danmaku_overlay::publish_feed(feed_of(s));
+        Some(result)
+    })
+}
+
+fn feed_of(s: &State) -> Option<crate::danmaku_overlay::Feed> {
+    s.enabled.then(|| crate::danmaku_overlay::Feed {
+        items: Arc::clone(&s.items),
+        style: s.style,
+        clock: s.clock,
+        revision: s.revision,
+        view_height: s.view.1,
     })
 }
 

@@ -172,36 +172,41 @@ impl Output for VideoSurface {
 }
 
 impl VideoSurface {
-    /// mpv 与插帧的 GPU 侧都会改 framebuffer、viewport、纹理绑定，而且画完
-    /// 不还原；femtovg 接着画 UI 时假定它们没被动过。Android 的 Skia 还缓存着
-    /// 更多状态，见 [`SkiaState`]。
     fn with_saved_state<R>(&self, f: impl FnOnce(&glow::Context) -> R) -> R {
-        let gl = &self.gl;
-        // SAFETY: 渲染回调期间上下文 current；只读写绑定点与视口。
-        unsafe {
-            #[cfg(target_os = "android")]
-            let skia_state = SkiaState::save(gl);
-            let saved_draw = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
-            let saved_read = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
-            let saved_texture = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
-            let mut saved_viewport = [0i32; 4];
-            gl.get_parameter_i32_slice(glow::VIEWPORT, &mut saved_viewport);
+        with_slint_state(&self.gl, f)
+    }
+}
 
-            let result = f(gl);
+/// 在 Slint 的渲染回调里跑 `f`，跑完把 GL 状态还原。mpv 与插帧的 GPU 侧都会改
+/// framebuffer、viewport、纹理绑定，而且画完不还原；femtovg 接着画 UI 时假定
+/// 它们没被动过。Android 的 Skia 还缓存着更多状态，见 [`SkiaState`]。渲染线程
+/// 的共享缓冲（`render_thread::Importer`）往 Slint 的上下文里建纹理、挖洞时
+/// 也走这里。
+pub(super) fn with_slint_state<R>(gl: &glow::Context, f: impl FnOnce(&glow::Context) -> R) -> R {
+    // SAFETY: 渲染回调期间上下文 current；只读写绑定点与视口。
+    unsafe {
+        #[cfg(target_os = "android")]
+        let skia_state = SkiaState::save(gl);
+        let saved_draw = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
+        let saved_read = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
+        let saved_texture = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
+        let mut saved_viewport = [0i32; 4];
+        gl.get_parameter_i32_slice(glow::VIEWPORT, &mut saved_viewport);
 
-            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, native_fbo(saved_draw));
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, native_fbo(saved_read));
-            gl.bind_texture(glow::TEXTURE_2D, native_texture(saved_texture));
-            gl.viewport(
-                saved_viewport[0],
-                saved_viewport[1],
-                saved_viewport[2],
-                saved_viewport[3],
-            );
-            #[cfg(target_os = "android")]
-            skia_state.restore(gl);
-            result
-        }
+        let result = f(gl);
+
+        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, native_fbo(saved_draw));
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, native_fbo(saved_read));
+        gl.bind_texture(glow::TEXTURE_2D, native_texture(saved_texture));
+        gl.viewport(
+            saved_viewport[0],
+            saved_viewport[1],
+            saved_viewport[2],
+            saved_viewport[3],
+        );
+        #[cfg(target_os = "android")]
+        skia_state.restore(gl);
+        result
     }
 }
 

@@ -100,17 +100,21 @@ A1 与 A2 的渲染线程是同一套代码；A1 的价值是作为 A2 不能用
   EAGLContext 上画 IOSurface（`gl_ios.rs`），渲染线程把它连同插帧、弹幕一起搬走即可；
   显示层用 `CAMetalLayer`（CADisplayLink 驱动）或现成的 `AVSampleBufferDisplayLayer`
   （画中画已经在喂它），spike 里二选一。
-- **Android 共享缓冲**：AHardwareBuffer（API 26+；24–25 在动时退回「回调内」）池 + EGLImage，两个上下文之间用
-  `EGL_ANDROID_native_fence_sync` 同步；Slint 侧用 `BorrowedOpenGLTextureBuilder` 包。
+- **Android 共享缓冲**：AHardwareBuffer（API 26+）池 + EGLImage，Slint 侧用 `BorrowedOpenGLTextureBuilder` 包。
+  实现时改定（2026-12-11，见下文「实现」）：API 24–25 **整段会话**走「回调内」，不是只在动时；同步用
+  `EGL_KHR_fence_sync`（同一显示上的同步对象跨上下文可等），不用 native fence fd。
 - **切换**：先让新输出出第一帧，再撤旧输出（图层的第一帧以 `ASurfaceTransaction_setOnComplete`
-  / `CATransaction` 完成回调为准），同一帧内容在同一位置，允许重叠一帧、不许黑一帧。
+  / `CATransaction` 完成回调为准），同一帧内容在同一位置，允许重叠一帧、不许黑一帧。Android 用的是
+  SurfaceView，拿不到前者，改为「Java 报 SurfaceView 已就位 + 缓冲尺寸对上 + 之后又上屏 2 帧」（见「实现」）。
 - 位置稳定的判定是宿主规则（布局状态），但「哪些场景必须回退」写成一张表放在
   `player::pipeline` 的模块文档里，便于核对。
 
 ## 决策四：Slint 一侧挖洞
 
 - 图层模式下播放区的 `Image` 不画，换成透明；窗口背景改由「挖了一个洞的不透明底」
-  提供（四块矩形围住播放区），不靠整窗透明——否则所有没画背景的区域都会透出桌面。
+  提供，不靠整窗透明——否则所有没画背景的区域都会透出桌面。实现时改定：不用四块矩形，
+  而是在 `BeforeRendering` 里把播放区清成透明（Skia 先用窗口底色清屏、再调这个回调；
+  Android 上不做局部重画），见「实现」。
 - 控制层、手势、字幕设置、发弹幕面板照旧在 Slint 里，位于图层之上，命中测试不变。
 - 窗口半透明的前提要验：Android 上 Skia 的 EGL 配置会优先选带 alpha 的
   （`i-slint-renderer-skia` 1.19.1 `opengl_surface.rs` 的 reduce），但窗口格式要
@@ -144,6 +148,34 @@ spike 在 `spikes/slint-mpv --features layer`，记录见
 原线「p95 ≤ 目标 × 1.5」把设备本身的 GPU 余量也算了进来（这台低端机开着 Anime4K 时空闲就不过），
 量不出本 ADR 关心的「UI 线程对视频的影响」。按新线：直通、插帧 60、Anime4K + 插帧三轮都过
 （繁忙 p95 33.4 ms ≤ 空闲 p95 17.6 / 16.9 / 33.5 ms + 16.7 ms）。
+
+## 实现（步骤 3，Android，2026-12-11）
+
+代码：`app-slint/src/player/render_thread.rs`（渲染线程与两种输出）、`egl_android.rs`（运行时 dlsym 的
+EGL / NDK 符号）、`layer.rs`（UI 线程这一侧：图层还是共享缓冲、挖洞），Java 半边在 `MainActivity.kt`。
+场景与输出的对照表在 `player/pipeline.rs` 模块文档。与上面几条决策的草稿不同、或草稿没写到的：
+
+- **每帧都先画进 AHardwareBuffer**（三块轮换），图层模式再把同一块 blit 到 SurfaceView 的 EGL 表面。
+  多一次整块 blit，换来两种输出共用一条出帧路径：播放器一动，UI 线程当帧就能拿最新那块贴上，切回
+  共享缓冲不用等渲染线程。性能影响未量（AGENTS.md §5），留给性能那一轮。
+- **API 24–25 整段走「回调内」**：mpv 的 render context 绑在建它的 GL 上下文上，不能在动的时候临时搬回
+  UI 线程。判据就是运行时找不找得到 `AHardwareBuffer_allocate` 与那几个 EGL 扩展；`MainActivity` 只在
+  API 26 起把窗口改成半透明，更早的机器窗口保持不透明。
+- **位置稳定的判定**：`VideoPlayer` 用 change handler 报播放区位置（Slint 在 `draw_contents` 开头先跑
+  change handler、再调 `BeforeRendering`，所以这一帧的位置在这一帧画之前就到了）。位置一变当帧回到
+  共享缓冲；连续 200 ms 不变、且宿主页面声明能挖洞（`VideoPlayer.layer-ok`）才请求图层。
+- **挖洞**：`BeforeRendering` 里剪裁 + `glClear` 成透明。垫在播放器下面的元素看 `Player.hole` 不画：
+  `VideoPlayer` 的黑底、详情页的 `PlayerSlot`、详情页正文滚到播放器下面的那段（外面套一层裁切）、直播间
+  全屏时的页面底色。目前声明能挖洞的只有：全屏、竖屏详情页固定在顶部的播放器、直播间全屏。圆角播放区
+  不挖（洞是直角矩形）。
+- **渲染线程**不再轮询：`ALooper` + `AChoreographer`，只在有活（mpv 新帧、插帧、弹幕在动、图层待就绪）
+  时才挂下一次帧回调；`THREAD_PRIORITY_DISPLAY` 提优先级（spike 里 UI 繁忙时偶尔丢一帧的一条缓解）。
+- **mpv 实例的销毁顺序**：`MpvCore` 由 `MpvPlayer` 与 `MpvRender` 各持一份 `Arc`，最后一份放掉时才
+  `mpv_terminate_destroy`，render context 一定先放——UI 线程丢掉播放器时不用等渲染线程。
+- **弹幕**：弹幕宿主每次改状态都把快照（条目、样式、时钟）交给渲染线程（`danmaku_overlay::Feed`），
+  渲染线程每个 vsync 自己外推时钟。
+- **已知差异**：图层模式下 `Window::take_snapshot`（反馈截图）截不到视频；刷新率请求仍挂在 Slint 的
+  窗口上，没给 SurfaceView 单独请求（未验证系统是否按它选刷新率）。
 
 ## 不做的事
 

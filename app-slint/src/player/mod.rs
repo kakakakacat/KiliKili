@@ -6,6 +6,7 @@
 //!   `spikes/slint-mpv` 收来）；
 //! - `gl`：把 mpv 画进一张纹理，交给 Slint 当 `Image`（iOS 是 `gl_ios.rs`：
 //!   mpv 画进 IOSurface、零拷贝交给 Slint 的 wgpu，#449）；
+//! - `gl_sync`：替 libmpv 0.41 删它每帧漏掉的 `GLsync`（#797）；
 //! - `fetch`：取详情 / 取流（`bili_api`）；
 //! - `interp`：插帧（#219）的宿主部分，规则在 `player_interp`；
 //! - `danmaku_gl`：弹幕画进视频纹理（#789），条目与时钟在 `crate::danmaku`；
@@ -28,6 +29,7 @@ mod gl;
 #[cfg(target_os = "ios")]
 #[path = "gl_ios.rs"]
 mod gl;
+mod gl_sync;
 mod interp;
 mod mpv;
 pub mod shutdown;

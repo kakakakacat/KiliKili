@@ -783,6 +783,10 @@ unsafe extern "C" fn get_proc_address(_ctx: *mut c_void, name: *const c_char) ->
     let loader = unsafe { *holder.cast::<LoaderRef<'_>>() };
     // SAFETY: mpv 传来的是以 NUL 结尾的函数名。
     let name = unsafe { std::ffi::CStr::from_ptr(name) };
+    // mpv 0.41 每帧漏一个 GLsync（#797），同步对象的三个函数换成替身。
+    if let Some(shim) = super::gl_sync::intercept(name, loader) {
+        return shim;
+    }
     loader(name).cast_mut()
 }
 
@@ -927,6 +931,8 @@ impl Drop for MpvRender {
             (self.lib.render_context_set_update_callback)(self.ctx, None, std::ptr::null_mut());
             (self.lib.render_context_free)(self.ctx);
         }
+        // mpv 释放时不删它的 vsync fence（#797），剩下的由我们删。
+        super::gl_sync::release_all();
     }
 }
 

@@ -25,7 +25,7 @@
 | Linux | glibc 2.38+ (experimental, never run on real hardware) |
 
 Every build except Android is unsigned, so you have to get past the OS warning first;
-the steps are on the [release page](https://github.com/kakakakacat/KiliKili/releases/latest).
+see [Installing](#installing) below.
 
 ## Highlights
 
@@ -52,6 +52,41 @@ the steps are on the [release page](https://github.com/kakakakacat/KiliKili/rele
 ## Download
 
 [Latest release](https://github.com/kakakakacat/KiliKili/releases/latest) · [All releases](https://github.com/kakakakacat/KiliKili/releases) · [Feedback](https://github.com/kakakakacat/KiliKili/issues)
+
+## Installing
+
+Packages are on the [release page](https://github.com/kakakakacat/KiliKili/releases/latest); download them only from there.
+Everything except Android is unsigned, so the OS will warn you. That is expected; the steps below get past it.
+Replace `<version>` in the file names with the actual version.
+
+**Android** — install `KiliKili_android_<version>_arm64-v8a.apk`. If installing unknown apps is blocked,
+allow the source when prompted; if Play Protect says "unknown developer", tap "More details → Install anyway".
+New versions install over the old one.
+
+**iOS / iPadOS** — the `.ipa` is unsigned. Sign and install it with your own Apple ID using
+[AltStore](https://altstore.io/), [SideStore](https://sidestore.io/) or [Sideloadly](https://sideloadly.io/).
+Then trust the developer under Settings → General → VPN & Device Management, and turn on
+Settings → Privacy & Security → Developer Mode. Apps signed with a free Apple ID expire after 7 days; re-sign with the same tool.
+
+**macOS** — open `KiliKili_macos_<version>.dmg` and drag KiliKili into Applications. If the first launch says the developer
+cannot be verified, click "Open Anyway" in System Settings → Privacy & Security; if it says the app is damaged, run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/KiliKili.app
+```
+
+**Windows** — run `KiliKili_windows_<version>_x64_setup.exe`; on the blue "Windows protected your PC" screen click
+"More info → Run anyway". For the portable build, unzip `KiliKili_windows_<version>_x64_portable.zip` and run it.
+
+**Linux (experimental, never tested on a real machine)** — pick one:
+
+```sh
+sudo apt install ./KiliKili_linux_<version>_amd64.deb   # Debian / Ubuntu
+sudo dnf install ./KiliKili_linux_<version>_amd64.rpm   # Fedora and friends
+chmod +x KiliKili_linux_<version>_amd64.AppImage && ./KiliKili_linux_<version>_amd64.AppImage
+```
+
+The `.tar.gz` is a ready-to-run directory.
 
 ## Building from source
 

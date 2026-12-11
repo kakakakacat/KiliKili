@@ -26,8 +26,7 @@
 
 只支持 64 位，32 位系统与 32 位 Android 机型（armeabi-v7a）不提供安装包。
 
-除 Android 外的安装包都没有开发者签名，装之前要绕过系统拦截，办法写在
-[Release 页](https://github.com/kakakakacat/KiliKili/releases/latest)上。
+除 Android 外的安装包都没有开发者签名，装之前要绕过系统拦截，办法见下文[安装](#安装)。
 
 ## 特点
 
@@ -54,6 +53,40 @@
 ## 下载
 
 [最新版本](https://github.com/kakakakacat/KiliKili/releases/latest) · [全部版本](https://github.com/kakakakacat/KiliKili/releases) · [反馈](https://github.com/kakakakacat/KiliKili/issues)
+
+## 安装
+
+安装包都在 [Release 页](https://github.com/kakakakacat/KiliKili/releases/latest)，请只从这里下载。
+除 Android 外都没有开发者签名，系统会拦一下，这是预期的，按下面的步骤放行即可。
+文件名里的 `<版本>` 换成实际版本号。
+
+**Android** —— 下载 `KiliKili_android_<版本>_arm64-v8a.apk` 直接安装。提示「禁止安装未知应用」
+就按提示允许该来源；Play 保护提示「未知开发者」时点「更多详情 → 仍然安装」。新版本直接覆盖安装。
+
+**iOS / iPadOS** —— 下载 `.ipa`。它没有签名，要用 [AltStore](https://altstore.io/)、
+[SideStore](https://sidestore.io/) 或 [Sideloadly](https://sideloadly.io/) 以自己的 Apple ID 签名安装。
+装完到「设置 → 通用 → VPN 与设备管理」信任该开发者，再打开「设置 → 隐私与安全性 → 开发者模式」。
+免费 Apple ID 签出来的应用 7 天后失效，用同一个工具重签即可。
+
+**macOS** —— 打开 `KiliKili_macos_<版本>.dmg`，把 KiliKili 拖进「应用程序」。首次打开提示
+「无法验证开发者」时，到「系统设置 → 隐私与安全性」点「仍要打开」；若提示「已损坏」，在终端执行：
+
+```sh
+xattr -dr com.apple.quarantine /Applications/KiliKili.app
+```
+
+**Windows** —— 安装版运行 `KiliKili_windows_<版本>_x64_setup.exe`，出现蓝色「Windows 已保护你的电脑」
+时点「更多信息 → 仍要运行」；便携版解压 `KiliKili_windows_<版本>_x64_portable.zip` 即用。
+
+**Linux（实验性，没有在真机上测试过）** —— 任选一种：
+
+```sh
+sudo apt install ./KiliKili_linux_<版本>_amd64.deb      # Debian / Ubuntu
+sudo dnf install ./KiliKili_linux_<版本>_amd64.rpm      # Fedora 等
+chmod +x KiliKili_linux_<版本>_amd64.AppImage && ./KiliKili_linux_<版本>_amd64.AppImage
+```
+
+`.tar.gz` 是解开即用的目录。
 
 ## 从源码构建
 

@@ -167,7 +167,9 @@ fn install_caption(app: &AppWindow) {
         let weak = app.as_weak();
         move |dir| {
             let Some(app) = weak.upgrade() else { return };
-            let Some(dir) = resize_direction(dir) else { return };
+            let Some(dir) = resize_direction(dir) else {
+                return;
+            };
             app.window().with_winit_window(|w| {
                 let _ = w.drag_resize_window(dir);
             });

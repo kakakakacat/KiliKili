@@ -395,12 +395,15 @@ pub fn install(
             player: None,
             pipe: pipeline::Pipeline::new(
                 interp::InterpHost::new(interp_setting),
-                danmaku_gl::DanmakuGl::new({
-                    let weak = app.as_weak();
-                    Arc::new(move || {
-                        let _ = weak.upgrade_in_event_loop(|app| app.window().request_redraw());
-                    })
-                }),
+                danmaku_gl::DanmakuGl::new(
+                    {
+                        let weak = app.as_weak();
+                        Arc::new(move || {
+                            let _ = weak.upgrade_in_event_loop(|app| app.window().request_redraw());
+                        })
+                    },
+                    slint::fontique_012::shared_collection(),
+                ),
             ),
             surface_logical: (0.0, 0.0),
             gate: GenerationGate::new(SessionId(1)),

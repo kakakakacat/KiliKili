@@ -86,12 +86,16 @@ pub(super) struct DanmakuGl {
 
 impl DanmakuGl {
     /// `wake`：工作线程画好一批后调用（在工作线程上），让 UI 重画一帧。
-    pub(super) fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+    /// `collection`：UI 线程上取的 Slint 字体集合（见 `raster::Worker::new`）。
+    pub(super) fn new(
+        wake: Arc<dyn Fn() + Send + Sync>,
+        collection: slint::fontique_012::fontique::Collection,
+    ) -> Self {
         Self {
             gpu: None,
             failed: false,
             cache: SpriteCache::new(BUDGET_BYTES, IDLE_FRAMES),
-            worker: Worker::new(wake),
+            worker: Worker::new(wake, collection),
             frame: 0,
             drawn: 0,
             revision: None,

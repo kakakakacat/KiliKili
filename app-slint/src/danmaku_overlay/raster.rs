@@ -741,14 +741,16 @@ pub struct Worker {
 
 impl Worker {
     /// `wake`：一批画完后在工作线程上调一次，让出帧那边重画。
-    /// 必须在 UI 线程上调（要取 Slint 的字体集合，见 [`Rasterizer::new`]）。
-    pub fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+    /// `collection` 必须是 UI 线程上用 `slint::fontique_012::shared_collection()`
+    /// 取来的（见 [`Rasterizer::new`]）；本身可以在任何线程上建（Android 的渲染
+    /// 线程就是在自己线程上建的，ADR-017）。
+    pub fn new(wake: Arc<dyn Fn() + Send + Sync>, collection: fontique::Collection) -> Self {
         Self {
             tx: None,
             done: Arc::default(),
             pending: HashSet::new(),
             wake,
-            collection: slint::fontique_012::shared_collection(),
+            collection,
         }
     }
 

@@ -236,11 +236,26 @@ impl Handle {
         });
         let (tx, rx) = std::sync::mpsc::channel();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        // 弹幕排版用的字体集合只能在 UI 线程上取（读的是当前线程的 Slint 全局
+        // 上下文；在渲染线程上调会 panic「platform was initialized in another
+        // thread」，渲染线程当场死掉，见 `raster::Rasterizer::new`）。
+        let fonts = slint::fontique_012::shared_collection();
         {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
                 .name("kk-video".to_owned())
-                .spawn(move || run(&shared, &rx, setting, &ready_tx))
+                .spawn(move || {
+                    // 线程 panic 了 UI 那边不会知道，播放器会一直停在「加载中」：
+                    // 至少报一句失败（panic 本身的信息默认钩子已经打进日志）。
+                    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run(&shared, &rx, setting, fonts, &ready_tx);
+                    }));
+                    if ran.is_err() {
+                        let _ = slint::invoke_from_event_loop(|| {
+                            super::thread_render_failed("渲染线程意外退出".to_owned());
+                        });
+                    }
+                })
                 .map_err(|e| format!("起不来渲染线程：{e}"))?;
         }
         // 等它建好 EGL 上下文：建不起来就退回「回调内」，不留半个渲染线程。
@@ -645,6 +660,7 @@ fn run(
     shared: &Arc<Shared>,
     rx: &Receiver<Msg>,
     setting: InterpSetting,
+    fonts: slint::fontique_012::fontique::Collection,
     ready: &Sender<Result<(), String>>,
 ) {
     let egl = shared.egl;
@@ -683,7 +699,10 @@ fn run(
     let mut state = Render {
         shared: Arc::clone(shared),
         gl: gl_handles,
-        pipe: Pipeline::new(InterpHost::new(setting), DanmakuGl::new(danmaku_wake)),
+        pipe: Pipeline::new(
+            InterpHost::new(setting),
+            DanmakuGl::new(danmaku_wake, fonts),
+        ),
         player: None,
         inputs: None,
         layer: None,

@@ -24,7 +24,7 @@ android {
         minSdk = 24
         targetSdk = 37
         versionCode = (project.findProperty("kkVersionCode") as String?)?.toInt() ?: 1
-        versionName = (project.findProperty("kkVersionName") as String?) ?: "0.1.0"
+        versionName = (project.findProperty("kkVersionName") as String?) ?: "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     val release = keyProperties.getProperty("storeFile")?.let {

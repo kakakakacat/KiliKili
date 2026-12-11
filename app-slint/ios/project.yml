@@ -22,7 +22,7 @@ settings:
     # （"link edit information does not fill the __LINKEDIT segment"）。
     STRIP_BITCODE_FROM_COPIED_FILES: NO
     # 版本号由 ios-build.sh 从 Cargo.toml 与构建序号传入；这里只是兜底。
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   KiliKili:

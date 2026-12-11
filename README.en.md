@@ -19,8 +19,8 @@
 | Platform | Minimum OS |
 | --- | --- |
 | Android | 7.0 (API 24) |
-| iOS / iPadOS | 15.0 |
-| macOS | 12 Monterey |
+| iOS / iPadOS | 16.0 |
+| macOS | 11 Big Sur |
 | Windows | 10 (64-bit) |
 | Linux | glibc 2.38+ (experimental, never run on real hardware) |
 
@@ -34,6 +34,8 @@ the steps are on the [release page](https://github.com/kakakakacat/KiliKili/rele
 | **Rust core** | Faster |
 | **GPU interpolation** | 24/30 fps up to 60, even on low-end devices ([measured](docs/m0/spikes/2026-11-24-interp-218.md)) |
 | **Liquid Glass droplet** | Bottom-bar indicator stretches and springs back |
+| **Clear glass UI** | One glass material across home, video details and dialogs |
+| **Flexible speed** | Custom playback speed presets |
 | **Rebuilt "Mine" page** | Account card + a single tool capsule |
 | **Nothing extra** | No ads, no splash, no shop, no push SDK |
 
@@ -41,12 +43,10 @@ the steps are on the [release page](https://github.com/kakakakacat/KiliKili/rele
 
 | | |
 | --- | --- |
-| GPU frame interpolation | [#211](https://github.com/kakakakacat/KiliKili/issues/211) |
 | Search inside a video | [#213](https://github.com/kakakakacat/KiliKili/issues/213) |
 | Smarter danmaku | [#214](https://github.com/kakakakacat/KiliKili/issues/214) |
 | Liquid Glass everywhere | [#224](https://github.com/kakakakacat/KiliKili/issues/224) |
-| Flexible playback speed | [#291](https://github.com/kakakakacat/KiliKili/issues/291) |
-| Animated avatars | [#292](https://github.com/kakakakacat/KiliKili/issues/292) |
+| Real-time upscaling | [#633](https://github.com/kakakakacat/KiliKili/issues/633) |
 | Fancy skins | [#316](https://github.com/kakakakacat/KiliKili/issues/316) |
 
 ## Download

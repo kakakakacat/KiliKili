@@ -15,6 +15,20 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path/../Frameworks");
     }
+    // Windows 的 exe 默认主线程栈只有 1 MiB（Linux / macOS 是 8 MiB）。正式包走
+    // `release` profile（LTO + 单 codegen unit），.slint 生成的组件构造内联后
+    // 启动时就把栈压穿，0.2.0 双击即崩、无任何提示（#814，0xc00000fd）。
+    // CI 验证包走 `fast-release`，正式这一档发版前没启动过，所以没被发现。
+    // 设成 8 MiB 与另外两个桌面对齐，给之后懒创建的页面留余量；iOS 同一问题
+    // 已在 `ios/project.yml` 里用 `-stack_size` 设了同样大小（#637）。
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        const MAIN_STACK: u32 = 8 * 1024 * 1024;
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            println!("cargo:rustc-link-arg-bins=/STACK:{MAIN_STACK}");
+        } else {
+            println!("cargo:rustc-link-arg-bins=-Wl,--stack,{MAIN_STACK}");
+        }
+    }
     build_info();
     // 失败时让构建直接停下：`slint-build` 的报错带行列号，比运行时找不到
     // 组件好查得多。

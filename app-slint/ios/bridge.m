@@ -13,7 +13,7 @@
 //      （给 mpv 画）和 Metal 纹理（给 Slint 的 wgpu 采样）。SPIKE-004 §2。
 //   3. 画中画：AVSampleBufferDisplayLayer + AVPictureInPictureController。SPIKE-004 §3。
 //   4. 剪贴板、系统分享面板、存相册。
-//   （另有 5 常亮与屏幕方向、6 文件选择 / 导出、末尾的系统音量。）
+//   （另有 5 常亮、屏幕方向与安全区、6 文件选择 / 导出、末尾的系统音量。）
 //
 // 实验台里的 AVPlayer 对照组与 #219 插帧的 CADisplayLink 没有收进来：产品走
 // mpv（ADR-004），插帧在 iOS 上还没进产品。
@@ -416,7 +416,7 @@ int kk_ios_save_image(const char *path) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. 常亮、屏幕方向（#448 的系统界面规则在 iOS 上的落点）
+// 5. 常亮、屏幕方向、安全区（#448 的系统界面规则在 iOS 上的落点）
 // ---------------------------------------------------------------------------
 
 /// 播放时屏幕常亮（Android 的 FLAG_KEEP_SCREEN_ON）。
@@ -442,6 +442,64 @@ void kk_ios_request_orientation(unsigned long mask) {
                                    errorHandler:^(NSError *error) {
                                        kk_log([NSString stringWithFormat:@"转屏失败：%@", error]);
                                    }];
+}
+
+/// 安全区（#813），单位 pt（= Slint 的逻辑像素）：上、左、下、右。
+typedef void (*KkSafeAreaFn)(double top, double left, double bottom, double right);
+
+/// 探针视图：铺满根视图、不画东西、不吃点击，只为拿 `safeAreaInsetsDidChange`。
+///
+/// 为什么不直接用 Slint 的 `safe-area-insets`：Slint 的 winit 后端只在窗口尺寸
+/// 变化（winit 的 `layoutSubviews`）时重算，而转屏时那一刻 UIKit 的安全区还是
+/// 竖屏的；之后安全区单独变化（转屏动画落定、藏状态栏 / Home 条）窗口尺寸不变，
+/// Slint 不再刷新，全屏横屏一直停在竖屏的「上 62 / 下 34」。winit 的视图控制器
+/// 是它自己的类，不好覆写 `viewSafeAreaInsetsDidChange`，所以挂一个子视图来听。
+@interface KkSafeAreaProbe : UIView
+@property(nonatomic) KkSafeAreaFn fn;
+@end
+
+@implementation KkSafeAreaProbe
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    [self report];
+}
+- (void)report {
+    UIEdgeInsets e = self.safeAreaInsets;
+    if (self.fn) self.fn(e.top, e.left, e.bottom, e.right);
+}
+@end
+
+static KkSafeAreaProbe *g_safe_probe;
+
+static void kk_attach_safe_probe(KkSafeAreaFn fn, int tries) {
+    UIViewController *vc = kk_root_controller();
+    if (!vc) {
+        // 窗口要等事件循环跑起来、winit 收到 resumed 才建；没建好就稍后再试。
+        if (tries <= 0) {
+            kk_log(@"安全区探针没挂上：找不到根视图控制器");
+            return;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ kk_attach_safe_probe(fn, tries - 1); });
+        return;
+    }
+    g_safe_probe = [[KkSafeAreaProbe alloc] initWithFrame:vc.view.bounds];
+    g_safe_probe.fn = fn;
+    g_safe_probe.userInteractionEnabled = NO;
+    g_safe_probe.backgroundColor = nil;
+    g_safe_probe.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    // 放最底层：没有内容、不参与合成之外的任何事，不挡画中画层与音量视图。
+    [vc.view insertSubview:g_safe_probe atIndex:0];
+    // 挂上时先报一次当前值：之后只在变化时才回调。
+    [g_safe_probe report];
+}
+
+/// 开始听安全区变化。主线程上调，重复调只挂一次；`fn` 在主线程上被调。
+void kk_ios_observe_safe_area(KkSafeAreaFn fn) {
+    static BOOL started = NO;
+    if (started || !fn) return;
+    started = YES;
+    kk_attach_safe_probe(fn, 50);
 }
 
 // ---------------------------------------------------------------------------

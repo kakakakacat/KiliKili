@@ -83,6 +83,16 @@ class MainActivity : NativeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 窗口铺进刘海那一侧（#813）。默认模式下横屏时系统不让窗口进刘海所在的
+        // 短边，全屏播放左边就空出一条刘海宽的黑边；而 Slint 报的安全区照样带着
+        // 刘海那一份，页面又往里缩一次，等于空两条。铺进去之后让不让刘海只由
+        // 安全区决定：页面照常缩进，全屏时画面铺满、控制层缩进（`player.slint`）。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
     }
 

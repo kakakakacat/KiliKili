@@ -44,7 +44,7 @@ A1 与 A2 的渲染线程是同一套代码；A1 的价值是作为 A2 不能用
 
 把 `before_rendering` / `interp_frame` 里「给我一个 GL 上下文和一个目标 FBO，
 我画出这一帧」的部分抽成一个不依赖 Slint 类型的模块（`app-slint/src/player/pipeline.rs`，
-已落地：输出端是 `pipeline::Target` trait，「回调内」由 `gl.rs` / `gl_ios.rs` 的 `VideoSurface` 实现）：
+已落地：输出端是 `pipeline::Output` trait，「回调内」由 `gl.rs` / `gl_ios.rs` 的 `VideoSurface` 实现）：
 
 ```
 每张源帧：mpv_render_context_render（Anime4K 在 mpv 着色器链里，跑一次）

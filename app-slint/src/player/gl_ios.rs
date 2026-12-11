@@ -27,7 +27,7 @@ use slint::wgpu_30::wgpu;
 
 use super::danmaku_gl::Base;
 use super::mpv::MpvRender;
-use super::pipeline::Target;
+use super::pipeline::Output;
 use crate::ios_host as host;
 
 const TARGETS: usize = 3;
@@ -104,7 +104,7 @@ impl VideoSurface {
     }
 }
 
-impl Target for VideoSurface {
+impl Output for VideoSurface {
     type Frame = slint::Image;
 
     /// 让 `paint` 往下一张目标的 FBO 里画（mpv 直接画，或插帧 #219 合成），

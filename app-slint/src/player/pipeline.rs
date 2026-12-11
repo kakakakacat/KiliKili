@@ -7,12 +7,12 @@
 //! 每张源帧：mpv_render_context_render（Anime4K 在 mpv 着色器链里，跑一次）
 //!   → 每个 vsync：player_interp 合成（关着时直通）
 //!   → 每个 vsync：贴弹幕（不参与插帧）
-//!   → 交给输出端（[`Target`]）
+//!   → 交给输出端（[`Output`]）
 //! ```
 //!
 //! 输出端按 ADR-017 决策三有三种；现在只有「回调内」一种：`gl.rs` /
 //! `gl_ios.rs` 的 `VideoSurface`，画进纹理、包成 Slint 的 `Image`。图层与共享
-//! 缓冲以后各实现一份 [`Target`]。
+//! 缓冲以后各实现一份 [`Output`]。
 //!
 //! 什么场景必须回退到哪种输出（决策三的那张表）在图层落地时写在这里；现在
 //! 五端都只走「回调内」，没有回退。
@@ -33,7 +33,7 @@ use super::mpv::{MpvPlayer, MpvRender};
 pub(super) type Loader<'a> = &'a dyn Fn(&CStr) -> *const c_void;
 
 /// 输出端：两张轮换的输出纹理加一张底图（弹幕显示时视频先画底图）。
-pub(super) trait Target {
+pub(super) trait Output {
     /// 画好的一帧交给宿主的样子（「回调内」是 Slint 的 `Image`）。
     type Frame;
 
@@ -99,7 +99,7 @@ pub(super) struct FrameInput<'a> {
     pub loader: Loader<'a>,
 }
 
-impl<T: Target> Pipeline<T> {
+impl<T: Output> Pipeline<T> {
     pub(super) fn new(interp: InterpHost, danmaku: DanmakuGl) -> Self {
         Self {
             render: None,
@@ -251,7 +251,7 @@ fn logged<R>(result: Result<R, String>) -> Option<R> {
 }
 
 /// 底图连同弹幕合成进下一张输出纹理。
-fn compose<T: Target>(
+fn compose<T: Output>(
     surface: &mut T,
     danmaku: &mut DanmakuGl,
     overlay: &Overlay,

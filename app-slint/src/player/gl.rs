@@ -19,7 +19,7 @@
 use glow::HasContext;
 
 use super::danmaku_gl::Base;
-use super::pipeline::Target;
+use super::pipeline::Output;
 
 pub struct VideoSurface {
     gl: glow::Context,
@@ -51,7 +51,7 @@ impl VideoSurface {
     }
 }
 
-impl Target for VideoSurface {
+impl Output for VideoSurface {
     type Frame = slint::Image;
 
     /// 让 `paint` 往下一张纹理的 FBO 里画（mpv 直接画，或插帧 #219 合成），

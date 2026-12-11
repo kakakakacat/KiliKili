@@ -31,10 +31,10 @@ see [Installing](#installing) below.
 
 | | |
 | --- | --- |
-| **Rust core** | Faster |
+| **Goodbye, Flutter** | Rebuilt on Slint + Rust, a modern cross-platform stack; faster and lighter on memory with every release |
+| **Refreshed UI** | Home and video playback pages are redesigned; other pages are being brought over step by step |
 | **GPU interpolation** | 24/30 fps up to 60, even on low-end devices ([measured](docs/m0/spikes/2026-11-24-interp-218.md)) |
 | **Liquid Glass droplet** | Bottom-bar indicator stretches and springs back |
-| **Clear glass UI** | One glass material across home, video details and dialogs |
 | **Flexible speed** | Custom playback speed presets |
 | **Rebuilt "Mine" page** | Account card + a single tool capsule |
 | **Nothing extra** | No ads, no splash, no shop, no push SDK |

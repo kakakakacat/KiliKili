@@ -17,6 +17,11 @@
 [GPL-3.0](https://github.com/kakakakacat/KiliKili/blob/main/LICENSE)，与哔哩哔哩无关。
 **支持的系统版本见 [README](https://github.com/kakakakacat/KiliKili#适配平台)。**
 
+### 这一版有什么
+
+- **全面告别 Flutter**：改用 Slint + Rust 的现代跨平台技术，持续提升性能、减少内存占用。
+- **界面重新美化**：首页和视频播放页已重做，其他页面正在逐步适配中。
+
 ### 从 0.1.0 升级请注意
 
 0.2.0 可以直接覆盖安装 0.1.0，但**旧版的数据不会带过来**：登录状态、设置、搜索历史、

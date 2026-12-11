@@ -10,6 +10,8 @@
 //! - `fetch`：取详情 / 取流（`bili_api`）；
 //! - `interp`：插帧（#219）的宿主部分，规则在 `player_interp`；
 //! - `danmaku_gl`：弹幕画进视频纹理（#789），条目与时钟在 `crate::danmaku`；
+//! - `pipeline`：出帧流水线（mpv → 插帧 → 弹幕 → 输出端），不碰 Slint 与
+//!   [`Core`]，ADR-017 决策一（#784）；
 //! - 本文件：把 `ui/player.slint` 的 `Player` 全局接到上面几样上。选流规则
 //!   全在 `bili_core::play_plan`，这里不做任何「挑哪一条」的决定。
 //!
@@ -32,6 +34,7 @@ mod gl;
 mod gl_sync;
 mod interp;
 mod mpv;
+mod pipeline;
 pub mod shutdown;
 mod steps;
 mod sys;
@@ -51,14 +54,14 @@ use bili_domain::player::{
 use bili_domain::player_upscale::{self, UpscaleLevel, UpscalePlan};
 use bili_domain::playurl::PlayUrl;
 use bili_domain::session::{GenerationGate, SessionId, Stamped};
-use player_interp::{Event as InterpEvent, Plan as InterpPlan, Setting as InterpSetting};
+use player_interp::{Event as InterpEvent, Setting as InterpSetting};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::session::Session;
 use crate::store::Store;
 use crate::{AppWindow, Player, PlayerPhase, QualityItem};
 
-use mpv::{MpvPlayer, MpvRender};
+use mpv::MpvPlayer;
 use sys::MpvLib;
 
 /// 调试日志（`KK_PLAYER_LOG=1`）：每秒打一行后端报告的位置，用来在拍不到
@@ -73,16 +76,13 @@ struct Core {
     session: Arc<Session>,
     lib: Option<Result<Arc<MpvLib>, String>>,
     player: Option<MpvPlayer>,
-    render: Option<MpvRender>,
-    surface: Option<gl::VideoSurface>,
-    surface_size: (u32, u32),
+    /// 出帧流水线：render context、视频纹理、插帧、弹幕的 GL 侧。
+    pipe: pipeline::Pipeline<gl::VideoSurface>,
     /// 播放区的逻辑尺寸（Slint 报来的）。物理像素 [`Self::surface_size`] 在渲染
     /// 时按窗口当前的缩放算：窗口挪到缩放不同的屏上时逻辑尺寸不变、
     /// `changed width` 不触发，只在 Slint 里换算会漏掉这一下（#633 实测：
     /// 1.0 建窗、挪到 1.5 的屏，纹理停在 1600×900、由 Slint 拉到 2400×1350）。
     surface_logical: (f32, f32),
-    /// 尺寸变了或刚开新视频，即使 mpv 没报新帧也要重画一次。
-    force_render: bool,
     gate: GenerationGate,
     /// render context 建好之前不能 `loadfile`（ADR-004 决策三），先存着。
     pending_open: Option<MediaSource>,
@@ -151,15 +151,8 @@ struct Core {
     reported_playing: (bool, Option<(u32, u32)>),
     /// 进画中画时是替用户切进全屏布局的，出来要切回去（#448）。
     pip_fullscreen: bool,
-    /// 插帧（#219）。设置记在本地存储里。
-    interp: interp::InterpHost,
-    /// 插帧开着时每秒一次：平台读数、刷新率请求、播放信息里的帧率。
+    /// 插帧（#219，设置记在本地存储里）开着时每秒一次：平台读数、刷新率请求、播放信息里的帧率。
     interp_timer: slint::Timer,
-    /// 弹幕的 GL 侧（#789）。
-    danmaku: danmaku_gl::DanmakuGl,
-    /// 上一帧视频走的是「先画底图、再与弹幕合成」（弹幕显示中）。变了要让
-    /// mpv 重画一次：底图或输出纹理里还是切换前的内容。
-    danmaku_layered: bool,
 }
 
 /// 离线播放（#652，基线 `FileSource`）要开的本地文件。没有取流这一步：
@@ -214,11 +207,16 @@ pub fn install(
             session,
             lib: None,
             player: None,
-            render: None,
-            surface: None,
-            surface_size: (0, 0),
+            pipe: pipeline::Pipeline::new(
+                interp::InterpHost::new(interp_setting),
+                danmaku_gl::DanmakuGl::new({
+                    let weak = app.as_weak();
+                    Arc::new(move || {
+                        let _ = weak.upgrade_in_event_loop(|app| app.window().request_redraw());
+                    })
+                }),
+            ),
             surface_logical: (0.0, 0.0),
-            force_render: false,
             gate: GenerationGate::new(SessionId(1)),
             pending_open: None,
             target: None,
@@ -255,15 +253,7 @@ pub fn install(
             paused_for_background: false,
             reported_playing: (false, None),
             pip_fullscreen: false,
-            interp: interp::InterpHost::new(interp_setting),
             interp_timer: slint::Timer::default(),
-            danmaku: danmaku_gl::DanmakuGl::new({
-                let weak = app.as_weak();
-                Arc::new(move || {
-                    let _ = weak.upgrade_in_event_loop(|app| app.window().request_redraw());
-                })
-            }),
-            danmaku_layered: false,
         });
     });
 
@@ -421,10 +411,10 @@ fn run_debug_step(step: steps::Step) {
                 let video = c.player.as_ref().and_then(MpvPlayer::video_size);
                 println!(
                     "[player] 探针时：档位 {:?}，视频 {video:?}，播放区 {:?}，已交给 mpv {:?}",
-                    c.upscale, c.surface_size, c.upscale_applied
+                    c.upscale, c.pipe.surface_size, c.upscale_applied
                 );
                 // 暂停时没有新帧，得强制画一帧探针才有机会读。
-                c.force_render = true;
+                c.pipe.force_render = true;
                 redraw(c);
             });
             PROBE_NOW.with(|p| *p.borrow_mut() = Some(path));
@@ -634,7 +624,7 @@ pub fn set_background(background: bool) {
         } else {
             InterpEvent::Foreground
         };
-        c.interp.on_event(event, c.player.as_ref());
+        c.pipe.interp.on_event(event, c.player.as_ref());
         sync_interp_platform(c);
         if !background {
             redraw(c);
@@ -842,7 +832,7 @@ fn show_plan(c: &Core, plan: &PlayPlan) {
 
 fn fail(c: &mut Core, message: String) {
     eprintln!("[player] {message}");
-    c.interp.set_playing(false);
+    c.pipe.interp.set_playing(false);
     if let Some(app) = ui(c) {
         let p = app.global::<Player>();
         p.set_phase(PlayerPhase::Error);
@@ -935,7 +925,7 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
             Ok(player) => {
                 c.player = Some(player);
                 c.upscale_applied = None;
-                c.interp.player_created();
+                c.pipe.interp.player_created();
             }
             Err(e) => return fail(c, format!("mpv 初始化失败：{e}")),
         }
@@ -959,9 +949,9 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
     }
     c.opened = Some(source.clone());
     c.pending_open = Some(source);
-    c.force_render = true;
+    c.pipe.force_render = true;
     // render context 已在：直接开；否则等下一次 BeforeRendering 建好再开。
-    if c.render.is_some() {
+    if c.pipe.render.is_some() {
         flush_open(c);
     }
     redraw(c);
@@ -986,7 +976,8 @@ fn flush_open(c: &mut Core) {
         return fail(c, format!("打开视频失败：{e}"));
     }
     // 切集、切清晰度、表面重建后重开：片源换了，帧率可能也换了。
-    c.interp
+    c.pipe
+        .interp
         .on_event(InterpEvent::SourceChanged, c.player.as_ref());
     // 新建的 mpv 是 1 倍；已有的也再下发一次，免得和界面上显示的对不上。
     apply_speed(c);
@@ -995,7 +986,7 @@ fn flush_open(c: &mut Core) {
 fn dispatch(c: &mut Core, command: PlayerCommand) {
     if matches!(command, PlayerCommand::Seek { .. }) {
         // 拖动之后的源帧和环里的不连续，不能在它们之间插值。
-        c.interp.on_event(InterpEvent::Seek, c.player.as_ref());
+        c.pipe.interp.on_event(InterpEvent::Seek, c.player.as_ref());
     }
     let stamp = Stamped::new(c.gate.session(), c.gate.current(), command);
     if let Some(player) = c.player.as_mut()
@@ -1007,7 +998,7 @@ fn dispatch(c: &mut Core, command: PlayerCommand) {
 
 fn stop_playback(c: &mut Core) {
     // 停播之后的快照会被丢掉（`plan` 已清），这里自己停掉连续重画。
-    c.interp.set_playing(false);
+    c.pipe.interp.set_playing(false);
     c.pending_open = None;
     c.opened = None;
     c.reopen = false;
@@ -1042,7 +1033,7 @@ fn close() {
         c.target = None;
         stop_playback(c);
         c.live = false;
-        c.surface_size = (0, 0);
+        c.pipe.surface_size = (0, 0);
         c.surface_logical = (0.0, 0.0);
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
@@ -1196,7 +1187,7 @@ fn set_upscale(level: UpscaleLevel) {
         c.upscale = level;
         c.store.set(upscale::KEY_LEVEL, &level.key());
         c.upscale_applied = None;
-        c.force_render = true;
+        c.pipe.force_render = true;
         redraw(c);
         if let Some(app) = ui(c) {
             show_upscale(c, &app);
@@ -1224,7 +1215,7 @@ fn sync_upscale(c: &mut Core) {
     };
     let video = video.unwrap_or((0, 0));
     let level = if c.live { UpscaleLevel::Off } else { c.upscale };
-    let wanted = player_upscale::plan(level, video, c.surface_size);
+    let wanted = player_upscale::plan(level, video, c.pipe.surface_size);
     if c.upscale_applied == Some(wanted) {
         return;
     }
@@ -1241,7 +1232,7 @@ fn sync_upscale(c: &mut Core) {
     if log_enabled() {
         println!(
             "[player] 超分 {level:?}：视频 {video:?} → 播放区 {:?}，高质量缩放={}，着色器 {} 个",
-            c.surface_size,
+            c.pipe.surface_size,
             wanted.hq_scaler,
             if dir.is_some() {
                 wanted.shaders.len()
@@ -1256,7 +1247,7 @@ fn sync_upscale(c: &mut Core) {
     match player.apply_upscale(wanted, dir) {
         Ok(()) => {
             c.upscale_applied = Some(wanted);
-            c.force_render = true;
+            c.pipe.force_render = true;
         }
         Err(e) => eprintln!("[player] 超分设置失败：{e}"),
     }
@@ -1265,7 +1256,7 @@ fn sync_upscale(c: &mut Core) {
 /// 实际该给播放器的倍速：长按中是长按倍速，否则是用户选的。
 fn set_interp(setting: InterpSetting) {
     with_core(|c| {
-        c.interp.set_setting(setting);
+        c.pipe.interp.set_setting(setting);
         c.store.set(interp::KEY_SETTING, &setting.key());
         if let Some(app) = ui(c) {
             show_interp(c, &app);
@@ -1283,16 +1274,16 @@ fn show_interp(c: &Core, app: &AppWindow) {
         .map(|s| interp::label(*s).into())
         .collect();
     p.set_interp_labels(ModelRc::new(VecModel::from(labels)));
-    let setting = c.interp.setting();
+    let setting = c.pipe.interp.setting();
     let index = InterpSetting::ALL.iter().position(|s| *s == setting);
     p.set_interp_index(index.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
     p.set_interp_short(interp::short_label(setting).into());
-    p.set_interp_status(interp::status_text(&c.interp.status()).into());
+    p.set_interp_status(interp::status_text(&c.pipe.interp.status()).into());
 }
 
 /// 插帧开着时每秒跑一次 [`interp_tick`]；关了就停（「关闭」的人不为它多一个定时器）。
 fn sync_interp_timer(c: &Core) {
-    if c.interp.setting() == InterpSetting::Off {
+    if c.pipe.interp.setting() == InterpSetting::Off {
         c.interp_timer.stop();
     } else if !c.interp_timer.running() {
         c.interp_timer.start(
@@ -1308,12 +1299,12 @@ fn sync_interp_timer(c: &Core) {
 /// 平台读数喂给插帧、按档位请求刷新率、刷新播放信息里的帧率。
 fn interp_tick(c: &mut Core) {
     let platform_hz = interp::platform_refresh_hz();
-    c.interp.set_display_refresh(platform_hz);
+    c.pipe.interp.set_display_refresh(platform_hz);
     if let Some(thermal) = interp::platform_thermal() {
-        c.interp.set_thermal(thermal);
+        c.pipe.interp.set_thermal(thermal);
     }
     sync_interp_platform(c);
-    let status = c.interp.status();
+    let status = c.pipe.interp.status();
     // `KK_INTERP_LOG=1`：每秒打一行插帧状态，真机排查节奏用（iOS 由
     // `devicectl device process launch --console` 带环境变量启动后看）。
     crate::ui_local::ui_local! {
@@ -1334,9 +1325,9 @@ fn interp_tick(c: &mut Core) {
 /// 向系统请求（或撤销）刷新率。平台层只在取值变了时才真正调系统 API。
 fn sync_interp_platform(c: &Core) {
     interp::platform_request_rate(
-        c.interp.setting(),
+        c.pipe.interp.setting(),
         player_interp::policy::FOLLOW_CAP_UNVERIFIED,
-        c.interp.wants_vsync(),
+        c.pipe.interp.wants_vsync(),
     );
 }
 
@@ -1346,11 +1337,13 @@ fn sync_interp_platform(c: &Core) {
 #[cfg(target_os = "ios")]
 pub fn display_tick() {
     with_core(|c| {
-        c.interp.on_display_tick();
+        c.pipe.interp.on_display_tick();
         // 每帧喂一次刷新率：crate 的去抖按次数算，每秒喂一次（`interp_tick`）
         // 要半分钟才认得出新刷新率。
-        c.interp.set_display_refresh(interp::platform_refresh_hz());
-        if c.interp.wants_vsync() {
+        c.pipe
+            .interp
+            .set_display_refresh(interp::platform_refresh_hz());
+        if c.pipe.interp.wants_vsync() {
             redraw(c);
         }
     });
@@ -1370,7 +1363,7 @@ fn effective_speed(c: &Core) -> f64 {
 fn apply_speed(c: &mut Core) {
     let speed = effective_speed(c);
     crate::danmaku::set_rate(speed);
-    c.interp.set_speed(speed);
+    c.pipe.interp.set_speed(speed);
     if c.player.is_some() {
         dispatch(c, PlayerCommand::SetSpeed(speed as f32));
     }
@@ -1615,7 +1608,7 @@ pub fn set_pip(on: bool) {
         } else {
             InterpEvent::PipExit
         };
-        c.interp.on_event(event, c.player.as_ref());
+        c.pipe.interp.on_event(event, c.player.as_ref());
         if on && !p.get_fullscreen() {
             c.pip_fullscreen = true;
             p.set_fullscreen(true);
@@ -1676,7 +1669,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             p.set_paused(s.state == PlaybackState::Paused);
             p.set_buffering(s.state == PlaybackState::Buffering);
             p.set_ended(s.state == PlaybackState::Ended);
-            if c.interp.set_playing(s.state == PlaybackState::Playing) {
+            if c.pipe.interp.set_playing(s.state == PlaybackState::Playing) {
                 // 连续重画要有第一帧来带。
                 redraw(c);
             }
@@ -1784,7 +1777,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                         // SAFETY 见 gl.rs：渲染回调期间上下文 current。
                         let gl = new_glow(&loader);
                         match gl::VideoSurface::new(gl) {
-                            Ok(s) => c.surface = Some(s),
+                            Ok(s) => c.pipe.surface = Some(s),
                             Err(e) => eprintln!("[player] 建不了视频纹理：{e}"),
                         }
                     });
@@ -1802,7 +1795,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     // 重画会按 ProMotion 的 120 Hz 出帧，而 crate 按 display link
                     // 的 60 Hz 算节奏，60 档实测出到 90–110 张/秒。
                     if cfg!(not(target_os = "ios"))
-                        && with_core(|c| c.interp.wants_vsync()) == Some(true)
+                        && with_core(|c| c.pipe.interp.wants_vsync()) == Some(true)
                         && let Some(app) = weak.upgrade()
                     {
                         app.window().request_redraw();
@@ -1813,14 +1806,10 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                 slint::RenderingState::RenderingTeardown => {
                     // render context 与纹理都必须在 GL 上下文还在时释放。
                     with_core(|c| {
-                        c.interp.detach_gl();
-                        c.danmaku.detach_gl();
-                        c.danmaku_layered = false;
                         // Android 退后台时表面跟着销毁，回来要重开（#448）；
                         // 桌面只在关窗时走到这里，不用管。
-                        c.reopen = cfg!(target_os = "android") && c.render.is_some();
-                        c.render = None;
-                        c.surface = None;
+                        let had_render = c.pipe.detach_gl();
+                        c.reopen = cfg!(target_os = "android") && had_render;
                     });
                 }
                 _ => {}
@@ -1842,7 +1831,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     return;
                 };
                 with_core(|c| match gl::VideoSurface::new(device.clone()) {
-                    Ok(s) => c.surface = Some(s),
+                    Ok(s) => c.pipe.surface = Some(s),
                     Err(e) => eprintln!("[player] 建不了视频目标：{e}"),
                 });
             }
@@ -1855,7 +1844,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
             slint::RenderingState::AfterRendering => {
                 // 插帧在跑时节奏归 display link（`display_tick`），弹幕跟着那一帧
                 // 合成，这里不再加，免得按 120 Hz 多出帧。
-                if with_core(|c| c.interp.wants_vsync()) == Some(false) {
+                if with_core(|c| c.pipe.interp.wants_vsync()) == Some(false) {
                     schedule_danmaku_redraw(&weak);
                 }
             }
@@ -1863,17 +1852,12 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                 // mpv 的 render context 属于自己的 EAGLContext，释放前要设为当前；
                 // 纹理挂在 Slint 的 wgpu 设备上，设备没了就得重建，视频跟着重开。
                 with_core(|c| {
-                    if let Some(s) = c.surface.as_ref() {
+                    if let Some(s) = c.pipe.surface.as_ref() {
                         s.make_current();
                     }
                     // 插帧的环建在 mpv 的 EAGLContext 上，这个上下文不随 Slint 的
                     // wgpu 设备销毁；但纹理尺寸、槽都跟着视频重开走，一起清掉。
-                    c.interp.detach_gl();
-                    c.danmaku.detach_gl();
-                    c.danmaku_layered = false;
-                    c.reopen = c.render.is_some();
-                    c.render = None;
-                    c.surface = None;
+                    c.reopen = c.pipe.detach_gl();
                 });
             }
             _ => {}
@@ -1894,9 +1878,13 @@ fn schedule_danmaku_redraw(weak: &slint::Weak<AppWindow>) {
     crate::ui_local::ui_local! {
         static TIMER: slint::Timer = slint::Timer::default();
     }
-    let Some(since) =
-        with_core(|c| c.danmaku.animating().then(|| c.danmaku.since_compose())).flatten()
-    else {
+    let Some(since) = with_core(|c| {
+        c.pipe
+            .danmaku
+            .animating()
+            .then(|| c.pipe.danmaku.since_compose())
+    })
+    .flatten() else {
         return;
     };
     let weak = weak.clone();
@@ -1998,25 +1986,24 @@ fn before_rendering(
     weak: &slint::Weak<AppWindow>,
 ) -> Option<slint::Image> {
     // 这一帧没合成弹幕（提前返回）时不再连续重画。
-    c.danmaku.begin_frame();
+    c.pipe.danmaku.begin_frame();
     if let Some(app) = weak.upgrade() {
-        let size = physical_size(c.surface_logical, app.window().scale_factor());
-        if size != c.surface_size {
-            c.surface_size = size;
-            c.force_render = true;
-        }
+        c.pipe.set_size(physical_size(
+            c.surface_logical,
+            app.window().scale_factor(),
+        ));
     }
     let player = c.player.as_ref()?;
     // iOS（#449）：mpv 画在自己的 EAGLContext 里，建 render context、出帧前都要
     // 先设为当前；后台没进小窗时不许碰 GLES（`ios_host::may_draw`）。
     #[cfg(target_os = "ios")]
     {
-        if !crate::ios_host::may_draw() || !c.surface.as_ref()?.make_current() {
+        if !crate::ios_host::may_draw() || !c.pipe.surface.as_ref()?.make_current() {
             return None;
         }
         pip_timeline(c);
     }
-    if c.render.is_none() {
+    if c.pipe.render.is_none() {
         let weak = weak.clone();
         let on_update = Box::new(move || {
             let weak = weak.clone();
@@ -2028,7 +2015,7 @@ fn before_rendering(
                 if log_enabled() {
                     println!("[player] render context 已建");
                 }
-                c.render = Some(render);
+                c.pipe.render = Some(render);
                 // #637：新渲染上下文不能沿用旧上下文的已应用缓存。
                 c.upscale_applied = None;
                 reopen_after_surface_lost(c);
@@ -2045,166 +2032,40 @@ fn before_rendering(
 
     // iOS 的 IOSurface 也必须用播放区物理像素（#637），不能退回源尺寸：
     // 否则 mpv 内 Anime4K 的 OUTPUT 放大条件永远不成立。
-    let (w, h) = c.surface_size;
+    let (w, h) = c.pipe.surface_size;
     if w == 0 || h == 0 || (c.plan.is_none() && !c.live) {
         return None;
     }
-    let overlay = danmaku_overlay(c, loader, weak);
-    if c.interp.engaged() {
-        return interp_frame(c, loader, overlay.as_ref());
-    }
-    let render = c.render.as_ref()?;
-    let new_frame = render.has_new_frame();
-    let video = new_frame || std::mem::take(&mut c.force_render);
-    let surface = c.surface.as_mut()?;
-    let Some(overlay) = overlay else {
-        if !video {
-            return None;
-        }
-        return logged(surface.render(render, w, h, loader));
-    };
-    if video {
-        logged(surface.draw_base(w, h, |fbo| render.render(fbo.unsigned_abs(), w, h, loader)))?;
-    } else if !c.danmaku.needs_compose(&overlay.scene) {
-        return None;
-    }
-    compose(surface, &mut c.danmaku, &overlay, (w, h))
+    let overlay = danmaku_overlay(c, weak);
+    let upscale_shaders = c.upscale_applied.is_some_and(|p| !p.shaders.is_empty());
+    let player = c.player.as_ref()?;
+    c.pipe.frame(pipeline::FrameInput {
+        player,
+        overlay,
+        upscale_shaders,
+        loader,
+    })
 }
 
-fn logged<T>(result: Result<T, String>) -> Option<T> {
-    result.map_err(|e| eprintln!("[player] {e}")).ok()
-}
-
-/// 这一帧要画的弹幕（#789）。
-struct Overlay {
-    scene: crate::danmaku_overlay::Scene,
-    /// 逻辑 → 物理像素。
-    scale: f32,
-    /// 叠加层顶边在纹理里的位置（逻辑像素，见 `danmaku_overlay::place`）。
-    offset_y: f32,
-}
-
-/// 弹幕显示中就给出这一帧的快照；显示与否变了时切换出帧方式（见
-/// [`Core::danmaku_layered`]）。与原 `DanmakuLayer` 的条件相同：播放器就绪、
-/// 画中画没要求藏弹幕、弹幕开着。
-fn danmaku_overlay(
-    c: &mut Core,
-    loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
-    weak: &slint::Weak<AppWindow>,
-) -> Option<Overlay> {
+/// 弹幕显示中就给出这一帧的快照（#789）。与原 `DanmakuLayer` 的条件相同：
+/// 播放器就绪、画中画没要求藏弹幕、弹幕开着。
+fn danmaku_overlay(c: &Core, weak: &slint::Weak<AppWindow>) -> Option<pipeline::Overlay> {
     let app = weak.upgrade()?;
     let p = app.global::<Player>();
-    let shown = p.get_phase() == PlayerPhase::Ready && !p.get_pip_hide_danmaku();
-    let scene = shown
-        .then(|| crate::danmaku::scene(std::time::Instant::now()))
-        .flatten();
-    let surface = c.surface.as_mut()?;
-    let danmaku = &mut c.danmaku;
-    let layered = scene.is_some() && surface.guarded(|| danmaku.ensure_gl(loader)) == Some(true);
-    if layered != c.danmaku_layered {
-        c.danmaku_layered = layered;
-        c.force_render = true;
-        if !layered {
-            surface.guarded(|| danmaku.release());
-            surface.drop_base();
-        }
+    if p.get_phase() != PlayerPhase::Ready || p.get_pip_hide_danmaku() {
+        return None;
     }
-    let (scene, view_height) = scene.filter(|_| layered)?;
+    let (scene, view_height) = crate::danmaku::scene(std::time::Instant::now())?;
     let offset_y = if view_height > 0.0 {
         (c.surface_logical.1 - view_height) / 2.0
     } else {
         0.0
     };
-    Some(Overlay {
+    Some(pipeline::Overlay {
         scene,
         scale: app.window().scale_factor(),
         offset_y,
     })
-}
-
-/// 底图连同弹幕合成进下一张输出纹理。
-fn compose(
-    surface: &mut gl::VideoSurface,
-    danmaku: &mut danmaku_gl::DanmakuGl,
-    overlay: &Overlay,
-    size: (u32, u32),
-) -> Option<slint::Image> {
-    let base = surface.base_texture()?;
-    logged(surface.draw(size.0, size.1, |fbo| {
-        danmaku.compose(
-            fbo,
-            size,
-            base,
-            &overlay.scene,
-            overlay.scale,
-            overlay.offset_y,
-        )
-    }))
-}
-
-/// 插帧开着时的一帧（`player_interp::engine` 模块文档的写法）。调用方已确认
-/// render context、播放区尺寸都在。
-fn interp_frame(
-    c: &mut Core,
-    loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
-    overlay: Option<&Overlay>,
-) -> Option<slint::Image> {
-    let started = std::time::Instant::now();
-    let size = c.surface_size;
-    // 放大类着色器（Anime4K）挂在 mpv 上时，槽按窗口放大才能让它们生效。
-    let upscale_shaders = c.upscale_applied.is_some_and(|p| !p.shaders.is_empty());
-    let (Some(player), Some(render), Some(surface)) =
-        (c.player.as_ref(), c.render.as_ref(), c.surface.as_mut())
-    else {
-        return None;
-    };
-    let interp = &mut c.interp;
-    surface.guarded(|| interp.ensure_gl(loader));
-    let plan = interp.begin(player);
-    let force = std::mem::take(&mut c.force_render);
-    // 弹幕显示中（#789）：视频（直通或合成）先画进底图，弹幕在插帧之后再贴，
-    // 不参与插帧。`Ok(None)` = 画进了底图，还没出图。
-    let layered = overlay.is_some();
-    let paint = |surface: &mut gl::VideoSurface,
-                 f: &mut dyn FnMut(i32) -> Result<(), String>|
-     -> Result<Option<slint::Image>, String> {
-        if layered {
-            surface.draw_base(size.0, size.1, f).map(|()| None)
-        } else {
-            surface.draw(size.0, size.1, f).map(Some)
-        }
-    };
-    let drawn = match plan {
-        InterpPlan::Direct => {
-            let new_frame = render.has_new_frame();
-            if new_frame {
-                interp.observe_direct(render);
-            }
-            (new_frame || force).then(|| {
-                paint(surface, &mut |fbo| {
-                    render.render(fbo.unsigned_abs(), size.0, size.1, loader)
-                })
-            })
-        }
-        InterpPlan::Interp => Some(paint(surface, &mut |fbo| {
-            interp.paint(render, fbo, size, upscale_shaders, loader)
-        })),
-    };
-    interp.end(started.elapsed(), player);
-    let video = match drawn {
-        Some(Err(e)) => {
-            eprintln!("[player] {e}");
-            return None;
-        }
-        Some(Ok(Some(image))) => return Some(image),
-        Some(Ok(None)) => true,
-        None => false,
-    };
-    let overlay = overlay?;
-    if !video && !c.danmaku.needs_compose(&overlay.scene) {
-        return None;
-    }
-    compose(c.surface.as_mut()?, &mut c.danmaku, overlay, size)
 }
 
 // ------------------------------------------------------------------ iOS 画中画（#449）
@@ -2220,7 +2081,7 @@ crate::ui_local::ui_local! {
 #[cfg(target_os = "ios")]
 pub fn wants_pip() -> bool {
     with_core(|c| {
-        c.render.is_some()
+        c.pipe.render.is_some()
             && ui(c).is_some_and(|app| {
                 let p = app.global::<Player>();
                 p.get_phase() == PlayerPhase::Ready && !p.get_paused() && !p.get_ended()
@@ -2253,7 +2114,7 @@ pub fn pip_changed(active: bool) {
         } else {
             InterpEvent::PipExit
         };
-        c.interp.on_event(event, c.player.as_ref());
+        c.pipe.interp.on_event(event, c.player.as_ref());
         sync_interp_platform(c);
     });
     PIP_PUMP.with(|t| {
@@ -2273,25 +2134,25 @@ pub fn pip_changed(active: bool) {
 fn pip_pump() {
     let frame = with_core(|c| {
         pip_timeline(c);
-        let (w, h) = c.surface_size;
+        let (w, h) = c.pipe.surface_size;
         if w == 0 || h == 0 {
             return None;
         }
-        let surface = c.surface.as_mut()?;
+        let surface = c.pipe.surface.as_mut()?;
         if !surface.make_current() {
             return None;
         }
         // 后台 Slint 不进 BeforeRendering，换流后的源尺寸仍要重新判超分
         // 条件。使用离开前的播放区尺寸，让小窗与前台共用同一渲染目标。
         sync_upscale(c);
-        let surface = c.surface.as_mut()?;
-        let render = c.render.as_ref()?;
-        if !render.has_new_frame() && !std::mem::take(&mut c.force_render) {
+        let surface = c.pipe.surface.as_mut()?;
+        let render = c.pipe.render.as_ref()?;
+        if !render.has_new_frame() && !std::mem::take(&mut c.pipe.force_render) {
             return None;
         }
         // 画完会顺手送进小窗的显示层（`gl_ios.rs`）。小窗里不画弹幕：直接
         // 画进输出，回到前台时让出帧那边重新进「底图 + 弹幕」（#789）。
-        c.danmaku_layered = false;
+        c.pipe.danmaku_layered = false;
         match surface.render(render, w, h, &gl::loader) {
             Ok(image) => Some((image, c.app.clone())),
             Err(e) => {

@@ -412,7 +412,7 @@ export component ImageViewerLayer inherits Rectangle {
         let target = clamp(root.current + step, 0, max(0, root.count - 1));
         let real = target - root.current;
         let delta = from + real * root.page-w;
-        root.drag-dx = 0;
+        root.drag-dx = 0px;
         root.glide-time = Motion.settle(abs(delta) / max(1px, root.page-w));
         root.jump = root.glide + delta;
         root.glide = root.glide + delta;
@@ -420,7 +420,7 @@ export component ImageViewerLayer inherits Rectangle {
             root.easing-on = false;
             ImageViewer.index = target;
             root.zoom = 1;
-            root.tx = 0;
+            root.tx = 0px;
             root.ty = root.rest-ty(ImageViewer.images[target].w, ImageViewer.images[target].h);
             ImageViewer.page(target);
         }
@@ -484,7 +484,7 @@ export component ImageViewerLayer inherits Rectangle {
         triggered => {
             root.easing-on = false;
             root.zoom = 1;
-            root.tx = 0;
+            root.tx = 0px;
             root.ty = root.rest-ty(root.cw, root.ch);
             root.fly-w = root.bw;
             root.fly-h = root.bh;
@@ -657,7 +657,7 @@ export component ImageViewerLayer inherits Rectangle {
         let vx = fresh ? root.vx : 0;
         let vy = fresh ? root.vy : 0;
         if root.mode == 1 || root.mode == 2 {
-            let paged = root.drag-dx != 0;
+            let paged = root.drag-dx != 0px;
             let before = root.current;
             if paged {
                 root.settle-page(vx);
@@ -679,8 +679,8 @@ export component ImageViewerLayer inherits Rectangle {
             } else {
                 root.dd-time = Motion.settle(abs(root.dd-y) / max(1px, root.vh * 0.5));
                 root.easing-on = true;
-                root.dd-x = 0;
-                root.dd-y = 0;
+                root.dd-x = 0px;
+                root.dd-y = 0px;
             }
         }
         root.mode = 0;
@@ -716,7 +716,7 @@ export component ImageViewerLayer inherits Rectangle {
         root.ease-time = Motion.dialog-enter;
         root.easing-on = animated;
         root.zoom = z;
-        root.tx = z <= 1.001 ? 0 : clamp(nx, -root.max-tx(z), root.max-tx(z));
+        root.tx = z <= 1.001 ? 0px : clamp(nx, -root.max-tx(z), root.max-tx(z));
         root.ty = z <= 1.001 ? root.rest-ty(root.cw, root.ch) : clamp(ny, -root.max-ty(z), root.max-ty(z));
     }
 
@@ -798,14 +798,14 @@ export component ImageViewerLayer inherits Rectangle {
             property <bool> is-current: i == root.current;
             property <length> w0: root.base-w(img.w, img.h);
             property <length> h0: root.base-h(img.w, img.h);
-            property <float> z: self.is-current ? root.zoom * root.dd-scale : 1;
+            property <float> k: self.is-current ? root.zoom * root.dd-scale : 1;
             property <length> ox: self.is-current ? root.tx + root.dd-x : 0;
             property <length> oy: self.is-current ? root.ty + root.dd-y : root.rest-ty(img.w, img.h);
             visible: !root.flying && abs(i - root.current) <= 1;
             x: (i - root.current) * root.page-w + root.offset + root.vw / 2 + self.ox - self.width / 2;
             y: root.vh / 2 + self.oy - self.height / 2;
-            width: self.w0 * self.z;
-            height: self.h0 * self.z;
+            width: self.w0 * self.k;
+            height: self.h0 * self.k;
             if parent.visible: MediaImage {
                 width: parent.width;
                 height: parent.height;

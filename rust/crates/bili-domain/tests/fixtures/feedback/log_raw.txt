@@ -1,0 +1,62 @@
+```
+------- DEVICE INFO -------
+platform: android
+arch: aarch64
+------- APP INFO -------
+version: 0.2.0
+appName: KiliKili
+------- CUSTOM INFO -------
+Build Time: 2026-12-10 21:04
+Commit Hash: 5012bb66a
+------- TIME -------
+2026-12-11 10:21:33.412907
+------- ERROR -------
+network: error sending request for url (https://app.bilibili.com/x/v2/feed/index?access_key=8f1e2d3c4b5a69788f1e2d3c4b5a6978&appkey=1d8b6e7d45233436&build=8130300&mobi_app=android&ts=1765419693&sign=0a1b2c3d4e5f60718293a4b5c6d7e8f9)
+------- STACK TRACE -------
+   0: kilikili_slint::error_log::report_domain
+             at ./src/error_log.rs:63:17
+   1: kilikili_slint::retry::LoadError::from
+             at ./src/retry.rs:41:9
+   2: bili_api::video_rcmd::fetch_app
+             at /home/runner/work/KiliKili/rust/crates/bili-api/src/video_rcmd.rs:88:5
+   3: std::rt::lang_start_internal
+
+------- DEVICE INFO -------
+platform: android
+arch: aarch64
+------- APP INFO -------
+version: 0.2.0
+appName: KiliKili
+------- CUSTOM INFO -------
+Build Time: 2026-12-10 21:04
+Commit Hash: 5012bb66a
+------- TIME -------
+2026-12-11 10:20:02.000118
+------- ERROR -------
+player: mpv 打开失败：https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/37/52/123456737/123456737-1-30080.m4s?e=ig8euxZM2rNcNbdlhoNvNC8BqJIzNbfqXBvEuENvNC8aNEVEtEvE9IMvXBvE2ENvNCImNEVEIj0Y2J_aug859r1qXg8xNEVE5XREto8GuFGv2U7SuxI72X6fTr859r1qXg8gNEVE5XREto8z5JZC2X2gkX5L5F1eTX1jkXlsTXHeux_f2o859IB_&uipk=5&nbs=1&deadline=1765426800&gen=playurlv2&os=bcache&oi=1871348781&trid=00004f6b1c2d&mid=3546612345678901&platform=android&og=cos&upsig=1f2e3d4c5b6a79881f2e3d4c5b6a7988&uparams=e,uipk,nbs,deadline,gen,os,oi,trid,mid,platform,og&bvc=vod&nettype=1&orderid=0,3&buvid=XY1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8&build=8130300&f=u_0_0&agrr=1&bw=40000&logo=80000000
+------- STACK TRACE -------
+   0: kilikili_slint::player::mpv::Player::load
+             at ./src/player/mpv.rs:212:13
+
+------- DEVICE INFO -------
+platform: macos
+arch: aarch64
+------- APP INFO -------
+version: 0.2.0
+appName: KiliKili
+------- CUSTOM INFO -------
+Build Time: 2026-12-10 21:04
+Commit Hash: 5012bb66a
+------- TIME -------
+2026-12-11 09:58:41.775031
+------- ERROR -------
+panicked at src/login.rs:301:9:
+请求失败：Request { url: "https://api.bilibili.com/x/web-interface/nav", headers: {"user-agent": "Mozilla/5.0", "cookie": "SESSDATA=a1b2c3d4%2C1781000000%2Cabcd*c2CjBxyz; bili_jct=0123456789abcdef0123456789abcdef; DedeUserID=3546612345678901; DedeUserID__ckMd5=fedcba9876543210; sid=7abc8def; buvid3=AAAABBBB-CCCC-DDDD-EEEE-FFFF00001111infoc; b_nut=1765400000"}, account: Account { mid: Some(3546612345678901), uname: "测试昵称阿明", access_key: Redacted } }
+响应：{"code":0,"data":{"isLogin":true,"mid":3546612345678901,"uname":"测试昵称阿明","face":"https://i0.hdslb.com/bfs/face/abcdef0123456789.jpg","money":12.5,"vipStatus":1}}
+下载目录：/Users/xiaoming/Movies/KiliKili/BV1xx411c7mD
+联系：13812345678 / ming@example.com
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl
+------- STACK TRACE -------
+   0: kilikili_slint::login::refresh
+             at ./src/login.rs:301:9
+```

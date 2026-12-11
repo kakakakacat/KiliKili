@@ -33,6 +33,7 @@ pub mod dyn_up;
 pub mod dynamic;
 pub mod error;
 pub mod fav;
+pub mod feedback;
 pub mod im;
 pub mod im_chat;
 pub mod im_content;

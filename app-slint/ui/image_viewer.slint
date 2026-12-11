@@ -520,6 +520,9 @@ export component ImageViewerLayer inherits Rectangle {
     property <bool> controls-on: !root.flying && root.controls-wanted && !root.pointer-idle
         && (!Theme.touch || !root.zoomed) && root.dd-progress < 0.05;
     property <float> controls-t: root.controls-on ? 1 : 0;
+    // 显隐时上下错开 6 px（设计稿「控件显隐」）。
+    property <length> lift: 6px * (1 - root.controls-t);
+    property <bool> portrait: Theme.touch && root.vh > root.vw;
     animate controls-t {
         duration: root.controls-on ? Motion.pop-enter : Motion.pop-exit;
         easing: Motion.enter-ease;
@@ -794,7 +797,7 @@ export component ImageViewerLayer inherits Rectangle {
             root.mode = 0;
         }
 
-        for img[i] in ImageViewer.images: Rectangle {
+        for img[i] in ImageViewer.images: page := Rectangle {
             property <bool> is-current: i == root.current;
             property <length> w0: root.base-w(img.w, img.h);
             property <length> h0: root.base-h(img.w, img.h);
@@ -806,13 +809,13 @@ export component ImageViewerLayer inherits Rectangle {
             y: root.vh / 2 + self.oy - self.height / 2;
             width: self.w0 * self.k;
             height: self.h0 * self.k;
-            if parent.visible: MediaImage {
-                width: parent.width;
-                height: parent.height;
+            if page.visible: MediaImage {
+                width: page.width;
+                height: page.height;
                 still: img.full.width > 0 ? img.full : img.still;
                 url: img.url;
                 // 动图只在当前页播放，翻走就停（换回静帧）。
-                viewport: { x: 0px, y: 0px, width: parent.is-current ? 100000px : 0px, height: parent.is-current ? 100000px : 0px };
+                viewport: { x: 0px, y: 0px, width: page.is-current ? 100000px : 0px, height: page.is-current ? 100000px : 0px };
                 image-fit: fill;
             }
         }
@@ -903,7 +906,7 @@ export component ImageViewerLayer inherits Rectangle {
     }
 
     // 进出场的飞行图：在格子与起飞位置之间插值，格子那头的圆角跟着收放。
-    if root.flying && root.count > 0: Rectangle {
+    if root.flying && root.count > 0: flyer := Rectangle {
         property <ViewerImage> img: ImageViewer.images[root.current];
         property <float> t: root.shown;
         x: root.thumb-x(root.current) + (root.fly-x - root.thumb-x(root.current)) * self.t;
@@ -915,10 +918,10 @@ export component ImageViewerLayer inherits Rectangle {
         Image {
             width: parent.width;
             height: parent.height;
-            source: parent.img.full.width > 0 ? parent.img.full : parent.img.still;
+            source: flyer.img.full.width > 0 ? flyer.img.full : flyer.img.still;
             image-fit: cover;
             // 长图在格子里是截顶部显示的（`PictureGrid`），飞的时候对齐顶部。
-            vertical-alignment: root.is-long(parent.img.w, parent.img.h) || parent.img.h / max(parent.img.w, 1) > 2.6 ? top : center;
+            vertical-alignment: root.is-long(flyer.img.w, flyer.img.h) || flyer.img.h / max(flyer.img.w, 1) > 2.6 ? top : center;
         }
     }
 
@@ -954,12 +957,10 @@ export component ImageViewerLayer inherits Rectangle {
     // 顶栏：关闭 · 页码 · 更多（桌面：页码 · 关闭）。
     if root.controls-t > 0.001: Rectangle {
         opacity: root.controls-t;
-        // 显隐时上下错开 6 px（设计稿「控件显隐」）。
-        property <length> lift: 6px * (1 - root.controls-t);
 
         HorizontalLayout {
             x: root.inset-left + 16px;
-            y: root.inset-top + Design.fluid(0.02, 12px, 24px) - parent.lift;
+            y: root.inset-top + Design.fluid(0.02, 12px, 24px) - root.lift;
             width: root.width - root.inset-left - root.inset-right - 32px;
             height: 44px;
             if Theme.touch: GlassButton {
@@ -1012,9 +1013,8 @@ export component ImageViewerLayer inherits Rectangle {
         }
 
         // 竖屏手机：页码圆点 + 保存按钮。横屏 / 平板只留顶栏（设计稿 ⑤）。
-        property <bool> portrait: Theme.touch && root.vh > root.vw;
-        if parent.portrait && root.count > 1: HorizontalLayout {
-            y: root.height - root.inset-bottom - 34px - 44px - 20px - 6px + parent.lift;
+        if root.portrait && root.count > 1: HorizontalLayout {
+            y: root.height - root.inset-bottom - 34px - 44px - 20px - 6px + root.lift;
             height: 6px;
             alignment: center;
             spacing: 6px;
@@ -1026,9 +1026,9 @@ export component ImageViewerLayer inherits Rectangle {
                 animate width { duration: Motion.controls; }
             }
         }
-        if parent.portrait: GlassButton {
+        if root.portrait: GlassButton {
             x: (root.width - self.width) / 2;
-            y: root.height - root.inset-bottom - 34px - self.height + parent.lift;
+            y: root.height - root.inset-bottom - 34px - self.height + root.lift;
             icon: @image-url("icons/download.svg");
             label: "保存图片";
             clicked => { ImageViewer.save(root.current); }
@@ -1056,7 +1056,7 @@ export component ImageViewerLayer inherits Rectangle {
             width: tools.preferred-width + 16px;
             height: 48px;
             x: (root.width - self.width) / 2;
-            y: root.height - root.inset-bottom - 28px - self.height + parent.lift;
+            y: root.height - root.inset-bottom - 28px - self.height + root.lift;
             border-radius: self.height / 2;
             background: #24242DB0;
             border-width: 1px;

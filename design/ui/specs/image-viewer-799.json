@@ -1,0 +1,47 @@
+{
+  "issue": 799,
+  "page": "image viewer (comment / dynamic pictures) + comment animated pictures",
+  "concept": "owner-approved canvas mockup (2026-12-11, \"KiliKili 评论图片大图查看设计稿\", artifact 5a0abd63-f6b6-4ae4-83b2-4ee3b0c88130); owner decisions: save actions in, GIF badge in, viewer background always black",
+  "direction": "inherited: design/ui/DESIGN.md (glass capsules on a dark ground)",
+  "baseline": "v0.1.0:lib/common/widgets/image_viewer/gallery_viewer.dart",
+  "implementation": ["app-slint/ui/image_viewer.slint", "app-slint/src/image_viewer.rs", "app-slint/ui/reply_list.slint (PictureGrid)"],
+  "assets": [
+    { "file": "app-slint/ui/icons/close.svg / kk_more.svg / download.svg / folder_download.svg / kk_share.svg / link.svg / open_in_browser.svg / chevron_right.svg / add.svg / remove.svg", "source": "inherited" }
+  ],
+  "surfaces": {
+    "ground": { "color": "#000000 in light and dark", "opacity": "derived: shown * (1 - 0.7 * dismiss-progress)", "source": "approved mockup + owner decision" },
+    "capsule": { "fill": "#24242DB0", "edge": "1px #FFFFFF24", "height": "44 (token-like: minimum touch target)", "source": "approved mockup (dark glass-surface tier)" },
+    "page_pill": { "height": 32, "font": "Type.body, 600", "source": "approved mockup" },
+    "dots": { "size": "6, current 18 x 6", "gap": 6, "shown": "touch portrait and more than one picture", "source": "approved mockup" },
+    "action_sheet": { "component": "BottomSheet (#769)", "row_height": 52, "font": "Type.section", "source": "approved mockup" },
+    "context_menu": { "width": "derived: Design.fluid(0.2, 200, 240)", "row_height": 40, "fill": "Design.glass-dialog", "source": "derived from approved desktop board" },
+    "desktop_toolbar": { "height": 48, "buttons": "40 high", "items": "zoom out / percent / zoom in / fit / save / copy link / open in browser", "source": "approved mockup" },
+    "gif_badge": { "text": "GIF", "style": "same as the existing 长图 badge (16 high, r3, #00000080, 10px white)", "source": "approved mockup" }
+  },
+  "sizing": {
+    "image": "derived: contain to the window; long pictures (h/w > max(2.6, vh/vw)) fill the width and start at the top; desktop capped at 1 image pixel = 1 physical pixel (phx)",
+    "page_gap": "16 (literal: visible black seam between pages)",
+    "top_bar": "inset-top + Design.fluid(0.02, 12, 24); sides inset + 16",
+    "bottom_save": "touch portrait only, inset-bottom + 34",
+    "decode_cap": "4096 px longest edge (GPU texture limit; long images downscale, see image_viewer.rs)"
+  },
+  "motion": [
+    { "name": "enter", "trigger": "tap thumbnail", "from": "thumbnail rect, radius 10", "to": "fit rect, radius 0; ground 0 -> 1", "duration": "Motion.enter", "easing": "Motion.enter-ease", "interrupt": "back during enter reverses from the current value", "reduced": "0 ms (Motion tokens)" },
+    { "name": "exit", "trigger": "close button / Esc / back key / tap outside (desktop)", "from": "current on-screen rect incl. zoom, pan, dismiss", "to": "that picture's own thumbnail rect", "duration": "Motion.exit", "easing": "Motion.exit-ease", "reduced": "0 ms" },
+    { "name": "dismiss drag", "trigger": "vertical drag at 1x", "gesture": "1:1 follow, scale 1 -> 0.6, ground 1 -> 0.3", "release": "|dy| > 15% vh or velocity > 0.8 px/ms in the drag direction -> exit, else settle back (Motion.settle by remaining distance)" },
+    { "name": "paging", "trigger": "horizontal drag / arrow keys / arrow buttons", "gesture": "1:1 follow, rubber band 0.35 at ends", "release": "fling >= 0.3 px/ms in the drag direction or > 1/3 page; settle Motion.settle(remaining)", "interrupt": "a new drag takes over the running settle" },
+    { "name": "double tap", "from": "1x / zoomed", "to": "2.5x around the tap point / 1x", "duration": "Motion.dialog-enter" },
+    { "name": "pinch / wheel", "gesture": "1:1 around fingers / pointer; 1x-8x with rubber beyond; release springs back (Motion.dialog-enter)" },
+    { "name": "pan", "gesture": "1:1, rubber 0.35 past edges; horizontal overflow hands off to paging when there are several pictures", "release": "inertia: velocity projected 180 ms, clamped, Motion.enter" },
+    { "name": "controls", "trigger": "tap (touch), pointer idle 2 s (desktop), auto-hide while zoomed (touch)", "from_to": "opacity + 6 px lift", "duration": "Motion.pop-enter / pop-exit" },
+    { "name": "thumbnail press", "to": "scale 0.97 + 12% dark overlay", "duration": "Motion.press" },
+    { "name": "action sheet", "component": "BottomSheet (drag follows the finger)" },
+    { "name": "context menu", "from_to": "scale 0.92 -> 1 + fade from the pointer", "duration": "Motion.pop-enter" }
+  ],
+  "unverified": [
+    "no real Slint screenshots yet (local build OOM; owner validates on device, SL51-SL53)",
+    "pinch on Windows/Linux touchscreens and macOS trackpad",
+    "very long images are downscaled to 4096 px and may look soft when zoomed",
+    "iOS / Android 9 save GIFs as still images"
+  ]
+}

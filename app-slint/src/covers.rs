@@ -155,6 +155,41 @@ impl Covers {
         Some(cover.pixels)
     }
 
+    /// 取原始字节，不解码、不进内存缓存（#799 看大图与保存原图）：先查磁盘，
+    /// 没有再下载并写盘。原图动辄几 MB，按 [`MAX_EDGE`] 缩过的内存缓存装不下
+    /// 它，解码多大由调用方定。下载同样占 [`CONCURRENCY`] 的名额。
+    pub async fn fetch_bytes(&self, url: &str) -> Option<Vec<u8>> {
+        if let Some(disk) = self.disk.clone() {
+            let key = url.to_owned();
+            let hit = tokio::task::spawn_blocking(move || disk.read(&key))
+                .await
+                .ok()
+                .flatten();
+            if let Some(bytes) = hit {
+                return Some(bytes);
+            }
+        }
+        let _permit = self.permits.acquire().await.ok()?;
+        let bytes = self
+            .client
+            .get(url)
+            .header("referer", bili_api::defaults::WWW_BASE_URL)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .ok()?
+            .bytes()
+            .await
+            .ok()?
+            .to_vec();
+        if let Some(disk) = self.disk.clone() {
+            let key = url.to_owned();
+            let copy = bytes.clone();
+            let _ = tokio::task::spawn_blocking(move || disk.write(&key, &copy)).await;
+        }
+        Some(bytes)
+    }
+
     /// 读本地图片（离线缓存条目目录里的 `cover.jpg`，#650）。只进内存缓存，
     /// 键是带 `file://` 前缀的路径；读盘与解码挪出 tokio 的工作线程。
     pub async fn load_local(&self, path: std::path::PathBuf) -> Option<Pixels> {

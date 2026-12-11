@@ -784,6 +784,7 @@ fn pictures(s: &State, r: &ReplyEntity) -> Vec<ReplyPicture> {
                     .cached(&url)
                     .map(Image::from_rgba8)
                     .unwrap_or_default(),
+                gif: image_url::is_gif(&url),
                 url,
                 w: positive(p.img_width),
                 h: positive(p.img_height),

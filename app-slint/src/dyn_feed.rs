@@ -1210,6 +1210,7 @@ fn picture(covers: &Covers, url: Option<&str>, w: Option<i64>, h: Option<i64>) -
     let dim = |v: Option<i64>| v.filter(|&v| v > 0).map_or(1.0, |v| v as f32);
     ReplyPicture {
         image: cached(covers, &url),
+        gif: bili_core::image_url::is_gif(&url),
         url,
         w: dim(w),
         h: dim(h),

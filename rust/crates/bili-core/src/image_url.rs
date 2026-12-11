@@ -59,6 +59,52 @@ pub fn animated_thumbnail(src: &str, quality: u32) -> String {
     thumbnail(src, quality)
 }
 
+/// 原图地址（#799 看大图、保存）：去掉文件名后面 `@` 起的那串图床处理参数
+/// （缩放、质量、转码），并改成 https。查询串原样保留。
+///
+/// 评论配图在列表里存的是缩略图地址（[`thumbnail`] / [`animated_thumbnail`]
+/// 的结果），看大图与保存都要回到原图：基线 `downloadImg` 存的就是去参数的
+/// 原地址。
+#[must_use]
+pub fn original(src: &str) -> String {
+    let query = src.find(['?', '#']).unwrap_or(src.len());
+    let (path, suffix) = src.split_at(query);
+    let file = path.rfind('/').map_or(0, |slash| slash + 1);
+    let path = match path[file..].find('@') {
+        Some(at) => &path[..file + at],
+        None => path,
+    };
+    http_to_https(&format!("{path}{suffix}"))
+}
+
+/// 保存时的文件名：原图地址最后一段（不含查询串与 `@` 参数），同基线
+/// `Utils.getFileName`。取不出名字或没有扩展名时补成 `.jpg`，免得系统相册
+/// 与「另存为」认不出类型。
+#[must_use]
+pub fn file_name(src: &str) -> String {
+    let url = original(src);
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let name = path.rsplit('/').next().unwrap_or_default();
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => name.to_owned(),
+        _ if name.is_empty() => "image.jpg".to_owned(),
+        _ => format!("{name}.jpg"),
+    }
+}
+
+/// 文件扩展名是 GIF（评论缩略图上的「GIF」角标，#799）。
+///
+/// 与 [`may_animate`] 不同，WebP 不算：图床的 WebP 多半是静图，角标只给
+/// 确定是动图的格式，免得静图也挂着「GIF」。
+#[must_use]
+pub fn is_gif(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let name = path.rsplit('/').next().unwrap_or_default();
+    let name = name.split('@').next().unwrap_or_default();
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("gif"))
+}
+
 /// 返回参数串结束的位置：最左边一个合格的 `@` 后面那串参数的末尾。
 /// 那个位置之后要么是串尾，要么是 `.`。
 fn find_params(src: &str) -> Option<usize> {
@@ -106,6 +152,43 @@ pub fn http_to_https(src: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn original_strips_the_processing_params() {
+        assert_eq!(
+            original("//i0.hdslb.com/bfs/new_dyn/a.jpg@1048w_!web-dynamic.webp"),
+            "https://i0.hdslb.com/bfs/new_dyn/a.jpg"
+        );
+        assert_eq!(
+            original("http://i0.hdslb.com/x.png@10q.webp?t=1"),
+            "https://i0.hdslb.com/x.png?t=1"
+        );
+        assert_eq!(
+            original("https://i0.hdslb.com/a.gif"),
+            "https://i0.hdslb.com/a.gif"
+        );
+        // 目录名里的 `@` 不动，只认最后一段。
+        assert_eq!(original("https://h/a@b/c.jpg"), "https://h/a@b/c.jpg");
+    }
+
+    #[test]
+    fn file_name_comes_from_the_last_segment() {
+        assert_eq!(
+            file_name("https://i0.hdslb.com/bfs/a/b1.jpg@10q.webp"),
+            "b1.jpg"
+        );
+        assert_eq!(file_name("https://i0.hdslb.com/a/b2.GIF?x=1"), "b2.GIF");
+        assert_eq!(file_name("https://i0.hdslb.com/a/noext"), "noext.jpg");
+        assert_eq!(file_name("https://i0.hdslb.com/a/"), "image.jpg");
+    }
+
+    #[test]
+    fn only_gif_counts_as_gif() {
+        assert!(is_gif("https://i0.hdslb.com/a.GIF"));
+        assert!(is_gif("https://i0.hdslb.com/a.gif@100w.webp"));
+        assert!(!is_gif("https://i0.hdslb.com/a.webp"));
+        assert!(!is_gif("https://i0.hdslb.com/a.jpg@10q.webp"));
+    }
 
     const COVER: &str = "http://i0.hdslb.com/bfs/archive/abc.jpg";
 

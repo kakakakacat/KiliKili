@@ -191,6 +191,96 @@ pub fn save_image_to_gallery(path: &Path, title: &str) -> Result<(), String> {
     }
 }
 
+/// 「保存图片」（#799 看大图）：把原图字节**原样**写进系统相册的
+/// `Pictures/KiliKili`。
+///
+/// 不用上面的 [`save_image_to_gallery`]：`insertImage` 会先解成 Bitmap 再
+/// 重新压成 JPEG，GIF 存进去就不动了、PNG 也丢透明。Android 10（API 29）起
+/// 走 `MediaStore` 插一条记录、往它的输出流里写原字节，不需要存储权限；更老的
+/// 系统没有 `RELATIVE_PATH`，退回 `insertImage`（动图存成静图），`fallback`
+/// 是写好的临时文件路径。
+pub fn save_bytes_to_gallery(
+    bytes: &[u8],
+    name: &str,
+    mime: &str,
+    fallback: &Path,
+) -> Result<(), String> {
+    let sdk = with_env(|env, _| {
+        env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+            .i()
+    })?;
+    if sdk < 29 {
+        std::fs::write(fallback, bytes).map_err(|e| e.to_string())?;
+        let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+        let result = save_image_to_gallery(fallback, stem);
+        let _ = std::fs::remove_file(fallback);
+        return result;
+    }
+    let inserted = with_env(|env, activity| {
+        let resolver = env
+            .call_method(
+                activity,
+                "getContentResolver",
+                "()Landroid/content/ContentResolver;",
+                &[],
+            )?
+            .l()?;
+        let values = env.new_object("android/content/ContentValues", "()V", &[])?;
+        for (key, value) in [
+            ("_display_name", name),
+            ("mime_type", mime),
+            ("relative_path", "Pictures/KiliKili"),
+        ] {
+            let k = env.new_string(key)?;
+            let v = env.new_string(value)?;
+            env.call_method(
+                &values,
+                "put",
+                "(Ljava/lang/String;Ljava/lang/String;)V",
+                &[JValue::Object(&k), JValue::Object(&v)],
+            )?;
+        }
+        let collection = env
+            .get_static_field(
+                "android/provider/MediaStore$Images$Media",
+                "EXTERNAL_CONTENT_URI",
+                "Landroid/net/Uri;",
+            )?
+            .l()?;
+        let uri = env
+            .call_method(
+                &resolver,
+                "insert",
+                "(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;",
+                &[JValue::Object(&collection), JValue::Object(&values)],
+            )?
+            .l()?;
+        if uri.is_null() {
+            return Ok(false);
+        }
+        let stream = env
+            .call_method(
+                &resolver,
+                "openOutputStream",
+                "(Landroid/net/Uri;)Ljava/io/OutputStream;",
+                &[JValue::Object(&uri)],
+            )?
+            .l()?;
+        if stream.is_null() {
+            return Ok(false);
+        }
+        let array = env.byte_array_from_slice(bytes)?;
+        env.call_method(&stream, "write", "([B)V", &[JValue::Object(&array)])?;
+        env.call_method(&stream, "close", "()V", &[])?;
+        Ok(true)
+    })?;
+    if inserted {
+        Ok(())
+    } else {
+        Err("系统相册没有接收这张图".to_owned())
+    }
+}
+
 /// 没有文字时为空串（与桌面 `share::read_text` 一致）。
 pub fn clipboard_text() -> Result<String, String> {
     with_env(|env, activity| {

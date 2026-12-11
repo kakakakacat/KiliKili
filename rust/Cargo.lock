@@ -96,7 +96,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bili-api"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "aho-corasick",
  "base64 0.22.1",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "bili-core"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "bili-api",
  "bili-domain",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "bili-danmaku"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "bili-api",
  "bili-domain",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "bili-domain"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "crc32fast",
  "material-colors",
@@ -157,14 +157,14 @@ dependencies = [
 
 [[package]]
 name = "bili-grpc"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "prost",
 ]
 
 [[package]]
 name = "bili-protocol"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
  "md-5",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "bili-store"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "bili-domain",
  "flate2",
@@ -237,7 +237,7 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "cast-dlna"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "reqwest",
  "roxmltree",
@@ -1062,7 +1062,7 @@ dependencies = [
 
 [[package]]
 name = "player-interp"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "glow",
  "thiserror",

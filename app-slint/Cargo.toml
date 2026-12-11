@@ -13,7 +13,7 @@ exclude = ["vendor"]
 
 [package]
 name = "kilikili-slint"
-version = "0.1.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.97"
 publish = false

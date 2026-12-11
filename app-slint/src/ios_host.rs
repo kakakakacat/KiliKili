@@ -55,6 +55,7 @@ unsafe extern "C" {
 
     fn kk_ios_set_idle_timer_disabled(disabled: c_int);
     fn kk_ios_request_orientation(mask: std::ffi::c_ulong);
+    fn kk_ios_observe_safe_area(f: extern "C" fn(f64, f64, f64, f64));
     fn kk_ios_system_volume() -> f32;
     fn kk_ios_set_system_volume(volume: f32);
     fn kk_ios_observe_system_volume(f: extern "C" fn(f32));
@@ -354,6 +355,25 @@ crate::ui_local::ui_local! {
 /// 窗口建好后调一次：状态栏与方向要经 winit 的视图控制器改，得拿到窗口。
 pub fn install(app: &AppWindow) {
     APP.set(Some(app.as_weak()));
+    // 安全区由这里听 UIKit 自己给（#813），不用 Slint 的 `safe-area-insets`：
+    // 后者在转屏后停在竖屏的旧值（原因见 bridge.m 的 `KkSafeAreaProbe`）。
+    // SAFETY: 回调是 'static 的 extern "C" fn，在主线程上被调；窗口还没建好时
+    // ObjC 那边自己稍后重试。
+    unsafe { kk_ios_observe_safe_area(on_safe_area) };
+}
+
+extern "C" fn on_safe_area(top: f64, left: f64, bottom: f64, right: f64) {
+    // 回调可能落在 UIKit 布局过程中，推到事件循环里再改 Slint 属性。
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(app) = APP.with_borrow(|w| w.as_ref().and_then(Weak::upgrade)) else {
+            return;
+        };
+        app.set_host_inset_top(top as f32);
+        app.set_host_inset_left(left as f32);
+        app.set_host_inset_bottom(bottom as f32);
+        app.set_host_inset_right(right as f32);
+        app.set_host_safe_area(true);
+    });
 }
 
 fn with_winit_window(f: impl FnOnce(&slint::winit_030::winit::window::Window)) {

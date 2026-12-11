@@ -26,6 +26,13 @@ export struct QualityItem {
 }
 
 export global Player {
+    // 窗口的有效安全区（#813），`app.slint` 跟着写。全屏时画面铺满整窗，控制层
+    // 按它缩进（`VideoPlayer` 的 `edge-*`）；非全屏时播放器本就在安全区里，不用。
+    in-out property <length> safe-top;
+    in-out property <length> safe-left;
+    in-out property <length> safe-bottom;
+    in-out property <length> safe-right;
+
     // ---- Rust 写入 ----
     in property <image> frame;
     in property <PlayerPhase> phase: PlayerPhase.idle;
@@ -324,6 +331,13 @@ export component VideoPlayer inherits Rectangle {
 
     background: black;
     forward-focus: keys;
+
+    // 控制层离四边要让开的距离（#813）：全屏时画面与黑底铺满整窗，返回键、
+    // 进度条、按钮和弹出菜单缩进安全区；非全屏时播放器已在安全区里，全是 0。
+    property <length> edge-top: Player.fullscreen ? Player.safe-top : 0px;
+    property <length> edge-left: Player.fullscreen ? Player.safe-left : 0px;
+    property <length> edge-bottom: Player.fullscreen ? Player.safe-bottom : 0px;
+    property <length> edge-right: Player.fullscreen ? Player.safe-right : 0px;
 
     function report-size() {
         Player.surface-resized(self.width / 1px, self.surface-height / 1px);
@@ -693,16 +707,16 @@ export component VideoPlayer inherits Rectangle {
 
     // 手动跳过的提示（#387），左下角、底栏之上；不随控制层隐藏（基线同）。
     if Player.phase == PlayerPhase.ready: SponsorPrompts {
-        x: 12px;
-        y: 56px;
+        x: 12px + root.edge-left;
+        y: 56px + root.edge-top;
         width: parent.width / 2;
-        height: parent.height - 56px - 80px;
+        height: parent.height - 56px - 80px - root.edge-top - root.edge-bottom;
     }
 
     // 长按倍速提示（基线 view.dart 顶部居中的「x倍速中」）。
     if Player.long-pressing: Rectangle {
         x: (parent.width - self.width) / 2;
-        y: 24px;
+        y: 24px + root.edge-top;
         width: long-text.preferred-width + 24px;
         height: 30px;
         border-radius: 15px;
@@ -736,7 +750,7 @@ export component VideoPlayer inherits Rectangle {
         opacity: root.controls-opacity;
         visible: self.opacity > 0;
         y: -root.controls-shift;
-        height: 72px;
+        height: 72px + root.edge-top;
         background: @linear-gradient(180deg, #0000008c 0%, #00000052 45%, #00000000 100%);
         // 鼠标在控件上时，底下的 `area` 收不到悬停（#818）：靠这一层记着，
         // 控件以外的空隙照旧单击暂停、双击全屏。
@@ -755,9 +769,9 @@ export component VideoPlayer inherits Rectangle {
             }
             HorizontalLayout {
                 height: 56px;
-                y: 0;
-                padding-left: 4px;
-                padding-right: 4px;
+                y: root.edge-top;
+                padding-left: 4px + root.edge-left;
+                padding-right: 4px + root.edge-right;
                 spacing: 0px;
                 if root.show-back: TopButton {
                     y: (parent.height - self.height) / 2;
@@ -887,7 +901,7 @@ export component VideoPlayer inherits Rectangle {
         opacity: root.controls-opacity;
         visible: self.opacity > 0;
         y: parent.height - self.height + root.controls-shift;
-        height: root.narrow ? 84px : 112px;
+        height: (root.narrow ? 84px : 112px) + root.edge-bottom;
         background: @linear-gradient(0deg, #000000b8 0%, #00000000 100%);
         // 鼠标在控件上时，底下的 `area` 收不到悬停（#818）：靠这一层记着，
         // 控件以外的空隙照旧单击暂停、双击全屏。
@@ -905,9 +919,9 @@ export component VideoPlayer inherits Rectangle {
                 root.gap-clicked();
             }
             VerticalLayout {
-                padding-left: root.narrow ? 12px : 16px;
-                padding-right: root.narrow ? 12px : 16px;
-                padding-bottom: root.narrow ? 8px : 12px;
+                padding-left: (root.narrow ? 12px : 16px) + root.edge-left;
+                padding-right: (root.narrow ? 12px : 16px) + root.edge-right;
+                padding-bottom: (root.narrow ? 8px : 12px) + root.edge-bottom;
                 spacing: 0px;
                 alignment: end;
                 if !Player.live: ProgressBar {
@@ -1104,7 +1118,11 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
-    if Episodes.panel-open && !root.episode-bottom-sheet: EpisodePanel { }
+    if Episodes.panel-open && !root.episode-bottom-sheet: EpisodePanel {
+        edge-top: root.edge-top;
+        edge-right: root.edge-right;
+        edge-bottom: root.edge-bottom;
+    }
 
     // 点里面的投票按钮不能关弹窗（要切到投票菜单），关由列表自己调 close。
     sponsor-popup := PopupWindow {
@@ -1139,8 +1157,8 @@ export component VideoPlayer inherits Rectangle {
 
     // 直播顶栏「⋮」的菜单。窄播放区底栏没有插帧按钮，也放在这里。
     live-menu := PopupWindow {
-        x: root.width - self.width - 16px;
-        y: 52px;
+        x: root.width - self.width - 16px - root.edge-right;
+        y: 52px + root.edge-top;
         width: 160px;
         height: (root.menu-interp ? 2 : 1) * 36px + 16px;
         PopIn {
@@ -1171,12 +1189,12 @@ export component VideoPlayer inherits Rectangle {
     // 片段、定时关闭，再接宿主给的条目。点超分等先关这个菜单，再开对应的档位菜单。
     video-menu := PopupWindow {
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 16px;
-        y: 52px;
+        x: root.width - self.width - 16px - root.edge-right;
+        y: 52px + root.edge-top;
         width: 160px;
         // 竖屏播放区只有一两百像素高：菜单越出播放区往下盖（弹窗不受播放区
         // 裁剪）；全屏时以播放区为界，放不下就上下拖。
-        height: min(root.video-menu-rows * 36px + 16px, Player.fullscreen ? root.height - 60px : 420px);
+        height: min(root.video-menu-rows * 36px + 16px, Player.fullscreen ? root.height - 60px - root.edge-top - root.edge-bottom : 420px);
         PopIn {
             border-radius: 10px;
             background: #000000dd;
@@ -1270,8 +1288,8 @@ export component VideoPlayer inherits Rectangle {
         // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
         // 后的松手也当点击，一拖就关；选中一项时自己关。
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 120px;
-        y: max(8px, root.height - self.height - 80px);
+        x: root.width - self.width - 120px - root.edge-right;
+        y: max(8px + root.edge-top, root.height - self.height - 80px - root.edge-bottom);
         width: 120px;
         // 小窗里放不下八档时可以上下拖（详情页里的播放区只有两三百像素高）。
         height: min(Player.speed-labels.length * 32px + 16px, root.height - 16px);
@@ -1316,8 +1334,8 @@ export component VideoPlayer inherits Rectangle {
         // 竖屏小播放区放不下时上下拖：只在点到菜单外时关，选中一项时自己关
         //（同倍速菜单，#757 第 27 项）。
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 80px;
-        y: max(8px, root.height - self.height - 80px);
+        x: root.width - self.width - 80px - root.edge-right;
+        y: max(8px + root.edge-top, root.height - self.height - 80px - root.edge-bottom);
         width: 220px;
         height: min(Player.upscale-labels.length * 32px + 72px, root.height - 16px);
         PopIn {
@@ -1371,8 +1389,8 @@ export component VideoPlayer inherits Rectangle {
         // 竖屏小播放区放不下时上下拖：只在点到菜单外时关，选中一项时自己关
         //（同倍速菜单，#757 第 27 项）。
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 80px;
-        y: max(8px, root.height - self.height - 80px);
+        x: root.width - self.width - 80px - root.edge-right;
+        y: max(8px + root.edge-top, root.height - self.height - 80px - root.edge-bottom);
         width: 240px;
         height: min(Player.interp-labels.length * 32px + (Player.interp-status != "" ? 32px : 0px) + 88px, root.height - 16px);
         PopIn {
@@ -1435,9 +1453,9 @@ export component VideoPlayer inherits Rectangle {
         // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
         // 后的松手也当点击，一拖就关；选中一项时自己关。
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 16px;
+        x: root.width - self.width - 16px - root.edge-right;
         // 竖屏详情页的播放区只有两三百像素高：封顶、放不下时上下拖（#757 第 26 项）。
-        y: max(8px, root.height - self.height - 80px);
+        y: max(8px + root.edge-top, root.height - self.height - 80px - root.edge-bottom);
         width: 180px;
         height: min((Player.subtitles.length + 1) * 36px + 16px, root.height - 16px);
         PopIn {
@@ -1500,10 +1518,10 @@ export component VideoPlayer inherits Rectangle {
         // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
         // 后的松手也当点击，一拖就关；选中一项时自己关。
         close-policy: close-on-click-outside;
-        x: root.width - self.width - 16px;
+        x: root.width - self.width - 16px - root.edge-right;
         // 竖屏详情页的播放区只有两三百像素高，八九档放不下：封顶、上下拖，
         // 打开时把当前档滚到中间（#757 第 26 项；原先整块顶出播放器上沿）。
-        y: max(8px, root.height - self.height - 80px);
+        y: max(8px + root.edge-top, root.height - self.height - 80px - root.edge-bottom);
         width: 200px;
         height: min(Player.qualities.length * 36px + 16px, root.height - 16px);
         PopIn {

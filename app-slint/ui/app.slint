@@ -393,7 +393,7 @@ export component AppWindow inherits Window {
     // 窗口全屏、播放器全屏时收起。
     property <length> caption-height: custom-frame && !window-fullscreen && !Player.fullscreen ? 32px : 0px;
     // 页面树与整窗叠层的顶部缩进：移动端安全区 + 桌面标题栏窄条。
-    property <length> top-inset: root.safe-area-insets.top + root.caption-height;
+    property <length> top-inset: root.inset-top + root.caption-height;
     callback toggle-window-fullscreen();
 
     // 状态栏图标用浅色（底下是深色）还是深色（#757 第 34 项）：详情页沉浸时
@@ -404,6 +404,41 @@ export component AppWindow inherits Window {
     callback status-bar-icons(bool);
     changed status-bar-light-icons => {
         root.status-bar-icons(self.status-bar-light-icons);
+    }
+
+    // 有效安全区（#813）。默认取 Slint 的 `safe-area-insets`；iOS 上它只在窗口
+    // 尺寸变化时才重算（winit 后端），转屏时那一刻 UIKit 的安全区还没换成横屏
+    // 的，之后单独变化又不再刷新，全屏横屏时一直停在竖屏的「上 62 / 下 34」。
+    // 所以 iOS 由宿主（`src/ios_host.rs`）听 UIKit 的安全区变化自己写进来，
+    // `host-safe-area` 置真后以它为准；其他平台不写，照旧用 Slint 的。
+    in property <bool> host-safe-area;
+    in property <length> host-inset-top;
+    in property <length> host-inset-left;
+    in property <length> host-inset-bottom;
+    in property <length> host-inset-right;
+    property <length> inset-top: root.host-safe-area ? root.host-inset-top : root.safe-area-insets.top;
+    property <length> inset-left: root.host-safe-area ? root.host-inset-left : root.safe-area-insets.left;
+    property <length> inset-bottom: root.host-safe-area ? root.host-inset-bottom : root.safe-area-insets.bottom;
+    property <length> inset-right: root.host-safe-area ? root.host-inset-right : root.safe-area-insets.right;
+    // 播放器全屏时页面树铺满整窗（画面不让安全区），控制层自己按这四个值
+    // 缩进，免得被刘海 / 灵动岛 / Home 条压住（`player.slint` 的 `edge-*`）。
+    function sync-player-insets() {
+        Player.safe-top = root.inset-top;
+        Player.safe-left = root.inset-left;
+        Player.safe-bottom = root.inset-bottom;
+        Player.safe-right = root.inset-right;
+    }
+    changed inset-top => {
+        root.sync-player-insets();
+    }
+    changed inset-left => {
+        root.sync-player-insets();
+    }
+    changed inset-bottom => {
+        root.sync-player-insets();
+    }
+    changed inset-right => {
+        root.sync-player-insets();
     }
 
     // 主题档位落到 std-widgets 的调色板上（src/theme.rs 调）。`Palette` 只能
@@ -458,9 +493,10 @@ export component AppWindow inherits Window {
         : root.tablet-nav ? (root.hide-side-nav-labels ? 80px : 130px)
         : (root.hide-side-nav-labels ? 56px : 72px);
     // 流式尺寸的基准（#757 第 1 项）：内容区宽度 = 窗口减安全区与侧边栏。
-    property <length> content-width: root.width - root.safe-area-insets.left - root.safe-area-insets.right - root.side-nav-width;
+    property <length> content-width: root.width - root.inset-left - root.inset-right - root.side-nav-width;
     init => {
         Design.viewport-width = root.content-width;
+        root.sync-player-insets();
     }
     changed content-width => {
         Design.viewport-width = root.content-width;
@@ -474,7 +510,7 @@ export component AppWindow inherits Window {
         root.switch-root(i == 1 ? 39 : i == 2 ? 15 : i == 3 ? 10 : 0);
     }
     // 底栏离屏幕底边 24（规格）；手机上安全区已经让出来的部分不再重复留。
-    property <length> nav-margin: max(0px, 24px - root.safe-area-insets.bottom);
+    property <length> nav-margin: max(0px, 24px - root.inset-bottom);
     // 首页列表末尾要让出的高度：底栏高 + 底边距 + 12 的间隙。
     property <length> nav-reserve: (root.compact ? 60px : 56px) + root.nav-margin + 12px;
     // 「首页顶栏收起」「首页底栏收起」（#724，`hideSearchBar` / `hideTabBar`，
@@ -505,7 +541,7 @@ export component AppWindow inherits Window {
     // max(`ScrollGesture.bottom-guard`, 系统报告的底部 inset) 这么高的范围里不
     // 启动竖向拖动。页面已整体缩进了底部 inset，列表底边就在 inset 之上，所以
     // 落进列表的只剩两者之差——这是坐标换算，阈值本身在 Rust。
-    property <length> home-edge-guard: max(0px, max(ScrollGesture.bottom-guard, root.safe-area-insets.bottom) - root.safe-area-insets.bottom);
+    property <length> home-edge-guard: max(0px, max(ScrollGesture.bottom-guard, root.inset-bottom) - root.inset-bottom);
 
     // 只认当前露面的那一页报上来的方向：其余页虽然一直建着，但不会有用户手势。
     function home-scrolled(tab: int, direction: ScrollDirection) {
@@ -896,9 +932,9 @@ export component AppWindow inherits Window {
     // 详情页的沉浸状态栏（#757 第 34 项）：页面树缩在安全区里，状态栏那一条
     // 露的是窗口底色；有播放器时在这里补一条黑的接上播放器，竖屏折叠播放区
     // 时渐变回页面底色。随封面放大转场一起淡入。
-    if page == 5 && detail-page.immersive-top && root.safe-area-insets.top > 0: Rectangle {
+    if page == 5 && detail-page.immersive-top && root.inset-top > 0: Rectangle {
         y: 0;
-        height: root.safe-area-insets.top;
+        height: root.inset-top;
         background: #000000.mix(Design.canvas, 1 - detail-page.immersive-fade);
         opacity: detail-page.opacity;
     }
@@ -924,10 +960,13 @@ export component AppWindow inherits Window {
                 root.edge-back-action();
             }
         }
-        x: root.safe-area-insets.left + root.page-shift + root.edge-follow;
-        y: root.top-inset;
-        width: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
-        height: root.height - root.top-inset - root.safe-area-insets.bottom;
+        // 播放器全屏时整棵页面树铺满整窗（#813）：全屏下页面里只剩播放器，
+        // 画面与黑底要盖住状态栏、刘海那几条，控制层的缩进由播放器自己做。
+        property <bool> full-bleed: Player.fullscreen;
+        x: (self.full-bleed ? 0px : root.inset-left) + root.page-shift + root.edge-follow;
+        y: self.full-bleed ? 0px : root.top-inset;
+        width: root.width - (self.full-bleed ? 0px : root.inset-left + root.inset-right);
+        height: root.height - (self.full-bleed ? 0px : root.top-inset + root.inset-bottom);
         keys := FocusScope {
             // 全局快捷键（#347）。输入框、播放器各自先处理，没吃掉的才到这里。
             // macOS 上 Slint 的 `control` 就是 ⌘，所以 Ctrl+F / Ctrl+R 在 Mac 上是
@@ -2075,7 +2114,7 @@ export component AppWindow inherits Window {
         // 登录面板（#702，访客页的「登录」打开）：手机是底部面板，桌面是居中对话框。
         if Login.panel-open: LoginPanelLayer {
             compact: root.compact;
-            bottom-inset: root.safe-area-insets.bottom;
+            bottom-inset: root.inset-bottom;
             // 键盘坐标相对窗口；叠层已扣掉顶部安全区，不能再减键盘高度一次。
             available-height: root.virtual-keyboard-size.height > 0px
                 ? max(0px, min(self.height, root.virtual-keyboard-position.y - root.top-inset))
@@ -2121,9 +2160,9 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
             inset-top: root.top-inset;
-            inset-bottom: root.safe-area-insets.bottom;
-            inset-left: root.safe-area-insets.left;
-            inset-right: root.safe-area-insets.right;
+            inset-bottom: root.inset-bottom;
+            inset-left: root.inset-left;
+            inset-right: root.inset-right;
         }
 
         // 轻提示在最上层（src/toast.rs）。
@@ -2160,7 +2199,7 @@ export component AppWindow inherits Window {
 
     // 自绘标题栏（#816）放在最上层：看大图、弹框盖住整窗时窗口按钮也还点得到。
     if root.caption-height > 0: CaptionStrip {
-        y: root.safe-area-insets.top;
+        y: root.inset-top;
         width: root.width;
         height: root.caption-height;
         buttons: root.caption-buttons;

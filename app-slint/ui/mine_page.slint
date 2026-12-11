@@ -13,7 +13,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 //
 // 与基线不同处：预览横条不再按设置项 `mineTabs` 摆，固定取观看记录与
 // 稍后再看（稿的版式）；收藏由工具条进入；「我的订阅」与主题循环按钮不再出现在
-// 本页（主题在「主题与外观」里）；无痕与评论记录放在账户卡右上角（稿里没有）。
+// 本页（主题在「主题与外观」里）；无痕与评论记录（手机还有切换账号、设置）收在
+// 顶栏右侧的伸缩胶囊里（稿里没有；#757 第 42 项前在账户卡右上角）。
 //
 // 取数、账号、角标与进度的判定都在 Rust（src/mine.rs、`bili_domain::mine`），
 // 这里只摆放。
@@ -21,7 +22,7 @@ import { Design, Type } from "design.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { Login } from "login_page.slint";
 import { Whisper } from "whisper_page.slint";
-import { Panel, ToolSquare, GhostIcon, RootTopBar, PageTitle, GroupHeader, ProgressTrack, DurationTag, AccentButton, ListRow, HistoryLink, TopAvatar } from "page_head.slint";
+import { Panel, ToolSquare, GhostIcon, ExpandCapsule, RootTopBar, PageTitle, GroupHeader, ProgressTrack, DurationTag, AccentButton, ListRow, HistoryLink, TopAvatar } from "page_head.slint";
 
 // 流式尺寸（#757 第 1 项）：原先写死的封面与头像按内容区宽度缩放，参考宽度
 // （手机 390、桌面 1440）下等于设计稿原值，上下限防止过小 / 过大。
@@ -184,17 +185,14 @@ component CountCell inherits Rectangle {
 
 // 账户卡（稿：手机 358 × 126、头像 76 在 x14；桌面 352 × 162、头像 92 在 x18；
 // 圆角 16、#F6E8ED）。昵称 20 / 28 Inter Bold + Lv 徽章；关注 / 粉丝 / 动态。
-// 手机右上角是切换账号与设置；无痕（与评论记录）也放在这一角。
+// 稿里右上角的切换账号与设置（及后加的无痕、评论记录）挪到了顶栏的伸缩胶囊
+// （#757 第 42 项），昵称行一直占到卡的右边距；第 39 项为让图标把昵称挪下一行
+// 的处理随之去掉。
 component AccountCard inherits Rectangle {
     in property <bool> compact;
     property <length> face: root.compact ? 76px : 92px;
     property <length> tx: root.compact ? 104px : 125px;
-    // 昵称行能占到右上图标左边为止；图标多（评论记录 + 无痕 + 切换 + 设置）、
-    // 卡又窄时（320 宽的小屏只剩约 20）昵称挪到图标下面一行，数字跟着下移
-    // （#757 第 39 项：原先按图标占 130 估，昵称被挤成「…」、等级徽章压到图标上）。
-    property <length> room: icons.x - root.tx - 4px;
-    property <bool> drop: root.room < 96px;
-    height: root.compact ? (root.drop ? 140px : 126px) : (root.drop ? 176px : 162px);
+    height: root.compact ? 126px : 162px;
     // 玻璃档的账户卡（#769）：粉紫渐变底、亮边、淡投影。
     border-radius: Design.glass-radius;
     background: Design.account-wash;
@@ -240,8 +238,8 @@ component AccountCard inherits Rectangle {
     // 昵称 + 徽章（年度大会员昵称用强调色，基线 `vipType == 2` 染大会员粉）。
     HorizontalLayout {
         x: root.tx;
-        y: root.drop ? 52px : root.compact ? 24px : 38px;
-        width: min(self.preferred-width, root.drop ? root.width - root.tx - 14px : root.room);
+        y: root.compact ? 24px : 38px;
+        width: min(self.preferred-width, root.width - root.tx - 14px);
         height: 28px;
         spacing: 8px;
         name := Text {
@@ -267,7 +265,7 @@ component AccountCard inherits Rectangle {
 
     HorizontalLayout {
         x: root.tx;
-        y: root.drop ? (root.compact ? 90px : 101px) : root.compact ? 69px : 87px;
+        y: root.compact ? 69px : 87px;
         width: self.preferred-width;
         height: 34px;
         spacing: 6px;
@@ -292,41 +290,6 @@ component AccountCard inherits Rectangle {
             label: "动态";
             clicked => {
                 Mine.stat(0);
-            }
-        }
-    }
-
-    // 右上角：（评论记录）无痕，手机再加切换账号与设置（稿：图标 20，x w-70 / w-35）。
-    icons := HorizontalLayout {
-        x: parent.width - self.width - 5px;
-        y: 10px;
-        width: self.preferred-width;
-        height: 40px;
-        spacing: 0px;
-        if Mine.reply-record: GhostIcon {
-            icon: @image-url("icons/comment.svg");
-            clicked => {
-                Mine.my-reply();
-            }
-        }
-        GhostIcon {
-            icon: @image-url("icons/incognito.svg");
-            tint: Mine.incognito ? Design.accent : Design.text-primary;
-            clicked => {
-                Mine.toggle-incognito();
-            }
-        }
-
-        if root.compact: GhostIcon {
-            icon: @image-url("icons/dm_switch.svg");
-            clicked => {
-                Mine.switch-account();
-            }
-        }
-        if root.compact: GhostIcon {
-            icon: @image-url("icons/dm_gear.svg");
-            clicked => {
-                Mine.settings();
             }
         }
     }
@@ -965,6 +928,14 @@ export component MinePage inherits Rectangle {
     // （600，顶栏、边距仍跟它走）更晚才换两栏。
     property <bool> one-col: root.compact || root.width < 900px;
     property <bool> guest: !Mine.logged-in;
+    // 顶栏伸缩胶囊展开着（#757 第 42 项）。
+    property <bool> capsule-open;
+    // 离开本页就收起，回来时是收着的。
+    changed visible => {
+        if !self.visible {
+            root.capsule-open = false;
+        }
+    }
     // 底是窗口那层晕染（app.slint 的 `CanvasWash`，#769）。
     background: transparent;
 
@@ -999,6 +970,40 @@ export component MinePage inherits Rectangle {
                 Mine.action(1);
             }
         }
+        // 原在账户卡右上角的按钮（#757 第 42 项）：收在最右的伸缩胶囊里，展开时
+        // 盖在左边的按钮上（手机放不下全部）。
+        if root.compact && !root.guest: ExpandCapsule {
+            overlay: true;
+            highlight: Mine.incognito;
+            expanded <=> root.capsule-open;
+            if Mine.reply-record: GhostIcon {
+                icon: @image-url("icons/comment.svg");
+                clicked => {
+                    Mine.my-reply();
+                }
+            }
+            GhostIcon {
+                icon: @image-url("icons/incognito.svg");
+                tint: Mine.incognito ? Design.accent : Design.text-primary;
+                clicked => {
+                    Mine.toggle-incognito();
+                }
+            }
+
+            GhostIcon {
+                icon: @image-url("icons/dm_switch.svg");
+                clicked => {
+                    Mine.switch-account();
+                }
+            }
+
+            GhostIcon {
+                icon: @image-url("icons/dm_gear.svg");
+                clicked => {
+                    Mine.settings();
+                }
+            }
+        }
         if !root.compact && Whisper.logged-in: GhostIcon {
             icon: @image-url("icons/dm_bell.svg");
             size: 19px;
@@ -1006,6 +1011,25 @@ export component MinePage inherits Rectangle {
             dot: Whisper.badge-shown && !Whisper.badge-number;
             clicked => {
                 Whisper.open();
+            }
+        }
+        // 桌面的切换账号与设置在左栏设置区，胶囊里只有评论记录与无痕；桌面放得下，
+        // 展开时把左边的按钮往左挤。
+        if !root.compact && !root.guest: ExpandCapsule {
+            highlight: Mine.incognito;
+            expanded <=> root.capsule-open;
+            if Mine.reply-record: GhostIcon {
+                icon: @image-url("icons/comment.svg");
+                clicked => {
+                    Mine.my-reply();
+                }
+            }
+            GhostIcon {
+                icon: @image-url("icons/incognito.svg");
+                tint: Mine.incognito ? Design.accent : Design.text-primary;
+                clicked => {
+                    Mine.toggle-incognito();
+                }
             }
         }
         if !root.compact && !root.guest: HistoryLink {

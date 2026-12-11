@@ -3,7 +3,7 @@
 // 方形工具按钮、搜索框、头像、页面标题、分组标题、按钮、面板、观看进度轨道。
 //
 // 只摆，不判：数值都来自 `Design` / `Type`（ui/design.slint）。
-import { Design, Type } from "design.slint";
+import { Design, Motion, Type } from "design.slint";
 import { Login } from "login_page.slint";
 
 // 面板底：玻璃 Standard 档（#769）——半透明底、1px 亮边、淡投影，可设圆角。
@@ -116,6 +116,79 @@ export component GhostIcon inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
+        }
+    }
+}
+
+// 可左右伸缩的按钮胶囊（#757 第 42 项）：收起时只占一个按钮位（「⋯」），点一下
+// 向左展开、露出 `@children` 里的按钮（用 `GhostIcon`），再点收回。外观同
+// `ToolSquare`：40 高、玻璃底、亮边，展开后两端是半圆。
+//
+// `overlay`：布局里始终只占一个按钮位，展开时往左盖在旁边的按钮上，而不是把它们
+// 往左挤——手机顶栏放不下字标、搜索、历史、消息再加四个按钮（320 宽的小屏差
+// 一百多）。所以它要摆在那一行的最右边（后摆的画在上面、先接到点按）。
+export component ExpandCapsule inherits Rectangle {
+    in property <bool> overlay;
+    // 收起时把开关染强调色（如无痕开着），收起后也看得出状态。
+    in property <bool> highlight;
+    in-out property <bool> expanded;
+    property <length> slot: 40px;
+    property <length> pill-width: root.expanded ? items.preferred-width + root.slot : root.slot;
+    animate pill-width {
+        duration: Motion.pop-enter;
+        easing: Motion.enter-ease;
+    }
+    width: root.overlay ? root.slot : root.pill-width;
+    height: 40px;
+
+    pill := Rectangle {
+        x: parent.width - self.width;
+        width: root.pill-width;
+        height: parent.height;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        // 盖在别的按钮上时用更实的底，免得下面的图标透上来。
+        background: root.overlay ? Design.glass-dialog : Design.glass-surface;
+        drop-shadow-color: root.overlay && root.expanded ? Design.glass-shadow : transparent;
+        drop-shadow-blur: 12px;
+        clip: true;
+        // 吞掉胶囊空白处的点按，别漏到被盖住的按钮上。
+        TouchArea { }
+
+        // 按钮贴着开关左边：胶囊变宽时从左边一个个露出来。
+        items := HorizontalLayout {
+            x: pill.width - root.slot - self.preferred-width;
+            width: self.preferred-width;
+            height: parent.height;
+            visible: pill.width > root.slot + 0.5px;
+            opacity: root.expanded ? 1 : 0;
+            animate opacity {
+                duration: Motion.pop-enter;
+                easing: Motion.enter-ease;
+            }
+            @children
+        }
+
+        Rectangle {
+            x: pill.width - root.slot;
+            width: root.slot;
+            height: root.slot;
+            border-radius: self.height / 2;
+            background: toggle.pressed ? Design.pressed.darker(0.06) : toggle.has-hover ? Design.hover : transparent;
+            Image {
+                source: root.expanded ? @image-url("icons/chevron_right.svg") : @image-url("icons/kk_more.svg");
+                colorize: !root.expanded && root.highlight ? Design.accent : Design.text-primary;
+                width: 20px;
+                height: 20px;
+            }
+
+            toggle := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.expanded = !root.expanded;
+                }
+            }
         }
     }
 }

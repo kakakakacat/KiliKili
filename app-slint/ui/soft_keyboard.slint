@@ -1,0 +1,17 @@
+// 软键盘占掉的位置（#757 第 41 项）。
+//
+// `virtual-keyboard-position` / `-size` 是 Window 的属性，只有 AppWindow 读得到，
+// 而带输入框的底部面板（发评论、发弹幕、直播发弹幕、举报）散在各个页面里，
+// 所以由 app.slint 把键盘上沿同步到这里，面板各自按自己在窗口里的下沿算
+// 要往上让多少（登录面板 #776 是 app.slint 直接传进去的，没走这里）。
+//
+// 坐标都是窗口坐标：键盘位置是相对窗口的，`absolute-position` 也是。
+export global SoftKeyboard {
+    // 键盘上沿的 y；没有键盘时取一个比任何窗口都大的值，算出来的让位就是 0。
+    in-out property <length> top: 100000px;
+
+    // 下沿在窗口坐标 `bottom` 处的一块，要往上让多少才不被键盘挡住。
+    public pure function lift(bottom: length) -> length {
+        return max(0px, bottom - SoftKeyboard.top);
+    }
+}

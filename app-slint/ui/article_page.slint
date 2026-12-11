@@ -875,6 +875,7 @@ export component ArticlePage inherits Rectangle {
             }
 
             ReplyWriteLayer {
+                owned: ReplyFeed.host == "article";
                 width: body.width;
                 height: body.height;
             }

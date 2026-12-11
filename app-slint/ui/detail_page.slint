@@ -2204,6 +2204,7 @@ export component DetailPage inherits Rectangle {
 
             // 评论写操作的面板（#386）：发评论、菜单、举报，叠在正文最上层。
             if !Player.fullscreen: ReplyWriteLayer {
+                owned: ReplyFeed.host == "video";
                 width: body.width;
                 height: body.height;
             }

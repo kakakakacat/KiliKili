@@ -6,8 +6,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // 已登录：手机一栏——顶栏（搜索、观看历史）、标题、账户卡、快捷工具条（历史
 // 记录 / 稍后再看 / 离线缓存 / 我的收藏）、继续观看（两行）、设置区（主题与外观、
 // 设置）。桌面两栏——左栏账户卡与设置区（多切换账号），中间一条竖分隔线，右栏
-// 工具条、继续观看（三列）、分隔线、稍后再看（两项）；顶栏是居中搜索框、观看
-// 历史与头像。
+// 工具条、继续观看（三列）、分隔线、稍后再看（两项）；顶栏是居中搜索框与观看
+// 历史（不放头像，账户卡里已有）。
 // 未登录：访客卡（登录按钮弹出登录面板，login_panel.slint）与应用设置。
 // 底栏上覆，末尾留出 `bottom-reserve`。
 //
@@ -22,7 +22,7 @@ import { Design, Type } from "design.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { Login } from "login_page.slint";
 import { Whisper } from "whisper_page.slint";
-import { Panel, ToolSquare, GhostIcon, ExpandCapsule, RootTopBar, PageTitle, GroupHeader, ProgressTrack, DurationTag, AccentButton, ListRow, HistoryLink, TopAvatar } from "page_head.slint";
+import { Panel, ToolSquare, GhostIcon, ExpandCapsule, RootTopBar, PageTitle, GroupHeader, ProgressTrack, DurationTag, AccentButton, ListRow, HistoryLink } from "page_head.slint";
 
 // 流式尺寸（#757 第 1 项）：原先写死的封面与头像按内容区宽度缩放，参考宽度
 // （手机 390、桌面 1440）下等于设计稿原值，上下限防止过小 / 过大。
@@ -93,7 +93,7 @@ export global Mine {
     in property <string> dynamic-count: "-";
     in property <string> following: "-";
     in property <string> follower: "-";
-    // 无痕模式开着（顶栏头像也显示标记）。
+    // 无痕模式开着（顶栏胶囊的开关也高亮）。
     in property <bool> incognito;
     // 底部面板：0 不显示，1「已进入无痕模式」（带两个选项），2「已退出无痕模式」。
     in property <int> incognito-panel;
@@ -1035,11 +1035,6 @@ export component MinePage inherits Rectangle {
         if !root.compact && !root.guest: HistoryLink {
             clicked => {
                 Mine.action(1);
-            }
-        }
-        if !root.compact && !root.guest: TopAvatar {
-            clicked => {
-                Mine.profile();
             }
         }
     }

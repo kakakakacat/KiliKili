@@ -121,8 +121,9 @@ export component FeedGrid inherits PullToRefresh {
     // 大卡占第 0 行；其余卡片从第 1 行起排，下标整体后移一位。
     property <bool> has-hero: v1 && hero;
     property <int> first: has-hero ? 1 : 0;
-    // 桌面压成横幅：宽 1/4，夹在 200–320（再高就把第一屏占满了）。
-    property <length> hero-h: compact ? avail * Design.cover-aspect : clamp(avail / 4, 200px, 320px);
+    // 桌面压成 21:9 横幅（#820，所有者选；原先宽 1/4、最高 320，宽屏近 6:1，
+    // 16:10 封面被裁掉大半）。不超过可视区一半，免得第一屏只剩这一张；最低 200。
+    property <length> hero-h: compact ? avail * Design.cover-aspect : max(200px, min(avail * 9 / 21, root.height / 2));
     property <int> rows: first + ceil(max(0, items.length - first) / cols);
     // 第 r 行第 c 列对应的下标（大卡那一行不用）。
     function index(r: int, c: int) -> int {

@@ -37,13 +37,6 @@ use crate::request::PlayUrlParams;
 use crate::transport_reqwest::ReqwestTransport;
 use crate::video_page::{PlayInfoTarget, VideoRef};
 
-/// 下字幕文件时带的头（基线 `Constants.baseHeaders`，不带账号）。
-const SUBTITLE_HEADERS: [(&str, &str); 3] = [
-    ("env", "prod"),
-    ("app-key", "android64"),
-    ("x-bili-aurora-zone", "sh001"),
-];
-
 /// 一个要下的字幕文件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubtitleFile {
@@ -398,7 +391,7 @@ pub fn spawn_subtitle_files(config: &Config, files: Vec<SubtitleFile>) {
         let client = client.clone();
         tokio::spawn(async move {
             let mut req = client.get(&file.url);
-            for (k, v) in SUBTITLE_HEADERS {
+            for (k, v) in crate::subtitle::SUBTITLE_HEADERS {
                 req = req.header(k, v);
             }
             let result = async {

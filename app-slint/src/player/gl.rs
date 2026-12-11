@@ -19,7 +19,7 @@
 use glow::HasContext;
 
 use super::danmaku_gl::Base;
-use super::mpv::MpvRender;
+use super::pipeline::Target;
 
 pub struct VideoSurface {
     gl: glow::Context,
@@ -49,23 +49,14 @@ impl VideoSurface {
             })
         }
     }
+}
 
-    /// 把 mpv 当前帧画进下一张纹理，返回包好的 `Image`。
-    pub fn render(
-        &mut self,
-        render: &MpvRender,
-        width: u32,
-        height: u32,
-        loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
-    ) -> Result<slint::Image, String> {
-        self.draw(width, height, |fbo| {
-            render.render(fbo.unsigned_abs(), width, height, loader)
-        })
-    }
+impl Target for VideoSurface {
+    type Frame = slint::Image;
 
     /// 让 `paint` 往下一张纹理的 FBO 里画（mpv 直接画，或插帧 #219 合成），
     /// 返回包好的 `Image`。`paint` 失败时这张纹理不交出去。
-    pub fn draw(
+    fn draw(
         &mut self,
         width: u32,
         height: u32,
@@ -132,7 +123,7 @@ impl VideoSurface {
 
     /// 让 `paint` 往底图的 FBO 里画（#789：弹幕显示时视频先画这里）。尺寸变了
     /// 就重新分配。
-    pub fn draw_base(
+    fn draw_base(
         &mut self,
         width: u32,
         height: u32,
@@ -161,12 +152,12 @@ impl VideoSurface {
     }
 
     /// 底图的纹理（还没画过时 `None`）。
-    pub fn base_texture(&self) -> Option<glow::NativeTexture> {
+    fn base_texture(&self) -> Option<glow::NativeTexture> {
         self.base.as_ref().map(|b| b.texture)
     }
 
     /// 弹幕不显示了：底图用不着，释放。
-    pub fn drop_base(&mut self) {
+    fn drop_base(&mut self) {
         if let Some(old) = self.base.take() {
             // SAFETY: 渲染回调期间上下文 current；底图由本结构创建。
             unsafe { old.delete(&self.gl) };
@@ -175,10 +166,12 @@ impl VideoSurface {
 
     /// 在 Slint 的 GL 状态保护下跑 `f`（插帧 #219 建 GPU 侧时用）。形状同
     /// `gl_ios.rs`：那边上下文可能设不成当前，所以返回 `Option`；这里总是 `Some`。
-    pub fn guarded<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
+    fn guarded<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
         Some(self.with_saved_state(|_| f()))
     }
+}
 
+impl VideoSurface {
     /// mpv 与插帧的 GPU 侧都会改 framebuffer、viewport、纹理绑定，而且画完
     /// 不还原；femtovg 接着画 UI 时假定它们没被动过。Android 的 Skia 还缓存着
     /// 更多状态，见 [`SkiaState`]。

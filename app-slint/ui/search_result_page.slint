@@ -207,6 +207,20 @@ export component SearchResultPage inherits Rectangle {
         }
     }
     changed token => { list.content-y = 0; }
+    property <bool> filter-visible: SearchResults.show-filters;
+    changed filter-visible => {
+        if !root.filter-visible { filter-exit.restart(); }
+        else { root.filter-mounted = true; }
+    }
+    property <bool> filter-mounted: false;
+    filter-exit := Timer {
+        interval: Motion.dialog-exit + 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if !root.filter-visible { root.filter-mounted = false; }
+        }
+    }
     VerticalLayout {
         SubPageBar {
             title: SearchFeed.result-keyword;
@@ -226,64 +240,8 @@ export component SearchResultPage inherits Rectangle {
             unselected-color: Design.text-secondary;
             select(i) => { SearchResults.select(i); }
         }
-        if SearchResults.orders.length > 0: FilterLine {
-            title: "排序";
-            options: SearchResults.orders;
-            picked(i) => { SearchResults.choose(0, i); }
-        }
-        if SearchResults.show-filters: ScrollView {
-            height: min(190px, self.preferred-height);
-            VerticalLayout {
-                if SearchResults.durations.length > 0: FilterLine {
-                    title: "时长";
-                    options: SearchResults.durations;
-                    picked(i) => { SearchResults.choose(1, i); }
-                }
-                if SearchResults.zones.length > 0: FilterLine {
-                    title: "分区";
-                    options: SearchResults.zones;
-                    picked(i) => { SearchResults.choose(2, i); }
-                }
-                if SearchResults.pub-times.length > 0: FilterLine {
-                    title: "发布时间";
-                    options: SearchResults.pub-times;
-                    picked(i) => { SearchResults.choose(3, i); }
-                }
-                if SearchResults.pub-times.length > 0: HorizontalLayout {
-                    height: 44px;
-                    padding-left: 16px;
-                    spacing: 8px;
-                    Text { text: "自定义"; color: Design.text-secondary; vertical-alignment: center; }
-                    begin-date := LineEdit {
-                        text: SearchResults.custom-begin;
-                        placeholder-text: "YYYY-MM-DD";
-                        width: 110px;
-                    }
-                    Text { text: "至"; color: Design.text-secondary; vertical-alignment: center; }
-                    end-date := LineEdit {
-                        text: SearchResults.custom-end;
-                        placeholder-text: "YYYY-MM-DD";
-                        width: 110px;
-                    }
-                    Choice {
-                        option: { label: "应用", selected: false };
-                        picked => { SearchResults.custom-dates(begin-date.text, end-date.text); }
-                    }
-                }
-                if SearchResults.date-error != "": Text {
-                    text: SearchResults.date-error;
-                    color: Theme.error;
-                    font-size: 12px;
-                }
-                if SearchResults.user-types.length > 0: FilterLine {
-                    title: "用户分类";
-                    options: SearchResults.user-types;
-                    picked(i) => { SearchResults.choose(4, i); }
-                }
-            }
-        }
         HorizontalLayout {
-            height: 38px;
+            height: 48px;
             padding-left: 16px;
             padding-right: 16px;
             Text {
@@ -292,14 +250,9 @@ export component SearchResultPage inherits Rectangle {
                 vertical-alignment: center;
             }
             Rectangle { }
-            Text {
-                text: SearchResults.show-filters ? "收起筛选" : "筛选";
-                color: Theme.primary;
-                vertical-alignment: center;
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { SearchResults.show-filters = !SearchResults.show-filters; }
-                }
+            Choice {
+                option: { label: "筛选与排序", selected: SearchResults.show-filters };
+                picked => { SearchResults.show-filters = !SearchResults.show-filters; }
             }
         }
         pager := TabPager {
@@ -362,4 +315,106 @@ export component SearchResultPage inherits Rectangle {
             }
         }
     }
+    // Overlay keeps the results viewport stable. Existing choose callbacks apply immediately.
+    if root.filter-mounted: Rectangle {
+        width: root.width;
+        height: root.height;
+        opacity: root.filter-visible ? 1 : 0;
+        animate opacity { duration: root.filter-visible ? Motion.dialog-enter : Motion.dialog-exit; }
+        background: Design.modal-scrim;
+        TouchArea {
+            enabled: root.filter-visible;
+            clicked => { SearchResults.show-filters = false; }
+        }
+        panel := Rectangle {
+            width: root.compact ? parent.width - 16px : min(420px, max(300px, parent.width * 0.36));
+            height: min(parent.height * 0.82, 96px + 52px * ((SearchResults.orders.length > 0 ? 1 : 0) + (SearchResults.durations.length > 0 ? 1 : 0) + (SearchResults.zones.length > 0 ? 1 : 0) + (SearchResults.pub-times.length > 0 ? 2 : 0) + (SearchResults.user-types.length > 0 ? 1 : 0)) + (SearchResults.date-error != "" ? 32px : 0px));
+            x: root.compact ? (parent.width - self.width) / 2 : parent.width - self.width - Design.content-gap;
+            y: root.compact ? (root.filter-visible ? parent.height - self.height - 8px : parent.height) : min(152px, max(8px, parent.height - self.height - 8px));
+            animate y { duration: root.filter-visible ? Motion.dialog-enter : Motion.dialog-exit; easing: Motion.enter-ease; }
+            border-radius: Design.glass-radius;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            background: Design.glass-dialog;
+            clip: true;
+            TouchArea { enabled: root.filter-visible; }
+            panel-body := VerticalLayout {
+                padding: Design.content-gap;
+                spacing: 8px;
+                HorizontalLayout {
+                    height: 48px;
+                    Text {
+                        text: "筛选与排序";
+                        font-size: Type.group.size;
+                        font-weight: Type.group.weight;
+                        color: Design.text-primary;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {}
+                    Choice {
+                        option: { label: "完成", selected: true };
+                        picked => { SearchResults.show-filters = false; }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+            filter-content := VerticalLayout {
+                if SearchResults.orders.length > 0: FilterLine {
+                    title: "排序";
+                    options: SearchResults.orders;
+                    picked(i) => { SearchResults.choose(0, i); }
+                }
+                if SearchResults.durations.length > 0: FilterLine {
+                    title: "时长";
+                    options: SearchResults.durations;
+                    picked(i) => { SearchResults.choose(1, i); }
+                }
+                if SearchResults.zones.length > 0: FilterLine {
+                    title: "分区";
+                    options: SearchResults.zones;
+                    picked(i) => { SearchResults.choose(2, i); }
+                }
+                if SearchResults.pub-times.length > 0: FilterLine {
+                    title: "发布时间";
+                    options: SearchResults.pub-times;
+                    picked(i) => { SearchResults.choose(3, i); }
+                }
+                if SearchResults.pub-times.length > 0: HorizontalLayout {
+                    height: 44px;
+                    padding-left: 16px;
+                    spacing: 8px;
+                    Text { text: "自定义"; color: Design.text-secondary; vertical-alignment: center; }
+                    begin-date := LineEdit {
+                        text: SearchResults.custom-begin;
+                        placeholder-text: "YYYY-MM-DD";
+                        width: min(110px, parent.width * 0.24);
+                    }
+                    Text { text: "至"; color: Design.text-secondary; vertical-alignment: center; }
+                    end-date := LineEdit {
+                        text: SearchResults.custom-end;
+                        placeholder-text: "YYYY-MM-DD";
+                        width: min(110px, parent.width * 0.24);
+                    }
+                    Choice {
+                        option: { label: "应用", selected: false };
+                        picked => { SearchResults.custom-dates(begin-date.text, end-date.text); }
+                    }
+                }
+                if SearchResults.date-error != "": Text {
+                    text: SearchResults.date-error;
+                    color: Theme.error;
+                    font-size: 12px;
+                }
+                if SearchResults.user-types.length > 0: FilterLine {
+                    title: "用户分类";
+                    options: SearchResults.user-types;
+                    picked(i) => { SearchResults.choose(4, i); }
+                }
+            }
+
+                }
+            }
+        }
+    }
+
 }

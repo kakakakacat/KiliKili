@@ -8,6 +8,7 @@
 // 列表怎么翻、下一集是谁都在 Rust（`bili_domain::play_queue`），这里只摆。
 
 import { Theme } from "theme.slint";
+import { Design } from "design.slint";
 import { SwipeZones } from "tab_swipe.slint";
 
 export struct PlayAllRow {
@@ -47,14 +48,19 @@ export global PlayAll {
 }
 
 export component PlayAllFab inherits Rectangle {
+    // 玻璃化页面（#838 收藏夹详情）用强调色胶囊；其余页面照旧 Material 配色，
+    // 随各自的重设计切片换。
+    in property <bool> accent;
     callback clicked();
     width: row.preferred-width + 32px;
     height: 48px;
-    border-radius: 16px;
-    background: touch.pressed ? Theme.primary-container.darker(0.08) : Theme.primary-container;
-    drop-shadow-blur: 6px;
-    drop-shadow-offset-y: 2px;
-    drop-shadow-color: Theme.shadow.with-alpha(0.25);
+    border-radius: root.accent ? self.height / 2 : 16px;
+    background: root.accent
+        ? (touch.pressed ? Design.accent.darker(0.15) : touch.has-hover ? Design.accent.darker(0.07) : Design.accent)
+        : (touch.pressed ? Theme.primary-container.darker(0.08) : Theme.primary-container);
+    drop-shadow-blur: root.accent ? 18px : 6px;
+    drop-shadow-offset-y: root.accent ? 6px : 2px;
+    drop-shadow-color: root.accent ? Design.accent.with-alpha(0.28) : Theme.shadow.with-alpha(0.25);
     row := HorizontalLayout {
         x: 16px;
         spacing: 8px;
@@ -64,14 +70,14 @@ export component PlayAllFab inherits Rectangle {
             width: 22px;
             height: 22px;
             source: @image-url("icons/playlist_play.svg");
-            colorize: Theme.on-secondary-container;
+            colorize: root.accent ? Design.on-accent : Theme.on-secondary-container;
         }
 
         Text {
             text: "播放全部";
             font-size: 14px;
-            font-weight: 600;
-            color: Theme.on-secondary-container;
+            font-weight: root.accent ? 700 : 600;
+            color: root.accent ? Design.on-accent : Theme.on-secondary-container;
             vertical-alignment: center;
         }
     }

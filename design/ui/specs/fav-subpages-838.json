@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "issue": 838,
+  "status": "mockup approved by owner 2026-12-12 (\"直接落地实现吧\"); values below are the implementation, derived from width unless marked; real-device screenshots pending",
+  "concept": "Claude 画布「KiliKili 收藏夹子页面 · 玻璃化设计稿（#838）」：收藏夹详情（手机浅 / 深、桌面别人的收藏夹 + 「⋮」菜单）、收藏夹搜索（手机浅 / 深，含多选）、新建 / 编辑收藏夹（手机浅 / 深、桌面）、收藏夹排序（手机浅 / 深）。画布像素只是示意",
+  "authority": [
+    "AGENTS.md",
+    ".agents/skills/kilikili-ui-design/SKILL.md",
+    "design/ui/DESIGN.md",
+    "existing Slint callbacks, routes and Rust rules override the mockup"
+  ],
+  "units": "Slint logical px",
+  "routes": {
+    "16": "FavDetailPage (app-slint/ui/fav_page.slint)",
+    "17": "FavSearchPage (fav_page.slint)",
+    "18": "FavEditPage (app-slint/ui/fav_edit.slint)",
+    "19": "FavFolderSortPage (fav_edit.slint)",
+    "20": "FavItemSortPage (fav_edit.slint)",
+    "background": "CanvasWash from app.slint (pages 16–20 added); pages themselves transparent"
+  },
+  "tokens": {
+    "source": "app-slint/ui/design.slint",
+    "surface": "Design.glass-surface via Panel / GlassCapsule / ToolSquare",
+    "menu": "Design.glass-dialog (MenuCard, OrderMenu)",
+    "edge": "Design.glass-edge",
+    "shadow": "Design.glass-shadow",
+    "accent": "Design.accent / Design.on-accent / Design.soft-accent",
+    "text": "Design.text-primary / Design.text-secondary",
+    "cover": "Design.cover-aspect (10/16), Design.cover-radius",
+    "type": "Type.meta, Type.card-title(true), Type.group, Type.timecode"
+  },
+  "breakpoints": {
+    "compact": { "value": "Design.compact(width) (< 600)", "use": "favorites list switches to horizontal row cards", "source": "inherited" },
+    "wide": { "value": 840, "use": "detail two columns, edit page two columns", "source": "inherited (Theme.flat)" }
+  },
+  "detail": {
+    "compact": {
+      "bar": { "height": 56, "back": "ToolSquare 40", "tools": "GlassCapsule + CapsuleIcon: 搜索、分享(公开)、正序/倒序、排序方式、⋮(登录)", "title": "fades in with header-progress; bar gets Design.canvas-bar at the same opacity", "source": "approved mockup" },
+      "header": {
+        "card": "Panel, inset 16, padding 14",
+        "cover": "width clamp(inner*0.4, 112, 200), height × cover-aspect",
+        "title": "18/700, ≤ 2 lines",
+        "up": "13 text-secondary, accent on hover, taps FavDetail.up-clicked",
+        "meta": "Type.meta",
+        "fav": "FavToggle capsule 32 high for other people's folders (was a heart on the cover)",
+        "intro": "13 text-secondary, ≤ 2 lines under the row",
+        "height": "derived from content (need-h), collapses with the list",
+        "source": "approved mockup; sizes derived"
+      },
+      "row": {
+        "card": "radius 18, padding 8, glass; checked: soft-accent fill + accent edge + check on cover",
+        "cover": "width clamp((w-32)*0.4, 112, 168), height × cover-aspect, radius 12; duration pill bottom-right (Design.scrim), badge, pgc sub",
+        "text": "title Type.card-title(true) 600 ≤ 2 lines; up name, view/danmaku, date Type.meta",
+        "remove": "owner only: × at row end (24 wide), FavDetail.remove",
+        "gap": 10,
+        "source": "approved mockup; sizes derived"
+      },
+      "playAll": "PlayAllFab accent capsule 48 high, right 20 / bottom 24"
+    },
+    "middle": "600–839: compact header and bar, glass FavTile grid (GridMetrics)",
+    "wide": {
+      "layout": "HorizontalLayout padding 16, spacing 24; side column width clamp(w*0.26, 260, 340)",
+      "side": "back ToolSquare, FavSide Panel radius 24: 16:10 cover, title 22/700, up, meta, intro ≤ 4 lines, 播放全部 AccentButton 40 + FavToggle",
+      "toolbar": "count-text (Type.group) + DetailTools with labels (搜索 / 分享 / 正序或倒序 / 当前排序名 / ⋮)",
+      "grid": "FavTile glass:true",
+      "source": "approved mockup (search field in the toolbar became a labelled 搜索 button: search is still its own page)"
+    },
+    "menus": "PopupWindow right-aligned under the tools (x = width - w - 16), MenuCard / OrderMenu",
+    "states": "loading: Design.pressed skeleton cards; empty / error: GlassState with retry; selecting: existing SelectBar"
+  },
+  "search": {
+    "bar": "height 60: ToolSquare back, glass field 44 (kk_search icon, placeholder 「在收藏夹中搜索」, clear / back GhostIcon), GlassCapsule 排序方式 + 搜索",
+    "focus": "field edge → accent 40% (Motion.controls)",
+    "results": "same FavGrid as detail (row cards on compact)",
+    "selecting": "SelectBar over Design.canvas-bar",
+    "deviation": "mockup's 「找到 n 个」 line not built: FavSearch has no total count"
+  },
+  "edit": {
+    "bar": "GlassDoneBar: ToolSquare back, centered title 「新建收藏夹 / 编辑收藏夹」 17/700, AccentButton 完成 36 high, spinner while submitting",
+    "column": "min(w-32, 760), centered, scrolls (Flickable)",
+    "compact": "CoverPanel row (thumb clamp(w*0.3, 96, 132) × aspect), FieldsPanel (名称* single line 44, 简介 multi-line ≥ 112 grows with text), PublicPanel (GlassSwitch 50×30)",
+    "wide": "cover column clamp(col*0.34, 220, 280) stacked thumb; fields + public on the right",
+    "upload": "floating glass capsule at bottom: spinner, 封面上传中, 取消",
+    "coverMenu": "centered glass dialog (替换封面 / 移除封面 in accent) — mockup's desktop popover not built, same dialog everywhere",
+    "deviation": "mockup's character counters (9 / 20) not built: limits live in Rust and the host has no count"
+  },
+  "sort": {
+    "bar": "GlassDoneBar",
+    "hint": "「用上移 / 下移调整顺序，点「完成」后保存」 13 text-secondary",
+    "list": "one Panel, column min(w-32, 760); folder list height follows content, item list fills",
+    "row": "cover clamp(col*0.2, 72, 112) × aspect, radius 10; title 14.5/600 ≤ 2 lines; sub Type.meta; GhostIcon 上移 / 下移, disabled at ends (opacity 0.3); 1px divider between rows",
+    "note": "still up/down buttons, not drag (#440)"
+  },
+  "motion": {
+    "pageChange": "inherited app.slint page slide + edge back swipe (follows finger)",
+    "menus": "PopIn on open (Motion.pop-enter, scale 0.92→1 + fade); close is immediate PopupWindow.close (inherited)",
+    "coverDialog": "scrim fade + card scale 0.94→1, Motion.dialog-enter / dialog-exit; stays mounted until exit finishes",
+    "uploadBar": "slide up 24 + fade, Motion.enter / Motion.exit",
+    "switch": "knob x and track color, Motion.controls",
+    "rows": "background / edge color on press and check, Motion.controls",
+    "reducedMotion": "all durations come from Motion, 0 ms when Design.reduce-motion"
+  },
+  "unchanged": [
+    "FavDetail / FavSearch / FavEdit / FavFolderSort / FavItemSort globals and callbacks",
+    "DoneBar / MoveButtons (still used by follow_tags.slint), FavTile default colors (space_home.slint), EmptyState / Footer (shared), PlayAllFab default style"
+  ],
+  "known_gaps": [
+    "no real-device or logged-in screenshots yet; owner folders (remove ×, ⋮ owner rows, sort pages) need a signed-in account",
+    "SelectBar and ConfirmLayer are the shared history_page versions, not restyled here",
+    "skins: accent follows Design.accent (fixed pink), same as other glass pages"
+  ]
+}

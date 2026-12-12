@@ -13,7 +13,7 @@ import { Sponsor, SponsorMarks, SponsorPrompts, SponsorList, SponsorPost } from 
 import { Episodes, EpisodePanel } from "episodes.slint";
 import { Shutdown, ShutdownLayer } from "shutdown.slint";
 import { Theme } from "theme.slint";
-import { Design, Motion } from "design.slint";
+import { Design, Motion, Type } from "design.slint";
 import { PopIn } from "pop_in.slint";
 import { PlayerLoading } from "player_loading.slint";
 
@@ -77,6 +77,7 @@ export global Player {
     // （服务端实际给的档位不一定在可选表里）。
     in property <bool> live;
     in property <string> live-quality;
+    in property <string> live-caption;
     // 离线播放的本地字幕（#652）：各条的名字；菜单第 0 项是「关闭」，
     // `subtitle-index` 0 是关、i 是第 i 条（1 起）。没有字幕时不出按钮。
     in property <[string]> subtitles;
@@ -788,6 +789,37 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
+    // 沿用播放器提示的深底白字。字幕在控制栏上方，不抢手势或键盘焦点。
+    if Player.live && Player.phase == PlayerPhase.ready: Rectangle {
+        property <length> em: clamp(min(root.height, root.width) / 20, Type.body.size, Type.group.line);
+        property <string> last-text;
+        property <string> caption: Player.live-caption;
+        changed caption => {
+            if self.caption != "" { self.last-text = self.caption; }
+        }
+        opacity: self.caption == "" ? 0 : 1;
+        animate opacity { duration: Motion.controls; easing: Motion.enter-ease; }
+        visible: self.opacity > 0;
+        width: min(root.width * 0.9, label.preferred-width + self.em);
+        height: label.preferred-height + self.em / 2;
+        x: (root.width - self.width) / 2;
+        y: max(root.edge-top, root.height - root.edge-bottom - self.height - self.em - root.controls-opacity * Type.group.line * 2);
+        background: Design.scrim;
+        border-radius: self.em / 3;
+        label := Text {
+            text: parent.caption == "" ? parent.last-text : parent.caption;
+            width: parent.width - parent.em;
+            x: parent.em / 2;
+            font-size: parent.em;
+            color: Design.on-image;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
     // ---- 顶栏 ----
     // 顶栏（#769 所有者选的方案 C「无底板」）：图标直接压在顶部渐变上，不加
     // 玻璃底；每个按钮点按区 44、图标 21，渐变加深加高，浅色画面上靠它保对比。
@@ -1127,8 +1159,8 @@ export component VideoPlayer inherits Rectangle {
                             }
                         }
 
-                        // 字幕（#652，离线播放的本地字幕）。
-                        if Player.subtitles.length > 0 && !Player.live && !root.narrow: TextButton {
+                        // 点播、本地和直播复用同一份字幕菜单。
+                        if Player.subtitles.length > 0 && !root.narrow: TextButton {
                             text: "字幕";
                             on: Player.subtitle-index > 0;
                             clicked => {
@@ -1207,7 +1239,7 @@ export component VideoPlayer inherits Rectangle {
         x: root.width - self.width - 16px - root.edge-right;
         y: 52px + root.edge-top;
         width: 160px;
-        height: (root.menu-interp ? 2 : 1) * 36px + 16px;
+        height: (1 + (root.menu-interp ? 1 : 0) + (root.narrow && Player.subtitles.length > 0 ? 1 : 0)) * 36px + 16px;
         PopIn {
             border-radius: 10px;
             background: #000000dd;
@@ -1221,6 +1253,14 @@ export component VideoPlayer inherits Rectangle {
                     }
                 }
 
+                if root.narrow && Player.subtitles.length > 0: MenuRow {
+                    text: "字幕";
+                    on: Player.subtitle-index > 0;
+                    clicked => {
+                        root.open-later(3);
+                        live-menu.close();
+                    }
+                }
                 if root.menu-interp: MenuRow {
                     text: root.interp-text;
                     on: root.interp-on;
@@ -1498,7 +1538,7 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
-    // 字幕菜单（#652）：第 0 项「关闭」，其余是本地字幕。
+    // 字幕菜单：第 0 项「关闭」，其余由当前片源提供。
     subtitle-popup := PopupWindow {
         // 只在点到菜单外时关（#757 第 27 项）：默认 close-on-click 把列表里拖动
         // 后的松手也当点击，一拖就关；选中一项时自己关。

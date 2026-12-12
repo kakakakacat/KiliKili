@@ -146,6 +146,7 @@ type FnRenderContextSetUpdateCallback =
     unsafe extern "C" fn(*mut MpvRenderContext, Option<RenderUpdateFn>, *mut c_void);
 
 pub struct MpvLib {
+    pub(super) stream_cb_add_ro: Option<super::live_cc::Register>,
     pub create: FnCreate,
     pub initialize: FnInitialize,
     pub terminate_destroy: FnTerminateDestroy,
@@ -257,6 +258,10 @@ impl MpvLib {
             };
         }
         Ok(Self {
+            // 可选扩展缺失时仍能走普通 URL 播放。
+            stream_cb_add_ro: unsafe { lib.get(b"mpv_stream_cb_add_ro\0") }
+                .ok()
+                .map(|s| *s),
             create: sym!("mpv_create"),
             initialize: sym!("mpv_initialize"),
             terminate_destroy: sym!("mpv_terminate_destroy"),

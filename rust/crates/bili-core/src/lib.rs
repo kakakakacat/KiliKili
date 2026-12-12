@@ -12,6 +12,7 @@ pub mod glass_droplet;
 pub mod image_url;
 pub mod live_message;
 pub mod live_play;
+pub mod live_subtitle;
 pub mod match_view;
 pub mod media_kit_port;
 pub mod media_select;

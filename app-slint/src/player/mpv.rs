@@ -63,6 +63,7 @@ struct GenState {
 /// Android 上 render context 在独立渲染线程上（ADR-017），UI 线程丢掉播放器时
 /// 渲染线程可能还没放手，靠引用计数排出先后，不靠两边互等。
 pub struct MpvCore {
+    pub(super) live_protocol: Option<Arc<super::live_cc::Protocol>>,
     lib: Arc<MpvLib>,
     handle: HandlePtr,
     /// 事件线程写、渲染线程读的视频属性。
@@ -263,8 +264,15 @@ impl MpvPlayer {
                 .map_err(|e| destroy(&lib, format!("起不来 mpv 事件线程：{e}")))?
         };
 
+        // SAFETY: MpvCore 的 Drop 先 terminate_destroy，随后才释放协议上下文。
+        let live_protocol = unsafe { super::live_cc::Protocol::register(&lib, handle.0) };
         Ok(Self {
-            core: Arc::new(MpvCore { lib, handle, video }),
+            core: Arc::new(MpvCore {
+                lib,
+                handle,
+                video,
+                live_protocol,
+            }),
             gate,
             gen_state,
             stop,

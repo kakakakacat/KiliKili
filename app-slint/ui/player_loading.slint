@@ -1,0 +1,156 @@
+// 播放器加载圈「光环」（#836，所有者 2026-12-12 批准，规格
+// design/ui/specs/player-loading-836.json）：玻璃圆片里一段弧线，旋转并伸缩。
+//
+// 铺满播放区摆放，自己居中。常驻不销毁，靠 `active` 驱动淡入淡出；完全淡出
+// 后画弧的部分整个拆掉，`animation-tick()` 不再被读，不会空转刷帧。
+//
+// 首次加载（进页、取流到出首帧）带「加载中」字样且立即出现；播放中缓冲只出
+// 圆片，且要连续缓冲 `Motion.loading-delay` 才出，免得一闪而过。同一轮里从
+// 首次加载接着进入缓冲（出首帧前 mpv 先报缓冲）时圈不断、字样不变。
+
+import { Theme } from "theme.slint";
+import { Design, Motion, Type } from "design.slint";
+
+// 圆片里的弧线与轨道。只在可见时存在（见 `PlayerLoading`）。
+component Halo {
+    in property <length> size;
+    in property <color> tint;
+
+    // 以 48 为网格：轨道半径 15、线宽 3（规格 derived：0.3125 D / 0.0625 D）。
+    property <length> unit: root.size / 48;
+    property <duration> t: animation-tick();
+
+    // 伸缩：前半程头往前追，后半程尾追上来；每轮整体再前移 228°，接上下一轮。
+    // 缓动用 smoothstep 近似规格的 cubic-bezier(0.4, 0, 0.2, 1)。
+    property <float> cycle: root.t / Motion.loading-sweep;
+    property <float> p: cycle - floor(cycle);
+    property <float> head-x: min(p * 2, 1);
+    property <float> tail-x: max(p * 2 - 1, 0);
+    property <float> head: head-x * head-x * (3 - 2 * head-x) * 228;
+    property <float> tail: tail-x * tail-x * (3 - 2 * tail-x) * 228;
+    property <float> spin: mod(root.t / Motion.loading-spin, 1) * 360 + mod(floor(cycle) * 228, 360);
+    // 减弱动效：不转不伸缩，固定 260° 的弧只做透明度呼吸。
+    property <float> start: Design.reduce-motion ? -220 : root.spin + root.tail - 90;
+    property <float> sweep: Design.reduce-motion ? 260 : root.head - root.tail + 22;
+    property <float> breathe: 0.725 - 0.275 * cos(root.t / Motion.loading-breathe * 360deg);
+
+    width: root.size;
+    height: root.size;
+
+    // 轨道：边框画在矩形内侧，外径 = 2 × 15 + 3。
+    Rectangle {
+        width: 33 * root.unit;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 3 * root.unit;
+        border-color: #FFFFFF29;
+    }
+
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 48;
+        viewbox-height: 48;
+        fill: transparent;
+        stroke: root.tint;
+        stroke-width: 3 * root.unit;
+        stroke-line-cap: round;
+        opacity: Design.reduce-motion ? root.breathe : 1;
+        MoveTo {
+            x: 24 + 15 * cos(root.start * 1deg);
+            y: 24 + 15 * sin(root.start * 1deg);
+        }
+
+        ArcTo {
+            radius-x: 15;
+            radius-y: 15;
+            x: 24 + 15 * cos((root.start + root.sweep) * 1deg);
+            y: 24 + 15 * sin((root.start + root.sweep) * 1deg);
+            sweep: true;
+            large-arc: root.sweep > 180;
+        }
+    }
+}
+
+export component PlayerLoading inherits Rectangle {
+    // 该不该转：首次加载或缓冲。宿主按 `Player.phase` / `buffering` 算。
+    in property <bool> active;
+    // 此刻是缓冲（播放中卡住）而不是首次加载。
+    in property <bool> buffering;
+
+    // 直径：clamp(40, 播放区短边 × 0.18, 64)。40 是竖屏小播放区仍认得出的下限，
+    // 64 是大屏不抢画面的上限（规格 derived）。
+    property <length> size: clamp(min(root.width, root.height) * 0.18, 40px, 64px);
+    // 播放区太矮时字样会和圆片挤在一起，只留圆片（规格 inferred，待真机确认）。
+    property <bool> label-fits: root.height >= 160px;
+
+    // 这一轮从首次加载开始（带字样、立即出现）。
+    property <bool> first;
+    // 缓冲已持续够久，可以出圈。
+    property <bool> armed;
+    property <bool> shown: root.active && (root.first || root.armed);
+
+    init => {
+        root.first = root.active && !root.buffering;
+    }
+    changed active => {
+        root.first = root.active && !root.buffering;
+        root.armed = false;
+    }
+
+    Timer {
+        interval: Motion.loading-delay;
+        running: root.active && !root.first && !root.armed;
+        triggered => {
+            root.armed = true;
+        }
+    }
+
+    disc := Rectangle {
+        // 字样在圆片下方时，两者整体居中。
+        y: (root.height - root.size - (root.first && root.label-fits ? label.height + 8px : 0px)) / 2;
+        width: root.size;
+        height: root.size;
+        border-radius: root.size / 2;
+        background: Design.player-overlay-fill;
+        border-width: 1px;
+        border-color: Design.player-overlay-edge;
+        drop-shadow-color: Design.player-overlay-shadow;
+        drop-shadow-offset-y: root.size / 8;
+        drop-shadow-blur: root.size * 3 / 8;
+        opacity: root.shown ? 1 : 0;
+        // 出现淡入并从 0.92 放大，消失反向；打断时从当前值接着走。
+        transform-scale-x: root.shown ? 1 : 0.92;
+        transform-scale-y: self.transform-scale-x;
+        animate opacity, transform-scale-x {
+            duration: root.shown ? Motion.pop-enter : Motion.pop-exit;
+            easing: root.shown ? Motion.enter-ease : Motion.exit-ease;
+        }
+
+        // 弧色跟皮肤：取「应用主题」深色档的主色——播放器底恒为黑，浅色档的
+        // 主色在黑底上太暗。
+        if self.opacity > 0: Halo {
+            size: root.size;
+            tint: Theme.dark-colors.primary;
+        }
+    }
+
+    label := Rectangle {
+        y: disc.y + disc.height + 8px;
+        width: label-text.preferred-width + 20px;
+        height: label-text.preferred-height + 6px;
+        border-radius: self.height / 2;
+        background: Design.player-overlay-fill;
+        opacity: root.shown && root.first && root.label-fits ? 1 : 0;
+        animate opacity {
+            duration: root.shown ? Motion.pop-enter : Motion.pop-exit;
+            easing: root.shown ? Motion.enter-ease : Motion.exit-ease;
+        }
+        label-text := Text {
+            text: "加载中";
+            color: Design.on-image.with-alpha(0.82);
+            font-size: Type.meta.size;
+            font-weight: Type.meta.weight;
+        }
+    }
+}

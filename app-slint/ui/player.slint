@@ -15,6 +15,7 @@ import { Shutdown, ShutdownLayer } from "shutdown.slint";
 import { Theme } from "theme.slint";
 import { Design, Motion } from "design.slint";
 import { PopIn } from "pop_in.slint";
+import { PlayerLoading } from "player_loading.slint";
 
 export enum PlayerPhase { idle, loading, ready, error }
 
@@ -708,12 +709,12 @@ export component VideoPlayer inherits Rectangle {
 
     // ---- 加载 / 错误态 ----
     // 详情页关掉这层、自己画一个从进页一直转到出首帧的圈（#757 第 32 项）。
-    if root.loading-indicator && (Player.phase == PlayerPhase.loading || (Player.phase == PlayerPhase.ready && Player.buffering)): Text {
-        text: "加载中…";
-        color: white;
-        font-size: 16px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    // 光环（#836）常驻，靠 `active` 淡入淡出。
+    PlayerLoading {
+        width: root.width;
+        height: root.height;
+        active: root.loading-indicator && (Player.phase == PlayerPhase.loading || (Player.phase == PlayerPhase.ready && Player.buffering));
+        buffering: Player.phase == PlayerPhase.ready && Player.buffering;
     }
 
     if Player.phase == PlayerPhase.error: VerticalLayout {

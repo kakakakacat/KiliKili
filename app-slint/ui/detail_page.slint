@@ -37,6 +37,7 @@ import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { CopyPress, TextCopy } from "text_copy.slint";
 import { PopIn } from "pop_in.slint";
+import { PlayerLoading } from "player_loading.slint";
 import { CoinDialog } from "coin_dialog.slint";
 
 // 流式尺寸（#757 第 1 项）：桌面右栏「接下来播放」原写死 336，现按内容区
@@ -2111,9 +2112,9 @@ export component DetailPage inherits Rectangle {
             // 进页到出首帧只转一个圈（#757 第 32 项）：原先详情加载时页面中央
             // 一个，详情回来后播放区里又一个「加载中…」（取流到首帧），前后两层。
             // 现在两段共用这一个元素，摆在播放区的位置上（占位在加载时也照常
-            // 排版，封面放大转场落的就是它）；详情回来与开播在同一次回调里，
-            // 条件中间不会断，圈不会重建。播放中的缓冲也走这里，样子一致。
-            if root.loading-shown: Rectangle {
+            // 排版，封面放大转场落的就是它）。播放中的缓冲也走这里，样子一致。
+            // 圈是光环（#836），常驻、靠 `active` 淡入淡出，不随条件重建。
+            Rectangle {
                 x: Player.fullscreen ? 0px : (wide ? wide-slot.absolute-position.x : narrow-slot.absolute-position.x) - body.absolute-position.x;
                 y: Player.fullscreen || root.portrait-player ? 0px
                     : (wide ? wide-slot.absolute-position.y : narrow-slot.absolute-position.y) - body.absolute-position.y;
@@ -2121,12 +2122,13 @@ export component DetailPage inherits Rectangle {
                 height: Player.fullscreen ? body.height : root.portrait-player ? narrow-fold.current-height
                     : (wide ? wide-slot.height : narrow-slot.height);
                 // 播放器还没建时先垫一块与它相同的黑底，免得播放区先空着。
-                background: root.has-player ? transparent : black;
+                background: root.loading-shown && !root.has-player ? black : transparent;
                 border-radius: Player.fullscreen || !wide ? 0px : 12px;
-                Spinner {
-                    indeterminate: true;
-                    width: 40px;
-                    height: 40px;
+                PlayerLoading {
+                    width: parent.width;
+                    height: parent.height;
+                    active: root.loading-shown;
+                    buffering: root.has-player && Player.phase == PlayerPhase.ready && Player.buffering;
                 }
             }
 

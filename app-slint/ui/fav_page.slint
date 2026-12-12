@@ -1,4 +1,4 @@
-import { HeaderCollapse, CollapsingToolbar } from "scroll_header.slint";
+import { HeaderCollapse } from "scroll_header.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 收藏页、收藏夹详情与收藏夹内搜索（#424，EPIC #351 模块 5）。照基线
@@ -14,13 +14,13 @@ import { ListView, ScrollView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CardText, Stat } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { IconButton } from "popular_page.slint";
 import { Badge, MenuRow, SelectBar, ConfirmLayer } from "history_page.slint";
 import { FavTabsBody } from "fav_tabs.slint";
 import { PlayAllFab } from "play_all.slint";
 import { PopIn } from "pop_in.slint";
-import { Design, Type } from "design.slint";
-import { ToolSquare, GhostIcon, PageTitle, AccentButton } from "page_head.slint";
+import { Design, Motion, Type } from "design.slint";
+import { GlassCapsule, CapsuleIcon, GlassState } from "glass_chips.slint";
+import { ToolSquare, GhostIcon, PageTitle, AccentButton, Panel } from "page_head.slint";
 import { Login } from "login_page.slint";
 
 // 一个收藏夹（收藏页网格的一张卡）。
@@ -295,6 +295,9 @@ export component FavTile inherits Rectangle {
     in property <FavItemCard> item;
     in property <bool> flat;
     in property <bool> owner;
+    // 玻璃配色（#838 收藏夹详情 / 搜索）：颜色走 Design；空间主页等其余用处
+    // 仍是 Theme 配色，等各自的重设计切片再换。
+    in property <bool> glass;
     callback clicked();
     callback long-pressed();
     callback remove();
@@ -342,8 +345,8 @@ export component FavTile inherits Rectangle {
             y: 0;
             width: parent.width;
             height: parent.height - Theme.card-text-extent;
-            background: Theme.surface-container-highest;
-            border-radius: flat ? Theme.card-radius : 0px;
+            background: root.glass ? Design.pressed : Theme.surface-container-highest;
+            border-radius: flat ? (root.glass ? Design.cover-radius : Theme.card-radius) : 0px;
             clip: true;
 
             Image {
@@ -425,12 +428,12 @@ export component FavTile inherits Rectangle {
                 height: 29px;
                 visible: root.owner;
                 border-radius: 14.5px;
-                background: close-touch.has-hover ? Theme.hover-fill : transparent;
+                background: close-touch.has-hover ? (root.glass ? Design.hover : Theme.hover-fill) : transparent;
                 Image {
                     source: @image-url("icons/close.svg");
                     width: 18px;
                     height: 18px;
-                    colorize: Theme.outline;
+                    colorize: root.glass ? Design.text-secondary : Theme.outline;
                 }
 
                 close-touch := TouchArea {
@@ -447,7 +450,7 @@ export component FavTile inherits Rectangle {
                 y: parent.line-mid - self.height / 2;
                 text: item.date;
                 font-size: 11px;
-                color: Theme.outline;
+                color: root.glass ? Design.text-secondary : Theme.outline;
             }
 
             pill := Rectangle {
@@ -457,12 +460,12 @@ export component FavTile inherits Rectangle {
                 width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
                 height: pill-text.preferred-height + 2px;
                 border-radius: self.height / 2;
-                background: Theme.primary;
+                background: root.glass ? Design.soft-accent : Theme.primary;
                 pill-text := Text {
                     text: item.up-name;
                     font-size: 11px;
                     font-weight: 500;
-                    color: Theme.on-primary;
+                    color: root.glass ? Design.accent : Theme.on-primary;
                     overflow: elide;
                     width: min(self.preferred-width, text-area.width * 0.5);
                 }
@@ -475,7 +478,7 @@ export component FavTile inherits Rectangle {
                 height: Theme.title-font-size * Theme.title-line-height * 2;
                 text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
                 font-size: Theme.title-font-size;
-                color: Theme.on-surface;
+                color: root.glass ? Design.text-primary : Theme.on-surface;
                 wrap: word-wrap;
                 overflow: elide;
                 vertical-alignment: top;
@@ -489,12 +492,12 @@ export component FavTile inherits Rectangle {
                 width: 40px;
                 height: 40px;
                 border-radius: 20px;
-                background: Theme.primary;
+                background: root.glass ? Design.accent : Theme.primary;
                 Image {
                     source: @image-url("icons/check.svg");
                     width: 26px;
                     height: 26px;
-                    colorize: Theme.on-primary;
+                    colorize: root.glass ? Design.on-accent : Theme.on-primary;
                 }
             }
         }
@@ -639,107 +642,434 @@ component FolderGrid inherits PullToRefresh {
     }
 }
 
-// 收藏夹详情的头部（基线 `_flexibleSpace`）：封面（别人的收藏夹右上角一个
-// 收藏按钮）、标题、创建者、简介、「共n条视频 · 公开」。
-component FavHeader inherits Rectangle {
-    height: 130px;
-    property <length> cover-w: min(176px, (self.width - 24px) * 0.45);
-    Rectangle {
+// ---- 收藏夹详情 / 搜索的玻璃化（#838，设计稿「KiliKili 收藏夹子页面 · 玻璃化
+// 设计稿」，规格 design/ui/specs/fav-subpages-838.json）----
+//
+// 手机（窄于 600）：顶栏返回钮 + 工具胶囊；头部是一张玻璃卡（封面、标题、
+// UP 主、数量、简介），随列表折叠；收藏项是横排玻璃卡（左封面右文字）。
+// 宽屏（不窄于 840）：左栏收藏夹信息卡（含「播放全部」与收藏按钮），右栏
+// 工具胶囊带文字 + 卡片网格。中间一档沿用手机的头部、网格出卡片。
+// 尺寸都从宽度推（clamp），设计稿上的 px 只是参考宽度下的值。
+
+// 别人的收藏夹：收藏 / 已收藏胶囊（基线封面右上角的收藏按钮）。
+component FavToggle inherits Rectangle {
+    width: row.preferred-width + 24px;
+    height: 32px;
+    border-radius: self.height / 2;
+    background: FavDetail.faved ? Design.soft-accent
+        : touch.pressed ? Design.pressed : Design.glass-surface;
+    border-width: 1px;
+    border-color: FavDetail.faved ? Design.soft-accent : Design.glass-edge;
+    animate background { duration: Motion.controls; }
+    accessible-role: button;
+    accessible-label: FavDetail.faved ? "取消收藏这个收藏夹" : "收藏这个收藏夹";
+    accessible-action-default => {
+        FavDetail.toggle-fav();
+    }
+    row := HorizontalLayout {
         x: 12px;
-        y: 10px;
-        width: cover-w;
-        height: 110px;
-        border-radius: 8px;
-        clip: true;
-        background: Theme.surface-container-highest;
+        spacing: 4px;
+        alignment: center;
         Image {
-            width: parent.width;
-            height: parent.height;
-            source: FavDetail.cover;
-            image-fit: cover;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: FavDetail.faved ? @image-url("icons/favorite.svg") : @image-url("icons/favorite_border.svg");
+            colorize: FavDetail.faved ? Design.accent : Design.text-primary;
         }
 
-        if FavDetail.show-fav: Rectangle {
-            x: parent.width - self.width - 6px;
-            y: 6px;
-            width: 28px;
-            height: 28px;
-            border-radius: 14px;
-            background: FavDetail.faved ? Theme.secondary-container : Theme.surface-container-highest;
-            Image {
-                source: FavDetail.faved ? @image-url("icons/favorite.svg") : @image-url("icons/favorite_border.svg");
-                width: 18px;
-                height: 18px;
-                colorize: FavDetail.faved ? Theme.on-secondary-container : Theme.on-surface-variant;
-            }
-
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    FavDetail.toggle-fav();
-                }
-            }
+        Text {
+            text: FavDetail.faved ? "已收藏" : "收藏";
+            font-size: 13px;
+            font-weight: 600;
+            color: FavDetail.faved ? Design.accent : Design.text-primary;
+            vertical-alignment: center;
         }
     }
 
-    if FavDetail.title != "": VerticalLayout {
-        x: 12px + cover-w + 12px;
-        y: 10px;
-        width: root.width - self.x - 12px;
-        height: 110px;
-        spacing: 0px;
-        Text {
-            text: FavDetail.title;
-            font-size: 16px;
-            font-weight: 700;
-            color: Theme.on-surface;
-            wrap: word-wrap;
-            overflow: elide;
-            vertical-alignment: top;
-            vertical-stretch: 1;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            FavDetail.toggle-fav();
+        }
+    }
+}
+
+// 封面：没取到图时是 Pressed 底。
+component FavCover inherits Rectangle {
+    in property <image> source;
+    border-radius: Design.cover-radius;
+    clip: true;
+    background: Design.pressed;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+}
+
+// UP 主名：点开空间。
+component UpLink inherits Text {
+    text: FavDetail.up-name;
+    color: touch.has-hover ? Design.accent : Design.text-secondary;
+    font-size: 13px;
+    overflow: elide;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            FavDetail.up-clicked();
+        }
+    }
+}
+
+// 手机与中间档的头部卡：左封面、右标题 / UP 主 / 数量（别人的收藏夹带收藏
+// 胶囊），简介压在下面最多两行。高度由内容定，`need-h` 交给网格排版。
+component FavHeader inherits Rectangle {
+    out property <length> need-h: card.y + card.height + 8px;
+    property <length> pad: 14px;
+    property <length> inner-w: root.width - 32px - 2 * pad;
+    property <length> cover-w: clamp(inner-w * 0.4, 112px, 200px);
+    property <length> cover-h: cover-w * Design.cover-aspect;
+    property <length> top-h: max(cover-h, info.preferred-height);
+    property <length> intro-line: 20px;
+    property <length> intro-h: FavDetail.intro == "" ? 0px : min(intro.preferred-height, 2 * intro-line);
+
+    card := Panel {
+        x: 16px;
+        y: 8px;
+        width: root.width - 32px;
+        height: 2 * pad + top-h + (FavDetail.intro == "" ? 0px : 10px + intro-h);
+
+        FavCover {
+            x: pad;
+            y: pad;
+            width: cover-w;
+            height: cover-h;
+            source: FavDetail.cover;
         }
 
-        Text {
-            text: FavDetail.up-name;
-            color: Theme.primary;
-            font-size: 14px;
-            height: 20px;
-            overflow: elide;
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    FavDetail.up-clicked();
-                }
+        info := VerticalLayout {
+            x: pad + cover-w + 14px;
+            y: pad;
+            width: parent.width - self.x - pad;
+            height: top-h;
+            spacing: 6px;
+            alignment: start;
+            Text {
+                text: FavDetail.title;
+                font-size: 18px;
+                font-weight: 700;
+                color: Design.text-primary;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 2 * 24px;
+            }
+
+            if FavDetail.up-name != "": UpLink { }
+
+            Text {
+                text: FavDetail.meta;
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+                overflow: elide;
+            }
+
+            if FavDetail.show-fav: HorizontalLayout {
+                alignment: start;
+                padding-top: 2px;
+                FavToggle { }
             }
         }
 
-        Rectangle {
-            height: 4px;
+        intro := Text {
+            x: pad;
+            y: pad + top-h + 10px;
+            width: inner-w;
+            height: intro-h;
+            visible: FavDetail.intro != "";
+            text: FavDetail.intro;
+            font-size: 13px;
+            color: Design.text-secondary;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+    }
+}
+
+// 宽屏左栏：大封面、标题、UP 主、数量、简介（最多四行），「播放全部」与
+// 收藏胶囊。代替手机上的右下角「播放全部」浮钮。
+component FavSide inherits Panel {
+    radius: 24px;
+    height: body.preferred-height;
+    body := VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        FavCover {
+            height: (root.width - 32px) * Design.cover-aspect;
+            source: FavDetail.cover;
+        }
+
+        Text {
+            text: FavDetail.title;
+            font-size: 22px;
+            font-weight: 700;
+            color: Design.text-primary;
+            wrap: word-wrap;
+        }
+
+        if FavDetail.up-name != "": UpLink { }
+
+        Text {
+            text: FavDetail.meta;
+            font-size: Type.meta.size;
+            color: Design.text-secondary;
+            wrap: word-wrap;
         }
 
         if FavDetail.intro != "": Text {
             text: FavDetail.intro;
-            font-size: 12.5px;
-            color: Theme.outline;
+            font-size: 13px;
+            color: Design.text-secondary;
             wrap: word-wrap;
             overflow: elide;
-            max-height: 30px;
-        }
-        if FavDetail.intro != "": Rectangle {
-            height: 4px;
+            max-height: 4 * 20px;
         }
 
+        if (!FavDetail.selecting && FavDetail.items.length > 0) || FavDetail.show-fav: HorizontalLayout {
+            padding-top: 4px;
+            spacing: 10px;
+            if !FavDetail.selecting && FavDetail.items.length > 0: AccentButton {
+                height: 40px;
+                horizontal-stretch: 1;
+                text: "播放全部";
+                clicked => {
+                    FavDetail.play-all();
+                }
+            }
+            if FavDetail.show-fav: VerticalLayout {
+                alignment: center;
+                FavToggle { }
+            }
+        }
+    }
+}
+
+// 手机的一项：横排玻璃卡，左 16:10 封面（时长、角标、番剧简介压在封面上），
+// 右标题两行、UP 主、播放 / 弹幕与收藏时间；本人的收藏夹右下角「×」取消收藏。
+// 多选选中时卡片染强调色、封面左上角打勾（设计稿 Search）。
+component FavRow inherits Rectangle {
+    in property <FavItemCard> item;
+    in property <bool> owner;
+    in property <length> cover-w;
+    callback clicked();
+    callback long-pressed();
+    callback remove();
+    property <bool> armed;
+    property <bool> swallow-click;
+
+    border-radius: 18px;
+    background: item.checked ? Design.soft-accent
+        : touch.pressed ? Design.pressed : Design.glass-surface;
+    border-width: 1px;
+    border-color: item.checked ? Design.accent.with-alpha(0.35) : Design.glass-edge;
+    animate background, border-color { duration: Motion.controls; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.armed = true;
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.long-pressed();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.armed = false;
+            }
+        }
+        clicked => {
+            if root.swallow-click {
+                root.swallow-click = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    // 长按：按下后 500ms 还没松开就算（同 FavTile）。
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            root.swallow-click = true;
+            root.long-pressed();
+        }
+    }
+
+    cover := FavCover {
+        x: 8px;
+        y: 8px;
+        width: root.cover-w;
+        height: root.height - 16px;
+        border-radius: 12px;
+        source: item.cover;
+
+        if item.sub != "": Rectangle {
+            y: parent.height - self.height;
+            height: 28px;
+            background: @linear-gradient(0deg, #00000099 0%, #00000000 100%);
+            Text {
+                x: 6px;
+                y: parent.height - self.height - 5px;
+                width: parent.width - 12px - (item.badge == "" ? 0 : 52px);
+                text: item.sub;
+                color: Design.on-image;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        if item.duration != "": Rectangle {
+            x: parent.width - self.width - 6px;
+            y: parent.height - self.height - 6px;
+            width: dur.preferred-width + 10px;
+            height: dur.preferred-height + 2px;
+            border-radius: self.height / 2;
+            background: Design.scrim;
+            dur := Text {
+                text: item.duration;
+                color: Design.on-image;
+                font-size: Type.timecode.size;
+                font-weight: Type.timecode.weight;
+            }
+        }
+
+        if item.badge != "": Badge {
+            x: parent.width - self.width - 6px;
+            y: item.duration != "" ? 6px : parent.height - self.height - 6px;
+            text: item.badge;
+            muted: true;
+        }
+
+        if item.checked: Rectangle {
+            x: 6px;
+            y: 6px;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: Design.accent;
+            Image {
+                source: @image-url("icons/check.svg");
+                width: 16px;
+                height: 16px;
+                colorize: Design.on-accent;
+            }
+        }
+    }
+
+    VerticalLayout {
+        x: cover.x + cover.width + 12px;
+        y: 10px;
+        width: root.width - self.x - 8px;
+        height: root.height - 20px;
+        spacing: 2px;
         Text {
-            text: FavDetail.meta;
-            font-size: 12.5px;
-            color: Theme.outline;
-            height: 14px;
+            text: item.title;
+            font-size: Type.card-title(true).size;
+            font-weight: 600;
+            color: Design.text-primary;
+            wrap: word-wrap;
             overflow: elide;
+            max-height: 2 * Type.card-title(true).line;
+            vertical-stretch: 1;
+            vertical-alignment: top;
+        }
+
+        if item.up-name != "": Text {
+            text: item.up-name;
+            font-size: Type.meta.size;
+            color: Design.text-secondary;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            height: 24px;
+            if item.view != "": HorizontalLayout {
+                spacing: 2px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/play.svg");
+                    width: 12px;
+                    height: 12px;
+                    colorize: Design.text-secondary;
+                }
+
+                Text {
+                    text: item.view;
+                    font-size: Type.meta.size;
+                    color: Design.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+            if item.danmaku != "": HorizontalLayout {
+                spacing: 2px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/danmaku.svg");
+                    width: 12px;
+                    height: 12px;
+                    colorize: Design.text-secondary;
+                }
+
+                Text {
+                    text: item.danmaku;
+                    font-size: Type.meta.size;
+                    color: Design.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Text {
+                text: item.date;
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+                vertical-alignment: center;
+            }
+
+            if root.owner: Rectangle {
+                width: 24px;
+                border-radius: 12px;
+                background: close-touch.pressed ? Design.pressed : close-touch.has-hover ? Design.hover : transparent;
+                accessible-role: button;
+                accessible-label: "取消收藏";
+                accessible-action-default => {
+                    root.remove();
+                }
+                Image {
+                    source: @image-url("icons/close.svg");
+                    width: 16px;
+                    height: 16px;
+                    colorize: Design.text-secondary;
+                }
+
+                close-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.remove();
+                    }
+                }
+            }
         }
     }
 }
 
 // 收藏项网格：详情页的展开头部随列表折叠，搜索页从第一行卡片开始。
+// 手机档一列横排卡（FavRow），其余照 GridMetrics 出玻璃卡片网格。
 component FavGrid inherits PullToRefresh {
     available: false;
     at-top: !list.visible || list.content-y >= -1px;
@@ -766,12 +1096,21 @@ component FavGrid inherits PullToRefresh {
         w: root.width;
     }
 
-    property <int> rows: ceil(items.length / m.cols);
+    // 手机档的横排卡：封面宽取内容宽的四成（夹在 112–168），卡高 = 封面高 + 上下 8。
+    property <bool> row-mode: Design.compact(root.width);
+    property <length> row-cover-w: clamp((root.width - 32px) * 0.4, 112px, 168px);
+    property <length> row-card-h: row-cover-w * Design.cover-aspect + 16px;
+    property <length> row-gap: 10px;
+
+    property <int> cols: row-mode ? 1 : m.cols;
+    property <int> rows: ceil(items.length / cols);
     property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
+    property <length> cell-h: row-mode ? row-card-h : m.cell-h;
+    property <length> top: row-mode ? 4px : m.top;
 
     function maybe-load-more() {
         if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
-            if -list.content-y + list.visible-height + m.cell-h + root.height / 2 >= list.content-height {
+            if -list.content-y + list.visible-height + cell-h + root.height / 2 >= list.content-height {
                 load-more();
             }
         }
@@ -780,9 +1119,9 @@ component FavGrid inherits PullToRefresh {
     // 列表常驻（头部要一直在）；空 / 错误 / 骨架摆在头部下面。头部与卡片
     // 行高不一，用 ScrollView 自算 content-height（ListView 虚拟化时高度估不
     // 准，到底加载会空转，见 #343）。
-    property <length> head-h: header ? 130px : 0px;
-    property <length> row-h: m.cell-h + m.gap-y;
-    property <length> body-h: show-list ? rows * row-h + 64px : max(240px, root.height - head-h);
+    property <length> head-h: header ? hdr.need-h : 0px;
+    property <length> row-h: row-mode ? row-card-h + row-gap : m.cell-h + m.gap-y;
+    property <length> body-h: show-list ? top + rows * row-h + 64px : max(240px, root.height - head-h);
     list := ScrollView {
         width: root.width;
         height: root.height;
@@ -793,21 +1132,22 @@ component FavGrid inherits PullToRefresh {
             width: root.width;
             height: body-h;
             clip: true;
-            for c in m.cols * 2: Rectangle {
-                x: m.pad + mod(c, m.cols) * (m.cell-w + m.gap-x) + m.margin;
-                y: m.top + floor(c / m.cols) * row-h;
-                width: m.cell-w - 2 * m.margin;
-                height: m.cell-h - 2 * m.margin;
-                border-radius: Theme.card-radius;
-                background: Theme.surface-container-highest;
+            for c in cols * 2: Rectangle {
+                x: row-mode ? 16px : m.pad + mod(c, cols) * (m.cell-w + m.gap-x) + m.margin;
+                y: top + floor(c / cols) * row-h;
+                width: row-mode ? root.width - 32px : m.cell-w - 2 * m.margin;
+                height: row-mode ? row-card-h : m.cell-h - 2 * m.margin;
+                border-radius: row-mode ? 18px : Design.cover-radius;
+                background: Design.pressed;
             }
         }
-        if !show-list && phase != FeedPhase.loading: EmptyState {
+        if !show-list && phase != FeedPhase.loading: GlassState {
             x: 0;
             y: head-h;
             width: root.width;
             height: body-h;
-            text: phase == FeedPhase.error ? root.error : "没有数据";
+            error: phase == FeedPhase.error;
+            message: phase == FeedPhase.error ? root.error : "";
             retry => {
                 root.retry();
             }
@@ -817,27 +1157,50 @@ component FavGrid inherits PullToRefresh {
             y: head-h;
             width: root.width;
             height: body-h;
-            for item[index] in items: FavTile {
-                item: item;
-                flat: m.flat;
-                owner: root.owner;
-                x: m.pad + mod(index, m.cols) * (m.cell-w + m.gap-x) + m.margin;
-                y: m.top + floor(index / m.cols) * row-h;
-                width: m.cell-w - 2 * m.margin;
-                height: m.cell-h - 2 * m.margin;
-                clicked => {
-                    root.clicked(index);
+            if row-mode: Rectangle {
+                for item[index] in items: FavRow {
+                    item: item;
+                    owner: root.owner;
+                    cover-w: row-cover-w;
+                    x: 16px;
+                    y: top + index * row-h;
+                    width: root.width - 32px;
+                    height: row-card-h;
+                    clicked => {
+                        root.clicked(index);
+                    }
+                    long-pressed => {
+                        root.long-pressed(index);
+                    }
+                    remove => {
+                        root.remove(index);
+                    }
                 }
-                long-pressed => {
-                    root.long-pressed(index);
-                }
-                remove => {
-                    root.remove(index);
+            }
+            if !row-mode: Rectangle {
+                for item[index] in items: FavTile {
+                    item: item;
+                    glass: true;
+                    flat: m.flat;
+                    owner: root.owner;
+                    x: m.pad + mod(index, cols) * (m.cell-w + m.gap-x) + m.margin;
+                    y: top + floor(index / cols) * row-h;
+                    width: m.cell-w - 2 * m.margin;
+                    height: m.cell-h - 2 * m.margin;
+                    clicked => {
+                        root.clicked(index);
+                    }
+                    long-pressed => {
+                        root.long-pressed(index);
+                    }
+                    remove => {
+                        root.remove(index);
+                    }
                 }
             }
             Footer {
                 x: 0;
-                y: rows * row-h;
+                y: top + rows * row-h;
                 width: parent.width;
                 height: 64px;
                 footer: root.footer;
@@ -853,7 +1216,9 @@ component FavGrid inherits PullToRefresh {
             width: list.width;
             expanded-height: root.head-h;
             content-y: list.content-y;
-            FavHeader { }
+            hdr := FavHeader {
+                width: parent.width;
+            }
         }
 
         changed content-y => {
@@ -872,9 +1237,9 @@ component FavGrid inherits PullToRefresh {
 component OrderMenu inherits PopIn {
     in property <int> current;
     callback chosen(int);
-    // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
+    // 玻璃菜单（#769 / #838）：较实的玻璃底、亮边、淡投影，圆角 14。
     border-radius: 14px;
-    background: Design.glass-surface;
+    background: Design.glass-dialog;
     border-width: 1px;
     border-color: Design.glass-edge;
     drop-shadow-blur: 24px;
@@ -1398,9 +1763,77 @@ export component FavPage inherits Rectangle {
     }
 }
 
+// 玻璃菜单卡（#769 / #838）：半透明底、亮边、淡投影，圆角 14；弹出时 PopIn 放大淡入。
+component MenuCard inherits PopIn {
+    border-radius: 14px;
+    background: Design.glass-dialog;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #2013222E;
+    clip: true;
+}
+
+// 收藏夹详情的工具胶囊：搜索、分享（公开才有）、正序 / 倒序、排序方式、「⋮」
+//（登录才有）。宽屏带文字（当前排序名、正倒序），手机只出图标。
+component DetailTools inherits GlassCapsule {
+    in property <bool> labels;
+    callback page-menu();
+    callback order-menu();
+    callback more-menu();
+    CapsuleIcon {
+        icon: @image-url("icons/search.svg");
+        name: "在收藏夹中搜索";
+        label: "搜索";
+        show-label: root.labels;
+        clicked => {
+            FavDetail.search();
+        }
+    }
+
+    if FavDetail.is-public: CapsuleIcon {
+        icon: @image-url("icons/share.svg");
+        name: "分享";
+        label: "分享";
+        show-label: root.labels;
+        clicked => {
+            FavDetail.share();
+        }
+    }
+    CapsuleIcon {
+        icon: @image-url("icons/sort_order.svg");
+        name: "正序 / 倒序";
+        label: FavDetail.page-desc ? "倒序" : "正序";
+        show-label: root.labels;
+        clicked => {
+            root.page-menu();
+        }
+    }
+
+    CapsuleIcon {
+        icon: @image-url("icons/sort.svg");
+        name: "排序方式";
+        label: ["最近收藏", "最多播放", "最近投稿"][FavDetail.order];
+        show-label: root.labels;
+        clicked => {
+            root.order-menu();
+        }
+    }
+
+    if FavDetail.logged-in: CapsuleIcon {
+        icon: @image-url("icons/more_vert.svg");
+        name: "更多";
+        clicked => {
+            root.more-menu();
+        }
+    }
+}
+
 export component FavDetailPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    // 底是窗口那层晕染（app.slint 的 `CanvasWash`，#838）。
+    background: transparent;
 
     // 调试出图（KK_NAV 的 fav-detail-menu=order|page|more）。
     public function show-menu(which: int) {
@@ -1413,83 +1846,59 @@ export component FavDetailPage inherits Rectangle {
         }
     }
 
+    // 宽屏两栏：左信息卡、右网格（断点同 `Theme.flat` 的 840）。
+    property <bool> wide: root.width >= 840px;
+    property <length> side-w: clamp(root.width * 0.26, 260px, 340px);
+    property <length> bar-h: 56px;
     // 「⋮」菜单有几行。
     property <int> more-rows: (FavDetail.is-owner ? (FavDetail.is-default ? 3 : 4) : 1) + (FavDetail.is-public ? 1 : 0);
 
-    VerticalLayout {
-        if !FavDetail.selecting: CollapsingToolbar {
-            height: 52px;
-            progress: grid.header-progress;
-            HorizontalLayout {
-                height: 52px;
-                padding-left: 6px;
-                padding-right: 8px;
-                spacing: 2px;
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/back.svg");
-                    clicked => {
-                        root.back();
-                    }
-                }
+    // ---- 手机与中间档：顶栏 + 折叠头部 + 列表 ----
+    if !root.wide: VerticalLayout {
+        if !FavDetail.selecting: Rectangle {
+            height: root.bar-h;
+            // 头部折起后顶栏补一层底，接住滚上来的卡片。
+            Rectangle {
+                background: Design.canvas-bar;
+                opacity: narrow-grid.header-progress;
+            }
 
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    Text {
-                        text: FavDetail.title;
-                        font-size: 16px;
-                        color: Theme.on-surface;
-                        overflow: elide;
-                    }
-
-                    Text {
-                        text: FavDetail.count-text;
-                        font-size: 12px;
-                        color: Theme.on-surface-variant;
-                        overflow: elide;
-                    }
+            ToolSquare {
+                x: 12px;
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/back.svg");
+                accessible-role: button;
+                accessible-label: "返回";
+                clicked => {
+                    root.back();
                 }
+            }
 
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/search.svg");
-                    clicked => {
-                        FavDetail.search();
-                    }
+            narrow-tools := DetailTools {
+                x: parent.width - self.width - 12px;
+                y: (parent.height - self.height) / 2;
+                page-menu => {
+                    page-menu.show();
                 }
+                order-menu => {
+                    order-menu.show();
+                }
+                more-menu => {
+                    more-menu.show();
+                }
+            }
 
-                if FavDetail.is-public: IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/share.svg");
-                    clicked => {
-                        FavDetail.share();
-                    }
-                }
-
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/sort_order.svg");
-                    clicked => {
-                        page-menu.show();
-                    }
-                }
-
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/sort.svg");
-                    clicked => {
-                        order-menu.show();
-                    }
-                }
-
-                if FavDetail.logged-in: IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/more_vert.svg");
-                    clicked => {
-                        more-menu.show();
-                    }
-                }
+            // 头部折起来后标题移到顶栏（放得下才显示）。
+            Text {
+                x: 12px + 40px + 10px;
+                width: narrow-tools.x - self.x - 10px;
+                text: FavDetail.title;
+                font-size: 16px;
+                font-weight: 600;
+                color: Design.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+                opacity: narrow-grid.header-progress;
             }
         }
         if FavDetail.selecting: SelectBar {
@@ -1513,7 +1922,7 @@ export component FavDetailPage inherits Rectangle {
             }
         }
 
-        grid := FavGrid {
+        narrow-grid := FavGrid {
             available: !FavDetail.selecting && FavDetail.phase != FeedPhase.loading;
             refreshing: FavDetail.refreshing;
             refresh => { FavDetail.refresh(); }
@@ -1543,30 +1952,133 @@ export component FavDetailPage inherits Rectangle {
         }
     }
 
-    // 「播放全部」（#433）：基线 FAB，内容数为 0 或多选时不显示。
-    if !FavDetail.selecting && FavDetail.items.length > 0: PlayAllFab {
-        x: parent.width - self.width - 16px;
-        y: parent.height - self.height - 16px;
+    // ---- 宽屏：左栏信息卡，右栏工具条 + 网格 ----
+    if root.wide: HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        spacing: 24px;
+        VerticalLayout {
+            width: root.side-w;
+            spacing: 14px;
+            alignment: start;
+            HorizontalLayout {
+                height: 40px;
+                alignment: start;
+                ToolSquare {
+                    icon: @image-url("icons/back.svg");
+                    accessible-role: button;
+                    accessible-label: "返回";
+                    clicked => {
+                        root.back();
+                    }
+                }
+            }
+
+            FavSide { }
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+            if !FavDetail.selecting: HorizontalLayout {
+                height: 40px;
+                spacing: 10px;
+                Text {
+                    text: FavDetail.count-text;
+                    font-size: Type.group.size;
+                    font-weight: Type.group.weight;
+                    color: Design.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+                DetailTools {
+                    y: (parent.height - self.height) / 2;
+                    labels: true;
+                    page-menu => {
+                        page-menu.show();
+                    }
+                    order-menu => {
+                        order-menu.show();
+                    }
+                    more-menu => {
+                        more-menu.show();
+                    }
+                }
+            }
+            if FavDetail.selecting: SelectBar {
+                count: FavDetail.checked-count;
+                copy-move: true;
+                remove-text: "删除";
+                cancel => {
+                    FavDetail.cancel-select();
+                }
+                select-all => {
+                    FavDetail.select-all();
+                }
+                copy => {
+                    FavDetail.copy-selected(true);
+                }
+                move => {
+                    FavDetail.copy-selected(false);
+                }
+                remove => {
+                    FavDetail.remove-selected();
+                }
+            }
+
+            FavGrid {
+                available: !FavDetail.selecting && FavDetail.phase != FeedPhase.loading;
+                refreshing: FavDetail.refreshing;
+                refresh => { FavDetail.refresh(); }
+                header: false;
+                owner: FavDetail.is-owner;
+                items: FavDetail.items;
+                phase: FavDetail.phase;
+                error: FavDetail.error;
+                footer: FavDetail.footer;
+                footer-error: FavDetail.footer-error;
+                scroll-token: FavDetail.scroll-token;
+                load-more => {
+                    FavDetail.load-more();
+                }
+                retry => {
+                    FavDetail.retry();
+                }
+                clicked(i) => {
+                    FavDetail.clicked(i);
+                }
+                long-pressed(i) => {
+                    FavDetail.long-pressed(i);
+                }
+                remove(i) => {
+                    FavDetail.remove(i);
+                }
+            }
+        }
+    }
+
+    // 「播放全部」（#433）：手机与中间档是右下角强调色胶囊；宽屏在左栏卡片里。
+    // 内容数为 0 或多选时不显示。
+    if !root.wide && !FavDetail.selecting && FavDetail.items.length > 0: PlayAllFab {
+        accent: true;
+        x: parent.width - self.width - 20px;
+        y: parent.height - self.height - 24px;
         clicked => {
             FavDetail.play-all();
         }
     }
 
+    // 菜单都挂在工具胶囊下方、右对齐。
+    property <length> menu-y: root.wide ? 12px + 40px + 6px : root.bar-h;
+
     page-menu := PopupWindow {
         width: 120px;
         height: 2 * 38px + 16px;
-        x: root.width - self.width - 96px;
-        y: 48px;
-        PopIn {
-            // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
-            border-radius: 14px;
-            background: Design.glass-surface;
-            border-width: 1px;
-            border-color: Design.glass-edge;
-            drop-shadow-blur: 24px;
-            drop-shadow-offset-y: 8px;
-            drop-shadow-color: #2013222E;
-            clip: true;
+        x: root.width - self.width - 16px;
+        y: root.menu-y;
+        MenuCard {
             VerticalLayout {
                 padding-top: 8px;
                 padding-bottom: 8px;
@@ -1592,8 +2104,8 @@ export component FavDetailPage inherits Rectangle {
     order-menu := PopupWindow {
         width: 140px;
         height: 3 * 38px + 16px;
-        x: root.width - self.width - 56px;
-        y: 48px;
+        x: root.width - self.width - 16px;
+        y: root.menu-y;
         OrderMenu {
             current: FavDetail.order;
             chosen(i) => {
@@ -1607,18 +2119,9 @@ export component FavDetailPage inherits Rectangle {
     more-menu := PopupWindow {
         width: 150px;
         height: more-rows * 38px + 16px;
-        x: root.width - self.width - 8px;
-        y: 48px;
-        PopIn {
-            // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
-            border-radius: 14px;
-            background: Design.glass-surface;
-            border-width: 1px;
-            border-color: Design.glass-edge;
-            drop-shadow-blur: 24px;
-            drop-shadow-offset-y: 8px;
-            drop-shadow-color: #2013222E;
-            clip: true;
+        x: root.width - self.width - 16px;
+        y: root.menu-y;
+        MenuCard {
             VerticalLayout {
                 padding-top: 8px;
                 padding-bottom: 8px;
@@ -1684,7 +2187,8 @@ export component FavDetailPage inherits Rectangle {
 
 export component FavSearchPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    // 底是窗口那层晕染（app.slint 的 `CanvasWash`，#838）。
+    background: transparent;
 
     public function focus-input() {
         input.focus();
@@ -1693,37 +2197,55 @@ export component FavSearchPage inherits Rectangle {
     VerticalLayout {
         // 输入框常驻（多选条叠在上面）：外面要能给它焦点。
         Rectangle {
-            height: 56px;
+            height: 60px;
             HorizontalLayout {
                 visible: !FavSearch.selecting;
-                padding-left: 6px;
-                padding-right: 10px;
-                spacing: 6px;
-                IconButton {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 8px;
+                ToolSquare {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/back.svg");
+                    accessible-role: button;
+                    accessible-label: "返回";
                     clicked => {
                         root.back();
                     }
                 }
 
-                Rectangle {
+                // 玻璃搜索框（同 #831 搜索页）：聚焦时亮边换成强调色。
+                field := Rectangle {
                     y: (parent.height - self.height) / 2;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: Theme.on-secondary-container.with-alpha(0.05);
+                    height: 44px;
+                    border-radius: self.height / 2;
+                    background: Design.glass-surface;
+                    border-width: 1px;
+                    border-color: input.has-focus ? Design.accent.with-alpha(0.4) : Design.glass-edge;
+                    animate border-color { duration: Motion.controls; }
+                    drop-shadow-color: Design.glass-shadow;
+                    drop-shadow-blur: 10px;
+                    drop-shadow-offset-y: 2px;
                     HorizontalLayout {
-                        padding-left: 16px;
+                        padding-left: 14px;
                         padding-right: 4px;
-                        spacing: 4px;
+                        spacing: 8px;
+                        Image {
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/kk_search.svg");
+                            colorize: Design.text-secondary;
+                            width: 18px;
+                            height: 18px;
+                        }
+
                         Rectangle {
                             Text {
                                 x: 0;
                                 width: parent.width;
                                 visible: input.text == "";
-                                text: "搜索";
-                                color: Theme.outline;
+                                text: "在收藏夹中搜索";
+                                color: Design.text-secondary;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
 
                             input := TextInput {
@@ -1731,8 +2253,9 @@ export component FavSearchPage inherits Rectangle {
                                 width: parent.width;
                                 text <=> FavSearch.keyword;
                                 vertical-alignment: center;
-                                color: Theme.on-surface;
-                                selection-background-color: Theme.primary-container;
+                                color: Design.text-primary;
+                                font-size: 15px;
+                                selection-background-color: Design.soft-accent;
                                 single-line: true;
                                 accepted => {
                                     FavSearch.submit();
@@ -1741,48 +2264,49 @@ export component FavSearchPage inherits Rectangle {
                         }
 
                         // 清空（基线：有字时清字，没字时返回）。
-                        Rectangle {
-                            width: 32px;
-                            Image {
-                                source: @image-url("icons/close.svg");
-                                width: 20px;
-                                height: 20px;
-                                colorize: Theme.outline;
-                            }
-
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    if input.text == "" {
-                                        root.back();
-                                    } else {
-                                        input.text = "";
-                                        input.focus();
-                                    }
+                        GhostIcon {
+                            y: (parent.height - self.height) / 2;
+                            width: 36px;
+                            height: 36px;
+                            size: 18px;
+                            icon: @image-url("icons/close.svg");
+                            tint: Design.text-secondary;
+                            accessible-role: button;
+                            accessible-label: input.text == "" ? "返回" : "清除";
+                            clicked => {
+                                if input.text == "" {
+                                    root.back();
+                                } else {
+                                    input.text = "";
+                                    input.focus();
                                 }
                             }
                         }
                     }
                 }
 
-                IconButton {
+                GlassCapsule {
                     y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/sort.svg");
-                    clicked => {
-                        order-menu.show();
+                    CapsuleIcon {
+                        icon: @image-url("icons/sort.svg");
+                        name: "排序方式";
+                        clicked => {
+                            order-menu.show();
+                        }
                     }
-                }
 
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/search.svg");
-                    clicked => {
-                        FavSearch.submit();
+                    CapsuleIcon {
+                        icon: @image-url("icons/search.svg");
+                        name: "搜索";
+                        clicked => {
+                            FavSearch.submit();
+                        }
                     }
                 }
             }
+
             if FavSearch.selecting: Rectangle {
-                background: Theme.surface;
+                background: Design.canvas-bar;
                 SelectBar {
                     count: FavSearch.checked-count;
                     copy-move: true;
@@ -1808,7 +2332,8 @@ export component FavSearchPage inherits Rectangle {
         Rectangle {
             if !FavSearch.searched: Text {
                 text: "输入关键字搜索收藏夹";
-                color: Theme.outline;
+                color: Design.text-secondary;
+                font-size: Type.body.size;
             }
             if FavSearch.searched: FavGrid {
                 width: parent.width;
@@ -1842,8 +2367,8 @@ export component FavSearchPage inherits Rectangle {
     order-menu := PopupWindow {
         width: 140px;
         height: 3 * 38px + 16px;
-        x: root.width - self.width - 56px;
-        y: 52px;
+        x: root.width - self.width - 12px;
+        y: 56px;
         OrderMenu {
             current: FavSearch.order;
             chosen(i) => {

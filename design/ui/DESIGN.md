@@ -47,3 +47,7 @@ These compressed repository previews preserve the selected art direction; consul
 ## Search module (#831)
 
 仓库所有者于 2026-12-12 确认搜索模块的[浅色](references/concepts/search-831-light.png)、[深色](references/concepts/search-831-dark.png)手机及桌面概念稿。实施规格见 [search-831.json](specs/search-831.json)。概念稿不能作为像素级基准；搜索路由、导航可见性、实际筛选项及即时提交行为以现有实现为准，不新增搜索接口或导航标签。
+
+## Favorites subpages (#838)
+
+仓库所有者于 2026-12-12 确认 Claude 画布「KiliKili 收藏夹子页面 · 玻璃化设计稿（#838）」：收藏夹详情、收藏夹搜索、新建 / 编辑收藏夹、收藏夹排序与收藏内容排序，手机浅 / 深与桌面。实施规格见 [fav-subpages-838.json](specs/fav-subpages-838.json)；设计稿里没做的几处（搜索结果数、字数计数、桌面封面浮层）写在规格的 `deviation` 里。

@@ -924,9 +924,10 @@ export component AppWindow inherits Window {
     // 正常路径是详情页的播放区（#373）。
     in-out property <bool> player-open: false;
 
-    // 首页、详情页与另三个根页（动态 / 收藏 / 我的）的晕染底（#769）：铺满整窗
-    // （含安全区），压在所有页面下面。其余页面照旧只用 Window.background。
-    if page == 0 || page == 5 || page == 39 || page == 15 || page == 10: CanvasWash {
+    // 首页、详情页与另三个根页（动态 / 收藏 / 我的）的晕染底（#769），以及收藏夹
+    // 详情 / 搜索 / 新建编辑 / 两种排序（16–20，#838）：铺满整窗（含安全区），压在
+    // 所有页面下面。其余页面照旧只用 Window.background。
+    if page == 0 || page == 5 || page == 39 || page == 15 || page == 10 || (page >= 16 && page <= 20): CanvasWash {
         width: root.width;
         height: root.height;
     }

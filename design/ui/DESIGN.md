@@ -43,3 +43,7 @@ Home, player, dynamic, favorites, profile, search, popular, settings, login, all
 - 直播 / 直播间 / 分区 / 番剧 / 影视 / 热门（#808）：Claude 画布「KiliKili 直播 / 分区 / 番剧 / 影视 / 热门 · 玻璃化设计稿」，所有者 2026-12-11 批准，直播间改为跟随主题；规格 `specs/tabs-live-808.json`。
 
 These compressed repository previews preserve the selected art direction; consult the original high-resolution conversation attachments when inspecting fine details. Concept images are illustrative, not pixel-perfect golden screenshots. Deterministic reference captures and exact specs must be approved separately before visual-diff acceptance.
+
+## Search module (#831)
+
+The owner selected the light and dark mobile/desktop concept direction on 2026-12-12. Implementation handoff: [search-831.json](specs/search-831.json). Original concept boards are pending binary upload; this handoff is not a golden screenshot. Existing search routes and navigation visibility take precedence over the illustrative navigation in the boards. Actual filter options and immediate-apply semantics take precedence over illustrative reset/confirm actions. No new search API or navigation tab.

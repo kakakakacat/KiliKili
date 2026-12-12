@@ -87,7 +87,7 @@
     "results": {
       "tabs": "SearchResults.tabs dynamic; preserve pager and select callback; horizontally scroll when needed",
       "compact": "row cover width clamp(112, available width * 0.38, 176); height derived from ratio; title two lines if feasible; metadata elide",
-      "wide": "adaptive virtualized grid for video-like items only; min card width 220 proposed; mixed/user/live/match retain kind-specific accessible row or card; preserve navigation and pagination",
+      "wide": "adaptive virtualized grid for the 综合 (mixed) and 视频 tabs, as in concept panel 5 (owner decision 2026-12-12); min card width 220 proposed; bangumi/live/user/article/film tabs retain kind-specific accessible rows; preserve navigation and pagination",
       "data": "ResultItem.title/subtitle/detail/kind/cover; no fabricated duration or count fields",
       "clickPrecedence": [
         "contest",
@@ -98,7 +98,7 @@
       "pagination": "preserve scroll-token, refresh, more, retry and footer states"
     },
     "filters": {
-      "presentation": "mobile bottom sheet; desktop anchored popover with viewport clamping; scroll body",
+      "presentation": "mobile bottom sheet; desktop anchored popover with viewport clamping; scroll body; each group = label above + equal-width chip grid that wraps (columns from available width, min chip 88 fits four CJK glyphs) instead of a single horizontally scrolling row; custom date range as its own group with stretching inputs",
       "groups": [
         {
           "id": 0,

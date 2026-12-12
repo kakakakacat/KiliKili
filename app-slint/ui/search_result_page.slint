@@ -86,6 +86,9 @@ component Choice inherits Rectangle {
         text: option.label;
         color: option.selected ? Theme.primary : Design.text-secondary;
         font-size: 13px;
+        // 网格里宽度由外部按列分配，放不下时省略而不是溢出胶囊。
+        width: min(self.preferred-width, root.width - 16px);
+        overflow: elide;
     }
     TouchArea {
         mouse-cursor: pointer;
@@ -93,31 +96,36 @@ component Choice inherits Rectangle {
     }
 }
 
+// 概念稿的筛选面板：标题在上、选项按等宽网格换行，所有选项一眼可见，
+// 不再单行横滑把后面的选项藏起来。列数随面板宽度变化。
 component FilterLine inherits Rectangle {
     in property <string> title;
     in property <[FilterOption]> options;
     callback picked(int);
-    height: 52px;
-    HorizontalLayout {
-        padding-left: 12px;
-        spacing: 8px;
-        Text {
-            text: root.title;
-            color: Design.text-secondary;
-            width: 60px;
-            vertical-alignment: center;
-        }
-        ScrollView {
-            HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                for option[i] in root.options: Choice {
-                    y: 6px;
-                    option: option;
-                    picked => { root.picked(i); }
-                }
-            }
-        }
+    property <length> gap: 8px;
+    property <length> title-h: 28px;
+    property <length> chip-h: 44px;
+    // 能放下四个汉字（如「最近半年」「全部时长」）的最窄胶囊。
+    property <length> min-chip: 88px;
+    property <int> cols: max(2, floor((self.width + gap) / (min-chip + gap)));
+    property <length> chip-w: (self.width - (cols - 1) * gap) / cols;
+    height: title-h + ceil(options.length / cols) * (chip-h + gap);
+    Text {
+        x: 0;
+        y: 0;
+        height: root.title-h;
+        text: root.title;
+        color: Design.text-secondary;
+        font-size: Type.meta.size;
+        vertical-alignment: center;
+    }
+    for option[i] in root.options: Choice {
+        x: mod(i, root.cols) * (root.chip-w + root.gap);
+        y: root.title-h + floor(i / root.cols) * (root.chip-h + root.gap);
+        width: root.chip-w;
+        height: root.chip-h;
+        option: option;
+        picked => { root.picked(i); }
     }
 }
 
@@ -193,8 +201,10 @@ export component SearchResultPage inherits Rectangle {
     background: Design.canvas;
     property <int> token: SearchResults.scroll-token;
     property <bool> compact: Design.compact(self.width);
-    // 综合和非视频结果保留列表，只有视频分类使用网格。
-    property <bool> grid: !compact && SearchResults.current < SearchResults.tabs.length && SearchResults.tabs[SearchResults.current] == "视频";
+    // 综合与视频分类在桌面用网格（概念稿⑤）；番剧、直播、用户、专栏、影视的
+    // 信息形态各不相同，保留列表。
+    property <bool> grid: !compact && SearchResults.current < SearchResults.tabs.length
+        && (SearchResults.tabs[SearchResults.current] == "综合" || SearchResults.tabs[SearchResults.current] == "视频");
     property <int> columns: grid ? max(1, floor(self.width / 236px)) : 1;
     property <int> rows: ceil(SearchResults.items.length / self.columns);
     property <length> card-w: (self.width - 2 * Design.content-gap) / self.columns;
@@ -340,7 +350,8 @@ export component SearchResultPage inherits Rectangle {
         }
         panel := Rectangle {
             width: root.compact ? parent.width - 16px : min(420px, max(300px, parent.width * 0.36));
-            height: min(parent.height * 0.82, 96px + 52px * ((SearchResults.orders.length > 0 ? 1 : 0) + (SearchResults.durations.length > 0 ? 1 : 0) + (SearchResults.zones.length > 0 ? 1 : 0) + (SearchResults.pub-times.length > 0 ? 2 : 0) + (SearchResults.user-types.length > 0 ? 1 : 0)) + (SearchResults.date-error != "" ? 32px : 0px));
+            // 选项换行后行数随宽度变，高度直接取内容的首选高度。
+            height: min(parent.height * 0.82, panel-body.padding-top + 48px + panel-body.spacing + filter-content.preferred-height + panel-body.padding-bottom);
             x: root.compact ? (parent.width - self.width) / 2 : parent.width - self.width - Design.content-gap;
             y: root.compact ? (root.filter-visible ? parent.height - self.height - 8px + root.filter-drag : parent.height) : min(152px, max(8px, parent.height - self.height - 8px)) + (root.filter-visible ? 0px : -8px);
             animate y { duration: root.filter-dragging ? 0ms : root.filter-visible ? Motion.dialog-enter : Motion.dialog-exit; easing: root.filter-visible ? Motion.enter-ease : Motion.exit-ease; }
@@ -372,7 +383,13 @@ export component SearchResultPage inherits Rectangle {
                 }
                 ScrollView {
                     vertical-stretch: 1;
+                    // 只纵向滚动：不锁宽度时日期输入框的首选宽度会把内容撑宽，
+                    // 网格按撑宽后的宽度排列，最右一列被裁掉并出现横向滚动条。
+                    viewport-width: self.visible-width;
             filter-content := VerticalLayout {
+                width: parent.width;
+                // 给悬浮的纵向滚动条让位，最右一列不压在它下面。
+                padding-right: 8px;
                 if SearchResults.orders.length > 0: FilterLine {
                     title: "排序";
                     options: SearchResults.orders;
@@ -393,25 +410,38 @@ export component SearchResultPage inherits Rectangle {
                     options: SearchResults.pub-times;
                     picked(i) => { SearchResults.choose(3, i); }
                 }
-                if SearchResults.pub-times.length > 0: HorizontalLayout {
-                    height: 44px;
-                    padding-left: 16px;
-                    spacing: 8px;
-                    Text { text: "自定义"; color: Design.text-secondary; vertical-alignment: center; }
-                    begin-date := LineEdit {
-                        text: SearchResults.custom-begin;
-                        placeholder-text: "YYYY-MM-DD";
-                        width: min(110px, root.width * 0.24);
+                if SearchResults.pub-times.length > 0: VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        height: 28px;
+                        text: "自定义时间";
+                        color: Design.text-secondary;
+                        font-size: Type.meta.size;
+                        vertical-alignment: center;
                     }
-                    Text { text: "至"; color: Design.text-secondary; vertical-alignment: center; }
-                    end-date := LineEdit {
-                        text: SearchResults.custom-end;
-                        placeholder-text: "YYYY-MM-DD";
-                        width: min(110px, root.width * 0.24);
-                    }
-                    Choice {
-                        option: { label: "应用", selected: false };
-                        picked => { SearchResults.custom-dates(begin-date.text, end-date.text); }
+                    // 输入框平分剩余宽度：固定宽度在手机上会截断占位符。
+                    HorizontalLayout {
+                        height: 44px;
+                        spacing: 8px;
+                        begin-date := LineEdit {
+                            text: SearchResults.custom-begin;
+                            placeholder-text: "YYYY-MM-DD";
+                            horizontal-stretch: 1;
+                            // 控件自带的最小宽度两份相加超过手机行宽，会把「应用」挤出面板。
+                            min-width: 0px;
+                        }
+                        Text { text: "至"; color: Design.text-secondary; vertical-alignment: center; }
+                        end-date := LineEdit {
+                            text: SearchResults.custom-end;
+                            placeholder-text: "YYYY-MM-DD";
+                            horizontal-stretch: 1;
+                            // 控件自带的最小宽度两份相加超过手机行宽，会把「应用」挤出面板。
+                            min-width: 0px;
+                        }
+                        Choice {
+                            option: { label: "应用", selected: false };
+                            picked => { SearchResults.custom-dates(begin-date.text, end-date.text); }
+                        }
                     }
                 }
                 if SearchResults.date-error != "": Text {

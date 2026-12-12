@@ -331,7 +331,6 @@ fn apply_delay(player: &MpvCore, delay_us: i64) {
 pub(super) fn label(setting: Setting) -> &'static str {
     match setting {
         Setting::Off => "关闭",
-        Setting::Fps60 => "60 FPS",
         Setting::FollowDisplay => "跟随屏幕刷新率",
     }
 }
@@ -340,7 +339,6 @@ pub(super) fn label(setting: Setting) -> &'static str {
 pub(super) fn short_label(setting: Setting) -> &'static str {
     match setting {
         Setting::Off => "",
-        Setting::Fps60 => "60",
         Setting::FollowDisplay => "跟随",
     }
 }
@@ -448,7 +446,7 @@ mod tests {
 
     fn status(requested: Option<f32>, output: Option<f32>, decision: Decision) -> Status {
         Status {
-            setting: Setting::Fps60,
+            setting: Setting::FollowDisplay,
             requested_fps: requested,
             display_hz: Some(60.0),
             source_fps: Some(30.0),

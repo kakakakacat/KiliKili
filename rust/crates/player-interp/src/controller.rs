@@ -695,7 +695,7 @@ mod tests {
 
     #[test]
     fn starts_direct_then_interpolates_once_rates_are_known() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         let first = sim.step();
         assert_eq!(first.0, Plan::Direct);
         assert_eq!(sim.c.decision(), Decision::Direct(DirectReason::Measuring));
@@ -707,7 +707,7 @@ mod tests {
 
     #[test]
     fn steady_state_is_mostly_pairs_at_sixty_distinct_frames() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         let steps = sim.run(300);
         let pairs = steps[120..]
             .iter()
@@ -720,7 +720,7 @@ mod tests {
 
     #[test]
     fn audio_delay_follows_the_mode() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.run(60);
         assert_eq!(sim.c.take_av_delay_change(), Some(SRC30 + DELAY_MARGIN_US));
         assert_eq!(sim.c.take_av_delay_change(), None);
@@ -735,7 +735,7 @@ mod tests {
 
     #[test]
     fn resend_hands_out_the_unchanged_delay_again() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.run(60);
         assert_eq!(sim.c.take_av_delay_change(), Some(SRC30 + DELAY_MARGIN_US));
         sim.c.resend_av_delay();
@@ -745,7 +745,7 @@ mod tests {
 
     #[test]
     fn a_jittery_source_rate_snaps_and_keeps_the_delay_still() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         // target_time 带着 vsync 对齐，间隔在 30.6–36.1 ms 之间抖。
         sim.jitter = vec![0, 2_000, -700, 1_500, -1_200, 300];
         sim.run(60);
@@ -763,7 +763,7 @@ mod tests {
     #[test]
     fn audio_delay_is_media_time_under_speed() {
         // 24 fps 片源 1.25 倍速：墙钟上 30 fps。
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.c.set_speed(1.25);
         sim.run(60);
         assert!(matches!(sim.c.decision(), Decision::Interp(_)));
@@ -777,7 +777,7 @@ mod tests {
 
     #[test]
     fn changing_speed_remeasures_the_source() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.run(60);
         assert!(matches!(sim.c.decision(), Decision::Interp(_)));
         let _ = sim.c.take_av_delay_change();
@@ -802,7 +802,7 @@ mod tests {
 
     #[test]
     fn a_speed_change_forgets_earlier_step_downs() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.run(60);
         // 每帧都超时，两秒后降档。
         for _ in 0..200 {
@@ -823,7 +823,7 @@ mod tests {
     #[test]
     fn the_container_fps_hint_wins_over_a_noisy_start() {
         // 起播头一秒 mpv 在追帧：墙钟上稳定地 33 fps，实际是 30 fps 片源。
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.c.set_source_fps_hint(Some(29.97));
         sim.src_dt = 30_000;
         sim.run(30);
@@ -849,7 +849,7 @@ mod tests {
     #[test]
     fn a_wrong_hint_loses_to_a_stable_measurement() {
         // 容器标 60，实际 30（VFR 片源常见）。
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.c.set_source_fps_hint(Some(60.0));
         sim.run(60);
         assert_eq!(sim.c.source_fps(), Some(30.0));
@@ -858,9 +858,9 @@ mod tests {
     #[test]
     fn skipping_dups_doubles_the_lookahead() {
         let mut c = Controller::new(8, true, 0.0015);
-        c.set_setting(Setting::Fps60);
+        c.set_setting(Setting::FollowDisplay);
         c.set_gpu_available(true);
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.c = c;
         sim.run(60);
         assert_eq!(
@@ -871,7 +871,7 @@ mod tests {
 
     #[test]
     fn background_and_off_are_direct() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.run(60);
         sim.c.on_event(Event::Background);
         assert_eq!(sim.step().0, Plan::Direct);
@@ -884,7 +884,7 @@ mod tests {
 
     #[test]
     fn no_gpu_is_direct() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.c.set_gpu_available(false);
         sim.run(60);
         assert_eq!(
@@ -895,7 +895,7 @@ mod tests {
 
     #[test]
     fn severe_thermal_goes_back_to_the_source_rate() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.run(60);
         sim.c.set_thermal(Thermal::Severe);
         assert_eq!(sim.step().0, Plan::Direct);
@@ -904,7 +904,7 @@ mod tests {
 
     #[test]
     fn a_seek_keeps_showing_the_last_frame_then_restarts_the_pair() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.run(120);
         sim.c.on_event(Event::Seek);
         // 下一张源帧到来之前不能是 Empty（会黑屏）。
@@ -915,7 +915,7 @@ mod tests {
     #[test]
     fn a_120_hz_display_draws_a_new_frame_every_other_vsync() {
         let mut c = Controller::new(8, false, 0.0015);
-        c.set_setting(Setting::Fps60);
+        c.set_setting(Setting::FollowDisplay);
         c.set_gpu_available(true);
         c.set_display_refresh(Some(120.0));
         let mut wall = 0;
@@ -966,7 +966,7 @@ mod tests {
 
     #[test]
     fn status_reports_target_and_current() {
-        let mut sim = Sim::new(Setting::Fps60);
+        let mut sim = Sim::new(Setting::FollowDisplay);
         sim.run(10);
         // 开播头几帧还在测：直通，当前 = 源帧率（可能尚未测出）。
         let s = sim.c.status();

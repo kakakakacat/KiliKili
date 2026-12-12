@@ -178,6 +178,8 @@ component TopButton inherits IconButton {
 // 「⋮」菜单的一行。
 component MenuRow inherits Rectangle {
     in property <string> text;
+    // 开着的功能（超分、插帧）用主题色，同 TextButton 的 `on`。
+    in property <bool> on;
     callback clicked();
     height: 36px;
     background: row.has-hover ? #ffffff22 : transparent;
@@ -188,7 +190,7 @@ component MenuRow inherits Rectangle {
         font-size: 14px;
         vertical-alignment: center;
         overflow: elide;
-        color: white;
+        color: root.on ? #FF8BAC : white;
     }
 
     row := TouchArea {
@@ -432,6 +434,9 @@ export component VideoPlayer inherits Rectangle {
     property <bool> menu-subtitle: root.narrow && Player.phase == PlayerPhase.ready && Player.subtitles.length > 0 && !Player.live;
     property <int> video-menu-rows: (root.menu-upscale ? 1 : 0) + (root.menu-interp ? 1 : 0) + (root.menu-subtitle ? 1 : 0) + (root.menu-audio ? 1 : 0) + (root.menu-cast ? 1 : 0) + (root.menu-sponsor-post ? 1 : 0) + (root.menu-sponsor-info ? 1 : 0) + (root.menu-shutdown ? 1 : 0) + root.more-items.length;
     property <string> upscale-text: Player.upscale-index > 0 && Player.upscale-index < Player.upscale-labels.length ? "超分·" + Player.upscale-labels[Player.upscale-index] : "超分";
+    // 超分 / 插帧开着时按钮与菜单行用主题色。
+    property <bool> upscale-on: Player.upscale-index > 0 && Player.upscale-index < Player.upscale-labels.length;
+    property <bool> interp-on: Player.interp-short != "";
     property <string> interp-text: Player.interp-short != "" ? "插帧·" + Player.interp-short : "插帧";
     // 鼠标停在顶栏 / 底栏控件上（#818）：算在播放区里，且不计闲置。
     property <bool> top-hover;
@@ -1104,6 +1109,7 @@ export component VideoPlayer inherits Rectangle {
                         // 超分（#633）。直播没有。关闭时写「超分」，否则写当前档位。
                         if !Player.live && Player.upscale-labels.length > 0 && !root.narrow: TextButton {
                             text: root.upscale-text;
+                            on: root.upscale-on;
                             clicked => {
                                 upscale-popup.show();
                                 root.menu-opened();
@@ -1114,6 +1120,7 @@ export component VideoPlayer inherits Rectangle {
                         // 直播流多是 30 fps，正是要补的那一类。
                         if Player.interp-labels.length > 0 && !root.narrow: TextButton {
                             text: root.interp-text;
+                            on: root.interp-on;
                             clicked => {
                                 interp-popup.show();
                                 root.menu-opened();
@@ -1216,6 +1223,7 @@ export component VideoPlayer inherits Rectangle {
 
                 if root.menu-interp: MenuRow {
                     text: root.interp-text;
+                    on: root.interp-on;
                     clicked => {
                         root.open-later(2);
                         live-menu.close();
@@ -1249,6 +1257,7 @@ export component VideoPlayer inherits Rectangle {
                     padding-bottom: 8px;
                     if root.menu-upscale: MenuRow {
                         text: root.upscale-text;
+                        on: root.upscale-on;
                         clicked => {
                             root.open-later(1);
                             video-menu.close();
@@ -1257,6 +1266,7 @@ export component VideoPlayer inherits Rectangle {
 
                     if root.menu-interp: MenuRow {
                         text: root.interp-text;
+                        on: root.interp-on;
                         clicked => {
                             root.open-later(2);
                             video-menu.close();

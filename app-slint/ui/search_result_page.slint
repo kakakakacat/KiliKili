@@ -4,6 +4,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // （#369），其余类型的去处随各自的模块。
 import { ListView, ScrollView, Spinner, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Design, Motion, Type } from "design.slint";
+import { GlassState } from "glass_chips.slint";
 import { Nav } from "nav.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { SubPageBar } from "popular_page.slint";
@@ -69,13 +71,20 @@ export global SearchResults {
 component Choice inherits Rectangle {
     in property <FilterOption> option;
     callback picked();
-    height: 34px;
-    width: label.preferred-width + 22px;
-    border-radius: 17px;
-    background: option.selected ? Theme.primary-container : Theme.surface-container-low;
+    // 44px minimum touch target; radius follows control height.
+    height: 44px;
+    width: label.preferred-width + 24px;
+    border-radius: self.height / 2;
+    background: option.selected ? Design.soft-accent : Design.glass-surface;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    animate background { duration: Motion.press; }
+    accessible-role: button;
+    accessible-label: option.label;
+    accessible-action-default => { root.picked(); }
     label := Text {
         text: option.label;
-        color: option.selected ? Theme.primary : Theme.on-surface-variant;
+        color: option.selected ? Theme.primary : Design.text-secondary;
         font-size: 13px;
     }
     TouchArea {
@@ -88,13 +97,13 @@ component FilterLine inherits Rectangle {
     in property <string> title;
     in property <[FilterOption]> options;
     callback picked(int);
-    height: 46px;
+    height: 52px;
     HorizontalLayout {
         padding-left: 12px;
         spacing: 8px;
         Text {
             text: root.title;
-            color: Theme.outline;
+            color: Design.text-secondary;
             width: 60px;
             vertical-alignment: center;
         }
@@ -114,9 +123,12 @@ component FilterLine inherits Rectangle {
 
 component ResultCard inherits Rectangle {
     in property <ResultItem> item;
-    height: 112px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
-    border-radius: 10px;
+    in property <bool> grid-card;
+    property <length> cover-w: grid-card ? self.width - 16px : clamp(self.width * 0.38, 112px, 176px);
+    height: grid-card ? cover-w * Design.cover-aspect + 92px : max(112px, cover-w * Design.cover-aspect + 16px);
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    border-radius: Design.cover-radius;
+    animate background { duration: Motion.press; }
     touch := TouchArea {
         mouse-cursor: root.item.bvid != "" || root.item.mid != "" || root.item.room != "" || root.item.contest != "" ? pointer : default;
         clicked => {
@@ -131,49 +143,62 @@ component ResultCard inherits Rectangle {
             }
         }
     }
-    HorizontalLayout {
-        padding: 8px;
-        spacing: 12px;
-        Rectangle {
-            width: 146px;
-            border-radius: 6px;
-            background: Theme.surface-container-highest;
-            Image {
-                source: root.item.cover;
-                image-fit: cover;
-                width: parent.width;
-                height: parent.height;
-            }
+    // The same data and click routing are used in both layouts.
+    cover := Rectangle {
+        x: 8px;
+        y: 8px;
+        width: root.cover-w;
+        height: self.width * Design.cover-aspect;
+        border-radius: Design.cover-radius;
+        clip: true;
+        background: Design.pressed;
+        Image {
+            source: root.item.cover;
+            image-fit: cover;
+            width: parent.width;
+            height: parent.height;
         }
-        VerticalLayout {
-            spacing: 5px;
-            Text {
-                text: root.item.kind + "  " + root.item.title;
-                color: Theme.on-surface;
-                font-size: 15px;
-                font-weight: 600;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-            Text {
-                text: root.item.subtitle;
-                color: Theme.on-surface-variant;
-                overflow: elide;
-            }
-            Text {
-                text: root.item.detail;
-                color: Theme.outline;
-                font-size: 12px;
-                overflow: elide;
-            }
+    }
+    VerticalLayout {
+        x: root.grid-card ? 8px : cover.x + cover.width + 12px;
+        y: root.grid-card ? cover.y + cover.height + 8px : 8px;
+        width: max(0px, root.width - self.x - 8px);
+        height: max(0px, root.height - self.y - 8px);
+        spacing: 4px;
+        alignment: start;
+        Text {
+            text: root.item.kind + "  " + root.item.title;
+            color: Design.text-primary;
+            font-size: Type.card-title(!root.grid-card).size;
+            font-weight: 500;
+            overflow: elide;
+        }
+        Text {
+            text: root.item.subtitle;
+            color: Design.text-secondary;
+            font-size: Type.meta.size;
+            overflow: elide;
+        }
+        Text {
+            text: root.item.detail;
+            color: Design.text-secondary;
+            font-size: Type.meta.size;
+            overflow: elide;
         }
     }
 }
 
 export component SearchResultPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
     property <int> token: SearchResults.scroll-token;
+    property <bool> compact: Design.compact(self.width);
+    // Keep mixed and non-video results in rows. Grid only for the video tab.
+    property <bool> grid: !compact && SearchResults.current < SearchResults.tabs.length && SearchResults.tabs[SearchResults.current] == "视频";
+    property <int> columns: grid ? max(1, floor(self.width / 236px)) : 1;
+    property <int> rows: ceil(SearchResults.items.length / self.columns);
+    property <length> card-w: (self.width - 2 * Design.content-gap) / self.columns;
+    property <length> row-h: grid ? (card-w - 16px) * Design.cover-aspect + 92px : max(112px, clamp(card-w * 0.38, 112px, 176px) * Design.cover-aspect + 16px);
     function maybe-more() {
         if SearchResults.phase == FeedPhase.ready && SearchResults.footer == FooterPhase.idle
            && SearchResults.items.length > 0
@@ -198,7 +223,7 @@ export component SearchResultPage inherits Rectangle {
             label-size: 13px;
             selected-weight: 400;
             chip: true;
-            unselected-color: Theme.on-surface-variant;
+            unselected-color: Design.text-secondary;
             select(i) => { SearchResults.select(i); }
         }
         if SearchResults.orders.length > 0: FilterLine {
@@ -228,13 +253,13 @@ export component SearchResultPage inherits Rectangle {
                     height: 44px;
                     padding-left: 16px;
                     spacing: 8px;
-                    Text { text: "自定义"; color: Theme.outline; vertical-alignment: center; }
+                    Text { text: "自定义"; color: Design.text-secondary; vertical-alignment: center; }
                     begin-date := LineEdit {
                         text: SearchResults.custom-begin;
                         placeholder-text: "YYYY-MM-DD";
                         width: 110px;
                     }
-                    Text { text: "至"; color: Theme.outline; vertical-alignment: center; }
+                    Text { text: "至"; color: Design.text-secondary; vertical-alignment: center; }
                     end-date := LineEdit {
                         text: SearchResults.custom-end;
                         placeholder-text: "YYYY-MM-DD";
@@ -263,7 +288,7 @@ export component SearchResultPage inherits Rectangle {
             padding-right: 16px;
             Text {
                 text: SearchResults.count-label;
-                color: Theme.outline;
+                color: Design.text-secondary;
                 vertical-alignment: center;
             }
             Rectangle { }
@@ -292,37 +317,35 @@ export component SearchResultPage inherits Rectangle {
                     if SearchResults.phase == FeedPhase.loading: Rectangle {
                         Spinner { width: 28px; height: 28px; indeterminate: true; }
                     }
-                    if SearchResults.phase == FeedPhase.error || (SearchResults.phase == FeedPhase.ready && SearchResults.items.length == 0): Rectangle {
-                        VerticalLayout {
-                            alignment: center;
-                            spacing: 10px;
-                            Text {
-                                text: SearchResults.phase == FeedPhase.error ? SearchResults.error : "没有搜索结果";
-                                color: Theme.outline;
-                                horizontal-alignment: center;
-                            }
-                            Text {
-                                text: "点击重试";
-                                color: Theme.primary;
-                                horizontal-alignment: center;
-                                TouchArea { clicked => { SearchResults.retry(); } }
-                            }
-                        }
+                    if SearchResults.phase == FeedPhase.error || (SearchResults.phase == FeedPhase.ready && SearchResults.items.length == 0): GlassState {
+                        error: SearchResults.phase == FeedPhase.error;
+                        message: SearchResults.phase == FeedPhase.error ? SearchResults.error : "没有搜索结果";
+                        retry => { SearchResults.retry(); }
                     }
                     list := ListView {
                         visible: SearchResults.phase == FeedPhase.ready && SearchResults.items.length > 0;
-                        for i in SearchResults.items.length + 1: Rectangle {
-                            height: i < SearchResults.items.length ? 112px : 54px;
-                            if i < SearchResults.items.length: ResultCard {
-                                item: SearchResults.items[i];
-                                width: parent.width;
+                        for i in root.rows + 1: Rectangle {
+                            height: i < root.rows ? root.row-h : 54px;
+                            if i < root.rows: HorizontalLayout {
+                                padding-left: Design.content-gap;
+                                padding-right: Design.content-gap;
+                                spacing: 0px;
+                                for j in root.columns: Rectangle {
+                                    width: root.card-w;
+                                    property <int> item-index: i * root.columns + j;
+                                    if item-index < SearchResults.items.length: ResultCard {
+                                        item: SearchResults.items[item-index];
+                                        grid-card: root.grid;
+                                        width: parent.width;
+                                    }
+                                }
                             }
-                            if i == SearchResults.items.length: Rectangle {
+                            if i == root.rows: Rectangle {
                                 Text {
                                     text: SearchResults.footer == FooterPhase.loading ? "加载中…"
                                         : SearchResults.footer == FooterPhase.error ? "加载失败：" + SearchResults.footer-error + "，点击重试"
                                         : SearchResults.footer == FooterPhase.end ? "没有更多了" : "";
-                                    color: SearchResults.footer == FooterPhase.error ? Theme.error : Theme.outline;
+                                    color: SearchResults.footer == FooterPhase.error ? Theme.error : Design.text-secondary;
                                     horizontal-alignment: center;
                                 }
                                 TouchArea {

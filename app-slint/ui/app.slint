@@ -461,6 +461,8 @@ export component AppWindow inherits Window {
             Login.close-panel();
         } else if Cast.shown {
             Cast.close();
+        } else if page == 4 && SearchResults.show-filters {
+            SearchResults.show-filters = false;
         } else {
             Nav.back();
         }

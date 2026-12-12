@@ -9,8 +9,8 @@
 // - `PopIn`：淡入的同时从 94% 放大到 100%，原点在上缘正中。给菜单类小弹窗
 //  （`PopupWindow` 里的那张卡片）用。
 //
-// 关闭不做动画：`if` 与 `PopupWindow.close()` 都是直接拆掉，要做得先改成
-// 「淡完再拆」，各处关闭逻辑都得动，这一项只要求出现动画。
+// 默认关闭仍由使用处直接拆掉；需要退场的弹窗先把 `closing` 置 true，等
+// `Motion.pop-exit` 走完再调用 `PopupWindow.close()`（搜索历史确认框即如此）。
 //
 // 触发靠一个 1 ms 的计时器而不是 `init`：`init` 里改状态时第一帧可能还没
 // 按初值算过，动画就没有起点；计时器保证先按「未进场」画一帧。放在子元素
@@ -36,14 +36,15 @@ export component FadeIn inherits Rectangle {
 }
 
 export component PopIn inherits Rectangle {
+    in property <bool> closing;
     property <bool> entered;
-    opacity: root.entered ? 1 : 0;
-    transform-scale-x: root.entered ? 1 : 0.92;
-    transform-scale-y: root.entered ? 1 : 0.92;
+    opacity: root.closing ? 0 : root.entered ? 1 : 0;
+    transform-scale-x: root.closing ? 0.96 : root.entered ? 1 : 0.92;
+    transform-scale-y: root.closing ? 0.96 : root.entered ? 1 : 0.92;
     transform-origin: { x: self.width / 2, y: 0px };
     animate opacity, transform-scale-x, transform-scale-y {
-        duration: Motion.pop-enter;
-        easing: Motion.enter-ease;
+        duration: root.closing ? Motion.pop-exit : Motion.pop-enter;
+        easing: root.closing ? Motion.exit-ease : Motion.enter-ease;
     }
 
     Timer {

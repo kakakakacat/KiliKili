@@ -46,4 +46,4 @@ These compressed repository previews preserve the selected art direction; consul
 
 ## Search module (#831)
 
-The owner selected the light and dark mobile/desktop concept direction on 2026-12-12. Implementation handoff: [search-831.json](specs/search-831.json). Original concept boards are pending binary upload; this handoff is not a golden screenshot. Existing search routes and navigation visibility take precedence over the illustrative navigation in the boards. Actual filter options and immediate-apply semantics take precedence over illustrative reset/confirm actions. No new search API or navigation tab.
+仓库所有者于 2026-12-12 确认搜索模块的[浅色](references/concepts/search-831-light.png)、[深色](references/concepts/search-831-dark.png)手机及桌面概念稿。实施规格见 [search-831.json](specs/search-831.json)。概念稿不能作为像素级基准；搜索路由、导航可见性、实际筛选项及即时提交行为以现有实现为准，不新增搜索接口或导航标签。

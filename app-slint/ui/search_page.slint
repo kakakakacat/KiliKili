@@ -74,7 +74,7 @@ component TextLink inherits Rectangle {
     in property <color> tint: Theme.primary;
     callback clicked();
     width: row.preferred-width + 16px;
-    // 44px minimum touch target; compact glass capsule inside the row.
+    // 保证触屏可点面积，胶囊仍保持紧凑。
     height: 44px;
     border-radius: self.height / 2;
     background: touch.has-hover ? Design.hover : transparent;
@@ -269,7 +269,7 @@ component HistorySection inherits VerticalLayout {
         TextLink {
             y: (parent.height - self.height) / 2;
             text: SearchFeed.record-history ? "记录中" : "无痕搜索";
-            tint: SearchFeed.record-history ? Design.text-secondary : Design.text-secondary;
+            tint: Design.text-secondary;
             clicked => {
                 SearchFeed.set-record(!SearchFeed.record-history);
             }
@@ -282,6 +282,7 @@ component HistorySection inherits VerticalLayout {
             text: "清空";
             tint: Design.text-secondary;
             clicked => {
+                confirm.exiting = false;
                 confirm.show();
             }
         }
@@ -318,9 +319,20 @@ component HistorySection inherits VerticalLayout {
     }
 
     confirm := PopupWindow {
+        property <bool> exiting;
         x: (root.width - self.width) / 2;
         width: min(320px, root.width - 32px);
+        Timer {
+            interval: max(1ms, Motion.pop-exit);
+            running: confirm.exiting;
+            triggered => {
+                self.running = false;
+                confirm.close();
+                confirm.exiting = false;
+            }
+        }
         PopIn {
+            closing: confirm.exiting;
             border-radius: Design.glass-radius;
             background: Design.glass-dialog;
             border-width: 1px;
@@ -342,14 +354,14 @@ component HistorySection inherits VerticalLayout {
                     TextLink {
                         text: "取消";
                         tint: Design.text-secondary;
-                        clicked => { confirm.close(); }
+                        clicked => { confirm.exiting = true; }
                     }
 
                     TextLink {
                         text: "确定";
                         clicked => {
                             SearchFeed.clear-history();
-                            confirm.close();
+                            confirm.exiting = true;
                         }
                     }
                 }

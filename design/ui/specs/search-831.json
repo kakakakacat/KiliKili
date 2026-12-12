@@ -5,7 +5,7 @@
   "references": {
     "light": "../references/concepts/search-831-light.png",
     "dark": "../references/concepts/search-831-dark.png",
-    "status": "original images not yet uploaded; do not treat as golden"
+    "status": "原图已由 issue #831 评论提供并入库；概念稿不是像素级基准"
   },
   "authority": [
     "AGENTS.md",
@@ -218,6 +218,6 @@
       "cargo test"
     ],
     "cwd": "app-slint",
-    "status": "not run; docs only; no visual CI gate"
+    "status": "Slint 实现已提交，自动检查与真实截图结果见 PR #832；不设置视觉 CI 门槛"
   }
 }

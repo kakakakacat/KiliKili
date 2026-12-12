@@ -2,6 +2,8 @@
 
 状态：**已实测**（硬件探测结果，非推断）
 日期：2026-11-10
+修订：2026-12-12 — 搜索结果浮层（#831）新增 `KK_SEARCH_FILTERS=1` 出图入口，
+可配合现有 `KK_SNAPSHOT` 捕获真实 Slint 静态画面；能力边界见 §2.3。
 修订：2026-12-08 — **删除 Flutter**（#454）：Flutter 客户端连同只为它存在的验证能力
 一并删除——`flutter-test.yml`（Dart 测试与真实 FFI）、FRB 桥与生成、`tool/prepare-build.sh`、
 `tool/ci-apt-install.sh` 等，逐项见 §2.3。CI 现在只有 Rust / Protobuf / Slint 宿主三项，
@@ -379,6 +381,10 @@ proto 生成器（`tool/proto-generator`）原先从 `lib/grpc/bilibili/**/*.pbj
 短窗口聚焦字段滚动；可用 `KK_LOGIN_SNAPSHOT_DIR=<已有目录> cargo test --lib
 qa::login_panel::captures_keyboard_layouts_when_requested` 输出 Slint 软件渲染截图。
 模拟占区不验证系统键盘通知、设备输入法或原生动画；这些仍按 SL32 在目标平台验收。
+
+搜索结果浮层（#831）可用 `KK_PAGE=4 KK_SEARCH=词 KK_SEARCH_FILTERS=1`
+配合 `KK_SNAPSHOT` 捕获 Slint 实际画面。它只能证明该次窗口尺寸与主题下的静态
+布局；拖动、键盘避让与真机安全区仍需人工验收。
 
 ## 3. Linux：明确降级为 best-effort
 

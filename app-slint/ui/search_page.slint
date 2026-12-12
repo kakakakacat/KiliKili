@@ -14,6 +14,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Design, Motion, Type } from "design.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { IconButton, SubPageBar } from "popular_page.slint";
 import { PopIn } from "pop_in.slint";
@@ -73,9 +74,10 @@ component TextLink inherits Rectangle {
     in property <color> tint: Theme.primary;
     callback clicked();
     width: row.preferred-width + 16px;
-    height: 28px;
-    border-radius: 14px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    // 保证触屏可点面积，胶囊仍保持紧凑。
+    height: 44px;
+    border-radius: self.height / 2;
+    background: touch.has-hover ? Design.hover : transparent;
     row := HorizontalLayout {
         padding-left: 8px;
         padding-right: 8px;
@@ -105,15 +107,15 @@ component TextLink inherits Rectangle {
 
 component SectionHeader inherits HorizontalLayout {
     in property <string> title;
-    height: 36px;
+    height: 48px;
     padding-left: 6px;
     padding-right: 6px;
     spacing: 8px;
     Text {
         text: title;
-        font-size: 16px;
-        font-weight: 700;
-        color: Theme.on-surface;
+        font-size: Type.group.size;
+        font-weight: Type.group.weight;
+        color: Design.text-primary;
         vertical-alignment: center;
     }
 
@@ -146,7 +148,7 @@ component HotBoard inherits VerticalLayout {
         }
         Text {
             text: error + "，点击重试";
-            color: Theme.outline;
+            color: Design.text-secondary;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
@@ -154,14 +156,14 @@ component HotBoard inherits VerticalLayout {
 
     // 两列等宽：不用 HorizontalLayout，否则列宽会跟着字数走。
     for r in rows: Rectangle {
-        height: 30px;
+        height: 44px;
         for c in 2: Rectangle {
             x: c * parent.width / 2;
             width: parent.width / 2;
             property <int> i: r * 2 + c;
             property <HotWord> w: i < words.length ? words[i] : { };
-            border-radius: 3px;
-            background: i < words.length && cell.has-hover ? Theme.hover-fill : transparent;
+            border-radius: Design.control-radius;
+            background: i < words.length && cell.has-hover ? Design.hover : transparent;
             HorizontalLayout {
                 padding-left: 8px;
                 padding-right: 10px;
@@ -170,7 +172,7 @@ component HotBoard inherits VerticalLayout {
                 Text {
                     text: w.text;
                     font-size: 14px;
-                    color: Theme.on-surface;
+                    color: Design.text-primary;
                     vertical-alignment: center;
                     overflow: elide;
                 }
@@ -211,10 +213,12 @@ component HistoryChip inherits Rectangle {
     callback picked();
     callback removed();
     property <bool> show-remove: Theme.touch || touch.has-hover;
-    height: 32px;
+    height: 44px;
     width: min(row.preferred-width, 260px);
-    border-radius: 8px;
-    background: touch.has-hover ? Theme.surface-container-highest : Theme.surface-container-low;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    background: touch.has-hover ? Design.pressed : Design.glass-surface;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -229,7 +233,7 @@ component HistoryChip inherits Rectangle {
         Text {
             text: root.text;
             font-size: 14px;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -239,7 +243,7 @@ component HistoryChip inherits Rectangle {
             Text {
                 text: "×";
                 font-size: 16px;
-                color: Theme.outline;
+                color: Design.text-secondary;
             }
 
             TouchArea {
@@ -253,6 +257,7 @@ component HistoryChip inherits Rectangle {
 }
 
 component HistorySection inherits VerticalLayout {
+    property <bool> confirm-exiting;
     // 窄屏时排在热搜下面，要和上一块隔开；宽屏时独占右栏，顶端对齐。
     in property <bool> gap-above: true;
     callback picked(string);
@@ -265,7 +270,7 @@ component HistorySection inherits VerticalLayout {
         TextLink {
             y: (parent.height - self.height) / 2;
             text: SearchFeed.record-history ? "记录中" : "无痕搜索";
-            tint: SearchFeed.record-history ? Theme.on-surface-variant : Theme.outline;
+            tint: Design.text-secondary;
             clicked => {
                 SearchFeed.set-record(!SearchFeed.record-history);
             }
@@ -276,8 +281,9 @@ component HistorySection inherits VerticalLayout {
         if SearchFeed.history.length > 0: TextLink {
             y: (parent.height - self.height) / 2;
             text: "清空";
-            tint: Theme.on-surface-variant;
+            tint: Design.text-secondary;
             clicked => {
+                root.confirm-exiting = false;
                 confirm.show();
             }
         }
@@ -288,7 +294,7 @@ component HistorySection inherits VerticalLayout {
         Text {
         height: 32px;
         text: SearchFeed.record-history ? "还没有搜索记录" : "无痕搜索中，不会记录";
-        color: Theme.outline;
+        color: Design.text-secondary;
         vertical-alignment: center;
         }
     }
@@ -314,20 +320,32 @@ component HistorySection inherits VerticalLayout {
     }
 
     confirm := PopupWindow {
-        x: (root.width - 280px) / 2;
-        width: 280px;
+        x: (root.width - self.width) / 2;
+        width: min(320px, root.width - 32px);
+        Timer {
+            interval: max(1ms, Motion.pop-exit);
+            running: root.confirm-exiting;
+            triggered => {
+                self.running = false;
+                confirm.close();
+                root.confirm-exiting = false;
+            }
+        }
         PopIn {
-            border-radius: 20px;
-            background: Theme.surface-container-low;
+            closing: root.confirm-exiting;
+            border-radius: Design.glass-radius;
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
             drop-shadow-blur: 12px;
-            drop-shadow-color: #00000055;
+            drop-shadow-color: Design.glass-shadow;
             VerticalLayout {
                 padding: 20px;
                 spacing: 16px;
                 Text {
                     text: "确定清空搜索历史？";
                     font-size: 16px;
-                    color: Theme.on-surface;
+                    color: Design.text-primary;
                 }
 
                 HorizontalLayout {
@@ -335,13 +353,15 @@ component HistorySection inherits VerticalLayout {
                     spacing: 8px;
                     TextLink {
                         text: "取消";
-                        tint: Theme.on-surface-variant;
+                        tint: Design.text-secondary;
+                        clicked => { root.confirm-exiting = true; }
                     }
 
                     TextLink {
                         text: "确定";
                         clicked => {
                             SearchFeed.clear-history();
+                            root.confirm-exiting = true;
                         }
                     }
                 }
@@ -354,7 +374,7 @@ export component SearchPage inherits Rectangle {
     callback back();
     // 提交成功（有词可搜）后，由外层打开结果页。
     callback searched(string);
-    background: Theme.surface;
+    background: Design.canvas;
 
     public function focus-input() {
         // 切页时 visible 绑定尚未完成，延后一轮再聚焦，首个输入字符才不会落到旧页。
@@ -409,18 +429,27 @@ export component SearchPage inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 height: 40px;
                 border-radius: 20px;
-                background: Theme.on-secondary-container.with-alpha(0.05);
+                background: Design.glass-surface;
+                border-width: 1px;
+                border-color: Design.glass-edge;
                 HorizontalLayout {
                     padding-left: 16px;
                     padding-right: 4px;
-                    spacing: 4px;
+                    spacing: 8px;
+                    Image {
+                        source: @image-url("icons/kk_search.svg");
+                        colorize: Design.text-secondary;
+                        width: 18px;
+                        height: 18px;
+                        y: (parent.height - self.height) / 2;
+                    }
                     Rectangle {
                         Text {
                             x: 0;
                             width: parent.width;
                             visible: input.text == "";
                             text: SearchFeed.default-word != "" ? SearchFeed.default-word : "搜索";
-                            color: Theme.outline;
+                            color: Design.text-secondary;
                             vertical-alignment: center;
                             overflow: elide;
                         }
@@ -429,7 +458,7 @@ export component SearchPage inherits Rectangle {
                             x: 0;
                             width: parent.width;
                             vertical-alignment: center;
-                            color: Theme.on-surface;
+                            color: Design.text-primary;
                             selection-background-color: Theme.primary-container;
                             single-line: true;
                             edited => {
@@ -446,7 +475,7 @@ export component SearchPage inherits Rectangle {
                         Text {
                             text: "×";
                             font-size: 20px;
-                            color: Theme.outline;
+                            color: Design.text-secondary;
                         }
 
                         TouchArea {
@@ -481,8 +510,8 @@ export component SearchPage inherits Rectangle {
             }
             scroll := ScrollView {
                 content := VerticalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
+                    padding-left: Design.compact(root.width) ? Design.content-gap : 24px;
+                    padding-right: Design.compact(root.width) ? Design.content-gap : 24px;
                     padding-bottom: 24px;
                     spacing: 0px;
                     alignment: start;
@@ -491,17 +520,29 @@ export component SearchPage inherits Rectangle {
                     if show-suggest: VerticalLayout {
                         padding-bottom: 12px;
                         for row in SearchFeed.suggestions: Rectangle {
-                            height: 38px;
-                            border-radius: 4px;
-                            background: s-touch.has-hover ? Theme.hover-fill : transparent;
+                            height: 44px;
+                            border-radius: Design.control-radius;
+                            background: s-touch.has-hover ? Design.hover : transparent;
                             HorizontalLayout {
-                                padding-left: 20px;
+                                padding-left: Design.content-gap;
+                                spacing: 8px;
+                                alignment: start;
+                                Image {
+                                    source: @image-url("icons/kk_search.svg");
+                                    colorize: Design.text-secondary;
+                                    width: 18px;
+                                    height: 18px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                HorizontalLayout {
+                                spacing: 0px;
                                 alignment: start;
                                 for span in row.spans: Text {
                                     text: span.text;
                                     font-weight: span.em ? 700 : 400;
-                                    color: span.em ? Theme.primary : Theme.on-surface;
+                                    color: span.em ? Theme.primary : Design.text-primary;
                                     vertical-alignment: center;
+                                }
                                 }
                             }
 
@@ -532,7 +573,7 @@ export component SearchPage inherits Rectangle {
                                         y: (parent.height - self.height) / 2;
                                         text: "刷新";
                                         icon: @image-url("icons/refresh.svg");
-                                        tint: Theme.on-surface-variant;
+                                        tint: Design.text-secondary;
                                         clicked => {
                                             SearchFeed.refresh-trending();
                                         }
@@ -572,7 +613,7 @@ export component SearchPage inherits Rectangle {
                                         y: (parent.height - self.height) / 2;
                                         text: "刷新";
                                         icon: @image-url("icons/refresh.svg");
-                                        tint: Theme.on-surface-variant;
+                                        tint: Design.text-secondary;
                                         clicked => {
                                             SearchFeed.refresh-discover();
                                         }

@@ -23,6 +23,7 @@
 //!   `KK_PAGE` 另有 3 搜索页、4 搜索结果页（#364）。
 //! - `KK_SEARCH=词`：配合 `KK_PAGE=3` 填搜索框（验联想词），配合
 //!   `KK_PAGE=4` 直接打开结果页（验标签与筛选）。
+//! - `KK_SEARCH_FILTERS=1`：配合 `KK_PAGE=4`，出图前展开筛选浮层。
 //! - `KK_STORE=路径`：本地存储用这个文件，出图时别碰真实的搜索历史（`store.rs`）。
 //!   错误日志（#614）也跟着放到同目录；`KK_NAV=…:error-log-demo|error-log-read|error-log-clear`
 //!   记一条 / 读出 / 清空（`error_log.rs`）。
@@ -569,6 +570,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             app.invoke_debug_search(text.into());
         }
+    }
+    if app.get_page() == 4 && std::env::var("KK_SEARCH_FILTERS").as_deref() == Ok("1") {
+        app.global::<SearchResults>().set_show_filters(true);
     }
 
     player::debug_open_from_env(&app);

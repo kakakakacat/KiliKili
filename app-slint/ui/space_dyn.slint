@@ -11,10 +11,12 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 import { MediaAnimation, MediaViewport } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ScrollView } from "std-widgets.slint";
 import { DynItem, DynTabView } from "dyn_page.slint";
+import { Design } from "design.slint";
+import { GlassState } from "glass_chips.slint";
+import { GlassTopBar } from "dyn_glass.slint";
 
 export global SpaceDyn {
     // ---- Rust 写入 ----
@@ -39,53 +41,77 @@ export component SpaceDynBody inherits VerticalLayout {
     in property <DynTabView> view;
     in property <int> card-tab;
     in property <int> which;
+    // 玻璃卡（#840，「我的动态」）：卡片画成玻璃卡、彼此留缝，骨架与出错 / 空也换
+    // 玻璃样式。空间页「动态」标签与空间搜索还没重设计，保持原样。
+    in property <bool> glass;
     property <bool> show-list: view.phase == FeedPhase.ready && view.items.length > 0;
     alignment: start;
 
     if show-list: VerticalLayout {
+        padding-left: root.glass ? 16px : 0px;
+        padding-right: root.glass ? 16px : 0px;
+        padding-top: root.glass ? 8px : 0px;
+        spacing: root.glass ? 10px : 0px;
         for row[i] in view.items: DynItem {
             media-viewport: root.media-viewport;
             item: row;
             tab: root.card-tab;
             index: i;
+            glass: root.glass;
+            separator: !root.glass;
         }
     }
     // 首屏加载中（基线 `dynSkeleton`）。
     if view.phase == FeedPhase.loading: VerticalLayout {
-        padding: 12px;
-        spacing: 12px;
+        padding: root.glass ? 16px : 12px;
+        padding-top: root.glass ? 8px : 12px;
+        spacing: root.glass ? 10px : 12px;
         for k in 3: Rectangle {
-            height: 128px;
+            height: root.glass ? 152px : 128px;
+            border-radius: root.glass ? Design.glass-radius : 0px;
+            background: root.glass ? Design.glass-surface : transparent;
+            border-width: root.glass ? 1px : 0px;
+            border-color: Design.glass-edge;
+            property <length> inset: root.glass ? 14px : 0px;
+            property <color> bone: root.glass ? Design.pressed : Theme.surface-container-highest;
             Rectangle {
-                x: 0;
-                y: 0;
+                x: inset;
+                y: inset;
                 width: 40px;
                 height: 40px;
                 border-radius: 20px;
-                background: Theme.surface-container-highest;
+                background: bone;
             }
 
             Rectangle {
-                x: 50px;
-                y: 6px;
+                x: inset + 50px;
+                y: inset + 6px;
                 width: 120px;
                 height: 12px;
                 border-radius: 4px;
-                background: Theme.surface-container-highest;
+                background: bone;
             }
 
             Rectangle {
-                x: 0;
-                y: 54px;
-                width: parent.width;
+                x: inset;
+                y: inset + 54px;
+                width: parent.width - 2 * inset;
                 height: 60px;
-                border-radius: 6px;
-                background: Theme.surface-container-highest;
+                border-radius: root.glass ? 12px : 6px;
+                background: bone;
             }
         }
     }
     // 出错 / 空（基线 `HttpError`，空时也有「重试」）。
-    if view.phase != FeedPhase.loading && !show-list: EmptyState {
+    if view.phase != FeedPhase.loading && !show-list && root.glass: GlassState {
+        height: 240px;
+        error: view.phase == FeedPhase.error;
+        message: view.phase == FeedPhase.error ? view.error : "没有数据";
+        retry => {
+            SpaceDyn.retry(root.which);
+        }
+    }
+    if view.phase != FeedPhase.loading && !show-list && !root.glass: EmptyState {
         height: 240px;
         text: view.phase == FeedPhase.error ? view.error : "没有数据";
         retry => {
@@ -111,6 +137,7 @@ export component SpaceDynScroll inherits PullToRefresh {
     in property <DynTabView> view;
     in property <int> card-tab;
     in property <int> which;
+    in property <bool> glass;
     property <length> col-w: min(root.width, 480px);
     clip: true;
 
@@ -146,6 +173,7 @@ export component SpaceDynScroll inherits PullToRefresh {
             view: root.view;
             card-tab: root.card-tab;
             which: root.which;
+            glass: root.glass;
         }
 
         changed content-y => {
@@ -164,14 +192,14 @@ export component SpaceDynScroll inherits PullToRefresh {
 // 的 `SimpleScaffold` + `AppBar(title: '我的动态')`）。
 export component MyDynPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    // 底是窗口那层晕染（app.slint 的 `CanvasWash`，#840）。
 
     public function scroll-pages(n: int) {
         scroll.scroll-pages(n);
     }
 
     VerticalLayout {
-        TopBar {
+        GlassTopBar {
             title: "我的动态";
             back => {
                 root.back();
@@ -184,6 +212,7 @@ export component MyDynPage inherits Rectangle {
             view: SpaceDyn.mine;
             card-tab: SpaceDyn.mine-tab;
             which: 1;
+            glass: true;
         }
     }
 }

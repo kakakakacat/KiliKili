@@ -55,3 +55,7 @@ These compressed repository previews preserve the selected art direction; consul
 ## Favorites subpages (#838)
 
 仓库所有者于 2026-12-12 确认 Claude 画布「KiliKili 收藏夹子页面 · 玻璃化设计稿（#838）」：收藏夹详情、收藏夹搜索、新建 / 编辑收藏夹、收藏夹排序与收藏内容排序，手机浅 / 深与桌面。实施规格见 [fav-subpages-838.json](specs/fav-subpages-838.json)；设计稿里没做的几处（搜索结果数、字数计数、桌面封面浮层）写在规格的 `deviation` 里。
+
+## Dynamic subpages (#840)
+
+仓库所有者于 2026-12-12 看过 Claude 画布「KiliKili 动态模块子页面 · 玻璃化设计稿（#840）」后说「写代码吧」：动态详情、发布动态、发起投票、直播预约、话题详情、推荐话题、我的动态、专栏详情与文集，手机浅 / 深与桌面。实施规格见 [dyn-subpages-840.json](specs/dyn-subpages-840.json)；引用块去掉左竖条、话题头部用渐变代替底图、底栏改成悬浮胶囊等几处写在规格的 `deviation` 里。

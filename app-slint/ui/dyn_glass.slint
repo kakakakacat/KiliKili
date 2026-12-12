@@ -1,0 +1,327 @@
+// 动态模块子页面的玻璃零件（#840，设计稿「KiliKili 动态模块子页面 · 玻璃化设计稿」，
+// 规格 design/ui/specs/dyn-subpages-840.json）：二级页顶栏、分段标签、悬浮操作栏
+// 及其按钮、玻璃菜单卡、玻璃分组里的一行。动态详情、我的动态、专栏 / 文集、
+// 话题、发布 / 投票 / 预约都用这一套。
+//
+// 只摆，不判：颜色、时长都来自 `Design` / `Motion`（ui/design.slint）。
+import { Design, Motion, Type } from "design.slint";
+import { ToolSquare } from "page_head.slint";
+import { PopIn } from "pop_in.slint";
+
+// 二级页顶栏：玻璃返回钮、标题（可空），右边 `@children`（通常是一个
+// `GlassCapsule`，摆在 `VerticalLayout { alignment: center; }` 里居中）。
+// 本身不画底：页面底是窗口那层晕染（app.slint 的 `CanvasWash`）。
+export component GlassTopBar inherits Rectangle {
+    in property <string> title;
+    callback back();
+    height: 56px;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            ToolSquare {
+                icon: @image-url("icons/back.svg");
+                accessible-role: button;
+                accessible-label: "返回";
+                clicked => {
+                    root.back();
+                }
+            }
+        }
+
+        Text {
+            text: root.title;
+            font-size: 17px;
+            font-weight: 700;
+            color: Design.text-primary;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        @children
+    }
+}
+
+// 分段标签（动态详情「转发 / 评论 / 赞」、话题排序）：玻璃轨道里一颗浅强调色
+// 胶囊，等分宽度，切换时滑过去（Motion.enter）。宽度由使用处给。
+export component GlassTabs inherits Rectangle {
+    in property <[string]> labels;
+    in property <int> current;
+    callback select(int);
+    property <float> pos: root.current;
+    animate pos {
+        duration: Motion.enter;
+        easing: Motion.enter-ease;
+    }
+    property <length> cell: (root.width - 6px) / max(1, root.labels.length);
+    height: 40px;
+    border-radius: self.height / 2;
+    background: Design.glass-surface;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: 10px;
+    drop-shadow-offset-y: 2px;
+    accessible-role: tab-list;
+    Rectangle {
+        x: 3px + root.cell * root.pos;
+        y: 3px;
+        width: root.cell;
+        height: parent.height - 6px;
+        border-radius: self.height / 2;
+        background: Design.soft-accent;
+    }
+
+    for label[i] in root.labels: Rectangle {
+        x: 3px + i * root.cell;
+        width: root.cell;
+        height: parent.height;
+        accessible-role: tab;
+        accessible-label: label;
+        accessible-item-selected: i == root.current;
+        accessible-action-default => {
+            root.select(i);
+        }
+        Text {
+            width: parent.width - 8px;
+            text: label;
+            font-size: Type.tab.size;
+            font-weight: i == root.current ? 700 : 400;
+            color: i == root.current ? Design.accent : Design.text-secondary;
+            horizontal-alignment: center;
+            overflow: elide;
+            animate color { duration: Motion.controls; }
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.select(i);
+            }
+        }
+    }
+}
+
+// 悬浮操作栏（动态详情、专栏详情的「转发 / 分享或收藏 / 评论 / 点赞」）：
+// 一条较实的玻璃胶囊，里面放 `ActionSlot`。位置与宽度由使用处给（居中、
+// 最宽 480），列表底部要留出它的高度加边距。
+export component GlassActionBar inherits Rectangle {
+    height: 52px;
+    border-radius: self.height / 2;
+    background: Design.glass-dialog;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-color: Design.dark ? #00000073 : #20132229;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        @children
+    }
+}
+
+// 悬浮操作栏的一格：图标 18 + 数字或文字，激活（已赞、已收藏）时强调色。
+export component ActionSlot inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    // 读屏用：数字本身说不清是什么。
+    in property <string> name;
+    in property <bool> active;
+    callback clicked();
+    horizontal-stretch: 1;
+    accessible-role: button;
+    accessible-label: root.name + " " + root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Rectangle {
+        x: 2px;
+        y: 4px;
+        width: parent.width - 4px;
+        height: parent.height - 8px;
+        border-radius: self.height / 2;
+        background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+        animate background { duration: Motion.press; }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Image {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            colorize: root.active ? Design.accent : Design.text-primary;
+            width: 18px;
+            height: 18px;
+        }
+
+        Text {
+            text: root.text;
+            color: root.active ? Design.accent : Design.text-primary;
+            font-size: 13px;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 玻璃菜单卡（同 fav_page.slint 的 `MenuCard`）：较实的玻璃底、亮边、淡投影，
+// 圆角 14；弹出时 PopIn 放大淡入。
+export component GlassMenuCard inherits PopIn {
+    border-radius: 14px;
+    background: Design.glass-dialog;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #2013222E;
+    clip: true;
+}
+
+// 玻璃分组里的一行（投票 / 预约的「单选/多选」「截止时间」「类型」，发布页的
+// 设置）：左标签、右边灰字加「›」，下面可选分隔线。高 50。
+export component GlassFormRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> divider: true;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 50px;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.label + " " + root.value;
+    accessible-action-default => {
+        root.clicked();
+    }
+    background: touch.pressed ? Design.pressed : transparent;
+    animate background { duration: Motion.press; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        Text {
+            text: root.label;
+            font-size: 15px;
+            font-weight: 600;
+            color: Design.text-primary;
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.value + " ›";
+            font-size: 14px;
+            color: Design.text-secondary;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    if root.divider: Rectangle {
+        x: 14px;
+        y: parent.height - 1px;
+        width: parent.width - 14px;
+        height: 1px;
+        background: Design.dark ? #FFFFFF14 : #17192312;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 玻璃菜单里的一行：高 44、15 号字，悬停 / 按下给浅底。
+export component GlassMenuRow inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 44px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Rectangle {
+        x: 6px;
+        y: 2px;
+        width: parent.width - 12px;
+        height: parent.height - 4px;
+        border-radius: 10px;
+        background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+        animate background { duration: Motion.press; }
+    }
+
+    Text {
+        x: 18px;
+        width: parent.width - 36px;
+        text: root.text;
+        font-size: 15px;
+        color: Design.text-primary;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 动态列表首屏骨架（基线 `dynSkeleton`）的玻璃版：三张玻璃卡，里面是头像、
+// 昵称条与正文块。
+export component GlassDynSkeleton inherits VerticalLayout {
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-top: 8px;
+    spacing: 10px;
+    for k in 3: Rectangle {
+        height: 152px;
+        border-radius: Design.glass-radius;
+        background: Design.glass-surface;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        Rectangle {
+            x: 14px;
+            y: 14px;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: Design.pressed;
+        }
+
+        Rectangle {
+            x: 64px;
+            y: 20px;
+            width: 120px;
+            height: 12px;
+            border-radius: 4px;
+            background: Design.pressed;
+        }
+
+        Rectangle {
+            x: 14px;
+            y: 68px;
+            width: parent.width - 28px;
+            height: 60px;
+            border-radius: 12px;
+            background: Design.pressed;
+        }
+    }
+}

@@ -621,7 +621,17 @@ export component DynItem inherits Rectangle {
     in property <int> index;
     in property <bool> detail;
     in property <bool> separator: true;
-    background: touch.has-hover ? Theme.hover-fill.with-alpha(0.03) : transparent;
+    // 玻璃卡（#840）：动态详情、我的动态、话题页把它画成一张玻璃卡片（同流里的
+    // `DynCard` 的材质），由使用处摆间距并关掉 `separator`。没用 `DynCard`：它没有
+    // 挂件头像和装扮卡，也没有详情模式（正文不限行、不摆互动行与折叠条）。
+    in property <bool> glass;
+    border-radius: root.glass ? Design.glass-radius : 0px;
+    background: root.glass ? Design.glass-surface : touch.has-hover ? Theme.hover-fill.with-alpha(0.03) : transparent;
+    border-width: root.glass ? 1px : 0px;
+    border-color: touch.has-hover ? Design.text-secondary.with-alpha(0.35) : Design.glass-edge;
+    drop-shadow-color: root.glass ? Design.glass-shadow : transparent;
+    drop-shadow-blur: root.glass ? 18px : 0px;
+    drop-shadow-offset-y: root.glass ? 4px : 0px;
 
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -631,7 +641,7 @@ export component DynItem inherits Rectangle {
     }
 
     lay := VerticalLayout {
-        padding-bottom: root.separator ? 8px : 0px;
+        padding-bottom: root.separator ? 8px : root.glass ? 6px : 0px;
         // 作者行：头像、昵称、时间与动作、右侧标签（padding 12, 12, 12, 6）。
         HorizontalLayout {
             padding-left: 12px;

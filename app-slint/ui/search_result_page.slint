@@ -216,6 +216,9 @@ export component SearchResultPage inherits Rectangle {
         }
     }
     property <bool> filter-mounted: false;
+    // 页面创建前就已打开（调试入口 `KK_SEARCH_FILTERS`、或返回后重建页面）时
+    // `changed` 不会触发，这里补挂一次，否则浮层永远不出现。
+    init => { if root.filter-visible { root.filter-mounted = true; } }
     property <bool> filter-dragging;
     property <length> filter-drag;
     property <length> filter-start;
@@ -349,6 +352,8 @@ export component SearchResultPage inherits Rectangle {
             TouchArea { enabled: root.filter-visible; }
             panel-body := VerticalLayout {
                 padding: Design.content-gap;
+                // 手机上顶部让出把手那一条。
+                padding-top: root.compact ? 18px : Design.content-gap;
                 spacing: 8px;
                 HorizontalLayout {
                     height: 48px;
@@ -423,7 +428,9 @@ export component SearchResultPage inherits Rectangle {
 
                 }
             }
+            // 面板是普通 Rectangle，不写 y 会被垂直居中，把手与拖动区就跑到面板中间。
             if root.compact: Rectangle {
+                y: 0;
                 height: 18px;
                 background: transparent;
                 Rectangle {

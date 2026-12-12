@@ -1,0 +1,14 @@
+{
+  "issue": 843,
+  "reference": "继承 design/ui/specs/home-player-769.json、app-slint/ui/player.slint 的播放器提示和字幕菜单",
+  "assets": [],
+  "viewports": ["360x800", "800x360", "834x1194", "1920x1080"],
+  "themes": "深浅色均继承视频画面上的高对比样式",
+  "controls": "继承 TextButton、MenuRow 和 subtitle-popup 的字号、开合动效、点击与键盘行为。宽屏底栏，窄屏直播更多菜单。首条有效字幕到达后可选，默认关闭。",
+  "caption": {
+    "position": "推导：水平居中，距安全底边 1em，控制栏出现时再上移 2 × Type.group.line，在视频和弹幕之上、控制层之下",
+    "size": "推导：em = clamp(播放区短边 / 20, Type.body.size, Type.group.line)，宽不超过播放区的 90%，最多两行，内边距横向 0.5em、纵向 0.25em，圆角 em / 3",
+    "tokens": ["Design.on-image", "Design.scrim", "Motion.controls", "Motion.enter-ease"],
+    "motion": "第一句出现或清空时透明度 0 ↔ 1，继承控制栏时长和曲线，从当前透明度中断；修订直接替换文字，不响应手势。减少动态效果时为 0ms。切流销毁旧字幕。"
+  }
+}

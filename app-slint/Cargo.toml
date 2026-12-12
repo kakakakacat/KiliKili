@@ -47,6 +47,7 @@ parley = "=0.12.0"
 skrifa = "0.44"
 tiny-skia = "0.12"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+bytes = "1"
 # 封面下载。与 `rust/Cargo.toml` 的 reqwest 同一组 feature（rustls + webpki
 # 根证书），版本一致时 cargo 只编一份。
 reqwest = { version = "0.12", default-features = false, features = [

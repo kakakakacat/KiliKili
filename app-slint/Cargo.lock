@@ -3608,6 +3608,7 @@ dependencies = [
  "bili-domain",
  "bili-protocol",
  "bili-store",
+ "bytes",
  "cast-dlna",
  "chrono",
  "getrandom 0.3.4",

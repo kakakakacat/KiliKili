@@ -39,6 +39,7 @@ mod gl_sync;
 mod interp;
 #[cfg(target_os = "android")]
 mod layer;
+mod live_cc;
 mod mpv;
 mod online_subtitle;
 mod pipeline;
@@ -64,7 +65,7 @@ use bili_domain::player_upscale::{self, UpscaleLevel, UpscalePlan};
 use bili_domain::playurl::PlayUrl;
 use bili_domain::session::{GenerationGate, SessionId, Stamped};
 use player_interp::{Event as InterpEvent, Setting as InterpSetting};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::session::Session;
 use crate::store::Store;
@@ -134,6 +135,8 @@ struct Core {
     /// 直播模式（#566）：地址由 [`crate::live_room`] 选好直接给，没有 `plan`、
     /// 不能拖动、不变速、不开空降助手、不报播完。
     live: bool,
+    live_cc: Option<live_cc::Captions>,
+    live_cc_enabled: bool,
     /// 在播放器里手动切过的清晰度偏好（`VideoQualityPref::after_manual_pick`）。
     /// 基线记在播放器控制器的 `cacheVideoQa` 上、不写回设置；这里同样只记在
     /// 本次运行里，设置页改了画质 / HDR 开关时作废（[`quality_settings_changed`]）。
@@ -430,6 +433,8 @@ pub fn install(
             start_ms: None,
             ended_notified: false,
             live: false,
+            live_cc: None,
+            live_cc_enabled: false,
             live_playing: false,
             manual_quality: None,
             upscale,
@@ -473,6 +478,16 @@ pub fn install(
     p.on_close(close);
     // 底栏「字幕」菜单离线（#652）与在线（#822）共用，按这条视频是哪一种分派。
     p.on_select_subtitle(|i| {
+        if with_core(|c| {
+            if c.live {
+                c.live_cc_enabled = i == 1;
+                refresh_live_cc(c);
+            }
+            c.live
+        }) == Some(true)
+        {
+            return;
+        }
         if online_subtitle::active() {
             online_subtitle::select(i);
         } else {
@@ -929,6 +944,7 @@ pub fn begin_live() {
         c.start_ms = None;
         stop_playback(c);
         c.live = true;
+        c.live_cc_enabled = false;
         apply_speed(c);
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
@@ -1207,13 +1223,80 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
     redraw(c);
 }
 
+fn refresh_live_cc(c: &Core) {
+    let Some(app) = ui(c) else { return };
+    let p = app.global::<Player>();
+    let Some(cc) = &c.live_cc else { return };
+    let Ok(mut timeline) = cc.lock() else { return };
+    if !timeline.available() {
+        return;
+    }
+    let text = if c.live_cc_enabled {
+        timeline.at(c.position_ms)
+    } else {
+        ""
+    };
+    if p.get_subtitles().row_count() == 0 {
+        p.set_subtitles(ModelRc::new(VecModel::from(vec![SharedString::from(
+            "官方实时字幕",
+        )])));
+    }
+    p.set_subtitle_index(i32::from(c.live_cc_enabled));
+    if p.get_live_caption() != text {
+        p.set_live_caption(text.into());
+    }
+}
+
+// 打开失败时可能尚无 FILE_LOADED，不能只等事件泵切换代际。按流实例丢弃旧通知。
+fn live_read_failed(cc: live_cc::Captions) {
+    with_core(|c| {
+        if c.live_cc
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &cc))
+        {
+            retry_live_direct(c);
+        }
+    });
+}
+
+fn retry_live_direct(c: &mut Core) {
+    c.pending_open = c.opened.clone();
+    open_source(c, false);
+}
+
 fn flush_open(c: &mut Core) {
+    open_source(c, true);
+}
+
+fn open_source(c: &mut Core, inspect_flv: bool) {
     let Some(source) = c.pending_open.take() else {
         return;
     };
+    if c.live {
+        c.live_cc = None;
+        if let Some(app) = ui(c) {
+            let p = app.global::<Player>();
+            p.set_live_caption(SharedString::new());
+            p.set_subtitles(ModelRc::default());
+            p.set_subtitle_index(0);
+        }
+    }
     let Some(player) = c.player.as_mut() else {
         return;
     };
+    let mut source = source;
+    if c.live
+        && inspect_flv
+        && let Some(protocol) = &player.core().live_protocol
+    {
+        let url = bili_core::media_kit_port::media_uri(&source);
+        if bili_core::live_subtitle::supports(&url)
+            && let Some((uri, cc)) = protocol.prepare(&c.rt, url)
+        {
+            c.live_cc = Some(cc);
+            source = MediaSource::Segments(vec![uri.into()]);
+        }
+    }
     let generation = c.gate.bump();
     let command = PlayerCommand::Open {
         source,
@@ -1252,6 +1335,7 @@ fn stop_playback(c: &mut Core) {
     c.reopen = false;
     c.paused_for_background = false;
     c.live_playing = false;
+    c.live_cc = None;
     if c.long_pressing {
         // 按着的时候换了视频 / 关了：松手事件可能不会再来，这里收回长按。
         c.long_pressing = false;
@@ -1264,6 +1348,7 @@ fn stop_playback(c: &mut Core) {
     c.duration_ms = 0;
     if let Some(app) = ui(c) {
         let p = app.global::<Player>();
+        p.set_live_caption(SharedString::new());
         p.set_subtitles(ModelRc::default());
         p.set_subtitle_index(0);
     }
@@ -1944,6 +2029,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
                 // 直播没有「播完换下一集」。播放 / 暂停驱动弹幕长连接与弹幕层
                 // （#567，基线 `playerListener`）；缓冲不算暂停（基线的
                 // `PlayerStatus` 没有缓冲态）。在 with_core 里面，推到下一轮。
+                refresh_live_cc(c);
                 let playing = matches!(s.state, PlaybackState::Playing | PlaybackState::Buffering);
                 if playing != c.live_playing {
                     c.live_playing = playing;
@@ -1994,6 +2080,11 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             }
         }
         PlaybackEvent::Failed(kind) => {
+            // 自定义流失败时仅重开一次原地址，保留 mpv 本身的网络兼容性。
+            if c.live && c.live_cc.is_some() && c.opened.is_some() {
+                retry_live_direct(c);
+                return;
+            }
             if c.plan.is_some() || c.live {
                 fail(
                     c,

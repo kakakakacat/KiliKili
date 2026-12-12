@@ -257,6 +257,7 @@ component HistoryChip inherits Rectangle {
 }
 
 component HistorySection inherits VerticalLayout {
+    property <bool> confirm-exiting;
     // 窄屏时排在热搜下面，要和上一块隔开；宽屏时独占右栏，顶端对齐。
     in property <bool> gap-above: true;
     callback picked(string);
@@ -282,7 +283,7 @@ component HistorySection inherits VerticalLayout {
             text: "清空";
             tint: Design.text-secondary;
             clicked => {
-                confirm.exiting = false;
+                root.confirm-exiting = false;
                 confirm.show();
             }
         }
@@ -319,20 +320,19 @@ component HistorySection inherits VerticalLayout {
     }
 
     confirm := PopupWindow {
-        property <bool> exiting;
         x: (root.width - self.width) / 2;
         width: min(320px, root.width - 32px);
         Timer {
             interval: max(1ms, Motion.pop-exit);
-            running: confirm.exiting;
+            running: root.confirm-exiting;
             triggered => {
                 self.running = false;
                 confirm.close();
-                confirm.exiting = false;
+                root.confirm-exiting = false;
             }
         }
         PopIn {
-            closing: confirm.exiting;
+            closing: root.confirm-exiting;
             border-radius: Design.glass-radius;
             background: Design.glass-dialog;
             border-width: 1px;
@@ -354,14 +354,14 @@ component HistorySection inherits VerticalLayout {
                     TextLink {
                         text: "取消";
                         tint: Design.text-secondary;
-                        clicked => { confirm.exiting = true; }
+                        clicked => { root.confirm-exiting = true; }
                     }
 
                     TextLink {
                         text: "确定";
                         clicked => {
                             SearchFeed.clear-history();
-                            confirm.exiting = true;
+                            root.confirm-exiting = true;
                         }
                     }
                 }

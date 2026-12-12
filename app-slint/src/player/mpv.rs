@@ -57,9 +57,28 @@ struct GenState {
     awaiting_load: bool,
 }
 
-pub struct MpvPlayer {
+/// mpv 实例本身：句柄与几样跨线程只读的东西。[`MpvPlayer`]（UI 线程，发命令、
+/// 收事件）与 [`MpvRender`]（渲染线程）各持一份 `Arc`，**最后一份放掉时才
+/// `mpv_terminate_destroy`**：render context 必须先于 mpv 实例释放（render.h），
+/// Android 上 render context 在独立渲染线程上（ADR-017），UI 线程丢掉播放器时
+/// 渲染线程可能还没放手，靠引用计数排出先后，不靠两边互等。
+pub struct MpvCore {
     lib: Arc<MpvLib>,
     handle: HandlePtr,
+    /// 事件线程写、渲染线程读的视频属性。
+    video: Arc<VideoWatch>,
+}
+
+impl Drop for MpvCore {
+    fn drop(&mut self) {
+        // SAFETY: 最后一份引用：事件泵已由 MpvPlayer::drop 停掉并 join，render
+        // context 各自持有一份 Arc、此前已释放。
+        unsafe { (self.lib.terminate_destroy)(self.handle.0) };
+    }
+}
+
+pub struct MpvPlayer {
+    core: Arc<MpvCore>,
     gate: GenerationGate,
     gen_state: Arc<Mutex<GenState>>,
     stop: Arc<AtomicBool>,
@@ -68,14 +87,77 @@ pub struct MpvPlayer {
     next_start: Option<u64>,
     /// 下一次 `Open` 前要设的属性（缓冲），见 [`Self::set_next_options`]。
     next_options: Vec<(&'static str, String)>,
-    /// 事件线程写、渲染线程读的视频属性。
-    video: Arc<VideoWatch>,
     /// 初始化后 mpv 的 `scale` / `cscale` 原值：超分关掉时还原成它们，
     /// 不在这里写死某个 mpv 版本的默认值。
     default_scalers: (String, String),
 }
 
+impl MpvCore {
+    /// 在渲染线程上建 render context。必须在 GL 上下文 current 时调用。
+    ///
+    /// `on_update` 由 mpv 的线程在「有新帧」时调用，**里面不许调任何 mpv 函数**
+    /// （render.h 的要求），只该转去 UI 线程请求重画。
+    pub fn create_render(
+        self: &Arc<Self>,
+        loader: &dyn Fn(&std::ffi::CStr) -> *const c_void,
+        on_update: Box<dyn Fn() + Send + Sync>,
+    ) -> Result<MpvRender, String> {
+        MpvRender::new(Arc::clone(self), loader, on_update)
+    }
+
+    /// 视频的显示尺寸（含画面比例与旋转）；还没拿到时为 `None`。
+    pub fn video_size(&self) -> Option<(u32, u32)> {
+        let packed = self.video.size.load(Ordering::Acquire);
+        let (w, h) = ((packed >> 32) as u32, packed as u32);
+        (w > 0 && h > 0).then_some((w, h))
+    }
+
+    /// 片源帧率（媒体时间，与倍速无关）；还没拿到或换片源后尚未更新时为 `None`。
+    pub fn container_fps(&self) -> Option<f32> {
+        let milli = self.video.fps.load(Ordering::Acquire);
+        (milli > 0).then(|| milli as f32 / 1000.0)
+    }
+
+    /// 插帧（#219）推迟了画面，声音跟着推迟同样多（微秒，媒体时间）。
+    /// 异步写，渲染回调里可以调。同 [`Self::set_volume`]，是后端旋钮，不进契约。
+    pub fn set_audio_delay(&self, delay_us: i64) -> Result<(), String> {
+        self.set_property_string("audio-delay", &format!("{:.6}", delay_us as f64 / 1e6))
+    }
+
+    /// 写属性，同样走异步版本。
+    pub(super) fn set_property_string(&self, name: &str, value: &str) -> Result<(), String> {
+        let k = cstr(name)?;
+        let v = cstr(value)?;
+        let mut value_ptr: *const c_char = v.as_ptr();
+        // SAFETY: STRING 格式的 data 是 `char**`；异步版在返回前拷走值。
+        let code = unsafe {
+            (self.lib.set_property_async)(
+                self.handle.0,
+                0,
+                k.as_ptr(),
+                format::STRING,
+                (&raw mut value_ptr).cast::<c_void>(),
+            )
+        };
+        self.lib.check(code, &format!("设置 mpv 属性 {name}"))
+    }
+}
+
+impl std::ops::Deref for MpvPlayer {
+    type Target = Arc<MpvCore>;
+
+    fn deref(&self) -> &Arc<MpvCore> {
+        &self.core
+    }
+}
+
 impl MpvPlayer {
+    /// 跨线程共享的那一半（渲染线程、插帧读属性用；只有 Android 有渲染线程）。
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn core(&self) -> &Arc<MpvCore> {
+        &self.core
+    }
+
     /// `options` 是按设置算好的初始化选项（`hwdec` 等，见
     /// `bili_core::prefs::mpv_init_options`），排在固定选项之后、可覆盖它们。
     pub fn new(
@@ -182,41 +264,15 @@ impl MpvPlayer {
         };
 
         Ok(Self {
-            lib,
-            handle,
+            core: Arc::new(MpvCore { lib, handle, video }),
             gate,
             gen_state,
             stop,
             pump: Some(pump),
             next_start: None,
             next_options: Vec::new(),
-            video,
             default_scalers,
         })
-    }
-
-    /// 在渲染线程上建 render context。必须在 GL 上下文 current 时调用。
-    ///
-    /// `on_update` 由 mpv 的线程在「有新帧」时调用，**里面不许调任何 mpv 函数**
-    /// （render.h 的要求），只该转去 UI 线程请求重画。
-    pub fn create_render(
-        &self,
-        loader: &dyn Fn(&std::ffi::CStr) -> *const c_void,
-        on_update: Box<dyn Fn() + Send + Sync>,
-    ) -> Result<MpvRender, String> {
-        MpvRender::new(Arc::clone(&self.lib), self.handle, loader, on_update)
-    }
-
-    /// 片源帧率（媒体时间，与倍速无关）；还没拿到或换片源后尚未更新时为 `None`。
-    pub fn container_fps(&self) -> Option<f32> {
-        let milli = self.video.fps.load(Ordering::Acquire);
-        (milli > 0).then(|| milli as f32 / 1000.0)
-    }
-
-    /// 插帧（#219）推迟了画面，声音跟着推迟同样多（微秒，媒体时间）。
-    /// 异步写，渲染回调里可以调。同 [`Self::set_volume`]，是后端旋钮，不进契约。
-    pub fn set_audio_delay(&self, delay_us: i64) -> Result<(), String> {
-        self.set_property_string("audio-delay", &format!("{:.6}", delay_us as f64 / 1e6))
     }
 
     /// 下一次 `Open` 从 `ms` 处开始（`None` 从头）。
@@ -269,13 +325,6 @@ impl MpvPlayer {
             .check(code, &format!("mpv 命令 {}", args.first().unwrap_or(&"")))
     }
 
-    /// 视频的显示尺寸（含画面比例与旋转）；还没拿到时为 `None`。
-    pub fn video_size(&self) -> Option<(u32, u32)> {
-        let packed = self.video.size.load(Ordering::Acquire);
-        let (w, h) = ((packed >> 32) as u32, packed as u32);
-        (w > 0 && h > 0).then_some((w, h))
-    }
-
     /// 超分（#633）：按 [`UpscalePlan`] 改缩放算法与着色器链。`shader_dir` 是
     /// 着色器文件所在目录；`None`（写不出文件）时只换缩放算法。
     ///
@@ -309,24 +358,6 @@ impl MpvPlayer {
         self.set_property_string("glsl-shaders", &shaders.join(separator))
     }
 
-    /// 写属性，同样走异步版本。
-    fn set_property_string(&self, name: &str, value: &str) -> Result<(), String> {
-        let k = cstr(name)?;
-        let v = cstr(value)?;
-        let mut value_ptr: *const c_char = v.as_ptr();
-        // SAFETY: STRING 格式的 data 是 `char**`；异步版在返回前拷走值。
-        let code = unsafe {
-            (self.lib.set_property_async)(
-                self.handle.0,
-                0,
-                k.as_ptr(),
-                format::STRING,
-                (&raw mut value_ptr).cast::<c_void>(),
-            )
-        };
-        self.lib.check(code, &format!("设置 mpv 属性 {name}"))
-    }
-
     fn mark(&self, f: impl FnOnce(&mut GenState)) {
         if let Ok(mut state) = self.gen_state.lock() {
             state.target = self.gate.current();
@@ -343,8 +374,7 @@ impl Drop for MpvPlayer {
         if let Some(pump) = self.pump.take() {
             let _ = pump.join();
         }
-        // SAFETY: 事件泵已退出，render context 由调用方先行释放（见 mod.rs）。
-        unsafe { (self.lib.terminate_destroy)(self.handle.0) };
+        // mpv 实例随 `core` 的最后一份引用销毁（见 [`MpvCore`]）。
     }
 }
 
@@ -740,11 +770,10 @@ fn failure_kind(code: c_int) -> PlayerFailureKind {
 
 /// GL 渲染侧。与 [`MpvPlayer`] 分开，因为它**只能**在渲染线程上用。
 pub struct MpvRender {
-    lib: Arc<MpvLib>,
+    /// 持有一份，mpv 实例就活到 render context 释放之后（见 [`MpvCore`]）。
+    /// 时钟（`mpv_get_time_us`，插帧 #219）也从它取。
+    core: Arc<MpvCore>,
     ctx: *mut MpvRenderContext,
-    /// 只用来取 mpv 的时钟（`mpv_get_time_us`，插帧 #219）。render context
-    /// 先于 [`MpvPlayer`] 释放（见 mod.rs），handle 在它存活期间有效。
-    handle: HandlePtr,
     /// 交给 mpv 的回调上下文；必须活到回调被注销之后。
     _on_update: Box<Box<dyn Fn() + Send + Sync>>,
 }
@@ -801,11 +830,11 @@ unsafe extern "C" fn on_render_update(ctx: *mut c_void) {
 
 impl MpvRender {
     fn new(
-        lib: Arc<MpvLib>,
-        handle: HandlePtr,
+        core: Arc<MpvCore>,
         loader: &dyn Fn(&std::ffi::CStr) -> *const c_void,
         on_update: Box<dyn Fn() + Send + Sync>,
     ) -> Result<Self, String> {
+        let (lib, handle) = (&core.lib, core.handle);
         let holder: LoaderRef<'_> = loader;
         let _guard = LoaderGuard::new(&raw const holder);
 
@@ -840,9 +869,8 @@ impl MpvRender {
         // SAFETY: ctx 刚建好；cb_ctx 指向的 Box 随 Self 存活，Drop 时先注销。
         unsafe { (lib.render_context_set_update_callback)(ctx, Some(on_render_update), cb_ctx) };
         Ok(Self {
-            lib,
             ctx,
-            handle,
+            core,
             _on_update: on_update,
         })
     }
@@ -850,7 +878,7 @@ impl MpvRender {
     /// 有没有新帧等着画（顺带满足 render.h「update 回调之后要调 update」）。
     pub fn has_new_frame(&self) -> bool {
         // SAFETY: ctx 有效，只在渲染线程上调用。
-        let flags = unsafe { (self.lib.render_context_update)(self.ctx) };
+        let flags = unsafe { (self.core.lib.render_context_update)(self.ctx) };
         flags & sys::RENDER_UPDATE_FRAME != 0
     }
 
@@ -863,7 +891,7 @@ impl MpvRender {
             data: (&raw mut info).cast::<c_void>(),
         };
         // SAFETY: ctx 有效，只在渲染线程上调用；info 在调用期间存活。
-        let code = unsafe { (self.lib.render_context_get_info)(self.ctx, param) };
+        let code = unsafe { (self.core.lib.render_context_get_info)(self.ctx, param) };
         if code < 0 {
             return sys::MpvRenderFrameInfo::default();
         }
@@ -873,7 +901,7 @@ impl MpvRender {
     /// mpv 的时钟（微秒），源帧的 `target_time` 在这条轴上。
     pub fn time_us(&self) -> i64 {
         // SAFETY: handle 在 render context 存活期间有效，见字段说明。
-        unsafe { (self.lib.get_time_us)(self.handle.0) }
+        unsafe { (self.core.lib.get_time_us)(self.core.handle.0) }
     }
 
     /// 把当前帧画进给定的 FBO。调用方保证 GL 上下文 current、`fbo` 可用。
@@ -919,8 +947,8 @@ impl MpvRender {
             },
         ];
         // SAFETY: 见函数文档；参数数组以 INVALID 结尾。
-        let code = unsafe { (self.lib.render_context_render)(self.ctx, params.as_mut_ptr()) };
-        self.lib.check(code, "mpv_render_context_render")
+        let code = unsafe { (self.core.lib.render_context_render)(self.ctx, params.as_mut_ptr()) };
+        self.core.lib.check(code, "mpv_render_context_render")
     }
 }
 
@@ -928,8 +956,12 @@ impl Drop for MpvRender {
     fn drop(&mut self) {
         // SAFETY: 先注销回调再释放；须在 GL 上下文仍在时调用（RenderingTeardown）。
         unsafe {
-            (self.lib.render_context_set_update_callback)(self.ctx, None, std::ptr::null_mut());
-            (self.lib.render_context_free)(self.ctx);
+            (self.core.lib.render_context_set_update_callback)(
+                self.ctx,
+                None,
+                std::ptr::null_mut(),
+            );
+            (self.core.lib.render_context_free)(self.ctx);
         }
         // mpv 释放时不删它的 vsync fence（#797），剩下的由我们删。
         super::gl_sync::release_all();

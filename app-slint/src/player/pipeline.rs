@@ -10,12 +10,28 @@
 //!   → 交给输出端（[`Output`]）
 //! ```
 //!
-//! 输出端按 ADR-017 决策三有三种；现在只有「回调内」一种：`gl.rs` /
-//! `gl_ios.rs` 的 `VideoSurface`，画进纹理、包成 Slint 的 `Image`。图层与共享
-//! 缓冲以后各实现一份 [`Output`]。
+//! 输出端按 ADR-017 决策三有三种：
 //!
-//! 什么场景必须回退到哪种输出（决策三的那张表）在图层落地时写在这里；现在
-//! 五端都只走「回调内」，没有回退。
+//! - **回调内**：`gl.rs` / `gl_ios.rs` 的 `VideoSurface`，在 Slint 的渲染回调
+//!   （UI 线程）里画进纹理、包成 `Image`；
+//! - **共享缓冲**与**图层**：Android 的 `render_thread.rs`，流水线在独立渲染
+//!   线程上画进 AHardwareBuffer（`AhbOutput`），再交给 Slint 贴图，或 blit 到
+//!   窗口下方的 SurfaceView 上屏。两者每帧都先画进同一块缓冲，切换不用等。
+//!
+//! 什么场景用哪种（决策三的那张表；判定在 `layer.rs`）：
+//!
+//! | 场景 | 输出 |
+//! |---|---|
+//! | 桌面；iOS（步骤 4 之前） | 回调内 |
+//! | Android API 24–25，或缺 `EGL_ANDROID_get_native_client_buffer` 等扩展 | 回调内（整段会话；没有 AHardwareBuffer 就没法跨线程交帧） |
+//! | Android：播放区位置 / 尺寸 200 ms 内变过（滚动、转场、全屏切换、转屏、进出画中画） | 共享缓冲 |
+//! | Android：宿主页面没声明可挖洞（`VideoPlayer.layer-ok`：详情页宽屏跟着占位滚、直播间非全屏），或播放区带圆角 | 共享缓冲 |
+//! | Android：出图工具（`KK_PLAYER_PROBE` / `KK_SCROLL`） | 共享缓冲 |
+//! | Android：后台、SurfaceView 表面没建好、图层还没在新位置上出够帧 | 共享缓冲 |
+//! | Android：其余（位置稳定，且宿主声明可挖洞：全屏、竖屏详情页顶部的播放器、直播间全屏） | 图层 |
+//!
+//! 已知差异：图层模式下 `Window::take_snapshot`（反馈截图）截不到视频——视频
+//! 不在 Slint 的帧里。
 //!
 //! 进来的只有值：mpv 播放器句柄（只读属性）、弹幕这一帧的快照（[`Overlay`]）、
 //! 超分是否挂着放大类着色器。调用方负责 render context 的创建（它的
@@ -27,7 +43,7 @@ use player_interp::Plan as InterpPlan;
 
 use super::danmaku_gl::DanmakuGl;
 use super::interp::InterpHost;
-use super::mpv::{MpvPlayer, MpvRender};
+use super::mpv::{MpvCore, MpvRender};
 
 /// GL 函数解析（当前上下文的 `getProcAddress`）。
 pub(super) type Loader<'a> = &'a dyn Fn(&CStr) -> *const c_void;
@@ -91,7 +107,7 @@ pub(super) struct Pipeline<T> {
 
 /// 一帧的输入。
 pub(super) struct FrameInput<'a> {
-    pub player: &'a MpvPlayer,
+    pub player: &'a MpvCore,
     /// 弹幕显示中就给这一帧的快照（播放器就绪、画中画没要求藏、弹幕开着）。
     pub overlay: Option<Overlay>,
     /// 放大类着色器（Anime4K）挂在 mpv 上：插帧的槽要按窗口放大才能让它们生效。
@@ -186,7 +202,7 @@ impl<T: Output> Pipeline<T> {
     /// 插帧开着时的一帧（`player_interp::engine` 模块文档的写法）。
     fn interp_frame(
         &mut self,
-        player: &MpvPlayer,
+        player: &MpvCore,
         loader: Loader<'_>,
         upscale_shaders: bool,
         overlay: Option<&Overlay>,

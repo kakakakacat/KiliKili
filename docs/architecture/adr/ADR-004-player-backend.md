@@ -166,6 +166,10 @@ RSS、音画同步）。2026-11-24 在 macOS、iOS 与一台 Android 低端机�
   一张自有纹理（尺寸为播放区物理像素），用 `BorrowedOpenGLTextureBuilder` 交给 Slint 当 `Image`。
   这条路径上 **`flip_y = false`**、纹理原点按 Slint 默认的左上角（macOS / femtovg 实测，标成左下角会
   上下颠倒）。决策二对「画进窗口默认 framebuffer」的结论不变；Windows / Linux 上这条纹理路径未单独验。
+- Android（API 26 起）的合成多出图层一类（ADR-017，#784）：mpv 的 render context 在独立渲染线程自己的
+  EGL 上下文上，画进 AHardwareBuffer，再交给 Slint 贴图（共享缓冲）或 blit 到窗口下方的 SurfaceView
+  （图层）；同样 `flip_y = false`，blit 时翻转。退后台时 render context 不随 Slint 的表面销毁，不再走
+  「记进度 → 重开」的恢复配方；API 24–25 仍走上面这条纹理路径。
 - 插帧（#211）是 `NativeMpvAdapter` 渲染回调里可选的一层，实现在
   `rust/crates/player-interp`（#219）：适配器把源帧画进它给的 FBO，再让它合成输出。
   它额外要的平台胶水——Android `ANativeWindow_setFrameRate` 与刷新率回调、iOS 用

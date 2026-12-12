@@ -3,27 +3,89 @@
 import { Design } from "design.slint";
 import { SearchFeed } from "search_page.slint";
 import { Login } from "login_page.slint";
+import { Player } from "player.slint";
 
 // 首页与播放页的背景（#769，概念稿 home-player.jpg）：Canvas 上左上一团粉、
 // 右上一团淡紫，都是静态径向渐变，往下淡出到 Canvas。铺在页面最底层，不吃点击。
 // Slint 的径向渐变只能以元素中心为圆心，所以把两团做成以角为中心的大方块。
-export component CanvasWash inherits Rectangle {
-    background: Design.canvas;
+//
+// 视频图层挖洞时（ADR-017）这层底正垫在播放区下面，又不能像播放器那样整块藏
+// 掉（页面其余部分还要它）：拆成洞上、下、左、右四条来画，每条裁出整张晕染
+// 的对应那块，洞里什么都不画。
+component WashBand inherits Rectangle {
+    in property <length> full-width;
+    in property <length> full-height;
     clip: true;
-    property <length> r: max(360px, min(self.width, 900px) * 0.9);
     Rectangle {
-        x: -root.r * 0.55;
-        y: -root.r * 0.6;
-        width: 2 * root.r;
-        height: 2 * root.r;
-        background: @radial-gradient(circle, Design.wash-pink 0%, Design.wash-pink.transparentize(1) 50%);
+        x: -root.x;
+        y: -root.y;
+        width: root.full-width;
+        height: root.full-height;
+        background: Design.canvas;
+        property <length> r: max(360px, min(self.width, 900px) * 0.9);
+        Rectangle {
+            x: -parent.r * 0.55;
+            y: -parent.r * 0.6;
+            width: 2 * parent.r;
+            height: 2 * parent.r;
+            background: @radial-gradient(circle, Design.wash-pink 0%, Design.wash-pink.transparentize(1) 50%);
+        }
+        Rectangle {
+            x: parent.width - parent.r * 1.4;
+            y: -parent.r * 0.75;
+            width: 2 * parent.r;
+            height: 2 * parent.r;
+            background: @radial-gradient(circle, Design.wash-lilac 0%, Design.wash-lilac.transparentize(1) 50%);
+        }
     }
-    Rectangle {
-        x: root.width - root.r * 1.4;
-        y: -root.r * 0.75;
-        width: 2 * root.r;
-        height: 2 * root.r;
-        background: @radial-gradient(circle, Design.wash-lilac 0%, Design.wash-lilac.transparentize(1) 50%);
+}
+
+// 必须铺在窗口原点（洞的坐标是窗口坐标）。
+export component CanvasWash inherits Rectangle {
+    property <bool> holed: Player.hole && Player.hole-width > 0 && Player.hole-height > 0;
+    property <length> hx: clamp(Player.hole-x, 0, self.width);
+    property <length> hy: clamp(Player.hole-y, 0, self.height);
+    property <length> hr: clamp(Player.hole-x + Player.hole-width, root.hx, self.width);
+    property <length> hb: clamp(Player.hole-y + Player.hole-height, root.hy, self.height);
+    if !root.holed: WashBand {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        full-width: root.width;
+        full-height: root.height;
+    }
+    if root.holed: WashBand {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.hy;
+        full-width: root.width;
+        full-height: root.height;
+    }
+    if root.holed: WashBand {
+        x: 0;
+        y: root.hb;
+        width: root.width;
+        height: root.height - root.hb;
+        full-width: root.width;
+        full-height: root.height;
+    }
+    if root.holed: WashBand {
+        x: 0;
+        y: root.hy;
+        width: root.hx;
+        height: root.hb - root.hy;
+        full-width: root.width;
+        full-height: root.height;
+    }
+    if root.holed: WashBand {
+        x: root.hr;
+        y: root.hy;
+        width: root.width - root.hr;
+        height: root.hb - root.hy;
+        full-width: root.width;
+        full-height: root.height;
     }
 }
 

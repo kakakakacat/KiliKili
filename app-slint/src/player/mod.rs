@@ -12,11 +12,13 @@
 //! - `danmaku_gl`：弹幕画进视频纹理（#789），条目与时钟在 `crate::danmaku`；
 //! - `pipeline`：出帧流水线（mpv → 插帧 → 弹幕 → 输出端），不碰 Slint 与
 //!   [`Core`]，ADR-017 决策一（#784）；
+//! - `render_thread` / `egl_android` / `layer`（Android，API 26 起）：流水线搬到
+//!   独立渲染线程，输出为共享缓冲或窗口下方的图层，ADR-017 决策三、四；
 //! - 本文件：把 `ui/player.slint` 的 `Player` 全局接到上面几样上。选流规则
 //!   全在 `bili_core::play_plan`，这里不做任何「挑哪一条」的决定。
 //!
 //! 线程：mpv 的事件泵在自己的线程上，事件经 `invoke_from_event_loop` 回 UI
-//! 线程；取流在 tokio 上。所有状态（[`Core`]）只在 UI 线程上碰，放在
+//! 线程；取流在 tokio 上；Android 的出帧在渲染线程上，与 UI 线程只传值。所有状态（[`Core`]）只在 UI 线程上碰，放在
 //! thread_local 里，渲染回调与 Slint 回调都从那里取。
 //!
 //! **一个窗口只能装一个渲染回调**（`set_rendering_notifier` 第二次调用返回
@@ -24,6 +26,8 @@
 
 pub mod audio_out;
 mod danmaku_gl;
+#[cfg(target_os = "android")]
+mod egl_android;
 mod fetch;
 mod gesture;
 #[cfg(not(target_os = "ios"))]
@@ -33,9 +37,13 @@ mod gl;
 mod gl;
 mod gl_sync;
 mod interp;
+#[cfg(target_os = "android")]
+mod layer;
 mod mpv;
 mod online_subtitle;
 mod pipeline;
+#[cfg(target_os = "android")]
+mod render_thread;
 pub mod shutdown;
 mod steps;
 mod sys;
@@ -64,6 +72,10 @@ use crate::{AppWindow, Player, PlayerPhase, QualityItem};
 
 use mpv::MpvPlayer;
 use sys::MpvLib;
+
+/// SurfaceView 的表面来去（`MainActivity` 经 `android_host` 的 JNI 转过来，Java UI 线程）。
+#[cfg(target_os = "android")]
+pub use render_thread::{layer_placed, surface_created, surface_destroyed, window_from_surface};
 
 /// 调试日志（`KK_PLAYER_LOG=1`）：每秒打一行后端报告的位置，用来在拍不到
 /// 画面时证明真的在播。
@@ -154,6 +166,173 @@ struct Core {
     pip_fullscreen: bool,
     /// 插帧（#219，设置记在本地存储里）开着时每秒一次：平台读数、刷新率请求、播放信息里的帧率。
     interp_timer: slint::Timer,
+    /// Android（API 26 起）：出帧流水线在独立渲染线程上（ADR-017，#784），
+    /// [`Self::pipe`] 闲着。`None` 时走「回调内」。
+    #[cfg(target_os = "android")]
+    thread: Option<layer::ThreadVideo>,
+}
+
+/// 流水线在哪条线程上，插帧与出帧的这几样都分两头走。iOS 与桌面只有
+/// [`Core::pipe`]。
+impl Core {
+    /// 渲染线程在就把消息交给它，返回 `true`；否则调用方自己改 [`Self::pipe`]。
+    fn interp_msg(&mut self, msg: impl FnOnce() -> InterpMsgKind) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(t) = self.thread.as_mut() {
+                t.handle.interp(msg().into_thread());
+                return true;
+            }
+        }
+        let _ = msg;
+        false
+    }
+
+    fn interp_setting(&self) -> InterpSetting {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(t) = &self.thread {
+                return t.handle.setting();
+            }
+        }
+        self.pipe.interp.setting()
+    }
+
+    fn set_interp_setting(&mut self, setting: InterpSetting) {
+        if !self.interp_msg(|| InterpMsgKind::Setting(setting)) {
+            self.pipe.interp.set_setting(setting);
+        }
+    }
+
+    fn interp_event(&mut self, event: InterpEvent) {
+        if !self.interp_msg(|| InterpMsgKind::Event(event)) {
+            let core = self.player.as_ref().map(|p| &***p);
+            self.pipe.interp.on_event(event, core);
+        }
+    }
+
+    /// 从不在播变成在播时返回 `true`（回调内要催一帧，连续重画才转得起来；
+    /// 渲染线程自己会转）。
+    fn set_interp_playing(&mut self, playing: bool) -> bool {
+        if self.interp_msg(|| InterpMsgKind::Playing(playing)) {
+            return false;
+        }
+        self.pipe.interp.set_playing(playing)
+    }
+
+    /// 新建了 mpv（`self.player` 已经是它）。
+    fn interp_player_created(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            let core = self.player.as_ref().map(|p| Arc::clone(p.core()));
+            if let Some(t) = self.thread.as_mut() {
+                t.handle.interp(render_thread::InterpMsg::PlayerCreated);
+                t.handle.set_player(core);
+                return;
+            }
+        }
+        self.pipe.interp.player_created();
+    }
+
+    fn set_interp_speed(&mut self, speed: f64) {
+        if !self.interp_msg(|| InterpMsgKind::Speed(speed)) {
+            self.pipe.interp.set_speed(speed);
+        }
+    }
+
+    fn set_interp_refresh(&mut self, hz: Option<f32>) {
+        if !self.interp_msg(|| InterpMsgKind::Refresh(hz)) {
+            self.pipe.interp.set_display_refresh(hz);
+        }
+    }
+
+    fn set_interp_thermal(&mut self, thermal: player_interp::Thermal) {
+        if !self.interp_msg(|| InterpMsgKind::Thermal(thermal)) {
+            self.pipe.interp.set_thermal(thermal);
+        }
+    }
+
+    /// 渲染线程还没报过状态时为 `None`。
+    fn interp_status(&self) -> Option<player_interp::Status> {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(t) = &self.thread {
+                return t.handle.status();
+            }
+        }
+        Some(self.pipe.interp.status())
+    }
+
+    fn interp_wants_vsync(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(t) = &self.thread {
+                return t.handle.wants_vsync();
+            }
+        }
+        self.pipe.interp.wants_vsync()
+    }
+
+    /// 即使 mpv 没报新帧也重画一次。
+    fn force_render(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(t) = &self.thread {
+                t.handle.force_render();
+                return;
+            }
+        }
+        self.pipe.force_render = true;
+    }
+
+    /// 输出的物理像素。
+    fn surface_size(&self) -> (u32, u32) {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(t) = &self.thread {
+                return t.handle.surface_size();
+            }
+        }
+        self.pipe.surface_size
+    }
+
+    /// render context 建好了（之后才能 `loadfile`）。
+    fn render_ready(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(t) = &self.thread {
+                return t.handle.render_ready();
+            }
+        }
+        self.pipe.render.is_some()
+    }
+}
+
+/// 交给插帧的消息（两头共用的写法，渲染线程那头转成 `render_thread::InterpMsg`）。
+/// 只有 Android 的渲染线程读里面的值；别的平台只构造、不读。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+enum InterpMsgKind {
+    Setting(InterpSetting),
+    Event(InterpEvent),
+    Playing(bool),
+    Speed(f64),
+    Refresh(Option<f32>),
+    Thermal(player_interp::Thermal),
+}
+
+#[cfg(target_os = "android")]
+impl InterpMsgKind {
+    fn into_thread(self) -> render_thread::InterpMsg {
+        use render_thread::InterpMsg as M;
+        match self {
+            Self::Setting(s) => M::Setting(s),
+            Self::Event(e) => M::Event(e),
+            Self::Playing(p) => M::Playing(p),
+            Self::Speed(s) => M::Speed(s),
+            Self::Refresh(hz) => M::Refresh(hz),
+            Self::Thermal(t) => M::Thermal(t),
+        }
+    }
 }
 
 /// 离线播放（#652，基线 `FileSource`）要开的本地文件。没有取流这一步：
@@ -178,7 +357,13 @@ crate::ui_local::ui_local! {
 fn with_core<R>(f: impl FnOnce(&mut Core) -> R) -> Option<R> {
     CORE.with(|cell| {
         let mut guard = cell.try_borrow_mut().ok()?;
-        guard.as_mut().map(f)
+        let c = guard.as_mut()?;
+        let result = f(c);
+        // 渲染线程（ADR-017）要的输入都从 Core 算：每处理完一件 UI 线程上的事
+        // 对一遍，没变不发。放在这一个入口，免得哪处改了状态忘了同步。
+        #[cfg(target_os = "android")]
+        layer::sync_inputs(c);
+        Some(result)
     })
 }
 
@@ -210,12 +395,15 @@ pub fn install(
             player: None,
             pipe: pipeline::Pipeline::new(
                 interp::InterpHost::new(interp_setting),
-                danmaku_gl::DanmakuGl::new({
-                    let weak = app.as_weak();
-                    Arc::new(move || {
-                        let _ = weak.upgrade_in_event_loop(|app| app.window().request_redraw());
-                    })
-                }),
+                danmaku_gl::DanmakuGl::new(
+                    {
+                        let weak = app.as_weak();
+                        Arc::new(move || {
+                            let _ = weak.upgrade_in_event_loop(|app| app.window().request_redraw());
+                        })
+                    },
+                    slint::fontique_012::shared_collection(),
+                ),
             ),
             surface_logical: (0.0, 0.0),
             gate: GenerationGate::new(SessionId(1)),
@@ -255,6 +443,8 @@ pub fn install(
             reported_playing: (false, None),
             pip_fullscreen: false,
             interp_timer: slint::Timer::default(),
+            #[cfg(target_os = "android")]
+            thread: layer::spawn(interp_setting),
         });
     });
 
@@ -355,6 +545,13 @@ pub fn install(
         show_interp(c, app);
         sync_interp_timer(c);
     });
+    // 播放区在窗口里的位置（ADR-017：Android 据此定图层还是共享缓冲）。
+    p.on_layer_geometry(|x, y, w, h, surface_y, surface_h, allowed| {
+        #[cfg(target_os = "android")]
+        with_core(|c| layer::geometry(c, [x, y, w, h], [surface_y, surface_h], allowed));
+        #[cfg(not(target_os = "android"))]
+        let _ = (x, y, w, h, surface_y, surface_h, allowed);
+    });
     p.on_surface_resized(|w, h| {
         with_core(|c| {
             if (w, h) != c.surface_logical {
@@ -416,13 +613,15 @@ fn run_debug_step(step: steps::Step) {
         steps::Step::Pause => toggle_pause(),
         steps::Step::Probe(path) => {
             with_core(|c| {
-                let video = c.player.as_ref().and_then(MpvPlayer::video_size);
+                let video = c.player.as_ref().and_then(|p| p.video_size());
                 println!(
                     "[player] 探针时：档位 {:?}，视频 {video:?}，播放区 {:?}，已交给 mpv {:?}",
-                    c.upscale, c.pipe.surface_size, c.upscale_applied
+                    c.upscale,
+                    c.surface_size(),
+                    c.upscale_applied
                 );
                 // 暂停时没有新帧，得强制画一帧探针才有机会读。
-                c.pipe.force_render = true;
+                c.force_render();
                 redraw(c);
             });
             PROBE_NOW.with(|p| *p.borrow_mut() = Some(path));
@@ -433,6 +632,38 @@ fn run_debug_step(step: steps::Step) {
 crate::ui_local::ui_local! {
     /// `KK_PLAY_STEPS` 的 `probe=路径`：下一次 AfterRendering 读回窗口写到这里。
     static PROBE_NOW: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+// ------------------------------------------------------------ 渲染线程回到 UI 线程（Android）
+
+/// 渲染线程出了新帧（共享缓冲模式）或图层就绪：Slint 画一帧。
+#[cfg(target_os = "android")]
+fn thread_redraw() {
+    with_core(|c| redraw(c));
+}
+
+/// 渲染线程上 render context 建好了。
+#[cfg(target_os = "android")]
+fn thread_render_ready() {
+    with_core(layer::render_ready);
+}
+
+/// 渲染线程上 render context 建不起来：同「回调内」那条路，播放器作废。
+#[cfg(target_os = "android")]
+fn thread_render_failed(error: String) {
+    with_core(|c| {
+        fail(c, format!("mpv 渲染上下文建不起来：{error}"));
+        c.player = None;
+        if let Some(t) = c.thread.as_ref() {
+            t.handle.set_player(None);
+        }
+    });
+}
+
+/// 渲染线程上插帧「要不要每个 vsync 都画」变了：改向系统请求的刷新率。
+#[cfg(target_os = "android")]
+fn thread_interp_changed() {
+    with_core(|c| sync_interp_platform(c));
 }
 
 fn ui(c: &Core) -> Option<AppWindow> {
@@ -624,6 +855,8 @@ pub fn pause() {
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 pub fn set_background(background: bool) {
     with_core(|c| {
+        #[cfg(target_os = "android")]
+        layer::set_background(c, background);
         if c.player.is_none() {
             return;
         }
@@ -638,7 +871,7 @@ pub fn set_background(background: bool) {
         } else {
             InterpEvent::Foreground
         };
-        c.pipe.interp.on_event(event, c.player.as_ref());
+        c.interp_event(event);
         sync_interp_platform(c);
         if !background {
             redraw(c);
@@ -848,7 +1081,7 @@ fn show_plan(c: &Core, plan: &PlayPlan) {
 
 fn fail(c: &mut Core, message: String) {
     eprintln!("[player] {message}");
-    c.pipe.interp.set_playing(false);
+    c.set_interp_playing(false);
     if let Some(app) = ui(c) {
         let p = app.global::<Player>();
         p.set_phase(PlayerPhase::Error);
@@ -941,7 +1174,7 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
             Ok(player) => {
                 c.player = Some(player);
                 c.upscale_applied = None;
-                c.pipe.interp.player_created();
+                c.interp_player_created();
             }
             Err(e) => return fail(c, format!("mpv 初始化失败：{e}")),
         }
@@ -965,9 +1198,10 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
     }
     c.opened = Some(source.clone());
     c.pending_open = Some(source);
-    c.pipe.force_render = true;
-    // render context 已在：直接开；否则等下一次 BeforeRendering 建好再开。
-    if c.pipe.render.is_some() {
+    c.force_render();
+    // render context 已在：直接开；否则等它建好再开（回调内是下一次
+    // BeforeRendering，渲染线程是它报回来的 `thread_render_ready`）。
+    if c.render_ready() {
         flush_open(c);
     }
     redraw(c);
@@ -992,9 +1226,7 @@ fn flush_open(c: &mut Core) {
         return fail(c, format!("打开视频失败：{e}"));
     }
     // 切集、切清晰度、表面重建后重开：片源换了，帧率可能也换了。
-    c.pipe
-        .interp
-        .on_event(InterpEvent::SourceChanged, c.player.as_ref());
+    c.interp_event(InterpEvent::SourceChanged);
     // 新建的 mpv 是 1 倍；已有的也再下发一次，免得和界面上显示的对不上。
     apply_speed(c);
 }
@@ -1002,7 +1234,7 @@ fn flush_open(c: &mut Core) {
 fn dispatch(c: &mut Core, command: PlayerCommand) {
     if matches!(command, PlayerCommand::Seek { .. }) {
         // 拖动之后的源帧和环里的不连续，不能在它们之间插值。
-        c.pipe.interp.on_event(InterpEvent::Seek, c.player.as_ref());
+        c.interp_event(InterpEvent::Seek);
     }
     let stamp = Stamped::new(c.gate.session(), c.gate.current(), command);
     if let Some(player) = c.player.as_mut()
@@ -1014,7 +1246,7 @@ fn dispatch(c: &mut Core, command: PlayerCommand) {
 
 fn stop_playback(c: &mut Core) {
     // 停播之后的快照会被丢掉（`plan` 已清），这里自己停掉连续重画。
-    c.pipe.interp.set_playing(false);
+    c.set_interp_playing(false);
     c.pending_open = None;
     c.opened = None;
     c.reopen = false;
@@ -1051,6 +1283,8 @@ fn close() {
         stop_playback(c);
         c.live = false;
         c.pipe.surface_size = (0, 0);
+        #[cfg(target_os = "android")]
+        layer::close(c);
         c.surface_logical = (0.0, 0.0);
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
@@ -1204,7 +1438,7 @@ fn set_upscale(level: UpscaleLevel) {
         c.upscale = level;
         c.store.set(upscale::KEY_LEVEL, &level.key());
         c.upscale_applied = None;
-        c.pipe.force_render = true;
+        c.force_render();
         redraw(c);
         if let Some(app) = ui(c) {
             show_upscale(c, &app);
@@ -1227,12 +1461,12 @@ fn show_upscale(c: &Core, app: &AppWindow) {
 /// mpv 的不同才重设（播放区尺寸每帧都在，但只有跨过门槛时结果才会变）。
 /// 直播不做（#633 只管点播）。
 fn sync_upscale(c: &mut Core) {
-    let Some(video) = c.player.as_ref().map(MpvPlayer::video_size) else {
+    let Some(video) = c.player.as_ref().map(|p| p.video_size()) else {
         return;
     };
     let video = video.unwrap_or((0, 0));
     let level = if c.live { UpscaleLevel::Off } else { c.upscale };
-    let wanted = player_upscale::plan(level, video, c.pipe.surface_size);
+    let wanted = player_upscale::plan(level, video, c.surface_size());
     if c.upscale_applied == Some(wanted) {
         return;
     }
@@ -1249,7 +1483,7 @@ fn sync_upscale(c: &mut Core) {
     if log_enabled() {
         println!(
             "[player] 超分 {level:?}：视频 {video:?} → 播放区 {:?}，高质量缩放={}，着色器 {} 个",
-            c.pipe.surface_size,
+            c.surface_size(),
             wanted.hq_scaler,
             if dir.is_some() {
                 wanted.shaders.len()
@@ -1264,7 +1498,7 @@ fn sync_upscale(c: &mut Core) {
     match player.apply_upscale(wanted, dir) {
         Ok(()) => {
             c.upscale_applied = Some(wanted);
-            c.pipe.force_render = true;
+            c.force_render();
         }
         Err(e) => eprintln!("[player] 超分设置失败：{e}"),
     }
@@ -1273,7 +1507,7 @@ fn sync_upscale(c: &mut Core) {
 /// 实际该给播放器的倍速：长按中是长按倍速，否则是用户选的。
 fn set_interp(setting: InterpSetting) {
     with_core(|c| {
-        c.pipe.interp.set_setting(setting);
+        c.set_interp_setting(setting);
         c.store.set(interp::KEY_SETTING, &setting.key());
         if let Some(app) = ui(c) {
             show_interp(c, &app);
@@ -1291,16 +1525,22 @@ fn show_interp(c: &Core, app: &AppWindow) {
         .map(|s| interp::label(*s).into())
         .collect();
     p.set_interp_labels(ModelRc::new(VecModel::from(labels)));
-    let setting = c.pipe.interp.setting();
+    let setting = c.interp_setting();
     let index = InterpSetting::ALL.iter().position(|s| *s == setting);
     p.set_interp_index(index.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
     p.set_interp_short(interp::short_label(setting).into());
-    p.set_interp_status(interp::status_text(&c.pipe.interp.status()).into());
+    let status = c.interp_status();
+    p.set_interp_status(
+        status
+            .map(|s| interp::status_text(&s))
+            .unwrap_or_default()
+            .into(),
+    );
 }
 
 /// 插帧开着时每秒跑一次 [`interp_tick`]；关了就停（「关闭」的人不为它多一个定时器）。
 fn sync_interp_timer(c: &Core) {
-    if c.pipe.interp.setting() == InterpSetting::Off {
+    if c.interp_setting() == InterpSetting::Off {
         c.interp_timer.stop();
     } else if !c.interp_timer.running() {
         c.interp_timer.start(
@@ -1316,12 +1556,14 @@ fn sync_interp_timer(c: &Core) {
 /// 平台读数喂给插帧、按档位请求刷新率、刷新播放信息里的帧率。
 fn interp_tick(c: &mut Core) {
     let platform_hz = interp::platform_refresh_hz();
-    c.pipe.interp.set_display_refresh(platform_hz);
+    c.set_interp_refresh(platform_hz);
     if let Some(thermal) = interp::platform_thermal() {
-        c.pipe.interp.set_thermal(thermal);
+        c.set_interp_thermal(thermal);
     }
     sync_interp_platform(c);
-    let status = c.pipe.interp.status();
+    let Some(status) = c.interp_status() else {
+        return;
+    };
     // `KK_INTERP_LOG=1`：每秒打一行插帧状态，真机排查节奏用（iOS 由
     // `devicectl device process launch --console` 带环境变量启动后看）。
     crate::ui_local::ui_local! {
@@ -1342,9 +1584,9 @@ fn interp_tick(c: &mut Core) {
 /// 向系统请求（或撤销）刷新率。平台层只在取值变了时才真正调系统 API。
 fn sync_interp_platform(c: &Core) {
     interp::platform_request_rate(
-        c.pipe.interp.setting(),
+        c.interp_setting(),
         player_interp::policy::FOLLOW_CAP_UNVERIFIED,
-        c.pipe.interp.wants_vsync(),
+        c.interp_wants_vsync(),
     );
 }
 
@@ -1380,7 +1622,7 @@ fn effective_speed(c: &Core) -> f64 {
 fn apply_speed(c: &mut Core) {
     let speed = effective_speed(c);
     crate::danmaku::set_rate(speed);
-    c.pipe.interp.set_speed(speed);
+    c.set_interp_speed(speed);
     if c.player.is_some() {
         dispatch(c, PlayerCommand::SetSpeed(speed as f32));
     }
@@ -1596,7 +1838,7 @@ fn toggle_fullscreen() {
         crate::danmaku::set_fullscreen(on);
         // 移动端：系统栏与屏幕方向（#448）。画中画里的全屏只是布局，不碰系统。
         c.pip_fullscreen = false;
-        let video = c.player.as_ref().and_then(MpvPlayer::video_size);
+        let video = c.player.as_ref().and_then(|p| p.video_size());
         let vertical = video.is_some_and(|(w, h)| h > w);
         let size = app.window().size();
         let (long, short) = (
@@ -1625,7 +1867,7 @@ pub fn set_pip(on: bool) {
         } else {
             InterpEvent::PipExit
         };
-        c.pipe.interp.on_event(event, c.player.as_ref());
+        c.interp_event(event);
         if on && !p.get_fullscreen() {
             c.pip_fullscreen = true;
             p.set_fullscreen(true);
@@ -1639,7 +1881,7 @@ pub fn set_pip(on: bool) {
 
 /// 在播与否、视频尺寸变了才报给系统（常亮、画中画来源，#448）。
 fn report_playing(c: &mut Core, playing: bool) {
-    let size = c.player.as_ref().and_then(MpvPlayer::video_size);
+    let size = c.player.as_ref().and_then(|p| p.video_size());
     let now = (playing, size.filter(|_| playing));
     if c.reported_playing != now {
         c.reported_playing = now;
@@ -1688,7 +1930,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             p.set_paused(s.state == PlaybackState::Paused);
             p.set_buffering(s.state == PlaybackState::Buffering);
             p.set_ended(s.state == PlaybackState::Ended);
-            if c.pipe.interp.set_playing(s.state == PlaybackState::Playing) {
+            if c.set_interp_playing(s.state == PlaybackState::Playing) {
                 // 连续重画要有第一帧来带。
                 redraw(c);
             }
@@ -1795,6 +2037,13 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     with_core(|c| {
                         // SAFETY 见 gl.rs：渲染回调期间上下文 current。
                         let gl = new_glow(&loader);
+                        #[cfg(target_os = "android")]
+                        {
+                            if c.thread.is_some() {
+                                layer::setup(c, gl);
+                                return;
+                            }
+                        }
                         match gl::VideoSurface::new(gl) {
                             Ok(s) => c.pipe.surface = Some(s),
                             Err(e) => eprintln!("[player] 建不了视频纹理：{e}"),
@@ -1802,13 +2051,35 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     });
                 }
                 slint::RenderingState::BeforeRendering => {
-                    let frame = with_core(|c| before_rendering(c, &loader, &weak)).flatten();
+                    let frame = with_core(|c| {
+                        #[cfg(target_os = "android")]
+                        {
+                            if c.thread.is_some() {
+                                return weak
+                                    .upgrade()
+                                    .and_then(|app| layer::before_rendering(c, &app));
+                            }
+                        }
+                        before_rendering(c, &loader, &weak)
+                    })
+                    .flatten();
                     if let (Some(frame), Some(app)) = (frame, weak.upgrade()) {
                         app.global::<Player>().set_frame(frame);
                     }
                 }
                 slint::RenderingState::AfterRendering => {
                     probe_after_rendering(&loader, &weak);
+                    // 渲染线程（ADR-017）自己定节奏：插帧与弹幕都不再要 Slint 连续重画。
+                    #[cfg(target_os = "android")]
+                    {
+                        let threaded = with_core(|c| {
+                            layer::after_rendering(c);
+                            c.thread.is_some()
+                        });
+                        if threaded == Some(true) {
+                            return;
+                        }
+                    }
                     // 插帧（#219）的输出节奏跟屏幕刷新走：在播时每个 vsync 都画。
                     // iOS 除外：节奏交给 display link（`display_tick`）。这里再连续
                     // 重画会按 ProMotion 的 120 Hz 出帧，而 crate 按 display link
@@ -1825,6 +2096,15 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                 slint::RenderingState::RenderingTeardown => {
                     // render context 与纹理都必须在 GL 上下文还在时释放。
                     with_core(|c| {
+                        // 渲染线程的 render context 在它自己的上下文上，不受影响；
+                        // 只删 Slint 这边包共享缓冲的纹理，回来不用重开视频。
+                        #[cfg(target_os = "android")]
+                        {
+                            if c.thread.is_some() {
+                                layer::teardown(c);
+                                return;
+                            }
+                        }
                         // Android 退后台时表面跟着销毁，回来要重开（#448）；
                         // 桌面只在关窗时走到这里，不用管。
                         let had_render = c.pipe.detach_gl();
@@ -2133,7 +2413,7 @@ pub fn pip_changed(active: bool) {
         } else {
             InterpEvent::PipExit
         };
-        c.pipe.interp.on_event(event, c.player.as_ref());
+        c.interp_event(event);
         sync_interp_platform(c);
     });
     PIP_PUMP.with(|t| {

@@ -111,6 +111,91 @@ pub struct Scene {
     pub revision: u64,
 }
 
+/// 渲染线程（ADR-017，Android）读的弹幕源：条目、样式、时钟与叠加层高度。
+/// 弹幕宿主（`danmaku.rs`，UI 线程）每次改完状态写一份，渲染线程每个 vsync
+/// 按自己的时刻算出 [`Scene`]——时钟外推在渲染线程上做，不靠 UI 线程推。
+#[derive(Debug, Clone)]
+pub struct Feed {
+    pub items: Arc<Vec<Item>>,
+    pub style: Style,
+    pub clock: Clock,
+    pub revision: u64,
+    /// 叠加层（播放器可见区域）的逻辑高度。
+    pub view_height: f32,
+}
+
+impl Feed {
+    /// `now` 这一刻要画的场景。只有 Android 渲染线程调。
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    #[must_use]
+    pub fn scene(&self, now: Instant) -> Scene {
+        Scene {
+            items: Arc::clone(&self.items),
+            style: self.style,
+            now_ms: self.clock.at(now),
+            playing: self.clock.playing,
+            revision: self.revision,
+        }
+    }
+
+    /// 两份快照画出来一样（条目同一份、样式与时钟都没变）。
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.items, &other.items)
+            && self.style == other.style
+            && self.revision == other.revision
+            && self.view_height.to_bits() == other.view_height.to_bits()
+            && self.clock.base_ms.to_bits() == other.clock.base_ms.to_bits()
+            && self.clock.base_at == other.clock.base_at
+            && self.clock.rate.to_bits() == other.clock.rate.to_bits()
+            && self.clock.playing == other.clock.playing
+    }
+}
+
+/// [`Feed`] 的交接处：UI 线程写、渲染线程读。没装（桌面、iOS、Android 走
+/// 「回调内」时）就什么都不做，弹幕照旧由渲染回调按 `danmaku::scene` 取。
+pub struct FeedSlot {
+    feed: std::sync::Mutex<Option<Feed>>,
+    /// 写进新的一份后叫醒渲染线程。
+    wake: Box<dyn Fn() + Send + Sync>,
+}
+
+static FEED: std::sync::OnceLock<FeedSlot> = std::sync::OnceLock::new();
+
+/// 渲染线程起来时装一次（只有 Android 有渲染线程）。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn install_feed(wake: Box<dyn Fn() + Send + Sync>) {
+    let _ = FEED.set(FeedSlot {
+        feed: std::sync::Mutex::new(None),
+        wake,
+    });
+}
+
+/// 写一份新快照（`None` = 弹幕关着或没在播）；与上一份画出来一样就不叫醒。
+pub fn publish_feed(feed: Option<Feed>) {
+    let Some(slot) = FEED.get() else { return };
+    let Ok(mut current) = slot.feed.lock() else {
+        return;
+    };
+    let same = match (&*current, &feed) {
+        (Some(a), Some(b)) => a.same(b),
+        (None, None) => true,
+        _ => false,
+    };
+    if same {
+        return;
+    }
+    *current = feed;
+    drop(current);
+    (slot.wake)();
+}
+
+/// 渲染线程取当前的快照（只有 Android 有渲染线程）。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[must_use]
+pub fn read_feed() -> Option<Feed> {
+    FEED.get()?.feed.lock().ok()?.clone()
+}
+
 /// 第 `item` 条在 `now_ms` 时刻的左边位置（逻辑像素）。
 #[must_use]
 pub fn x_at(item: &Item, now_ms: f64) -> f32 {

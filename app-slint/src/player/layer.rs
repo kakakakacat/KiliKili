@@ -1,0 +1,292 @@
+//! Android 渲染线程的 UI 线程这一侧（ADR-017 决策三、四，#784）：什么时候用
+//! 图层、什么时候用共享缓冲，挖洞，以及把每帧的输入交给渲染线程。
+//!
+//! 线程那半在 `render_thread.rs`；这里只在 UI 线程上跑，可以碰 [`Core`] 与 Slint。
+//!
+//! ## 图层还是共享缓冲（决策三那张表的 Android 部分，见 `pipeline.rs` 模块文档）
+//!
+//! 播放区的位置与尺寸由 `VideoPlayer` 的 change handler 报上来（[`geometry`]）。
+//! Slint 在 `draw_contents` 开头先跑 change handler、再调 `BeforeRendering`，所以
+//! **这一帧的位置在这一帧画之前就到了**：位置一变，当帧就回到共享缓冲，图层
+//! 来不及跟也不会错位地露出来。位置连续 [`SETTLE`] 没变、宿主页面声明这里能
+//! 挖洞（`allowed`）时才请求图层：Java 把 SurfaceView 挪过去，渲染线程往上面
+//! 出够帧（`render_thread` 的就绪条件），之后的 `BeforeRendering` 才挖洞。
+//!
+//! ## 挖洞（决策四）
+//!
+//! Skia 在 `BeforeRendering` 之前已经用窗口底色清过屏（`i-slint-renderer-skia`
+//! 1.19 `render_components_to_canvas`：特意先清屏、再调回调，「让回调自己画
+//! 背景」），这里把播放区那块再清成透明，Slint 接着画上面的控件；Android 上
+//! Skia 不做局部重画（`use_partial_rendering` 恒假），每帧都是整窗，不会有没
+//! 重画的控件被清掉。窗口格式由 `MainActivity` 改成半透明，系统合成器把窗口
+//! 叠到 SurfaceView 上。挖洞期间播放区**下面**不能再有不透明的东西：
+//! `VideoPlayer` 的黑底、详情页的占位（`PlayerSlot`）等都看 `Player.hole`。
+
+use std::time::Duration;
+
+use slint::ComponentHandle;
+
+use super::render_thread::{Handle, Importer, Inputs, LayerTarget, OverlayParams};
+use super::{Core, physical_size};
+use crate::{AppWindow, Player, PlayerPhase};
+
+/// 播放区位置多久不变才算稳定、改用图层。滚动、转场、全屏切换的动画帧
+/// 间隔都在一帧左右，200 ms 内没再变基本就是停下了；再长，滚完之后要多等
+/// 一会儿才脱离 UI 线程。
+const SETTLE: Duration = Duration::from_millis(200);
+
+/// 播放区在窗口里的位置（物理像素，左上原点）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Geometry {
+    /// 可见的那块（挖洞的范围）：x, y, 宽, 高。
+    hole: [i32; 4],
+    /// 视频纹理的那块（SurfaceView 的位置与缓冲尺寸）。竖屏详情页的滚动头部
+    /// 把播放器裁矮时，纹理保留展开尺寸、竖直居中，比可见那块高。
+    surface: [i32; 4],
+    /// 宿主页面声明这里可以挖洞（`VideoPlayer.layer-ok`）。
+    allowed: bool,
+}
+
+pub(super) struct ThreadVideo {
+    pub handle: Handle,
+    /// Slint 的 GL 上下文在时才有（`RenderingSetup` 建、`RenderingTeardown` 删）。
+    pub importer: Option<Importer>,
+    geometry: Option<Geometry>,
+    /// 第 [`Self::seq`] 次图层请求时的位置；位置一变就清掉。
+    target: Option<Geometry>,
+    seq: u64,
+    /// `Player.hole` 当前的值。
+    hole: bool,
+    background: bool,
+    /// Java 那边的 SurfaceView 在显示。
+    shown: bool,
+    timer: slint::Timer,
+}
+
+/// 起渲染线程；这台机器走不了时打一行原因，播放器走「回调内」。
+pub(super) fn spawn(setting: player_interp::Setting) -> Option<ThreadVideo> {
+    match Handle::spawn(setting) {
+        Ok(handle) => {
+            println!("[player] 视频走独立渲染线程（ADR-017）");
+            Some(ThreadVideo {
+                handle,
+                importer: None,
+                geometry: None,
+                target: None,
+                seq: 0,
+                hole: false,
+                background: false,
+                shown: false,
+                timer: slint::Timer::default(),
+            })
+        }
+        Err(e) => {
+            println!("[player] 视频走渲染回调（独立渲染线程不可用：{e}）");
+            None
+        }
+    }
+}
+
+/// 出图工具读窗口 framebuffer / 截整窗，图层里的视频不在那里面：一律共享缓冲
+/// （ADR-017 决策三）。
+fn force_buffer() -> bool {
+    std::env::var_os("KK_PLAYER_PROBE").is_some() || std::env::var_os("KK_SCROLL").is_some()
+}
+
+/// `Player.layer-geometry`：播放区的逻辑位置 `(x, y, 宽, 高)`、视频纹理的竖直
+/// 范围 `(y, 高)`，以及宿主是否允许挖洞。
+pub(super) fn geometry(c: &mut Core, rect: [f32; 4], surface: [f32; 2], allowed: bool) {
+    let Some(app) = c.app.upgrade() else { return };
+    let scale = app.window().scale_factor();
+    let Some(t) = c.thread.as_mut() else { return };
+    let px = |v: f32| (v * scale).round() as i32;
+    let edges = |x: f32, y: f32, w: f32, h: f32| {
+        let (x0, y0) = (px(x), px(y));
+        [x0, y0, px(x + w) - x0, px(y + h) - y0]
+    };
+    let g = Geometry {
+        hole: edges(rect[0], rect[1], rect[2], rect[3]),
+        surface: edges(rect[0], surface[0], rect[2], surface[1]),
+        allowed,
+    };
+    if t.geometry == Some(g) {
+        return;
+    }
+    t.geometry = Some(g);
+    if t.target.take().is_some() {
+        t.handle.set_layer(None);
+    }
+    rearm(t);
+}
+
+fn rearm(t: &mut ThreadVideo) {
+    let usable = t
+        .geometry
+        .is_some_and(|g| g.allowed && g.surface[2] > 0 && g.surface[3] > 0);
+    if !usable || t.background || force_buffer() {
+        t.timer.stop();
+        return;
+    }
+    // 重新计时：最后一次变化之后满 SETTLE 才算停下。
+    t.timer.start(slint::TimerMode::SingleShot, SETTLE, || {
+        super::with_core(settled);
+    });
+}
+
+/// 位置停下来了：请求图层。
+fn settled(c: &mut Core) {
+    let Some(t) = c.thread.as_mut() else { return };
+    let Some(g) = t.geometry else { return };
+    if !g.allowed || t.background || t.target == Some(g) {
+        return;
+    }
+    let (Ok(w), Ok(h)) = (u32::try_from(g.surface[2]), u32::try_from(g.surface[3])) else {
+        return;
+    };
+    t.seq += 1;
+    t.target = Some(g);
+    t.shown = true;
+    crate::android_host::set_video_layer(t.seq, g.surface);
+    t.handle.set_layer(Some(LayerTarget {
+        seq: t.seq,
+        size: (w, h),
+    }));
+}
+
+/// 进出后台。后台时 SurfaceView 的表面会被系统收走，回来后重新请求一次。
+pub(super) fn set_background(c: &mut Core, background: bool) {
+    let Some(t) = c.thread.as_mut() else { return };
+    t.background = background;
+    if background {
+        t.timer.stop();
+        if t.target.take().is_some() {
+            t.handle.set_layer(None);
+        }
+    } else {
+        rearm(t);
+    }
+}
+
+/// 播放器关了：收起 SurfaceView。
+pub(super) fn close(c: &mut Core) {
+    let Some(t) = c.thread.as_mut() else { return };
+    t.timer.stop();
+    t.geometry = None;
+    if t.target.take().is_some() {
+        t.handle.set_layer(None);
+    }
+    if std::mem::take(&mut t.shown) {
+        crate::android_host::hide_video_layer();
+    }
+}
+
+/// 每次处理完 UI 线程上的事（`with_core` 之后）把渲染线程要的输入对一遍；
+/// 没变就不发。
+pub(super) fn sync_inputs(c: &mut Core) {
+    let Some(app) = c.app.upgrade() else { return };
+    let Some(t) = c.thread.as_mut() else { return };
+    let scale = app.window().scale_factor();
+    let p = app.global::<Player>();
+    let shown = p.get_phase() == PlayerPhase::Ready && !p.get_pip_hide_danmaku();
+    t.handle.set_inputs(Inputs {
+        size: physical_size(c.surface_logical, scale),
+        has_source: c.plan.is_some() || c.live,
+        upscale_shaders: c.upscale_applied.is_some_and(|p| !p.shaders.is_empty()),
+        overlay: shown.then_some(OverlayParams {
+            scale,
+            surface_height: c.surface_logical.1,
+        }),
+    });
+    if t.handle.render_ready() {
+        super::sync_upscale(c);
+    }
+}
+
+/// `RenderingSetup`：Slint 的 GL 上下文建好了。
+pub(super) fn setup(c: &mut Core, gl: glow::Context) {
+    if let Some(t) = c.thread.as_mut() {
+        t.importer = Some(t.handle.importer(gl));
+    }
+}
+
+/// `RenderingTeardown`：Slint 的 GL 上下文要没了（仍 current）。
+pub(super) fn teardown(c: &mut Core) {
+    if let Some(t) = c.thread.as_mut()
+        && let Some(mut importer) = t.importer.take()
+    {
+        importer.teardown();
+    }
+}
+
+/// `BeforeRendering`：定这一帧挖不挖洞；不挖就拿共享缓冲里最新的一帧。
+pub(super) fn before_rendering(c: &mut Core, app: &AppWindow) -> Option<slint::Image> {
+    let t = c.thread.as_mut()?;
+    t.handle.redraw_taken();
+    let hole = t.target.is_some() && t.target == t.geometry && t.handle.layer_ready(t.seq);
+    let p = app.global::<Player>();
+    if hole {
+        t.handle.set_ui_wants_frames(false);
+        let importer = t.importer.as_mut()?;
+        if let Some(g) = t.target {
+            let height = i32::try_from(app.window().size().height).unwrap_or(0);
+            clear_hole(importer.gl(), g.hole, height);
+        }
+        if !t.hole {
+            t.hole = true;
+            importer.release_held();
+            if let Some(g) = t.target {
+                // 洞的位置给垫在整窗底下的 `CanvasWash` 绕开用（逻辑像素）。
+                let scale = app.window().scale_factor();
+                let [x, y, w, h] = g.hole.map(|v| v as f32 / scale);
+                p.set_hole_x(x);
+                p.set_hole_y(y);
+                p.set_hole_width(w);
+                p.set_hole_height(h);
+            }
+            p.set_hole(true);
+            p.set_frame(slint::Image::default());
+        }
+        return None;
+    }
+    t.handle.set_ui_wants_frames(true);
+    if t.hole {
+        t.hole = false;
+        p.set_hole(false);
+    }
+    t.importer.as_mut()?.take_latest()
+}
+
+/// `AfterRendering`：这一帧用完的共享缓冲还回去。
+pub(super) fn after_rendering(c: &mut Core) {
+    if let Some(importer) = c.thread.as_mut().and_then(|t| t.importer.as_mut()) {
+        importer.after_rendering();
+    }
+}
+
+/// 把窗口 framebuffer 上播放区那块清成透明（GL 的原点在左下）。
+#[allow(unsafe_code)]
+fn clear_hole(gl: &glow::Context, [x, y, w, h]: [i32; 4], window_height: i32) {
+    use glow::HasContext;
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    super::gl::with_slint_state(gl, |gl| {
+        // SAFETY: 渲染回调里，Slint 的上下文 current、窗口 framebuffer 绑着；
+        // 剪裁、清屏色由 `with_slint_state` 存还。
+        unsafe {
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor(x, window_height - y - h, w, h);
+            gl.color_mask(true, true, true, true);
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+        }
+    });
+}
+
+/// 渲染线程说 render context 建好了：这之后才能 `loadfile`（ADR-004 决策三）。
+pub(super) fn render_ready(c: &mut Core) {
+    // #637：新 render context 不能沿用旧上下文的已应用缓存。
+    c.upscale_applied = None;
+    super::flush_open(c);
+    super::sync_upscale(c);
+}

@@ -111,6 +111,19 @@ export global Player {
     callback long-press(bool);
     // 播放区的逻辑尺寸；Rust 按窗口当前缩放换成物理像素再分配纹理（#633）。
     callback surface-resized(float, float);
+    // 视频图层（ADR-017，Android）：播放区在窗口里的逻辑位置 x, y, 宽, 高，视频
+    // 纹理的竖直范围 y, 高，以及这里能不能挖洞。位置一变 Rust 当帧就回到共享
+    // 缓冲，停稳了才改用图层。
+    callback layer-geometry(float, float, float, float, float, float, bool);
+    // 视频在窗口下方的图层上（Rust 在 BeforeRendering 里写）：播放区要透明，
+    // 下面也不能有不透明的东西——宿主页面里垫在播放器下面的元素都要看它。
+    in property <bool> hole;
+    // 洞在窗口里的位置（逻辑像素，与 `hole` 同时写）。铺满整窗、垫在所有页面下面
+    // 的底（`CanvasWash`）没法跟着播放器藏，靠它绕开这一块。
+    in property <length> hole-x;
+    in property <length> hole-y;
+    in property <length> hole-width;
+    in property <length> hole-height;
 
     // ---- 触屏手势（#401），只在触屏档发 ----
     // 手势进行中的提示（横滑的目标时间、音量）；空串不显示。Rust 写入。
@@ -193,7 +206,8 @@ component ControlGroup inherits Rectangle {
     background: #140F19A3;
     border-width: 1px;
     border-color: #FFFFFF2E;
-    backdrop-blur: 12px;
+    // 不做毛玻璃（ADR-017 决策五，所有者 2026-12-10 定）：Android 上视频画在
+    // 窗口下方的图层里，Slint 的背板模糊采不到它；三种输出方式外观一致。
     controls := HorizontalLayout {
         padding-left: 0px;
         padding-right: 0px;
@@ -328,9 +342,16 @@ export component VideoPlayer inherits Rectangle {
     in property <length> surface-height: root.height;
     // 取流 / 缓冲时的「加载中…」。详情页自己画（#757 第 32 项）时置 false。
     in property <bool> loading-indicator: true;
+    // 视频图层（ADR-017，Android）：宿主页面确认播放器下面的东西在
+    // `Player.hole` 时都不画，才置 true。圆角播放区不挖（洞是直角矩形）。
+    in property <bool> layer-ok: false;
 
-    background: black;
+    background: Player.hole ? transparent : black;
     forward-focus: keys;
+
+    property <length> abs-x: self.absolute-position.x;
+    property <length> abs-y: self.absolute-position.y;
+    property <bool> layer-allowed: root.layer-ok && root.border-radius == 0px;
 
     // 控制层离四边要让开的距离（#813）：全屏时画面与黑底铺满整窗，返回键、
     // 进度条、按钮和弹出菜单缩进安全区；非全屏时播放器已在安全区里，全是 0。
@@ -343,6 +364,14 @@ export component VideoPlayer inherits Rectangle {
         Player.surface-resized(self.width / 1px, self.surface-height / 1px);
         // 弹幕叠加层就是播放器可见的这一块（#789 前是 `DanmakuLayer` 自己报）。
         Danmaku.view-resized(self.width, self.height);
+        report-geometry();
+    }
+    // change handler 在每帧画之前跑（Slint `draw_contents`），这一帧的位置在
+    // BeforeRendering 之前就到了 Rust。
+    function report-geometry() {
+        Player.layer-geometry(self.abs-x / 1px, self.abs-y / 1px, self.width / 1px, self.height / 1px,
+            (self.abs-y + (self.height - self.surface-height) / 2) / 1px, self.surface-height / 1px,
+            self.layer-allowed);
     }
     init => {
         report-size();
@@ -357,6 +386,15 @@ export component VideoPlayer inherits Rectangle {
     changed surface-height => {
         report-size();
     }
+    changed abs-x => {
+        report-geometry();
+    }
+    changed abs-y => {
+        report-geometry();
+    }
+    changed layer-allowed => {
+        report-geometry();
+    }
 
     // 纹理的尺寸就是播放区的物理像素，mpv 自己按比例加黑边，所以这里 fill。
     Image {
@@ -365,6 +403,7 @@ export component VideoPlayer inherits Rectangle {
         y: (root.height - self.height) / 2;
         source: Player.frame;
         image-fit: fill;
+        visible: !Player.hole;
     }
 
     // 弹幕画在上面这张纹理里（#789，`src/player/danmaku_gl.rs`），在画面之上、

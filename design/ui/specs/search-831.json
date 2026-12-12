@@ -1,0 +1,223 @@
+{
+  "version": 1,
+  "issue": 831,
+  "status": "concept approved; implementation values inferred unless inherited; screenshots pending",
+  "references": {
+    "light": "../references/concepts/search-831-light.png",
+    "dark": "../references/concepts/search-831-dark.png",
+    "status": "original images not yet uploaded; do not treat as golden"
+  },
+  "authority": [
+    "AGENTS.md",
+    ".agents/skills/kilikili-ui-design/SKILL.md",
+    "design/ui/DESIGN.md",
+    "existing Slint callbacks and routes override concept artwork"
+  ],
+  "units": "Slint logical px; responsive values are proposed semantic tokens, not measured pixels",
+  "navigation": {
+    "routes": [
+      3,
+      4
+    ],
+    "preserve": "AppWindow.root-nav-shown and existing navigation; no search tab; do not show root nav in search routes merely because concept shows it",
+    "back": "existing callbacks and stack; preserve focus and result scroll"
+  },
+  "tokens": {
+    "source": "app-slint/ui/design.slint",
+    "background": "Design.canvas",
+    "surface": "Design.glass-surface",
+    "edge": "Design.glass-edge",
+    "dialog": "Design.glass-dialog",
+    "shadow": "Design.glass-shadow",
+    "scrim": "Design.modal-scrim",
+    "text": "Design.text-primary",
+    "secondary": "Design.text-secondary",
+    "selected": "Design.soft-accent + Theme.primary (skin aware)",
+    "radius": "Design.glass-radius",
+    "coverRadius": "Design.cover-radius",
+    "coverRatio": "Design.cover-aspect (height/width 10/16)",
+    "type": {
+      "section": "Type.group",
+      "body": "Type.body",
+      "meta": "Type.meta",
+      "tab": "Type.tab"
+    },
+    "spacing": {
+      "status": "inferred",
+      "mobileGutter": 16,
+      "desktopGutter": 24,
+      "gap": 8,
+      "sectionGap": 24,
+      "controlHeight": 40,
+      "touchTarget": 44,
+      "iconSize": 20
+    }
+  },
+  "layout": {
+    "breakpoints": {
+      "wideDiscovery": 840,
+      "compactResults": 600,
+      "source": "840 inherited; 600 proposed consistent with root layouts"
+    },
+    "header": {
+      "height": 56,
+      "searchHeight": 40,
+      "back": "existing IconButton or shared equivalent",
+      "clear": "only nonempty",
+      "submit": "existing SearchFeed.submit; default-word fallback",
+      "safeArea": "host insets; no duplicate padding"
+    },
+    "discovery": {
+      "compact": [
+        "大家都在搜",
+        "搜索历史",
+        "搜索发现"
+      ],
+      "wide": "left trending/discover, right history; single column when both disabled",
+      "hotWords": "preserve text, keyword, optional icon/live badge; no fabricated popularity counts; rank only ordinal if displayed",
+      "history": "wrap chips; remove per chip; touch always accessible, desktop hover/focus; record toggle persists even empty",
+      "refresh": "independent existing callbacks and pull to refresh"
+    },
+    "suggestions": {
+      "rowMinHeight": 44,
+      "highlight": "Span.em from Rust; do not recompute",
+      "interaction": "submit row.term; preserve existing discovery visibility and no fake keyboard; use native/host IME",
+      "overflow": "elide or wrap as appropriate; scroll above IME"
+    },
+    "results": {
+      "tabs": "SearchResults.tabs dynamic; preserve pager and select callback; horizontally scroll when needed",
+      "compact": "row cover width clamp(112, available width * 0.38, 176); height derived from ratio; title two lines if feasible; metadata elide",
+      "wide": "adaptive virtualized grid for video-like items only; min card width 220 proposed; mixed/user/live/match retain kind-specific accessible row or card; preserve navigation and pagination",
+      "data": "ResultItem.title/subtitle/detail/kind/cover; no fabricated duration or count fields",
+      "clickPrecedence": [
+        "contest",
+        "room",
+        "bvid",
+        "mid"
+      ],
+      "pagination": "preserve scroll-token, refresh, more, retry and footer states"
+    },
+    "filters": {
+      "presentation": "mobile bottom sheet; desktop anchored popover with viewport clamping; scroll body",
+      "groups": [
+        {
+          "id": 0,
+          "field": "orders"
+        },
+        {
+          "id": 1,
+          "field": "durations"
+        },
+        {
+          "id": 2,
+          "field": "zones"
+        },
+        {
+          "id": 3,
+          "field": "pub-times"
+        },
+        {
+          "id": 4,
+          "field": "user-types"
+        }
+      ],
+      "visibility": "only nonempty groups",
+      "selection": "existing SearchResults.choose(group,index) immediate apply; no staged multi-select or reset unless existing behavior supports it; close button means done, not extra request",
+      "dates": "custom-begin/custom-end YYYY-MM-DD, custom-dates callback, date-error visible; no new validation rules",
+      "dismiss": "outside, back/Escape, close; restore trigger focus",
+      "mobileMaxHeight": "min(content preferred height, available height * 0.85); safe area bottom",
+      "desktopWidth": "clamp(300, viewport * 0.32, 420) proposed; avoid covering anchor"
+    },
+    "clearHistory": {
+      "width": "min(320, available width - 32)",
+      "material": "Design.glass-dialog",
+      "actions": [
+        "取消: dismiss without mutation",
+        "确定: SearchFeed.clear-history once and dismiss"
+      ],
+      "copy": "确定清空搜索历史？"
+    }
+  },
+  "motion": {
+    "page": "existing AppWindow transition, no duplicate animation",
+    "sheet": {
+      "enter": "Motion.dialog-enter (220ms)",
+      "exit": "Motion.dialog-exit (150ms)",
+      "from": "translate from bottom + opacity",
+      "to": "rest + opacity 1",
+      "gesture": "follow finger 1:1; settle by position/velocity using shared implementation; cancel restores open state"
+    },
+    "popover": {
+      "enter": "Motion.pop-enter (160ms)",
+      "exit": "Motion.pop-exit (110ms)",
+      "from": "opacity 0 + small anchor-relative translation",
+      "to": "opacity 1 + zero translation"
+    },
+    "controls": "Motion.controls (120ms); Motion.press (110ms)",
+    "easing": "Motion.enter-ease / exit-ease",
+    "interrupt": "reverse from current presentation; disable hidden hit testing; reduced motion 0ms"
+  },
+  "assets": {
+    "reuse": [
+      "icons/back.svg",
+      "icons/refresh.svg",
+      "existing search/clear/filter/close glyphs or licensed shared monochrome SVG"
+    ],
+    "newRaster": "none; thumbnails live data, concepts reference only"
+  },
+  "states": [
+    "discovery loading/error/disabled/empty",
+    "history empty/recording/incognito",
+    "suggestions with and without results",
+    "results initial loading/refresh/empty/error/ready",
+    "footer idle/loading/error/end",
+    "filter absent/present/date error",
+    "keyboard shown/hidden",
+    "light/dark/skin/high contrast"
+  ],
+  "verification": {
+    "viewports": [
+      [
+        390,
+        844
+      ],
+      [
+        844,
+        390
+      ],
+      [
+        768,
+        1024
+      ],
+      [
+        1100,
+        760
+      ],
+      [
+        1440,
+        900
+      ]
+    ],
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "checks": [
+      "no root navigation mutation",
+      "keyboard focus/IME/back",
+      "all tabs and filter groups",
+      "custom date error",
+      "history remove and clear",
+      "pagination and scroll restoration",
+      "no clipping at narrow width",
+      "actual Slint screenshot where supported"
+    ],
+    "commands": [
+      "cargo fmt --check",
+      "cargo clippy --all-targets -- -D warnings",
+      "cargo test"
+    ],
+    "cwd": "app-slint",
+    "status": "not run; docs only; no visual CI gate"
+  }
+}

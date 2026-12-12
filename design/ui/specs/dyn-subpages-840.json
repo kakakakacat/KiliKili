@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "issue": 840,
+  "status": "mockup approved by owner 2026-12-12 (\"写代码吧\"); values below are the implementation, derived from width unless marked; real-device screenshots pending",
+  "concept": "Claude 画布「KiliKili 动态模块子页面 · 玻璃化设计稿（#840）」：动态详情（手机浅 / 深、桌面）、发布动态（浅 / 深含表情面板）、发起投票（浅 / 深）、直播预约（含类型菜单）、话题详情（浅 / 深）、推荐话题、我的动态（浅 / 深）、动态卡组件、专栏详情（浅 / 深、桌面含「⋮」菜单）、文集（浅 / 深）。画布像素只是示意",
+  "authority": [
+    "AGENTS.md",
+    ".agents/skills/kilikili-ui-design/SKILL.md",
+    "design/ui/DESIGN.md",
+    "existing Slint callbacks, routes and Rust rules override the mockup"
+  ],
+  "units": "Slint logical px",
+  "routes": {
+    "40": "DynDetailPage (app-slint/ui/dyn_detail.slint)",
+    "41": "ArticlePage (article_page.slint)",
+    "42": "ArticleListPage (article_page.slint)",
+    "43": "TopicPage (topic_page.slint)",
+    "44": "TopicRcmdPage (topic_page.slint)",
+    "45": "MyDynPage (space_dyn.slint)",
+    "background": "CanvasWash from app.slint (pages 40–45 added); pages themselves transparent",
+    "overlays": "DynPublishPage / DynRepostLayer (dyn_publish.slint), DynVotePage / DynReservePage / DynPubSheet (dyn_pub_extra.slint) are not routes: full-screen ones paint Design.canvas + their own CanvasWash; sheets keep the glass BottomSheet"
+  },
+  "tokens": {
+    "source": "app-slint/ui/design.slint",
+    "surface": "Design.glass-surface (Panel, DynItem glass, Group, link cards, row cards)",
+    "menu": "Design.glass-dialog (GlassMenuCard, GlassActionBar, OptionMenu, tool capsule)",
+    "edge": "Design.glass-edge",
+    "shadow": "Design.glass-shadow",
+    "accent": "Design.accent / Design.on-accent / Design.soft-accent",
+    "text": "Design.text-primary / Design.text-secondary",
+    "pinnedBar": "Design.canvas-bar"
+  },
+  "shared": {
+    "file": "app-slint/ui/dyn_glass.slint",
+    "GlassTopBar": "height 56, padding 12; ToolSquare back; title 17/700 elided; @children on the right (tool capsule)",
+    "GlassTabs": "equal cells (width − 6)/n, height 40, glass track, soft-accent thumb animated with Motion.controls",
+    "GlassActionBar": "floating pill, height 52, width min(body − 32, 480), centered, 16 above the bottom; ActionSlot icon 18 + text 13, accent when active",
+    "GlassMenuCard": "PopIn, radius 14, glass-dialog; anchored right − 12, y 52 under the tool capsule",
+    "GlassDynSkeleton": "three 152-high glass cards"
+  },
+  "dynCard": "DynItem gains `glass`: radius Design.glass-radius, glass-surface, edge, shadow, no separator; lists padding 16, spacing 10",
+  "detail": {
+    "tabs": "GlassTabs 转发 / 评论 / 点赞",
+    "lists": "repost / like lists inside a Panel",
+    "bottomSpacer": "52 + 2 × 16 (floating bar)",
+    "wide": "card column padding 16/8/4"
+  },
+  "topic": {
+    "header": "Panel radius 22 with soft accent wash (linear-gradient), # name 21/800, two capsule buttons 34 high",
+    "sort": "GlassTabs width min(parent − 32, n × 76), height 36; pinned bar gets canvas-bar only when stuck",
+    "fab": "accent pill「# 参与话题」",
+    "rcmd": "one Panel, 62-high rows (# tile, name, stat, chevron)"
+  },
+  "article": {
+    "content": "padding 16, title 20/800, author avatar 36",
+    "collection": "glass card radius 16 with soft-accent icon tile",
+    "quote": "soft rounded fill radius 12, no left bar",
+    "code": "radius 12 soft fill",
+    "linkCard": "glass card radius 14",
+    "pictures": "radius 12, gallery Design.media-radius with white glass arrows",
+    "wide": "content in a Panel radius 24",
+    "list": "collapsing header becomes GlassTopBar whose bar fades in with heading.progress; header Panel radius 22; rows glass cards 98 high, radius 18"
+  },
+  "publish": {
+    "bar": "ToolSquare back, title 17/700, accent PillButton 发布",
+    "topic": "glass capsule",
+    "composer": "title LineEdit + body TextEdit inside one Panel (std widgets kept, as feedback page #794)",
+    "timer": "PillButton chip (glass), outlined = picked time with ×",
+    "pictures": "radius 14; add tile glass",
+    "tools": "ToolRow inside a 48-high glass capsule, left aligned",
+    "menus": "OptionMenu and BusyLayer fade in (FadeIn) over Design.modal-scrim"
+  },
+  "voteReserve": {
+    "bar": "ToolSquare back + title 17/700",
+    "groups": "Group = glass card radius Design.glass-radius; rows 50 high, label 15/600, divider inset 14",
+    "links": "value right aligned, grey, with ›",
+    "typeChips": "two equal glass choice cards 52 high, selected = soft-accent + accent edge + corner check",
+    "submit": "full-width accent PillButton (block) 50 high"
+  },
+  "motion": {
+    "pageChange": "inherited app.slint page slide + edge back swipe (follows finger)",
+    "overlays": "publish / repost / vote / reserve open & close are inherited (unchanged)",
+    "menus": "GlassMenuCard is PopIn (Motion.pop-enter); OptionMenu / BusyLayer / BusyBox FadeIn (Motion.dialog-enter)",
+    "tabs": "thumb x Motion.controls",
+    "press": "Motion.press on buttons",
+    "reducedMotion": "all durations come from Motion, 0 ms when Design.reduce-motion"
+  },
+  "deviation": [
+    "quote block: owner did not object to the mockup default — soft rounded fill, the baseline 4 px left bar is dropped",
+    "topic header: soft accent gradient instead of topic_header.png",
+    "detail and article bottom bars float as a glass pill instead of a full-width bar; scroll content gets a 52 + 32 spacer",
+    "DynCard (feed) is not reused: it lacks pendant avatar, decoration card and detail mode, so DynItem gets a `glass` flag instead",
+    "the space page 动态 tab and space search still show the non-glass DynItem"
+  ],
+  "unchanged": [
+    "all DynDetail / ArticleFeed / ArticleListFeed / TopicFeed / DynPublish / DynPubExtra globals and callbacks",
+    "std LineEdit / TextEdit / CheckBox / Date & Time pickers",
+    "EmotePanel, ReplyWriteLayer, BottomSheet shells"
+  ],
+  "known_gaps": [
+    "no real-device or logged-in screenshots yet; publish / vote / reserve need a signed-in account",
+    "DynDetail ListState still uses Spinner / EmptyState",
+    "skins: accent follows Design.accent (fixed pink), same as other glass pages"
+  ]
+}

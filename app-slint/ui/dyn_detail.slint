@@ -1,6 +1,5 @@
 import { PullToRefresh } from "pull_to_refresh.slint";
 import { PinnedHeader } from "scroll_header.slint";
-import { TabStrip } from "tab_swipe.slint";
 // 动态详情页（#494，EPIC #353 模块 7），对应基线 `DynamicDetailPage` 与
 // `CommonDynPage` / `DynLikePage` / `DynRepostPage`。
 //
@@ -13,13 +12,19 @@ import { TabStrip } from "tab_swipe.slint";
 // `max(宽 / 2 - 240, 0)`；横屏两栏，卡片 60%、标签 40%（基线
 // `dynamicDetailRatio` 默认 [60, 40]），留白取四分之一。底栏转发 / 分享 / 评论 /
 // 点赞（基线 `showDynActionBar` 默认开）。宿主在 src/dyn_detail.rs。
+//
+// 玻璃化（#840，规格 design/ui/specs/dyn-subpages-840.json）：底是窗口晕染，
+// 卡片是玻璃 `DynItem`，三个标签换成玻璃分段胶囊，转发 / 赞列表收在一张玻璃卡里，
+// 底栏改成悬浮玻璃胶囊（列表底部多留出它的高度）。
 import { MediaAnimation, MediaViewport } from "media_image.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
-import { Theme } from "theme.slint";
 import { LevelTag } from "level_tag.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
+import { Design } from "design.slint";
+import { Panel } from "page_head.slint";
+import { GlassState } from "glass_chips.slint";
+import { GlassTopBar, GlassTabs, GlassActionBar, ActionSlot } from "dyn_glass.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ReplyList, ReplyFeed, ReplyPicture, PictureGrid, ReplySortBar } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
@@ -101,7 +106,7 @@ component Avatar inherits Rectangle {
     height: size;
     border-radius: size / 2;
     clip: true;
-    background: Theme.secondary-container;
+    background: Design.pressed;
     Image {
         source: root.source;
         image-fit: cover;
@@ -116,7 +121,7 @@ component Divider inherits Rectangle {
         x: 60px;
         width: parent.width - 75px;
         height: 1px;
-        background: Theme.outline.with-alpha(0.08);
+        background: Design.dark ? #FFFFFF14 : #17192312;
     }
 }
 
@@ -124,7 +129,7 @@ component Divider inherits Rectangle {
 component LikeItem inherits Rectangle {
     in property <DynUserRow> item;
     in property <int> index;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.has-hover ? Design.hover : transparent;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -151,7 +156,7 @@ component LikeItem inherits Rectangle {
                     alignment: start;
                     Text {
                         text: item.name;
-                        color: item.vip ? #fb7299 : Theme.on-surface;
+                        color: item.vip ? #fb7299 : Design.text-primary;
                         font-size: 14px;
                         overflow: elide;
                     }
@@ -164,7 +169,7 @@ component LikeItem inherits Rectangle {
 
                 if item.sign != "": Text {
                     text: item.sign;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                     font-size: 11px;
                     overflow: elide;
                 }
@@ -180,7 +185,7 @@ component RepostItem inherits Rectangle {
     in property <MediaViewport> media-viewport;
     in property <DynRepostRow> item;
     in property <int> index;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.has-hover ? Design.hover : transparent;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -215,7 +220,7 @@ component RepostItem inherits Rectangle {
                     alignment: start;
                     Text {
                         text: item.name;
-                        color: item.vip ? #fb7299 : Theme.outline;
+                        color: item.vip ? #fb7299 : Design.text-secondary;
                         font-size: 13px;
                         overflow: elide;
                         TouchArea {
@@ -234,7 +239,7 @@ component RepostItem inherits Rectangle {
 
                 Text {
                     text: item.time;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                     font-size: 11px;
                 }
 
@@ -328,31 +333,23 @@ component LikeList inherits VerticalLayout {
     }
 }
 
-// 一个标签：文字左右各留 12px，选中时字色变主色并在底部画 2px 下划线。
-// 基线在动态详情禁用横向翻页。点击标签时保留指示条平滑移动。
-component Tabs inherits Rectangle {
-    height: 40px;
-    TabStrip {
+// 转发 / 评论 / 赞：玻璃分段胶囊（#840，原为下划线标签条）。基线在动态详情禁用
+// 横向翻页，所以只有点按切换，胶囊滑过去。
+component Tabs inherits HorizontalLayout {
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-top: 8px;
+    padding-bottom: 6px;
+    GlassTabs {
         labels: [
             DynDetail.forward-count == "" ? "转发" : "转发 " + DynDetail.forward-count,
             ReplyFeed.count == "" ? "评论" : "评论 " + ReplyFeed.count,
             DynDetail.like-count == "" ? "赞" : "赞 " + DynDetail.like-count,
         ];
         current: DynDetail.tab;
-        private property <float> selected-page: self.current;
-        animate selected-page { duration: 300ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
-        position: selected-page;
-        side-padding: 0px;
-        item-padding: 12px;
-        indicator-height: 2px;
-        last-at-end: true;
-        select(i) => { DynDetail.select(i); }
-    }
-
-    Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        background: Theme.outline.with-alpha(0.1);
+        select(i) => {
+            DynDetail.select(i);
+        }
     }
 }
 
@@ -368,46 +365,33 @@ component TabBody inherits VerticalLayout {
     // 宽窄两套布局各摆一个 TabBody，评论只在当前那套里建（#782）。
     in property <bool> replies;
     alignment: start;
-    if DynDetail.tab == 0: RepostList { media-viewport: root.media-viewport; }
+    // 转发 / 赞收在一张玻璃卡里（#840）；评论区是共用的 `ReplyList`，照旧。
+    if DynDetail.tab == 0: HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 4px;
+        Panel {
+            clip: true;
+            height: repost-list.preferred-height;
+            repost-list := RepostList {
+                media-viewport: root.media-viewport;
+            }
+        }
+    }
     if DynDetail.tab == 1 && root.replies: ReplyList { host: "dyn"; show-sort: false; media-viewport: root.media-viewport; }
-    if DynDetail.tab == 2: LikeList { }
-    // 给底栏留出位置（基线列表底部 `padding.bottom + 100`）。
+    if DynDetail.tab == 2: HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 4px;
+        Panel {
+            clip: true;
+            height: like-list.preferred-height;
+            like-list := LikeList { }
+        }
+    }
+    // 给悬浮底栏留出位置（基线列表底部 `padding.bottom + 100`）：栏高 52 加上下边距。
     Rectangle {
-        height: 64px;
-    }
-}
-
-// 底栏一个按钮：图标 16 + 数字或文字。
-component BarButton inherits Rectangle {
-    in property <image> icon;
-    in property <string> text;
-    in property <bool> active;
-    callback clicked();
-    background: touch.has-hover ? Theme.hover-fill : transparent;
-    HorizontalLayout {
-        alignment: center;
-        spacing: 6px;
-        Image {
-            source: root.icon;
-            colorize: root.active ? Theme.primary : Theme.outline;
-            width: 16px;
-            height: 16px;
-            y: (parent.height - self.height) / 2;
-        }
-
-        Text {
-            text: root.text;
-            color: root.active ? Theme.primary : Theme.outline;
-            font-size: 13px;
-            vertical-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
+        height: 52px + 2 * 16px;
     }
 }
 
@@ -419,7 +403,7 @@ export component DynDetailPage inherits Rectangle {
             ReplyFeed.host = "dyn";
         }
     }
-    background: Theme.surface;
+    // 底是窗口那层晕染（app.slint 的 `CanvasWash`，#840）。
     // 基线 `size.isPortrait`：宽 < 600 或高 ≥ 宽。
     property <bool> wide: root.width >= 600px && root.width > root.height;
     // 基线 `max(maxWidth / 2 - Grid.smallCardWidth, 0)`，smallCardWidth 默认 240。
@@ -471,7 +455,7 @@ export component DynDetailPage inherits Rectangle {
     }
 
     VerticalLayout {
-        TopBar {
+        GlassTopBar {
             title: "动态详情";
             back => {
                 root.back();
@@ -487,10 +471,11 @@ export component DynDetailPage inherits Rectangle {
                 height: 40px;
             }
 
-            if DynDetail.phase == FeedPhase.error: EmptyState {
+            if DynDetail.phase == FeedPhase.error: GlassState {
                 width: body.width;
                 height: body.height;
-                text: DynDetail.error;
+                error: true;
+                message: DynDetail.error;
                 retry => {
                     DynDetail.retry();
                 }
@@ -511,13 +496,19 @@ export component DynDetailPage inherits Rectangle {
                         width: single.width - 2 * root.pad;
                         alignment: start;
                         single-card := VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 4px;
+                            padding-bottom: 6px;
                             for r[i] in DynDetail.card: DynItem {
                                 media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height);
                                 item: r;
                                 tab: DynDetail.card-tab;
                                 index: i;
-                                // 卡片自带底部那条 8px 分隔带（基线竖屏 `isDetailPortraitW`）。
                                 detail: true;
+                                // 玻璃卡自己带边界，不要基线竖屏那条 8px 分隔带（#840）。
+                                glass: true;
+                                separator: false;
                             }
                         }
 
@@ -532,7 +523,7 @@ export component DynDetailPage inherits Rectangle {
                         height: navigation.preferred-height;
                         anchor-y: single-card.height;
                         content-y: single.content-y;
-                        background: Theme.surface;
+                        background: Design.canvas-bar;
                         navigation := CommentNavigation { }
                     }
 
@@ -561,6 +552,9 @@ export component DynDetailPage inherits Rectangle {
                     main-content := VerticalLayout {
                         width: main-col.width;
                         alignment: start;
+                        padding-left: 16px;
+                        padding-right: 8px;
+                        padding-top: 4px;
                         for r[i] in DynDetail.card: DynItem {
                             media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height);
                             item: r;
@@ -569,9 +563,10 @@ export component DynDetailPage inherits Rectangle {
                             detail: true;
                             // 基线横屏卡片不带分隔带和底部留白。
                             separator: false;
+                            glass: true;
                         }
                         Rectangle {
-                            height: 64px;
+                            height: 52px + 2 * 16px;
                         }
                     }
                 }
@@ -605,55 +600,47 @@ export component DynDetailPage inherits Rectangle {
             }
 
             // 底栏（基线 `_buildBottom`）：转发、分享、评论、点赞。数字跟着那张卡走。
-            for row in DynDetail.card: Rectangle {
+            // 悬浮玻璃胶囊（#840）：居中、最宽 480，离底 16。
+            for row in DynDetail.card: GlassActionBar {
                 visible: DynDetail.phase == FeedPhase.ready && DynDetail.show-action-bar;
-                y: body.height - self.height;
-                width: body.width;
-                height: 48px;
-                background: Theme.surface;
-                Rectangle {
-                    y: 0;
-                    height: 1px;
-                    background: Theme.outline.with-alpha(0.08);
+                width: min(body.width - 32px, 480px);
+                x: (body.width - self.width) / 2;
+                y: body.height - self.height - 16px;
+                ActionSlot {
+                    icon: @image-url("icons/forward.svg");
+                    name: "转发";
+                    text: row.forward;
+                    clicked => {
+                        DynDetail.action(0);
+                    }
                 }
 
-                HorizontalLayout {
-                    BarButton {
-                        horizontal-stretch: 1;
-                        icon: @image-url("icons/forward.svg");
-                        text: row.forward;
-                        clicked => {
-                            DynDetail.action(0);
-                        }
+                ActionSlot {
+                    icon: @image-url("icons/share.svg");
+                    name: "分享";
+                    text: "分享";
+                    clicked => {
+                        DynDetail.action(1);
                     }
+                }
 
-                    BarButton {
-                        horizontal-stretch: 1;
-                        icon: @image-url("icons/share.svg");
-                        text: "分享";
-                        clicked => {
-                            DynDetail.action(1);
-                        }
+                ActionSlot {
+                    icon: @image-url("icons/comment.svg");
+                    name: "评论";
+                    text: row.comment;
+                    clicked => {
+                        DynDetail.action(2);
+                        root.jump-to-comment();
                     }
+                }
 
-                    BarButton {
-                        horizontal-stretch: 1;
-                        icon: @image-url("icons/comment.svg");
-                        text: row.comment;
-                        clicked => {
-                            DynDetail.action(2);
-                            root.jump-to-comment();
-                        }
-                    }
-
-                    BarButton {
-                        horizontal-stretch: 1;
-                        icon: @image-url("icons/thumb_up.svg");
-                        text: row.like;
-                        active: row.liked;
-                        clicked => {
-                            DynDetail.action(3);
-                        }
+                ActionSlot {
+                    icon: @image-url("icons/thumb_up.svg");
+                    name: "点赞";
+                    text: row.like;
+                    active: row.liked;
+                    clicked => {
+                        DynDetail.action(3);
                     }
                 }
             }

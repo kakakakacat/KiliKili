@@ -62,6 +62,11 @@ export global Design {
     // 吸顶条的底：Canvas 略透，压在晕染上不至于切出一条硬边。
     out property <color> canvas-bar: dark ? #111114F0 : #F7F5FAF0;
     // 播放器占位与大卡的圆角（桌面播放器、首页首条大卡）。
+    // 播放器加载圈的玻璃圆片（#836）：压在播放器的黑底或画面上，不随深浅色变；
+    // 不做背景模糊（视频面不模糊，DESIGN.md「Glass material tiers」）。
+    out property <color> player-overlay-fill: #12121675;
+    out property <color> player-overlay-edge: #FFFFFF2E;
+    out property <color> player-overlay-shadow: #00000052;
     out property <length> media-radius: 18px;
     out property <length> cover-radius: 14px;
     out property <length> control-radius: 20px;
@@ -113,6 +118,12 @@ export global Motion {
     // 控件组显隐、按下反馈。
     out property <duration> controls: Design.reduce-motion ? 0ms : 120ms;
     out property <duration> press: Design.reduce-motion ? 0ms : 110ms;
+    // 播放器加载圈（#836）的循环周期与缓冲防闪。是循环的节拍不是转场，
+    // 不随减弱动效归 0：减弱动效时圈改成只呼吸（见 player_loading.slint）。
+    out property <duration> loading-spin: 1100ms;
+    out property <duration> loading-sweep: 1400ms;
+    out property <duration> loading-breathe: 1600ms;
+    out property <duration> loading-delay: 300ms;
     out property <easing> enter-ease: cubic-bezier(0.2, 0, 0, 1);
     out property <easing> exit-ease: cubic-bezier(0.3, 0, 1, 1);
     // 松手后落位：`remaining` 是还要走的比例（0..1），时长与之成正比，

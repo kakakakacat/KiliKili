@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "issue": 836,
+  "status": "concept approved 2026-12-12 (Claude 画布「KiliKili 播放器加载动画」); implementation values derived/token unless marked inferred; screenshots pending",
+  "authority": [
+    "AGENTS.md",
+    ".agents/skills/kilikili-ui-design/SKILL.md",
+    "design/ui/DESIGN.md"
+  ],
+  "decisions": {
+    "variant": "光环（玻璃圆片 + 旋转伸缩弧线）；备选三点胶囊未采用",
+    "label": "首次加载带「加载中」；播放中缓冲只出圆片",
+    "bufferDelay": "缓冲连续 ≥ Motion.loading-delay（300 ms）才出；首次加载立即出",
+    "arcColor": "跟随皮肤：Theme.dark-colors.primary（播放器底恒黑，取深色档主色）"
+  },
+  "component": "app-slint/ui/player_loading.slint PlayerLoading",
+  "placement": {
+    "detail": "detail_page.slint 播放区占位矩形内（#757 第 32 项的唯一加载圈）",
+    "player": "player.slint 自身（loading-indicator 为真时，详情页以外的播放器）",
+    "position": "播放区中心；有字样时圆片 + 字样整体居中"
+  },
+  "sizing": {
+    "discDiameter": { "kind": "derived", "formula": "clamp(min(width, height) * 0.18, 40px, 64px)", "reason": "40 竖屏 16:9 小播放区仍可辨认；64 大屏不抢画面" },
+    "trackRadius": { "kind": "derived", "formula": "D * 15 / 48" },
+    "strokeWidth": { "kind": "derived", "formula": "D * 3 / 48" },
+    "shadow": { "kind": "derived", "offsetY": "D / 8", "blur": "D * 3 / 8" },
+    "labelGap": { "kind": "inferred", "value": 8 },
+    "labelMinPlayerHeight": { "kind": "inferred", "value": 160, "note": "待真机确认" },
+    "labelType": { "kind": "token", "value": "Type.meta" }
+  },
+  "tokens": {
+    "fill": "Design.player-overlay-fill",
+    "edge": "Design.player-overlay-edge",
+    "shadow": "Design.player-overlay-shadow",
+    "track": "#FFFFFF29 (inferred, 白 16%)",
+    "label": "Design.on-image 82%"
+  },
+  "motion": {
+    "enter": { "trigger": "active 变真（首次加载立即；缓冲满 300 ms）", "from": "opacity 0, scale 0.92", "to": "opacity 1, scale 1", "duration": "Motion.pop-enter", "easing": "Motion.enter-ease" },
+    "exit": { "trigger": "active 变假（首帧到达 / 缓冲结束 / 出错 / 离开）", "to": "opacity 0, scale 0.92", "duration": "Motion.pop-exit", "easing": "Motion.exit-ease" },
+    "spin": { "duration": "Motion.loading-spin (1100 ms)", "easing": "linear", "loop": true },
+    "sweep": { "duration": "Motion.loading-sweep (1400 ms)", "range": "22°–250°", "easing": "smoothstep ≈ cubic-bezier(0.4, 0, 0.2, 1)", "loop": true },
+    "interrupt": "淡出途中再触发从当前值回升；同一轮从首次加载接着进入缓冲时圈不断、字样不变",
+    "reducedMotion": "不转不伸缩，弧固定 260°，透明度 0.45–1 呼吸（Motion.loading-breathe 1600 ms）；进出时长随 Motion 归 0",
+    "fallback": "无背景模糊；完全淡出后拆掉画弧部分，不再读 animation-tick()"
+  },
+  "unverified": [
+    "真机截图（手机竖屏 / 横屏全屏 / 桌面，浅色与深色皮肤）",
+    "字样出现阈值 160"
+  ]
+}

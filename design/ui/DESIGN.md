@@ -47,3 +47,7 @@ These compressed repository previews preserve the selected art direction; consul
 ## Search module (#831)
 
 仓库所有者于 2026-12-12 确认搜索模块的[浅色](references/concepts/search-831-light.png)、[深色](references/concepts/search-831-dark.png)手机及桌面概念稿。实施规格见 [search-831.json](specs/search-831.json)。概念稿不能作为像素级基准；搜索路由、导航可见性、实际筛选项及即时提交行为以现有实现为准，不新增搜索接口或导航标签。
+
+## Player loading (#836)
+
+仓库所有者于 2026-12-12 在 Claude 画布「KiliKili 播放器加载动画」上选定「光环」：玻璃圆片里一段随皮肤取色的弧线，旋转并伸缩。首次加载带「加载中」，播放中缓冲只出圆片且连续 300 ms 才出。实施规格见 [player-loading-836.json](specs/player-loading-836.json)。

@@ -6,6 +6,7 @@
 
 mod bottom_sheet;
 mod hero_banner;
+mod home_refresh;
 mod login_panel;
 mod messages;
 mod player_menu;

@@ -514,6 +514,11 @@ export component AppWindow inherits Window {
     property <[string]> nav-badges: ["", DynFeed.unread > 0 && DynFeed.badge-mode == 2 ? "\{DynFeed.unread}" : "", "", ""];
     property <[bool]> nav-dots: [false, DynFeed.unread > 0 && DynFeed.badge-mode == 1, false, false];
     function select-root(i: int) {
+        // 只有用户重选首页时才刷新，程序内的根页切换仍保持幂等。
+        if i == 0 && root.page == 0 {
+            root.refresh-current();
+            return;
+        }
         root.switch-root(i == 1 ? 39 : i == 2 ? 15 : i == 3 ? 10 : 0);
     }
     // 底栏离屏幕底边 24（规格）；手机上安全区已经让出来的部分不再重复留。
@@ -1049,31 +1054,46 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                TabStrip {
+                // 搜索顶栏会随滚动收起，侧栏模式也会隐藏它，刷新入口随频道栏常驻。
+                Rectangle {
                     height: root.compact ? 40px : 44px;
-                    labels: root.tabs;
-                    current: root.current-tab;
-                    position: home-swipe.position;
-                    side-padding: root.compact ? 6px : 22px;
-                    spacing: root.compact ? 4px : 8px;
-                    item-padding: 10px;
-                    label-size: Type.tab.size;
-                    selected-weight: Type.tab.weight;
-                    unselected-weight: Type.tab.weight;
-                    selected-color: Design.accent;
-                    unselected-color: Design.text-primary;
-                    indicator-color: Design.accent;
-                    indicator-height: 2px;
-                    indicator-width: root.compact ? 18px : 20px;
-                    indicator-bottom: root.compact ? 3px : 4px;
-                    text-top: root.compact ? 10px : 12px;
-                    text-height: Type.tab.line;
-                    hover-fill: transparent;
-                    select(i) => {
-                        if root.current-tab == i {
-                            root.refresh-current();
+                    TabStrip {
+                        x: 0px;
+                        width: Theme.touch ? parent.width : home-refresh.x;
+                        height: parent.height;
+                        labels: root.tabs;
+                        current: root.current-tab;
+                        position: home-swipe.position;
+                        side-padding: root.compact ? 6px : 22px;
+                        spacing: root.compact ? 4px : 8px;
+                        item-padding: 10px;
+                        label-size: Type.tab.size;
+                        selected-weight: Type.tab.weight;
+                        unselected-weight: Type.tab.weight;
+                        selected-color: Design.accent;
+                        unselected-color: Design.text-primary;
+                        indicator-color: Design.accent;
+                        indicator-height: 2px;
+                        indicator-width: root.compact ? 18px : 20px;
+                        indicator-bottom: root.compact ? 3px : 4px;
+                        text-top: root.compact ? 10px : 12px;
+                        text-height: Type.tab.line;
+                        hover-fill: transparent;
+                        select(i) => {
+                            if root.current-tab == i {
+                                root.refresh-current();
+                            }
+                            root.current-tab = i;
                         }
-                        root.current-tab = i;
+                    }
+                    home-refresh := SquareButton {
+                        visible: !Theme.touch;
+                        x: parent.width - self.width - Design.content-gap;
+                        icon: @image-url("icons/refresh.svg");
+                        accessible-role: button;
+                        accessible-label: "刷新当前频道";
+                        accessible-action-default => { root.refresh-current(); }
+                        clicked => { root.refresh-current(); }
                     }
                 }
 

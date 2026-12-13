@@ -519,8 +519,7 @@ component ScPanel inherits Rectangle {
     }
 }
 
-// 一条弹幕的气泡（基线：圆角 14、横 10 竖 4 的内边距；竖屏房间叠在画面上时底色更深）。
-// #808：叠在画面上（`pp`）的仍是固定深底白字；其余跟主题，玻璃底加亮边。
+// 普通聊天行透出房间背景；仅竖屏视频叠层保留暗底，避免白字融入亮画面（#850）。
 component ChatBubble inherits Rectangle {
     in property <LiveChatRow> item;
     in property <int> index;
@@ -529,9 +528,7 @@ component ChatBubble inherits Rectangle {
     property <color> tag: root.pp ? #ffb1c6 : Design.accent;
     height: bubble-row.preferred-height;
     border-radius: 14px;
-    background: pp ? #00000066 : Design.glass-surface;
-    border-width: pp ? 0px : 1px;
-    border-color: Design.glass-edge;
+    background: pp ? #00000066 : transparent;
     bubble-row := HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;

@@ -36,7 +36,7 @@
       "theme": "跟随主题；非全屏铺 Design.canvas，主播背景图 opacity 深色 0.45 / 浅色 0.18；全屏黑底",
       "top-bar": {"height": 56, "buttons": "40 圆形玻璃", "anchor-capsule": "高 44，最宽 440"},
       "chat-head": {"height": 48, "shown": "有醒目留言页且非竖屏房间叠层"},
-      "bubble": {"themed": "glass-surface + glass-edge，正文 text-primary", "overlay(pp)": "#00000066 白字（叠在画面上，不跟主题）"},
+      "bubble": {"themed": "透明无边框（#850），正文 text-primary", "overlay(pp)": "#00000066 白字（叠在画面上，不跟主题）"},
       "input": {"height": 54, "pill": "40 高玻璃胶囊", "buttons": "40 圆钮；点赞 accent 实底，按下 0.92"},
       "panels": "菜单、切换路线、未开播、聊天 / 醒目留言菜单、举报、发弹幕、贡献榜：glass-dialog + glass-edge，文字 text-*，强调 accent"
     },

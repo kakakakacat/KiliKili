@@ -110,12 +110,14 @@ export component MessageBar inherits Rectangle {
     // 服务端可追加操作。给标题保留最少两个汉字，额外操作可以横向滚动。
     actions := Flickable {
         x: root.width - self.width;
-        width: min(tools.preferred-width, max(0px, root.width - Inbox.hit * 2 - Inbox.gutter * 1.5));
-        height: Inbox.hit;
+        width: min(tools.preferred-width, max(0px, root.width - Inbox.hit * 2 - Inbox.gutter));
+        height: root.height;
         content-width: tools.preferred-width;
         content-height: self.height;
         interactive: self.content-width > self.width;
         tools := HorizontalLayout {
+            y: 0;
+            height: root.height;
             x: 0;
             width: self.preferred-width;
             spacing: root.width < Inbox.hit * 7 ? 0px : Inbox.gutter / 3;

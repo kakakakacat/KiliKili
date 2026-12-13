@@ -59,3 +59,9 @@ These compressed repository previews preserve the selected art direction; consul
 ## Dynamic subpages (#840)
 
 仓库所有者于 2026-12-12 看过 Claude 画布「KiliKili 动态模块子页面 · 玻璃化设计稿（#840）」后说「写代码吧」：动态详情、发布动态、发起投票、直播预约、话题详情、推荐话题、我的动态、专栏详情与文集，手机浅 / 深与桌面。实施规格见 [dyn-subpages-840.json](specs/dyn-subpages-840.json)；引用块去掉左竖条、话题头部用渐变代替底图、底栏改成悬浮胶囊等几处写在规格的 `deviation` 里。
+
+## 消息模块（#847）
+
+所有者于 2026-12-13 确认[消息模块交互稿](references/concepts/messages-847/index.html)。
+[重点交互](references/concepts/messages-847/key.png)覆盖会话菜单、免打扰、未读、聊天气泡和输入栏。
+[实施规格](specs/messages-847.json)记录双栏出现条件和动态菜单等差异。浏览器概念图仅供设计对照。

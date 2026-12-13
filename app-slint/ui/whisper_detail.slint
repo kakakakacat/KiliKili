@@ -1,9 +1,10 @@
+import { Inbox, MessageButton, MessageSurface, MessageCanvas, MessageColumn, MessageTransition } from "message_glass.slint";
 // 私信详情①：消息列表、各类消息卡片、翻页与已读（#556，EPIC #354 模块 8）。
 // 照基线 `WhisperDetailPage`（列表部分）与 `ChatItem`：
 //
 // - 顶栏：对方头像 / 昵称 / 直播中标记（点了进空间），右上「设置」（#558）。
 // - 列表：新消息在下、往上翻更早的（基线 `ChatListView` 是倒着的列表）；内容
-//   最宽 625、居中。每条上方是时间；自己的气泡靠右、对方的靠左，最宽 300；
+//   与输入区同列居中。自己的气泡靠右，对方的靠左，按可用宽度换行。
 //   视频卡、通知、图片卡、提示条、多子卡不画气泡、占整行。
 // - 输入区（#557）：文字 / 表情 / 图片，长按 / 右键菜单（复制、自由复制、撤回、举报）。
 //
@@ -11,9 +12,9 @@
 // （src/whisper/detail.rs、bili_domain::im / im_content、
 // bili_core::display_format::chat_date），这里只摆放、把点击交回去。
 import { Design } from "design.slint";
+import { Login } from "login_page.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { IconButton } from "popular_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ScrollView, TextEdit, Button } from "std-widgets.slint";
@@ -187,6 +188,7 @@ component CardText inherits Text {
 
 // 分享卡（分享 V2 / 直播分享卡）：220 宽的封面、粗体标题、副标题、灰色小字。
 component ShareCard inherits Rectangle {
+    in property <length> limit;
     in property <ChatRow> item;
     in property <color> fg;
     callback open();
@@ -195,8 +197,8 @@ component ShareCard inherits Rectangle {
     VerticalLayout {
         alignment: start;
         Pic {
-            width: 220px;
-            height: 123.75px;
+            width: min(root.limit, Inbox.hit * 5);
+            height: self.width * Design.cover-aspect;
             source: item.cover;
         }
 
@@ -285,14 +287,18 @@ component Bubble inherits Rectangle {
     // 长按 / 右键。
     callback menu();
     callback link(string);
-    property <length> pad: item.kind == 1 ? 8px : 12px;
-    property <color> fg: item.owner ? Theme.on-secondary-container : Theme.on-surface;
-    max-width: 300px;
-    background: item.owner ? Theme.secondary-container : Theme.on-inverse-surface;
-    border-top-left-radius: 16px;
-    border-top-right-radius: 16px;
-    border-bottom-left-radius: item.owner ? 16px : 6px;
-    border-bottom-right-radius: item.owner ? 6px : 16px;
+    in property <length> limit;
+    property <length> pad: item.kind == 1 ? 0px : Inbox.gutter;
+    property <color> fg: Design.text-primary;
+    property <length> corner: Design.glass-radius;
+    max-width: limit;
+    background: item.kind == 1 ? transparent : item.owner ? Inbox.tint : Design.glass-surface;
+    border-width: item.kind == 1 ? 0px : 1px;
+    border-color: item.owner ? Inbox.tint : Design.glass-edge;
+    border-top-left-radius: item.owner ? corner : corner * 0.3;
+    border-top-right-radius: item.owner ? corner * 0.3 : corner;
+    border-bottom-left-radius: corner;
+    border-bottom-right-radius: corner;
 
     // 气泡 / 卡片上没有别的点击区的地方也能长按。
     PressArea {
@@ -303,23 +309,24 @@ component Bubble inherits Rectangle {
 
     VerticalLayout {
         alignment: start;
-        padding-top: 8px;
-        padding-bottom: 6px;
+        padding-top: root.pad * 0.75;
+        padding-bottom: root.pad * 0.75;
         padding-left: root.pad;
         padding-right: root.pad;
 
         if item.kind == 0: ReplyText {
             spans: item.text;
-            measure-width: 300px - 24px;
-            font-size: 14px;
+            measure-width: max(1px, root.limit - 2 * root.pad);
+            font-size: Design.content-gap;
             text-color: root.fg;
             link(u) => {
                 root.link(u);
             }
         }
         if item.kind == 1: Pic {
-            width: item.pic-w * 1px;
-            height: item.pic-h * 1px;
+            width: min(root.limit, item.pic-w * 1px);
+            height: self.width * item.pic-h / max(1, item.pic-w);
+            border-radius: Design.media-radius;
             source: item.pic;
             PressArea {
                 mouse-cursor: pointer;
@@ -332,6 +339,7 @@ component Bubble inherits Rectangle {
             }
         }
         if item.kind == 2: ShareCard {
+            limit: root.limit - 2 * root.pad;
             menu => {
                 root.menu();
             }
@@ -352,10 +360,6 @@ component Bubble inherits Rectangle {
             }
         }
 
-        Rectangle {
-            height: item.kind == 1 ? 7px : 2px;
-        }
-
         if item.revoked: Text {
             text: "  已撤回";
             font-size: 11px;
@@ -367,14 +371,14 @@ component Bubble inherits Rectangle {
             Rectangle {
                 y: 4.5px;
                 height: 1px;
-                background: Theme.outline.with-alpha(0.2);
+                background: Design.text-secondary.with-alpha(0.2);
             }
         }
         if item.auto-reply: Text {
             text: "此条消息为自动回复";
             font-size: 12px;
             horizontal-alignment: item.owner ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
-            color: Theme.outline;
+            color: Design.text-secondary;
         }
     }
 }
@@ -386,8 +390,8 @@ component VideoCard inherits Rectangle {
     // 长按 / 右键。
     callback menu();
     callback link(string);
-    border-radius: 6px;
-    background: Theme.on-inverse-surface;
+    border-radius: Design.media-radius;
+    background: Design.glass-surface;
     VerticalLayout {
         alignment: start;
         Rectangle {
@@ -425,7 +429,7 @@ component VideoCard inherits Rectangle {
             padding-bottom: 8px;
             CardText {
                 text: item.invalid ? "内容已失效" : item.title;
-                color: Theme.on-surface;
+                color: Design.text-primary;
                 font-weight: 700;
             }
         }
@@ -445,7 +449,7 @@ component VideoCard inherits Rectangle {
                     ReplyText {
                         spans: item.text;
                         font-size: 14px;
-                        text-color: Theme.on-surface;
+                        text-color: Design.text-primary;
                         link(u) => {
                             root.link(u);
                         }
@@ -473,7 +477,7 @@ component NotifyCard inherits Rectangle {
     // 长按 / 右键。
     callback menu();
     border-radius: 16px;
-    background: Theme.on-inverse-surface;
+    background: Design.glass-surface;
     // 气泡 / 卡片上没有别的点击区的地方也能长按。
     PressArea {
         long-pressed => {
@@ -488,7 +492,7 @@ component NotifyCard inherits Rectangle {
             text: item.title;
             font-size: 16px;
             font-weight: 700;
-            color: Theme.on-surface;
+            color: Design.text-primary;
         }
 
         Rectangle {
@@ -501,7 +505,7 @@ component NotifyCard inherits Rectangle {
 
         if item.notify-text != "": CardText {
             text: item.notify-text;
-            color: Theme.on-surface;
+            color: Design.text-primary;
         }
         if item.notify-lines.length > 0: Rectangle {
             height: 4px;
@@ -511,13 +515,13 @@ component NotifyCard inherits Rectangle {
             CardText {
                 width: 80px;
                 text: line.title;
-                color: Theme.outline;
+                color: Design.text-secondary;
             }
 
             CardText {
                 horizontal-stretch: 1;
                 text: line.detail;
-                color: Theme.on-surface;
+                color: Design.text-primary;
             }
         }
         for jump[k] in item.jumps: VerticalLayout {
@@ -534,7 +538,7 @@ component NotifyCard inherits Rectangle {
                 jump-text := CardText {
                     width: parent.width;
                     text: jump;
-                    color: Theme.on-surface;
+                    color: Design.text-primary;
                 }
 
                 PressArea {
@@ -558,7 +562,7 @@ component MultiCard inherits Rectangle {
     // 长按 / 右键。
     callback menu();
     border-radius: 16px;
-    background: Theme.on-inverse-surface;
+    background: Design.glass-surface;
     // 气泡 / 卡片上没有别的点击区的地方也能长按。
     PressArea {
         long-pressed => {
@@ -572,7 +576,7 @@ component MultiCard inherits Rectangle {
         spacing: 6px;
         CardText {
             text: item.title;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             font-weight: 700;
         }
 
@@ -591,7 +595,7 @@ component MultiCard inherits Rectangle {
                     horizontal-stretch: 1;
                     CardText {
                         text: sub.field1;
-                        color: Theme.on-surface;
+                        color: Design.text-primary;
                         font-weight: 700;
                         overflow: elide;
                         max-height: 2 * 21px;
@@ -600,13 +604,13 @@ component MultiCard inherits Rectangle {
                     CardText {
                         text: sub.field2;
                         font-size: 12px;
-                        color: Theme.on-surface.with-alpha(0.6);
+                        color: Design.text-primary.with-alpha(0.6);
                     }
 
                     CardText {
                         text: sub.field3;
                         font-size: 12px;
-                        color: Theme.on-surface.with-alpha(0.6);
+                        color: Design.text-primary.with-alpha(0.6);
                     }
                 }
             }
@@ -625,6 +629,21 @@ component MultiCard inherits Rectangle {
 }
 
 // 一条：上方时间，下方气泡或整行卡片。
+component ChatAvatar inherits Rectangle {
+    in property <image> face;
+    width: Inbox.hit * 0.82;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: Design.pressed;
+    clip: true;
+    Image {
+        source: root.face.width > 0 ? root.face : @image-url("icons/account_circle.svg");
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+    }
+}
+
 component ChatItem inherits VerticalLayout {
     in property <ChatRow> item;
     in property <length> avail;
@@ -634,20 +653,27 @@ component ChatItem inherits VerticalLayout {
     callback link(string);
     alignment: start;
 
-    Text {
+    spacing: Inbox.gutter;
+    if item.time != "": Text {
         text: item.time;
         horizontal-alignment: center;
-        color: Theme.outline;
-        font-size: 14px;
-    }
-
-    Rectangle {
-        height: 18px;
+        color: Design.text-secondary;
+        font-size: Inbox.gutter * 0.86;
     }
 
     if item.kind <= 2 || item.kind == 4: HorizontalLayout {
         alignment: item.owner ? LayoutAlignment.end : LayoutAlignment.start;
+        spacing: Inbox.gutter * 0.7;
+        if !item.owner: ChatAvatar {
+            y: 0;
+            face: WhisperChat.face;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { WhisperChat.face-clicked(); }
+            }
+        }
         Bubble {
+            limit: min(root.avail - Inbox.hit - Inbox.gutter, root.avail * (Design.compact(root.avail) ? 0.78 : 0.65));
             menu => {
                 root.menu();
             }
@@ -658,6 +684,10 @@ component ChatItem inherits VerticalLayout {
             link(u) => {
                 root.link(u);
             }
+        }
+        if item.owner: ChatAvatar {
+            y: 0;
+            face: Login.face;
         }
     }
     if item.kind == 3: HorizontalLayout {
@@ -712,7 +742,7 @@ component ChatItem inherits VerticalLayout {
         CardText {
             text: item.tip;
             horizontal-alignment: center;
-            color: Theme.outline.with-alpha(0.8);
+            color: Design.text-secondary.with-alpha(0.8);
         }
     }
     if item.kind == 8: HorizontalLayout {
@@ -732,37 +762,66 @@ component ChatItem inherits VerticalLayout {
 
 // 输入区（基线 `_buildInputView`）：表情、输入框、发送 / 图片。输入框固定
 // 两行高（基线 1–4 行随内容长），回车换行、不发送（基线 `newline`）。
-component InputBar inherits Rectangle {
-    border-top-left-radius: 16px;
-    border-top-right-radius: 16px;
-    background: Theme.surface-container-low;
-    height: 64px;
+component InputBar inherits MessageSurface {
+    border-radius: self.height / 2;
+    background: Design.glass-dialog;
+    height: Inbox.hit + Inbox.gutter;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: Design.content-gap;
     HorizontalLayout {
-        padding-top: 8px;
-        padding-bottom: 8px;
-        padding-right: 4px;
-        IconButton {
+        padding: Inbox.gutter / 2;
+        spacing: Inbox.gutter / 3;
+        MessageButton {
             y: (parent.height - self.height) / 2;
-            icon: @image-url("icons/emoji.svg");
+            flat: true;
+            label: "表情";
+            icon: @image-url("icons/dm_smile.svg");
             clicked => {
                 WhisperChat.emote-toggle();
             }
         }
 
-        TextEdit {
+        // 保留多行输入和键盘换行；超过两行时跟随插入点滚动。
+        Rectangle {
             horizontal-stretch: 1;
-            text <=> WhisperChat.draft;
-            placeholder-text: "发个消息聊聊呗~";
-            wrap: word-wrap;
-            font-size: 14px;
-            edited => {
-                WhisperChat.edited();
+            clip: true;
+            Text {
+                visible: input.text == "";
+                text: "发个消息聊聊呗~";
+                color: Design.text-secondary;
+                font-size: Inbox.gutter;
+                overflow: elide;
+                width: parent.width;
+            }
+            Flickable {
+                content-height: max(self.height, input.preferred-height);
+                input := TextInput {
+                    width: parent.width;
+                    height: max(parent.height, self.preferred-height);
+                    text <=> WhisperChat.draft;
+                    single-line: false;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    color: Design.text-primary;
+                    selection-background-color: Theme.primary;
+                    selection-foreground-color: Theme.on-primary;
+                    font-size: Inbox.gutter;
+                    accessible-label: "私信内容";
+                    edited => { WhisperChat.edited(); }
+                    cursor-position-changed(pos) => {
+                        parent.content-y = clamp(clamp(parent.content-y, -pos.y, parent.height - pos.y - self.font-size * 1.4),
+                            min(0px, parent.height - self.height), 0px);
+                    }
+                }
             }
         }
 
-        IconButton {
+        MessageButton {
             y: (parent.height - self.height) / 2;
-            icon: WhisperChat.can-publish ? @image-url("icons/send.svg") : @image-url("icons/image.svg");
+            label: WhisperChat.can-publish ? "发送" : "图片";
+            primary: WhisperChat.can-publish;
+            flat: !WhisperChat.can-publish;
+            icon: WhisperChat.can-publish ? @image-url("icons/message/arrow-up.svg") : @image-url("icons/dm_image.svg");
             clicked => {
                 WhisperChat.send();
             }
@@ -771,9 +830,9 @@ component InputBar inherits Rectangle {
 }
 
 // 长按 / 右键菜单（基线移动端是居中对话框，桌面右键是光标处菜单；这里都用
-// 居中对话框，同消息页 #553）。
+// 居中对话框，与会话列表的行锚定菜单分开）。
 component MenuLayer inherits Rectangle {
-    background: #00000052;
+    background: Design.modal-scrim;
     TouchArea {
         clicked => {
             WhisperChat.menu-close();
@@ -798,11 +857,11 @@ component MenuLayer inherits Rectangle {
             padding-bottom: 12px;
             for m[i] in WhisperChat.menu-items: Rectangle {
                 height: 46px;
-                background: row-touch.has-hover ? Theme.hover-fill : transparent;
+                background: row-touch.has-hover ? Design.hover : transparent;
                 Text {
                     x: 24px;
                     text: m;
-                    color: Theme.on-surface;
+                    color: Design.text-primary;
                     font-size: 14px;
                     vertical-alignment: center;
                 }
@@ -822,7 +881,7 @@ component MenuLayer inherits Rectangle {
 // 「本地屏蔽」，基线没传 `mid`）。
 component ReportLayer inherits Rectangle {
     property <length> list-height: WhisperChat.report-rows.length * 36px + (WhisperChat.report-with-content ? 96px : 0);
-    background: #00000066;
+    background: Design.modal-scrim;
     TouchArea {
         clicked => {
             WhisperChat.report-close();
@@ -840,7 +899,7 @@ component ReportLayer inherits Rectangle {
             x: 22px;
             y: 16px;
             text: "举报";
-            color: Theme.on-surface;
+            color: Design.text-primary;
             font-size: 18px;
         }
 
@@ -848,7 +907,7 @@ component ReportLayer inherits Rectangle {
             x: 22px;
             y: 52px;
             text: "请选择举报的理由：";
-            color: Theme.on-surface-variant;
+            color: Design.text-secondary;
             font-size: 13px;
         }
 
@@ -863,7 +922,7 @@ component ReportLayer inherits Rectangle {
                 alignment: start;
                 for r in WhisperChat.report-rows: Rectangle {
                     height: 36px;
-                    background: reason-touch.has-hover ? Theme.hover-fill : transparent;
+                    background: reason-touch.has-hover ? Design.hover : transparent;
                     HorizontalLayout {
                         padding-left: 22px;
                         spacing: 8px;
@@ -873,7 +932,7 @@ component ReportLayer inherits Rectangle {
                             height: 18px;
                             border-radius: 9px;
                             border-width: 2px;
-                            border-color: WhisperChat.report-reason == r.code ? Theme.primary : Theme.outline;
+                            border-color: WhisperChat.report-reason == r.code ? Theme.primary : Design.text-secondary;
                             Rectangle {
                                 width: 8px;
                                 height: 8px;
@@ -884,7 +943,7 @@ component ReportLayer inherits Rectangle {
 
                         Text {
                             text: r.text;
-                            color: Theme.on-surface;
+                            color: Design.text-primary;
                             font-size: 14px;
                             vertical-alignment: center;
                         }
@@ -944,7 +1003,7 @@ component ReportLayer inherits Rectangle {
 
 // 上传 / 发送中（基线 `SmartDialog.showLoading`）：吞掉点击，上传中可取消。
 component BusyLayer inherits Rectangle {
-    background: #00000052;
+    background: Design.modal-scrim;
     TouchArea { }
     Rectangle {
         width: busy-box.preferred-width;
@@ -962,7 +1021,7 @@ component BusyLayer inherits Rectangle {
             spacing: 12px;
             Text {
                 text: WhisperChat.busy-text;
-                color: Theme.on-surface;
+                color: Design.text-primary;
                 font-size: 14px;
                 horizontal-alignment: center;
             }
@@ -983,8 +1042,8 @@ component ChatList inherits Rectangle {
     property <bool> show-list: WhisperChat.phase == FeedPhase.ready && WhisperChat.items.length > 0;
     property <bool> show-footer: WhisperChat.footer == FooterPhase.loading || WhisperChat.footer == FooterPhase.error;
     property <length> head: show-footer ? 40px : 0px;
-    property <length> pad: 14px;
-    property <length> inner-w: min(625px, root.width) - 2 * pad;
+    property <length> pad: Inbox.gutter;
+    property <length> inner-w: max(1px, root.width - 2 * pad);
     property <length> list-h: show-list ? head + col.preferred-height + 2 * pad : 0px;
     property <length> last-h;
     property <int> token: WhisperChat.scroll-token;
@@ -1016,7 +1075,7 @@ component ChatList inherits Rectangle {
             height: root.height;
             Text {
                 text: "加载中…";
-                color: Theme.outline;
+                color: Design.text-secondary;
             }
         }
         if !show-list && WhisperChat.phase != FeedPhase.loading: EmptyState {
@@ -1065,23 +1124,16 @@ component ChatList inherits Rectangle {
     }
 }
 
-export component WhisperDetailPage inherits Rectangle {
+export component WhisperDetailPage inherits MessageCanvas {
     callback back();
-    background: Theme.surface;
-
-    VerticalLayout {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
+    MessageColumn {
         HorizontalLayout {
-            height: 52px;
-            padding-left: 6px;
-            padding-right: 8px;
-            spacing: 4px;
-            IconButton {
+            height: Inbox.hit + Inbox.gutter;
+            spacing: Inbox.gutter / 2;
+            MessageButton {
                 y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/back.svg");
+                label: "返回";
+                icon: @image-url("icons/kk_back.svg");
                 clicked => {
                     root.back();
                 }
@@ -1091,7 +1143,7 @@ export component WhisperDetailPage inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1;
                 title := HorizontalLayout {
-                    x: 0;
+                    x: (parent.width - self.width) / 2;
                     width: min(self.preferred-width, parent.width);
                     alignment: start;
                     spacing: 6px;
@@ -1113,7 +1165,7 @@ export component WhisperDetailPage inherits Rectangle {
                     Text {
                         text: WhisperChat.name;
                         font-size: 16px;
-                        color: Theme.on-surface;
+                        color: Design.text-primary;
                         overflow: elide;
                         vertical-alignment: center;
                     }
@@ -1133,7 +1185,7 @@ export component WhisperDetailPage inherits Rectangle {
                 }
 
                 TouchArea {
-                    x: 0;
+                    x: title.x;
                     width: title.width;
                     mouse-cursor: pointer;
                     clicked => {
@@ -1142,9 +1194,10 @@ export component WhisperDetailPage inherits Rectangle {
                 }
             }
 
-            IconButton {
+            MessageButton {
                 y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/settings.svg");
+                label: "聊天设置";
+                icon: @image-url("icons/dm_more.svg");
                 clicked => {
                     WhisperChat.settings();
                 }
@@ -1163,14 +1216,12 @@ export component WhisperDetailPage inherits Rectangle {
 
         if WhisperChat.can-send: HorizontalLayout {
             alignment: center;
-            InputBar {
-                width: min(625px, root.width);
-            }
+            InputBar { width: parent.width; }
         }
         if WhisperChat.can-send && WhisperChat.emote-open: HorizontalLayout {
             alignment: center;
             EmotePanel {
-                width: min(625px, root.width);
+                width: parent.width;
                 height: min(260px, root.height * 0.45);
                 picked(p, i) => {
                     WhisperChat.emote-pick(p, i);
@@ -1179,16 +1230,26 @@ export component WhisperDetailPage inherits Rectangle {
         }
     }
 
-    if WhisperChat.menu-items.length > 0: MenuLayer {
-        width: root.width;
-        height: root.height;
+    chat-menu := MessageTransition {
+        opened: WhisperChat.menu-items.length > 0;
+        menu: true;
+        if chat-menu.mounted: MenuLayer {
+            width: root.width;
+            height: root.height;
+        }
     }
-    if WhisperChat.report-open: ReportLayer {
-        width: root.width;
-        height: root.height;
+    report := MessageTransition {
+        opened: WhisperChat.report-open;
+        if report.mounted: ReportLayer {
+            width: root.width;
+            height: root.height;
+        }
     }
-    if WhisperChat.busy-text != "": BusyLayer {
-        width: root.width;
-        height: root.height;
+    busy := MessageTransition {
+        opened: WhisperChat.busy-text != "";
+        if busy.mounted: BusyLayer {
+            width: root.width;
+            height: root.height;
+        }
     }
 }

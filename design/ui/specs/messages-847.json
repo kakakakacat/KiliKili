@@ -1,7 +1,7 @@
 {
   "issue": 847,
-  "status": "待所有者确认，仅设计",
-  "approved": "design/ui/DESIGN.md 的视觉方向",
+  "status": "所有者已确认设计稿",
+  "approved": "2026-12-13 所有者在 #847 设计稿上传后确认按稿实施。",
   "reference": "design/ui/references/concepts/messages-847/index.html",
   "measured": {
     "renderer": "Firefox 157 Linux，浏览器概念稿，非 Slint 基准",
@@ -198,5 +198,16 @@
         "chevron-right"
       ]
     }
-  ]
+  ],
+  "implementation": {
+    "tokens": "app-slint/ui/message_glass.slint，使用 Design、Motion 和 Theme 令牌。",
+    "assets": "app-slint/ui/icons/message/*.svg 随附 Lucide LICENSE，其他图标复用 app-slint/ui/icons。",
+    "navigation": "从主会话列表进入私信时，至少能容纳 17 个触控区才开启双栏。侧栏取 32%，限制在 7 到 9.5 个触控区之间。其他入口、折叠列表和选人模式沿用原导航。",
+    "deviations": [
+      "保留刷新、新增粉丝及动态入口，通讯录是否在顶栏由服务端决定。",
+      "本次新消息沿用逐条标识，保留每条私信的时间、聊天标题头像和直播状态。",
+      "消息设置按服务端行顺序呈现，不根据示例文案推断分组。",
+      "静态晕染与半透明边缘代替实时模糊。"
+    ]
+  }
 }

@@ -1,9 +1,11 @@
+import { Inbox, MessageBar, MessageSurface, MessageCanvas, MessageColumn, MessageTransition } from "message_glass.slint";
+import { Toggle } from "settings_page.slint";
 // 消息设置页（页号 63）与私信关键词屏蔽页（页号 65）（#559，EPIC #354 模块 8）。
 //
 // 设置页对应基线 `WhisperSettingsPage` / `ImSettingsItem`：一行三种形态（开关、
 // 跳转、选择），trailing 文字由 Rust 算好；跳转项可能弹「弹窗选择」。屏蔽词页对应
 // `WhisperBlockPage`：一串可点的词（点了确认删除）、计数、底部「添加消息屏蔽词」，
-// 空时插图 + 「添加」；添加是底部面板里的输入框。
+// 空时插图 + 「添加」；添加是对话框里的输入框。
 //
 // 取数、写回、点下去去哪都在 Rust（src/whisper/msg_setting.rs、
 // src/whisper/keyword_block.rs 与 `bili_domain::msg_setting`），这里只摆放。
@@ -11,9 +13,8 @@
 import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { ConfirmLayer } from "history_page.slint";
-import { TopBar } from "follow_page.slint";
 import { EmptyState } from "fav_page.slint";
-import { ScrollView, Switch } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 
 // 设置页的一行。kind：0 开关、1 跳转、2 选择、3 不画。
 export struct MsgSettingRow {
@@ -74,7 +75,7 @@ component Hairline inherits Rectangle {
     Rectangle {
         x: root.indent;
         width: parent.width - root.indent;
-        background: Theme.outline.with-alpha(0.1);
+        background: Design.text-secondary.with-alpha(0.1);
     }
 }
 
@@ -84,8 +85,8 @@ component Tile inherits Rectangle {
     in property <string> subtitle;
     in property <bool> enabled: true;
     callback clicked();
-    height: max(48px, box.preferred-height);
-    background: touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
+    height: max(Inbox.hit + Inbox.gutter, box.preferred-height);
+    background: touch.has-hover && root.enabled ? Design.hover : transparent;
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
@@ -97,8 +98,8 @@ component Tile inherits Rectangle {
     box := HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        padding-top: 8px;
-        padding-bottom: 8px;
+        padding-top: Inbox.gutter;
+        padding-bottom: Inbox.gutter;
         spacing: 12px;
         VerticalLayout {
             alignment: center;
@@ -106,15 +107,15 @@ component Tile inherits Rectangle {
             horizontal-stretch: 1;
             Text {
                 text: root.title;
-                font-size: 14px;
-                color: Theme.on-surface;
+                font-size: Design.content-gap;
+                color: Design.text-primary;
                 wrap: word-wrap;
             }
 
             if root.subtitle != "": Text {
                 text: root.subtitle;
                 font-size: 13px;
-                color: Theme.outline;
+                color: Design.text-secondary;
                 wrap: word-wrap;
             }
         }
@@ -127,6 +128,10 @@ component SettingRow inherits VerticalLayout {
     in property <int> index;
     in property <MsgSettingRow> item;
     if root.item.kind == 0: Tile {
+        accessible-role: switch;
+        accessible-label: root.item.title;
+        accessible-checked: root.item.on;
+        accessible-action-default => { MsgSetting.tap(root.index); }
         title: root.item.title;
         subtitle: root.item.subtitle;
         clicked => {
@@ -134,8 +139,8 @@ component SettingRow inherits VerticalLayout {
         }
         VerticalLayout {
             alignment: center;
-            Switch {
-                checked: root.item.on;
+            Toggle {
+                on: root.item.on;
             }
         }
     }
@@ -148,7 +153,7 @@ component SettingRow inherits VerticalLayout {
         if root.item.trailing != "": Text {
             text: root.item.trailing;
             font-size: 13px;
-            color: Theme.outline;
+            color: Design.text-secondary;
             vertical-alignment: center;
         }
         VerticalLayout {
@@ -157,7 +162,7 @@ component SettingRow inherits VerticalLayout {
                 width: 22px;
                 height: 22px;
                 source: @image-url("icons/chevron_right.svg");
-                colorize: Theme.outline;
+                colorize: Design.text-secondary;
             }
         }
     }
@@ -213,13 +218,13 @@ component WindowSelect inherits Rectangle {
             padding-bottom: 12px;
             for o[i] in MsgSetting.window-options: Rectangle {
                 height: 44px;
-                background: opt-touch.has-hover ? Theme.hover-fill : transparent;
+                background: opt-touch.has-hover ? Design.hover : transparent;
                 Text {
                     x: 24px;
                     width: parent.width - 48px;
                     text: o;
                     font-size: 14px;
-                    color: i == MsgSetting.window-selected ? Theme.primary : Theme.on-surface;
+                    color: i == MsgSetting.window-selected ? Theme.primary : Design.text-primary;
                     vertical-alignment: center;
                 }
 
@@ -234,12 +239,10 @@ component WindowSelect inherits Rectangle {
     }
 }
 
-export component MsgSettingPage inherits Rectangle {
+export component MsgSettingPage inherits MessageCanvas {
     callback back();
-    background: Theme.surface;
-
-    VerticalLayout {
-        TopBar {
+    MessageColumn {
+        MessageBar {
             title: MsgSetting.title;
             back => {
                 root.back();
@@ -254,6 +257,10 @@ export component MsgSettingPage inherits Rectangle {
                 height: body.height;
                 // 底下留白（基线 bottom: padding.bottom + 100）。
                 content-height: list.preferred-height + 100px;
+                MessageSurface {
+                    height: list.preferred-height;
+                    width: body.width;
+                }
                 list := VerticalLayout {
                     x: 0;
                     y: 0;
@@ -277,21 +284,38 @@ export component MsgSettingPage inherits Rectangle {
         }
     }
 
-    if MsgSetting.window-shown: WindowSelect { }
+    selector := MessageTransition {
+        opened: MsgSetting.window-shown;
+        if selector.mounted: WindowSelect { }
+    }
 }
 
-// 一个屏蔽词（基线 `SearchText`：圆角 6、内边距 11×5）。
-component WordChip inherits Rectangle {
+// 保留完整词条给无障碍工具，长词不能撑破窄屏。
+component WordChip inherits MessageSurface {
+    in property <length> available;
     in property <string> text;
     callback clicked();
-    height: label.preferred-height + 10px;
-    width: label.preferred-width + 22px;
-    border-radius: 6px;
-    background: touch.has-hover ? Theme.surface-container-highest : Theme.surface-container-low;
+    height: Inbox.hit;
+    width: min(available, label.preferred-width + Inbox.hit + Inbox.gutter);
+    border-radius: self.height / 2;
+    background: touch.has-hover ? Design.pressed : Design.glass-surface;
+    accessible-role: button;
+    accessible-label: "删除屏蔽词 " + text;
+    accessible-action-default => { root.clicked(); }
     label := Text {
+        x: Inbox.gutter;
+        width: parent.width - Inbox.hit;
         text: root.text;
-        font-size: 14px;
-        color: Theme.on-surface-variant;
+        font-size: Inbox.gutter;
+        color: Design.text-primary;
+        overflow: elide;
+    }
+    Image {
+        x: parent.width - Inbox.gutter * 2;
+        width: Inbox.gutter;
+        height: self.width;
+        source: @image-url("icons/dm_close.svg");
+        colorize: Design.text-secondary;
     }
 
     touch := TouchArea {
@@ -302,13 +326,13 @@ component WordChip inherits Rectangle {
     }
 }
 
-// 「+ 文字」的 tonal 按钮（基线 `FilledButton.tonal`）。
+// 空态与有词条时使用同一添加按钮。
 component AddButton inherits Rectangle {
     in property <string> text;
     callback clicked();
-    height: 40px;
-    border-radius: 20px;
-    background: touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container;
+    height: Inbox.hit + Inbox.gutter / 2;
+    border-radius: self.height / 2;
+    background: touch.has-hover ? Theme.primary.darker(0.05) : Theme.primary;
     HorizontalLayout {
         alignment: center;
         padding-left: 16px;
@@ -320,14 +344,14 @@ component AddButton inherits Rectangle {
                 width: 22px;
                 height: 22px;
                 source: @image-url("icons/add.svg");
-                colorize: Theme.on-secondary-container;
+                colorize: Theme.on-primary;
             }
         }
 
         Text {
             text: root.text;
             font-size: 14px;
-            color: Theme.on-secondary-container;
+            color: Theme.on-primary;
             vertical-alignment: center;
         }
     }
@@ -340,8 +364,8 @@ component AddButton inherits Rectangle {
     }
 }
 
-// 添加屏蔽词的底部面板（基线 `showModalBottomSheet`）。
-component AddSheet inherits Rectangle {
+// 添加屏蔽词的对话框（基线 `showModalBottomSheet`）。
+component AddPrompt inherits Rectangle {
     background: #00000052;
     init => {
         input.focus();
@@ -353,11 +377,10 @@ component AddSheet inherits Rectangle {
     }
 
     Rectangle {
-        y: parent.height - self.height;
+        width: min(parent.width - Inbox.gutter * 2, Inbox.hit * 9);
         height: box.preferred-height;
-        border-top-left-radius: 28px;
-        border-top-right-radius: 28px;
-        background: Theme.surface-container-low;
+        border-radius: Design.glass-radius;
+        background: Design.glass-dialog;
         TouchArea { }
         box := VerticalLayout {
             padding-left: 14px;
@@ -370,7 +393,7 @@ component AddSheet inherits Rectangle {
                     text: "添加消息屏蔽词";
                     font-size: 14px;
                     font-weight: 700;
-                    color: Theme.on-surface;
+                    color: Design.text-primary;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                 }
@@ -379,7 +402,7 @@ component AddSheet inherits Rectangle {
                     width: 24px;
                     height: 24px;
                     source: @image-url("icons/close.svg");
-                    colorize: Theme.on-surface-variant;
+                    colorize: Design.text-secondary;
                     TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
@@ -400,7 +423,7 @@ component AddSheet inherits Rectangle {
                         visible: input.text == "";
                         text: "请输入";
                         font-size: 14px;
-                        color: Theme.outline;
+                        color: Design.text-secondary;
                     }
 
                     input := TextInput {
@@ -408,7 +431,7 @@ component AddSheet inherits Rectangle {
                         width: parent.width - 24px;
                         text <=> KeywordBlock.prompt-text;
                         font-size: 14px;
-                        color: Theme.on-surface;
+                        color: Design.text-primary;
                         selection-background-color: Theme.primary-container;
                         vertical-alignment: center;
                         single-line: true;
@@ -424,7 +447,7 @@ component AddSheet inherits Rectangle {
                 if KeywordBlock.prompt-counter != "": Text {
                     text: KeywordBlock.prompt-counter;
                     font-size: 12px;
-                    color: Theme.on-surface-variant;
+                    color: Design.text-secondary;
                     horizontal-alignment: right;
                 }
             }
@@ -439,12 +462,10 @@ component AddSheet inherits Rectangle {
     }
 }
 
-export component KeywordBlockPage inherits Rectangle {
+export component KeywordBlockPage inherits MessageCanvas {
     callback back();
-    background: Theme.surface;
-
-    VerticalLayout {
-        TopBar {
+    MessageColumn {
+        MessageBar {
             title: "消息屏蔽词";
             back => {
                 root.back();
@@ -459,14 +480,14 @@ export component KeywordBlockPage inherits Rectangle {
                     Text {
                         text: "点击屏蔽词即可删除";
                         font-size: 13px;
-                        color: Theme.outline;
+                        color: Design.text-secondary;
                         horizontal-stretch: 1;
                     }
 
                     if KeywordBlock.count-text != "": Text {
                         text: KeywordBlock.count-text;
                         font-size: 13px;
-                        color: Theme.outline;
+                        color: Design.text-secondary;
                     }
                 }
 
@@ -482,6 +503,7 @@ export component KeywordBlockPage inherits Rectangle {
                         spacing: 12px;
                         cross-axis-line-alignment: start;
                         for t[i] in KeywordBlock.keywords: WordChip {
+                            available: flow.width;
                             text: t;
                             clicked => {
                                 KeywordBlock.remove(i);
@@ -511,7 +533,7 @@ export component KeywordBlockPage inherits Rectangle {
                 Image {
                     height: 120px;
                     source: @image-url("icons/shield.svg");
-                    colorize: Theme.outline.with-alpha(0.5);
+                    colorize: Design.text-secondary.with-alpha(0.5);
                     image-fit: contain;
                 }
 
@@ -519,14 +541,14 @@ export component KeywordBlockPage inherits Rectangle {
                     text: "还未添加屏蔽词";
                     font-size: 15px;
                     font-weight: 700;
-                    color: Theme.on-surface;
+                    color: Design.text-primary;
                     horizontal-alignment: center;
                 }
 
                 Text {
                     text: "添加后，将不再接受包含屏蔽词的消息";
                     font-size: 14px;
-                    color: Theme.on-surface;
+                    color: Design.text-primary;
                     horizontal-alignment: center;
                 }
 
@@ -549,17 +571,23 @@ export component KeywordBlockPage inherits Rectangle {
         }
     }
 
-    if KeywordBlock.confirm-shown: ConfirmLayer {
-        title: "删除屏蔽词？";
-        text: "该屏蔽词将不再生效";
-        ok: "确认";
-        accept => {
-            KeywordBlock.confirm-accept();
-        }
-        cancel => {
-            KeywordBlock.confirm-cancel();
+    confirmation := MessageTransition {
+        opened: KeywordBlock.confirm-shown;
+        if confirmation.mounted: ConfirmLayer {
+            title: "删除屏蔽词？";
+            text: "该屏蔽词将不再生效";
+            ok: "确认";
+            accept => {
+                KeywordBlock.confirm-accept();
+            }
+            cancel => {
+                KeywordBlock.confirm-cancel();
+            }
         }
     }
 
-    if KeywordBlock.prompt-shown: AddSheet { }
+    prompt := MessageTransition {
+        opened: KeywordBlock.prompt-shown;
+        if prompt.mounted: AddPrompt { }
+    }
 }

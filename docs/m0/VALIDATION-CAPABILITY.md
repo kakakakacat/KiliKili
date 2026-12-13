@@ -382,6 +382,11 @@ proto 生成器（`tool/proto-generator`）原先从 `lib/grpc/bilibili/**/*.pbj
 qa::login_panel::captures_keyboard_layouts_when_requested` 输出 Slint 软件渲染截图。
 模拟占区不验证系统键盘通知、设备输入法或原生动画；这些仍按 SL32 在目标平台验收。
 
+消息模块（#847）在 `app-slint/` 下运行
+`KK_MESSAGE_SNAPSHOT_DIR=<已有目录> cargo test --lib qa::messages::capture_messages_when_requested`，
+可用本地样例和软件渲染器输出浅深色 12 页、会话菜单及宽屏聊天截图。截图不调用联网接口，
+不能验证服务端读写、真实头像和系统键盘。未设置输出目录时跳过截图。
+
 搜索结果浮层（#831）可用 `KK_PAGE=4 KK_SEARCH=词 KK_SEARCH_FILTERS=1`
 配合 `KK_SNAPSHOT` 捕获 Slint 实际画面。它只能证明该次窗口尺寸与主题下的静态
 布局；拖动、键盘避让与真机安全区仍需人工验收。

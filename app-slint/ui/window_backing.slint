@@ -13,8 +13,8 @@ export component WindowBacking inherits Rectangle {
     property <length> bottom: clamp(hole-y + hole-height, top, self.height);
     background: hole ? transparent : fill;
     clip: true;
-    if hole: Rectangle { width: root.width; height: root.top; background: root.fill; }
-    if hole: Rectangle { y: root.bottom; width: root.width; height: root.height - self.y; background: root.fill; }
-    if hole: Rectangle { y: root.top; width: root.left; height: root.bottom - root.top; background: root.fill; }
+    if hole: Rectangle { x: 0px; y: 0px; width: root.width; height: root.top; background: root.fill; }
+    if hole: Rectangle { x: 0px; y: root.bottom; width: root.width; height: root.height - self.y; background: root.fill; }
+    if hole: Rectangle { x: 0px; y: root.top; width: root.left; height: root.bottom - root.top; background: root.fill; }
     if hole: Rectangle { x: root.right; y: root.top; width: root.width - self.x; height: root.bottom - root.top; background: root.fill; }
 }

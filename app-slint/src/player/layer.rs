@@ -422,3 +422,21 @@ pub(super) fn failed(c: &mut Core) {
         app.global::<Player>().set_frame(slint::Image::default());
     }
 }
+
+/// 宿主截图入口先撤掉洞；随后 take_snapshot 的渲染回调会取最新共享缓冲。
+/// 截图是同步的，恢复图层的稳定计时只会在截图返回后继续派发。
+pub(super) fn prepare_snapshot(c: &mut Core) {
+    let Some(app) = c.app.upgrade() else {
+        return;
+    };
+    let Some(t) = c.thread.as_mut() else {
+        return;
+    };
+    if t.target.take().is_some() {
+        t.handle.set_layer(None);
+    }
+    t.hole = false;
+    app.global::<Player>().set_hole(false);
+    t.handle.set_ui_wants_frames(true);
+    rearm(t);
+}

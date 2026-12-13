@@ -209,7 +209,8 @@ EGL / NDK 符号）、`layer.rs`（UI 线程这一侧：图层还是共享缓冲
   关闭播放器也先收尾，再清 PiP 显示层，避免旧帧在清空后又被交回。
 - **出图**：`KK_SCROLL`、`KK_SNAPSHOT`、`KK_PLAYER_PROBE` 与含 probe 的 `KK_PLAY_STEPS`
   固定走共享缓冲。Apple 探针经 Slint Metal 的离屏快照出图，不再声称是 GL 窗口 framebuffer
-  读回；反馈截图在未切到共享缓冲时仍截不到独立图层。原生窗口合成必须看系统截图或实际设备。
+  读回。反馈、卡片与定时截图入口先经 `player::prepare_snapshot` 撤洞，在截图的渲染回调中
+  取最新共享缓冲，随后恢复稳定计时；不直接截系统图层。原生窗口合成必须看系统截图或实际设备。
 
 原生正确性探针：`spikes/apple-render-layer/run.sh`，检查 CGL 像素、Metal 导入、
 显示端持有缓冲时不复用、缓冲池上限和独立显示时钟；不要求开窗口，不采样性能。

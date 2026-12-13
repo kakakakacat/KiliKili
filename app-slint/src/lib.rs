@@ -1159,6 +1159,7 @@ fn schedule_snapshot(app: &AppWindow) {
     }
     slint::Timer::single_shot(Duration::from_millis(ms), move || {
         let Some(app) = weak.upgrade() else { return };
+        player::prepare_snapshot();
         match app.window().take_snapshot() {
             Ok(buf) => {
                 let (w, h) = (buf.width(), buf.height());

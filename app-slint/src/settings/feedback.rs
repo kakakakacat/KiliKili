@@ -108,6 +108,7 @@ pub fn install(app: &AppWindow) {
 /// 打开反馈页。先截下当前页面（进页之后就截不到了）。
 pub fn open() {
     let Some(app) = window() else { return };
+    crate::player::prepare_snapshot();
     let snapshot = app.window().take_snapshot().ok();
     if snapshot.is_none() {
         eprintln!("[feedback] 截取当前页面失败");

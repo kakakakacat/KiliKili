@@ -37,8 +37,8 @@
 //! Apple 在后台无 PiP 时停止 GL；位置不稳、图层未就绪时仍用共享缓冲。
 //! macOS 普通详情页的圆角播放器仍用共享缓冲，全屏走图层。
 //!
-//! 已知差异：图层模式下 `Window::take_snapshot`（反馈截图）截不到视频——视频
-//! 不在 Slint 的帧里。
+//! 宿主截图入口先经 `prepare_snapshot` 切回共享缓冲，再调用 `Window::take_snapshot`。
+//! Apple 探针是 Metal 离屏快照，不是实际窗口的 framebuffer 读回。
 //!
 //! 进来的只有值：mpv 播放器句柄（只读属性）、弹幕这一帧的快照（[`Overlay`]）、
 //! 超分是否挂着放大类着色器。调用方负责 render context 的创建（它的

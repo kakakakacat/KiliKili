@@ -812,6 +812,12 @@ pub fn show_subtitle(index: i32, title: &str, vtt: Option<&str>) {
     });
 }
 
+/// 截图前把系统图层交回 Slint，避免反馈截图或卡片出图缺少视频（ADR-017）。
+pub(crate) fn prepare_snapshot() {
+    #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+    with_core(layer::prepare_snapshot);
+}
+
 /// 别的页面要求停播（离开详情页、换片前）。
 pub fn stop() {
     close();

@@ -19,8 +19,16 @@ slint::slint! {
 }
 #[test]
 fn backing_preserves_alpha_only_inside_the_current_video_rect() {
-    i_slint_backend_testing::init_no_event_loop();
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            mock_time: true,
+            renderer_name: Some("software".into()),
+            ..Default::default()
+        },
+    )))
+    .expect("初始化软件测试后端");
     let app = BackingTest::new().expect("建立底色窗口");
+    app.window().set_size(slint::PhysicalSize::new(32, 24));
     app.show().expect("显示测试窗口");
     for (hole, hx, hy) in [
         (false, 8., 6.),
@@ -31,6 +39,7 @@ fn backing_preserves_alpha_only_inside_the_current_video_rect() {
         app.set_hole(hole);
         app.set_hx(hx);
         app.set_hy(hy);
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(30));
         let pixels = app.window().take_snapshot().expect("截取底色");
         for y in 0..pixels.height() {
             for x in 0..pixels.width() {

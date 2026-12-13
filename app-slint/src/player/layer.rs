@@ -47,11 +47,21 @@ pub(super) struct Geometry {
     allowed: bool,
 }
 
+/// 保留原始逻辑坐标，跨显示器变更缩放时重新换算，不能从已取整像素反推。
+#[derive(Clone, Copy)]
+struct Layout {
+    rect: [f32; 4],
+    surface: [f32; 2],
+    allowed: bool,
+}
+
 pub(super) struct ThreadVideo {
     pub handle: Handle,
     /// Slint 的 GL 上下文在时才有（`RenderingSetup` 建、`RenderingTeardown` 删）。
     pub importer: Option<Importer>,
     geometry: Option<Geometry>,
+    layout: Option<Layout>,
+    scale: f32,
     /// 第 [`Self::seq`] 次图层请求时的位置；位置一变就清掉。
     target: Option<Geometry>,
     seq: u64,
@@ -76,6 +86,8 @@ pub(super) fn spawn(setting: player_interp::Setting) -> Option<ThreadVideo> {
                 handle,
                 importer: None,
                 geometry: None,
+                layout: None,
+                scale: 1.0,
                 target: None,
                 seq: 0,
                 hole: false,
@@ -113,6 +125,13 @@ pub(super) fn geometry(c: &mut Core, rect: [f32; 4], surface: [f32; 2], allowed:
     let Some(app) = c.app.upgrade() else { return };
     let scale = app.window().scale_factor();
     let Some(t) = c.thread.as_mut() else { return };
+    t.layout = Some(Layout {
+        rect,
+        surface,
+        allowed,
+    });
+    let scale_changed = t.scale != scale;
+    t.scale = scale;
     let px = |v: f32| (v * scale).round() as i32;
     let edges = |x: f32, y: f32, w: f32, h: f32| {
         let (x0, y0) = (px(x), px(y));
@@ -123,7 +142,7 @@ pub(super) fn geometry(c: &mut Core, rect: [f32; 4], surface: [f32; 2], allowed:
         surface: edges(rect[0], surface[0], rect[2], surface[1]),
         allowed,
     };
-    if t.geometry == Some(g) {
+    if t.geometry == Some(g) && !scale_changed {
         return;
     }
     t.geometry = Some(g);
@@ -131,6 +150,19 @@ pub(super) fn geometry(c: &mut Core, rect: [f32; 4], surface: [f32; 2], allowed:
         t.handle.set_layer(None);
     }
     rearm(t);
+}
+
+fn rescale(c: &mut Core, scale: f32) {
+    let layout = c
+        .thread
+        .as_ref()
+        .filter(|t| t.scale != scale)
+        .and_then(|t| t.layout);
+    if let Some(layout) = layout {
+        // 缩放变化未必改变 Slint 逻辑布局，不会再次触发 geometry 回调；当帧先
+        // 回共享缓冲，重新稳定后按新缩放设置系统层，避免跨屏时位置或裁切翻倍。
+        geometry(c, layout.rect, layout.surface, layout.allowed);
+    }
 }
 
 fn rearm(t: &mut ThreadVideo) {
@@ -203,6 +235,7 @@ pub(super) fn close(c: &mut Core) {
     t.handle.suspend(true);
     t.timer.stop();
     t.geometry = None;
+    t.layout = None;
     if t.target.take().is_some() {
         t.handle.set_layer(None);
     }
@@ -220,8 +253,9 @@ pub(super) fn sync_inputs(c: &mut Core) {
     #[cfg(target_os = "ios")]
     super::pip_timeline(c);
     let Some(app) = c.app.upgrade() else { return };
-    let Some(t) = c.thread.as_mut() else { return };
     let scale = app.window().scale_factor();
+    rescale(c, scale);
+    let Some(t) = c.thread.as_mut() else { return };
     let p = app.global::<Player>();
     #[cfg(target_os = "ios")]
     if t.handle.render_ready() {
@@ -275,6 +309,7 @@ pub(super) fn teardown(c: &mut Core) {
 
 /// `BeforeRendering`：定这一帧挖不挖洞；不挖就拿共享缓冲里最新的一帧。
 pub(super) fn before_rendering(c: &mut Core, app: &AppWindow) -> Option<slint::Image> {
+    rescale(c, app.window().scale_factor());
     let t = c.thread.as_mut()?;
     t.handle.redraw_taken();
     let hole = t.target.is_some() && t.target == t.geometry && t.handle.layer_ready(t.seq);

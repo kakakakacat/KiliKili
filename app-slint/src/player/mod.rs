@@ -2294,6 +2294,7 @@ fn schedule_apple_probe(weak: &slint::Weak<AppWindow>) {
         let Some(app) = weak.upgrade() else {
             return;
         };
+        prepare_snapshot();
         match app.window().take_snapshot() {
             Ok(pixels) => {
                 let result = image::RgbaImage::from_raw(

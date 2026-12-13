@@ -116,7 +116,11 @@ fn force_buffer() -> bool {
     std::env::var_os("KK_PLAYER_PROBE").is_some()
         || std::env::var_os("KK_SCROLL").is_some()
         || std::env::var_os("KK_SNAPSHOT").is_some()
-        || std::env::var("KK_PLAY_STEPS").is_ok_and(|v| v.contains(":probe="))
+        || std::env::var("KK_PLAY_STEPS").is_ok_and(|v| {
+            super::steps::parse(&v)
+                .iter()
+                .any(|(_, step)| matches!(step, super::steps::Step::Probe(_)))
+        })
 }
 
 /// `Player.layer-geometry`：播放区的逻辑位置 `(x, y, 宽, 高)`、视频纹理的竖直

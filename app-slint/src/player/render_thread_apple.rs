@@ -73,6 +73,7 @@ struct Shared {
     ui_wants_frames: AtomicBool,
     redraw_pending: AtomicBool,
     layer_pending: AtomicBool,
+    layer_enabled: AtomicBool,
 }
 impl Shared {
     fn wake(&self) {
@@ -111,6 +112,7 @@ impl Handle {
             ui_wants_frames: AtomicBool::new(true),
             redraw_pending: AtomicBool::new(false),
             layer_pending: AtomicBool::new(false),
+            layer_enabled: AtomicBool::new(false),
         });
         SHARED
             .set(Arc::clone(&shared))
@@ -194,6 +196,9 @@ impl Handle {
         self.shared.render_ready.load(Ordering::Acquire)
     }
     pub fn set_layer(&mut self, target: Option<LayerTarget>) {
+        self.shared
+            .layer_enabled
+            .store(target.is_some(), Ordering::Release);
         self.shared
             .layer_pending
             .store(target.is_some(), Ordering::Release);
@@ -448,7 +453,11 @@ fn run(
             });
             if let Some(frame) = frame {
                 // SAFETY: frame 保有有效的 CVPixelBuffer，原生显示端自行 retain。
-                unsafe { native::kk_apple_present(frame.0 as *mut c_void) };
+                if state.shared.layer_enabled.load(Ordering::Acquire) {
+                    unsafe { native::kk_apple_present(frame.0 as *mut c_void) };
+                }
+                // 共享缓冲期间不再给独立层排队；保留它的最后一帧，等 Slint 的
+                // 不透明帧盖上去，避免过早隐藏旧输出造成切换空白。
                 #[cfg(target_os = "ios")]
                 if state.inputs.is_some_and(|i| i.pip_ready) {
                     // SAFETY: UI 线程先建好 PiP 显示层；这里只交帧，不碰 UIKit。

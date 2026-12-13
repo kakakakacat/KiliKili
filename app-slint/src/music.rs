@@ -638,6 +638,7 @@ fn videos_loaded(generation: u64, result: Result<Vec<BgmRecommend>, DomainError>
                     badge: SharedString::default(),
                     corner: SharedString::default(),
                     corner_error: false,
+                    glow: Default::default(),
                     cover: s
                         .covers
                         .cached(&cover_url)

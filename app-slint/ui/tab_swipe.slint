@@ -27,7 +27,8 @@ export struct SwipeZone { left: length, top: length, right: length, bottom: leng
 
 export global SwipeZones {
     // 槽位由使用处约定，详情页见 detail_page.slint 的 `strip-zone`。
-    in-out property <[SwipeZone]> zones: [{ }, { }, { }, { }, { }, { }];
+    in-out property <[SwipeZone]> zones: [{ }, { }, { }, { }, { }, { }, { }];
+    out property <int> banner: 6;
     public function put(slot: int, x: length, y: length, w: length, h: length) {
         if slot >= 0 && slot < zones.length {
             zones[slot] = { left: x, top: y, right: x + w, bottom: y + h };
@@ -51,6 +52,11 @@ export component TabPager inherits SwipeGestureHandler {
     // `handle-swipe-*`，所以按按下点判就够。
     pure callback yields(length, length) -> bool;
 
+    // 内层轮播需要从第一次移动起就跟手，等待按下事件向子列表传递会漏掉短甩。
+    pure callback routes-drag(length, length) -> bool;
+    callback drag-strip(length);
+    callback release-strip(bool);
+    private property <bool> routing;
     enabled: available && count > 1;
     private property <bool> vertical-lock;
     private property <bool> on-strip: yields(self.absolute-position.x + self.pressed-position.x, self.absolute-position.y + self.pressed-position.y);
@@ -116,6 +122,13 @@ export component TabPager inherits SwipeGestureHandler {
     moved => {
         let dx = self.current-position.x - self.pressed-position.x;
         let dy = self.current-position.y - self.pressed-position.y;
+        if !accepted && self.swiping && (routing || routes-drag(self.absolute-position.x + self.pressed-position.x, self.absolute-position.y + self.pressed-position.y)) {
+            routing = true;
+            if abs(dx) > abs(dy) {
+                drag-strip(-dx);
+            }
+            return;
+        }
         if !accepted && self.swiping && abs(dx) >= TabSwipeSettings.threshold && abs(dx) > 3 * abs(dy) {
             accepted = true;
             last-x = self.current-position.x;
@@ -133,6 +146,10 @@ export component TabPager inherits SwipeGestureHandler {
     }
 
     swiped => {
+        if routing {
+            routing = false;
+            release-strip(false);
+        }
         if accepted && self.width > 0px {
             let dx = bounded(self.current-position.x - self.pressed-position.x) / self.width;
             let threshold = max(0.2, TabSwipeSettings.threshold / self.width);
@@ -151,6 +168,10 @@ export component TabPager inherits SwipeGestureHandler {
     }
 
     cancelled => {
+        if routing {
+            routing = false;
+            release-strip(true);
+        }
         if accepted && self.width > 0px {
             root.settle(bounded(self.current-position.x - self.pressed-position.x) / self.width, 0);
         }

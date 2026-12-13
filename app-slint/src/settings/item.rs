@@ -35,7 +35,7 @@ pub enum Kind {
         labels: &'static [&'static str],
     },
     /// 单选对话框（基线 `SelectDialog`）：存整数，选项是（值, 名字）。`read`
-    /// 有值时当前值按它算（存的值要经规则换算的，如推荐来源的旧键回退）。
+    /// 有值时当前值按它算（存的值要经规则换算的，如视频清晰度上限）。
     Select {
         key: &'static str,
         dialog_title: &'static str,

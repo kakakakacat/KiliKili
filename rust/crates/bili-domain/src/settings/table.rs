@@ -259,9 +259,6 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("enableBackgroundPlay", true),
     b("continuePlayInBackground", false),
     // ---------------------------------------------------------------- 推荐
-    b("appRcmd", true),
-    // -1 = 没选过，按 appRcmd 映射（见 `Settings::rcmd_source`）。
-    i("rcmdSource", -1).with(IntRange { min: -1, max: 2 }),
     b("enableSaveLastData", true),
     i("minDurationForRcmd", 0).with(CUSTOM_INT),
     i("minPlayForRcmd", 0).with(CUSTOM_INT),

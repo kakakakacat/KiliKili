@@ -39,6 +39,7 @@ export struct VideoCard {
     corner: string,
     corner-error: bool,
     cover: image,
+    glow: color,
     // 封面地址（已套缩略图规则）。Rust 用它认领异步解码回来的图：刷新之后
     // 同一行可能已经换成别的视频，按地址比对才不会把旧图贴到新卡片上。
     cover-url: string,
@@ -524,11 +525,13 @@ export component ShelfCard inherits Rectangle {
     }
 }
 
-// 首页首条大卡（#769，概念稿 home-player.jpg）：推荐列表的第一条占满一整行，
+// 首页轮播单页（#769、#845），
 // 封面铺满整卡、底部压一层渐变，标题与「UP 主 · n播放」写在封面上。手机按
-// 16:10，桌面压成横幅（宽 : 高约 4 : 1、最高 320，封面按 cover 裁）。点按、⋮ 与
+// 16:10，桌面压成横幅（21:9、高度受视口限制，封面按 cover 裁）。点按、⋮ 与
 // `ShelfCard` 同一套；只改摆法，不改去处。
 export component HeroCard inherits Rectangle {
+    in property <bool> interactive: true;
+    in property <length> dot-reserve;
     in property <VideoCard> item;
     in property <bool> skeleton;
     in property <bool> compact: true;
@@ -608,7 +611,7 @@ export component HeroCard inherits Rectangle {
     if !root.skeleton: VerticalLayout {
         x: root.inset;
         width: parent.width - 2 * root.inset - (root.item.duration != "" ? dur-chip.width + 12px : 0px);
-        y: parent.height - self.height - root.inset;
+        y: parent.height - self.height - root.inset - root.dot-reserve;
         height: self.preferred-height;
         spacing: 4px;
         Text {
@@ -632,7 +635,7 @@ export component HeroCard inherits Rectangle {
     dur-chip := Rectangle {
         visible: !root.skeleton && root.item.duration != "";
         x: parent.width - self.width - root.inset;
-        y: parent.height - self.height - root.inset;
+        y: parent.height - self.height - root.inset - root.dot-reserve;
         width: max(44px, dur.preferred-width + 14px);
         height: 22px;
         border-radius: 11px;
@@ -647,7 +650,7 @@ export component HeroCard inherits Rectangle {
     }
 
     touch := TouchArea {
-        enabled: !root.skeleton;
+        enabled: !root.skeleton && root.interactive;
         mouse-cursor: root.item.bvid != "" || root.tappable ? pointer : default;
         clicked => {
             if root.item.bvid != "" {

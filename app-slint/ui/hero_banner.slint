@@ -1,0 +1,141 @@
+import { HeroCard, VideoCard } from "cover_card.slint";
+import { Design, Motion } from "design.slint";
+import { SwipeZones } from "tab_swipe.slint";
+
+// 首页只挂一条轮播。手势在外层 TabPager 分发，避免嵌套的按下延迟吞掉短甩。
+export global BannerMotion {
+    in-out property <float> position;
+    private property <float> origin;
+    out property <bool> dragging;
+    in-out property <bool> paused;
+    in-out property <float> remaining: 1;
+    private property <float> velocity;
+    private property <length> last-x;
+    private property <duration> last-time;
+    in-out property <bool> forward: true;
+    in-out property <float> displayed;
+
+    public function drag(dx: length) {
+        let zone = SwipeZones.zones[SwipeZones.banner];
+        let width = zone.right - zone.left;
+        let now = animation-tick();
+        if width > 0px {
+            if !dragging {
+                origin = displayed;
+                dragging = true;
+                last-x = dx;
+                last-time = now;
+                velocity = 0;
+            }
+            if now > last-time {
+                velocity = (dx - last-x) / width / ((now - last-time) / 1ms);
+                last-x = dx;
+                last-time = now;
+            }
+            forward = dx >= 0px;
+            position = origin + clamp(dx / width, -1, 1);
+        }
+    }
+    public function release(cancel: bool) {
+        if dragging {
+            let projection = animation-tick() - last-time < 90ms ? velocity * 160 : 0;
+            let dest = cancel ? round(origin) : clamp(round(position + projection), floor(position), ceil(position));
+            remaining = abs(dest - position);
+            dragging = false;
+            paused = true;
+            position = dest;
+        }
+    }
+}
+
+// 两个相邻页共用连续页坐标，只在取模型下标时回绕，首尾切换也只走一页。
+export component HeroBanner inherits Rectangle {
+    in property <[VideoCard]> items;
+    in property <int> count;
+    in property <bool> compact;
+    in property <bool> active;
+
+    private property <length> zone-x: self.absolute-position.x;
+    private property <length> zone-y: self.absolute-position.y;
+    function register-zone() {
+        SwipeZones.put(SwipeZones.banner, zone-x, zone-y, self.width, self.height);
+    }
+    init => { register-zone(); }
+    changed zone-x => { register-zone(); }
+    changed zone-y => { register-zone(); }
+    changed width => { register-zone(); }
+    changed height => { register-zone(); }
+
+    private property <float> position: BannerMotion.position;
+    animate position { duration: BannerMotion.dragging ? 0ms : Motion.settle(BannerMotion.remaining); easing: Motion.enter-ease; }
+    changed position => { BannerMotion.displayed = position; }
+    private property <bool> forward: BannerMotion.forward;
+    Timer {
+        running: root.active && root.count > 1 && !BannerMotion.dragging;
+        interval: BannerMotion.paused ? Motion.banner-resume : Motion.banner-interval;
+        triggered => {
+            BannerMotion.paused = false;
+            BannerMotion.forward = true;
+            BannerMotion.remaining = 1;
+            BannerMotion.position = round(BannerMotion.position) + 1;
+        }
+    }
+
+    pure function wrap(page: int) -> int {
+        let n = max(1, count);
+        return mod(mod(page, n) + n, n);
+    }
+    private property <float> t: position - floor(position);
+    private property <int> left: wrap(floor(position));
+    private property <int> right: wrap(floor(position) + 1);
+    private property <length> dot: min(self.width, self.height) / 45;
+
+    Rectangle {
+        border-radius: Design.media-radius;
+        clip: true;
+        for layer in root.t > 0 ? 2 : 1: HeroCard {
+            property <float> distance: layer == 0 ? root.t : 1 - root.t;
+            item: root.items[layer == 0 ? root.left : root.right];
+            compact: root.compact;
+            interactive: layer == 0 ? root.t < 0.5 : root.t >= 0.5;
+            dot-reserve: root.count > 1 ? 2 * root.dot : 0px;
+            width: parent.width;
+            height: parent.height;
+            x: Design.reduce-motion ? (layer - root.t) * self.width : 0px;
+            opacity: Design.reduce-motion ? 1 : 1 - distance;
+            transform-scale-x: Design.reduce-motion ? 1 : 1 + 0.05 * distance;
+            transform-scale-y: self.transform-scale-x;
+        }
+
+        // 固定散布，拖动反向时按原轨迹返回，静止时不创建粒子。
+        if !Design.reduce-motion && root.t > 0: Rectangle {
+            property <float> progress: root.forward ? root.t : 1 - root.t;
+            opacity: sin(180deg * progress);
+            for i in 18: Rectangle {
+                width: root.dot * (0.45 + mod(i * 7, 11) / 14);
+                height: self.width;
+                border-radius: self.width / 2;
+                x: parent.width * ((mod(i * 7, 18) + 0.5) / 18 + 0.04 * sin(i * 53deg) * progress);
+                y: parent.height * (0.35 + mod(i * 13, 19) / 30 - (0.16 + mod(i, 5) / 25) * progress);
+                background: white;
+                drop-shadow-color: root.items[root.forward ? root.right : root.left].glow;
+                drop-shadow-blur: self.width * 2;
+            }
+        }
+
+        if root.count > 1: HorizontalLayout {
+            width: self.preferred-width;
+            height: root.dot;
+            x: (parent.width - self.width) / 2;
+            y: parent.height - 2.5 * root.dot;
+            spacing: root.dot;
+            for i in root.count: Rectangle {
+                property <float> weight: i == root.left ? 1 - root.t : i == root.right ? root.t : 0;
+                width: root.dot * (1 + 2 * weight);
+                border-radius: root.dot / 2;
+                background: white;
+                opacity: 0.45 + 0.55 * weight;
+            }
+        }
+    }
+}

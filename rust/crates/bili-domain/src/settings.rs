@@ -21,7 +21,7 @@
 //!
 //! 设置页是按表逐项渲染的，导出 / 导入 / 恢复默认也是按表整份走；做成上百个
 //! 字段的结构体，这几件事都得再按键写一遍分派。按键取值 + typed 访问器 +
-//! 少数带规则的专用访问器（[`Settings::rcmd_source`] 这类），改一项只动表里
+//! 少数带规则的专用访问器，改一项只动表里
 //! 一行。
 
 pub mod control;
@@ -42,7 +42,6 @@ use crate::player_gesture::GesturePrefs;
 use crate::reply_filter::ReplyFilterSettings;
 use crate::sponsor_block::skip::{SkipMode, SkipRules};
 use crate::video_feed::FeedFilterSettings;
-use crate::video_rcmd::RcmdSource;
 
 /// 宿主代码里用到的键。只收 Rust 侧要按名字取的那些；完整列表见表本身。
 pub mod keys {
@@ -607,19 +606,6 @@ impl Settings {
 
     // ------------------------------------------------------ 带规则的访问器
 
-    /// 推荐来源（基线 `Pref.rcmdSource`）：新键有效就用，否则按旧的
-    /// `appRcmd` 布尔映射（App / Web）。
-    #[must_use]
-    pub fn rcmd_source(&self) -> RcmdSource {
-        match self.int("rcmdSource") {
-            0 => RcmdSource::App,
-            1 => RcmdSource::Web,
-            2 => RcmdSource::Desktop,
-            _ if self.bool("appRcmd") => RcmdSource::App,
-            _ => RcmdSource::Web,
-        }
-    }
-
     /// 评论折叠行数（基线 `Pref.replyLengthLimit`）：≤ 0 表示不折叠。
     #[must_use]
     pub fn reply_length_limit(&self) -> Option<i64> {
@@ -1005,12 +991,6 @@ mod tests {
     #[test]
     fn rules_with_special_reads() {
         let mut s = Settings::new(desktop());
-        assert_eq!(s.rcmd_source(), RcmdSource::App);
-        s.set("appRcmd", false).unwrap();
-        assert_eq!(s.rcmd_source(), RcmdSource::Web);
-        s.set("rcmdSource", 2_i64).unwrap();
-        assert_eq!(s.rcmd_source(), RcmdSource::Desktop);
-
         assert_eq!(s.reply_length_limit(), Some(6));
         s.set("replyLengthLimit", 0_i64).unwrap();
         assert_eq!(s.reply_length_limit(), None);

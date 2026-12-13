@@ -1,0 +1,202 @@
+{
+  "issue": 847,
+  "status": "待所有者确认，仅设计",
+  "approved": "design/ui/DESIGN.md 的视觉方向",
+  "reference": "design/ui/references/concepts/messages-847/index.html",
+  "measured": {
+    "renderer": "Firefox 157 Linux，浏览器概念稿，非 Slint 基准",
+    "viewport": [
+      "360×800",
+      "393×852",
+      "430×932",
+      "834×1194",
+      "852×393",
+      "1280×800",
+      "1920×1080"
+    ],
+    "scale": 1,
+    "boards": [
+      "light.png",
+      "dark.png",
+      "key.png",
+      "landscape.png",
+      "desktop.png"
+    ]
+  },
+  "assets": {
+    "icons": "index.html 内联 lucide-static@0.468.0/icons/{name}.svg，ISC / MIT 授权全文随文件",
+    "fixtures": "index.html 的 face()、scene() 为本稿原创 SVG，昵称及内容虚构。真实头像居中裁圆，视频封面 16:10。"
+  },
+  "inherited": "现有导航、返回栈、加载、重试、登录、空态、未读分界、菜单权限及发送规则以 Slint / Rust 为准。",
+  "token": "app-slint/ui/design.slint 的 Design.canvas、glass-surface、glass-edge、glass-shadow、glass-radius、text-primary、text-secondary、soft-accent、accent、content-gap、page-title、compact、reduce-motion。皮肤覆盖语义色，轻量模式改用 panel。",
+  "derived": {
+    "布局": "安全区内可容纳侧栏和正文时分栏，侧栏约占 32%。窄屏单列。头像与时间保留，摘要先省略。",
+    "气泡": "宽度取内容与正文可用宽度 74% 的较小值，宽屏降到 65%。",
+    "层级": "底色、滚动内容、顶栏和输入栏、遮罩、锚定菜单或居中确认框。菜单约束在安全区内。"
+  },
+  "inferred": {
+    "illustration": "示意尺寸、字重、行高、色值、透明度、投影、图标和断点见 index.html 的 style 与 .dark。中文跟随系统。桌面分栏及未读文字改为带无障碍标签的徽标均待确认。",
+    "accessibility": "焦点可见，Tab 循序移动，Enter 激活，Esc 先关弹层并还原焦点。未读、静音、选中和开关提供语义标签，触控目标至少 44 逻辑像素。",
+    "motion": {
+      "全局": "入场 240ms cubic-bezier(.2,0,0,1)，离场反向 170ms ease-out。中断从当前进度反向。减少动态直接定位，降级仅淡化。",
+      "路由": "点击进入时由末端滑入，返回反向。桌面正文轻移淡入。非系统边缘返回跟手 1:1，释放按位置与速度投影过半完成，否则复位。",
+      "菜单": "长按或右键，锚点缩放 .92→1，透明度 0→1。点外部或返回淡出。",
+      "对话框": "添加、删除、举报或确认时遮罩与卡片同步淡入，缩放 .96→1，取消或完成反向。",
+      "表情": "点击图标从下方滑入，再次点击或返回收起。",
+      "开关及发送": "状态变化 110ms 颜色交叉淡化，开关滑块随状态移动。"
+    }
+  },
+  "limits": "静态样例与局部交互。外部导航、系统选择器、举报、联网、权限、完整手势与动效为实施说明，未连接真实服务。",
+  "pages": [
+    {
+      "id": 0,
+      "title": "消息中心",
+      "source": "app-slint/ui/whisper_page.slint",
+      "preview": "index.html?p=0",
+      "inferred": "四入口等分。置顶跟随昵称，免打扰、未读点或数字位于摘要末端。长按或右键显示会话操作，删除二次确认。",
+      "icons": [
+        "chevron-left",
+        "contact-round",
+        "ellipsis",
+        "message-circle-reply",
+        "at-sign",
+        "thumbs-up",
+        "bell",
+        "pin",
+        "bell-off",
+        "check-check",
+        "trash-2"
+      ]
+    },
+    {
+      "id": 1,
+      "title": "二级会话列表",
+      "source": "app-slint/ui/whisper_page.slint",
+      "preview": "index.html?p=1",
+      "inferred": "复用会话行，隐藏四入口，标题与菜单跟随服务端类型。",
+      "icons": [
+        "chevron-left",
+        "ellipsis",
+        "bell-off",
+        "pin"
+      ]
+    },
+    {
+      "id": 2,
+      "title": "回复我的",
+      "source": "app-slint/ui/msg_feed_page.slint",
+      "preview": "index.html?p=2",
+      "inferred": "正文优先，原评论置于浅色引用区。",
+      "icons": [
+        "chevron-left",
+        "settings"
+      ]
+    },
+    {
+      "id": 3,
+      "title": "@我的",
+      "source": "app-slint/ui/msg_feed_page.slint",
+      "preview": "index.html?p=3",
+      "inferred": "提及昵称用强调色，与正文连续换行。",
+      "icons": [
+        "chevron-left",
+        "settings"
+      ]
+    },
+    {
+      "id": 4,
+      "title": "收到的赞",
+      "source": "app-slint/ui/msg_like_page.slint",
+      "preview": "index.html?p=4",
+      "inferred": "多人合并时保留人数及内容缩略图。",
+      "icons": [
+        "chevron-left",
+        "settings"
+      ]
+    },
+    {
+      "id": 5,
+      "title": "点赞详情",
+      "source": "app-slint/ui/msg_like_page.slint",
+      "preview": "index.html?p=5",
+      "inferred": "原内容卡在前，随后为点赞人和时间。",
+      "icons": [
+        "chevron-left"
+      ]
+    },
+    {
+      "id": 6,
+      "title": "系统通知",
+      "source": "app-slint/ui/msg_like_page.slint",
+      "preview": "index.html?p=6",
+      "inferred": "独立通知卡，时间靠右，链接单独显示。",
+      "icons": [
+        "chevron-left",
+        "chevron-right"
+      ]
+    },
+    {
+      "id": 7,
+      "title": "私信聊天",
+      "source": "app-slint/ui/whisper_detail.slint",
+      "preview": "index.html?p=7",
+      "inferred": "对方左侧玻璃底，自己右侧浅强调底，头像侧上角收紧。原图等比。输入栏固定在键盘或安全区之上，空白显示图片，可发布时切换发送。不可发送时收起。",
+      "icons": [
+        "chevron-left",
+        "ellipsis",
+        "smile",
+        "image",
+        "arrow-up",
+        "copy",
+        "trash-2"
+      ]
+    },
+    {
+      "id": 8,
+      "title": "聊天设置",
+      "source": "app-slint/ui/whisper_setting.slint",
+      "preview": "index.html?p=8",
+      "inferred": "资料与会话、推送、安全分组。保留各开关的可见条件。",
+      "icons": [
+        "chevron-left",
+        "chevron-right"
+      ]
+    },
+    {
+      "id": 9,
+      "title": "消息设置",
+      "source": "app-slint/ui/msg_setting.slint",
+      "preview": "index.html?p=9",
+      "inferred": "随服务端动态生成开关、选择、跳转与二级页。",
+      "icons": [
+        "chevron-left",
+        "chevron-right",
+        "circle",
+        "circle-check"
+      ]
+    },
+    {
+      "id": 10,
+      "title": "消息屏蔽词",
+      "source": "app-slint/ui/msg_setting.slint",
+      "preview": "index.html?p=10",
+      "inferred": "词条按内容折行，删除需确认，空态保留添加入口。",
+      "icons": [
+        "chevron-left",
+        "x"
+      ]
+    },
+    {
+      "id": 11,
+      "title": "通讯录",
+      "source": "app-slint/ui/contact.slint",
+      "preview": "index.html?p=11",
+      "inferred": "关注列表和粉丝网格分段切换，保留搜索及选人模式。",
+      "icons": [
+        "chevron-left",
+        "search",
+        "chevron-right"
+      ]
+    }
+  ]
+}

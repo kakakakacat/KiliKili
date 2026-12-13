@@ -138,6 +138,7 @@ export { LiveFeedbackGroup } from "live_page.slint";
 // 直播搜索（#574）。
 import { LiveSearchPage } from "live_search.slint";
 export { LiveSearch, LiveSearchUser } from "live_search.slint";
+import { Inbox } from "message_glass.slint";
 import { WhisperPage, WhisperSecPage, WhisperLayer, Whisper } from "whisper_page.slint";
 import { MsgFeedPage, MsgFeedLayer, MsgFeed } from "msg_feed_page.slint";
 export { MsgFeed, MsgFeedRow } from "msg_feed_page.slint";
@@ -484,6 +485,8 @@ export component AppWindow inherits Window {
         }
     }
     // 手机 / 桌面两档（设计规格 v1.0，#700）：窄于 600 用手机参数。
+    property <length> inbox-width: page == 61 && Whisper.selected-peer != "" && Whisper.logged-in
+        ? Inbox.rail(root.content-width) : 0px;
     property <bool> compact: Design.compact(root.width);
     // 外观设置（启动时读取）。平板以触屏设备的最短逻辑边 600 为界。
     in property <bool> use-side-nav;
@@ -1677,7 +1680,9 @@ export component AppWindow inherits Window {
 
             // 消息页与二级会话列表（#553）。
             whisper-page := WhisperPage {
-                visible: page == 52;
+                x: 0;
+                width: root.inbox-width > 0px ? root.inbox-width : parent.width;
+                visible: page == 52 || root.inbox-width > 0px;
                 back => {
                     root.back();
                 }
@@ -1727,6 +1732,8 @@ export component AppWindow inherits Window {
 
             // 私信详情（#556）。
             WhisperDetailPage {
+                x: root.inbox-width;
+                width: parent.width - root.inbox-width;
                 visible: page == 61;
                 back => {
                     root.back();

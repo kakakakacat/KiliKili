@@ -144,6 +144,16 @@ fn push(entry: Entry) {
     });
 }
 
+// 只有从消息中心进入的聊天才有可用的左栏。连续切换会话时仍沿用同一列表；
+// 从个人空间直接进私信或从折叠列表进来，都不能把上一次的主列表带进来。
+fn inbox_peer(stack: &[Entry]) -> Option<i64> {
+    let (Entry::Chat(peer), previous) = stack.split_last()? else {
+        return None;
+    };
+    let source = previous.iter().rev().find(|e| !matches!(e, Entry::Chat(_)));
+    matches!(source, Some(Entry::Page(crate::whisper::PAGE))).then_some(*peer)
+}
+
 fn set_page(p: i32) {
     // 离开详情页就停播，不留声音（#373）。
     if p != VIDEO_PAGE {
@@ -176,6 +186,9 @@ fn set_page(p: i32) {
     crate::web_page::page_shown(p);
     STATE.with_borrow(|s| {
         if let Some(app) = s.as_ref().and_then(|s| s.window.upgrade()) {
+            let selected = s.as_ref().and_then(|state| inbox_peer(&state.stack));
+            app.global::<crate::Whisper>()
+                .set_selected_peer(selected.map(|id| id.to_string()).unwrap_or_default().into());
             app.set_nav_dir(NEXT_DIR.with(|d| d.replace(1)));
             app.set_page(p);
         }
@@ -650,6 +663,20 @@ pub fn at_home() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inbox_rail_tracks_only_chats_from_the_main_list() {
+        use Entry::{Chat, Page, Space};
+        let inbox = Page(crate::whisper::PAGE);
+        assert_eq!(inbox_peer(&[inbox.clone(), Chat(31), Chat(42)]), Some(42));
+        assert_eq!(inbox_peer(&[inbox.clone(), Space(2), Chat(31)]), None);
+        assert_eq!(
+            inbox_peer(&[inbox, Page(crate::whisper::SEC_PAGE), Chat(31)]),
+            None
+        );
+        assert_eq!(inbox_peer(&[Chat(31)]), None);
+        assert_eq!(inbox_peer(&[]), None);
+    }
 
     #[test]
     fn video_entries_map_to_the_detail_page() {

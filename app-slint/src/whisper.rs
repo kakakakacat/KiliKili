@@ -702,6 +702,12 @@ fn thumb(url: Option<&str>) -> String {
 /// 一条会话 → 一行（基线 `WhisperSessionItem`）。
 fn card(s: &ImSession, now: i64, utc_offset: i64) -> SessionCard {
     SessionCard {
+        peer: s
+            .target
+            .talker_uid
+            .map(|id| id.to_string())
+            .unwrap_or_default()
+            .into(),
         name: s.name.as_str().into(),
         name_vip: im_list::name_vip_colored(s),
         face_url: thumb(s.avatar_url.as_deref()).into(),
@@ -947,6 +953,12 @@ fn action_text(a: SessionAction, s: &ImSession) -> SessionMenuItem {
         SessionAction::Delete => ("删除", true),
     };
     SessionMenuItem {
+        icon: match a {
+            SessionAction::TogglePin => 0,
+            SessionAction::MarkRead => 1,
+            SessionAction::ToggleMute => 2,
+            SessionAction::Delete => 3,
+        },
         text: text.into(),
         danger,
     }

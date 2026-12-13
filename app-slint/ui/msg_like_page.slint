@@ -1,3 +1,4 @@
+import { Inbox, MessageButton, MessageBar, MessageSurface, MessageCanvas, MessageColumn, FreshMark, MessageTransition } from "message_glass.slint";
 import { Design } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 收到的赞、点赞详情与系统通知（#555，EPIC #354 模块 8）。照基线
@@ -15,13 +16,10 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // bili_api::msg_text），这里只摆放、把点击交回去。
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { IconButton } from "popular_page.slint";
 import { MenuRow, ConfirmLayer } from "history_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
-import { TopBar } from "follow_page.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ScrollView } from "std-widgets.slint";
-import { FadeIn } from "pop_in.slint";
 
 // 「收到的赞」的一条。
 export struct LikeRow {
@@ -115,7 +113,7 @@ component PressRow inherits Rectangle {
     in property <bool> pressable: true;
     property <bool> armed;
     property <bool> swallow-click;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.has-hover ? Design.hover : transparent;
 
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -169,25 +167,12 @@ component Avatar inherits Rectangle {
     }
 }
 
-component FreshLabel inherits Rectangle {
-    width: fresh-text.preferred-width + 12px;
-    height: 20px;
-    border-radius: 4px;
-    background: Theme.primary-container;
-    fresh-text := Text {
-        text: "本次新消息";
-        font-size: 12px;
-        font-weight: 700;
-        color: Theme.on-secondary-container;
-    }
-}
-
 // 分隔线（基线 Divider：indent 72、endIndent 20）。
 // 位置在使用处给（组件根上访问不到 parent）。
 component Divider inherits Rectangle {
     x: 72px;
     height: 1px;
-    background: #8080801a;
+    background: Inbox.divider;
 }
 
 component LikeItem inherits Rectangle {
@@ -196,7 +181,7 @@ component LikeItem inherits Rectangle {
     callback face-clicked();
     callback long-pressed();
     property <length> head: item.header != "" ? 28px : 0px;
-    property <length> trail: (item.has-image ? 45px : 0px) + (item.notice-off ? 22px : 0px) + (item.has-image || item.notice-off ? 16px : 0px);
+    property <length> trail: (item.has-image ? Inbox.hit * 1.5 : 0px) + (item.notice-off ? 22px : 0px) + (item.has-image || item.notice-off ? 16px : 0px);
     height: head + max(col.preferred-height + 20px, 69px);
 
     if item.header != "": Text {
@@ -282,20 +267,16 @@ component LikeItem inherits Rectangle {
                 // 基线 `maxLines: 2, overflow: ellipsis`（#718）。
                 ellipsis: true;
                 font-size: 14px;
-                text-color: Theme.on-surface-variant;
+                text-color: Design.text-secondary;
                 link => {
                     root.clicked();
                 }
             }
 
-            if item.fresh: HorizontalLayout {
-                alignment: start;
-                FreshLabel { }
-            }
             if item.subtitle != "": Text {
                 text: item.subtitle;
                 font-size: 14px;
-                color: Theme.outline;
+                color: Design.text-secondary;
                 wrap: word-wrap;
                 overflow: elide;
                 max-height: 3 * 21px;
@@ -303,16 +284,17 @@ component LikeItem inherits Rectangle {
             Text {
                 text: item.time;
                 font-size: 13px;
-                color: Theme.outline;
+                color: Design.text-secondary;
             }
+            if item.fresh: FreshMark { }
         }
 
         if item.has-image: Rectangle {
             x: root.width - 16px - (item.notice-off ? 22px : 0px) - self.width;
             y: (parent.height - self.height) / 2;
-            width: 45px;
-            height: 45px;
-            border-radius: 8px;
+            width: Inbox.hit * 1.5;
+            height: self.width * Design.cover-aspect;
+            border-radius: Design.cover-radius;
             clip: true;
             background: Theme.surface-container-highest;
             Image {
@@ -328,7 +310,7 @@ component LikeItem inherits Rectangle {
             width: 18px;
             height: 18px;
             source: @image-url("icons/notifications_off.svg");
-            colorize: Theme.outline;
+            colorize: Design.text-secondary;
         }
 
         Divider {
@@ -376,14 +358,14 @@ component LikeUserItem inherits Rectangle {
                     text: " 赞了我";
                     font-size: 13px;
                     vertical-alignment: center;
-                    color: Theme.on-surface-variant;
+                    color: Design.text-secondary;
                 }
             }
 
             Text {
                 text: item.time;
                 font-size: 13px;
-                color: Theme.outline;
+                color: Design.text-secondary;
             }
         }
 
@@ -394,11 +376,11 @@ component LikeUserItem inherits Rectangle {
     }
 }
 
-component SysMsgItem inherits Rectangle {
+component SysMsgItem inherits MessageSurface {
     in property <SysMsgRow> item;
     callback long-pressed();
     callback link(string);
-    height: col.preferred-height + 20px;
+    height: col.preferred-height + 2 * Inbox.gutter;
     PressRow {
         clicked => { }
         long-pressed => {
@@ -406,25 +388,22 @@ component SysMsgItem inherits Rectangle {
         }
         col := VerticalLayout {
             x: 16px;
-            y: 10px;
+            y: Inbox.gutter;
             width: root.width - 36px;
             height: self.preferred-height;
-            spacing: 4px;
+            spacing: Inbox.gutter / 2;
             Text {
                 text: item.title;
+                font-weight: 600;
                 font-size: 16px;
-                color: Theme.on-surface;
+                color: Design.text-primary;
                 wrap: word-wrap;
             }
 
-            if item.fresh: HorizontalLayout {
-                alignment: start;
-                FreshLabel { }
-            }
             ReplyText {
                 spans: item.content;
                 font-size: 14px;
-                text-color: Theme.on-surface;
+                text-color: Design.text-secondary;
                 link(l) => {
                     root.link(l);
                 }
@@ -434,14 +413,10 @@ component SysMsgItem inherits Rectangle {
                 text: item.time;
                 horizontal-alignment: right;
                 font-size: 13px;
-                color: Theme.outline;
+                color: Design.text-secondary;
                 overflow: elide;
             }
-        }
-
-        Divider {
-            y: parent.height - 1px;
-            width: parent.width - 92px;
+            if item.fresh: FreshMark { }
         }
     }
 }
@@ -557,26 +532,26 @@ component ListShell inherits PullToRefresh {
     }
 }
 
-export component LikeMePage inherits Rectangle {
+export component LikeMePage inherits MessageCanvas {
     callback back();
-    background: Theme.surface;
-
-    VerticalLayout {
-        TopBar {
+    MessageColumn {
+        MessageBar {
             title: "收到的赞";
             back => {
                 root.back();
             }
-            IconButton {
+            MessageButton {
                 y: (parent.height - self.height) / 2;
+                label: "刷新";
                 icon: @image-url("icons/refresh.svg");
                 clicked => {
                     MsgLike.refresh(0);
                 }
             }
-            IconButton {
+            MessageButton {
                 y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/settings.svg");
+                label: "消息设置";
+                icon: @image-url("icons/dm_gear.svg");
                 clicked => {
                     MsgLike.settings();
                 }
@@ -597,6 +572,10 @@ export component LikeMePage inherits Rectangle {
                 footer-error: MsgLike.footer-error;
                 scroll-token: MsgLike.scroll-token;
                 list-height: col.preferred-height;
+                MessageSurface {
+                    width: body.width;
+                    height: col.preferred-height;
+                }
                 col := VerticalLayout {
                     x: 0;
                     y: 0;
@@ -620,18 +599,17 @@ export component LikeMePage inherits Rectangle {
     }
 }
 
-export component LikeDetailPage inherits Rectangle {
+export component LikeDetailPage inherits MessageCanvas {
     callback back();
-    background: Theme.surface;
-
-    VerticalLayout {
-        TopBar {
+    MessageColumn {
+        MessageBar {
             title: "点赞详情";
             back => {
                 root.back();
             }
-            IconButton {
+            MessageButton {
                 y: (parent.height - self.height) / 2;
+                label: "刷新";
                 icon: @image-url("icons/refresh.svg");
                 clicked => {
                     MsgLike.refresh(1);
@@ -654,6 +632,10 @@ export component LikeDetailPage inherits Rectangle {
                 footer-error: MsgLike.detail-footer-error;
                 scroll-token: MsgLike.detail-scroll-token;
                 list-height: col.preferred-height;
+                MessageSurface {
+                    width: body.width;
+                    height: col.preferred-height;
+                }
                 col := VerticalLayout {
                     x: 0;
                     y: 0;
@@ -661,7 +643,8 @@ export component LikeDetailPage inherits Rectangle {
                     height: self.preferred-height;
                     if MsgLike.detail-card != "": Rectangle {
                         height: card-text.preferred-height + 32px;
-                        background: card-touch.has-hover ? Theme.hover-fill : transparent;
+                        background: card-touch.has-hover ? Design.hover : Inbox.tint;
+                        border-radius: Design.glass-radius;
                         card-touch := TouchArea {
                             mouse-cursor: pointer;
                             clicked => {
@@ -674,14 +657,14 @@ export component LikeDetailPage inherits Rectangle {
                             width: parent.width - 40px;
                             text: MsgLike.detail-card;
                             font-size: 16px;
-                            color: Theme.on-surface;
+                            color: Design.text-primary;
                             wrap: word-wrap;
                         }
 
                         Rectangle {
                             y: parent.height - 1px;
                             height: 1px;
-                            background: #8080801a;
+                            background: Inbox.divider;
                         }
                     }
                     for item[i] in MsgLike.detail-items: LikeUserItem {
@@ -696,18 +679,17 @@ export component LikeDetailPage inherits Rectangle {
     }
 }
 
-export component SysMsgPage inherits Rectangle {
+export component SysMsgPage inherits MessageCanvas {
     callback back();
-    background: Theme.surface;
-
-    VerticalLayout {
-        TopBar {
+    MessageColumn {
+        MessageBar {
             title: "系统通知";
             back => {
                 root.back();
             }
-            IconButton {
+            MessageButton {
                 y: (parent.height - self.height) / 2;
+                label: "刷新";
                 icon: @image-url("icons/refresh.svg");
                 clicked => {
                     MsgLike.refresh(2);
@@ -734,6 +716,7 @@ export component SysMsgPage inherits Rectangle {
                     y: 0;
                     width: body.width;
                     height: self.preferred-height;
+                    spacing: Inbox.gutter;
                     for item[i] in MsgLike.sys-items: SysMsgItem {
                         item: item;
                         long-pressed => {
@@ -751,50 +734,57 @@ export component SysMsgPage inherits Rectangle {
 
 // 长按菜单与确认框（基线 SimpleDialog / showConfirmDialog），挂在 app 根上。
 export component MsgLikeLayer inherits Rectangle {
-    if MsgLike.menu-items.length > 0: FadeIn {
-        background: #00000052;
-        TouchArea {
-            clicked => {
-                MsgLike.menu-close();
+    like-menu := MessageTransition {
+        opened: MsgLike.menu-items.length > 0;
+        menu: true;
+        if like-menu.mounted: Rectangle {
+            background: #00000052;
+            TouchArea {
+                clicked => {
+                    MsgLike.menu-close();
+                }
             }
-        }
 
-        Rectangle {
-            width: min(root.width - 48px, 280px);
-            height: box.preferred-height;
-            border-radius: 24px;
-            // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
-            background: Design.glass-dialog;
-            border-width: 1px;
-            border-color: Design.glass-edge;
-            drop-shadow-blur: 32px;
-            drop-shadow-offset-y: 12px;
-            drop-shadow-color: #20132240;
-            clip: true;
-            TouchArea { }
-            box := VerticalLayout {
-                padding-top: 12px;
-                padding-bottom: 12px;
-                for m[i] in MsgLike.menu-items: MenuRow {
-                    has-icon: false;
-                    height: 46px;
-                    text: m;
-                    clicked => {
-                        MsgLike.menu-pick(i);
+            Rectangle {
+                width: min(root.width - 48px, 280px);
+                height: box.preferred-height;
+                border-radius: 24px;
+                // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+                background: Design.glass-dialog;
+                border-width: 1px;
+                border-color: Design.glass-edge;
+                drop-shadow-blur: 32px;
+                drop-shadow-offset-y: 12px;
+                drop-shadow-color: #20132240;
+                clip: true;
+                TouchArea { }
+                box := VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    for m[i] in MsgLike.menu-items: MenuRow {
+                        has-icon: false;
+                        height: 46px;
+                        text: m;
+                        clicked => {
+                            MsgLike.menu-pick(i);
+                        }
                     }
                 }
             }
         }
     }
-    if MsgLike.confirm-title != "": ConfirmLayer {
-        title: MsgLike.confirm-title;
-        text: MsgLike.confirm-text;
-        ok: "确认";
-        accept => {
-            MsgLike.confirm-accept();
-        }
-        cancel => {
-            MsgLike.confirm-cancel();
+    confirmation := MessageTransition {
+        opened: MsgLike.confirm-title != "";
+        if confirmation.mounted: ConfirmLayer {
+            title: MsgLike.confirm-title;
+            text: MsgLike.confirm-text;
+            ok: "确认";
+            accept => {
+                MsgLike.confirm-accept();
+            }
+            cancel => {
+                MsgLike.confirm-cancel();
+            }
         }
     }
 }

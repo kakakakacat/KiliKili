@@ -1,3 +1,5 @@
+import { Inbox, MessageButton, MessageBar, MessageSurface, MessageCanvas, MessageColumn, FreshMark, MessageTransition } from "message_glass.slint";
+import { Design } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 回复我的 / @我（#554，EPIC #354 模块 8）。照基线 `ReplyMePage` /
 // `AtMePage`：头像、昵称与动作文案、「本次新消息」标签、正文（回复我的还有
@@ -9,10 +11,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // 把点击交回去。两页共用一个组件，`list` 0 是回复我的、1 是 @我。
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { IconButton } from "popular_page.slint";
 import { ConfirmLayer } from "history_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
-import { TopBar } from "follow_page.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ScrollView } from "std-widgets.slint";
 
@@ -78,9 +78,9 @@ component FeedRow inherits Rectangle {
     property <bool> armed;
     property <bool> swallow-click;
     property <length> text-x: 16px + 45px + 16px;
-    property <length> trail: item.image-url != "" ? 45px + 16px : 0px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
-    height: col.preferred-height + 20px;
+    property <length> trail: item.image-url != "" ? Inbox.hit * 1.5 + Inbox.gutter : 0px;
+    background: touch.has-hover ? Design.hover : transparent;
+    height: max(Inbox.row, col.preferred-height + 2 * Inbox.gutter);
 
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -141,69 +141,60 @@ component FeedRow inherits Rectangle {
 
     col := VerticalLayout {
         x: text-x;
-        y: 10px;
+        y: Inbox.gutter;
         width: root.width - self.x - 20px - trail;
         height: self.preferred-height;
-        spacing: 4px;
+        spacing: Inbox.gutter / 2;
         // 昵称（主色）+「等人」+ 动作文案。昵称片段带一个占位链接只为染主色，
         // 点它与点整行一样（基线标题本身没有单独的点击）。
         ReplyText {
             spans: item.title;
             font-size: 14px;
-            text-color: Theme.on-surface-variant;
+            text-color: Design.text-secondary;
             link => {
                 root.clicked();
             }
         }
 
-        if item.fresh: HorizontalLayout {
-            alignment: start;
-            Rectangle {
-                width: fresh-text.preferred-width + 12px;
-                height: 20px;
-                border-radius: 4px;
-                background: Theme.primary-container;
-                fresh-text := Text {
-                    text: "本次新消息";
-                    font-size: 12px;
-                    font-weight: 700;
-                    color: Theme.on-secondary-container;
-                }
-            }
-        }
         if item.has-content: ReplyText {
             spans: item.content;
             max-lines: root.content-lines;
             // 基线 `maxLines: 3, overflow: ellipsis`（#718）。
             ellipsis: true;
             font-size: 14px;
-            text-color: root.content-lines > 0 ? Theme.outline : Theme.on-surface;
+            text-color: Design.text-primary;
         }
-        if item.target != "": Text {
-            text: "| " + item.target;
-            font-size: 12px;
-            color: Theme.outline;
-            overflow: elide;
-        }
-        if item.root-text != "": Text {
-            text: " | " + item.root-text;
-            font-size: 12px;
-            color: Theme.outline;
-            overflow: elide;
+        if item.target != "" || item.root-text != "": Rectangle {
+            height: quote.preferred-height;
+            background: Design.hover;
+            border-radius: Design.glass-radius / 2;
+            quote := VerticalLayout {
+                padding: Inbox.gutter * 0.65;
+                spacing: Inbox.gutter / 3;
+                for line in [item.target, item.root-text]: VerticalLayout {
+                    if line != "": Text {
+                        text: line;
+                        font-size: Inbox.gutter * 0.92;
+                        color: Design.text-secondary;
+                        overflow: elide;
+                    }
+                }
+            }
         }
         Text {
             text: item.time;
             font-size: 13px;
-            color: Theme.outline;
+            color: Design.text-secondary;
         }
+        if item.fresh: FreshMark { }
     }
 
     if item.image-url != "": Rectangle {
         x: root.width - 16px - self.width;
         y: (root.height - self.height) / 2;
-        width: 45px;
-        height: 45px;
-        border-radius: 8px;
+        width: Inbox.hit * 1.5;
+        height: self.width * Design.cover-aspect;
+        border-radius: Design.cover-radius;
         clip: true;
         background: Theme.surface-container-highest;
         Image {
@@ -220,7 +211,7 @@ component FeedRow inherits Rectangle {
         y: parent.height - 1px;
         width: parent.width - 92px;
         height: 1px;
-        background: #8080801a;
+        background: Inbox.divider;
     }
 }
 
@@ -300,6 +291,11 @@ component FeedList inherits PullToRefresh {
                 MsgFeed.retry(list);
             }
         }
+        if show-list: MessageSurface {
+            y: 0;
+            width: root.width;
+            height: col.preferred-height - 64px;
+        }
         col := VerticalLayout {
             x: 0;
             y: 0;
@@ -341,27 +337,27 @@ component FeedList inherits PullToRefresh {
 }
 
 // 两页共用：`list` 0 回复我的、1 @我。
-export component MsgFeedPage inherits Rectangle {
+export component MsgFeedPage inherits MessageCanvas {
     in property <int> list;
     callback back();
-    background: Theme.surface;
-
-    VerticalLayout {
-        TopBar {
+    MessageColumn {
+        MessageBar {
             title: list == 0 ? "回复我的" : "@我的";
             back => {
                 root.back();
             }
-            IconButton {
+            MessageButton {
                 y: (parent.height - self.height) / 2;
+                label: "刷新";
                 icon: @image-url("icons/refresh.svg");
                 clicked => {
                     MsgFeed.refresh(list);
                 }
             }
-            IconButton {
+            MessageButton {
                 y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/settings.svg");
+                label: "消息设置";
+                icon: @image-url("icons/dm_gear.svg");
                 clicked => {
                     MsgFeed.settings(list);
                 }
@@ -388,14 +384,17 @@ export component MsgFeedPage inherits Rectangle {
 
 // 删除确认框（基线 `showConfirmDialog`），挂在 app 根上。
 export component MsgFeedLayer inherits Rectangle {
-    if MsgFeed.confirm-title != "": ConfirmLayer {
-        title: MsgFeed.confirm-title;
-        ok: "确定";
-        accept => {
-            MsgFeed.confirm-accept();
-        }
-        cancel => {
-            MsgFeed.confirm-cancel();
+    confirmation := MessageTransition {
+        opened: MsgFeed.confirm-title != "";
+        if confirmation.mounted: ConfirmLayer {
+            title: MsgFeed.confirm-title;
+            ok: "确定";
+            accept => {
+                MsgFeed.confirm-accept();
+            }
+            cancel => {
+                MsgFeed.confirm-cancel();
+            }
         }
     }
 }

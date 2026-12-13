@@ -138,10 +138,26 @@ fn sample_bottom(rgba: &[u8], width: u32, height: u32) -> Option<BottomSamples> 
 
     let count = region.len() / 4;
     let mut lums: Vec<f32> = Vec::with_capacity(count);
+    let dominant = histogram_color(region, |rgb| lums.push(relative_luminance(rgb)));
+    lums.sort_by(f32::total_cmp);
+    Some(BottomSamples {
+        dominant,
+        p10: percentile(&lums, 0.10),
+        p90: percentile(&lums, 0.90),
+    })
+}
+
+/// 轮播光晕取整张 RGBA8 封面的主色，无需遮罩的亮度排序。
+#[must_use]
+pub fn cover_dominant_argb(rgba: &[u8]) -> u32 {
+    pack(histogram_color(rgba, |_| {}), 1.0)
+}
+
+fn histogram_color(rgba: &[u8], mut visit: impl FnMut([f32; 3])) -> [f32; 3] {
     // 每个桶记 [r 和, g 和, b 和, 像素数]，最后取桶内均值当这个桶的颜色。
     const BUCKETS: usize = DOMINANT_LEVELS * DOMINANT_LEVELS * DOMINANT_LEVELS;
     let mut hist = [[0.0_f32; 4]; BUCKETS];
-    for px in region.as_chunks::<4>().0 {
+    for px in rgba.as_chunks::<4>().0 {
         let rgb = [
             f32::from(px[0]) / 255.0,
             f32::from(px[1]) / 255.0,
@@ -152,14 +168,9 @@ fn sample_bottom(rgba: &[u8], width: u32, height: u32) -> Option<BottomSamples> 
         hist[idx][1] += rgb[1];
         hist[idx][2] += rgb[2];
         hist[idx][3] += 1.0;
-        lums.push(relative_luminance(rgb));
+        visit(rgb);
     }
-    lums.sort_by(f32::total_cmp);
-    Some(BottomSamples {
-        dominant: dominant_color(&hist),
-        p10: percentile(&lums, 0.10),
-        p90: percentile(&lums, 0.90),
-    })
+    dominant_color(&hist)
 }
 
 fn bucket_index(rgb: [f32; 3]) -> usize {

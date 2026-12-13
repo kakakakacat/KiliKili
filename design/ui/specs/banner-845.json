@@ -1,0 +1,31 @@
+{
+  "issue": 845,
+  "approved": {
+    "prototype": "https://claude.ai/artifact/VL9isBncbRViznBFNhtijt",
+    "selection": "粒子点缀，三路交错最多五条，下面只排 Web 推荐"
+  },
+  "inherited": {
+    "reference": "home-player-769.json",
+    "layout": "沿用推荐网格两侧间距、安全区与滚动行为，浅深色及皮肤沿用 HeroCard，背景晕染维持静态",
+    "cover": "封面 cover 裁切，圆角 Design.media-radius，底部渐变、角标、标题和时长沿用 HeroCard",
+    "navigation": "点击当前视频沿用 CoverZoom 和 Nav.open-video，保留宿主键盘导航"
+  },
+  "derived": {
+    "width": "网格宽度减两侧 pad",
+    "height": "Design.compact 时宽 × Design.cover-aspect，否则 max(200px, min(宽 × 9/21, 视口高 / 2))，200px 沿用 #820 的桌面下限",
+    "indicator": "d = min(宽, 高) / 45，底部居中，点高和间距均为 d，宽为 d × (1 + 2 × 当前权重)，标题与时长上移 2d"
+  },
+  "motion": {
+    "trigger": "可见且至少两条时每 Motion.banner-interval (5s) 前进一页，手动松开后首次等待 Motion.banner-resume (8s)",
+    "gesture": "SwipeZones 命中轮播时外层 TabPager 分发横向位移，纵向交给列表，正反向共用连续页坐标",
+    "from_to": "当前页透明度 1→0、缩放 1→1.05，相邻页反向，指示点连续交接。两页上方、页码下方叠 18 颗白色光点，透明度 sin(πt)，光晕取目标封面主色",
+    "inferred": "横向位移除以宽度，最多一页。松手投影 160ms，停住 90ms 后忽略速度，按最近页落位，取消则回原页",
+    "token": "拖动无缓动，松手按 Motion.settle(剩余距离) 及 Motion.enter-ease 落位，自动切换用完整行程",
+    "interruption": "新手势从当前显示进度接管，离开推荐页或滚出视口停表",
+    "reduced_motion": "Design.reduce-motion 下拖动改平移，无粒子和缩放，松手及自动切换立即落位",
+    "fallback": "不支持阴影时保留白点，封面未解码时用白色光晕。单条静态隐藏页码，无条目只排格子"
+  },
+  "assets": [],
+  "asset_source": "封面来自推荐响应，粒子和指示点由 Slint Rectangle 绘制，无新增静态资源",
+  "verification": "KK_BANNER_SNAPSHOT_DIR 指定已有目录，cargo test qa::hero_banner。软件渲染使用合成纯色封面，无同条件的批准稿可测量像素差异"
+}

@@ -6,6 +6,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 import { ListView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CoverCard, HeroCard, RankRow, ShelfCard, VideoCard } from "cover_card.slint";
+import { HeroBanner } from "hero_banner.slint";
 import { GlassState } from "glass_chips.slint";
 import { Design } from "design.slint";
 import { VerticalScroll } from "tab_swipe.slint";
@@ -76,9 +77,10 @@ export component FeedGrid inherits PullToRefresh {
     // 设计规格 v1.0（#700）的首页推荐格：手机双列 174 / 桌面四列 332 起，按
     // 可用宽度算列数；卡片换成 `ShelfCard`。目前只有首页的推荐、热门打开。
     in property <bool> v1: false;
-    // 首条大卡（#769，概念稿 home-player.jpg）：v1 下第一条占满一整行（`HeroCard`），
-    // 其余照常排格子。只有首页推荐打开。
-    in property <bool> hero: false;
+    // 推荐列表的前 banner-count 张共用一行，骨架阶段提前占位。
+    in property <bool> hero;
+    in property <int> banner-count;
+    in property <bool> banner-active;
     // 列表末尾额外留的高度（悬浮底栏的占高），最后一行能滚到底栏上方。
     in property <length> bottom-reserve: 0px;
     // v1 下的两种变体（#808）：`live` 是首页直播卡（封面压分区签与看过人数）；
@@ -118,16 +120,16 @@ export component FeedGrid inherits PullToRefresh {
     // v1：封面 16:10（#757 第 20 项，稿是 16:9）+ 标题区（距封面 6 / 8、两行 40 / 44、元信息 4 + 16）。
     property <length> v1-text: compact ? 6px + 40px + 4px + 16px : 8px + 44px + 4px + 16px;
     property <length> cell-h: rows-mode ? row-cover-w * Design.cover-aspect + 16px : v1 ? cell-w * Design.cover-aspect + v1-text : cell-w / Theme.cover-ratio + Theme.card-text-extent;
-    // 大卡占第 0 行；其余卡片从第 1 行起排，下标整体后移一位。
-    property <bool> has-hero: v1 && hero;
+    // 大卡占第 0 行；其余卡片从第 1 行起排，跳过轮播前缀。
+    property <bool> has-hero: v1 && hero && (phase == FeedPhase.loading || banner-count > 0);
     property <int> first: has-hero ? 1 : 0;
     // 桌面压成 21:9 横幅（#820，所有者选；原先宽 1/4、最高 320，宽屏近 6:1，
     // 16:10 封面被裁掉大半）。不超过可视区一半，免得第一屏只剩这一张；最低 200。
     property <length> hero-h: compact ? avail * Design.cover-aspect : max(200px, min(avail * 9 / 21, root.height / 2));
-    property <int> rows: first + ceil(max(0, items.length - first) / cols);
+    property <int> rows: first + ceil(max(0, items.length - banner-count) / cols);
     // 第 r 行第 c 列对应的下标（大卡那一行不用）。
     function index(r: int, c: int) -> int {
-        return first + (r - first) * cols + c;
+        return banner-count + (r - first) * cols + c;
     }
     function row-h(r: int) -> length {
         return has-hero && r == 0 ? hero-h + gap-y : cell-h + gap-y;
@@ -227,16 +229,11 @@ export component FeedGrid inherits PullToRefresh {
             property <length> head: r == 0 ? header-height : 0px;
             height: head + (r < rows ? row-h(r) : 64px + bottom-reserve);
 
-            if has-hero && r == 0: HeroCard {
-                item: items[0];
-                compact: compact;
-                tappable: root.tappable;
-                tapped => {
-                    root.tapped(0);
-                }
-                more => {
-                    root.more(0);
-                }
+            if has-hero && r == 0: HeroBanner {
+                items: root.items;
+                count: root.banner-count;
+                compact: root.compact;
+                active: root.banner-active && list.content-y + hero-h + top > 0px;
                 x: pad;
                 y: head + top;
                 width: avail;

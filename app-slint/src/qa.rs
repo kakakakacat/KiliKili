@@ -5,6 +5,7 @@
 //! `init_no_event_loop()` 不会互相冲突。
 
 mod bottom_sheet;
+mod hero_banner;
 mod login_panel;
 mod player_menu;
 mod reply_compose;

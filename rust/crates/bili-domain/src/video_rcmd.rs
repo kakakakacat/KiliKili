@@ -31,6 +31,41 @@ pub enum RcmdSource {
     Desktop,
 }
 
+/// 首屏把轮播条目放在列表前缀，方便复用封面缓存。后续分页和保留的旧格子
+/// 都要避开这个前缀，不能只在首屏去重。
+pub const BANNER_LIMIT: usize = 5;
+
+/// 每轮每路选一条可打开且未出现的视频。某一路缺失或重复时由其余来源补足。
+#[must_use]
+pub fn banner<'a>(
+    app: &'a [RcmdItem],
+    web: &'a [RcmdItem],
+    desktop: &'a [RcmdItem],
+) -> Vec<&'a RcmdItem> {
+    let mut streams = [app.iter(), web.iter(), desktop.iter()];
+    let mut seen = std::collections::HashSet::new();
+    let mut result = Vec::new();
+    loop {
+        let before = result.len();
+        for stream in &mut streams {
+            if let Some(item) = stream.find(|i| i.video_bvid().is_some_and(|id| seen.insert(id))) {
+                result.push(item);
+                if result.len() == BANNER_LIMIT {
+                    return result;
+                }
+            }
+        }
+        if result.len() == before {
+            return result;
+        }
+    }
+}
+
+/// 只排除轮播中的稿件，格子之间仍按 Web 原顺序展示。
+pub fn grid_allows<'a>(banner_ids: impl Iterator<Item = &'a str>, bvid: &str) -> bool {
+    !banner_ids.into_iter().any(|id| id == bvid)
+}
+
 /// 一条推荐。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RcmdItem {
@@ -179,6 +214,37 @@ mod tests {
             ..item()
         };
         assert_eq!(empty.video_bvid(), None);
+    }
+
+    #[test]
+    fn banner_interleaves_unique_videos_and_handles_missing_sources() {
+        let videos = |ids: &str| {
+            ids.chars()
+                .map(|id| RcmdItem {
+                    bvid: Some(id.to_string()),
+                    ..item()
+                })
+                .collect::<Vec<_>>()
+        };
+        let app = videos("adc");
+        let web = videos("abdefg");
+        let desktop = videos("cff");
+        let ids = |items: Vec<&RcmdItem>| {
+            items
+                .into_iter()
+                .filter_map(RcmdItem::video_bvid)
+                .collect::<String>()
+        };
+        assert_eq!(ids(banner(&app, &web, &desktop)), "abcde");
+        assert_eq!(ids(banner(&[], &web, &[])), "abdef");
+        let invalid = RcmdItem {
+            goto: None,
+            ..item()
+        };
+        assert_eq!(ids(banner(&[invalid], &[], &desktop)), "cf");
+        assert!(banner(&[], &[], &[]).is_empty());
+        assert!(!grid_allows(["a", "b"].into_iter(), "b"));
+        assert!(grid_allows(["a", "b"].into_iter(), "c"));
     }
 
     fn item() -> RcmdItem {

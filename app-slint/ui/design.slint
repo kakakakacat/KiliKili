@@ -107,6 +107,8 @@ export global Design {
 // 不并进 `Design`：`easing` 类型不能出现在给 Rust 的公开接口里，`Motion`
 // 不从 app.slint 导出。
 export global Motion {
+    out property <duration> banner-interval: 5s;
+    out property <duration> banner-resume: 8s;
     out property <duration> enter: Design.reduce-motion ? 0ms : 280ms;
     out property <duration> exit: Design.reduce-motion ? 0ms : 180ms;
     // 菜单类小弹窗（从按钮处放大出来）。

@@ -60,7 +60,7 @@ fn host_platform() -> HostPlatform {
     p
 }
 
-/// 当前设置的一份快照，哪个线程都能调（首页推荐来源与过滤 #616）。还没打开
+/// 当前设置的一份快照，哪个线程都能调（首页推荐过滤 #616）。还没打开
 /// 存储时（单元测试）是全默认。
 pub fn current_settings() -> Settings {
     SHARED.get().map_or_else(

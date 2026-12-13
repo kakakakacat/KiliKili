@@ -1212,3 +1212,12 @@ Rust workspace 单测覆盖 `feed_unread_flags` 的时间边界（相等为已�
 
 这些测试不证明真实账号的服务端已读时机、计数与合并通知的逐条对应、深色模式
 观感或平板排版；这些路径列在 `docs/qa/RELEASE-VALIDATION.md` 的 #107 补充。
+
+### 首页推荐轮播（#845）
+
+Rust 工作区单测覆盖三路交错、去重、来源缺失和排除轮播稿件。
+在 `app-slint/` 运行 `cargo test qa::hero_banner`，用 Slint 测试时钟和指针事件
+验证自动切换、短拖回弹、快甩、暂停恢复、减弱动效下的首尾循环、点击目标与标签归属。
+设置 `KK_BANNER_SNAPSHOT_DIR` 为已有目录可输出 360×800、834×1194、1920×1080
+的浅深色及切换中截图。样例使用纯色封面，实际账号取数、GPU 光晕与真机手感见
+[发布验证 SL72](../qa/RELEASE-VALIDATION.md)，不增加 CI 门槛。

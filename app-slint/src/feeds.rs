@@ -32,7 +32,9 @@ use bili_domain::live::{LiveFeedEndHint, LiveFollowSection, LiveRoomCard, live_f
 use bili_domain::pgc::PgcRankItem;
 use bili_domain::rank_zone::{self, RankSource};
 use bili_domain::video_feed::{FeedFilter, FeedVideoItem};
-use bili_domain::video_rcmd::{RcmdItem, RcmdSource, keep_last_count};
+use bili_domain::video_rcmd::{
+    BANNER_LIMIT, RcmdItem, RcmdSource, banner, grid_allows, keep_last_count,
+};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -48,7 +50,7 @@ use crate::{
 /// 热门每页条数。与基线的 `HotController`（`ps: 20`）一致。
 const HOT_PAGE_SIZE: i64 = 20;
 
-/// 「已关注的 UP 主不受过滤」（基线 `Pref.exemptFilterForFollowed`）。推荐来源、
+/// 「已关注的 UP 主不受过滤」（基线 `Pref.exemptFilterForFollowed`）。
 /// 过滤阈值与「保留上次内容」也都按设置走（推荐流设置 #616），每次请求时读。
 const KEY_EXEMPT_FOLLOWED: &str = "exemptFilterForFollowed";
 /// 下拉刷新时保留上次内容（基线 `Pref.enableSaveLastData`）。
@@ -68,6 +70,7 @@ pub enum Kind {
 }
 
 struct Feed {
+    banner_ids: Vec<SharedString>,
     pager: Pager,
     model: Rc<VecModel<VideoCard>>,
     /// 页面上报的一屏容量；推荐刷新时作为 `min_count`。
@@ -190,6 +193,7 @@ pub(crate) struct CardData {
 }
 
 struct Fetched {
+    banner_len: usize,
     cards: Vec<CardData>,
     consumed: i64,
     live: Option<LiveExtra>,
@@ -342,6 +346,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     live_area_detail::install(app, rt.clone(), covers.clone(), session.clone());
     live_search::install(app, rt.clone(), covers.clone(), session.clone());
     let new_feed = |pager| Feed {
+        banner_ids: Vec::new(),
         pager,
         model: Rc::new(VecModel::<VideoCard>::default()),
         capacity: 0,
@@ -469,29 +474,6 @@ fn refresh(kind: Kind) {
     refresh_with(kind, false);
 }
 
-/// 设置页换了推荐来源：清掉旧来源的列表重新取（基线 `_switchRcmdSource` 调
-/// `onReload` 而不是 `onRefresh`：「保留上次内容」只在同一来源内生效）。首屏
-/// 还没发出时什么也不做，等它按新来源取。
-pub fn reload_rcmd() {
-    let Some((started, window)) = with_state(|s| {
-        if s.rcmd.started {
-            s.rcmd.model.set_vec(Vec::new());
-        }
-        (s.rcmd.started, s.window.clone())
-    }) else {
-        return;
-    };
-    if !started {
-        return;
-    }
-    if let Some(app) = window.upgrade() {
-        let ui = app.global::<RcmdFeed>();
-        ui.set_phase(FeedPhase::Loading);
-        ui.set_footer(FooterPhase::Idle);
-    }
-    refresh(Kind::Rcmd);
-}
-
 fn refresh_with(kind: Kind, to_top: bool) {
     let job = with_state(|s| {
         let live = (kind == Kind::Live).then(|| {
@@ -569,7 +551,7 @@ fn report_capacity(capacity: usize) {
         if !feed.started {
             return Next::FirstLoad;
         }
-        let loaded = feed.model.row_count();
+        let loaded = feed.model.row_count().saturating_sub(feed.banner_ids.len());
         if !feed.pager.has_first() || loaded >= capacity {
             return Next::Nothing;
         }
@@ -791,21 +773,21 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
                 video_feed::fetch_hot(&transport, &ctx, &filter, job.ticket.page, HOT_PAGE_SIZE)
                     .await?;
             Ok(Fetched {
+                banner_len: 0,
                 consumed: i64::from(!items.is_empty()),
                 cards: items.iter().map(|i| hot_card(i, clock)).collect(),
                 live: None,
             })
         }
         Kind::Rcmd => {
-            // 推荐来源换了之后立即生效（基线 `RcmdController.rcmdSource`）。
             let settings = crate::store::current_settings();
-            let source = settings.rcmd_source();
+            let initial = job.ticket.first && !job.top_up;
             let mixin_key = anon.mixin_key.clone().unwrap_or_default();
-            if source != RcmdSource::App && mixin_key.is_empty() {
+            if mixin_key.is_empty() {
                 return Err("WBI 签名密钥获取失败".into());
             }
-            // App 来源：不带 Web cookie，凭 `access_key` 认人（基线
-            // `RustVideoRcmd`，`accessKey: isApp ? account.accessKey : null`）。
+            // Cookie 登录缺 access_key 时 App 会给匿名推荐，只用于轮播补充内容。
+            // 格子始终由带推荐账号 Cookie 的 Web 请求提供，分页也只跟它走。
             let (access_key, buvid) = session.app_identity(&anon, api::RCMD_APP);
             let app_ctx = bili_api::http::RequestContext {
                 base_url: video_rcmd::APP_BASE_URL.to_owned(),
@@ -821,22 +803,56 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
                 ts: clock.0,
             };
             let req = RcmdRequest {
-                source,
+                source: RcmdSource::Web,
                 fresh_idx: job.ticket.page,
-                min_count: job.min_count,
+                min_count: if initial && job.min_count > 0 {
+                    job.min_count + BANNER_LIMIT
+                } else {
+                    job.min_count
+                },
                 mixin_key: &mixin_key,
                 wts: clock.0,
                 app: Some(&signing),
                 exempt_followed: settings.bool(KEY_EXEMPT_FOLLOWED),
             };
-            let rctx = if source == RcmdSource::App {
-                &app_ctx
+            let web = video_rcmd::fetch(&transport, &ctx, &filter, &req);
+            let (batch, app, desktop) = if initial {
+                let app_req = RcmdRequest {
+                    source: RcmdSource::App,
+                    min_count: 0,
+                    ..req
+                };
+                let desktop_req = RcmdRequest {
+                    source: RcmdSource::Desktop,
+                    min_count: 0,
+                    ..req
+                };
+                let (web, app, desktop) = tokio::join!(
+                    web,
+                    video_rcmd::fetch(&transport, &app_ctx, &filter, &app_req),
+                    video_rcmd::fetch(&transport, &ctx, &filter, &desktop_req),
+                );
+                // 两路补充来源失败不阻断首页。Web 失败仍走原来的重试与错误页。
+                (
+                    web?,
+                    app.map(|b| b.items).unwrap_or_default(),
+                    desktop.map(|b| b.items).unwrap_or_default(),
+                )
             } else {
-                &ctx
+                (web.await?, Vec::new(), Vec::new())
             };
-            let batch = video_rcmd::fetch(&transport, rctx, &filter, &req).await?;
+            let featured = if initial {
+                banner(&app, &batch.items, &desktop)
+            } else {
+                Vec::new()
+            };
             Ok(Fetched {
-                cards: batch.items.iter().map(|i| rcmd_card(i, clock)).collect(),
+                banner_len: featured.len(),
+                cards: featured
+                    .into_iter()
+                    .chain(&batch.items)
+                    .map(|i| rcmd_card(i, clock))
+                    .collect(),
                 consumed: batch.consumed,
                 live: None,
             })
@@ -872,6 +888,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
                 .collect(),
             };
             Ok(Fetched {
+                banner_len: 0,
                 cards,
                 consumed: 1,
                 live: None,
@@ -951,6 +968,7 @@ async fn fetch_live(
         }
     };
     Ok(Fetched {
+        banner_len: 0,
         consumed: i64::from(!cards.is_empty()),
         cards: cards.iter().map(live_card).collect(),
         live: Some(LiveExtra {
@@ -992,6 +1010,7 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
             Some(x)
         });
         let Some(feed) = s.feed(job.kind) else { return };
+        // 只在分页票据被接受后替换轮播，过期响应不能污染下一页的排除集合。
         let outcome = feed.pager.finish(
             job.ticket,
             result
@@ -1020,6 +1039,17 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
         } else {
             FooterPhase::Idle
         };
+        let old_banner = feed.banner_ids.len();
+        if replacing && let Ok(f) = &result {
+            feed.banner_ids = f
+                .cards
+                .iter()
+                .take(f.banner_len)
+                .map(|c| c.bvid.as_str().into())
+                .collect();
+        }
+        let ids = feed.banner_ids.clone();
+        let allowed = |id: &str| grid_allows(ids.iter().map(SharedString::as_str), id);
         let model = feed.model.clone();
         let switched = job.live.as_ref().is_some_and(|q| q.to_top);
         if switched && outcome == Outcome::FirstFailed {
@@ -1033,7 +1063,21 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
         with_ui(&app, job.kind, |ui| match (outcome, result) {
             (Outcome::Stale, _) => {}
             (Outcome::Replace, Ok(f)) if !job.top_up => {
-                let mut cards = f.cards.into_iter().map(to_card).collect::<Vec<_>>();
+                let mut incoming = f.cards.into_iter();
+                let mut cards = incoming
+                    .by_ref()
+                    .take(f.banner_len)
+                    .map(to_card)
+                    .collect::<Vec<_>>();
+                for c in &mut cards {
+                    // 非透明色标记需要取主色的卡片，普通格子不做像素统计。
+                    c.glow = slint::Color::from_argb_encoded(0xffffffff);
+                }
+                cards.extend(incoming.filter(|c| allowed(&c.bvid)).map(to_card));
+                if job.kind == Kind::Rcmd {
+                    app.global::<RcmdFeed>()
+                        .set_banner_count(f.banner_len as i32);
+                }
                 // 推荐刷新「保留上次数据」（基线 `enableSaveLastData` 默认开，
                 // #378；设置页可关，#616）：新卡在前，旧卡接在后面；留多少由
                 // Rust 定（`video_rcmd::keep_last_count`）。旧卡带着已解码的
@@ -1041,8 +1085,12 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
                 if job.kind == Kind::Rcmd
                     && crate::store::current_settings().bool(KEY_SAVE_LAST_DATA)
                 {
-                    let old = model.row_count();
-                    cards.extend((0..keep_last_count(old)).filter_map(|r| model.row_data(r)));
+                    let old = model.row_count().saturating_sub(old_banner);
+                    cards.extend(
+                        (old_banner..old_banner + keep_last_count(old))
+                            .filter_map(|r| model.row_data(r))
+                            .filter(|c| allowed(&c.bvid)),
+                    );
                 }
                 model.set_vec(cards);
                 ui.set_phase(FeedPhase::Ready);
@@ -1051,7 +1099,7 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
             }
             (Outcome::Replace | Outcome::Append, Ok(f)) => {
                 let from = model.row_count();
-                for c in f.cards {
+                for c in f.cards.into_iter().filter(|c| allowed(&c.bvid)) {
                     model.push(to_card(c));
                 }
                 ui.set_footer(footer);
@@ -1417,6 +1465,7 @@ pub(crate) fn to_card(c: CardData) -> VideoCard {
         corner: c.corner.into(),
         corner_error: c.corner_error,
         follow_stat: c.follow_stat,
+        glow: Default::default(),
         cover: Image::default(),
         cover_url: c.cover_url.into(),
         bvid: c.bvid.into(),
@@ -1464,6 +1513,11 @@ pub(crate) fn set_cover(model: &VecModel<VideoCard>, row: usize, url: &str, px: 
     if let Some(mut card) = model.row_data(row)
         && card.cover_url.as_str() == url
     {
+        if card.glow.alpha() != 0 {
+            card.glow = slint::Color::from_argb_encoded(
+                bili_core::cover_scrim::cover_dominant_argb(px.as_bytes()),
+            );
+        }
         card.cover = Image::from_rgba8(px.clone());
         model.set_row_data(row, card);
     }

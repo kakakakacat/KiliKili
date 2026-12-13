@@ -2,7 +2,14 @@
   "issue": 769,
   "concept": "design/ui/references/concepts/home-player.jpg (320x180 compressed preview; only layout structure is legible, no value below was measured from it)",
   "direction": "inherited: design/ui/DESIGN.md",
-  "assets": [],
+  "assets": ["app-slint/ui/icons/refresh.svg"],
+  "home_refresh_852": {
+    "approved": "桌面首页手动刷新，重选首页刷新当前频道",
+    "inferred": "频道栏右端，搜索栏收起及侧栏模式下仍可见",
+    "inherited": "SquareButton 的尺寸、图标颜色及悬停按压状态，无新增动效",
+    "token": "Design.content-gap",
+    "derived": "桌面频道可滚动宽度截至按钮左缘，触屏占满内容宽度"
+  },
   "tokens": {
     "glass-shadow": {"value": "light #2013221A / dark none", "source": "inferred"},
     "wash-pink": {"value": "light #F7C6D8A6 / dark #FF8BAC14", "source": "inferred from concept hue"},

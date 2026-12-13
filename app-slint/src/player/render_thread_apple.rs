@@ -178,6 +178,11 @@ impl Handle {
         self.send(Msg::Force);
     }
     pub fn interp(&mut self, msg: InterpMsg) {
+        // 实际刷新率归本线程的显示时钟。UI 每秒读不到平台值会给 None，
+        // 转发它会反复清空 crate 的去抖状态（iOS 不再有主线程 display link）。
+        if matches!(msg, InterpMsg::Refresh(_)) {
+            return;
+        }
         if let InterpMsg::Setting(s) = msg {
             self.setting = s;
         }

@@ -509,6 +509,8 @@ fn run(
 
 impl Drop for Render {
     fn drop(&mut self) {
+        // SAFETY: 仍在时钟所属的渲染线程；异常退出前停止原生回调，不再唤醒旧 run loop。
+        unsafe { native::kk_apple_clock_set(0.0) };
         self.pipe.detach_gl();
     }
 }

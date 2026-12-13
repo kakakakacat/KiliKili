@@ -1,0 +1,21 @@
+{
+  "issue": 833,
+  "approved": {
+    "source": "https://github.com/kakakakacat/KiliKili/issues/833#issuecomment-7670011631",
+    "asset": "app-slint/packaging/icon-source.png",
+    "scope": "所有者提供的眨眼猫应用图标，保留全部文字"
+  },
+  "measured": {"sourcePixels": [1254, 1254]},
+  "inherited": "全部视口、深浅色和皮肤沿用原布局、交互、动效和触控区域",
+  "surfaces": [
+    {"page": "关于、主窗口", "asset": "ui/icons/logo.png", "derived": "原稿等比缩放，保留浅底和彩色细节"},
+    {"page": "动态全部、分享卡底栏", "asset": "ui/icons/logo_2.png", "derived": "原稿前景转透明单色遮罩", "tokens": ["Design.on-accent", "Theme.on-surface-variant"]}
+  ],
+  "packaging": {
+    "android": "android/app/src/main/res/mipmap-*/ic_launcher.png",
+    "ios": "ios/Assets.xcassets/AppIcon.appiconset",
+    "linux": "packaging/linux/kilikili.png",
+    "macos": "packaging/macos/icon_1024.png",
+    "windows": "packaging/windows/kilikili.ico"
+  }
+}

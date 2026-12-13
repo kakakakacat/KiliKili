@@ -599,6 +599,8 @@ fn pump_events(
             }
             event::START_FILE => {
                 observed.loaded = false;
+                // FILE_LOADED 可能早于新 time-pos，旧时钟会一次耗尽重连后的预取字幕。
+                observed.position_ms = 0;
                 // 属性「不可用」时 apply_property 保留旧值，新文件的帧率没报上来
                 // 之前别让插帧拿上一个文件的帧率定档。
                 observed.container_fps = 0.0;

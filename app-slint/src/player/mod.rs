@@ -54,6 +54,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use bili_core::live_subtitle::FlvAttempt;
 use bili_core::media_select::VideoCodec;
 use bili_core::play_plan::{self, PlayPlan, PlayPrefs};
 use bili_domain::playback_speed;
@@ -135,7 +136,7 @@ struct Core {
     /// 直播模式（#566）：地址由 [`crate::live_room`] 选好直接给，没有 `plan`、
     /// 不能拖动、不变速、不开空降助手、不报播完。
     live: bool,
-    live_cc: Option<live_cc::Captions>,
+    live_cc: Option<(live_cc::Captions, FlvAttempt)>,
     live_cc_enabled: bool,
     /// 在播放器里手动切过的清晰度偏好（`VideoQualityPref::after_manual_pick`）。
     /// 基线记在播放器控制器的 `cacheVideoQa` 上、不写回设置；这里同样只记在
@@ -1226,7 +1227,7 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
 fn refresh_live_cc(c: &Core) {
     let Some(app) = ui(c) else { return };
     let p = app.global::<Player>();
-    let Some(cc) = &c.live_cc else { return };
+    let Some((cc, _)) = &c.live_cc else { return };
     let Ok(mut timeline) = cc.lock() else { return };
     if !timeline.available() {
         return;
@@ -1252,28 +1253,40 @@ fn live_read_failed(cc: live_cc::Captions) {
     with_core(|c| {
         if c.live_cc
             .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(current, &cc))
+            .is_some_and(|(current, _)| Arc::ptr_eq(current, &cc))
         {
-            retry_live_direct(c);
+            retry_live(c);
         }
     });
 }
 
-fn retry_live_direct(c: &mut Core) {
-    c.pending_open = c.opened.clone();
-    open_source(c, false);
+fn retry_live(c: &mut Core) -> bool {
+    let Some(next) = c
+        .live_cc
+        .as_ref()
+        .and_then(|(_, attempt)| attempt.after_failure())
+    else {
+        return false;
+    };
+    let Some(source) = c.opened.clone() else {
+        return false;
+    };
+    c.pending_open = Some(source);
+    open_source(c, next);
+    true
 }
 
 fn flush_open(c: &mut Core) {
-    open_source(c, true);
+    open_source(c, FlvAttempt::Initial);
 }
 
-fn open_source(c: &mut Core, inspect_flv: bool) {
+fn open_source(c: &mut Core, attempt: FlvAttempt) {
     let Some(source) = c.pending_open.take() else {
         return;
     };
     if c.live {
         c.live_cc = None;
+        c.position_ms = 0;
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
             p.set_live_caption(SharedString::new());
@@ -1286,14 +1299,14 @@ fn open_source(c: &mut Core, inspect_flv: bool) {
     };
     let mut source = source;
     if c.live
-        && inspect_flv
+        && attempt != FlvAttempt::Direct
         && let Some(protocol) = &player.core().live_protocol
     {
         let url = bili_core::media_kit_port::media_uri(&source);
         if bili_core::live_subtitle::supports(&url)
             && let Some((uri, cc)) = protocol.prepare(&c.rt, url)
         {
-            c.live_cc = Some(cc);
+            c.live_cc = Some((cc, attempt));
             source = MediaSource::Segments(vec![uri.into()]);
         }
     }
@@ -2005,6 +2018,10 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
                 // 已关闭 / 正在取下一条：stop 之后的残余快照不该把界面拉回来。
                 return;
             }
+            // 直播连接也可能正常 EOF，等 mpv 放完缓存再恢复。
+            if c.live && s.state == PlaybackState::Ended && retry_live(c) {
+                return;
+            }
             c.position_ms = s.position_ms;
             c.duration_ms = s.duration_ms.unwrap_or(c.duration_ms);
             if s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
@@ -2080,9 +2097,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             }
         }
         PlaybackEvent::Failed(kind) => {
-            // 自定义流失败时仅重开一次原地址，保留 mpv 本身的网络兼容性。
-            if c.live && c.live_cc.is_some() && c.opened.is_some() {
-                retry_live_direct(c);
+            if c.live && retry_live(c) {
                 return;
             }
             if c.plan.is_some() || c.live {

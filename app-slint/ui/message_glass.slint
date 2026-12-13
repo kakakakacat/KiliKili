@@ -1,0 +1,157 @@
+// 消息模块（#847）。列宽由两侧实际可用空间决定，避免横屏键盘压缩高度时切换布局。
+import { Design, Motion, Type } from "design.slint";
+import { Theme } from "theme.slint";
+
+export global Inbox {
+    // 按最小触控区和等分入口推导宽度。侧栏留七个触控区，聊天至少十个。
+    out property <length> hit: 44px;
+    out property <length> gutter: Design.content-gap * 0.875;
+    out property <length> column: hit * 18;
+    out property <length> avatar: hit + Design.content-gap / 4;
+    out property <length> row: avatar + gutter * 2;
+    out property <color> tint: Theme.primary.with-alpha(Design.dark ? 0.24 : 0.11);
+    out property <color> divider: Design.text-primary.with-alpha(0.075);
+    out property <color> badge: Design.dark ? #cf315f : #d92661;
+    public pure function rail(w: length) -> length {
+        return w >= 17 * hit ? clamp(w * 0.32, 7 * hit, 9.5 * hit) : 0px;
+    }
+}
+
+export component MessageSurface inherits Rectangle {
+    background: Design.glass-surface;
+    border-color: Design.glass-edge;
+    border-width: 1px;
+    border-radius: Design.glass-radius;
+}
+
+// 保持滚动区、弹窗的坐标系独立，宽屏只限制正文宽度。
+export component MessageColumn inherits VerticalLayout {
+    padding-left: max(Inbox.gutter, (self.width - Inbox.column) / 2);
+    padding-right: self.padding-left;
+    padding-bottom: Inbox.gutter;
+    spacing: Inbox.gutter / 2;
+    @children
+}
+
+export component MessageCanvas inherits Rectangle {
+    background: Design.canvas;
+    clip: true;
+    Rectangle {
+        background: @linear-gradient(180deg, Design.wash-lilac, transparent 70%);
+        opacity: 0.6;
+        Rectangle {
+            background: @linear-gradient(215deg, Design.wash-pink, transparent 55%);
+            opacity: 0.7;
+        }
+    }
+    @children
+}
+
+export component MessageButton inherits MessageSurface {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> flat;
+    callback clicked();
+    width: Inbox.hit;
+    height: Inbox.hit;
+    border-radius: self.height / 2;
+    background: primary ? Theme.primary : area.pressed || focus.has-focus ? Design.pressed
+        : area.has-hover ? Design.hover : flat ? transparent : Design.glass-surface;
+    border-color: focus.has-focus ? Theme.primary : flat ? transparent : Design.glass-edge;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Image {
+        source: root.icon;
+        colorize: root.primary ? Theme.on-primary : Design.text-primary;
+        width: Inbox.hit / 2;
+        height: self.width;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    animate background { duration: Motion.press; }
+}
+
+export component MessageBar inherits Rectangle {
+    in property <string> title;
+    in property <bool> leading;
+    callback back();
+    height: Inbox.hit + Inbox.gutter;
+    back-button := MessageButton {
+        x: 0;
+        label: "返回";
+        icon: @image-url("icons/kk_back.svg");
+        clicked => { root.back(); }
+    }
+    Text {
+        property <length> inset: max(back-button.width, actions.width) + Inbox.gutter / 2;
+        x: root.leading || self.preferred-width > parent.width - 2 * inset ? back-button.width + Inbox.gutter / 2 : inset;
+        width: max(0px, min(parent.width - 2 * self.x, actions.x - self.x));
+        text: root.title;
+        horizontal-alignment: root.leading || self.preferred-width > parent.width - 2 * inset ? left : center;
+        color: Design.text-primary;
+        font-size: root.leading ? Type.page-title(true).size : Type.detail-title(true).size;
+        font-weight: 700;
+        overflow: elide;
+    }
+    // 服务端可追加操作。给标题保留最少两个汉字，额外操作可以横向滚动。
+    actions := Flickable {
+        x: root.width - self.width;
+        width: min(tools.preferred-width, max(0px, root.width - Inbox.hit * 2 - Inbox.gutter));
+        height: root.height;
+        content-width: tools.preferred-width;
+        content-height: self.height;
+        interactive: self.content-width > self.width;
+        tools := HorizontalLayout {
+            y: 0;
+            height: root.height;
+            x: 0;
+            width: self.preferred-width;
+            spacing: root.width < Inbox.hit * 7 ? 0px : Inbox.gutter / 3;
+            @children
+        }
+    }
+}
+
+export component FreshMark inherits HorizontalLayout {
+    spacing: Inbox.gutter / 2;
+    Rectangle { height: 1px; y: (parent.height - self.height) / 2; background: Inbox.tint; }
+    Text {
+        text: "本次新消息";
+        font-size: Type.nav-label(false).size;
+        color: Design.accent;
+        horizontal-alignment: center;
+        horizontal-stretch: 0;
+    }
+    Rectangle { height: 1px; y: (parent.height - self.height) / 2; background: Inbox.tint; }
+}
+
+// Rust 立即处理业务回调。退出期间只保留可见控件，遮住触摸以免重复提交。
+export component MessageTransition inherits Rectangle {
+    in property <bool> opened;
+    in property <bool> menu;
+    out property <bool> mounted: opened || progress > 0;
+    property <float> progress: opened ? 1 : 0;
+    visible: mounted;
+    opacity: progress;
+    animate progress {
+        duration: menu ? (opened ? Motion.pop-enter : Motion.pop-exit)
+            : (opened ? Motion.dialog-enter : Motion.dialog-exit);
+        easing: opened ? Motion.enter-ease : Motion.exit-ease;
+    }
+    @children
+    if !opened && mounted: TouchArea { }
+}

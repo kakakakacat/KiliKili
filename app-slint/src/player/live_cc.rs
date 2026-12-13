@@ -108,10 +108,12 @@ async fn download(
         .and_then(reqwest::Response::error_for_status)
         .map_err(|_| ())?;
     let mut parser = FlvSubtitles::default();
+    let mut received = false;
     while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
         if chunk.is_empty() {
             continue;
         }
+        received = true;
         parser.feed(&chunk, |update| {
             if let Ok(mut timeline) = captions.lock() {
                 timeline.push(update);
@@ -121,7 +123,8 @@ async fn download(
             break;
         }
     }
-    Ok(())
+    // 空响应可能根本等不到 FILE_LOADED，须走带流身份的失败通知。
+    received.then_some(()).ok_or(())
 }
 
 unsafe extern "C" fn open(ctx: *mut c_void, uri: *mut c_char, info: *mut Info) -> c_int {
@@ -200,6 +203,82 @@ unsafe extern "C" fn close(cookie: *mut c_void) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconnect_parses_new_stream_with_media_headers() -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let server = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/live.flv", server.local_addr()?);
+        let rt = tokio::runtime::Runtime::new()?;
+        let protocol = Protocol::default();
+        let responder = std::thread::spawn(move || -> std::io::Result<()> {
+            for text in ["old", "new"] {
+                let (mut socket, _) = server.accept()?;
+                let request = BufReader::new(&socket)
+                    .lines()
+                    .take_while(|l| l.as_ref().is_ok_and(|v| !v.is_empty()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let headers = bili_api::defaults::media_headers();
+                for (key, value) in [
+                    ("user-agent", headers.user_agent),
+                    ("referer", headers.referer),
+                ] {
+                    assert!(
+                        request
+                            .iter()
+                            .any(|line| line.eq_ignore_ascii_case(&format!("{key}: {value}")))
+                    );
+                }
+                // 首次故意截断响应体，第二次从 FLV 文件头重新开始。
+                let payload = format!(
+                    r#"BILILIVESUBTITLE[{{"type":1,"sub_id":1,"sub":"{text}","ot_ms":-987,"dt_ms":520}}]"#
+                );
+                let len = payload.len() as u8;
+                let mut body = b"FLV\x01\x05\0\0\0\x09\0\0\0\0".to_vec();
+                body.extend([9, 0, 0, len + 13, 0, 0, 0, 0, 0, 0, 0]);
+                body.extend([0x27, 1, 0, 0, 0, 0, 0, 0, len + 4, 6, 5, len]);
+                body.extend(payload.as_bytes());
+                body.extend([128, 0, 0, 0, len + 24]);
+                let declared = body.len() + usize::from(text == "old");
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {declared}\r\nConnection: close\r\n\r\n"
+                )?;
+                socket.write_all(&body)?;
+            }
+            Ok(())
+        });
+        let mut previous = None;
+        for expected in ["old", "new"] {
+            let (uri, captions) = protocol
+                .prepare(rt.handle(), url.clone())
+                .ok_or("请求创建失败")?;
+            let request = protocol
+                .pending
+                .lock()
+                .map_err(|_| "请求锁失败")?
+                .take()
+                .ok_or("请求丢失")?;
+            assert_eq!(uri, request.uri);
+            let (tx, mut rx) = mpsc::channel(8);
+            let task = rt.spawn(async move { download(request.url, request.captions, &tx).await });
+            let mut bytes = Vec::new();
+            while let Some(Ok(chunk)) = rx.blocking_recv() {
+                bytes.extend(chunk);
+            }
+            assert_eq!(rt.block_on(task)?.is_err(), expected == "old");
+            assert!(bytes.starts_with(b"FLV"));
+            assert_eq!(captions.lock().map_err(|_| "字幕锁失败")?.at(0), expected);
+            if let Some(old) = previous {
+                assert!(!Arc::ptr_eq(&old, &captions));
+            }
+            previous = Some(captions);
+        }
+        responder.join().map_err(|_| "响应线程失败")??;
+        Ok(())
+    }
 
     #[test]
     fn short_reads_preserve_every_byte() {

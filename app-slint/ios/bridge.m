@@ -41,10 +41,6 @@ static void kk_log(NSString *s) { fprintf(stderr, "[ios] %s\n", s.UTF8String); }
 /// UIApplication.applicationState：0 active，1 inactive，2 background。
 int kk_ios_app_state(void) { return (int)UIApplication.sharedApplication.applicationState; }
 
-void kk_ios_cf_release(void *ref) {
-    if (ref) CFRelease(ref);
-}
-
 /// 把 NSString 复制成 malloc 的 UTF-8 串交给 Rust，由 `kk_ios_free` 释放。
 static char *kk_strdup(NSString *s) {
     if (!s) return NULL;

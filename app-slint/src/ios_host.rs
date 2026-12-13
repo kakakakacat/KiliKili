@@ -24,7 +24,6 @@ use crate::AppWindow;
 
 unsafe extern "C" {
     fn kk_ios_app_state() -> c_int;
-    pub(crate) fn kk_ios_cf_release(r: *mut c_void);
     fn kk_ios_free(p: *mut c_char);
     fn kk_ios_observe_lifecycle(f: extern "C" fn(c_int));
 

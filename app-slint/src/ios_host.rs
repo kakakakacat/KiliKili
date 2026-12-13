@@ -9,13 +9,13 @@
 //! - 但画中画是在这段过渡期间才启动的：正在播视频（可能自动进小窗）时等到
 //!   「进入后台」再看——进了小窗就什么都不做，没进才关视频轨。
 //! - 后台、没有小窗时不许碰 GLES（`may_draw`）；小窗期间要画，靠
-//!   `player::pip_pump` 自己出帧（Slint 在后台不重画）。
+//!   Apple 独立渲染线程出帧（Slint 在后台不重画）。
 
 // FFI 本身就是 unsafe 的；这里只做声明与包装。
 #![allow(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
-use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 
 use slint::{ComponentHandle, Weak};
@@ -28,25 +28,12 @@ unsafe extern "C" {
     fn kk_ios_free(p: *mut c_char);
     fn kk_ios_observe_lifecycle(f: extern "C" fn(c_int));
 
-    pub(crate) fn kk_ios_mtl_texture(
-        pixbuf: *mut c_void,
-        device: *mut c_void,
-        keep: *mut *mut c_void,
-    ) -> *mut c_void;
-    pub(crate) fn kk_ios_gl_init() -> c_int;
-    pub(crate) fn kk_ios_gl_make_current() -> c_int;
-    pub(crate) fn kk_ios_gl_proc(name: *const c_char) -> *mut c_void;
-    pub(crate) fn kk_ios_gl_flush();
-    pub(crate) fn kk_ios_target_create(w: c_int, h: c_int, fbo: *mut c_uint) -> *mut c_void;
-    pub(crate) fn kk_ios_target_pixbuf(target: *mut c_void) -> *mut c_void;
-    pub(crate) fn kk_ios_target_free(target: *mut c_void);
-
     fn kk_ios_pip_setup(playing: extern "C" fn(c_int), active: extern "C" fn(c_int)) -> c_int;
     fn kk_ios_pip_timeline(position: f64, duration: f64, paused: c_int);
     fn kk_ios_pip_active() -> c_int;
     fn kk_ios_pip_clear();
     fn kk_ios_pip_stop();
-    fn kk_ios_pip_enqueue(pixbuf: *mut c_void);
+    pub(crate) fn kk_ios_pip_enqueue(pixbuf: *mut c_void);
 
     fn kk_ios_clipboard_set(text: *const c_char);
     fn kk_ios_clipboard_get() -> *mut c_char;
@@ -60,7 +47,6 @@ unsafe extern "C" {
     fn kk_ios_set_system_volume(volume: f32);
     fn kk_ios_observe_system_volume(f: extern "C" fn(f32));
 
-    fn kk_ios_displaylink_set(rate: f32, tick: extern "C" fn(f64));
     fn kk_ios_screen_max_fps() -> c_int;
     fn kk_ios_thermal_state() -> c_int;
 
@@ -191,14 +177,6 @@ pub fn pip_active() -> bool {
     STATE.with(|s| s.pip_ready.get()) && unsafe { kk_ios_pip_active() } != 0
 }
 
-/// 把这一帧也送进画中画的显示层。
-pub fn pip_enqueue(pixbuf: *mut c_void) {
-    if pip_ensure() {
-        // SAFETY: pixbuf 是常驻零拷贝目标里的 CVPixelBuffer，显示层自己 retain。
-        unsafe { kk_ios_pip_enqueue(pixbuf) };
-    }
-}
-
 /// 小窗的进度条与暂停状态（秒）。
 pub fn pip_timeline(position_s: f64, duration_s: f64, paused: bool) {
     if STATE.with(|s| s.pip_ready.get()) {
@@ -242,35 +220,6 @@ extern "C" fn on_pip_active(active: c_int) {
 
 // ------------------------------------------------------------------ 插帧（#219）
 
-crate::ui_local::ui_local! {
-    /// display link 最近一次报的帧间隔（秒），0 = 还没有。只在主线程上碰。
-    static LINK_INTERVAL: Cell<f64> = const { Cell::new(0.0) };
-    /// 上一次设给 display link 的速率（`None` = 停着），没变就不再调。
-    static LINK_RATE: Cell<Option<u32>> = const { Cell::new(None) };
-}
-
-/// 起停插帧用的 `CADisplayLink`：`Some(速率)` 起（或改速率），`None` 停。
-/// 速率由 `player_interp::Setting::display_link_rate` 算；ProMotion 还要
-/// Info.plist 的 `CADisableMinimumFrameDurationOnPhone`（`ios/project.yml`）。
-pub fn set_display_link(rate: Option<f32>) {
-    let key = rate.map(f32::to_bits);
-    if LINK_RATE.with(Cell::get) == key {
-        return;
-    }
-    LINK_RATE.with(|r| r.set(key));
-    if rate.is_none() {
-        LINK_INTERVAL.with(|i| i.set(0.0));
-    }
-    // SAFETY: 主线程上调用；回调是 'static 的 extern "C" fn。
-    unsafe { kk_ios_displaylink_set(rate.unwrap_or(0.0), on_display_tick) };
-}
-
-/// display link 的实际刷新率（系统最终给的，不一定是请求的）。停着时 `None`。
-pub fn display_link_hz() -> Option<f32> {
-    let interval = LINK_INTERVAL.with(Cell::get);
-    (interval > 0.0).then(|| (1.0 / interval) as f32)
-}
-
 /// 屏幕的最高刷新率（ProMotion 机型 120）。
 pub fn screen_max_fps() -> f32 {
     // SAFETY: 只读 UIScreen。
@@ -282,11 +231,6 @@ pub fn screen_max_fps() -> f32 {
 pub fn thermal_state() -> i32 {
     // SAFETY: 只读 NSProcessInfo。
     unsafe { kk_ios_thermal_state() }
-}
-
-extern "C" fn on_display_tick(interval: f64) {
-    LINK_INTERVAL.with(|i| i.set(interval));
-    crate::player::display_tick();
 }
 
 // ------------------------------------------------------------------ 剪贴板、分享、相册

@@ -12,23 +12,30 @@
 //!
 //! 输出端按 ADR-017 决策三有三种：
 //!
-//! - **回调内**：`gl.rs` / `gl_ios.rs` 的 `VideoSurface`，在 Slint 的渲染回调
+//! - **回调内**：`gl.rs` 的 `VideoSurface`，在 Slint 的渲染回调
 //!   （UI 线程）里画进纹理、包成 `Image`；
 //! - **共享缓冲**与**图层**：Android 的 `render_thread.rs`，流水线在独立渲染
 //!   线程上画进 AHardwareBuffer（`AhbOutput`），再交给 Slint 贴图，或 blit 到
 //!   窗口下方的 SurfaceView 上屏。两者每帧都先画进同一块缓冲，切换不用等。
 //!
+//! Apple 两端由 `render_thread_apple.rs` 在自己的 EAGL / CGL 上画 IOSurface；
+//! `apple_import.rs` 导入 Slint Metal，或交给窗口 Metal 层下面的显示层。
+//! 共享缓冲仍需 UI 线程贴图；只有图层模式独立上屏。
+//!
 //! 什么场景用哪种（决策三的那张表；判定在 `layer.rs`）：
 //!
 //! | 场景 | 输出 |
 //! |---|---|
-//! | 桌面；iOS（步骤 4 之前） | 回调内 |
+//! | Windows / Linux | 回调内 |
 //! | Android API 24–25，或缺 `EGL_ANDROID_get_native_client_buffer` 等扩展 | 回调内（整段会话；没有 AHardwareBuffer 就没法跨线程交帧） |
-//! | Android：播放区位置 / 尺寸 200 ms 内变过（滚动、转场、全屏切换、转屏、进出画中画） | 共享缓冲 |
-//! | Android：宿主页面没声明可挖洞（`VideoPlayer.layer-ok`：详情页宽屏跟着占位滚、直播间非全屏），或播放区带圆角 | 共享缓冲 |
-//! | Android：出图工具（`KK_PLAYER_PROBE` / `KK_SCROLL`） | 共享缓冲 |
+//! | Android / Apple：播放区位置 / 尺寸 200 ms 内变过（滚动、转场、全屏切换、转屏、进出画中画） | 共享缓冲 |
+//! | Android / Apple：宿主页面没声明可挖洞（`VideoPlayer.layer-ok`：详情页宽屏跟着占位滚、直播间非全屏），或播放区带圆角 | 共享缓冲 |
+//! | Android / Apple：出图工具（`KK_PLAYER_PROBE` / `KK_SCROLL` / `KK_SNAPSHOT` / `KK_PLAY_STEPS` 中的 probe） | 共享缓冲 |
 //! | Android：后台、SurfaceView 表面没建好、图层还没在新位置上出够帧 | 共享缓冲 |
-//! | Android：其余（位置稳定，且宿主声明可挖洞：全屏、竖屏详情页顶部的播放器、直播间全屏） | 图层 |
+//! | Android / Apple：其余（位置稳定，且宿主声明可挖洞：全屏、竖屏详情页顶部的播放器、直播间全屏） | 图层 |
+//!
+//! Apple 在后台无 PiP 时停止 GL；位置不稳、图层未就绪时仍用共享缓冲。
+//! macOS 普通详情页的圆角播放器仍用共享缓冲，全屏走图层。
 //!
 //! 已知差异：图层模式下 `Window::take_snapshot`（反馈截图）截不到视频——视频
 //! 不在 Slint 的帧里。

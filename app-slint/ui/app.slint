@@ -1,3 +1,4 @@
+import { WindowBacking } from "window_backing.slint";
 export { PullRefreshSettings } from "pull_to_refresh.slint";
 import { BannerMotion } from "hero_banner.slint";
 import { SwipeZones, TabPager, TabStrip } from "tab_swipe.slint";
@@ -343,7 +344,9 @@ export component AppWindow inherits Window {
     min-height: Theme.touch ? 0px : 480px;
     // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），动态与我的同样
     // （#702），其余页面照旧。
-    background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 ? Design.canvas : Theme.surface;
+    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 ? Design.canvas : Theme.surface;
+    in property <bool> video-layer-alpha: false;
+    background: video-layer-alpha || Player.hole ? transparent : canvas-background;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
     // 字号的文字（Slint 的默认字体）；写了 font-size 的文字不跟字号倍数走。
     in property <string> app-font-family;
@@ -934,6 +937,14 @@ export component AppWindow inherits Window {
     // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
     // 正常路径是详情页的播放区（#373）。
     in-out property <bool> player-open: false;
+
+    if root.video-layer-alpha || Player.hole: WindowBacking {
+        width: root.width; height: root.height;
+        fill: root.canvas-background;
+        hole: Player.hole;
+        hole-x: Player.hole-x; hole-y: Player.hole-y;
+        hole-width: Player.hole-width; hole-height: Player.hole-height;
+    }
 
     // 首页、详情页与另三个根页（动态 / 收藏 / 我的）的晕染底（#769），以及收藏夹
     // 详情 / 搜索 / 新建编辑 / 两种排序（16–20，#838），动态详情、专栏、文集、话题、

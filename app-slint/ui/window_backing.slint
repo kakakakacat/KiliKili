@@ -1,0 +1,20 @@
+// 视频图层的窗口底色（#784）：窗口本身保持透明，只在播放区留洞。
+// Metal 的 alpha 模式无需在切换当帧重配，其他区域也不会透出桌面。
+export component WindowBacking inherits Rectangle {
+    in property <brush> fill;
+    in property <bool> hole;
+    in property <length> hole-x;
+    in property <length> hole-y;
+    in property <length> hole-width;
+    in property <length> hole-height;
+    property <length> left: clamp(hole-x, 0px, self.width);
+    property <length> top: clamp(hole-y, 0px, self.height);
+    property <length> right: clamp(hole-x + hole-width, left, self.width);
+    property <length> bottom: clamp(hole-y + hole-height, top, self.height);
+    background: hole ? transparent : fill;
+    clip: true;
+    if hole: Rectangle { width: root.width; height: root.top; background: root.fill; }
+    if hole: Rectangle { y: root.bottom; width: root.width; height: root.height - self.y; background: root.fill; }
+    if hole: Rectangle { y: root.top; width: root.left; height: root.bottom - root.top; background: root.fill; }
+    if hole: Rectangle { x: root.right; y: root.top; width: root.width - self.x; height: root.bottom - root.top; background: root.fill; }
+}

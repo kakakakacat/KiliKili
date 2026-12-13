@@ -43,7 +43,9 @@ use bili_domain::danmaku::{DanmakuSegment, segment_index};
 use bili_domain::session::SessionId;
 use slint::ComponentHandle;
 
-use crate::danmaku_overlay::{Clock, Item, Scene, Style};
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
+use crate::danmaku_overlay::Scene;
+use crate::danmaku_overlay::{Clock, Item, Style};
 use crate::session::Session;
 use crate::{AppWindow, Danmaku};
 
@@ -216,6 +218,7 @@ fn style_of(o: &LayoutOptions) -> Style {
 
 /// 出帧流水线这一帧要画的弹幕（`now` 是画的那一刻）与叠加层的逻辑高度。
 /// 弹幕关着时 `None`：流水线回到「视频直接画进输出纹理」。
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 pub fn scene(now: Instant) -> Option<(Scene, f32)> {
     with_state(|s| {
         s.enabled.then(|| {

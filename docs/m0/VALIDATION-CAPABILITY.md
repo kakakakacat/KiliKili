@@ -1232,3 +1232,15 @@ Rust 工作区单测覆盖三路交错、去重、来源缺失和排除轮播稿
 在 `app-slint/` 运行 `cargo test --lib qa::home_refresh`，通过 Slint 主窗口点击桌面刷新按钮、
 底栏和侧栏「首页」，检查推荐与热门的刷新次数，以及从动态返回首页的导航回调。
 设置 `KK_HOME_REFRESH_SNAPSHOT_DIR` 为已有目录可保存软件渲染截图。真实取数及其余频道见发布验证 F01a。
+
+### Apple 播放缓冲原生探针（#784）
+
+`spikes/apple-render-layer/run.sh` 在 macOS 直接编译产品的 `app-slint/apple/render.m`，
+验证 CGL 像素、IOSurface 到 Metal 的导入、显示端持有期、缓冲池 8 块上限与独立显示时钟。
+不构建 Slint、不启动原生窗口、不采样性能；无显示设备时显示时钟可能超时。
+它不能证明 Slint 透明洞、图层叠放、真实播放、动画或 iOS 生命周期正确，仍需按
+RELEASE-VALIDATION 的 SL73–SL76 验收。未增加覆盖率阈值或常设视觉 CI 门槛。
+
+`app-slint/src/qa/window_backing.rs` 使用测试后端对真实 `WindowBacking` 逐像素检查：
+未挖洞、挖洞、洞移动到窗口边缘并被裁切、撤销后恢复底色；只查 alpha 与底色，不以软件图
+冒充 Metal 系统图层截图。

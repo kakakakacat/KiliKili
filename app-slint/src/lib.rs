@@ -371,6 +371,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let covers = covers::Covers::new()?;
 
     let app = AppWindow::new()?;
+    // 首次建 Metal 表面前就选带 alpha 的合成模式，切换视频图层时只改底色几何。
+    app.set_video_layer_alpha(cfg!(any(target_os = "ios", target_os = "macos")));
     media_animation::install(&app, rt.handle().clone(), covers.clone());
     image_viewer::install(&app, rt.handle().clone(), covers.clone());
     // 平台已初始化，可以改 Slint 的共享字体集合了（#532）。
@@ -635,7 +637,10 @@ fn select_backend() -> Result<(), slint::PlatformError> {
     if pos.is_none() && !window::CUSTOM_FRAME {
         return Ok(());
     }
-    slint::BackendSelector::new()
+    let selector = slint::BackendSelector::new();
+    #[cfg(target_os = "macos")]
+    let selector = selector.renderer_name("femtovg-wgpu".into());
+    selector
         .with_winit_window_attributes_hook(move |attrs| {
             let attrs = match pos {
                 Some((x, y)) => attrs
@@ -644,6 +649,8 @@ fn select_backend() -> Result<(), slint::PlatformError> {
                     .with_active(false),
                 None => attrs,
             };
+            #[cfg(target_os = "macos")]
+            let attrs = attrs.with_transparent(true);
             window::frame_attributes(attrs)
         })
         .select()

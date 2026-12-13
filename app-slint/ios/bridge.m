@@ -15,8 +15,7 @@
 //   4. 剪贴板、系统分享面板、存相册。
 //   （另有 5 常亮、屏幕方向与安全区、6 文件选择 / 导出、末尾的系统音量。）
 //
-// 实验台里的 AVPlayer 对照组与 #219 插帧的 CADisplayLink 没有收进来：产品走
-// mpv（ADR-004），插帧在 iOS 上还没进产品。
+// 产品走 mpv（ADR-004），零拷贝目标与显示时钟已随 #784 移到 ../apple/render.m。
 
 #import <AVFoundation/AVFoundation.h>
 #import <AVKit/AVKit.h>
@@ -96,139 +95,6 @@ static UIViewController *kk_root_controller(void) {
 // ---------------------------------------------------------------------------
 // 2. 零拷贝视频目标
 // ---------------------------------------------------------------------------
-
-/// 把 CVPixelBuffer（BGRA）包成 Slint 能吃的 MTLTexture。返回 +1 的 id<MTLTexture>；
-/// `keep_out` 是要一直活到 GPU 用完为止的引用（+1，CFRelease 释放）。
-///
-/// Slint 的 `Image::try_from(wgpu::Texture)` 只收 Rgba8Unorm，而 CoreVideo / GLES
-/// 这边只有 BGRA。办法是在同一块 IOSurface 上建一张 **RGBA8Unorm** 纹理
-/// （按 RGBA 解读 BGRA 的字节，R/B 是反的），再在其上建一个 B↔R 互换的
-/// swizzle 视图。视图的格式是真的 RGBA8Unorm，Skia 验格式也过得去；采样
-/// 出来的颜色是对的；全程不拷贝像素（SPIKE-004 实验台踩过 BGRA 谎报格式的坑）。
-void *kk_ios_mtl_texture(void *pixbuf, void *mtl_device, void **keep_out) {
-    CVPixelBufferRef pb = pixbuf;
-    IOSurfaceRef surface = CVPixelBufferGetIOSurface(pb);
-    if (!surface) {
-        kk_log(@"pixbuf 没有 IOSurface");
-        return NULL;
-    }
-    id<MTLDevice> device = (__bridge id<MTLDevice>)mtl_device;
-    MTLTextureDescriptor *desc =
-        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                                           width:CVPixelBufferGetWidth(pb)
-                                                          height:CVPixelBufferGetHeight(pb)
-                                                       mipmapped:NO];
-    desc.usage = MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView;
-    id<MTLTexture> base = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
-    if (!base) {
-        kk_log(@"newTextureWithDescriptor:iosurface: 失败");
-        return NULL;
-    }
-    id<MTLTexture> view = [base newTextureViewWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                                  textureType:MTLTextureType2D
-                                                       levels:NSMakeRange(0, 1)
-                                                       slices:NSMakeRange(0, 1)
-                                                      swizzle:MTLTextureSwizzleChannelsMake(
-                                                                  MTLTextureSwizzleBlue, MTLTextureSwizzleGreen,
-                                                                  MTLTextureSwizzleRed, MTLTextureSwizzleAlpha)];
-    if (!view) {
-        kk_log(@"swizzle 视图失败");
-        return NULL;
-    }
-    *keep_out = (void *)CFRetain(pb);
-    return (__bridge_retained void *)view;
-}
-
-static EAGLContext *g_gl;
-static CVOpenGLESTextureCacheRef g_gl_cache;
-
-/// 建 mpv 专用的 GLES3 上下文并设为当前（只建一次）。Slint 在 iOS 上用 Metal，
-/// 没有 GL 上下文可借；mpv 的 render API 在 iOS 上只有 GLES（mpv 0.39）。
-int kk_ios_gl_init(void) {
-    if (g_gl) return [EAGLContext setCurrentContext:g_gl] ? 0 : -1;
-    g_gl = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3];
-    if (!g_gl || ![EAGLContext setCurrentContext:g_gl]) {
-        g_gl = nil;
-        return -1;
-    }
-    CVReturn r = CVOpenGLESTextureCacheCreate(NULL, NULL, g_gl, NULL, &g_gl_cache);
-    if (r != kCVReturnSuccess) return -2;
-    kk_log([NSString stringWithFormat:@"GL %s | %s", glGetString(GL_RENDERER), glGetString(GL_VERSION)]);
-    return 0;
-}
-
-int kk_ios_gl_make_current(void) { return g_gl && [EAGLContext setCurrentContext:g_gl] ? 0 : -1; }
-
-/// mpv 的 get_proc_address：OpenGLES.framework 已链进来，dlsym 就能找到。
-void *kk_ios_gl_proc(const char *name) { return dlsym(RTLD_DEFAULT, name); }
-
-/// glFlush 足够让同一 GPU 上的 Metal 看到 IOSurface 的新内容（驱动按
-/// IOSurface 做跨 API 同步，SPIKE-004 §2 实测）。
-void kk_ios_gl_flush(void) { glFlush(); }
-
-typedef struct {
-    CVPixelBufferRef pixbuf;
-    CVOpenGLESTextureRef gltex;
-    GLuint fbo;
-} KkTarget;
-
-void kk_ios_target_free(void *target) {
-    KkTarget *t = target;
-    if (!t) return;
-    if (t->fbo) glDeleteFramebuffers(1, &t->fbo);
-    if (t->gltex) CFRelease(t->gltex);
-    if (t->pixbuf) CFRelease(t->pixbuf);
-    free(t);
-    if (g_gl_cache) CVOpenGLESTextureCacheFlush(g_gl_cache, 0);
-}
-
-/// 建一张 w×h 的零拷贝目标，返回不透明指针；`fbo_out` 给 mpv。须在
-/// `kk_ios_gl_init` 之后、上下文为当前时调用。
-void *kk_ios_target_create(int w, int h, unsigned *fbo_out) {
-    if (!g_gl_cache) return NULL;
-    NSDictionary *attrs = @{
-        (id)kCVPixelBufferIOSurfacePropertiesKey : @{},
-        (id)kCVPixelBufferMetalCompatibilityKey : @YES,
-        (id)kCVPixelBufferOpenGLESCompatibilityKey : @YES,
-    };
-    KkTarget *t = calloc(1, sizeof *t);
-    CVReturn r = CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)attrs,
-                                     &t->pixbuf);
-    if (r != kCVReturnSuccess) {
-        kk_log([NSString stringWithFormat:@"CVPixelBufferCreate %d", r]);
-        free(t);
-        return NULL;
-    }
-    // 内部格式 RGBA、外部 BGRA：GLES 上 IOSurface 纹理的固定写法。
-    r = CVOpenGLESTextureCacheCreateTextureFromImage(NULL, g_gl_cache, t->pixbuf, NULL, GL_TEXTURE_2D, GL_RGBA, w,
-                                                     h, GL_BGRA_EXT, GL_UNSIGNED_BYTE, 0, &t->gltex);
-    if (r != kCVReturnSuccess) {
-        kk_log([NSString stringWithFormat:@"CVOpenGLESTextureCacheCreateTextureFromImage %d", r]);
-        kk_ios_target_free(t);
-        return NULL;
-    }
-    GLuint name = CVOpenGLESTextureGetName(t->gltex);
-    glBindTexture(GL_TEXTURE_2D, name);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glGenFramebuffers(1, &t->fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, name, 0);
-    GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (status != GL_FRAMEBUFFER_COMPLETE) {
-        kk_log([NSString stringWithFormat:@"FBO status 0x%x", status]);
-        kk_ios_target_free(t);
-        return NULL;
-    }
-    *fbo_out = t->fbo;
-    return t;
-}
-
-void *kk_ios_target_pixbuf(void *target) { return ((KkTarget *)target)->pixbuf; }
 
 // ---------------------------------------------------------------------------
 // 3. 画中画
@@ -332,12 +198,13 @@ void kk_ios_pip_stop(void) {
 void kk_ios_pip_clear(void) {
     if (!g_layer) return;
     if (g_pip.isPictureInPictureActive) [g_pip stopPictureInPicture];
-    [g_layer flushAndRemoveImage];
+    @synchronized (g_layer) { [g_layer flushAndRemoveImage]; }
 }
 
 /// 把一帧 CVPixelBuffer 包成 CMSampleBuffer 送进显示层，立即显示。
 void kk_ios_pip_enqueue(void *pixbuf) {
     if (!g_layer) return;
+    @synchronized (g_layer) {
     if (g_layer.status == AVQueuedSampleBufferRenderingStatusFailed) {
         kk_log([NSString stringWithFormat:@"画中画显示层出错，重置：%@", g_layer.error]);
         [g_layer flush];
@@ -356,6 +223,7 @@ void kk_ios_pip_enqueue(void *pixbuf) {
     CFDictionarySetValue(d, kCMSampleAttachmentKey_DisplayImmediately, kCFBooleanTrue);
     [g_layer enqueueSampleBuffer:sb];
     CFRelease(sb);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -734,49 +602,7 @@ void kk_ios_observe_system_volume(KkVolumeFn fn) {
 }
 
 // ---------------------------------------------------------------------------
-// 插帧（#219）：显示刷新驱动、刷新率请求、温控
-// ---------------------------------------------------------------------------
-//
-// 插帧要按屏幕刷新出帧，而且要向系统要帧率（ProMotion 上
-// 60 档要 60 或 120 Hz）。iOS 上这只能经 CADisplayLink.preferredFrameRateRange，
-// 所以起一个 display link：每次刷新回调 Rust（催 Slint 画下一帧），顺带报系统
-// 实际给的帧间隔。由 `spikes/slint-ios` 的 SpikeTicker 收来（iPhone 16 Pro Max
-// 上验过）。ProMotion 还要 Info.plist 的 CADisableMinimumFrameDurationOnPhone。
-
-typedef void (*KkTickFn)(double interval);
-
-@interface KkTicker : NSObject
-@property(nonatomic) KkTickFn fn;
-@property(nonatomic, strong) CADisplayLink *link;
-@end
-
-@implementation KkTicker
-- (void)tick:(CADisplayLink *)link {
-    if (self.fn) self.fn(link.targetTimestamp - link.timestamp);
-}
-@end
-
-static KkTicker *g_ticker;
-
-/// `rate > 0`：起 display link（或改速率）并按它请求帧率；`rate <= 0`：停掉。
-/// 主线程上调用；`fn` 在主线程上被调。
-void kk_ios_displaylink_set(float rate, KkTickFn fn) {
-    if (rate <= 0) {
-        if (g_ticker) g_ticker.link.paused = YES;
-        return;
-    }
-    if (!g_ticker) {
-        g_ticker = [KkTicker new];
-        g_ticker.link = [CADisplayLink displayLinkWithTarget:g_ticker selector:@selector(tick:)];
-        [g_ticker.link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-    }
-    g_ticker.fn = fn;
-    // 上下限都钉在 rate：给 (rate/2, rate) 时 iPhone 16 Pro Max 上系统时不时挑
-    // 40 Hz，刷新率在 40/60 之间来回跳，回退控制器把 40 Hz 的间隔当成掉帧
-    // （#219 spike 实测）。
-    g_ticker.link.preferredFrameRateRange = CAFrameRateRangeMake(rate, rate, rate);
-    g_ticker.link.paused = NO;
-}
+// 插帧平台读数；显示时钟已移到 ../apple/render.m 的渲染线程。
 
 /// 屏幕的最高刷新率（ProMotion 机型 120）。
 int kk_ios_screen_max_fps(void) { return (int)UIScreen.mainScreen.maximumFramesPerSecond; }

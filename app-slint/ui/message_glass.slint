@@ -37,12 +37,11 @@ export component MessageCanvas inherits Rectangle {
     background: Design.canvas;
     clip: true;
     Rectangle {
-        height: min(parent.height, Inbox.column * 0.6);
-        y: 0;
-        background: @linear-gradient(180deg, Design.wash-lilac, transparent);
+        background: @linear-gradient(180deg, Design.wash-lilac, transparent 70%);
+        opacity: 0.6;
         Rectangle {
-            background: @linear-gradient(120deg, transparent, Design.wash-pink, transparent);
-            opacity: 0.45;
+            background: @linear-gradient(215deg, Design.wash-pink, transparent 55%);
+            opacity: 0.7;
         }
     }
     @children
@@ -108,11 +107,20 @@ export component MessageBar inherits Rectangle {
         font-weight: 700;
         overflow: elide;
     }
-    actions := HorizontalLayout {
+    // 服务端可追加操作。给标题保留最少两个汉字，额外操作可以横向滚动。
+    actions := Flickable {
         x: root.width - self.width;
-        width: self.preferred-width;
-        spacing: Inbox.gutter / 3;
-        @children
+        width: min(tools.preferred-width, max(0px, root.width - Inbox.hit * 2 - Inbox.gutter * 1.5));
+        height: Inbox.hit;
+        content-width: tools.preferred-width;
+        content-height: self.height;
+        interactive: self.content-width > self.width;
+        tools := HorizontalLayout {
+            x: 0;
+            width: self.preferred-width;
+            spacing: root.width < Inbox.hit * 7 ? 0px : Inbox.gutter / 3;
+            @children
+        }
     }
 }
 

@@ -199,6 +199,7 @@ component SessionRow inherits Rectangle {
     accessible-role: list-item;
     accessible-label: item.name + (item.pinned ? " 置顶" : "") + (item.muted ? " 免打扰" : "")
         + (item.unread > 0 ? " 未读" + item.unread-text : "") + " " + item.summary;
+    border-radius: Design.glass-radius;
     background: item.peer != "" && item.peer == Whisper.selected-peer ? Inbox.tint
         : touch.has-hover ? Design.hover : transparent;
 
@@ -741,7 +742,7 @@ export component WhisperPage inherits MessageCanvas {
             back => {
                 root.back();
             }
-            if Whisper.logged-in && (!Theme.touch || Whisper.outside.length == 0): MessageButton {
+            if Whisper.logged-in: MessageButton {
                 y: (parent.height - self.height) / 2;
                 label: "刷新";
                 icon: @image-url("icons/refresh.svg");
@@ -757,12 +758,15 @@ export component WhisperPage inherits MessageCanvas {
                     Whisper.new-fans(Theme.dark);
                 }
             }
-            for d[i] in Whisper.outside: Rectangle {
+            for d[i] in Whisper.outside: MessageSurface {
                 y: (parent.height - self.height) / 2;
-                width: 40px;
-                height: 40px;
-                border-radius: 20px;
-                background: out-touch.has-hover ? Design.hover : transparent;
+                width: Inbox.hit;
+                height: Inbox.hit;
+                border-radius: self.height / 2;
+                accessible-role: button;
+                accessible-label: d.title;
+                accessible-action-default => { Whisper.dot(0, true, i); }
+                background: out-touch.has-hover ? Design.hover : Design.glass-surface;
                 DotIcon {
                     width: 22px;
                     height: 22px;

@@ -636,8 +636,14 @@ component ChatAvatar inherits Rectangle {
     border-radius: self.width / 2;
     background: Design.pressed;
     clip: true;
-    Image {
-        source: root.face.width > 0 ? root.face : @image-url("icons/account_circle.svg");
+    if root.face.width <= 0: Image {
+        source: @image-url("icons/account_circle.svg");
+        colorize: Design.text-secondary;
+        width: 100%;
+        height: 100%;
+    }
+    if root.face.width > 0: Image {
+        source: root.face;
         width: 100%;
         height: 100%;
         image-fit: cover;
@@ -1045,17 +1051,23 @@ component ChatList inherits Rectangle {
     property <length> pad: Inbox.gutter;
     property <length> inner-w: max(1px, root.width - 2 * pad);
     property <length> list-h: show-list ? head + col.preferred-height + 2 * pad : 0px;
-    property <length> last-h;
+    // 键盘弹出和横竖屏切换同样会改变可滚距离。按距离差补偿，
+    // 让贴底的用户仍看到最新消息，正在翻历史时保留离底部的距离。
+    property <length> extent: max(0px, list-h - sv.visible-height);
+    property <length> last-extent;
     property <int> token: WhisperChat.scroll-token;
 
     changed token => {
-        sv.content-y = 0;
-        root.last-h = 0;
+        sv.content-y = -root.extent;
+        root.last-extent = root.extent;
+    }
+
+    changed extent => {
+        sv.content-y = clamp(sv.content-y + root.last-extent - root.extent, -root.extent, 0px);
+        root.last-extent = root.extent;
     }
 
     changed list-h => {
-        sv.content-y = max(min(0px, sv.content-y - (root.list-h - root.last-h)), min(0px, sv.visible-height - root.list-h));
-        root.last-h = root.list-h;
         maybe-load-more();
     }
 

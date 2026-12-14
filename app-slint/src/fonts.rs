@@ -45,6 +45,8 @@ pub use ios::{SUBTITLE_FONT_FAMILY, subtitle_fonts_dir};
 #[cfg(target_os = "android")]
 #[path = "fonts_android.rs"]
 mod android;
+#[cfg(target_os = "android")]
+pub use android::subtitle_font;
 
 /// 改写哪几个键：不带语言的，加上常见的简体与笼统中文标签。
 #[cfg(not(target_os = "ios"))]

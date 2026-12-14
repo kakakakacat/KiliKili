@@ -1297,6 +1297,14 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
             // 不缓存。自带字体缺的字（如 emoji）宁可显示方框，也不拖垮出帧。
             options.push(("sub-font-provider", "none".to_owned()));
         }
+        // Android 字幕字体（#877）：libass 没有字体后端，不给字体在线 / AI 字幕
+        // 什么都画不出来。用系统的中文字体；不走任何回退。
+        #[cfg(target_os = "android")]
+        if let Some((dir, family)) = crate::fonts::subtitle_font() {
+            options.push(("sub-fonts-dir", dir.to_string_lossy().into_owned()));
+            options.push(("sub-font", family));
+            options.push(("sub-font-provider", "none".to_owned()));
+        }
         // 手机上 mpv 恒 100，音量交给系统（#757 第 8 项）；顺手把系统当前音量
         // 读进来，音量条一开始就对。
         let mpv_volume = if SYSTEM_VOLUME {

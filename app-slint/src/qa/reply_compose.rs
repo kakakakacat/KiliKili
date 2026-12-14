@@ -1,9 +1,10 @@
 //! 写评论 / 发弹幕面板：只有认领了评论区的那一层建面板，软键盘弹起时面板贴着
 //! 键盘上沿（#757 第 41 项）。
 //!
-//! 这里模拟的是 `SoftKeyboard.top`（app.slint 从窗口的 `virtual-keyboard-*`
-//! 同步过来的值），不是 Android / iOS 系统键盘本身；焦点在几个输入框之间来回换
-//! 导致键盘闪退那一半，靠「没认主的那层根本不建面板」来保证。
+//! 这里模拟的是 `SoftKeyboard.top`（app.slint 按窗口的 `virtual-keyboard-*`
+//! 经 Rust 去抖后算出的值，#868），不是 Android / iOS 系统键盘本身；焦点在
+//! 几个输入框之间来回换导致键盘闪退那一半，靠「没认主的那层根本不建面板」
+//! 来保证。
 #![allow(clippy::expect_used)]
 
 use slint::ComponentHandle;

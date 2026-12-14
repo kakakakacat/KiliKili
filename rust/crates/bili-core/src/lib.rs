@@ -26,6 +26,7 @@ pub mod quality;
 pub mod save_card;
 pub mod screen_orientation;
 pub mod share_link;
+pub mod soft_keyboard;
 pub mod subtitle_format;
 pub mod video_tag;
 

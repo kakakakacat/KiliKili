@@ -266,6 +266,7 @@ mod search_result;
 mod session;
 mod settings;
 mod share;
+mod soft_keyboard;
 mod space;
 mod space_action;
 mod space_arc;
@@ -445,6 +446,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
+    soft_keyboard::install(&app);
     save_card::install(&app);
     text_copy::install(&app);
     antifraud::install(&app, rt.handle().clone(), session.clone(), store.clone());

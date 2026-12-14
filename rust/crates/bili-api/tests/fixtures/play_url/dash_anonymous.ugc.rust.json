@@ -147,6 +147,7 @@
   "durl": null,
   "format": "flv720",
   "from": "local",
+  "is_preview": false,
   "language": null,
   "last_play_cid": 0,
   "last_play_time": 0,

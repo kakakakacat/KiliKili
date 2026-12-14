@@ -18,6 +18,9 @@ pub struct Fetched {
     /// 实际播的分 P（`cid <= 0` 时由详情补上）；弹幕按它取（#380）。
     pub cid: i64,
     pub play: PlayUrl,
+    /// 取流槽位有没有登录（#882）：试看结束时据此引导登录还是提示大会员 /
+    /// 购买。记的是**这次取流**用的账号，播放中途登录不改变这次的结论。
+    pub play_logged_in: bool,
 }
 
 /// 取流失败：`message` 是诊断用的原文（哪一步、哪个接口、业务码），进日志；
@@ -121,5 +124,10 @@ pub async fn fetch(
     )
     .await
     .map_err(step("取流", bili_api::request::path::PLAY_URL_UGC, true))?;
-    Ok(Fetched { title, cid, play })
+    Ok(Fetched {
+        title,
+        cid,
+        play,
+        play_logged_in,
+    })
 }

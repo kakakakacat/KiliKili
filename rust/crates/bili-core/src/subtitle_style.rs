@@ -9,6 +9,10 @@
 //! 这些设置在 mpv / libass 那条路上从来没被消费过（libass 用的是它自己的
 //! 默认样式），#889 起才真正生效。
 //!
+//! 摆放的参照是整个播放区（视图），不是视频画面本身（所有者 12-15 定的
+//! 方案 B）：画面有黑边时字幕照样贴播放区底边。全屏时再让开系统安全区
+//! （刘海、圆角、手势条），见 [`SafeInsets`]。
+//!
 //! 单位：逻辑像素（与弹幕叠加层同一套）；宿主乘窗口缩放再光栅化。
 
 use bili_domain::settings::Settings;
@@ -54,8 +58,28 @@ impl SubtitlePrefs {
     }
 
     /// 这一刻的外观：全屏与否决定字号倍率，控件显示与否决定底边距。
+    /// 不考虑安全区（等于 [`Self::resolve_in`] 传零）。
     #[must_use]
     pub fn resolve(&self, fullscreen: bool, controls_visible: bool) -> SubtitleStyle {
+        self.resolve_in(fullscreen, controls_visible, SafeInsets::default())
+    }
+
+    /// 同 [`Self::resolve`]，另外在全屏时让开安全区（#889 所有者决定）：
+    /// 左右、底边距各自加上对应一侧的安全区。控件显示时“至少 70”量的是
+    /// 安全区以内的距离（控件栏本身也贴着安全区摆）。非全屏时播放区不贴
+    /// 屏幕边，安全区不参与。
+    #[must_use]
+    pub fn resolve_in(
+        &self,
+        fullscreen: bool,
+        controls_visible: bool,
+        safe: SafeInsets,
+    ) -> SubtitleStyle {
+        let safe = if fullscreen {
+            safe.sanitized()
+        } else {
+            SafeInsets::default()
+        };
         let scale = if fullscreen {
             self.font_scale_fullscreen
         } else {
@@ -70,18 +94,40 @@ impl SubtitlePrefs {
             (None, finite_positive(self.stroke_width))
         };
         let padding_b = non_negative(self.padding_b);
+        let padding_h = non_negative(self.padding_h);
         SubtitleStyle {
             font_size,
             // `FontWeight.values[i]` 是 w100 … w900。
             font_weight: (u16::from(self.font_weight_index.min(8)) + 1) * 100,
             background_alpha,
             stroke_width,
-            padding_h: non_negative(self.padding_h),
-            padding_b: if controls_visible {
+            padding_left: padding_h + safe.left,
+            padding_right: padding_h + safe.right,
+            padding_b: (if controls_visible {
                 padding_b.max(CONTROLS_MIN_PADDING_B)
             } else {
                 padding_b
-            },
+            }) + safe.bottom,
+        }
+    }
+}
+
+/// 系统安全区（逻辑像素）：刘海、圆角、手势条占掉的边。字幕只关心左、
+/// 右、下三边（它贴底摆）。宿主从 UI 层读到的值原样传进来，这里负责
+/// 清洗（负数 / 非有限数按 0）。
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SafeInsets {
+    pub left: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+impl SafeInsets {
+    fn sanitized(self) -> Self {
+        Self {
+            left: non_negative(self.left),
+            right: non_negative(self.right),
+            bottom: non_negative(self.bottom),
         }
     }
 }
@@ -97,7 +143,9 @@ pub struct SubtitleStyle {
     /// 没底色时：黑色描边的线宽。基线是 Flutter 的 `PaintingStyle.stroke`，
     /// 描边**居中**压在轮廓上、画在填充下面，所以露在字外面的只有一半。
     pub stroke_width: Option<f32>,
-    pub padding_h: f32,
+    /// 左右边距（设置里的 `subtitlePaddingH`，全屏时再加上该侧安全区）。
+    pub padding_left: f32,
+    pub padding_right: f32,
     pub padding_b: f32,
 }
 
@@ -112,7 +160,7 @@ impl SubtitleStyle {
     /// 免得每个字一行或排不出来。
     #[must_use]
     pub fn wrap_width(&self, view_width: f32) -> f32 {
-        (view_width - 2.0 * self.padding_h).max(self.font_size)
+        (view_width - self.padding_left - self.padding_right).max(self.font_size)
     }
 
     /// 排好的字幕块（`block`：宽、高，逻辑像素）在播放区（`view`：宽、高）里
@@ -121,8 +169,8 @@ impl SubtitleStyle {
     /// 播放区顶部。
     #[must_use]
     pub fn place(&self, view: (f32, f32), block: (f32, f32)) -> (f32, f32) {
-        let inner_left = self.padding_h;
-        let inner_width = (view.0 - 2.0 * self.padding_h).max(0.0);
+        let inner_left = self.padding_left;
+        let inner_width = (view.0 - self.padding_left - self.padding_right).max(0.0);
         let x = inner_left + (inner_width - block.0) / 2.0;
         let y = (view.1 - self.padding_b - block.1).max(0.0);
         (x, y)
@@ -162,7 +210,10 @@ mod tests {
         // 默认底色 0.67：画底，不描边。
         assert_eq!(s.background_alpha, Some(0.67));
         assert_eq!(s.stroke_width, None);
-        assert_eq!((s.padding_h, s.padding_b), (24.0, 24.0));
+        assert_eq!(
+            (s.padding_left, s.padding_right, s.padding_b),
+            (24.0, 24.0, 24.0)
+        );
         assert_eq!(s.line_height(), 24.0);
         // 全屏用另一档倍率（默认 1.5）。
         assert_eq!(prefs.resolve(true, false).font_size, 24.0);
@@ -219,7 +270,10 @@ mod tests {
         assert_eq!(s.font_size, 16.0);
         assert_eq!(p.resolve(true, false).font_size, 16.0);
         assert_eq!(s.background_alpha, Some(1.0), "不透明度夹到 1");
-        assert_eq!((s.padding_h, s.padding_b), (0.0, 0.0));
+        assert_eq!(
+            (s.padding_left, s.padding_right, s.padding_b),
+            (0.0, 0.0, 0.0)
+        );
     }
 
     #[test]
@@ -240,5 +294,35 @@ mod tests {
         assert_eq!(up.place((400.0, 225.0), (100.0, 24.0)), (150.0, 131.0));
         // 块比播放区还高：顶边贴顶。
         assert_eq!(s.place((400.0, 50.0), (100.0, 72.0)).1, 0.0);
+    }
+
+    #[test]
+    fn fullscreen_steps_clear_of_the_safe_area() {
+        let p = SubtitlePrefs::from_settings(&settings());
+        let safe = SafeInsets {
+            left: 44.0,
+            right: 0.0,
+            bottom: 21.0,
+        };
+        // 非全屏：安全区不参与。
+        assert_eq!(p.resolve_in(false, false, safe), p.resolve(false, false));
+        let s = p.resolve_in(true, false, safe);
+        assert_eq!(
+            (s.padding_left, s.padding_right, s.padding_b),
+            (68.0, 24.0, 45.0)
+        );
+        // 换行宽度两边分别扣：800 - 68 - 24。
+        assert_eq!(s.wrap_width(800.0), 708.0);
+        // 居中在让开之后的区域里：68 + (708 - 100) / 2。
+        assert_eq!(s.place((800.0, 400.0), (100.0, 36.0)), (372.0, 319.0));
+        // 控件显示：至少 70 量在安全区以内，再加底部安全区。
+        assert_eq!(p.resolve_in(true, true, safe).padding_b, 91.0);
+        // 坏值按 0。
+        let bad = SafeInsets {
+            left: f32::NAN,
+            right: -5.0,
+            bottom: f32::INFINITY,
+        };
+        assert_eq!(p.resolve_in(true, false, bad), p.resolve(true, false));
     }
 }

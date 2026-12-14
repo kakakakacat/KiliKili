@@ -957,11 +957,7 @@ impl MpvRender {
             },
         ];
         // SAFETY: 见函数文档；参数数组以 INVALID 结尾。
-        #[cfg(any(target_os = "ios", target_os = "macos"))]
-        super::render_thread::diagnostic_stage(11);
         let code = unsafe { (self.core.lib.render_context_render)(self.ctx, params.as_mut_ptr()) };
-        #[cfg(any(target_os = "ios", target_os = "macos"))]
-        super::render_thread::diagnostic_stage(12);
         self.core.lib.check(code, "mpv_render_context_render")
     }
 }

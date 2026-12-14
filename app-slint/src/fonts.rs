@@ -39,6 +39,8 @@ use slint::fontique_012::fontique::{FallbackKey, FamilyId, Script};
 #[cfg(target_os = "ios")]
 #[path = "fonts_ios.rs"]
 mod ios;
+#[cfg(target_os = "ios")]
+pub use ios::{SUBTITLE_FONT_FAMILY, subtitle_fonts_dir};
 
 #[cfg(target_os = "android")]
 #[path = "fonts_android.rs"]

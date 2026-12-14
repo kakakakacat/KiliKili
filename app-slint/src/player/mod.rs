@@ -1213,6 +1213,15 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
         if cfg!(target_os = "ios") {
             options.push(("hwdec-image-format", "bgra".to_owned()));
         }
+        // iOS 字幕字体（#861）：libass 找不到能画的中文字体，AI 字幕成方框且拖垮出帧。
+        #[cfg(target_os = "ios")]
+        if let Some(dir) = crate::fonts::subtitle_fonts_dir() {
+            options.push(("sub-fonts-dir", dir.to_string_lossy().into_owned()));
+            options.push(("sub-font", crate::fonts::SUBTITLE_FONT_FAMILY.to_owned()));
+            // 不走 CoreText 回退：它找到的苹方 FreeType 打不开，每字失败约 37ms 且
+            // 不缓存。自带字体缺的字（如 emoji）宁可显示方框，也不拖垮出帧。
+            options.push(("sub-font-provider", "none".to_owned()));
+        }
         // 手机上 mpv 恒 100，音量交给系统（#757 第 8 项）；顺手把系统当前音量
         // 读进来，音量条一开始就对。
         let mpv_volume = if SYSTEM_VOLUME {
@@ -2114,11 +2123,6 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
                 println!(
                     "[player] state={:?} time-pos={}ms duration={}ms",
                     s.state, s.position_ms, c.duration_ms
-                );
-                #[cfg(any(target_os = "ios", target_os = "macos"))]
-                println!(
-                    "[player] Apple 出帧阶段 / 提交序号 {:?}",
-                    render_thread::diagnostic()
                 );
             }
         }

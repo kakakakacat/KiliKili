@@ -59,15 +59,21 @@ Windows / macOS / Linux / Android / iOS。
 
 ## 决策二：合成路径按平台分两类，`flip_y` 按平台给默认值
 
-- **Windows / macOS / Linux / Android**：在 Slint 渲染回调拿到的 GL 上下文里，
+- **Android 回调路径**（API 24–25 或缺必要扩展）：在 Slint 渲染回调拿到的 GL 上下文里，
   把 mpv 画进同一个 FBO（`BeforeRendering`）。`flip_y = true`。
-- **iOS**：Slint 在 iOS 上没有 GL 渲染器，mpv 0.39 在 iOS 上只有 GLES 渲染接口。
+- **Windows / Linux**（#784）：工作线程自己的 WGL / GLX / EGL 上下文与 Slint 共享
+  同配置的纹理对象，出帧后交给 UI 贴图；不另建系统图层。`flip_y = true`。
+- **iOS / macOS**（#784）：Slint 使用 Metal；mpv 在独立渲染线程上使用 EAGL / CGL。
   mpv 画进 IOSurface 支撑的 CVPixelBuffer，同一块内存包成 Metal 纹理，经
   wgpu-hal 交给 Slint（`slint::Image::try_from(wgpu::Texture)`，feature
   `unstable-wgpu-30`）。`flip_y = false`。
   - 纹理必须是**真正的** `Rgba8Unorm`：IOSurface 上建 RGBA8 纹理，再加一个
     B↔R 互换的 swizzle 视图。不能把 BGRA 谎报成 RGBA，否则 Skia 渲染器会
     在 Slint 内部 abort（SPIKE-004 §2.3）。
+
+Apple 的 IOSurface 也可交给 Slint Metal 层下面的系统显示层；超分、插帧、弹幕先在
+渲染线程合成，图层不参与解码。Android 独立线程输出 AHardwareBuffer 与 SurfaceView，
+完整模式、线程与切换约束以 [ADR-017](ADR-017-player-render-thread-and-layer.md) 为准。
 
 SPIKE-001 notes 里「三端都要翻转、适配器不必分支」那句对 iOS 不成立。适配器
 **必须**按平台给默认值，而不是写死一个常量。
@@ -177,7 +183,6 @@ RSS、音画同步）。2026-11-24 在 macOS、iOS 与一台 Android 低端机�
   `docs/m0/spikes/2026-11-24-interp-219.md`，不改变上面决策三那张表。
   产品里的接线（`app-slint/src/player/interp.rs`）：插帧的合成画进上一条说的那张
   自有纹理（iOS 是 IOSurface 目标），所以 `flip_y = false` 不变；源帧槽建在 mpv 渲染用
-  的同一个 GL 上下文上（桌面 / Android 借 Slint 的，iOS 是 mpv 自己的 EAGLContext）。
-  设置为「关闭」时整层不参与出帧，仍是「mpv 报新帧才画」；开着且在播时桌面 / Android
-  在 `AfterRendering` 里连续请求重画，iOS 由 display link 的回调请求，节奏才是向系统要的
-  那个刷新率。
+  的同一个 GL 上下文上（Windows / Linux 是与 Slint 共享的独立上下文，Apple 是自己的 EAGL / CGL，Android 独立线程是自己的 EGL）。
+  设置为「关闭」时整层不参与出帧，仍是「mpv 报新帧才画」；开着且在播时由各平台渲染线程驱动；仅 Android 回调路径仍在 `AfterRendering` 连续
+  请求重画。Windows / Linux 使用独立定时器，目标取当前显示器刷新率，不声称是系统 vsync。

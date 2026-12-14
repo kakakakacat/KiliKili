@@ -2597,9 +2597,27 @@ impl WindowInner {
 
     /// Sets the global property `TextInputInterface.text-input-focused`
     pub fn set_text_input_focused(&self, value: bool) {
-        if !value && let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken)
-        {
-            window_adapter.input_method_request(InputMethodRequest::Disable);
+        // KiliKili 补丁（#868）：失焦时不立刻收输入法，推到本轮事件处理完再看。
+        // 焦点从一个输入框换到另一个时，Slint 先给旧框 FocusOut（这里原先立刻
+        // Disable）、再给新框 FocusIn（Enable）；Android 后端把这两步变成先
+        // `hideSoftInputFromWindow` 再 `showSoftInput`，键盘收起又弹出，iOS 的
+        // winit 后端同理是先 resign 再 become first responder。延后之后，若此时
+        // 焦点已落在另一个可编辑的 TextInput 上就什么都不做，键盘保持弹出。
+        if !value {
+            let adapter_weak = self.window_adapter_weak.clone();
+            crate::timers::Timer::single_shot(core::time::Duration::ZERO, move || {
+                let Some(adapter) = adapter_weak.upgrade() else { return };
+                let inner = WindowInner::from_pub(adapter.window());
+                let still_editing = inner.focus_item.borrow().upgrade().is_some_and(|item| {
+                    item.downcast::<crate::items::TextInput>().is_some_and(|text_input| {
+                        let text_input = text_input.as_pin_ref();
+                        text_input.has_focus() && !text_input.read_only()
+                    })
+                });
+                if !still_editing && let Some(internal) = adapter.internal(crate::InternalToken) {
+                    internal.input_method_request(InputMethodRequest::Disable);
+                }
+            });
         }
         self.pinned_fields.text_input_focused.set(value)
     }

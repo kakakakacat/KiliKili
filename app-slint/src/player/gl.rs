@@ -165,7 +165,7 @@ impl Output for VideoSurface {
     }
 
     /// 在 Slint 的 GL 状态保护下跑 `f`（插帧 #219 建 GPU 侧时用）。形状同
-    /// `gl_ios.rs`：那边上下文可能设不成当前，所以返回 `Option`；这里总是 `Some`。
+    /// `gl_apple.rs`：那边上下文可能设不成当前，所以返回 `Option`；这里总是 `Some`。
     fn guarded<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
         Some(self.with_saved_state(|_| f()))
     }

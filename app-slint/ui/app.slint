@@ -1,3 +1,4 @@
+import { WindowBacking } from "window_backing.slint";
 export { PullRefreshSettings } from "pull_to_refresh.slint";
 import { BannerMotion } from "hero_banner.slint";
 import { SwipeZones, TabPager, TabStrip } from "tab_swipe.slint";
@@ -14,6 +15,7 @@ import { Theme, ThemeMode, ThemeColors } from "theme.slint";
 import { Design, Motion, Type } from "design.slint";
 import { CaptionStrip, ResizeFrame } from "title_bar.slint";
 import { SoftKeyboard } from "soft_keyboard.slint";
+export { SoftKeyboard } from "soft_keyboard.slint";
 import { SquareButton, SearchPill, TopAvatar, CanvasWash } from "kk_bar.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
 import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -343,7 +345,9 @@ export component AppWindow inherits Window {
     min-height: Theme.touch ? 0px : 480px;
     // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），动态与我的同样
     // （#702），其余页面照旧。
-    background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 ? Design.canvas : Theme.surface;
+    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 ? Design.canvas : Theme.surface;
+    in property <bool> video-layer-alpha: false;
+    background: video-layer-alpha || Player.hole ? transparent : canvas-background;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
     // 字号的文字（Slint 的默认字体）；写了 font-size 的文字不跟字号倍数走。
     in property <string> app-font-family;
@@ -694,14 +698,32 @@ export component AppWindow inherits Window {
     }
 
     // 软键盘位置同步给各页的底部输入面板（#757 第 41 项，见 soft_keyboard.slint）。
+    // 系统报的值先交 Rust 去抖（#868），面板只跟滤过的 `SoftKeyboard.covered` 走。
     function sync-soft-keyboard() {
-        SoftKeyboard.top = root.virtual-keyboard-size.height > 0px ? root.virtual-keyboard-position.y : 100000px;
+        SoftKeyboard.report(root.virtual-keyboard-size.height > 0px ? max(0px, root.height - root.virtual-keyboard-position.y) : 0px);
     }
     changed virtual-keyboard-position => {
         root.sync-soft-keyboard();
     }
     changed virtual-keyboard-size => {
         root.sync-soft-keyboard();
+    }
+    property <length> kb-covered: SoftKeyboard.covered;
+    function sync-soft-keyboard-top() {
+        SoftKeyboard.top = root.kb-covered > 0px ? root.height - root.kb-covered : 100000px;
+    }
+    changed kb-covered => {
+        root.sync-soft-keyboard-top();
+    }
+    changed height => {
+        root.sync-soft-keyboard-top();
+    }
+    // 登录面板跟着滤过的占高用一条动画挪过去（#868）：Rust 只给终点，
+    // 这里补上过渡，面板随键盘平滑上移一次。
+    property <length> login-kb: SoftKeyboard.covered;
+    animate login-kb {
+        duration: Design.reduce-motion ? 0ms : 250ms;
+        easing: ease-out;
     }
 
     // 看大图关掉后把焦点交回全局快捷键（#799）：看图层的 FocusScope 拆掉时
@@ -934,6 +956,14 @@ export component AppWindow inherits Window {
     // 全窗口播放页（#370），只剩调试入口 `KK_PLAY=<bvid>` 用（main.rs）；
     // 正常路径是详情页的播放区（#373）。
     in-out property <bool> player-open: false;
+
+    if root.video-layer-alpha || Player.hole: WindowBacking {
+        width: root.width; height: root.height;
+        fill: root.canvas-background;
+        hole: Player.hole;
+        hole-x: Player.hole-x; hole-y: Player.hole-y;
+        hole-width: Player.hole-width; hole-height: Player.hole-height;
+    }
 
     // 首页、详情页与另三个根页（动态 / 收藏 / 我的）的晕染底（#769），以及收藏夹
     // 详情 / 搜索 / 新建编辑 / 两种排序（16–20，#838），动态详情、专栏、文集、话题、
@@ -2154,9 +2184,10 @@ export component AppWindow inherits Window {
         if Login.panel-open: LoginPanelLayer {
             compact: root.compact;
             bottom-inset: root.inset-bottom;
-            // 键盘坐标相对窗口；叠层已扣掉顶部安全区，不能再减键盘高度一次。
-            available-height: root.virtual-keyboard-size.height > 0px
-                ? max(0px, min(self.height, root.virtual-keyboard-position.y - root.top-inset))
+            // 键盘上沿 = 窗口高 - 占高（窗口坐标）；叠层已扣掉顶部安全区，
+            // 不能再减键盘高度一次。占高是去抖后带动画的值（#868）。
+            available-height: root.login-kb > 0px
+                ? max(0px, min(self.height, root.height - root.login-kb - root.top-inset))
                 : self.height;
             width: 100%;
             height: 100%;

@@ -9,6 +9,8 @@ spike 记录：[2026-12-10-render-layer-spike.md](../../m0/spikes/2026-12-10-ren
 
 ## 背景
 
+本节记录 2026-12-10 的决策起点；后续实现见文末 Android / Apple 两节。
+
 #782 发现：评论区滑动把 UI 线程占满时，视频与弹幕一起掉帧。原因是整条出帧
 流水线都挂在 Slint 的 UI 线程上：
 
@@ -44,7 +46,7 @@ A1 与 A2 的渲染线程是同一套代码；A1 的价值是作为 A2 不能用
 
 把 `before_rendering` / `interp_frame` 里「给我一个 GL 上下文和一个目标 FBO，
 我画出这一帧」的部分抽成一个不依赖 Slint 类型的模块（`app-slint/src/player/pipeline.rs`，
-已落地：输出端是 `pipeline::Output` trait，「回调内」由 `gl.rs` / `gl_ios.rs` 的 `VideoSurface` 实现）：
+已落地：输出端是 `pipeline::Output` trait，「回调内」由 `gl.rs` 的 `VideoSurface` 实现，Apple 输出端见文末）：
 
 ```
 每张源帧：mpv_render_context_render（Anime4K 在 mpv 着色器链里，跑一次）
@@ -78,16 +80,16 @@ A1 与 A2 的渲染线程是同一套代码；A1 的价值是作为 A2 不能用
   - `skia-safe` 在 Android、iOS 运行时都有（`i-slint-renderer-skia`），桌面没有。
   
   硬要求是 CJK 与 emoji 的字体回退、描边。选型留给步骤 2 的实现 PR，在 PR 里写明理由。
-- 五端用同一个 GL 弹幕渲染器（桌面走「回调内」也一样），`DanmakuLayer` 删除，
+- 五端用同一个 GL 弹幕渲染器（Windows / Linux 也随流水线搬到独立线程），`DanmakuLayer` 删除，
   不留两套实现（ADR-011 决策四的精神：不留旧实现）。
 
 ## 决策三：输出端按平台与场景三选一
 
 | 输出方式 | 线程 | 用在哪 |
 |---|---|---|
-| **图层**（A2） | 渲染线程 | Android（API 24 起，SurfaceView，见下）、iOS；播放器位置稳定时（固定在顶部、全屏、横屏） |
-| **共享缓冲**（A1） | 渲染线程 | 同上平台，播放器在动的时候：跟详情页滚动、封面放大转场（`cover_zoom.slint`）、出图工具（`KK_SCROLL` / `KK_PLAYER_PROBE` / `take_snapshot`） |
-| **回调内**（现状） | UI 线程 | 桌面 |
+| **图层**（A2） | 渲染线程 | Android（API 26 起独立线程）、iOS、macOS；播放器位置稳定时（固定在顶部、全屏、横屏） |
+| **共享缓冲**（A1） | 渲染线程 | Windows / Linux 全程；Android / Apple 播放器在动的时候：跟详情页滚动、封面放大转场（`cover_zoom.slint`）、出图工具（`KK_SCROLL` / `KK_PLAYER_PROBE` / `take_snapshot`） |
+| **回调内** | UI 线程 | Android API 24–25 或缺必要扩展 |
 
 - **Android 图层**（2026-12-10 spike 改定，见 spike 记录）：`MainActivity` 往 DecorView 里加一个
   **SurfaceView**（框架把它放在窗口缓冲层的相对下方），渲染线程拿它的 Surface 建 EGL 窗口表面，
@@ -96,10 +98,9 @@ A1 与 A2 的渲染线程是同一套代码；A1 的价值是作为 A2 不能用
   NDK `ASurfaceControl_createFromWindow` 在主窗口上返回空，`buildReparentTransaction` 只能挂到窗口上方。
   SurfaceView 从 API 1 就有，所以**不再需要 API 29 以下的回退**。`surfaceDestroyed` 要等渲染线程
   放掉 EGL 表面再返回。
-- **iOS 图层**：在 Slint 的 `CAMetalLayer` 下面插一个兄弟图层。mpv 已经在自己的
-  EAGLContext 上画 IOSurface（`gl_ios.rs`），渲染线程把它连同插帧、弹幕一起搬走即可；
-  显示层用 `CAMetalLayer`（CADisplayLink 驱动）或现成的 `AVSampleBufferDisplayLayer`
-  （画中画已经在喂它），spike 里二选一。
+- **Apple 图层**：在 Slint 的 `CAMetalLayer` 下面插 `AVSampleBufferDisplayLayer`，
+  显示的是渲染线程已处理完超分、插帧与弹幕的 CVPixelBuffer，属于 A2，
+  **不是** A3 的解码器直出。iOS 用 EAGL，macOS 用 CGL，详见文末。
 - **Android 共享缓冲**：AHardwareBuffer（API 26+）池 + EGLImage，Slint 侧用 `BorrowedOpenGLTextureBuilder` 包。
   实现时改定（2026-12-11，见下文「实现」）：API 24–25 **整段会话**走「回调内」，不是只在动时；同步用
   `EGL_KHR_fence_sync`（同一显示上的同步对象跨上下文可等），不用 native fence fd。
@@ -177,15 +178,72 @@ EGL / NDK 符号）、`layer.rs`（UI 线程这一侧：图层还是共享缓冲
   渲染线程每个 vsync 自己外推时钟。排版用的字体集合（`slint::fontique_012::shared_collection()`）读的是
   **当前线程**的 Slint 上下文，渲染线程上调会 panic，所以由 `Handle::spawn` 在 UI 线程上取好交过去。
 - **渲染线程意外退出**：线程 panic 时经 `thread_render_failed` 报播放失败，不会让播放器无声地停在加载中。
-- **已知差异**：图层模式下 `Window::take_snapshot`（反馈截图）截不到视频；刷新率请求仍挂在 Slint 的
-  窗口上，没给 SurfaceView 单独请求（未验证系统是否按它选刷新率）。
+- **截图与刷新率**：`Window::take_snapshot` 本身不包含独立图层；宿主截图入口已在 Apple 切片中
+  统一先撤洞、取共享缓冲。刷新率请求仍挂在 Slint 的窗口上，没给 SurfaceView 单独请求
+  （未验证系统是否按它选刷新率）。
+
+## 实现（步骤 4 与 macOS，2026-12-14）
+
+所有者明确授权同一切片覆盖 iOS 和 macOS。原生边界在 `app-slint/apple/render.m`，
+渲染线程在 `player/render_thread_apple.rs`，输出与导入分别在 `gl_apple.rs`、`apple_import.rs`。
+
+- **独立出帧**：iOS 在渲染线程 run loop 上挂 CADisplayLink；macOS 用 CVDisplayLink
+  通知该线程。mpv 更新与 UI 消息只唤醒 run loop，GL 操作都归这一个线程；不再需要
+  iOS 主线程的 display link 或后台 PiP pump。暂停、无新帧和无弹幕动画时停显示时钟。
+- **保留流水线**：复用 `pipeline::Pipeline`，Anime4K 仍在 mpv 的源帧着色器链里，
+  插帧后再合成弹幕，显示层只消费最终像素。PiP 维持原帧率且不画弹幕。
+- **共享缓冲同步**：CVPixelBufferPool 按尺寸分池，最多 8 块，显示端仍持有时不能复用。
+  GL 完成写入后才发布只读缓冲；Slint 导入的 wgpu 纹理通过 drop 回调保有 CVPixelBuffer，
+  活到 GPU 不再读取；系统显示层也自己持有引用。当前写端用 `glFinish` 明确同步，
+  是否增加 GPU 等待、对低端机有何影响未量，留待性能轮次。
+- **macOS 改用 Slint Metal**：与 iOS 共用零拷贝导入。保留桌面原有的动图、读屏与
+  自绘标题栏能力；其他桌面平台的渲染器不变。macOS 普通详情页带圆角，仍用共享缓冲；
+  全屏的直角播放区用图层，只有这个模式保证 UI 阻塞时仍能独立上屏。
+- **透明洞**：Apple Window 在首次创建 Metal 表面前就保留 alpha，`WindowBacking` 平时铺满
+  原窗口底色，挖洞时改为只填四周，避免切换当帧重新配置 alpha 模式；现有 CanvasWash、
+  PlayerSlot 与正文裁切继续绕开洞。控件仍由 Slint 画，不改变命中与既定外观。
+- **输出选择**：共享缓冲期间停止给独立层排队，保留它的最后一帧，待 Slint 不透明帧覆盖，
+  避免过早隐藏旧输出。图层模式持续更新同一条流水线，不依赖 UI 交帧。
+- **切换**：沿用 200 ms 稳定期。新位置收到至少两次提交、显示层报告可显示之后再挖洞；
+  等待期间暂停视频也会重复交出最近帧。两秒仍未就绪则当前表面使用共享缓冲，避免永久重复提交。
+  位置变化当帧取最近共享缓冲，图层被不透明 UI 遮住。跨显示器改变缩放时也在绘制前用保留的
+  原始逻辑坐标重新换算，并重新等待稳定，避免逻辑布局不变时沿用旧物理像素或反复取整漂移。
+  这两个提交不等同于逐帧上屏测量，切换闪黑与一像素错位仍须按 RELEASE-VALIDATION 实测。
+- **生命周期**：退后台无 PiP 时先等当前帧收尾、禁止新的 GLES 提交；前台恢复后重新择输出。
+  关闭播放器也先收尾，再清 PiP 显示层，避免旧帧在清空后又被交回。
+- **出图**：`KK_SCROLL`、`KK_SNAPSHOT`、`KK_PLAYER_PROBE` 与含 probe 的 `KK_PLAY_STEPS`
+  固定走共享缓冲。Apple 探针经 Slint Metal 的离屏快照出图，不再声称是 GL 窗口 framebuffer
+  读回。反馈、卡片与定时截图入口先经 `player::prepare_snapshot` 撤洞，在截图的渲染回调中
+  取最新共享缓冲，随后恢复稳定计时；不直接截系统图层。原生窗口合成必须看系统截图或实际设备。
+
+原生正确性探针：`spikes/apple-render-layer/run.sh`，检查 CGL 像素、Metal 导入、
+显示端持有缓冲时不复用、缓冲池上限和独立显示时钟；不要求开窗口，不采样性能。
+图层叠放、转场、iOS PiP / 前后台、多显示器与真实视频播放仍按发布验收清单验证。
+
+## Windows / Linux 实现补充（2026-12-14，所有者追加范围）
+
+- `render_thread_desktop.rs` 使用自己的共享 GL 上下文与 pbuffer，复用既有 glutin，
+  不另造上下文生命周期管理。Windows 从当前 WGL 上下文取像素格式；Linux 优先识别当前
+  EGL（Wayland / X11），否则识别 GLX。只选择与 Slint 当前上下文相同的配置和 API，
+  共享创建失败时明确报错，不切换 GPU、API 或悄悄恢复 UI 线程渲染。
+- 输出是有界的 8 块 GL 纹理池，只有读端和交接处都放手的纹理才能重用。写端先
+  `glFinish` 再发布；UI 重新绑定以取得共享对象修改的可见性，旧纹理保留到 Slint 完成
+  GPU 读取后再归还。窗口销毁必须握手，先释放工作线程上下文，再释放 UI 的显示连接。
+- mpv → Anime4K → 插帧 → 弹幕的顺序不变。节奏由独立定时等待驱动，以窗口当前显示器
+  报告的刷新率为目标（无读数为 60 Hz），普通弹幕封顶 60 Hz；没有新帧、插帧或弹幕动画
+  时阻塞等待消息。这个定时器不是系统 vsync，不能用它证明插帧与显示器精确同步。
+- 两端本切片全程由 Slint 贴共享纹理，不挖洞、不改窗口透明、不建子窗口。UI 繁忙时
+  出帧计算仍能继续，但最终上屏仍受 UI 调度影响；Windows 原生图层和 X11 / Wayland
+  独立合成须另作平台实现。截图继续读取同一窗口，圆角、标题栏和控件叠放沿用现状。
+- 实际播放、驱动共享兼容性、跨屏缩放 / 刷新率、全屏与截图按 SL82–SL84 后续验证。
+  `glFinish` 可能引入 GPU 等待，8 块池的峰值由播放区尺寸决定；性能采样留专门轮次。
 
 ## 不做的事
 
 - 不改播放后端（ADR-004 决策一维持 libmpv）。
 - 不做 A3 解码器直出（违反「保留超分与插帧」）。
-- 桌面不做图层：CPU 余量大，`winit` 子窗口的叠放与透明在三个桌面系统上各不相同，
-  收益不抵成本。若以后桌面也被 UI 线程拖累，再开单。
+- Windows / Linux 暂不做独立系统图层：平台窗口的叠放与透明各不相同，本切片已迁到
+  独立渲染线程和共享纹理输出。Apple 采用上面的系统图层方案。
 - 不追求图层位置与 Slint 布局逐帧同步：做不到原子，所以在动的场景一律回退到共享缓冲。
 
 ## 影响

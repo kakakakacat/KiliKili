@@ -47,7 +47,7 @@
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
 //!   `speed-step=±1`（倍速换档，同 `,` / `.`）、`long-press=1|0|demo`（长按倍速按下 / 松开 / 摆样子出图，#399）。
 //!   `pan=x0/y0/x1/y1`（触屏手势，#401：在播放区内从 (x0,y0) 分十步滑到 (x1,y1)，
-//!   不松手，留着提示出图）、`pan-end`（松手）、`double-tap=x`（触屏双击）；坐标是
+//!   不松手，留着提示出图）、`pan-end`（松手）、`double-tap`（触屏双击，#862 起只暂停 / 继续）；坐标是
 //!   播放区内的逻辑像素，播放区尺寸按窗口算（全窗口播放页 `KK_PLAY`）。
 //!   `sponsor-post` 打开空降助手的提交面板（#388）；`sponsor-toggle` 切空降助手开关
 //!   （会写进存储，出完图再切回来）；`desc-link=网址` 当作点了简介里的这条链接（#531）；`cast` 打开投屏页（#391，
@@ -266,6 +266,7 @@ mod search_result;
 mod session;
 mod settings;
 mod share;
+mod soft_keyboard;
 mod space;
 mod space_action;
 mod space_arc;
@@ -371,6 +372,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let covers = covers::Covers::new()?;
 
     let app = AppWindow::new()?;
+    // 首次建 Metal 表面前就选带 alpha 的合成模式，切换视频图层时只改底色几何。
+    app.set_video_layer_alpha(cfg!(any(target_os = "ios", target_os = "macos")));
     media_animation::install(&app, rt.handle().clone(), covers.clone());
     image_viewer::install(&app, rt.handle().clone(), covers.clone());
     // 平台已初始化，可以改 Slint 的共享字体集合了（#532）。
@@ -445,6 +448,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     reply_text::install(&app);
     reply::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     reply_write::install(&app);
+    soft_keyboard::install(&app);
     save_card::install(&app);
     text_copy::install(&app);
     antifraud::install(&app, rt.handle().clone(), session.clone(), store.clone());
@@ -635,7 +639,10 @@ fn select_backend() -> Result<(), slint::PlatformError> {
     if pos.is_none() && !window::CUSTOM_FRAME {
         return Ok(());
     }
-    slint::BackendSelector::new()
+    let selector = slint::BackendSelector::new();
+    #[cfg(target_os = "macos")]
+    let selector = selector.renderer_name("femtovg-wgpu".into());
+    selector
         .with_winit_window_attributes_hook(move |attrs| {
             let attrs = match pos {
                 Some((x, y)) => attrs
@@ -644,6 +651,8 @@ fn select_backend() -> Result<(), slint::PlatformError> {
                     .with_active(false),
                 None => attrs,
             };
+            #[cfg(target_os = "macos")]
+            let attrs = attrs.with_transparent(true);
             window::frame_attributes(attrs)
         })
         .select()
@@ -1009,17 +1018,10 @@ fn schedule_nav(app: &AppWindow) {
                 && let Some(app) = weak.upgrade()
             {
                 app.global::<Player>().invoke_pan_end();
-            } else if let Some(x) = action
-                .strip_prefix("double-tap=")
-                .and_then(|x| x.parse().ok())
+            } else if action == "double-tap"
                 && let Some(app) = weak.upgrade()
             {
-                let width = app
-                    .window()
-                    .size()
-                    .to_logical(app.window().scale_factor())
-                    .width;
-                app.global::<Player>().invoke_double_tap(x, width);
+                app.global::<Player>().invoke_double_tap();
             } else if let Some(on) = action.strip_prefix("long-press=")
                 && let Some(app) = weak.upgrade()
             {
@@ -1152,6 +1154,7 @@ fn schedule_snapshot(app: &AppWindow) {
     }
     slint::Timer::single_shot(Duration::from_millis(ms), move || {
         let Some(app) = weak.upgrade() else { return };
+        player::prepare_snapshot();
         match app.window().take_snapshot() {
             Ok(buf) => {
                 let (w, h) = (buf.width(), buf.height());

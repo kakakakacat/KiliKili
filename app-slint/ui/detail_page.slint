@@ -1668,6 +1668,19 @@ export component DetailPage inherits Rectangle {
     // 切页后要停到的深度。新页的内容（评论图片、折叠的简介）可能下一帧才长到
     // 够高，这段时间里内容高度每变一次就再对一次，计时器到点后放手。
     property <length> restore-depth: -1px;
+    // 当前页最后一次滚到的深度（#869）。切页时不能现读 `content-y`：标签一变，
+    // 旧页的内容就换成新页的，ScrollView 的越界回拉（Flickable 的 in-bound
+    // 处理）可能比 `changed tab` 先跑，把位置夹到新页的高度以内——桌面直接改
+    // 值，触屏起一段回弹动画。那样记下的就是被新页截短的深度，切回来停错地方，
+    // 表现为一页滚多远会影响另一页。所以平时滚动就记下来，切页时用记下的值。
+    property <length> live-depth: 0px;
+    // 滚动区报来的深度。切页后的恢复期间（`restore-depth` 有效）不记：那时的
+    // 变化是恢复本身或越界回拉，不是用户在这一页滚的；恢复结束时补记一次。
+    function note-depth(depth: length) {
+        if restore-depth < 0px && scroll-tab == tab {
+            root.live-depth = depth;
+        }
+    }
     function pin-depth() -> length {
         return wide ? main-content.y + wide-tab-anchor.y
             : intro-col.y + narrow-tab-anchor.y - (root.portrait-player ? narrow-fold.collapsed-height : 0px);
@@ -1683,11 +1696,12 @@ export component DetailPage inherits Rectangle {
         if tab == scroll-tab {
             return;
         }
-        let depth = wide ? -main-col.content-y : -single.content-y;
+        let depth = root.live-depth;
         let pin = root.pin-depth();
         root.tab-depth[scroll-tab] = max(0px, depth - pin);
         root.scroll-tab = tab;
         root.restore-depth = depth < pin ? depth : pin + root.tab-depth[tab];
+        root.live-depth = root.restore-depth;
         root.apply-depth(root.restore-depth);
         restore-timer.running = false;
         restore-timer.running = true;
@@ -1703,7 +1717,14 @@ export component DetailPage inherits Rectangle {
         triggered => {
             self.running = false;
             root.restore-depth = -1px;
+            // 恢复期间没记，这里补上新页此刻的位置（新页内容不够高时停得比
+            // 目标浅，以实际为准）。
+            root.note-depth(wide ? -main-col.content-y : -single.content-y);
         }
+    }
+    // 宽窄两套布局各有自己的滚动区，跨过 960 时改记新的那一个。
+    changed wide => {
+        root.note-depth(wide ? -main-col.content-y : -single.content-y);
     }
     // 正文左右滑动切「简介 / 评论」（基线 `TabBarView`）。没有评论标签
     //（离线、关了评论）时不接手势。
@@ -1738,6 +1759,7 @@ export component DetailPage inherits Rectangle {
     changed scroll-token => {
         root.tab-depth = [0px, 0px];
         root.restore-depth = -1px;
+        root.live-depth = 0px;
         if wide {
             main-col.content-y = 0;
             side-col.content-y = 0;
@@ -1895,6 +1917,9 @@ export component DetailPage inherits Rectangle {
                             }
 
                             changed content-y => {
+                                if root.wide {
+                                    root.note-depth(-self.content-y);
+                                }
                                 root.maybe-more(self.content-y, self.visible-height, self.content-height);
                             }
                             changed content-height => {
@@ -2046,6 +2071,9 @@ export component DetailPage inherits Rectangle {
                             }
 
                             changed content-y => {
+                                if !root.wide {
+                                    root.note-depth(-self.content-y);
+                                }
                                 root.maybe-more(self.content-y, self.visible-height, self.content-height);
                             }
                             changed content-height => {

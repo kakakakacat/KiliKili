@@ -19,6 +19,11 @@
 //! （`player/danmaku_gl.rs`）。条目或时钟状态变了就请求重画一帧；弹幕在动时
 //! 由出帧那边每个 vsync 连续重画，暂停或屏上没弹幕时不连续重画。
 //!
+//! 宽度（#866）：轨道排布判断同轨前后两条会不会叠，全靠交进去的宽度。这里用
+//! 光栅化同一套排版（`danmaku_overlay::raster::Rasterizer::measure`）量真实宽度，
+//! 不再按字数估——估窄了，英文、数字、符号多的弹幕会压住同一行的前一条。量不出
+//! （没有可用字体）时才退回 `layout::estimate_width`。
+//!
 //! 线程：状态只在 UI 线程上碰（thread_local）；取段和解码在 tokio 上。
 //!
 //! 弹幕设置（#620）：开视频（[`open`]）与进直播（[`live_open`]）时读一次——
@@ -29,7 +34,7 @@
 //! 改了之后下一个视频生效。
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -43,7 +48,10 @@ use bili_domain::danmaku::{DanmakuSegment, segment_index};
 use bili_domain::session::SessionId;
 use slint::ComponentHandle;
 
-use crate::danmaku_overlay::{Clock, Item, Scene, Style};
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
+use crate::danmaku_overlay::Scene;
+use crate::danmaku_overlay::raster::Rasterizer;
+use crate::danmaku_overlay::{Clock, Item, Style};
 use crate::session::Session;
 use crate::{AppWindow, Danmaku};
 
@@ -52,6 +60,9 @@ use crate::{AppWindow, Danmaku};
 const RESYNC_MS: f64 = 150.0;
 
 const MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+/// 量过的宽度最多记这么多条，满了整个清掉重来（刷屏的同内容弹幕不用反复排版）。
+const WIDTH_CACHE: usize = 2048;
 
 /// 视频弹幕开关（基线 `SettingBoxKey.enableShowDanmaku`）。
 const KEY_SHOW: &str = "enableShowDanmaku";
@@ -95,6 +106,10 @@ struct State {
     /// UP 主关了这条视频的弹幕（分段的 `state == 1`，基线 `dmState`）：发弹幕
     /// 入口据此提示（#766）。
     closed: bool,
+    /// 量弹幕宽度用的排版上下文（第一次要量时才建，见 [`width_of`]）。
+    measurer: Option<Rasterizer>,
+    /// 量过的宽度：(正文, 合并条数, 自己发的, 字号位, 字重) → 逻辑像素。
+    widths: HashMap<(String, i32, bool, u32, u16), f32>,
 }
 
 crate::ui_local::ui_local! {
@@ -174,6 +189,8 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             local: None,
             local_loaded: false,
             closed: false,
+            measurer: None,
+            widths: HashMap::new(),
         });
     });
 
@@ -216,6 +233,7 @@ fn style_of(o: &LayoutOptions) -> Style {
 
 /// 出帧流水线这一帧要画的弹幕（`now` 是画的那一刻）与叠加层的逻辑高度。
 /// 弹幕关着时 `None`：流水线回到「视频直接画进输出纹理」。
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 pub fn scene(now: Instant) -> Option<(Scene, f32)> {
     with_state(|s| {
         s.enabled.then(|| {
@@ -358,9 +376,8 @@ pub fn live_push(text: &str, argb: u32, mode: i32, self_send: bool) {
         }
         prune(s);
         let now = now_ms(s) as i64;
-        let opts = s.layout.options().clone();
         let kind = layout::kind_of(mode);
-        let width = layout::estimate_width(text, 1, opts.font_size, opts.stroke_width);
+        let width = width_of(s, text, 1, self_send);
         let Some(placed) = s.layout.place(now, kind, width, self_send) else {
             return;
         };
@@ -385,8 +402,7 @@ pub fn push_self(text: &str, rgb: u32, mode: i32) {
         }
         prune(s);
         let now = now_ms(s) as i64;
-        let opts = s.layout.options().clone();
-        let width = layout::estimate_width(text, 1, opts.font_size, opts.stroke_width);
+        let width = width_of(s, text, 1, true);
         let Some(placed) = s.layout.place(now, layout::kind_of(mode), width, true) else {
             return;
         };
@@ -515,6 +531,52 @@ fn now_ms(s: &State) -> f64 {
     s.clock.at(Instant::now())
 }
 
+/// 合并条数角标（基线 `count > 1` 才画 `(n)`）。
+fn badge_of(count: i32) -> String {
+    if count > 1 {
+        format!("({count})")
+    } else {
+        String::new()
+    }
+}
+
+/// 一条弹幕画出来多宽（逻辑像素，含角标、自己发的让边与两侧外描边）。
+///
+/// 用光栅化同一套排版量（#866），与画出来的小图对得上；量不出时按字数估。
+/// 必须在 UI 线程上调：第一次会在这里取 Slint 的字体集合（见 `Rasterizer::new`）。
+fn width_of(s: &mut State, text: &str, count: i32, self_send: bool) -> f32 {
+    let (font_size, stroke) = {
+        let o = s.layout.options();
+        (o.font_size, o.stroke_width)
+    };
+    let weight = s.style.font_weight;
+    let key = (
+        text.to_owned(),
+        count,
+        self_send,
+        font_size.to_bits(),
+        weight,
+    );
+    if let Some(&width) = s.widths.get(&key) {
+        return width;
+    }
+    let measurer = s
+        .measurer
+        .get_or_insert_with(|| Rasterizer::new(slint::fontique_012::shared_collection()));
+    let width = measurer
+        .measure(text, &badge_of(count), font_size, weight, self_send)
+        // 外描边画在排版框两侧（`raster::row_geometry` 的留边）。
+        .map_or_else(
+            || layout::estimate_width(text, count, font_size, stroke),
+            |w| w + 2.0 * stroke.max(0.0),
+        );
+    if s.widths.len() >= WIDTH_CACHE {
+        s.widths.clear();
+    }
+    s.widths.insert(key, width);
+    width
+}
+
 /// 一条排好了的弹幕。
 fn item(
     text: &str,
@@ -553,17 +615,12 @@ fn emit(s: &mut State, bucket_ms: i32) {
         .collect();
     for p in batch {
         let kind = layout::kind_of(p.elem.mode);
-        let width =
-            layout::estimate_width(&p.elem.content, p.count, opts.font_size, opts.stroke_width);
+        let width = width_of(s, &p.elem.content, p.count, p.is_self);
         let Some(placed) = s.layout.place(now, kind, width, p.is_self) else {
             continue;
         };
         let rgb = opts.display_color(p.elem.color);
-        let badge = if p.count > 1 {
-            format!("({})", p.count)
-        } else {
-            String::new()
-        };
+        let badge = badge_of(p.count);
         let item = item(
             &p.elem.content,
             &badge,

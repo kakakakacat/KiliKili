@@ -254,6 +254,8 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("useRelativeSlide", false),
     // 键名就是 sliderOffset（基线 `SettingBoxKey.sliderDuration`）。
     i("sliderOffset", 90).with(CUSTOM_INT),
+    // 「双击快退/快进」（#862 起播放器双击只暂停 / 继续，设置页不再列这一项）：
+    // 键留着，读到旧存储 / 基线导出的值不报未知键。
     b("enableQuickDouble", true),
     b("fullScreenGestureReverse", false),
     b("enableBackgroundPlay", true),
@@ -427,6 +429,9 @@ pub(super) const TABLE: &[SettingSpec] = &[
     // ---------------------------------------------------------------- 字幕
     // 基线的 `subtitlePreferenceV2`（字幕偏好）已删：在线字幕默认显示（#826）。
     // 已存的值加载时按不认识的键丢掉。
+    // 在线 / AI 字幕的全局开关（#863）：菜单里关掉就记为关、选一条就记为开，
+    // 之后打开的视频照此决定是否自动挂第一条。默认开，同 #826。
+    b("onlineSubtitleOn", true),
     b("enableDragSubtitle", false),
     i("subtitlePaddingH", 24),
     i("subtitlePaddingB", 24),

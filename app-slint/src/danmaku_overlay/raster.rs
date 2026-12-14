@@ -153,6 +153,41 @@ impl Rasterizer {
         })
     }
 
+    /// 一行弹幕（角标 + 正文；自己发的含左右让边，不含描边）排出来多宽，逻辑像素。
+    ///
+    /// 与 [`Self::draw`] 同一套排版（同字体集合、同字号字重、同 [`row_geometry`]），
+    /// 轨道排布（`bili_danmaku::layout`）拿它判断同轨前后两条会不会叠（#866）。
+    /// 按缩放 1 量：Parley 不做 hinting，画的时候乘上窗口缩放，宽度也只是等比放大。
+    /// 正文非空却量出 0（字体集合里没有能用的字体）时返回 `None`，调用方去估。
+    pub fn measure(
+        &mut self,
+        text: &str,
+        badge: &str,
+        font_size: f32,
+        font_weight: u16,
+        self_send: bool,
+    ) -> Option<f32> {
+        let weight = f32::from(font_weight);
+        // 空串不交给 Parley：它对空串也排出一个非零宽（CI 上实测约 0.35em），
+        // 空正文按 0 宽算。
+        let text_width = if text.is_empty() {
+            0.0
+        } else {
+            self.layout(text, font_size, weight).full_width()
+        };
+        if !text.is_empty() && !(text_width.is_finite() && text_width > 0.0) {
+            return None;
+        }
+        let badge_width = if badge.is_empty() {
+            0.0
+        } else {
+            self.layout(badge, font_size * BADGE_SCALE, weight)
+                .full_width()
+        };
+        let g = row_geometry((text_width, 0.0), (badge_width, 0.0), 0.0, self_send, 1.0);
+        Some(g.row.0)
+    }
+
     fn layout(&mut self, text: &str, size: f32, weight: f32) -> parley::Layout<()> {
         use parley::style::{FontFamily, FontFamilyName, GenericFamily};
         // 与 Slint `Text` 的默认字体、`reply_text.rs` 的写法一致。
@@ -869,6 +904,47 @@ mod tests {
         assert!((fake_bold_width(9.0) - 9.0 / 24.0).abs() < 1e-5);
         assert!((fake_bold_width(36.0) - 36.0 / 32.0).abs() < 1e-5);
         assert!((fake_bold_width(72.0) - 72.0 / 32.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn measure_matches_the_drawn_row() {
+        let mut raster = Rasterizer::new(fontique::Collection::new(fontique::CollectionOptions {
+            shared: true,
+            system_fonts: true,
+        }));
+        // 空正文不靠字体：只有自己发的左右各让 2。
+        assert_eq!(raster.measure("", "", 20.0, 700, false), Some(0.0));
+        assert_eq!(raster.measure("", "", 20.0, 700, true), Some(4.0));
+        // 机器上有字体时（CI 容器里可能没有），量出来的宽度与画出来的行框一致。
+        let Some(plain) = raster.measure("Ab弹幕", "(3)", 20.0, 700, false) else {
+            return;
+        };
+        let mine = raster.measure("Ab弹幕", "(3)", 20.0, 700, true);
+        assert!(mine.is_some_and(|w| (w - plain - 4.0).abs() < 1e-3));
+        let longer = raster.measure("Ab弹幕Ab弹幕", "(3)", 20.0, 700, false);
+        assert!(longer.is_some_and(|w| w > plain));
+        let item = Item {
+            text: "Ab弹幕".into(),
+            badge: "(3)".into(),
+            rgb: 0xff_ff_ff,
+            x: 0.0,
+            y: 0.0,
+            speed: 0.0,
+            start_ms: 0,
+            end_ms: 1,
+            self_send: false,
+        };
+        let style = Style {
+            font_size: 20.0,
+            font_weight: 700,
+            stroke_width: 0.0,
+        };
+        let Some(bitmap) = raster.draw(&SpriteKey::new(&item, style, 1.0)) else {
+            panic!("建不出小图");
+        };
+        // 小图 = 行框向上取整 + 两边各 1px 留边。
+        let drawn = bitmap.size.width - 2 * bitmap.size.margin;
+        assert_eq!(drawn, plain.ceil() as u32);
     }
 
     #[test]

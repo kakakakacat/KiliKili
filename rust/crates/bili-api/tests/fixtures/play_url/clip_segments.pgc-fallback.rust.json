@@ -43,6 +43,7 @@
   ],
   "format": "mp4",
   "from": "local",
+  "is_preview": false,
   "language": null,
   "last_play_cid": null,
   "last_play_time": 312000,

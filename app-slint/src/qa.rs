@@ -13,6 +13,7 @@ mod player_menu;
 mod reply_compose;
 mod reply_text;
 mod search_page;
+mod window_backing;
 
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{LogicalPosition, Window};

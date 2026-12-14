@@ -1235,6 +1235,25 @@ Rust 工作区单测覆盖三路交错、去重、来源缺失和排除轮播稿
 底栏和侧栏「首页」，检查推荐与热门的刷新次数，以及从动态返回首页的导航回调。
 设置 `KK_HOME_REFRESH_SNAPSHOT_DIR` 为已有目录可保存软件渲染截图。真实取数及其余频道见发布验证 F01a。
 
+### Apple 播放缓冲原生探针（#784）
+
+`spikes/apple-render-layer/run.sh` 在 macOS 直接编译产品的 `app-slint/apple/render.m`，
+验证 CGL 像素、IOSurface 到 Metal 的导入、显示端持有期、缓冲池 8 块上限与独立显示时钟。
+不构建 Slint、不启动原生窗口、不采样性能；无显示设备时显示时钟可能超时。
+它不能证明 Slint 透明洞、图层叠放、真实播放、动画或 iOS 生命周期正确，仍需按
+RELEASE-VALIDATION 的 SL78–SL81 验收。未增加覆盖率阈值或常设视觉 CI 门槛。
+
+`app-slint/src/qa/window_backing.rs` 使用测试后端对真实 `WindowBacking` 逐像素检查：
+未挖洞、挖洞、洞移动到窗口边缘并被裁切、撤销后恢复底色；只查 alpha 与底色，不以软件图
+冒充 Metal 系统图层截图。
+
+### Windows / Linux 共享 GL 渲染线程（#784）
+
+编译检查沿用 Slint 的 fmt / Clippy / 全量测试；Linux 回归编译 EGL 与 GLX 接线，
+Windows 使用手动 `win_x64.yml` 构建验证 WGL 接线。普通单元测试不创建真实共享上下文，
+不把编译通过当作驱动或窗口验证。人工播放、跨屏、关闭握手和截图见 SL82–SL84。
+未增加性能采样、覆盖率阈值或常设视觉 CI 门槛。
+
 ### HLS 官方字幕调研（#849）
 
 `python3 tool/live-hls-research.py` 匿名取公开直播的有限分片，以 ffprobe 解复用后

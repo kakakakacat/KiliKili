@@ -190,6 +190,42 @@ impl Covers {
         Some(bytes)
     }
 
+    /// 取一张大图里的一块（分 P 用视频快照雪碧图补封面，#898）。原图先按原
+    /// 尺寸解开再裁，裁完才缩到 [`MAX_EDGE`]，不然雪碧图整张缩过一格就糊了。
+    /// 原图字节走磁盘缓存（[`Self::fetch_bytes`]）；裁出的结果不进这里的
+    /// 内存缓存（调用方事先不知道框，查不到），由调用方自己留。`pick` 拿原图
+    /// 宽高算框，算不出返回 `None`。
+    pub async fn load_crop(
+        &self,
+        url: &str,
+        pick: impl FnOnce(u32, u32) -> Option<(u32, u32, u32, u32)> + Send + 'static,
+    ) -> Option<Pixels> {
+        let bytes = self.fetch_bytes(url).await?;
+        tokio::task::spawn_blocking(move || {
+            let img = image::load_from_memory(&bytes).ok()?;
+            let (x, y, w, h) = pick(img.width(), img.height())?;
+            let w = w.min(img.width().saturating_sub(x));
+            let h = h.min(img.height().saturating_sub(y));
+            if w == 0 || h == 0 {
+                return None;
+            }
+            let img = img.crop_imm(x, y, w, h);
+            let img = if img.width() > MAX_EDGE || img.height() > MAX_EDGE {
+                img.thumbnail(MAX_EDGE, MAX_EDGE)
+            } else {
+                img
+            };
+            let rgba = img.into_rgba8();
+            Some(SharedPixelBuffer::clone_from_slice(
+                rgba.as_raw(),
+                rgba.width(),
+                rgba.height(),
+            ))
+        })
+        .await
+        .ok()?
+    }
+
     /// 读本地图片（离线缓存条目目录里的 `cover.jpg`，#650）。只进内存缓存，
     /// 键是带 `file://` 前缀的路径；读盘与解码挪出 tokio 的工作线程。
     pub async fn load_local(&self, path: std::path::PathBuf) -> Option<Pixels> {

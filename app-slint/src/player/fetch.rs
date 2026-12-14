@@ -6,6 +6,7 @@
 
 use bili_api::request::PlayUrlParams;
 use bili_api::transport_reqwest::ReqwestTransport;
+use bili_domain::play_failure::{self, PlayFailure};
 use bili_domain::playurl::PlayUrl;
 use bili_domain::video::VideoType;
 use bili_protocol::risk::SystemEntropy;
@@ -19,17 +20,37 @@ pub struct Fetched {
     pub play: PlayUrl,
 }
 
+/// 取流失败：`message` 是诊断用的原文（哪一步、哪个接口、业务码），进日志；
+/// `failure` 是 Rust 规则给的分类（#867），宿主按它给可读提示。
+pub struct FetchError {
+    pub message: String,
+    pub failure: PlayFailure,
+}
+
+impl FetchError {
+    fn other(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            failure: PlayFailure::Other,
+        }
+    }
+}
+
 /// `cid <= 0` 表示没给分 P，取详情拿第一 P 的 cid（详情页汇合后由详情页给）。
 /// `p1080`：设置「免登录1080P」（基线 `Pref.p1080`）。
+/// `ep_id`：详情的 `redirect_url` 指向番剧 / 影视某一集时那一集的 id（#867，
+/// 见 `bili_domain::play_failure::redirect_ep_id`）；带上后 UGC 接口拒绝时
+/// `fetch_play_url` 会改按 PGC 再取一次。
 pub async fn fetch(
     session: &Session,
     bvid: &str,
     cid: i64,
+    ep_id: Option<i64>,
     p1080: bool,
-) -> Result<Fetched, String> {
+) -> Result<Fetched, FetchError> {
     let anon = session.get().await;
     let Some(key) = &anon.mixin_key else {
-        return Err("WBI 签名密钥获取失败".to_owned());
+        return Err(FetchError::other("WBI 签名密钥获取失败"));
     };
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     // 详情归「记录观看」槽位、取流归「取流」槽位（AGENTS.md §3 点名的最容易
@@ -40,27 +61,44 @@ pub async fn fetch(
     let wts = chrono::Local::now().timestamp();
     // 失败要说清是哪一步、哪个接口：HTTP 非 2xx 的状态码在 `check_status` 的
     // 详情里（「HTTP 412：…」），接口业务码在信封错误里（「code -404: …」）。
-    let step = |what: &'static str, path: &'static str| {
+    // 只有取流这一步按码分类（#867）；取详情失败照旧给诊断信息。
+    let step = move |what: &'static str, path: &'static str, classify: bool| {
         move |e: bili_domain::error::DomainError| {
             crate::login::note_error_code(e.code());
-            format!("{what}（{path}）失败：{e}")
+            FetchError {
+                message: format!("{what}（{path}）失败：{e}"),
+                failure: if classify {
+                    play_failure::classify(e.code(), play_logged_in)
+                } else {
+                    PlayFailure::Other
+                },
+            }
         }
     };
 
-    let (cid, title) = if cid > 0 {
-        (cid, String::new())
+    let (cid, title, ep_id) = if cid > 0 {
+        (cid, String::new(), ep_id)
     } else {
         let detail = bili_api::client::fetch_video_detail(&transport, &ctx, bvid, key, wts)
             .await
-            .map_err(step("取视频详情", bili_api::request::path::VIDEO_DETAIL))?;
-        let cid = detail.cid.ok_or_else(|| "详情里没有 cid".to_owned())?;
-        (cid, detail.title.unwrap_or_default())
+            .map_err(step(
+                "取视频详情",
+                bili_api::request::path::VIDEO_DETAIL,
+                false,
+            ))?;
+        let cid = detail
+            .cid
+            .ok_or_else(|| FetchError::other("详情里没有 cid"))?;
+        let ep_id = ep_id.or_else(|| play_failure::redirect_ep_id(detail.redirect_url.as_deref()));
+        (cid, detail.title.unwrap_or_default(), ep_id)
     };
 
     let params = PlayUrlParams {
         avid: None,
         bvid: Some(bvid.to_owned()),
-        ep_id: None,
+        // 番剧 / 影视的一集（#867）：UGC 接口拒绝时改按 PGC 取（基线这类稿件
+        // 在详情页直接跳 PGC 页，Slint 的番剧播放页还没迁）。
+        ep_id,
         season_id: None,
         cid,
         qn: bili_core::play_plan::REQUEST_QUALITY,
@@ -82,6 +120,6 @@ pub async fn fetch(
         wts,
     )
     .await
-    .map_err(step("取流", bili_api::request::path::PLAY_URL_UGC))?;
+    .map_err(step("取流", bili_api::request::path::PLAY_URL_UGC, true))?;
     Ok(Fetched { title, cid, play })
 }

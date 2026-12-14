@@ -38,6 +38,9 @@ export global Player {
     in property <image> frame;
     in property <PlayerPhase> phase: PlayerPhase.idle;
     in property <string> error;
+    // 取流失败且多半要登录才能看（#867，`bili_domain::play_failure`）：错误层
+    // 多出一个「登录」按钮。
+    in property <bool> error-login;
     // 设置页「启用键盘控制」（#618，src/player/mod.rs `apply_settings`）。
     in property <bool> keyboard-control: true;
     in property <string> title;
@@ -93,6 +96,8 @@ export global Player {
     callback open(string /* bvid */, int /* cid */);
     callback close();
     callback retry();
+    // 错误层的「登录」（#867）：参数是不是手机档，定登录面板的默认方式。
+    callback login(bool);
     callback toggle-pause();
     // 0..1 的位置。
     callback seek(float);
@@ -732,6 +737,24 @@ export component VideoPlayer inherits Rectangle {
 
         HorizontalLayout {
             alignment: center;
+            spacing: 12px;
+            if Player.error-login: Rectangle {
+                width: 96px;
+                height: 36px;
+                border-radius: 18px;
+                background: login-touch.has-hover ? #ffffff33 : #ffffff22;
+                Text {
+                    text: "登录";
+                    color: white;
+                }
+
+                login-touch := TouchArea {
+                    clicked => {
+                        Player.login(Design.compact(Design.viewport-width));
+                    }
+                }
+            }
+
             Rectangle {
                 width: 96px;
                 height: 36px;

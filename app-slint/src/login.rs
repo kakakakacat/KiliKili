@@ -143,7 +143,7 @@ fn open() {
 
 /// 打开登录面板（#702，动态 / 我的未登录页的「登录」）：手机默认短信、桌面
 /// 默认扫码（设计稿「默认打开的登录方式」）。面板叠在发起页上，不进返回栈。
-fn open_panel(compact: bool) {
+pub fn open_panel(compact: bool) {
     let Some(app) = window() else { return };
     app.global::<Login>().set_panel_open(true);
     select_tab(if compact { 3 } else { 0 });

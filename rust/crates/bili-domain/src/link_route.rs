@@ -427,6 +427,14 @@ fn video(aid: Option<i64>, bvid: Option<String>) -> LinkTarget {
     }
 }
 
+/// 基线 `PageUtils.viewPgcFromUri(uri)`（`isPgc` 取默认 true）：整串里第一个
+/// `ep{id}` / `ss{id}`，给番剧 / 影视目标；没有就 `None`。稿件详情的
+/// `redirect_url` 用它（#867）。
+#[must_use]
+pub fn pgc_from_uri(uri: &str) -> Option<LinkTarget> {
+    pgc_from_path(uri, true, None)
+}
+
 /// 基线 `PageUtils.viewPgcFromUri`：路径里第一个 `ep{id}` / `ss{id}`。
 fn pgc_from_path(path: &str, pgc: bool, progress_ms: Option<i64>) -> Option<LinkTarget> {
     let c = PGC.captures(path)?;

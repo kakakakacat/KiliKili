@@ -635,6 +635,14 @@ fn desc_spans(desc: &str) -> ModelRc<crate::ReplyTextSpan> {
 }
 
 fn show(entry: &Entry) {
+    // 番剧 / 影视的一集（#867）：详情带 `redirect_url` 时把分集 id 交给播放器，
+    // UGC 接口拒绝时改按 PGC 取流。必须在下面开播之前登记。
+    let ep_id = entry
+        .detail
+        .raw
+        .as_deref()
+        .and_then(|d| bili_domain::play_failure::redirect_ep_id(d.redirect_url.as_deref()));
+    crate::player::note_pgc_ep(&entry.bvid, ep_id);
     let start = with_state(|s| {
         let app = s.window.upgrade()?;
         let ui = app.global::<DetailFeed>();

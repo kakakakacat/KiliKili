@@ -98,13 +98,22 @@ pub async fn fetch_tracks<T: HttpTransport>(
     ))
 }
 
-/// 取一条字幕的 JSON 并转成 WebVTT，交给播放器（基线 `VideoHttp.getSubtitles`
-/// + `json2Vtt`）。请求头同离线下载那条（[`SUBTITLE_HEADERS`]）。
+/// 取一条字幕的 JSON，直接给出条目（#889：字幕改成自己画，不再转 WebVTT
+/// 交给 mpv）。请求头同离线下载那条（[`SUBTITLE_HEADERS`]）。
 ///
 /// # Errors
-/// 网络失败、非 200、或 JSON 解析失败（见 [`parse_cues`]）。
+/// 网络失败、非 200、JSON 解析失败（见 [`parse_cues`]）或没有 `body`。
 #[cfg(feature = "reqwest-transport")]
-pub async fn fetch_vtt(config: &crate::http::TransportConfig, url: &str) -> Result<String, String> {
+pub async fn fetch_cues(
+    config: &crate::http::TransportConfig,
+    url: &str,
+) -> Result<Vec<SubtitleCue>, String> {
+    let body = fetch_body(config, url).await?;
+    crate::download::offline::subtitle_cues(&body)
+}
+
+#[cfg(feature = "reqwest-transport")]
+async fn fetch_body(config: &crate::http::TransportConfig, url: &str) -> Result<String, String> {
     let client = crate::transport_reqwest::client(config).map_err(|e| e.to_string())?;
     let mut req = client.get(http_to_https(url));
     for (k, v) in SUBTITLE_HEADERS {
@@ -114,7 +123,17 @@ pub async fn fetch_vtt(config: &crate::http::TransportConfig, url: &str) -> Resu
     if resp.status() != reqwest::StatusCode::OK {
         return Err(format!("字幕请求返回 {}", resp.status()));
     }
-    let body = resp.text().await.map_err(|e| e.to_string())?;
+    resp.text().await.map_err(|e| e.to_string())
+}
+
+/// 取一条字幕的 JSON 并转成 WebVTT，交给播放器（基线 `VideoHttp.getSubtitles`
+/// + `json2Vtt`）。请求头同离线下载那条（[`SUBTITLE_HEADERS`]）。
+///
+/// # Errors
+/// 网络失败、非 200、或 JSON 解析失败（见 [`parse_cues`]）。
+#[cfg(feature = "reqwest-transport")]
+pub async fn fetch_vtt(config: &crate::http::TransportConfig, url: &str) -> Result<String, String> {
+    let body = fetch_body(config, url).await?;
     crate::download::offline::subtitle_vtt(&body)
 }
 

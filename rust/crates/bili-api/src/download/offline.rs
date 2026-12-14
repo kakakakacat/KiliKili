@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use bili_domain::download::{self as rules, EntryFacts};
 use bili_domain::playurl::Volume;
 use bili_domain::sponsor_block::SkipSegment;
+use bili_domain::subtitle::SubtitleCue;
 use bili_store::download::EntryInfo;
 use serde_json::Value;
 
@@ -160,16 +161,24 @@ pub fn subtitles(entry_dir: &Path, info: &EntryInfo) -> Vec<OfflineSubtitle> {
         .collect()
 }
 
+/// 本地字幕文件（B 站字幕 JSON）→ 条目（#889：字幕自己画，交给
+/// `bili_core::subtitle_track::SubtitleTrack`）。
+///
+/// # Errors
+/// 不是合法 JSON、没有 `body` 或某一条缺字段。
+pub fn subtitle_cues(raw: &str) -> Result<Vec<SubtitleCue>, String> {
+    crate::subtitle::parse_cues(raw)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "字幕文件里没有 body".to_owned())
+}
+
 /// 本地字幕文件（B 站字幕 JSON）→ WebVTT（基线 `loadFileSubtitle` 的
 /// `json2Vtt`）。
 ///
 /// # Errors
 /// 不是合法 JSON、没有 `body` 或某一条缺字段。
 pub fn subtitle_vtt(raw: &str) -> Result<String, String> {
-    let cues = crate::subtitle::parse_cues(raw)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "字幕文件里没有 body".to_owned())?;
-    Ok(bili_core::subtitle_format::to_vtt(&cues))
+    Ok(bili_core::subtitle_format::to_vtt(&subtitle_cues(raw)?))
 }
 
 /// 换条的去向（基线 `LocalIntroController.nextPlay` / `prevPlay`）。
@@ -326,6 +335,17 @@ mod tests {
         assert!(vtt.contains("你好"));
         assert!(subtitle_vtt("{}").is_err());
         assert!(subtitle_vtt("x").is_err());
+    }
+
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn subtitle_file_to_cues() {
+        let cues = subtitle_cues(r#"{"body":[{"from":0,"to":1.5,"content":"你好"}]}"#).unwrap();
+        assert_eq!(cues.len(), 1);
+        assert_eq!((cues[0].from, cues[0].to), (0.0, 1.5));
+        assert_eq!(cues[0].content, "你好");
+        assert!(subtitle_cues("{}").is_err(), "没有 body");
+        assert!(subtitle_cues("x").is_err());
     }
 
     #[test]

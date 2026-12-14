@@ -66,9 +66,10 @@ export struct PartRow {
     duration: string,
     // 合集条目点了要打开的视频；分 P 为空串。
     bvid: string,
-    // 合集条目的封面（#769 合集横条改封面卡）。Rust 取回后补上；分 P、
-    // 太远没取的集为空图，显示占位底色。
+    // 条目的封面（合集 #769、分 P #894）。Rust 按横条可见区取回后补上；
+    // 还没取到、所有候选都取不到时为空图，显示占位底色。
     cover: image,
+    // 第一候选地址：Rust 贴图前据此核对这一行还是不是那条视频。
     cover-url: string,
 }
 
@@ -170,6 +171,9 @@ export global DetailFeed {
     callback refresh();
     // 选分 P：用那一 P 的 cid 重新取流（#373）。
     callback select-part(int);
+    // 横条（分 P：`season` 为 false；合集：true）滑到 / 摆到可见第 first～last
+    // 项（#894）：Rust 按需补这附近的封面。
+    callback strip-visible(bool /* season */, int /* first */, int /* last */);
 
     // 离线播放（#652）：详情页只有「离线视频」一个标签，列出全部已下完的
     // 条目，点一条原地换播；没有评论与相关视频。
@@ -538,9 +542,14 @@ component ChipStrip inherits VerticalLayout {
     // 登记到 `SwipeZones` 的槽位（-1 不登记），让「简介 / 评论」翻页器在条子上
     // 让出左右拖动。槽位见 `DetailPage.strip-zone`。
     in property <int> zone: -1;
-    // 合集用封面卡（`CoverChip`），分 P 仍是文字小卡。
+    // 封面卡（`CoverChip`，合集 #769、分 P #894）还是文字小卡。
     in property <bool> covers;
     callback picked(int);
+    // 可见区变了（滑动、换宽度、列表重摆）：可见第 first～last 项（#894）。
+    callback seen(int, int);
+    function report() {
+        root.seen(floor(-strip.content-x / root.step), floor((-strip.content-x + strip.width) / root.step));
+    }
     // 封面卡宽按窗口宽推（手机 390 时约 132，露出两张半提示能滑；桌面封顶 176）。
     // 用 `Design.fluid`（按窗口宽）而不是自身宽度，免得卷进布局求解。
     property <length> card-w: Design.fluid(0.338, 120px, 176px);
@@ -578,6 +587,10 @@ component ChipStrip inherits VerticalLayout {
         changed width => {
             strip.reveal();
             root.put-zone();
+            root.report();
+        }
+        changed content-x => {
+            root.report();
         }
         function reveal() {
             if root.current > 0 {
@@ -619,12 +632,14 @@ component ChipStrip inherits VerticalLayout {
     init => {
         strip.reveal();
         root.put-zone();
+        root.report();
     }
     changed current => {
         strip.reveal();
     }
     changed rows => {
         strip.reveal();
+        root.report();
     }
 }
 
@@ -1134,6 +1149,9 @@ component Intro inherits VerticalLayout {
         position: DetailFeed.season-position;
         rows: DetailFeed.season;
         current: DetailFeed.season-current;
+        seen(first, last) => {
+            DetailFeed.strip-visible(true, first, last);
+        }
         picked(i) => {
             // 原地切换、不压栈（基线：合集在播放页里切）。
             if i != DetailFeed.season-current && DetailFeed.season[i].bvid != "" {
@@ -1146,9 +1164,14 @@ component Intro inherits VerticalLayout {
 // 分 P 横条（「选集（n）」）：放在快捷操作下面、「简介 / 评论」标签之上，
 // 不在简介里（#757 第 23 项，所有者要求）。
 component PartsStrip inherits ChipStrip {
+    // 每 P 带封面（#894）：该 P 首帧，退到稿件封面。
+    covers: true;
     heading: "选集（\{DetailFeed.parts.length}）";
     rows: DetailFeed.parts;
     current: DetailFeed.current-part;
+    seen(first, last) => {
+        DetailFeed.strip-visible(false, first, last);
+    }
     picked(i) => {
         DetailFeed.select-part(i);
     }

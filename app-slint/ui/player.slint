@@ -44,6 +44,9 @@ export global Player {
     in property <bool> paused;
     in property <bool> buffering;
     in property <bool> ended;
+    // 显示「已播放结束」（#864）：播完且不会自动接着播（播完暂停、已是最后一条、
+    // 定时关闭等播完再停）。判定在 `bili_domain::player::shows_end_screen`。
+    in property <bool> end-screen;
     // 0..1，拖动中不跟随（见 ProgressBar）。
     in property <float> progress;
     in property <string> position-text: "00:00";
@@ -786,6 +789,75 @@ export component VideoPlayer inherits Rectangle {
             text: Player.gesture-hint;
             color: white;
             font-size: 16px;
+        }
+    }
+
+    // ---- 已播放结束（#864）----
+    // 默认方案：画面压一层半透明遮罩，正中「已播放结束」与「重播」胶囊。遮罩本身
+    // 不吃点击，单击 / 双击 / 长按照旧落到下面的 `area`；顶栏、底栏画在它上面，
+    // 进度条照样能拖（拖离末尾即收起）。重播走 `toggle-pause`：播完时它就是从头播。
+    property <bool> end-visible: Player.end-screen && Player.ended && Player.phase == PlayerPhase.ready && !Player.live && !Player.pip;
+    Rectangle {
+        width: root.width;
+        height: root.height;
+        opacity: root.end-visible ? 1 : 0;
+        animate opacity { duration: Motion.enter; easing: Motion.enter-ease; }
+        visible: self.opacity > 0;
+        background: Design.scrim;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            padding: 24px;
+            Text {
+                text: "已播放结束";
+                color: Design.on-image;
+                font-size: Type.section.size;
+                font-weight: Type.section.weight;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: replay-label.preferred-width + 18px + 6px + 32px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: replay-touch.pressed ? #ffffff33 : replay-touch.has-hover ? #ffffff22 : Design.player-overlay-fill;
+                    border-width: 1px;
+                    border-color: Design.player-overlay-edge;
+                    Image {
+                        x: 16px;
+                        y: (parent.height - self.height) / 2;
+                        width: 18px;
+                        height: 18px;
+                        source: @image-url("icons/refresh.svg");
+                        colorize: Design.on-image;
+                    }
+
+                    replay-label := Text {
+                        x: 16px + 18px + 6px;
+                        width: self.preferred-width;
+                        height: parent.height;
+                        text: "重播";
+                        color: Design.on-image;
+                        font-size: Type.body.size;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+
+                    // 触屏上点按区纵向垫到 48（同 `IconButton`）。
+                    replay-touch := TouchArea {
+                        y: (parent.height - self.height) / 2;
+                        height: Theme.touch ? 48px : parent.height;
+                        enabled: root.end-visible;
+                        clicked => {
+                            keys.focus();
+                            Player.toggle-pause();
+                        }
+                    }
+                }
+            }
         }
     }
 

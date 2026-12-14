@@ -59,8 +59,8 @@ use bili_core::media_select::VideoCodec;
 use bili_core::play_plan::{self, PlayPlan, PlayPrefs};
 use bili_domain::playback_speed;
 use bili_domain::player::{
-    Lifecycle, MediaSource, PlaybackEvent, PlaybackState, PlayerCommand, PlayerEventSink,
-    PlayerFailureKind, PlayerPort,
+    self as player_rules, EndOutcome, Lifecycle, MediaSource, PlaybackEvent, PlaybackState,
+    PlayerCommand, PlayerEventSink, PlayerFailureKind, PlayerPort,
 };
 use bili_domain::player_upscale::{self, UpscaleLevel, UpscalePlan};
 use bili_domain::playurl::PlayUrl;
@@ -133,6 +133,11 @@ struct Core {
     start_ms: Option<u64>,
     /// 这一次播完已经通知过（#433 播完换下一集）；离开「已播完」再复位。
     ended_notified: bool,
+    /// 最近一次快照的播放状态（#864 判断「已播放结束」用）。
+    last_state: PlaybackState,
+    /// 这一次播完后的去向（#864）：`play_all::on_ended` 处理完才知道；离开
+    /// 「已播完」复位为 `None`。
+    end_outcome: Option<EndOutcome>,
     /// 直播模式（#566）：地址由 [`crate::live_room`] 选好直接给，没有 `plan`、
     /// 不能拖动、不变速、不开空降助手、不报播完。
     live: bool,
@@ -433,6 +438,8 @@ pub fn install(
             debug_switch: None,
             start_ms: None,
             ended_notified: false,
+            last_state: PlaybackState::Idle,
+            end_outcome: None,
             live: false,
             live_cc: None,
             live_cc_enabled: false,
@@ -747,6 +754,26 @@ pub fn local_progress() -> Option<(u64, bool)> {
         Some((c.position_ms, ended))
     })
     .flatten()
+}
+
+/// 播完后的去向（#864）：`play_all::on_ended` 按播放顺序 / 定时关闭处理完后
+/// 汇报，停在末尾时播放区显示「已播放结束」。去向到达前状态已经离开「已播完」
+/// （例如用户先拖了进度）就不记，免得下一次播完沿用旧的去向。
+pub fn end_outcome(outcome: EndOutcome) {
+    with_core(|c| {
+        if c.last_state != PlaybackState::Ended {
+            return;
+        }
+        c.end_outcome = Some(outcome);
+        if let Some(app) = ui(c) {
+            app.global::<Player>()
+                .set_end_screen(player_rules::shows_end_screen(
+                    c.last_state,
+                    c.live,
+                    c.end_outcome,
+                ));
+        }
+    });
 }
 
 /// 接着播（离线列表循环只有一条时，先跳到开头再播，基线
@@ -1359,8 +1386,12 @@ fn stop_playback(c: &mut Core) {
     c.local = None;
     c.position_ms = 0;
     c.duration_ms = 0;
+    // 停播后的快照被丢掉，「已播放结束」（#864）在这里收起。
+    c.last_state = PlaybackState::Idle;
+    c.end_outcome = None;
     if let Some(app) = ui(c) {
         let p = app.global::<Player>();
+        p.set_end_screen(false);
         p.set_live_caption(SharedString::new());
         p.set_subtitles(ModelRc::default());
         p.set_subtitle_index(0);
@@ -2062,6 +2093,16 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             } else if s.state != PlaybackState::Idle {
                 c.ended_notified = false;
             }
+            // 「已播放结束」（#864）：离开「已播完」就忘掉上一次的去向。
+            c.last_state = s.state;
+            if s.state != PlaybackState::Ended {
+                c.end_outcome = None;
+            }
+            p.set_end_screen(player_rules::shows_end_screen(
+                s.state,
+                c.live,
+                c.end_outcome,
+            ));
             let progress = if c.duration_ms > 0 {
                 (c.position_ms as f64 / c.duration_ms as f64) as f32
             } else {

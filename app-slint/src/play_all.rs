@@ -32,6 +32,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::display_format;
 use bili_domain::error::DomainError;
 use bili_domain::play_queue::{self, MediaListAnchor, MediaListLoad, PlayRepeat};
+use bili_domain::player::EndOutcome;
 use bili_domain::user::{MediaList, MediaListItem};
 use slint::{ComponentHandle, VecModel, Weak};
 use tokio::runtime::Handle;
@@ -628,20 +629,33 @@ pub fn load_more() {
 
 /// 播完了一次（播放器通知）：按「播放顺序」决定接着做什么（基线
 /// `VideoDetailPage` 的 `onComplete` + `nextPlay`）。
+///
+/// 处理完把去向报给播放器：停在末尾时播放区显示「已播放结束」（#864）。
 pub fn on_ended() {
-    // 定时关闭在等「播完再停」（#648，基线 `isWaiting` 优先于播放顺序）。
+    let outcome = if continue_after_end() {
+        EndOutcome::Continued
+    } else {
+        EndOutcome::Stopped
+    };
+    crate::player::end_outcome(outcome);
+}
+
+/// 播完后自动接着播了没有。
+fn continue_after_end() -> bool {
+    // 定时关闭在等「播完再停」（#648，基线 `isWaiting` 优先于播放顺序）：
+    // 暂停档停在这里，退出档直接退出。
     if crate::player::shutdown::on_ended() {
-        return;
+        return false;
     }
     let repeat = repeat();
     if repeat == PlayRepeat::SingleCycle {
         crate::detail::replay();
-        return;
+        return true;
     }
     if !repeat.advances_on_end() {
-        return;
+        return false;
     }
-    crate::episodes::next(false);
+    crate::episodes::advance(false)
 }
 
 /// 调试（`KK_NAV`）：`=later`、`=fav`（当前收藏夹详情）、`-more`、`-reverse`、

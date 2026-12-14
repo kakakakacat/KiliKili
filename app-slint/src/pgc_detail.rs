@@ -713,19 +713,33 @@ pub fn replay() {
     }
 }
 
-/// 详情页换成别的内容（普通视频、离线播放）：退出番剧模式。播放器由接手的
-/// 那一方换掉，这里不停。
+/// 详情页换成别的内容（普通视频、离线播放）：退出番剧模式，在播的先停，
+/// 别在新内容回来之前接着出声（同 `detail::open` 换片）。
 pub fn deactivate() {
-    with_state(|s| {
+    let was_playing = with_state(|s| {
+        let was = s.active && s.playing.is_some();
         s.active = false;
         s.generation += 1;
         s.playing = None;
-    });
+        was
+    })
+    .unwrap_or(false);
+    if was_playing {
+        crate::player::stop();
+    }
 }
 
-/// 离开详情页：停播。番剧模式本身留着，返回时按返回栈重摆。
+/// 离开详情页：停播，在途的详情作废（不在别的页上开播）。番剧模式本身
+/// 留着，返回时按返回栈重摆。
 pub fn leave() {
-    let was_playing = with_state(|s| s.active && s.playing.take().is_some()).unwrap_or(false);
+    let was_playing = with_state(|s| {
+        if !s.active {
+            return false;
+        }
+        s.generation += 1;
+        s.playing.take().is_some()
+    })
+    .unwrap_or(false);
     if was_playing {
         eprintln!("[pgc] 离开详情页，停播");
         crate::player::stop();

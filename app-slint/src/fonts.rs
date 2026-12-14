@@ -54,7 +54,10 @@ const HAN_LOCALES: [&str; 3] = ["zh", "zh-Hans", "zh-CN"];
 pub fn install() {
     let mut collection = slint::fontique_012::shared_collection();
     #[cfg(target_os = "ios")]
-    ios::install_han_fallback(&mut collection);
+    {
+        ios::install_han_fallback(&mut collection);
+        ios::remove_legacy_subtitle_fonts();
+    }
     #[cfg(not(target_os = "ios"))]
     install_han_fallback(&mut collection);
     append_emoji_to_sans_serif(&mut collection);

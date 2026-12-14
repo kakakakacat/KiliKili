@@ -45,3 +45,28 @@ pub fn install_han_fallback(collection: &mut fontique::Collection) {
         }
     }
 }
+
+/// 清掉旧版留下的 mpv 字幕字体缓存（#889，所有者 12-15 决定清掉）。
+///
+/// #861 起曾把同一份 Noto Sans SC 复制到
+/// `Library/Caches/kk-fonts/` 交给 libass；#889 改成自己画字幕后没人再读它。
+/// 进程里只做一次，放到后台线程删，不拖启动；目录不在就什么都不做。
+pub fn remove_legacy_subtitle_fonts() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let Some(home) = std::env::var_os("HOME") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(home).join("Library/Caches/kk-fonts");
+        let spawned = std::thread::Builder::new()
+            .name("kk-fonts-cleanup".into())
+            .spawn(move || match std::fs::remove_dir_all(&dir) {
+                Ok(()) => eprintln!("[fonts] 已清掉旧的字幕字体缓存 {}", dir.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => eprintln!("[fonts] 旧的字幕字体缓存删不掉：{e}"),
+            });
+        if let Err(e) = spawned {
+            eprintln!("[fonts] 起不了清理线程：{e}");
+        }
+    });
+}

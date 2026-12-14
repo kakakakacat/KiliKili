@@ -11,6 +11,7 @@
 
 import { TextEdit, CheckBox, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Design } from "design.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { FadeIn } from "pop_in.slint";
 import { SoftKeyboard } from "soft_keyboard.slint";
@@ -600,6 +601,12 @@ export component ReplyWriteLayer inherits Rectangle {
     in property <bool> owned;
     // 软键盘挡住本层下面多少：面板往上让这么多。
     property <length> kb: SoftKeyboard.lift(root.absolute-position.y + root.height);
+    // 键盘占高 Rust 去抖后只给终点（#868），这里补 250 ms 过渡，面板随键盘平滑
+    // 移动一次，与登录面板一致（#880）；开了减少动态效果时直接到位。
+    animate kb {
+        duration: Design.reduce-motion ? 0ms : 250ms;
+        easing: ease-out;
+    }
 
     if root.owned && ReplyWrite.compose-open: Scrim {
         dismiss => {

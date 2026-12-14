@@ -166,7 +166,7 @@ pub fn place(
 }
 
 #[cfg(test)]
-#[allow(clippy::float_cmp)]
+#[allow(clippy::float_cmp, clippy::expect_used)] // 前提不成立时就该崩掉并指出原因
 mod tests {
     use super::*;
     use bili_core::subtitle_style::SubtitlePrefs;

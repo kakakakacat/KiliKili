@@ -374,6 +374,46 @@ pub fn open_pgc(season_id: Option<i64>, ep_id: Option<i64>, progress_ms: Option<
     crate::pgc_detail::open(season_id, ep_id, progress_ms);
 }
 
+/// 按链接里第一个 `ep{id}` / `ss{id}` 进番剧页（#904，基线 `viewPgcFromUri`，
+/// `isPgc` 取默认真）。认不出返回假，调用方按基线退回别的去处。
+pub fn open_pgc_uri(uri: &str, progress_ms: Option<i64>) -> bool {
+    match pgc_ids(uri) {
+        Some((season_id, ep_id)) => {
+            open_pgc(season_id, ep_id, progress_ms);
+            true
+        }
+        None => false,
+    }
+}
+
+fn pgc_ids(uri: &str) -> Option<(Option<i64>, Option<i64>)> {
+    match bili_domain::link_route::pgc_from_uri(uri)? {
+        bili_domain::link_route::LinkTarget::Pgc {
+            season_id, ep_id, ..
+        } => Some((season_id.and_then(|s| s.parse().ok()), ep_id)),
+        _ => None,
+    }
+}
+
+/// 普通视频详情其实是番剧的一集（`redirect_url`，#904）：原地换成番剧页，
+/// 替换栈顶的这条视频（基线 `viewPgcFromUri(redirectUrl, off: true)`）。认不出
+/// 返回假。
+pub fn replace_video_with_pgc(uri: &str) -> bool {
+    let Some((season_id, ep_id)) = pgc_ids(uri) else {
+        return false;
+    };
+    STATE.with_borrow_mut(|s| {
+        let Some(s) = s.as_mut() else { return };
+        if matches!(s.stack.last(), Some(Entry::Video(_))) {
+            s.stack.pop();
+        }
+        s.stack.push(Entry::Pgc(season_id, ep_id));
+    });
+    set_page(VIDEO_PAGE);
+    crate::pgc_detail::open(season_id, ep_id, None);
+    true
+}
+
 /// 番剧页原地换季（基线 `changeSeason`）：替换栈顶而不是压栈。
 pub fn replace_pgc(season_id: i64) {
     note_pgc(season_id);

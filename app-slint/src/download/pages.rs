@@ -1117,9 +1117,20 @@ fn more_action(path: &Path, action: MoreAction) {
     };
     match action {
         MoreAction::Detail => {
-            // 基线：番剧 / 课程进番剧详情（Slint 还没有），稿件进详情页、停在这一 P。
-            if e.info.ep.is_some() {
-                toast("「番剧详情」还没迁移到这个版本");
+            // 基线：番剧进番剧详情播放页（#904）、课程进课程页（Slint 还没有），
+            // 稿件进详情页、停在这一 P。
+            if let Some(ep) = &e.info.ep {
+                if bili_domain::download_update::pgc_video_type(&ep.from)
+                    == bili_domain::video::VideoType::Pugv
+                {
+                    toast("「课程」还没迁移到这个版本");
+                } else {
+                    crate::nav::open_pgc(
+                        e.info.season_id.as_deref().and_then(|s| s.parse().ok()),
+                        Some(ep.episode_id),
+                        None,
+                    );
+                }
                 return;
             }
             crate::nav::open_video_at(

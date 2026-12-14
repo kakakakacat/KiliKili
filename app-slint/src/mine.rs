@@ -1017,7 +1017,10 @@ fn card(strip: usize, i: usize) {
                     crate::live_room::open_live_room(room);
                 }
             }
-            HistoryOpenKind::Pgc => not_migrated("番剧播放"),
+            // 基线 `viewPgc(epId: history.epid, progress:)`（#904）。
+            HistoryOpenKind::Pgc => {
+                crate::nav::open_pgc(None, h.history.epid, h.playback_progress_ms());
+            }
             HistoryOpenKind::Cheese => not_migrated("课程"),
             HistoryOpenKind::Article => {
                 if let Some(id) = h.article_id() {

@@ -27,6 +27,8 @@ export struct ResultItem {
     room: string,
     // 比赛 id（#656）：综合页的赛事卡点击进比赛详情；其余类型为空串。
     contest: string,
+    // 番剧 / 影视的季 id（#904）：点击进番剧详情播放页；其余类型为空串。
+    season: string,
 }
 
 export struct FilterOption {
@@ -58,6 +60,8 @@ export global SearchResults {
     callback open(string);
     // 点了带房间号的结果（#577）。
     callback open-live(string);
+    // 番剧 / 影视结果（季 id，#904）。
+    callback open-pgc(string);
     // 点了赛事卡（#656）。
     callback open-match(string);
     callback select(int);
@@ -138,9 +142,11 @@ component ResultCard inherits Rectangle {
     border-radius: Design.cover-radius;
     animate background { duration: Motion.press; }
     touch := TouchArea {
-        mouse-cursor: root.item.bvid != "" || root.item.mid != "" || root.item.room != "" || root.item.contest != "" ? pointer : default;
+        mouse-cursor: root.item.bvid != "" || root.item.mid != "" || root.item.room != "" || root.item.contest != "" || root.item.season != "" ? pointer : default;
         clicked => {
-            if root.item.contest != "" {
+            if root.item.season != "" {
+                SearchResults.open-pgc(root.item.season);
+            } else if root.item.contest != "" {
                 SearchResults.open-match(root.item.contest);
             } else if root.item.room != "" {
                 SearchResults.open-live(root.item.room);

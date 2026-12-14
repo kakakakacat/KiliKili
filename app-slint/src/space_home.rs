@@ -384,7 +384,15 @@ fn open_archive(v: &SpaceArchiveItem) {
                 crate::nav::open_video(&b);
             }
         }
-        SpaceItemOpen::PgcEp | SpaceItemOpen::PgcUri => not_migrated("番剧播放"),
+        // 基线 `viewPgc(epId: param)` / `viewPgcFromUri(uri)`（#904）。
+        SpaceItemOpen::PgcEp => {
+            if let Some(ep) = v.param.as_deref().and_then(|p| p.parse().ok()) {
+                crate::nav::open_pgc(None, Some(ep), None);
+            }
+        }
+        SpaceItemOpen::PgcUri => {
+            crate::nav::open_pgc_uri(v.uri.as_deref().unwrap_or_default(), None);
+        }
         SpaceItemOpen::Uri => not_migrated("站内跳转"),
         SpaceItemOpen::None => {}
     }
@@ -421,7 +429,16 @@ fn open(si: i32, row: i32) {
         SpaceHomeBlock::Article => not_migrated("图文"),
         SpaceHomeBlock::Audio => not_migrated("音频播放"),
         SpaceHomeBlock::Comic => not_migrated("网页"),
-        SpaceHomeBlock::Season => not_migrated("番剧播放"),
+        // 基线 `PgcCardVMemberPgc`：`viewPgc(seasonId: item.param)`（#904）。
+        SpaceHomeBlock::Season => {
+            let season = video_items(&page, block)
+                .get(row)
+                .and_then(|v| v.param.as_deref())
+                .and_then(|p| p.parse().ok());
+            if season.is_some() {
+                crate::nav::open_pgc(season, None, None);
+            }
+        }
     }
 }
 

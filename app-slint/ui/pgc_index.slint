@@ -67,7 +67,7 @@ export global PgcIndex {
     // F5 / ⌘R。
     callback refresh(int);
     callback load-more(int);
-    // (标签, 第几张卡片)
+    // 点卡片（季 id, 分集 id）：进番剧详情播放页（#904）。
     callback open(int, int);
 }
 
@@ -213,7 +213,7 @@ component IndexBody inherits Rectangle {
             width: cell-w;
             height: cell-h;
             clicked => {
-                PgcIndex.open(index, k);
+                PgcIndex.open(item.season-id, item.ep-id);
             }
         }
 

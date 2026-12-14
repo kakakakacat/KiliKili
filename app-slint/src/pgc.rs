@@ -78,6 +78,9 @@ pub(crate) struct CardData {
     corner: String,
     meta: String,
     cover_url: String,
+    /// 点开去哪（#904）：季 id、分集 id。
+    season_id: Option<i64>,
+    ep_id: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +140,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_retry_timeline(|i| tab_index(i).map_or((), refresh_timeline));
     // 「查看更多」：番剧进单个索引，影视进分标签的索引（#657）。
     ui.on_open_index(|i| crate::pgc_index::open(tab_index(i) == Some(1)));
+    ui.on_open(open_card);
     ui.on_timeline_day(|i, d| {
         if let (Some(i), Ok(d)) = (tab_index(i), usize::try_from(d)) {
             load_covers(i, Target::Day(d), 0);
@@ -415,6 +419,8 @@ pub(crate) fn index_card(item: &PgcIndexItem) -> CardData {
         corner: item.order.clone().unwrap_or_default(),
         meta: item.index_show.clone().unwrap_or_default(),
         cover_url: cover_url(item.cover.as_deref()),
+        season_id: item.season_id,
+        ep_id: None,
     }
 }
 
@@ -431,6 +437,8 @@ fn episode_card(ep: &TimelineEpisode) -> CardData {
         corner: ep.pub_time.clone().unwrap_or_default(),
         meta: ep.pub_index.clone().unwrap_or_default(),
         cover_url: cover_url(ep.cover.as_deref()),
+        season_id: ep.season_id,
+        ep_id: ep.episode_id,
     }
 }
 
@@ -461,7 +469,20 @@ pub(crate) fn to_card(c: CardData) -> PgcCard {
         meta: c.meta.into(),
         cover: Image::default(),
         cover_url: c.cover_url.into(),
+        season_id: id_int(c.season_id),
+        ep_id: id_int(c.ep_id),
     }
+}
+
+/// 季 / 分集 id 放进 Slint 的 `int`（i32）；放不下或没有为 0（点了不动）。
+fn id_int(id: Option<i64>) -> i32 {
+    id.and_then(|v| i32::try_from(v).ok()).unwrap_or(0)
+}
+
+/// 点了一张番剧卡（首页推荐 / 时间表、索引页）：基线 `viewPgc(seasonId, epId)`。
+pub(crate) fn open_card(season_id: i32, ep_id: i32) {
+    let id = |v: i32| (v > 0).then_some(i64::from(v));
+    crate::nav::open_pgc(id(season_id), id(ep_id), None);
 }
 
 fn model_of(tab: &Tab, target: Target) -> Option<Rc<VecModel<PgcCard>>> {

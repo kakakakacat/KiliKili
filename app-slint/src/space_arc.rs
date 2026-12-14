@@ -8,7 +8,7 @@
 //! - **翻页**：每页 20 条，空页即到底（基线 `CommonListController`）；首页失败或
 //!   为空时同各列表页先自动重试（#376），仍失败显示服务端给的原因（对方关了
 //!   隐私设置时就是那句提示）+「重试」，为空显示「没有数据」。
-//! - **点开**：视频进详情页；番剧还没迁移，先提示。长按存封面没有做。
+//! - **点开**：视频进详情页；番剧进番剧详情播放页（#904）。长按存封面没有做。
 //!
 //! 返回栈里只记页号：同一时间只有一份全量页，返回到它时就是最后打开的那一份。
 //!
@@ -373,9 +373,13 @@ fn clicked(i: i32) {
                 crate::nav::open_video(&b);
             }
         }
-        SpaceItemOpen::PgcEp | SpaceItemOpen::PgcUri => {
-            if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
-                crate::toast::show(&app, "「番剧播放」还没迁移到这个版本", false);
+        // 基线 `viewPgcFromUri(item.uri)`（#904）。
+        SpaceItemOpen::PgcUri => {
+            crate::nav::open_pgc_uri(item.uri.as_deref().unwrap_or_default(), None);
+        }
+        SpaceItemOpen::PgcEp => {
+            if let Some(ep) = item.param.as_deref().and_then(|p| p.parse().ok()) {
+                crate::nav::open_pgc(None, Some(ep), None);
             }
         }
         SpaceItemOpen::Uri | SpaceItemOpen::None => {}

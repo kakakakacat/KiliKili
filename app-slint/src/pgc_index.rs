@@ -13,7 +13,7 @@
 //! - **结果**：`bili_api::pgc::fetch_index`，页码从 1 起；`has_next` 为空或 0
 //!   即到底（`index_reached_end`），空页也到底（`Pager`）。点筛选项就整页
 //!   重查并滚回顶部（基线 `onReload`）。
-//! - **点卡片**：番剧详情还没迁移，给一句提示。
+//! - **点卡片**：进番剧详情播放页（#904，基线 `viewPgc(seasonId)`）。
 //!
 //! 调试（`KK_NAV`）：`pgc-index=0|1` 打开番剧 / 影视索引，`pgc-index-tab=k`
 //! 切标签，`pgc-index-pick=r-k` 选当前标签第 r 组第 k 项，`pgc-index-expand`
@@ -109,7 +109,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_retry(|i| tab_index(i).map_or((), retry));
     ui.on_refresh(|i| tab_index(i).map_or((), refresh));
     ui.on_load_more(|i| tab_index(i).map_or((), load_more));
-    ui.on_open(|_, _| toast("「番剧播放」还没迁移到这个版本"));
+    ui.on_open(crate::pgc::open_card);
     let views = Rc::new(VecModel::default());
     ui.set_tabs(views.clone().into());
     STATE.with_borrow_mut(|s| {
@@ -128,12 +128,6 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
 
 fn window() -> Option<AppWindow> {
     with_state(|s| s.window.upgrade()).flatten()
-}
-
-fn toast(text: &str) {
-    if let Some(app) = window() {
-        crate::toast::show(&app, text, false);
-    }
 }
 
 fn tab_index(i: i32) -> Option<usize> {

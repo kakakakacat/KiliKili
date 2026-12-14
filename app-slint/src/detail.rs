@@ -804,14 +804,18 @@ fn desc_spans(desc: &str) -> ModelRc<crate::ReplyTextSpan> {
 }
 
 fn show(entry: &Entry) {
-    // 番剧 / 影视的一集（#867）：详情带 `redirect_url` 时把分集 id 交给播放器，
-    // UGC 接口拒绝时改按 PGC 取流；是否充电专属（#888）用于试看提示。必须在
-    // 下面开播之前登记。
     let raw = entry.detail.raw.as_deref();
-    let ep_id =
-        raw.and_then(|d| bili_domain::play_failure::redirect_ep_id(d.redirect_url.as_deref()));
+    // 番剧 / 影视的一集（详情带 `redirect_url`）：原地换成番剧详情播放页（#904，
+    // 基线 `viewPgcFromUri(redirectUrl, off: true)`）。#875 那时番剧页还没迁，
+    // 是留在这里带着分集 id 按 PGC 取流兜底的。
+    if let Some(url) = raw.and_then(|d| d.redirect_url.as_deref())
+        && crate::nav::replace_video_with_pgc(url)
+    {
+        return;
+    }
+    // 是否充电专属（#888）用于试看提示。必须在下面开播之前登记。
     let upower_exclusive = raw.and_then(|d| d.is_upower_exclusive);
-    crate::player::note_detail(&entry.bvid, ep_id, upower_exclusive);
+    crate::player::note_detail(&entry.bvid, upower_exclusive);
     let start = with_state(|s| {
         let app = s.window.upgrade()?;
         let ui = app.global::<DetailFeed>();

@@ -75,7 +75,7 @@ use bili_core::live_subtitle::FlvAttempt;
 use bili_core::media_select::VideoCodec;
 use bili_core::play_plan::{self, PlayPlan, PlayPrefs};
 use bili_domain::play_failure::PlayFailure;
-use bili_domain::play_preview::{self, EndScreen, PreviewEndPrompt};
+use bili_domain::play_preview::{self, EndScreen, PreviewEndPrompt, PreviewReason};
 use bili_domain::playback_speed;
 use bili_domain::player::{
     EndOutcome, Lifecycle, MediaSource, PlaybackEvent, PlaybackState, PlayerCommand,
@@ -87,7 +87,7 @@ use bili_domain::session::{GenerationGate, SessionId, Stamped};
 use player_interp::{Event as InterpEvent, Setting as InterpSetting};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::session::Session;
+use crate::session::{Session, api};
 use crate::store::Store;
 use crate::{AppWindow, Player, PlayerPhase, QualityItem};
 
@@ -159,6 +159,11 @@ struct Core {
     end_outcome: Option<EndOutcome>,
     /// 这次取流时取流槽位有没有登录（#882，试看结束的提示用）。
     play_logged_in: bool,
+    /// 这次取到的是试看片段时，为什么只给试看（#888）；不是试看为 `None`。
+    preview_reason: Option<PreviewReason>,
+    /// 从结束层 / 错误层点「登录」时的请求号（#888）：登录成功后还停在这一条
+    /// 就自动重新取流，见 [`logged_in`]。
+    login_request: Option<u64>,
     /// 直播模式（#566）：地址由 [`crate::live_room`] 选好直接给，没有 `plan`、
     /// 不能拖动、不变速、不开空降助手、不报播完。
     live: bool,
@@ -179,9 +184,8 @@ struct Core {
     shader_dir: Option<Option<std::path::PathBuf>>,
     /// 离线播放（#652）在播的本地文件；网络视频、直播时为 `None`。
     local: Option<LocalSource>,
-    /// 详情页登记的「这条 BV 其实是番剧 / 影视的哪一集」（#867，详情的
-    /// `redirect_url`）：取流时带上 `ep_id`，UGC 接口拒绝就改按 PGC 取。
-    pgc_hint: Option<(String, i64)>,
+    /// 详情页登记的这条 BV 的取流线索（#867 / #888），见 [`DetailHint`]。
+    detail_hint: Option<DetailHint>,
     /// 最近一次交给 [`start`] 的媒体，表面重建后重开用（#448）。
     opened: Option<MediaSource>,
     /// render context 随表面一起销毁过，下次建好后要重开 [`Self::opened`]：
@@ -464,6 +468,8 @@ pub fn install(
             last_state: PlaybackState::Idle,
             end_outcome: None,
             play_logged_in: false,
+            preview_reason: None,
+            login_request: None,
             live: false,
             live_cc: None,
             live_cc_enabled: false,
@@ -473,7 +479,7 @@ pub fn install(
             upscale_applied: None,
             shader_dir: None,
             local: None,
-            pgc_hint: None,
+            detail_hint: None,
             filter_set: false,
             opened: None,
             reopen: false,
@@ -500,8 +506,9 @@ pub fn install(
         }
     });
     p.on_live_refresh(crate::live_room::refresh);
-    // 取流失败提示「可能需要登录」时的登录入口（#867）。
-    p.on_login(crate::login::open_panel);
+    // 取流失败提示「可能需要登录」（#867）与试看结束（#882）的登录入口；登录
+    // 成功后自动重新取流（#888，见 `logged_in`）。
+    p.on_login(login_from_player);
     p.on_live_routes(crate::live_room::show_routes);
     p.on_live_block(|| {
         if with_core(|c| c.live) == Some(true) {
@@ -735,13 +742,29 @@ fn redraw(c: &Core) {
     }
 }
 
-/// 别的页面（详情页，#373）开始播一条视频。`cid <= 0` 取第一 P。
-/// 详情页登记这条 BV 对应的番剧 / 影视分集（#867）；`None` 清掉。只记最近
-/// 一条：取流时 BV 号对得上才用。
-pub fn note_pgc_ep(bvid: &str, ep_id: Option<i64>) {
-    with_core(|c| c.pgc_hint = ep_id.map(|ep| (bvid.to_owned(), ep)));
+/// 详情页摆出详情时登记的取流线索。只记最近一条：取流时 BV 号对得上才用。
+struct DetailHint {
+    bvid: String,
+    /// 「这条 BV 其实是番剧 / 影视的哪一集」（#867，详情的 `redirect_url`）：
+    /// 取流时带上 `ep_id`，UGC 接口拒绝就改按 PGC 取。
+    ep_id: Option<i64>,
+    /// 详情的 `is_upower_exclusive`（#888）：试看时据此提示「充电专属」。
+    upower_exclusive: Option<bool>,
 }
 
+/// 详情页登记这条 BV 的取流线索（番剧分集 #867、是否充电专属 #888）。
+/// 必须在开播之前调。
+pub fn note_detail(bvid: &str, ep_id: Option<i64>, upower_exclusive: Option<bool>) {
+    with_core(|c| {
+        c.detail_hint = Some(DetailHint {
+            bvid: bvid.to_owned(),
+            ep_id,
+            upower_exclusive,
+        });
+    });
+}
+
+/// 别的页面（详情页，#373）开始播一条视频。`cid <= 0` 取第一 P。
 pub fn play(bvid: &str, cid: i64) {
     open(bvid.to_owned(), cid, None);
 }
@@ -1083,11 +1106,11 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
             c.prefs.video_quality = q;
         }
         let p1080 = settings.bool("p1080");
-        let ep_id = c
-            .pgc_hint
+        let (ep_id, upower_exclusive) = c
+            .detail_hint
             .as_ref()
-            .filter(|(b, _)| *b == bvid)
-            .map(|(_, ep)| *ep);
+            .filter(|h| h.bvid == bvid)
+            .map_or((None, None), |h| (h.ep_id, h.upower_exclusive));
         c.target = Some((bvid.clone(), cid));
         c.start_ms = start_ms;
         stop_playback(c);
@@ -1103,13 +1126,17 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
             p.set_quality_index(-1);
             p.set_frame(slint::Image::default());
         }
-        (c.request, c.rt.clone(), c.session.clone(), p1080, ep_id)
+        let hint = fetch::Hint {
+            ep_id,
+            upower_exclusive,
+        };
+        (c.request, c.rt.clone(), c.session.clone(), p1080, hint)
     });
-    let Some((request, rt, session, p1080, ep_id)) = job else {
+    let Some((request, rt, session, p1080, hint)) = job else {
         return;
     };
     rt.spawn(async move {
-        let result = fetch::fetch(&session, &bvid, cid, ep_id, p1080).await;
+        let result = fetch::fetch(&session, &bvid, cid, hint, p1080).await;
         if result.is_err() {
             // 签名被拒时多半是跨天换了 key，下一次重试重新取（同其他模块）。
             session.invalidate();
@@ -1142,12 +1169,22 @@ fn fetched(request: u64, result: Result<fetch::Fetched, fetch::FetchError>) {
                 }
                 c.playing_cid = fetched.cid;
                 c.play_logged_in = fetched.play_logged_in;
-                // 「试看」角标（#882），判定在 `bili_domain::play_preview`。
+                // 「试看」角标（#882）与试看原因（#888），判定在
+                // `bili_domain::play_preview`。
+                c.preview_reason = if fetched.play.is_preview {
+                    Some(play_preview::preview_reason(
+                        fetched.upower_exclusive,
+                        fetched.pgc_episode,
+                    ))
+                } else {
+                    None
+                };
                 p.set_preview(play_preview::shows_badge(
                     fetched.play.is_preview,
                     c.live,
                     c.local.is_some(),
                 ));
+                p.set_preview_charge(c.preview_reason == Some(PreviewReason::Charge));
                 c.play = Some(fetched.play);
                 show_plan(c, &plan);
                 let source = plan.source.clone();
@@ -1473,21 +1510,67 @@ fn dispatch(c: &mut Core, command: PlayerCommand) {
 
 /// 播放区的结束态（#864「已播放结束」/ #882「试看结束」）：判定在
 /// `bili_domain::play_preview::end_screen`，这里只换成界面的两个属性——
-/// `end-screen` 与 `preview-end`（0 不显示，1 引导登录，2 提示大会员 / 购买）。
+/// `end-screen` 与 `preview-end`（0 不显示，1 引导登录，2 提示大会员 / 购买，
+/// 3 充电专属且引导登录，4 充电专属，#888）。
 /// 用的是 `c.last_state`，调用前先把它更新到最新快照。
 fn end_screen(c: &Core) -> (bool, i32) {
-    let preview = c.local.is_none() && c.play.as_ref().is_some_and(|p| p.is_preview);
     match play_preview::end_screen(
         c.last_state,
         c.live,
         c.end_outcome,
-        preview,
+        current_preview(c),
         c.play_logged_in,
     ) {
         EndScreen::None => (false, 0),
         EndScreen::Ended => (true, 0),
         EndScreen::PreviewEnded(PreviewEndPrompt::Login) => (false, 1),
         EndScreen::PreviewEnded(PreviewEndPrompt::VipOrPurchase) => (false, 2),
+        EndScreen::PreviewEnded(PreviewEndPrompt::ChargeLogin) => (false, 3),
+        EndScreen::PreviewEnded(PreviewEndPrompt::Charge) => (false, 4),
+    }
+}
+
+/// 正在播的是不是在线取到的试看片段，是的话为什么只给试看（#882 / #888）。
+fn current_preview(c: &Core) -> Option<PreviewReason> {
+    let preview = c.local.is_none() && c.play.as_ref().is_some_and(|p| p.is_preview);
+    if preview {
+        Some(c.preview_reason.unwrap_or_default())
+    } else {
+        None
+    }
+}
+
+/// 正在播的是不是试看片段（#888）：`play_all::on_ended` 据此让试看播完一律停住。
+pub fn playing_preview() -> bool {
+    with_core(|c| current_preview(c).is_some()).unwrap_or(false)
+}
+
+/// 从结束层 / 错误层点「登录」（#867 / #882）：记下是在哪一条上点的，再打开
+/// 登录面板。
+fn login_from_player(compact: bool) {
+    with_core(|c| c.login_request = Some(c.request));
+    crate::login::open_panel(compact);
+}
+
+/// 登录成功（`login::finish_account` 调，#888）：登录是从播放区这一条发起的、
+/// 还停在这一条、取流槽位登录上了，就自动重新取流，不用再点「重试」。判定在
+/// `bili_domain::play_preview::refetch_after_login`。
+pub fn logged_in() {
+    let target = with_core(|c| {
+        let asked_for = c.login_request.take();
+        let play_logged_in = c.session.account_for(api::PLAY_URL).is_some();
+        if !play_preview::refetch_after_login(asked_for, c.request, play_logged_in) {
+            return None;
+        }
+        if c.live || c.local.is_some() {
+            return None;
+        }
+        c.target.clone()
+    })
+    .flatten();
+    if let Some((bvid, cid)) = target {
+        eprintln!("[player] 登录成功，重新取流 {bvid}");
+        open(bvid, cid, None);
     }
 }
 
@@ -1513,10 +1596,12 @@ fn stop_playback(c: &mut Core) {
     // 停播后的快照被丢掉，「已播放结束」（#864）在这里收起。
     c.last_state = PlaybackState::Idle;
     c.end_outcome = None;
+    c.preview_reason = None;
     if let Some(app) = ui(c) {
         let p = app.global::<Player>();
         p.set_end_screen(false);
         p.set_preview(false);
+        p.set_preview_charge(false);
         p.set_preview_end(0);
         p.set_live_caption(SharedString::new());
         p.set_subtitles(ModelRc::default());

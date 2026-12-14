@@ -21,6 +21,19 @@
 //! PR 正文），因此两处都认、缺了不算；认不出时退回「不是试看」——最坏是
 //! 不显示角标、结束时照旧显示「已播放结束」，与 #882 之前一致，不会把正片
 //! 误标成试看。
+//!
+//! ## #888 的三条后续规则
+//!
+//! - **试看原因**（[`PreviewReason`]）：充电专属与番剧 / 影视试看分开提示。
+//!   判据是稿件详情的 `is_upower_exclusive`；详情指向番剧分集（`redirect_url`
+//!   带 `ep`）的一律按番剧 / 影视算。详情没给就按番剧 / 影视算——提示的是
+//!   「大会员或购买」，不会把普通付费内容错说成充电。见 [`preview_reason`]。
+//! - **试看播完一律停住**（[`after_end`]）：不论「播放顺序」是哪一档（顺序
+//!   播放、列表循环、自动连播、单个循环），试看片段播完都不换下一条、不重播，
+//!   停在「试看结束」层。
+//! - **从播放区点「登录」后自动重新取流**（[`refetch_after_login`]）：登录是从
+//!   这一条的结束层 / 错误层发起的、还停在同一条、取流槽位确实登录上了，才
+//!   重新取流。
 
 /// 解析层搬过来的原始信号。各字段缺失即「这条接口没给」。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -46,6 +59,29 @@ pub fn is_preview(signals: PreviewSignals<'_>) -> bool {
             .any(|d| d.contains("试看"))
 }
 
+/// 为什么只给了试看（#888）。宿主按它换角标与结束层的文案。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PreviewReason {
+    /// 番剧 / 影视 / 纪录片：需要大会员或购买。详情没给原因时也归这里。
+    #[default]
+    VipOrPurchase,
+    /// 充电专属稿件：给 UP 主充电后才能看完整版。
+    Charge,
+}
+
+/// 试看原因的分类。`upower_exclusive` 是稿件详情的 `is_upower_exclusive`
+/// （没给即 `None`）；`pgc_episode` 是详情的 `redirect_url` 指向番剧 / 影视
+/// 分集（取流带了 `ep_id`）。番剧分集优先：它走的是 PGC 取流，试看与充电
+/// 无关。
+#[must_use]
+pub const fn preview_reason(upower_exclusive: Option<bool>, pgc_episode: bool) -> PreviewReason {
+    if !pgc_episode && matches!(upower_exclusive, Some(true)) {
+        PreviewReason::Charge
+    } else {
+        PreviewReason::VipOrPurchase
+    }
+}
+
 /// 试看片段播完后提示用户怎么看全片。文案在宿主。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewEndPrompt {
@@ -53,18 +89,70 @@ pub enum PreviewEndPrompt {
     Login,
     /// 已登录仍是试看：需要开通大会员或单独购买，登录帮不上忙。
     VipOrPurchase,
+    /// 充电专属、取流账号未登录（#888）：说明要充电，同时给登录入口
+    /// （已经充过电的人登录后就能看）。
+    ChargeLogin,
+    /// 充电专属、已登录仍是试看（#888）：需要给 UP 主充电。
+    Charge,
+}
+
+impl PreviewEndPrompt {
+    /// 结束层要不要给「登录」入口。
+    #[must_use]
+    pub const fn offers_login(self) -> bool {
+        matches!(self, Self::Login | Self::ChargeLogin)
+    }
 }
 
 /// 试看结束时给哪种提示。`logged_in` 看的是**取流槽位**的账号
 /// （AGENTS.md §3，`bili_domain::account` 的 `Accounts.video`），与
 /// `play_failure::classify` 同一个口径。
 #[must_use]
-pub const fn end_prompt(logged_in: bool) -> PreviewEndPrompt {
-    if logged_in {
-        PreviewEndPrompt::VipOrPurchase
-    } else {
-        PreviewEndPrompt::Login
+pub const fn end_prompt(reason: PreviewReason, logged_in: bool) -> PreviewEndPrompt {
+    match (reason, logged_in) {
+        (PreviewReason::VipOrPurchase, false) => PreviewEndPrompt::Login,
+        (PreviewReason::VipOrPurchase, true) => PreviewEndPrompt::VipOrPurchase,
+        (PreviewReason::Charge, false) => PreviewEndPrompt::ChargeLogin,
+        (PreviewReason::Charge, true) => PreviewEndPrompt::Charge,
     }
+}
+
+/// 播完后接着做什么（#888）。定时关闭「播完再停」由宿主先问，优先于它。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterEnd {
+    /// 停在末尾（显示结束层）。
+    Stop,
+    /// 从头重播这一条（单个循环）。
+    Replay,
+    /// 换下一条（顺序播放 / 列表循环 / 自动连播）。
+    Advance,
+}
+
+/// 按「播放顺序」与「这次是不是试看」定播完的去向。试看片段一律停住
+/// （所有者 2026-12-14 选 B）：换下一条会让「试看结束」一闪而过，重播则
+/// 永远看不到结束提示。
+#[must_use]
+pub fn after_end(repeat: crate::play_queue::PlayRepeat, preview: bool) -> AfterEnd {
+    use crate::play_queue::PlayRepeat;
+    if preview {
+        AfterEnd::Stop
+    } else if repeat == PlayRepeat::SingleCycle {
+        AfterEnd::Replay
+    } else if repeat.advances_on_end() {
+        AfterEnd::Advance
+    } else {
+        AfterEnd::Stop
+    }
+}
+
+/// 登录成功后要不要对当前视频重新取流（#888）。
+///
+/// `asked_for` 是点「登录」时（结束层 / 错误层）播放器的请求号，`current`
+/// 是现在的请求号——换了视频就不再管；`play_logged_in` 是登录后**取流槽位**
+/// 有没有账号（新账号没被分到取流槽位时重取也没用）。
+#[must_use]
+pub fn refetch_after_login(asked_for: Option<u64>, current: u64, play_logged_in: bool) -> bool {
+    asked_for == Some(current) && play_logged_in
 }
 
 /// 播放区的结束态（#864 的「已播放结束」与 #882 的「试看结束」合并成一个
@@ -83,21 +171,20 @@ pub enum EndScreen {
 /// Ended、直播不显示、播完后自动接着播了也不显示）；显示时试看片段换成
 /// 「试看结束」。
 ///
-/// 「自动接着播了就不提示试看结束」是刻意的保守做法：与 #864 一致，换下一条
-/// 前不闪遮罩；代价是开着自动连播时试看结束会直接跳到下一条，见 PR 正文的
-/// 选项。
+/// 试看片段播完的去向由 [`after_end`] 定为一律停住（#888），所以只要是试看，
+/// 播完就会走到「试看结束」。`preview` 为 `None` 即不是试看。
 #[must_use]
 pub fn end_screen(
     state: crate::player::PlaybackState,
     live: bool,
     outcome: Option<crate::player::EndOutcome>,
-    preview: bool,
+    preview: Option<PreviewReason>,
     logged_in: bool,
 ) -> EndScreen {
     if !crate::player::shows_end_screen(state, live, outcome) {
         EndScreen::None
-    } else if preview {
-        EndScreen::PreviewEnded(end_prompt(logged_in))
+    } else if let Some(reason) = preview {
+        EndScreen::PreviewEnded(end_prompt(reason, logged_in))
     } else {
         EndScreen::Ended
     }
@@ -161,35 +248,96 @@ mod tests {
 
     #[test]
     fn prompt_follows_play_slot_login() {
-        assert_eq!(end_prompt(false), PreviewEndPrompt::Login);
-        assert_eq!(end_prompt(true), PreviewEndPrompt::VipOrPurchase);
+        let vip = PreviewReason::VipOrPurchase;
+        assert_eq!(end_prompt(vip, false), PreviewEndPrompt::Login);
+        assert_eq!(end_prompt(vip, true), PreviewEndPrompt::VipOrPurchase);
+        let charge = PreviewReason::Charge;
+        assert_eq!(end_prompt(charge, false), PreviewEndPrompt::ChargeLogin);
+        assert_eq!(end_prompt(charge, true), PreviewEndPrompt::Charge);
+        assert!(PreviewEndPrompt::Login.offers_login());
+        assert!(PreviewEndPrompt::ChargeLogin.offers_login());
+        assert!(!PreviewEndPrompt::VipOrPurchase.offers_login());
+        assert!(!PreviewEndPrompt::Charge.offers_login());
+    }
+
+    #[test]
+    fn charge_reason_only_for_upower_exclusive_ugc() {
+        assert_eq!(preview_reason(Some(true), false), PreviewReason::Charge);
+        assert_eq!(
+            preview_reason(Some(false), false),
+            PreviewReason::VipOrPurchase
+        );
+        assert_eq!(preview_reason(None, false), PreviewReason::VipOrPurchase);
+        // 番剧分集走 PGC 取流，与充电无关。
+        assert_eq!(
+            preview_reason(Some(true), true),
+            PreviewReason::VipOrPurchase
+        );
+    }
+
+    #[test]
+    fn preview_always_stops_after_end() {
+        use crate::play_queue::PlayRepeat;
+        for repeat in PlayRepeat::ALL {
+            assert_eq!(after_end(repeat, true), AfterEnd::Stop, "{repeat:?}");
+        }
+        assert_eq!(after_end(PlayRepeat::Pause, false), AfterEnd::Stop);
+        assert_eq!(after_end(PlayRepeat::SingleCycle, false), AfterEnd::Replay);
+        assert_eq!(after_end(PlayRepeat::ListOrder, false), AfterEnd::Advance);
+        assert_eq!(after_end(PlayRepeat::ListCycle, false), AfterEnd::Advance);
+        assert_eq!(
+            after_end(PlayRepeat::AutoPlayRelated, false),
+            AfterEnd::Advance
+        );
+    }
+
+    #[test]
+    fn refetch_only_for_same_request_with_play_slot_logged_in() {
+        assert!(refetch_after_login(Some(3), 3, true));
+        // 没从播放区点登录。
+        assert!(!refetch_after_login(None, 3, true));
+        // 点完登录又换了视频。
+        assert!(!refetch_after_login(Some(2), 3, true));
+        // 新账号没分到取流槽位。
+        assert!(!refetch_after_login(Some(3), 3, false));
     }
 
     #[test]
     fn end_screen_switches_to_preview_end() {
         let stopped = Some(EndOutcome::Stopped);
+        let vip = Some(PreviewReason::VipOrPurchase);
+        let charge = Some(PreviewReason::Charge);
         assert_eq!(
-            end_screen(PlaybackState::Ended, false, stopped, false, false),
+            end_screen(PlaybackState::Ended, false, stopped, None, false),
             EndScreen::Ended
         );
         assert_eq!(
-            end_screen(PlaybackState::Ended, false, stopped, true, false),
+            end_screen(PlaybackState::Ended, false, stopped, vip, false),
             EndScreen::PreviewEnded(PreviewEndPrompt::Login)
         );
         assert_eq!(
-            end_screen(PlaybackState::Ended, false, stopped, true, true),
+            end_screen(PlaybackState::Ended, false, stopped, vip, true),
             EndScreen::PreviewEnded(PreviewEndPrompt::VipOrPurchase)
+        );
+        assert_eq!(
+            end_screen(PlaybackState::Ended, false, stopped, charge, false),
+            EndScreen::PreviewEnded(PreviewEndPrompt::ChargeLogin)
+        );
+        assert_eq!(
+            end_screen(PlaybackState::Ended, false, stopped, charge, true),
+            EndScreen::PreviewEnded(PreviewEndPrompt::Charge)
         );
     }
 
     #[test]
     fn end_screen_keeps_864_gating() {
+        let vip = Some(PreviewReason::VipOrPurchase);
         assert_eq!(
-            end_screen(PlaybackState::Playing, false, None, true, false),
+            end_screen(PlaybackState::Playing, false, None, vip, false),
             EndScreen::None
         );
         assert_eq!(
-            end_screen(PlaybackState::Ended, false, None, true, false),
+            end_screen(PlaybackState::Ended, false, None, vip, false),
             EndScreen::None
         );
         assert_eq!(
@@ -197,7 +345,7 @@ mod tests {
                 PlaybackState::Ended,
                 false,
                 Some(EndOutcome::Continued),
-                true,
+                vip,
                 false
             ),
             EndScreen::None
@@ -207,7 +355,7 @@ mod tests {
                 PlaybackState::Ended,
                 true,
                 Some(EndOutcome::Stopped),
-                true,
+                vip,
                 false
             ),
             EndScreen::None

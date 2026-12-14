@@ -53,8 +53,12 @@ export global Player {
     // 这次取到的是试看片段（#882）：播放区右上角显示「试看」角标。判定在
     // `bili_domain::play_preview`（`is_preview` / `shows_badge`）。
     in property <bool> preview;
+    // 试看原因是充电专属（#888）：角标写明「充电专属」。判定在
+    // `bili_domain::play_preview::preview_reason`。
+    in property <bool> preview-charge;
     // 试看片段播完（#882），代替「已播放结束」：0 不显示，1 未登录（引导登录），
-    // 2 已登录（需要大会员或购买）。判定在 `bili_domain::play_preview::end_screen`。
+    // 2 已登录（需要大会员或购买），3 充电专属且未登录（说明充电 + 登录入口），
+    // 4 充电专属且已登录（#888）。判定在 `bili_domain::play_preview::end_screen`。
     in property <int> preview-end;
     // 0..1，拖动中不跟随（见 ProgressBar）。
     in property <float> progress;
@@ -833,7 +837,7 @@ export component VideoPlayer inherits Rectangle {
         border-width: 1px;
         border-color: Design.player-overlay-edge;
         preview-badge-text := Text {
-            text: "试看";
+            text: Player.preview-charge ? "充电专属 · 试看" : "试看";
             color: Design.on-image;
             font-size: 12px;
             font-weight: 500;
@@ -845,8 +849,11 @@ export component VideoPlayer inherits Rectangle {
     // 不吃点击，单击 / 双击 / 长按照旧落到下面的 `area`；顶栏、底栏画在它上面，
     // 进度条照样能拖（拖离末尾即收起）。重播走 `toggle-pause`：播完时它就是从头播。
     // 试看片段播完（#882）用同一层，标题换成「试看结束」、多一行说明，未登录时
-    // 多一个「登录」胶囊（同取流失败层的登录入口，#867）。
+    // 多一个「登录」胶囊（同取流失败层的登录入口，#867）。充电专属（#888）
+    // 换成充电的说明；未登录时同样给「登录」（已充过电的人登录后就能看）。
+    // 登录成功后宿主自动重新取流（#888）。
     property <bool> preview-ended: Player.preview-end != 0;
+    property <bool> preview-login: Player.preview-end == 1 || Player.preview-end == 3;
     property <bool> end-visible: (Player.end-screen || root.preview-ended) && Player.ended && Player.phase == PlayerPhase.ready && !Player.live && !Player.pip;
     Rectangle {
         width: root.width;
@@ -869,7 +876,7 @@ export component VideoPlayer inherits Rectangle {
             }
 
             if root.preview-ended: Text {
-                text: Player.preview-end == 1 ? "登录后观看完整内容（部分内容还需大会员或购买）" : "观看完整内容需要开通大会员或购买";
+                text: Player.preview-end == 1 ? "登录后观看完整内容（部分内容还需大会员或购买）" : Player.preview-end == 3 ? "充电专属视频，为 UP 主充电后可观看完整版（已充电请先登录）" : Player.preview-end == 4 ? "充电专属视频，为 UP 主充电后可观看完整版" : "观看完整内容需要开通大会员或购买";
                 color: Design.on-image;
                 font-size: Type.body.size;
                 wrap: word-wrap;
@@ -879,7 +886,7 @@ export component VideoPlayer inherits Rectangle {
             HorizontalLayout {
                 alignment: center;
                 spacing: 12px;
-                if Player.preview-end == 1: Rectangle {
+                if root.preview-login: Rectangle {
                     width: preview-login-label.preferred-width + 32px;
                     height: 36px;
                     border-radius: 18px;

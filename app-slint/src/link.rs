@@ -195,7 +195,12 @@ fn open(target: LinkTarget) {
             progress_ms,
             ..
         } => open_video(aid, bvid.as_deref(), cid, part, progress_ms),
-        LinkTarget::Pgc { .. } => not_migrated("番剧播放"),
+        // 番剧 / 影视详情播放页（#903，基线 `viewPgc`）。季 id 在链接里是字符串。
+        LinkTarget::Pgc {
+            season_id,
+            ep_id,
+            progress_ms,
+        } => crate::nav::open_pgc(season_id.and_then(|s| s.parse().ok()), ep_id, progress_ms),
         LinkTarget::Pugv { .. } => not_migrated("课程播放"),
         LinkTarget::Space { mid } => {
             if let Ok(mid) = mid.parse() {

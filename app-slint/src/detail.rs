@@ -46,7 +46,7 @@ const KEY_SHOW_RELATED: &str = "showRelatedVideo";
 const KEY_SHOW_ARGUE: &str = "showArgueMsg";
 /// 评论设置「显示视频评论」与「默认展示评论区」（#621，基线 `showVideoReply` /
 /// `defaultShowComment`）。
-const KEY_SHOW_REPLY: &str = "showVideoReply";
+pub(crate) const KEY_SHOW_REPLY: &str = "showVideoReply";
 const KEY_DEFAULT_COMMENT: &str = "defaultShowComment";
 
 /// 跨线程传回来的详情（`Image` 不是 `Send`，只带地址）。
@@ -307,6 +307,8 @@ pub fn open_at(bvid: &str, resume: Resume) {
 pub fn open(bvid: &str) {
     // 从离线播放回到网络视频（返回栈里的上一条）：先记进度、退出离线模式。
     crate::download::play::leave();
+    // 从番剧页（#903）回到普通视频：番剧那边不再记在播。
+    crate::pgc_detail::deactivate();
     let hit = with_state(|s| {
         s.generation += 1;
         let changed = s.current != bvid;
@@ -314,6 +316,7 @@ pub fn open(bvid: &str) {
         s.scroll_token = s.scroll_token.wrapping_add(1);
         if let Some(app) = s.window.upgrade() {
             app.set_detail_scroll_token(s.scroll_token);
+            app.global::<DetailFeed>().set_pgc(false);
             // 换了一条视频：标签回到默认（基线每条视频一个新页面，
             // `initialIndex: defaultShowComment ? 1 : 0`）。
             if changed {
@@ -346,6 +349,10 @@ pub fn open(bvid: &str) {
 
 /// 重试 / 刷新当前这一条。刷新时旧内容留着直到新的回来。
 fn reload(keep: bool) {
+    if crate::pgc_detail::active() {
+        crate::pgc_detail::reload(keep);
+        return;
+    }
     let Some(bvid) = with_state(|s| {
         s.generation += 1;
         s.cache.retain(|e| e.bvid != s.current);
@@ -593,6 +600,10 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
 /// 点了简介下方的第 `index` 枚标签（#655，基线 `_buildTags` 的 `onTap`）：
 /// BGM 进音乐详情、话题进话题页、其余按标签名搜索。
 fn tag_clicked(index: i32) {
+    if crate::pgc_detail::active() {
+        crate::pgc_detail::tag_clicked(index);
+        return;
+    }
     let tap = with_state(|s| {
         let entry = s.cache.iter().find(|e| e.bvid == s.current)?;
         entry
@@ -1091,6 +1102,7 @@ pub fn share_target() -> Option<ShareTarget> {
 /// 页面直接就绪，只有「离线视频」一个标签（基线 `isFileSource` 时
 /// `showReply` / `showRelatedVideo` 为假）。
 pub fn enter_offline() {
+    crate::pgc_detail::deactivate();
     let was_playing = with_state(|s| {
         s.generation += 1;
         s.current.clear();
@@ -1103,6 +1115,7 @@ pub fn enter_offline() {
             app.set_detail_scroll_token(s.scroll_token);
             let ui = app.global::<DetailFeed>();
             ui.set_offline(true);
+            ui.set_pgc(false);
             ui.set_tab(0);
             ui.set_show_reply(false);
             ui.set_show_related(false);
@@ -1121,8 +1134,74 @@ pub fn enter_offline() {
     crate::download::panel::bind(0);
 }
 
+/// 番剧详情播放页（#903）占用详情页：作废在途的详情请求、不再记普通视频
+/// 在播，页面换成 PGC 模式（信息卡、分集横条由 [`crate::pgc_detail`] 摆）。
+/// 标签与滚动位置由调用方按是否换了季决定。
+pub fn enter_pgc() {
+    crate::download::play::leave();
+    let was_playing = with_state(|s| {
+        s.generation += 1;
+        s.current.clear();
+        s.resume = None;
+        s.relation = None;
+        s.related.set_vec(Vec::new());
+        s.parts.set(&[], "");
+        s.season.set(&[], "");
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<DetailFeed>();
+            ui.set_offline(false);
+            ui.set_pgc(true);
+            ui.set_show_related(false);
+            ui.set_related_phase(FeedPhase::Ready);
+            ui.set_argue(SharedString::new());
+            ui.set_current_part(0);
+            ui.set_season_title(SharedString::new());
+            ui.set_season_current(-1);
+            ui.set_season_position(SharedString::new());
+            ui.set_follow_shown(false);
+            ui.set_up_name(SharedString::new());
+            ui.set_up_stat(SharedString::new());
+            ui.set_up_face(Image::default());
+            ui.set_bvid(SharedString::new());
+            ui.set_avid(SharedString::new());
+        }
+        s.playing.take().is_some()
+    })
+    .unwrap_or(false);
+    if was_playing {
+        crate::player::stop();
+    }
+    crate::download::panel::bind(0);
+}
+
+/// 滚回顶部（换季、从别处进番剧页）。
+pub fn scroll_to_top() {
+    with_state(|s| {
+        s.scroll_token = s.scroll_token.wrapping_add(1);
+        if let Some(app) = s.window.upgrade() {
+            app.set_detail_scroll_token(s.scroll_token);
+        }
+    });
+}
+
+/// 进一个新的详情（普通视频换了一条、番剧换了一季）时标签回到默认：基线每条
+/// 视频一个新页面，`initialIndex: defaultShowComment ? 1 : 0`。
+pub fn reset_tab() {
+    with_state(|s| {
+        if let Some(app) = s.window.upgrade() {
+            let settings = crate::store::current_settings();
+            let debug = std::env::var("KK_DETAIL_TAB").is_ok_and(|v| v == "1");
+            let comment =
+                (debug || settings.bool(KEY_DEFAULT_COMMENT)) && settings.bool(KEY_SHOW_REPLY);
+            app.global::<DetailFeed>().set_tab(i32::from(comment));
+        }
+    });
+}
+
 /// 离开详情页（返回到别的页、打开二级页）：停播（#373）。
 pub fn leave() {
+    // 番剧详情播放页（#903）。
+    crate::pgc_detail::leave();
     // 离线播放（#652）：记进度、停播。
     crate::download::play::leave();
     let was_playing = with_state(|s| s.playing.take().is_some()).unwrap_or(false);
@@ -1228,6 +1307,9 @@ pub struct EpisodeContext {
 }
 
 pub fn episode_context() -> Option<EpisodeContext> {
+    if crate::pgc_detail::active() {
+        return crate::pgc_detail::episode_context();
+    }
     with_state(|s| {
         let app = s.window.upgrade()?;
         let ui = app.global::<DetailFeed>();
@@ -1316,6 +1398,10 @@ pub fn suggest_part(
 
 /// 从头重播当前这一条（单个循环、列表循环但没有列表，#433）。
 pub fn replay() {
+    if crate::pgc_detail::active() {
+        crate::pgc_detail::replay();
+        return;
+    }
     if crate::download::play::active() {
         crate::download::play::replay();
         return;
@@ -1328,6 +1414,10 @@ pub fn replay() {
 
 /// 换到第 `i` 个分 P（选集条、播完接着播 #433）。
 pub fn select_part(i: i32) {
+    if crate::pgc_detail::active() {
+        crate::pgc_detail::select(i);
+        return;
+    }
     with_state(|s| {
         let Some(app) = s.window.upgrade() else {
             return;

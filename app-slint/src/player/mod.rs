@@ -763,6 +763,8 @@ struct DetailHint {
     season_id: Option<i64>,
     /// 季类型（番剧 1、电影 2…），心跳的 `sub_type`（#917）。
     kind: Option<i64>,
+    /// 课程（#919）那一讲的 aid：取流与心跳按课程走。
+    pugv_aid: Option<i64>,
 }
 
 /// 详情页登记这条 BV 的取流线索（是否充电专属 #888）。必须在开播之前调。
@@ -774,14 +776,16 @@ pub fn note_detail(bvid: &str, upower_exclusive: Option<bool>) {
             upower_exclusive,
             season_id: None,
             kind: None,
+            pugv_aid: None,
         });
     });
 }
 
 /// 番剧详情播放页（#903）登记这一集：取流直接走 PGC（`/ogv/player/playview`，
 /// 基线 PGC 页的 `videoType == pgc`），带上分集与季 id；播放进度心跳（#917）也按
-/// 它发，`kind` 是季类型。必须在开播之前调。
-pub fn note_pgc(bvid: &str, ep_id: i64, season_id: i64, kind: Option<i64>) {
+/// 它发，`kind` 是季类型。课程（#919）给 `pugv_aid`：按课程取流、按 aid 报心跳。
+/// 必须在开播之前调。
+pub fn note_pgc(bvid: &str, ep_id: i64, season_id: i64, kind: Option<i64>, pugv_aid: Option<i64>) {
     with_core(|c| {
         c.detail_hint = Some(DetailHint {
             bvid: bvid.to_owned(),
@@ -789,6 +793,7 @@ pub fn note_pgc(bvid: &str, ep_id: i64, season_id: i64, kind: Option<i64>) {
             upower_exclusive: None,
             season_id: Some(season_id),
             kind,
+            pugv_aid,
         });
     });
 }
@@ -1142,12 +1147,12 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
             c.prefs.video_quality = q;
         }
         let p1080 = settings.bool("p1080");
-        let (ep_id, upower_exclusive, season_id) = c
+        let (ep_id, upower_exclusive, season_id, pugv_aid) = c
             .detail_hint
             .as_ref()
             .filter(|h| h.bvid == bvid)
-            .map_or((None, None, None), |h| {
-                (h.ep_id, h.upower_exclusive, h.season_id)
+            .map_or((None, None, None, None), |h| {
+                (h.ep_id, h.upower_exclusive, h.season_id, h.pugv_aid)
             });
         let pgc = c
             .detail_hint
@@ -1158,6 +1163,7 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
                     ep_id: h.ep_id?,
                     season_id: h.season_id?,
                     kind: h.kind,
+                    pugv_aid: h.pugv_aid,
                 })
             });
         stop_playback(c);
@@ -1182,6 +1188,7 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
             ep_id,
             upower_exclusive,
             season_id,
+            pugv_aid,
         };
         (c.request, c.rt.clone(), c.session.clone(), p1080, hint)
     });

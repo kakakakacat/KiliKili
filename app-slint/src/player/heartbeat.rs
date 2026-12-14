@@ -4,7 +4,7 @@
 //! 什么时候发、`played_time` 填几在 `bili_domain::heartbeat`；这里只在播放器的
 //! 快照、拖动、换片 / 关闭时问它，要发就发。
 //!
-//! 范围：只给番剧详情播放页登记过分集与季的那一集（`note_pgc`）开。基线普通视频
+//! 范围：只给番剧 / 课程详情播放页登记过分集与季的那一集（`note_pgc`）开。基线普通视频
 //! 也走同一个心跳；是否一并打开等所有者在 #883 定（见 #917）。
 //!
 //! 心跳账号没登录、开了「暂停观看历史」或无痕时整个不发（基线 `enableHeart`）。
@@ -33,6 +33,8 @@ pub(super) struct PgcEpisode {
     pub ep_id: i64,
     pub season_id: i64,
     pub kind: Option<i64>,
+    /// 课程（#919）那一讲的 aid：心跳按课程报（`type=10`、带 aid 不带 bvid）。
+    pub pugv_aid: Option<i64>,
 }
 
 /// 开播（取流之前）：能发就备好这一集的参数，`cid` 等取流回来再补。
@@ -43,16 +45,16 @@ pub(super) fn arm(c: &Core, bvid: &str, ep: Option<&PgcEpisode>) -> Option<Armed
     }
     Some(Armed {
         params: HeartBeatParams {
-            aid: None,
+            aid: ep.pugv_aid,
             bvid: Some(bvid.to_owned()),
             cid: 0,
             epid: Some(ep.ep_id),
             season_id: Some(ep.season_id),
             sub_type: ep.kind,
-            // 基线 `VideoType.pgc` 的编号。
-            video_type: 4,
+            // 基线 `VideoType.pgc` / `pugv` 的编号。
+            video_type: if ep.pugv_aid.is_some() { 10 } else { 4 },
             played_time: 0,
-            is_pugv: false,
+            is_pugv: ep.pugv_aid.is_some(),
         },
         beat: HeartBeat::default(),
         last_second: None,

@@ -68,6 +68,36 @@ pub fn find_episode(detail: &PgcSeasonDetail, ep_id: Option<i64>) -> Option<Epis
     first_available(detail)
 }
 
+/// 课程（#919，基线 `PageUtils.viewPugv`）定位哪一讲：给了 `aid` 按 aid 找；否则
+/// 按 `ep_id ?? 上次看到的` 找分集 id；都找不到播第一讲。课程没有花絮。没有
+/// 分集时 `None`（基线提示「资源加载失败」）。
+#[must_use]
+pub fn find_pugv_episode(
+    detail: &PgcSeasonDetail,
+    aid: Option<i64>,
+    ep_id: Option<i64>,
+) -> Option<EpisodePos> {
+    if detail.episodes.is_empty() {
+        return None;
+    }
+    let found = if let Some(aid) = aid {
+        detail.episodes.iter().position(|e| e.aid == Some(aid))
+    } else {
+        ep_id
+            .or_else(|| detail.user_status.as_ref().and_then(|u| u.last_ep_id))
+            .and_then(|id| {
+                detail
+                    .episodes
+                    .iter()
+                    .position(|e| e.id.or(e.ep_id) == Some(id))
+            })
+    };
+    Some(EpisodePos {
+        section: None,
+        index: found.unwrap_or(0),
+    })
+}
+
 fn first_available(detail: &PgcSeasonDetail) -> Option<EpisodePos> {
     if !detail.episodes.is_empty() {
         return Some(EpisodePos {
@@ -461,5 +491,27 @@ mod tests {
         assert_eq!(repost_dyn_type(Some(7)), 4099);
         assert_eq!(repost_dyn_type(Some(6)), -1);
         assert_eq!(repost_dyn_type(None), -1);
+    }
+
+    #[test]
+    fn pugv_episode_by_aid_then_ep_then_first() {
+        let d = detail(&[1, 2, 3], &[], Some(3));
+        // ep(n) 的 aid 是 n*10。
+        assert_eq!(
+            find_pugv_episode(&d, Some(20), Some(3)).map(|p| p.index),
+            Some(1)
+        );
+        // 给了 aid 却找不到：第一讲（基线不再看 ep_id）。
+        assert_eq!(
+            find_pugv_episode(&d, Some(99), Some(3)).map(|p| p.index),
+            Some(0)
+        );
+        assert_eq!(
+            find_pugv_episode(&d, None, Some(2)).map(|p| p.index),
+            Some(1)
+        );
+        // 没给：上次看到的。
+        assert_eq!(find_pugv_episode(&d, None, None).map(|p| p.index), Some(2));
+        assert_eq!(find_pugv_episode(&detail(&[], &[], None), None, None), None);
     }
 }

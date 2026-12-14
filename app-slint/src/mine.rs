@@ -1021,7 +1021,12 @@ fn card(strip: usize, i: usize) {
             HistoryOpenKind::Pgc => {
                 crate::nav::open_pgc(None, h.history.epid, h.playback_progress_ms());
             }
-            HistoryOpenKind::Cheese => not_migrated("课程"),
+            // 基线 `viewPgcFromUri(uri, isPgc: false, aid: oid, progress:)`（#919）。
+            HistoryOpenKind::Cheese => {
+                if let Some(uri) = h.uri.as_deref().filter(|u| !u.is_empty()) {
+                    crate::nav::open_pugv_uri(uri, h.history.oid, h.playback_progress_ms());
+                }
+            }
             HistoryOpenKind::Article => {
                 if let Some(id) = h.article_id() {
                     crate::nav::open_article(

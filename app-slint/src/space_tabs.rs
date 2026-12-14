@@ -21,7 +21,7 @@
 //! - 首屏空或失败按 `crate::retry` 自动重试；对方隐私关闭时服务端给空或报错，
 //!   分别显示「没有数据」与错误文案 + 重试。
 //!
-//! **点开去哪**（与基线的差异）：番剧与课程播放还没迁到 Slint，先提示；
+//! **点开去哪**：番剧进番剧页（#904），课程进课堂页（#919）；（与基线的差异）
 //! 小店商品与「查看更多」基线开内置网页，这里交给系统浏览器。长按存封面、折叠
 //! 收藏夹组时滚回顶部都没有做；小店各格等高（基线是瀑布流）。
 //!
@@ -237,10 +237,6 @@ fn toast(text: &str) {
     if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
         crate::toast::show(&app, text, false);
     }
-}
-
-fn not_migrated(what: &str) {
-    toast(&format!("「{what}」还没迁移到这个版本"));
 }
 
 fn len_i64(n: usize) -> i64 {
@@ -972,6 +968,7 @@ fn clicked(i: i32) {
             _ => None,
         };
         let season = match list.kind {
+            Kind::Cheese => list.cheese.get(i)?.season_id,
             Kind::Bangumi => list
                 .pgc
                 .get(i)?
@@ -988,7 +985,8 @@ fn clicked(i: i32) {
     match kind {
         // 基线 `viewPgc(seasonId: item.param)`（#904）。
         Kind::Bangumi => crate::nav::open_pgc(season, None, None),
-        Kind::Cheese => not_migrated("课程播放"),
+        // 基线 `MemberCheeseItem` 的 `viewPugv(seasonId:)`（#919）。
+        Kind::Cheese => crate::nav::open_pugv(season, None, None, None),
         Kind::Shop => open_url(url),
         Kind::Favorite => {}
     }

@@ -19,7 +19,7 @@
 //!   片段、各项更新，`bili_domain::download_update::entry_menu`），合集 / 分 P
 //!   是「删除」加五项更新；多选时顶栏多一个「更新」。
 //! - **「⋮」**（基线 `moreBtn`）：查看详情页（稿件进详情页、停在这一 P；番剧 /
-//!   课程还没迁移，提示）、打开本地文件夹（桌面；移动端是复制缓存路径）、
+//!   课程进课程页 #919）、打开本地文件夹（桌面；移动端是复制缓存路径）、
 //!   访问 UP 主。
 //! - **正在缓存**：顶上一格画当前那条（没有就队首），点开进正在缓存页；那页
 //!   点一条暂停 / 继续，长按删除，多选删除。
@@ -1117,13 +1117,18 @@ fn more_action(path: &Path, action: MoreAction) {
     };
     match action {
         MoreAction::Detail => {
-            // 基线：番剧进番剧详情播放页（#904）、课程进课程页（Slint 还没有），
+            // 基线：番剧进番剧详情播放页（#904）、课程进课程页（#919），
             // 稿件进详情页、停在这一 P。
             if let Some(ep) = &e.info.ep {
                 if bili_domain::download_update::pgc_video_type(&ep.from)
                     == bili_domain::video::VideoType::Pugv
                 {
-                    toast("「课程」还没迁移到这个版本");
+                    crate::nav::open_pugv(
+                        e.info.season_id.as_deref().and_then(|s| s.parse().ok()),
+                        Some(ep.episode_id),
+                        None,
+                        None,
+                    );
                 } else {
                     crate::nav::open_pgc(
                         e.info.season_id.as_deref().and_then(|s| s.parse().ok()),

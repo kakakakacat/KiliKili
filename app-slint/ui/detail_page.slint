@@ -1199,7 +1199,20 @@ export struct PgcSectionView {
 }
 
 // 由 Rust（src/pgc_detail.rs）写入。
+// 课程简介里的一张图（#919，基线 `_buildBrief`）：高 = 宽 × `ratio`。
+export struct PgcBriefView {
+    image: image,
+    ratio: float,
+    url: string,
+}
+
 export global PgcDetail {
+    // 课堂（课程，#919）模式：标题右边是「收藏」课程，没有点赞投币那一排，
+    // 简介图排在分集横条下面。
+    in property <bool> pugv;
+    in property <[PgcBriefView]> brief;
+    // 课程模式下点标题右边的按钮：收藏 / 取消收藏课程。
+    callback fav-course();
     in property <image> cover;
     in property <string> title;
     // 「9.6分」；没有评分为空。
@@ -1288,7 +1301,9 @@ component FollowButton inherits Rectangle {
         enabled: PgcDetail.follow-enabled;
         mouse-cursor: pointer;
         clicked => {
-            if PgcDetail.followed {
+            if PgcDetail.pugv {
+                PgcDetail.fav-course();
+            } else if PgcDetail.followed {
                 menu.show();
             } else {
                 PgcDetail.follow();
@@ -1464,6 +1479,25 @@ component PgcStrips inherits VerticalLayout {
         picked(i) => {
             if i != sec.current {
                 PgcDetail.pick-episode(k, i);
+            }
+        }
+    }
+}
+
+// 课程简介图（基线 `_buildBrief`）：一张接一张，最宽 400、居中。
+component PgcBrief inherits VerticalLayout {
+    property <length> w: min(self.width, 400px);
+    for b in PgcDetail.brief: HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: root.w;
+            height: root.w * b.ratio;
+            background: Design.pressed;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: b.image;
+                image-fit: fill;
             }
         }
     }
@@ -2204,7 +2238,7 @@ export component DetailPage inherits Rectangle {
                                         compact: false;
                                     }
 
-                                    HorizontalLayout {
+                                    if !PgcDetail.pugv: HorizontalLayout {
                                         alignment: end;
                                         QuickActions {
                                             width: 4 * 74px;
@@ -2239,6 +2273,8 @@ export component DetailPage inherits Rectangle {
                                 if DetailFeed.pgc: PgcStrips {
                                     zone-base: 0;
                                 }
+
+                                if DetailFeed.pgc && PgcDetail.pugv: PgcBrief { }
 
                                 wide-tab-anchor := Rectangle { height: 45px; }
 
@@ -2374,7 +2410,7 @@ export component DetailPage inherits Rectangle {
                                         }
                                     }
 
-                                    GlassCard {
+                                    if !DetailFeed.pgc || !PgcDetail.pugv: GlassCard {
                                         pad: 4px;
                                         // 每项最宽 64（取自里面的竖排），放进卡片后不再被
                                         // 拉开，改成均分留白。
@@ -2390,6 +2426,8 @@ export component DetailPage inherits Rectangle {
                                     if DetailFeed.pgc: PgcStrips {
                                         zone-base: 3;
                                     }
+
+                                    if DetailFeed.pgc && PgcDetail.pugv: PgcBrief { }
 
                                     narrow-tab-anchor := Rectangle { height: 45px; }
 

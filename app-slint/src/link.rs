@@ -201,7 +201,10 @@ fn open(target: LinkTarget) {
             ep_id,
             progress_ms,
         } => crate::nav::open_pgc(season_id.and_then(|s| s.parse().ok()), ep_id, progress_ms),
-        LinkTarget::Pugv { .. } => not_migrated("课程播放"),
+        // 课堂（课程）详情播放页（#919，基线 `viewPugv`）。
+        LinkTarget::Pugv { season_id, ep_id } => {
+            crate::nav::open_pugv(season_id.and_then(|s| s.parse().ok()), ep_id, None, None);
+        }
         LinkTarget::Space { mid } => {
             if let Ok(mid) = mid.parse() {
                 crate::nav::open_space(mid);

@@ -721,3 +721,22 @@ fn fav_tab_by_baseline_name() {
     assert_eq!(fav_tab_index(Some("Topic")), 0);
     assert_eq!(fav_tab_index(Some("x")), 0);
 }
+
+#[test]
+fn pugv_from_uri_reads_the_first_ep_or_ss() {
+    assert_eq!(
+        pugv_from_uri("https://www.bilibili.com/cheese/play/ep123?x=1"),
+        Some(LinkTarget::Pugv {
+            season_id: None,
+            ep_id: Some(123),
+        })
+    );
+    assert_eq!(
+        pugv_from_uri("bilibili://cheese/ss45"),
+        Some(LinkTarget::Pugv {
+            season_id: Some("45".to_owned()),
+            ep_id: None,
+        })
+    );
+    assert_eq!(pugv_from_uri("https://www.bilibili.com/video/BV1"), None);
+}

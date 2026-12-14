@@ -87,6 +87,18 @@ impl Shared {
     }
 }
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
+// 停帧现场由 UI 日志读取，不必暂停真机调试器；只记录阶段与提交序号。
+static DEBUG_STAGE: AtomicU64 = AtomicU64::new(0);
+static DEBUG_FRAME: AtomicU64 = AtomicU64::new(0);
+pub(super) fn diagnostic_stage(stage: u64) {
+    DEBUG_STAGE.store(stage, Ordering::Relaxed);
+}
+pub(super) fn diagnostic() -> (u64, u64) {
+    (
+        DEBUG_STAGE.load(Ordering::Relaxed),
+        DEBUG_FRAME.load(Ordering::Relaxed),
+    )
+}
 extern "C" fn tick(interval: f64) {
     if let Some(s) = SHARED.get() {
         s.interval.store(interval.to_bits(), Ordering::Release);
@@ -429,11 +441,13 @@ fn run(
     state.pipe.surface = Some(surface);
     let _ = ready.send(Ok(()));
     loop {
+        diagnostic_stage(1);
         while let Ok(msg) = rx.try_recv() {
             state.apply(msg);
         }
         let allowed = !state.suspended && state.inputs.is_some_and(|i| i.draw_allowed);
         if allowed {
+            diagnostic_stage(2);
             state.ensure_render(&gl::loader);
         }
         if allowed && state.shared.tick.swap(false, Ordering::AcqRel) {
@@ -447,7 +461,9 @@ fn run(
             }
             state.pipe.interp.on_display_tick();
             state.pipe.danmaku.begin_frame();
+            diagnostic_stage(3);
             let drawn = state.draw(&gl::loader);
+            diagnostic_stage(4);
             let frame = drawn.or_else(|| {
                 state
                     .shared
@@ -459,15 +475,18 @@ fn run(
             if let Some(frame) = frame {
                 // SAFETY: frame 保有有效的 CVPixelBuffer，原生显示端自行 retain。
                 if state.shared.layer_enabled.load(Ordering::Acquire) {
+                    diagnostic_stage(5);
                     unsafe { native::kk_apple_present(frame.0 as *mut c_void) };
                 }
                 // 共享缓冲期间不再给独立层排队；保留它的最后一帧，等 Slint 的
                 // 不透明帧盖上去，避免过早隐藏旧输出造成切换空白。
                 #[cfg(target_os = "ios")]
                 if state.inputs.is_some_and(|i| i.pip_ready) {
+                    diagnostic_stage(6);
                     // SAFETY: UI 线程先建好 PiP 显示层；这里只交帧，不碰 UIKit。
                     unsafe { crate::ios_host::kk_ios_pip_enqueue(frame.0 as *mut c_void) };
                 }
+                DEBUG_FRAME.fetch_add(1, Ordering::Relaxed);
                 if let Ok(mut latest) = state.shared.latest.lock() {
                     *latest = Some(frame);
                 }
@@ -501,6 +520,7 @@ fn run(
         };
         // SAFETY: 这两个调用只在时钟所属线程执行；wait 会处理 CADisplayLink 与唤醒源。
         unsafe {
+            diagnostic_stage(7);
             native::kk_apple_clock_set(rate);
             native::kk_apple_wait();
         }

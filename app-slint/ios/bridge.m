@@ -161,14 +161,11 @@ static int g_paused = 0;
 }
 - (void)pictureInPictureController:(AVPictureInPictureController *)c
     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))done {
-    // 播放页一直保留，但 Slint 的场景要显式激活，不能只确认导航已就绪。
+    // 播放页一直保留；确认就绪后由系统完成返回。宿主不支持多场景，不能
+    // 调 requestSceneSessionActivation（会被 UIKit 以不支持多场景拒绝）。
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (!kk_is_player_scene(scene)) continue;
         if (getenv("KK_PLAYER_LOG")) kk_log(@"画中画请求恢复播放页");
-        [UIApplication.sharedApplication requestSceneSessionActivation:scene.session
-            userActivity:nil options:nil errorHandler:^(NSError *error) {
-                kk_log([NSString stringWithFormat:@"画中画恢复场景失败：%@", error]);
-            }];
         done(YES);
         return;
     }

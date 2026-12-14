@@ -51,12 +51,15 @@ impl Output for VideoSurface {
         if target.is_null() {
             return Err("IOSurface 池暂无可用的输出缓冲".into());
         }
+        super::render_thread::diagnostic_stage(8);
         let drawn = paint(i32::try_from(fbo).unwrap_or(0));
         // 两种 API 跨线程交接前明确等 GL 写完。不能用固定三帧距离代替同步；
         // 后续若改为 GPU fence，须同时验证 Metal 与显示层两种读端。
         // SAFETY: 上下文 current，target 有效；保留 pixbuf 后释放 GL 侧对象。
         let frame = unsafe {
+            super::render_thread::diagnostic_stage(9);
             self.gl.finish();
+            super::render_thread::diagnostic_stage(10);
             let pb = native::kk_apple_target_pixbuf(target);
             unsafe extern "C" {
                 fn CFRetain(p: *const c_void) -> *const c_void;

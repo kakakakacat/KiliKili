@@ -2115,6 +2115,11 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
                     "[player] state={:?} time-pos={}ms duration={}ms",
                     s.state, s.position_ms, c.duration_ms
                 );
+                #[cfg(any(target_os = "ios", target_os = "macos"))]
+                println!(
+                    "[player] Apple 出帧阶段 / 提交序号 {:?}",
+                    render_thread::diagnostic()
+                );
             }
         }
         PlaybackEvent::Failed(kind) => {

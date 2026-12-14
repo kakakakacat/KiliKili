@@ -427,6 +427,9 @@ pub(super) const TABLE: &[SettingSpec] = &[
     // ---------------------------------------------------------------- 字幕
     // 基线的 `subtitlePreferenceV2`（字幕偏好）已删：在线字幕默认显示（#826）。
     // 已存的值加载时按不认识的键丢掉。
+    // 在线 / AI 字幕的全局开关（#863）：菜单里关掉就记为关、选一条就记为开，
+    // 之后打开的视频照此决定是否自动挂第一条。默认开，同 #826。
+    b("onlineSubtitleOn", true),
     b("enableDragSubtitle", false),
     i("subtitlePaddingH", 24),
     i("subtitlePaddingB", 24),

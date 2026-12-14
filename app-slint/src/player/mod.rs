@@ -490,6 +490,8 @@ pub fn install(
             return;
         }
         if online_subtitle::active() {
+            // 用户在菜单里的选择即全局开关（#863）：关闭记为关，选任一条记为开。
+            with_core(|c| c.store.set_setting(online_subtitle::KEY_ENABLED, i != 0));
             online_subtitle::select(i);
         } else {
             crate::download::play::select_subtitle(i);

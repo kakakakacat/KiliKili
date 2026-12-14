@@ -57,11 +57,7 @@ impl SubtitleFeed {
     /// `now` 这一刻显示哪几条。
     #[must_use]
     pub fn frame(&self, now: Instant) -> Shown {
-        let cues = self
-            .clock
-            .at(mono_ms(now))
-            .map(|t| self.track.active(t))
-            .unwrap_or_default();
+        let cues = self.track.shown(self.clock.at(mono_ms(now)));
         Shown {
             revision: self.revision,
             cues,
@@ -71,7 +67,7 @@ impl SubtitleFeed {
     /// 时钟在走：显示内容会随时间变，要按 vsync 检查（不一定重画）。
     #[must_use]
     pub fn ticking(&self) -> bool {
-        self.clock.playing() && !self.track.is_empty()
+        self.clock.playing() && !self.track.is_empty() && !self.track.is_still()
     }
 
     /// 从 `now` 起，显示内容多久之后变（按倍速换算成墙钟）；不会再变或时钟
@@ -406,6 +402,17 @@ mod tests {
         // 下一次变化：0.5 s 处离第一句开始还有 0.5 s。
         let wait = f.next_change_in(start).expect("会变");
         assert!((wait.as_secs_f64() - 0.5).abs() < 1e-3, "{wait:?}");
+    }
+
+    #[test]
+    fn still_feed_shows_without_a_clock() {
+        // 直播实时字幕（#921）：时钟从没校准过也画，且不按 vsync 检查。
+        let start = Instant::now();
+        let mut f = feed(VideoClock::new());
+        f.track = Arc::new(SubtitleTrack::still("现在这句"));
+        assert_eq!(f.frame(start).cues, vec![0]);
+        assert!(!f.ticking());
+        assert_eq!(f.next_change_in(start), None);
     }
 
     #[test]

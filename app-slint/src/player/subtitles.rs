@@ -17,6 +17,10 @@
 //! - 叠加层尺寸 → [`set_view`]（换行宽度与摆放）；
 //! - 停播 / 换视频 → [`close`]。
 //!
+//! 直播官方实时字幕（#843、#921）也画在这里：哪一刻哪一句由
+//! `bili_core::live_subtitle::Timeline` 在 UI 线程决定，结果经 [`show_live`]
+//! 作为「常亮的一句」（`SubtitleTrack::still`）交过来，不走视频时钟。
+//!
 //! 外观设置（`subtitleFontScale` 等）在挂上一条时读一次，同基线「建播放器时
 //! 读」的粒度：设置改了下一次挂字幕生效。
 
@@ -35,6 +39,8 @@ use crate::{AppWindow, Player};
 struct State {
     app: Option<slint::Weak<AppWindow>>,
     track: Option<Arc<SubtitleTrack>>,
+    /// 直播实时字幕现在挂着的那句（[`show_live`] 去重用）；点播时为空。
+    live_text: String,
     clock: VideoClock,
     prefs: Option<SubtitlePrefs>,
     fullscreen: bool,
@@ -52,6 +58,7 @@ crate::ui_local::ui_local! {
         RefCell::new(State {
             app: None,
             track: None,
+            live_text: String::new(),
             clock: VideoClock::new(),
             prefs: None,
             fullscreen: false,
@@ -123,7 +130,29 @@ pub fn show(track: Option<Arc<SubtitleTrack>>) {
                 &crate::store::current_settings(),
             ));
         }
+        s.live_text.clear();
         s.track = track;
+        s.revision = s.revision.wrapping_add(1);
+        true
+    });
+}
+
+/// 直播实时字幕现在这句（`""` = 不显示）。同一句重复报不重画；外观设置
+/// 在从无到有时读一次（同 [`show`]）。
+pub fn show_live(text: &str) {
+    update(|s| {
+        if s.live_text == text {
+            return false;
+        }
+        if s.live_text.is_empty() || s.prefs.is_none() {
+            s.prefs = Some(SubtitlePrefs::from_settings(
+                &crate::store::current_settings(),
+            ));
+        }
+        text.clone_into(&mut s.live_text);
+        let track = SubtitleTrack::still(text);
+        s.track = (!track.is_empty()).then(|| Arc::new(track));
+        // 每句都是新的一条常亮轨，显示的下标总是 [0]，靠修订号让出帧那边重画。
         s.revision = s.revision.wrapping_add(1);
         true
     });
@@ -133,6 +162,7 @@ pub fn show(track: Option<Arc<SubtitleTrack>>) {
 pub fn close() {
     update(|s| {
         s.track = None;
+        s.live_text.clear();
         s.clock.reset();
         s.revision = s.revision.wrapping_add(1);
         true

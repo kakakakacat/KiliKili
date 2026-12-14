@@ -1397,9 +1397,8 @@ fn refresh_live_cc(c: &Core) {
         )])));
     }
     p.set_subtitle_index(i32::from(c.live_cc_enabled));
-    if p.get_live_caption() != text {
-        p.set_live_caption(text.into());
-    }
+    // 由出帧流水线画（#921）；同一句重复报时宿主自己去重。
+    subtitles::show_live(text);
 }
 
 // 打开失败时可能尚无 FILE_LOADED，不能只等事件泵切换代际。按流实例丢弃旧通知。
@@ -1443,10 +1442,10 @@ fn open_source(c: &mut Core, attempt: FlvAttempt) {
         c.position_ms = 0;
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
-            p.set_live_caption(SharedString::new());
             p.set_subtitles(ModelRc::default());
             p.set_subtitle_index(0);
         }
+        subtitles::show_live("");
     }
     let Some(player) = c.player.as_mut() else {
         return;
@@ -1593,7 +1592,6 @@ fn stop_playback(c: &mut Core) {
         p.set_preview(false);
         p.set_preview_charge(false);
         p.set_preview_end(0);
-        p.set_live_caption(SharedString::new());
         p.set_subtitles(ModelRc::default());
         p.set_subtitle_index(0);
     }

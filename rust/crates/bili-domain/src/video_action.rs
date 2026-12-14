@@ -10,9 +10,10 @@
 //! 宿主只发请求（`bili_api::video_write` 的 `like_request` / `coin_request` /
 //! `ugc_triple_request`，`bili_api::video_page::fetch_relation`）、弹框和提示。
 
+use crate::pgc::EpisodeCommunity;
 use crate::triple_action::TripleActions;
 use crate::video_page::VideoRelation;
-use crate::video_write::UgcTriple;
+use crate::video_write::{PgcTriple, UgcTriple};
 
 /// 进详情页时的初值：详情接口给的计数，再叠上关系接口说的状态（基线
 /// `queryAllStatus`：已赞时点赞计数至少为 1）。关系没查到（未登录、请求失败）
@@ -73,6 +74,52 @@ pub fn video_tripled(a: &mut TripleActions, t: &UgcTriple) -> VideoTripleOutcome
     VideoTripleOutcome {
         toast: a.triple_outcome().toast,
         fav: t.fav == Some(true),
+    }
+}
+
+/// 番剧（#905）进页 / 换集时的初值：季的计数，再叠上本集的
+/// `episode/community`（基线 PGC `queryPgcLikeCoinFav`：已赞时点赞计数至少为 1，
+/// 币数照服务端）。没查到（未登录、失败）时传 `None`，按钮全灭。
+#[must_use]
+pub fn pgc_actions(like: i64, coin: i64, community: Option<&EpisodeCommunity>) -> TripleActions {
+    let Some(c) = community else {
+        return TripleActions {
+            has_like: false,
+            coin_num: 0,
+            like,
+            coin,
+        };
+    };
+    let has_like = c.like == Some(1);
+    TripleActions {
+        has_like,
+        coin_num: c.coin_number.unwrap_or(0),
+        like: if has_like { like.max(1) } else { like },
+        coin,
+    }
+}
+
+/// 本集是否已收藏（基线 `response.favorite == 1`）。
+#[must_use]
+pub fn pgc_faved(community: &EpisodeCommunity) -> bool {
+    community.favorite == Some(1)
+}
+
+/// 番剧三连成功（基线 PGC `actionTriple`）：回执是三个 0 / 1，各看各的；规则与
+/// UGC 相同（点赞生效且之前没赞时点亮、计数加一；投币生效且之前没投时币数记
+/// 2、计数加 2）。
+pub fn pgc_tripled(a: &mut TripleActions, t: &PgcTriple) -> VideoTripleOutcome {
+    if t.like == Some(1) && !a.has_like {
+        a.has_like = true;
+        a.like += 1;
+    }
+    if t.coin == Some(1) && !a.has_coin() {
+        a.coin_num = 2;
+        a.coin += 2;
+    }
+    VideoTripleOutcome {
+        toast: a.triple_outcome().toast,
+        fav: t.favorite == Some(1),
     }
 }
 
@@ -139,5 +186,54 @@ mod tests {
         let o = video_tripled(&mut a, &partial);
         assert_eq!(o.toast, "投币失败");
         assert!(!o.fav && a.has_like && !a.has_coin());
+    }
+
+    fn community(like: i64, coin: i64, fav: i64) -> EpisodeCommunity {
+        EpisodeCommunity {
+            like: Some(like),
+            coin_number: Some(coin),
+            favorite: Some(fav),
+            is_original: None,
+        }
+    }
+
+    #[test]
+    fn pgc_initial_state_follows_the_episode_community() {
+        let a = pgc_actions(0, 5, Some(&community(1, 2, 1)));
+        assert!(a.has_like);
+        assert_eq!((a.coin_num, a.like, a.coin), (2, 1, 5));
+        assert!(pgc_faved(&community(0, 0, 1)));
+        assert!(!pgc_faved(&community(1, 1, 0)));
+        let a = pgc_actions(3, 4, None);
+        assert!(!a.has_like && !a.has_coin());
+    }
+
+    #[test]
+    fn pgc_triple_reads_zero_one_receipts() {
+        let t = PgcTriple {
+            coin: Some(1),
+            coin_number: None,
+            favorite: Some(1),
+            fmid: None,
+            follow: None,
+            like: Some(1),
+            relation: None,
+        };
+        let mut a = pgc_actions(10, 5, Some(&community(0, 0, 0)));
+        let o = pgc_tripled(&mut a, &t);
+        assert_eq!(o.toast, "三连成功");
+        assert!(o.fav && a.has_like);
+        assert_eq!((a.like, a.coin_num, a.coin), (11, 2, 7));
+
+        let none = PgcTriple {
+            coin: Some(0),
+            favorite: Some(0),
+            like: Some(0),
+            ..t
+        };
+        let mut a = pgc_actions(10, 5, None);
+        let o = pgc_tripled(&mut a, &none);
+        assert_eq!(o.toast, "投币失败");
+        assert!(!o.fav && !a.has_like);
     }
 }

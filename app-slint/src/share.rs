@@ -6,6 +6,10 @@
 //! 「分享至动态」（#499，登录了才有）开 #497 的转发面板带上这条稿件；「分享至
 //! 消息」（#560，登录了才有）开 [`crate::whisper::pm_share`] 的分享面板，卡片是
 //! `bili_domain::im_share::ShareCard::Video`。
+//!
+//! 番剧页（#905，基线 PGC `actionShareVideo`）同一个菜单：链接是
+//! `bangumi/play/ep…`（有播放位置时直接带 `?t=`，没有单独的精确分享），分享至动态
+//! 按季类型取 `dyn_type`，分享至消息是 `ShareCard::Pgc`。
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::cell::RefCell;
@@ -33,7 +37,8 @@ pub fn install(app: &AppWindow, session: std::sync::Arc<Session>) {
     let weak = app.as_weak();
     ui.on_share_prepare(move || {
         let Some(app) = weak.upgrade() else { return };
-        let precise = current().is_some_and(|(_, link)| link.precise_url.is_some());
+        let precise = crate::pgc_detail::share_target().is_none()
+            && current().is_some_and(|(_, link)| link.precise_url.is_some());
         let ui = app.global::<DetailFeed>();
         ui.set_share_precise(precise);
         ui.set_share_login(session.main_account().is_some());
@@ -55,6 +60,12 @@ fn current() -> Option<(crate::detail::ShareTarget, share_link::UgcShareLink)> {
 }
 
 fn share(app: &AppWindow, action: ShareAction) {
+    if crate::pgc_detail::active() {
+        if let Some(target) = crate::pgc_detail::share_target() {
+            share_pgc(app, action, target);
+        }
+        return;
+    }
     let Some((target, link)) = current() else {
         return;
     };
@@ -94,6 +105,62 @@ fn share(app: &AppWindow, action: ShareAction) {
             // 文案与基线一致：「标题 UP主: 名字 - 链接」。
             let text = format!("{} UP主: {} - {}", target.title, target.up_name, link.url);
             system_share(app, &text);
+        }
+    }
+}
+
+/// 番剧这一集（基线 PGC `actionShareVideo`）。
+fn share_pgc(app: &AppWindow, action: ShareAction, t: crate::pgc_detail::ShareTarget) {
+    let played = crate::player::position_ms(&t.bvid).and_then(|ms| i64::try_from(ms).ok());
+    let url = share_link::pgc(t.ep_id, played);
+    match action {
+        ShareAction::Copy | ShareAction::CopyPrecise => copy(app, &url),
+        ShareAction::OpenExternal => {
+            if let Err(e) = webbrowser::open(&url) {
+                eprintln!("[share] 打开 {url} 失败：{e}");
+                crate::toast::show(app, "打开失败", false);
+            }
+        }
+        ShareAction::System => {
+            // 基线：「剧名 分集短标题 - 链接」。
+            let text = format!(
+                "{} {} - {url}",
+                t.season_title,
+                t.show_title.as_deref().unwrap_or_default()
+            );
+            system_share(app, &text);
+        }
+        ShareAction::Dynamic => {
+            let text = format!(
+                "{}\n{}",
+                t.season_title,
+                t.show_title.as_deref().unwrap_or_default()
+            );
+            crate::dyn_publish::open_repost_pgc(
+                t.ep_id,
+                bili_domain::pgc_play::repost_dyn_type(t.kind),
+                t.aid,
+                t.season_cover,
+                &text,
+            );
+        }
+        ShareAction::Message => {
+            let title = bili_domain::im_share::pgc_title(
+                t.share_copy.as_deref(),
+                Some(t.season_title.as_str()),
+                t.show_title.as_deref(),
+                t.long_title.as_deref(),
+            );
+            crate::whisper::pm_share::open(bili_domain::im_share::ShareCard::Pgc {
+                ep_id: t.ep_id,
+                title,
+                url: t.share_url,
+                cover: t.cover,
+                type_label: t
+                    .kind
+                    .and_then(bili_domain::im_share::pgc_type_label)
+                    .map(str::to_owned),
+            });
         }
     }
 }

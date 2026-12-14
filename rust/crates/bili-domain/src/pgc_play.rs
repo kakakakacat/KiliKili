@@ -183,6 +183,28 @@ pub fn needs_vip_hint(ep: &PgcEpisode, is_vip: bool) -> bool {
     !is_vip && ep.badge.as_deref() == Some(VIP_BADGE)
 }
 
+/// 取流账号是不是大会员（基线 `Accounts.isVideoVip`：取流账号就是主账号时看
+/// 主账号的大会员，另设了取流账号时一律当作是）。`main` / `video` 是两个账号的
+/// mid，没登录为 `None`。
+#[must_use]
+pub fn video_vip(main: Option<i64>, video: Option<i64>, main_vip: bool) -> bool {
+    if main == video { main_vip } else { true }
+}
+
+/// 番剧分享至动态的 `dyn_type`（基线 PGC `actionShareVideo`：番剧 4097、电影
+/// 4098、纪录片 4101、国创 4100、电视剧 / 综艺 4099，其余 -1）。
+#[must_use]
+pub fn repost_dyn_type(kind: Option<i64>) -> i64 {
+    match kind {
+        Some(1) => 4097,
+        Some(2) => 4098,
+        Some(3) => 4101,
+        Some(4) => 4100,
+        Some(5 | 7) => 4099,
+        _ => -1,
+    }
+}
+
 /// 分集角标的配色档（基线 `EpisodePanel`：「会员」是大会员图标，「限免」用
 /// 限免色，「预告」用次要色，其余用主色）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -419,5 +441,25 @@ mod tests {
         assert_eq!(badge_tone(Some("限免")), Some(BadgeTone::Free));
         assert_eq!(badge_tone(Some("预告")), Some(BadgeTone::Trailer));
         assert_eq!(badge_tone(Some("独家")), Some(BadgeTone::Accent));
+    }
+
+    #[test]
+    fn video_vip_follows_the_main_account_only_when_shared() {
+        assert!(video_vip(Some(1), Some(1), true));
+        assert!(!video_vip(Some(1), Some(1), false));
+        assert!(!video_vip(None, None, false));
+        assert!(video_vip(Some(1), Some(2), false));
+    }
+
+    #[test]
+    fn repost_dyn_type_table() {
+        assert_eq!(repost_dyn_type(Some(1)), 4097);
+        assert_eq!(repost_dyn_type(Some(2)), 4098);
+        assert_eq!(repost_dyn_type(Some(3)), 4101);
+        assert_eq!(repost_dyn_type(Some(4)), 4100);
+        assert_eq!(repost_dyn_type(Some(5)), 4099);
+        assert_eq!(repost_dyn_type(Some(7)), 4099);
+        assert_eq!(repost_dyn_type(Some(6)), -1);
+        assert_eq!(repost_dyn_type(None), -1);
     }
 }

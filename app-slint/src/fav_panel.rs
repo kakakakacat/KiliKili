@@ -52,6 +52,8 @@ const KEY_QUICK_ENABLED: &str = settings::keys::ENABLE_QUICK_FAV;
 const KEY_QUICK_ID: &str = settings::keys::QUICK_FAV_ID;
 /// 稿件在收藏接口里的类型（基线 ugc `getFavRidType => (aid, 2)`）。
 const UGC_TYPE: i64 = 2;
+/// 番剧分集在收藏接口里的类型（基线 pgc `getFavRidType => (epId, 24)`，#905）。
+const PGC_TYPE: i64 = 24;
 
 /// 收藏按钮在哪一页（#654）：两页各记各的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,16 +176,27 @@ fn write_context(
 /// 详情页摆出一条稿件（`detail::show`，含返回到它）。同一条稿件再摆一次时
 /// 保留本页里收藏的增减与开着的面板（从新建收藏夹页回来）。
 pub fn bind(aid: i64, favorite: i64) {
+    bind_kind(aid, UGC_TYPE, favorite);
+}
+
+/// 番剧详情播放页换到一集（#905）：收藏对象是这一集的 `ep_id`、类型 24，计数是
+/// 季的收藏数（基线 `pgcItem.stat.favorite`）。已收藏的状态由
+/// `episode/community` 回来后经 [`set_faved`] 点亮，也照常查一次收藏夹。
+pub fn bind_pgc(ep_id: i64, favorite: i64) {
+    bind_kind(ep_id, PGC_TYPE, favorite);
+}
+
+fn bind_kind(aid: i64, kind: i64, favorite: i64) {
     let query = with_state(|s| {
         if s.host != Host::Detail {
             s.host = Host::Detail;
             s.generation += 1;
             hide(s);
         }
-        if s.cur().aid != aid {
+        if s.cur().aid != aid || s.cur().kind != kind {
             *s.cur_mut() = Slot {
                 aid,
-                kind: UGC_TYPE,
+                kind,
                 ..Slot::default()
             };
             s.generation += 1;
@@ -196,7 +209,7 @@ pub fn bind(aid: i64, favorite: i64) {
     })
     .flatten();
     if let Some((aid, mid)) = query {
-        query_status(aid, mid);
+        query_status(aid, kind, mid);
     }
 }
 
@@ -235,6 +248,18 @@ pub fn activate(host: Host) {
 /// 当前那一页的稿件已收藏（音频页判「已三连」用）。
 pub fn faved(host: Host) -> bool {
     with_state(|s| s.slots[host as usize].has_fav).unwrap_or(false)
+}
+
+/// 别处查到了已收藏 / 未收藏（番剧的 `episode/community`，#905）：对得上当前
+/// 这一条才改。
+pub fn set_faved(host: Host, aid: i64, faved: bool) {
+    with_state(|s| {
+        let slot = &mut s.slots[host as usize];
+        if slot.aid == aid && slot.has_fav != faved {
+            slot.has_fav = faved;
+            publish_button(s, host);
+        }
+    });
 }
 
 /// 三连成功后收藏也亮（基线 `actionTriple` 里 `hasFav = true`）。`count`：之前
@@ -278,18 +303,18 @@ fn publish_button(s: &State, host: Host) {
 }
 
 /// 进详情页时查一次本视频在不在自己的收藏夹里。
-fn query_status(aid: i64, mid: i64) {
+fn query_status(aid: i64, kind: i64, mid: i64) {
     let Some((rt, session)) = with_state(|s| (s.rt.clone(), s.session.clone())) else {
         return;
     };
     rt.spawn(async move {
-        let result = fetch_folders(&session, mid, aid, UGC_TYPE).await;
+        let result = fetch_folders(&session, mid, aid, kind).await;
         let _ = slint::invoke_from_event_loop(move || {
             // 查不到不提示（基线 `queryAllStatus` 失败时也不吭声）。
             let Ok(folders) = result else { return };
             with_state(|s| {
                 let slot = &mut s.slots[Host::Detail as usize];
-                if slot.aid != aid {
+                if slot.aid != aid || slot.kind != kind {
                     return;
                 }
                 slot.status_for = Some((aid, mid));

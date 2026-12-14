@@ -91,6 +91,16 @@ fn season_status_matches_the_frozen_snapshot() {
 }
 
 #[test]
+fn episode_community_matches_the_frozen_snapshot() {
+    let c = bili_api::pgc::parse_episode_community(&raw("episode_community.raw.json"))
+        .expect("应解析成功");
+    assert_snapshot(
+        "episode_community",
+        &serde_json::to_value(&c).expect("可序列化"),
+    );
+}
+
+#[test]
 fn rank_web_matches_the_frozen_snapshot() {
     let items = bili_api::pgc::parse_rank(&raw("rank_web.raw.json"), false).expect("应解析成功");
     assert_snapshot("rank_web", &serde_json::to_value(&items).expect("可序列化"));

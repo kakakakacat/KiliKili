@@ -28,10 +28,11 @@
 
 use bili_domain::error::DomainError;
 use bili_domain::pgc::{
-    PgcBriefImage, PgcConditionFilter, PgcConditionOrder, PgcConditionValue, PgcCooperator,
-    PgcEpisode, PgcIndexCondition, PgcIndexItem, PgcIndexPage, PgcRankItem, PgcReviewAuthor,
-    PgcReviewItem, PgcReviewPage, PgcReviewStat, PgcSeasonBrief, PgcSeasonDetail, PgcSeasonStat,
-    PgcSection, PgcUpInfo, PgcUserStatus, SeasonStatus, TimelineDay, TimelineEpisode,
+    EpisodeCommunity, PgcBriefImage, PgcConditionFilter, PgcConditionOrder, PgcConditionValue,
+    PgcCooperator, PgcEpisode, PgcIndexCondition, PgcIndexItem, PgcIndexPage, PgcRankItem,
+    PgcReviewAuthor, PgcReviewItem, PgcReviewPage, PgcReviewStat, PgcSeasonBrief, PgcSeasonDetail,
+    PgcSeasonStat, PgcSection, PgcUpInfo, PgcUserStatus, SeasonStatus, TimelineDay,
+    TimelineEpisode,
 };
 use serde::Deserialize;
 
@@ -64,6 +65,8 @@ pub mod path {
     pub const REVIEW_SHORT: &str = "/pgc/review/short/list";
     /// 追番状态。
     pub const SEASON_STATUS: &str = "/pgc/view/web/season/user/status";
+    /// 本集的点赞 / 投币 / 收藏状态（基线 `Api.pgcLikeCoinFav`）。载荷在 `data`。
+    pub const EPISODE_COMMUNITY: &str = "/pgc/season/episode/community";
     /// 排行榜（web）。载荷在 `result`。
     pub const RANK: &str = "/pgc/web/rank/list";
     /// 排行榜（season）。载荷在 `data`。
@@ -366,6 +369,27 @@ pub async fn fetch_season_status<T: HttpTransport>(
     parse_season_status(&body)
 }
 
+/// 取本集的点赞 / 投币 / 收藏状态（基线 `VideoHttp.pgcLikeCoinFav`）。
+///
+/// # Errors
+/// 同 [`fetch_index`]。
+pub async fn fetch_episode_community<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    ep_id: i64,
+) -> Result<EpisodeCommunity, DomainError> {
+    let body = send(
+        transport,
+        ctx,
+        &PreparedRequest {
+            path: path::EPISODE_COMMUNITY,
+            query: vec![("ep_id".to_owned(), ep_id.to_string())],
+        },
+    )
+    .await?;
+    parse_episode_community(&body)
+}
+
 /// 取排行榜。
 ///
 /// `season` 为真走 `/pgc/season/rank/web/list`（载荷在 `data`），否则走
@@ -666,6 +690,33 @@ pub fn parse_season_status(body: &str) -> Result<SeasonStatus, DomainError> {
     Ok(SeasonStatus {
         follow: dto.follow,
         follow_status: dto.follow_status,
+    })
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct EpisodeCommunityDto {
+    #[serde(deserialize_with = "crate::lenient::opt_i64")]
+    like: Option<i64>,
+    #[serde(deserialize_with = "crate::lenient::opt_i64")]
+    coin_number: Option<i64>,
+    #[serde(deserialize_with = "crate::lenient::opt_i64")]
+    favorite: Option<i64>,
+    #[serde(deserialize_with = "crate::lenient::opt_i64")]
+    is_original: Option<i64>,
+}
+
+/// 解析本集的点赞 / 投币 / 收藏状态。载荷在 **`data`**（与追番状态不同）。
+///
+/// # Errors
+/// 见 [`crate::envelope`]。
+pub fn parse_episode_community(body: &str) -> Result<EpisodeCommunity, DomainError> {
+    let dto: EpisodeCommunityDto = unwrap_envelope(body)?;
+    Ok(EpisodeCommunity {
+        like: dto.like,
+        coin_number: dto.coin_number,
+        favorite: dto.favorite,
+        is_original: dto.is_original,
     })
 }
 
@@ -1049,6 +1100,18 @@ mod tests {
         let s = parse_season_status(&body).expect("应解析成功");
         assert_eq!(s.follow, Some(1));
         assert_eq!(s.follow_status, Some(2));
+    }
+
+    #[test]
+    fn episode_community_comes_from_the_data_key() {
+        let body = data_envelope(r#"{"coin_number":1.0,"favorite":0,"is_original":1,"like":1}"#);
+        let c = parse_episode_community(&body).expect("应解析成功");
+        assert_eq!(
+            (c.like, c.coin_number, c.favorite),
+            (Some(1), Some(1), Some(0))
+        );
+        // 载荷不在 result。
+        assert!(parse_episode_community(&result_envelope("{}")).is_err());
     }
 
     #[test]

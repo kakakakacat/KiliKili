@@ -486,6 +486,22 @@ pub fn open_repost_video(aid: i64, cover: Option<String>, title: &str, uname: Op
     );
 }
 
+/// 把番剧这一集分享至动态（番剧页的分享菜单，#905）：`rid` 是 `ep_id`，`dyn_type`
+/// 按季类型（`bili_domain::pgc_play::repost_dyn_type`），「同时评论」落到本集稿件
+/// 的评论区（基线 `replyInfo: (oid: aid, replyType: 1)`）；没有作者名（基线 `uname: ''`）。
+pub fn open_repost_pgc(ep_id: i64, dyn_type: i64, aid: i64, cover: Option<String>, text: &str) {
+    open_share(
+        ep_id,
+        dyn_type,
+        (aid > 0).then_some((aid, ARCHIVE_REPLY_TYPE)),
+        compose::RepostPreview {
+            pic: cover,
+            text: text.to_owned(),
+            uname: None,
+        },
+    );
+}
+
 /// 把音频分享至动态（音频页的分享菜单，#654）：视频的音频 `dyn_type` 8、音频区
 /// 稿件 256；基线不带「同时评论」。
 pub fn open_repost_audio(

@@ -671,6 +671,8 @@ fn part_rows(parts: &[Part]) -> Vec<PartRow> {
             bvid: p.bvid.clone().into(),
             cover: Image::default(),
             cover_url: p.covers.first().cloned().unwrap_or_default().into(),
+            badge: SharedString::new(),
+            badge_tone: 0,
         })
         .collect()
 }

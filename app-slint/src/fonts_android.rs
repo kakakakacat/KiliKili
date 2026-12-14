@@ -105,3 +105,63 @@ fn match_han() -> Option<(String, u32)> {
         result
     }
 }
+
+/// mpv 字幕（libass）用的中文字体（#877）：`(字体目录, 族名)`，交给
+/// `sub-fonts-dir` / `sub-font`。
+///
+/// 打包的 libmpv 没编进 fontconfig，libass 也没有 Android 字体后端，不给目录就
+/// 一个字体都没有，在线 / AI 字幕挂上了却什么都画不出来。这里用 `AFontMatcher`
+/// 问到系统给简体中文的字体（同界面），在缓存目录里放一个指向它的符号链接；
+/// 不能把 `sub-fonts-dir` 直接指向 `/system/fonts`，libass 会把目录里的字体全部
+/// 读进内存。族名取那一面 `name` 表 1 号（libass 0.17 按它和全名匹配，不认
+/// 16 号）。问不到时（API 28 及以下）按 AOSP 常见的文件名找。
+pub fn subtitle_font() -> Option<(std::path::PathBuf, String)> {
+    const FALLBACKS: [&str; 3] = [
+        "/system/fonts/NotoSansCJK-Regular.ttc",
+        "/system/fonts/NotoSansSC-Regular.otf",
+        "/system/fonts/DroidSansFallback.ttf",
+    ];
+    let (path, index) = match_han().or_else(|| {
+        FALLBACKS
+            .iter()
+            .find(|p| Path::new(p).exists())
+            .map(|p| ((*p).to_owned(), 0))
+    })?;
+    let family = family_name(Path::new(&path), index)?;
+    let dir = crate::android_host::cache_dir()?.join("kk-fonts");
+    let ext = Path::new(&path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("ttf");
+    let link = dir.join(format!("subtitle.{ext}"));
+    let current = std::fs::read_link(&link).ok();
+    if current.as_deref() != Some(Path::new(&path)) {
+        let made = std::fs::create_dir_all(&dir).and_then(|()| {
+            // 系统换了字体（或扩展名变了）就把旧链接都清掉，免得 libass 读两份。
+            for entry in std::fs::read_dir(&dir)?.flatten() {
+                let _ = std::fs::remove_file(entry.path());
+            }
+            std::os::unix::fs::symlink(&path, &link)
+        });
+        if let Err(e) = made {
+            eprintln!("[fonts] 字幕字体链接建不起来，在线字幕会不显示：{e}");
+            return None;
+        }
+    }
+    eprintln!("[fonts] 字幕字体：{path}（第 {index} 面）族名 {family}");
+    Some((dir, family))
+}
+
+/// 字体文件第 `index` 面 `name` 表 1 号的族名（英文优先）。
+fn family_name(path: &Path, index: u32) -> Option<String> {
+    use skrifa::MetadataProvider;
+    use skrifa::raw::FontRef;
+    use skrifa::string::StringId;
+    let bytes = std::fs::read(path).ok()?;
+    let font = FontRef::from_index(&bytes, index).ok()?;
+    let name = font
+        .localized_strings(StringId::FAMILY_NAME)
+        .english_or_first()?
+        .to_string();
+    (!name.is_empty()).then_some(name)
+}

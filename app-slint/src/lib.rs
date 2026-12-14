@@ -281,6 +281,7 @@ mod space_web;
 mod sponsor;
 mod store;
 mod sub;
+mod subtitle_overlay;
 mod system_ui;
 mod text_copy;
 mod theme;

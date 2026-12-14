@@ -797,7 +797,7 @@ mod tests {
             for step in 0..40_i64 {
                 let now = step * 37;
                 for (k, w) in widths.iter().enumerate() {
-                    if (step as usize + k) % 3 == 0
+                    if (step as usize + k).is_multiple_of(3)
                         && let Some(p) = l.place(now, DanmakuKind::Scroll, *w, false)
                     {
                         placed.push((p, *w));

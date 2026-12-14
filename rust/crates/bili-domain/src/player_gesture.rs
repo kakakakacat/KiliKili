@@ -223,9 +223,9 @@ pub fn fullscreen_swipe(cumulative_dy: f64, fullscreen: bool, reverse: bool) -> 
 }
 
 /// 手机端单击 / 双击的判定窗口（毫秒）：第一次抬手后这么久内再按下算双击，
-/// 过了窗口才算单击。基线 `_kMobileDoubleTapTimeout`，比框架默认的 300 ms
-/// 短，单击（显隐控制层）不至于迟钝。
-pub const MOBILE_DOUBLE_TAP_TIMEOUT_MS: u64 = 180;
+/// 过了窗口才算单击。#884 按所有者要求从基线的 180 ms 缩到 120 ms，
+/// 缩短控制层显隐前的等待，仍保留单击 / 双击互斥。
+pub const MOBILE_DOUBLE_TAP_TIMEOUT_MS: u64 = 120;
 
 /// 桌面的判定窗口（毫秒），基线 `kDoubleTapTimeout`。
 pub const DESKTOP_DOUBLE_TAP_TIMEOUT_MS: u64 = 300;
@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn double_tap_timeout_by_platform() {
-        assert_eq!(double_tap_timeout_ms(true), 180);
+        assert_eq!(double_tap_timeout_ms(true), 120);
         assert_eq!(double_tap_timeout_ms(false), 300);
     }
 }

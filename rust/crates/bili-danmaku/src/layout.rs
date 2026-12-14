@@ -370,10 +370,8 @@ impl Layout {
             return false;
         }
         let speed = self.scroll_speed(width);
-        if speed > tail.speed && right > 0.0 && right * speed > (w - gap) * tail.speed {
-            return false;
-        }
-        true
+        // 新的不比旧的快，或旧的已离屏，就追不上。
+        speed <= tail.speed || right <= 0.0 || right * speed <= (w - gap) * tail.speed
     }
 
     fn static_fits(&self, track: usize, now_ms: i64) -> bool {

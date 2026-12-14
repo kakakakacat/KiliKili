@@ -5,9 +5,14 @@
 //! 基线的轨道排布在第三方包 `canvas_danmaku`（`DanmakuScreen` 的
 //! `_handleNormalDanmaku` / `_scrollCanAddToTrack` / `_calcTracks`）里，
 //! 属于基线。Slint 宿主没有它，而「放哪一轨、挤不下丢不丢」是**策略**
-//! （RFC-0001 §2.3），按 AGENTS.md §2 归 Rust。宿主只剩两件事：量（这里
-//! 先估，见 [`estimate_width`]）和画（按 [`Placed`] 给的起点与速度做匀速
-//! 运动）。
+//! （RFC-0001 §2.3），按 AGENTS.md §2 归 Rust。宿主只剩两件事：量（按画的
+//! 那套排版量出真实宽度交进来；量不出时才用 [`estimate_width`] 估）和画（按
+//! [`Placed`] 给的起点与速度做匀速运动）。
+//!
+//! 宽度必须是**画出来的**宽度：同轨前后两条会不会叠，全靠它判断。#866 的
+//! 重叠就是宿主一直按字数估宽、而画的时候按真实字形排版，两者对不上——
+//! 英文、数字、全角符号偏多的弹幕估窄了，后一条按「前一条尾巴已进屏」放进
+//! 来时其实还压着前一条。
 //!
 //! 规则逐条对着 canvas_danmaku 0.2.6 写，与它不同的地方都写在对应函数上。
 //!
@@ -55,6 +60,10 @@ pub struct LayoutOptions {
     pub static_duration_ms: f32,
     /// 描边宽度，算进弹幕宽高。
     pub stroke_width: f32,
+    /// 同一轨前后两条滚动弹幕之间至少留的空（逻辑像素）。基线没有这一项
+    /// （它的宽度是精确量的，挨着也不叠）；这里留一点，吸收量宽与按物理
+    /// 像素取整画的误差（#866）。
+    pub scroll_gap: f32,
     pub hide_scroll: bool,
     pub hide_top: bool,
     pub hide_bottom: bool,
@@ -94,6 +103,8 @@ impl LayoutOptions {
             static_duration_ms: 4_000.0,
             // 不描边（#757 验收：黑色描边看着脏）。字段留着，以后做成弹幕设置项。
             stroke_width: 0.0,
+            // 四分之一个字宽（桌面约 5px、手机约 4px）。
+            scroll_gap: 15.0 * scale * 0.25,
             hide_scroll: false,
             hide_top: false,
             hide_bottom: false,
@@ -163,12 +174,13 @@ impl LayoutOptions {
 
 /// 估一条弹幕的宽度（逻辑像素），含合并角标与描边。
 ///
-/// **这是估算，不是测量。** 基线用 `Paragraph.maxIntrinsicWidth` 精确量；
-/// Slint 不给宿主在排版前量字的接口，而轨道判定必须在创建元素之前做完。
-/// 估法：全角（CJK、全角标点、表情等）记 1em，ASCII 记 0.55em（无衬线
-/// 字体数字与字母的平均宽度），其余记 0.6em。偏差只影响「同一轨的下一条
-/// 什么时候能进来」：估宽了，轨道略空；估窄了，同轨两条可能挨得略近。
-/// 两者都不会让弹幕丢失或错位。
+/// **这是估算，不是测量，只在宿主量不出时兜底。** 基线用
+/// `Paragraph.maxIntrinsicWidth` 精确量；宿主应当用画弹幕的同一套排版量好
+/// 再交给 [`Layout::place`]（#866）。估窄了同轨两条会叠，所以这里宁宽勿窄：
+/// 全角（CJK、全角标点、表情）与 U+2010..U+2BFF 的符号（省略号、引号、箭头、
+/// ★♪ 等，常由汉字字体回退画成全角）记 1em，ASCII 记 0.6em（粗体无衬线
+/// 字母与数字的平均宽度），零宽字符（ZWJ、变体选择符）记 0，其余记 0.6em。
+/// 估宽了只是轨道略空。
 #[must_use]
 pub fn estimate_width(text: &str, count: i32, font_size: f32, stroke_width: f32) -> f32 {
     let mut width = em_width(text) * font_size;
@@ -183,7 +195,9 @@ fn em_width(text: &str) -> f32 {
     text.chars()
         .map(|c| {
             if c.is_ascii() {
-                if c.is_ascii_control() { 0.0 } else { 0.55 }
+                if c.is_ascii_control() { 0.0 } else { 0.6 }
+            } else if is_zero_width(c) {
+                0.0
             } else if is_wide(c) {
                 1.0
             } else {
@@ -193,10 +207,16 @@ fn em_width(text: &str) -> f32 {
         .sum()
 }
 
-/// 东亚宽字符（近似 `EastAsianWidth` 的 W/F）与表情。
+/// 零宽：零宽空格、ZWJ / ZWNJ、方向标记、变体选择符。
+const fn is_zero_width(c: char) -> bool {
+    matches!(c as u32, 0x200B..=0x200F | 0xFE00..=0xFE0F)
+}
+
+/// 东亚宽字符（近似 `EastAsianWidth` 的 W/F）、常被画成全角的符号与表情。
 const fn is_wide(c: char) -> bool {
     matches!(c as u32,
         0x1100..=0x115F
+        | 0x2010..=0x2BFF
         | 0x2E80..=0x303E
         | 0x3041..=0x33FF
         | 0x3400..=0x4DBF
@@ -231,6 +251,9 @@ pub struct Placed {
 
 #[derive(Debug, Clone, Copy)]
 struct ScrollTail {
+    /// 出现时刻的左边位置。记下来而不是拿当前屏宽推：屏宽中途变了（转屏、
+    /// 改窗口大小）也能算对它现在在哪。
+    x: f32,
     start_ms: i64,
     width: f32,
     speed: f32,
@@ -322,23 +345,33 @@ impl Layout {
         }
     }
 
-    /// 基线 `_scrollCanAddToTrack`。
+    /// 基线 `_scrollCanAddToTrack`，多留 [`LayoutOptions::scroll_gap`] 的空。
+    ///
+    /// 新弹幕从屏宽 `w` 处以速度 `v` 出发，这一轨最后一条此刻右端在 `right`、
+    /// 速度 `v0`。两条间距 = 新的左端 − 旧的右端，随时间线性变化：
+    ///
+    /// 1. 出发那一刻间距 = `w − right`，要不小于 `gap`（旧的尾巴已进屏且留了空）；
+    /// 2. 新的更快（`v > v0`）时间距一直缩小，到旧的整条离屏（右端到 0，
+    ///    用时 `right / v0`）时最小，那时新的左端 `w − v·right/v0` 也要不小于
+    ///    `gap`，即 `right·v ≤ (w − gap)·v0`。离屏之后不再相干。
+    ///
+    /// `gap = 0` 时第 2 条与基线的 `right·width > w·(w − x)` 是同一个不等式
+    /// （把两边的速度代进去化简即得）；写成速度的形式，匀速与否、屏宽中途
+    /// 变没变都不用分情况。前面更早的弹幕不用看：每一条都追不上它的前一条，
+    /// 新的追不上最后一条，也就追不上更前面的。
     fn scroll_fits(&self, track: usize, now_ms: i64, width: f32) -> bool {
         let Some(tail) = self.scroll.get(track).copied().flatten() else {
             return true;
         };
         let w = self.view_width;
-        let x = w - (now_ms - tail.start_ms) as f32 * tail.speed;
-        let right = x + tail.width;
-        // 先保证进屏时不重叠：上一条的尾巴还没完全进屏就不行。
-        if w < right {
+        let gap = self.options.scroll_gap.max(0.0);
+        let right = tail.x - (now_ms - tail.start_ms) as f32 * tail.speed + tail.width;
+        if right + gap > w {
             return false;
         }
-        // 再保证新弹幕（更长 = 更快）在上一条离屏前追不上它。
-        if !self.options.fixed_velocity && tail.width < width && right * width > w * (w - x) {
-            return false;
-        }
-        true
+        let speed = self.scroll_speed(width);
+        // 新的不比旧的快，或旧的已离屏，就追不上。
+        speed <= tail.speed || right <= 0.0 || right * speed <= (w - gap) * tail.speed
     }
 
     fn static_fits(&self, track: usize, now_ms: i64) -> bool {
@@ -353,6 +386,7 @@ impl Layout {
         let speed = self.scroll_speed(width);
         if let Some(slot) = self.scroll.get_mut(track) {
             *slot = Some(ScrollTail {
+                x: self.view_width,
                 start_ms: now_ms,
                 width,
                 speed,
@@ -501,6 +535,7 @@ mod tests {
             duration_ms: 1_000.0,
             static_duration_ms: 500.0,
             stroke_width: 0.0,
+            scroll_gap: 0.0,
             ..LayoutOptions::baseline(false, false)
         }
     }
@@ -564,7 +599,7 @@ mod tests {
         let mut l = layout(options());
         l.place(0, DanmakuKind::Scroll, 10.0, false);
         // 短的速度 0.11；200ms 后 x=78、尾 88，已进屏。但新的宽 80 速度 0.18，
-        // 88×80 = 7040 > 100×22 = 2200，离屏前会追上，不能进 0 轨。
+        // 88×0.18 = 15.84 > 100×0.11 = 11（`right·v > (w − gap)·v0`），离屏前会追上，不能进 0 轨。
         let p = l
             .place(200, DanmakuKind::Scroll, 80.0, false)
             .expect("换轨");
@@ -712,9 +747,109 @@ mod tests {
     #[test]
     fn width_estimate() {
         assert!((estimate_width("弹幕", 0, 10.0, 0.0) - 20.0).abs() < 1e-4);
-        assert!((estimate_width("ab", 0, 10.0, 0.0) - 11.0).abs() < 1e-4);
-        // `(3)` 三个 ASCII × 0.55 × 6px = 9.9，加描边 2。
-        assert!((estimate_width("弹", 3, 10.0, 2.0) - (10.0 + 9.9 + 2.0)).abs() < 1e-4);
+        assert!((estimate_width("ab", 0, 10.0, 0.0) - 12.0).abs() < 1e-4);
+        // `(3)` 三个 ASCII × 0.6 × 6px = 10.8，加描边 2。
+        assert!((estimate_width("弹", 3, 10.0, 2.0) - (10.0 + 10.8 + 2.0)).abs() < 1e-4);
         assert!((estimate_width("😀", 0, 10.0, 0.0) - 10.0).abs() < 1e-4);
+        // 省略号、星号按全角估；ZWJ 与变体选择符不占宽（#866）。
+        assert!((estimate_width("…★", 0, 10.0, 0.0) - 20.0).abs() < 1e-4);
+        assert!((estimate_width("❤\u{fe0f}\u{200d}", 0, 10.0, 0.0) - 10.0).abs() < 1e-4);
+    }
+
+    /// 把 `place` 交出的每一条按匀速走一遍，逐毫秒检查同一轨里任意两条的
+    /// 间距：在两条都还没整条离屏的时候，后一条的左端不能越过前一条的右端
+    /// 再减去 `gap`。
+    fn assert_no_overlap(placed: &[(Placed, f32)], gap: f32, view_width: f32) {
+        let end = placed.iter().map(|(p, _)| p.end_ms).max().unwrap_or(0);
+        for (i, (a, aw)) in placed.iter().enumerate() {
+            for (b, _) in placed.iter().skip(i + 1) {
+                if a.track != b.track {
+                    continue;
+                }
+                for t in b.start_ms..=end {
+                    let a_left = a.x - (t - a.start_ms) as f32 * a.speed;
+                    let a_right = a_left + aw;
+                    let b_left = b.x - (t - b.start_ms) as f32 * b.speed;
+                    if a_right <= 0.0 || b_left >= view_width {
+                        continue;
+                    }
+                    assert!(
+                        b_left + 1e-3 >= a_right + gap,
+                        "第 {} 轨 t={t}：后一条左端 {b_left} 压到前一条右端 {a_right}（要留 {gap}）",
+                        a.track
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dense_mixed_widths_never_overlap_in_a_track() {
+        // #866：长短混杂、一拨一拨密集地来，同轨前后两条始终不叠，且留出间距。
+        for (gap, fixed) in [(0.0, false), (4.0, false), (4.0, true)] {
+            let mut l = layout(LayoutOptions {
+                scroll_gap: gap,
+                fixed_velocity: fixed,
+                ..options()
+            });
+            let widths = [10.0, 80.0, 35.0, 5.0, 60.0, 120.0, 20.0, 45.0];
+            let mut placed = Vec::new();
+            for step in 0..40_i64 {
+                let now = step * 37;
+                for (k, w) in widths.iter().enumerate() {
+                    if (step as usize + k).is_multiple_of(3)
+                        && let Some(p) = l.place(now, DanmakuKind::Scroll, *w, false)
+                    {
+                        placed.push((p, *w));
+                    }
+                }
+            }
+            assert!(placed.len() > 10, "样本太少，测不出东西");
+            assert_no_overlap(&placed, gap, 100.0);
+        }
+    }
+
+    #[test]
+    fn gap_delays_the_next_one() {
+        let mut l = layout(LayoutOptions {
+            scroll_gap: 10.0,
+            ..options()
+        });
+        l.place(0, DanmakuKind::Scroll, 50.0, false);
+        // 速度 0.15：400ms 后尾巴在 90，离入口只有 10，刚好够；同宽追不上。
+        assert_eq!(
+            l.place(400, DanmakuKind::Scroll, 50.0, false)
+                .expect("留够了空")
+                .track,
+            0
+        );
+        let mut l = layout(LayoutOptions {
+            scroll_gap: 10.0,
+            ..options()
+        });
+        l.place(0, DanmakuKind::Scroll, 50.0, false);
+        // 380ms 后尾巴在 93，只空出 7，不够 10：换轨。
+        assert_eq!(
+            l.place(380, DanmakuKind::Scroll, 50.0, false)
+                .expect("换轨")
+                .track,
+            1
+        );
+    }
+
+    #[test]
+    fn tail_position_survives_a_width_change() {
+        let mut l = layout(options());
+        // 在 100 宽时放下，速度 0.15。
+        l.place(0, DanmakuKind::Scroll, 50.0, false);
+        // 屏宽变成 200：那条的尾巴在 t=300 时实际在 100 − 45 + 50 = 105，
+        // 已经进了新的屏宽、还空出 95；按新屏宽错推会以为它在 205、还没进屏。
+        l.set_view(200.0, 60.0);
+        assert_eq!(
+            l.place(300, DanmakuKind::Scroll, 50.0, false)
+                .expect("同轨")
+                .track,
+            0
+        );
     }
 }

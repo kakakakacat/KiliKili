@@ -1,5 +1,6 @@
 //! 写评论 / 发弹幕面板：只有认领了评论区的那一层建面板，软键盘弹起时面板贴着
-//! 键盘上沿（#757 第 41 项）。
+//! 键盘上沿（#757 第 41 项）；面板随键盘挪动带 250 ms 动画（#880），所以改了
+//! 键盘位置要先把动画走完再点。
 //!
 //! 这里模拟的是 `SoftKeyboard.top`（app.slint 按窗口的 `virtual-keyboard-*`
 //! 经 Rust 去抖后算出的值，#868），不是 Android / iOS 系统键盘本身；焦点在
@@ -47,6 +48,9 @@ slint::slint! {
 fn advance(ms: u64) {
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
 }
+
+/// 面板随键盘挪动的动画是 250 ms（#880），再留一点余量。
+const KB_ANIM_MS: u64 = 300;
 
 struct Counts {
     send: Rc<Cell<u32>>,
@@ -97,20 +101,20 @@ fn keyboard_lifts_compose_sheet_above_its_top_edge() {
     // 键盘上沿在 500：面板下沿贴到 500，「发送」在 476 附近。没让位时这里是遮罩，
     // 点了会关面板。
     app.global::<SoftKeyboard>().set_top(500.);
-    advance(20);
+    advance(KB_ANIM_MS);
     super::click(app.window(), SEND_X, 476.);
     assert_eq!(n.send.get(), 1);
     assert_eq!(n.close.get(), 0);
 
     // 上方只剩 200（横屏手机）：输入框压到 104，面板顶在 0，「发送」仍在键盘上面。
     app.global::<SoftKeyboard>().set_top(200.);
-    advance(20);
+    advance(KB_ANIM_MS);
     super::click(app.window(), SEND_X, 176.);
     assert_eq!(n.send.get(), 2);
 
     // 键盘收起：回到底边。
     app.global::<SoftKeyboard>().set_top(100_000.);
-    advance(20);
+    advance(KB_ANIM_MS);
     super::click(app.window(), SEND_X, 776.);
     assert_eq!(n.send.get(), 3);
 }
@@ -135,7 +139,7 @@ fn keyboard_lifts_danmaku_sheet_above_its_top_edge() {
     // 面板一行高 56，「发送」是右端的胶囊键（右边距 10、宽约 56）。键盘上沿在 500
     // 时面板顶在 444，键在 454..490。
     app.global::<SoftKeyboard>().set_top(500.);
-    advance(20);
+    advance(KB_ANIM_MS);
     super::click(app.window(), 352., 472.);
     assert_eq!(send.get(), 1);
     assert_eq!(close.get(), 0);

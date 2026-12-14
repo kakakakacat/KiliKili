@@ -67,7 +67,11 @@ export component HeroBanner inherits Rectangle {
     changed height => { register-zone(); }
 
     private property <float> position: BannerMotion.position;
-    animate position { duration: BannerMotion.dragging ? 0ms : Motion.settle(BannerMotion.remaining); easing: Motion.enter-ease; }
+    animate position {
+        duration: BannerMotion.dragging ? 0ms : BannerMotion.paused
+            ? Motion.settle(BannerMotion.remaining) : Motion.banner-transition;
+        easing: Motion.enter-ease;
+    }
     changed position => { BannerMotion.displayed = position; }
     private property <bool> forward: BannerMotion.forward;
     Timer {

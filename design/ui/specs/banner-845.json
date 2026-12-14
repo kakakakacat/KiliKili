@@ -20,7 +20,7 @@
     "gesture": "SwipeZones 命中轮播时外层 TabPager 分发横向位移，纵向交给列表，正反向共用连续页坐标",
     "from_to": "当前页透明度 1→0、缩放 1→1.05，相邻页反向，指示点连续交接。两页上方、页码下方叠 18 颗白色光点，透明度 sin(πt)，光晕取目标封面主色",
     "inferred": "横向位移除以宽度，最多一页。松手投影 160ms，停住 90ms 后忽略速度，按最近页落位，取消则回原页",
-    "token": "拖动无缓动，松手按 Motion.settle(剩余距离) 及 Motion.enter-ease 落位，自动切换用完整行程",
+    "token": "拖动无缓动，松手按 Motion.settle(剩余距离) 落位，自动切换用 Motion.banner-transition (800ms)，两者均用 Motion.enter-ease",
     "interruption": "新手势从当前显示进度接管，离开推荐页或滚出视口停表",
     "reduced_motion": "Design.reduce-motion 下拖动改平移，无粒子和缩放，松手及自动切换立即落位",
     "fallback": "不支持阴影时保留白点，封面未解码时用白色光晕。单条静态隐藏页码，无条目只排格子"

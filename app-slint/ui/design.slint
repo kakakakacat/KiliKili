@@ -108,6 +108,7 @@ export global Design {
 // 不从 app.slint 导出。
 export global Motion {
     out property <duration> banner-interval: 5s;
+    out property <duration> banner-transition: Design.reduce-motion ? 0ms : 800ms;
     out property <duration> banner-resume: 8s;
     out property <duration> enter: Design.reduce-motion ? 0ms : 280ms;
     out property <duration> exit: Design.reduce-motion ? 0ms : 180ms;

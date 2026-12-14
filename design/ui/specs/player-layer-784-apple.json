@@ -14,5 +14,5 @@
     "layerSwitch": {"kind": "derived", "trigger": "位置稳定 200 ms 且新图层出帧就绪", "from": "共享缓冲", "to": "同位置同内容的系统图层", "duration": "同帧交接，不增加可见动画", "interruption": "布局一变立即回共享缓冲，重启稳定计时", "reducedMotion": "沿用原界面布局与动画约束", "fallback": "圆角、转场与出图场景用共享缓冲"}
   },
   "assets": [],
-  "verification": {"screenshots": "SSH 会话无法创建系统显示时钟，真实窗口与动画未验证", "paths": "RELEASE-VALIDATION SL73–SL76"}
+  "verification": {"screenshots": "SSH 会话无法创建系统显示时钟，真实窗口与动画未验证", "paths": "RELEASE-VALIDATION SL78–SL81"}
 }

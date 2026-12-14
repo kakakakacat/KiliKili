@@ -196,21 +196,28 @@ pub fn prev(manual: bool) {
     }
 }
 
-/// 下一集（基线 `nextPlay`）。播完自动连播也走这里（`manual` 为假）。
+/// 下一集（基线 `nextPlay`）。
 pub fn next(manual: bool) {
+    advance(manual);
+}
+
+/// 同 [`next`]，返回是否真的换了（或重播了）。播完自动连播走这里（`manual`
+/// 为假），换不了时播放区显示「已播放结束」（#864）。
+pub fn advance(manual: bool) -> bool {
     if crate::download::play::active() {
-        crate::download::play::next(manual);
-        return;
+        return crate::download::play::next(manual);
     }
-    let Some(ctx) = context() else { return };
+    let Some(ctx) = context() else { return false };
     let step = ctx.next_step();
     eprintln!("[episodes] 下一集 → {step:?}");
     if step.load_more {
         crate::play_all::load_more();
     }
-    if !apply(&ctx, step.action) && manual {
+    let moved = apply(&ctx, step.action);
+    if !moved && manual {
         toast("已经是最后一集了");
     }
+    moved
 }
 
 /// 按判定换集；什么都没做时返回假。

@@ -1,13 +1,16 @@
 //! 播放器设置（#618，对应基线 `v0.1.0:lib/pages/setting/models/play_settings.dart`）。
 //!
-//! 设置项的有无、顺序、默认值、取值范围与平台显隐同基线。「倍速设置」与「全屏
-//! SuperChat 设置」两个子页（#619）在 [`super::speed`] 与 [`super::fs_sc`]。
+//! 设置项的有无、顺序、默认值、取值范围与平台显隐同基线；例外是基线的「双击
+//! 快退/快进」开关——#862 去掉了双击分区快退快进，这一项不再列出（键仍在表里）。
+//! 「倍速设置」与「全屏 SuperChat 设置」两个子页（#619）在 [`super::speed`] 与
+//! [`super::fs_sc`]。
 //!
 //! 改了之后在哪里生效：
-//! - 双击快退/快进、左右侧滑动调节亮度/音量、中间滑动进出全屏、全屏手势反向、
+//! - 左右侧滑动调节亮度/音量、中间滑动进出全屏、全屏手势反向、
 //!   滑动快进/快退使用相对时长与时长：触屏手势每次按下时读
 //!   （`player/gesture.rs`，规则 `bili_domain::player_gesture::GesturePrefs`）。
-//! - 双击快进/快退时长：方向键与双击快退快进每一步读（`player::step_seek`）。
+//! - 双击快进/快退时长：方向键每一步读（`player::step_seek`）。标题沿用基线，
+//!   但播放器双击已不再快退快进（#862）。
 //! - 启用键盘控制：启动时与改了之后摆到播放器上（`player::apply_settings`）。
 //! - 视频页显示相关视频、显示视频警告/争议信息：打开详情页时读（`detail.rs`）。
 //! - SuperChat 显示类型：进直播间时读（`live_room.rs`）。
@@ -144,8 +147,6 @@ pub fn items() -> Vec<Item> {
         switch("全屏显示锁定按钮", "showFsLockBtn"),
         switch("全屏显示截图按钮", "showFsScreenshotBtn"),
         switch("全屏显示电池电量", "showBatteryLevel"),
-        switch("双击快退/快进", "enableQuickDouble")
-            .subtitle("左侧双击快退/右侧双击快进，关闭则双击均为暂停/播放"),
         switch("左右侧滑动调节亮度/音量", "enableSlideVolumeBrightness"),
         switch("滚轮调节音量", "enableScrollVolume"),
     ]);
@@ -458,7 +459,6 @@ mod tests {
             "全屏显示锁定按钮",
             "全屏显示截图按钮",
             "全屏显示电池电量",
-            "双击快退/快进",
             "左右侧滑动调节亮度/音量",
             "滚轮调节音量",
         ]);

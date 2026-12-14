@@ -70,8 +70,8 @@ These compressed repository previews preserve the selected art direction; consul
 
 iOS / macOS 使用系统视频图层时，由 `WindowBacking` 保留窗口底色、只在直角播放区留透明洞。
 [实施规格](specs/player-layer-784-apple.json)继承现有控件、圆角和转场；macOS 圆角播放区用共享缓冲，
-不改成直角。SSH 环境下无法验证实际窗口合成与动画，按发布验收 SL73–SL76 补验。
+不改成直角。SSH 环境下无法验证实际窗口合成与动画，按发布验收 SL78–SL81 补验。
 
 Windows / Linux 的 #784 切片只把出帧移到共享 GL 线程，现有播放区、圆角、控件和窗口
 样式不变，全程由 Slint 贴图，不使用透明洞；实施规格见
-[桌面共享纹理接线](specs/player-thread-784-desktop.json)。实际平台外观按 SL77–SL79 后续验证。
+[桌面共享纹理接线](specs/player-thread-784-desktop.json)。实际平台外观按 SL82–SL84 后续验证。

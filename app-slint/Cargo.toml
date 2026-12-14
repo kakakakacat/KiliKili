@@ -217,7 +217,9 @@ incremental = true
 # Slint 1.19.1 的 Flickable 不给甩动速度封顶，用力一甩能滑出好几屏（Flutter 与
 # 原生 Android 都封在 8000 px/s）。上游没有属性可调，只能补源码：
 # vendor/i-slint-core 是 crates.io 上 1.19.1 的原样拷贝，只改了
-# items/flickable.rs 里标着「KiliKili 补丁」的两处。升级 Slint 时先看上游修了
-# 没有：修了就删掉这一段与 vendor/ 目录；没修就把新版拷进来重打这两处补丁。
+# items/flickable.rs 里标着「KiliKili 补丁」的两处，以及 window.rs 的
+# `set_text_input_focused`（#868：输入框之间换焦点时不先收键盘）。升级 Slint 时
+# 先看上游修了没有：修了就删掉对应补丁（全修了就删掉这一段与 vendor/ 目录）；
+# 没修就把新版拷进来重打这几处补丁（搜「KiliKili 补丁」）。
 [patch.crates-io]
 i-slint-core = { path = "vendor/i-slint-core" }

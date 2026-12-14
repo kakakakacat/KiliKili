@@ -38,12 +38,18 @@ export global Player {
     in property <image> frame;
     in property <PlayerPhase> phase: PlayerPhase.idle;
     in property <string> error;
+    // 取流失败且多半要登录才能看（#867，`bili_domain::play_failure`）：错误层
+    // 多出一个「登录」按钮。
+    in property <bool> error-login;
     // 设置页「启用键盘控制」（#618，src/player/mod.rs `apply_settings`）。
     in property <bool> keyboard-control: true;
     in property <string> title;
     in property <bool> paused;
     in property <bool> buffering;
     in property <bool> ended;
+    // 显示「已播放结束」（#864）：播完且不会自动接着播（播完暂停、已是最后一条、
+    // 定时关闭等播完再停）。判定在 `bili_domain::player::shows_end_screen`。
+    in property <bool> end-screen;
     // 0..1，拖动中不跟随（见 ProgressBar）。
     in property <float> progress;
     in property <string> position-text: "00:00";
@@ -93,6 +99,8 @@ export global Player {
     callback open(string /* bvid */, int /* cid */);
     callback close();
     callback retry();
+    // 错误层的「登录」（#867）：参数是不是手机档，定登录面板的默认方式。
+    callback login(bool);
     callback toggle-pause();
     // 0..1 的位置。
     callback seek(float);
@@ -136,8 +144,8 @@ export global Player {
     callback pan-move(float, float) -> bool;
     // 抬起 / 取消：横滑在这时 seek。
     callback pan-end();
-    // 双击：x, 宽。哪一块做什么由 Rust 判（左右快退快进、中间暂停）。
-    callback double-tap(float, float);
+    // 触屏双击：不分位置，只暂停 / 继续（#862 去掉了左右分区快退快进）。
+    callback double-tap();
     // 单击 / 双击的判定窗口（毫秒，#723）：手机 180、桌面 300，常量在
     // `bili_domain::player_gesture`，启动时 Rust 写入。
     in property <int> double-tap-ms: 300;
@@ -481,13 +489,13 @@ export component VideoPlayer inherits Rectangle {
 
     // 顶栏 / 底栏控件之间的空隙（#818）：与 `area` 同样判单击 / 双击，只是不接
     // 长按倍速与触屏滑动手势（那些从画面上按才算）。
-    function gap-pointer(e: PointerEvent, x: length) {
+    function gap-pointer(e: PointerEvent) {
         if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
             root.double-fired = false;
             if tap-timer.running {
                 tap-timer.running = false;
                 root.double-fired = true;
-                root.double-tap(x);
+                root.double-tap();
             }
         }
     }
@@ -502,10 +510,10 @@ export component VideoPlayer inherits Rectangle {
         tap-timer.restart();
     }
 
-    // 桌面双击切全屏；触屏双击暂停 / 快退快进（基线 `_onDoubleTapDown`）。
-    function double-tap(x: length) {
+    // 桌面双击切全屏；触屏双击不分位置只暂停 / 继续（#862）。
+    function double-tap() {
         if Theme.touch {
-            Player.double-tap(x / 1px, area.width / 1px);
+            Player.double-tap();
             return;
         }
         Player.toggle-fullscreen();
@@ -600,7 +608,7 @@ export component VideoPlayer inherits Rectangle {
                 if tap-timer.running {
                     tap-timer.running = false;
                     root.double-fired = true;
-                    root.double-tap(self.pressed-x);
+                    root.double-tap();
                     return;
                 }
                 long-timer.running = Player.phase == PlayerPhase.ready;
@@ -732,6 +740,24 @@ export component VideoPlayer inherits Rectangle {
 
         HorizontalLayout {
             alignment: center;
+            spacing: 12px;
+            if Player.error-login: Rectangle {
+                width: 96px;
+                height: 36px;
+                border-radius: 18px;
+                background: login-touch.has-hover ? #ffffff33 : #ffffff22;
+                Text {
+                    text: "登录";
+                    color: white;
+                }
+
+                login-touch := TouchArea {
+                    clicked => {
+                        Player.login(Design.compact(Design.viewport-width));
+                    }
+                }
+            }
+
             Rectangle {
                 width: 96px;
                 height: 36px;
@@ -789,6 +815,75 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
+    // ---- 已播放结束（#864）----
+    // 默认方案：画面压一层半透明遮罩，正中「已播放结束」与「重播」胶囊。遮罩本身
+    // 不吃点击，单击 / 双击 / 长按照旧落到下面的 `area`；顶栏、底栏画在它上面，
+    // 进度条照样能拖（拖离末尾即收起）。重播走 `toggle-pause`：播完时它就是从头播。
+    property <bool> end-visible: Player.end-screen && Player.ended && Player.phase == PlayerPhase.ready && !Player.live && !Player.pip;
+    Rectangle {
+        width: root.width;
+        height: root.height;
+        opacity: root.end-visible ? 1 : 0;
+        animate opacity { duration: Motion.enter; easing: Motion.enter-ease; }
+        visible: self.opacity > 0;
+        background: Design.scrim;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            padding: 24px;
+            Text {
+                text: "已播放结束";
+                color: Design.on-image;
+                font-size: Type.section.size;
+                font-weight: Type.section.weight;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: replay-label.preferred-width + 18px + 6px + 32px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: replay-touch.pressed ? #ffffff33 : replay-touch.has-hover ? #ffffff22 : Design.player-overlay-fill;
+                    border-width: 1px;
+                    border-color: Design.player-overlay-edge;
+                    Image {
+                        x: 16px;
+                        y: (parent.height - self.height) / 2;
+                        width: 18px;
+                        height: 18px;
+                        source: @image-url("icons/refresh.svg");
+                        colorize: Design.on-image;
+                    }
+
+                    replay-label := Text {
+                        x: 16px + 18px + 6px;
+                        width: self.preferred-width;
+                        height: parent.height;
+                        text: "重播";
+                        color: Design.on-image;
+                        font-size: Type.body.size;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+
+                    // 触屏上点按区纵向垫到 48（同 `IconButton`）。
+                    replay-touch := TouchArea {
+                        y: (parent.height - self.height) / 2;
+                        height: Theme.touch ? 48px : parent.height;
+                        enabled: root.end-visible;
+                        clicked => {
+                            keys.focus();
+                            Player.toggle-pause();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 沿用播放器提示的深底白字。字幕在控制栏上方，不抢手势或键盘焦点。
     if Player.live && Player.phase == PlayerPhase.ready: Rectangle {
         property <length> em: clamp(min(root.height, root.width) / 20, Type.body.size, Type.group.line);
@@ -839,7 +934,7 @@ export component VideoPlayer inherits Rectangle {
                 root.top-hover = self.has-hover;
             }
             pointer-event(e) => {
-                root.gap-pointer(e, self.mouse-x);
+                root.gap-pointer(e);
             }
             clicked => {
                 root.gap-clicked();
@@ -990,7 +1085,7 @@ export component VideoPlayer inherits Rectangle {
                 root.bottom-hover = self.has-hover;
             }
             pointer-event(e) => {
-                root.gap-pointer(e, self.mouse-x);
+                root.gap-pointer(e);
             }
             clicked => {
                 root.gap-clicked();

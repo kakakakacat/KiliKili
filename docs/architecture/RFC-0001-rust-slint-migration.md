@@ -206,8 +206,9 @@ PiliPlus-Rust/
   等价时的处理见 [ADR-010](adr/ADR-010-danmaku-engine-ffi-and-regex.md)。
   #380（2026-11-30）补上**调度**：`bili_danmaku::layout` 按 canvas_danmaku
   的规则做轨道排布（进哪一轨、速度、何时移除），供 Slint 宿主使用；当时的 Flutter
-  宿主仍用 canvas_danmaku 渲染（已随 #454 删除）。时钟用视频进度而非墙钟，文字宽度在排版前
-  按字符估算（Slint 无法在建元素前量字），两处差异写在模块文档里。
+  宿主仍用 canvas_danmaku 渲染（已随 #454 删除）。时钟用视频进度而非墙钟，两处差异写在模块文档里。文字宽度起初在排版前
+  按字符估算，估窄时同轨弹幕会叠（#866）；现在宿主用画弹幕的同一套 Parley 排版
+  量出真实宽度再交给 `layout`，量不出时才按字符估，并在同轨前后两条之间留一小段间距。
 - **`cast-dlna`（2026-11-30，#390）** 是投屏的 DLNA 客户端：SSDP 发现（20 秒
   一轮、宿主轮询快照）、设备描述解析（含乐播 `controlURL` 兼容）、AVTransport
   的设地址 / 播放 / 暂停 / 停止 / 跳转与查进度 / 状态。属 infrastructure

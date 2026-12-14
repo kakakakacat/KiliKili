@@ -74,10 +74,11 @@ use std::sync::Arc;
 use bili_core::live_subtitle::FlvAttempt;
 use bili_core::media_select::VideoCodec;
 use bili_core::play_plan::{self, PlayPlan, PlayPrefs};
+use bili_domain::play_failure::PlayFailure;
 use bili_domain::playback_speed;
 use bili_domain::player::{
-    Lifecycle, MediaSource, PlaybackEvent, PlaybackState, PlayerCommand, PlayerEventSink,
-    PlayerFailureKind, PlayerPort,
+    self as player_rules, EndOutcome, Lifecycle, MediaSource, PlaybackEvent, PlaybackState,
+    PlayerCommand, PlayerEventSink, PlayerFailureKind, PlayerPort,
 };
 use bili_domain::player_upscale::{self, UpscaleLevel, UpscalePlan};
 use bili_domain::playurl::PlayUrl;
@@ -150,6 +151,11 @@ struct Core {
     start_ms: Option<u64>,
     /// 这一次播完已经通知过（#433 播完换下一集）；离开「已播完」再复位。
     ended_notified: bool,
+    /// 最近一次快照的播放状态（#864 判断「已播放结束」用）。
+    last_state: PlaybackState,
+    /// 这一次播完后的去向（#864）：`play_all::on_ended` 处理完才知道；离开
+    /// 「已播完」复位为 `None`。
+    end_outcome: Option<EndOutcome>,
     /// 直播模式（#566）：地址由 [`crate::live_room`] 选好直接给，没有 `plan`、
     /// 不能拖动、不变速、不开空降助手、不报播完。
     live: bool,
@@ -170,6 +176,9 @@ struct Core {
     shader_dir: Option<Option<std::path::PathBuf>>,
     /// 离线播放（#652）在播的本地文件；网络视频、直播时为 `None`。
     local: Option<LocalSource>,
+    /// 详情页登记的「这条 BV 其实是番剧 / 影视的哪一集」（#867，详情的
+    /// `redirect_url`）：取流时带上 `ep_id`，UGC 接口拒绝就改按 PGC 取。
+    pgc_hint: Option<(String, i64)>,
     /// 最近一次交给 [`start`] 的媒体，表面重建后重开用（#448）。
     opened: Option<MediaSource>,
     /// render context 随表面一起销毁过，下次建好后要重开 [`Self::opened`]：
@@ -449,6 +458,8 @@ pub fn install(
             debug_switch: None,
             start_ms: None,
             ended_notified: false,
+            last_state: PlaybackState::Idle,
+            end_outcome: None,
             live: false,
             live_cc: None,
             live_cc_enabled: false,
@@ -458,6 +469,7 @@ pub fn install(
             upscale_applied: None,
             shader_dir: None,
             local: None,
+            pgc_hint: None,
             filter_set: false,
             opened: None,
             reopen: false,
@@ -484,6 +496,8 @@ pub fn install(
         }
     });
     p.on_live_refresh(crate::live_room::refresh);
+    // 取流失败提示「可能需要登录」时的登录入口（#867）。
+    p.on_login(crate::login::open_panel);
     p.on_live_routes(crate::live_room::show_routes);
     p.on_live_block(|| {
         if with_core(|c| c.live) == Some(true) {
@@ -716,6 +730,12 @@ fn redraw(c: &Core) {
 }
 
 /// 别的页面（详情页，#373）开始播一条视频。`cid <= 0` 取第一 P。
+/// 详情页登记这条 BV 对应的番剧 / 影视分集（#867）；`None` 清掉。只记最近
+/// 一条：取流时 BV 号对得上才用。
+pub fn note_pgc_ep(bvid: &str, ep_id: Option<i64>) {
+    with_core(|c| c.pgc_hint = ep_id.map(|ep| (bvid.to_owned(), ep)));
+}
+
 pub fn play(bvid: &str, cid: i64) {
     open(bvid.to_owned(), cid, None);
 }
@@ -770,6 +790,26 @@ pub fn local_progress() -> Option<(u64, bool)> {
         Some((c.position_ms, ended))
     })
     .flatten()
+}
+
+/// 播完后的去向（#864）：`play_all::on_ended` 按播放顺序 / 定时关闭处理完后
+/// 汇报，停在末尾时播放区显示「已播放结束」。去向到达前状态已经离开「已播完」
+/// （例如用户先拖了进度）就不记，免得下一次播完沿用旧的去向。
+pub fn end_outcome(outcome: EndOutcome) {
+    with_core(|c| {
+        if c.last_state != PlaybackState::Ended {
+            return;
+        }
+        c.end_outcome = Some(outcome);
+        if let Some(app) = ui(c) {
+            app.global::<Player>()
+                .set_end_screen(player_rules::shows_end_screen(
+                    c.last_state,
+                    c.live,
+                    c.end_outcome,
+                ));
+        }
+    });
 }
 
 /// 接着播（离线列表循环只有一条时，先跳到开头再播，基线
@@ -1039,6 +1079,11 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
             c.prefs.video_quality = q;
         }
         let p1080 = settings.bool("p1080");
+        let ep_id = c
+            .pgc_hint
+            .as_ref()
+            .filter(|(b, _)| *b == bvid)
+            .map(|(_, ep)| *ep);
         c.target = Some((bvid.clone(), cid));
         c.start_ms = start_ms;
         stop_playback(c);
@@ -1054,13 +1099,13 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
             p.set_quality_index(-1);
             p.set_frame(slint::Image::default());
         }
-        (c.request, c.rt.clone(), c.session.clone(), p1080)
+        (c.request, c.rt.clone(), c.session.clone(), p1080, ep_id)
     });
-    let Some((request, rt, session, p1080)) = job else {
+    let Some((request, rt, session, p1080, ep_id)) = job else {
         return;
     };
     rt.spawn(async move {
-        let result = fetch::fetch(&session, &bvid, cid, p1080).await;
+        let result = fetch::fetch(&session, &bvid, cid, ep_id, p1080).await;
         if result.is_err() {
             // 签名被拒时多半是跨天换了 key，下一次重试重新取（同其他模块）。
             session.invalidate();
@@ -1069,7 +1114,7 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
     });
 }
 
-fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
+fn fetched(request: u64, result: Result<fetch::Fetched, fetch::FetchError>) {
     with_core(|c| {
         if request != c.request {
             return;
@@ -1078,7 +1123,7 @@ fn fetched(request: u64, result: Result<fetch::Fetched, String>) {
         let p = app.global::<Player>();
         let fetched = match result {
             Ok(f) => f,
-            Err(e) => return fail(c, e),
+            Err(e) => return fail_fetch(c, e),
         };
         if !fetched.title.is_empty() {
             p.set_title(fetched.title.into());
@@ -1127,12 +1172,31 @@ fn show_plan(c: &Core, plan: &PlayPlan) {
 }
 
 fn fail(c: &mut Core, message: String) {
-    eprintln!("[player] {message}");
+    show_error(c, &message, message.clone(), false);
+}
+
+/// 取流失败（#867）：分类由 `bili_domain::play_failure` 给，这里只管文案。
+/// 认得出的类别给可读提示，原文只进日志；认不出的照旧摆诊断原文。
+fn fail_fetch(c: &mut Core, e: fetch::FetchError) {
+    let text = match e.failure {
+        PlayFailure::NeedLogin => "该视频可能需要登录后观看".to_owned(),
+        PlayFailure::Unavailable => {
+            "该视频暂时无法播放（可能已被删除、仅限部分地区，或需要大会员 / 购买）".to_owned()
+        }
+        PlayFailure::ChargeOnly => "当前视频可能是专属视频，可能需包月充电观看".to_owned(),
+        PlayFailure::Other => e.message.clone(),
+    };
+    show_error(c, &e.message, text, e.failure.offers_login());
+}
+
+fn show_error(c: &mut Core, log: &str, text: String, login: bool) {
+    eprintln!("[player] {log}");
     c.set_interp_playing(false);
     if let Some(app) = ui(c) {
         let p = app.global::<Player>();
         p.set_phase(PlayerPhase::Error);
-        p.set_error(message.into());
+        p.set_error(text.into());
+        p.set_error_login(login);
     }
 }
 
@@ -1407,8 +1471,12 @@ fn stop_playback(c: &mut Core) {
     c.local = None;
     c.position_ms = 0;
     c.duration_ms = 0;
+    // 停播后的快照被丢掉，「已播放结束」（#864）在这里收起。
+    c.last_state = PlaybackState::Idle;
+    c.end_outcome = None;
     if let Some(app) = ui(c) {
         let p = app.global::<Player>();
+        p.set_end_screen(false);
         p.set_live_caption(SharedString::new());
         p.set_subtitles(ModelRc::default());
         p.set_subtitle_index(0);
@@ -1514,7 +1582,7 @@ fn seek_now(c: &mut Core, position_ms: u64) {
     dispatch(c, PlayerCommand::Seek { position_ms });
 }
 
-/// 方向键 / 双击快退快进一步的秒数（基线 `Pref.fastForBackwardDuration`，设置页
+/// 方向键快退快进一步的秒数（基线 `Pref.fastForBackwardDuration`，设置页
 /// 「播放器设置」#618 的「双击快进/快退时长」）。基线在播放器创建时读，这里每步都读。
 const KEY_SEEK_STEP: &str = "fastForBackwardDuration";
 
@@ -2092,6 +2160,16 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             } else if s.state != PlaybackState::Idle {
                 c.ended_notified = false;
             }
+            // 「已播放结束」（#864）：离开「已播完」就忘掉上一次的去向。
+            c.last_state = s.state;
+            if s.state != PlaybackState::Ended {
+                c.end_outcome = None;
+            }
+            p.set_end_screen(player_rules::shows_end_screen(
+                s.state,
+                c.live,
+                c.end_outcome,
+            ));
             let progress = if c.duration_ms > 0 {
                 (c.position_ms as f64 / c.duration_ms as f64) as f32
             } else {

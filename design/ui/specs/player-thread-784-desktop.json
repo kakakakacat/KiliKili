@@ -31,7 +31,7 @@
   "assets": [],
   "verification": {
     "automated": "现有宿主格式、静态检查与测试；手动平台构建",
-    "manual": "SL77–SL79，当前未执行平台窗口验证",
+    "manual": "SL82–SL84，当前未执行平台窗口验证",
     "limitation": "最终上屏仍依赖 UI；定时器不是系统 vsync"
   }
 }

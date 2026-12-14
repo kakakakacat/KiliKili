@@ -22,7 +22,7 @@ use std::sync::Arc;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_api::video_feed;
 use bili_core::video_tag::{self, TagChip, TagTap};
-use bili_core::{display_format, image_url};
+use bili_core::{display_format, image_url, strip_cover};
 use bili_domain::space_rules;
 use bili_domain::video::VideoDetail;
 use bili_domain::video_feed::FeedFilter;
@@ -104,8 +104,42 @@ struct Part {
     bvid: String,
     /// 分 P 的 cid，#370 接播放器时据此取流。
     cid: Option<i64>,
-    /// 合集条目的封面（缩过的地址，#769 合集横条改成封面卡）；分 P 为空。
-    cover: String,
+    /// 封面候选（缩过的地址，依次退）：分 P 首帧→稿件封面，合集该集封面→
+    /// 首帧→合集封面（#769、#894，规则在 `bili_core::strip_cover`）。
+    covers: Vec<String>,
+}
+
+/// 一条横条（分 P、合集）的模型和封面状态（#894）：封面按可见区按需取，
+/// 取过的行记一下，来回滑不重复发请求。
+struct Strip {
+    model: Rc<VecModel<PartRow>>,
+    /// 每行的封面候选，与 `model` 同序。
+    covers: Vec<Vec<String>>,
+    /// 已经发过请求（或已贴上）的行。
+    asked: Vec<bool>,
+}
+
+impl Strip {
+    fn new() -> Self {
+        Self {
+            model: Rc::new(VecModel::default()),
+            covers: Vec::new(),
+            asked: Vec::new(),
+        }
+    }
+
+    fn set(&mut self, parts: &[Part]) {
+        self.model.set_vec(part_rows(parts));
+        self.covers = parts.iter().map(|p| p.covers.clone()).collect();
+        self.asked = vec![false; parts.len()];
+    }
+}
+
+/// 哪一条横条（Slint 侧 `DetailFeed.strip-visible` 的第一个参数）。
+#[derive(Clone, Copy)]
+enum StripKind {
+    Parts,
+    Season,
 }
 
 /// 一条视频的全部结果：详情必须有，相关推荐可以失败。
@@ -122,8 +156,10 @@ struct State {
     covers: Arc<Covers>,
     session: Arc<Session>,
     related: Rc<VecModel<VideoCard>>,
-    /// 合集横条（#769 起带封面，封面取回后逐行补上，所以留着模型）。
-    season: Rc<VecModel<PartRow>>,
+    /// 分 P 横条（#894 起带封面，封面取回后逐行补上，所以留着模型）。
+    parts: Strip,
+    /// 合集横条（#769 起带封面）。
+    season: Strip,
     /// 当前这一页的 BV 号。
     current: String,
     /// 每发一次请求加一；回来时对不上就丢掉（返回 / 再点别的视频时旧请求
@@ -167,8 +203,22 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let ui = app.global::<DetailFeed>();
     let related = Rc::new(VecModel::<VideoCard>::default());
     ui.set_related(related.clone().into());
-    let season = Rc::new(VecModel::<PartRow>::default());
-    ui.set_season(season.clone().into());
+    let parts = Strip::new();
+    ui.set_parts(parts.model.clone().into());
+    let season = Strip::new();
+    ui.set_season(season.model.clone().into());
+    // 横条滑动 / 换宽度时报可见区（#894），按需补封面。Slint 的 changed
+    // 可能在 Rust 正借着 STATE 时排进来，挪到下一轮事件循环再借。
+    ui.on_strip_visible(|season, first, last| {
+        let kind = if season {
+            StripKind::Season
+        } else {
+            StripKind::Parts
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            with_state(|s| load_strip(s, kind, i64::from(first), i64::from(last)));
+        });
+    });
     ui.on_retry(|| reload(false));
     ui.on_refresh(|| reload(true));
     ui.on_select_part(select_part);
@@ -209,6 +259,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         covers,
         session,
         related,
+        parts,
         season,
         current: String::new(),
         generation: 0,
@@ -392,6 +443,7 @@ fn duration(d: Option<i64>) -> String {
 fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
     let stat = d.stat.as_ref();
     let bvid = d.bvid.clone().unwrap_or_default();
+    let pic = d.pic.as_deref();
     let parts = d
         .pages
         .as_deref()
@@ -402,7 +454,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
             duration: duration(p.duration),
             bvid: String::new(),
             cid: p.cid,
-            cover: String::new(),
+            covers: strip_cover::part_candidates(p.first_frame.as_deref(), pic),
         })
         .collect();
     let sections = d
@@ -440,13 +492,11 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
                 ),
                 bvid: ep.bvid.clone().unwrap_or_default(),
                 cid: ep.cid,
-                cover: ep
-                    .arc
-                    .as_ref()
-                    .and_then(|a| a.pic.as_deref())
-                    .filter(|p| !p.is_empty())
-                    .map(|p| image_url::thumbnail(p, image_url::DEFAULT_QUALITY))
-                    .unwrap_or_default(),
+                covers: strip_cover::episode_candidates(
+                    ep.arc.as_ref().and_then(|a| a.pic.as_deref()),
+                    ep.page.as_ref().and_then(|p| p.first_frame.as_deref()),
+                    s.cover.as_deref(),
+                ),
             })
             .collect();
         (s.title.clone().unwrap_or_default(), rows)
@@ -580,10 +630,6 @@ fn finish(generation: u64, bvid: String, result: Result<Entry, LoadError>) {
     }
 }
 
-fn rows(parts: &[Part]) -> ModelRc<PartRow> {
-    ModelRc::new(VecModel::from(part_rows(parts)))
-}
-
 fn part_rows(parts: &[Part]) -> Vec<PartRow> {
     parts
         .iter()
@@ -592,31 +638,63 @@ fn part_rows(parts: &[Part]) -> Vec<PartRow> {
             duration: p.duration.clone().into(),
             bvid: p.bvid.clone().into(),
             cover: Image::default(),
-            cover_url: p.cover.clone().into(),
+            cover_url: p.covers.first().cloned().unwrap_or_default().into(),
         })
         .collect()
 }
 
-/// 合集横条要取封面的行（#769）。合集可能上百集，全取太费流量：不超过
-/// `ALL` 集时全取，否则取当前集往前 `BEFORE`、往后 `AFTER` 这一段——横条
-/// 打开时就滚在当前集附近，再往外翻的显示占位底色。
-fn season_cover_rows(len: usize, current: i32) -> std::ops::Range<usize> {
-    const ALL: usize = 60;
-    const BEFORE: usize = 10;
-    const AFTER: usize = 30;
-    if len <= ALL {
-        return 0..len;
-    }
-    let cur = usize::try_from(current).unwrap_or(0).min(len);
-    cur.saturating_sub(BEFORE)..(cur + AFTER).min(len)
-}
-
-fn set_part_cover(model: &VecModel<PartRow>, row: usize, url: &str, px: &crate::covers::Pixels) {
+/// 贴一行横条封面。`key` 是该行的第一候选（`cover_url`）：行已换成别的
+/// 视频（换视频、列表重摆）时对不上就丢，不串图。
+fn set_part_cover(model: &VecModel<PartRow>, row: usize, key: &str, px: &crate::covers::Pixels) {
     if let Some(mut r) = model.row_data(row)
-        && r.cover_url.as_str() == url
+        && r.cover_url.as_str() == key
     {
         r.cover = Image::from_rgba8(px.clone());
         model.set_row_data(row, r);
+    }
+}
+
+/// 横条可见第 `first`～`last` 项时，把附近还没取的封面取上（#894）。
+/// 每行按候选顺序取，前一张取不到（缺失、失败）就退到下一张。
+fn load_strip(s: &mut State, kind: StripKind, first: i64, last: i64) {
+    let strip = match kind {
+        StripKind::Parts => &mut s.parts,
+        StripKind::Season => &mut s.season,
+    };
+    let mut pending = Vec::new();
+    for row in strip_cover::rows_to_load(strip.covers.len(), first, last) {
+        if strip.asked[row] {
+            continue;
+        }
+        strip.asked[row] = true;
+        let urls = strip.covers[row].clone();
+        let Some(key) = urls.first().cloned() else {
+            continue;
+        };
+        if let Some(px) = urls.iter().find_map(|u| s.covers.cached(u)) {
+            set_part_cover(&strip.model, row, &key, &px);
+            continue;
+        }
+        pending.push((row, key, urls));
+    }
+    for (row, key, urls) in pending {
+        let covers = s.covers.clone();
+        s.rt.spawn(async move {
+            for url in &urls {
+                if let Some(px) = covers.load(url).await {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        with_state(|s| {
+                            let strip = match kind {
+                                StripKind::Parts => &s.parts,
+                                StripKind::Season => &s.season,
+                            };
+                            set_part_cover(&strip.model, row, &key, &px);
+                        });
+                    });
+                    return;
+                }
+            }
+        });
     }
 }
 
@@ -682,7 +760,7 @@ fn show(entry: &Entry) {
         ui.set_share(d.share.clone().into());
         ui.set_duration(d.duration.clone().into());
         ui.set_vertical(d.vertical);
-        ui.set_parts(rows(&d.parts));
+        s.parts.set(&d.parts);
         // 从观看记录点进来：停在记录的那一 P（基线 `onPushHistory`）。
         let resume = match s.resume.take() {
             Some((bvid, r)) if bvid == entry.bvid => Some(r),
@@ -697,7 +775,7 @@ fn show(entry: &Entry) {
         });
         ui.set_current_part(i32::try_from(part).unwrap_or(0));
         ui.set_season_title(d.season_title.clone().into());
-        s.season.set_vec(part_rows(&d.season));
+        s.season.set(&d.season);
         ui.set_season_current(d.season_current);
         ui.set_season_position(d.season_position.clone().into());
         ui.set_cover(Image::default());
@@ -715,6 +793,11 @@ fn show(entry: &Entry) {
             }
         }
         load_images(s, &d.cover_url, &d.face_url);
+        // 横条先取当前项附近的；之后由 Slint 按可见区报（`strip-visible`）。
+        let at = i64::try_from(part).unwrap_or(0);
+        load_strip(s, StripKind::Parts, at, at);
+        let season = i64::from(d.season_current.max(0));
+        load_strip(s, StripKind::Season, season, season);
         // 进详情页即播第一 P（基线同）；从观看记录来的播记录那一 P。cid 缺失时
         // 交给播放器自己取详情。
         let target = (
@@ -935,7 +1018,8 @@ pub fn enter_offline() {
         s.resume = None;
         s.scroll_token = s.scroll_token.wrapping_add(1);
         s.related.set_vec(Vec::new());
-        s.season.set_vec(Vec::new());
+        s.parts.set(&[]);
+        s.season.set(&[]);
         if let Some(app) = s.window.upgrade() {
             app.set_detail_scroll_token(s.scroll_token);
             let ui = app.global::<DetailFeed>();
@@ -944,7 +1028,6 @@ pub fn enter_offline() {
             ui.set_show_reply(false);
             ui.set_show_related(false);
             ui.set_argue(SharedString::new());
-            ui.set_parts(ModelRc::default());
             ui.set_season_current(-1);
             ui.set_phase(FeedPhase::Ready);
             ui.set_related_phase(FeedPhase::Ready);
@@ -1025,31 +1108,6 @@ fn load_images(s: &State, cover: &str, face: &str) {
             if let Some(px) = covers.load(&url).await {
                 let _ = slint::invoke_from_event_loop(move || {
                     with_state(|s| set_cover(&s.related, row, &url, &px));
-                });
-            }
-        });
-    }
-    let current = s
-        .window
-        .upgrade()
-        .map_or(-1, |app| app.global::<DetailFeed>().get_season_current());
-    for row in season_cover_rows(s.season.row_count(), current) {
-        let Some(part) = s.season.row_data(row) else {
-            continue;
-        };
-        let url = part.cover_url.to_string();
-        if url.is_empty() {
-            continue;
-        }
-        if let Some(px) = s.covers.cached(&url) {
-            set_part_cover(&s.season, row, &url, &px);
-            continue;
-        }
-        let covers = s.covers.clone();
-        s.rt.spawn(async move {
-            if let Some(px) = covers.load(&url).await {
-                let _ = slint::invoke_from_event_loop(move || {
-                    with_state(|s| set_part_cover(&s.season, row, &url, &px));
                 });
             }
         });

@@ -9,18 +9,20 @@
 //! 列表：有合集时是合集各小节的单集连起来，否则是分 P。合集里有多个 P 的
 //! 那一集，下面跟着它的各 P（基线是一条横向的小卡片，宿主怎么摆自定）。
 //!
-//! 番剧 / 课程（基线 `downloadBangumi` 那一支）要等番剧详情页迁过来再接：
-//! [`super::pgc_entry`] 已经在，这里先只有稿件。
+//! 番剧 / 课程（基线 `downloadBangumi` 那一支，#918）：列表是正片各集（基线
+//! `pgcIntroCtr.mainEpisodes`），按当前 cid 定位，见 [`pgc_rows`] /
+//! [`pgc_seed_for`] / [`pgc_seeds_for_all`]；建任务用 [`super::pgc_entry`]。
 //!
 //! 档位：打开面板时宿主用 `Engine::panel_options` 取一次流，按
 //! `bili_core::quality::download_options` 列出这个视频实际有的档位；取流
 //! 失败退回 [`bili_core::quality::fallback_download_options`]。
 
 use bili_core::display_format;
+use bili_domain::pgc::{PgcEpisode, PgcSeasonDetail};
 use bili_domain::video::{SeasonEpisode, VideoDetail, VideoPart};
 use bili_store::download::SeasonInfo;
 
-use super::UgcSeed;
+use super::{PgcSeed, UgcSeed};
 
 /// 角标的配色（基线 `PBadgeType`）。宿主按它取颜色。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -400,6 +402,130 @@ pub fn seeds_for_all(
     }
     (seeds, skipped)
 }
+
+// ------------------------------------------------------------- 番剧 / 课程
+
+fn is_pugv(ep: &PgcEpisode) -> bool {
+    ep.from.as_deref() == Some("pugv")
+}
+
+/// 番剧 / 课程的面板行（基线 `_buildItem` 的 `pgc.EpisodeItem` 分支）：标题
+/// `show_title ?? title`；时长番剧是毫秒、课程是秒；课程多一个播放数；没有弹幕数。
+/// `target_cid` 是正在播的那一集。
+#[must_use]
+pub fn pgc_rows(
+    detail: &PgcSeasonDetail,
+    target_cid: Option<i64>,
+    utc_offset_secs: i64,
+) -> PanelList {
+    let rows: Vec<PanelRow> = detail
+        .episodes
+        .iter()
+        .enumerate()
+        .map(|(i, ep)| {
+            let pugv = is_pugv(ep);
+            PanelRow {
+                key: RowKey::Item(i),
+                cid: ep.cid,
+                title: ep
+                    .show_title
+                    .clone()
+                    .or_else(|| ep.title.clone())
+                    .unwrap_or_default(),
+                cover: ep.cover.clone().filter(|c| !c.is_empty()),
+                duration: duration_text(if pugv {
+                    ep.duration
+                } else {
+                    ep.duration.map(|ms| ms / 1000)
+                }),
+                date: date_text(ep.pub_time, utc_offset_secs),
+                view: if pugv {
+                    ep.play.map(display_format::count)
+                } else {
+                    None
+                },
+                danmaku: None,
+                badge: own_badge(ep.badge.as_deref()),
+                has_parts: false,
+                number: 0,
+            }
+        })
+        .collect();
+    let current = target_cid.and_then(|cid| rows.iter().position(|r| r.cid == Some(cid)));
+    PanelList { rows, current }
+}
+
+fn pgc_seed(detail: &PgcSeasonDetail, ep: &PgcEpisode, index: usize) -> Result<PgcSeed, Skip> {
+    let up = detail.up.as_ref();
+    Ok(PgcSeed {
+        index: i64::try_from(index).unwrap_or(0),
+        season_id: detail.season_id.ok_or(Skip::Missing("番剧没有季 id"))?,
+        season_title: detail.season_title.clone(),
+        title: detail.title.clone(),
+        season_kind: detail.kind,
+        danmaku_count: detail.stat.as_ref().and_then(|s| s.danmaku).unwrap_or(0),
+        up_mid: up.and_then(|u| u.mid),
+        up_name: up.and_then(|u| u.uname.clone()),
+        aid: ep.aid.ok_or(Skip::Missing("这一集没有 aid"))?,
+        cid: ep.cid.ok_or(Skip::NoCid)?,
+        cover: ep.cover.clone().ok_or(Skip::Missing("这一集没有封面"))?,
+        // 基线 `episode.id!`（番剧接口里分集的 id 就是 ep_id）。
+        episode_id: ep
+            .id
+            .or(ep.ep_id)
+            .ok_or(Skip::Missing("这一集没有 ep_id"))?,
+        ep_title: ep.title.clone().ok_or(Skip::Missing("这一集没有标题"))?,
+        long_title: ep.long_title.clone(),
+        show_title: ep.show_title.clone(),
+        from: ep.from.clone(),
+        link: ep.link.clone(),
+        bvid: ep.bvid.clone(),
+        duration: ep.duration.unwrap_or(0),
+    })
+}
+
+/// 番剧点了一行（基线 `_onDownload` 的 `pgc.EpisodeItem` 分支）。
+///
+/// # Errors
+/// 不建任务的原因（[`Skip`]）。
+pub fn pgc_seed_for(
+    detail: &PgcSeasonDetail,
+    index: usize,
+    cached: impl Fn(i64) -> bool,
+) -> Result<PgcSeed, Skip> {
+    let ep = detail.episodes.get(index).ok_or(Skip::NoCid)?;
+    let cid = ep.cid.ok_or(Skip::NoCid)?;
+    if cached(cid) {
+        return Err(Skip::Cached);
+    }
+    pgc_seed(detail, ep, index)
+}
+
+/// 番剧「缓存全部」：按正片顺序，已缓存的跳过。
+#[must_use]
+pub fn pgc_seeds_for_all(
+    detail: &PgcSeasonDetail,
+    cached: impl Fn(i64) -> bool,
+) -> (Vec<PgcSeed>, Vec<Skip>) {
+    let mut seeds: Vec<PgcSeed> = Vec::new();
+    let mut skipped = Vec::new();
+    for (i, ep) in detail.episodes.iter().enumerate() {
+        let seed = match ep.cid {
+            None => Err(Skip::NoCid),
+            Some(cid) if cached(cid) || seeds.iter().any(|s| s.cid == cid) => Err(Skip::Cached),
+            Some(_) => pgc_seed(detail, ep, i),
+        };
+        match seed {
+            Ok(s) => seeds.push(s),
+            Err(e) => skipped.push(e),
+        }
+    }
+    (seeds, skipped)
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+mod pgc_cases;
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]

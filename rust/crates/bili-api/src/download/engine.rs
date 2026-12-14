@@ -413,22 +413,26 @@ impl Engine {
     /// # Errors
     /// 账号、签名或取流失败；宿主退回
     /// [`bili_core::quality::fallback_download_options`]（[`Self::fallback_options`]）。
+    ///
+    /// 番剧 / 课程（#918）传 `ep`：分集 id、季 id 与分集的 `from`（`bangumi` /
+    /// `pugv`），取流按建任务后的同一套（[`task::play_video_type`]）。
     pub async fn panel_options(
         &self,
         avid: i64,
         bvid: String,
         cid: i64,
+        ep: Option<PanelEp>,
     ) -> Result<DownloadOptions, String> {
         let config = lock(&self.0.config).clone();
         let auth = self.0.env.play_auth().await?;
         let params = PlayUrlParams {
             avid: Some(avid),
             bvid: Some(bvid),
-            ep_id: None,
-            season_id: None,
+            ep_id: ep.as_ref().map(|e| e.ep_id),
+            season_id: ep.as_ref().map(|e| e.season_id),
             cid,
             qn: config.prefs.video_quality.max,
-            video_type: task::play_video_type(None, auth.logged_in),
+            video_type: task::play_video_type(ep.as_ref().map(|e| e.from.as_str()), auth.logged_in),
             try_look: task::play_try_look(auth.logged_in, config.p1080),
             voice_balance: true,
             language: None,
@@ -695,6 +699,15 @@ async fn start(inner: &Arc<Inner>, cid: i64) {
     };
     inner.update_entry(cid, |e| apply_video_size(e, &media));
     spawn_tracks(inner, cid, video, audio, &config);
+}
+
+/// 缓存面板里番剧 / 课程那一集的取流线索（[`Engine::panel_options`]）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelEp {
+    pub ep_id: i64,
+    pub season_id: i64,
+    /// 分集的 `from`；缺省按 `bangumi`。
+    pub from: String,
 }
 
 /// 取流、选档，写回条目（基线 `DownloadHttp.getVideoUrl`）。

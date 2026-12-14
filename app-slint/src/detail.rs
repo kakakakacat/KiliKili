@@ -16,6 +16,7 @@
 //! 线程模型同 `popular.rs`：状态只在 UI 线程上动，跨线程只传 `Send` 的数据。
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -107,6 +108,8 @@ struct Part {
     /// 封面候选（缩过的地址，依次退）：分 P 首帧→稿件封面，合集该集封面→
     /// 首帧→合集封面（#769、#894，规则在 `bili_core::strip_cover`）。
     covers: Vec<String>,
+    /// 分 P 缺首帧（#898）：先拿视频快照裁一格，取不到再用 `covers`。
+    shot: bool,
 }
 
 /// 一条横条（分 P、合集）的模型和封面状态（#894）：封面按可见区按需取，
@@ -117,6 +120,8 @@ struct Strip {
     covers: Vec<Vec<String>>,
     /// 已经发过请求（或已贴上）的行。
     asked: Vec<bool>,
+    /// 要先用视频快照补封面的行（#898）：`(bvid, cid)`；其余为 `None`。
+    shots: Vec<Option<(String, i64)>>,
 }
 
 impl Strip {
@@ -125,13 +130,23 @@ impl Strip {
             model: Rc::new(VecModel::default()),
             covers: Vec::new(),
             asked: Vec::new(),
+            shots: Vec::new(),
         }
     }
 
-    fn set(&mut self, parts: &[Part]) {
+    /// `bvid`：分 P 所属的稿件（取快照要用）。
+    fn set(&mut self, parts: &[Part], bvid: &str) {
         self.model.set_vec(part_rows(parts));
         self.covers = parts.iter().map(|p| p.covers.clone()).collect();
         self.asked = vec![false; parts.len()];
+        self.shots = parts
+            .iter()
+            .map(|p| {
+                p.cid
+                    .filter(|_| p.shot && !bvid.is_empty())
+                    .map(|cid| (bvid.to_owned(), cid))
+            })
+            .collect();
     }
 }
 
@@ -160,6 +175,9 @@ struct State {
     parts: Strip,
     /// 合集横条（#769 起带封面）。
     season: Strip,
+    /// 快照裁出的分 P 封面（#898），按 cid 留着：退回看过的视频不必再取。
+    /// 每张只有一格大小；条数超过 [`SHOT_CACHE`] 时整个清掉。
+    shot_covers: HashMap<i64, crate::covers::Pixels>,
     /// 当前这一页的 BV 号。
     current: String,
     /// 每发一次请求加一；回来时对不上就丢掉（返回 / 再点别的视频时旧请求
@@ -261,6 +279,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         related,
         parts,
         season,
+        shot_covers: HashMap::new(),
         current: String::new(),
         generation: 0,
         scroll_token: 0,
@@ -455,6 +474,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
             bvid: String::new(),
             cid: p.cid,
             covers: strip_cover::part_candidates(p.first_frame.as_deref(), pic),
+            shot: strip_cover::part_needs_shot(p.first_frame.as_deref()),
         })
         .collect();
     let sections = d
@@ -497,6 +517,7 @@ fn loaded(d: &VideoDetail, utc_offset: i64) -> Loaded {
                     ep.page.as_ref().and_then(|p| p.first_frame.as_deref()),
                     s.cover.as_deref(),
                 ),
+                shot: false,
             })
             .collect();
         (s.title.clone().unwrap_or_default(), rows)
@@ -654,8 +675,12 @@ fn set_part_cover(model: &VecModel<PartRow>, row: usize, key: &str, px: &crate::
     }
 }
 
+/// [`State::shot_covers`] 的条数上限。
+const SHOT_CACHE: usize = 300;
+
 /// 横条可见第 `first`～`last` 项时，把附近还没取的封面取上（#894）。
-/// 每行按候选顺序取，前一张取不到（缺失、失败）就退到下一张。
+/// 每行按候选顺序取，前一张取不到（缺失、失败）就退到下一张；分 P 缺首帧
+/// 的先拿视频快照裁一格（#898）。
 fn load_strip(s: &mut State, kind: StripKind, first: i64, last: i64) {
     let strip = match kind {
         StripKind::Parts => &mut s.parts,
@@ -668,34 +693,89 @@ fn load_strip(s: &mut State, kind: StripKind, first: i64, last: i64) {
         }
         strip.asked[row] = true;
         let urls = strip.covers[row].clone();
+        let shot = strip.shots[row].clone();
         let Some(key) = urls.first().cloned() else {
             continue;
         };
-        if let Some(px) = urls.iter().find_map(|u| s.covers.cached(u)) {
+        let hit = match &shot {
+            Some((_, cid)) => s.shot_covers.get(cid).cloned(),
+            None => urls.iter().find_map(|u| s.covers.cached(u)),
+        };
+        if let Some(px) = hit {
             set_part_cover(&strip.model, row, &key, &px);
             continue;
         }
-        pending.push((row, key, urls));
+        pending.push((row, key, urls, shot));
     }
-    for (row, key, urls) in pending {
+    for (row, key, urls, shot) in pending {
         let covers = s.covers.clone();
+        let session = s.session.clone();
         s.rt.spawn(async move {
+            let paint = move |px: crate::covers::Pixels, cid: Option<i64>| {
+                let key = key.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_state(|s| {
+                        if let Some(cid) = cid {
+                            if s.shot_covers.len() >= SHOT_CACHE {
+                                s.shot_covers.clear();
+                            }
+                            s.shot_covers.insert(cid, px.clone());
+                        }
+                        let strip = match kind {
+                            StripKind::Parts => &s.parts,
+                            StripKind::Season => &s.season,
+                        };
+                        set_part_cover(&strip.model, row, &key, &px);
+                    });
+                });
+            };
+            if let Some((bvid, cid)) = shot
+                && let Some(px) = shot_cover(&session, &covers, &bvid, cid).await
+            {
+                paint(px, Some(cid));
+                return;
+            }
             for url in &urls {
                 if let Some(px) = covers.load(url).await {
-                    let _ = slint::invoke_from_event_loop(move || {
-                        with_state(|s| {
-                            let strip = match kind {
-                                StripKind::Parts => &s.parts,
-                                StripKind::Season => &s.season,
-                            };
-                            set_part_cover(&strip.model, row, &key, &px);
-                        });
-                    });
+                    paint(px, None);
                     return;
                 }
             }
         });
     }
+}
+
+/// 拿视频快照第一张雪碧图裁一格当分 P 封面（#898）；接口失败、没有快照、
+/// 图取不到都返回 `None`，由调用方退回稿件封面。裁哪格见
+/// `bili_core::strip_cover::shot_cover_tile`。
+async fn shot_cover(
+    session: &Session,
+    covers: &Covers,
+    bvid: &str,
+    cid: i64,
+) -> Option<crate::covers::Pixels> {
+    let anon = session.get().await;
+    let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+    let ctx = session.context(&anon, bili_api::video_page::path::VIDEO_SHOT);
+    let shot = bili_api::video_page::fetch_video_shot(&transport, &ctx, bvid, cid)
+        .await
+        .ok()?;
+    let sheet = shot.images.first()?.clone();
+    let total = shot.index.len();
+    covers
+        .load_crop(&sheet, move |w, h| {
+            strip_cover::shot_cover_tile(
+                w,
+                h,
+                shot.img_x_len,
+                shot.img_y_len,
+                shot.img_x_size,
+                shot.img_y_size,
+                total,
+            )
+            .map(|r| (r.x, r.y, r.width, r.height))
+        })
+        .await
 }
 
 /// 把一条结果摆到页面上，并开始取它的图。
@@ -760,7 +840,7 @@ fn show(entry: &Entry) {
         ui.set_share(d.share.clone().into());
         ui.set_duration(d.duration.clone().into());
         ui.set_vertical(d.vertical);
-        s.parts.set(&d.parts);
+        s.parts.set(&d.parts, &entry.bvid);
         // 从观看记录点进来：停在记录的那一 P（基线 `onPushHistory`）。
         let resume = match s.resume.take() {
             Some((bvid, r)) if bvid == entry.bvid => Some(r),
@@ -775,7 +855,7 @@ fn show(entry: &Entry) {
         });
         ui.set_current_part(i32::try_from(part).unwrap_or(0));
         ui.set_season_title(d.season_title.clone().into());
-        s.season.set(&d.season);
+        s.season.set(&d.season, "");
         ui.set_season_current(d.season_current);
         ui.set_season_position(d.season_position.clone().into());
         ui.set_cover(Image::default());
@@ -1018,8 +1098,8 @@ pub fn enter_offline() {
         s.resume = None;
         s.scroll_token = s.scroll_token.wrapping_add(1);
         s.related.set_vec(Vec::new());
-        s.parts.set(&[]);
-        s.season.set(&[]);
+        s.parts.set(&[], "");
+        s.season.set(&[], "");
         if let Some(app) = s.window.upgrade() {
             app.set_detail_scroll_token(s.scroll_token);
             let ui = app.global::<DetailFeed>();

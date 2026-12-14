@@ -50,6 +50,12 @@ export global Player {
     // 显示「已播放结束」（#864）：播完且不会自动接着播（播完暂停、已是最后一条、
     // 定时关闭等播完再停）。判定在 `bili_domain::player::shows_end_screen`。
     in property <bool> end-screen;
+    // 这次取到的是试看片段（#882）：播放区右上角显示「试看」角标。判定在
+    // `bili_domain::play_preview`（`is_preview` / `shows_badge`）。
+    in property <bool> preview;
+    // 试看片段播完（#882），代替「已播放结束」：0 不显示，1 未登录（引导登录），
+    // 2 已登录（需要大会员或购买）。判定在 `bili_domain::play_preview::end_screen`。
+    in property <int> preview-end;
     // 0..1，拖动中不跟随（见 ProgressBar）。
     in property <float> progress;
     in property <string> position-text: "00:00";
@@ -815,11 +821,33 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
+    // ---- 试看角标（#882）----
+    // 右上角小胶囊，不随控制层隐藏；控制层出来时让到顶栏下面，不压顶栏按钮。
+    if Player.preview && Player.phase == PlayerPhase.ready && !Player.live && !Player.pip: Rectangle {
+        x: root.width - self.width - 12px - root.edge-right;
+        y: 12px + root.edge-top + root.controls-opacity * 44px;
+        width: preview-badge-text.preferred-width + 16px;
+        height: 22px;
+        border-radius: 11px;
+        background: Design.player-overlay-fill;
+        border-width: 1px;
+        border-color: Design.player-overlay-edge;
+        preview-badge-text := Text {
+            text: "试看";
+            color: Design.on-image;
+            font-size: 12px;
+            font-weight: 500;
+        }
+    }
+
     // ---- 已播放结束（#864）----
     // 默认方案：画面压一层半透明遮罩，正中「已播放结束」与「重播」胶囊。遮罩本身
     // 不吃点击，单击 / 双击 / 长按照旧落到下面的 `area`；顶栏、底栏画在它上面，
     // 进度条照样能拖（拖离末尾即收起）。重播走 `toggle-pause`：播完时它就是从头播。
-    property <bool> end-visible: Player.end-screen && Player.ended && Player.phase == PlayerPhase.ready && !Player.live && !Player.pip;
+    // 试看片段播完（#882）用同一层，标题换成「试看结束」、多一行说明，未登录时
+    // 多一个「登录」胶囊（同取流失败层的登录入口，#867）。
+    property <bool> preview-ended: Player.preview-end != 0;
+    property <bool> end-visible: (Player.end-screen || root.preview-ended) && Player.ended && Player.phase == PlayerPhase.ready && !Player.live && !Player.pip;
     Rectangle {
         width: root.width;
         height: root.height;
@@ -833,15 +861,48 @@ export component VideoPlayer inherits Rectangle {
             spacing: 12px;
             padding: 24px;
             Text {
-                text: "已播放结束";
+                text: root.preview-ended ? "试看结束" : "已播放结束";
                 color: Design.on-image;
                 font-size: Type.section.size;
                 font-weight: Type.section.weight;
                 horizontal-alignment: center;
             }
 
+            if root.preview-ended: Text {
+                text: Player.preview-end == 1 ? "登录后观看完整内容（部分内容还需大会员或购买）" : "观看完整内容需要开通大会员或购买";
+                color: Design.on-image;
+                font-size: Type.body.size;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+
             HorizontalLayout {
                 alignment: center;
+                spacing: 12px;
+                if Player.preview-end == 1: Rectangle {
+                    width: preview-login-label.preferred-width + 32px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: preview-login-touch.pressed ? #ffffff33 : preview-login-touch.has-hover ? #ffffff22 : Design.player-overlay-fill;
+                    border-width: 1px;
+                    border-color: Design.player-overlay-edge;
+                    preview-login-label := Text {
+                        text: "登录";
+                        color: Design.on-image;
+                        font-size: Type.body.size;
+                        font-weight: 500;
+                    }
+
+                    preview-login-touch := TouchArea {
+                        y: (parent.height - self.height) / 2;
+                        height: Theme.touch ? 48px : parent.height;
+                        enabled: root.end-visible;
+                        clicked => {
+                            Player.login(Design.compact(Design.viewport-width));
+                        }
+                    }
+                }
+
                 Rectangle {
                     width: replay-label.preferred-width + 18px + 6px + 32px;
                     height: 36px;

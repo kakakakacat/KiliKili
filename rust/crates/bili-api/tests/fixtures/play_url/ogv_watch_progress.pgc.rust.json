@@ -130,6 +130,7 @@
   "durl": null,
   "format": "hdflv2",
   "from": null,
+  "is_preview": false,
   "language": {
     "items": [
       {

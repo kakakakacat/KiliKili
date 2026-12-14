@@ -58,10 +58,11 @@ use bili_core::live_subtitle::FlvAttempt;
 use bili_core::media_select::VideoCodec;
 use bili_core::play_plan::{self, PlayPlan, PlayPrefs};
 use bili_domain::play_failure::PlayFailure;
+use bili_domain::play_preview::{self, EndScreen, PreviewEndPrompt};
 use bili_domain::playback_speed;
 use bili_domain::player::{
-    self as player_rules, EndOutcome, Lifecycle, MediaSource, PlaybackEvent, PlaybackState,
-    PlayerCommand, PlayerEventSink, PlayerFailureKind, PlayerPort,
+    EndOutcome, Lifecycle, MediaSource, PlaybackEvent, PlaybackState, PlayerCommand,
+    PlayerEventSink, PlayerFailureKind, PlayerPort,
 };
 use bili_domain::player_upscale::{self, UpscaleLevel, UpscalePlan};
 use bili_domain::playurl::PlayUrl;
@@ -139,6 +140,8 @@ struct Core {
     /// 这一次播完后的去向（#864）：`play_all::on_ended` 处理完才知道；离开
     /// 「已播完」复位为 `None`。
     end_outcome: Option<EndOutcome>,
+    /// 这次取流时取流槽位有没有登录（#882，试看结束的提示用）。
+    play_logged_in: bool,
     /// 直播模式（#566）：地址由 [`crate::live_room`] 选好直接给，没有 `plan`、
     /// 不能拖动、不变速、不开空降助手、不报播完。
     live: bool,
@@ -444,6 +447,7 @@ pub fn install(
             ended_notified: false,
             last_state: PlaybackState::Idle,
             end_outcome: None,
+            play_logged_in: false,
             live: false,
             live_cc: None,
             live_cc_enabled: false,
@@ -778,13 +782,11 @@ pub fn end_outcome(outcome: EndOutcome) {
             return;
         }
         c.end_outcome = Some(outcome);
+        let (ended, preview_end) = end_screen(c);
         if let Some(app) = ui(c) {
-            app.global::<Player>()
-                .set_end_screen(player_rules::shows_end_screen(
-                    c.last_state,
-                    c.live,
-                    c.end_outcome,
-                ));
+            let p = app.global::<Player>();
+            p.set_end_screen(ended);
+            p.set_preview_end(preview_end);
         }
     });
 }
@@ -1107,6 +1109,13 @@ fn fetched(request: u64, result: Result<fetch::Fetched, fetch::FetchError>) {
                     online_subtitle::open(&c.rt, c.session.clone(), bvid.clone(), fetched.cid);
                 }
                 c.playing_cid = fetched.cid;
+                c.play_logged_in = fetched.play_logged_in;
+                // 「试看」角标（#882），判定在 `bili_domain::play_preview`。
+                p.set_preview(play_preview::shows_badge(
+                    fetched.play.is_preview,
+                    c.live,
+                    c.local.is_some(),
+                ));
                 c.play = Some(fetched.play);
                 show_plan(c, &plan);
                 let source = plan.source.clone();
@@ -1404,6 +1413,26 @@ fn dispatch(c: &mut Core, command: PlayerCommand) {
     }
 }
 
+/// 播放区的结束态（#864「已播放结束」/ #882「试看结束」）：判定在
+/// `bili_domain::play_preview::end_screen`，这里只换成界面的两个属性——
+/// `end-screen` 与 `preview-end`（0 不显示，1 引导登录，2 提示大会员 / 购买）。
+/// 用的是 `c.last_state`，调用前先把它更新到最新快照。
+fn end_screen(c: &Core) -> (bool, i32) {
+    let preview = c.local.is_none() && c.play.as_ref().is_some_and(|p| p.is_preview);
+    match play_preview::end_screen(
+        c.last_state,
+        c.live,
+        c.end_outcome,
+        preview,
+        c.play_logged_in,
+    ) {
+        EndScreen::None => (false, 0),
+        EndScreen::Ended => (true, 0),
+        EndScreen::PreviewEnded(PreviewEndPrompt::Login) => (false, 1),
+        EndScreen::PreviewEnded(PreviewEndPrompt::VipOrPurchase) => (false, 2),
+    }
+}
+
 fn stop_playback(c: &mut Core) {
     // 停播之后的快照会被丢掉（`plan` 已清），这里自己停掉连续重画。
     c.set_interp_playing(false);
@@ -1429,6 +1458,8 @@ fn stop_playback(c: &mut Core) {
     if let Some(app) = ui(c) {
         let p = app.global::<Player>();
         p.set_end_screen(false);
+        p.set_preview(false);
+        p.set_preview_end(0);
         p.set_live_caption(SharedString::new());
         p.set_subtitles(ModelRc::default());
         p.set_subtitle_index(0);
@@ -2135,11 +2166,9 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             if s.state != PlaybackState::Ended {
                 c.end_outcome = None;
             }
-            p.set_end_screen(player_rules::shows_end_screen(
-                s.state,
-                c.live,
-                c.end_outcome,
-            ));
+            let (ended, preview_end) = end_screen(c);
+            p.set_end_screen(ended);
+            p.set_preview_end(preview_end);
             let progress = if c.duration_ms > 0 {
                 (c.position_ms as f64 / c.duration_ms as f64) as f32
             } else {

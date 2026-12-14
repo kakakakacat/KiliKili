@@ -24,10 +24,16 @@
 //! 空的——番剧从来不跳片头，也不显示跳过按钮。两种写法在这里归一成
 //! [`ClipKind`]。
 //!
+//! **试看**（#882）的信号同样散在几处：`is_preview`（流本体或外层）、外层
+//! `play_check.play_detail`、清晰度描述里的「试看」。这里只把它们原样
+//! 搬给 [`bili_domain::play_preview::is_preview`]，结论落在
+//! `PlayUrl::is_preview`；外层信号只会把它置真，不会把流本体的结论改回假。
+//!
 //! DTO 一律 `Option` + `#[serde(default)]`，理由同 [`crate::video_detail`]：
 //! 少一个字段不该让整次取流失败。
 
 use bili_domain::error::{DomainError, ErrorKind};
+use bili_domain::play_preview::PreviewSignals;
 use bili_domain::playurl::{
     ClipInfo, ClipKind, Dash, Durl, LanguageItem, LanguageOptions, MediaStream, PlayFormat,
     PlayUrl, SegmentBase, Volume,
@@ -117,6 +123,10 @@ struct PlayViewDto {
     video_extra: Option<VideoExtraDto>,
     arc: Option<ArcDto>,
     not_playable_reason: Option<ReasonDto>,
+    /// 试看信号（#882），见模块文档。
+    #[serde(deserialize_with = "opt_flag")]
+    is_preview: Option<bool>,
+    play_check: Option<PlayCheckDto>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -145,6 +155,7 @@ impl PlayViewDto {
     fn into_outcome(self) -> Result<Outcome, DomainError> {
         if let Some(info) = self.video_info {
             let mut play = info.into_domain();
+            play.is_preview |= outer_preview(self.is_preview, self.play_check.as_ref());
             if let Some(p) = self.watch_progress {
                 // 基线：外层进度覆盖流里的 last_play_time，取值走同一个
                 // 归一（null / 非正数 → 0）。
@@ -196,11 +207,16 @@ impl PlayViewDto {
 struct PgcFallbackDto {
     video_info: Option<PlayUrlDto>,
     play_view_business_info: Option<BusinessInfoDto>,
+    /// 试看信号（#882），见模块文档。
+    #[serde(deserialize_with = "opt_flag")]
+    is_preview: Option<bool>,
+    play_check: Option<PlayCheckDto>,
 }
 
 impl PgcFallbackDto {
     fn into_domain(self) -> PlayUrl {
         let mut play = self.video_info.unwrap_or_default().into_domain();
+        play.is_preview |= outer_preview(self.is_preview, self.play_check.as_ref());
         play.last_play_time = normalize_progress(
             self.play_view_business_info
                 .and_then(BusinessInfoDto::watch_progress),
@@ -273,10 +289,23 @@ struct PlayUrlDto {
     cur_language: Option<String>,
     language: Option<LanguageDto>,
     clip_info_list: Option<Vec<ClipDto>>,
+    /// 试看信号（#882）。UGC / PUGV 降级的外层就是这一层，所以
+    /// `play_check` 也在这里收一份。
+    #[serde(deserialize_with = "opt_flag")]
+    is_preview: Option<bool>,
+    play_check: Option<PlayCheckDto>,
 }
 
 impl PlayUrlDto {
     fn into_domain(self) -> PlayUrl {
+        let is_preview = bili_domain::play_preview::is_preview(PreviewSignals {
+            is_preview: self.is_preview,
+            play_detail: self
+                .play_check
+                .as_ref()
+                .and_then(|c| c.play_detail.as_deref()),
+            accept_description: self.accept_description.as_deref().unwrap_or_default(),
+        });
         PlayUrl {
             from: self.from,
             result: self.result,
@@ -305,8 +334,44 @@ impl PlayUrlDto {
             clip_info_list: self
                 .clip_info_list
                 .map(|v| v.into_iter().map(ClipDto::into_domain).collect()),
+            is_preview,
         }
     }
+}
+
+/// 播放校验（#882）：`play_detail` 为 `PLAY_PREVIEW` 即试看。
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct PlayCheckDto {
+    play_detail: Option<String>,
+}
+
+/// 外层（`video_info` 之外）的试看信号。
+fn outer_preview(is_preview: Option<bool>, play_check: Option<&PlayCheckDto>) -> bool {
+    bili_domain::play_preview::is_preview(PreviewSignals {
+        is_preview,
+        play_detail: play_check.and_then(|c| c.play_detail.as_deref()),
+        accept_description: &[],
+    })
+}
+
+/// `is_preview` 这类开关：接口有时发 0/1，有时发 true/false，偶尔是串；
+/// 认不出的形状当没给，不让整次取流失败。
+fn opt_flag<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(match value {
+        Some(serde_json::Value::Bool(b)) => Some(b),
+        Some(serde_json::Value::Number(n)) => n.as_i64().map(|v| v != 0),
+        Some(serde_json::Value::String(s)) => match s.trim() {
+            "1" | "true" => Some(true),
+            "0" | "false" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 /// 进度归一。基线 `PlayUrlModel.lastPlayTime` 的 setter：null 与非正数
@@ -872,6 +937,48 @@ mod tests {
         assert_eq!(items[1].title.as_deref(), Some("国语AI"));
         assert!(items[1].is_ai);
         assert_eq!(items[2].lang.as_deref(), Some("ja"));
+    }
+
+    // ── 试看（#882）────────────────────────────────────────────────
+
+    #[test]
+    fn whole_stream_is_not_preview() {
+        let body = r#"{"code":0,"data":{"video_info":{"quality":80,
+            "accept_description":["高清 1080P"]},
+            "play_check":{"play_detail":"PLAY_WHOLE"}}}"#;
+        let play = ready(parse(body, VideoType::Pgc, false).expect("应当解析成功"));
+        assert!(!play.is_preview);
+    }
+
+    #[test]
+    fn playview_outer_play_check_marks_preview() {
+        let body = r#"{"code":0,"data":{"video_info":{"quality":32,
+            "durl":[{"order":1,"length":360000,"url":"https://cdn.invalid/p.mp4"}]},
+            "play_check":{"play_detail":"PLAY_PREVIEW"}}}"#;
+        let play = ready(parse(body, VideoType::Pgc, false).expect("应当解析成功"));
+        assert!(play.is_preview);
+    }
+
+    #[test]
+    fn is_preview_flag_in_video_info_or_outer() {
+        // 流本体里的整数 1。
+        let body = r#"{"code":0,"data":{"video_info":{"quality":32,"is_preview":1}}}"#;
+        assert!(ready(parse(body, VideoType::Pgc, false).expect("应当解析")).is_preview);
+        // 降级接口外层的布尔，信封是 `result`。
+        let body = r#"{"code":0,"result":{"is_preview":true,"video_info":{"quality":32}}}"#;
+        assert!(ready(parse(body, VideoType::Pgc, true).expect("应当解析")).is_preview);
+        // 0 与认不出的形状都不算试看，也不让取流失败。
+        let body = r#"{"code":0,"data":{"video_info":{"quality":32,"is_preview":0}}}"#;
+        assert!(!ready(parse(body, VideoType::Pgc, false).expect("应当解析")).is_preview);
+        let body = r#"{"code":0,"data":{"video_info":{"quality":32,"is_preview":{"x":1}}}}"#;
+        assert!(!ready(parse(body, VideoType::Pgc, false).expect("应当解析")).is_preview);
+    }
+
+    #[test]
+    fn baseline_accept_description_preview_on_ugc() {
+        // 基线：专属视频的清晰度描述含「试看」。
+        let body = r#"{"code":0,"data":{"quality":64,"accept_description":["试看 720P"]}}"#;
+        assert!(ready(parse(body, VideoType::Ugc, false).expect("应当解析")).is_preview);
     }
 
     #[test]

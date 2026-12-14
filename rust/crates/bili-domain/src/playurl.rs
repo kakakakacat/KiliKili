@@ -58,6 +58,9 @@ pub struct PlayUrl {
     pub language: Option<LanguageOptions>,
     /// 片头片尾等可跳过片段（PGC）。
     pub clip_info_list: Option<Vec<ClipInfo>>,
+    /// 这次给的是不是试看片段（#882）。解析时按
+    /// [`crate::play_preview::is_preview`] 定下来，宿主不再认原始字段。
+    pub is_preview: bool,
 }
 
 /// 可选清晰度的描述。

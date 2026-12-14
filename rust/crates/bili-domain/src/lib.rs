@@ -58,6 +58,7 @@ pub mod pgc_index;
 pub mod play_failure;
 pub mod play_preview;
 pub mod play_queue;
+pub mod play_resume;
 pub mod playback_speed;
 pub mod player;
 pub mod player_gesture;

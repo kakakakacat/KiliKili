@@ -600,6 +600,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     app.run()?;
+    player::save_progress();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     window::save();
     // 运行时里可能还有在飞的封面下载；不等它们，直接丢。

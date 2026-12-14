@@ -62,6 +62,7 @@ mod render_thread;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 #[path = "render_thread_desktop.rs"]
 mod render_thread;
+pub(crate) mod resume;
 pub mod shutdown;
 mod steps;
 mod sys;
@@ -148,8 +149,10 @@ struct Core {
     debug_pause_at: Option<u64>,
     /// 调试（`KK_PLAY_SWITCH=n`）：播到 4 秒时切到清晰度菜单的第 n 项一次。
     debug_switch: Option<usize>,
-    /// 这次取流回来后从哪里起播（毫秒；从观看记录续播，#422）。`None` 从头。
+    /// 这次取流回来后从哪里起播（毫秒）。未指定时查本机和取流进度。
     start_ms: Option<u64>,
+    progress_key: Option<String>,
+    suggest_part: bool,
     /// 这一次播完已经通知过（#433 播完换下一集）；离开「已播完」再复位。
     ended_notified: bool,
     /// 最近一次快照的播放状态（#864 判断「已播放结束」用）。
@@ -464,6 +467,8 @@ pub fn install(
             debug_pause_at: None,
             debug_switch: None,
             start_ms: None,
+            progress_key: None,
+            suggest_part: false,
             ended_notified: false,
             last_state: PlaybackState::Idle,
             end_outcome: None,
@@ -493,7 +498,7 @@ pub fn install(
     });
 
     let p = app.global::<Player>();
-    p.on_open(|bvid, cid| open(bvid.to_string(), i64::from(cid), None));
+    p.on_open(|bvid, cid| open(bvid.to_string(), i64::from(cid), None, false));
     p.on_retry(|| {
         // 直播的「重试」是重新取流（基线底栏的刷新同 `queryLiveUrl`）。
         if with_core(|c| c.live) == Some(true) {
@@ -502,7 +507,7 @@ pub fn install(
             // 离线播放：按当前这条重开（#652）。
             crate::download::play::reopen();
         } else if let Some(Some((bvid, cid))) = with_core(|c| c.target.clone()) {
-            open(bvid, cid, None);
+            open(bvid, cid, None, false);
         }
     });
     p.on_live_refresh(crate::live_room::refresh);
@@ -766,12 +771,12 @@ pub fn note_detail(bvid: &str, ep_id: Option<i64>, upower_exclusive: Option<bool
 
 /// 别的页面（详情页，#373）开始播一条视频。`cid <= 0` 取第一 P。
 pub fn play(bvid: &str, cid: i64) {
-    open(bvid.to_owned(), cid, None);
+    open(bvid.to_owned(), cid, None, false);
 }
 
 /// 同 [`play`]，但从 `start_ms` 起播（观看记录续播，#422）。
-pub fn play_at(bvid: &str, cid: i64, start_ms: Option<u64>) {
-    open(bvid.to_owned(), cid, start_ms);
+pub fn play_at(bvid: &str, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
+    open(bvid.to_owned(), cid, start_ms, suggest_part);
 }
 
 /// 离线播放（#652）：直接播本地文件，不取流。弹幕、空降助手由调用方在这之后
@@ -779,9 +784,9 @@ pub fn play_at(bvid: &str, cid: i64, start_ms: Option<u64>) {
 pub fn play_local(src: LocalSource) {
     with_core(|c| {
         c.request += 1;
+        stop_playback(c);
         c.target = None;
         c.start_ms = None;
-        stop_playback(c);
         c.live = false;
         apply_speed(c);
         if let Some(app) = ui(c) {
@@ -901,6 +906,10 @@ pub fn stop() {
     close();
 }
 
+pub fn save_progress() {
+    with_core(|c| resume::save(c));
+}
+
 /// 投屏要的：在播的视频、分 P 与清晰度，以及选 CDN 的偏好（#391）。
 pub struct CastTarget {
     pub bvid: String,
@@ -972,6 +981,9 @@ pub fn set_background(background: bool) {
         if c.player.is_none() {
             return;
         }
+        if background {
+            resume::save(c);
+        }
         let lifecycle = if background {
             Lifecycle::Background
         } else {
@@ -1038,9 +1050,9 @@ pub fn is_playing() -> bool {
 pub fn begin_live() {
     with_core(|c| {
         c.request += 1;
+        stop_playback(c);
         c.target = None;
         c.start_ms = None;
-        stop_playback(c);
         c.live = true;
         c.live_cc_enabled = false;
         apply_speed(c);
@@ -1095,7 +1107,7 @@ pub fn quality_settings_changed() {
     with_core(|c| c.manual_quality = None);
 }
 
-fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
+fn open(bvid: String, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
     let job = with_core(|c| {
         c.request += 1;
         // 播放偏好每次打开时按设置读（#617）；桌面恒按 Wi-Fi（基线桌面在
@@ -1111,9 +1123,11 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>) {
             .as_ref()
             .filter(|h| h.bvid == bvid)
             .map_or((None, None), |h| (h.ep_id, h.upower_exclusive));
+        stop_playback(c);
         c.target = Some((bvid.clone(), cid));
         c.start_ms = start_ms;
-        stop_playback(c);
+        c.progress_key = resume::account_key(c);
+        c.suggest_part = suggest_part;
         c.live = false;
         apply_speed(c);
         if let Some(app) = ui(c) {
@@ -1185,11 +1199,11 @@ fn fetched(request: u64, result: Result<fetch::Fetched, fetch::FetchError>) {
                     c.local.is_some(),
                 ));
                 p.set_preview_charge(c.preview_reason == Some(PreviewReason::Charge));
+                let start_ms = resume::start(c, fetched.cid, &fetched.play);
                 c.play = Some(fetched.play);
                 show_plan(c, &plan);
                 let source = plan.source.clone();
                 c.plan = Some(plan);
-                let start_ms = c.start_ms.take();
                 start_new(c, source, start_ms);
             }
             Err(e) => fail(c, format!("选流失败：{e}")),
@@ -1570,11 +1584,14 @@ pub fn logged_in() {
     .flatten();
     if let Some((bvid, cid)) = target {
         eprintln!("[player] 登录成功，重新取流 {bvid}");
-        open(bvid, cid, None);
+        open(bvid, cid, None, false);
     }
 }
 
 fn stop_playback(c: &mut Core) {
+    resume::save(c);
+    c.progress_key = None;
+    c.suggest_part = false;
     // 停播之后的快照会被丢掉（`plan` 已清），这里自己停掉连续重画。
     c.set_interp_playing(false);
     c.pending_open = None;
@@ -1595,6 +1612,7 @@ fn stop_playback(c: &mut Core) {
     c.duration_ms = 0;
     // 停播后的快照被丢掉，「已播放结束」（#864）在这里收起。
     c.last_state = PlaybackState::Idle;
+    c.ended_notified = false;
     c.end_outcome = None;
     c.preview_reason = None;
     if let Some(app) = ui(c) {
@@ -1619,8 +1637,8 @@ fn stop_playback(c: &mut Core) {
 fn close() {
     with_core(|c| {
         c.request += 1;
-        c.target = None;
         stop_playback(c);
+        c.target = None;
         c.live = false;
         c.pipe.surface_size = (0, 0);
         #[cfg(any(unix, windows))]
@@ -2281,6 +2299,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             } else if s.state == PlaybackState::Ended {
                 if !c.ended_notified {
                     c.ended_notified = true;
+                    resume::save(c);
                     slint::Timer::single_shot(std::time::Duration::ZERO, crate::play_all::on_ended);
                 }
             } else if s.state != PlaybackState::Idle {

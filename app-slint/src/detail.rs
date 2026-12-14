@@ -886,11 +886,10 @@ fn show(entry: &Entry) {
         );
         if s.playing.as_ref() != Some(&target) {
             s.playing = Some(target.clone());
-            let start_ms = resume
-                .and_then(|r| r.start_ms)
-                .and_then(|ms| u64::try_from(ms).ok())
-                .filter(|&ms| ms > 0);
-            Some((target, start_ms))
+            let start_ms = resume.and_then(|r| {
+                bili_domain::play_resume::explicit_start(r.cid, target.1, r.start_ms)
+            });
+            Some((target, start_ms, resume.is_none()))
         } else {
             None
         }
@@ -925,9 +924,9 @@ fn show(entry: &Entry) {
             reply_tab,
         );
     }
-    if let Some(((bvid, cid), start_ms)) = start {
+    if let Some(((bvid, cid), start_ms, suggest_part)) = start {
         eprintln!("[detail] 开播 {bvid} cid={cid} 起播 {start_ms:?}ms");
-        crate::player::play_at(&bvid, cid, start_ms);
+        crate::player::play_at(&bvid, cid, start_ms, suggest_part);
     }
     crate::episodes::schedule();
 }
@@ -1291,6 +1290,30 @@ pub fn download_target() -> Option<(Arc<VideoDetail>, Option<i64>, i64)> {
     .flatten()
 }
 
+/// 原版只提示上次观看的分 P，不替用户切换当前分 P。
+pub fn suggest_part(
+    progress: &bili_domain::play_resume::Progress,
+    bvid: &str,
+    cid: i64,
+    last: Option<i64>,
+) {
+    with_state(|s| {
+        let entry = s
+            .cache
+            .iter()
+            .find(|e| e.bvid == bvid && s.current == bvid)?;
+        let parts: Vec<_> = entry.detail.parts.iter().map(|p| p.cid).collect();
+        let index = progress.suggested_part(bvid, cid, last, &parts)?;
+        let app = s.window.upgrade()?;
+        crate::toast::show(
+            &app,
+            &format!("上次看到第 {} P，可在选集中继续播放", index + 1),
+            true,
+        );
+        Some(())
+    });
+}
+
 /// 从头重播当前这一条（单个循环、列表循环但没有列表，#433）。
 pub fn replay() {
     if crate::download::play::active() {
@@ -1299,7 +1322,7 @@ pub fn replay() {
     }
     let target = with_state(|s| s.playing.clone()).flatten();
     if let Some((bvid, cid)) = target {
-        crate::player::play(&bvid, cid);
+        crate::player::play_at(&bvid, cid, Some(0), false);
     }
 }
 

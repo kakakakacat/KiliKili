@@ -919,6 +919,10 @@ fn delete(which: Which, ids: Vec<String>) {
     let Some((rt, session)) = with_state(|s| (s.rt.clone(), s.session.clone())) else {
         return;
     };
+    let mid = session
+        .credentials()
+        .history_account()
+        .and_then(|a| a.mid());
     let joined = ids.join(",");
     rt.spawn(async move {
         let result = match write_context(&session) {
@@ -930,7 +934,7 @@ fn delete(which: Which, ids: Vec<String>) {
         };
         let _ = slint::invoke_from_event_loop(move || match result {
             Ok(()) => {
-                removed(which, &ids);
+                removed(which, &ids, mid);
                 toast("已删除");
             }
             Err(e) => toast(e.detail()),
@@ -938,9 +942,16 @@ fn delete(which: Which, ids: Vec<String>) {
     });
 }
 
-fn removed(which: Which, ids: &[String]) {
+fn removed(which: Which, ids: &[String], mid: Option<i64>) {
     let reload = with_state(|s| {
         let ids: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let videos: Vec<_> = list(s, which)
+            .into_iter()
+            .flat_map(|l| &l.items)
+            .filter(|item| ids.contains(item.del_id().as_str()))
+            .filter_map(|item| item.history.bvid.clone())
+            .collect();
+        crate::player::resume::forget(&s.store, mid, Some(&videos));
         let Some(l) = list_mut(s, which) else {
             return false;
         };
@@ -1087,6 +1098,10 @@ fn clear() {
     let Some((rt, session)) = with_state(|s| (s.rt.clone(), s.session.clone())) else {
         return;
     };
+    let mid = session
+        .credentials()
+        .history_account()
+        .and_then(|a| a.mid());
     rt.spawn(async move {
         let result = match write_context(&session) {
             Ok(ctx) => {
@@ -1098,6 +1113,7 @@ fn clear() {
         let _ = slint::invoke_from_event_loop(move || match result {
             Ok(()) => {
                 with_state(|s| {
+                    crate::player::resume::forget(&s.store, mid, None);
                     for l in &mut s.tabs {
                         l.generation += 1;
                         l.items.clear();

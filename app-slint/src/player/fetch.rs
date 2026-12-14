@@ -21,6 +21,20 @@ pub struct Fetched {
     /// 取流槽位有没有登录（#882）：试看结束时据此引导登录还是提示大会员 /
     /// 购买。记的是**这次取流**用的账号，播放中途登录不改变这次的结论。
     pub play_logged_in: bool,
+    /// 稿件详情的 `is_upower_exclusive`（#888，试看原因用）：详情页登记的，
+    /// 或这里自己取详情时拿到的。
+    pub upower_exclusive: Option<bool>,
+    /// 取流带了番剧 / 影视分集 id（#867 / #888）：这条按番剧算，不是充电专属。
+    pub pgc_episode: bool,
+}
+
+/// 详情页登记的取流线索（见 `player::note_detail`）。
+#[derive(Clone, Copy, Default)]
+pub struct Hint {
+    /// 番剧 / 影视分集 id（#867）。
+    pub ep_id: Option<i64>,
+    /// 是否充电专属（#888）。
+    pub upower_exclusive: Option<bool>,
 }
 
 /// 取流失败：`message` 是诊断用的原文（哪一步、哪个接口、业务码），进日志；
@@ -41,14 +55,14 @@ impl FetchError {
 
 /// `cid <= 0` 表示没给分 P，取详情拿第一 P 的 cid（详情页汇合后由详情页给）。
 /// `p1080`：设置「免登录1080P」（基线 `Pref.p1080`）。
-/// `ep_id`：详情的 `redirect_url` 指向番剧 / 影视某一集时那一集的 id（#867，
+/// `hint.ep_id`：详情的 `redirect_url` 指向番剧 / 影视某一集时那一集的 id（#867，
 /// 见 `bili_domain::play_failure::redirect_ep_id`）；带上后 UGC 接口拒绝时
 /// `fetch_play_url` 会改按 PGC 再取一次。
 pub async fn fetch(
     session: &Session,
     bvid: &str,
     cid: i64,
-    ep_id: Option<i64>,
+    hint: Hint,
     p1080: bool,
 ) -> Result<Fetched, FetchError> {
     let anon = session.get().await;
@@ -79,8 +93,12 @@ pub async fn fetch(
         }
     };
 
-    let (cid, title, ep_id) = if cid > 0 {
-        (cid, String::new(), ep_id)
+    let Hint {
+        ep_id,
+        upower_exclusive,
+    } = hint;
+    let (cid, title, ep_id, upower_exclusive) = if cid > 0 {
+        (cid, String::new(), ep_id, upower_exclusive)
     } else {
         let detail = bili_api::client::fetch_video_detail(&transport, &ctx, bvid, key, wts)
             .await
@@ -93,7 +111,13 @@ pub async fn fetch(
             .cid
             .ok_or_else(|| FetchError::other("详情里没有 cid"))?;
         let ep_id = ep_id.or_else(|| play_failure::redirect_ep_id(detail.redirect_url.as_deref()));
-        (cid, detail.title.unwrap_or_default(), ep_id)
+        let upower_exclusive = upower_exclusive.or(detail.is_upower_exclusive);
+        (
+            cid,
+            detail.title.unwrap_or_default(),
+            ep_id,
+            upower_exclusive,
+        )
     };
 
     let params = PlayUrlParams {
@@ -129,5 +153,7 @@ pub async fn fetch(
         cid,
         play,
         play_logged_in,
+        upower_exclusive,
+        pgc_episode: ep_id.is_some(),
     })
 }

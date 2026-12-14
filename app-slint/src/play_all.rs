@@ -31,6 +31,7 @@ use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::display_format;
 use bili_domain::error::DomainError;
+use bili_domain::play_preview::{self, AfterEnd};
 use bili_domain::play_queue::{self, MediaListAnchor, MediaListLoad, PlayRepeat};
 use bili_domain::player::EndOutcome;
 use bili_domain::user::{MediaList, MediaListItem};
@@ -647,15 +648,16 @@ fn continue_after_end() -> bool {
     if crate::player::shutdown::on_ended() {
         return false;
     }
-    let repeat = repeat();
-    if repeat == PlayRepeat::SingleCycle {
-        crate::detail::replay();
-        return true;
+    // 去向判定在 `bili_domain::play_preview::after_end`：试看片段播完一律
+    // 停住（#888），停在「试看结束」层，不重播也不换下一条。
+    match play_preview::after_end(repeat(), crate::player::playing_preview()) {
+        AfterEnd::Stop => false,
+        AfterEnd::Replay => {
+            crate::detail::replay();
+            true
+        }
+        AfterEnd::Advance => crate::episodes::advance(false),
     }
-    if !repeat.advances_on_end() {
-        return false;
-    }
-    crate::episodes::advance(false)
 }
 
 /// 调试（`KK_NAV`）：`=later`、`=fav`（当前收藏夹详情）、`-more`、`-reverse`、

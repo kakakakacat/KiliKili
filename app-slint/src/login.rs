@@ -479,6 +479,8 @@ fn finish_account(account: Account) {
     activate_buvid(&session, mid);
     refresh_user(true);
     crate::mine::account_changed();
+    // 从播放区（结束层 / 错误层）点的登录：对当前视频自动重新取流（#888）。
+    crate::player::logged_in();
 }
 
 /// 激活刚登录账号的 buvid（基线 `Request.buvidActive`，`Accounts.set` 里对

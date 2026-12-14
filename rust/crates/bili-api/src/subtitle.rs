@@ -25,6 +25,13 @@ pub(crate) const SUBTITLE_HEADERS: [(&str, &str); 3] = [
     ("x-bili-aurora-zone", "sh001"),
 ];
 
+/// 同一次播放信息请求还带上次观看的分 P，避免为续播提示重复发请求。
+#[derive(Debug)]
+pub struct OnlineTracks {
+    pub tracks: Vec<LocalSubtitle>,
+    pub last_play_cid: Option<i64>,
+}
+
 /// 在线播放的字幕轨（#822，基线 `VideoDetailController._queryPlayInfo`）。
 ///
 /// 播放信息（`play_ctx`，基线固定主账号）给了非空列表就用它、按基线排序；
@@ -45,7 +52,7 @@ pub async fn fetch_tracks<T: HttpTransport>(
     mixin_key: &str,
     wts: i64,
     main_logged_in: bool,
-) -> Result<Vec<LocalSubtitle>, DomainError> {
+) -> Result<OnlineTracks, DomainError> {
     let target = PlayInfoTarget {
         video: VideoRef {
             aid: None,
@@ -57,6 +64,10 @@ pub async fn fetch_tracks<T: HttpTransport>(
     };
     let play =
         crate::video_page::fetch_play_info(transport, play_ctx, &target, mixin_key, wts).await?;
+    let result = |tracks| OnlineTracks {
+        tracks,
+        last_play_cid: play.last_play_cid,
+    };
     let list = play.subtitles.unwrap_or_default();
     if !list.is_empty() {
         let mut out: Vec<LocalSubtitle> = list
@@ -72,17 +83,19 @@ pub async fn fetch_tracks<T: HttpTransport>(
             })
             .collect();
         sort_subtitles(&mut out);
-        return Ok(out);
+        return Ok(result(out));
     }
     if main_logged_in {
-        return Ok(Vec::new());
+        return Ok(result(Vec::new()));
     }
     let Some(aid) = bili_protocol::bvid::bv_to_av(bvid) else {
-        return Ok(Vec::new());
+        return Ok(result(Vec::new()));
     };
     // `DmView` 解出来时已按基线排好（`dm_view::parse_subtitles`）。
     let list = crate::grpc_danmaku::fetch_subtitles(transport, dm_ctx, aid, cid).await?;
-    Ok(list.iter().map(LocalSubtitle::from_dm_view).collect())
+    Ok(result(
+        list.iter().map(LocalSubtitle::from_dm_view).collect(),
+    ))
 }
 
 /// 取一条字幕的 JSON 并转成 WebVTT，交给播放器（基线 `VideoHttp.getSubtitles`

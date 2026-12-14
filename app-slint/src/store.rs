@@ -370,6 +370,35 @@ mod tests {
     }
 
     #[test]
+    fn online_progress_survives_reopen_and_deletion_is_scoped() {
+        use crate::player::resume;
+        use bili_domain::play_resume::Progress;
+
+        let path = temp("online-progress.json");
+        let store = Store::with_data(Some(path.clone()), Map::new());
+        let mut progress = Progress::default();
+        progress.save("a", 1, 200_000, None, false);
+        progress.save("b", 2, 4000, None, false);
+        for mid in [None, Some(42)] {
+            store.set(&resume::key(mid), &progress);
+        }
+        let reopened = Store::with_data(Some(path.clone()), load(&path));
+        let read = |mid, bvid, cid| {
+            reopened
+                .get::<Progress>(&resume::key(mid))?
+                .start(bvid, cid, None, None, 0, None)
+        };
+        assert_eq!(read(Some(42), "a", 1), Some(200_000));
+        resume::forget(&reopened, Some(42), Some(&["a".to_owned()]));
+        assert_eq!(read(Some(42), "a", 1), None);
+        assert_eq!(read(Some(42), "b", 2), Some(4000));
+        resume::forget(&reopened, Some(42), None);
+        assert_eq!(read(Some(42), "b", 2), None);
+        assert_eq!(read(None, "a", 1), Some(200_000));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn a_broken_file_is_set_aside_not_fatal() {
         let path = temp("broken.json");
         std::fs::write(&path, "{not json").expect("write");

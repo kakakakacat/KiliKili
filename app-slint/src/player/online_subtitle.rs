@@ -15,6 +15,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use bili_api::http::TransportConfig;
+use bili_api::subtitle::OnlineTracks;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::download_update::LocalSubtitle;
 
@@ -79,11 +80,7 @@ pub fn open(rt: &tokio::runtime::Handle, session: Arc<Session>, bvid: String, ci
     });
 }
 
-async fn fetch_tracks(
-    session: &Session,
-    bvid: &str,
-    cid: i64,
-) -> Result<Vec<LocalSubtitle>, String> {
+async fn fetch_tracks(session: &Session, bvid: &str, cid: i64) -> Result<OnlineTracks, String> {
     let anon = session.get().await;
     let mixin_key = anon
         .mixin_key
@@ -111,9 +108,13 @@ async fn fetch_tracks(
     .map_err(|e| e.to_string())
 }
 
-fn loaded(generation: u64, result: Result<Vec<LocalSubtitle>, String>) {
+fn loaded(generation: u64, result: Result<OnlineTracks, String>) {
+    if STATE.with_borrow(|s| s.generation != generation) {
+        return;
+    }
+    super::resume::suggest(result.as_ref().ok().and_then(|r| r.last_play_cid));
     let tracks = match result {
-        Ok(t) => t,
+        Ok(t) => t.tracks,
         Err(e) => {
             // 基线播放信息失败时什么都不做；这里只记一行，不打扰。
             eprintln!("[subtitle] 取字幕列表失败：{e}");
@@ -121,7 +122,7 @@ fn loaded(generation: u64, result: Result<Vec<LocalSubtitle>, String>) {
         }
     };
     let has_tracks = STATE.with_borrow_mut(|s| {
-        if s.generation != generation || tracks.is_empty() {
+        if tracks.is_empty() {
             return false;
         }
         s.tracks = tracks;

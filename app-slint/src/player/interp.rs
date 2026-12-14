@@ -12,7 +12,8 @@
 //!
 //! 设置是「关闭」且 mpv 上没有残留的 `audio-delay` 时整个模块不参与出帧，
 //! 走原来的「有新帧才画」（[`InterpHost::engaged`]）：插帧要求每个 vsync 都
-//! 重画，关着的人不该为它多耗电。
+//! 重画，关着的人不该为它多耗电。开着但当前在直通（回退、温控、片源已够快）
+//! 时同样只在有新帧时画（[`InterpHost::paces_every_vsync`]，#890）。
 
 use std::ffi::{CStr, c_void};
 use std::time::{Duration, Instant};
@@ -104,15 +105,26 @@ impl InterpHost {
         self.setting() != Setting::Off || self.applied_delay_us != 0
     }
 
-    /// 要不要每个 vsync 都重画。插帧的输出节奏跟屏幕刷新走，不跟 mpv 交帧走；
-    /// 直通时也要，刷新率在没有平台读数时靠 vsync 间隔测。暂停时不要：没有
-    /// 新源帧，补不出东西，白耗电。
+    /// 插帧开着、在播、在前台：向系统请求插帧用的刷新率（Android
+    /// `setFrameRate`、Apple display link 的帧率、桌面出帧定时器）。
+    ///
+    /// 它不随「这一刻在插帧还是直通」变：回退后每 30 秒起会试着升档，
+    /// 刷新率跟着来回切的话，每次都要等平台读数去抖，屏幕也可能闪。逐 vsync
+    /// 重画看的是 [`Self::paces_every_vsync`]。暂停时不要：没有新源帧，补不出
+    /// 东西，白耗电。
     pub(super) fn wants_vsync(&self) -> bool {
         self.setting() != Setting::Off
             && self.playing
             && !self.background
             && !self.pip
             && self.gl != GlState::Failed
+    }
+
+    /// 要不要每个 vsync 都重画，即使 mpv 没交新帧（#890 第 4 条）。只有正在
+    /// 插帧（或刷新率还没测出来）时要；回退、温控等直通状态下照「有新帧才画」，
+    /// 到点升档时 crate 会把它改回 `true`。
+    pub(super) fn paces_every_vsync(&self) -> bool {
+        self.wants_vsync() && self.engine.wants_every_vsync()
     }
 
     /// 播放状态变了；从不在播变成在播时返回 `true`（调用方要催一帧，
@@ -211,7 +223,7 @@ impl InterpHost {
     pub(super) fn begin(&mut self, player: &MpvCore) -> Plan {
         // iOS 由 display link 定节奏（见 `tick_pending`）；它停着（不在插帧）
         // 时没有 tick，每次重画照常算。
-        let paced = cfg!(target_os = "ios") && self.wants_vsync();
+        let paced = cfg!(target_os = "ios") && self.paces_every_vsync();
         if !paced {
             self.last_plan = None;
         }

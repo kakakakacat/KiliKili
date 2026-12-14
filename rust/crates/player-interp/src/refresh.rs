@@ -97,6 +97,13 @@ impl RefreshMeter {
         self.last_wall = Some(wall_us);
     }
 
+    /// 宿主中间有一段没按 vsync 来：从这一刻重新计间隔，这一次不算样本。
+    /// [`Self::last_interval_us`] 记成 0，回退控制器不会把它当成掉帧。
+    pub fn resync(&mut self, wall_us: i64) {
+        self.last_wall = Some(wall_us);
+        self.last_interval_us = 0;
+    }
+
     fn evaluate(&mut self) {
         if self.intervals.len() < FIRST_SAMPLES {
             return;

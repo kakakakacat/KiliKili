@@ -129,6 +129,11 @@ pub struct Controller {
 
     pairs_measured: u64,
     dup_pairs: u64,
+
+    /// 上一次 [`Controller::begin_vsync`] 结束时 [`Controller::wants_every_vsync`]
+    /// 的值：宿主据此决定是不是每个 vsync 都来，所以它也说明这一次的间隔
+    /// 是不是一个显示周期。
+    paced: bool,
 }
 
 impl Controller {
@@ -166,6 +171,7 @@ impl Controller {
             output_fps: None,
             pairs_measured: 0,
             dup_pairs: 0,
+            paced: true,
         }
     }
 
@@ -359,7 +365,13 @@ impl Controller {
     }
 
     pub fn begin_vsync(&mut self, wall_us: i64) -> Plan {
-        self.meter.on_vsync(wall_us);
+        // 上一段宿主没按 vsync 来（直通时只在有新东西时才画）：这次的间隔
+        // 不是显示周期，不能拿去测刷新率，也不能让回退控制器当成掉帧。
+        if self.paced {
+            self.meter.on_vsync(wall_us);
+        } else {
+            self.meter.resync(wall_us);
+        }
 
         let before = self.decision;
         self.decision = self.decide();
@@ -394,10 +406,30 @@ impl Controller {
         }
         self.update_av_delay();
         self.vsync_count = self.vsync_count.wrapping_add(1);
+        self.paced = self.wants_every_vsync();
         if is_interp {
             Plan::Interp
         } else {
             Plan::Direct
+        }
+    }
+
+    /// 宿主要不要每个 vsync 都来（#890 第 4 条）。
+    ///
+    /// 只有插帧时要：输出节奏跟屏幕刷新走，没有新源帧的 vsync 也要合成新相位。
+    /// 另外，没有平台读数、刷新率还没测出来时也要，测量靠的就是 vsync 间隔。
+    ///
+    /// 直通（包括回退、温控、片源已够快）时不要：画面只在 mpv 交新帧时才变，
+    /// 每个 vsync 都来只是白白唤醒渲染线程、重画同一张。宿主照样在有新帧时
+    /// 调 [`Controller::begin_vsync`]，回退的升档计时按墙钟走，到点了这里
+    /// 变回 `true`，宿主再恢复逐 vsync。#886 在 DN-ENG81 上实测，回退后仍
+    /// 逐 vsync 重画时开弹幕只出到 38 fps，直接关插帧是 45。
+    #[must_use]
+    pub fn wants_every_vsync(&self) -> bool {
+        match self.decision {
+            Decision::Interp(_) => true,
+            Decision::Direct(DirectReason::Measuring) => self.display_hz().is_none(),
+            Decision::Direct(_) => false,
         }
     }
 
@@ -691,6 +723,19 @@ mod tests {
         fn run(&mut self, n: usize) -> Vec<(Plan, Option<Pick>)> {
             (0..n).map(|_| self.step()).collect()
         }
+
+        /// 照宿主的做法走一个 vsync：`wants_every_vsync` 为假、又没有新源帧
+        /// 时这个 vsync 不来。返回这个 vsync 有没有调 `begin_vsync`。
+        fn step_lazy(&mut self) -> bool {
+            if self.c.wants_every_vsync() || self.next_src <= self.now + P60 + self.src_dt {
+                self.step();
+                true
+            } else {
+                self.wall += P60;
+                self.now += P60;
+                false
+            }
+        }
     }
 
     #[test]
@@ -818,6 +863,63 @@ mod tests {
             "{:?}",
             sim.c.decision()
         );
+    }
+
+    #[test]
+    fn only_interpolation_and_refresh_measuring_want_every_vsync() {
+        let mut sim = Sim::new(Setting::FollowDisplay);
+        sim.run(1);
+        assert!(sim.c.wants_every_vsync(), "刷新率还没测出来");
+        sim.run(60);
+        assert!(matches!(sim.c.decision(), Decision::Interp(_)));
+        assert!(sim.c.wants_every_vsync());
+        sim.c.set_setting(Setting::Off);
+        sim.run(1);
+        assert!(!sim.c.wants_every_vsync());
+
+        // 有平台读数时，测源帧率期间不用逐 vsync。
+        let mut sim = Sim::new(Setting::FollowDisplay);
+        sim.c.set_display_refresh(Some(60.0));
+        sim.run(1);
+        assert_eq!(sim.c.decision(), Decision::Direct(DirectReason::Measuring));
+        assert!(!sim.c.wants_every_vsync());
+    }
+
+    #[test]
+    fn fallback_stops_vsync_pacing_and_steps_back_up_on_source_frames() {
+        let mut sim = Sim::new(Setting::FollowDisplay);
+        sim.run(60);
+        for _ in 0..200 {
+            sim.step();
+            sim.c.end_vsync(40_000);
+        }
+        assert_eq!(sim.c.decision(), Decision::Direct(DirectReason::Fallback));
+        assert!(!sim.c.wants_every_vsync());
+
+        // 回退期间宿主只在有新源帧时来：30 fps 片源，一半的 vsync 不来。
+        let mut skipped = 0;
+        let mut back_at = None;
+        for i in 0..(35 * 60) {
+            if !sim.step_lazy() {
+                skipped += 1;
+            }
+            if back_at.is_none() && matches!(sim.c.decision(), Decision::Interp(_)) {
+                back_at = Some(i);
+            }
+        }
+        assert!(skipped > 25 * 30, "回退期间跳过了 {skipped} 个 vsync");
+        // 两个周期一次的调用不能把 60 Hz 测成 30 Hz。
+        assert_eq!(sim.c.display_hz(), Some(60.0));
+        // 降档 30 秒后照常试着升回去（降档发生在进这个循环前一秒多），之后
+        // 恢复逐 vsync。
+        assert!(
+            back_at.is_some_and(|i| (27 * 60..30 * 60).contains(&i)),
+            "{back_at:?}"
+        );
+        assert!(sim.c.wants_every_vsync());
+        // 升回去之后正常出帧，不会因为切换那一下的长间隔被判掉帧。
+        sim.run(5 * 60);
+        assert!(matches!(sim.c.decision(), Decision::Interp(_)));
     }
 
     #[test]

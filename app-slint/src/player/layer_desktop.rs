@@ -34,12 +34,11 @@ pub(super) fn sync_inputs(c: &mut Core) {
         size: physical_size(c.surface_logical, scale),
         has_source: c.plan.is_some() || c.live,
         upscale_shaders: c.upscale_applied.is_some_and(|p| !p.shaders.is_empty()),
-        overlay: (p.get_phase() == PlayerPhase::Ready && !p.get_pip_hide_danmaku()).then_some(
-            OverlayParams {
-                scale,
-                surface_height: c.surface_logical.1,
-            },
-        ),
+        overlay: (p.get_phase() == PlayerPhase::Ready).then_some(OverlayParams {
+            scale,
+            surface_height: c.surface_logical.1,
+            danmaku: !p.get_pip_hide_danmaku(),
+        }),
         draw_allowed: !t.background,
         refresh_hz: app
             .window()

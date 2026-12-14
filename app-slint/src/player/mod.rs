@@ -65,6 +65,7 @@ mod render_thread;
 pub(crate) mod resume;
 pub mod shutdown;
 mod steps;
+pub mod subtitles;
 mod sys;
 mod upscale;
 
@@ -523,6 +524,8 @@ pub fn install(
         }
     });
     p.on_close(close);
+    subtitles::install(app);
+    p.on_controls_shown(subtitles::set_controls);
     // 底栏「字幕」菜单离线（#652）与在线（#822）共用，按这条视频是哪一种分派。
     p.on_select_subtitle(|i| {
         if with_core(|c| {
@@ -854,12 +857,6 @@ pub fn resume() {
     });
 }
 
-/// 播放器已就绪（在线字幕自动挂之前要等它，#822）。
-fn is_ready() -> bool {
-    with_core(|c| ui(c).is_some_and(|app| app.global::<Player>().get_phase() == PlayerPhase::Ready))
-        .unwrap_or(false)
-}
-
 /// 字幕菜单（离线 #652、在线 #822，基线 `subtitles`）：`titles` 是各条的名字，
 /// 菜单第 0 项是「关闭」。换条时先清空。
 pub fn set_subtitles(titles: &[String]) {
@@ -873,24 +870,15 @@ pub fn set_subtitles(titles: &[String]) {
     });
 }
 
-/// 换字幕（基线 `setSubtitle`）：`vtt` 为 `None` 时关掉；否则把这份 WebVTT
-/// 作为外挂字幕加上并选中，菜单停在 `index`（1 起）。
-pub fn show_subtitle(index: i32, title: &str, vtt: Option<&str>) {
+/// 换字幕（基线 `setSubtitle`）：`track` 为 `None` 时关掉；否则挂上这条、
+/// 由出帧流水线自己画（#889，不再交给 mpv / libass），菜单停在 `index`（1 起）。
+pub fn show_subtitle(index: i32, track: Option<Arc<bili_core::subtitle_track::SubtitleTrack>>) {
+    let on = track.is_some();
+    subtitles::show(track);
     with_core(|c| {
-        let Some(player) = c.player.as_ref() else {
-            return;
-        };
-        let result = match vtt {
-            None => player.subtitle_off(),
-            Some(text) => player.add_subtitle(&format!("memory://{text}"), title),
-        };
-        if let Err(e) = result {
-            eprintln!("[player] 换字幕失败：{e}");
-            return;
-        }
         if let Some(app) = ui(c) {
             app.global::<Player>()
-                .set_subtitle_index(if vtt.is_some() { index } else { 0 });
+                .set_subtitle_index(if on { index } else { 0 });
         }
     });
 }
@@ -1628,6 +1616,7 @@ fn stop_playback(c: &mut Core) {
     crate::danmaku::close();
     crate::sponsor::close();
     online_subtitle::close();
+    subtitles::close();
     if c.player.is_some() {
         c.gate.bump();
         dispatch(c, PlayerCommand::Close);
@@ -1653,6 +1642,7 @@ fn close() {
                 p.set_fullscreen(false);
                 app.window().set_fullscreen(app.get_window_fullscreen());
                 crate::danmaku::set_fullscreen(false);
+                subtitles::set_fullscreen(false);
                 if !std::mem::take(&mut c.pip_fullscreen) {
                     crate::system_ui::player_fullscreen(false, false, 0.0);
                 }
@@ -1681,6 +1671,7 @@ fn toggle_pause() {
             // 播完再点：从头播（基线同）。
             c.gate.bump();
             crate::danmaku::seeked();
+            subtitles::seeked();
             dispatch(c, PlayerCommand::Seek { position_ms: 0 });
             dispatch(c, PlayerCommand::Play);
         } else if p.get_paused() {
@@ -1723,6 +1714,7 @@ fn seek_now(c: &mut Core, position_ms: u64) {
     }
     c.gate.bump();
     crate::danmaku::seeked();
+    subtitles::seeked();
     dispatch(c, PlayerCommand::Seek { position_ms });
 }
 
@@ -1962,6 +1954,7 @@ fn effective_speed(c: &Core) -> f64 {
 fn apply_speed(c: &mut Core) {
     let speed = effective_speed(c);
     crate::danmaku::set_rate(speed);
+    subtitles::set_rate(speed);
     c.set_interp_speed(speed);
     if c.player.is_some() {
         dispatch(c, PlayerCommand::SetSpeed(speed as f32));
@@ -2176,6 +2169,7 @@ fn toggle_fullscreen() {
         app.window()
             .set_fullscreen(on || app.get_window_fullscreen());
         crate::danmaku::set_fullscreen(on);
+        subtitles::set_fullscreen(on);
         // 移动端：系统栏与屏幕方向（#448）。画中画里的全屏只是布局，不碰系统。
         c.pip_fullscreen = false;
         let video = c.player.as_ref().and_then(|p| p.video_size());
@@ -2212,9 +2206,11 @@ pub fn set_pip(on: bool) {
             c.pip_fullscreen = true;
             p.set_fullscreen(true);
             crate::danmaku::set_fullscreen(true);
+            subtitles::set_fullscreen(true);
         } else if !on && std::mem::take(&mut c.pip_fullscreen) {
             p.set_fullscreen(false);
             crate::danmaku::set_fullscreen(false);
+            subtitles::set_fullscreen(false);
         }
     });
 }
@@ -2268,8 +2264,6 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             c.duration_ms = s.duration_ms.unwrap_or(c.duration_ms);
             if s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
                 p.set_phase(PlayerPhase::Ready);
-                // 在线字幕按偏好自动挂的那条等到这时才挂（#822）。
-                online_subtitle::on_ready();
             }
             p.set_paused(s.state == PlaybackState::Paused);
             p.set_buffering(s.state == PlaybackState::Buffering);
@@ -2323,6 +2317,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             // 起播 / 切清晰度重开时进度会先报 0，不拿它驱动弹幕时钟。
             if !c.live && s.state != PlaybackState::Opening && s.state != PlaybackState::Idle {
                 crate::danmaku::on_progress(s.position_ms, s.state == PlaybackState::Playing);
+                subtitles::on_progress(s.position_ms, s.state == PlaybackState::Playing);
                 crate::sponsor::on_progress(s.position_ms, c.duration_ms);
             }
             p.set_duration_text(clock(c.duration_ms).into());
@@ -2567,31 +2562,42 @@ fn schedule_apple_probe(weak: &slint::Weak<AppWindow>) {
 #[cfg(not(any(target_os = "ios", target_os = "macos")))]
 const DANMAKU_FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
 
+/// 「回调内」出帧的下一次重画：弹幕在动时按上面的 60 Hz；字幕（#889）不连续
+/// 重画，只挂一个定时器，到下一次换句时重画一帧。
 #[cfg(not(any(target_os = "ios", target_os = "macos")))]
 fn schedule_danmaku_redraw(weak: &slint::Weak<AppWindow>) {
     crate::ui_local::ui_local! {
         static TIMER: slint::Timer = slint::Timer::default();
+        /// 定时器到点的时刻：新算出的更早时要重挂（字幕挂了几秒后的一次，
+        /// 弹幕这时开始动，不能等那几秒）。
+        static DUE: std::cell::Cell<Option<std::time::Instant>> =
+            const { std::cell::Cell::new(None) };
     }
-    let Some(since) = with_core(|c| {
-        c.pipe
-            .danmaku
-            .animating()
-            .then(|| c.pipe.danmaku.since_compose())
+    let Some(wait) = with_core(|c| {
+        let d = &c.pipe.danmaku;
+        if d.danmaku_animating() {
+            Some(DANMAKU_FRAME.saturating_sub(d.since_compose()))
+        } else {
+            d.subtitle_wake_in()
+        }
     })
     .flatten() else {
         return;
     };
     let weak = weak.clone();
-    let wait = DANMAKU_FRAME.saturating_sub(since);
     if wait.is_zero() {
         if let Some(app) = weak.upgrade() {
             app.window().request_redraw();
         }
         return;
     }
+    let due = std::time::Instant::now() + wait;
     TIMER.with(|t| {
-        if !t.running() {
+        let earlier = DUE.get().is_none_or(|d| due < d);
+        if !t.running() || earlier {
+            DUE.set(Some(due));
             t.start(slint::TimerMode::SingleShot, wait, move || {
+                DUE.set(None);
                 if let Some(app) = weak.upgrade() {
                     app.window().request_redraw();
                 }
@@ -2733,26 +2739,29 @@ fn before_rendering(
     })
 }
 
-/// 弹幕显示中就给出这一帧的快照（#789）。与原 `DanmakuLayer` 的条件相同：
-/// 播放器就绪、画中画没要求藏弹幕、弹幕开着。
+/// 弹幕或字幕显示中就给出这一帧的快照（#789、#889）。弹幕的条件与原
+/// `DanmakuLayer` 相同：播放器就绪、画中画没要求藏弹幕、弹幕开着；字幕只要
+/// 播放器就绪、挂着一条（画中画藏弹幕时字幕照画）。
 #[cfg(not(any(target_os = "ios", target_os = "macos")))]
 fn danmaku_overlay(c: &Core, weak: &slint::Weak<AppWindow>) -> Option<pipeline::Overlay> {
     let app = weak.upgrade()?;
     let p = app.global::<Player>();
-    if p.get_phase() != PlayerPhase::Ready || p.get_pip_hide_danmaku() {
+    if p.get_phase() != PlayerPhase::Ready {
         return None;
     }
-    let (scene, view_height) = crate::danmaku::scene(std::time::Instant::now())?;
-    let offset_y = if view_height > 0.0 {
-        (c.surface_logical.1 - view_height) / 2.0
+    let now = std::time::Instant::now();
+    let danmaku = if p.get_pip_hide_danmaku() {
+        None
     } else {
-        0.0
+        crate::danmaku::scene(now)
     };
-    Some(pipeline::Overlay {
-        scene,
-        scale: app.window().scale_factor(),
-        offset_y,
-    })
+    pipeline::Overlay::new(
+        danmaku,
+        crate::subtitle_overlay::read_feed(),
+        now,
+        app.window().scale_factor(),
+        c.surface_logical.1,
+    )
 }
 
 // ------------------------------------------------------------------ iOS 画中画（#449）

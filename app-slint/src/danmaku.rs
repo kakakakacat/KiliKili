@@ -212,6 +212,8 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
     // 播放器顶栏「发弹幕」与回车（#766）；直播间的在 `live_room::send`。
     d.on_send(crate::danmaku_send::open);
     d.on_view_resized(|w, h| {
+        // 字幕（#889）画在同一块叠加层上，尺寸从这里一起报过去。
+        crate::player::subtitles::set_view(w, h);
         with_state(|s| {
             if s.view != (w, h) {
                 s.view = (w, h);

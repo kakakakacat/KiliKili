@@ -9,20 +9,141 @@
 //! 字号、字重、底色 / 描边、边距与摆放（`bili_core::subtitle_style`）。这里只放
 //! 宿主画法要的值类型与纯函数：
 //!
+//! - [`SubtitleFeed`]：字幕宿主（`player/subtitles.rs`，UI 线程）交给出帧流水线的
+//!   快照，只有值；渲染线程每个 vsync 按自己的时刻查当前句（[`SubtitleFeed::frame`]）；
 //! - [`SubtitleKey`]：一张字幕小图由什么决定；
 //! - [`subtitle_geometry`]：排好的各行 → 小图尺寸与排版原点；
 //! - [`place`]：小图贴在目标纹理的哪里。
 
-// #910 只交排版与光栅化，出帧流水线到 #911 才接上；在那之前这些只有单测在用。
-// 随 #911 删掉这一行。
-#![cfg_attr(not(test), allow(dead_code))]
-
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use bili_core::subtitle_style::SubtitleStyle;
+use bili_core::subtitle_track::{SubtitleTrack, VideoClock};
 
 use crate::danmaku_overlay::raster::{Bitmap, Job, Rasterizer};
 use crate::danmaku_overlay::{Rect, SpriteSize};
+
+/// `bili_core::subtitle_track::VideoClock` 吃单调毫秒：进程内第一次用到时
+/// 定一个起点，各线程的 `Instant` 都按它换算（`Instant` 跨线程可比）。
+#[must_use]
+pub fn mono_ms(t: Instant) -> f64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    let epoch = *EPOCH.get_or_init(Instant::now);
+    t.saturating_duration_since(epoch).as_secs_f64() * 1000.0
+}
+
+/// 字幕宿主交给出帧流水线的快照：挂着一条字幕时才有。
+#[derive(Debug, Clone)]
+pub struct SubtitleFeed {
+    pub track: Arc<SubtitleTrack>,
+    pub style: SubtitleStyle,
+    pub clock: VideoClock,
+    /// 叠加层（播放器可见区域）的逻辑尺寸，同弹幕的 `view-resized`。
+    pub view: (f32, f32),
+    /// 换条、换外观、seek 一次加一：静止时也据此重画一帧。
+    pub revision: u64,
+}
+
+/// 这一刻要画的字幕。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub revision: u64,
+    /// 当前显示的条目下标；空 = 这一刻没有字幕（两句之间、seek 后等新快照）。
+    pub cues: Vec<usize>,
+}
+
+impl SubtitleFeed {
+    /// `now` 这一刻显示哪几条。
+    #[must_use]
+    pub fn frame(&self, now: Instant) -> Shown {
+        let cues = self
+            .clock
+            .at(mono_ms(now))
+            .map(|t| self.track.active(t))
+            .unwrap_or_default();
+        Shown {
+            revision: self.revision,
+            cues,
+        }
+    }
+
+    /// 时钟在走：显示内容会随时间变，要按 vsync 检查（不一定重画）。
+    #[must_use]
+    pub fn ticking(&self) -> bool {
+        self.clock.playing() && !self.track.is_empty()
+    }
+
+    /// 从 `now` 起，显示内容多久之后变（按倍速换算成墙钟）；不会再变或时钟
+    /// 停着时 `None`。「回调内」出帧据此定时重画，不必每个 vsync 整窗重画。
+    #[must_use]
+    pub fn next_change_in(&self, now: Instant) -> Option<std::time::Duration> {
+        if !self.ticking() {
+            return None;
+        }
+        let t = self.clock.at(mono_ms(now))?;
+        let next = self.track.next_change(t)?;
+        let rate = self.clock.rate().max(f64::EPSILON);
+        let secs = ((next - t) / rate / 1000.0).max(0.0);
+        std::time::Duration::try_from_secs_f64(secs).ok()
+    }
+
+    /// 两份快照画出来一样。
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.track, &other.track)
+            && self.style == other.style
+            && self.clock == other.clock
+            && self.view.0.to_bits() == other.view.0.to_bits()
+            && self.view.1.to_bits() == other.view.1.to_bits()
+            && self.revision == other.revision
+    }
+}
+
+/// [`SubtitleFeed`] 的交接处：UI 线程写，出帧那边（渲染线程或 UI 线程上的渲染
+/// 回调）读。与弹幕的 `danmaku_overlay::FeedSlot` 不同，它总在：「回调内」出帧
+/// 也从这里读，字幕宿主不用分两种情况。
+static FEED: Mutex<Option<SubtitleFeed>> = Mutex::new(None);
+/// 渲染线程起来时装的唤醒（写进新的一份后叫醒它）。
+static WAKE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// 渲染线程起来时装一次。
+pub fn install_wake(wake: Box<dyn Fn() + Send + Sync>) {
+    let _ = WAKE.set(wake);
+}
+
+/// 有渲染线程在读（装过唤醒）：「回调内」出帧时才要字幕宿主请 Slint 重画。
+#[must_use]
+pub fn wake_installed() -> bool {
+    WAKE.get().is_some()
+}
+
+/// 写一份新快照（`None` = 没挂字幕）；与上一份画出来一样就不叫醒。返回
+/// 有没有变（变了「回调内」出帧要请求重画）。
+pub fn publish_feed(feed: Option<SubtitleFeed>) -> bool {
+    let Ok(mut current) = FEED.lock() else {
+        return false;
+    };
+    let same = match (&*current, &feed) {
+        (Some(a), Some(b)) => a.same(b),
+        (None, None) => true,
+        _ => false,
+    };
+    if same {
+        return false;
+    }
+    *current = feed;
+    drop(current);
+    if let Some(wake) = WAKE.get() {
+        wake();
+    }
+    true
+}
+
+/// 出帧那边取当前的快照。
+#[must_use]
+pub fn read_feed() -> Option<SubtitleFeed> {
+    FEED.lock().ok()?.clone()
+}
 
 /// 一张字幕小图由什么决定：文字、外观、换行宽度与窗口缩放都一样就共用。
 /// 边距只影响摆放，不在键里（换行宽度已经把左右边距算进去了）。
@@ -171,6 +292,7 @@ mod tests {
     use super::*;
     use bili_core::subtitle_style::SubtitlePrefs;
     use slint::fontique_012::fontique;
+    use std::time::Duration;
 
     fn prefs() -> SubtitlePrefs {
         SubtitlePrefs {
@@ -242,6 +364,73 @@ mod tests {
         assert_eq!((key.wrap_width(), key.scale()), (352.0, 2.0));
         // 缩放不同就是不同的图。
         assert_ne!(key, SubtitleKey::new("字幕".into(), &style, 352.0, 3.0));
+    }
+
+    fn feed(clock: VideoClock) -> SubtitleFeed {
+        use bili_domain::subtitle::SubtitleCue;
+        let cue = |from: f64, to: f64, content: &str| SubtitleCue {
+            from,
+            to,
+            content: content.to_owned(),
+        };
+        SubtitleFeed {
+            track: Arc::new(SubtitleTrack::new(&[
+                cue(1.0, 2.0, "一"),
+                cue(3.0, 4.0, "二"),
+            ])),
+            style: prefs().resolve(false, false),
+            clock,
+            view: (400.0, 225.0),
+            revision: 7,
+        }
+    }
+
+    #[test]
+    fn feed_picks_the_cue_at_the_render_moment() {
+        let start = Instant::now();
+        let base = mono_ms(start);
+        let mut clock = VideoClock::new();
+        // 还没有快照：什么都不画，也不用按 vsync 检查。
+        let f = feed(clock);
+        assert!(f.frame(start).cues.is_empty());
+        assert!(!f.ticking());
+        assert_eq!(f.next_change_in(start), None);
+        clock.sync(500.0, true, base);
+        let f = feed(clock);
+        assert!(f.ticking());
+        assert!(f.frame(start).cues.is_empty());
+        assert_eq!(f.frame(start).revision, 7);
+        // 渲染线程自己外推：600 ms 后到 1.1 s，是第一句。
+        let later = start + Duration::from_millis(600);
+        assert_eq!(f.frame(later).cues, vec![0]);
+        // 下一次变化：0.5 s 处离第一句开始还有 0.5 s。
+        let wait = f.next_change_in(start).expect("会变");
+        assert!((wait.as_secs_f64() - 0.5).abs() < 1e-3, "{wait:?}");
+    }
+
+    #[test]
+    fn feed_respects_rate_pause_and_seek() {
+        let start = Instant::now();
+        let base = mono_ms(start);
+        let mut clock = VideoClock::new();
+        clock.sync(500.0, true, base);
+        clock.set_rate(2.0, base);
+        let f = feed(clock);
+        // 两倍速：0.5 s 的视频距离只要 0.25 s 墙钟。
+        let wait = f.next_change_in(start).expect("会变");
+        assert!((wait.as_secs_f64() - 0.25).abs() < 1e-3, "{wait:?}");
+        assert_eq!(f.frame(start + Duration::from_millis(300)).cues, vec![0]);
+        // 暂停：停在原处，不再按 vsync 检查。
+        clock.sync(1500.0, false, base);
+        let f = feed(clock);
+        assert!(!f.ticking());
+        assert_eq!(f.next_change_in(start), None);
+        assert_eq!(f.frame(start + Duration::from_secs(10)).cues, vec![0]);
+        // seek：新快照到之前不画旧句子。
+        clock.seeked();
+        assert!(feed(clock).frame(start).cues.is_empty());
+        clock.sync(3500.0, false, base);
+        assert_eq!(feed(clock).frame(start).cues, vec![1]);
     }
 
     fn raster() -> Rasterizer {

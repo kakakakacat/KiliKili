@@ -6,7 +6,7 @@
 //! ```text
 //! 每张源帧：mpv_render_context_render（Anime4K 在 mpv 着色器链里，跑一次）
 //!   → 每个 vsync：player_interp 合成（关着时直通）
-//!   → 每个 vsync：贴弹幕（不参与插帧）
+//!   → 每个 vsync：贴弹幕与字幕（#889，字幕在弹幕之上；都不参与插帧）
 //!   → 交给输出端（[`Output`]）
 //! ```
 //!
@@ -42,7 +42,7 @@
 //! 宿主截图入口先经 `prepare_snapshot` 切回共享缓冲，再调用 `Window::take_snapshot`。
 //! Apple 探针是 Metal 离屏快照，不是实际窗口的 framebuffer 读回。
 //!
-//! 进来的只有值：mpv 播放器句柄（只读属性）、弹幕这一帧的快照（[`Overlay`]）、
+//! 进来的只有值：mpv 播放器句柄（只读属性）、弹幕与字幕这一帧的快照（[`Overlay`]）、
 //! 超分是否挂着放大类着色器。调用方负责 render context 的创建（它的
 //! `on_update` 要通知宿主重画）与超分设置（要读宿主的存储）。
 
@@ -88,13 +88,52 @@ pub(super) trait Output {
     fn guarded<R>(&self, f: impl FnOnce() -> R) -> Option<R>;
 }
 
-/// 这一帧要画的弹幕（#789）。
+/// 这一帧要画的叠加层：弹幕（#789）与字幕（#889）。两者至少有一个。
 pub(super) struct Overlay {
-    pub scene: crate::danmaku_overlay::Scene,
+    /// 弹幕；关着或画中画要求藏弹幕时 `None`。
+    pub scene: Option<crate::danmaku_overlay::Scene>,
+    /// 字幕；没挂字幕时 `None`。画中画藏弹幕时字幕照画。
+    pub subtitle: Option<crate::subtitle_overlay::SubtitleFeed>,
+    /// 画的这一刻（字幕按它查当前句）。
+    pub now: std::time::Instant,
     /// 逻辑 → 物理像素。
     pub scale: f32,
     /// 叠加层顶边在纹理里的位置（逻辑像素，见 `danmaku_overlay::place`）。
     pub offset_y: f32,
+}
+
+impl Overlay {
+    /// 弹幕快照（连同叠加层的逻辑高度）与字幕快照拼成这一帧的叠加层；两者
+    /// 都没有时 `None`（视频直接画进输出纹理）。`surface_height`：播放区（纹理）
+    /// 的逻辑高度，叠加层竖直居中于其中。
+    pub(super) fn new(
+        danmaku: Option<(crate::danmaku_overlay::Scene, f32)>,
+        subtitle: Option<crate::subtitle_overlay::SubtitleFeed>,
+        now: std::time::Instant,
+        scale: f32,
+        surface_height: f32,
+    ) -> Option<Self> {
+        if danmaku.is_none() && subtitle.is_none() {
+            return None;
+        }
+        let view_height = danmaku
+            .as_ref()
+            .map(|(_, h)| *h)
+            .or_else(|| subtitle.as_ref().map(|f| f.view.1))
+            .unwrap_or(0.0);
+        let offset_y = if view_height > 0.0 {
+            (surface_height - view_height) / 2.0
+        } else {
+            0.0
+        };
+        Some(Self {
+            scene: danmaku.map(|(s, _)| s),
+            subtitle,
+            now,
+            scale,
+            offset_y,
+        })
+    }
 }
 
 /// 流水线自己的状态：GL 上的对象，以及跨帧的出帧判断。
@@ -184,7 +223,7 @@ impl<T: Output> Pipeline<T> {
         };
         if video {
             logged(surface.draw_base(w, h, |fbo| render.render(fbo.unsigned_abs(), w, h, loader)))?;
-        } else if !self.danmaku.needs_compose(&overlay.scene) {
+        } else if !self.danmaku.needs_compose(&overlay) {
             return None;
         }
         compose(surface, &mut self.danmaku, &overlay, (w, h))
@@ -195,6 +234,9 @@ impl<T: Output> Pipeline<T> {
     fn sync_layered(&mut self, overlay: Option<Overlay>, loader: Loader<'_>) -> Option<Overlay> {
         let surface = self.surface.as_mut()?;
         let danmaku = &mut self.danmaku;
+        if let Some(o) = &overlay {
+            danmaku.observe(o);
+        }
         let layered =
             overlay.is_some() && surface.guarded(|| danmaku.ensure_gl(loader)) == Some(true);
         if layered != self.danmaku_layered {
@@ -264,7 +306,7 @@ impl<T: Output> Pipeline<T> {
             None => false,
         };
         let overlay = overlay?;
-        if !video && !self.danmaku.needs_compose(&overlay.scene) {
+        if !video && !self.danmaku.needs_compose(overlay) {
             return None;
         }
         compose(self.surface.as_mut()?, &mut self.danmaku, overlay, size)
@@ -284,13 +326,6 @@ fn compose<T: Output>(
 ) -> Option<T::Frame> {
     let base = surface.base_texture()?;
     logged(surface.draw(size.0, size.1, |fbo| {
-        danmaku.compose(
-            fbo,
-            size,
-            base,
-            &overlay.scene,
-            overlay.scale,
-            overlay.offset_y,
-        )
+        danmaku.compose(fbo, size, base, overlay)
     }))
 }

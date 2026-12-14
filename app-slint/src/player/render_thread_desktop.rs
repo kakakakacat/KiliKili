@@ -40,6 +40,8 @@ pub(super) struct Inputs {
 pub(super) struct OverlayParams {
     pub scale: f32,
     pub surface_height: f32,
+    /// 画弹幕（画中画要求藏弹幕时不画）；字幕不受它管（#889）。
+    pub danmaku: bool,
 }
 pub(super) enum InterpMsg {
     Setting(InterpSetting),
@@ -105,6 +107,8 @@ impl Handle {
             .map_err(|e| e.to_string())?;
         let feed = Arc::clone(&shared);
         crate::danmaku_overlay::install_feed(Box::new(move || feed.wake()));
+        let subtitle = Arc::clone(&shared);
+        crate::subtitle_overlay::install_wake(Box::new(move || subtitle.wake()));
         Ok(Self {
             shared,
             setting,
@@ -352,17 +356,19 @@ impl Render {
         }
         let player = self.player.clone()?;
         let overlay = inputs.overlay.and_then(|o| {
-            let feed = crate::danmaku_overlay::read_feed()?;
-            let offset_y = if feed.view_height > 0.0 {
-                (o.surface_height - feed.view_height) / 2.0
-            } else {
-                0.0
-            };
-            Some(pipeline::Overlay {
-                scene: feed.scene(Instant::now()),
-                scale: o.scale,
-                offset_y,
-            })
+            let now = Instant::now();
+            let danmaku = o
+                .danmaku
+                .then(crate::danmaku_overlay::read_feed)
+                .flatten()
+                .map(|feed| (feed.scene(now), feed.view_height));
+            pipeline::Overlay::new(
+                danmaku,
+                crate::subtitle_overlay::read_feed(),
+                now,
+                o.scale,
+                o.surface_height,
+            )
         });
         self.pipe.frame(pipeline::FrameInput {
             player: &player,

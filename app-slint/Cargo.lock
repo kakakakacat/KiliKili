@@ -3614,6 +3614,7 @@ dependencies = [
  "chrono",
  "getrandom 0.3.4",
  "glow 0.18.0",
+ "glutin",
  "i-slint-backend-testing",
  "image",
  "jni 0.21.1",

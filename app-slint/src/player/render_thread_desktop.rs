@@ -1,0 +1,456 @@
+//! Windows / Linux 的共享 GL 渲染线程（#784）。系统合成仍由 Slint 执行，
+//! 出帧、超分、插帧与弹幕脱离 UI；后台无输入时不空转。定时器依据显示刷新率，
+//! 不冒充独立系统 vsync；原生窗口图层仍是后续工作。
+#![allow(unsafe_code)]
+use super::danmaku_gl::DanmakuGl;
+use super::gl_desktop as gl;
+use super::interp::InterpHost;
+use super::mpv::MpvCore;
+use super::pipeline::{self, Pipeline};
+use glow::HasContext;
+use glutin::display::GlDisplay;
+use player_interp::{Event as InterpEvent, Setting as InterpSetting, Status, Thermal};
+use std::ffi::{CStr, c_void};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+enum Msg {
+    Init(super::desktop_context::Pending),
+    Reset(Sender<()>),
+    Player(Option<Arc<MpvCore>>),
+    Inputs(Inputs),
+    Force,
+    Interp(InterpMsg),
+    Suspend(bool),
+    Wake,
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Inputs {
+    pub size: (u32, u32),
+    pub has_source: bool,
+    pub upscale_shaders: bool,
+    pub overlay: Option<OverlayParams>,
+    pub draw_allowed: bool,
+    pub refresh_hz: Option<f32>,
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct OverlayParams {
+    pub scale: f32,
+    pub surface_height: f32,
+}
+pub(super) enum InterpMsg {
+    Setting(InterpSetting),
+    Event(InterpEvent),
+    Playing(bool),
+    PlayerCreated,
+    Speed(f64),
+    Refresh(Option<f32>),
+    Thermal(Thermal),
+}
+struct Shared {
+    dirty: AtomicBool,
+    render_ready: AtomicBool,
+    wants_vsync: AtomicBool,
+    status: Mutex<Option<Status>>,
+    latest: Mutex<Option<Arc<gl::Buffer>>>,
+    redraw_pending: AtomicBool,
+    tx: Sender<Msg>,
+}
+impl Shared {
+    fn wake(&self) {
+        if !self.dirty.swap(true, Ordering::AcqRel) {
+            let _ = self.tx.send(Msg::Wake);
+        }
+    }
+    fn request_redraw(&self) {
+        if !self.redraw_pending.swap(true, Ordering::AcqRel) {
+            let _ = slint::invoke_from_event_loop(super::thread_redraw);
+        }
+    }
+}
+pub(super) struct Handle {
+    shared: Arc<Shared>,
+    setting: InterpSetting,
+    inputs: Option<Inputs>,
+}
+impl Handle {
+    pub fn spawn(setting: InterpSetting) -> Result<Self, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let shared = Arc::new(Shared {
+            dirty: AtomicBool::new(false),
+            render_ready: AtomicBool::new(false),
+            wants_vsync: AtomicBool::new(false),
+            status: Mutex::new(None),
+            latest: Mutex::new(None),
+            redraw_pending: AtomicBool::new(false),
+            tx,
+        });
+        let fonts = slint::fontique_012::shared_collection();
+        let worker = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("kk-video-desktop".into())
+            .spawn(move || {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run(worker, rx, setting, fonts)
+                }));
+                if result.is_err() {
+                    let _ = slint::invoke_from_event_loop(|| {
+                        super::thread_render_failed("桌面渲染线程意外退出".into())
+                    });
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        let feed = Arc::clone(&shared);
+        crate::danmaku_overlay::install_feed(Box::new(move || feed.wake()));
+        Ok(Self {
+            shared,
+            setting,
+            inputs: None,
+        })
+    }
+    fn send(&self, msg: Msg) {
+        let _ = self.shared.tx.send(msg);
+    }
+    pub fn initialize(&self, pending: super::desktop_context::Pending) {
+        self.send(Msg::Init(pending));
+    }
+    pub fn reset(&self) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        // 原生显示连接属于 UI 窗口。必须先等工作线程释放上下文，才能允许 Slint 销毁连接。
+        if self.shared.tx.send(Msg::Reset(tx)).is_ok() {
+            let _ = rx.recv();
+        }
+    }
+    pub fn set_player(&self, p: Option<Arc<MpvCore>>) {
+        self.send(Msg::Player(p));
+    }
+    pub fn set_inputs(&mut self, i: Inputs) {
+        if self.inputs != Some(i) {
+            self.inputs = Some(i);
+            self.send(Msg::Inputs(i));
+        }
+    }
+    pub fn suspend(&self, on: bool) {
+        self.send(Msg::Suspend(on));
+    }
+    pub fn surface_size(&self) -> (u32, u32) {
+        self.inputs.map_or((0, 0), |i| i.size)
+    }
+    pub fn force_render(&self) {
+        self.send(Msg::Force);
+    }
+    pub fn interp(&mut self, m: InterpMsg) {
+        // 桌面刷新率来自窗口当前显示器；UI 的通用轮询没有读数，不能用 None 清掉它。
+        if matches!(m, InterpMsg::Refresh(_)) {
+            return;
+        }
+        if let InterpMsg::Setting(s) = m {
+            self.setting = s;
+        }
+        self.send(Msg::Interp(m));
+    }
+    pub fn setting(&self) -> InterpSetting {
+        self.setting
+    }
+    pub fn status(&self) -> Option<Status> {
+        *self.shared.status.lock().ok()?
+    }
+    pub fn wants_vsync(&self) -> bool {
+        self.shared.wants_vsync.load(Ordering::Acquire)
+    }
+    pub fn render_ready(&self) -> bool {
+        self.shared.render_ready.load(Ordering::Acquire)
+    }
+    pub fn redraw_taken(&self) {
+        self.shared.redraw_pending.store(false, Ordering::Release);
+    }
+    pub fn importer(&self, gl: glow::Context) -> Importer {
+        Importer {
+            shared: Arc::clone(&self.shared),
+            gl,
+            held: None,
+            retired: Vec::new(),
+        }
+    }
+}
+
+pub(super) struct Importer {
+    shared: Arc<Shared>,
+    gl: glow::Context,
+    held: Option<Arc<gl::Buffer>>,
+    retired: Vec<Arc<gl::Buffer>>,
+}
+impl Importer {
+    pub fn take_latest(&mut self) -> Option<slint::Image> {
+        let frame = self.shared.latest.lock().ok()?.clone()?;
+        if self
+            .held
+            .as_ref()
+            .is_some_and(|old| Arc::ptr_eq(old, &frame))
+        {
+            return None;
+        }
+        // SAFETY: 工作线程 finish 后才发布；重新绑定让共享对象修改对读上下文可见。
+        let image = super::gl::with_slint_state(&self.gl, |gl| unsafe {
+            gl.bind_texture(glow::TEXTURE_2D, Some(frame.texture));
+            slint::BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(
+                frame.texture.0,
+                frame.size.into(),
+            )
+            .build()
+        });
+        if let Some(old) = self.held.replace(frame) {
+            self.retired.push(old);
+        }
+        Some(image)
+    }
+    pub fn after_rendering(&mut self) {
+        if !self.retired.is_empty() {
+            // SAFETY: Slint current；旧 Image 可能还有上帧 GPU 读取，完成之后才归还纹理池。
+            unsafe {
+                self.gl.finish();
+            }
+            self.retired.clear();
+        }
+    }
+    pub fn teardown(&mut self) {
+        // SAFETY: RenderingTeardown 中读端上下文仍 current。
+        unsafe {
+            self.gl.finish();
+        }
+        self.retired.clear();
+        self.held = None;
+    }
+}
+struct Render {
+    shared: Arc<Shared>,
+    pipe: Pipeline<gl::Surface>,
+    player: Option<Arc<MpvCore>>,
+    inputs: Option<Inputs>,
+    status_at: Instant,
+    wants_vsync: bool,
+    render_failed: bool,
+    suspended: bool,
+    current: Option<super::desktop_context::Current>,
+    refresh_hz: f32,
+}
+impl Render {
+    fn apply(&mut self, msg: Msg) {
+        match msg {
+            Msg::Init(pending) => {
+                match pending.make_current().and_then(|current| {
+                    let gl = super::new_glow(&|name| current.display().get_proc_address(name));
+                    let surface = gl::Surface::new(gl)?;
+                    self.current = Some(current);
+                    self.pipe.surface = Some(surface);
+                    Ok(())
+                }) {
+                    Ok(()) => self.render_failed = false,
+                    Err(e) => {
+                        let _ =
+                            slint::invoke_from_event_loop(move || super::thread_render_failed(e));
+                    }
+                }
+            }
+            Msg::Reset(ack) => {
+                self.pipe.detach_gl();
+                self.shared.render_ready.store(false, Ordering::Release);
+                if let Ok(mut latest) = self.shared.latest.lock() {
+                    *latest = None;
+                }
+                self.current = None;
+                self.render_failed = false;
+                let _ = ack.send(());
+            }
+            Msg::Wake => {}
+            Msg::Player(core) => {
+                // render context 先于 mpv 实例释放：MpvRender 自己持有一份 Arc。
+                self.pipe.render = None;
+                self.shared.render_ready.store(false, Ordering::Release);
+                self.render_failed = false;
+                self.player = core;
+            }
+            Msg::Inputs(inputs) => {
+                self.suspended = !inputs.draw_allowed;
+                self.refresh_hz = inputs.refresh_hz.unwrap_or(60.0);
+                self.pipe.interp.set_display_refresh(inputs.refresh_hz);
+                self.pipe.set_size(inputs.size);
+                self.pipe.force_render = true;
+                self.inputs = Some(inputs);
+            }
+            Msg::Force => self.pipe.force_render = true,
+            Msg::Interp(m) => {
+                self.pipe.force_render = true;
+                let player = self.player.as_deref();
+                let interp = &mut self.pipe.interp;
+                match m {
+                    InterpMsg::Setting(s) => interp.set_setting(s),
+                    InterpMsg::Event(e) => interp.on_event(e, player),
+                    InterpMsg::Playing(p) => {
+                        interp.set_playing(p);
+                    }
+                    InterpMsg::PlayerCreated => interp.player_created(),
+                    InterpMsg::Speed(s) => interp.set_speed(s),
+                    InterpMsg::Refresh(hz) => {
+                        self.refresh_hz = hz.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(60.0);
+                        interp.set_display_refresh(hz);
+                    }
+                    InterpMsg::Thermal(t) => interp.set_thermal(t),
+                }
+                self.publish_status(true);
+            }
+            Msg::Suspend(on) => self.suspended = on,
+        }
+    }
+    fn ensure_render(&mut self, loader: &dyn Fn(&CStr) -> *const c_void) {
+        if self.pipe.render.is_some() || self.render_failed {
+            return;
+        }
+        let Some(core) = self.player.as_ref() else {
+            return;
+        };
+        let on_update = {
+            let shared = Arc::clone(&self.shared);
+            // mpv 的线程上调，里面不许调 mpv 函数（render.h）。
+            Box::new(move || {
+                shared.dirty.store(true, Ordering::Release);
+                shared.wake();
+            })
+        };
+        match core.create_render(loader, on_update) {
+            Ok(render) => {
+                self.pipe.render = Some(render);
+                self.pipe.force_render = true;
+                self.shared.render_ready.store(true, Ordering::Release);
+                let _ = slint::invoke_from_event_loop(super::thread_render_ready);
+            }
+            Err(e) => {
+                self.render_failed = true;
+                let _ = slint::invoke_from_event_loop(move || super::thread_render_failed(e));
+            }
+        }
+    }
+
+    fn draw(&mut self, loader: &dyn Fn(&CStr) -> *const c_void) -> Option<Arc<gl::Buffer>> {
+        let inputs = self.inputs?;
+        let (w, h) = inputs.size;
+        if w == 0 || h == 0 || !inputs.has_source {
+            return None;
+        }
+        let player = self.player.clone()?;
+        let overlay = inputs.overlay.and_then(|o| {
+            let feed = crate::danmaku_overlay::read_feed()?;
+            let offset_y = if feed.view_height > 0.0 {
+                (o.surface_height - feed.view_height) / 2.0
+            } else {
+                0.0
+            };
+            Some(pipeline::Overlay {
+                scene: feed.scene(Instant::now()),
+                scale: o.scale,
+                offset_y,
+            })
+        });
+        self.pipe.frame(pipeline::FrameInput {
+            player: &player,
+            overlay,
+            upscale_shaders: inputs.upscale_shaders,
+            loader,
+        })
+    }
+
+    /// 插帧状态给 UI（播放信息那一行）；`wants_vsync` 变了要让 UI 改向系统请求
+    /// 的刷新率。
+    fn publish_status(&mut self, now: bool) {
+        let wants = self.pipe.interp.wants_vsync();
+        if wants != self.wants_vsync {
+            self.wants_vsync = wants;
+            self.shared.wants_vsync.store(wants, Ordering::Release);
+            let _ = slint::invoke_from_event_loop(super::thread_interp_changed);
+        }
+        if now || self.status_at.elapsed() >= Duration::from_millis(500) {
+            self.status_at = Instant::now();
+            if let Ok(mut s) = self.shared.status.lock() {
+                *s = Some(self.pipe.interp.status());
+            }
+        }
+    }
+}
+
+fn run(
+    shared: Arc<Shared>,
+    rx: Receiver<Msg>,
+    setting: InterpSetting,
+    fonts: slint::fontique_012::fontique::Collection,
+) {
+    let wake = Arc::clone(&shared);
+    let danmaku = DanmakuGl::new(Arc::new(move || wake.wake()), fonts);
+    let mut state = Render {
+        shared,
+        pipe: Pipeline::new(InterpHost::new(setting), danmaku),
+        player: None,
+        inputs: None,
+        status_at: Instant::now(),
+        wants_vsync: false,
+        render_failed: false,
+        suspended: false,
+        current: None,
+        refresh_hz: 60.0,
+    };
+    let mut deadline = Instant::now();
+    loop {
+        while let Ok(msg) = rx.try_recv() {
+            state.apply(msg);
+        }
+        // 当前上下文只在所属线程中访问；loader 的借用不跨消息处理与重建。
+        if let Some(display) = state.current.as_ref().map(|c| c.display()) {
+            let loader = |name: &CStr| display.get_proc_address(name);
+            state.ensure_render(&loader);
+            let allowed =
+                !state.suspended && state.inputs.is_some_and(|i| i.draw_allowed && i.has_source);
+            if allowed && Instant::now() >= deadline {
+                state.shared.dirty.store(false, Ordering::Release);
+                state.pipe.interp.on_display_tick();
+                state.pipe.danmaku.begin_frame();
+                if let Some(frame) = state.draw(&loader) {
+                    if let Ok(mut latest) = state.shared.latest.lock() {
+                        *latest = Some(frame);
+                    }
+                    state.shared.request_redraw();
+                }
+                let hz = if state.pipe.interp.wants_vsync() {
+                    state.refresh_hz
+                } else {
+                    state.refresh_hz.min(60.0)
+                };
+                deadline = Instant::now()
+                    + Duration::from_secs_f64(1.0 / f64::from(hz.clamp(24.0, 240.0)));
+            }
+        }
+        state.publish_status(false);
+        let active = state.current.is_some()
+            && !state.suspended
+            && state.player.is_some()
+            && state.inputs.is_some_and(|i| i.draw_allowed && i.has_source)
+            && (state.pipe.force_render
+                || state.shared.dirty.load(Ordering::Acquire)
+                || state.pipe.interp.wants_vsync()
+                || state.pipe.danmaku.animating());
+        let msg = if active {
+            rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .ok()
+        } else {
+            rx.recv().ok()
+        };
+        if let Some(msg) = msg {
+            state.apply(msg);
+        }
+    }
+}
+impl Drop for Render {
+    fn drop(&mut self) {
+        self.pipe.detach_gl();
+    }
+}

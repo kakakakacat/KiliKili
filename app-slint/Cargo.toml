@@ -108,6 +108,9 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "t
 # 打不开。代价是它顺带打开 `image/default-formats`（avif 编码器 rav1e、exr、
 # tiff 等），编译变慢、包体可能变大；Slint 1.19 没有更细的开关。
 [target.'cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))'.dependencies]
+raw-window-handle = "0.6"
+# 复用 Slint 已有的 glutin：同一配置的共享上下文，兼容 WGL、GLX 与 EGL。
+glutin = "0.32.3"
 slint ={ version = "~1.19", features = ["unstable-winit-030", "unstable-fontique-012", "image-default-formats"] }
 
 # Apple（#784）：Slint 用 Metal；mpv 在渲染线程自己的 EAGL / CGL 上画

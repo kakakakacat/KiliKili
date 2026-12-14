@@ -30,6 +30,8 @@ mod apple_import;
 mod apple_native;
 pub mod audio_out;
 mod danmaku_gl;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+mod desktop_context;
 #[cfg(target_os = "android")]
 mod egl_android;
 mod fetch;
@@ -39,9 +41,14 @@ mod gl;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 #[path = "gl_apple.rs"]
 mod gl;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+mod gl_desktop;
 mod gl_sync;
 mod interp;
 #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+mod layer;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[path = "layer_desktop.rs"]
 mod layer;
 mod live_cc;
 mod mpv;
@@ -51,6 +58,9 @@ mod pipeline;
 mod render_thread;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 #[path = "render_thread_apple.rs"]
+mod render_thread;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[path = "render_thread_desktop.rs"]
 mod render_thread;
 pub mod shutdown;
 mod steps;
@@ -177,18 +187,17 @@ struct Core {
     pip_fullscreen: bool,
     /// 插帧（#219，设置记在本地存储里）开着时每秒一次：平台读数、刷新率请求、播放信息里的帧率。
     interp_timer: slint::Timer,
-    /// Android（API 26 起）与 Apple：出帧流水线在独立渲染线程上（ADR-017，#784），
+    /// 五端的出帧流水线在独立渲染线程上（ADR-017，#784；Android 从 API 26 起），
     /// [`Self::pipe`] 闲着。`None` 时走「回调内」。
-    #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+    #[cfg(any(unix, windows))]
     thread: Option<layer::ThreadVideo>,
 }
 
-/// 流水线在哪条线程上，插帧与出帧的这几样都分两头走；Windows / Linux
-/// 只有 [`Core::pipe`]。
+/// 流水线在哪条线程上，插帧与出帧的这几样都分两头走。
 impl Core {
     /// 渲染线程在就把消息交给它，返回 `true`；否则调用方自己改 [`Self::pipe`]。
     fn interp_msg(&mut self, msg: impl FnOnce() -> InterpMsgKind) -> bool {
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = self.thread.as_mut() {
                 t.handle.interp(msg().into_thread());
@@ -200,7 +209,7 @@ impl Core {
     }
 
     fn interp_setting(&self) -> InterpSetting {
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 return t.handle.setting();
@@ -233,7 +242,7 @@ impl Core {
 
     /// 新建了 mpv（`self.player` 已经是它）。
     fn interp_player_created(&mut self) {
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         {
             let core = self.player.as_ref().map(|p| Arc::clone(p.core()));
             if let Some(t) = self.thread.as_mut() {
@@ -265,7 +274,7 @@ impl Core {
 
     /// 渲染线程还没报过状态时为 `None`。
     fn interp_status(&self) -> Option<player_interp::Status> {
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 return t.handle.status();
@@ -275,7 +284,7 @@ impl Core {
     }
 
     fn interp_wants_vsync(&self) -> bool {
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 return t.handle.wants_vsync();
@@ -286,7 +295,7 @@ impl Core {
 
     /// 即使 mpv 没报新帧也重画一次。
     fn force_render(&mut self) {
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 t.handle.force_render();
@@ -298,7 +307,7 @@ impl Core {
 
     /// 输出的物理像素。
     fn surface_size(&self) -> (u32, u32) {
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 return t.handle.surface_size();
@@ -309,7 +318,7 @@ impl Core {
 
     /// render context 建好了（之后才能 `loadfile`）。
     fn render_ready(&self) -> bool {
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 return t.handle.render_ready();
@@ -320,11 +329,8 @@ impl Core {
 }
 
 /// 交给插帧的消息（两头共用的写法，渲染线程那头转成 `render_thread::InterpMsg`）。
-/// Android 与 Apple 的渲染线程读里面的值；其他平台只构造、不读。
-#[cfg_attr(
-    not(any(target_os = "android", target_os = "ios", target_os = "macos")),
-    allow(dead_code)
-)]
+/// 各平台渲染线程读里面的值。
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 enum InterpMsgKind {
     Setting(InterpSetting),
     Event(InterpEvent),
@@ -334,7 +340,7 @@ enum InterpMsgKind {
     Thermal(player_interp::Thermal),
 }
 
-#[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+#[cfg(any(unix, windows))]
 impl InterpMsgKind {
     fn into_thread(self) -> render_thread::InterpMsg {
         use render_thread::InterpMsg as M;
@@ -375,7 +381,7 @@ fn with_core<R>(f: impl FnOnce(&mut Core) -> R) -> Option<R> {
         let result = f(c);
         // 渲染线程（ADR-017）要的输入都从 Core 算：每处理完一件 UI 线程上的事
         // 对一遍，没变不发。放在这一个入口，免得哪处改了状态忘了同步。
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         layer::sync_inputs(c);
         Some(result)
     })
@@ -459,7 +465,7 @@ pub fn install(
             reported_playing: (false, None),
             pip_fullscreen: false,
             interp_timer: slint::Timer::default(),
-            #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+            #[cfg(any(unix, windows))]
             thread: layer::spawn(interp_setting),
         });
     });
@@ -573,9 +579,9 @@ pub fn install(
     });
     // 播放区在窗口里的位置（ADR-017：Android 据此定图层还是共享缓冲）。
     p.on_layer_geometry(|x, y, w, h, surface_y, surface_h, allowed| {
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         with_core(|c| layer::geometry(c, [x, y, w, h], [surface_y, surface_h], allowed));
-        #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
+        #[cfg(not(any(unix, windows)))]
         let _ = (x, y, w, h, surface_y, surface_h, allowed);
     });
     p.on_surface_resized(|w, h| {
@@ -663,19 +669,19 @@ crate::ui_local::ui_local! {
 // ------------------------------------------------------------ 渲染线程回到 UI 线程（Android）
 
 /// 渲染线程出了新帧（共享缓冲模式）或图层就绪：Slint 画一帧。
-#[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+#[cfg(any(unix, windows))]
 fn thread_redraw() {
     with_core(|c| redraw(c));
 }
 
 /// 渲染线程上 render context 建好了。
-#[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+#[cfg(any(unix, windows))]
 fn thread_render_ready() {
     with_core(layer::render_ready);
 }
 
 /// 渲染线程上 render context 建不起来：同「回调内」那条路，播放器作废。
-#[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+#[cfg(any(unix, windows))]
 fn thread_render_failed(error: String) {
     with_core(|c| {
         fail(c, format!("mpv 渲染上下文建不起来：{error}"));
@@ -683,13 +689,18 @@ fn thread_render_failed(error: String) {
         if let Some(t) = c.thread.as_ref() {
             t.handle.set_player(None);
         }
-        #[cfg(any(target_os = "ios", target_os = "macos"))]
+        #[cfg(any(
+            target_os = "ios",
+            target_os = "macos",
+            target_os = "windows",
+            target_os = "linux"
+        ))]
         layer::failed(c);
     });
 }
 
 /// 渲染线程上插帧「要不要每个 vsync 都画」变了：改向系统请求的刷新率。
-#[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+#[cfg(any(unix, windows))]
 fn thread_interp_changed() {
     with_core(|c| sync_interp_platform(c));
 }
@@ -814,7 +825,7 @@ pub fn show_subtitle(index: i32, title: &str, vtt: Option<&str>) {
 
 /// 截图前把系统图层交回 Slint，避免反馈截图或卡片出图缺少视频（ADR-017）。
 pub(crate) fn prepare_snapshot() {
-    #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+    #[cfg(any(unix, windows))]
     with_core(layer::prepare_snapshot);
 }
 
@@ -889,7 +900,7 @@ pub fn pause() {
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 pub fn set_background(background: bool) {
     with_core(|c| {
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         layer::set_background(c, background);
         if c.player.is_none() {
             return;
@@ -1163,12 +1174,14 @@ fn start_new(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
 }
 
 fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    #[cfg(any(
+        target_os = "ios",
+        target_os = "macos",
+        target_os = "windows",
+        target_os = "linux"
+    ))]
     if c.thread.is_none() {
-        return fail(
-            c,
-            "Apple 视频渲染线程不可用，请检查系统显示设备与日志".into(),
-        );
+        return fail(c, "视频渲染线程不可用，请检查系统显示设备与日志".into());
     }
     let lib = match library(c) {
         Ok(lib) => lib,
@@ -1407,7 +1420,7 @@ fn close() {
         stop_playback(c);
         c.live = false;
         c.pipe.surface_size = (0, 0);
-        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+        #[cfg(any(unix, windows))]
         layer::close(c);
         c.surface_logical = (0.0, 0.0);
         if let Some(app) = ui(c) {
@@ -2151,7 +2164,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     with_core(|c| {
                         // SAFETY 见 gl.rs：渲染回调期间上下文 current。
                         let gl = new_glow(&loader);
-                        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+                        #[cfg(any(unix, windows))]
                         {
                             if c.thread.is_some() {
                                 layer::setup(c, gl);
@@ -2166,7 +2179,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                 }
                 slint::RenderingState::BeforeRendering => {
                     let frame = with_core(|c| {
-                        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+                        #[cfg(any(unix, windows))]
                         {
                             if c.thread.is_some() {
                                 return weak
@@ -2184,7 +2197,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                 slint::RenderingState::AfterRendering => {
                     probe_after_rendering(&loader, &weak);
                     // 渲染线程（ADR-017）自己定节奏：插帧与弹幕都不再要 Slint 连续重画。
-                    #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+                    #[cfg(any(unix, windows))]
                     {
                         let threaded = with_core(|c| {
                             layer::after_rendering(c);
@@ -2212,7 +2225,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     with_core(|c| {
                         // 渲染线程的 render context 在它自己的上下文上，不受影响；
                         // 只删 Slint 这边包共享缓冲的纹理，回来不用重开视频。
-                        #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+                        #[cfg(any(unix, windows))]
                         {
                             if c.thread.is_some() {
                                 layer::teardown(c);

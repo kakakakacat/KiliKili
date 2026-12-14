@@ -168,7 +168,13 @@ impl Rasterizer {
         self_send: bool,
     ) -> Option<f32> {
         let weight = f32::from(font_weight);
-        let text_width = self.layout(text, font_size, weight).full_width();
+        // 空串不交给 Parley：它对空串也排出一个非零宽（CI 上实测约 0.35em），
+        // 空正文按 0 宽算。
+        let text_width = if text.is_empty() {
+            0.0
+        } else {
+            self.layout(text, font_size, weight).full_width()
+        };
         if !text.is_empty() && !(text_width.is_finite() && text_width > 0.0) {
             return None;
         }

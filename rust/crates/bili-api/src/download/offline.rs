@@ -172,15 +172,6 @@ pub fn subtitle_cues(raw: &str) -> Result<Vec<SubtitleCue>, String> {
         .ok_or_else(|| "字幕文件里没有 body".to_owned())
 }
 
-/// 本地字幕文件（B 站字幕 JSON）→ WebVTT（基线 `loadFileSubtitle` 的
-/// `json2Vtt`）。
-///
-/// # Errors
-/// 不是合法 JSON、没有 `body` 或某一条缺字段。
-pub fn subtitle_vtt(raw: &str) -> Result<String, String> {
-    Ok(bili_core::subtitle_format::to_vtt(&subtitle_cues(raw)?))
-}
-
 /// 换条的去向（基线 `LocalIntroController.nextPlay` / `prevPlay`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -326,15 +317,6 @@ mod tests {
             subs[1].path,
             PathBuf::from("/d/1/c_11/subtitles/null.subtitle")
         );
-    }
-
-    #[test]
-    fn subtitle_file_to_vtt() {
-        let vtt = subtitle_vtt(r#"{"body":[{"from":0,"to":1.5,"content":"你好"}]}"#).unwrap();
-        assert!(vtt.starts_with("WEBVTT"));
-        assert!(vtt.contains("你好"));
-        assert!(subtitle_vtt("{}").is_err());
-        assert!(subtitle_vtt("x").is_err());
     }
 
     #[test]

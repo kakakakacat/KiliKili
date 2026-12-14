@@ -1,4 +1,4 @@
-//! 触屏手势（#401）：双击暂停 / 快退快进，横滑拖进度，竖滑调音量、进出全屏。
+//! 触屏手势（#401）：双击暂停 / 继续，横滑拖进度，竖滑调音量、进出全屏。
 //!
 //! 只在触屏档（`Theme.touch`，`KK_TOUCH=1` 或 Android / iOS）由 `player.slint`
 //! 送触点进来。哪一类手势、像素换成多少秒 / 多少音量都在
@@ -9,10 +9,10 @@
 
 use std::cell::RefCell;
 
-use bili_domain::player_gesture::{self, DoubleTapAction, FullscreenSwipe, GesturePrefs, PanKind};
+use bili_domain::player_gesture::{self, FullscreenSwipe, GesturePrefs, PanKind};
 use slint::ComponentHandle;
 
-use super::{clock, set_volume, step_seek, toggle_fullscreen, toggle_pause, ui, with_core};
+use super::{clock, set_volume, toggle_fullscreen, toggle_pause, ui, with_core};
 use crate::Player;
 
 /// 平台有没有调屏幕亮度的接口（见模块文档）。
@@ -36,7 +36,7 @@ crate::ui_local::ui_local! {
 }
 
 /// 手势偏好：设置页「播放器设置」（#618）存的值。基线在播放器创建时读一次，
-/// 这里每次按下 / 双击时读，改了设置下一次手势就生效。
+/// 这里每次按下时读，改了设置下一次手势就生效。
 fn prefs() -> GesturePrefs {
     GesturePrefs::from_settings(&crate::store::current_settings())
 }
@@ -163,13 +163,9 @@ pub(super) fn pan_end() {
     }
 }
 
-/// 触屏双击：左四分之一快退、右四分之一快进，中间暂停 / 继续。
-pub(super) fn double_tap(x: f32, width: f32) {
-    match player_gesture::double_tap_action(f64::from(x), f64::from(width), &prefs()) {
-        DoubleTapAction::Backward => step_seek(-1),
-        DoubleTapAction::Forward => step_seek(1),
-        DoubleTapAction::TogglePause => toggle_pause(),
-    }
+/// 触屏双击：不论落在哪儿都只暂停 / 继续（#862 去掉了左右分区快退快进）。
+pub(super) fn double_tap() {
+    toggle_pause();
 }
 
 fn hint(text: &str) {

@@ -254,6 +254,8 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("useRelativeSlide", false),
     // 键名就是 sliderOffset（基线 `SettingBoxKey.sliderDuration`）。
     i("sliderOffset", 90).with(CUSTOM_INT),
+    // 「双击快退/快进」（#862 起播放器双击只暂停 / 继续，设置页不再列这一项）：
+    // 键留着，读到旧存储 / 基线导出的值不报未知键。
     b("enableQuickDouble", true),
     b("fullScreenGestureReverse", false),
     b("enableBackgroundPlay", true),

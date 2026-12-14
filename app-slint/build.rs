@@ -14,6 +14,24 @@ fn main() {
     // 可执行文件加上这一条；开发时这个目录不存在，dyld 直接跳过。
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path/../Frameworks");
+        cc::Build::new()
+            .file("apple/render.m")
+            .flag("-fobjc-arc")
+            .flag("-Wno-deprecated-declarations")
+            .compile("kk_apple_render");
+        println!("cargo:rerun-if-changed=apple/render.m");
+        for framework in [
+            "AppKit",
+            "AVFoundation",
+            "CoreMedia",
+            "CoreVideo",
+            "IOSurface",
+            "Metal",
+            "OpenGL",
+            "QuartzCore",
+        ] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
     }
     // Windows 的 exe 默认主线程栈只有 1 MiB（Linux / macOS 是 8 MiB）。正式包走
     // `release` profile（LTO + 单 codegen unit），.slint 生成的组件构造内联后

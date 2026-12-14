@@ -107,15 +107,15 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "t
 # 逐帧解码在 i-slint-core 里由这个 feature 的 cfg 守着，光给 `image` 加 `gif`
 # 打不开。代价是它顺带打开 `image/default-formats`（avif 编码器 rav1e、exr、
 # tiff 等），编译变慢、包体可能变大；Slint 1.19 没有更细的开关。
+[target.'cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))'.dependencies]
+raw-window-handle = "0.6"
+# 复用 Slint 已有的 glutin：同一配置的共享上下文，兼容 WGL、GLX 与 EGL。
+glutin = "0.32.3"
 slint ={ version = "~1.19", features = ["unstable-winit-030", "unstable-fontique-012", "image-default-formats"] }
 
-# iOS（#449，由 spikes/slint-ios 收编）：iOS 上 Slint **没有 OpenGL 渲染器**，
-# 只能在 Skia（Metal）、femtovg-wgpu（Metal）与软件渲染里选。要 wgpu 设备，是
-# 因为视频走零拷贝：mpv 用自己的 EAGL 上下文画进 IOSurface，再把同一块
-# IOSurface 包成 wgpu 纹理交给 Slint（`src/player/gl_ios.rs`）。features 与实验台
-# 逐项一致（SPIKE-004 真机验证过的组合），另加宿主代码要的 winit 访问。
-# 不开 accessibility：本项目不做读屏适配，accesskit 也没有 iOS 后端。
-[target.'cfg(target_os = "ios")'.dependencies]
+# Apple（#784）：Slint 用 Metal；mpv 在渲染线程自己的 EAGL / CGL 上画
+# IOSurface，再交给系统图层或 Slint 的 wgpu 贴图。两端共用导入代码。
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 slint = { version = "~1.19", default-features = false, features = [
     "std",
     "compat-1-2",
@@ -124,7 +124,9 @@ slint = { version = "~1.19", default-features = false, features = [
     "unstable-wgpu-30",
     "unstable-winit-030",
     "unstable-fontique-012",
+    "raw-window-handle-06",
 ] }
+raw-window-handle = "0.6"
 # 只用 Metal hal 的类型（`texture_from_raw` 要 `Retained<ProtocolObject<dyn
 # MTLTexture>>`）。版本必须与 wgpu-hal 30 用的那一版一致，否则类型对不上。
 objc2 = "0.6"
@@ -135,6 +137,10 @@ objc2-metal = { version = "0.3.2", default-features = false, features = [
     "MTLTexture",
     "MTLTypes",
 ] }
+
+# 保留 macOS 原有的动图和桌面读屏能力；iOS 不引入 accesskit。
+[target.'cfg(target_os = "macos")'.dependencies]
+slint = { version = "~1.19", default-features = false, features = ["image-default-formats", "accessibility"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "~1.19", default-features = false, features = [
@@ -158,6 +164,8 @@ tokio = { version = "1", features = ["rt", "time", "test-util"] }
 
 [build-dependencies]
 slint-build = "~1.19"
+# 复用锁文件里已有的 cc，编 macOS 的系统图层胶水；iOS 由 Xcode 编。
+cc = "1"
 
 # 测试全在库的单元测试里（含原 `qa/` 下的 Slint 控件测试，见 `src/qa.rs`）。
 # 入口与文档注释里没有测试，关掉这两个目标，`cargo test` 少编、少链两个产物

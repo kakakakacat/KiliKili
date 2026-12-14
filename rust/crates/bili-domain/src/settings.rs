@@ -717,7 +717,6 @@ impl Settings {
     #[must_use]
     pub fn gesture_prefs(&self) -> GesturePrefs {
         GesturePrefs {
-            quick_double: self.bool("enableQuickDouble"),
             slide_volume_brightness: self.bool("enableSlideVolumeBrightness"),
             slide_fullscreen: self.bool("enableSlideFS"),
             fullscreen_reverse: self.bool("fullScreenGestureReverse"),

@@ -1466,7 +1466,7 @@ fn seek_now(c: &mut Core, position_ms: u64) {
     dispatch(c, PlayerCommand::Seek { position_ms });
 }
 
-/// 方向键 / 双击快退快进一步的秒数（基线 `Pref.fastForBackwardDuration`，设置页
+/// 方向键快退快进一步的秒数（基线 `Pref.fastForBackwardDuration`，设置页
 /// 「播放器设置」#618 的「双击快进/快退时长」）。基线在播放器创建时读，这里每步都读。
 const KEY_SEEK_STEP: &str = "fastForBackwardDuration";
 

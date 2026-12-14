@@ -2,8 +2,11 @@
 //!
 //! 宿主只负责收触点、做平台调用（调音量、调亮度、进出全屏）；手势归哪一类、
 //! 像素换成多少秒 / 多少音量、何时算「取消进退」，都在这里定。规则取自
-//! 基线 `pl_player/view/view.dart`（`_onPanUpdate`、
-//! `onDoubleTapDownMobile`、`_isPositionAllowed`），默认值取自 `Pref`。
+//! 基线 `pl_player/view/view.dart`（`_onPanUpdate`、`_isPositionAllowed`），
+//! 默认值取自 `Pref`。
+//!
+//! 双击不再按落点分区快退 / 快进（#862）：播放器任何位置双击都只暂停 / 继续，
+//! 没有规则要判，宿主直接调暂停，这里只给单击 / 双击的判定窗口。
 //!
 //! 坐标一律是播放区内的逻辑像素，原点在左上角。
 
@@ -27,9 +30,6 @@ pub const DEFAULT_SLIDER_DURATION: i64 = 90;
 /// 设置页（「播放器设置」#618）存的值用 [`GesturePrefs::from_settings`]。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GesturePrefs {
-    /// 双击左 / 右四分之一快退 / 快进，中间暂停（`Pref.enableQuickDouble`）。
-    /// 关掉时整块都是暂停 / 继续。
-    pub quick_double: bool,
     /// 左右两侧竖滑调亮度 / 音量（`Pref.enableSlideVolumeBrightness`）。
     pub slide_volume_brightness: bool,
     /// 中间竖滑进出全屏（`Pref.enableSlideFS`）。
@@ -47,7 +47,6 @@ pub struct GesturePrefs {
 impl Default for GesturePrefs {
     fn default() -> Self {
         Self {
-            quick_double: true,
             slide_volume_brightness: true,
             slide_fullscreen: true,
             fullscreen_reverse: false,
@@ -63,7 +62,6 @@ impl GesturePrefs {
     #[must_use]
     pub fn from_settings(s: &crate::settings::Settings) -> Self {
         Self {
-            quick_double: s.bool("enableQuickDouble"),
             slide_volume_brightness: s.bool("enableSlideVolumeBrightness"),
             slide_fullscreen: s.bool("enableSlideFS"),
             fullscreen_reverse: s.bool("fullScreenGestureReverse"),
@@ -242,34 +240,6 @@ pub fn double_tap_timeout_ms(mobile: bool) -> u64 {
     }
 }
 
-/// 双击落在哪一块。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DoubleTapAction {
-    /// 快退一步（`Pref.fastForBackwardDuration`）。
-    Backward,
-    /// 暂停 / 继续。
-    TogglePause,
-    /// 快进一步。
-    Forward,
-}
-
-/// 触屏双击（基线 `onDoubleTapDownMobile` + `doubleTapFuc`）：开了
-/// `quick_double` 时左四分之一快退、右四分之一快进，中间暂停 / 继续；关了
-/// 整块都是暂停 / 继续。
-pub fn double_tap_action(x: f64, width: f64, prefs: &GesturePrefs) -> DoubleTapAction {
-    if !prefs.quick_double {
-        return DoubleTapAction::TogglePause;
-    }
-    let section = width / 4.0;
-    if x < section {
-        DoubleTapAction::Backward
-    } else if x < section * 3.0 {
-        DoubleTapAction::TogglePause
-    } else {
-        DoubleTapAction::Forward
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,12 +256,11 @@ mod tests {
         use crate::settings::{HostPlatform, Settings};
         let mut s = Settings::new(HostPlatform::current());
         assert_eq!(GesturePrefs::from_settings(&s), GesturePrefs::default());
-        s.set("enableQuickDouble", false).ok();
         s.set("fullScreenGestureReverse", true).ok();
         s.set("useRelativeSlide", true).ok();
         s.set("sliderOffset", 50_i64).ok();
         let p = GesturePrefs::from_settings(&s);
-        assert!(!p.quick_double && p.fullscreen_reverse && p.relative_slide);
+        assert!(p.fullscreen_reverse && p.relative_slide);
         assert_eq!(p.slider_duration, 50);
     }
 
@@ -456,29 +425,6 @@ mod tests {
             FullscreenSwipe::Settled {
                 target: Some(false)
             }
-        );
-    }
-
-    #[test]
-    fn double_tap_quarters() {
-        let p = prefs();
-        assert_eq!(double_tap_action(100.0, W, &p), DoubleTapAction::Backward);
-        assert_eq!(
-            double_tap_action(150.0, W, &p),
-            DoubleTapAction::TogglePause
-        );
-        assert_eq!(
-            double_tap_action(449.0, W, &p),
-            DoubleTapAction::TogglePause
-        );
-        assert_eq!(double_tap_action(450.0, W, &p), DoubleTapAction::Forward);
-        let off = GesturePrefs {
-            quick_double: false,
-            ..p
-        };
-        assert_eq!(
-            double_tap_action(10.0, W, &off),
-            DoubleTapAction::TogglePause
         );
     }
 

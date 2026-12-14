@@ -47,7 +47,7 @@
 //!   回车，验视频链接 / BV 号直跳，#378；文本里不能有逗号）。例：`KK_NAV=6000:video=BV1xx,14000:back`。
 //!   `speed-step=±1`（倍速换档，同 `,` / `.`）、`long-press=1|0|demo`（长按倍速按下 / 松开 / 摆样子出图，#399）。
 //!   `pan=x0/y0/x1/y1`（触屏手势，#401：在播放区内从 (x0,y0) 分十步滑到 (x1,y1)，
-//!   不松手，留着提示出图）、`pan-end`（松手）、`double-tap=x`（触屏双击）；坐标是
+//!   不松手，留着提示出图）、`pan-end`（松手）、`double-tap`（触屏双击，#862 起只暂停 / 继续）；坐标是
 //!   播放区内的逻辑像素，播放区尺寸按窗口算（全窗口播放页 `KK_PLAY`）。
 //!   `sponsor-post` 打开空降助手的提交面板（#388）；`sponsor-toggle` 切空降助手开关
 //!   （会写进存储，出完图再切回来）；`desc-link=网址` 当作点了简介里的这条链接（#531）；`cast` 打开投屏页（#391，
@@ -1009,17 +1009,10 @@ fn schedule_nav(app: &AppWindow) {
                 && let Some(app) = weak.upgrade()
             {
                 app.global::<Player>().invoke_pan_end();
-            } else if let Some(x) = action
-                .strip_prefix("double-tap=")
-                .and_then(|x| x.parse().ok())
+            } else if action == "double-tap"
                 && let Some(app) = weak.upgrade()
             {
-                let width = app
-                    .window()
-                    .size()
-                    .to_logical(app.window().scale_factor())
-                    .width;
-                app.global::<Player>().invoke_double_tap(x, width);
+                app.global::<Player>().invoke_double_tap();
             } else if let Some(on) = action.strip_prefix("long-press=")
                 && let Some(app) = weak.upgrade()
             {

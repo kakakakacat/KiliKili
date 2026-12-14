@@ -526,6 +526,7 @@ pub fn install(
     p.on_close(close);
     subtitles::install(app);
     p.on_controls_shown(subtitles::set_controls);
+    p.on_safe_area_changed(subtitles::set_safe_area);
     // 底栏「字幕」菜单离线（#652）与在线（#822）共用，按这条视频是哪一种分派。
     p.on_select_subtitle(|i| {
         if with_core(|c| {

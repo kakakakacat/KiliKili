@@ -125,3 +125,70 @@ pub trait PlayerPort: Send {
 
     fn dispatch(&mut self, command: Stamped<PlayerCommand>) -> Result<(), Self::Error>;
 }
+
+/// 播完之后宿主实际做了什么（#864）。宿主按「播放顺序」与定时关闭处理完
+/// 「播完」之后汇报，交给 [`shows_end_screen`] 判断要不要显示结束态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndOutcome {
+    /// 自动接着播了：单个循环重播，或顺序播放 / 列表循环 / 自动连播换到了下一条。
+    Continued,
+    /// 停在这一条的末尾：播完暂停、已经是最后一条、定时关闭等这一条播完再暂停。
+    Stopped,
+}
+
+/// 播放区要不要显示「已播放结束」状态（#864）。
+///
+/// - 只认后端报告的 [`PlaybackState::Ended`]，不按进度推测；
+/// - 直播没有结束态（断流由宿主重连），不显示；
+/// - 播完后的去向还没定（`outcome` 为 `None`）或已经自动接着播，不显示——
+///   换下一条要先取流，不等去向就显示，会在下一条起播前闪一下。
+#[must_use]
+pub fn shows_end_screen(state: PlaybackState, live: bool, outcome: Option<EndOutcome>) -> bool {
+    state == PlaybackState::Ended && !live && outcome == Some(EndOutcome::Stopped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn end_screen_only_when_vod_ended_and_stopped() {
+        assert!(shows_end_screen(
+            PlaybackState::Ended,
+            false,
+            Some(EndOutcome::Stopped)
+        ));
+    }
+
+    #[test]
+    fn end_screen_waits_for_outcome_and_hides_when_continued() {
+        assert!(!shows_end_screen(PlaybackState::Ended, false, None));
+        assert!(!shows_end_screen(
+            PlaybackState::Ended,
+            false,
+            Some(EndOutcome::Continued)
+        ));
+    }
+
+    #[test]
+    fn end_screen_never_for_live() {
+        assert!(!shows_end_screen(
+            PlaybackState::Ended,
+            true,
+            Some(EndOutcome::Stopped)
+        ));
+    }
+
+    #[test]
+    fn end_screen_hides_once_playback_leaves_ended() {
+        for state in [
+            PlaybackState::Idle,
+            PlaybackState::Opening,
+            PlaybackState::Playing,
+            PlaybackState::Paused,
+            PlaybackState::Buffering,
+        ] {
+            assert!(!shows_end_screen(state, false, Some(EndOutcome::Stopped)));
+        }
+    }
+}

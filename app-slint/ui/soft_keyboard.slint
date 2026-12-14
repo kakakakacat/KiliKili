@@ -2,11 +2,22 @@
 //
 // `virtual-keyboard-position` / `-size` 是 Window 的属性，只有 AppWindow 读得到，
 // 而带输入框的底部面板（发评论、发弹幕、直播发弹幕、举报）散在各个页面里，
-// 所以由 app.slint 把键盘上沿同步到这里，面板各自按自己在窗口里的下沿算
-// 要往上让多少（登录面板 #776 是 app.slint 直接传进去的，没走这里）。
+// 所以由 app.slint 把键盘位置同步到这里，面板各自按自己在窗口里的下沿算
+// 要往上让多少（登录面板 #776 是 app.slint 直接传进去的，没走 `top`）。
+//
+// 去抖（#868）：app.slint 先把系统报的值折成「从窗口底边往上挡了多高」交给
+// `report`，Rust（src/soft_keyboard.rs → `bili_core::soft_keyboard`）滤掉
+// Android 键盘动画「先报终点、再从起点逐帧报」里的中间帧，只把终点写回
+// `covered`；app.slint 再按它算出 `top`。
 //
 // 坐标都是窗口坐标：键盘位置是相对窗口的，`absolute-position` 也是。
 export global SoftKeyboard {
+    // 系统报的键盘占高（从窗口底边往上算），由 app.slint 调；Rust 实现。
+    callback report(length);
+
+    // 滤过的键盘占高，Rust 写；没有键盘是 0。
+    in-out property <length> covered: 0px;
+
     // 键盘上沿的 y；没有键盘时取一个比任何窗口都大的值，算出来的让位就是 0。
     in-out property <length> top: 100000px;
 

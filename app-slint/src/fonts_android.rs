@@ -110,24 +110,46 @@ fn match_han() -> Option<(String, u32)> {
 /// `sub-fonts-dir` / `sub-font`。
 ///
 /// 打包的 libmpv 没编进 fontconfig，libass 也没有 Android 字体后端，不给目录就
-/// 一个字体都没有，在线 / AI 字幕挂上了却什么都画不出来。这里用 `AFontMatcher`
-/// 问到系统给简体中文的字体（同界面），在缓存目录里放一个指向它的符号链接；
-/// 不能把 `sub-fonts-dir` 直接指向 `/system/fonts`，libass 会把目录里的字体全部
-/// 读进内存。族名取那一面 `name` 表 1 号（libass 0.17 按它和全名匹配，不认
-/// 16 号）。问不到时（API 28 及以下）按 AOSP 常见的文件名找。
+/// 一个字体都没有，在线 / AI 字幕挂上了却什么都画不出来。这里在缓存目录里放一个
+/// 指向系统字体的符号链接；不能把 `sub-fonts-dir` 直接指向 `/system/fonts`，
+/// libass 会把目录里的字体全部读进内存。族名取那一面 `name` 表 1 号（libass 0.17
+/// 按它和全名匹配，不认 16 号）。
+///
+/// 先用系统给界面简体中文的字体（`AFontMatcher`），但厂商字体常只覆盖常用汉字
+/// （DN-ENG81 的阿里妈妈方圆体没有假名，日文字幕成方框），字幕又不走回退，所以
+/// 要求覆盖 [`PROBE`]；不够再按 AOSP 的 Noto Sans CJK 简体那一面等找。
 pub fn subtitle_font() -> Option<(std::path::PathBuf, String)> {
-    const FALLBACKS: [&str; 3] = [
+    let mut candidates: Vec<(String, Option<u32>)> = Vec::new();
+    if let Some((path, index)) = match_han() {
+        candidates.push((path, Some(index)));
+    }
+    // `None`：ttc 里按族名挑简体那一面。
+    for path in [
         "/system/fonts/NotoSansCJK-Regular.ttc",
         "/system/fonts/NotoSansSC-Regular.otf",
+        "/system/fonts/DroidSansFallbackFull.ttf",
         "/system/fonts/DroidSansFallback.ttf",
-    ];
-    let (path, index) = match_han().or_else(|| {
-        FALLBACKS
-            .iter()
-            .find(|p| Path::new(p).exists())
-            .map(|p| ((*p).to_owned(), 0))
-    })?;
-    let family = family_name(Path::new(&path), index)?;
+    ] {
+        if Path::new(path).exists() {
+            candidates.push((path.to_owned(), None));
+        }
+    }
+    let mut first = None;
+    let mut chosen = None;
+    for (path, index) in candidates {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let Some((index, family, covers)) = inspect(&bytes, index) else {
+            continue;
+        };
+        if covers {
+            chosen = Some((path, index, family));
+            break;
+        }
+        first.get_or_insert((path, index, family));
+    }
+    let (path, index, family) = chosen.or(first)?;
     let dir = crate::android_host::cache_dir()?.join("kk-fonts");
     let ext = Path::new(&path)
         .extension()
@@ -152,16 +174,33 @@ pub fn subtitle_font() -> Option<(std::path::PathBuf, String)> {
     Some((dir, family))
 }
 
-/// 字体文件第 `index` 面 `name` 表 1 号的族名（英文优先）。
-fn family_name(path: &Path, index: u32) -> Option<String> {
+/// 字幕字体至少要有的字：简体常用字、平假名、片假名（日文 AI 字幕）。
+const PROBE: &str = "中文简体あアの";
+
+/// 字体文件里选一面：给了 `index` 就用它，否则挑族名以 " SC" 结尾的那一面
+/// （Noto Sans CJK 的 ttc 里简繁日韩各一面）。返回序号、`name` 表 1 号族名
+/// （英文优先）、是否覆盖 [`PROBE`]。
+fn inspect(bytes: &[u8], index: Option<u32>) -> Option<(u32, String, bool)> {
     use skrifa::MetadataProvider;
-    use skrifa::raw::FontRef;
+    use skrifa::raw::{FileRef, FontRef};
     use skrifa::string::StringId;
-    let bytes = std::fs::read(path).ok()?;
-    let font = FontRef::from_index(&bytes, index).ok()?;
-    let name = font
-        .localized_strings(StringId::FAMILY_NAME)
-        .english_or_first()?
-        .to_string();
-    (!name.is_empty()).then_some(name)
+    let family = |font: &FontRef| {
+        font.localized_strings(StringId::FAMILY_NAME)
+            .english_or_first()
+            .map(|s| s.to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let (index, font) = match index {
+        Some(i) => (i, FontRef::from_index(bytes, i).ok()?),
+        None => match FileRef::new(bytes).ok()? {
+            FileRef::Font(font) => (0, font),
+            FileRef::Collection(c) => (0..c.len())
+                .filter_map(|i| Some((i, c.get(i).ok()?)))
+                .find(|(_, f)| family(f).is_some_and(|n| n.ends_with(" SC")))?,
+        },
+    };
+    let name = family(&font)?;
+    let charmap = font.charmap();
+    let covers = PROBE.chars().all(|c| charmap.map(c).is_some());
+    Some((index, name, covers))
 }

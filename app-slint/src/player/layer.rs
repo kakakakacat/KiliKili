@@ -206,6 +206,12 @@ fn settled(c: &mut Core) {
         t.requested_at = Some(std::time::Instant::now());
     }
     t.shown = true;
+    if super::log_enabled() {
+        println!(
+            "[player] 请求视频图层 seq={} surface={:?}",
+            t.seq, g.surface
+        );
+    }
     #[cfg(target_os = "android")]
     crate::android_host::set_video_layer(t.seq, g.surface);
     #[cfg(any(target_os = "ios", target_os = "macos"))]
@@ -343,6 +349,9 @@ pub(super) fn before_rendering(c: &mut Core, app: &AppWindow) -> Option<slint::I
             let _ = g;
         }
         if !t.hole {
+            if super::log_enabled() {
+                println!("[player] 视频切到系统图层 seq={}", t.seq);
+            }
             t.hole = true;
             importer.release_held();
             if let Some(g) = t.target {
@@ -361,6 +370,9 @@ pub(super) fn before_rendering(c: &mut Core, app: &AppWindow) -> Option<slint::I
     }
     t.handle.set_ui_wants_frames(true);
     if t.hole {
+        if super::log_enabled() {
+            println!("[player] 视频切回共享缓冲");
+        }
         t.hole = false;
         p.set_hole(false);
     }

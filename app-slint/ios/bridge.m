@@ -55,6 +55,11 @@ void kk_ios_free(char *p) { free(p); }
 /// 循环也在主线程上，Rust 那边可以直接碰 UI 状态。
 typedef void (*KkLifecycleFn)(int event);
 
+static BOOL kk_is_player_scene(UIScene *scene) {
+    // PiP 自己的系统窗口不能驱动播放页的前后台状态；宿主只声明这一种场景。
+    return [scene.delegate isKindOfClass:NSClassFromString(@"SlintWindowSceneDelegate")];
+}
+
 /// 前后台通知只装一次。用通知而不是像实验台那样定时轮询 applicationState：
 /// 关视频轨要赶在 VideoToolbox 会话失效之前（SPIKE-004 §4），轮询有延迟。
 void kk_ios_observe_lifecycle(KkLifecycleFn fn) {
@@ -71,6 +76,20 @@ void kk_ios_observe_lifecycle(KkLifecycleFn fn) {
                 usingBlock:^(NSNotification *n) { fn(2); }];
     [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:main
                 usingBlock:^(NSNotification *n) { fn(3); }];
+    // Slint 使用 UIScene；PiP 期间应用的聚合状态与窗口状态可能不同，不能只等
+    // UIApplication 通知。两路重复通知由 Rust 的后台状态去重。
+    NSArray<NSNotificationName> *sceneEvents = @[
+        UISceneWillDeactivateNotification, UISceneDidEnterBackgroundNotification,
+        UISceneWillEnterForegroundNotification, UISceneDidActivateNotification
+    ];
+    [sceneEvents enumerateObjectsUsingBlock:^(NSNotificationName name, NSUInteger event, BOOL *stop) {
+        [nc addObserverForName:name object:nil queue:main usingBlock:^(NSNotification *n) {
+            if (![n.object isKindOfClass:UIWindowScene.class]) return;
+            if (!kk_is_player_scene(n.object)) return;
+            if (getenv("KK_PLAYER_LOG")) kk_log([NSString stringWithFormat:@"窗口生命周期：%lu", (unsigned long)event]);
+            fn((int)event);
+        }];
+    }];
 }
 
 /// 当前窗口的根视图控制器（Slint 的 winit 后端建的那个）。分享面板要从它弹出，
@@ -139,6 +158,21 @@ static int g_paused = 0;
 }
 - (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)c {
     if (g_pip_active) g_pip_active(0);
+}
+- (void)pictureInPictureController:(AVPictureInPictureController *)c
+    restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))done {
+    // 播放页一直保留，但 Slint 的场景要显式激活，不能只确认导航已就绪。
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (!kk_is_player_scene(scene)) continue;
+        if (getenv("KK_PLAYER_LOG")) kk_log(@"画中画请求恢复播放页");
+        [UIApplication.sharedApplication requestSceneSessionActivation:scene.session
+            userActivity:nil options:nil errorHandler:^(NSError *error) {
+                kk_log([NSString stringWithFormat:@"画中画恢复场景失败：%@", error]);
+            }];
+        done(YES);
+        return;
+    }
+    done(NO);
 }
 @end
 

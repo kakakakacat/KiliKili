@@ -1,7 +1,9 @@
 //! 从 Slint 当前 GL 上下文建同配置的共享上下文（#784）。不另选 GPU 或显示连接，
 //! 否则同名纹理也不是同一对象。原生查询由已有 libloading 完成，生命周期交 glutin。
 #![allow(unsafe_code)]
-use glutin::config::{AsRawConfig, Config, ConfigSurfaceTypes, ConfigTemplateBuilder, RawConfig};
+use glutin::config::{
+    Api, AsRawConfig, Config, ConfigSurfaceTypes, ConfigTemplateBuilder, RawConfig,
+};
 use glutin::context::{
     AsRawContext, ContextApi, ContextAttributesBuilder, GlProfile, NotCurrentContext,
     PossiblyCurrentContext, RawContext, Version,
@@ -44,6 +46,7 @@ impl Pending {
                     let (preference, shared, matches) = capture(window)?;
                     let display = Display::new(display, preference).map_err(|e| e.to_string())?;
                     let template = ConfigTemplateBuilder::new()
+                        .with_api(if shared.1 { Api::GLES3 } else { Api::OPENGL })
                         .with_surface_type(ConfigSurfaceTypes::PBUFFER)
                         .with_alpha_size(0)
                         .with_depth_size(0)

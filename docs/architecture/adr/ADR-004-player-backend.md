@@ -59,8 +59,10 @@ Windows / macOS / Linux / Android / iOS。
 
 ## 决策二：合成路径按平台分两类，`flip_y` 按平台给默认值
 
-- **Windows / Linux / Android 回调路径**：在 Slint 渲染回调拿到的 GL 上下文里，
+- **Android 回调路径**（API 24–25 或缺必要扩展）：在 Slint 渲染回调拿到的 GL 上下文里，
   把 mpv 画进同一个 FBO（`BeforeRendering`）。`flip_y = true`。
+- **Windows / Linux**（#784）：工作线程自己的 WGL / GLX / EGL 上下文与 Slint 共享
+  同配置的纹理对象，出帧后交给 UI 贴图；不另建系统图层。`flip_y = true`。
 - **iOS / macOS**（#784）：Slint 使用 Metal；mpv 在独立渲染线程上使用 EAGL / CGL。
   mpv 画进 IOSurface 支撑的 CVPixelBuffer，同一块内存包成 Metal 纹理，经
   wgpu-hal 交给 Slint（`slint::Image::try_from(wgpu::Texture)`，feature
@@ -181,7 +183,6 @@ RSS、音画同步）。2026-11-24 在 macOS、iOS 与一台 Android 低端机�
   `docs/m0/spikes/2026-11-24-interp-219.md`，不改变上面决策三那张表。
   产品里的接线（`app-slint/src/player/interp.rs`）：插帧的合成画进上一条说的那张
   自有纹理（iOS 是 IOSurface 目标），所以 `flip_y = false` 不变；源帧槽建在 mpv 渲染用
-  的同一个 GL 上下文上（Windows / Linux 借 Slint 的，Apple 是自己的 EAGL / CGL，Android 独立线程是自己的 EGL）。
-  设置为「关闭」时整层不参与出帧，仍是「mpv 报新帧才画」；开着且在播时桌面 / Android
-  在 `AfterRendering` 里连续请求重画，iOS 由 display link 的回调请求，节奏才是向系统要的
-  那个刷新率。
+  的同一个 GL 上下文上（Windows / Linux 是与 Slint 共享的独立上下文，Apple 是自己的 EAGL / CGL，Android 独立线程是自己的 EGL）。
+  设置为「关闭」时整层不参与出帧，仍是「mpv 报新帧才画」；开着且在播时由各平台渲染线程驱动；仅 Android 回调路径仍在 `AfterRendering` 连续
+  请求重画。Windows / Linux 使用独立定时器，目标取当前显示器刷新率，不声称是系统 vsync。

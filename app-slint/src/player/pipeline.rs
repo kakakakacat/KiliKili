@@ -20,13 +20,15 @@
 //!
 //! Apple 两端由 `render_thread_apple.rs` 在自己的 EAGL / CGL 上画 IOSurface；
 //! `apple_import.rs` 导入 Slint Metal，或交给窗口 Metal 层下面的显示层。
+//! Windows / Linux 由 `render_thread_desktop.rs` 在同配置的共享 GL 上下文出帧，
+//! `gl_desktop.rs` 用有界纹理池交给 Slint；全程共享缓冲。
 //! 共享缓冲仍需 UI 线程贴图；只有图层模式独立上屏。
 //!
 //! 什么场景用哪种（决策三的那张表；判定在 `layer.rs`）：
 //!
 //! | 场景 | 输出 |
 //! |---|---|
-//! | Windows / Linux | 回调内 |
+//! | Windows / Linux | 共享纹理（出帧独立，最终贴图仍在 UI） |
 //! | Android API 24–25，或缺 `EGL_ANDROID_get_native_client_buffer` 等扩展 | 回调内（整段会话；没有 AHardwareBuffer 就没法跨线程交帧） |
 //! | Android / Apple：播放区位置 / 尺寸 200 ms 内变过（滚动、转场、全屏切换、转屏、进出画中画） | 共享缓冲 |
 //! | Android / Apple：宿主页面没声明可挖洞（`VideoPlayer.layer-ok`：详情页宽屏跟着占位滚、直播间非全屏），或播放区带圆角 | 共享缓冲 |

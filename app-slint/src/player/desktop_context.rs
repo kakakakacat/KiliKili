@@ -52,7 +52,7 @@ impl Pending {
                     let config = display
                         .find_configs(template)
                         .map_err(|e| e.to_string())?
-                        .find(|c| matches(c))
+                        .find(matches)
                         .ok_or("当前 GL 配置不支持共享 pbuffer")?;
                     let api = if shared.1 {
                         ContextApi::Gles(Some(Version::new(3, 0)))

@@ -128,6 +128,7 @@ impl Output for Surface {
     }
     fn drop_base(&mut self) {
         if let Some(base) = self.base.take() {
+            // SAFETY: 本线程自己的上下文 current，底图未交给 UI。
             unsafe {
                 base.delete(&self.gl);
             }

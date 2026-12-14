@@ -12,7 +12,7 @@
 //! - `danmaku_gl`：弹幕画进视频纹理（#789），条目与时钟在 `crate::danmaku`；
 //! - `pipeline`：出帧流水线（mpv → 插帧 → 弹幕 → 输出端），不碰 Slint 与
 //!   [`Core`]，ADR-017 决策一（#784）；
-//! - `render_thread`（Apple 对应 `render_thread_apple.rs`）/ `layer`：流水线搬到
+//! - `render_thread`（Apple 对应 `render_thread_apple.rs`，Windows / Linux 对应 `render_thread_desktop.rs`）/ `layer`：流水线搬到
 //!   独立渲染线程，输出为共享缓冲或窗口下方的图层，ADR-017 决策三、四；
 //! - 本文件：把 `ui/player.slint` 的 `Player` 全局接到上面几样上。选流规则
 //!   全在 `bili_core::play_plan`，这里不做任何「挑哪一条」的决定。
@@ -666,7 +666,7 @@ crate::ui_local::ui_local! {
     static PROBE_NOW: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-// ------------------------------------------------------------ 渲染线程回到 UI 线程（Android）
+// ------------------------------------------------------------ 渲染线程回到 UI 线程
 
 /// 渲染线程出了新帧（共享缓冲模式）或图层就绪：Slint 画一帧。
 #[cfg(any(unix, windows))]
@@ -2427,7 +2427,7 @@ fn write_probe(
 #[cfg(not(any(target_os = "ios", target_os = "macos")))]
 #[allow(unsafe_code)]
 fn new_glow(loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void) -> glow::Context {
-    // SAFETY: 只在 Slint 渲染回调里调用，`loader` 解析当前 GL 上下文的函数。
+    // SAFETY: 只在对应 GL 上下文 current 时调用（UI 回调或独立工作线程），loader 属于该上下文。
     unsafe { glow::Context::from_loader_function_cstr(|name| loader(name)) }
 }
 

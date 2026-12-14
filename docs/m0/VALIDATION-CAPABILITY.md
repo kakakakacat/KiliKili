@@ -1244,3 +1244,10 @@ RELEASE-VALIDATION 的 SL73–SL76 验收。未增加覆盖率阈值或常设视
 `app-slint/src/qa/window_backing.rs` 使用测试后端对真实 `WindowBacking` 逐像素检查：
 未挖洞、挖洞、洞移动到窗口边缘并被裁切、撤销后恢复底色；只查 alpha 与底色，不以软件图
 冒充 Metal 系统图层截图。
+
+### Windows / Linux 共享 GL 渲染线程（#784）
+
+编译检查沿用 Slint 的 fmt / Clippy / 全量测试；Linux 回归编译 EGL 与 GLX 接线，
+Windows 使用手动 `win_x64.yml` 构建验证 WGL 接线。普通单元测试不创建真实共享上下文，
+不把编译通过当作驱动或窗口验证。人工播放、跨屏、关闭握手和截图见 SL77–SL79。
+未增加性能采样、覆盖率阈值或常设视觉 CI 门槛。

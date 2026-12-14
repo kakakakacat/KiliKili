@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "issue": 784,
+  "authority": [
+    "design/ui/DESIGN.md",
+    "docs/architecture/adr/ADR-017-player-render-thread-and-layer.md"
+  ],
+  "scope": "Windows / Linux 共享 GL 线程接线，继承播放器外观",
+  "geometry": {
+    "player": {
+      "kind": "inherited",
+      "source": "现有 VideoPlayer 播放区、圆角和裁切"
+    },
+    "pixels": {
+      "kind": "derived",
+      "source": "逻辑播放区尺寸乘窗口 scale_factor"
+    },
+    "controls": {
+      "kind": "inherited",
+      "source": "现有 Slint 控制层、字幕与菜单"
+    },
+    "window": {
+      "kind": "inherited",
+      "source": "不启用透明洞，不另建系统图层"
+    }
+  },
+  "motion": {
+    "kind": "inherited",
+    "source": "cover_zoom、全屏和详情页滚动均由既有 Slint 动画驱动，视频共享纹理跟随 Image 布局"
+  },
+  "assets": [],
+  "verification": {
+    "automated": "现有宿主格式、静态检查与测试；手动平台构建",
+    "manual": "SL77–SL79，当前未执行平台窗口验证",
+    "limitation": "最终上屏仍依赖 UI；定时器不是系统 vsync"
+  }
+}

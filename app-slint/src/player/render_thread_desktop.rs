@@ -25,6 +25,7 @@ enum Msg {
     Interp(InterpMsg),
     Suspend(bool),
     Wake,
+    Stop,
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Inputs {
@@ -176,6 +177,14 @@ impl Handle {
     }
 }
 
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // UI 已经通过 Reset 撤回共享纹理并释放显示连接上的上下文，退出剩余的消息泵，
+        // 避免永久持有 mpv / 弹幕工作线程。崩溃路径的接收端已断开时发送会直接失败。
+        self.send(Msg::Stop);
+    }
+}
+
 pub(super) struct Importer {
     shared: Arc<Shared>,
     gl: glow::Context,
@@ -235,6 +244,7 @@ struct Render {
     suspended: bool,
     current: Option<super::desktop_context::Current>,
     refresh_hz: f32,
+    stopping: bool,
 }
 impl Render {
     fn apply(&mut self, msg: Msg) {
@@ -265,6 +275,7 @@ impl Render {
                 let _ = ack.send(());
             }
             Msg::Wake => {}
+            Msg::Stop => self.stopping = true,
             Msg::Player(core) => {
                 // render context 先于 mpv 实例释放：MpvRender 自己持有一份 Arc。
                 self.pipe.render = None;
@@ -398,11 +409,15 @@ fn run(
         suspended: false,
         current: None,
         refresh_hz: 60.0,
+        stopping: false,
     };
     let mut deadline = Instant::now();
     loop {
         while let Ok(msg) = rx.try_recv() {
             state.apply(msg);
+        }
+        if state.stopping {
+            break;
         }
         // 当前上下文只在所属线程中访问；loader 的借用不跨消息处理与重建。
         if let Some(display) = state.current.as_ref().map(|c| c.display()) {

@@ -2423,7 +2423,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     // 重画会按 ProMotion 的 120 Hz 出帧，而 crate 按 display link
                     // 的 60 Hz 算节奏，60 档实测出到 90–110 张/秒。
                     if cfg!(not(target_os = "ios"))
-                        && with_core(|c| c.pipe.interp.wants_vsync()) == Some(true)
+                        && with_core(|c| c.pipe.interp.paces_every_vsync()) == Some(true)
                         && let Some(app) = weak.upgrade()
                     {
                         app.window().request_redraw();

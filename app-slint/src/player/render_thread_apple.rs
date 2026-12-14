@@ -482,7 +482,7 @@ fn run(
             && state.inputs.is_some_and(|i| i.has_source)
             && (state.pipe.force_render
                 || state.shared.dirty.load(Ordering::Acquire)
-                || state.pipe.interp.wants_vsync()
+                || state.pipe.interp.paces_every_vsync()
                 || state.pipe.danmaku.animating()
                 || state.shared.layer_pending.load(Ordering::Acquire));
         let rate = if active {

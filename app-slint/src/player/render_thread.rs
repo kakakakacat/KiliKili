@@ -887,7 +887,7 @@ impl Render {
             || self.shared.mpv_update.load(Ordering::Acquire)
             || self.pipe.force_render
             || self.shared.danmaku_update.load(Ordering::Acquire)
-            || self.pipe.interp.wants_vsync()
+            || self.pipe.interp.paces_every_vsync()
             || self.pipe.danmaku.animating()
             || layer_pending
             || self

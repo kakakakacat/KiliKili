@@ -43,25 +43,31 @@ use crate::sched::Pick;
 /// 再留一张余量（#218 实验台 Android / iOS 都用 8）。
 pub const RING_CAPACITY: usize = 8;
 
-/// 源帧槽的尺寸。
-///
-/// 默认是视频的显示尺寸：mpv 只做解码与色彩转换，缩放交给我们的输出 pass，
-/// 运动估计也在源分辨率上做（最便宜）。
-///
-/// 用户开了**放大类** mpv 着色器（Anime4K 之类，`glsl-shaders` 里带
-/// `WHEN OUTPUT.w > HOOKED.w` 条件的）时这样做等于把它们关掉了——mpv 往源尺寸
-/// 的槽里画，输出不比输入大，放大着色器的条件不成立。这时槽改成视频按比例
-/// 放进窗口后的尺寸：mpv 在槽里做完放大，我们在放大后的画面上插帧，输出
-/// pass 再 1:1 贴上去。
-///
-/// 代价：运动估计在 1/4 亮度上做，槽变大多少成本就跟着平方地涨；搜索半径
-/// 按槽像素算，放大 2 倍时能跟上的源像素位移减半。所以只放大、不缩小，
-/// 也不超过 `max_pixels`（宿主按机型给，例如低端机 1280×720）。
 /// [`slot_size`] 的默认像素上限：1920×1080。#219 实验台 Android / iOS 都用
 /// 这个值（`spikes/slint-mpv` 的 `--slot-max-pixels` 默认值）；再大的话运动
 /// 估计的成本按面积涨，而低端机连 1080p 的 Anime4K 本身都跑不动。
 pub const SLOT_MAX_PIXELS: i64 = 1920 * 1080;
 
+/// 源帧槽的尺寸。
+///
+/// 槽最大是「视频按比例放进输出窗口后的尺寸」：mpv 画进槽时顺带缩放，运动
+/// 估计在 1/4 亮度上做，成本按槽的面积涨，而输出 pass 最后反正要缩到窗口
+/// 尺寸，比窗口大的那部分像素白算。#886 在 DN-ENG81（Mali-G57 MC2）上实测：
+/// 4K 片源在 1200×675 的竖屏播放区里，槽若是视频原尺寸（3840×2160），像素
+/// 是输出的约 10 倍，插帧只出到 20–28 fps，比直通还慢（#890 第 1 条）。
+///
+/// 用户开了**放大类** mpv 着色器（Anime4K 之类，`glsl-shaders` 里带
+/// `WHEN OUTPUT.w > HOOKED.w` 条件的）时，槽还要**放大**到那个尺寸：槽是
+/// 视频原尺寸时 mpv 的输出不比输入大，放大着色器的条件不成立，等于关掉了。
+/// mpv 在槽里做完放大，我们在放大后的画面上插帧，输出 pass 再 1:1 贴上去。
+/// 没开放大着色器时只缩不放：放大不增加信息，只增加运动估计的成本。
+///
+/// 两种情况都不超过 `max_pixels`。代价：搜索半径按槽像素算，放大 2 倍时
+/// 能跟上的源像素位移减半；4K 屏全屏放 4K 片源时，插帧路径上的画面是按
+/// 上限缩小后再放大回去的（直通不受影响）。
+///
+/// 槽的尺寸跟着窗口走，窗口变了（转屏、进出全屏）环要重新分配
+/// （[`Interpolator::source_target`]），环里原有的帧作废。
 #[must_use]
 pub fn slot_size(
     video: (i32, i32),
@@ -71,18 +77,23 @@ pub fn slot_size(
 ) -> (i32, i32) {
     let (vw, vh) = video;
     let (ww, wh) = window;
-    if !upscale_shaders || vw <= 0 || vh <= 0 || ww <= 0 || wh <= 0 {
+    if vw <= 0 || vh <= 0 || ww <= 0 || wh <= 0 || max_pixels <= 0 {
         return video;
     }
     let fit = (f64::from(ww) / f64::from(vw)).min(f64::from(wh) / f64::from(vh));
     let cap = (max_pixels as f64 / (f64::from(vw) * f64::from(vh))).sqrt();
-    let scale = fit.min(cap);
-    if scale <= 1.0 {
-        return video;
+    let mut scale = fit.min(cap);
+    if !upscale_shaders {
+        scale = scale.min(1.0);
     }
     // 偶数尺寸：1/4 亮度那一级按 2×2 取。
     let even = |x: f64| ((x.round() as i32) / 2 * 2).max(2);
-    (even(f64::from(vw) * scale), even(f64::from(vh) * scale))
+    let size = (even(f64::from(vw) * scale), even(f64::from(vh) * scale));
+    // 与视频只差取偶数的那一个像素时，照原尺寸：mpv 不用缩放。
+    if (size.0 - vw).abs() <= 1 && (size.1 - vh).abs() <= 1 {
+        return video;
+    }
+    size
 }
 
 /// mpv 下一张源帧该画进哪里。
@@ -228,13 +239,19 @@ impl Interpolator {
         self.ctl.begin_vsync(wall_us)
     }
 
+    /// 见 [`Controller::wants_every_vsync`]。
+    #[must_use]
+    pub fn wants_every_vsync(&self) -> bool {
+        self.mode != Mode::Direct && self.ctl.wants_every_vsync()
+    }
+
     pub fn observe_direct(&mut self, raw_target_time: i64, now_us: i64) {
         self.ctl.observe_direct(raw_target_time, now_us);
     }
 
-    /// 准备接收一张源帧。`video` 是槽的尺寸：一般是视频的显示尺寸（宿主在
-    /// 后台线程取 mpv 的 `dwidth` / `dheight`，渲染线程上不要同步取属性，
-    /// #218 §5 坑 1）；开了放大着色器时见 [`slot_size`]。
+    /// 准备接收一张源帧。`video` 是槽的尺寸，按 [`slot_size`] 算（视频的显示
+    /// 尺寸由宿主在后台线程取 mpv 的 `dwidth` / `dheight`，渲染线程上不要同步
+    /// 取属性，#218 §5 坑 1）。尺寸变了环整个重新分配。
     pub fn source_target(
         &mut self,
         video: (i32, i32),
@@ -307,16 +324,60 @@ impl Default for Interpolator {
 
 #[cfg(test)]
 mod tests {
-    use super::slot_size;
+    use super::{SLOT_MAX_PIXELS, slot_size};
 
     const BIG: i64 = i64::MAX;
 
     #[test]
-    fn without_upscale_shaders_the_slot_is_the_video() {
+    fn video_smaller_than_window_keeps_its_size() {
         assert_eq!(
             slot_size((1280, 720), (2796, 1290), false, BIG),
             (1280, 720)
         );
+    }
+
+    #[test]
+    fn video_larger_than_window_is_shrunk_to_fit() {
+        // #886：DN-ENG81 竖屏播放区 1200×675，4K 片源。
+        assert_eq!(
+            slot_size((3840, 2160), (1200, 675), false, SLOT_MAX_PIXELS),
+            (1200, 674)
+        );
+        assert_eq!(
+            slot_size((1920, 1080), (1200, 675), false, SLOT_MAX_PIXELS),
+            (1200, 674)
+        );
+    }
+
+    #[test]
+    fn fit_keeps_the_aspect_ratio() {
+        // 竖屏全屏放横屏视频：按宽度放。
+        assert_eq!(
+            slot_size((3840, 2160), (1080, 2400), false, BIG),
+            (1080, 608)
+        );
+    }
+
+    #[test]
+    fn large_window_is_still_capped_by_pixels() {
+        // 4K 屏全屏放 4K：插帧路径上限 1080p。
+        assert_eq!(
+            slot_size((3840, 2160), (3840, 2160), false, SLOT_MAX_PIXELS),
+            (1920, 1080)
+        );
+    }
+
+    #[test]
+    fn same_size_window_keeps_the_video() {
+        assert_eq!(
+            slot_size((1920, 1080), (1920, 1080), false, SLOT_MAX_PIXELS),
+            (1920, 1080)
+        );
+    }
+
+    #[test]
+    fn odd_video_size_is_not_resized_for_one_pixel() {
+        assert_eq!(slot_size((853, 481), (1920, 1080), false, BIG), (853, 481));
     }
 
     #[test]
@@ -329,16 +390,19 @@ mod tests {
     }
 
     #[test]
-    fn never_smaller_than_the_video() {
-        assert_eq!(
-            slot_size((1920, 1080), (1280, 720), true, BIG),
-            (1920, 1080)
-        );
+    fn upscale_shaders_also_shrink_large_video() {
+        assert_eq!(slot_size((1920, 1080), (1280, 720), true, BIG), (1280, 720));
     }
 
     #[test]
     fn capped_by_pixels() {
         let (w, h) = slot_size((640, 360), (2400, 1080), true, 1280 * 720);
         assert_eq!((w, h), (1280, 720));
+    }
+
+    #[test]
+    fn unknown_sizes_fall_back_to_the_video() {
+        assert_eq!(slot_size((1920, 1080), (0, 0), false, BIG), (1920, 1080));
+        assert_eq!(slot_size((0, 0), (1200, 675), false, BIG), (0, 0));
     }
 }

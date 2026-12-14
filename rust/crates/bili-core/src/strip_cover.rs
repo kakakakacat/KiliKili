@@ -146,35 +146,44 @@ mod tests {
         assert!(!part_needs_shot(Some("http://f")));
     }
 
+    fn rect(x: u32, y: u32, width: u32, height: u32) -> Option<TileRect> {
+        Some(TileRect {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
     #[test]
     fn tile_at_a_tenth_of_the_video() {
         // 10×10 格、每格 160×90；共 100 格时取第 10 格（第 2 行第 1 列）。
-        let r = shot_cover_tile(1600, 900, 10, 10, 160.0, 90.0, 100).expect("应能算出格子");
         assert_eq!(
-            r,
-            TileRect {
-                x: 0,
-                y: 90,
-                width: 160,
-                height: 90
-            }
+            shot_cover_tile(1600, 900, 10, 10, 160.0, 90.0, 100),
+            rect(0, 90, 160, 90)
         );
         // 很短的视频取第 0 格。
-        let r = shot_cover_tile(1600, 900, 10, 10, 160.0, 90.0, 5).expect("应能算出格子");
-        assert_eq!((r.x, r.y), (0, 0));
+        assert_eq!(
+            shot_cover_tile(1600, 900, 10, 10, 160.0, 90.0, 5),
+            rect(0, 0, 160, 90)
+        );
     }
 
     #[test]
     fn tile_stays_in_the_first_sheet() {
         // 共 500 格（5 张图），1/10 处是第 50 格；只铺了 3 行的图截到最后一格。
-        let r = shot_cover_tile(1600, 270, 10, 10, 160.0, 90.0, 500).expect("应能算出格子");
-        assert_eq!((r.x, r.y), (1440, 180));
+        assert_eq!(
+            shot_cover_tile(1600, 270, 10, 10, 160.0, 90.0, 500),
+            rect(1440, 180, 160, 90)
+        );
     }
 
     #[test]
     fn tile_size_falls_back_to_even_split() {
-        let r = shot_cover_tile(800, 450, 10, 10, 0.0, f64::NAN, 0).expect("应能算出格子");
-        assert_eq!((r.width, r.height), (80, 45));
+        assert_eq!(
+            shot_cover_tile(800, 450, 10, 10, 0.0, f64::NAN, 0),
+            rect(0, 0, 80, 45)
+        );
         assert!(shot_cover_tile(0, 450, 10, 10, 0.0, 0.0, 0).is_none());
         assert!(shot_cover_tile(800, 450, 0, 10, 0.0, 0.0, 0).is_none());
     }

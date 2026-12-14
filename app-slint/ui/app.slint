@@ -435,6 +435,7 @@ export component AppWindow inherits Window {
         Player.safe-left = root.inset-left;
         Player.safe-bottom = root.inset-bottom;
         Player.safe-right = root.inset-right;
+        Player.safe-area-changed(root.inset-left, root.inset-right, root.inset-bottom);
     }
     changed inset-top => {
         root.sync-player-insets();

@@ -102,6 +102,9 @@ export global Player {
     // 控制层显隐（#889）：字幕自己画以后，控件显示时把字幕底边距抬高（基线
     // `_adjustSubPaddingIfNeeded`），所以要报给 Rust。
     callback controls-shown(bool);
+    // 安全区变了（#889）：全屏时字幕左右、底边距要让开它（所有者 12-15 决定）。
+    // 参数是左、右、下三边。
+    callback safe-area-changed(length, length, length);
     callback live-refresh();
     callback live-routes();
     // 底栏「屏蔽」：直播打开直播弹幕屏蔽页（#571），视频打开弹幕屏蔽页（#620）。

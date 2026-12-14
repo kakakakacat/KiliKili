@@ -13,6 +13,7 @@
 //! - seek → [`seeked`]（到 seek 之后的第一个快照前不显示，不残留旧字幕）；
 //! - 倍速 → [`set_rate`]；全屏 → [`set_fullscreen`]（换字号档）；
 //! - 控制层显隐 → [`set_controls`]（底边距抬到 ≥ 70）；
+//! - 安全区 → [`set_safe_area`]（全屏时左右、底边距让开刘海 / 圆角 / Home 条）；
 //! - 叠加层尺寸 → [`set_view`]（换行宽度与摆放）；
 //! - 停播 / 换视频 → [`close`]。
 //!
@@ -23,11 +24,13 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Instant;
 
-use bili_core::subtitle_style::SubtitlePrefs;
+use bili_core::subtitle_style::{SafeInsets, SubtitlePrefs};
 use bili_core::subtitle_track::{SubtitleTrack, VideoClock};
 
-use crate::AppWindow;
+use slint::ComponentHandle;
+
 use crate::subtitle_overlay::{self, SubtitleFeed, mono_ms};
+use crate::{AppWindow, Player};
 
 struct State {
     app: Option<slint::Weak<AppWindow>>,
@@ -38,6 +41,8 @@ struct State {
     /// 控制层显示中。默认按显示算：播放器没就绪时控制层总是显示的。
     controls: bool,
     view: (f32, f32),
+    /// 系统安全区（左、右、下）；只在全屏时参与摆放。
+    safe: SafeInsets,
     /// 换条、换外观、seek 一次加一（出帧那边据此在静止时也重画一帧）。
     revision: u64,
 }
@@ -52,6 +57,11 @@ crate::ui_local::ui_local! {
             fullscreen: false,
             controls: true,
             view: (0.0, 0.0),
+            safe: SafeInsets {
+                left: 0.0,
+                right: 0.0,
+                bottom: 0.0,
+            },
             revision: 0,
         })
     };
@@ -78,7 +88,7 @@ fn feed_of(s: &State) -> Option<SubtitleFeed> {
     let prefs = s.prefs?;
     Some(SubtitleFeed {
         track,
-        style: prefs.resolve(s.fullscreen, s.controls),
+        style: prefs.resolve_in(s.fullscreen, s.controls, s.safe),
         clock: s.clock,
         view: s.view,
         revision: s.revision,
@@ -91,7 +101,18 @@ fn now() -> f64 {
 
 /// 播放器装好时调一次。
 pub fn install(app: &AppWindow) {
-    STATE.with_borrow_mut(|s| s.app = Some(app.as_weak()));
+    // 安全区的初值：`sync-player-insets` 在窗口建好时就调过一次，那时这边的
+    // 回调还没接上，所以这里自己读一次。
+    let p = app.global::<Player>();
+    let safe = SafeInsets {
+        left: p.get_safe_left(),
+        right: p.get_safe_right(),
+        bottom: p.get_safe_bottom(),
+    };
+    STATE.with_borrow_mut(|s| {
+        s.app = Some(app.as_weak());
+        s.safe = safe;
+    });
 }
 
 /// 挂上一条字幕（`None` = 关掉）。换条立即生效：旧的那句不会再画。
@@ -148,6 +169,16 @@ pub fn set_fullscreen(on: bool) {
 /// 控制层显隐（`Player.controls-shown`）。
 pub fn set_controls(on: bool) {
     update(|s| std::mem::replace(&mut s.controls, on) != on);
+}
+
+/// 系统安全区变了（`Player.safe-area-changed`，逻辑像素）。
+pub fn set_safe_area(left: f32, right: f32, bottom: f32) {
+    let safe = SafeInsets {
+        left,
+        right,
+        bottom,
+    };
+    update(|s| std::mem::replace(&mut s.safe, safe) != safe);
 }
 
 /// 叠加层（播放器可见区域）的逻辑尺寸变了（与弹幕的 `view-resized` 同一处报）。

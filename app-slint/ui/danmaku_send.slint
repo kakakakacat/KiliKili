@@ -571,6 +571,12 @@ component Picker inherits Rectangle {
 export component DanmakuSendLayer inherits FadeIn {
     // 软键盘挡住本层下面多少：面板贴着键盘上沿（#757 第 41 项）。
     property <length> kb: SoftKeyboard.lift(root.absolute-position.y + root.height);
+    // 键盘占高 Rust 去抖后只给终点（#868），这里补 250 ms 过渡，面板随键盘平滑
+    // 移动一次，与登录面板一致（#880）；开了减少动态效果时直接到位。
+    animate kb {
+        duration: Design.reduce-motion ? 0ms : 250ms;
+        easing: ease-out;
+    }
     background: Design.modal-scrim;
     TouchArea {
         clicked => {

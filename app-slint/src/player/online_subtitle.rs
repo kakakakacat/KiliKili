@@ -6,6 +6,9 @@
 //! JSON 转 WebVTT 交给 mpv。有字幕就默认挂排好序的第一条（#826，所有者要求；
 //! 基线默认不显示、按「字幕偏好」挂，这个偏好已删）。
 //!
+//! 开关是全局的（#863，所有者要求）：菜单里关掉 / 选一条会记进设置
+//! [`KEY_ENABLED`]，之后的视频照此决定是否自动挂，不再每个视频单独控制。
+//!
 //! 线程：状态只在 UI 线程上碰；请求在 tokio 上，回来时按代号丢掉过期的。
 
 use std::cell::RefCell;
@@ -16,6 +19,9 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::download_update::LocalSubtitle;
 
 use crate::session::Session;
+
+/// 在线字幕全局开关的设置键（#863）。
+pub const KEY_ENABLED: &str = "onlineSubtitleOn";
 
 struct State {
     /// 每开一个视频加一，过期的请求结果按它丢掉。
@@ -126,6 +132,10 @@ fn loaded(generation: u64, result: Result<Vec<LocalSubtitle>, String>) {
     }
     let titles: Vec<String> = STATE.with_borrow(|s| s.tracks.iter().map(title).collect());
     super::set_subtitles(&titles);
+    // 全局关着（#863）：只填菜单，不自动挂。
+    if !crate::store::current_settings().bool(KEY_ENABLED) {
+        return;
+    }
     // 默认挂第一条：列表已按基线排好（中文在前、人工在 AI 前）。
     let index = 1;
     if super::is_ready() {

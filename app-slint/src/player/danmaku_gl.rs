@@ -176,6 +176,7 @@ impl DanmakuGl {
     }
 
     /// 离上一次合成过了多久。
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     pub(super) fn since_compose(&self) -> std::time::Duration {
         self.composed_at.elapsed()
     }
@@ -409,7 +410,7 @@ impl Gpu {
 }
 
 /// 底图（`VideoSurface::draw_base`）：纹理、挂着它的 framebuffer、尺寸。
-/// 桌面 / Android（`gl.rs`）与 iOS（`gl_ios.rs`）共用。
+/// 桌面 / Android（`gl.rs`）与 iOS（`gl_apple.rs`）共用。
 pub(super) struct Base {
     pub(super) texture: glow::NativeTexture,
     pub(super) fbo: glow::NativeFramebuffer,

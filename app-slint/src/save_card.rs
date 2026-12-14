@@ -368,6 +368,7 @@ fn shoot(share: bool) {
 
 /// 截整窗、按卡片几何裁出来、编成 PNG。
 fn snapshot_png(app: &AppWindow, x: f32, y: f32, w: f32, h: f32) -> Result<Vec<u8>, String> {
+    crate::player::prepare_snapshot();
     let buf = app
         .window()
         .take_snapshot()

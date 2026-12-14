@@ -31,6 +31,7 @@ targets:
     sources:
       - path: main.c
       - path: bridge.m
+      - path: ../apple/render.m
       - path: Assets.xcassets
       # #637：保留目录与上游文件名，运行时直接把 bundle 路径交给 mpv。
       # MIT 许可证随整个目录一起打包。

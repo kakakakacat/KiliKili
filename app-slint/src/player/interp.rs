@@ -388,7 +388,8 @@ pub(super) fn platform_refresh_hz() -> Option<f32> {
     }
     #[cfg(target_os = "ios")]
     {
-        crate::ios_host::display_link_hz()
+        // 实际刷新率由独立渲染线程每个 tick 直接喂给插帧引擎。
+        None
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
@@ -427,11 +428,8 @@ pub(super) fn platform_request_rate(setting: Setting, follow_cap: f32, active: b
     }
     #[cfg(target_os = "ios")]
     {
-        // ProMotion 屏幕没有「系统默认刷新率」可跟，display link 必须给出
-        // 一个速率（`Setting::display_link_rate`）；不在插帧时停掉它。
-        let rate = active
-            .then(|| setting.display_link_rate(crate::ios_host::screen_max_fps(), follow_cap));
-        crate::ios_host::set_display_link(rate);
+        // Apple 渲染线程自己管理 CADisplayLink，不再让主线程参与出帧节奏。
+        let _ = (setting, follow_cap, active);
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {

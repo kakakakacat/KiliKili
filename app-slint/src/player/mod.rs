@@ -4,15 +4,15 @@
 //!
 //! - `sys` / `mpv`：libmpv 的 dlopen 与 ADR-003 `PlayerPort` 适配器（由
 //!   `spikes/slint-mpv` 收来）；
-//! - `gl`：把 mpv 画进一张纹理，交给 Slint 当 `Image`（iOS 是 `gl_ios.rs`：
-//!   mpv 画进 IOSurface、零拷贝交给 Slint 的 wgpu，#449）；
+//! - `gl`：回调内的 GL 纹理；Apple 的 `gl_apple.rs` 则在渲染线程画 IOSurface，
+//!   `apple_import.rs` 在 UI 线程零拷贝导入 Slint Metal（#784）；
 //! - `gl_sync`：替 libmpv 0.41 删它每帧漏掉的 `GLsync`（#797）；
 //! - `fetch`：取详情 / 取流（`bili_api`）；
 //! - `interp`：插帧（#219）的宿主部分，规则在 `player_interp`；
 //! - `danmaku_gl`：弹幕画进视频纹理（#789），条目与时钟在 `crate::danmaku`；
 //! - `pipeline`：出帧流水线（mpv → 插帧 → 弹幕 → 输出端），不碰 Slint 与
 //!   [`Core`]，ADR-017 决策一（#784）；
-//! - `render_thread` / `egl_android` / `layer`（Android，API 26 起）：流水线搬到
+//! - `render_thread`（Apple 对应 `render_thread_apple.rs`，Windows / Linux 对应 `render_thread_desktop.rs`）/ `layer`：流水线搬到
 //!   独立渲染线程，输出为共享缓冲或窗口下方的图层，ADR-017 决策三、四；
 //! - 本文件：把 `ui/player.slint` 的 `Player` 全局接到上面几样上。选流规则
 //!   全在 `bili_core::play_plan`，这里不做任何「挑哪一条」的决定。
@@ -24,26 +24,43 @@
 //! **一个窗口只能装一个渲染回调**（`set_rendering_notifier` 第二次调用返回
 //! `AlreadySet`）。播放器在启动时就装上，别的模块以后要用 GL 回调得与这里合并。
 
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+mod apple_import;
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+mod apple_native;
 pub mod audio_out;
 mod danmaku_gl;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+mod desktop_context;
 #[cfg(target_os = "android")]
 mod egl_android;
 mod fetch;
 mod gesture;
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 mod gl;
-#[cfg(target_os = "ios")]
-#[path = "gl_ios.rs"]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+#[path = "gl_apple.rs"]
 mod gl;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+mod gl_desktop;
 mod gl_sync;
 mod interp;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+mod layer;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[path = "layer_desktop.rs"]
 mod layer;
 mod live_cc;
 mod mpv;
 mod online_subtitle;
 mod pipeline;
 #[cfg(target_os = "android")]
+mod render_thread;
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+#[path = "render_thread_apple.rs"]
+mod render_thread;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[path = "render_thread_desktop.rs"]
 mod render_thread;
 pub mod shutdown;
 mod steps;
@@ -179,18 +196,17 @@ struct Core {
     pip_fullscreen: bool,
     /// 插帧（#219，设置记在本地存储里）开着时每秒一次：平台读数、刷新率请求、播放信息里的帧率。
     interp_timer: slint::Timer,
-    /// Android（API 26 起）：出帧流水线在独立渲染线程上（ADR-017，#784），
+    /// 五端的出帧流水线在独立渲染线程上（ADR-017，#784；Android 从 API 26 起），
     /// [`Self::pipe`] 闲着。`None` 时走「回调内」。
-    #[cfg(target_os = "android")]
+    #[cfg(any(unix, windows))]
     thread: Option<layer::ThreadVideo>,
 }
 
-/// 流水线在哪条线程上，插帧与出帧的这几样都分两头走。iOS 与桌面只有
-/// [`Core::pipe`]。
+/// 流水线在哪条线程上，插帧与出帧的这几样都分两头走。
 impl Core {
     /// 渲染线程在就把消息交给它，返回 `true`；否则调用方自己改 [`Self::pipe`]。
     fn interp_msg(&mut self, msg: impl FnOnce() -> InterpMsgKind) -> bool {
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = self.thread.as_mut() {
                 t.handle.interp(msg().into_thread());
@@ -202,7 +218,7 @@ impl Core {
     }
 
     fn interp_setting(&self) -> InterpSetting {
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 return t.handle.setting();
@@ -235,7 +251,7 @@ impl Core {
 
     /// 新建了 mpv（`self.player` 已经是它）。
     fn interp_player_created(&mut self) {
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         {
             let core = self.player.as_ref().map(|p| Arc::clone(p.core()));
             if let Some(t) = self.thread.as_mut() {
@@ -267,7 +283,7 @@ impl Core {
 
     /// 渲染线程还没报过状态时为 `None`。
     fn interp_status(&self) -> Option<player_interp::Status> {
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 return t.handle.status();
@@ -277,7 +293,7 @@ impl Core {
     }
 
     fn interp_wants_vsync(&self) -> bool {
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 return t.handle.wants_vsync();
@@ -288,7 +304,7 @@ impl Core {
 
     /// 即使 mpv 没报新帧也重画一次。
     fn force_render(&mut self) {
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 t.handle.force_render();
@@ -300,7 +316,7 @@ impl Core {
 
     /// 输出的物理像素。
     fn surface_size(&self) -> (u32, u32) {
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 return t.handle.surface_size();
@@ -311,7 +327,7 @@ impl Core {
 
     /// render context 建好了（之后才能 `loadfile`）。
     fn render_ready(&self) -> bool {
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         {
             if let Some(t) = &self.thread {
                 return t.handle.render_ready();
@@ -322,8 +338,8 @@ impl Core {
 }
 
 /// 交给插帧的消息（两头共用的写法，渲染线程那头转成 `render_thread::InterpMsg`）。
-/// 只有 Android 的渲染线程读里面的值；别的平台只构造、不读。
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+/// 各平台渲染线程读里面的值。
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 enum InterpMsgKind {
     Setting(InterpSetting),
     Event(InterpEvent),
@@ -333,7 +349,7 @@ enum InterpMsgKind {
     Thermal(player_interp::Thermal),
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(unix, windows))]
 impl InterpMsgKind {
     fn into_thread(self) -> render_thread::InterpMsg {
         use render_thread::InterpMsg as M;
@@ -374,7 +390,7 @@ fn with_core<R>(f: impl FnOnce(&mut Core) -> R) -> Option<R> {
         let result = f(c);
         // 渲染线程（ADR-017）要的输入都从 Core 算：每处理完一件 UI 线程上的事
         // 对一遍，没变不发。放在这一个入口，免得哪处改了状态忘了同步。
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         layer::sync_inputs(c);
         Some(result)
     })
@@ -461,7 +477,7 @@ pub fn install(
             reported_playing: (false, None),
             pip_fullscreen: false,
             interp_timer: slint::Timer::default(),
-            #[cfg(target_os = "android")]
+            #[cfg(any(unix, windows))]
             thread: layer::spawn(interp_setting),
         });
     });
@@ -504,6 +520,8 @@ pub fn install(
             return;
         }
         if online_subtitle::active() {
+            // 用户在菜单里的选择即全局开关（#863）：关闭记为关，选任一条记为开。
+            with_core(|c| c.store.set_setting(online_subtitle::KEY_ENABLED, i != 0));
             online_subtitle::select(i);
         } else {
             crate::download::play::select_subtitle(i);
@@ -577,9 +595,9 @@ pub fn install(
     });
     // 播放区在窗口里的位置（ADR-017：Android 据此定图层还是共享缓冲）。
     p.on_layer_geometry(|x, y, w, h, surface_y, surface_h, allowed| {
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         with_core(|c| layer::geometry(c, [x, y, w, h], [surface_y, surface_h], allowed));
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(unix, windows)))]
         let _ = (x, y, w, h, surface_y, surface_h, allowed);
     });
     p.on_surface_resized(|w, h| {
@@ -664,22 +682,22 @@ crate::ui_local::ui_local! {
     static PROBE_NOW: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-// ------------------------------------------------------------ 渲染线程回到 UI 线程（Android）
+// ------------------------------------------------------------ 渲染线程回到 UI 线程
 
 /// 渲染线程出了新帧（共享缓冲模式）或图层就绪：Slint 画一帧。
-#[cfg(target_os = "android")]
+#[cfg(any(unix, windows))]
 fn thread_redraw() {
     with_core(|c| redraw(c));
 }
 
 /// 渲染线程上 render context 建好了。
-#[cfg(target_os = "android")]
+#[cfg(any(unix, windows))]
 fn thread_render_ready() {
     with_core(layer::render_ready);
 }
 
 /// 渲染线程上 render context 建不起来：同「回调内」那条路，播放器作废。
-#[cfg(target_os = "android")]
+#[cfg(any(unix, windows))]
 fn thread_render_failed(error: String) {
     with_core(|c| {
         fail(c, format!("mpv 渲染上下文建不起来：{error}"));
@@ -687,11 +705,18 @@ fn thread_render_failed(error: String) {
         if let Some(t) = c.thread.as_ref() {
             t.handle.set_player(None);
         }
+        #[cfg(any(
+            target_os = "ios",
+            target_os = "macos",
+            target_os = "windows",
+            target_os = "linux"
+        ))]
+        layer::failed(c);
     });
 }
 
 /// 渲染线程上插帧「要不要每个 vsync 都画」变了：改向系统请求的刷新率。
-#[cfg(target_os = "android")]
+#[cfg(any(unix, windows))]
 fn thread_interp_changed() {
     with_core(|c| sync_interp_platform(c));
 }
@@ -840,6 +865,12 @@ pub fn show_subtitle(index: i32, title: &str, vtt: Option<&str>) {
     });
 }
 
+/// 截图前把系统图层交回 Slint，避免反馈截图或卡片出图缺少视频（ADR-017）。
+pub(crate) fn prepare_snapshot() {
+    #[cfg(any(unix, windows))]
+    with_core(layer::prepare_snapshot);
+}
+
 /// 别的页面要求停播（离开详情页、换片前）。
 pub fn stop() {
     close();
@@ -911,7 +942,7 @@ pub fn pause() {
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 pub fn set_background(background: bool) {
     with_core(|c| {
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         layer::set_background(c, background);
         if c.player.is_none() {
             return;
@@ -948,6 +979,7 @@ pub fn set_background(background: bool) {
 
 /// 表面重建后的恢复配方（ADR-004）：记下的进度上重开同一个媒体。直播没有
 /// 进度可回，从当前直播点开。
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 fn reopen_after_surface_lost(c: &mut Core) {
     if !std::mem::take(&mut c.reopen) {
         return;
@@ -1208,6 +1240,15 @@ fn start_new(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
 }
 
 fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
+    #[cfg(any(
+        target_os = "ios",
+        target_os = "macos",
+        target_os = "windows",
+        target_os = "linux"
+    ))]
+    if c.thread.is_none() {
+        return fail(c, "视频渲染线程不可用，请检查系统显示设备与日志".into());
+    }
     let lib = match library(c) {
         Ok(lib) => lib,
         Err(e) => {
@@ -1238,8 +1279,17 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
         if cfg!(target_os = "ios") {
             options.push(("hwdec-image-format", "bgra".to_owned()));
         }
+        // iOS 字幕字体（#861）：libass 找不到能画的中文字体，AI 字幕成方框且拖垮出帧。
+        #[cfg(target_os = "ios")]
+        if let Some(dir) = crate::fonts::subtitle_fonts_dir() {
+            options.push(("sub-fonts-dir", dir.to_string_lossy().into_owned()));
+            options.push(("sub-font", crate::fonts::SUBTITLE_FONT_FAMILY.to_owned()));
+            // 不走 CoreText 回退：它找到的苹方 FreeType 打不开，每字失败约 37ms 且
+            // 不缓存。自带字体缺的字（如 emoji）宁可显示方框，也不拖垮出帧。
+            options.push(("sub-font-provider", "none".to_owned()));
+        }
         // Android 字幕字体（#877）：libass 没有字体后端，不给字体在线 / AI 字幕
-        // 什么都画不出来。用系统给简体中文的字体；不走任何回退。
+        // 什么都画不出来。用系统的中文字体；不走任何回退。
         #[cfg(target_os = "android")]
         if let Some((dir, family)) = crate::fonts::subtitle_font() {
             options.push(("sub-fonts-dir", dir.to_string_lossy().into_owned()));
@@ -1457,7 +1507,7 @@ fn close() {
         stop_playback(c);
         c.live = false;
         c.pipe.surface_size = (0, 0);
-        #[cfg(target_os = "android")]
+        #[cfg(any(unix, windows))]
         layer::close(c);
         c.surface_logical = (0.0, 0.0);
         if let Some(app) = ui(c) {
@@ -1762,24 +1812,6 @@ fn sync_interp_platform(c: &Core) {
         player_interp::policy::FOLLOW_CAP_UNVERIFIED,
         c.interp_wants_vsync(),
     );
-}
-
-/// iOS 的 `CADisplayLink` 每次刷新调一次（`ios_host`）：在插帧就催 Slint 画
-/// 下一帧。iOS 不在 `AfterRendering` 里连续重画，出帧节奏交给 display link，
-/// 它的速率才是向系统请求的那个（#219「iOS 用 `preferredFrameRateRange`」）。
-#[cfg(target_os = "ios")]
-pub fn display_tick() {
-    with_core(|c| {
-        c.pipe.interp.on_display_tick();
-        // 每帧喂一次刷新率：crate 的去抖按次数算，每秒喂一次（`interp_tick`）
-        // 要半分钟才认得出新刷新率。
-        c.pipe
-            .interp
-            .set_display_refresh(interp::platform_refresh_hz());
-        if c.pipe.interp.wants_vsync() {
-            redraw(c);
-        }
-    });
 }
 
 fn effective_speed(c: &Core) -> f64 {
@@ -2215,7 +2247,7 @@ fn clock(ms: u64) -> String {
     bili_core::display_format::duration(i64::try_from(ms / 1000).unwrap_or(i64::MAX))
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
     let weak = app.as_weak();
     app.window()
@@ -2229,7 +2261,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     with_core(|c| {
                         // SAFETY 见 gl.rs：渲染回调期间上下文 current。
                         let gl = new_glow(&loader);
-                        #[cfg(target_os = "android")]
+                        #[cfg(any(unix, windows))]
                         {
                             if c.thread.is_some() {
                                 layer::setup(c, gl);
@@ -2244,7 +2276,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                 }
                 slint::RenderingState::BeforeRendering => {
                     let frame = with_core(|c| {
-                        #[cfg(target_os = "android")]
+                        #[cfg(any(unix, windows))]
                         {
                             if c.thread.is_some() {
                                 return weak
@@ -2262,7 +2294,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                 slint::RenderingState::AfterRendering => {
                     probe_after_rendering(&loader, &weak);
                     // 渲染线程（ADR-017）自己定节奏：插帧与弹幕都不再要 Slint 连续重画。
-                    #[cfg(target_os = "android")]
+                    #[cfg(any(unix, windows))]
                     {
                         let threaded = with_core(|c| {
                             layer::after_rendering(c);
@@ -2290,7 +2322,7 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                     with_core(|c| {
                         // 渲染线程的 render context 在它自己的上下文上，不受影响；
                         // 只删 Slint 这边包共享缓冲的纹理，回来不用重开视频。
-                        #[cfg(target_os = "android")]
+                        #[cfg(any(unix, windows))]
                         {
                             if c.thread.is_some() {
                                 layer::teardown(c);
@@ -2309,51 +2341,87 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// iOS（#449）：Slint 跑在 Metal 上，渲染回调给的是 wgpu 设备；mpv 画在自己的
-/// EAGLContext 里（`gl_ios.rs`），所以这里不借 Slint 的 GL 上下文。
-#[cfg(target_os = "ios")]
+/// Apple 的 Slint Metal 设备只负责导入共享缓冲，GL 出帧在独立线程。
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
     let weak = app.as_weak();
     app.window()
         .set_rendering_notifier(move |state, api| match state {
             slint::RenderingState::RenderingSetup => {
                 let slint::GraphicsAPI::WGPU30 { device, .. } = api else {
-                    eprintln!("[player] 渲染回调不是 wgpu，iOS 上放不了视频");
                     return;
                 };
-                with_core(|c| match gl::VideoSurface::new(device.clone()) {
-                    Ok(s) => c.pipe.surface = Some(s),
-                    Err(e) => eprintln!("[player] 建不了视频目标：{e}"),
-                });
+                with_core(|c| layer::setup(c, device.clone()));
             }
             slint::RenderingState::BeforeRendering => {
-                let frame = with_core(|c| before_rendering(c, &gl::loader, &weak)).flatten();
-                if let (Some(frame), Some(app)) = (frame, weak.upgrade()) {
+                let Some(app) = weak.upgrade() else {
+                    return;
+                };
+                if let Some(frame) = with_core(|c| layer::before_rendering(c, &app)).flatten() {
                     app.global::<Player>().set_frame(frame);
                 }
             }
             slint::RenderingState::AfterRendering => {
-                // 插帧在跑时节奏归 display link（`display_tick`），弹幕跟着那一帧
-                // 合成，这里不再加，免得按 120 Hz 多出帧。
-                if with_core(|c| c.pipe.interp.wants_vsync()) == Some(false) {
-                    schedule_danmaku_redraw(&weak);
-                }
+                with_core(layer::after_rendering);
+                schedule_apple_probe(&weak);
             }
             slint::RenderingState::RenderingTeardown => {
-                // mpv 的 render context 属于自己的 EAGLContext，释放前要设为当前；
-                // 纹理挂在 Slint 的 wgpu 设备上，设备没了就得重建，视频跟着重开。
-                with_core(|c| {
-                    if let Some(s) = c.pipe.surface.as_ref() {
-                        s.make_current();
-                    }
-                    // 插帧的环建在 mpv 的 EAGLContext 上，这个上下文不随 Slint 的
-                    // wgpu 设备销毁；但纹理尺寸、槽都跟着视频重开走，一起清掉。
-                    c.reopen = c.pipe.detach_gl();
-                });
+                with_core(layer::teardown);
             }
             _ => {}
         })
         .map_err(|e| e.to_string())
+}
+
+/// Metal 没有 GL framebuffer 可读，出图工具改用同设备的离屏快照。
+/// 计时器把 readback 放到渲染回调之外，避免重入渲染器。
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn schedule_apple_probe(weak: &slint::Weak<AppWindow>) {
+    crate::ui_local::ui_local! {
+        static START: std::time::Instant = std::time::Instant::now();
+        static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    let step = PROBE_NOW.with(|p| p.borrow_mut().take());
+    let path = step.or_else(|| {
+        let path = std::env::var("KK_PLAYER_PROBE").ok()?;
+        let ms = std::env::var("KK_PLAYER_PROBE_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(8000);
+        if DONE.with(std::cell::Cell::get)
+            || START.with(|t| t.elapsed()) < std::time::Duration::from_millis(ms)
+        {
+            return None;
+        }
+        DONE.with(|done| done.set(true));
+        Some(path)
+    });
+    let Some(path) = path else {
+        return;
+    };
+    let weak = weak.clone();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        prepare_snapshot();
+        match app.window().take_snapshot() {
+            Ok(pixels) => {
+                let result = image::RgbaImage::from_raw(
+                    pixels.width(),
+                    pixels.height(),
+                    pixels.as_bytes().to_vec(),
+                )
+                .ok_or_else(|| "快照缓冲尺寸不对".to_owned())
+                .and_then(|image| image.save(&path).map_err(|e| e.to_string()));
+                match result {
+                    Ok(()) => println!("PROBE Metal 离屏快照已写 {path}"),
+                    Err(e) => eprintln!("PROBE 失败：{e}"),
+                }
+            }
+            Err(e) => eprintln!("PROBE 失败：{e}"),
+        }
+    });
 }
 
 /// 弹幕在动时自己要的重画最多每秒 60 次（#789）。
@@ -2363,8 +2431,10 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
 /// 是匀速平移，60 次已经够顺。所有者 2026-12-10 定。插帧开着时不走这里：
 /// 节奏归插帧，弹幕只是跟着它那一帧合成。别的原因（界面动画、视频新帧）
 /// 引起的重画照常合成弹幕，不受这个上限约束。
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 const DANMAKU_FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
 
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 fn schedule_danmaku_redraw(weak: &slint::Weak<AppWindow>) {
     crate::ui_local::ui_local! {
         static TIMER: slint::Timer = slint::Timer::default();
@@ -2400,7 +2470,7 @@ fn schedule_danmaku_redraw(weak: &slint::Weak<AppWindow>) {
 /// `KK_PLAYER_PROBE=路径`：开播 `KK_PLAYER_PROBE_MS`（默认 8000）毫秒后，在
 /// AfterRendering 读回窗口 framebuffer 一次（见 `gl::probe_window`）。iOS 没有
 /// GL 的窗口 framebuffer 可读，不支持。
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 fn probe_after_rendering(
     loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
     weak: &slint::Weak<AppWindow>,
@@ -2432,7 +2502,7 @@ fn probe_after_rendering(
     write_probe(loader, weak, &path);
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 fn write_probe(
     loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
     weak: &slint::Weak<AppWindow>,
@@ -2451,10 +2521,10 @@ fn write_probe(
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 #[allow(unsafe_code)]
 fn new_glow(loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void) -> glow::Context {
-    // SAFETY: 只在 Slint 渲染回调里调用，`loader` 解析当前 GL 上下文的函数。
+    // SAFETY: 只在对应 GL 上下文 current 时调用（UI 回调或独立工作线程），loader 属于该上下文。
     unsafe { glow::Context::from_loader_function_cstr(|name| loader(name)) }
 }
 
@@ -2471,6 +2541,7 @@ fn physical_size((w, h): (f32, f32), scale: f32) -> (u32, u32) {
     (px(w), px(h))
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 fn before_rendering(
     c: &mut Core,
     loader: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
@@ -2485,15 +2556,6 @@ fn before_rendering(
         ));
     }
     let player = c.player.as_ref()?;
-    // iOS（#449）：mpv 画在自己的 EAGLContext 里，建 render context、出帧前都要
-    // 先设为当前；后台没进小窗时不许碰 GLES（`ios_host::may_draw`）。
-    #[cfg(target_os = "ios")]
-    {
-        if !crate::ios_host::may_draw() || !c.pipe.surface.as_ref()?.make_current() {
-            return None;
-        }
-        pip_timeline(c);
-    }
     if c.pipe.render.is_none() {
         let weak = weak.clone();
         let on_update = Box::new(move || {
@@ -2540,6 +2602,7 @@ fn before_rendering(
 
 /// 弹幕显示中就给出这一帧的快照（#789）。与原 `DanmakuLayer` 的条件相同：
 /// 播放器就绪、画中画没要求藏弹幕、弹幕开着。
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 fn danmaku_overlay(c: &Core, weak: &slint::Weak<AppWindow>) -> Option<pipeline::Overlay> {
     let app = weak.upgrade()?;
     let p = app.global::<Player>();
@@ -2561,18 +2624,11 @@ fn danmaku_overlay(c: &Core, weak: &slint::Weak<AppWindow>) -> Option<pipeline::
 
 // ------------------------------------------------------------------ iOS 画中画（#449）
 
-#[cfg(target_os = "ios")]
-crate::ui_local::ui_local! {
-    /// 小窗期间的出帧定时器：App 在后台时 Slint 不重画，`BeforeRendering` 不来，
-    /// 得自己按 mpv 的新帧出（SPIKE-004 §3）。
-    static PIP_PUMP: slint::Timer = slint::Timer::default();
-}
-
 /// 现在在放视频（失去焦点时可能自动进小窗）：前后台切换要等进了后台再判断。
 #[cfg(target_os = "ios")]
 pub fn wants_pip() -> bool {
     with_core(|c| {
-        c.pipe.render.is_some()
+        c.render_ready()
             && ui(c).is_some_and(|app| {
                 let p = app.global::<Player>();
                 p.get_phase() == PlayerPhase::Ready && !p.get_paused() && !p.get_ended()
@@ -2594,11 +2650,10 @@ pub fn pip_set_playing(playing: bool) {
     });
 }
 
-/// 小窗开了 / 关了：开着时由定时器出帧。
+/// 小窗开了 / 关了：渲染线程继续出帧，PiP 按原帧率显示。
 #[cfg(target_os = "ios")]
 pub fn pip_changed(active: bool) {
-    // 小窗走原帧率（#219）：iOS PiP 用自己的图层，出帧走下面的定时器，
-    // 不经过插帧。
+    // 小窗走原帧率（#219），由渲染线程继续出帧，不经过插帧。
     with_core(|c| {
         let event = if active {
             InterpEvent::PipEnter
@@ -2608,56 +2663,6 @@ pub fn pip_changed(active: bool) {
         c.interp_event(event);
         sync_interp_platform(c);
     });
-    PIP_PUMP.with(|t| {
-        if active {
-            t.start(
-                slint::TimerMode::Repeated,
-                std::time::Duration::from_millis(16),
-                pip_pump,
-            );
-        } else {
-            t.stop();
-        }
-    });
-}
-
-#[cfg(target_os = "ios")]
-fn pip_pump() {
-    let frame = with_core(|c| {
-        pip_timeline(c);
-        let (w, h) = c.pipe.surface_size;
-        if w == 0 || h == 0 {
-            return None;
-        }
-        let surface = c.pipe.surface.as_mut()?;
-        if !surface.make_current() {
-            return None;
-        }
-        // 后台 Slint 不进 BeforeRendering，换流后的源尺寸仍要重新判超分
-        // 条件。使用离开前的播放区尺寸，让小窗与前台共用同一渲染目标。
-        sync_upscale(c);
-        let surface = c.pipe.surface.as_mut()?;
-        let render = c.pipe.render.as_ref()?;
-        if !render.has_new_frame() && !std::mem::take(&mut c.pipe.force_render) {
-            return None;
-        }
-        // 画完会顺手送进小窗的显示层（`gl_ios.rs`）。小窗里不画弹幕：直接
-        // 画进输出，回到前台时让出帧那边重新进「底图 + 弹幕」（#789）。
-        c.pipe.danmaku_layered = false;
-        match surface.render(render, w, h, &gl::loader) {
-            Ok(image) => Some((image, c.app.clone())),
-            Err(e) => {
-                eprintln!("[player] {e}");
-                None
-            }
-        }
-    })
-    .flatten();
-    if let Some((image, app)) = frame
-        && let Some(app) = app.upgrade()
-    {
-        app.global::<Player>().set_frame(image);
-    }
 }
 
 /// 小窗的进度条与暂停状态跟着播放器走。

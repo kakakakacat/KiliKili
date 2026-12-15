@@ -106,7 +106,7 @@ const PART_H: f32 = 44.;
 
 /// 每 5 行里一集带 4 个 P（同合集里多 P 的那一集）。
 fn panel_row(id: usize) -> PanelRow {
-    let part = id % 5 != 0;
+    let part = !id.is_multiple_of(5);
     PanelRow {
         id: i32::try_from(id).expect("行号"),
         part,
@@ -324,7 +324,7 @@ impl Log {
                 Some((usize::try_from(spot.index).ok()?, spot.main, row.expanded))
             })
             .collect();
-        shown.sort_by(|a, b| a.0.cmp(&b.0));
+        shown.sort_by_key(|a| a.0);
         assert!(shown.len() > 1, "{shown:?}");
         assert!(shown.windows(2).all(|w| w[0].0 + 1 == w[1].0), "{shown:?}");
         assert!(shown.windows(2).all(|w| w[1].1 > w[0].1 + 12.), "{shown:?}");

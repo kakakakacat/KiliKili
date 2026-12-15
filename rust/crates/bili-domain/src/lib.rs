@@ -55,6 +55,7 @@ pub mod music;
 pub mod pgc;
 pub mod pgc_home;
 pub mod pgc_index;
+pub mod pgc_play;
 pub mod play_failure;
 pub mod play_preview;
 pub mod play_queue;

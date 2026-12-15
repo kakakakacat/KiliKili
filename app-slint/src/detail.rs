@@ -34,7 +34,8 @@ use crate::covers::Covers;
 use crate::feeds::{CardData, hot_card, set_cover, to_card};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
-use crate::{AppWindow, DetailFeed, FeedPhase, PartRow, VideoCard};
+use crate::slots::SlotList;
+use crate::{AppWindow, DetailFeed, FeedPhase, PartRow, SlotExtent, VideoCard};
 
 /// 缓存最近几条详情，返回时直接摆。一路点相关推荐再一路退回来，常见深度
 /// 不过几层。
@@ -112,10 +113,58 @@ struct Part {
     shot: bool,
 }
 
+/// 横条（分 P、合集、番剧的选季 / 分集 / 花絮）每张卡一样宽，宽度由界面随窗口宽报来
+/// （`ChipStrip.step`，卡宽 + 间距），这里只是初值。
+const STRIP_STEP: f32 = 176.;
+/// 横条可见区左右各多摆多远：两张卡上下。
+const STRIP_OVERSCAN: f32 = 360.;
+/// 相关推荐每行的高度由界面按封面宽报来，这里只是初值；行间距 12 与
+/// `RelatedList` 的 `spacing` 一致。
+const RELATED_ROW: f32 = 88.;
+const RELATED_GAP: f32 = 12.;
+const RELATED_OVERSCAN: f32 = 300.;
+
+/// 一条横条的数据与槽位（#938）。界面那一半见 detail_page.slint 的 `ChipStrip`。
+pub(crate) fn strip_list(publish: impl Fn(SlotExtent) + 'static) -> Rc<SlotList<PartRow>> {
+    Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(STRIP_STEP),
+            lanes: 1,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: STRIP_OVERSCAN,
+        },
+        1,
+        |_: &PartRow| 0,
+        publish,
+    ))
+}
+
+/// 分 P 与合集横条整批换了数据：横条滚回当前项。条数与当前项都没变时 `ChipStrip`
+/// 自己认不出来（槽位模型还是那一个），由这里报。
+fn bump_strips(s: &mut State) {
+    s.strip_token = s.strip_token.wrapping_add(1);
+    if let Some(app) = s.window.upgrade() {
+        app.global::<DetailFeed>().set_strip_token(s.strip_token);
+    }
+}
+
+/// 眼下摆出来的是第几张到第几张（含预留区）；一张都没摆时为 `None`。
+fn shown_range(list: &SlotList<PartRow>) -> Option<(i64, i64)> {
+    list.spots(0)
+        .iter()
+        .filter(|s| s.index >= 0)
+        .map(|s| i64::from(s.index))
+        .fold(None, |range, i| match range {
+            None => Some((i, i)),
+            Some((a, b)) => Some((a.min(i), b.max(i))),
+        })
+}
+
 /// 一条横条（分 P、合集）的模型和封面状态（#894）：封面按可见区按需取，
 /// 取过的行记一下，来回滑不重复发请求。
 struct Strip {
-    model: Rc<VecModel<PartRow>>,
+    model: Rc<SlotList<PartRow>>,
     /// 每行的封面候选，与 `model` 同序。
     covers: Vec<Vec<String>>,
     /// 已经发过请求（或已贴上）的行。
@@ -125,9 +174,9 @@ struct Strip {
 }
 
 impl Strip {
-    fn new() -> Self {
+    fn new(model: Rc<SlotList<PartRow>>) -> Self {
         Self {
-            model: Rc::new(VecModel::default()),
+            model,
             covers: Vec::new(),
             asked: Vec::new(),
             shots: Vec::new(),
@@ -150,7 +199,7 @@ impl Strip {
     }
 }
 
-/// 哪一条横条（Slint 侧 `DetailFeed.strip-visible` 的第一个参数）。
+/// 哪一条横条（Slint 侧 `DetailFeed.strip-arrange` 的第一个参数）。
 #[derive(Clone, Copy)]
 enum StripKind {
     Parts,
@@ -170,11 +219,14 @@ struct State {
     rt: Handle,
     covers: Arc<Covers>,
     session: Arc<Session>,
-    related: Rc<VecModel<VideoCard>>,
+    /// 相关推荐（#938 起只摆可见区附近几行）。
+    related: Rc<SlotList<VideoCard>>,
     /// 分 P 横条（#894 起带封面，封面取回后逐行补上，所以留着模型）。
     parts: Strip,
     /// 合集横条（#769 起带封面）。
     season: Strip,
+    /// 分 P 与合集整批换数据的次数（`DetailFeed.strip-token`）。
+    strip_token: i32,
     /// 快照裁出的分 P 封面（#898），按 cid 留着：退回看过的视频不必再取。
     /// 每张只有一格大小；条数超过 [`SHOT_CACHE`] 时整个清掉。
     shot_covers: HashMap<i64, crate::covers::Pixels>,
@@ -219,24 +271,65 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let ui = app.global::<DetailFeed>();
-    let related = Rc::new(VecModel::<VideoCard>::default());
-    ui.set_related(related.clone().into());
-    let parts = Strip::new();
-    ui.set_parts(parts.model.clone().into());
-    let season = Strip::new();
-    ui.set_season(season.model.clone().into());
-    // 横条滑动 / 换宽度时报可见区（#894），按需补封面。Slint 的 changed
-    // 可能在 Rust 正借着 STATE 时排进来，挪到下一轮事件循环再借。
-    ui.on_strip_visible(|season, first, last| {
-        let kind = if season {
-            StripKind::Season
-        } else {
-            StripKind::Parts
-        };
-        let _ = slint::invoke_from_event_loop(move || {
-            with_state(|s| load_strip(s, kind, i64::from(first), i64::from(last)));
-        });
+    let weak = app.as_weak();
+    let related = Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(RELATED_ROW),
+            lanes: 1,
+            spacing: RELATED_GAP,
+            cross_spacing: 0.,
+            overscan: RELATED_OVERSCAN,
+        },
+        1,
+        |_: &VideoCard| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<DetailFeed>().set_related_extent(extent);
+            }
+        },
+    ));
+    ui.set_related(related.source());
+    ui.set_related_slots(related.rows(0));
+    ui.set_related_spots(related.spots(0));
+    let weak = app.as_weak();
+    let parts = Strip::new(strip_list(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<DetailFeed>().set_part_extent(extent);
+        }
+    }));
+    ui.set_parts(parts.model.source());
+    ui.set_part_slots(parts.model.rows(0));
+    ui.set_part_spots(parts.model.spots(0));
+    let weak = app.as_weak();
+    let season = Strip::new(strip_list(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<DetailFeed>().set_season_extent(extent);
+        }
+    }));
+    ui.set_season(season.model.source());
+    ui.set_season_slots(season.model.rows(0));
+    ui.set_season_spots(season.model.spots(0));
+    // 槽位的可见区（#938）。不经 `with_state`：界面建槽位的途中就会调到，那时 STATE
+    // 可能正借着，所以把两条横条直接捕获进来。排完按摆出来的那几张补封面（#894），
+    // 补封面要借 STATE，挪到下一轮事件循环。
+    let strips = [parts.model.clone(), season.model.clone()];
+    ui.on_strip_arrange(move |season, view, fresh| {
+        let list = &strips[usize::from(season)];
+        let distance = list.arrange(&view, fresh);
+        if let Some((first, last)) = shown_range(list) {
+            let kind = if season {
+                StripKind::Season
+            } else {
+                StripKind::Parts
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                with_state(|s| load_strip(s, kind, first, last));
+            });
+        }
+        distance
     });
+    let list = related.clone();
+    ui.on_related_arrange(move |view, fresh| list.arrange(&view, fresh));
     ui.on_retry(|| reload(false));
     ui.on_refresh(|| reload(true));
     ui.on_select_part(select_part);
@@ -279,6 +372,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         related,
         parts,
         season,
+        strip_token: 0,
         shot_covers: HashMap::new(),
         current: String::new(),
         generation: 0,
@@ -679,7 +773,7 @@ fn part_rows(parts: &[Part]) -> Vec<PartRow> {
 
 /// 贴一行横条封面。`key` 是该行的第一候选（`cover_url`）：行已换成别的
 /// 视频（换视频、列表重摆）时对不上就丢，不串图。
-fn set_part_cover(model: &VecModel<PartRow>, row: usize, key: &str, px: &crate::covers::Pixels) {
+fn set_part_cover(model: &SlotList<PartRow>, row: usize, key: &str, px: &crate::covers::Pixels) {
     if let Some(mut r) = model.row_data(row)
         && r.cover_url.as_str() == key
     {
@@ -874,6 +968,7 @@ fn show(entry: &Entry) {
         ui.set_season_title(d.season_title.clone().into());
         s.season.set(&d.season, "");
         ui.set_season_current(d.season_current);
+        bump_strips(s);
         ui.set_season_position(d.season_position.clone().into());
         ui.set_cover(Image::default());
         ui.set_up_face(Image::default());
@@ -890,11 +985,20 @@ fn show(entry: &Entry) {
             }
         }
         load_images(s, &d.cover_url, &d.face_url);
-        // 横条先取当前项附近的；之后由 Slint 按可见区报（`strip-visible`）。
+        // 横条先取当前项附近的与眼下摆着的那几张；之后滑动时由 `strip-arrange` 补。
         let at = i64::try_from(part).unwrap_or(0);
         load_strip(s, StripKind::Parts, at, at);
         let season = i64::from(d.season_current.max(0));
         load_strip(s, StripKind::Season, season, season);
+        for kind in [StripKind::Parts, StripKind::Season] {
+            let shown = match kind {
+                StripKind::Parts => shown_range(&s.parts.model),
+                StripKind::Season => shown_range(&s.season.model),
+            };
+            if let Some((first, last)) = shown {
+                load_strip(s, kind, first, last);
+            }
+        }
         // 进详情页即播第一 P（基线同）；从观看记录来的播记录那一 P。cid 缺失时
         // 交给播放器自己取详情。
         let target = (
@@ -1117,6 +1221,7 @@ pub fn enter_offline() {
         s.related.set_vec(Vec::new());
         s.parts.set(&[], "");
         s.season.set(&[], "");
+        bump_strips(s);
         if let Some(app) = s.window.upgrade() {
             app.set_detail_scroll_token(s.scroll_token);
             let ui = app.global::<DetailFeed>();
@@ -1153,6 +1258,7 @@ pub fn enter_pgc() {
         s.related.set_vec(Vec::new());
         s.parts.set(&[], "");
         s.season.set(&[], "");
+        bump_strips(s);
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<DetailFeed>();
             ui.set_offline(false);
@@ -1264,17 +1370,35 @@ fn load_images(s: &State, cover: &str, face: &str) {
             continue;
         }
         if let Some(px) = s.covers.cached(&url) {
-            set_cover(&s.related, row, &url, &px);
+            set_related_cover(&s.related, row, &url, &px);
             continue;
         }
         let covers = s.covers.clone();
         s.rt.spawn(async move {
             if let Some(px) = covers.load(&url).await {
                 let _ = slint::invoke_from_event_loop(move || {
-                    with_state(|s| set_cover(&s.related, row, &url, &px));
+                    with_state(|s| set_related_cover(&s.related, row, &url, &px));
                 });
             }
         });
+    }
+}
+
+/// 给相关推荐的一行贴封面。贴法（地址核对、取主色）沿用首页卡片的 [`set_cover`]，
+/// 那边认 `VecModel`，这里借一个只有这一行的模型转一手，免得把规则抄一份。
+fn set_related_cover(
+    list: &SlotList<VideoCard>,
+    row: usize,
+    url: &str,
+    px: &crate::covers::Pixels,
+) {
+    let Some(card) = list.row_data(row).filter(|c| c.cover_url.as_str() == url) else {
+        return;
+    };
+    let one = VecModel::from(vec![card]);
+    set_cover(&one, 0, url, px);
+    if let Some(card) = one.row_data(0) {
+        list.set_row_data(row, card);
     }
 }
 

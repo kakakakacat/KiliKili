@@ -35,10 +35,11 @@ use bili_domain::play_preview::{self, AfterEnd};
 use bili_domain::play_queue::{self, MediaListAnchor, MediaListLoad, PlayRepeat};
 use bili_domain::player::EndOutcome;
 use bili_domain::user::{MediaList, MediaListItem};
-use slint::{ComponentHandle, VecModel, Weak};
+use slint::{ComponentHandle, Weak};
 use tokio::runtime::Handle;
 
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::store::Store;
 use crate::{AppWindow, PlayAll, PlayAllRow};
 
@@ -86,7 +87,8 @@ struct State {
     store: Rc<Store>,
     source: Option<Source>,
     items: Vec<MediaListItem>,
-    rows: Rc<VecModel<PlayAllRow>>,
+    /// 横排的数据与槽位（#938，只摆可见区附近那几张）。
+    rows: Rc<SlotList<PlayAllRow>>,
     loading: bool,
     /// 换来源 / 倒序时加一，丢掉在飞的旧结果。
     generation: u64,
@@ -110,8 +112,30 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Store>) {
     let ui = app.global::<PlayAll>();
-    let rows = Rc::new(VecModel::<PlayAllRow>::default());
-    ui.set_rows(rows.clone().into());
+    let weak = app.as_weak();
+    // 每张一样宽，宽度（卡宽 + 间距）由界面报来，这里只是初值；预留左右各两张上下。
+    let rows = Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(176.),
+            lanes: 1,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: 360.,
+        },
+        1,
+        |_: &PlayAllRow| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<PlayAll>().set_extent(extent);
+            }
+        },
+    ));
+    ui.set_rows(rows.source());
+    ui.set_slots(rows.rows(0));
+    ui.set_spots(rows.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let list = rows.clone();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
     ui.on_pick(pick);
     ui.on_remove(ask_remove);
     ui.on_confirm_accept(confirm_accept);

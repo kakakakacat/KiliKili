@@ -31,6 +31,7 @@ use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::{AppWindow, DynUp, DynUpItem};
 
 /// 外观设置里横条那几项（#622）。都是「重启生效」，启动时读一次（基线
@@ -61,6 +62,9 @@ const GROUP_UPS: i32 = 1;
 const GROUP_ALL: i32 = 2;
 const GROUP_ME: i32 = 3;
 
+/// UP 列表一项的主轴尺寸初值（横排 64 + 间距 9）；实际值随摆法由界面报来。
+const UP_ITEM: f32 = 73.;
+
 struct State {
     window: Weak<AppWindow>,
     rt: Handle,
@@ -72,7 +76,8 @@ struct State {
     live: Vec<DynUpUser>,
     ups: Vec<DynUpUser>,
     live_model: std::rc::Rc<VecModel<DynUpItem>>,
-    ups_model: std::rc::Rc<VecModel<DynUpItem>>,
+    /// UP 列表的数据与槽位（#938，只摆可见区附近那几个）。
+    ups_model: std::rc::Rc<SlotList<DynUpItem>>,
     /// 点过的人不再显示小红点（基线 `UpPanelState.markSeen`），刷新即清空。
     seen: HashSet<i64>,
     /// 当前项与 UP 标签的 `host_mid`（基线 `currentMid` / `hostMid`）。
@@ -101,10 +106,32 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let live_model = std::rc::Rc::new(VecModel::default());
-    let ups_model = std::rc::Rc::new(VecModel::default());
+    let weak = app.as_weak();
+    // 每项一样大，尺寸（含间距）随摆法由界面报来，这里只是初值。
+    let ups_model = std::rc::Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(UP_ITEM),
+            lanes: 1,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: 3. * UP_ITEM,
+        },
+        1,
+        |_: &DynUpItem| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<DynUp>().set_up_extent(extent);
+            }
+        },
+    ));
     let ui = app.global::<DynUp>();
     ui.set_live(live_model.clone().into());
-    ui.set_ups(ups_model.clone().into());
+    ui.set_ups(ups_model.source());
+    ui.set_up_slots(ups_model.rows(0));
+    ui.set_up_spots(ups_model.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let list = ups_model.clone();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
     let prefs = Prefs::read();
     ui.set_show_live(prefs.show_live);
     ui.set_position(prefs.position);
@@ -276,9 +303,8 @@ fn loaded(
                 } else {
                     let from = s.ups.len();
                     s.ups.extend(page.up_list);
-                    for u in &s.ups[from..] {
-                        s.ups_model.push(item(s, u));
-                    }
+                    let rows: Vec<DynUpItem> = s.ups[from..].iter().map(|u| item(s, u)).collect();
+                    s.ups_model.extend(rows);
                     load_images(s);
                 }
                 true
@@ -360,7 +386,16 @@ fn rebuild(s: &mut State) {
     let live: Vec<DynUpItem> = s.live.iter().map(|u| item(s, u)).collect();
     let ups: Vec<DynUpItem> = s.ups.iter().map(|u| item(s, u)).collect();
     s.live_model.set_vec(live);
-    s.ups_model.set_vec(ups);
+    if s.ups_model.row_count() == ups.len() {
+        // 人没变（点了一个人、红点变了）：只改变了的那几行，摆着的槽位留着接着用。
+        for (k, row) in ups.into_iter().enumerate() {
+            if s.ups_model.row_data(k).as_ref() != Some(&row) {
+                s.ups_model.set_row_data(k, row);
+            }
+        }
+    } else {
+        s.ups_model.set_vec(ups);
+    }
     load_images(s);
 }
 
@@ -368,7 +403,7 @@ fn load_images(s: &mut State) {
     let urls: Vec<String> = s
         .live_model
         .iter()
-        .chain(s.ups_model.iter())
+        .chain((0..s.ups_model.row_count()).filter_map(|k| s.ups_model.row_data(k)))
         .map(|x| x.face_url.to_string())
         .filter(|u| !u.is_empty())
         .collect();
@@ -385,7 +420,7 @@ fn load_images(s: &mut State) {
                     if let Some(px) = px {
                         let image = Image::from_rgba8(px);
                         paint(&s.live_model, &url, &image);
-                        paint(&s.ups_model, &url, &image);
+                        paint_list(&s.ups_model, &url, &image);
                     }
                 });
             });
@@ -400,6 +435,18 @@ fn paint(model: &VecModel<DynUpItem>, url: &str, image: &Image) {
         {
             x.face = image.clone();
             model.set_row_data(k, x);
+        }
+    }
+}
+
+/// 同 [`paint`]，给 UP 列表（槽位里摆着的那几个由 `SlotList` 顺手换掉）。
+fn paint_list(list: &SlotList<DynUpItem>, url: &str, image: &Image) {
+    for k in 0..list.row_count() {
+        if let Some(mut x) = list.row_data(k)
+            && x.face_url.as_str() == url
+        {
+            x.face = image.clone();
+            list.set_row_data(k, x);
         }
     }
 }

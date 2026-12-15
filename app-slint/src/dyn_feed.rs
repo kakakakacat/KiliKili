@@ -1454,7 +1454,8 @@ fn open_detail(t: i32, i: i32, orig: bool, force_detail: bool) {
         }
         // 基线 `viewPgc(epId:)`（#904）。
         DynOpenKind::PgcEp => crate::nav::open_pgc(None, target.ep_id, None),
-        DynOpenKind::Pugv => toast("「课程」还没迁移到这个版本"),
+        // 基线 `viewPugv(seasonId: courses.id)`（#919）。
+        DynOpenKind::Pugv => crate::nav::open_pugv(target.season_id, None, None, None),
         DynOpenKind::LiveRoom => {
             if let Some(room) = target.room_id {
                 crate::live_room::open_live_room(room);

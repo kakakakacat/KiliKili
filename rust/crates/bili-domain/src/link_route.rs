@@ -435,6 +435,13 @@ pub fn pgc_from_uri(uri: &str) -> Option<LinkTarget> {
     pgc_from_path(uri, true, None)
 }
 
+/// 基线 `PageUtils.viewPgcFromUri(uri, isPgc: false)`：整串里第一个 `ep{id}` /
+/// `ss{id}`，给课程目标（#919，观看记录、稍后再看里的课程）。
+#[must_use]
+pub fn pugv_from_uri(uri: &str) -> Option<LinkTarget> {
+    pgc_from_path(uri, false, None)
+}
+
 /// 基线 `PageUtils.viewPgcFromUri`：路径里第一个 `ep{id}` / `ss{id}`。
 fn pgc_from_path(path: &str, pgc: bool, progress_ms: Option<i64>) -> Option<LinkTarget> {
     let c = PGC.captures(path)?;

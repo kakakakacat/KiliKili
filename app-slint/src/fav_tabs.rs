@@ -17,7 +17,7 @@
 //!   课堂、专栏卡片的「×」与话题的长按 / 右键先确认再取消收藏；笔记长按 / 右键
 //!   多选后删除。
 //! - **点开**：话题进话题页（#496），专栏用 `opus_id` 进图文页（#541）；
-//!   追番追剧进番剧详情播放页（#904）；课程、笔记还没迁到 Slint，提示。
+//!   追番追剧进番剧详情播放页（#904）；课程进课堂页（#919）；笔记还没迁到 Slint，提示。
 //!
 //! 调试：`KK_NAV=…:fav-tab=n` 切到第 n 个标签（0 起，0 是视频），
 //! `fav-sub=n` 切子标签，`fav-tab-select=n` 长按第 n 项，`fav-tab-action=n`
@@ -809,7 +809,10 @@ fn clicked(i: i32) {
                 crate::nav::open_pgc(p.season_id, None, None);
             }
         }
-        Some((Kind::Cheese, _)) => not_migrated("课程播放"),
+        // 基线 `MemberCheeseItem` 的 `viewPugv(seasonId:)`（#919）。
+        Some((Kind::Cheese, Some(Entry::Cheese(c)))) => {
+            crate::nav::open_pugv(c.season_id, None, None, None);
+        }
         Some((Kind::Note, _)) => not_migrated("笔记"),
         _ => {}
     }

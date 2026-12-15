@@ -13,7 +13,7 @@
 //!   分类前面补一条「全部类型」（条数取未筛选时的总数）；点专题（如充电专属）发
 //!   `special_type`，点分区发 `tid`。
 //! - **合集 / 列表**：排序「默认 / 倒序」（倒序 = 正序取）。
-//! - **点开**：课堂还没迁移，先提示；番剧进番剧详情播放页（#904）；其余进详情页。
+//! - **点开**：课堂进课堂页（#919）；番剧进番剧详情播放页（#904）；其余进详情页。
 //!
 //! 返回栈里只记页号：同一时间只有一份网页投稿页。
 //!
@@ -728,13 +728,14 @@ fn jump_accept() {
     }
 }
 
-/// 点开第 `i` 张（基线 `pushVideoH`）：课堂还没迁移，先提示；番剧进番剧页。
+/// 点开第 `i` 张（基线 `pushVideoH`）：课堂进课堂页（#919）；番剧进番剧页。
 fn clicked(i: i32) {
     let Some(v) = with_state(|s| s.items.get(usize::try_from(i).ok()?).cloned()).flatten() else {
         return;
     };
+    // 基线 `pushVideoH`：课堂 `viewPugv(seasonId:)`（#919）。
     if v.badge == Some(SpaceWebBadge::Lesson) {
-        toast("「课堂」还没迁移到这个版本");
+        crate::nav::open_pugv(v.season_id, None, None, None);
         return;
     }
     // 基线 `pushVideoH`：有 `redirect_url` 先按它试番剧页（#904），认不出照常

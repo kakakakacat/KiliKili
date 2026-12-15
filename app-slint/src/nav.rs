@@ -60,6 +60,8 @@ enum Entry {
     /// 番剧 / 影视详情播放页（#903），记（季 id, 分集 id）。用的是详情页。
     /// 摆出来之后改记成（季 id, 无），返回时停在这一季最后播的那一集。
     Pgc(Option<i64>, Option<i64>),
+    /// 课堂（课程）详情播放页（#919），同上；同一个页面换一种模式。
+    Pugv(Option<i64>, Option<i64>),
     /// 比赛详情（#656），记比赛 id。
     Match(i64),
     /// 部落（#656），记部落 id。
@@ -81,7 +83,7 @@ impl Entry {
     fn page(&self) -> i32 {
         match self {
             Self::Page(p) => *p,
-            Self::Video(_) | Self::Offline(_) | Self::Pgc(..) => VIDEO_PAGE,
+            Self::Video(_) | Self::Offline(_) | Self::Pgc(..) | Self::Pugv(..) => VIDEO_PAGE,
             Self::Space(_) => crate::space::SPACE_PAGE,
             Self::Dyn(_) => crate::dyn_detail::DYN_DETAIL_PAGE,
             Self::Article(..) => crate::article::ARTICLE_PAGE,
@@ -374,6 +376,40 @@ pub fn open_pgc(season_id: Option<i64>, ep_id: Option<i64>, progress_ms: Option<
     crate::pgc_detail::open(season_id, ep_id, progress_ms);
 }
 
+/// 打开课堂（课程）详情播放页（#919，基线 `PageUtils.viewPugv`）。季 id、分集 id
+/// 至少给一个，或给那一讲的 `aid`（观看记录、稍后再看、投稿列表里的课程）。
+pub fn open_pugv(
+    season_id: Option<i64>,
+    ep_id: Option<i64>,
+    aid: Option<i64>,
+    progress_ms: Option<i64>,
+) {
+    if season_id.is_none() && ep_id.is_none() {
+        return;
+    }
+    leave_play_all_unless_on_detail();
+    push(Entry::Pugv(season_id, ep_id));
+    set_page(VIDEO_PAGE);
+    crate::pgc_detail::open_pugv(season_id, ep_id, aid, progress_ms);
+}
+
+/// 按链接里第一个 `ep{id}` / `ss{id}` 进课程页（基线 `viewPgcFromUri(isPgc:
+/// false)`）。认不出返回假。
+pub fn open_pugv_uri(uri: &str, aid: Option<i64>, progress_ms: Option<i64>) -> bool {
+    match bili_domain::link_route::pugv_from_uri(uri) {
+        Some(bili_domain::link_route::LinkTarget::Pugv { season_id, ep_id }) => {
+            open_pugv(
+                season_id.and_then(|s| s.parse().ok()),
+                ep_id,
+                aid,
+                progress_ms,
+            );
+            true
+        }
+        _ => false,
+    }
+}
+
 /// 按链接里第一个 `ep{id}` / `ss{id}` 进番剧页（#904，基线 `viewPgcFromUri`，
 /// `isPgc` 取默认真）。认不出返回假，调用方按基线退回别的去处。
 pub fn open_pgc_uri(uri: &str, progress_ms: Option<i64>) -> bool {
@@ -425,8 +461,10 @@ pub fn replace_pgc(season_id: i64) {
 pub fn note_pgc(season_id: i64) {
     STATE.with_borrow_mut(|s| {
         let Some(s) = s.as_mut() else { return };
-        if let Some(top @ Entry::Pgc(..)) = s.stack.last_mut() {
-            *top = Entry::Pgc(Some(season_id), None);
+        match s.stack.last_mut() {
+            Some(top @ Entry::Pgc(..)) => *top = Entry::Pgc(Some(season_id), None),
+            Some(top @ Entry::Pugv(..)) => *top = Entry::Pugv(Some(season_id), None),
+            _ => {}
         }
     });
 }
@@ -679,6 +717,9 @@ pub fn back() {
         Some(Entry::Video(bvid)) => crate::detail::open(&bvid),
         Some(Entry::Offline(dir)) => crate::download::play::open(&dir),
         Some(Entry::Pgc(season_id, ep_id)) => crate::pgc_detail::open(season_id, ep_id, None),
+        Some(Entry::Pugv(season_id, ep_id)) => {
+            crate::pgc_detail::open_pugv(season_id, ep_id, None, None);
+        }
         Some(Entry::Space(mid)) => crate::space::restore(mid),
         Some(Entry::Dyn(id)) => crate::dyn_detail::restore(&id),
         Some(Entry::Article(kind, id)) => crate::article::restore(kind, &id),

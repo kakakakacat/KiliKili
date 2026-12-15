@@ -24,6 +24,12 @@
 //! - 分集角标（#905）：横条上标题右边一枚小字；点「会员」集而取流账号不是大会员
 //!   时提示「需要大会员」，照样换集（基线 `EpisodePanel`）。
 //!
+//! - 课堂（课程，PUGV，#919，基线 `viewPugv` 与 `PgcIntroController` 的 `!isPgc`
+//!   分支）：同一套页面换一种模式（[`open_pugv`]）。详情走 `/pugv/view/web/season`，
+//!   按 aid 或上次看到的那一讲定位（`pgc_play::find_pugv_episode`）；取流按课程、
+//!   评论区类型 33、时长是秒；信息卡写讲师与副标题，标题右边是「收藏」课程
+//!   （`favPugvWrite`），没有追番、点赞投币那一排，简介图排在分集横条下面。
+//!
 //! 入口接线是 #904。
 //!
 //! 线程模型同 `detail.rs`：状态只在 UI 线程上动。
@@ -45,10 +51,13 @@ use tokio::runtime::Handle;
 use crate::covers::Covers;
 use crate::retry::LoadError;
 use crate::session::Session;
-use crate::{AppWindow, DetailFeed, FeedPhase, PartRow, PgcDetail, PgcSectionView};
+use crate::{AppWindow, DetailFeed, FeedPhase, PartRow, PgcBriefView, PgcDetail, PgcSectionView};
 
 /// 缓存最近几季，返回时直接摆。
 const CACHE: usize = 8;
+
+/// 课程评论区的类型（基线 `VideoType.pugv.replyType`）。
+const KIND_PUGV_REPLY: i64 = 33;
 
 /// 正在摆的那一季与那一集。
 struct Current {
@@ -64,7 +73,14 @@ struct State {
     session: Arc<Session>,
     /// 详情页正处在番剧模式。
     active: bool,
-    cache: Vec<Arc<PgcSeasonDetail>>,
+    /// 取过的详情，`(是课程, 详情)`：番剧与课程的季 id 各成一套。
+    cache: Vec<(bool, Arc<PgcSeasonDetail>)>,
+    /// 正处在课程模式（#919）。
+    pugv: bool,
+    /// 课程进页带的那一讲的 aid（基线 `viewPugv(aid:)`）。
+    pending_aid: Option<i64>,
+    /// 课程收藏状态 `(季 id, 已收藏)`（基线 `isFav`）。
+    pugv_fav: Option<(i64, bool)>,
     /// 每季最后播的那一集：返回到这一季时停在那里（基线页面栈每层都活着）。
     last_pos: Vec<(i64, EpisodePos)>,
     current: Option<Current>,
@@ -77,6 +93,8 @@ struct State {
     episodes: Rc<VecModel<PartRow>>,
     seasons: Rc<VecModel<PartRow>>,
     sections: Rc<VecModel<PgcSectionView>>,
+    /// 课程简介图（基线 `_buildBrief`）。
+    brief: Rc<VecModel<PgcBriefView>>,
     /// 追番状态 `(季 id, 已追, 细分状态)`；细分 -1 是没查到（按钮不可点）。
     follow: Option<(i64, bool, i64)>,
 }
@@ -98,6 +116,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.set_seasons(seasons.clone().into());
     let sections = Rc::new(VecModel::<PgcSectionView>::default());
     ui.set_sections(sections.clone().into());
+    let brief = Rc::new(VecModel::<PgcBriefView>::default());
+    ui.set_brief(brief.clone().into());
     ui.on_pick_episode(|section, index| {
         let section = usize::try_from(section).ok();
         if let Ok(index) = usize::try_from(index) {
@@ -107,6 +127,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     });
     ui.on_pick_season(pick_season);
     ui.on_follow(|| follow_write(None));
+    ui.on_fav_course(fav_course);
     ui.on_follow_pick(|status| follow_write(Some(i64::from(status))));
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -115,6 +136,9 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         session,
         active: false,
         cache: Vec::new(),
+        pugv: false,
+        pending_aid: None,
+        pugv_fav: None,
         last_pos: Vec::new(),
         current: None,
         generation: 0,
@@ -123,6 +147,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         episodes,
         seasons,
         sections,
+        brief,
         follow: None,
     }));
 }
@@ -135,17 +160,41 @@ pub fn active() -> bool {
 /// 打开（或从返回栈重摆）一季。`ep_id` 给了就播那一集，没给按这一季上次播的、
 /// 已看进度、第一集的顺序定位；`progress_ms` 是起播位置。
 pub fn open(season_id: Option<i64>, ep_id: Option<i64>, progress_ms: Option<i64>) {
+    open_kind(false, season_id, ep_id, None, progress_ms);
+}
+
+/// 打开（或从返回栈重摆）一门课程（#919，基线 `PageUtils.viewPugv`）：`aid` 给了
+/// 播那一讲，否则按 `ep_id`、上次看到的、第一讲。
+pub fn open_pugv(
+    season_id: Option<i64>,
+    ep_id: Option<i64>,
+    aid: Option<i64>,
+    progress_ms: Option<i64>,
+) {
+    open_kind(true, season_id, ep_id, aid, progress_ms);
+}
+
+fn open_kind(
+    pugv: bool,
+    season_id: Option<i64>,
+    ep_id: Option<i64>,
+    aid: Option<i64>,
+    progress_ms: Option<i64>,
+) {
     crate::detail::enter_pgc();
     let start_ms = progress_ms.and_then(|ms| u64::try_from(ms).ok());
     let hit = with_state(|s| {
         s.active = true;
         s.generation += 1;
         s.pending = (season_id, ep_id, start_ms);
+        s.pending_aid = aid;
         // 换了一季：滚回顶部、标签回默认、旧的那集先停（同 `detail::open`）。
-        let same = s
-            .current
-            .as_ref()
-            .is_some_and(|c| Some(c.season_id) == season_id);
+        let same = s.pugv == pugv
+            && s.current
+                .as_ref()
+                .is_some_and(|c| Some(c.season_id) == season_id);
+        s.pugv = pugv;
+        set_mode(s, pugv);
         if !same {
             s.current = None;
             s.playing = None;
@@ -153,6 +202,8 @@ pub fn open(season_id: Option<i64>, ep_id: Option<i64>, progress_ms: Option<i64>
         let hit = s
             .cache
             .iter()
+            .filter(|(p, _)| *p == pugv)
+            .map(|(_, d)| d)
             .find(|d| {
                 season_id.is_some_and(|id| d.season_id == Some(id))
                     || (season_id.is_none()
@@ -181,6 +232,13 @@ fn contains_ep(d: &PgcSeasonDetail, ep_id: i64) -> bool {
         .any(|e| e.ep_id == Some(ep_id))
 }
 
+/// 番剧 / 课程两种模式的界面开关。
+fn set_mode(s: &State, pugv: bool) {
+    if let Some(app) = s.window.upgrade() {
+        app.global::<PgcDetail>().set_pugv(pugv);
+    }
+}
+
 /// 重试 / 刷新（详情页的 `retry` / `refresh` 转过来）。刷新时旧内容留着。
 pub fn reload(keep: bool) {
     let again = with_state(|s| {
@@ -190,7 +248,9 @@ pub fn reload(keep: bool) {
             let ep = pgc_play::episode_at(&c.detail, c.pos).and_then(|e| e.ep_id);
             s.pending = (Some(c.season_id), ep, None);
             let id = c.season_id;
-            s.cache.retain(|d| d.season_id != Some(id));
+            let pugv = s.pugv;
+            s.cache
+                .retain(|(p, d)| *p != pugv || d.season_id != Some(id));
         }
         true
     })
@@ -205,19 +265,25 @@ fn fetch_into_page(clear: bool) {
         if clear && let Some(app) = s.window.upgrade() {
             app.global::<DetailFeed>().set_phase(FeedPhase::Loading);
         }
-        (s.generation, s.pending, s.rt.clone(), s.session.clone())
+        (
+            s.generation,
+            s.pending,
+            s.pugv,
+            s.rt.clone(),
+            s.session.clone(),
+        )
     }) else {
         return;
     };
-    let (generation, (season_id, ep_id, start_ms), rt, session) = job;
+    let (generation, (season_id, ep_id, start_ms), pugv, rt, session) = job;
     rt.spawn(async move {
         let sess = &session;
         let result = crate::retry::auto_retry(
-            "番剧详情",
+            if pugv { "课程详情" } else { "番剧详情" },
             true,
             |_: &PgcSeasonDetail| false,
             || async move {
-                let r = fetch(sess, season_id, ep_id).await;
+                let r = fetch(sess, pugv, season_id, ep_id).await;
                 if r.is_err() {
                     sess.invalidate();
                 }
@@ -226,24 +292,30 @@ fn fetch_into_page(clear: bool) {
         )
         .await;
         let _ = slint::invoke_from_event_loop(move || {
-            finish(generation, ep_id, start_ms, result);
+            finish(generation, pugv, ep_id, start_ms, result);
         });
     });
 }
 
 async fn fetch(
     session: &Session,
+    pugv: bool,
     season_id: Option<i64>,
     ep_id: Option<i64>,
 ) -> Result<PgcSeasonDetail, LoadError> {
     let anon = session.get().await;
     let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
     // 账号按接口表（AGENTS.md §3）：番剧详情与基线 `RustPgc.seasonDetail` 同槽位。
-    let ctx = session.context(&anon, bili_api::pgc::path::SEASON_DETAIL);
+    let kind = if pugv {
+        SeasonKind::Pugv
+    } else {
+        SeasonKind::Pgc
+    };
+    let ctx = session.context(&anon, kind.path());
     bili_api::pgc::fetch_season_detail(
         &transport,
         &ctx,
-        SeasonKind::Pgc,
+        kind,
         SeasonDetailParams { season_id, ep_id },
     )
     .await
@@ -252,6 +324,7 @@ async fn fetch(
 
 fn finish(
     generation: u64,
+    pugv: bool,
     ep_id: Option<i64>,
     start_ms: Option<u64>,
     result: Result<PgcSeasonDetail, LoadError>,
@@ -263,9 +336,10 @@ fn finish(
         Some(result.map(|d| {
             let d = Arc::new(d);
             if let Some(id) = d.season_id {
-                s.cache.retain(|c| c.season_id != Some(id));
+                s.cache
+                    .retain(|(p, c)| *p != pugv || c.season_id != Some(id));
             }
-            s.cache.push(d.clone());
+            s.cache.push((pugv, d.clone()));
             if s.cache.len() > CACHE {
                 s.cache.remove(0);
             }
@@ -305,13 +379,19 @@ fn show(detail: &Arc<PgcSeasonDetail>, ep_id: Option<i64>, start_ms: Option<u64>
             .filter(|p| pgc_play::episode_at(detail, *p).is_some())
     })
     .flatten();
-    let pos = match (ep_id, remembered) {
+    let (pugv, aid) = with_state(|s| (s.pugv, s.pending_aid.take())).unwrap_or((false, None));
+    let pos = match (ep_id.or(aid), remembered) {
         (None, Some(p)) => Some(p),
+        _ if pugv => pgc_play::find_pugv_episode(detail, aid, ep_id),
         _ => pgc_play::find_episode(detail, ep_id),
     };
     let Some(pos) = pos else {
-        // 基线 `viewPgc`：「剧集为空」。
-        fail(LoadError::from("剧集为空"));
+        // 基线 `viewPgc`：「剧集为空」；`viewPugv`：「资源加载失败」。
+        fail(LoadError::from(if pugv {
+            "资源加载失败"
+        } else {
+            "剧集为空"
+        }));
         return;
     };
     crate::nav::note_pgc(season_id);
@@ -329,7 +409,12 @@ fn show(detail: &Arc<PgcSeasonDetail>, ep_id: Option<i64>, start_ms: Option<u64>
     if let Some(url) = cover {
         load_image(&url, |app, img| app.global::<PgcDetail>().set_cover(img));
     }
-    query_follow(season_id);
+    load_brief();
+    if pugv {
+        init_pugv_fav(season_id, detail);
+    } else {
+        query_follow(season_id);
+    }
     // 换了一季：开着的缓存面板关掉（番剧按负的季 id 记，见 `download::panel`）。
     crate::download::panel::bind(-season_id);
     play(pos, start_ms);
@@ -377,7 +462,39 @@ fn fill_page(s: &State, app: &AppWindow, d: &PgcSeasonDetail, season_id: i64) {
         FollowNoun::Drama => "追剧",
     };
     ui.set_unfollow_text(format!("取消{noun}").into());
-    publish_follow(s, app, d);
+    if s.pugv {
+        // 课程（基线 PUGV 信息区）：讲师（有合作者时列合作者）、副标题；没有评分。
+        let teachers: Vec<String> = if d.cooperators.is_empty() {
+            d.up.iter().filter_map(|u| u.uname.clone()).collect()
+        } else {
+            d.cooperators
+                .iter()
+                .filter_map(|c| {
+                    let name = c.nick_name.clone()?;
+                    Some(match c.role.as_deref().filter(|r| !r.is_empty()) {
+                        Some(role) => format!("{name}（{role}）"),
+                        None => name,
+                    })
+                })
+                .collect()
+        };
+        ui.set_update(d.subtitle.clone().unwrap_or_default().into());
+        ui.set_area_time(teachers.join("、").into());
+        publish_pugv_fav(s, app);
+    } else {
+        publish_follow(s, app, d);
+    }
+    s.brief.set_vec(
+        d.brief_images
+            .iter()
+            .filter(|b| s.pugv && b.url.as_deref().is_some_and(|u| !u.is_empty()))
+            .map(|b| PgcBriefView {
+                image: Image::default(),
+                ratio: b.aspect_ratio as f32,
+                url: b.url.clone().unwrap_or_default().into(),
+            })
+            .collect::<Vec<_>>(),
+    );
     // 多季切换条（多于一季才出）。
     if pgc_play::has_seasons(d) {
         s.seasons.set_vec(
@@ -564,10 +681,12 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
         // 缺 cid 时交给播放器自己取（基线 `SearchHttp.ab2c`）。
         let cid = ep.cid.unwrap_or(0);
         let ui = app.global::<DetailFeed>();
+        // 课程的时长是秒，番剧是毫秒（基线 `downloadBangumi` 同样分开算）。
+        let pugv = s.pugv;
         ui.set_duration(
             ep.duration
                 .filter(|d| *d > 0)
-                .map(|ms| display_format::duration(ms / 1000))
+                .map(|d| display_format::duration(if pugv { d } else { d / 1000 }))
                 .unwrap_or_default()
                 .into(),
         );
@@ -587,7 +706,7 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
         Some((
             counts,
             ep,
-            (season_id, detail.kind),
+            (season_id, detail.kind, pugv),
             detail.up.as_ref().and_then(|u| u.mid).unwrap_or(0),
             detail
                 .stat
@@ -601,13 +720,22 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
         ))
     })
     .flatten();
-    let Some((counts, ep, (season_id, kind), up_mid, reply_count, (bvid, cid), start, reply_tab)) =
-        job
+    let Some((
+        counts,
+        ep,
+        (season_id, kind, pugv),
+        up_mid,
+        reply_count,
+        (bvid, cid),
+        start,
+        reply_tab,
+    )) = job
     else {
         return;
     };
-    // 点赞 / 投币 / 收藏换到这一集（基线 `onChangeEpisode` 里的 `queryPgcLikeCoinFav`）。
-    if let (Some(ep_id), Some(aid)) = (ep.ep_id, ep.aid) {
+    // 点赞 / 投币 / 收藏换到这一集（基线 `onChangeEpisode` 里的 `queryPgcLikeCoinFav`；
+    // 课程没有这一排）。
+    if !pugv && let (Some(ep_id), Some(aid)) = (ep.ep_id, ep.aid) {
         crate::video_actions::bind_pgc(ep_id, season_id, aid, &bvid, counts.0, counts.1);
         crate::fav_panel::bind_pgc(ep_id, counts.2);
     }
@@ -622,10 +750,14 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
         crate::reply::open(
             crate::reply::Target {
                 oid: aid,
-                kind: crate::reply::KIND_VIDEO,
+                kind: if pugv {
+                    KIND_PUGV_REPLY
+                } else {
+                    crate::reply::KIND_VIDEO
+                },
             },
             up_mid,
-            ep.duration,
+            ep.duration.map(|d| if pugv { d * 1000 } else { d }),
             None,
             &reply_count,
             reply_tab,
@@ -633,7 +765,7 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
     }
     if start && let Some(ep_id) = ep.ep_id {
         eprintln!("[pgc] 开播 ss{season_id} ep{ep_id} {bvid} cid={cid} 起播 {start_ms:?}ms");
-        crate::player::note_pgc(&bvid, ep_id, season_id, kind);
+        crate::player::note_pgc(&bvid, ep_id, season_id, kind, ep.aid.filter(|_| pugv));
         crate::player::play_at(&bvid, cid, start_ms, false);
     }
     crate::episodes::schedule();
@@ -881,7 +1013,7 @@ pub struct ShareTarget {
 /// 当前这一集的分享信息；不在番剧模式或还没摆出来时为 `None`。
 pub fn share_target() -> Option<ShareTarget> {
     with_state(|s| {
-        if !s.active {
+        if !s.active || s.pugv {
             return None;
         }
         let c = s.current.as_ref()?;
@@ -905,6 +1037,105 @@ pub fn share_target() -> Option<ShareTarget> {
         })
     })
     .flatten()
+}
+
+/// 贴课程简介图（原图，宽度不超过 400，基线同）。
+fn load_brief() {
+    let Some((generation, covers, rt, urls)) = with_state(|s| {
+        let urls: Vec<String> = (0..s.brief.row_count())
+            .filter_map(|i| s.brief.row_data(i).map(|r| r.url.to_string()))
+            .collect();
+        (s.generation, s.covers.clone(), s.rt.clone(), urls)
+    }) else {
+        return;
+    };
+    for (i, url) in urls.into_iter().enumerate() {
+        let src = image_url::thumbnail(&url, image_url::DEFAULT_QUALITY);
+        let covers = covers.clone();
+        rt.spawn(async move {
+            if let Some(px) = covers.load(&src).await {
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_state(|s| {
+                        if !s.active || s.generation != generation {
+                            return;
+                        }
+                        if let Some(mut row) = s.brief.row_data(i)
+                            && row.url.as_str() == url
+                        {
+                            row.image = Image::from_rgba8(px);
+                            s.brief.set_row_data(i, row);
+                        }
+                    });
+                });
+            }
+        });
+    }
+}
+
+/// 课程收藏按钮（基线 `isFav = userStatus.favored == 1`）：没登录不可点。
+fn init_pugv_fav(season_id: i64, d: &PgcSeasonDetail) {
+    with_state(|s| {
+        if s.pugv_fav.map(|(id, _)| id) != Some(season_id) {
+            let faved = d.user_status.as_ref().and_then(|u| u.favored) == Some(1);
+            s.pugv_fav = Some((season_id, faved));
+        }
+        if let Some(app) = s.window.upgrade() {
+            publish_pugv_fav(s, &app);
+        }
+    });
+}
+
+fn publish_pugv_fav(s: &State, app: &AppWindow) {
+    let ui = app.global::<PgcDetail>();
+    let season_id = s.current.as_ref().map(|c| c.season_id);
+    let faved = s.pugv_fav.is_some_and(|(id, f)| Some(id) == season_id && f);
+    ui.set_followed(faved);
+    ui.set_follow_enabled(s.session.main_account().is_some());
+    ui.set_follow_text(if faved { "已收藏" } else { "收藏" }.into());
+}
+
+/// 收藏 / 取消收藏课程（基线 `onFavPugv`）：成功提示「（取消）收藏成功」。
+fn fav_course() {
+    let job = with_state(|s| {
+        let season_id = s.current.as_ref()?.season_id;
+        let faved = s.pugv_fav.is_some_and(|(id, f)| id == season_id && f);
+        Some((s.rt.clone(), s.session.clone(), season_id, faved))
+    })
+    .flatten();
+    let Some((rt, session, season_id, faved)) = job else {
+        return;
+    };
+    let prepared = bili_api::fav::fav_pugv_write_request(season_id, !faved);
+    let path = if faved {
+        bili_api::fav::path::DEL_FAV_PUGV
+    } else {
+        bili_api::fav::path::ADD_FAV_PUGV
+    };
+    rt.spawn(async move {
+        let result = match web_context(&session, path) {
+            Ok(ctx) => {
+                let transport = ReqwestTransport::new(TransportConfig::default());
+                bili_api::fav::send_write(&transport, &ctx, &prepared).await
+            }
+            Err(e) => Err(e),
+        };
+        let _ = slint::invoke_from_event_loop(move || match result {
+            Ok(()) => {
+                with_state(|s| {
+                    s.pugv_fav = Some((season_id, !faved));
+                    if let Some(app) = s.window.upgrade() {
+                        publish_pugv_fav(s, &app);
+                    }
+                });
+                toast(if faved {
+                    "取消收藏成功"
+                } else {
+                    "收藏成功"
+                });
+            }
+            Err(e) => toast(e.detail()),
+        });
+    });
 }
 
 /// 点了某一集（横条、选集面板）。

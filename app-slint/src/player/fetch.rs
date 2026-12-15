@@ -38,6 +38,8 @@ pub struct Hint {
     /// 番剧详情播放页（#903）登记的季 id：有它就直接按 PGC 取流（基线 PGC 页
     /// `videoType == pgc`），不先走 UGC 接口再被拒。
     pub season_id: Option<i64>,
+    /// 课程（#919）那一讲的 aid：有它就按课程取流（`VideoType::Pugv`）。
+    pub pugv_aid: Option<i64>,
 }
 
 /// 取流失败：`message` 是诊断用的原文（哪一步、哪个接口、业务码），进日志；
@@ -100,6 +102,7 @@ pub async fn fetch(
         ep_id,
         upower_exclusive,
         season_id,
+        pugv_aid,
     } = hint;
     // 番剧详情播放页（#903）：ep_id 与 season_id 都给了才直接按 PGC 取。
     let pgc_direct = season_id.is_some() && ep_id.is_some();
@@ -127,7 +130,8 @@ pub async fn fetch(
     };
 
     let params = PlayUrlParams {
-        avid: None,
+        // 课程按 aid 取（基线 `viewPugv` 进页带的是 aid）。
+        avid: pugv_aid.filter(|_| pgc_direct),
         bvid: Some(bvid.to_owned()),
         // 番剧 / 影视的一集（#867）：UGC 接口拒绝时改按 PGC 取（基线这类稿件
         // 在详情页直接跳 PGC 页，Slint 的番剧播放页还没迁）。
@@ -135,7 +139,9 @@ pub async fn fetch(
         season_id: season_id.filter(|_| pgc_direct),
         cid,
         qn: bili_core::play_plan::REQUEST_QUALITY,
-        video_type: if pgc_direct {
+        video_type: if pgc_direct && pugv_aid.is_some() {
+            VideoType::Pugv
+        } else if pgc_direct {
             VideoType::Pgc
         } else {
             VideoType::Ugc

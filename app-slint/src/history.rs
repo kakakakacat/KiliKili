@@ -19,7 +19,7 @@
 //!   `HistoryBaseController.enableMultiSelect`）；换分类时退出。搜索页自己一份。
 //! - **点开**：稿件进详情页、停在记录的那一 P、从记录的进度起播
 //!   （[`crate::nav::open_video_at`]）；专栏按 `article_id()` 进 Read 页（文集用 cid），
-//!   直播进直播间（#577，未开播的提示），番剧进番剧详情播放页（#904），课程还没迁移，提示。
+//!   直播进直播间（#577，未开播的提示），番剧进番剧详情播放页（#904），课程进课堂页（#919）。
 //!
 //! 调试：`KK_NAV=…:history` 打开本页，`…:history-search=关键字` 打开搜索页并搜索，
 //! `…:history-menu` 弹出右上角菜单。
@@ -848,7 +848,12 @@ fn open_item(h: &HistoryItem) {
         HistoryOpenKind::Pgc => {
             crate::nav::open_pgc(None, h.history.epid, h.playback_progress_ms());
         }
-        HistoryOpenKind::Cheese => not_migrated("课程"),
+        // 基线 `viewPgcFromUri(uri, isPgc: false, aid: oid, progress:)`（#919）。
+        HistoryOpenKind::Cheese => {
+            if let Some(uri) = h.uri.as_deref().filter(|u| !u.is_empty()) {
+                crate::nav::open_pugv_uri(uri, h.history.oid, h.playback_progress_ms());
+            }
+        }
         HistoryOpenKind::Article => {
             if let Some(id) = h.article_id() {
                 crate::nav::open_article(bili_domain::article::ArticleKind::Read, &id.to_string());

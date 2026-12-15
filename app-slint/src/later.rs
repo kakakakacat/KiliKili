@@ -17,7 +17,7 @@
 //!   只看空页（基线搜索控制器没覆写 `checkIsEnd`）。
 //! - **多选**：右键或长按一张卡进入，两个标签共用一个开关；换标签时退出。
 //!   搜索页自己一份。复制 / 移动先选收藏夹（[`crate::fav_pick`]）。
-//! - **点开**：稿件进详情页（带播放列表，#433；搜索页同样带，#542）；番剧进番剧详情播放页（#904），课程还没迁移，提示。「播放全部」见 `play_all.rs`（#433）。
+//! - **点开**：稿件进详情页（带播放列表，#433；搜索页同样带，#542）；番剧进番剧详情播放页（#904），课程进课堂页（#919）。「播放全部」见 `play_all.rs`（#433）。
 //!
 //! 调试：`KK_NAV=…:later` 打开本页，`later-tab=n`、`later-select=n`、
 //! `later-sort=asc|desc`、`later-clear=n`（弹确认框）、`later-search=关键字`、
@@ -890,7 +890,8 @@ pub fn open_item(l: &LaterItem) {
             Some(bvid) => crate::nav::open_video(&bvid),
             None => not_migrated("这类稿件"),
         },
-        LaterOpenKind::Pugv => not_migrated("课程"),
+        // 基线 `viewPugv(seasonId: item.aid)`：稍后再看里的课程，`aid` 就是季 id（#919）。
+        LaterOpenKind::Pugv => crate::nav::open_pugv(l.aid, None, None, None),
         // 基线 `viewPgc(epId:)` / `viewPgcFromUri(redirectUrl)`（#904）。基线带的
         // `viewLater`（番剧页里的稍后再看列表）没迁。
         LaterOpenKind::PgcEpisode => crate::nav::open_pgc(None, l.ep_id, None),

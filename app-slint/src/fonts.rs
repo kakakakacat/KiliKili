@@ -27,6 +27,9 @@
 //!   日文那一面（#757 第 17 项，小米 Android 14 实测）。所以直接问系统
 //!   （`fonts_android.rs`，NDK `AFontMatcher`），拿到的就是原生应用用的字体
 //!   （小米上是 MiSans）；API < 29 或问不到时按族名找 `Noto Sans CJK SC`。
+//!
+//! 回退不只放这一个字体（#930）：后面接着 Noto Sans CJK SC 等能画全 CJK 的字体
+//! 和原来的系统回退，首选字体缺字（厂商字体常没有繁体字）时接着往下退。
 //! - iOS：苹方画不了、系统里能画的只有日文的冬青黑体，自带 Noto Sans SC
 //!   （#206，`fonts_ios.rs`）。
 //!
@@ -69,11 +72,38 @@ fn install_han_fallback(collection: &mut fontique::Collection) {
         eprintln!("[fonts] 没找到简体中文字体，汉字按 fontique 默认回退");
         return;
     };
-    eprintln!(
-        "[fonts] 汉字回退改用 {}",
-        collection.family_name(family).unwrap_or("?")
-    );
-    set_han_fallback(collection, family);
+    let chain = han_fallback_chain(collection, family);
+    let names: Vec<_> = chain
+        .iter()
+        .map(|&id| collection.family_name(id).unwrap_or("?").to_owned())
+        .collect();
+    eprintln!("[fonts] 汉字回退改用 {}", names.join(" → "));
+    set_han_fallback(collection, &chain);
+}
+
+/// 汉字回退链（#930）：首选系统简体字体，后面接着能画全 CJK 的字体，再接
+/// fontique 原来按 `zh-CN` 给的回退。厂商字体（DN-ENG81 的阿里妈妈方圆体）
+/// 往往只覆盖简体常用字，只放它一个时繁体字（「資產」）没处可退、画成方框。
+#[cfg(not(target_os = "ios"))]
+fn han_fallback_chain(collection: &mut fontique::Collection, first: FamilyId) -> Vec<FamilyId> {
+    let mut chain = vec![first];
+    let mut push = |id: FamilyId| {
+        if !chain.contains(&id) {
+            chain.push(id);
+        }
+    };
+    for name in ["Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC"] {
+        if let Some(id) = collection.family_id(name) {
+            push(id);
+        }
+    }
+    let previous: Vec<_> = collection
+        .fallback_families(FallbackKey::from((Script::from_bytes(*b"Hani"), "zh-CN")))
+        .collect();
+    for id in previous {
+        push(id);
+    }
+    chain
 }
 
 /// 系统给简体中文的那个字体。
@@ -96,12 +126,12 @@ fn simplified_han_family(collection: &mut fontique::Collection) -> Option<Family
 }
 
 #[cfg(not(target_os = "ios"))]
-fn set_han_fallback(collection: &mut fontique::Collection, family: FamilyId) {
+fn set_han_fallback(collection: &mut fontique::Collection, chain: &[FamilyId]) {
     for script in HAN_SCRIPTS {
         let script = Script::from_bytes(script);
-        collection.set_fallbacks(FallbackKey::new(script, None), std::iter::once(family));
+        collection.set_fallbacks(FallbackKey::new(script, None), chain.iter().copied());
         for locale in HAN_LOCALES {
-            collection.set_fallbacks(FallbackKey::from((script, locale)), std::iter::once(family));
+            collection.set_fallbacks(FallbackKey::from((script, locale)), chain.iter().copied());
         }
     }
 }

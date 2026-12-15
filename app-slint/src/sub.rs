@@ -35,12 +35,14 @@ use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::fav::{FavSeasonDetail, FavSeasonMedia};
 use bili_domain::mine::{self, SubKind};
 use bili_domain::user::{SubItem, SubList};
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Image, Weak};
 use tokio::runtime::Handle;
+use virtual_list::{Config, Sizing};
 
 use crate::covers::Covers;
 use crate::session::{Session, api};
-use crate::{AppWindow, FavItemCard, FeedPhase, FooterPhase, Sub, SubCard, SubDetail};
+use crate::slots::SlotList;
+use crate::{AppWindow, FavItemCard, FeedPhase, FooterPhase, SlotExtent, Sub, SubCard, SubDetail};
 
 /// 订阅列表的页号（`app.slint` 的 `page`）。
 pub const SUB_PAGE: i32 = 21;
@@ -52,7 +54,8 @@ const PAGE_SIZE: i64 = 20;
 
 struct List<T, C: Clone + 'static> {
     items: Vec<T>,
-    cards: Rc<VecModel<C>>,
+    /// 与 `items` 一一对应，界面只实例化可见区附近的几张（#938）。
+    cards: Rc<SlotList<C>>,
     phase: FeedPhase,
     error: String,
     footer: FooterPhase,
@@ -67,10 +70,19 @@ struct List<T, C: Clone + 'static> {
 }
 
 impl<T, C: Clone + 'static> List<T, C> {
-    fn new() -> Self {
+    /// `publish` 把网格的总长交给界面。列数与格高由界面按宽度算好报来，这里只是
+    /// 初值；行距、列距随档位变，算进格子自己的尺寸里，这里为 0。
+    fn new(publish: impl Fn(SlotExtent) + 'static) -> Self {
+        let config = Config {
+            sizing: Sizing::Fixed(240.),
+            lanes: 2,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: 300.,
+        };
         Self {
             items: Vec::new(),
-            cards: Rc::new(VecModel::default()),
+            cards: Rc::new(SlotList::new(config, 1, |_: &C| 0, publish)),
             phase: FeedPhase::Loading,
             error: String::new(),
             footer: FooterPhase::Idle,
@@ -179,7 +191,26 @@ fn not_migrated(what: &str) {
 
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
+    let weak = app.as_weak();
+    let subs: List<SubItem, SubCard> = List::new(move |e| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<Sub>().set_extent(e);
+        }
+    });
+    let weak = app.as_weak();
+    let videos: List<FavSeasonMedia, FavItemCard> = List::new(move |e| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<SubDetail>().set_extent(e);
+        }
+    });
+
     let ui = app.global::<Sub>();
+    ui.set_items(subs.cards.source());
+    ui.set_slots(subs.cards.rows(0));
+    ui.set_spots(subs.cards.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let list = subs.cards.clone();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
     ui.on_refresh(|| {
         scroll_top_subs();
         load_subs(true);
@@ -198,6 +229,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_confirm_cancel(confirm_cancel);
 
     let ui = app.global::<SubDetail>();
+    ui.set_items(videos.cards.source());
+    ui.set_slots(videos.cards.rows(0));
+    ui.set_spots(videos.cards.spots(0));
+    let list = videos.cards.clone();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
     ui.on_refresh(|| {
         scroll_top_videos();
         load_videos(true);
@@ -223,12 +259,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         rt,
         session,
         covers,
-        subs: List::new(),
+        subs,
         pending: None,
         season_id: 0,
         info: None,
         page_desc: false,
-        videos: List::new(),
+        videos,
     }));
 }
 
@@ -323,9 +359,7 @@ fn subs_loaded(generation: u64, fresh: bool, result: Result<SubList, DomainError
                 }
                 let end = list.list.is_empty() || list.has_more == Some(false);
                 let from = s.subs.cards.row_count();
-                for item in &list.list {
-                    s.subs.cards.push(sub_card(item));
-                }
+                s.subs.cards.extend(list.list.iter().map(sub_card));
                 s.subs.items.extend(list.list);
                 s.subs.page += 1;
                 s.subs.finish(end);
@@ -342,7 +376,6 @@ fn publish_subs(s: &State) {
         return;
     };
     let ui = app.global::<Sub>();
-    ui.set_items(ModelRc::from(s.subs.cards.clone()));
     ui.set_phase(s.subs.phase);
     ui.set_refreshing(s.subs.loading && s.subs.footer != FooterPhase::Loading);
     ui.set_error(s.subs.error.as_str().into());
@@ -609,9 +642,9 @@ fn videos_loaded(
                 let (now, offset) = clock();
                 let empty = d.medias.is_empty();
                 let from = s.videos.cards.row_count();
-                for m in &d.medias {
-                    s.videos.cards.push(video_card(m, now, offset));
-                }
+                s.videos
+                    .cards
+                    .extend(d.medias.iter().map(|m| video_card(m, now, offset)));
                 s.videos.items.extend(d.medias);
                 s.videos.page = mine::page_order_next(page_desc, page);
                 let end = empty
@@ -738,7 +771,6 @@ fn publish_videos(s: &State) {
         return;
     };
     let ui = app.global::<SubDetail>();
-    ui.set_items(ModelRc::from(s.videos.cards.clone()));
     ui.set_phase(s.videos.phase);
     ui.set_refreshing(s.videos.loading && s.videos.footer != FooterPhase::Loading);
     ui.set_error(s.videos.error.as_str().into());

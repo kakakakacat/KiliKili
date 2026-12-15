@@ -15,6 +15,8 @@ import { CardText } from "cover_card.slint";
 import { IconButton } from "popular_page.slint";
 import { Badge, SelectBar, ConfirmLayer, TextButton } from "history_page.slint";
 import { GridMetrics, Shell } from "fav_page.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 一张离线缓存卡片。文案都由 Rust 写好。
 export struct CacheCard {
@@ -334,8 +336,16 @@ component CacheTile inherits Shell {
 
 // 网格。`head-h` 是网格上面另摆的内容高度（离线缓存页的「正在缓存」一格与
 // 小标题），由 `head` 插槽外面的页面画；这里只让出位置。
+// 卡片只摆可见区附近的几张（#938）：`items` 只用来数条数，摆的是 `slots`，
+// 回调报的是 `spot.index`（第几条），不是槽位号。
 component CacheGrid inherits Rectangle {
     in property <[CacheCard]> items;
+    in property <[CacheCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
+    // 所在页面露着。
+    in property <bool> shown: true;
+    callback arrange(SlotView, bool) -> length;
     // 网格上方的小标题（「已缓存视频」）；空串不画。
     in property <string> label;
     // 网格上方先空出这么高（离线缓存页的「正在缓存」一格）。
@@ -361,7 +371,7 @@ component CacheGrid inherits Rectangle {
         color: Theme.outline;
     }
 
-    Flickable {
+    list := Flickable {
         content-height: head-h + label-h + rows * (m.cell-h + m.gap-y) + 64px;
         content-width: self.width;
 
@@ -401,23 +411,40 @@ component CacheGrid inherits Rectangle {
             vertical-alignment: center;
         }
 
-        for card[index] in items: CacheTile {
-            property <int> r: floor(index / m.cols);
-            property <int> c: mod(index, m.cols);
-            x: m.pad + c * (m.cell-w + m.gap-x) + m.margin;
-            y: head-h + label-h + r * (m.cell-h + m.gap-y) + m.top;
-            width: m.cell-w - 2 * m.margin;
-            height: m.cell-h - 2 * m.margin;
-            flat: m.flat;
-            item: card;
-            clicked => {
-                root.clicked(index);
+        // 列距、行距随档位变，Rust 那边间距为 0：每格都含右边、下边的缝，所以占位
+        // 比可用宽度多一个列距。
+        SlotArea {
+            x: m.pad;
+            y: head-h + label-h + m.top;
+            width: m.avail + m.gap-x;
+            viewport: MediaAnimation.clip-area(root.shown, list.absolute-position.x, list.absolute-position.y, list.width, list.height);
+            extent: root.extent;
+            lanes: m.cols;
+            fixed-size: m.cell-h + m.gap-y;
+            arrange(view, fresh) => {
+                return root.arrange(view, fresh);
             }
-            long-pressed => {
-                root.long-pressed(index);
+            moved(distance) => {
+                list.viewport-y -= distance;
             }
-            more => {
-                root.more(index);
+            for card[i] in root.slots: CacheTile {
+                property <SlotSpot> spot: root.spots[i];
+                x: spot.cross + m.margin;
+                y: spot.main;
+                width: m.cell-w - 2 * m.margin;
+                height: m.cell-h - 2 * m.margin;
+                visible: spot.index >= 0;
+                flat: m.flat;
+                item: card;
+                clicked => {
+                    root.clicked(spot.index);
+                }
+                long-pressed => {
+                    root.long-pressed(spot.index);
+                }
+                more => {
+                    root.more(spot.index);
+                }
             }
         }
     }
@@ -428,6 +455,11 @@ export global OfflineCache {
     // 第一次扫描下载目录还没完。
     in property <bool> loading: true;
     in property <[CacheCard]> items;
+    // 摆出来的槽位（#938），见 `CacheGrid`。
+    in property <[CacheCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
+    callback arrange(SlotView, bool) -> length;
     // 顶上「正在缓存 (N)」那一格（队列空时 `queue-count == 0`）。
     in property <int> queue-count;
     in property <CacheCard> head;
@@ -464,6 +496,11 @@ export global OfflineCache {
 // 正在缓存页。
 export global Downloading {
     in property <[CacheCard]> items;
+    // 摆出来的槽位（#938），见 `CacheGrid`。
+    in property <[CacheCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
+    callback arrange(SlotView, bool) -> length;
     in property <bool> selecting;
     in property <int> checked-count;
     in property <string> confirm-text;
@@ -487,6 +524,11 @@ export global OfflineSearch {
     // 还没搜过：什么也不显示。
     in property <bool> searched;
     in property <[CacheCard]> items;
+    // 摆出来的槽位（#938），见 `CacheGrid`。
+    in property <[CacheCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
+    callback arrange(SlotView, bool) -> length;
     in property <bool> selecting;
     in property <int> checked-count;
     in property <string> confirm-text;
@@ -514,6 +556,11 @@ export global OfflineSearch {
 export global OfflineSeason {
     in property <string> title;
     in property <[CacheCard]> items;
+    // 摆出来的槽位（#938），见 `CacheGrid`。
+    in property <[CacheCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
+    callback arrange(SlotView, bool) -> length;
     in property <bool> selecting;
     in property <int> checked-count;
     in property <string> confirm-text;
@@ -537,6 +584,11 @@ export global OfflineSeason {
 export global OfflineEntries {
     in property <string> title;
     in property <[CacheCard]> items;
+    // 摆出来的槽位（#938），见 `CacheGrid`。
+    in property <[CacheCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
+    callback arrange(SlotView, bool) -> length;
     in property <bool> selecting;
     in property <int> checked-count;
     in property <string> confirm-text;
@@ -644,6 +696,13 @@ export component OfflineCachePage inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 items: OfflineCache.items;
+                slots: OfflineCache.slots;
+                spots: OfflineCache.spots;
+                extent: OfflineCache.extent;
+                shown: root.visible;
+                arrange(view, fresh) => {
+                    return OfflineCache.arrange(view, fresh);
+                }
                 label: "已缓存视频";
                 head-h: OfflineCache.queue-count > 0 ? 237px : 0px;
                 head: OfflineCache.head;
@@ -724,6 +783,13 @@ export component DownloadingPage inherits Rectangle {
 
         CacheGrid {
             items: Downloading.items;
+            slots: Downloading.slots;
+            spots: Downloading.spots;
+            extent: Downloading.extent;
+            shown: root.visible;
+            arrange(view, fresh) => {
+                return Downloading.arrange(view, fresh);
+            }
             clicked(i) => {
                 Downloading.clicked(i);
             }
@@ -880,6 +946,13 @@ export component OfflineSearchPage inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 items: OfflineSearch.items;
+                slots: OfflineSearch.slots;
+                spots: OfflineSearch.spots;
+                extent: OfflineSearch.extent;
+                shown: root.visible;
+                arrange(view, fresh) => {
+                    return OfflineSearch.arrange(view, fresh);
+                }
                 clicked(i) => {
                     OfflineSearch.clicked(i);
                 }
@@ -924,6 +997,10 @@ export component OfflineSearchPage inherits Rectangle {
 component PartsPage inherits Rectangle {
     in property <string> title;
     in property <[CacheCard]> items;
+    in property <[CacheCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
+    callback arrange(SlotView, bool) -> length;
     in property <bool> selecting;
     in property <int> checked-count;
     in property <string> confirm-text;
@@ -978,6 +1055,13 @@ component PartsPage inherits Rectangle {
 
         CacheGrid {
             items: root.items;
+            slots: root.slots;
+            spots: root.spots;
+            extent: root.extent;
+            shown: root.visible;
+            arrange(view, fresh) => {
+                return root.arrange(view, fresh);
+            }
             clicked(i) => {
                 root.clicked(i);
             }
@@ -1018,6 +1102,12 @@ component PartsPage inherits Rectangle {
 export component OfflineSeasonPage inherits PartsPage {
     title: OfflineSeason.title;
     items: OfflineSeason.items;
+    slots: OfflineSeason.slots;
+    spots: OfflineSeason.spots;
+    extent: OfflineSeason.extent;
+    arrange(view, fresh) => {
+        return OfflineSeason.arrange(view, fresh);
+    }
     selecting: OfflineSeason.selecting;
     checked-count: OfflineSeason.checked-count;
     confirm-text: OfflineSeason.confirm-text;
@@ -1064,6 +1154,12 @@ export component OfflineSeasonPage inherits PartsPage {
 export component OfflineEntriesPage inherits PartsPage {
     title: OfflineEntries.title;
     items: OfflineEntries.items;
+    slots: OfflineEntries.slots;
+    spots: OfflineEntries.spots;
+    extent: OfflineEntries.extent;
+    arrange(view, fresh) => {
+        return OfflineEntries.arrange(view, fresh);
+    }
     selecting: OfflineEntries.selecting;
     checked-count: OfflineEntries.checked-count;
     confirm-text: OfflineEntries.confirm-text;

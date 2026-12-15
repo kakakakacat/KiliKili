@@ -25,6 +25,8 @@ import { CapsuleChip, GlassState, SectionHeader } from "glass_chips.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { BottomEdgeGuard, ScrollDirection, ScrollDirectionTracker } from "scroll_direction.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotRow, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 一张竖版卡片。推荐网格（PgcCardVPgcIndex）与时间表（PgcCardVTimeline）
 // 共用：两者都是「封面 + 右上角标 + 左上灰角标 + 底部一行信息 + 一行标题」，
@@ -70,9 +72,25 @@ export struct PgcTabView {
     today: int,
 }
 
+// 一组卡片槽位（#938）：只摆可见区附近的几张，`rows` 与 `spots` 一一对应，做法见
+// virtual_list.slint。番剧索引页（pgc_index.slint）也用它。
+export struct PgcSlots {
+    rows: [PgcCard],
+    spots: [SlotSpot],
+}
+
 // 由 Rust（src/pgc.rs）写入。下标 0 = 番剧，1 = 影视。
 export global PgcFeed {
     in property <[PgcTabView]> tabs;
+    // 每个标签的推荐网格与时间表横条各一组槽位（#938），下标同 `tabs`。横条只摆
+    // 选中的那一天。
+    in property <[PgcSlots]> grids;
+    in property <[SlotExtent]> grid-extents;
+    in property <[PgcSlots]> strips;
+    in property <[SlotExtent]> strip-extents;
+    // （标签, 可见区, 刚建出来）：网格 / 横条的可见区变了，返回滚动位置的修正量。
+    callback arrange-grid(int, SlotView, bool) -> length;
+    callback arrange-strip(int, SlotView, bool) -> length;
     callback select(int);
     callback refresh(int);
     callback retry(int);
@@ -343,6 +361,8 @@ component Timeline inherits Rectangle {
     in property <int> index;
     in property <length> card-w;
     in property <length> card-h;
+    // 所在页面露着（横条据此决定报不报可见区）。
+    in property <bool> shown;
     property <int> selected: tab.today;
     // 数据回来（或刷新）时回到「今天」。不能直接 `changed tab`：推荐翻页也会
     // 换掉整个 tab 结构，那样每翻一页选中的日期都会被拉回今天。
@@ -461,23 +481,44 @@ component Timeline inherits Rectangle {
             }
         }
 
-        // 每天一条横向列表，只显示选中的那天（基线的 TabBarView 禁了
-        // 横向滑动，只能点胶囊切）。
+        // 选中那天的横向列表（基线的 TabBarView 禁了横向滑动，只能点胶囊切）。
+        // 只有一条：Rust 在选中某天时把那天的分集换进槽位，只摆可见区附近的几张
+        // （#938）。换一天就回到最左边——原来每天各一条、各记各的位置，那样每天都要
+        // 一套槽位，不值得。
         Rectangle {
             y: 32px + 12px;
             height: root.card-h + 6px;
-            // ListView 只能竖排；横排用 Flickable，一天最多几十集，不必虚拟化。
-            for day[i] in tab.days: Flickable {
-                visible: i == selected;
-                content-width: day.episodes.length * (root.card-w + root.gap) - root.gap + 2 * root.inset;
-                for ep[j] in day.episodes: PgcGlassCard {
-                    x: root.inset + j * (root.card-w + root.gap);
+            strip-view := Flickable {
+                content-width: strip.width + 2 * root.inset;
+                property <int> day: root.selected;
+                changed day => {
+                    self.viewport-x = 0;
+                }
+                strip := SlotRow {
+                    x: root.inset;
                     y: 0;
-                    width: root.card-w;
                     height: root.card-h;
-                    item: ep;
-                    clicked => {
-                        PgcFeed.open(ep.season-id, ep.ep-id);
+                    viewport: MediaAnimation.clip-area(root.shown, strip-view.absolute-position.x, strip-view.absolute-position.y, strip-view.width, strip-view.height);
+                    extent: PgcFeed.strip-extents[root.index];
+                    fixed-size: root.card-w;
+                    arrange(view, fresh) => {
+                        return PgcFeed.arrange-strip(root.index, view, fresh);
+                    }
+                    moved(distance) => {
+                        strip-view.viewport-x -= distance;
+                    }
+                    // 回调用槽位里的数据（季 / 分集 id），不用槽位号。
+                    for ep[i] in PgcFeed.strips[root.index].rows: PgcGlassCard {
+                        property <SlotSpot> spot: PgcFeed.strips[root.index].spots[i];
+                        x: spot.main;
+                        y: 0;
+                        width: root.card-w;
+                        height: root.card-h;
+                        visible: spot.index >= 0;
+                        item: ep;
+                        clicked => {
+                            PgcFeed.open(ep.season-id, ep.ep-id);
+                        }
                     }
                 }
             }
@@ -564,11 +605,10 @@ export component PgcPage inherits PullToRefresh {
         }
     }
 
-    // 用 ScrollView 而不是 ListView，内容高度自己算：ListView 虚拟化时按
-    // 已实例化的行估算 content-height，这里行高不一（表头、网格、页脚），
-    // 实测它停在第一次测到的「表头 + 页脚」不再更新——「快到底了」于是恒为
-    // 真，翻页一路空转。卡片几百张的量级，不虚拟化也撑得住；封面解码后已
-    // 缩到最长边 640（covers.rs）。
+    // 时间表、标题、网格、页脚共用这一个滚动区。网格只摆可见区附近的几张（#938，
+    // `SlotArea`），内容高度照旧按条数自己算，不依赖实例化了哪些行，所以触底翻页
+    // 的判断与条目虚拟化无关（当初用 ListView 时它估的 content-height 停在
+    // 「表头 + 页脚」不再更新，翻页一路空转，#343）。
     list := ScrollView {
         content-height: grid-top + rows * row-h + tail-h;
 
@@ -581,6 +621,7 @@ export component PgcPage inherits PullToRefresh {
             index: index;
             card-w: tl-card-w;
             card-h: tl-card-h;
+            shown: root.visible;
         }
 
         // 「推荐」标题行与「查看更多 ›」（基线 `moreTextButton`，进索引页 #657）。
@@ -597,14 +638,33 @@ export component PgcPage inherits PullToRefresh {
             }
         }
 
-        for item[k] in tab.items: PgcGlassCard {
-            item: item;
-            x: side + mod(k, cols) * (cell-w + gap-x);
-            y: grid-top + floor(k / cols) * row-h;
-            width: cell-w;
-            height: cell-h;
-            clicked => {
-                PgcFeed.open(item.season-id, item.ep-id);
+        // 列距、行距随紧凑档变，Rust 那边的间距设 0：每格的宽高都含右边、下边的缝，
+        // 所以占位比可用宽度多一个列距。
+        grid := SlotArea {
+            x: side;
+            y: grid-top;
+            width: avail + gap-x;
+            viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+            extent: PgcFeed.grid-extents[root.index];
+            lanes: cols;
+            fixed-size: row-h;
+            arrange(view, fresh) => {
+                return PgcFeed.arrange-grid(root.index, view, fresh);
+            }
+            moved(distance) => {
+                list.content-y -= distance;
+            }
+            for item[i] in PgcFeed.grids[root.index].rows: PgcGlassCard {
+                property <SlotSpot> spot: PgcFeed.grids[root.index].spots[i];
+                x: spot.cross;
+                y: spot.main;
+                width: cell-w;
+                height: cell-h;
+                visible: spot.index >= 0;
+                item: item;
+                clicked => {
+                    PgcFeed.open(item.season-id, item.ep-id);
+                }
             }
         }
 

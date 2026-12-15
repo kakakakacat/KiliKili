@@ -2163,7 +2163,8 @@ export component AppWindow inherits Window {
             opened <=> DynUp.drawer-open;
             right: DynUp.drawer-right;
             panel-width: 64px;
-            DynUpRail {
+            // 只在抽屉模式下建：UP 列表的槽位（#938）同一时间只给一种摆法用。
+            if DynUp.in-drawer: DynUpRail {
                 height: parent.height;
             }
         }

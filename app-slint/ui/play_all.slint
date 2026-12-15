@@ -10,6 +10,7 @@
 import { Theme } from "theme.slint";
 import { Design } from "design.slint";
 import { SwipeZones } from "tab_swipe.slint";
+import { SlotRow, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 export struct PlayAllRow {
     title: string,
@@ -24,7 +25,11 @@ export global PlayAll {
     in property <string> title;
     // 服务端总数，未知时为空串。
     in property <string> count-text;
+    // 全部条目，只用来看条数；摆出来的是下面的槽位（#938，ui/virtual_list.slint）。
     in property <[PlayAllRow]> rows;
+    in property <[PlayAllRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
     in property <int> current: -1;
     in property <bool> desc;
     in property <bool> can-more;
@@ -45,6 +50,8 @@ export global PlayAll {
     callback previous();
     callback reverse();
     callback cycle-repeat();
+    // 横排的可见区（`SlotRow.arrange`）。
+    callback arrange(SlotView, bool) -> length;
 }
 
 export component PlayAllFab inherits Rectangle {
@@ -238,15 +245,39 @@ export component PlayAllStrip inherits VerticalLayout {
                 PlayAll.previous();
             }
         }
-        for row[i] in PlayAll.rows: Item {
-            x: (root.lead + i) * root.step;
-            title: row.title;
-            sub: row.sub;
-            selected: i == PlayAll.current;
-            can-remove: PlayAll.can-remove;
-            remove => { PlayAll.remove(i); }
-            clicked => {
-                PlayAll.pick(i);
+        // 列表条目只摆可见区附近那几张（#938）。每张一样宽（`step`，卡宽 + 间距）；
+        // 槽位会换上别的条目接着用，高亮与点选一律按 `spot.index`。
+        row := SlotRow {
+            x: root.lead * root.step;
+            y: 0px;
+            height: strip.height;
+            viewport: {
+                x: strip.absolute-position.x,
+                y: strip.absolute-position.y,
+                width: strip.width,
+                height: strip.height,
+            };
+            extent: PlayAll.extent;
+            fixed-size: root.step;
+            arrange(view, fresh) => {
+                return PlayAll.arrange(view, fresh);
+            }
+            moved(distance) => {
+                strip.content-x -= distance;
+            }
+            for entry[i] in PlayAll.slots: Item {
+                property <SlotSpot> spot: PlayAll.spots[i];
+                x: spot.main;
+                y: 0px;
+                visible: spot.index >= 0;
+                title: entry.title;
+                sub: entry.sub;
+                selected: spot.index == PlayAll.current;
+                can-remove: PlayAll.can-remove;
+                remove => { PlayAll.remove(spot.index); }
+                clicked => {
+                    PlayAll.pick(spot.index);
+                }
             }
         }
         if PlayAll.can-more: Item {

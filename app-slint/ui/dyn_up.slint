@@ -3,6 +3,7 @@
 // （src/dyn_up.rs → bili_domain::dyn_up），这里只摆。
 import { Design, Type } from "design.slint";
 import { Login } from "login_page.slint";
+import { SlotArea, SlotRow, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 export struct DynUpItem {
     name: string,
@@ -24,7 +25,13 @@ export global DynUp {
     in property <bool> shown;
     in property <int> live-count;
     in property <[DynUpItem]> live;
+    // 关注的 UP 主（翻页接着往后加，可能几百人）。只用来看条数；摆出来的是下面的槽位
+    // （#938，ui/virtual_list.slint）。横排、竖条、右栏三种摆法同一时间只有一种在
+    // 界面上（「动态页UP主显示位置」，抽屉里的竖条也只在抽屉模式下建），共用这一套。
     in property <[DynUpItem]> ups;
+    in property <[DynUpItem]> up-slots;
+    in property <[SlotSpot]> up-spots;
+    in property <SlotExtent> up-extent;
     // 直播中的 UP 展开（基线 `expandDynLivePanel`，默认收起）。
     in property <bool> show-live;
     // 「动态页UP主显示位置」顺序与设置表一致。
@@ -45,6 +52,8 @@ export global DynUp {
     // 长按 / 右键：进空间（「全部动态」除外）。
     callback space(int, int);
     callback load-more();
+    // UP 列表的可见区（`SlotArea` / `SlotRow` 的 `arrange`）。
+    callback arrange(SlotView, bool) -> length;
 }
 
 // 点 / 长按 / 右键（基线 `InkWell` 的 onTap / onLongPress / onSecondaryTap）。
@@ -215,6 +224,8 @@ component LiveToggle inherits Rectangle {
 // 顶部横排（「直播 N」开关、直播中、全部、我、关注的 UP 主）。拖到末尾前
 // 300 取下一页。
 export component DynUpStrip inherits Rectangle {
+    // 横排拖到了哪（qa/dyn_up_slots.rs 用它滚）。
+    in-out property <length> scroll <=> list.viewport-x;
     height: 76px;
     function maybe-load-more() {
         if -list.viewport-x + list.width >= list.viewport-width - 300px {
@@ -266,14 +277,35 @@ export component DynUpStrip inherits Rectangle {
                 }
             }
 
-            for u[i] in DynUp.ups: UpChip {
-                item: u;
-                face: u.face;
-                tapped => {
-                    DynUp.pick(1, i);
+            // 每项占 64 + 间距 9，间距算进 `fixed-size`（末项后面多出 9，无妨）。
+            SlotRow {
+                viewport: {
+                    x: list.absolute-position.x,
+                    y: list.absolute-position.y,
+                    width: list.width,
+                    height: list.height,
+                };
+                extent: DynUp.up-extent;
+                fixed-size: 64px + 9px;
+                arrange(view, fresh) => {
+                    return DynUp.arrange(view, fresh);
                 }
-                held => {
-                    DynUp.space(1, i);
+                moved(distance) => {
+                    list.viewport-x -= distance;
+                }
+                for u[i] in DynUp.up-slots: UpChip {
+                    property <SlotSpot> spot: DynUp.up-spots[i];
+                    x: spot.main;
+                    y: 0px;
+                    visible: spot.index >= 0;
+                    item: u;
+                    face: u.face;
+                    tapped => {
+                        DynUp.pick(1, spot.index);
+                    }
+                    held => {
+                        DynUp.space(1, spot.index);
+                    }
                 }
             }
         }
@@ -287,6 +319,8 @@ export component DynUpStrip inherits Rectangle {
 // 基线的 64 宽竖条，同时供常驻与抽屉使用。
 export component DynUpRail inherits Rectangle {
     in property <length> bottom-reserve;
+    // 竖条滚到了哪（qa/dyn_up_slots.rs 用它滚）。
+    in-out property <length> scroll <=> list.content-y;
     width: 64px;
     list := Flickable {
         content-width: self.width;
@@ -316,11 +350,31 @@ export component DynUpRail inherits Rectangle {
                 tapped => { DynUp.pick(3, 0); }
                 held => { DynUp.space(3, 0); }
             }
-            for u[i] in DynUp.ups: UpChip {
-                item: u;
-                face: u.face;
-                tapped => { DynUp.pick(1, i); }
-                held => { DynUp.space(1, i); }
+            SlotArea {
+                viewport: {
+                    x: list.absolute-position.x,
+                    y: list.absolute-position.y,
+                    width: list.width,
+                    height: list.height,
+                };
+                extent: DynUp.up-extent;
+                fixed-size: 76px;
+                arrange(view, fresh) => {
+                    return DynUp.arrange(view, fresh);
+                }
+                moved(distance) => {
+                    list.content-y -= distance;
+                }
+                for u[i] in DynUp.up-slots: UpChip {
+                    property <SlotSpot> spot: DynUp.up-spots[i];
+                    x: 0px;
+                    y: spot.main;
+                    visible: spot.index >= 0;
+                    item: u;
+                    face: u.face;
+                    tapped => { DynUp.pick(1, spot.index); }
+                    held => { DynUp.space(1, spot.index); }
+                }
             }
         }
 
@@ -434,6 +488,8 @@ component UpRow inherits Rectangle {
 // 桌面：右栏「关注的 UP 主」面板（宽 460、圆角 16）。高度由右栏分配，列表在里面
 // 滚动，到底前 300 取下一页。
 export component DynUpSide inherits Rectangle {
+    // 列表滚到了哪（qa/dyn_up_slots.rs 用它滚）。
+    in-out property <length> scroll <=> list.viewport-y;
     border-radius: 16px;
     background: Design.panel;
     border-width: 1px;
@@ -545,14 +601,35 @@ export component DynUpSide inherits Rectangle {
                 }
             }
 
-            for u[i] in DynUp.ups: UpRow {
-                item: u;
-                face: u.face;
-                tapped => {
-                    DynUp.pick(1, i);
+            SlotArea {
+                viewport: {
+                    x: list.absolute-position.x,
+                    y: list.absolute-position.y,
+                    width: list.width,
+                    height: list.height,
+                };
+                extent: DynUp.up-extent;
+                fixed-size: 68px;
+                arrange(view, fresh) => {
+                    return DynUp.arrange(view, fresh);
                 }
-                held => {
-                    DynUp.space(1, i);
+                moved(distance) => {
+                    list.viewport-y -= distance;
+                }
+                for u[i] in DynUp.up-slots: UpRow {
+                    property <SlotSpot> spot: DynUp.up-spots[i];
+                    x: 0px;
+                    y: spot.main;
+                    width: parent.width;
+                    visible: spot.index >= 0;
+                    item: u;
+                    face: u.face;
+                    tapped => {
+                        DynUp.pick(1, spot.index);
+                    }
+                    held => {
+                        DynUp.space(1, spot.index);
+                    }
                 }
             }
         }
